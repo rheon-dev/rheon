@@ -121,8 +121,19 @@ def quantile_col_names(quantiles: Sequence[float]) -> list[str]:
 
 
 def _weighted_percentile_avg(y: Sequence[float], w: Sequence[float], q: float) -> float:
-    """Weighted ``q``-quantile matching ``sklearn.utils.stats._weighted_percentile``
-    with ``average=True`` (averaged inverted CDF)."""
+    """Weighted ``q``-quantile by the averaged inverted CDF, as
+    ``sklearn.utils.stats._weighted_percentile`` with ``average=True``: the
+    first value whose cumulative weight passes ``q`` times the total, or the
+    mean of it and the next value of weight where the cumulative weight
+    meets that target exactly. "Exactly" is to the cumulative sums'
+    rounding, ``n eps`` relative to the total, on either side of the
+    target: scikit-learn's
+    tolerance is an absolute ``eps``, so its quantile moved with the
+    weights' scale (on 0..99 at equal weights, the median read 50.5 at a
+    weight of 1e-20 a row and 49.5 at 1), and a cumulative sum a rounding
+    below the target skipped the tie (the 0.1-quantile read 10.0 at a
+    weight of 0.001 a row and 9.5 at 1). The two agree at weights of order
+    1."""
     order = sorted(range(len(y)), key=y.__getitem__)
     ys = [float(y[i]) for i in order]
     ws = [float(w[i]) for i in order]
@@ -133,14 +144,23 @@ def _weighted_percentile_avg(y: Sequence[float], w: Sequence[float], q: float) -
         target = math.nextafter(0.0, 1.0)
     max_idx = len(ys) - 1
     idx = min(bisect.bisect_left(cdf, target), max_idx)
-    eps = sys.float_info.epsilon
-    if cdf[idx] - target > eps:
+    # The cumulative sums' rounding: `n` additions, each within `eps` of
+    # the running total, so within `n eps` of the total in all.
+    tol = len(ws) * sys.float_info.epsilon * total
+
+    def tie(at: int) -> float:
+        nxt = min(at + 1, max_idx)
+        if ws[nxt] == 0.0:
+            r = bisect.bisect_right(cdf, cdf[at])
+            nxt = at if r > max_idx else r
+        return 0.5 * (ys[at] + ys[nxt])
+
+    # A cumulative weight a rounding below the target is the target.
+    if idx > 0 and target - cdf[idx - 1] <= tol:
+        return tie(bisect.bisect_left(cdf, cdf[idx - 1]))
+    if cdf[idx] - target > tol:
         return ys[idx]
-    nxt = min(idx + 1, max_idx)
-    if ws[nxt] == 0.0:
-        r = bisect.bisect_right(cdf, cdf[idx])
-        nxt = idx if r > max_idx else r
-    return 0.5 * (ys[idx] + ys[nxt])
+    return tie(idx)
 
 
 def _pinball_loss_arr(
@@ -624,6 +644,11 @@ def compute_interval_metrics(
             continue
 
         if gkeys:
+            # Keyed by their exact values (a nanosecond clock as its physical
+            # integer); the result's key columns get their dtype back below.
+            from rheon.polars import eval as _eval
+
+            long = long.with_columns(_eval._exact_key_exprs(long.schema, gkeys))
             groups_iter: Iterable[tuple[tuple[Any, ...], pl.DataFrame]] = long.group_by(
                 gkeys, maintain_order=True
             )
@@ -699,8 +724,9 @@ def compute_interval_metrics(
     }
     if win_rows_i is not None:
         overrides["window_start"] = pl.Int64
-    return (
-        pl.DataFrame(rows_out, schema_overrides=overrides)
-        .select(*out_keys, *metric_cols)
-        .sort(out_keys)
-    )
+    from rheon.polars import eval as _eval
+
+    key_schema = {gk: frame.schema[gk] for gk in gkeys}
+    overrides.update(_eval._physical_schema(key_schema))
+    out = pl.DataFrame(rows_out, schema_overrides=overrides).select(*out_keys, *metric_cols)
+    return _eval._restore_keys(out, key_schema).sort(out_keys)

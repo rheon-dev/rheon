@@ -369,6 +369,35 @@ impl ConstraintProj {
         factor.solve_upper_transpose_cols(&a, d, 1)
     }
 
+    /// The projected solve `H_c⁻¹ v = R⁻¹ (I − W Wᵀ) R⁻ᵀ v` from a packed
+    /// upper-triangular factor `R_chol` (`H = R_cholᵀ R_chol`), with the
+    /// quadratic form `vᵀ H_c⁻¹ v` beside it: `None` where a triangular
+    /// solve meets a zero pivot `v` leans on, or a value that is not finite.
+    pub(crate) fn projected_solve_upper(
+        &self,
+        r_packed: &[f64],
+        v: &[f64],
+    ) -> Option<(f64, Vec<f64>)> {
+        let d = self.d;
+        let mut a = vec![0.0; d];
+        if !solve_upper_t_packed(r_packed, d, v, &mut a) {
+            return None;
+        }
+        let mut t = vec![0.0; self.q];
+        for (c, tc) in t.iter_mut().enumerate() {
+            let col = &self.w[c * d..(c + 1) * d];
+            *tc = col.iter().zip(a.iter()).map(|(w, x)| w * x).sum();
+        }
+        for (i, ai) in a.iter_mut().enumerate() {
+            for (c, &tc) in t.iter().enumerate() {
+                *ai -= self.w[c * d + i] * tc;
+            }
+        }
+        let quad: f64 = a.iter().map(|x| x * x).sum();
+        let mut u = vec![0.0; d];
+        (quad.is_finite() && solve_upper_packed(r_packed, d, &a, &mut u)).then_some((quad, u))
+    }
+
     /// Exact diagonal of `H_c⁻¹ = L⁻ᵀ (I − W Wᵀ) L⁻¹` from an `SpdFactor` `L`.
     pub(crate) fn projected_inverse_diagonal_spd(&self, factor: &SpdFactor) -> Vec<f64> {
         let d = self.d;
@@ -393,6 +422,51 @@ impl ConstraintProj {
                 e[i] = 1.0;
                 if solve_upper_t_packed(r_packed, d, &e, &mut a) {
                     self.projected_quad_from_whitened(&a)
+                } else {
+                    f64::INFINITY
+                }
+            })
+            .collect()
+    }
+
+    /// [`Self::projected_quad_from_whitened`], read as exactly 0 where it
+    /// is within the projection's rounding of 0: a direction the
+    /// constraints fix, `vᵀ H_c⁻¹ v = 0`, comes out of `(I − W Wᵀ) a` as
+    /// a residue of order `d ε ‖a‖`, whose square is noise.
+    fn projected_quad_or_fixed(&self, a: &[f64]) -> f64 {
+        let p = self.projected_quad_from_whitened(a);
+        let n: f64 = a.iter().map(|x| x * x).sum();
+        let tol = 8.0 * self.d as f64 * f64::EPSILON;
+        if p <= tol * tol * n { 0.0 } else { p }
+    }
+
+    /// The diagonal of `H_c⁻¹` from an `SpdFactor`, a coefficient the
+    /// constraints fix read as exactly 0 ([`Self::projected_quad_or_fixed`]):
+    /// a row's move of the constrained fit leaves it, and its DFBETAS,
+    /// `0 / 0`, is absent rather than a ratio of two roundings.
+    pub(crate) fn projected_inverse_diagonal_spd_fixed(&self, factor: &SpdFactor) -> Vec<f64> {
+        let d = self.d;
+        let mut eye = vec![0.0; d * d];
+        for i in 0..d {
+            eye[i * d + i] = 1.0;
+        }
+        let linv = factor.solve_lower_cols(&eye, d, d);
+        (0..d)
+            .map(|i| self.projected_quad_or_fixed(&linv[i * d..(i + 1) * d]))
+            .collect()
+    }
+
+    /// The same from a packed upper-triangular factor `R_chol`.
+    pub(crate) fn projected_inverse_diagonal_upper_fixed(&self, r_packed: &[f64]) -> Vec<f64> {
+        let d = self.d;
+        let mut e = vec![0.0; d];
+        let mut a = vec![0.0; d];
+        (0..d)
+            .map(|i| {
+                e.fill(0.0);
+                e[i] = 1.0;
+                if solve_upper_t_packed(r_packed, d, &e, &mut a) {
+                    self.projected_quad_or_fixed(&a)
                 } else {
                     f64::INFINITY
                 }

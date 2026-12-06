@@ -844,6 +844,33 @@ impl OnlineModel for Rls {
             z.push(1.0);
         }
         z.extend_from_slice(x);
+        if self.cfg.constraints.is_some() {
+            // The row moves the constrained fit, whose inverse is the
+            // projected one, `A_c⁻¹ = R⁻¹ (I − W Wᵀ) R⁻ᵀ`, as the error
+            // inflation and the coefficients' variance read it: the plain
+            // `A⁻¹` would count the directions the constraints fix.
+            let Some(proj) = self.constraint_proj() else {
+                return true;
+            };
+            let Some((h_raw, u)) = proj.projected_solve_upper(&self.r, &z) else {
+                return true;
+            };
+            let h = h_raw / lam;
+            if h.is_finite() {
+                h_unit.fill(h);
+            }
+            if need_vec {
+                let diag = proj.projected_inverse_diagonal_upper_fixed(&self.r);
+                for t in 0..m {
+                    let off = t * k;
+                    for i in 0..k {
+                        g_inv_x[off + i] = u[i] / lam;
+                        diag_g_inv[off + i] = diag[i] / lam;
+                    }
+                }
+            }
+            return true;
+        }
         if !need_vec {
             let h = self.leverage(&z) / lam;
             if h.is_finite() {
@@ -1130,6 +1157,99 @@ mod tests {
         assert_eq!(small.to_bits(), (unit * tiny).to_bits());
     }
     use crate::oracle::CanonBits;
+
+    /// Under equality constraints a row's leverage, `A_c⁻¹ z` and
+    /// `diag(A_c⁻¹)` are the constrained fit's, which the reduced model --
+    /// the free coefficients' own regression -- computes exactly: a slope
+    /// fixed at 0 is the model without its feature, and `β₀ + β₁ = 1` is
+    /// the regression of `y − x₁` on `x₀ − x₁`, mapped back by `β₁ = 1 −
+    /// β₀` (review 2026-12-05, THY-11). The unconstrained factor's read was
+    /// 42.7 times the reduced model's Cook's distance and moved a fixed slope.
+    #[test]
+    fn constrained_gram_leverage_is_the_reduced_models() {
+        use crate::OnlineModel;
+        let cfg = |k: usize, constraints: Option<LinearConstraints>| RlsCfg {
+            n_features: k,
+            n_targets: 1,
+            fit_intercept: true,
+            decay: Decay::Halflife(40.0),
+            delta: 1e-10,
+            coef_prior: None,
+            min_weight: 0.0,
+            constraints,
+        };
+        let rows: Vec<(f64, f64, f64)> = (0..120)
+            .map(|i| {
+                let t = f64::from(i);
+                let (x0, x1) = ((0.7 * t).sin() * 2.0, (1.3 * t + 0.4).cos() * 1.5);
+                (x0, x1, 1.0 + 0.7 * x1 + 0.3 * (2.9 * t).sin())
+            })
+            .collect();
+        // (constraint row, rhs, the reduced feature and target of a row, the
+        // map from the reduced coefficients (intercept, θ) to the full three)
+        type Reduce = fn(f64, f64, f64) -> (f64, f64);
+        type Lift = fn(f64, f64) -> [f64; 3];
+        let cases: [(Vec<f64>, f64, Reduce, Lift); 2] = [
+            (vec![1.0, 0.0], 0.0, |_, x1, y| (x1, y), |b, t| [b, 0.0, t]),
+            (
+                vec![1.0, 1.0],
+                1.0,
+                |x0, x1, y| (x0 - x1, y - x1),
+                |b, t| [b, t, -t],
+            ),
+        ];
+        for (row, rhs, reduce, lift) in cases {
+            let lc = LinearConstraints {
+                matrix: vec![row.clone()],
+                rhs: vec![rhs],
+            };
+            let mut full = Rls::new(cfg(2, Some(lc))).unwrap();
+            let mut red = Rls::new(cfg(1, None)).unwrap();
+            for &(x0, x1, y) in &rows {
+                full.step(&[x0, x1], &[Some(y)], 1.0, 1.0);
+                let (xr, yr) = reduce(x0, x1, y);
+                red.step(&[xr], &[Some(yr)], 1.0, 1.0);
+            }
+            let (x0, x1) = (8.0, -0.6);
+            let (xr, _) = reduce(x0, x1, 0.0);
+            let (mut hf, mut gf, mut df) = (Vec::new(), Vec::new(), Vec::new());
+            let (mut hr, mut gr, mut dr) = (Vec::new(), Vec::new(), Vec::new());
+            for need_vec in [false, true] {
+                assert!(full.row_gram_leverage_into(
+                    &[x0, x1],
+                    3.0,
+                    need_vec,
+                    &mut hf,
+                    &mut gf,
+                    &mut df
+                ));
+                assert!(red.row_gram_leverage_into(
+                    &[xr],
+                    3.0,
+                    need_vec,
+                    &mut hr,
+                    &mut gr,
+                    &mut dr
+                ));
+                let close = |a: f64, b: f64| (a - b).abs() <= 1e-8 * b.abs().max(1e-6);
+                assert!(close(hf[0], hr[0]), "{row:?} h {} vs {}", hf[0], hr[0]);
+                if need_vec {
+                    let (g_want, d_want) = (lift(gr[0], gr[1]), lift(dr[0], dr[1]));
+                    for i in 0..3 {
+                        assert!(
+                            close(gf[i], g_want[i]),
+                            "{row:?} g[{i}] {gf:?} vs {g_want:?}"
+                        );
+                        // The variance of `-θ` is θ's own.
+                        assert!(
+                            close(df[i], d_want[i].abs()),
+                            "{row:?} diag[{i}] {df:?} vs {d_want:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
 
     /// A state whose vectors are not the cfg's is refused, where it loaded
     /// and panicked on the first `step` (review 2026-09-18, B3).

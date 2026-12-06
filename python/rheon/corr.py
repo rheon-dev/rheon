@@ -525,9 +525,11 @@ def shrink(
 
     ``ValueError``
         A ``target`` that is neither word; ``alpha`` outside ``[0, 1]``;
-        neither ``x`` nor ``alpha``; an ``x`` of the wrong shape or with
-        fewer than two rows; ``r`` an array that is not square; a Gram
-        column other than the intercept with no variance.
+        neither ``x`` nor ``alpha``; an ``x`` of the wrong shape, with
+        fewer than two rows, or holding a value that is not a finite number,
+        or one whose fourth moments are not finite; ``r`` an array that is
+        not square; a Gram column other than the intercept with no
+        variance.
 
     .. rubric:: Examples
 
@@ -636,6 +638,17 @@ def shrink(
                 f"but it has {t}. Pass more rows, or set alpha."
             )
             raise ValueError(msg)
+        if not np.isfinite(xa).all():
+            # A NaN made `gamma` NaN, which `gamma <= 0` and `min` both
+            # passed over: the intensity read 0 and the matrix came back
+            # unshrunk, with no word.
+            bad = int((~np.isfinite(xa)).sum())
+            msg = (
+                f"rheon.corr.shrink: x holds {bad} values that are not finite numbers (NaN or "
+                "infinite), from which no shrinkage intensity can be estimated. Drop or fill "
+                "those rows, or set alpha."
+            )
+            raise ValueError(msg)
         d = xa - xa.mean(axis=0)
         # `s_ij` as the paper defines it, over the same rows.
         sam = d.T @ d / t
@@ -658,6 +671,14 @@ def shrink(
             cross = (rbar / 2.0) * (ratio * theta + ratio.T * theta.T)
             rho = float(np.diag(pi_ij).sum() + np.nan_to_num(cross)[off].sum())
         gamma = float(((f - sam) ** 2).sum())
+        if not (math.isfinite(pi) and math.isfinite(rho) and math.isfinite(gamma)):
+            msg = (
+                "rheon.corr.shrink: the shrinkage intensity's sums of fourth moments of x are "
+                f"not finite numbers (pi={pi}, rho={rho}, gamma={gamma}): the values of x are too "
+                "large to square twice, or r holds a value that is not a number. Scale x, or "
+                "set alpha."
+            )
+            raise ValueError(msg)
         alpha = 0.0 if gamma <= 0.0 else max(0.0, min((pi - rho) / gamma / t, 1.0))
     if not 0.0 <= alpha <= 1.0:
         msg = (

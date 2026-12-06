@@ -839,3 +839,25 @@ def test_the_refusal_bounds_on_both_sides():
             corr.fisher_se(103, phi_a=a, phi_b=b)
     assert np.isfinite(corr.fisher_se(103, phi_a=0.999, phi_b=0.999))
     assert np.isfinite(corr.fisher_se(103, phi_a=0.999, phi_b=-0.999))
+
+
+def test_shrink_refuses_a_sample_that_is_not_finite():
+    """A NaN in ``x`` made ``gamma`` NaN, which ``gamma <= 0`` and ``min``
+    both passed over: the intensity read 0 and the matrix came back
+    unshrunk, with no error (review 2026-12-05, IMP-16). A value that is not
+    finite, or a sample whose fourth moments are not, is refused."""
+    rng = np.random.default_rng(16)
+    xs = rng.normal(size=(20, 5)) + rng.normal(size=(20, 1))
+    r = np.cov(xs, rowvar=False, bias=True)
+    _, alpha = corr.shrink(r, x=xs)
+    assert 0.0 < alpha <= 1.0
+    for bad in (np.nan, np.inf):
+        xn = xs.copy()
+        xn[3, 2] = bad
+        with pytest.raises(ValueError, match="not finite numbers"):
+            corr.shrink(r, x=xn)
+    with (
+        np.errstate(over="ignore", invalid="ignore"),
+        pytest.raises(ValueError, match="fourth moments"),
+    ):
+        corr.shrink(r, x=xs * 1e160)

@@ -946,6 +946,77 @@ functions or window operators, outside the `Moves:` grammar.
   determined when `x` carried a large error. Helpers move: `rp.ops.invert`,
   rows once certified in error (now `not_determined`, or the true root) and
   rows of a power of exactly 0 (now a root).
+- **Cook's distance and DFBETAS read the fit the row enters under `rls`
+  constraints and an `ewridge` prior** (PLAN 637; review 2026-12-05,
+  THY-11). `rls(constraints=...)` read the row's leverage against the
+  unconstrained factor, so a row leaning on a fixed direction read as
+  influential: 42.7 times the reduced model's Cook's distance on a slope
+  fixed at 0, and a DFBETAS on that slope. It now reads the projected
+  system, as its error inflation and coefficient variance do; the reduced
+  model and statsmodels' `OLSInfluence` on it agree to 1e-8, and a
+  coefficient the constraints fix has no DFBETAS (it does not move; its
+  standard error is 0; `rls` read 0.015 there, a ratio of two roundings),
+  and `ewridge`'s is read the same way. Under `prior_weight`, `ewridge` divided its kept system,
+  prior included, by the step's decay, as if the prior decayed with the
+  data: after a gap of ten half-lives a prior of 10 read as one of 10 240
+  and the first row's Cook's distance was 27.3 (0.073 now); on ordinary rows
+  it was off by the prior's share of one step's decay. The system is
+  formed at the decayed data and the undecayed prior, checked against the
+  system written out (an LU inverse) in each of the prior's forms. A target
+  with no weight yet reads its leverage against the prior alone, `z'z/τ`,
+  where it was absent: the row's error inflation already read it. The
+  prior's read refactorizes the system on each row where it is asked for:
+  about 2 µs a row at 30 features on arm64, under `emit_cooks_distance`
+  or `emit_dfbetas` with a prior only. Moves: `rls.cooks_distance_*` and
+  `rls.dfbetas` under `constraints`; `ewridge.cooks_distance_*` and
+  `ewridge.dfbetas` under `prior_weight` (every row with a decay step, and
+  rows of a target with no weight), and `ewridge.dfbetas` of a coefficient
+  an equality constraint fixes where rounding left it a value.
+- **`rp.eval.giacomini_white` under `half_life` sums its variance at the
+  squares of the weights** (PLAN 642; review 2026-12-05, THY-24). The
+  statistic is a weighted sum's Wald form, `S = Σ w z`, whose variance is
+  `Σ w_t w_{t−l} z_t z_{t−l}'`; it was averaged at `w`, which holds only
+  where the differentials' variance is the same across the kernel. Around a
+  spread tripled over the last half half-life (`half_life=20`) it rejected
+  a true null at a nominal 5% on 10.7% of 20,000 streams (11.1% with a
+  lagged instrument); summed at `w²`, 4.4% (2.0%), and 4.9% and 3.9% at a
+  constant spread, where the form before gave 4.7% and 3.4%. No library
+  computes the weighted form: the test writes the definition out and holds
+  each row to it, and reruns the size simulation. The gates read the
+  variance's own size, `(Σw²)²/Σw⁴`, as `diebold_mariano`'s do, and a
+  `half_life` under which they can never pass is refused at the call, where
+  every row was null. Unweighted, the statistic is the same to the bit.
+  Moves (an `rp.eval` result, no model's field): `gw_*` under
+  `half_life`, on every row, and nulls on the rows where the variance's
+  size has not reached `min_samples`, `q` or `max(q + 1, 4) (lags + 1)`
+  rows.
+- **`rp.eval`'s group keys are the frame's own values** (PLAN 642; review
+  2026-12-05, IMP-16). `giacomini_white`, `mean_seqtest`,
+  `classification_metrics` and `reliability_bins` keyed their groups by
+  each key's Python value, which holds microseconds, so two
+  `Datetime("ns")` keys 1 ns apart were one group; `interval_metrics` kept
+  them apart but wrote both keys to the microsecond. Each now keys a date or
+  time by its physical value, and a summary's key column has the frame's
+  dtype and values. A summary of `diebold_mariano`, `clark_west` or
+  `giacomini_white` grouped by a column named like one of its own (`p_value`
+  was overwritten by the p-values; `n` or the statistic's name raised
+  Polars' `DuplicateError`) is refused, naming it. Moves (`rp.eval`
+  results, no model's field): those scorers' outputs where keys 1 ns apart
+  had merged, and their key columns' dtype and sub-microsecond digits.
+- **`d2_pinball`'s null quantile no longer moves with the weights' scale**
+  (PLAN 642; review 2026-12-05, THY-24). The weighted quantile read a tie
+  within an absolute `eps` and only where the cumulative weight landed on or
+  above the target, as scikit-learn's `_weighted_percentile` does: on 0..99
+  at equal weights the median read 50.5 at a weight of 1e-20 a row, and the
+  0.1-quantile 10.0 at 0.001 a row, where the exact answers are 49.5 and
+  9.5. The tolerance is now the cumulative sums' rounding, `n eps` of the
+  total, and the tie is read on both sides; at weights of order 1 the answer is scikit-learn's. Moves
+  (an `rp.eval` result, no model's field): `d2_pinball_q*` where the
+  weights' total is far from 1.
+- **`rheon.corr.shrink` refuses an `x` that is not finite** (PLAN 642;
+  review 2026-12-05, IMP-16): a NaN read the intensity as 0 and returned
+  the matrix unshrunk, with no error. A sample whose fourth moments overflow
+  is refused too.
 
 ### Tests and documents
 

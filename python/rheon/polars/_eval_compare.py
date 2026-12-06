@@ -337,7 +337,7 @@ def hln_ew_factor_expr(w1: pl.Expr, w2: pl.Expr, lags: int) -> pl.Expr:
 
 def _gw_state_bytes(q: int, lags: int, instrument_lags: int, horizon: int = 1) -> int:
     ring = instrument_lags + horizon - 1 if instrument_lags > 0 else 0
-    return 8 * ((lags + 1) * q * q + q * lags + q + ring + 2)
+    return 8 * ((lags + 1) * q * q + q * lags + q + ring + 3)
 
 
 def _cholesky_quad_form(mat: list[list[float]], b: list[float]) -> float | None:
@@ -383,12 +383,19 @@ class _GwState:
     #: The rows the target looks ahead: the newest differential known when
     #: row ``t`` is forecast is ``d_{t - horizon}`` (review 584, P7-2).
     horizon: int = 1
-    #: The decay a row under ``half_life``: lag ``l``'s term of ``Ω`` carries
-    #: ``λ^l``, the weights' ``ω_t ω_{t-l} = λ^l ω_t²`` (review 584, P7-15).
+    #: The decay a row under ``half_life``. The statistic is the weighted
+    #: sum ``S = Σ ω_t z_t``'s Wald form, and the variance of a weighted sum
+    #: is summed at the products of its weights: ``gam[l]`` holds ``Σ ω_t
+    #: ω_{t-l} z_t z_{t-l}' / λ^l``, which decays by ``λ²`` a row, and lag
+    #: ``l``'s term is read at ``λ^l`` (review 2026-12-05, THY-24; review
+    #: 584, P7-15).
     lam: float = 1.0
     count: int = 0
+    #: ``Σω``, ``Σω²`` and ``Σω⁴``: the mean's weight, the variance's, and
+    #: the variance's own size ``(Σω²)² / Σω⁴``, which the gates read.
     w: float = 0.0
     q_sum: float = 0.0
+    q4_sum: float = 0.0
     zs: list[float] = field(init=False)
     gam: list[list[list[float]]] = field(init=False)
     ring_d: deque[float] = field(init=False)
@@ -406,15 +413,17 @@ class _GwState:
     def step(self, d: float, exog: Sequence[float], lam: float) -> None:
         q = self.q
         if lam != 1.0:
+            lam2 = lam * lam
             self.w *= lam
-            self.q_sum *= lam * lam
+            self.q_sum *= lam2
+            self.q4_sum *= lam2 * lam2
             zs = self.zs
             for i in range(q):
                 zs[i] *= lam
             for g in self.gam:
                 for row in g:
                     for j in range(q):
-                        row[j] *= lam
+                        row[j] *= lam2
         if len(self.ring_d) < self._ring():
             self.ring_d.append(d)
             return
@@ -434,6 +443,7 @@ class _GwState:
         self.count += 1
         self.w += 1.0
         self.q_sum += 1.0
+        self.q4_sum += 1.0
         zs = self.zs
         g0 = self.gam[0]
         for i in range(q):
@@ -455,19 +465,26 @@ class _GwState:
             self.ring_d.append(d)
 
     def stat(self, min_samples: int) -> float | None:
-        if self.w <= 0.0 or self.q_sum <= 0.0:
+        """``S' V⁻¹ S``, ``S = Σ ω_t z_t`` and ``V`` its Newey-West variance
+        summed at ``ω_t ω_{t-l}``, as ``(Σω)² / Σω² · z̄' Ω⁻¹ z̄`` with ``z̄ =
+        S / Σω`` and ``Ω = V / Σω²``; unweighted, ``n z̄' Ω⁻¹ z̄``. Read where
+        the variance's size ``(Σω²)² / Σω⁴`` reaches ``min_samples``, ``q``
+        and ``max(q + 1, 4)`` rows a Bartlett lag."""
+        if self.w <= 0.0 or self.q_sum <= 0.0 or self.q4_sum <= 0.0:
             return None
         q = self.q
         inv_w = 1.0 / self.w
-        n_eff = (self.w * self.w) / self.q_sum
-        df_nw = n_eff / (self.lags + 1.0)
-        if n_eff < float(min_samples) or n_eff < float(q) or df_nw < float(max(q + 1, 4)):
+        inv_q = 1.0 / self.q_sum
+        n_kish = (self.w * self.w) / self.q_sum
+        n_var = (self.q_sum * self.q_sum) / self.q4_sum
+        df_nw = n_var / (self.lags + 1.0)
+        if n_var < float(min_samples) or n_var < float(q) or df_nw < float(max(q + 1, 4)):
             return None
         zbar = [v * inv_w for v in self.zs]
         g0 = self.gam[0]
-        om = [[g0[i][j] * inv_w for j in range(q)] for i in range(q)]
+        om = [[g0[i][j] * inv_q for j in range(q)] for i in range(q)]
         for lag in range(1, self.lags + 1):
-            wt = (1.0 - lag / (self.lags + 1.0)) * inv_w * self.lam**lag
+            wt = (1.0 - lag / (self.lags + 1.0)) * inv_q * self.lam**lag
             gl = self.gam[lag]
             for i in range(q):
                 om_i = om[i]
@@ -482,7 +499,7 @@ class _GwState:
         qf = _cholesky_quad_form(om, zbar)
         if qf is None:
             return None
-        val = float(n_eff * qf)
+        val = float(n_kish * qf)
         if not (math.isfinite(val) and val >= 0.0):
             return None
         return val
@@ -548,7 +565,7 @@ def _gw_chunk_rows(
 
     d_cols = {t: _eval._free(taken, f"gw_d_{i}") for i, t in enumerate(values)}
     work = chunk.select(
-        *keys,
+        *_eval._exact_key_exprs(chunk.schema, keys),
         *(pl.col(c).cast(pl.Float64) for c in inst_cols),
         *(expr.alias(d_cols[t]) for t, expr in values.items()),
     )
@@ -728,13 +745,26 @@ def giacomini_white(
     ``half_life``
         ``None`` (default) returns one summary row per ``(group, target)``.
         A finite positive number of rows adds one output column ``name`` with
-        the exponentially weighted per-row statistic ``gw_<target>``.
+        the exponentially weighted per-row statistic ``gw_<target>``: each
+        row before weighed by ``w = λ^age``, ``λ = 0.5 ** (1 / half_life)``,
+        the statistic is ``S' V⁻¹ S`` with ``S = Σ w_t Z_t`` and ``V`` its
+        variance, ``Σ_l k_l Σ_t w_t w_{t-l} (Z_t Z_{t-l}' + Z_{t-l} Z_t')``
+        (``k_0 = 1/2``, Bartlett's ``k_l = 1 - l / (L + 1)``). The variance
+        of a weighted sum is summed at the squares of its weights, so a
+        stretch of rows whose differentials are more variable than the rest
+        counts in ``V`` at the weight it has in ``S``: averaged at ``w``, a
+        spread tripled over the last half half-life (``half_life=20``)
+        rejected a true null at a nominal 5% on 10.7% of 20,000 streams, and
+        summed at ``w²`` on 4.4%.
+        Unweighted, this is ``n Z̄' Ω⁻¹ Z̄``.
     ``min_samples``
-        Minimum effective sample size (complete observations ``Z_t`` without
-        ``half_life``, or ``(Σ w)² / Σ w²`` with ``half_life``) required before
-        reporting a statistic (30 by default). The statistic also requires at
-        least ``q`` effective observations and Bartlett effective degrees of
-        freedom of at least ``max(q + 1, 4)``.
+        Minimum effective sample size required before reporting a statistic
+        (30 by default): the complete observations ``Z_t`` without
+        ``half_life``, and with it the size of the variance's own sum,
+        ``(Σ w²)² / Σ w⁴``, about half Kish's ``(Σ w)² / Σ w²``. The
+        statistic also requires at least ``q`` of them and Bartlett effective
+        degrees of freedom, that size over ``lags + 1``, of at least
+        ``max(q + 1, 4)``.
     ``name``
         Output column name when ``half_life`` is set (``"giacomini_white"``
         by default).
@@ -744,6 +774,15 @@ def giacomini_white(
     Without ``half_life``, a ``DataFrame`` with columns ``[*group, "target",
     "n", "df", "gw", "p_value"]``. With ``half_life``, ``df`` (or a streaming
     ``LazyFrame``) with an output column ``name`` holding ``gw_<target>``.
+
+    .. rubric:: Raises
+
+    ``ValueError``
+        A group column named like a column of the summary (``target``,
+        ``n``, ``df``, ``gw`` or ``p_value``) without ``half_life``; a
+        ``half_life`` whose variance's size ``(Σ w²)² / Σ w⁴`` never
+        reaches what ``min_samples``, ``q`` and ``lags`` ask for, since its
+        statistic would be null on every row.
 
     .. rubric:: Examples
 
@@ -763,7 +802,10 @@ def giacomini_white(
     _eval._frame(who, df, lazy=True)
     _eval._check_min_samples(who, min_samples)
     probe = _eval._probe(df)
-    _eval._check_columns(probe, who, group=group)
+    # The summary's own columns; with `half_life` the result is the frame and
+    # one record column, which `_check_name` holds.
+    produced = ("target", "n", "df", "gw", "p_value") if half_life is None else ()
+    _eval._check_columns(probe, who, group=group, produced=produced)
     keys = _eval._group_keys(group)
     pairs = _eval._paired_residuals(probe, a, b, targets, a_suffix, b_suffix, who)
     values = build_loss_diffs(who, pairs, loss, quantile, linex_a)
@@ -789,6 +831,7 @@ def giacomini_white(
 
     if half_life is not None:
         _eval._check_half_life(who, half_life)
+        _eval._check_ew_gate_reachable("gw", half_life, min_samples, lags_i, q)
         _eval._check_name(who, probe, name)
         lam = 0.5 ** (1.0 / half_life)
         if isinstance(df, pl.LazyFrame):
@@ -860,7 +903,7 @@ def giacomini_white(
         if chunk.is_empty():
             return
         work = chunk.select(
-            *keys,
+            *_eval._exact_key_exprs(chunk.schema, keys),
             *(pl.col(c).cast(pl.Float64) for c in inst_cols),
             *(expr.alias(d_cols[t]) for t, expr in values.items()),
         )
@@ -933,7 +976,10 @@ def giacomini_white(
             cols_data["df"].append(q)
             cols_data["gw"].append(stat)
             cols_data["p_value"].append(pval)
-    return pl.DataFrame(cols_data, schema=out_schema)
+    # The keys were read as their physical values, exact; the result's are
+    # the frame's dtype again.
+    out = pl.DataFrame(cols_data, schema=_eval._physical_schema(out_schema))
+    return _eval._restore_keys(out, {k: probe.schema[k] for k in keys})
 
 
 # ---------------------------------------------------------------------------
@@ -981,7 +1027,10 @@ def _mean_seqtest_chunk(
 
     taken = {*chunk.columns, name}
     d_cols = {t: _eval._free(taken, f"ms_d_{i}") for i, t in enumerate(values)}
-    work = chunk.select(*keys, *(expr.alias(d_cols[t]) for t, expr in values.items()))
+    work = chunk.select(
+        *_eval._exact_key_exprs(chunk.schema, keys),
+        *(expr.alias(d_cols[t]) for t, expr in values.items()),
+    )
     n_rows = work.height
     key_cols = [work[k].to_list() for k in keys]
     struct_cols: list[pl.Series] = []

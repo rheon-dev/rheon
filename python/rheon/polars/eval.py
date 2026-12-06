@@ -649,6 +649,36 @@ def _group_keys(group: str | Iterable[str] | None) -> list[str]:
     return [group] if isinstance(group, str) else list(group)
 
 
+def _exact_key_exprs(schema: Mapping[str, Any], keys: Sequence[str]) -> list[pl.Expr]:
+    """The key columns as expressions whose Python values are the keys
+    exactly, for a scorer that keys its states by them: a date or time
+    column as its physical integer. A Python ``datetime``, ``timedelta`` or
+    ``time`` holds microseconds, so two ``Datetime("ns")`` keys 1 ns apart
+    read as one key and their rows as one group. :func:`_restore_keys`
+    gives a result's key columns their dtype back."""
+    return [pl.col(k).to_physical() if schema[k].is_temporal() else pl.col(k) for k in keys]
+
+
+def _physical_schema(schema: Mapping[str, Any]) -> dict[str, Any]:
+    """``schema`` with each date or time dtype as its physical one, the
+    dtype of the values :func:`_exact_key_exprs` gives."""
+    return {
+        k: pl.Series([], dtype=dt).to_physical().dtype if dt.is_temporal() else dt
+        for k, dt in schema.items()
+    }
+
+
+def _restore_keys(out: pl.DataFrame, schema: Mapping[str, Any]) -> pl.DataFrame:
+    """Each key column of ``out`` made from Python values, cast back to its
+    dtype in ``schema``: a date or time from the physical value
+    :func:`_exact_key_exprs` gives, the frame's own to the nanosecond, and a
+    ``Categorical`` or ``Enum`` from its strings."""
+    back = [
+        pl.col(k).cast(dt) for k, dt in schema.items() if k in out.schema and out.schema[k] != dt
+    ]
+    return out.with_columns(back) if back else out
+
+
 #: The names of the columns the scores make, beside :data:`RESERVED`'s:
 #: :data:`SUM_FIELDS`, each score's name, and a window's ``window_start``.
 #: A key, clock or weight column of one of these names collides with the
@@ -4509,16 +4539,20 @@ def _hac_query(
     return pl.concat(frames).select(*keys, "target", pl.col("n").cast(pl.Int64), "mean", stat)
 
 
-def _check_ew_gate_reachable(stat: str, half_life: float, min_samples: int, lags: int) -> None:
+def _check_ew_gate_reachable(
+    stat: str, half_life: float, min_samples: int, lags: int, q: int = 1
+) -> None:
     """Refuse a ``half_life`` whose statistic can never be read: the
     variance's size ``(Σω²)² / Σω⁴`` never passes ``(1 + λ²) / (1 − λ²)``,
-    known at the call, so where that is below ``min_samples`` or below
-    ``4 (lags + 1)`` every row of any stream would be null. An output null
-    on every row is an error in the call, not a result (review 584,
-    P7-6)."""
+    known at the call, so where that is below ``min_samples``, below ``q``
+    (the statistic's dimension, 1 but for ``giacomini_white``) or below
+    ``max(q + 1, 4) (lags + 1)`` every row of any stream would be null. An
+    output null on every row is an error in the call, not a result (review
+    584, P7-6)."""
     lam2 = 0.5 ** (2.0 / half_life)
     sup = (1.0 + lam2) / (1.0 - lam2) if lam2 < 1.0 else math.inf
-    need = max(float(min_samples), float(_ROWS_PER_LAG * (lags + 1)))
+    per_lag = max(q + 1, _ROWS_PER_LAG)
+    need = max(float(min_samples), float(q), float(per_lag * (lags + 1)))
     if sup >= need:
         return
     # The least half-life whose supremum reaches `need`: (1 + μ)/(1 − μ) =
@@ -4528,13 +4562,19 @@ def _check_ew_gate_reachable(stat: str, half_life: float, min_samples: int, lags
     # Up to three figures, rounded up, so the half-life named passes.
     scale = 10.0 ** (2 - math.floor(math.log10(least)))
     least = math.ceil(least * scale) / scale
-    who = "rp.eval.diebold_mariano" if stat == "dm" else "rp.eval.clark_west"
+    who = {"dm": "rp.eval.diebold_mariano", "cw": "rp.eval.clark_west"}.get(
+        stat, "rp.eval.giacomini_white"
+    )
+    asks = f"min_samples={min_samples} and lags={lags}"
+    lower = "min_samples or lags"
+    if stat == "gw":
+        asks = f"min_samples={min_samples}, lags={lags} and q={q} instruments"
+        lower = "min_samples, lags or the instruments"
     msg = (
         f"{who}: half_life={half_life:.3g} can never be read: the statistic's variance is "
         f"summed at weights whose size never passes {sup:.3g} rows, below the "
-        f"{int(need)} that min_samples={min_samples} and lags={lags} ask for, so every row "
-        f"would be null. Set half_life to at least {least:.3g}, or lower min_samples or "
-        "lags."
+        f"{int(need)} that {asks} ask for, so every row would be null. Set half_life to "
+        f"at least {least:.3g}, or lower {lower}."
     )
     raise ValueError(msg)
 
@@ -5206,9 +5246,11 @@ def diebold_mariano(
     ``half_life`` that is not finite and above 0, or so long that ``0.5 **
     (1 / half_life)`` is 1.0 in a double (from about 1.25e16 rows), and,
     with ``half_life``, for a ``name`` that ``df`` already has as a
-    column, which the result would replace. :class:`~rheon.WrongTypeError`, a
-    ``TypeError``, for a ``lags`` that is not a whole
-    number, such as ``1.5``.
+    column, which the result would replace, and without it, for a
+    ``group`` column named like a column of the summary (``target``,
+    ``n``, ``mean``, ``dm`` or ``p_value``), which it would replace.
+    :class:`~rheon.WrongTypeError`, a ``TypeError``, for a ``lags`` that is
+    not a whole number, such as ``1.5``.
 
     .. rubric:: Update equation
 
@@ -5367,7 +5409,10 @@ def diebold_mariano(
         half_life=half_life,
     )
     probe = _probe(df)
-    _check_columns(probe, who, group=group)
+    # The summary's own columns; with `half_life` the result is the frame and
+    # one record column, which `_check_name` holds.
+    produced = ("target", "n", "mean", "dm", "p_value") if half_life is None else ()
+    _check_columns(probe, who, group=group, produced=produced)
     keys = _group_keys(group)
     pairs = _paired_residuals(probe, a, b, targets, a_suffix, b_suffix, who)
     values = build_loss_diffs(who, pairs, loss, quantile, linex_a)
@@ -5545,9 +5590,11 @@ def clark_west(
     ``cw`` is null where :func:`diebold_mariano`'s ``dm`` is, of ``f``:
     where every ``f`` of a key is the same value, on an unweighted key with at
     most ``4 (lags + 1)`` rows with an ``f``, and, with ``half_life``, while
-    effective sample size ``(Σ w)² / Σ w²`` is below ``min_samples``, Bartlett
-    effective degrees of freedom ``((Σ w)² / Σ w²) / (lags + 1) < 4``, or ``S``
-    is zero but for rounding.
+    the size of its variance's sum, ``(Σ w²)² / Σ w⁴``, is below
+    ``min_samples``, while Bartlett effective degrees of freedom, that size
+    over ``lags + 1``, are below 4, or where ``S`` is zero but for rounding.
+    ``S`` is a sum at weights ``w²``, so its size, not Kish's ``(Σ w)² / Σ
+    w²`` of the mean, is the number of rows the variance rests on.
     Its ``lags`` are chosen as :func:`diebold_mariano`'s are: 0 only where
     ``f`` is uncorrelated from row to row, and about twice the horizon for
     a target that looks ahead.
@@ -5568,7 +5615,8 @@ def clark_west(
     _frame("rp.eval.clark_west", df, lazy=True)
     _check_min_samples("rp.eval.clark_west", min_samples)
     probe = _probe(df)
-    _check_columns(probe, "rp.eval.clark_west", group=group)
+    produced = ("target", "n", "mean", "cw", "p_value") if half_life is None else ()
+    _check_columns(probe, "rp.eval.clark_west", group=group, produced=produced)
     keys = _group_keys(group)
     pairs = _paired_residuals(
         probe, big, small, targets, big_suffix, small_suffix, "rp.eval.clark_west"
