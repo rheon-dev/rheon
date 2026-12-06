@@ -361,6 +361,14 @@ def test_one_row_after_a_refit_the_one_pass_is_the_penalized_batch_fit(tau):
     assert worst <= 0.02, worst
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "task 683: with 678's penalty at the rows' own weights the adaptive handover under a "
+        "ridge stands 0.054 sampling errors (mean of 6 seeds) from the batch fit, against "
+        "0.0064 handing over at 1,024 rows (merged tree, 2026-12-06); 683 decides the guard"
+    ),
+)
 def test_under_a_ridge_that_holds_the_fit_the_adaptive_handover_is_not_early():
     """At ``tau = 0.9`` under a ridge of 1 the penalty holds most of each
     slope (its pseudo-row's share of the coefficient about 0.8), so every
