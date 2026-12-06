@@ -1865,3 +1865,21 @@ def test_known_variance_high_d_warms_up_in_two_rows():
     out = rp.ModelBank([spec_kv]).fit_predict(df)["b"].struct.unnest()
     assert out["p_change"][0] is None and out["p_change"][1] is None
     assert out["p_change"][2] is not None and 0.0 <= out["p_change"][2] <= 1.0
+
+
+def test_an_obs_var_past_the_doubles_beside_its_prior_is_refused_at_the_build():
+    """Under ``obs_var`` the predictive variance is formed from ``obs_var``
+    times the prior variance of a regime's mean (task 655). Where that
+    product is past the normal doubles every row reported nothing, for the
+    reason ``below_min_weight``; it is refused at the build, naming both,
+    on each side of the edge."""
+    x = np.random.default_rng(5).standard_normal(50) * 1e77
+    ok = run(x, obs_var=1e154, mean_prior=[0.0], min_weight=0.0)
+    assert ok["p_change"].null_count() < 5
+    for kw, word in (
+        ({"obs_var": 1e160}, "mean_precision_prior"),
+        ({"obs_var": 1e-160}, "mean_precision_prior"),
+        ({"obs_var": 1e200, "covariance_prior": [1e200]}, "covariance_prior"),
+    ):
+        with pytest.raises(ValueError, match=rf"(?s)obs_var.*{word}.*not a normal double"):
+            rp.ModelBank([rp.spec.bocpd("b", features=["x0"], mean_prior=[0.0], **kw)])

@@ -32,6 +32,37 @@ functions or window operators, outside the `Moves:` grammar.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Settings no stream can use are refused when the model is built, by
+  name** (PLAN 655). `bocpd` under `obs_var`, where `obs_var` times the
+  prior variance of a regime's mean (`covariance_prior`, or `obs_var /
+  mean_precision_prior`) is not a normal double, reported nothing on every
+  row for the reason `below_min_weight`. `dist_fit` quantile or shortfall
+  levels so near 0 that the normal's quantile is not a finite double (below
+  about `6e-311`) left their slots empty on every row. A saved state that
+  holds either setting still loads and reads as it did; only a new build
+  refuses it. `rheon.gram.lars_path` and `lars_paths` refuse a penalty weight
+  below the least normal double, `2.2250738585072014e-308`: where every
+  weight was one, the path was of no weights at all. `rp.ops.bspline` and
+  `rp.ops.natural_spline` refuse knots whose span or least gap is not a
+  normal double, and `natural_spline` knots whose second derivative at a
+  boundary knot is not one (under about `1e-154` apart or `1e154` across):
+  the basis was NaN, a `ZeroDivisionError`, or, from about `1e158` across,
+  off by up to `1e-5`. No number moves where the setting was usable.
+- **`dist_fit`'s Student-t shortfall at a level so near 0 that the density
+  at its quantile underflows** (PLAN 655): it read `-0`, above its own
+  quantile (`-7e149` at a level of `1e-300` and 2 degrees of freedom),
+  and where the quantile itself is past the doubles it was not a number
+  (named `infinite`, and a debug build stopped on it). The quotient
+  `f(t)/α` is taken whole there, `exp(ln f − ln α)`, and meets the closed
+  form at 2 degrees of freedom to `1e-12`; a quantile past the doubles has a
+  shortfall of `−∞`, named `infinite` as before. Levels whose density at
+  the quantile is a normal double move no bit: the density there is about
+  `α/|t|`, so the move starts below levels of about `1e-154` near one degree
+  of freedom and about `1e-300` at many. Moves: `dist_fit.es*`, under
+  `family="t"`, at those levels.
+
 ## [2.1.0] — 2026-12-02
 
 ### Changed

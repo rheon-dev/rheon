@@ -327,6 +327,33 @@ impl DistFitCfg {
         (share / start::ROW_BYTES) as usize
     }
 
+    /// Levels no fit can report at, refused when a model is built but not
+    /// when a saved state is loaded. A level so near 0 that the normal's
+    /// own quantile there is not a finite double (below about `6e-311`,
+    /// where `exp(x²/2)` in its last correction overflows) gives no
+    /// quantile or shortfall in any family: the slot was empty on every row.
+    pub(crate) fn refuse_unusable(&self) -> Result<(), String> {
+        let mut no = crate::Refusals::new();
+        for (what, levels) in [
+            ("quantiles", &self.quantiles),
+            ("es_levels", &self.es_levels),
+        ] {
+            let bad: Vec<String> = levels
+                .iter()
+                .filter(|p| !crate::special::ndtri(**p).is_finite())
+                .map(|p| format!("{p:e}"))
+                .collect();
+            if !bad.is_empty() {
+                no.refuse(format!(
+                    "dist_fit: each of {what} must be a level whose normal quantile is a finite \
+                     number, but these are too near 0 for it: {}. Give levels of 1e-300 or more.",
+                    bad.join(", ")
+                ));
+            }
+        }
+        no.finish()
+    }
+
     pub fn validate(&self) -> Result<(), String> {
         let mut no = crate::Refusals::new();
         if self.n_targets == 0 {
@@ -475,6 +502,9 @@ const INV_SQRT_TAU: f64 = 0.398_942_280_401_432_7; // 1/√(2π)
 impl DistFit {
     pub fn new(cfg: DistFitCfg) -> Result<Self, String> {
         cfg.validate()?;
+        // Not in `validate`, which a load runs too: a state saved with such
+        // a level still loads.
+        cfg.refuse_unusable()?;
         let t = match cfg.family {
             DistFamily::StudentT => (0..cfg.n_targets).map(|_| TFit::new()).collect(),
             _ => Vec::new(),

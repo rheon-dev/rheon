@@ -366,10 +366,33 @@ pub(crate) fn lower_es(alpha: f64, eta: f64) -> f64 {
         return f64::NEG_INFINITY;
     }
     let t = ppf(alpha, eta);
-    if eta == 0.0 {
-        return -libm::exp(-0.5 * t * t - HALF_LN_TAU) / alpha;
+    if t.is_infinite() {
+        // A quantile past the doubles has a shortfall below it: `−∞`, where
+        // the product below is `∞ · 0`.
+        return t;
     }
-    -(1.0 + eta * t * t) / (1.0 - eta) * libm::exp(log_density(t, eta)) / alpha
+    let ln_f = if eta == 0.0 {
+        -0.5 * t * t - HALF_LN_TAU
+    } else {
+        log_density(t, eta)
+    };
+    let f = libm::exp(ln_f);
+    // `f(t) / α`, where the density at the quantile is a normal double; at
+    // a level so near 0 that it is not (below about `1e-300` beside a heavy
+    // tail), `f` loses its digits or is 0, and the quotient is taken whole,
+    // `exp(ln f − ln α)`, which is of the size of `|t|`.
+    // The plain path keeps its order of operations, so it moves no bit.
+    if f >= f64::MIN_POSITIVE {
+        if eta == 0.0 {
+            return -f / alpha;
+        }
+        return -(1.0 + eta * t * t) / (1.0 - eta) * f / alpha;
+    }
+    let ratio = libm::exp(ln_f - libm::log(alpha));
+    if eta == 0.0 {
+        return -ratio;
+    }
+    -(1.0 + eta * t * t) / (1.0 - eta) * ratio
 }
 
 #[cfg(test)]

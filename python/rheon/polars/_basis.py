@@ -23,6 +23,7 @@ from __future__ import annotations
 import itertools
 import math
 import numbers
+import sys
 from collections.abc import Sequence
 from typing import Literal
 
@@ -138,6 +139,52 @@ def _validate_knots(
             )
         vals.append(v)
     return tuple(vals)
+
+
+def _check_knot_spacing(knots: tuple[float, ...], who: str) -> None:
+    """Refuse knots whose span or a gap between neighbours is not a normal double.
+
+    The basis divides by the gaps (``1/gap`` is past the doubles below the
+    least normal one) and reads ``x - k_0`` up to the span, which overflows
+    where the knots run from near ``-1.8e308`` to near ``1.8e308``.
+    """
+    if len(knots) < 2:
+        return
+    span = knots[-1] - knots[0]
+    gap = min(b - a for a, b in itertools.pairwise(knots))
+    if not (math.isfinite(span) and gap >= sys.float_info.min):
+        raise ValueError(
+            f"{who}: knots {list(knots)!r} span {span!r} with a least gap of {gap!r}, and both "
+            f"must be normal doubles, from {sys.float_info.min!r} to {sys.float_info.max!r}: "
+            "the basis divides by the gaps and reads x - knots[0] across the span. Pass knots "
+            "in the feature's own units, rescaled if need be."
+        )
+
+
+def _check_boundary_curvature(
+    knots: tuple[float, ...], d2_lo: list[float], d2_hi: list[float], who: str
+) -> None:
+    """Refuse knots whose boundary second derivatives are not normal doubles.
+
+    The natural spline's constraint is the cubic basis's second derivative
+    at each boundary knot, of the size ``1/(gap * gap')``: over or under the
+    doubles where the knots are under about ``1e-154`` apart or ``1e154``
+    across. There the null space was taken from NaN (every value NaN) or
+    from zeros (``ZeroDivisionError``), and from subnormal values short of
+    their digits between the two.
+    """
+    for row in (d2_lo, d2_hi):
+        bad = not any(row) or any(
+            not math.isfinite(v) or (v != 0.0 and abs(v) < sys.float_info.min) for v in row
+        )
+        if bad:
+            raise ValueError(
+                f"{who}: knots {list(knots)!r} are too close together or too far apart for "
+                "a natural spline: its constraint, the cubic basis's second derivative at "
+                f"the boundary knots, about 1/(gap * gap'), is {row!r}, and every value of it "
+                "must be 0 or a normal double. Pass knots in the feature's own units, "
+                "rescaled if need be: gaps of more than about 1e-154, a span under about 1e154."
+            )
 
 
 def _check_bool(value: object, name: str, who: str) -> bool:
@@ -478,7 +525,8 @@ def bspline(
         ``str`` nor ``None``.
     ``ValueError``
         ``knots`` has fewer than two values, holds a non-finite value, or is
-        not strictly increasing; ``degree`` is outside 0 to 10; ``degree=0``
+        not strictly increasing; their span, or a gap between neighbours, is
+        not a normal double; ``degree`` is outside 0 to 10; ``degree=0``
         with two knots and ``include_bias=False`` (which leaves no basis
         column); ``extrapolation`` is not one of ``"constant"``, ``"linear"`` or
         ``"null"``; or ``input`` or ``prefix`` is empty.
@@ -508,6 +556,7 @@ def bspline(
     who = "rp.ops.bspline"
     x, out_prefix = _resolve_input(input, prefix, "bs", who)
     knot_vals = _validate_knots(knots, min_count=2, who=who)
+    _check_knot_spacing(knot_vals, who)
     deg = _check_int_range(degree, "degree", 0, _MAX_DEGREE, who)
     bias = _check_bool(include_bias, "include_bias", who)
     if not isinstance(extrapolation, str):
@@ -617,7 +666,11 @@ def natural_spline(
         neither a ``str`` nor ``None``.
     ``ValueError``
         ``knots`` has fewer than two values, holds a non-finite value, or is
-        not strictly increasing; or ``input`` or ``prefix`` is empty.
+        not strictly increasing; their span, or a gap between neighbours, is
+        not a normal double, or the second derivative at a boundary knot,
+        which the natural spline is held to, is not one (knots under about
+        ``1e-154`` apart or ``1e154`` across); or ``input`` or ``prefix`` is
+        empty.
 
     .. rubric:: Examples
 
@@ -642,12 +695,14 @@ def natural_spline(
     who = "rp.ops.natural_spline"
     x, out_prefix = _resolve_input(input, prefix, "ns", who)
     knot_vals = _validate_knots(knots, min_count=2, who=who)
+    _check_knot_spacing(knot_vals, who)
     bias = _check_bool(include_bias, "include_bias", who)
 
     k_lo, k_hi = knot_vals[0], knot_vals[-1]
     deg = 3
     vals_lo, slopes_lo, d2_lo = _bspline_scalar_eval(k_lo, knot_vals, deg)
     vals_hi, slopes_hi, d2_hi = _bspline_scalar_eval(k_hi, knot_vals, deg)
+    _check_boundary_curvature(knot_vals, d2_lo, d2_hi, who)
 
     start = 0 if bias else 1
     c0 = d2_lo[start:]

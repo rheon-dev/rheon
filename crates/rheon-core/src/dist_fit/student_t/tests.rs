@@ -278,3 +278,36 @@ fn the_quantile_meets_across_its_switch() {
         }
     }
 }
+
+/// PLAN 655 (THY-09 (c)): the lower shortfall at levels so near 0 that the
+/// density at the quantile is below the normal doubles. `f(t)` underflowed,
+/// and the shortfall read `-0`, above its own quantile of `-7e149`; and
+/// where the quantile itself is past the doubles, `∞ · 0` made it not a
+/// number. Oracle: at `ν = 2` both are closed forms, `t = (2α − 1) /
+/// √(2α(1 − α))` and `E[Z | Z ≤ t] = −1 / (α √(2 + t²))`, on both sides of
+/// the edge (`1e-200` takes the plain path, `1e-300` and below the other).
+#[test]
+fn the_shortfall_holds_where_the_density_at_the_quantile_underflows() {
+    for a in [1e-200f64, 1e-280, 1e-300, 1e-307, 2e-308] {
+        let t = (2.0 * a - 1.0) / (2.0 * a * (1.0 - a)).sqrt();
+        let want = -1.0 / (a * (2.0 + t * t).sqrt());
+        let got = lower_es(a, 0.5);
+        assert!(close(got, want, 1e-12), "{a:e}: {got:e} against {want:e}");
+        assert!(got < ppf(a, 0.5), "{a:e}");
+    }
+    // Lighter tails, where the closed form is the limit `t ν/(ν − 1)`, which
+    // these quantiles are far enough out to meet to the doubles.
+    for eta in [0.1, 0.25, 0.4] {
+        for a in [1e-300, 1e-307] {
+            let t = ppf(a, eta);
+            let got = lower_es(a, eta);
+            assert!(
+                close(got / t, 1.0 / (1.0 - eta), 1e-10),
+                "{eta} {a:e}: {got:e}"
+            );
+        }
+    }
+    // A quantile past the doubles has a shortfall of `−∞`, not NaN.
+    assert!(ppf(1e-300, 0.8).is_infinite());
+    assert_eq!(lower_es(1e-300, 0.8), f64::NEG_INFINITY);
+}

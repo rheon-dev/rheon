@@ -364,10 +364,14 @@ pub fn lars_lasso_weighted(
 ) -> Result<LarsPath, String> {
     let k = d.len();
     debug_assert_eq!(weights.len(), k);
-    if let Some(j) = (0..k).find(|&j| live[j] && !(weights[j].is_finite() && weights[j] > 0.0)) {
+    // A subnormal weight is refused with the rest: where every weight is
+    // one, the power of two that brings them near 1 below, `2^centre`, is
+    // past the doubles, and the path read back is of no weights at all.
+    if let Some(j) = (0..k).find(|&j| live[j] && !(weights[j].is_normal() && weights[j] > 0.0)) {
         return Err(format!(
-            "penalty weight {} for column {j} must be finite and above 0. Set every penalty \
-             weight to a finite positive value.",
+            "penalty weight {:e} for column {j} must be finite and above 0, and no smaller than \
+             the least normal double, 2.2250738585072014e-308. Set every penalty weight to a \
+             finite positive value of at least that size.",
             weights[j]
         ));
     }

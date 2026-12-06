@@ -1544,6 +1544,32 @@ fn penalty_weights_near_the_ends_of_the_doubles_walk_the_scaled_path() {
     assert!(err.contains("2^256"), "{err}");
 }
 
+/// PLAN 655 (THY-29 (3)): a subnormal penalty weight is refused by name.
+/// Where every weight is one, `2^centre` is past the doubles and the path
+/// read back was of no weights at all; the least normal weight still walks
+/// the scaled path (both sides of the edge).
+#[test]
+fn a_subnormal_penalty_weight_is_refused_and_the_least_normal_one_walks() {
+    let (r, d) = design(23, 300, 4, 0.5, &[1.0, -0.6, 0.4, 0.3]);
+    let rows = DenseRows { r: &r, k: 4 };
+    let live = [true; 4];
+    let base = [1.0, 2.0, 0.5, 1.5];
+    let want = lars_lasso_weighted(&rows, &d, &live, &base, LarsLimits::default()).unwrap();
+    for w in [
+        base.map(|x| x * 1e-310),
+        [f64::MIN_POSITIVE / 2.0, 2.0, 0.5, 1.5],
+    ] {
+        let err = lars_lasso_weighted(&rows, &d, &live, &w, LarsLimits::default()).unwrap_err();
+        assert!(err.contains("least normal double"), "{err}");
+    }
+    let w = base.map(|x| x * 2.0 * f64::MIN_POSITIVE);
+    let got = lars_lasso_weighted(&rows, &d, &live, &w, LarsLimits::default()).unwrap();
+    assert_eq!(got.len(), want.len());
+    for (g, x) in got.coefs.iter().zip(&want.coefs) {
+        assert!((g - x).abs() <= 1e-12 * (1.0 + x.abs()), "{g} against {x}");
+    }
+}
+
 /// The size a decayed stream grows to is read from a Gram whose first row
 /// came at no clock (review 2026-11-23, LASSO-2): the bank's first row has
 /// no clock before it, so it decays by 1 and `prior_scale` after `t` unit

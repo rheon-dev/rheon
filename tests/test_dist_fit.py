@@ -223,6 +223,10 @@ def test_names_match_the_realized_struct():
         ({"quantiles": [0.0]}, "quantiles"),
         ({"quantiles": [0.5, 1.0]}, "quantiles"),
         ({"es_levels": [-0.1]}, "es_levels"),
+        # A level so near 0 that the normal's quantile is not a finite double
+        # (task 655): every row left the slot empty; 1e-300 still reports.
+        ({"quantiles": [1e-312, 0.5]}, "normal quantile is a finite"),
+        ({"es_levels": [1e-320]}, "normal quantile is a finite"),
         ({"floc": float("nan")}, "floc"),
         ({"emit_sigma": True}, "emit_sigma"),
     ],

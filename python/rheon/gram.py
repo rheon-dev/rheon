@@ -2165,6 +2165,15 @@ def _lars_weights(
             "rheon.gram.lasso_path for a weight of 0."
         )
         raise ValueError(msg)
+    tiny = float(np.finfo(float).tiny)
+    if not np.all(pw >= tiny):
+        msg = (
+            f"{who}: penalty_weights must be no smaller than the least normal double, {tiny!r}, "
+            f"but they are {pw.tolist()!r}: a subnormal weight has lost digits, and where every "
+            "weight is one the path cannot be scaled into the doubles. Set each weight to a "
+            "finite positive value of at least that size."
+        )
+        raise ValueError(msg)
     return [float(v) for v in pw]
 
 
@@ -2252,7 +2261,8 @@ def lars_path(
         ``TypeError``.
     ``ValueError``
         A limit below 1; ``penalty_weights`` of the wrong length, or not
-        finite and above 0; ``threads`` below 1; the intercept or a column
+        finite and at least the least normal double, ``2.2250738585072014e-308``;
+        ``threads`` below 1; the intercept or a column
         named twice among ``features``, as for :func:`solve`.
     ``TypeError``
         ``threads`` that is not an integer or ``None``, such as a bool or a
