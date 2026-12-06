@@ -25,6 +25,8 @@ from scipy.stats import rankdata
 from rheon import polars as rp
 from rheon.polars._formula import from_tree, to_tree
 
+TIER = "essential"
+
 CLOCK: dict[str, Any] = {"clock": "t", "gap_cap": 1e9}
 
 

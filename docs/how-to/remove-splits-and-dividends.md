@@ -287,10 +287,10 @@ whole file:
 ```python
 def adjust(chunk, carried):
     """The factor and the index of a chunk, from the last price and last index of the chunk before."""
-    start = carried if carried is not None else pl.DataFrame(      # the first chunk carries nothing
+    start = carried if carried is not None else pl.LazyFrame(      # the first chunk carries nothing
         schema={"symbol": pl.String, "last_price": pl.Float64, "last_index": pl.Float64})
     return (
-        chunk.join(start.lazy(), on="symbol", how="left")                                  # 2
+        chunk.join(start, on="symbol", how="left")                                         # 2
         .sort("symbol", "day")                                                             # 3
         .with_columns(last_index=pl.col("last_index").fill_null(1.0),
                       before=pl.col("price").shift(1).over("symbol").fill_null(pl.col("last_price")))
@@ -308,7 +308,7 @@ carry = first.group_by("symbol").agg(last_price=pl.col("price").last(), last_ind
 carry.write_parquet("carry.parquet")                                   # beside the bank's saved state
 
 # 2 and 3. The second chunk starts from them.
-second = adjust(prices.filter(pl.col("day") >= 30), pl.read_parquet("carry.parquet")).collect()
+second = adjust(prices.filter(pl.col("day") >= 30), pl.scan_parquet("carry.parquet")).collect()
 split = pl.concat([first, second]).sort("symbol", "day")
 print(f"two chunks: {first.height} rows, then {second.height}; largest gap from one run's index "
       f"{(split['index'] - whole['index']).abs().max():.1e}")

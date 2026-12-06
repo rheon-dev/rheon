@@ -77,7 +77,7 @@ for spec in ("all_10", "bic", "true_2"):
 
 ```text
 all_10: rows 20-199 1.256, rows 200 on 1.015
-bic: rows 20-199 1.069, rows 200 on 1.009
+bic: rows 20-199 1.074, rows 200 on 1.009
 true_2: rows 20-199 1.047, rows 200 on 1.009
 ```
 

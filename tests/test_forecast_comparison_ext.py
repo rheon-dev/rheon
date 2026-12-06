@@ -21,7 +21,7 @@ from statsmodels.stats.sandwich_covariance import S_hac_simple, weights_bartlett
 from rheon import _rheon as _native
 from rheon import polars as rp
 
-TIER = "essential"
+TIER = "mixed"
 
 
 def _two_spec_frame(seed: int = 13, n: int = 240) -> pl.DataFrame:

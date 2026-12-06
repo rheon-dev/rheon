@@ -824,7 +824,13 @@ CASES: list[Case] = [
     Case(
         "marginal2",
         "marginal",
-        {**XY, **NOCOEF2, "bin_edges": [[-0.5, 0.5]] * 3, "shards": "auto"},
+        {
+            **XY,
+            **NOCOEF2,
+            "bin_edges": [[-0.5, 0.5]] * 3,
+            "shards": "auto",
+            "max_state_bytes": 512 * 1024,
+        },
     ),
     # The bins' refit beside given edges, holding its rows to the count.
     Case(
@@ -997,7 +1003,11 @@ CASES: list[Case] = [
             "gap_cap": 6.0,
         },
     ),
-    Case("rcov_bandwidth", "rcov", {"features": F3, **CLOSE, "bandwidth": 5}),
+    Case(
+        "rcov_bandwidth",
+        "rcov",
+        {"features": F3, **CLOSE, "bandwidth": 5, "max_state_bytes": 512 * 1024},
+    ),
     Case(
         "rcov_preavg",
         "rcov",
@@ -1976,6 +1986,7 @@ CASES: list[Case] = [
             "prune_every": 5.0,
             "macro_link": 2.0,
             "standardize": False,
+            "max_state_bytes": 512 * 1024,
         },
     ),
     Case(
