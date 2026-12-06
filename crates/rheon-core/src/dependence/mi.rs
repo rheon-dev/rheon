@@ -13,7 +13,7 @@
 //!
 //! ```text
 //! MI    = sum_{n_ab > 0} (n_ab / N) * libm::log((n_ab / n_a) * (N / n_b))   (nats)
-//! MI_MM = MI - (B_xy - B_x - B_y + 1) / (2 * N)                             (unit weights only)
+//! MI_MM = MI - (B_xy - B_x - B_y + 1) / (2 * N_e)       N_e = (Σw)² / Σw², Kish's size of the weights
 //! ```
 //!
 //! Under decay, stored cell weights stay undecayed against a single group

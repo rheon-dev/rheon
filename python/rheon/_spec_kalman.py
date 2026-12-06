@@ -818,11 +818,14 @@ def kalman(
     variance the coefficients do not have. The standard errors then come
     out about ``sqrt(2)`` too large: a mean squared error over
     ``se_coef ** 2`` of 0.47 to 0.50 at ``coef_half_life`` 50 and 200,
-    against 0.95 to 1.06 on a walk of the implied variance. And with ``R``
-    the EW variance of the out-of-sample residuals, which already carry the
-    estimation error, ``error_inflation`` counts that error twice: the mean
-    squared error over ``R * error_inflation ** 2`` is 0.96 at
-    ``coef_half_life`` 50.
+    against 0.95 to 1.06 on a walk of the implied variance. The noise ``R``
+    is the EW mean of each row's squared innovation over its own predictive
+    variance (the paragraph on weights above), so the prediction's
+    variance counts the estimation error once: on a walk of the implied
+    variance the mean squared ``mahal`` is 1.00 at 10 and 20 coefficients
+    and ``coef_half_life`` 20 and 50. On a truth that does not move ``R``
+    reads below the noise, since the walk's variance the truth lacks is
+    counted as the coefficients'.
     """
     model: dict[str, Any] = {
         "type": "kalman",

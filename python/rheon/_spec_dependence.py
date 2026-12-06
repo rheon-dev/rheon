@@ -238,7 +238,7 @@ def dependence(
     As every builder does (:mod:`rheon.spec`); and ``ValueError`` naming the
     problem for empty or unknown ``measures``, duplicate measures, rank
     measures without ``window_rows`` or ``window_size``, finite decay beside a
-    window or ``"mi_mm"`` or ranks, both ``window_rows`` and ``window_size``,
+    window or ranks, both ``window_rows`` and ``window_size``,
     ``closed="both"`` without ``window_size``, invalid bin counts or non-monotone
     edges, unused binning or rank-cadence settings, or a fixed state exceeding
     ``max_state_bytes``. ``fit_predict`` raises if dynamic state under
@@ -252,7 +252,7 @@ def dependence(
     .. code-block:: text
 
         MI     = sum_{n_ab > 0} (n_ab / N) * ln((n_ab / n_a) * (N / n_b))
-        MI_MM  = MI - (B_xy - B_x - B_y + 1) / (2 * N)        [unit weights only]
+        MI_MM  = MI - (B_xy - B_x - B_y + 1) / (2 * N_e)      N_e = (Σw)² / Σw²
         tau_b  = (n_c - n_d) / sqrt((n_0 - n_1) * (n_0 - n_2))
         rho    = corr(avg_rank(x), avg_rank(y))
         xi     = 1 - n * sum |r_{i+1} - r_i| / (2 * sum l_i * (n - l_i))

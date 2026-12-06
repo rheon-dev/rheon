@@ -108,10 +108,16 @@ def dcc(
         Kish's effective count of the rows above ``k`` with a positive
         definite ``Q̄``; for learned parameters its fit is withheld
         (``withheld_reason`` ``not_identified``) until its likelihood-ratio
-        statistic against constant correlation reaches χ² at 0.999 (13.8 for
-        ``alpha`` and ``beta``, 16.3 with ``gamma``), its projected Newton
-        gain is at most ``10⁻⁶`` nats, and its parameters are localized. The
-        test of that depends on this parameter. Given, it reads the expected
+        statistic against constant correlation reaches χ² of its
+        restrictions at the try's share of a level of 0.001 spent over all
+        the tries, ``0.001 / (j (j + 1))`` at try ``j`` (15.2 for
+        ``alpha`` and ``beta`` and 17.7 with ``gamma`` at the first try)
+        and its parameters are localized. A try that passes both but whose
+        projected Newton gain is above ``10⁻⁶`` nats, short of its optimum,
+        waits as the start's own warm-up (``below_warm_rows``), and while a
+        margin's start is short of its optimum the model reads
+        ``not_converged``. The test of localization depends on this
+        parameter. Given, it reads the expected
         Fisher standard errors at Kish's count: ``alpha``, ``beta`` (and
         ``δ γ``) each within ``1 / (2 √χ²₁(0.999)) ≈ 0.152``, the shock
         feedback ``α + δ γ`` above 0, and ``SE(ln(1 - P)) ≤ 2``. Left out,

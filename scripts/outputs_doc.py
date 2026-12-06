@@ -578,10 +578,11 @@ ALSO_NULL: dict[str, str] = {
 #: `bocpd`'s fields, null while its first rows set a prior left out (task 195).
 BOCPD_STEMS = ("p_change", "run_mode", "run_mean", "pred_<f>", "loglik")
 BOCPD_WARM = (
-    "while withheld, which includes the first `warm_rows` learned rows (by default the feature "
-    "count plus 2) where `mean_prior` or `covariance_prior` is left out, since they set the prior "
-    "left out; and on a row whose predictive cannot be evaluated (counted by "
-    "`ModelBank.solve_failures()`)"
+    "while withheld, which includes the learned rows held to set a prior that `mean_prior` or "
+    "`covariance_prior` leaves out: by default until Kish's effective size of their weights "
+    'reaches 9 (and, under `covariance_type="full"`, more rows than the feature count plus 1), '
+    "or the feature count plus 2 rows where they set only the mean; and on a row whose "
+    "predictive cannot be evaluated (counted by `ModelBank.solve_failures()`)"
 )
 
 #: A model whose meaning for a stem differs from `MEANING`'s.
@@ -701,6 +702,13 @@ ALSO_NULL_BY_MODEL: dict[tuple[str, str], str] = {
         "shingle buffer (`below_warm_rows`)"
     ),
     **{("bocpd", stem): BOCPD_WARM for stem in BOCPD_STEMS},
+    **{
+        ("hoeffding_tree_classifier", s): (
+            "while withheld, before any row has carried a class, and on a row whose leaf holds "
+            "no weight or whose naive Bayes scores cannot be normalized"
+        )
+        for s in ("class", "p_<label>")
+    },
 }
 
 #: The fields a model's own switch adds, shown under its table: the model, the

@@ -12,8 +12,11 @@
 //!
 //! - *what is not a number a model can take*: a null (the plumbing writes
 //!   [`NULL`] for one), any other NaN, `+inf`, `-inf`, and a finite value
-//!   past [`crate::INPUT_BOUND`], each counted apart. Every other value is
-//!   *usable*, and the rest is over the usable values alone;
+//!   past [`crate::INPUT_BOUND`], each counted apart. A null is told from a
+//!   NaN by [`NULL`]'s payload alone, so a NaN in the data that carries
+//!   exactly that payload (read from a file, since no arithmetic produces
+//!   it) counts as a null. Every other value is *usable*, and the rest is
+//!   over the usable values alone;
 //! - *moments*: the count `n`, the mean, and the central sums `M2`, `M3`,
 //!   `M4`, by Terriberry's one-pass update (Pébay 2008, eq. 2.1-2.3), the
 //!   mean a compensated pair ([`crate::comp`]):

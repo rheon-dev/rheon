@@ -1257,3 +1257,113 @@ class TestMath6:
         with pytest.raises(TypeError, match=r"a subset's positions must be whole numbers"):
             pg.solve_subsets(grams, [[0, bad]])
         assert len(pg.solve_subsets(grams, [[np.int64(0), 1]])) == 1
+
+
+def _hand_gram(n, w, seed, k=3, m=2):
+    """A Gram built by hand, as a mapping from elsewhere would be: ``n``
+    rows of weights near ``w``, ``k`` columns (the first the intercept) and
+    ``m`` targets."""
+    rng = np.random.default_rng(seed)
+    x = rng.standard_normal((n, k))
+    x[:, 0] = 1.0
+    y = x @ rng.standard_normal((k, m)) + rng.standard_normal((n, m))
+    wt = rng.uniform(0.5, 2.0, size=n) * w
+    big = wt.sum()
+    mu = wt @ x / big
+    ym = wt @ y / big
+    kish = big * big / (wt * wt).sum()
+    return {
+        "columns": [f"c{i}" for i in range(k)],
+        "targets": [f"y{j}" for j in range(m)],
+        "weight_sum": big,
+        "n_kish": kish,
+        "means": mu,
+        "comoments": ((x - mu).T * wt) @ (x - mu) / big,
+        "cross_moments": (y.T * wt) @ x / big,
+        "means_by_target": np.tile(mu, (m, 1)),
+        "cross_centered": ((y - ym).T * wt) @ (x - mu) / big,
+        "target_weights": np.full(m, big),
+        "target_means": ym,
+        "target_vars": ((y - ym) ** 2 * wt[:, None]).sum(axis=0) / big,
+        "target_n_kish": np.full(m, kish),
+    }
+
+
+def _scaled(g, s):
+    """``g`` with every weight times ``s``, a power of two: the same rows at
+    another weight scale, exactly."""
+    return dict(
+        g, weight_sum=g["weight_sum"] * s, target_weights=np.asarray(g["target_weights"]) * s
+    )
+
+
+class TestMergeAtAnyWeightScale:
+    """Review 2026-12-05 THY-12: ``merge`` squared the parts' weights as
+    they stood, so a pooled weight below about ``1.5e-162`` (a decayed
+    stream, or a Gram built by hand) raised ``ZeroDivisionError`` and one
+    past ``1.3e154`` ``OverflowError``, and a pool within lost its Kish
+    size. Each square is now read over a power of two near the weights,
+    as ``rheon_core``'s merge reads it."""
+
+    PARTS = [(5, 0), (9, 1), (4, 2)]
+
+    @pytest.mark.parametrize("within", [False, True])
+    @pytest.mark.parametrize("s", [1.0, 2.0**-300, 2.0**-560, 2.0**520], ids=str)
+    def test_a_merge_at_any_weight_scale_is_the_merge_at_unit_scale(self, within, s):
+        """Every weight times a power of two is the same rows at another
+        scale, exactly, so every key but the weights is the merge at unit
+        scale to the bit: in range (1, ``2**-300``) as it was, and past the
+        square's range (``2**-560``, ``2**520``), where it raised."""
+        unit = [_hand_gram(n, 1.0, seed) for n, seed in self.PARTS]
+        want = pg.merge(unit, within=within)
+        got = pg.merge([_scaled(p, s) for p in unit], within=within)
+        assert got["weight_sum"] == want["weight_sum"] * s
+        np.testing.assert_array_equal(got["target_weights"], want["target_weights"] * s)
+        assert got["n_kish"] is not None and got["n_kish"] == want["n_kish"]
+        for key in ("means", "comoments", "cross_moments", "cross_centered", "target_means"):
+            np.testing.assert_array_equal(got[key], want[key], err_msg=key)
+        for key in ("target_vars", "target_n_kish"):
+            np.testing.assert_array_equal(got[key], want[key], err_msg=key)
+
+    def test_a_part_with_weight_and_no_kish_size_makes_the_size_unknown(self):
+        """A ``NaN`` (or 0) in a part's ``target_n_kish`` where it has
+        weight for the target was read as no squared weights at all, so
+        the pool counted the part's weight and none of its rows. It is now
+        unknown for that target alone; the same entry where the part has
+        no weight for the target holds nothing and changes nothing."""
+        a, b = (_hand_gram(n, 1.0, seed) for n, seed in self.PARTS[:2])
+        want = pg.merge([a, b])["target_n_kish"]
+        for bad in (np.nan, 0.0):
+            a_bad = dict(a, target_n_kish=np.array([bad, a["target_n_kish"][1]]))
+            got = pg.merge([a_bad, b])["target_n_kish"]
+            assert np.isnan(got[0])
+            assert got[1] == want[1]
+        idle = dict(
+            a,
+            target_weights=np.array([0.0, a["target_weights"][1]]),
+            target_n_kish=np.array([np.nan, a["target_n_kish"][1]]),
+        )
+        assert pg.merge([idle, b])["target_n_kish"][0] == b["target_n_kish"][0]
+
+    @pytest.mark.parametrize("within", [False, True])
+    def test_a_part_with_no_weight_adds_nothing_even_where_it_holds_nan(self, within):
+        """A part of weight 0 was multiplied in at 0, so its ``NaN``
+        moments made the pool's ``NaN`` (``0 * nan``), and its ``0 * x``
+        moved the other parts' moments by a rounding. It adds nothing now,
+        in any position."""
+        a, b = (_hand_gram(n, 1.0, seed) for n, seed in self.PARTS[:2])
+        k = len(a["columns"])
+        empty = dict(
+            a,
+            weight_sum=0.0,
+            n_kish=None,
+            means=np.full(k, np.nan),
+            comoments=np.full((k, k), np.nan),
+            target_weights=np.zeros(2),
+            target_n_kish=np.full(2, np.nan),
+        )
+        want = pg.merge([a, b], within=within)
+        for parts in ([empty, a, b], [a, empty, b], [a, b, empty]):
+            got = pg.merge(parts, within=within)
+            for key in ("means", "comoments", "n_kish", "target_n_kish"):
+                np.testing.assert_array_equal(got[key], want[key], err_msg=key)

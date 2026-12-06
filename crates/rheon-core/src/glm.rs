@@ -270,7 +270,7 @@
 //!
 //! ```text
 //! h(u) = u − η + w q e^((1−p)u) (e^u − y) = 0,     q = q'/(1 − w W q') = x̃'(λG + P)⁻¹x̃
-//! β_t = β_{t−1} + ((u − η)/δ) (G_t + R I)⁻¹ w W (z − η) x̃
+//! β_t = β_{t−1} + ((u − η)/δ) (G_t + P_t)⁻¹ w W (z − η) x̃
 //! ```
 //!
 //! `q` is the one before the row, by Sherman-Morrison from the step
@@ -1725,7 +1725,8 @@ impl Glm {
     /// Target `j`'s learned row under the inverse or power link once its
     /// refit has run or been given up: the row's own penalized deviance
     /// minimised exactly (the module docs, *The exact row step*). With `P
-    /// = (G + R I)⁻¹` after the row's decay and `q = x̃'P x̃`, the row's
+    /// = (G + D)⁻¹` after the row's decay, `D` the penalty's diagonal
+    /// holding the intercept by `R` as well, and `q = x̃'P x̃`, the row's
     /// `η` moves to the root `u > 0` of [`prox_root`] -- where the fit
     /// gives a mean, the rows' share of the pull taken as rows at it under
     /// the family's deviance, its target the pooled mean -- `β += ((u −

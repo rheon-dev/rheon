@@ -3657,7 +3657,8 @@ def ew_cov(
         beta    = min(max((F - |C|^2) / (p * n), 0), delta_s)
         s_lw    = beta / delta_s                   (0 where beta or delta_s is 0)
         alpha   = |C|^2 / p**2
-        s_oas   = min((alpha + mu**2) / ((n + 1) * (alpha - mu**2 / p)), 1)
+        s_oas   = min(((1 - 2/p) * alpha + mu**2)
+                      / ((n + 1 - 2/p) * (alpha - mu**2 / p)), 1)
 
     .. rubric:: Example
 
@@ -3726,13 +3727,16 @@ def ew_cov(
     section 3.3: it estimates the squared error the moments carry from the
     rows' fourth moments. ``"oas"`` is the oracle-approximating shrinkage of
     Chen, Wiesel, Eldar and Hero (2010), IEEE Trans. Signal Processing 58,
-    Eq. 23, in scikit-learn's form, which drops the paper's ``2/p`` terms:
-    ``s`` moves by ``O(1/p)`` against the paper, and scikit-learn's ``OAS``
-    gives the same number. With one feature both are 0. At unit weights and
-    no decay, the moments of the rows so far are scikit-learn's
-    ``LedoitWolf``, ``OAS`` and ``ShrunkCovariance`` on those rows, under
-    ``bias=True``, whose divisor is theirs; under ``bias=False`` the shrunk
-    matrix is multiplied by ``c``, which moves no ``s``.
+    Eq. 23, the limit of their iteration. scikit-learn's ``OAS`` drops the
+    paper's ``2/p`` terms, which moves ``s`` by ``O(1/p)``: at two features
+    and 20 rows its form shrinks by 0.32 where the paper's shrinks by 0.19,
+    and lands further from the true matrix than no shrinkage at all, where
+    the paper's lands nearer. With one feature both are 0. At unit weights
+    and no decay, the moments of the rows so far are scikit-learn's
+    ``LedoitWolf`` and ``ShrunkCovariance`` on those rows, and its ``OAS``
+    with the ``2/p`` terms put back, under ``bias=True``, whose divisor is
+    theirs; under ``bias=False`` the shrunk matrix is multiplied by ``c``,
+    which moves no ``s``.
 
     Both intensities read Kish's effective size ``n = W**2 / Q``, not the
     weight ``W`` that ``weight_sum`` and ``min_weight`` read. Each estimates

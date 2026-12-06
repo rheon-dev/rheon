@@ -310,10 +310,12 @@ library's learn mask: the row is scored and teaches nothing. The default depends
 | 1 | `bocpd` |
 | 0, each having a gate of its own or nothing to gate | `ewridge`, `ewm_moments`, `seqtest`, `rcov`, `hmm`, `corrchange`, `audit`, `hawkes`, `garch`, `dcc`, `realized`, `pca`, `power_variation`, `tdigest`, `ddsketch`, `ar`, `spectral`, `sarima`, `gmm`, `isotonic`, `krls`, `vector_ar`, `dependence`, `hoeffding_tree_classifier`, `hoeffding_tree_regressor`, `bandit`, `dist_fit`, `half_space_trees`, `random_cut_forest` |
 
-When `ewridge` has active slope bounds or a fixed slope sum (`coef_min`,
-`coef_max`, `coef_sum`), it has no linear least-squares noise gate, so its
-default `min_weight` switches to one per unknown and finite
-`max_error_inflation` is refused.
+When `ewridge` has slope bounds or a fixed slope sum (`coef_min`,
+`coef_max`, `coef_sum`), its readiness gate is the unbounded fit's
+`max_error_inflation` on the same moments, and its default `min_weight`
+stays 0. The bounded fit is the unbounded fit's projection onto a convex
+set that holds the true coefficients, so its estimation error is no
+larger, and the unbounded fit's gate errs on the safe side.
 
 **`min_settled_frac` is off by default.** Set it when the half-life was
 chosen to average over regimes or seasons that a shorter history would not
@@ -329,7 +331,7 @@ derives it). The others refuse the setting and say why:
 
 | model | `error_inflation` | |
 |---|---|---|
-| `ewridge` | `sqrt(1 + edf / n_kish)` | on by default at `sqrt(2)` (off when `coef_min`, `coef_max` or `coef_sum` is active) |
+| `ewridge` | `sqrt(1 + edf / n_kish)` | on by default at `sqrt(2)`; under `coef_min`, `coef_max` or `coef_sum`, read from the unbounded fit on the same moments |
 | `rls` | `sqrt(1 + k / n_kish)`, `k` the coefficients: its `edf` is at most `k` under the fading prior | off unless set |
 | `lasso` | `sqrt(1 + df / n_kish)` per penalty, `df` the active coefficients and the intercept | off unless set |
 | `kalman` | `sqrt(1 + z' P z / R)` for each row: the prediction's own variance, its coefficients' covariance carried through the row's clock gap, over the noise | off unless set; read per row, so a row far from the design is held back where others pass |
@@ -1110,8 +1112,11 @@ with a given noise, the three agree to 1.4e-15.
 #### The update
 
 Per target `j`, `β_j` are the coefficients and `R_j·P_j` their covariance.
-`P_j` is held in units of the observation noise `R_j`, the target's
-exponentially weighted residual variance, or `obs_var` where given. `z̃`
+`P_j` is held in units of the observation noise `R_j`, or `obs_var` where
+given. `R_j` is the exponentially weighted mean of each row's squared
+innovation over its own variance `v` below, a row counting once, so the
+prediction's variance `R_j·v` is calibrated whatever the row's leverage
+and weight. `z̃`
 is `z` with each feature standardized against the running means `m` and
 standard deviations `s` of the rows before it, `[1, (x − m)/s]` (`x/r`
 without an intercept, with `r` each feature's root mean square), and `z`
@@ -1253,9 +1258,9 @@ innovation diagnostics via `emit_loglik` and `emit_mahal`.
   - `mahal_<t> = |ν| / √S` (innovation Mahalanobis distance, in standard
     deviations, not squared)
 
-  Without `obs_var`, `R` is the target's pre-row residual variance `σ²_j`
+  Without `obs_var`, `R` is the target's pre-row noise estimate `σ²_j`
   (never the row's own squared innovation), so both fields are null until the
-  target has a positive pre-row residual variance. Both are also null while
+  target has a positive pre-row noise estimate. Both are also null while
   withheld by a gate, on zero-weight rows, when the target is null or a
   formula target, on a diffuse intercept's first observation, or while `P` is
   unsized.
@@ -1625,9 +1630,10 @@ h      = σ · max(quantile_eps, (k/n)^(2/5))      the band's half-width
 ```
 
 The cap reads the row's full leverage against `A`, so a step moves the
-fit at the row by at most the row's residual. Under three rows per
-coefficient, and until a target has a `σ` above 0, a row is a
-least-squares row. Like `huber`, `quantile` keeps one set of sums per
+fit at the row by at most the row's residual. A row is a least-squares
+row until a target has a `σ` above 0. It is one too while the fit predicts
+a row it has not seen with a variance above `σ²`, that variance being
+`σ²(1/n + (k − 1)/(n − k − 1))`, which takes about two rows a coefficient. Like `huber`, `quantile` keeps one set of sums per
 target, and refits each target's first rows once, to convergence, when its
 count of learned rows reaches `quantile_refit_rows`. The docstring's
 Notes give the warm-up under *Warm-up and rebuilding*, the band's floor
@@ -4646,10 +4652,14 @@ conditional variance the likelihood is flat along a ridge, where `β` is not
 identified once `α` is 0, and any fit there is noise. A start's fit is
 stepped from only when its likelihood-ratio statistic against a constant
 variance, `2 (l_fit − l_const)` with the weights at Kish's count, reaches
-χ² at 0.999 for the restrictions a constant variance puts on the process.
-That is 13.8 for `garch` (`α = β = 0`), and 16.3 for `gjr`, `egarch` and
-`figarch` (three each); each input adds one, `π = 0`, so `garch` with one
-input waits for 16.3. `figarch`'s `d = 0` and `φ = β` leave its four
+χ² for the restrictions a constant variance puts on the process. The
+level of that test is 0.001 spent over all the start's tries:
+`0.001 / (j (j + 1))` at try `j`. Those shares sum to 0.001, so the chance
+a start ever opens on a series with no process is at most 0.001 however
+long it waits. The restrictions are two for `garch` (`α = β = 0`) and three
+for `gjr`, `egarch` and `figarch`; each input adds one, `π = 0`. At the
+first try the cut is 15.2 for two restrictions, 17.7 for three and 20.0
+for four; for two it is 17.4 at the second try and 23.2 at the tenth. `figarch`'s `d = 0` and `φ = β` leave its four
 parameters one variance, `ω/(1 − β)`, so three are the process's. The
 constant-variance fit with a t is held to the same optimum rule as the
 process's. The fit's parameters must also be localized, by the standard
@@ -5335,8 +5345,10 @@ parameters are fitted on the buffer and stepped from, so the start also
 requires the rows' evidence: Kish's effective count of them strictly above
 `k`, and a positive definite information matrix. The fit
 is withheld unless its likelihood-ratio statistic against constant correlation
-(`α = β = 0`, and `γ = 0`) at Kish's count reaches χ² at 0.999: 13.8 for DCC's
-two restrictions and 16.3 for ADCC's three. A passing fit is stepped from only
+(`α = β = 0`, and `γ = 0`) at Kish's count reaches χ² of those restrictions.
+The test's level is 0.001 spent over the start's tries, `0.001 / (j (j + 1))`
+at try `j`, so its cut at the first try is 15.2 for DCC's two restrictions and
+17.7 for ADCC's three. A passing fit is stepped from only
 at its optimum, with projected Newton gain at most `10⁻⁶` nats (including
 optima on a bound). Its parameters must be localized, by one of two
 gates. With `warm_rows` or `warm_span` given, it reads the expected Fisher
@@ -5359,7 +5371,8 @@ then the latest rows the cap holds, the oldest leaving as each new one
 comes. No count of tries ends the wait, and nothing is cleared, which could
 not cure a shortage of rows. While a fit is withheld, `withheld_reason`
 reads `not_identified`; while it is short of its optimum alone, the start's
-own warm-up, `below_warm_rows`. Under a decay the evidence a buffer holds stops growing: its rows'
+own warm-up, `below_warm_rows`; and while a margin's start is short of its
+optimum, `not_converged`. Under a decay the evidence a buffer holds stops growing: its rows'
 weights are decayed to the last, so Kish's count of them is at most about
 `(1 + λ)/(1 − λ)`, 289 at a half-life of 100 rows. Give a half-life several
 times the rows that tell the recursion from a constant correlation.
@@ -5956,7 +5969,7 @@ the counts of strictly positive cells and marginals:
 
 ```text
 MI    = sum_{n_ab > 0} (n_ab / N) * ln((n_ab / n_a) * (N / n_b))
-MI_MM = MI - (B_xy - B_x - B_y + 1) / (2 * N)          (unit weights only)
+MI_MM = MI - (B_xy - B_x - B_y + 1) / (2 * N_e)        N_e = (sum w)² / sum w²
 tau_b = (n_c - n_d) / sqrt((n_0 - n_1) * (n_0 - n_2))
 rho   = corr(avg_rank(x), avg_rank(y))
 xi    = 1 - n * sum_{i=1}^{n-1} |r_{i+1} - r_i| / (2 * sum_{i=1}^n l_i * (n - l_i))
@@ -6904,11 +6917,18 @@ emission to a per-feature normal-normal conjugate pair with known observation
 variance, using `mean_prior` and `covariance_prior` as the prior mean and
 variance of the unknown mean. Because each feature is univariate with known
 observation variance, its default `warm_rows` when a prior is omitted is 2
-regardless of feature dimension `d` (rather than `d + 2`).
+regardless of feature dimension `d`. Without `obs_var`, where the held rows
+set the covariance, they are held by default until Kish's effective size of
+their weights reaches 9, which puts the variance's relative standard error
+at 1/2. Under `covariance_type="full"` they are held until there are more
+than `d + 1` of them too, so the covariance can be positive definite. Where
+they set only the mean, the default is `d + 2` rows.
 
 Live runs are held to `max_state_bytes` (default 256 KB, ceiling 64 MiB) per
-group at run time: the bank warns once when a group passes half the cap and
-stops atomically before taking a row that would exceed it.
+group, taken as a count of runs. When a row's prune and fold leave more runs
+than that, the runs of least mass are dropped, never the empty run and never
+the heaviest, so the stream goes on; it is the same approximation
+`prune_below` already makes.
 
 #### Example
 
@@ -7639,7 +7659,9 @@ River's `HalfSpaceTrees` to the last bit on identical tree geometry.
 **Compact checkpoints.** Tree split features and thresholds are rebuilt
 deterministically from `(seed, group, spec name, limits)` on restore, so the
 serialized state stores only the `l` and `r` mass arrays and counters.
-`max_state_bytes` defaults to 2 MiB (ceiling 64 MiB).
+`max_state_bytes` defaults to 256 KiB, every model's default (ceiling
+64 MiB); the default forest of 10 trees of height 8 takes 81,785 bytes, and
+a taller forest needs a larger cap.
 
 ### `random_cut_forest` — Robust Random Cut Forest anomaly detection
 

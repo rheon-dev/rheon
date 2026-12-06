@@ -234,8 +234,9 @@ def glm(
 
     Per row and target, ``x̃`` is ``[1, x]`` (``x`` without an intercept),
     ``w`` the row's weight, ``λ = 0.5 ** (Δ / half_life)`` the decay over
-    the row's clock step ``Δ``, ``V`` the family's variance and ``g`` the
-    link:
+    the row's clock step ``Δ``, ``V`` the family's variance, ``g`` the
+    link and ``D`` the penalty's diagonal, 0 on the intercept and ``R s_i``
+    on slope ``i`` (the ``s_i`` of ``ridge``):
 
     .. code-block:: text
 
@@ -244,7 +245,7 @@ def glm(
         W = 1 / (g'(μ)² V(μ))        the Fisher weight
         z = η + (y - μ) g'(μ)        the working response
         G = λ G + w W x̃x̃'
-        β = β + (G + R I)⁻¹ w W (z - η) x̃
+        β = β + (G + D)⁻¹ w W (z - η) x̃
 
     ``G`` is per target, since ``W`` depends on the target. Under the log
     and logit links ``η`` is clipped to ``±30`` before ``μ`` is formed.
@@ -260,16 +261,18 @@ def glm(
     .. code-block:: text
 
         h(u) = u - η + w q e^((1-p)u) (e^u - y) = 0
-        q = x̃'(λG + R I)⁻¹x̃                      before the row
-        β = β + ((u - η)/δ) (G + R I)⁻¹ w W (z - η) x̃
+        q = x̃'(λG + D)⁻¹x̃                        before the row
+        β = β + ((u - η)/δ) (G + D)⁻¹ w W (z - η) x̃
 
     Where ``max_step`` scales the same step, the smaller scale wins. Every
     other row takes the step above unchanged.
 
     Under the inverse and power links, once the refit has run or been given
     up, each row instead minimises its own penalized deviance exactly, ``β =
-    argmin w d(y, μ(x̃'b))/2 + (b - β)'(G + R I)(b - β)/2`` (``G`` decayed,
-    ``d`` the family's unit deviance). With ``P = (G + R I)⁻¹``, ``q =
+    argmin w d(y, μ(x̃'b))/2 + (b - β)'(G + D)(b - β)/2`` (``G`` decayed,
+    ``d`` the family's unit deviance, and ``D`` holding the intercept by
+    ``R`` as well, since this penalty is a pull toward the fit before the
+    row, not toward 0). With ``P = (G + D)⁻¹``, ``q =
     x̃'P x̃`` and ``m = 1/(p - 1)`` (``p = 2`` for the Gamma), the row's
     ``η`` moves to the one root ``u > 0`` of ``u - η + (w q/(p - 1)) (y -
     u^(-m)) = 0``:

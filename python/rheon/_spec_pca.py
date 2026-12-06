@@ -218,9 +218,9 @@ def pca(
     ``n`` is Kish's effective size ``W**2 / Q``. The statistic is
     chi-squared for normal rows and ``1 + kappa`` times one for an
     elliptical law of kurtosis parameter ``kappa`` (Muirhead and Waternaux,
-    1980), so ``kappa`` is read from the rows, the kept directions' pooled
-    fourth moment ``sum(m4) / (3 * sum(l**2))``, and never below the
-    normal's. Measured at a tie over 4,000 draws, multivariate t(5) rows
+    1980), so ``kappa`` is read from the rows: ``1 + kappa`` is the kept
+    directions' pooled fourth moment ``sum(m4) / (3 * sum(l**2))``, and
+    never below the normal's 1. Measured at a tie over 4,000 draws, multivariate t(5) rows
     passed the unscaled test on 13 to 15% of draws and pass the scaled one
     on about 1%, as normal rows do. A neighbor of no variance is told apart
     once ``n`` passes the rows that could leave it at none. Under a decay
