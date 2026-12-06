@@ -1290,30 +1290,7 @@ fn every_kind_refuses_or_loads_corruption(prefix_step: usize, flip_step: usize) 
     ];
     let mut seen = Vec::new();
     for &(kind, model, targets, features, half_life) in kinds {
-        let half_life = if half_life {
-            r#", "half_life": 10.0"#
-        } else {
-            ""
-        };
-        // `rcov` closes its block at each session; the others run grouped.
-        let close = if kind == "rcov" {
-            r#", "session": "sess", "group_close": "session""#
-        } else {
-            ""
-        };
-        // `seqtest` counts every learned row as one trial, `rcov` sums
-        // returns, `audit` counts every row, and `random_cut_forest` accepts
-        // only 0/1 weights: none takes a fractional weight.
-        let weight = if matches!(kind, "seqtest" | "rcov" | "audit" | "random_cut_forest") {
-            ""
-        } else {
-            r#", "weight": "w""#
-        };
-        let specs = vec![spec(&format!(
-            r#"{{"name": "m", "model": {model}, "targets": {targets}, "features": {features},
-                "clock": "t", "group": "g", "gap_cap": 30.0{weight}{half_life}{close}}}"#
-        ))];
-        assert_eq!(specs[0].model.kind_name(), kind);
+        let specs = vec![sweep_spec(kind, model, targets, features, half_life)];
         let mut bank = Bank::new(specs.clone()).unwrap_or_else(|e| panic!("{kind}: {e}"));
         let _ = feed(&mut bank, &df, 2);
         let bytes = bank.save_bytes().unwrap();
@@ -1357,6 +1334,315 @@ fn every_kind_refuses_or_loads_corruption(prefix_step: usize, flip_step: usize) 
     let mut all = ModelKind::KINDS.to_vec();
     all.sort_unstable();
     assert_eq!(seen, all, "every ModelKind needs a spec here");
+}
+
+/// The sweep's spec of `kind`: grouped on `make_df`'s clock, weighted
+/// where the kind takes a fractional weight, with a half-life where asked.
+fn sweep_spec(kind: &str, model: &str, targets: &str, features: &str, half_life: bool) -> Spec {
+    let half_life = if half_life {
+        r#", "half_life": 10.0"#
+    } else {
+        ""
+    };
+    // `rcov` closes its block at each session; the others run grouped.
+    let close = if kind == "rcov" {
+        r#", "session": "sess", "group_close": "session""#
+    } else {
+        ""
+    };
+    // `seqtest` counts every learned row as one trial, `rcov` sums
+    // returns, `audit` counts every row, and `random_cut_forest` accepts
+    // only 0/1 weights: none takes a fractional weight.
+    let weight = if matches!(kind, "seqtest" | "rcov" | "audit" | "random_cut_forest") {
+        ""
+    } else {
+        r#", "weight": "w""#
+    };
+    let s = spec(&format!(
+        r#"{{"name": "m", "model": {model}, "targets": {targets}, "features": {features},
+            "clock": "t", "group": "g", "gap_cap": 30.0{weight}{half_life}{close}}}"#
+    ));
+    assert_eq!(s.model.kind_name(), kind);
+    s
+}
+
+/// The first value named `name` in a decoded state, depth first.
+fn field<'a>(v: &'a mut rmpv::Value, name: &str) -> &'a mut rmpv::Value {
+    fn find<'a>(v: &'a mut rmpv::Value, name: &str) -> Option<&'a mut rmpv::Value> {
+        match v {
+            rmpv::Value::Map(m) => {
+                if let Some(i) = m.iter().position(|(k, _)| k.as_str() == Some(name)) {
+                    return Some(&mut m[i].1);
+                }
+                m.iter_mut().find_map(|(_, x)| find(x, name))
+            }
+            rmpv::Value::Array(a) => a.iter_mut().find_map(|x| find(x, name)),
+            _ => None,
+        }
+    }
+    find(v, name).unwrap_or_else(|| panic!("no {name} in the state"))
+}
+
+/// Item `i` of a decoded list.
+fn item(v: &mut rmpv::Value, i: usize) -> &mut rmpv::Value {
+    let rmpv::Value::Array(a) = v else {
+        panic!("not a list: {v}")
+    };
+    &mut a[i]
+}
+
+/// A decoded list's items.
+fn items(v: &mut rmpv::Value) -> &mut Vec<rmpv::Value> {
+    let rmpv::Value::Array(a) = v else {
+        panic!("not a list: {v}")
+    };
+    a
+}
+
+/// Sets `name` in a decoded map, adding it where the file left it out.
+fn set(v: &mut rmpv::Value, name: &str, to: rmpv::Value) {
+    let rmpv::Value::Map(m) = v else {
+        panic!("not a map: {v}")
+    };
+    match m.iter_mut().find(|(k, _)| k.as_str() == Some(name)) {
+        Some((_, x)) => *x = to,
+        None => m.push((rmpv::Value::from(name), to)),
+    }
+}
+
+/// A file edited past what its checks behind the checksum held (review
+/// 2026-12-05, IMP-12 and IMP-24; PLAN 632), each value one no stream
+/// writes, sealed again so only those checks stand between it and the next
+/// row: refused at load, never a hang, a double free or a panic, while the
+/// file as saved loads. Each case was a load, a panic or a hang on 2.1.0.
+#[test]
+fn a_crafted_value_behind_the_checksum_is_refused_at_load() {
+    use rmpv::Value as V;
+    let df = make_df(60);
+    type Edit = fn(&mut V);
+    let rcf = r#"{"type": "random_cut_forest", "n_trees": 2, "tree_size": 8, "shingle_size": 2, "seed": 7}"#;
+    let sarima = r#"{"type": "sarima", "order": [1, 0, 1], "seasonal_order": [1, 0, 0, 4]}"#;
+    let dcc = r#"{"type": "dcc", "asymmetric": true, "margin_warm_rows": 50, "warm_rows": 50}"#;
+    let marginal = r#"{"type": "marginal", "bins": 4, "bin_warm_rows": 10}"#;
+    let kalman = r#"{"type": "kalman", "coef_half_life": 100.0}"#;
+    let cases: &[(&str, &str, &str, &str, &str, bool, Edit)] = &[
+        // Two live slots on one leaf of count 1: the second's forget freed
+        // the leaf and its parent again, and the free list handed one node
+        // out twice.
+        (
+            "rcf slots",
+            "random_cut_forest",
+            rcf,
+            "[]",
+            r#"["x0", "x1"]"#,
+            false,
+            |v| {
+                let map = items(field(item(field(v, "trees"), 0), "slot_leaf"));
+                let live: Vec<usize> = (0..map.len())
+                    .filter(|&s| map[s].as_u64() != Some(u64::from(u32::MAX)))
+                    .collect();
+                let (a, b) = (live[0], live[1]);
+                assert_ne!(map[a], map[b]);
+                map[b] = map[a].clone();
+            },
+        ),
+        // A run of skipped slots past the most a run's count holds:
+        // `0..usize::MAX` slots at the next try.
+        (
+            "sarima run",
+            "sarima",
+            sarima,
+            r#"["y"]"#,
+            r#"["x0"]"#,
+            false,
+            |v| {
+                let buf = field(item(field(v, "est"), 0), "buf");
+                items(field(buf, "w")).push(V::F64(f64::NAN));
+                items(field(buf, "weight")).push(V::F64(-1e30));
+                items(field(buf, "xw")).push(V::F64(f64::NAN));
+            },
+        ),
+        // A run longer than `max_run - 1`, and one of no whole length.
+        (
+            "bocpd len",
+            "bocpd",
+            r#"{"type": "bocpd"}"#,
+            "[]",
+            r#"["x0", "x1"]"#,
+            false,
+            |v| {
+                *field(item(field(v, "runs"), 1), "len") = V::F64(1e30);
+            },
+        ),
+        (
+            "bocpd part",
+            "bocpd",
+            r#"{"type": "bocpd"}"#,
+            "[]",
+            r#"["x0", "x1"]"#,
+            false,
+            |v| {
+                *field(item(field(v, "runs"), 1), "len") = V::F64(0.5);
+            },
+        ),
+        // A step held back that is below 0 or not a number: the next row's
+        // decay by more than 1, or by the whole gap cap.
+        (
+            "clock pending",
+            "ewridge",
+            r#"{"type": "ewridge"}"#,
+            r#"["y"]"#,
+            r#"["x0"]"#,
+            true,
+            |v| {
+                *field(field(field(v, "persisted"), "clock"), "pending") = V::F64(-1.0);
+            },
+        ),
+        (
+            "clock pending NaN",
+            "ewridge",
+            r#"{"type": "ewridge"}"#,
+            r#"["y"]"#,
+            r#"["x0"]"#,
+            true,
+            |v| {
+                *field(field(field(v, "persisted"), "clock"), "pending") = V::F64(f64::NAN);
+            },
+        ),
+        (
+            "clock skipped",
+            "ewridge",
+            r#"{"type": "ewridge"}"#,
+            r#"["y"]"#,
+            r#"["x0"]"#,
+            true,
+            |v| {
+                set(
+                    field(field(v, "persisted"), "clock"),
+                    "skipped_elapsed",
+                    V::F64(-2.0),
+                );
+            },
+        ),
+        // The correlation stage's weight, its carried decay, a parameter
+        // below 0, and a Q that is no number.
+        ("dcc w", "dcc", dcc, r#"["y", "x0"]"#, "[]", true, |v| {
+            *field(field(v, "stage"), "w") = V::F64(-1.0);
+        }),
+        (
+            "dcc pending",
+            "dcc",
+            dcc,
+            r#"["y", "x0"]"#,
+            "[]",
+            true,
+            |v| {
+                *field(field(v, "stage"), "pending") = V::F64(2.0);
+            },
+        ),
+        ("dcc theta", "dcc", dcc, r#"["y", "x0"]"#, "[]", true, |v| {
+            *item(field(field(v, "stage"), "theta"), 0) = V::F64(-0.5);
+        }),
+        ("dcc q", "dcc", dcc, r#"["y", "x0"]"#, "[]", true, |v| {
+            *item(field(field(v, "stage"), "q"), 0) = V::F64(f64::NAN);
+        }),
+        // A count below 0 or of no whole rows (a stake past 1, and the
+        // evidence a NaN), a log-wealth that is no number, a weight below 0.
+        (
+            "seqtest count",
+            "seqtest",
+            r#"{"type": "seqtest"}"#,
+            r#"["y"]"#,
+            "[]",
+            false,
+            |v| {
+                *item(field(v, "n_pos"), 0) = V::F64(-0.6);
+            },
+        ),
+        (
+            "seqtest part",
+            "seqtest",
+            r#"{"type": "seqtest"}"#,
+            r#"["y"]"#,
+            "[]",
+            false,
+            |v| {
+                *item(field(v, "n_neg"), 0) = V::F64(0.5);
+            },
+        ),
+        (
+            "seqtest wealth",
+            "seqtest",
+            r#"{"type": "seqtest"}"#,
+            r#"["y"]"#,
+            "[]",
+            false,
+            |v| {
+                *item(field(v, "log_e_pos"), 0) = V::F64(f64::NAN);
+            },
+        ),
+        (
+            "seqtest weight",
+            "seqtest",
+            r#"{"type": "seqtest"}"#,
+            r#"["y"]"#,
+            "[]",
+            false,
+            |v| {
+                *field(v, "w_sum") = V::F64(-1.0);
+            },
+        ),
+        // A feature count whose intercept's one more overflows.
+        (
+            "kalman k",
+            "kalman",
+            kalman,
+            r#"["y"]"#,
+            r#"["x0", "x1"]"#,
+            true,
+            |v| {
+                *field(field(v, "Kalman"), "n_features") = V::from(u64::MAX);
+            },
+        ),
+        // A bins offset whose cells, one set per target, overflow.
+        (
+            "marginal off",
+            "marginal",
+            marginal,
+            r#"["y", "cnt"]"#,
+            r#"["x0", "x1"]"#,
+            true,
+            |v| {
+                let off = items(field(field(v, "Marginal"), "off"));
+                *off.last_mut().unwrap() = V::from(u64::MAX / 2 + 1);
+            },
+        ),
+    ];
+    let mut failed = Vec::new();
+    for &(what, kind, model, targets, features, half_life, edit) in cases {
+        let specs = vec![sweep_spec(kind, model, targets, features, half_life)];
+        let mut bank = Bank::new(specs.clone()).unwrap_or_else(|e| panic!("{what}: {e}"));
+        let _ = feed(&mut bank, &df, 2);
+        let bytes = bank.save_bytes().unwrap();
+        assert!(Bank::load_bytes(&bytes, Some(&specs)).is_ok(), "{what}");
+        let mut v = rmpv::decode::read_value(&mut bytes.as_slice()).unwrap();
+        edit(&mut v);
+        let mut b = Vec::new();
+        rmpv::encode::write_value(&mut b, &v).unwrap();
+        let b = rheon_polars::reseal(&b);
+        // Not stepped where it loads: a crafted run or slot map hangs the
+        // row after it.
+        let got = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            Bank::load_bytes(&b, Some(&specs)).map(|_| ())
+        }));
+        match got {
+            Ok(Err(e)) if e.contains("damaged") => {}
+            Ok(Err(e)) => failed.push(format!("{what}: refused, but as {e}")),
+            Ok(Ok(())) => failed.push(format!("{what}: loaded")),
+            Err(_) => failed.push(format!("{what}: panicked")),
+        }
+    }
+    assert!(failed.is_empty(), "{failed:#?}");
 }
 
 /// Task 198 (D8): `weight_sum_settled` is a regular stream's ceiling, `w/(1 −

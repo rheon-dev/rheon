@@ -2548,7 +2548,7 @@ impl crate::OnlineModel for Bocpd {
                 let init_len = m
                     .runs
                     .iter()
-                    .map(|r| r.len as usize + 1)
+                    .map(|r| (r.len as usize).saturating_add(1))
                     .max()
                     .unwrap_or(64);
                 m.nb_table = Self::build_nb_table(&m.cfg, init_len);

@@ -670,3 +670,67 @@ fn damaged_step_back_state_and_policy_mismatch_are_refused() {
         .expect("skipped_step_back under error policy must be refused");
     assert!(e.contains("damaged"), "{e}");
 }
+
+/// Review 2026-12-05, IMP-12 and IMP-24 (PLAN 632): a window state crafted
+/// behind its checksum. A profile's current bucket past its bins indexed
+/// past them at the stamp's next read; an order tree's counts whose total
+/// passes `u32` overflowed its subtree sums as it was rebuilt, a panic at
+/// load in a build that checks. Each refused as damaged, where the file as
+/// saved loads.
+#[test]
+fn a_crafted_profile_bucket_or_order_count_is_refused_at_load() {
+    let cfg = || {
+        serde_json::from_str::<WindowsConfig>(
+            r#"{"formulas": [
+                {"name": "p", "tree": ["ewm_profile", ["col", "x"], {"period": 10.0, "bins": 5, "half_life": 20.0}]},
+                {"name": "r", "tree": ["rolling_rank", ["col", "x"], {"window_size": 10.0, "method": "average"}]}],
+                "clock": "t", "gap_cap": 100.0}"#,
+        )
+        .unwrap()
+    };
+    let df = frame(&[0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 5.0]);
+    let mut run = WindowsRun::new(cfg(), df.schema()).unwrap();
+    let _ = run.feed(&df, None).unwrap();
+    let bytes = run.save_bytes().unwrap();
+    assert!(WindowsRun::load_bytes(&bytes, cfg(), df.schema()).is_ok());
+    type Edit = fn(&mut rmpv::Value);
+    let cases: [(&str, Edit); 2] = [
+        ("profile bucket", |v| {
+            let at = crate::checksum::field(crate::checksum::field(v, "profile"), "at");
+            let rmpv::Value::Array(at) = at else {
+                panic!("a profile's bucket and time: {at}")
+            };
+            at[0] = rmpv::Value::from(5u32);
+        }),
+        ("order counts", |v| {
+            let ord = crate::checksum::field(v, "ord");
+            let rmpv::Value::Array(sides) = ord else {
+                panic!("the order trees: {ord}")
+            };
+            let rmpv::Value::Array(entries) = &mut sides[0] else {
+                panic!("an order tree")
+            };
+            assert!(entries.len() >= 2, "{entries:?}");
+            for e in entries.iter_mut().take(2) {
+                let rmpv::Value::Array(pair) = e else {
+                    panic!("an entry")
+                };
+                pair[1] = rmpv::Value::from(u32::MAX);
+            }
+        }),
+    ];
+    let mut failed = Vec::new();
+    for (what, edit) in cases {
+        let raw = crate::checksum::crafted(&bytes, edit);
+        let got = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            WindowsRun::load_bytes(&raw, cfg(), df.schema()).map(|_| ())
+        }));
+        match got {
+            Ok(Err(e)) if e.contains("damaged") => {}
+            Ok(Err(e)) => failed.push(format!("{what}: refused, but as {e}")),
+            Ok(Ok(())) => failed.push(format!("{what}: loaded")),
+            Err(_) => failed.push(format!("{what}: panicked at load")),
+        }
+    }
+    assert!(failed.is_empty(), "{failed:#?}");
+}

@@ -204,7 +204,14 @@ impl Expansion {
         for &p in &parts {
             grow(&mut e.parts, p);
         }
-        e.canonicalize();
+        // Finite parts whose sum is not: two of the largest double grew to
+        // `[-inf, inf]`, and the canonical form's loop then read NaN, grew
+        // its list on each one and indexed past its `MAX_PARTS` (review
+        // 2026-12-05, IMP-12). Checked here, as each part is rounded off,
+        // so the loop below is never reached by a sum that overflows.
+        if !e.checked_canonicalize() {
+            return Err("an exact sum's parts add up past the largest double".into());
+        }
         if e.parts != parts {
             return Err("an exact sum's parts are not in the form this library writes".into());
         }
@@ -247,6 +254,36 @@ impl Expansion {
             n += 1;
         }
         self.parts.extend(tops[..n].iter().rev());
+    }
+
+    /// [`Self::canonicalize`] for parts read from a file, which may not add
+    /// up to a double: `false`, the parts left as they are, where a part or
+    /// a rounded top is not finite or the list would pass [`MAX_PARTS`].
+    fn checked_canonicalize(&mut self) -> bool {
+        if self.parts.iter().any(|p| !p.is_finite()) {
+            return false;
+        }
+        if self.parts.len() <= 1 {
+            return true;
+        }
+        let mut tops = [0.0f64; MAX_PARTS];
+        let mut n = 0;
+        let mut left = self.parts.clone();
+        while !left.is_empty() {
+            let h = round(&left);
+            if n == MAX_PARTS || !h.is_finite() {
+                return false;
+            }
+            grow(&mut left, -h);
+            if left.iter().any(|p| !p.is_finite()) {
+                return false;
+            }
+            tops[n] = h;
+            n += 1;
+        }
+        self.parts.clear();
+        self.parts.extend(tops[..n].iter().rev());
+        true
     }
 
     /// Add a finite double, exactly.

@@ -238,6 +238,26 @@ impl OnlineModel for SeqTest {
                         "its saved values have the wrong shape",
                     ));
                 }
+                // Each count is a whole number of rows at or above 0, each
+                // log-wealth finite (a losing bet keeps `1 - λ ≥ 1/(n + 1)`)
+                // and the weight finite at or above 0 (review 2026-12-05,
+                // IMP-24): a count below 0 made a stake past 1, and its
+                // evidence a NaN.
+                let count = |v: &f64| v.is_finite() && *v >= 0.0 && v.fract() == 0.0;
+                if !(m.n_pos.iter().all(count)
+                    && m.n_neg.iter().all(count)
+                    && m.log_e_pos
+                        .iter()
+                        .chain(&m.log_e_neg)
+                        .all(|v| v.is_finite())
+                    && m.w_sum.is_finite()
+                    && m.w_sum >= 0.0)
+                {
+                    return Err(crate::model::damaged(
+                        "seqtest",
+                        "its saved counts or evidence hold a value no stream writes",
+                    ));
+                }
                 Ok(m)
             }
             other => Err(StateError::WrongModel {

@@ -1251,13 +1251,24 @@ class TestTheLimitIsBaumWelch:
         assert max(max(r[key] for key in LIMITS) for r in rows) <= 1.0
 
 
-def factor_errors(seed: int, d: int, prior_rows: float | None) -> dict[str, float]:
+def factor_errors(
+    seed: int, d: int, prior_rows: float | None, bound: bool = True
+) -> dict[str, float]:
     """`em_errors`' filter quantities, and the learned means, where the model
     keeps each state's covariance as a Cholesky factor (13 features and
     more) or weighs its prior as ``prior_rows`` rows: every row's
     ``filtered_state``, ``predicted_state`` and ``loglik`` and the means
     after the last, against the rule rebuilt with hmmlearn, scipy and numpy,
-    each over its derived bound."""
+    each over its derived bound; with ``bound`` false, the gaps alone.
+
+    The bound's sensitivities are dense, one row per state coordinate and
+    one column per rounding symbol of every row, so they grow as ``d^4``
+    times the rows: at 20 features a 2 GiB matrix beside its augmented copy
+    and their product, a peak of 14 to 22 GB at 13 to 20 features (macOS,
+    one process), which exhausted a Windows CI runner's memory beside the
+    other workers. The bound is of the exact rule's rounding, which the
+    factor form departs from by design (its gaps stood at 1e9 to 1e11 of
+    it), so a caller that asserts only the gaps asks for none: 0.26 GB."""
     s = hmm_stream(seed, 2, n=200, d=d)
     features = [f"x{i}" for i in range(d)]
     spec = rp.spec.hmm(
@@ -1282,24 +1293,29 @@ def factor_errors(seed: int, d: int, prior_rows: float | None) -> dict[str, floa
     counted = {**s, "x": s["x"][kept], "w": s["w"][kept]}
     out = out.filter(pl.Series(kept))
     want = rule_from_scratch(counted, 30.0, "full", prior_rows)
-    bound = rule_error_bound(counted, 30.0, "full", want)
-
-    def over(error: np.ndarray, key: str) -> float:
-        return float((error / np.maximum(bound[key], U)).max())
-
     means = np.array([st["m"] for st in states])
     filtered = out.select(f"filtered_state{j}" for j in range(2)).to_numpy()
     predicted = out.select(f"predicted_state{j}" for j in range(2)).to_numpy()
     rel = np.abs(out["loglik"].to_numpy() - want["loglik"]) / (1.0 + np.abs(want["loglik"]))
+    gaps = {
+        "moved": float(np.abs(means - s["m0"]).max()),
+        "filtered_gap": float(np.abs(filtered - want["filtered"]).max()),
+        "loglik_gap": float(rel.max()),
+        "means_gap": float((np.abs(means - want["means"]) / (1.0 + np.abs(want["means"]))).max()),
+    }
+    if not bound:
+        return gaps
+    limit = rule_error_bound(counted, 30.0, "full", want)
+
+    def over(error: np.ndarray, key: str) -> float:
+        return float((error / np.maximum(limit[key], U)).max())
+
     return {
         "filtered": over(np.abs(filtered - want["filtered"]), "filtered"),
         "predicted": over(np.abs(predicted - want["predicted"]), "predicted"),
         "loglik": over(rel, "loglik"),
         "means": over(np.abs(means - want["means"]) / (1.0 + np.abs(want["means"])), "means"),
-        "moved": float(np.abs(means - s["m0"]).max()),
-        "filtered_gap": float(np.abs(filtered - want["filtered"]).max()),
-        "loglik_gap": float(rel.max()),
-        "means_gap": float((np.abs(means - want["means"]) / (1.0 + np.abs(want["means"]))).max()),
+        **gaps,
     }
 
 
@@ -1333,8 +1349,10 @@ def test_the_factor_form_is_near_the_rule_rebuilt(d, prior_rows):
     ``2 tau / sqrt(kappa(R))`` (M2b), which bounds the quadratic form's
     move by ``tau``. Under ``diag(psi)`` the same rows parted by at most
     0.050, 0.021 and 0.011. The builder's 0.009 was measured over 2,000
-    rows, where the data outweighs the prior."""
-    e = factor_errors(0, d, prior_rows)
+    rows, where the data outweighs the prior. Held to the gaps against the
+    rebuilt rule, which is the whole assertion, so the rounding bound,
+    whose memory grows as ``d^4`` times the rows, is not formed."""
+    e = factor_errors(0, d, prior_rows, bound=False)
     print({key: f"{v:.3g}" for key, v in e.items()})
     assert e["moved"] > 0.1
     assert e["filtered_gap"] <= 0.2, e

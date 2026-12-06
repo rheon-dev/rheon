@@ -224,6 +224,35 @@ pub fn reseal(bytes: &[u8]) -> Vec<u8> {
     out
 }
 
+/// `bytes`, a sealed file, decoded, given `edit` and sealed again: for a
+/// test that crafts a value behind the checksum.
+#[cfg(test)]
+pub(crate) fn crafted(bytes: &[u8], edit: impl FnOnce(&mut rmpv::Value)) -> Vec<u8> {
+    let mut v = rmpv::decode::read_value(&mut &bytes[..]).expect("a msgpack file");
+    edit(&mut v);
+    let mut out = Vec::new();
+    rmpv::encode::write_value(&mut out, &v).expect("encoded");
+    reseal(&out)
+}
+
+/// The first value named `name` in a decoded file, depth first.
+#[cfg(test)]
+pub(crate) fn field<'a>(v: &'a mut rmpv::Value, name: &str) -> &'a mut rmpv::Value {
+    fn find<'a>(v: &'a mut rmpv::Value, name: &str) -> Option<&'a mut rmpv::Value> {
+        match v {
+            rmpv::Value::Map(m) => {
+                if let Some(i) = m.iter().position(|(k, _)| k.as_str() == Some(name)) {
+                    return Some(&mut m[i].1);
+                }
+                m.iter_mut().find_map(|(_, x)| find(x, name))
+            }
+            rmpv::Value::Array(a) => a.iter_mut().find_map(|x| find(x, name)),
+            _ => None,
+        }
+    }
+    find(v, name).unwrap_or_else(|| panic!("no {name} in the file"))
+}
+
 /// Raise by one the length of the map `bytes` begin with, as a test's
 /// re-encoded file needs before a field is appended.
 fn grow_map(bytes: &mut Vec<u8>) {
