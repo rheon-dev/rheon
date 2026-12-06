@@ -898,8 +898,11 @@ pub fn seconds_of_ns(ns: i128) -> f64 {
 #[derive(Debug, Clone, Copy)]
 pub struct PlainStep(f64);
 
-/// Per-stream clock state. Serialized as part of a stream's saved state.
+/// Per-stream clock state. Serialized as part of a stream's saved state,
+/// and read back through [`ClockStateWire`], which holds its values to the
+/// ones a stream writes.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "ClockStateWire")]
 pub struct ClockState {
     prev_clock: Option<ClockValue>,
     prev_session: Option<u64>,
@@ -929,6 +932,54 @@ pub struct ClockState {
 
 fn is_zero(v: &f64) -> bool {
     *v == 0.0
+}
+
+/// [`ClockState`]'s layout, field for field and with its defaults, checked
+/// on the way in (review 2026-12-05, IMP-24). The time held back for the
+/// next accepted row is a sum of steps each clamped to `[0, gap_cap]`, so
+/// never below 0 and never a NaN, in its float form and in an integer
+/// clock's units; a NaN gave that row a full `gap_cap` of decay, and a
+/// value below 0 a decay factor above 1.
+#[derive(Deserialize)]
+struct ClockStateWire {
+    prev_clock: Option<ClockValue>,
+    prev_session: Option<u64>,
+    pending: f64,
+    started: bool,
+    #[serde(default)]
+    skipped_elapsed: f64,
+    #[serde(default)]
+    exact: Option<Exact>,
+    #[serde(default)]
+    pending_int: Ticks,
+}
+
+impl TryFrom<ClockStateWire> for ClockState {
+    type Error = String;
+
+    fn try_from(w: ClockStateWire) -> Result<Self, String> {
+        let t = w.pending_int;
+        if !(w.pending >= 0.0 && w.skipped_elapsed >= 0.0)
+            || t.whole < 0
+            || !(t.frac >= 0.0 && t.frac < 1.0)
+        {
+            return Err(
+                "a stream's clock holds back a time below 0 or not a number, which no stream \
+                 writes: the state is damaged. Load an undamaged copy of the state file, or \
+                 rebuild it from its input."
+                    .to_string(),
+            );
+        }
+        Ok(Self {
+            prev_clock: w.prev_clock,
+            prev_session: w.prev_session,
+            pending: w.pending,
+            started: w.started,
+            skipped_elapsed: w.skipped_elapsed,
+            exact: w.exact,
+            pending_int: w.pending_int,
+        })
+    }
 }
 
 impl ClockState {

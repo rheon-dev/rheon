@@ -206,6 +206,17 @@ fn a_damaged_list_is_refused() {
     assert!(Expansion::from_parts(vec![1.0, 2.0]).is_err());
     assert!(Expansion::from_parts(vec![1.0; MAX_PARTS + 1]).is_err());
     assert!(Expansion::from_parts(vec![p2(-60), 1.0]).is_ok());
+    // Finite parts whose sum is past the largest double: the canonical
+    // form's loop indexed past its list (review 2026-12-05, IMP-12).
+    assert!(Expansion::from_parts(vec![f64::MAX, f64::MAX]).is_err());
+    assert!(Expansion::from_parts(vec![-f64::MAX, -f64::MAX]).is_err());
+    assert!(Expansion::from_parts(vec![p2(1023), p2(1023)]).is_err());
+    // The largest double with a part below it is a sum a stream writes.
+    let mut e = Expansion::new();
+    e.add(f64::MAX);
+    e.add(1.0);
+    assert_eq!(e.parts().len(), 2);
+    assert_eq!(Expansion::from_parts(e.parts().to_vec()), Ok(e));
 }
 
 #[test]

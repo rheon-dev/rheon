@@ -672,14 +672,29 @@ impl CutTree {
         if self.nodes[self.root as usize].count as usize != n_live_fifo {
             return Some("its root count disagrees with the FIFO ring");
         }
+        // Each leaf's count is the live slots that map to it, and the slot
+        // it keeps is one of them: `forget` frees a leaf when its count
+        // reaches 0, so two slots on a leaf of count 1 freed it twice, and
+        // the free list then handed one node out for two (review
+        // 2026-12-05, IMP-12).
+        let mut mapped = vec![0u32; n_nodes];
         for (s, &leaf) in self.slot_leaf.iter().enumerate() {
             if live_slots[s] {
                 let li = leaf as usize;
                 if li >= n_nodes || !visited[li] || !self.nodes[li].is_leaf {
                     return Some("a live ring slot does not map to a reachable leaf");
                 }
+                mapped[li] += 1;
             } else if leaf != NONE {
                 return Some("an inactive ring slot maps to a leaf");
+            }
+        }
+        for (li, n) in self.nodes.iter().enumerate() {
+            if visited[li]
+                && n.is_leaf
+                && (mapped[li] != n.count || self.slot_leaf[n.dim_or_slot as usize] as usize != li)
+            {
+                return Some("a leaf's count is not the ring slots that map to it");
             }
         }
         None
@@ -1203,6 +1218,14 @@ mod tests {
             let step = rcf.step(&x, &[], 1.0, 1.0);
             assert_eq!(step.pred[0].to_bits(), pred.pred[0].to_bits(), "row {i}");
             assert_eq!(step.n_eff.to_bits(), pred.n_eff.to_bits(), "row {i}");
+            // Every state the stream writes, duplicates' leaves of count
+            // above 1 and their rebinding on an eviction among them, loads
+            // under the per-leaf count check (review 2026-12-05, IMP-12).
+            assert_eq!(
+                RandomCutForest::restore(&rcf.state()).unwrap(),
+                rcf,
+                "row {i}"
+            );
             if i % 10 == 0 || i == 90 {
                 assert_paper_invariants(&rcf);
             }

@@ -950,6 +950,21 @@ fn a_run_of_skipped_slots_is_one_entry() {
     // The first slot, a run of 499, the row's own.
     assert_eq!(m.est[0].buf.len(), 3);
     assert_eq!(m.est[0].buf.weight[1], -499.0);
+    // A run's count is exact to `2^53`, where subtracting 1 stops moving
+    // it; one past what a count holds is no run a stream wrote, and walked
+    // `0..usize::MAX` slots at the next try (review 2026-12-05, IMP-12).
+    let top = 9_007_199_254_740_992.0;
+    assert_eq!(-top - 1.0, -top);
+    for (run, loads) in [
+        (-top, true),
+        (-2.0 * top, false),
+        (-1e30, false),
+        (-1.5, false),
+    ] {
+        let mut crafted = m.clone();
+        crafted.est[0].buf.weight[1] = run;
+        assert_eq!(Sarima::restore(&crafted.state()).is_ok(), loads, "{run}");
+    }
 }
 
 /// The state's size, as the docs state it: per target the run, `9 (n + 2 +

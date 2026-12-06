@@ -155,6 +155,13 @@ use series::{Diff, Series, Work};
 /// step (`O(r^2)`) a slot.
 pub const MAX_GAP_SLOTS: usize = 4096;
 
+/// The most slots a buffer's run of skipped slots counts: the run is held
+/// as `-n` in a double, which counts each slot exactly up to `2^53`, where
+/// subtracting 1 no longer moves it. A saved run past it is no count a
+/// stream wrote (a crafted `-1e30` walked `0..usize::MAX` slots at the
+/// next try; review 2026-12-05, IMP-12).
+const RUN_SLOTS: f64 = 9_007_199_254_740_992.0;
+
 /// One target's parameters, in statsmodels' `SARIMAX` order and signs.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SarimaParams {
@@ -1149,7 +1156,7 @@ impl OnlineModel for Sarima {
                                     && e.buf.weight.iter().all(|w| {
                                         *w >= 0.0
                                             || *w == f64::NEG_INFINITY
-                                            || (w.is_finite() && w.fract() == 0.0)
+                                            || (*w >= -RUN_SLOTS && w.fract() == 0.0)
                                     })
                                     && e.run.as_ref().is_none_or(|r| r.shaped(&shape))
                             })

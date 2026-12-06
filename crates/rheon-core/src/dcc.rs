@@ -528,6 +528,30 @@ impl Stage {
             && (!self.started || (self.buffer.is_empty() && self.tried == 0))
     }
 
+    /// Whether the stage's values are ones a stream writes (review
+    /// 2026-12-05, IMP-24): a weight at or above 0; a carried decay, a
+    /// product of factors in `[0, 1]`, there too; each parameter at or above
+    /// 0, or not a number before an estimating start and only then; and
+    /// targets, `Q`, its sensitivities, the information and the start's
+    /// rows finite. Nothing past the shape was checked, and a crafted value
+    /// read as a silently wrong correlation.
+    fn has_values(&self) -> bool {
+        let finite = |v: &[f64]| v.iter().all(|x| x.is_finite());
+        self.w.is_finite()
+            && self.w >= 0.0
+            && (0.0..=1.0).contains(&self.pending)
+            && self
+                .theta
+                .iter()
+                .all(|t| (t.is_nan() && !self.started) || (t.is_finite() && *t >= 0.0))
+            && finite(&self.qbar)
+            && finite(&self.nbar)
+            && finite(&self.q)
+            && finite(&self.dq)
+            && finite(&self.h)
+            && finite(&self.buffer)
+    }
+
     fn rows(&self, cfg: &DccCfg) -> usize {
         self.buffer.len() / (cfg.n_targets + 2)
     }
@@ -1448,6 +1472,12 @@ impl OnlineModel for Dcc {
                     return Err(crate::model::damaged(
                         "dcc",
                         "its running sums have the wrong shape",
+                    ));
+                }
+                if !m.stage.has_values() {
+                    return Err(crate::model::damaged(
+                        "dcc",
+                        "its correlation stage holds a value no stream writes",
                     ));
                 }
                 if let Some(g) = &m.margins {

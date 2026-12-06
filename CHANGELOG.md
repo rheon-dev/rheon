@@ -32,6 +32,26 @@ functions or window operators, outside the `Moves:` grammar.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A state file crafted behind its checksum is refused at load** (PLAN
+  632; review 2026-12-05 IMP-12, IMP-24): the checksum refuses damage, but
+  a file edited and sealed again on purpose met only the checks behind it,
+  and some values loaded that a release build then hung or panicked on, or
+  read as silently wrong numbers. Now refused as damaged: a
+  `random_cut_forest` leaf whose count is not the ring slots that map to it
+  (a double free and a hang); a `sarima` run of skipped slots past the
+  `2^53` a run's count holds (`0..usize::MAX` slots at the next try); an
+  exact sum (`stream.bars`) whose parts add up past the largest double (a
+  panic at load); an `ewm_profile` bucket past its bins; a `bocpd` run
+  longer than `max_run - 1` or of no whole length; a clock's held-back time
+  below 0 or not a number; a `dcc` stage weight, carried decay, parameter
+  or matrix no stream writes; a `seqtest` count below 0 or of no whole
+  rows, or a log-wealth or weight that is not finite. A `kalman` feature
+  count, a `marginal` bins offset and a window's order-tree counts that
+  overflowed in a build that checks overflow are refused too. Every frozen
+  state fixture loads as before.
+
 ## [2.1.0] — 2026-12-02
 
 ### Changed

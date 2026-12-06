@@ -942,7 +942,16 @@ impl MarginalBins {
     /// 2026-09-18, B3; the offsets and the low parts since review
     /// 2026-09-26, B2).
     pub fn has_shape(&self, p: usize, n_targets: usize) -> bool {
-        let cells = self.off.last().map_or(0, |&o| o * n_targets);
+        // The offsets are read from the file: their products and sums
+        // checked, as a crafted one overflowed them (review 2026-12-05,
+        // IMP-24). A length no vector has is no shape.
+        let Some(cells) = self
+            .off
+            .last()
+            .map_or(Some(0), |&o| o.checked_mul(n_targets))
+        else {
+            return false;
+        };
         self.p == p
             && self.n_targets == n_targets
             && self.edges.len() == p
@@ -952,7 +961,7 @@ impl MarginalBins {
                 .edges
                 .iter()
                 .enumerate()
-                .all(|(j, e)| self.off[j + 1] == self.off[j] + e.len() + 1)
+                .all(|(j, e)| self.off[j].checked_add(e.len() + 1) == Some(self.off[j + 1]))
             && self.w.len() == cells
             && self.mean.len() == cells
             && self.m2.len() == cells

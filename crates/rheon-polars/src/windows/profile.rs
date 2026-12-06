@@ -673,7 +673,13 @@ pub(super) fn fits(defs: &[ProfileDef], states: &[ProfState]) -> bool {
                 } else {
                     s.buckets.len() == n && s.win.is_empty()
                 };
-                shaped && s.rows >= 0
+                // The bucket the current stamp reads is one of the bins: the
+                // row path and the flush index the buckets by it (review
+                // 2026-12-05, IMP-12). The harmonic form keeps no buckets
+                // and writes 0 there.
+                let at_ok =
+                    s.at.is_none_or(|(b, _)| if d.harmonics > 0 { b == 0 } else { b < d.bins });
+                shaped && at_ok && s.rows >= 0
             }))
 }
 

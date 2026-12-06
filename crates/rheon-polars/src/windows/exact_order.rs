@@ -559,6 +559,17 @@ impl Serialize for OrdSide {
 impl<'de> Deserialize<'de> for OrdSide {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let entries: Vec<(f64, u32)> = Vec::deserialize(deserializer)?;
+        // The tree keeps its size and its distinct values in `u32` subtree
+        // sums, which `refresh` adds unchecked on the row path: a file whose
+        // counts pass `u32` overflowed them as the tree was rebuilt (review
+        // 2026-12-05, IMP-24). The window holds far fewer rows; the file is
+        // held to the sums' own range here.
+        let total = entries.iter().try_fold(0u32, |s, &(_, c)| s.checked_add(c));
+        if total.is_none() || u32::try_from(entries.len()).is_err() {
+            return Err(serde::de::Error::custom(
+                "an order tree holds more rows than its counts can sum",
+            ));
+        }
         for (i, &(k, c)) in entries.iter().enumerate() {
             if k.is_nan() || c == 0 {
                 return Err(serde::de::Error::custom("invalid order-tree entry"));

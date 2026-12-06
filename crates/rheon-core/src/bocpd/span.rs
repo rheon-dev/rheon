@@ -89,13 +89,21 @@ impl Bocpd {
         let d = self.cfg.n_features;
         let full = self.cfg.emission == BocpdEmission::Gaussian;
         let non_neg = |v: f64| v.is_finite() && v >= 0.0;
+        // A run's length is a count of rows, whole, and the fold keeps none
+        // past `max_run - 1` (review 2026-12-05, IMP-12).
+        let cap = (self.cfg.max_run - 1) as f64;
         let runs_ok = self.runs.iter().all(|r| {
             let m2_ok = if full {
                 (0..d).all(|i| non_neg(r.m2[i * d + i]))
             } else {
                 r.m2.iter().copied().all(non_neg)
             };
-            non_neg(r.len) && non_neg(r.n) && (r.n == 0.0 || r.len > 0.0) && m2_ok
+            non_neg(r.len)
+                && r.len <= cap
+                && r.len.fract() == 0.0
+                && non_neg(r.n)
+                && (r.n == 0.0 || r.len > 0.0)
+                && m2_ok
         });
         let warm_ok = self
             .warm

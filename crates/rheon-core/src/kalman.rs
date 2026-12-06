@@ -704,8 +704,13 @@ fn default_revert() -> Vec<f64> {
 }
 
 impl KalmanCfg {
+    /// The coefficients: the features and the intercept. Saturating: a
+    /// state's settings are read before they are validated, and a crafted
+    /// `n_features` of `usize::MAX` overflowed here (review 2026-12-05,
+    /// IMP-24); at the saturated count no vector of the state fits.
     pub fn k_total(&self) -> usize {
-        self.n_features + usize::from(self.fit_intercept)
+        self.n_features
+            .saturating_add(usize::from(self.fit_intercept))
     }
 
     pub fn validate(&self) -> Result<(), String> {

@@ -769,3 +769,30 @@ fn the_skip_total_keeps_the_closed_groups() {
     let loaded = Bars::load_bytes(&bytes, c, df.schema()).unwrap();
     assert_eq!(loaded.total_skipped_step_back(), days);
 }
+
+/// Review 2026-12-05, IMP-12 (PLAN 632): an open bar's exact sum crafted
+/// as two parts of the largest double, sealed again. Each part is finite,
+/// but their sum is not: the canonical form's loop read `inf - inf`, grew
+/// its list on every NaN and indexed past its forty parts, a panic at
+/// load. Refused as damaged, where the file as saved loads.
+#[test]
+fn an_exact_sum_whose_parts_overflow_is_refused_at_load() {
+    let c = cfg(BarKind::Count, None, 1000.0);
+    let df = frame(50, 3);
+    let mut b = Bars::new(c.clone(), df.schema()).unwrap();
+    let _ = b.feed(&df, None).unwrap();
+    let bytes = b.save_bytes().unwrap();
+    assert!(Bars::load_bytes(&bytes, c.clone(), df.schema()).is_ok());
+    let raw = crate::checksum::crafted(&bytes, |v| {
+        let exact = crate::checksum::field(crate::checksum::field(v, "SumFloat"), "exact");
+        *exact = rmpv::Value::Array(vec![rmpv::Value::F64(f64::MAX); 2]);
+    });
+    let got = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        Bars::load_bytes(&raw, c.clone(), df.schema()).map(|_| ())
+    }));
+    match got {
+        Ok(Err(e)) => assert!(e.contains("damaged"), "{e}"),
+        Ok(Ok(())) => panic!("loaded"),
+        Err(_) => panic!("panicked at load"),
+    }
+}
