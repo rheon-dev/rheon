@@ -570,13 +570,21 @@ impl StreamPca {
                 let nu = u2.sqrt();
                 v.extend(u.iter().map(|ui| ab * nu * ui));
             }
+            // `v` is a variance times a unit vector, so `|v|²` passes the
+            // largest double from variances of about `1e154` (deviations of
+            // `1e77`), and is 0 below about `1e-162`: there, and only there,
+            // the norm is taken at `v`'s largest entry, `m √(Σ (v_i / m)²)`.
             let n2 = dot(v, v);
-            if !(n2 > 0.0 && n2.is_finite()) {
+            let n = if n2 > 0.0 && n2.is_finite() {
+                n2.sqrt()
+            } else {
+                scaled_norm(v)
+            };
+            if !(n > 0.0 && n.is_finite()) {
                 e.fill(0.0);
                 self.vals[j] = 0.0;
                 continue;
             }
-            let n = n2.sqrt();
             for (ei, vi) in e.iter_mut().zip(v.iter()) {
                 *ei = vi / n;
             }
@@ -758,6 +766,21 @@ fn row(s: &[f64], i: usize, k: usize) -> &[f64] {
 }
 
 /// `a . b`, summed in order.
+/// `|v|` at `v`'s largest entry `m`, `m √(Σ (v_i / m)²)`: finite and above
+/// 0 wherever `v` is finite and not 0, where `√(v · v)` passes the doubles
+/// or falls below them. 0 for `v` of zeros, and not finite where `v` is not.
+fn scaled_norm(v: &[f64]) -> f64 {
+    let m = v.iter().fold(0.0_f64, |m, x| m.max(x.abs()));
+    if !(m > 0.0 && m.is_finite()) {
+        return if v.iter().all(|x| x.is_finite()) {
+            0.0
+        } else {
+            f64::NAN
+        };
+    }
+    m * v.iter().map(|x| (x / m) * (x / m)).sum::<f64>().sqrt()
+}
+
 fn dot(a: &[f64], b: &[f64]) -> f64 {
     let mut s = 0.0;
     for (x, y) in a.iter().zip(b) {

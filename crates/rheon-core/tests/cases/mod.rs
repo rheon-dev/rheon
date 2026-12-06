@@ -2470,6 +2470,24 @@ pub fn all() -> Vec<Case> {
             Targets::None,
             40
         ),
+        // A value at the input bound five rows before the save: its fourth
+        // power passes the largest double, so Ledoit and Wolf's fourth
+        // moments are held at a power of two (PLAN 646).
+        case!(
+            "ew_cov_lw_far",
+            "EwCovModel",
+            EwCovModel,
+            EwCovModel::new(EwCovCfg {
+                stats: vec![EwCovStat::Var, EwCovStat::Corr, EwCovStat::Shrinkage],
+                mahal_quantiles: Vec::new(),
+                shrinkage: Some(rheon_core::Shrinkage::LedoitWolf),
+                ..ew_cov_cfg()
+            })
+            .unwrap(),
+            3,
+            Targets::BoundAt(35),
+            40
+        ),
         case!(
             "ew_cov_oas",
             "EwCovModel",

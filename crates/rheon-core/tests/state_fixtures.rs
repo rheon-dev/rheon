@@ -336,6 +336,14 @@ use rheon_core::{MIN_SCHEMA_VERSION, ModelState, SCHEMA_VERSION, State};
 /// components is the case `gmm_tied_pair`
 /// ([`gmm_tied_keeps_its_pooled_covariance`]).
 ///
+/// Also 72 kept since 73 (PLAN 646; review 2026-12-05, THY-14): Ledoit and
+/// Wolf's fourth moments (`ew_cov`, `ew_class`) are kept at a power of two
+/// of their own, `s`, written only when it is not 0. A 72 state has none
+/// and loads at 0, its sums exactly; every kept case's sums are inside the
+/// doubles, so each converts to the current bytes exactly and continues to
+/// the bit. The form with a power is the case `ew_cov_lw_far`
+/// ([`ledoit_wolfs_fourth_moments_keep_their_power`]).
+///
 /// The kept schemas, each a `v<N>/` directory found beside the current set.
 fn previous() -> Vec<u32> {
     frozen::PREVIOUS_SETS.iter().map(|(s, _)| *s).collect()
@@ -5059,4 +5067,31 @@ fn gmm_tied_keeps_its_pooled_covariance() {
         .expect("schema 72's set");
     let t = tied(named(kept, "gmm_tied"));
     assert!(at(&t, &["total"]).is_some() && at(&t, &["pooled"]).is_none());
+}
+
+/// Ledoit and Wolf's fourth moments keep their power of two (PLAN 646;
+/// review 2026-12-05, THY-14): `ew_cov_lw_far`, saved five rows after a
+/// value at the input bound, writes `s` above 0; `ew_cov_lw`, ordinary, and
+/// schema 72's `ew_cov_lw` write none.
+#[test]
+fn ledoit_wolfs_fourth_moments_keep_their_power() {
+    if regenerating() {
+        return;
+    }
+    let power = |f: &crate::cases::Fixture| -> Option<i64> {
+        let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+        at(&v, &["model", "EwCovModel", "shrink", "fourth", "s"]).map(|s| s.as_i64().unwrap())
+    };
+    let named = |set: &[&'static crate::cases::Fixture], name: &str| {
+        *set.iter()
+            .find(|f| f.name == name)
+            .unwrap_or_else(|| panic!("no {name}"))
+    };
+    assert!(power(named(frozen::ALL, "ew_cov_lw_far")).is_some_and(|s| s > 0));
+    assert_eq!(power(named(frozen::ALL, "ew_cov_lw")), None);
+    let (_, kept) = previous_sets()
+        .into_iter()
+        .find(|(s, _)| *s == 72)
+        .expect("schema 72's set");
+    assert_eq!(power(named(kept, "ew_cov_lw")), None);
 }

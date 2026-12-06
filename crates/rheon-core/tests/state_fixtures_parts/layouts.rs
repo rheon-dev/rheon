@@ -53,7 +53,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     if regenerating() {
         return;
     }
-    const FORMS: [(&str, &[&str]); 378] = [
+    const FORMS: [(&str, &[&str]); 379] = [
         // `pca`'s fourth moments along its directions, the kurtosis its gap
         // test is scaled by (PLAN 584 M19-6).
         ("pca", &["model", "StreamPca", "fourth"]),
@@ -1026,6 +1026,12 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         (
             "gmm_spherical",
             &["model", "Gmm", "comps", "Spherical", "0", "w_sum"],
+        ),
+        // Ledoit and Wolf's fourth moments at a power of two (PLAN 646),
+        // after a value at the input bound.
+        (
+            "ew_cov_lw_far",
+            &["model", "EwCovModel", "shrink", "fourth", "s"],
         ),
         // `tied`'s pooled covariance (PLAN 641), where 72 kept a total,
         // of one component and of two.

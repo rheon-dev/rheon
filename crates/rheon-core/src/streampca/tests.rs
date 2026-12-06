@@ -877,3 +877,49 @@ fn the_gate_holds_its_size_on_heavy_tailed_rows() {
         m.kurtosis_scale()
     );
 }
+
+/// `ccipca` on rows `2^e` times others (review 2026-12-05, THY-14): the
+/// same stream in other units, so the directions are the same and the
+/// variances `4^e` times. Its update is a variance times a unit vector,
+/// whose squared norm passes the largest double from variances of about
+/// `1e154`: at `2^200` (rows near `1e61`) the plain norm holds and gives
+/// the bits of the unscaled stream; at `2^256`, `2^260` and `2^328` (rows
+/// near `1e77`, `1e78` and `3e99`, every direction zeroed and withheld as
+/// not separated before) it is taken at the vector's largest entry, within
+/// rounding of them.
+#[test]
+fn ccipca_reads_the_same_stream_at_every_scale() {
+    let k = 4;
+    let mut stream = Stream::new(&[9.0, 4.0, 1.0, 0.5], 31);
+    let rows: Vec<Vec<f64>> = (0..3_000).map(|_| stream.row()).collect();
+    let run = |e: i64| {
+        let mut m = StreamPca::new(cfg(k, 2, PcaMethod::Ccipca, Decay::Halflife(500.0))).unwrap();
+        for x in &rows {
+            let x: Vec<f64> = x.iter().map(|v| crate::sqsum::ldexp(*v, e)).collect();
+            m.step(&x, &[], 1.0, 1.0);
+        }
+        let (dirs, vals) = m.directions();
+        let sep = (m.separated(0), m.separated(1));
+        (dirs.to_vec(), vals.to_vec(), sep)
+    };
+    let (d0, v0, s0) = run(0);
+    assert_eq!(s0, (true, true));
+    for (e, exact) in [(200, true), (256, false), (260, false), (328, false)] {
+        let (d, v, s) = run(e);
+        assert_eq!(s, s0, "2^{e}");
+        for (a, b) in d.iter().zip(&d0) {
+            if exact {
+                assert_eq!(a.to_bits(), b.to_bits(), "2^{e}");
+            } else {
+                assert!((a - b).abs() < 1e-12, "2^{e}: {a} against {b}");
+            }
+        }
+        for (a, b) in v.iter().zip(&v0) {
+            let back = crate::sqsum::ldexp(*a, -2 * e);
+            assert!((back - b).abs() <= 1e-12 * b, "2^{e}: {back} against {b}");
+            if exact {
+                assert_eq!(back.to_bits(), b.to_bits());
+            }
+        }
+    }
+}

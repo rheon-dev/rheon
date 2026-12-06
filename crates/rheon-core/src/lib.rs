@@ -1235,6 +1235,12 @@ pub use window::{
 ///   scales of separation. A 72 state loads with `pooled` the covariance
 ///   72 read, once, in 72's arithmetic. The form with two components is
 ///   the case `gmm_tied_pair`.
+///   Also at 73 (2026-12-06, PLAN 646; review 2026-12-05, THY-14): Ledoit
+///   and Wolf's fourth moments (`shrink::Fourth`, in `ew_cov` and
+///   `ew_class`) are kept at a power of two of their own, `s`, written only
+///   when it is not 0; past deviations of about `1e77` their fourth powers
+///   left the doubles for good. A 72 state loads at 0, its sums exactly.
+///   The form with a power is the case `ew_cov_lw_far`.
 pub const SCHEMA_VERSION: u32 = 73;
 
 /// The default solve cadence of `ewridge`, `lasso`, `huber` and `quantile`

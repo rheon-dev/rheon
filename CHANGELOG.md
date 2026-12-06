@@ -34,6 +34,48 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **`ew_cov(shrinkage="ledoit_wolf")` and `pca(method="ccipca")` read
+  rows past `1e77`** (PLAN 646; review 2026-12-05, THY-14). Inputs up to
+  `1e100` are legal, but a fourth power of a deviation passes the largest
+  double from about `1e77`. Ledoit and Wolf's fourth moment `F` (in
+  `ew_cov` and `ew_class`) then became infinite or not a number for good,
+  and the intensity read 0, silently, on every later row: after two rows at
+  `±1e80` among 198 near 1 with no decay, 0 on every row where the
+  definition, in exact rationals, gives 0.83 to 0.99. `F` and `E[|z|² z]`
+  are now kept at a power of two of their own, moved by an exact power of
+  two before a row would take a term past `2^702` (while `|d|²` and `tr C`
+  are at most `2^300` and `F` at most `2^700` the step is the plain one)
+  and back to 0 once they fit; the intensity is read from `C` at the same
+  power, so it is the same at every scale: the exact definition to `1e-12`
+  on that stream, and on rows `2^160` and `2^260` times an ordinary stream
+  the bits of the ordinary one. A state whose `F` had already left the
+  doubles restarts its fourth moments at the next row. `pca(method=
+  "ccipca")`'s update is a variance times a unit vector, whose squared norm
+  passed the largest double from variances of about `1e154`: every
+  component was zeroed and withheld as `not_separated`, at scales of `1e77`
+  and up. Where the plain `|v|²` is not finite or is 0, the norm is now taken
+  at the vector's largest entry, `m √(Σ (v_i / m)²)`: rows `2^256` to `2^328`
+  times an ordinary stream give its variances times `4^e` and its loadings
+  to `1e-12`. (The gap test's tail factor reads 1 at such scales, its
+  fourth moments held at the largest double, so a row withheld at the
+  gate's edge in the ordinary stream may be read there; unchanged here.)
+  Ordinary streams are untouched: against 2.1.0, 90 streams (`ew_cov` with
+  `ledoit_wolf`, weighted and not, `ew_class` with it, `pca` under `ccipca`
+  and `svd`, at no decay, half-lives of 50 and 3, about 0, at `1e3`, and
+  with two rows at `1e40`, `1e70` and `1e76`) give every output to the bit.
+  State: schema 73 (shared with the entries above); the power of two is
+  written only when it is not 0, so every other state writes the bytes it
+  did and a 2.1.0 state loads at 0. Speed, arm64, release, best of 7 runs of
+  200,000 rows, interleaved with an identical-binary control (load 5-7):
+  `ledoit_wolf` at `p = 2, 5, 20` 69.1, 95.4, 301.9 ns a row before and
+  68.3, 93.0, 306.0 after (control 68.3, 93.6, 301.6); `ccipca` at `k = 3,
+  10` 120.4, 183.2 and 121.0, 182.3 (control 122.0, 182.3): no measurable
+  change. Moves: `ew_cov.shrinkage`, `ew_cov.var_*`, `ew_cov.cov_*`,
+  `ew_cov.corr_*`, `ew_class.*` under `shrinkage="ledoit_wolf"` after a
+  row whose fourth power passes the largest double; `pca.*` under
+  `method="ccipca"` at variances past about `1e154` or below about
+  `1e-162`.
+
 - **A `gmm` whose covariance no longer factorizes says so, and starts
   over** (PLAN 641; review 2026-12-05, THY-23). Where a covariance with
   `reg_covar` failed its Cholesky factor, every row from there was null

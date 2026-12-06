@@ -343,3 +343,37 @@ def test_names_match_the_realized_struct():
     s = spec(3, n_components=2)
     out = rp.ModelBank([s]).fit_predict(df)
     assert [f.name for f in out.schema["p"].fields] == rp.spec.output_fields(s)
+
+
+@pytest.mark.parametrize("e", [256, 260, 328])
+def test_ccipca_reads_rows_past_the_square_of_the_doubles(e: int):
+    """Rows ``2^e`` times others, up to about ``3e99``, inside the input
+    bound: the same stream in other units, so the same components with
+    variances ``4^e`` times. CCIPCA's update is a variance times a unit
+    vector, whose squared norm passes the largest double from variances of
+    about ``1e154``, and every component was null (``not_separated``). The
+    gap test's tail factor reads 1 at these scales, its fourth moments held
+    at the largest double and their variances' squares past it, so a row
+    the plain stream withholds at the gate's edge may be read here: the
+    rows compared are those the plain stream reads."""
+    rng = np.random.default_rng(0)
+    x = rng.normal(size=(200, 3)) * np.array([3.0, 1.0, 0.3])
+
+    def run(scale: float) -> pl.DataFrame:
+        spec = rp.spec.pca("p", features=["a", "b", "c"], half_life=10.0, method="ccipca")
+        df = pl.DataFrame(x * scale, schema=["a", "b", "c"])
+        return rp.ModelBank([spec]).fit_predict(df)["p"].struct.unnest()
+
+    plain, far = run(1.0), run(2.0**e)
+    read = plain["withheld_reason"].is_null().to_numpy()
+    assert read.sum() > 150
+    assert far["withheld_reason"].is_null().to_numpy()[read].all()
+    plain, far = plain.filter(read), far.filter(read)
+    for c in plain.columns:
+        if c.endswith("_var"):
+            want, got = plain[c].to_numpy(), far[c].to_numpy() / 4.0**e
+            assert np.allclose(got, want, rtol=1e-12, atol=0, equal_nan=True), c
+        elif "loading" in c:
+            assert np.allclose(
+                far[c].to_numpy(), plain[c].to_numpy(), rtol=0, atol=1e-12, equal_nan=True
+            ), c
