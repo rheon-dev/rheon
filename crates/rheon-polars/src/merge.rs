@@ -762,7 +762,7 @@ impl Merge {
 
     /// Parse each row's clock value of chunk `df` of input `i` into an
     /// order-preserving `i64` key, refusing null, NaN, infinite, or out-of-range
-    /// clocks.
+    /// clocks (a float past `1e100` in magnitude among them).
     fn raw_keys(&self, i: usize, df: &DataFrame) -> PolarsResult<Vec<i64>> {
         let col = df.column(&self.cfg.clock)?.as_materialized_series();
         let name = &self.inputs[i].name;
@@ -784,6 +784,11 @@ impl Merge {
                         None => Err(bad(row, "null")),
                         Some(x) if x.is_nan() => Err(bad(row, "NaN")),
                         Some(x) if x.is_infinite() => Err(bad(row, "infinite")),
+                        // A float clock is held within `1e100` in
+                        // magnitude, as every stream holds one (task 657).
+                        Some(x) if !rheon_core::usable_clock(x) => {
+                            Err(bad(row, "past 1e100 in magnitude"))
+                        }
                         Some(x) => Ok(float_key(x)),
                     })
                     .collect::<PolarsResult<_>>()

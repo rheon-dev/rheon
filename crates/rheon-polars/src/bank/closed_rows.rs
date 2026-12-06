@@ -95,12 +95,15 @@ pub(crate) fn gram_of(key: &GroupKey, label: &str, model: &AnyModel) -> Vec<Gram
         .map(|p| {
             let pick = |v: &[f64]| p.targets.iter().map(|&j| v[j]).collect::<Vec<f64>>();
             // Kish's count from the part's own target weights -- the
-            // window's under a window, which the moments are -- over `Q_t`.
+            // window's under a window, which the moments are -- over `Q_t`,
+            // read at the sum's own scale ([`TargetMoments::n_kish_of`];
+            // task 657: `q` alone left the scale out, and a weight of
+            // `1e-100` read a count of `2e-198`).
             let kish = tm.as_ref().map(|t| {
                 p.targets
                     .iter()
                     .zip(&p.target_weights)
-                    .map(|(&j, &w)| (t.q()[j] > 0.0).then(|| w * w / t.q()[j]))
+                    .map(|(&j, &w)| t.n_kish_of(j, w))
                     .collect::<Vec<Option<f64>>>()
             });
             Gram {

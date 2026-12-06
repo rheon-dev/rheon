@@ -939,6 +939,14 @@ fn try_run(spec: &Spec, df: &DataFrame, lens: &[usize]) -> Result<(DataFrame, Va
     Ok((out, state))
 }
 
+/// Every column of `out` by [`cells`], with its name.
+fn cells_of(out: &DataFrame) -> Vec<(String, Vec<String>)> {
+    out.columns()
+        .iter()
+        .map(|c| (c.name().to_string(), cells(c)))
+        .collect()
+}
+
 /// Every value of a column, as bits where it is a number and as text
 /// otherwise, so that two columns compare to the bit, nulls included. A
 /// reason (`Categorical`) is read by its word: its `AnyValue`'s debug form
@@ -1448,18 +1456,30 @@ fn a_step_back_past_zero_weight_rows_is_measured_from_the_last_row_that_counts()
 /// float, where one chunk let it through to the step-back check, which
 /// named a step of infinity a step back. A row of weight 0 is still scored
 /// over its own step, so that step is refused on it (row 1 of the second
-/// stream).
+/// stream). Since task 657 those clocks are refused as they are read
+/// (past `1e100`), at the first such row whatever its weight, and the
+/// range's widest steps run.
 #[test]
 fn a_step_too_large_for_a_float_is_read_past_zero_weight_rows() {
     let spec = small_spec("");
+    // Since task 657 a float clock past `1e100` is refused as it is read,
+    // the first such row by name, whatever its weight: no two clocks read
+    // are further apart than `2e100`, so no step is too large.
     for (t, w, row) in [
-        ([-1e308, 0.0, 1e308], [1.0, 0.0, 1.0], 2),
-        ([-1e308, 1e308, -1e308], [1.0, 0.0, 1.0], 1),
+        ([-1e308, 0.0, 1e308], [1.0, 0.0, 1.0], 0),
+        ([0.0, 1e308, -1e308], [1.0, 0.0, 1.0], 1),
     ] {
         let df = df!("t" => t, "x" => [1.0, 2.0, 3.0], "y" => [1.0, 2.0, 1.0], "w" => w).unwrap();
         let err = under_every_cutting(&spec, &df).unwrap_err();
         assert!(err.contains(&format!("at row {row} ")), "{err}");
-        assert!(err.contains("a difference too large for a float"), "{err}");
+        assert!(err.contains("past 1e100 in magnitude"), "{err}");
+    }
+    // The widest steps inside the range, across a row of weight 0, run.
+    for t in [[-1e100, 0.0, 1e100], [-1e100, 1e100, 1e100]] {
+        let df =
+            df!("t" => t, "x" => [1.0, 2.0, 3.0], "y" => [1.0, 2.0, 1.0], "w" => [1.0, 0.0, 1.0])
+                .unwrap();
+        under_every_cutting(&spec, &df).unwrap();
     }
 }
 
@@ -1696,14 +1716,18 @@ fn every_kinds_zero_weight_row_is_scored_as_predict_scores_it() {
 
 /// Hard rule 9's cut is at exactly 0, so a test stands on both sides of it
 /// (review 584, X1-11 and X1-12). One row, row 50, at weight 0 and at the
-/// smallest positive double, beside the stream without it. At 0 the other
+/// least weight above 0 a stream takes, `WEIGHT_FLOOR` (`1e-100`; task 657),
+/// beside the stream without it. At 0 the other
 /// rows read as the stream without row 50 does, to the bit, on a row clock
 /// and on a clock of time. Above 0, however little, row 50 is a row. On the
 /// row clock it takes a step: row 52 reads the history before row 50
 /// decayed by one step more than at 0 (`weight_sum`), and row 51 reads row
 /// 50's target as its first lag (`ar`). On a clock of time it takes no
 /// step of its own: the decay over its two steps is the decay over their
-/// sum, so row 52 reads as at 0 within rounding.
+/// sum, so row 52 reads as at 0 within rounding. Below the floor, at the
+/// smallest positive double, the weight is missing, as one past `1e100`
+/// is: the stream at `5e-324` is the stream at `2e100`, to the bit, and
+/// row 50's own outputs are null.
 #[test]
 fn rule_9s_cut_is_at_exactly_zero() {
     const AT: usize = 50;
@@ -1722,7 +1746,7 @@ fn rule_9s_cut_is_at_exactly_zero() {
         let w: Vec<f64> = (0..n).map(|i| if i == AT { w_at } else { 1.0 }).collect();
         df!("t" => t.clone(), "x0" => x0.clone(), "y" => y.clone(), "w" => w).unwrap()
     };
-    let (zero, tiny) = (weighted(0.0), weighted(f64::from_bits(1)));
+    let (zero, tiny) = (weighted(0.0), weighted(rheon_core::WEIGHT_FLOOR));
     let mask = BooleanChunked::from_iter_values("m".into(), (0..n).map(|i| i != AT));
     let without = zero.filter(&mask).unwrap();
     let weights: Vec<f64> = (0..n).map(|i| if i == AT { 0.0 } else { 1.0 }).collect();
@@ -1749,6 +1773,30 @@ fn rule_9s_cut_is_at_exactly_zero() {
             assert!(
                 parts.is_empty(),
                 "{} on {clock}, weight 0: {parts:?}",
+                spec.name
+            );
+        }
+        for spec in [&ridge, &ar] {
+            let (below, below_state) = run(spec, &weighted(f64::from_bits(1)));
+            let (past, past_state) = run(spec, &weighted(2e100));
+            assert_eq!(
+                cells_of(&below),
+                cells_of(&past),
+                "{} on {clock}: a weight below the floor is not one past the bound",
+                spec.name
+            );
+            // By their text, which shows each float by its value and
+            // takes a NaN for itself, where `Value`'s `==` does not.
+            assert_eq!(
+                format!("{below_state:?}"),
+                format!("{past_state:?}"),
+                "{} on {clock}: the states part",
+                spec.name
+            );
+            let pred = below.column("pred_y").unwrap().f64().unwrap().get(AT);
+            assert_eq!(
+                pred, None,
+                "{} on {clock}: row 50 was not skipped",
                 spec.name
             );
         }

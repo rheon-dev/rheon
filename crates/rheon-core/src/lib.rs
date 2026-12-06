@@ -340,7 +340,7 @@ pub use marglag::marginal_lag_bytes;
 pub(crate) use marglag::{LagMoments, MarginalLags, PairMix, TargetLag};
 pub use model::{
     CoefVariance, DAMAGED, Extra, INPUT_BOUND, ModelState, OnlineModel, Reason, State, StateError,
-    Step, all_usable, check_schema, usable,
+    Step, WEIGHT_FLOOR, all_usable, check_schema, usable, usable_clock, usable_weight,
 };
 pub use pa::{Pa, PaCfg, PaMode};
 pub use philox::{

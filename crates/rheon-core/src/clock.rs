@@ -361,7 +361,10 @@ impl Stamp {
     ///
     /// Stamps of two forms -- which no stream hands one model -- compare
     /// their decayed clocks as numbers. A comparison with no answer (a NaN
-    /// from an overflow) is `Equal`, as the window operators read one.
+    /// from an overflow) is `Equal`, as the window operators read one. No
+    /// stream reaches one: every float clock it takes is within
+    /// [`crate::INPUT_BOUND`] ([`crate::usable_clock`]), so two raw stamps'
+    /// difference is at most `2e100` and the removed times' no more.
     pub fn cmp_span(self, older: Stamp, span: f64) -> Ordering {
         self.cmp_span_ns(older, span, None)
     }

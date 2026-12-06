@@ -197,7 +197,9 @@ impl Learned {
                         // and is kept for the bank to refuse by row, as a NaN
                         // is: read as before the last clock, `-inf` was
                         // dropped in silence (review 2026-11-23, BANK-2).
-                        (Some(ClockValue::F64(now)), _) if !now.is_finite() => None,
+                        // So is a float past `1e100` in magnitude (task
+                        // 657), which the bank refuses by row as well.
+                        (Some(ClockValue::F64(now)), _) if !rheon_core::usable_clock(now) => None,
                         (Some(ClockValue::F64(now)), ClockValue::F64(last)) => {
                             now.partial_cmp(last)
                         }

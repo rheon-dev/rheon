@@ -40,7 +40,7 @@ use rheon_core::ClockValue;
 use serde::{Deserialize, Serialize};
 
 use super::Meta;
-use crate::stream::usable;
+use crate::stream::{usable, usable_weight};
 use std::collections::VecDeque;
 
 mod nb;
@@ -605,7 +605,7 @@ impl Cross {
             let w = def.weight.map_or(1.0, |i| values[i]);
             let (x, w) = (
                 if usable(x) { x } else { f64::NAN },
-                if usable(w) && w > 0.0 { w } else { 0.0 },
+                if usable_weight(w) && w > 0.0 { w } else { 0.0 },
             );
             if let Some(p) = def.pick {
                 if def.closed == CrossClosed::Left {

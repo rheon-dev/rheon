@@ -57,7 +57,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 
 use super::{Closed, Direction, Group, Held, KernelDef, Refusal};
-use crate::stream::usable;
+use crate::stream::{usable, usable_weight};
 use crate::window_quantile::QSide;
 
 mod harm;
@@ -904,13 +904,13 @@ fn bytes_with(
         let st = st.expect("a state holds the fit");
         let x = values[def.input];
         let w = def.weight.map_or(1.0, |i| values[i]);
-        let rows = if usable(w) && w > 0.0 {
+        let rows = if usable_weight(w) && w > 0.0 {
             st.rows
         } else {
             (st.rows - 1).max(0)
         };
         let now = clock.unwrap_or(ClockValue::I64(rows));
-        let joins = usable(w) && w > 0.0 && usable(x) && def.window.is_some();
+        let joins = usable_weight(w) && w > 0.0 && usable(x) && def.window.is_some();
         return st.bytes + if joins { def.row_bytes() } else { 0 }
             - h.leaving(def, now) * def.row_bytes();
     }
@@ -926,7 +926,7 @@ fn bytes_with(
     };
     let x = values[def.input];
     let w = def.weight.map_or(1.0, |i| values[i]);
-    let weighed = usable(w) && w > 0.0;
+    let weighed = usable_weight(w) && w > 0.0;
     let rows = if weighed {
         st.rows
     } else {
@@ -1008,7 +1008,7 @@ pub(super) fn row(
     for (j, (def, st)) in out.defs.iter().zip(g.profile.iter_mut()).enumerate() {
         let x = values[def.input];
         let w = def.weight.map_or(1.0, |i| values[i]);
-        let weighed = usable(w) && w > 0.0;
+        let weighed = usable_weight(w) && w > 0.0;
         // The row clock's time: this row's place where it counts, else the
         // last counted row's.
         let rows = if weighed {

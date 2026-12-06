@@ -769,6 +769,18 @@ def _usable(value: pl.Expr) -> pl.Expr:
     return value.is_finite() & (value.abs() <= _INPUT_BOUND)
 
 
+#: `rheon_core::WEIGHT_FLOOR`: a weight other than 0 below it in magnitude is
+#: missing to the bank, as one past `_INPUT_BOUND` is.
+_WEIGHT_FLOOR = 1e-100
+
+
+def _usable_weight(value: pl.Expr) -> pl.Expr:
+    """Whether a weight is one the bank learns from: exactly 0, or finite
+    and between 1e-100 and 1e100 in magnitude; null where ``value`` is."""
+    magnitude = value.abs()
+    return _usable(value) & ((magnitude >= _WEIGHT_FLOOR) | (magnitude == 0.0))
+
+
 def _scored(long: pl.DataFrame) -> pl.DataFrame:
     """The rows of :func:`unpack`'s long form whose prediction and target are
     both values the bank would learn from: not null, not NaN, not infinite and
@@ -1874,10 +1886,11 @@ def _windowing(
         # of `group_by_dynamic`; scored as a window of its own, it was a row
         # of null `window_start` (task 359). A float clock's NaN or infinity
         # is as unusable, and made windows labelled NaN, inf and -inf (task
-        # 382a, A7).
+        # 382a, A7); so is a float past 1e100 in magnitude, the largest a
+        # float clock may have (task 657).
         has = pl.col(clock).is_not_null()
         if long.schema[clock].is_float():
-            has = has & pl.col(clock).is_finite()
+            has = has & _usable(pl.col(clock))
         long = long.filter(has)
         if start is not None:
             if below is not None:
@@ -3689,7 +3702,7 @@ def _weighed(long: pl.DataFrame, weight: str | None) -> pl.DataFrame:
         # weight it cannot use and refuses a negative one (review round 4,
         # YB21: a null weight counted in `n` and not in `w`).
         wexpr = pl.col(weight).cast(pl.Float64)
-        long = long.filter(_usable(wexpr) & (wexpr >= 0.0))
+        long = long.filter(_usable_weight(wexpr) & (wexpr >= 0.0))
     else:
         wexpr = pl.lit(1.0)
     return long.with_columns(wexpr.alias("__w"))

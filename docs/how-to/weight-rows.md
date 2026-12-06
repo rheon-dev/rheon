@@ -14,13 +14,17 @@ weight 0 is predicted, but the model learns nothing from it and it moves no
 clock: the next row decays as if it were not there
 ([Hold a row back](hold-a-row-back.md)).
 
-**Weight 0 makes a row a query, and any weight above 0 keeps it a row.** On a
-clock of row numbers, a row of weight 0 takes no step and no place: a lag
-of one row reads the row before it, and a season or a phase passes over
-it. A row of weight `1e-300` learns almost nothing, but it is a row: every
-sum decays by its step, and it takes its place in every lag and season. So
-the cut is at exactly 0, and a computed weight that underflows to 0 turns
-a row into a query. To keep a row's place in the lags without learning
+**Weight 0 makes a row a query, and any weight in the supported range keeps
+it a row.** On a clock of row numbers, a row of weight 0 takes no step and
+no place: a lag of one row reads the row before it, and a season or a phase
+passes over it. A row of weight `1e-100` learns almost nothing, but it is a
+row: every sum decays by its step, and it takes its place in every lag and
+season. A weight is exactly 0 or between `1e-100` and `1e100` in magnitude;
+one below `1e-100` is missing, as one past `1e100` is, and its row is
+skipped ([the range of
+numbers](../DATA-QUALITY.md#the-range-of-numbers)). So a computed weight
+that underflows below `1e-100` turns a row into a skipped one, and one that
+underflows to 0 turns it into a query. To keep a row's place in the lags without learning
 from it, make its target null instead, with Polars' `with_columns` in the
 query before the bank.
 

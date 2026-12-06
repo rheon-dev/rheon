@@ -31,7 +31,7 @@ use crate::stream::{
 };
 use crate::summary::{DataSummary, Role, SummaryRow, counts, describe_frame, summary_frame};
 use crate::windows_frame::WindowsRun;
-use rheon_core::ClockValue;
+use rheon_core::{ClockValue, usable_clock, usable_weight};
 
 /// One stream's group key. A null group value is its own key, distinct from any
 /// string a user might have in the column — notably the literal `"<null>"`,
@@ -597,7 +597,9 @@ fn extract(
         // numbers: which, is a question about the source column, settled
         // where the chunk is built (`crate::arrow`, docs/records/TESTING-LOG.md T-E10).
         // A clock with no value has no defined delta either way, so a null
-        // -- a NaN in the numeric form, with inf -- is refused by row.
+        // -- a NaN in the numeric form, with inf -- is refused by row. So is
+        // a float past `1e100` in magnitude (`usable_clock`, task 657): the
+        // span between two such values can pass the largest double.
         let bad = |j: usize| {
             polars_err!(ComputeError:
                 "spec {:?}: clock column {:?} has a null, NaN or infinite value at row {} \
@@ -629,8 +631,20 @@ fn extract(
                     Some(perm) => perm.iter().map(|&i| values[i]).collect(),
                     None => values.into_owned(),
                 };
-                if let Some(j) = v.iter().position(|f| !f.is_finite()) {
-                    return Err(bad(j));
+                // One compare a row, as the finiteness check alone was.
+                if let Some(j) = v.iter().position(|&f| !usable_clock(f)) {
+                    if !v[j].is_finite() {
+                        return Err(bad(j));
+                    }
+                    polars_bail!(ComputeError:
+                        "spec {:?}: clock column {:?} has the value {} at row {} (counting from \
+                         0), past 1e100 in magnitude, the largest a float clock may have: the \
+                         span between two values past it can be too large for a float. Shift \
+                         the clock by subtracting an origin, or rescale it, before the bank \
+                         reads it.",
+                        spec.name, c, crate::spec::num_label(v[j]),
+                        chunk.rows().at(source_row(layout, j))
+                    );
                 }
                 ClockCol::F64(v)
             }
@@ -748,7 +762,9 @@ fn extract(
                 // (docs/PLAN.md §3), so only a *usable* negative weight is an
                 // error. A finite one past the bound is missing too, as the
                 // README says: `-1e101` was refused here (task 278, D-WB).
-                if let Some(j) = v.iter().position(|&f| usable(f) && f < 0.0) {
+                // So is one below `1e-100` in magnitude and not 0, which
+                // `usable_weight` reads as one past the bound (task 657).
+                if let Some(j) = v.iter().position(|&f| usable_weight(f) && f < 0.0) {
                     polars_bail!(ComputeError:
                         "spec {:?}: weight column {:?} has the value {} at row {} (counting \
                          from 0), but a weight must be at least 0. Set the weight to 0 for a \
@@ -762,7 +778,9 @@ fn extract(
                 // is a return" or "this row is not" (E57). A weight that is
                 // not usable is missing, as everywhere else (task 278, D-WB).
                 if matches!(spec.model, ModelKind::Rcov { .. })
-                    && let Some(j) = v.iter().position(|&f| usable(f) && f != 0.0 && f != 1.0)
+                    && let Some(j) = v
+                        .iter()
+                        .position(|&f| usable_weight(f) && f != 0.0 && f != 1.0)
                 {
                     polars_bail!(ComputeError:
                         "spec {:?}: weight column {:?} has the value {} at row {} (counting \
@@ -773,7 +791,9 @@ fn extract(
                     );
                 }
                 if matches!(spec.model, ModelKind::RandomCutForest(_))
-                    && let Some(j) = v.iter().position(|&f| usable(f) && f != 0.0 && f != 1.0)
+                    && let Some(j) = v
+                        .iter()
+                        .position(|&f| usable_weight(f) && f != 0.0 && f != 1.0)
                 {
                     polars_bail!(ComputeError:
                         "spec {:?}: weight column {:?} has the value {} at row {} (counting \

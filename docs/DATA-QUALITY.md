@@ -124,6 +124,30 @@ not only to the one with the gap. With gaps in 30% of one feature's rows,
 30% of the rows are lost to all of them. With 1,000 columns in one model,
 a row is lost wherever any one of them is missing.
 
+<a id="the-range-of-numbers"></a>
+
+**The library works on numbers within a stated range, and reads one
+outside it as missing or refuses it.**
+
+| column | the range | outside it |
+|---|---|---|
+| feature, target | finite, at most `1e100` in magnitude | missing: a feature skips the row, a target leaves it predicted and unlearned |
+| weight | exactly 0, or from `1e-100` to `1e100` in magnitude | missing, and the row is skipped: a weight of `1e-200` is read as one of `1e200` is, not as a weight of 0 |
+| a float clock (`clock`, `label_clock`, and the clocks of the stream functions) | finite, at most `1e100` in magnitude | refused by row, as a null clock is; a label time outside it never arrives, as a null one does |
+
+The bounds are where every sum a model keeps stays an ordinary double. A
+square of a value or a weight still fits (`1e200` and `1e-200`), and so
+does a product of a weight and a square (`1e300`). Below about `1e-162` a
+weight's square is 0, so a Kish count, a robust standard error or a
+windowed variance would read a row of that weight as no row at all. Two
+float clocks past `8e307` apart have a span past the largest double, so a
+window could not tell which rows it holds. A weight between 0 and
+`1e-100` is not a row that learns a little: multiply the weight column by
+a common factor (and `min_weight` with it), or set such a weight to 0 to
+keep its row as a query.
+A clock with values past `1e100` is shifted by an origin, or rescaled,
+before the bank.
+
 | code | severity | fires when |
 |---|---|---|
 | `missing` | warning; error at 100% | a feature or the weight is missing on 10% of the rows fed or more |

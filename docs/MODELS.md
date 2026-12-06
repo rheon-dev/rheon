@@ -397,7 +397,9 @@ name.** A `UInt64` value past the largest `Int64` is refused by row. An
 values fit, or after subtracting an origin. A `UInt128` column is refused
 wherever it is in the frame, since no frame carrying one can reach the
 bank. A later chunk whose clock is a float, or an integer of another width,
-is refused by name. A null, NaN or infinite clock value is refused by row.
+is refused by name. A null, NaN or infinite clock value is refused by row,
+and so is a float clock value past `1e100` in magnitude ([the range of
+numbers](DATA-QUALITY.md#the-range-of-numbers)).
 A feature may be null and its row skipped, but a clock value cannot: every
 later row's step is measured from it.
 

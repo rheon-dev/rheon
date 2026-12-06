@@ -1113,8 +1113,8 @@ impl Bars {
             let at = base + row;
             let Some(t) = t else {
                 polars_bail!(ComputeError:
-                    "{WHO}: clock column {:?} is null, NaN or infinite at row {at} (counting from \
-                     0). Drop the rows whose clock has no value, or fill it in.", self.cfg.clock);
+                    "{WHO}: clock column {:?} is null, NaN, infinite or past 1e100 in magnitude at \
+                     row {at} (counting from 0). Drop the rows whose clock has no value, or fill it in.", self.cfg.clock);
             };
             match self.clock_kind {
                 Some(k) if k != t.kind() => polars_bail!(ComputeError:
@@ -1553,7 +1553,8 @@ fn span_past(later: Instant, earlier: Instant, span: f64) -> bool {
 
 /// The clock of each row, as the order check compares it: an integer as
 /// itself, a temporal value in integer nanoseconds, a float as itself;
-/// `None` for a null, NaN or infinite value.
+/// `None` for a null, NaN or infinite value, and a float past `1e100` in
+/// magnitude, the largest a float clock may have.
 fn read_instants(df: &DataFrame, clock: &str, base: usize) -> PolarsResult<Vec<Option<Instant>>> {
     let col = df.column(clock)?;
     let dtype = col.dtype().clone();
@@ -1594,7 +1595,10 @@ fn read_instants(df: &DataFrame, clock: &str, base: usize) -> PolarsResult<Vec<O
     let s = col.cast(&DataType::Float64)?;
     Ok(s.f64()?
         .iter()
-        .map(|v| v.filter(|t| t.is_finite()).map(Instant::Number))
+        .map(|v| {
+            v.filter(|t| rheon_core::usable_clock(*t))
+                .map(Instant::Number)
+        })
         .collect())
 }
 

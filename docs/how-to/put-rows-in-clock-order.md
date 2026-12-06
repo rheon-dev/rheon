@@ -15,7 +15,8 @@ These steps need the library and a stream with a clock:
   same rows saved as `ticks.parquet`.
 - A [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) with a
   [clock](../GLOSSARY.md#time): a `clock=` column, and the `gap_cap=` a clock
-  requires.
+  requires. A float clock's values are finite and at most `1e100` in
+  magnitude ([the range of numbers](../DATA-QUALITY.md#the-range-of-numbers)).
 
 ## Sort the rows before the bank
 

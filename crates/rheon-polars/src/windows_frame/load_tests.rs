@@ -89,6 +89,9 @@ fn a_state_whose_increments_do_not_fit_its_call_is_refused() {
 /// WIN-9 through a frame: the blocks a run takes its rows in, one group and
 /// several, end at a row whose distance from its windows' first row passes
 /// the largest double, and the row is refused by name, as one pushed alone.
+/// Since task 657 a float clock past `1e100` is refused as it is read, the
+/// first such row by name, so no span between two read clocks passes the
+/// doubles: the frame's first row is the one refused.
 #[test]
 fn a_clock_past_the_largest_double_is_refused_through_each_block_path() {
     for grouped in [false, true] {
@@ -107,7 +110,7 @@ fn a_clock_past_the_largest_double_is_refused_through_each_block_path() {
         let mut run = WindowsRun::new(config, df.schema()).unwrap();
         let err = run.feed(&df, None).expect_err("refused").to_string();
         assert!(
-            err.contains("has run from") && err.contains("largest float"),
+            err.contains("past 1e100 in magnitude at row 0"),
             "grouped {grouped}: {err}"
         );
     }
@@ -467,8 +470,9 @@ fn row_only_calls_carry_zero_kernels_and_preserve_every_invariant() {
             .feed(&span_df, None)
             .expect_err("WIN-9 refused")
             .to_string();
+        // Refused as it is read since task 657: a float clock past `1e100`.
         assert!(
-            err.contains("has run from") && err.contains("largest float"),
+            err.contains("past 1e100 in magnitude at row 0"),
             "grouped {grouped}: {err}"
         );
     }

@@ -154,7 +154,8 @@ runs both tiers, but a plain `cargo test` skips the extended Rust tests
    in no clock: not a row clock, a row-counted span or window, a `gap_cap`, a step-back or
    session rule, or `n_eff`. On a row clock it is in no lag ring, season or phase
    either: a row that must keep its place there takes a null target, not a weight of 0.
-   The cut is at exactly 0: any weight above 0, however small, makes a row that takes
+   The cut is at exactly 0: any weight from `1e-100` up (`WEIGHT_FLOOR`; a smaller one
+   other than 0 is missing, as one past `1e100` is) makes a row that takes
    its step and its slot, so a computed weight that underflows to 0 changes kind
    (review 584, X1-11; `rule_9s_cut_is_at_exactly_zero` in
    `crates/rheon-polars/tests/zero_weight.rs` stands on both sides). This holds including

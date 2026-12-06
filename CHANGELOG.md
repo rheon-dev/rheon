@@ -32,6 +32,35 @@ functions or window operators, outside the `Moves:` grammar.
 
 ## [Unreleased]
 
+### Changed
+
+- **A weight is exactly 0 or between `1e-100` and `1e100` in magnitude, and
+  a float clock at most `1e100`** (PLAN 657): the range is stated once, in
+  DATA-QUALITY.md's "The range of numbers". A weight other than 0 below
+  `1e-100` in magnitude is now missing, as one past `1e100` already was: the
+  bank skips its row (null outputs, nothing learned, counted missing in the
+  data summary), `cross_*` and `ewm_profile` read it as weight 0, and
+  `rp.eval`'s weighted scores leave its row out. Such a row was learned
+  before, but below about `1e-162` its weight's square is 0, so the robust
+  standard errors, the windowed moments' Kish counts, a Gram's target
+  counts, `cross_std`/`ewm_profile`'s unbiased spread and the held median's
+  rescales read it as no row or as noise. A negative weight that small was
+  refused as negative; it is now missing too, as `-1e101` is. A float clock
+  value past `1e100` in magnitude is now refused by row by the bank,
+  `rp.stream.with_windows`, `rp.stream.bars`, `rp.stream.refresh_time` and
+  `rp.stream.merge`, where a null, NaN or infinite one already was (a span
+  between two such values could pass the largest double and evict rows
+  inside a window); a `label_clock` value past it never arrives, as a NaN
+  one does; `rp.eval`'s windowed scores leave its row out. Streams within
+  the range move by no bit; what changes is the rows weighted below `1e-100`
+  (now skipped) and runs on float clocks past `1e100` (now refused). A
+  Gram's `target_n_kish` (`bank.gram()`, and a closed group's row) is now
+  read at its sum of squared weights' own scale, which the sum keeps for
+  weights outside about `1e-77` to `1e77` and after a decay of some 500
+  half-lives: it read a count off by that scale (`2e-198` for 153 rows at
+  a weight of `1e-100`), and is now the target's count. Where no scale is
+  kept, its bits are as before.
+
 ### Fixed
 
 - **`expectile`'s one pass reads its penalty at the rows' own weights**
