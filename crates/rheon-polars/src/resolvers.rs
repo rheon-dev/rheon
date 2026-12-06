@@ -177,15 +177,18 @@ impl TargetWindows {
             if self.proto.is_none() {
                 self.proto = WindowsRun::new(config.clone(), schema).ok();
             }
-            let mut run = match self.saved.remove(key) {
+            // The saved core is taken out only once it has loaded: a chunk
+            // it refuses (a column of another type) leaves it for the next.
+            let mut run = match self.saved.get(key) {
                 None => WindowsRun::new(config, schema),
-                Some(bytes) => WindowsRun::load_bytes(&bytes, config, schema),
+                Some(bytes) => WindowsRun::load_bytes(bytes, config, schema),
             }
             .map_err(|e| {
                 // The window run's refusal, said behind the spec's where.
                 let prefix = format!("spec {:?}: formula target", spec.name);
                 polars_err!(ComputeError: "{prefix}: {}", without_who(&e))
             })?;
+            self.saved.remove(key);
             if let Some(proto) = &self.proto {
                 run.share_with(proto);
             }
@@ -421,10 +424,11 @@ pub(crate) fn resolve_targets(
     })
 }
 
-/// A `glm`'s formula target resolved outside its family's support, refused
-/// naming the row, as a column target is (`outside_support`), before any
-/// stream learns it: the model skipped such a row while still counting its
-/// weight (review 2026-11-23, GLM-6). The groups in their order, each in
+/// A formula target resolved outside its model's support, refused naming
+/// the row, as a column target is (`outside_support`: a `glm`'s family, a
+/// non-Gaussian `kalman`'s), before any stream learns it: the model skipped
+/// such a row while still counting its weight (review 2026-11-23, GLM-6;
+/// `kalman`, review 2026-12-05 IMP-07). The groups in their order, each in
 /// row order, so the first refusal is the one a serial pass meets.
 fn outside_support_of_formulas(
     spec: &Spec,
@@ -432,9 +436,6 @@ fn outside_support_of_formulas(
     by_group: &HashMap<GroupKey, Resolutions, FixedState>,
     names: &[&str],
 ) -> PolarsResult<()> {
-    if !matches!(spec.model, crate::spec::ModelKind::Glm { .. }) {
-        return Ok(());
-    }
     for (key, _) in groups {
         let Some(r) = by_group.get(key) else {
             continue;

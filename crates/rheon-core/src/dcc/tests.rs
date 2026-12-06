@@ -1562,16 +1562,16 @@ fn a_stage_read_by_a_null_starts_afresh_when_that_margin_starts() {
     // the margins' buffers reach their bound at about 1,500 rows
     c.max_state_bytes = Some(48_000);
     let mut m = Dcc::new(c.clone()).unwrap();
-    let (mut restarted, mut was_nulled) = (false, false);
+    let mut restarted = false;
     for r in &rows {
-        let before = m.stage.rows(&m.cfg);
+        let (before, was_nulled) = (m.stage.rows(&m.cfg), m.nulled[1]);
         m.step(&[], &ys(r), 1.0, 1.0);
         let after = m.stage.rows(&m.cfg);
-        if !m.margins().unwrap().started()[1] {
-            was_nulled |= m.nulled[1];
-        } else if was_nulled && !m.nulled[1] {
-            // the first usable row after the margin's start
-            assert!(!m.started() && before > 1 && after <= 1, "{before} {after}");
+        if m.margins().unwrap().started()[1] {
+            // the row the margin started on, read and learned by the null
+            // as it was predicted; the stage starts afresh at its end
+            assert!(was_nulled && !m.nulled[1], "{was_nulled}");
+            assert!(!m.started() && before > 1 && after == 0, "{before} {after}");
             restarted = true;
             break;
         }
@@ -1581,11 +1581,91 @@ fn a_stage_read_by_a_null_starts_afresh_when_that_margin_starts() {
         "the margin found its process after the stage read its null"
     );
     // a stage already started on a series read by its null starts again
-    // too: its start is a fit of rows standardized one way
+    // too: its start is a fit of rows standardized one way. A state saved
+    // with the series still marked after its margin started starts afresh
+    // on its first learned row, before the row is learned.
     let mut m = Dcc::new(c).unwrap();
     m.stage.started = true;
     m.stage.refits = 3;
     m.nulled = vec![false, true];
-    m.hold_one_way(k);
+    let mut report = Step {
+        pred: vec![1.0, 0.5, 1.0, 0.5],
+        ..Default::default()
+    };
+    m.hold_one_way(k, &report);
     assert!(!m.started() && m.refits() == 3 && m.nulled == [false, false]);
+    // a row whose series 1 has no residual of its margin marks it
+    report.pred[3] = f64::NAN;
+    m.hold_one_way(k, &report);
+    assert_eq!(m.nulled, [false, true]);
+}
+
+/// Hard rule 2 through a margin's transitions (THY-04, review 2026-12-05):
+/// on the row a margin first reaches its bound with no variance process,
+/// and on the row it later finds its process, `step` reads each series'
+/// constant-variance null as `predict_with` does, from the margins as the
+/// row found them, so the two agree to the bit on every row. The stage,
+/// started on the series read by its null, starts afresh at the end of the
+/// row the margin starts on, so the next row is read from the fresh stage
+/// by both. Before, `step` read the null after the margins learned the row:
+/// on those two rows its residual, and so its log-density, was another
+/// number than the prediction's, and the next row was read from the stage
+/// fitted on the other standardization.
+#[test]
+fn predict_with_is_the_step_through_a_margins_bound_and_its_start() {
+    let k = 2;
+    // series 0 a GARCH(1,1) throughout; series 1 homoskedastic for 3,000
+    // rows, long enough for its margin to reach its bound on its null and
+    // the stage to start on it, then a strong GARCH its margin finds; the
+    // correlation a DCC(1,1)
+    let z = adcc_stream(k, 9000, [0.04, 0.93, 0.0], 0.5, None, 71);
+    let (mut v0, mut e0, mut v1, mut e1) = (1.0, 0.0_f64, 1.0, 0.0_f64);
+    let rows: Vec<Vec<f64>> = z
+        .iter()
+        .enumerate()
+        .map(|(t, zt)| {
+            v0 = 0.05 + 0.1 * e0 * e0 + 0.85 * v0;
+            e0 = v0.sqrt() * zt[0];
+            if t >= 3000 {
+                v1 = 0.05 + 0.15 * e1 * e1 + 0.8 * v1;
+                e1 = v1.sqrt() * zt[1];
+            } else {
+                e1 = zt[1];
+            }
+            vec![e0, e1]
+        })
+        .collect();
+    let mut c = cfg(k, false, None);
+    c.margins = Some(default_margins(k));
+    c.warm_rows = default_dcc_warm_rows(k, false);
+    c.max_state_bytes = Some(48_000);
+    let mut m = Dcc::new(c).unwrap();
+    let bits = |r: &[f64]| r.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+    let (mut at_bound, mut found) = (None, None);
+    let mut started_on_null = false;
+    for (t, r) in rows.iter().enumerate() {
+        let y = ys(r);
+        let p = m.predict_with(&[], &y, 1.0);
+        let bound_before = m.margins().unwrap().no_effect_at_bound(1);
+        let s = m.step(&[], &y, 1.0, 1.0);
+        assert_eq!(bits(&p.pred), bits(&s.pred), "row {t}");
+        assert_eq!(p.n_eff.to_bits(), s.n_eff.to_bits(), "row {t}");
+        let g = m.margins().unwrap();
+        if !bound_before && g.no_effect_at_bound(1) && at_bound.is_none() {
+            at_bound = Some(t);
+        }
+        if g.started()[1] && found.is_none() {
+            found = Some(t);
+            // the stage that read series 1 by its null starts afresh at
+            // the end of this row: the next row reads no correlation
+            assert!(!m.started() && m.stage.rows(&m.cfg) == 0, "row {t}");
+            assert_eq!(m.nulled, [false, false]);
+        }
+        if found.is_none() && m.started() && m.nulled[1] {
+            started_on_null = true;
+        }
+    }
+    let (b, f) = (at_bound.expect("bound"), found.expect("start"));
+    assert!(b < f && started_on_null, "{b} {f} {started_on_null}");
+    assert!(m.started(), "the fresh stage starts again");
 }

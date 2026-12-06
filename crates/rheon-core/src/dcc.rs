@@ -14,10 +14,15 @@
 //! says that model is adequate, and it is identified, so its `z` is the
 //! return over the root of the
 //! weighted mean of the series' squared returns before the row, and its
-//! variance is still reported as withheld. When such a margin later finds
-//! its process, the stage starts afresh from that row, its start included,
-//! so no fit or step reads a series standardized two ways; while every
-//! margin finds its process before its first usable row, nothing changes. With `margins` absent the
+//! variance is still reported as withheld. Which way a row is standardized
+//! is read from the margins as the row finds them, before they learn it, so
+//! the step reads what the prediction did. When such a margin later finds
+//! its process, the row it starts on is read and learned by the null, and
+//! the stage starts afresh after it, its start included, so no fit or step
+//! reads a series standardized two ways; while every margin finds its
+//! process before its first usable row, nothing changes. A margin whose
+//! later try at its bound does not converge reads neither way, so the stage
+//! learns nothing until that margin's next try. With `margins` absent the
 //! targets are taken as standardized residuals already, for margins fitted
 //! elsewhere.
 //!
@@ -581,8 +586,8 @@ pub struct Dcc {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     null_w: Vec<f64>,
     /// Which series the stage has read by that null: when such a margin
-    /// finds its process, the stage starts afresh, so no fit or step reads
-    /// a series standardized two ways.
+    /// finds its process, the stage starts afresh at the end of that row,
+    /// so no fit or step reads a series standardized two ways.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     nulled: Vec<bool>,
 }
@@ -775,8 +780,23 @@ impl Dcc {
                 .is_some_and(|m| m.warm_span.is_some())
     }
 
+    /// Each series' residual by its constant-variance null into `zs`, as
+    /// the margins stand before they learn the row ([`Self::null_z`]): what
+    /// [`Self::residuals`] reads where a margin gives no residual. Read
+    /// before the margins step, so that the row's own learning does not
+    /// decide how it is standardized, and the step reads what the
+    /// prediction did (hard rule 2 on the row a margin reaches its bound).
+    fn null_residuals(&self, y: Option<&[Option<f64>]>, zs: &mut Vec<f64>) {
+        zs.clear();
+        if let Some(g) = &self.margins {
+            zs.extend((0..self.cfg.n_targets).map(|j| self.null_z(g, j, y)));
+        }
+    }
+
     /// The margins' variances and residuals for the row into `vars` and
-    /// `zs` from their report `m`, or the targets themselves as `z`.
+    /// `zs` from their report `m`, a margin with no residual read by the
+    /// null [`Self::null_residuals`] left in `zs`; or the targets
+    /// themselves as `z`.
     fn residuals(
         &self,
         m: &Step,
@@ -786,18 +806,17 @@ impl Dcc {
     ) {
         let k = self.cfg.n_targets;
         vars.clear();
-        zs.clear();
-        if let Some(g) = &self.margins {
-            for j in 0..k {
+        if self.margins.is_some() {
+            zs.resize(k, f64::NAN);
+            for (j, z) in zs.iter_mut().enumerate() {
                 vars.push(m.pred.get(2 * j).copied().unwrap_or(f64::NAN));
-                let z = m.pred.get(2 * j + 1).copied().unwrap_or(f64::NAN);
-                zs.push(if z.is_finite() {
-                    z
-                } else {
-                    self.null_z(g, j, y)
-                });
+                let own = m.pred.get(2 * j + 1).copied().unwrap_or(f64::NAN);
+                if own.is_finite() {
+                    *z = own;
+                }
             }
         } else {
+            zs.clear();
             vars.resize(k, f64::NAN);
             for j in 0..k {
                 zs.push(
@@ -840,31 +859,51 @@ impl Dcc {
         }
     }
 
-    /// Before a learned row of residuals `zs`: where a series the stage has
-    /// read by its constant-variance null is now read by its own margin's
-    /// process, the stage starts afresh from this row, its buffer and any
-    /// start (its tries, rows let go and repairs still counted), so no fit
-    /// or step reads a series standardized two ways; then each series this
-    /// row reads by its null is marked. While every margin reads its own
-    /// process from its first usable row, nothing is marked and nothing
-    /// changes.
-    fn hold_one_way(&mut self, k: usize) {
+    /// Before a learned row of residuals `zs`, the margins' report `m`:
+    /// each series this row reads by its constant-variance null (its margin
+    /// gave no residual) is marked. A stage loaded with a series so marked
+    /// whose margin now gives its residual -- the reset below not yet run,
+    /// as a state saved before it was can hold -- starts afresh first.
+    fn hold_one_way(&mut self, k: usize, m: &Step) {
+        if self.margins.is_none() || self.nulled.is_empty() {
+            return;
+        }
+        let own = |j: usize| m.pred.get(2 * j + 1).is_some_and(|z| z.is_finite());
+        if (0..k).any(|j| self.nulled[j] && own(j)) {
+            self.start_afresh();
+        }
+        for (j, held) in self.nulled[..k].iter_mut().enumerate() {
+            *held |= !own(j);
+        }
+    }
+
+    /// At the end of a row: where a series the stage has read by its
+    /// constant-variance null now has its margin's process (the margin
+    /// started on this row), the stage starts afresh, so that from the next
+    /// row on no fit or step reads a series standardized two ways. The row
+    /// itself was read, and learned, by the null, as it was predicted. A
+    /// margin whose later try at its bound does not converge reads neither
+    /// way, so the stage learns nothing until that margin's next try.
+    fn restart_on_a_margins_start(&mut self, k: usize) {
         let Some(g) = &self.margins else { return };
         if self.nulled.is_empty() {
             return;
         }
-        if (0..k).any(|j| self.nulled[j] && !g.no_effect_at_bound(j)) {
-            let s = &self.stage;
-            let (refits, dropped, repairs) = (s.refits, s.dropped, s.repairs);
-            self.stage = Stage::new(&self.cfg);
-            self.stage.refits = refits;
-            self.stage.dropped = dropped;
-            self.stage.repairs = repairs;
-            self.nulled.fill(false);
+        if (0..k).any(|j| self.nulled[j] && g.started_at(j)) {
+            self.start_afresh();
         }
-        for (j, held) in self.nulled[..k].iter_mut().enumerate() {
-            *held |= g.no_effect_at_bound(j);
-        }
+    }
+
+    /// The stage started afresh, its buffer and any start dropped, its
+    /// tries, rows let go and repairs still counted, and no series marked.
+    fn start_afresh(&mut self) {
+        let s = &self.stage;
+        let (refits, dropped, repairs) = (s.refits, s.dropped, s.repairs);
+        self.stage = Stage::new(&self.cfg);
+        self.stage.refits = refits;
+        self.stage.dropped = dropped;
+        self.stage.repairs = repairs;
+        self.nulled.fill(false);
     }
 
     /// The row's report, from the state before it is learned. Says what
@@ -921,6 +960,7 @@ impl Dcc {
                 };
                 *m = got;
             }
+            self.null_residuals(y, zs);
             self.residuals(m, y, vars, zs);
             self.report(vars, zs, out);
         });
@@ -1317,6 +1357,9 @@ impl OnlineModel for Dcc {
         let f = self.cfg.decay.factor(d_clock);
         let now = self.place.as_mut().map(|p| p.step(d_clock));
         crate::scratch::with_borrow_mut(&ROW, |(m, vars, zs)| {
+            // the nulls as the row finds the margins, as `predict_with`
+            // reads them
+            self.null_residuals(Some(y), zs);
             if let Some(g) = self.margins.as_mut() {
                 g.step_into(&[], y, d_clock, weight, m);
                 // the margins' own warning is the model's, said at half of
@@ -1332,12 +1375,13 @@ impl OnlineModel for Dcc {
                 self.learn_nulls(y, weight);
             }
             if learns && usable {
-                self.hold_one_way(k);
+                self.hold_one_way(k, m);
                 let done = if self.stage.started { done } else { Read::None };
                 self.learn(zs, weight, f, now, done);
             } else {
                 self.stage.pending *= f;
             }
+            self.restart_on_a_margins_start(k);
         });
         if !self.told
             && let Some(g) = &self.margins

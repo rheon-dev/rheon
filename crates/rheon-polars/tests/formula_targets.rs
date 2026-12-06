@@ -1081,3 +1081,54 @@ fn fresh_fed(spec: &Spec, df: &DataFrame) -> Vec<u8> {
     feed(&mut bank, df, 1);
     bank.save_bytes().unwrap()
 }
+
+/// A loaded bank resumes each group's window core at the group's first
+/// chunk; a chunk whose columns that core refuses (here a boolean the
+/// formula reads, given as numbers) is refused, and the saved core stays
+/// for the next chunk, so the bank goes on as if the refused chunk had
+/// never come. Before, the core was taken out of the loaded state before
+/// it was read: the refusal lost it, the next chunk started that group's
+/// windows empty, and the rows the group held waiting on them never
+/// resolved.
+#[test]
+fn a_chunk_a_loaded_core_refuses_keeps_the_core() {
+    let mut df = stream(400, 11);
+    let flags: Vec<bool> = (0..400).map(|i| i % 3 == 0).collect();
+    df.with_column(Column::new("flag".into(), flags)).unwrap();
+    let tree = r#"["-", ["rewm_mean", ["col", "mid"], {"half_life": 5.0, "window_size": 10.0}],
+                       ["cast", ["col", "flag"], "Float64"]]"#;
+    let spec = spec(
+        &format!(r#"[{{"name": "fwd", "formula": {tree}}}]"#),
+        Some(12.0),
+        "",
+    );
+    let whole = run(&spec, &df, 1);
+    let mut bank = Bank::new(vec![spec.clone()]).unwrap();
+    let first = feed(&mut bank, &df.slice(0, 203), 2);
+    let bytes = bank.save_bytes().unwrap();
+    let mut resumed = Bank::load_bytes(&bytes, Some(std::slice::from_ref(&spec))).unwrap();
+    let rest = df.slice(203, 197);
+    let mut wrong = rest.clone();
+    let as_numbers = rest
+        .column("flag")
+        .unwrap()
+        .cast(&DataType::Float64)
+        .unwrap();
+    wrong.with_column(as_numbers).unwrap();
+    let e = resumed
+        .fit_predict_from_with(&wrong, 0, false)
+        .expect_err("the saved core refuses the column's type")
+        .to_string();
+    assert!(e.contains("formula target"), "{e}");
+    assert!(
+        resumed.save_bytes().unwrap() == bytes,
+        "the refused chunk moved the bank"
+    );
+    let mut out = first;
+    out.vstack_mut(&feed(&mut resumed, &rest, 3)).unwrap();
+    assert_eq!(column(&out, "pred_fwd"), column(&whole, "pred_fwd"));
+    assert_eq!(
+        column(&out, "learned_clock"),
+        column(&whole, "learned_clock")
+    );
+}

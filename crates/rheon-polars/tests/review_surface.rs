@@ -461,6 +461,53 @@ fn a_glm_formula_target_outside_its_support_is_refused_by_row() {
     bank.fit_predict(&df).unwrap();
 }
 
+/// The same for a `kalman` of a non-Gaussian family (review 2026-12-05,
+/// IMP-07), whose column target outside the family's support was refused
+/// while a formula target's was taken and skipped by the model, its weight
+/// still counted. The bank is left as it was, and the same formula shifted
+/// into the support is learned.
+#[test]
+fn a_non_gaussian_kalman_formula_target_outside_its_support_is_refused_by_row() {
+    let n = 40;
+    let n_u32: u32 = 40;
+    let t: Vec<f64> = (0..n).map(f64::from).collect();
+    let x: Vec<f64> = (0..n).map(|i| f64::from(i % 7) / 7.0).collect();
+    let mid: Vec<f64> = (0..n_u32)
+        .map(|i| 100.0 + f64::from(i.min(20)) - f64::from(i.saturating_sub(20)))
+        .collect();
+    let df = df!("t" => t, "x" => x, "mid" => mid).unwrap();
+    let formula = r#"["-", ["rewm_mean", ["col", "mid"], {"half_life": 2.0, "window_size": 4.0}], ["col", "mid"]]"#;
+    let spec = |tree: &str| -> Spec {
+        serde_json::from_str(&format!(
+            r#"{{"name": "m", "model": {{"type": "kalman", "family": "poisson", "filter": "ekf",
+                "q": [0.0001, 0.0001]}},
+                "targets": [{{"name": "fwd", "formula": {tree}}}], "features": ["x"],
+                "clock": "t", "gap_cap": 1000.0, "half_life": 50.0, "embargo": 4.0}}"#
+        ))
+        .unwrap()
+    };
+    let mut bank = Bank::new(vec![spec(formula)]).unwrap();
+    bank.fit_predict(&df.slice(0, 15)).unwrap();
+    let before = bank.save_bytes().unwrap();
+    let e = bank
+        .fit_predict_from(&df.slice(15, 25), 15)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        e.contains("formula target \"fwd\" resolved to -")
+            && e.contains("family=\"poisson\" takes a count"),
+        "{e}"
+    );
+    assert_eq!(
+        bank.save_bytes().unwrap(),
+        before,
+        "the refused chunk moved the bank"
+    );
+    let inside = format!(r#"["+", {formula}, ["lit", 1000.0]]"#);
+    let mut bank = Bank::new(vec![spec(&inside)]).unwrap();
+    bank.fit_predict(&df).unwrap();
+}
+
 /// SPEC-9 (1): `hawkes`, whose intensity decays over the clock since the
 /// newest learned row, and `bocpd` under a clock `hazard`, whose chance of a
 /// break grows over it, are refused under `label_clock`, as `holt`,
