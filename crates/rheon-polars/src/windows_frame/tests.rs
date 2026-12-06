@@ -2676,40 +2676,45 @@ fn the_groups_total_refuses_a_chunk_past_a_cap_set() {
     assert!(quiet.take_notices().is_empty());
 }
 
-/// Review 2026-12-05, IMP-11: a clock whose distance from its windows'
-/// start passes the largest double is refused with the row not taken, as a
-/// cap's row is. The core once took the row first, so a run finished or
-/// fed after the refusal held one row more than its frames and panicked,
-/// or named the next row one too far on. Now it finishes with the rows
-/// before the refused one, and is fed again from it.
+/// Review 2026-12-05, IMP-11: a clock the run cannot read is refused with
+/// the row not taken, as a cap's row is. The core once took the row first,
+/// so a run finished or fed after the refusal held one row more than its
+/// frames and panicked, or named the next row one too far on. Now it
+/// finishes with the rows it took, and is fed again from the refused one.
+/// Since the input's range (task 657: a float clock past `1e100` in
+/// magnitude is refused at its row) no two clocks are more than `2e100`
+/// apart, so a span past the largest double is no longer reachable; the
+/// row past the range is the refusal held here.
 #[test]
 fn a_span_past_the_largest_double_is_refused_before_the_row_is_taken() {
     let cfg = config(
         r#"{"formulas": [{"name": "m", "tree": ["ewm_mean", ["col", "x"],
-        {"half_life": 1}]}], "clock": "t", "gap_cap": 1e308}"#,
+        {"half_life": 1}]}], "clock": "t", "gap_cap": 1e100}"#,
     );
-    let f = frame(&[-1e308, 0.0, 1e308]);
+    let f = frame(&[-1e100, 0.0, 1e308]);
     let mut run = WindowsRun::new(cfg.clone(), f.schema()).unwrap();
     let e = run.feed(&f, None).unwrap_err().to_string();
-    assert!(e.contains("row 2") && e.contains("largest float"), "{e}");
+    assert!(e.contains("row 2") && e.contains("past 1e100"), "{e}");
     let mut again = WindowsRun::new(cfg.clone(), f.schema()).unwrap();
     let _ = again.feed(&f, None).unwrap_err();
-    let out = run.finish().unwrap();
-    assert_eq!(out.height(), 2);
+    // the input's check reads the chunk before any row of it is taken:
+    // the run holds none of it, and finishes with no rows
+    assert_eq!(run.finish().unwrap().height(), 0);
     // fed again, the refused row is refused again by its own place
     let e = again.feed(&f.slice(2, 1), None).unwrap_err().to_string();
-    assert!(e.contains("row 2"), "{e}");
-    // and a row the span admits goes on
+    assert!(e.contains("row 0"), "{e}");
+    // and a row the range admits goes on
     let ok = frame(&[1.0]);
     let fed = again.feed(&ok, None).unwrap().height();
-    assert_eq!(fed + again.finish().unwrap().height(), 3);
-    // the other side: each step past a cap of 1e307 starts the windows
-    // over from the row, so no distance is read from the far origin
+    assert_eq!(fed + again.finish().unwrap().height(), 1);
+    // the other side: the range's two ends, 2e100 apart, go on, each step
+    // past a cap of 1e99 starting the windows over from the row
     let cut = config(
         r#"{"formulas": [{"name": "m", "tree": ["ewm_mean", ["col", "x"],
-        {"half_life": 1}]}], "clock": "t", "gap_cap": 1e307}"#,
+        {"half_life": 1}]}], "clock": "t", "gap_cap": 1e99}"#,
     );
-    let mut run = WindowsRun::new(cut, f.schema()).unwrap();
-    let fed = run.feed(&f, None).unwrap().height();
+    let ends = frame(&[-1e100, 0.0, 1e100]);
+    let mut run = WindowsRun::new(cut, ends.schema()).unwrap();
+    let fed = run.feed(&ends, None).unwrap().height();
     assert_eq!(fed + run.finish().unwrap().height(), 3);
 }
