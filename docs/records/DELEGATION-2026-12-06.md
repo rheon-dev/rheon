@@ -89,6 +89,24 @@ oracle numbers, measured cost, fixtures and schema steps, what is left, and ques
 
 <!-- results start here -->
 
+### Section 8.1 — PLAN 586 Intel side (`I1`, `I2`, `I3`)
+
+- **Status:** `part` — **I3 complete**; `I2` (native x86-64 ABBA timing, both layouts) and `I1` (Callgrind counts + `intel/TABLE.md`) in progress next.
+- **Host:** `AMD EPYC 9B14` (x86-64, 4 vCPUs / 2 cores x 2 threads, 64 KiB L1d/L1i, 2 MiB L2, 32 MiB L3, KVM), `Linux-7.0.0-1018-gcp-x86_64-with-glibc2.39`, `rustc 1.99.1 (58cf8f9c3 2026-10-13)`, `lld 18.1.3`, `valgrind 3.22.0`, `libfaketime 0.9.10`. All builds and runs capped to `<= 2` vCPUs (`taskset -c 0,1 nice -n 10`) and `< 7.5 GiB` RAM.
+- **I3 — Linux bank memory step (`1ecbf8966`, merge `cc-A`):**
+  - Full report: `vm-tools/delegation-2026-12-06/intel/I3.md` (load `3.03 2.56 2.92` -> `2.92 2.72 2.94`, 3 repeats cold + warmed-first + staged + stripped `.so` control + symbolized Massif + Callgrind site diff).
+  - **Root cause nailed:** **100% clean file-backed executable code pages (`RssFile`) in `_rheon.abi3.so (r-xp)`, zero anonymous heap growth (`RssAnon`).**
+    - `r18` (`f062b0e10`, before `cc-A`) -> `r19` (`1ecbf8966`, merge `cc-A`), cold peak medians (MiB over baseline):
+      - `bocpd_runs`: `23.43 -> 26.46` (`RssAnon 11.20 -> 10.98`, **`RssFile 12.22 -> 15.47, +3.25`**, `_rheon (r-xp) +3.13`)
+      - `ew_cov_wide`: `418.70 -> 422.03` (`RssAnon 406.61 -> 406.66`, **`RssFile 12.09 -> 15.37, +3.28`**, `_rheon (r-xp) +3.23`)
+      - `ewridge_10_targets`: `123.63 -> 127.52` (`RssAnon 110.29 -> 110.48`, **`RssFile 13.37 -> 17.07, +3.70`**, `_rheon (r-xp) +3.65`)
+      - `ewridge_window`: `203.05 -> 210.79` (**`RssFile 14.38 -> 17.79, +3.41`**, `_rheon (r-xp) +3.36`)
+    - Stripped `.so` control (`100 MiB`, matching shipped wheels): identical step (`bocpd_runs` `+3.48 MiB` `RssFile`, `ewridge_10_targets` `+3.96 MiB` `RssFile`).
+    - Warmed-first control (one untimed `fit_predict` before baseline): `delta RssFile = 0.00 MiB` at every sha (`pre584`, `r18`, `r19`, `v210`) and every case; `warm RssAnon` shows zero step.
+    - Symbolized heap-only Massif (`bocpd_runs`, `PYTHONMALLOC=malloc`, no `--pages-as-heap`): `28.635 -> 28.645 MiB` (`+0.010 MiB`, Python import only; zero Rust heap growth).
+    - Exact site: `crates/rheon-polars/src/bank/total.rs:53` (`fresh_group_bytes`) called from `Bank::built` (`ModelBank([spec])`) executes `Stream::new_for(spec, 0)` and `rmp_serde::to_vec(&s.save())` on every bank construction, faulting `+1.58` to `+2.22 MiB` of `_rheon.abi3.so (r-xp)` before `fit_predict` runs a single row (`96` newly executed functions across `+33` exclusive 64 KiB Linux `fault_around_bytes` clusters = `+2.06 MiB`, led by `<ModelState as Serialize>::serialize::<rmp_serde::...>` at `56.4 KiB` and `Stream::save` at `12.9 KiB`), plus `Bank::note_total` / `AnyModel::held_state` / `AnyModel::state_row_bytes` during `fit_predict`. At `v210` (`143eb1f23`), `+0.92` to `+1.52 MiB` vs `r18` (`+1.58` to `+1.92 MiB` vs `pre584`) remains depending on thin-LTO `.text` placement.
+  - **What is left for 8.1:** build `perf586.{v200,pre584,v210}.{default,aligned}`, run I2 (ABBA both layouts), run I1 (Callgrind counts), and write `vm-tools/delegation-2026-12-06/intel/TABLE.md`.
+
 ## 7. The tasks delegated to you
 
 Work them in this order (it puts the self-contained ones first). Each entry is in `docs/PLAN.md` on this base except
