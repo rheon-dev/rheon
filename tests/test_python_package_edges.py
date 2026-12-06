@@ -24,6 +24,8 @@ from rheon import _spec
 from rheon.polars import _frame
 from rheon.polars.ops import fourier
 
+TIER = "essential"
+
 # --- spec JSON -------------------------------------------------------------
 
 
