@@ -34,6 +34,62 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **`spectral(method="lomb_scargle")` reads a series at a level, and a
+  window's total goes with a large value as it leaves** (PLAN 639; review
+  2026-12-05, THY-27 (1)). Under `detrend` the power does not see a
+  series' level, but its sums did: the spread is `S − B²/A`, two numbers
+  the size of the level squared, which keeps about `ε (L/σ)²` of it. A
+  cycle with noise on an uneven clock read `3e-7` off the definition at a
+  level of `1e5` on its 40th row, and a series at a level of `1e5` spreads
+  or more was null on every row (`not_identified`), where the guard
+  against a target with no spread found too few digits. Each target's sums are now kept about an anchor, which
+  stays 0 until the raw sum of squares passes `2^26 = 1/√ε` times the
+  spread, where the subtraction would keep less than half a double's
+  digits: on the row that first departs from rows of one value, past it,
+  the anchor moves to that value and the sums to 0, exactly; sums that have
+  a spread and pass it (a series that reaches a level after a decay forgets
+  its start) are moved to their mean, under a window where the total is
+  written afresh. At `1e5` and `1e8`, with and without a decay and a
+  window, the power is scipy's `lombscargle(normalize=True, weights=a,
+  floating_mean=True)` of the rows less their mean (the centring
+  `precenter=True` did) to `1e-9`, and the definition over the rows, by
+  faer's LU, to `2e-11`; at `1e12` within `ε·L` of it, the first row held
+  to its mean's rounding, an ulp of the level, as the input itself is.
+  Also, under `window_size`, taking a leaving block out of the running
+  total rounds at a few `ε` of the block's sums, which a value far above
+  the rest made larger than the window that remained until the total was
+  next written afresh, up to two windows later: a value of `1e9` among
+  values near 3 left the power at `0.0014` against `0.0032`. A block whose
+  `Σ a`, `Σ a²` or, under Lomb-Scargle, `Σ a x²` is past `2^25 = 1/(2√ε)`
+  times the window's (the last against the window's spread where it has
+  one) now has the total written afresh at once, where the subtraction's
+  bound would exceed `√ε` of what remains: within `1e-12` of the
+  definition after a value of `1e9` or a weight of `1e12` leaves. The
+  periodogram keeps no `Σ a x²`, so a value far above the rest is not
+  tested there; what it leaves is linear in it, `ε` of its size. Ordinary
+  streams do not reach either multiple and are untouched: against 2.1.0,
+  108 streams (Lomb-Scargle and the periodogram, two targets, with and
+  without `detrend`, a decay and a window, at levels of 0, 3 and `1e3`, a
+  random walk at 100, a run of one value before the series varies, and a
+  value of `1e4` among values near 3) give every output to the bit. State:
+  schema 73 (shared with the entries above); `anchors`, one number a
+  target, is written only once one is not 0, so a state at no level writes
+  the bytes it did, and a 2.1.0 state loads with every anchor 0, its sums
+  exactly, and goes on as it did until its sums reach a level;
+  `max_state_bytes` counts the anchor, `8 (6F + 5)` a target under
+  Lomb-Scargle with `detrend` where it counted `8 (6F + 4)`. In memory, an
+  empty list (24 bytes) a model. Speed, arm64, release, best of 7 runs of
+  200,000 rows, two targets, 2.1.0's code and this one interleaved with an
+  identical-binary control (load 2-4): four frequencies 91-95 ns a row
+  before, 93-96 after (control 95-98), no measurable change; one frequency
+  47-49 before, 49-50 after (control 50), about 1 ns a target; a window of
+  100 clock units 1,501-1,506 before, 1,512-1,516 after (control
+  1,515-1,519), 0.7%. Moves: `spectral.power_*` and
+  `spectral.withheld_reason` under `method="lomb_scargle"` with `detrend`
+  for a series whose raw sum of squares passes `2^26` times its spread;
+  `spectral.power_*` under `window_size` after a block past `2^25` times
+  the window leaves it.
+
 - **A row held for its label under a column `coef_prior` is learned with
   its own row's prior** (PLAN 626, which replaces 625 (1)'s interim refusal;
   review 2026-12-05, IMP-01). A row's column value is the prior after that

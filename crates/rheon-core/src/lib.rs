@@ -1218,6 +1218,14 @@ pub use window::{
 ///   targets are null on the same rows, and from the first row where one
 ///   is null and another is not, each target takes only its own rows. The
 ///   form with the targets' sets apart is the case `glm_null_target`.
+///   Also at 73 (2026-12-05, PLAN 639; review 2026-12-05, THY-27 (1)):
+///   `spectral` under Lomb-Scargle with `detrend` keeps each target's sums
+///   about an anchor, `anchors`, one a target, written only once one is
+///   not 0 (the sums at a level, their raw sum of squares past `2^26`
+///   times their spread). A 72 state has none and loads with every anchor
+///   0, which are its sums exactly; it goes on as 72 did until its sums
+///   reach a level, which no series within about 8,000 spreads of 0 does. The form with anchors is the cases
+///   `spectral_ls_level` and `spectral_window_level`.
 pub const SCHEMA_VERSION: u32 = 73;
 
 /// The default solve cadence of `ewridge`, `lasso`, `huber` and `quantile`

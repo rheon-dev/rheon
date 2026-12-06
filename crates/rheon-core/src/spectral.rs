@@ -66,7 +66,39 @@
 //! floating_mean=detrend)`. Where the fit's two columns are not spread
 //! (`CC·SS − CS²` at or below `1e-10` of `(CC + SS)²/4`: the phases have not
 //! covered enough of a cycle) or the target has no spread, the power is
-//! withheld. The state is `8 (6F + 4)` bytes a target.
+//! withheld. The state is `8 (6F + 4)` bytes a target, and one more
+//! number under `detrend`, its anchor (below).
+//!
+//! # A level
+//!
+//! Under `detrend` the power does not see a constant added to `x`, but the
+//! sums do: `YY = S − B²/A` loses the digits of `S` that the level holds,
+//! a rounding of a few `ε·S`, so a series whose level is `L` spreads `σ`
+//! from 0 keeps about `ε (L/σ)²` of its spread, and from `L/σ` near `1e5`
+//! the guard against a target with no spread withheld every row. So each
+//! target's sums are of `x − r`, about an anchor `r` kept in the state
+//! (every sum is linear in `x`, so the read is the same with `x − r` for
+//! `x`), and `r` is 0 until the sums are at a level: until `S/YY`, the
+//! factor by which the subtraction's rounding exceeds `ε` of the spread,
+//! passes [`LEVEL`], `2^26 = 1/√ε`, where that rounding would exceed `√ε`
+//! of the spread, half a double's digits. A series within about 8,000
+//! spreads of 0 never passes it, keeps `r = 0` and the sums it always had,
+//! to the bit. Where it is passed:
+//!
+//! - **On the row that first departs from rows that held one value** (the
+//!   guard reads no spread in them: a series' first row, or a run of one
+//!   value), with `S/YY` after that row past [`LEVEL`], `r` moves to their
+//!   mean `m` and `X`, `B` and `S` are set to 0: the sums of rows that each
+//!   held `m`, exactly, whatever digits the raw sums had lost. A series at
+//!   a level from its first rows is read from then on as if it had none.
+//! - **Where the sums have a spread and pass [`LEVEL`]** (a series that
+//!   moves to a level after its first rows, which a decay forgets), they
+//!   are moved to their mean: `X −= m U`, `S −= m (2B − mA)`, `B −= m A`,
+//!   carrying the rounding they hold, at most a few `√ε` of the spread at
+//!   that point, and no more after it. Under a window this is done where
+//!   the total is written afresh (below), each block moved, so a window
+//!   that trends away from its anchor is moved back to it at least every
+//!   two windows.
 //!
 //! # A window
 //!
@@ -99,6 +131,19 @@
 //! ring and refuses a chunk that would take the blocks past a refusing
 //! budget before learning any of it. A break empties every block's sums.
 //!
+//! **A large value leaving.** Taking a block out of the total leaves a
+//! rounding of a few `ε` of the block's sums, which a value far above the
+//! rest makes larger than what remains. So where a leaving block's `Σ a`,
+//! `Σ a²` or, under Lomb-Scargle, `Σ a x²` is past [`RESIDUE`], `2^25 =
+//! 1/(2√ε)`, times the window's (the last against the window's spread
+//! about its mean where it has one), the total is written afresh at once:
+//! past it the subtraction's bound, `2ε` of the block's sum, exceeds `√ε`
+//! of what remains. A window of ordinary values never comes near it, and
+//! its total is the running one it always was. The periodogram keeps no
+//! `Σ a x²`, so a value (not a weight) far above the rest is not tested
+//! there: what it leaves is linear in it, `ε` of its own size in `X` and
+//! `B`, where Lomb-Scargle's `Σ a x²` leaves `ε` of its square.
+//!
 //! The cost is `O(F)` a row for `F` frequencies, one `sin` and one `cos`
 //! each (none where the clock's step is the last one's), from the `libm`
 //! crate so the state is the same bits on every OS ([`rotation`]), and the state
@@ -114,6 +159,102 @@ use serde::{Deserialize, Serialize};
 
 use crate::Decay;
 use crate::model::{ModelState, OnlineModel, State, StateError, Step, check_schema};
+
+/// The ratio of a target's raw sum of squares to its spread about its
+/// mean, `S / (S − B²/A)`, past which its sums are moved to an anchor
+/// nearer their mean (the module docs, "A level"): `2^26 = 1/√ε`. The
+/// subtraction rounds at a few `ε·S`, so past it the spread would keep
+/// less than `√ε` of its value, half a double's 53 bits.
+pub(crate) const LEVEL: f64 = 67_108_864.0;
+
+/// The multiple of what a window keeps past which a block leaving it has
+/// the total written afresh (the module docs, "A large value leaving"):
+/// `2^25 = 1/(2√ε)`. Subtracting a block of sum `z` from a total leaves at
+/// most `ε (total + z)`, about `2ε z` once `z` is the larger, which past it
+/// exceeds `√ε` of what remains.
+pub(crate) const RESIDUE: f64 = 33_554_432.0;
+
+#[cfg(test)]
+thread_local! {
+    /// The totals written afresh because a block left a residue: a
+    /// test's proof that the path ran.
+    pub(crate) static RESIDUE_RETOTALS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// What a target's history, its sums `a`, `b`, `s`, `q` about its anchor,
+/// asks of the anchor before a row of `dev` (its value less the anchor) is
+/// learned at decay `lam` and weight `w`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Anchor {
+    Keep,
+    /// The history held one value, this far from the anchor: move the
+    /// anchor to it and set `X`, `B` and `S` to 0.
+    Flat(f64),
+    /// The history has a spread, at a level this far from the anchor:
+    /// move its sums to it.
+    Shift(f64),
+}
+
+/// Where sums `a`, `b`, `s` have a spread and are at a level ([`LEVEL`]),
+/// their mean about the anchor.
+fn shift_due(a: f64, b: f64, s: f64) -> Option<f64> {
+    if a.is_nan() || a <= 0.0 {
+        return None;
+    }
+    let m = b / a;
+    let yy = s - m * b;
+    (yy > Spectral::SPREAD * s && s > LEVEL * yy && m != 0.0).then_some(m)
+}
+
+fn anchor_move([a, b, s, q]: [f64; 4], dev: f64, lam: f64, w: f64, shift: bool) -> Anchor {
+    if a.is_nan() || a <= 0.0 {
+        return Anchor::Keep;
+    }
+    let m = b / a;
+    let yy = s - m * b;
+    let has_spread = yy > Spectral::SPREAD * s;
+    if !has_spread {
+        // The guard reads no spread: the rows so far held one value, `m`.
+        // A departure `d` within the rounding of `m` is that value again:
+        // `B` and `A` round at a few `ε` a row they hold, Kish's `A²/Q` of
+        // them. A real one brings a spread `λA w d² / (λA + w)`, held
+        // against the raw sum after it.
+        let d = dev - m;
+        let rounding = 8.0 * f64::EPSILON * (a * a / q) * m.abs();
+        let la = lam * a;
+        let brought = la * w / (la + w) * (d * d);
+        let raw = lam * s + w * (dev * dev);
+        if d.abs() > rounding && raw > LEVEL * brought && m != 0.0 {
+            Anchor::Flat(m)
+        } else {
+            Anchor::Keep
+        }
+    } else if shift {
+        shift_due(a, b, s).map_or(Anchor::Keep, Anchor::Shift)
+    } else {
+        Anchor::Keep
+    }
+}
+
+/// Whether taking `left` out of a window leaves past [`RESIDUE`] times
+/// `rest`, what it keeps; a `rest` at or below 0, or not a number, is the
+/// subtraction's rounding alone, and is past it too.
+fn leaves_residue(left: f64, rest: f64) -> bool {
+    let within = RESIDUE * rest >= left;
+    !within
+}
+
+/// Target `j`'s anchor, 0 where none was set.
+fn anchor_of(anchors: &[f64], j: usize) -> f64 {
+    anchors.get(j).copied().unwrap_or(0.0)
+}
+
+fn set_anchor(anchors: &mut Vec<f64>, n: usize, j: usize, r: f64) {
+    if anchors.len() != n {
+        anchors.resize(n, 0.0);
+    }
+    anchors[j] = r;
+}
 
 /// `[cos θ, sin θ]`, the one place the transform takes its trigonometry
 /// from: the `libm` crate's, the same bits on every OS, as `garch` takes
@@ -350,6 +491,25 @@ impl Sums {
         self.s = 0.0;
     }
 
+    /// The sums of `x − d` from those of `x`: `X −= d U`, `S −= d (2B −
+    /// dA)`, `B −= d A`; `U`, `V`, `A` and `Q` do not hold `x`.
+    fn shift(&mut self, d: f64) {
+        for (x, u) in self.x.iter_mut().zip(&self.u) {
+            x[0] -= d * u[0];
+            x[1] -= d * u[1];
+        }
+        self.s -= d * (2.0 * self.b - d * self.a);
+        self.b -= d * self.a;
+    }
+
+    /// The sums of rows that each held the value they are about: `X`,
+    /// `B` and `S` are 0.
+    fn flatten(&mut self) {
+        self.x.fill([0.0; 2]);
+        self.b = 0.0;
+        self.s = 0.0;
+    }
+
     fn new(f: usize, ls: bool) -> Self {
         Self {
             x: vec![[0.0; 2]; f],
@@ -380,6 +540,13 @@ pub struct Spectral {
     /// The window's view, kept so a row allocates nothing: not state.
     #[serde(skip)]
     view: ViewKept,
+    /// Each target's anchor `r` under Lomb-Scargle with `detrend`: its sums
+    /// are of `x − r` (the module docs, "A level"). Empty while every
+    /// anchor is 0, which a state saved before it had the field holds, so
+    /// such a state, and every series that never reaches a level, keeps
+    /// its bytes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    anchors: Vec<f64>,
 }
 
 /// A [`Spectral`]'s window: its rows in blocks, each block's sums
@@ -493,6 +660,7 @@ impl Spectral {
             rot: None,
             win,
             view: ViewKept::default(),
+            anchors: Vec::new(),
             cfg,
         })
     }
@@ -509,11 +677,12 @@ impl Spectral {
     }
 
     /// The bytes the state holds: `8 (4F + 3)` a target, `8 (6F + 4)`
-    /// under Lomb-Scargle, and 8 shared.
+    /// under Lomb-Scargle and `8 (6F + 5)` with `detrend` (its anchor), and
+    /// 8 shared.
     pub fn state_bytes(cfg: &SpectralCfg) -> u64 {
         let f = cfg.frequencies.len() as u64;
         let each = if cfg.lomb_scargle() {
-            8 * (6 * f + 4)
+            8 * (6 * f + 4 + u64::from(cfg.detrend))
         } else {
             8 * (4 * f + 3)
         };
@@ -785,8 +954,28 @@ impl Spectral {
     }
 
     /// The closed blocks' total written afresh: each turned once to the
-    /// reference and decayed once from its last row to the clock.
-    fn retotal(win: &mut SpectralWindow, cfg: &SpectralCfg) {
+    /// reference and decayed once from its last row to the clock. Under
+    /// Lomb-Scargle with `detrend`, a target whose window is at a level
+    /// ([`LEVEL`]) has every block moved to its mean first, and its anchor
+    /// with them (the module docs, "A level").
+    fn retotal(win: &mut SpectralWindow, cfg: &SpectralCfg, anchors: &mut Vec<f64>) {
+        if cfg.lomb_scargle() && cfg.detrend {
+            for j in 0..cfg.n_targets {
+                let (mut a, mut b, mut s) = (0.0, 0.0, 0.0);
+                for blk in &win.blocks {
+                    let g = cfg.decay.factor(win.clock - blk.last);
+                    let t = &blk.sums[j];
+                    (a, b, s) = (a + g * t.a, b + g * t.b, s + g * t.s);
+                }
+                if let Some(m) = shift_due(a, b, s) {
+                    for blk in &mut win.blocks {
+                        blk.sums[j].shift(m);
+                    }
+                    let r = anchor_of(anchors, j) + m;
+                    set_anchor(anchors, cfg.n_targets, j, r);
+                }
+            }
+        }
         for t in &mut win.total {
             t.zero();
         }
@@ -809,6 +998,35 @@ impl Spectral {
         self.w_sum = lam * self.w_sum + weight;
         let cfg = &self.cfg;
         let win = self.win.as_mut().expect("a window");
+        let anchors = &mut self.anchors;
+        if ls && cfg.detrend && weight > 0.0 {
+            // The window's rows of one value meeting a row at a level: the
+            // anchor moves to that value in the total and every block
+            // (the module docs, "A level"). A spread at a level is moved
+            // where the total is written afresh.
+            for (j, v) in y.iter().enumerate() {
+                let Some(v) = *v else { continue };
+                let mut h = [0.0; 4];
+                for t in win
+                    .total
+                    .get(j)
+                    .into_iter()
+                    .chain(win.blocks.back().map(|o| &o.sums[j]))
+                {
+                    h = [h[0] + t.a, h[1] + t.b, h[2] + t.s, h[3] + t.q];
+                }
+                let r = anchor_of(anchors, j);
+                if let Anchor::Flat(m) = anchor_move(h, v - r, lam, weight, false) {
+                    for t in win.total.iter_mut().skip(j).take(1) {
+                        t.flatten();
+                    }
+                    for blk in &mut win.blocks {
+                        blk.sums[j].flatten();
+                    }
+                    set_anchor(anchors, cfg.n_targets, j, r + m);
+                }
+            }
+        }
         let bytes = block_bytes(cfg);
         let begin = win.blocks.is_empty() || win.ring.takes_next(win.clock, d_clock);
         let now = win.ring.next_at(win.clock, d_clock).stamp;
@@ -855,6 +1073,7 @@ impl Spectral {
             let Some(x) = y[j].filter(|_| weight > 0.0) else {
                 continue;
             };
+            let x = x - anchor_of(anchors, j);
             let (wx, w) = (weight * x, weight);
             for (k, f) in cfg.frequencies.iter().enumerate() {
                 let [c, sn] = if since == 0.0 {
@@ -891,6 +1110,7 @@ impl Spectral {
         } else {
             crate::WindowClosed::Right
         };
+        let mut residue = false;
         while win.blocks.len() > 1
             && win.blocks.front().is_some_and(|b| match b.stamp {
                 Some(st) => closed.has_left(now, st, width),
@@ -901,6 +1121,7 @@ impl Spectral {
             let g = cfg.decay.factor(tau - b.last);
             add_turned(&mut win.total, &b, cfg, b.origin - win.reference, g, -1.0);
             win.total_w -= g * b.w;
+            residue = residue || Self::left_a_residue(win, &b, g, cfg);
         }
         if win.blocks.len() == 1 {
             // No closed block: the total is nothing, exactly.
@@ -914,11 +1135,46 @@ impl Spectral {
         // left in it goes, so nothing grows with the stream.
         if tau - win.reference > 2.0 * width {
             win.reference = win.blocks.back().expect("a block").origin;
-            Self::retotal(win, cfg);
+            Self::retotal(win, cfg, anchors);
+        } else if residue && win.blocks.len() > 1 {
+            // A block that left a residue past [`RESIDUE`]: the total
+            // afresh now, not when the reference next moves.
+            #[cfg(test)]
+            RESIDUE_RETOTALS.with(|c| c.set(c.get() + 1));
+            Self::retotal(win, cfg, anchors);
         }
         if Self::enforce(win, cfg) {
-            Self::retotal(win, cfg);
+            Self::retotal(win, cfg, anchors);
         }
+    }
+
+    /// Whether block `b`, decayed by `g`, left the total a residue past
+    /// [`RESIDUE`] times what the window keeps, the total and the open
+    /// block (the module docs, "A large value leaving"): by any target's
+    /// `Σ a`, `Σ a²` or, under Lomb-Scargle, `Σ a x²`, the last against the
+    /// window's spread about its mean where it has one. A target with no
+    /// row in the block left nothing.
+    fn left_a_residue(win: &SpectralWindow, b: &Block, g: f64, cfg: &SpectralCfg) -> bool {
+        let open = win.blocks.back().expect("a block");
+        (0..cfg.n_targets).any(|j| {
+            let gone = &b.sums[j];
+            if gone.a.is_nan() || gone.a <= 0.0 {
+                return false;
+            }
+            let (t, o) = (win.total.get(j), &open.sums[j]);
+            let kept = |f: fn(&Sums) -> f64| t.map_or(0.0, f) + f(o);
+            let (a, q) = (kept(|s| s.a), kept(|s| s.q));
+            if leaves_residue(g * gone.a, a) || leaves_residue(g * g * gone.q, q) {
+                return true;
+            }
+            if !cfg.lomb_scargle() {
+                return false;
+            }
+            let (bb, ss) = (kept(|s| s.b), kept(|s| s.s));
+            let yy = ss - bb / a * bb;
+            let rest = if yy > Self::SPREAD * ss { yy } else { ss };
+            leaves_residue(g * gone.s, rest)
+        })
     }
 
     /// Hold the blocks to the budget: past a thinning one, adjacent closed
@@ -969,8 +1225,27 @@ impl Spectral {
     /// frequency's rotation `rot` for the row's clock step.
     pub(crate) fn learn(&mut self, y: &[Option<f64>], lam: f64, weight: f64, rot: &[[f64; 2]]) {
         self.w_sum = lam * self.w_sum + weight;
+        let anchoring = self.cfg.lomb_scargle() && self.cfg.detrend;
+        let n = self.sums.len();
         for (j, s) in self.sums.iter_mut().enumerate() {
-            let xj = y[j].filter(|_| weight > 0.0);
+            let mut xj = y[j].filter(|_| weight > 0.0);
+            if anchoring && let Some(v) = xj {
+                // The row's value about the target's anchor, moved first
+                // where the sums are at a level (the module docs).
+                let r = anchor_of(&self.anchors, j);
+                match anchor_move([s.a, s.b, s.s, s.q], v - r, lam, weight, true) {
+                    Anchor::Keep => {}
+                    Anchor::Flat(m) => {
+                        s.flatten();
+                        set_anchor(&mut self.anchors, n, j, r + m);
+                    }
+                    Anchor::Shift(m) => {
+                        s.shift(m);
+                        set_anchor(&mut self.anchors, n, j, r + m);
+                    }
+                }
+                xj = Some(v - anchor_of(&self.anchors, j));
+            }
             let (wx, w) = xj.map_or((0.0, 0.0), |v| (weight * v, weight));
             for ((&[c, si], x), u) in rot.iter().zip(s.x.iter_mut()).zip(s.u.iter_mut()) {
                 let [xr, xi] = *x;
@@ -1199,7 +1474,7 @@ impl OnlineModel for Spectral {
             win.budget = budget;
             win.ring.set_budget(budget);
             if Self::enforce(win, &self.cfg) {
-                Self::retotal(win, &self.cfg);
+                Self::retotal(win, &self.cfg, &mut self.anchors);
             }
         }
     }
@@ -1276,6 +1551,20 @@ impl OnlineModel for Spectral {
                         "its sums have the wrong shape",
                     ));
                 }
+                // Anchors only where the read does not see them, one a
+                // target, each a number.
+                let anchored = m.anchors.is_empty()
+                    || (m.cfg.lomb_scargle()
+                        && m.cfg.detrend
+                        && m.anchors.len() == m.cfg.n_targets
+                        && m.anchors.iter().all(|r| r.is_finite()));
+                if !anchored {
+                    return Err(crate::model::damaged(
+                        "spectral",
+                        "its anchors are not one finite number a target under lomb_scargle \
+                         with detrend",
+                    ));
+                }
                 Ok(m)
             }
             other => Err(StateError::WrongModel {
@@ -1300,3 +1589,6 @@ impl OnlineModel for Spectral {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod level_tests;

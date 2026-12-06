@@ -439,6 +439,10 @@ pub enum Targets {
     /// moves the line by its length), so a model with a trend has one to
     /// find.
     Trending(usize),
+    /// The same at a level of `1e6 (1 + j)` in place of `10 (1 + j)`: a
+    /// level `1e5` times the series' steps, at which a spectrum's sums are
+    /// kept about an anchor (PLAN 639).
+    AtLevel(usize),
     /// `n` nodes of a discrete-time self-exciting process: node `j` has an
     /// event on a row with probability `0.1 + 0.25 R_j + 0.05 R_other`
     /// (at most 0.9), `R` each node's events before the row decayed by 0.6 a
@@ -696,9 +700,14 @@ impl Case {
                             (!null).then_some(mean * chi / 8.0)
                         })
                         .collect(),
-                    Targets::Trending(t) => (0..t)
+                    Targets::Trending(t) | Targets::AtLevel(t) => (0..t)
                         .map(|j| {
-                            let level = 10.0 * (1.0 + j as f64);
+                            let base = if matches!(self.targets, Targets::AtLevel(_)) {
+                                1e6
+                            } else {
+                                10.0
+                            };
+                            let level = base * (1.0 + j as f64);
                             let slope = 0.5 + 0.25 * j as f64;
                             (!null).then_some(level + slope * clock + 5.0 * noise)
                         })
@@ -5456,6 +5465,57 @@ pub fn all() -> Vec<Case> {
             .unwrap(),
             0,
             Targets::Linear(2),
+            40
+        ),
+        // Two series' Lomb-Scargle sums at a level of 1e6 and 2e6, about
+        // an anchor each: its first row's value, where the second row
+        // found the sums at a level (PLAN 639).
+        case!(
+            "spectral_ls_level",
+            "Spectral",
+            Spectral,
+            Spectral::new(SpectralCfg {
+                n_targets: 2,
+                frequencies: vec![0.2, 0.7],
+                spacing: 1.0,
+                decay: decay(),
+                method: rheon_core::SpectralMethod::LombScargle,
+                scaling: SpectralScaling::Density,
+                detrend: true,
+                min_weight: 0.0,
+                max_state_bytes: None,
+                window: None,
+                window_every: None,
+                max_rows_between_snapshots: None,
+            })
+            .unwrap(),
+            0,
+            Targets::AtLevel(2),
+            40
+        ),
+        // The same over a window of 15 clock units: every block's sums
+        // about the anchor.
+        case!(
+            "spectral_window_level",
+            "Spectral",
+            Spectral,
+            Spectral::new(SpectralCfg {
+                n_targets: 2,
+                frequencies: vec![0.2, 0.5],
+                spacing: 1.0,
+                decay: decay(),
+                method: rheon_core::SpectralMethod::LombScargle,
+                scaling: SpectralScaling::Density,
+                detrend: true,
+                min_weight: 0.0,
+                max_state_bytes: None,
+                window: Some(15.0),
+                window_every: None,
+                max_rows_between_snapshots: Some(3),
+            })
+            .unwrap(),
+            0,
+            Targets::AtLevel(2),
             40
         ),
         // Two series' transforms over a window of 15 clock units: its

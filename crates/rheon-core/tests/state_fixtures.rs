@@ -315,6 +315,15 @@ use rheon_core::{MIN_SCHEMA_VERSION, ModelState, SCHEMA_VERSION, State};
 /// as before. The form with the targets' scales apart is the case
 /// `glm_null_target` ([`glm_keeps_each_targets_scales`]).
 ///
+/// Also 72 kept since 73 (PLAN 639; review 2026-12-05, THY-27 (1)):
+/// `spectral` under Lomb-Scargle with `detrend` keeps each target's sums
+/// about an anchor, written only once one is not 0. A 72 state has none,
+/// and loads with every anchor 0, which are 72's sums exactly: every kept
+/// spectral case is at no level, so each converts to the current bytes
+/// exactly and continues to the bit. The form with anchors is the cases
+/// `spectral_ls_level` and `spectral_window_level`
+/// ([`spectral_keeps_each_targets_anchor`]).
+///
 /// The kept schemas, each a `v<N>/` directory found beside the current set.
 fn previous() -> Vec<u32> {
     frozen::PREVIOUS_SETS.iter().map(|(s, _)| *s).collect()
@@ -4954,5 +4963,51 @@ fn glm_keeps_each_targets_scales() {
             a[..2] == a[2..] && b[0] == b[1],
             "{name}: its targets share their rows"
         );
+    }
+}
+
+/// `spectral` keeps each target's anchor under Lomb-Scargle with `detrend`
+/// (PLAN 639; review 2026-12-05, THY-27 (1)): `spectral_ls_level` and
+/// `spectral_window_level`, two series at levels of `1e6` and `2e6`, write
+/// one anchor a target, each near its level and apart from 0; every
+/// ordinary case, and every spectral case of 72, writes none, which is the
+/// anchor at 0 and the bytes as they were.
+#[test]
+fn spectral_keeps_each_targets_anchor() {
+    if regenerating() {
+        return;
+    }
+    let anchors = |f: &crate::cases::Fixture| -> Option<Vec<f64>> {
+        let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+        at(&v, &["model", "Spectral", "anchors"]).map(|a| {
+            a.as_array()
+                .expect("a list")
+                .iter()
+                .map(|x| x.as_f64().unwrap())
+                .collect()
+        })
+    };
+    let named = |set: &[&'static crate::cases::Fixture], name: &str| {
+        *set.iter()
+            .find(|f| f.name == name)
+            .unwrap_or_else(|| panic!("no {name}"))
+    };
+    for name in ["spectral_ls_level", "spectral_window_level"] {
+        let a = anchors(named(frozen::ALL, name)).unwrap_or_else(|| panic!("{name}: none"));
+        assert_eq!(a.len(), 2, "{name}: {a:?}");
+        for (j, r) in a.iter().enumerate() {
+            let level = 1e6 * (1.0 + j as f64);
+            assert!(*r != 0.0 && (r - level).abs() < 10.0, "{name}: {a:?}");
+        }
+    }
+    for name in ["spectral", "spectral_ls", "spectral_window"] {
+        assert!(anchors(named(frozen::ALL, name)).is_none(), "{name}");
+    }
+    let (_, kept) = previous_sets()
+        .into_iter()
+        .find(|(s, _)| *s == 72)
+        .expect("schema 72's set");
+    for name in ["spectral", "spectral_ls", "spectral_window"] {
+        assert!(anchors(named(kept, name)).is_none(), "v72/{name}");
     }
 }

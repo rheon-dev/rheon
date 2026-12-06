@@ -4393,18 +4393,35 @@ spread over enough of a cycle to tell a cosine from a sine, the power is
 null. It equals scipy's `lombscargle(normalize=True, weights=a,
 floating_mean=detrend)` of the rows to 1e-9.
 
+With `detrend` the power does not see the series' level, but raw sums do:
+the spread is `S − B²/A`, a difference of two numbers the size of the level
+squared, so a series far from 0 keeps few digits of it. Each target's sums
+are therefore kept about an anchor, which stays at 0 until the raw sum of
+squares passes `2^26` times the spread (past it the difference would keep
+less than half a double's digits). A series at a level from its first rows
+is anchored at its first value, exactly, on the row that first departs from
+it. One that reaches a level later, after the decay forgets its first rows,
+is moved to its mean then, and under a window where the total is written
+afresh. A series within about 8,000 spreads of 0 is never anchored and is
+read exactly as before. A series at `1e5` or `1e8` with a spread of 1 equals
+scipy's power of the same rows less their mean to 1e-9.
+
 **A window.** Under `window_size` the power is of the rows less than
 `window_size` old alone, the sliding-window transform: with no decay,
 scipy's `periodogram` of the window's rows. The rows are kept in blocks,
 closed on `snapshot_every` and `max_rows_between_snapshots` (every row by
 default), each block's sums referred to its own origin, the clock of its
-first row. A closed block is turned once to a reference origin and added
-to a running total; it leaves whole once its first row is past the window.
-The reference moves once it is two windows old and the total is written
-afresh, so no sum is turned row after row. Over ten million rows, with
-the clock starting near 0 or near 2^40, the power is within 1e-12 of the
-direct sum over the window's rows. `closed` and `window_budget` are as
-`ewridge`'s.
+first row. A closed block is turned once to a reference origin and added to
+a running total; it leaves whole once its first row is past the window. The
+reference moves once it is two windows old and the total is written afresh,
+so no sum is turned row after row. Over ten million rows, with the clock
+starting near 0 or near 2^40, the power is within 1e-12 of the direct sum
+over the window's rows. Taking a block out of the total rounds at a few `ε`
+of the block's sums. So a block whose weight, squared weight or (under
+Lomb-Scargle) sum of squared values is past `2^25` times the window's has
+the total written afresh at once. Under Lomb-Scargle a value a billion times
+the rest then leaves nothing behind once it has left. `closed` and
+`window_budget` are as `ewridge`'s.
 
 #### Example
 
