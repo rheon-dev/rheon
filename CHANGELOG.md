@@ -113,6 +113,20 @@ functions or window operators, outside the `Moves:` grammar.
   score statistic with 340 or more degrees of freedom), `corrchange.*`
   (the mixture critical value at 340 or more degrees of freedom), each only
   where a value's last bits decide a comparison.
+- **The CM-EB bound's `ln(1 + u) − u` keeps its digits from `|u| = 10⁻³`**
+  (PLAN 645): the conjugate-mixture empirical-Bernstein bound's
+  log-supermartingale read `ln(1 + u) − u` as `log1p(u) − u` from
+  `|u| = 10⁻³`, which lost about `2/|u|` ulps to the cancellation (703 at
+  `u = −1.01·10⁻³` against 50-digit mpmath); it now reads the incomplete
+  gamma function's `log1pmx`, within an ulp there. Below `10⁻³` its Taylor
+  series is kept. Of 189 bounds on a grid (`v_opt` 1 to `10⁶`, `α` 0.01 to
+  0.1, `v` 0 to `5·10⁶`) 5 moved, by at most `8.2·10⁻¹³` relative, under the
+  bound's bisection tolerance of `10⁻¹²` and its distance from a 50-digit
+  mpmath solve of the same definition (up to `1.2·10⁻¹¹`, old and new
+  alike); its coverage is unchanged (none of 200 streams of 2,000
+  Bernoulli draws excluded the mean, with `u` about 0.21). Helpers move:
+  `rp.eval.mean_seqtest` with `method="cm_eb"`, in the last bits of its
+  bounds.
 - **`rp.ops.invert` certifies no root where an `exp` or `**` underflowed**
   (PLAN 645): the error bound of `exp(a)` was `|v| (exp(e_a) − 1)` on the
   rounded `v`, so where `v` underflowed to 0 the operand's error `e_a`
