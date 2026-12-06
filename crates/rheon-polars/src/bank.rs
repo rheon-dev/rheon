@@ -2575,6 +2575,24 @@ impl Bank {
         // A spec 2.0.0 took and this release refuses is refused for a new
         // bank only: a state saved with one loads, and is told
         // ([`Spec::refit_budget_runs_nothing`]).
+        let bank = Self::resuming(specs)?;
+        // And what 2.1.0 took and this release refuses, once the specs are
+        // filled and the bank has resolved which spec reads which
+        // (`new_bank::refusals`): spared by a load in the same way.
+        match new_bank::refusals(&bank.specs, &bank.derived)
+            .into_iter()
+            .next()
+        {
+            Some(why) => Err(why),
+            None => Ok(bank),
+        }
+    }
+
+    /// [`Self::new`] for specs a saved state is loaded with, which a load
+    /// checks against the file's: without the refusals a loaded state is
+    /// spared (`new_bank::refusals`), so that a run resuming a state saved
+    /// with one is not refused before the state is read.
+    pub(crate) fn resuming(specs: Vec<Spec>) -> Result<Self, String> {
         for s in &specs {
             if s.refit_budget_runs_nothing() {
                 return Err(s.refit_budget_runs_nothing_words());
@@ -5289,6 +5307,13 @@ impl Bank {
             .collect();
         let mut bank = Bank::built(specs)?;
         bank.notices.extend(kept_unused_budget);
+        // What a new bank refuses, said once and carried on with: the state
+        // loads and re-saves as it was written (rule 5, tier (a)).
+        let spared: Vec<String> = new_bank::refusals(&bank.specs, &bank.derived)
+            .into_iter()
+            .map(|why| format!("{why} A state saved with it still loads; a new bank refuses it."))
+            .collect();
+        bank.notices.extend(spared);
         // A stream saved after a call that learned and then failed keeps the
         // notices that call raised (`Notified::pending`), in any group of any
         // spec: the first call that completes takes every stream's, as the
@@ -5327,7 +5352,22 @@ impl Bank {
         // the decoded states and the streams are not all held at once.
         let states = std::mem::take(&mut file.states);
         for (si, groups) in states.into_iter().enumerate() {
-            for (key, st) in groups {
+            for (key, mut st) in groups {
+                // Before 73 a held row kept no column `coef_prior` of its
+                // own: it is given none (task 626).
+                if found < crate::stream::HELD_PRIOR_FROM_SCHEMA {
+                    crate::stream::give_old_held_rows_no_prior(&bank.specs[si], &mut st.persisted);
+                }
+                // Before 73 a robust sandwich's bread folded the rows its
+                // meat did, from readiness, and kept no coverage sums: they
+                // are seeded at 0, a scale of 1 (task 622; rule 5's
+                // forty-seventh exception).
+                if found < crate::checks::COVER_FROM_SCHEMA {
+                    st.persisted
+                        .checks
+                        .iter_mut()
+                        .for_each(crate::checks::Checks::seed_cover);
+                }
                 let gh = crate::stream::draw_group_hash(&bank.specs[si], &key);
                 let stream = Stream::restore_owned_for(&bank.specs[si], gh, st).map_err(|e| {
                     // The where of every refusal a stream's restore says.
@@ -5500,6 +5540,7 @@ use arrays::{
 
 mod assembly;
 mod groups;
+mod new_bank;
 mod prior;
 mod refit_release;
 use assembly::{Sink, assemble};
@@ -5525,6 +5566,9 @@ mod threads_tests;
 
 #[cfg(test)]
 mod notices_tests;
+
+#[cfg(test)]
+mod new_bank_tests;
 
 #[cfg(test)]
 mod kept_buffers_tests;

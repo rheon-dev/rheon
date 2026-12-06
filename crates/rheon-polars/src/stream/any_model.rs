@@ -170,16 +170,19 @@ impl AnyModel {
     }
 
     /// `&self` error-inflation gate with an optional cold-start `prior_pre`
-    /// slice for `ewridge` scoring (`Bank::predict`).
+    /// slice for `ewridge` scoring (`Bank::predict`). `kalman` reads the row
+    /// at its own `weight` (`Kalman::row_error_inflation_at`).
     pub fn error_inflation_gate_with_prior_into(
         &self,
         x: &[f64],
-        d_clock: f64,
+        (d_clock, weight): (f64, f64),
         prior_pre: Option<&[f64]>,
         out: &mut Vec<f64>,
         limit: f64,
     ) -> bool {
-        if let (AnyModel::EwRidge(m), Some(pre)) = (self, prior_pre) {
+        if let AnyModel::Kalman(m) = self {
+            m.row_error_inflation_at(x, d_clock, Some(weight), out)
+        } else if let (AnyModel::EwRidge(m), Some(pre)) = (self, prior_pre) {
             if m.cfg().constraint.is_some() {
                 out.clear();
                 return false;
@@ -191,15 +194,18 @@ impl AnyModel {
     }
 
     /// `&self` per-row error inflation with an optional cold-start `prior_pre`
-    /// slice for `ewridge` scoring (`Bank::predict`).
+    /// slice for `ewridge` scoring (`Bank::predict`). `kalman` reads the row
+    /// at its own `weight` (`Kalman::row_error_inflation_at`).
     pub fn row_error_inflation_with_prior_into(
         &self,
         x: &[f64],
-        d_clock: f64,
+        (d_clock, weight): (f64, f64),
         prior_pre: Option<&[f64]>,
         out: &mut Vec<f64>,
     ) -> bool {
-        if let (AnyModel::EwRidge(m), Some(pre)) = (self, prior_pre) {
+        if let AnyModel::Kalman(m) = self {
+            m.row_error_inflation_at(x, d_clock, Some(weight), out)
+        } else if let (AnyModel::EwRidge(m), Some(pre)) = (self, prior_pre) {
             m.row_error_inflation_with_prior_into(x, d_clock, Some(pre), out)
         } else {
             self.row_error_inflation_into(x, d_clock, out)

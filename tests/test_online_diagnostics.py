@@ -366,12 +366,15 @@ def test_a_session_change_breaks_the_lags():
     X = sm.add_constant(df.select("x0", "x1").to_numpy())
     s = df["s"].to_numpy()
     ok = np.isfinite(resid)
-    bi = np.linalg.inv(X[ok].T @ X[ok])
+    # The bread is every learned row's (a row with a target), the first
+    # ones before any prediction too; the meat is read over its share.
+    learned = df["y"].is_not_null().to_numpy()
+    bi = np.linalg.inv(X[learned].T @ X[learned])
     meat = sum(
         S_hac_simple(X[ok & (s == v)] * resid[ok & (s == v)][:, None], nlags=3)
         for v in np.unique(s)
     )
-    want = np.sqrt(np.diag(bi @ meat @ bi))
+    want = np.sqrt(np.diag(bi @ meat @ bi) * learned.sum() / ok.sum())
     np.testing.assert_allclose(out["se_coef_hac"][-1].to_numpy(), want, rtol=1e-8)
 
 

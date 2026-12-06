@@ -315,6 +315,11 @@ impl RowView<'_> {
     }
 }
 
+/// The schema from which a robust sandwich's bread folds every row the fit
+/// learns and keeps its coverage sums (task 622): a state saved before it
+/// is seeded by [`Checks::seed_cover`].
+pub const COVER_FROM_SCHEMA: u32 = 73;
+
 /// One model instance's task-221 accumulators, empty where their switch is
 /// off. Persisted with the stream ([`crate::stream::Persisted::checks`]).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -408,7 +413,7 @@ impl Checks {
                     Some(tau) => one.with_quantile(tau),
                     None => one,
                 };
-                vec![one; n_slots]
+                vec![one.with_cover(); n_slots]
             } else {
                 Vec::new()
             },
@@ -528,10 +533,20 @@ impl Checks {
             && {
                 let types = spec.robust_se_types_parsed();
                 let tau = spec.robust_se_quantile();
-                self.sandwich
-                    .iter()
-                    .all(|s| s.has_shape_full(k, spec.fit_intercept, lags, types.as_deref(), tau))
+                self.sandwich.iter().all(|s| {
+                    s.has_cover()
+                        && s.has_shape_full(k, spec.fit_intercept, lags, types.as_deref(), tau)
+                })
             }
+    }
+
+    /// The loader of a state saved before [`COVER_FROM_SCHEMA`] (rule 5's
+    /// forty-seventh exception): each robust sandwich, whose bread and meat
+    /// folded the same rows, from readiness, is given its coverage sums at
+    /// 0, a scale of 1, so its standard errors at the load are the ones it
+    /// was saved with. From the load its bread folds every learned row.
+    pub fn seed_cover(&mut self) {
+        self.sandwich.iter_mut().for_each(Sandwich::seed_cover);
     }
 
     /// The rows behind this one are no longer adjacent to it -- a capped gap
@@ -1016,10 +1031,29 @@ impl Checks {
         }
         if !self.sandwich.is_empty() {
             let lam = cfg.robust.factor(d_clock);
+            // The bread folds every row the fit learns, the meat a row with
+            // a residual from readiness, and each meat is read over the
+            // share of the squared weight it folded (PLAN 622; `Cover` in
+            // `rheon_core::sandwich`). Folded from readiness, both, the bread
+            // was a fit's of the rows since, and the standard errors read
+            // 14 times the coefficients' variance a few rows after it.
+            let ready = wd > 0.0;
             // `hc2`'s meat divides each residual by the row's own error
             // inflation (review 584, M10-5).
             for (slot, s) in self.sandwich.iter_mut().enumerate() {
                 let (e, infl) = row.resid_and_inflation(slot);
+                // A row whose target is missing is not learned by that
+                // target's fit, so its bread does not take it either.
+                let learned = row
+                    .ys
+                    .get(slot / nc)
+                    .copied()
+                    .flatten()
+                    .is_some_and(f64::is_finite);
+                if !learned {
+                    s.age(lam);
+                    continue;
+                }
                 // A `huber` fit's score is `ψ(e) = clamp(e, ±c)` and its
                 // bread's weight `ψ'(e) = 1{|e| ≤ c}` (review 584, M10-3).
                 // A row scored before its target had a scale has no cut, so
@@ -1028,21 +1062,32 @@ impl Checks {
                 // among 20,000 rows of t(2) noise) carry a slope's error 48%
                 // above the M-estimator's.
                 match row.huber_cut {
+                    // The bread's weight `ψ'` is read from the row's
+                    // residual, so a row with none, or none yet scored with
+                    // a cut, folds nothing.
                     Some(cuts) => match cuts.get(slot / row.nc.max(1)).copied() {
-                        Some(c) if !c.is_nan() => {
+                        Some(c) if !c.is_nan() && e.is_finite() => {
                             let dpsi = if e.abs() <= c { 1.0 } else { 0.0 };
-                            s.update_scored(row.xs, e.clamp(-c, c), dpsi, lam, wd, infl);
+                            s.update_scored_ready(
+                                row.xs,
+                                e.clamp(-c, c),
+                                dpsi,
+                                lam,
+                                w,
+                                infl,
+                                ready,
+                            );
                         }
                         _ => s.age(lam),
                     },
                     // A quantile fit's score is `ψ = τ − 1{e ≤ 0}`, over the
                     // density of its errors at the quantile (review 584,
-                    // M10-3).
+                    // M10-3); its bread `Σ ω z z'` reads no residual.
                     None if s.is_quantile() => {
                         let y = row.preds.get(slot).copied().unwrap_or(f64::NAN) + e;
-                        s.update_quantile(row.xs, e, y, lam, wd);
+                        s.update_quantile_ready(row.xs, e, y, lam, w, ready);
                     }
-                    None => s.update_inflated(row.xs, e, lam, wd, infl),
+                    None => s.update_scored_ready(row.xs, e, 1.0, lam, w, infl, ready),
                 }
             }
         }

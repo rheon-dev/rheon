@@ -1092,3 +1092,90 @@ output to the bit (`WINDOW_AT_STAMP`,
 `v71/hawkes_clock_window` is kept: `v71/expectile_clock_window` went under
 the thirty-ninth, and the other two cases are new since schema 71. There
 is no schema bump: 72 is unreleased.
+
+A forty-fifth, the user's (2026-12-05, granting it; PLAN 626, review
+2026-12-05 IMP-01; hard rule 2): under a column `coef_prior` beside
+`embargo`, `label_clock` or a formula target, a row held for its label
+keeps its own row's prior after its features and is learned with it at its
+release (schema 73), where 2.1.0 (schema 72) kept none and learned a
+released row with the releasing row's value, before that row was scored.
+A 72 state holding such rows loads with each held row given no prior (NaN,
+what a null in the column gives): its own value was never saved, and the
+releasing row's is the leak. `v72/bank_held_prior` is the file rheon 2.1.0
+itself wrote (from a detached checkout of v2.1.0, with this build's
+generator of the case), an embargo, a `label_clock` and a formula target
+each holding rows with a prior. It is held to loading through the 72
+loader, to each held row keeping its features alone and being given NaN,
+to going on to the bit as the same state written at 73 with those NaN
+priors does (the bytes it saves at once and every frame of its
+continuation), and to saving bytes that load back the same. It is not
+held to its own frozen frames, which 2.1.0 wrote by learning each released
+row with the releasing row's prior, nor to the current fixture's bytes,
+whose rows before the save were learned with their own
+(`held_prior::kept_rows_given_no_prior`,
+`crates/rheon-polars/tests/state_fixtures.rs`). Every other kept case of
+schema 72 converts to the current bytes exactly.
+
+A forty-sixth, the user's (2026-12-05, granting it, on U3, "switch": each
+old state continues under the new definition, seeded to reproduce its
+numbers at the switch; PLAN 633, review 2026-12-05 THY-10): under
+`calibrated_noise`, `kalman` keeps the rows' EW count `wr` beside the
+instants' `wn` from schema 73, so a readout of one row reads one row's
+noise. A state of schema 72 holds no `wr` and loads with it seeded from
+`wn`, which reproduces 2.1.0's readouts at the load; the rows' count takes
+over as the rows decay in, and every other field goes on to the bit. Where
+a kept state's rows put two at one instant, the current fixture's `wr`
+counts them both and the seeded one does not: `v72/kalman_smooth_break`
+(its first case row shares the instant of the last row its build steps)
+loads, saves bytes that load back the same, converts to the current
+fixture's bytes but for `wr` (`without_rows_count`), holds `wr = wn`, and
+goes on to its frozen continuation to the bit, since it emits no forecast
+(`ROWS_COUNT_FROM_LOAD`, `crates/rheon-core/tests/state_fixtures.rs`). Every
+other kept case has one row an instant and converts exactly. Schema 73,
+shared with the forty-fifth: no release wrote a 73 state.
+The same switch moves the released states' check (`tests/test_released_state.py`,
+`READ_AT_THE_ROW`): a row's `error_inflation` reads its own weight, and the
+probe's rows are weighted, so `full_kalman`'s file of 2.1.0 (the release
+that wrote `calibrated_noise`) goes on with `error_inflation_*` equal to
+this build's own continuation to the bit, its filter state being the
+release's; the diagnostics that fold a row's recursive residual
+(`INFLATION_FOLDED`: `studentized`, `cusum`, `cusum_sq`, `skew`,
+`kurtosis`, `jarque_bera`, `influence`) go on from sums the release's
+inflation made, neither the release's nor this build's own, and are held to
+nothing but being there (measured 2026-12-05: up to 0.12 of `1 + |v|` from
+either, one row of `cusum_sq_y` a number where the release's is NaN); every
+other field goes on as the release's to the bit. A file of an earlier
+release has no `calibrated_noise`, reads its readouts at a weight of 1 as
+it did, and is not touched.
+
+A forty-seventh, the user's (2026-12-05, granting it as proposed; PLAN 622,
+on U3, "switch"): from schema 73 a fit's robust sandwich (`emit_robust_se`)
+folds every row the fit learns into its bread, and its meat, folded from
+readiness as before, is read times `S_all / S_ready`, the squared weights
+`Σ ω²` of the bread's rows over the meat's (and over the `hc2` meat's for
+`hc2`), which it keeps as `cover`. A state of schema 72 or earlier kept a
+bread of the meat's rows alone, from readiness, and no such sums; the rows
+before its save are gone, so no loader can build the bread this build
+reaches from the same stream. It loads with `S_all = S_ready = 0` (and the
+`hc2` sum 0), read as a scale of 1, so its standard errors at the load are
+the ones it was saved with; from the load its bread folds every learned
+row and the sums count the rows learned since. While every such row folds
+into both bread and meat, the two sums are equal and the scale exactly 1;
+a row the bread alone takes after the load (a learned row with no residual)
+moves the scale by the post-load rows' share alone, the loaded rows counting
+equally in both, until they decay out. A meat with no row beside a bread
+with some reads no covariance (no member is written before readiness). The
+kept `v72/bank_robust_se_types` loads, saves bytes that load back the same,
+converts to the current fixture's bytes but for its robust sandwiches and
+the robust standard errors its last row keeps (`without_robust_sandwich`),
+and goes on to its frozen continuation to the bit (`COVER_SEEDED`,
+`crates/rheon-polars/tests/state_fixtures.rs`); `bank_diagnosed`, the other
+kept kind with a robust sandwich, holds a window and so is held to no
+current bytes, and goes on to the bit as well. The released files of 2.1.0
+and earlier with a robust sandwich (`full_ewridge`, `full_rls`) are moved
+specs of the release (`DECLARED`, `tests/test_released_state.py`): they go
+on as the release's own continuation does, to the bit, not as this build's
+own, whose bread holds the rows before the release's readiness. The current
+fixtures were regenerated, and `bank_robust_se_warming`, a bank saved before
+readiness with a bread and no meat, is new at 73. Schema 73, shared with the
+forty-fifth and forty-sixth: no release wrote a 73 state.

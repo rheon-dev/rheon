@@ -1566,7 +1566,18 @@ def ewridge(
           upstream spec's ``coef`` column), paired with ``prior_weight``. Each
           non-null row holds ``len(features) + fit_intercept`` floats (or
           ``len(targets)`` times that for multi-target specs). Refused beside
-          ``prior_from`` or without ``prior_weight``.
+          ``prior_from`` or without ``prior_weight``. A row's value is the
+          prior after that row: it may already hold the row's target, as an
+          upstream spec's ``coef`` does, so it is applied only once the row
+          is scored. Give that upstream spec ``coef_every=0``, which writes
+          its ``coef`` on every row: by default it is written on each
+          group's last row of each chunk alone, and a prior read from it
+          would change with where the chunks break. Under ``embargo``,
+          ``label_clock`` or a formula target, a row held until its label is
+          known keeps its own value, and is learned with it at its release,
+          not with the releasing row's. So a value that holds a row's target
+          reaches no prediction before that target is known. A held row
+          keeps 8 bytes for each of the value's floats.
 
         Default none, which shrinks toward zero.
     ``session_shrink``
@@ -1783,7 +1794,15 @@ def ewridge(
         group, so a grouped child's embargo needs a parent with the same
         ``group``. A parent counting the whole bank's rows would learn each
         target before the child's group releases it and pass it on in its
-        coefficients. Refused without ``prior_weight``, beside a column
+        coefficients. Where the targets are formulas over window operators,
+        each spec resolves them over its own groups on its own clock, so a
+        new bank refuses a parent whose ``group``, ``clock``, ``gap_cap``,
+        ``session``, ``session_gap``, ``restart_after_step_back`` or
+        ``on_step_back`` differs from the child's: the same formula would be
+        another quantity there. On a row whose clock is behind the parent's
+        last learned row's, a stale row skipped or a row of weight 0, the
+        parent's fit has learned a later clock's targets, and the child takes
+        no prior from it. Refused without ``prior_weight``, beside a column
         ``coef_prior``, or beside ``evidence = True``. Default none.
     ``prior_weight``
         Positive finite shrinkage strength ``τ`` toward the dynamic prior
@@ -4286,7 +4305,12 @@ def seqtest(
     level before anyone running live could act on the crossing. The test
     then needs an ``embargo`` at least the side's, on the same clock (and,
     with no clock, where the embargo counts rows, the same ``group``), or
-    the side's own ``label_clock`` and ``clock``.
+    the side's own ``label_clock`` and ``clock``. A new bank refuses a side
+    whose compared target is a formula: it is known only once its window
+    closes, so the side writes no residual on the row it scores, and the
+    test would count nothing. Write the formula's values out first with
+    :func:`rheon.polars.stream.with_windows`, and give both sides that
+    column as their target.
 
     .. rubric:: The update
 

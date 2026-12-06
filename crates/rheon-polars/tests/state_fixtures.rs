@@ -222,6 +222,20 @@ const REGENERATE: &str = "PRINT_STATE_FIXTURES=1 cargo test -p rheon-polars --te
 /// zero-weight row in no clock (PLAN 539), so [`ZERO_WEIGHT_CLOCK`] is for
 /// the sets before it.
 ///
+/// 72 kept since 73 gave each row held for its label under a column
+/// `coef_prior` its own row's prior (task 626), and `kalman` under
+/// `calibrated_noise` the rows' EW count `wr` beside the instants' `wn`
+/// (PLAN 633; `rheon-core`'s `kalman_tied`), which a 72 bank's `kalman`
+/// loads seeded from `wn`; no kept bank has two rows at one instant. Every
+/// kept kind but one converts to the current bytes exactly.
+/// `v72/bank_held_prior` was written by rheon 2.1.0 itself: its held rows
+/// keep no prior, the loader gives each NaN, and it is held to rule 5's
+/// forty-fifth exception ([`held_prior::kept_rows_given_no_prior`]).
+/// From 73 too a robust sandwich's bread folds every row the fit learns,
+/// and keeps the coverage sums its meat is read over (PLAN 622): a kept
+/// bank with `emit_robust_se` loads with them at 0, a scale of 1, and is
+/// held to rule 5's forty-seventh exception ([`robust_cover::COVER_SEEDED`]).
+///
 /// The kept schemas, each a `v<N>/` directory found beside the current set.
 fn previous() -> Vec<u32> {
     frozen::PREVIOUS_SETS.iter().map(|(s, _)| *s).collect()
@@ -3514,6 +3528,11 @@ fn kinds() -> Vec<Kind> {
             run: robust_se_types_run,
         },
         Kind {
+            name: "bank_robust_se_warming",
+            first: robust_cover::first,
+            run: robust_cover::run,
+        },
+        Kind {
             name: "bank_constrained",
             first: constrained_first,
             run: constrained_run,
@@ -3527,6 +3546,11 @@ fn kinds() -> Vec<Kind> {
             name: "bank_parent_prior",
             first: parent_prior_first,
             run: parent_prior_run,
+        },
+        Kind {
+            name: "bank_held_prior",
+            first: held_prior::first,
+            run: held_prior::run,
         },
         Kind {
             name: "bank_conformal_scores",
@@ -4687,6 +4711,7 @@ const KEPT_COUNTS: &[(u32, usize)] = &[
     (69, 18),
     (70, 18),
     (71, 19),
+    (72, 72),
 ];
 
 /// The one place a set lacks a case of the set before it: the window
@@ -4845,7 +4870,7 @@ fn every_current_fixture_is_written_in_the_envelope() {
     assert_eq!(
         kinds.into_iter().collect::<Vec<_>>(),
         [
-            ("bank", 40),
+            ("bank", 42),
             ("bars", 4),
             ("checkpoint", 1),
             ("merge", 4),
@@ -4860,7 +4885,7 @@ fn every_current_fixture_is_written_in_the_envelope() {
     for (s, (kind, version)) in stages.iter().zip([
         ("refresh_time", 3),
         ("windows", 15),
-        ("bank", 72),
+        ("bank", u64::from(SCHEMA_VERSION)),
         ("merge", 1),
     ]) {
         assert_eq!(
@@ -4901,9 +4926,24 @@ fn every_current_fixture_is_written_in_the_envelope() {
         }
     }
     assert!(cores > 0, "a core held across the save");
+    // The sets before 72 wrote no envelope, and only 71's were sealed; the
+    // sets from 72 are in it and sealed, as the current set is.
     for (schema, set) in previous_sets() {
         for f in set {
             let bytes = unhex(f.state);
+            if schema >= 72 {
+                // In the envelope, a bank file at its own schema.
+                let (kind, version) = kind_of(f.name);
+                let version = if kind == "bank" {
+                    u64::from(schema)
+                } else {
+                    version
+                };
+                let head = Some(("rheon-state".to_owned(), kind.to_owned(), version));
+                assert_eq!(envelope_head(&bytes), head, "v{schema}/{}", f.name);
+                assert!(sealed(&bytes), "v{schema}/{}", f.name);
+                continue;
+            }
             assert_eq!(envelope_head(&bytes), None, "v{schema}/{}", f.name);
             let want = schema == 71 && !f.name.starts_with("refresh_time");
             assert_eq!(sealed(&bytes), want, "v{schema}/{}", f.name);
@@ -4950,6 +4990,10 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
             let late_label = schema == 71 && LATE_LABEL_DATED.contains(&f.name);
             if (schema <= 70 || late_label) && ZERO_WEIGHT_CLOCK.iter().any(|z| z.0 == f.name) {
                 zero_weight_clock_rule(&kind, f, &what);
+                continue;
+            }
+            if held_prior::given_none(schema, f.name) {
+                held_prior::kept_rows_given_no_prior(f, &what);
                 continue;
             }
             let (again, frames) =
@@ -5000,6 +5044,8 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                     again == unhex(current.state) || resaved == again,
                     "{what}: saved, loaded, saved"
                 );
+            } else if robust_cover::seeded(schema, f.name) {
+                robust_cover::rule(&kind, &again, current, f, &what);
             } else if !windowed {
                 assert!(
                     again == unhex(current.state),
@@ -5805,6 +5851,10 @@ fn leaves(v: &rmpv::Value, path: &str, out: &mut Vec<(String, rmpv::Value)>) {
 
 #[path = "state_fixtures_extra/mod.rs"]
 mod extra;
+#[path = "state_fixtures_extra/held_prior.rs"]
+mod held_prior;
+#[path = "state_fixtures_extra/robust_cover.rs"]
+mod robust_cover;
 #[path = "state_fixtures_extra/step_back.rs"]
 mod step_back_fixtures;
 use extra::dir;

@@ -282,7 +282,7 @@ impl HeldBreak {
 }
 
 mod label_delay;
-pub use label_delay::PendingRow;
+pub use label_delay::{HELD_PRIOR_FROM_SCHEMA, PendingRow, give_old_held_rows_no_prior};
 use label_delay::{LabelRun, held_kind, held_peak};
 
 /// A spec's `embargo` as the release compares the elapsed clock with it
@@ -2043,10 +2043,13 @@ impl Stream {
         // so it must carry exactly them (review 2026-09-18, B3), and its
         // place on the elapsed clock, which its release is measured from
         // (task 176): every row a stream holds has one.
+        // Under a column `coef_prior` a row carries its own prior after its
+        // features (task 626).
         let (nf, nt) = (spec.features.len(), spec.targets.len());
+        let width = nf + spec.held_prior_width();
         if p.pending
             .iter()
-            .any(|r| r.xs.len() != nf || r.ys.len() != nt || r.arrived.is_none())
+            .any(|r| r.xs.len() != width || r.ys.len() != nt || r.arrived.is_none())
         {
             return Err(
                 "it is damaged, since the rows it holds to learn later do not match this spec. \
@@ -2063,7 +2066,7 @@ impl Stream {
         // 2026-10-06, PB4).
         let cap = spec.clock_cfg()?.gap_cap;
         for (i, r) in p.pending.iter().enumerate() {
-            let what = if !all_usable(&r.xs) {
+            let what = if !all_usable(&r.xs[..nf]) {
                 "a feature that is not a usable number"
             } else if !r.ys.iter().flatten().all(|&y| usable(y)) {
                 "a target that is not a usable number"
@@ -2419,6 +2422,7 @@ impl Stream {
                     session_changed: false,
                     backwards: true,
                     stale: true,
+                    behind: true,
                     capped: false,
                     accept: false,
                     want_coef: false,
@@ -2488,6 +2492,7 @@ impl Stream {
                 session_changed: adv.session_changed,
                 backwards: below && !adv.session_changed,
                 stale: false,
+                behind: false,
                 capped: adv.capped,
                 accept,
                 want_coef,
@@ -2600,6 +2605,8 @@ impl Stream {
             formulas,
             None,
             labels.as_mut(),
+            // The copy's held rows are read for their clock alone.
+            None,
         );
         // A reset rebuilds each instance's model and its residual ring, as
         // `Instance::reset` does, so their shadows start empty.
@@ -2863,6 +2870,7 @@ impl Stream {
             formulas,
             keep_cuts.then_some(&mut front_cuts),
             labels.as_mut(),
+            label_delay::HeldPrior::of(spec, prior_in),
         );
         if self.embargo.is_some() {
             self.held_peak = held_peak(held_before, &plans);
@@ -3218,6 +3226,7 @@ impl Stream {
                 session_changed: false,
                 backwards: false,
                 stale: false,
+                behind: false,
                 // Scoring moves nothing, the lag ring included: the classes
                 // below give the row a *copy* of the model in the state a
                 // learning stream would have reached before reading it, its
@@ -3665,6 +3674,13 @@ struct RowPlan {
     backwards: bool,
     /// Skipped as a stale backward step under `on_step_back = "skip"`.
     stale: bool,
+    /// Read at a clock behind the last accepted row's: a stale row skipped,
+    /// or a row of weight 0 the clock would refuse as a step back
+    /// ([`weightless::read_stamp`]'s case). The state it reads has learned
+    /// rows from a later clock, so a `prior_from` parent captures nothing on
+    /// it (task 625 (2); review 2026-12-05, THY-01): a grouped child read
+    /// there a fit that had learned another group's later label.
+    behind: bool,
     /// The clock jumped further than `gap_cap`, so the delta the models
     /// see is the ceiling. Anything lagged by *rows* is stale
     /// (`OnlineModel::clear_lags`, docs/PLAN.md task 47).
@@ -4150,6 +4166,9 @@ fn run_instance(
     );
     let n_rows = inst.n_rows;
     let block = inst.n_slots * n_rows;
+    // The floats each held row keeps of its own column `coef_prior` after
+    // its features (task 626).
+    let held_prior = inst.spec.held_prior_width();
     // Whether `pred` is a probability against a 0/1 label rather than a
     // signed regression target -- the model's *declared* loss, not
     // something read off a row's value, so a slot's metrics mean the same
@@ -4289,7 +4308,10 @@ fn run_instance(
             }
         }
         if !plan.accept {
+            // A row behind the parent's clock captures nothing: the state
+            // has learned rows from a later clock (`RowPlan::behind`).
             if plan.direct()
+                && !plan.behind
                 && plan.ri < n_rows
                 && let Some((cap, row_start)) = capture.as_mut()
             {
@@ -4393,7 +4415,7 @@ fn run_instance(
             // stepped now instead of where they arrived (E47).
             let row = &released[plan.pending];
             sc.ys.extend_from_slice(&row.ys);
-            &row.xs
+            row.features(held_prior)
         };
         let m_targets = sc.ys.len();
         // A seasonal `holt` reads its row's phase from the row's raw clock,
@@ -4458,7 +4480,14 @@ fn run_instance(
         // `t` (cold-start only); `post_row` is committed only on positive-weight
         // learning rows before solving `beta(t)` for row `t+1`.
         let pre_row = prior_in.and_then(|pv| if emit { pv.pre_at(ri) } else { None });
+        // A row released from the held rows under a column `coef_prior` is
+        // learned with its own row's value, kept with it (task 626): the
+        // releasing row's, which may hold the released row's target, is
+        // that row's to learn with once it is scored.
         let post_row = prior_in.and_then(|pv| {
+            if learn && held_prior > 0 && !plan.direct() {
+                return Some(released[plan.pending].own_prior(held_prior));
+            }
             let pri = if emit { ri } else { plan.drift_ri };
             if learn && pri != usize::MAX {
                 pv.post_at(pri)
@@ -4467,7 +4496,9 @@ fn run_instance(
             }
         });
         // Parent capture: pre-row coefficients before learning/updating this row.
+        // None on a row behind the parent's clock (`RowPlan::behind`).
         if emit
+            && !plan.behind
             && ri < n_rows
             && let Some((cap, row_start)) = capture.as_mut()
         {
@@ -4491,7 +4522,7 @@ fn run_instance(
         let has_infl = max_infl.is_finite()
             && inst.model.get().error_inflation_gate_with_prior_into(
                 xs,
-                score_d,
+                (score_d, w),
                 pre_row,
                 &mut sc.infl,
                 max_infl,
@@ -4501,7 +4532,7 @@ fn run_instance(
         let has_row_infl = reads_row_infl
             && inst.model.get().row_error_inflation_with_prior_into(
                 xs,
-                score_d,
+                (score_d, w),
                 pre_row,
                 &mut sc.row_infl,
             );
@@ -5625,8 +5656,12 @@ fn run_instance(
             }
         }
         // Parent capture: post-row coefficients after learning, clock advance,
-        // zero-weight restore, and any drift reset.
-        if let Some((cap, row_start)) = capture.as_mut() {
+        // zero-weight restore, and any drift reset. None after a row behind
+        // the parent's clock (`RowPlan::behind`): the child that learns its
+        // row there would carry the later fit on as its prior.
+        if !(emit && plan.behind)
+            && let Some((cap, row_start)) = capture.as_mut()
+        {
             let target_ri = if emit { ri } else { plan.drift_ri };
             if target_ri < n_rows {
                 let held_after = inst.pending_clock.as_deref().copied().unwrap_or(0.0);

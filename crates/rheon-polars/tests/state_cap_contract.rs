@@ -1526,6 +1526,71 @@ fn a_held_row_never_takes_more_than_its_bound() {
     assert!(parts_swept > 150, "{parts_swept}");
 }
 
+/// Under a column `coef_prior` a held row keeps its own prior after its
+/// features, `8 x width` bytes, `width` the spec's targets times its
+/// features and intercept (task 626), and `Spec::held_row_bytes_bound`,
+/// with `held_row_bound` and the part `max_held_rows` sizes, counts them:
+/// each held row takes exactly that many bytes more than without the
+/// prior, and its bound as many more, under an `embargo` and `label_clock`,
+/// one target and two, one instance and a grid of two.
+#[test]
+fn a_held_row_s_own_column_prior_is_counted_in_its_bound() {
+    for delay in [r#""embargo": 40.0"#, r#""label_clock": "lt""#] {
+        for targets in [r#"["y"]"#, r#"["y", "z"]"#] {
+            for half_life in ["50.0", "[20.0, 50.0]"] {
+                let make = |prior: &str| -> Spec {
+                    serde_json::from_str(&format!(
+                        r#"{{"name": "s", "model": {{"type": "ewridge"{prior}}},
+                            "targets": {targets}, "features": ["x0", "x1"], "clock": "t",
+                            "gap_cap": 1e9, "half_life": {half_life}, {delay}}}"#
+                    ))
+                    .unwrap()
+                };
+                let with = make(r#", "coef_prior": "pc", "prior_weight": 5.0"#);
+                let width = with.held_prior_width();
+                assert_eq!(width, with.m() * 3, "{delay} {targets}");
+                let mut df = kinds_frame(0, 120);
+                let lt: Vec<f64> = (0..120).map(|i| i as f64 + 40.0).collect();
+                let pc: Vec<Series> = (0..120)
+                    .map(|i| {
+                        let v: Vec<f64> =
+                            (0..width).map(|j| (i * width + j) as f64 * 0.01).collect();
+                        Series::new("".into(), v)
+                    })
+                    .collect();
+                df.with_column(Series::new("lt".into(), lt).into()).unwrap();
+                df.with_column(Series::new("pc".into(), pc).into()).unwrap();
+                let per_row = |s: Spec| {
+                    let bound = s.held_row_bytes_bound();
+                    let mut bank = Bank::new(vec![s]).unwrap();
+                    bank.fit_predict(&df).unwrap();
+                    let held = bank.held_rows_by_group(0);
+                    assert_eq!(held.len(), 1);
+                    let (rows, bytes) = held[0];
+                    assert_eq!(rows, 40, "{delay} {targets} {half_life}");
+                    assert_eq!(bytes % rows as u64, 0);
+                    (bytes / rows as u64, bound)
+                };
+                let (plain, plain_bound) = per_row(make(""));
+                let (own, bound) = per_row(with.clone());
+                assert_eq!(
+                    own - plain,
+                    8 * width as u64,
+                    "{delay} {targets} {half_life}"
+                );
+                assert_eq!(bound - plain_bound, 8 * width as u64);
+                // The bound's slack is the spec's without the prior.
+                assert!(
+                    own <= bound && bound - own == plain_bound - plain,
+                    "{delay} {targets} {half_life}: {own} bytes a held row, bound {bound}"
+                );
+                let probe = Stream::new_for(&with, 0).unwrap();
+                assert!(probe.held_row_bound(&with) >= own);
+            }
+        }
+    }
+}
+
 /// A stream of 400 rows on a clock `t`, one a clock unit but for two
 /// bursts, of thirty rows at a tenth of a unit apart and thirty at a
 /// twentieth, so the rows held under an embargo of twenty units rise from

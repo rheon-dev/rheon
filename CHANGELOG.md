@@ -32,6 +32,203 @@ functions or window operators, outside the `Moves:` grammar.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A row held for its label under a column `coef_prior` is learned with
+  its own row's prior** (PLAN 626, which replaces 625 (1)'s interim refusal;
+  review 2026-12-05, IMP-01). A row's column value is the prior after that
+  row, and may hold its target, as an upstream spec's `coef` does. Under
+  `embargo`, `label_clock` or a formula target, 2.1.0 learned the rows a row
+  released with the releasing row's value, before that row was scored, so
+  its own target reached its prediction (`pred_y` at row 5 went from 0.0 to
+  999.998 under `embargo=5` when only that row's column changed). Each held
+  row now keeps its own value after its features and is learned with it at
+  its release, so a row's value reaches no prediction before the row is
+  learned. The oracle: the delayed bank's coefficients after each row equal,
+  to the bit, an undelayed bank's over the same rows (a formula target
+  written out first) after the row released last. Moves: `ewridge.*` with a
+  column `coef_prior` beside a delay, from the first row released.
+  Schema 73: under a column prior, a held row is `8 x width` bytes larger,
+  `width` the targets times the features and intercept (256 to 280 bytes
+  for one target over two features, 280 to 328 for two), in its existing
+  allocation, and the held rows' bound and `max_held_rows`'s part count it;
+  no other state moved, and every other 72 file loads and re-saves to the
+  bit. A 2.1.0 state holding such rows loads with each row it holds given
+  no prior (NaN, a null in the column): its own value was never saved, and
+  the releasing row's is the leak. The model goes on as saved; those rows
+  alone are learned with no prior, and every row after them with its own.
+  A file 2.1.0 wrote is frozen and held to this (rule 5's forty-fifth
+  exception): it goes on to the bit as the same state with NaN priors.
+  Cost (arm64, load 7-9, ABBA against 2.1.0, an `embargo` of 20 rows over
+  200,000 rows in chunks of 10,000, best of five): the same allocations a
+  row (3.03 without a prior, 6.53 with one), and medians 2% slower (495 to
+  508 ns a row without a prior, 653 to 668 with one), inside each build's
+  own spread across runs (3% without a prior, 7% with one). The build
+  measured holds PLAN 625 too. Not measured on x86-64.
+  The docstring now says to give an upstream spec `coef_every=0`, whose
+  `coef` is otherwise written only on each group's last row of a chunk, so
+  a prior read from it moved with the chunking.
+- **A `prior_from` parent read at a row behind its own clock hands its
+  child no prior** (PLAN 625 (2); review 2026-12-05, THY-01). A pooled
+  parent that skipped a stale row (`on_step_back="skip"`), or scored a row
+  of weight 0 the clock would refuse as a step back, gave a grouped child
+  the fit it held there, which had learned another group's label from a
+  later clock: a child's first prediction for a symbol read 100.0, a label
+  released only at ts=10, at ts=2. The parent now captures nothing on such
+  a row, so the child takes no prior there and commits none from it; its
+  prediction equals that of a twin whose parent never saw the later rows.
+  The plan a row is scheduled by keeps its size (144 bytes). Moves:
+  `ewridge.*` with `prior_from`, on a child's rows behind its parent's
+  clock and on the child's next row of that group.
+- **A `seqtest` whose side has a formula target is refused by a new
+  bank** (PLAN 625 (3); review 2026-12-05, THY-01): a formula target is
+  known only once its window closes, so the side writes no residual on the
+  row it scores, and the test counted nothing on any row, with no warning.
+  Write the formula out with `rp.stream.with_windows` and compare on that
+  column. A state saved with the combination still loads, re-saves byte
+  for byte and runs as before, and says so in a notice; a run of the
+  command line that resumes such a state is not refused either.
+- **A `prior_from` pair whose targets are formulas over window operators
+  needs one clock policy** (PLAN 625 (4); review 2026-12-05, IMP-02): each
+  spec resolves its formulas over its own groups on its own clock, so a
+  pooled parent of a grouped child resolved a per-symbol markout across the
+  symbols, another quantity under the same text. A new bank refuses a
+  parent whose `group`, `clock`, `gap_cap`, `session`, `session_gap`,
+  `restart_after_step_back` or `on_step_back` differs, naming each
+  difference. A saved state loads and is told, as the `seqtest`'s is.
+- **`rp.stream.embargo` on a float clock** (PLAN 627; review 2026-12-05,
+  THY-02). Where `clock + delay` rounds back to `clock`, as a delay of 100
+  does on epoch nanoseconds in a `Float64` (steps of 256 at today's dates),
+  the merge put each row's learn copy before its own predict copy, and a
+  bank learned the row before predicting it. The query now refuses such a
+  row when it runs, as the integer clock's strict cast does, and so a sum
+  past the largest double or a clock that is not finite. A `Float32` clock
+  is added in `Float64`, and both copies' clocks come back as `Float64`:
+  its epoch seconds have steps of 128, which a delay of 30 vanished into.
+  On the predict copy a weight a bank cannot use (null, NaN, infinite, past
+  `1e100`, below 0) is kept rather than made 0, so the bank skips or
+  refuses the row as under a spec's own `embargo`, where a `2e100` or a
+  `-1.0` was served. No stream that held its delay moves, but the `Float32`
+  clock's dtype.
+- **`kalman` reads one row's noise for a row's readouts, not the summed
+  weight of the rows at its clock instant** (PLAN 633; review 2026-12-05,
+  THY-10; a regression in 2.1.0). 2.1.0 measured the drift and `p0` at the
+  EW mean weight of the clock instants, an instant's rows summed, and read
+  `error_inflation`, its gate and the forecasts' variances at the same
+  scale: with `K` rows an instant a row's noise read `K` times too small.
+  100 unit-weight rows at one instant, then a row at `x = 3`: 2.0.0 read an
+  `error_inflation` of 1.0498, 2.1.0 3.3472 and withheld the row under
+  `max_error_inflation = 2`; it reads 1.04978 now, 2.0.0's to 7.5e-6 (the
+  drift keeps 2.1.0's scale, so not to the bit). At 50 rows an instant for
+  40 instants: 1.00252 (2.0.0 1.00252, 2.1.0 1.11915). One unit-weight row
+  an instant moves nothing. The drift and the prior keep the instants'
+  scale. A row being scored reads its own weight (`error_inflation` and
+  the gate); a row of weight 0, `pred_var` and the forecasts' variances
+  read the EW mean weight of a row. Against statsmodels' univariate
+  filter at 1, 4 and 25 weighted rows an instant, a row's innovation
+  variance read from `error_inflation` agrees to 7e-16 (2.1.0's was up to
+  8.1 times off; under a weight column 53% off at one row an instant), and
+  against a longhand recursion to 1e-10; calibrated: the mean squared
+  innovation over that variance is 1.00 at 1, 5 and 20 rows an instant
+  (within 0.015), where 2.1.0's was 0.94 at 5 and 0.92 at 20. `pred_var`
+  of a nonlinear filter whose level waits for its start is NaN, as its
+  prediction is. A state saved by 2.1.0 has no count of rows: it loads
+  with it seeded from its count of instants, so its readouts at the load
+  are 2.1.0's, and the rows' count takes over as the rows decay in; its
+  coefficients, `P` and noise go on to the bit (schema 73; rule 5's
+  forty-sixth exception holds the kept files to this). Moves:
+  `kalman.error_inflation_*` under a weight column or with rows sharing an
+  instant, `kalman.forecast_var_*` with rows sharing an instant, and
+  `kalman.*` on those streams under `max_error_inflation` or a diagnostic
+  that reads a row's inflation (the breaks' recursive residual, the tails,
+  `influence`).
+
+- **`kalman`'s `ukf_rule="merwe"` keeps its posterior positive definite,
+  its mean in the link's range and its noise a variance** (PLAN 634; review
+  2026-12-05, THY-06). Merwe's sigma points weigh the centre's mean by `1 -
+  k/c` and its covariance by `2 - k/c - alpha**2 + beta`, `c = alpha**2 (k +
+  kappa)`. Below `ukf_alpha = 1` the first is negative, and under `ukf_kappa
+  < 0` or `ukf_beta < 0` so can the second be; 2.1.0 then took what no
+  distribution gives: an update whose posterior covariance had a negative
+  eigenvalue under a positive diagonal (91 of 4,000 random binomial updates
+  at `alpha = 1.5, kappa = -1.8`, about half at `beta = -1`), which the
+  diagonal check let through and the next row's Cholesky refused for good; a
+  probability of -17.0 at `alpha = 0.1`; an expected noise of -11.4, with the
+  row's `pred_var` NaN. Each such row now reads the extended filter, as a
+  failed Cholesky already did: an update with `c sum(delta_i**2) >= s` (the
+  exact condition for `P - C C' / s` to be positive definite, `O(k)`) takes
+  the iterated step and reads the EKF's predictive variance; a mean outside
+  the link's range or a negative expected variance gives the EKF's
+  prediction, variance and step. A new bank refuses `ukf_beta < 0`, under
+  which no `alpha` keeps the posterior definite; a state saved with one
+  still loads, re-saves as it was and is told. No layout change.
+  The oracles: faer's eigensolver finds every posterior positive definite
+  over 24,000 random updates at `kappa < 0` and `beta < 0` (2.1.0: 91 of
+  4,000 indefinite at `kappa = -1.8`); filterpy's `UnscentedKalmanFilter`
+  with `MerweScaledSigmaPoints`, its `P+` read by numpy's Cholesky and its
+  mean and variance by its own weights, falling back where one is no
+  distribution's, matches the stream to `1e-10` at `kappa = -1.8` and
+  `alpha = 0.1, 0.5` (2.1.0: 0.31 to 196 off); and, one row from the same
+  prior against the exact posterior (a 401 x 401 grid over the whitened
+  prior), the new reading is the closer on 71% to 94% of the indefinite rows
+  (median off by 0.006 to 0.37 posterior standard deviations, against 0.72
+  to 1.78; worst 0.83 against 200) with a covariance 100% of the time
+  closer, and its prediction is the closer to the exact predictive mean on
+  every row whose mean or noise fell outside (median 0.16 against 1.31 at
+  `alpha = 0.1`). Every other setting is bit-identical: over 9 family and
+  link pairs, both noises, 1 and 3 features and three regimes (a saturated
+  logit among them), 108 streams each at `alpha` 1, 1.5, 2 and 3, `kappa`
+  0, 0.5, 1 and 3, and `beta` 0 and 2, every row's prediction, variance,
+  coefficients and covariance are the same bits; and the first row to move
+  in each stream that moves fails one of the three conditions on 2.1.0's
+  own prior. Moves: `kalman.*` under `filter="ukf", ukf_rule="merwe"` with
+  `ukf_alpha` below 1, `ukf_kappa` below 0 or `ukf_beta` below 0, from the
+  first row whose quadrature fails.
+
+- **The robust standard errors' bread folds every row the fit learns; their
+  meat, from readiness, is read over its share of the squared weight**
+  (PLAN 622). The sandwich folded bread and meat alike only once the stream
+  was 95% of the way to its steady state, so its bread was a fit's of the
+  rows since then, not the fit's, which had learned every row: on 1,000
+  streams at a half-life of 50 rows, `se_coef_hc0²` read 39 times the
+  slope's variance 3 rows after readiness, 9.3 times 12 rows after and 1.12
+  times 182 rows after (the 15-30% excess the how-to pass found at 400
+  rows). Now `B` folds every learned row (a row whose target is missing is
+  not learned), `M` folds a row with a residual from readiness as before (a
+  residual before it carries the fit's warm-up: on `rls` far from its prior,
+  folded from the first row it read 87 times the variance), and each meat is
+  read times `Σ ω²` over the bread's rows over `Σ ω²` over its own: 0.96 to
+  1.10 from 3 rows after readiness, statsmodels' weighted HC0 on the same
+  decayed rows 1.07 to 1.20 of it (the out-of-sample residuals read above
+  the in-sample ones). `huber` folds a row into its bread once the row is
+  scored with a cut, its `ψ'` read from the residual; a `quantile` fit's
+  density folds every residual, before readiness too: folded from
+  readiness alone, its first rows after it read 4.1 times its settled
+  level, and now 1.2 times. No
+  member is written before readiness, as before; from it, each is written
+  from its first ready row. State: schema 73 (shared with the entries
+  above); a sandwich keeps three numbers more, `cover` (24 bytes a slot).
+  A state of 2.1.0 or earlier loads with them at 0, a scale of 1: its
+  standard errors at the load are the ones it was saved with, its bread
+  folds every learned row from the load, and while each row after the load
+  folds into both bread and meat it goes on to the bit as 2.1.0 would (rule
+  5's forty-seventh exception). The calibration's and the specification
+  tests' sandwiches are untouched. Moves: `ewridge.se_coef_h*`,
+  `ewridge.se_coef_cluster*`, `rls.se_coef_h*`, `rls.se_coef_cluster*`,
+  `huber.se_coef_hc0*`, `quantile.se_coef_hc0*`, `quantile.se_coef_cluster*`.
+
+- **`dist_fit`'s docs said a fit withheld as `not_converged` after a change
+  of regime reports again in about one half-life; it takes several** (PLAN
+  623). One half-life holds after a far move on a stream whose law has not
+  changed. After the law changes, the rows the guard vouches for are all of
+  the new law, and at the whole sample's maximum their mean score pulls
+  against the older rows', so the verdict returns only once the older rows
+  have decayed out of the pull: 3.5 half-lives on t(4) returns whose scale
+  doubled at a half-life of 1,000, while scipy's maximum of the same decayed
+  likelihood stayed within 4% of the bound of the fit. The guard is
+  unchanged; the docstring, MODELS.md's t and GED sections, and a test
+  holding the mechanism say so.
+
 ## [2.1.0] — 2026-12-02
 
 ### Changed

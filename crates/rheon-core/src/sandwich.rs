@@ -33,6 +33,12 @@
 //! though not on every stream: run once on 1,500 rows over 50 seeds, the
 //! ratio to statsmodels' ran 0.990-1.034 (HC0) and 0.985-1.059 (HAC).
 //!
+//! A fit's robust sandwich ([`Sandwich::with_cover`]) folds every row the
+//! fit learns into `B`, and into `M` only a row with a residual from
+//! readiness, each meat read over the share of the squared weight it
+//! folded ([`Cover`]): the fit's error runs over every row it learned,
+//! while a residual from before readiness carries the fit's warm-up.
+//!
 //! The covariance is mapped to the features' own units: the slopes are the
 //! fit's, and the intercept `β_0 − c'β_x`, whose variance is
 //! `v_00 − 2 c'v_0x + c'V_xx c`. With no decay and unit weights it is
@@ -496,6 +502,61 @@ pub struct Sandwich {
     /// states keep identical bytes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     variants: Option<SandwichVariants>,
+    /// A fit's robust sandwich's coverage sums ([`Cover`]), where its
+    /// bread folds rows its meat does not; absent elsewhere (the
+    /// calibration's and the specification tests' sandwiches), whose bytes
+    /// it leaves as they were.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    cover: Option<Cover>,
+}
+
+/// The squared weights `Σ ω²` a fit's robust sandwich keeps beside its sums
+/// (PLAN 622, schema 73), each decaying by `λ²`: over every row its bread
+/// folds (`all`), over the rows its meat folds (`ready`) and over those
+/// its `hc2` meat folds (`hc2`).
+///
+/// The fit's error is `B⁻¹ Σ ω z ε` over every row it learned, so the
+/// bread is the fit's only if it folds each of them. A residual is the
+/// noise only once the fit has settled: before it, it carries the fit's
+/// warm-up (a prior's pull, a young fit's error), so the meat folds a row
+/// only from readiness, and only a row with a residual. The meat of the
+/// rows it did not fold is taken as the folded rows' per unit of squared
+/// weight, so each meat is read times `all / ready` (`all / hc2`): the
+/// ratio estimator of `Σ ω² σ² z z'` over every learned row. Where the meat
+/// has no row and the bread has, there is no covariance; where neither
+/// has, the scale is 1. A state of schema 72 or earlier has none and loads
+/// with the three at 0, a scale of 1, its covariance at the load 2.1.0's
+/// (rule 5's forty-seventh exception).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Cover {
+    all: f64,
+    ready: f64,
+    hc2: f64,
+}
+
+impl Cover {
+    /// The scale a meat folded over squared weight `meat` is read at: `None`
+    /// where it has no row and the bread has.
+    fn scale(&self, meat: f64) -> Option<f64> {
+        if meat > 0.0 {
+            Some(self.all / meat)
+        } else if self.all > 0.0 {
+            None
+        } else {
+            Some(1.0)
+        }
+    }
+}
+
+/// What [`Sandwich::fold`] did with a row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Folded {
+    /// The bread and the meat took it.
+    Meat,
+    /// The bread alone took it; every sum but the density aged.
+    Bread,
+    /// Nothing took it; every sum aged.
+    Aged,
 }
 
 impl Sandwich {
@@ -513,7 +574,30 @@ impl Sandwich {
             gammas: vec![vec![0.0; d * d]; lags],
             ring: VecDeque::with_capacity(lags),
             variants: None,
+            cover: None,
         }
+    }
+
+    /// This sandwich as a fit's robust one, whose bread folds every row the
+    /// fit learns and whose meat folds the rows from readiness
+    /// ([`Self::update_scored_ready`], [`Cover`]).
+    #[must_use]
+    pub fn with_cover(mut self) -> Self {
+        self.cover = Some(Cover::default());
+        self
+    }
+
+    /// A robust sandwich restored from a state of schema 72 or earlier,
+    /// which kept no [`Cover`]: seeded at 0, a scale of 1, so its
+    /// covariance at the load is the one it was saved with (rule 5's
+    /// forty-seventh exception). Nothing where it has one.
+    pub fn seed_cover(&mut self) {
+        self.cover.get_or_insert_with(Cover::default);
+    }
+
+    /// Whether this sandwich keeps its coverage sums ([`Self::with_cover`]).
+    pub fn has_cover(&self) -> bool {
+        self.cover.is_some()
     }
 
     /// The lags kept.
@@ -658,8 +742,14 @@ impl Sandwich {
                 v.has_shape(d, hc2) && (hc2 || v.more.is_some()) && (hc2 || v.meat_folded == 0)
             }
         };
+        let cover_ok = self.cover.as_ref().is_none_or(|c| {
+            [c.all, c.ready, c.hc2]
+                .iter()
+                .all(|v| v.is_finite() && *v >= 0.0)
+        });
         variants_ok
             && more_ok
+            && cover_ok
             && self.k == k
             && self.intercept == intercept
             && self.lags == lags
@@ -683,20 +773,41 @@ impl Sandwich {
     /// The clock moves on by a step whose decay is `lam`, with nothing
     /// folded: the sums keep their rows at their present weights.
     pub fn age(&mut self, lam: f64) {
-        let lam2 = lam * lam;
         self.bread.iter_mut().for_each(|v| *v *= lam);
+        if let Some(c) = &mut self.cover {
+            c.all *= lam * lam;
+        }
+        self.age_meat(lam);
+        self.age_density(lam);
+    }
+
+    /// A quantile fit's density ages by `lam`; nothing without one.
+    fn age_density(&mut self, lam: f64) {
+        if let Some(q) = self
+            .variants
+            .as_mut()
+            .and_then(|v| v.more.as_deref_mut())
+            .and_then(|m| m.density.as_mut())
+        {
+            q.age(lam);
+        }
+    }
+
+    /// Every sum but the bread's and the density's ages by `lam`: a row the
+    /// bread folds and the meat does not ([`Cover`]).
+    fn age_meat(&mut self, lam: f64) {
+        let lam2 = lam * lam;
+        if let Some(c) = &mut self.cover {
+            c.ready *= lam2;
+            c.hc2 *= lam2;
+        }
         self.meat.iter_mut().for_each(|v| *v *= lam2);
         self.gammas.iter_mut().flatten().for_each(|v| *v *= lam2);
         self.ring.iter_mut().flatten().for_each(|v| *v *= lam);
         if let Some(v) = &mut self.variants {
             v.meat_hc2.iter_mut().for_each(|m| *m *= lam2);
-            if let Some(m) = v.more.as_deref_mut() {
-                if let Some(c) = &mut m.cluster {
-                    c.age(lam);
-                }
-                if let Some(q) = &mut m.density {
-                    q.age(lam);
-                }
+            if let Some(c) = v.more.as_deref_mut().and_then(|m| m.cluster.as_mut()) {
+                c.age(lam);
             }
         }
     }
@@ -720,20 +831,40 @@ impl Sandwich {
     /// below), and the density's sums. A sandwich that is not a quantile
     /// fit's takes the row as [`Self::update`] does.
     pub fn update_quantile(&mut self, x: &[f64], e: f64, y: f64, lam: f64, w: f64) {
+        self.update_quantile_ready(x, e, y, lam, w, true);
+    }
+
+    /// [`Self::update_quantile`] for a fit's robust sandwich ([`Cover`]):
+    /// the row's bread folded whatever its residual, its score and density
+    /// only where `ready` and it has a residual.
+    pub fn update_quantile_ready(
+        &mut self,
+        x: &[f64],
+        e: f64,
+        y: f64,
+        lam: f64,
+        w: f64,
+        ready: bool,
+    ) {
         let Some(tau) = self.more().and_then(|m| m.density.as_ref()).map(|q| q.tau) else {
-            return self.update(x, e, lam, w);
+            return self.update_scored_ready(x, e, 1.0, lam, w, f64::NAN, ready);
         };
         let psi = if e > 0.0 { tau } else { tau - 1.0 };
         let psi = if e.is_finite() { psi } else { f64::NAN };
-        // A row `fold` refuses ages every sum, the density's among them.
-        if self.fold(x, psi, 1.0, lam, w, f64::NAN)
-            && let Some(q) = self
-                .variants
-                .as_mut()
-                .and_then(|v| v.more.as_deref_mut())
-                .and_then(|m| m.density.as_mut())
+        // A row the bread alone takes folds its residual into the density
+        // where it has one: the density is the errors' at the quantile, which
+        // a residual from before readiness estimates too (PLAN 622). A row
+        // nothing takes has aged every sum, the density's among them.
+        if self.fold(x, psi, 1.0, lam, w, f64::NAN, ready) == Folded::Aged {
+            return;
+        }
+        if let Some(q) = self
+            .variants
+            .as_mut()
+            .and_then(|v| v.more.as_deref_mut())
+            .and_then(|m| m.density.as_mut())
         {
-            if y.is_finite() {
+            if e.is_finite() && y.is_finite() {
                 q.fold(e, y, lam, w);
             } else {
                 q.age(lam);
@@ -785,13 +916,48 @@ impl Sandwich {
         w: f64,
         inflation: f64,
     ) {
-        self.fold(x, e, bread_w, lam, w, inflation);
+        self.fold(x, e, bread_w, lam, w, inflation, true);
     }
 
-    /// [`Self::update_scored`], `true` where the row was folded and `false`
-    /// where it only aged the sums.
-    fn fold(&mut self, x: &[f64], e: f64, bread_w: f64, lam: f64, w: f64, inflation: f64) -> bool {
-        if !(e.is_finite()
+    /// [`Self::update_scored`] for a fit's robust sandwich ([`Cover`]): a
+    /// row the fit learned is folded into the bread whether or not it has
+    /// a residual, and into the meat only where `ready` and its residual
+    /// `e` is finite. A sandwich that keeps no [`Cover`] is given one.
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_scored_ready(
+        &mut self,
+        x: &[f64],
+        e: f64,
+        bread_w: f64,
+        lam: f64,
+        w: f64,
+        inflation: f64,
+        ready: bool,
+    ) {
+        self.seed_cover();
+        if self.fold(x, e, bread_w, lam, w, inflation, ready) == Folded::Bread {
+            self.age_density(lam);
+        }
+    }
+
+    /// [`Self::update_scored`], `true` where the row's meat was folded and
+    /// `false` where it only aged the meat's sums (and the bread's too,
+    /// where the row folds nothing). Without a [`Cover`] a row the meat
+    /// does not take folds nothing: the bread and the meat take the same
+    /// rows, as every sandwich did before schema 73.
+    #[allow(clippy::too_many_arguments)]
+    fn fold(
+        &mut self,
+        x: &[f64],
+        e: f64,
+        bread_w: f64,
+        lam: f64,
+        w: f64,
+        inflation: f64,
+        ready: bool,
+    ) -> Folded {
+        let meat = ready && e.is_finite();
+        if !((meat || self.cover.is_some())
             && bread_w.is_finite()
             && bread_w >= 0.0
             && w > 0.0
@@ -799,7 +965,10 @@ impl Sandwich {
             && x.iter().all(|v| v.is_finite()))
         {
             self.age(lam);
-            return false;
+            return Folded::Aged;
+        }
+        if !meat {
+            return self.fold_bread(x, bread_w, lam, w);
         }
         if self.intercept && self.origin.is_empty() {
             self.origin = x.to_vec();
@@ -830,6 +999,7 @@ impl Sandwich {
             });
             // The `hc2` meat's score is the row's over its inflation.
             let read = inflation.is_finite() && inflation >= 1.0;
+            let hc2_read = read;
             let c = if read { 1.0 / inflation } else { 0.0 };
             let extra_fits = self.variants.as_ref().is_none_or(|v| {
                 (!read
@@ -850,7 +1020,7 @@ impl Sandwich {
             });
             if !(base_fits && extra_fits) {
                 self.age(lam);
-                return false;
+                return Folded::Aged;
             }
             if let Some(v) = &mut self.variants {
                 if let Some(cl) = v.more.as_deref_mut().and_then(|m| m.cluster.as_mut()) {
@@ -911,7 +1081,53 @@ impl Sandwich {
                 kept.extend_from_slice(u);
                 self.ring.push_front(kept);
             }
-            true
+            if let Some(c) = &mut self.cover {
+                let w2 = w * w;
+                c.all = c.all * lam2 + w2;
+                c.ready = c.ready * lam2 + w2;
+                c.hc2 = if hc2_read {
+                    c.hc2 * lam2 + w2
+                } else {
+                    c.hc2 * lam2
+                };
+            }
+            Folded::Meat
+        })
+    }
+
+    /// A row the bread folds and the meat does not ([`Cover`]): the bread
+    /// takes `w b z z'` and `w²`, and every other sum but a quantile fit's
+    /// density ages, which its caller folds or ages. A bread past `f64`
+    /// only ages, every sum, as [`Self::fold`]'s rows do.
+    fn fold_bread(&mut self, x: &[f64], bread_w: f64, lam: f64, w: f64) -> Folded {
+        if self.intercept && self.origin.is_empty() {
+            self.origin = x.to_vec();
+        }
+        let d = self.dim();
+        let wb = w * bread_w;
+        crate::scratch::with_borrow_mut(&ROW, |(z, _)| {
+            z.clear();
+            if self.intercept {
+                z.push(1.0);
+                z.extend(x.iter().zip(&self.origin).map(|(v, c)| v - c));
+            } else {
+                z.extend_from_slice(x);
+            }
+            if !(0..d).all(|i| (self.bread[i * d + i] * lam + wb * z[i] * z[i]).is_finite()) {
+                self.age(lam);
+                return Folded::Aged;
+            }
+            for i in 0..d {
+                let wz = wb * z[i];
+                for (b, &zj) in self.bread[i * d..(i + 1) * d].iter_mut().zip(z.iter()) {
+                    *b = *b * lam + wz * zj;
+                }
+            }
+            if let Some(c) = &mut self.cover {
+                c.all = c.all * (lam * lam) + w * w;
+            }
+            self.age_meat(lam);
+            Folded::Bread
         })
     }
 
@@ -922,8 +1138,12 @@ impl Sandwich {
     /// `None` until a row is folded, and while the bread over `idx` does not
     /// factorize: fewer rows than coefficients, or a feature with no spread.
     pub fn covariance(&self, idx: &[usize], hac: bool) -> Option<Vec<f64>> {
+        let scale = self.ready_scale()?;
         with_cov(idx.len() + usize::from(self.intercept), |sc| {
             self.covariance_with_meat(sc, idx, &self.meat, hac, false)?;
+            if scale != 1.0 {
+                sc.out.iter_mut().for_each(|v| *v *= scale);
+            }
             Some(sc.out.clone())
         })
     }
@@ -952,15 +1172,29 @@ impl Sandwich {
     ) -> Option<(std::borrow::Cow<'_, [f64]>, f64)> {
         use std::borrow::Cow;
         match kind {
-            RobustSeType::Hc0 => Some((Cow::Borrowed(&self.meat), 1.0)),
+            RobustSeType::Hc0 => Some((Cow::Borrowed(&self.meat), self.ready_scale()?)),
             RobustSeType::Hc2 => {
                 let v = self.variants.as_ref()?;
+                let scale = match &self.cover {
+                    None => 1.0,
+                    Some(c) => c.scale(c.hc2)?,
+                };
                 (v.meat_folded > 0 && !v.meat_hc2.is_empty())
-                    .then_some((Cow::Borrowed(v.meat_hc2.as_slice()), 1.0))
+                    .then_some((Cow::Borrowed(v.meat_hc2.as_slice()), scale))
             }
-            RobustSeType::Cluster => {
-                Some((Cow::Owned(self.more()?.cluster.as_ref()?.meat()?), 1.0))
-            }
+            RobustSeType::Cluster => Some((
+                Cow::Owned(self.more()?.cluster.as_ref()?.meat()?),
+                self.ready_scale()?,
+            )),
+        }
+    }
+
+    /// The scale the out-of-sample meat, its lag sums and the cluster meat
+    /// are read at ([`Cover::scale`]): 1 without a [`Cover`].
+    fn ready_scale(&self) -> Option<f64> {
+        match &self.cover {
+            None => Some(1.0),
+            Some(c) => c.scale(c.ready),
         }
     }
 
@@ -1096,9 +1330,10 @@ impl Sandwich {
     pub fn standard_errors(&self, idx: &[usize], hac: bool) -> Option<Vec<f64>> {
         let off = usize::from(self.intercept);
         let p = idx.len() + off;
+        let scale = self.ready_scale()?;
         with_cov(p, |sc| {
             self.covariance_with_meat(sc, idx, &self.meat, hac, false)?;
-            self.diag_se(&sc.out, idx, 1.0)
+            self.diag_se(&sc.out, idx, scale)
         })
     }
 
@@ -1148,8 +1383,12 @@ impl Sandwich {
         let p = idx.len() + usize::from(self.intercept);
         let every =
             self.intercept && pick.len() == p && pick.iter().enumerate().all(|(i, &j)| i == j);
+        let scale = self.ready_scale()?;
         with_cov(p, |sc| {
             self.covariance_in(sc, idx, hac, every)?;
+            if scale != 1.0 {
+                sc.out.iter_mut().for_each(|v| *v *= scale);
+            }
             let q = pick.len();
             if q == 0 || d.len() != q || pick.iter().any(|&i| i >= p) {
                 return None;
@@ -1292,6 +1531,197 @@ mod tests {
         s.update(&[x], e, 0.5, 1.0);
         assert_eq!(s.bread[0], 1e308 * 0.5 + x * x);
         assert_eq!(s.meat[0], 1e308 * 0.25 + (e * x) * (e * x));
+    }
+
+    /// `B⁻¹ M B⁻¹ · scale`'s diagonal standard errors, by faer's LU
+    /// (`crate::oracle`), from sums formed in the plain order: the
+    /// definition a robust sandwich is held to.
+    fn definition_se(b: &[f64], m: &[f64], d: usize, scale: f64) -> Vec<f64> {
+        let x = crate::oracle::solve_columns(b, m, d);
+        // `X = B⁻¹ M`; `V = X B⁻¹ = (B⁻¹ Xᵀ)ᵀ`.
+        let xt: Vec<f64> = (0..d * d).map(|n| x[(n % d) * d + n / d]).collect();
+        let v = crate::oracle::solve_columns(b, &xt, d);
+        (0..d).map(|a| (v[a * d + a] * scale).sqrt()).collect()
+    }
+
+    /// A fit's robust sandwich across readiness (PLAN 622): its bread folds
+    /// every row of positive weight, a row with no residual among them; its
+    /// meats fold a row with a residual from readiness (`hc2`'s, one with an
+    /// inflation too); each meat is read times the squared weight of the
+    /// bread's rows over its own. Before readiness no member reads; from the
+    /// first ready row each is its definition, to 1e-9.
+    #[test]
+    fn a_robust_sandwich_is_its_definition_across_readiness() {
+        let (lam, from) = (0.97, 120usize);
+        let mut s =
+            Sandwich::with_types(1, true, 0, &[RobustSeType::Hc0, RobustSeType::Hc2]).with_cover();
+        let d = 2;
+        let (mut b, mut m0, mut m2) = (vec![0.0; 4], vec![0.0; 4], vec![0.0; 4]);
+        let (mut s_all, mut s0, mut s2) = (0.0, 0.0, 0.0);
+        let mut st = 7u64;
+        let mut c: Option<f64> = None;
+        for i in 0..300usize {
+            let x = 3.0 + 2.0 * lcg(&mut st);
+            let e = if i % 17 == 3 {
+                f64::NAN
+            } else {
+                lcg(&mut st) * (1.0 + x)
+            };
+            let w = if i % 13 == 6 {
+                0.0
+            } else {
+                0.75 + lcg(&mut st)
+            };
+            let infl = if i % 7 == 2 {
+                f64::NAN
+            } else {
+                1.0 + 0.1 * lcg(&mut st).abs()
+            };
+            let ready = i >= from;
+            s.update_scored_ready(&[x], e, 1.0, lam, w, infl, ready);
+            // Every step decays the sums; its caller keeps a row of weight 0
+            // out of the clock (hard rule 9) by the decay it passes.
+            for v in b.iter_mut() {
+                *v *= lam;
+            }
+            for v in m0.iter_mut().chain(m2.iter_mut()) {
+                *v *= lam * lam;
+            }
+            s_all *= lam * lam;
+            s0 *= lam * lam;
+            s2 *= lam * lam;
+            if w == 0.0 {
+                continue;
+            }
+            let c0 = *c.get_or_insert(x);
+            let z = [1.0, x - c0];
+            for r in 0..d {
+                for q in 0..d {
+                    b[r * d + q] += w * z[r] * z[q];
+                }
+            }
+            s_all += w * w;
+            if ready && e.is_finite() {
+                for r in 0..d {
+                    for q in 0..d {
+                        m0[r * d + q] += (w * e * z[r]) * (w * e * z[q]);
+                    }
+                }
+                s0 += w * w;
+                if infl.is_finite() {
+                    let f = w * e / infl;
+                    for r in 0..d {
+                        for q in 0..d {
+                            m2[r * d + q] += (f * z[r]) * (f * z[q]);
+                        }
+                    }
+                    s2 += w * w;
+                }
+            }
+            if s0 == 0.0 {
+                assert!(s.standard_errors(&[0], false).is_none(), "row {i}");
+                assert!(
+                    s.standard_errors_of(&[0], RobustSeType::Hc0).is_none(),
+                    "row {i}"
+                );
+                continue;
+            }
+            if i % 9 != 0 && i != from {
+                continue;
+            }
+            // The slope's standard error: about the origin, as the sums are
+            // kept, its variance is the frame's own.
+            for (got, (meat, share)) in [
+                (
+                    s.standard_errors_of(&[0], RobustSeType::Hc0),
+                    (&m0, s_all / s0),
+                ),
+                (s.standard_errors(&[0], false), (&m0, s_all / s0)),
+                (
+                    s.standard_errors_of(&[0], RobustSeType::Hc2),
+                    (&m2, s_all / s2),
+                ),
+            ] {
+                let want = definition_se(&b, meat, d, share)[1];
+                let got = got.expect("read from readiness")[1];
+                assert!(
+                    (got - want).abs() <= 1e-9 * want,
+                    "row {i} share {share}: {got} vs {want}"
+                );
+            }
+        }
+        let cover = s.cover.as_ref().unwrap();
+        assert!(cover.all > cover.ready && cover.ready > cover.hc2 && cover.hc2 > 0.0);
+    }
+
+    /// A sandwich saved before schema 73 has no coverage sums: seeded at 0,
+    /// a scale of 1, it reads what it read, and while every row folds into
+    /// both bread and meat the two sums stay equal and it goes on to the bit
+    /// as one that keeps none (rule 5's forty-seventh exception).
+    #[test]
+    fn a_seeded_sandwich_goes_on_as_one_without_cover() {
+        let mut plain = Sandwich::with_types(2, true, 2, &[RobustSeType::Hc0, RobustSeType::Hc2]);
+        let mut st = 3u64;
+        let row = |st: &mut u64| {
+            let x = [lcg(st), 1.0 + lcg(st)];
+            (x, lcg(st) * (1.0 + x[0].abs()), 0.5 + lcg(st) + 0.5)
+        };
+        for _ in 0..80 {
+            let (x, e, w) = row(&mut st);
+            plain.update_inflated(&x, e, 0.98, w, 1.05);
+        }
+        let mut seeded = plain.clone();
+        seeded.seed_cover();
+        let bits = |v: Option<Vec<f64>>| v.unwrap().iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+        for _ in 0..80 {
+            let (x, e, w) = row(&mut st);
+            plain.update_inflated(&x, e, 0.98, w, 1.05);
+            seeded.update_scored_ready(&x, e, 1.0, 0.98, w, 1.05, true);
+            for kind in [RobustSeType::Hc0, RobustSeType::Hc2] {
+                assert_eq!(
+                    bits(plain.standard_errors_of(&[0, 1], kind)),
+                    bits(seeded.standard_errors_of(&[0, 1], kind))
+                );
+            }
+            assert_eq!(
+                bits(plain.standard_errors(&[0, 1], true)),
+                bits(seeded.standard_errors(&[0, 1], true))
+            );
+        }
+        let c = seeded.cover.as_ref().unwrap();
+        assert!(c.all > 0.0 && c.all == c.ready && c.ready == c.hc2);
+        // A row the bread alone takes moves the scale: the meat is read over
+        // its share.
+        let (x, _, w) = row(&mut st);
+        plain.update_inflated(&x, f64::NAN, 0.98, w, 1.05);
+        seeded.update_scored_ready(&x, f64::NAN, 1.0, 0.98, w, 1.05, true);
+        assert_ne!(
+            bits(plain.standard_errors(&[0, 1], false)),
+            bits(seeded.standard_errors(&[0, 1], false))
+        );
+    }
+
+    /// The coverage scale from each side: a meat with no row beside a bread
+    /// with one reads nothing; neither with a row reads 1; a meat with a row
+    /// reads `all / meat`.
+    #[test]
+    fn the_coverage_scale_is_read_from_each_side() {
+        let c = |all, ready| Cover {
+            all,
+            ready,
+            hc2: 0.0,
+        };
+        assert_eq!(c(2.0, 0.0).scale(0.0), None);
+        assert_eq!(c(0.0, 0.0).scale(0.0), Some(1.0));
+        assert_eq!(c(3.0, 1.5).scale(1.5), Some(2.0));
+        assert_eq!(c(f64::MIN_POSITIVE, 0.0).scale(0.0), None);
+        // A restored cover that is not a number, or below 0, is refused.
+        let mut s = Sandwich::new(1, true, 0).with_cover();
+        assert!(s.has_shape(1, true, 0));
+        s.cover.as_mut().unwrap().ready = -1.0;
+        assert!(!s.has_shape(1, true, 0));
+        s.cover.as_mut().unwrap().ready = f64::NAN;
+        assert!(!s.has_shape(1, true, 0));
     }
 
     fn lcg(state: &mut u64) -> f64 {

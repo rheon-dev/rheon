@@ -295,6 +295,17 @@ use rheon_core::{MIN_SCHEMA_VERSION, ModelState, SCHEMA_VERSION, State};
 /// current bytes. The ratio's forms are the cases `deco`, `deco_linear` and
 /// `deco_warming`.
 ///
+/// 72 kept since 73 (task 626): a bank's row held for its label keeps its
+/// own column `coef_prior`; and (PLAN 633; review 2026-12-05, THY-10)
+/// `kalman` under `calibrated_noise` keeps the rows' EW count `wr` beside
+/// the instants' `wn`, and a readout of one row reads one row's noise. A
+/// 72 state has no `wr` and loads with it seeded from `wn`. Where a kept
+/// case has one row an instant the two counts are the same numbers, and it
+/// converts to the current bytes exactly and continues to the bit: every
+/// kept case but `kalman_smooth_break`, held to rule 5's forty-sixth
+/// exception ([`ROWS_COUNT_FROM_LOAD`]). The form with the counts apart is
+/// the case `kalman_tied`.
+///
 /// The kept schemas, each a `v<N>/` directory found beside the current set.
 fn previous() -> Vec<u32> {
     frozen::PREVIOUS_SETS.iter().map(|(s, _)| *s).collect()
@@ -769,6 +780,34 @@ const ATTEMPTS_FROM_LOAD: &[&str] = &[
     "lasso_window",
 ];
 
+/// The `kalman` cases of schema 72 whose stream has two rows at one clock
+/// instant (PLAN 633; review 2026-12-05, THY-10; the user's U3, "switch"):
+/// a state keeps the rows' EW count `wr` beside the instants' `wn` from
+/// schema 73, which a kept state holds none of. It loads with `wr` seeded
+/// from `wn`, so its readouts at the load read 2.1.0's scale and the rows'
+/// count takes over as the rows decay in; every other field goes on to the
+/// bit. `kalman_smooth_break`'s first case row steps the clock by 0 after
+/// the twenty-one rows its build steps, so its two counts part by that
+/// row: it converts to the current fixture's state but for `wr`
+/// ([`without_rows_count`]), and its saved `wr` is its `wn`. It emits no
+/// forecasts, so its continuation is the frozen one to the bit.
+const ROWS_COUNT_FROM_LOAD: &[&str] = &["kalman_smooth_break"];
+
+/// `v` with the rows' EW count taken out of every map
+/// ([`ROWS_COUNT_FROM_LOAD`]).
+fn without_rows_count(v: &rmpv::Value) -> rmpv::Value {
+    match v {
+        rmpv::Value::Map(m) => rmpv::Value::Map(
+            m.iter()
+                .filter(|(k, _)| k.as_str() != Some("wr"))
+                .map(|(k, v)| (k.clone(), without_rows_count(v)))
+                .collect(),
+        ),
+        rmpv::Value::Array(a) => rmpv::Value::Array(a.iter().map(without_rows_count).collect()),
+        v => v.clone(),
+    }
+}
+
 /// `v` with the count of coordinate descents taken out of every map
 /// ([`ATTEMPTS_FROM_LOAD`]).
 fn without_attempts(v: &rmpv::Value) -> rmpv::Value {
@@ -1126,6 +1165,7 @@ const KEPT_COUNTS: &[(u32, usize)] = &[
     (69, 85),
     (70, 86),
     (71, 96),
+    (72, 310),
 ];
 
 /// The names one set holds that the next does not, each set given as a
@@ -1426,6 +1466,27 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                     "{what}: saved, loaded, saved"
                 );
                 assert!(saved != current.bytes(), "{what}: now converts exactly");
+            } else if schema == 72 && ROWS_COUNT_FROM_LOAD.contains(&f.name) {
+                let saved = named(&m.state());
+                let again = load(&case, &saved).unwrap_or_else(|e| panic!("{what}: {e}"));
+                assert!(
+                    named(&again.state()) == saved,
+                    "{what}: saved, loaded, saved"
+                );
+                let decode = |b: &[u8]| rmpv::decode::read_value(&mut &b[..]).unwrap();
+                let (ours, theirs) = (decode(&saved), decode(&current.bytes()));
+                assert_eq!(
+                    without_rows_count(&ours),
+                    without_rows_count(&theirs),
+                    "{what}: converted, but for the rows' count"
+                );
+                let count = |v: &rmpv::Value, key: &str| at(v, &["model", "Kalman", key]).cloned();
+                assert_eq!(count(&ours, "wr"), count(&ours, "wn"), "{what}: seeded");
+                assert_ne!(
+                    count(&ours, "wr"),
+                    count(&theirs, "wr"),
+                    "{what}: now converts exactly"
+                );
             } else if schema <= 71 && ATTEMPTS_FROM_LOAD.contains(&f.name) {
                 let saved = named(&m.state());
                 let again = load(&case, &saved).unwrap_or_else(|e| panic!("{what}: {e}"));
@@ -4278,7 +4339,9 @@ fn the_sides_over_the_matched_rows_are_written() {
             );
         }
     }
-    for (schema, set) in previous_sets() {
+    // The sides are written from schema 72 (PLAN 584, M16); the sets kept
+    // before it hold none.
+    for (schema, set) in previous_sets().into_iter().filter(|(s, _)| *s < 72) {
         for f in set.iter().filter(|f| f.name == "marginal_window_lags") {
             let v = decoded(f);
             let mut out = Vec::new();
@@ -4468,7 +4531,9 @@ fn kalman_extras_fixtures_write_prior_and_innovation_flags() {
 
 /// `kalman_horizons` (schema 72, before any release; review 584, M1-7)
 /// writes its `forecast_spans` non-empty, the field whose presence moves
-/// every position after it, and every other `kalman` fixture writes none.
+/// every position after it, and so does `kalman_tied` (schema 73), whose
+/// forecasts' variances read the mean row weight; every other `kalman`
+/// fixture writes none.
 #[test]
 fn kalman_horizons_fixture_writes_its_forecast_spans() {
     if regenerating() {
@@ -4481,6 +4546,8 @@ fn kalman_horizons_fixture_writes_its_forecast_spans() {
             .map_or(0, Vec::len);
         if f.name == "kalman_horizons" {
             assert_eq!(spans, 3, "{}: forecast_spans not frozen", f.name);
+        } else if f.name == "kalman_tied" {
+            assert_eq!(spans, 2, "{}: forecast_spans not frozen", f.name);
         } else {
             assert_eq!(spans, 0, "{}: forecast_spans written", f.name);
         }
@@ -4493,8 +4560,12 @@ fn kalman_horizons_fixture_writes_its_forecast_spans() {
 
 /// `calibrated_noise` (schema 72, before any release; review 584, M1-2 and
 /// M1-4): every case built in the spec's form since writes it with the
-/// rows' EW count `wn`, one a target, non-empty and above 0, and every case
-/// a state saved before it continues writes neither.
+/// instants' EW count `wn` and (schema 73, PLAN 633) the rows' `wr`, one a
+/// target, non-empty and above 0, and every case a state saved before it
+/// continues writes none. `kalman_tied`, three rows an instant, holds the
+/// two counts apart, and so does `kalman_smooth_break`, whose first case
+/// row shares the instant of the last row its build steps; every other case
+/// has one row an instant, where they are the same numbers.
 #[test]
 fn kalman_calibrated_fixtures_write_their_row_counts() {
     if regenerating() {
@@ -4508,23 +4579,34 @@ fn kalman_calibrated_fixtures_write_their_row_counts() {
         "kalman_smooth_break",
         "kalman_horizons",
         "kalman_prior_loglik_mahal",
+        "kalman_tied",
     ];
     for f in frozen::ALL.iter().filter(|f| f.variant == "Kalman") {
         let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
         let flag =
             at(&v, &["model", "Kalman", "cfg", "calibrated_noise"]).and_then(rmpv::Value::as_bool);
         let wn = at(&v, &["model", "Kalman", "wn"]).and_then(rmpv::Value::as_array);
+        let wr = at(&v, &["model", "Kalman", "wr"]).and_then(rmpv::Value::as_array);
         if calibrated.contains(&f.name) {
             assert_eq!(flag, Some(true), "{}", f.name);
             let wn = wn.unwrap_or_else(|| panic!("{}: wn not written", f.name));
-            assert_eq!(wn.len(), 2, "{}", f.name);
+            let wr = wr.unwrap_or_else(|| panic!("{}: wr not written", f.name));
+            assert_eq!((wn.len(), wr.len()), (2, 2), "{}", f.name);
             assert!(
-                wn.iter().all(|n| n.as_f64().is_some_and(|n| n > 0.0)),
-                "{}: {wn:?}",
+                wn.iter()
+                    .chain(wr)
+                    .all(|n| n.as_f64().is_some_and(|n| n > 0.0)),
+                "{}: {wn:?} {wr:?}",
                 f.name
             );
+            let tied = ["kalman_tied", "kalman_smooth_break"].contains(&f.name);
+            let apart = wn.iter().zip(wr).all(|(n, r)| r.as_f64() > n.as_f64());
+            assert_eq!(apart, tied, "{}: {wn:?} {wr:?}", f.name);
+            if !tied {
+                assert_eq!(wn, wr, "{}", f.name);
+            }
         } else {
-            assert!(flag.is_none() && wn.is_none(), "{}", f.name);
+            assert!(flag.is_none() && wn.is_none() && wr.is_none(), "{}", f.name);
         }
     }
     for name in calibrated {

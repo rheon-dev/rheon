@@ -1172,7 +1172,41 @@ pub use window::{
 ///   held every one it ever made, under a spec that returns a reservation
 ///   as the group's refit runs. A bank of 71 or earlier loads with it read
 ///   off its groups, the refits still waiting; the layout is the same.
-pub const SCHEMA_VERSION: u32 = 72;
+/// - 73 (2026-12-05, PLAN 626): under a column `coef_prior`, each row a
+///   bank holds for its label (`embargo`, `label_clock`, a formula target)
+///   keeps its own row's prior after its features, and is learned with it
+///   at its release, where 72 learned it with the releasing row's value,
+///   which could hold that row's target before its prediction (hard rule
+///   2). No model's own state moved, nor a held row's without a column
+///   prior. A bank file of 72 loads with each such held row given no prior
+///   (NaN, a null in the column), the rows after it learned with their
+///   own; every other file loads as it did, to the bit, and re-saves the
+///   current fixture's bytes. Schema 72's fixtures are kept
+///   (`tests/state_fixtures/v72/`).
+///   Also at 73 (2026-12-05, PLAN 633; review 2026-12-05, THY-10):
+///   `kalman` under `calibrated_noise` keeps `wr`, each target's EW count of the rows of
+///   weight above 0 that observed it, beside `wn`, the count of the clock
+///   instants, written after it. A readout of one row reads one row's
+///   noise: the row's own weight where it is scored, else the mean row
+///   weight `wj / wr`, where 72 read the instants' scale `wj / wn`, which
+///   on a stream with several rows an instant is the instant's summed
+///   weight. A state of 72 or earlier has no `wr` and loads with it seeded
+///   from `wn` (the user's U3, "switch"): its readouts at the load are 72's,
+///   and the rows' count takes over as the rows decay in; every other field
+///   goes on to the bit. On one row an instant the two counts are the same
+///   numbers, so such a state converts to the current bytes exactly. The form
+///   with the two counts apart is the case `kalman_tied`.
+///   Also at 73 (2026-12-05, PLAN 622): a fit's robust sandwich (a bank's
+///   `emit_robust_se`) folds every row the fit learns into its bread and,
+///   from readiness, a row with a residual into its meat, and keeps
+///   `cover`, the squared weights `Σ ω²` of the bread's rows, the meat's
+///   and the `hc2` meat's, each meat read over its share. A sandwich of 72
+///   or earlier folded both from readiness and has no `cover`: it loads with
+///   the three at 0, a scale of 1, so its standard errors at the load are
+///   72's, and its bread takes every learned row from the load (rule 5's
+///   forty-seventh exception). The calibration's and the specification
+///   tests' sandwiches keep no `cover` and their bytes.
+pub const SCHEMA_VERSION: u32 = 73;
 
 /// The default solve cadence of `ewridge`, `lasso`, `huber` and `quantile`
 /// (docs/PLAN.md task 115 (b)): a solve once the weight learned since the last

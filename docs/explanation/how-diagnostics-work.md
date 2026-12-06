@@ -86,7 +86,11 @@ A diagnostic folds a row into its statistic only once the model is
 forgets, only once the stream has come 95% of the way to its steady
 state on the longest finite memory the model keeps. [One memory per
 diagnostic](../DIAGNOSTICS.md#one-memory-per-diagnostic-run-once-or-windowed)
-gives the rule and the models that keep a second memory.
+gives the rule and the models that keep a second memory. The robust
+standard errors' bread is the one sum that folds earlier. It folds every
+row the fit learns, since the coefficients are learned from all of them,
+and only their meat waits ([Can its t be
+trusted?](../DIAGNOSTICS.md#can-its-t-be-trusted)).
 
 **A diagnostic waits for the longest memory because a residual from
 before the stream nears its steady state on that memory carries its

@@ -246,8 +246,10 @@ fn without_shrinkage_every_output_and_state_byte_is_as_before() {
         format!("{:016x}", digest(portable(), false)),
         // Moved by review 584's window prior (M11-1, integration): a
         // window's prior is its first row at that row's weight, and its
-        // record of those rows is state; was 1a6a1da1414d7507.
-        "ee7adad8e8bd2074",
+        // record of those rows is state; was 1a6a1da1414d7507. Then by
+        // schema 73 (task 626), the version every state carries, no byte
+        // of the model's own moved; was ee7adad8e8bd2074.
+        "df80d73d0cb363d8",
         "ew_cov without shrinkage moved"
     );
 }
@@ -342,8 +344,9 @@ fn without_shrinkage_every_classifier_state_byte_is_as_before() {
     assert_eq!(
         format!("{:016x}", classifier_digest(false)),
         // Moved by review 584's window prior (M11-1, integration), as
-        // `ew_cov`'s above; was d8a441ad73bdcfa4.
-        "1d154b619d1ad091",
+        // `ew_cov`'s above; was d8a441ad73bdcfa4. Then by schema 73, as
+        // above; was 1d154b619d1ad091.
+        "3168141e76131d37",
         "ew_class without shrinkage moved"
     );
 }

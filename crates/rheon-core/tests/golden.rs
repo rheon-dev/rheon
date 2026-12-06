@@ -5872,16 +5872,18 @@ fn moments_and_variations_below_the_bound_did_not_move() {
     // with its centered term read in double-double (M4-9). Each one's clock
     // window (the third of each three) moved again with its read at the
     // row's own stamp, the rows that have left by then out (review 584, CC1).
+    // Every one moved with schema 73 (tasks 626 and 633), the version each state
+    // carries; no byte of a model's own state moved.
     let want: [u64; 9] = [
-        0x0c4f_7464_eb0a_00e3,
-        0x44d3_ac4b_e432_812e,
-        0x2bcf_daf7_c7c3_a467,
-        0xb29e_d2f9_50a9_2ff2,
-        0x0c8f_00d0_7d0b_a4af,
-        0xc3b6_90dc_139c_2cd1,
-        0x6d3a_768a_520c_7762,
-        0x5a30_a65c_ba4b_1e5d,
-        0xb7f9_9b99_7ddb_f6b5,
+        0xb00b_f00e_a367_e5ed,
+        0x5b31_f86e_014e_24ce,
+        0xa41d_556c_fb80_9ffb,
+        0xfc2a_d4a0_d6d8_c78c,
+        0x8951_f1db_6741_1e45,
+        0xae63_d2c6_d37d_3dbf,
+        0x866c_f049_0cc7_8b18,
+        0x3af4_91d6_d14d_422f,
+        0x3cf8_f960_4494_6e05,
     ];
     assert_eq!(
         got.iter().map(|h| format!("{h:#018x}")).collect::<Vec<_>>(),

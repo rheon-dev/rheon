@@ -376,6 +376,7 @@ impl Kalman {
             wsig: self.wsig.clone(),
             wj: self.wj.clone(),
             wn: self.wn.clone(),
+            wr: self.wr.clone(),
             zbuf: vec![],
             zs: vec![],
             pz: vec![],

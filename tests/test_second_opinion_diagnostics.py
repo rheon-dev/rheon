@@ -451,10 +451,15 @@ class TestRobustStandardErrorsAreTheSandwich:
             omega = w[: t + 1] * (0.5 ** (age / half_life))
             keep = np.isfinite(resid[: t + 1]) & (omega > 0) & ready[: t + 1]
             Xk, ek, om = X[: t + 1][keep], resid[: t + 1][keep], omega[keep]
-            bi = np.linalg.inv((Xk * om[:, None]).T @ Xk)
+            # The bread is every learned row's; the meat, folded from
+            # readiness, is read over its share of the squared weight.
+            learned = omega > 0
+            Xl, ol = X[: t + 1][learned], omega[learned]
+            bi = np.linalg.inv((Xl * ol[:, None]).T @ Xl)
+            share = np.sum(ol**2) / np.sum(om**2)
             for nlags, field in ((0, "se_coef_hc0"), (lags, "se_coef_hac")):
                 S = S_hac_simple(Xk * (om * ek)[:, None], nlags=nlags)
-                want = np.sqrt(np.diag(bi @ S @ bi))
+                want = np.sqrt(np.diag(bi @ S @ bi) * share)
                 np.testing.assert_allclose(out[field][t].to_numpy(), want, rtol=1e-8)
                 checked += 1
         assert checked == 6
@@ -482,10 +487,15 @@ class TestRobustStandardErrorsAreTheSandwich:
             omega = w[: t + 1] * 0.5 ** ((c[t] - c[: t + 1]) / h_robust)
             keep = np.isfinite(resid[: t + 1]) & (omega > 0) & ready[: t + 1]
             Xk, ek, om = X[: t + 1][keep], resid[: t + 1][keep], omega[keep]
-            bi = np.linalg.inv((Xk * om[:, None]).T @ Xk)
+            # The bread is every learned row's; the meat, folded from
+            # readiness, is read over its share of the squared weight.
+            learned = omega > 0
+            Xl, ol = X[: t + 1][learned], omega[learned]
+            bi = np.linalg.inv((Xl * ol[:, None]).T @ Xl)
+            share = np.sum(ol**2) / np.sum(om**2)
             for nlags, field in ((0, "se_coef_hc0"), (lags, "se_coef_hac")):
                 S = S_hac_simple(Xk * (om * ek)[:, None], nlags=nlags)
-                want = np.sqrt(np.diag(bi @ S @ bi))
+                want = np.sqrt(np.diag(bi @ S @ bi) * share)
                 # Measured 2026-10-25: 7e-15 relative at most.
                 np.testing.assert_allclose(out[field][t].to_numpy(), want, rtol=1e-10)
                 checked += 1
@@ -496,9 +506,10 @@ class TestRobustStandardErrorsAreTheSandwich:
 
         df = _sandwich_rows(1500, 52).drop("w")
         out = self._run(df, 3, half_life=float("inf"))
-        ok = np.isfinite(out["resid_y"].to_numpy())
-        X = sm.add_constant(df.select("x0", "x1").to_numpy())[ok]
-        y = df["y"].to_numpy()[ok]
+        # Every row the fit learned, the first ones before any prediction
+        # among them: the bread is theirs.
+        X = sm.add_constant(df.select("x0", "x1").to_numpy())
+        y = df["y"].to_numpy()
         for cov, kw, field in (
             ("HC0", {}, "se_coef_hc0"),
             ("HAC", {"maxlags": 3}, "se_coef_hac"),

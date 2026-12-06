@@ -812,6 +812,27 @@ The memory is `robust_se_half_life`, the fit's by default. It costs 350 ns
 a row at 5 features and 10 lags, and only `ewridge` and `rls` take it, the
 least-squares fits.
 
+**The sandwich's bread folds every row the fit learns, and its meat waits
+for readiness.** The fit's error is `B⁻¹ Σ ω z ε` over every row it
+learned, so `B` folds each of them. A residual from before the stream has
+come 95% of the way to its steady state carries the fit's warm-up as well
+as the noise. On `rls`, whose prior pulls its first predictions toward 0, a
+target at 5,000 left residuals of thousands of noise deviations. In the
+meat they read 87 times the slope's variance 12 rows after readiness. So
+`M` folds a row's residual only from
+readiness, and each meat is read times `Σ ω²` over the bread's rows over
+`Σ ω²` over its own: its rows' meat per unit of squared weight, taken for
+the rows it did not fold. No member is written before readiness, where the
+meat has no row. Over 1,000 streams at a half-life of 50 rows,
+`se_coef_hc0²` read 0.96 to 1.10 of the slope's variance from 3 to 182 rows
+after readiness, and statsmodels' weighted HC0 over the same decayed rows
+1.07 to 1.20 of it. A sandwich folded from readiness, bread and meat alike,
+is the fit of the rows since then, not the fit's: it read 39 times the
+variance 3 rows after readiness and 1.12 times 182 rows after. A `huber`
+row joins the bread once it is scored with a cut, its `ψ'` read from its
+residual, and a `quantile` fit's density folds every residual, before
+readiness too.
+
 **Every diagnostic that needs the horizon reads the same number of
 rows.** On a spec with no clock column it is `embargo`, rounded up,
 since a row is a unit there. On a clock column `embargo` is in clock units,

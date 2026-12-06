@@ -1062,8 +1062,11 @@ def test_schema_version_is_current():
     ``full`` state (task 479), and 70 for ``hmm``'s stabilized prior under
     ``"full"`` and ``"diag"`` (rule 5's twenty-second exception), and 71 for
     the checksum a bank's and a window run's file ends with (no layout of a
-    model moved, so 70 loads too)."""
-    assert rp.schema_version() == 72
+    model moved, so 70 loads too), 72 for the envelope every state file is
+    written in, and 73 for the column ``coef_prior`` each row held for its
+    label keeps (task 626) and ``kalman``'s count of the rows beside its
+    count of the clock instants (task 633)."""
+    assert rp.schema_version() == 73
 
 
 def test_an_integer_key_used_as_both_session_and_group_orders_numerically():

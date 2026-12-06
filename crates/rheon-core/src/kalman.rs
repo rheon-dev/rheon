@@ -136,10 +136,19 @@
 //! at 100 and 501 at 0.01; it takes 51 at each now, and a weight column
 //! times a constant moves no prediction, as it moves none in `ewridge` or
 //! `rls`. The prior waits for the first row that observes its covariance's
-//! targets, whose weight is the scale until a history gives one; the
-//! readouts that describe a row with no weight -- `pred_var`, the forecasts'
-//! variances, the readiness -- read the noise of a row at `w̄`. Without a
-//! weight column, one row an instant, `w̄` is 1 and nothing of this moves.
+//! targets, whose weight is the scale until a history gives one. The
+//! instants' scale is the drift's and the prior's alone: a readout
+//! describes one row, and reads the noise of one row, `R / w`. A row being
+//! scored -- the gate's and the field's `error_inflation` -- reads its own
+//! weight; a row of no given weight, or of weight 0 -- `pred_var`, the
+//! forecasts' variances, the stream's `error_inflation` -- the EW mean
+//! weight of a row, each target's `wj` over its EW count of rows. Read at
+//! the instants' scale, a row among `K` at one instant read the noise of
+//! `K` rows: with 100 unit-weight rows at one instant, a row at `x = 3`
+//! read an `error_inflation` of 3.35 where its own is 1.05, and was
+//! withheld under `max_error_inflation = 2`. Without a weight column, one
+//! row an instant, every one of these weights is 1 and nothing of this
+//! moves.
 //! An explicit `q` is absolute and is not scaled. A state saved before it
 //! has no such setting and goes on as it was fitted.
 //!
@@ -1056,6 +1065,11 @@ pub struct Kalman {
     /// beside `wj`, their rows' EW weight, so `wj / wn` is the stream's own
     /// weight scale (the module doc). Empty otherwise.
     wn: Vec<f64>,
+    /// Per target, beside `wn`: the EW count of the rows of weight above 0
+    /// that observed it, so `wj / wr` is the EW mean weight of a row, what
+    /// a readout of a row of no given weight reads (the module doc, "The
+    /// noise estimate"). Empty where `wn` is.
+    wr: Vec<f64>,
     #[serde(skip)]
     zbuf: Vec<f64>,
     #[serde(skip)]
@@ -1164,13 +1178,18 @@ struct KalmanV4 {
     /// [`KalmanCfg::calibrated_noise`], or one that does not set it.
     #[serde(default)]
     wn: Vec<f64>,
+    /// A state of schema 72 or earlier has none: it is seeded from `wn`,
+    /// so the readouts read 2.1.0's number at the load.
+    #[serde(default)]
+    wr: Vec<f64>,
 }
 
 /// How [`Kalman`] is written: its fields in [`KalmanV4`]'s order, the
 /// covariance form only where it is not the default, and the moments' gap
 /// next, only where it is not the clock since a target was last observed,
 /// the smoother next, only where one was asked for, and the weight scale's
-/// counts last, only under [`KalmanCfg::calibrated_noise`]. Where a later field
+/// counts last, the instants' then the rows', only under
+/// [`KalmanCfg::calibrated_noise`]. Where a later field
 /// is written so is every one before it (the gap as `None` where it is the
 /// default). That rule kept the retired positional encoding, which has no
 /// names, from reading one field in another's place; a state is read by
@@ -1189,7 +1208,7 @@ impl Serialize for Kalman {
             + usize::from(form)
             + usize::from(write_gap)
             + usize::from(write_smoother)
-            + usize::from(write_wn);
+            + 2 * usize::from(write_wn);
         let mut st = s.serialize_struct("Kalman", n)?;
         st.serialize_field("cfg", &self.cfg)?;
         st.serialize_field("stats", &self.stats)?;
@@ -1220,8 +1239,10 @@ impl Serialize for Kalman {
         }
         if write_wn {
             st.serialize_field("wn", &self.wn)?;
+            st.serialize_field("wr", &self.wr)?;
         } else {
             st.skip_field("wn")?;
+            st.skip_field("wr")?;
         }
         st.end()
     }
@@ -1310,7 +1331,11 @@ impl TryFrom<KalmanV4> for Kalman {
                     .into(),
             );
         }
-        if !v.wn.iter().all(|n| n.is_finite() && *n >= 0.0) {
+        // Schema 72's loader: a state without the rows' count takes the
+        // instants', so `wj / wr` is the scale 2.1.0 read its readouts at,
+        // and the rows' count takes over as it decays in.
+        let wr = if v.wr.is_empty() { v.wn.clone() } else { v.wr };
+        if wr.len() != v.wn.len() || !v.wn.iter().chain(&wr).all(|n| n.is_finite() && *n >= 0.0) {
             return Err(
                 "kalman: its saved row counts hold values no fit could have. Load an undamaged \
                  copy of the state file, or rebuild it from its input."
@@ -1340,6 +1365,7 @@ impl TryFrom<KalmanV4> for Kalman {
             wsig: v.wsig,
             wj: v.wj,
             wn: v.wn,
+            wr,
             zbuf: vec![],
             zs: vec![],
             pz: vec![],
@@ -1421,6 +1447,11 @@ impl Kalman {
             wsig: vec![0.0; m],
             wj: vec![0.0; m],
             wn: if keeps_weight_scale(&cfg) {
+                vec![0.0; m]
+            } else {
+                vec![]
+            },
+            wr: if keeps_weight_scale(&cfg) {
                 vec![0.0; m]
             } else {
                 vec![]
@@ -1707,10 +1738,39 @@ impl Kalman {
         (n > 0.0 && v > 0.0 && v.is_finite()).then_some(v)
     }
 
-    /// [`Self::weight_scale`], 1 before a row has given one: what a readout
-    /// reads, which before then has nothing sized to read.
+    /// [`Self::weight_scale`], 1 before a row has given one: what the drift
+    /// and the prior are measured at, which before then has nothing sized.
     fn scale_of(&self, pi: usize) -> f64 {
         self.weight_scale(pi).unwrap_or(1.0)
+    }
+
+    /// The weight of a row that a readout of covariance `pi` reads the
+    /// noise at, `R / w` (the module doc, "The noise estimate"): the row's
+    /// own `weight` where it is given and above 0, the row being scored;
+    /// else the EW mean weight of the rows that observed its targets, `Σ wj
+    /// / Σ wr`, as `predict` and the forecasts read a row of no given
+    /// weight; 1 before any row, and wherever [`Self::calibrated`] does not
+    /// act. The instants' scale ([`Self::scale_of`]) is the drift's and the
+    /// prior's, one step of the clock's information: read here, a row among
+    /// `K` at one instant read the noise of `K` rows.
+    fn readout_weight(&self, pi: usize, weight: Option<f64>) -> f64 {
+        if !self.calibrated() {
+            return 1.0;
+        }
+        if let Some(w) = weight.filter(|w| *w > 0.0 && w.is_finite()) {
+            return w;
+        }
+        let (mut w, mut n) = (0.0, 0.0);
+        for j in self.targets_of(pi) {
+            w += self.wj[j];
+            n += self.wr[j];
+        }
+        let v = w / n;
+        if n > 0.0 && v > 0.0 && v.is_finite() {
+            v
+        } else {
+            1.0
+        }
     }
 
     /// [`Self::q_held_into`] for covariance `pi`: a derived drift measured
@@ -2569,10 +2629,31 @@ impl Kalman {
         crate::solve::clamp_rounding(quad) + dd * noise + reverting
     }
 
-    /// `sqrt(1 + z' P⁻ z / R)` per target for the row `x` at `d_clock`
-    /// (the module doc): infinite while `P` is unsized or the noise is
-    /// none, NaN where a feature is not a number.
-    fn row_inflation_into(&self, x: &[f64], d_clock: f64, out: &mut Vec<f64>) {
+    /// The row's error inflation, `sqrt(1 + z' P⁻ z w / R)` per target, for
+    /// the row `x` at `d_clock` and of weight `weight`, which the gate and
+    /// the row's field read ([`OnlineModel::row_error_inflation_into`]
+    /// reads it with none): the estimation variance over the noise of the
+    /// row at its own weight, `R / w`, or at the mean row weight where no
+    /// weight above 0 is given ([`Self::readout_weight`]). `false` for a
+    /// nonlinear filter.
+    pub fn row_error_inflation_at(
+        &self,
+        x: &[f64],
+        d_clock: f64,
+        weight: Option<f64>,
+        out: &mut Vec<f64>,
+    ) -> bool {
+        if !self.cfg.obs.is_gaussian_identity() {
+            return false;
+        }
+        self.row_inflation_into(x, d_clock, weight, out);
+        true
+    }
+
+    /// `sqrt(1 + z' P⁻ z w / R)` per target for the row `x` at `d_clock`
+    /// (the module doc), `w` [`Self::readout_weight`]'s: infinite while `P`
+    /// is unsized or the noise is none, NaN where a feature is not a number.
+    fn row_inflation_into(&self, x: &[f64], d_clock: f64, weight: Option<f64>, out: &mut Vec<f64>) {
         let m = self.cfg.n_targets;
         out.clear();
         out.resize(m, f64::INFINITY);
@@ -2582,8 +2663,10 @@ impl Kalman {
             if self.is_unsized(pi) || r.is_nan() {
                 continue;
             }
-            // Against the noise of a row at the stream's weight scale.
-            let h = self.per_noise(self.prior_quad(pi, x, d_clock, r), r) * self.scale_of(pi);
+            // Against the noise of the row at its own weight, or of a row at
+            // the mean row weight where none is given.
+            let w = self.readout_weight(pi, weight);
+            let h = self.per_noise(self.prior_quad(pi, x, d_clock, r), r) * w;
             *o = (1.0 + h).sqrt();
         }
     }
@@ -2926,7 +3009,7 @@ impl OnlineModel for Kalman {
             }
             let diag = self.current_diagonal(pi);
             let trace: f64 = diag.iter().zip(&ez2).map(|(p, e)| p * e).sum();
-            *o = (1.0 + self.per_noise(trace, r) * self.scale_of(pi)).sqrt();
+            *o = (1.0 + self.per_noise(trace, r) * self.readout_weight(pi, None)).sqrt();
         }
         true
     }
@@ -2939,19 +3022,11 @@ impl OnlineModel for Kalman {
         out: &mut Vec<f64>,
         _limit: f64,
     ) -> bool {
-        if !self.cfg.obs.is_gaussian_identity() {
-            return false;
-        }
-        self.row_inflation_into(x, d_clock, out);
-        true
+        self.row_error_inflation_at(x, d_clock, None, out)
     }
 
     fn row_error_inflation_into(&self, x: &[f64], d_clock: f64, out: &mut Vec<f64>) -> bool {
-        if !self.cfg.obs.is_gaussian_identity() {
-            return false;
-        }
-        self.row_inflation_into(x, d_clock, out);
-        true
+        self.row_error_inflation_at(x, d_clock, None, out)
     }
 
     fn row_gram_leverage_into(
@@ -3636,6 +3711,9 @@ impl Kalman {
                 if let Some(n) = self.wn.get_mut(j) {
                     *n *= lam;
                 }
+                if let Some(n) = self.wr.get_mut(j) {
+                    *n *= lam;
+                }
                 continue;
             };
             let sigma2 = self.noise[j];
@@ -3740,6 +3818,11 @@ impl Kalman {
                 // instant, as the drift reads one step of the clock.
                 let new_instant = !(self.same_instant[pi] && *n > 0.0);
                 *n = lam * *n + f64::from(u8::from(new_instant));
+            }
+            if let Some(n) = self.wr.get_mut(j) {
+                // Every row counts in the rows' count, the mean row weight
+                // a readout of a row of no given weight reads.
+                *n = lam * *n + 1.0;
             }
         }
         // Every target that updated read the same `P z` and the same noise,

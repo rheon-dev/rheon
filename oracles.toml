@@ -8680,8 +8680,8 @@ p95 = 0.021169
 [case."robust_se_types.robust_se_members_oracle.hc2_rel_gap"]
 ideal = 0.0
 n = 50
-worst = 0.0109594
-p95 = 0.0101383
+worst = 0.0131545
+p95 = 0.0118416
 
 [case."second_opinion_glm_canonical.canonical_links.base_prediction_drift"]
 ideal = 0.0
@@ -12093,3 +12093,19 @@ reason = "the worst seed alone moved: at 1,000 rows seed 13 reads 0.0387 where i
 key = "convergence.sgd_quantile.break_level_at_12.p95"
 version = "2.1.0"
 reason = "a p95 of 50 seeds of a sign step's wander about the decayed fit, 2,400 rows past the break at a settled rate of 2 / 290: its sampling error is 9% of it (bootstrap of the seeds' values). The seeds' mean moved +2.0% with a paired standard error of 3.2%, the geometric mean ratio is 0.998, 26 of 50 seeds read higher, and the worst seed (14 on both) +6.5%. On 50 other streams of the same design the same p95 moved -12% (0.0408 to 0.0358) and the mean -3.5%. The first rows of each path differ, and two sign-step paths stay a fraction of a step apart for good, so each seed's value is redrawn within the same distribution"
+
+[[raised]]
+key = "robust_se_types.robust_se_members_oracle.hc2_rel_gap.worst"
+from = 0.0109594
+to = 0.0131545
+date = 2026-12-05
+reason = "the robust sandwich's bread folds every row the fit learns, the first rows before any solve among them, and the hc2 meat, which folds no row without an error inflation, is read over its share of the squared weight: the rows before the first solve are imputed at the meat's mean where statsmodels' HC2 reads their own e^2/(1-h). The hc0 member's gap to HC3 fell from 0.029 to 0.026 on the same run (darwin-arm64), and under decay the change takes se_coef_hc0^2 from 39x the coefficients' variance just after readiness to 0.96-1.10"
+changelog = "The robust standard errors' bread folds every row the fit learns"
+
+[[raised]]
+key = "robust_se_types.robust_se_members_oracle.hc2_rel_gap.p95"
+from = 0.0101383
+to = 0.0118416
+date = 2026-12-05
+reason = "as the worst case's raise on the same date: the hc2 meat is read over its share of the squared weight beside a bread of every learned row"
+changelog = "The robust standard errors' bread folds every row the fit learns"
