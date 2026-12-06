@@ -217,7 +217,9 @@ def expectile(
         β    = (G + ridge (W / S) D)⁻¹ c
 
     ``G`` and ``c`` are per target, since each target's rows fall on their
-    own sides; ``D`` is the slopes' diagonal, the intercept unpenalized.
+    own sides; ``D`` is diagonal, 0 on the intercept and each feature's
+    spread about its mean on its slope (its mean square without an
+    intercept), read at the sides' weights the sums hold.
     Under a window, and at the refit, ``β`` is instead the exact minimiser
     of ``Σ v a(r) r² + ridge V |slopes|²`` over the rows held, ``v`` their
     weights and ``V`` their sum:

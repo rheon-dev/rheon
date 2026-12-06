@@ -1,7 +1,7 @@
 //! Shrinkage of a covariance matrix toward a target (docs/PLAN.md task 511):
 //! the intensity of Ledoit and Wolf (2004), the oracle-approximating
-//! intensity of Chen, Wiesel, Eldar and Hero (2010) in scikit-learn's form,
-//! and a given one, for `ew_cov`'s second moments and `ew_class`'s class
+//! intensity of Chen, Wiesel, Eldar and Hero (2010) in the paper's form (its
+//! Eq. 23, not scikit-learn's), and a given one, for `ew_cov`'s second moments and `ew_class`'s class
 //! covariances.
 //!
 //! The shrunk matrix is
@@ -49,8 +49,8 @@ use crate::ewcov::row_at;
 pub enum Shrinkage {
     /// Ledoit and Wolf's intensity, toward `μ I`.
     LedoitWolf,
-    /// The oracle-approximating intensity, in scikit-learn's form, toward
-    /// `μ I`.
+    /// The oracle-approximating intensity, the paper's Eq. 23 (not
+    /// scikit-learn's form), toward `μ I`.
     Oas,
     /// A given intensity, in `[0, 1]`, toward `μ I`, or toward `target`: a
     /// symmetric positive semidefinite matrix given as its lower triangle's

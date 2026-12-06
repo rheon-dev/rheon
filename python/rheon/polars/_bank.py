@@ -2863,8 +2863,7 @@ class ModelBank:
             ``rank_every_rows`` throttles per-row output. Any measure is null
             while MI bin edges are still warming up, while the target is below
             ``min_weight`` or ``settled_frac`` is below ``min_settled_frac``,
-            when a column is constant in the window, or for ``mi_mm`` under any
-            non-unit positive weight.
+            or when a column is constant in the window.
 
         .. rubric:: Raises
 
@@ -3761,7 +3760,11 @@ class ModelBank:
                not show
            * - ``few_values``
              - info
-             - 10 distinct values or fewer over 100 usable rows or more
+             - 10 distinct values or fewer, and the set of them complete:
+               the distinct values over the usable rows, which bounds Good
+               and Turing's estimate of the chance the next row brings a
+               value not yet seen, is 0.05 or less (a flag's two values over
+               40 rows, ten over 200)
            * - ``random_walk``
              - warning
              - the column persists (its lag-1 slope is told from 0 at

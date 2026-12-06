@@ -389,7 +389,9 @@ def hmm(
     trusted at ``prior_rows`` rows for as long as the model runs, so given
     covariances of the wrong shape cost a returning state its first rows.
 
-    Under ``"full"`` with 13 features or more, each state keeps the
+    Under ``"full"`` with 13 features or more, unless ``covariance_prior``
+    or ``covariance_weight`` is given (with the covariances learned) or
+    ``params`` leaves out ``"m"`` or ``"c"``, each state keeps the
     Cholesky factor of ``Sigma_l`` in place of its co-moments, as
     ``s * L L'`` with the scalar ``s`` kept between 1/4 and 1, and the row
     moves the factor by plane rotations, in time ``d^2``, where the

@@ -32,6 +32,35 @@ functions or window operators, outside the `Moves:` grammar.
 
 ## [Unreleased]
 
+### Tests and documents
+
+- **Formulas and statements the code contradicted, corrected** (task 658).
+  `ew_cov`'s `"oas"` is the paper's Eq. 23, not scikit-learn's form, so
+  scikit-learn's `OAS` gives another number (the docstring's formula has its
+  `2/p` terms back); `pca`'s pooled fourth moment is `1 + kappa`, not
+  `kappa`; `glm`'s update solves with the penalty's diagonal `D`
+  (`R s_i` on the slopes, and the intercept held by `R` in the exact step
+  under the inverse and power links), not `R I`; `expectile`'s `D` names
+  each feature's spread; `kalman`'s noise is the EW mean of each row's
+  squared innovation over its own variance, so `error_inflation` counts the
+  estimation error once (the docstring and MODELS.md kept the residual
+  variance); a bounded `ewridge` is gated by the unbounded fit's
+  `max_error_inflation` with `min_weight` 0 (MODELS.md said the gate was
+  off); `dependence`'s `mi_mm` reads Kish's size under weights and decay and
+  is not refused beside a decay, nor null at weights other than 1;
+  `check()`'s `few_values` holds at most one distinct value per 20 rows, not
+  100 rows; the starts of `garch`, `dcc` and `sarima` spend a level of 0.001
+  over their tries (`0.001 / (j (j + 1))`, 15.2 at the first try for two
+  restrictions), not 0.999's 13.8 at every try; `dcc` names a try short of
+  its optimum `below_warm_rows` and a margin's `not_converged`; `hmm`'s
+  factor form is off under a covariance prior or a `params` without `m`
+  and `c`; MODELS.md's `quantile` warm-up (the variance rule), `bocpd`'s
+  warm-up (Kish's size reaching 9) and cap (the runs of least mass dropped,
+  the stream going on), and `half_space_trees`' cap (256 KiB); OUTPUTS.md's
+  `bocpd` warm-up and `hoeffding_tree_classifier`'s null condition (it has
+  no class covariance); the 2.1.0 ADWIN entry's `range` default and OAS
+  form; `audit`'s note on a data NaN with `NULL`'s payload. No output moves.
+
 ## [2.1.0] — 2026-12-02
 
 ### Changed
@@ -1402,8 +1431,8 @@ functions or window operators, outside the `Moves:` grammar.
   `smooth_lag`).
 - **Shrinkage covariance on `ew_cov`, and as `ew_class`'s shrinkage** (task
   511): `shrinkage="ledoit_wolf"` (Ledoit and Wolf 2004, §3.3), `"oas"`
-  (Chen, Wiesel, Eldar and Hero 2010, Eq. 23, in scikit-learn's form, which
-  drops the `2/p` terms) or a fixed intensity in `[0, 1]`, toward `μ I`
+  (Chen, Wiesel, Eldar and Hero 2010, Eq. 23 as the paper gives it;
+  scikit-learn's `OAS` drops its `2/p` terms) or a fixed intensity in `[0, 1]`, toward `μ I`
   (`μ = tr C / p`) or, for a fixed intensity, toward a symmetric positive
   semidefinite `shrinkage_target`. Every second moment `ew_cov` reports --
   `var`, `std`, `cov`, `corr`, `partial_corr`, `mahal`, the components --
@@ -1918,8 +1947,8 @@ functions or window operators, outside the `Moves:` grammar.
   seeded SplitMix64 by Floyd's algorithm so a stream draws the same in any
   chunks, flagging where the exact two-sided p-value is at most `alpha` and
   `D > 0.1`. Their settings go in `drift_options` by river's names and
-  defaults. ADWIN gains `max_width` (default 1,000,000), so its window is
-  bounded, and ADWIN and KSWIN take `restart = false`, the papers' form
+  defaults, but for ADWIN's `range`, which is `"window"` by default. ADWIN
+  gains `max_width` (default 1,000,000), so its window is bounded, and ADWIN and KSWIN take `restart = false`, the papers' form
   that keeps what a flag left; their state is checked at the call against
   `max_state_bytes` (256 KB a group, every slot together): ADWIN's
   `104 · levels + 104` bytes at `max_buckets = 5` (1,976 at a million

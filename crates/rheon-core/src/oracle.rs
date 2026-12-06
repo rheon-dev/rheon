@@ -935,18 +935,6 @@ pub(crate) fn assert_within(got: f64, want: f64, bound: f64, what: impl std::fmt
     );
 }
 
-/// The break-detection distance from its inputs to a thousand bits, which
-/// no f64 form can check where the terms of its variance cancel.
-///
-/// `A = G⁻¹` for each fit's Gram, the variance
-/// `V = A_f H_ff A_f + A_s H_ss A_s − A_f H_fs A_s − A_s H_fs' A_f` (formed
-/// on and below the diagonal, from the lower triangle of each `G` as the
-/// factorization reads it, and mirrored), and `δ' V⁻¹ δ`, by Gauss-Jordan
-/// on [`dashu_float`]'s floats of 1,024 bits: every input is a dyadic
-/// rational, so the only roundings are 2⁻¹⁰²⁴ relative, which the largest
-/// condition numbers a Gram reaches (about 1e16, squared in `V`) leave
-/// 270 digits to spare. It shares no arithmetic with the code it checks:
-/// no Cholesky, no register block, no faer.
 /// A Hawkes process's least-squares system written from its definition, as
 /// double sums over pairs of events with each integral in closed form:
 /// `O(n²)`, sharing no recursion with `hawkes.rs`, which reads `G` from its
@@ -1043,6 +1031,18 @@ pub(crate) fn hawkes_system(
     (g, b)
 }
 
+/// The break-detection distance from its inputs to a thousand bits, which
+/// no f64 form can check where the terms of its variance cancel.
+///
+/// `A = G⁻¹` for each fit's Gram, the variance
+/// `V = A_f H_ff A_f + A_s H_ss A_s − A_f H_fs A_s − A_s H_fs' A_f` (formed
+/// on and below the diagonal, from the lower triangle of each `G` as the
+/// factorization reads it, and mirrored), and `δ' V⁻¹ δ`, by Gauss-Jordan
+/// on [`dashu_float`]'s floats of 1,024 bits: every input is a dyadic
+/// rational, so the only roundings are 2⁻¹⁰²⁴ relative, which the largest
+/// condition numbers a Gram reaches (about 1e16, squared in `V`) leave
+/// 270 digits to spare. It shares no arithmetic with the code it checks:
+/// no Cholesky, no register block, no faer.
 pub(crate) mod exact {
     use dashu_float::FBig;
 

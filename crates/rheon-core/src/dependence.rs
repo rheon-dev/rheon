@@ -129,7 +129,8 @@ pub fn default_bin_warm_rows(b_x: usize, b_y: usize) -> usize {
 pub enum DependenceMeasure {
     /// Plug-in binned mutual information in nats.
     Mi,
-    /// Miller-Madow bias-corrected binned mutual information in nats (unit weights, no decay).
+    /// Miller-Madow bias-corrected binned mutual information in nats, its
+    /// term over Kish's size of the weights (decayed, or inside the window).
     MiMm,
     /// Windowed Spearman rank correlation.
     Spearman,

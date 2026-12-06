@@ -786,7 +786,7 @@ to code 4.
 
 | code | severity | fires when |
 |---|---|---|
-| `few_values` | info | from an audit: a column takes 10 distinct values or fewer over 100 usable rows or more |
+| `few_values` | info | from an audit: a column takes 10 distinct values or fewer, at most one for every 20 usable rows (a flag's two values over 40 rows, ten over 200), so the chance the next row brings a value not yet seen is small |
 
 It is `info`, because a flag that is truly 0 or 1 is fine as a
 number: one indicator is its own one-hot encoding. The distinct count is

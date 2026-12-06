@@ -99,7 +99,9 @@ def sarima(
         longer for a better start. A factor pair (``phi_p`` with
         ``theta_q``, ``Phi_P`` with ``Theta_Q``) must also pass a
         likelihood-ratio test against the fit with the pair removed, at
-        χ²₂'s 0.999 point: a pair that cancels, such as white noise under
+        χ²₂'s point for the try's share of a level of 0.001 spent over the
+        start's tries, ``0.001 / (j (j + 1))`` at try ``j`` (15.2 at the
+        first try, 23.2 at the tenth): a pair that cancels, such as white noise under
         ``order=(1, 0, 1)``, otherwise passes the standard errors wherever
         its fit lands near the unit circle.
     ``spacing``
