@@ -634,6 +634,7 @@ fn dist_withheld_name(m: &DistFit, j: usize) -> Option<&'static str> {
         DistWithheld::NotConverged => "not_converged",
         DistWithheld::ShapeUnidentified => "shape_unidentified",
         DistWithheld::Infinite => "infinite",
+        DistWithheld::LevelNotConverged => "level_not_converged",
     })
 }
 

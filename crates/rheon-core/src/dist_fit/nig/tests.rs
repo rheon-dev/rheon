@@ -227,9 +227,15 @@ fn a_shared_levels_solve_is_each_routes_own() {
     for a in [0.01, 0.05, 0.5, 0.7] {
         let mut l = Levels::of(&th);
         let (q, es) = (l.ppf(a), l.lower_es(a));
-        let tq = ppf_tau(a, &g);
+        let solved = ppf_tau(a, &g).unwrap();
+        let tq = solved.tau;
         let want_q = th[0] + libm::exp(th[1]) * libm::sinh(tq);
-        let want_es = th[0] + libm::exp(th[1]) * g.integral(g.lo(tq), tq, libm::sinh) / a;
+        let want_es = if solved.far {
+            let (ln_p, _, mean) = g.far(tq, true, true).unwrap();
+            th[0] + libm::exp(th[1]) * mean * libm::exp(ln_p - libm::log(a))
+        } else {
+            th[0] + libm::exp(th[1]) * g.integral(g.lo(tq), tq, libm::sinh) / a
+        };
         assert_eq!(
             (q.to_bits(), es.to_bits()),
             (want_q.to_bits(), want_es.to_bits())
@@ -237,5 +243,227 @@ fn a_shared_levels_solve_is_each_routes_own() {
         let mut l = Levels::of(&th);
         assert_eq!(l.lower_es(a).to_bits(), want_es.to_bits());
         assert_eq!(l.ppf(a).to_bits(), want_q.to_bits());
+    }
+}
+
+/// The information in the fit's coordinates is the mean outer product of
+/// its scores, so positive semi-definite: no direction may read a negative
+/// curvature, or the trusted-share statistic `ḡᵀ I⁻¹ ḡ` can read below 0
+/// and certify a fit as converged. Formed as `Jᵀ I(θ) J` after the
+/// quadrature, scipy's `I(θ)` near the normal (`ζ` past 2,500, `|τ₀|` past
+/// 2.6, inside the fit's box) is all but singular, and the product's
+/// rounding left an eigenvalue of `−2.6·10⁻¹²` of the largest (the
+/// eigensolver is faer's, `crate::oracle`).
+#[test]
+fn the_information_has_no_negative_direction() {
+    use super::super::fit4::Family4;
+    for lz in [
+        NigFree::LO,
+        0.0,
+        4.0,
+        7.828789316179756,
+        8.51956484407797,
+        NigFree::HI,
+    ] {
+        for t0 in [
+            -10.0,
+            -4.0,
+            -3.0,
+            -2.0,
+            0.0,
+            1.0,
+            2.6666666666666667,
+            3.0,
+            4.0,
+            10.0,
+        ] {
+            for (c, ls) in [(0.0, 0.0), (3.0, -2.0), (-1.0, 3.0)] {
+                let phi = [c, ls, t0, lz];
+                for info in [NigFree::info(&phi), NigAtLoc::info(&phi)]
+                    .into_iter()
+                    .flatten()
+                {
+                    let full = super::super::fit4::full(&info);
+                    let flat: Vec<f64> = full.iter().flatten().copied().collect();
+                    let (ev, _) = crate::oracle::sym_eigen(&flat);
+                    let top = ev.iter().fold(0.0f64, |m, v| m.max(v.abs()));
+                    let low = ev.iter().fold(f64::INFINITY, |m, v| m.min(*v));
+                    assert!(
+                        low >= -64.0 * f64::EPSILON * top,
+                        "φ {phi:?}: {low:e} of {top:e}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// The upper tail is the lower tail of the reflected shape, `f(x; a, b) =
+/// f(−x; a, −b)`: the quantile at `1 − 2⁻ᵏ` (exact in floats, as its
+/// complement is) is minus the reflection's at `2⁻ᵏ`, from the median to
+/// past `10⁻³⁰⁰`, read outright on the upper side as on the lower.
+#[test]
+fn the_upper_tail_is_the_reflected_lower_tail() {
+    for (a, b) in [(1.5, 0.5), (8.0, 2.0), (0.05, 0.02), (3.0, -2.5)] {
+        let (up, down) = (theta_of(a, b, 0.0, 1.0), theta_of(a, -b, 0.0, 1.0));
+        for k in [2, 10, 30, 50] {
+            let p = libm::ldexp(1.0, -k);
+            let (hi, lo) = (ppf(1.0 - p, &up), ppf(p, &down));
+            // Each within the solve's tolerance, `10⁻¹⁴ max(1, |τ|)` in `τ`.
+            let (th, tl) = (libm::asinh(hi), libm::asinh(lo));
+            assert!(
+                (th + tl).abs() <= 2e-14 * th.abs().max(1.0),
+                "({a}, {b}) 2^-{k}: {hi} {lo}"
+            );
+        }
+        // Below 2⁻⁵³ the complement is not a double; the reflection alone.
+        for p in [1e-20, 1e-150, 1e-300] {
+            let (hi, lo) = (ppf(p, &up), ppf(p, &down));
+            assert!(
+                hi.is_finite() && lo.is_finite() && hi < 0.0 && lo < 0.0,
+                "({a}, {b}) {p}: {hi} {lo}"
+            );
+        }
+    }
+}
+
+/// 30-digit mpmath (tanh-sinh quadrature of the density in `τ = asinh x`
+/// on intervals graded by the tail's rate at the end, Newton on `ln F`,
+/// each quantile's tail back to `p` within `10⁻²⁷`) at moderate levels of
+/// strongly skewed shapes, `(ln ζ, τ₀, p, q)` (loc 0, scale 1; scipy's `(a,
+/// b)` are `(7.823648299202107, 7.210810618110253)` and `(4.8612174527537,
+/// 4.480431262335011)`): the carried solve, whose strips' quadrature
+/// leaves it 2.1·10⁻¹⁴ from mpmath in `τ` at worst here, a little past the
+/// solve's own tolerance `10⁻¹⁴ max(1, |τ|)`: the levels moderate enough
+/// that the carried tail keeps its digits are read as they were.
+const MPMATH_MODERATE: [(f64, f64, f64, f64); 3] = [
+    (
+        1.110344827586208,
+        1.5999999999999996,
+        0.05,
+        0.6550239384196614,
+    ),
+    (
+        1.110344827586208,
+        1.5999999999999996,
+        0.01,
+        0.30626043986683825,
+    ),
+    (
+        0.63448275862069,
+        1.5999999999999996,
+        0.05,
+        0.390931254292878,
+    ),
+];
+
+#[test]
+fn a_moderate_level_is_mpmaths() {
+    for (lz, t0, p, want) in MPMATH_MODERATE {
+        let th = [0.0, 0.0, libm::exp(lz) * libm::sinh(t0), lz];
+        let (got, w) = (libm::asinh(ppf(p, &th)), libm::asinh(want));
+        assert!(
+            (got - w).abs() <= 3e-14 * w.abs().max(1.0),
+            "({lz}, {t0}) {p}: {got} vs {w}"
+        );
+    }
+}
+
+/// 30-digit mpmath, as [`MPMATH_MODERATE`], `(a, b, p, q, ES)` at loc 0 and
+/// scale 1, from `10⁻⁶` to `10⁻²⁰`: the tail carried from the median held
+/// a few `10⁻¹⁶` of rounding, and below `10⁻⁹` quantiles repeated,
+/// reversed or ran to `−3·10¹⁷³`, the shortfall above them (at `(1.5, 0.5)`
+/// and `10⁻⁹`, `q = −19.29` against `−8.672`, `ES = −3.9·10⁻⁹`); from
+/// `10⁻⁶` the carried strips were `10⁻¹¹` off. Read outright, the quantile
+/// is within `1.3·10⁻¹⁵` and the shortfall `2.8·10⁻¹⁴` of mpmath here.
+const MPMATH_DEEP: [(f64, f64, f64, f64, f64); 42] = [
+    (1.5, 0.5, 1e-6, -5.516323363269407, -5.967390756734311),
+    (1.5, 0.5, 1e-9, -8.672090705368547, -9.137316280492227),
+    (1.5, 0.5, 1e-12, -11.907693085278982, -12.380920004709935),
+    (1.5, 0.5, 1e-15, -15.190274308891167, -15.668577020425728),
+    (1.5, 0.5, 1e-17, -17.396356342909915, -17.87711277745921),
+    (1.5, 0.5, 1e-20, -20.72468715667316, -21.208249254352737),
+    (2.0, 0.0, 1e-6, -5.8222011169568315, -6.276506402624586),
+    (2.0, 0.0, 1e-9, -8.995706418350638, -9.462620003131931),
+    (2.0, 0.0, 1e-12, -12.241048571649765, -12.715295469696557),
+    (2.0, 0.0, 1e-15, -15.529719904663692, -16.00870104572791),
+    (2.0, 0.0, 1e-17, -17.73872330190161, -18.22001674806043),
+    (2.0, 0.0, 1e-20, -21.070377174168442, -21.55433396875147),
+    (8.0, 2.0, 1e-6, -1.621148047579412, -1.724796478931013),
+    (8.0, 2.0, 1e-9, -2.327246402682598, -2.42770227172123),
+    (8.0, 2.0, 1e-12, -3.017805541530789, -3.117138246602145),
+    (8.0, 2.0, 1e-15, -3.702651496867301, -3.8015396229844804),
+    (8.0, 2.0, 1e-17, -4.157839982307175, -4.256593624562194),
+    (8.0, 2.0, 1e-20, -4.839739073105297, -4.938407802471759),
+    (0.8, -0.6, 1e-6, -45.31345103101011, -49.69862678298935),
+    (0.8, -0.6, 1e-9, -76.2136020020258, -80.80797832768086),
+    (0.8, -0.6, 1e-12, -108.24330180883616, -112.94276234998306),
+    (0.8, -0.6, 1e-15, -140.87596472650247, -145.6380058121101),
+    (0.8, -0.6, 1e-17, -162.84690673917666, -167.63816489413287),
+    (0.8, -0.6, 1e-20, -196.03007028169478, -200.85395512250133),
+    (20.0, 3.0, 1e-6, -0.9709681760419245, -1.0253439597533514),
+    (20.0, 3.0, 1e-9, -1.3331227918758057, -1.3828895472083023),
+    (20.0, 3.0, 1e-12, -1.6705938214960185, -1.718117072499123),
+    (20.0, 3.0, 1e-15, -1.9953776589354502, -2.041628562788735),
+    (20.0, 3.0, 1e-17, -2.207570539196535, -2.2532565267846723),
+    (20.0, 3.0, 1e-20, -2.5215521786597748, -2.566639799953706),
+    (0.05, 0.02, 1e-6, -100.97056921534575, -113.07912193662438),
+    (0.05, 0.02, 1e-9, -187.10909435262732, -200.0558563916153),
+    (0.05, 0.02, 1e-12, -277.62289580053726, -290.95218474428646),
+    (0.05, 0.02, 1e-15, -370.2892575113225, -383.83425925601784),
+    (0.05, 0.02, 1e-17, -432.80385781527707, -446.44652312412506),
+    (0.05, 0.02, 1e-20, -527.3279787373107, -541.0774390083975),
+    (3.0, -2.5, 1e-6, -21.96789261585871, -23.763484068046573),
+    (3.0, -2.5, 1e-9, -34.547543541345576, -36.40494796465726),
+    (3.0, -2.5, 1e-12, -47.470772697548036, -49.36184917367016),
+    (3.0, -2.5, 1e-15, -60.59051509589219, -62.502614556879884),
+    (3.0, -2.5, 1e-17, -69.4101192082694, -71.33230365842068),
+    (3.0, -2.5, 1e-20, -82.71833142714908, -84.65199251469325),
+];
+
+#[test]
+fn deep_quantiles_and_shortfalls_are_mpmaths() {
+    for (a, b, p, q, es) in MPMATH_DEEP {
+        let mut l = Levels::of(&theta_of(a, b, 0.0, 1.0));
+        let (gq, ges) = (l.ppf(p), l.lower_es(p));
+        assert!(
+            (gq - q).abs() <= 4e-15 * q.abs(),
+            "({a}, {b}) {p}: q {gq} vs {q}"
+        );
+        assert!(
+            (ges - es).abs() <= 6e-14 * es.abs(),
+            "({a}, {b}) {p}: es {ges} vs {es}"
+        );
+        assert!(ges < gq, "({a}, {b}) {p}");
+    }
+}
+
+/// Deeper levels, 40-digit mpmath (the same integrand, its logarithm taken
+/// out at the quantile, on intervals graded to `0.01` of the tail's rate,
+/// both tanh-sinh and Gauss–Legendre, each tail back to `p` within
+/// `2·10⁻³⁸`), `(a, b, p, q, ES)`: a tail below the smallest double read in
+/// logs. The old solve ran each of these to `−10¹⁷⁰` or beyond.
+const MPMATH_FAR: [(f64, f64, f64, f64, f64); 4] = [
+    (1.5, 0.5, 1e-30, -31.924135064422646, -32.41310871522851),
+    (1.5, 0.5, 1e-300, -341.0144181210341, -341.51332513788935),
+    (0.05, 0.02, 1e-150, -4756.744982493777, -4770.9669422088955),
+    (3.0, -2.5, 1e-300, -1363.854098279377, -1365.849724328742),
+];
+
+#[test]
+fn far_quantiles_and_shortfalls_are_mpmaths() {
+    for (a, b, p, q, es) in MPMATH_FAR {
+        let mut l = Levels::of(&theta_of(a, b, 0.0, 1.0));
+        let (gq, ges) = (l.ppf(p), l.lower_es(p));
+        assert!(
+            (gq - q).abs() <= 4e-15 * q.abs(),
+            "({a}, {b}) {p}: q {gq} vs {q}"
+        );
+        // 2.3·10⁻¹³ the most, at (3, −2.5) and 10⁻³⁰⁰.
+        assert!(
+            (ges - es).abs() <= 4e-13 * es.abs(),
+            "({a}, {b}) {p}: es {ges} vs {es}"
+        );
+        assert!(ges < gq, "({a}, {b}) {p}");
     }
 }

@@ -118,7 +118,9 @@ MEANING: dict[str, str] = {
         "and `infinite` where the fit reports but a value of it is past the float range "
         "(the t's shortfall at `df_<t>` 1, where its tail has no mean; a quantile at a level so "
         "near 0 or 1 that it overflows; a log score so far out on a thin tail that it is below "
-        "the most negative double), which nulls that value alone"
+        "the most negative double), which nulls that value alone; "
+        'and under `family="nig"`, `level_not_converged` where a quantile level\'s solve did not '
+        "meet its tolerance, which nulls that level's quantile and shortfall alone"
     ),
     "smoothed_coef": (
         "on the row that completes `smooth_lag` observations of a target after an earlier one, "

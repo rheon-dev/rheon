@@ -227,7 +227,7 @@ def test_a_zero_weight_row_names_infinite_and_learns_nothing():
 def test_every_family_names_only_its_own_reasons():
     """A target's reason is a ``Categorical``, as every reason column is: one
     dtype whatever names a family's list holds. Each family names only
-    reasons of its own list: the normal's four, the others' six, ``infinite``
+    reasons of its own list: the normal's four, the others' seven, ``infinite``
     among them."""
     df = pl.DataFrame({"y": _t(200, 8, 5.0)})
     shared = {"no_weight", "min_weight", "degenerate_variance", "infinite"}
@@ -235,6 +235,10 @@ def test_every_family_names_only_its_own_reasons():
         out = rp.ModelBank([_spec(family)]).fit_predict(df)
         reasons = out["m"].struct.field("withheld_reason_y")
         assert reasons.dtype == pl.Categorical, family
-        allowed = shared if family == "normal" else shared | {"not_converged", "shape_unidentified"}
+        allowed = (
+            shared
+            if family == "normal"
+            else shared | {"not_converged", "shape_unidentified", "level_not_converged"}
+        )
         seen = set(reasons.drop_nulls().cast(pl.String).to_list())
         assert seen <= allowed, (family, seen)

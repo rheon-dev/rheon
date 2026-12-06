@@ -247,6 +247,12 @@ pub enum DistWithheld {
     /// was due, a defect a debug build stops on) is named the same way, so
     /// no empty slot is ever without a reason.
     Infinite,
+    /// The fit reports, but the solve for a quantile level (and the
+    /// shortfall at it) did not meet its tolerance within its steps: that
+    /// level's values are not a number, every other value reports. Only the
+    /// normal inverse Gaussian, whose quantile has no closed form, solves
+    /// for one. It is read with the row's report, as `Infinite` is.
+    LevelNotConverged,
 }
 
 impl DistWithheld {
@@ -259,6 +265,7 @@ impl DistWithheld {
             DistWithheld::NotConverged => "not_converged",
             DistWithheld::ShapeUnidentified => "shape_unidentified",
             DistWithheld::Infinite => "infinite",
+            DistWithheld::LevelNotConverged => "level_not_converged",
         }
     }
 }
@@ -693,10 +700,18 @@ impl DistFit {
                 .flatten()
                 .is_some_and(crate::model::usable);
             let computed = match withheld {
-                None if usable => per,
-                None => per - 2,
+                None | Some(DistWithheld::LevelNotConverged) if usable => per,
+                None | Some(DistWithheld::LevelNotConverged) => per - 2,
                 Some(DistWithheld::ShapeUnidentified) => 2,
                 Some(_) => 0,
+            };
+            // A level whose solve did not converge is not a number by
+            // design: its slots, the levels', are left out of the check.
+            let levels = if withheld == Some(DistWithheld::LevelNotConverged) {
+                let first = 2 + self.cfg.shape_slots();
+                first..first + self.cfg.quantiles.len() + self.cfg.es_levels.len()
+            } else {
+                0..0
             };
             // A report is a number or nothing: a value past the float range
             // (a shortfall of a tail with no mean, `df ≤ 1`; a quantile of a
@@ -713,7 +728,7 @@ impl DistFit {
                 if v.is_infinite() {
                     *v = f64::NAN;
                     infinite = true;
-                } else if k < computed && v.is_nan() {
+                } else if k < computed && v.is_nan() && !levels.contains(&k) {
                     not_a_number = true;
                 }
             }
@@ -794,6 +809,7 @@ impl DistFit {
             return None;
         }
         if let Some(th) = self.nig_natural(j) {
+            let mut unsolved = false;
             if !(qs.is_empty() && es.is_empty()) {
                 let mut levels = nig::Levels::of(&th);
                 for (s, &p) in qs.iter_mut().zip(&self.cfg.quantiles) {
@@ -802,6 +818,7 @@ impl DistFit {
                 for (s, &a) in es.iter_mut().zip(&self.cfg.es_levels) {
                     *s = levels.lower_es(a);
                 }
+                unsolved = levels.withheld();
             }
             slots[2] = libm::hypot(libm::exp(th[3]), th[2]);
             slots[3] = th[2];
@@ -809,7 +826,7 @@ impl DistFit {
                 slots[per - 2] = nig::cdf(v, &th);
                 slots[per - 1] = nig::log_density(v, &th);
             }
-            return None;
+            return unsolved.then_some(DistWithheld::LevelNotConverged);
         }
         if let Some((_, _, nu)) = self.ged.get(j).and_then(GedFit::params) {
             for (s, &p) in qs.iter_mut().zip(&self.cfg.quantiles) {

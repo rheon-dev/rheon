@@ -232,3 +232,50 @@ def test_a_normal_stream_reports_the_normals_fit_and_never_runs_along_the_ridge(
             ll_normal = float(np.sum(stats.norm.logpdf(y[:n], np.mean(y[:n]), np.std(y[:n]))))
             ll_fit = float(np.sum(stats.norminvgauss.logpdf(y[:n], *_args(last))))
             assert ll_fit > ll_normal - 10.0, (seed, n, ll_fit, ll_normal)
+
+
+def test_deep_levels_are_scipys_ordered_and_shortfalls_below_them() -> None:
+    """Quantiles at levels from 1e-17 to 1e-6 and shortfalls from 1e-12 to
+    1e-6 on fits of 1,500 rows of five shapes, two seeds each. Carried from
+    the median, the tail held a few 1e-16 of rounding, and below 1e-9 the
+    quantiles repeated, reversed or ran to -3e173, with each shortfall
+    above its quantile and no reason given. Each reported quantile is now
+    ``scipy.stats.norminvgauss.ppf`` at the fit, within scipy's own
+    precision there (its ``ppf`` is a root search on a quadrature, measured
+    within 3e-8 of 30-digit mpmath at these shapes and 1e-5 at a = 0.8,
+    b = -0.6), the levels increase, and each shortfall lies below its
+    quantile."""
+    levels = [1e-17, 1e-14, 1e-12, 1e-9, 1e-6]
+    es_levels = [1e-12, 1e-9, 1e-6]
+    reported = 0
+    for a, b in [(2.0, 0.0), (3.0, 0.5), (5.0, -1.0), (8.0, 2.0), (1.0, 0.3)]:
+        for seed in range(2):
+            rng = np.random.default_rng(seed)
+            y = stats.norminvgauss.rvs(a, b, size=1500, random_state=rng)
+            spec = rp.spec.dist_fit(
+                "m",
+                targets=["y"],
+                family="nig",
+                quantiles=levels,
+                es_levels=es_levels,
+                half_life=float("inf"),
+            )
+            last = (
+                rp.ModelBank([spec])
+                .fit_predict(pl.DataFrame({"y": y}))
+                .unnest("m")
+                .row(-1, named=True)
+            )
+            if last["withheld_reason_y"] is not None:
+                continue
+            reported += 1
+            fa, fb, loc, scale = _args(last)
+            q = [last[k] for k in last if k.startswith("q")]
+            es = [last[k] for k in last if k.startswith("es")]
+            assert all(lo < hi for lo, hi in zip(q, q[1:], strict=False)), q
+            for p, got in zip(levels, q, strict=True):
+                want = stats.norminvgauss.ppf(p, fa, fb, loc=loc, scale=scale)
+                assert got == pytest.approx(want, rel=2e-5), (a, b, seed, p)
+            for p, got in zip(es_levels, es, strict=True):
+                assert got < q[levels.index(p)], (a, b, seed, p)
+    assert reported >= 6, reported

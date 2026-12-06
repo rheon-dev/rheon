@@ -13,13 +13,14 @@ use rheon_core::{DistFit, DistFitCfg, DistWithheld, OnlineModel, State, StateErr
 /// by likelihood (the t, the skewed t, the GED, Johnson's SU, the normal
 /// inverse Gaussian), in the order of the codes the slot carries. A reason
 /// added later takes the next code, so each earlier one keeps its own.
-pub const DIST_WITHHELD: [&str; 6] = [
+pub const DIST_WITHHELD: [&str; 7] = [
     "no_weight",
     "min_weight",
     "degenerate_variance",
     "not_converged",
     "shape_unidentified",
     "infinite",
+    "level_not_converged",
 ];
 
 /// The normal's reasons: [`DIST_WITHHELD`]'s first three, which every
@@ -185,6 +186,7 @@ mod tests {
             DistWithheld::NotConverged,
             DistWithheld::ShapeUnidentified,
             DistWithheld::Infinite,
+            DistWithheld::LevelNotConverged,
         ];
         for (i, r) in all.into_iter().enumerate() {
             assert_eq!(code(&DIST_WITHHELD, Some(r)), i as f64);

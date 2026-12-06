@@ -34,6 +34,37 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **`dist_fit`'s normal inverse Gaussian quantiles and shortfalls in the
+  deep tail** (PLAN 644): a quantile is solved by Newton's method on the
+  log of its tail, and the tail was carried from the median by adding and
+  subtracting strips, so a tail of `10⁻⁹` held a few `10⁻¹⁶` of rounding:
+  below it quantiles repeated, reversed or ran to `−3·10¹⁷³`, each shortfall
+  sat above its quantile (at `a = 1.5`, `b = 0.5`, `10⁻⁹`: `q = −19.29`
+  against `−8.672`, `ES = −3.9·10⁻⁹`), and nothing was withheld; from
+  `10⁻⁶` the carried strips were `10⁻¹¹` off. Where the carried rounding
+  reaches the tail, the steps stop closing in, or the solve converges on a
+  tail whose rounding could move the root past its tolerance, the tail is
+  now integrated whole, in a variable in which its exponent is linear, in
+  logs: within `1.3·10⁻¹⁵` (quantile) and `2.8·10⁻¹⁴` (shortfall) of 30-digit
+  mpmath from `10⁻⁶` to `10⁻²⁰` on seven shapes, and `F(q)/p − 1` within
+  `1.6·10⁻¹³` at `10⁻³⁰⁰`; scipy's `norminvgauss.ppf` agrees to its own
+  precision. A level whose solve does not meet its tolerance is null, with
+  `withheld_reason_<t>` `level_not_converged`, a new reason. The levels a
+  carried tail holds to its tolerance (from `10⁻³` up on the shapes
+  checked, every level `0.01` to `0.99` over 630 shapes) are as they were;
+  so is the cost at those levels (97 µs a row at 0.05 and 0.95 against 96,
+  on arm64), and the deep levels cost less (199 µs a row for four levels
+  from `10⁻³` to `10⁻¹²` against 340). The information in the fit's
+  coordinates, `Jᵀ I(θ) J`, is formed from the scores' outer products node
+  by node where the product is not positive definite: toward the normal at
+  a large skew (`ζ` past about 2,500, `|asinh(b/ζ)|` past about 2.6) its
+  rounding left a direction of negative curvature (`−2.6·10⁻¹²` of the
+  largest eigenvalue), which the trusted-share statistic could read as
+  converged. Moves: `dist_fit.q*`, `dist_fit.es*` (`family="nig"`, at levels
+  whose carried tail could not be held to the solve's tolerance, toward
+  mpmath), `dist_fit.*` (`family="nig"`, on rows after a fit whose
+  information was not positive definite).
+
 - **The incomplete gamma function reads Temme's expansion where its series
   cannot converge** (PLAN 645): near `x = a` its series and continued
   fraction take about `9√a` terms, past their cap of 100,000 from `a`
