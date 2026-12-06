@@ -142,7 +142,7 @@ def _validate_knots(
 
 
 def _check_knot_spacing(knots: tuple[float, ...], who: str) -> None:
-    """Refuse knots whose span or a gap between neighbours is not a normal double.
+    """Refuse knots whose span or a gap between neighbors is not a normal double.
 
     The basis divides by the gaps (``1/gap`` is past the doubles below the
     least normal one) and reads ``x - k_0`` up to the span, which overflows
@@ -181,7 +181,7 @@ def _check_boundary_curvature(
             raise ValueError(
                 f"{who}: knots {list(knots)!r} are too close together or too far apart for "
                 "a natural spline: its constraint, the cubic basis's second derivative at "
-                f"the boundary knots, about 1/(gap * gap'), is {row!r}, and every value of it "
+                f"the boundary knots, is {row!r}, and every value of it "
                 "must be 0 or a normal double. Pass knots in the feature's own units, "
                 "rescaled if need be: gaps of more than about 1e-154, a span under about 1e154."
             )
@@ -525,7 +525,7 @@ def bspline(
         ``str`` nor ``None``.
     ``ValueError``
         ``knots`` has fewer than two values, holds a non-finite value, or is
-        not strictly increasing; their span, or a gap between neighbours, is
+        not strictly increasing; their span, or a gap between neighbors, is
         not a normal double; ``degree`` is outside 0 to 10; ``degree=0``
         with two knots and ``include_bias=False`` (which leaves no basis
         column); ``extrapolation`` is not one of ``"constant"``, ``"linear"`` or
@@ -666,7 +666,7 @@ def natural_spline(
         neither a ``str`` nor ``None``.
     ``ValueError``
         ``knots`` has fewer than two values, holds a non-finite value, or is
-        not strictly increasing; their span, or a gap between neighbours, is
+        not strictly increasing; their span, or a gap between neighbors, is
         not a normal double, or the second derivative at a boundary knot,
         which the natural spline is held to, is not one (knots under about
         ``1e-154`` apart or ``1e154`` across); or ``input`` or ``prefix`` is

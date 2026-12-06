@@ -630,6 +630,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [messages."crates/rheon-bank/src/output.rs"]
 
+[messages."crates/rheon-bank/src/spec.rs"]
+
 [messages."crates/rheon-core/src/ar.rs"]
 
 [messages."crates/rheon-core/src/bandit.rs"]
@@ -666,7 +668,6 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 [messages."crates/rheon-core/src/ewridge/evidence.rs"]
 
 [messages."crates/rheon-core/src/exact.rs"]
-"remedy" = 2
 
 [messages."crates/rheon-core/src/expectile.rs"]
 
@@ -934,6 +935,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 [vocabulary."crates/rheon-bank/src/input.rs#messages"]
 
 [vocabulary."crates/rheon-bank/src/output.rs#messages"]
+
+[vocabulary."crates/rheon-bank/src/spec.rs#messages"]
 
 [vocabulary."crates/rheon-core/src/ar.rs#messages"]
 

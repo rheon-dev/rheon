@@ -196,7 +196,7 @@ impl Expansion {
         if parts.len() > MAX_PARTS || parts.iter().any(|p| !p.is_finite() || *p == 0.0) {
             return Err(
                 "an exact sum holds a part that is zero, not finite, or past the most \
-                        parts one holds"
+                        parts one holds. Load a state file this library wrote, unaltered."
                     .into(),
             );
         }
@@ -210,10 +210,18 @@ impl Expansion {
         // 2026-12-05, IMP-12). Checked here, as each part is rounded off,
         // so the loop below is never reached by a sum that overflows.
         if !e.checked_canonicalize() {
-            return Err("an exact sum's parts add up past the largest double".into());
+            return Err(
+                "an exact sum's parts add up past the largest double. Load a state \
+                        file this library wrote, unaltered."
+                    .into(),
+            );
         }
         if e.parts != parts {
-            return Err("an exact sum's parts are not in the form this library writes".into());
+            return Err(
+                "an exact sum's parts are not in the form this library writes. Load \
+                        a state file this library wrote, unaltered."
+                    .into(),
+            );
         }
         Ok(e)
     }

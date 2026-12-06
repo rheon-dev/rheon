@@ -191,10 +191,10 @@ impl BocpdCfg {
             let product = tau2 * s2;
             if !product.is_normal() {
                 no.refuse(format!(
-                    "bocpd: obs_var ({s2:e}) times the prior variance of a regime's mean \
-                     ({tau2:e}, from {from}) is {product:e} for feature {i} (counting from 0), \
-                     which is not a normal double, and the predictive variance is formed from \
-                     it. Rescale the feature, or set covariance_prior nearer obs_var."
+                    "bocpd: obs_var ({s2:.2e}) times the prior variance of a regime's mean \
+                     ({tau2:.2e}, from {from}) is {product:.2e} for feature {i} (counting from \
+                     0), which is not a normal double, and the predictive variance is formed \
+                     from it. Scale the feature, or set covariance_prior nearer obs_var."
                 ));
                 break;
             }

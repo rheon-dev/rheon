@@ -369,8 +369,8 @@ pub fn lars_lasso_weighted(
     // past the doubles, and the path read back is of no weights at all.
     if let Some(j) = (0..k).find(|&j| live[j] && !(weights[j].is_normal() && weights[j] > 0.0)) {
         return Err(format!(
-            "penalty weight {:e} for column {j} must be finite and above 0, and no smaller than \
-             the least normal double, 2.2250738585072014e-308. Set every penalty weight to a \
+            "penalty weight {:.2e} for column {j} must be finite and above 0, and no smaller \
+             than the least normal double, about 2.23e-308. Set every penalty weight to a \
              finite positive value of at least that size.",
             weights[j]
         ));
