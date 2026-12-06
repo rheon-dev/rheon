@@ -78,6 +78,14 @@ fn add_scaled(q: &mut f64, s: &mut i32, lam: f64, w: f64) {
             *s = moved as i32;
         }
     }
+    // A sum held at 0 is of no scale: the row starts it afresh, at scale 0,
+    // as a fresh sum would. Kept at the old scale, a row far below it (a
+    // weight of `1e-250` after one of `1e100` and a step of `λ = 0`) is 0
+    // at `2^-s`, so it added nothing and moved no scale, and the sum stayed
+    // `(0, s)`, its count absent, for good.
+    if held == 0.0 {
+        *s = 0;
+    }
     let mut ws = ldexp(w, -i64::from(*s));
     // `ws` is infinite where a finite weight is past the doubles at this
     // scale (a weight of 1 at a scale of 2^-1073): the scale moves to the
@@ -383,5 +391,45 @@ mod tests {
             add(&mut q, &mut s, 1.0, 1e154);
             assert!(q.is_finite() && q > 0.0, "{first}: {q}");
         }
+    }
+
+    /// PLAN 656 (THY-05): a sum the decay took to 0 (`λ = 0`) after weights
+    /// past `2^256` held its old scale, so a later row far below it was 0
+    /// there and added nothing: `(0, s)` and no count, for good. Now the
+    /// row starts the sum afresh at scale 0: the sum and the count are a
+    /// fresh twin's, to the bit, on both sides of the old trap (`1e-222`,
+    /// which recovered, and `1e-224` and `1e-250`, which did not), and a
+    /// row of weight 0 after the step leaves `(0, 0)`. A sum the decay did
+    /// not empty keeps its scale.
+    #[test]
+    fn a_sum_the_decay_emptied_starts_afresh_at_scale_0() {
+        for w in [1e-222, 1e-224, 1e-250, 1.0, 1e100] {
+            let (mut q, mut s) = (0.0, 0);
+            add(&mut q, &mut s, 1.0, 1e100);
+            assert_ne!(s, 0);
+            add(&mut q, &mut s, 0.0, w);
+            let (mut fq, mut fs) = (0.0, 0);
+            add(&mut fq, &mut fs, 1.0, w);
+            let mut wsum = w;
+            for _ in 0..100 {
+                add(&mut q, &mut s, 1.0, w);
+                add(&mut fq, &mut fs, 1.0, w);
+                wsum += w;
+            }
+            assert_eq!((q.to_bits(), s), (fq.to_bits(), fs), "{w:e}");
+            let n = count(wsum, q, s);
+            assert_eq!(n, count(wsum, fq, fs), "{w:e}");
+            assert!(n.is_some_and(|n| (n - 101.0).abs() < 1e-9), "{w:e}: {n:?}");
+        }
+        let (mut q, mut s) = (0.0, 0);
+        add(&mut q, &mut s, 1.0, 1e100);
+        add(&mut q, &mut s, 0.0, 0.0);
+        assert_eq!((q, s), (0.0, 0));
+        // Not emptied: the scale stays where the heavy row put it.
+        let (mut q, mut s) = (0.0, 0);
+        add(&mut q, &mut s, 1.0, 1e100);
+        let s0 = s;
+        add(&mut q, &mut s, 0.5, 1e100);
+        assert_eq!(s, s0);
     }
 }

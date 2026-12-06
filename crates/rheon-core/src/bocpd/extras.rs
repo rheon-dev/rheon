@@ -164,6 +164,45 @@ impl BocpdCfg {
     }
 }
 
+impl BocpdCfg {
+    /// Settings no stream can use, refused when a model is built but not
+    /// when a saved state is loaded, so a state saved with one still loads
+    /// (it reports nothing, as it always did).
+    ///
+    /// Under `obs_var` every row's predictive variance is `v + s²` with `v =
+    /// τ² s² / (s² + n τ²)`, `τ²` the prior variance of a regime's mean
+    /// (`covariance_prior`, or `obs_var / mean_precision_prior` without
+    /// it). Where `τ² s²` is not a normal double it is infinite, so every
+    /// row is withheld for a reason that is not the cause, or it has lost
+    /// its digits, so `v` is wrong from the first row.
+    pub(super) fn refuse_unusable(&self) -> Result<(), String> {
+        if self.emission != BocpdEmission::KnownVariance || self.obs_var().is_none() {
+            return Ok(());
+        }
+        let d = self.n_features;
+        let psi = self.prior_scale.as_ref().map(|_| self.psi0());
+        let mut no = crate::Refusals::new();
+        for i in 0..d {
+            let s2 = self.obs_var_at(i);
+            let (tau2, from) = match &psi {
+                Some(m) => (m[i * d + i], "covariance_prior"),
+                None => (s2 / self.prior_kappa, "obs_var / mean_precision_prior"),
+            };
+            let product = tau2 * s2;
+            if !product.is_normal() {
+                no.refuse(format!(
+                    "bocpd: obs_var ({s2:e}) times the prior variance of a regime's mean \
+                     ({tau2:e}, from {from}) is {product:e} for feature {i} (counting from 0), \
+                     which is not a normal double, and the predictive variance is formed from \
+                     it. Rescale the feature, or set covariance_prior nearer obs_var."
+                ));
+                break;
+            }
+        }
+        no.finish()
+    }
+}
+
 /// The words one live run holds under `emission` at `d` features:
 /// `KnownVariance` `3 + 2d` (`logjoint`, `len`, `n`, `mean`, `mean_lo`; no
 /// `m2`), `Diag` and `Robust` `3 + 3d`, `Gaussian` `3 + 2d + d²`.

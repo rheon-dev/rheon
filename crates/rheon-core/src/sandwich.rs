@@ -970,8 +970,16 @@ impl Sandwich {
         if !meat {
             return self.fold_bread(x, bread_w, lam, w);
         }
-        if self.intercept && self.origin.is_empty() {
-            self.origin = x.to_vec();
+        // The origin is the first folded row's, and again the first row's
+        // after a decay that leaves every sum kept about it at 0 (a step of
+        // `λ = 0`, or one the sums underflow across): the sums are then a
+        // fresh sandwich's, so the row starts them about itself, as a fresh
+        // one would, rather than about a row the fit has forgotten. Read on
+        // the intercept's bread first, one product, so an ordinary row
+        // tests no more.
+        if self.intercept && (self.origin.is_empty() || self.forgotten(lam)) {
+            self.origin.clear();
+            self.origin.extend_from_slice(x);
         }
         let d = self.dim();
         crate::scratch::with_borrow_mut(&ROW, |(z, u)| {
@@ -1129,6 +1137,28 @@ impl Sandwich {
             self.age_meat(lam);
             Folded::Bread
         })
+    }
+
+    /// Whether a decay by `lam` leaves every sum kept about the origin at 0:
+    /// the bread, the meat, each lag sum and score, the `hc2` meat and the
+    /// cluster sums. The intercept's bread, `Σ ω ψ'`, is read first.
+    fn forgotten(&self, lam: f64) -> bool {
+        if self.bread.first().is_none_or(|b| b * lam != 0.0) {
+            return false;
+        }
+        let lam2 = lam * lam;
+        let none = |v: &[f64], f: f64| v.iter().all(|x| x * f == 0.0);
+        none(&self.bread, lam)
+            && none(&self.meat, lam2)
+            && self.gammas.iter().all(|g| none(g, lam2))
+            && self.ring.iter().all(|u| none(u, lam))
+            && self.variants.as_ref().is_none_or(|v| {
+                none(&v.meat_hc2, lam2)
+                    && v.more
+                        .as_ref()
+                        .and_then(|m| m.cluster.as_ref())
+                        .is_none_or(|c| none(&c.closed, lam2) && none(&c.open, lam))
+            })
     }
 
     /// The covariance of the coefficients over the features `idx`
@@ -2691,5 +2721,44 @@ mod tests {
         s.update_quantile(&[1.0], 0.2, 1.0, 1.0, 1.0);
         s.update_quantile(&[2.0], -0.2, 1.0, 1.0, 1.0);
         assert!(s.covariance(&[0], false).is_none());
+    }
+
+    /// PLAN 656 (THY-13 (4)): the origin is the first folded row's, and
+    /// again the first row's after a decay that leaves every sum kept about
+    /// it at 0 (`λ = 0`): the sandwich is then a fresh one's, to the bit,
+    /// with the `hc2` meat and the lags, where it was kept about a row at
+    /// `1e9` the fit had forgotten. A decay that leaves any sum (`λ =
+    /// 1e-150`) keeps the origin.
+    #[test]
+    fn a_decay_that_forgets_every_sum_re_anchors_the_origin() {
+        let types = [RobustSeType::Hc0, RobustSeType::Hc2];
+        let mut st = 7u64;
+        let rows: Vec<([f64; 2], f64)> = (0..40)
+            .map(|_| ([lcg(&mut st), 3.0 + lcg(&mut st)], lcg(&mut st)))
+            .collect();
+        let mut s = Sandwich::with_types(2, true, 2, &types);
+        for _ in 0..5 {
+            s.update_inflated(&[1e9, -1e9], 0.3, 0.9, 1.0, 1.5);
+        }
+        let mut fresh = Sandwich::with_types(2, true, 2, &types);
+        for (i, (x, e)) in rows.iter().enumerate() {
+            let lam = if i == 0 { 0.0 } else { 0.95 };
+            s.update_inflated(x, *e, lam, 1.0, 1.25);
+            fresh.update_inflated(x, *e, lam, 1.0, 1.25);
+        }
+        assert_eq!(s.origin, rows[0].0.to_vec());
+        assert_eq!(bits(&s), bits(&fresh));
+        assert_eq!(
+            s.covariance_of(&[0, 1], RobustSeType::Hc2)
+                .map(|v| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>()),
+            fresh
+                .covariance_of(&[0, 1], RobustSeType::Hc2)
+                .map(|v| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>())
+        );
+        // A decay that keeps a sum keeps the origin.
+        let mut kept = Sandwich::new(2, true, 1);
+        kept.update(&[1e9, -1e9], 0.3, 1.0, 1.0);
+        kept.update(&[1.0, 2.0], 0.3, 1e-150, 1.0);
+        assert_eq!(kept.origin, vec![1e9, -1e9]);
     }
 }

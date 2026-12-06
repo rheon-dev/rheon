@@ -847,6 +847,25 @@ class TestLarsPathsTakeLarsPathsArguments:
         with pytest.raises(ValueError, match=r"one entry for each of the \d+ features"):
             pg.lars_paths(grams, penalty_weights=[1.0])
 
+    def test_a_subnormal_weight_is_refused_and_the_least_normal_one_is_not(self):
+        """Weights below the least normal double (task 655): where every
+        weight is one, the power of two that brings them near 1 is past
+        the doubles, so the path was of no weights at all. The least normal
+        weight, times the ordinary weights, is the ordinary path with its
+        penalties scaled (both sides of the edge)."""
+        g = grouped_grams()[0]
+        tiny = float(np.finfo(float).tiny)
+        base = [0.5, 1.0, 2.0, 1.0, 1.0, 3.0]
+        with pytest.raises(ValueError, match="least normal double"):
+            pg.lars_path(g, penalty_weights=[w * 1e-310 for w in base])
+        with pytest.raises(ValueError, match="least normal double"):
+            pg.lars_path(g, penalty_weights=[tiny / 2, *base[1:]])
+        want = pg.lars_path(g, penalty_weights=base)
+        got = pg.lars_path(g, penalty_weights=[w * 2.0 * tiny for w in base])
+        assert got["active"] == want["active"]
+        np.testing.assert_allclose(got["coef"], want["coef"], rtol=1e-12, atol=1e-12)
+        np.testing.assert_allclose(got["penalties"] * 2.0 * tiny, want["penalties"], rtol=1e-12)
+
 
 def leaving_gram(seed: int = 0) -> dict[str, Any]:
     """A design whose columns mix their signs, so that columns leave the

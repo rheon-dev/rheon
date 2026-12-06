@@ -481,7 +481,10 @@ fn one_row_of_weight_reads_undefined_however_the_rounding_falls() {
                     uniform(&mut s) - 1.0,
                 ];
                 let one = unbiased.cov.rows_learned() == 1;
-                if one && unbiased.cov.unbiased_factor().is_finite() {
+                // `W² − Q` a hair above 0 (Kish's size a hair above 1):
+                // the factor's own margin now reads it as undefined too, so
+                // the case is told from the sums.
+                if one && unbiased.cov.n_kish().is_some_and(|n| n > 1.0) {
                     above_zero += 1;
                 }
                 let got = unbiased.step(&x, &[], d, w);
@@ -615,4 +618,38 @@ fn components_wait_for_a_defined_scale() {
         m.step(x, &[], 1.0, 1.0);
     }
     assert!(finite(&m), "{:?}", m.pca);
+}
+
+/// PLAN 656 (THY-15 (1)): `W² − Q` is a difference of two roundings, read
+/// only above `64 ε W²`. One row of weight after a decay left `W²` and `Q`
+/// an ulp apart, and the factor was `6.8e15` (the review's case, `w =
+/// 1.21`, `λ = 2^-1.48`), where it is undefined. Two unit rows `g`
+/// half-lives apart are worth `(1 + 2^-g)² / 2^(1-g)` exactly (the weights
+/// and `W` are exact): the factor reads it to a thirty-second at `g = 44`
+/// and 46, inside the margin, and is NaN at 48 and 50, beyond it, where the
+/// roundings are a sixteenth of `W² − Q` and more. Ordinary streams are
+/// far inside it and move no bit (`the_factor_is_bessels_...` above).
+#[test]
+fn the_unbiased_factor_reads_w2_less_q_only_above_its_rounding() {
+    let mut one = EwCov::new(1);
+    one.update(&[1.0], 1.0, 1.21);
+    one.decay(2f64.powf(-1.48));
+    assert!(one.n_kish().is_some_and(|n| n > 1.0), "the case");
+    assert!(one.unbiased_factor().is_nan(), "{}", one.unbiased_factor());
+    for (g, inside) in [(44, true), (46, true), (48, false), (50, false)] {
+        let mut c = EwCov::new(1);
+        c.update(&[0.0], 1.0, 1.0);
+        c.update(&[1.0], 0.5f64.powi(g), 1.0);
+        let a = 0.5f64.powi(g);
+        let exact = (1.0 + a) * (1.0 + a) / (2.0 * a);
+        let got = c.unbiased_factor();
+        if inside {
+            assert!(
+                (got - exact).abs() <= exact / 32.0,
+                "{g}: {got:e} against {exact:e}"
+            );
+        } else {
+            assert!(got.is_nan(), "{g}: {got:e} against {exact:e}");
+        }
+    }
 }

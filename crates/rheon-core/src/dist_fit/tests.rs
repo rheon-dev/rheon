@@ -782,3 +782,64 @@ fn no_platform_math_library_is_called() {
         }
     }
 }
+
+/// PLAN 655 (THY-09 (c)): a level so near 0 that the normal's quantile is
+/// not a finite double (`exp(x²/2)` in `ndtri`'s correction overflows) is
+/// refused at the build, by name, on both sides of the edge; the level at
+/// the edge reports a finite quantile and shortfall on every family's fit
+/// that reads it; and a state saved with such a level still loads (the
+/// refusal is the build's, not `validate`'s).
+#[test]
+fn a_level_whose_normal_quantile_is_not_finite_is_refused_at_the_build() {
+    use crate::special::ndtri;
+    // The least level with a finite normal quantile, by bisection on the
+    // doubles' bits.
+    let (mut lo, mut hi) = (0u64, f64::MIN_POSITIVE.to_bits());
+    assert!(ndtri(f64::from_bits(hi)).is_finite());
+    while hi - lo > 1 {
+        let mid = lo + (hi - lo) / 2;
+        if ndtri(f64::from_bits(mid)).is_finite() {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    let (edge, below) = (f64::from_bits(hi), f64::from_bits(lo));
+    assert!(edge > 1e-312 && edge < 1e-300, "{edge:e}");
+    for (q, es) in [(vec![below, 0.5], vec![0.05]), (vec![0.5], vec![below])] {
+        let err = DistFit::new(DistFitCfg {
+            quantiles: q,
+            es_levels: es,
+            ..cfg()
+        })
+        .unwrap_err();
+        assert!(
+            err.contains("normal quantile") && err.contains(&format!("{below:e}")),
+            "{err}"
+        );
+    }
+    let c = DistFitCfg {
+        quantiles: vec![edge, 0.5],
+        es_levels: vec![edge],
+        ..cfg()
+    };
+    let mut m = DistFit::new(c.clone()).unwrap();
+    let rows = stream(200, 3);
+    let mut last = None;
+    for (y, d, w) in &rows {
+        last = Some(m.step(&[], y, *d, *w));
+    }
+    let out = last.unwrap();
+    // loc, scale, the two quantiles, the shortfall: all finite at the edge.
+    assert!(
+        out.pred[..5].iter().all(|v| v.is_finite()),
+        "{:?}",
+        out.pred
+    );
+    // A state holding a level below the edge (saved by a release that did
+    // not refuse it) still loads.
+    let mut held = m.clone();
+    held.cfg.quantiles[0] = below;
+    let s = held.state();
+    assert!(DistFit::restore(&s).is_ok());
+}

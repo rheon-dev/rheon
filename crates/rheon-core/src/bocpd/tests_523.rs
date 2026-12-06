@@ -493,3 +493,53 @@ fn a_known_variance_prior_does_not_rest_on_the_first_rows() {
         assert!((pred_after - 15.0).abs() < 1.0, "gap {gap}: {pred_after}");
     }
 }
+
+/// PLAN 655 (THY-26): under `obs_var` the predictive variance is formed from
+/// `τ² s²`, `τ²` the prior variance of a regime's mean (`obs_var /
+/// mean_precision_prior`, or `covariance_prior`). Where that product is not
+/// a normal double the model reported nothing on every row, for the reason
+/// `below_min_weight`; it is refused at the build by name, on both sides of
+/// each edge (overflow and underflow, from each source of `τ²`), and a state
+/// saved with it still loads and steps as before.
+#[test]
+fn an_obs_var_whose_product_with_the_prior_is_not_normal_is_refused_at_the_build() {
+    let kv = |obs: f64, scale: Option<f64>| BocpdCfg {
+        emission: BocpdEmission::KnownVariance,
+        prior_mean: Some(vec![0.0]),
+        prior_nu: None,
+        prior_scale: scale.map(|s| vec![s]),
+        extras: Some(Box::new(BocpdCfgExtras {
+            obs_var: Some(vec![obs]),
+            ..Default::default()
+        })),
+        ..cfg(1)
+    };
+    for (obs, scale) in [
+        (1e154, None),
+        (1e-150, None),
+        (1e200, Some(1e-100)),
+        (1e-200, Some(1e100)),
+    ] {
+        assert!(Bocpd::new(kv(obs, scale)).is_ok(), "{obs:e} {scale:?}");
+    }
+    for (obs, scale, word) in [
+        (1e155, None, "mean_precision_prior"),
+        (1e-160, None, "mean_precision_prior"),
+        (1e200, Some(1e200), "covariance_prior"),
+        (1e-200, Some(1e-200), "covariance_prior"),
+    ] {
+        let c = kv(obs, scale);
+        assert!(c.validate().is_ok());
+        let err = Bocpd::new(c).unwrap_err();
+        assert!(
+            err.contains("obs_var") && err.contains(word) && err.contains("not a normal double"),
+            "{err}"
+        );
+    }
+    // A saved state holding the setting loads, and reads as it did.
+    let mut m = Bocpd::new(kv(1.0, None)).unwrap();
+    m.step(&[0.5], &[], 1.0, 1.0);
+    m.cfg.extras = kv(1e160, None).extras;
+    let back = Bocpd::restore(&m.state()).unwrap();
+    assert_eq!(back.cfg, m.cfg);
+}

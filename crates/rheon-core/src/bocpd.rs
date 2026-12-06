@@ -1435,6 +1435,9 @@ fn gamma_diff(nu: f64, a: f64) -> f64 {
 impl Bocpd {
     pub fn new(cfg: BocpdCfg) -> Result<Self, String> {
         cfg.validate()?;
+        // Not in `validate`, which a load runs too: a state saved with such
+        // settings still loads.
+        cfg.refuse_unusable()?;
         let d = cfg.n_features;
         let nb_table = Self::build_nb_table(&cfg, 64);
         Ok(Self {

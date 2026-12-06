@@ -22,6 +22,7 @@ import subprocess
 import sys
 import textwrap
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import polars as pl
@@ -619,6 +620,44 @@ def test_basis_operators_live_in_ops_alone() -> None:
         assert name in rp.ops.__all__
         assert not hasattr(rp, name)
         assert not hasattr(rheon, name)
+
+
+@pytest.mark.parametrize("scale", [1e-150, 1e-100, 1.0, 1e100, 1e150])
+def test_splines_at_knots_far_from_one_are_the_unit_ones_rescaled(scale: float) -> None:
+    """Both spline bases are invariant under a rescaling of the knots and the
+    feature together, so at knots ``c`` times the unit ones they are scipy's
+    unit basis, on each side of the refusals below (task 655)."""
+    knots = np.array([0.0, 0.3, 0.5, 1.0])
+    u = np.linspace(-0.2, 1.2, 29)
+    df = pl.DataFrame({"x": u * scale})
+    got = df.select(natural_spline("x", (knots * scale).tolist())).to_numpy()
+    want = _scipy_natural_spline_qr(u, knots)
+    np.testing.assert_allclose(got, _align_column_signs(got, want), atol=1e-12)
+    got_b = df.select(bspline("x", (knots * scale).tolist(), include_bias=True)).to_numpy()
+    want_b = _scipy_clamped_bspline(u, knots, 3, include_bias=True)
+    np.testing.assert_allclose(got_b, want_b, atol=1e-12)
+
+
+@pytest.mark.parametrize(
+    ("fn", "knots", "match"),
+    [
+        # The natural spline's boundary second derivatives, about
+        # 1/(gap * gap'): NaN in every cell at 1e-160, ZeroDivisionError at
+        # 1e165, and short of their digits (1e-5 off) at 1e160.
+        (natural_spline, [0.0, 3e-161, 5e-161, 1e-160], "too close together or too far apart"),
+        (natural_spline, [0.0, 3e-156, 5e-156, 1e-155], "too close together or too far apart"),
+        (natural_spline, [0.0, 3e159, 5e159, 1e160], "too close together or too far apart"),
+        (natural_spline, [0.0, 5e164, 1e165], "too close together or too far apart"),
+        # A span past the doubles: NaN cells in the B-spline basis.
+        (bspline, [-1e308, 0.0, 1e308], "must be normal doubles"),
+        (natural_spline, [-1e308, 0.0, 1e308], "must be normal doubles"),
+        # A gap below the least normal double: 1/gap is infinite.
+        (bspline, [0.0, 1e-310, 1.0], "must be normal doubles"),
+    ],
+)
+def test_knots_past_the_doubles_are_refused(fn: Any, knots: list[float], match: str) -> None:
+    with pytest.raises(ValueError, match=match):
+        fn("x", knots)
 
 
 def test_basis_refusals() -> None:
