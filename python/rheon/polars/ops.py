@@ -159,8 +159,9 @@ half_life)``:
 
 **Which rows a window holds follows Polars' rolling windows**
 (``rolling_*_by``). A window is a set of timestamps, and ``closed`` says
-which ends are in. Every row at one stamp gets the same backward window,
-later rows at that stamp included, and looking ahead the mirror holds:
+which ends are in. Under the default ``ties="instant"``, every row at one
+stamp gets the same backward window, later rows at that stamp included, and
+looking ahead the mirror holds:
 
 .. list-table::
    :header-rows: 1
@@ -185,6 +186,39 @@ later rows at that stamp included, and looking ahead the mirror holds:
    * - ``"none"``
      - neither end, so the output is known as the stamp arrives
      - neither end
+
+**``ties`` says which rows of the row's own stamp a window holds**, where
+``closed`` puts that stamp in it. ``"instant"``, the default, holds them all,
+as Polars' ``rolling_*_by`` does: a window is a set of timestamps, so a
+stamp is read whole, and the stamp's rows wait for it to close. ``"prefix"``
+holds the stamp's rows up to and including the row, in the frame's order:
+the rows of a stamp are taken as they arrive, so no row reads a later row
+of its own stamp, and a backward window is known as its row arrives, never
+waiting for the next stamp. Looking ahead, ``"prefix"`` holds the row and
+the stamp's rows after it, the mirror. Under ``closed="left"`` or
+``"none"`` a backward window holds no row of its own stamp, so the two
+agree, as they do on a clock that repeats no stamp. ``"prefix"`` is the
+reading of a system that computes a feature on each row as it comes in,
+such as a sweep of fills stamped in one millisecond, where the stamp's last
+fill is not yet known at its first. On a null row the time-weighted mean
+then carries the value before the stamp's later rows:
+
+.. code-block:: python
+
+    rows = pl.DataFrame({"t": [0, 1, 2, 2, 2, 3], "x": [1.0, 3.0, None, None, 9.0, None]})
+    out = rp.stream.with_windows(
+        rows,
+        instant=rp.ops.ewm_mean("x", half_life=2.0),
+        prefix=rp.ops.ewm_mean("x", half_life=2.0, ties="prefix"),
+        clock="t", gap_cap=10.0,
+    )
+    print(out["instant"].round(4).to_list())
+    print(out["prefix"].round(4).to_list())
+
+.. code-block:: text
+
+    [1.0, 1.5858, 3.7574, 3.7574, 3.7574, 3.7574]
+    [1.0, 1.5858, 1.5858, 1.5858, 3.7574, 3.7574]
 
 An edge between two rows is decided from the difference of their clocks,
 exact in nanoseconds on a temporal clock, as Polars decides it, at any age
@@ -372,6 +406,7 @@ def _window(
     half_life: float | Duration,
     window_size: float | Duration | None,
     closed: Literal["right", "left", "both", "none"],
+    ties: Literal["instant", "prefix"],
     min_samples: int,
     partial: Literal["keep", "null", "drop"] | None,
     reverse: bool,
@@ -398,6 +433,7 @@ def _window(
         half_life=half_life,
         window_size=window_size,
         closed=closed,
+        ties=ties,
         min_samples=min_samples,
         partial=partial,
         quantile=quantile,
@@ -412,6 +448,7 @@ def ewm_mean(
     half_life: float | Duration,
     window_size: float | Duration | None = None,
     closed: Literal["right", "left", "both", "none"] = "right",
+    ties: Literal["instant", "prefix"] = "instant",
     min_samples: int = 1,
     partial: Literal["keep", "null", "drop"] | None = None,
     reverse: bool = False,
@@ -450,6 +487,17 @@ def ewm_mean(
         Polars' ``rolling_*_by``), ``"left"``, ``"both"`` or ``"none"``. The
         module's table of ``closed`` (:mod:`rheon.polars.ops`) gives each end,
         looking back and ahead.
+    ``ties``
+        Which rows of the row's own stamp the window holds, where ``closed``
+        puts that stamp in it. ``"instant"`` (the default, as Polars'
+        ``rolling_*_by``) holds every row of the stamp, later rows included,
+        so the stamp's rows share one value, known once the stamp has closed.
+        ``"prefix"`` holds the stamp's rows up to and including the row, in
+        the frame's order, so no row reads a later row of its stamp, and the
+        value is known as the row arrives. Under ``reverse=True`` it holds
+        the row and the stamp's rows after it. On a clock that repeats no
+        stamp the two are equal (the module's ``ties`` paragraph,
+        :mod:`rheon.polars.ops`).
     ``min_samples``
         The fewest rows with a value a window must hold to give a value, as in
         Polars' rolling functions. Default 1. An integer from 1 to
@@ -570,6 +618,7 @@ def ewm_mean(
         half_life=half_life,
         window_size=window_size,
         closed=closed,
+        ties=ties,
         min_samples=min_samples,
         partial=partial,
         reverse=reverse,
@@ -583,6 +632,7 @@ def ewm_sum(
     half_life: float | Duration,
     window_size: float | Duration | None = None,
     closed: Literal["right", "left", "both", "none"] = "right",
+    ties: Literal["instant", "prefix"] = "instant",
     min_samples: int = 0,
     partial: Literal["keep", "null", "drop"] | None = None,
     reverse: bool = False,
@@ -616,6 +666,17 @@ def ewm_sum(
         Polars' ``rolling_*_by``), ``"left"``, ``"both"`` or ``"none"``. The
         module's table of ``closed`` (:mod:`rheon.polars.ops`) gives each end,
         looking back and ahead.
+    ``ties``
+        Which rows of the row's own stamp the window holds, where ``closed``
+        puts that stamp in it. ``"instant"`` (the default, as Polars'
+        ``rolling_*_by``) holds every row of the stamp, later rows included,
+        so the stamp's rows share one value, known once the stamp has closed.
+        ``"prefix"`` holds the stamp's rows up to and including the row, in
+        the frame's order, so no row reads a later row of its stamp, and the
+        value is known as the row arrives. Under ``reverse=True`` it holds
+        the row and the stamp's rows after it. On a clock that repeats no
+        stamp the two are equal (the module's ``ties`` paragraph,
+        :mod:`rheon.polars.ops`).
     ``min_samples``
         The fewest rows with a value a window must hold to give a value, as in
         Polars' rolling functions. Default 0, as in Polars' ``rolling_sum_by``:
@@ -720,6 +781,7 @@ def ewm_sum(
         half_life=half_life,
         window_size=window_size,
         closed=closed,
+        ties=ties,
         min_samples=min_samples,
         partial=partial,
         reverse=reverse,
@@ -732,6 +794,7 @@ def ewm_rate(
     half_life: float | Duration,
     window_size: float | Duration | None = None,
     closed: Literal["right", "left", "both", "none"] = "right",
+    ties: Literal["instant", "prefix"] = "instant",
     min_samples: int = 1,
     partial: Literal["keep", "null", "drop"] | None = None,
     reverse: bool = False,
@@ -765,6 +828,17 @@ def ewm_rate(
         Polars' ``rolling_*_by``), ``"left"``, ``"both"`` or ``"none"``. The
         module's table of ``closed`` (:mod:`rheon.polars.ops`) gives each end,
         looking back and ahead.
+    ``ties``
+        Which rows of the row's own stamp the window holds, where ``closed``
+        puts that stamp in it. ``"instant"`` (the default, as Polars'
+        ``rolling_*_by``) holds every row of the stamp, later rows included,
+        so the stamp's rows share one value, known once the stamp has closed.
+        ``"prefix"`` holds the stamp's rows up to and including the row, in
+        the frame's order, so no row reads a later row of its stamp, and the
+        value is known as the row arrives. Under ``reverse=True`` it holds
+        the row and the stamp's rows after it. On a clock that repeats no
+        stamp the two are equal (the module's ``ties`` paragraph,
+        :mod:`rheon.polars.ops`).
     ``min_samples``
         The fewest rows with a value a window must hold to give a value, as in
         Polars' rolling functions. Default 1. An integer from 1 to
@@ -882,6 +956,7 @@ def ewm_rate(
         half_life=half_life,
         window_size=window_size,
         closed=closed,
+        ties=ties,
         min_samples=min_samples,
         partial=partial,
         reverse=reverse,
@@ -895,6 +970,7 @@ def ewm_quantile(
     half_life: float | Duration,
     window_size: float | Duration | None = None,
     closed: Literal["right", "left", "both", "none"] = "right",
+    ties: Literal["instant", "prefix"] = "instant",
     min_samples: int = 1,
     partial: Literal["keep", "null", "drop"] | None = None,
     reverse: bool = False,
@@ -931,6 +1007,17 @@ def ewm_quantile(
         Polars' ``rolling_*_by``), ``"left"``, ``"both"`` or ``"none"``. The
         module's table of ``closed`` (:mod:`rheon.polars.ops`) gives each end,
         looking back and ahead.
+    ``ties``
+        Which rows of the row's own stamp the window holds, where ``closed``
+        puts that stamp in it. ``"instant"`` (the default, as Polars'
+        ``rolling_*_by``) holds every row of the stamp, later rows included,
+        so the stamp's rows share one value, known once the stamp has closed.
+        ``"prefix"`` holds the stamp's rows up to and including the row, in
+        the frame's order, so no row reads a later row of its stamp, and the
+        value is known as the row arrives. Under ``reverse=True`` it holds
+        the row and the stamp's rows after it. On a clock that repeats no
+        stamp the two are equal (the module's ``ties`` paragraph,
+        :mod:`rheon.polars.ops`).
     ``min_samples``
         The fewest rows with a value a window must hold to give a value, as in
         Polars' rolling functions. Default 1. An integer from 1 to
@@ -1050,6 +1137,7 @@ def ewm_quantile(
         half_life=half_life,
         window_size=window_size,
         closed=closed,
+        ties=ties,
         min_samples=min_samples,
         partial=partial,
         reverse=reverse,
@@ -1063,6 +1151,7 @@ def _extremum(
     *,
     window_size: float | Duration | None,
     closed: Literal["right", "left", "both", "none"],
+    ties: Literal["instant", "prefix"],
     min_samples: int,
     partial: Literal["keep", "null", "drop"] | None,
     reverse: bool,
@@ -1087,6 +1176,7 @@ def _extremum(
         input,
         window_size=window_size,
         closed=closed,
+        ties=ties,
         min_samples=min_samples,
         partial=partial,
         since=since,
@@ -1100,6 +1190,7 @@ def rolling_max(
     *,
     window_size: float | Duration | None = None,
     closed: Literal["right", "left", "both", "none"] = "right",
+    ties: Literal["instant", "prefix"] = "instant",
     min_samples: int = 1,
     partial: Literal["keep", "null", "drop"] | None = None,
     reverse: bool = False,
@@ -1131,6 +1222,17 @@ def rolling_max(
         Polars' ``rolling_*_by``), ``"left"``, ``"both"`` or ``"none"``. The
         module's table of ``closed`` (:mod:`rheon.polars.ops`) gives each end,
         looking back and ahead.
+    ``ties``
+        Which rows of the row's own stamp the window holds, where ``closed``
+        puts that stamp in it. ``"instant"`` (the default, as Polars'
+        ``rolling_*_by``) holds every row of the stamp, later rows included,
+        so the stamp's rows share one value, known once the stamp has closed.
+        ``"prefix"`` holds the stamp's rows up to and including the row, in
+        the frame's order, so no row reads a later row of its stamp, and the
+        value is known as the row arrives. Under ``reverse=True`` it holds
+        the row and the stamp's rows after it. On a clock that repeats no
+        stamp the two are equal (the module's ``ties`` paragraph,
+        :mod:`rheon.polars.ops`).
     ``min_samples``
         The fewest rows with a value a window must hold to give a value, as in
         Polars' rolling functions. Default 1. An integer from 1 to
@@ -1152,7 +1254,9 @@ def rolling_max(
         a row where it is true starts the window over at its stamp. Every row
         at that stamp is in the new window and every row before it is out, so
         the rows of one stamp never get two values, wherever in the stamp the
-        true row falls. A null is false. It acts on this operator alone, and
+        true row falls. Under ``ties="prefix"`` a row of the stamp before the
+        true row reads the window as it stood before the event, since it does
+        not read the later row. A null is false. It acts on this operator alone, and
         under ``group`` each group's events are its own. Default ``None``, no
         event. It cannot be combined with ``reverse=True`` yet: a window
         looking ahead would end at the next event, and whether such a window
@@ -1276,6 +1380,7 @@ def rolling_max(
         input,
         window_size=window_size,
         closed=closed,
+        ties=ties,
         min_samples=min_samples,
         partial=partial,
         reverse=reverse,
@@ -1289,6 +1394,7 @@ def rolling_min(
     *,
     window_size: float | Duration | None = None,
     closed: Literal["right", "left", "both", "none"] = "right",
+    ties: Literal["instant", "prefix"] = "instant",
     min_samples: int = 1,
     partial: Literal["keep", "null", "drop"] | None = None,
     reverse: bool = False,
@@ -1320,6 +1426,17 @@ def rolling_min(
         Polars' ``rolling_*_by``), ``"left"``, ``"both"`` or ``"none"``. The
         module's table of ``closed`` (:mod:`rheon.polars.ops`) gives each end,
         looking back and ahead.
+    ``ties``
+        Which rows of the row's own stamp the window holds, where ``closed``
+        puts that stamp in it. ``"instant"`` (the default, as Polars'
+        ``rolling_*_by``) holds every row of the stamp, later rows included,
+        so the stamp's rows share one value, known once the stamp has closed.
+        ``"prefix"`` holds the stamp's rows up to and including the row, in
+        the frame's order, so no row reads a later row of its stamp, and the
+        value is known as the row arrives. Under ``reverse=True`` it holds
+        the row and the stamp's rows after it. On a clock that repeats no
+        stamp the two are equal (the module's ``ties`` paragraph,
+        :mod:`rheon.polars.ops`).
     ``min_samples``
         The fewest rows with a value a window must hold to give a value, as in
         Polars' rolling functions. Default 1. An integer from 1 to
@@ -1341,7 +1458,9 @@ def rolling_min(
         a row where it is true starts the window over at its stamp. Every row
         at that stamp is in the new window and every row before it is out, so
         the rows of one stamp never get two values, wherever in the stamp the
-        true row falls. A null is false. It acts on this operator alone, and
+        true row falls. Under ``ties="prefix"`` a row of the stamp before the
+        true row reads the window as it stood before the event, since it does
+        not read the later row. A null is false. It acts on this operator alone, and
         under ``group`` each group's events are its own. Default ``None``, no
         event. It cannot be combined with ``reverse=True`` yet: a window
         looking ahead would end at the next event, and whether such a window
@@ -1458,6 +1577,7 @@ def rolling_min(
         input,
         window_size=window_size,
         closed=closed,
+        ties=ties,
         min_samples=min_samples,
         partial=partial,
         reverse=reverse,
@@ -1475,6 +1595,7 @@ def rolling_quantile(
         "nearest", "higher", "lower", "midpoint", "linear", "equiprobable"
     ] = "nearest",
     closed: Literal["right", "left", "both", "none"] = "right",
+    ties: Literal["instant", "prefix"] = "instant",
     min_samples: int = 1,
     partial: Literal["keep", "null", "drop"] | None = None,
     reverse: bool = False,
@@ -1505,6 +1626,17 @@ def rolling_quantile(
     ``closed``
         Which ends of the window are in: ``"right"`` (the default), ``"left"``,
         ``"both"`` or ``"none"``.
+    ``ties``
+        Which rows of the row's own stamp the window holds, where ``closed``
+        puts that stamp in it. ``"instant"`` (the default, as Polars'
+        ``rolling_*_by``) holds every row of the stamp, later rows included,
+        so the stamp's rows share one value, known once the stamp has closed.
+        ``"prefix"`` holds the stamp's rows up to and including the row, in
+        the frame's order, so no row reads a later row of its stamp, and the
+        value is known as the row arrives. Under ``reverse=True`` it holds
+        the row and the stamp's rows after it. On a clock that repeats no
+        stamp the two are equal (the module's ``ties`` paragraph,
+        :mod:`rheon.polars.ops`).
     ``min_samples``
         The fewest rows with a value a window must hold to give a value.
         Default 1.
@@ -1586,6 +1718,7 @@ def rolling_quantile(
         quantile=quantile,
         interpolation=interpolation,
         closed=closed,
+        ties=ties,
         min_samples=min_samples,
         partial=partial,
         max_state_bytes=max_state_bytes,
@@ -1599,6 +1732,7 @@ def rolling_rank(
     window_size: float | Duration,
     method: Literal["average", "min", "max", "dense"] = "average",
     closed: Literal["right", "left", "both"] | None = None,
+    ties: Literal["instant", "prefix"] = "instant",
     min_samples: int = 1,
     partial: Literal["keep", "null", "drop"] | None = None,
     reverse: bool = False,
@@ -1627,6 +1761,17 @@ def rolling_rank(
         window: ``"right"`` or ``"both"`` looking back, ``"left"`` or
         ``"both"`` looking ahead. ``None`` (the default) selects ``"right"``
         looking back and ``"left"`` looking ahead.
+    ``ties``
+        Which rows of the row's own stamp the window holds, where ``closed``
+        puts that stamp in it. ``"instant"`` (the default, as Polars'
+        ``rolling_*_by``) holds every row of the stamp, later rows included,
+        so the stamp's rows share one value, known once the stamp has closed.
+        ``"prefix"`` holds the stamp's rows up to and including the row, in
+        the frame's order, so no row reads a later row of its stamp, and the
+        value is known as the row arrives. Under ``reverse=True`` it holds
+        the row and the stamp's rows after it. On a clock that repeats no
+        stamp the two are equal (the module's ``ties`` paragraph,
+        :mod:`rheon.polars.ops`).
     ``min_samples``
         The fewest rows with a value a window must hold to give a value.
         Default 1.
@@ -1706,6 +1851,7 @@ def rolling_rank(
         window_size=window_size,
         method=method,
         closed=resolved_closed,
+        ties=ties,
         min_samples=min_samples,
         partial=partial,
         max_state_bytes=max_state_bytes,
@@ -1726,6 +1872,7 @@ def ewm_var(
     half_life: float | Duration,
     window_size: float | Duration | None = None,
     closed: Literal["right", "left", "both", "none"] = "right",
+    ties: Literal["instant", "prefix"] = "instant",
     min_samples: int = 1,
     partial: Literal["keep", "null", "drop"] | None = None,
     bias: bool = False,
@@ -1761,6 +1908,16 @@ def ewm_var(
         Polars' ``rolling_*_by``), ``"left"``, ``"both"`` or ``"none"``. The
         module's table of ``closed`` (:mod:`rheon.polars.ops`) gives each end,
         looking back.
+    ``ties``
+        Which rows of the row's own stamp the window holds, where ``closed``
+        puts that stamp in it. ``"instant"`` (the default, as Polars'
+        ``rolling_*_by``) holds every row of the stamp, later rows included,
+        so the stamp's rows share one value, known once the stamp has closed.
+        ``"prefix"`` holds the stamp's rows up to and including the row, in
+        the frame's order, so no row reads a later row of its stamp, and the
+        value is known as the row arrives. On a clock that repeats no stamp
+        the two are equal (the module's ``ties`` paragraph,
+        :mod:`rheon.polars.ops`).
     ``min_samples``
         The fewest rows with a value a window must hold to give a value, as in
         Polars' rolling functions. Default 1. An integer from 1 to
@@ -1875,6 +2032,7 @@ def ewm_var(
         half_life=half_life,
         window_size=window_size,
         closed=closed,
+        ties=ties,
         min_samples=min_samples,
         partial=partial,
         bias=bias,
@@ -1887,6 +2045,7 @@ def ewm_std(
     half_life: float | Duration,
     window_size: float | Duration | None = None,
     closed: Literal["right", "left", "both", "none"] = "right",
+    ties: Literal["instant", "prefix"] = "instant",
     min_samples: int = 1,
     partial: Literal["keep", "null", "drop"] | None = None,
     bias: bool = False,
@@ -1921,6 +2080,16 @@ def ewm_std(
         Polars' ``rolling_*_by``), ``"left"``, ``"both"`` or ``"none"``. The
         module's table of ``closed`` (:mod:`rheon.polars.ops`) gives each end,
         looking back.
+    ``ties``
+        Which rows of the row's own stamp the window holds, where ``closed``
+        puts that stamp in it. ``"instant"`` (the default, as Polars'
+        ``rolling_*_by``) holds every row of the stamp, later rows included,
+        so the stamp's rows share one value, known once the stamp has closed.
+        ``"prefix"`` holds the stamp's rows up to and including the row, in
+        the frame's order, so no row reads a later row of its stamp, and the
+        value is known as the row arrives. On a clock that repeats no stamp
+        the two are equal (the module's ``ties`` paragraph,
+        :mod:`rheon.polars.ops`).
     ``min_samples``
         The fewest rows with a value a window must hold to give a value, as in
         Polars' rolling functions. Default 1. An integer from 1 to
@@ -2018,6 +2187,7 @@ def ewm_std(
         half_life=half_life,
         window_size=window_size,
         closed=closed,
+        ties=ties,
         min_samples=min_samples,
         partial=partial,
         bias=bias,
@@ -2033,6 +2203,7 @@ def ewm_moments(
     window_size: float | Duration | None = None,
     lag_tolerance: float | Duration | None = None,
     partial: Literal["keep", "null", "drop"] | None = None,
+    ties: Literal["instant", "prefix"] = "instant",
 ) -> pl.Expr:
     """One term of the EW moments of one or more columns, each perhaps lagged,
     over each row's window.
@@ -2087,12 +2258,21 @@ def ewm_moments(
         What a window cut short gives, as in :func:`ewm_var`: ``"keep"`` (the
         default under ``None``), ``"null"`` or ``"drop"``. It needs
         ``window_size``.
+    ``ties``
+        Which rows of the row's own stamp the window holds, which it always
+        holds (``closed="right"``). ``"instant"`` (the default) holds every
+        row of the stamp, later rows included, so the stamp's rows share one
+        value. ``"prefix"`` holds the stamp's rows up to and including the
+        row, in the frame's order, so no row reads a later row of its stamp.
+        On a clock that repeats no stamp the two are equal (the module's
+        ``ties`` paragraph, :mod:`rheon.polars.ops`).
 
     .. rubric:: Returns
 
     A ``pl.Expr`` that :func:`rheon.polars.stream.with_windows` computes as a
     column. Its value at a row is read once every row at the row's stamp is
-    in, as :func:`ewm_var`'s is (``closed="right"``). It is null where the
+    in, as :func:`ewm_var`'s is (``closed="right"``), or under
+    ``ties="prefix"`` as the row arrives. It is null where the
     term is not defined: no row yet, no lagged pair yet, a standardized term
     of a leg with no spread, an unbiased form whose denominator keeps no
     digit (one row carrying all the weight), or a value past a double's
@@ -2228,6 +2408,7 @@ def ewm_moments(
         window_size=window_size,
         lag_tolerance=lag_tolerance,
         partial=partial,
+        ties=ties,
     )
 
 
@@ -2909,6 +3090,7 @@ def ewm_profile(
     quantile: float | None = None,
     window_size: float | Duration | None = None,
     closed: Literal["right", "left", "both", "none"] = "right",
+    ties: Literal["instant", "prefix"] = "instant",
     offset: float | Duration | None = None,
     weight: str | pl.Expr | None = None,
     min_samples: int = 1,
@@ -2982,6 +3164,16 @@ def ewm_profile(
         ``"right"`` and ``"none"`` do not; ``"both"`` holds the stamp's rows
         as ``"right"`` does and ``"none"`` leaves them out as ``"left"``
         does.
+    ``ties``
+        Which rows of the row's own stamp the window holds, where ``closed``
+        puts that stamp in it. ``"instant"`` (the default, as Polars'
+        ``rolling_*_by``) holds every row of the stamp, later rows included,
+        so the stamp's rows share one value, known once the stamp has closed.
+        ``"prefix"`` holds the stamp's rows up to and including the row, in
+        the frame's order, so no row reads a later row of its stamp, and the
+        value is known as the row arrives. On a clock that repeats no stamp
+        the two are equal (the module's ``ties`` paragraph,
+        :mod:`rheon.polars.ops`).
     ``offset``
         How far after its default start the period starts, as Polars'
         ``group_by_dynamic`` and ``dt.truncate`` name it: a duration such as
@@ -3180,6 +3372,7 @@ def ewm_profile(
         quantile=quantile,
         window_size=window_size,
         closed=closed,
+        ties=ties,
         offset=offset,
         weight=weight,
         min_samples=min_samples,

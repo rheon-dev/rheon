@@ -337,6 +337,7 @@ mod tests {
 
     fn kernel(half_life: f64, window: Option<f64>) -> KernelDef {
         KernelDef {
+            ties: crate::windows::Ties::Instant,
             direction: Direction::Backward,
             half_life,
             window_size: window,

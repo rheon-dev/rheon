@@ -33,6 +33,7 @@ fn a_memoed_discount_and_mass_are_the_unmemoed_ones() {
     ];
     for half_life in [0.5, 5.0, 1e12, 1e200, 1.5e308, f64::MAX, f64::INFINITY] {
         let k = KernelDef {
+            ties: crate::windows::Ties::Instant,
             direction: Direction::Backward,
             half_life,
             window_size: Some(5.0),
@@ -114,6 +115,7 @@ fn a_memoed_discount_and_mass_are_the_unmemoed_ones() {
 #[test]
 fn a_queues_memo_answers_the_distance_it_holds_and_keeps_the_last() {
     let kernel = |half_life: f64| KernelDef {
+        ties: crate::windows::Ties::Instant,
         direction: Direction::Backward,
         half_life,
         window_size: Some(5.0),
@@ -195,6 +197,7 @@ fn a_queues_memo_answers_the_distance_it_holds_and_keeps_the_last() {
 #[test]
 fn the_cut_s_discount_holds_the_last_distance_of_each_of_four_classes() {
     let k = KernelDef {
+        ties: crate::windows::Ties::Instant,
         direction: Direction::Backward,
         half_life: 5.0,
         window_size: Some(60.0),
@@ -259,6 +262,7 @@ fn the_cut_s_discount_holds_the_last_distance_of_each_of_four_classes() {
 #[test]
 fn a_turn_over_moves_every_row_into_room_made_for_them() {
     let k = KernelDef {
+        ties: crate::windows::Ties::Instant,
         direction: Direction::Backward,
         half_life: 5.0,
         window_size: Some(100.0),
@@ -340,6 +344,7 @@ fn append_copies_every_length_as_extend_from_slice_does() {
 fn the_held_mass_changes_form_at_a_hundredth_of_a_half_life() {
     for half_life in [0.25, 5.0, 3600.0, 1e9, 1e200, 1.5e308, f64::MAX] {
         let k = KernelDef {
+            ties: crate::windows::Ties::Instant,
             direction: Direction::Backward,
             half_life,
             window_size: None,

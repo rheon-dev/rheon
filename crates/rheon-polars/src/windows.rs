@@ -150,6 +150,45 @@ impl Closed {
     }
 }
 
+/// Which rows of the row's own stamp a window holds, where `closed` puts
+/// that stamp in it (docs/PLAN.md task 675).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Ties {
+    /// Every row of the stamp, later rows included: Polars' `rolling_*_by`,
+    /// read whole once the stamp has closed.
+    #[default]
+    Instant,
+    /// The rows of the stamp up to and including the row, in frame order;
+    /// looking ahead, the mirror: the row and the stamp's rows after it.
+    /// No row reads a later row of its own stamp, and a backward window is
+    /// known as its row arrives.
+    Prefix,
+}
+
+impl Ties {
+    pub fn name(self) -> &'static str {
+        match self {
+            Ties::Instant => "instant",
+            Ties::Prefix => "prefix",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "instant" => Some(Ties::Instant),
+            "prefix" => Some(Ties::Prefix),
+            _ => None,
+        }
+    }
+
+    /// The default, which a state does not write, so a state of the default
+    /// keeps its bytes.
+    pub fn is_instant(&self) -> bool {
+        *self == Ties::Instant
+    }
+}
+
 /// What a window cut short before its span passed gives.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -561,6 +600,11 @@ pub struct KernelDef {
     /// stamp. `None`, and then not written, for every other kernel.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub since: Option<usize>,
+    /// Which rows of the row's own stamp its windows hold (task 675):
+    /// `Instant`, the default, and then not written, so a state of the
+    /// default keeps its bytes and one saved before the field loads as one.
+    #[serde(default, skip_serializing_if = "Ties::is_instant")]
+    pub ties: Ties,
 }
 
 impl KernelDef {
@@ -623,10 +667,23 @@ impl KernelDef {
 
     /// Whether a backward kernel's rows wait for the next distinct stamp:
     /// under `"right"` and `"both"`, whose stamp's rows are in its windows,
-    /// and under a `since` event, which any row of a stamp may carry.
+    /// and under a `since` event, which any row of a stamp may carry. Under
+    /// `ties = "prefix"` none waits: a row reads the stamp's rows up to
+    /// itself, all of which have arrived.
     #[inline]
     pub(crate) fn waits(&self) -> bool {
         self.direction == Direction::Backward
+            && self.ties == Ties::Instant
+            && (self.closed.near(Direction::Backward) || self.since.is_some())
+    }
+
+    /// Whether a backward kernel reads each row's window as the row joins:
+    /// under `ties = "prefix"`, where its own stamp is in the window or a
+    /// `since` event may start the window over at the row.
+    #[inline]
+    pub(crate) fn reads_at_row(&self) -> bool {
+        self.direction == Direction::Backward
+            && self.ties == Ties::Prefix
             && (self.closed.near(Direction::Backward) || self.since.is_some())
     }
 
@@ -3177,6 +3234,7 @@ impl Windows {
             let k = &self.kernels[ki];
             let m = &self.members[ki];
             if m.len() == 1
+                && k.ties == Ties::Instant
                 && !g.queues[ki].wide()
                 && self.ops[m[0]].stat == Stat::Mean
                 && g.queues[ki].point.is_empty()
@@ -3327,7 +3385,9 @@ impl Windows {
                 let now = row.clock.unwrap_or(ClockValue::F64(tau));
                 learn_moments(k, ki, &self.ops, &self.moments, g, row.values, now);
             }
-            if let Some(limit) = self.derived.cap_rows[ki] {
+            // A window read at its row is measured once that read has let go
+            // the rows behind it, below.
+            if let Some(limit) = self.derived.cap_rows[ki].filter(|_| !reads_near(k)) {
                 let len = g.queues[ki].len();
                 if len > limit {
                     over = Some((ki, len));
@@ -3335,7 +3395,9 @@ impl Windows {
                     half = Some(ki);
                 }
             }
-            if !k.waits() {
+            // Under `ties = "prefix"` the row's windows are read once it has
+            // joined every kernel ([`read_at_row`]).
+            if !k.waits() && !k.reads_at_row() {
                 let complete = k.window_size.is_none_or(|w| tau >= w);
                 let held = Held {
                     first: self.held_first,
@@ -3390,6 +3452,26 @@ impl Windows {
         if let Some(now) = row.clock {
             g.last_raw = Some(now);
             self.link_back(gi);
+        }
+        if self.derived.at_row {
+            let (mut p, groups) = self.split();
+            read_at_row(&mut p, &mut groups[gi], seq);
+            let g = &self.groups[gi];
+            for &ki in &self.derived.backward {
+                let ki = ki as usize;
+                let Some(limit) = self.derived.cap_rows[ki] else {
+                    continue;
+                };
+                if !reads_near(&self.kernels[ki]) {
+                    continue;
+                }
+                let len = g.queues[ki].len();
+                if len > limit {
+                    over = Some((ki, len));
+                } else if 2 * len > limit && half.is_none() {
+                    half = Some(ki);
+                }
+            }
         }
         if !has_clock {
             // A row-count clock repeats no stamp: the row's own backward
@@ -3800,11 +3882,14 @@ fn close<const W: bool>(
     // row at a stamp is in a backward "right" window (review R1, C3);
     // under "right" and "none" none at the stamp is. Each edge is the exact
     // span from the row (review R2, W1).
+    // Under `ties = "prefix"` the mirror of a backward prefix: of the rows
+    // at the row's own stamp, only the row and those after it are in.
     let near_in = k.closed.near(Direction::Forward);
-    q.evict::<W>(k, scratch, |_, _, j_off| {
+    let prefix = k.ties == Ties::Prefix;
+    q.evict::<W>(k, scratch, |j_seq, _, j_off| {
         let ahead = gap(form, t.off, j_off).cmp_zero();
         if near_in {
-            ahead == Ordering::Less
+            ahead == Ordering::Less || (prefix && j_seq < t.seq)
         } else {
             ahead != Ordering::Greater
         }
@@ -4375,6 +4460,71 @@ fn flush_in(p: &mut Parts<'_>, g: &mut Group) {
     // Emptied, not taken: a stamp's rows wait here on every row of a clock,
     // and the next row's push would make the list again.
     g.pending.clear();
+}
+
+/// Whether a backward kernel reads its row's own stamp as the row joins
+/// (`ties = "prefix"` under `"right"` or `"both"`): its read lets go the rows
+/// behind its window, so its queue is measured after it.
+#[inline]
+fn reads_near(k: &KernelDef) -> bool {
+    k.reads_at_row() && k.closed.near(Direction::Backward)
+}
+
+/// Under `ties = "prefix"`, row `seq`'s own backward windows, read as it
+/// joins: every kernel that reads at the row is read as the group stands,
+/// the row the newest it holds, so no later row of its stamp is in the
+/// window. A kernel whose own stamp is outside its window (`"left"`,
+/// `"none"`, under a `since` event) read the stamp's values as the stamp
+/// began, and an event at an earlier row of the stamp emptied them.
+#[cold]
+#[inline(never)]
+fn read_at_row(p: &mut Parts<'_>, g: &mut Group, seq: u64) {
+    let (tau, off, form) = (g.tau, g.off, g.form);
+    for (ki, k) in p.kernels.iter().enumerate() {
+        if !k.reads_at_row() {
+            continue;
+        }
+        let m = &p.members[ki];
+        if k.closed.near(Direction::Backward) {
+            by_width!(
+                g.queues[ki].wide(),
+                read_backward(
+                    k,
+                    p.ops,
+                    m,
+                    &mut g.queues[ki],
+                    p.scratch_sum,
+                    tau,
+                    off,
+                    form,
+                    &mut g.stamp_values[ki],
+                )
+            );
+        }
+        if !p.moments.is_empty() {
+            read_moments(ki, p.ops, m, p.moments, g, tau);
+        }
+        let complete = complete_at(k, &g.queues[ki], tau, off, form);
+        let held = Held {
+            first: p.held_first,
+            n_outputs: p.n_out,
+            values: &mut *p.held_values,
+            meta: &mut *p.held_meta,
+        };
+        write_backward(p.ops, m, seq, &g.stamp_values[ki], complete, held);
+        if g.queues[ki].has_ord() {
+            let held = Held {
+                first: p.held_first,
+                n_outputs: p.n_out,
+                values: &mut *p.held_values,
+                meta: &mut *p.held_meta,
+            };
+            by_width!(
+                g.queues[ki].wide(),
+                write_backward_ranks(p.ops, m, &g.queues[ki], &[seq], complete, held)
+            );
+        }
+    }
 }
 
 /// End group `g`'s open windows `how` (the silent list is the caller's): its

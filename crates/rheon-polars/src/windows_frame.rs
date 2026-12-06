@@ -821,6 +821,7 @@ fn plan(config: &WindowsConfig, input: &Schema) -> Result<Plan, Refused> {
                     _ => None,
                 },
                 closed: op.closed,
+                ties: op.ties,
                 since: match &op.since {
                     Some(e) => Some(since_input(&mut p, e, &incr_schema, &f.name, op)?),
                     None => None,

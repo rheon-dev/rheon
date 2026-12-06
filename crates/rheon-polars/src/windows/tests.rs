@@ -328,6 +328,7 @@ fn each_part_of_a_cores_invariants_is_checked_alone() {
 #[test]
 fn mass_at_a_long_half_life_is_the_even_kernels() {
     let kernel = |h: f64| KernelDef {
+        ties: crate::windows::Ties::Instant,
         direction: Direction::Backward,
         half_life: h,
         window_size: Some(5.0),
@@ -377,6 +378,7 @@ fn mass_at_a_long_half_life_is_the_even_kernels() {
 fn a_subnormal_half_life_is_refused() {
     for h in [5e-324, 1e-310] {
         let k = KernelDef {
+            ties: crate::windows::Ties::Instant,
             direction: Direction::Backward,
             half_life: h,
             window_size: Some(2.0),
@@ -1041,6 +1043,7 @@ fn all_kernels() -> (Vec<KernelDef>, Vec<OpDef>) {
     ] {
         let ki = kernels.len();
         kernels.push(KernelDef {
+            ties: crate::windows::Ties::Instant,
             direction,
             half_life,
             window_size: window,
@@ -1134,6 +1137,7 @@ fn all_kernels() -> (Vec<KernelDef>, Vec<OpDef>) {
     ] {
         let ki = kernels.len();
         kernels.push(KernelDef {
+            ties: crate::windows::Ties::Instant,
             direction,
             half_life: f64::INFINITY,
             window_size: window,
@@ -1205,6 +1209,7 @@ fn a_lone_operator_matches_its_definition() {
     cases.push((Direction::Backward, Closed::Right, Stat::Mean, None));
     for (i, (direction, closed, stat, window)) in cases.into_iter().enumerate() {
         let kernels = vec![KernelDef {
+            ties: crate::windows::Ties::Instant,
             direction,
             half_life: 3.0,
             window_size: window,
@@ -1389,6 +1394,7 @@ fn every_operator_matches_its_definition_across_resets() {
 fn a_mean_with_no_decay_needs_a_window() {
     let err = Windows::new(
         vec![KernelDef {
+            ties: crate::windows::Ties::Instant,
             direction: Direction::Backward,
             half_life: f64::INFINITY,
             window_size: None,
@@ -1502,6 +1508,7 @@ fn assert_mirror(rows: &[Row], c: ClockCfg, ends: impl Fn(&[Row], usize) -> bool
     // on the far side -- "left" mirrors "right", "both" mirrors itself.
     for (closed, mirrored) in [(Closed::Right, Closed::Left), (Closed::Both, Closed::Both)] {
         let k = KernelDef {
+            ties: crate::windows::Ties::Instant,
             direction: Direction::Forward,
             half_life: 3.0,
             window_size: Some(5.0),
@@ -1631,6 +1638,7 @@ fn many_groups_stream(seed: u64, n: usize, groups: usize, per: usize) -> Vec<Row
 /// group stays on the silent list for the whole stream.
 fn one_sum(closed: Closed) -> (Vec<KernelDef>, Vec<OpDef>) {
     let k = KernelDef {
+        ties: crate::windows::Ties::Instant,
         direction: Direction::Backward,
         half_life: 50.0,
         window_size: None,
@@ -1755,6 +1763,7 @@ fn rows_at_one_stamp_share_a_backward_window() {
     let c = cfg(100.0, None, None);
     let sums = |closed: Closed| {
         let k = KernelDef {
+            ties: crate::windows::Ties::Instant,
             direction: Direction::Backward,
             half_life: f64::INFINITY,
             window_size: Some(2.0),
@@ -1811,6 +1820,7 @@ fn the_backward_mean_is_the_recursion() {
         .collect();
     let h = 1.0;
     let k = KernelDef {
+        ties: crate::windows::Ties::Instant,
         direction: Direction::Backward,
         half_life: h,
         window_size: None,
@@ -1916,6 +1926,7 @@ fn the_variance_on_a_unit_clock_is_polars_adjust_false() {
         .collect();
     for (h, bias) in [(1.0, false), (6.5, true), (6.5, false), (40.0, false)] {
         let k = KernelDef {
+            ties: crate::windows::Ties::Instant,
             direction: Direction::Backward,
             half_life: h,
             window_size: None,
@@ -2025,6 +2036,7 @@ fn a_variance_at_a_level_decays_with_its_history() {
         })
         .collect();
     let k = KernelDef {
+        ties: crate::windows::Ties::Instant,
         direction: Direction::Backward,
         half_life: h,
         window_size: None,
@@ -2065,6 +2077,7 @@ fn a_variance_at_a_level_decays_with_its_history() {
 #[test]
 fn a_variance_looks_back_only() {
     let k = |direction| KernelDef {
+        ties: crate::windows::Ties::Instant,
         direction,
         half_life: 2.0,
         window_size: Some(4.0),
@@ -2126,6 +2139,7 @@ fn a_variance_looks_back_only() {
 #[test]
 fn a_reset_discards_and_a_cut_follows_partial() {
     let k = KernelDef {
+        ties: crate::windows::Ties::Instant,
         direction: Direction::Forward,
         half_life: 2.0,
         window_size: Some(5.0),
@@ -2250,6 +2264,7 @@ fn min_samples_counts_rows_with_a_value() {
         })
         .collect();
     let k = KernelDef {
+        ties: crate::windows::Ties::Instant,
         direction: Direction::Backward,
         half_life: f64::INFINITY,
         window_size: Some(3.0),
@@ -2319,6 +2334,7 @@ fn a_saved_state_resumes_at_any_row() {
 #[test]
 fn a_step_back_is_refused_and_changes_nothing() {
     let k = KernelDef {
+        ties: crate::windows::Ties::Instant,
         direction: Direction::Backward,
         half_life: 2.0,
         window_size: None,
@@ -2408,6 +2424,7 @@ fn an_edge_is_decided_from_the_two_rows_clocks() {
             ),
         ] {
             let k = KernelDef {
+                ties: crate::windows::Ties::Instant,
                 direction,
                 half_life: f64::INFINITY,
                 window_size: Some(0.3),
@@ -2459,6 +2476,7 @@ fn an_edge_is_decided_from_the_two_rows_clocks() {
 #[test]
 fn with_groups_a_session_is_each_groups() {
     let k = KernelDef {
+        ties: crate::windows::Ties::Instant,
         direction: Direction::Backward,
         half_life: f64::INFINITY,
         window_size: None,
@@ -2558,6 +2576,7 @@ fn a_numeric_window_on_a_temporal_clock_decides_the_same_edges() {
         (Direction::Forward, Closed::Left),
     ] {
         let integer = KernelDef {
+            ties: crate::windows::Ties::Instant,
             direction,
             half_life: f64::INFINITY,
             window_size: Some(0.3),
@@ -2607,6 +2626,7 @@ fn a_numeric_window_on_a_temporal_clock_decides_the_same_edges() {
 #[test]
 fn a_silent_groups_reset_after_a_capped_gap_is_a_cut() {
     let k = KernelDef {
+        ties: crate::windows::Ties::Instant,
         direction: Direction::Forward,
         half_life: f64::INFINITY,
         window_size: Some(10.0),
@@ -2695,6 +2715,7 @@ fn a_kernels_window_ns_must_be_its_window_size() {
         rank_method: None,
     };
     let k = KernelDef {
+        ties: crate::windows::Ties::Instant,
         direction: Direction::Backward,
         half_life: 1.0,
         window_size: Some(0.3),
@@ -2717,6 +2738,7 @@ fn a_kernels_window_ns_must_be_its_window_size() {
 #[test]
 fn the_core_refuses_what_it_cannot_run_by_name() {
     let kernel = |direction, half_life, window_size| KernelDef {
+        ties: crate::windows::Ties::Instant,
         direction,
         half_life,
         window_size,
@@ -2910,6 +2932,7 @@ fn the_core_refuses_what_it_cannot_run_by_name() {
 #[test]
 fn the_core_counts_its_outputs_and_the_rows_its_windows_hold() {
     let k = KernelDef {
+        ties: crate::windows::Ties::Instant,
         direction: Direction::Backward,
         half_life: 3.0,
         window_size: Some(5.0),
@@ -3018,6 +3041,7 @@ fn long_kernels(window: f64, half_life: f64) -> (Vec<KernelDef>, Vec<OpDef>) {
         for closed in [Closed::Right, Closed::Left, Closed::Both, Closed::Neither] {
             let ki = kernels.len();
             kernels.push(KernelDef {
+                ties: crate::windows::Ties::Instant,
                 direction,
                 half_life,
                 window_size: Some(window),

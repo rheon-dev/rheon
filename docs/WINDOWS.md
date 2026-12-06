@@ -115,7 +115,8 @@ the last unit. So the time-weighted mean is 0.9, where a mean by count is
 
 **A window holds the rows Polars' `rolling_*_by` would give it.** Windows
 are taken over clock values, so every row that shares a clock value (its
-*stamp*) gets the same window, the rows after it at that stamp included.
+*stamp*) gets the same window, the rows after it at that stamp included,
+unless `ties="prefix"` says otherwise (below).
 With `w` the `window_size`, `closed` sets which ends are in, and so when a
 window that looks back has its value:
 
@@ -164,6 +165,36 @@ with a value than `min_samples` is null instead, and a sum's default is 0.
 Looking ahead from 0.0 under `"right"`, `(0, 2]` holds both rows at 1.0 and
 the row at 2.0. The last two rows' windows ahead are still open when the
 input ends, so they are null.
+
+**`ties="prefix"` holds only the rows of a row's own stamp up to the row
+itself, in the frame's order.** Every window operator takes it. The default,
+`ties="instant"`, reads a stamp whole, so the first row at a stamp reads the
+rows after it, and its value waits for the stamp to close. A system that
+computes a feature on each row as it arrives cannot have that value: of
+twenty fills stamped in one millisecond, the first does not yet know the
+twentieth. Under `"prefix"` no row reads a later row of its own stamp, and a
+window that looks back is known as its row arrives. Looking ahead it holds
+the row and the stamp's rows after it. Where `closed` leaves the row's own
+stamp out of the window, and on a clock that repeats no stamp, the two
+settings agree. The same five rows, counted looking back:
+
+```python
+stamps = pl.DataFrame({"t": [0.0, 1.0, 1.0, 2.0, 3.5], "one": 1.0})
+count = lambda ties: rp.ops.ewm_sum("one", half_life=float("inf"), window_size=2.0, ties=ties)
+both = rp.stream.with_windows(
+    stamps, instant=count("instant"), prefix=count("prefix"), clock="t", gap_cap=10.0
+)
+print(both["instant"].to_list())
+print(both["prefix"].to_list())
+```
+
+```text
+[1.0, 3.0, 3.0, 3.0, 2.0]
+[1.0, 2.0, 3.0, 3.0, 2.0]
+```
+
+The first row at 1.0 holds the row at 0.0 and itself, and the second the
+row at 0.0 and both rows at 1.0.
 
 **A row is in a window by its stamp, but a mean weighs it by the part of
 its held interval inside the window.** So under `"left"` or `"both"`, a row

@@ -17,6 +17,7 @@ fn cfg() -> ClockCfg {
 
 fn kernel(window: Option<f64>, closed: Closed, since: Option<usize>) -> KernelDef {
     KernelDef {
+        ties: crate::windows::Ties::Instant,
         direction: Direction::Backward,
         half_life: f64::INFINITY,
         window_size: window,
@@ -404,8 +405,9 @@ fn the_flush_completeness_gated_on_since_agrees_with_the_extrema_test() {
 
 /// P1a-7: the rows a capped queue holds once a row is taken are worked out
 /// before anything moves, and are the rows it then holds, on every row:
-/// both directions, every `closed`, ties, a `since` event, two groups, a
-/// gap past the cap and a session change. A queue whose cap one row passes
+/// both directions, every `closed`, ties under either `ties` setting
+/// (task 675), a `since` event, two groups, a gap past the cap and a session
+/// change. A queue whose cap one row passes
 /// refuses that row with the core as it was, to the byte, and takes the
 /// rows after it that fit.
 #[test]
@@ -422,14 +424,17 @@ fn a_queue_is_measured_with_the_row_before_the_row_is_taken() {
                 if since.is_some() && direction == Direction::Forward {
                     continue;
                 }
-                ops.push(OpDef {
-                    kernel: kernels.len(),
-                    ..op(Stat::Max, Partial::Keep, Some(1 << 20))
-                });
-                kernels.push(KernelDef {
-                    direction,
-                    ..kernel(Some(1.5), closed, since)
-                });
+                for ties in [Ties::Instant, Ties::Prefix] {
+                    ops.push(OpDef {
+                        kernel: kernels.len(),
+                        ..op(Stat::Max, Partial::Keep, Some(1 << 20))
+                    });
+                    kernels.push(KernelDef {
+                        direction,
+                        ties,
+                        ..kernel(Some(1.5), closed, since)
+                    });
+                }
             }
         }
     }

@@ -115,10 +115,15 @@ pub(super) fn cap_of(k: &KernelDef, ops: &[OpDef], members: &[usize]) -> Option<
 /// The rows at the oldest end of `q` that `stale` takes, given each row's
 /// raw clock: the rows an eviction by it pops, counted with nothing moved.
 /// A queue's rows are in clock order, so `stale` holds on a prefix.
-fn leaving(q: &Queue, stale: impl Fn(i64) -> bool) -> usize {
-    let front = (0..q.front.len()).rev().map(|i| q.front.off[i]);
-    let back = (0..q.back.len()).map(|i| q.back.off[i]);
-    front.chain(back).take_while(|&off| stale(off)).count()
+fn leaving(q: &Queue, stale: impl Fn(u64, i64) -> bool) -> usize {
+    let front = (0..q.front.len())
+        .rev()
+        .map(|i| (q.front.seq[i], q.front.off[i]));
+    let back = (0..q.back.len()).map(|i| (q.back.seq[i], q.back.off[i]));
+    front
+        .chain(back)
+        .take_while(|&(seq, off)| stale(seq, off))
+        .count()
 }
 
 /// The rows kernel `ki`'s queue of group `g` holds once a row at raw clock
@@ -148,7 +153,7 @@ pub(super) fn rows_after(
         return joins;
     }
     let past = |from: i64, far: bool| {
-        move |t_off: i64| {
+        move |_: u64, t_off: i64| {
             let age = gap(form, t_off, from).cmp_window(k);
             if far {
                 age == Ordering::Greater
@@ -160,10 +165,11 @@ pub(super) fn rows_after(
     let gone = match k.direction {
         Direction::Backward => {
             let far = k.closed.far(Direction::Backward);
-            let waits = k.closed.near(Direction::Backward);
+            let waits = k.closed.near(Direction::Backward) && k.ties == super::Ties::Instant;
             // Under "right" and "both" the last stamp is read, at its own
-            // clock, as this one arrives; under "left" and "none" this
-            // stamp is read before its first row joins.
+            // clock, as this one arrives; under "left" and "none", and under
+            // `ties = "prefix"`, this stamp's window is let go to before its
+            // first row joins.
             let read = if !new_stamp {
                 0
             } else if waits {
@@ -176,7 +182,7 @@ pub(super) fn rows_after(
                 leaving(q, past(off, far))
             };
             let since = if event {
-                leaving(q, |t_off| {
+                leaving(q, |_, t_off| {
                     gap(form, t_off, off).cmp_zero() == Ordering::Greater
                 })
             } else {
@@ -196,16 +202,17 @@ pub(super) fn rows_after(
                 }
             };
             let near_in = k.closed.near(Direction::Forward);
+            let prefix = k.ties == super::Ties::Prefix;
             g.waiting
                 .iter()
                 .skip(g.closed[ki])
                 .take_while(|t| reaches(t))
                 .last()
                 .map_or(0, |t| {
-                    leaving(q, |j_off| {
+                    leaving(q, |j_seq, j_off| {
                         let ahead = gap(form, t.off, j_off).cmp_zero();
                         if near_in {
-                            ahead == Ordering::Less
+                            ahead == Ordering::Less || (prefix && j_seq < t.seq)
                         } else {
                             ahead != Ordering::Greater
                         }

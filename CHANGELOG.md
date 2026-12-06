@@ -61,6 +61,33 @@ functions or window operators, outside the `Moves:` grammar.
   a weight of `1e-100`), and is now the target's count. Where no scale is
   kept, its bits are as before.
 
+### Added
+
+- **`ties="instant"|"prefix"` on every window operator** (PLAN 675):
+  `ewm_mean`, `ewm_sum`, `ewm_rate`, `ewm_quantile`, `ewm_var`, `ewm_std`,
+  `ewm_moments`, `ewm_profile`, `rolling_max`, `rolling_min`,
+  `rolling_quantile` and `rolling_rank`, each looking back and ahead. It
+  says which rows of a row's own stamp its window holds, where `closed` puts
+  that stamp in it. `"instant"`, the default and the only reading before,
+  is Polars' `rolling_*_by`: a stamp is read whole, so on tied stamps a
+  null row's time-weighted mean carried a later row's value
+  (`t=[0,1,2,2,2,3]`, `x=[1,3,null,null,9,null]`, half-life 2: 3.757 on the
+  null rows at `t=2`, which only the 9 after them brings). `"prefix"` holds
+  the stamp's rows up to and including the row, in the frame's order, so no
+  row reads a later row of its stamp and a window looking back is known as
+  its row arrives (those null rows carry 1.586, the mean before the 9, as
+  Polars' `ewm_mean_by` filled forward gives); looking ahead it holds the
+  row and the stamp's rows after it. Held to Polars' `rolling_*_by` and
+  `ewm_mean_by` on the rows so far, to the default on the input cut at each
+  row, and, on a clock that repeats no stamp, to the default's bits. The
+  setting is written into the operator's formula and a saved window state
+  only as `"prefix"`, so a formula, a column name and a state of the default
+  keep their bytes, and a state saved before loads as `"instant"`; a release
+  before this one refuses a `"prefix"` formula by its parameter's name
+  (new frozen fixture `with_windows_ties`). A run still resumes only on a
+  file that starts after the last stamp its state read, under either
+  setting. No output moves.
+
 ### Fixed
 
 - **`expectile`'s one pass reads its penalty at the rows' own weights**

@@ -894,6 +894,7 @@ mod tests {
 
     fn var_def() -> ProfileDef {
         ProfileDef {
+            ties: crate::windows::Ties::Instant,
             stat: ProfileStat::Var,
             bins: 0,
             period: PhaseSpan::Units(6.0),
@@ -914,6 +915,7 @@ mod tests {
 
     fn kernel() -> KernelDef {
         KernelDef {
+            ties: crate::windows::Ties::Instant,
             direction: Direction::Backward,
             half_life: 12.0,
             window_size: None,

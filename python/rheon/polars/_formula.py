@@ -828,6 +828,20 @@ MAX_MIN_SAMPLES = 2**32 - 1
 MAX_STATE_BYTES = 64 << 20
 
 
+def _ties(who: str, ties: Any, params: dict[str, Any]) -> None:
+    """Check ``ties`` and write it into ``params`` where it is not the
+    default: a node of the default keeps its text, so its column's name and
+    a saved state's bytes do not move."""
+    if ties not in ("instant", "prefix"):
+        raise ValueError(
+            f'{who}: ties must be "instant" or "prefix", but it is {ties!r}. Set ties to '
+            f'"instant" to read every row of a row\'s own stamp, or to "prefix" to read only '
+            f"the rows of the stamp up to the row."
+        )
+    if ties == "prefix":
+        params["ties"] = "prefix"
+
+
 def operator(
     name: str,
     input: Any,
@@ -835,6 +849,7 @@ def operator(
     half_life: Any = None,
     window_size: Any = None,
     closed: str = "right",
+    ties: Any = "instant",
     min_samples: int = 1,
     partial: str | None = None,
     bias: Any = None,
@@ -922,6 +937,7 @@ def operator(
                 f"closed must be {names}, but it is {closed!r}. Set closed to {names}."
             )
     params["closed"] = closed
+    _ties(who, ties, params)
     # Any integer Polars' `rolling_*_by` takes, a numpy one included, up to
     # the core's ceiling, named; past it the refusal came later and said "at
     # least 1" (review round 4, PD4).
@@ -1217,6 +1233,7 @@ def moments_operator(
     window_size: Any,
     lag_tolerance: Any,
     partial: Any,
+    ties: Any = "instant",
 ) -> pl.Expr:
     """The expression of :func:`~rheon.polars.ops.ewm_moments`: its legs
     and their lags read from the keys of ``legs``, each checked here so a
@@ -1329,6 +1346,7 @@ def moments_operator(
             f"the first row would have no finite weight. Give window_size, or a finite half_life."
         )
     params["closed"] = "right"
+    _ties(who, ties, params)
     if partial is not None:
         if partial not in ("keep", "null", "drop"):
             raise ValueError(
@@ -1382,6 +1400,7 @@ def profile(
     quantile: Any = None,
     window_size: Any = None,
     closed: Any = "right",
+    ties: Any = "instant",
     offset: Any = None,
     weight: Any = None,
     min_samples: Any = 1,
@@ -1416,6 +1435,7 @@ def profile(
             f"Set closed to one of those words."
         )
     params["closed"] = closed
+    _ties(who, ties, params)
     if (bins is None) == (harmonics is None):
         raise TypeError(
             f"{who}: give bins or harmonics, one of them: how many equal phases the period "
