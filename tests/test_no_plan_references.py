@@ -167,6 +167,7 @@ FILES: list[str] = [
     "docs/how-to/compare-each-group-with-the-others.md",
     "docs/how-to/aggregate-ticks-into-bars.md",
     "docs/how-to/remove-splits-and-dividends.md",
+    "docs/how-to/learn-only-during-fixed-hours.md",
     "docs/how-to/watch-a-feeds-timing.md",
     "docs/how-to/checkpoint-a-pipeline-of-stages.md",
     "docs/how-to/run-a-bank-from-rust.md",

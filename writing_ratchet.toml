@@ -1114,6 +1114,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [vocabulary."crates/rheon-py/src/class_metrics.rs#messages"]
 
+[vocabulary."docs/how-to/learn-only-during-fixed-hours.md"]
+
 [vocabulary."docs/how-to/merge-streams-by-the-clock.md"]
 
 [vocabulary."docs/how-to/remove-splits-and-dividends.md"]
@@ -1207,9 +1209,13 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [vocabulary."python/rheon/polars/_warnings.py#docstrings"]
 
+[sentences."docs/how-to/learn-only-during-fixed-hours.md"]
+
 [sentences."docs/how-to/merge-streams-by-the-clock.md"]
 
 [sentences."docs/how-to/remove-splits-and-dividends.md"]
+
+[kinds."docs/how-to/learn-only-during-fixed-hours.md"]
 
 [kinds."docs/how-to/merge-streams-by-the-clock.md"]
 
