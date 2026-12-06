@@ -1116,6 +1116,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [vocabulary."docs/how-to/merge-streams-by-the-clock.md"]
 
+[vocabulary."docs/how-to/remove-splits-and-dividends.md"]
+
 [vocabulary."python/rheon/_cpu_check.py#messages"]
 
 [vocabulary."python/rheon/_env.py#messages"]
@@ -1207,4 +1209,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [sentences."docs/how-to/merge-streams-by-the-clock.md"]
 
+[sentences."docs/how-to/remove-splits-and-dividends.md"]
+
 [kinds."docs/how-to/merge-streams-by-the-clock.md"]
+
+[kinds."docs/how-to/remove-splits-and-dividends.md"]

@@ -71,6 +71,7 @@ mechanism.
 | [how-to/run-a-bank-from-rust.md](how-to/run-a-bank-from-rust.md) | you want to run a bank inside a Rust program with no Python — how to add the `rheon-bank` crate, fit and serve a bank on plain Rust columns, serve a bank fitted in Python, and recover from a refused batch with `is_broken` |
 | **How-tos: features and targets** | |
 | [how-to/make-window-features.md](how-to/make-window-features.md) | you want features that look back over the stream, made as columns before the bank |
+| [how-to/remove-splits-and-dividends.md](how-to/remove-splits-and-dividends.md) | you read a long mean or window of a stock's raw price and want the splits and ex-dividend drops out of it — how to build a forward factor and a total-return index before the bank, read the level back in today's price units, and carry them across batches |
 | [how-to/make-a-target-that-looks-ahead.md](how-to/make-a-target-that-looks-ahead.md) | you want a target computed from the rows after each row, as a column or as a formula target the bank holds until its window closes |
 | [how-to/scale-a-feature-by-its-spread.md](how-to/scale-a-feature-by-its-spread.md) | you want a coefficient per current standard deviation of a feature, from its z-score against its own recent spread |
 | [how-to/weight-rows-by-a-robust-scale.md](how-to/weight-rows-by-a-robust-scale.md) | you want each row to count by a robust scale of its target, without reading targets not yet known |
