@@ -34,6 +34,22 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **A `gmm` whose covariance no longer factorizes says so, and starts
+  over** (PLAN 641; review 2026-12-05, THY-23). Where a covariance with
+  `reg_covar` failed its Cholesky factor, every row from there was null
+  with no `withheld_reason`, for good: the read failed for every row, each
+  row only aged the components, which moves no ratio between them, and the
+  weight kept growing, so the restart after a long gap never came. Under
+  `covariance_type="tied"` this happened on two components past about
+  `1e7` noise scales apart: 3,968 of 4,000 rows scored at `1e7`, 2 at
+  `1e8`, none at `3e9`. Such a row now reads `ill_conditioned`, and a row
+  of weight there sends the model back to its start, the first row of a
+  new buffer, with its weight from that row; the rows after it are
+  withheld for the start's own reasons until a fit starts again. A row of
+  weight 0 is named and learns nothing. A model whose covariances
+  factorize, as every ordinary stream's do, is untouched. Moves:
+  `gmm.*` on the rows from a covariance that does not factorize.
+
 - **A windowed `hawkes` forgets a large mark once it has left** (PLAN 640;
   review 2026-12-05, THY-27 (2)). Dropping the window's oldest row takes
   back what it added by subtraction, which rounds at about `ε` times the

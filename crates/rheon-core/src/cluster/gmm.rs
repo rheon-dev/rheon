@@ -466,6 +466,12 @@ pub struct GmmRead {
     pub dist: f64,
 }
 
+/// A read the state cannot give, whatever the row: a covariance with
+/// `reg_covar` that does not factorize. Reported as
+/// [`crate::Reason::IllConditioned`], and the model starts again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Unfactored;
+
 /// A Gaussian mixture by online EM.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Gmm {
@@ -642,13 +648,24 @@ impl Gmm {
     /// The row's read from the current components, or `None` before the
     /// start or where no component can score it.
     pub fn read(&self, x: &[f64]) -> Option<GmmRead> {
-        let comps = self.comps.as_ref()?;
+        self.read_checked(x).ok().flatten()
+    }
+
+    /// [`Self::read`], telling a read the state cannot give from one the
+    /// row cannot take: [`Unfactored`] where a covariance with `reg_covar`
+    /// does not factorize, which no row can be scored against; `Ok(None)`
+    /// before the start, with no weight, or where no component scores the
+    /// row.
+    fn read_checked(&self, x: &[f64]) -> Result<Option<GmmRead>, Unfactored> {
+        let Some(comps) = self.comps.as_ref() else {
+            return Ok(None);
+        };
         let (k, kk) = (self.cfg.n_features, self.cfg.n_components);
         let reg = self.cfg.reg_covar;
         let mass = comps.mass();
         let total: f64 = mass.iter().sum();
         if total <= 0.0 {
-            return None;
+            return Ok(None);
         }
         let mut logp = vec![f64::NEG_INFINITY; kk];
         let mut quad = vec![f64::NAN; kk];
@@ -658,8 +675,8 @@ impl Gmm {
         // once a row.
         let shared = match comps {
             Comps::Spherical(_) | Comps::Tied { .. } => {
-                let fit = self.moments()?;
-                Some(Scorer::all(&self.cfg, &fit.covs, &fit.weights)?)
+                let fit = self.moments().ok_or(Unfactored)?;
+                Some(Scorer::all(&self.cfg, &fit.covs, &fit.weights).ok_or(Unfactored)?)
             }
             _ => None,
         };
@@ -686,7 +703,7 @@ impl Gmm {
                             m[i * k + l] = e.cov(i, l) + if i == l { reg } else { 0.0 };
                         }
                     }
-                    let f = SpdFactor::of(&m, k)?;
+                    let f = SpdFactor::of(&m, k).ok_or(Unfactored)?;
                     (f.log_det(), f.quad_forms(&delta, k, 1)[0])
                 }
                 Comps::Diag(c) => {
@@ -704,14 +721,16 @@ impl Gmm {
             quad[j] = q;
             logp[j] = (mass[j] / total).ln() - 0.5 * (k as f64 * LN_2PI + log_det + q);
         }
-        let (resp, log_density) = normalize(&logp)?;
+        let Some((resp, log_density)) = normalize(&logp) else {
+            return Ok(None);
+        };
         let cluster = argmax(&resp);
-        Some(GmmRead {
+        Ok(Some(GmmRead {
             resp,
             cluster,
             log_density,
             dist: quad[cluster].sqrt(),
-        })
+        }))
     }
 
     /// Learns a row of weight `w` after a decay `lam`: the online EM step
@@ -719,8 +738,45 @@ impl Gmm {
     /// start. A direct caller's row of weight 0 decays the weights and
     /// learns nothing; a stream hands the model none.
     pub fn learn(&mut self, x: &[f64], w: f64, lam: f64) {
-        let read = self.read(x);
-        self.learn_read(x, w, lam, read.as_ref());
+        let read = self.read_checked(x);
+        self.learn_checked(x, w, lam, read);
+    }
+
+    /// [`Self::learn_read`] from a read that may have failed for the state:
+    /// where a covariance does not factorize, no row can be scored against
+    /// the components again (they are aged by every row they cannot score,
+    /// which moves no ratio between them), so a row of weight goes back to
+    /// the start, the first of a new buffer, and the rows from there are
+    /// withheld until a fit starts again. A row of weight 0 learns nothing
+    /// and leaves the components as they are (hard rule 9).
+    fn learn_checked(
+        &mut self,
+        x: &[f64],
+        w: f64,
+        lam: f64,
+        read: Result<Option<GmmRead>, Unfactored>,
+    ) {
+        match read {
+            Ok(read) => self.learn_read(x, w, lam, read.as_ref()),
+            Err(Unfactored) if w > 0.0 => {
+                self.restart();
+                self.learn_read(x, w, 1.0, None);
+            }
+            Err(Unfactored) => self.learn_read(x, w, lam, None),
+        }
+    }
+
+    /// Back to the start: no components, an empty buffer, no weight.
+    fn restart(&mut self) {
+        self.comps = None;
+        self.buf_x.clear();
+        self.buf_w.clear();
+        self.next_try = 1;
+        self.since_try = 0;
+        self.last_fit = None;
+        self.last_fewer = None;
+        self.wait = GmmWait::WarmUp;
+        self.n = 0.0;
     }
 
     /// [`Self::learn`] with the row's read already taken from the state
@@ -731,15 +787,7 @@ impl Gmm {
         // goes back to its start, with the row the first of a new buffer.
         let held = self.comps.is_some() || !self.buf_w.is_empty();
         if held && w > 0.0 && lam * self.n <= w * f64::MIN_POSITIVE {
-            self.comps = None;
-            self.buf_x.clear();
-            self.buf_w.clear();
-            self.next_try = 1;
-            self.since_try = 0;
-            self.last_fit = None;
-            self.last_fewer = None;
-            self.wait = GmmWait::WarmUp;
-            self.n = 0.0;
+            self.restart();
             return self.learn_read(x, w, 1.0, None);
         }
         self.n = lam * self.n + w;
@@ -1332,11 +1380,11 @@ impl Gmm {
 
     /// The row's read after a decay `lam`: none where the decay leaves the
     /// history below the smallest normal double, which the row forgets.
-    fn read_after(&self, x: &[f64], lam: f64) -> Option<GmmRead> {
+    fn read_after(&self, x: &[f64], lam: f64) -> Result<Option<GmmRead>, Unfactored> {
         if lam * self.n < f64::MIN_POSITIVE {
-            return None;
+            return Ok(None);
         }
-        self.read(x)
+        self.read_checked(x)
     }
 
     /// The row's slots from its read, NaN where it is withheld.
@@ -1454,13 +1502,20 @@ impl OnlineModel for Gmm {
         // Decay moves no weight ratio, mean or covariance, so the read
         // before it is the read after it: `predict`'s.
         let read = self.read_after(x, lam);
-        self.write(read.as_ref(), n_before, &mut out.pred);
+        self.write(
+            read.as_ref().ok().and_then(Option::as_ref),
+            n_before,
+            &mut out.pred,
+        );
+        if read.is_err() {
+            out.withhold(crate::Reason::IllConditioned);
+        }
         let w = if weight.is_finite() && weight > 0.0 {
             weight
         } else {
             0.0
         };
-        self.learn_read(x, w, lam, read.as_ref());
+        self.learn_checked(x, w, lam, read);
         out.n_eff = n_before;
         out.extra = None;
     }
@@ -1471,9 +1526,18 @@ impl OnlineModel for Gmm {
         }
         let mut pred = Vec::new();
         let lam = self.cfg.decay.factor(d_clock);
-        self.write(self.read_after(x, lam).as_ref(), self.n, &mut pred);
+        let read = self.read_after(x, lam);
+        self.write(
+            read.as_ref().ok().and_then(Option::as_ref),
+            self.n,
+            &mut pred,
+        );
         Step {
-            withheld: crate::Reason::None,
+            withheld: if read.is_err() {
+                crate::Reason::IllConditioned
+            } else {
+                crate::Reason::None
+            },
             target_n_eff: Vec::new(),
             pred,
             n_eff: self.n,
@@ -1529,3 +1593,7 @@ impl OnlineModel for Gmm {
 #[cfg(test)]
 #[path = "gmm_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "gmm_tied_tests.rs"]
+mod tied_tests;

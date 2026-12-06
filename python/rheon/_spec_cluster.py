@@ -656,7 +656,10 @@ def gmm(
     so a cluster that stops getting rows loses weight and its ``π_j`` falls
     toward 0; it is still scored, and takes rows again if they return near
     it. A history decayed below the smallest normal double is forgotten:
-    the model starts over from an empty buffer. Before the start, under a
+    the model starts over from an empty buffer. So does a model whose
+    covariance with ``reg_covar`` no longer factorizes, against which no
+    row can be scored: that row is withheld as ``"ill_conditioned"``, and
+    the rows after it for the start's own reasons. Before the start, under a
     half-life of ``h`` rows the buffer's Kish size cannot pass ``(1 + λ) /
     (1 − λ)``, about ``2.9 h``, so condition 1 needs that ceiling past the
     rows it asks for.
