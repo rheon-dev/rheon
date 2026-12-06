@@ -843,6 +843,109 @@ functions or window operators, outside the `Moves:` grammar.
   indirect call, which a process under indirect branch tracking (CET's
   IBT) allows only onto that landing pad. Every other CPU reads it as a
   no-op.
+- **`dist_fit`'s normal inverse Gaussian quantiles and shortfalls in the
+  deep tail** (PLAN 644): a quantile is solved by Newton's method on the
+  log of its tail, and the tail was carried from the median by adding and
+  subtracting strips, so a tail of `10⁻⁹` held a few `10⁻¹⁶` of rounding:
+  below it quantiles repeated, reversed or ran to `−3·10¹⁷³`, each shortfall
+  sat above its quantile (at `a = 1.5`, `b = 0.5`, `10⁻⁹`: `q = −19.29`
+  against `−8.672`, `ES = −3.9·10⁻⁹`), and nothing was withheld; from
+  `10⁻⁶` the carried strips were `10⁻¹¹` off. Where the carried rounding
+  reaches the tail, the steps stop closing in, or the solve converges on a
+  tail whose rounding could move the root past its tolerance, the tail is
+  now integrated whole, in a variable in which its exponent is linear, in
+  logs: within `1.3·10⁻¹⁵` (quantile) and `2.8·10⁻¹⁴` (shortfall) of 30-digit
+  mpmath from `10⁻⁶` to `10⁻²⁰` on seven shapes, and `F(q)/p − 1` within
+  `1.6·10⁻¹³` at `10⁻³⁰⁰`; scipy's `norminvgauss.ppf` agrees to its own
+  precision. A level whose solve does not meet its tolerance is null, with
+  `withheld_reason_<t>` `level_not_converged`, a new reason. The levels a
+  carried tail holds to its tolerance (from `10⁻³` up on the shapes
+  checked, every level `0.01` to `0.99` over 630 shapes) are as they were;
+  so is the cost at those levels (97 µs a row at 0.05 and 0.95 against 96,
+  on arm64), and the deep levels cost less (199 µs a row for four levels
+  from `10⁻³` to `10⁻¹²` against 340). The information in the fit's
+  coordinates is now formed node by node, each quadrature node's scores
+  taken to the fit's coordinates before their outer product, so it is
+  positive semi-definite by construction (Johnson's SU's form), where it was
+  `Jᵀ I(θ) J` formed after the quadrature: toward the normal at a large skew
+  (`ζ` past about 2,500, `|asinh(b/ζ)|` past about 2.6) that product's
+  rounding left a direction of negative curvature (`−2.6·10⁻¹²` of the
+  largest eigenvalue), which the trusted-share statistic could read as
+  converged. The same information in another rounding moves every fit by
+  its last digits: about `4·10⁻⁹` relative on the outputs (`5.5·10⁻⁹` the
+  most on the golden stream's), and up to `2.2·10⁻⁷` relative on a saved
+  fit's doubles (an entry of the information near 0; the parameters about
+  `10⁻⁹`). A 2.1.0 state goes on to its frozen continuation to the bit; the
+  state this build writes after the same rows is held within `2.5·10⁻⁷` of
+  2.1.0's (rule 5's forty-eighth exception). Moves: `dist_fit.q*`,
+  `dist_fit.es*` (`family="nig"`, at levels whose carried tail could not
+  be held to the solve's tolerance, toward mpmath), `dist_fit.*`
+  (`family="nig"`, every field by about `4·10⁻⁹` relative).
+- **The incomplete gamma function reads Temme's expansion where its series
+  cannot converge** (PLAN 645): near `x = a` its series and continued
+  fraction take about `9√a` terms, past their cap of 100,000 from `a`
+  about `10⁸`, and returned the partial sum: `P(10⁹, 10⁹)` read `0.50078`
+  against scipy's `0.5000042`, `P(10¹⁰, 10¹⁰)` `0.341`, and `a = x = 10¹⁶`
+  NaN. Where a loop ends at its cap, or the fraction's first denominator
+  vanishes, the value is now Temme's uniform expansion (DLMF 8.12), within 2
+  ulps of `scipy.special.gammainc` at shapes from `10⁹` to `10³⁰` and 51 of
+  45-digit mpmath at `y = 18`; outside the expansion's domain it is NaN,
+  never a partial sum. The quantile's bisection takes
+  `lo √(hi/lo)` where `√(lo hi)` overflows or underflows (both ends past
+  `1.3·10¹⁵⁴` or below `1.5·10⁻¹⁵⁴`), and its own root, to the bit, inside
+  that range. Helpers move: `rheon_core::special::gammainc` and `gammaincc`,
+  at the shapes past about `10⁸` near `x = a` where they returned a partial
+  sum or NaN.
+- **The incomplete gamma function's prefix keeps its digits near `x = a`**
+  (PLAN 645): from `a = 20` the prefix `xᵃ e⁻ˣ/Γ(a)` is read from
+  `a (ln(1 + t) − t)`, `t = (x − a)/a`, and `ln(1 + t) − t` was
+  `log1p(t) − t`, whose rounding of `|t|` ulps `a` turned into about
+  `|x − a|` ulps of the value: `P(10⁸, 10⁸ − 6·10⁴)` was 14,000 ulps off
+  45-digit mpmath, `P(3·10⁵, 3·10⁵ − 6√a)` 862, `Q(10³⁰, 10³⁰ + 8·10¹⁵)` 86%
+  off. It is now `−t²/(2 + t) + 2s (s²/3 + s⁴/5 + …)`, `s = t/(2 + t)`,
+  within the rounding of `t` of 60-digit mpmath. The continued fraction's first
+  denominator is `(x − a) + 1`, not `x + 1 − a`, whose 1 `x + 1` loses from
+  `2⁵³` (`Q(10²⁰, 10²⁰ + 3·10¹⁰)` was 4·10⁻¹¹ off scipy, now 5 ulps). Where
+  the prefix is read from its logarithm (from `a = 170`, or past `x = 708`),
+  every value moves toward mpmath: from `a = 170` to 1,000 by at most 500
+  ulps of a tail of `10⁻⁶⁶` (`P(936.37, 503.30)`, 4·10⁻¹⁴ off mpmath before,
+  1.5·10⁻¹⁵ after; scipy 3·10⁻¹³), the logarithm by at most 27 ulps; below
+  `a = 170` with `x <= 708` the prefix is the direct product, and nothing
+  moves. The series still carries its own rounding over its `9√a` terms
+  near `x = a` (1,034 ulps at `a = x = 10⁸`). `ln_gammainc`'s series, which
+  past `a = 2⁵³` never ended at `x` just below `a`, stops at the same cap
+  of 100,000 terms with NaN. Helpers move: `rheon_core::special::gammainc`,
+  `gammaincc`, `gamma_p_inv`, `gamma_q_inv`, `chi2_sf`, `chi2_isf`, where
+  the shape is 170 or more or `x` past 708. Moves: `glm.*` (the level check
+  at a Kish count of 340 rows or more), `vector_ar.*` (`chi2_sf` of a Wald or
+  score statistic with 340 or more degrees of freedom), `corrchange.*`
+  (the mixture critical value at 340 or more degrees of freedom), each only
+  where a value's last bits decide a comparison.
+- **The CM-EB bound's `ln(1 + u) − u` keeps its digits from `|u| = 10⁻³`**
+  (PLAN 645): the conjugate-mixture empirical-Bernstein bound's
+  log-supermartingale read `ln(1 + u) − u` as `log1p(u) − u` from
+  `|u| = 10⁻³`, which lost about `2/|u|` ulps to the cancellation (703 at
+  `u = −1.01·10⁻³` against 50-digit mpmath); it now reads the incomplete
+  gamma function's `log1pmx`, within an ulp there. Below `10⁻³` its Taylor
+  series is kept. Of 189 bounds on a grid (`v_opt` 1 to `10⁶`, `α` 0.01 to
+  0.1, `v` 0 to `5·10⁶`) 5 moved, by at most `8.2·10⁻¹³` relative, under the
+  bound's bisection tolerance of `10⁻¹²` and its distance from a 50-digit
+  mpmath solve of the same definition (up to `1.2·10⁻¹¹`, old and new
+  alike); its coverage is unchanged (none of 200 streams of 2,000
+  Bernoulli draws excluded the mean, with `u` about 0.21). Helpers move:
+  `rp.eval.mean_seqtest` with `method="cm_eb"`, in the last bits of its
+  bounds.
+- **`rp.ops.invert` certifies no root where an `exp` or `**` underflowed**
+  (PLAN 645): the error bound of `exp(a)` was `|v| (exp(e_a) − 1)` on the
+  rounded `v`, so where `v` underflowed to 0 the operand's error `e_a`
+  reached nothing, and `(x − 49) + 1e307 exp((1e18 + x) − 1e18 − 750)` was
+  certified at 49.0 against its root 44.590204717913622 (exact bisection;
+  `brentq` 44.590204717913636); the `**` form likewise at 49.0 against
+  48.999986419354778. The bound is now `(|v| + 4·2⁻¹⁰⁷⁴) (exp(e_a) − 1)`,
+  in `**` too, and `x ** 0` is exactly 1 with no bound, where it was not
+  determined when `x` carried a large error. Helpers move: `rp.ops.invert`,
+  rows once certified in error (now `not_determined`, or the true root) and
+  rows of a power of exactly 0 (now a root).
 
 ### Tests and documents
 

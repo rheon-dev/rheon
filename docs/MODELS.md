@@ -5195,7 +5195,14 @@ f(y) = a K₁(a q) / (π scale q) · exp(ζ + b x)
 the normal, its limit) and `b_<t>` the skew, `|b| < a`. Its distribution
 function, quantiles and shortfalls have no closed form. Each is an integral
 of the density, by Gauss-Legendre quadrature in `asinh x`, where the density
-falls doubly exponentially. The fit and its checks are Johnson's SU's. It
+falls doubly exponentially. A quantile is solved by Newton's method on the
+log of its tail. Carried from the median, a tail of `10⁻⁹` holds a few
+`10⁻¹⁶` of rounding. Where that rounding could reach the tail or move the
+root past the solve's tolerance, the tail is integrated whole, in logs and
+in a variable in which its exponent is linear. Levels to `10⁻³⁰⁰` keep their
+digits, within `10⁻¹⁵` of a 30-digit evaluation.
+A level whose solve does not meet its tolerance is null, with
+`withheld_reason_<t>` `level_not_converged`. The fit and its checks are Johnson's SU's. It
 steps in the mean, the log standard deviation, `asinh(b/ζ)` and `ln ζ`,
 because in scipy's coordinates the skew and the location move the mean
 together and a step near the normal ran off along that ridge.

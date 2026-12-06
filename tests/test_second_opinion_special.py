@@ -74,9 +74,13 @@ class TestSpecialFunctionsAreScipys:
     x ≈ 1`` (to 380 half-ulps), ``betaln`` with one large argument (cephes
     forms it from two ``ln Γ`` of size 600; 256 ε), and ``ndtr``'s far
     lower tail (``exp(-x²)`` with ``x²`` rounded). Each was checked once
-    against a 50-digit evaluation of the defining series, where the core's
-    value was within 4 half-ulps; ``test_the_definitions_at_fifty_digits``
-    holds the core to that standard at a few points. ``ln Γ`` and ``ψ`` are
+    against a 50-digit evaluation of the defining series at the points where
+    scipy's gap is widest, where the core's value was within 4 half-ulps;
+    ``test_the_definitions_at_fifty_digits`` holds the core to 20 ulps at a
+    few points. That is not the core's bound near ``a = 1/2``: its
+    ``Q(1/2, x)`` is 34 ulps from 200-bit mpmath at ``x =
+    1.8498212623808483`` (the worst point of the Rust test against the
+    closed form ``erfc(√x)``, which holds it to 34). ``ln Γ`` and ``ψ`` are
     ``garch``'s, kept to the bit, whose recurrence sums twenty logarithms
     below an argument of 20 (an absolute error of up to 100 ε there)."""
 
@@ -170,6 +174,61 @@ class TestSpecialFunctionsAreScipys:
         with np.errstate(all="ignore"):
             cond = sc.gammaincc(aa, ref) / (ref * stats.gamma.pdf(ref, aa))
         assert self._worst(got, ref, cond) <= 24.0, "gamma_q_inv against mpmath"
+
+    def test_incomplete_gamma_at_a_large_shape(self) -> None:
+        """``P(a, x)`` for ``a`` from 10⁹ to 10³⁰, from ``a − 4.4√a`` to ``a``,
+        and ``Q`` at ``x = a``: where the series and the
+        continued fraction take more terms than their cap (about ``9√a``
+        near ``x = a``), the value is Temme's uniform expansion. scipy reads
+        the same expansion in this band (``|x − a| < 4.5√a``), and its own
+        series outside it, capped at 2,000 terms, which is why the band is
+        the one asked. Each value within ``8 + 4y`` ulps, ``y = a η²/2``,
+        whose rounding ``exp(−y)`` and ``erfc(√y)`` each carry; the series
+        once returned its partial sum here (0.34 at ``a = x = 10¹⁰``), and the
+        fraction NaN at ``a = x = 10¹⁶``."""
+        from scipy import special as sc
+
+        shapes = np.geomspace(1e9, 1e30, 43)
+        k = np.linspace(-4.4, 0.0, 23)
+        a, kk = np.meshgrid(shapes, k)
+        x = a + kk * np.sqrt(a)
+        aa, _, xx, got = self._call("gamma_p", a, 0, x)
+        want = sc.gammainc(aa, xx)
+        y = aa * (xx / aa - 1.0 - np.log(xx / aa))
+        gap = np.abs(got - want) / np.spacing(want)
+        assert np.all(gap <= 8.0 + 4.0 * y), float(np.max(gap - 4.0 * y))
+        aa, _, xx, got = self._call("gamma_q", shapes, 0, shapes)
+        want = sc.gammaincc(aa, xx)
+        assert np.all(np.abs(got - want) <= 8.0 * np.spacing(want))
+
+    def test_incomplete_gamma_from_shape_170_is_mpmaths(self) -> None:
+        """From ``a = 170`` the prefix ``xᵃ e⁻ˣ/Γ(a)`` is read from its
+        logarithm, ``a (ln(1 + t) − t) + ...`` with ``t = (x − a)/a``, and
+        ``ln(1 + t) − t`` was ``log1p(t) − t``, whose rounding ``a`` turned
+        into about ``|x − a|`` ulps: ``P(936.37, 503.30)`` was 4e-14 off, and
+        ``Q(10⁸, 10⁸ + 6·10⁴)`` 14,000 ulps. Against 50-digit mpmath over
+        shapes from 170 to 1,000 and ``x`` from half to one and a half ``a``,
+        the smaller tail is within ``8 + 4y`` ulps (``y = a η²/2``, whose
+        rounding ``exp(−y)`` carries), where it is above the smallest normal."""
+        import mpmath as mp
+
+        a, x = np.meshgrid(np.geomspace(170.0, 1000.0, 7), np.linspace(0.5, 1.5, 11))
+        x = a * x
+        aa, _, xx, p = self._call("gamma_p", a, 0, x)
+        _, _, _, q = self._call("gamma_q", a, 0, x)
+        with mp.workdps(50):
+            ref = [
+                float(mp.gammainc(mp.mpf(s), 0, mp.mpf(v), regularized=True))
+                if v < s
+                else float(mp.gammainc(mp.mpf(s), mp.mpf(v), mp.inf, regularized=True))
+                for s, v in zip(aa, xx, strict=True)
+            ]
+        want = np.array(ref)
+        got = np.where(xx < aa, p, q)
+        y = aa * (xx / aa - 1.0 - np.log(xx / aa))
+        ok = want > 2.3e-308
+        gap = np.abs(got[ok] - want[ok]) / np.spacing(want[ok])
+        assert np.all(gap <= 8.0 + 4.0 * y[ok]), float(np.max(gap - 4.0 * y[ok]))
 
     def test_incomplete_beta_and_its_inverse(self) -> None:
         from scipy import special as sc

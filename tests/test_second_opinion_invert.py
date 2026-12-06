@@ -275,3 +275,68 @@ def test_black_76_implied_volatility_agrees_with_brentq():
     # Outside an invert, the node is refused.
     with pytest.raises(ValueError, match="norm_cdf outside the function f"):
         rp.stream.with_windows(frame, z=rp.ops.ewm_mean(rp.ops.norm_cdf("F"), half_life=1.0))
+
+
+def _exact_root(g, lo: float, hi: float) -> float:
+    """The root of an increasing ``g`` by 200 bisections in 50-digit mpmath."""
+    import mpmath as mp
+
+    with mp.workdps(50):
+        a, b = mp.mpf(lo), mp.mpf(hi)
+        for _ in range(200):
+            m = (a + b) / 2
+            if g(m) > 0:
+                b = m
+            else:
+                a = m
+        return float((a + b) / 2)
+
+
+def test_an_underflowed_exp_or_power_certifies_no_wrong_root():
+    """``(1e18 + x) - 1e18`` is ``x`` rounded to a multiple of 128, with a
+    bound of 128 and more: an ``exp`` or ``**`` of it less 750 (or 1085)
+    underflows to 0 in floats, though the operand's error allows a value far
+    above 0, which ``1e307`` lifts to the size of ``x - 49``. The node once
+    certified the root 49.0 there; the true roots, by ``brentq`` on the
+    same function written without the cancellation and by exact bisection,
+    are 44.59 and 48.99999. Wherever the node now gives a root, it is the
+    true one; otherwise it withholds it as ``not_determined``. And ``x **
+    0`` is exactly 1 however uncertain ``x`` is, so ``x - 3 + x' ** 0``
+    has its root at 2, where it was not determined."""
+    import mpmath as mp
+
+    x = rp.ops.unknown()
+    shifted = (pl.col("big") + x) - pl.col("big")
+    frame = pl.DataFrame({"big": [1e18], "z": [0.0], "y": [0.0]})
+    cases = [
+        (
+            (x - 49.0) + 1e307 * (shifted - 750.0).exp(),
+            lambda u: (u - 49.0) + 1e307 * math.exp(u - 750.0),
+            lambda u: (u - 49) + mp.exp(u - 750 + 307 * mp.log(10)),
+        ),
+        (
+            (x - 49.0) + 1e307 * (pl.lit(2.0) ** (shifted - 1085.0)),
+            lambda u: (u - 49.0) + 1e307 * 2.0 ** (u - 1085.0),
+            lambda u: (u - 49) + mp.mpf(10) ** 307 * mp.power(2, u - 1085),
+        ),
+    ]
+    for fn, floats, exact in cases:
+        out = rp.stream.with_windows(
+            frame, d=rp.ops.invert(fn, "y", 0.0, 60.0, increasing=True, detail=True)
+        )
+        got = out["d"].struct.unnest().row(0, named=True)
+        want = brentq(floats, 0.0, 60.0, xtol=1e-15)
+        assert want == pytest.approx(_exact_root(exact, 0.0, 60.0), abs=1e-12)
+        assert want < 48.99999
+        if got["root"] is None:
+            assert got["withheld_reason"] == "not_determined", got
+        else:
+            assert got["root"] == pytest.approx(want, abs=1e-9), got
+    out = rp.stream.with_windows(
+        frame,
+        d=rp.ops.invert(
+            (x - 3.0) + shifted ** pl.col("z"), "y", 0.0, 60.0, increasing=True, detail=True
+        ),
+    )
+    got = out["d"].struct.unnest().row(0, named=True)
+    assert got["root"] == pytest.approx(2.0, abs=1e-11), got

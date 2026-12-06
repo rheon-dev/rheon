@@ -1180,6 +1180,32 @@ fixtures were regenerated, and `bank_robust_se_warming`, a bank saved before
 readiness with a bread and no meat, is new at 73. Schema 73, shared with the
 forty-fifth and forty-sixth: no release wrote a 73 state.
 
+A forty-eighth, the user's (2026-12-06, granting it; PLAN 644, review
+2026-12-05 THY-09 (b)): a `dist_fit` fit of the normal inverse Gaussian reads its
+expected information in the fit's coordinates node by node, each
+quadrature node's scores taken to those coordinates before their outer
+product, so it is positive semi-definite by construction, with no switch
+between forms; it was `Jᵀ I(θ) J` formed after the quadrature, whose
+rounding toward the normal at a large skew left a direction of negative
+curvature (`−2.6·10⁻¹²` of the largest eigenvalue) that the trusted-share
+statistic could read as converged. It is the same information in another
+rounding, so every fit moves by its last digits. What is relaxed: the
+fixtures `dist_fit_nig_heavy` and `dist_fit_nig_buffering` (2.1.0's,
+schema 72, kept as committed) are not what this build writes to the bit;
+the state this build writes after each case's rows is held within
+`2.5·10⁻⁷` of the fixture's, each double relative to its frozen twin,
+the frozen state still loads, saves its bytes again and goes on to its
+frozen continuation to the bit (`PER_NODE_INFORMATION`, `PER_NODE_STATE`,
+`the_per_node_information_states_hold_their_bound` and
+`the_committed_fixtures_are_what_this_build_writes`,
+`crates/rheon-core/tests/state_fixtures.rs`; a regeneration leaves the two
+files as they are while they hold). The bound, measured on macOS arm64 on
+2026-12-06 and rounded up: 2.2e-7 relative on `dist_fit_nig_heavy`'s
+doubles (an entry of the information near 0; the fit's parameters move by
+about 1e-9) and 8.1e-14 on `dist_fit_nig_buffering`'s. The outputs move
+by about 4e-9 relative (5.5e-9 the most on the golden stream). No layout
+changed and there is no schema bump. Every other fixture stays to the bit.
+
 A forty-ninth, the user's (2026-12-06, granting it, on option (b), "keep
 the old count for old states"; PLAN 651, review 2026-12-05 THY-25 (2)):
 from schema 73 a `quantile` fit's warm-up reads Kish's size of its rows,
@@ -1257,4 +1283,5 @@ diagnostics 1.5e-5).
 `v72/expectile_window` and `v72/expectile_clock_window` convert exactly. The
 current fixtures were regenerated, and `expectile_ridge_no_intercept`, the
 form without an intercept, is new at 73. Schema 73, shared with the
-forty-fifth to forty-ninth: no release wrote a 73 state.
+forty-fifth to forty-seventh and the forty-ninth: no release wrote a 73
+state.

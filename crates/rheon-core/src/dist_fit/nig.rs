@@ -51,16 +51,39 @@
 //! - the **distribution function**, `∫ w` below `asinh x` (above it, and from
 //!   1, past the median, so a tail never cancels);
 //! - the **quantile**, Newton's method on the logarithm of that tail
-//!   integral, in `τ`;
+//!   integral, in `τ`, each step's integral carried from the last while the
+//!   rounding carried moves the root by less than the solve's tolerance,
+//!   and the tail read outright after that (below);
 //! - the **lower expected shortfall** `E[x | x ≤ q_α] = (1/α) ∫ sinh τ w(τ)
 //!   dτ` below `asinh q_α`;
 //! - the **expected information**, the mean outer product of the scores, the
 //!   weights normalized to sum to 1.
+//!
+//! **A far tail, outright.** Carried from `τ₀`, where the tail is about ½, a
+//! tail of `10⁻⁹` holds a few `10⁻¹⁶` of absolute rounding, and below that
+//! it is all rounding: the solve once stalled there and returned a quantile
+//! that repeated, reversed or ran to `−3·10¹⁷³`. Past `τ` on the far side of
+//! `τ₀`, at a distance `d₀`, the tail is read whole in `u = cosh(t − τ₀)`
+//! and `v = ζ (u − cosh d₀)`, where the exponent is linear:
+//!
+//! ```text
+//! P = e^{−ζ (cosh d₀ − 1)}/ζ · (a/π) ∫₀^∞ K₁ₑ(a cosh t) e^{−v} / √(u² − 1) dv
+//! ```
+//!
+//! `t = τ₀ ∓ acosh u`, its logarithm formed whole, so a tail below the
+//! smallest double still has its digits. Its integrand's one singularity
+//! near the path is `u = 1`, at `v = −ζ (cosh d₀ − 1)`: twenty-point
+//! Gauss–Legendre on panels each twice as wide as their distance from it
+//! (an error bound of `(2 + √3)⁻⁴⁰ = 10⁻²³`, Bernstein's ellipse) and at
+//! most 20 wide (on `e⁻ᵛ`, `4·10⁻¹⁹`), to `v = 40` and until a panel adds
+//! less than the sum's rounding. The shortfall at a level so solved is the same integral
+//! of `sinh t`. A quantile whose solve does not meet its tolerance within
+//! its steps is not reported ([`Levels`]).
 
 use std::sync::OnceLock;
 
 use super::fit4::{Family4, Packed, outer};
-use crate::special::bessel_k01e;
+use crate::special::{bessel_k01e, bessel_k1e};
 
 /// `θ = (loc, ln scale, b, ln ζ)`.
 pub(super) type Theta = [f64; 4];
@@ -113,35 +136,44 @@ pub(super) fn scores(y: f64, theta: &Theta) -> [f64; 4] {
     ]
 }
 
-/// The ten-point Gauss–Legendre nodes and weights on `[−1, 1]`, by Newton's
-/// method on `P₁₀` from Tricomi's estimates of its roots.
+/// The `N`-point Gauss–Legendre nodes and weights on `[−1, 1]`, by Newton's
+/// method on `P_N` from Tricomi's estimates of its roots.
+fn gauss_legendre<const N: usize>() -> [(f64, f64); N] {
+    let n = N;
+    let mut out = [(0.0, 0.0); N];
+    for (i, slot) in out.iter_mut().enumerate() {
+        let mut z = libm::cos(std::f64::consts::PI * (i as f64 + 0.75) / (n as f64 + 0.5));
+        let mut dp = 0.0;
+        for _ in 0..100 {
+            let (mut p0, mut p1) = (1.0, z);
+            for k in 2..=n {
+                let kf = k as f64;
+                let p2 = ((2.0 * kf - 1.0) * z * p1 - (kf - 1.0) * p0) / kf;
+                p0 = p1;
+                p1 = p2;
+            }
+            dp = n as f64 * (z * p1 - p0) / (z * z - 1.0);
+            let dz = p1 / dp;
+            z -= dz;
+            if dz.abs() < 1e-16 {
+                break;
+            }
+        }
+        *slot = (z, 2.0 / ((1.0 - z * z) * dp * dp));
+    }
+    out
+}
+
+/// The ten-point rule, the panels' and the information's.
 fn legendre() -> &'static [(f64, f64); 10] {
     static NODES: OnceLock<[(f64, f64); 10]> = OnceLock::new();
-    NODES.get_or_init(|| {
-        let n = 10usize;
-        let mut out = [(0.0, 0.0); 10];
-        for (i, slot) in out.iter_mut().enumerate() {
-            let mut z = libm::cos(std::f64::consts::PI * (i as f64 + 0.75) / (n as f64 + 0.5));
-            let mut dp = 0.0;
-            for _ in 0..100 {
-                let (mut p0, mut p1) = (1.0, z);
-                for k in 2..=n {
-                    let kf = k as f64;
-                    let p2 = ((2.0 * kf - 1.0) * z * p1 - (kf - 1.0) * p0) / kf;
-                    p0 = p1;
-                    p1 = p2;
-                }
-                dp = n as f64 * (z * p1 - p0) / (z * z - 1.0);
-                let dz = p1 / dp;
-                z -= dz;
-                if dz.abs() < 1e-16 {
-                    break;
-                }
-            }
-            *slot = (z, 2.0 / ((1.0 - z * z) * dp * dp));
-        }
-        out
-    })
+    NODES.get_or_init(gauss_legendre::<10>)
+}
+
+/// The twenty-point rule, a far tail's ([`Grid::far`]).
+fn legendre20() -> &'static [(f64, f64); 20] {
+    static NODES: OnceLock<[(f64, f64); 20]> = OnceLock::new();
+    NODES.get_or_init(gauss_legendre::<20>)
 }
 
 /// The standardized shape a set of integrals is taken at: `a`, `b`, `ζ`,
@@ -218,6 +250,62 @@ impl Grid {
         (self.tau0 + self.half).max(tau + 1.0)
     }
 
+    /// The tail beyond `τ` on its far side from `τ₀` (below it where
+    /// `lower`), read outright (the module docs): `(ln P, |d ln P/dτ|,
+    /// E[sinh t | the tail])`, the mean computed only where `mean`. None
+    /// where `τ` is not past `τ₀` on that side, or the quadrature does not
+    /// close.
+    fn far(&self, tau: f64, lower: bool, mean: bool) -> Option<(f64, f64, f64)> {
+        let d0 = if lower {
+            self.tau0 - tau
+        } else {
+            tau - self.tau0
+        };
+        let sh = libm::sinh(0.5 * d0);
+        // u − 1 at v = 0, and v's distance to the singularity at u = 1.
+        let m0 = 2.0 * sh * sh;
+        let dist = self.zeta * m0;
+        if !(dist > 0.0 && dist.is_finite()) {
+            return None;
+        }
+        let (mut v, mut i_sum, mut j_sum) = (0.0f64, 0.0f64, 0.0f64);
+        for _ in 0..FAR_PANELS {
+            let width = (2.0 * (v + dist)).min(20.0);
+            let mid = v + 0.5 * width;
+            let (mut pi, mut pj) = (0.0, 0.0);
+            for &(z, wt) in legendre20() {
+                let vv = mid + 0.5 * width * z;
+                let m = m0 + vv / self.zeta;
+                let root = libm::sqrt(m * (m + 2.0));
+                let d = libm::log1p(m + root);
+                let t = if lower { self.tau0 - d } else { self.tau0 + d };
+                let h = wt * bessel_k1e(self.a * libm::cosh(t)) / root * libm::exp(-vv);
+                pi += h;
+                if mean {
+                    pj += h * libm::sinh(t);
+                }
+            }
+            let (pi, pj) = (0.5 * width * pi, 0.5 * width * pj);
+            i_sum += pi;
+            j_sum += pj;
+            v += width;
+            if v >= 40.0
+                && pi <= 0.5 * f64::EPSILON * i_sum
+                && pj.abs() <= 0.5 * f64::EPSILON * j_sum.abs()
+            {
+                let ln_p =
+                    -dist - libm::log(self.zeta) + libm::log(self.a / std::f64::consts::PI * i_sum);
+                let slope = self.zeta * bessel_k1e(self.a * libm::cosh(tau)) / i_sum;
+                return (ln_p.is_finite() && slope.is_finite()).then_some((
+                    ln_p,
+                    slope,
+                    j_sum / i_sum,
+                ));
+            }
+        }
+        None
+    }
+
     /// `P(x ≤ sinh τ)` below `τ₀`, `P(x > sinh τ)` above it: the tail that
     /// does not cancel, and which one.
     fn tail(&self, tau: f64) -> (f64, bool) {
@@ -239,11 +327,55 @@ pub(super) fn cdf(x: f64, theta: &Theta) -> f64 {
     }
 }
 
+/// The most panels a far tail's quadrature takes: from a singularity
+/// `10⁻³⁰⁰` away, each panel three times as far from it as the last, to
+/// `v = 40` in panels of 20, is under 640.
+const FAR_PANELS: usize = 1_000;
+
+/// The most Newton steps a quantile's solve takes, each at most two panels
+/// (`τ` from `τ₀` to the quantile of `10⁻³⁰⁰` is under 30 panels on every
+/// shape of the fit's box).
+const STEPS: usize = 200;
+
+#[cfg(test)]
+thread_local! {
+    /// The step cap a test may lower, to read a solve that does not meet
+    /// its tolerance.
+    pub(super) static STEPS_CAP: std::cell::Cell<usize> = const { std::cell::Cell::new(STEPS) };
+}
+
+#[cfg(not(test))]
+fn steps() -> usize {
+    STEPS
+}
+
+#[cfg(test)]
+fn steps() -> usize {
+    STEPS_CAP.with(std::cell::Cell::get)
+}
+
+/// A level's solve: the standardized quantile's `τ`, and whether its tail
+/// was read outright ([`Grid::far`]), so the shortfall reads it so too.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Solved {
+    tau: f64,
+    far: bool,
+}
+
 /// The standardized quantile's `τ` at `p`: Newton's method on the log of the
 /// tail integral (`ln P(x ≤ sinh τ) = ln p` in the lower half, `ln P(x >
-/// sinh τ) = ln(1 − p)` in the upper), from `τ₀`, each step's integral
-/// carried from the last; a step is held to two panels.
-fn ppf_tau(p: f64, g: &Grid) -> f64 {
+/// sinh τ) = ln(1 − p)` in the upper), from `τ₀`, a step held to two panels.
+/// Each step's integral is carried from the last, with a bound on the
+/// rounding it has taken on (a unit roundoff of each operand a step). Where
+/// that bound reaches the tail's own size, or a second step fails to reduce
+/// the residual `|ln P − ln p|` (the carried tail no longer moves with `τ`,
+/// or a strip too coarse for the tail's fall left the solve in a
+/// two-cycle), the tail is read outright ([`Grid::far`]) at each step from
+/// there, and the step is Newton's on `ln(−ln P)`, near-linear far out.
+/// Where the solve converges on a carried tail whose bound, over the
+/// density, could move the root by more than the tolerance, it is polished
+/// so from there. None where the steps do not meet the tolerance.
+fn ppf_tau(p: f64, g: &Grid) -> Option<Solved> {
     let lower = p <= 0.5;
     let target = if lower { p } else { 1.0 - p };
     let ln_target = libm::log(target);
@@ -254,14 +386,59 @@ fn ppf_tau(p: f64, g: &Grid) -> f64 {
     } else {
         g.integral(tau, g.hi(tau), |_| 1.0)
     };
-    for _ in 0..200 {
-        let w = g.w(tau);
+    // The rounding the carried tail has taken on since it was read whole.
+    let mut carried = 0.0;
+    // `(ln P, |d ln P/dτ|)` once the tail is read outright.
+    let mut far: Option<(f64, f64)> = None;
+    // The density at the step's start, where the tail is carried; the last
+    // residual `|ln P − ln p|`, and whether one step has already failed to
+    // reduce it (the first step across the root may; on the concave `ln P`
+    // Newton closes in monotonically after it).
+    let mut w = f64::NAN;
+    let mut residual = f64::INFINITY;
+    let mut rose = false;
+    for _ in 0..steps() {
+        let (ln_tail, rate) = match far {
+            Some(f) => f,
+            None => {
+                w = g.w(tau);
+                let r = (libm::log(tail) - ln_target).abs();
+                let no_progress = r.is_nan() || r >= residual;
+                let stalled = no_progress && rose;
+                rose |= no_progress;
+                residual = r;
+                if tail.is_nan() || tail <= carried || stalled {
+                    // The carried rounding reaches the tail's own size, or
+                    // a second step has failed to close in on the root.
+                    match g.far(tau, lower, false) {
+                        Some((ln_p, rate, _)) => far = Some((ln_p, rate)),
+                        None => {
+                            // Not past τ₀ on the tail's side: the tail read
+                            // whole on the panels.
+                            tail = if lower {
+                                g.integral(g.lo(tau), tau, |_| 1.0)
+                            } else {
+                                g.integral(tau, g.hi(tau), |_| 1.0)
+                            };
+                            carried = 0.0;
+                        }
+                    }
+                }
+                far.unwrap_or((libm::log(tail), w / tail))
+            }
+        };
         // d ln(tail)/dτ = ± w / tail.
-        let slope = if lower { w / tail } else { -w / tail };
-        let mut step = -(libm::log(tail) - ln_target) / slope;
+        let slope = if lower { rate } else { -rate };
+        let mut step = if far.is_some() && ln_tail < 0.0 {
+            // Read whole, the tail's log of its log is near-linear in `τ`
+            // far out (`ln P ≈ −ζ cosh(τ − τ₀)`): Newton on it.
+            -(libm::log(-ln_tail) - libm::log(-ln_target)) * ln_tail / slope
+        } else {
+            -(ln_tail - ln_target) / slope
+        };
         let cap = 2.0 * g.panel;
         if !step.is_finite() {
-            step = if (libm::log(tail) > ln_target) == lower {
+            step = if (ln_tail > ln_target) == lower {
                 -cap
             } else {
                 cap
@@ -269,26 +446,49 @@ fn ppf_tau(p: f64, g: &Grid) -> f64 {
         }
         step = step.clamp(-cap, cap);
         let next = tau + step;
-        let inc = if step > 0.0 {
-            g.integral(tau, next, |_| 1.0)
-        } else {
-            -g.integral(next, tau, |_| 1.0)
-        };
-        tail = if lower { tail + inc } else { tail - inc };
-        tau = next;
-        if tail.is_nan() || tail <= 0.0 {
-            // Overshot past the tail's end: recompute it outright.
-            tail = if lower {
-                g.integral(g.lo(tau), tau, |_| 1.0)
+        if far.is_none() {
+            let inc = if step > 0.0 {
+                g.integral(tau, next, |_| 1.0)
             } else {
-                g.integral(tau, g.hi(tau), |_| 1.0)
+                -g.integral(next, tau, |_| 1.0)
             };
+            tail = if lower { tail + inc } else { tail - inc };
+            carried += 0.5 * f64::EPSILON * (tail.abs() + inc.abs());
         }
+        tau = next;
         if step.abs() <= 1e-14 * tau.abs().max(1.0) {
-            break;
+            if far.is_none() && carried > 1e-14 * tau.abs().max(1.0) * w {
+                // Converged on a carried tail whose rounding could move the
+                // root by more than the tolerance: polished on the tail read
+                // whole, from here.
+                match g.far(tau, lower, false) {
+                    Some((ln_p, rate, _)) => {
+                        far = Some((ln_p, rate));
+                        continue;
+                    }
+                    None => {
+                        tail = f64::NAN;
+                        continue;
+                    }
+                }
+            }
+            return Some(Solved {
+                tau,
+                far: far.is_some(),
+            });
+        }
+        if far.is_some() {
+            match g.far(tau, lower, false) {
+                Some((ln_p, rate, _)) => far = Some((ln_p, rate)),
+                None => {
+                    // A step back past τ₀: carried again from the tail whole.
+                    far = None;
+                    tail = f64::NAN;
+                }
+            }
         }
     }
-    tau
+    None
 }
 
 /// The quantile at `p`.
@@ -305,13 +505,15 @@ pub(super) fn lower_es(alpha: f64, theta: &Theta) -> f64 {
 
 /// A row's quantiles and shortfalls at one fit: each level's `τ` solved
 /// once, so a shortfall at a level a quantile is also asked at reads that
-/// quantile's solve, where it once solved it again.
+/// quantile's solve, where it once solved it again. A level whose solve
+/// does not meet its tolerance reads not a number, and [`Levels::withheld`]
+/// says one did.
 pub(super) struct Levels {
     g: Grid,
     loc: f64,
     scale: f64,
-    /// The levels solved so far and their `τ`.
-    solved: Vec<(f64, f64)>,
+    /// The levels solved so far and their solves.
+    solved: Vec<(f64, Option<Solved>)>,
 }
 
 impl Levels {
@@ -324,29 +526,47 @@ impl Levels {
         }
     }
 
-    fn tau(&mut self, p: f64) -> f64 {
-        if let Some(&(_, t)) = self.solved.iter().find(|(q, _)| q.to_bits() == p.to_bits()) {
-            return t;
+    fn solve(&mut self, p: f64) -> Option<Solved> {
+        if let Some(&(_, s)) = self.solved.iter().find(|(q, _)| q.to_bits() == p.to_bits()) {
+            return s;
         }
-        let t = ppf_tau(p, &self.g);
-        self.solved.push((p, t));
-        t
+        let s = ppf_tau(p, &self.g);
+        self.solved.push((p, s));
+        s
+    }
+
+    /// Whether a level asked so far did not meet its solve's tolerance.
+    pub(super) fn withheld(&self) -> bool {
+        self.solved.iter().any(|(_, s)| s.is_none())
     }
 
     pub(super) fn ppf(&mut self, p: f64) -> f64 {
-        let t = self.tau(p);
-        self.loc + self.scale * libm::sinh(t)
+        match self.solve(p) {
+            Some(s) => self.loc + self.scale * libm::sinh(s.tau),
+            None => f64::NAN,
+        }
     }
 
     pub(super) fn lower_es(&mut self, alpha: f64) -> f64 {
-        let tq = self.tau(alpha);
-        let m = self.g.integral(self.g.lo(tq), tq, libm::sinh);
+        let Some(s) = self.solve(alpha) else {
+            return f64::NAN;
+        };
+        if s.far && alpha <= 0.5 {
+            // `(1/α) ∫ sinh t w` below the quantile: the tail's mean of
+            // `sinh t` times the tail over `α`, both from the integral the
+            // solve read.
+            if let Some((ln_p, _, mean)) = self.g.far(s.tau, true, true) {
+                return self.loc + self.scale * mean * libm::exp(ln_p - libm::log(alpha));
+            }
+        }
+        let m = self.g.integral(self.g.lo(s.tau), s.tau, libm::sinh);
         self.loc + self.scale * m / alpha
     }
 }
 
 /// The expected information per unit weight at `θ`, packed as `fit4` reads
 /// it: the scores' mean outer product, by the module docs' quadrature.
+#[cfg(test)]
 pub(super) fn expected_info(theta: &Theta) -> Packed {
     let g = Grid::of(theta);
     let s = libm::exp(theta[1]);
@@ -384,6 +604,44 @@ pub(super) fn expected_info(theta: &Theta) -> Packed {
         *o = acc[k] / mass * f;
     }
     out
+}
+
+/// The expected information per unit weight in the coordinates `φ` with
+/// `J = ∂θ/∂φ` (`jac`, row by row), packed as `fit4` reads it: the module
+/// docs' quadrature, each node's scores in `θ` taken to `φ` by `Jᵀ` before
+/// their outer product, so a sum of positive multiples of outer products,
+/// positive semi-definite to its rounding (Johnson's SU's form).
+fn expected_info_phi(theta: &Theta, jac: &[[f64; 4]; 4]) -> Packed {
+    let g = Grid::of(theta);
+    let s = libm::exp(theta[1]);
+    let (lo, hi) = (g.tau0 - g.half, g.tau0 + g.half);
+    let n = libm::ceil((hi - lo) / g.panel).max(1.0);
+    let width = (hi - lo) / n;
+    let mut acc = [0.0f64; 10];
+    let mut mass = 0.0;
+    for k in 0..n as usize {
+        let mid = lo + (k as f64 + 0.5) * width;
+        for &(z, wt) in legendre() {
+            let tau = mid + 0.5 * width * z;
+            let x = libm::sinh(tau);
+            // One Bessel pair a node: the mass and the scores both read
+            // `K₀, K₁` at `a q`, `q = √(1 + x²) = cosh τ`.
+            let (m, d, aa) = g.node(x);
+            let m = wt * m;
+            let sc = [
+                -d / s,
+                -1.0 - x * d,
+                aa * g.b / g.a + x,
+                g.zeta * (aa * g.zeta / g.a + 1.0),
+            ];
+            let sp: [f64; 4] = std::array::from_fn(|c| (0..4).map(|r| jac[r][c] * sc[r]).sum());
+            for (a, v) in acc.iter_mut().zip(outer(&sp)) {
+                *a += m * v;
+            }
+            mass += m;
+        }
+    }
+    acc.map(|v| v / mass)
 }
 
 /// The start's tail `ζ₀ = 2` with `b₀ = 0`: an excess kurtosis of `3/ζ₀ = 1.5`,
@@ -475,29 +733,20 @@ impl<const MEAN: bool> Family4 for NigFamily<MEAN> {
         (ll.is_finite() && sc.iter().all(|v| v.is_finite())).then_some((ll, sc))
     }
 
-    /// The information in `φ`: `Jᵀ I(θ) J`.
+    /// The information in `φ`, by [`expected_info_phi`]: each node's scores
+    /// taken to `φ` before their outer product. Formed as `Jᵀ I(θ) J` after
+    /// the quadrature, scipy's `I(θ)` toward the normal at a large skew
+    /// (`ζ` past about 2,500, `|τ₀|` past about 2.6, inside the fit's box)
+    /// is all but singular, and the product's rounding left a direction of
+    /// negative curvature, `10⁻¹²` of the largest, which the trusted-share
+    /// statistic `ḡᵀ I⁻¹ ḡ` could read below 0 and so as converged.
     fn info(phi: &Theta) -> Option<Packed> {
         let th = Self::scipy(phi);
         if !th.iter().all(|v| v.is_finite()) {
             return None;
         }
-        let i = super::fit4::full(&expected_info(&th));
-        let j = Self::jacobian(phi);
-        let mut out = [0.0; 10];
-        let mut k = 0;
-        for a in 0..4 {
-            for b in a..4 {
-                let mut v = 0.0;
-                for r in 0..4 {
-                    for c in 0..4 {
-                        v += j[r][a] * i[r][c] * j[c][b];
-                    }
-                }
-                out[k] = v;
-                k += 1;
-            }
-        }
-        out.iter().all(|v| v.is_finite()).then_some(out)
+        let i = expected_info_phi(&th, &Self::jacobian(phi));
+        i.iter().all(|v| v.is_finite()).then_some(i)
     }
 
     /// `c₀` the location (the mean, or `floc`), `σ₀ = √var`, no skew, and

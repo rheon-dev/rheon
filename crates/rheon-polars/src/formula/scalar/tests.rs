@@ -498,3 +498,64 @@ fn black_76_s_implied_volatility_is_solved() {
     let rep = solve(&inv, &[0.0, 0.01, 100.0, 1e4, 0.0]);
     assert!(rep.root.is_err(), "{rep:?}");
 }
+
+/// `exp` and `**` of an operand that carries a large error, where the
+/// rounded result underflowed to 0: the bound must still reach the largest
+/// value the operand allows, so no root is certified that the true
+/// function does not have (review 2026-12-05, THY-20). `(1e18 + x) − 1e18`
+/// is `x` rounded to a multiple of 128, its bound 128 and more, so `f(x) =
+/// (x − 49) + 1e307 · exp((1e18 + x) − 1e18 − 750)` has its true root at
+/// 44.590204717913622 (bisection of `(u − 49) + exp(u − 750 + 307 ln 10)`
+/// in 50-digit mpmath; scipy's `brentq` on the same function in floats,
+/// 44.590204717913636), where it was certified at 49.0; the `**` form's,
+/// `2^(u − 1085)`, is 48.999986419354778 (brentq 48.99998641935478), where
+/// it was certified at 49.0 too.
+#[test]
+fn an_underflowed_power_or_exponential_certifies_no_wrong_root() {
+    let shifted = json!(["-", ["+", c("big"), x()], c("big")]);
+    let exp_f = json!([
+        "+",
+        ["-", x(), l(49.0)],
+        ["*", l(1e307), ["exp", ["-", shifted.clone(), l(750.0)]]]
+    ]);
+    let pow_f = json!([
+        "+",
+        ["-", x(), l(49.0)],
+        [
+            "*",
+            l(1e307),
+            ["**", l(2.0), ["-", shifted.clone(), l(1085.0)]]
+        ]
+    ]);
+    for (f, root) in [(exp_f, 44.59020471791362), (pow_f, 48.99998641935478)] {
+        let inv = node(f, l(0.0), l(0.0), l(60.0), json!({"increasing": true}));
+        let r = solve(&inv, &[1e18]);
+        match r.root {
+            Ok(got) => assert!((got - root).abs() <= 1e-9, "{got} vs {root}"),
+            Err(why) => assert_eq!(why, Withheld::NotDetermined, "{r:?}"),
+        }
+    }
+    // The bound itself: exp of −800 ± 100 is up to exp(−700), not 0.
+    let e = unary(Op::Exp, Bounded::new(-800.0, 100.0));
+    assert!(e.value == 0.0 && e.error >= (-700.0f64).exp(), "{e:?}");
+    let p = binary(Op::Pow, Bounded::new(0.5, 0.0), Bounded::new(1100.0, 100.0));
+    assert!(p.value == 0.0 && p.error >= 0.5f64.powf(1000.0), "{p:?}");
+    // An error so large its exponential overflows is infinite, never NaN.
+    let e = unary(Op::Exp, Bounded::new(-800.0, 1e3));
+    assert_eq!(e.error, f64::INFINITY);
+}
+
+/// `x ** 0` is exactly 1 whatever `x`'s error: `(1e18 + x) − 1e18`, whose
+/// bound reaches past its value, to the power 0 is still 1, so `x − 3 + 1`
+/// has its root at 2, where it was not determined.
+#[test]
+fn a_power_of_exactly_zero_is_exactly_one() {
+    let shifted = json!(["-", ["+", c("big"), x()], c("big")]);
+    let f = json!(["+", ["-", x(), l(3.0)], ["**", shifted, c("z")]]);
+    let inv = node(f, l(0.0), l(0.0), l(60.0), json!({"increasing": true}));
+    let r = solve(&inv, &[1e18, 0.0]);
+    let got = r.root.expect("a certified root");
+    assert!((got - 2.0).abs() <= 1e-11, "{got}");
+    let one = binary(Op::Pow, Bounded::new(5.0, 7.0), Bounded::exact(0.0));
+    assert_eq!((one.value, one.error), (1.0, 0.0));
+}

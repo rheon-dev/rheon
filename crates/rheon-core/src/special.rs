@@ -37,11 +37,17 @@ fn stirling_series(x: f64) -> f64 {
         + r2 * (-1.0 / 360.0 + r2 * (1.0 / 1260.0 + r2 * (-1.0 / 1680.0 + r2 * (1.0 / 1188.0)))))
 }
 
+/// `ln(1 + u) − u`: below `|u| = 10⁻³` its Taylor series to `u⁷`, whose
+/// first term left out is `10⁻¹⁹` of the value; above, the incomplete gamma
+/// function's [`gamma::log1pmx`], which keeps its digits where `log1p(u) − u`
+/// lost about `2/|u|` ulps to the cancellation (703 at `u = −1.01·10⁻³`,
+/// against 50-digit mpmath; `a` turned it into about `|x − a|` ulps of the
+/// CM-EB bound's log-supermartingale).
 fn ln_1p_minus_u(u: f64) -> f64 {
     if u.abs() < 1e-3 {
         -u * u * (0.5 - u * (1.0 / 3.0 - u * (0.25 - u * (0.2 - u * (1.0 / 6.0 - u / 7.0)))))
     } else {
-        libm::log1p(u) - u
+        gamma::log1pmx(u)
     }
 }
 
@@ -207,7 +213,12 @@ pub fn f_sf(f: f64, d1: f64, d2: f64) -> f64 {
     }
 }
 
-/// Log of `P(a, x)`, returning `-inf` when `P(a, x) == 0`.
+/// The most terms [`ln_gammainc`]'s series takes: the incomplete gamma function's own
+/// cap, enough near `x = a` to `a` about `10⁸`.
+const LN_GAMMAINC_TERMS: usize = 100_000;
+
+/// Log of `P(a, x)`, returning `-inf` when `P(a, x) == 0`, and NaN where its
+/// series below `x = a + 1` does not converge within its cap.
 ///
 /// Below `x = a + 1`, `P(a, x)` is `x^a e^{-x} / Γ(a)` times a positive
 /// series, and the log is taken of the prefactor's logarithm plus the log of
@@ -230,14 +241,22 @@ fn ln_gammainc(a: f64, x: f64) -> f64 {
         };
     }
     // S = Σ_{n ≥ 0} x^n / (a (a+1) … (a+n)), a sum of positive terms ≥ 1/a
-    // that stops once a term is below the sum's rounding.
+    // that stops once a term is below the sum's rounding. Near `x = a` it
+    // takes about `9√a` terms; past `a = 2⁵³`, where `a + n` rounds to `a`,
+    // a term at `x = a` never falls. A sum that has not met its stop test
+    // within the cap is not a number, never a partial sum.
     let mut term = 1.0 / a;
     let mut sum = term;
     let mut n = 1.0;
+    let mut steps = 0usize;
     while term > sum * f64::EPSILON * 0.5 {
+        if steps == LN_GAMMAINC_TERMS {
+            return f64::NAN;
+        }
         term *= x / (a + n);
         sum += term;
         n += 1.0;
+        steps += 1;
     }
     // The prefactor's log, direct: the Stirling form of `ln_gamma_prefactor`
     // loses about 1e-10 relative at a = 40, x = 10⁻⁶.
@@ -486,6 +505,40 @@ mod tests {
                 "x={x}: {got} vs {want}"
             );
         }
+    }
+
+    /// The CM-EB confidence sequence keeps its coverage where its
+    /// log-supermartingale reads `ln(1 + u) − u` at `|u| >= 10⁻³` (`u = s/a`,
+    /// `s` the bound, `a = v + ρ`; here about 0.21 at the last row): over 200
+    /// streams of 2,000 draws of a Bernoulli(0.3) as `r`, the running
+    /// intersection at `α = 0.05` excludes the mean on at most `α` of them
+    /// (none were, before and after `ln_1p_minus_u` read [`gamma::log1pmx`]
+    /// there, whose bounds moved by at most 8.2e-13 relative, under the
+    /// bisection's own 1e-12).
+    #[test]
+    fn cm_eb_covers_where_u_is_past_a_thousandth() {
+        let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+        let mut uniform = || {
+            seed = seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            ((seed >> 11) as f64 + 0.5) / (1u64 << 53) as f64
+        };
+        let (mut missed, mut u_last) = (0, 0.0);
+        for _ in 0..200 {
+            let rs: Vec<f64> = (0..2000)
+                .map(|_| f64::from(u8::from(uniform() < 0.3)))
+                .collect();
+            let mut st = CmEbState::default();
+            let (lo, hi) = cm_eb_chunk(&rs, 1.0, 0.05, true, &mut st);
+            if lo.iter().zip(&hi).any(|(l, h)| !(*l <= 0.3 && 0.3 <= *h)) {
+                missed += 1;
+            }
+            let c = CmEbConst::new(1.0, 0.05).unwrap();
+            u_last = c.bound(st.v, 0.025) / (st.v + c.rho);
+        }
+        assert!(u_last >= 1e-3, "{u_last}");
+        assert!(f64::from(missed) <= 0.05 * 200.0, "{missed} of 200 missed");
     }
 
     #[test]

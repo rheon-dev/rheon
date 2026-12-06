@@ -552,6 +552,38 @@ fn the_nig_family_recovers_its_fit_and_reports_its_shape() {
     assert!(close(step.pred[9], nig::log_density(0.3, &th)));
 }
 
+/// A quantile level whose solve does not meet its tolerance within its
+/// steps is withheld by name: that level's quantile and shortfall are not a
+/// number, the target's reason is `level_not_converged`, and every other
+/// value reports (here the solve is held to one step, which no level meets).
+#[test]
+fn an_unconverged_nig_level_is_withheld_by_name() {
+    let truth = nig_theta(1.5, 0.5, 1.0, 2.0);
+    let mut m = DistFit::new(nig_cfg(Decay::Halflife(f64::INFINITY), None)).unwrap();
+    for u in uniforms(6_000, 11) {
+        m.step(&[], &[Some(nig::ppf(u, &truth))], 1.0, 1.0);
+    }
+    let mut reasons = Vec::new();
+    let full = m.predict_reasons(&[Some(0.3)], &mut reasons);
+    assert_eq!(reasons, vec![None]);
+    nig::STEPS_CAP.with(|c| c.set(1));
+    let mut reasons = Vec::new();
+    let cut = m.predict_reasons(&[Some(0.3)], &mut reasons);
+    nig::STEPS_CAP.with(|c| c.set(200));
+    assert_eq!(reasons, vec![Some(DistWithheld::LevelNotConverged)]);
+    assert_eq!(
+        DistWithheld::LevelNotConverged.name(),
+        "level_not_converged"
+    );
+    for (k, (c, f)) in cut.pred.iter().zip(&full.pred).enumerate() {
+        if (4..8).contains(&k) {
+            assert!(c.is_nan(), "slot {k}: {c}");
+        } else {
+            assert_eq!(c.to_bits(), f.to_bits(), "slot {k}");
+        }
+    }
+}
+
 /// Under a fixed location the fit steps scipy's `loc` held at `floc`: the
 /// reported `loc` is `floc` and the rest is recovered.
 #[test]

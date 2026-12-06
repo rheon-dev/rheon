@@ -149,7 +149,11 @@ def dist_fit(
         float range, which nulls that value alone: the t's shortfall at
         ``df_<t>`` 1, where its tail has no mean; a quantile at a level so
         near 0 or 1 that it overflows; a log score so far out on a thin tail
-        that it is below the most negative double. The null fields tell
+        that it is below the most negative double. Under ``"nig"``, whose
+        quantile has no closed form and is solved for,
+        ``level_not_converged`` where a level's solve did not meet its
+        tolerance within its steps, which nulls that level's quantile and
+        shortfall alone. The null fields tell
         which. Null where the target reports every value, and on a row the
         shared gates withhold (``withheld_reason``).
     ``weight_sum``
