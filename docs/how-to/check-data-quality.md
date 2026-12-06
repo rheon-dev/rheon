@@ -226,6 +226,82 @@ rows per stock: [100, 100, 100, 100]
 pooled: 400 rows, mean -0.036620; numpy over df: -0.036620
 ```
 
+## Count a column's distinct values past the cap
+
+An audit counts a column's distinct values exactly up to `distinct_cap`,
+256 by default. Past it, `n_unique` is null. A column of account or
+instrument ids passes the cap at once, and a feed that starts repeating a
+few ids is a fault no model sees. A HyperLogLog++ sketch counts the
+distinct values in a fixed `2^p` bytes a column, with a relative standard
+error of about `1.04 / sqrt(2^p)`. The docstring of
+[`rheon.spec.audit`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.audit)
+gives its estimate and its memory.
+
+1. **Give the audit `distinct_precision=p`,** from 8 to 16. At 12 the
+   sketch takes 4 KiB a column, and its error is about 1.6%.
+   `bank.audit()` gains `approx_n_unique` beside `n_unique`, and each
+   output row gains `approx_n_unique_<col>`, read before the row joins
+   the sketch.
+2. **To count over recent rows only, add `distinct_window_rows=W`,** or
+   `distinct_window_size=` for a span of the clock. The sketch then counts
+   the values in the window before each row, and the audit's other counts
+   stay over the whole stream. Use a second audit for the window, so the
+   first keeps the whole stream's count.
+3. **Fit the bank with `bank.fit_predict_batches(query)`,** which keeps
+   each row's output, and read the whole stream's count with
+   `bank.audit(spec=name)`.
+4. **Read each row's windowed count.** A count that falls far below its
+   usual level marks a feed that repeats a few values.
+
+This code makes trades from 5,000 accounts, with a feed that repeats 20 of
+them from row 15,000, and counts the accounts over the whole stream and
+over the last 1,000 rows:
+
+```python
+# Trades, a row a second: 5,000 accounts until row 15,000, then a feed that repeats 20 of them.
+rng = np.random.default_rng(3)
+n = 20_000
+account = rng.integers(0, 5_000, n)
+account[15_000:] = rng.integers(0, 20, n - 15_000)
+pl.DataFrame({"t": np.arange(n, dtype=float), "account": account.astype(float)}).write_parquet("trades.parquet")
+trades = pl.scan_parquet("trades.parquet")
+
+# 1 and 2. A sketch over the whole stream, and one over the last 1,000 rows.
+whole = rp.spec.audit("whole", columns=["account"], clock="t", gap_cap=5.0, distinct_precision=12)
+recent = rp.spec.audit("recent", columns=["account"], clock="t", gap_cap=5.0, distinct_precision=12,
+                       distinct_window_rows=1_000)
+bank = rp.ModelBank([whole, recent])
+out = pl.concat(bank.fit_predict_batches(trades))
+
+# 3. The whole stream's count, beside the exact count Polars makes in memory.
+counts = bank.audit(spec="whole").row(0, named=True)
+exact = trades.select(pl.col("account").n_unique()).collect().item()
+print(f"n_unique {counts['n_unique']}, approx_n_unique {counts['approx_n_unique']}, exact {exact}")
+
+# 4. Each row's count over the 1,000 rows before it, every 2,500 rows.
+window = out.select("t", pl.col("recent").struct.field("approx_n_unique_account"))
+for t, count in window.gather_every(2_500, offset=2_500).iter_rows():
+    print(f"row {t:>6.0f}: {count:>4} accounts in the last 1,000 rows")
+```
+
+```text
+n_unique None, approx_n_unique 4678, exact 4779
+row   2500:  909 accounts in the last 1,000 rows
+row   5000:  905 accounts in the last 1,000 rows
+row   7500:  911 accounts in the last 1,000 rows
+row  10000:  916 accounts in the last 1,000 rows
+row  12500:  911 accounts in the last 1,000 rows
+row  15000:  908 accounts in the last 1,000 rows
+row  17500:   20 accounts in the last 1,000 rows
+```
+
+The column passed the cap of 256, so `n_unique` is null. The sketch reads
+4,678 accounts against the exact 4,779, 2.1% low, near its standard error.
+The window reads about 910 accounts on each row before row 15,000, where
+1,000 draws from 5,000 accounts give 906 on average. Row 15,000 reads the
+rows before the fault. By row 17,500 the window reads 20, the accounts the
+faulty feed repeats.
+
 ## Check that it worked
 
 **Fix the query, run the pass again on a bank that starts with nothing

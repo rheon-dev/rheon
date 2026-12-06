@@ -146,6 +146,9 @@ Where single large residuals move the fit itself, fit a robust model,
 To read how heavy a series' own tails are, such as a return's, and how
 large its rare values run, fit a distribution to it or keep a sketch of
 its quantiles. Each gives every row a reading from the rows before it.
+[Fit a distribution to a target](fit-a-distribution-to-a-target.md) and
+[Track a column's quantiles](track-a-columns-quantiles.md) take each
+further.
 
 1. **Choose the model.** `dist_fit` fits a distribution by weighted
    maximum likelihood: `family="t"` for Student's t, whose degrees of
@@ -196,7 +199,11 @@ and `log_score_<t>`.
 
 Heavy tails in returns are often a variance that moves: calm rows and
 wild ones in turn. Three models read that, each from the rows before the
-row:
+row. [Forecast a return's variance](forecast-a-returns-variance.md),
+[Forecast the correlation between
+returns](forecast-the-correlation-between-returns.md) and [Measure
+realized variance and jumps](measure-realized-variance-and-jumps.md) give
+each its own steps.
 
 | the question | the model | what it writes |
 |---|---|---|

@@ -3,8 +3,9 @@
 
 This how-to is for anyone who needs a regression's slopes held to bounds
 or to a fixed total, as portfolio weights are. It bounds the slopes of
-`sgd` or `pa`, the two models that take bounds, with `coef_min`,
-`coef_max` and `coef_sum`.
+`sgd`, `pa` or `ewridge` with `coef_min`, `coef_max` and `coef_sum`, and
+holds the slopes of `ewridge` or `rls` to linear equations with
+`constraints`.
 
 ## Prerequisites
 
@@ -15,11 +16,16 @@ These steps need the library:
   reads `df`, 400 rows whose `signal_a` and `signal_b` are columns of
   noise, and whose `y` is `1 + 2·x0 − x1` plus noise. The second builds
   its own data, with numpy.
-- A model that takes bounds: `sgd`, stochastic gradient descent, or `pa`,
-  passive-aggressive regression. No other model takes `coef_min`,
-  `coef_max` or `coef_sum`. Their docstrings,
-  [`rheon.spec.sgd`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.sgd)
-  and [`rheon.spec.pa`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.pa),
+- A model that takes bounds: `sgd`, stochastic gradient descent, `pa`,
+  passive-aggressive regression, or `ewridge`, exponentially weighted
+  ridge regression. No other model takes `coef_min`, `coef_max` or
+  `coef_sum`. For linear equations, `ewridge` or `rls`, recursive least
+  squares, which take `constraints`, as `rheon.gram.solve` does. Their
+  docstrings,
+  [`rheon.spec.sgd`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.sgd),
+  [`rheon.spec.pa`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.pa),
+  [`rheon.spec.ewridge`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ewridge)
+  and [`rheon.spec.rls`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.rls),
   define each parameter.
 
 ## Bound the slopes of `sgd`
@@ -127,10 +133,100 @@ Every fit keeps its weights summing to 1. At the default `c`, `pa`'s
 weights wander by 0.15 as it steps against the bounds. At `c=0.01` they
 wander a quarter as far.
 
+## Bound the slopes of `ewridge`
+
+**`ewridge` takes the same three bounds and, at each solve, finds the
+ridge fit closest to its rows among the slopes the bounds allow.** It
+solves that quadratic program exactly, so the slopes do not step
+against the bounds as `sgd`'s and `pa`'s do. The bounds are in the
+features' own units, even under `standardize=True`, and the intercept is
+always free.
+
+1. **Give `ewridge` the bounds as you would give them to `sgd`.**
+2. **Leave out the outputs a bounded fit does not write.** `ewridge`
+   refuses the bounds beside `emit_se_coef`, `emit_robust_se`,
+   `emit_error_inflation`, `emit_influence`, `feature_sets` and
+   `constraints`, because the bounds that bind change from row to row.
+
+This code fits the recipe's weights with `ewridge` under the same bounds:
+
+```python
+# ewridge with the slopes at least 0 and summing to 1.
+bounded = rp.spec.ewridge("ewridge", **bounds)
+out = pl.scan_parquet("weights.parquet").rheon.fit_predict([bounded]).collect()
+
+# The last weights, and how far a's weight wanders over the last 5,000 rows.
+coef = out["ewridge"].struct.field("coef")
+_, w_a, w_b = coef[-1]
+wander = coef.list.get(1)[-5_000:].std()
+print(f"ewridge: a {w_a:.3f}, b {w_b:.3f}, sum {w_a + w_b:.3f}; a's weight wanders by {wander:.3f}")
+```
+
+```text
+ewridge: a 0.648, b 0.352, sum 1.000; a's weight wanders by 0.001
+```
+
+`ewridge` lands within 0.002 of the closest allowed weights, and `a`'s
+weight wanders by 0.001 over the last 5,000 rows, against 0.028 for
+`sgd`.
+
+## Hold the slopes to linear equations with `constraints`
+
+**`constraints=(R, r)` holds the slopes to `R·β = r`, one row of `R` an
+equation, with one column per feature.** `ewridge` and `rls` solve each
+fit exactly on that set, and `rheon.gram.solve` does the same on a Gram
+after the pass. The intercept stays free. Unlike the bounds, the
+equations keep the standard errors: `se_coef` is read from the
+constrained fit.
+
+1. **Write each equation as a row of `R` and its value in `r`.**
+   `([[1.0, 1.0]], [1.0])` says the two slopes sum to 1, and
+   `([[1.0, -1.0]], [0.0])` says they are equal. `R` needs full row rank
+   and at most one row per feature.
+2. **Give `constraints` to `ewridge` or `rls`.** `ewridge` refuses it
+   beside `coef_min`, `coef_max`, `coef_sum`, `feature_sets` and
+   `evidence=True`.
+3. **To impose the equations after the pass, give them to
+   `rheon.gram.solve`** with the Gram that `bank.gram(...)` returns.
+
+This code holds the recipe's weights to a sum of 1 in all three ways:
+
+```python
+import rheon.gram
+
+# 1 and 2. The two slopes summing to 1, on ewridge with its standard errors and on rls.
+equal_to_one = ([[1.0, 1.0]], [1.0])
+free = dict(targets=["y"], features=["a", "b"], half_life=float("inf"), coef_every=0)
+bank = rp.ModelBank([
+    rp.spec.ewridge("ewridge_eq", constraints=equal_to_one, emit_se_coef=True, **free),
+    rp.spec.rls("rls_eq", constraints=equal_to_one, **free),
+])
+out = bank.fit_predict(pl.read_parquet("weights.parquet"))
+for name in ("ewridge_eq", "rls_eq"):
+    _, w_a, w_b = out[name].struct.field("coef")[-1]
+    print(f"{name:>10}: a {w_a:.3f}, b {w_b:.3f}, sum {w_a + w_b:.3f}")
+print("a's standard error:", f"{out['ewridge_eq'].struct.field('se_coef')[-1][1]:.4f}")
+
+# 3. The same equation on the Gram the pass left.
+_, w_a, w_b = rheon.gram.solve(bank.gram("ewridge_eq")[0], constraints=equal_to_one)
+print(f"gram.solve: a {w_a:.3f}, b {w_b:.3f}")
+```
+
+```text
+ewridge_eq: a 0.648, b 0.352, sum 1.000
+    rls_eq: a 0.648, b 0.352, sum 1.000
+a's standard error: 0.0023
+gram.solve: a 0.648, b 0.352
+```
+
+The three fits agree. A sum of 1 alone, with no bound on the signs, is
+the same set `coef_sum=1.0` gives, and the fit lands on the same weights.
+
 ## Check the result
 
 **Read the coefficients after each row, and check the bounds hold.**
 With `coef_every=0`, each row's `coef` field holds the coefficients after
 it, the intercept first. Every slope stays between its `coef_min` and
 `coef_max`, and under `coef_sum` the slopes add up to it, as the first
-recipe's `assert` checks on its last row.
+recipe's `assert` checks on its last row. Under `constraints`, `R` times
+the slopes gives `r` on every row with a `coef`.

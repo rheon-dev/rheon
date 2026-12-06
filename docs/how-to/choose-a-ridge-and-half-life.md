@@ -3,7 +3,8 @@
 
 This how-to is for anyone who fits `ewridge` and wants to choose its
 `ridge`, alone or together with its `half_life`, from the stream's own
-out-of-sample errors with `rp.eval.grid_search`.
+out-of-sample errors with `rp.eval.grid_search`, or to let the fit choose
+its ridge itself with `evidence=True`.
 
 ## Prerequisites
 
@@ -86,6 +87,58 @@ well, so shrinking every one toward 0 lowers the error.
 To choose a ridge on weeks held out from the fit, from Grams that one pass
 leaves, see [Fit a ridge from a Gram](fit-a-ridge-from-a-gram.md). That fits on
 some weeks and scores on others, and needs no stream order.
+
+## Let the fit choose its ridge
+
+**`evidence=True` chooses the ridge at each solve, by maximizing the
+marginal likelihood of the rows behind the fit, as scikit-learn's
+`BayesianRidge` does.** It needs no grid and no second pass, and the
+choice is the same in any units of the features. It also writes
+`pred_std_<t>`, the predictive standard deviation of each prediction. The
+iteration is in the docstring of
+[`rp.spec.ewridge`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ewridge).
+
+1. **Set `evidence=True` and leave `ridge` out.** The spec refuses a
+   `ridge` beside it, and also `coef_prior`, `constraints` and the bounds
+   `coef_min`, `coef_max` and `coef_sum`.
+2. **Run the spec over the stream.** Each row's `pred_<t>` is made from a
+   fit whose ridge was chosen from the rows before it.
+3. **Read `pred_std_<t>` beside each prediction** for an interval: `pred ±
+   1.645·pred_std` is a 90% prediction interval under normal noise.
+
+This code fits the forty features of the first recipe, as they are and
+ten times as large, beside the ridge of 0.3 that the search ranked 1:
+
+```python
+# 1. The ridge the search chose, and the evidence on both scalings.
+specs = [
+    rp.spec.ewridge("searched", targets=["y"], features=unit, half_life=200.0, ridge=0.3),
+    rp.spec.ewridge("evidence", targets=["y"], features=unit, half_life=200.0, evidence=True),
+    rp.spec.ewridge("evidence_tenfold", targets=["y"], features=big, half_life=200.0, evidence=True),
+]
+# 2. One pass over the file.
+out = pl.scan_parquet("wide.parquet").rheon.fit_predict(specs).collect()
+
+# 3. Each fit's error on the rows it predicted, and how often the 90% interval held the target.
+for name in ("searched", "evidence", "evidence_tenfold"):
+    fit = out[name].struct.unnest().filter(pl.col("pred_y").is_not_null())
+    line = f"{name:>16}: mse {(fit['resid_y'] ** 2).mean():.4f}"
+    if "pred_std_y" in fit.columns:
+        inside = (fit["resid_y"].abs() <= 1.645 * fit["pred_std_y"]).mean()
+        line += f"; inside the 90% interval {inside:.1%}"
+    print(line)
+```
+
+```text
+        searched: mse 1.0631
+        evidence: mse 1.0630; inside the 90% interval 90.0%
+evidence_tenfold: mse 1.0630; inside the 90% interval 90.0%
+```
+
+The evidence's fit is as good as the searched ridge's, on either scaling,
+and its 90% interval held the target on 90% of the rows. Use the search
+when you choose the half-life too, or when the error you score is not the
+squared error.
 
 ## Choose the ridge and the half-life together
 

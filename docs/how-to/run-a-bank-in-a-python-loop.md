@@ -128,7 +128,8 @@ The `rheon-bank` Rust crate runs this bank without Python: it takes
 columns as Rust slices and returns each output field as a vector, equal to
 this package's to the bit, since it runs the same bank. It reads the specs
 as JSON and the state files `ModelBank.save` writes, so a bank fitted here
-can be served from Rust.
+can be served from Rust. [Run a bank from Rust](run-a-bank-from-rust.md)
+sets up the crate and its loop.
 
 1. **Write the specs as JSON with `rheon.spec.to_json(specs)`,** and save
    the bank with `bank.save(path)`.

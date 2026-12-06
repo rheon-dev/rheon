@@ -4,7 +4,9 @@
 This how-to is for anyone who fits `bocpd` and wants to choose its
 hazard, the expected run between breaks, and its priors, from the
 stream's own out-of-sample log-likelihood with `rp.eval.grid_search`. It
-also tempers the model against single outlying rows with `robust_beta`.
+gives regimes a typical length with a negative-binomial hazard, gives the
+noise's variance when it is known with `obs_var`, and tempers the model
+against single outlying rows with `robust_beta`.
 
 ## Prerequisites
 
@@ -87,6 +89,58 @@ chosen from earlier rows: loglik -1.4731 a row
 ```
 
 The hazard of 200, the planted mean run, ranks first.
+
+## Give regimes a typical length
+
+**Under `hazard_rows`, a break is as likely one row into a regime as two
+hundred rows in. Where regimes have a typical length, give
+`hazard_kind="neg_binomial"`.** The run length then follows a negative
+binomial with shape `hazard_k` and chance `hazard_p` a row: a run lasts
+at least `hazard_k` rows, its mean length is `hazard_k / hazard_p`, and a
+larger `hazard_k` holds the lengths closer to that mean. `hazard_k=1` is
+the constant hazard of `hazard_rows = 1 / hazard_p`.
+
+1. **Fix the mean length, `hazard_k / hazard_p`,** as you would fix
+   `hazard_rows`.
+2. **Give one spec per `hazard_k`, with `hazard_p = hazard_k / mean`.**
+   The spec refuses `hazard_rows` beside `hazard_kind="neg_binomial"`.
+3. **Score them with `rp.eval.grid_search`, with `scoring="loglik"`,**
+   and run the one ranked 1.
+
+This code plants regimes of about 200 rows on average, the shortest about
+100:
+
+```python
+# Regime lengths from a negative binomial of shape 16 and mean 200, each regime a level of spread 2, in noise of 1.
+rng = np.random.default_rng(17)
+runs = 16 + rng.negative_binomial(16, 16 / 200, 100)
+regime = np.repeat(np.arange(len(runs)), runs)
+x = rng.normal(0, 2.0, len(runs))[regime] + rng.standard_normal(len(regime))
+pl.DataFrame({"x": x}).write_parquet("runs.parquet")
+
+# 1 and 2. A mean length of 200 at four shapes, the first the constant hazard.
+priors = dict(features=["x"], mean_prior=[0.0], covariance_prior=[1.0], mean_precision_prior=0.25,
+              degrees_of_freedom_prior=2.0)
+shapes = [rp.spec.bocpd("k_1", hazard_rows=200.0, **priors)]
+shapes += [rp.spec.bocpd(f"k_{k}", hazard_kind="neg_binomial", hazard_k=k, hazard_p=k / 200, **priors) for k in (4, 16, 64)]
+# 3. Every shape, scored by its log-likelihood in one pass.
+table = rp.eval.grid_search(pl.scan_parquet("runs.parquet"), shapes, scoring="loglik")
+print(f"regimes: {runs.mean():.0f} rows on average, the shortest {runs.min()}")
+for spec, loglik, rank in table.filter(kind="candidate").select("spec", "loglik", "rank").iter_rows():
+    print(f"{spec:>4}: loglik {loglik:.4f} a row, rank {rank}")
+```
+
+```text
+regimes: 195 rows on average, the shortest 97
+ k_1: loglik -1.4697 a row, rank 3
+ k_4: loglik -1.4676 a row, rank 2
+k_16: loglik -1.4675 a row, rank 1
+k_64: loglik -1.4753 a row, rank 4
+```
+
+The planted shape, 16, ranks first. A shape four times too large ranks
+below the constant hazard, because it all but rules out the shorter
+regimes.
 
 ## Leave the priors to the first rows
 
@@ -172,6 +226,46 @@ covariance_prior [10.0]: loglik -1.4830 a row, rank 3
 ```
 
 The score is highest at 1, the planted noise's variance.
+
+## Give the noise's variance when you know it
+
+**Where the noise's variance is known, as for a sensor of known
+precision, give `obs_var`.** Each regime's mean is then learned under the
+noise you gave, by the normal-normal conjugate update, and no row is
+spent estimating a variance. The regime's mean has the prior
+`N(mean_prior, obs_var / mean_precision_prior)`.
+
+1. **Give `obs_var` one number, or one per feature,** in the data's
+   squared units.
+2. **Leave out `degrees_of_freedom_prior`,** which describes a variance
+   to learn. `obs_var` refuses it, `robust_beta` and
+   `covariance_type="full"`.
+3. **Give the spread of the regimes' means:** `mean_precision_prior`, in
+   rows of the noise, or `covariance_prior`, the variance of the means
+   itself. The spec refuses the two together.
+
+This code scores `obs_var=1.0`, the planted noise's variance, beside the
+best prior the last search found, on `jumps.parquet`:
+
+```python
+# The variance learned from a prior of 1, and the variance given as known.
+known = [
+    rp.spec.bocpd("learned", hazard_rows=200.0, features=["x"], mean_prior=[0.0], covariance_prior=[1.0],
+                  mean_precision_prior=0.25, degrees_of_freedom_prior=2.0),
+    rp.spec.bocpd("known", hazard_rows=200.0, features=["x"], mean_prior=[0.0], obs_var=1.0, mean_precision_prior=0.25),
+]
+table = rp.eval.grid_search(pl.scan_parquet("jumps.parquet"), known, scoring="loglik")
+for spec, loglik, rank in table.filter(kind="candidate").select("spec", "loglik", "rank").iter_rows():
+    print(f"{spec:>7}: loglik {loglik:.4f} a row, rank {rank}")
+```
+
+```text
+learned: loglik -1.4729 a row, rank 2
+  known: loglik -1.4639 a row, rank 1
+```
+
+Given the noise's variance, no regime spends its first rows learning a
+spread, and the log-likelihood rises.
 
 ## Temper single outlying rows
 

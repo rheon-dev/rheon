@@ -3,9 +3,9 @@
 
 This how-to is for anyone who has run a bank over a stream and wants to
 score its predictions afterward: per spec, per group or over windows of
-the clock. It also scores an output too large to hold in memory, by
-passing the query in place of its result, and scores the probabilities a
-classifier predicts.
+the clock. It also has the bank score each row as the stream runs,
+scores an output too large to hold in memory, by passing the query in
+place of its result, and scores the probabilities a classifier predicts.
 
 ## Prerequisites
 
@@ -111,6 +111,82 @@ it is read. R² differs between stocks because each stock's coefficient
 wandered its own way, and an R² is larger where the coefficient is larger in size
 against the same noise. The first window's R² is the lowest because it
 holds the fit's warm-up.
+
+## Score each row as the stream runs
+
+`emit_metrics` puts the scores on each row of the bank's output, as
+exponentially weighted means at the model's half-life, each read before
+the row is learned. So a service can watch a model's error as it serves.
+`emit_metrics=True` writes `ic_<t>`, `r2_<t>` and `hit_rate_<t>`. A list
+of names picks the scores to write:
+
+| name | the field | the row's score |
+|---|---|---|
+| `"mae"` | `mae_<t>` | `\|y − pred\|` |
+| `"pinball"` | `pinball_<t>` at a quantile fit's own level, or `pinball_q<τ>_<t>` at each level of `metric_quantiles` | `max(τ (y − pred), (τ − 1)(y − pred))` |
+| `"log_loss"` | `log_loss_<t>`, on a logistic fit | `−y ln p − (1 − y) ln(1 − p)` |
+| `"coverage"`, `"width"`, `"winkler"` | `coverage_<t>`, `width_<t>`, `winkler_<t>`, beside `conformal` | the interval's hit, its width `hi − lo`, and Winkler's score |
+
+1. **Give `emit_metrics` the list of scores,** such as
+   `["mae", "pinball"]`, and `metric_quantiles` the levels to score a
+   pinball loss at, on a fit that is not itself a quantile fit.
+2. **Run the query, and read the fields on the row you serve,** such as
+   the last.
+3. **To score the same losses after the run, pass `mae=True` and
+   `quantiles=[...]` to `rp.eval.metrics`.** It adds `mae`,
+   `pinball_q<τ>` and `d2_pinball_q<τ>`: the share of the pinball loss
+   that the prediction removes, against the target's own `τ` quantile over
+   the rows scored, held constant.
+
+The pinball loss at a level scores a prediction of that quantile, so it
+can rank a quantile fit above a mean fit that MAE ranks first. This code
+scores a ridge, which predicts the mean, and a fit of the 90% quantile
+on the same stream:
+
+```python
+# y = 1.0 x0 + 0.5 x1 + noise.
+rng = np.random.default_rng(14)
+n = 20_000
+x0, x1 = rng.standard_normal((2, n))
+pl.DataFrame({"x0": x0, "x1": x1, "y": 1.0 * x0 + 0.5 * x1 + rng.standard_normal(n)}).write_parquet("scored.parquet")
+
+# 1. A ridge with a 90% interval, scored by MAE, pinball at 0.5 and 0.9, and its interval's scores;
+# and a fit of the 90% quantile, scored by MAE and pinball at its own level.
+common = dict(targets=["y"], features=["x0", "x1"], half_life=1_000.0)
+mean_fit = rp.spec.ewridge(
+    "ridge", conformal=0.9, **common,
+    emit_metrics=["mae", "pinball", "coverage", "width", "winkler"], metric_quantiles=[0.5, 0.9],
+)
+q90_fit = rp.spec.quantile("q90", quantile=0.9, emit_metrics=["mae", "pinball"], **common)
+out = pl.scan_parquet("scored.parquet").rheon.fit_predict([mean_fit, q90_fit]).collect()
+
+# 2. The scores on the last row.
+for name in ("ridge", "q90"):
+    last = out[name].struct.unnest().row(-1, named=True)
+    scores = {k: v for k, v in last.items() if k.startswith(("mae", "pinball", "coverage", "width", "winkler"))}
+    print(name, ", ".join(f"{k} {v:.3f}" for k, v in scores.items()))
+
+# 3. The same losses after the run, over the second half of the rows.
+for spec in (mean_fit, q90_fit):
+    row = rp.eval.metrics(out.slice(10_000), spec, mae=True, quantiles=[0.9]).row(0, named=True)
+    print(f"{spec['name']:5} after the run: mae {row['mae']:.3f}, pinball_q0.9 {row['pinball_q0.9']:.3f}, "
+          f"d2_pinball_q0.9 {row['d2_pinball_q0.9']:+.3f}")
+```
+
+```text
+ridge coverage_y 0.901, mae_y 0.795, pinball_q0.5_y 0.398, pinball_q0.9_y 0.404, width_y 3.245, winkler_y 4.069
+q90 mae_y 1.375, pinball_y 0.173
+ridge after the run: mae 0.798, pinball_q0.9 0.402, d2_pinball_q0.9 -0.534
+q90   after the run: mae 1.394, pinball_q0.9 0.174, d2_pinball_q0.9 +0.335
+```
+
+By MAE the ridge is the better fit, 0.795 against 1.375 on the last row.
+By the pinball loss at 0.9, which scores a prediction of the 90% quantile,
+the quantile fit is better, 0.173 against 0.404. The ridge's D² of −0.534
+says its mean prediction does worse at that level than the target's 90%
+quantile held constant. The scores on the last row and over the second
+half agree to within 0.02, since the stream does not change. The ridge's
+interval covers 90.1% of the rows, at a mean width of 3.245.
 
 ## Score an output too large to hold
 

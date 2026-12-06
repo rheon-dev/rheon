@@ -7,6 +7,8 @@ minute or trades an hour, and who wants a rate to predict it. It fits
 gradient's cap that holds the fit steady. [`glm`](../MODELS.md#glm--generalized-linear-models-poisson-gamma-binomial-tweedie)
 fits the same model by a Newton step a row, with no learning rate, in
 O(k³) time a row for `k` coefficients where `sgd` takes O(k).
+[Fit a generalized linear model](fit-a-generalized-linear-model.md) fits
+it, and a positive, 0/1 or Tweedie target.
 
 ## Prerequisites
 

@@ -4,8 +4,9 @@
 This how-to is for anyone who fits `kmeans` to a stream whose clusters
 come and go, and wants every center to sit on a cluster that still has
 rows. It sets `init`, which places the centers at the start, and
-`dead_frac`, which moves a center whose cluster has vanished, and says
-when to fit `gmm`, a Gaussian mixture, in its place.
+`dead_frac`, which moves a center whose cluster has vanished. It shows
+how to tell when fixed centers no longer fit the rows, and says when to
+fit `gmm`, a Gaussian mixture, in its place.
 
 ## Prerequisites
 
@@ -105,6 +106,65 @@ the center learns them and moves toward them. The Notes of `kmeans`'s
 [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.kmeans)
 give the rule, under *Far rows, split and merge*.
 
+## Watch fixed centers leave the data
+
+Centers fitted once, offline or on an earlier stream, can be given to
+`kmeans` to label each row without learning. They stay where they were
+put, so when a cluster moves, nothing in the labels says so. The inertia
+does: the decayed sum of each row's squared distance to its nearest
+center, over `weight_sum`, is the mean squared distance of recent rows.
+It rises when the rows leave the centers.
+
+1. **Give `centers=[[...], ...]`,** one list of coordinates a center, in
+   the features' units. `n_clusters` is then `len(centers)`, and the
+   centers are frozen (`learn=False`). The distances are in the
+   features' own units, as scikit-learn's `KMeans.transform` gives them,
+   unless you give `standardize=True`.
+2. **Give `emit_inertia=True`,** and `emit_distances=True` for the
+   distance to every center, as `dist_<j>`, beside the nearest's `dist`.
+3. **Run the query, and divide `inertia` by `weight_sum` on each row.**
+   Both are read before the row, so the ratio is the recent rows' mean
+   squared distance to the centers as they stood.
+4. **Compare the ratio with its level while the centers fit.** Where it
+   climbs and stays up, let the centers learn: drop `centers`, and give
+   `n_clusters` and `dead_frac`, as above.
+
+This code gives the three centers of the stream above, as they stood
+before row 4,000, to a frozen spec. Beside it a spec learns its centers at
+`dead_frac=0.25`, in the features' units too:
+
+```python
+# 1 and 2. The first three clusters' centers, frozen, and centers that learn, each with its inertia.
+specs = [
+    rp.spec.kmeans("fixed", features=["x", "y"], centers=[[0.0, 0.0], [6.0, 0.0], [0.0, 6.0]],
+                   half_life=500.0, emit_distances=True, emit_inertia=True),
+    rp.spec.kmeans("learned", features=["x", "y"], n_clusters=3, half_life=500.0, dead_frac=0.25,
+                   standardize=False, emit_inertia=True),
+]
+out = pl.scan_parquet("swap.parquet").rheon.fit_predict(specs).collect()
+
+# 3. Each spec's mean squared distance of recent rows, before and after the cluster at (0, 6) moves.
+print(f"{'row':<5} {'fixed':>6} {'learned':>8}")
+for row in (3_999, 5_000, 6_000, 7_999):
+    fixed, learned = (out.row(row, named=True)[name] for name in ("fixed", "learned"))
+    print(f"{row:<5} {fixed['inertia'] / fixed['weight_sum']:>6.2f} {learned['inertia'] / learned['weight_sum']:>8.2f}")
+```
+
+```text
+row    fixed  learned
+3999    2.04     2.04
+5000    9.67     9.43
+6000   11.69     5.36
+7999   11.79     2.10
+```
+
+Before row 4,000 both read 2.04, the mean squared distance of a round
+cluster of unit spread in two columns, about 2. From row 4,000 a third of
+the rows sit at (6, 6), at least 6 from every fixed center, and the frozen spec's
+ratio climbs to 11.8 and stays there. The learning spec's climbs too,
+until a center reaches the new cluster, near row 6,100, and then falls
+back to 2.10.
+
 ## Fit a mixture where the clusters differ in spread
 
 `kmeans` puts a row in the cluster of its nearest center, so where one
@@ -113,7 +173,9 @@ one's center are put in the tight one. `gmm` fits a Gaussian mixture by
 online EM, each component with its own spread and orientation, and puts a
 row in the component most likely to have drawn it. It also writes each
 component's probability, `p_<j>`, and the row's log-density, `loglik`,
-which is an anomaly score read before the row is learned.
+which is an anomaly score read before the row is learned. [Cluster with a
+Gaussian mixture](cluster-with-a-gaussian-mixture.md) chooses its
+components and their covariance.
 
 1. **Replace `kmeans(n_clusters=K)` with `gmm(n_components=K)`,** and give
    `seed` for the same start on every run. It starts from batch EM once
