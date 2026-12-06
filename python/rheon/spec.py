@@ -550,9 +550,11 @@ releases none. A regression writes, with ``<t>`` a target:
     equations are past the condition at which a solve keeps a digit: its
     ``coef`` and ``support_coef`` are null too, and the solve is counted in
     ``solve_failures``. The estimate and the limit are in the ``ewridge``
-    builder's docstring. ``unstable_rate`` is an ``sgd`` target whose
-    learning rate is past its stability bound, in a state saved before each
-    ``sgd`` step's rate was capped so that it cannot overshoot its own row
+    builder's docstring. A ``krls`` prediction is withheld for the same
+    limit, read on its kernel system (the ``krls`` builder's docstring).
+    ``unstable_rate`` is an ``sgd`` target whose learning rate is past its
+    stability bound, in a state saved before each ``sgd`` step's rate was
+    capped so that it cannot overshoot its own row
     (the ``sgd`` builder's docstring): that state keeps the check it was
     saved with. ``not_identified`` is a ``garch``
     start whose rows do not yet tell its variance process from a constant

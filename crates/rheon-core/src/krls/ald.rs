@@ -6,7 +6,8 @@
 //! ALD projection and the whitened feature vector `psi(x)`:
 //!
 //! - `delta = k(x, x) - ||z||^2`: admit when `m < max_atoms`, `k(x, x) > 0`,
-//!   and `delta > max(ald_threshold, ALD_PIVOT_FLOOR) * k(x, x)`.
+//!   `delta > max(ald_threshold, ALD_PIVOT_FLOOR) * k(x, x)`, and `delta` stands
+//!   above its own rounding (*The residual's rounding*, below).
 //! - Extending `L_D` appends `[z^T, sqrt(delta)]` in `O(m)` with no `1/delta`
 //!   division.
 //! - Under Engel's projection approximation for past rows, their new coordinate
@@ -20,13 +21,31 @@
 //!   positive rank-1 factor `W_old * w / W_new`).
 //! - With decay (`decays()`), `mat` keeps the whitened Gram `S` (sum scale)
 //!   and `rhs` keeps `c`, decayed by `lam` each row and solved by packed
-//!   Cholesky of `S + r I` (`O(m^3 / 3)`).
+//!   Cholesky of `S + r I` (`O(m^3 / 3)`), and that solve is judged by the
+//!   library's digit limit ([`super::digits`]): past it, or a finite system
+//!   that does not factor, the prediction is withheld as `ill_conditioned`.
+//!
+//! **The residual's rounding.** `delta` is a Schur complement of the
+//! dictionary's kernel matrix bordered by the row, `[−a; 1]ᵀ K [−a; 1]` with
+//! `a = L_D⁻ᵀ z`, and the factorization's backward error, `|ΔK_ij| ≤ γ
+//! √(k_ii k_jj)`, moves it by up to `γ λ²`, `λ = √k(x, x) + Σ_j |a_j|
+//! √k(d_j, d_j)` (Cauchy–Schwarz). A row whose weight lies along a weak
+//! pivot inherits that pivot's relative error, about `u` over the pivot, so
+//! a fixed floor on `delta / k(x, x)` does not keep it out: a linear kernel
+//! in two features with a second atom of relative pivot `1e-12` admitted a
+//! third atom in a space of rank 2. So a row is admitted only where also
+//! `delta > max(64, m + 8) ε λ²`, one back-substitution (`m²/2`) on a row
+//! that passes the rest; a row that fails is learned by its projection, as
+//! any row not admitted is. At the default threshold, `1e-3`, no admission
+//! moves: over seven kernels and dimensions of 1,500 rows each, the least
+//! `delta` over its bound was `2.9e7`.
 
 use serde::{Deserialize, Serialize};
 
 use crate::comp;
 
 use super::KrlsCfg;
+use super::digits::carries_no_digit;
 use super::kernel::KernelEval;
 
 /// Numerical floor on the relative ALD residual `delta / k(x, x)` so even
@@ -207,10 +226,16 @@ pub(super) struct AldState {
     /// Cached intercept `b`, length `T` (zeros when `!fit_intercept`). Never state.
     #[serde(skip)]
     pub intercept: Vec<f64>,
-    /// The last solve found no fit: `S + ridge·I` did not factor. Never
-    /// state: a restore solves again.
+    /// The last solve found no fit: `S + ridge·I` did not factor, or is
+    /// past the limit at which a solve keeps a digit. Never state: a
+    /// restore solves again.
     #[serde(skip)]
     pub unsolved: bool,
+    /// The fit [`Self::unsolved`] names is withheld for its condition: a
+    /// system past the limit, or a finite one that did not factor (not an
+    /// overflow). Never state.
+    #[serde(skip)]
+    pub ill: bool,
 }
 
 impl AldState {
@@ -234,6 +259,7 @@ impl AldState {
             theta: Vec::new(),
             intercept: vec![0.0; t],
             unsolved: false,
+            ill: false,
         }
     }
 
@@ -281,6 +307,7 @@ impl AldState {
         self.intercept.clear();
         self.intercept.resize(t_cnt, 0.0);
         self.unsolved = false;
+        self.ill = false;
         if m == 0 {
             return;
         }
@@ -291,18 +318,35 @@ impl AldState {
                 back_solve_lower_t_in_place(&self.mat, m, &mut self.theta[t * m..(t + 1) * m]);
             }
         } else if cholesky_lower_ridge(&self.mat, cfg.ridge, m, chol_buf) {
-            // `mat` is `S`, `rhs` is `c`: solve `L L^T theta = c`.
-            for t in 0..t_cnt {
-                forward_solve_lower(chol_buf, m, &self.rhs[t * m..(t + 1) * m], tmp_buf);
-                back_solve_lower_t_in_place(chol_buf, m, tmp_buf);
-                self.theta[t * m..(t + 1) * m].copy_from_slice(tmp_buf);
+            // Judged first: the system's diagonal as the factorization
+            // formed it, `S_ii + ridge`, beside the long way's work.
+            tmp_buf.clear();
+            tmp_buf.resize(4 * m, 0.0);
+            let (a, work) = tmp_buf.split_at_mut(m);
+            for (i, ai) in a.iter_mut().enumerate() {
+                *ai = self.mat[tri_row(i) + i] + cfg.ridge;
+            }
+            if carries_no_digit(chol_buf, a, work) {
+                // Past the limit: no fit, as for a system that does not
+                // factor, the zeros left in `theta`.
+                self.unsolved = true;
+                self.ill = true;
+            } else {
+                // `mat` is `S`, `rhs` is `c`: solve `L L^T theta = c`.
+                for t in 0..t_cnt {
+                    forward_solve_lower(chol_buf, m, &self.rhs[t * m..(t + 1) * m], tmp_buf);
+                    back_solve_lower_t_in_place(chol_buf, m, tmp_buf);
+                    self.theta[t * m..(t + 1) * m].copy_from_slice(tmp_buf);
+                }
             }
         } else {
             // `S + ridge·I` did not factor (with a positive ridge, an
             // overflow): no fit, so the prediction is withheld, where the
             // zeros it was cleared to read the intercept as a fit with no
-            // reason (review 584 M19-17).
+            // reason (review 584 M19-17). A finite system that does not
+            // factor is past the limit, its condition the reason (task 677).
             self.unsolved = true;
+            self.ill = cfg.ridge.is_finite() && self.mat.iter().all(|v| v.is_finite());
         }
         if cfg.fit_intercept {
             for t in 0..t_cnt {
@@ -363,7 +407,10 @@ impl AldState {
         }
         let delta = knn - z_norm2;
         let thresh = cfg.ald_threshold_or_default().max(ALD_PIVOT_FLOOR);
-        let admit = m < cfg.max_atoms_or_default() && knn > 0.0 && delta > thresh * knn;
+        let admit = m < cfg.max_atoms_or_default()
+            && knn > 0.0
+            && delta > thresh * knn
+            && self.clears_rounding(kern, k, knn, delta, &sc.z, &mut sc.tmp);
 
         // Check finiteness of the whitened vector and update factor before
         // mutating any state (protects against overflow at INPUT_BOUND under
@@ -534,6 +581,31 @@ impl AldState {
 
         self.solve(cfg, &mut sc.chol, &mut sc.tmp);
         true
+    }
+
+    /// Whether a candidate's residual `delta` stands above its own rounding,
+    /// `max(64, m + 8) ε λ²` (the module docs, *The residual's rounding*):
+    /// `z = L_D⁻¹ k(D, x)` as the read formed it, `tmp` scratch. A bound that
+    /// is not a number refuses.
+    pub(super) fn clears_rounding(
+        &self,
+        kern: KernelEval,
+        k: usize,
+        knn: f64,
+        delta: f64,
+        z: &[f64],
+        tmp: &mut Vec<f64>,
+    ) -> bool {
+        let m = z.len();
+        tmp.clear();
+        tmp.extend_from_slice(z);
+        back_solve_lower_t_in_place(&self.l_d, m, tmp);
+        let mut lam = knn.sqrt();
+        for (j, aj) in tmp.iter().enumerate() {
+            lam += aj.abs() * kern.eval_self(&self.atoms[j * k..(j + 1) * k]).sqrt();
+        }
+        let bound = (m as f64 + 8.0).max(64.0) * f64::EPSILON * lam * lam;
+        delta > bound
     }
 
     /// Validate deserialized state shape and numerical invariants (`STATE-3`).

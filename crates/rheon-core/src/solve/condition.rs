@@ -630,7 +630,7 @@ fn count_shortcut() {
 /// γ_{3k+1})`, `γ_m = m u / (1 − m u)` (the module docs derive it). 0, so
 /// that every system is refused, at an order whose `γ` is no bound, which no
 /// matrix a machine holds reaches.
-fn digit_limit(k: usize) -> f64 {
+pub(crate) fn digit_limit(k: usize) -> f64 {
     let m = (3 * k + 1) as f64 * U;
     if m >= 1.0 {
         return 0.0;
@@ -651,7 +651,7 @@ fn digit_limit(k: usize) -> f64 {
 /// `v`, so the estimate is at most `‖B‖₁`; it is the largest of them, where
 /// `dlacn2` keeps the last. Infinite where a product holds an infinity or a
 /// NaN. `work` is `2k` long: the product and the signs.
-fn norm1_estimate(k: usize, work: &mut [f64], mut apply: impl FnMut(&mut [f64])) -> f64 {
+pub(crate) fn norm1_estimate(k: usize, work: &mut [f64], mut apply: impl FnMut(&mut [f64])) -> f64 {
     if k == 0 {
         return 0.0;
     }

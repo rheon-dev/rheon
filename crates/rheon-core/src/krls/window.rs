@@ -10,7 +10,13 @@
 //!   with zero subtraction drift).
 //! - Adding a new row `(x, y, w)` solves `L_W z = k(X_W, x)`, computes
 //!   `s = k(x, x) + ridge / w - ||z||^2 >= ridge / w > 0`, and appends
-//!   `[z^T, sqrt(s)]` (`O(W^2 / 2)`).
+//!   `[z^T, sqrt(s)]` (`O(W^2 / 2)`). A pivot at or below `4 eps a`, `a =
+//!   k(x, x) + ridge / w`, carries no digit and is stored as `max(ridge / w,
+//!   4 eps a)`, its row `z` scaled to its own diagonal ([`super::digits`],
+//!   *The floor*), so the row is kept.
+//! - Each solve first judges whether the system keeps a digit (the ridge's
+//!   certificate, else the long way, [`super::digits`]); past the limit the
+//!   window predicts nothing and names `ill_conditioned`.
 //! - Solving `L_W L_W^T v_y = y_W` gives `alpha = v_y` (without intercept),
 //!   matches `sklearn.kernel_ridge.KernelRidge(alpha=ridge, sample_weight=w)`.
 //!   With `fit_intercept = true`, solving `L_W L_W^T v_1 = 1` gives
@@ -25,7 +31,39 @@ use crate::Stamp;
 
 use super::KrlsCfg;
 use super::ald::{back_solve_lower_t_in_place, forward_solve_lower, tri_len, tri_row};
+use super::digits::{
+    Counter, carries_no_digit, count, floored_pivot, kernel_rounding, ridge_certifies, row_ratio,
+};
 use super::kernel::KernelEval;
+
+/// The most rows a `window_size` window can hold: its state's `L_W` alone
+/// takes `4 w (w + 1)` bytes, and no cap is above the ceiling, so `w` is at
+/// most `√(ceiling / 4)`. The certificate reads it as the most drops a held
+/// row has seen ([`super::digits`]).
+const CLOCK_ROWS_MAX: usize = 1 << 12;
+const _: () = assert!(
+    4 * (CLOCK_ROWS_MAX as u64) * (CLOCK_ROWS_MAX as u64) >= crate::clock_span::STATE_BYTES_CEILING
+);
+
+/// A lower bound on the certificate's `ρ` over the rows held: the least
+/// row ratio pushed since it was last made exact ([`WindowState::solve`]),
+/// NaN where unknown (a state just read). Never state, and no part of the
+/// window's equality: two windows of the same rows are the same window
+/// whatever bound each has kept.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct RatioBound(pub f64);
+
+impl RatioBound {
+    fn unknown() -> Self {
+        Self(f64::NAN)
+    }
+}
+
+impl PartialEq for RatioBound {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
 
 /// Scratch buffers reused across rows in sliding-window mode.
 #[derive(Debug, Clone, Default)]
@@ -35,6 +73,8 @@ pub(super) struct WinScratch {
     pub rhs: Vec<f64>,
     pub v1: Vec<f64>,
     pub drop_v: Vec<f64>,
+    /// The rows' diagonals and the long way's working space.
+    pub judge: Vec<f64>,
 }
 
 /// Serialized state of sliding-window KRLS.
@@ -58,6 +98,14 @@ pub(super) struct WindowState {
     /// Cached intercept `b`, length `T` (zeros when `!fit_intercept`). Never state.
     #[serde(skip)]
     pub intercept: Vec<f64>,
+    /// The last solve found the system past the limit at which a solve
+    /// keeps a digit ([`super::digits`]): the window predicts nothing.
+    /// Never state: a restore solves again.
+    #[serde(skip)]
+    pub past: bool,
+    /// A lower bound on the certificate's ratio over the rows held.
+    #[serde(skip, default = "RatioBound::unknown")]
+    pub ratio: RatioBound,
 }
 
 impl WindowState {
@@ -70,6 +118,8 @@ impl WindowState {
             l_w: Vec::new(),
             alpha: Vec::new(),
             intercept: vec![0.0; n_targets],
+            past: false,
+            ratio: RatioBound(f64::INFINITY),
         }
     }
 
@@ -112,7 +162,7 @@ impl WindowState {
         let len = self.len();
         pred.clear();
         pred.resize(n_targets, f64::NAN);
-        if len == 0 {
+        if len == 0 || self.past {
             return;
         }
         kern.eval_deque(&self.x, len, k, x, kv_buf);
@@ -150,6 +200,7 @@ impl WindowState {
         let nm = m - 1;
         if nm == 0 {
             self.l_w.clear();
+            self.ratio = RatioBound(f64::INFINITY);
             return;
         }
         // Extract column 0 of rows `1..m` into `drop_v`, and compact `L[1..m, 1..m]`
@@ -224,9 +275,14 @@ impl WindowState {
         }
         let z_norm2: f64 = sc.z.iter().map(|v| v * v).sum();
         let s = (knn - z_norm2) + reg;
-        if !(s > 0.0 && s.is_finite()) {
+        // Not a number, or an overflow: the row is not learned.
+        if !s.is_finite() {
             return false;
         }
+        // A pivot at the rounding of its diagonal is floored, not dropped,
+        // and its row held to its own diagonal.
+        let a = knn + reg;
+        let s = floored_pivot(s, reg, a, z_norm2, &mut sc.z);
         let diag = s.sqrt();
         if !(diag > 0.0 && diag.is_finite()) {
             return false;
@@ -243,6 +299,10 @@ impl WindowState {
         if let Some(st) = stamp {
             self.stamp.push_back(st);
         }
+        // An unknown bound stays unknown (`f64::min` would drop the NaN).
+        if !self.ratio.0.is_nan() {
+            self.ratio.0 = self.ratio.0.min(row_ratio(reg, a));
+        }
         true
     }
 
@@ -254,7 +314,12 @@ impl WindowState {
         self.alpha.resize(t_cnt * m, 0.0);
         self.intercept.clear();
         self.intercept.resize(t_cnt, 0.0);
+        self.past = false;
         if m == 0 {
+            return;
+        }
+        self.past = self.judge(cfg, sc);
+        if self.past {
             return;
         }
         for t in 0..t_cnt {
@@ -285,6 +350,41 @@ impl WindowState {
                 }
             }
         }
+    }
+
+    /// Whether the window's system is past the limit at which a solve keeps
+    /// a digit ([`super::digits`]): the ridge's certificate on the kept
+    /// bound, then on the exact one, then the long way. The certificate
+    /// decides only where the long way would decide the same, and a kept
+    /// bound is at most the exact one, so the verdict is a function of the
+    /// rows held whichever ran.
+    fn judge(&mut self, cfg: &KrlsCfg, sc: &mut WinScratch) -> bool {
+        let m = self.len();
+        let k = cfg.n_features;
+        let kern = cfg.kernel_eval();
+        let rows_max = cfg.window_rows.unwrap_or(CLOCK_ROWS_MAX);
+        let c_k = kernel_rounding(kern, k);
+        if ridge_certifies(self.ratio.0, m, rows_max, c_k) {
+            count(Counter::Certified);
+            return false;
+        }
+        // The rows' diagonals as each push formed them, and the exact bound.
+        sc.judge.clear();
+        sc.judge.resize(4 * m, 0.0);
+        let (a, work) = sc.judge.split_at_mut(m);
+        let mut least = f64::INFINITY;
+        for (j, aj) in a.iter_mut().enumerate() {
+            let knn = kern.eval_self_iter(self.x.range(j * k..(j + 1) * k).copied());
+            let reg = cfg.ridge / self.w[j];
+            *aj = knn + reg;
+            least = least.min(row_ratio(reg, *aj));
+        }
+        self.ratio = RatioBound(least);
+        if ridge_certifies(least, m, rows_max, c_k) {
+            count(Counter::Certified);
+            return false;
+        }
+        carries_no_digit(&self.l_w, a, work)
     }
 
     /// Validate deserialized state shape and numerical invariants (`STATE-3`).

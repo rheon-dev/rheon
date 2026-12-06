@@ -344,7 +344,7 @@ readiness fields:
 | field | on | what it holds |
 |---|---|---|
 | `settled_frac` | every model but `marginal`, `rcov` and `audit` | how far the model has come toward its steady state under decay |
-| `withheld_reason` | every model but `marginal`, `rcov` and `audit` | why `pred_y` is null, or null when it is not: `below_min_settled_frac`, `below_min_weight`, `above_max_error_inflation`, `below_warm_rows` (the rows `kmeans`, `hmm` and `bocpd` hold to seed themselves from, the rows `garch` buffers for a target's start, the rows a `holt` heuristic start holds, the rows before `kalman` has sized any of a target's coefficients, standardized with no intercept, and the rows before `deco`'s standardizer holds more than five effective rows, while it has no level), `ill_conditioned` (an `ewridge` fit whose normal equations are too nearly singular to keep a digit), `unstable_rate` (an `sgd` target whose learning rate is past its stability bound, in a state saved before each step's rate was capped), `not_identified` (a `garch` start whose rows do not tell its variance process from a constant variance, an `isotonic` fit read at a feature beyond the rows before it, or a `krls` fit before its first learned row or after a clock window empties), `scale_ratio_moved` (a `corrchange` flag withheld on a span whose two columns' scale ratio moved), `not_separated` (a `pca` component the data does not yet tell apart from a neighbor, or a `gmm` start whose components do not beat one fewer by `delta_bic`), `level_beyond_sample` (a `tdigest` or `ddsketch` level past what the rows before it identify, `feature_negative` (a `garch` row under GARCH or GJR whose input is below 0, `target_not_positive` (a multiplicative `holt` season's row predicted and not learned, its target or its update 0 or below: the one reason beside a prediction, and in that form's `enum` alone), `not_converged` (a `gmm` start whose fit still moves between tries) or `above_max_state_bytes` (a `gmm` buffer at its bound with no start), in that order of precedence; the last two are in a `gmm` spec's `Enum` alone |
+| `withheld_reason` | every model but `marginal`, `rcov` and `audit` | why `pred_y` is null, or null when it is not: `below_min_settled_frac`, `below_min_weight`, `above_max_error_inflation`, `below_warm_rows` (the rows `kmeans`, `hmm` and `bocpd` hold to seed themselves from, the rows `garch` buffers for a target's start, the rows a `holt` heuristic start holds, the rows before `kalman` has sized any of a target's coefficients, standardized with no intercept, and the rows before `deco`'s standardizer holds more than five effective rows, while it has no level), `ill_conditioned` (an `ewridge` fit whose normal equations are too nearly singular to keep a digit, or a `krls` kernel system past the same limit), `unstable_rate` (an `sgd` target whose learning rate is past its stability bound, in a state saved before each step's rate was capped), `not_identified` (a `garch` start whose rows do not tell its variance process from a constant variance, an `isotonic` fit read at a feature beyond the rows before it, or a `krls` fit before its first learned row or after a clock window empties), `scale_ratio_moved` (a `corrchange` flag withheld on a span whose two columns' scale ratio moved), `not_separated` (a `pca` component the data does not yet tell apart from a neighbor, or a `gmm` start whose components do not beat one fewer by `delta_bic`), `level_beyond_sample` (a `tdigest` or `ddsketch` level past what the rows before it identify, `feature_negative` (a `garch` row under GARCH or GJR whose input is below 0, `target_not_positive` (a multiplicative `holt` season's row predicted and not learned, its target or its update 0 or below: the one reason beside a prediction, and in that form's `enum` alone), `not_converged` (a `gmm` start whose fit still moves between tries) or `above_max_state_bytes` (a `gmm` buffer at its bound with no start), in that order of precedence; the last two are in a `gmm` spec's `Enum` alone |
 | `error_inflation_y` | `ewridge`, `rls`, `kalman`, under `emit_error_inflation` | the row's own estimation variance over the noise: high on a row leaning on a direction the data never showed, at one triangular solve a row |
 | `support_coef` | `ewridge`, `huber`, `quantile`, beside `coef` | each coefficient's data share, `1 - ridge * (S^-1)_jj` on the system the solve inverts. A duplicated pair of features reads 0.5 each |
 | `se_coef` | `ewridge`, `rls`, `kalman`, under `emit_se_coef`, beside `coef` | each coefficient's standard error in its own units: `sigma` times the fit's own covariance, `kalman`'s posterior exactly. A report, not a gate; it errs large in warm-up and under a ridge |
@@ -2978,6 +2978,26 @@ exactly by Schur complement on the ones vector (`b = (1ᵀ v_y) / (1ᵀ v_1)`,
 `predict` call checks the query row's stamp against the window without
 mutating the state.
 
+**The digit limit.** A solve is read only where it keeps a digit. The
+system is the window's, or under a decay the dictionary's `S + ridge·I`,
+scaled to a unit diagonal, `H`. It must be inside `3 m γ_{3m+1} ‖H⁻¹‖₁ < 1`,
+the bound at which a Cholesky solve's forward error reaches the size of the
+solution: `3.8e12` at 16 rows, `1.0e11` at 100, the limit `ewridge` reads
+too. Past it the prediction is null, `ill_conditioned`. The dual
+coefficients are `(y − fit)/ridge`, and against kernel values that dwarf the
+ridge they cancel to noise: a linear kernel on a feature near `1e10` at
+ridge 1 read `1e4` standard deviations off. There scikit-learn's
+`KernelRidge` falls back to a least-squares solve, right on some such streams and a
+standard deviation off on others that the same doubles cannot tell apart. A
+linear or polynomial kernel on unscaled features is the usual cause.
+Standardize the features, increase `ridge`, or fit a linear kernel with
+`rls` or `ewridge`. A small ridge alone is not a cause: over a
+well-conditioned kernel matrix it is served. The ridge's own certificate
+decides most windows in `m` reads; the rest take an estimate of `‖H⁻¹‖₁`
+from the factor (Hager's method). In ALD mode an admission's residual must
+also stand above its own rounding, which moves no admission at the default
+`ald_threshold`.
+
 **State and speed.** ALD mode holds `m(m + 1) + m·k + 2m·T` floats (plus
 `2m + 3T` when `fit_intercept=True`), fixed by `max_atoms` and checked against
 `max_state_bytes` (256 KB by default, 64 MiB ceiling) when the spec is built.
@@ -3000,7 +3020,7 @@ load average 6–7, 2026-11-27):
 **Against scikit-learn.** Evaluated over a 50-seed grid covering all four
 kernels, varying row weights and both intercept settings: uncapped ALD matches
 `KernelRidge(alpha=ridge)` to 1.3e-15 at worst, and decayed ALD matches
-arrival-whitened `Ridge` to 8.7e-16. Sliding-window mode matches `KernelRidge`
+arrival-whitened `Ridge` to 8.7e-16. Inside the digit limit, sliding-window mode matches `KernelRidge`
 to 6.4e-16 (`fit_intercept=False`) and Nyström + `Ridge` to 2.3e-14
 (`fit_intercept=True`). Capped ALD (`max_atoms=50`) sits within 1.7% of batch
 `KernelRidge`'s held-out MSE at worst.
