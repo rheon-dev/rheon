@@ -1842,12 +1842,12 @@ class ModelBank:
 
     def _coef_try(self, idx: int, group: list[str | None] | None, name: str) -> pl.DataFrame | None:
         """[`_coef_one`] or ``None`` for a spec that has no coefficients."""
+        # A broken bank's refusal is not a spec without coefficients.
+        if self._native.is_broken:
+            return self._coef_one(idx, group, name)
         try:
             return self._coef_one(idx, group, name)
         except ValueError:
-            # A broken bank's refusal is not a spec without coefficients.
-            if self._native.is_broken:
-                raise
             return None
 
     def _coef_one(self, idx: int, group: list[str | None] | None, name: str) -> pl.DataFrame:
