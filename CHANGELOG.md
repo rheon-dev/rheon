@@ -1017,6 +1017,22 @@ functions or window operators, outside the `Moves:` grammar.
   review 2026-12-05, IMP-16): a NaN read the intensity as 0 and returned
   the matrix unshrunk, with no error. A sample whose fourth moments overflow
   is refused too.
+- **`ar(select=...)` no longer chooses an order that passes through every
+  row.** While Kish's count of the rows was the largest order's
+  coefficients (with no decay and unit weights, the one row at which the
+  fit first exists), that order's residual was rounding and its criterion
+  the logarithm of it, so it was chosen on any data: on white noise fitted
+  up to order 5, 40 streams of 40. An order now needs at least one
+  residual degree of freedom to be a candidate, as a `vector_ar` order
+  needs `k`, and the order chosen is the minimum of statsmodels'
+  `ar_select_order` criteria over those orders (`test_ar.py`). statsmodels
+  itself scores and chooses the exact fit there. Only the fit learned at
+  such a row moves (with no decay and unit weights, one row), and the row
+  after it: its prediction, withheld before at the default
+  `max_error_inflation` (the exact fit's `sqrt(1 + edf/n)` is `sqrt(2)`),
+  now passes that gate where the order chosen has fewer coefficients.
+  Moves: `ar.coef`, `ar.se_coef`, `ar.pred_*`, `ar.resid_*`, `ar.sigma_*`,
+  `ar.withheld_reason`.
 
 ### Tests and documents
 

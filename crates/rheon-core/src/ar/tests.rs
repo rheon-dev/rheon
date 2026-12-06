@@ -1126,3 +1126,45 @@ fn spacing_is_refused_unless_positive_and_a_hole_needs_it() {
     inner.rings[0][0] = f64::NAN;
     assert!(Ar::restore(&s).is_err());
 }
+
+/// Under `select` an order is a candidate only where its residual degrees
+/// of freedom, Kish's count less its coefficients, are at least 1: at 0 the
+/// order passes through every row on any data, its residual is rounding,
+/// and it was read as an exact fit, the best there is. On white noise
+/// fitted up to order 5 the order chosen while the rows were as many as
+/// order 5's coefficients was 5 on every stream; every order chosen now
+/// leaves a residual degree of freedom, on each criterion, and the first
+/// rows still choose an order (one with fewer lags) as soon as order 0 has
+/// a residual degree of freedom.
+#[test]
+fn select_takes_no_order_that_passes_through_every_row() {
+    for ic in [ArSelect::Aic, ArSelect::Bic, ArSelect::Hqic] {
+        let mut chosen_at_the_edge = 0;
+        for seed in 0..40u64 {
+            let mut s = seed + 1;
+            let mut m = Ar::new(ArCfg {
+                select: Some(ic),
+                ..cfg((1..=5).collect(), 0, Decay::Halflife(f64::INFINITY))
+            })
+            .unwrap();
+            for t in 0..40usize {
+                m.step(&[], &[Some(normal(&mut s))], 1.0, 1.0);
+                let learned = t.saturating_sub(4) as f64;
+                if let Some(q) = m.orders[0] {
+                    let df = learned - (1 + q) as f64;
+                    assert!(
+                        df >= 1.0,
+                        "{ic:?} seed {seed} row {t}: order {q} at df {df}"
+                    );
+                    if learned == 6.0 {
+                        chosen_at_the_edge += 1;
+                    }
+                }
+            }
+        }
+        assert_eq!(
+            chosen_at_the_edge, 40,
+            "{ic:?}: an order is chosen at six rows"
+        );
+    }
+}

@@ -102,7 +102,12 @@ def ar(
         Σw²`` over the target's learned rows at their decayed weights: the
         row count with no decay and unit weights; ``"hqic"`` is withheld
         while that count is 1 or less, where ``ln(ln(n))`` has no value, as
-        :func:`vector_ar`'s is. Needs ``lags`` as an order
+        :func:`vector_ar`'s is. An order with no residual degree of
+        freedom, that count less its coefficients under 1, is no candidate:
+        it passes through every row on any data, and its criterion, the
+        logarithm of a residual that is rounding, says nothing of the
+        series (statsmodels scores it, and at as many rows as order ``p``
+        has coefficients chooses it on white noise). Needs ``lags`` as an order
         and ``ridge`` 0. Default none, every lag.
     ``window_size``
         Clock units of history each target's fit is read from, a hard
