@@ -529,6 +529,7 @@ def run_filterpy_ukf(
     Ps = np.empty((n, k, k))
     Fs = np.empty((n, k, k))
     Qs = np.empty((n, k, k))
+    fallbacks = {"mean": 0, "indefinite": 0}
 
     for i in range(n):
         d = 0.0 if i == 0 else float(t[i] - t[i - 1])
@@ -556,23 +557,43 @@ def run_filterpy_ukf(
         ukf.sigmas_f = pts.sigma_points(b_minus, P_minus)
         sigmas_h = np.array([hx(s) for s in ukf.sigmas_f])
         zbar = float(pts.Wm @ sigmas_h[:, 0])
-        if i >= 1:
-            preds[i] = zbar
+        zi = Z[i]
+        eta0 = float(zi @ b_minus)
         if ukf_noise == "expected":
             v_bar = float(
                 pts.Wm @ np.array([var_of(family, float(sh[0]), var_power) for sh in sigmas_h])
             )
         else:
-            mu0 = mean_of(link, float(Z[i] @ b_minus), var_power)
-            v_bar = var_of(family, mu0, var_power)
+            v_bar = var_of(family, mean_of(link, eta0, var_power), var_power)
+        # A quadrature with a negative weight can give a mean outside the
+        # link's range or a negative variance: that row is the extended
+        # filter's, its prediction the mean at the prior's index.
+        in_range = 0.0 <= zbar <= 1.0 if link == "logit" else zbar >= 0.0
+        if not in_range or v_bar < 0.0:
+            fallbacks["mean"] += 1
+            preds[i] = mean_of(link, eta0, var_power)
+            ekf.x, ekf.P = b_minus.copy(), P_minus.copy()
+            iterated_update(ekf, zi, float(y[i]), float(w[i]), **fam)
+            b = ekf.x.copy()
+            P = 0.5 * (ekf.P + ekf.P.T)
+            coefs[i] = b
+            Ps[i] = P
+            ses[i] = np.sqrt(np.diag(P))
+            continue
+        preds[i] = zbar
         r_eff = (r_scale * v_bar) / float(w[i])
         ukf.update(np.array([y[i]]), R=np.array([[r_eff]]))
-        # The unscented step stands where the row's own posterior along
-        # `P⁻ z` finds its index no less likely than the prior's; else the
-        # row takes the iterated step from the same prior.
-        zi = Z[i]
+        # The unscented step stands where its posterior is positive definite
+        # (numpy's Cholesky of filterpy's `P⁺`) and the row's own posterior
+        # along `P⁻ z` finds its index no less likely than the prior's; else
+        # the row takes the iterated step from the same prior.
+        try:
+            np.linalg.cholesky(ukf.P)
+            definite = True
+        except np.linalg.LinAlgError:
+            definite = False
+            fallbacks["indefinite"] += 1
         v = float(zi @ P_minus @ zi)
-        eta0 = float(zi @ b_minus)
         delta = float(zi @ ukf.x) - eta0
 
         def f_at(
@@ -587,7 +608,7 @@ def run_filterpy_ukf(
                 2.0 * r_scale
             )
 
-        if f_at(delta) <= f_at(0.0):
+        if definite and f_at(delta) <= f_at(0.0):
             b = ukf.x.copy()
             P = 0.5 * (ukf.P + ukf.P.T)
         else:
@@ -598,7 +619,15 @@ def run_filterpy_ukf(
         coefs[i] = b
         Ps[i] = P
         ses[i] = np.sqrt(np.diag(P))
-    return {"pred": preds, "coef": coefs, "se_coef": ses, "P": Ps, "F": Fs, "Q": Qs}
+    return {
+        "pred": preds,
+        "coef": coefs,
+        "se_coef": ses,
+        "P": Ps,
+        "F": Fs,
+        "Q": Qs,
+        "fallbacks": fallbacks,
+    }
 
 
 def max_rel(got: np.ndarray, want: np.ndarray) -> float:
@@ -760,6 +789,71 @@ def test_ukf_merwe_matches_filterpy_ukf(family, link, obs_var, disp, ukf_noise, 
     assert max_rel(got["coef"], want["coef"]) < 2e-14
     assert max_rel(got["se_coef"], want["se_coef"]) < 5e-14
     assert max_rel(got["pred"][1:], want["pred"][1:]) < 5e-14
+
+
+@pytest.mark.parametrize(
+    ("family", "link", "alpha", "kappa", "p0", "q", "heavy", "reach"),
+    [
+        ("binomial", "logit", 1.5, -1.8, 10.0, 0.1, 1e4, "indefinite"),
+        ("poisson", "log", 1.5, -1.8, 1.0, 0.1, 1e4, "indefinite"),
+        ("binomial", "logit", 0.1, 0.0, 30.0, 1.0, 200.0, "mean"),
+        ("binomial", "logit", 0.5, 0.0, 30.0, 1.0, 200.0, "mean"),
+    ],
+)
+def test_ukf_merwe_off_its_ordinary_weights_matches_filterpy_with_its_fallbacks(
+    family, link, alpha, kappa, p0, q, heavy, reach
+):
+    """Off ``alpha >= 1, kappa >= 0`` a Merwe weight is negative, and the
+    quadrature can give what no distribution has: a posterior covariance that
+    is not positive definite, a mean outside the link's range, a negative
+    expected variance. filterpy's ``UnscentedKalmanFilter`` computes each
+    (its ``P⁺`` read by numpy's Cholesky, its mean and variance from its own
+    weights), and where one is not a distribution's the row is the iterated
+    extended step on filterpy's update: rheon matches that filter row by row.
+    2.1.0 kept the unscented update and mean on those rows (a covariance of
+    negative eigenvalue at ``kappa = -1.8``, a probability below 0 at
+    ``alpha = 0.1``)."""
+    X, y, t, w = make_stream(family, link, k_feat=1, n=160, seed=634)
+    # Heavy rows and a wide prior reach the rows where the weights bite.
+    w = w * np.where(np.arange(len(w)) % 7 == 3, heavy, 1.0)
+    X = X * (1.0 if family == "binomial" and kappa < 0.0 else 4.0)
+    q_vec = np.full(2, q)
+    kw: dict[str, object] = {
+        "family": family,
+        "link": link,
+        "filter": "ukf",
+        "ukf_rule": "merwe",
+        "ukf_alpha": alpha,
+        "ukf_beta": 2.0,
+        "ukf_kappa": kappa,
+        "q": q_vec.tolist(),
+        "p0": p0,
+    }
+    got = run_rheon(X, y, t, w, **kw)
+    want = run_filterpy_ukf(
+        X,
+        y,
+        t,
+        w,
+        family=family,
+        link=link,
+        q=q_vec,
+        p0=p0,
+        ukf_rule="merwe",
+        alpha=alpha,
+        beta=2.0,
+        kappa=kappa,
+    )
+    # The cases reach the rows they are for.
+    assert want["fallbacks"][reach] > 0, want["fallbacks"]
+    for g in (got["coef"], got["se_coef"]):
+        assert np.all(np.isfinite(g))
+    assert max_rel(got["coef"], want["coef"]) < 1e-10
+    assert max_rel(got["se_coef"], want["se_coef"]) < 1e-10
+    assert max_rel(got["pred"][1:], want["pred"][1:]) < 1e-10
+    # Every posterior is a covariance.
+    for P in want["P"][1:]:
+        assert np.linalg.eigvalsh(P)[0] > 0.0
 
 
 # --- 4. UKF scalar_index vs filterpy JulierSigmaPoints(k, 3 - k) aligned ----

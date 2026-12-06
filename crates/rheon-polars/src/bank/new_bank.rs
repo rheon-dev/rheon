@@ -16,6 +16,7 @@ use crate::spec::{SessionGapSpec, Spec};
 pub(super) fn refusals(specs: &[Spec], derived: &[SpecDerived]) -> Vec<String> {
     let mut out = Vec::new();
     for (si, spec) in specs.iter().enumerate() {
+        out.extend(negative_ukf_beta(spec));
         if let (Some((a, b)), Some(cmp)) = (derived[si].compare, spec.model.compares()) {
             out.extend(side_with_a_formula_target(spec, "a", cmp.a, &specs[a]));
             out.extend(side_with_a_formula_target(spec, "b", cmp.b, &specs[b]));
@@ -46,6 +47,33 @@ fn side_with_a_formula_target(test: &Spec, role: &str, name: &str, side: &Spec) 
          sides that column as their target.",
         test.name
     ))
+}
+
+/// A `kalman` spec with `ukf_beta` below 0 (task 634; review 2026-12-05,
+/// THY-06). Merwe's sigma points weigh the centre's covariance by `1 − k/c +
+/// 1 − α² + β`, and the update's posterior `P − C Cᵀ / s` stays positive
+/// definite at every `α` while `κ ≥ 0` and `β ≥ 0`: `s` exceeds `c δᵀδ` by at
+/// least `β (μ₀ − ζ̄)²`. Below 0 that margin can go negative, and each such
+/// row reads the extended filter instead (half the rows of a random stream
+/// at `β = −1`), so the setting buys nothing a filter can use.
+fn negative_ukf_beta(spec: &Spec) -> Option<String> {
+    let crate::spec::ModelKind::Kalman {
+        ukf_beta: Some(beta),
+        ..
+    } = &spec.model
+    else {
+        return None;
+    };
+    (*beta < 0.0).then(|| {
+        format!(
+            "spec {:?}: ukf_beta is {beta}, below 0. The Merwe sigma points weigh the centre's \
+             covariance by 2 - k/c - ukf_alpha**2 + ukf_beta, and with ukf_beta below 0 the \
+             update's posterior covariance can lose its positive-definiteness, on which rows \
+             the filter reads the extended filter's update instead. Set ukf_beta to 0 or \
+             above, such as the default 2 (the value for a Gaussian prior).",
+            spec.name
+        )
+    })
 }
 
 /// A setting as a message shows it: none, or a name or a word in quotes.

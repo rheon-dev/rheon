@@ -2593,3 +2593,7 @@ mod nonlinear_start;
 // Review 2026-12-05 THY-10 (PLAN 633): several rows at one clock instant,
 // each read at one row's weight.
 mod tied;
+// Review 2026-12-05 THY-06 (PLAN 634): the `merwe` rule off its ordinary
+// parameters keeps the posterior definite, the mean in range and the noise
+// a variance.
+mod merwe_guards;

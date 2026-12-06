@@ -42,6 +42,23 @@
 //! names `not_identified`, and still teaches the filter, from the
 //! observation's own index.
 //!
+//! **The unscented step's weights (review 2026-12-05, THY-06).** Merwe's
+//! scaled sigma points weigh the centre's mean by `1 − k/c` and its
+//! covariance by `1 − k/c + 1 − α² + β`, `c = α² (k + κ)`. Below `α = 1`
+//! the first is negative, and with `κ < 0` or `β < 0` so can the second be,
+//! and the quadrature can then give what no distribution has. Each row where
+//! it does reads the extended filter instead, as a failed Cholesky does: a
+//! mean outside the link's range (a probability of −17 at `α = 0.1`) or a
+//! negative expected variance gives the extended filter's prediction,
+//! variance and step ([`KalmanObs::holds_mean`]); an update whose posterior
+//! `P⁻ − C Cᵀ / s` would not be positive definite -- exactly where `c δᵀδ ≥
+//! s`, `δ` the pairs' weighted mean differences -- takes the iterated step
+//! and reads the extended filter's predictive variance. With `κ ≥ 0` and
+//! `β ≥ 0` no posterior loses its definiteness, and with `c ≥ k` as well
+//! (`α ≥ 1` at `κ = 0`, the defaults among them) every mean weight is at
+//! least 0, so the mean and the noise stay a distribution's and every row
+//! is unscented as before.
+//!
 //! Every transcendental (`exp`, `ln`, `pow`, `exp2`, `expm1`) in this module
 //! calls the `libm` crate compiled from source in this build
 //! ([`crate::LibmMath`], [`crate::Decay::portable_factor`]), never the
@@ -455,6 +472,19 @@ impl KalmanObs {
         inside.then_some(y)
     }
 
+    /// Whether `μ` lies in the closed range of the means the link gives:
+    /// `[0, 1]` under the logit, `[0, ∞)` under the log, inverse and power
+    /// links, every number under the identity. A mean the unscented rule
+    /// averages from them with weights of either sign can leave it
+    /// ([`eval_ukf`]).
+    pub fn holds_mean(&self, mu: f64) -> bool {
+        match self.link {
+            KalmanLink::Identity => true,
+            KalmanLink::Logit => (0.0..=1.0).contains(&mu),
+            KalmanLink::Log | KalmanLink::Inverse | KalmanLink::Power => mu >= 0.0,
+        }
+    }
+
     /// Observation scale `φ`: `obs_var` (or `sigma2`) for Gaussian, `dispersion`
     /// for the non-Gaussian families.
     #[inline]
@@ -815,6 +845,9 @@ struct UkfEval {
     /// Active dimension `n` for Merwe (points stored in `work.chol`, `work.idx`,
     /// `work.mu_p`, `work.mu_m`).
     merwe_n: usize,
+    /// Merwe's variance term `v` of the noise `R = φ v / w`: the expected
+    /// `Σ Wᵐᵢ V(μᵢ)`, or the plug-in `V(μ₀)`; 0 for the other rule.
+    merwe_v: f64,
 }
 
 /// Lower-triangular Cholesky `A = L Lᵀ` in place on the lower triangle of `a`
@@ -957,6 +990,7 @@ fn eval_ukf(
                     sc_mu_p: mu0,
                     sc_mu_m: mu0,
                     merwe_n: 0,
+                    merwe_v: 0.0,
                 });
             }
             if s2 == 0.0 {
@@ -968,6 +1002,7 @@ fn eval_ukf(
                     sc_mu_p: mu0,
                     sc_mu_m: mu0,
                     merwe_n: 0,
+                    merwe_v: 0.0,
                 });
             }
             let delta = SQRT_3 * s2.sqrt();
@@ -982,6 +1017,7 @@ fn eval_ukf(
                     sc_mu_p: mu0,
                     sc_mu_m: mu0,
                     merwe_n: 0,
+                    merwe_v: 0.0,
                 });
             };
             let zbar = (2.0 / 3.0) * mu0 + (1.0 / 6.0) * (mu_p + mu_m);
@@ -993,6 +1029,7 @@ fn eval_ukf(
                 sc_mu_p: mu_p,
                 sc_mu_m: mu_m,
                 merwe_n: 0,
+                merwe_v: 0.0,
             })
         }
         UkfRule::Merwe => {
@@ -1012,6 +1049,7 @@ fn eval_ukf(
                     sc_mu_p: mu0,
                     sc_mu_m: mu0,
                     merwe_n: 0,
+                    merwe_v: 0.0,
                 });
             }
             let kf = k as f64;
@@ -1037,6 +1075,7 @@ fn eval_ukf(
                     sc_mu_p: mu0,
                     sc_mu_m: mu0,
                     merwe_n: 0,
+                    merwe_v: 0.0,
                 });
             }
             for col in 0..n {
@@ -1055,6 +1094,7 @@ fn eval_ukf(
                         sc_mu_p: mu0,
                         sc_mu_m: mu0,
                         merwe_n: 0,
+                        merwe_v: 0.0,
                     });
                 };
                 work.mu_p[col] = mp;
@@ -1067,6 +1107,35 @@ fn eval_ukf(
                 sum_pairs += work.mu_p[col] + work.mu_m[col];
             }
             let zbar = wm0_eff * mu0 + wi * sum_pairs;
+            let v = match obs.ukf_noise {
+                UkfNoise::Plugin => obs.variance_libm(mu0),
+                UkfNoise::Expected => {
+                    let mut sv = 0.0;
+                    for col in 0..n {
+                        sv += obs.variance_libm(work.mu_p[col]) + obs.variance_libm(work.mu_m[col]);
+                    }
+                    wm0_eff * obs.variance_libm(mu0) + wi * sv
+                }
+            };
+            // Below `α = 1` the centre's mean weight `1 − k/c` is negative,
+            // and the quadrature can give a mean outside the link's range
+            // (a probability of −17 at `α = 0.1`) or a negative variance:
+            // no distribution has either, so the row reads the extended
+            // filter's, as where a sigma point leaves the link's domain.
+            // Every weight is at least 0 at `α ≥ 1`, `κ ≥ 0`, where
+            // neither can happen.
+            if (zbar.is_finite() && !obs.holds_mean(zbar)) || v < 0.0 {
+                return Some(UkfEval {
+                    pred: a_number_or_none(mu0),
+                    mu0,
+                    fallback_ekf: true,
+                    sc_delta: 0.0,
+                    sc_mu_p: mu0,
+                    sc_mu_m: mu0,
+                    merwe_n: 0,
+                    merwe_v: 0.0,
+                });
+            }
             Some(UkfEval {
                 pred: a_number_or_none(zbar),
                 mu0,
@@ -1075,14 +1144,25 @@ fn eval_ukf(
                 sc_mu_p: 0.0,
                 sc_mu_m: 0.0,
                 merwe_n: n,
+                merwe_v: v,
             })
         }
     }
 }
 
+/// Why [`ukf_gain`] gives no gain.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum NoGain {
+    /// The innovation variance or the gain is not a positive number.
+    Undefined,
+    /// Merwe's update would leave a posterior that is not positive definite:
+    /// `c Σ δᵢ² ≥ s` (the module doc, "The unscented step's weights").
+    Indefinite,
+}
+
 /// Compute UKF innovation variance `S_z + R_eff` and gain `K` into `gain`,
-/// given a completed [`UkfEval`]. Returns `Some((s_inn, r_eff, zbar))` if the
-/// update is well-defined and finite; `None` if skipped.
+/// given a completed [`UkfEval`]. Returns `Ok((s_inn, r_eff, zbar))` if the
+/// update is well-defined and finite, and why not otherwise.
 #[allow(clippy::too_many_arguments)]
 fn ukf_gain(
     obs: &KalmanObs,
@@ -1092,11 +1172,11 @@ fn ukf_gain(
     pz: &[f64],
     work: &mut UkfScratch,
     gain: &mut [f64],
-) -> Option<(f64, f64, f64)> {
+) -> Result<(f64, f64, f64), NoGain> {
     let k = gain.len();
     let zbar = ev.pred;
     if !zbar.is_finite() {
-        return None;
+        return Err(NoGain::Undefined);
     }
     match obs.ukf_rule {
         UkfRule::ScalarIndex => {
@@ -1122,7 +1202,7 @@ fn ukf_gain(
                 && s_inn.is_finite()
                 && slope.is_finite())
             {
-                return None;
+                return Err(NoGain::Undefined);
             }
             let scale = slope / s_inn;
             for i in 0..k {
@@ -1131,6 +1211,7 @@ fn ukf_gain(
             gain.iter()
                 .all(|g| g.is_finite())
                 .then_some((s_inn, r_eff, zbar))
+                .ok_or(NoGain::Undefined)
         }
         UkfRule::Merwe => {
             let n = ev.merwe_n;
@@ -1140,19 +1221,8 @@ fn ukf_gain(
             let wi = 0.5 / c;
             let wm0 = lam_u / c;
             let wc0 = wm0 + (1.0 - obs.ukf_alpha * obs.ukf_alpha + obs.ukf_beta);
-            let wm0_eff = wm0 + 2.0 * (k - n) as f64 * wi;
             let wc0_eff = wc0 + 2.0 * (k - n) as f64 * wi;
-            let v_term = match obs.ukf_noise {
-                UkfNoise::Plugin => obs.variance_libm(ev.mu0),
-                UkfNoise::Expected => {
-                    let mut sv = 0.0;
-                    for col in 0..n {
-                        sv += obs.variance_libm(work.mu_p[col]) + obs.variance_libm(work.mu_m[col]);
-                    }
-                    wm0_eff * obs.variance_libm(ev.mu0) + wi * sv
-                }
-            };
-            let r_eff = (r_scale * v_term) / weight;
+            let r_eff = (r_scale * ev.merwe_v) / weight;
             let d0 = ev.mu0 - zbar;
             let mut sz_pairs = 0.0;
             for col in 0..n {
@@ -1162,14 +1232,25 @@ fn ukf_gain(
             }
             let s_inn = wc0_eff * d0 * d0 + wi * sz_pairs + r_eff;
             if !(r_eff > 0.0 && r_eff.is_finite() && s_inn > 0.0 && s_inn.is_finite()) {
-                return None;
+                return Err(NoGain::Undefined);
             }
             work.cross[..k].fill(0.0);
+            let mut wdiff_sq = 0.0;
             for col in 0..n {
                 let wdiff = wi * (work.mu_p[col] - work.mu_m[col]);
+                wdiff_sq += wdiff * wdiff;
                 for r in col..n {
                     work.cross[work.idx[r]] += wdiff * work.chol[r * n + col];
                 }
+            }
+            // With `C = √c L δ` and `P⁻ = L Lᵀ`, `P⁺ = P⁻ − C Cᵀ / s =
+            // L (I − c δ δᵀ / s) Lᵀ`, positive definite exactly when `c δᵀδ
+            // < s`. A negative centre weight (`κ < 0` or `β < 0`) can break
+            // it; `κ ≥ 0`, `β ≥ 0` cannot, since `s_z − c δᵀδ = (β − α²) d₀² +
+            // Σ aᵢ² / c ≥ β d₀²` (`d₀ = μ₀ − ζ̄`, `aᵢ` the pair's mean less
+            // `μ₀`, by Cauchy-Schwarz on `ζ̄ − μ₀ = Σ aᵢ / c`).
+            if (c * wdiff_sq).partial_cmp(&s_inn) != Some(std::cmp::Ordering::Less) {
+                return Err(NoGain::Indefinite);
             }
             for (g, &cr) in gain.iter_mut().zip(&work.cross[..k]) {
                 *g = cr / s_inn;
@@ -1177,6 +1258,7 @@ fn ukf_gain(
             gain.iter()
                 .all(|g| g.is_finite())
                 .then_some((s_inn, r_eff, zbar))
+                .ok_or(NoGain::Undefined)
         }
     }
 }
@@ -1239,7 +1321,7 @@ impl Kalman {
         work: &mut UkfScratch,
     ) -> bool {
         let obs = &self.cfg.obs;
-        let Some((s_inn, _, zbar)) =
+        let Ok((s_inn, _, zbar)) =
             ukf_gain(obs, ev, r_scale, weight, &self.pz, work, &mut self.gain)
         else {
             return false;
@@ -1584,16 +1666,26 @@ impl Kalman {
                         let Some(ev) = eval_ukf(obs, eta0, &p, &zs, &mut pz, &mut work.ukf) else {
                             return f64::NAN;
                         };
-                        if ev.fallback_ekf {
+                        // The extended filter's, where the row's unscented
+                        // reading is no distribution's: its update would
+                        // leave `P` indefinite, so `s` is below the variance
+                        // its own cross-covariance implies.
+                        let extended = |pz: &mut [f64]| {
                             let m = obs.inv_link_deriv_libm(ev.mu0);
                             let v = obs.variance_libm(ev.mu0);
-                            matvec(&p, &zs, &mut pz);
-                            let zpz: f64 = zs.iter().zip(&pz).map(|(z, pv)| z * pv).sum();
-                            return a_number_or_none(m * m * zpz + r_scale * v);
+                            matvec(&p, &zs, pz);
+                            let zpz: f64 = zs.iter().zip(pz.iter()).map(|(z, pv)| z * pv).sum();
+                            a_number_or_none(m * m * zpz + r_scale * v)
+                        };
+                        if ev.fallback_ekf {
+                            return extended(&mut pz);
                         }
                         let mut gain = vec![0.0; k];
-                        ukf_gain(obs, &ev, r_scale, 1.0, &pz, &mut work.ukf, &mut gain)
-                            .map_or(f64::NAN, |(s, _, _)| a_number_or_none(s))
+                        match ukf_gain(obs, &ev, r_scale, 1.0, &pz, &mut work.ukf, &mut gain) {
+                            Ok((s, _, _)) => a_number_or_none(s),
+                            Err(NoGain::Indefinite) => extended(&mut pz),
+                            Err(NoGain::Undefined) => f64::NAN,
+                        }
                     }
                     KalmanFilter::Linear => f64::NAN,
                 }

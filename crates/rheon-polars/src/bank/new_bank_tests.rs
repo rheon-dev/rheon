@@ -157,3 +157,48 @@ fn a_state_saved_with_a_refused_combination_loads_resaves_and_is_told() {
     // A new bank over the same specs is refused.
     assert!(Bank::new(loaded.specs().to_vec()).is_err());
 }
+
+/// A `merwe` `kalman` over `x` with `ukf_beta` given.
+fn merwe(beta: f64) -> Vec<Spec> {
+    vec![spec(&format!(
+        r#"{{"name": "m", "model": {{"type": "kalman", "family": "binomial", "filter": "ukf",
+            "ukf_rule": "merwe", "ukf_beta": {beta}, "q": [0.0001, 0.0001]}},
+            "targets": ["y"], "features": ["x"], "clock": "t", "gap_cap": 100,
+            "half_life": 50}}"#
+    ))]
+}
+
+/// Task 634 (review 2026-12-05, THY-06): `ukf_beta` below 0 can leave the
+/// unscented update's posterior indefinite at any `ukf_alpha`, so a new bank
+/// refuses it; 0 and above are taken. A state saved with one still loads,
+/// re-saves as it was and is told, as 2.1.0 took it.
+#[test]
+fn a_negative_ukf_beta_is_refused_for_a_new_bank_and_spared_on_load() {
+    Bank::new(merwe(0.0)).expect("ukf_beta = 0");
+    Bank::new(merwe(2.0)).expect("ukf_beta = 2");
+    let e = refused(merwe(-1.0));
+    assert!(
+        e.starts_with(r#"spec "m": ukf_beta is -1, below 0."#)
+            && e.contains("Set ukf_beta to 0 or above"),
+        "{e}"
+    );
+    let saved = Bank::resuming(merwe(-1.0))
+        .expect("2.1.0 took it")
+        .save_bytes()
+        .unwrap();
+    let mut loaded = Bank::load_bytes(&saved, None).expect("a saved state loads");
+    assert_eq!(
+        loaded.save_bytes().unwrap(),
+        saved,
+        "and re-saves as it was"
+    );
+    let notices = loaded.take_notices();
+    assert!(
+        notices.iter().any(|n| {
+            let n = n.split_whitespace().collect::<Vec<_>>().join(" ");
+            n.starts_with(r#"spec "m": ukf_beta is -1, below 0."#)
+                && n.ends_with("A state saved with it still loads; a new bank refuses it.")
+        }),
+        "{notices:?}"
+    );
+}

@@ -143,6 +143,48 @@ functions or window operators, outside the `Moves:` grammar.
   that reads a row's inflation (the breaks' recursive residual, the tails,
   `influence`).
 
+- **`kalman`'s `ukf_rule="merwe"` keeps its posterior positive definite,
+  its mean in the link's range and its noise a variance** (PLAN 634; review
+  2026-12-05, THY-06). Merwe's sigma points weigh the centre's mean by `1 -
+  k/c` and its covariance by `2 - k/c - alpha**2 + beta`, `c = alpha**2 (k +
+  kappa)`. Below `ukf_alpha = 1` the first is negative, and under `ukf_kappa
+  < 0` or `ukf_beta < 0` so can the second be; 2.1.0 then took what no
+  distribution gives: an update whose posterior covariance had a negative
+  eigenvalue under a positive diagonal (91 of 4,000 random binomial updates
+  at `alpha = 1.5, kappa = -1.8`, about half at `beta = -1`), which the
+  diagonal check let through and the next row's Cholesky refused for good; a
+  probability of -17.0 at `alpha = 0.1`; an expected noise of -11.4, with the
+  row's `pred_var` NaN. Each such row now reads the extended filter, as a
+  failed Cholesky already did: an update with `c sum(delta_i**2) >= s` (the
+  exact condition for `P - C C' / s` to be positive definite, `O(k)`) takes
+  the iterated step and reads the EKF's predictive variance; a mean outside
+  the link's range or a negative expected variance gives the EKF's
+  prediction, variance and step. A new bank refuses `ukf_beta < 0`, under
+  which no `alpha` keeps the posterior definite; a state saved with one
+  still loads, re-saves as it was and is told. No layout change.
+  The oracles: faer's eigensolver finds every posterior positive definite
+  over 24,000 random updates at `kappa < 0` and `beta < 0` (2.1.0: 91 of
+  4,000 indefinite at `kappa = -1.8`); filterpy's `UnscentedKalmanFilter`
+  with `MerweScaledSigmaPoints`, its `P+` read by numpy's Cholesky and its
+  mean and variance by its own weights, falling back where one is no
+  distribution's, matches the stream to `1e-10` at `kappa = -1.8` and
+  `alpha = 0.1, 0.5` (2.1.0: 0.31 to 196 off); and, one row from the same
+  prior against the exact posterior (a 401 x 401 grid over the whitened
+  prior), the new reading is the closer on 71% to 94% of the indefinite rows
+  (median off by 0.006 to 0.37 posterior standard deviations, against 0.72
+  to 1.78; worst 0.83 against 200) with a covariance 100% of the time
+  closer, and its prediction is the closer to the exact predictive mean on
+  every row whose mean or noise fell outside (median 0.16 against 1.31 at
+  `alpha = 0.1`). Every other setting is bit-identical: over 9 family and
+  link pairs, both noises, 1 and 3 features and three regimes (a saturated
+  logit among them), 108 streams each at `alpha` 1, 1.5, 2 and 3, `kappa`
+  0, 0.5, 1 and 3, and `beta` 0 and 2, every row's prediction, variance,
+  coefficients and covariance are the same bits; and the first row to move
+  in each stream that moves fails one of the three conditions on 2.1.0's
+  own prior. Moves: `kalman.*` under `filter="ukf", ukf_rule="merwe"` with
+  `ukf_alpha` below 1, `ukf_kappa` below 0 or `ukf_beta` below 0, from the
+  first row whose quadrature fails.
+
 - **The robust standard errors' bread folds every row the fit learns; their
   meat, from readiness, is read over its share of the squared weight**
   (PLAN 622). The sandwich folded bread and meat alike only once the stream
