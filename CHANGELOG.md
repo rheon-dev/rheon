@@ -76,7 +76,6 @@ functions or window operators, outside the `Moves:` grammar.
   the aligned layout, the `2 n_features` more numbers a row's step updates.
   Moves: `expectile.*` on streams under a ridge (the default `1e-6`
   included) at a level other than 0.5, from each target's first fit.
-
 - **`quantile`'s warm-up counts the rows its weights carry** (PLAN 651;
   review 2026-12-05, THY-25). Until a quantile fit's predictions are known
   to within the noise, about two rows a coefficient, it takes ordinary
@@ -110,7 +109,6 @@ functions or window operators, outside the `Moves:` grammar.
   (control 248.2, 458.5): no change that holds across both layouts.
   Moves: `quantile.*` on streams whose weights differ, from the row where
   their Kish size and their count part across the warm-up's edge.
-
 - **`pca`'s gap test reads its rows' tails past `1e77`** (PLAN 680). The
   test that tells a component from its neighbors scales its critical value
   by `1 + kappa`, the rows' pooled standardized fourth moment along the
@@ -143,7 +141,6 @@ functions or window operators, outside the `Moves:` grammar.
   (control 504.2) with every function aligned to 64 bytes, so a layout
   effect: no change that holds across both layouts. Moves: `pca.*` after a
   row whose projection on a kept direction passes about `1e77`.
-
 - **`ew_cov(shrinkage="ledoit_wolf")` and `pca(method="ccipca")` read
   rows past `1e77`** (PLAN 646; review 2026-12-05, THY-14). Inputs up to
   `1e100` are legal, but a fourth power of a deviation passes the largest
@@ -185,7 +182,6 @@ functions or window operators, outside the `Moves:` grammar.
   row whose fourth power passes the largest double; `pca.*` under
   `method="ccipca"` at variances past about `1e154` or below about
   `1e-162`.
-
 - **A `gmm` whose covariance no longer factorizes says so, and starts
   over** (PLAN 641; review 2026-12-05, THY-23). Where a covariance with
   `reg_covar` failed its Cholesky factor, every row from there was null
@@ -201,7 +197,6 @@ functions or window operators, outside the `Moves:` grammar.
   weight 0 is named and learns nothing. A model whose covariances
   factorize, as every ordinary stream's do, is untouched. Moves:
   `gmm.*` on the rows from a covariance that does not factorize.
-
 - **`gmm(covariance_type="tied")` keeps its shared covariance at any
   separation** (PLAN 641; review 2026-12-05, THY-23). The shared covariance
   was read as every row's moments less the components' spread about the
@@ -235,7 +230,6 @@ functions or window operators, outside the `Moves:` grammar.
   2,534 and 2,165 (control 2,169). Moves: `gmm.loglik`, `gmm.dist`,
   `gmm.p_*`, `gmm.cluster`, `gmm.withheld_reason`, `gmm.coef` under
   `covariance_type="tied"` with two or more components.
-
 - **A windowed `hawkes` forgets a large mark once it has left** (PLAN 640;
   review 2026-12-05, THY-27 (2)). Dropping the window's oldest row takes
   back what it added by subtraction, which rounds at about `ε` times the
@@ -263,7 +257,6 @@ functions or window operators, outside the `Moves:` grammar.
   marks. Moves: `hawkes.*` under `window_events` or `window_size` on the
   rows after a mark whose square is past `2^25` times its node's remaining
   sum of squared marks leaves the window.
-
 - **`spectral(method="lomb_scargle")` reads a series at a level, and a
   window's total goes with a large value as it leaves** (PLAN 639; review
   2026-12-05, THY-27 (1)). Under `detrend` the power does not see a
@@ -319,7 +312,6 @@ functions or window operators, outside the `Moves:` grammar.
   for a series whose raw sum of squares passes `2^26` times its spread;
   `spectral.power_*` under `window_size` after a block past `2^25` times
   the window leaves it.
-
 - **A row held for its label under a column `coef_prior` is learned with
   its own row's prior** (PLAN 626, which replaces 625 (1)'s interim refusal;
   review 2026-12-05, IMP-01). A row's column value is the prior after that
@@ -429,7 +421,6 @@ functions or window operators, outside the `Moves:` grammar.
   `max_error_inflation` or a diagnostic that reads a row's inflation (the
   breaks' recursive residual, `studentized_*` and `cusum*`, the tails'
   `skew_*`, `kurtosis_*` and `jarque_bera_*`, and `influence_*`).
-
 - **`kalman`'s `ukf_rule="merwe"` keeps its posterior positive definite,
   its mean in the link's range and its noise a variance** (PLAN 634; review
   2026-12-05, THY-06). Merwe's sigma points weigh the centre's mean by `1 -
@@ -471,7 +462,6 @@ functions or window operators, outside the `Moves:` grammar.
   own prior. Moves: `kalman.*` under `filter="ukf", ukf_rule="merwe"` with
   `ukf_alpha` below 1, `ukf_kappa` below 0 or `ukf_beta` below 0, from the
   first row whose quadrature fails.
-
 - **The robust standard errors' bread folds every row the fit learns; their
   meat, from readiness, is read over its share of the squared weight**
   (PLAN 622). The sandwich folded bread and meat alike only once the stream
@@ -503,7 +493,6 @@ functions or window operators, outside the `Moves:` grammar.
   tests' sandwiches are untouched. Moves: `ewridge.se_coef_h*`,
   `ewridge.se_coef_cluster*`, `rls.se_coef_h*`, `rls.se_coef_cluster*`,
   `huber.se_coef_hc0*`, `quantile.se_coef_hc0*`, `quantile.se_coef_cluster*`.
-
 - **A multi-target `glm` fits each target from its own rows: a row with a
   target null moves nothing of that target** (PLAN 635; review 2026-12-05,
   THY-08). Each slope's penalty is `ridge` times its feature's mean square,
@@ -550,7 +539,6 @@ functions or window operators, outside the `Moves:` grammar.
   `glm.*` with two or more targets where a row carries one target and not
   another; `glm.*` under `refit_rows` where a buffered row's `η` at the fit
   is past the link's clip.
-
 - **`dist_fit`'s docs said a fit withheld as `not_converged` after a change
   of regime reports again in about one half-life; it takes several** (PLAN
   623). One half-life holds after a far move on a stream whose law has not
@@ -562,6 +550,65 @@ functions or window operators, outside the `Moves:` grammar.
   likelihood stayed within 4% of the bound of the fit. The guard is
   unchanged; the docstring, MODELS.md's t and GED sections, and a test
   holding the mechanism say so.
+- **`garch(vol="egarch")` with `features` no longer panics after a heavy
+  row of an extreme residual** (review 2026-12-05, THY-03; PLAN 628). Where
+  a step broke EGARCH's guard from a point the row's residual broke too,
+  the cut shrank `(α, γ, β)` and returned the four parameters of the form
+  alone, dropping the inputs' coefficients; the next row panicked slicing
+  them. The cut now keeps every parameter past `β` as the step left it. A
+  state saved on such a row, which holds too few parameters, is refused
+  by name ("a series holds 4 parameters where its spec has 5"). No output
+  moves: the rows after the cut panicked before.
+- **`rp.stream.merge(on_step_back="skip")` no longer fails, or keeps a
+  skipped row, where the skipped row ends a chunk or a part of a pull**
+  (review 2026-12-05, IMP-09; PLAN 629). The pull took its rows whole
+  when its picks ran in order, the dropped row with them: a `ShapeMismatch`
+  at some chunk sizes and not at others, and where a pull picked one row,
+  the skipped row came out beside it. No output of a run that finished
+  moves.
+- **A resumed `rp.stream.merge(carry=...)` carries nothing across a group
+  that starts again** (review 2026-12-05, THY-21; PLAN 629). A run whose
+  inputs were cut at different clocks could step a group back past
+  `restart_after_step_back` within a day on the next run, and the rows
+  after the start read the value from before it, older on the clock than
+  they are. The first row after the start now drops the group's value, as
+  the documentation says. Moves the carried column and its age on those
+  rows only.
+- **`cross_rank`, `cross_quantile` and a cross operator with `neighbors`,
+  under `closed="left"` and `on_step_back="skip"`, save a state that loads**
+  (review 2026-12-05, IMP-10; PLAN 629). A stale row inside the open
+  stamp goes out with the stamp's rows, and its mark with it; the load's
+  check counted it as a row of the stamp and called the state damaged.
+  The check is exact from the first row still held and allows, before
+  it, for rows whose marks went out. States written by 2.1.0 load. No
+  output moves.
+- **The window run refuses a clock past the largest double from its
+  start before it takes the row** (review 2026-12-05, IMP-11; PLAN 629),
+  as it does a row past a cap. It took the row first, so a run finished
+  or fed after the refusal held one row more than its frames: a panic, or
+  the next row named one place too far on. Only a direct user of the
+  window core could reach it; `rp.stream.with_windows` stops at the first
+  refusal. No output moves.
+- **`rp.ops.ewm_mean(adjust=True, reverse=True)` on null rows whose next
+  values are more than about 1,074 half-lives on reads their mean, not
+  0.0** (review 2026-12-05, THY-21; PLAN 629). The null rows' empty sums
+  met the later values' discounted to a weight of 0, or to a few bits of
+  a subnormal, and kept their own 0.0 or lost the later rows' proportions.
+  Looking ahead, a nearer stretch that adds nothing now leaves the sums
+  where the later rows anchor them, the mirror of the fix looking back in
+  2.1.0, and empty sums take the other side's mean whatever its weight.
+  Held to Polars' `ewm_mean(adjust=True)` over the valued rows reversed
+  and to the exact weighted mean. Helpers move: `rp.ops.ewm_mean` with
+  `adjust=True` and `reverse=True`, on rows whose window's values are
+  that far on.
+
+### Tests and documents
+
+- **The GARCH-X second opinion no longer holds EGARCH to `α ≥ |γ|`**
+  (review 2026-12-05, THY-34; PLAN 628). The model's box has had no such
+  face since 2.1.0; scipy's reference kept it, which bound nothing at the
+  test's truth but would have been wrong where `|γ| > α`. It is dropped,
+  and a truth with `|γ| > α` (`α = 0.05`, `γ = −0.15`) is added.
 
 ## [2.1.0] — 2026-12-02
 

@@ -66,7 +66,13 @@ TRUTH = {
     "garch": [0.02, 0.05, 0.85, 0.1, 0.04],
     "gjr": [0.02, 0.03, 0.06, 0.85, 0.1, 0.04],
     "egarch": [-0.02, 0.15, -0.08, 0.95, 0.05, -0.03],
+    # leverage past the size effect, |γ| > α: the news curve α|z| + γz dips
+    # below 0, as Nelson's model lets it (the box holds no α ≥ |γ| face)
+    "egarch_leverage": [-0.02, 0.05, -0.15, 0.95, 0.05, -0.03],
 }
+
+#: Each truth's form.
+FORM = {case: case.split("_")[0] for case in TRUTH}
 
 
 def _inputs(vol: str, n: int, seed: int) -> np.ndarray:
@@ -155,7 +161,7 @@ def _scipy_fit(vol: str, e: np.ndarray, x: np.ndarray, start: list[float]):
             (None, None),
             (None, None),
         ]
-        cons = [{"type": "ineq", "fun": lambda th: th[1] - abs(th[2])}]
+        cons = []
     else:
         bounds = [(1e-8, None)] + [(0.0, 1.0)] * (k - 1) + [(0.0, None)] * 2
         p = (lambda th: th[1] + 0.5 * th[2] + th[3]) if k == 4 else (lambda th: th[1] + th[2])
@@ -211,17 +217,18 @@ def _bank(vol: str, e: np.ndarray, x: np.ndarray, warm_rows: int, dist: str = "n
     return rp.ModelBank([spec]).fit_predict(df).unnest("m")["coef"].to_list()
 
 
-@pytest.mark.parametrize("vol", ["garch", "gjr", "egarch"])
-def test_the_start_is_scipys_maximum_of_the_same_likelihood(vol):
+@pytest.mark.parametrize("case", list(TRUTH))
+def test_the_start_is_scipys_maximum_of_the_same_likelihood(case):
     n0 = 2000
+    vol = FORM[case]
     x = _inputs(vol, n0 + 5, 101)
-    e = _simulate(vol, TRUTH[vol], x, 103)
+    e = _simulate(vol, TRUTH[case], x, 103)
     coef = _bank(vol, e, x, n0)
     got = np.array(coef[n0 - 1])
     assert coef[n0 - 2] is None or all(v is None for v in coef[n0 - 2]), (
         "the start closes on its last row"
     )
-    th, f, se = _scipy_fit(vol, e[:n0], x[:n0], TRUTH[vol])
+    th, f, se = _scipy_fit(vol, e[:n0], x[:n0], TRUTH[case])
     f_bank = _loglik(vol, got, e[:n0], x[:n0])
     # measured 2026-11-23 (Linux x86-64): the bank 1.8e-12 to 1.8e-11 nats
     # above scipy's stop, every parameter within 5.4e-6 of a standard error
@@ -230,18 +237,19 @@ def test_the_start_is_scipys_maximum_of_the_same_likelihood(vol):
 
 
 @pytest.mark.extended(reason="a grid: three forms, three seeds of 20,000 rows, each a scipy fit")
-@pytest.mark.parametrize("vol", ["garch", "gjr", "egarch"])
+@pytest.mark.parametrize("case", list(TRUTH))
 @pytest.mark.parametrize("seed", [0, 1, 2])
-def test_the_online_estimate_is_the_batch_fit_to_first_order(vol, seed):
+def test_the_online_estimate_is_the_batch_fit_to_first_order(case, seed):
     n = 20_000
+    vol = FORM[case]
     x = _inputs(vol, n, 200 + seed)
-    e = _simulate(vol, TRUTH[vol], x, 300 + seed)
+    e = _simulate(vol, TRUTH[case], x, 300 + seed)
     got = np.array(_bank(vol, e, x, 2000)[-1])
-    th, _, se = _scipy_fit(vol, e, x, TRUTH[vol])
+    th, _, se = _scipy_fit(vol, e, x, TRUTH[case])
     gap = np.abs(got - th) / se
     # measured 2026-11-23 over seeds 0 to 4: at most 0.88 (EGARCH's beta,
     # seed 2), 0.45 under GARCH and GJR
-    assert np.all(gap < 1.5), (vol, seed, gap, got, th, se)
+    assert np.all(gap < 1.5), (case, seed, gap, got, th, se)
 
 
 #: The shapes of the t and skewed-t truths: ``ν`` (and ``λ``).

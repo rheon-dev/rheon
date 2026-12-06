@@ -289,6 +289,23 @@ def test_restart_after_step_back_takes_a_duration_on_a_temporal_clock():
         rp.stream.merge(pl.DataFrame({"t": [1.0]}), clock="t", restart_after_step_back=-1)
 
 
+@pytest.mark.parametrize("chunk_size", [None, 1, 2, 3])
+def test_a_skipped_row_that_ends_a_chunk_is_dropped(chunk_size):
+    """Under ``on_step_back="skip"`` a group's row that steps back inside
+    the setting is dropped. Where it ended its chunk, or the frame, the
+    rows were once taken whole with it and the source column was one row
+    short: the merge raised, at some chunkings and not at others."""
+    three = pl.DataFrame({"t": [20.0, 1.0, 15.0], "g": ["x", "y", "x"], "v": [1, 2, 3]})
+    four = pl.DataFrame(
+        {"t": [20.0, 1.0, 15.0, 16.0], "g": ["x", "y", "x", "y"], "v": [1, 2, 3, 4]}
+    )
+    kw = {"clock": "t", "group": "g", "restart_after_step_back": 10.0, "on_step_back": "skip"}
+    for df, want in ((three, [1, 2]), (four, [1, 2, 4])):
+        with pytest.warns(Warning, match="skipped 1 stale row"):
+            got = rp.stream.merge(df, chunk_size=chunk_size, **kw)
+        assert got["v"].to_list() == want
+
+
 def test_group_checks_each_groups_merged_rows_as_a_bank_would():
     """A group whose rows step back by little where its stream started
     again is refused, naming the group; another group is not."""

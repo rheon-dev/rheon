@@ -1119,9 +1119,10 @@ impl Merge {
         let mut open: Vec<Option<usize>> = vec![None; self.inputs.len()];
         // Each output row: its part and its row there.
         let mut picks: Vec<(u32, u32)> = Vec::new();
-        // Under `carry`, each output row's group, restarts and clock key.
+        // Under `carry`, each output row's group, restarts and clock key,
+        // and whether its group's merged rows start again at it.
         let carrying = !self.carry.is_empty();
-        let mut meta: Vec<(u32, u64, i64)> = Vec::new();
+        let mut meta: Vec<(u32, u64, i64, bool)> = Vec::new();
         // An input with no row queued and more to come holds every other
         // back: its next row may be the least.
         let mut want = self.waiting();
@@ -1150,6 +1151,10 @@ impl Merge {
             // The least head of the other inputs, which stays put while input
             // `i`'s rows go out below it.
             let bound = self.heap.peek().map(|&Reverse(b)| b);
+            // Whether the next row out starts its group again: the row a
+            // step back past the setting was read at, which goes out on the
+            // next turn of the loop below.
+            let mut fresh = false;
             // Input `i`'s rows, block by block, while its head stays the least.
             loop {
                 let input = &mut self.inputs[i];
@@ -1191,8 +1196,9 @@ impl Merge {
                     emitted_any = true;
                     picks.push((p as u32, (row - start) as u32));
                     if carrying {
-                        meta.push((gid as u32, block.restarts, key));
+                        meta.push((gid as u32, block.restarts, key, fresh));
                     }
+                    fresh = false;
                     if !block.advance() {
                         break;
                     }
@@ -1243,6 +1249,7 @@ impl Merge {
                         // A step back past the setting: the group starts again,
                         // as a bank's would; the row goes out on the next turn.
                         self.group_last[gid] = Some(key);
+                        fresh = true;
                         continue;
                     }
                 }
@@ -1299,16 +1306,25 @@ impl Merge {
     }
 
     /// Fill each carried column of a pull's rows forward, and add its age
-    /// (PLAN 556). `meta` is each row's group, restarts and clock key.
+    /// (PLAN 556). `meta` is each row's group, restarts and clock key, and
+    /// whether the group's merged rows start again at the row.
     ///
     /// Per column, one pass over the rows: a row with a value is the
     /// group's value from there on; a row without one reads the group's
     /// value, from a row of this pull or carried into it from before, while
     /// that value is of the row's day (its restarts) and no later than its
     /// clock, and otherwise finds none, and the group's value is dropped.
+    /// At a row where its group starts again the value is dropped whatever
+    /// its day and clock: within one run a group steps back only where its
+    /// day moved on, but a resumed run's inputs, cut at different clocks,
+    /// can step it back within a day (review 2026-12-05, THY-21).
     /// The values carried in are only those of the groups that read one, so
     /// a pull costs its rows and the groups it touches, not every group.
-    fn carry_forward(&mut self, out: &mut DataFrame, meta: &[(u32, u64, i64)]) -> PolarsResult<()> {
+    fn carry_forward(
+        &mut self,
+        out: &mut DataFrame,
+        meta: &[(u32, u64, i64, bool)],
+    ) -> PolarsResult<()> {
         let n = out.height();
         let clock = out
             .column(&self.cfg.clock)?
@@ -1325,9 +1341,12 @@ impl Merge {
             let mut touched: Vec<u32> = Vec::new();
             let slots = &mut self.carry[ci].slots;
             let pos = &mut self.pos;
-            for (j, (&(g, r, k), ok)) in meta.iter().zip(has.iter()).enumerate() {
+            for (j, (&(g, r, k, fresh), ok)) in meta.iter().zip(has.iter()).enumerate() {
                 let ok = ok == Some(true);
                 let gi = g as usize;
+                if fresh {
+                    slots[gi] = None;
+                }
                 if ok {
                     if pos[gi] == IdxSize::MAX {
                         touched.push(g);
@@ -1446,11 +1465,14 @@ impl Merge {
         }
         let stacked = stacked.expect("a pick has a part");
         // In order already when the parts follow one another whole: a pull
-        // that took one input's rows alone, the common case of a burst.
-        let in_order = picks
-            .iter()
-            .enumerate()
-            .all(|(n, &(p, r))| base[p as usize] + r == n as IdxSize);
+        // that took one input's rows alone, the common case of a burst. A
+        // row `skip` dropped is in its part and in no pick, so a part that
+        // ends on one is not whole (review 2026-12-05, IMP-09).
+        let in_order = picks.len() == total
+            && picks
+                .iter()
+                .enumerate()
+                .all(|(n, &(p, r))| base[p as usize] + r == n as IdxSize);
         // One copy of the rows, the gather's: the parts are slices of the
         // inputs' chunks, stacked without a copy.
         let mut out = if in_order {

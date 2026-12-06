@@ -164,7 +164,7 @@ impl Windows {
             return bad_open();
         }
         if let Some(c) = &self.cross {
-            c.check_rows(self.next_seq, &self.stale_seqs)?;
+            c.check_rows(self.next_seq, self.held_first, &self.stale_seqs)?;
         }
         self.check_links()?;
         // The keys name the groups one to one: `group` makes each group

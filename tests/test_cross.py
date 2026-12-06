@@ -238,6 +238,52 @@ def test_a_save_and_load_at_every_row_is_one_run(tmp_path: Path):
         assert pl.concat([first, second]).equals(one), at
 
 
+#: Each cross operator, under each side, for the skip tests below.
+SKIP_OPS: dict[str, Any] = {
+    f"{name}_{side}": make(side)
+    for side in ("left", "right")
+    for name, make in {
+        "mean": lambda c: rp.ops.cross_mean("x", closed=c),
+        "std": lambda c: rp.ops.cross_std("x", weight="w", closed=c),
+        "rank": lambda c: rp.ops.cross_rank("x", closed=c),
+        "quantile": lambda c: rp.ops.cross_quantile("x", 0.5, weight="w", closed=c),
+        "ref": lambda c: rp.ops.cross_ref("x", pl.col("g") == "a", closed=c),
+        "near": lambda c: rp.ops.cross_mean("x", neighbors="nb", closed=c),
+    }.items()
+}
+
+
+@pytest.mark.parametrize("op", list(SKIP_OPS))
+@pytest.mark.parametrize("where", [1, 2, 3])
+def test_a_skipped_row_in_a_saved_stamp_resumes_to_one_run(op: str, where: int, tmp_path: Path):
+    """Under ``on_step_back="skip"`` a row before the open stamp is
+    dropped from it; under ``"left"`` the stamp's rows are out at once, so a
+    state saved while the stamp is open no longer marks that row. It loads,
+    with the stale row first, inside or last in its stamp, and the two runs
+    give the one run's rows at every cut and chunking."""
+    rows = []
+    for k, t in enumerate([1.0, 2.0, 3.0, 4.0]):
+        stamp = [(t, g, 10.0 * k + i, 0.5 + i) for i, g in enumerate("abc")]
+        stamp.insert(where, (t - 0.5, "d", 99.0, 1.0))
+        rows += stamp
+    df = pl.DataFrame(rows, schema=["t", "g", "x", "w"], orient="row").with_columns(
+        nb=pl.lit(["a", "b", "d"])
+    )
+    expr = {"r": SKIP_OPS[op]}
+    kw: dict[str, Any] = {**CLOCK, "on_step_back": "skip"}
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RheonWarning)
+        one = rp.stream.with_windows(df, **expr, **kw)
+        for size in (1, 2, 3, 5):
+            assert rp.stream.with_windows(df, **expr, **kw, chunk_size=size).equals(one), size
+        starts = [i for i in range(1, df.height) if df["t"][i] > df["t"][:i].max()]
+        for at in starts:
+            state = tmp_path / f"s{at}.state"
+            first = rp.stream.with_windows(df[:at], **expr, **kw, save_state=state)
+            second = rp.stream.with_windows(df[at:], **expr, **kw, load_state=state)
+            assert pl.concat([first, second]).equals(one), at
+
+
 def test_a_stamp_out_of_order_across_groups_is_refused_by_row():
     df = pl.DataFrame({"t": [0.0, 1.0, 0.5], "g": ["a", "b", "c"], "x": [1.0, 2.0, 3.0]})
     with pytest.raises(Exception, match="row 2"):

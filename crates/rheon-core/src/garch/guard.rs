@@ -38,7 +38,7 @@ use super::math;
 pub(super) const BINS: usize = 64;
 const Z_EDGE: f64 = 8.0;
 /// The guard's bound on the mean of `ln |μ|`: just below 0.
-const BOUND: f64 = -1e-6;
+pub(super) const BOUND: f64 = -1e-6;
 
 /// The bin a standardized residual falls in.
 pub(super) fn bin(z: f64) -> usize {
@@ -80,7 +80,8 @@ pub(super) fn admits(theta: &[f64], counts: &[f64]) -> bool {
 /// breaks the guard, to the furthest point along it that keeps it: by
 /// bisection, to `10⁻¹²` of the step. Where `from` breaks it too (the
 /// residuals moved under it), `(α, γ, β)` of `to` are shrunk together by
-/// the largest factor `t ≤ 1` that keeps it, `ω` held. `μ` is linear in
+/// the largest factor `t ≤ 1` that keeps it, `ω` and the inputs'
+/// coefficients held. `μ` is linear in
 /// them, so the mean of `ln |μ|` at `t` is `ln t` plus its value at `to`
 /// (bins where `μ` is 0 aside): it rises with `t`, and at `t = 0` every
 /// `μ` is 0 and the mean is `ln` of the smallest normal number, far below
@@ -105,7 +106,16 @@ pub(super) fn cut(from: &[f64], to: &[f64], counts: &[f64]) -> Vec<f64> {
         }
         return at(lo);
     }
-    let shrunk = |t: f64| -> Vec<f64> { vec![to[0], t * to[1], t * to[2], t * to[3]] };
+    // every parameter past `β` (the inputs' coefficients) kept as `to` has
+    // it: `μ` does not read them (review 2026-12-05, THY-03: they were
+    // dropped, and the next row sliced past the end)
+    let shrunk = |t: f64| -> Vec<f64> {
+        let mut v = to.to_vec();
+        for p in &mut v[1..4] {
+            *p *= t;
+        }
+        v
+    };
     let (mut lo, mut hi) = (0.0, 1.0);
     while hi - lo > 1e-12 {
         let mid = 0.5 * (lo + hi);

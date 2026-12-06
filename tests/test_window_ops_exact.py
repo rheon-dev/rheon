@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import math
+from fractions import Fraction
 
 import numpy as np
 import polars as pl
@@ -288,6 +289,47 @@ def test_ewm_mean_adjust_true_clock_window_reverse_and_none_unchanged():
     # adjust=False refused
     with pytest.raises(ValueError, match="adjust"):
         rp.ops.ewm_mean(pl.col("x"), half_life=10.0, adjust=False)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("gap", [10.0, 1000.0, 1073.0, 1074.0, 1075.0, 1100.0, 1499.0, 3000.0])
+@pytest.mark.parametrize("leading", [1, 2])
+def test_a_forward_point_mean_from_null_rows_across_a_long_gap_is_polars(gap: float, leading: int):
+    """``ewm_mean(adjust=True, reverse=True)`` read on null rows whose next
+    values are ``gap`` half-lives on. Their weights from the null row
+    underflow past 1,074 half-lives, and the mean, which their ratio
+    alone decides, read 0.0 there: an empty window's sums met the far
+    values' discounted to 0 and kept their own. The mean is the one the
+    first valued row reads, Polars' ``ewm_mean(adjust=True)`` over the
+    valued rows reversed, a half-life a row as the clock has them; and the
+    exact weighted mean, in fractions. With a second column of the same
+    kernel valued on the null rows too, and at every chunking."""
+    vals = [10.0, 20.0, 5.0, 7.0]
+    w = gap + leading + 10.0
+    t = [float(i) for i in range(leading)]
+    t += [leading - 1 + gap + i for i in range(1, len(vals) + 1)]
+    # a last row past every valued row's window, so each is read whole
+    t += [t[-1] + w + 1.0]
+    x: list[float | None] = [None] * leading + vals + [0.0]
+    df = pl.DataFrame({"t": t, "x": x, "y": [float(i) for i in range(len(t))]})
+    want = pl.Series(vals).reverse().ewm_mean(half_life=1.0, adjust=True).reverse()[0]
+    exact = Fraction(0)
+    total = Fraction(0)
+    for j, v in enumerate(vals):
+        exact += Fraction(v) / 2**j
+        total += Fraction(1) / 2**j
+    exact /= total
+    assert abs(want - float(exact)) <= 1e-15 * abs(want)
+    kw = {"half_life": 1.0, "window_size": w, "adjust": True, "reverse": True, "closed": "both"}
+    ops = {"m": rp.ops.ewm_mean("x", **kw), "n": rp.ops.ewm_mean("y", **kw)}
+    one = rp.stream.with_windows(df, **ops, clock="t", gap_cap=1e9)
+    for size in (1, 2, 3):
+        got = rp.stream.with_windows(df, **ops, clock="t", gap_cap=1e9, chunk_size=size)
+        assert got.equals(one), size
+    m = one["m"].to_list()
+    for i in range(leading):
+        assert m[i] is not None and abs(m[i] - float(exact)) <= 1e-14 * float(exact), (i, m)
+    # the first valued row, its own value in its window, reads the same
+    assert abs(m[leading] - float(exact)) <= 1e-14 * float(exact), m
 
 
 MIRROR = {"right": "left", "left": "right", "both": "both", "none": "none"}

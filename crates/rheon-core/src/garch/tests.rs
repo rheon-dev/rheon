@@ -903,7 +903,12 @@ fn a_state_of_the_wrong_shape_is_refused() {
             _ => bad.series.push(bad.series[0].clone()),
         }
         let e = Garch::restore(&bad.state()).unwrap_err().to_string();
-        assert!(e.contains("wrong shape"), "{cut}: {e}");
+        let want = if cut == 0 {
+            "parameters where its spec has"
+        } else {
+            "wrong shape"
+        };
+        assert!(e.contains(want), "{cut}: {e}");
     }
 }
 

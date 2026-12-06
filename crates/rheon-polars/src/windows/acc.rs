@@ -113,9 +113,18 @@ impl Acc {
     /// Polars' `ewm_mean(adjust=True)` to the bit: Polars decays by `1 − α`
     /// a row where this takes `exp2` of the distance, so the two part by a
     /// few ulps; the Python suite holds them to `1e-14` relative.
+    ///
+    /// An empty side takes the other's sums whatever their weight: a mean
+    /// seen across a gap past the doubles' range keeps its value with a
+    /// weight of 0, as [`Acc::scaled_point`] says, and the sums of no row
+    /// are no mean to keep in its place (review 2026-12-05, THY-21: looking
+    /// ahead from a null row, the mean read 0.0).
     #[inline]
     pub(super) fn plus_point(self, o: Acc) -> Acc {
         let n = self.n + o.n;
+        if self.n == 0.0 {
+            return Acc { n, ..o };
+        }
         if o.w <= 0.0 {
             return Acc { n, ..self };
         }
@@ -271,6 +280,12 @@ pub(super) fn then_by_moving(
 }
 
 /// [`then_by`] for a point-mass mean (`Stat::PointMean`).
+///
+/// Looking ahead, its mirror: a nearer segment that adds nothing leaves
+/// the sums where the later rows anchor them. Discounted to a null row
+/// past the doubles' range their weight was 0, or a few bits of a
+/// subnormal, and a mean, a ratio of weights, lost the proportion of the
+/// rows after them (review 2026-12-05, THY-21).
 #[inline]
 pub(super) fn then_by_point(
     k: &KernelDef,
@@ -280,8 +295,10 @@ pub(super) fn then_by_point(
     b: Acc,
     b_at: f64,
 ) -> (Acc, f64) {
-    if k.direction == Direction::Backward && b.is_empty() {
-        return (a, a_at);
+    match k.direction {
+        Direction::Backward if b.is_empty() => return (a, a_at),
+        Direction::Forward if a.is_empty() => return (b, b_at),
+        _ => {}
     }
     then_by_point_moving(k, f, a, a_at, b, b_at)
 }
