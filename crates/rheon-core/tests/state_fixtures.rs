@@ -717,6 +717,83 @@ const WINDOW_AT_STAMP: &[&str] = &[
     "power_variation_clock_window",
 ];
 
+/// The `dist_fit` cases of the normal inverse Gaussian whose saved fit now
+/// reads its expected information as each quadrature node's scores taken to
+/// the fit's coordinates before their outer product (positive semi-definite
+/// by construction), where it was `Jᵀ I(θ) J` formed after the quadrature,
+/// whose rounding near the normal at a large skew left a direction of
+/// negative curvature. The same information, another rounding: the state
+/// this build writes after the cases' rows is its fixture's within
+/// [`PER_NODE_STATE`], each double relative to its frozen twin, and the
+/// frozen state goes on to its frozen continuation to the bit (every
+/// fixture's check). The committed files are 2.1.0's, kept. Rule 5's
+/// forty-eighth exception, the user's, 2026-12-06.
+const PER_NODE_INFORMATION: &[&str] = &["dist_fit_nig_heavy", "dist_fit_nig_buffering"];
+
+/// [`PER_NODE_INFORMATION`]'s bound on the written state, relative to each
+/// frozen double: measured 2.2e-7 on `dist_fit_nig_heavy` (an entry of the
+/// information near 0; the fit's parameters about 1e-9) and 8.1e-14 on
+/// `dist_fit_nig_buffering` (macOS arm64, 2026-12-06), rounded up.
+const PER_NODE_STATE: f64 = 2.5e-7;
+
+/// Whether the state this build writes for a [`PER_NODE_INFORMATION`] case
+/// is its frozen fixture's within [`PER_NODE_STATE`] relative, field for
+/// field, and the frozen state goes on to its frozen continuation to the
+/// bit; `None` where it is, else the first difference.
+fn per_node_differs(case: &Case, f: &Fixture) -> Option<String> {
+    use rmpv::Value as V;
+    fn walk(g: &V, w: &V, at: &str) -> Option<String> {
+        match (g, w) {
+            (V::Map(g), V::Map(w)) if g.len() == w.len() => {
+                g.iter().zip(w).find_map(|((gk, gv), (wk, wv))| {
+                    if gk == wk {
+                        walk(gv, wv, &format!("{at}.{gk}"))
+                    } else {
+                        Some(format!("{at}: key {gk} against {wk}"))
+                    }
+                })
+            }
+            (V::Array(g), V::Array(w)) if g.len() == w.len() => g
+                .iter()
+                .zip(w)
+                .enumerate()
+                .find_map(|(i, (gv, wv))| walk(gv, wv, &format!("{at}[{i}]"))),
+            (V::F64(g), V::F64(w)) => {
+                let same = g.to_bits() == w.to_bits()
+                    || (g.is_finite() && (g - w).abs() <= PER_NODE_STATE * w.abs());
+                (!same).then(|| format!("{at}: {g:e} against {w:e} (bound {PER_NODE_STATE:e})"))
+            }
+            _ => (g != w).then(|| format!("{at}: {g} against {w}")),
+        }
+    }
+    let (m, _) = saved(case);
+    let decode = |b: &[u8]| rmpv::decode::read_value(&mut &b[..]).unwrap();
+    if let Some(d) = walk(&decode(&named(&m.state())), &decode(&f.bytes()), "state") {
+        return Some(d);
+    }
+    let mut back = load(case, &f.bytes()).ok()?;
+    for (i, (row, want)) in f.rows().iter().zip(f.outs()).enumerate() {
+        let got = back.step(row);
+        let all = |o: &Out| {
+            o.pred
+                .iter()
+                .copied()
+                .chain([o.n_eff])
+                .chain(o.extra.iter().copied())
+                .collect::<Vec<_>>()
+        };
+        if all(&got).len() != all(&want).len()
+            || all(&got)
+                .iter()
+                .zip(all(&want))
+                .any(|(g, w)| !agree(*g, w, 0.0))
+        {
+            return Some(format!("row {i} after the save: another report"));
+        }
+    }
+    None
+}
+
 /// The other windowed cases with a precision prior whose kept states
 /// (schemas 61 to 71) hold no record of a window's first learned rows
 /// ([`WINDOW_RIDGE`]): `ew_cov_window`. Such a state reads the unit row it
@@ -847,6 +924,9 @@ fn still_holds(case: &Case) -> bool {
     let Some(f) = frozen::ALL.iter().find(|f| f.name == case.name) else {
         return false;
     };
+    if PER_NODE_INFORMATION.contains(&f.name) {
+        return per_node_differs(case, f).is_none();
+    }
     let (m, _) = saved(case);
     if named(&m.state()) != f.bytes() {
         return false;
@@ -3605,7 +3685,9 @@ fn the_committed_fixtures_are_what_this_build_writes() {
             .unwrap_or_else(|| {
                 panic!("{file}: no committed fixture; regenerate with `{REGENERATE}`")
             });
-        let why = if f.writer == writer() {
+        let why = if PER_NODE_INFORMATION.contains(&f.name) {
+            per_node_differs(case, f)
+        } else if f.writer == writer() {
             let committed = std::fs::read_to_string(dir().join(&file))
                 .unwrap_or_else(|e| panic!("{file}: {e}"));
             (file_of(case) != committed).then(|| "the text this build writes is another".to_owned())
@@ -4799,5 +4881,26 @@ fn the_spent_levels_try_counts_are_written() {
             })
             .fold(0.0, f64::max);
         assert!(most > 0.0, "no {prefix} fixture writes a {key} above 0");
+    }
+}
+
+/// Rule 5's forty-eighth exception ([`PER_NODE_INFORMATION`]): each case's
+/// written state is its 2.1.0 fixture's within [`PER_NODE_STATE`], and the
+/// frozen state goes on to its frozen continuation to the bit;
+/// `dist_fit_nig_heavy`'s written state is not its fixture's to the bit, so
+/// the bound is what holds it.
+#[test]
+fn the_per_node_information_states_hold_their_bound() {
+    if regenerating() {
+        return;
+    }
+    for name in PER_NODE_INFORMATION {
+        let f = frozen::ALL.iter().find(|f| f.name == *name).unwrap();
+        let case = case_of(f);
+        assert_eq!(per_node_differs(&case, f), None, "{name}");
+        if *name == "dist_fit_nig_heavy" {
+            let (m, _) = saved(&case);
+            assert!(named(&m.state()) != f.bytes(), "{name}: written to the bit");
+        }
     }
 }

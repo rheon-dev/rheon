@@ -55,15 +55,23 @@ functions or window operators, outside the `Moves:` grammar.
   so is the cost at those levels (97 µs a row at 0.05 and 0.95 against 96,
   on arm64), and the deep levels cost less (199 µs a row for four levels
   from `10⁻³` to `10⁻¹²` against 340). The information in the fit's
-  coordinates, `Jᵀ I(θ) J`, is formed from the scores' outer products node
-  by node where the product is not positive definite: toward the normal at
-  a large skew (`ζ` past about 2,500, `|asinh(b/ζ)|` past about 2.6) its
+  coordinates is now formed node by node, each quadrature node's scores
+  taken to the fit's coordinates before their outer product, so it is
+  positive semi-definite by construction (Johnson's SU's form), where it was
+  `Jᵀ I(θ) J` formed after the quadrature: toward the normal at a large skew
+  (`ζ` past about 2,500, `|asinh(b/ζ)|` past about 2.6) that product's
   rounding left a direction of negative curvature (`−2.6·10⁻¹²` of the
   largest eigenvalue), which the trusted-share statistic could read as
-  converged. Moves: `dist_fit.q*`, `dist_fit.es*` (`family="nig"`, at levels
-  whose carried tail could not be held to the solve's tolerance, toward
-  mpmath), `dist_fit.*` (`family="nig"`, on rows after a fit whose
-  information was not positive definite).
+  converged. The same information in another rounding moves every fit by
+  its last digits: about `4·10⁻⁹` relative on the outputs (`5.5·10⁻⁹` the
+  most on the golden stream's), and up to `2.2·10⁻⁷` relative on a saved
+  fit's doubles (an entry of the information near 0; the parameters about
+  `10⁻⁹`). A 2.1.0 state goes on to its frozen continuation to the bit; the
+  state this build writes after the same rows is held within `2.5·10⁻⁷` of
+  2.1.0's (rule 5's forty-eighth exception). Moves: `dist_fit.q*`,
+  `dist_fit.es*` (`family="nig"`, at levels whose carried tail could not
+  be held to the solve's tolerance, toward mpmath), `dist_fit.*`
+  (`family="nig"`, every field by about `4·10⁻⁹` relative).
 
 - **The incomplete gamma function reads Temme's expansion where its series
   cannot converge** (PLAN 645): near `x = a` its series and continued

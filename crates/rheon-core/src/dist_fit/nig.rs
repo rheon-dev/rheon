@@ -566,6 +566,7 @@ impl Levels {
 
 /// The expected information per unit weight at `θ`, packed as `fit4` reads
 /// it: the scores' mean outer product, by the module docs' quadrature.
+#[cfg(test)]
 pub(super) fn expected_info(theta: &Theta) -> Packed {
     let g = Grid::of(theta);
     let s = libm::exp(theta[1]);
@@ -603,26 +604,6 @@ pub(super) fn expected_info(theta: &Theta) -> Packed {
         *o = acc[k] / mass * f;
     }
     out
-}
-
-/// Whether a packed symmetric 4×4 matrix is positive definite: every pivot
-/// of its Cholesky factorization positive.
-fn positive_definite(p: &Packed) -> bool {
-    let m = super::fit4::full(p);
-    let mut l = [[0.0f64; 4]; 4];
-    for j in 0..4 {
-        let d = l[j][..j].iter().fold(m[j][j], |d, v| d - v * v);
-        if d.is_nan() || d <= 0.0 {
-            return false;
-        }
-        let r = libm::sqrt(d);
-        l[j][j] = r;
-        for i in j + 1..4 {
-            let v = (0..j).fold(m[i][j], |v, k| v - l[i][k] * l[j][k]);
-            l[i][j] = v / r;
-        }
-    }
-    true
 }
 
 /// The expected information per unit weight in the coordinates `φ` with
@@ -752,40 +733,20 @@ impl<const MEAN: bool> Family4 for NigFamily<MEAN> {
         (ll.is_finite() && sc.iter().all(|v| v.is_finite())).then_some((ll, sc))
     }
 
-    /// The information in `φ`: `Jᵀ I(θ) J`, and where that is not positive
-    /// definite, [`expected_info_phi`]. Toward the normal at a large skew
+    /// The information in `φ`, by [`expected_info_phi`]: each node's scores
+    /// taken to `φ` before their outer product. Formed as `Jᵀ I(θ) J` after
+    /// the quadrature, scipy's `I(θ)` toward the normal at a large skew
     /// (`ζ` past about 2,500, `|τ₀|` past about 2.6, inside the fit's box)
-    /// scipy's `I(θ)` is all but singular, and the product's rounding left
-    /// a direction of negative curvature, `10⁻¹²` of the largest, which the
-    /// trusted-share statistic `ḡᵀ I⁻¹ ḡ` could read below 0 and so as
-    /// converged; the information is the scores' mean outer product, which
-    /// has none. Every product that is positive definite is kept as it was,
-    /// so no fit that read one moves.
+    /// is all but singular, and the product's rounding left a direction of
+    /// negative curvature, `10⁻¹²` of the largest, which the trusted-share
+    /// statistic `ḡᵀ I⁻¹ ḡ` could read below 0 and so as converged.
     fn info(phi: &Theta) -> Option<Packed> {
         let th = Self::scipy(phi);
         if !th.iter().all(|v| v.is_finite()) {
             return None;
         }
-        let i = super::fit4::full(&expected_info(&th));
-        let j = Self::jacobian(phi);
-        let mut out = [0.0; 10];
-        let mut k = 0;
-        for a in 0..4 {
-            for b in a..4 {
-                let mut v = 0.0;
-                for r in 0..4 {
-                    for c in 0..4 {
-                        v += j[r][a] * i[r][c] * j[c][b];
-                    }
-                }
-                out[k] = v;
-                k += 1;
-            }
-        }
-        if !positive_definite(&out) {
-            out = expected_info_phi(&th, &j);
-        }
-        out.iter().all(|v| v.is_finite()).then_some(out)
+        let i = expected_info_phi(&th, &Self::jacobian(phi));
+        i.iter().all(|v| v.is_finite()).then_some(i)
     }
 
     /// `c₀` the location (the mean, or `floc`), `σ₀ = √var`, no skew, and

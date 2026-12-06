@@ -1092,3 +1092,30 @@ output to the bit (`WINDOW_AT_STAMP`,
 `v71/hawkes_clock_window` is kept: `v71/expectile_clock_window` went under
 the thirty-ninth, and the other two cases are new since schema 71. There
 is no schema bump: 72 is unreleased.
+
+A forty-eighth, the user's (2026-12-06, granting it; PLAN 644, review
+2026-12-05 THY-09 (b); the forty-fifth to forty-seventh are other
+branches'): a `dist_fit` fit of the normal inverse Gaussian reads its
+expected information in the fit's coordinates node by node, each
+quadrature node's scores taken to those coordinates before their outer
+product, so it is positive semi-definite by construction, with no switch
+between forms; it was `Jᵀ I(θ) J` formed after the quadrature, whose
+rounding toward the normal at a large skew left a direction of negative
+curvature (`−2.6·10⁻¹²` of the largest eigenvalue) that the trusted-share
+statistic could read as converged. It is the same information in another
+rounding, so every fit moves by its last digits. What is relaxed: the
+fixtures `dist_fit_nig_heavy` and `dist_fit_nig_buffering` (2.1.0's,
+schema 72, kept as committed) are not what this build writes to the bit;
+the state this build writes after each case's rows is held within
+`2.5·10⁻⁷` of the fixture's, each double relative to its frozen twin,
+the frozen state still loads, saves its bytes again and goes on to its
+frozen continuation to the bit (`PER_NODE_INFORMATION`, `PER_NODE_STATE`,
+`the_per_node_information_states_hold_their_bound` and
+`the_committed_fixtures_are_what_this_build_writes`,
+`crates/rheon-core/tests/state_fixtures.rs`; a regeneration leaves the two
+files as they are while they hold). The bound, measured on macOS arm64 on
+2026-12-06 and rounded up: 2.2e-7 relative on `dist_fit_nig_heavy`'s
+doubles (an entry of the information near 0; the fit's parameters move by
+about 1e-9) and 8.1e-14 on `dist_fit_nig_buffering`'s. The outputs move
+by about 4e-9 relative (5.5e-9 the most on the golden stream). No layout
+changed and there is no schema bump. Every other fixture stays to the bit.
