@@ -50,6 +50,40 @@ functions or window operators, outside the `Moves:` grammar.
   factorize, as every ordinary stream's do, is untouched. Moves:
   `gmm.*` on the rows from a covariance that does not factorize.
 
+- **`gmm(covariance_type="tied")` keeps its shared covariance at any
+  separation** (PLAN 641; review 2026-12-05, THY-23). The shared covariance
+  was read as every row's moments less the components' spread about the
+  overall mean: two numbers the size of that spread, which kept about
+  `(separation / σ)² ε` of it, so two components `1e8` noise scales apart
+  were scored on 2 rows of 8,000. It is now kept as the components'
+  covariances summed at their weights, `C_W = Σ_j W_j C_j / W`: each row
+  adds each component's step, `(λ W_j / W_j') (w r_j / W') d_j d_jᵀ`, on
+  the decay `λ W / W'` of what is held, the sum of their West updates, in
+  which nothing cancels. Against the pooled within-component scatter at
+  hard responsibilities (scikit-learn's `LinearDiscriminantAnalysis
+  .covariance_` from the labels, and the exact co-moments in Rust), one
+  pass of 8,000 rows with no decay is off by `3e-15` at `1e4` noise scales
+  (2.1.0: `3e-8`), `1e-12` at `1e8` (2.1.0: `0.49`, every row from the start
+  null) and `9e-8` at `1e12`, the input's own resolution at that level
+  (2.1.0: `8e6`); scikit-learn's `GaussianMixture(covariance_type="tied")`,
+  whose M-step itself cancels as `(separation / σ)² ε`, agrees within that
+  at `10` and `1e4`. On ordinary streams of two or three components 7 noise
+  scales apart, every output moves by at most `8e-12` relative, the
+  clusters not at all; one component, and every other covariance type,
+  give every output to the bit of 2.1.0. State: schema 73 (shared with the
+  entries above); the shared covariance is `k (k + 1) / 2` numbers where the
+  total's moments were `k² + 2k` and a few counts, so a tied state is
+  `8 (K 2k + k (k + 1) / 2)` bytes. A 2.1.0 state loads with the shared
+  covariance it read, to the bit, and goes on in the new form; of one
+  component it continues to the bit. Speed, arm64, release, best of 7 runs
+  of 200,000 rows, 2.1.0's form and this one interleaved with an
+  identical-binary control (load 4.5-6): `k = 2, K = 2` 853 ns a row
+  before, 835 after (control 826); `k = 5, K = 4` 1,581 and 1,581 (control
+  1,543); `k = 10, K = 3` 1,712 and 1,632 (control 1,620); `k = 20, K = 2`
+  2,534 and 2,165 (control 2,169). Moves: `gmm.loglik`, `gmm.dist`,
+  `gmm.p_*`, `gmm.cluster`, `gmm.withheld_reason`, `gmm.coef` under
+  `covariance_type="tied"` with two or more components.
+
 - **A windowed `hawkes` forgets a large mark once it has left** (PLAN 640;
   review 2026-12-05, THY-27 (2)). Dropping the window's oldest row takes
   back what it added by subtraction, which rounds at about `ε` times the

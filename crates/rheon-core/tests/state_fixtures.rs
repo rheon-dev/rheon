@@ -324,6 +324,18 @@ use rheon_core::{MIN_SCHEMA_VERSION, ModelState, SCHEMA_VERSION, State};
 /// `spectral_ls_level` and `spectral_window_level`
 /// ([`spectral_keeps_each_targets_anchor`]).
 ///
+/// Also 72 kept since 73 (PLAN 641; review 2026-12-05, THY-23): `gmm`
+/// under `tied` keeps the shared covariance as the components' covariances
+/// summed at their weights, `pooled`, where 72 kept every row's moments,
+/// `total`, and read the shared covariance as the total less the
+/// components' spread about the total mean. A 72 state loads with `pooled`
+/// set to the covariance 72 read, in 72's arithmetic. The kept case
+/// `gmm_tied` is of one component, whose mean is the total's, so the
+/// spread is 0 and the total's steps are the pooled steps: it converts to
+/// the current bytes exactly and continues to the bit. The form with two
+/// components is the case `gmm_tied_pair`
+/// ([`gmm_tied_keeps_its_pooled_covariance`]).
+///
 /// The kept schemas, each a `v<N>/` directory found beside the current set.
 fn previous() -> Vec<u32> {
     frozen::PREVIOUS_SETS.iter().map(|(s, _)| *s).collect()
@@ -5010,4 +5022,41 @@ fn spectral_keeps_each_targets_anchor() {
     for name in ["spectral", "spectral_ls", "spectral_window"] {
         assert!(anchors(named(kept, name)).is_none(), "v72/{name}");
     }
+}
+
+/// `gmm` under `tied` keeps its pooled covariance (PLAN 641; review
+/// 2026-12-05, THY-23): `gmm_tied` and `gmm_tied_pair` write a `pooled`
+/// triangle, `k (k + 1) / 2` numbers, and no `total`, `gmm_tied_pair` of
+/// two components; schema 72's `gmm_tied` writes the `total` and no
+/// `pooled`.
+#[test]
+fn gmm_tied_keeps_its_pooled_covariance() {
+    if regenerating() {
+        return;
+    }
+    let tied = |f: &crate::cases::Fixture| -> rmpv::Value {
+        let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+        at(&v, &["model", "Gmm", "comps", "Tied"])
+            .unwrap_or_else(|| panic!("{}: a started tied mixture", f.name))
+            .clone()
+    };
+    let named = |set: &[&'static crate::cases::Fixture], name: &str| {
+        *set.iter()
+            .find(|f| f.name == name)
+            .unwrap_or_else(|| panic!("no {name}"))
+    };
+    for (name, kk) in [("gmm_tied", 1), ("gmm_tied_pair", 2)] {
+        let t = tied(named(frozen::ALL, name));
+        let pooled = at(&t, &["pooled"]).and_then(|p| p.as_array().cloned());
+        assert_eq!(pooled.map(|p| p.len()), Some(6), "{name}");
+        assert!(at(&t, &["total"]).is_none(), "{name}");
+        let comps = at(&t, &["comps"]).and_then(|c| c.as_array().cloned());
+        assert_eq!(comps.map(|c| c.len()), Some(kk), "{name}");
+    }
+    let (_, kept) = previous_sets()
+        .into_iter()
+        .find(|(s, _)| *s == 72)
+        .expect("schema 72's set");
+    let t = tied(named(kept, "gmm_tied"));
+    assert!(at(&t, &["total"]).is_some() && at(&t, &["pooled"]).is_none());
 }

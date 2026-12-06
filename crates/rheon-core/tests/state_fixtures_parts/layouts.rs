@@ -53,7 +53,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     if regenerating() {
         return;
     }
-    const FORMS: [(&str, &[&str]); 376] = [
+    const FORMS: [(&str, &[&str]); 378] = [
         // `pca`'s fourth moments along its directions, the kurtosis its gap
         // test is scaled by (PLAN 584 M19-6).
         ("pca", &["model", "StreamPca", "fourth"]),
@@ -1027,13 +1027,23 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
             "gmm_spherical",
             &["model", "Gmm", "comps", "Spherical", "0", "w_sum"],
         ),
+        // `tied`'s pooled covariance (PLAN 641), where 72 kept a total,
+        // of one component and of two.
         (
             "gmm_tied",
-            &["model", "Gmm", "comps", "Tied", "total", "w_sum"],
+            &["model", "Gmm", "comps", "Tied", "pooled", "0"],
         ),
         (
             "gmm_tied",
             &["model", "Gmm", "comps", "Tied", "comps", "0", "w_sum"],
+        ),
+        (
+            "gmm_tied_pair",
+            &["model", "Gmm", "comps", "Tied", "pooled", "5"],
+        ),
+        (
+            "gmm_tied_pair",
+            &["model", "Gmm", "comps", "Tied", "comps", "1", "w_sum"],
         ),
         // Review 584 M19-14: `Comps::Diag`, a krls decay pending on a null
         // row, and the krls state's own fields.

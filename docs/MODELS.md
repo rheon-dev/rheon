@@ -6093,6 +6093,21 @@ W'_j  = λW_j + w r_j                                    μ'_j = μ_j + (w r_j /
 C'_j  = (λW_j / W'_j)(C_j + (w r_j / W'_j)(x − μ_j)(x − μ_j)ᵀ)
 ```
 
+Under `covariance_type="tied"` the components share one covariance, the
+batch M-step's `Σ_j W_j C_j / W` (`W = Σ_j W_j`). The step above is linear
+in each component's scatter `W_j C_j`, so their sum takes every component's
+step at once, with no `C_j` kept:
+
+```
+C'_W = (λW / W')C_W + Σ_j (λW_j / W'_j)(w r_j / W')(x − μ_j)(x − μ_j)ᵀ     Σ = C_W + reg_covar · I
+```
+
+Each term is a weight times a square, so nothing cancels however far apart
+the components are. The other way to keep it is every row's moments less the
+components' spread about the overall mean. That subtracts two numbers the
+size of the spread, and keeps about `(separation / σ)² ε` of the shared
+covariance: two components `1e8` noise scales apart lost it entirely.
+
 Until it starts, the model buffers its rows and fits batch EM to them each
 time the buffer doubles. It starts once every component is identified, the
 fit beats one fewer component by `delta_bic`, and the fit has stopped moving

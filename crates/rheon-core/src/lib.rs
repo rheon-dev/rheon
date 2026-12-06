@@ -1226,6 +1226,15 @@ pub use window::{
 ///   0, which are its sums exactly; it goes on as 72 did until its sums
 ///   reach a level, which no series within about 8,000 spreads of 0 does. The form with anchors is the cases
 ///   `spectral_ls_level` and `spectral_window_level`.
+///   Also at 73 (2026-12-06, PLAN 641; review 2026-12-05, THY-23): `gmm`
+///   under `tied` keeps its shared covariance as the components'
+///   covariances summed at their weights, `pooled`, a lower triangle of
+///   `k (k + 1) / 2`, each row adding each component's step, where 72 kept
+///   every row's moments, `total`, and read the total less the components'
+///   spread about the total mean, which cancelled past about `1e7` noise
+///   scales of separation. A 72 state loads with `pooled` the covariance
+///   72 read, once, in 72's arithmetic. The form with two components is
+///   the case `gmm_tied_pair`.
 pub const SCHEMA_VERSION: u32 = 73;
 
 /// The default solve cadence of `ewridge`, `lasso`, `huber` and `quantile`

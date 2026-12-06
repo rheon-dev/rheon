@@ -5316,8 +5316,8 @@ pub fn all() -> Vec<Case> {
             40
         ),
         // One spherical component and one tied, started within the rows:
-        // the spherical's `k` variances, and tied's total beside each
-        // component's weight and mean.
+        // the spherical's `k` variances, and tied's pooled covariance beside
+        // each component's weight and mean.
         case!(
             "gmm_spherical",
             "Gmm",
@@ -5343,6 +5343,24 @@ pub fn all() -> Vec<Case> {
             3,
             Targets::None,
             40
+        ),
+        // Two tied components at a `delta_bic` of 0 over the two blobs the
+        // rows' shifts make, started within the rows: the pooled covariance
+        // takes both components' steps, each row's at its responsibility
+        // (PLAN 641).
+        case!(
+            "gmm_tied_pair",
+            "Gmm",
+            Gmm,
+            Gmm::new(GmmCfg {
+                decay: decay(),
+                delta_bic: 0.0,
+                ..GmmCfg::new(3, 2, GmmCovariance::Tied)
+            })
+            .unwrap(),
+            3,
+            Targets::None,
+            200
         ),
         // A buffer of 60 rows, full, of eight components it cannot yet
         // identify: it keeps its newest rows and tries on each renewal, the
