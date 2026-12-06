@@ -25,9 +25,13 @@
 //! can leave the old file: "old or new" holds, and "new" is durable once the
 //! directory is, which `AtomicFile::commit_durable` waits for (a pipeline
 //! checkpoint's save). And a process killed between creating the temporary
-//! and renaming it leaves `.name.tmpPID-seq` beside the destination: a later
-//! process of the same pid that meets the name removes it and takes it
-//! (`AtomicFile::create`), and nothing else removes it.
+//! and renaming it leaves `.name.tmpPID-TOKEN-seq` beside the destination:
+//! the first save of that destination by a later process removes it once it
+//! has gone unmodified for a week (`AtomicFile::create`), and nothing else
+//! removes it. A pid alone does not name one process across PID namespaces
+//! (two containers on one volume, both pid 1), so each process's names carry
+//! a random token too, and no process removes or reuses a name another may
+//! be writing (review 2026-12-05, IMP-21 (3)).
 //!
 //! What a rename does not carry over is said too. The new file is the
 //! temporary, so it has the owner and group a new file gets, not the old
@@ -41,6 +45,7 @@ use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
 
 /// Numbers the temporaries this process creates, so that two writers of one
 /// destination in one process never share one. The pid alone was the name
@@ -51,9 +56,28 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// resulted.
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
 
+/// This process's token, in every temporary's name beside the pid: a pid
+/// names one live process only inside its PID namespace, and two containers
+/// writing one volume may both be pid 1. Drawn once from std's `RandomState`,
+/// whose keys come from the operating system's randomness, with the pid and
+/// the time mixed in.
+fn token() -> u64 {
+    static TOKEN: OnceLock<u64> = OnceLock::new();
+    *TOKEN.get_or_init(|| {
+        use std::hash::{BuildHasher, Hasher};
+        let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+        h.write_u32(std::process::id());
+        if let Ok(t) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
+            h.write_u128(t.as_nanos());
+        }
+        h.finish()
+    })
+}
+
 /// The temporary for `dest`: a sibling, so the rename stays on one
-/// filesystem (`fs::rename` does not cross mount points), named by pid and
-/// sequence number, so no two writers -- processes or threads -- share one.
+/// filesystem (`fs::rename` does not cross mount points), named by pid,
+/// this process's [`token`] and a sequence number, so no two writers --
+/// processes in any namespace, or threads -- share one.
 fn temp_name(dest: &Path, seq: u64) -> io::Result<PathBuf> {
     // The path is not in the message: every caller names it itself, and
     // one that did too read it twice.
@@ -66,10 +90,57 @@ fn temp_name(dest: &Path, seq: u64) -> io::Result<PathBuf> {
     }
     let name = dest.file_name().ok_or_else(not_a_file)?;
     Ok(dest.with_file_name(format!(
-        ".{}.tmp{}-{seq}",
+        ".{}.tmp{}-{:016x}-{seq}",
         name.to_string_lossy(),
-        std::process::id()
+        std::process::id(),
+        token()
     )))
+}
+
+/// Remove the temporaries beside `dest` that a killed writer left: each
+/// `.name.tmp*` sibling unmodified for [`STALE_AFTER`], whoever named it.
+/// Once per destination per process, so a process saving often reads its
+/// folder once; errors are passed over, since litter left is no failure of
+/// the save.
+fn clear_stale(dest: &Path) {
+    static CLEARED: Mutex<Option<std::collections::HashSet<PathBuf>>> = Mutex::new(None);
+    {
+        let mut cleared = CLEARED
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !cleared
+            .get_or_insert_with(Default::default)
+            .insert(dest.to_path_buf())
+        {
+            return;
+        }
+    }
+    let Some(name) = dest.file_name() else { return };
+    let prefix = format!(".{}.tmp", name.to_string_lossy());
+    let dir = dest
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    let now = std::time::SystemTime::now();
+    for entry in entries.flatten() {
+        if !entry.file_name().to_string_lossy().starts_with(&prefix) {
+            continue;
+        }
+        let Ok(meta) = entry.path().symlink_metadata() else {
+            continue;
+        };
+        let old = meta
+            .modified()
+            .ok()
+            .and_then(|m| now.duration_since(m).ok())
+            .is_some_and(|age| age > STALE_AFTER);
+        if old && !meta.is_dir() {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
 }
 
 /// Whether `path` ends in a separator, which names a folder whether or not
@@ -80,6 +151,12 @@ pub(crate) fn names_a_folder(path: &Path) -> bool {
         .last()
         .is_some_and(|&b| std::path::is_separator(char::from(b)))
 }
+
+/// How long a temporary beside a destination goes unmodified before
+/// [`AtomicFile::create`] reads it as a killed writer's litter and removes
+/// it: a week, far past any write in progress, which touches its file as it
+/// goes.
+const STALE_AFTER: std::time::Duration = std::time::Duration::from_secs(7 * 24 * 3600);
 
 /// How many taken names [`AtomicFile::create`] passes over before it gives
 /// up with the filesystem's `AlreadyExists`: more than any process leaves
@@ -113,6 +190,10 @@ fn create_new(tmp: &Path, _dest: &Path) -> io::Result<File> {
 pub(crate) struct AtomicFile {
     dest: PathBuf,
     tmp: PathBuf,
+    /// A second handle on the temporary as created, so `commit` syncs and
+    /// checks the file this writer made rather than whatever `tmp` names by
+    /// then.
+    handle: Option<File>,
     /// Cleared by `commit`, so `Drop` knows whether to clean up.
     pending: bool,
 }
@@ -131,16 +212,21 @@ impl AtomicFile {
     /// readable by others while they are written.
     pub(crate) fn create(dest: &Path) -> io::Result<(File, Self)> {
         let dest = resolve_symlink(dest);
+        // A name is checked before anything is made: a folder path makes
+        // no temporary and clears nothing.
+        temp_name(&dest, 0)?;
+        clear_stale(&dest);
         let mut tries = 0;
         loop {
             let tmp = temp_name(&dest, NEXT_TEMP.fetch_add(1, Ordering::Relaxed))?;
-            // A name built from this process's pid and a sequence number it
-            // has not handed out yet belongs to no live writer: a dead
-            // process's of the same pid (a container's pid 1 killed during a
-            // save), or one planted. It is removed -- which never follows a
-            // link -- and taken new, so a restarted process does not pass
-            // over one more name a restart until every save fails (review
-            // 584, P5-8); `O_EXCL` still keeps IO-2's guarantee.
+            // A name built from this process's pid, its token and a
+            // sequence number it has not handed out yet belongs to no live
+            // writer: only one planted there could hold it. It is removed --
+            // which never follows a link -- and taken new (review 584,
+            // P5-8); `O_EXCL` still keeps IO-2's guarantee. The token is
+            // what makes that so: P5-8 read the pid alone as this process's,
+            // which another PID namespace's process of the same pid is not
+            // (review 2026-12-05, IMP-21 (3)).
             let made = match create_new(&tmp, &dest) {
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
                     if fs::remove_file(&tmp).is_ok() {
@@ -153,11 +239,20 @@ impl AtomicFile {
             };
             match made {
                 Ok(file) => {
+                    let handle = match file.try_clone() {
+                        Ok(h) => h,
+                        Err(e) => {
+                            drop(file);
+                            let _ = fs::remove_file(&tmp);
+                            return Err(e);
+                        }
+                    };
                     return Ok((
                         file,
                         Self {
                             dest,
                             tmp,
+                            handle: Some(handle),
                             pending: true,
                         },
                     ));
@@ -173,10 +268,14 @@ impl AtomicFile {
     /// Flush the temporary to disk and rename it over the destination.
     ///
     /// The caller's handle is gone by now -- a `ParquetWriter` consumes the
-    /// one it is given -- so the sync reopens the file rather than asking for
-    /// it back. Reopening is microseconds; the sync is what costs, and
-    /// without it the rename can reach the disk while the contents have not,
-    /// so a power loss replaces a good state file with an empty one.
+    /// one it is given -- so the sync goes through a second handle on the
+    /// same file, taken when it was created. Reopened by path, it synced and
+    /// published whatever the path named by then, which another writer may
+    /// have replaced with its own part-written file (review 2026-12-05,
+    /// IMP-21 (3)); a temporary that is no longer this writer's is refused,
+    /// and left where it is. The sync is what costs, and without it the
+    /// rename can reach the disk while the contents have not, so a power loss
+    /// replaces a good state file with an empty one.
     ///
     /// It is not free. On Apple targets std's `sync_all` is
     /// `fcntl(F_FULLFSYNC)` -- and so is `sync_data`, so there is no cheaper
@@ -193,8 +292,23 @@ impl AtomicFile {
     /// [`Self::commit`], the rename written through to the disk where the
     /// platform's rename can be asked to (`durable`, Windows).
     fn commit_with(mut self, durable: bool) -> io::Result<()> {
-        File::options().write(true).open(&self.tmp)?.sync_all()?;
-        keep_mode(&self.dest, &self.tmp)?;
+        let handle = self
+            .handle
+            .take()
+            .ok_or_else(|| io::Error::other("internal: a temporary committed twice"))?;
+        handle.sync_all()?;
+        if !still_ours(&handle, &self.tmp)? {
+            // Another's file: neither published nor removed.
+            self.pending = false;
+            return Err(io::Error::other(
+                "the temporary file was replaced while it was written, by another process \
+                 writing the same file; the destination is left as it was",
+            ));
+        }
+        keep_mode(&self.dest, &handle)?;
+        // Closed before the rename, so no handle of this process is open on
+        // the file Windows renames.
+        drop(handle);
         rename_over(&self.tmp, &self.dest, durable)?;
         self.pending = false;
         Ok(())
@@ -389,6 +503,22 @@ fn retry_while_held(
     }
 }
 
+/// Whether `path` still names the file `handle` was opened on: the same
+/// device and inode, on Unix. Elsewhere std has no stable file identity to
+/// compare (Windows' file index is unstable), so it is taken as the same:
+/// there the token in the name is the guard.
+#[cfg(unix)]
+fn still_ours(handle: &File, path: &Path) -> io::Result<bool> {
+    use std::os::unix::fs::MetadataExt;
+    let (a, b) = (handle.metadata()?, fs::symlink_metadata(path));
+    Ok(b.is_ok_and(|b| a.dev() == b.dev() && a.ino() == b.ino()))
+}
+
+#[cfg(not(unix))]
+fn still_ours(_handle: &File, _path: &Path) -> io::Result<bool> {
+    Ok(true)
+}
+
 impl Drop for AtomicFile {
     fn drop(&mut self) {
         if self.pending {
@@ -400,17 +530,15 @@ impl Drop for AtomicFile {
 /// Give the temporary the mode of the file it replaces, on Unix, so a save
 /// does not change who may read the state (review round 4, PA4): renamed
 /// over a file made private (`chmod 600`), the temporary published it with
-/// the process's default mode, 644 under a umask of 022. Called once the
-/// temporary is written and synced, since a read-only mode would refuse the
-/// sync's reopening for write. A destination that is not there yet, or
+/// the process's default mode, 644 under a umask of 022. Set through the
+/// writer's own handle once the temporary is written and synced. A destination that is not there yet, or
 /// cannot be read, keeps the default, as `fs::write` would give a new file.
 /// Elsewhere a no-op: there is no Unix mode to copy.
 #[cfg(unix)]
-fn keep_mode(dest: &Path, tmp: &Path) -> io::Result<()> {
+fn keep_mode(dest: &Path, tmp: &File) -> io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     match fs::metadata(dest) {
-        Ok(m) => fs::set_permissions(
-            tmp,
+        Ok(m) => tmp.set_permissions(
             // The permission bits alone: setuid, setgid and sticky are not
             // a state file's to carry, and setting them can be refused
             // (review 2026-11-23, IO-2).
@@ -421,7 +549,7 @@ fn keep_mode(dest: &Path, tmp: &Path) -> io::Result<()> {
 }
 
 #[cfg(not(unix))]
-fn keep_mode(_dest: &Path, _tmp: &Path) -> io::Result<()> {
+fn keep_mode(_dest: &Path, _tmp: &File) -> io::Result<()> {
     Ok(())
 }
 
@@ -818,6 +946,91 @@ mod tests {
             "a temporary was made"
         );
         assert!(AtomicFile::create(&dir.join("out")).is_ok());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Review 2026-12-05, IMP-21 (3): a pid names no single process across
+    /// PID namespaces (two containers on one volume, both pid 1), so a file
+    /// at a name built from this pid and a sequence number may be another
+    /// live writer's. It is left alone: this process's names carry a token
+    /// of its own.
+    #[test]
+    fn another_namespaces_writer_of_the_same_pid_is_left_alone() {
+        let dir = std::env::temp_dir().join(format!("rheon-atomic-ns-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("state.msgpack");
+        fs::write(&dest, b"old").unwrap();
+        let next = NEXT_TEMP.load(Ordering::Relaxed);
+        let theirs: Vec<PathBuf> = (next..next + 64)
+            .map(|n| dir.join(format!(".state.msgpack.tmp{}-{n}", std::process::id())))
+            .collect();
+        for n in &theirs {
+            fs::write(n, b"another writer's, half written").unwrap();
+        }
+        write(&dest, b"new").unwrap();
+        assert_eq!(fs::read(&dest).unwrap(), b"new");
+        for n in &theirs {
+            assert_eq!(fs::read(n).unwrap(), b"another writer's, half written");
+        }
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A temporary replaced under its writer -- removed and made again by
+    /// anyone -- is not what the writer wrote, and is not published: the
+    /// commit syncs and checks the file it created, through its own handle,
+    /// rather than whatever the path names by then.
+    #[cfg(unix)]
+    #[test]
+    fn a_temporary_replaced_under_its_writer_is_not_published() {
+        let dir = std::env::temp_dir().join(format!("rheon-atomic-swap-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("state.msgpack");
+        fs::write(&dest, b"old").unwrap();
+        let (mut f, pending) = AtomicFile::create(&dest).unwrap();
+        f.write_all(b"ours, whole").unwrap();
+        drop(f);
+        fs::remove_file(&pending.tmp).unwrap();
+        fs::write(&pending.tmp, b"theirs, torn").unwrap();
+        let tmp = pending.tmp.clone();
+        assert!(pending.commit().is_err());
+        assert_eq!(fs::read(&dest).unwrap(), b"old");
+        assert_eq!(
+            fs::read(&tmp).unwrap(),
+            b"theirs, torn",
+            "another's file was removed"
+        );
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A temporary a killed writer left -- by any process, of any pid --
+    /// is removed once it is older than [`STALE_AFTER`], the first time this
+    /// process writes the destination; a younger one, which may be a live
+    /// writer's, and another destination's are left.
+    #[test]
+    fn a_temporary_left_long_ago_is_cleared() {
+        let dir = std::env::temp_dir().join(format!("rheon-atomic-litter-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("state.msgpack");
+        let old = dir.join(".state.msgpack.tmp1-0");
+        let old_tokened = dir.join(".state.msgpack.tmp1-00000000deadbeef-0");
+        let young = dir.join(".state.msgpack.tmp2-0");
+        let other = dir.join(".other.msgpack.tmp1-0");
+        let long_ago =
+            std::time::SystemTime::now() - STALE_AFTER - std::time::Duration::from_secs(60);
+        for p in [&old, &old_tokened, &young, &other] {
+            fs::write(p, b"litter").unwrap();
+        }
+        for p in [&old, &old_tokened, &other] {
+            File::options()
+                .write(true)
+                .open(p)
+                .unwrap()
+                .set_modified(long_ago)
+                .unwrap();
+        }
+        write(&dest, b"new").unwrap();
+        assert!(!old.exists() && !old_tokened.exists());
+        assert!(young.exists() && other.exists());
         fs::remove_dir_all(&dir).unwrap();
     }
 }

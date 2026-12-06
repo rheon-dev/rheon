@@ -280,7 +280,7 @@ def fourier(
             "temporal clock a duration period.",
             pl.Int64(),
         )
-        t = pl.max_horizontal((cs.by_name(clock) & cs.integer()).as_expr(), refused).cast(pl.Int64)
+        t: pl.Expr | None = None  # built below, once the period is known to be above 0
     else:
         try:
             text = duration_text(period, who, "period")
@@ -317,6 +317,16 @@ def fourier(
             f"{who}: period {label} times harmonics {order} must stay below 2**63 so the "
             "reduction is exact in Int64. Lower harmonics."
         )
+    if t is None:
+        # A `UInt64` clock past `2**63` has no `Int64` value, but its residue
+        # does: reduced modulo the period first (exact, the period being
+        # below `2**63`), it reads as every other clock does, and `t % p`
+        # below is the same residue again.
+        signed = (cs.by_name(clock) & cs.integer() - cs.by_dtype(pl.UInt64)).as_expr()
+        unsigned = (cs.by_name(clock) & cs.by_dtype(pl.UInt64)).as_expr() % pl.lit(
+            p, dtype=pl.UInt64
+        )
+        t = pl.max_horizontal(signed.cast(pl.Int64), unsigned.cast(pl.Int64), refused)
     # (t - t0) mod P, without forming t - t0, which may overflow Int64.
     base = ((t % p) - (t0 % p)) % p
     out: list[pl.Expr] = []

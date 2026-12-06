@@ -794,6 +794,55 @@ functions or window operators, outside the `Moves:` grammar.
   Python package's reader too); and a parameter given under an old name is
   refused naming the new one, as the command line and the Python package
   say it.
+- **A spec's names called `"inf"` come back as names** (PLAN 648): a
+  loaded bank's `specs` read the string `"inf"` as an infinity anywhere
+  under a parameter that takes numbers, so a `coef_prior` column or a
+  `forecast_spans` label called `"inf"` came back as `float("inf")`. It is
+  now read as a number only where the parameter's annotation takes one.
+- **`rheon.spec.to_json` refuses a str, bytes or a set** (PLAN 648): it
+  wrote `"ridge"` as the list of its characters and a set in no fixed
+  order. It takes a spec, or a list or tuple of them.
+- **`rheon.unnest` splits `se_coef_hc2` and `se_coef_cluster`** (PLAN 648)
+  into one column per coefficient, as it splits `se_coef_hc0`; they were
+  left as list columns.
+- **`rp.ops.fourier` reads a `UInt64` clock past `2**63`** (PLAN 648): it
+  is reduced modulo the period before its cast to `Int64`, which refused
+  it. Every clock it read before gives the same bits.
+- **`rp.sim.regimes` refuses a NaN or infinite `async_rates`** (PLAN 648)
+  by name, where NumPy's `lam value too large` was raised.
+- **`rheon.gram`'s ridge path at a ridge of 0 gives a singular system's NaN
+  without a `RuntimeWarning`** (PLAN 648); the values are unchanged.
+- **`rheon.gram.merge` pools Grams of weights below about `1e-162` or
+  above `1e154`** (PLAN 648): the gap between two parts' means and the
+  pooled Kish sizes are formed in scaled form there, where a weight's
+  square under- or overflowed and the merge raised `ZeroDivisionError`
+  or `OverflowError`. A part with weight on a target whose
+  `target_n_kish` is NaN makes that target's pooled count NaN; it read the
+  part as one of infinite Kish size (10201 rows from weights 1000 and 10).
+  Helpers move: `rheon.gram.merge`, only on
+  such inputs.
+- **The `closed_groups` file is replaced atomically** (PLAN 649): the
+  Python surfaces wrote a parquet, IPC or NDJSON sidecar straight to its
+  path, so a kill part way through left a torn file where the last run's
+  had been. It is written to a sibling temporary, synced and renamed over
+  the path, keeping the old file's permission bits, as every other file
+  the library writes. The bytes are the same.
+- **Two processes of the same pid in different PID namespaces no longer
+  share a temporary file** (PLAN 649): a state, checkpoint or output file
+  is written to `.name.tmp<pid>-<seq>` and renamed over the destination,
+  and a name already there was taken to be this process's own leftover,
+  removed and taken; across two containers on one volume, both pid 1, it
+  was another live writer's, and the commit, which reopened the temporary
+  by path, could publish that writer's half-written file. Each process's
+  names now carry a random token; the commit syncs and checks the file it
+  created through its own handle and refuses one replaced under it; and a
+  temporary a killed writer left is removed once unmodified for a week,
+  on the first save of its destination by a later process.
+- **The import-time CPU check's machine code starts with `endbr64`**
+  (PLAN 652): each of its four `cpuid` and `xgetbv` stubs is reached by an
+  indirect call, which a process under indirect branch tracking (CET's
+  IBT) allows only onto that landing pad. Every other CPU reads it as a
+  no-op.
 
 ### Tests and documents
 

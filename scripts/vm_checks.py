@@ -58,6 +58,7 @@ import sys
 import tempfile
 import tomllib
 from pathlib import Path
+from typing import Any
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -169,11 +170,22 @@ def _gh(*args: str) -> str:
 
 def earlier_run(name: str, repository: str) -> str | None:
     """The run that uploaded the newest unexpired artifact called ``name``,
-    or None."""
+    or None. Only a run of this repository's own code counts: a fork's
+    pull-request run uploads into the same list, from its own workflow, so
+    its wheel is never a base to compare against; an artifact that does not
+    say where its run came from is passed over too."""
     listing = json.loads(
         _gh("api", f"repos/{repository}/actions/artifacts?name={name}&per_page=100")
     )
-    live = [a for a in listing.get("artifacts", []) if a["name"] == name and not a["expired"]]
+
+    def own(a: dict[str, Any]) -> bool:
+        run = a.get("workflow_run") or {}
+        head = run.get("head_repository_id")
+        return head is not None and head == run.get("repository_id")
+
+    live = [
+        a for a in listing.get("artifacts", []) if a["name"] == name and not a["expired"] and own(a)
+    ]
     if not live:
         return None
     newest = max(live, key=lambda a: a["created_at"])

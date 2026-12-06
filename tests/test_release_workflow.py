@@ -1080,3 +1080,18 @@ def test_publishing_with_entries_left_under_unreleased_is_refused(copy):
     for promoted in (f"{head}## [Unreleased]\n\n{released}", f"{head}{released}"):
         log.write_text(promoted, encoding="utf-8")
         assert release_version.problems(copy, publish=True, tag_exists=lambda t: False) == []
+
+
+def test_no_run_script_interpolates_a_ref_name():
+    """A branch or tag name may hold `$`, backticks and parentheses, so no
+    `run:` script has `${{ github.ref }}` (or `head_ref`, `ref_name`)
+    pasted into its text; a step reads it from `env:` (review 2026-12-05,
+    IMP-29 (4))."""
+    pasted = re.compile(r"\$\{\{\s*github\.(ref|head_ref|ref_name)\s*\}\}")
+    found = []
+    for path in sorted(WORKFLOWS.glob("*.yml")):
+        for job in (yaml.safe_load(path.read_text(encoding="utf-8")).get("jobs") or {}).values():
+            for step in job.get("steps") or []:
+                if pasted.search(str(step.get("run", ""))):
+                    found.append((path.name, step.get("name")))
+    assert not found, found

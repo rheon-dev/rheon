@@ -363,6 +363,27 @@ def default_base() -> str:
     return res.stdout.strip()
 
 
+def pytest_steps(p: Plan, *, extended: bool, workers: str) -> list[tuple[list[str], set[int]]]:
+    """The pytest runs for `p`, each with the exit codes that pass. Past
+    `PARALLEL_FROM` files the tests run in `workers` processes, and the
+    `serial` ones, which measure their own process's memory, are left out
+    of that run and run afterwards in one process, as `gate.sh` runs them;
+    that run passes when it selects none (pytest's exit 5)."""
+    marks = (
+        "not soak and not oracle_grid"
+        if extended
+        else "not extended and not soak and not oracle_grid"
+    )
+    pytest = ["uv", "run", "pytest", "-q"]
+    if len(p.tests) <= PARALLEL_FROM:
+        return [([*pytest, "-m", marks, *p.pytest_args()], {0})]
+    parallel = ["-n", workers, "--dist", "worksteal"]
+    return [
+        ([*pytest, *parallel, "-m", f"{marks} and not serial", *p.pytest_args()], {0}),
+        ([*pytest, "-m", f"{marks} and serial", *p.pytest_args()], {0, 5}),
+    ]
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--base", help="the commit to diff against; default the merge-base with main")
@@ -409,13 +430,9 @@ def main() -> int:
         steps.append(
             ["uv", "run", "maturin", "develop", *PROFILE, "-m", "crates/rheon-py/Cargo.toml"]
         )
+    runs = [(step, {0}) for step in steps]
     if p.tests or p.guards:
-        marks = (
-            "not soak and not oracle_grid"
-            if args.extended
-            else "not extended and not soak and not oracle_grid"
-        )
-        many = []
+        workers = ""
         if len(p.tests) > PARALLEL_FROM:
             workers = subprocess.run(
                 [sys.executable, str(REPO / "scripts" / "workers.py")],
@@ -424,11 +441,10 @@ def main() -> int:
                 encoding="utf-8",
                 check=True,
             ).stdout.strip()
-            many = ["-n", workers, "--dist", "worksteal"]
-        steps.append(["uv", "run", "pytest", "-q", *many, "-m", marks, *p.pytest_args()])
-    for step in steps:
+        runs += pytest_steps(p, extended=args.extended, workers=workers)
+    for step, ok in runs:
         print("quick: $ " + " ".join(step), flush=True)
-        if subprocess.run(step, cwd=REPO, env=env, check=False).returncode:
+        if subprocess.run(step, cwd=REPO, env=env, check=False).returncode not in ok:
             print("quick: FAIL")
             return 1
     print("quick: PASS (the mapped tests only; the essentials gate runs on the merged wave)")

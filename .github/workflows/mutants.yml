@@ -383,6 +383,9 @@ jobs:
           mkdir -p "$TMPDIR"
           df -h / "$TMPDIR"; findmnt /tmp || true
           cargo mutants --list "${args[@]}" > listed.txt
+          code=$?
+          # A listing that failed would read as a shard dealt nothing.
+          if [ "$code" -ne 0 ]; then exit "$code"; fi
           # The most of that disk the run used, sampled every 30 s.
           disk_peak="$RUNNER_TEMP/disk-peak"
           ( while :; do df --output=used -B1M "$TMPDIR" | tail -1; sleep 30; done > "$disk_peak" ) &

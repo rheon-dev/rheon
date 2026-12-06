@@ -336,12 +336,12 @@ def _listing(*artifacts: dict) -> str:
     return json.dumps({"total_count": len(artifacts), "artifacts": list(artifacts)})
 
 
-def _artifact(name: str, run: int, created: str, expired: bool = False) -> dict:
+def _artifact(name: str, run: int, created: str, expired: bool = False, fork: bool = False) -> dict:
     return {
         "name": name,
         "expired": expired,
         "created_at": created,
-        "workflow_run": {"id": run},
+        "workflow_run": {"id": run, "repository_id": 7, "head_repository_id": 8 if fork else 7},
     }
 
 
@@ -361,6 +361,25 @@ def test_an_earlier_run_is_the_newest_unexpired_artifact_of_that_name(monkeypatc
     assert vm.earlier_run("wheel-aaaaaaaa-default", "o/r") == "2"
     assert "name=wheel-aaaaaaaa-default" in seen[0][1] and "repos/o/r/" in seen[0][1]
     assert vm.earlier_run("wheel-cccccccc-default", "o/r") is None
+
+
+def test_an_earlier_run_is_never_a_forks(monkeypatch):
+    """A fork's pull-request run uploads into the same artifact list, with
+    its own workflow: its wheel is not a base to compare against (review
+    2026-12-05, IMP-29 (5)). An artifact that does not say where its run
+    came from is passed over too."""
+    unsaid = _artifact("wheel-aaaaaaaa-default", 5, "2026-11-05T00:00:00Z")
+    del unsaid["workflow_run"]["head_repository_id"]
+    monkeypatch.setattr(
+        vm,
+        "_gh",
+        lambda *a: _listing(
+            _artifact("wheel-aaaaaaaa-default", 1, "2026-11-01T00:00:00Z"),
+            _artifact("wheel-aaaaaaaa-default", 4, "2026-11-04T00:00:00Z", fork=True),
+            unsaid,
+        ),
+    )
+    assert vm.earlier_run("wheel-aaaaaaaa-default", "o/r") == "1"
 
 
 def _fake_builds(monkeypatch, tmp_path, kept: dict):

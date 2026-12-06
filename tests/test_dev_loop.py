@@ -304,6 +304,29 @@ def test_quick_maps_a_changed_path_to_its_tests(path, crates, rebuild, must_run)
     assert not plan.unmapped
 
 
+@pytest.mark.parametrize("extended", [False, True])
+def test_quick_runs_the_serial_tests_alone_after_a_parallel_run(extended):
+    """As the gate does: a parallel run leaves the `serial` tests out, and
+    they run afterwards in one process, where an empty selection (pytest's
+    exit 5) passes (review 2026-12-05, IMP-26 (3): `--extended` ran the
+    memory tests under xdist beside other workers)."""
+    quick = _load("quick")
+    many = quick.plan(["tests/conftest.py"])
+    assert len(many.tests) > quick.PARALLEL_FROM
+    steps = quick.pytest_steps(many, extended=extended, workers="4")
+    (par, par_ok), (alone, alone_ok) = steps
+    assert "-n" in par and par[par.index("-m") + 1].endswith(" and not serial")
+    assert "-n" not in alone and alone[alone.index("-m") + 1].endswith(" and serial")
+    assert par[par.index("-m") + 1].removesuffix(" and not serial") == alone[
+        alone.index("-m") + 1
+    ].removesuffix(" and serial")
+    assert (par_ok, alone_ok) == ({0}, {0, 5})
+    few = quick.plan(["tests/test_holt.py"])
+    ((one, one_ok),) = quick.pytest_steps(few, extended=extended, workers="4")
+    assert "-n" not in one and "serial" not in one[one.index("-m") + 1]
+    assert one_ok == {0}
+
+
 def test_quick_runs_everything_for_a_helper_every_test_runs_under():
     quick = _load("quick")
     every = set(quick._test_files())

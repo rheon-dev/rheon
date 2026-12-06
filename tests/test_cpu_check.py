@@ -312,6 +312,19 @@ def test_the_releases_features_are_all_features_the_check_can_read():
     assert len(set(names)) == len(names)
 
 
+@pytest.mark.parametrize(
+    "stub", ["_POSIX_CODE", "_WINDOWS_CODE", "_POSIX_XGETBV_CODE", "_WINDOWS_XGETBV_CODE"]
+)
+def test_each_stub_starts_at_a_landing_pad(stub):
+    """Each machine-code stub is reached by an indirect call, so under
+    indirect branch tracking (CET's IBT) it must start with ``endbr64``,
+    which every CPU without it reads as a no-op (review 2026-12-05,
+    IMP-14)."""
+    code = getattr(_cpu_check, stub)
+    assert code[:4] == bytes([0xF3, 0x0F, 0x1E, 0xFA]), code[:4].hex()
+    assert code[-1] == 0xC3
+
+
 def test_the_cpu_is_never_read_off_x86(monkeypatch):
     monkeypatch.setattr(platform, "machine", lambda: "arm64")
     assert _cpu_check.read_cpu_features() is None
@@ -448,10 +461,11 @@ def test_xcr0_with_xmm_and_ymm_enables_cpuid_ymm_features(monkeypatch, xcr0):
 
 def test_xgetbv_machine_code_bytes_match_abis():
     """Verify the exact assembled System V AMD64 and Windows x64 ``xgetbv`` stubs."""
+    # Each after the endbr64 landing pad (f3 0f 1e fa).
     # System V: mov %edi, %ecx (89 f9); xgetbv (0f 01 d0); ret (c3)
-    assert _cpu_check._POSIX_XGETBV_CODE == b"\x89\xf9\x0f\x01\xd0\xc3"
+    assert _cpu_check._POSIX_XGETBV_CODE == b"\xf3\x0f\x1e\xfa\x89\xf9\x0f\x01\xd0\xc3"
     # Windows x64: xcr is already in %ecx; xgetbv (0f 01 d0); ret (c3)
-    assert _cpu_check._WINDOWS_XGETBV_CODE == b"\x0f\x01\xd0\xc3"
+    assert _cpu_check._WINDOWS_XGETBV_CODE == b"\xf3\x0f\x1e\xfa\x0f\x01\xd0\xc3"
 
 
 class _FakeKernel32:

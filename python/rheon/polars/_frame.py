@@ -35,13 +35,17 @@ or the frame as the first argument, visibly typed.
 
 from __future__ import annotations
 
+import contextlib
 import itertools
 import json
 import numbers
 import operator
 import os
 import re
+import secrets
+import stat
 import threading
+import time
 import warnings
 from collections.abc import Callable, Iterable, Iterator
 from typing import TYPE_CHECKING, Any, Literal, overload
@@ -260,9 +264,55 @@ def _write_closed(path: str, frames: list[pl.DataFrame], schema: pl.DataFrame) -
     df = pl.concat(frames) if frames else schema
     fmt = _native.format_of_path(path)
     if fmt == "csv":
+        # The native writer replaces the file atomically already.
         _native.write_frame(df, path)
     else:
-        getattr(df, _WRITE[fmt])(path)
+        _replace_atomically(path, lambda tmp: getattr(df, _WRITE[fmt])(tmp))
+
+
+def _replace_atomically(path: str, write: Callable[[str], object]) -> None:
+    """``write`` to a temporary sibling of ``path``, synced and renamed over
+    it, so a reader sees the old file or the new one and never part of
+    either; the native writers' rule. Written straight to ``path``, a kill
+    part way through left a torn file where the last run's had been.
+
+    The temporary is named by pid and a random token, since a pid alone
+    names no single process across PID namespaces (two containers on one
+    volume). It takes the destination's permission bits, as the native
+    writers' does. On Windows a rename refused while another process holds
+    the destination for a moment (a scanner, an indexer) is tried again over
+    about a second."""
+    folder, name = os.path.split(os.path.abspath(path))
+    tmp = os.path.join(folder, f".{name}.tmp{os.getpid()}-{secrets.token_hex(8)}")
+    done = False
+    try:
+        write(tmp)
+        with open(tmp, "rb+") as f:
+            os.fsync(f.fileno())
+        with contextlib.suppress(FileNotFoundError):
+            os.chmod(tmp, stat.S_IMODE(os.stat(path).st_mode))
+        _rename_over(tmp, path)
+        done = True
+    finally:
+        if not done:
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(tmp)
+
+
+def _rename_over(tmp: str, path: str) -> None:
+    """``os.replace(tmp, path)``; on Windows tried again while another
+    process holds ``path`` for a moment, six times over about 0.8 s, before
+    the last try's error is the caller's."""
+    if os.name == "nt":
+        pause = 0.012
+        for _ in range(6):
+            try:
+                os.replace(tmp, path)
+                return
+            except PermissionError:
+                time.sleep(pause)
+                pause *= 2
+    os.replace(tmp, path)
 
 
 def _explain_kwargs(specs: Iterable[dict[str, Any]]) -> dict[str, Any]:
@@ -858,7 +908,6 @@ _ORDER_FREE_ANY = frozenset(
         "targets",
         "features",
         "feature_sets",
-        "max_state_bytes",
         "min_weight",
         # The readiness gates withhold output and change no number a fit
         # produces, and the per-row field is read from the state; order-free
@@ -1253,7 +1302,15 @@ def _specs_of(specs: Specs | ModelBank | State, what: str) -> list[dict[str, Any
 
 #: The fields laid out like ``coef``, one value per coefficient, longest
 #: prefix first.
-_BESIDE_COEF = ("support_coef", "se_coef_hc0", "se_coef_hac", "se_coef", "dfbetas")
+_BESIDE_COEF = (
+    "support_coef",
+    "se_coef_hc0",
+    "se_coef_hc2",
+    "se_coef_hac",
+    "se_coef_cluster",
+    "se_coef",
+    "dfbetas",
+)
 
 
 def _unnest_exprs(
@@ -1324,7 +1381,8 @@ def _unnest_exprs(
             # coefficient (docs/WARMUP-AND-CONVERGENCE.md §2.2, docs/PLAN.md
             # tasks 116 and 221 (c)) -- so they unnest the same way,
             # `support_coef_<t>_<term>`, `se_coef_<t>_<term>` and
-            # `se_coef_hc0_<t>_<term>`. The longer prefixes are tried first.
+            # `se_coef_hc0_<t>_<term>` (and `hc2`, `hac`, `cluster`). The
+            # longer prefixes are tried first.
             beside = next((b for b in _BESIDE_COEF if field.startswith(b)), "")
             base = "coef" + field.removeprefix(beside) if beside else field
             if base not in lists:
@@ -1806,8 +1864,9 @@ class LazyFrameRheonNamespace:
         - ``support_coef``, the share of each coefficient the data
           determined, the same way, as ``support_coef_{target}_{term}...``;
         - ``se_coef`` as ``se_coef_{target}_{term}...``, and the robust
-          ``se_coef_hc0`` and ``se_coef_hac`` as
-          ``se_coef_hc0_{target}_{term}...``.
+          ``se_coef_hc0``, ``se_coef_hc2``, ``se_coef_hac`` and
+          ``se_coef_cluster`` as ``se_coef_hc0_{target}_{term}...`` and so
+          on.
 
         .. rubric:: Raises
 

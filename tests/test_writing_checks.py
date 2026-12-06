@@ -88,6 +88,27 @@ def test_a_module_constant_is_read_as_its_text():
     assert wc.message_findings(msg) == []
 
 
+def test_both_branches_of_a_conditional_message_are_read():
+    """A message chosen by ``a if cond else b`` is each branch's message,
+    both judged (review 2026-12-05, IMP-29 (3): the ``else`` branch was
+    neither read nor counted as unread), and so is each reading of one
+    joined to more text."""
+    src = (
+        "def f(ok, who):\n"
+        '    raise ValueError("good message." if ok else "see docs/PLAN.md task 12")\n'
+        "def g(ok, who):\n"
+        '    raise ValueError(f"{who}: " + ("one." if ok else "two."))\n'
+    )
+    msgs, unread = wc.python_messages(src, "p.py")
+    assert not unread
+    assert [m.plain() for m in msgs] == [
+        "good message.",
+        "see docs/PLAN.md task 12",
+        "{}: one.",
+        "{}: two.",
+    ], [m.plain() for m in msgs]
+
+
 def test_a_message_a_static_reading_cannot_see_is_counted_not_judged():
     src = "def f(e):\n    raise ValueError(e)\ndef g():\n    raise make_error()\n"
     msgs, unread = wc.python_messages(src, "p.py")

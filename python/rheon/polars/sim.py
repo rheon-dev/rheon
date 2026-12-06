@@ -553,11 +553,12 @@ def regimes(
                 f"{m}, but its shape is {rates.shape}. Give {m} rates."
             )
             raise ValueError(msg)
-        if (rates <= 0).any():
-            bad = int(np.argmax(rates <= 0))
+        refused = ~np.isfinite(rates) | (rates <= 0)
+        if refused.any():
+            bad = int(np.argmax(refused))
             msg = (
-                f"rp.sim.regimes: each rate of async_rates must be above 0, but series {bad}'s "
-                f"is {rates[bad]}. Give positive rates."
+                f"rp.sim.regimes: each rate of async_rates must be a finite number above 0, but "
+                f"series {bad}'s is {rates[bad]}. Give positive finite rates."
             )
             raise ValueError(msg)
         reports = rng.poisson(rates, size=(n, m))
