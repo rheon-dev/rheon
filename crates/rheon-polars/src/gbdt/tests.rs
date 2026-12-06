@@ -155,6 +155,81 @@ fn a_source_s_error_reaches_the_build() {
     assert_eq!(e.to_string(), "the source broke");
 }
 
+/// A source whose pass, once its reader stops wanting frames, takes a while
+/// to wind down (a file closed, a Python iterator finished), and says when
+/// it has.
+struct Slow(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+impl Frames for Slow {
+    fn pass(&mut self, out: &mut dyn FnMut(Frame) -> bool) -> Result<(), GbdtError> {
+        for b in 0..100 {
+            if !out(Frame::Df(frame(b * 10..(b + 1) * 10))) {
+                break;
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Ok(())
+    }
+}
+
+/// No pass outlives its reader, or the pass after it (review 2026-12-05,
+/// IMP-13): a pass abandoned part way has wound down by the time the next
+/// begins, and by the time the reader is dropped. Its thread was detached,
+/// so the drop returned while the pass still ran.
+#[test]
+fn a_reader_s_pass_has_ended_when_the_next_begins_and_when_it_is_dropped() {
+    use std::sync::atomic::Ordering;
+    let ended = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let mut r = Reader::new(Box::new(Slow(std::sync::Arc::clone(&ended))), 1);
+    assert!(r.next().unwrap().is_some());
+    r.restart();
+    assert!(r.next().unwrap().is_some());
+    assert_eq!(
+        ended.load(Ordering::SeqCst),
+        1,
+        "the first pass, before the second"
+    );
+    drop(r);
+    assert_eq!(
+        ended.load(Ordering::SeqCst),
+        2,
+        "the second, before the drop returned"
+    );
+}
+
+/// LightGBM counts initial scores in a 32-bit integer, rows times classes:
+/// a count past it is refused by name, on both sides of the limit
+/// (review 2026-12-05, IMP-13). It was cast, and wrapped.
+#[test]
+fn the_initial_scores_are_counted_in_lightgbm_s_integer_or_refused() {
+    let max = std::ffi::c_int::MAX as usize;
+    assert_eq!(
+        super::lgb::init_score_len(max, 1).unwrap(),
+        std::ffi::c_int::MAX
+    );
+    assert_eq!(
+        super::lgb::init_score_len(max / 3, 3).unwrap() as usize,
+        max / 3 * 3
+    );
+    let e = super::lgb::init_score_len(max / 3 + 1, 3)
+        .err()
+        .unwrap()
+        .to_string();
+    assert!(
+        e.contains(&format!("{} rows x 3 classes", max / 3 + 1)),
+        "{e}"
+    );
+    assert!(
+        e.contains(&format!("from {} rows or fewer", max / 3)),
+        "{e}"
+    );
+    assert!(super::lgb::init_score_len(max + 1, 1).is_err());
+    assert!(
+        super::lgb::init_score_len(usize::MAX, 2).is_err(),
+        "the product overflows"
+    );
+}
+
 #[test]
 fn a_plan_is_read_on_the_streaming_engine_once_per_pass() {
     let plan = frame(0..10_000).lazy();
@@ -849,6 +924,42 @@ mod ipc {
             assert_eq!(codes[0], 2.0, "{name}");
             assert!(codes[1].is_nan(), "{name}: a null key is a null code");
             assert_eq!(&codes[2..], &[0.0, 1.0], "{name}");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A null among a dictionary's values is a null wherever a key points
+    /// at it, as Arrow defines the column's value. Read past the values'
+    /// validity it was the text "", which the Enum here does not hold, so
+    /// the file was refused for holding "" (review 2026-12-05, IMP-22).
+    /// Both routes: a dictionary that is the categories in order up to the
+    /// null, and one whose values are each looked up.
+    #[test]
+    fn a_null_dictionary_value_reads_as_null() {
+        let dir = temp_dir("null-value");
+        let y = || PrimitiveArray::<f64>::from_vec(vec![1.0, 2.0, 3.0, 4.0, 5.0]).boxed();
+        let lay = cat_layout(Kind::Category { levels: 3 });
+        let keys = vec![Some(0u8), Some(1), Some(2), None, Some(1)];
+        for (name, values, want) in [
+            (
+                "prefix",
+                Utf8Array::<i32>::from([Some("a"), Some("b"), None]).boxed(),
+                [Some(0.0f32), Some(1.0), None, None, Some(1.0)],
+            ),
+            (
+                "looked-up",
+                Utf8ViewArray::from_slice([Some("c"), None, Some("a")]).boxed(),
+                [Some(2.0f32), None, Some(0.0), None, None],
+            ),
+        ] {
+            let path = dir.join(format!("{name}.arrow"));
+            write_batches(&path, dict::<u8>(keys.clone(), values), y(), false);
+            let frames = read_cat(&path, Kind::Category { levels: 3 }).unwrap();
+            let segs = segments_of(frames.into_iter().next().unwrap(), &lay).unwrap();
+            let codes: Vec<Option<f32>> = (0..5)
+                .map(|i| Some(segs[0].num(0).f32_at(i)).filter(|v| !v.is_nan()))
+                .collect();
+            assert_eq!(codes, want, "{name}");
         }
         std::fs::remove_dir_all(&dir).unwrap();
     }

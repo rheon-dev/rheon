@@ -293,11 +293,33 @@ impl Shape {
     }
 
     /// The lower tail's expected shortfall `E[Z | Z ≤ z_α]`.
+    ///
+    /// Left of the kink it is `((1−λ)² P(x_α/(1−λ))/α − a)/b`, and `P` is
+    /// the t's density at `τ` times a factor. At a level so near 0 that
+    /// the density there is not a normal double (below about `1e-200`
+    /// beside a heavy tail), it lost its digits or was 0, and the shortfall
+    /// read `−a/b`, above its own quantile: there the density over `α` is
+    /// taken whole, `exp(ln t_ν(τ) − ln α)`, which is of the size of `|τ|`.
+    /// A quantile past the doubles has a shortfall below it, `−∞`. The
+    /// plain path keeps its order of operations, so it moves no bit.
     pub(crate) fn lower_es(&self, alpha: f64) -> f64 {
-        let x = self.b * self.ppf(alpha) + self.a;
+        let z = self.ppf(alpha);
+        if z == f64::NEG_INFINITY {
+            return z;
+        }
+        let x = self.b * z + self.a;
         let (lo, hi) = (1.0 - self.lam, 1.0 + self.lam);
         let below = if x < 0.0 {
-            lo * lo * self.g_partial(x / lo)
+            // `g_partial(x/(1−λ))`, its density read once.
+            let (eta, tau) = (self.eta, x / lo / self.kappa);
+            let ln_f = student_t::log_density(tau, eta);
+            let f = libm::exp(ln_f);
+            let factor = -self.kappa * (1.0 + eta * tau * tau) / (1.0 - eta);
+            if f < f64::MIN_POSITIVE {
+                let ratio = libm::exp(ln_f - libm::log(alpha));
+                return (lo * lo * (factor * ratio) - self.a) / self.b;
+            }
+            lo * lo * (factor * f)
         } else {
             self.a + hi * hi * self.g_partial(-x / hi)
         };

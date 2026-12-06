@@ -25,6 +25,7 @@ use std::path::PathBuf;
 use polars_arrow::array::{
     Array, BooleanArray, DictionaryArray, DictionaryKey, PrimitiveArray, Utf8Array, Utf8ViewArray,
 };
+use polars_arrow::bitmap::Bitmap;
 use polars_arrow::datatypes::{ArrowDataType, IntegerType};
 use polars_arrow::io::ipc::read::{FileReader, read_file_metadata};
 
@@ -229,15 +230,28 @@ fn dict<K: DictionaryKey>(
         .as_any()
         .downcast_ref::<DictionaryArray<K>>()
         .expect("a dictionary array of its key type");
-    let values: Vec<String> =
+    // A null among the dictionary's values is a null wherever a key points
+    // at it, as Arrow defines a dictionary's value: read past its validity,
+    // it was the text "" (review 2026-12-05, IMP-22). Polars writes none, but
+    // another writer may.
+    let values: Vec<Option<String>> =
         dictionary_strings(d.values().as_ref()).ok_or_else(|| not_read(name, a.dtype()))?;
-    if values.len() <= cats.len() && values.iter().zip(cats).all(|(v, c)| v == c) {
+    if values.len() <= cats.len()
+        && values
+            .iter()
+            .zip(cats)
+            .all(|(v, c)| v.as_deref() == Some(c.as_str()))
+    {
         return Ok(d.keys().clone().boxed());
     }
-    let mut lookup = Vec::with_capacity(values.len());
+    let mut lookup: Vec<Option<u32>> = Vec::with_capacity(values.len());
     for v in &values {
+        let Some(v) = v else {
+            lookup.push(None);
+            continue;
+        };
         match codes.get(v) {
-            Some(&c) => lookup.push(c),
+            Some(&c) => lookup.push(Some(c)),
             None => {
                 return Err(GbdtError::msg(format!(
                     "rheon.polars._gbdt: column `{name}` holds {v:?}, which is not one of its Enum's \
@@ -248,33 +262,45 @@ fn dict<K: DictionaryKey>(
         }
     }
     let keys = d.keys();
+    let at = |k: K| -> Option<Option<u32>> {
+        let at: Option<usize> = k.try_into().ok();
+        at.and_then(|at| lookup.get(at)).copied()
+    };
     let mapped: Vec<u32> = keys
         .values()
         .iter()
         .zip(0..)
-        .map(|(&k, i)| {
-            let at: Option<usize> = k.try_into().ok();
-            match at.and_then(|at| lookup.get(at)) {
-                Some(&c) if keys.is_valid(i) => c,
-                _ => 0,
-            }
+        .map(|(&k, i)| match at(k) {
+            Some(Some(c)) if keys.is_valid(i) => c,
+            _ => 0,
         })
         .collect();
+    let validity = if lookup.iter().any(Option::is_none) {
+        let valid = keys
+            .values()
+            .iter()
+            .zip(0..)
+            .map(|(&k, i)| keys.is_valid(i) && at(k) != Some(None));
+        Some(Bitmap::from_iter(valid))
+    } else {
+        keys.validity().cloned()
+    };
     Ok(PrimitiveArray::from_vec(mapped)
-        .with_validity(keys.validity().cloned())
+        .with_validity(validity)
         .boxed())
 }
 
-fn dictionary_strings(values: &dyn Array) -> Option<Vec<String>> {
+/// A dictionary's values as text, a null value as `None`.
+fn dictionary_strings(values: &dyn Array) -> Option<Vec<Option<String>>> {
     let any = values.as_any();
     if let Some(v) = any.downcast_ref::<Utf8ViewArray>() {
-        return Some(v.values_iter().map(String::from).collect());
+        return Some(v.iter().map(|s| s.map(String::from)).collect());
     }
     if let Some(v) = any.downcast_ref::<Utf8Array<i32>>() {
-        return Some(v.values_iter().map(String::from).collect());
+        return Some(v.iter().map(|s| s.map(String::from)).collect());
     }
     if let Some(v) = any.downcast_ref::<Utf8Array<i64>>() {
-        return Some(v.values_iter().map(String::from).collect());
+        return Some(v.iter().map(|s| s.map(String::from)).collect());
     }
     None
 }

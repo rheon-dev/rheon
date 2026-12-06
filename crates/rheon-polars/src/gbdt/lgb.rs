@@ -223,6 +223,9 @@ impl Meta {
             )?;
             let k = self.width.map_or(1, |w| w.0);
             if self.scores.is_empty() {
+                // Checked before the scores are sized: past LightGBM's
+                // count, the buffer alone is 16 GiB.
+                init_score_len(self.rows, k)?;
                 self.scores = vec![0.0; self.rows * k];
             }
             class_major(&self.buf, k, self.rows, row as usize, &mut self.scores);
@@ -257,7 +260,7 @@ impl Meta {
                     ds,
                     f.as_ptr(),
                     self.scores.as_ptr().cast(),
-                    self.scores.len() as c_int,
+                    init_score_len(self.rows, self.scores.len() / self.rows.max(1))?,
                     DTYPE_FLOAT64,
                 )
             };
@@ -317,6 +320,24 @@ fn rows_i32(n: u64) -> Result<i32, GbdtError> {
             i32::MAX
         ))
     })
+}
+
+/// The count of initial scores, `rows` x `classes`, as LightGBM's C API
+/// takes it: a 32-bit integer, which `rows` alone fitting does not make
+/// the product fit. Past it the count wrapped, and LightGBM read a length
+/// that was not the buffer's (review 2026-12-05, IMP-13).
+pub(crate) fn init_score_len(rows: usize, classes: usize) -> Result<c_int, GbdtError> {
+    rows.checked_mul(classes)
+        .and_then(|n| c_int::try_from(n).ok())
+        .ok_or_else(|| {
+            GbdtError::msg(format!(
+                "{LGB}: the init_score has {rows} rows x {classes} classes of initial scores, but \
+                 LightGBM's C API counts them in a 32-bit integer, so a dataset holds {} at most. \
+                 Build the dataset from {} rows or fewer, such as from a slice of the source.",
+                c_int::MAX,
+                c_int::MAX as usize / classes.max(1)
+            ))
+        })
 }
 
 fn wrong_rows(expected: u64, got: u64) -> GbdtError {

@@ -14,6 +14,7 @@ use std::num::NonZeroUsize;
 use std::panic::AssertUnwindSafe;
 use std::sync::mpsc::{Receiver, sync_channel};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use polars::prelude::*;
@@ -107,9 +108,19 @@ enum Msg {
 /// and keeps up to `depth` frames waiting. A new pass begins at the first
 /// [`Reader::next`] after [`Reader::restart`]; a pass abandoned part way is
 /// stopped at its next frame, when the thread finds the channel closed.
+///
+/// The thread is joined before the next pass starts and when the reader is
+/// dropped, so no pass outlives the build that began it: one detached kept
+/// a file of the source open, or a Python source's iterator running, for a
+/// frame past the call's return (review 2026-12-05, IMP-13). A pass's last
+/// frame may need the GIL (a Python iterator source), so a reader is dropped
+/// only where the GIL is released: every build runs, and drops its reader,
+/// inside `py.detach`.
 pub(crate) struct Reader {
     frames: Arc<Mutex<Box<dyn Frames>>>,
     rx: Option<Receiver<Msg>>,
+    /// The thread of the pass begun last, until it is joined.
+    thread: Option<JoinHandle<()>>,
     ended: bool,
     depth: usize,
     /// Passes begun.
@@ -123,6 +134,7 @@ impl Reader {
         Self {
             frames: Arc::new(Mutex::new(frames)),
             rx: None,
+            thread: None,
             ended: false,
             depth: depth.max(1),
             passes: 0,
@@ -136,10 +148,22 @@ impl Reader {
         self.ended = false;
     }
 
-    fn start(&mut self) {
+    /// Close the channel, so a pass part way stops at its next frame, and
+    /// wait for its thread.
+    fn stop(&mut self) {
+        self.rx = None;
+        if let Some(thread) = self.thread.take() {
+            // A panic in the pass was caught and sent as its failure, so
+            // the join has nothing more to say.
+            let _ = thread.join();
+        }
+    }
+
+    fn start(&mut self) -> Result<(), GbdtError> {
+        self.stop();
         let (tx, rx) = sync_channel(self.depth);
         let frames = Arc::clone(&self.frames);
-        std::thread::Builder::new()
+        let thread = std::thread::Builder::new()
             .name("gbdt-reader".into())
             .spawn(move || {
                 // One pass at a time: a new pass waits for the last to stop.
@@ -173,9 +197,17 @@ impl Reader {
                 };
                 let _ = tx.send(end);
             })
-            .expect("spawning the reader thread");
+            .map_err(|e| {
+                GbdtError::msg(format!(
+                    "rheon.polars._gbdt: the thread that reads the source ahead of the library \
+                     could not be started ({e}). The system is short of threads or memory: \
+                     free some, or build with fewer threads, and try again."
+                ))
+            })?;
+        self.thread = Some(thread);
         self.rx = Some(rx);
         self.passes += 1;
+        Ok(())
     }
 
     /// The pass's next frame, or `None` at its end.
@@ -184,7 +216,7 @@ impl Reader {
             return Ok(None);
         }
         if self.rx.is_none() {
-            self.start();
+            self.start()?;
         }
         let t = Instant::now();
         let msg = self.rx.as_ref().expect("started").recv();
@@ -205,6 +237,12 @@ impl Reader {
                  https://github.com/rheon-dev/rheon/issues with this message.",
             )),
         }
+    }
+}
+
+impl Drop for Reader {
+    fn drop(&mut self) {
+        self.stop();
     }
 }
 

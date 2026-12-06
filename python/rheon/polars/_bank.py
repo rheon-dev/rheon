@@ -733,13 +733,18 @@ class ModelBank:
 
         .. rubric:: Notes
 
-        The comparison is exact. A temporal clock is compared in the integer
-        nanoseconds the bank keeps, whatever its unit or time zone, and an
-        integer clock in integers. Since a row of positive weight at its
-        group's last clock counts as learned, a stream that repeats a clock
-        value and was saved between two rows with that value loses the later
-        ones. A kept row goes to every spec, so a spec that has learned it
-        already, at its last clock, learns it again.
+        A temporal clock is compared at the instant each value stands for,
+        whatever its unit or time zone, against the integer nanoseconds the
+        bank keeps, and an integer clock in integers. A frame in a coarser
+        unit than the bank's, such as microseconds against a bank that
+        learned in nanoseconds, has no value at a last clock that falls
+        between two of its steps: its row a step below is before it, and is
+        dropped, and only a last clock on a whole step of the frame's unit
+        has rows at it. A float clock is compared as the doubles are. Since a
+        row of positive weight at its group's last clock counts as learned, a
+        stream that repeats a clock value and was saved between two rows with
+        that value loses the later ones. A kept row goes to every spec, so a
+        spec that has learned it already, at its last clock, learns it again.
         """
         if not isinstance(frame, (pl.DataFrame, pl.LazyFrame)):
             msg = (
@@ -4699,6 +4704,13 @@ def _unlearned(
         raise WrongTypeError(msg)
     temporal = not dtype.is_numeric()
     lasts: dict[str | None, float | int] = {}
+    # A frame coarser than the bank's nanoseconds has no value at a last
+    # clock between two of its steps: `v * per < last` is `v < ceil(last /
+    # per)`, so a row there is before it, and `v * per == last` only where
+    # `per` divides `last`. Read at the floor alone, the row a step below
+    # was taken as tied: kept beside a spec that had not seen it, and then
+    # refused for stepping back (review 2026-12-05, IMP-23).
+    ceilings: dict[str | None, float | int] = {}
     whole = True
     for key, number, nanos, integer in groups:
         if number is None and nanos is None and integer is None:
@@ -4713,6 +4725,7 @@ def _unlearned(
         seen: float | int
         if nanos is not None:
             seen = nanos // per
+            ceilings[key] = -(-nanos // per)
         elif integer is not None:
             seen = integer
         else:
@@ -4730,31 +4743,39 @@ def _unlearned(
     elif not temporal:
         lasts = {k: float(v) for k, v in lasts.items()}
     kind: type[pl.DataType] = pl.Int64 if temporal or integer_clock else pl.Float64
-    last: pl.Expr
-    if group is None:
-        last = pl.lit(lasts.get(""), dtype=kind)
-    else:
-        named = {k: v for k, v in lasts.items() if k is not None}
-        keys = pl.col(group)
+    keys = pl.col(group) if group is not None else pl.lit(None)
+    if group is not None:
         keyed = schema[group]
         if isinstance(keyed, pl.Datetime) and keyed.time_zone is not None:
             # The bank keys a zoned Datetime by its instant, the UTC wall
             # time without the zone; cast to text, the zone's own wall time
             # and offset matched no key (review 2026-10-05, PA4b).
             keys = keys.cast(pl.Datetime(keyed.time_unit))
-        last = (
+
+    def placed(values: dict[str | None, float | int]) -> pl.Expr:
+        """Each row's group's value in ``values``, null for a group not in it."""
+        if group is None:
+            return pl.lit(values.get(""), dtype=kind)
+        named = {k: v for k, v in values.items() if k is not None}
+        at = (
             keys.cast(pl.String).replace_strict(
                 list(named), list(named.values()), default=None, return_dtype=kind
             )
             if named
             else pl.lit(None, dtype=kind)
         )
-        if None in lasts:
-            last = (
+        if None in values:
+            at = (
                 pl.when(pl.col(group).is_null())
-                .then(pl.lit(lasts[None], dtype=kind))
-                .otherwise(last)
+                .then(pl.lit(values[None], dtype=kind))
+                .otherwise(at)
             )
+        return at
+
+    last = placed(lasts)
+    # The least value of the frame's unit at or after the last clock: the
+    # last clock itself in the bank's own unit.
+    ceiling = placed(ceilings) if temporal else last
     closed = pl.lit(False)
     top, integer = mark if mark is not None else (None, False)
     if group is not None and top is not None:
@@ -4772,7 +4793,7 @@ def _unlearned(
     # `-inf` was dropped in silence (review 2026-11-23, BANK-2).
     unplaced = value.is_null() | (~value.is_finite() if kind is pl.Float64 else pl.lit(False))
     new = ~closed & (unplaced | last.is_null() | (value > last))
-    before = closed | (~new & (value < last))
+    before = closed | (~new & (value < ceiling))
     at_last = ~new & ~before
     zero = pl.lit(False)
     if weight is not None and weight in schema:

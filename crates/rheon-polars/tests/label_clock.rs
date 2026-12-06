@@ -1285,3 +1285,90 @@ fn a_shared_delay_does_not_shrink_the_weight_reported() {
     let late: f64 = kept.iter().sum::<f64>() / kept.len() as f64;
     assert!(late > 3.0 && late / 8.0 < 3.0, "{late}");
 }
+
+/// `learned_clock` is the clock of the newest row the models have learned
+/// (review 2026-12-05, THY-07 (3)): a late label's row older than one
+/// already learned leaves it there. Row 1's label (19) overtakes row 0's
+/// (20), so at row 2 (clock 20) row 1 is learned and then row 0: the field
+/// read row 0's clock, 0, after row 1's 18. At row 3, row 2's clock, 20,
+/// is newer and takes its place.
+#[test]
+fn learned_clock_is_the_newest_row_learned_when_a_label_is_overtaken() {
+    let df = df!("t" => [0i64, 18, 20, 25], "x0" => [1.0, 2.0, 3.0, 4.0],
+                 "x1" => [0.5, 0.1, 0.3, 0.2], "y" => [1.0, 2.0, 3.0, 4.0],
+                 "w" => [1.0, 1.0, 1.0, 1.0], "avail" => [20i64, 19, 21, 26])
+    .unwrap();
+    let out = run(
+        &varied_spec(r#""half_life": 30.0, "label_clock": "avail", "emit_clocks": true"#),
+        &df,
+        0,
+    );
+    let learned: Vec<Option<i64>> = out
+        .column("m")
+        .unwrap()
+        .struct_()
+        .unwrap()
+        .field_by_name("learned_clock")
+        .unwrap()
+        .i64()
+        .unwrap()
+        .iter()
+        .collect();
+    assert_eq!(learned, [None, None, Some(18), Some(20)]);
+    // Under an embargo every row is released in arrival order, so the field
+    // is the last released row's, as it was.
+    let fixed = run(
+        &varied_spec(r#""half_life": 30.0, "embargo": 2, "emit_clocks": true"#),
+        &df,
+        0,
+    );
+    let learned: Vec<Option<i64>> = fixed
+        .column("m")
+        .unwrap()
+        .struct_()
+        .unwrap()
+        .field_by_name("learned_clock")
+        .unwrap()
+        .i64()
+        .unwrap()
+        .iter()
+        .collect();
+    assert_eq!(learned, [None, Some(0), Some(18), Some(20)]);
+}
+
+/// A diagnostic with a memory of its own weighs a late label's row at its
+/// own decay over the row's age, not at the model's (review 2026-12-05,
+/// THY-07 (2)): the feature health reads the features and the weights
+/// alone, so on the same rows it is the same, to the bit, whatever the
+/// model's half-life. It took the row at the model's discount, so a model
+/// that forgets nothing gave an overtaken row its full weight in a health
+/// of half-life 5, and one of half-life 3 next to nothing.
+#[test]
+fn a_diagnostic_s_own_memory_discounts_a_late_row_at_its_own_decay() {
+    let df = frame(400, 13, None, &varied);
+    let health = |half_life: &str| {
+        run(
+            &varied_spec(&format!(
+                r#""half_life": {half_life}, "label_clock": "avail", "max_error_inflation": "inf",
+                   "emit_feature_health": true, "feature_health_half_life": 5.0"#
+            )),
+            &df,
+            0,
+        )
+    };
+    let (forever, short) = (health(r#""inf""#), health("3.0"));
+    for name in [
+        "spread_ratio_x0",
+        "mean_shift_x0",
+        "spread_ratio_x1",
+        "mean_shift_x1",
+    ] {
+        let (a, b) = (field_bits(&forever, name), field_bits(&short, name));
+        assert!(
+            a.iter().flatten().count() > 300,
+            "{name}: read on most rows"
+        );
+        let bad: Vec<usize> = (0..a.len()).filter(|&i| a[i] != b[i]).collect();
+        assert!(bad.is_empty(), "{name}: rows {bad:?}");
+    }
+}

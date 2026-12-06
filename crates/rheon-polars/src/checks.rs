@@ -293,8 +293,14 @@ pub struct RowView<'a> {
     pub gram_h: Option<&'a [f64]>,
     pub gram_g_inv_x: Option<&'a [f64]>,
     pub gram_diag: Option<&'a [f64]>,
-    /// Row weight (`0.0` on weightless rows) and scoring clock step.
+    /// The row's own weight (`0.0` on weightless rows) and scoring clock
+    /// step.
     pub w: f64,
+    /// How much older than the newest row learned this row is, `0` for a
+    /// row that is not: a late label's row, which each accumulator weighs at
+    /// its own memory's decay over that age ([`Self::weight_at`]), as the
+    /// model weighs it at its own (review 2026-12-05, THY-07 (2)).
+    pub age: f64,
     pub score_d: f64,
     /// The targets and the features.
     pub ys: &'a [Option<f64>],
@@ -304,6 +310,27 @@ pub struct RowView<'a> {
 }
 
 impl RowView<'_> {
+    /// The row's weight in a memory decaying at `decay`: its own, discounted
+    /// by its age.
+    pub fn weight_at(&self, decay: Decay) -> f64 {
+        if self.age > 0.0 {
+            self.w * decay.factor(self.age)
+        } else {
+            self.w
+        }
+    }
+
+    /// [`Self::weight_at`] in a memory and the one four times as long beside
+    /// it, which `slow_factor` decays.
+    fn weights_at(&self, decay: Decay) -> (f64, f64) {
+        if self.age > 0.0 {
+            let f = decay.factor(self.age);
+            (self.w * f, self.w * rheon_core::slow_factor(f))
+        } else {
+            (self.w, self.w)
+        }
+    }
+
     /// Slot `slot`'s residual and error inflation, NaN where missing.
     fn resid_and_inflation(&self, slot: usize) -> (f64, f64) {
         let e = self.resid.get(slot).copied().unwrap_or(f64::NAN);
@@ -764,7 +791,8 @@ impl Checks {
         }
         if cfg.emit_cooks_distance && !self.influence_w.is_empty() {
             let nc = cfg.combo_features.len().max(1);
-            let w_score = if row.w > 0.0 { row.w } else { 1.0 };
+            let w_row = row.weight_at(cfg.influence);
+            let w_score = if w_row > 0.0 { w_row } else { 1.0 };
             let lam = cfg.influence.factor(row.score_d);
             for (slot, i) in self.influence_w.iter().enumerate() {
                 let e = row.resid.get(slot).copied().unwrap_or(f64::NAN);
@@ -799,7 +827,8 @@ impl Checks {
             return None;
         };
         let width = cfg.width;
-        let w_score = if row.w > 0.0 { row.w } else { 1.0 };
+        let w_row = row.weight_at(cfg.influence);
+        let w_score = if w_row > 0.0 { w_row } else { 1.0 };
         let mut out = vec![f64::NAN; n_slots * width];
         let mut any = false;
         for (slot, i) in self.influence_w.iter().enumerate().take(n_slots) {
@@ -896,7 +925,8 @@ impl Checks {
     }
 
     /// Fold one learned row: `row` and its recursive residuals `rec`, the
-    /// row's clock step, stamp, and weight. A slot with no prediction or no
+    /// row's clock step and stamp; each accumulator takes the row's weight
+    /// at its own memory ([`RowView::weight_at`]). A slot with no prediction or no
     /// target, and a row of weight 0, only age (CLAUDE.md hard rule 9). Until
     /// the instance is `ready` (task 232 (1)) a row's residuals only age the
     /// accumulators that read them; the twin fits and the feature health,
@@ -912,16 +942,16 @@ impl Checks {
         stamp: Option<Stamp>,
         row: &RowView<'_>,
         rec: &[f64],
-        w: f64,
         ready: bool,
     ) -> Option<(u64, u64)> {
         let nc = row.nc.max(1);
-        // The weight the residuals fold at: none before the instance is
-        // ready, which only ages them.
-        let (wd, w) = (if ready { w } else { 0.0 }, w);
+        // The weight the residuals fold at, at a memory: none before the
+        // instance is ready, which only ages them.
+        let wd = |decay: Decay| if ready { row.weight_at(decay) } else { 0.0 };
         let mut cal_warn: Option<(u64, u64)> = None;
         if !self.calibration.is_empty() {
             let lam = cfg.calibration.factor(d_clock);
+            let wd = wd(cfg.calibration);
             for (slot, c) in self.calibration.iter_mut().enumerate() {
                 let y = row.ys.get(slot / nc).copied().flatten().unwrap_or(f64::NAN);
                 c.update_at(row.preds[slot], y, lam, wd, d_clock, stamp);
@@ -934,6 +964,7 @@ impl Checks {
         }
         if !self.coverage.is_empty() {
             let lam = cfg.calibration.factor(d_clock);
+            let wd = wd(cfg.calibration);
             for (slot, c) in self.coverage.iter_mut().enumerate() {
                 let y = row.ys.get(slot / nc).copied().flatten().unwrap_or(f64::NAN);
                 c.update_at(row.preds[slot], y, lam, wd, d_clock, stamp);
@@ -946,6 +977,7 @@ impl Checks {
         }
         if !self.spiegelhalter.is_empty() {
             let lam = cfg.calibration.factor(d_clock);
+            let wd = wd(cfg.calibration);
             for (slot, s) in self.spiegelhalter.iter_mut().enumerate() {
                 let y = row.ys.get(slot / nc).copied().flatten().unwrap_or(f64::NAN);
                 s.update(row.preds[slot], y, lam, wd);
@@ -953,6 +985,12 @@ impl Checks {
         }
         if !self.breaks.is_empty() {
             let lam = cfg.breaks.factor(d_clock);
+            // `cusum_sq`'s null reads a memory four times the breaks'.
+            let wd_two = if ready {
+                row.weights_at(cfg.breaks)
+            } else {
+                (0.0, 0.0)
+            };
             for (slot, b) in self.breaks.iter_mut().enumerate() {
                 // A quantile fit's CUSUM sums its standardized indicator.
                 let c = cfg.quantile.and_then(|q| {
@@ -961,21 +999,31 @@ impl Checks {
                     (p.is_finite() && y.is_finite())
                         .then(|| (f64::from(u8::from(y < p)) - q) / (q * (1.0 - q)).sqrt())
                 });
-                b.update(rec.get(slot).copied().unwrap_or(f64::NAN), lam, wd, c);
+                b.update_aged(rec.get(slot).copied().unwrap_or(f64::NAN), lam, wd_two, c);
             }
+            // The twin fits read the target and the features alone, and
+            // fold every row, ready or not.
+            let w_two = row.weights_at(cfg.breaks);
             for (t, fit) in self.twin.iter_mut().enumerate() {
                 let y = row.ys.get(t).copied().flatten().unwrap_or(f64::NAN);
-                fit.update(row.xs, y, lam, w);
+                fit.update_aged(row.xs, y, lam, w_two);
             }
         }
         if let Some(h) = self.health.as_mut() {
-            h.update(row.xs, cfg.health.factor(d_clock), w);
+            h.update_aged(
+                row.xs,
+                cfg.health.factor(d_clock),
+                row.weights_at(cfg.health),
+            );
         }
+        // A window of rows by count, which no decay discounts: the row's own
+        // weight.
         if let Some(h) = self.health_ks.as_mut() {
-            h.update(row.xs, w);
+            h.update(row.xs, row.w);
         }
         if !self.influence.is_empty() {
             let lam = cfg.influence.factor(d_clock);
+            let wd = wd(cfg.influence);
             for (slot, i) in self.influence.iter_mut().enumerate() {
                 let (e, infl) = row.resid_and_inflation(slot);
                 i.update(e, infl, lam, wd);
@@ -983,6 +1031,7 @@ impl Checks {
         }
         if !self.influence_w.is_empty() {
             let lam = cfg.influence.factor(d_clock);
+            let wd = wd(cfg.influence);
             for (slot, i) in self.influence_w.iter_mut().enumerate() {
                 let e = row.resid.get(slot).copied().unwrap_or(f64::NAN);
                 let h_unit = row
@@ -1004,12 +1053,14 @@ impl Checks {
         }
         if !self.tails.is_empty() {
             let lam = cfg.tails.factor(d_clock);
+            let wd = wd(cfg.tails);
             for (slot, t) in self.tails.iter_mut().enumerate() {
                 t.update(rec.get(slot).copied().unwrap_or(f64::NAN), lam, wd);
             }
         }
         if !self.specification.is_empty() {
             let lam = cfg.specification.factor(d_clock);
+            let wd = wd(cfg.specification);
             for (slot, s) in self.specification.iter_mut().enumerate() {
                 let e = row.resid.get(slot).copied().unwrap_or(f64::NAN);
                 s.update(row.xs, row.preds[slot], e, lam, wd);
@@ -1017,6 +1068,7 @@ impl Checks {
         }
         if !self.arch_lm.is_empty() {
             let lam = cfg.specification.factor(d_clock);
+            let wd = wd(cfg.specification);
             for (slot, a) in self.arch_lm.iter_mut().enumerate() {
                 let e = row.resid.get(slot).copied().unwrap_or(f64::NAN);
                 a.update(e, lam, wd);
@@ -1024,6 +1076,7 @@ impl Checks {
         }
         if !self.white.is_empty() {
             let lam = cfg.specification.factor(d_clock);
+            let wd = wd(cfg.specification);
             for (slot, wt) in self.white.iter_mut().enumerate() {
                 let e = row.resid.get(slot).copied().unwrap_or(f64::NAN);
                 wt.update(row.xs, e, lam, wd);
@@ -1037,7 +1090,10 @@ impl Checks {
             // `rheon_core::sandwich`). Folded from readiness, both, the bread
             // was a fit's of the rows since, and the standard errors read
             // 14 times the coefficients' variance a few rows after it.
-            let ready = wd > 0.0;
+            // Each row at the sandwich's own memory's decay over its age
+            // ([`RowView::weight_at`]; review 2026-12-05, THY-07 (2)).
+            let w = row.weight_at(cfg.robust);
+            let ready = ready && w > 0.0;
             // `hc2`'s meat divides each residual by the row's own error
             // inflation (review 584, M10-5).
             for (slot, s) in self.sandwich.iter_mut().enumerate() {

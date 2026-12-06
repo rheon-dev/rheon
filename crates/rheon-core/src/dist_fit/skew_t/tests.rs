@@ -344,3 +344,91 @@ fn the_quantile_and_shortfall_meet_across_their_switch() {
         );
     }
 }
+
+/// The lower shortfall at levels so near 0 that the density at the
+/// quantile is below the normal doubles (PLAN 679, the defect PLAN 655
+/// fixed in the t's): it underflowed, and the shortfall read `−a/b`, above
+/// its own quantile (`−0.31` against `−1.8e30` at `ν = 10`, `λ = 0.2`,
+/// `α = 1e-300`). Oracle: mpmath at 60 digits, the quantile a root of the
+/// integrated density and the shortfall the integral of `z f(z)` below it
+/// over `α`, the density arch's `SkewStudent`'s written out, under `z = q
+/// e^u` so the tail is smooth:
+///
+/// ```text
+/// pts = [0] + [2**k for k in range(-3, 12)] + [inf]
+/// tail(h, q) = quad(lambda u: -h(q*exp(u)) * q*exp(u), pts, maxdegree=12)
+/// q = -exp(findroot(lambda u: log(tail(pdf, -exp(u))) - log(alpha), -log(alpha)/nu))
+/// es = tail(lambda z: z*pdf(z), q) / alpha
+/// ```
+///
+/// which `maxdegree=8` meets to every digit printed, and whose `es/q` meets
+/// the tail's power-law ratio `ν/(ν − 1)` to 1e-11. The quantiles meet
+/// scipy's `t.logcdf` on the left piece to 1e-9 in `log10 α`. Both sides of
+/// the switch: `1e-200` at `ν = 10` takes the plain path (`f(q) =
+/// 5.6e-220`), every other case the whole quotient (`f(q)` from `5.6e-330`
+/// to `2.7e-436`).
+#[test]
+fn the_shortfall_holds_where_the_density_at_the_quantile_underflows() {
+    let cases: [(f64, f64, f64, f64, f64); 6] = [
+        (
+            10.0,
+            0.2,
+            1e-300,
+            -1.773_119_941_552_662_3e30,
+            -1.970_133_268_374_670_4e30,
+        ),
+        (
+            10.0,
+            0.2,
+            1e-200,
+            -1.773_119_941_552_662e20,
+            -1.970_133_268_374_670_2e20,
+        ),
+        (
+            10.0,
+            -0.6,
+            1e-307,
+            -1.746_387_599_972_266_4e31,
+            -1.940_430_666_618_933_8e31,
+        ),
+        (
+            2.2,
+            -0.9,
+            1e-300,
+            -8.045_671_376_284_737e135,
+            -1.475_039_752_319_861e136,
+        ),
+        (
+            2.2,
+            0.9,
+            1e-250,
+            -2.081_058_673_501_081_5e111,
+            -3.815_274_234_754_550_4e111,
+        ),
+        (
+            4.0,
+            0.5,
+            1e-300,
+            -3.499_635_511_570_814e74,
+            -4.666_180_682_147_366e74,
+        ),
+    ];
+    for (nu, lam, alpha, q, es) in cases {
+        let sh = Shape::new(1.0 / nu, lam);
+        let at = sh.ppf(alpha);
+        assert!(
+            close(at, q, 1e-10),
+            "q {nu} {lam} {alpha:e}: {at:e} against {q:e}"
+        );
+        let got = sh.lower_es(alpha);
+        assert!(
+            close(got, es, 1e-10),
+            "es {nu} {lam} {alpha:e}: {got:e} against {es:e}"
+        );
+        assert!(got < at, "{nu} {lam} {alpha:e}: below its quantile");
+    }
+    // The two-piece normal's tail is thin enough that its density at any
+    // level is a normal double: the plain path, as before.
+    let sh = Shape::new(0.0, 0.3);
+    assert!(sh.lower_es(1e-300) < sh.ppf(1e-300));
+}

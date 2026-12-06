@@ -205,8 +205,12 @@ give the spec a clock, so that `skip_learned` can find them.
    `load_state=` and `save_state=` as in [Resume in a
    query](#resume-in-a-query).
 
-The comparison is exact: a temporal clock is compared in the integer
-nanoseconds the state keeps, whatever the column's unit or time zone. A row
+A temporal clock is compared at the instant each value stands for, whatever
+the column's unit or time zone, against the integer nanoseconds the state
+keeps. A column in a coarser unit than the state's, such as microseconds
+against a state learned in nanoseconds, has no value at a last clock that
+falls between two of its steps: its row a step below is before it, and is
+dropped. A row
 of positive weight at a group's last clock value counts as learned, so a stream
 saved between two rows with the same clock value loses every later row with
 that value. With specs that group differently, a row goes to every spec if

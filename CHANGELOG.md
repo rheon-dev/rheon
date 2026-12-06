@@ -1091,6 +1091,57 @@ functions or window operators, outside the `Moves:` grammar.
   `α/|t|`, so the move starts below levels of about `1e-154` near one degree
   of freedom and about `1e-300` at many. Moves: `dist_fit.es*`, under
   `family="t"`, at those levels.
+- **Under `label_clock`, a late label's row is weighed by each diagnostic
+  at its own memory, and `learned_clock` stays the newest row learned**
+  (PLAN 638): a row whose label is overtaken by a newer row's is learned at
+  its weight discounted by how much older it is. The diagnostics with a
+  memory of their own (`emit_calibration`, `emit_spiegelhalter`,
+  `emit_breaks` and its twin fits, `emit_specification`, `emit_arch_lm`,
+  `emit_white`, `emit_tails`, `emit_influence`, the robust standard errors,
+  `emit_feature_health`) took it at the model's discount; each now takes
+  the row's own weight and discounts the age at its own decay, the slow
+  memories beside `cusum_sq`, `break_wald` and the feature health at
+  theirs. `learned_clock` read the overtaken row's earlier clock after a
+  newer one's; it keeps the newer. A state saved with such a clock keeps
+  it until the next newer row is learned; `ModelBank.skip_learned` reads
+  the clock state, not this field, and keeps the rows it kept. And
+  `ModelBank.skip_learned` reads a frame coarser than the bank's clock (a
+  `us`, `ms` or `Date` frame against a bank that learned in nanoseconds)
+  by the instant each value stands for: a row a step below a last clock
+  that falls between two of the frame's steps is before it and dropped,
+  where it was read as tied, kept beside a spec that had not seen its
+  group, and refused by `fit_predict` for stepping back. The command
+  line's `--skip-learned` compared so already. Moves: `*.learned_clock`,
+  `*.calibration_*`, `*.spiegelhalter_*`, `*.studentized_*`, `*.cusum_*`,
+  `*.break_wald_*`, `*.ljung_box_*`, `*.breusch_pagan_*`,
+  `*.ramsey_reset_*`, `*.arch_lm_*`, `*.white_*`, `*.skew_*`,
+  `*.kurtosis_*`, `*.jarque_bera_*`, `*.influence_*`,
+  `*.cooks_distance_*`, `*.se_coef*`, `*.spread_ratio_*`,
+  `*.mean_shift_*`, each under `label_clock` on the rows after a late
+  label's row whose diagnostic's memory is not the model's; no other spec
+  moves.
+- **The GBDT builds' edges** (PLAN 650): `lightgbm_dataset` refuses an
+  `init_score` of more than 2³¹ − 1 values (rows times classes), naming
+  both, before it sizes the buffer, where the count was cast to LightGBM's
+  32-bit integer and wrapped. The thread that reads the source ahead of the
+  library is joined before the next pass starts and when the build ends, so
+  no pass outlives the call that began it (it kept a file of the source
+  open, or a Python iterator running, for up to a frame), and a failure to
+  start it is an error naming it, not a panic. A null among a dictionary
+  column's values in an Arrow IPC file another writer made reads as null
+  where a key points at it; it read as the text `""`, which an Enum without
+  that category refused. `GbdtSampler.ref_matrix` releases the GIL while it
+  computes the cuts. No output moves.
+- **`dist_fit(family="skewt")`'s shortfall in the deep tail** (PLAN 679):
+  at a level so near 0 that the density at the quantile is below the
+  normal doubles (below about `1e-200` beside a heavy tail), it underflowed
+  and the shortfall read `−a/b` of the standardized shape, above its own
+  quantile (`−0.31` against a quantile of `−1.8e30` at `ν = 10`, `λ = 0.2`,
+  `α = 1e-300`); the density over the level is now taken whole there,
+  `exp(ln f − ln α)`, as the Student's t's is. Held to mpmath's integral
+  of the density to 1e-10 relative. Every level whose density is a normal
+  double moves no bit. Moves: `dist_fit.es*`, under `family="skewt"` at
+  such levels.
 
 ### Tests and documents
 

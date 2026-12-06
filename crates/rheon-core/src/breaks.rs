@@ -335,6 +335,15 @@ impl Breaks {
     /// good, every later residual studentized to 0 and the state refused at
     /// its load (W14-15).
     pub fn update(&mut self, v: f64, lam: f64, w: f64, c: Option<f64>) {
+        self.update_aged(v, lam, (w, w), c);
+    }
+
+    /// [`Self::update`] of a row that is older than the newest learned, at
+    /// `(w, w_slow)`: its weight discounted by its age at the fast memory's
+    /// decay and at the slow one's (the fourth moment `cusum_sq`'s null
+    /// reads). Every sum takes `w` but the slow memory's, which takes
+    /// `w_slow`; [`Self::update`] is `(w, w)`.
+    pub fn update_aged(&mut self, v: f64, lam: f64, (w, w_slow): (f64, f64), c: Option<f64>) {
         // A step that forgets every row (a decay of 0) leaves no spread to
         // studentize by: read before it, the row was scaled by the rows it
         // forgot. And a studentized residual whose fourth power the sums
@@ -344,7 +353,7 @@ impl Breaks {
             None
         } else {
             self.studentized(v)
-                .filter(|z| (w * z * z * z * z).is_finite())
+                .filter(|z| (w.max(w_slow) * z * z * z * z).is_finite())
         };
         self.age(lam);
         if !(v.is_finite() && w > 0.0 && (self.vq + w * v * v).is_finite()) {
@@ -373,8 +382,8 @@ impl Breaks {
             self.s1 += w;
             self.s2 += w * w;
             self.z2 += w * z * z;
-            self.z4 += w * z * z * z * z;
-            self.w4 += w;
+            self.z4 += w_slow * z * z * z * z;
+            self.w4 += w_slow;
             if self.lags > 0 {
                 let u2 = w * (z * z - 1.0);
                 for (l, b2) in self.ring2.iter().enumerate() {
@@ -1294,6 +1303,13 @@ impl TwinFit {
     /// fast decay `lam`. A target that is not finite, or a weight of 0, only
     /// ages.
     pub fn update(&mut self, x: &[f64], y: f64, lam: f64, w: f64) {
+        self.update_aged(x, y, lam, (w, w));
+    }
+
+    /// [`Self::update`] of a row that is older than the newest learned, at
+    /// `(w, w_slow)`: its weight discounted by its age at the fast fit's
+    /// decay and at the slow fit's. [`Self::update`] is `(w, w)`.
+    pub fn update_aged(&mut self, x: &[f64], y: f64, lam: f64, (w, w_slow): (f64, f64)) {
         if !(y.is_finite() && w > 0.0 && x.iter().all(|v| v.is_finite())) {
             return self.age(lam);
         }
@@ -1305,7 +1321,7 @@ impl TwinFit {
             .zip(&self.origin)
             .map(|(v, c)| (v - c).abs())
             .fold(1.0f64, f64::max);
-        if !(w * w * far * far).is_finite() {
+        if !(w.max(w_slow) * w.max(w_slow) * far * far).is_finite() {
             return self.age(lam);
         }
         let slow = slow_factor(lam);
@@ -1320,7 +1336,7 @@ impl TwinFit {
             row.extend_from_slice(x);
             row.push(y);
             self.fast.update(row, lam, w);
-            self.slow.update(row, slow, w);
+            self.slow.update(row, slow, w_slow);
             if self.origin.is_empty() {
                 self.origin = x.to_vec();
             }
@@ -1330,17 +1346,35 @@ impl TwinFit {
             z.extend(x.iter().zip(&self.origin).map(|(v, c)| v - c));
             let d = z.len();
             let (ff, ss, fs, w2) = (lam * lam, slow * slow, lam * slow, w * w);
-            for (i, &zi) in z.iter().enumerate() {
-                let at = i * d..(i + 1) * d;
-                let wz = w2 * zi;
-                let hff = &mut self.hff[at.clone()];
-                let hss = &mut self.hss[at.clone()];
-                let hfs = &mut self.hfs[at];
-                for (((f, s), c), &zj) in hff.iter_mut().zip(hss).zip(hfs).zip(z.iter()) {
-                    let zz = wz * zj;
-                    *f = ff * *f + zz;
-                    *s = ss * *s + zz;
-                    *c = fs * *c + zz;
+            if w_slow == w {
+                for (i, &zi) in z.iter().enumerate() {
+                    let at = i * d..(i + 1) * d;
+                    let wz = w2 * zi;
+                    let hff = &mut self.hff[at.clone()];
+                    let hss = &mut self.hss[at.clone()];
+                    let hfs = &mut self.hfs[at];
+                    for (((f, s), c), &zj) in hff.iter_mut().zip(hss).zip(hfs).zip(z.iter()) {
+                        let zz = wz * zj;
+                        *f = ff * *f + zz;
+                        *s = ss * *s + zz;
+                        *c = fs * *c + zz;
+                    }
+                }
+            } else {
+                // Each sandwich at its fits' weights: `w²`, `w_slow²` and
+                // `w w_slow`.
+                let (ws2, wfs) = (w_slow * w_slow, w * w_slow);
+                for (i, &zi) in z.iter().enumerate() {
+                    let at = i * d..(i + 1) * d;
+                    let hff = &mut self.hff[at.clone()];
+                    let hss = &mut self.hss[at.clone()];
+                    let hfs = &mut self.hfs[at];
+                    for (((f, s), c), &zj) in hff.iter_mut().zip(hss).zip(hfs).zip(z.iter()) {
+                        let zz = zi * zj;
+                        *f = ff * *f + w2 * zz;
+                        *s = ss * *s + ws2 * zz;
+                        *c = fs * *c + wfs * zz;
+                    }
                 }
             }
         });
