@@ -391,7 +391,7 @@ fn the_log_and_logit_links_take_the_fisher_step_to_the_bit() {
                 let want = fam.mean(eta).map_or(f64::NAN, |(_, mu)| mu);
                 e.gram[0].iter_mut().for_each(|v| *v *= lam);
                 e.ensure_work();
-                e.learn_scales(&x, lam, 1.0);
+                e.learn_scales(0, &x, lam, 1.0);
                 e.work.x[1..].copy_from_slice(&x);
                 // The row is scored at the fit re-solved at its penalty.
                 e.rescale(0);
@@ -693,7 +693,7 @@ fn fisher_path(c: &GlmCfg, rows: &[(Vec<f64>, f64)], start: &[f64]) -> Vec<f64> 
     m.ensure_work();
     for (x, y) in rows {
         let eta = dot_aug(&m.beta[0], x, true);
-        m.learn_scales(x, c.decay.factor(1.0), 1.0);
+        m.learn_scales(0, x, c.decay.factor(1.0), 1.0);
         m.w_sum = c.decay.factor(1.0) * m.w_sum + 1.0;
         m.work.x[1..].copy_from_slice(x);
         if let Some(wk) = fam.working(eta, *y) {

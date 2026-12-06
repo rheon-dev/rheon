@@ -200,7 +200,7 @@ fn a_guarded_step_lands_eta_on_the_rows_proximal_root() {
                 // the row is scored at the fit re-solved at it.
                 let mut e = m.clone();
                 e.ensure_work();
-                e.learn_scales(&x, lam, w);
+                e.learn_scales(0, &x, lam, w);
                 let pen = e.work.pen.clone();
                 let hold = c.ridge * c.ridge / (c.ridge + g[0]);
                 let held = |p: &[f64]| -> Vec<f64> {

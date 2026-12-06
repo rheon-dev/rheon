@@ -306,6 +306,15 @@ use rheon_core::{MIN_SCHEMA_VERSION, ModelState, SCHEMA_VERSION, State};
 /// exception ([`ROWS_COUNT_FROM_LOAD`]). The form with the counts apart is
 /// the case `kalman_tied`.
 ///
+/// Also 72 kept since 73 (PLAN 635; review 2026-12-05, THY-08): `glm`
+/// keeps each target's mean squares of the features and their weight,
+/// where 72 kept one shared by the targets. A multi-target state of 72
+/// loads with the shared ones copied to each target; every kept case has
+/// its targets null on the same rows, so each converts to the current
+/// bytes exactly and continues to the bit. A single target's are written
+/// as before. The form with the targets' scales apart is the case
+/// `glm_null_target` ([`glm_keeps_each_targets_scales`]).
+///
 /// The kept schemas, each a `v<N>/` directory found beside the current set.
 fn previous() -> Vec<u32> {
     frozen::PREVIOUS_SETS.iter().map(|(s, _)| *s).collect()
@@ -4881,5 +4890,69 @@ fn the_spent_levels_try_counts_are_written() {
             })
             .fold(0.0, f64::max);
         assert!(most > 0.0, "no {prefix} fixture writes a {key} above 0");
+    }
+}
+
+/// `glm` keeps each target's mean squares and their weight (PLAN 635;
+/// review 2026-12-05, THY-08): `glm_null_target`, the second target null
+/// on a stretch, writes `n_targets` sets of `n_features` mean squares and
+/// a list of one weight a target, the two targets' apart; a single
+/// target's (`glm_binomial`) writes one set and one number, as schema 72
+/// did, and so does every kept multi-target case of 72, its shared set.
+#[test]
+fn glm_keeps_each_targets_scales() {
+    if regenerating() {
+        return;
+    }
+    let decoded = |f: &crate::cases::Fixture| -> rmpv::Value {
+        rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap()
+    };
+    let floats = |v: &rmpv::Value, key: &str| -> Vec<f64> {
+        let field = at(v, &["model", "Glm", key]).unwrap_or_else(|| panic!("no {key}"));
+        match field {
+            rmpv::Value::Array(a) => a.iter().map(|x| x.as_f64().unwrap()).collect(),
+            x => vec![x.as_f64().unwrap()],
+        }
+    };
+    let is_list =
+        |v: &rmpv::Value| at(v, &["model", "Glm", "x_weight"]).is_some_and(|w| w.is_array());
+    let named = |set: &[&'static crate::cases::Fixture], name: &str| -> rmpv::Value {
+        decoded(
+            set.iter()
+                .find(|f| f.name == name)
+                .unwrap_or_else(|| panic!("no {name}")),
+        )
+    };
+    let split = named(frozen::ALL, "glm_null_target");
+    let (square, weight) = (floats(&split, "x_square"), floats(&split, "x_weight"));
+    assert!(is_list(&split));
+    assert_eq!(
+        (square.len(), weight.len()),
+        (4, 2),
+        "{square:?} {weight:?}"
+    );
+    assert!(
+        square[..2] != square[2..],
+        "the targets' mean squares part: {square:?}"
+    );
+    assert!(weight[0] > weight[1] && weight[1] > 0.0, "{weight:?}");
+    let one = named(frozen::ALL, "glm_binomial");
+    assert!(!is_list(&one));
+    assert_eq!(floats(&one, "x_square").len(), 2);
+    let (_, kept) = previous_sets()
+        .into_iter()
+        .find(|(s, _)| *s == 72)
+        .expect("schema 72's set");
+    for name in ["glm_refit", "glm_adaptive", "glm_poisson", "glm_level"] {
+        let v = named(kept, name);
+        assert!(!is_list(&v), "v72/{name}");
+        assert_eq!(floats(&v, "x_square").len(), 2, "v72/{name}");
+        let now = named(frozen::ALL, name);
+        let (a, b) = (floats(&now, "x_square"), floats(&now, "x_weight"));
+        assert_eq!((a.len(), b.len()), (4, 2), "{name}");
+        assert!(
+            a[..2] == a[2..] && b[0] == b[1],
+            "{name}: its targets share their rows"
+        );
     }
 }

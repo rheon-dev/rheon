@@ -170,7 +170,7 @@ fn each_rows_step_is_the_shifted_score_along_the_solve() {
             if i >= 20 {
                 let mut e = m.clone();
                 e.ensure_work();
-                e.learn_scales(x, lam, w);
+                e.learn_scales(0, x, lam, w);
                 let pen = e.work.pen.clone();
                 let g: Vec<f64> = m.gram[0].iter().map(|v| v * lam).collect();
                 let hold = c.ridge * c.ridge / (c.ridge + g[0]);

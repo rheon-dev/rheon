@@ -1206,6 +1206,18 @@ pub use window::{
 ///   72's, and its bread takes every learned row from the load (rule 5's
 ///   forty-seventh exception). The calibration's and the specification
 ///   tests' sandwiches keep no `cover` and their bytes.
+///   Also at 73 (2026-12-05, PLAN 635; review 2026-12-05, THY-08): `glm`
+///   keeps each target's mean squares of the features and their weight,
+///   `x_square` of `n_targets * n_features` numbers and `x_weight` a list
+///   of one a target, each read from the rows that carry its target, where
+///   72 kept one set shared by the targets and so re-solved a target's fit
+///   on rows where it was null. A model of one target writes its set and
+///   its number as 72 did, to the byte. A multi-target state of 72 loads
+///   with the shared set and weight copied to each target, so each
+///   target's penalty at the load is 72's; it goes on to the bit while its
+///   targets are null on the same rows, and from the first row where one
+///   is null and another is not, each target takes only its own rows. The
+///   form with the targets' sets apart is the case `glm_null_target`.
 pub const SCHEMA_VERSION: u32 = 73;
 
 /// The default solve cadence of `ewridge`, `lasso`, `huber` and `quantile`

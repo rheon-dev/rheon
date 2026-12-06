@@ -424,6 +424,10 @@ pub enum Targets {
     /// `n` positive targets: each linear target squared, plus 0.1 -- a
     /// Gamma or Tweedie amount for `glm`.
     Positive(usize),
+    /// The same, the first target on every row and the others null on the
+    /// rows from the second number to before the third: a stretch where
+    /// one target teaches and the others do not.
+    PositiveGap(usize, usize, usize),
     /// `n` Gamma draws of shape 4 at a mean linear in the features
     /// (`(2 + 0.8 x0 - 0.4 x1) (1 + j)`, positive on this stream): the
     /// target `glm` is fitted to, drawn from its family. The draw is a sum
@@ -762,6 +766,12 @@ impl Case {
                         .map(|j| {
                             let v = signal * (1.0 + j as f64) + noise - j as f64;
                             (!null).then_some(v * v + 0.1)
+                        })
+                        .collect(),
+                    Targets::PositiveGap(t, from, to) => (0..t)
+                        .map(|j| {
+                            let v = signal * (1.0 + j as f64) + noise - j as f64;
+                            (!null && (j == 0 || !(from..to).contains(&i))).then_some(v * v + 0.1)
                         })
                         .collect(),
                     Targets::Binary => {
@@ -2841,6 +2851,23 @@ pub fn all() -> Vec<Case> {
             .unwrap(),
             K,
             Targets::Positive(2),
+            40
+        ),
+        // Poisson, the second target null on a stretch of rows after both
+        // refits ran: each target's penalty is read from its own rows'
+        // mean squares, which part on that stretch (PLAN 635).
+        case!(
+            "glm_null_target",
+            "Glm",
+            Glm,
+            Glm::new(GlmCfg {
+                family: GlmFamily::Poisson,
+                refit_rows: 10,
+                ..glm_cfg(0)
+            })
+            .unwrap(),
+            K,
+            Targets::PositiveGap(2, 24, 34),
             40
         ),
         case!(

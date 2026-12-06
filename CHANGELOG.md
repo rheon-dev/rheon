@@ -175,6 +175,53 @@ functions or window operators, outside the `Moves:` grammar.
   `ewridge.se_coef_cluster*`, `rls.se_coef_h*`, `rls.se_coef_cluster*`,
   `huber.se_coef_hc0*`, `quantile.se_coef_hc0*`, `quantile.se_coef_cluster*`.
 
+- **A multi-target `glm` fits each target from its own rows: a row with a
+  target null moves nothing of that target** (PLAN 635; review 2026-12-05,
+  THY-08). Each slope's penalty is `ridge` times its feature's mean square,
+  and that mean square was one for all the targets, taken from every row
+  that carried any target; the fit of each target was re-solved at the new
+  penalty on every such row. So a target's fit moved on rows where it was
+  null, at a penalty its own rows had not set. Two Poisson targets, the
+  second null while the feature was `±100`, then both present at `±1` up to
+  the refit at 25 rows: on the next rows, the second null again, its slope
+  went `0.4790` (its own rows' fit), `0.4885`, `0.4980`, `0.5075`, 2% a
+  row, past the truth of 0.5. Each target now keeps its own mean squares,
+  read from the rows that carry it, and is re-solved only on those rows: on
+  that stream the slope stays at `0.4790`. Each target of a model equals,
+  to the bit, a model of that target alone over the same rows (row by row,
+  predictions and coefficients, under the refit by count, by span and
+  adaptive, with and without decay, under each link), and its refit is
+  statsmodels' `GLM` fit of its own rows (within `1e-4` of its standard
+  errors at a negligible ridge; at `ridge = 1` statsmodels' penalized score
+  vanishes at the coefficients after the refit and on every null row after
+  it, where 2.1.0's Newton step there was `3e-3` to `5e-3` on the first
+  null row). Also, the
+  fixed-count refit handed over its curvature with every buffered row's
+  Fisher weight, a row past the log or logit link's clip (`|η| > 30`, a
+  Poisson mean past `1.07e13`) at its clipped `e³⁰`, where the fit it
+  hands over gives such a row none: `G` now leaves it out, as the refit's
+  own objective and the adaptive refit's check do. A model of one target
+  moves only by the latter, and only on a stream with such a row. State:
+  schema 73 (shared with the entries above); `n_features + 1` numbers more
+  a target past the first, `m` targets over `n_features` features: a fresh
+  state of 4 targets over 8 features writes 2,876 bytes where it wrote
+  2,630. In memory, `(m − 1) n_features` doubles more, and the weights are
+  a list (24 bytes in the model where one number took 8, and `m` doubles
+  on the heap). A model of one target writes the bytes it did. A multi-target state of 2.1.0 loads with
+  its shared set copied to each target, so each target's penalty at the
+  load is the one it was saved with; it goes on to the bit while its
+  targets are null on the same rows, and each target takes only its own
+  rows from the first row where they part. Speed, arm64, release, best of
+  5 runs of 200,000 rows, 8 features, interleaved with an identical-binary
+  control (load 5-6): one target 685-696 ns a row before, 693-718 after,
+  the control 690-701, no measurable change; four targets all present
+  2,764-2,771 before, 2,662-2,750 after (control 2,657-2,759); four
+  targets each null on 30% of rows 2,285-2,341 before, 1,933-1,980 after
+  (15% faster: the re-solve runs only on a target's own rows). Moves:
+  `glm.*` with two or more targets where a row carries one target and not
+  another; `glm.*` under `refit_rows` where a buffered row's `η` at the fit
+  is past the link's clip.
+
 - **`dist_fit`'s docs said a fit withheld as `not_converged` after a change
   of regime reports again in about one half-life; it takes several** (PLAN
   623). One half-life holds after a far move on a stream whose law has not
