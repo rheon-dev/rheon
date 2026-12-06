@@ -120,3 +120,40 @@ Work them in this order (it puts the self-contained ones first). Each entry is i
 - 620. **AMRules**: adaptive model rules with linear consequents and per-rule drift detection. Oracle: river `rules.AMRules`.
 - 621. **Tree predictions with intervals, and model trees with linear leaves**: quantile leaves or conformal intervals (our conformal machinery) for the regressor; leaf models (ridge/perceptron) where the regressor does not already have them — check first. Oracle: river `tree.HoeffdingTreeRegressor(leaf_model=...)` and the conformal oracles.
 - 668. **`po.gbdt`: fewer reads of the source, no disk copies, fewer boosting rounds — measure first** (2026-12-05, the user: "reduce the number of iterations required by xgboost and lightgbm and also avoid disk copies out of parquet for large data even if we cannot prevent multiple iterations by the libraries"). Today XGBoost reads the source 4 times (our bottom-k sample pass + its 3 with `ref`) and LightGBM 2 (sample rows, push); each pass re-runs the query (no spill: 105 s vs 160 s at 1e8 x 50, GBDT-ADAPTER §5). Measure, on 1e7 x 50, 1e8 x 50 (larger than memory) and 2e6 x 500, a plain `scan_parquet` and a query that joins/computes features, arm64 and x86, before building: (1) **sample without a full pass**: selective page/row-group reads through the parquet indexes, many small slices across every row group (sorted-by-time data must not sample eras), LightGBM's `LGBM_SampleIndices` rows fetched exactly; accuracy of the trees against today's sample by the §4.5 spread; a query that cannot be read selectively keeps the full pass. (2) **in-memory bin-code cache**: the first read stores each value as its u8 bin code under the planted cuts, and XGBoost's later passes read the codes (5 GB at 1e8 x 50 vs a 41 GB spill); peak memory against XGBoost's own binned matrix, freed after its last pass; trees identical to today's by hash. (3) cheapest remaining passes: projection and predicate pushdown checked per pass; derived features computed once into (2). (4) **fewer boosting rounds**: `base_margin`/`init_score` from a rheon bank's out-of-sample predictions (no target leak by construction) plus early stopping on a later-in-time validation set; rounds and accuracy against a cold start. Deliverable: a results section in GBDT-ADAPTER.md and a ranked build proposal to the user with measured time, memory and accuracy; nothing built before that. Not again without new evidence: feeding bin codes to the library, external memory, LightGBM forced bins.
+
+## 8. Intel work (added 2026-12-06: the user, "The other agent runs on intel and can take any intel work")
+
+You run on an Intel x86-64 machine; the coordinator's machine is an arm64 Mac. Everything that needs x86 is yours.
+Attachments copied from the coordinator's files are in `vm-tools/delegation-2026-12-06/` on this branch:
+`PLAN-586.md` (the 2.1.0 performance round's plan; its section 4 is the Intel side), `findings.md`, `STATUS.md` and
+`586-results/P*.md` (the arm64 parts). Put your results under `vm-tools/delegation-2026-12-06/intel/` and summarise
+them in section 6. Log the CPU model (`sysctl machdep.cpu.brand_string` or `lscpu`) and the load with every figure.
+Rules for timing: release builds, ABBA with an identical-binary control, the default layout and a 64-byte-aligned
+function layout; on x86 a slowdown counts only if it holds in both layouts beyond the control (CLAUDE.md, "no
+platform worse").
+
+These come **before** section 7's tasks, in this order:
+
+1. **586's Intel side, I1-I3, natively** (PLAN-586.md section 4). The GitHub-runner form failed (runs on
+   `vm-tools/perf-586` of `rheon`, head 07e2a47a5; its scripts are in `vm-tools/perf-586/`, and the older native
+   harness is `vm-tools/stage2-583/` on `work/vm-tools/x86-583` of `rheon-dev/rheon-work`). Run them on your machine:
+   I1 the counts (Callgrind instructions, cache and branch simulation per row, at v200 = v2.0.0, pre584 and v210 =
+   143eb1f23, the case list frozen in P0.md), I2 the x86 time (ABBA, both layouts), I3 the Linux bank memory step
+   (only if you are on Linux; otherwise say so). Then write the x86 columns into a table per case
+   (`intel/TABLE.md`) in P-parts' format, marking "platform worse" where x86 disagrees with arm64. The coordinator
+   writes the synthesis (part F) from it.
+2. **x86 timing of the coordinator's wave**, once `rheon/main` moves past 143eb1f23 with the wave (its CHANGELOG
+   `[Unreleased]` will name 639-682). Until then do other work and check back between tasks. Against 2.1.0, per row:
+   `spectral` Lomb-Scargle (1 and 4 frequencies, with a window), windowed `hawkes` (50 and 500 events), `gmm`
+   tied (k = 2, 5, 10, 20), `ew_cov` Ledoit-Wolf (p = 2, 5, 20) and `pca` ccipca and svd (k = 3, 10), `quantile`
+   (k = 3, 8, unit weights), `ewridge` with sandwich standard errors, a weighted `ewridge` bank (the new weight-floor
+   check), `krls` (rbf ridge 1 at 50 and 100 rows; rbf ridge 1e-9 at 100 rows; a withheld linear window), and the
+   window operators under the default `ties`. Each was timed on arm64 only; the arm64 figures are in the CHANGELOG
+   entries and their commit messages.
+3. **666** (`dot_aug` with several accumulators) and **681** (`pca` svd at k = 3 with 2 components takes about
+   5.6 us a row against 0.49 us at k = 10, in 2.1.0 too; suspected subnormals in the zero-variance direction: profile,
+   then fix by the condition, outputs bit-identical or within 5 ulps). Build and time both on x86; the coordinator
+   times the arm64 side at its merge, so say in section 6 what it should run.
+4. Any task in section 7 whose cost check needs x86: time it on x86 yourself, and note that arm64 is owed.
+
+If your machine restarts often, work in parts of 20-30 minutes and push each finished part, so nothing is lost.
