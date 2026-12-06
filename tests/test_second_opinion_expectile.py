@@ -318,3 +318,42 @@ def test_the_one_pass_after_a_refit_under_decay_stands_within_the_batch_fits_sam
     rms = float(np.sqrt(np.sum(v * gap * gap) / np.sum(v)))
     kish = np.sum(v) ** 2 / np.sum(v * v)
     assert rms <= 2.0 * np.sqrt(k / kish), (rms, np.sqrt(k / kish))
+
+
+def test_under_a_ridge_that_holds_the_fit_the_adaptive_handover_is_not_early():
+    """At ``tau = 0.9`` under a ridge of 1 the penalty holds most of each
+    slope (its pseudo-row's share of the coefficient about 0.8), so every
+    row's leverage is small and the adaptive refit hands over at a quarter
+    to half the rows a ridge of 0 waits for. ``glm`` does not hand over
+    while its ridge holds more than 1/16 of a coefficient, since its ridge
+    is a fixed number of pseudo-rows that the rows outgrow, and a fit the
+    ridge held at the check is not the fit the rows come to. ``expectile``'s
+    ridge is a share of the rows' weight, so it holds the fit as much at
+    every later row as at the check, and the early handover costs nothing:
+    at 1,500 rows the fit's gap to the batch fit (the penalized minimiser
+    of every row, scipy) is the gap a handover at 1,024 rows leaves, which
+    is where ``glm``'s rule would put it (the buffer kept to the last
+    doubling before the state's cap). The gap is in the batch fit's own
+    sampling error, ``sqrt(edf / n_kish)`` residual scales, ``edf`` the
+    penalized fit's degrees of freedom at the weights it uses."""
+    k, n, tau, ridge = 3, 1500, 0.9, 1.0
+    gaps: dict[str, list[float]] = {"adaptive": [], "late": []}
+    for seed in range(6):
+        X, y = design(k, n, 40 + seed)
+        y = y + 25.0
+        v = np.ones(n)
+        want = penalized(X, y, v, tau, ridge)
+        r = y - X @ want
+        scale = np.sqrt(np.mean(r * r))
+        c = v * np.where(r > 0, tau, 1.0 - tau)
+        spread = X.var(axis=0)
+        spread[0] = 0.0
+        gram = (X.T * c) @ X
+        edf = float(np.trace(np.linalg.solve(gram + ridge * n * np.diag(spread), gram)))
+        yard = np.sqrt(edf * np.sum(c * c) / np.sum(c) ** 2)
+        for name, kw in (("adaptive", {}), ("late", {"refit_rows": 1024})):
+            b = coef_after(spec(k, tau, ridge=ridge, **kw), frame(X, y))
+            gap = X @ (b - want) / scale
+            gaps[name].append(float(np.sqrt(np.mean(gap * gap))) / yard)
+    early, late = np.mean(gaps["adaptive"]), np.mean(gaps["late"])
+    assert early <= 1.2 * late + 0.02, gaps

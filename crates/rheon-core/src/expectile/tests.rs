@@ -816,3 +816,97 @@ fn adaptive_refit_doubles_plateaus_caps_and_roundtrips() {
     assert!(st_w.done && !st_w.failed, "{st_w:?}");
     assert!(m_wide.state_over_cap().is_none());
 }
+
+/// Review 2026-12-05 THY-25 (1b), PLAN 636: under a ridge that holds most
+/// of each slope (1, at `τ = 0.9`) every row's leverage is small, and the
+/// adaptive check hands over at a quarter to half the rows it waits for
+/// with no ridge (512 on every one of these streams). `glm` would wait
+/// while its ridge held more than 1/16 of a coefficient; this ridge is a
+/// share of the rows' weight that holds the fit at every later row as at
+/// the check, so the earlier handover leaves the fit as close to the batch
+/// fit as a late one (scipy, `test_second_opinion_expectile.py`).
+#[test]
+fn under_a_ridge_that_holds_the_fit_the_adaptive_check_hands_over_sooner() {
+    let commit_row = |ridge: f64, seed: u64| {
+        let mut c = cfg(2, 0.9);
+        c.ridge = ridge;
+        c.adaptive_refit = true;
+        let mut m = Expectile::new(c).unwrap();
+        for (i, (x, y)) in stream(2, 4000, seed).iter().enumerate() {
+            m.step(x, &[Some(*y)], 1.0, 1.0);
+            if m.refit_status()[0].done {
+                return i + 1;
+            }
+        }
+        panic!("ridge {ridge}, seed {seed}: no handover in 4,000 rows");
+    };
+    for seed in 0..8 {
+        let (bare, held) = (commit_row(0.0, seed), commit_row(1.0, seed));
+        assert_eq!(bare, 512, "seed {seed}");
+        assert!(
+            held * 4 >= bare && held * 2 <= bare,
+            "seed {seed}: {held} against {bare}"
+        );
+    }
+}
+
+/// Review 2026-12-05 THY-25 (1a), PLAN 636: at `τ = 1 − 1e-9` a step's
+/// line search often ends at its last halving with the loss higher than
+/// before (the sides' weights a billion apart, so the step crosses a row
+/// within 2⁻²⁰ of its length), and the pass takes that iterate. The passes
+/// after it still reach the minimum: on a window of 20 rows refit warm on
+/// every row, every refit's loss is the loss of the WLS fit at its own
+/// sides by faer's LU (the definition's fixed point) to 1e-9, and fewer
+/// than one in a thousand stops at the pass cap. Keeping `β` and stopping
+/// unconverged where the search fails, as the review proposed, stopped 42%
+/// of these refits short with their fit already the minimum, each counted
+/// in `solve_failures`.
+#[test]
+fn a_window_at_an_extreme_level_refits_to_the_minimum() {
+    let tau = 1.0 - 1e-9;
+    let (w, n) = (20usize, 300usize);
+    let (mut refits, mut unconverged) = (0, 0);
+    for seed in 0..10u64 {
+        let mut s = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ 25;
+        // Heavy tails: a normal over the root of a chi-square of 4 over 4.
+        let rows: Vec<(Vec<f64>, f64, f64)> = (0..n)
+            .map(|_| {
+                let (x1, x2) = (normal(&mut s), normal(&mut s));
+                let chi: f64 = (0..4).map(|_| normal(&mut s).powi(2)).sum::<f64>() / 4.0;
+                let e = normal(&mut s) / chi.sqrt();
+                (vec![1.0, x1, x2], 1.0 + 0.5 * x1 - 0.3 * x2 + e, 1.0)
+            })
+            .collect();
+        let mut warm: Option<Vec<f64>> = None;
+        for t in w..n {
+            let part = &rows[t - w..t];
+            let mut fit = Fit {
+                icpt: true,
+                ..Fit::default()
+            };
+            for (z, y, v) in part {
+                fit.z.extend_from_slice(z);
+                fit.y.push(*y);
+                fit.v.push(*v);
+            }
+            let got = fit.refit(3, tau, warm.as_deref()).unwrap();
+            refits += 1;
+            unconverged += usize::from(!got.converged);
+            let sided: Vec<_> = part
+                .iter()
+                .map(|(z, y, v)| (z.clone(), *y, v * side_weight(y - dot(z, &got.beta), tau)))
+                .collect();
+            let at_sides = lu_wls(&sided);
+            let (f, f_min) = (fit.loss(&got.beta, 3, tau), fit.loss(&at_sides, 3, tau));
+            assert!(
+                f - f_min <= 1e-9 * f_min,
+                "seed {seed} row {t}: {f} against {f_min}"
+            );
+            warm = Some(got.beta);
+        }
+    }
+    assert!(
+        unconverged * 1000 < refits,
+        "{unconverged} of {refits} unconverged"
+    );
+}

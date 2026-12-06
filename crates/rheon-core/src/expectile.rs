@@ -178,7 +178,19 @@ pub const DEFAULT_EXPECTILE_REFIT_ROWS: u32 = 200;
 
 /// Adaptive refit leverage ceiling (`h_max ≤ 1/16`, equivalently leave-one-out
 /// variance inflation `1 / (1 − h_i) ≤ 16/15` and Kish count `n_kish ≥ 16 · edf`,
-/// matching `glm`).
+/// the cut `glm` reads). `glm` also waits while its ridge holds more than
+/// 1/16 of a coefficient, and while the rows under half the cut determine
+/// less than half the fit's `edf`; this check takes neither. `glm`'s ridge is
+/// a fixed number of pseudo-rows, which the rows outgrow, so a fit the ridge
+/// held at the check is not the fit the rows come to. This ridge is `r W`, a
+/// share of the rows' weight, and holds the fit as much at every later row
+/// as at the check: under a ridge of 1 at `τ = 0.9` the check hands over at
+/// a quarter to half the rows a ridge of 0 waits for, and the fit 1,500 rows
+/// on stands as close to the batch fit as one handed over at 1,024 rows,
+/// where `glm`'s rule would put it (`test_second_opinion_expectile.py`). And
+/// the rows' weights differ by the sides' ratio `τ/(1 − τ)` alone, which the
+/// Kish count reads, not by the orders of magnitude a Fisher weight can take
+/// that let a few rows own a `glm` fit.
 const ADAPTIVE_H_CUT: f64 = 0.0625;
 /// Smallest initial row count before the first adaptive refit check.
 const ADAPTIVE_MIN_INIT: u32 = 16;
