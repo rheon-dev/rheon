@@ -32,6 +32,27 @@ functions or window operators, outside the `Moves:` grammar.
 
 ## [Unreleased]
 
+### Added
+
+- **`rp.ops.active_time` and `rp.ops.in_periods`: a clock of open hours that
+  never ties, and its learn flag** (PLAN 676). A model that learns and decays
+  only inside fixed daily periods, such as an exchange's sessions, and
+  predicts outside them takes `clock=active_time(...)` and
+  `weight=in_periods(...)`. The clock is an integer `Duration`: the real
+  nanoseconds during which the local clock read inside a period, plus 1 ns
+  per real millisecond. A clock of active time alone gives every row of a
+  night one value, so a window feature read the next morning's rows, a
+  window run could not resume from a file cut at midnight, and a live
+  backward window waited for the next period; the tie-break ends all three.
+  It costs at most 1.4e-5 of `weight_sum` relatively and 4.6e-6 of the
+  predictions, measured over nine days at a 5-hour half-life. Both are
+  per-row Polars expressions with no state: several periods a day, periods
+  across midnight, schedules that change by date, special days (early
+  closes, half-days), Polars' `holidays`, `week_mask` and `closed`, and a
+  period on a DST day counts the real time it holds. Held minute by minute
+  to `exchange_calendars`' sessions of the NYSE, Hong Kong and the CME over
+  2005-2024, which is a new test-only dependency.
+
 ## [2.1.0] — 2026-12-02
 
 ### Changed
