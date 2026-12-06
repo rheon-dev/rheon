@@ -32,6 +32,36 @@ functions or window operators, outside the `Moves:` grammar.
 
 ## [Unreleased]
 
+### Fixed
+
+- **The incomplete gamma function reads Temme's expansion where its series
+  cannot converge** (PLAN 645): near `x = a` its series and continued
+  fraction take about `9√a` terms, past their cap of 100,000 from `a`
+  about `10⁸`, and returned the partial sum: `P(10⁹, 10⁹)` read `0.50078`
+  against scipy's `0.5000042`, `P(10¹⁰, 10¹⁰)` `0.341`, and `a = x = 10¹⁶`
+  NaN. Where a loop ends at its cap, or the fraction's first denominator
+  vanishes, the value is now Temme's uniform expansion (DLMF 8.12), within 2
+  ulps of `scipy.special.gammainc` at shapes from `10⁹` to `10³⁰` and 51 of
+  45-digit mpmath at `y = 18`; outside the expansion's domain it is NaN,
+  never a partial sum. Every value the series or the fraction gives within
+  its cap is as it was, so no output moves. The quantile's bisection takes
+  `lo √(hi/lo)` where `√(lo hi)` overflows or underflows (both ends past
+  `1.3·10¹⁵⁴` or below `1.5·10⁻¹⁵⁴`), and its own root, to the bit, inside
+  that range. Helpers move: `rheon_core::special::gammainc` and `gammaincc`,
+  at the shapes past about `10⁸` near `x = a` where they returned a partial
+  sum or NaN.
+- **`rp.ops.invert` certifies no root where an `exp` or `**` underflowed**
+  (PLAN 645): the error bound of `exp(a)` was `|v| (exp(e_a) − 1)` on the
+  rounded `v`, so where `v` underflowed to 0 the operand's error `e_a`
+  reached nothing, and `(x − 49) + 1e307 exp((1e18 + x) − 1e18 − 750)` was
+  certified at 49.0 against its root 44.590204717913622 (exact bisection;
+  `brentq` 44.590204717913636); the `**` form likewise at 49.0 against
+  48.999986419354778. The bound is now `(|v| + 4·2⁻¹⁰⁷⁴) (exp(e_a) − 1)`,
+  in `**` too, and `x ** 0` is exactly 1 with no bound, where it was not
+  determined when `x` carried a large error. Helpers move: `rp.ops.invert`,
+  rows once certified in error (now `not_determined`, or the true root) and
+  rows of a power of exactly 0 (now a root).
+
 ## [2.1.0] — 2026-12-02
 
 ### Changed

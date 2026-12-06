@@ -20,7 +20,23 @@
 //! otherwise:        Q = xᵃ e⁻ˣ/Γ(a) · 1/(x+1−a− 1·(1−a)/(x+3−a− 2·(2−a)/(x+5−a− …)))
 //! ```
 //!
-//! the continued fraction by the modified Lentz method. The prefix
+//! the continued fraction by the modified Lentz method. Near `x = a` both
+//! take about `9√a` terms, so past `a` of about `10⁸` they cannot converge
+//! within their cap of 100,000; where either ends at its cap without
+//! meeting its stop test (or, past `a = 2⁵³`, where `x + 1 − a` is 0 and
+//! the fraction's first denominator vanishes), the value is Temme's uniform
+//! expansion (DLMF 8.12), as Cephes' `igam` and Boost read it:
+//!
+//! ```text
+//! λ = x/a,  η = sign(λ − 1) √(2 (λ − 1 − ln λ)),  y = a η²/2
+//! Q = ½ erfc(√y) + e⁻ʸ/√(2πa) Σ_{k<4} c_k(η) a⁻ᵏ   (x ≥ a)
+//! P = ½ erfc(√y) − e⁻ʸ/√(2πa) Σ_{k<4} c_k(η) a⁻ᵏ   (x < a)
+//! ```
+//!
+//! with `c_k` their Taylor series in `η` to sixteen terms. Its domain is
+//! `|η| <= 0.3`, where the first Taylor term left out is below `10⁻¹⁸`,
+//! and the shapes whose last term in `1/a` is below the sum's rounding;
+//! outside it, a value is NaN, never a partial sum. The prefix
 //! `xᵃ e⁻ˣ/Γ(a)` is formed in logs; from `a = 20` up, where `ln Γ(a)` is
 //! Stirling's series itself, as `a (ln(1+t) − t) + ½ ln a − ln √(2π) − S(a)`
 //! with `t = (x − a)/a` and `S` the series' tail, so the terms of size
@@ -234,12 +250,152 @@ fn prefix(a: f64, x: f64) -> f64 {
 const EPS: f64 = f64::EPSILON;
 /// Lentz's floor for a vanishing denominator.
 const TINY: f64 = 1e-300;
-/// The iteration caps: the series and the fraction converge in
-/// `O(√a)` terms near `x = a` and far faster elsewhere.
+/// The iteration caps: the series and the fraction converge in about
+/// `9√a` terms near `x = a` and far faster elsewhere. A loop that ends here
+/// without meeting its stop test is read by [`temme_pq`] instead.
 const MAX_TERMS: usize = 100_000;
 
+/// The Taylor coefficients in `η` of Temme's `c₀(η), …, c₃(η)` (DLMF 8.12.8
+/// and 8.12.10: `c₀ = 1/(λ − 1) − 1/η`, `c_k = c′_{k−1}/η + (−1)ᵏ g_k/(λ − 1)`,
+/// `g_k` Stirling's coefficients of `Γ*`), computed in exact rational
+/// arithmetic from the reversion of `η²/2 = λ − 1 − ln λ`, then rounded. The
+/// first row and the leading terms of the next three are Boost's `C0`–`C3`
+/// (`igamma_temme_large`).
+#[allow(clippy::excessive_precision, clippy::unreadable_literal)]
+const TEMME: [[f64; 16]; 4] = [
+    [
+        -0.3333333333333333,
+        0.08333333333333333,
+        -0.014814814814814815,
+        0.0011574074074074073,
+        0.0003527336860670194,
+        -0.0001787551440329218,
+        3.919263178522438e-05,
+        -2.185448510679992e-06,
+        -1.85406221071516e-06,
+        8.296711340953087e-07,
+        -1.7665952736826078e-07,
+        6.707853543401498e-09,
+        1.0261809784240309e-08,
+        -4.382036018453353e-09,
+        9.14769958223679e-10,
+        -2.5514193994946248e-11,
+    ],
+    [
+        -0.001851851851851852,
+        -0.003472222222222222,
+        0.0026455026455026454,
+        -0.0009902263374485596,
+        0.00020576131687242798,
+        -4.018775720164609e-07,
+        -1.8098550334489977e-05,
+        7.64916091608111e-06,
+        -1.6120900894563446e-06,
+        4.647127802807434e-09,
+        1.378633446915721e-07,
+        -5.752545603517705e-08,
+        1.1951628599778148e-08,
+        -1.7543241719747647e-11,
+        -1.0091543710600413e-09,
+        4.162792991842583e-10,
+    ],
+    [
+        0.004133597883597883,
+        -0.0026813271604938273,
+        0.0007716049382716049,
+        2.0093878600823047e-06,
+        -0.0001073665322636516,
+        5.2923448829120125e-05,
+        -1.2760635188618728e-05,
+        3.423578734096138e-08,
+        1.3721957309062934e-06,
+        -6.298992138380055e-07,
+        1.4280614206064242e-07,
+        -2.0477098421990866e-10,
+        -1.409252991086752e-08,
+        6.228974084922022e-09,
+        -1.3670488396617114e-09,
+        9.428356159014678e-13,
+    ],
+    [
+        0.0006494341563786008,
+        0.00022947209362139917,
+        -0.0004691894943952557,
+        0.00026772063206283885,
+        -7.561801671883977e-05,
+        -2.396505113867297e-07,
+        1.1082654115347302e-05,
+        -5.6749528269915965e-06,
+        1.4230900732435883e-06,
+        -2.7861080291528143e-11,
+        -1.6958404091930278e-07,
+        8.099464905388083e-08,
+        -1.9111168485973655e-08,
+        2.3928620439808118e-12,
+        2.0620131815488797e-09,
+        -9.460496661855133e-10,
+    ],
+];
+
+/// `ln(1 + s) − s`, to full relative accuracy for `|s| < ½` (its series),
+/// where `ln(1 + s)` and `s` cancel.
+fn log1pmx(s: f64) -> f64 {
+    if s.abs() >= 0.5 {
+        return libm::log1p(s) - s;
+    }
+    // −s²/2 + s³/3 − s⁴/4 + …
+    let mut pow = -s * s;
+    let mut acc = 0.0;
+    let mut k = 2.0;
+    loop {
+        let d = pow / k;
+        acc += d;
+        if d.abs() <= acc.abs() * EPS * 0.5 {
+            return acc;
+        }
+        pow *= -s;
+        k += 1.0;
+    }
+}
+
+/// `(P(a, x), Q(a, x))` by Temme's uniform expansion (the module docs),
+/// each tail the smaller where it is read from; NaN outside the
+/// expansion's domain.
+pub(super) fn temme_pq(a: f64, x: f64) -> (f64, f64) {
+    let s = (x - a) / a;
+    let phi = -log1pmx(s);
+    let eta = libm::copysign(libm::sqrt(2.0 * phi), s);
+    if eta.is_nan() || eta.abs() > 0.3 {
+        return (f64::NAN, f64::NAN);
+    }
+    let (mut sum, mut inv_ak, mut last) = (0.0, 1.0, 0.0);
+    for row in &TEMME {
+        let mut c = 0.0;
+        for &v in row.iter().rev() {
+            c = c * eta + v;
+        }
+        last = c * inv_ak;
+        sum += last;
+        inv_ak /= a;
+    }
+    if last.is_nan() || last.abs() > sum.abs() * EPS * 0.5 {
+        // The shape is too small for four terms in 1/a.
+        return (f64::NAN, f64::NAN);
+    }
+    let y = a * phi;
+    let r = exp(-y) / libm::sqrt(2.0 * std::f64::consts::PI * a) * sum;
+    let half = 0.5 * libm::erfc(libm::sqrt(y));
+    if x < a {
+        let p = half - r;
+        (p, 1.0 - p)
+    } else {
+        let q = half + r;
+        (1.0 - q, q)
+    }
+}
+
 /// `(P(a, x), Q(a, x))`.
-fn gamma_pq(a: f64, x: f64) -> (f64, f64) {
+pub(super) fn gamma_pq(a: f64, x: f64) -> (f64, f64) {
     if a.is_nan() || x.is_nan() || a < 0.0 || x < 0.0 {
         return (f64::NAN, f64::NAN);
     }
@@ -272,14 +428,19 @@ fn gamma_pq(a: f64, x: f64) -> (f64, f64) {
         // s = Σ_{n≥1} (−x)ⁿ a / (n! (a + n)).
         let mut term = 1.0; // (−x)ⁿ/n!
         let mut s = 0.0;
+        let mut converged = false;
         for n in 1..MAX_TERMS {
             let nf = n as f64;
             term *= -x / nf;
             let d = term * a / (a + nf);
             s += d;
             if d.abs() <= s.abs() * EPS * 0.5 {
+                converged = true;
                 break;
             }
+        }
+        if !converged {
+            return (f64::NAN, f64::NAN);
         }
         let v = a * ln(x) - ln_gamma_1p(a);
         let u = exp(v);
@@ -293,13 +454,18 @@ fn gamma_pq(a: f64, x: f64) -> (f64, f64) {
         let mut ap = a;
         let mut del = 1.0 / a;
         let mut sum = del;
+        let mut converged = false;
         for _ in 0..MAX_TERMS {
             ap += 1.0;
             del *= x / ap;
             sum += del;
             if del <= sum * EPS * 0.5 {
+                converged = true;
                 break;
             }
+        }
+        if !converged {
+            return temme_pq(a, x);
         }
         let p = sum * pre;
         (p, 1.0 - p)
@@ -308,6 +474,7 @@ fn gamma_pq(a: f64, x: f64) -> (f64, f64) {
         let mut c = 1.0 / TINY;
         let mut d = 1.0 / b;
         let mut h = d;
+        let mut converged = false;
         for i in 1..MAX_TERMS {
             let an = -(i as f64) * (i as f64 - a);
             b += 2.0;
@@ -323,8 +490,12 @@ fn gamma_pq(a: f64, x: f64) -> (f64, f64) {
             let del = d * c;
             h *= del;
             if (del - 1.0).abs() <= EPS * 0.5 {
+                converged = true;
                 break;
             }
+        }
+        if !converged {
+            return temme_pq(a, x);
         }
         let q = pre * h;
         (1.0 - q, q)
@@ -452,14 +623,22 @@ fn gamma_inv(a: f64, p: f64, upper: bool) -> f64 {
 
 /// A point inside `(lo, hi)`, `x` the last iterate: the geometric mean
 /// while the bracket spans more than a factor of 2, else the midpoint; an
-/// open end is stepped by a factor of 2 from `x`.
+/// open end is stepped by a factor of 2 from `x`. The geometric mean is
+/// `√(lo hi)`, and `lo √(hi/lo)` only where that product overflows or
+/// underflows (both ends past `1.3·10¹⁵⁴`, or below `1.5·10⁻¹⁵⁴`), so its
+/// root is not inside the bracket.
 pub(super) fn bisect(lo: f64, hi: f64, x: f64) -> f64 {
     if hi == f64::INFINITY {
         x * 2.0
     } else if lo == 0.0 {
         x / 2.0
     } else if hi > 2.0 * lo {
-        (lo * hi).sqrt()
+        let g = (lo * hi).sqrt();
+        if g > lo && g < hi {
+            g
+        } else {
+            lo * (hi / lo).sqrt()
+        }
     } else {
         0.5 * (lo + hi)
     }

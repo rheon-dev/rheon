@@ -306,3 +306,141 @@ fn ln_gammainc_is_finite_where_its_value_underflows() {
     assert_eq!(super::ln_gammainc(5.0, 0.0), f64::NEG_INFINITY);
     assert!(super::ln_gammainc(-1.0, 1.0).is_nan());
 }
+
+/// `scipy.special.gammainc` and `gammaincc` (scipy 1.18.1, 2026-12-05) at
+/// shapes from `10⁹` to `10³⁰`, within a few `√a` of `x = a`: `(a, x, P,
+/// Q)`. Each point lies in scipy's own asymptotic band (`a > 200`,
+/// `|x − a|/a < 4.5/√a`), where scipy reads Temme's expansion; outside it
+/// scipy's series is capped at 2,000 terms and is the wrong side to ask
+/// (`P(10¹², 10¹² − 8·10⁶)` reads `1.0e-17` there, against `6.2e-16`).
+/// At each, the series or the continued fraction once ran to its cap and
+/// returned the partial sum (`P(10⁹, 10⁹) = 0.50078` and `Q = 0.49922`,
+/// `P(10¹⁰, 10¹⁰) = 0.341`), or NaN at `a = x = 10¹⁶`.
+const SCIPY_LARGE_A: [(f64, f64, f64, f64); 10] = [
+    (1e9, 1e9, 0.5000042052208701, 0.4999957947791299),
+    (1e10, 1e10, 0.5000013298076014, 0.4999986701923987),
+    (1e12, 999999000000.0, 0.1586552539314168, 0.8413447460685831),
+    (1e12, 1e12, 0.5000001329807602, 0.4999998670192399),
+    (
+        1e14,
+        100000000000002.0,
+        0.500000093086532,
+        0.4999999069134679,
+    ),
+    (1e16, 1e16, 0.5000000013298076, 0.4999999986701924),
+    (
+        9007199254740992.0,
+        9007199254740992.0,
+        0.50000000140118,
+        0.49999999859882,
+    ),
+    (
+        1e20,
+        9.999999997e19,
+        0.0013498957613436266,
+        0.9986501042386563,
+    ),
+    (1e30, 1e30, 0.5000000000000001, 0.4999999999999999),
+    (
+        1e11,
+        99999300000.0,
+        0.013428206229100802,
+        0.9865717937708992,
+    ),
+];
+
+#[test]
+fn the_incomplete_gamma_at_a_large_shape_is_scipys() {
+    for (a, x, p, q) in SCIPY_LARGE_A {
+        let (gp, gq) = (gammainc(a, x), gammaincc(a, x));
+        // The smaller of the two to 8 ulps (2 the most measured), the
+        // larger to its own rounding as `1 −` the smaller.
+        let (small, got, big, got_big) = if p < q {
+            (p, gp, q, gq)
+        } else {
+            (q, gq, p, gp)
+        };
+        assert!(ulps(got, small) <= 8.0, "a {a} x {x}: {got} vs {small}");
+        assert!(
+            (got_big - big).abs() <= 2.0 * f64::EPSILON,
+            "a {a} x {x}: {got_big} vs {big}"
+        );
+    }
+    // Where the continued fraction converges at such a shape (a few `√a`
+    // above `a`), the prefix `xᵃ e⁻ˣ/Γ(a)` carries `a (ln(1 + t) − t)`'s
+    // rounding, about `|x − a|` ulps: 7.8e-12 from scipy at `(3·10⁹, 3·10⁹ +
+    // 10⁵)`, 5.8e-7 at `(10²⁰, 10²⁰ + 3·10¹⁰)`. A caller reads that side
+    // (the fraction's fast side), so those values stand as they were.
+    for (a, x, want) in [
+        (3e9, 3000100000.0, 0.033945647409080446),
+        (1e20, 1.0000000003e20, 0.0013498957637072765),
+    ] {
+        let q = gammaincc(a, x);
+        assert!(
+            (q - want).abs() <= 2.0 * f64::EPSILON * (x - a) * want,
+            "{a} {x}: {q}"
+        );
+    }
+}
+
+/// 45-digit mpmath (the defining series, `P = xᵃ e⁻ˣ/Γ(a+1) Σ xⁿ/((a+1)…(a+n))`
+/// summed to `10⁻⁴²`; `Q = 1 − P` at that precision), `(a, x, the smaller of
+/// P and Q)`, at `x = a + k√a`, `k` in `−6, −0.3, 0, 2.5, 6`: shapes the
+/// series and the fraction still converge at (at most about 90,000 terms).
+const MPMATH_MID_A: [(f64, f64, f64); 20] = [
+    (300000.0, 296713.664654969, 8.643560486089173e-10),
+    (300000.0, 299835.6832327485, 0.3822998150475686),
+    (300000.0, 300000.0, 0.4997572114553724),
+    (300000.0, 301369.30639376293, 0.006265718974950734),
+    (300000.0, 303286.335345031, 1.1236740857196076e-09),
+    (1000000.0, 994000.0, 9.178900262302024e-10),
+    (1000000.0, 999700.0, 0.3822042718895688),
+    (1000000.0, 1000000.0, 0.4998670192391274),
+    (1000000.0, 1002500.0, 0.0062403548610883075),
+    (1000000.0, 1006000.0, 1.0597397352843812e-09),
+    (25000000.0, 24970000.0, 9.724993417602576e-10),
+    (25000000.0, 24998500.0, 0.3821117155961194),
+    (25000000.0, 25000000.0, 0.49997340384796735),
+    (25000000.0, 25012500.0, 0.0062158008330523784),
+    (25000000.0, 25030000.0, 1.0008540945591697e-09),
+    (100000000.0, 99940000.0, 9.795213436473598e-10),
+    (100000000.0, 99997000.0, 0.38210014663918174),
+    (100000000.0, 100000000.0, 0.49998670192398587),
+    (100000000.0, 100025000.0, 0.006212732928942357),
+    (100000000.0, 100060000.0, 9.936984827342553e-10),
+];
+
+/// The expansion against 45-digit mpmath where the series and the fraction
+/// also converge, to a few ulps beyond its own rounding (`y = a η²/2`, 18 at
+/// `k = 6`, carries two roundings of `s = (x − a)/a` doubled by the square,
+/// which `exp(−y)` and `erfc(√y)` each turn into `2y` ulps); and the series and
+/// the fraction there within their own rounding, about `|x − a|` ulps of
+/// the prefix and up to an ulp a term (about `9√a` terms), so the expansion
+/// reads, where they cannot converge, the value they would have given.
+/// Measured: the expansion at most 51 ulps (at `y = 18`), the series and the
+/// fraction up to 14,000 (`a = 10⁸`, `x = a − 6√a`).
+#[test]
+fn the_expansion_is_mpmaths_where_the_series_and_the_fraction_converge() {
+    for (a, x, want) in MPMATH_MID_A {
+        let y = a * (x / a - 1.0 - libm::log(x / a));
+        let (tp, tq) = super::gamma::temme_pq(a, x);
+        let (p, q) = super::gamma::gamma_pq(a, x);
+        let (t, old) = if x < a { (tp, p) } else { (tq, q) };
+        assert!(ulps(t, want) <= 8.0 + 4.0 * y, "a {a} x {x}: {t} vs {want}");
+        assert!(
+            ulps(old, want) <= 8.0 + 4.0 * y + 2.0 * (x - a).abs() + 9.0 * libm::sqrt(a),
+            "a {a} x {x}: {old} vs {want}"
+        );
+    }
+}
+
+/// The expansion reads only its documented domain, `|η| <= 0.3` with its
+/// four terms in `1/a` enough, and is NaN outside it: never a truncated sum.
+#[test]
+fn the_expansion_is_nan_outside_its_domain() {
+    // a = 100: the fourth term in 1/a is still above the sum's rounding.
+    assert!(super::gamma::temme_pq(100.0, 100.0).0.is_nan());
+    // x = 2a: |η| = 0.62.
+    assert!(super::gamma::temme_pq(1e10, 2e10).1.is_nan());
+    assert!(!super::gamma::temme_pq(1e10, 1e10).1.is_nan());
+}

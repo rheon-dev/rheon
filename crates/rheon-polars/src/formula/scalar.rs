@@ -31,12 +31,17 @@
 //! a ± b   e_a + e_b
 //! a · b   |a| e_b + |b| e_a + e_a e_b
 //! a / b   (e_a + |a/b| e_b) / (|b| − e_b)          infinite where |b| <= e_b
-//! exp a   |v| (exp(e_a) − 1)                       plus 2 ulps of v
+//! exp a   (|v| + 4η) (exp(e_a) − 1)                plus 2 ulps of v
 //! ln a    −ln(1 − e_a/a)                           infinite where e_a >= a; plus 2 ulps
 //! √a      e_a / (√a + √max(a − e_a, 0))
 //! Φ(a)    φ(max(|a| − e_a, 0)) e_a + φ(a) |a| 2u    plus 2 ulps of v
-//! a ** b  |v| (exp(|b| l + |ln|a|| e_b + l e_b) − 1),  l = −ln(1 − e_a/|a|); plus 2 ulps
+//! a ** b  (|v| + 4η) (exp(|b| l + |ln|a|| e_b + l e_b) − 1),  l = −ln(1 − e_a/|a|); plus 2 ulps
+//!         exactly 1, with no bound, where b is exactly 0
 //! ```
+//!
+//! with `η = 2^-1074`: `|v| + 4η` bounds the true value's magnitude where
+//! `v` underflowed to 0, so an operand's error still reaches the value it
+//! allows, `exp(a + e_a)`.
 //!
 //! The solve reads a sign as certain only where the value exceeds its bound,
 //! so the bound decides which roots are certified (`rheon_core::find_root`).
@@ -194,8 +199,12 @@ fn unary(op: Op, a: Bounded) -> Bounded {
         Op::Neg => Bounded::new(-x, e),
         Op::Abs => Bounded::new(x.abs(), e),
         Op::Exp => {
+            // `|v| + 4 η` bounds the true value's magnitude even where `v`
+            // underflowed to 0 (an underflowed result is below `2 η`), so
+            // the operand's error still reaches `exp(x + e)`; and a positive
+            // times an infinite `expm1` stays infinite, never NaN.
             let v = x.exp();
-            rounded(v, v.abs() * e.exp_m1(), true)
+            rounded(v, (v.abs() + 4.0 * ETA) * e.exp_m1(), true)
         }
         Op::Sqrt => {
             let v = x.sqrt();
@@ -251,6 +260,10 @@ fn binary(op: Op, a: Bounded, b: Bounded) -> Bounded {
             q
         }
         Op::Pow => {
+            if y == 0.0 && ey == 0.0 {
+                // `x ** 0` is exactly 1, whatever `x` and its error.
+                return Bounded::exact(1.0);
+            }
             let v = x.powf(y);
             let spread = if ex == 0.0 && ey == 0.0 {
                 0.0
@@ -259,8 +272,10 @@ fn binary(op: Op, a: Bounded, b: Bounded) -> Bounded {
                 // real power; a base of 0 with an uncertain one, no bound.
                 f64::INFINITY
             } else {
+                // `|v| + 4 η`, as `exp`'s: the true power's magnitude where
+                // `v` underflowed.
                 let l = ln_spread(x.abs(), ex);
-                v.abs() * (y.abs() * l + x.abs().ln().abs() * ey + l * ey).exp_m1()
+                (v.abs() + 4.0 * ETA) * (y.abs() * l + x.abs().ln().abs() * ey + l * ey).exp_m1()
             };
             rounded(v, spread, true)
         }
