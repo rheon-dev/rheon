@@ -207,7 +207,12 @@ pub fn f_sf(f: f64, d1: f64, d2: f64) -> f64 {
     }
 }
 
-/// Log of `P(a, x)`, returning `-inf` when `P(a, x) == 0`.
+/// The most terms [`ln_gammainc`]'s series takes: the incomplete gamma function's own
+/// cap, enough near `x = a` to `a` about `10⁸`.
+const LN_GAMMAINC_TERMS: usize = 100_000;
+
+/// Log of `P(a, x)`, returning `-inf` when `P(a, x) == 0`, and NaN where its
+/// series below `x = a + 1` does not converge within its cap.
 ///
 /// Below `x = a + 1`, `P(a, x)` is `x^a e^{-x} / Γ(a)` times a positive
 /// series, and the log is taken of the prefactor's logarithm plus the log of
@@ -230,14 +235,22 @@ fn ln_gammainc(a: f64, x: f64) -> f64 {
         };
     }
     // S = Σ_{n ≥ 0} x^n / (a (a+1) … (a+n)), a sum of positive terms ≥ 1/a
-    // that stops once a term is below the sum's rounding.
+    // that stops once a term is below the sum's rounding. Near `x = a` it
+    // takes about `9√a` terms; past `a = 2⁵³`, where `a + n` rounds to `a`,
+    // a term at `x = a` never falls. A sum that has not met its stop test
+    // within the cap is not a number, never a partial sum.
     let mut term = 1.0 / a;
     let mut sum = term;
     let mut n = 1.0;
+    let mut steps = 0usize;
     while term > sum * f64::EPSILON * 0.5 {
+        if steps == LN_GAMMAINC_TERMS {
+            return f64::NAN;
+        }
         term *= x / (a + n);
         sum += term;
         n += 1.0;
+        steps += 1;
     }
     // The prefactor's log, direct: the Stirling form of `ln_gamma_prefactor`
     // loses about 1e-10 relative at a = 40, x = 10⁻⁶.

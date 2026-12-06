@@ -475,3 +475,18 @@ fn the_prefix_keeps_its_digits_near_x_equal_a() {
         assert!((got - want).abs() <= tol, "a {a} x {x}: {got} vs {want}");
     }
 }
+
+/// Past `a = 2⁵³` `a + n` rounds to `a`, so below `x = a + 1` the series'
+/// terms fall by `x/a` alone, here `1 − 10⁻¹²`: some `4·10¹³` terms, which the
+/// loop once ran without a cap. It now stops at its cap with NaN.
+#[test]
+fn ln_gammainc_stops_at_its_cap() {
+    let a = libm::ldexp(1.0, 55);
+    let x = a * (1.0 - 1e-12);
+    assert!(x < a + 1.0);
+    let t = std::time::Instant::now();
+    assert!(super::ln_gammainc(a, x).is_nan());
+    assert!(t.elapsed().as_secs_f64() < 10.0);
+    // Where the series converges within the cap, as it was.
+    assert!(super::ln_gammainc(1e6, 1e6 - 3e3).is_finite());
+}
