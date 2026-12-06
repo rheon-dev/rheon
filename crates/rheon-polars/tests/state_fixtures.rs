@@ -547,6 +547,23 @@ fn windows_extrema_config() -> WindowsConfig {
     .unwrap()
 }
 
+/// `ties = "prefix"` (task 675): a kernel's and a profile's `ties`, written
+/// only where it is not the default, on a mean, a windowed extremum, a sum
+/// looking ahead (so rows are held across the save) and a profile, each read
+/// at its row.
+fn windows_ties_config() -> WindowsConfig {
+    serde_json::from_str(
+        r#"{"formulas": [
+               {"name": "mean", "tree": ["ewm_mean", ["col", "mid"], {"half_life": 5.0, "ties": "prefix"}]},
+               {"name": "hi", "tree": ["rolling_max", ["col", "mid"], {"window_size": 10.0, "ties": "prefix"}]},
+               {"name": "ahead", "tree": ["rewm_sum", ["col", "mid"], {"half_life": 5.0, "window_size": 10.0, "closed": "left", "ties": "prefix"}]},
+               {"name": "phase", "tree": ["ewm_profile", ["col", "mid"], {"period": 6.0, "bins": 3, "half_life": 5.0, "ties": "prefix"}]}
+             ],
+             "clock": "t", "gap_cap": 50.0}"#,
+    )
+    .unwrap()
+}
+
 /// The row operators of task 564 (windows state 14): a run length exact
 /// and under a `tol`, a clock lag and drift whose sums are open across the
 /// save, a clock step's mean, corrected spread and count of repeats, beside
@@ -2134,6 +2151,14 @@ fn windows_extrema_run(bytes: &[u8], input: &DataFrame) -> Ran {
     windows_run_of(windows_extrema_config(), bytes, input)
 }
 
+fn windows_ties_first() -> (Vec<u8>, DataFrame) {
+    windows_first_of(windows_ties_config(), window_input(&frame()))
+}
+
+fn windows_ties_run(bytes: &[u8], input: &DataFrame) -> Ran {
+    windows_run_of(windows_ties_config(), bytes, input)
+}
+
 fn windows_exact_order_config() -> WindowsConfig {
     serde_json::from_str(
         r#"{"formulas": [
@@ -3362,6 +3387,11 @@ fn kinds() -> Vec<Kind> {
             name: "with_windows_extrema",
             first: windows_extrema_first,
             run: windows_extrema_run,
+        },
+        Kind {
+            name: "with_windows_ties",
+            first: windows_ties_first,
+            run: windows_ties_run,
         },
         Kind {
             name: "with_windows_cross",
@@ -4850,7 +4880,7 @@ fn every_current_fixture_is_written_in_the_envelope() {
             ("checkpoint", 1),
             ("merge", 4),
             ("refresh_time", 6),
-            ("windows", 16)
+            ("windows", 17)
         ]
     );
     // A checkpoint's stages, each a whole state of its kind; and the bank's
@@ -5839,6 +5869,45 @@ fn the_profile_units_fixture_freezes_the_harmonic_sums() {
         harm.iter().any(|(p, _)| p.contains(".u.")),
         "no variance's squared sums in the file"
     );
+}
+
+/// The `with_windows_ties` fixture freezes `ties = "prefix"` (task 675) in
+/// each place it is written: three kernels', a profile's and the call's
+/// formulas', and nowhere in a fixture of the default.
+#[test]
+fn the_ties_fixture_freezes_the_prefix_kernels() {
+    if regenerating() {
+        return;
+    }
+    let ties_of = |name: &str| {
+        let f = frozen::ALL
+            .iter()
+            .find(|f| f.name == name)
+            .unwrap_or_else(|| panic!("the {name} fixture"));
+        let v = rmpv::decode::read_value(&mut unhex(f.state).as_slice()).unwrap();
+        let mut all = Vec::new();
+        leaves(&v, "", &mut all);
+        all.iter()
+            .filter(|(p, v)| p.ends_with(".ties") && v.as_str() == Some("prefix"))
+            .map(|(p, _)| p.clone())
+            .collect::<Vec<String>>()
+    };
+    let held = ties_of("with_windows_ties");
+    assert_eq!(
+        held.iter().filter(|p| p.contains("kernels.")).count(),
+        3,
+        "{held:?}"
+    );
+    assert_eq!(
+        held.iter().filter(|p| p.contains("profiles.")).count(),
+        1,
+        "{held:?}"
+    );
+    assert!(
+        held.iter().any(|p| p.contains("formulas.")),
+        "no formula's ties in the file: {held:?}"
+    );
+    assert_eq!(ties_of("with_windows_extrema").len(), 0);
 }
 
 /// The `with_windows_anchors` fixture freezes a windowed queue's anchors

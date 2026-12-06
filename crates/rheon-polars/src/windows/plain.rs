@@ -111,6 +111,9 @@ pub(super) struct Derived {
     /// a windowed extremum, whose queue's bytes are checked a row at a time
     /// (task 561). Its core's rows are all `push`'s.
     pub(super) push_only: bool,
+    /// A backward kernel reads each row's window as the row joins
+    /// ([`KernelDef::reads_at_row`], `ties = "prefix"`).
+    pub(super) at_row: bool,
     /// Per kernel, its cap on a group's queue in rows (`extrema::cap_of`).
     pub(super) cap_rows: Vec<Option<usize>>,
     /// Per kernel, whether the plain loop folds it a block at a time
@@ -148,7 +151,11 @@ impl Derived {
                 Some(usize::try_from(cap / row).unwrap_or(usize::MAX))
             })
             .collect();
-        let push_only = kernels.iter().any(|k| k.since.is_some())
+        // A kernel under `ties = "prefix"` is `push`'s alone: the plain loop
+        // reads a stamp's rows together.
+        let push_only = kernels
+            .iter()
+            .any(|k| k.since.is_some() || k.ties == Ties::Prefix)
             || cap_rows.iter().any(Option::is_some)
             || ops.iter().any(|o| o.stat == Stat::PointMean);
         let fast = (0..kernels.len())
@@ -167,6 +174,7 @@ impl Derived {
             n_wait,
             off,
             push_only,
+            at_row: kernels.iter().any(KernelDef::reads_at_row),
             cap_rows,
             fast,
             taken: 0,

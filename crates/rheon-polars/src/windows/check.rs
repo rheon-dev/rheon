@@ -230,6 +230,7 @@ impl Windows {
     pub(crate) fn is_legacy_placeholder(&self) -> bool {
         self.kernels.as_slice()
             == [KernelDef {
+                ties: crate::windows::Ties::Instant,
                 direction: Direction::Backward,
                 half_life: f64::INFINITY,
                 window_size: Some(1.0),

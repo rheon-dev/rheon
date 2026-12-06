@@ -46,7 +46,7 @@ use serde_json::{Map, Value, json};
 use crate::span::Span;
 use crate::windows::{
     Closed, CrossStat, Direction, Interp, OpKind, PROFILE_STATE_BYTES_CEILING, Partial,
-    ProfileStat, RankMethod, Stat,
+    ProfileStat, RankMethod, Stat, Ties,
 };
 
 /// A literal, as JSON carries it.
@@ -123,6 +123,10 @@ pub struct OpNode {
     pub half_life: Option<Span>,
     pub window_size: Option<Span>,
     pub closed: Closed,
+    /// Which rows of the row's own stamp a window holds: `Instant` unless
+    /// the call says `"prefix"` (task 675); written only then, so a formula
+    /// of the default keeps its text, its column's name and its state bytes.
+    pub ties: Ties,
     pub min_samples: u32,
     /// Unset takes the direction's default: `keep` backward, `null` forward.
     pub partial: Option<Partial>,
@@ -289,6 +293,7 @@ impl OpNode {
             half_life: None,
             window_size: None,
             closed: Closed::Right,
+            ties: Ties::Instant,
             min_samples: 1,
             partial: None,
             bias: false,
@@ -359,6 +364,9 @@ impl OpNode {
             return Value::Object(m);
         }
         m.insert("closed".into(), json!(self.closed.name()));
+        if self.ties == Ties::Prefix {
+            m.insert("ties".into(), json!(self.ties.name()));
+        }
         m.insert("min_samples".into(), json!(self.min_samples));
         if let Some(p) = self.partial {
             m.insert("partial".into(), json!(p.name()));
@@ -465,6 +473,18 @@ impl OpNode {
         }
         Value::Object(m)
     }
+}
+
+/// A window operator's `ties`: which rows of the row's own stamp its
+/// window holds, `"instant"` (the default) or `"prefix"`.
+fn ties_of(name: &str, v: &Value) -> Result<Ties, String> {
+    v.as_str().and_then(Ties::parse).ok_or_else(|| {
+        format!(
+            "{name}: ties must be \"instant\" or \"prefix\", but it is {}. Set ties to one of \
+             those words.",
+            short(v)
+        )
+    })
 }
 
 /// One node of a formula.
@@ -946,6 +966,7 @@ impl Node {
                     half_life: None,
                     window_size: None,
                     closed: Closed::Right,
+                    ties: Ties::Instant,
                     min_samples: 2,
                     partial: None,
                     bias: false,
@@ -1189,6 +1210,7 @@ impl Node {
                     half_life: None,
                     window_size: None,
                     closed: Closed::Right,
+                    ties: Ties::Instant,
                     min_samples: u32::from(!sum),
                     partial: None,
                     bias: false,
@@ -1278,6 +1300,7 @@ impl Node {
                                     )
                                 })?;
                         }
+                        "ties" => op.ties = ties_of(name, v)?,
                         "min_samples" => {
                             // The ceiling is named: a count past a `u32` was
                             // refused as one below 1 (review round 4, PD4).
@@ -1368,7 +1391,7 @@ impl Node {
                         other if ext => {
                             return Err(format!(
                                 "{name}: {other:?} is not one of its parameters, which are \
-                                 window_size, closed, min_samples, partial, since and \
+                                 window_size, closed, ties, min_samples, partial, since and \
                                  max_state_bytes. Remove {other:?}, or correct its name.{}",
                                 if other == "half_life" {
                                     " An extremum weighs no row, so it has no half_life."
@@ -1380,22 +1403,22 @@ impl Node {
                         other if exact_q => {
                             return Err(format!(
                                 "{name}: {other:?} is not one of its parameters, which are \
-                                 quantile, window_size, interpolation, closed, min_samples, \
-                                 partial and max_state_bytes. Remove {other:?}, or correct its \
+                                 quantile, window_size, interpolation, closed, ties, \
+                                 min_samples, partial and max_state_bytes. Remove {other:?}, or correct its \
                                  name."
                             ));
                         }
                         other if exact_r => {
                             return Err(format!(
                                 "{name}: {other:?} is not one of its parameters, which are \
-                                 window_size, method, closed, min_samples, partial and \
+                                 window_size, method, closed, ties, min_samples, partial and \
                                  max_state_bytes. Remove {other:?}, or correct its name."
                             ));
                         }
                         other => {
                             return Err(format!(
                                 "{name}: {other:?} is not one of its parameters, which are \
-                                 half_life, window_size, closed, min_samples{}. Remove \
+                                 half_life, window_size, closed, ties, min_samples{}. Remove \
                                  {other:?}, or correct its name.",
                                 if var {
                                     ", partial and bias"
@@ -1905,6 +1928,7 @@ fn moments_from_json(args: &[Value]) -> Result<Node, String> {
         half_life: None,
         window_size: None,
         closed: Closed::Right,
+        ties: Ties::Instant,
         min_samples: 1,
         partial: None,
         bias: false,
@@ -1942,6 +1966,7 @@ fn moments_from_json(args: &[Value]) -> Result<Node, String> {
                     ));
                 }
             }
+            "ties" => op.ties = ties_of(NAME, v)?,
             "partial" => {
                 op.partial = Some(Partial::parse(v.as_str().unwrap_or("")).ok_or_else(|| {
                     format!(
@@ -2030,7 +2055,8 @@ fn moments_from_json(args: &[Value]) -> Result<Node, String> {
             other => {
                 return Err(format!(
                     "{NAME}: {other:?} is not one of its parameters, which are half_life, \
-                     window_size, closed, partial, powers, lags, kind, bias and lag_tolerance. \
+                     window_size, closed, ties, partial, powers, lags, kind, bias and \
+                     lag_tolerance. \
                      Remove {other:?}, or correct its name."
                 ));
             }
@@ -2362,6 +2388,7 @@ fn profile_of(input: Node, params: &Map<String, Value>) -> Result<OpNode, String
         half_life: None,
         window_size: None,
         closed: Closed::Right,
+        ties: Ties::Instant,
         min_samples: 1,
         partial: None,
         bias: false,
@@ -2407,6 +2434,7 @@ fn profile_of(input: Node, params: &Map<String, Value>) -> Result<OpNode, String
                     )
                 })?;
             }
+            "ties" => op.ties = ties_of(name, v)?,
             "period" => period = Some(span_of(name, k, v)?),
             "offset" => offset = Some(span_of(name, k, v)?),
             "bins" => {
@@ -2494,8 +2522,8 @@ fn profile_of(input: Node, params: &Map<String, Value>) -> Result<OpNode, String
             other => {
                 return Err(format!(
                     "{name}: {other:?} is not one of its parameters, which are period, bins, \
-                     harmonics, half_life, window_size, stat, quantile, closed, offset, weight, \
-                     min_samples, bias and max_state_bytes. Remove {other:?}, or correct its name."
+                     harmonics, half_life, window_size, stat, quantile, closed, ties, offset, \
+                     weight, min_samples, bias and max_state_bytes. Remove {other:?}, or correct its name."
                 ));
             }
         }
@@ -2730,6 +2758,60 @@ mod tests {
             old.to_json().to_string(),
             r#"["fill_null",["col","a"],["lit"]]"#
         );
+    }
+
+    /// Task 675: `ties` round-trips on every window operator that takes it,
+    /// is written only as `"prefix"`, so a formula of the default keeps its
+    /// text (and its column's name), and names its words when wrong. An
+    /// operator that reads no window of its own stamp (a cross operator, a
+    /// step) takes none.
+    #[test]
+    fn ties_round_trips_and_the_default_is_not_written() {
+        for text in [
+            r#"["ewm_mean",["col","x"],{"closed":"right","half_life":5.0,"min_samples":1,"ties":"prefix"}]"#,
+            r#"["rewm_sum",["col","x"],{"closed":"left","half_life":5.0,"min_samples":0,"ties":"prefix","window_size":3.0}]"#,
+            r#"["rolling_max",["col","x"],{"closed":"right","min_samples":1,"since":["col","e"],"ties":"prefix"}]"#,
+            r#"["rolling_quantile",["col","x"],{"closed":"right","interpolation":"nearest","min_samples":1,"quantile":0.5,"ties":"prefix","window_size":3.0}]"#,
+            r#"["rolling_rank",["col","x"],{"closed":"right","method":"average","min_samples":1,"ties":"prefix","window_size":3.0}]"#,
+            r#"["ewm_var",["col","x"],{"bias":false,"closed":"right","half_life":5.0,"min_samples":1,"ties":"prefix"}]"#,
+            r#"["ewm_moments",["legs",["col","x"]],{"bias":true,"closed":"right","half_life":5.0,"kind":"central","lags":[0.0],"powers":[2],"ties":"prefix"}]"#,
+            r#"["ewm_profile",["col","x"],{"bins":3,"closed":"right","half_life":5.0,"min_samples":1,"period":6.0,"stat":"mean","ties":"prefix"}]"#,
+        ] {
+            let node = tree(text);
+            let Node::Op(op) = &node else {
+                panic!("{text}: not an operator")
+            };
+            assert_eq!(op.ties, Ties::Prefix, "{text}");
+            assert_eq!(node.to_json().to_string(), text, "{text}");
+            let instant = text.replace(r#""ties":"prefix""#, r#""ties":"instant""#);
+            let default = tree(&instant);
+            let Node::Op(d) = &default else {
+                panic!("{text}: not an operator")
+            };
+            assert_eq!(d.ties, Ties::Instant, "{text}");
+            assert!(!default.to_json().to_string().contains("ties"), "{text}");
+            assert_ne!(op.key(), d.key(), "{text}: one column for both");
+        }
+        let err =
+            Node::parse(r#"["ewm_sum",["col","x"],{"half_life":1,"ties":"all"}]"#).unwrap_err();
+        assert!(
+            err.contains(r#"ties must be "instant" or "prefix", but it is "all""#),
+            "{err}"
+        );
+        for text in [
+            r#"["cross_mean",["col","x"],{"ties":"prefix"}]"#,
+            r#"["clock_step",["col","x"],{"half_life":1,"ties":"prefix"}]"#,
+        ] {
+            let err = Node::parse(text).unwrap_err();
+            assert!(
+                err.contains(r#""ties" is not one of its parameters"#),
+                "{text}: {err}"
+            );
+        }
+        assert_eq!(Ties::parse("instant"), Some(Ties::Instant));
+        assert_eq!(Ties::parse("prefix").map(Ties::name), Some("prefix"));
+        assert_eq!(Ties::Instant.name(), "instant");
+        assert_eq!(Ties::parse("tie"), None);
     }
 
     /// The rebuilt expression computes what the formula says, on a frame.
@@ -3093,7 +3175,7 @@ mod tests {
             (
                 r#"["ewm_quantile",["col","a"],{"half_life":1,"quantile":0.5,"bias":true}]"#,
                 "\"bias\" is not one of its parameters, which are half_life, window_size, closed, \
-                 min_samples, partial and quantile",
+                 ties, min_samples, partial and quantile",
             ),
             (
                 r#"["rewm_quantile",["col","a"],{"half_life":1,"quantile":0.5}]"#,

@@ -231,6 +231,7 @@ fn build_legacy_placeholder_core(cfg: &WindowsConfig, df: &DataFrame) -> Windows
     .unwrap();
     let mut core = Windows::new(
         vec![KernelDef {
+            ties: crate::windows::Ties::Instant,
             direction: Direction::Backward,
             half_life: f64::INFINITY,
             window_size: Some(1.0),

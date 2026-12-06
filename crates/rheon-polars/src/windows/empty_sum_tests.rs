@@ -9,6 +9,7 @@ use super::*;
 /// The sum's output at each row of the stream `(stamp, value)`, NaN for null.
 fn sums(direction: Direction, closed: Closed, min_samples: u32, rows: &[(f64, f64)]) -> Vec<f64> {
     let kernel = KernelDef {
+        ties: crate::windows::Ties::Instant,
         direction,
         half_life: f64::INFINITY,
         window_size: Some(2.0),

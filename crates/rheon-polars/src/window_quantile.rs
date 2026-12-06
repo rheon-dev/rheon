@@ -827,6 +827,7 @@ mod tests {
 
     fn kernel(direction: Direction, half_life: f64, window: Option<f64>) -> KernelDef {
         KernelDef {
+            ties: crate::windows::Ties::Instant,
             direction,
             half_life,
             window_size: window,

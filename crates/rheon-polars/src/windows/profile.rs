@@ -56,7 +56,7 @@ use serde::{Deserialize, Serialize};
 
 use std::collections::VecDeque;
 
-use super::{Closed, Direction, Group, Held, KernelDef, Refusal};
+use super::{Closed, Direction, Group, Held, KernelDef, Refusal, Ties};
 use crate::stream::usable;
 use crate::window_quantile::QSide;
 
@@ -155,6 +155,11 @@ pub struct ProfileDef {
     /// series of `2K + 1` terms in the phase.
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub harmonics: u32,
+    /// Which rows of the row's own stamp it reads (task 675): `Instant`, the
+    /// default, and then not written, so a state of the default keeps its
+    /// bytes.
+    #[serde(default, skip_serializing_if = "Ties::is_instant")]
+    pub ties: Ties,
 }
 
 fn is_zero_u32(k: &u32) -> bool {
@@ -221,13 +226,26 @@ impl ProfileDef {
             },
             closed: self.closed,
             since: None,
+            ties: Ties::Instant,
         }
     }
 
     /// Whether a row reads the rows of its own stamp: then it waits for
     /// the stamp to close.
     pub fn waits(&self) -> bool {
-        self.closed.near(Direction::Backward)
+        self.closed.near(Direction::Backward) && self.ties == Ties::Instant
+    }
+
+    /// Whether a row's value is read as its stamp begins, before the
+    /// stamp's rows join: under `"left"` and `"none"`.
+    fn reads_before_stamp(&self) -> bool {
+        !self.closed.near(Direction::Backward)
+    }
+
+    /// Whether a row reads the rows of its own stamp up to itself, as it
+    /// joins (`ties = "prefix"`).
+    pub fn reads_at_row(&self) -> bool {
+        self.closed.near(Direction::Backward) && self.ties == Ties::Prefix
     }
 
     /// A definition this core can run.
@@ -1022,11 +1040,11 @@ pub(super) fn row(
                 let before = h.bytes(def);
                 h.evict(def, &k, now);
                 st.bytes = st.bytes - before + h.bytes(def);
-                if !def.waits() {
+                if def.reads_before_stamp() {
                     st.left = h.read(def, &k, phi);
                 }
             }
-            if !def.waits() {
+            if def.reads_before_stamp() {
                 let r = (seq - held.first) as usize;
                 held.values[r * held.n_outputs + out.first + j] = st.left;
             }
@@ -1039,6 +1057,10 @@ pub(super) fn row(
                     st.bytes = st.bytes - before + h.bytes(def);
                 }
             }
+            if def.reads_at_row() {
+                let r = (seq - held.first) as usize;
+                held.values[r * held.n_outputs + out.first + j] = read_now(def, st);
+            }
             continue;
         }
         if new_stamp || st.at.is_none() || clock.is_none() {
@@ -1050,7 +1072,7 @@ pub(super) fn row(
                 wb.evict(def, &k, now);
                 st.bytes = st.bytes - before + wb.bytes(def);
             }
-            if !def.waits() {
+            if def.reads_before_stamp() {
                 st.left = if def.keeps_rows() {
                     read_win(def, &k, &st.win[b as usize])
                 } else {
@@ -1058,7 +1080,7 @@ pub(super) fn row(
                 };
             }
         }
-        if !def.waits() {
+        if def.reads_before_stamp() {
             let r = (seq - held.first) as usize;
             held.values[r * held.n_outputs + out.first + j] = st.left;
         }
@@ -1076,6 +1098,36 @@ pub(super) fn row(
                 }
             }
         }
+        if def.reads_at_row() {
+            let r = (seq - held.first) as usize;
+            held.values[r * held.n_outputs + out.first + j] = read_now(def, st);
+        }
+    }
+}
+
+/// An operator's value as its state stands, at the stamp it was last read
+/// at: what the rows of a stamp read under `"right"` and `"both"`, together
+/// once the stamp has closed, or each as it joins under `ties = "prefix"`.
+fn read_now(def: &ProfileDef, st: &mut ProfState) -> f64 {
+    match st.at {
+        None => f64::NAN,
+        Some((_, now)) if def.harmonics > 0 => {
+            let k = def.kernel();
+            let h = st.harm.as_mut().expect("a harmonic fit");
+            let before = h.bytes(def);
+            h.evict(def, &k, now);
+            st.bytes = st.bytes - before + h.bytes(def);
+            h.read(def, &k, st.phi.unwrap_or(0.0))
+        }
+        Some((b, now)) if def.keeps_rows() => {
+            let k = def.kernel();
+            let wb = &mut st.win[b as usize];
+            let before = wb.bytes(def);
+            wb.evict(def, &k, now);
+            st.bytes = st.bytes - before + wb.bytes(def);
+            read_win(def, &k, &st.win[b as usize])
+        }
+        Some((b, now)) => read(def, &st.buckets[b as usize], now),
     }
 }
 
@@ -1085,26 +1137,7 @@ pub(super) fn flush(out: &Out<'_>, g: &mut Group, pending: &[u64], held: &mut He
         if !def.waits() {
             continue;
         }
-        let v = match st.at {
-            None => f64::NAN,
-            Some((_, now)) if def.harmonics > 0 => {
-                let k = def.kernel();
-                let h = st.harm.as_mut().expect("a harmonic fit");
-                let before = h.bytes(def);
-                h.evict(def, &k, now);
-                st.bytes = st.bytes - before + h.bytes(def);
-                h.read(def, &k, st.phi.unwrap_or(0.0))
-            }
-            Some((b, now)) if def.keeps_rows() => {
-                let k = def.kernel();
-                let wb = &mut st.win[b as usize];
-                let before = wb.bytes(def);
-                wb.evict(def, &k, now);
-                st.bytes = st.bytes - before + wb.bytes(def);
-                read_win(def, &k, &st.win[b as usize])
-            }
-            Some((b, now)) => read(def, &st.buckets[b as usize], now),
-        };
+        let v = read_now(def, st);
         for &seq in pending {
             let r = (seq - held.first) as usize;
             held.values[r * held.n_outputs + out.first + j] = v;
@@ -1118,6 +1151,7 @@ mod tests {
 
     fn def(period: PhaseSpan, bins: u32) -> ProfileDef {
         ProfileDef {
+            ties: crate::windows::Ties::Instant,
             stat: ProfileStat::Mean,
             bins,
             period,

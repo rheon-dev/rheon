@@ -207,6 +207,7 @@ pub(super) fn profile_def(
         window: op.window_size.as_ref().map(phase),
         quantile: op.quantile,
         harmonics: params.harmonics,
+        ties: op.ties,
     };
     if def.bytes() > def.cap {
         let (what, fewer) = if def.harmonics > 0 {
