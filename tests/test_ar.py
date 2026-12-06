@@ -366,6 +366,30 @@ def test_select_is_ar_select_order_with_no_decay(ic, exog):
 
 
 @pytest.mark.parametrize("ic", ["aic", "bic", "hqic"])
+def test_select_passes_over_an_order_that_passes_through_every_row(ic):
+    """On the first rows of white noise fitted up to order 5, the order is
+    ``ar_select_order``'s criterion's minimum over the orders that leave a
+    residual degree of freedom: at as many rows as order 5 has
+    coefficients its fit passes through every row on any data, and its
+    criterion, rounding's logarithm, says nothing of the series. The
+    library scores that order too (and chose it on every stream);
+    ``vector_ar`` takes no such order either."""
+    p = 5
+    for seed in range(20):
+        y = np.random.default_rng(6430 + seed).standard_normal(16)
+        for n in range(p + 6, len(y) + 1):
+            spec = rp.spec.ar("a", targets=["y"], lags=p, select=ic, half_life=float("inf"))
+            got = _chosen(_out(spec, pl.DataFrame({"y": y[:n]})), p, 0)
+            crit = getattr(ar_select_order(y[:n], p, ic=ic, trend="c"), ic)
+            rows = n - p
+            free = {
+                (max(k) if k else 0): v for k, v in crit.items() if rows - 1 - len(k or ()) >= 1
+            }
+            want = min(free, key=free.__getitem__)
+            assert got == want, (ic, seed, n, got, free)
+
+
+@pytest.mark.parametrize("ic", ["aic", "bic", "hqic"])
 def test_select_under_decay_is_weighted_least_squares_per_order(ic):
     """Under decay and weights, the order is the argmin over WLS fits per
     order (statsmodels) of ``n ln RSS + penalty``, ``n`` Kish's count of the

@@ -132,8 +132,10 @@ pub struct ArCfg {
     pub max_state_bytes: Option<u64>,
     /// Choose the order by an information criterion after every learned
     /// row: lags `1..=q` for the `q` in `0..=max(lags)` that minimizes it,
-    /// every order fitted on the same rows, the features in each. `None`
-    /// fits every lag given.
+    /// every order fitted on the same rows, the features in each. An order
+    /// whose coefficients are as many as Kish's count of those rows, which
+    /// passes through every row on any data, is no candidate. `None` fits
+    /// every lag given.
     #[serde(default)]
     pub select: Option<ArSelect>,
     /// Clock units of history each fit is computed from, a hard cutoff
@@ -568,6 +570,14 @@ impl Ar {
             }
             let rss = w * (syy - explained);
             let k = (e + q + usize::from(intercept)) as f64;
+            // An order with no residual degree of freedom passes through
+            // every row on any data: its residual is rounding, and read as
+            // an exact fit it was chosen at as many rows as it has
+            // coefficients on white noise. It is no candidate, as an order
+            // of `vector_ar` short of `k` degrees of freedom is not.
+            if kish - k < 1.0 {
+                continue;
+            }
             let pen = match ic {
                 ArSelect::Aic => 2.0,
                 // `libm`'s logarithms, as the HQIC term's: the order chosen
@@ -577,8 +587,9 @@ impl Ar {
                 ArSelect::Bic => libm::log(kish),
                 ArSelect::Hqic => 2.0 * libm::log(libm::log(kish)),
             };
-            // An order that fits exactly, its residual rounding at or below
-            // 0, is the best there is: the first such wins.
+            // An order that fits exactly with a degree of freedom to spare,
+            // its residual rounding at or below 0, is the best there is:
+            // the first such wins.
             let value = if rss > 0.0 {
                 kish * libm::log(rss) + pen * k
             } else {
