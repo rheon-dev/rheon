@@ -297,7 +297,12 @@ def _stream_accumulators(
         else:
             # Project all needed expressions once per batch so group_by splits
             # aligned columns without re-evaluating struct field extractions per group.
-            exprs: list[pl.Expr] = [pl.col(k) for k in gkeys]
+            # The keys as their exact values: a nanosecond clock as its
+            # physical integer, where a Python datetime holds microseconds and
+            # read two keys 1 ns apart as one.
+            from rheon.polars import eval as _eval
+
+            exprs: list[pl.Expr] = _eval._exact_key_exprs(batch.schema, gkeys)
             if weight is not None:
                 exprs.append(pl.col(weight).alias("__w"))
             for idx, (_, _, pred_expr, y_expr) in enumerate(entries):
@@ -448,7 +453,11 @@ def compute_classification_metrics(
 
     if not rows:
         return pl.DataFrame(schema=out_schema)
-    out = pl.DataFrame(rows, schema=out_schema)
+    from rheon.polars import eval as _eval
+
+    out = _eval._restore_keys(
+        pl.DataFrame(rows, schema=_eval._physical_schema(out_schema)), key_schema
+    )
     return out.sort(keys) if keys else out
 
 
@@ -535,5 +544,9 @@ def compute_reliability_bins(
 
     if not rows:
         return pl.DataFrame(schema=out_schema)
-    out = pl.DataFrame(rows, schema=out_schema)
+    from rheon.polars import eval as _eval
+
+    out = _eval._restore_keys(
+        pl.DataFrame(rows, schema=_eval._physical_schema(out_schema)), key_schema
+    )
     return out.sort([*keys, "bin"])

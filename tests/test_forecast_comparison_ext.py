@@ -366,30 +366,37 @@ def test_mean_seqtest_cm_eb_matches_mapie_and_betting_and_clip_refusal():
     assert clipped["mean_seqtest"].struct.field("n_d").to_list() == [1, 2, 3]
 
 
-def test_giacomini_white_kish_effective_df_nw_and_min_samples():
-    """``giacomini_white`` gates on Kish effective sample size ``n_eff >= min_samples``,
-    ``n_eff >= q``, and ``df_NW = n_eff / (lags + 1) >= max(q + 1, 4)``."""
+def test_giacomini_white_gates_on_its_variances_size_and_refuses_an_unreachable_one():
+    """With ``half_life`` the gates read the size of the variance's sum,
+    ``(Σw²)² / Σw⁴``, whose supremum is ``(1 + λ²) / (1 - λ²)``: ``n_var >=
+    min_samples``, ``n_var >= q`` and ``n_var / (lags + 1) >= max(q + 1,
+    4)``. A ``half_life`` whose supremum never reaches them is refused at the
+    call, as ``diebold_mariano``'s is, where the statistic was null on every
+    row."""
     df = _two_spec_frame(seed=101, n=300)
-    # half_life=1.0 -> asymptotic Kish n_eff = 3.0 < 4.0: withheld on every row.
-    tiny = rp.eval.giacomini_white(
-        df, a="a", b="b", lags=0, instrument_lags=0, half_life=1.0, min_samples=1
-    )
-    assert tiny["giacomini_white"].struct.field("gw_y").null_count() == 300
-
-    # half_life=3.0 -> asymptotic n_eff ~ 8.66: with q=2, emits at lags=0 & min_samples=1,
-    # withheld at lags=2 (df_NW <= 2.89 < 4) or min_samples=15.
+    # half_life=3.0 -> supremum ~ 4.33: with q=2, read at lags=0 & min_samples=1.
     ok = rp.eval.giacomini_white(
         df, a="a", b="b", lags=0, instrument_lags=1, half_life=3.0, min_samples=1
     )
     assert ok["giacomini_white"].struct.field("gw_y").drop_nulls().len() > 0
-    bad_lags = rp.eval.giacomini_white(
-        df, a="a", b="b", lags=2, instrument_lags=1, half_life=3.0, min_samples=1
-    )
-    assert bad_lags["giacomini_white"].struct.field("gw_y").null_count() == 300
-    bad_ms = rp.eval.giacomini_white(
-        df, a="a", b="b", lags=0, instrument_lags=1, half_life=3.0, min_samples=15
-    )
-    assert bad_ms["giacomini_white"].struct.field("gw_y").null_count() == 300
+    # Each of the three gates out of reach: 1.67 rows at half_life=1 below
+    # 4; lags=2 asks 12 of 4.33; min_samples=15 asks 15.
+    for kw in (
+        {"lags": 0, "instrument_lags": 0, "half_life": 1.0, "min_samples": 1},
+        {"lags": 2, "instrument_lags": 1, "half_life": 3.0, "min_samples": 1},
+        {"lags": 0, "instrument_lags": 1, "half_life": 3.0, "min_samples": 15},
+    ):
+        with pytest.raises(ValueError, match="can never be read") as err:
+            rp.eval.giacomini_white(df, a="a", b="b", **kw)
+        least = float(str(err.value).split("half_life to at least ")[1].split(",")[0])
+        # The half-life it names is read.
+        named = rp.eval.giacomini_white(
+            _two_spec_frame(seed=101, n=600), a="a", b="b", **{**kw, "half_life": least}
+        )
+        assert named["giacomini_white"].struct.field("gw_y").drop_nulls().len() > 0, kw
+    # The default min_samples=30 asks a half-life of about 20.8 rows.
+    with pytest.raises(ValueError, match="at least 20.8"):
+        rp.eval.giacomini_white(df, a="a", b="b", instrument_lags=0, half_life=5.0)
 
     # Unweighted with q=5 (instrument_lags=4), lags=2 -> requires df_NW = n/3 >= 6 -> n >= 18.
     short = _two_spec_frame(seed=102, n=19)  # 19 - 4 = 15 complete observations (< 18)
@@ -402,6 +409,109 @@ def test_giacomini_white_kish_effective_df_nw_and_min_samples():
         long_df, a="a", b="b", lags=2, instrument_lags=4, min_samples=1
     )
     assert gw_long["n"][0] == 21 and gw_long["gw"][0] is not None
+
+
+def _gw_longhand(z: np.ndarray, lam: float, lags: int, min_samples: int) -> list[float | None]:
+    """Giacomini and White's statistic under weights ``ω_t = λ^age``, from
+    its definition: the weighted sum ``S = Σ ω_t z_t`` has variance ``V =
+    Σ_l k_l Σ_t ω_t ω_{t-l} (z_t z_{t-l}' + z_{t-l} z_t')`` (``k_0 = 1/2``,
+    Bartlett's ``k_l = 1 - l/(L+1)``), and the statistic is ``S' V⁻¹ S``,
+    read where the variance's own size ``(Σω²)² / Σω⁴`` passes the gates.
+    Solved by numpy's LU, not a Cholesky."""
+    n, q = z.shape
+    out: list[float | None] = []
+    for m in range(1, n + 1):
+        w = lam ** np.arange(m - 1, -1, -1.0)
+        zm = z[:m]
+        s = w @ zm
+        v = (zm * (w * w)[:, None]).T @ zm
+        for lag in range(1, lags + 1):
+            if m <= lag:
+                break
+            ww = w[lag:] * w[:-lag]
+            g = (zm[lag:] * ww[:, None]).T @ zm[:-lag]
+            v += (1.0 - lag / (lags + 1.0)) * (g + g.T)
+        n_var = (w * w).sum() ** 2 / (w**4).sum()
+        live = n_var >= min_samples and n_var >= q and n_var / (lags + 1) >= max(q + 1, 4)
+        out.append(float(s @ np.linalg.solve(v, s)) if live else None)
+    return out
+
+
+def test_giacomini_white_under_half_life_is_its_definition_written_out():
+    """Under ``half_life`` the statistic is the weighted sum's Wald form,
+    its variance summed at ``ω_t ω_{t-l}`` -- the variance of a weighted sum
+    is ``Σ ω² Var`` -- and gated on that variance's size, as
+    ``diebold_mariano``'s is (review 2026-12-05, THY-24). The form before
+    averaged ``z z'`` at ``ω``, which holds only where the variance is the
+    same across the kernel."""
+    df = _two_spec_frame(seed=71, n=300)
+    hl, lags, il = 30.0, 2, 1
+    res = rp.eval.giacomini_white(
+        df,
+        a="a",
+        b="b",
+        lags=lags,
+        instrument_lags=il,
+        instruments=["z_inst"],
+        half_life=hl,
+        min_samples=5,
+    )
+    got = res["giacomini_white"].struct.field("gw_y").to_list()
+    ra = df["a"].struct.field("resid_y").to_numpy()
+    rb = df["b"].struct.field("resid_y").to_numpy()
+    d = rb * rb - ra * ra
+    zi = df["z_inst"].to_numpy()
+    z = np.column_stack([d[il:], d[:-il] * d[il:], zi[il:] * d[il:]])
+    want = _gw_longhand(z, 0.5 ** (1.0 / hl), lags, 5)
+    assert got[:il] == [None] * il
+    read = 0
+    for t, (g, w) in enumerate(zip(got[il:], want, strict=True)):
+        assert (g is None) == (w is None), (t, g, w)
+        if w is not None:
+            assert g is not None and math.isclose(g, w, rel_tol=1e-9), (t, g, w)
+            read += 1
+    assert read > 200
+
+
+@pytest.mark.extended(reason="a size simulation of 12,000 streams, several seconds")
+def test_giacomini_white_holds_its_size_around_a_variance_break():
+    """A true null, ``E[d] = 0``, whose spread triples over the last half of
+    a half-life: at a nominal 5% the form that averaged ``z z'`` at ``ω``
+    rejected 10.7% of 20,000 streams (11.1% with a lagged instrument), as
+    it reads the recent rows' variance at the kernel's average. Summed at
+    ``ω²`` the same 20,000 reject 4.4% (2.0%), and 4.9% and 3.9% at a
+    constant spread. Here 2,000 streams a case: none over-rejects, and with
+    no lagged instrument each is at 5% within its sampling error; a lagged
+    instrument's product of two differentials leans conservative."""
+    rng = np.random.default_rng(642)
+    hl, streams = 20.0, 2000
+    n = int(20 * hl)
+
+    def rate(sd: np.ndarray, il: int) -> float:
+        d = (rng.standard_normal((streams, n)) * sd[None, :]).ravel()
+        df = pl.DataFrame(
+            {
+                "g": np.repeat(np.arange(streams), n),
+                "a": pl.DataFrame({"resid_y": np.sqrt(np.maximum(-d, 0.0))}).to_struct("a"),
+                "b": pl.DataFrame({"resid_y": np.sqrt(np.maximum(d, 0.0))}).to_struct("b"),
+            }
+        )
+        out = rp.eval.giacomini_white(
+            df, a="a", b="b", group="g", instrument_lags=il, half_life=hl, min_samples=5
+        )
+        last = (
+            out.group_by("g")
+            .agg(pl.col("giacomini_white").struct.field("gw_y").last())["gw_y"]
+            .to_numpy()
+        )
+        return float(np.mean(last > sp_stats.chi2.ppf(0.95, 1 + il)))
+
+    edge = np.arange(n) >= n - int(hl / 2)
+    for il in (0, 1):
+        for sd in (np.ones(n), np.where(edge, 3.0, 1.0), np.where(edge, 1.0 / 3.0, 1.0)):
+            got = rate(sd, il)
+            assert got <= 0.075, (il, sd[-1], got)
+            assert il == 1 or got >= 0.03, (il, sd[-1], got)
 
 
 def test_giacomini_white_lags_its_instruments_by_the_horizon():
