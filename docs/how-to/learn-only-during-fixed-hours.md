@@ -5,9 +5,11 @@ This how-to is for anyone whose model should learn only inside a fixed
 period of each trading day, such as the two hours after the open. The
 time outside it, the evening, the weekend and a holiday, counts as no time
 at all. The model still predicts every row there, but it neither learns
-nor forgets. It builds a clock of *active time* as a column in the
+nor forgets. It takes a clock of *active time* from `rp.ops.active_time`
+as a column in the
 [query](../GLOSSARY.md#the-model-bank-and-what-it-reads), gives the rows
-outside the period a weight of 0, and reads a half-life in active hours.
+outside the period a weight of 0 with `rp.ops.in_periods`, and reads a
+half-life in active hours.
 
 ## Prerequisites
 
@@ -18,97 +20,70 @@ These steps need the library, and a stream of timestamped rows:
 - A timestamp column, here `ts`, in UTC or in any time zone, with the
   rows in time order ([Put the rows in clock
   order](put-rows-in-clock-order.md)).
-- The period's start and length in the exchange's local time, the
+- The period's start and end in the exchange's local time, the
   exchange's time zone, and the days it is closed on a weekday. The recipe
-  uses a period from 10:00 for two hours, `America/New_York`, and one
-  holiday. The period must not cross midnight, and the exchange's clock
-  must not change for daylight saving inside it, as it may in an overnight
-  session.
+  uses a period from 10:00 to 12:00, `America/New_York`, and one
+  holiday. A period may also cross midnight, several may share a day, and
+  a day the clocks change for daylight saving counts the real time the
+  period holds ([`active_time`'s reference
+  entry](https://rheon-dev.github.io/rheon/ops.html#rheon.polars.ops.active_time)).
 
 ## Build the clock of active time in the query
 
 A [clock](../GLOSSARY.md#time) is the column a model reads its time from,
 and the model forgets as the clock moves on. **To make time outside the
-period count as none, make a clock that moves only inside it.** For a
-period of `LEN` nanoseconds, the clock of active time is:
+period count as none, make a clock that moves only inside it, with
+`rp.ops.active_time`.** It gives each row the real time, in integer
+nanoseconds, during which the local clock read inside a period, up to the
+row's own instant. So the active time does not move from the end of one
+period to the start of the next, across an evening, a weekend or a
+holiday. Inside the period it moves at the rate of the wall clock.
 
-`active_ns = trading_day_number * LEN + clip(nanoseconds since the period's start, 0, LEN)`
-
-The trading day number counts the days the exchange was open before the
-row's date. Each trading day then takes `LEN` of the clock, from its
-number times `LEN` to one `LEN` more, and the rest of the day, and the
-days the exchange is shut, take none:
-
-| the row is | the clip gives | `active_ns` is |
-|---|---|---|
-| before the period, on a trading day | 0 | the day's number times `LEN`, which is where the previous trading day ended |
-| in the period | the time into it | that, plus the time into the period |
-| after the period, on a trading day | `LEN` | the day's number times `LEN`, plus `LEN`, where the day ended, and where the next trading day starts |
-| on a weekend or a holiday | 0, set by the query | the number of the next trading day times `LEN`: where the last one ended |
-
-So the active time does not move from the end of one period to the start
-of the next, across an evening, a weekend or a holiday. Inside the period
-it moves at the rate of the wall clock. The number is the same on a
-weekend and on the Monday after it, since no trading day lies between
-them. So the query sets the time into the period to 0 on a day the
-exchange is shut.
-
-**Add one nanosecond of clock for each real millisecond to the active
+**The clock adds one nanosecond for each real millisecond to the active
 time.** Rows that share a clock value form one instant, and a
 window reads an instant whole. Active time alone would give every row
 from a period's end to the next period's start the same value, a night's
-22 hours as one instant. The extra nanosecond for each millisecond since a
-fixed date keeps real time in the order of the rows, so no two rows a
-millisecond or more apart share a value, and the clock never ties across
-the off hours. The cost is that active time runs a part in a million
-fast: a night adds 79 milliseconds to the clock. [Measure what the
-tie-break costs](#measure-what-the-tie-break-costs) puts a number on it.
+22 hours as one instant. The extra nanosecond for each millisecond keeps
+real time in the order of the rows, so no two rows a millisecond or more
+apart share a value, and the clock never ties across the off hours. The
+cost is that active time runs a part in a million fast: a night adds 79
+milliseconds to the clock. [Measure what the tie-break
+costs](#measure-what-the-tie-break-costs) puts a number on it.
 
-1. **Number the trading days with `pl.business_day_count`,** from a fixed
-   date and with the exchange's holidays. The count runs from the start
-   date up to, and not including, the row's date. The recipe starts at
-   2000-01-03. Take a date of your own if that does not suit you. Keep
-   it for every run and every chunk of a stream: a state saved under one
-   start reads its clock against that start.
-2. **Take the time in the exchange's time zone,** with
-   `dt.convert_time_zone`, as the wall-clock time since midnight less the
-   period's start in nanoseconds. A time zone with daylight saving moves
-   the wall clock with it, so the period stays at the same local time
-   through the change.
-3. **Add the number times `LEN` to the clipped time.** The clip turns the
-   rows on either side of the period into the period's two ends.
-4. **Add one nanosecond for each millisecond since the fixed date,** and
-   make the clock a `Duration` with `pl.duration(nanoseconds=...)`. The
-   clock must be an integer. A float clock near 4.5e7 seconds cannot hold
-   a nanosecond: its steps are 7.5e-9 seconds, so the addition rounds
-   away, and the ties come back without a sign.
-5. **Compute it per row, in `with_columns`,** and never from a rank over
-   the whole frame. A column made from each row's own values is the same
-   whatever chunk the row arrives in, and a stream never has to hold more
-   than a chunk. A `rank("dense")` over the frame's dates would number the
-   days that are in the frame, so each chunk would start again from 0, and
-   a trading day with no row would take no clock.
+1. **Name the period, the time zone and the holidays once,** in a
+   mapping that both functions take: `periods` as `(start, end)` pairs of
+   `datetime.time`, `time_zone` as Polars names zones, and `holidays` as
+   dates. The days of the week default to Monday to Friday (`week_mask`).
+2. **Make the clock with `rp.ops.active_time("ts", **HOURS)`.** It is an
+   integer `Duration`, so it holds every nanosecond. A float clock near
+   4.5e7 seconds cannot: its steps are 7.5e-9 seconds, so the tie-break
+   rounds away, and the ties come back without a sign.
+3. **Make the flag of a row in the period with `rp.ops.in_periods("ts",
+   **HOURS)`,** a `Boolean`, used for the weight in the next section.
+4. **Compute both per row, in `with_columns`.** Each is made from the
+   row's own timestamp, so it is the same whatever chunk the row arrives
+   in, and a stream never has to hold more than a chunk. Its zero is fixed
+   by the arguments, not by the data, so two runs over different rows
+   agree.
 
 This code builds nine days of rows every 15 minutes from 08:00 to 16:00
 local time, from Thursday 11 January 2024. They hold a weekend, a Monday
 holiday (15 January) and six trading days. The target follows one
 relation inside the period and another outside it, so a model that learned
-outside it would show. The code prints the active time at each period's
-end and at the next period's start, and the clock's smallest step:
+outside it would show. The code prints the active time, the clock less its
+tie-break, at each period's end and at the next period's start, and the
+clock's smallest step:
 
 ```python
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 
 import numpy as np
 import polars as pl
 from rheon import polars as rp
 
-# The exchange, its period and its calendar.
-ZONE = "America/New_York"                      # the exchange's time zone
-START_NS, LEN_NS = 10 * 3600 * 10**9, 2 * 3600 * 10**9   # the period starts at 10:00 and lasts two hours, in nanoseconds
-BASE = date(2000, 1, 3)                        # the date the trading days are counted from
-BASE_MS = 946_857_600_000                      # that date's midnight UTC, in milliseconds since the epoch
-HOLIDAYS = [date(2024, 1, 15)]                 # a day the exchange is shut, on a weekday
+# The exchange's period, time zone and holidays: open from 10:00 for two hours, New York time.
+HOURS = dict(periods=[(time(10), time(12))], time_zone="America/New_York", holidays=[date(2024, 1, 15)])
+ZONE = HOURS["time_zone"]
 
 # Nine days of rows every 15 minutes from 08:00 to 16:00 local time, then the zone, then UTC.
 rng = np.random.default_rng(11)
@@ -118,34 +93,29 @@ x0, x1 = rng.normal(size=n), rng.normal(size=n)
 ts = pl.Series(local_times).dt.replace_time_zone(ZONE).dt.convert_time_zone("UTC")
 
 # y follows 1.5 * x0 - 0.5 * x1 inside the period (after 10:00, up to 12:00), and -1.0 * x0 + 0.5 * x1 outside it.
-inside = np.array([t.weekday() < 5 and t.date() not in HOLIDAYS and 10 * 60 < t.hour * 60 + t.minute <= 12 * 60 for t in local_times])
+inside = np.array([t.weekday() < 5 and t.date() not in HOURS["holidays"] and 10 * 60 < t.hour * 60 + t.minute <= 12 * 60 for t in local_times])
 y = np.where(inside, 1.5 * x0 - 0.5 * x1, -1.0 * x0 + 0.5 * x1) + rng.normal(0.0, 0.3, n)
 pl.DataFrame({"ts": ts, "x0": x0, "x1": x1, "y": y}).write_parquet("ticks.parquet")
 
-# 1 to 3. Active time in nanoseconds, a column made from each row's own timestamp.
-local = pl.col("ts").dt.convert_time_zone(ZONE)                                       # 2
-open_day = local.dt.date().dt.is_business_day(holidays=HOLIDAYS)
-wall = local.dt.replace_time_zone(None)                                                # the wall-clock time, no zone
-ns_in = (wall - wall.dt.truncate("1d")).dt.total_nanoseconds() - START_NS              # nanoseconds since the period's start
-days_before = pl.business_day_count(pl.lit(BASE), local.dt.date(), holidays=HOLIDAYS).cast(pl.Int64)   # 1
-active_ns = days_before * LEN_NS + pl.when(open_day).then(ns_in.clip(0, LEN_NS)).otherwise(0)         # 3
+# 1. The clock of active time, and whether each row is inside the period, each from the row's own timestamp.
+clock = rp.ops.active_time("ts", **HOURS)
+in_period = rp.ops.in_periods("ts", **HOURS)
 
-# 4. One nanosecond of clock for each real millisecond since BASE, so no two rows a millisecond apart tie.
-tie_break = pl.col("ts").dt.epoch("ms") - BASE_MS
-clock = pl.duration(nanoseconds=active_ns + tie_break)
+# 2. The active time alone, without the tie-break of 1 ns for each real millisecond, to read it.
+active_t = (clock.dt.total_nanoseconds() - pl.col("ts").dt.epoch("ms")).cast(pl.Float64) / 1e9
 
-# 5. In the query, one row at a time, and in time order.
+# 3. In the query, one row at a time, and in time order.
 prepared = (
     pl.scan_parquet("ticks.parquet")
     .sort("ts", maintain_order=True)
-    .with_columns(local=local, open_day=open_day, clock=clock, active_t=active_ns.cast(pl.Float64) / 1e9,
-                  in_period=open_day & (ns_in > 0) & (ns_in <= LEN_NS))
+    .with_columns(local=pl.col("ts").dt.convert_time_zone(ZONE), clock=clock, in_period=in_period, active_t=active_t)
 )
 ticks = prepared.collect()
 
 # The clock at each period's end and at the next period's start, across an evening, a weekend and a holiday.
-day = ticks.with_columns(hm=pl.col("local").dt.strftime("%H:%M")).filter(pl.col("open_day"))
-ends, starts = day.filter(pl.col("hm") == "12:00"), day.filter(pl.col("hm") == "10:00")
+open_days = ticks.with_columns(hm=pl.col("local").dt.strftime("%H:%M")).filter(
+    pl.col("local").dt.date().dt.is_business_day(holidays=HOURS["holidays"]))
+ends, starts = open_days.filter(pl.col("hm") == "12:00"), open_days.filter(pl.col("hm") == "10:00")
 for i in range(ends.height - 1):
     before, after = ends.row(i, named=True), starts.row(i + 1, named=True)
     print(f"{before['local']:%a %d %b} 12:00 -> {after['local']:%a %d %b} 10:00: active seconds "
@@ -155,11 +125,11 @@ print(f"the clock's smallest step is {steps.min()}, its largest {steps.max()}; i
 ```
 
 ```text
-Thu 11 Jan 12:00 -> Fri 12 Jan 10:00: active seconds 45136800 and 45136800; the clock moves 79.2 ms
-Fri 12 Jan 12:00 -> Tue 16 Jan 10:00: active seconds 45144000 and 45144000; the clock moves 338.4 ms
-Tue 16 Jan 12:00 -> Wed 17 Jan 10:00: active seconds 45151200 and 45151200; the clock moves 79.2 ms
-Wed 17 Jan 12:00 -> Thu 18 Jan 10:00: active seconds 45158400 and 45158400; the clock moves 79.2 ms
-Thu 18 Jan 12:00 -> Fri 19 Jan 10:00: active seconds 45165600 and 45165600; the clock moves 79.2 ms
+Thu 11 Jan 12:00 -> Fri 12 Jan 10:00: active seconds 101491200 and 101491200; the clock moves 79.2 ms
+Fri 12 Jan 12:00 -> Tue 16 Jan 10:00: active seconds 101498400 and 101498400; the clock moves 338.4 ms
+Tue 16 Jan 12:00 -> Wed 17 Jan 10:00: active seconds 101505600 and 101505600; the clock moves 79.2 ms
+Wed 17 Jan 12:00 -> Thu 18 Jan 10:00: active seconds 101512800 and 101512800; the clock moves 79.2 ms
+Thu 18 Jan 12:00 -> Fri 19 Jan 10:00: active seconds 101520000 and 101520000; the clock moves 79.2 ms
 the clock's smallest step is 0:00:00.000900, its largest 0:15:00.000900; it never ties: True
 ```
 
@@ -180,8 +150,9 @@ back. A row of weight 0 is predicted, but the model learns nothing from it
 and it moves no clock: the next row decays as if it were not there ([Hold
 a row back](hold-a-row-back.md) compares it with the other ways).
 
-1. **Make the weight in `with_columns`,** 1 on a row in the period and 0
-   on every other. The recipe's period is `(start, end]`: a row at its end
+1. **Make the weight in `with_columns` from the flag `in_periods`
+   gave,** cast to a float: 1 on a row in the period and 0 on every other.
+   The period is `(start, end]`, `in_periods`' default: a row at its end
    is in and a row at its start is out. [Choose the period's
    edges](#choose-the-periods-edges) says what that choice means.
 2. **Name the column in the spec's `weight`, and the clock in `clock`.**
@@ -197,7 +168,7 @@ is predicted from the coefficients the period left:
 
 ```python
 # 1. A weight of 1 in the period, and 0 outside it.
-learned = prepared.with_columns(w=pl.when(pl.col("in_period")).then(1.0).otherwise(0.0))
+learned = prepared.with_columns(w=pl.col("in_period").cast(pl.Float64))
 
 # 2. The clock, the half-life in active time, and the weight.
 common = dict(targets=["y"], features=["x0", "x1"], clock="clock", half_life="5h", gap_cap="2h",
@@ -312,17 +283,18 @@ choice of the number itself, which is the same as on any clock.
 ## Choose the period's edges
 
 **The period in this recipe is `(start, end]`:** a row at exactly
-12:00:00 is in, and a row at exactly 10:00:00 is out. The weight is where
-it is decided, with `ns_in > 0` and `ns_in <= LEN_NS`. It is a choice of
-meaning. The right edge is the default of Polars' `rolling_*_by`, and a
-row stamped at the end of the period then counts as the period's last.
-**To learn on `[start, end)` instead,** write `ns_in >= 0` and
-`ns_in < LEN_NS`. The clock does not need the choice, since a row at
-either edge has the clock of the edge. The start of one period is where
-the last one ended, and a row at the start is predicted either way.
+12:00:00 is in, and a row at exactly 10:00:00 is out. It is `in_periods`'
+`closed="right"`, its default, and the default edge of Polars'
+`rolling_*_by`, so a row stamped at the end of the period counts as the
+period's last. **To learn on `[start, end)` instead,** give
+`closed="left"` to `in_periods`; `"both"` and `"none"` are as named. The
+clock does not need the choice: `active_time` counts no time at an edge,
+so a row at either edge has the clock of the edge. The start of one period
+is where the last one ended, and a row at the start is predicted either
+way.
 
-The edges are those of the nanoseconds you take. The recipe reads the
-wall clock exactly, so a row a nanosecond past 12:00:00 is out.
+The edges are those of the local clock read to the nanosecond, so a row a
+nanosecond past 12:00:00 is out.
 
 ## Keep the clock's checks quiet
 
@@ -521,10 +493,9 @@ every row, so nothing ties.
 |---|---|---|
 | the coefficients move outside the period | the rows outside it have weight 1 | make the weight 0 where `in_period` is false, and name the column in `weight=` |
 | a row outside the period has no prediction | the model has not yet learned enough weight to meet `min_weight`, or has learned nothing yet | wait for the periods to add the weight, or lower `min_weight`; [Decide when a model is ready](decide-when-a-model-is-ready.md) |
-| a window feature on a row outside the period moves when a later row changes, or a resumed window run is refused at the cut | the clock has equal values across the off hours, so the rows share an instant | add the tie-break, as an integer `Duration`, and check that the clock's steps are all above 0 |
-| the ties come back with a tie-break in the clock | the clock is a float, which rounds a nanosecond away | build the clock from integer nanoseconds with `pl.duration` |
+| a window feature on a row outside the period moves when a later row changes, or a resumed window run is refused at the cut | the clock has equal values across the off hours, so the rows share an instant: a clock of active time without the tie-break | use `active_time`'s clock, which carries the tie-break, and check that the clock's steps are all above 0 |
+| the ties come back with a tie-break in the clock | the clock was cast to a float, which rounds a nanosecond away | keep `active_time`'s integer `Duration` as the clock |
 | a refusal for a step back | the rows are not in time order, so a clock value is lower than the one before it | sort the query by the timestamp before the bank |
-| the clock moves on a weekend or a holiday | the day is open in the query's calendar | give the holiday in `HOLIDAYS`, in the count and in `is_business_day` |
-| the trading day's number is off by one near midnight UTC | the date was taken in UTC, not in the exchange's zone | take the date after `dt.convert_time_zone(ZONE)`, as the recipe does |
-| a period one hour off on some days of the year | the time was taken in UTC, not in the exchange's zone | take the wall-clock time after `dt.convert_time_zone(ZONE)` |
-| the same data gives a different clock in two chunks | the days were numbered by a rank over each chunk | number them with `business_day_count` from a fixed date, a column of the row alone |
+| the clock moves on a weekend or a holiday | the day is open in the calendar `active_time` was given | give the holiday in `holidays`, or the open days in `week_mask`, to both functions |
+| a period one hour off on some days of the year | the periods were read in UTC, not in the exchange's zone | give the exchange's zone as `time_zone`, such as `"America/New_York"` |
+| the clock or the flag differs between two runs | the two runs gave different arguments | give `active_time` and `in_periods` the same mapping in every run and chunk: the clock's zero is fixed by its arguments |
