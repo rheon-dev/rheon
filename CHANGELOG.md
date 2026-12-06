@@ -34,6 +34,34 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **A windowed `hawkes` forgets a large mark once it has left** (PLAN 640;
+  review 2026-12-05, THY-27 (2)). Dropping the window's oldest row takes
+  back what it added by subtraction, which rounds at about `ε` times the
+  mark's products: a mark of `1e8` among marks near 1, leaving a window of
+  50 rows, left `Q` off by about 1 against a diagonal of 50, and the
+  intensities of the rows after it off by up to 6.9 times (23 of them
+  withheld as `not_identified`), until the window's older block was next
+  formed, up to one window later; at `1e10` all 46 were withheld. Where a
+  leaving mark's square is past `2^25 = 1/(2√ε)` times what its node's
+  diagonal `Q_jj` keeps, past which the subtraction's bound `2ε m²` would
+  exceed `√ε` of it, `R`, `b` and `Q` are now formed afresh from the rows
+  the window holds, in both blocks, at once. The system after it is the
+  definition's over the window's events (`hawkes_system`, double sums in
+  closed form) to `1e-9`, under `window_events` and `window_size`, for
+  marks of `1e6` to `1e10`, and a stream's intensities after the mark has
+  left equal, to `1e-9` of the largest, those of the same stream with that
+  mark at 1. Marks within a factor of about 5,800 of the rest never reach
+  it: against 2.1.0, windowed streams of unit marks, of log-normal sizes
+  (a spread of 1.5) and with one mark of `1e3` give every output to the
+  bit. No state changes. Speed, arm64, release, best of 7 runs of 200,000
+  rows, two nodes, two decays, 2.1.0's code and this one interleaved with
+  an identical-binary control (load 2-4): a window of 50 events 263-265 ns
+  a row before, 267-272 after (control 264-265); of 500, 261-262 before,
+  265-269 after (control 267), about 2%, the test of each dropped row's
+  marks. Moves: `hawkes.*` under `window_events` or `window_size` on the
+  rows after a mark whose square is past `2^25` times its node's remaining
+  sum of squared marks leaves the window.
+
 - **`spectral(method="lomb_scargle")` reads a series at a level, and a
   window's total goes with a large value as it leaves** (PLAN 639; review
   2026-12-05, THY-27 (1)). Under `detrend` the power does not see a

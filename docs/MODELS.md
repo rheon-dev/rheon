@@ -7395,13 +7395,19 @@ observes the interval `(T − D, T]` (from the first row, until there are `D`
 units of it), so a stretch with no event in it is observed as one. Either
 way dropping a row takes back exactly what it added, through the sums of its
 excitation of the later rows, which are kept in two blocks so that no sum is
-rescaled by a growing exponential. No row's time is held as the clock's
-sum: a row holds its gap to the row before it, so a gap of 0.25 after a
-quiet stretch of `1e16` is kept, where `1e16 + 0.25` would round to `1e16`. A fit with `window_size` agrees with
-tick refit on the events inside the span to 1e-14 of the largest
-coefficient. Give one of the two: they are two windows, and the fit holds
-one. The span is a number of the clock's units, or of rows where the spec
-has no clock, or a duration on a temporal clock.
+rescaled by a growing exponential. Taking a mark back rounds at about `ε`
+times its square. Past `2^25` times what its node's own sum of squared marks
+keeps, that rounding would exceed half a double's digits of it, so where a
+leaving mark's square is past it, the sums are formed afresh from the rows
+the window holds. A mark of `1e8` among marks near 1 then leaves nothing
+behind once it has left, where it moved the intensities by up to 6.9 times
+for a window of rows. No row's time is held as the clock's sum: a row holds
+its gap to the row before it, so a gap of 0.25 after a quiet stretch of
+`1e16` is kept, where `1e16 + 0.25` would round to `1e16`. A fit with
+`window_size` agrees with tick refit on the events inside the span to 1e-14
+of the largest coefficient. Give one of the two: they are two windows, and
+the fit holds one. The span is a number of the clock's units, or of rows
+where the spec has no clock, or a duration on a temporal clock.
 
 **The window's edge.** A row leaves a `window_size` window at the first row
 that finds it `D` old, before that row's intensity is read, decided on the

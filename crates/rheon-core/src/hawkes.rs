@@ -148,6 +148,15 @@
 //! every factor at most 1. When the older block runs out, the newer becomes
 //! it, and `R`, `b` and `Q` are formed afresh from its rows, so their
 //! rounding is that of one window, not of every row the stream ever dropped.
+//! A mark far above the rest leaves more as it is taken back: `Q_jj −= m²`
+//! rounds at about `2ε m²`, which a mark of `1e8` among marks near 1 makes
+//! about 1 against a diagonal of 50, and the intensities read from it were
+//! off by up to 6.9 times until the block was next formed. So where a
+//! leaving mark's square is past [`RESIDUE`], `2^25 = 1/(2√ε)`, times what
+//! its node's diagonal keeps (past it that rounding exceeds `√ε` of it,
+//! half a double's digits), `R`, `b` and `Q` are formed afresh from the rows
+//! the window holds, in both blocks, at once. Ordinary marks never come
+//! near it, and their sums are the running ones they always were.
 //! A row costs `O(D k)` amortised; the window holds `8 (2 + D + k)` bytes a
 //! row in either block (a newer row's `k` sums are 0 until its block becomes
 //! the older), and, under `D` clock units, a stamp of 32 bytes beside each.
@@ -202,6 +211,20 @@ pub const STATE_BYTES_CEILING: u64 = crate::clock_span::STATE_BYTES_CEILING;
 /// How near the forgetting rate may come to a kernel decay, or to a sum of
 /// two, relative to it: the read divides by `β − γ` and `β_u + β_v − γ`.
 const RATE_MARGIN: f64 = 1e-3;
+
+/// The multiple of a node's remaining diagonal `Q_jj` past which the
+/// square of a mark leaving the window has `R`, `b` and `Q` formed afresh
+/// from the rows it holds: `2^25 = 1/(2√ε)`. Taking `m²` back from `Q_jj`
+/// leaves at most `ε (Q_jj + m²)`, about `2ε m²` once `m²` is the larger,
+/// which past it exceeds `√ε` of what remains, half a double's digits.
+const RESIDUE: f64 = 33_554_432.0;
+
+#[cfg(test)]
+thread_local! {
+    /// The sums formed afresh because a mark left a residue: a test's
+    /// proof that the path ran.
+    pub(crate) static RESIDUE_REBUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HawkesCfg {
@@ -1183,6 +1206,7 @@ impl Hawkes {
         w.stamp.pop_front();
         w.fwd.drain(..k);
         w.old -= 1;
+        let mut residue = false;
         for j in 0..n {
             let m = w.marks.pop_front().unwrap_or(0.0);
             if m <= 0.0 {
@@ -1194,6 +1218,11 @@ impl Hawkes {
                 // back to the rounding of the subtractions, and the
                 // window's sums for it are 0 exactly.
                 Self::clear_node(&self.cfg, j, &mut self.r, &mut self.b, &mut self.q);
+            } else {
+                // A mark far above what the node keeps: what its
+                // subtraction left would be past `√ε` of the rest.
+                let within = RESIDUE * self.q[tri(j, j)] >= m * m;
+                residue |= !within;
             }
         }
         // A window that every row has left holds nothing: its sums are 0
@@ -1208,7 +1237,52 @@ impl Hawkes {
             self.r.fill(0.0);
             self.b.fill(0.0);
             self.q.fill(0.0);
+        } else if residue {
+            self.form_sums();
         }
+    }
+
+    /// `R`, `b` and `Q` formed afresh from the rows the window holds, in
+    /// either block, by the recursion a row is learned by, and `R` decayed
+    /// from the newest row to now: what a mark far above the rest left in
+    /// them as it was taken back goes with it. The blocks' times, marks and
+    /// forward sums are kept as they are, so the window drops its rows as
+    /// before.
+    fn form_sums(&mut self) {
+        #[cfg(test)]
+        RESIDUE_REBUILDS.with(|c| c.set(c.get() + 1));
+        let (n, u_n, _) = self.cfg.dims();
+        let Self {
+            cfg,
+            r,
+            b,
+            q,
+            window,
+            ..
+        } = self;
+        let betas = &cfg.kernel_decays;
+        let w = window.as_mut().expect("windowed");
+        w.marks.make_contiguous();
+        let w = &*w;
+        let marks = w.marks.as_slices().0;
+        r.fill(0.0);
+        b.fill(0.0);
+        q.fill(0.0);
+        let decay = |r: &mut [f64], gap: f64| {
+            for (u, beta) in betas.iter().enumerate() {
+                let e = (-beta * gap).exp();
+                for j in 0..n {
+                    r[j * u_n + u] *= e;
+                }
+            }
+        };
+        for row in 0..w.rows() {
+            if row > 0 {
+                decay(r, w.gap_before(row));
+            }
+            Self::learn_marks(betas, &marks[row * n..(row + 1) * n], r, b, q);
+        }
+        decay(r, w.newest_age(0.0));
     }
 
     /// Node `j`'s part of `R`, `b` and `Q` set to 0: its excitation, every
@@ -1836,6 +1910,8 @@ impl OnlineModel for Hawkes {
     }
 }
 
+#[cfg(test)]
+mod mark_tests;
 #[cfg(test)]
 mod mutant_tests;
 #[cfg(test)]
