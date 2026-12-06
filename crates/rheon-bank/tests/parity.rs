@@ -308,3 +308,51 @@ fn prior_from_cap_refusal_keeps_rheon_bank_unbroken() {
     assert!(!bank.is_broken());
     assert_eq!(bank.save_bytes().unwrap(), saved);
 }
+
+/// A batch refused after the bank learned part of it breaks the bank, and
+/// every way out of it says `Refused`, the kind `save_bytes` gives: the save
+/// to a file too (it said `Io`, as if the filesystem had failed), and
+/// `drop_groups`, which would change a state that cannot be saved.
+#[test]
+fn a_broken_bank_refuses_its_save_and_drop_groups() {
+    use rheon_bank::{Column, ErrorKind, GroupKey};
+    // A window ring past a refusing budget, found as the rows go in, since
+    // drift resets keep the pre-pass from seeing it.
+    let spec = Spec::from_json(
+        r#"{"name": "m", "model": {"type": "ewridge", "window_size": 200.0,
+            "snapshot_every": 1, "window_budget": {"refuse": 0.004}},
+            "targets": ["y"], "features": ["x0", "x1"], "clock": "t",
+            "gap_cap": 30.0, "half_life": 40.0, "min_weight": 0.0,
+            "emit_drift": true, "drift_threshold": 20.0, "drift_action": "reset"}"#,
+    )
+    .unwrap();
+    let mut bank = Bank::new(vec![spec]).unwrap();
+    let mut r = lcg(7);
+    let n = 400;
+    let t: Vec<f64> = (0..n).map(|i| i as f64).collect();
+    let x0: Vec<f64> = (0..n).map(|_| r()).collect();
+    let x1: Vec<f64> = (0..n).map(|_| r()).collect();
+    let y: Vec<f64> = (0..n).map(|i| 2.0 * x0[i] - x1[i] + 0.1 * r()).collect();
+    let batch = rheon_bank::Batch::new(&[
+        Column::f64("t", &t),
+        Column::f64("x0", &x0),
+        Column::f64("x1", &x1),
+        Column::f64("y", &y),
+    ])
+    .unwrap();
+    assert!(bank.fit_predict(&batch).is_err());
+    assert!(bank.is_broken());
+    let dir = std::env::temp_dir().join(format!("rheon-bank-broken-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("b.state");
+    let e = bank.save(&path).unwrap_err();
+    assert_eq!(e.kind(), ErrorKind::Refused, "{e}");
+    assert!(e.message().contains("cannot go on"), "{e}");
+    assert!(!path.exists());
+    let e = bank.save_bytes().unwrap_err();
+    assert_eq!(e.kind(), ErrorKind::Refused, "{e}");
+    let e = bank.drop_groups(&[GroupKey::null()], None).unwrap_err();
+    assert_eq!(e.kind(), ErrorKind::Refused, "{e}");
+    assert!(e.message().contains("cannot go on"), "{e}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

@@ -762,6 +762,38 @@ functions or window operators, outside the `Moves:` grammar.
   count, a `marginal` bins offset and a window's order-tree counts that
   overflowed in a build that checks overflow are refused too. Every frozen
   state fixture loads as before.
+- **A broken bank refuses its readers and `drop_groups`, as 2.1.0's entry
+  for `Bank::is_broken` said it did** (PLAN 647; review 2026-12-05 IMP-17):
+  after a chunk was refused part of the way through, `coef`, `gram`,
+  `summary`, `describe`, `last_row`, `groups`, `closed_groups`, `marginal`,
+  `dependence`, `smoothed_tail`, `audit`, `vector_ar`, `check`,
+  `skip_learned` and `drop_groups` answered from streams holding rows whose
+  output was never returned; each now raises the `ValueError` a save
+  raises. This refuses calls 2.1.0 answered. `ModelBank.is_broken` says
+  whether a bank is in that state. The latch is set as the streams start to
+  learn, so a call stopped there by a panic, or by an error after a layer
+  learned, leaves the bank broken too, where it was left answering. In
+  `rheon-bank`, `Bank::save` and `Bank::drop_groups` refuse a broken bank
+  with `ErrorKind::Refused`, the kind `save_bytes` gives (`save` said `Io`).
+  No output moves.
+- **Pickle and `copy.deepcopy` keep a bank's `max_total_bytes`** (IMP-18):
+  the copy ran at the default, which only warns, and took the groups its
+  original refused.
+- **`rp.stream.refresh_time`, `rp.stream.bars` and `df.rheon.with_windows`
+  save without holding the GIL** (IMP-29), as a bank's save does: the write
+  syncs the file to disk, and other Python threads stalled for it.
+- **`rheon-bank`'s `Field::is_valid` is `false` past the last row, and
+  `f64_at` and `text_at` give `None` there** (IMP-27): `is_valid` said
+  `true` past the end of a field with no nulls and panicked on one with
+  them, and the accessors panicked.
+- **`rheon-bank`'s spec reader** (IMP-15, IMP-25): a character of more than
+  one byte outside a string no longer panics it where the text also holds
+  `Infinity`; only a whole word `Infinity` or `-Infinity` is read as
+  infinity, so `xInfinity` is refused; text after the spec, such as a
+  second spec on a line of its own, is refused rather than dropped (the
+  Python package's reader too); and a parameter given under an old name is
+  refused naming the new one, as the command line and the Python package
+  say it.
 
 ### Tests and documents
 

@@ -39,6 +39,7 @@ impl Bank {
     /// place in the stream (`ModelBank.skip_learned` refuses the same; review
     /// fable2, Y2, the user's "refuse unless declared", 2026-11-20).
     pub fn learned(&self, clock_runs_on: bool) -> Result<Learned, String> {
+        self.refuse_reading_if_broken()?;
         if !clock_runs_on {
             refuse_a_clock_that_may_start_again(self.specs())?;
         }

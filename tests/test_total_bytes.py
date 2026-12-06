@@ -139,3 +139,21 @@ def test_with_windows_takes_max_total_bytes() -> None:
         df, m, clock="t", gap_cap=10.0, group="g", max_total_bytes=float("inf")
     )
     assert out.height == 40
+
+
+def test_a_copy_keeps_max_total_bytes() -> None:
+    """Pickle and ``copy.deepcopy`` carry the bank's bound beside its state,
+    as they carry ``threads``: a copy that lost it ran at the default, which
+    only warns, and took the groups the original refuses."""
+    import copy
+    import pickle
+
+    bank = rp.ModelBank([_spec()], max_total_bytes=1.0)
+    with pytest.raises(_REFUSAL, match="max_total_bytes"):
+        bank.fit_predict(_groups(3))
+    for twin in (copy.deepcopy(bank), pickle.loads(pickle.dumps(bank))):
+        with pytest.raises(_REFUSAL, match="max_total_bytes"):
+            twin.fit_predict(_groups(3))
+    free = rp.ModelBank([_spec()], max_total_bytes=float("inf"))
+    for twin in (copy.deepcopy(free), pickle.loads(pickle.dumps(free))):
+        assert twin.fit_predict(_groups(3)).height == 3

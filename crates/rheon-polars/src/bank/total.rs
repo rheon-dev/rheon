@@ -92,6 +92,12 @@ pub(super) fn stream_held(stream: &Stream) -> u64 {
 }
 
 impl Bank {
+    /// The `max_total_bytes` given ([`Self::set_max_total_bytes`]).
+    #[must_use]
+    pub fn max_total_bytes(&self) -> Option<f64> {
+        self.total.cap
+    }
+
     /// `max_total_bytes`: what the bank may hold in all, in bytes, `inf`
     /// for no bound; `None` for the default of 1 GiB, which only notices. A
     /// setting of the run, not of the fit: a state file does not carry it,

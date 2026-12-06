@@ -830,6 +830,10 @@ pub(crate) struct Spares {
 }
 
 /// The most bytes of run buffers a bank keeps between chunks.
+/// What a broken bank says when the call that broke it stopped while its
+/// streams learned without returning an error: a panic.
+const STOPPED_LEARNING: &str = "bank: a call panicked while the bank was learning its chunk";
+
 const SPARE_BYTES: usize = 16 << 20;
 /// The most bytes one kept run's buffers may hold.
 const SPARE_ONE: usize = 4 << 20;
@@ -2359,7 +2363,10 @@ pub struct Bank {
     /// was never returned (review 2026-09-12, P4). `fit_predict`, `predict`,
     /// `save_bytes` and its JSON form `save_json_string` refuse (review
     /// round 4, PA12: the export handed out the state the save refuses);
-    /// reading the state (`gram`, `summary`, `coef`) does not.
+    /// so do the readers and `drop_groups` (review 2026-12-05, IMP-17). Set
+    /// as the streams start to learn and cleared when the call completes,
+    /// so a call stopped by a panic or an error on the way leaves it set;
+    /// a refusal before any row is learned clears it.
     broken: Option<String>,
     /// Whether a chunk's window rings are replayed before any stream runs it
     /// ([`Stream::window_prepass`]): on, except in a test that holds the
@@ -2385,6 +2392,11 @@ pub struct Bank {
     /// the notices such a call leaves ([`Self::fail_next_call_after_learning`]).
     /// Not state.
     fail_after_learning: bool,
+    /// The next call panics once its first layer's streams have learned, as
+    /// a defect in a worker would: what no input reaches, made for the test
+    /// that the panic leaves the bank broken (`bank/broken_tests.rs`).
+    #[cfg(test)]
+    panic_while_learning: bool,
     /// Whether the summary of stale rows skipped under `on_step_back =
     /// "skip"` waits for [`Self::take_step_back_summary`] rather than going
     /// out a call: a query run is one run however it is chunked, so it warns
@@ -2748,6 +2760,8 @@ impl Bank {
             notices,
             notices_left: false,
             fail_after_learning: false,
+            #[cfg(test)]
+            panic_while_learning: false,
             defer_step_back: false,
             step_back_run: Vec::new(),
             spares: Spares::default(),
@@ -2813,6 +2827,7 @@ impl Bank {
     /// A spec index out of range, or two specs whose clocks are of two
     /// dtypes, which one column cannot hold.
     pub fn groups_table(&self, specs: &[usize]) -> Result<DataFrame, String> {
+        self.refuse_reading_if_broken()?;
         let clock = self.frame_clock(specs)?;
         let all = self.per_group(|s| {
             (
@@ -2926,6 +2941,7 @@ impl Bank {
     /// [`Self::take_notices`]. `spec` is an index into [`Self::specs`]; the
     /// caller keeps it in range.
     pub fn drop_groups(&mut self, keys: &[GroupKey], spec: Option<usize>) -> Result<usize, String> {
+        self.refuse_reading_if_broken()?;
         if let Some(si) = spec
             && si >= self.states.len()
         {
@@ -3048,6 +3064,7 @@ impl Bank {
     /// no such matrix to hand back — `rls` and `kalman` track an inverse, and
     /// the gradient models track no second moment at all.
     pub fn gram(&self, spec: usize, group: Option<&[GroupKey]>) -> Result<Vec<Gram>, String> {
+        self.refuse_reading_if_broken()?;
         let keys = self.sorted_keys(spec, group)?;
         let states = &self.states[spec];
         let mut out = Vec::new();
@@ -3083,6 +3100,7 @@ impl Bank {
     ///
     /// `spec` out of range, or not a `marginal` spec.
     pub fn marginal(&self, spec: usize, group: Option<&[GroupKey]>) -> Result<DataFrame, String> {
+        self.refuse_reading_if_broken()?;
         let keys = self.sorted_keys(spec, group)?;
         let (s, states) = (&self.specs[spec], &self.states[spec]);
         if !matches!(s.model, ModelKind::Marginal { .. }) {
@@ -3227,6 +3245,7 @@ impl Bank {
     ///
     /// `spec` out of range.
     pub fn coef(&self, spec: usize, group: Option<&[GroupKey]>) -> Result<Vec<Coef>, String> {
+        self.refuse_reading_if_broken()?;
         let keys = self.sorted_keys(spec, group)?;
         let states = &self.states[spec];
         let mut out = Vec::new();
@@ -3270,6 +3289,7 @@ impl Bank {
         spec: usize,
         group: Option<&[GroupKey]>,
     ) -> Result<(Vec<GroupKey>, Column), String> {
+        self.refuse_reading_if_broken()?;
         let keys = self.sorted_keys(spec, group)?;
         let states = &self.states[spec];
         let (s, d) = (&self.specs[spec], &self.derived[spec]);
@@ -3328,6 +3348,7 @@ impl Bank {
     ///
     /// `spec` out of range.
     pub fn summary(&self, spec: usize, group: Option<&[GroupKey]>) -> Result<DataFrame, String> {
+        self.refuse_reading_if_broken()?;
         let clock = self.frame_clock(&[spec])?;
         self.summary_in(spec, group, clock)
     }
@@ -3345,6 +3366,7 @@ impl Bank {
         specs: &[usize],
         group: Option<&[GroupKey]>,
     ) -> Result<DataFrame, String> {
+        self.refuse_reading_if_broken()?;
         let clock = self.frame_clock(specs)?;
         let mut out: Option<DataFrame> = None;
         for &si in specs {
@@ -3423,6 +3445,7 @@ impl Bank {
     ///
     /// `spec` out of range.
     pub fn describe(&self, spec: usize, group: Option<&[GroupKey]>) -> Result<DataFrame, String> {
+        self.refuse_reading_if_broken()?;
         let keys = self.sorted_keys(spec, group)?;
         let (s, states) = (&self.specs[spec], &self.states[spec]);
         let layout = DataSummary::layout(s);
@@ -3561,9 +3584,11 @@ impl Bank {
         self.fail_after_learning = true;
     }
 
-    /// Whether a previous chunk was refused after the bank had learned part of
-    /// it. When `true`, every entry point refuses further calls until the
-    /// caller reloads a saved state or builds a fresh bank.
+    /// Whether a previous chunk was refused, or its call stopped, after the
+    /// bank had learned part of it. When `true`, every entry point refuses
+    /// further calls -- learning, scoring, saving, the readers of the state
+    /// and [`Self::drop_groups`] -- until the caller reloads a saved state or
+    /// builds a fresh bank.
     #[must_use]
     pub fn is_broken(&self) -> bool {
         self.broken.is_some()
@@ -3599,6 +3624,14 @@ impl Bank {
                 ))
             }
         }
+    }
+
+    /// [`Self::refuse_if_broken`] for a reader or `drop_groups`, as the
+    /// message: what a broken bank's streams hold includes part of the
+    /// chunk it refused, whose output was never returned, and a change made
+    /// to them could not be saved.
+    pub fn refuse_reading_if_broken(&self) -> Result<(), String> {
+        self.refuse_if_broken().map_err(|e| e.to_string())
     }
 
     /// Run every spec over one chunk; returns one struct column per spec.
@@ -4259,6 +4292,14 @@ impl Bank {
         } else {
             Vec::new()
         };
+        // From here the formula cores move. A call that stops before it
+        // returns -- a panic -- leaves the bank broken; a refusal that puts
+        // the cores back clears it. Without a snapshot nothing can put them
+        // back, so a refusal from here leaves it broken too (`torn`).
+        let torn = !formula_specs.is_empty() && !needs_snapshot;
+        if !formula_specs.is_empty() {
+            self.broken = Some(STOPPED_LEARNING.into());
+        }
         let mut resolved: Result<(), PolarsError> = Ok(());
         for &si in &formula_specs {
             match resolve_targets(
@@ -4287,6 +4328,7 @@ impl Bank {
                 &mut self.refit_noticed,
                 &mut self.notices,
             );
+            self.broken = torn.then(|| e.to_string());
             return Err(e);
         }
 
@@ -4374,6 +4416,7 @@ impl Bank {
                     &mut self.refit_noticed,
                     &mut self.notices,
                 );
+                self.broken = torn.then(|| e.to_string());
                 return Err(e);
             }
         }
@@ -4404,6 +4447,7 @@ impl Bank {
                 &mut self.refit_noticed,
                 &mut self.notices,
             );
+            self.broken = torn.then(|| e.to_string());
             return Err(e);
         }
 
@@ -4433,6 +4477,10 @@ impl Bank {
         // a return before the end leaves them in the streams
         // (`notices_left`).
         let notices_left = std::mem::replace(&mut self.notices_left, true);
+        // And the bank is broken until the call completes: a panic in a
+        // worker, or an error after a layer learned, leaves streams that
+        // hold rows whose output was never returned.
+        self.broken = Some(STOPPED_LEARNING.into());
         let mut t_process = std::time::Duration::ZERO;
         let mut t_assemble = std::time::Duration::ZERO;
 
@@ -4440,7 +4488,8 @@ impl Bank {
             let t_layer = std::time::Instant::now();
             for &si in layer_specs {
                 if let Some(ab) = derived[si].compare {
-                    cols[si].targets = compare_targets(&specs[si], ab, &out, layouts[si])?;
+                    cols[si].targets = compare_targets(&specs[si], ab, &out, layouts[si])
+                        .inspect_err(|e| self.broken = Some(e.to_string()))?;
                 }
                 if let Some(pi) = derived[si].prior_parent {
                     let (pre_c, post_c) = parent_priors[pi]
@@ -4526,8 +4575,15 @@ impl Bank {
                     self.refit_reserved[r.si] -= r.bytes;
                 }
                 drop(deferral);
+                #[cfg(test)]
+                if li == 0 && std::mem::take(&mut self.panic_while_learning) {
+                    panic!("bank: a panic after learning, which a test asked for");
+                }
                 if li == 0 && std::mem::take(&mut self.fail_after_learning) {
                     drop(layer_work);
+                    // The hook alone leaves the bank unbroken: its tests save
+                    // what such a call leaves.
+                    self.broken = None;
                     return Err(polars_err!(ComputeError:
                         "bank: a failure after learning, which a test asked for. Turn off \
                          fail_next_call_after_learning to learn without it."
@@ -4535,7 +4591,8 @@ impl Bank {
                 }
                 t_process += t_layer.elapsed();
                 let t_asm = std::time::Instant::now();
-                finish_sinks(filled_l, &mut out)?;
+                finish_sinks(filled_l, &mut out)
+                    .inspect_err(|e| self.broken = Some(e.to_string()))?;
                 t_assemble += t_asm.elapsed();
             } else {
                 t_process += t_layer.elapsed();
@@ -4560,9 +4617,12 @@ impl Bank {
                 clock_dtypes,
                 |si| layer_of[si] == li,
                 &mut self.spares,
-            )?;
+            )
+            .inspect_err(|e| self.broken = Some(e.to_string()))?;
             t_assemble += t_asm.elapsed();
         }
+        // Every layer learned and assembled: what is left cannot fail.
+        self.broken = None;
         let _ = t2;
         // The readiness notices the chunk raised (docs/WARMUP-AND-CONVERGENCE.md
         // §3), each once per (spec, group, instance), named by both, for
@@ -4919,6 +4979,7 @@ impl Bank {
     ///
     /// `spec` out of range, or a frame the columns cannot make.
     pub fn closed_groups(&mut self, spec: Option<usize>, drop: bool) -> Result<DataFrame, String> {
+        self.refuse_reading_if_broken()?;
         if !drop {
             return self.peek_closed_groups(spec);
         }
@@ -4945,6 +5006,7 @@ impl Bank {
     ///
     /// As [`Self::closed_groups`].
     pub fn peek_closed_groups(&self, spec: Option<usize>) -> Result<DataFrame, String> {
+        self.refuse_reading_if_broken()?;
         let clock = self.closed_clock(spec)?;
         let taken: Vec<ClosedRow> = self
             .closed
@@ -5653,3 +5715,6 @@ mod new_bank_tests;
 
 #[cfg(test)]
 mod kept_buffers_tests;
+
+#[cfg(test)]
+mod broken_tests;

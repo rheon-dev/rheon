@@ -38,6 +38,7 @@ impl Bank {
         spec: usize,
         group: Option<&[GroupKey]>,
     ) -> Result<DataFrame, String> {
+        self.refuse_reading_if_broken()?;
         let keys = self.sorted_keys(spec, group)?;
         let (s, states) = (&self.specs[spec], &self.states[spec]);
         if !matches!(s.model, ModelKind::Kalman { .. }) || s.smooth_lag().is_none() {
