@@ -1128,3 +1128,49 @@ def test_a_query_with_no_reader_keeps_no_closed_row(monkeypatch):
     whole = rp.ModelBank([spec])
     whole.fit_predict(df)
     assert whole.closed_groups().height == 399
+
+
+@pytest.mark.parametrize("fmt", ["parquet", "ipc", "ndjson"])
+def test_a_sidecar_write_that_fails_leaves_the_old_file(tmp_path, monkeypatch, fmt):
+    """The closed-groups sidecar is written to a sibling temporary, synced
+    and renamed over its destination, as every other file the library
+    writes: a write cut part way through leaves the file that was there and
+    no temporary (review 2026-12-05, IMP-21 (1); it wrote straight to the
+    destination, so a kill left a torn file)."""
+    from rheon.polars import _frame
+
+    path = tmp_path / f"closed.{fmt}"
+    path.write_bytes(b"the last run's closed groups")
+    df = pl.DataFrame({"g": ["a"], "n": [1]})
+    method = _frame._WRITE[fmt]
+
+    def torn(self, target, *a, **k):
+        with open(target, "wb") as f:
+            f.write(b"PAR1 half")
+        raise OSError("disk full")
+
+    monkeypatch.setattr(pl.DataFrame, method, torn)
+    with pytest.raises(OSError, match="disk full"):
+        _frame._write_closed(str(path), [df], df.clear())
+    assert path.read_bytes() == b"the last run's closed groups"
+    assert sorted(p.name for p in tmp_path.iterdir()) == [path.name]
+
+
+@pytest.mark.parametrize("fmt", ["parquet", "ipc", "ndjson"])
+def test_a_sidecar_replaces_the_file_and_keeps_its_mode(tmp_path, fmt):
+    import os
+    import stat
+
+    path = tmp_path / f"closed.{fmt}"
+    path.write_bytes(b"old")
+    if os.name != "nt":
+        os.chmod(path, 0o600)
+    df = pl.DataFrame({"g": ["a", "b"], "n": [1, 2]})
+    from rheon.polars import _frame
+
+    _frame._write_closed(str(path), [df], df.clear())
+    read = {"parquet": pl.read_parquet, "ipc": pl.read_ipc, "ndjson": pl.read_ndjson}[fmt]
+    assert read(path).equals(df)
+    assert sorted(p.name for p in tmp_path.iterdir()) == [path.name]
+    if os.name != "nt":
+        assert stat.S_IMODE(os.stat(path).st_mode) == 0o600

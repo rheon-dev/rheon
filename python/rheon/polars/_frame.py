@@ -35,13 +35,17 @@ or the frame as the first argument, visibly typed.
 
 from __future__ import annotations
 
+import contextlib
 import itertools
 import json
 import numbers
 import operator
 import os
 import re
+import secrets
+import stat
 import threading
+import time
 import warnings
 from collections.abc import Callable, Iterable, Iterator
 from typing import TYPE_CHECKING, Any, Literal, overload
@@ -260,9 +264,46 @@ def _write_closed(path: str, frames: list[pl.DataFrame], schema: pl.DataFrame) -
     df = pl.concat(frames) if frames else schema
     fmt = _native.format_of_path(path)
     if fmt == "csv":
+        # The native writer replaces the file atomically already.
         _native.write_frame(df, path)
     else:
-        getattr(df, _WRITE[fmt])(path)
+        _replace_atomically(path, lambda tmp: getattr(df, _WRITE[fmt])(tmp))
+
+
+def _replace_atomically(path: str, write: Callable[[str], object]) -> None:
+    """``write`` to a temporary sibling of ``path``, synced and renamed over
+    it, so a reader sees the old file or the new one and never part of
+    either; the native writers' rule. Written straight to ``path``, a kill
+    part way through left a torn file where the last run's had been.
+
+    The temporary is named by pid and a random token, since a pid alone
+    names no single process across PID namespaces (two containers on one
+    volume). It takes the destination's permission bits, as the native
+    writers' does. On Windows a rename refused while another process holds
+    the destination for a moment (a scanner, an indexer) is tried again over
+    about a second."""
+    folder, name = os.path.split(os.path.abspath(path))
+    tmp = os.path.join(folder, f".{name}.tmp{os.getpid()}-{secrets.token_hex(8)}")
+    try:
+        write(tmp)
+        with open(tmp, "rb+") as f:
+            os.fsync(f.fileno())
+        with contextlib.suppress(FileNotFoundError):
+            os.chmod(tmp, stat.S_IMODE(os.stat(path).st_mode))
+        pause = 0.012
+        for tries in range(7):
+            try:
+                os.replace(tmp, path)
+                break
+            except PermissionError:
+                if os.name != "nt" or tries == 6:
+                    raise
+                time.sleep(pause)
+                pause *= 2
+    except BaseException:
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(tmp)
+        raise
 
 
 def _explain_kwargs(specs: Iterable[dict[str, Any]]) -> dict[str, Any]:

@@ -61,6 +61,23 @@ functions or window operators, outside the `Moves:` grammar.
   part as one of infinite Kish size (10201 rows from weights 1000 and 10).
   Helpers move: `rheon.gram.merge`, only on
   such inputs.
+- **The `closed_groups` file is replaced atomically** (PLAN 649): the
+  Python surfaces wrote a parquet, IPC or NDJSON sidecar straight to its
+  path, so a kill part way through left a torn file where the last run's
+  had been. It is written to a sibling temporary, synced and renamed over
+  the path, keeping the old file's permission bits, as every other file
+  the library writes. The bytes are the same.
+- **Two processes of the same pid in different PID namespaces no longer
+  share a temporary file** (PLAN 649): a state, checkpoint or output file
+  is written to `.name.tmp<pid>-<seq>` and renamed over the destination,
+  and a name already there was taken to be this process's own leftover,
+  removed and taken; across two containers on one volume, both pid 1, it
+  was another live writer's, and the commit, which reopened the temporary
+  by path, could publish that writer's half-written file. Each process's
+  names now carry a random token; the commit syncs and checks the file it
+  created through its own handle and refuses one replaced under it; and a
+  temporary a killed writer left is removed once unmodified for a week,
+  on the first save of its destination by a later process.
 
 ## [2.1.0] — 2026-12-02
 
