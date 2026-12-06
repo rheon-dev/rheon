@@ -110,6 +110,14 @@ impl DistFitRows {
 }
 
 impl OnlineModel for DistFitRows {
+    fn set_state_cap(&mut self, cap: Option<u64>) {
+        self.model.set_state_cap(cap);
+    }
+
+    fn held_state(&self) -> Option<(u64, u64)> {
+        self.model.held_state()
+    }
+
     fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {
         self.model.target_n_eff_into(out)
     }

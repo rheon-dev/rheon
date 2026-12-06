@@ -145,14 +145,19 @@ def expectile(
         together, above 0, or ``inf`` for none. Default 320. Each new group
         reserves the most its targets' buffers can hold when it first
         appears, and returns it on the row its refit runs, when the buffers
-        are freed. A new group whose reservation would take those held at
-        its first row past the bound gives its refit up and keeps its
-        one-pass fit, which ``bank.summary()``'s ``refit_given_up`` counts.
-        Under ``restart_after_step_back``, ``session_gap="reset"``,
+        are freed, or when the group leaves the bank with its refit still
+        waiting: dropped by ``drop_groups``, or closed under
+        ``group_close="monotone"`` on the next key's first row. A new group
+        whose reservation would take those held at its first row past the
+        bound gives its refit up and keeps its one-pass fit, which
+        ``bank.summary()``'s ``refit_given_up`` counts. Under
+        ``restart_after_step_back``, ``session_gap="reset"``,
         ``group_close="session"`` or ``drift_action="reset"``, which can
         start a group's model over and so its refit, a reservation is kept
-        for the life of the bank. Either way which groups refit depends on
-        the order of the rows alone, not on the chunking.
+        while its group is in the bank, and returned when the group is
+        dropped or closed, since a group that has left cannot start over.
+        Either way which groups refit depends on the order of the rows
+        alone, not on the chunking.
 
     .. rubric:: Output
 

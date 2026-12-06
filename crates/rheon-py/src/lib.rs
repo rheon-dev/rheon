@@ -1198,18 +1198,16 @@ impl PyRefreshTime {
         monotone: bool,
     ) -> PyResult<Self> {
         Ok(Self {
-            inner: rheon_polars::RefreshTime::load_bytes_with_options(
+            inner: rheon_polars::RefreshTime::load_bytes_with_close(
                 state,
                 names,
                 pairs,
                 group.is_some(),
                 age,
                 skip_step_back,
+                monotone,
             )
-            .and_then(|r| {
-                r.with_monotone_close(monotone)
-                    .with_max_total_bytes(max_total_bytes)
-            })
+            .and_then(|r| r.with_max_total_bytes(max_total_bytes))
             .map_err(PyValueError::new_err)?,
             series,
             clock,

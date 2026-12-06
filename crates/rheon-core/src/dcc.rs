@@ -1273,6 +1273,11 @@ fn delta_or_zero(qbar: &[f64], nbar: &[f64], k: usize, work: &mut Vec<f64>) -> O
 }
 
 impl OnlineModel for Dcc {
+    /// The state as it stands: the margins, the stage and its buffer.
+    fn grown_bytes(&self) -> Option<u64> {
+        Some(self.bytes())
+    }
+
     /// The model's own wait ([`crate::OnlineModel::own_reason`]): its start, its margins' and its own: buffering, for want of an effect, or for a fit at its optimum.
     #[inline]
     fn own_reason(&self) -> crate::Reason {

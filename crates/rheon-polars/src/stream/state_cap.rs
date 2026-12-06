@@ -300,13 +300,13 @@ impl Stream {
 
     /// The bytes this group holds in the parts of its state the data sizes,
     /// as each part's own check counts them: what the bank's total adds up
-    /// over the groups (review 584, P5-4).
+    /// over the groups (review 584, P5-4). A model whose rows grow its state
+    /// within its settings or its cap -- trees, a forest, a sketch, live
+    /// runs, a start's buffer, a refit's rows -- is counted at its own
+    /// figure ([`AnyModel::counted_bytes`]), not at a fresh group's bytes
+    /// (task 624).
     pub fn held_bytes(&self) -> u64 {
-        let models = self
-            .models
-            .iter()
-            .filter_map(|(_, m)| m.held_state())
-            .map(|(held, _)| held);
+        let models = self.models.iter().map(|(_, m)| m.counted_bytes());
         let rings = self
             .persisted
             .conformal_p
@@ -352,6 +352,26 @@ pub(super) fn hold_models_to_cap(
         if let Some((held, cap)) = m.held_state().filter(|&(held, cap)| held > cap) {
             return Err(at_load(spec, held, cap, StateCapOwner::Model));
         }
+    }
+    Ok(())
+}
+
+/// A restored stream's rows held for their labels at the caller's
+/// `max_held_rows` and `max_state_bytes`, as [`hold_models_to_cap`]: both
+/// are settings of the run, so a state saved under larger ones loads under
+/// them and goes on, and one already past them is refused at the load in
+/// their own words (review 2026-12-05, IMP-04).
+pub(super) fn hold_held_rows_to_cap(spec: &Spec, stream: &Stream) -> Result<(), String> {
+    if let Some((held, max)) = stream.held_rows_past_bound(spec) {
+        return Err(format!(
+            "it holds {held} rows whose targets are not yet known in the state file, above \
+             max_held_rows = {max}. Load it with max_held_rows of at least {held}, and a \
+             max_state_bytes that holds them: both are settings of the run, not of the fit, so \
+             the state goes on under them."
+        ));
+    }
+    if let Some((held, cap)) = stream.held_rows_over(spec) {
+        return Err(at_load(spec, held, cap, StateCapOwner::HeldRows));
     }
     Ok(())
 }

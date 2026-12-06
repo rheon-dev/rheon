@@ -514,8 +514,11 @@ def test_robust_se_types_and_max_state_bytes_refusals():
         rp.spec.ewridge("m", **base, emit_robust_se=True, max_state_bytes=0)
     with pytest.raises(ValueError, match="64 MiB"):
         rp.spec.ewridge("m", **base, emit_robust_se=True, max_state_bytes=64 * 1024 * 1024 + 1)
-    with pytest.raises(ValueError, match="max_state_bytes"):
-        rp.spec.lasso("m", **base, penalties=[0.1], max_state_bytes=100_000)
+    # `lasso`'s penalty path is a part its settings size, held to the cap
+    # where one is given, and refused past it.
+    rp.ModelBank([rp.spec.lasso("m", **base, penalties=[0.1], max_state_bytes=100_000)])
+    with pytest.raises(ValueError, match="penalties sizes"):
+        rp.ModelBank([rp.spec.lasso("m", **base, penalties=[0.1], max_state_bytes=8)])
 
 
 # ---------------------------------------------------------------------------

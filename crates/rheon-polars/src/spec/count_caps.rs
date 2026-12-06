@@ -14,9 +14,9 @@ use super::{ModelKind, Spec};
 
 /// One setting's bytes in a group: what the spec asks for, and what the
 /// setting's default asks for at the same width (none where it has none).
-struct Part {
-    setting: &'static str,
-    bytes: u64,
+pub(crate) struct Part {
+    pub(crate) setting: &'static str,
+    pub(crate) bytes: u64,
     default: u64,
 }
 
@@ -30,8 +30,10 @@ impl Spec {
     }
 
     /// Each count-held setting the spec gives, with its bytes in a group
-    /// and its default's.
-    fn count_held_parts(&self) -> Vec<Part> {
+    /// and its default's. Parts of the group's cap its settings size
+    /// ([`Self::settings_parts`]), so a spec that gives `max_state_bytes`
+    /// for them is held to it with the rest (review 2026-12-05, IMP-05).
+    pub(crate) fn count_held_parts(&self) -> Vec<Part> {
         let mut parts = Vec::new();
         let instances = self.decays().map_or(1, |d| d.len()) as u64;
         let (k, m) = (self.k(), self.m());

@@ -147,11 +147,21 @@ fn every_kind_takes_the_cap_exactly_where_its_spec_says() {
         }
         let given = spec(model, &format!(r#""max_state_bytes": {cap}, "#)).unwrap();
         let takes = given.model.takes_model_max_state_bytes() && given.model_state_cap().is_some();
+        // A spec whose settings size a part of its state takes the cap for
+        // that part, its model taking none (`lasso`'s penalties: review
+        // 2026-12-05, IMP-05).
+        let parts = !given.settings_parts().is_empty();
         let built = Bank::new(vec![given.clone()]);
         match &built {
-            Ok(_) => assert!(takes, "{model}: took a cap its spec says it does not"),
+            Ok(_) => assert!(
+                takes || parts,
+                "{model}: took a cap its spec says it does not"
+            ),
             Err(e) => {
-                assert!(!takes, "{model}: refused a cap its spec says it takes: {e}");
+                assert!(
+                    !takes && !parts,
+                    "{model}: refused a cap its spec says it takes: {e}"
+                );
                 assert!(e.contains("max_state_bytes"), "{model}: {e}");
             }
         }
@@ -1978,4 +1988,632 @@ fn a_model_past_its_default_beside_held_rows_past_half_the_cap_runs() {
 #[ignore = "extended: 170,000 rows, about 40 MiB held (7.8 s)"]
 fn the_bus_stream_at_full_size_runs() {
     bus_case(64 << 20, 40_000, 150_000, 170_000, 10_000);
+}
+
+/// The bank's total counts every kind's group at no less than a third of
+/// what the group's rows add to the state file (PLAN 624): a model whose
+/// rows grow its state within its settings or its cap -- trees, a forest, a
+/// sketch's centroids or buckets, live runs, atoms, a start's buffer, a
+/// refit's rows -- counts at its own figure, where 2.1.0 counted it at a
+/// fresh group's bytes, 40 to 730 times below its file, and a
+/// `max_total_bytes` of 1 MB let ten groups save 24.6 MB. The file writes
+/// each field's name beside its number, so it runs up to 2.5 times the
+/// numbers' bytes the total counts (`random_cut_forest`'s 2.52 the most).
+#[test]
+fn the_total_counts_every_kind_near_what_its_rows_add_to_the_file() {
+    let more = [
+        r#"{"type": "sgd", "loss": "huber", "learning_rate": 0.01}"#,
+        r#"{"type": "bocpd", "max_run": 4000, "prune_below": 0.0}"#,
+    ];
+    for model in KINDS.iter().chain(&more) {
+        let s = spec(model, r#""clock": "t", "gap_cap": 1e9, "#).unwrap();
+        let mut bank = Bank::new(vec![s]).unwrap();
+        bank.fit_predict(&kind_frame(model, 0, 1)).unwrap();
+        let first = bank.save_bytes().unwrap().len() as u64;
+        for c in 0..6 {
+            bank.fit_predict(&kind_frame(model, 1 + c * 1000, 1000))
+                .unwrap_or_else(|e| panic!("{model}: {e}"));
+        }
+        let grown = (bank.save_bytes().unwrap().len() as u64).saturating_sub(first);
+        let total = bank.total_bytes();
+        assert!(
+            grown <= 3 * total,
+            "{model}: its rows added {grown} bytes to the file, the total counts {total}"
+        );
+    }
+}
+
+/// Ten groups of `random_cut_forest` under `max_total_bytes` of 1 MB: a
+/// fresh group counts 57 KB, so the first chunk opens all ten, and a
+/// group's forest fills to 800 KB as its points come, so the chunk after
+/// it is refused whole, the bank as it was (PLAN 624: 2.1.0 counted each
+/// group at its fresh bytes and learned on to 24.6 MB). Under a cap just
+/// above what the ten hold, the same chunk runs.
+#[test]
+fn a_bank_of_grown_forests_is_held_to_its_total() {
+    let model = r#"{"type": "random_cut_forest"}"#;
+    let s = spec(model, r#""clock": "t", "gap_cap": 1e9, "group": "g", "#).unwrap();
+    let ten = |from: usize, n: usize| {
+        let mut f = kind_frame(model, from, n);
+        let g: Vec<String> = (from..from + n).map(|i| format!("k{}", i % 10)).collect();
+        f.replace("g", Series::new("g".into(), g).into()).unwrap();
+        f
+    };
+    let mut bank = Bank::new(vec![s.clone()]).unwrap();
+    bank.set_max_total_bytes(Some(1e6)).unwrap();
+    bank.fit_predict(&ten(0, 6000)).unwrap();
+    let held = bank.total_bytes();
+    assert!(held > 5_000_000, "{held}");
+    let before = bank.save_bytes().unwrap();
+    let e = bank.fit_predict(&ten(6000, 100)).unwrap_err().to_string();
+    assert!(e.contains("above max_total_bytes of 1000000"), "{e}");
+    assert_eq!(bank.save_bytes().unwrap(), before, "the bank is as it was");
+    // Just above what the groups hold, the chunk runs; just below, it is
+    // refused (the forests are full, so the chunk adds no point).
+    let mut room = Bank::load_bytes(&before, None).unwrap();
+    let loaded = room.total_bytes();
+    assert!(loaded > 5_000_000, "{loaded}");
+    room.set_max_total_bytes(Some(loaded as f64)).unwrap();
+    room.fit_predict(&ten(6000, 100)).unwrap();
+    let mut short = Bank::load_bytes(&before, None).unwrap();
+    short
+        .set_max_total_bytes(Some(loaded as f64 - 1.0))
+        .unwrap();
+    assert!(short.fit_predict(&ten(6000, 100)).is_err());
+}
+
+/// A formula target's window core holds the rows its look-ahead has not
+/// closed, beside the rows the group holds for their labels: the bank's
+/// total counts it (review 2026-12-05, IMP-18 (2): 2.1.0 counted the held
+/// rows and not the core). A look-ahead of 2,000 clock units holds 2,000
+/// rows of four columns in the core, about 64 KB.
+#[test]
+fn the_total_counts_a_formula_target_s_core() {
+    let s: Spec = serde_json::from_str(
+        r#"{"name": "m", "model": {"type": "ewridge", "ridge": 1e-6},
+            "targets": [{"name": "fwd", "formula":
+              ["-", ["rewm_mean", ["col", "mid"], {"half_life": 50.0, "window_size": 2000.0}],
+               ["col", "mid"]]}],
+            "features": ["x"], "clock": "t", "gap_cap": 100.0, "half_life": 50.0,
+            "embargo": 2000.0}"#,
+    )
+    .unwrap();
+    let n = 5000;
+    let t: Vec<f64> = (0..n).map(|i| i as f64).collect();
+    let x: Vec<f64> = t.iter().map(|v| (v * 0.37).sin()).collect();
+    let mid: Vec<f64> = t.iter().map(|v| 100.0 + (v * 0.01).sin()).collect();
+    let g: Vec<&str> = vec!["a"; n];
+    let frame = df!("t" => t, "x" => x, "mid" => mid, "g" => g).unwrap();
+    let mut bank = Bank::new(vec![s]).unwrap();
+    bank.fit_predict(&frame).unwrap();
+    let rows: u64 = bank.held_rows_by_group(0).iter().map(|&(_, b)| b).sum();
+    let total = bank.total_bytes();
+    assert!(
+        total.saturating_sub(rows) > 50_000,
+        "total {total}, of which the held rows {rows}"
+    );
+    // A load counts the core as the run did, from its saved bytes until its
+    // group's next chunk resumes it.
+    let loaded = Bank::load_bytes(&bank.save_bytes().unwrap(), None).unwrap();
+    assert!(loaded.total_bytes().saturating_sub(rows) > 50_000);
+}
+
+/// The total's refusal names the spec that holds the most: its groups'
+/// fixed bytes and the parts the data sizes together (review 2026-12-05,
+/// IMP-18 (3)). One group holding 5,000 rows for their labels holds more
+/// than fifty fresh groups of another spec, and 2.1.0 named the fifty.
+#[test]
+fn the_total_s_refusal_names_the_spec_that_holds_the_most() {
+    let many: Spec = serde_json::from_str(
+        r#"{"name": "many", "model": {"type": "ewridge", "ridge": 1e-6}, "targets": ["y"],
+            "features": ["x"], "group": "g", "half_life": 50.0}"#,
+    )
+    .unwrap();
+    let held: Spec = serde_json::from_str(
+        r#"{"name": "held", "model": {"type": "ewridge", "ridge": 1e-6}, "targets": ["y"],
+            "features": ["x"], "clock": "t", "gap_cap": 1e9, "half_life": 50.0,
+            "embargo": 5000.0}"#,
+    )
+    .unwrap();
+    let frame = |from: usize, n: usize| {
+        let t: Vec<f64> = (from..from + n).map(|i| i as f64).collect();
+        let x: Vec<f64> = t.iter().map(|v| (v * 0.37).sin()).collect();
+        let y: Vec<f64> = x.iter().map(|v| 2.0 * v).collect();
+        let g: Vec<String> = (from..from + n).map(|i| format!("k{}", i % 50)).collect();
+        df!("t" => t, "x" => x, "y" => y, "g" => g).unwrap()
+    };
+    let mut bank = Bank::new(vec![many, held]).unwrap();
+    bank.fit_predict(&frame(0, 6000)).unwrap();
+    bank.set_max_total_bytes(Some(1e5)).unwrap();
+    let e = bank.fit_predict(&frame(6000, 10)).unwrap_err().to_string();
+    assert!(
+        e.contains(r#"The spec with the most is "held", with 1 groups"#),
+        "{e}"
+    );
+}
+
+/// The held rows' bound reads its width from a model built at the ceiling
+/// itself (review 2026-12-05, IMP-03). Built at the group's share of it,
+/// half beside the held rows, a `ddsketch` whose window ring was past half
+/// the ceiling refused there, and the bound fell back to one slot where the
+/// model predicts eighteen, so the group could hold its rows past the cap.
+/// A ring just under half the ceiling built there too; both sides now read
+/// eighteen.
+#[test]
+fn the_held_row_bound_reads_a_model_built_at_the_ceiling() {
+    let ceiling = rheon_core::STATE_BYTES_CEILING;
+    let levels = r#"[0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]"#;
+    for rows in [2_000_000u64, 4_000_000] {
+        let mut s = spec(
+            &format!(r#"{{"type": "ddsketch", "quantiles": {levels}, "window_rows": {rows}}}"#),
+            &format!(r#""embargo": 40.0, "max_held_rows": 100, "max_state_bytes": {ceiling}, "#),
+        )
+        .unwrap();
+        s.half_life = None;
+        s.check().unwrap();
+        assert_eq!(s.held_row_bytes_bound(), s.held_row_bytes_for(18), "{rows}");
+        let mut bank = Bank::new(vec![s.clone()]).unwrap();
+        bank.fit_predict(&kind_frame("ddsketch", 0, 120)).unwrap();
+        for (held, bytes) in bank.held_rows_by_group(0) {
+            assert_eq!(held, 40);
+            assert!(bytes <= 40 * s.held_row_bytes_bound(), "{rows}: {bytes}");
+        }
+    }
+}
+
+/// The settings rheon 2.0.0 held to a count are parts of the group's cap
+/// (review 2026-12-05, IMP-05): a spec of no other part takes
+/// `max_state_bytes` for them, as their notice says to give it, and is
+/// refused just under their bytes; and beside another settings-sized part
+/// they are summed against the cap, where 2.1.0 held the other part alone.
+#[test]
+fn a_count_held_setting_takes_the_cap_and_is_summed_with_the_parts() {
+    // `ew_cov`'s lags: 2.1.0 refused the key ("a fixed size for its
+    // parameters") while the notice told the caller to give it.
+    let lags = |cap: Option<u64>| {
+        let cap = cap.map_or(String::new(), |c| format!(r#""max_state_bytes": {c}, "#));
+        spec(
+            r#"{"type": "ew_cov", "stats": ["mean"], "lags": [100000]}"#,
+            &cap,
+        )
+        .unwrap()
+    };
+    let notice = lags(None).count_cap_notices();
+    assert!(
+        notice.iter().any(|n| n.contains("give max_state_bytes")),
+        "{notice:?}"
+    );
+    let bytes: u64 = lags(None).settings_parts().iter().map(|&(_, b)| b).sum();
+    assert!(bytes > rheon_core::DEFAULT_STATE_BYTES, "{bytes}");
+    Bank::new(vec![lags(Some(bytes))]).unwrap();
+    let e = Bank::new(vec![lags(Some(bytes - 1))]).err().unwrap();
+    assert!(e.contains("lags sizes"), "{e}");
+    // A ridge grid's systems beside the robust standard errors.
+    let grid = |cap: u64| {
+        spec(
+            r#"{"type": "ewridge", "ridge": [1e-6, 1e-3, 1.0, 10.0]}"#,
+            &format!(r#""emit_robust_se": true, "max_state_bytes": {cap}, "#),
+        )
+        .unwrap()
+    };
+    let parts = grid(1 << 20).settings_parts();
+    assert!(
+        parts.iter().any(|&(w, _)| w == "ridge and feature_sets")
+            && parts.iter().any(|&(w, _)| w == "emit_robust_se"),
+        "{parts:?}"
+    );
+    let sum: u64 = parts.iter().map(|&(_, b)| b).sum();
+    Bank::new(vec![grid(sum)]).unwrap();
+    let e = Bank::new(vec![grid(sum - 1)]).err().unwrap();
+    assert!(e.contains("ridge and feature_sets"), "{e}");
+}
+
+/// `dist_fit`'s starts buffer rows up to the group's cap (review
+/// 2026-12-05, IMP-06): the spec takes `max_state_bytes`, which 2.1.0
+/// refused as "a fixed size" while its own refusal said to raise it; each
+/// half-life of a grid holds its share, where each read the whole cap
+/// beside the held rows; and a load holds the buffers to the caller's cap,
+/// where the cap a state was built with was kept.
+#[test]
+fn dist_fit_s_starts_are_held_to_the_spec_s_cap() {
+    let t = r#"{"type": "dist_fit", "family": "t"}"#;
+    let one = spec(t, r#""max_state_bytes": 524288, "#).unwrap();
+    let stream = Stream::new_for(&one, 0).unwrap();
+    assert_eq!(stream.models[0].1.held_state().map(|h| h.1), Some(524288));
+    // A grid of two half-lives beside the held rows: three shares.
+    let mut grid = spec(t, r#""embargo": 5.0, "max_state_bytes": 524288, "#).unwrap();
+    grid.half_life = serde_json::from_str("[20.0, 50.0]").unwrap();
+    let share = grid.part_cap().unwrap();
+    assert_eq!(share, 524288 / 3);
+    let stream = Stream::new_for(&grid, 0).unwrap();
+    for (_, m) in &stream.models {
+        assert_eq!(m.held_state().map(|h| h.1), Some(share));
+    }
+    // A state whose starts hold more rows than a smaller cap's share
+    // loads under it, each buffer held to its new bound at once. Johnson's
+    // SU on near-normal values does not start, so its buffer fills.
+    let jsu = r#"{"type": "dist_fit", "family": "johnsonsu"}"#;
+    let n = 3000;
+    let mut s = 1u64;
+    let y: Vec<f64> = (0..n)
+        .map(|_| {
+            (0..12)
+                .map(|_| {
+                    s = s
+                        .wrapping_mul(6364136223846793005)
+                        .wrapping_add(1442695040888963407);
+                    (s >> 11) as f64 / (1u64 << 53) as f64
+                })
+                .sum::<f64>()
+                - 6.0
+        })
+        .collect();
+    let frame = df!("y" => y).unwrap();
+    let at = |cap: u64| {
+        let mut s = spec(jsu, &format!(r#""max_state_bytes": {cap}, "#)).unwrap();
+        s.half_life = serde_json::from_str("\"inf\"").unwrap();
+        s
+    };
+    let mut bank = Bank::new(vec![at(524288)]).unwrap();
+    bank.fit_predict(&frame).unwrap();
+    let saved = bank.save_bytes().unwrap();
+    let full = bank.total_bytes();
+    assert!(full > 40_000, "the buffer holds the 3,000 rows: {full}");
+    // Under a cap that holds every row the load keeps them; under 4 KiB
+    // its share holds about 250, and the rest leave at the load.
+    let kept = Bank::load_bytes(&saved, Some(&[at(65536)])).unwrap();
+    assert_eq!(kept.total_bytes(), full);
+    let held = Bank::load_bytes(&saved, Some(&[at(4096)])).unwrap();
+    assert!(held.total_bytes() < full - 40_000, "{}", held.total_bytes());
+}
+
+/// A load holds the rows held for their labels to the caller's
+/// `max_held_rows` and `max_state_bytes`, as it holds every other part of
+/// the state (review 2026-12-05, IMP-04): 2.1.0 loaded a state past them
+/// and then refused every chunk, a one-row chunk with no label included.
+/// On both sides of each: fifty rows held load under `max_held_rows` 50 and
+/// are refused under 49, in the setting's words; and `held_overflow =
+/// "refuse"`, the default written out, loads a state saved without it.
+#[test]
+fn a_load_holds_the_held_rows_to_the_caller_s_caps() {
+    let at = |extra: &str| {
+        spec(
+            r#"{"type": "ewridge", "ridge": 1e-6}"#,
+            &format!(r#""clock": "t", "gap_cap": 1e9, "embargo": 50.0, {extra}"#),
+        )
+        .unwrap()
+    };
+    let mut bank = Bank::new(vec![at("")]).unwrap();
+    bank.fit_predict(&kinds_frame(0, 200)).unwrap();
+    assert_eq!(bank.held_rows_by_group(0)[0].0, 50);
+    let saved = bank.save_bytes().unwrap();
+    let load = |extra: &str| Bank::load_bytes(&saved, Some(&[at(extra)]));
+    let mut fifty = load(r#""max_held_rows": 50, "#).unwrap_or_else(|e| panic!("{e}"));
+    fifty.fit_predict(&kinds_frame(200, 1)).unwrap();
+    let e = load(r#""max_held_rows": 49, "#).err().unwrap();
+    assert!(
+        e.contains("holds 50 rows whose targets") && e.contains("max_held_rows = 49"),
+        "{e}"
+    );
+    // The bytes: under a cap whose share holds them the state loads; under
+    // a share below them it is refused, naming the bytes in the file.
+    let bytes = bank.held_rows_by_group(0)[0].1;
+    load(r#""max_state_bytes": 4194304, "#).unwrap_or_else(|e| panic!("{e}"));
+    let e = load(r#""max_state_bytes": 4096, "#).err().unwrap();
+    assert!(
+        e.contains(&format!("holds {bytes} bytes in the state file")),
+        "{e}"
+    );
+    load(r#""held_overflow": "refuse", "#).unwrap_or_else(|e| panic!("{e}"));
+}
+
+/// Two groups' copies pass `max_held_rows` at different rows of the
+/// input: the group that passes first is named, whichever group is longer
+/// and so replayed first, and a cut between the two crossings names the same
+/// group (review 2026-12-05, IMP-19 (2); hard rule 3). Group `b`'s burst of
+/// forty rows a tenth of a unit apart comes early, `a`'s late, and `a` has
+/// six times the rows. The window ring's pre-pass the same, its budget
+/// between the steady twenty units' snapshots and a burst's.
+#[test]
+fn the_pre_passes_name_the_first_row_s_group_at_any_chunking() {
+    let mut rows: Vec<(f64, &str)> = Vec::new();
+    let mut put = |g: &'static str, n: usize, burst: f64| {
+        let mut t = 0.0;
+        for _ in 0..n {
+            rows.push((t, g));
+            t += if t >= burst && t < burst + 4.0 {
+                0.1
+            } else {
+                1.0
+            };
+        }
+    };
+    put("a", 600, 450.0);
+    put("b", 100, 30.0);
+    rows.sort_by(|x, y| x.0.total_cmp(&y.0).then(x.1.cmp(y.1)));
+    let t: Vec<f64> = rows.iter().map(|r| r.0).collect();
+    let g: Vec<&str> = rows.iter().map(|r| r.1).collect();
+    let x0: Vec<f64> = t.iter().map(|v| (v * 0.37).sin()).collect();
+    let x1: Vec<f64> = t.iter().map(|v| (v * 0.11).cos()).collect();
+    let y: Vec<f64> = x0.iter().zip(&x1).map(|(a, b)| a - b).collect();
+    let frame = df!("t" => t, "g" => g, "x0" => x0, "x1" => x1, "y" => y).unwrap();
+    // The held rows' pre-pass, and the window ring's: a ring of twenty
+    // units' snapshots holds about twenty, and the bursts sixty.
+    let held = spec(
+        r#"{"type": "ewridge", "ridge": 1e-6}"#,
+        r#""clock": "t", "gap_cap": 1e9, "group": "g", "embargo": 20.0, "max_held_rows": 30, "#,
+    )
+    .unwrap();
+    let ring = spec(
+        r#"{"type": "ewridge", "ridge": 1e-6, "window_size": 20.0, "snapshot_every": 0.01,
+            "window_budget": {"refuse": 0.01}}"#,
+        r#""clock": "t", "gap_cap": 1e9, "group": "g", "#,
+    )
+    .unwrap();
+    for s in [held, ring] {
+        let whole = Bank::new(vec![s.clone()])
+            .unwrap()
+            .fit_predict(&frame)
+            .unwrap_err()
+            .to_string();
+        assert!(whole.contains(r#"group "b""#), "{whole}");
+        // A cut after `b`'s crossing, before `a`'s.
+        let mut cut = Bank::new(vec![s]).unwrap();
+        let e = cut
+            .fit_predict(&frame.slice(0, 300))
+            .unwrap_err()
+            .to_string();
+        assert_eq!(e, whole);
+    }
+}
+
+/// The chain of [`chain_specs`] with a refitting parent under a
+/// `refit_budget` that holds one group's reservation of the four: the
+/// others' refits wait for it to run and return its reservation, in waves
+/// the run makes and the pre-pass's replay of the parent does not (review
+/// 2026-12-05, IMP-19 (1)). The child's held rows are sized by its rows and
+/// its clock, not by the parent's coefficients, so the replay holds the
+/// child's cap where the run does: at the least cap the chunk is taken the
+/// pre-pass on and off give the same outputs and bytes, and one byte below
+/// the pre-pass refuses it with the bank as it was.
+#[test]
+fn a_reservation_starved_refitting_parent_gives_its_child_the_run_s_bytes() {
+    let specs = |cap: u64| -> Vec<Spec> {
+        vec![
+            serde_json::from_str(
+                r#"{"name": "parent", "model": {"type": "huber", "huber_refit_rows": 12,
+                    "refit_budget": 0.0004},
+                    "targets": ["y"], "features": ["x"], "group": "g", "clock": "t",
+                    "half_life": 50.0, "gap_cap": 1000.0, "embargo": 40.0}"#,
+            )
+            .unwrap(),
+            serde_json::from_str(&format!(
+                r#"{{"name": "child", "model": {{"type": "ewridge", "ridge": 0.1,
+                    "prior_from": "parent", "prior_weight": 5.0}},
+                    "targets": ["y"], "features": ["x"], "group": "g", "clock": "t",
+                    "half_life": 50.0, "gap_cap": 1000.0, "embargo": 40.0,
+                    "max_state_bytes": {cap}}}"#
+            ))
+            .unwrap(),
+        ]
+    };
+    let frame = |start: usize, n: usize| {
+        let t: Vec<f64> = (start..start + n).map(|i| i as f64).collect();
+        let x: Vec<f64> = t.iter().map(|v| (v * 0.17).sin()).collect();
+        let y: Vec<f64> = x
+            .iter()
+            .zip(&t)
+            .map(|(v, s)| 1.0 + 2.0 * v + if (*s as usize) % 7 == 3 { 9.0 } else { 0.0 })
+            .collect();
+        let g: Vec<String> = (start..start + n).map(|i| format!("k{}", i % 4)).collect();
+        df! { "t" => t, "x" => x, "y" => y, "g" => g }.unwrap()
+    };
+    let (first, second) = (frame(0, 1), frame(1, 160));
+    let bank = |cap: u64, prepass: bool| {
+        let mut b = Bank::new(specs(cap)).unwrap();
+        b.set_window_prepass(prepass);
+        b.fit_predict(&first).unwrap();
+        b
+    };
+    let taken = |cap: u64| bank(cap, true).fit_predict(&second).is_ok();
+    let (mut lo, mut hi) = (300_u64, 1_u64 << 20);
+    assert!(!taken(lo) && taken(hi), "the bracket holds the threshold");
+    while hi - lo > 1 {
+        let mid = lo + (hi - lo) / 2;
+        if taken(mid) {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    let mut on = bank(hi, true);
+    let mut off = bank(hi, false);
+    let (a, b) = (
+        on.fit_predict(&second).unwrap(),
+        off.fit_predict(&second).unwrap(),
+    );
+    assert!(outputs_equal(&a, &b), "cap {hi}");
+    assert_eq!(on.save_bytes().unwrap(), off.save_bytes().unwrap());
+    let starved = on.take_notices().iter().any(|n| n.contains("refit_budget"));
+    assert!(starved, "the parent's refits were starved of their budget");
+    let mut on = bank(lo, true);
+    let before = on.save_bytes().unwrap();
+    let e = on.fit_predict(&second).unwrap_err().to_string();
+    assert!(e.contains("learned none of it"), "cap {lo}: {e}");
+    assert_eq!(on.save_bytes().unwrap(), before);
+}
+
+/// The notice that a group's held rows pass the default cap, where no cap
+/// is given, names what holds them: under an embargo beside a formula
+/// target, the embargo or the look-ahead; under an embargo alone, the
+/// embargo (CI mutants of 143eb1f23, `total.rs`'s formula guard).
+#[test]
+fn the_held_rows_notice_names_the_look_ahead_only_beside_a_formula_target() {
+    let n = 1600;
+    let t: Vec<f64> = (0..n).map(|i| i as f64).collect();
+    let x: Vec<f64> = t.iter().map(|v| (v * 0.37).sin()).collect();
+    let y: Vec<f64> = x.iter().map(|v| 2.0 * v).collect();
+    let mid: Vec<f64> = t.iter().map(|v| 100.0 + (v * 0.01).sin()).collect();
+    let frame = df!("t" => t, "x" => x, "y" => y, "mid" => mid).unwrap();
+    let notice = |targets: &str| {
+        let s: Spec = serde_json::from_str(&format!(
+            r#"{{"name": "m", "model": {{"type": "ewridge", "ridge": 1e-6}}, "targets": {targets},
+                "features": ["x"], "clock": "t", "gap_cap": 100.0, "half_life": 50.0,
+                "embargo": 1200.0}}"#
+        ))
+        .unwrap();
+        let mut bank = Bank::new(vec![s]).unwrap();
+        bank.fit_predict(&frame).unwrap();
+        bank.take_notices()
+            .into_iter()
+            .find(|n| n.contains("until their labels are known"))
+            .unwrap_or_else(|| panic!("{targets}: no notice"))
+    };
+    let formula = notice(
+        r#"[{"name": "fwd", "formula": ["-", ["rewm_mean", ["col", "mid"],
+            {"half_life": 5.0, "window_size": 10.0}], ["col", "mid"]]}]"#,
+    );
+    assert!(
+        formula.contains("shorten the embargo or the look-ahead"),
+        "{formula}"
+    );
+    let plain = notice(r#"["y"]"#);
+    assert!(
+        plain.contains("shorten the embargo") && !plain.contains("look-ahead"),
+        "{plain}"
+    );
+}
+
+/// `emit_conformal_p` on a clock holds a fixed 64 bytes a ring before its
+/// first row: a share of the cap below them is refused at the call, and one
+/// of exactly them is not (CI mutants of 143eb1f23, `conformal.rs` `>` to
+/// `==`).
+#[test]
+fn a_clocked_conformal_ring_s_fixed_bytes_are_held_to_the_share() {
+    let at = |cap: u64| {
+        spec(
+            r#"{"type": "ewridge", "ridge": 1e-6}"#,
+            &format!(
+                r#""clock": "t", "gap_cap": 1e9, "emit_conformal_p": true,
+                   "conformal_p_window_size": 10.0, "max_state_bytes": {cap}, "#
+            ),
+        )
+        .unwrap()
+    };
+    let fixed = rheon_core::CONFORMAL_P_FIXED_BYTES;
+    assert_eq!(at(fixed).conformal_p_cap_bytes(), fixed);
+    let said = |cap: u64| {
+        Bank::new(vec![at(cap)])
+            .err()
+            .is_some_and(|e| e.contains("fixed bytes a group"))
+    };
+    assert!(
+        !said(fixed),
+        "a share of exactly the fixed bytes holds them"
+    );
+    assert!(said(fixed - 1), "a share below them is refused");
+}
+
+/// A `compare` (`seqtest`) spec is not replayed on the pre-pass: its
+/// inputs are the compared specs' residuals, assembled in the run, so a
+/// copy of it alone has none to read. Its held rows past its cap are
+/// refused by the run's own check, the bank stopped after learning part of
+/// the chunk, as the spec's docs say (CI mutants of 143eb1f23,
+/// `cap_prepass::runs`).
+#[test]
+fn a_compare_spec_s_held_rows_are_refused_by_the_run() {
+    let ridge = |name: &str| -> Spec {
+        serde_json::from_str(&format!(
+            r#"{{"name": "{name}", "model": {{"type": "ewridge", "ridge": 1e-6}},
+                "targets": ["y"], "features": ["x0", "x1"], "clock": "t", "gap_cap": 1e9,
+                "half_life": 50.0, "embargo": 40.0}}"#
+        ))
+        .unwrap()
+    };
+    let cmp: Spec = serde_json::from_str(
+        r#"{"name": "c", "model": {"type": "seqtest", "a": "a", "b": "b"}, "targets": ["y"],
+            "features": [], "clock": "t", "gap_cap": 1e9, "embargo": 40.0,
+            "max_state_bytes": 2048, "min_weight": 0}"#,
+    )
+    .unwrap();
+    let mut bank = Bank::new(vec![ridge("a"), ridge("b"), cmp]).unwrap();
+    let e = bank
+        .fit_predict(&kinds_frame(0, 120))
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains(r#"spec "c""#), "{e}");
+    assert!(
+        e.contains("stopped after learning part of the chunk"),
+        "{e}"
+    );
+    assert!(bank.is_broken());
+}
+
+/// `Spec::held_row_bytes_bound` is exact where a held row keeps every part
+/// it counts: under an error-inflation gate that withholds every row, a held
+/// row keeps the prediction before the gate beside the parts each
+/// diagnostic turns on, so each part of the bound is a part of the row (CI
+/// mutants of 143eb1f23, `held_row_bytes_for`'s sum, which the upper bound
+/// of [`a_held_row_never_takes_more_than_its_bound`] left room for).
+#[test]
+fn the_held_row_bound_is_exact_where_every_part_is_held() {
+    let mut swept = 0;
+    for extra in RECORD_PARTS {
+        for grid in [false, true] {
+            let mut s = spec(
+                r#"{"type": "ewridge", "ridge": 1e-6}"#,
+                &format!(
+                    r#""clock": "t", "gap_cap": 1e9, "embargo": 40.0,
+                       "max_error_inflation": 1.0000001, {extra}"#
+                ),
+            )
+            .unwrap();
+            if grid {
+                s.half_life = serde_json::from_str("[20.0, 50.0]").unwrap();
+            }
+            if s.check().is_err() {
+                continue;
+            }
+            let bound = s.held_row_bytes_bound();
+            let mut bank = Bank::new(vec![s]).unwrap();
+            bank.fit_predict(&kind_frame("ewridge", 0, 120)).unwrap();
+            let (rows, bytes) = bank.held_rows_by_group(0)[0];
+            assert_eq!(bytes, rows as u64 * bound, "{extra} {grid}");
+            swept += 1;
+        }
+    }
+    assert!(swept >= 12, "{swept}");
+}
+
+/// A spec that closes its groups on a session change is replayed on the
+/// pre-pass with a fresh stream at each close, as the run starts one: two
+/// sessions each within the cap, whose events together would pass it, are
+/// taken in one chunk (CI mutants of 143eb1f23, the session arm of the
+/// pre-pass's replay).
+#[test]
+fn two_sessions_each_within_the_cap_are_taken_in_one_chunk() {
+    let cap = Hawkes::clock_state_bytes(2, 2, 150);
+    let mut s = hawkes(cap);
+    s.session = Some("s".into());
+    s.group_close = Some("session".into());
+    let frame = |sess: &str, from: usize, n: usize| {
+        let mut f = burst("a", from, n);
+        f.with_column(Column::new("s".into(), vec![sess; n]))
+            .unwrap();
+        f
+    };
+    let mut chunk = frame("d1", 0, 100);
+    chunk.vstack_mut(&frame("d2", 100, 100)).unwrap();
+    Bank::new(vec![s.clone()])
+        .unwrap()
+        .fit_predict(&chunk)
+        .unwrap();
+    // The same two hundred events in one session pass it.
+    let one = frame("d1", 0, 200);
+    let e = Bank::new(vec![s])
+        .unwrap()
+        .fit_predict(&one)
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("learned none of it"), "{e}");
 }

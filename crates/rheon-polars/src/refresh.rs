@@ -739,6 +739,52 @@ impl RefreshTime {
         Self::load_bytes_with_options(bytes, names, pairs, grouped, age, false)
     }
 
+    /// [`Self::load_bytes_with_options`] under `group_close` (`monotone`),
+    /// refused where the state contradicts it. The file does not say whether
+    /// the close was on, so it is read off the state: a monotone close
+    /// keeps the greatest key once a row was read and holds one group, and
+    /// a state without it keeps no greatest key. A state saved under the
+    /// close and loaded without it would never close a group again and grow
+    /// with every key, and one saved without it and loaded under it would
+    /// hold several groups the close never closes (review 2026-12-05,
+    /// IMP-23 (2)).
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::load_bytes_with_options`], and a state whose close is not
+    /// the call's.
+    #[allow(clippy::too_many_arguments)]
+    pub fn load_bytes_with_close(
+        bytes: &[u8],
+        names: Vec<String>,
+        pairs: bool,
+        grouped: bool,
+        age: bool,
+        skip_step_back: bool,
+        monotone: bool,
+    ) -> Result<Self, String> {
+        let rt = Self::load_bytes_with_options(bytes, names, pairs, grouped, age, skip_step_back)?;
+        if rt.high_water.is_some() && !monotone {
+            return Err(
+                "rp.stream.refresh_time: the state was saved with group_close=\"monotone\" (it \
+                 keeps the greatest key read), but this call gives none, and without the close \
+                 no group would close again. Give group_close=\"monotone\", as the state was \
+                 saved, or leave out load_state to start over."
+                    .to_string(),
+            );
+        }
+        if monotone && rt.states.len() > 1 {
+            return Err(format!(
+                "rp.stream.refresh_time: the state holds {} groups, so it was saved without \
+                 group_close=\"monotone\", which holds one, but this call gives it, and it would \
+                 never close the groups already open. Leave out group_close, as the state was \
+                 saved, or leave out load_state to start over.",
+                rt.states.len()
+            ));
+        }
+        Ok(rt.with_monotone_close(monotone))
+    }
+
     /// [`Self::load_bytes_with_age`] with `on_step_back` (`skip_step_back`).
     pub fn load_bytes_with_options(
         bytes: &[u8],
@@ -2020,6 +2066,21 @@ mod tests {
             df!("series" => ["a"], "t" => [9.0], "v" => [1.0], "g" => [None::<i64>]).unwrap();
         let e = fresh.feed(&null, &gcols).unwrap_err().to_string();
         assert!(e.contains("null group key"), "{e}");
+        // A load under the close the state was not saved with is refused,
+        // read off the state (review 2026-12-05, IMP-23 (2)): one saved
+        // under it keeps the greatest key, one saved without it fifty
+        // groups. Each loads under its own.
+        let names2 = || ["a", "b"].map(str::to_string).to_vec();
+        let load = |b: &[u8], monotone: bool| {
+            RefreshTime::load_bytes_with_close(b, names2(), false, true, false, true, monotone)
+        };
+        let e = load(&bytes, false).err().unwrap();
+        assert!(e.contains("saved with group_close"), "{e}");
+        load(&bytes, true).unwrap();
+        let plain = open.save_bytes().unwrap();
+        let e = load(&plain, true).err().unwrap();
+        assert!(e.contains(&format!("holds {days} groups")), "{e}");
+        load(&plain, false).unwrap();
     }
 
     /// The groups' total (review 584, P4b-7): set, the row that would open

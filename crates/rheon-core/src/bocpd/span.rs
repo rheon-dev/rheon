@@ -184,6 +184,13 @@ impl Bocpd {
             .then(|| (self.warm_bytes(self.warm.len()), self.warm_cap()))
     }
 
+    /// [`crate::OnlineModel::grown_bytes`]: the live runs and the warm-up's
+    /// rows as they stand.
+    pub(super) fn grown(&self) -> u64 {
+        self.run_bytes(self.runs.len())
+            .saturating_add(self.warm_bytes(self.warm.len()))
+    }
+
     /// [`crate::OnlineModel::state_row_bytes`].
     pub(super) fn warm_row_bytes(&self) -> Option<u64> {
         (self.warming() && self.cfg.warm_clock.is_some()).then(|| {

@@ -141,9 +141,12 @@ def sgd(
         A bound in MiB on the refit buffers of all the spec's groups
         together, as for :func:`huber`: above 0, or ``inf`` for none.
         Default 320. Each new group reserves its buffers when it first
-        appears, and the group that would cross the bound, and every new
-        group after it, keeps its one-pass fit (*The refit's memory* in
-        Notes). ``loss = "huber"`` only, and refused beside another loss.
+        appears, and returns them on the row its refit runs, unless the spec
+        can start a group's model over, and when the group is dropped or
+        closed under ``group_close="monotone"``. A new group whose
+        reservation would take those held at its first row past the bound
+        keeps its one-pass fit (*The refit's memory* in Notes). ``loss =
+        "huber"`` only, and refused beside another loss.
     ``quantile``
         The level for ``loss = "quantile"``, in ``(0, 1)``. Required for it,
         and refused beside another loss.
@@ -583,7 +586,8 @@ def sgd(
     the model. An instance is the part of the model that fits one
     half-life, so a half-life grid reserves once per value. Under ``"rms"`` it is
     ``(features + 20) * 8``, returned on the row its refit runs unless the
-    spec can start a group's model over (as for :func:`huber`). A new group
+    spec can start a group's model over, and when the group is dropped or
+    closed under ``group_close="monotone"`` (as for :func:`huber`). A new group
     whose reservation would take those held at its first row past the bound
     keeps its one-pass fit, with a readiness warning and
     ``bank.summary()``'s ``refit_given_up``.

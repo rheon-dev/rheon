@@ -2365,7 +2365,10 @@ pub fn dist_fit_cfg(spec: &Spec, decay: Decay) -> Result<rheon_core::DistFitCfg,
         quantiles: quantiles.clone().unwrap_or_default(),
         es_levels: es_levels.clone().unwrap_or_default(),
         floc: *floc,
-        max_state_bytes: spec.max_state_bytes,
+        // The model's share of the group's cap, as every model reads it
+        // (review 2026-12-05, IMP-06: each half-life of a grid read the
+        // whole cap beside the held rows).
+        max_state_bytes: spec.model_state_cap(),
     };
     cfg.validate()?;
     Ok(cfg)

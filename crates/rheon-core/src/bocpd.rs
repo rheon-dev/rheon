@@ -2384,6 +2384,10 @@ impl Bocpd {
 }
 
 impl crate::OnlineModel for Bocpd {
+    fn grown_bytes(&self) -> Option<u64> {
+        Some(self.grown())
+    }
+
     /// Its prior warming on its first rows.
     fn own_reason(&self) -> crate::Reason {
         [crate::Reason::None, crate::Reason::WarmRows][usize::from(self.warming())]

@@ -1640,6 +1640,16 @@ impl WindowsRun {
         }
     }
 
+    /// The bytes the run holds now: its core's groups
+    /// ([`Windows::held_bytes`]) and the input rows it holds until their
+    /// windows close. What a bank's total counts a formula target's core at.
+    pub(crate) fn held_bytes(&self) -> u64 {
+        self.held
+            .iter()
+            .map(|f| f.estimated_size() as u64)
+            .fold(self.core.held_bytes(), u64::saturating_add)
+    }
+
     /// The bytes the run's groups hold in all, as `max_total_bytes` counts
     /// them.
     pub fn total_bytes(&self) -> u64 {

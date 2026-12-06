@@ -2466,6 +2466,11 @@ fn put_scratch(scratch: (MiScratch, RankScratch)) {
 }
 
 impl OnlineModel for Dependence {
+    /// The state as it stands: its tables, ranks and window.
+    fn grown_bytes(&self) -> Option<u64> {
+        Some(self.state_bytes())
+    }
+
     /// The nulls the read names ([`crate::OnlineModel::name_nulls`]): a measure its rows do not identify -- too few rows in a window of clock units after a gap, a column with no spread -- the only null it writes past its floor and its warm-up.
     #[inline]
     fn name_nulls(&self, out: &mut crate::Step) {

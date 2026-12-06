@@ -162,22 +162,43 @@ pub(super) fn build_one(spec: &Spec, decay: Decay) -> Result<AnyModel, String> {
     build_one_for(spec, decay, 0)
 }
 
-/// [`build_one`] for a specific group's Philox coordinate `group_hash`.
 /// The width of one model instance's prediction, read from a model built
-/// for `spec` with no held-row bound and the largest cap, so the probe needs
-/// no bound of its own and no cap refuses it (review 584, task H). `None`
-/// where the spec builds no model, which its own check then names.
-pub(crate) fn outputs_per_instance(spec: &Spec) -> Option<usize> {
+/// for `spec` with no held-row bound and the model given the ceiling
+/// itself, so the probe needs no bound of its own and no model built under
+/// the spec's own cap refuses where it is built (review 584, task H). It was
+/// given the group's share of the ceiling, half of it or less beside the
+/// held rows, and a model whose settings-sized state was past that refused,
+/// the width falling back to one slot and the held rows' bound with it
+/// (review 2026-12-05, IMP-03). An error where the spec builds no model at
+/// the ceiling, which the spec's check then refuses with the model's words.
+pub(crate) fn outputs_per_instance(spec: &Spec) -> Result<usize, String> {
     let mut probe = spec.clone();
     probe.max_held_rows = None;
     probe.max_state_bytes = Some(rheon_core::STATE_BYTES_CEILING);
+    probe.probe_model_cap = Some(rheon_core::STATE_BYTES_CEILING);
     if let Some(cap) = probe.model.model_max_state_bytes_mut() {
         *cap = None;
     }
-    let (_, decay) = probe.decays().ok()?.into_iter().next()?;
-    build_one_for(&probe, decay, 0).ok().map(|m| m.n_outputs())
+    let (_, decay) = probe.decays()?.into_iter().next().ok_or_else(|| {
+        format!(
+            "spec {:?}: no model instance to read a prediction's width from. Give a \
+                 half_life.",
+            spec.name
+        )
+    })?;
+    build_one_for(&probe, decay, 0).map(|m| m.n_outputs())
 }
 
+/// Whether the spec's first model instance builds under the spec's own
+/// cap: where it does not, the spec's check names the model's refusal.
+pub(crate) fn first_model_builds(spec: &Spec) -> bool {
+    spec.decays()
+        .ok()
+        .and_then(|d| d.into_iter().next())
+        .is_some_and(|(_, decay)| build_one_for(spec, decay, 0).is_ok())
+}
+
+/// [`build_one`] for a specific group's Philox coordinate `group_hash`.
 pub(super) fn build_one_for(
     spec: &Spec,
     decay: Decay,

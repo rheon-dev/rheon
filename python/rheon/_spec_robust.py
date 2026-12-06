@@ -176,14 +176,18 @@ def huber(
         together, above 0, or ``inf`` for none. Default 320. Each new group
         reserves the most its targets' buffers can hold when it first
         appears, and returns it on the row its refit runs, when the buffers
-        are freed. A new group whose reservation would take those held at
-        its first row past the bound gives its refit up and keeps its
-        one-pass fit. Under ``restart_after_step_back``,
-        ``session_gap="reset"``, ``group_close="session"`` or
-        ``drift_action="reset"``, which can start a group's model over and
-        so its refit, a reservation is kept for the life of the bank. Either
-        way which groups refit depends on the order of the rows alone, not
-        on the chunking nor on the order the groups run in. A readiness
+        are freed, or when the group leaves the bank with its refit still
+        waiting: dropped by ``drop_groups``, or closed under
+        ``group_close="monotone"`` on the next key's first row. A new group
+        whose reservation would take those held at its first row past the
+        bound gives its refit up and keeps its one-pass fit. Under
+        ``restart_after_step_back``, ``session_gap="reset"``,
+        ``group_close="session"`` or ``drift_action="reset"``, which can
+        start a group's model over and so its refit, a reservation is kept
+        while its group is in the bank, and returned when the group is
+        dropped or closed, since a group that has left cannot start over.
+        Either way which groups refit depends on the order of the rows
+        alone, not on the chunking nor on the order the groups run in. A readiness
         warning says so once, and ``bank.summary()``'s ``refit_given_up`` counts the
         targets of each instance, the part of the model that fits one
         half-life (*The refit's memory* in Notes).
@@ -480,10 +484,11 @@ def huber(
     for each row of the count: the row, its residual, its node in the tree
     the MAD is read from, and its 4 runs. Under ``"rms"`` it reserves
     ``(features + 20) * 8``, the row and its 4 runs. A half-life grid
-    reserves once per value. A group's reservation is not handed back when
-    its refit frees its buffer, so once the bound is
-    reached no later group refits. At 20 features and 500 rows a target
-    reserves 184 KB, and 320 MiB refits the first 1,823 targets.
+    reserves once per value. A group's reservation comes back when its
+    refit frees its buffer, or when the group is dropped or closed with its
+    refit still waiting, so the bound holds the groups whose refits wait at
+    once. At 20 features and 500 rows a target reserves 184 KB, and 320 MiB
+    holds 1,823 targets' refits waiting at once.
 
     **Against a band.** The cut stays in the residual's scale where the
     insensitivity bands of :func:`pa` and :func:`sgd` are in the target's
@@ -619,8 +624,9 @@ def quantile(
         0, or ``inf`` for none. Default 320. As for :func:`huber`: each new group
         reserves the most its targets' buffers can hold when it first appears, and
         returns it on the row its refit runs, unless the spec can start a group's
-        model over. A new group whose reservation would take those held at its first
-        row past the bound keeps its one-pass fit. A readiness warning says
+        model over, and when the group is dropped or closed under
+        ``group_close="monotone"``. A new group whose reservation would take those
+        held at its first row past the bound keeps its one-pass fit. A readiness warning says
         so once, and ``bank.summary()``'s ``refit_given_up`` counts the targets of
         each instance, the part of the model that fits one half-life (*The refit's
         memory* in Notes).

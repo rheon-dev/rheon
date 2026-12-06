@@ -266,6 +266,17 @@ impl Likelihood<3, 6> for GedLikelihood {
 }
 
 impl GedFit {
+    /// The start's buffer, whose rows the group's cap bounds
+    /// ([`super::DistFitCfg::start_rows`]).
+    pub(crate) fn start_mut(&mut self) -> &mut Start {
+        &mut self.start
+    }
+
+    /// The rows the start's buffer holds.
+    pub(crate) fn start_len(&self) -> usize {
+        self.start.rows.len()
+    }
+
     pub(in crate::dist_fit) fn new() -> Self {
         Self {
             kappa: 0.0,

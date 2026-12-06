@@ -1047,6 +1047,11 @@ impl Sarima {
 }
 
 impl OnlineModel for Sarima {
+    /// The state as it stands, each target's start buffer included.
+    fn grown_bytes(&self) -> Option<u64> {
+        Some(self.bytes())
+    }
+
     /// The nulls the read names ([`crate::OnlineModel::name_nulls`]): a prediction whose differencing reads a slot not observed or a feature not known: the values it reads are not in hand, as in its warm-up.
     #[inline]
     fn name_nulls(&self, out: &mut crate::Step) {

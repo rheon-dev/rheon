@@ -285,6 +285,13 @@ impl TDigestModel {
 }
 
 impl OnlineModel for TDigestModel {
+    /// The digests at the most their compression holds: a figure of the
+    /// settings, so a state reloaded with its vectors allocated anew counts
+    /// the same.
+    fn grown_bytes(&self) -> Option<u64> {
+        Some(self.cfg.max_bytes())
+    }
+
     /// The model's own wait ([`crate::OnlineModel::own_reason`]): a level past the plotting position of the smallest or largest row.
     #[inline]
     fn own_reason(&self) -> crate::Reason {

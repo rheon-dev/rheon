@@ -539,6 +539,36 @@ impl AnyModel {
         dispatch!(self, m => m.held_state())
     }
 
+    /// The bytes a grown state holds ([`OnlineModel::grown_bytes`]).
+    pub fn grown_bytes(&self) -> Option<u64> {
+        dispatch!(self, m => m.grown_bytes())
+    }
+
+    /// The bytes the bank's total counts this model at, beyond a fresh
+    /// group's: its grown state ([`Self::grown_bytes`]), which for `huber`,
+    /// `quantile` and `sgd` counts their refit buffers as they hold their
+    /// rows; else the state its cap refuses past ([`Self::held_state`]),
+    /// and a refit's buffer of rows while it waits, at the most it holds,
+    /// the figure `refit_budget` reserves (`glm`, `expectile`, `marginal`).
+    pub fn counted_bytes(&self) -> u64 {
+        if let Some(grown) = self.grown_bytes() {
+            return grown;
+        }
+        let held = self.held_state();
+        // The reservation first: a model with no refit allocates nothing.
+        let reserved = if held.is_none() {
+            self.refit_reservation() as u64
+        } else {
+            0
+        };
+        let refit = if reserved > 0 && self.refit_status().iter().any(|s| !s.done) {
+            reserved
+        } else {
+            0
+        };
+        held.map_or(0, |(h, _)| h).saturating_add(refit)
+    }
+
     /// A hard window's snapshots' bytes ([`OnlineModel::window_bytes`]).
     pub fn window_bytes(&self) -> u64 {
         dispatch!(self, m => m.window_bytes())

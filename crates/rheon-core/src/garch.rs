@@ -998,6 +998,11 @@ impl Garch {
 }
 
 impl OnlineModel for Garch {
+    /// The state as it stands, each series' start buffer included.
+    fn grown_bytes(&self) -> Option<u64> {
+        Some(self.bytes())
+    }
+
     /// The model's own wait ([`crate::OnlineModel::own_reason`]): its start: buffering before a try, for want of an effect, or for a fit at its optimum.
     #[inline]
     fn own_reason(&self) -> crate::Reason {

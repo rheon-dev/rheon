@@ -229,6 +229,7 @@ impl ModelKind {
                 | ModelKind::Sarima { .. }
                 | ModelKind::Gmm(_)
                 | ModelKind::KMeans { .. }
+                | ModelKind::DistFit { .. }
         )
     }
 }
@@ -699,10 +700,13 @@ impl Spec {
     /// and the prediction before the gates. An upper bound: a part a model
     /// cannot give (a row inflation it does not compute) is counted all
     /// the same (review 584, task H; `state_cap_contract.rs` holds it over
-    /// every kind against the bytes a held row takes).
+    /// every kind against the bytes a held row takes). Where no model
+    /// builds to read the width, the spec's slots stand in, and the spec's
+    /// check refuses it under `max_held_rows` ([`Self::check`]), so no
+    /// spec admitted reads that figure.
     pub fn held_row_bytes_bound(&self) -> u64 {
         let width =
-            crate::stream::outputs_per_instance(self).unwrap_or_else(|| self.slots_per_instance());
+            crate::stream::outputs_per_instance(self).unwrap_or_else(|_| self.slots_per_instance());
         self.held_row_bytes_for(width)
     }
 
@@ -778,7 +782,9 @@ impl Spec {
     /// P3-4: the cap given for a diagnostic was handed to the model, which
     /// refused it).
     pub fn model_state_cap(&self) -> Option<u64> {
-        self.model_takes_cap().then(|| self.part_cap()).flatten()
+        self.model_takes_cap()
+            .then(|| self.probe_model_cap.or_else(|| self.part_cap()))
+            .flatten()
     }
 
     /// Whether the model's own state reads the group's cap
@@ -802,8 +808,10 @@ impl Spec {
     /// The parts of a group's state that its settings size and that read
     /// the group's cap, each with its bytes in a group, over every instance
     /// and slot: the robust standard errors' sandwiches, the feature KS
-    /// rings, ARCH LM's and White's sums, and the rows `max_held_rows`
-    /// holds for their labels. The one account of them (review
+    /// rings, ARCH LM's and White's sums, the rows `max_held_rows` holds
+    /// for their labels, and the settings rheon 2.0.0 held to a count
+    /// (`count_caps`: lags, rings, penalties, clusters, a ridge grid's
+    /// systems). The one account of them (review
     /// 584, X3-2): together they and the parts the data sizes are held to
     /// one `max_state_bytes`.
     pub fn settings_parts(&self) -> Vec<(&'static str, u64)> {
@@ -836,6 +844,15 @@ impl Spec {
         if let Some(bytes) = self.held_rows_part() {
             parts.push(("max_held_rows", bytes));
         }
+        // The settings rheon 2.0.0 held to a count (`count_caps`): their
+        // bytes are known at the call, and were left out of the sum, so a
+        // spec that gave a cap held them beside a share computed as if they
+        // were not there (review 2026-12-05, IMP-05).
+        parts.extend(
+            self.count_held_parts()
+                .into_iter()
+                .map(|p| (p.setting, p.bytes)),
+        );
         parts
     }
 
@@ -1355,6 +1372,22 @@ impl Spec {
         let (Some(rows), Some(bytes)) = (self.max_held_rows, self.held_rows_part()) else {
             return;
         };
+        // The bound is read from a model built for the spec at the ceiling:
+        // one that does not build gives no bound to hold the rows to
+        // (review 2026-12-05, IMP-03). One that does not build under the
+        // spec's own cap either is the model's own check's to name.
+        if let Err(e) = crate::stream::outputs_per_instance(self)
+            && crate::stream::first_model_builds(self)
+        {
+            no.refuse(format!(
+                "spec {:?}: max_held_rows sizes the held rows by the width of a model's \
+                 prediction, but no model of this spec builds at the 64 MiB ceiling to read it \
+                 ({e}). Change the model's settings so that it builds, or leave out \
+                 max_held_rows.",
+                self.name
+            ));
+            return;
+        }
         let given = self.state_cap_given();
         let Some(cap) = given.or_else(|| self.label_clock.is_none().then(|| self.state_cap()))
         else {
@@ -1391,7 +1424,13 @@ impl Spec {
             ));
             return;
         }
-        if !self.model.takes_model_max_state_bytes() && !self.has_diagnostic_state_cap() {
+        // A count-held setting (`count_caps`) is a part the cap holds: the
+        // notice that names it says to give the cap (review 2026-12-05,
+        // IMP-05).
+        if !self.model.takes_model_max_state_bytes()
+            && !self.has_diagnostic_state_cap()
+            && self.count_held_parts().is_empty()
+        {
             if self.has_robust_se() {
                 no.refuse(format!(
                     "spec {name:?}: max_state_bytes applies on {} only when emit_robust_se is \

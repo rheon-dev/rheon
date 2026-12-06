@@ -100,7 +100,15 @@ fn replay_parent_copy(
     Some(capture)
 }
 
-/// The refusal of the first group whose copy passes its cap, if any.
+/// Where a group's copy passed its cap: after the row at this position of
+/// its rows, or within the run of several rows that starts there.
+enum Pass {
+    Row(usize),
+    Run(usize),
+}
+
+/// The refusal of the group whose copy passes its cap at the chunk's first
+/// row, if any, the spec's index breaking a tie on one row.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn refusal(
     work: &[(usize, &GroupKey, &[usize], usize, &mut Stream)],
@@ -195,100 +203,155 @@ pub(super) fn refusal(
         }
     }
 
-    let replay =
-        |(si, key, idx, base, stream): &(usize, &GroupKey, &[usize], usize, &mut Stream)| {
-            let spec = &specs[*si];
-            if !at_risk(*si, idx.len(), stream) {
-                return None;
+    // One group's copy, run as the run runs it, rows from position `by_row`
+    // on one at a time: where it passed its cap, and the refusal; `Ok(None)`
+    // where it passes none, `Err(())` where the copy cannot run (the run's
+    // own check names that).
+    let run_copy = |si: usize,
+                    key: &GroupKey,
+                    idx: &[usize],
+                    base: usize,
+                    stream: &Stream,
+                    by_row: usize|
+     -> Result<Option<(Pass, PolarsError)>, ()> {
+        let spec = &specs[si];
+        let sc = &cols[si];
+        let prior_rows = gathered_priors[si].as_ref().or(sc.prior.as_ref());
+        let gh = crate::stream::draw_group_hash(spec, key);
+        let mut copy = Stream::restore_owned_for(spec, gh, stream.save()).map_err(|_| ())?;
+        // A session close splits the rows as the run splits them: the
+        // span before each boundary, then a fresh stream's rows.
+        let bounds = match (spec.closes_on_session(), sc.session.as_deref()) {
+            (true, Some(sess)) => {
+                super::session_bounds(&copy, sess, sc.weight.as_deref(), idx.len(), base)
             }
-            // The rows held for their labels rise and fall within a run, so
-            // near their cap the copy runs a row at a time and is read after
-            // each: the refusal is then the same at any chunking.
-            // `max_held_rows` is read from the run's own peak (`held_peak`).
-            let row_by_row = stream.held_bytes_could_pass(spec, idx.len());
-            let sc = &cols[*si];
-            let prior_rows = gathered_priors[*si].as_ref().or(sc.prior.as_ref());
-            let gh = crate::stream::draw_group_hash(spec, key);
-            let mut copy = Stream::restore_owned_for(spec, gh, stream.save()).ok()?;
-            // A session close splits the rows as the run splits them: the
-            // span before each boundary, then a fresh stream's rows.
-            let bounds = match (spec.closes_on_session(), sc.session.as_deref()) {
-                (true, Some(sess)) => {
-                    super::session_bounds(&copy, sess, sc.weight.as_deref(), idx.len(), *base)
-                }
-                _ => Vec::new(),
+            _ => Vec::new(),
+        };
+        let coef_at = crate::stream::last_accepted_for_chunk(
+            &copy,
+            &cfgs[si],
+            &sc.features,
+            sc.clock.as_ref(),
+            sc.session.as_deref(),
+            sc.weight.as_deref(),
+            &bounds,
+            base,
+            idx.len(),
+        );
+        let formula_targets = formulas[si].as_ref().map(|b| b.targets(key));
+        let (n_models, n_slots) = (copy.n_models(), copy.n_slots());
+        let run_rows = ChunkOut::run_rows(spec, n_models, n_slots);
+        let mut rows = FeatureRows::pooled();
+        let mut off = 0;
+        let mut next_bound = 0;
+        while off < idx.len() {
+            if bounds.get(next_bound) == Some(&off) {
+                next_bound += 1;
+                copy = Stream::new_for(spec, gh).map_err(|_| ())?;
+            }
+            let end = bounds.get(next_bound).copied().unwrap_or(idx.len());
+            let len = if off >= by_row {
+                1
+            } else {
+                run_rows.min(by_row - off)
             };
-            let coef_at = crate::stream::last_accepted_for_chunk(
-                &copy,
-                &cfgs[*si],
-                &sc.features,
+            let run = &idx[off..end.min(off + len)];
+            let mut out = run_buffers(None, spec, n_models, n_slots, run.len());
+            sc.features.rows_into(&mut rows, base + off, run.len());
+            let prior_in = prior_rows.map(|p| p.view(base + off));
+            copy.process_chunk_with_prior(
+                spec,
+                &cfgs[si],
+                &rows,
+                &sc.targets,
                 sc.clock.as_ref(),
+                sc.label.as_ref(),
                 sc.session.as_deref(),
                 sc.weight.as_deref(),
-                &bounds,
-                *base,
-                idx.len(),
-            );
-            let formula_targets = formulas[*si].as_ref().map(|b| b.targets(key));
-            let (n_models, n_slots) = (copy.n_models(), copy.n_slots());
-            let run_rows = ChunkOut::run_rows(spec, n_models, n_slots);
-            let mut rows = FeatureRows::pooled();
-            let mut off = 0;
-            let mut next_bound = 0;
-            while off < idx.len() {
-                if bounds.get(next_bound) == Some(&off) {
-                    next_bound += 1;
-                    copy = Stream::new_for(spec, gh).ok()?;
-                }
-                let end = bounds.get(next_bound).copied().unwrap_or(idx.len());
-                let run = &idx[off..end.min(off + if row_by_row { 1 } else { run_rows })];
-                let mut out = run_buffers(None, spec, n_models, n_slots, run.len());
-                sc.features.rows_into(&mut rows, *base + off, run.len());
-                let prior_in = prior_rows.map(|p| p.view(*base + off));
-                copy.process_chunk_with_prior(
-                    spec,
-                    &cfgs[*si],
-                    &rows,
-                    &sc.targets,
-                    sc.clock.as_ref(),
-                    sc.label.as_ref(),
-                    sc.session.as_deref(),
-                    sc.weight.as_deref(),
-                    run,
-                    *base + off,
-                    &mut out,
-                    coef_at,
-                    formula_targets,
-                    prior_in,
-                    None,
-                )
-                .ok()?;
-                copy.remember_last(&out);
-                off += run.len();
-                if copy.window_over_budget().is_some() {
-                    return None;
-                }
-                if let Some((bytes, cap, owner)) = copy.state_over_cap() {
-                    return Some(over_state_cap_before(spec, key, bytes, cap, owner));
-                }
-                if let Some((held, max)) = copy.held_rows_past_bound(spec) {
-                    return Some(refusals::over_held_rows(spec, key, held, max, true));
-                }
-                if let Some((bytes, cap)) = copy.held_rows_over(spec) {
-                    return Some(over_state_cap_before(
+                run,
+                base + off,
+                &mut out,
+                coef_at,
+                formula_targets,
+                prior_in,
+                None,
+            )
+            .map_err(|_| ())?;
+            copy.remember_last(&out);
+            let at = off;
+            off += run.len();
+            if copy.window_over_budget().is_some() {
+                return Err(());
+            }
+            let refused = if let Some((bytes, cap, owner)) = copy.state_over_cap() {
+                Some(over_state_cap_before(spec, key, bytes, cap, owner))
+            } else if let Some((held, max)) = copy.held_rows_past_bound(spec) {
+                Some(refusals::over_held_rows(spec, key, held, max, true))
+            } else {
+                copy.held_rows_over(spec).map(|(bytes, cap)| {
+                    over_state_cap_before(
                         spec,
                         key,
                         bytes,
                         cap,
                         crate::stream::StateCapOwner::HeldRows,
-                    ));
-                }
+                    )
+                })
+            };
+            if let Some(e) = refused {
+                let pass = if run.len() == 1 {
+                    Pass::Row(at)
+                } else {
+                    Pass::Run(at)
+                };
+                return Ok(Some((pass, e)));
             }
-            None
+        }
+        Ok(None)
+    };
+    // The chunk's row at which each group's copy first passes its cap, and
+    // its refusal. Where the copy ran a run of several rows and passed
+    // within it, only that run is run again a row at a time, on a fresh
+    // copy, so the row is the one a run cut anywhere names (hard rule 3):
+    // a cost paid only on a refusal (review 2026-12-05, IMP-19 (2)).
+    type Refused = (usize, usize, PolarsError);
+    let replay = |(si, key, idx, base, stream): &(
+        usize,
+        &GroupKey,
+        &[usize],
+        usize,
+        &mut Stream,
+    )|
+     -> Option<Refused> {
+        let spec = &specs[*si];
+        if !at_risk(*si, idx.len(), stream) {
+            return None;
+        }
+        // The rows held for their labels rise and fall within a run, so
+        // near their cap the copy runs a row at a time and is read after
+        // each: the refusal is then the same at any chunking.
+        // `max_held_rows` is read from the run's own peak (`held_peak`).
+        let by_row = if stream.held_bytes_could_pass(spec, idx.len()) {
+            0
+        } else {
+            usize::MAX
         };
-    if par() {
-        work.par_iter().find_map_first(replay)
+        let (pos, e) = match run_copy(*si, key, idx, *base, stream, by_row).ok()?? {
+            (Pass::Row(pos), e) => (pos, e),
+            // Row by row the copy passes at a row of that run; were it to
+            // pass none, the run's own refusal stands, at the run's start.
+            (Pass::Run(from), e) => match run_copy(*si, key, idx, *base, stream, from) {
+                Ok(Some((Pass::Row(pos), e))) => (pos, e),
+                _ => (from, e),
+            },
+        };
+        Some((idx[pos], *si, e))
+    };
+    let first = |a: Refused, b: Refused| if (b.0, b.1) < (a.0, a.1) { b } else { a };
+    let found = if par() {
+        work.par_iter().filter_map(replay).reduce_with(first)
     } else {
-        work.iter().find_map(replay)
-    }
+        work.iter().filter_map(replay).reduce(first)
+    };
+    found.map(|(_, _, e)| e)
 }

@@ -6,11 +6,16 @@
 //! total is the one cap that bounds memory.
 //!
 //! One accountant: a spec's groups are counted at the bytes a fresh group's
-//! state takes (its settings' part, counted once a spec, as the state file
-//! writes it), and each group's parts the data sizes at the bytes their own
-//! checks count ([`Stream::held_bytes`], a hard window's snapshots
-//! included), read after each chunk for the groups it touched and kept as a
-//! running sum, so a chunk pays for its own groups and no other.
+//! state takes (its settings' part, counted once a spec: the numbers as the
+//! compact encoding writes them, and the settings-sized diagnostics at the
+//! most they hold), and each group's parts the data sizes at the bytes
+//! their own checks count ([`Stream::held_bytes`]: a hard window's
+//! snapshots, a formula target's core, and a model whose rows grow its
+//! state within its settings at its own figure), read after each chunk for
+//! the groups it touched and kept as a running sum per spec, so a chunk
+//! pays for its own groups and no other. These are the numbers' bytes, not
+//! the heap's nor the file's (task 624: the file ran 0.7-2.5 times them on
+//! the kinds whose rows grow their state, the heap 1.1-2.2 times).
 //!
 //! A new group is admitted against the total before any row is learned, so
 //! a chunk that would pass it is refused whole and the bank is left as it
@@ -36,8 +41,10 @@ pub(crate) struct Total {
     pub cap: Option<f64>,
     /// Per spec, the bytes a fresh group's state takes.
     pub fixed: Vec<u64>,
-    /// The bytes the groups' data-sized parts held after their last chunk.
-    pub held: u64,
+    /// Per spec, the bytes its groups' data-sized parts held after their
+    /// last chunk: what the refusal weighs a spec by beside its groups'
+    /// fixed bytes.
+    pub held: Vec<u64>,
     /// The bytes of the closed rows waiting to be read.
     pub closed: u64,
     /// Whether the notice at half of the cap was said; once a bank.
@@ -49,12 +56,23 @@ pub(crate) struct Total {
     pub held_said: Vec<bool>,
 }
 
-/// The bytes a fresh group of `spec` takes: its state as the file writes it.
+/// The bytes a fresh group of `spec` takes: its state's numbers as the
+/// compact encoding writes them (the file adds each field's name), and the
+/// parts its settings size at the most they hold -- the robust standard
+/// errors' sketches, the feature KS rings, ARCH LM's and White's sums, the
+/// lags and systems a count sizes -- which a fresh state holds before they
+/// fill (task 624). The rows `max_held_rows` holds are counted as they are
+/// held, with the parts the data sizes.
 pub(super) fn fresh_group_bytes(spec: &Spec) -> u64 {
-    Stream::new_for(spec, 0)
+    let fresh = Stream::new_for(spec, 0)
         .ok()
         .and_then(|s| rmp_serde::to_vec(&s.save()).ok())
-        .map_or(0, |b| b.len() as u64)
+        .map_or(0, |b| b.len() as u64);
+    spec.settings_parts()
+        .iter()
+        .filter(|&&(what, _)| what != "max_held_rows")
+        .map(|&(_, b)| b)
+        .fold(fresh, u64::saturating_add)
 }
 
 /// The bytes a closed row waiting takes, as the file writes it.
@@ -110,8 +128,13 @@ impl Bank {
             .iter()
             .map(|n| n.len() as u64)
             .fold(0, u64::saturating_add);
+        let held = self
+            .total
+            .held
+            .iter()
+            .fold(0u64, |a, &b| a.saturating_add(b));
         groups
-            .saturating_add(self.total.held)
+            .saturating_add(held)
             .saturating_add(self.total.closed)
             .saturating_add(notices)
     }
@@ -137,12 +160,19 @@ impl Bank {
         if (total as f64) <= cap {
             return None;
         }
+        // The spec that holds the most, its groups' fixed bytes and the
+        // parts the data sizes together (review 2026-12-05, IMP-18 (3): a
+        // few groups holding long embargoes lost to many small fresh ones).
         let (si, groups) = self
             .states
             .iter()
             .enumerate()
             .map(|(si, hm)| (si, hm.len()))
-            .max_by_key(|&(si, n)| self.total.fixed[si].saturating_mul(n as u64))
+            .max_by_key(|&(si, n)| {
+                self.total.fixed[si]
+                    .saturating_mul(n as u64)
+                    .saturating_add(self.total.held.get(si).copied().unwrap_or(0))
+            })
             .unwrap_or((0, 0));
         let with = if new > 0 {
             format!(" with the {new} new groups this chunk opens")
@@ -166,11 +196,10 @@ impl Bank {
     pub(super) fn note_total(&mut self, places: &[Vec<usize>]) {
         for (si, at) in places.iter().enumerate() {
             for &i in at {
-                if let Some((_, stream)) = self.states[si].get_index_mut(i) {
-                    let now = stream_held(stream);
-                    self.total.held = self
-                        .total
-                        .held
+                if let Some((key, stream)) = self.states[si].get_index_mut(i) {
+                    let now =
+                        stream_held(stream).saturating_add(self.resolvers[si].held_bytes(key));
+                    self.total.held[si] = self.total.held[si]
                         .saturating_sub(stream.held_noted)
                         .saturating_add(now);
                     stream.held_noted = now;
@@ -255,14 +284,14 @@ impl Bank {
 
     /// The running sums from every group and closed row a load restored.
     pub(super) fn count_total(&mut self) {
-        let mut held = 0u64;
-        for hm in &mut self.states {
-            for stream in hm.values_mut() {
-                stream.held_noted = stream_held(stream);
-                held = held.saturating_add(stream.held_noted);
+        self.total.held = vec![0; self.states.len()];
+        for (si, hm) in self.states.iter_mut().enumerate() {
+            for (key, stream) in hm.iter_mut() {
+                stream.held_noted =
+                    stream_held(stream).saturating_add(self.resolvers[si].held_bytes(key));
+                self.total.held[si] = self.total.held[si].saturating_add(stream.held_noted);
             }
         }
-        self.total.held = held;
         self.total.closed = self
             .closed
             .iter()

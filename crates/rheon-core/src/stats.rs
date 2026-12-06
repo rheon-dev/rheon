@@ -779,6 +779,16 @@ impl EwQuantile {
             + self.at.capacity() * std::mem::size_of::<Option<i32>>()
     }
 
+    /// The bytes the sketch holds, by the lengths of its vectors, not what
+    /// they have allocated, so a sketch reloaded counts as it did: what the
+    /// bank's total counts a model's sketches at.
+    pub(crate) fn held_bytes(&self) -> u64 {
+        (std::mem::size_of::<Self>()
+            + (self.levels.len() + self.buckets.len() + self.below.len())
+                * std::mem::size_of::<f64>()
+            + self.at.len() * std::mem::size_of::<Option<i32>>()) as u64
+    }
+
     /// The buckets the sketch spans now, and the buckets it has allocated.
     #[cfg(test)]
     pub(crate) fn buckets_held(&self) -> (usize, usize) {

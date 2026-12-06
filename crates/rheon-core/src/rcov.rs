@@ -1344,6 +1344,11 @@ fn clip_psd(cov: &[f64], k: usize) -> Option<(Vec<f64>, bool)> {
 }
 
 impl crate::OnlineModel for Rcov {
+    /// The rings and sums its settings size, at the most they hold.
+    fn grown_bytes(&self) -> Option<u64> {
+        Some(self.cfg.settings_bytes())
+    }
+
     fn step_row_into(
         &mut self,
         x: &[f64],
