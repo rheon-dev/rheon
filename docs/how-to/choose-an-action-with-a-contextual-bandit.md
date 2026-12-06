@@ -59,6 +59,7 @@ x0 = rng.normal(0, 1, n)
 x1 = rng.normal(0, 1, n)
 arms = ["red", "green", "blue"]
 theta = np.array([[0.0, 1.0, 0.0], [0.0, -1.0, 0.5], [0.3, 0.0, -0.5]])
+# Each arm's mean reward on each row, and the arm the log took.
 means = theta @ np.vstack([np.ones(n), x0, x1])          # one row an arm, one column a decision
 taken = rng.integers(0, 3, n)                             # the log chose each arm with probability 1/3
 reward = means[taken, np.arange(n)] + rng.normal(0, 1, n)

@@ -61,6 +61,7 @@ row = np.arange(n)
 arrival = np.cumsum(np.where((row >= 3_000) & (row < 3_400), 5.0, 1.0))   # rows 3,000 to 3,399: 5 s apart
 lag = 0.05 + rng.exponential(0.01, n)
 lag += np.where((row >= 1_000) & (row < 2_000), 0.002 * (arrival - arrival[1_000]), 0.0)   # falls behind
+# A price that walks, frozen on rows 2,200 to 2,499, and the frame saved.
 price = np.round(100 + np.cumsum(rng.normal(0, 0.02, n)), 2)
 price[2_200:2_500] = price[2_199]                                           # frozen
 start = datetime(2024, 5, 2, 9, 30)

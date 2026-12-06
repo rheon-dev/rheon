@@ -59,12 +59,14 @@ n = 20_000
 qbar = np.array([[1.0, 0.4], [0.4, 1.0]])
 q, s = qbar.copy(), np.full(2, 2.5)
 r, true_corr = np.zeros((n, 2)), np.zeros(n)
+# Each row's correlation and its returns, given the rows before it.
 for i in range(n):
     d = np.sqrt(np.diag(q))
     corr = q / np.outer(d, d)
     true_corr[i] = corr[0, 1]                              # row i's correlation, given the rows before it
     z = np.linalg.cholesky(corr) @ rng.standard_normal(2)
     r[i] = np.sqrt(s) * z
+    # The next row's variances and DCC matrix.
     s = 0.05 + 0.08 * r[i] ** 2 + 0.9 * s
     q = 0.03 * qbar + 0.04 * np.outer(z, z) + 0.93 * q
 pl.DataFrame({"a": r[:, 0], "b": r[:, 1], "true_corr": true_corr}).write_parquet("pair.parquet")

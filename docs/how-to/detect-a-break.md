@@ -181,6 +181,7 @@ print(f"{'break':9}" + "".join(f"{d:>16}" for d in detectors))
 for kind in streams:
     cells = []
     for detector in detectors:
+        # The flags before the break, and after it with the first.
         drift = out.select("row", flag=pl.col(f"{kind}_{detector}").struct.field(f"drift_y_{kind}"))
         before = drift.filter(pl.col("row").is_between(1_000, at - 1) & pl.col("flag")).height
         after_break = drift.filter(pl.col("row").is_between(at, at + 999) & pl.col("flag"))

@@ -139,10 +139,12 @@ rng = np.random.default_rng(7)
 streams, days, per_day = 100, 40, 50
 frames = []
 for s in range(streams):
+    # Each stream's day-level x and shocks, and its rows.
     day = np.repeat(np.arange(days), per_day)
     x = rng.standard_normal(days)[day] + 0.5 * rng.standard_normal(days * per_day)
     y = rng.standard_normal(days)[day] + rng.standard_normal(days * per_day)
     frames.append(pl.DataFrame({"stream": s, "day": day, "x": x, "y": y}))
+# Saved to a parquet file, and scanned as the stream.
 pl.concat(frames).write_parquet("days.parquet")
 by_day = pl.scan_parquet("days.parquet")
 

@@ -60,6 +60,7 @@ rng = np.random.default_rng(7)
 n = 20_000
 r, var = np.zeros(n), np.zeros(n)
 s = 2.5                                             # the long-run variance, 0.05 / (1 - 0.98)
+# Each row's return, drawn at the variance the rows before it give.
 for i in range(n):
     var[i] = s                                      # row i's true variance, given the rows before it
     r[i] = np.sqrt(s) * rng.standard_normal()
@@ -158,6 +159,7 @@ rng = np.random.default_rng(8)
 news = (rng.random(n) < 0.05).astype(float)
 r, var = np.zeros(n), np.zeros(n)
 s_prev, r_prev = 2.5, 0.0
+# Each row's variance, raised on an announcement day, and its return.
 for i in range(n):
     var[i] = 0.05 + 2.0 * news[i] + 0.08 * r_prev ** 2 + 0.9 * s_prev
     r[i] = np.sqrt(var[i]) * rng.standard_normal()

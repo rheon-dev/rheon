@@ -125,6 +125,7 @@ def corr_matrix(fields):
             r[i, j] = r[j, i] = fields[f"corr_x{i}_x{j}"]
     return r
 
+# Each setting's mean intensity and mean loss.
 for name in settings:
     s = np.mean([row[name].get("shrinkage", 0.0) for row in rows])
     loss = np.mean([rp.corr.loss(corr_matrix(row[name]), true) for row in rows])

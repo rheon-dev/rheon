@@ -59,12 +59,14 @@ from rheon import polars as rp
 mu, alpha, beta = np.array([0.3, 0.3]), np.array([[0.4, 0.1], [0.2, 0.5]]), 2.0
 rng = np.random.default_rng(4)
 t, excite, rows = 0.0, np.zeros(2), []
+# The events, drawn one at a time by Ogata's thinning.
 while t < 20_000.0:                                  # Ogata's thinning
     bound = (mu + excite).sum()
     step = rng.exponential(1 / bound)
     excite *= np.exp(-beta * step)
     t += step
     rate = mu + excite
+    # An accepted event: its node, its row, and the excitation it adds.
     if rng.uniform() * bound <= rate.sum():
         node = int(rng.uniform() * rate.sum() > rate[0])  # 0 a buy, 1 a sell
         rows.append((t, float(node == 0), float(node == 1)))

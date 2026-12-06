@@ -61,10 +61,12 @@ n = 4_000
 ts = [datetime(2024, 5, 2, 9, 30) + timedelta(seconds=2 * i) for i in range(n)]
 x = rng.normal(0, 1, n)
 y = 0.5 * np.convolve(x, np.ones(10) / 10)[:n] + rng.normal(0, 0.1, n)
+# Saved as two days' files.
 rows = pl.DataFrame({"ts": ts, "x": x, "y": y})
 rows.head(2_000).write_parquet("day1.parquet")
 rows.slice(2_000).write_parquet("day2.parquet")
 
+# The two stages: a window feature, then a model that reads it.
 windows = dict(x_mean=rp.ops.ewm_mean("x", half_life="10s"), clock="ts", gap_cap="1m")
 specs = [rp.spec.ewridge("ridge", targets=["y"], features=["x_mean"], clock="ts", half_life="10m", gap_cap="1m")]
 
@@ -81,6 +83,7 @@ def run_part(path, stages=None):
     rp.stream.save_checkpoint("run.checkpoint", {"windows": "windows.state", "bank": "bank.state"})  # 2.
     return out
 
+# The first day, then the second resumed from the checkpoint.
 first = run_part("day1.parquet")
 stages = rp.stream.load_checkpoint("run.checkpoint")    # 3. a new process starts here
 print(list(stages))

@@ -64,6 +64,7 @@ from rheon import polars as rp
 rng = np.random.default_rng(9)
 n = 50_000
 x = rng.standard_normal(n)
+# The three targets, and the frame saved to a parquet file.
 amount = rng.gamma(2.0, np.exp(1.0 + 0.4 * x) / 2.0)                 # Gamma of shape 2: log mean 1 + 0.4x
 outcome = (rng.random(n) < 1 / (1 + np.exp(1.0 - 0.8 * x))).astype(float)  # log-odds -1 + 0.8x
 claims = rng.poisson(np.exp(0.2 + 0.5 * x) / 2.0)                    # a Poisson count of claims,
