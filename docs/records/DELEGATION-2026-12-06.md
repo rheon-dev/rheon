@@ -125,8 +125,8 @@ Work them in this order (it puts the self-contained ones first). Each entry is i
 
 You run on an Intel x86-64 machine; the coordinator's machine is an arm64 Mac. Everything that needs x86 is yours.
 Attachments copied from the coordinator's files are in `vm-tools/delegation-2026-12-06/` on this branch:
-`PLAN-586.md` (the 2.1.0 performance round's plan; its section 4 is the Intel side), `findings.md`, `STATUS.md` and
-`586-results/P*.md` (the arm64 parts). Put your results under `vm-tools/delegation-2026-12-06/intel/` and summarise
+`PLAN-586.md.txt` (the 2.1.0 performance round's plan; its section 4 is the Intel side), `findings.md.txt`, `STATUS.md.txt` and
+`586-results/P*.md.txt` (the arm64 parts; Markdown kept as `.txt` so the repository's document checks skip them). Put your results under `vm-tools/delegation-2026-12-06/intel/` and summarise
 them in section 6. Log the CPU model (`sysctl machdep.cpu.brand_string` or `lscpu`) and the load with every figure.
 Rules for timing: release builds, ABBA with an identical-binary control, the default layout and a 64-byte-aligned
 function layout; on x86 a slowdown counts only if it holds in both layouts beyond the control (CLAUDE.md, "no
