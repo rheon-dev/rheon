@@ -1211,3 +1211,50 @@ continuation does, to the bit, not as this build's own. Huber reads no
 count and keeps no squares; every kept `huber` case converts exactly.
 Schema 73, shared with the forty-fifth to forty-seventh: no release wrote
 a 73 state.
+
+A fiftieth, the user's (2026-12-06, granting it, on U3, "switch, seeded";
+PLAN 678, found in 636): from schema 73 `expectile`'s one pass under a
+ridge reads each slope's penalty, `r (W/S)` times its feature's spread,
+from the spread at the rows' raw weights, which each target keeps beside
+its sums (`raw_moments`: each feature's mean and spread beside an
+intercept, its mean square without one, by Welford's recursion at `w/W`),
+where 2.1.0 (schema 72) read the spread at the sides' weights `w a` its
+sums hold. The refit and the batch definition read the raw weights, so one
+row after a refit the old one pass stood up to 0.74 of the batch fit's
+sampling error from it at a ridge of 0.3; the new one is the penalized fit
+of every row at the sides it holds them on. At `τ = 1/2`, and at a ridge of
+0, the two read the same numbers, and a state at either, or under a window
+(which keeps no sums), keeps no moments and converts exactly. A state of
+schema 72 under a ridge at another level holds no raw moments, and its rows
+are gone: it loads with them seeded from its sums -- each feature's
+side-weighted mean and spread, or its mean square -- so its penalty and its
+fit at the load are the ones it was saved with; the rows it learns after
+come in at their raw weights, and a refit that has not run rebuilds the
+moments from its rows. Its rows before the save were fitted under the old
+penalty, so it is not the state this build reaches from the same rows. The
+kept `v72/expectile`, `expectile_adaptive`, `expectile_refit`,
+`expectile_refit_clock` and `expectile_refit_done` (`rheon-core`, ridge
+1e-6 at `τ = 0.8`) are held to loading, to their moments being their sums'
+(and every other field the kept state's), to saving bytes that load back
+the same, and to going on within 1e-5 of `1 + |pred|` of their frozen
+continuations, `weight_sum` to the bit (measured 2026-12-06 on macOS arm64:
+3.7e-6 at most; `MOMENTS_SEEDED`, `crates/rheon-core/tests/state_fixtures.rs`).
+`v72/bank_refit_span` (`rheon-polars`, its `expectile` spec) is held to
+loading, to its expectile's moments being its sums', to saving bytes that
+load back the same, and to its `expectile` spec's predictions, residuals and
+coefficients within 5e-5 of `1 + |frozen|` of its frozen frames (2.1e-5 at
+most, a coefficient; the predictions under 1e-5), every other field and
+spec to the bit (`moments_seeded`, `crates/rheon-polars/tests/state_fixtures.rs`).
+The released files of 2.1.0 of `expectile`, `expectile_refit_span` and
+`full_expectile` (`tests/test_released_state.py`; the last two the user's,
+2026-12-06, widening this exception to them) are moved specs of the release
+(`DECLARED`): each goes on from its seeded moments within a bound of
+`1 + |v|` of the release's own continuation (`WITHIN`), not to the bit and
+not as this build's own: `expectile` and `expectile_refit_span` within 1e-5
+(2.4e-6 at most measured, in `resid_y`), `full_expectile` within 2e-4 (6.1e-5
+measured, in `abs_resid_q0.1_y` on two rows; its predictions 3.1e-6, its
+diagnostics 1.5e-5).
+`v72/expectile_window` and `v72/expectile_clock_window` convert exactly. The
+current fixtures were regenerated, and `expectile_ridge_no_intercept`, the
+form without an intercept, is new at 73. Schema 73, shared with the
+forty-fifth to forty-ninth: no release wrote a 73 state.

@@ -4543,6 +4543,24 @@ pub fn all() -> Vec<Case> {
             Targets::Linear(2),
             40
         ),
+        // Without an intercept under a ridge that binds (PLAN 678): each
+        // target's features' mean squares at the rows' raw weights, which
+        // the penalty reads, rebuilt at the refit and carried on past it,
+        // on weighted rows.
+        case!(
+            "expectile_ridge_no_intercept",
+            "Expectile",
+            Expectile,
+            Expectile::new(ExpectileCfg {
+                fit_intercept: false,
+                ridge: 0.3,
+                ..expectile_cfg(15)
+            })
+            .unwrap(),
+            K,
+            Targets::Linear(2),
+            40
+        ),
         // A full window of twelve rows, the fit its exact refit.
         case!(
             "expectile_window",

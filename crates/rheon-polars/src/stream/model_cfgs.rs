@@ -173,6 +173,7 @@ pub fn expectile_cfg(
             windowed,
             cap,
             *expectile,
+            ridge.unwrap_or(1e-6),
         );
     let cfg = rheon_core::ExpectileCfg {
         n_features: spec.k(),

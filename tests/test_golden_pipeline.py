@@ -998,7 +998,12 @@ def switched_signature() -> dict[str, float | str | None]:
 #: kept its value within the tolerance. Review 584 (B1b) moved ``glm``'s six
 #: numbers again, row 25's prediction from 11.90 to 9.91: before the row is
 #: scored the fit is re-solved at the penalty its features set, which the
-#: same file's row-by-row longhand holds.
+#: same file's row-by-row longhand holds. PLAN 678 moved ``expectile``'s
+#: six numbers by at most 9.3e-7 of ``1 + |v|``: under its default ridge the
+#: one pass reads each slope's penalty from its feature's spread at the rows'
+#: own weights, as the refit does, which
+#: ``tests/test_second_opinion_expectile.py`` holds to scipy one row after a
+#: refit.
 GOLDEN: dict[str, float | str | None] = {
     "ridge.pred_y0__r0.000001@25": -4.684371132566456,
     "ridge.pred_y0__r0.000001@60": -0.25563207972202284,
@@ -1180,12 +1185,12 @@ GOLDEN: dict[str, float | str | None] = {
     "glm.withheld_reason@25": None,
     "glm.withheld_reason@60": None,
     "glm.withheld_reason@119": None,
-    "expectile.pred_y0@25": -4.673578895308172,
-    "expectile.pred_y0@60": -0.2356527673795965,
-    "expectile.pred_y0@119": -0.09977848973296213,
-    "expectile.resid_y0@25": -0.1780269289265446,
-    "expectile.resid_y0@60": -0.23638836143748143,
-    "expectile.resid_y0@119": 0.0490797187747333,
+    "expectile.pred_y0@25": -4.673577795010804,
+    "expectile.pred_y0@60": -0.23565253987395396,
+    "expectile.pred_y0@119": -0.09977944454055918,
+    "expectile.resid_y0@25": -0.17802802922391248,
+    "expectile.resid_y0@60": -0.23638858894312398,
+    "expectile.resid_y0@119": 0.04908067358233034,
     "expectile.weight_sum@25": 7.999488060097996,
     "expectile.weight_sum@60": 12.473100285951407,
     "expectile.weight_sum@119": 15.110060335371337,

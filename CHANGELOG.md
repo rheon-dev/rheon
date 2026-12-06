@@ -34,6 +34,49 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **`expectile`'s one pass reads its penalty at the rows' own weights**
+  (PLAN 678). Under a ridge, each slope's penalty is `ridge` times the
+  target's weight times its feature's spread. The exact refit and the
+  batch definition read that spread at the rows' own weights; the one pass
+  read it from its sums, at the sides' weights `w a`, where at a tail level
+  the heavy side's rows count `τ/(1 − τ)` times the rest. So after a refit
+  the one pass solved another penalized problem than the one the refit had
+  just solved: one row after a refit at a ridge of 0.3, on weighted rows
+  under decay, 2.1.0 stood 0.014 to 0.19 of the batch fit's own sampling
+  error from the penalized minimiser of every row (scipy), and up to 0.74
+  without an intercept. Each target now keeps its features' means and
+  spreads at the raw weights (their mean squares without an intercept), by
+  Welford's recursion at `w/W`, rebuilt from the rows at a refit, and the
+  one pass reads its penalty from them: one row after a refit it is the
+  penalized fit of every row on the sides it holds them, to `3e-15`, and
+  the batch minimiser wherever that puts each row on the same side. At a
+  ridge of 0 nothing moves, nor under a window, which keeps no sums; at
+  `τ = 0.5` the two spreads are the same numbers on the one pass, and after
+  an explicit `refit_rows` part in their last bits. State: schema 73
+  (shared with the entries above); `16 n_features` bytes a target beside an
+  intercept, `8 n_features` without one, under a ridge above 0 and outside
+  a window, counted against `max_state_bytes`: at 2 features, 32 bytes a
+  target beside the 128 its sums take, `8 (p(p + 1)/2 + 2p + 4)` for `p`
+  coefficients. A state of 2.1.0 under a ridge
+  at a level other than 0.5 holds no such moments, and its rows are gone:
+  it loads with them seeded from its sums, so its penalty and its fit at
+  the load are the ones it was saved with, and the rows after it come in
+  at their raw weights; a refit still to run rebuilds them from its rows.
+  On the kept 2.1.0 states, at the default ridge, it goes on within
+  `1e-5` of `1 + |pred|` of the release's own continuation (`2.1e-5` in a
+  coefficient, `6.1e-5` in a diagnosed file's tail quantile of its
+  residuals), and it is not the state this build reaches from the same
+  rows.
+  Speed, arm64, release, best of 7 runs of 200,000 weighted rows at
+  `τ = 0.8` under the default ridge and a half-life of 1,000 rows,
+  interleaved with an identical-binary control (load 7-8), `k = 3, 8`:
+  98.5, 289.4 ns a row before, 100.2, 299.5 after (control 97.7, 281.9);
+  with every function aligned to 64 bytes 98.4, 295.7 and 99.5, 298.0
+  (control 96.3, 292.8): at most 1-3.5%, inside the control's spread under
+  the aligned layout, the `2 n_features` more numbers a row's step updates.
+  Moves: `expectile.*` on streams under a ridge (the default `1e-6`
+  included) at a level other than 0.5, from each target's first fit.
+
 - **`quantile`'s warm-up counts the rows its weights carry** (PLAN 651;
   review 2026-12-05, THY-25). Until a quantile fit's predictions are known
   to within the noise, about two rows a coefficient, it takes ordinary

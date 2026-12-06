@@ -438,6 +438,18 @@ DECLARED: dict[tuple[str, str], str] = {
         "weights carry"
         for name in ("quantile", "full_quantile")
     },
+    # PLAN 678 (the next release's Fixed; rule 5's fiftieth exception, the
+    # user's, 2026-12-06, on U3, "switch, seeded"): `expectile`'s one pass
+    # reads its penalty from its features' spreads at the rows' own weights,
+    # which a release's file holds none of. It loads with them seeded from
+    # its sums, so its fit at the load is the release's, and goes on under
+    # the new penalty: within `WITHIN`'s bound of the release's own
+    # continuation, not to the bit.
+    **{
+        (name, "2.1.0"): "the next release, Fixed: `expectile`'s one pass reads its "
+        "penalty at the rows' own weights"
+        for name in ("expectile", "expectile_refit_span", "full_expectile")
+    },
     ("full_ewridge", "2.1.0"): "the next release, Fixed: the robust standard errors' bread "
     "folds every row the fit learns",
     ("full_rls", "2.1.0"): "the next release, Fixed: the robust standard errors' bread "
@@ -836,7 +848,21 @@ WITHIN: dict[tuple[str, str], float] = {
     ("ew_class_window", "1.2.0"): GOLDEN,
     ("ridge_blocked", "1.0.1"): GOLDEN,
     **{(name, "2.0.0"): 0.25 if name.startswith("full_") else 0.06 for name in READ_ANEW},
+    # PLAN 678: a release's `expectile` file goes on under the penalty at the
+    # rows' own weights from its seeded moments. At the default ridge it parts
+    # from the release's own continuation, relative to `1 + |v|` (macOS
+    # arm64, 2026-12-06): `expectile` and `expectile_refit_span` by 2.4e-6 at
+    # most, in `resid_y`; `full_expectile` by 6.1e-5, in `abs_resid_q0.1_y`
+    # on two rows (its predictions 3.1e-6, its diagnostics 1.5e-5).
+    ("expectile", "2.1.0"): 1e-5,
+    ("expectile_refit_span", "2.1.0"): 1e-5,
+    ("full_expectile", "2.1.0"): 2e-4,
 }
+
+#: The `expectile` specs whose 2.1.0 files load with their raw moments seeded
+#: from their sums and go on under the new penalty (PLAN 678; rule 5's
+#: fiftieth exception), each within its `WITHIN` bound.
+MOMENTS_SEEDED = ("expectile", "expectile_refit_span", "full_expectile")
 
 
 #: `ZERO_WEIGHT_MOVED`'s bound, relative to ``1 + |v|``. Measured 2026-11-21
@@ -1379,9 +1405,16 @@ def test_every_declared_move_names_a_spec_and_a_release():
     # A tolerance excuses only a declared move, of the same releases' files,
     # and only within rounding (1e-9), but rule 5's twenty-third exception's:
     # a weighted `sgd` or `pa` file goes on by a new read, not within
-    # rounding of its release (`WITHIN`'s bounds of 0.06 and 0.25).
+    # rounding of its release (`WITHIN`'s bounds of 0.06 and 0.25); and its
+    # fiftieth's: a 2.1.0 `expectile` file goes on from seeded moments under
+    # the new penalty (`WITHIN`'s bounds of 1e-5 and 2e-4).
     for (name, since), tol in WITHIN.items():
-        most = 0.25 if name in READ_ANEW and since == "2.0.0" else 1e-9
+        if name in READ_ANEW and since == "2.0.0":
+            most = 0.25
+        elif name in MOMENTS_SEEDED and since == "2.1.0":
+            most = 2e-4
+        else:
+            most = 1e-9
         assert (name, since) in DECLARED and 0 < tol <= most, (name, since, tol)
     assert set(RESETS) <= {n for n, _ in DECLARED}
 

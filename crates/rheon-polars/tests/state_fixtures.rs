@@ -5032,12 +5032,17 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 || rules_before_584(schema, f.name)
                 || quantile_warm_kept(schema, f.name)
                 || quantile_count_kept(schema, f.name)
+                || moments_seeded::kept(schema, f.name)
             {
-                if quantile_count_kept(schema, f.name) {
+                if quantile_count_kept(schema, f.name) || moments_seeded::kept(schema, f.name) {
                     assert!(
                         again != unhex(current.state),
                         "{what}: now converts exactly"
                     );
+                }
+                if moments_seeded::kept(schema, f.name) {
+                    let ours = rmpv::decode::read_value(&mut &again[..]).unwrap();
+                    moments_seeded::seeded_from_the_sums(&kept, &ours, &what);
                 }
                 // Rule 5's fifteenth exception: the queue's sums hold the old
                 // form's bits for the rows before the save, so the state this
@@ -5104,6 +5109,9 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 let centred: Vec<Within>;
                 let within = if moved_by_the_centred_mean(schema, f.name) {
                     centred = [CONTINUES_WITHIN, CENTRED_MEAN].concat();
+                    &centred[..]
+                } else if moments_seeded::kept(schema, f.name) {
+                    centred = [CONTINUES_WITHIN, moments_seeded::WITHIN].concat();
                     &centred[..]
                 } else {
                     CONTINUES_WITHIN
@@ -5876,6 +5884,8 @@ fn leaves(v: &rmpv::Value, path: &str, out: &mut Vec<(String, rmpv::Value)>) {
 mod extra;
 #[path = "state_fixtures_extra/held_prior.rs"]
 mod held_prior;
+#[path = "state_fixtures_extra/moments_seeded.rs"]
+mod moments_seeded;
 #[path = "state_fixtures_extra/robust_cover.rs"]
 mod robust_cover;
 #[path = "state_fixtures_extra/step_back.rs"]

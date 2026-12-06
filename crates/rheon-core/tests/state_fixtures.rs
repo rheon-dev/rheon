@@ -352,6 +352,16 @@ use rheon_core::{MIN_SCHEMA_VERSION, ModelState, SCHEMA_VERSION, State};
 /// exactly and continues to the bit. The form with a power is the case
 /// `pca_far` ([`pcas_fourth_moments_keep_their_power`]).
 ///
+/// Also 72 kept since 73 (PLAN 678; rule 5's fiftieth exception, the
+/// user's, 2026-12-06): `expectile` under a ridge reads each slope's penalty
+/// from its feature's spread at the rows' raw weights, kept in
+/// `raw_moments`, where 72 read it at the sides' weights its sums hold. A
+/// 72 state loads with them seeded from those sums, so its penalty at the
+/// load is the one it was saved with ([`MOMENTS_SEEDED`]). Every kept case
+/// but the windows (which keep no moments and convert exactly) is under a
+/// ridge at `tau = 0.8`, so none converts to the current bytes. The form
+/// without an intercept is the case `expectile_ridge_no_intercept`.
+///
 /// The kept schemas, each a `v<N>/` directory found beside the current set.
 fn previous() -> Vec<u32> {
     frozen::PREVIOUS_SETS.iter().map(|(s, _)| *s).collect()
@@ -872,6 +882,37 @@ const SQUARES_FROM_LOAD: &[&str] = &[
     "quantile_refit_done",
     "quantile_refit_span",
 ];
+
+/// The `expectile` cases of schema 72 under a ridge at a level other than
+/// 1/2 (PLAN 678; rule 5's fiftieth exception, the user's, 2026-12-06, on
+/// U3, "switch, seeded"): from schema 73 the one pass reads each slope's
+/// penalty from its feature's spread at the rows' raw weights, which it
+/// keeps (`raw_moments`), where 72 read the spread at the sides' weights its
+/// sums hold. A kept state has none and its rows are gone: it loads with
+/// them seeded from its sums -- each feature's side-weighted mean and
+/// spread -- so its penalty, and its fit, at the load are 2.1.0's; the rows
+/// it learns after come in at their raw weights. The rows before the save
+/// were fitted under the old penalty, so the current fixture's state, whose
+/// rows were fitted under the new one from the first fit, is another: a
+/// kept state is held to loading, to its seeded moments being its sums', to
+/// saving bytes that load back the same, and to its continuation within
+/// [`MOMENTS_SEEDED_BOUND`] of the frozen one.
+const MOMENTS_SEEDED: &[&str] = &[
+    "expectile",
+    "expectile_adaptive",
+    "expectile_refit",
+    "expectile_refit_clock",
+    "expectile_refit_done",
+];
+
+/// How far a [`MOMENTS_SEEDED`] case's continuation may part from its
+/// frozen one, by [`agree`]'s measure (relative to `1 + |pred|`): at the
+/// cases' ridge of 1e-6 the penalty's spread moves the fit by about that
+/// share of itself. On these rows the largest gap was 3.7e-6
+/// (`expectile_refit_done`; 2.0e-6, 5.2e-7, 3.5e-6 and 3.1e-6 for the
+/// others in the list's order), measured 2026-12-06 on macOS arm64; the
+/// bound is 2.7 times the largest. `weight_sum` goes on to the bit.
+const MOMENTS_SEEDED_BOUND: f64 = 1e-5;
 
 /// `v` with the count of coordinate descents taken out of every map
 /// ([`ATTEMPTS_FROM_LOAD`]).
@@ -1552,6 +1593,16 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                     count(&theirs, "wr"),
                     "{what}: now converts exactly"
                 );
+            } else if schema == 72 && MOMENTS_SEEDED.contains(&f.name) {
+                let saved = named(&m.state());
+                let again = load(&case, &saved).unwrap_or_else(|e| panic!("{what}: {e}"));
+                assert!(
+                    named(&again.state()) == saved,
+                    "{what}: saved, loaded, saved"
+                );
+                let ours = rmpv::decode::read_value(&mut &saved[..]).unwrap();
+                moments_seeded_rule(&kept, &ours, &what);
+                assert!(saved != current.bytes(), "{what}: now converts exactly");
             } else if schema == 72 && SQUARES_FROM_LOAD.contains(&f.name) {
                 let saved = named(&m.state());
                 let again = load(&case, &saved).unwrap_or_else(|e| panic!("{what}: {e}"));
@@ -1717,6 +1768,9 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                     tol
                 };
                 let base = read_anew.map_or(tol, |b| tol.max(b));
+                // Seeded moments ([`MOMENTS_SEEDED`]): the predictions within
+                // the bound, `weight_sum` (the last number) to the bit.
+                let seeded = schema == 72 && MOMENTS_SEEDED.contains(&f.name);
                 let tol = moved.map_or(base, |b| base.max(b));
                 let got = m.step(row);
                 // A `garch` of before the horizons reported one forecast
@@ -1792,6 +1846,11 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                         // A moved case's bound on the slots it covers
                         // ([`MOVED_ONLY`]), the unmoved tolerance elsewhere.
                         let tol = moved.map_or(tol, |b| moved_slot_bound(f.name, b, base, n));
+                        let tol = if seeded && n < got.pred.len() {
+                            tol.max(MOMENTS_SEEDED_BOUND)
+                        } else {
+                            tol
+                        };
                         match &within {
                             Some((b, slots)) if slots.contains(&n) => tol.max(*b),
                             _ => tol,
@@ -2189,6 +2248,59 @@ fn every_variant_and_every_case_has_a_fixture() {
             c.name
         );
     }
+}
+
+/// A [`MOMENTS_SEEDED`] state's moments, as loaded and saved, are the kept
+/// state's sums: per target, beside an intercept each feature's mean (`G`'s
+/// first column) then its spread (`G`'s diagonal), without one its mean
+/// square (the diagonal); every other field the kept state's.
+fn moments_seeded_rule(kept: &rmpv::Value, ours: &rmpv::Value, what: &str) {
+    let model = |v: &rmpv::Value| at(v, &["model", "Expectile"]).cloned().unwrap();
+    let (old, new) = (model(kept), model(ours));
+    let icpt = at(&old, &["cfg", "fit_intercept"]).and_then(|v| v.as_bool()) == Some(true);
+    let nf = at(&old, &["cfg", "n_features"])
+        .and_then(|v| v.as_u64())
+        .unwrap() as usize;
+    let gram = at(&old, &["gram"]).and_then(|v| v.as_array()).unwrap();
+    let got = at(&new, &["raw_moments"])
+        .and_then(|v| v.as_array())
+        .unwrap();
+    assert_eq!(got.len(), gram.len(), "{what}: a target's moments each");
+    let tri = |i: usize, j: usize| i * (i + 1) / 2 + j;
+    for (g, r) in gram.iter().zip(got) {
+        let g: Vec<f64> = g
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_f64().unwrap())
+            .collect();
+        let want: Vec<f64> = if icpt {
+            (1..=nf)
+                .map(|i| g[tri(i, 0)])
+                .chain((1..=nf).map(|i| g[tri(i, i)]))
+                .collect()
+        } else {
+            (0..nf).map(|i| g[tri(i, i)]).collect()
+        };
+        let r: Vec<f64> = r
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_f64().unwrap())
+            .collect();
+        let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+        assert_eq!(bits(&r), bits(&want), "{what}: seeded from the sums");
+    }
+    let without = |v: &rmpv::Value| match v {
+        rmpv::Value::Map(m) => rmpv::Value::Map(
+            m.iter()
+                .filter(|(k, _)| k.as_str() != Some("raw_moments"))
+                .cloned()
+                .collect(),
+        ),
+        v => v.clone(),
+    };
+    assert_eq!(without(&new), without(&old), "{what}: the rest as kept");
 }
 
 /// `v` at a path of map keys, or `None` where a key is absent.

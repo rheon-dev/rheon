@@ -268,8 +268,8 @@ fn expectile_refit_span_is_atomic() {
         max_state_bytes: None,
         adaptive_refit: false,
     };
-    let fixed = Expectile::sums_bytes(2, 2, true, false)
-        + (2 * std::mem::size_of::<Option<Stamp>>()) as u64;
+    // The sums, the features' raw moments under the ridge among them.
+    let fixed = base_cfg.sums_bytes() + (2 * std::mem::size_of::<Option<Stamp>>()) as u64;
     let row = 8 * (2 + 2) as u64;
     // 2 full rows (4 target-rows) fit; row 2's target 0 would fit (5) but
     // target 1 pushes to 6 > 5.

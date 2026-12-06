@@ -53,7 +53,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     if regenerating() {
         return;
     }
-    const FORMS: [(&str, &[&str]); 382] = [
+    const FORMS: [(&str, &[&str]); 385] = [
         // `pca`'s fourth moments along its directions, the kurtosis its gap
         // test is scaled by (PLAN 584 M19-6).
         ("pca", &["model", "StreamPca", "fourth"]),
@@ -1032,6 +1032,18 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         // the count.
         ("quantile", &["model", "Robust", "wsq"]),
         ("quantile_uneven", &["model", "Robust", "wsq"]),
+        // `expectile`'s features' moments at the rows' raw weights under a
+        // ridge (PLAN 678): each feature's mean and spread beside an
+        // intercept, its mean square without one; at weights 0 to 2.5.
+        ("expectile", &["model", "Expectile", "raw_moments", "0"]),
+        (
+            "expectile_refit_done",
+            &["model", "Expectile", "raw_moments", "1"],
+        ),
+        (
+            "expectile_ridge_no_intercept",
+            &["model", "Expectile", "raw_moments", "0"],
+        ),
         // `pca`'s fourth moments at a power of two (PLAN 680), after a
         // value at the input bound.
         ("pca_far", &["model", "StreamPca", "fourth_scale"]),

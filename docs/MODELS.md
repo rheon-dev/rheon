@@ -1716,24 +1716,29 @@ takes](#what-every-spec-takes).
 `x`, `y`, `w` are as in the [notation table](#models). Each target keeps,
 at the asymmetric weights, the features' means `m` and their centered
 moments `C`, the target's mean `ȳ` and the centered cross-moments `c`, and
-the asymmetric weight `S`; `λ` is the decay over the clock since the last
-row that counted:
+the asymmetric weight `S`. At the rows' own weights it keeps the weight `W`
+and each feature's mean `μ` and spread `s`. `λ` is the decay over the clock
+since the last row that counted:
 
 ```
 pred = β₀ + xᵀβ_s             r = y − pred       (before the update)
 a    = a(r), or ½ before the target's first fit
 S    = λ S + w a              f = w a / S
-W    = λ W + w
+W    = λ W + w                g = w / W
 d    = x − m                  e = y − ȳ
 m    = m + f d                ȳ = ȳ + f e
 C    = (1 − f)(C + f d dᵀ)    c = (1 − f)(c + f d e)
-β_s  = (C + ridge (W / S) diag(C))⁻¹ c        β₀ = ȳ − mᵀβ_s
+s    = (1 − g)(s + g (x − μ)²)          μ = μ + g (x − μ)
+β_s  = (C + ridge (W / S) diag(s))⁻¹ c        β₀ = ȳ − mᵀβ_s
 ```
 
 `ridge` penalizes each slope by the target's weight `W` times its
 feature's spread, the intercept spared, so it is `ridge` pseudo-rows'
 share in every feature's own units and the fit of `x`, of `1000·x` and of
-`x + 10⁴` predict the same. Its default, 1e-6, keeps every solve defined
+`x + 10⁴` predict the same. The spread is read at the rows' own weights,
+whichever side of the fit they fall on, as the exact refit below reads it.
+So one row after the refit, the one pass is the penalized fit of every row
+on the side it holds it. The default `ridge`, 1e-6, keeps every solve defined
 from the first row; at 0 the fit is the exact loss's and waits for a row
 per coefficient. The centered moments keep the digits of a feature far
 from 0 against its spread.

@@ -454,20 +454,29 @@ fn the_fixed_bytes_are_the_shape_s() {
 #[test]
 fn the_default_refit_fits_the_cap() {
     let cap = EXPECTILE_MAX_STATE_BYTES;
-    assert_eq!(default_expectile_refit_rows(5, 1, true, false, cap), 200);
-    assert_eq!(default_expectile_refit_rows(40, 1, true, false, cap), 410);
-    assert_eq!(default_expectile_refit_rows(5, 1, true, true, cap), 0);
-    let small = default_expectile_refit_rows(5, 40, true, false, cap);
+    assert_eq!(
+        default_expectile_refit_rows(5, 1, true, false, cap, 0.0),
+        200
+    );
+    assert_eq!(
+        default_expectile_refit_rows(40, 1, true, false, cap, 0.0),
+        410
+    );
+    assert_eq!(default_expectile_refit_rows(5, 1, true, true, cap, 0.0), 0);
+    let small = default_expectile_refit_rows(5, 40, true, false, cap, 0.0);
     assert!((12..200).contains(&small), "{small}");
     let mut c = cfg(5, 0.7);
     c.n_targets = 40;
     c.refit_rows = small;
     assert!(c.validate().is_ok());
-    assert_eq!(default_expectile_refit_rows(5, 4000, true, false, cap), 0);
+    assert_eq!(
+        default_expectile_refit_rows(5, 4000, true, false, cap, 0.0),
+        0
+    );
     // No arbitrary `n_features > 100` cliff: under a large cap, 101 features
     // fits cleanly.
     assert_eq!(
-        default_expectile_refit_rows(101, 1, true, false, 1 << 26),
+        default_expectile_refit_rows(101, 1, true, false, 1 << 26, 0.0),
         1020
     );
     assert!(default_expectile_adaptive_refit(
@@ -476,18 +485,19 @@ fn the_default_refit_fits_the_cap() {
         true,
         false,
         1 << 26,
-        0.9
+        0.9,
+        0.0
     ));
     assert!(!default_expectile_adaptive_refit(
-        5, 1, true, true, cap, 0.9
+        5, 1, true, true, cap, 0.9, 0.0
     ));
     assert!(!default_expectile_adaptive_refit(
-        5, 4000, true, false, cap, 0.9
+        5, 4000, true, false, cap, 0.9, 0.0
     ));
     // At 1/2 the one pass is the least-squares fit: no refit by default,
     // on either side of the level.
     assert!(!default_expectile_adaptive_refit(
-        5, 1, true, false, cap, 0.5
+        5, 1, true, false, cap, 0.5, 0.0
     ));
     assert!(default_expectile_adaptive_refit(
         5,
@@ -495,7 +505,8 @@ fn the_default_refit_fits_the_cap() {
         true,
         false,
         cap,
-        0.5 + 1e-9
+        0.5 + 1e-9,
+        0.0
     ));
     assert!(default_expectile_adaptive_refit(
         5,
@@ -503,7 +514,8 @@ fn the_default_refit_fits_the_cap() {
         true,
         false,
         cap,
-        0.5 - 1e-9
+        0.5 - 1e-9,
+        0.0
     ));
 }
 
@@ -787,7 +799,7 @@ fn adaptive_refit_doubles_plateaus_caps_and_roundtrips() {
     assert!(m_far.refit_status()[0].done && m_far.refit_status()[0].learned <= 128);
 
     // 4. Tight max_state_bytes: commits cleanly at cap_rows without breach.
-    let fixed = Expectile::sums_bytes(2, 1, true, false);
+    let fixed = c.sums_bytes();
     let cap_bytes = fixed + 8 * (2 + 2) * 10; // room for 10 rows
     let mut c_cap = c.clone();
     c_cap.max_state_bytes = Some(cap_bytes);
@@ -801,7 +813,7 @@ fn adaptive_refit_doubles_plateaus_caps_and_roundtrips() {
     // 5. No k > 100 cliff: n_features = 105 refits cleanly when cap allows it.
     let big_cap = 1 << 20;
     assert!(default_expectile_adaptive_refit(
-        105, 1, true, false, big_cap, 0.8
+        105, 1, true, false, big_cap, 0.8, 0.0
     ));
     let wide = stream(105, 1200, 82);
     let mut c_wide = cfg(105, 0.8);
