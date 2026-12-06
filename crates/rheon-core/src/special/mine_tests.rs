@@ -367,19 +367,17 @@ fn the_incomplete_gamma_at_a_large_shape_is_scipys() {
         );
     }
     // Where the continued fraction converges at such a shape (a few `√a`
-    // above `a`), the prefix `xᵃ e⁻ˣ/Γ(a)` carries `a (ln(1 + t) − t)`'s
-    // rounding, about `|x − a|` ulps: 7.8e-12 from scipy at `(3·10⁹, 3·10⁹ +
-    // 10⁵)`, 5.8e-7 at `(10²⁰, 10²⁰ + 3·10¹⁰)`. A caller reads that side
-    // (the fraction's fast side), so those values stand as they were.
+    // above `a`), it reads the prefix `xᵃ e⁻ˣ/Γ(a)` from `a (ln(1 + t) −
+    // t)`, once `log1p(t) − t`, whose rounding `a` made about `|x − a|`
+    // ulps, and its first denominator from `x + 1 − a`, whose 1 `x + 1`
+    // loses from `2⁵³`: 7.8e-12 off scipy at `(3·10⁹, 3·10⁹ + 10⁵)`, 5.8e-7 at
+    // `(10²⁰, 10²⁰ + 3·10¹⁰)`. Now within 8 ulps (5 the most measured).
     for (a, x, want) in [
         (3e9, 3000100000.0, 0.033945647409080446),
         (1e20, 1.0000000003e20, 0.0013498957637072765),
     ] {
         let q = gammaincc(a, x);
-        assert!(
-            (q - want).abs() <= 2.0 * f64::EPSILON * (x - a) * want,
-            "{a} {x}: {q}"
-        );
+        assert!(ulps(q, want) <= 8.0, "{a} {x}: {q}");
     }
 }
 
@@ -414,11 +412,12 @@ const MPMATH_MID_A: [(f64, f64, f64); 20] = [
 /// also converge, to a few ulps beyond its own rounding (`y = a η²/2`, 18 at
 /// `k = 6`, carries two roundings of `s = (x − a)/a` doubled by the square,
 /// which `exp(−y)` and `erfc(√y)` each turn into `2y` ulps); and the series and
-/// the fraction there within their own rounding, about `|x − a|` ulps of
-/// the prefix and up to an ulp a term (about `9√a` terms), so the expansion
-/// reads, where they cannot converge, the value they would have given.
-/// Measured: the expansion at most 51 ulps (at `y = 18`), the series and the
-/// fraction up to 14,000 (`a = 10⁸`, `x = a − 6√a`).
+/// the fraction there within their own rounding, up to an ulp a term (about
+/// `9√a` terms), so the expansion reads, where they cannot converge, the
+/// value they would have given. Measured: the expansion at most 51 ulps (at
+/// `y = 18`), the series and the fraction 1,034 (`a = x = 10⁸`, the series'
+/// own rounding over its 74,000 terms); its prefix once added about `|x −
+/// a|` ulps, 14,000 at `a = 10⁸`, `x = a − 6√a`.
 #[test]
 fn the_expansion_is_mpmaths_where_the_series_and_the_fraction_converge() {
     for (a, x, want) in MPMATH_MID_A {
@@ -428,7 +427,7 @@ fn the_expansion_is_mpmaths_where_the_series_and_the_fraction_converge() {
         let (t, old) = if x < a { (tp, p) } else { (tq, q) };
         assert!(ulps(t, want) <= 8.0 + 4.0 * y, "a {a} x {x}: {t} vs {want}");
         assert!(
-            ulps(old, want) <= 8.0 + 4.0 * y + 2.0 * (x - a).abs() + 9.0 * libm::sqrt(a),
+            ulps(old, want) <= 8.0 + 4.0 * y + 9.0 * libm::sqrt(a),
             "a {a} x {x}: {old} vs {want}"
         );
     }
@@ -443,4 +442,36 @@ fn the_expansion_is_nan_outside_its_domain() {
     // x = 2a: |η| = 0.62.
     assert!(super::gamma::temme_pq(1e10, 2e10).1.is_nan());
     assert!(!super::gamma::temme_pq(1e10, 1e10).1.is_nan());
+}
+
+/// `ln(xᵃ e⁻ˣ/Γ(a))`, `a ln x − x − ln Γ(a)` at 60 digits (mpmath), `(a, x,
+/// value)`. From `a = 20` it is `a (ln(1 + t) − t) + ½ ln a − ln √(2π) −
+/// S(a)`, `t = (x − a)/a`, and `ln(1 + t) − t` was `log1p(t) − t`, whose
+/// rounding of `|t|` ulps `a` turned into about `|x − a|` ulps of the
+/// logarithm: 1.3·10⁻¹¹ at `(10⁸, 10⁸ − 6·10⁴)`, 0.6 at `(10³⁰, 10³⁰ + 8·10¹⁵)`
+/// (an 86% error in `Q`).
+const MPMATH_LN_PREFIX: [(f64, f64, f64); 10] = [
+    (1e8, 99940000.0, -9.715801403617801),
+    (1e8, 100025000.0, 5.166922573634787),
+    (300000.0, 296713.664654969, -12.745712899829405),
+    (1e16, 1.00000003e16, 13.00174230074769),
+    (1e20, 1.0000000003e20, 17.606910861635654),
+    (1e30, 1.000000000000008e30, 1.4433003606005812),
+    (25.0, 31.3, 0.0057230405403689835),
+    (500.0, 450.0, -0.49205897955117195),
+    (170.5, 200.25, -0.6783248299907741),
+    (1000.0, 1100.0, -2.1549644227192997),
+];
+
+/// The prefix's logarithm to its own condition: `t`'s rounding, doubled by
+/// the square in `a (ln(1 + t) − t) ≈ −(x − a)²/(2a)`, and a few roundings
+/// of the sum.
+#[test]
+fn the_prefix_keeps_its_digits_near_x_equal_a() {
+    for (a, x, want) in MPMATH_LN_PREFIX {
+        let got = super::gamma::ln_prefix(a, x);
+        let y = (x - a) * (x - a) / a;
+        let tol = 8.0 * f64::EPSILON * (1.0 + 2.0 * want.abs() + y);
+        assert!((got - want).abs() <= tol, "a {a} x {x}: {got} vs {want}");
+    }
 }

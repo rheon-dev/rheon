@@ -201,6 +201,35 @@ class TestSpecialFunctionsAreScipys:
         want = sc.gammaincc(aa, xx)
         assert np.all(np.abs(got - want) <= 8.0 * np.spacing(want))
 
+    def test_incomplete_gamma_from_shape_170_is_mpmaths(self) -> None:
+        """From ``a = 170`` the prefix ``xᵃ e⁻ˣ/Γ(a)`` is read from its
+        logarithm, ``a (ln(1 + t) − t) + ...`` with ``t = (x − a)/a``, and
+        ``ln(1 + t) − t`` was ``log1p(t) − t``, whose rounding ``a`` turned
+        into about ``|x − a|`` ulps: ``P(936.37, 503.30)`` was 4e-14 off, and
+        ``Q(10⁸, 10⁸ + 6·10⁴)`` 14,000 ulps. Against 50-digit mpmath over
+        shapes from 170 to 1,000 and ``x`` from half to one and a half ``a``,
+        the smaller tail is within ``8 + 4y`` ulps (``y = a η²/2``, whose
+        rounding ``exp(−y)`` carries), where it is above the smallest normal."""
+        import mpmath as mp
+
+        a, x = np.meshgrid(np.geomspace(170.0, 1000.0, 7), np.linspace(0.5, 1.5, 11))
+        x = a * x
+        aa, _, xx, p = self._call("gamma_p", a, 0, x)
+        _, _, _, q = self._call("gamma_q", a, 0, x)
+        with mp.workdps(50):
+            ref = [
+                float(mp.gammainc(mp.mpf(s), 0, mp.mpf(v), regularized=True))
+                if v < s
+                else float(mp.gammainc(mp.mpf(s), mp.mpf(v), mp.inf, regularized=True))
+                for s, v in zip(aa, xx, strict=True)
+            ]
+        want = np.array(ref)
+        got = np.where(xx < aa, p, q)
+        y = aa * (xx / aa - 1.0 - np.log(xx / aa))
+        ok = want > 2.3e-308
+        gap = np.abs(got[ok] - want[ok]) / np.spacing(want[ok])
+        assert np.all(gap <= 8.0 + 4.0 * y[ok]), float(np.max(gap - 4.0 * y[ok]))
+
     def test_incomplete_beta_and_its_inverse(self) -> None:
         from scipy import special as sc
         from scipy import stats

@@ -210,14 +210,16 @@ pub fn ln_gamma_1p(a: f64) -> f64 {
 }
 
 /// `ln(xᵃ e⁻ˣ/Γ(a))` for `a > 0`, `x > 0`.
-fn ln_prefix(a: f64, x: f64) -> f64 {
+pub(super) fn ln_prefix(a: f64, x: f64) -> f64 {
     if a >= 20.0 {
-        // ln(x/a) − (x/a − 1): by `ln(1 + t)` near x = a, where the two
-        // terms cancel; by `ln(x/a)` away from it, where `ln(1 + t)` would
-        // amplify `t`'s rounding near t = −1.
+        // ln(x/a) − (x/a − 1): by [`log1pmx`] near x = a, where the two
+        // terms cancel (`log1p(t) − t` there carried `|t|` ulps of rounding,
+        // which `a` made about `|x − a|` ulps of the logarithm); by
+        // `ln(x/a)` away from it, where `ln(1 + t)` would amplify `t`'s
+        // rounding near t = −1.
         let t = (x - a) / a;
         let d = if t.abs() < 0.5 {
-            libm::log1p(t) - t
+            log1pmx(t)
         } else {
             let r = x / a;
             ln(r) - (r - 1.0)
@@ -337,25 +339,34 @@ const TEMME: [[f64; 16]; 4] = [
     ],
 ];
 
-/// `ln(1 + s) − s`, to full relative accuracy for `|s| < ½` (its series),
-/// where `ln(1 + s)` and `s` cancel.
-fn log1pmx(s: f64) -> f64 {
-    if s.abs() >= 0.5 {
-        return libm::log1p(s) - s;
+/// `ln(1 + t) − t`, to full relative accuracy for `|t| < ½`, where `ln(1 +
+/// t)` and `t` cancel: with `s = t/(2 + t)`, `ln(1 + t) = 2 atanh s`, so
+///
+/// ```text
+/// ln(1 + t) − t = −t²/(2 + t) + 2s (s²/3 + s⁴/5 + …)
+/// ```
+///
+/// two terms of one sign below `t = 0` and of a sum at most `t/6` of the
+/// first's size above it, the series in `s² <= 1/9` falling by a ninth a
+/// term. From `|t| = ½` it is `ln(1 + t) − t` as written, which loses at
+/// most two bits there.
+pub(super) fn log1pmx(t: f64) -> f64 {
+    if t.is_nan() || t.abs() >= 0.5 {
+        return libm::log1p(t) - t;
     }
-    // −s²/2 + s³/3 − s⁴/4 + …
-    let mut pow = -s * s;
-    let mut acc = 0.0;
-    let mut k = 2.0;
+    let s = t / (2.0 + t);
+    let s2 = s * s;
+    let (mut pow, mut k, mut acc) = (s2, 3.0, 0.0f64);
     loop {
         let d = pow / k;
         acc += d;
-        if d.abs() <= acc.abs() * EPS * 0.5 {
-            return acc;
+        if d <= acc * EPS * 0.5 {
+            break;
         }
-        pow *= -s;
-        k += 1.0;
+        pow *= s2;
+        k += 2.0;
     }
+    -t * t / (2.0 + t) + 2.0 * s * acc
 }
 
 /// `(P(a, x), Q(a, x))` by Temme's uniform expansion (the module docs),
@@ -470,7 +481,10 @@ pub(super) fn gamma_pq(a: f64, x: f64) -> (f64, f64) {
         let p = sum * pre;
         (p, 1.0 - p)
     } else {
-        let mut b = x + 1.0 - a;
+        // `x − a` is exact for `x` within twice `a` (Sterbenz); `x + 1`
+        // loses the 1 from `x = 2⁵³`, which moved `Q(10²⁰, 10²⁰ + 3·10¹⁰)`
+        // by 4·10⁻¹¹.
+        let mut b = (x - a) + 1.0;
         let mut c = 1.0 / TINY;
         let mut d = 1.0 / b;
         let mut h = d;
