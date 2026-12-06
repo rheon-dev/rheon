@@ -90,26 +90,35 @@ fn checked(spec: rheon_polars::Spec) -> Result<Spec, Error> {
 }
 
 /// `json` as `T`, the error naming the field: `invalid spec: <path>:
-/// <message>`.
+/// <message>`, with a parameter's new name where it was given under an old
+/// one. Text after the value, such as a second spec on a line of its own, is
+/// refused rather than dropped.
 fn parse<T: serde::de::DeserializeOwned>(json: &str) -> Result<T, Error> {
     let text = finite_words(json);
     let mut de = serde_json::Deserializer::from_str(&text);
-    serde_path_to_error::deserialize(&mut de).map_err(|e| {
+    let value = serde_path_to_error::deserialize(&mut de).map_err(|e| {
         let path = e.path().to_string();
-        let inner = e.into_inner().to_string();
+        let inner = rheon_polars::name_renamed(&e.into_inner().to_string());
         let message = match path.as_str() {
             "" | "." => format!("invalid spec: {inner}"),
             p => format!("invalid spec: {p}: {inner}"),
         };
         Error::new(ErrorKind::Spec, message)
-    })
+    })?;
+    de.end()
+        .map_err(|e| Error::new(ErrorKind::Spec, format!("invalid spec: {e}")))?;
+    Ok(value)
 }
 
 /// `json` with each bare `Infinity` and `-Infinity` outside a string written
 /// as the strings `"inf"` and `"-inf"`, which a spec reads as infinity.
 /// Python's `json.dumps` writes a float infinity as the bare word, which is
 /// not JSON; anywhere else the text is left as it is, so a column named
-/// `"Infinity"` stays that name. Borrowed when there is nothing to rewrite.
+/// `"Infinity"` stays that name. Only a whole word is rewritten: one
+/// between the bytes that can bound a JSON value (`[`, `,`, `:` or
+/// whitespace before it, `]`, `}`, `,` or whitespace after it), so a word
+/// run into another, such as `xInfinity`, is left for the reader to refuse.
+/// Borrowed when there is nothing to rewrite.
 pub(crate) fn finite_words(json: &str) -> Cow<'_, str> {
     if !json.contains("Infinity") {
         return Cow::Borrowed(json);
@@ -138,15 +147,23 @@ pub(crate) fn finite_words(json: &str) -> Cow<'_, str> {
             i += 1;
             continue;
         }
-        let rest = &json[i..];
-        let word = if rest.starts_with("-Infinity") {
+        // Bytes, not `&str`: `i` may sit inside a character of more than
+        // one byte, which a `&str` cannot be sliced at.
+        let rest = &bytes[i..];
+        let word = if rest.starts_with(b"-Infinity") {
             Some(("-Infinity", "\"-inf\""))
-        } else if rest.starts_with("Infinity") {
+        } else if rest.starts_with(b"Infinity") {
             Some(("Infinity", "\"inf\""))
         } else {
             None
         };
-        if let Some((word, with)) = word {
+        let before = |b: u8| matches!(b, b'[' | b',' | b':') || b.is_ascii_whitespace();
+        let after = |b: u8| matches!(b, b']' | b'}' | b',') || b.is_ascii_whitespace();
+        let whole = |word: &str| {
+            i.checked_sub(1).is_none_or(|p| before(bytes[p]))
+                && bytes.get(i + word.len()).is_none_or(|&b| after(b))
+        };
+        if let Some((word, with)) = word.filter(|(w, _)| whole(w)) {
             out.push_str(&json[start..i]);
             out.push_str(with);
             i += word.len();
@@ -161,7 +178,76 @@ pub(crate) fn finite_words(json: &str) -> Cow<'_, str> {
 
 #[cfg(test)]
 mod tests {
-    use super::finite_words;
+    use super::{Spec, finite_words};
+    use crate::ErrorKind;
+
+    const ONE: &str = r#"{"name": "m", "model": {"type": "ewridge"}, "targets": ["y"],
+        "features": ["x"], "half_life": Infinity}"#;
+
+    /// A character of more than one byte outside a string -- a byte-order
+    /// mark, a dash -- where the text also holds `Infinity`: the rewrite
+    /// steps over it, where it sliced the text inside it and panicked.
+    #[test]
+    fn a_wide_character_outside_a_string_does_not_stop_the_rewrite() {
+        assert_eq!(
+            finite_words("\u{feff}{\"h\": Infinity, \"n\": \"\u{e9}\"} \u{2014}"),
+            "\u{feff}{\"h\": \"inf\", \"n\": \"\u{e9}\"} \u{2014}"
+        );
+        let e = Spec::from_json(&format!("\u{2014}{ONE}")).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::Spec, "{e}");
+    }
+
+    /// Only a whole word is rewritten: one that runs into another token is
+    /// left for the reader to refuse, not read as infinity.
+    #[test]
+    fn infinity_is_rewritten_only_as_a_whole_word() {
+        for text in [
+            "[xInfinity]",
+            "[Infinityx]",
+            "[1Infinity]",
+            "[Infinity1]",
+            "[-Infinity_]",
+            "[NegInfinity]",
+            "[--Infinity]",
+        ] {
+            assert_eq!(finite_words(text), text);
+        }
+        assert_eq!(
+            finite_words("[Infinity,-Infinity\n,\tInfinity]"),
+            "[\"inf\",\"-inf\"\n,\t\"inf\"]"
+        );
+        assert_eq!(finite_words("{\"a\":Infinity}"), "{\"a\":\"inf\"}");
+        assert!(Spec::from_json(&ONE.replace("Infinity", "Infinityx")).is_err());
+        assert!(Spec::from_json(ONE).is_ok());
+    }
+
+    /// Text after the spec, or after the first of two specs given one per
+    /// line, is refused, where it was dropped without a word.
+    #[test]
+    fn text_after_the_spec_is_refused() {
+        let two = format!("{ONE}\n{}", ONE.replace("\"m\"", "\"n\""));
+        for text in [two.as_str(), &format!("{ONE} x"), &format!("[{ONE}] []")] {
+            let e = Spec::list_from_json(text).unwrap_err();
+            assert_eq!(e.kind(), ErrorKind::Spec, "{e}");
+            assert!(e.message().contains("trailing characters"), "{e}");
+        }
+        assert!(Spec::from_json(&format!("{ONE} x")).is_err());
+        assert_eq!(
+            Spec::list_from_json(&format!(" {ONE} \n")).unwrap().len(),
+            1
+        );
+    }
+
+    /// A parameter under a name it once had is refused naming the new one,
+    /// as the command line and the Python package say it.
+    #[test]
+    fn a_renamed_parameter_is_named() {
+        let e = Spec::from_json(&ONE.replace("half_life", "halflife")).unwrap_err();
+        assert!(
+            e.message().contains("halflife was renamed half_life"),
+            "{e}"
+        );
+    }
 
     #[test]
     fn a_bare_infinity_outside_a_string_becomes_the_word_a_spec_reads() {

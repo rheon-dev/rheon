@@ -174,10 +174,14 @@ impl Field {
         self.len() == 0
     }
 
-    /// Whether row `i` has a value.
+    /// Whether row `i` has a value: `false` past the last row.
     #[must_use]
     pub fn is_valid(&self, i: usize) -> bool {
-        self.valid.as_ref().is_none_or(|v| v[i])
+        i < self.len()
+            && self
+                .valid
+                .as_ref()
+                .is_none_or(|v| v.get(i).copied().unwrap_or(false))
     }
 
     /// The numbers of a `Float64` or `Float32` field, `NaN` where a row has
@@ -190,25 +194,29 @@ impl Field {
         }
     }
 
-    /// Row `i` of a number field, `None` where it has no value or the field
-    /// holds no numbers.
+    /// Row `i` of a number field, `None` where it has no value, past the
+    /// last row, or where the field holds no numbers.
     #[must_use]
     pub fn f64_at(&self, i: usize) -> Option<f64> {
         let v = self.as_f64()?;
-        self.is_valid(i).then(|| v[i])
+        if self.is_valid(i) {
+            v.get(i).copied()
+        } else {
+            None
+        }
     }
 
     /// Row `i` of an `Enum` or `String` field as its text, `None` where it
-    /// has no value or the field holds no text.
+    /// has no value, past the last row, or where the field holds no text.
     #[must_use]
     pub fn text_at(&self, i: usize) -> Option<&str> {
         if !self.is_valid(i) {
             return None;
         }
         match (&self.values, &self.dtype) {
-            (Values::Str(v), _) => Some(&v[i]),
+            (Values::Str(v), _) => v.get(i).map(String::as_str),
             (Values::Codes(c), DType::Enum { categories }) => {
-                categories.get(c[i] as usize).map(String::as_str)
+                categories.get(*c.get(i)? as usize).map(String::as_str)
             }
             _ => None,
         }
@@ -402,4 +410,60 @@ fn field(name: &str, a: &dyn Array) -> Result<Field, Error> {
         }
         _ => return Err(unknown(name, a)),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DType, Field, Values};
+
+    fn field(values: Values, dtype: DType, valid: Option<Vec<bool>>) -> Field {
+        Field {
+            name: "f".into(),
+            dtype,
+            values,
+            valid,
+        }
+    }
+
+    /// Past the last row there is no value: `is_valid` is `false` and the
+    /// accessors `None`, with a validity mask or without one, where
+    /// `is_valid` said `true` without one and every one of them panicked
+    /// with one.
+    #[test]
+    fn past_the_end_a_field_has_no_value() {
+        for valid in [None, Some(vec![true, false])] {
+            let num = field(Values::F64(vec![1.5, 2.5]), DType::Float64, valid.clone());
+            assert!(num.is_valid(0));
+            assert_eq!(num.f64_at(0), Some(1.5));
+            for i in [2, 3, usize::MAX] {
+                assert!(!num.is_valid(i), "{i}");
+                assert_eq!(num.f64_at(i), None, "{i}");
+            }
+            let text = field(
+                Values::Str(vec!["a".into(), "b".into()]),
+                DType::String,
+                valid.clone(),
+            );
+            assert_eq!(text.text_at(0), Some("a"));
+            assert_eq!(text.text_at(2), None);
+            let codes = field(
+                Values::Codes(vec![1, 0]),
+                DType::Enum {
+                    categories: vec!["x".into(), "y".into()],
+                },
+                valid,
+            );
+            assert_eq!(codes.text_at(0), Some("y"));
+            assert_eq!(codes.text_at(2), None);
+        }
+        // A mask shorter than the values (a field built by hand) is no row
+        // past its end either.
+        let short = field(
+            Values::F64(vec![1.0, 2.0]),
+            DType::Float64,
+            Some(vec![true]),
+        );
+        assert!(!short.is_valid(1));
+        assert_eq!(short.f64_at(1), None);
+    }
 }

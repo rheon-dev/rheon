@@ -276,6 +276,79 @@ fn under_drift_resets_the_ring_still_stops_the_run() {
     }
 }
 
+/// A broken bank refuses its readers and `drop_groups` as it refuses a
+/// chunk and a save: what they would read holds part of the refused chunk,
+/// whose output was never returned, and a change made by `drop_groups`
+/// could not be saved. Each says so first, whatever else is wrong with the
+/// call -- a spec of another model, a group never seen.
+#[test]
+fn a_broken_bank_refuses_its_readers_and_drop_groups() {
+    use rheon_polars::{AuditTable, GroupKey, VectorArRead, rheon_core::VectorArTable};
+    let df = frame(400, 80);
+    let s = spec(
+        r#"{"type": "ewridge", "window_size": 200.0, "snapshot_every": 1,
+            "window_budget": {"refuse": 0.004}}"#,
+        r#", "targets": ["y"], "emit_drift": true, "drift_threshold": 20.0,
+            "drift_action": "reset""#,
+    );
+    let mut bank = Bank::new(vec![s]).unwrap();
+    // Before it breaks, each reader answers.
+    bank.fit_predict(&df.slice(0, 2)).unwrap();
+    assert!(bank.coef(0, None).is_ok());
+    assert!(bank.fit_predict(&df.slice(2, 398)).is_err());
+    assert!(bank.is_broken());
+    let g0 = [GroupKey(Some("g0".into()))];
+    let read = VectorArRead {
+        steps: 1,
+        se: false,
+        caused: Vec::new(),
+        causing: None,
+        kind: None,
+    };
+    let refusals: Vec<(&str, Result<(), String>)> = vec![
+        ("gram", bank.gram(0, None).map(drop)),
+        ("marginal", bank.marginal(0, None).map(drop)),
+        ("dependence", bank.dependence(0, None).map(drop)),
+        ("smoothed_tail", bank.smoothed_tail(0, None).map(drop)),
+        (
+            "audit",
+            bank.audit(0, None, AuditTable::Columns, false).map(drop),
+        ),
+        (
+            "vector_ar",
+            bank.vector_ar(0, None, VectorArTable::Irf, &read).map(drop),
+        ),
+        ("coef", bank.coef(0, Some(&g0)).map(drop)),
+        ("last_row", bank.last_row(0, None).map(drop)),
+        ("summary", bank.summary(0, None).map(drop)),
+        ("summary_table", bank.summary_table(&[0], None).map(drop)),
+        ("describe", bank.describe(0, None).map(drop)),
+        ("groups_table", bank.groups_table(&[0]).map(drop)),
+        (
+            "peek_closed_groups",
+            bank.peek_closed_groups(None).map(drop),
+        ),
+        ("learned", bank.learned(true).map(drop)),
+    ];
+    for (who, r) in refusals {
+        let e = r.expect_err(who);
+        assert!(e.contains("window_budget"), "{who}: {e}");
+        assert!(e.contains("cannot go on"), "{who}: {e}");
+    }
+    for drop_it in [true, false] {
+        let e = bank.closed_groups(None, drop_it).unwrap_err();
+        assert!(e.contains("cannot go on"), "{e}");
+    }
+    let groups = bank.group_counts();
+    let e = bank
+        .drop_groups(&[GroupKey(Some("never seen".into()))], None)
+        .unwrap_err();
+    assert!(e.contains("cannot go on"), "{e}");
+    let e = bank.drop_groups(&g0, Some(0)).unwrap_err();
+    assert!(e.contains("cannot go on"), "{e}");
+    assert_eq!(bank.group_counts(), groups, "drop_groups dropped nothing");
+}
+
 /// The replay decides the window's edge on the rows' stamps, as the ring
 /// does (docs/PLAN.md task 175), under either edge (task 196). Rows 1 ms
 /// apart under a window of a second and a snapshot of 40 bytes every row.

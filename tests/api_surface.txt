@@ -2200,6 +2200,7 @@
   fit_predict_batches(self, batches: 'pl.LazyFrame | pl.DataFrame | Iterable[pl.DataFrame]', *, closed_groups: 'str | os.PathLike[str] | None' = None, chunk_size: 'int | None' = None) -> 'Iterator[pl.DataFrame]'
   gram(self, spec: 'str | int', group: 'str | Iterable[str | None] | None' = None, *, dtype: 'Any' = 'float64', layout: "Literal['full', 'packed']" = 'full') -> 'list[Gram]'
   groups(self, spec: 'str | int | None' = None) -> 'pl.DataFrame'
+  is_broken
   last_row(self, spec: 'str | int | None' = None, group: 'str | Iterable[str | None] | None' = None) -> 'pl.DataFrame'
   load(source: 'str | os.PathLike[str] | bytes | IO[bytes]', specs: 'Iterable[dict[str, Any]] | None' = None, *, threads: 'int | None' = None, max_total_bytes: 'float | None' = None) -> 'ModelBank'
   load_bytes(data: 'bytes', specs: 'Iterable[dict[str, Any]] | None' = None, *, threads: 'int | None' = None, max_total_bytes: 'float | None' = None) -> 'ModelBank'

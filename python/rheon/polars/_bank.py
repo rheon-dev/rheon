@@ -397,6 +397,23 @@ class ModelBank:
         """
         return self._native.threads
 
+    @property
+    def is_broken(self) -> bool:
+        """Whether the bank stopped part of the way through a chunk.
+
+        A chunk refused after the bank had learned some of its rows, or a
+        call stopped there by a panic, leaves streams that hold rows whose
+        output was never returned. Such a bank refuses every further call
+        that learns, scores, saves, reads its state or drops groups, each
+        with a ``ValueError`` that names the first refusal. Fix what it
+        names, then :meth:`load` the bank's last saved state, or build the
+        bank again and fit it from the start of its input.
+
+        Most refusals come before any row is learned and leave the bank as
+        it was, so this stays ``False`` for them.
+        """
+        return bool(self._native.is_broken)
+
     def __repr__(self) -> str:
         names = ", ".join(repr(s["name"]) for s in self._specs)
         n_groups = max(self._native.group_counts(), default=0)
@@ -1828,6 +1845,9 @@ class ModelBank:
         try:
             return self._coef_one(idx, group, name)
         except ValueError:
+            # A broken bank's refusal is not a spec without coefficients.
+            if self._native.is_broken:
+                raise
             return None
 
     def _coef_one(self, idx: int, group: list[str | None] | None, name: str) -> pl.DataFrame:

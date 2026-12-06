@@ -93,6 +93,7 @@ impl Bank {
         table: VectorArTable,
         read: &VectorArRead,
     ) -> Result<DataFrame, String> {
+        self.refuse_reading_if_broken()?;
         let keys = self.sorted_keys(spec, group)?;
         let (s, states) = (&self.specs[spec], &self.states[spec]);
         let ModelKind::VectorAr(v) = &s.model else {

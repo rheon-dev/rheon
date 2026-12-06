@@ -128,10 +128,30 @@ def test_a_broken_bank_names_itself_before_a_bad_column(tmp_path):
         [_spec(window_budget={"refuse": TINY}, emit_drift=True, drift_action="reset")]
     )
     bank.fit_predict(df.head(1))
+    assert bank.is_broken is False
     with pytest.raises(ValueError, match="window_budget"):
         bank.fit_predict(df.slice(1))
+    assert bank.is_broken is True
     with pytest.raises(ValueError, match="window_budget.*cannot go on"):
         bank.save_bytes()
+    # Its readers and ``drop_groups`` refuse it too: what they would read
+    # holds part of the refused chunk, and a change could not be saved.
+    readers = {
+        "coef": bank.coef,
+        "summary": bank.summary,
+        "describe": bank.describe,
+        "groups": bank.groups,
+        "last_row": bank.last_row,
+        "gram": lambda: bank.gram("m"),
+        "closed_groups": bank.closed_groups,
+        "drop_groups": lambda: bank.drop_groups(["g0"]),
+        "skip_learned": lambda: bank.skip_learned(df, clock_runs_on=True),
+        "check": bank.check,
+    }
+    for name, read in readers.items():
+        with pytest.raises(ValueError, match="window_budget.*cannot go on"):
+            read()
+            pytest.fail(f"{name} answered a broken bank")
     # Every way out of the bank refuses it the same way. `save` raised a bare
     # OSError, and `to_json` exported the state `save` refuses (review
     # 2026-10-05, YA2); the file a save would replace is left as it was.

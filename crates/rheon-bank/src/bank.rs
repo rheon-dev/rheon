@@ -138,8 +138,12 @@ impl Bank {
     /// # Errors
     ///
     /// [`ErrorKind::Io`]: the filesystem's, naming the path, the old file
-    /// left as it was; or a bank a refused batch left unable to go on.
+    /// left as it was. [`ErrorKind::Refused`]: a refused batch left the bank
+    /// unable to go on (see [`Self::fit_predict`]); the file is not touched.
     pub fn save(&self, path: &std::path::Path) -> Result<(), Error> {
+        self.inner
+            .refuse_if_broken()
+            .map_err(|e| Error::new(ErrorKind::Refused, e.to_string()))?;
         self.inner
             .save(path)
             .map_err(|e| Error::new(ErrorKind::Io, format!("{}: {e}", path.display())))
@@ -317,8 +321,10 @@ impl Bank {
     /// it.
     ///
     /// A broken bank refuses every further [`Self::fit`], [`Self::predict`],
-    /// [`Self::fit_predict`], and [`Self::save_bytes`] call until the caller
-    /// reloads a saved state or builds a new bank.
+    /// [`Self::fit_predict`], [`Self::save`], [`Self::save_bytes`] and
+    /// [`Self::drop_groups`] call until the caller reloads a saved state or
+    /// builds a new bank. A call stopped by a panic after the bank began to
+    /// learn its batch leaves it broken too.
     #[must_use]
     pub fn is_broken(&self) -> bool {
         self.inner.is_broken()
@@ -330,8 +336,13 @@ impl Bank {
     ///
     /// # Errors
     ///
-    /// [`ErrorKind::Argument`]: `spec` is not a spec's index.
+    /// [`ErrorKind::Refused`]: a refused batch left the bank unable to go
+    /// on (see [`Self::is_broken`]). [`ErrorKind::Argument`]: `spec` is not
+    /// a spec's index.
     pub fn drop_groups(&mut self, keys: &[GroupKey], spec: Option<usize>) -> Result<usize, Error> {
+        self.inner
+            .refuse_if_broken()
+            .map_err(|e| Error::new(ErrorKind::Refused, e.to_string()))?;
         let keys: Vec<rheon_polars::GroupKey> = keys.iter().map(GroupKey::inner).collect();
         self.inner
             .drop_groups(&keys, spec)

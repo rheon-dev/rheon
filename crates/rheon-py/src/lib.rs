@@ -46,7 +46,20 @@ pub(crate) fn from_json<T: serde::de::DeserializeOwned>(json: &str) -> Result<T,
 /// `invalid {what}: <path>: <message>`.
 fn parse_json<T: serde::de::DeserializeOwned>(json: &str, what: &str) -> Result<T, String> {
     let mut de = serde_json::Deserializer::from_str(json);
-    serde_path_to_error::deserialize(&mut de).map_err(|e| {
+    let value = parse_value(&mut de, json, what)?;
+    // Text after the value is refused, not dropped.
+    de.end()
+        .map_err(|e| format!("invalid {what}: {}", message_of(&e.to_string())))?;
+    Ok(value)
+}
+
+/// [`parse_json`]'s value, before the end of the text is checked.
+fn parse_value<T: serde::de::DeserializeOwned>(
+    de: &mut serde_json::Deserializer<serde_json::de::StrRead<'_>>,
+    json: &str,
+    what: &str,
+) -> Result<T, String> {
+    serde_path_to_error::deserialize(de).map_err(|e| {
         let mut path = e.path().to_string();
         // serde_json appends " at line L column C" to every message; the
         // path replaces it.
@@ -722,16 +735,36 @@ impl PyModelBank {
     /// the specs, so one blob reconstructs the whole bank. Production users
     /// reach for pickle without asking (multiprocessing, joblib, caching), and
     /// "cannot pickle" is a worse answer than reusing the serialization that
-    /// is already tested for exact resume. The `threads` count rides beside
-    /// the state, not in it, so a copy runs on the pool the original did.
+    /// is already tested for exact resume. The `threads` count and
+    /// `max_total_bytes` ride beside the state, not in it, so a copy runs on
+    /// the pool the original did, under the same bound.
     #[allow(clippy::type_complexity)]
     fn __reduce__<'py>(
         slf: &Bound<'py, Self>,
-    ) -> PyResult<(Bound<'py, PyAny>, (Vec<u8>, Option<String>, Option<usize>))> {
+    ) -> PyResult<(
+        Bound<'py, PyAny>,
+        (Vec<u8>, Option<String>, Option<usize>, Option<f64>),
+    )> {
         let this = slf.try_borrow().map_err(|_| busy("pickle"))?;
         let bytes = this.inner.save_bytes().map_err(PyValueError::new_err)?;
         let loader = slf.py().get_type::<PyModelBank>().getattr("load_bytes")?;
-        Ok((loader, (bytes, None, this.inner.threads().asked())))
+        Ok((
+            loader,
+            (
+                bytes,
+                None,
+                this.inner.threads().asked(),
+                this.inner.max_total_bytes(),
+            ),
+        ))
+    }
+
+    /// Whether a chunk was refused, or its call stopped, after the bank had
+    /// learned part of it (`Bank::is_broken`).
+    #[getter]
+    fn is_broken(slf: &Bound<'_, Self>) -> PyResult<bool> {
+        let this = slf.try_borrow().map_err(|_| busy("is_broken"))?;
+        Ok(this.inner.is_broken())
     }
 
     /// The readiness notices raised since the last call
@@ -775,6 +808,9 @@ impl PyModelBank {
     #[allow(clippy::type_complexity)]
     fn solve_attempts(slf: &Bound<'_, Self>) -> PyResult<Vec<Vec<(Option<String>, Option<u64>)>>> {
         let this = slf.try_borrow().map_err(|_| busy("solve_attempts"))?;
+        this.inner
+            .refuse_reading_if_broken()
+            .map_err(PyValueError::new_err)?;
         Ok(this
             .inner
             .solve_attempts()
@@ -787,6 +823,9 @@ impl PyModelBank {
     #[allow(clippy::type_complexity)]
     fn solve_failures(slf: &Bound<'_, Self>) -> PyResult<Vec<Vec<(Option<String>, u64)>>> {
         let this = slf.try_borrow().map_err(|_| busy("solve_failures"))?;
+        this.inner
+            .refuse_reading_if_broken()
+            .map_err(PyValueError::new_err)?;
         Ok(this
             .inner
             .solve_failures()
@@ -1081,6 +1120,9 @@ impl PyModelBank {
         slf: &Bound<'_, Self>,
     ) -> PyResult<Vec<Vec<(Option<String>, Option<f64>, Option<i64>, Option<i64>)>>> {
         let this = slf.try_borrow().map_err(|_| busy("last_clocks"))?;
+        this.inner
+            .refuse_reading_if_broken()
+            .map_err(PyValueError::new_err)?;
         Ok(this
             .inner
             .last_clocks()
@@ -1104,6 +1146,9 @@ impl PyModelBank {
     #[allow(clippy::type_complexity)]
     fn group_marks(slf: &Bound<'_, Self>) -> PyResult<Vec<Option<(Option<String>, bool)>>> {
         let this = slf.try_borrow().map_err(|_| busy("group_marks"))?;
+        this.inner
+            .refuse_reading_if_broken()
+            .map_err(PyValueError::new_err)?;
         Ok(this
             .inner
             .group_marks()
@@ -1219,11 +1264,14 @@ impl PyRefreshTime {
         })
     }
 
-    /// The state, written to `path` whole or not at all ([`save_err`]).
+    /// The state, written to `path` whole or not at all ([`save_err`]),
+    /// without the GIL: the write syncs the file to disk, and other Python
+    /// threads run meanwhile.
     fn save(slf: &Bound<'_, Self>, path: &str) -> PyResult<()> {
         let this = slf.try_borrow().map_err(|_| refresh_busy("save"))?;
-        this.inner
-            .save(std::path::Path::new(path))
+        let inner = &this.inner;
+        slf.py()
+            .detach(|| inner.save(std::path::Path::new(path)))
             .map_err(|e| save_err(path, e))
     }
 
@@ -1582,8 +1630,10 @@ impl PyWindows {
         input_ended: bool,
     ) -> PyResult<()> {
         let this = slf.try_borrow().map_err(|_| windows_busy("save"))?;
-        this.inner
-            .save_with(std::path::Path::new(path), skip_on_resume, input_ended)
+        // Without the GIL, as every save: the write syncs the file to disk.
+        let inner = &this.inner;
+        slf.py()
+            .detach(|| inner.save_with(std::path::Path::new(path), skip_on_resume, input_ended))
             .map_err(|e| save_err(path, e))
     }
 
@@ -2291,11 +2341,14 @@ impl PyBars {
         Ok(Self { inner })
     }
 
-    /// The state, written to `path` whole or not at all ([`save_err`]).
+    /// The state, written to `path` whole or not at all ([`save_err`]),
+    /// without the GIL: the write syncs the file to disk, and other Python
+    /// threads run meanwhile.
     fn save(slf: &Bound<'_, Self>, path: &str) -> PyResult<()> {
         let this = slf.try_borrow().map_err(|_| bars_busy())?;
-        this.inner
-            .save(std::path::Path::new(path))
+        let inner = &this.inner;
+        slf.py()
+            .detach(|| inner.save(std::path::Path::new(path)))
             .map_err(|e| save_err(path, e))
     }
 
