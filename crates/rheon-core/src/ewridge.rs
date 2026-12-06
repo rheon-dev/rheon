@@ -4754,15 +4754,40 @@ impl OnlineModel for EwRidge {
             diag_g_inv.resize(n_slots * k, f64::NAN);
         }
         let lam = self.cfg.decay.factor(d_clock);
-        if self.beta.is_none()
-            || self.ready.system_of.len() != n_slots
-            || self.n_eff() < self.cfg.min_weight
-            || !(lam > 0.0 && lam.is_finite())
-        {
+        if self.n_eff() < self.cfg.min_weight || !(lam > 0.0 && lam.is_finite()) {
             return true;
         }
         let mut wj = Vec::new();
         self.target_n_eff_into(&mut wj);
+        let write = |read: prior::PriorRead,
+                     slot: usize,
+                     h_unit: &mut Vec<f64>,
+                     g_inv_x: &mut Vec<f64>,
+                     diag_g_inv: &mut Vec<f64>| {
+            h_unit[slot] = read.h;
+            if let Some((gx, dg)) = read.vecs {
+                g_inv_x[slot * k..(slot + 1) * k].copy_from_slice(&gx);
+                diag_g_inv[slot * k..(slot + 1) * k].copy_from_slice(&dg);
+            }
+        };
+        // A target with no weight predicts from the prior alone, which is
+        // then the whole of the fit the row enters.
+        if let Some(tau) = self.cfg.prior_weight
+            && self.cold_start_identified()
+        {
+            for j in 0..m {
+                if wj.get(j).is_some_and(|&w| w <= 0.0) && self.cold_prior_for(None, j).is_some() {
+                    for c in 0..nc {
+                        if let Some(read) = self.prior_cold_read(x, tau, need_vec) {
+                            write(read, j * nc + c, h_unit, g_inv_x, diag_g_inv);
+                        }
+                    }
+                }
+            }
+        }
+        if self.beta.is_none() || self.ready.system_of.len() != n_slots {
+            return true;
+        }
         let (_, means) = self.error_sizes();
         let mut v = Vec::new();
         for j in 0..m {
@@ -4772,6 +4797,7 @@ impl OnlineModel for EwRidge {
                 continue;
             }
             let own = means.as_ref().map(|mj| &mj[j]);
+            let tau = self.solved_prior_weight(j);
             for c in 0..nc {
                 let slot = j * nc + c;
                 if self.slot_ill(slot) {
@@ -4780,6 +4806,14 @@ impl OnlineModel for EwRidge {
                 let Some((sys, factor, proj)) = self.kept_system(slot) else {
                     continue;
                 };
+                // Under a prior the row's step decays the data and not the
+                // prior: the kept system, both together, is read anew.
+                if let Some(tau) = tau {
+                    if let Some(read) = self.prior_gram_read(sys, x, own, w_dec, tau, need_vec) {
+                        write(read, slot, h_unit, g_inv_x, diag_g_inv);
+                    }
+                    continue;
+                }
                 let kk = sys.z.len();
                 // The row's coordinates and the intercept's term, as every
                 // reader of a row's influence forms them; under an equality
@@ -4813,7 +4847,7 @@ impl OnlineModel for EwRidge {
                 }
                 if let Some(factor) = factor {
                     let inv = match proj {
-                        Some(p) => p.projected_inverse_diagonal_spd(factor),
+                        Some(p) => p.projected_inverse_diagonal_spd_fixed(factor),
                         None => sys
                             .inv_diag
                             .0
@@ -5338,6 +5372,9 @@ mod bounded_tests;
 
 #[cfg(test)]
 mod tests_584;
+
+#[cfg(test)]
+mod prior_leverage_tests;
 
 #[cfg(test)]
 mod solve_scratch_tests;

@@ -32,6 +32,35 @@ functions or window operators, outside the `Moves:` grammar.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Cook's distance and DFBETAS read the fit the row enters under `rls`
+  constraints and an `ewridge` prior** (PLAN 637; review 2026-12-05,
+  THY-11). `rls(constraints=...)` read the row's leverage against the
+  unconstrained factor, so a row leaning on a fixed direction read as
+  influential: 42.7 times the reduced model's Cook's distance on a slope
+  fixed at 0, and a DFBETAS on that slope. It now reads the projected
+  system, as its error inflation and coefficient variance do; the reduced
+  model and statsmodels' `OLSInfluence` on it agree to 1e-8, and a
+  coefficient the constraints fix has no DFBETAS (it does not move; its
+  standard error is 0; `rls` read 0.015 there, a ratio of two roundings),
+  and `ewridge`'s is read the same way. Under `prior_weight`, `ewridge` divided its kept system,
+  prior included, by the step's decay, as if the prior decayed with the
+  data: after a gap of ten half-lives a prior of 10 read as one of 10 240
+  and the first row's Cook's distance was 27.3 (0.073 now); on ordinary rows
+  it was off by the prior's share of one step's decay. The system is
+  formed at the decayed data and the undecayed prior, checked against the
+  system written out (an LU inverse) in each of the prior's forms. A target
+  with no weight yet reads its leverage against the prior alone, `z'z/τ`,
+  where it was absent: the row's error inflation already read it. The
+  prior's read refactorizes the system on each row where it is asked for:
+  about 2 µs a row at 30 features on arm64, under `emit_cooks_distance`
+  or `emit_dfbetas` with a prior only. Moves: `rls.cooks_distance_*` and
+  `rls.dfbetas` under `constraints`; `ewridge.cooks_distance_*` and
+  `ewridge.dfbetas` under `prior_weight` (every row with a decay step, and
+  rows of a target with no weight), and `ewridge.dfbetas` of a coefficient
+  an equality constraint fixes where rounding left it a value.
+
 ## [2.1.0] — 2026-12-02
 
 ### Changed

@@ -1293,3 +1293,222 @@ fn fallback(prev: Option<&[f64]>, dst: &mut [f64]) {
         dst.fill(f64::NAN);
     }
 }
+
+/// One slot's row read against the decayed sum-scale system under a prior,
+/// in the caller's coefficient layout: the row's leverage, and with the
+/// vectors `G⁻¹ x` and `diag(G⁻¹)`.
+pub(super) struct PriorRead {
+    pub(super) h: f64,
+    pub(super) vecs: Option<(Vec<f64>, Vec<f64>)>,
+}
+
+impl EwRidge {
+    /// The prior's weight where target `j`'s fit was solved with one: the
+    /// solve reads the persisted prior ([`EwRidge::set_dynamic_prior_flat`]
+    /// commits the row's before its solve), and a target with no finite
+    /// prior is solved plainly.
+    pub(super) fn solved_prior_weight(&self, j: usize) -> Option<f64> {
+        let tau = self.cfg.prior_weight?;
+        let priors = self.dynamic_prior.as_deref().map(Vec::as_slice);
+        valid_prior_of(priors, j, self.cfg.k_total()).map(|_| tau)
+    }
+
+    /// The row read against the system the next fit is solved from: the
+    /// data decayed to `w_dec = λ W`, the prior's `τ` not. A kept system is
+    /// `A = W_s·(data) + τ P (+ α_s m mᵀ)` on the sum scale, `W_s` the
+    /// solve's weight (`sys.scale`) and `P` the identity over the pooled
+    /// columns, so with `r = w_dec / W_s`
+    ///
+    /// ```text
+    /// G = r A + (1 − r) τ P + (α_d − r α_s) m mᵀ
+    /// ```
+    ///
+    /// where the last term, `α = W τ / (W + τ)` at either weight, is the
+    /// intercept's Schur complement under a pooled intercept on raw
+    /// features (the module docs), whose centre `W/(W + τ) m` and intercept
+    /// term `1/(W + τ)` move with the weight too. Without a prior this is
+    /// `λ A`, the plain path's. `O(k³)`: the system is factorized afresh.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn prior_gram_read(
+        &self,
+        sys: &super::System,
+        x: &[f64],
+        own: Option<&Vec<f64>>,
+        w_dec: f64,
+        tau: f64,
+        need_vec: bool,
+    ) -> Option<PriorRead> {
+        let w_s = sys.scale;
+        if !(w_s > 0.0 && w_s.is_finite() && w_dec > 0.0 && w_dec.is_finite()) {
+            return None;
+        }
+        let kk = sys.z.len();
+        let k = self.cfg.k_total();
+        let r = w_dec / w_s;
+        // The pooled intercept's centre and Schur term on raw features.
+        let shifted = sys.centred && sys.intercept_weight.is_some() && !self.cfg.standardize;
+        let raw_mean: Vec<f64> = if shifted {
+            let iw = sys.intercept_weight.unwrap_or(1.0);
+            if iw.is_nan() || iw <= 0.0 {
+                return None;
+            }
+            sys.mean.iter().map(|&m| m / iw).collect()
+        } else {
+            Vec::new()
+        };
+        let share_d = w_dec / (w_dec + tau);
+        let int_d = if !sys.centred {
+            0.0
+        } else if sys.intercept_weight.is_some() {
+            1.0 / (w_dec + tau)
+        } else {
+            1.0 / w_dec
+        };
+        let unpooled_intercept =
+            self.cfg.ridge_scale && self.cfg.fit_intercept && !self.cfg.prior_include_intercept;
+        let mut g = sys.a.to_full();
+        for v in &mut g {
+            *v *= r;
+        }
+        for (i, &zi) in sys.z.iter().enumerate() {
+            if !(unpooled_intercept && zi == 0) {
+                g[i * kk + i] += (1.0 - r) * tau;
+            }
+        }
+        if shifted {
+            let alpha_s = w_s * tau / (w_s + tau);
+            let alpha_d = w_dec * tau / (w_dec + tau);
+            let c = alpha_d - r * alpha_s;
+            for i in 0..kk {
+                for l in 0..kk {
+                    g[i * kk + l] += c * raw_mean[i] * raw_mean[l];
+                }
+            }
+        }
+        // The row's coordinates and the intercept's centre in the system's.
+        let mut v = Vec::new();
+        let mut u = Vec::new();
+        if shifted {
+            v.extend(
+                sys.z
+                    .iter()
+                    .zip(&raw_mean)
+                    .map(|(&zi, &m)| self.z_at(x, zi) - share_d * m),
+            );
+            u.extend(raw_mean.iter().map(|&m| share_d * m));
+        } else {
+            self.row_coords(sys, x, own, &mut v);
+            if sys.centred {
+                u = self.centre_coords(sys, own);
+            }
+        }
+        let (factor, proj) = if kk == 0 {
+            (None, None)
+        } else {
+            let f = SpdFactor::of(&g, kk)?;
+            let proj = match &self.cfg.constraints {
+                Some(lc) => {
+                    let off = usize::from(self.cfg.fit_intercept);
+                    let c_mat = crate::lincon::system_constraint_matrix(lc, &sys.z, &sys.s, off)?;
+                    Some(ConstraintProj::from_spd_factor(
+                        &f,
+                        c_mat,
+                        lc.rhs.clone(),
+                        kk,
+                        lc.n_constraints(),
+                    )?)
+                }
+                None => None,
+            };
+            (Some(f), proj)
+        };
+        let solve = |f: &SpdFactor, b: &[f64]| match &proj {
+            Some(p) => p.projected_solve_spd(f, b),
+            None => f.solve(b, kk, 1),
+        };
+        let qv = factor.as_ref().map(|f| solve(f, &v));
+        let dot = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(p, q)| p * q).sum::<f64>();
+        let h = qv.as_ref().map_or(0.0, |qv| dot(&v, qv)) + int_d;
+        if !need_vec {
+            return Some(PriorRead { h, vecs: None });
+        }
+        let mut gx = vec![f64::NAN; k];
+        let mut dg = vec![f64::NAN; k];
+        if let (Some(f), Some(qv)) = (&factor, &qv) {
+            let inv = match &proj {
+                Some(p) => p.projected_inverse_diagonal_spd_fixed(f),
+                None => f.inverse_diagonal(kk),
+            };
+            for (i, &zi) in sys.z.iter().enumerate() {
+                gx[zi] = qv[i] / sys.s[i];
+                dg[zi] = inv[i] / (sys.s[i] * sys.s[i]);
+            }
+        }
+        if sys.centred {
+            let qu = factor.as_ref().map(|f| solve(f, &u));
+            gx[0] = int_d - qv.as_ref().map_or(0.0, |qv| dot(&u, qv));
+            dg[0] = int_d + qu.as_ref().map_or(0.0, |qu| dot(&u, qu));
+        }
+        Some(PriorRead {
+            h,
+            vecs: Some((gx, dg)),
+        })
+    }
+
+    /// The row read against the prior alone, at a target weight of 0: `G =
+    /// τ P` in the prior's coordinates, the row `[1, x]` on raw features
+    /// and its level alone standardized, where the target has no scale yet
+    /// -- the row's error inflation's `sqrt(1 + z'z/τ)` at the same row.
+    /// Under `constraints` the form is the projected one, as the cold
+    /// start's coefficients are projected.
+    pub(super) fn prior_cold_read(&self, x: &[f64], tau: f64, need_vec: bool) -> Option<PriorRead> {
+        if !x.iter().all(|v| v.is_finite()) {
+            return None;
+        }
+        let k = self.cfg.k_total();
+        let off = usize::from(self.cfg.fit_intercept);
+        if self.cfg.standardize {
+            // The level alone: the slopes' prior is on a scale the target
+            // has not shown.
+            let h = if off == 1 { 1.0 / tau } else { 0.0 };
+            let vecs = need_vec.then(|| {
+                let mut gx = vec![f64::NAN; k];
+                let mut dg = vec![f64::NAN; k];
+                if off == 1 {
+                    gx[0] = 1.0 / tau;
+                    dg[0] = 1.0 / tau;
+                }
+                (gx, dg)
+            });
+            return Some(PriorRead { h, vecs });
+        }
+        let mut z = Vec::with_capacity(k);
+        if off == 1 {
+            z.push(1.0);
+        }
+        z.extend_from_slice(x);
+        let Some(lc) = &self.cfg.constraints else {
+            // As the row's error inflation forms it, to the bit.
+            let h = (1.0 + x.iter().map(|v| v * v).sum::<f64>()) / tau;
+            let h = if off == 1 {
+                h
+            } else {
+                x.iter().map(|v| v * v).sum::<f64>() / tau
+            };
+            let vecs = need_vec.then(|| (z.iter().map(|v| v / tau).collect(), vec![1.0 / tau; k]));
+            return Some(PriorRead { h, vecs });
+        };
+        let mut g = vec![0.0; k * k];
+        for i in 0..k {
+            g[i * k + i] = tau;
+        }
+        let f = SpdFactor::of(&g, k)?;
+        let cols: Vec<usize> = (0..k).collect();
+        let c_mat = crate::lincon::system_constraint_matrix(lc, &cols, &vec![1.0; k], off)?;
+        let p = ConstraintProj::from_spd_factor(&f, c_mat, lc.rhs.clone(), k, lc.n_constraints())?;
+        let qv = p.projected_solve_spd(&f, &z);
+        let h = z.iter().zip(&qv).map(|(a, b)| a * b).sum::<f64>();
+        let vecs = need_vec.then(|| (qv, p.projected_inverse_diagonal_spd_fixed(&f)));
+        Some(PriorRead { h, vecs })
+    }
+}

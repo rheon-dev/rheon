@@ -236,6 +236,49 @@ def test_cooks_distance_and_dfbetas_match_statsmodels_ols_and_wls(standardize):
     assert np.all(np.sign(got_w) == np.sign(infl_w.dfbetas[t]))
 
 
+def test_cooks_distance_and_dfbetas_under_rls_constraints_are_the_reduced_models():
+    """Under ``constraints`` the row moves the constrained fit, so Cook's
+    distance and DFBETAS are the reduced model's -- the free coefficients'
+    own regression, exact for a slope fixed at 0 -- and ``statsmodels``'
+    ``OLSInfluence`` on that model computes them. The fixed slope has no
+    DFBETAS: it does not move and its standard error is 0."""
+    rng = np.random.default_rng(0)
+    n = 200
+    x0 = rng.normal(size=n)
+    x1 = rng.normal(size=n)
+    y = 1.0 + 0.7 * x1 + 0.5 * rng.normal(size=n)
+    x0[-1] = 8.0
+    df = pl.DataFrame({"x0": x0, "x1": x1, "y": y})
+    kw = dict(
+        targets=["y"],
+        half_life=float("inf"),
+        delta=1e-12,
+        max_error_inflation=float("inf"),
+        emit_cooks_distance=True,
+        emit_dfbetas=True,
+        influence_half_life=float("inf"),
+    )
+    # The reduced model predicts from its second row, a row per free
+    # coefficient; the constrained one is given the same floor, so both
+    # spreads hold the same recursive residuals.
+    con = rp.spec.rls(
+        "c", features=["x0", "x1"], constraints=([[1.0, 0.0]], [0.0]), min_weight=2.0, **kw
+    )
+    out = rp.unnest(rp.ModelBank([con]).fit_predict(df), [con])
+    X = np.column_stack([np.ones(n), x1])
+    for t in (40, 120, n - 1):
+        infl = OLSInfluence(sm.OLS(y[: t + 1], X[: t + 1]).fit())
+        want_c = float(infl.cooks_distance[0][t])
+        assert np.isclose(out["cooks_distance_y"][t], want_c, rtol=1e-8), (
+            t,
+            out["cooks_distance_y"][t],
+            want_c,
+        )
+        got = np.array([out["dfbetas_y_intercept"][t], out["dfbetas_y_x1"][t]])
+        assert np.allclose(got, infl.dfbetas[t], rtol=1e-8), (t, got, infl.dfbetas[t])
+        assert out["dfbetas_y_x0"][t] is None, (t, out["dfbetas_y_x0"][t])
+
+
 def test_520_caps_refusals_and_chunk_invariance():
     """Refusal caps (White k > 21 full / k > 253 squares-only, ARCH lags=0,
     unpaired knobs, unsupported models) and chunk/zero-weight invariance."""
