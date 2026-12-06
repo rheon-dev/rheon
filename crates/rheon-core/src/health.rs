@@ -94,11 +94,18 @@ impl FeatureHealth {
     /// `lam`. A row with a feature that is not finite only ages; a weight of
     /// 0 only ages (CLAUDE.md hard rule 9).
     pub fn update(&mut self, x: &[f64], lam: f64, w: f64) {
+        self.update_aged(x, lam, (w, w));
+    }
+
+    /// [`Self::update`] of a row that is older than the newest learned, at
+    /// `(w, w_slow)`: its weight discounted by its age at the fast memory's
+    /// decay and at the slow one's. [`Self::update`] is `(w, w)`.
+    pub fn update_aged(&mut self, x: &[f64], lam: f64, (w, w_slow): (f64, f64)) {
         let slow = self.slow_of.of(lam);
-        let w = if x.iter().all(|v| v.is_finite()) {
-            w
+        let (w, w_slow) = if x.iter().all(|v| v.is_finite()) {
+            (w, w_slow)
         } else {
-            0.0
+            (0.0, 0.0)
         };
         // A row that teaches is read as it is; one that does not is read as
         // zeros, so `0 · NaN` never meets a feature that is not finite.
@@ -111,7 +118,7 @@ impl FeatureHealth {
             zeros
         };
         self.fast.update(x, lam, w);
-        self.slow.update(x, slow, w);
+        self.slow.update(x, slow, w_slow);
     }
 
     /// Feature `i`'s `(spread_ratio, mean_shift)`: `None` while the slow
@@ -222,6 +229,58 @@ mod tests {
         let want = (mf - ms) / vs.sqrt();
         let (_, shift) = f.read(0).unwrap();
         assert!((shift - want).abs() < 1e-6, "{shift} vs {want}");
+    }
+
+    /// A row older than the newest learned (a late label's) weighs `w λ^a`
+    /// in the fast moments and `w λ_s^a` in the slow ones, each memory's own
+    /// decay over the row's age `a` (review 2026-12-05, THY-07 (2)): the
+    /// ratio and the shift by their definitions, two-pass moments of every
+    /// row at each memory's present weight. `update` is the age of 0.
+    #[test]
+    fn an_aged_row_weighs_at_each_memory_s_own_decay() {
+        let lam = 0.9_f64;
+        let slow = crate::breaks::slow_factor(lam);
+        let mut f = FeatureHealth::new(1);
+        let mut st = 7u64;
+        let mut rows: Vec<(f64, f64, f64)> = Vec::new(); // (x, fast weight, slow weight)
+        for i in 0..200 {
+            let x = 2.0 + lcg(&mut st);
+            // Every third row is a late one, three clock units old.
+            let age = if i % 3 == 1 { 3 } else { 0 };
+            let (wf, ws) = (lam.powi(age), slow.powi(age));
+            if age == 0 {
+                f.update(&[x], lam, 1.0);
+            } else {
+                f.update_aged(&[x], lam, (wf, ws));
+            }
+            rows.iter_mut().for_each(|r| {
+                r.1 *= lam;
+                r.2 *= slow;
+            });
+            rows.push((x, wf, ws));
+        }
+        let moments = |pick: fn(&(f64, f64, f64)) -> f64| {
+            let sw: f64 = rows.iter().map(pick).sum();
+            let m = rows.iter().map(|r| pick(r) * r.0).sum::<f64>() / sw;
+            let v = rows
+                .iter()
+                .map(|r| pick(r) * (r.0 - m).powi(2))
+                .sum::<f64>()
+                / sw;
+            (m, v)
+        };
+        let ((mf, vf), (ms, vs)) = (moments(|r| r.1), moments(|r| r.2));
+        let (ratio, shift) = f.read(0).unwrap();
+        assert!((ratio - (vf / vs).sqrt()).abs() < 1e-12, "{ratio}");
+        assert!((shift - (mf - ms) / vs.sqrt()).abs() < 1e-12, "{shift}");
+        // At one weight for both it is `update`, to the bit.
+        let (mut a, mut b) = (FeatureHealth::new(1), FeatureHealth::new(1));
+        for i in 0..20 {
+            let x = [f64::from(i).sin()];
+            a.update(&x, lam, 0.7);
+            b.update_aged(&x, lam, (0.7, 0.7));
+        }
+        assert_eq!(a, b);
     }
 
     /// A feature with no spread has no ratio and no shift to read, and a

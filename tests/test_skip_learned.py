@@ -505,3 +505,97 @@ def test_a_clock_that_is_not_a_finite_number_is_kept_for_the_bank_to_refuse():
     kept = bank.skip_learned(probe)["t"].to_list()
     assert kept[0] == float("-inf") and kept[1] == float("inf") and np.isnan(kept[2])
     assert len(kept) == 3
+
+
+# --- a frame coarser than the bank's clock (review 2026-12-05, IMP-23) --------
+
+_PER = {"us": 1_000, "ms": 1_000_000, "date": 86_400 * 10**9}
+
+
+def _ns_bank(last_ns: int) -> rp.ModelBank:
+    """Two specs on a nanosecond clock whose last value is `last_ns`: one
+    ungrouped, which has learned up to it, and one grouped by `k`, which
+    has seen only group "a"."""
+    t = pl.Series("t", [last_ns - 3 * 10**9, last_ns - 10**9, last_ns]).cast(pl.Datetime("ns"))
+    df = pl.DataFrame({"t": t, "x0": [0.0, 1.0, 2.0], "y": [0.0, 2.0, 4.0], "k": ["a"] * 3})
+    bank = rp.ModelBank(
+        [
+            spec("whole", half_life="1d", gap_cap="10d"),
+            spec("grouped", group="k", half_life="1d", gap_cap="10d"),
+        ]
+    )
+    bank.fit_predict(df)
+    return bank
+
+
+def _coarse(unit: str, values: list[int]) -> pl.DataFrame:
+    """Rows of group "new" at `values` in the frame's own unit."""
+    t = pl.Series("t", values)
+    t = t.cast(pl.Date) if unit == "date" else t.cast(pl.Datetime(unit))
+    n = len(values)
+    return pl.DataFrame({"t": t, "x0": [1.0] * n, "y": [2.0] * n, "k": ["new"] * n})
+
+
+@pytest.mark.parametrize("unit", list(_PER))
+@pytest.mark.parametrize("on_a_step", [False, True])
+def test_a_coarser_frame_s_row_below_the_last_clock_is_before_it(unit, on_a_step):
+    """A frame in microseconds, milliseconds or days against a bank whose
+    clock is in nanoseconds, on both sides of `last % per`. Off a step of the
+    frame's unit the last clock has no value of the frame at it: the frame's
+    row a step below is before it and dropped, the one a step above kept.
+    That row below was read at `last // per` as tied with the last clock, so
+    the grouped spec, which has not seen its group, kept it, and
+    `fit_predict` then refused it for stepping back by the remainder. On a
+    step the value at it is tied: learned by the ungrouped spec, but not by
+    the grouped one, which has not seen its group, so kept, and the bank
+    takes it, a step of 0."""
+    per = _PER[unit]
+    base = 19_700 * 86_400 * 10**9  # a whole day, so a whole step of every unit
+    last_ns = base if on_a_step else base + per // 2 + 7
+    bank = _ns_bank(last_ns)
+    floor = last_ns // per
+    frame = _coarse(unit, [floor - 1, floor, floor + 1])
+    kept = bank.skip_learned(frame)
+    want = frame["t"].to_list()[1:] if on_a_step else frame["t"].to_list()[2:]
+    assert kept["t"].to_list() == want, (unit, on_a_step)
+    # What is kept the bank takes: nothing steps back.
+    assert bank.fit_predict(kept).height == len(want)
+
+
+def test_the_command_line_keeps_what_the_method_keeps_from_a_coarser_frame(rheon_cli, tmp_path):
+    """The command line compares in exact nanoseconds, and the method now
+    reads a coarser frame the same way: a microsecond row 900 ns before the
+    last clock is dropped by both, where the method kept it."""
+    from conftest import run_online
+
+    last_ns = 19_700 * 86_400 * 10**9 + 4_001_900
+    t = pl.Series("t", [last_ns - 2 * 10**9, last_ns - 10**9, last_ns]).cast(pl.Datetime("ns"))
+    first = pl.DataFrame({"t": t, "x0": [0.0, 1.0, 2.0], "y": [0.0, 2.0, 4.0], "k": ["a"] * 3})
+    specs = [
+        spec("whole", half_life="1d", gap_cap="10d"),
+        spec("grouped", group="k", half_life="1d", gap_cap="10d"),
+    ]
+    first.write_parquet(tmp_path / "first.parquet")
+    rows = _coarse("us", [last_ns // 1000, last_ns // 1000 + 1])
+    rows.write_parquet(tmp_path / "rows.parquet")
+    state = tmp_path / "bank.state"
+    run_online(
+        rheon_cli,
+        tmp_path,
+        specs,
+        input=tmp_path / "first.parquet",
+        output=tmp_path / "first-out.parquet",
+        save_state=state,
+    )
+    want = rp.ModelBank.load(state).skip_learned(rows)
+    assert want["t"].to_list() == rows["t"].to_list()[1:]
+    run_online(
+        rheon_cli,
+        tmp_path,
+        specs,
+        input=tmp_path / "rows.parquet",
+        output=tmp_path / "rows-out.parquet",
+        args=["--load-state", str(state), "--skip-learned"],
+    )
+    got = pl.read_parquet(tmp_path / "rows-out.parquet")
+    assert got["t"].to_list() == want["t"].to_list()

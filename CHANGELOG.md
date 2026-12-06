@@ -32,6 +32,38 @@ functions or window operators, outside the `Moves:` grammar.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Under `label_clock`, a late label's row is weighed by each diagnostic
+  at its own memory, and `learned_clock` stays the newest row learned**
+  (PLAN 638): a row whose label is overtaken by a newer row's is learned at
+  its weight discounted by how much older it is. The diagnostics with a
+  memory of their own (`emit_calibration`, `emit_spiegelhalter`,
+  `emit_breaks` and its twin fits, `emit_specification`, `emit_arch_lm`,
+  `emit_white`, `emit_tails`, `emit_influence`, the robust standard errors,
+  `emit_feature_health`) took it at the model's discount; each now takes
+  the row's own weight and discounts the age at its own decay, the slow
+  memories beside `cusum_sq`, `break_wald` and the feature health at
+  theirs. `learned_clock` read the overtaken row's earlier clock after a
+  newer one's; it keeps the newer. A state saved with such a clock keeps
+  it until the next newer row is learned; `ModelBank.skip_learned` reads
+  the clock state, not this field, and keeps the rows it kept. And
+  `ModelBank.skip_learned` reads a frame coarser than the bank's clock (a
+  `us`, `ms` or `Date` frame against a bank that learned in nanoseconds)
+  by the instant each value stands for: a row a step below a last clock
+  that falls between two of the frame's steps is before it and dropped,
+  where it was read as tied, kept beside a spec that had not seen its
+  group, and refused by `fit_predict` for stepping back. The command
+  line's `--skip-learned` compared so already. Moves: `*.learned_clock`,
+  `*.calibration_*`, `*.spiegelhalter_*`, `*.studentized_*`, `*.cusum_*`,
+  `*.break_wald_*`, `*.ljung_box_*`, `*.breusch_pagan_*`,
+  `*.ramsey_reset_*`, `*.arch_lm_*`, `*.white_*`, `*.skew_*`,
+  `*.kurtosis_*`, `*.jarque_bera_*`, `*.influence_*`,
+  `*.cooks_distance_*`, `*.se_coef*`, `*.spread_ratio_*`,
+  `*.mean_shift_*`, each under `label_clock` on the rows after a late
+  label's row whose diagnostic's memory is not the model's; no other spec
+  moves.
+
 ## [2.1.0] — 2026-12-02
 
 ### Changed

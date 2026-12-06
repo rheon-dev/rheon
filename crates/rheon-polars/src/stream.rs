@@ -3070,7 +3070,21 @@ impl Stream {
                 } else if plan.direct() {
                     plan.clock
                 } else {
-                    released[plan.pending].clock
+                    // A late label's row older than the newest row learned
+                    // (`label_clock` released out of arrival order) leaves
+                    // the newest in place: the field is the clock of the
+                    // newest row the models have learned, and it read the
+                    // overtaken row's earlier clock (review 2026-12-05,
+                    // THY-07 (3)). `ModelBank.skip_learned` reads the
+                    // clock state, which is not this field, so its rows do
+                    // not move.
+                    let row = released[plan.pending].clock;
+                    match (self.persisted.last_learned, row) {
+                        (Some(newest), Some(at)) if plan.label > 0.0 && at.is_before(newest) => {
+                            Some(newest)
+                        }
+                        _ => row,
+                    }
                 };
             }
         }
@@ -4343,13 +4357,23 @@ fn run_instance(
         if plan.direct() {
             inst.steps = inst.steps.saturating_add(1);
         }
-        let (i, ri, w) = (plan.i, plan.ri, plan.w);
+        let (i, ri, w_own) = (plan.i, plan.ri, plan.w);
         // A late label's row older than the newest row learned: weighed by
-        // its age at this instance's decay (review 584, P4a-11).
-        let w = if plan.learn && plan.label > 0.0 {
-            w * inst.decay.factor(plan.label)
+        // its age at this instance's decay (review 584, P4a-11). The model,
+        // and the residual diagnostics that decay at its rate, take `w`; a
+        // diagnostic with a memory of its own takes the row's own weight and
+        // its age, and discounts the age at its own decay (review
+        // 2026-12-05, THY-07 (2)). The noise gate's projection reads the
+        // model's weight, so `w`.
+        let age = if plan.learn && plan.label > 0.0 {
+            plan.label
         } else {
-            w
+            0.0
+        };
+        let w = if age > 0.0 {
+            w_own * inst.decay.factor(age)
+        } else {
+            w_own
         };
         let (emit, learn) = (plan.emit, plan.learn);
         if learn && let Some(n) = inst.notified.learned_since_restart.as_mut() {
@@ -5372,7 +5396,8 @@ fn run_instance(
                     .then_some(sc.gram_g_inv_x.as_slice()),
                 gram_diag: (has_gram_lev && inst.spec.emit_dfbetas)
                     .then_some(sc.gram_diag.as_slice()),
-                w,
+                w: w_own,
+                age,
                 score_d,
                 ys: &sc.ys,
                 xs,
@@ -5396,15 +5421,8 @@ fn run_instance(
                 c.read_health_ks(xs.len(), n_rows, ri, inst.o_health_ks);
             }
             if learn
-                && let Some((bytes, _per_cap)) = c.learn(
-                    inst.check_cfg,
-                    d_clock,
-                    plan.stamp,
-                    &row,
-                    &sc.z,
-                    w,
-                    diag_ready,
-                )
+                && let Some((bytes, _per_cap)) =
+                    c.learn(inst.check_cfg, d_clock, plan.stamp, &row, &sc.z, diag_ready)
             {
                 let n_slots_total = inst.spec.calibration_clock_slot_count().max(1);
                 let group_cap = inst.spec.calibration_clock_cap_bytes();
