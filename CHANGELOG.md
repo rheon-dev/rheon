@@ -886,15 +886,6 @@ functions or window operators, outside the `Moves:` grammar.
   by name, where NumPy's `lam value too large` was raised.
 - **`rheon.gram`'s ridge path at a ridge of 0 gives a singular system's NaN
   without a `RuntimeWarning`** (PLAN 648); the values are unchanged.
-- **`rheon.gram.merge` pools Grams of weights below about `1e-162` or
-  above `1e154`** (PLAN 648): the gap between two parts' means and the
-  pooled Kish sizes are formed in scaled form there, where a weight's
-  square under- or overflowed and the merge raised `ZeroDivisionError`
-  or `OverflowError`. A part with weight on a target whose
-  `target_n_kish` is NaN makes that target's pooled count NaN; it read the
-  part as one of infinite Kish size (10201 rows from weights 1000 and 10).
-  Helpers move: `rheon.gram.merge`, only on
-  such inputs.
 - **The `closed_groups` file is replaced atomically** (PLAN 649): the
   Python surfaces wrote a parquet, IPC or NDJSON sidecar straight to its
   path, so a kill part way through left a torn file where the last run's
@@ -1254,7 +1245,7 @@ functions or window operators, outside the `Moves:` grammar.
   0.53 times, its dual solve skipped; the decayed dictionary (50 atoms)
   1.07 times; a full dictionary without decay no measurable change.
   Moves: `krls.*`.
-- **`rheon.gram.merge` pools Grams at any weight scale** (task 682).
+- **`rheon.gram.merge` pools Grams at any weight scale** (PLAN 648, 682).
   It squared the parts' weights as they stood, so a pooled weight below
   about `1.5e-162` (a decayed stream, or a Gram built by hand) raised
   `ZeroDivisionError`, one past `1.3e154` raised `OverflowError`, and a
