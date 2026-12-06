@@ -1367,7 +1367,9 @@ impl Spec {
         {
             no.refuse(format!(
                 "spec {:?}: max_held_rows sizes the held rows by the width of a model's \
-                 prediction, but no model of this spec builds to read it: {e}",
+                 prediction, but no model of this spec builds at the 64 MiB ceiling to read it \
+                 ({e}). Change the model's settings so that it builds, or leave out \
+                 max_held_rows.",
                 self.name
             ));
             return;

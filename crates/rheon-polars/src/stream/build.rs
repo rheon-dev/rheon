@@ -179,11 +179,13 @@ pub(crate) fn outputs_per_instance(spec: &Spec) -> Result<usize, String> {
     if let Some(cap) = probe.model.model_max_state_bytes_mut() {
         *cap = None;
     }
-    let (_, decay) = probe
-        .decays()?
-        .into_iter()
-        .next()
-        .ok_or_else(|| "it has no half-life to build a model at".to_string())?;
+    let (_, decay) = probe.decays()?.into_iter().next().ok_or_else(|| {
+        format!(
+            "spec {:?}: no model instance to read a prediction's width from. Give a \
+                 half_life.",
+            spec.name
+        )
+    })?;
     build_one_for(&probe, decay, 0).map(|m| m.n_outputs())
 }
 

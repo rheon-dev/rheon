@@ -414,11 +414,11 @@ under a key of order ids or of days, so the total is the cap that bounds
 memory.
 
 Both caps count the bytes of the numbers a state holds, each part as its
-own check counts it: a fresh group's numbers, each settings-sized part at
-the most it holds, and each part the rows grow (held rows, a window over
-the clock, a formula target's window, a tree's leaves, a forest's points,
-a sketch's centroids, live runs, a start's or a refit's buffer) at what it
-holds now. That is neither the process's memory nor the state file's size.
+own check counts it. A fresh group counts its numbers, and each
+settings-sized part counts the most it holds. Each part the rows grow
+counts what it holds now: held rows, a window over the clock, a formula
+target's window, a tree's leaves, a forest's points, a sketch's centroids,
+live runs, a start's or a refit's buffer. That is neither the process's memory nor the state file's size.
 The file writes each field's name beside its number, and ran 0.7 to 2.5
 times the count on the kinds whose rows grow their state. The live heap
 adds the allocator's slack and each vector's spare room, and ran 1.1 to
@@ -435,12 +435,12 @@ where it is checked:
 | data-sized | the rows: those inside a span of the clock, those held for a label, buckets, distinct values, nodes | as each row goes in, before it is taken, with a warning past half | a window refuses the chunk whole, before any row is learned, so the bank is left as it was; a summary gives up accuracy by its own rule, below |
 | one a group | the count of groups | as each group is made | `max_total_bytes`: a warning past half; refused only where it is given |
 
-A cap given on a spec is the group's in all. Its settings-sized
-diagnostics (`emit_robust_se`, the feature KS rings, `emit_arch_lm`,
-`emit_white`) and the settings sized by a count (the lags of `ew_cov` and
-`marginal`, `rcov`'s rings, `lasso`'s penalties, `micro`'s clusters, a ridge
-grid's systems, the diagnostics' lags) are summed against it, and what they
-leave is shared evenly
+A cap given on a spec is the group's in all. Two kinds of part are summed
+against it: its settings-sized diagnostics (`emit_robust_se`, the feature
+KS rings, `emit_arch_lm`, `emit_white`), and the settings sized by a count
+(the lags of `ew_cov` and `marginal`, `rcov`'s rings, `lasso`'s penalties,
+`micro`'s clusters, a ridge grid's systems, the diagnostics' lags). What
+they leave is shared evenly
 by each model instance (one a half-life), the conformal p-value rings, the
 calibration's clock rings and the rows held for their labels. So a grid of
 eight half-lives holds the cap, not eight times it, and a refusal names the

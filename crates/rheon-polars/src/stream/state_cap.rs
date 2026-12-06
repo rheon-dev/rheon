@@ -364,7 +364,7 @@ pub(super) fn hold_models_to_cap(
 pub(super) fn hold_held_rows_to_cap(spec: &Spec, stream: &Stream) -> Result<(), String> {
     if let Some((held, max)) = stream.held_rows_past_bound(spec) {
         return Err(format!(
-            "it holds {held} rows until their labels are known in the state file, above \
+            "it holds {held} rows whose targets are not yet known in the state file, above \
              max_held_rows = {max}. Load it with max_held_rows of at least {held}, and a \
              max_state_bytes that holds them: both are settings of the run, not of the fit, so \
              the state goes on under them."

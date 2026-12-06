@@ -2384,12 +2384,8 @@ impl Bocpd {
 }
 
 impl crate::OnlineModel for Bocpd {
-    /// The live runs and the warm-up's rows as they stand.
     fn grown_bytes(&self) -> Option<u64> {
-        Some(
-            self.run_bytes(self.runs.len())
-                .saturating_add(self.warm_bytes(self.warm.len())),
-        )
+        Some(self.grown())
     }
 
     /// Its prior warming on its first rows.

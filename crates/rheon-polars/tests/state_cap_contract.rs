@@ -2227,7 +2227,7 @@ fn a_load_holds_the_held_rows_to_the_caller_s_caps() {
     fifty.fit_predict(&kinds_frame(200, 1)).unwrap();
     let e = load(r#""max_held_rows": 49, "#).err().unwrap();
     assert!(
-        e.contains("holds 50 rows") && e.contains("max_held_rows = 49"),
+        e.contains("holds 50 rows whose targets") && e.contains("max_held_rows = 49"),
         "{e}"
     );
     // The bytes: under a cap whose share holds them the state loads; under
