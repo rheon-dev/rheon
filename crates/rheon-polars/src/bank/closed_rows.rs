@@ -860,3 +860,141 @@ pub(super) fn closed_frame(
     }
     DataFrame::new(rows.len(), cols)
 }
+
+/// The [`ClosedRow`]s of one stream at the moment it closes: one per decay
+/// instance, the state exactly as it stands (docs/ENHANCEMENTS.md E54).
+///
+/// `at` is where the closing row sits in the chunk -- the first row of the
+/// new session, or the first row of the greater key -- which is what orders
+/// the bank's queue. The PCA block is left empty; the bank fills it as the
+/// row is queued, so that the sign continuity depends on queue order alone
+/// and not on which thread got there first.
+pub(super) fn close_rows(
+    si: usize,
+    spec: &Spec,
+    key: &GroupKey,
+    stream: &Stream,
+    at: usize,
+) -> Vec<ClosedRow> {
+    let summary = stream.summary();
+    let session = spec
+        .closes_on_session()
+        .then(|| stream.persisted.last_session.clone())
+        .flatten();
+    stream
+        .models
+        .iter()
+        .enumerate()
+        .flat_map(|(i, (label, model))| {
+            let grams = gram_of(key, label, model);
+            let unsettled = stream.settled_withholds(spec, i);
+            let pairs = match model {
+                AnyModel::Marginal(m) => spec
+                    .targets
+                    .iter()
+                    .enumerate()
+                    .flat_map(|(t_i, t)| {
+                        spec.features.iter().enumerate().map(move |(j, f)| {
+                            let p = gated_pair(m, t_i, j, unsettled);
+                            PairRow {
+                                feature: f.clone(),
+                                target: t.clone(),
+                                n_eff: p.n_eff,
+                                n_kish: p.n_kish,
+                                mean_x: p.mean_x,
+                                var_x: p.var_x,
+                                mean_y: p.mean_y,
+                                var_y: p.var_y,
+                                cov: p.cov,
+                                corr: p.corr,
+                                beta: p.beta,
+                                t_stat: p.t,
+                                lag_corr_xx: p.lag_corr_xx,
+                                lag_corr_yy: p.lag_corr_yy,
+                                lag_corr_xy: p.lag_corr_xy,
+                                lag_corr_yx: p.lag_corr_yx,
+                                n_serial: p.n_serial,
+                                t_serial: p.t_serial,
+                                phi_x: p.phi_x,
+                                phi_y: p.phi_y,
+                                bin_edges: p.bin_edges,
+                                bin_n: p.bin_n,
+                                bin_mean_y: p.bin_mean_y,
+                                bin_var_y: p.bin_var_y,
+                                split_gain: p.split_gain,
+                                split_at: p.split_at,
+                                split_gain_t: p.split_gain_t,
+                            }
+                        })
+                    })
+                    .collect(),
+                _ => Vec::new(),
+            };
+            let rcov = match model {
+                AnyModel::Rcov(m) => {
+                    let e = m.estimate();
+                    let k = spec.k();
+                    // `min_weight` on a block (task 278, the user's decision
+                    // of 2026-10-25): its weight is the returns accepted, each
+                    // row's weight being 0 or 1, so the floor is a count of
+                    // returns. Below it the estimate is withheld, as one too
+                    // short to estimate from is, and the other fields still
+                    // say what the block held.
+                    let enough = m.n_eff() >= spec.min_periods_or_default();
+                    Some(RcovRow {
+                        rcov: e.rcov.as_ref().filter(|_| enough).map(|c| vech(c, k)),
+                        rcorr: e.rcorr.as_ref().filter(|_| enough).map(|c| vech(c, k)),
+                        n: e.n,
+                        kind: e.kind.to_string(),
+                        bandwidth_used: e.bandwidth_used,
+                        omega2: e.omega2,
+                        iv_sparse: e.iv_sparse,
+                        iq: e.iq,
+                        psd_repaired: e.psd_repaired,
+                    })
+                }
+                _ => None,
+            };
+            let coefs = model.coefficients();
+            // One row per Gram, with its targets' coefficients (task 81).
+            let row = |gram: Option<Gram>| {
+                let coef = coefs.as_ref().map(|c| {
+                    let per = c.len() / spec.m().max(1);
+                    match gram.as_ref().map(|g| &g.targets) {
+                        Some(t) if !t.is_empty() && per > 0 => t
+                            .iter()
+                            .flat_map(|&j| c[j * per..(j + 1) * per].iter().flatten().copied())
+                            .collect(),
+                        _ => c.iter().flatten().copied().collect(),
+                    }
+                });
+                ClosedRow {
+                    spec: si,
+                    group: key.clone(),
+                    instance: label.clone(),
+                    session: session.clone(),
+                    // The Gram's weight, as its `n_kish` is: `from_row`
+                    // reads it as the Gram's (the model's under `pairwise`).
+                    n_eff: gram.as_ref().map_or(model.n_eff(), |g| g.n_eff),
+                    n_kish: gram.as_ref().and_then(|g| g.n_kish),
+                    rows_fed: summary.map(|s| s.rows_fed),
+                    rows_learned: summary.map(|s| s.rows_learned),
+                    clock_min: summary.and_then(|s| s.clock_min),
+                    clock_max: summary.and_then(|s| s.clock_max),
+                    gram,
+                    coef,
+                    eig_vals: None,
+                    eig_vecs: None,
+                    pairs: pairs.clone(),
+                    rcov: rcov.clone(),
+                    at,
+                }
+            };
+            if grams.is_empty() {
+                vec![row(None)]
+            } else {
+                grams.into_iter().map(|g| row(Some(g))).collect()
+            }
+        })
+        .collect()
+}
