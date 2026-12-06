@@ -4960,6 +4960,31 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                     again == unhex(current.state) || resaved == again,
                     "{what}: saved, loaded, saved"
                 );
+            } else if let Some((_, keys)) = kept_as_stored::CASES
+                .iter()
+                .find(|(name, _)| schema == 72 && *name == f.name)
+            {
+                // Rule 5's fifty-first exception: the file keeps what 2.1.0
+                // stored, and is held to it alone.
+                assert!(
+                    again != unhex(current.state),
+                    "{what}: now converts exactly"
+                );
+                let (resaved, _) = (kind.run)(&again, &from_ipc(f.input))
+                    .unwrap_or_else(|e| panic!("{what}: {e}"));
+                assert!(resaved == again, "{what}: saved, loaded, saved");
+                let decode = |b: &[u8]| rmpv::decode::read_value(&mut &b[..]).unwrap();
+                let encode = |v: &rmpv::Value| {
+                    let mut out = Vec::new();
+                    rmpv::encode::write_value(&mut out, v).unwrap();
+                    out
+                };
+                let theirs = decode(&unhex(current.state));
+                assert!(
+                    encode(&kept_as_stored::rest(&decode(&again), &theirs, keys))
+                        == encode(&theirs),
+                    "{what}: converted, but for {keys:?}"
+                );
             } else if robust_cover::seeded(schema, f.name) {
                 robust_cover::rule(&kind, &again, current, f, &what);
             } else if !windowed {
@@ -5790,6 +5815,8 @@ mod envelope;
 mod extra;
 #[path = "state_fixtures_extra/held_prior.rs"]
 mod held_prior;
+#[path = "state_fixtures_extra/kept_as_stored.rs"]
+mod kept_as_stored;
 #[path = "state_fixtures_extra/moments_seeded.rs"]
 mod moments_seeded;
 #[path = "state_fixtures_extra/robust_cover.rs"]

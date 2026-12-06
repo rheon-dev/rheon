@@ -941,6 +941,48 @@ fn without_rows_count(v: &rmpv::Value) -> rmpv::Value {
     }
 }
 
+/// The cases of schema 72 that keep what 2.1.0 stored (PLAN 631; review
+/// 2026-12-05, THY-04; rule 5's fifty-first exception, the user's,
+/// 2026-12-06): from 631 a `dcc` stage does not buffer the row on which a
+/// margin starts, its transition row, where 2.1.0 buffered it. A kept state
+/// keeps the row it buffered, so its stage's `buffer` holds one row more,
+/// and its `since` one more, than the current fixture's, whose stage never
+/// took that row; every other field converts. It loads, saves bytes that
+/// load back the same, and goes on to its frozen continuation to the bit;
+/// it is not held to the current fixture's bytes ([`kept_as_stored`]).
+const KEPT_AS_STORED: &[(&str, &[&str])] = &[("dcc_margins_null", &["buffer", "since"])];
+
+/// `ours` with each map entry under one of `keys`, at any depth, taken
+/// from `theirs` where the two are maps or lists of one shape: the rest of
+/// a kept state against the current fixture's, apart from the fields a
+/// [`KEPT_AS_STORED`] case keeps as it stored them.
+fn kept_as_stored(ours: &rmpv::Value, theirs: &rmpv::Value, keys: &[&str]) -> rmpv::Value {
+    use rmpv::Value;
+    match (ours, theirs) {
+        (Value::Map(a), Value::Map(b)) if a.len() == b.len() => Value::Map(
+            a.iter()
+                .zip(b)
+                .map(|((ka, va), (kb, vb))| {
+                    let moved = ka == kb && ka.as_str().is_some_and(|k| keys.contains(&k));
+                    let v = if moved {
+                        vb.clone()
+                    } else {
+                        kept_as_stored(va, vb, keys)
+                    };
+                    (ka.clone(), v)
+                })
+                .collect(),
+        ),
+        (Value::Array(a), Value::Array(b)) if a.len() == b.len() => Value::Array(
+            a.iter()
+                .zip(b)
+                .map(|(va, vb)| kept_as_stored(va, vb, keys))
+                .collect(),
+        ),
+        _ => ours.clone(),
+    }
+}
+
 /// The `quantile` cases of schema 72 (PLAN 651; review 2026-12-05,
 /// THY-25; rule 5's forty-ninth exception, the user's, 2026-12-06): a
 /// quantile fit's warm-up reads Kish's size of its rows' weights from schema
@@ -1683,6 +1725,30 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 let ours = rmpv::decode::read_value(&mut &saved[..]).unwrap();
                 moments_seeded_rule(&kept, &ours, &what);
                 assert!(saved != current.bytes(), "{what}: now converts exactly");
+            } else if let Some((_, keys)) = KEPT_AS_STORED
+                .iter()
+                .find(|(name, _)| schema == 72 && *name == f.name)
+            {
+                // Rule 5's fifty-first exception: the state keeps what 2.1.0
+                // stored, and is held to it alone.
+                let saved = named(&m.state());
+                let again = load(&case, &saved).unwrap_or_else(|e| panic!("{what}: {e}"));
+                assert!(
+                    named(&again.state()) == saved,
+                    "{what}: saved, loaded, saved"
+                );
+                assert!(saved != current.bytes(), "{what}: now converts exactly");
+                let decode = |b: &[u8]| rmpv::decode::read_value(&mut &b[..]).unwrap();
+                let encode = |v: &rmpv::Value| {
+                    let mut out = Vec::new();
+                    rmpv::encode::write_value(&mut out, v).unwrap();
+                    out
+                };
+                let theirs = decode(&current.bytes());
+                assert!(
+                    encode(&kept_as_stored(&decode(&saved), &theirs, keys)) == encode(&theirs),
+                    "{what}: converted, but for {keys:?}"
+                );
             } else if schema == 72 && SQUARES_FROM_LOAD.contains(&f.name) {
                 let saved = named(&m.state());
                 let again = load(&case, &saved).unwrap_or_else(|e| panic!("{what}: {e}"));

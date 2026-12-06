@@ -1285,3 +1285,27 @@ current fixtures were regenerated, and `expectile_ridge_no_intercept`, the
 form without an intercept, is new at 73. Schema 73, shared with the
 forty-fifth to forty-seventh and the forty-ninth: no release wrote a 73
 state.
+
+A fifty-first, the user's (granted 2026-12-06, for the three cases the
+merge wave found; PLAN 638, review 2026-12-05 THY-07 (2), and PLAN 631,
+review 2026-12-05 THY-04): a kept state keeps what 2.1.0 stored, and is
+not converted to the bytes this build reaches from the same rows. From 638
+a group's `last_learned` keeps the newer of its clock and a late label's
+row's; 2.1.0 stored the older clock of a label that overtook a newer row,
+and emitted it in `learned_clock` until the group's next learned row. The
+kept `v72/bank_label_clock` and `v72/bank_conformal_auto` (`rheon-polars`)
+keep the clock they stored: their groups' `last_learned` (`I64` 70 and 58
+where the current fixtures hold 72, and `bank_label_clock`'s `Ns` group 14
+seconds older), and the checksum over it, are not the current fixtures'.
+From 631 a `dcc` stage does not buffer the row on which a margin starts,
+its transition row; 2.1.0 buffered it. The kept `v72/dcc_margins_null`
+(`rheon-core`) keeps that row: its stage's `buffer` holds one row more, and
+its `since` reads 131 where the current fixture's reads 130. Each of the
+three loads, saves bytes that load back the same, converts to the current
+fixture's state but for those fields, and goes on to its frozen
+continuation to the bit (`KEPT_AS_STORED`,
+`crates/rheon-core/tests/state_fixtures.rs`; `kept_as_stored`,
+`crates/rheon-polars/tests/state_fixtures_extra/kept_as_stored.rs`). Only
+the conversion to the current bytes is relaxed. No layout changed for
+either: both are schema 73's rules for what a state holds, read off the
+same fields.
