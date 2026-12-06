@@ -427,6 +427,17 @@ DECLARED: dict[tuple[str, str], str] = {
     # alone and no such sums: it loads with the sums at 0, a scale of 1, and
     # goes on from its own bread, so its robust standard errors are the
     # release's own continuation's, not this build's own.
+    # PLAN 651 (the next release's Fixed; rule 5's forty-ninth exception,
+    # the user's, 2026-12-06): `quantile`'s warm-up reads Kish's size of its
+    # rows' weights, from their squared weights, which a release's file holds
+    # none of. The probe's rows are weighted, so this build's own bank leaves
+    # the warm-up elsewhere; a file goes on under the count it was saved
+    # with, as its release's own continuation does, to the bit.
+    **{
+        (name, "2.1.0"): "the next release, Fixed: `quantile`'s warm-up counts the rows its "
+        "weights carry"
+        for name in ("quantile", "full_quantile")
+    },
     ("full_ewridge", "2.1.0"): "the next release, Fixed: the robust standard errors' bread "
     "folds every row the fit learns",
     ("full_rls", "2.1.0"): "the next release, Fixed: the robust standard errors' bread "

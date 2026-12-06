@@ -53,7 +53,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     if regenerating() {
         return;
     }
-    const FORMS: [(&str, &[&str]); 380] = [
+    const FORMS: [(&str, &[&str]); 382] = [
         // `pca`'s fourth moments along its directions, the kurtosis its gap
         // test is scaled by (PLAN 584 M19-6).
         ("pca", &["model", "StreamPca", "fourth"]),
@@ -1027,6 +1027,11 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
             "gmm_spherical",
             &["model", "Gmm", "comps", "Spherical", "0", "w_sum"],
         ),
+        // A quantile fit's squared weights, which its warm-up reads Kish's
+        // size from (PLAN 651): at the case's weights, and far apart from
+        // the count.
+        ("quantile", &["model", "Robust", "wsq"]),
+        ("quantile_uneven", &["model", "Robust", "wsq"]),
         // `pca`'s fourth moments at a power of two (PLAN 680), after a
         // value at the input bound.
         ("pca_far", &["model", "StreamPca", "fourth_scale"]),

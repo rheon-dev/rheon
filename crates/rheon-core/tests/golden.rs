@@ -3912,11 +3912,17 @@ const GOLDEN_HUBER: &[f64] = &[0.2431909931355622, 2.2046451423295514, -0.064912
 // leverage is the row's full one against the band system, where it was the
 // Gram's diagonal; the early rows' band Gram is not diagonal, so the bound
 // they bind moved, and the three values by 5.1e-4, 4.6e-4 and 1.5e-3 of
-// themselves. The QuantReg oracles hold.
+// themselves. The QuantReg oracles hold. Regenerated again 2026-12-06
+// (PLAN 651; review 2026-12-05, THY-25): the warm-up reads Kish's size of
+// the rows' weights, which this stream's 0.5, 1 and 1.5 hold below their
+// count, so the fit leaves least squares later; the three values moved by
+// 9.8e-3, 5.0e-5 and 5.6e-3 of themselves. The QuantReg oracles hold, and
+// statsmodels' WLS holds the warm-up (`tests/test_second_opinion_quantile_
+// warmup.py`).
 const GOLDEN_QUANTILE: &[f64] = &[
-    0.2740163943310654,
-    2.2403212956018432,
-    -0.019104000908185356,
+    0.27133392962321334,
+    2.240208338111016,
+    -0.018996321592984144,
 ];
 // Regenerated for the code review's C24 (2026-09-15), this and the next:
 // under a half-life the proximal term is a decayed sum of its own, where `n`

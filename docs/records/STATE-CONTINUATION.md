@@ -1179,3 +1179,35 @@ own, whose bread holds the rows before the release's readiness. The current
 fixtures were regenerated, and `bank_robust_se_warming`, a bank saved before
 readiness with a bread and no meat, is new at 73. Schema 73, shared with the
 forty-fifth and forty-sixth: no release wrote a 73 state.
+
+A forty-ninth, the user's (2026-12-06, granting it, on option (b), "keep
+the old count for old states"; PLAN 651, review 2026-12-05 THY-25 (2)):
+from schema 73 a `quantile` fit's warm-up reads Kish's size of its rows,
+`(Σ λᵃ ω)²/Σ λᵃ ω²`, from `wsq`, each target's squared raw weights decayed
+as its count of rows `nobs` is, where it read that count; at unit weights,
+and at weights of 0 and 1, the two are the same numbers to the bit. A
+quantile state of schema 72 or earlier holds no squares and its rows are
+gone, so no loader can give it the squares this build reaches from the same
+stream. It loads with `wsq` empty and goes on under the rule it was saved
+under, its warm-up reading `nobs`, exactly as its release continues it,
+until a reset rebuilds the model; it saves `wsq` empty, which loads back
+the same. On weighted rows the current fixture's fit, whose warm-up read
+Kish's size from the first row, is another state: the kept
+`v72/quantile`, `quantile_mad`, `quantile_refit`, `quantile_refit_done`
+and `quantile_refit_span` (`rheon-core`) and
+`v72/bank_calibration_clock_embargo` (`rheon-polars`) load, continue to
+their frozen continuations to the bit, and save bytes that load back the
+same, but do not save the current fixtures' bytes (`SQUARES_FROM_LOAD`,
+`crates/rheon-core/tests/state_fixtures.rs`; `quantile_count_kept`,
+`crates/rheon-polars/tests/state_fixtures.rs`). `v72/bank_robust_se_types`,
+already held under the forty-seventh to the current bytes but for its
+robust sandwiches, is held to them but for its quantile's squared weights
+too (`robust_cover`), the rest of its state converting exactly.
+`v72/bank_diagnosed` holds a window and is held to no current bytes. The
+released files of 2.1.0 of `quantile` and `full_quantile`, whose probe rows
+are weighted, are moved specs of the release (`DECLARED`,
+`tests/test_released_state.py`): they go on as the release's own
+continuation does, to the bit, not as this build's own. Huber reads no
+count and keeps no squares; every kept `huber` case converts exactly.
+Schema 73, shared with the forty-fifth to forty-seventh: no release wrote
+a 73 state.

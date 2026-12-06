@@ -5031,7 +5031,14 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 || moved_by_the_mean_weight(schema, f.name)
                 || rules_before_584(schema, f.name)
                 || quantile_warm_kept(schema, f.name)
+                || quantile_count_kept(schema, f.name)
             {
+                if quantile_count_kept(schema, f.name) {
+                    assert!(
+                        again != unhex(current.state),
+                        "{what}: now converts exactly"
+                    );
+                }
                 // Rule 5's fifteenth exception: the queue's sums hold the old
                 // form's bits for the rows before the save, so the state this
                 // build saves after the continued rows is not the current
@@ -5450,6 +5457,22 @@ fn quantile_warm_kept(schema: u32, name: &str) -> bool {
             "bank_calibration_clock_embargo",
         ]
         .contains(&name)
+}
+
+/// The kept bank fixture of schema 72 with a weighted `quantile` instance
+/// (PLAN 651; review 2026-12-05, THY-25; rule 5's forty-ninth exception,
+/// the user's, 2026-12-06): from schema 73 a quantile fit's warm-up reads
+/// Kish's size of its rows' weights, from their squared weights, which a
+/// kept state holds none of. It loads without them and goes on under the
+/// rule it was saved under, its warm-up reading the rows' count: to the bit
+/// of its frozen frames, saving bytes that load back the same. The current
+/// fixture's fit, whose warm-up read Kish's size of the same weighted rows
+/// from the first, is another, so the kept one is not held to its bytes.
+/// `bank_diagnosed`'s quantile holds a window and is held to no current
+/// bytes already; `bank_robust_se_types`'s converts but for its robust
+/// sandwiches and its quantile's squared weights (`robust_cover`).
+fn quantile_count_kept(schema: u32, name: &str) -> bool {
+    schema == 72 && ["bank_calibration_clock_embargo"].contains(&name)
 }
 
 fn moved_by_the_mean_weight(schema: u32, name: &str) -> bool {

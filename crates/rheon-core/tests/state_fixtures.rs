@@ -854,6 +854,25 @@ fn without_rows_count(v: &rmpv::Value) -> rmpv::Value {
     }
 }
 
+/// The `quantile` cases of schema 72 (PLAN 651; review 2026-12-05,
+/// THY-25; rule 5's forty-ninth exception, the user's, 2026-12-06): a
+/// quantile fit's warm-up reads Kish's size of its rows' weights from schema
+/// 73, from `wsq`, their squared weights decayed as their count is, which a
+/// kept state holds none of and whose rows are gone. It loads without them
+/// and goes on under the rule it was saved under, its warm-up reading the
+/// rows' count: it goes on to its frozen continuation to the bit and saves
+/// bytes that load back the same, `wsq` empty. The case's rows are weighted
+/// (0, 0.5, 1 and 2.5), so the current fixture's fit, whose warm-up read
+/// Kish's size of them from the first row, is another: a kept state is not
+/// held to its bytes.
+const SQUARES_FROM_LOAD: &[&str] = &[
+    "quantile",
+    "quantile_mad",
+    "quantile_refit",
+    "quantile_refit_done",
+    "quantile_refit_span",
+];
+
 /// `v` with the count of coordinate descents taken out of every map
 /// ([`ATTEMPTS_FROM_LOAD`]).
 fn without_attempts(v: &rmpv::Value) -> rmpv::Value {
@@ -1533,6 +1552,21 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                     count(&theirs, "wr"),
                     "{what}: now converts exactly"
                 );
+            } else if schema == 72 && SQUARES_FROM_LOAD.contains(&f.name) {
+                let saved = named(&m.state());
+                let again = load(&case, &saved).unwrap_or_else(|e| panic!("{what}: {e}"));
+                assert!(
+                    named(&again.state()) == saved,
+                    "{what}: saved, loaded, saved"
+                );
+                let ours = rmpv::decode::read_value(&mut &saved[..]).unwrap();
+                assert!(
+                    at(&ours, &["model", "Robust", "wsq"])
+                        .and_then(|v| v.as_array())
+                        .is_some_and(|v| v.is_empty()),
+                    "{what}: the count kept"
+                );
+                assert!(saved != current.bytes(), "{what}: now converts exactly");
             } else if schema <= 71 && ATTEMPTS_FROM_LOAD.contains(&f.name) {
                 let saved = named(&m.state());
                 let again = load(&case, &saved).unwrap_or_else(|e| panic!("{what}: {e}"));
@@ -5129,4 +5163,57 @@ fn pcas_fourth_moments_keep_their_power() {
         .find(|(s, _)| *s == 72)
         .expect("schema 72's set");
     assert_eq!(power(named(kept, "pca")), None);
+}
+
+/// A quantile fit keeps its rows' squared weights (PLAN 651; review
+/// 2026-12-05, THY-25): `quantile_uneven`, whose rows' weights are the
+/// case's to the eighth power, holds Kish's size of its rows, `wobs²/wsq`,
+/// at under half their count, the warm-up's edge (6.37 rows at three
+/// coefficients) between them; `quantile` holds them apart at the case's
+/// weights; Huber keeps none, and schema 72's `quantile` wrote none.
+#[test]
+fn a_quantile_fit_keeps_its_squared_weights() {
+    if regenerating() {
+        return;
+    }
+    let robust = |f: &crate::cases::Fixture| -> rmpv::Value {
+        let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+        at(&v, &["model", "Robust"]).unwrap().clone()
+    };
+    let floats = |v: &rmpv::Value, key: &str| -> Vec<f64> {
+        at(v, &[key])
+            .and_then(|v| v.as_array())
+            .unwrap_or_else(|| panic!("no {key}"))
+            .iter()
+            .map(|x| x.as_f64().unwrap())
+            .collect()
+    };
+    let named = |set: &[&'static crate::cases::Fixture], name: &str| {
+        *set.iter()
+            .find(|f| f.name == name)
+            .unwrap_or_else(|| panic!("no {name}"))
+    };
+    let edge = (7.0 + 33f64.sqrt()) / 2.0;
+    for (name, apart) in [("quantile_uneven", 0.5), ("quantile", 1.0)] {
+        let m = robust(named(frozen::ALL, name));
+        let (w, n, q) = (floats(&m, "wobs"), floats(&m, "nobs"), floats(&m, "wsq"));
+        assert_eq!(q.len(), 2, "{name}");
+        for j in 0..2 {
+            let kish = w[j] * w[j] / q[j];
+            assert!(
+                kish < apart * n[j] && kish < n[j],
+                "{name}: {kish} of {}",
+                n[j]
+            );
+            if name == "quantile_uneven" {
+                assert!(kish < edge && n[j] > edge, "{name}: {kish}, {}", n[j]);
+            }
+        }
+    }
+    assert!(floats(&robust(named(frozen::ALL, "huber")), "wsq").is_empty());
+    let (_, kept) = previous_sets()
+        .into_iter()
+        .find(|(s, _)| *s == 72)
+        .expect("schema 72's set");
+    assert!(at(&robust(named(kept, "quantile")), &["wsq"]).is_none());
 }

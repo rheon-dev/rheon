@@ -395,6 +395,36 @@ fn restore_tiny<M: OnlineModel + 'static>(s: &State) -> Result<Box<dyn Run>, Str
         .map_err(|e| e.to_string())
 }
 
+/// A model fed every weight to its eighth power: the case's 0, 1/2, 1 and
+/// 5/2 become 0, 2^-8, 1 and about 1526, exactly, so a row in nine carries
+/// most of the weight and Kish's size of the rows is a few where their
+/// count is many: the `quantile` warm-up's squared weights hold that apart
+/// (PLAN 651).
+struct UnevenWeights<M>(M);
+
+impl<M: OnlineModel> Run for UnevenWeights<M> {
+    fn step(&mut self, r: &Row) -> Out {
+        let w2 = r.w * r.w;
+        let w4 = w2 * w2;
+        let s = self.0.step(&r.x, &r.y, r.d, w4 * w4);
+        Out {
+            pred: s.pred,
+            n_eff: s.n_eff,
+            extra: Vec::new(),
+        }
+    }
+
+    fn state(&self) -> State {
+        self.0.state()
+    }
+}
+
+fn restore_uneven<M: OnlineModel + 'static>(s: &State) -> Result<Box<dyn Run>, String> {
+    M::restore(s)
+        .map(|m| Box::new(UnevenWeights(m)) as Box<dyn Run>)
+        .map_err(|e| e.to_string())
+}
+
 fn restore_accumulator(s: &State) -> Result<Box<dyn Run>, String> {
     check_schema(s).map_err(|e| e.to_string())?;
     match &s.model {
@@ -2289,6 +2319,22 @@ pub fn all() -> Vec<Case> {
             Targets::Linear(2),
             40
         ),
+        // Rows of very unequal weight (PLAN 651): saved where Kish's size
+        // of the rows keeps the warm-up their count has passed, the
+        // squared weights far from the count.
+        Case {
+            name: "quantile_uneven",
+            variant: "Robust",
+            build: || {
+                Box::new(UnevenWeights(
+                    Robust::new(robust_cfg(RobustLoss::Quantile { tau: 0.75 })).unwrap(),
+                ))
+            },
+            restore: restore_uneven::<Robust>,
+            n_features: K,
+            targets: Targets::Linear(2),
+            before: 40,
+        },
         // The quantile band drawn in the MAD, each target's sketch of `|e|`
         // in the state, and `min_weight` withholding the output alone
         // (schema 64, docs/PLAN.md task 278, D-Q and D10); `quantile` is the

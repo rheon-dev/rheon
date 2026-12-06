@@ -911,6 +911,142 @@ fn the_warm_up_leans_where_its_predictions_read_the_noise() {
     assert!(Robust::leans(22.5, 11, true) && !Robust::leans(22.4, 11, true));
 }
 
+/// Kish's size of the rows the warm-up reads (review 2026-12-05, THY-25):
+/// at unit weights the decayed count to the bit; the review's rows, `3k −
+/// 1` at `1e-12` and one at 1, about one row where the count read `3k`; a
+/// weight's scale reaches neither; squares outside the doubles read the
+/// count.
+#[test]
+fn the_warm_up_reads_kishs_size_of_its_rows() {
+    for rows in [0.5, 1.0, 6.372, 28.4, 1e6] {
+        assert_eq!(
+            Robust::kish_rows(rows, rows, rows).to_bits(),
+            rows.to_bits()
+        );
+    }
+    let k = 3;
+    let n = (3 * k) as f64;
+    let (present, squares) = ((n - 1.0) * 1e-12 + 1.0, (n - 1.0) * 1e-24 + 1.0);
+    let kish = Robust::kish_rows(present, squares, n);
+    assert!((kish - 1.0).abs() < 1e-10, "{kish}");
+    assert!(Robust::leans(n, k, true) && !Robust::leans(kish, k, true));
+    // A weight's scale: the same rows at 1e30 times the weights.
+    let scaled = Robust::kish_rows(present * 1e30, squares * 1e60, n);
+    assert!((scaled - kish).abs() <= 1e-15 * kish);
+    // Two rows of weights 1 and 3: (1 + 3)² / (1 + 9) = 1.6 of the 2.
+    assert_eq!(Robust::kish_rows(4.0, 10.0, 2.0), 1.6);
+    // Never above the count, and the count where the squares tell nothing.
+    assert_eq!(Robust::kish_rows(2.0, 1.0, 2.0), 2.0);
+    for q in [0.0, f64::INFINITY, f64::NAN] {
+        assert_eq!(Robust::kish_rows(4.0, q, 2.0), 2.0);
+    }
+}
+
+/// The warm-up on rows of very unequal weight (THY-25): one row in four at
+/// weight 1 and the rest at `1e-9`, no decay. The count of rows passed the
+/// warm-up's edge (6.37 at three coefficients) on the seventh row, and the
+/// fit took quantile steps from the rows of all but no weight; Kish's size
+/// passes it with the seventh row of weight, the 25th, so until then every
+/// row is a least-squares row, and the predictions are a least-squares
+/// twin's, to the bit, and part from it after.
+#[test]
+fn rows_of_little_weight_do_not_end_the_warm_up() {
+    let mut qc = cfg(2, 1, RobustLoss::Quantile { tau: 0.7 });
+    qc.min_weight = 0.0;
+    qc.decay = Decay::Halflife(f64::INFINITY);
+    let mut lc = cfg(2, 1, RobustLoss::Huber { delta: 1e9 });
+    lc.min_weight = 0.0;
+    lc.decay = Decay::Halflife(f64::INFINITY);
+    let (mut q, mut l) = (Robust::new(qc).unwrap(), Robust::new(lc).unwrap());
+    let mut s = 91u64;
+    let bits = |p: &[f64]| p.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+    let mut parted = None;
+    for i in 0..60 {
+        let x = [lcg(&mut s), lcg(&mut s)];
+        let y = 0.5 + x[0] - 0.25 * x[1] + 0.3 * lcg(&mut s);
+        let w = if i % 4 == 0 { 1.0 } else { 1e-9 };
+        let qs = q.step(&x, &[Some(y)], 1.0, w);
+        let ls = l.step(&x, &[Some(y)], 1.0, w);
+        if i <= 24 {
+            assert_eq!(
+                bits(&qs.pred),
+                bits(&ls.pred),
+                "row {i} is inside the warm-up"
+            );
+        } else if parted.is_none() && bits(&qs.pred) != bits(&ls.pred) {
+            parted = Some(i);
+        }
+    }
+    assert!(parted.is_some(), "the fit leaves the warm-up");
+}
+
+/// A quantile state saved before the squared weights (schema 72 or
+/// earlier; THY-25, rule 5's forty-ninth exception) loads without them and
+/// goes on under the rule it was saved under, its warm-up reading its rows'
+/// count, and saves so. At unit weights that is Kish's size to the bit, so
+/// it goes on as a state of this build does; on rows of very unequal weight
+/// (one in four at 1, the rest at `1e-9`, from the first row) the two part,
+/// the old state having left the warm-up its count passed. Huber keeps none,
+/// and a Huber state that holds some is refused.
+#[test]
+fn a_quantile_state_saved_before_the_squares_keeps_its_count() {
+    for weighted in [false, true] {
+        let mut qc = cfg(2, 2, RobustLoss::Quantile { tau: 0.3 });
+        qc.min_weight = 0.0;
+        let mut m = Robust::new(qc).unwrap();
+        let mut s = 5u64;
+        let row = |s: &mut u64, i: usize| {
+            let x = [lcg(s), lcg(s)];
+            let y = [Some(x[0] + lcg(s)), (i % 7 != 3).then(|| x[1] - lcg(s))];
+            let w = if weighted && !i.is_multiple_of(4) {
+                1e-9
+            } else {
+                1.0
+            };
+            (x, y, w)
+        };
+        for i in 0..6 {
+            let (x, y, w) = row(&mut s, i);
+            m.step(&x, &y, if i == 0 { 0.0 } else { 1.0 }, w);
+        }
+        let mut st = m.state();
+        let ModelState::Robust(r) = &mut st.model else {
+            unreachable!()
+        };
+        r.wsq.clear();
+        st.schema_version = 72;
+        let mut old = Robust::restore(&st).unwrap();
+        assert!(old.wsq.is_empty());
+        let mut parted = false;
+        for i in 6..60 {
+            let (x, y, w) = row(&mut s, i);
+            let (a, b) = (m.step(&x, &y, 1.0, w), old.step(&x, &y, 1.0, w));
+            let bits = |p: &[f64]| p.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+            parted |= bits(&a.pred) != bits(&b.pred);
+        }
+        assert_eq!(parted, weighted, "weighted: {weighted}");
+        assert!(old.wsq.is_empty());
+        // Saved at schema 73 without them, it loads back the same.
+        let again = Robust::restore(&old.state()).unwrap();
+        assert_eq!(again, old);
+        assert_eq!(
+            rmp_serde::to_vec_named(&again.state()).unwrap(),
+            rmp_serde::to_vec_named(&old.state()).unwrap()
+        );
+    }
+    let h = Robust::new(cfg(2, 1, RobustLoss::Huber { delta: 1.0 })).unwrap();
+    assert!(h.wsq.is_empty());
+    let mut st = h.state();
+    st.schema_version = 72;
+    assert!(Robust::restore(&st).unwrap().wsq.is_empty());
+    let mut st = h.state();
+    let ModelState::Robust(r) = &mut st.model else {
+        unreachable!()
+    };
+    r.wsq = vec![1.0];
+    assert!(Robust::restore(&st).is_err(), "Huber keeps no squares");
+}
+
 /// X2-1 (review 584): under a half-life whose decayed count of rows never
 /// reaches three a coefficient (ten features and an intercept at a half-life
 /// of 20 rows: the count tops out at 28.4 of the 33), the fit is a quantile
@@ -1700,8 +1836,12 @@ fn update_of(
         0.0
     };
     let k = m.cfg.k_total();
+    let kish = match m.wsq.get(j) {
+        Some(q) => Robust::kish_rows(present, lam * q, rows),
+        None => rows,
+    };
     let warm_done = if m.warm_by_variance {
-        Robust::leans(rows, k, m.cfg.fit_intercept)
+        Robust::leans(kish, k, m.cfg.fit_intercept)
     } else {
         rows >= WARM_ROWS * k as f64
     };

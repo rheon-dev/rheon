@@ -34,6 +34,40 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **`quantile`'s warm-up counts the rows its weights carry** (PLAN 651;
+  review 2026-12-05, THY-25). Until a quantile fit's predictions are known
+  to within the noise, about two rows a coefficient, it takes ordinary
+  least-squares rows, and it counted those rows one each, whatever their
+  weights: eight rows at `1e-12` and one at 1 read as nine rows, where
+  what the fit knows is about one row's worth, and the fit took quantile
+  steps from a fit it could not lean on. The warm-ups of `glm`,
+  `expectile` and `bocpd` read Kish's size of their rows. The fit now keeps each target's
+  squared raw weights beside its count, decayed as the count is, and the
+  warm-up reads Kish's size `(Σ λᵃ ω)²/Σ λᵃ ω²`, each row counted at its
+  decay as a frequency: the rows' decayed count, to the bit, at unit
+  weights (and at weights of 0 and 1), and about the rows of weight where
+  a few carry it. On a stream with one row in four at weight 1 and the rest
+  at `1e-9`, no decay, every prediction to the 25th row, where Kish's size
+  passes the edge, is statsmodels' `WLS` of the rows before it, within
+  `4e-10` from the ninth, once three rows of weight determine it; 2.1.0
+  parted from it at the eighth, by 0.06, and by up to 3.3 by the 12th, the
+  noise's spread being about 1. The band's floor, `(k/n)^(2/5)` of
+  the scale, and the band's own rows still read the count; `huber` reads no
+  count and keeps no squares. State: schema 73 (shared with the entries
+  above); 8 bytes a target under `quantile`. A quantile state of 2.1.0 or
+  earlier has no squares, and its rows are gone: it loads without them and
+  goes on under the rule it was saved under, its warm-up reading its rows'
+  count, exactly as the release continues it, until a reset rebuilds the
+  model; on weighted rows it is not the state this build reaches from the
+  same rows.
+  Speed, arm64, release, best of 7 runs of 200,000 rows, interleaved with
+  an identical-binary control (load 4-8), `k = 3, 8`, unit weights: 238.6,
+  454.9 ns a row before, 243.9, 479.9 after (control 241.1, 460.3); with
+  every function aligned to 64 bytes 247.4, 464.9 and 245.3, 467.5
+  (control 248.2, 458.5): no change that holds across both layouts.
+  Moves: `quantile.*` on streams whose weights differ, from the row where
+  their Kish size and their count part across the warm-up's edge.
+
 - **`pca`'s gap test reads its rows' tails past `1e77`** (PLAN 680). The
   test that tells a component from its neighbors scales its critical value
   by `1 + kappa`, the rows' pooled standardized fourth moment along the

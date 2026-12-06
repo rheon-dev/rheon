@@ -53,8 +53,9 @@
 //!
 //! Until the fit's predictions are known to within the noise -- the
 //! estimation variance of a row it has not seen, `σ² (1/n + (k − 1)/(n − k
-//! − 1))` over `n` rows, at most `σ²`, about two rows a coefficient
-//! ([`Robust::leans`]) --
+//! − 1))` over `n` rows, at most `σ²`, about two rows a coefficient, `n`
+//! Kish's size of the target's rows, `(Σ λᵃ ω)²/Σ λᵃ ω²`, the decayed count
+//! at equal weights ([`Robust::leans`]) --
 //! the quantile fit warms up as ordinary least squares: a Newton step needs a
 //! Hessian, and a band around a fit built from a handful of rows is not one.
 //! And the band is never narrower than `(k/n)^(2/5)` of `s` for the target's
@@ -1010,6 +1011,21 @@ pub struct Robust {
     /// state may leave out, so the positional encoding keeps its places.
     #[serde(default)]
     warm_by_variance: bool,
+    /// Under the quantile loss, per target, the squares of the raw weights
+    /// of the rows `nobs` counts, decayed as it is: with `nobs = Σ λᵃ`
+    /// and `wobs = Σ λᵃ ω`, `wsq = Σ λᵃ ω²`, so the warm-up reads Kish's
+    /// size of the rows, `wobs²/wsq` ([`Robust::kish_rows`]), which is
+    /// `nobs` exactly at unit weights and 1 where one row holds the weight;
+    /// infinite for good after a weight past about `1e154`, whose square
+    /// passes the largest double, and read as `nobs` then. Empty under
+    /// Huber, whose fit reads no count of rows. Always written, as
+    /// `warm_by_variance` is, and for the same reason. Empty too in a
+    /// quantile fit saved before the rule (schema 72 or earlier), whose rows'
+    /// squares are gone: it goes on under the rule it was saved under, its
+    /// warm-up reading `nobs`, to the bit, and saves so, until a reset
+    /// rebuilds the model.
+    #[serde(default)]
+    wsq: Vec<f64>,
     /// The row's augmented values ([`RowBuf`]). Not state.
     #[serde(skip)]
     zbuf: RowBuf,
@@ -1051,6 +1067,7 @@ impl std::fmt::Debug for Robust {
             wj,
             wobs,
             nobs,
+            wsq,
             cross,
             ybar,
             sig2,
@@ -1087,6 +1104,7 @@ impl std::fmt::Debug for Robust {
             .field("wj", wj)
             .field("wobs", wobs)
             .field("nobs", nobs)
+            .field("wsq", wsq)
             .field("cross", cross)
             .field("ybar", ybar)
             .field("sig2", sig2)
@@ -1365,6 +1383,11 @@ impl Robust {
             wj: vec![0.0; m],
             wobs: vec![0.0; m],
             nobs: vec![0.0; m],
+            wsq: if matches!(cfg.loss, RobustLoss::Quantile { .. }) {
+                vec![0.0; m]
+            } else {
+                Vec::new()
+            },
             cross: vec![vec![0.0; k]; m],
             ybar: vec![0.0; m],
             sig2: vec![0.0; m],
@@ -2732,6 +2755,23 @@ impl Robust {
         }
     }
 
+    /// Kish's size of a target's rows, `(Σ λᵃ ω)²/Σ λᵃ ω²` from their
+    /// decayed weight `present` and squares `squares`, each row counted at
+    /// its decay `λᵃ` as a frequency: `rows`, their decayed count `Σ λᵃ`,
+    /// where every weight is the same (to the bit at unit weights, where
+    /// the three sums are the same numbers), and less where they differ,
+    /// to 1 where one row holds the weight. Read as `rows` where the
+    /// squares are not a positive number in the doubles (weights whose
+    /// squares underflow or overflow), and never above it: Cauchy and
+    /// Schwarz's bound, which rounding could pass by an ulp.
+    fn kish_rows(present: f64, squares: f64, rows: f64) -> f64 {
+        if !(squares > 0.0 && squares.is_finite()) {
+            return rows;
+        }
+        let n = present * (present / squares);
+        if n < rows { n } else { rows }
+    }
+
     /// Whether a quantile fit leans on its Hessian: the estimation variance
     /// of its predictions is at most the noise it fits. For `k`
     /// coefficients fitted by least squares from `n` rows, a row the fit has
@@ -2741,10 +2781,15 @@ impl Robust {
     /// rows estimate, Hotelling's), so the fit leans once that is at most
     /// `σ²`: about two rows a coefficient (seven at three coefficients, 23
     /// at eleven), where the in-sample leverage `k/n` reads 1 at one. Through
-    /// the origin the `1/n` goes and the slopes are `k`. `n` is the target's
-    /// rows counted one each and decayed, whose reciprocal bounds the
-    /// weights' `Σω²/(Σω)²` from above at unit weights, so the reading
-    /// errs toward waiting. Under a decay the count tops out at `λ/(1 − λ)`:
+    /// the origin the `1/n` goes and the slopes are `k`. `n` is Kish's size
+    /// of the target's rows ([`Self::kish_rows`]), the count whose
+    /// reciprocal is a weighted mean's variance over one row's, `Σω²/(Σω)²`,
+    /// each row counted at its share of the decay, `λᵃ`, as its frequency:
+    /// a decayed count `Σ λᵃ` at unit weights, which is at most the
+    /// decayed weights' own Kish size `(Σ λᵃ)²/Σ λ²ᵃ`, so the reading errs
+    /// toward waiting; and at unequal weights no more rows than the
+    /// weights carry, where the count read many rows of little weight
+    /// beside one that held it as many rows. Under a decay the count tops out at `λ/(1 − λ)`:
     /// the three rows a coefficient this replaced was out of reach under a
     /// half-life of about `2.1 k` rows, and the fit stayed least squares for
     /// good (review X2-1); this one needs about `1.4 k`.
@@ -3302,6 +3347,9 @@ impl OnlineModel for Robust {
                 self.wj[j] *= lam;
                 self.wobs[j] = present;
                 self.nobs[j] = rows;
+                if let Some(q) = self.wsq.get_mut(j) {
+                    *q *= lam;
+                }
                 continue;
             };
             // A history aged below the smallest normal double of the row's
@@ -3330,6 +3378,17 @@ impl OnlineModel for Robust {
                 d.update(x, lam_t, if counts { weight } else { 0.0 });
             }
             self.nobs[j] = rows + if counts { 1.0 } else { 0.0 };
+            // Kish's size of the same rows before this one, from the
+            // squares of their weights, decayed alike; their count in a
+            // quantile fit saved before it kept the squares (`wsq`).
+            let kish = match self.wsq.get_mut(j) {
+                Some(q) => {
+                    let squares = lam_t * *q;
+                    *q = squares + if counts { weight * weight } else { 0.0 };
+                    Self::kish_rows(present, squares, rows)
+                }
+                None => rows,
+            };
             // The floor's count of the target's rows, which starts over
             // where its history is gone -- forgotten above, or aged to
             // nothing while it was absent -- as a fresh target's does.
@@ -3364,7 +3423,7 @@ impl OnlineModel for Robust {
             // takes least-squares rows until the band holds rows again.
             let (k, intercept) = (self.cfg.k_total(), self.cfg.fit_intercept);
             let warm_done = if self.warm_by_variance {
-                Self::leans(rows, k, intercept)
+                Self::leans(kish, k, intercept)
             } else {
                 rows >= WARM_ROWS * k as f64
             };
@@ -3580,6 +3639,25 @@ impl OnlineModel for Robust {
                 // parts among them: a state written before either was
                 // repaired, the counts from the weights and the low parts at
                 // zero, and so was a damaged one (docs/PLAN.md task 198).
+                // The squared weights (schema 73): one a target under the
+                // quantile loss, or none, a quantile fit saved before them
+                // that keeps reading its rows' count (rule 5's forty-ninth
+                // exception, the user's: it goes on as it was saved, to the
+                // bit); none under Huber.
+                let quantile = matches!(m.cfg.loss, RobustLoss::Quantile { .. });
+                if (!quantile && !m.wsq.is_empty())
+                    || (!m.wsq.is_empty() && m.wsq.len() != n)
+                    // Infinite where a weight's square passed the largest
+                    // double (a weight past about `1e154`): read as the
+                    // count from there, as `kish_rows` reads it.
+                    || !m.wsq.iter().all(|q| *q >= 0.0)
+                {
+                    return Err(StateError::Invalid(format!(
+                        "{kind}: it is damaged, since its saved squared weights do not match \
+                         its loss and targets. Load an undamaged copy of the state file, or \
+                         rebuild it from its input."
+                    )));
+                }
                 let per_target = [
                     &m.wj, &m.wobs, &m.nobs, &m.ybar, &m.ybar_lo, &m.sig2, &m.wsig,
                 ];

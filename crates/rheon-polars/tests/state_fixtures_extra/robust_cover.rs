@@ -143,7 +143,12 @@ fn the_robust_sandwiches_freeze_their_coverage_forms() {
 /// exactly one. `bank_diagnosed`, the other kept kind with a robust
 /// sandwich, holds a window, so no kept schema of it is held to the current
 /// bytes (the windowed states above); its frames go on to the bit as these
-/// do.
+/// do. Its `quantile` instance, saved before the squared weights a
+/// quantile fit's warm-up reads Kish's size from (rule 5's forty-ninth
+/// exception, the user's, 2026-12-06), loads without them and keeps
+/// reading its rows' count, which on its rows ends the warm-up where Kish's
+/// size does (every other field converts): the comparison leaves the
+/// squares out too.
 pub(crate) const COVER_SEEDED: &[&str] = &["bank_robust_se_types"];
 
 pub(crate) fn seeded(schema: u32, name: &str) -> bool {
@@ -151,7 +156,8 @@ pub(crate) fn seeded(schema: u32, name: &str) -> bool {
 }
 
 /// `v` with each robust sandwich, the robust standard errors a last row
-/// keeps and the file's checksum taken out of every map ([`COVER_SEEDED`]).
+/// keeps, a quantile fit's squared weights and the file's checksum taken
+/// out of every map ([`COVER_SEEDED`]).
 fn without_robust_sandwich(v: &rmpv::Value) -> rmpv::Value {
     match v {
         rmpv::Value::Map(m) => rmpv::Value::Map(
@@ -166,6 +172,7 @@ fn without_robust_sandwich(v: &rmpv::Value) -> rmpv::Value {
                                 | "se_coef_hc2"
                                 | "se_coef_hac"
                                 | "se_coef_cluster"
+                                | "wsq"
                         )
                     )
                 })
