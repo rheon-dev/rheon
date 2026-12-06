@@ -100,8 +100,8 @@ n = len(local_times)
 x0, x1 = rng.normal(size=n), rng.normal(size=n)
 ts = pl.Series(local_times).dt.replace_time_zone(ZONE).dt.convert_time_zone("UTC")
 
-# y follows 1.5 * x0 - 0.5 * x1 inside the period, and -1.0 * x0 + 0.5 * x1 outside it.
-inside = np.array([t.weekday() < 5 and t.date() not in HOLIDAYS and 10 <= t.hour < 12 for t in local_times])
+# y follows 1.5 * x0 - 0.5 * x1 inside the period (after 10:00, up to 12:00), and -1.0 * x0 + 0.5 * x1 outside it.
+inside = np.array([t.weekday() < 5 and t.date() not in HOLIDAYS and 10 * 60 < t.hour * 60 + t.minute <= 12 * 60 for t in local_times])
 y = np.where(inside, 1.5 * x0 - 0.5 * x1, -1.0 * x0 + 0.5 * x1) + rng.normal(0.0, 0.3, n)
 pl.DataFrame({"ts": ts, "x0": x0, "x1": x1, "y": y}).write_parquet("ticks.parquet")
 
@@ -118,7 +118,7 @@ prepared = (
     pl.scan_parquet("ticks.parquet")
     .sort("ts", maintain_order=True)
     .with_columns(local=local, open_day=open_day, active_t=active_t,
-                  in_period=open_day & (seconds_in >= 0) & (seconds_in < LEN))
+                  in_period=open_day & (seconds_in > 0) & (seconds_in <= LEN))
 )
 ticks = prepared.collect()
 
@@ -159,10 +159,11 @@ decays as if it were not there ([Hold a row
 back](hold-a-row-back.md) compares it with the other ways).
 
 1. **Make the weight in `with_columns`,** 1 on a row in the period and 0
-   on every other. The period is closed on its left: a row at its start
-   is in, and a row exactly `LEN` seconds on, at the period's end, is out.
-   [Choose the period's edges](#choose-the-periods-edges) says how to move
-   that edge.
+   on every other. Close the period on its right: a row at its end is in,
+   and a row at its start is out, as the period `(start, end]`. The
+   recipe's `seconds_in > 0` and `seconds_in <= LEN` say it. [Choose the
+   period's edges](#choose-the-periods-edges) says why a window feature
+   needs that edge.
 2. **Name the column in the spec's `weight`, and the clock in `clock`.**
    The spec takes `half_life` in clock units, here active seconds, and
    `gap_cap`, which a clock requires. [Choose the half-life in active
@@ -201,9 +202,9 @@ print(f"{off.height} rows outside the period are predicted; largest gap from the
 ```
 
 ```text
-in_hours: y = +0.14 +1.59 * x0 -0.64 * x1
-  always: y = -0.05 -0.72 * x0 +0.31 * x1
-216 rows outside the period are predicted; largest gap from the coefficients of the last row learned: 0.0e+00
+in_hours: y = +0.08 +1.56 * x0 -0.62 * x1
+  always: y = +0.02 -0.66 * x0 +0.24 * x1
+215 rows outside the period are predicted; largest gap from the coefficients of the last row learned: 0.0e+00
 ```
 
 The model that learns in the period alone ends near the period's
@@ -219,24 +220,24 @@ of weight 0 has no update.
 still there, so the weight behind the fit, `weight_sum`, decays by
 nothing, and a row of weight 0 adds nothing to it. `weight_sum` on a row
 is the weight accumulated before the row's own update and before its own
-decay. So it reads the same on every row from the period's end to the
-first row of the next period, a night or a weekend on: that row's own
-step of the clock has not been taken when it reads. This code reads
-`weight_sum` across the weekend and the holiday, from Friday's 12:00 to
-Tuesday's first row in the period:
+decay. So it reads the same on every row from the one after the period's
+last learned row to the next period's first learned row, a night or a
+weekend on: that row's own step of the clock has not been taken when it
+reads. This code reads `weight_sum` across the weekend and the holiday,
+from Friday's 12:15 to Tuesday's first learned row, at 10:15:
 
 ```python
-# weight_sum on Friday's last row learned, and on every row from Friday 12:00 to Tuesday 10:00.
+# weight_sum on Friday's last row learned, and on every row from Friday 12:15 to Tuesday 10:15.
 in_hours_rows = fit.with_columns(weight_sum=pl.col("in_hours").struct.field("weight_sum"))
-friday_last = in_hours_rows.filter(pl.col("local") == pl.datetime(2024, 1, 12, 11, 45, time_zone=ZONE))
-stretch = in_hours_rows.filter(pl.col("local") >= pl.datetime(2024, 1, 12, 12, 0, time_zone=ZONE),
-                               pl.col("local") <= pl.datetime(2024, 1, 16, 10, 0, time_zone=ZONE))
-print(f"Fri 11:45 reads {friday_last['weight_sum'][0]:.4f} before its own update; the {stretch.height} rows "
-      f"from Fri 12:00 to Tue 10:00 read {stretch['weight_sum'].n_unique()} value, {stretch['weight_sum'][0]:.4f}")
+friday_last = in_hours_rows.filter(pl.col("local") == pl.datetime(2024, 1, 12, 12, 0, time_zone=ZONE))
+stretch = in_hours_rows.filter(pl.col("local") >= pl.datetime(2024, 1, 12, 12, 15, time_zone=ZONE),
+                               pl.col("local") <= pl.datetime(2024, 1, 16, 10, 15, time_zone=ZONE))
+print(f"Fri 12:00 reads {friday_last['weight_sum'][0]:.4f} before its own update; the {stretch.height} rows "
+      f"from Fri 12:15 to Tue 10:15 read {stretch['weight_sum'].n_unique()} value, {stretch['weight_sum'][0]:.4f}")
 ```
 
 ```text
-Fri 11:45 reads 11.9011 before its own update; the 125 rows from Fri 12:00 to Tue 10:00 read 1 value, 12.4957
+Fri 12:00 reads 11.9011 before its own update; the 125 rows from Fri 12:15 to Tue 10:15 read 1 value, 12.4957
 ```
 
 ## Choose the half-life in active units
@@ -261,18 +262,30 @@ choice of the number itself, which is the same as on any clock.
 
 ## Choose the period's edges
 
-**The period in this recipe is closed on its left and open on its
-right:** a row at exactly 10:00:00 is in, and a row at exactly 12:00:00 is
-out. The weight is where it is decided, with `seconds_in >= 0` and
-`seconds_in < LEN`. The clock does not need the choice, since a row at
-either edge has the clock of the edge. The start of this period is where
-the last one ended, and its end is where the next one starts.
-**To include the end,** write `seconds_in <= LEN` in the weight. A row at
-exactly 12:00:00 is then learned, at the clock value the next period
-starts from, so the next period's first row is zero steps after it.
+**Learn on the period `(start, end]`: a row at the start is out, and a
+row at its end is in.** Rows with the same clock value are one instant,
+and a window reads an instant whole, as Polars' `rolling_*_by` does: a
+row's window holds every row of its instant, including the rows after it
+in the frame. An active-time clock makes one instant span the off hours,
+since every row from a period's end to the next period's start has the
+same clock value. A period must not put a learned row at the start of an
+instant that holds earlier rows that are not learned. Under `[start,
+end)`, Friday's 10:00 row would be learned, at the clock value of
+Thursday's end. It would share an instant with Thursday's 12:00 row and
+every row up to it, and a window feature on those rows would read Friday
+10:00's value 22 hours early, a look-ahead.
 
-The edges are those of the seconds you take. The recipe reads the wall
-clock to the second, so rows within the same second share a clock value.
+Under `(start, end]` the first row learned on a day is 15 minutes after
+the start, at a clock value after the previous day's end. The instant at a
+day's end holds that day's last learned row, at the period's end, first,
+and after it only rows with no weight. So no row of any instant reads a
+later row. [Check that no row reads a later row](#check-that-no-row-reads-a-later-row)
+runs the test.
+
+The row at the start has the clock of the start, which is where the last
+period ended, and it is predicted and not learned. The edges are those of
+the seconds you take: the recipe reads the wall clock to the second, so
+rows within the same second share a clock value.
 
 ## Keep the clock's checks quiet
 
@@ -313,15 +326,18 @@ Polars' `ewm_mean_by` over the rows in the period alone:
 
 ```python
 # An EW mean of x0 over the rows in the period, on the clock of active time.
-level = learned.rheon.with_windows(
-    level=rp.ops.ewm_mean(pl.when(pl.col("in_period")).then(pl.col("x0")), half_life=5 * 3600.0),
-    clock="active_t", gap_cap=float(LEN),
-).collect()
+def window_level(frame):
+    return frame.rheon.with_windows(
+        level=rp.ops.ewm_mean(pl.when(pl.col("in_period")).then(pl.col("x0")), half_life=5 * 3600.0),
+        clock="active_t", gap_cap=float(LEN),
+    ).collect()
 
-# From Friday 12:00 to Tuesday 09:45 no row is in the period, and the mean does not move.
+level = window_level(learned)
+
+# From Friday 12:00 to Tuesday 10:00 the period's last learned row is the only one in the stretch, and the mean does not move.
 quiet = level.filter(pl.col("local") >= pl.datetime(2024, 1, 12, 12, 0, time_zone=ZONE),
-                     pl.col("local") <= pl.datetime(2024, 1, 16, 9, 45, time_zone=ZONE))
-print(f"{quiet.height} rows from Fri 12:00 to Tue 09:45 read {quiet['level'].n_unique()} value")
+                     pl.col("local") <= pl.datetime(2024, 1, 16, 10, 0, time_zone=ZONE))
+print(f"{quiet.height} rows from Fri 12:00 to Tue 10:00 read {quiet['level'].n_unique()} value")
 
 # On the rows in the period, Polars' ewm_mean_by, with the same half-life, on the same clock.
 inside_rows = level.filter(pl.col("in_period")).with_columns(
@@ -332,13 +348,58 @@ print(f"{inside_rows.height} rows in the period; largest gap from ewm_mean_by: "
 ```
 
 ```text
-124 rows from Fri 12:00 to Tue 09:45 read 1 value
+125 rows from Fri 12:00 to Tue 10:00 read 1 value
 48 rows in the period; largest gap from ewm_mean_by: 4.4e-16
 ```
 
 The mean reads the periods only. The rows outside them neither enter it
 nor age it, and a mean of the rows in the period equals Polars' on those
 rows alone.
+
+## Check that no row reads a later row
+
+**Change a row, and check that no row before it moves.** A row's
+prediction and its window feature are made from the rows up to it, so a
+change to one row's values leaves every earlier row's output as it was.
+This code changes Friday's first learned row, at 10:15, in a copy: its
+`x0` and its target. It runs the model and the window again, and compares
+the rows before it. It then runs the same test with the period closed on
+its left, `[start, end)`, which this page does not use:
+
+```python
+# A copy with Friday 10:15's x0 and target changed, and the rows before that row, in both runs.
+first_of_friday = pl.col("local") == pl.datetime(2024, 1, 12, 10, 15, time_zone=ZONE)
+changed = learned.with_columns(x0=pl.when(first_of_friday).then(100.0).otherwise(pl.col("x0")),
+                               y=pl.when(first_of_friday).then(-100.0).otherwise(pl.col("y")))
+earlier = pl.col("local") < pl.datetime(2024, 1, 12, 10, 15, time_zone=ZONE)
+
+# The model, the window and the number of earlier rows, in the run and in the changed copy.
+fit_changed = changed.rheon.fit_predict([in_hours]).collect()
+level_changed = window_level(changed)
+same_fit = fit.filter(earlier)["in_hours"].equals(fit_changed.filter(earlier)["in_hours"])
+same_level = level.filter(earlier)["level"].equals(level_changed.filter(earlier)["level"])
+print(f"{fit.filter(earlier).height} rows before Fri 10:15: model output unchanged {same_fit}, window level unchanged {same_level}")
+
+# The same test, with the period closed on its left: Friday's 10:00 row is learned, and changed.
+left = prepared.with_columns(in_period=pl.col("open_day") & (seconds_in >= 0) & (seconds_in < LEN))
+first_left = pl.col("local") == pl.datetime(2024, 1, 12, 10, 0, time_zone=ZONE)
+left_changed = left.with_columns(x0=pl.when(first_left).then(100.0).otherwise(pl.col("x0")))
+before = pl.col("local") < pl.datetime(2024, 1, 12, 10, 0, time_zone=ZONE)
+level_left, level_left_changed = window_level(left), window_level(left_changed)
+moved = (level_left.filter(before)["level"] != level_left_changed.filter(before)["level"]).sum()
+print(f"closed on the left: {moved} rows before Fri 10:00 read a window that moved")
+```
+
+```text
+42 rows before Fri 10:15: model output unchanged True, window level unchanged True
+closed on the left: 25 rows before Fri 10:00 read a window that moved
+```
+
+With the period closed on its right, the 42 rows before the changed row
+read the same model output and the same window level, whatever the
+changed row holds. Closed on its left, the window level of 25 rows moves:
+Thursday's 12:00 row and the rows after it, to Friday's 09:45, each read
+the value of Friday's 10:00 row.
 
 ## Know what `min_weight` sees
 
@@ -359,13 +420,13 @@ print(f"rows withheld below min_weight: {by_day}; none on the other {withheld.he
 ```
 
 ```text
-rows withheld below min_weight: {'Thu 11 Jan': 33, 'Fri 12 Jan': 13}; none on the other 7 days
+rows withheld below min_weight: {'Thu 11 Jan': 33, 'Fri 12 Jan': 14}; none on the other 7 days
 ```
 
 The 33 rows of Thursday are withheld, since the model has learned 8
 rows by the end of the period, and holds under a weight of 10. Friday's
-13 are withheld up to its sixth row in the period, at 11:15, where the
-weight first reaches 10. From there the fit is above the floor, and a
+14 are withheld up to 11:15. The sixth row learned that day, at 11:30, is
+the first to read a weight of 10. From there the fit is above the floor, and a
 night or a weekend does not lower it, since a row outside the period
 adds no weight and takes no step.
 
@@ -414,6 +475,7 @@ weight_sum on the last row: 23.794717; by hand 23.794717
 |---|---|---|
 | the coefficients move outside the period | the rows outside it have weight 1 | make the weight 0 where `in_period` is false, and name the column in `weight=` |
 | a row outside the period has no prediction | the model has not yet learned enough weight to meet `min_weight`, or has learned nothing yet | wait for the periods to add the weight, or lower `min_weight`; [Decide when a model is ready](decide-when-a-model-is-ready.md) |
+| a window feature on a row outside the period moves when a later row changes | a row learned at the start of the period shares an instant with the rows before it | learn on `(start, end]`, as [Choose the period's edges](#choose-the-periods-edges) says |
 | a refusal for a step back | the rows are not in time order, so a clock value is lower than the one before it | sort the query by the timestamp before the bank |
 | `active_t` moves on a weekend or a holiday | the day is open in the query's calendar | give the holiday in `HOLIDAYS`, in the count and in `is_business_day` |
 | the trading day's number is off by one near midnight UTC | the date was taken in UTC, not in the exchange's zone | take the date after `dt.convert_time_zone(ZONE)`, as the recipe does |
