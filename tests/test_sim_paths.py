@@ -51,7 +51,7 @@ def test_a_singular_state_is_factored_with_a_rounding_scale_nudge():
         ),
         (
             dict(states=[0.3], async_rates=[1.0, 0.0]),
-            "rp.sim.regimes: each rate of async_rates must be above 0",
+            "rp.sim.regimes: each rate of async_rates must be a finite number above 0",
         ),
     ],
 )

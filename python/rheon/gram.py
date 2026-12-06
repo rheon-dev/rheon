@@ -719,7 +719,7 @@ def merge(grams: Sequence[Gram], *, within: bool = False) -> Gram:
             d = mb - mean
             cb = matrix(p)
             spread = np.outer(d, d)[iu] if packed else np.outer(d, d)
-            como = (w * como + wb * cb) / total + (w * wb / total**2) * spread
+            como = (w * como + wb * cb) / total + _share_product(w, wb, total) * spread
             mean = mean + (wb / total) * d
         w = total
         q = None if q is None else _add_opt(q, _q_of(p))
@@ -779,7 +779,7 @@ def merge(grams: Sequence[Gram], *, within: bool = False) -> Gram:
         "columns": cols,
         "targets": targets,
         "weight_sum": w,
-        "n_kish": None if q is None or q <= 0.0 else w * w / q,
+        "n_kish": _pooled_kish(parts, w, q),
         "means": mean,
         "comoments": como,
         "cross_moments": cross,
@@ -788,9 +788,7 @@ def merge(grams: Sequence[Gram], *, within: bool = False) -> Gram:
         "target_weights": tw,
         "target_means": tmean,
         "target_vars": tvar,
-        "target_n_kish": None
-        if tq is None
-        else np.divide(tw * tw, tq, out=np.full_like(tq, np.nan), where=tq > 0.0),
+        "target_n_kish": _pooled_target_kish(np, parts, tw, tq),
         # A lagged cross-moment pairs a row with the row `l` back *in its own
         # part*, and the pairing across a part boundary is exactly what no
         # part holds. There is no Chan-style update for it, so a pooled Gram
@@ -921,7 +919,7 @@ def _merge_within(np: Any, parts: list[Gram], cols: list[str], targets: list[str
         "columns": cols,
         "targets": targets,
         "weight_sum": w,
-        "n_kish": None if q is None or q <= 0.0 else w * w / q,
+        "n_kish": _pooled_kish(parts, w, q),
         "means": means,
         "comoments": como,
         "cross_moments": cc.copy(),
@@ -930,9 +928,7 @@ def _merge_within(np: Any, parts: list[Gram], cols: list[str], targets: list[str
         "target_weights": tw,
         "target_means": np.zeros(m),
         "target_vars": tvar,
-        "target_n_kish": None
-        if tq is None
-        else np.divide(tw * tw, tq, out=np.full_like(tq, np.nan), where=tq > 0.0),
+        "target_n_kish": _pooled_target_kish(np, parts, tw, tq),
         "lags": None,
         "lag_comoments": None,
         "within_parts": sum(
@@ -1137,13 +1133,88 @@ def _q_of(g: Gram) -> float | None:
     return w * w / float(nk)
 
 
-def _target_q(np: Any, g: Gram) -> Any:
+def _target_q(np: Any, g: Gram, scale: Any = None) -> Any:
+    """Each target's `sum(w**2)`, back out of `target_n_kish`, with the
+    weights divided by `scale` where one is given. A target with weight
+    whose count is NaN is not known, and reads NaN: read as 0 it was a part
+    of infinite Kish size, and pooled 1000 and 10 into 10201 rows (review
+    2026-12-05, THY-12)."""
     nk = g.get("target_n_kish")
     if nk is None:
         return None
     nk = np.asarray(nk, dtype=float)
     tw = np.asarray(g["target_weights"], dtype=float)
-    return np.divide(tw * tw, nk, out=np.zeros_like(tw), where=np.isfinite(nk) & (nk > 0.0))
+    if scale is not None:
+        tw = tw / scale
+    with np.errstate(over="ignore", under="ignore"):
+        q = np.divide(tw * tw, nk, out=np.zeros_like(tw), where=np.isfinite(nk) & (nk > 0.0))
+    return np.where((tw != 0.0) & np.isnan(nk), np.nan, q)
+
+
+#: The weights whose squares, and those squares over a count, stay normal
+#: floats: inside it the pooled Kish size is `W**2 / sum(W_i**2 / n_i)` as
+#: written, and outside it the weights are divided by `W` first.
+_KISH_PLAIN = (2.0**-480, 2.0**480)
+
+
+def _plain_weight(w: Any) -> Any:
+    lo, hi = _KISH_PLAIN
+    a = abs(w)
+    return (a == 0.0) | ((a >= lo) & (a <= hi))
+
+
+def _share_product(w: float, wb: float, total: float) -> float:
+    """`w * wb / total**2`, the weight of the gap between two parts' means;
+    as the product of the two shares where `total**2` under- or overflows
+    (a weight below about `1e-162` or above `1e154`)."""
+    try:
+        return w * wb / total**2
+    except (ZeroDivisionError, OverflowError):
+        return (w / total) * (wb / total)
+
+
+def _pooled_kish(parts: Sequence[Gram], w: float, q: float | None) -> float | None:
+    """The parts' pooled Kish size, `W**2 / sum(W_i**2 / n_i)`, from `q`, the
+    sum as the merge formed it. Where a weight's square would under- or
+    overflow, it is formed in scaled form, `1 / sum((W_i / W)**2 / n_i)`,
+    which a common scale of every weight does not move (review 2026-12-05,
+    THY-12: a weight of `1e-170` divided by zero)."""
+    weights = [float(p["weight_sum"]) for p in parts]
+    if all(_plain_weight(x) for x in (*weights, w)):
+        return None if q is None or q <= 0.0 else w * w / q
+    if q is None:
+        return None
+    scaled = 0.0
+    for p, wi in zip(parts, weights, strict=True):
+        if wi == 0.0:
+            continue
+        nk = p.get("n_kish")
+        if nk is None or not nk > 0.0:
+            return None
+        scaled += (wi / w) ** 2 / float(nk)
+    return 1.0 / scaled if scaled > 0.0 else None
+
+
+def _pooled_target_kish(np: Any, parts: Sequence[Gram], tw: Any, tq: Any) -> Any:
+    """Each target's pooled Kish size, as :func:`_pooled_kish` forms the
+    shared one: as written where every weight on the target is plain, in
+    scaled form where one is not, and NaN where a part's count is not
+    known."""
+    if tq is None:
+        return None
+    with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+        plain = np.divide(tw * tw, tq, out=np.full_like(tq, np.nan), where=tq > 0.0)
+    ok = _plain_weight(tw)
+    for p in parts:
+        ok = ok & _plain_weight(np.asarray(p["target_weights"], dtype=float))
+    if ok.all():
+        return plain
+    scale = np.where(tw > 0.0, tw, 1.0)
+    qs = np.zeros_like(tw)
+    for p in parts:
+        qs = qs + _target_q(np, p, scale)
+    scaled = np.divide(1.0, qs, out=np.full_like(qs, np.nan), where=qs > 0.0)
+    return np.where(ok, plain, scaled)
 
 
 @renamed_keywords("rheon.gram.subset", {"cols": "columns"})
@@ -1819,7 +1890,10 @@ def _ridge_solves(np: Any, a: Any, b: Any, ridges: Any) -> Any:
             except np.linalg.LinAlgError:
                 pass
         d, v = np.linalg.eigh(h)
-        return (v @ ((v.T @ (b / e)) / d)) / e
+        # A singular system's zero eigenvalue gives the NaN the docstring
+        # promises, without a warning about it.
+        with np.errstate(divide="ignore", invalid="ignore"):
+            return (v @ ((v.T @ (b / e)) / d)) / e
 
     raw = None
     for i, r in enumerate(ridges):
@@ -1829,7 +1903,8 @@ def _ridge_solves(np: Any, a: Any, b: Any, ridges: Any) -> Any:
                 d, v = np.linalg.eigh(a)
                 raw = (d, v, v.T @ b)
             d, v, vb = raw
-            out[i] = v @ (vb / (d + r))
+            with np.errstate(divide="ignore", invalid="ignore"):
+                out[i] = v @ (vb / (d + r))
         else:
             out[i] = equilibrated(float(r))
     return out

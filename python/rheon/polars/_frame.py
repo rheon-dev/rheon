@@ -858,7 +858,6 @@ _ORDER_FREE_ANY = frozenset(
         "targets",
         "features",
         "feature_sets",
-        "max_state_bytes",
         "min_weight",
         # The readiness gates withhold output and change no number a fit
         # produces, and the per-row field is read from the state; order-free
@@ -1253,7 +1252,15 @@ def _specs_of(specs: Specs | ModelBank | State, what: str) -> list[dict[str, Any
 
 #: The fields laid out like ``coef``, one value per coefficient, longest
 #: prefix first.
-_BESIDE_COEF = ("support_coef", "se_coef_hc0", "se_coef_hac", "se_coef", "dfbetas")
+_BESIDE_COEF = (
+    "support_coef",
+    "se_coef_hc0",
+    "se_coef_hc2",
+    "se_coef_hac",
+    "se_coef_cluster",
+    "se_coef",
+    "dfbetas",
+)
 
 
 def _unnest_exprs(
@@ -1324,7 +1331,8 @@ def _unnest_exprs(
             # coefficient (docs/WARMUP-AND-CONVERGENCE.md §2.2, docs/PLAN.md
             # tasks 116 and 221 (c)) -- so they unnest the same way,
             # `support_coef_<t>_<term>`, `se_coef_<t>_<term>` and
-            # `se_coef_hc0_<t>_<term>`. The longer prefixes are tried first.
+            # `se_coef_hc0_<t>_<term>` (and `hc2`, `hac`, `cluster`). The
+            # longer prefixes are tried first.
             beside = next((b for b in _BESIDE_COEF if field.startswith(b)), "")
             base = "coef" + field.removeprefix(beside) if beside else field
             if base not in lists:
@@ -1806,8 +1814,9 @@ class LazyFrameRheonNamespace:
         - ``support_coef``, the share of each coefficient the data
           determined, the same way, as ``support_coef_{target}_{term}...``;
         - ``se_coef`` as ``se_coef_{target}_{term}...``, and the robust
-          ``se_coef_hc0`` and ``se_coef_hac`` as
-          ``se_coef_hc0_{target}_{term}...``.
+          ``se_coef_hc0``, ``se_coef_hc2``, ``se_coef_hac`` and
+          ``se_coef_cluster`` as ``se_coef_hc0_{target}_{term}...`` and so
+          on.
 
         .. rubric:: Raises
 

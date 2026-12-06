@@ -164,7 +164,8 @@ def to_json(spec: dict[str, Any] | Sequence[dict[str, Any]]) -> str:
         A parameter is ``NaN``, which no parameter means anything by.
     ``TypeError``
         A value has no JSON form, such as a set, naming the spec and the
-        parameter.
+        parameter; or ``spec`` is neither a spec nor a list or tuple of
+        them, such as a str, bytes or a set.
 
     .. rubric:: Examples
 
@@ -187,6 +188,14 @@ def to_json(spec: dict[str, Any] | Sequence[dict[str, Any]]) -> str:
     """
     if isinstance(spec, Mapping):
         return _json(dict(spec))
+    if isinstance(spec, (str, bytes, bytearray)) or not isinstance(spec, Sequence):
+        # A str is a sequence of characters, a set has no order, and
+        # `list()` of either wrote something that is no list of specs.
+        raise TypeError(
+            "rheon.spec.to_json: spec must be a spec, as a builder of rheon.spec returns it, "
+            f"or a list or tuple of them, but it is a {type(spec).__name__}. Pass a spec or "
+            "a list of specs."
+        )
     return _json(list(spec))
 
 
@@ -195,21 +204,100 @@ def _from_json(text: str) -> Any:
     for infinite numeric parameters become floats again, so a loaded bank's
     ``specs`` compare equal to the dicts that built it (a ``rp.target`` table
     that names its own column comes back as the column, which is what it is).
-    Only the numeric parameters are touched -- a feature column may be called
-    ``"inf"``."""
 
-    def dec(v: Any, numeric: bool) -> Any:
-        if isinstance(v, dict):
-            # Under a numeric parameter a dict's values are numbers too:
-            # `window_budget = {"thin": inf}` (review 2026-09-12, P4).
-            return {k: dec(x, numeric or k in _NUMERIC_KEYS) for k, x in v.items()}
-        if isinstance(v, list):
-            return [dec(x, numeric) for x in v]
-        if numeric and v in ("inf", "-inf"):
+    Only a position the parameter's annotation reads as a number is touched:
+    a column may be called ``"inf"``, and so may a ``coef_prior`` column or a
+    ``forecast_spans`` label, under parameters that also take numbers
+    (review 2026-12-05, IMP-15 (4))."""
+
+    return _decode(json.loads(text))
+
+
+def _members(hints: Any) -> list[Any]:
+    """The alternatives of a tuple of annotations, unions flattened."""
+    out: list[Any] = []
+    stack = list(hints)
+    while stack:
+        h = stack.pop()
+        if typing.get_origin(h) in (types.UnionType, typing.Union):
+            stack.extend(typing.get_args(h))
+        else:
+            out.append(h)
+    return out
+
+
+def _at(v: Any, hints: Any) -> Any:
+    """``v`` decoded where ``hints``, the annotations of its position, read a
+    number: ``"inf"`` and ``"-inf"`` become floats only where a ``float`` is
+    one of the position's alternatives, so a name beside it stays a name.
+
+    A list is read by the list-shaped alternatives (``list``, ``Sequence``,
+    ``tuple``); a dict-shaped alternative also reads a list of two-entry lists,
+    as a builder writes ``{label: span}`` (``forecast_spans``). A dict is read
+    by the dict-shaped alternatives and the tables (``TypedDict``). A shape no
+    alternative reads is decoded as a spec's table is, by its keys."""
+    members = _members(hints)
+    if isinstance(v, str):
+        if v in ("inf", "-inf") and float in members:
             return math.inf if v == "inf" else -math.inf
         return v
+    if isinstance(v, list):
+        items: list[Any] = []
+        positional: list[tuple[Any, ...]] = []
+        pairs: list[tuple[Any, Any]] = []
+        for m in members:
+            origin = typing.get_origin(m)
+            args = typing.get_args(m)
+            if origin in (list, Sequence):
+                items.append(args[0])
+            elif origin is tuple:
+                if len(args) == 2 and args[1] is Ellipsis:
+                    items.append(args[0])
+                else:
+                    positional.append(args)
+            elif origin in (dict, Mapping):
+                pairs.append(args)
+        if positional and len(v) in {len(p) for p in positional}:
+            n = len(v)
+            return [_at(x, tuple(p[i] for p in positional if len(p) == n)) for i, x in enumerate(v)]
+        if not items and not pairs:
+            return _decode(v)
+        item_lists = any(typing.get_origin(m) in (list, Sequence, tuple) for m in _members(items))
+        out = []
+        for x in v:
+            if pairs and isinstance(x, list) and len(x) == 2 and not item_lists:
+                out.append(
+                    [_at(x[0], tuple(k for k, _ in pairs)), _at(x[1], tuple(w for _, w in pairs))]
+                )
+            else:
+                out.append(_at(x, tuple(items)))
+        return out
+    if isinstance(v, dict):
+        values = [typing.get_args(m)[1] for m in members if typing.get_origin(m) in (dict, Mapping)]
+        tables = [m for m in members if typing.is_typeddict(m)]
+        if values:
+            return {k: _at(x, tuple(values)) for k, x in v.items()}
+        if tables:
+            fields: dict[str, list[Any]] = {}
+            for t in tables:
+                for k, h in typing.get_type_hints(t).items():
+                    fields.setdefault(k, []).append(h)
+            return {
+                k: _at(x, tuple(fields[k])) if k in fields else _decode(x) for k, x in v.items()
+            }
+        return _decode(v)
+    return v
 
-    return dec(json.loads(text), False)
+
+def _decode(v: Any) -> Any:
+    """A value read by its keys alone: a dict's keys are parameters (the spec,
+    its model table, a formula's arguments), each value decoded by its key's
+    annotations, and nothing else moves."""
+    if isinstance(v, dict):
+        return {k: _at(x, _KEY_HINTS[k]) if k in _KEY_HINTS else _decode(x) for k, x in v.items()}
+    if isinstance(v, list):
+        return [_decode(x) for x in v]
+    return v
 
 
 # The builders' annotations are the contract, and these two functions read
@@ -2295,24 +2383,33 @@ def ewridge(
     return _common(name, model, targets=targets, features=features, **common)
 
 
-def _numeric_keys() -> frozenset[str]:
-    """Every parameter, across the builders, whose annotation admits a float.
+def _admits_float(hint: Any) -> bool:
+    """Whether ``hint`` admits a float, up to three levels down."""
+    leaves = {hint, *typing.get_args(hint)}
+    leaves |= {a for h in list(leaves) for a in typing.get_args(h)}
+    leaves |= {a for h in list(leaves) for a in typing.get_args(h)}
+    return float in leaves
+
+
+def _key_hints() -> dict[str, tuple[Any, ...]]:
+    """Every parameter, across the builders, whose annotation admits a float,
+    with every annotation the builders give it: :func:`_from_json` reads a
+    stored value by them, position by position.
 
     Every builder in ``__all__``: a list kept by hand named sixteen of
     twenty-one, and a float of the other five -- ``bocpd``'s ``hazard``, say
     -- came back from a state file as the string ``"inf"`` (review
     2026-09-12, D8)."""
-    keys = set()
+    every: dict[str, tuple[Any, ...]] = {}
     helpers = {"output_fields", "output_index", "coef_fields", "coef_index"}
     builders = [globals()[name] for name in __all__ if name not in helpers]
     for fn in (_common, *builders):
         for key, hint in typing.get_type_hints(getattr(fn, "__wrapped__", fn)).items():
-            leaves = {hint, *typing.get_args(hint)}
-            leaves |= {a for h in list(leaves) for a in typing.get_args(h)}
-            leaves |= {a for h in list(leaves) for a in typing.get_args(h)}
-            if float in leaves:
-                keys.add(key)
-    return frozenset(keys)
+            if hint not in every.get(key, ()):
+                every[key] = (*every.get(key, ()), hint)
+    # A key keeps every builder's annotation, so a name one builder takes
+    # where another takes a number is read as either (`params`).
+    return {k: hints for k, hints in every.items() if any(map(_admits_float, hints))}
 
 
 def _clock_keys() -> frozenset[str]:
@@ -5054,7 +5151,8 @@ UNSUPERVISED = frozenset(
     }
 )
 
-_NUMERIC_KEYS = _numeric_keys()
+_KEY_HINTS = _key_hints()
+_NUMERIC_KEYS = frozenset(_KEY_HINTS)
 _CLOCK_KEYS = _clock_keys()
 
 

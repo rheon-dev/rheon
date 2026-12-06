@@ -32,6 +32,36 @@ functions or window operators, outside the `Moves:` grammar.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A spec's names called `"inf"` come back as names** (PLAN 648): a
+  loaded bank's `specs` read the string `"inf"` as an infinity anywhere
+  under a parameter that takes numbers, so a `coef_prior` column or a
+  `forecast_spans` label called `"inf"` came back as `float("inf")`. It is
+  now read as a number only where the parameter's annotation takes one.
+- **`rheon.spec.to_json` refuses a str, bytes or a set** (PLAN 648): it
+  wrote `"ridge"` as the list of its characters and a set in no fixed
+  order. It takes a spec, or a list or tuple of them.
+- **`rheon.unnest` splits `se_coef_hc2` and `se_coef_cluster`** (PLAN 648)
+  into one column per coefficient, as it splits `se_coef_hc0`; they were
+  left as list columns.
+- **`rp.ops.fourier` reads a `UInt64` clock past `2**63`** (PLAN 648): it
+  is reduced modulo the period before its cast to `Int64`, which refused
+  it. Every clock it read before gives the same bits.
+- **`rp.sim.regimes` refuses a NaN or infinite `async_rates`** (PLAN 648)
+  by name, where NumPy's `lam value too large` was raised.
+- **`rheon.gram`'s ridge path at a ridge of 0 gives a singular system's NaN
+  without a `RuntimeWarning`** (PLAN 648); the values are unchanged.
+- **`rheon.gram.merge` pools Grams of weights below about `1e-162` or
+  above `1e154`** (PLAN 648): the gap between two parts' means and the
+  pooled Kish sizes are formed in scaled form there, where a weight's
+  square under- or overflowed and the merge raised `ZeroDivisionError`
+  or `OverflowError`. A part with weight on a target whose
+  `target_n_kish` is NaN makes that target's pooled count NaN; it read the
+  part as one of infinite Kish size (10201 rows from weights 1000 and 10).
+  Helpers move: `rheon.gram.merge`, only on
+  such inputs.
+
 ## [2.1.0] — 2026-12-02
 
 ### Changed
