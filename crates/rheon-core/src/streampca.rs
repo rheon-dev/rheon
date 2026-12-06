@@ -89,7 +89,15 @@
 //! tail would loosen the test on its estimate's small-sample bias alone
 //! (a sample's kurtosis reads low on few rows). With it the size at a tie
 //! was 1.05% at t(5) on 200 rows, 0.78% on 2,000, and 0.90% and 0.97% on
-//! normal rows. A
+//! normal rows. A fourth power passes the largest double from a deviation
+//! of about `1e77` along a direction, inside the inputs' range, so the
+//! `m4_j` are kept as the moments of `(e_j . d) 2^-s`, beside the exponent
+//! `s`: 0, the plain arithmetic, while they stay inside the doubles, and
+//! moved by an exact power of two past that and back once they fit again.
+//! The ratio is read with its numerator and denominator taken by one power
+//! of two, so the same rows in any unit read the same `1 + kappa`, to the
+//! bit wherever the plain arithmetic would have stayed inside the doubles.
+//! A
 //! neighbor of no variance (below the trace's rounding) is told apart once
 //! `N` exceeds the rows that could leave it at none, `N > i + 1` for the
 //! neighbor at index `i`, since `N` rows span at most `N - 1` dimensions.
@@ -329,8 +337,15 @@ pub struct StreamPca {
     vals: Vec<f64>,
     /// The fourth moment along each direction, `(e_j . d)^4` under the
     /// recursion its variance takes: the rows' kurtosis the gap test is
-    /// scaled by (the module docs).
+    /// scaled by (the module docs). Kept as the moments of `(e_j . d) 2^-s`,
+    /// so the fourth moments are `fourth · 16^s`, `s` [`Self::fourth_scale`].
     fourth: Vec<f64>,
+    /// The power of two `fourth` is kept at: 0, and not written, while the
+    /// fourth powers stay inside the doubles; a fourth power passes the
+    /// largest double from deviations of about `1e77` along a direction,
+    /// which the inputs may reach.
+    #[serde(default, skip_serializing_if = "crate::sqsum::is_zero")]
+    fourth_scale: i32,
     #[serde(skip)]
     scratch: Scratch,
 }
@@ -345,6 +360,7 @@ impl StreamPca {
             rows: vec![0.0; q * k],
             vals: vec![0.0; q],
             fourth: vec![0.0; q],
+            fourth_scale: 0,
             scratch: Scratch::default(),
             cfg,
         })
@@ -410,9 +426,42 @@ impl StreamPca {
                 l2 += l * l;
             }
         }
-        // Infinite where the fourth moments sum past the largest double: no
-        // gap passes then.
+        if self.fourth_scale != 0 || !(l2.is_finite() && m4.is_finite()) {
+            return self.kurtosis_scale_scaled();
+        }
         let r = m4 / (3.0 * l2);
+        if r > 1.0 { r } else { 1.0 }
+    }
+
+    /// [`Self::kurtosis_scale`] where the fourth moments are kept at a power
+    /// of two, or the variances' squares pass the largest double: the same
+    /// ratio with its numerator and denominator taken by the same power of
+    /// two, `2^-2e` with `2^e` above the largest variance, so it rounds as
+    /// the plain one does wherever that one stays inside the doubles, and is
+    /// the same number for the same rows in any unit. Read as 1 where its
+    /// numerator underflows, and infinite, no gap passing, where it
+    /// overflows: tails past the doubles' reach.
+    #[cold]
+    #[inline(never)]
+    fn kurtosis_scale_scaled(&self) -> f64 {
+        let top = self
+            .vals
+            .iter()
+            .fold(0.0_f64, |m, l| if l.is_finite() { m.max(*l) } else { m });
+        if top <= 0.0 {
+            return 1.0;
+        }
+        let (_, e) = crate::held_median::frexp(top);
+        let (mut m4, mut l2) = (0.0, 0.0);
+        for (l, f) in self.vals.iter().zip(&self.fourth) {
+            if *l > 0.0 {
+                m4 += f;
+                let ls = crate::sqsum::ldexp(*l, -e);
+                l2 += ls * ls;
+            }
+        }
+        let num = crate::sqsum::ldexp(m4, 4 * i64::from(self.fourth_scale) - 2 * e);
+        let r = num / (3.0 * l2);
         if r > 1.0 { r } else { 1.0 }
     }
 
@@ -472,6 +521,7 @@ impl StreamPca {
             self.rows.fill(0.0);
             self.vals.fill(0.0);
             self.fourth.fill(0.0);
+            self.fourth_scale = 0;
             return;
         }
         if ab <= 0.0 {
@@ -479,15 +529,29 @@ impl StreamPca {
             return;
         }
         // The fourth moment along each direction before the row, under the
-        // recursion its variance takes (`a l + a b p^2`).
+        // recursion its variance takes (`a l + a b p^2`): the plain step
+        // while the scale is 0 and each result stays inside the doubles, and
+        // from the first one that does not, the step at a power of two.
         let k = self.cfg.n_features;
-        for (j, f) in self.fourth.iter_mut().enumerate() {
-            let p = dot(&self.rows[j * k..(j + 1) * k], &self.scratch.d);
-            let p2 = p * p;
-            // A deviation past `1e77` overflows its fourth power: held at
-            // the largest double, a tail as heavy as one can be written,
-            // which withholds the gate rather than reading as normal rows.
-            *f = (a * *f + ab * (p2 * p2)).min(f64::MAX);
+        let mut from = if self.fourth_scale == 0 {
+            None
+        } else {
+            Some(0)
+        };
+        if from.is_none() {
+            for (j, f) in self.fourth.iter_mut().enumerate() {
+                let p = dot(&self.rows[j * k..(j + 1) * k], &self.scratch.d);
+                let p2 = p * p;
+                let next = a * *f + ab * (p2 * p2);
+                if !next.is_finite() {
+                    from = Some(j);
+                    break;
+                }
+                *f = next;
+            }
+        }
+        if let Some(from) = from {
+            self.learn_fourth_scaled(from, a, ab);
         }
         let mut old = std::mem::take(&mut self.scratch.old);
         old.clear();
@@ -499,6 +563,46 @@ impl StreamPca {
         }
         sign_for_continuity(&mut self.rows, &old, self.cfg.n_features);
         self.scratch.old = old;
+    }
+
+    /// The fourth moments' step at a power of two, for the directions from
+    /// `from` on (those before it took the plain step): the scale moved
+    /// first, by an exact power of two, to where each projection `p` of the
+    /// row is at most `2^200` and each moment held at most `2^900`, so no
+    /// term of the step passes `2^901`; then `a f + a b (p 2^-s)^4`. A
+    /// product of exact powers of two rounds as the plain one does, so the
+    /// moments are the plain ones times `16^-s` to the bit wherever those
+    /// stay inside the doubles, and the scale comes back to 0, and the
+    /// plain step, once they fit there. A moment far below the largest
+    /// (`2^-1000` of it and less) may round to a subnormal or 0, which moves
+    /// the pooled ratio by no more than its rounding.
+    #[cold]
+    #[inline(never)]
+    fn learn_fourth_scaled(&mut self, from: usize, a: f64, ab: f64) {
+        let k = self.cfg.n_features;
+        let held = i64::from(self.fourth_scale);
+        let top_p = (from..self.fourth.len()).fold(0.0_f64, |m, j| {
+            m.max(dot(&self.rows[j * k..(j + 1) * k], &self.scratch.d).abs())
+        });
+        let top_f = self.fourth.iter().fold(0.0_f64, |m, f| m.max(*f));
+        let to = [
+            crate::shrink::steps_past(top_p, 200, 1),
+            held + crate::shrink::steps_past(top_f, 900, 4),
+        ]
+        .into_iter()
+        .fold(0, i64::max);
+        if to != held {
+            for f in &mut self.fourth {
+                *f = crate::sqsum::ldexp(*f, -4 * (to - held));
+            }
+            self.fourth_scale = to as i32;
+        }
+        let sd = crate::sqsum::ldexp(1.0, -to);
+        for j in from..self.fourth.len() {
+            let p = dot(&self.rows[j * k..(j + 1) * k], &self.scratch.d) * sd;
+            let p2 = p * p;
+            self.fourth[j] = a * self.fourth[j] + ab * (p2 * p2);
+        }
     }
 
     fn learn_svd(&mut self, a: f64, ab: f64) {
@@ -910,6 +1014,8 @@ impl OnlineModel for StreamPca {
                     || m.rows.len() != q * k
                     || m.vals.len() != q
                     || m.fourth.len() != q
+                    || !crate::sqsum::scale_fits(m.fourth_scale)
+                    || m.fourth_scale < 0
                 {
                     return Err(crate::model::damaged(
                         "pca",

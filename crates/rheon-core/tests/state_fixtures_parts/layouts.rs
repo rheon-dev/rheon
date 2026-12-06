@@ -53,7 +53,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     if regenerating() {
         return;
     }
-    const FORMS: [(&str, &[&str]); 379] = [
+    const FORMS: [(&str, &[&str]); 380] = [
         // `pca`'s fourth moments along its directions, the kurtosis its gap
         // test is scaled by (PLAN 584 M19-6).
         ("pca", &["model", "StreamPca", "fourth"]),
@@ -1027,6 +1027,9 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
             "gmm_spherical",
             &["model", "Gmm", "comps", "Spherical", "0", "w_sum"],
         ),
+        // `pca`'s fourth moments at a power of two (PLAN 680), after a
+        // value at the input bound.
+        ("pca_far", &["model", "StreamPca", "fourth_scale"]),
         // Ledoit and Wolf's fourth moments at a power of two (PLAN 646),
         // after a value at the input bound.
         (

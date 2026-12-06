@@ -4716,6 +4716,18 @@ pub fn all() -> Vec<Case> {
             Targets::None,
             40
         ),
+        // A value at the input bound five rows before the save: its fourth
+        // power along a direction passes the largest double, so the gap
+        // test's fourth moments are held at a power of two (PLAN 680).
+        case!(
+            "pca_far",
+            "StreamPca",
+            StreamPca,
+            StreamPca::new(pca_cfg(PcaMethod::Svd)).unwrap(),
+            3,
+            Targets::BoundAt(35),
+            40
+        ),
         // Oja's rule with a gain of its own.
         case!(
             "pca_oja",

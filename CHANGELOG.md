@@ -34,6 +34,39 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **`pca`'s gap test reads its rows' tails past `1e77`** (PLAN 680). The
+  test that tells a component from its neighbors scales its critical value
+  by `1 + kappa`, the rows' pooled standardized fourth moment along the
+  kept directions, `Σ m4_j / (3 Σ l_j²)`. A fourth power passes the largest
+  double from a deviation of about `1e77` along a direction, inside the
+  inputs' range: `m4_j` was then held at the largest double and, once the
+  variances' squares passed it too, the ratio read 0 and the factor 1, the
+  normal rows' value, whatever the tails, on every method; the code's own
+  comment said such rows withheld the gate. The `m4_j` are now kept at a
+  power of two of their own, moved by an exact power of two before a step
+  would leave the doubles (each projection of the row at most `2^200` and
+  each moment at most `2^900` there) and back to 0 once they fit, and the
+  ratio is read with its numerator and denominator taken by one power of
+  two. Rows `2^260` and `2^328` times a t(10) stream read the factor of the
+  stream itself, to the bit under `svd` and `oja`, and within `1e-12` under
+  `ccipca`, whose own step takes its norm at the vector's largest entry
+  there (2.1.0: 1 where the stream's is about 1.4); a row `1e30` times its
+  neighbors, at `2^170`, moves the power and brings it home as the decay
+  forgets it, every row's factor and gate the plain stream's to the bit.
+  Ordinary streams are untouched: the plain step is the one 2.1.0 ran
+  wherever its moments stayed inside the doubles. State: schema 73 (shared
+  with the entries above); the power is written only when it is not 0, so
+  every other state writes the bytes it did, and a 2.1.0 state loads at 0,
+  its moments exactly; one whose moments were held at the largest double
+  goes on from that moment, a tail as heavy as one can be written. Speed,
+  arm64, release, best of 7 runs of 200,000 rows, interleaved with an
+  identical-binary control (load 4-8): `ccipca` at `k = 3, 10` 128.1,
+  184.3 ns a row before and 130.7, 185.3 after (control 127.7, 183.8);
+  `svd` at `k = 10` 486.4 and 511.8 (control 486.6), but 504.9 and 496.4
+  (control 504.2) with every function aligned to 64 bytes, so a layout
+  effect: no change that holds across both layouts. Moves: `pca.*` after a
+  row whose projection on a kept direction passes about `1e77`.
+
 - **`ew_cov(shrinkage="ledoit_wolf")` and `pca(method="ccipca")` read
   rows past `1e77`** (PLAN 646; review 2026-12-05, THY-14). Inputs up to
   `1e100` are legal, but a fourth power of a deviation passes the largest
@@ -56,9 +89,9 @@ functions or window operators, outside the `Moves:` grammar.
   and up. Where the plain `|v|²` is not finite or is 0, the norm is now taken
   at the vector's largest entry, `m √(Σ (v_i / m)²)`: rows `2^256` to `2^328`
   times an ordinary stream give its variances times `4^e` and its loadings
-  to `1e-12`. (The gap test's tail factor reads 1 at such scales, its
-  fourth moments held at the largest double, so a row withheld at the
-  gate's edge in the ordinary stream may be read there; unchanged here.)
+  to `1e-12`. (The gap test's tail factor read 1 at such scales, its
+  fourth moments held at the largest double; the entry above reads it at
+  every scale.)
   Ordinary streams are untouched: against 2.1.0, 90 streams (`ew_cov` with
   `ledoit_wolf`, weighted and not, `ew_class` with it, `pca` under `ccipca`
   and `svd`, at no decay, half-lives of 50 and 3, about 0, at `1e3`, and

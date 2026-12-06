@@ -278,7 +278,7 @@ const PLAIN_F: f64 = f64::from_bits((700 + 1023) << 52);
 /// The least `n` with `x ≤ 2^(limit + per n)`, `x`'s binary exponent read
 /// by `frexp`, below 0 where `x` is under `2^limit`; where `x` is 0, one
 /// that bounds no scale.
-fn steps_past(x: f64, limit: i64, per: i64) -> i64 {
+pub(crate) fn steps_past(x: f64, limit: i64, per: i64) -> i64 {
     if x.is_nan() || x <= 0.0 {
         return -100_000;
     }
