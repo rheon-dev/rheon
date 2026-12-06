@@ -380,11 +380,12 @@ functions or window operators, outside the `Moves:` grammar.
   are 2.1.0's, and the rows' count takes over as the rows decay in; its
   coefficients, `P` and noise go on to the bit (schema 73; rule 5's
   forty-sixth exception holds the kept files to this). Moves:
-  `kalman.error_inflation_*` under a weight column or with rows sharing an
-  instant, `kalman.forecast_var_*` with rows sharing an instant, and
-  `kalman.*` on those streams under `max_error_inflation` or a diagnostic
-  that reads a row's inflation (the breaks' recursive residual, the tails,
-  `influence`).
+  `kalman.error_inflation_*`, `kalman.forecast_var_*` and `kalman.*`: the
+  first under a weight column or with rows sharing an instant, the second
+  with rows sharing an instant, and every field on those streams under
+  `max_error_inflation` or a diagnostic that reads a row's inflation (the
+  breaks' recursive residual, `studentized_*` and `cusum*`, the tails'
+  `skew_*`, `kurtosis_*` and `jarque_bera_*`, and `influence_*`).
 
 - **The robust standard errors' bread folds every row the fit learns; their
   meat, from readiness, is read over its share of the squared weight**
