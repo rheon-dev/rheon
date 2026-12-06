@@ -360,8 +360,15 @@ impl PySampler {
         py: Python<'py>,
         max_bin: usize,
     ) -> (Bound<'py, PyBytes>, usize, usize) {
-        let (m, rows) = self.inner.ref_matrix(max_bin, &self.pool);
-        let bytes: Vec<u8> = m.iter().flat_map(|v| v.to_le_bytes()).collect();
+        // The cuts are a sort and a pass over the sample on the pool's
+        // threads, which need no Python: other threads run meanwhile, as
+        // they do through `push` (review 2026-12-05, IMP-29).
+        let (inner, pool) = (&self.inner, &self.pool);
+        let (bytes, rows) = py.detach(|| {
+            let (m, rows) = inner.ref_matrix(max_bin, pool);
+            let bytes: Vec<u8> = m.iter().flat_map(|v| v.to_le_bytes()).collect();
+            (bytes, rows)
+        });
         (PyBytes::new(py, &bytes), rows, self.layout.names.len())
     }
 }

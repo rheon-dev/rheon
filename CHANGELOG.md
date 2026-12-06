@@ -64,6 +64,19 @@ functions or window operators, outside the `Moves:` grammar.
   label's row whose diagnostic's memory is not the model's; no other spec
   moves.
 
+- **The GBDT builds' edges** (PLAN 650): `lightgbm_dataset` refuses an
+  `init_score` of more than 2³¹ − 1 values (rows times classes), naming
+  both, before it sizes the buffer, where the count was cast to LightGBM's
+  32-bit integer and wrapped. The thread that reads the source ahead of the
+  library is joined before the next pass starts and when the build ends, so
+  no pass outlives the call that began it (it kept a file of the source
+  open, or a Python iterator running, for up to a frame), and a failure to
+  start it is an error naming it, not a panic. A null among a dictionary
+  column's values in an Arrow IPC file another writer made reads as null
+  where a key points at it; it read as the text `""`, which an Enum without
+  that category refused. `GbdtSampler.ref_matrix` releases the GIL while it
+  computes the cuts. No output moves.
+
 ## [2.1.0] — 2026-12-02
 
 ### Changed
