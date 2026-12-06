@@ -284,26 +284,35 @@ def _replace_atomically(path: str, write: Callable[[str], object]) -> None:
     about a second."""
     folder, name = os.path.split(os.path.abspath(path))
     tmp = os.path.join(folder, f".{name}.tmp{os.getpid()}-{secrets.token_hex(8)}")
+    done = False
     try:
         write(tmp)
         with open(tmp, "rb+") as f:
             os.fsync(f.fileno())
         with contextlib.suppress(FileNotFoundError):
             os.chmod(tmp, stat.S_IMODE(os.stat(path).st_mode))
+        _rename_over(tmp, path)
+        done = True
+    finally:
+        if not done:
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(tmp)
+
+
+def _rename_over(tmp: str, path: str) -> None:
+    """``os.replace(tmp, path)``; on Windows tried again while another
+    process holds ``path`` for a moment, six times over about 0.8 s, before
+    the last try's error is the caller's."""
+    if os.name == "nt":
         pause = 0.012
-        for tries in range(7):
+        for _ in range(6):
             try:
                 os.replace(tmp, path)
-                break
+                return
             except PermissionError:
-                if os.name != "nt" or tries == 6:
-                    raise
                 time.sleep(pause)
                 pause *= 2
-    except BaseException:
-        with contextlib.suppress(FileNotFoundError):
-            os.remove(tmp)
-        raise
+    os.replace(tmp, path)
 
 
 def _explain_kwargs(specs: Iterable[dict[str, Any]]) -> dict[str, Any]:
