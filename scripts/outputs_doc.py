@@ -681,7 +681,8 @@ ALSO_NULL_BY_MODEL: dict[tuple[str, str], str] = {
     ("micro", "cluster"): "while withheld, and while no summary is established",
     ("krls", "pred_<t>"): (
         "while withheld, before the first learned row, and under `window_size` when every "
-        "learned row has aged out of the window (`not_identified`)"
+        "learned row has aged out of the window (`not_identified`), and where the solve keeps "
+        "no digit (`ill_conditioned`)"
     ),
     **{
         ("gmm", s): (
@@ -825,8 +826,10 @@ SHARED_FIELDS: list[tuple[str, str, str]] = [
         "holds more than five effective rows, while it has no level. `ill_conditioned` is an "
         "`ewridge` "
         "fit whose normal equations are too nearly singular for a solve to keep a digit, or a "
-        "`gmm` whose covariance with `reg_covar` no longer factorizes, so no row can be scored: "
-        "it starts over from that row. "
+        "`krls` prediction whose kernel system is past the same limit: kernel values that dwarf "
+        "the ridge over nearly dependent rows, as a linear or polynomial kernel on unscaled "
+        "features gives. It is also a `gmm` whose covariance with `reg_covar` no longer "
+        "factorizes, so no row can be scored: it starts over from that row. "
         "`unstable_rate` is an `sgd` target whose learning rate is past its stability bound: its "
         "recent steps' gains have a mean square above twice their mean, so each step grows its "
         "own row's residual and the fit diverges. `not_identified` is a `garch` start whose rows "

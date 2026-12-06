@@ -43,6 +43,19 @@
 //!    unpenalized intercept via `b = (1^T v_y) / (1^T v_1)` and `alpha = v_y -
 //!    v_1 b^T`, matching `Nystroem + Ridge(alpha=ridge, fit_intercept=True)`.
 //!
+//! **The digit limit.** Each solve is read only where it keeps a digit: the
+//! window's system `K_W + r diag(1/w)`, and under a decay the dictionary's
+//! `S + r I`, scaled to a unit diagonal, must be inside `3 m γ_{3m+1}
+//! ‖H⁻¹‖₁ < 1`, the limit `ewridge` reads too ([`digits`] derives it and how
+//! it is judged). Past it the prediction is withheld and named
+//! `ill_conditioned`: the equalities with scikit-learn above hold inside the
+//! limit. The window reaches it where kernel values dwarf the ridge and the
+//! rows are nearly dependent -- a linear or polynomial kernel on unscaled
+//! features (a linear kernel at the default ridge from features of a few
+//! times `1e5` over 100 rows) -- and the remedy is to standardize the
+//! features, raise the ridge above `2 √m / limit(m)` of the largest `k(x, x)
+//! w`, fit a linear kernel with `rls` or `ewridge`, or leave out the window.
+//!
 //! **Multi-target null policy:** like [`crate::Rls`], the dictionary and factor
 //! are shared across targets, so a row with any null target is predict-only for
 //! all targets.
@@ -62,6 +75,7 @@ use crate::model::{Extra, ModelState, OnlineModel, State, StateError, Step, chec
 use crate::{Decay, Stamp, WindowClosed};
 
 mod ald;
+mod digits;
 mod kernel;
 mod window;
 
@@ -623,6 +637,9 @@ impl Krls {
                     z.resize(m, f64::NAN);
                 }
                 a.predict_from_z(z, &self.w_target, self.cfg.min_weight, t, &mut out.pred);
+                if m > 0 && a.unsolved && a.ill {
+                    out.withhold(crate::Reason::IllConditioned);
+                }
             }
             Mode::Window(w) => {
                 w.predict_into(
@@ -635,6 +652,9 @@ impl Krls {
                     kv,
                     &mut out.pred,
                 );
+                if w.past {
+                    out.withhold(crate::Reason::IllConditioned);
+                }
             }
         }
         out.n_eff = self.w_sum;
@@ -734,7 +754,7 @@ impl OnlineModel for Krls {
         Some(self.bytes())
     }
 
-    /// The nulls the read names ([`crate::OnlineModel::name_nulls`]): a fit its rows do not identify at the row, the only null it writes past its floor.
+    /// The nulls the read names ([`crate::OnlineModel::name_nulls`]): a fit its rows do not identify at the row, where the read named no condition of its own (`ill_conditioned`, a system past the limit at which a solve keeps a digit).
     #[inline]
     fn name_nulls(&self, out: &mut crate::Step) {
         out.withhold_nan(crate::Reason::NotIdentified);
@@ -1043,3 +1063,7 @@ impl OnlineModel for Krls {
 #[cfg(test)]
 #[path = "krls/tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "krls/limit_tests.rs"]
+mod limit_tests;

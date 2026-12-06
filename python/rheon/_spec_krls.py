@@ -52,7 +52,8 @@ def krls(
       every positive-weight learned row inside the window and solves exact
       kernel ridge regression on those rows via a Givens-updated Cholesky
       factor, matching scikit-learn's ``KernelRidge(alpha=ridge)`` on the
-      window's rows.
+      window's rows wherever the solve keeps a digit (*The digit limit*,
+      below).
 
     .. rubric:: Parameters
 
@@ -112,7 +113,8 @@ def krls(
         (default ``1e-3``). A new row is admitted to the dictionary when the
         squared projection residual in kernel space exceeds
         ``ald_threshold * k(x, x)`` (a threshold of 0 is read as ``1e-12``)
-        and the dictionary has fewer than ``max_atoms`` atoms. Once it is
+        and its own rounding (*The digit limit*, below), and the dictionary
+        has fewer than ``max_atoms`` atoms. Once it is
         full no row is admitted, and under a decay a stream that moves to a
         region no atom covers is fitted there by its projection on the old
         atoms, near the intercept under a radial kernel: set ``max_atoms``
@@ -159,15 +161,16 @@ def krls(
     ``pred_<t>``, ``resid_<t>``
         Per target: the kernel ridge prediction from the rows before this one,
         and ``y - pred_<t>`` where the target is present. Null before the
-        first learned row, and under ``window_size`` when every learned row
-        has aged out of the window.
+        first learned row, under ``window_size`` when every learned row
+        has aged out of the window, and where the solve keeps no digit.
     ``weight_sum``
         Accumulated weight before the row (decayed in ALD mode, or the sum of
         weights inside the window).
     ``settled_frac``, ``withheld_reason``
         As every model reports them (:mod:`rheon.spec`); ``withheld_reason``
         is ``"not_identified"`` before the first learned row or when a clock
-        window is empty.
+        window is empty, and ``"ill_conditioned"`` where the solve is past
+        the digit limit (below).
     ``n_atoms``
         Added when ``emit_n_atoms=True`` (``Int64``): number of dictionary
         atoms or window rows before the row is learned; null on skipped rows.
@@ -231,6 +234,37 @@ def krls(
     ``L_W`` by one row in ``O(w²)``. With ``fit_intercept=True``, the
     unpenalized intercept is eliminated via the exact Schur complement on
     the ones vector before solving for the dual weights.
+
+    **The digit limit.** A solve is read only where it keeps a digit. With
+    ``m`` the system's order (the window's rows, or the atoms under a
+    decay) and ``H`` the system scaled to a unit diagonal (``K_WW + r
+    W^{-1}`` in a window, ``S + r I`` under a decay), the prediction is
+    withheld where ``3 m γ_{3m+1} ‖H⁻¹‖₁ ≥ 1``, ``γ_n = n u / (1 − n u)``,
+    ``u = 2⁻⁵³``: the condition at which a Cholesky solve's forward-error
+    bound reaches the size of the solution, ``3.8e12`` at 16 rows and
+    ``1.0e11`` at 100, the limit :func:`ewridge` reads too. ``‖H⁻¹‖₁`` is
+    estimated from the factor by Hager's method, after two cheaper tests:
+    the ridge alone holds a window inside the limit where every row's ``r /
+    w`` is above ``2 √m / limit`` of its ``k(x, x) + r / w`` (and above the
+    factor's own rounding), and a pivot at the limit's reciprocal of its
+    diagonal is past it. Past the limit the prediction is null and
+    ``withheld_reason`` is ``"ill_conditioned"``: the number would be noise,
+    as the dual coefficients ``(y − fit) / r`` cancel against kernel values
+    of ``k(x, x)``'s size (a linear kernel on a feature near ``1e10`` at
+    ridge 1 read ``1e4`` standard deviations off). It happens where kernel
+    values dwarf the ridge and the rows are nearly dependent, as for a
+    linear or polynomial kernel on unscaled features (a linear kernel at
+    the default ridge from features of a few times ``1e5`` over 100 rows):
+    standardize the features, raise ``ridge``, fit a linear kernel with
+    :func:`rls` or :func:`ewridge`, or leave out the window. A window's
+    pivot at most ``4ε`` of its diagonal ``a = k(x, x) + r / w`` (``ε =
+    2u``) carries no digit and is stored as ``max(r / w, 4ε a)``, its row
+    scaled to that diagonal, so the row is kept and the window is withheld
+    until a later drop lifts the pivot. In ALD mode a row is admitted only
+    where ``delta`` also stands above its own rounding, ``max(64, m + 8) ε
+    λ²``, with ``λ = sqrt(k(x, x)) + Σ_j |a_j| sqrt(k(d_j, d_j))`` and ``a =
+    L_D^-T psi(x)``; a row it refuses is learned by its projection, and at
+    the default threshold no admission moves.
 
     .. rubric:: Example
 

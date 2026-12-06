@@ -2651,7 +2651,7 @@ pub(crate) fn dot_aug(beta: &[f64], x: &[f64], fit_intercept: bool) -> f64 {
 }
 
 mod condition;
-pub(crate) use condition::OverMoments;
+pub(crate) use condition::{OverMoments, digit_limit, norm1_estimate};
 #[cfg(test)]
 pub(crate) mod condition_switches {
     pub(crate) use super::condition::{SHORTCUT_OFF, SHORTCUTS, ridge_holds};

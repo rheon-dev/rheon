@@ -1171,6 +1171,44 @@ functions or window operators, outside the `Moves:` grammar.
   of the density to 1e-10 relative. Every level whose density is a normal
   double moves no bit. Moves: `dist_fit.es*`, under `family="skewt"` at
   such levels.
+- **`krls` withholds a solve that keeps no digit, `ill_conditioned`**
+  (PLAN 677): a window whose kernel values dwarf the ridge over nearly
+  dependent rows served noise -- a linear kernel on one feature near
+  `1e10` at ridge 1 read `1e4` standard deviations of the target off at the
+  median and `2e5` at most, with no reason -- and lost rows whose pivot
+  rounded to 0 or below (14 of 16 held, 4 of 16 on three such features).
+  Each solve is now judged by the limit `ewridge`, `deco` and `lincon` read,
+  `3 m γ_{3m+1} ‖H⁻¹‖₁ < 1` on the system scaled to a unit diagonal: the
+  ridge's certificate settles an ordinary window in `m` reads; the rest
+  take a pivot test, the comparison bound and Hager's estimate from the
+  packed factor. Past the limit the prediction is null and names
+  `ill_conditioned`. A small ridge is not itself refused: five features
+  near `1e10` on four rows at ridge 1, or a Laplacian kernel at ridge
+  `1e-18`, are served as before. A window pivot at or below `4ε` of its
+  diagonal is stored as `max(ridge/w, 4ε a)`, its row scaled to its own
+  diagonal, so every row is kept (`n_atoms` is `min(rows, window_rows)`
+  again) and the window is withheld until a drop lifts the pivot. In ALD
+  mode an admission's residual must also stand above its own rounding,
+  `max(64, m + 8) ε λ²`, which moves no admission at the default
+  `ald_threshold` and keeps a dictionary at its kernel's rank at a
+  threshold near 0 (a planted weak pivot had admitted a third atom in a
+  space of rank 2). Under a decay the dictionary's solve of `S + ridge·I`
+  is judged by the same limit: a linear kernel on two features near `1e10`
+  at half-life 2 served a row 13 off after a 110-row gap and is now
+  withheld, and a finite system that does not factor names
+  `ill_conditioned` where it named `not_identified`. Inside the limit
+  every served number is the one before, to the bit: the default ridge
+  with `rbf` or `laplacian` kernels, the release comparison and the frozen
+  state fixtures do not move. No state layout changes; a state saved in
+  the regime loads and is judged on the pivots it holds, and rows it lost
+  stay lost. Cost, on arm64 (release, interleaved with 2.1.0 and an
+  identical-binary control reading 0.98 to 1.01, load 10 to 15): a window
+  the certificate covers (`rbf`, ridge 1, 50 and 100 rows) 1.01 and 1.02
+  times 2.1.0's time a row; a window inside the limit that needs the
+  estimate (`rbf`, ridge `1e-9`, 100 rows) 2.37 times; a withheld window
+  0.53 times, its dual solve skipped; the decayed dictionary (50 atoms)
+  1.07 times; a full dictionary without decay no measurable change.
+  Moves: `krls.*`.
 
 ### Tests and documents
 

@@ -1,7 +1,7 @@
 use super::*;
 use crate::oracle;
 
-fn lcg(s: &mut u64) -> f64 {
+pub(super) fn lcg(s: &mut u64) -> f64 {
     *s = s.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
     let u = ((*s >> 11) as f64) / ((1u64 << 53) as f64);
     2.0 * u - 1.0
@@ -31,7 +31,7 @@ fn base_cfg() -> KrlsCfg {
 
 /// Independent batch kernel ridge oracle using `crate::oracle::solve_columns`
 /// (faer's partial-pivot LU — shares zero arithmetic with `krls`'s Cholesky).
-fn batch_kernel_ridge(
+pub(super) fn batch_kernel_ridge(
     kern: KernelEval,
     x_rows: &[Vec<f64>],
     y_rows: &[Vec<f64>],

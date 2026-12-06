@@ -92,18 +92,25 @@ impl KernelEval {
     /// `Laplacian`).
     #[inline]
     pub fn eval_self(self, x: &[f64]) -> f64 {
+        self.eval_self_iter(x.iter().copied())
+    }
+
+    /// [`Self::eval_self`] over the features in order, the same arithmetic
+    /// to the bit: what a window reads its ring's rows by.
+    #[inline]
+    pub fn eval_self_iter(self, x: impl Iterator<Item = f64>) -> f64 {
         match self.kind {
             KernelKind::Rbf | KernelKind::Laplacian => 1.0,
             KernelKind::Poly => {
                 let mut n2 = 0.0;
-                for &xi in x {
+                for xi in x {
                     n2 += xi * xi;
                 }
                 pow_u32(self.gamma * n2 + self.coef0, self.degree)
             }
             KernelKind::Linear => {
                 let mut n2 = 0.0;
-                for &xi in x {
+                for xi in x {
                     n2 += xi * xi;
                 }
                 n2
