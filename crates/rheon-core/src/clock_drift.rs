@@ -38,7 +38,10 @@
 //! decayed history `f W` is below a rounding of the row's weight, `a − ā'`
 //! rounds to 0 or an ulp of either sign, and the first row after a gap of
 //! about 50 half-lives read the slope before the gap, or rounding (review
-//! 584 M22-1). `C_aa` is 0 exactly while every arrival of weight is one
+//! 584 M22-1). The means take the same care: where the history keeps under
+//! `2^-52` of the weight, `m + (w/W') δ` rounds at the old mean's ulp, so
+//! they are stepped from the row back, `m' = x − (f W / W') δ`, which rounds
+//! at the row's. `C_aa` is 0 exactly while every arrival of weight is one
 //! value (`δ_a = 0`), never below it, and the slope is withheld on the
 //! data's own condition, never after a fixed count of rows. The caller centres the arrivals (subtracts
 //! a fixed origin, such as the stream's first arrival, in integers where
@@ -119,8 +122,19 @@ impl ClockDrift {
             let da = a - self.mean_a;
             let dd = d - self.mean_d;
             let g = kept * share;
-            self.mean_a += share * da;
-            self.mean_d += share * dd;
+            if kept < crate::comp::FORGOTTEN * total {
+                // The history keeps under a rounding of the weight: the
+                // step from the mean forward rounds at the mean's ulp, so a
+                // lag of `2^60` before a gap of 53 half-lives took a lag of
+                // 1 after it to 0. Taken from the row back, it rounds at
+                // the row's.
+                let keep = kept / total;
+                self.mean_a = a - keep * da;
+                self.mean_d = d - keep * dd;
+            } else {
+                self.mean_a += share * da;
+                self.mean_d += share * dd;
+            }
             self.c_aa += g * da * da;
             self.c_ad += g * da * dd;
         }
@@ -186,6 +200,74 @@ mod tests {
             cad += big(o) * da * (big(d) - md.clone());
         }
         (cad / caa).to_f64().value()
+    }
+
+    /// The weighted mean lag in exact arithmetic, as [`exact_slope`] takes
+    /// its sums.
+    fn exact_lag(rows: &[(f64, f64, f64)]) -> f64 {
+        use dashu_float::FBig;
+        type F = FBig<dashu_float::round::mode::HalfEven>;
+        let big = |x: f64| F::try_from(x).unwrap().with_precision(1024).value();
+        let (mut w, mut sd) = (big(0.0), big(0.0));
+        for &(o, _, d) in rows {
+            w += big(o);
+            sd += big(o) * big(d);
+        }
+        (sd / w).to_f64().value()
+    }
+
+    /// PLAN 656 (THY-22 (1)): the means after a gap that leaves the history
+    /// under a rounding of the weight. A lag of `2^60` (an event time of 0,
+    /// a sentinel, on a nanosecond clock) and then, `G` half-lives later,
+    /// rows of lag 1: stepped from the mean forward the lag read 0 from 53
+    /// half-lives, where it is about `1 + 2^(60−G)`. Against the exact mean
+    /// on both sides of the switch (`G` 40 to 51 above it, 52 to 200
+    /// below), after the first row past the gap and the next, and the
+    /// arrival's mean and the slope the same way. Above the switch the
+    /// forward step keeps its own bound, `2^-53 |m − x|`: at 51 half-lives
+    /// the lag reads 171.33 where 171.67 is exact, the sentinel's rounding.
+    #[test]
+    fn the_means_after_a_gap_that_forgot_the_history_are_exact() {
+        for g in [40i32, 45, 50, 51, 52, 53, 60, 200] {
+            let mut m = ClockDrift::new(1.0).unwrap();
+            m.step(0.0, 0.0, 2f64.powi(60), 1.0);
+            m.step(f64::from(g), 1.0, 1.0, 1.0);
+            m.step(1.0, 2.0, 1.0, 1.0);
+            let rows = [
+                (2f64.powi(-g - 1), 0.0, 2f64.powi(60)),
+                (0.5, 1.0, 1.0),
+                (1.0, 2.0, 1.0),
+            ];
+            let want = exact_lag(&rows);
+            let got = m.lag().unwrap();
+            // From the row back (the history under `2^-52`): to the rounding
+            // of the result. From the mean forward: to the rounding of the
+            // step, `2^-53 |m − x|` with `|m − x|` up to `2^60` here.
+            let tol = if g >= 52 {
+                1e-15 * want.abs()
+            } else {
+                2f64.powi(60 - 53)
+            };
+            assert!((got - want).abs() <= tol, "G {g}: {got} against {want}");
+            let arrivals: Vec<_> = rows.iter().map(|&(o, a, _)| (o, 0.0, a)).collect();
+            let want_a = exact_lag(&arrivals);
+            assert!(
+                (m.mean_a - want_a).abs() <= 1e-15 * want_a,
+                "G {g}: {}",
+                m.mean_a
+            );
+            if g < 52 {
+                // The slope reads the lag's deviations, whose rounding above
+                // the switch is the lag's (4e-7 of it at 40 half-lives).
+                continue;
+            }
+            let want_s = exact_slope(&rows);
+            let got_s = m.slope().unwrap();
+            assert!(
+                (got_s - want_s).abs() <= 1e-12 * want_s.abs() + 1e-30,
+                "G {g}: {got_s} against {want_s}"
+            );
+        }
     }
 
     /// The first row after a gap of `G` half-lives against the exact slope

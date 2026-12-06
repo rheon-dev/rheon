@@ -747,18 +747,27 @@ impl EwCov {
     /// beside a weight (a window whose sum of squares kept no digit,
     /// [`crate::truncated`]), as [`Self::n_kish`] gives `None`. Read, never
     /// stored: the moments themselves stay the weighted means.
+    ///
+    /// `W² − Q` is a difference of two roundings, each good to `ε W²`, so it
+    /// is read only above `64 ε W²` (`n / (n − 1)` under about `7e13`),
+    /// where those roundings move the factor by under a thirty-second of
+    /// itself. One row of weight after a decay leaves `W²` and `Q` an ulp
+    /// apart, and below that margin the factor was `6.8e15` where it is
+    /// undefined: a condition on the quantity, not on a count of rows.
     pub fn unbiased_factor(&self) -> f64 {
+        /// The rounding margin on `W² − Q`, a multiple of `ε W²`.
+        const MARGIN: f64 = 64.0 * f64::EPSILON;
         if self.q_sum.s != 0 {
             // Weights whose squares are kept at a power of two of their
             // own: `n / (n − 1)` at Kish's size, which they keep.
             return match self.n_kish() {
-                Some(n) if n > 1.0 && n.is_finite() => n / (n - 1.0),
+                Some(n) if n - 1.0 > MARGIN * n && n.is_finite() => n / (n - 1.0),
                 _ => f64::NAN,
             };
         }
         let w2 = self.w_sum * self.w_sum;
         match self.q_sum.q {
-            Some(q) if q > 0.0 && w2 - q > 0.0 && w2.is_finite() => w2 / (w2 - q),
+            Some(q) if q > 0.0 && w2 - q > MARGIN * w2 && w2.is_finite() => w2 / (w2 - q),
             _ => f64::NAN,
         }
     }

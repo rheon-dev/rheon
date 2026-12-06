@@ -34,6 +34,36 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **Kish's count after a step that forgets the history of weights past
+  `1e77`** (PLAN 656). The sum of squared weights is kept at a power of two
+  of its own; a step with `λ = 0` (or a decay of 1,075 half-lives or more)
+  left it at 0 but at the old scale, where a later weight 300 decades
+  smaller was 0 and added nothing, so the count was absent for good. A sum
+  held at 0 now starts afresh at scale 0, as a fresh one would: the count
+  is a fresh twin's, to the bit; no other stream moves. Moves: `sgd.*`,
+  `pa.*`, `rls.*`, `ewridge.*`, `lasso.*`, `ew_cov.*`, `ew_class.*`.
+- **The robust standard errors' origin moves to the first row after a
+  decay that forgets every sum** (PLAN 656). The sums are kept about an
+  origin, the first folded row's, so they stay well conditioned far from 0;
+  after `λ = 0` they are a fresh sandwich's but stayed about a row the fit
+  had forgotten. They are now kept about the next row, as a fresh one's are,
+  to the bit; no other stream moves. Moves: `*.robust_se*`,
+  `*.se_coef_hc2*`, `*.se_coef_cluster*`.
+- **`ew_cov(bias=False)`'s factor `W² / (W² − Σw²)` is read only where
+  `W² − Σw²` is above its rounding, `64 ε W²`** (PLAN 656), so above a
+  factor of about `7e13` it is undefined and the variances it scales are
+  null: there the two roundings move it by a thirty-second of itself and more
+  (two unit rows 48 half-lives apart). One row of weight after a decay left
+  the two an ulp apart, a factor of `6.8e15`; the model's own guard on the
+  rows read already withheld that case. No smaller factor moves. Moves:
+  `ew_cov.*`.
+- **`clock_drift`'s means after a gap that leaves the history under
+  `2^-52` of the weight** (PLAN 656) are stepped from the row back, `x −
+  (f W / W') δ`, and round at the row's level: a lag of `2^60` (an event
+  time of 0 on a nanosecond clock) and then, 53 half-lives on, rows of lag
+  1, read a lag of 0 where `43.67` is exact (held to exact rationals, to the
+  last bit). Rows whose history keeps more move no bit. Helpers move:
+  `clock_drift`, on such gaps.
 - **Settings no stream can use are refused when the model is built, by
   name** (PLAN 655). `bocpd` under `obs_var`, where `obs_var` times the
   prior variance of a regime's mean (`covariance_prior`, or `obs_var /
