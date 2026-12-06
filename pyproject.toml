@@ -293,6 +293,12 @@ dev = [
     # versions measured.
     "rrcf>=0.4.4",
     "setuptools>=70,<81",
+    # tests/test_active_time.py: exchange_calendars (Apache-2.0), the
+    # sessions of real exchanges -- holidays, early closes, lunch breaks and
+    # sessions across midnight -- that rp.ops.active_time's clock and
+    # in_periods' flag are held to minute by minute. The floor is the
+    # version measured.
+    "exchange-calendars>=4.13.4",
 ]
 # The R oracles (tests/r_oracle/): R's `highfrequency` and `yuima`, the
 # reference implementations of the realized measures and the jump tests,

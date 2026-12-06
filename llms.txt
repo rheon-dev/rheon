@@ -146,7 +146,8 @@ from Rust, to the bit, on the same state files, reading specs that
   `clock_drift`, `run_length`, `increment`, `tick_sign`. A look-ahead one is also a
   target: `fit_predict` refuses an `embargo` shorter than its `window_size`.
   Element-wise: `fourier`, `calendar_fourier`, `bspline`, `natural_spline`, `hinge`,
-  `interactions`, `invert`
+  `interactions`, `invert`; `active_time`, a clock of the time inside daily periods
+  (an exchange's sessions) that never ties, and `in_periods`, the matching learn flag
 - [Simulation](https://rheon-dev.github.io/rheon/sim.html)
 
 ## Tutorials

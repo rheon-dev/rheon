@@ -216,6 +216,11 @@ FAMILIES: tuple[Family, ...] = (
         tuple(f"{_RP}.ops.{m}" for m in ("fourier", "calendar_fourier", "stl", "mstl")),
     ),
     Family(
+        "ops-calendar",
+        "ops",
+        (f"{_RP}.ops.active_time", f"{_RP}.ops.in_periods"),
+    ),
+    Family(
         "ops-basis",
         "ops",
         tuple(f"{_RP}.ops.{m}" for m in ("bspline", "natural_spline", "hinge", "interactions")),

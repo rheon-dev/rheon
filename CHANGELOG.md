@@ -87,6 +87,24 @@ functions or window operators, outside the `Moves:` grammar.
   (new frozen fixture `with_windows_ties`). A run still resumes only on a
   file that starts after the last stamp its state read, under either
   setting. No output moves.
+- **`rp.ops.active_time` and `rp.ops.in_periods`: a clock of open hours that
+  never ties, and its learn flag** (PLAN 676). A model that learns and decays
+  only inside fixed daily periods, such as an exchange's sessions, and
+  predicts outside them takes `clock=active_time(...)` and
+  `weight=in_periods(...)`. The clock is an integer `Duration`: the real
+  nanoseconds during which the local clock read inside a period, plus 1 ns
+  per real millisecond. A clock of active time alone gives every row of a
+  night one value, so a window feature read the next morning's rows, a
+  window run could not resume from a file cut at midnight, and a live
+  backward window waited for the next period; the tie-break ends all three.
+  It costs at most 1.4e-5 of `weight_sum` relatively and 4.6e-6 of the
+  predictions, measured over nine days at a 5-hour half-life. Both are
+  per-row Polars expressions with no state: several periods a day, periods
+  across midnight, schedules that change by date, special days (early
+  closes, half-days), Polars' `holidays`, `week_mask` and `closed`, and a
+  period on a DST day counts the real time it holds. Held minute by minute
+  to `exchange_calendars`' sessions of the NYSE, Hong Kong and the CME over
+  2005-2024, which is a new test-only dependency.
 
 ### Fixed
 

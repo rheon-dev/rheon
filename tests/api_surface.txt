@@ -2585,6 +2585,7 @@
     subset(g: 'Gram', columns: 'Sequence[str | int]') -> 'Gram'
     vif(g: 'Gram', *, features: 'Sequence[str | int] | None' = None) -> 'Any'
   ops:
+    active_time(ts: 'str | pl.Expr', periods: 'Sequence[tuple[time, time]] | Mapping[date, Sequence[tuple[time, time]]]', *, time_zone: 'str', holidays: 'Iterable[date]' = (), week_mask: 'Iterable[bool]' = (True, True, True, True, True, False, False), special_days: 'Mapping[date, Sequence[tuple[time, time]]] | None' = None) -> 'pl.Expr'
     bspline(input: 'str | pl.Expr', knots: 'Sequence[float]', *, degree: 'int' = 3, include_bias: 'bool' = False, extrapolation: "Literal['constant', 'linear', 'null']" = 'constant', prefix: 'str | None' = None) -> 'list[pl.Expr]'
     calendar_fourier(clock: 'str', *, every: 'str', harmonics: 'int', prefix: 'str | None' = None) -> 'list[pl.Expr]'
     clock_drift(arrival: 'str | pl.Expr', event: 'str | pl.Expr', *, half_life: 'float | Duration') -> 'pl.Expr'
@@ -2605,6 +2606,7 @@
     ewm_var(input: 'str | pl.Expr', *, half_life: 'float | Duration', window_size: 'float | Duration | None' = None, closed: "Literal['right', 'left', 'both', 'none']" = 'right', ties: "Literal['instant', 'prefix']" = 'instant', min_samples: 'int' = 1, partial: "Literal['keep', 'null', 'drop'] | None" = None, bias: 'bool' = False) -> 'pl.Expr'
     fourier(clock: 'str', *, period: 'int | timedelta | str | pl.Expr', harmonics: 'int', origin: 'int | date | datetime | None' = None, prefix: 'str | None' = None) -> 'list[pl.Expr]'
     hinge(input: 'str | pl.Expr', knots: 'Sequence[float]', *, prefix: 'str | None' = None) -> 'list[pl.Expr]'
+    in_periods(ts: 'str | pl.Expr', periods: 'Sequence[tuple[time, time]] | Mapping[date, Sequence[tuple[time, time]]]', *, time_zone: 'str', holidays: 'Iterable[date]' = (), week_mask: 'Iterable[bool]' = (True, True, True, True, True, False, False), special_days: 'Mapping[date, Sequence[tuple[time, time]]] | None' = None, closed: "Literal['right', 'left', 'both', 'none']" = 'right') -> 'pl.Expr'
     increment(input: 'str | pl.Expr') -> 'pl.Expr'
     interactions(inputs: 'Sequence[str | pl.Expr]', *, degree: 'int' = 2, include_self: 'bool' = False, separator: 'str' = '_x_') -> 'list[pl.Expr]'
     invert(f: 'pl.Expr | Callable[[pl.Expr], pl.Expr]', equals: 'str | float | pl.Expr', lo: 'str | float | pl.Expr', hi: 'str | float | pl.Expr', *, increasing: 'bool', abs_tol: 'float' = 2e-12, rel_tol: 'float' = 8.881784197001252e-16, detail: 'bool' = False) -> 'pl.Expr'

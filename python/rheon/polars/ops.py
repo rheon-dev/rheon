@@ -16,7 +16,10 @@ reads a column by each row's phase of a period; :func:`stl` and
 :func:`natural_spline`, :func:`hinge` and :func:`interactions` expand
 numeric columns into stateless basis and interaction terms, and
 :func:`fourier` and :func:`calendar_fourier` into seasonal terms, as plain
-Polars expressions.
+Polars expressions. :func:`active_time` is a clock that counts only the
+time inside daily periods, such as an exchange's sessions, and
+:func:`in_periods` the flag of a row inside them, plain Polars expressions
+too.
 
 Each operator returns a ``pl.Expr`` that composes with Polars' own
 expressions, in which ``pl.col`` reads the current row.
@@ -346,6 +349,7 @@ import polars as pl
 from rheon._errors import RefusedValueError
 from rheon._renamed import renamed_function
 from rheon.polars._basis import bspline, hinge, interactions, natural_spline
+from rheon.polars._calendar import active_time, in_periods
 from rheon.polars._formula import (
     UNKNOWN_COLUMN,
     invert_node,
@@ -362,6 +366,7 @@ if TYPE_CHECKING:
     from rheon._duration import Duration
 
 __all__ = [
+    "active_time",
     "bspline",
     "calendar_fourier",
     "cross_mean",
@@ -380,6 +385,7 @@ __all__ = [
     "fourier",
     "norm_cdf",
     "hinge",
+    "in_periods",
     "increment",
     "interactions",
     "invert",

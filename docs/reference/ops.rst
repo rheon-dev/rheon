@@ -29,6 +29,16 @@ seasons and remainder, read a few rows late, where they no longer move.
 
 .. entries:: ops-seasonal
 
+Clocks of open hours
+--------------------
+
+A clock that counts only the time inside daily periods, such as an
+exchange's sessions, and the flag of a row inside them: plain Polars
+expressions with no state, for a model that learns and decays on open
+hours alone and predicts outside them.
+
+.. entries:: ops-calendar
+
 Basis expansions
 ----------------
 
