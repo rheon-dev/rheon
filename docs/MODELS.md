@@ -1601,10 +1601,10 @@ h      = σ · max(quantile_eps, (k/n)^(2/5))      the band's half-width
 ```
 
 The cap reads the row's full leverage against `A`, so a step moves the
-fit at the row by at most the row's residual. Until a target has a `σ`
-above 0, and while the variance with which its fit predicts a row it has
-not seen, `σ²(1/n + (k − 1)/(n − k − 1))`, is above `σ²` (about two rows
-a coefficient), a row is a least-squares row. Like `huber`, `quantile` keeps one set of sums per
+fit at the row by at most the row's residual. A row is a least-squares
+row until a target has a `σ` above 0. It is one too while the fit predicts
+a row it has not seen with a variance above `σ²`, that variance being
+`σ²(1/n + (k − 1)/(n − k − 1))`, which takes about two rows a coefficient. Like `huber`, `quantile` keeps one set of sums per
 target, and refits each target's first rows once, to convergence, when its
 count of learned rows reaches `quantile_refit_rows`. The docstring's
 Notes give the warm-up under *Warm-up and rebuilding*, the band's floor
@@ -4576,8 +4576,8 @@ conditional variance the likelihood is flat along a ridge, where `β` is not
 identified once `α` is 0, and any fit there is noise. A start's fit is
 stepped from only when its likelihood-ratio statistic against a constant
 variance, `2 (l_fit − l_const)` with the weights at Kish's count, reaches
-χ² for the restrictions a constant variance puts on the process, at the
-try's share of a level of 0.001 spent over all the start's tries:
+χ² for the restrictions a constant variance puts on the process. The
+level of that test is 0.001 spent over all the start's tries:
 `0.001 / (j (j + 1))` at try `j`. Those shares sum to 0.001, so the chance
 a start ever opens on a series with no process is at most 0.001 however
 long it waits. The restrictions are two for `garch` (`α = β = 0`) and three
@@ -5250,10 +5250,10 @@ parameters are fitted on the buffer and stepped from, so the start also
 requires the rows' evidence: Kish's effective count of them strictly above
 `k`, and a positive definite information matrix. The fit
 is withheld unless its likelihood-ratio statistic against constant correlation
-(`α = β = 0`, and `γ = 0`) at Kish's count reaches χ² at the try's share of a
-level of 0.001 spent over the start's tries, `0.001 / (j (j + 1))` at try
-`j`: 15.2 for DCC's two restrictions and 17.7 for ADCC's three at the first
-try. A passing fit is stepped from only
+(`α = β = 0`, and `γ = 0`) at Kish's count reaches χ² of those restrictions.
+The test's level is 0.001 spent over the start's tries, `0.001 / (j (j + 1))`
+at try `j`, so its cut at the first try is 15.2 for DCC's two restrictions and
+17.7 for ADCC's three. A passing fit is stepped from only
 at its optimum, with projected Newton gain at most `10⁻⁶` nats (including
 optima on a bound). Its parameters must be localized, by one of two
 gates. With `warm_rows` or `warm_span` given, it reads the expected Fisher
@@ -6810,9 +6810,9 @@ observation variance, its default `warm_rows` when a prior is omitted is 2
 regardless of feature dimension `d`. Without `obs_var`, where the held rows
 set the covariance, they are held by default until Kish's effective size of
 their weights reaches 9, which puts the variance's relative standard error
-at 1/2 (and under `covariance_type="full"` until there are more than
-`d + 1` of them, so the covariance can be positive definite); where they
-set only the mean, the default is `d + 2` rows.
+at 1/2. Under `covariance_type="full"` they are held until there are more
+than `d + 1` of them too, so the covariance can be positive definite. Where
+they set only the mean, the default is `d + 2` rows.
 
 Live runs are held to `max_state_bytes` (default 256 KB, ceiling 64 MiB) per
 group, taken as a count of runs. When a row's prune and fold leave more runs
@@ -7545,7 +7545,7 @@ deterministically from `(seed, group, spec name, limits)` on restore, so the
 serialized state stores only the `l` and `r` mass arrays and counters.
 `max_state_bytes` defaults to 256 KiB, every model's default (ceiling
 64 MiB); the default forest of 10 trees of height 8 takes 81,785 bytes, and
-a taller forest needs its cap raised.
+a taller forest needs a larger cap.
 
 ### `random_cut_forest` — Robust Random Cut Forest anomaly detection
 
