@@ -34,6 +34,14 @@ clock.
   level carried to the row; ``holt`` is the latter, so that form is held to
   ``ExponentialSmoothing`` alone.
 
+- The heuristic start on a clock that is not one row a bucket (task 613):
+  with several rows a bucket, ``ExponentialSmoothing`` with the heuristic
+  start on the buckets' means, within the same 16 ulps; on rows Monday to
+  Friday under 7 values a week, ``_initialization_heuristic`` at
+  ``seasonal_periods=5`` on the weekdays for the season, pandas' centred
+  moving average and NumPy's ``polyfit`` for the line against the days,
+  and the definitions written out from there (measured 1.0e-15 apart).
+
 What statsmodels cannot compute -- a clock column, rows of other weights, a
 row of weight 0, an uneven clock -- is held to the definitions written out
 below (``_written_out``), and chunking and a save to the bank itself.
@@ -56,9 +64,11 @@ from datetime import datetime, timedelta
 
 import mpmath
 import numpy as np
+import pandas as pd
 import polars as pl
 import pytest
 from statsmodels.tsa.exponential_smoothing.ets import ETSModel
+from statsmodels.tsa.exponential_smoothing.initialization import _initialization_heuristic
 from statsmodels.tsa.holtwinters import ExponentialSmoothing
 
 import ledger
@@ -699,3 +709,152 @@ def test_the_state_is_held_to_max_state_bytes_on_both_sides():
     rp.ModelBank([rp.spec.holt("h", max_state_bytes=need, **kw)]).fit_predict(frame)
     with pytest.raises(Exception, match="max_state_bytes"):
         rp.ModelBank([rp.spec.holt("h", max_state_bytes=need - 1, **kw)]).fit_predict(frame)
+
+
+# --- the heuristic start on a clock that is not one row a bucket (task 613) --
+
+
+def _dense_frame(season: str, seed: int) -> tuple[pl.DataFrame, np.ndarray, int]:
+    """Rows on a clock of buckets 1 unit wide, ``M`` a season: one to four
+    rows a bucket until the start's 60th bucket, then one; each bucket's
+    weights sum to 1, its last row at ``k + 0.75``, and every value and
+    weight a multiple of a power of two, so each bucket's weighted mean is
+    exact. Returns the frame, the bucket means and where the single-row
+    buckets begin."""
+    n_buckets, single = 300, 5 * M
+    y = _series(n_buckets, season, seed)
+    rng = np.random.default_rng(seed + 100)
+    offsets = {1: [0.75], 2: [0.25, 0.75], 3: [0.25, 0.5, 0.75], 4: [0.0, 0.25, 0.5, 0.75]}
+    weights = {1: [1.0], 2: [0.5, 0.5], 3: [0.25, 0.25, 0.5], 4: [0.125, 0.125, 0.25, 0.5]}
+    ts, ys, ws, means = [], [], [], []
+    for k in range(n_buckets):
+        r = 1 + (k * 7) % 4 if k < single - 1 else 1
+        spread = np.round(rng.normal(0.0, 0.5, r) * 64) / 64
+        vals = np.round(y[k] * 64) / 64 + (spread - np.average(spread, weights=weights[r]))
+        if season == "mul":
+            vals = np.maximum(vals, 1.0)
+        ts += [k + o for o in offsets[r]]
+        ys += list(vals)
+        ws += weights[r]
+        means.append(float(np.average(vals, weights=weights[r])))
+    frame = pl.DataFrame({"t": ts, "y": ys, "w": ws})
+    return frame, np.array(means), single
+
+
+@pytest.mark.parametrize(("season", "trend", "damped"), [f for f in FORMS if f[0]])
+def test_rows_sharing_a_bucket_start_as_statsmodels_on_the_bucket_means(season, trend, damped):
+    """Several rows a bucket: the start reads each bucket's weighted mean as
+    one value at the clock of its last row, so with each bucket's weights
+    summing to 1 and its last row a bucket after the last one's, the
+    stream from the start on is statsmodels' ``ExponentialSmoothing`` with
+    the heuristic start on the bucket means, within the 16 ulps the start
+    is held to at one row a bucket. Such a stream never started before."""
+    frame, means, single = _dense_frame(season, 4)
+    spec = _spec(season, trend, damped, start="heuristic", clock="t", gap_cap=100.0, weight="w")
+    out = _fit(spec, frame)
+    pred = out["pred_y"].to_numpy()
+    last = np.floor(frame["t"].to_numpy())
+    held = last < single
+    assert np.isnan(pred[held]).all()
+    assert out["withheld_reason"].filter(pl.Series(held)).eq("below_warm_rows").all()
+    res = _holtwinters(means, season, trend, damped, start="heuristic")
+    assert _ulps(pred[~held], np.asarray(res.fittedvalues)[single:]) <= 16.0
+
+
+def _weekday_frame(season: str, seed: int, n: int = 60 * 7) -> pl.DataFrame:
+    """Rows Monday to Friday on a clock in days, day 0 a Monday, about a
+    rising level with a weekly pattern."""
+    rng = np.random.default_rng(seed)
+    days = np.array([d for d in range(n) if d % 7 < 5], dtype=float)
+    pattern = np.array([2.0, 1.0, 0.0, -1.0, -2.0, 0.0, 0.0])[days.astype(int) % 7]
+    base = 40.0 + 0.1 * days + np.cumsum(rng.normal(0.0, 0.2, len(days)))
+    y = base + pattern if season == "add" else base * (1.0 + 0.04 * pattern)
+    return pl.DataFrame({"t": days, "y": y})
+
+
+@pytest.mark.parametrize("season", ["add", "mul"])
+def test_a_week_of_weekdays_starts_as_statsmodels_on_the_weekdays(season):
+    """7 values a week on rows from Monday to Friday: the start reads the
+    series with the weekend taken out, a season of the 5 days it visits,
+    as the definition would. Its first 25 rows (5 seasons of 5) are held;
+    its seasonal values are statsmodels' ``_initialization_heuristic`` on
+    them at ``seasonal_periods=5``, Saturday and Sunday the neutral 0 or 1;
+    its line is the least-squares line (NumPy's ``polyfit``) through the
+    first 10 values of pandas' centred moving average over 5, against
+    their days, one day before the first at ``x = 0``; and from those
+    states every prediction is the definitions written out. Such a stream
+    never started before: the mean of no Saturdays held it off."""
+    frame = _weekday_frame(season, 2)
+    days, y = frame["t"].to_numpy(), frame["y"].to_numpy()
+    spec = rp.spec.holt(
+        "h",
+        targets=["y"],
+        clock="t",
+        gap_cap=10.0,
+        half_life=4.0,
+        trend_half_life=30.0,
+        seasonal=season,
+        seasonal_periods=7,
+        period=7.0,
+        seasonal_half_life=40.0,
+        start="heuristic",
+        min_weight=0.0,
+    )
+    out = _fit(spec, frame)
+    pred = out["pred_y"].to_numpy()
+    n = 25
+    assert np.isnan(pred[:n]).all() and not np.isnan(pred[n:]).any()
+    _, _, five = _initialization_heuristic(y[:n], trend="add", seasonal=season, seasonal_periods=5)
+    neutral = 1.0 if season == "mul" else 0.0
+    seasonal = [*five, neutral, neutral]
+    ma = pd.Series(y[:n]).rolling(5, center=True).mean().to_numpy()
+    keep = ~np.isnan(ma)
+    x = (days[:n][keep] - days[:n][keep][0])[:10] + 1.0
+    slope, level = np.polyfit(x, ma[keep][:10], 1)
+    cfg = dict(
+        m=7,
+        period=7.0,
+        period_units=7,
+        season=season,
+        level=level,
+        trend=slope,
+        seasonal=seasonal,
+        has_trend=True,
+        h_level=4.0,
+        h_trend=30.0,
+        h_season=40.0,
+        h_damp=np.inf,
+    )
+    steps = np.diff(days, prepend=days[0])
+    want = _written_out(cfg, days.astype(int).tolist(), list(y), np.ones(len(y)), steps)
+    # Measured at most 1.0e-15 apart (macOS arm64).
+    np.testing.assert_allclose(pred[n:], want[n:], rtol=1e-12)
+
+
+@pytest.mark.parametrize("stream", ["dense", "weekdays"])
+def test_a_start_on_buckets_goes_on_to_the_bit_across_chunks_and_a_save(stream):
+    """The start that joins rows by bucket, and the one on the days a
+    season visits, give the same output in one chunk and many, the held
+    bucket split across the chunks' edges, and from a state saved while
+    the start holds (inside a bucket) and after, loaded."""
+    if stream == "dense":
+        df, _, _ = _dense_frame("add", 9)
+        spec = _spec("add", True, False, start="heuristic", clock="t", gap_cap=100.0, weight="w")
+        cuts = (31, 100, 400)
+    else:
+        df = _weekday_frame("mul", 9)
+        spec = _spec("mul", True, True, start="heuristic", clock="t", gap_cap=10.0, period=12.0)
+        cuts = (13, 100)
+    one = rp.ModelBank([spec]).fit_predict(df)["h"].struct.unnest().drop("coef")
+    for size in (1, 7, 61):
+        bank = rp.ModelBank([spec])
+        many = pl.concat([bank.fit_predict(df.slice(i, size)) for i in range(0, df.height, size)])
+        assert one.equals(many["h"].struct.unnest().drop("coef"), null_equal=True), size
+    for cut in cuts:
+        a = rp.ModelBank([spec])
+        a.fit_predict(df.slice(0, cut))
+        buf = io.BytesIO()
+        a.save(buf)
+        b = rp.ModelBank.load_bytes(buf.getvalue(), specs=[spec])
+        rest = df.slice(cut)
+        assert a.fit_predict(rest).equals(b.fit_predict(rest), null_equal=True), cut

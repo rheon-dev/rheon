@@ -2602,7 +2602,12 @@ over `period` clock units, and `damping_half_life` damps the trend.
 given (and accepts `forecast_spans` on plain level/trend fits without
 `seasonal` or `damping_half_life`). `"heuristic"` fits them to a target's first rows (10, or 5 seasons)
 as statsmodels' heuristic does, then learns those rows from them, and
-withholds them as `below_warm_rows`. A season or a damped trend needs one of these two
+withholds them as `below_warm_rows` (as `below_min_weight` where `min_weight`
+is above 0, since the target has learned no weight yet). It reads one value a
+bucket, so rows sharing a bucket are held as their weighted mean. On a clock
+that leaves phases empty (rows Monday to Friday under 7 values a week) it reads
+a season of the phases the rows visit, and an empty phase starts at 0
+(`"add"`) or 1 (`"mul"`). A season or a damped trend needs one of these two
 starts; `"warm"` is the start above. Under them every gain is the fixed
 one, `α = 1 − λ_l` at weight 1, and the update is the Holt-Winters
 recursion, `p` the row's phase and `L` the level carried over the step:
@@ -2629,7 +2634,7 @@ counts in no clock, so the row after it takes its place. Under `"mul"` a
 row whose target, or whose level or factor after the update, would be 0 or
 below is predicted, not learned, and its `withheld_reason` is
 `target_not_positive`. The state grows by 16 bytes a seasonal value a target, and
-the heuristic start's held rows by 36 bytes each until it is fitted;
+the heuristic start's held buckets by 36 bytes each until it is fitted;
 `max_state_bytes` (256 KB by default) refuses a spec past it, naming the
 bytes it needs.
 
