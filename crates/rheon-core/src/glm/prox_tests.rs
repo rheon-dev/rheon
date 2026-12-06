@@ -862,3 +862,24 @@ fn tweedie_runaways(seeds: std::ops::Range<u64>) {
     }
     assert!(fisher > 0, "the Fisher step ran away on no seed");
 }
+
+/// The Gamma's root inside the supported range (PLAN 657; review
+/// 2026-12-05, THY-29 (2)): a weight and a target each within `1e100` can
+/// put `a = η − c y` past `1.3e154`, where `a²` is past the doubles. The
+/// root is then `None`, a step not taken, never a wrong value; just below
+/// it the root is `a` to its rounding (`c` beside `a²` is nothing).
+#[test]
+fn the_gammas_root_past_the_square_of_the_doubles_is_none() {
+    let edge = f64::MAX.sqrt();
+    for a in [1e154, edge * (1.0 - 1e-15)] {
+        let r = prox_root(a, 1.0, 0.0, 1.0).expect("a square within the doubles has a root");
+        assert!((r.u - a).abs() <= a * 1e-15, "{a}: {}", r.u);
+        assert!(r.mu.is_finite() && r.mu > 0.0);
+    }
+    for a in [edge * (1.0 + 1e-15), 1e180, 1e200] {
+        assert!(prox_root(a, 1.0, 0.0, 1.0).is_none(), "{a}");
+    }
+    // Reached from a row within the range: `c = 1e90` (a weight of `1e90`)
+    // against `y = -1e90` gives `a = 1e180`.
+    assert!(prox_root(0.0, 1e90, -1e90, 1.0).is_none());
+}

@@ -281,27 +281,30 @@ fn a_clock_step_past_the_largest_double_is_refused_by_row() {
         )
         .unwrap()
     };
+    // Since task 657 a float clock past `1e100` in magnitude is refused as
+    // it is read, the first such row by name, so no two clocks the bank
+    // reads are further apart than `2e100`: the frame's first row is the
+    // one refused.
     let mut bank = Bank::new(vec![spec.clone()]).unwrap();
     let e = bank
         .fit_predict(&frame(&[-1e308, 1e308, 1e308]))
         .unwrap_err()
         .to_string();
     assert!(
-        e.contains("spec \"m\": clock column \"t\" steps from -1e308 to 1e308 at row 1")
-            && e.contains("so the bank refused the chunk"),
+        e.contains("spec \"m\": clock column \"t\" has the value -1e308 at row 0")
+            && e.contains("past 1e100 in magnitude"),
         "{e}"
     );
     assert_eq!(bank.rows_fed(), 0, "the refused chunk taught nothing");
-    // The step from the last chunk's row, named by its row in the frame
-    // passed, as a step back is.
+    // Across chunks, named by its row in the frame passed.
     let mut bank = Bank::new(vec![spec.clone()]).unwrap();
-    bank.fit_predict(&frame(&[1e308])).unwrap();
+    bank.fit_predict(&frame(&[1e100])).unwrap();
     let e = bank.fit_predict(&frame(&[-1e308])).unwrap_err().to_string();
-    assert!(e.contains("steps from 1e308 to -1e308 at row 0"), "{e}");
+    assert!(e.contains("has the value -1e308 at row 0"), "{e}");
     assert_eq!(bank.rows_fed(), 1);
-    // A finite step of the same values' size is a step like any other.
+    // The widest step the range allows is a step like any other.
     let mut bank = Bank::new(vec![spec]).unwrap();
-    bank.fit_predict(&frame(&[-1e307, 1e307, 1e307])).unwrap();
+    bank.fit_predict(&frame(&[-1e100, 1e100, 1e100])).unwrap();
 }
 
 /// Review 2026-11-23, CLOCK-1: two finite steps whose capped-off parts
@@ -329,23 +332,27 @@ fn a_clock_whose_removed_time_passes_the_largest_double_is_refused_by_row() {
         )
         .unwrap()
     };
+    // Since task 657 such a clock is refused as it is read (a float past
+    // `1e100`), the first such row by name: within the range the removed
+    // time is at most the clock's span, `2e100`, and never passes the
+    // doubles.
     let t = [-1e308, 0.0, 1e308, 1.000_000_1e308, 1.000_000_2e308];
     let mut bank = Bank::new(vec![spec.clone()]).unwrap();
     let e = bank.fit_predict(&frame(&t)).unwrap_err().to_string();
     assert!(
-        e.contains("spec \"m\": clock column \"t\" steps from 0 to 1e308 at row 2")
-            && e.contains("so the bank refused the chunk"),
+        e.contains("spec \"m\": clock column \"t\" has the value -1e308 at row 0")
+            && e.contains("past 1e100 in magnitude"),
         "{e}"
     );
     assert_eq!(bank.rows_fed(), 0, "the refused chunk taught nothing");
     let mut bank = Bank::new(vec![spec.clone()]).unwrap();
-    bank.fit_predict(&frame(&t[..2])).unwrap();
+    bank.fit_predict(&frame(&[-1e100, 0.0])).unwrap();
     let e = bank.fit_predict(&frame(&t[2..])).unwrap_err().to_string();
-    assert!(e.contains("steps from 0 to 1e308 at row 0"), "{e}");
+    assert!(e.contains("has the value 1e308 at row 0"), "{e}");
     assert_eq!(bank.rows_fed(), 2);
-    // Under a cap past every step nothing is removed, and the same clock
-    // runs; under the cap of 10, a clock whose span stays inside the
-    // largest double runs too.
+    // The clock's widest span inside the range runs, under a cap past every
+    // step and under the cap of 10.
+    let t = [-1e100, 0.0, 5e99, 1e100];
     let uncapped: Spec = serde_json::from_str(
         r#"{"name": "m", "model": {"type": "ewridge"}, "targets": ["y"],
             "features": ["x0"], "clock": "t", "half_life": 10.0, "gap_cap": 1.5e308,
@@ -356,7 +363,6 @@ fn a_clock_whose_removed_time_passes_the_largest_double_is_refused_by_row() {
         .unwrap()
         .fit_predict(&frame(&t))
         .unwrap();
-    let t = [-5e307, 0.0, 5e307, 1e308];
     Bank::new(vec![spec])
         .unwrap()
         .fit_predict(&frame(&t))

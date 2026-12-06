@@ -1233,7 +1233,10 @@ impl RefreshTime {
         let numbers = numbers.as_ref().map(|c| c.f64()).transpose()?;
         let instant = |row: usize| -> Option<Instant> {
             match (numbers, nanos.as_ref(), ints.as_ref()) {
-                (Some(n), _, _) => n.get(row).filter(|t| t.is_finite()).map(Instant::Number),
+                (Some(n), _, _) => n
+                    .get(row)
+                    .filter(|t| rheon_core::usable_clock(*t))
+                    .map(Instant::Number),
                 (_, Some(p), _) => p.get(row).map(Instant::Nanos),
                 (_, _, Some(v)) => v[row].map(Instant::Int),
                 _ => None,
@@ -1288,8 +1291,8 @@ impl RefreshTime {
             };
             let Some(t) = instant(row) else {
                 polars_bail!(ComputeError:
-                    "rp.stream.refresh_time: clock column {:?} is null, NaN or infinite at row \
-                     {at} (counting from 0). Drop the rows whose clock has no value, or fill it in.",
+                    "rp.stream.refresh_time: clock column {:?} is null, NaN, infinite or past 1e100 \
+                     in magnitude at row {at} (counting from 0). Drop the rows whose clock has no value, or fill it in.",
                     cols.clock);
             };
             // The other kind of clock cannot be ordered against a saved one,
@@ -2561,7 +2564,10 @@ mod tests {
             .unwrap();
             let e = refused(df);
             assert!(
-                e.contains("refresh_time: clock column \"t\" is null, NaN or infinite at row 1"),
+                e.contains(
+                    "refresh_time: clock column \"t\" is null, NaN, infinite or past 1e100 in \
+                     magnitude at row 1"
+                ),
                 "{t:?}: {e}"
             );
         }

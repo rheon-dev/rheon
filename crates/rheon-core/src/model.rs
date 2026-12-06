@@ -775,6 +775,42 @@ pub fn usable(v: f64) -> bool {
     v.abs() <= INPUT_BOUND
 }
 
+/// The smallest magnitude of a weight other than 0 that a model is handed,
+/// the bound [`INPUT_BOUND`] sets from above mirrored below: a raw weight is
+/// exactly 0 or in `[1e-100, 1e100]` in magnitude. A weight below it in
+/// magnitude is missing, as one past [`INPUT_BOUND`] is ([`usable_weight`]).
+///
+/// The floor is where every weighted sum the models keep stays a normal
+/// double at no cost a row: the square of a weight (`1e-200`), which the
+/// Kish counts, a sandwich's meat and the windowed moments sum, and a weight
+/// carried through a held median's rescales of `2^-512`, all stay above the
+/// least normal double (`2.2e-308`). Below about `1e-162` a weight's square
+/// is 0, and below `2.2e-308` the weight itself has lost precision, so each
+/// of those sums would read a row as nothing or as noise. A weight of 0 is a
+/// row that learns nothing (hard rule 9), not a small weight.
+pub const WEIGHT_FLOOR: f64 = 1e-100;
+
+/// Is a weight one a model learns from: exactly 0 (a row that learns
+/// nothing), or [`usable`] and at least [`WEIGHT_FLOOR`] in magnitude. A
+/// weight that is not is missing, as a null is: the plumbing skips the row,
+/// as it skips one whose weight is past [`INPUT_BOUND`]. Two compares
+/// beside [`usable`]'s one, without a branch.
+#[inline]
+pub fn usable_weight(w: f64) -> bool {
+    let a = w.abs();
+    (a <= INPUT_BOUND) & ((a >= WEIGHT_FLOOR) | (a == 0.0))
+}
+
+/// Is a float clock value one a stream takes: finite and within
+/// [`INPUT_BOUND`] in magnitude, as a feature is. A float clock past it is
+/// refused where a clock that is not finite is: the span between two such
+/// values (`1e308 - (-1e308)`) is past the largest double, where two values
+/// within the bound are at most `2e100` apart.
+#[inline]
+pub fn usable_clock(t: f64) -> bool {
+    usable(t)
+}
+
 /// [`usable`] over every value of a row. Not `Iterator::all`: its early
 /// exit is worth nothing on rows that are nearly always usable, and a plain
 /// fold over the compare vectorises where the exit does not
@@ -1887,6 +1923,50 @@ mod tests {
             m.step(&[], &[Some(i as f64)], 1.0, 1.0);
             assert_eq!(m.take_state_warning(), None);
             assert_eq!(m.state_over_cap(), None);
+        }
+    }
+}
+
+#[cfg(test)]
+mod range_tests {
+    use super::*;
+
+    /// The supported range on both sides of each bound (PLAN 657): a weight
+    /// is 0, or `[1e-100, 1e100]` in magnitude; a float clock is within
+    /// `1e100`. The next double past each bound is out, as NaN and the
+    /// infinities are.
+    #[test]
+    fn a_weight_and_a_clock_are_usable_within_the_range_and_no_further() {
+        let below = |x: f64| f64::from_bits(x.to_bits() - 1);
+        let above = |x: f64| f64::from_bits(x.to_bits() + 1);
+        for w in [0.0, -0.0, WEIGHT_FLOOR, 1.0, INPUT_BOUND] {
+            assert!(usable_weight(w), "{w:e}");
+            assert!(usable_weight(-w), "{:e}", -w);
+        }
+        for w in [
+            below(WEIGHT_FLOOR),
+            f64::from_bits(1),
+            f64::MIN_POSITIVE,
+            1e-200,
+            above(INPUT_BOUND),
+            f64::MAX,
+            f64::INFINITY,
+            f64::NAN,
+        ] {
+            assert!(!usable_weight(w), "{w:e}");
+            assert!(!usable_weight(-w), "{:e}", -w);
+        }
+        for t in [0.0, 1e-300, INPUT_BOUND, -INPUT_BOUND] {
+            assert!(usable_clock(t), "{t:e}");
+        }
+        for t in [
+            above(INPUT_BOUND),
+            -above(INPUT_BOUND),
+            1e308,
+            f64::INFINITY,
+            f64::NAN,
+        ] {
+            assert!(!usable_clock(t), "{t:e}");
         }
     }
 }

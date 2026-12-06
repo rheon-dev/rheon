@@ -1848,6 +1848,16 @@ impl TargetMoments {
             .collect()
     }
 
+    /// [`Self::n_kish`] of target `t` alone, from its weight `w`: `W_t^2 /
+    /// Q_t` at the sum's own scale. A reader of `q` alone, [`Self::q`],
+    /// would leave the scale out, which the sum keeps for a weight outside
+    /// `[2^-256, 2^256]` and after a decay past the normal doubles, and read
+    /// a count off by it (PLAN 657, review 2026-12-05 THY-12: `2e-198` for
+    /// 153 rows at a weight of `1e-100`).
+    pub fn n_kish_of(&self, t: usize, w: f64) -> Option<f64> {
+        crate::sqsum::count(w, self.q[t], self.scale_of(t))
+    }
+
     /// `Q_t ← λ² Q_t + w²` at the sum's own scale.
     #[inline(always)]
     fn add_square(&mut self, t: usize, lam: f64, w: f64) {

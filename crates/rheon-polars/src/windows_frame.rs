@@ -2759,8 +2759,8 @@ impl WindowsRun {
     }
 
     /// Clock values of a chunk, in the form the column has them: a temporal
-    /// clock as nanoseconds, a numeric one as numbers; null, NaN and
-    /// infinity refused by row, and the other kind than the state's.
+    /// clock as nanoseconds, a numeric one as numbers; null, NaN,
+    /// infinity and a float past `1e100` in magnitude refused by row, and the other kind than the state's.
     fn clock_values(&self, df: &DataFrame) -> PolarsResult<Option<Vec<ClockValue>>> {
         let Some(c) = &self.k.config.clock else {
             return Ok(None);
@@ -2769,8 +2769,8 @@ impl WindowsRun {
         let base = self.core.next_seq() - self.run_base + self.skipped;
         let bad = |i: usize| {
             polars_err!(ComputeError:
-                "{WHO}: clock column {c:?} is null, NaN or infinite at row {} (counting from \
-                 0). Drop the rows whose clock has no value, or fill it in, before the call.",
+                "{WHO}: clock column {c:?} is null, NaN, infinite or past 1e100 in magnitude at row \
+                 {} (counting from 0). Drop the rows whose clock has no value, or fill it in, before the call.",
                 base + i as u64)
         };
         let values: Vec<ClockValue> = if col.dtype().is_temporal() {
@@ -2808,7 +2808,7 @@ impl WindowsRun {
                 .iter()
                 .enumerate()
                 .map(|(i, v)| {
-                    v.filter(|v| v.is_finite())
+                    v.filter(|v| rheon_core::usable_clock(*v))
                         .map(ClockValue::F64)
                         .ok_or_else(|| bad(i))
                 })

@@ -1439,15 +1439,15 @@ impl Stream {
 /// stream reads its rows by: a feature or weight that is not usable skips
 /// the row, a target that is not makes it predict-only (docs/PLAN.md §3,
 /// task 183).
-pub use rheon_core::{all_usable, usable};
+pub use rheon_core::{all_usable, usable, usable_weight};
 
-/// Whether the stream accepts input row `i`: every feature and the weight
-/// usable. The one test [`Stream::process_chunk`]'s schedule and
+/// Whether the stream accepts input row `i`: every feature usable, and the
+/// weight 0 or within the supported range ([`usable_weight`]). The one test [`Stream::process_chunk`]'s schedule and
 /// [`last_accepted`] share, so the row `coef` is promised on is a row the
 /// schedule accepts.
 #[inline]
 fn accepts(features: &FeatureRows, weight: Option<&[f64]>, i: usize) -> bool {
-    all_usable(features.row(i)) && weight.map(|w| usable(w[i])).unwrap_or(true)
+    all_usable(features.row(i)) && weight.map(|w| usable_weight(w[i])).unwrap_or(true)
 }
 
 /// The last of a group's input rows `base..base + n` in the chunk that the
@@ -1542,7 +1542,7 @@ fn last_accepted_for_chunk_skip(
 /// nothing (hard rule 9), so it carries no `coef` either.
 #[inline]
 fn counts(w: f64) -> bool {
-    usable(w) && w != 0.0
+    usable_weight(w) && w != 0.0
 }
 
 /// True when this target has not reached its own warmup threshold yet.

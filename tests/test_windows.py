@@ -3847,13 +3847,16 @@ def test_a_saved_run_returns_the_last_stamps_rows(tmp_path: Any, closed: str) ->
 def test_a_clock_past_the_largest_double_from_its_windows_start_is_refused() -> None:
     """WIN-9: every step of ``t`` is finite, but from the first row the third
     is ``2e308`` on, past the largest double; the windows read nothing from
-    there and the state saved there was refused as damaged. The row is
-    refused by name; from an origin at 0 the same clock runs on."""
+    there and the state saved there was refused as damaged. Since PLAN 657 a
+    float clock past 1e100 is refused as it is read, the first such row by
+    name, so no span between two clocks read passes the doubles; the
+    range's widest span runs."""
     df = pl.DataFrame({"t": [-1e308, 0.0, 1e308], "x": [10.0, 20.0, 30.0]})
     y = {"m": rp.ops.ewm_mean("x", half_life=10.0, window_size=50.0)}
     with pytest.raises(
-        _REFUSAL, match=r'clock column "t" has run from .* at row 2 .*largest float'
+        _REFUSAL,
+        match=r'clock column "t" is null, NaN, infinite or past 1e100 in magnitude at row 0',
     ):
         rp.stream.with_windows(df, **y, clock="t", gap_cap=1e308)
-    near = pl.DataFrame({"t": [0.0, 1e308, 1.5e308], "x": [10.0, 20.0, 30.0]})
+    near = pl.DataFrame({"t": [-1e100, 0.0, 1e100], "x": [10.0, 20.0, 30.0]})
     assert rp.stream.with_windows(near, **y, clock="t", gap_cap=1e308).height == 3

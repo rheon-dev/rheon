@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use crate::arrow::ClockCol;
 use crate::rows::FeatureRows;
 use crate::spec::Spec;
-use crate::stream::{ClockDtype, all_usable, usable};
+use crate::stream::{ClockDtype, all_usable, usable, usable_weight};
 
 /// Count, nulls and moments of one input column over the rows fed.
 ///
@@ -84,6 +84,14 @@ fn max_signed_zero(a: f64, b: f64) -> f64 {
     } else {
         a
     }
+}
+
+/// A weight as its column's statistics count it: one that is not
+/// [`usable_weight`] -- below `1e-100` in magnitude and not 0, or past the
+/// bound -- is missing, as the stream skips its row.
+#[inline(always)]
+fn as_weight(w: f64) -> f64 {
+    if usable_weight(w) { w } else { f64::NAN }
 }
 
 impl ColumnStats {
@@ -443,7 +451,7 @@ impl DataSummary {
             }
         }
         if let (Some(w), Some(c)) = (weight, self.columns.get_mut(nf + nt)) {
-            c.push(w, n_row, inv_row);
+            c.push(as_weight(w), n_row, inv_row);
         }
         if let Some(c) = clock {
             self.clock_range(c);
@@ -561,7 +569,7 @@ impl DataSummary {
                     }
                 }
                 if let Some(w) = weight {
-                    self.columns[nf + nt].push(w[i], n_row, inv_row);
+                    self.columns[nf + nt].push(as_weight(w[i]), n_row, inv_row);
                 }
                 if let Some(c) = clock {
                     (lo, hi) = Self::range_with(lo, hi, c.at(i));

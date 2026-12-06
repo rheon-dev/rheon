@@ -2110,7 +2110,9 @@ fn durations_and_numbers_must_match_the_clock() {
 /// Task 270 (review round 9, F-1): two finite clock values whose
 /// difference is past the largest double are refused by row, naming
 /// both, where the step was taken at the cap and left every later
-/// stamp's removed time infinite.
+/// stamp's removed time infinite. Since task 657 such clocks are refused
+/// as they are read, past `1e100`, the first by name: no two clocks read
+/// are further apart than `2e100`.
 #[test]
 fn a_step_past_the_largest_double_is_refused_by_row() {
     let cfg = r#"{"formulas": [{"name": "m", "tree": ["ewm_sum", ["col", "x"],
@@ -2119,8 +2121,10 @@ fn a_step_past_the_largest_double_is_refused_by_row() {
     let mut run = WindowsRun::new(config(cfg), df.schema()).unwrap();
     let err = run.feed(&df, None).unwrap_err().to_string();
     assert!(
-        err.contains("with_windows: clock column \"t\" steps from")
-            && err.contains("at row 1 (counting from 0), a difference past the largest float"),
+        err.contains(
+            "with_windows: clock column \"t\" is null, NaN, infinite or past 1e100 in \
+             magnitude at row 0 (counting from 0)"
+        ),
         "{err}"
     );
 }
@@ -2140,7 +2144,7 @@ fn an_integer_clock_is_refused_by_row_in_its_own_integers() {
     let nulls = df!("t" => [Some(1i64), None, Some(3)], "x" => [1.0, 2.0, 3.0]).unwrap();
     let err = refused(nulls);
     assert!(
-        err.contains("with_windows: clock column \"t\" is null, NaN or infinite at row 1"),
+        err.contains("with_windows: clock column \"t\" is null, NaN, infinite or past 1e100 in magnitude at row 1"),
         "{err}"
     );
     let past = df!("t" => [1u64, u64::MAX], "x" => [1.0, 2.0]).unwrap();

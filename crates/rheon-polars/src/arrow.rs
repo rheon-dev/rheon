@@ -347,7 +347,8 @@ impl ClockCol {
 
 /// A stream's `label_clock` column as the bank hands it to a stream (task
 /// 341): each row's label time in the clock's own form, and which rows have
-/// one. A null, or a float that is not finite, is a label that never
+/// one. A null, or a float that is not finite or is past `1e100` in
+/// magnitude (the largest a float clock may have), is a label that never
 /// arrives.
 #[derive(Debug, Clone)]
 pub struct LabelTimes {
@@ -363,7 +364,8 @@ impl LabelTimes {
         if self.valid.as_ref().is_some_and(|v| !v[i]) {
             return None;
         }
-        Some(self.values.at(i)).filter(|v| !matches!(v, ClockValue::F64(f) if !f.is_finite()))
+        Some(self.values.at(i))
+            .filter(|v| !matches!(v, ClockValue::F64(f) if !rheon_core::usable_clock(*f)))
     }
 }
 

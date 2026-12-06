@@ -1737,7 +1737,8 @@ def test_a_clock_step_past_the_largest_double_is_refused_by_row():
     clock's removed time infinite for good: every later stamp compared equal
     to any span, and ``coef_every`` wrote ``coef`` on every row (review
     2026-10-06, PB7). Refused by row, as a clock value that is not a number
-    is, and the bank is left as it was."""
+    is, and the bank is left as it was. Since PLAN 657 a float clock past
+    1e100 is refused as it is read, so the first row is the one named."""
     spec = rp.spec.ewridge(
         "m", targets=["y"], features=["x0"], half_life=10.0, clock="t", gap_cap=10.0
     )
@@ -1745,7 +1746,8 @@ def test_a_clock_step_past_the_largest_double_is_refused_by_row():
     bank = rp.ModelBank([spec])
     with pytest.raises(ValueError) as exc:
         bank.fit_predict(frame)
-    assert 'clock column "t" steps from -1e308 to 1e308 at row 1' in str(exc.value)
+    assert 'clock column "t" has the value -1e308 at row 0' in str(exc.value)
+    assert "past 1e100 in magnitude" in str(exc.value)
     assert bank.rows_fed == 0
 
 
