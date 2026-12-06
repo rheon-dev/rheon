@@ -716,8 +716,8 @@ class ModelBank:
         has rows at it. A float clock is compared as the doubles are. Since a
         row of positive weight at its group's last clock counts as learned, a
         stream that repeats a clock value and was saved between two rows with
-        that value loses the later ones. A kept row goes to every spec, so a spec that has learned it
-        already, at its last clock, learns it again.
+        that value loses the later ones. A kept row goes to every spec, so a
+        spec that has learned it already, at its last clock, learns it again.
         """
         if not isinstance(frame, (pl.DataFrame, pl.LazyFrame)):
             msg = (
