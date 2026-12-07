@@ -829,16 +829,18 @@ fn adaptive_refit_doubles_plateaus_caps_and_roundtrips() {
     assert!(m_wide.state_over_cap().is_none());
 }
 
-/// Review 2026-12-05 THY-25 (1b), PLAN 636: under a ridge that holds most
-/// of each slope (1, at `τ = 0.9`) every row's leverage is small, and the
-/// adaptive check hands over at a quarter to half the rows it waits for
-/// with no ridge (512 on every one of these streams). `glm` would wait
-/// while its ridge held more than 1/16 of a coefficient; this ridge is a
-/// share of the rows' weight that holds the fit at every later row as at
-/// the check, so the earlier handover leaves the fit as close to the batch
-/// fit as a late one (scipy, `test_second_opinion_expectile.py`).
+/// Review 2026-12-05 THY-25 (1b), PLAN 636 and 683: under a ridge that
+/// holds most of each slope (1, at `τ = 0.9`) every row's leverage at the
+/// penalized fit is small, and a check that read it handed over at a
+/// quarter to half the rows it waits for with no ridge (512 on every one of
+/// these streams). This ridge is a share of the rows' weight that holds the
+/// fit at every later row as at the check, so it never fades as `glm`'s
+/// does; the check reads the rows' own information instead, and hands over
+/// where it would with no ridge. The early handover left the one pass 0.054
+/// of the batch fit's sampling error from it at 1,500 rows, this one 0.018
+/// (scipy, `test_second_opinion_expectile.py`).
 #[test]
-fn under_a_ridge_that_holds_the_fit_the_adaptive_check_hands_over_sooner() {
+fn under_a_ridge_that_holds_the_fit_the_adaptive_check_waits_as_without() {
     let commit_row = |ridge: f64, seed: u64| {
         let mut c = cfg(2, 0.9);
         c.ridge = ridge;
@@ -855,10 +857,7 @@ fn under_a_ridge_that_holds_the_fit_the_adaptive_check_hands_over_sooner() {
     for seed in 0..8 {
         let (bare, held) = (commit_row(0.0, seed), commit_row(1.0, seed));
         assert_eq!(bare, 512, "seed {seed}");
-        assert!(
-            held * 4 >= bare && held * 2 <= bare,
-            "seed {seed}: {held} against {bare}"
-        );
+        assert_eq!(held, bare, "seed {seed}");
     }
 }
 

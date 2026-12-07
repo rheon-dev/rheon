@@ -150,6 +150,32 @@ functions or window operators, outside the `Moves:` grammar.
   the aligned layout, the `2 n_features` more numbers a row's step updates.
   Moves: `expectile.*` on streams under a ridge (the default `1e-6`
   included) at a level other than 0.5, from each target's first fit.
+- **`expectile`'s adaptive refit under a ridge waits for the rows** (PLAN
+  683). The adaptive refit hands the fit to the one pass once every row's
+  leverage is at most 1/16 and the weights' Kish count is at least 16 times
+  the fit's degrees of freedom. It read the leverages at the penalized
+  fit, where under a ridge every one is small because the penalty holds the
+  fit: `expectile`'s ridge is a share of the rows' weight, so it holds each
+  slope as much at every later row as at the check (a ridge of 1 holds 0.75
+  to 0.81 of a slope at every doubling), and the check handed over at a
+  quarter to half the rows a ridge of 0 waits for. With the penalty read at
+  the rows' own weights (the entry above), that left the one pass, 1,500
+  rows on at `τ = 0.9` under a ridge of 1, 0.054 of the batch fit's
+  sampling error from the penalized minimiser of every row (mean of six
+  streams, scipy; at most 0.138), against 0.0064 for a refit of 1,024
+  rows. The check now reads the leverages and the degrees of freedom of the
+  rows' own information, and the penalty only where the rows cannot
+  determine a slope (a feature no row moves, or features collinear over
+  the rows), which it holds for good: it hands over where a ridge of 0
+  would (512 rows on each of eight streams at both ridges), and the gap is
+  0.018 (at most 0.045). Over levels 0.1, 0.9 and 0.99 at ridges 0.01 to 1
+  the mean gap moves from 0.0055-0.054 to 0.0055-0.035, and nowhere up.
+  Waiting while the ridge holds more than 1/16 of a coefficient, as `glm`
+  does for its fixed pseudo-rows, would wait to `max_state_bytes` at any
+  ridge past about 0.03, the buffer at the state's cap on every such
+  stream. No state changes. Moves: `expectile.*` on streams under a ridge
+  with the adaptive refit, from the first check that commits at another
+  doubling.
 - **`quantile`'s warm-up counts the rows its weights carry** (PLAN 651;
   review 2026-12-05, THY-25). Until a quantile fit's predictions are known
   to within the noise, about two rows a coefficient, it takes ordinary
