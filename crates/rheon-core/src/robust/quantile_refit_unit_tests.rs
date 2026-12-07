@@ -122,6 +122,31 @@ fn the_majorizers_row_steps_by_twice_the_band_times_the_losss_slope() {
     }
 }
 
+/// The blended sparse-band row preserves the exact gradient of the smoothed
+/// check loss at every residual: `w_eff * (target - z'β) == w * 2h * ρ_h'(r)`
+/// both inside the band (`w_eff = w`) and outside (`w_eff = alpha * w`).
+#[test]
+fn the_blended_row_preserves_the_smoothed_losss_gradient() {
+    let (h, tau, y, w, alpha) = (3.0, 0.75, 10.0, 2.5, 0.125);
+    for r in [0.3, -2.0, 4.5, -5.0] {
+        let (buf, ages) = one_row([0.1, 0.2], y, w);
+        let rows = Rows::new(&buf, &ages, 2);
+        let slope = (smoothed_check(r + 1e-6, h, tau) - smoothed_check(r - 1e-6, h, tau)) / 2e-6;
+        let RowUpdate::Fit { w: got_w, target } = blended_row(&rows, &[r], 0, h, tau, alpha) else {
+            panic!("a least-squares row");
+        };
+        let want_w = if r.abs() < h { w } else { alpha * w };
+        assert_eq!(got_w, want_w);
+        let fit_at_b = y - r;
+        let got_grad_term = got_w * (target - fit_at_b);
+        let want_grad_term = w * 2.0 * h * slope;
+        assert!(
+            (got_grad_term - want_grad_term).abs() <= 1e-7,
+            "r {r}: {got_grad_term} against {want_grad_term}"
+        );
+    }
+}
+
 /// The stream's row: inside the band a least-squares row at `y + 2h(τ −
 /// ½)`, outside it a nudge `w·2h·ψ(r)`.
 #[test]

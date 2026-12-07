@@ -277,6 +277,33 @@ oracle numbers, measured cost, fixtures and schema steps, what is left, and ques
     - No `SCHEMA_VERSION` bump required (the `held_mean` field already exists since schema 67); `v67..v72` fixtures with explicit `conformal_rate` or no delay are unaffected (check whether any `v72` delayed+conformal fixture relies on default `0.05` and pin it or note Rule 5 exception if needed).
 - **What is left:** User decision on changing default `conformal_rate` (`0.05` -> `"auto"`).
 
+### Task `604` — `quantile`'s refit cap in `solve_failures`
+
+- **Status:** `done`.
+- **Root causes & review of both convergence points against exact LP (`scipy.optimize.linprog` HiGHS) and `statsmodels.QuantReg` oracles:**
+  - The stated contract (`if self.refit[j].status().ran_to_cap() { self.solve_failures += 1; }`) stays intact.
+  - Pre-fix sweep on `v2.1.0` (`3,456` streams across 8 data families `gauss`, `zero_inf`, `binary`, `cauchy`, `bimodal`, `collinear`, `jump`, `heavy_x`, `p in {1, 3, 7, 15}`, `tau in {0.01..0.99}`, `half_life in {50, 200, inf}`, `standardize in {False, True}` with default `quantile_refit_rows`): **`332 / 3,456` (`9.6%`)** refits hit the 200-pass cap (`82/576` at `hl = 50` including 5 clean Gaussian tail streams; `45-46/576` at `hl = 200`; `38-39/576` at `hl = inf`), plus a binary `p = 7, tau = 0.99` case where zero MAD on the final rebuild reset the sums to OLS with **`178.7x` excess check loss** (`0.8986` vs LP `0.0050`).
+  - **Point 1 (stop test on undamped step):** Moving `damped_step` unconditionally ahead of `refit_done` had zero effect on cap hits (`61/504 -> 61/504`) while moving frozen fixture `quantile_refit_span` by `3.3e-12` (`< REFIT_TOL = 1e-10`), and a single heavy halving on an ill-conditioned band Gram can stop prematurely. Keeping `refit_done` first for full steps preserves bit-identity on ordinary streams, while adding `damped_done` (`pass_move(b, c) <= tol + REFIT_ROUNDING * size && stopped` over two consecutive halved steps) stops line-search-floor loops cleanly without premature early stops.
+  - **Point 2 (band recomputed each pass):** Recomputing `h = width * MAD(|r|)` on every pass lacks a Lyapunov function and fails in three ways: (a) discrete `wmedian` 2-cycles (`h_A <-> h_B`); (b) self-similar Zeno's-paradox scale collapse on `zero_inf`/`binary` point-mass faces (`s_m = rho^m s_0 -> 0` with `moved_m / s_m = const >> 1e-10` all the way to subnormal underflow); and (c) zero MAD (`scale_of == None`) mid-refit or at final rebuild resetting the fit to OLS. Freezing `h` only on non-contracting cycles (`8` consecutive reversals with `|dh| >= 0.99 |prev_dh|`, never firing on converging damped oscillations), geometric collapse (`s <= REFIT_TOL * s0 && s > 0.01 * prev_s`, immune to one-step drops from `±1e12` outliers), exact zero MAD mid-refit (with RMS fallback if initial MAD is 0), or `REFIT_PASSES / 2` (`100`) converts the remaining passes into strictly convex fixed-`h` Newton and keeps `h_frozen`/`last_h` for the final rebuild.
+  - **Sparse bands (`inside < k`):** After `16` consecutive `Pass::Majorize` passes (`MAJORIZE_ACCEL_RUN = 16`, leaving short 1-15 pass transitions bit-identical), switch to Levenberg-Marquardt blended Newton (`blended_row`, outside weight `alpha` adapted in `[1e-6, 1.0]` with `damped_step`, exact `F_h` gradient and matching `pen_weight`).
+- **Changes & §5 overlap note:**
+  - `crates/rheon-core/src/robust/quantile_refit.rs`: `blended_row`, `damped_step`, `damped_done`, band-freeze + zero-MAD/RMS-start guard, reused `absr` scratch, test-only `FORCE_CAP` hook.
+  - `crates/rheon-core/src/robust/quantile_refit_unit_tests.rs`: `the_blended_row_preserves_the_smoothed_losss_gradient`.
+  - `crates/rheon-core/src/robust/quantile_refit_tests.rs`: `zero_inflated_and_binary_targets_converge_without_cap_or_ols_reset`, `sparse_tail_band_converges_without_running_to_cap`, `band_recomputation_oscillation_freezes_and_converges`, `huge_outliers_do_not_trigger_scale_collapse_freeze`, and updated `a_refit_that_runs_to_its_cap_is_counted_once` (proving `rows16` now converges in 36 passes AND verifying the `ran_to_cap() -> solve_failures += 1` contract via `FORCE_CAP`).
+  - `tests/test_quantile_refit.py`: `test_refit_converges_against_lp_oracle_on_sparse_zero_inflated_and_binary_streams` (against `scipy.optimize.linprog` HiGHS).
+  - `CHANGELOG.md`, `docs/PLAN.md`.
+  - **§5 overlap:** Coordinator's Wave 2026-12-06 (PLAN 651) touched `quantile` warm-up in `robust.rs`; our edits are confined to `robust/quantile_refit.rs` and its tests (zero textual conflict).
+- **Results, what moves & Rule 5:**
+  - `3,456`-stream real-`rheon` sweep: cap hits dropped **`332 / 3,456` (`9.6%`) -> `0 / 3,456` (`0.0%`)** across every `half_life` and `standardize` cell; binary `p = 7, tau = 0.99` check loss dropped from `0.8986` (`178.7x` LP) to near exact LP (`0.005`).
+  - `scripts/compare_release.py --against 2.1.0`: PASS (`0` new moves across `8,306` fields of `630` specs).
+  - `rheon-core` `49/49` and `rheon-polars` `28/28` `state_fixtures`: PASS (`SCHEMA_VERSION = 72`, `0` extra state bytes, `0` Rule 5 exceptions).
+- **Measured x86-64 cost (`AMD EPYC 9B14`, release, 5x ABBA with identical-binary control, `taskset -c 0`, default and 64B-aligned layouts, load `2.01 -> 1.21`, `0` extra state bytes):**
+  - `q_ord_k3_n500`: `465.1 -> 450.4 us` (`0.968x`, ctl `1.006x`) / `472.0 -> 454.4 us` (`0.963x`, ctl `0.979x`), `SAME_BITS` (`fails 0 -> 0`)
+  - `q_ord_k15_n500`: `1,507.9 -> 1,517.0 us` (`1.006x`, ctl `1.010x`) / `1,518.2 -> 1,526.1 us` (`1.005x`, ctl `0.964x`), `SAME_BITS` (`fails 0 -> 0`)
+  - `q_tail_k15_hl50`: `12,058.7 -> 5,977.1 us` (`0.496x`, ctl `0.995x`) / `12,087.0 -> 5,984.9 us` (`0.495x`, ctl `0.999x`), **`2.0x` faster** (`fails 5 -> 0`)
+  - `q_zi_k3_n500`: `7,732.1 -> 1,152.4 us` (`0.149x`, ctl `0.995x`) / `7,640.6 -> 1,163.1 us` (`0.152x`, ctl `1.000x`), **`6.7x` faster** (`fails 20 -> 0`)
+- **Arm64 timing owed by coordinator at merge:** Release ABBA (default + 64B-aligned) on `Robust::step` (`quantile`, `refit_rows = 500`) for `q_ord_k3_n500`, `q_ord_k15_n500`, `q_tail_k15_hl50`, and `q_zi_k3_n500`.
+
 ## 7. The tasks delegated to you
 
 Work them in this order (it puts the self-contained ones first). Each entry is in `docs/PLAN.md` on this base except

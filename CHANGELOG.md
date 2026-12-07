@@ -44,6 +44,34 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **`quantile` refit converges on sparse tail bands, oscillating bands, and
+  zero-inflated or binary targets** (PLAN 604). The stated contract that a
+  refit running to `REFIT_PASSES` increments `solve_failures` stands, while the
+  four mechanisms that caused false cap hits are resolved: (1) sparse bands
+  (`inside < k`) staying in `Pass::Majorize` for 16 consecutive passes switch
+  to a Levenberg-Marquardt blended Newton step with exact `F_h` gradient and
+  line search; (2) consecutive halved line-search steps stalled at
+  `tol + REFIT_ROUNDING * size` stop instead of spinning on an undamped
+  proposal; (3) the recomputed band half-width `h = width * MAD(|r|)` freezes
+  to minimize fixed-`h` convex `F_h` on non-contracting 2-cycles (`8`
+  consecutive reversals with `|dh| >= 0.99 |prev_dh|`), geometric scale
+  collapse onto a point-mass face (`s <= REFIT_TOL * s0` with
+  `s > 0.01 * prev_s`), exact zero MAD mid-refit (with RMS start fallback when
+  initial MAD is 0), or `REFIT_PASSES / 2`; and (4) the final sums rebuild
+  retains the frozen/last band rather than resetting to OLS on zero MAD
+  (eliminating up to `178x` excess check loss on binary tail quantiles). Over
+  `3,456` streams (8 data families, `p = 1..15`, `tau = 0.01..0.99`,
+  `half_life in {50, 200, inf}`, `standardize in {False, True}`), cap hits drop
+  from `332 / 3,456` (`9.6%`) to `0 / 3,456` (`0.0%`). Ordinary converging
+  streams and all `49/49` core and `28/28` polars `state_fixtures` remain
+  bit-for-bit identical to 2.1.0 with `0` extra state bytes (`SCHEMA_VERSION =
+  72`). Speed on x86-64 (`AMD EPYC 9B14`, release, 5x ABBA with
+  identical-binary control, default and 64-byte-aligned layouts, load
+  `2.01 -> 1.21`): ordinary `k = 3` `0.968x / 0.963x` (`465 -> 450 us`,
+  reusing `absr`), ordinary `k = 15` `1.006x / 1.005x` (level, same bits),
+  sparse tail `k = 15, tau = 0.01, hl = 50` `0.496x / 0.495x` (`2.0x` faster,
+  `fails 5 -> 0`), zero-inflated `k = 3` `0.149x / 0.152x` (`6.7x` faster,
+  `fails 20 -> 0`). Arm64 timing owed at merge.
 - **`rp.stream.with_windows(..., like=spec)` counts no zero-weight row** (PLAN
   594). When `like=` names a spec with a `weight` column, a row whose weight is
   `0.0` (including `-0.0`, excluding every nonzero positive weight down to the

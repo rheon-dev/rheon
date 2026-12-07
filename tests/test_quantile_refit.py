@@ -26,6 +26,7 @@ import numpy as np
 import polars as pl
 import pytest
 import statsmodels.api as sm
+from scipy.optimize import linprog
 
 from rheon import polars as rp
 
@@ -288,3 +289,99 @@ def test_a_binary_feature_keeps_its_coefficient_under_standardize():
         assert gap <= h, (standardize, b, qr.params, gap, h)
     assert np.abs(design @ (fits[True] - fits[False])).max() <= h
     assert fits[True][2] == pytest.approx(20.0, abs=0.01)
+
+
+def _exact_weighted_qr_loss(X: np.ndarray, y: np.ndarray, w: np.ndarray, tau: float) -> float:
+    n, p = X.shape
+    Z = np.column_stack([np.ones(n), X])
+    k = p + 1
+    c = np.concatenate([np.zeros(k), w * tau, w * (1.0 - tau)])
+    A_eq = np.hstack([Z, np.eye(n), -np.eye(n)])
+    bounds = [(None, None)] * k + [(0.0, None)] * (2 * n)
+    res = linprog(c, A_eq=A_eq, b_eq=y, bounds=bounds, method="highs")
+    assert res.success, res.message
+    return float(res.fun / np.sum(w))
+
+
+def _weighted_check_loss(r: np.ndarray, w: np.ndarray, tau: float) -> float:
+    return float(np.sum(w * np.where(r >= 0.0, tau * r, (tau - 1.0) * r)) / np.sum(w))
+
+
+def test_refit_converges_against_lp_oracle_on_sparse_zero_inflated_and_binary_streams():
+    """Zero-inflated targets (scale collapse), binary tail quantiles (zero-MAD
+    OLS reset guard), and sparse-band tail quantiles under a short half-life
+    all converge with zero ``solve_failures`` and stay near the exact weighted
+    check-loss linear program."""
+    # 1. Zero-inflated (65% exact zero): exact quantile plane is 0 at tau <= 0.5.
+    rng = np.random.default_rng(0)
+    n, p = 200, 3
+    X = rng.standard_normal((n, p))
+    bt = rng.standard_normal(p) * 0.5
+    y = np.where(rng.random(n) < 0.65, 0.0, 1.0 + X @ bt + rng.standard_normal(n))
+    df = pl.DataFrame({**{f"x{i}": X[:, i] for i in range(p)}, "y": y})
+    feats = [f"x{i}" for i in range(p)]
+    for tau in (0.1, 0.25, 0.5):
+        spec = rp.spec.quantile(
+            "m", targets=["y"], features=feats, quantile=tau, quantile_refit_rows=n, half_life=INF
+        )
+        bank = rp.ModelBank([spec])
+        bank.fit_predict(df)
+        assert bank.summary()["solve_failures"][0] == 0, tau
+        yhat = bank.predict(df)["m"].struct.field("pred_y").to_numpy()
+        w = np.ones(n)
+        loss = _weighted_check_loss(y - yhat, w, tau)
+        oracle = _exact_weighted_qr_loss(X, y, w, tau)
+        assert loss - oracle <= 1e-4 * max(1.0, oracle), (tau, loss, oracle)
+
+    # 2. Binary target at p=7, tau=0.99 (previously hit cap + OLS fallback with
+    # 178x excess check loss).
+    rng = np.random.default_rng(1)
+    n_bin, p_bin = 100, 7
+    Xb = rng.standard_normal((n_bin, p_bin))
+    bb = rng.standard_normal(p_bin) * 0.5
+    yb = (rng.random(n_bin) < 1.0 / (1.0 + np.exp(-Xb @ bb))).astype(float)
+    dfb = pl.DataFrame({**{f"x{i}": Xb[:, i] for i in range(p_bin)}, "y": yb})
+    feats_b = [f"x{i}" for i in range(p_bin)]
+    spec_b = rp.spec.quantile(
+        "m",
+        targets=["y"],
+        features=feats_b,
+        quantile=0.99,
+        quantile_refit_rows=n_bin,
+        half_life=INF,
+    )
+    bank_b = rp.ModelBank([spec_b])
+    bank_b.fit_predict(dfb)
+    assert bank_b.summary()["solve_failures"][0] == 0
+    yhat_b = bank_b.predict(dfb)["m"].struct.field("pred_y").to_numpy()
+    wb = np.ones(n_bin)
+    loss_b = _weighted_check_loss(yb - yhat_b, wb, 0.99)
+    oracle_b = _exact_weighted_qr_loss(Xb, yb, wb, 0.99)
+    assert loss_b <= 4.0 * max(oracle_b, 0.005), (loss_b, oracle_b)
+
+    # 3. Sparse tail band under half_life=50 on clean Gaussian data.
+    rng = np.random.default_rng(0)
+    n_g, p_g = 500, 15
+    Xg = rng.standard_normal((n_g, p_g))
+    bg = rng.standard_normal(p_g) * 0.5
+    yg = 1.0 + Xg @ bg + rng.standard_normal(n_g)
+    dfg = pl.DataFrame({**{f"x{i}": Xg[:, i] for i in range(p_g)}, "y": yg})
+    feats_g = [f"x{i}" for i in range(p_g)]
+    lam = 0.5 ** (1.0 / 50.0)
+    wg = lam ** np.arange(n_g - 1, -1, -1)
+    for tau in (0.01, 0.99):
+        spec_g = rp.spec.quantile(
+            "m",
+            targets=["y"],
+            features=feats_g,
+            quantile=tau,
+            quantile_refit_rows=n_g,
+            half_life=50.0,
+        )
+        bank_g = rp.ModelBank([spec_g])
+        bank_g.fit_predict(dfg)
+        assert bank_g.summary()["solve_failures"][0] == 0, tau
+        yhat_g = bank_g.predict(dfg)["m"].struct.field("pred_y").to_numpy()
+        loss_g = _weighted_check_loss(yg - yhat_g, wg, tau)
+        oracle_g = _exact_weighted_qr_loss(Xg, yg, wg, tau)
+        assert loss_g <= 1.25 * oracle_g + 0.05, (tau, loss_g, oracle_g)
