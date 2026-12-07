@@ -783,6 +783,18 @@ impl PyModelBank {
             .collect())
     }
 
+    /// Per spec, `(group_key_or_None, held_rows)` waiting for delayed labels.
+    #[allow(clippy::type_complexity)]
+    fn held_counts(slf: &Bound<'_, Self>) -> PyResult<Vec<Vec<(Option<String>, u64)>>> {
+        let this = slf.try_borrow().map_err(|_| busy("held_counts"))?;
+        Ok(this
+            .inner
+            .held_counts()
+            .into_iter()
+            .map(|per_spec| per_spec.into_iter().map(|(k, n)| (k.0, n)).collect())
+            .collect())
+    }
+
     /// Per spec, `{group_key_or_None: count}` of jittered/failed solves.
     #[allow(clippy::type_complexity)]
     fn solve_failures(slf: &Bound<'_, Self>) -> PyResult<Vec<Vec<(Option<String>, u64)>>> {

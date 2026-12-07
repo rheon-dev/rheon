@@ -51,6 +51,7 @@ CODES = frozenset(
         "withheld",
         "low_support",
         "solve_failures",
+        "conformal_delay",
         "not_checked",
         # read from an audit (task 223 (b))
         "sentinel",
@@ -126,6 +127,14 @@ SETTLED = 0.5
 SUPPORT = 0.5
 #: The largest group's learned rows over the smallest's (``group_sizes``).
 GROUP_SIZES = 100.0
+#: Delayed conformal loop gain ``rate * g(alpha) * n`` at or past which a fixed
+#: ``conformal_rate`` overshoots and widens intervals under a label delay
+#: (``conformal_delay``): twice the 0.5 bound ``conformal_rate="auto"`` holds
+#: the loop under, and below the linear stability edge ``pi / 2``.
+CONFORMAL_DELAY_GAIN = 1.0
+#: The loop-gain ceiling ``conformal_rate="auto"`` holds the tracker under,
+#: used to compute the suggested fixed rate in ``conformal_delay``.
+_CONFORMAL_AUTO_BOUND = 0.5
 
 # -- the thresholds of the checks that read an ``audit`` (task 223 (b)) -------
 
@@ -402,9 +411,14 @@ def check(
         for i, per_spec in enumerate(bank._native.solve_attempts())
         for key, n in per_spec
     }
+    held = {
+        (names[i], key): n
+        for i, per_spec in enumerate(bank._native.held_counts())
+        for key, n in per_spec
+    }
     found: list[_Finding] = []
     for i in picked:
-        found.extend(_spec_findings(bank, i, keys, failures, solves, np))
+        found.extend(_spec_findings(bank, i, keys, failures, solves, np, held))
     order = {"error": 0, "warning": 1, "info": 2}
     rank = {n: j for j, n in enumerate(names)}
     found.sort(
@@ -433,6 +447,7 @@ def _spec_findings(
     failures: dict[tuple[str, str | None], int],
     solves: dict[tuple[str, str | None], int | None],
     np: Any,
+    held: dict[tuple[str, str | None], int] | None = None,
 ) -> list[_Finding]:
     spec = bank._specs[i]
     name = spec["name"]
@@ -846,6 +861,8 @@ def _spec_findings(
                 f"{_who(g).capitalize()} {what} {n_fail} times: the features are "
                 "constant, collinear or too few rows for their number",
             )
+        if learned > 0:
+            _conformal_delay_finding(spec, resolved, row, (held or {}).get((name, g), 0), add)
 
     # (13) group sizes far apart.
     sizes = [v for v in learned_by_group.values() if v > 0]
@@ -885,6 +902,97 @@ def _spec_findings(
             )
 
     return out
+
+
+def _conformal_gain(coverage: float, symmetric: bool) -> float:
+    """Gaussian density gain ``g(alpha) = 2 * phi(Phi^{-1}(1 - alpha / 2))``
+    for symmetric conformal intervals, or half that for asymmetric ones."""
+    from statistics import NormalDist
+
+    alpha = 1.0 - coverage
+    p = 1.0 - 0.5 * alpha
+    z = NormalDist().inv_cdf(p) if p < 1.0 else -NormalDist().inv_cdf(0.5 * alpha)
+    g = 2.0 * math.exp(-0.5 * z * z) / math.sqrt(2.0 * math.pi)
+    return g if symmetric else 0.5 * g
+
+
+def _embargo_rows(spec: dict[str, Any], row: dict[str, Any]) -> float:
+    """Estimated rows waiting in flight from a fixed ``embargo`` and the group's
+    summary span, or 0 when the spec has no fixed embargo."""
+    embargo = spec.get("embargo")
+    if embargo is None:
+        return 0.0
+    weighted = int(row["rows_processed"] or 0) - int(row["rows_zero_weight"] or 0)
+    if weighted <= 0:
+        return 0.0
+    if spec.get("clock") is None:
+        return min(float(embargo), float(weighted))
+    if row["resets"] or spec.get("session") is not None or weighted <= 1:
+        return 0.0
+    cmin, cmax = row["clock_min"], row["clock_max"]
+    if cmin is None or cmax is None:
+        return 0.0
+    if isinstance(embargo, str):
+        from datetime import timedelta
+
+        from rheon._rheon import parse_duration
+
+        emb_ns = float(parse_duration(embargo))
+        span = cmax - cmin
+        if not isinstance(span, timedelta):
+            return 0.0
+        span_ns = span.total_seconds() * 1e9
+        if span_ns <= 0.0:
+            return 0.0
+        return min(emb_ns * (weighted - 1) / span_ns, float(weighted))
+    span_num = float(cmax - cmin)
+    if span_num <= 0.0:
+        return 0.0
+    return min(float(embargo) * (weighted - 1) / span_num, float(weighted))
+
+
+def _conformal_delay_finding(
+    spec: dict[str, Any],
+    resolved: dict[str, Any],
+    row: dict[str, Any],
+    pending: int,
+    add: Any,
+) -> None:
+    """Warn when a fixed ``conformal_rate`` meets a label delay large enough to
+    drive the delayed feedback loop into overshoot or oscillation."""
+    conformal = spec.get("conformal")
+    if conformal is None:
+        return
+    rate_val = resolved["stream"].get("conformal_rate")
+    if rate_val == "auto" or rate_val is None:
+        return
+    rate = float(rate_val)
+    levels = [float(v) for v in conformal] if isinstance(conformal, list) else [float(conformal)]
+    if not levels:
+        return
+    symmetric = bool(spec.get("conformal_symmetric", True))
+    g_max = max(_conformal_gain(cov, symmetric) for cov in levels)
+    n_held = max(float(pending), _embargo_rows(spec, row))
+    if n_held <= 0.0:
+        return
+    loop_gain = rate * g_max * n_held
+    if loop_gain >= CONFORMAL_DELAY_GAIN:
+        suggested = rate / (1.0 + rate * g_max * n_held / _CONFORMAL_AUTO_BOUND)
+        g = row["group"]
+        col = spec.get("label_clock") or spec.get("clock")
+        add(
+            "warning",
+            "conformal_delay",
+            g,
+            col,
+            loop_gain,
+            CONFORMAL_DELAY_GAIN,
+            f"fixed conformal_rate {_fmt(rate)} with about {round(n_held)} rows waiting "
+            f"in {_who(g)} gives a delayed loop gain of {_fmt(loop_gain)} (at or above "
+            f"{_fmt(CONFORMAL_DELAY_GAIN)}), so the conformal interval overshoots and "
+            f'widens: set conformal_rate="auto", or lower conformal_rate to about '
+            f"{_fmt(suggested)}",
+        )
 
 
 def _rls_level_limits(summary: pl.DataFrame, resolved: dict[str, Any]) -> dict[str | None, float]:

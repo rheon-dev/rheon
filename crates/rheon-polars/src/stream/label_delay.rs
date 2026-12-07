@@ -580,6 +580,12 @@ impl Stream {
 }
 
 impl Stream {
+    /// Rows currently held waiting for their labels (`embargo`, `label_clock`,
+    /// or unresolved formula targets).
+    pub fn held_count(&self) -> u64 {
+        self.persisted.pending.len() as u64
+    }
+
     /// The part of the clock of the rows held under `embargo` that a fresh
     /// bank fed the rows after a drift reset's row never sees: the first
     /// held row's `d_clock`, its step from the row that fired, less its

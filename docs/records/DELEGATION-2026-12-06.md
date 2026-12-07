@@ -258,6 +258,25 @@ oracle numbers, measured cost, fixtures and schema steps, what is left, and ques
      - Blocked on Linux because `EwDiagWire` uses `#[serde(deny_unknown_fields)]` (requiring a Rule 5 `SCHEMA_VERSION` `72 -> 73` bump + frozen `v73` fixtures), and `crates/rheon-polars/tests/state_fixtures.rs:4965` hard-asserts `current.writer == f.writer` against `v61..v72` `macos-aarch64` fixtures (cannot regenerate on `linux-x86_64` without relaxing Rule 5, forbidden by §4). Also needs a choice for stateless `rheon.gram.solve` (apply Option A on `Gram` dicts or carry optional `jitter`).
 - **What is left:** User/coordinator choice between Option A and Option B (if Option B, implement and freeze `v73` on `macos-aarch64` and ABBA-time `EwDiag::update` / `EwCov::update` on both arm64 and x86-64). Code changes reverted so branch stays green (`SCHEMA_VERSION = 72`).
 
+### Task `603` — `conformal_rate`'s default under a delay
+
+- **Status:** `part` (left unticked in `docs/PLAN.md`: the `ModelBank.check()` finding is complete; changing the user-set default `conformal_rate=0.05` is escalated below per §4).
+- **Changes & §5 overlap note:**
+  - `crates/rheon-polars/src/stream/label_delay.rs`: `Stream::held_count(&self) -> u64` (`self.persisted.pending.len() as u64`, zero new state, zero per-row work; `stream.rs` untouched).
+  - `crates/rheon-polars/src/bank.rs`: `Bank::held_counts(&self)` (`self.per_group(Stream::held_count)`).
+  - `crates/rheon-py/src/lib.rs`: internal `PyBank::held_counts` (parallel to `solve_attempts`).
+  - `python/rheon/polars/_check.py`: added `"conformal_delay"` to `CODES`, `CONFORMAL_DELAY_GAIN = 1.0`, `_conformal_gain` (symmetric `2 * phi(Phi^{-1}(1 - alpha/2))`, half for `conformal_symmetric=False`), `_embargo_rows` (handles row-count, numeric, and temporal duration embargoes), and `_conformal_delay_finding` (`n_held = max(pending, embargo_rows)`, warns when `rate * g_max * n_held >= 1.0` on specs with fixed numeric `conformal_rate` and `rows_learned > 0`, recommending `conformal_rate="auto"` or `rate / (1 + rate * g_max * n_held / 0.5)`).
+  - `python/rheon/polars/_bank.py`, `docs/DATA-QUALITY.md` (`## Delayed conformal feedback`, `<a id="conformal_delay"></a>` with executable recipe showing default `0.05` half-width `3.19` vs `"auto"` `1.62`), `tests/check_streams.py`, `tests/test_check.py`, `CHANGELOG.md`, `docs/PLAN.md`.
+  - **§5 overlap:** None (`label_delay.rs` / `bank.rs` additions are tiny read-only getters).
+- **What moves, cost & Rule 5:** **Zero output moves** (`scripts/compare_release.py --against 2.1.0`: PASS, `0` differences across `8,306` fields), **zero per-row cost** (`check()` runs only after fitting; no per-row path, layout, or default changed, so no ABBA timing needed), **`0` extra state bytes**, `SCHEMA_VERSION = 72` unchanged.
+- **Proposal for user decision (changing default `conformal_rate` from `0.05` to `"auto"`):**
+  - Per §4 ("a change to a default the user set" is not ours to decide), the default stays `0.05` here.
+  - From `docs/records/CONFORMAL-STEP.md` §5 & §8.3: `"auto"` is **bit-identical to `0.05` when nothing waits** (zero undelayed stream moves!), holds `97/100` at 90% (`vs 73/100` for `0.05`), `36/36` at 50% (`vs 23/36`), `34/36` at 99% (`vs 30/36`) on the main grid, and `38/40` (`vs 16/40`) on spread delays; on 2013 NYC flights 90% under 8 h embargo it cuts mean half-width from `203` min (`4.5x`) to `48.0` min (`1.07x` of undelayed `44.9` min).
+  - If the user approves making `"auto"` the default (either globally, since undelayed streams are bit-identical, or only when `embargo`/`label_clock`/formula delay is present):
+    - Only delayed streams with default `conformal_rate` move; declare in `CHANGELOG.md` `[Unreleased]`: `Moves: *.lo_*, *.hi_*, *.coverage_*` (for delayed specs using default `conformal_rate`).
+    - No `SCHEMA_VERSION` bump required (the `held_mean` field already exists since schema 67); `v67..v72` fixtures with explicit `conformal_rate` or no delay are unaffected (check whether any `v72` delayed+conformal fixture relies on default `0.05` and pin it or note Rule 5 exception if needed).
+- **What is left:** User decision on changing default `conformal_rate` (`0.05` -> `"auto"`).
+
 ## 7. The tasks delegated to you
 
 Work them in this order (it puts the self-contained ones first). Each entry is in `docs/PLAN.md` on this base except

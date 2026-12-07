@@ -3724,6 +3724,13 @@ class ModelBank:
              - a model's :meth:`solve_failures` count is above 0
                (warning); for ``lasso``, more than 5% of solves over at least
                20 learned rows (information)
+           * - ``conformal_delay``
+             - warning
+             - a spec with ``conformal`` and a fixed numeric ``conformal_rate``
+               has enough rows waiting under ``embargo`` or ``label_clock``
+               that the delayed feedback loop gain ``rate * g(alpha) * n``
+               reaches 1.0, where the interval overshoots and widens; set
+               ``conformal_rate="auto"`` or lower ``conformal_rate``
            * - ``not_checked``
              - info
              - numpy is not installed, so ``collinear`` and ``leakage`` were

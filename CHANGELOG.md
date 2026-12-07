@@ -32,6 +32,16 @@ functions or window operators, outside the `Moves:` grammar.
 
 ## [Unreleased]
 
+### Added
+
+- **`ModelBank.check()` warns on delayed conformal feedback (`conformal_delay`)**
+  (PLAN 603). When a spec sets `conformal` with a fixed numeric `conformal_rate`
+  under `embargo` or `label_clock` and the delayed loop gain `rate * g(alpha) * n`
+  reaches `1.0` (where intervals begin to overshoot and widen), `check()` emits a
+  `conformal_delay` warning recommending `conformal_rate="auto"` or the damped
+  fixed rate `rate / (1 + rate * g(alpha) * n / 0.5)`. Zero output moves, zero
+  extra state bytes.
+
 ### Fixed
 
 - **`rp.stream.with_windows(..., like=spec)` counts no zero-weight row** (PLAN
