@@ -1276,6 +1276,12 @@ functions or window operators, outside the `Moves:` grammar.
   removing its refusal or moving an output.
 ### Tests and documents
 
+- **The oracle ledger's wait-grid share takes the spread of two cases.**
+  `second_opinion_garch.arch_grids.wait_clear_share` counts the cases of
+  the wait grid that `arch`'s own fits decide clearly, which the bank does
+  not enter, and two CI runners of the same code read 352 and 350 of 380.
+  Its tolerance is 15%, twice that spread, where 6% covered one case. No
+  output moves.
 - **The GARCH-X second opinion no longer holds EGARCH to `α ≥ |γ|`**
   (review 2026-12-05, THY-34; PLAN 628). The model's box has had no such
   face since 2.1.0; scipy's reference kept it, which bound nothing at the
