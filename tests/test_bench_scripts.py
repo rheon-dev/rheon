@@ -128,11 +128,12 @@ def test_memory_bench_config_paths_survive_toml_on_windows(tmp_path):
 
 
 def test_memory_bench_reads_a_linux_childs_own_peak_not_its_parents():
-    """On Linux a child's `ru_maxrss` starts at its parent's resident set
-    (exec keeps the replaced address space's high-water mark), so a child
-    holding 0.6 GB spawned from a 2 GB pytest worker reported 2.36 GB.
-    `_own_peak_kb` keeps `ru_maxrss` only where it is past the parent's
-    resident set, and reads the child's sampled `VmHWM` otherwise."""
+    """On Linux a child's `ru_maxrss` starts at its parent's peak: exec keeps
+    the high-water mark of the address space it replaces, which for a vforked
+    child is the parent's own, so a child holding 0.6 GB spawned from a pytest
+    worker that had peaked past 2 GB reported 2.29 to 2.36 GB. `_own_peak_kb`
+    keeps `ru_maxrss` only where it is past the parent's `VmHWM`, and reads
+    the child's sampled `VmHWM` otherwise."""
     own = _load("memory_bench")._own_peak_kb
     # Past the parent: the child's own peak, whatever was sampled.
     assert own(900_000, 500_000, 880_000) == 900_000
