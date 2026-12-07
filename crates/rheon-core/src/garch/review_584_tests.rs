@@ -516,10 +516,12 @@ fn default_of(vol: GarchVol, dist: GarchDist, targeted: bool) -> GarchCfg {
     }
 }
 
-/// The row a model of `c` first reports on `ys`, if it does.
+/// The row a model of `c` first reports on `ys`, if it does: the rows after
+/// it are not stepped.
 fn first_report(c: &GarchCfg, ys: &[f64]) -> Option<usize> {
     let mut m = Garch::new(c.clone()).unwrap();
-    run1(&mut m, ys).iter().position(|v| v.is_finite())
+    ys.iter()
+        .position(|y| m.step(&[], &[Some(*y)], 1.0, 1.0).pred[0].is_finite())
 }
 
 /// M3-7: the default configuration starts on each form's own process, every

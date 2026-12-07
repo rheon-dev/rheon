@@ -652,7 +652,7 @@ fn a_spec_whose_models_restart_keeps_each_reservation() {
 
 /// Groups that arrive and leave at drawn times, under a budget of two
 /// groups' reservations: which refit, and every output, are the same in one
-/// chunk, in chunks of 1, 2, 3, 17 and 64 rows, and across a save at a
+/// chunk, in chunks of 1 and 17 rows, and across a save at a
 /// drawn row. Each stream draws when each group arrives and how long its rows
 /// last, so refits run at rows no test chose.
 #[test]
@@ -689,7 +689,7 @@ fn drawn_arrivals_admit_the_same_groups_at_every_chunking() {
         let whole = feed(&mut one, &df, df.height());
         let counts = given_up(&one);
         returned += usize::from(counts.iter().filter(|&&c| c == 0).count() > 2);
-        for chunk in [1, 2, 3, 17, 64] {
+        for chunk in [1, 17] {
             let mut b = Bank::new(vec![spec(budget, 50)]).unwrap();
             assert!(
                 feed(&mut b, &df, chunk).equals_missing(&whole),

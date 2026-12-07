@@ -65,11 +65,6 @@ fn empty_the_scratch(m: &mut EwRidge) {
     m.factors.work = None;
 }
 
-#[test]
-fn solves_in_a_kept_scratch_are_the_ones_in_a_fresh_scratch() {
-    kept_against_fresh(false);
-}
-
 /// Review 584 (M9-13): **no solve reads a kept list before it writes it.**
 /// The solve no longer clears its lists where their length is unchanged,
 /// so each is right only because every entry is written on every path
@@ -82,11 +77,11 @@ fn solves_in_a_kept_scratch_are_the_ones_in_a_fresh_scratch() {
 /// scratch's, to the bit.
 #[test]
 fn a_poisoned_scratch_solves_as_a_fresh_one() {
-    kept_against_fresh(true);
+    kept_against_fresh();
 }
 
-fn kept_against_fresh(poison: bool) {
-    let set = |on: bool| super::POISON.set(on && poison);
+fn kept_against_fresh() {
+    let set = |on: bool| super::POISON.set(on);
     let bits = |v: &[f64]| v.iter().map(|p| p.to_bits()).collect::<Vec<_>>();
     for (k, rows) in [(3usize, 300), (70, 90)] {
         for shape in [

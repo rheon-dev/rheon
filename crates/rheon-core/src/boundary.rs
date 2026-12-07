@@ -426,6 +426,11 @@ mod tests {
             );
             assert!(z0 > z25 && z25 > z45, "c = {c}: {z0} {z25} {z45}");
         }
+    }
+
+    /// `γ` outside `[0, 1/2)` has no law: NaN, not a solve.
+    #[test]
+    fn a_gamma_outside_its_range_is_nan() {
         assert!(boundary_cdf(2.0, 0.5).is_nan() && boundary_cdf(2.0, -0.1).is_nan());
     }
 

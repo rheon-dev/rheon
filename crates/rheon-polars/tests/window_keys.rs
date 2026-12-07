@@ -291,6 +291,9 @@ fn every_dtype_of_key_gives_the_windows_one_answer() {
     check(100, false, 13, Mode::Windowed);
     check(7, true, 1, Mode::Forward);
     check(100, false, 13, Mode::Forward);
+    // An enum of more than 255 categories is stored in 16-bit codes, which
+    // no 100-key stream reaches (a categorical is always in 32-bit ones).
+    check_with(5000, 300, false, 1, Mode::Running, "5m", &[Kind::Enum]);
 }
 
 #[test]

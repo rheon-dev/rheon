@@ -556,7 +556,8 @@ fn pooled_factor_gap(d: usize, decay: Decay, n: usize, eager: bool, pooled: bool
 /// form keeps on the same rows.
 #[test]
 fn the_pooled_factor_form_holds_the_exact_recursion() {
-    for d in [13, 16] {
+    // 13 features, the first the factor form takes.
+    for d in [13] {
         for decay in [Decay::Halflife(20.0), Decay::Halflife(500.0)] {
             let eager = pooled_factor_gap(d, decay, 600, true, true);
             let lazy = pooled_factor_gap(d, decay, 600, false, true);

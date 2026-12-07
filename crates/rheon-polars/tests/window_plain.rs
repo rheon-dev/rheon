@@ -581,7 +581,14 @@ fn cases() -> Vec<Case> {
                                 && clk != Clk::Float
                                 && matches!(flavor, 0 | 5 | 13)
                                 && rname == "plain";
-                            (clk != Clk::Float && few) || many_keys
+                            // The row-count clock with nulls in an input, which
+                            // the other essential cases leave out (a tie, a cap
+                            // or a step back is no row-count clock's), through
+                            // every `closed`: the plain loop's `count` and
+                            // `nulls` arm with the window's near side off.
+                            let rows_nulls =
+                                clk == Clk::Rows && !grouped && rname == "nulls" && flavor == 2;
+                            (clk != Clk::Float && few) || many_keys || rows_nulls
                         },
                     });
                 }
@@ -767,9 +774,8 @@ fn run(c: &Case, d: &Data, n: usize, chunks: &[usize], reload: Reload, plain: bo
 }
 
 /// Every case `keep` takes, each stream `n` rows.
-/// `small`: the stream fed a row at a time, and in chunks of 1, 2, 3 and 5
-/// rows reloaded every 97th chunk (review 459, C6), the whole stream either
-/// way; otherwise in one chunk, and in two chunkings reloaded once. Two
+/// `small`: the stream fed in chunks of 1, 2, 3 and 5 rows reloaded every
+/// 97th chunk (review 459, C6), so that single rows are fed too; otherwise in one chunk, and in two chunkings reloaded once. Two
 /// tests, so a test runner runs them side by side.
 fn hold_to_push(keep: impl Fn(&Case) -> bool, n: usize, small: bool) {
     let mut engaged = 0u64;
@@ -777,10 +783,7 @@ fn hold_to_push(keep: impl Fn(&Case) -> bool, n: usize, small: bool) {
     for (ci, c) in cases().iter().enumerate().filter(|(_, c)| keep(c)) {
         let d = data(n, 0x9E3779B97F4A7C15 ^ ci as u64, c.breaks, c.keys);
         let chunkings = if small {
-            vec![
-                (vec![1], Reload::Never),
-                (vec![1, 2, 3, 5], Reload::Every(97)),
-            ]
+            vec![(vec![1, 2, 3, 5], Reload::Every(97))]
         } else {
             vec![
                 (vec![n], Reload::Never),

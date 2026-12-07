@@ -92,10 +92,18 @@ fn dcc_recovers_from_bounded_extremes() {
 fn dist_fit_recovers_from_bounded_extremes() {
     // Johnson's SU's and the NIG's shape test reads the fourth moment, which
     // a row at the bound at a weight at the bound holds for as long as its
-    // fourth power takes to decay (`bounded_script_for_order`).
-    let rows = bounded_script_for_order(1, 4);
-    let n = rows.len();
+    // fourth power takes to decay (`bounded_script_for_order`). No other
+    // family keeps one (only `fit4`'s two families do), so they run the
+    // script whose tail washes out the second moment, and the two that need
+    // the longer tail get it.
+    let (short, long) = (bounded_script(1), bounded_script_for_order(1, 4));
     for family in DistFamily::ALL {
+        let rows = if matches!(family, DistFamily::JohnsonSu | DistFamily::Nig) {
+            &long
+        } else {
+            &short
+        };
+        let n = rows.len();
         let build = || {
             DistFit::new(DistFitCfg {
                 family,
@@ -604,22 +612,3 @@ fn random_cut_forest_recovers_from_bounded_extremes() {
     });
 }
 
-
-
-#[test]
-fn zz_ged_debug() {
-    let rows = bounded_script(1);
-    let mut a = DistFit::new(DistFitCfg { family: DistFamily::Ged, ..dist_fit_cfg() }).unwrap();
-    let mut seen = false;
-    let mut last = None;
-    for (i, r) in rows.iter().enumerate() {
-        let d = if seen { 1.0 } else { 0.0 };
-        seen = true;
-        a.step(&r.x, &r.y, d, r.w);
-        let st = a.nu(0).is_some();
-        if (st && last.is_none()) || i % 2000 == 0 || r.extreme {
-            eprintln!("{i}: ext {} y {:?} w {:e} params {:?} nu {:?} {:?}", r.extreme, r.y, r.w, a.params(0), a.nu(0), a.withheld(0));
-        }
-        if st { last = Some(i); }
-    }
-}
