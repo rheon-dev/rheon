@@ -34,6 +34,28 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Performance
 
+- **`pca(method="svd")` retires null-space Jacobi rows at the matrix's
+  rounding floor and tracks row norms in place** (PLAN 681). Whenever the
+  stacked `(q + 1) x k` SVD matrix has more rows than its rank — always true
+  when `n_components + 1 >= k` (including `k = 3, n_components = 2`) and on
+  any rank-deficient stream — Hestenes' scale-invariant orthogonality test
+  could never stop on the dependent rounding residual, spinning to
+  `MAX_SWEEPS = 64` and driving the residual through hundreds of subnormal
+  operations on every row. `orthogonalize_rows_with_norms` now retires rows
+  whose squared length falls to or below `(k * eps)^2 * ||S||_F^2` (floored
+  at `f64::MIN_POSITIVE` when normal) to exact zero and maintains squared
+  norms in `self.scratch.norms` in register (`0` extra memory). Outputs are
+  bit-for-bit identical to 2.1.0 across `compare_release.py --against 2.1.0`
+  (`0` `pca` fields moved) and every frozen state fixture. Speed on x86-64
+  (`AMD EPYC 9B14`, release, 7x5 ABBA with identical-binary control, both
+  default and 64-byte-aligned layouts, load 1.2-2.0): `k = 3, 2 components`
+  `0.053-0.055x` (`11.0-11.4 -> 0.60 us/row`, `18-19x` faster; Callgrind
+  `67,579 -> 6,170 Ir/row`), `k = 3, 2 components` rank-2 `0.046-0.047x`
+  (`21-22x` faster), `k = 3, 3 components` `0.058-0.059x` (`17x` faster),
+  `k = 5, 4 components` `0.087x` (`11.5x` faster), `k = 10, 2 components`
+  rank-2 `0.044-0.045x` (`22x` faster), full-rank `k = 3, 1 component` and
+  `k = 10, 2 components` level (`-5%` to `-9%` `Ir`), and `k = 20, 2
+  components` `0.916-0.917x`. Arm64 timing owed at merge.
 - **Shared linear dot product (`dot_aug`) uses four accumulators from four
   features up** (PLAN 666). The inner dot product shared by `ewridge`, `ar`,
   `rls`, `glm`, `lasso`, `huber`, `quantile`, `expectile` and `pa` summed

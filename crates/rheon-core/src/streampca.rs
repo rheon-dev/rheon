@@ -508,17 +508,23 @@ impl StreamPca {
         let s = &mut sc.stack;
         s.clear();
         for j in 0..q {
-            let f = (a * self.vals[j]).sqrt();
-            s.extend(self.rows[j * k..(j + 1) * k].iter().map(|v| f * v));
+            let av = a * self.vals[j];
+            #[cfg(test)]
+            note_subnormal_mul(a, self.vals[j], av);
+            let f = av.sqrt();
+            s.extend(self.rows[j * k..(j + 1) * k].iter().map(|v| {
+                let p = f * v;
+                #[cfg(test)]
+                note_subnormal_mul(f, *v, p);
+                p
+            }));
         }
         let f = ab.sqrt();
         s.extend(sc.d.iter().map(|v| f * v));
-        orthogonalize_rows(s, q + 1, k);
+        sc.norms.resize(q + 1, 0.0);
+        orthogonalize_rows_with_norms(s, &mut sc.norms, q + 1, k);
         // Longest first, the earlier row on a tie, so the order is the
         // arithmetic's alone.
-        sc.norms.clear();
-        sc.norms
-            .extend((0..=q).map(|i| dot(row(s, i, k), row(s, i, k))));
         sc.order.clear();
         sc.order.extend(0..=q);
         let norms = &sc.norms;
@@ -769,21 +775,76 @@ fn dot(a: &[f64], b: &[f64]) -> f64 {
 /// The `n` rows of `s` (each `k` long) rotated in pairs until every pair is
 /// orthogonal to within `k` roundings of their lengths (Hestenes' one-sided
 /// Jacobi): the rows are then `S`'s singular values times its right
-/// singular vectors. Only `+`, `*`, `/` and `sqrt`, each correctly rounded,
-/// in a fixed order, so the bits are the same on every platform.
-fn orthogonalize_rows(s: &mut [f64], n: usize, k: usize) {
+/// singular vectors, and `norms[..n]` holds each row's squared length
+/// (`dot(row_i, row_i)`). A row whose squared length falls within `S`'s own
+/// rounding (`(k * eps)^2 * ||S||_F^2`, floored at `f64::MIN_POSITIVE` when
+/// `||S||_F^2` is normal so the floor itself is never subnormal) is retired
+/// to exact zero: whenever `n > rank(S)` (including every `n_components + 1 >= k`
+/// and every rank-deficient stream), the dependent row's rounding residual
+/// cannot be made orthogonal to a spanning basis and would otherwise spin
+/// through subnormals until `MAX_SWEEPS`. Only `+`, `*`, `/` and `sqrt`,
+/// each correctly rounded, in a fixed order, so the bits are the same on
+/// every platform.
+fn orthogonalize_rows_with_norms(s: &mut [f64], norms: &mut [f64], n: usize, k: usize) {
     let tol = f64::EPSILON * k as f64;
+    let mut frob2 = 0.0;
+    let mut max_norm2 = 0.0f64;
+    for (i, slot) in norms.iter_mut().take(n).enumerate() {
+        let a = dot(row(s, i, k), row(s, i, k));
+        *slot = a;
+        frob2 += a;
+        if a > max_norm2 {
+            max_norm2 = a;
+        }
+    }
+    let scale = if frob2.is_finite() { frob2 } else { max_norm2 };
+    if !(scale > 0.0 && scale.is_finite()) {
+        return;
+    }
+    let tol2 = tol * tol;
+    let floor = if scale >= f64::MIN_POSITIVE / tol2 {
+        scale * tol2
+    } else if scale >= f64::MIN_POSITIVE {
+        f64::MIN_POSITIVE
+    } else {
+        0.0
+    };
+    for (i, slot) in norms.iter_mut().take(n).enumerate() {
+        if *slot <= floor || slot.is_nan() {
+            s[i * k..(i + 1) * k].fill(0.0);
+            *slot = 0.0;
+        }
+    }
+    #[cfg(test)]
+    let mut sweeps = 0usize;
     for _ in 0..MAX_SWEEPS {
+        #[cfg(test)]
+        {
+            sweeps += 1;
+        }
         let mut rotated = false;
-        for p in 0..n {
+        for p in 0..n.saturating_sub(1) {
+            let mut alpha = norms[p];
+            if alpha == 0.0 {
+                continue;
+            }
+            let mut alpha_root = alpha.sqrt();
             for r in (p + 1)..n {
+                let beta = norms[r];
+                if beta == 0.0 {
+                    continue;
+                }
                 let (head, tail) = s.split_at_mut(r * k);
                 let rp = &mut head[p * k..(p + 1) * k];
                 let rr = &mut tail[..k];
-                let alpha = dot(rp, rp);
-                let beta = dot(rr, rr);
                 let gamma = dot(rp, rr);
-                if gamma == 0.0 || gamma.abs() <= tol * (alpha.sqrt() * beta.sqrt()) {
+                #[cfg(test)]
+                {
+                    note_subnormal_val(alpha);
+                    note_subnormal_val(beta);
+                    note_subnormal_val(gamma);
+                }
+                if gamma == 0.0 || gamma.abs() <= tol * (alpha_root * beta.sqrt()) {
                     continue;
                 }
                 let zeta = (beta - alpha) / (2.0 * gamma);
@@ -795,18 +856,61 @@ fn orthogonalize_rows(s: &mut [f64], n: usize, k: usize) {
                 };
                 let c = 1.0 / (1.0 + t * t).sqrt();
                 let sn = c * t;
+                #[cfg(test)]
+                {
+                    note_subnormal_val(zeta);
+                    note_subnormal_val(t);
+                    note_subnormal_val(sn);
+                }
+                let mut alpha_new = 0.0;
+                let mut beta_new = 0.0;
                 for (x, y) in rp.iter_mut().zip(rr.iter_mut()) {
                     let (xp, yr) = (*x, *y);
-                    *x = c * xp - sn * yr;
-                    *y = sn * xp + c * yr;
+                    let nx = c * xp - sn * yr;
+                    let ny = sn * xp + c * yr;
+                    *x = nx;
+                    *y = ny;
+                    alpha_new += nx * nx;
+                    beta_new += ny * ny;
+                    #[cfg(test)]
+                    {
+                        note_subnormal_val(nx);
+                        note_subnormal_val(ny);
+                    }
                 }
                 rotated = true;
+                if beta_new > floor {
+                    norms[r] = beta_new;
+                } else {
+                    rr.fill(0.0);
+                    norms[r] = 0.0;
+                }
+                if alpha_new > floor {
+                    norms[p] = alpha_new;
+                    alpha = alpha_new;
+                    alpha_root = alpha_new.sqrt();
+                } else {
+                    rp.fill(0.0);
+                    norms[p] = 0.0;
+                    break;
+                }
             }
         }
         if !rotated {
             break;
         }
     }
+    #[cfg(test)]
+    {
+        SVD_SWEEPS.with(|c| c.set(c.get() + sweeps));
+        SVD_MAX_SWEEPS.with(|c| c.set(c.get().max(sweeps)));
+    }
+}
+
+#[cfg(test)]
+fn orthogonalize_rows(s: &mut [f64], n: usize, k: usize) {
+    let mut norms = vec![0.0; n];
+    orthogonalize_rows_with_norms(s, &mut norms, n, k);
 }
 
 impl OnlineModel for StreamPca {
@@ -935,6 +1039,35 @@ impl OnlineModel for StreamPca {
     fn n_outputs(&self) -> usize {
         self.cfg.n_outputs()
     }
+}
+
+#[cfg(test)]
+fn note_subnormal_val(v: f64) {
+    if v.is_subnormal() {
+        SVD_SUBNORMALS.with(|c| c.set(c.get() + 1));
+    }
+}
+
+#[cfg(test)]
+fn note_subnormal_mul(a: f64, b: f64, result: f64) {
+    if a.is_subnormal()
+        || b.is_subnormal()
+        || result.is_subnormal()
+        || (result == 0.0 && a != 0.0 && b != 0.0 && a.is_finite() && b.is_finite())
+    {
+        SVD_SUBNORMALS.with(|c| c.set(c.get() + 1));
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Total Jacobi sweeps run by [`orthogonalize_rows`] on this thread.
+    static SVD_SWEEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// Largest Jacobi sweep count taken by a single [`orthogonalize_rows`] call on this thread.
+    static SVD_MAX_SWEEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// Subnormal values or nonzero-to-zero underflows seen inside [`StreamPca::learn_svd`]
+    /// and [`orthogonalize_rows`] on this thread.
+    static SVD_SUBNORMALS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
 #[cfg(test)]
