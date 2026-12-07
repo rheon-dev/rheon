@@ -184,6 +184,16 @@ def _proc_status_kb(pid: int, field: str) -> int:
     return 0
 
 
+def _own_peak_kb(maxrss_kb: int, parent_kb: int, hwm_kb: int) -> int:
+    """A Linux child's own peak resident set in kB: ``ru_maxrss`` (kB on
+    Linux) where it is past the spawning process's resident set
+    ``parent_kb``, which it cannot have inherited; otherwise the child's
+    sampled ``VmHWM``, or ``ru_maxrss`` where no sample was taken."""
+    if maxrss_kb > parent_kb or hwm_kb == 0:
+        return maxrss_kb
+    return hwm_kb
+
+
 def _windows_counters(handle: int) -> dict[str, float]:
     """Peak working set, peak commit and CPU seconds of a finished (or live)
     process, from its handle: ``GetProcessMemoryInfo`` and ``GetProcessTimes``."""
@@ -275,14 +285,24 @@ def measure(cmd: list[str], env: dict[str, str]) -> dict[str, Any]:
             "wall_s": wall,
             "cpu_s": c["cpu_s"],
         }
+    # Linux's exec keeps the high-water mark of the address space it
+    # replaces, and a child that forks (or vforks) from this process starts in
+    # a copy of this one: so `ru_maxrss` is at least this process's resident
+    # set at the spawn. A pytest worker that has run for an hour holds 2 GB,
+    # and a child holding 0.6 reported 2.36. Where `ru_maxrss` is past this
+    # process's own resident set it is the child's own peak; where it is not,
+    # the child's own `VmHWM`, sampled with `RssAnon`, is read instead.
+    parent_kb = _proc_status_kb(os.getpid(), "VmRSS")
     t0 = time.perf_counter()
     proc = subprocess.Popen(cmd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    anon_kb = 0
+    parent_kb = max(parent_kb, _proc_status_kb(os.getpid(), "VmRSS"))
+    anon_kb = hwm_kb = 0
     while True:
         pid, status, usage = os.wait4(proc.pid, os.WNOHANG)
         if pid:
             break
         anon_kb = max(anon_kb, _proc_status_kb(proc.pid, "RssAnon"))
+        hwm_kb = max(hwm_kb, _proc_status_kb(proc.pid, "VmHWM"))
         time.sleep(0.02)
     wall = time.perf_counter() - t0
     proc.returncode = os.waitstatus_to_exitcode(status)  # reaped here, not by Popen
@@ -290,7 +310,7 @@ def measure(cmd: list[str], env: dict[str, str]) -> dict[str, Any]:
         raise subprocess.CalledProcessError(proc.returncode, cmd)
     return {
         "metric": "peak resident set",
-        "peak_gb": usage.ru_maxrss * 1024 / 1e9,  # Linux reports kB
+        "peak_gb": _own_peak_kb(usage.ru_maxrss, parent_kb, hwm_kb) * 1024 / 1e9,
         "peak_anon_gb": anon_kb * 1024 / 1e9,
         "wall_s": wall,
         "cpu_s": usage.ru_utime + usage.ru_stime,

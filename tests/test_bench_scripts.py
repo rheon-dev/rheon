@@ -125,3 +125,19 @@ def test_memory_bench_config_paths_survive_toml_on_windows(tmp_path):
     cfg = tomllib.loads(mb._config(tmp_path, "3m").read_text(encoding="utf-8"))
     assert cfg["input"] == (tmp_path / "r3m.parquet").as_posix()
     assert "\\" not in cfg["output"]
+
+
+def test_memory_bench_reads_a_linux_childs_own_peak_not_its_parents():
+    """On Linux a child's `ru_maxrss` starts at its parent's resident set
+    (exec keeps the replaced address space's high-water mark), so a child
+    holding 0.6 GB spawned from a 2 GB pytest worker reported 2.36 GB.
+    `_own_peak_kb` keeps `ru_maxrss` only where it is past the parent's
+    resident set, and reads the child's sampled `VmHWM` otherwise."""
+    own = _load("memory_bench")._own_peak_kb
+    # Past the parent: the child's own peak, whatever was sampled.
+    assert own(900_000, 500_000, 880_000) == 900_000
+    # At or below the parent: possibly inherited, so the child's own VmHWM.
+    assert own(2_300_000, 2_300_000, 600_000) == 600_000
+    assert own(2_300_000, 2_400_000, 600_000) == 600_000
+    # No sample taken (a child that exits within the first poll).
+    assert own(2_300_000, 2_400_000, 0) == 2_300_000
