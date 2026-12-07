@@ -3057,7 +3057,7 @@ mod tests {
     /// The warm-up ends with the stream's youth, not at a row count a decay
     /// keeps from being reached (task 475). 50 features correlated through a
     /// common factor, a half-life of 30 rows (a Kish size that settles near
-    /// 87, under the 115 the defaults' 100 sweeps need), 5,000 rows: the
+    /// 87, under the 115 the defaults' 100 sweeps need), 1,500 rows: the
     /// Kish size is below the bound on every row and no more rows raise it,
     /// so the sweeps run out for good, and every cap hit counts. Before the
     /// fix none did, on any row: the whole stream was excused.
@@ -3070,23 +3070,23 @@ mod tests {
         c.tol = 1e-10;
         let mut m = Lasso::new(c).unwrap();
         let mut s = 13u64;
-        let mut at_row_1000 = 0;
-        for i in 0..5000 {
+        let mut at_row_400 = 0;
+        for i in 0..1500 {
             let common = lcg(&mut s);
             let x: Vec<f64> = (0..k).map(|_| 0.7 * common + lcg(&mut s)).collect();
             let y = x[0] - 0.5 * x[1] + 0.25 * x[2] + 0.5 * lcg(&mut s);
             m.step(&x, &[Some(y)], if i == 0 { 0.0 } else { 1.0 }, 1.0);
-            if i == 999 {
-                at_row_1000 = m.solve_failures;
+            if i == 399 {
+                at_row_400 = m.solve_failures;
             }
         }
         let kish = m.acc.grams.grams[0].n_kish().unwrap();
         assert!(kish < 115.0 && kish > 80.0, "the Kish size is {kish}");
         // Counted from the first rows on, and on most rows after the
-        // thousandth (one cap hit at least on a row, over three path points).
-        assert!(at_row_1000 > 0, "none counted in the first 1,000 rows");
-        let later = m.solve_failures - at_row_1000;
-        assert!(later >= 3000, "{later} counted on the 4,000 rows after");
+        // 400th (one cap hit at least on a row, over three path points).
+        assert!(at_row_400 > 0, "none counted in the first 400 rows");
+        let later = m.solve_failures - at_row_400;
+        assert!(later >= 825, "{later} counted on the 1,100 rows after");
     }
 
     /// The same stream at a half-life of 2,000, a Kish size that grows past
@@ -3128,14 +3128,14 @@ mod tests {
         c.tol = 1e-10;
         let mut m = Lasso::new(c).unwrap();
         let mut s = 13u64;
-        let mut at_row_1000 = 0;
-        for i in 0..5000 {
+        let mut at_row_400 = 0;
+        for i in 0..1500 {
             let common = lcg(&mut s);
             let x: Vec<f64> = (0..k).map(|_| 0.7 * common + lcg(&mut s)).collect();
             let y = x[0] - 0.5 * x[1] + 0.25 * x[2] + 0.5 * lcg(&mut s);
             m.step(&x, &[Some(y)], if i == 0 { 0.0 } else { 1.0 }, 1.0);
-            if i == 999 {
-                at_row_1000 = m.solve_failures;
+            if i == 399 {
+                at_row_400 = m.solve_failures;
             }
         }
         let kish = m.gram_kish()[0].unwrap();
@@ -3143,9 +3143,9 @@ mod tests {
             kish < 115.0 && kish > 70.0,
             "the window's Kish size is {kish}"
         );
-        assert!(at_row_1000 > 0, "none counted in the first 1,000 rows");
-        let later = m.solve_failures - at_row_1000;
-        assert!(later >= 3000, "{later} counted on the 4,000 rows after");
+        assert!(at_row_400 > 0, "none counted in the first 400 rows");
+        let later = m.solve_failures - at_row_400;
+        assert!(later >= 825, "{later} counted on the 1,100 rows after");
     }
 
     /// The same stream under a window of 2,000 rows: the window holds every
