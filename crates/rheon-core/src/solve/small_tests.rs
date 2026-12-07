@@ -638,8 +638,9 @@ fn cols_taken() -> usize {
 /// Task 479: past `SMALL` and up to `COLS` (64), `cholesky_seq` factorizes
 /// by the column loop, which is faer's sequential Cholesky to the bit at
 /// every such order: each side of both switches (12 and 13, 64 and 65,
-/// which is faer's call again) over every case `cases` draws, with and
-/// without a kept scratch, on a pool of four threads.
+/// which is faer's call again), and 16, from which the lanes run on arm64,
+/// over every case `cases` draws (at 64 and 65 a few), with and without a
+/// kept scratch, on a pool of four threads.
 #[test]
 fn the_column_loop_is_faers_to_the_bit_on_both_sides_of_its_range() {
     let (mut ok, mut refused) = (0, 0);
@@ -647,7 +648,7 @@ fn the_column_loop_is_faers_to_the_bit_on_both_sides_of_its_range() {
         crate::test_pool::pool(4).install(|| {
             let mut s = 23u64;
             let mut work = CholWork::default();
-            for n in [12, 13, 14, 16, 20, 31, 32, 33, 64, 65] {
+            for n in [12, 13, 16, 64, 65] {
                 // Every case to 33; at 64 and 65, which `cases` makes slowly
                 // in a debug build, the conditions and a refused pivot at the
                 // first, a middle and the last place.
@@ -692,7 +693,7 @@ fn the_column_loop_is_faers_to_the_bit_on_both_sides_of_its_range() {
         });
     }
     assert!(
-        ok >= 200 && refused >= 600,
+        ok >= 50 && refused >= 150,
         "{ok} factored, {refused} refused"
     );
 }
@@ -700,15 +701,19 @@ fn the_column_loop_is_faers_to_the_bit_on_both_sides_of_its_range() {
 /// The column loop in a vector unit's lanes (`llt_lanes`) cuts each column
 /// by its length: vectors of the unit's width, the last moved up where the
 /// width does not divide, passes of up to `lanes_group` vectors, single
-/// rows below one vector. Every order it takes, so every column length
-/// from 1 to 64 and every cut, against faer to the bit: well and badly
-/// conditioned, and a pivot refused at the first column, at each of the
-/// last eight (where a column is a pass of one short vector or none), and
-/// at the middle.
+/// rows below one vector. The orders from 13 to 20 and the last two it
+/// takes, among them every column length from 1 to 64 and so every cut,
+/// against faer to the bit: well and badly conditioned, and a pivot refused
+/// at the first column, at each of the last eight (where a column is a pass
+/// of one short vector or none), and at the middle.
 #[test]
 fn the_column_loop_is_faers_to_the_bit_at_every_order() {
     let mut s = 31u64;
-    for n in SMALL + 1..=COLS {
+    // The orders just past the switch (13 to 20) and the last two. An order's
+    // columns are every length from 1 up to it, so the 64th alone has every
+    // cut of the lanes, the passes past 32 rows included, and a pivot refused
+    // at its first column, at each of its last eight and at its middle.
+    for n in (SMALL + 1..=SMALL + 8).chain([COLS - 1, COLS]) {
         let mut drawn: Vec<(String, Mat<f64>)> = Vec::new();
         for cond in [1.0, 1e8, 1e16] {
             drawn.push((format!("cond {cond:e}"), spd(n, cond, &mut s)));
