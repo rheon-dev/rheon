@@ -34,6 +34,28 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **`rp.stream.with_windows(..., like=spec)` counts no zero-weight row** (PLAN
+  594). When `like=` names a spec with a `weight` column, a row whose weight is
+  `0.0` (including `-0.0`, excluding every nonzero positive weight down to the
+  smallest normal/subnormal) now reads every backward window family (plain,
+  moments, extrema, exact order, cross-group, profiles, STL/MSTL seasonals) and
+  every row operator (`increment`, `tick_sign`, `run_length`, `clock_lag`,
+  `clock_drift`, `clock_step`) through a read-only query path at its own clock
+  and phase without entering any window, advancing any clock, creating unseen
+  groups, tripping `max_state_bytes` / `max_total_bytes`, or emitting state
+  warnings; forward windows remain null (`accept = false`). Positive-weight
+  rows match the zero-weight-removed stream to the bit across chunkings and
+  `save_state` / `load_state`. Streams without `like=weighted_spec` (and chunks
+  with no zero-weight rows) are bit-for-bit identical to 2.1.0 with `0` extra
+  state bytes (`SCHEMA_VERSION = 72`, `WINDOWS_VERSION = 15`). Speed on x86-64
+  (`AMD EPYC 9B14`, release, 7x5 ABBA with identical-binary control, default
+  and 64-byte-aligned layouts, load 1.8-2.4): ungrouped plain `0.997x / 0.994x`,
+  grouped plain `1.013x / 0.988x`, weighted `like=` all-positive
+  `1.001x / 1.014x`, grouped cross `1.027x / 1.036x` (level under two-layout
+  rule), grouped profile `0.995x / 1.028x`; weighted `like=` with 20%
+  zero-weight rows `1.668x / 1.687x` (`265 -> 443 ns/row`) for exact read-only
+  queries. Arm64 timing owed at merge. Helpers move: `rp.stream.with_windows`
+  (only on zero-weight rows under `like=` a weighted spec).
 - **`glm` under the inverse and power links re-reads the past rows' curvature
   after each pooled step** (PLAN 593). After the refit commits, a fit that
   moves far (a diluting early outlier past the refit cap, or a level shift

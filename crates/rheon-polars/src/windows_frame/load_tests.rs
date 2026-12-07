@@ -670,3 +670,67 @@ fn damaged_step_back_state_and_policy_mismatch_are_refused() {
         .expect("skipped_step_back under error policy must be refused");
     assert!(e.contains("damaged"), "{e}");
 }
+
+/// Damaged `zero_weight_seqs` in a saved `with_windows(like=...)` state is
+/// refused on load, and a state saved with `Like::weight = None` is refused
+/// under a call with `Like::weight = Some(...)`.
+#[test]
+fn damaged_zero_weight_seqs_and_like_weight_mismatch_are_refused() {
+    let df = df!(
+        "t" => [1.0, 2.0, 2.0],
+        "g" => ["a", "a", "b"],
+        "x" => [10.0, 20.0, 99.0],
+        "w" => [1.0, 1.0, 0.0],
+    )
+    .unwrap();
+    let cfg_with_w: WindowsConfig = serde_json::from_str(
+        r#"{
+            "formulas": [
+                {"name": "cm", "tree": ["cross_mean", ["col", "x"], {"closed": "right"}]}
+            ],
+            "clock": "t",
+            "group": "g",
+            "gap_cap": 100.0,
+            "like": {"spec": "m", "accept": ["x", "w"], "weight": "w"}
+        }"#,
+    )
+    .unwrap();
+    let cfg_no_w: WindowsConfig = serde_json::from_str(
+        r#"{
+            "formulas": [
+                {"name": "cm", "tree": ["cross_mean", ["col", "x"], {"closed": "right"}]}
+            ],
+            "clock": "t",
+            "group": "g",
+            "gap_cap": 100.0,
+            "like": {"spec": "m", "accept": ["x", "w"]}
+        }"#,
+    )
+    .unwrap();
+    let mut run = WindowsRun::new(cfg_with_w.clone(), df.schema()).unwrap();
+    let _ = run.feed(&df, None).unwrap();
+    let bytes = run.save_bytes().unwrap();
+
+    // Round-trip loads cleanly and continues.
+    let mut loaded = WindowsRun::load_bytes(&bytes, cfg_with_w.clone(), df.schema()).unwrap();
+    let tail = loaded.finish().unwrap();
+    assert_eq!(tail.height(), 2);
+
+    // Mismatched `like.weight` refused cleanly.
+    let mismatch = WindowsRun::load_bytes(&bytes, cfg_no_w, df.schema())
+        .err()
+        .expect("like.weight mismatch must be refused");
+    assert!(mismatch.contains("like="), "{mismatch}");
+
+    // Damaged zero_weight_seqs refused as damaged.
+    let file: FileIn = rmp_serde::from_slice(&bytes).unwrap();
+    for what in ["zero_weight_oob", "zero_weight_open"] {
+        let mut core = file.core.clone();
+        core.damage(what);
+        let damaged = encode_version(&file, &core, WINDOWS_VERSION);
+        let e = WindowsRun::load_bytes(&damaged, cfg_with_w.clone(), df.schema())
+            .err()
+            .expect("damaged zero_weight_seqs must be refused");
+        assert!(e.contains("damaged"), "{what}: {e}");
+    }
+}

@@ -875,6 +875,56 @@ impl Harm {
             v
         })
     }
+
+    /// Read-only query at phase `phi` and clock `now` without evicting or
+    /// mutating either stack: identical to evicting to `now` then calling
+    /// [`Self::read`].
+    pub(super) fn read_at(
+        &self,
+        def: &ProfileDef,
+        k: &KernelDef,
+        phi: f64,
+        now: ClockValue,
+    ) -> f64 {
+        let leave = self.leaving(def, now) as usize;
+        if leave == 0 {
+            return self.read(def, k, phi);
+        }
+        if leave >= self.rows.len() {
+            return f64::NAN;
+        }
+        with_scratch(|sc| {
+            let mut z = std::mem::take(&mut sc.z);
+            basis(def.harmonics, phi, &mut z);
+            let v = if leave < self.front {
+                let f = &self.suffix[leave];
+                match (f.n > 0.0, self.back.n > 0.0) {
+                    (false, false) => f64::NAN,
+                    (false, true) => self.back.read(def, &z, sc),
+                    (true, false) => f.read(def, &z, sc),
+                    (true, true) => {
+                        let mut all = sc.all.take().unwrap_or_else(|| f.clone());
+                        f.merged_into(k, &self.back, &mut all);
+                        let v = all.read(def, &z, sc);
+                        sc.all = Some(all);
+                        v
+                    }
+                }
+            } else {
+                let mut g = Gram::empty(def.harmonics, def.keeps_g2());
+                let mut y = std::mem::take(&mut sc.y);
+                for r in self.rows.iter().skip(leave) {
+                    g.row_basis(r.phi, &mut y);
+                    g.decay_to(k, r.tau);
+                    g.add(&y, r.x, r.w);
+                }
+                sc.y = y;
+                g.read(def, &z, sc)
+            };
+            sc.z = z;
+            v
+        })
+    }
 }
 
 /// The bytes of one Gram at `k` harmonics: its sums (`s` and `s2` twice

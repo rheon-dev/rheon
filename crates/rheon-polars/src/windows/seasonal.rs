@@ -229,6 +229,45 @@ pub(super) fn row(
     }
 }
 
+/// Read-only query of every STL/MSTL operator for a zero-weight row: reads
+/// each group's current ring without pushing the row or mutating the ring.
+#[inline(never)]
+pub(super) fn query_zero_weight(
+    out: &Out<'_>,
+    g: Option<&Group>,
+    broke: bool,
+    out_slice: &mut [f64],
+) {
+    let Some(g) = g.filter(|g| !broke && g.seasonal.len() == out.defs.len()) else {
+        for j in 0..out.defs.len() {
+            out_slice[out.first + j] = f64::NAN;
+        }
+        return;
+    };
+    let mut fitted: Vec<Option<Option<rheon_core::Components>>> =
+        Vec::with_capacity(out.defs.len());
+    for (j, (def, ring)) in out.defs.iter().zip(g.seasonal.iter()).enumerate() {
+        let comps = match out.defs[..j]
+            .iter()
+            .position(|d| d.same_fit(def))
+            .and_then(|i| fitted[i].as_ref())
+        {
+            Some(prev) => prev.clone(),
+            None => def
+                .operator()
+                .expect("checked when the run was built")
+                .read(ring),
+        };
+        let v = comps.clone().map_or(f64::NAN, |c| match def.component {
+            StlComponent::Seasonal(i) => c.seasonal[i as usize],
+            StlComponent::Trend => c.trend,
+            StlComponent::Resid => c.resid,
+        });
+        out_slice[out.first + j] = v;
+        fitted.push(Some(comps));
+    }
+}
+
 #[cfg(test)]
 #[path = "seasonal_tests.rs"]
 mod tests;

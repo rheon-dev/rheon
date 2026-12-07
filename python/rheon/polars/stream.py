@@ -2750,7 +2750,12 @@ def with_windows(
     Under ``like=spec``, a window looking ahead over a row the spec would skip
     is null, as the model never learns its target. The spec skips a row whose
     feature or weight it cannot use: null, NaN, infinite or past ``1e100`` in
-    magnitude, each of which counts as null.
+    magnitude, each of which counts as null. When the spec names a ``weight``
+    column, a row whose weight is ``0`` reads each backward, cross-group,
+    profile, seasonal, and row operator at its own place without counting in
+    any clock, window, cross-section, profile, seasonal ring, or row state,
+    leaving every positive-weight row bit-identical to the stream with
+    zero-weight rows removed; its forward windows are null.
 
     **The rows' order and memory.** A backward window under ``closed="right"``
     or ``"both"`` waits for the next distinct stamp (a clock value), and a
@@ -2882,10 +2887,13 @@ def with_windows(
             )
         policy = {k: like.get(k) for k in _CLOCK_KEYS}
         weight = like.get("weight")
-        config["like"] = {
+        like_cfg: dict[str, Any] = {
             "spec": str(like.get("name")),
             "accept": [*like["features"], *([weight] if weight is not None else [])],
         }
+        if weight is not None:
+            like_cfg["weight"] = weight
+        config["like"] = like_cfg
     else:
         policy = given
     for key, value in policy.items():

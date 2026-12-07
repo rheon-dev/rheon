@@ -3768,9 +3768,10 @@ def test_like_a_weighted_spec_nulls_the_windows_ahead_of_the_rows_it_skips(
     """``like=`` a spec with a weight takes its clock policy and its rule for
     the rows it learns from: a row whose weight is null, NaN, infinite or
     past 1e100 is one the model skips, so every window looking ahead from it
-    is null, kept or not. Every other value is the bits of the call with the
-    policy spelled out: a zero weight is learned, at weight 0, so its
-    windows stand, and the windows looking back are never touched."""
+    is null, kept or not, while it still counts in the clocks and backward
+    windows. A row whose weight is 0 counts in no clock and no window: its
+    forward windows are null, and every other row matches the call with
+    zero-weight rows removed to the bit."""
     df = _rel_stream(seed)
     n = df.height
     rng = np.random.default_rng(200 + seed)
@@ -3794,15 +3795,23 @@ def test_like_a_weighted_spec_nulls_the_windows_ahead_of_the_rows_it_skips(
     )
     ops = _policy_ops(closed)
     lent = rp.stream.with_windows(df, **ops, like=spec)
-    own = _rel_run(df, ops)
-    skipped = [i for i, k in enumerate(kinds) if k not in ("ok", "zero")]
-    assert (kinds == "zero").sum() >= 5
+    assert isinstance(lent, pl.DataFrame)
+    non_zero = [i for i, k in enumerate(kinds) if k != "zero"]
+    zero = [i for i, k in enumerate(kinds) if k == "zero"]
+    assert len(zero) >= 5
+    non_zero_df = df.filter(pl.Series([k != "zero" for k in kinds]))
+    own = _rel_run(non_zero_df, ops)
+    skipped_in_nz = [pos for pos, i in enumerate(non_zero) if kinds[i] not in ("ok", "zero")]
     ahead = [name for name in ops if name.startswith("ahead_")]
+    lent_nz = lent.filter(pl.Series([k != "zero" for k in kinds]))
+    lent_z = lent.filter(pl.Series([k == "zero" for k in kinds]))
     for name in ops:
-        want = own[name].scatter(skipped, None) if name in ahead else own[name]
-        assert lent[name].equals(want), name
+        want = own[name].scatter(skipped_in_nz, None) if name in ahead else own[name]
+        assert lent_nz[name].equals(want), name
+        if name in ahead:
+            assert lent_z[name].null_count() == lent_z.height, name
     # Evidence the rule acted: windows the spelled-out call gives a value.
-    assert sum(own[name][i] is not None for name in ahead for i in skipped) > 100
+    assert sum(own[name][i] is not None for name in ahead for i in skipped_in_nz) > 50
 
 
 # --------------------------------------------------------------------------

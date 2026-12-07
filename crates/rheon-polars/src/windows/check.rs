@@ -147,7 +147,7 @@ impl Windows {
         }
         let bad_open =
             || Err("a held row's open windows are not the ones still open over it".into());
-        if !self.stale_seqs_valid() {
+        if !self.stale_seqs_valid() || !self.zero_weight_seqs_valid() {
             return bad_open();
         }
         if let Some(first) = self.cross.as_ref().and_then(|c| c.waiting_from()) {
@@ -155,7 +155,11 @@ impl Windows {
                 return Err("its cross-group stamp opened before its held rows".into());
             }
             for seq in first..self.next_seq {
-                if self.stale_seqs.is_empty() || self.stale_seqs.binary_search(&seq).is_err() {
+                let is_stale =
+                    !self.stale_seqs.is_empty() && self.stale_seqs.binary_search(&seq).is_ok();
+                let is_zw = !self.zero_weight_seqs.is_empty()
+                    && self.zero_weight_seqs.binary_search(&seq).is_ok();
+                if !is_stale && !is_zw {
                     open[(seq - self.held_first) as usize] += 1;
                 }
             }
@@ -164,7 +168,7 @@ impl Windows {
             return bad_open();
         }
         if let Some(c) = &self.cross {
-            c.check_rows(self.next_seq, &self.stale_seqs)?;
+            c.check_rows(self.next_seq, &self.stale_seqs, &self.zero_weight_seqs)?;
         }
         self.check_links()?;
         // The keys name the groups one to one: `group` makes each group
@@ -317,7 +321,39 @@ impl Windows {
             "stale_under_error" => {
                 self.groups[0].skipped_step_back = 1;
             }
+            "zero_weight_oob" => {
+                let past = self.held_first + self.held_meta.len() as u64;
+                self.zero_weight_seqs.push_back(past);
+            }
+            "zero_weight_open" => {
+                if let Some(&s) = self.zero_weight_seqs.front() {
+                    self.held_meta[(s - self.held_first) as usize].open = 1;
+                }
+            }
             other => unreachable!("no damage {other:?}"),
         }
+    }
+
+    /// Verify persisted `zero_weight_seqs` on load: strictly ascending held
+    /// sequence numbers, disjoint from `stale_seqs`, each resolved (`open == 0`).
+    fn zero_weight_seqs_valid(&self) -> bool {
+        let mut prev: Option<u64> = None;
+        for &seq in &self.zero_weight_seqs {
+            if seq < self.held_first || seq >= self.next_seq {
+                return false;
+            }
+            if prev.is_some_and(|p| seq <= p) {
+                return false;
+            }
+            if !self.stale_seqs.is_empty() && self.stale_seqs.binary_search(&seq).is_ok() {
+                return false;
+            }
+            let meta = &self.held_meta[(seq - self.held_first) as usize];
+            if meta.open != 0 {
+                return false;
+            }
+            prev = Some(seq);
+        }
+        true
     }
 }

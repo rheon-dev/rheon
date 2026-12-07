@@ -1112,6 +1112,106 @@ pub(super) fn flush(out: &Out<'_>, g: &mut Group, pending: &[u64], held: &mut He
     }
 }
 
+/// Read-only query of a windowed or sketched bucket at `now` without evicting
+/// or mutating either stack.
+fn query_win(def: &ProfileDef, k: &KernelDef, wb: &WinBucket, now: ClockValue) -> f64 {
+    let leave = def.window.map_or(0, |win| {
+        wb.rows
+            .iter()
+            .take_while(|r| outside(win, def.closed, r.at, now))
+            .count()
+    });
+    if leave == 0 {
+        return read_win(def, k, wb);
+    }
+    let count = (wb.rows.len() - leave) as u64;
+    if count == 0 || count < u64::from(def.min_samples) {
+        return f64::NAN;
+    }
+    if wb.q.is_some() {
+        let mut q = QSide::default();
+        for r in wb.rows.iter().skip(leave) {
+            q.push_weighted(k, r.tau, r.x, r.w);
+        }
+        if !q.holds_weight() {
+            return f64::NAN;
+        }
+        return q
+            .read(k, def.quantile.expect("a quantile's level"), None)
+            .unwrap_or(f64::NAN);
+    }
+    let m = if leave < wb.front {
+        let front = wb.suffix[leave];
+        let at = if wb.back.n > 0.0 {
+            wb.back.tau
+        } else {
+            front.tau
+        };
+        front.at(k, at).merge(wb.back.at(k, at))
+    } else {
+        let mut acc = Mom::EMPTY;
+        for r in wb.rows.iter().skip(leave) {
+            let mut b = acc.at(k, r.tau);
+            b.add(r.x, r.w);
+            acc = b;
+        }
+        acc
+    };
+    if m.n == 0.0 || (m.n as u64) < u64::from(def.min_samples) {
+        return f64::NAN;
+    }
+    stat_of(def, m.n, m.v1, m.v2, m.m, m.m2)
+}
+
+/// Read-only query of every profile operator for a zero-weight row: reads the
+/// profile at its own clock/phase without mutating any bucket, window,
+/// harmonic fit, row count, or warning state. A profile spans cuts and session
+/// changes, so only an unseen or reset group (empty `g.profile`) reads NaN.
+#[inline(never)]
+pub(super) fn query_zero_weight(
+    out: &Out<'_>,
+    g: Option<&Group>,
+    clock: Option<ClockValue>,
+    out_slice: &mut [f64],
+) {
+    let Some(g) = g.filter(|g| g.profile.len() == out.defs.len()) else {
+        for j in 0..out.defs.len() {
+            out_slice[out.first + j] = f64::NAN;
+        }
+        return;
+    };
+    for (j, (def, st)) in out.defs.iter().zip(g.profile.iter()).enumerate() {
+        if st.rows == 0 {
+            out_slice[out.first + j] = f64::NAN;
+            continue;
+        }
+        let rows = (st.rows - 1).max(0);
+        let (now, q_clock, same_stamp) = match clock {
+            Some(c) => match st.at {
+                Some((_, last)) if c.is_before(last) => (last, Some(last), false),
+                Some((_, last)) => (c, Some(c), c == last),
+                None => (c, Some(c), false),
+            },
+            None => (ClockValue::I64(rows), None, false),
+        };
+        let v = if same_stamp && !def.waits() {
+            st.left
+        } else if let Some(h) = st.harm.as_ref() {
+            let k = def.kernel();
+            let phi = share(def, q_clock, rows);
+            h.read_at(def, &k, phi, now)
+        } else if def.keeps_rows() {
+            let k = def.kernel();
+            let b = bucket(def, q_clock, rows) as usize;
+            query_win(def, &k, &st.win[b], now)
+        } else {
+            let b = bucket(def, q_clock, rows) as usize;
+            read(def, &st.buckets[b], now)
+        };
+        out_slice[out.first + j] = v;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

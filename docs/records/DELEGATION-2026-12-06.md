@@ -210,6 +210,32 @@ oracle numbers, measured cost, fixtures and schema steps, what is left, and ques
   - `poisson_log_k2` (control): `384.4 -> 380.7 ns` (`0.990x`) / `377.5 -> 377.6 ns` (`1.000x`), bit-identical.
 - **Arm64 timing owed by coordinator at merge:** Release ABBA (default + 64B-aligned) on `Glm::step_row_into` post-refit for Gamma inverse (`k = 2, 20`), Tweedie power `p = 1.5` (`k = 2, 20`) and `p = 3` (`k = 2`), plus Poisson log control.
 
+### Task `594` — `with_windows(like=spec)` counts no zero-weight row
+
+- **Status:** `done`.
+- **Changes & §5 overlap note:**
+  - `crates/rheon-core/src/stl_ring.rs`: added `StlOperator::read(&self, ring: &StlRing) -> Option<Components>`.
+  - `crates/rheon-polars/src/windows/query.rs` (new): `ZeroRowIn` and `Windows::push_zero_weight` read-only query path across all backward families (plain, moments, extrema, exact quantile/rank, cross, profiles, seasonals), stack-backed scratch up to 16 outputs, `#[inline(never)]`, forward windows kept `NaN` (`accept = false`), per-row `check()` + msgpack round-trip unit test.
+  - `crates/rheon-polars/src/windows/cross.rs`: `Cross::query_zero_weight` (`#[inline(never)]`), `zero_weight_seqs` exclusion in `check_row`, `check_rows`, `before_row`, `finish`, `end` with fast path hoisted when `stale.is_empty() && zero_weight.is_empty()`.
+  - `crates/rheon-polars/src/windows/profile.rs` & `profile/harm.rs`: `Harm::read_at`, `query_win`, `profile::query_zero_weight` (`#[inline(never)]`).
+  - `crates/rheon-polars/src/windows/seasonal.rs`: `seasonal::query_zero_weight` (`#[inline(never)]`).
+  - `crates/rheon-polars/src/windows/keys.rs`: `ChunkKeys::existing` (lookup without creating group) and `ChunkKeys::fresh_keys_for` (excludes zero-weight-only unseen groups from `max_total_bytes`).
+  - `crates/rheon-polars/src/windows/check.rs` & `windows.rs`: `zero_weight_seqs` (optional serde field, only populated when `self.cross.is_some()`), validation invariants, `damage("zero_weight_oob")` / `damage("zero_weight_open")` test hooks, `find_ungrouped`.
+  - `crates/rheon-polars/src/windows_frame.rs` & `windows_frame/rows.rs`: optional `Like::weight`, `Constants::weight`, read-only `step_increments` on zero-weight rows, `#[cold] #[inline(never)] push_zero_row`, `plain_end` cap before next zero-weight row (`windows/plain.rs` and `windows/extrema.rs` left completely untouched).
+  - `python/rheon/polars/stream.py`: passes `"weight"` inside `config["like"]` when `like` spec has a weight column; updated `with_windows` docstring.
+  - Tests: `tests/test_window_zero_weight.py` (new, 6 suites covering every window family & row op across float/temporal/int/row clocks, exact `0.0`/`-0.0`/`2.225e-308` cut, chunk invariance, save/load), `crates/rheon-polars/tests/window_zero_weight.rs` (new, plain fast-path parity & 500-row unseen-group burst under tight caps), `windows_frame::load_tests::damaged_zero_weight_seqs_and_like_weight_mismatch_are_refused`, updated pre-594 tests in `tests/test_windows.py` and `tests/test_tick_sign.py`.
+  - **§5 overlap:** Coordinator's Wave 2026-12-06 (PLAN 675 `ties=`) touched `windows.rs`, `windows/plain.rs`, `windows/extrema.rs`, `windows/profile.rs`, `windows_frame.rs`. We kept `windows/plain.rs` and `windows/extrema.rs` completely untouched and isolated query logic in new `windows/query.rs`; expect minor merge reconciliation in `windows.rs`, `windows/profile.rs`, and `windows_frame.rs`.
+- **What moves & `compare_release.py --against 2.1.0`:** PASS (`0` undeclared differences across `8,306` fields of `630` specs). Ordinary streams without `like=weighted_spec` + zero-weight rows are bit-for-bit identical; `Helpers move: rp.stream.with_windows` declared in `CHANGELOG.md` `[Unreleased]`.
+- **Fixtures & Rule 5:** Kept `SCHEMA_VERSION = 72` and `WINDOWS_VERSION = 15` using optional serde fields (`#[serde(default, skip_serializing_if = ...)]`) on `Like::weight` and `Windows::zero_weight_seqs`, so all `28/28` `rheon-polars` `state_fixtures` (written on `macos-aarch64`) remain 100% byte-identical and pass without relaxing Rule 5. Note for coordinator at merge: when folding into a macOS `WINDOWS_VERSION` bump, optionally bump `15 -> 16` and freeze a `macos-aarch64` `with_windows_like_zero_weight` fixture (Linux cannot regenerate `rheon-polars` fixtures because `state_fixtures.rs` asserts `current.writer == f.writer`).
+- **Measured x86-64 cost (`AMD EPYC 9B14`, release, `7x5` ABBA with identical-binary control, `taskset -c 0`, default load `2.43 -> 2.02`, aligned load `2.02 -> 1.80`, `0/1,430` and `0/1,456` misaligned `rheon` functions in aligned builds, `0` extra state bytes):**
+  - `plain_ungrouped_100k`: `217.8 -> 217.1 ns` (`0.997x`, ctl `0.874-1.056`) / `215.7 -> 214.4 ns` (`0.994x`, ctl `0.978-1.047`), bit-identical, `0 -> 0` B
+  - `plain_grouped_100k`: `375.9 -> 380.7 ns` (`1.013x`, ctl `0.987-1.062`) / `380.9 -> 376.4 ns` (`0.988x`, ctl `0.985-1.046`), bit-identical, `16,500 -> 16,500` B
+  - `like_weighted_all_pos_100k`: `266.2 -> 266.4 ns` (`1.001x`, ctl `0.907-1.000`) / `262.9 -> 266.7 ns` (`1.014x`, ctl `0.981-1.021`), bit-identical, `16,500 -> 16,500` B
+  - `cross_grouped_50k`: `120.4 -> 123.7 ns` (`1.027x`, ctl `0.966-1.029`) / `119.2 -> 123.5 ns` (`1.036x`, ctl `0.970-1.023`), bit-identical, `7,460 -> 7,460` B (level under two-layout rule after hoisting `no_excluded` fast path and cold `push_zero_row`; initial unoptimized build was `1.078x / 1.072x`)
+  - `profile_grouped_50k`: `645.5 -> 642.1 ns` (`0.995x`, ctl `0.988-1.009`) / `651.4 -> 669.7 ns` (`1.028x`, ctl `0.974-1.010`), bit-identical, `7,460 -> 7,460` B
+  - `like_weighted_z20_100k` (20% zero-weight rows, new read-only query path): `265.3 -> 442.6 ns` (`1.668x`) / `262.1 -> 442.0 ns` (`1.687x`), `16,500 -> 16,500` B.
+- **Arm64 timing owed by coordinator at merge:** Release ABBA (default + 64B-aligned) on `WindowsRun::feed` across `plain_ungrouped_100k`, `plain_grouped_100k`, `like_weighted_all_pos_100k`, `like_weighted_z20_100k`, `cross_grouped_50k`, and `profile_grouped_50k`.
+
 ## 7. The tasks delegated to you
 
 Work them in this order (it puts the self-contained ones first). Each entry is in `docs/PLAN.md` on this base except

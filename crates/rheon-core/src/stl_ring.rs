@@ -313,6 +313,12 @@ impl StlOperator {
         }
     }
 
+    /// Read the decomposition of `ring` without modifying it (used for
+    /// zero-weight rows, which never enter the ring).
+    pub fn read(&self, ring: &StlRing) -> Option<Components> {
+        self.emit(ring)
+    }
+
     /// The exact decomposition of a full ring at the emitted position.
     fn emit(&self, ring: &StlRing) -> Option<Components> {
         if !ring.is_full() {

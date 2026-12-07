@@ -678,6 +678,7 @@ fn a_numeric_session_gap_is_refused() {
     lent.like = Some(Like {
         spec: "m".into(),
         accept: vec!["x".into()],
+        weight: None,
     });
     lent.refuse_unread_session_gap().unwrap();
 }

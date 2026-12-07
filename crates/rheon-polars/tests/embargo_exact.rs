@@ -635,6 +635,7 @@ fn column_form(df: &DataFrame, tree: &str, like: &Spec) -> DataFrame {
         like: Some(Like {
             spec: like.name.clone(),
             accept: like.features.clone(),
+            weight: like.weight.clone(),
         }),
         ..config
     };
