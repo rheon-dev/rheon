@@ -122,6 +122,9 @@ else
     echo "gate: the $tier tier, in $workers processes${nextest:+ (cargo-nextest)}"
 fi
 
+# The cargo profile the Rust tests build with (Cargo.toml says why).
+test_profile=test-opt
+
 failed=()
 diagnostics=""
 step() {
@@ -159,12 +162,18 @@ step "cargo clippy" cargo clippy --workspace --all-targets --locked -- -D warnin
 # The time printed includes the test build when Rust changed. The `+`
 # expansions keep an empty tier's arguments empty under macOS's bash 3.2,
 # where `set -u` calls an empty array unbound.
+# The tests build with the `test-opt` profile (Cargo.toml): the dev profile
+# with the workspace's own crates at opt-level 1: rheon-core's tests, summed
+# over each test's own time, took 2,529 s on dev and 577 s on this profile,
+# measured on the development Mac. `scripts/quick.sh`, the loop inside a task, stays on dev, whose
+# rebuild after an edit is the faster. Clippy above is a check, not a build
+# of the tests, so it is the dev profile's.
 if [ -n "$nextest" ]; then
-    step "cargo nextest"  cargo nextest run --workspace --exclude rheon-py --locked --no-fail-fast \
+    step "cargo nextest"  cargo nextest run --cargo-profile "$test_profile" --workspace --exclude rheon-py --locked --no-fail-fast \
         --test-threads "$workers" ${nextest_tier[@]+"${nextest_tier[@]}"}
-    step "cargo doctests" cargo test --workspace --exclude rheon-py --doc --locked
+    step "cargo doctests" cargo test --profile "$test_profile" --workspace --exclude rheon-py --doc --locked
 else
-    step "cargo test"   cargo test --workspace --exclude rheon-py --locked ${cargo_tier[@]+"${cargo_tier[@]}"}
+    step "cargo test"   cargo test --profile "$test_profile" --workspace --exclude rheon-py --locked ${cargo_tier[@]+"${cargo_tier[@]}"}
 fi
 # Before the first `uv run`, which re-locks by default and would rewrite a
 # stale uv.lock before the check could see it.

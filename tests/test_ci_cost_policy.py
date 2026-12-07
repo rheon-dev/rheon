@@ -1109,6 +1109,9 @@ class TestTheRustTestsLinkNoPython:
     start. rheon-py has no Rust tests to lose; pytest covers it."""
 
     EXCLUDE = "--exclude rheon-py"
+    #: A `cargo test` over the workspace, whatever flags (the profile) come
+    #: between the two.
+    WORKSPACE_TEST = re.compile(r"cargo test\b[^\n]*--workspace")
     ROOT = pathlib.Path(__file__).resolve().parents[1]
 
     def test_every_workflow_leaves_the_extension_out(self):
@@ -1117,7 +1120,7 @@ class TestTheRustTestsLinkNoPython:
             for name, wf in ALL.items()
             for job_name, job in wf.get("jobs", {}).items()
             for step in job.get("steps", [])
-            if "cargo test --workspace" in str(step.get("run", ""))
+            if self.WORKSPACE_TEST.search(str(step.get("run", "")))
         ]
         assert {where.split(":")[0] for where, _ in found} >= {"ci.yml", "polars-canary.yml"}
         for where, run in found:
@@ -1128,7 +1131,7 @@ class TestTheRustTestsLinkNoPython:
         runs = [
             line
             for line in gate.splitlines()
-            if "cargo test --workspace" in line and not line.lstrip().startswith("#")
+            if self.WORKSPACE_TEST.search(line) and not line.lstrip().startswith("#")
         ]
         assert runs and all(self.EXCLUDE in line for line in runs), runs
 
