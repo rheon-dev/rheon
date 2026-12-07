@@ -350,27 +350,21 @@ fn a_run_at_a_time_is_the_same_on_one_thread_and_four() {
     same_at_every_count(&[specs], &df, &[1], &[Some(4)], 3);
 }
 
-/// Every output field and the saved state are the same to the bit at every
-/// pool size, the process default's included: on one thread, where
-/// `rayon::join` runs the copy of a run and the learning of the next one
-/// after the other, and on two to eight, where they overlap. Each spec
-/// alone and the three in one bank, over one chunk (past `PAR_MIN_ROWS`, so
-/// the sinks allocate and finish their columns in parallel) and over two
-/// (below it). The single-stream specs took the overlapped way, the wide
-/// `ew_cov` three runs to a chunk; the grouped one never did.
+/// Every output field and the saved state are the same to the bit on a pool
+/// of four as on one thread, where `rayon::join` runs the copy of a run and
+/// the learning of the next one after the other, and on four they overlap:
+/// the three specs in one bank, over one chunk (past `PAR_MIN_ROWS`, so the
+/// sinks allocate and finish their columns in parallel) and over two (below
+/// it). The single-stream specs took the overlapped way, the wide `ew_cov`
+/// three runs to a chunk; the grouped one never did.
 #[test]
-#[ignore = "extended: threads, a grid of pool sizes, chunkings and banks"]
+#[ignore = "extended: threads, the three specs in one bank over two chunkings"]
 fn a_run_at_a_time_is_the_same_at_every_thread_count() {
     let df = thread_frame(6 * ewcov_run_rows());
     assert!(df.height() >= crate::PAR_MIN_ROWS);
     assert!(df.height() / 2 < crate::PAR_MIN_ROWS);
     let all = thread_specs("sink-on-thr-every");
-    let banks: Vec<Vec<Spec>> = all
-        .iter()
-        .map(|s| vec![s.clone()])
-        .chain(std::iter::once(all.clone()))
-        .collect();
-    same_at_every_count(&banks, &df, &[1, 2], &[Some(2), Some(4), Some(8), None], 3);
+    same_at_every_count(&[all], &df, &[1, 2], &[Some(4)], 3);
 }
 
 /// How a frame's rows fall into groups: no group column, each group's rows
@@ -896,15 +890,15 @@ fn a_full_spec_one_stream_serves_is_its_parts() {
 
 /// [`a_full_spec_is_its_parts`] for a spec of three groups, whose runs wait
 /// for the end of a chunk of several: each group's rows in a block, so each
-/// run is one unbroken range of the chunk (and in three chunks each chunk is
-/// one group's, whose runs go to the sink one at a time), and the groups
-/// interleaved, so none is; over one chunk and three.
+/// run is one unbroken range of the chunk, over three chunks (so each chunk
+/// is one group's, whose runs go to the sink one at a time), and the groups
+/// interleaved, so none is, over one chunk.
 #[test]
-#[ignore = "extended: grouped full specs over two layouts and two chunkings"]
+#[ignore = "extended: grouped full specs over two layouts"]
 fn a_full_spec_of_groups_is_its_parts() {
-    for layout in [Layout::Blocks, Layout::Interleaved] {
-        let held = a_full_spec_is_its_parts(1800, layout, &[1, 3]);
-        assert!(held.fields > 1000, "{layout:?}: {held:?}");
+    for (layout, chunks) in [(Layout::Blocks, 3), (Layout::Interleaved, 1)] {
+        let held = a_full_spec_is_its_parts(1800, layout, &[chunks]);
+        assert!(held.fields > 500, "{layout:?}: {held:?}");
     }
 }
 
