@@ -375,7 +375,11 @@ fn the_log_and_logit_links_take_the_fisher_step_to_the_bit() {
             // `p` is not a constant, so it calls `pow`, and the replay
             // must too.
             let fam = std::hint::black_box(c.family());
-            let lam = c.decay.factor(1.0);
+            // The decay too: `c.decay` is the constant `Halflife(80)`, so
+            // `factor(1.0)` would be folded at compile time to the correctly
+            // rounded `exp2(-1/80)`, where the model calls the platform's
+            // `exp2` on its config (on Windows an ulp away).
+            let lam = std::hint::black_box(c.decay).factor(1.0);
             let mut m = Glm::new(c).unwrap().unlevelled();
             if give_up {
                 m.refit_give_up();

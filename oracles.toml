@@ -6617,7 +6617,7 @@ ideal = 1.0
 n = 1
 worst = 0.9263158
 p95 = 0.9263158
-tolerance = 0.06
+tolerance = 0.15
 
 [case."second_opinion_garch.arch_grids.wait_differs_from_arch"]
 ideal = 0.0
@@ -12109,3 +12109,11 @@ to = 0.0118416
 date = 2026-12-05
 reason = "as the worst case's raise on the same date: the hc2 meat is read over its share of the squared weight beside a bread of every learned row"
 changelog = "The robust standard errors' bread folds every row the fit learns"
+
+[[raised]]
+key = "second_opinion_garch.arch_grids.wait_clear_share.tolerance"
+from = 0.06
+to = 0.15
+date = 2026-12-07
+reason = "the count is arch's alone and moves with the runner, by two cases where 6% covers one: arch's own fits decide which of the 380 cases of the wait grid are clear (a statistic 0.5 or more from the cut, its fit in the bank's set), and the bank does not enter the count. Run 47825074381 (fa9aa252a) read 0.926316 (352 clear) on shard 11; run 47866423179 (d71013645) read 0.921053 (350 clear) on shard 3, the grid having moved shards when the test reorg added oracle_grid tests ahead of it in node-id order. No garch source, test helper, arch, scipy or numpy version changed between the two shas (uv.lock unchanged), and 342 of the 1,199 other cases read other numbers between the same two runs, most in their last bits. macOS arm64 reads 351, counted from arch's fits alone with no bank call, where hi garch_t seed 13 sits 0.502 from the 0.5 margin and SLSQP stops short on several fits. Two cases are 7.1% of the gap from 1; 15% is twice that spread, as the 6% was twice the spread of one case"
+changelog = "the oracle ledger's wait-grid share takes the spread of two cases"

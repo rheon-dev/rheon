@@ -3538,7 +3538,11 @@ mod tests {
     /// nothing.
     #[test]
     fn the_window_weight_decays_and_counts_what_is_learned() {
-        let decay = Decay::Halflife(5.0);
+        // `black_box`: as a constant, `decay.factor(1.0)` is folded at
+        // opt-level 1 to the correctly rounded `exp2(-0.2)`, where the
+        // model reads its decay at run time and calls the platform's
+        // `exp2`, which on Windows (`ucrtbase.dll`) is an ulp below it.
+        let decay = std::hint::black_box(Decay::Halflife(5.0));
         let mut m = KMeans::new(KMeansCfg {
             warm_rows: 3,
             split_merge: 0.5,

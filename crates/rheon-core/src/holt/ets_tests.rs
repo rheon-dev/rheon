@@ -250,17 +250,18 @@ fn every_form_is_its_definition_written_out() {
 fn a_unit_row_takes_the_fixed_gains_to_the_bit() {
     for (season, trend, damped) in FORMS {
         let cfg = known(season, trend, damped);
-        let alpha = 1.0 - (-(1.0 / cfg.level_half_life)).exp2();
+        // Each gain through `black_box`: with its half-life a constant,
+        // `exp2(-1/h)` is folded at compile time to the correctly rounded
+        // value, where the model calls the platform's `exp2` on its config
+        // (on Windows an ulp away at `h = 7`).
+        let gain = |h: f64| (-(1.0 / std::hint::black_box(h))).exp2();
+        let alpha = 1.0 - gain(cfg.level_half_life);
         let mut m = Holt::new(cfg.clone()).unwrap();
         // The first row is one step after the initial states: a season's
         // bucket, 2 clock units here, so step it with 2 first.
         m.since[0] = 1.0;
         let (l, b, s0) = (m.level()[0], m.trend()[0], m.seasonal(0).first().copied());
-        let phi = if damped {
-            (-(1.0 / 9.0f64)).exp2()
-        } else {
-            1.0
-        };
+        let phi = if damped { gain(9.0) } else { 1.0 };
         let big_l = if trend { l + b * phi } else { l };
         let y = 12.5;
         m.step(&[], &[Some(y)], 0.0, 1.0);
@@ -275,7 +276,7 @@ fn a_unit_row_takes_the_fixed_gains_to_the_bit() {
             "{season:?} {trend} {damped}"
         );
         if trend {
-            let beta = 1.0 - (-(1.0 / 7.0f64)).exp2();
+            let beta = 1.0 - gain(7.0);
             let want_b = beta * (want - l) + (1.0 - beta) * (b * phi);
             assert_eq!(m.trend()[0].to_bits(), want_b.to_bits());
         }
