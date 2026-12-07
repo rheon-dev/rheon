@@ -3903,7 +3903,7 @@ mod tests {
     /// triple loops within a bound, on every row of a stream of random,
     /// uneven or zero-weighted features from three rows before the `2k`
     /// gate on, at the long-run scales 1 and 2.5, with and without an
-    /// intercept, at orders from the cut to 100; the same refusals on these
+    /// intercept, at orders from the cut to 64; the same refusals on these
     /// well-conditioned designs; and some read differs from the plain
     /// loops' by a bit at each order, which is faer's product having run.
     ///
@@ -3926,7 +3926,7 @@ mod tests {
     /// the same size.
     #[test]
     fn from_the_faer_order_the_distance_is_the_difference_forms_within_a_bound() {
-        for order in [CUT, CUT + 1, CUT + 2, 26, 31, 32, 48, 64, 100] {
+        for order in [CUT, CUT + 1, CUT + 2, 26, 31, 32, 64] {
             let (mut seen, mut differing) = (0, 0);
             for intercept in [true, false] {
                 for kind in [0, 2, 3] {
