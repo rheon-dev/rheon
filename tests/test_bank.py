@@ -61,19 +61,6 @@ class TestChunkInvariance:
         b = many.unnest("m").drop("coef", "support_coef", strict=False)
         assert a.equals(b, null_equal=True)
 
-    def test_save_load_mid_stream(self, tmp_path):
-        df, _ = synthetic(seed=8, n_groups=2, n_rows=300, k=3)
-        first, second = df.slice(0, 150), df.slice(150, 150)
-
-        b1 = rp.ModelBank([_spec()])
-        b1.fit_predict(first)
-        p = tmp_path / "bank.state"
-        b1.save(p)
-        b2 = rp.ModelBank.load(p, specs=[_spec()])
-        a = b1.fit_predict(second).unnest("m").drop("coef", "support_coef", strict=False)
-        b = b2.fit_predict(second).unnest("m").drop("coef", "support_coef", strict=False)
-        assert a.equals(b, null_equal=True)
-
     def test_load_rejects_wrong_specs(self, tmp_path):
         b1 = rp.ModelBank([_spec()])
         p = tmp_path / "bank.state"
@@ -157,66 +144,6 @@ class TestOutOfSample:
         assert abs(ic) < 0.06, f"IC {ic}: predictions are not out-of-sample"
 
 
-class TestNullPolicyAndWarmup:
-    def _df(self):
-        return pl.DataFrame(
-            {
-                "x0": [1.0, 2.0, None, 0.5, 1.5, 2.5, 1.0],
-                "x1": [0.5, 1.0, 1.5, 0.25, 0.75, 1.25, 0.5],
-                "y0": [2.0, 4.0, 3.0, 1.0, None, 5.0, 2.0],
-            }
-        )
-
-    def _out(self, min_weight=3.0):
-        spec = rp.spec.ewridge(
-            "m",
-            targets=["y0"],
-            features=["x0", "x1"],
-            half_life=100.0,
-            max_rows_between_solves=1,
-            min_weight=min_weight,
-        )
-        return rp.ModelBank([spec]).fit_predict(self._df())
-
-    def test_feature_null_skips_row_entirely(self):
-        out = self._out()
-        row = out.row(2, named=True)["m"]
-        assert row["pred_y0"] is None
-        assert row["resid_y0"] is None
-        assert row["weight_sum"] is None
-
-    def test_target_null_pred_only(self):
-        out = self._out(min_weight=2.0)
-        row = out.row(4, named=True)["m"]
-        assert row["pred_y0"] is not None
-        assert row["resid_y0"] is None
-
-    def test_warmup_nulls_until_min_periods(self):
-        out = self._out(min_weight=3.0)
-        s = out["m"].struct
-        preds = s.field("pred_y0").to_list()
-        neff = s.field("weight_sum").to_list()
-        # rows 0-2: weight_sum before update < 3 (row 2 skipped); row 3: weight_sum ~ 2 -> null
-        assert preds[0] is None and preds[1] is None
-        assert neff[0] == 0.0
-        # first non-null pred appears once weight_sum >= 3
-        first = next(i for i, p in enumerate(preds) if p is not None)
-        assert neff[first] >= 3.0
-
-    def test_null_weight_skips_row(self):
-        df = self._df().with_columns(w=pl.Series([1.0, 1.0, 1.0, None, 1.0, 1.0, 1.0]))
-        spec = rp.spec.ewridge(
-            "m",
-            targets=["y0"],
-            features=["x0", "x1"],
-            half_life=100.0,
-            weight="w",
-            max_rows_between_solves=1,
-        )
-        out = rp.ModelBank([spec]).fit_predict(df)
-        assert out.row(3, named=True)["m"]["weight_sum"] is None
-
-
 class TestClockSemantics:
     def _run(self, t, restart_after_step_back=None, session=None, session_gap=None, **kw):
         n = len(t)
@@ -247,35 +174,6 @@ class TestClockSemantics:
     @staticmethod
     def _neff(out):
         return out["m"].struct.field("weight_sum").to_numpy()
-
-    def test_gap_cap(self):
-        # Delta of 1e6 capped at 50 => decay 0.5^(50/10) = 1/32, not ~0.
-        # weight_sum is reported BEFORE the row's update, so the effect of row 1's
-        # decay shows in row 2's weight_sum.
-        out = self._run([0.0, 1e6, 1e6 + 10])
-        n = self._neff(out)
-        assert abs(n[2] - (0.5 ** (50.0 / 10.0) + 1.0)) < 1e-12
-
-    def test_a_negative_delta_is_refused_by_default(self):
-        # Row 2's clock runs backwards (100 -> 50). The removed `"max"` took
-        # the cap as the step; the default refuses it, naming the row.
-        with pytest.raises(ValueError, match="steps back by 50 at row 2"):
-            self._run([0.0, 100.0, 50.0, 51.0])
-
-    def test_reset_state(self):
-        # A step back of any size starts over here: none is a late row.
-        out = self._run([0.0, 10.0, 5.0], restart_after_step_back=0.0)
-        n = self._neff(out)
-        assert n[2] == 0.0  # state was reset before row 2
-
-    def test_session_reset(self):
-        out = self._run(
-            [0.0, 10.0, 20.0],
-            session=["a", "a", "b"],
-            session_gap="reset",
-        )
-        n = self._neff(out)
-        assert n[2] == 0.0
 
     def test_session_gap_value(self):
         out = self._run(

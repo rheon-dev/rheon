@@ -496,7 +496,7 @@ on its own.
 So a model left out of it is refused as a damaged state, holding a kind no
 spec builds. The save/load sweeps
 (`test_properties::test_save_load_is_transparent`,
-`test_semantics_all_models::test_save_load_mid_stream`) catch that once the
+`test_semantics_all_models::TestANoisyLine::test_save_load_mid_stream`) catch that once the
 model is in their lists, which step 12 enforces.
 
 ### Step 8 — `src/bank/fields.rs`
