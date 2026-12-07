@@ -763,6 +763,7 @@ fn check_pv_null(reps: u64, sd_tol: f64, size: (f64, f64)) {
 }
 
 #[test]
+#[ignore = "extended: a statistical test, 2,000 simulated streams"]
 fn bipowers_statistic_from_the_normalized_terms_is_standard_normal() {
     check_pv_null(2_000, 0.06, (0.005, 0.02));
 }

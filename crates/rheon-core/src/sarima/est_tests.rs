@@ -1091,6 +1091,7 @@ fn the_gate_reads_only_the_coefficients() {
 /// likelihood-ratio test against the pair removed withholds it, naming
 /// `NotIdentified`; a true ARMA(1,1) passes the same test and opens.
 #[test]
+#[ignore = "extended: a statistical test, 5 seeds of 6,000 rows"]
 fn a_cancelling_pair_is_not_identified() {
     for seed in [1, 2, 3, 4, 5] {
         let truth = params(&[], &[], &[], &[], 1.0);

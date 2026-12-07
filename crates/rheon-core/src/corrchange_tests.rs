@@ -3776,6 +3776,7 @@ fn level_rows(seed: u64, d: usize, n: usize, level: f64, drift: bool) -> Vec<Vec
 /// (arm64): the merged form's worst error and share of its bound, then
 /// the two-pass form's, are printed per case.
 #[test]
+#[ignore = "extended: a statistical test, three widths of long level-shifted streams"]
 fn the_merged_statistic_is_the_exact_one_within_its_bound() {
     let mut worst = [0.0f64; 2];
     for (d, seed) in [(2usize, 1u64), (4, 2), (7, 3)] {

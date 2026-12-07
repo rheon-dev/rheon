@@ -383,6 +383,7 @@ fn a_count_inside_the_warm_up_is_refused() {
 /// a step that no longer lowers its loss (task 278's follow-ups): 15 at
 /// most, where without that end 368 of the 1,000 ran to the cap.
 #[test]
+#[ignore = "extended: a statistical test, 4,000 simulated hard streams"]
 fn the_refit_converges_on_hard_short_streams() {
     let mut most = 0;
     let streams = (0..3000)

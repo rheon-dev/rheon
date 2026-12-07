@@ -56,6 +56,7 @@ fn prediction_ratio(rows: &[(Vec<f64>, f64)], quadratic: bool) -> f64 {
 /// (the worst 1/0.71); against the median target, past 2 on 11 of 40 seeds
 /// with the quadratic (to 161) and on none with the deviance.
 #[test]
+#[ignore = "extended: a statistical test, 20 seeds of 3,000 rows"]
 fn one_far_target_does_not_own_the_fit_after_the_refit() {
     let mut worst: f64 = 0.0;
     let mut quadratic_worst: f64 = 0.0;

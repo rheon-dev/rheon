@@ -489,6 +489,7 @@ fn wide(n: usize, k: usize, kk: usize, spread: f64, seed: u64) -> Vec<Vec<f64>> 
 /// first, it starts; and a fit its rows do not identify is never kept for
 /// the next try.
 #[test]
+#[ignore = "extended: a statistical test, 4 seeds of 30,000 rows"]
 fn ten_features_and_three_components_start_under_the_default_cap() {
     let mut started = 0;
     for seed in 1..=4u64 {

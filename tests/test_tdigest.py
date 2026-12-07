@@ -24,7 +24,8 @@ The tolerances are the merging digest's against exact ranks, measured over
 20 seeds at its worst (2.41e-3 at compression 100, 1.20e-3 at 200, at the
 median) with a margin of 1.5: 3.8e-3 and 1.8e-3. The difference from the
 package is held to the same, and the package's own error to the same.
-Seed 0 runs in the essentials; seeds 1 to 19 in the extended tier.
+Seed 0 runs in the essentials; seeds 1 to 19 in the oracle-grid tier, which
+`.github/workflows/oracles.yml` runs on every push (the package is the oracle).
 
 Below them, the ``tdigest`` kind through the bank (part 5): the spec and
 its refusals, the outputs named ``q<level>_<column>`` and
@@ -63,7 +64,10 @@ N = 100_000
 LEVELS = (0.01, 0.05, 0.5, 0.95, 0.99)
 DISTS = ("normal", "lognormal", "t3", "pareto")
 TOLERANCE = {100: 3.8e-3, 200: 1.8e-3}
-SEEDS = [0] + [pytest.param(s, marks=pytest.mark.extended(reason="20 seeds")) for s in range(1, 20)]
+SEEDS = [0] + [
+    pytest.param(s, marks=pytest.mark.oracle_grid(reason="20 seeds against the package"))
+    for s in range(1, 20)
+]
 
 
 def _stream(dist: str, seed: int) -> np.ndarray:

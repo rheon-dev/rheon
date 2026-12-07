@@ -188,16 +188,26 @@ def _params(kinds, essential=ESSENTIAL):
 
 
 #: The streams a toleranced relation's bound is held over: the essentials'
-#: one, and 50 seeds in the extended tier, so the bound is the worst seed's.
+#: one, and 50 seeds beyond it, so the bound is the worst seed's. Seed 5, the
+#: essentials', is the stream every kind runs in the extended tier; the other
+#: 49 seeds run in the oracle-grid tier (`.github/workflows/oracles.yml`, on
+#: every push), every seed kept: each seed builds the same stream shape, so
+#: the grid measures a tolerance rather than reaching a path the first seed
+#: does not, which is the work `oracle_grid` exists to take out of a local run.
 SEEDS = 50
+SEED = 5
 
 
 def _seeded(kinds, essential=ESSENTIAL):
-    """Each (kind, seed): seed 5 on the essential kinds is essential; every
-    other pair is extended."""
-    ext = pytest.mark.extended(reason="every kind, the worst of 50 seeds")
+    """Each (kind, seed): seed 5 on the essential kinds is essential, seed 5
+    on every other kind is extended, and every other pair is in the
+    oracle-grid tier."""
+    ext = pytest.mark.extended(reason="every kind")
+    grid = pytest.mark.oracle_grid(reason="every kind, the worst of 50 seeds")
     return [
-        (k, seed) if (k in essential and seed == 5) else pytest.param(k, seed, marks=ext)
+        (k, seed)
+        if (k in essential and seed == SEED)
+        else pytest.param(k, seed, marks=ext if seed == SEED else grid)
         for k in kinds
         for seed in range(SEEDS)
     ]
