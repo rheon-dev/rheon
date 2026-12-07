@@ -217,11 +217,16 @@ fn a_huge_prior_costs_the_covariance_form_digits_and_not_the_factor() {
 /// the oracle's own error of 1.1e-7 (the batch is ill-conditioned there: a
 /// drift of `(ln 2 / 2000)²` a row ties the states 8e6 times harder than a
 /// row's data). Fewer rows than the test above, as the oracle's error
-/// bound is O(n³).
+/// bound is O(n³): 50, where 150 were first used and ran 190 s in a test
+/// build. At 50 rows (measured 2026-12-07) the covariance form is 1.2e-4 off
+/// at `h = 20` and `p0 = 1e12`, 9.4e-2 at 1e15, and 3.4e-4 and 3.4e-2 at `h
+/// = 2000`, the cells the test holds above 1e-7; the factor 3.1e-12 and
+/// 4.2e-12 at `h = 20` against the oracle's 1.5e-11, and 1.0e-8 at `h =
+/// 2000` inside the oracle's own error of 1.4e-7.
 #[test]
 #[ignore = "extended: two batch solves of 600 unknowns and their error bounds"]
 fn under_drift_a_huge_prior_costs_the_covariance_form_digits_and_not_the_factor() {
-    let data = rows(150, 281);
+    let data = rows(50, 281);
     let mut table = String::new();
     for h in [20.0, 2000.0] {
         for p0 in [1.0, 1e12, 1e15] {
