@@ -137,7 +137,7 @@ oracle numbers, measured cost, fixtures and schema steps, what is left, and ques
     - Warmed-first control (one untimed `fit_predict` before baseline): `delta RssFile = 0.00 MiB` at every sha (`pre584`, `r18`, `r19`, `v210`) and every case; `warm RssAnon` shows zero step.
     - Symbolized heap-only Massif (`bocpd_runs`, `PYTHONMALLOC=malloc`, no `--pages-as-heap`): `28.635 -> 28.645 MiB` (`+0.010 MiB`, Python import only; zero Rust heap growth).
     - Exact site: `crates/rheon-polars/src/bank/total.rs:53` (`fresh_group_bytes`) called from `Bank::built` (`ModelBank([spec])`) executes `Stream::new_for(spec, 0)` and `rmp_serde::to_vec(&s.save())` on every bank construction, faulting `+1.58` to `+2.22 MiB` of `_rheon.abi3.so (r-xp)` before `fit_predict` runs a single row (`96` newly executed functions across `+33` exclusive 64 KiB Linux `fault_around_bytes` clusters = `+2.06 MiB`, led by `<ModelState as Serialize>::serialize::<rmp_serde::...>` at `56.4 KiB` and `Stream::save` at `12.9 KiB`), plus `Bank::note_total` / `AnyModel::held_state` / `AnyModel::state_row_bytes` during `fit_predict`. At `v210` (`143eb1f23`), `+0.92` to `+1.52 MiB` vs `r18` (`+1.58` to `+1.92 MiB` vs `pre584`) remains depending on thin-LTO `.text` placement.
-- **What is left for Section 8:** Item 1 (`586` I1-I3 + `TABLE.md`) and Item 2 (Wave 2026-12-06 x86-64 ABBA timing) are complete; next is Item 3 (`666` & `681`).
+- **What is left for Section 8:** Item 1 (`586` I1-I3 + `TABLE.md`), Item 2 (Wave 2026-12-06 x86-64 ABBA timing), and Item 3 Task `666` are complete; next is Item 3 Task `681`.
 
 ### Section 8.2 — x86-64 ABBA timing of Coordinator Wave 2026-12-06 (`d995b0819` vs `v2.1.0` `143eb1f23`)
 
@@ -157,6 +157,19 @@ oracle numbers, measured cost, fixtures and schema steps, what is left, and ques
   - `ewridge` with sandwich SEs (PLAN 622, no arm64 ref): `hc0 k = 5` `1.026x` default (level) / `1.082x` aligned (aligned-only SLOWER); `hc2 k = 20` (`1.028x / 1.018x`) and `nw4 k = 5` (`1.014x / 1.050x`) level both.
   - Weighted `ewridge` bank (PLAN 657 weight-floor + float clock): level both (`0.991x / 1.013x` row clock, `0.991x / 1.028x` float clock, bit-identical).
   - Window operators under default `ties="instant"` (PLAN 675, 8 cases, all bit-identical): all 8 level in default layout (`0.993x-1.026x`); `rolling_quantile` (`1.051x`), `rolling_rank` (`1.048x`), and `ewm_profile` (`1.079x`) show aligned-only slowdowns (do not count under two-layout rule).
+
+### Section 8.3 — Task `666` (`dot_aug` with several accumulators)
+
+- **Status:** `done` (not ticked in this base's `docs/PLAN.md` because `666` was added after `143eb1f23`; coordinator ticks on `main`).
+- **Changes:** `crates/rheon-core/src/solve.rs` (`dot_aug` uses four independent `f64` accumulators over `as_chunks::<4>()` folded pairwise as `rem + ((s0 + s1) + (s2 + s3))` for `n >= 4` slopes, keeping exact serial order for `n < 4`, portable across all architectures with zero `cfg` or extra state); `crates/rheon-core/src/pa.rs` (unifies `!held` `step` & `predict_avg_target` with `dot_aug` for `n >= 4` so `step == predict` to the bit). Zero textual conflict with `origin/main` (only adjacent `use condition::...` line in `solve.rs`).
+- **What moves & `compare_release.py --against 2.1.0`:** PASS (`0` undeclared differences across `8,306` fields of `630` specs; `16` `ar.pred_*` / `ar.resid_*` fields moved by `1-2 ulps` and are declared in `CHANGELOG.md` `[Unreleased]`). Streams with `k < 4` are bit-identical.
+- **Oracles & unit tests:** `solve::tests::dot_aug_multi_acc_holds_exact_oracle_and_threshold_sides` verifies `k = 0..=256` against 1,024-bit `crate::oracle::exact::dot_aug` within Higham's `((k/4) + 4) eps * cond` bound (strictly tighter mean error than serial on 200-feature positive sums), bit-identity for `k < 4`, and NaN propagation per lane; `pa::tests::pa_predict_matches_step_across_dot_aug_threshold` holds `predict == step` to the bit across `k = 3, 4, 8, 20`.
+- **Fixtures & Rule 5:** Zero schema change, zero fixture regeneration, zero Rule 5 exceptions (`rheon-core` `49/49` and `rheon-polars` `28/28` `state_fixtures` pass, including all `v61..v72` continuations).
+- **Measured x86-64 cost (`AMD EPYC 9B14`, full report in `vm-tools/delegation-2026-12-06/intel/TASK-666.md` & `task_666.json`):**
+  - `7 rounds x 7 reps` ABBA (`taskset -c 0`, default load `3.16 -> 2.76`, aligned load `2.76 -> 1.52`, `0/792` misaligned in aligned build), `0` extra bytes:
+  - Direct `EwRidge::predict` (`def / aln` B/A): `k = 1` `1.033 [best 0.958] / 0.932` (same bits), `k = 4` `0.973 / 0.990`, `k = 8` `0.959 / 0.952`, `k = 20` **`0.784 / 0.778`**, `k = 64` **`0.542 / 0.534`**, `k = 100` **`0.509 / 0.508`** (`127 -> 65 ns`), `k = 200` **`0.440 / 0.431`** (`237 -> 103` / `230 -> 100 ns`), `k = 256` **`0.417 / 0.417`** (`287 -> 121 ns`).
+  - End-to-end `step_into` (`def / aln` B/A): `pa_k200` **`0.745 / 0.770`** (`-23 to -25%`), `pa_k256` **`0.701 / 0.741`** (`-26 to -30%`), `ewridge_grid20_k100` **`0.888 / 0.937`**, `ewridge_grid20_k200` **`0.920 / 0.944`**, `lasso_p10_k100` **`0.927 / 0.949`**, `lasso_p10_k200` **`0.948 / 0.943`**, `ewridge_k20/100/200`, `rls`, `glm`, `huber`, `expectile` all faster or level (`0.94-1.00x`). Zero slowdowns.
+- **Arm64 timing owed by coordinator at merge:** Build release `rheon-core` binaries (default and `-C llvm-args=-align-all-functions=6`) before/after `solve.rs` + `pa.rs` and run ABBA interleaved timing on `EwRidge::predict` (`k = 1, 4, 8, 20, 64, 100, 200, 256`) and end-to-end `pa` (`k = 20, 100, 200, 256`), `ewridge` (single + 5-target x 4-ridge grid at `k = 100, 200`), and `lasso` (10-penalty path at `k = 100, 200`).
 
 ## 7. The tasks delegated to you
 

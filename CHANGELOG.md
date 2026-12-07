@@ -32,6 +32,33 @@ functions or window operators, outside the `Moves:` grammar.
 
 ## [Unreleased]
 
+### Performance
+
+- **Shared linear dot product (`dot_aug`) uses four accumulators from four
+  features up** (PLAN 666). The inner dot product shared by `ewridge`, `ar`,
+  `rls`, `glm`, `lasso`, `huber`, `quantile`, `expectile` and `pa` summed
+  with one serial accumulator; from four features it now folds four
+  independent accumulators pairwise in one fixed IEEE-754 order on every
+  platform (both `step` and `predict` use it, including `pa`'s unstandardized
+  path). Below four features it keeps the exact left-to-right order of 2.1.0,
+  so every frozen state fixture loads, continues to the bit and re-saves
+  identically with zero extra memory. Against the 1,024-bit exact oracle
+  (`crate::oracle::exact::dot_aug`), errors stay within Higham's
+  `((k/4) + 4) ε (|b₀| + Σ |bᵢ xᵢ|)` bound (tighter than serial summation)
+  and within 1-2 ulps on ordinary streams (`compare_release.py --against
+  2.1.0`: 16 fields of `ar` moved by 1-2 ulps out of 8,306 fields). Speed on
+  x86-64 (`AMD EPYC 9B14`, release, 7x7 ABBA with identical-binary control,
+  both default and 64-byte-aligned layouts, load 1.5-3.2): `EwRidge::predict`
+  `0.78x` at `k = 20`, `0.51x` at `k = 100`, `0.43-0.44x` at `k = 200`,
+  `0.42x` at `k = 256`; end-to-end `pa` `0.75-0.77x` at `k = 200` and
+  `0.70-0.74x` at `k = 256`, 20-slot `ewridge` grid `0.89-0.94x` at `k = 100`
+  and `0.92-0.94x` at `k = 200`, 10-penalty `lasso` `0.93-0.95x` at `k = 100`
+  and `k = 200`, with no slowdown at any `k`. Arm64 timing owed at merge.
+  Moves: `ar.pred_*`, `ar.resid_*`, `ewridge.pred_*`, `ewridge.resid_*`,
+  `rls.pred_*`, `rls.resid_*`, `lasso.pred_*`, `lasso.resid_*`, `glm.*`,
+  `huber.*`, `quantile.*`, `expectile.*`, `pa.*` at four or more features,
+  by rounding (1-2 ulps on ordinary streams).
+
 ## [2.1.0] — 2026-12-02
 
 ### Changed

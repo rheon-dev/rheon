@@ -502,11 +502,15 @@ impl Pa {
         } else {
             let (b0, slopes) = avg.beta[j].split_at(off);
             let (head, tail) = row_parts(direct, off, x, &self.zbuf);
-            head.iter()
-                .zip(b0)
-                .map(|(z, b)| z * b)
-                .chain(tail.iter().zip(slopes).map(|(z, b)| z * b))
-                .sum()
+            if tail.len() >= 4 {
+                dot_aug(&avg.beta[j], tail, self.cfg.fit_intercept)
+            } else {
+                head.iter()
+                    .zip(b0)
+                    .map(|(z, b)| z * b)
+                    .chain(tail.iter().zip(slopes).map(|(z, b)| z * b))
+                    .sum()
+            }
         }
     }
 
@@ -654,11 +658,15 @@ impl OnlineModel for Pa {
                 // that order: a `Chain`'s sum folds its halves in turn.
                 let (b0, slopes) = self.beta[j].split_at(off);
                 let (head, tail) = row_parts(direct, off, x, &self.zbuf);
-                head.iter()
-                    .zip(b0)
-                    .map(|(z, b)| z * b)
-                    .chain(tail.iter().zip(slopes).map(|(z, b)| z * b))
-                    .sum()
+                if tail.len() >= 4 {
+                    dot_aug(&self.beta[j], tail, self.cfg.fit_intercept)
+                } else {
+                    head.iter()
+                        .zip(b0)
+                        .map(|(z, b)| z * b)
+                        .chain(tail.iter().zip(slopes).map(|(z, b)| z * b))
+                        .sum()
+                }
             };
             if self.w_target[j] >= self.cfg.min_weight {
                 pred[j] = if track_avg {
@@ -2249,6 +2257,37 @@ mod tests {
                 );
             }
             assert_eq!(plain.warmup().switched(), standardize);
+        }
+    }
+
+    #[test]
+    fn pa_predict_matches_step_across_dot_aug_threshold() {
+        for &k in &[3usize, 4, 8, 20] {
+            for &fit_intercept in &[false, true] {
+                for &standardize in &[false, true] {
+                    for &average in &[false, true] {
+                        let mut c = cfg(k, PaMode::Pa1);
+                        c.fit_intercept = fit_intercept;
+                        c.standardize = standardize;
+                        c.average = average;
+                        c.min_weight = 0.0;
+                        let mut m = Pa::new(c).unwrap();
+                        let mut s = 6660u64 + k as u64;
+                        for i in 0..40 {
+                            let x: Vec<f64> = (0..k).map(|_| lcg(&mut s) * 2.0).collect();
+                            let y = 0.5 + x[0] - 0.4 * x[k - 1] + 0.1 * lcg(&mut s);
+                            let dt = if i == 0 { 0.0 } else { 1.0 };
+                            let pred = m.predict(&x, dt);
+                            let step = m.step(&x, &[Some(y)], dt, 1.0);
+                            assert_eq!(
+                                pred.pred[0].to_bits(),
+                                step.pred[0].to_bits(),
+                                "k={k} int={fit_intercept} std={standardize} avg={average} row={i}"
+                            );
+                        }
+                    }
+                }
+            }
         }
     }
 }
