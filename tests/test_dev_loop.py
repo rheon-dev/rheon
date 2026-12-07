@@ -186,11 +186,17 @@ def test_what_ships_and_what_gates_a_push_build_release():
 
 def test_the_rust_test_profiles_are_dev_at_opt_level_one():
     """`test-opt` is dev with this workspace's crates at opt-level 1 (the
-    dependencies are at 1 under dev already), and `mutants` is that with
-    incremental builds. Neither changes what decides a number: overflow
-    checks and debug assertions stay on."""
+    dependencies are at 1 under dev already). `mutants` is dev itself, at
+    opt-level 0, with incremental builds and no debuginfo: on CI's runners a
+    mutant cost the same at opt-level 1, whose baseline took twice as long
+    and ran the runner to its memory's edge. Neither changes what decides a
+    number: overflow checks and debug assertions stay on."""
     assert CARGO["profile"]["test-opt"] == {"inherits": "dev", "opt-level": 1}
-    assert CARGO["profile"]["mutants"] == {"inherits": "test-opt", "incremental": True}
+    assert CARGO["profile"]["mutants"] == {
+        "inherits": "dev",
+        "incremental": True,
+        "debug": 0,
+    }
     assert CARGO["profile"]["dev"]["incremental"] is False
     for name in ("test-opt", "mutants"):
         for key in ("overflow-checks", "debug-assertions", "lto", "codegen-units"):
