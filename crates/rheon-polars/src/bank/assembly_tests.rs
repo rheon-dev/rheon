@@ -350,10 +350,12 @@ fn a_run_at_a_time_is_the_same_on_one_thread_and_four() {
     same_at_every_count(&[specs], &df, &[1], &[Some(4)], 3);
 }
 
-/// Every output field and the saved state are the same to the bit on a pool
-/// of four as on one thread, where `rayon::join` runs the copy of a run and
-/// the learning of the next one after the other, and on four they overlap:
-/// the three specs in one bank, over one chunk (past `PAR_MIN_ROWS`, so the
+/// Every output field and the saved state are the same to the bit at every
+/// pool size, the process default's included: on one thread, where
+/// `rayon::join` runs the copy of a run and the learning of the next one
+/// after the other, and on two to eight, where they overlap (pools of
+/// different sizes split the work differently, which region coverage does
+/// not see): the three specs in one bank, over one chunk (past `PAR_MIN_ROWS`, so the
 /// sinks allocate and finish their columns in parallel) and over two (below
 /// it). The single-stream specs took the overlapped way, the wide `ew_cov`
 /// three runs to a chunk; the grouped one never did.
@@ -364,7 +366,7 @@ fn a_run_at_a_time_is_the_same_at_every_thread_count() {
     assert!(df.height() >= crate::PAR_MIN_ROWS);
     assert!(df.height() / 2 < crate::PAR_MIN_ROWS);
     let all = thread_specs("sink-on-thr-every");
-    same_at_every_count(&[all], &df, &[1, 2], &[Some(4)], 3);
+    same_at_every_count(&[all], &df, &[1, 2], &[Some(2), Some(4), Some(8), None], 3);
 }
 
 /// How a frame's rows fall into groups: no group column, each group's rows
