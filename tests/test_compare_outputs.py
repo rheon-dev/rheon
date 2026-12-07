@@ -140,7 +140,10 @@ def test_one_ulp_in_one_column_is_that_column_alone(tmp_path, capsys):
 
 def test_abba_time_and_the_tables(tmp_path, capsys):
     b = _copy_of_package(tmp_path / "same", nudge=False)
-    _run(tmp_path, b, "--only", "smoke/k4-g3-save", "--time-rounds", "2")
+    # The timing waits for a quiet machine (`--max-load`, up to 600 s a run,
+    # four runs): on a busy one that was the whole test, 242 s of sleeping. The
+    # test holds the report's shape, not the machine's quiet, so it does not wait.
+    _run(tmp_path, b, "--only", "smoke/k4-g3-save", "--time-rounds", "2", "--max-load", "1e9")
     capsys.readouterr()
     report = json.loads((tmp_path / "out" / "report.json").read_text(encoding="utf-8"))
     t = report["cases"][0]["timing"]
