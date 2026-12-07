@@ -498,6 +498,15 @@ Each of these failed a run once, on a platform the author had not tested.
   pytest exercises survives mutation, so it needs a Rust test of its own.
   Restore a hand-mutated file by copying the original back, not with
   `sed`, where `*` is a pattern.
+- **A replay to the bit calls the math library as the model does.** From
+  opt-level 1, LLVM rewrites a `powf` whose exponent it sees as a constant:
+  `powf(x, 0.5)` becomes `sqrt(x)`, correctly rounded, which Apple's `pow`
+  is not always. A test that replays a model's formula with the exponent
+  built from its own constants got `sqrt` where the model, reading its
+  config, called `pow`, and the two differed by a last bit at opt-level 1
+  and in release, never at opt-level 0. Such a test passes its constants
+  through `std::hint::black_box`, so the optimizer sees what the model's
+  code sees.
 - **Chunk invariance is about the numbers.** Compare every float field
   across chunkings. `coef` on each group's last row of each chunk differs
   by design.

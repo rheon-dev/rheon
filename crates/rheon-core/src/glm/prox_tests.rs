@@ -366,7 +366,15 @@ fn the_log_and_logit_links_take_the_fisher_step_to_the_bit() {
                 max_step: cap,
                 ..cfg_of(family, 2, refit)
             };
-            let fam = c.family();
+            // The family as the model reads it, from its config at run
+            // time. As a constant here (`var_power` is 1.5), the Tweedie
+            // weight `powf(μ, 2 − p)` is `powf(μ, 0.5)`, which LLVM at
+            // opt-level 1 and above rewrites as `sqrt(μ)`: correctly
+            // rounded, where the platform's `pow` need not be (at row 291's
+            // `μ = 2.0569…` Apple's is a last bit below it). The model's
+            // `p` is not a constant, so it calls `pow`, and the replay
+            // must too.
+            let fam = std::hint::black_box(c.family());
             let lam = c.decay.factor(1.0);
             let mut m = Glm::new(c).unwrap().unlevelled();
             if give_up {
