@@ -14,6 +14,34 @@ name: Mutants
 # all of rheon-core, and its report lists the survivors without failing on
 # them.
 #
+# Which tests a mutant runs (2026-12-07, docs/TESTING.md, "Mutation tests"):
+# the pushes' pass and the weekly one run the SELECTION, nextest's `mutants`
+# profile in .config/nextest.toml, which leaves out about 65 tests: grids and
+# studies that no mutant needs (each reaches no code that the others miss,
+# and in the 1,257 caught mutants of seven runs none was caught by these
+# alone) and the statistical tests. The FULL set, the profile
+# `mutants-full`, runs monthly and on a dispatch that asks for it, in twice
+# the shards. A survivor runs every test the pass has, and 29% of mutants
+# survive, so the pass costs about what its survivors do. On a core
+# survivor, from the measurements of run 47731520965 (shard 6) and the
+# development Mac: the full set took 3,060 s of test time at opt-level 0, and
+# the selection at opt-level 1 an estimated 170 s (37 s on the Mac, times
+# the 2.4 that CI's runners take), with the rebuild after a mutant at an
+# estimated 100 s (23 s on the Mac) against 200 to 300 s. Four things make
+# up the difference:
+#
+# - `--profile mutants` (Cargo.toml): opt-level 1 with incremental
+#   compilation. The step sets CARGO_INCREMENTAL=1, which the cache action's
+#   CARGO_INCREMENTAL=0 would otherwise override. Each build directory is a
+#   job's own, so no stale artifact crosses mutants.
+# - NEXTEST_PROFILE: the selection or the full set, both stopping a mutant's
+#   run at its first failing test and killing the tests then running
+#   (`--max-fail=1:immediate`, where nextest's default waits for them).
+# - PROPTEST_CASES=32: a mutant needs one failing case, not the input space
+#   the default 256 covers; measured, model_contract's 83 generated
+#   properties take 4.9 s against 15.5 s.
+# - the selection itself.
+#
 # Every run skips the doctests and stops a mutant at ten times the
 # baseline's test time (docs/PLAN.md task 155). A test run of rheon-core
 # took 67 seconds, 39 of them its three doctests, which CI and the gate still
@@ -81,13 +109,19 @@ name: Mutants
 # with `base` at the last release sizes it. rheon-py has no Rust tests.
 #
 # COST POLICY (ci.yml): the weekly pass is ninety-six shards of up to six
-# hours, so it runs on its schedule only while the repo is public, and by hand.
+# hours, and the monthly one a hundred and ninety-two, so each runs on its
+# schedule only while the repo is public, and by hand.
 on:
   push:
     branches: [main]
   pull_request:
   schedule:
+    # Sundays: the selection, over all of rheon-core.
     - cron: "41 3 * * 0"
+    # The first of the month: the full set, in twice the shards. (The first
+    # is sometimes a Sunday: the run's concurrency group names the schedule,
+    # so the two do not cancel one another.)
+    - cron: "41 5 1 * *"
   # By hand: the weekly pass, or, given a base, the changed-lines pass over
   # the diff from that commit to the dispatched ref's head. A failed push's
   # pass cannot be rerun with a fixed workflow (a rerun keeps the run's own
@@ -102,6 +136,14 @@ on:
           ref's head instead of the weekly pass. Empty runs the weekly pass.
         required: false
         default: ""
+      tests:
+        description: >-
+          The weekly pass's tests: the selection, or the full set (twice the
+          shards). The changed-lines pass runs the selection.
+        required: false
+        type: choice
+        options: [selection, full]
+        default: selection
 
 permissions: {}
 
@@ -115,7 +157,9 @@ concurrency:
   # three quick pushes the middle one's pass would be lost. A pull request
   # keeps one group, and its newer commit cancels the older, since it lists
   # the whole pull request's diff again (task 219).
-  group: mutants-${{ github.event_name }}-${{ github.event_name == 'push' && github.sha || github.ref }}
+  # The schedule, or the dispatch's choice of tests, ends the group, so a
+  # monthly full pass on a Sunday does not cancel that day's selection.
+  group: mutants-${{ github.event_name }}-${{ github.event_name == 'push' && github.sha || github.ref }}-${{ github.event.schedule || inputs.tests }}
   cancel-in-progress: true
 
 env:
@@ -266,6 +310,14 @@ jobs:
       - name: install cargo-nextest
         run: cargo install --locked cargo-nextest --version 0.9.148
       - name: cargo mutants on the diff, this shard
+        env:
+          # The selection, and the three things that make a run cheap (the
+          # top of this file). CARGO_INCREMENTAL=1 here overrides the
+          # cache action's 0, which would turn the `mutants` profile's
+          # incremental builds off.
+          NEXTEST_PROFILE: mutants
+          PROPTEST_CASES: "32"
+          CARGO_INCREMENTAL: "1"
         run: |
           set +e
           read -ra scope <<< "$CHANGED_SCOPE"
@@ -289,7 +341,7 @@ jobs:
             # in the memory scope, so a runaway mutant is killed alone.
             bash scripts/memory_scope.sh "$MUTANTS_MEMORY_MAX" -- \
               timeout --signal=INT --kill-after=2m 300m cargo mutants "${args[@]}" \
-              --test-tool nextest --cargo-test-arg=--tests --cargo-test-arg=--run-ignored=all \
+              --profile mutants --test-tool nextest --cargo-test-arg=--tests --cargo-test-arg=--run-ignored=all \
               --timeout-multiplier 10 -j 2 --minimum-test-timeout 30 --output mutants-out
             code=$?
             kill "$sampler"
@@ -331,8 +383,38 @@ jobs:
           python3 scripts/mutants_report.py shards/* --expect-runs ${{ needs.changed-list.outputs.shards }}
           --fail-on-missed --fail-on-incomplete
 
+  # The weekly pass's tests and its size: the selection (the nextest `mutants`
+  # profile) in ninety-six shards on the weekly schedule and on a dispatch,
+  # the full set (`mutants-full`) in a hundred and ninety-two on the monthly
+  # schedule and on a dispatch that asks for it. The full set's estimate is
+  # about 5.5 hours of runner at ninety-six shards, at or past the stop
+  # below, hence twice the shards. Nothing is built.
+  weekly-list:
+    name: mutants, rheon-core, the weekly pass's tests and shards
+    if: >-
+      (github.event_name == 'schedule' && github.event.repository.private == false)
+      || (github.event_name == 'workflow_dispatch' && inputs.base == '')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tests: ${{ steps.size.outputs.tests }}
+      shards: ${{ steps.size.outputs.shards }}
+      matrix: ${{ steps.size.outputs.matrix }}
+    steps:
+      - id: size
+        env:
+          # The monthly schedule, or a dispatch that asks for it.
+          FULL: ${{ (github.event_name == 'schedule' && github.event.schedule == '41 5 1 * *') || (github.event_name == 'workflow_dispatch' && inputs.tests == 'full') }}
+        run: |
+          if [ "$FULL" = true ]; then tests=full; shards=192; else tests=selection; shards=96; fi
+          echo "tests=$tests" >> "$GITHUB_OUTPUT"
+          echo "shards=$shards" >> "$GITHUB_OUTPUT"
+          echo "matrix=$(python3 -c 'import json,sys; print(json.dumps(list(range(int(sys.argv[1]))),separators=(",",":")))' "$shards")" >> "$GITHUB_OUTPUT"
+          echo "the $tests, in $shards shards"
+
   weekly:
-    name: mutants, rheon-core, shard ${{ matrix.shard }} of 96
+    name: mutants, rheon-core, shard ${{ matrix.shard }} of ${{ needs.weekly-list.outputs.shards }}, ${{ needs.weekly-list.outputs.tests }}
+    needs: weekly-list
     if: >-
       (github.event_name == 'schedule' && github.event.repository.private == false)
       || (github.event_name == 'workflow_dispatch' && inputs.base == '')
@@ -347,20 +429,14 @@ jobs:
       # for CI on a push that lands while the pass runs.
       max-parallel: 16
       matrix:
-        # 11,138 mutants on 2026-10-03, about 116 a shard, dealt round-robin
-        # so no shard takes one slow file whole. The first pass, at 48 shards
-        # of 232, measured GitHub's runners at 135 to 246 s a mutant, four at
-        # a time: ten of its first sixteen shards reached the 215-minute stop
-        # with 88 to 95% done. At 116, the slowest runner measured needs about
-        # two hours (docs/PLAN.md task 155).
-        shard: [
-          0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
-          16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31,
-          32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47,
-          48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63,
-          64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79,
-          80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95
-        ]
+        # 11,138 mutants on 2026-10-03, about 116 a shard at ninety-six,
+        # dealt round-robin so no shard takes one slow file whole. The first
+        # pass, at 48 shards of 232, measured GitHub's runners at 135 to 246
+        # s a mutant, four at a time: ten of its first sixteen shards reached
+        # the 215-minute stop with 88 to 95% done. At 116, the slowest runner
+        # measured needs about two hours (docs/PLAN.md task 155), on the
+        # whole set at opt-level 0; the listing job above deals the shards.
+        shard: ${{ fromJSON(needs.weekly-list.outputs.matrix) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
@@ -374,9 +450,15 @@ jobs:
       - name: install cargo-nextest
         run: cargo install --locked cargo-nextest --version 0.9.148
       - name: cargo mutants, this shard
+        env:
+          # The selection, or the full set, and the rest as on the changed
+          # lines' pass (the top of this file).
+          NEXTEST_PROFILE: ${{ needs.weekly-list.outputs.tests == 'full' && 'mutants-full' || 'mutants' }}
+          PROPTEST_CASES: "32"
+          CARGO_INCREMENTAL: "1"
         run: |
           set +e
-          args=(--package rheon-core --shard ${{ matrix.shard }}/96 --sharding round-robin)
+          args=(--package rheon-core --shard ${{ matrix.shard }}/${{ needs.weekly-list.outputs.shards }} --sharding round-robin)
           # The build copies on the runner's disk, not in /tmp (see the
           # top of this file).
           export TMPDIR="$RUNNER_TEMP/mutants-tmp"
@@ -395,7 +477,7 @@ jobs:
           # in the memory scope, so a runaway mutant is killed alone.
           bash scripts/memory_scope.sh "$MUTANTS_MEMORY_MAX" -- \
             timeout --signal=INT --kill-after=2m 325m cargo mutants "${args[@]}" \
-            --test-tool nextest --cargo-test-arg=--tests --cargo-test-arg=--run-ignored=all \
+            --profile mutants --test-tool nextest --cargo-test-arg=--tests --cargo-test-arg=--run-ignored=all \
             --timeout-multiplier 10 -j 4 --minimum-test-timeout 10 --output shard
           code=$?
           kill "$sampler"
@@ -411,7 +493,7 @@ jobs:
 
   weekly-report:
     name: mutants, rheon-core, the week's report
-    needs: weekly
+    needs: [weekly-list, weekly]
     if: always() && needs.weekly.result != 'skipped'
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -427,4 +509,4 @@ jobs:
       # tests to write (docs/TESTING.md, "Mutation survivors"). A pass that
       # did not finish fails here, since its counts leave mutants out.
       - name: report
-        run: python3 scripts/mutants_report.py shards/* --expect-runs 96 --fail-on-incomplete
+        run: python3 scripts/mutants_report.py shards/* --expect-runs ${{ needs.weekly-list.outputs.shards }} --fail-on-incomplete
