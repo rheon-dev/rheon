@@ -188,8 +188,8 @@ def test_the_rust_test_profiles_are_dev_at_opt_level_one():
     """`test-opt` is dev with this workspace's crates at opt-level 1 (the
     dependencies are at 1 under dev already), and `mutants` is that with
     incremental builds and no debuginfo (rustc's memory for rheon-core's lib
-    test went over the mutants run's 12G scope with it). Neither changes what decides a number: overflow
-    checks and debug assertions stay on."""
+    test went over the mutants run's 12G scope with it). Neither changes
+    what decides a number: overflow checks and debug assertions stay on."""
     assert CARGO["profile"]["test-opt"] == {"inherits": "dev", "opt-level": 1}
     assert CARGO["profile"]["mutants"] == {
         "inherits": "test-opt",
