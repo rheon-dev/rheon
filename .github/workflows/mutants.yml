@@ -30,8 +30,8 @@ name: Mutants
 # estimated 100 s (23 s on the Mac) against 200 to 300 s. Four things make
 # up the difference:
 #
-# - `--profile mutants` (Cargo.toml): opt-level 1, no debuginfo, with
-#   incremental compilation. Measured on CI (2026-12-07, PLAN 684 M6; the
+# - `--profile mutants` (Cargo.toml): opt-level 0, no debuginfo, with
+#   incremental compilation (the user's choice on the figures below). Measured on CI (2026-12-07, PLAN 684 M6; the
 #   same 101 mutants, 2 jobs, a 12G scope, 4 vCPU): rustc's peak for
 #   rheon-core's lib test was 5.2 to 6.4 GB at opt-level 1 for codegen-units
 #   256, 16 and 4 alike, and 5.3 GB at opt-level 0; with debuginfo the
@@ -42,7 +42,8 @@ name: Mutants
 #   opt-level 1 without debuginfo 282 s + 83 s (183 s, a baseline of
 #   1,410 s build and 185 s test): the same cost, so the rebuild after a
 #   mutant is no cheaper at opt-level 1 on a runner, where it shares four
-#   cores and the memory, than the Mac's 23 s suggested. `-j 1` with two
+#   cores and the memory, than the Mac's 23 s suggested, and opt-level 0
+#   keeps the baseline at half the build and the runner clear of its memory. `-j 1` with two
 #   build jobs had no OOM kill but took 260 s a mutant. The step sets CARGO_INCREMENTAL=1, which the cache action's
 #   CARGO_INCREMENTAL=0 would otherwise override. Each build directory is a
 #   job's own, so no stale artifact crosses mutants.

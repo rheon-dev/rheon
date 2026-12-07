@@ -1078,7 +1078,7 @@ class TestMutationTesting:
 
     @pytest.mark.parametrize("job", ["changed", "weekly"])
     def test_every_mutants_run_is_cheap_the_way_the_selection_says(self, job):
-        """The `mutants` cargo profile (opt-level 1, incremental) with
+        """The `mutants` cargo profile (opt-level 0, incremental) with
         `CARGO_INCREMENTAL=1` set where the cache action's 0 would override
         it; a nextest profile that stops a mutant's run at its first
         failure, `mutants` (the selection) or, for the weekly pass's full
@@ -1094,8 +1094,9 @@ class TestMutationTesting:
         profile_cfg = tomllib.loads(
             (pathlib.Path(__file__).resolve().parents[1] / "Cargo.toml").read_text(encoding="utf-8")
         )["profile"]["mutants"]
-        # No debuginfo: with it rustc for rheon-core's lib test went over the
-        # 12G scope in the unmutated baseline (PLAN 684 M6).
+        # Dev at opt-level 0 without debuginfo: opt-level 1 cost the same per
+        # mutant on CI and ran the 12G scope to its edge (PLAN 684 M6).
+        assert profile_cfg["inherits"] == "dev" and "opt-level" not in profile_cfg, job
         assert profile_cfg["debug"] == 0 and profile_cfg["incremental"] is True, job
         assert step["env"]["CARGO_INCREMENTAL"] == "1", job
         assert step["env"]["PROPTEST_CASES"] == "32", job

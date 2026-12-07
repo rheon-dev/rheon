@@ -185,19 +185,18 @@ opt-level = 1
 inherits = "dev"
 opt-level = 1
 
-# The mutation tests (.github/workflows/mutants.yml): the profile above with
-# incremental compilation, since cargo-mutants rebuilds after each one-line
-# change and a rebuild redoes only what the change reaches (23 s against
-# 205 s for an edit to rheon-core at opt-level 1, measured on the Mac). Each
-# build directory is a job's own, so a stale incremental artifact cannot
-# reach another mutant.
-#
-# `debug = 0` (PLAN 684 M6): rheon-core's lib test peaks at 5 to 6 GB of
-# resident memory in rustc at opt-level 1 whatever the codegen-units (256, 16
-# and 4 measured on CI), and beside rheon-polars' test crates the unmutated
-# baseline went over the 12G scope in 4 of 5 runs without it and in none of
-# 5 with it. A mutant's test reads no debuginfo.
+# The mutation tests (.github/workflows/mutants.yml): dev (this workspace's
+# crates at opt-level 0, dependencies at 1) with incremental compilation,
+# since cargo-mutants rebuilds after each one-line change and a rebuild
+# redoes only what the change reaches, and no debuginfo, which a mutant's
+# test never reads. Not `test-opt` (the user, 2026-12-07, PLAN 684 M6):
+# measured on CI's 4-vCPU runners in the 12G scope, a mutant cost the same at
+# opt-level 1 (282 s rebuild + 83 s test) as at opt-level 0 (62 s + 311 s),
+# while opt-level 1's baseline build took 1,410 s against 685 s and ran the
+# runner to 13-14 GB with OOM kills; opt-level 0 peaked at 10.4 GB with none.
+# Each build directory is a job's own, so a stale incremental artifact
+# cannot reach another mutant.
 [profile.mutants]
-inherits = "test-opt"
+inherits = "dev"
 incremental = true
 debug = 0
