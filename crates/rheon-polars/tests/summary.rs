@@ -862,12 +862,76 @@ fn sealed_again(b: &[u8], pos: usize, specs: &[Spec]) -> Vec<u8> {
     }
 }
 
-/// The sweep for every model kind, thinned -- every 7th prefix and a flip
-/// every 5th byte -- where it ran on one `ewridge` spec, every prefix and a
-/// third of the bytes (docs/PLAN.md task 111): each kind's state has its own
-/// framing, lengths and nested accumulators, and a panic in any of them on a
-/// corrupt file is the same defect. Held to `ModelKind::KINDS`, so a new kind
-/// cannot be left out.
+/// Every prefix of a state file, and every one of a spread of bit flips,
+/// is either loaded or refused with an error -- never a panic -- and what
+/// loads can be read and saved again.
+#[test]
+#[ignore = "extended: a grid: every prefix and a third of the bytes flipped (3.1 s)"]
+fn truncated_and_bit_flipped_files_are_refused_or_loaded_never_panic() {
+    let df = make_df(60);
+    // One small spec so every prefix length can be tried.
+    let specs = vec![spec(
+        r#"{"name": "m", "model": {"type": "ewridge", "ridge": 1e-6},
+            "targets": ["y"], "features": ["x0"], "clock": "t", "weight": "w",
+            "group": "g", "half_life": 10.0, "gap_cap": 30.0}"#,
+    )];
+    let mut bank = Bank::new(specs.clone()).unwrap();
+    feed(&mut bank, &df, 2);
+    let bytes = bank.save_bytes().unwrap();
+    let survives = |b: &[u8], what: &str| {
+        if let Ok(mut loaded) = Bank::load_bytes(b, Some(&specs)) {
+            // Loaded: usable and re-saveable, whatever the bytes were.
+            let _ = loaded.summary(0, None).unwrap();
+            let _ = loaded.describe(0, None).unwrap();
+            let _ = loaded.last_row(0, None).unwrap();
+            let _ = loaded.groups();
+            loaded
+                .save_bytes()
+                .unwrap_or_else(|e| panic!("{what}: re-save: {e}"));
+            // And *learnable*: a flipped length header in a model's vectors
+            // loaded until the review of 2026-09-18 (B3) and panicked on the
+            // first row's indexing. An error is fine; a panic is not.
+            let _ = loaded.fit_predict(&df.slice(0, 1));
+        }
+    };
+    let mut loaded_short = 0;
+    for n in 0..bytes.len() {
+        if Bank::load_bytes(&bytes[..n], Some(&specs)).is_ok() {
+            loaded_short += 1;
+        }
+        survives(&bytes[..n], &format!("prefix {n}"));
+    }
+    assert_eq!(loaded_short, 0, "a truncated file must not load");
+    let mut loaded_flipped = 0;
+    for pos in (0..bytes.len()).step_by(3) {
+        for bit in [0, 3, 7] {
+            let mut b = bytes.clone();
+            b[pos] ^= 1 << bit;
+            let b = sealed_again(&b, pos, &specs);
+            if b != bytes && Bank::load_bytes(&b, Some(&specs)).is_ok() {
+                loaded_flipped += 1;
+            }
+            survives(&b, &format!("byte {pos} bit {bit}"));
+        }
+    }
+    // Most of the file is `f64` payload, where a flipped bit is a slightly
+    // different but consistent state and loads; a flip in the framing --
+    // the magic, a length, a type tag -- is refused. Both must happen for
+    // the sweep to have tested anything.
+    let tried = bytes.len().div_ceil(3) * 3;
+    assert!(
+        loaded_flipped > 0 && loaded_flipped < tried,
+        "{loaded_flipped} of {tried} loaded"
+    );
+    // Still the same bank after all that.
+    assert_eq!(bank.save_bytes().unwrap(), bytes);
+}
+
+/// The same sweep for every model kind, thinned -- every 7th prefix and a
+/// flip every 5th byte -- where it ran on one `ewridge` spec (docs/PLAN.md
+/// task 111): each kind's state has its own framing, lengths and nested
+/// accumulators, and a panic in any of them on a corrupt file is the same
+/// defect. Held to `ModelKind::KINDS`, so a new kind cannot be left out.
 #[test]
 #[ignore = "extended: a grid of corruptions for every kind (22 s); the thinned sweep below stays"]
 fn every_model_kind_refuses_or_loads_a_corrupt_file_never_panics() {

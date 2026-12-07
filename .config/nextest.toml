@@ -102,6 +102,7 @@ not (
     )
   | binary_id(=rheon-polars::summary) & (
         test(=every_model_kind_refuses_or_loads_a_corrupt_file_never_panics)
+      | test(=truncated_and_bit_flipped_files_are_refused_or_loaded_never_panic)
     )
   | binary_id(=rheon-polars::state_cap_contract) & (
         test(=the_bus_stream_at_full_size_runs)
