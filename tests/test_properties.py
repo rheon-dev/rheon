@@ -524,6 +524,18 @@ class TestUniversalProperties:
     """The invariants every regression keeps, each on streams of `sign`: one
     Hypothesis run of `EXAMPLES[sign]` streams a property, model and sign."""
 
+    def test_chunking_never_changes_the_output(self, model, extra, sign):
+        def prop(df, chunk):
+            df = binarize(df, model)
+            spec = build(model, extra)
+            one = unnested(rp.ModelBank([spec]).fit_predict(df))
+            bank = rp.ModelBank([spec])
+            parts = [bank.fit_predict(df.slice(i, chunk)) for i in range(0, df.height, chunk)]
+            many = unnested(pl.concat(parts))
+            assert one.equals(many, null_equal=True)
+
+        _given(sign, prop, df=_streams(model, sign), chunk=CHUNKS)
+
     def test_chunking_never_changes_the_output_when_the_clock_steps_back(self, model, extra, sign):
         """Hard rule 3 with the clock stepping back: under `"reset_state"` each
         step back past the minimum starts its group over, and where the chunks
