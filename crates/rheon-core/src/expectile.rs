@@ -853,6 +853,8 @@ struct Fit {
     b: Vec<f64>,
     trial: Vec<f64>,
     step: Vec<f64>,
+    /// [`Fit::set_penalty`]'s moments, scratch kept between refits.
+    mom: Vec<f64>,
 }
 
 /// Index of `(i, j)`, `j ≤ i`, in a lower triangle packed row by row.
@@ -1001,14 +1003,17 @@ impl Fit {
         if self.ridge <= 0.0 {
             return;
         }
-        let mut mom = Vec::new();
-        let Some(v) = self.moments_into(p, &mut mom) else {
-            return;
-        };
-        let (off, q) = (usize::from(self.icpt), p - usize::from(self.icpt));
-        for (t, &spread) in mom[mom.len() - q..].iter().enumerate() {
-            self.pen[t + off] = self.ridge * v * penalty_scale(spread);
+        // The moments go into the refit's own scratch, kept between refits:
+        // a window refits on every row, and a new vector each time was two
+        // allocations a row (allocations.rs, `expectile_window`).
+        let mut mom = std::mem::take(&mut self.mom);
+        if let Some(v) = self.moments_into(p, &mut mom) {
+            let (off, q) = (usize::from(self.icpt), p - usize::from(self.icpt));
+            for (t, &spread) in mom[mom.len() - q..].iter().enumerate() {
+                self.pen[t + off] = self.ridge * v * penalty_scale(spread);
+            }
         }
+        self.mom = mom;
     }
 
     /// The features' moments over the rows held at their raw weights `v`,
