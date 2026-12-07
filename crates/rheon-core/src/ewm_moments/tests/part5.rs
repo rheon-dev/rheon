@@ -1,9 +1,10 @@
 //! `ewm_moments`' window read through two stacks (PLAN 554, part 5): every
 //! read against a fresh fold of the window's rows, across flips, a window
 //! inside one block and a clock gap that empties several blocks at once;
-//! a state saved anywhere goes on to the bit; and the time a row at windows
-//! of 1,000 and 10,000 rows. The block merge the stacks replaced measured
-//! 12.7 to 214 times slower on the same streams (the module docs).
+//! a state saved anywhere goes on to the bit. The block merge the stacks
+//! replaced measured 12.7 to 214 times slower on the same streams (the module
+//! docs); the time a row at windows of 1,000 and 10,000 rows is read by
+//! `rheon-bench`'s `ewm_window_timing` example.
 
 use super::*;
 use crate::OnlineModel;
@@ -102,41 +103,4 @@ fn the_two_stacks_read_the_windows_rows() {
         assert_eq!(saved.state(), whole.state());
     }
     println!("worst gap to a fresh fold: {worst:.1e}");
-}
-
-/// Nanoseconds a step at windows of 1,000 and 10,000 rows, on rows and on
-/// a clock (no zero-weight rows, no gaps), the minimum of three rounds
-/// after a warm-up of three windows, and the gap to a fresh fold at the
-/// end.
-#[test]
-#[ignore = "extended: a measurement; cargo test --release -p rheon-core window_timing -- --ignored --nocapture prints it"]
-fn window_timing() {
-    for w in [1_000usize, 10_000] {
-        for clocked in [false, true] {
-            let (warm, timed) = (3 * w, 20_000);
-            let rows: Vec<_> = window_rows(554 + w as u64, warm + timed, 1.0)
-                .into_iter()
-                .map(|(x, y, _, d)| (x, y, 1.0, d))
-                .collect();
-            let cfg = match clocked {
-                false => window_cfg(Some(w), None),
-                true => window_cfg(None, Some(w as f64)),
-            };
-            let (mut best, mut g) = (f64::INFINITY, 0.0);
-            for _ in 0..3 {
-                let mut m = EwmMoments::new(cfg.clone()).unwrap();
-                for &(x, y, wt, d) in &rows[..warm] {
-                    m.step(&[x, y], &[], d, wt);
-                }
-                let t0 = std::time::Instant::now();
-                for &(x, y, wt, d) in &rows[warm..] {
-                    std::hint::black_box(m.step(&[x, y], &[], d, wt));
-                }
-                best = best.min(t0.elapsed().as_nanos() as f64 / timed as f64);
-                g = gap_to_fold(&m);
-            }
-            let on = if clocked { "on a clock" } else { "rows" };
-            println!("window {w} {on}: {best:.0} ns a row; gap to a fresh fold {g:.1e}");
-        }
-    }
 }

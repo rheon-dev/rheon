@@ -567,8 +567,9 @@ other kind emits a standard error per term; the nearest patterns agree:
 and the bank emits `se_coef` after `coef` as a block. Part 4's order, so no
 reference, test or fixture moved.
 
-**Measurements kept as tests.** `window_timing` (the extended tier; `cargo test
---release -p rheon-core window_timing -- --ignored --nocapture`) times the
+**Measurements kept as tests.** `window_timing` (moved on 2026-12-07 to
+`cargo run --release -p rheon-bench --example ewm_window_timing`, since a test
+that asserts nothing held a slot in the extended tier) times the
 shipped form at these four windows (on the final code: 4.25, 4.32, 4.22
 and 4.70 µs a row, the last while a debug build ran beside it); `the_two_stacks_read_the_windows_rows`
 holds every read of windows of 1 to 50 rows and clock windows of 0.75 to
