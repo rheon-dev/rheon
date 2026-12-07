@@ -1091,6 +1091,12 @@ class TestMutationTesting:
             if "cargo mutants" in s.get("run", "") and "timeout" in s["run"]
         ]
         assert "--profile mutants " in step["run"], job
+        profile_cfg = tomllib.loads(
+            (pathlib.Path(__file__).resolve().parents[1] / "Cargo.toml").read_text(encoding="utf-8")
+        )["profile"]["mutants"]
+        # No debuginfo: with it rustc for rheon-core's lib test went over the
+        # 12G scope in the unmutated baseline (PLAN 684 M6).
+        assert profile_cfg["debug"] == 0 and profile_cfg["incremental"] is True, job
         assert step["env"]["CARGO_INCREMENTAL"] == "1", job
         assert step["env"]["PROPTEST_CASES"] == "32", job
         profile = step["env"]["NEXTEST_PROFILE"]

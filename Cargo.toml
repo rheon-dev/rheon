@@ -191,6 +191,13 @@ opt-level = 1
 # 205 s for an edit to rheon-core at opt-level 1, measured on the Mac). Each
 # build directory is a job's own, so a stale incremental artifact cannot
 # reach another mutant.
+#
+# `debug = 0` (PLAN 684 M6): rheon-core's lib test peaks at 5 to 6 GB of
+# resident memory in rustc at opt-level 1 whatever the codegen-units (256, 16
+# and 4 measured on CI), and beside rheon-polars' test crates the unmutated
+# baseline went over the 12G scope in 4 of 5 runs without it and in none of
+# 5 with it. A mutant's test reads no debuginfo.
 [profile.mutants]
 inherits = "test-opt"
 incremental = true
+debug = 0
