@@ -386,7 +386,7 @@ budget = 17906026
 
 [instructions.formula_target_held1k]
 what = "Bank::fit_predict of one frame, ewridge with 5 features, its target the mean of y0 over the next 1,250 clock units (about 1,000 rows) and an embargo of the same span: about a thousand rows held behind each"
-budget = 12192205
+budget = 12541418
 
 [instructions.window_ewm_mean_w10k]
 what = "WindowsRun::feed of one frame, ewm_mean over a window of 12,500 clock units (about 10,000 rows), half-life 1000, inside the stream's first window: a mean cutting its oldest row's held interval on every row; held within 2x of window_ewm_sum_w10k"
@@ -3795,3 +3795,11 @@ to = 33.1055
 date = 2026-12-04
 reason = "review 584's bank-wide changes, not the test job's shards: each standard run is a child interpreter of its own, so a shard cannot change what it holds (arm64: 23.6 MiB with the test run alone, 23.1 after 127 other tests in the process, 23.2 to 23.6 as the bare child). CI's Linux reads at Python 3.12: 26.6 to 26.8 at 2.0.0, 28.1 to 29.3 by 3d174eac1, 31.5 and 31.2 after the review's fixes (b47827f98, fa1cf8756, before the shards), 33.1 in release run 47336142302 (bfa5373ab, the lesser of two reads). The same step moved every bank run's Linux peak by 1.7 to 3.2 MiB (ew_cov_wide, ewridge_10_targets, ewridge_window) and this run's on macOS by 0.3, Windows' not at all; on the smallest run that is +7%. M16-6's warm-up (8d9d78d4c) is not it: on one arm64 build, warm_rows=6 (the warm-up before it) and the default read 23.3 to 23.6 MiB alike, since max_run=200 caps the live runs either way. Of the case's 23.3 MiB on arm64, 3.7 is freed pages the allocator keeps for 10 s, which this run does not switch off"
 changelog = "every bank run's peak on Linux rose 1.7 to 3.2 MiB"
+
+[[raised]]
+key = "instructions.formula_target_held1k"
+from = 12192205
+to = 12541418
+date = 2026-12-07
+reason = "the 2026-12-06 wave's row-path correctness fixes, none avoidable without removing its refusal: 657's input-range checks, 626's held-row prior and 638's late-label weight at its age, 629's span check before a row joins a window, and the window core's review fixes. CI's Linux count rose from 12,399,229 at 143eb1f23 (already +1.69% over the budget, inside the 2% tolerance) to 12,541,418 at d995b0819 (+1.15%). On arm64, merge by merge, it rose +0.9% in steps of 0.1% to 0.3% (2c10fbd9c, b953e5dcd, 733685573, f6b6bec10, 1d1ff58d0), and targeted reverts of each suspect hunk (630's outside_support and loaded core, 629's span check, the windows and formula modules at 143eb1f23) recovered nothing measurable alone (.claude/coord/budget-ftheld/)"
+changelog = "A formula target held behind an embargo costs about 1% more per row"

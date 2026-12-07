@@ -1260,6 +1260,20 @@ functions or window operators, outside the `Moves:` grammar.
   of weight 0, by a rounding (the other parts' moments are kept as they
   are, not multiplied by their weight and divided again).
 
+
+### Performance
+
+- **A formula target held behind an embargo costs about 1% more per row**:
+  `Bank::fit_predict` with a target that is a mean over the next ~1,000
+  rows and an embargo of the same span counts 12.54 million instructions
+  on CI's Linux Valgrind, against 12.40 million at 2.1.0 (+1.15%). Measured
+  merge by merge on arm64 (+0.9% over the release), the cost comes in steps
+  of 0.1% to 0.3% from this release's correctness fixes on the row path:
+  the refusal of out-of-range weights and clocks, a late label's weight at
+  its age, the held rows' prior, the span check before a row joins a
+  window, and the window core's review fixes. Reverting each suspect hunk
+  recovered nothing measurable on its own, and none can be removed without
+  removing its refusal or moving an output.
 ### Tests and documents
 
 - **The GARCH-X second opinion no longer holds EGARCH to `α ≥ |γ|`**
