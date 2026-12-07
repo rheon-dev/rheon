@@ -186,7 +186,7 @@ def _proc_status_kb(pid: int, field: str) -> int:
 
 def _own_peak_kb(maxrss_kb: int, parent_kb: int, hwm_kb: int) -> int:
     """A Linux child's own peak resident set in kB: ``ru_maxrss`` (kB on
-    Linux) where it is past the spawning process's resident set
+    Linux) where it is past the spawning process's high-water mark
     ``parent_kb``, which it cannot have inherited; otherwise the child's
     sampled ``VmHWM``, or ``ru_maxrss`` where no sample was taken."""
     if maxrss_kb > parent_kb or hwm_kb == 0:
@@ -286,16 +286,17 @@ def measure(cmd: list[str], env: dict[str, str]) -> dict[str, Any]:
             "cpu_s": c["cpu_s"],
         }
     # Linux's exec keeps the high-water mark of the address space it
-    # replaces, and a child that forks (or vforks) from this process starts in
-    # a copy of this one: so `ru_maxrss` is at least this process's resident
-    # set at the spawn. A pytest worker that has run for an hour holds 2 GB,
-    # and a child holding 0.6 reported 2.36. Where `ru_maxrss` is past this
-    # process's own resident set it is the child's own peak; where it is not,
-    # the child's own `VmHWM`, sampled with `RssAnon`, is read instead.
-    parent_kb = _proc_status_kb(os.getpid(), "VmRSS")
+    # replaces, and a child that vforks from this process replaces this
+    # process's own address space: so `ru_maxrss` is at least this process's
+    # high-water mark (`VmHWM`, not its resident set now). A pytest worker
+    # that has run for an hour peaked past 2 GB, and a child holding 0.6
+    # reported 2.29 to 2.36. Where `ru_maxrss` is past this process's own
+    # high-water mark it is the child's own peak; where it is not, the
+    # child's own `VmHWM`, sampled with `RssAnon`, is read instead.
+    parent_kb = _proc_status_kb(os.getpid(), "VmHWM")
     t0 = time.perf_counter()
     proc = subprocess.Popen(cmd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    parent_kb = max(parent_kb, _proc_status_kb(os.getpid(), "VmRSS"))
+    parent_kb = max(parent_kb, _proc_status_kb(os.getpid(), "VmHWM"))
     anon_kb = hwm_kb = 0
     while True:
         pid, status, usage = os.wait4(proc.pid, os.WNOHANG)
