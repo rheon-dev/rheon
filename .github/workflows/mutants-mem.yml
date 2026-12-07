@@ -1,0 +1,81 @@
+name: Mutants memory measurement
+
+# Throwaway (PLAN 684 M6): measures the mutants run's rustc peak memory and
+# per-mutant build and test time for each candidate configuration, inside the
+# same 12G scope as mutants.yml. Removed once the numbers are in mutants.yml.
+on:
+  push:
+    branches: [mut-mem]
+    paths: [.github/workflows/mutants-mem.yml, scripts/rustc_peak_wrapper.sh]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  MUTANTS_MEMORY_MAX: 12G
+
+jobs:
+  measure:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 200
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: o1-cgu256-j2, opt: "1", cgu: "256", jobs: "", mj: "2"}
+          - {name: o1-cgu16-j2, opt: "1", cgu: "16", jobs: "", mj: "2"}
+          - {name: o1-cgu4-j2, opt: "1", cgu: "4", jobs: "", mj: "2"}
+          - {name: o1-cgu16-bj2-j2, opt: "1", cgu: "16", jobs: "2", mj: "2"}
+          - {name: o1-cgu16-bj2-j4, opt: "1", cgu: "16", jobs: "2", mj: "4"}
+          - {name: o0-cgu256-j2, opt: "0", cgu: "256", jobs: "", mj: "2"}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/linux-build-prep
+      - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: mutants-changed
+          cache-on-failure: true
+      - run: cargo install --locked cargo-mutants --version 27.1.0
+      - run: cargo install --locked cargo-nextest --version 0.9.148
+      - name: measure
+        env:
+          NEXTEST_PROFILE: mutants
+          PROPTEST_CASES: "32"
+          CARGO_INCREMENTAL: "1"
+          CARGO_PROFILE_MUTANTS_OPT_LEVEL: ${{ matrix.opt }}
+          CARGO_PROFILE_MUTANTS_CODEGEN_UNITS: ${{ matrix.cgu }}
+        run: |
+          set +e
+          if [ -n "${{ matrix.jobs }}" ]; then export CARGO_BUILD_JOBS=${{ matrix.jobs }}; fi
+          export RUSTC_PEAK_LOG="$RUNNER_TEMP/rustc-peaks.txt"
+          export RUSTC_WRAPPER="$PWD/scripts/rustc_peak_wrapper.sh"
+          export TMPDIR="$RUNNER_TEMP/mutants-tmp"; mkdir -p "$TMPDIR"
+          nproc; free -m
+          args=(--package rheon-core --package rheon-polars --file 'crates/rheon-core/src/**' --file 'crates/rheon-polars/src/**' --shard 1/1000 --sharding round-robin)
+          cargo mutants --list "${args[@]}" | wc -l
+          ( while :; do free -m | awk '/^Mem:/ {print $3}'; sleep 2; done > "$RUNNER_TEMP/used.txt" ) &
+          sampler=$!
+          start=$(date +%s)
+          bash scripts/memory_scope.sh "$MUTANTS_MEMORY_MAX" -- \
+            timeout --signal=INT --kill-after=2m 170m cargo mutants "${args[@]}" \
+            --profile mutants --test-tool nextest --cargo-test-arg=--tests --cargo-test-arg=--run-ignored=all \
+            --timeout-multiplier 10 -j ${{ matrix.mj }} --minimum-test-timeout 30 --output mutants-out
+          echo "cargo mutants exit $? after $(( $(date +%s) - start )) s"
+          kill $sampler
+          echo "== system used peak (MiB, whole runner)"; sort -n "$RUNNER_TEMP/used.txt" | tail -1
+          echo "== largest rustc peaks (KiB, crate)"; sort -rn "$RUNNER_TEMP/rustc-peaks.txt" | head -12
+          echo "== OOM kills in the kernel log"; (sudo dmesg 2>/dev/null | grep -ci 'out of memory\|oom-kill') 
+          echo "== phase times"; python3 scripts/mutants_phase_times.py mutants-out/mutants.out/outcomes.json
+          grep -h 'SIGKILL\|signal: 9' -r mutants-out/mutants.out/log 2>/dev/null | head -3
+          exit 0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: measure-${{ matrix.name }}
+          path: mutants-out/mutants.out
+          if-no-files-found: ignore
