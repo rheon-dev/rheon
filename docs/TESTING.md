@@ -807,11 +807,7 @@ rheon-polars', and 1,263 s of wall time at four threads for every Rust test
 (`scripts/gate.sh --extended`'s Rust part). The gate's tests now build with
 the `test-opt` profile ([Mutation runs test a
 selection](#mutation-runs-test-a-selection)): rheon-core's essentials sum to
-206 s at opt-level 1, measured. On the merged tree, at load 5 to 8, the whole Rust selection under the
-`mutants` profile (6,095 tests run, 66 left out, the ignored ones and the glm
-tests included) took 64 s of test time at six threads on `test-opt`, and 10 min 15 s
-with the build from the slot's cache; the slowest test was
-`model_contract::dist_fit_recovers_from_bounded_extremes` at 53 s.
+206 s at opt-level 1, measured. On the merged tree, at load 5 to 8, the whole Rust selection under the `mutants` profile took 64 s of test time at six threads on `test-opt`: 6,095 tests ran and 66 were left out, the ignored ones and the glm tests included. With the build from the slot's cache it took 10 min 15 s. The slowest test was `model_contract::dist_fit_recovers_from_bounded_extremes`, at 53 s.
 
 **The test gate starts as many processes as the machine has cores free,
 from 2 to 8.** It reads that as the core count less the last minute's load
