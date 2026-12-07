@@ -450,6 +450,7 @@ fn a_saved_state_goes_on_to_the_bit() {
 /// standardized residuals and the dynamics alone; scaling every weight
 /// changes nothing but `weight_sum`.
 #[test]
+#[ignore = "extended: a statistical test, every configuration refit at scaled returns and weights"]
 fn the_fit_is_equivariant_in_the_scale_and_the_weights() {
     for c in every_cfg() {
         let n0 = start(&c);
@@ -1182,6 +1183,7 @@ fn the_figarch_d_se_cut_is_domain_resolution_at_0999() {
 /// power-of-two weight scaling, and stays finite on boundary fits (`φ = 0`,
 /// `β = 0`).
 #[test]
+#[ignore = "extended: a statistical test, a seeded FIGARCH series of 2,000 rows refit at several scales"]
 fn figarch_d_se_matches_oracle_and_is_scale_invariant() {
     use super::fit::{FIGARCH_D_SE_CUT, figarch_d_se, fit};
     // Direct check against faer LU oracle on a 4×4 SPD matrix

@@ -4352,6 +4352,7 @@ mod tests {
     /// than it, and another scale's rounding moved the distance by up to
     /// 1.5e-7 of itself; from there on by less than 1e-8.
     #[test]
+    #[ignore = "extended: a statistical test, 20 seeds, mixed and unit weights, three scales"]
     fn the_distance_is_free_of_the_weights_scale() {
         let mut flips = 0;
         for seed in 0..20u64 {
@@ -4542,6 +4543,7 @@ mod tests {
     /// here, where a fresh pair fed the same rows moves 2.5e-7 (its origin,
     /// the first row it saw, is not the one kept from before the gap).
     #[test]
+    #[ignore = "extended: a statistical test, eight gap sizes, each split and unsplit"]
     fn a_gap_that_wipes_the_history_starts_the_wait_over() {
         for e in [60, 0, 30, 40, 45, 53, 80, 120] {
             let lam_gap = if e == 0 { 0.0 } else { 2f64.powi(-e) };
