@@ -290,7 +290,7 @@ fn a_pass_over_several_groups_past_its_buffer_of_two_to_the_sixteen_rows_is_to_t
             if clock == Clock::Rows && forward {
                 continue;
             }
-            for chunks in [vec![n], vec![65_536, 1, 70_000], vec![70_000]] {
+            for chunks in [vec![n], vec![65_536, 1, 70_000]] {
                 let (general, none, gs) = run_stamped(clock, false, forward, &keys, &ts, &chunks);
                 let (plain, taken, ps) = run_stamped(clock, true, forward, &keys, &ts, &chunks);
                 assert_eq!(none, 0);

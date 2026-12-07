@@ -1655,6 +1655,13 @@ fn every_kinds_zero_weight_row_is_scored_as_predict_scores_it() {
     let mut failures = Vec::new();
     for (name, model, rest, clocks) in SPECS {
         for clock in *clocks {
+            // A kind on both the number clock and the temporal one writes the
+            // same outputs to the bit on each (the test beside, `a_number_
+            // clock_and_a_temporal_one_agree_on_every_kind`), so the temporal
+            // clock is left to the kinds that have no number clock.
+            if *clock == Clock::Temporal && clocks.contains(&Clock::Number) {
+                continue;
+            }
             let spec = spec_of(&spec_text(name, model, rest, *clock));
             // A delay releases held rows on the stream's own rows, which
             // `predict` never does; the existing test holds that case.
