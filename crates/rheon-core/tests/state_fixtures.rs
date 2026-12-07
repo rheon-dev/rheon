@@ -1,9 +1,11 @@
 //! Frozen state fixtures: one state of every [`ModelState`] variant, saved
 //! mid-stream with what it keeps, embedded as bytes beside the rows that
 //! follow it and the numbers they reported (docs/PLAN.md task 198; review
-//! round 4, D1 and CF1). Each is held three ways:
+//! round 4, D1 and CF1). Each is held three ways, the first two by one test
+//! (`every_fixture_goes_on_to_the_bit`):
 //!
-//! 1. **it loads**: the bytes decode and the model's `restore` takes them;
+//! 1. **it loads**: the bytes decode, name the schema and variant the fixture
+//!    says, and the model's `restore` takes them;
 //! 2. **it goes on to the bit**: the rows after the save report what they
 //!    reported when the fixture was written -- to the bit on the platform
 //!    that wrote it, and elsewhere to the golden files' tolerance, since a
@@ -1212,12 +1214,14 @@ fn same_out_by(what: &str, got: &Out, want: &Out, tol: impl Fn(usize) -> f64) {
 }
 
 #[test]
-fn every_fixture_loads() {
+fn every_fixture_goes_on_to_the_bit() {
     if regenerating() {
         return;
     }
     for f in frozen::ALL {
         let case = case_of(f);
+        // The file is the schema and the model's variant it names, and
+        // `load` (decode, then `restore`) takes it.
         let s: State = rmp_serde::from_slice(&f.bytes())
             .unwrap_or_else(|e| panic!("{}: the bytes do not decode: {e}", f.name));
         assert_eq!(s.schema_version, f.schema, "{}", f.name);
@@ -1228,19 +1232,6 @@ fn every_fixture_loads() {
             f.name,
             variant.split('(').next().unwrap()
         );
-        if let Err(e) = (case.restore)(&s) {
-            panic!("{}: the state does not load: {e}", f.name);
-        }
-    }
-}
-
-#[test]
-fn every_fixture_goes_on_to_the_bit() {
-    if regenerating() {
-        return;
-    }
-    for f in frozen::ALL {
-        let case = case_of(f);
         let mut m = load(&case, &f.bytes()).unwrap_or_else(|e| panic!("{}: {e}", f.name));
         let tol = if f.writer == writer() { 0.0 } else { TOL };
         for (i, (row, want)) in f.rows().iter().zip(f.outs()).enumerate() {
