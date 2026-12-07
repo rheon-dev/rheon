@@ -15,3 +15,133 @@ priority = 100
 [[profile.default.overrides]]
 filter = "binary(chunk_plan) | binary(summary) | binary(cadence_exact)"
 priority = 50
+
+# The mutation tests (.github/workflows/mutants.yml selects this profile with
+# NEXTEST_PROFILE=mutants). A mutant is caught by the first test that fails,
+# and a surviving one runs every test, so what a run costs is what its slowest
+# tests cost: on 2026-12-07, in CI's baseline of rheon-core and rheon-polars,
+# the 20 slowest of 6,034 tests took 59% of the per-test time and the 50
+# slowest 74%.
+#
+# The filter below leaves out the tests that no mutant needs, in two groups.
+# Every one of them still runs in the gate, in CI and in the full pass of
+# `mutants.yml` (its monthly and dispatched run, which selects
+# `mutants-full`, below).
+#
+# 1. Grids and studies whose code a faster test runs. Instrumented with
+#    cargo-llvm-cov, each of these reaches no code region that the other tests
+#    of its package do not (a mutant on a line no other test executes cannot be
+#    caught by the others, and there is no such line among them), and of the
+#    1,257 mutants of seven CI runs that were caught, none was caught by these
+#    tests alone. Five of them are left out only with their one region moved
+#    into a test that stays: `window_plain`'s two every-case tests, the dense
+#    corruption sweep in `summary`, `window_keys` at 2,000 keys and
+#    `boundary`'s gamma test.
+# 2. The statistical tests (simulated streams, many seeds), which are not run
+#    on fewer seeds or draws than they were written with: they leave the
+#    essentials as well, and run in the extended tier alone.
+#
+# Where a test's name is one that this list holds, `tests/test_tiers.py`
+# finds its `fn`: a renamed test that stayed in the list would otherwise be
+# selected back in, silently, or the filter go stale.
+#
+# fail-fast ends a mutant's run at its first failing test, killing the tests
+# then running: the mutant is caught, and a test left to finish was only
+# delay (nextest's default waits for them).
+[profile.mutants]
+default-filter = '''
+not (
+    binary_id(=rheon-core) & (
+        test(=hmm::tests_factor::the_factor_holds_the_exact_recursion_over_the_grid)
+      | test(=hmm::tests_stabilized::the_factor_form_holds_the_exact_recursion_over_the_grid)
+      | test(=hmm::tests_stabilized::a_state_before_schema_70_loads_under_the_prior_over_the_grid)
+      | test(=hmm::tests_shape::the_factor_form_holds_the_exact_recursion_under_a_shape_over_the_grid)
+      | test(=hmm::tests_584::correlated_regimes_in_the_factor_form_and_a_returning_one)
+      | test(=kalman::tests::cov_forms::under_drift_a_huge_prior_costs_the_covariance_form_digits_and_not_the_factor)
+      | test(=bocpd::tests_523::a_default_quiet_stream_completes_under_the_cap)
+      | test(=spectral::tests::a_window_holds_its_digits_over_ten_million_rows)
+      | test(=power_variation::tests::bipowers_statistic_from_the_normalized_terms_is_standard_normal_finely)
+      | test(=realized::tests::bns_is_standard_normal_under_a_decay_and_weights_finely)
+      | test(=glm::prox_tests::without_a_refit_the_tweedie_power_link_does_not_run_away_over_100_seeds)
+      | test(=glm::guard_tests::the_guard_ends_the_log_links_runaways_over_100_seeds)
+      | test(=gramfit::trisolve_tests::the_solve_is_the_lu_solve_within_its_forward_error_up_to_1500)
+      | test(=garch::review_584_tests::m3_14_the_largest_forms_exact_projection_is_the_minimizer)
+      | test(=solve::pool_tests::principal_components_are_the_same_in_every_pool)
+      | test(=solve::pool_tests::a_solve_is_the_same_in_every_pool)
+      | test(=ewridge::tests::a_wide_fit_is_the_same_in_every_pool)
+      | test(=breaks::tests::a_distance_past_256_coefficients_is_the_difference_forms_within_a_bound)
+      | test(=pieces::oracle_tests::the_shipped_cuts_edges_are_the_oracles_within_its_bound)
+      | test(=sgd::gap_tests::each_learner_after_a_long_gap_tracks_its_twin_with_no_gap)
+      | test(=sgd::weight_unit_tests::a_long_gap_during_the_warm_up_tracks_its_twin)
+      | test(=dependence::tests::relearn_against_every_row)
+      | test(=dist_fit::tests::one_far_value_holds_the_nig_until_its_pull_is_within_the_noise)
+      | test(=ewcov::block_tests::a_wide_block_matches_too)
+      | test(=solve::condition::ridge_tests::a_thousand_features_settle_by_the_ridge_and_spread_ones_do_not)
+      | test(=boundary::tests::a_larger_gamma_is_a_larger_supremum)
+      | test(=boundary::tests::the_solve_is_within_the_papers_tolerance_down_to_the_floor)
+      | test(=root::tests::the_stated_bound_holds_on_half_a_million_random_brackets)
+      | test(=corrchange::tests::sequential_predict_is_the_step_and_a_break_restarts_the_cycle)
+      | test(=tdigest_model::tests::the_far_levels_at_a_compression_that_resolves_them)
+      | test(=marginal::tests::a_sharded_step_is_the_unsplit_step_to_the_bit)
+    )
+  | binary_id(=rheon-core::model_contract) & (
+        test(=robust_recovers_from_bounded_extremes)
+      | test(=bocpd_recovers_from_bounded_extremes)
+    )
+  | binary_id(=rheon-core::held_values) & (
+        test(=a_row_of_no_weight_moves_no_mean)
+    )
+  | binary_id(=rheon-polars::window_plain) & (
+        test(=the_plain_loop_gives_push_every_bit_and_every_state_byte_in_every_case)
+      | test(=the_plain_loop_gives_push_every_bit_and_every_state_byte_in_every_case_a_few_rows_at_a_time)
+    )
+  | binary_id(=rheon-polars::window_keys) & (
+        test(=every_dtype_of_key_gives_the_windows_one_answer_across_the_grid)
+      | test(=every_dtype_of_key_gives_the_windows_one_answer_at_two_thousand_keys)
+      | test(=every_dtype_of_key_gives_the_windows_one_answer_where_every_row_restarts_its_group)
+    )
+  | binary_id(=rheon-polars::summary) & (
+        test(=every_model_kind_refuses_or_loads_a_corrupt_file_never_panics)
+    )
+  | binary_id(=rheon-polars::state_cap_contract) & (
+        test(=the_bus_stream_at_full_size_runs)
+    )
+  | binary_id(=rheon-polars::window_edge) & (
+        test(=chunking_moves_no_edge_across_every_clock_event)
+    )
+  | binary_id(=rheon-polars::cadence_exact) & (
+        test(=a_solve_due_on_a_row_of_weight_zero_waits_for_the_next_row_with_weight)
+      | test(=the_events_do_not_depend_on_the_chunking)
+    )
+  | binary_id(=rheon-polars::bank) & (
+        test(=runs_through_a_wide_model_are_invisible)
+    )
+  | binary_id(=rheon-core) & (
+        test(=power_variation::tests::bipowers_statistic_from_the_normalized_terms_is_standard_normal)
+      | test(=realized::tests::bns_is_standard_normal_under_a_decay_and_weights)
+      | test(=glm::collapse_tests::one_far_target_does_not_own_the_fit_after_the_refit)
+      | test(=glm::tests_584::m8_3_a_rare_event_stream_is_fitted_to_its_own_rate)
+      | test(=garch::review_tests::garch_9_a_power_of_two_on_every_weight_moves_no_report)
+      | test(=garch::review_tests::garch_2_a_t_fit_at_its_shape_bound_starts_at_its_first_try)
+      | test(=garch::tests::figarch_d_se_matches_oracle_and_is_scale_invariant)
+      | test(=garch::tests::the_fit_is_equivariant_in_the_scale_and_the_weights)
+      | test(=ewridge::unread_tests::a_passed_solve_moves_no_served_bit)
+      | test(=robust::quantile_refit_tests::the_refit_converges_on_hard_short_streams)
+      | test(=held_median::tests::a_rebuilt_buffer_reads_the_live_one_and_the_backward_weights_agree)
+      | test(=held_median::tests::the_trees_read_is_the_definitions_on_every_row)
+      | test(=cluster::gmm::tests::ten_features_and_three_components_start_under_the_default_cap)
+      | test(=streampca::tests::a_tie_is_withheld_by_every_method)
+      | test(=streampca::tests::the_gate_holds_its_size_on_heavy_tailed_rows)
+      | test(=special::tests::cm_eb_covers_where_u_is_past_a_thousandth)
+      | test(=sarima::est_tests::a_cancelling_pair_is_not_identified)
+      | test(=breaks::tests::a_gap_that_wipes_the_history_starts_the_wait_over)
+      | test(=breaks::tests::the_distance_is_free_of_the_weights_scale)
+      | test(=corrchange::tests::the_merged_statistic_is_the_exact_one_within_its_bound)
+    )
+)
+'''
+fail-fast = { max-fail = 1, terminate = "immediate" }
+
+# Every test, with the same fail-fast: the full pass of `mutants.yml`.
+[profile.mutants-full]
+fail-fast = { max-fail = 1, terminate = "immediate" }

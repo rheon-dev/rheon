@@ -312,15 +312,23 @@ def test_every_workflow_runs_the_full_tier_and_none_the_essentials():
     tier_settings = ("HYPOTHESIS_PROFILE", "PROPTEST_CASES")
     for workflow in workflows:
         wf = yaml.safe_load(workflow.read_text(encoding="utf-8"))
+        # The mutation runs set `PROPTEST_CASES=32` (2026-12-07): they run no
+        # tier, and a mutant needs one failing case of a property, not the
+        # input space. Every other setting stays out of every workflow.
+        settings_here = (
+            tuple(n for n in tier_settings if n != "PROPTEST_CASES")
+            if workflow.name == "mutants.yml"
+            else tier_settings
+        )
         envs = [wf.get("env") or {}]
         for job in wf["jobs"].values():
             envs.append(job.get("env") or {})
             envs.extend(step.get("env") or {} for step in job.get("steps", []))
         for env in envs:
-            assert not set(tier_settings) & set(env), (workflow.name, env)
+            assert not set(settings_here) & set(env), (workflow.name, env)
         for job, step in _steps(workflow.name):
             run = str(step.get("run", ""))
-            assert not any(f"{name}=" in run for name in tier_settings), (workflow.name, job)
+            assert not any(f"{name}=" in run for name in settings_here), (workflow.name, job)
             if re.search(r"\bcargo test\b", run):
                 assert "-- --include-ignored" in run, (workflow.name, job, run)
             if "pytest" in run:
@@ -351,6 +359,111 @@ def test_mutation_testing_runs_the_extended_rust_tests_too():
     assert listing == {"changed-list"}, listing
     script = (REPO / "scripts" / "mutants.sh").read_text(encoding="utf-8")
     assert 'cargo mutants "${args[@]}" -- -- --include-ignored' in script
+
+
+# --- the mutants profile's selection ------------------------------------------
+
+NEXTEST = REPO / ".config" / "nextest.toml"
+#: `binary_id(=X)` opens a group; each `test(=Y)` that follows belongs to it.
+FILTER_TOKEN = re.compile(r"binary_id\(=([^)\s]+)\)|test\(=([^)\s]+)\)")
+
+
+def _mutants_leave_out() -> list[tuple[str, str]]:
+    """`(binary id, test name)` for every test the `mutants` profile's
+    default filter leaves out, in the file's order."""
+    profile = tomllib.loads(NEXTEST.read_text(encoding="utf-8"))["profile"]["mutants"]
+    named, binary = [], None
+    for m in FILTER_TOKEN.finditer(profile["default-filter"]):
+        if m.group(1):
+            binary = m.group(1)
+        else:
+            assert binary, f"a test before any binary_id: {m.group(2)}"
+            named.append((binary, m.group(2)))
+    return named
+
+
+def _binary_sources(binary_id: str) -> tuple[list[Path], Path]:
+    """The source files a nextest binary's tests are written in, and its
+    crate's `src`: a crate's own id is its unit tests (`src`), and
+    `crate::name` an integration test (`tests/name.rs`, or `tests/name/`)."""
+    crate, _, target = binary_id.partition("::")
+    root = REPO / "crates" / crate
+    if not target:
+        return sorted((root / "src").rglob("*.rs")), root / "src"
+    files = [root / "tests" / f"{target}.rs", *sorted((root / "tests" / target).rglob("*.rs"))]
+    return [f for f in files if f.exists()], root / "tests"
+
+
+def _test_exists(binary_id: str, name: str) -> str | None:
+    """None if the binary's sources hold `fn <leaf>` and each module of the
+    path is a module (`mod x`, or a file or directory of that name) there,
+    else why not. It reads the sources, so no build stands between this test
+    and the gate; the names themselves were checked against `cargo nextest
+    list` when the filter was written."""
+    *modules, leaf = name.split("::")
+    files, base = _binary_sources(binary_id)
+    if not files:
+        return f"no sources for {binary_id}"
+    texts = {f: f.read_text(encoding="utf-8") for f in files}
+    holders = [f for f, t in texts.items() if re.search(rf"\bfn {re.escape(leaf)}\s*[(<]", t)]
+    if not holders:
+        return f"no fn {leaf} in {binary_id}"
+    paths = {part for f in files for part in f.relative_to(base).with_suffix("").parts}
+    alltext = "\n".join(texts.values())
+    for module in modules:
+        stems = {p.removesuffix("_tests") for p in paths} | paths
+        if module not in stems and not re.search(rf"\bmod {re.escape(module)}\b", alltext):
+            return f"no module {module} in {binary_id}"
+    return None
+
+
+def test_every_test_the_mutants_profile_leaves_out_exists():
+    """The profile names its tests, so a renamed test that stayed in the
+    list would be selected back in, silently (slower, never wrong), and a
+    misspelt one would select nothing. Every name is a `fn` of its binary."""
+    named = _mutants_leave_out()
+    assert len(named) > 40, f"the filter names {len(named)} tests: it did not parse"
+    assert len(set(named)) == len(named), "a test named twice"
+    bad = {f"{b} {n}": why for b, n in named if (why := _test_exists(b, n))}
+    assert not bad, "\n".join(f"{k}: {v}" for k, v in bad.items())
+
+
+def test_the_meta_test_fails_on_a_misspelt_name():
+    assert (
+        _test_exists(
+            "rheon-core", "hmm::tests_factor::the_factor_holds_the_exact_recursion_over_the_grid"
+        )
+        is None
+    )
+    assert "no fn" in _test_exists(
+        "rheon-core", "hmm::tests_factor::the_factor_holds_the_exact_recursion_over_the_grids"
+    )
+    assert "no module" in _test_exists(
+        "rheon-core", "hmn::tests_factor::the_factor_holds_the_exact_recursion_over_the_grid"
+    )
+    assert "no sources" in _test_exists("rheon-core::no_such_binary", "x")
+    assert (
+        _test_exists(
+            "rheon-polars::window_plain",
+            "the_plain_loop_gives_push_every_bit_and_every_state_byte_in_every_case",
+        )
+        is None
+    )
+
+
+def test_the_mutants_profile_leaves_out_no_test_a_hard_rule_names():
+    """A hard rule's holder is a test the essentials run; a mutation run
+    that left it out would let a mutant against that rule pass."""
+    held = {spec.split("::")[-1] for tests in _hard_rule_table().values() for spec in tests}
+    left_out = {name.split("::")[-1] for _, name in _mutants_leave_out()}
+    assert not held & left_out, sorted(held & left_out)
+
+
+def test_the_mutants_profiles_end_a_run_at_its_first_failure():
+    profiles = tomllib.loads(NEXTEST.read_text(encoding="utf-8"))["profile"]
+    for name in ("mutants", "mutants-full"):
+        assert profiles[name]["fail-fast"] == {"max-fail": 1, "terminate": "immediate"}, name
+    assert "default-filter" not in profiles["mutants-full"], "mutants-full runs every test"
 
 
 # --- the shards: on CI, every test in exactly one shard ----------------------
