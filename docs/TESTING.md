@@ -544,7 +544,7 @@ never rides on the essentials, whatever they said.
 | before every push, always | `./scripts/gate.sh --extended` | every test but the soak tests and the oracle grids |
 | every push to `main` and every pull request | `ci.yml` on Linux and Windows | every test but the soak tests and the oracle grids, and the essentials nowhere |
 | weekly and on dispatch | `ci.yml` on Linux, macOS and Windows | the same suite; macOS is not in a push's run, since its runners are scarce and bill at ten times Linux's rate, and the whole suite has passed on macOS arm64 locally before the push |
-| every push to `main` and every pull request | `mutants.yml`, its pass over the changed lines | the mutants selection ([below](#mutation-runs-test-a-selection)): every Rust test, the ignored ones included, but those 65 the `mutants` profile names, against each mutant of the changed lines |
+| every push to `main` and every pull request | `mutants.yml`, its pass over the changed lines | the mutants selection ([below](#mutation-runs-test-a-selection)): every Rust test, the ignored ones included, but those 66 the `mutants` profile names, against each mutant of the changed lines |
 | every push to `main` and every pull request | `budgets.yml`, on Linux | the instruction counts, against `budgets.toml` ([Budgets that only tighten](#budgets-that-only-tighten)) |
 | every push to `main`, weekly, and on dispatch | `oracles.yml`, sharded across parallel jobs on Linux | the oracle grids (`-m oracle_grid`), each case held to the oracle ledger ([The oracle ledger](#the-oracle-ledger)) |
 | before a release | `release.yml`, which runs `ci.yml`, `budgets.yml` and `oracles.yml` | as those three, and the oracle ledger's sign-off on its drift since the last release |
@@ -662,6 +662,10 @@ nextest profile `mutants` in `.config/nextest.toml` leaves out two groups:
   A mutant that shifts a number inside a small test's tolerance, but past a
   grid's, could still survive the selection; the full set finds it.
 - The 20 statistical tests above, which are in the extended tier whole.
+- The one-spec corruption sweep `truncated_and_bit_flipped_files_are_refused_or_loaded_never_panic`
+  (every prefix and a third of the bytes of one file), which alone reaches
+  six regions (two lines of a visitor's message, a length tag's `None` arm)
+  and is no mutation site.
 
 The selection also ends a mutant's run at its first failing test and kills
 the tests then running (nextest's `max-fail = 1`, `terminate =
@@ -803,7 +807,11 @@ rheon-polars', and 1,263 s of wall time at four threads for every Rust test
 (`scripts/gate.sh --extended`'s Rust part). The gate's tests now build with
 the `test-opt` profile ([Mutation runs test a
 selection](#mutation-runs-test-a-selection)): rheon-core's essentials sum to
-206 s at opt-level 1, measured.
+206 s at opt-level 1, measured. On the merged tree, at load 5 to 8, the whole Rust selection under the
+`mutants` profile (6,095 tests run, 66 left out, the ignored ones and the glm
+tests included) took 64 s of test time at six threads on `test-opt`, and 10 min 15 s
+with the build from the slot's cache; the slowest test was
+`model_contract::dist_fit_recovers_from_bounded_extremes` at 53 s.
 
 **The test gate starts as many processes as the machine has cores free,
 from 2 to 8.** It reads that as the core count less the last minute's load
