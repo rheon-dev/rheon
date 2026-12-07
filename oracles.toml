@@ -5390,26 +5390,26 @@ n = 50
 
 [case."second_opinion_grids.ewridge_robust_se.hac_ratio_largest"]
 ideal = 1.0
-worst = 1.0586778
+worst = 1.053917
 p95 = 1.0370857
 n = 50
 
 [case."second_opinion_grids.ewridge_robust_se.hac_ratio_smallest"]
 ideal = 1.0
-worst = 1.0228009
+worst = 0.9791507
 p95 = 1.0167413
 n = 50
 
 [case."second_opinion_grids.ewridge_robust_se.hc0_ratio_largest"]
 ideal = 1.0
-worst = 1.0341426
-p95 = 1.0282135
+worst = 1.0295376
+p95 = 1.0271849
 n = 50
 
 [case."second_opinion_grids.ewridge_robust_se.hc0_ratio_smallest"]
 ideal = 1.0
-worst = 1.0233374
-p95 = 1.0196523
+worst = 1.0198361
+p95 = 0.9840478
 n = 50
 
 [case."second_opinion_grids.kalman_share_p_se.y0_median_ratio"]
@@ -8674,7 +8674,7 @@ dataset = ""
 [case."robust_se_types.robust_se_members_oracle.hc0_rel_gap"]
 ideal = 0.0
 n = 50
-worst = 0.029427
+worst = 0.0261963
 p95 = 0.021169
 
 [case."robust_se_types.robust_se_members_oracle.hc2_rel_gap"]
