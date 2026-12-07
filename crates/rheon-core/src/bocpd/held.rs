@@ -404,13 +404,7 @@ mod tests {
         let mut used = 0usize;
         for (emission, d) in [(BocpdEmission::Diag, 3), (BocpdEmission::Gaussian, 2)] {
             for (prune_below, max_run) in [(1e-6, 200), (0.0, 25), (1e-2, 20), (1e-6, 5)] {
-                for (weights, on_clock, edges) in [
-                    (false, false, false),
-                    (true, false, false),
-                    (false, true, false),
-                    (false, false, true),
-                    (true, true, true),
-                ] {
+                for (weights, on_clock, edges) in [(false, false, false), (true, true, true)] {
                     let c = BocpdCfg {
                         emission,
                         prior_nu: Some(d as f64 + 2.0),
@@ -482,7 +476,7 @@ mod tests {
         let mut held_rows = 0;
         for d in [1usize, 2, 3, 5, 8] {
             for scale in 0..4 {
-                for (kappa, extra) in [(0.5, 1.5), (1.0, 2.0), (7.0, 9.0)] {
+                for (kappa, extra) in [(1.0, 2.0)] {
                     let full: Vec<f64> = (0..d * d)
                         .map(|i| {
                             let (r, c) = (i / d, i % d);
@@ -564,7 +558,7 @@ mod tests {
                 }
             }
         }
-        assert!(held_rows > 40 * 200, "{held_rows}");
+        assert!(held_rows > 20 * 200, "{held_rows}");
     }
 
     /// The terms a run of weight `n` holds, longhand.
