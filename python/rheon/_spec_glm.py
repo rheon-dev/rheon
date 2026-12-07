@@ -270,8 +270,15 @@ def glm(
 
     .. code-block:: text
 
-        β = β + ((u - η)/q) P x̃
-        G = λ G + w min(W(η), W(u)) x̃x̃'      W(u) alone where η ≤ 0
+        β₁ = β + ((u - η)/q) P x̃
+        γ  = (β' (λ G) β / β₁' (λ G) β₁)^(p / (2 (p - 1)))   where w/(w + n) ≤ 1/16, else 1
+        G  = γ (λ G) + w min(W(η), W(u)) x̃x̃'                 W(u) alone where η ≤ 0
+
+    Rescaling ``λ G`` by ``γ`` on pooled steps (where the fit knows the
+    row's mean, ``w/(w + n) ≤ 1/16``) re-reads the past rows' curvature
+    ``W(η) ∝ η^(-p/(p - 1))`` at the new fit ``β₁`` -- preserving the
+    Gamma identity ``β' G(β) β = Σ v_i`` -- so a level shift or a diluting
+    early outlier after the refit does not lag behind the batch fit.
 
     The root lies between ``η`` and the link at ``y``, so the step never
     passes the target, and it is above 0 from any ``η``: a target far from

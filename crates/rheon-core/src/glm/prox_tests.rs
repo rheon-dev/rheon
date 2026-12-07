@@ -313,10 +313,31 @@ fn the_exact_step_is_the_minimum_of_the_rows_penalized_deviance() {
             // 1))` three times over at `p = 3`.
             let cancel: f64 =
                 b1.iter().zip(&xt).map(|(b, t)| (b * t).abs()).sum::<f64>() / eta1.abs();
-            let tol = 1e-12 + 8.0 * f64::EPSILON * cancel;
+            // `q₀ = β₀' G₀ β₀` and `q₁ = β₁' G₀ β₁` can also cancel when
+            // `β` has large opposing entries; scale the Gram tolerance by
+            // `quad_packed`'s condition too.
+            let tol = 1e-11 + 8.0 * f64::EPSILON * cancel;
+            // When the pooled pull was active (`rho > 0`), the stored Gram is
+            // rescaled by `(β₀' G₀ β₀ / β₁' G₀ β₁)^(p / (2 (p - 1)))` before
+            // adding the row's own curvature.
+            let gamma = if rho > 0.0 && eta1 != eta0 {
+                let g0_full = full(&g0, 3, &[0.0, 0.0, 0.0]);
+                let quad = |v: &[f64]| -> f64 {
+                    let mut acc = 0.0;
+                    for r in 0..3 {
+                        for c2 in 0..3 {
+                            acc += v[r] * g0_full[r * 3 + c2] * v[c2];
+                        }
+                    }
+                    acc
+                };
+                (quad(&b0) / quad(b1)).powf(0.5 * (p1 + 1.0) / p1)
+            } else {
+                1.0
+            };
             for i2 in 0..3 {
                 for m2 in 0..=i2 {
-                    let want = g0[at(i2, m2)] + w * wmin * xt[i2] * xt[m2];
+                    let want = gamma * g0[at(i2, m2)] + w * wmin * xt[i2] * xt[m2];
                     let got = m.gram[0][at(i2, m2)];
                     assert!(
                         (got - want).abs() <= tol * want.abs().max(g0[at(i2, m2)].abs()),

@@ -188,6 +188,28 @@ oracle numbers, measured cost, fixtures and schema steps, what is left, and ques
     - `pca_svd_k3_r1`: `0.994x / 0.987x` (level), `pca_svd_k10_r2`: `1.020x / 1.018x` (`872 -> 889 ns` / `868 -> 883 ns`, level), `pca_svd_k20_r2`: **`0.917x / 0.916x`** (`1,365 -> 1,253 ns`). Zero slowdowns.
 - **Arm64 timing owed by coordinator at merge:** Build release `rheon-core` binaries (default and `-C llvm-args=-align-all-functions=6`) before/after `streampca.rs` and run ABBA interleaved timing on `StreamPca::step_into` (`method = Svd`, `Decay::Halflife(1000.0)`, `2,000` warm-up + `40,000-100,000` timed rows) for `(k, n_components)` = `(3, 2)` full-rank and rank-2, `(3, 1)`, `(3, 3)`, `(5, 4)`, `(10, 2)` full-rank and rank-2, and `(20, 2)` (expected ~11x speedup on arm64 for `k = 3, r = 2` from `~5.6 us` to `~0.4-0.5 us/row`, matching the `10.95x` `Ir` reduction).
 
+### Task `593` — `glm` inverse and power links re-read curvature after each step
+
+- **Status:** `done`.
+- **Changes & §5 overlap note:** `crates/rheon-core/src/glm.rs` (`quad_packed_pair` and pooled-step curvature rescaling in `Glm::prox_learn` + module docs), `crates/rheon-core/src/glm/curvature_tests.rs` (5 unit tests covering exact 1D Gamma `β' G β = w_target` invariant, 10x level shift, diluting outlier past cap across Gamma/Tweedie/decays vs stale curvature, both sides of `w/(w + n) <= 1/16`, `max_step` clamping, zero move, and zero-weight rows), `crates/rheon-core/src/glm/prox_tests.rs` (updated step definition oracle for `G`), `python/rheon/_spec_glm.py` (update equations docstring), `CHANGELOG.md`, `docs/PLAN.md`. **§5 overlap:** `origin/main` PLAN 635 touched `x_square`/`x_weight`/`learn_scales` in `glm.rs`; our edits touch only `quad_packed_pair`, `prox_learn`, and module/Python docs, so merge has minimal/zero textual conflict.
+- **Mechanism:** Under canonical inverse/power links, `W(η) = η^(-p/(p - 1)) / (p - 1)^2` implies `β' G(β) β = Σ v_i W_i η_i^2` scales as `c^2` under `β -> c β` (and for Gamma `p = 2`, `β' G(β) β == Σ v_i` identically at every `β`). On pooled steps (`pooled_rows.is_some()`, i.e. `w/(w + n) <= 1/16`), rescaling decayed `G` by `γ = (β₀' G β₀ / β₁' G β₁)^(p / (2 (p - 1)))` (`q0 / q1` for Gamma with zero `powf`) before adding `w min(W(η), W(u)) x̃ x̃'` moves stored curvature with the fit with `0` extra state and guaranteed SPD preservation, while extrapolated rows (`w/(w + n) > 1/16`, e.g. `rare_category_near_0`) and out-of-domain steps (`η <= 0`) remain unrescaled.
+- **Oracles (`statsmodels` `GLM`, `tests/test_second_opinion_glm_canonical.py` 21/21 pass, `tests/test_glm.py` + `tests/test_second_opinion_glm.py` 122/122 pass):**
+  - `first_y_huge` past `CAP_512` (20 seeds): median drift **`0.917 -> 0.191`** (near the `ln(3000/2500) = 0.182` exact batch-MLE floor), worst drift **`5.257 -> 1.890`**, p95 drift **`4.782 -> 1.202`**, median SE **`0.567 -> 0.026`**.
+  - 10x level shift past 512 rows (20 seeds): SE med/max **`12.82/13.38 -> 0.54/1.18`**, drift med/max **`0.604/0.630 -> 0.113/0.116`**.
+  - `outlier_at_row_1500` (50 seeds): SE med/max **`0.519/5.296 -> 0.384/5.151`**, drift med/max **`0.033/0.261 -> 0.017/0.258`**.
+  - `rare_category_near_0` (100 seeds): SE med/max **`0.079/0.649 -> 0.071/0.620`**, drift **`0.002/0.011`** unchanged.
+  - `oracles.py check` on `canonical_links`: `42` entries tightened, `43` ok, `13` small bumps (`0.0002-0.047` on drifts/SEs, e.g. `base_prediction_drift.worst 0.01074 -> 0.01114`, `rare_category_near_0.worst 0.4317 -> 0.4458`, `first_y_huge.worst 0.4766 -> 0.4954`, `eta_to_the_edge.p95 0.2725 -> 0.3194` while `worst 0.412 -> 0.355`, `outlier_at_row_1500_unpredicted.worst 67 -> 68`). Left `oracles.toml` / `oracle_hashes.toml` untouched (macOS hashes) for coordinator's `scripts/oracles.py rerun second_opinion_glm_canonical.canonical_links` at merge.
+- **What moves & `compare_release.py --against 2.1.0`:** PASS (`0` undeclared differences across `8,306` fields of `630` specs; log and logit links bit-identical). `Moves: glm.*` declared in `CHANGELOG.md` `[Unreleased]`.
+- **Fixtures & Rule 5:** `SCHEMA_VERSION = 72` unchanged (`0` extra state bytes, `0` fixture changes, `0` Rule 5 exceptions).
+- **Measured x86-64 cost (`AMD EPYC 9B14`, release, `7x5` ABBA with identical-binary control, `taskset -c 0`, default load `1.98 -> 1.70`, aligned load `1.70 -> 1.62`, `0/64` misaligned `rheon_core` functions in aligned build, `0` extra bytes):**
+  - `gamma_inv_k2`: `193.6 -> 213.0 ns` (`1.100x`, ctl `0.992-1.010`) / `191.0 -> 212.6 ns` (`1.113x`, ctl `0.997-1.046`)
+  - `gamma_inv_k20`: `2738.2 -> 2921.2 ns` (`1.067x`, ctl `0.996-1.003`) / `2726.8 -> 2929.3 ns` (`1.074x`, ctl `0.996-1.007`)
+  - `tweedie_pow15_k2`: `359.9 -> 403.3 ns` (`1.120x`, ctl `0.999-1.008`) / `359.8 -> 404.5 ns` (`1.124x`, ctl `0.990-1.007`)
+  - `tweedie_pow15_k20`: `2941.2 -> 3141.3 ns` (`1.068x`, ctl `0.988-1.036`) / `2945.9 -> 3131.5 ns` (`1.063x`, ctl `0.990-1.028`)
+  - `tweedie_pow3_k2`: `543.6 -> 585.5 ns` (`1.077x`, ctl `0.995-1.002`) / `542.6 -> 585.7 ns` (`1.079x`, ctl `0.996-1.005`)
+  - `poisson_log_k2` (control): `384.4 -> 380.7 ns` (`0.990x`) / `377.5 -> 377.6 ns` (`1.000x`), bit-identical.
+- **Arm64 timing owed by coordinator at merge:** Release ABBA (default + 64B-aligned) on `Glm::step_row_into` post-refit for Gamma inverse (`k = 2, 20`), Tweedie power `p = 1.5` (`k = 2, 20`) and `p = 3` (`k = 2`), plus Poisson log control.
+
 ## 7. The tasks delegated to you
 
 Work them in this order (it puts the self-contained ones first). Each entry is in `docs/PLAN.md` on this base except

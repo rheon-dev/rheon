@@ -32,6 +32,34 @@ functions or window operators, outside the `Moves:` grammar.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`glm` under the inverse and power links re-reads the past rows' curvature
+  after each pooled step** (PLAN 593). After the refit commits, a fit that
+  moves far (a diluting early outlier past the refit cap, or a level shift
+  without decay) kept past rows' curvature `W(η) = η^(−p/(p − 1))/(p − 1)²`
+  frozen at the fit that scored them, lagging the batch fit by about
+  `½ ln(N/n₀)` in `ln μ`. On each pooled deviance step (`w/(w + n) ≤ 1/16`),
+  the decayed Gram `λ G` is now rescaled by
+  `(β₀' (λ G) β₀ / β₁' (λ G) β₁)^(p / (2 (p − 1)))` before adding the row
+  (`0` extra state, exact for Gamma's identity `β' G(β) β = Σ vᵢ` and any
+  uniform scale move `β → c β`), while extrapolated rows (`w/(w + n) > 1/16`)
+  and out-of-domain steps stay on the unrescaled quadratic step. Over the
+  20-seed canonical grid against statsmodels (`first_y_huge` past a 512-row
+  cap), median prediction drift drops from `0.92` to `0.19` (near the
+  `ln(3000/2500) = 0.18` batch floor), worst drift from `5.26` to `1.89`,
+  median SE gap from `0.57` to `0.026`; on a 10x level shift past 512 rows,
+  worst SE drops from `13.4` to `1.18`; `outlier_at_row_1500` (50 seeds) and
+  `rare_category_near_0` (100 seeds) both tighten; log and logit links are
+  bit-identical. Speed on x86-64 (`AMD EPYC 9B14`, release, 7x5 ABBA with
+  identical-binary control, default and 64-byte-aligned layouts, load
+  1.6-2.0): Gamma inverse `k = 2` `1.100-1.113x` (`191-194 -> 213 ns/row`),
+  `k = 20` `1.067-1.074x` (`2.73-2.74 -> 2.92-2.93 us/row`), Tweedie power
+  `p = 1.5` `k = 2` `1.120-1.124x`, `k = 20` `1.063-1.068x`, `p = 3` `k = 2`
+  `1.077-1.079x`, Poisson log `k = 2` `0.990-1.000x` (bit-identical). Arm64
+  timing owed at merge. Moves: `glm.*` (inverse and power links after the
+  refit).
+
 ### Performance
 
 - **`pca(method="svd")` retires null-space Jacobi rows at the matrix's
