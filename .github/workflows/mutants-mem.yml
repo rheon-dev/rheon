@@ -24,7 +24,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-        include:
           - {name: o1-dbg0-cgu256-j2, opt: "1", cgu: "256", dbg: "0", jobs: "", mj: "2"}
           - {name: o1-dbg0-cgu16-j2, opt: "1", cgu: "16", dbg: "0", jobs: "", mj: "2"}
           - {name: o1-dbg0-bj2-j2, opt: "1", cgu: "256", dbg: "0", jobs: "2", mj: "2"}
