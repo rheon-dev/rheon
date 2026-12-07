@@ -657,11 +657,14 @@ fn the_forecasts_are_their_definitions_written_out() {
             }
             GarchVol::Egarch => {
                 let (w, a, g, b) = (th[0], th[1], th[2], th[3]);
+                // The integral of each power of `b` once, the products' factors
+                // in the order each product takes them.
+                let mgf: Vec<f64> = (0..29)
+                    .map(|j| mgf_by_quadrature(a, g, b.powi(j)))
+                    .collect();
                 for h in 2..=30 {
                     let lnf = (0..h - 1).fold(super::math::ln(s), |l, _| w + b * l);
-                    let prod: f64 = (0..h - 1)
-                        .map(|j| mgf_by_quadrature(a, g, b.powi(j)))
-                        .product();
+                    let prod: f64 = mgf[..(h - 1) as usize].iter().product();
                     f.push(lnf.exp() * prod);
                 }
             }
