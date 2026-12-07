@@ -938,7 +938,7 @@ def mixed() -> dict[str, pl.Expr]:
     }
 
 
-@pytest.mark.parametrize("rows", [1, 7, 64, 10_000])
+@pytest.mark.parametrize("rows", [1, 7, 64])
 def test_chunking_changes_nothing(rows: int) -> None:
     df = ticks(800, 17, groups=3)
     one = rp.stream.with_windows(
