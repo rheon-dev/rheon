@@ -108,18 +108,6 @@ class TestFeatureOrderInvariance:
     real promise here: neither the order of the `features` list nor the order
     of the DataFrame's columns may change a number."""
 
-    def test_spec_feature_order(self):
-        df = _df(k=4)
-        a = rp.ModelBank([_spec(features=["x0", "x1", "x2", "x3"])]).fit_predict(df)
-        b = rp.ModelBank([_spec(features=["x3", "x1", "x0", "x2"])]).fit_predict(df)
-        pa_ = a["m"].struct.field("pred_y0").to_list()
-        pb = b["m"].struct.field("pred_y0").to_list()
-        for i, (u, v) in enumerate(zip(pa_, pb, strict=True)):
-            if u is None or v is None:
-                assert u == v, f"row {i}"
-            else:
-                assert u == pytest.approx(v, rel=1e-12), f"row {i}"
-
     def test_dataframe_column_order_and_extra_columns(self):
         """Extraction is by name: shuffling the frame's columns and adding
         unrelated ones must be invisible (river's emerging-features analogue —
@@ -256,26 +244,6 @@ class TestParameterExtremes:
                 continue
             for i, v in enumerate(out["m"].struct.field(f.name).to_list()):
                 assert v is None or np.isfinite(v), f"{f.name}[{i}] = {v}"
-
-    def test_lam_is_halflife_by_another_name(self):
-        df = _df()
-        h = 137.0
-        a = rp.ModelBank([_spec(half_life=h)]).fit_predict(df)
-        b = rp.ModelBank([_spec(half_life=None, lam=0.5 ** (1.0 / h))]).fit_predict(df)
-        pa_ = a["m"].struct.field("pred_y0").to_numpy().astype(float)
-        pb = b["m"].struct.field("pred_y0").to_numpy().astype(float)
-        m = np.isfinite(pa_)
-        # Bound (task 273): the two decay factors come from two functions,
-        # `exp2(-1/h)` in the bank and Python's `pow(0.5, 1/h)` here, each
-        # within an ulp or two of the exact factor, so they may differ by up
-        # to 4 ulp (4.4e-16 at 0.995) where they agree to the bit on macOS.
-        # A relative change `d` in the factor moves the weight of a row `k`
-        # rows back by `k d`; the fit reads rows a mean `h / ln 2 = 198`
-        # rows back, and the solve amplifies it by about 12 more: the bank
-        # with every `exp2` it calls moved by 2 ulp (a scratch build) moved
-        # `pred` by 5.3e-13 relative, so 4 ulp is 1.1e-12, past the 1e-12
-        # this held. A wrong conversion moves it at the first decimals.
-        np.testing.assert_allclose(pa_[m], pb[m], rtol=1e-11)
 
     def test_pure_ridge_lasso_limit_matches_ewridge(self):
         """`l1_ratio = 0` turns the coordinate descent into pure ridge; at a

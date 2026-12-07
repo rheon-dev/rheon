@@ -55,7 +55,9 @@ that runs.
 Essentials: ``ewridge``, ``sgd`` and ``holt``. Extended: the other linear
 kinds, ``huber`` and ``sgd(loss="huber")`` among them, with the refit of
 their first rows on (task 277). The Rust twin, which ``cargo mutants`` sees, is
-``crates/rheon-polars/tests/diagnostic_isolation.rs``.
+``crates/rheon-polars/tests/diagnostic_isolation.rs``; it runs ``ewridge`` and
+``sgd`` through the switches and the knob values ``RUST_CASES`` names, so those two
+kinds run here only the gates and the knob values the twin lacks.
 """
 
 from __future__ import annotations
@@ -317,6 +319,57 @@ def _cases() -> list[Case]:
 
 CASES = {c.name: c for c in _cases()}
 
+#: The kinds the Rust twin (`diagnostic_isolation.rs`) also sweeps, and the
+#: cases it runs with these very keywords on both of its streams. Python does
+#: not repeat them on those kinds; it keeps the gates, which Rust lacks, and
+#: every knob value Rust does not run. The other kinds run every case here.
+RUST_KINDS = frozenset({"ewridge", "sgd"})
+RUST_CASES = frozenset(
+    {
+        *(
+            f"emit_{n}"
+            for n in (
+                "sigma",
+                "zscore",
+                "metrics",
+                "autocorr",
+                "drift",
+                "calibration",
+                "breaks",
+                "specification",
+                "tails",
+                "clocks",
+                "error_inflation",
+                "se_coef",
+                "influence",
+                "robust_se",
+                "feature_health",
+                "selected",
+                "averaged",
+            )
+        ),
+        "conformal",
+        "conformal=0.5",
+        "conformal_rate=0.3",
+        "resid_quantiles",
+        "resid_quantiles=[0.05,0.5,0.99]",
+        "resid_autocorr_lag=2",
+        "drift_delta=2",
+        "drift_threshold=5",
+        *(
+            f"{m}_half_life=inf"
+            for m in ("calibration", "breaks", "specification", "tails", "influence", "robust_se")
+        ),
+        "robust_se_lags=3",
+        "ljung_box_lags=3",
+        *(
+            f"horizon_rows=3 (emit_{m})"
+            for m in ("calibration", "breaks", "specification", "robust_se")
+        ),
+        "average_eta=10.0",
+    }
+)
+
 
 def _everything(kind: str) -> dict[str, Any]:
     """Every switch the kind takes, at once, with a knob off its default."""
@@ -520,7 +573,7 @@ def _pairs(kinds: Callable[[str], bool]) -> list[Any]:
         )
         for variant in VARIANTS:
             for case in CASES.values():
-                if case.swept_on(kind):
+                if case.swept_on(kind) and not (kind in RUST_KINDS and case.name in RUST_CASES):
                     defect = DEFECTS.get((kind, case.name))
                     more = (
                         (pytest.mark.xfail(strict=True, raises=AssertionError, reason=defect),)

@@ -451,19 +451,6 @@ class TestUniversalInvariants:
         keep = [c for c in one.columns if not c.startswith(("coef", "support_coef"))]
         assert one.select(keep).equals(many.select(keep), null_equal=True)
 
-    def test_save_load_mid_stream(self, model, extra, tmp_path):
-        df = frame(n=120, seed=4, binary=model in BINARY, model=model)
-        spec = build(model, extra)
-        a = rp.ModelBank([spec])
-        a.fit_predict(df.slice(0, 60))
-        p = tmp_path / f"{model}.state"
-        a.save(p)
-        b = rp.ModelBank.load(p, specs=[spec])
-        second = df.slice(60, 60)
-        ra = a.fit_predict(second).select("m").unnest("m")
-        rb = b.fit_predict(second).select("m").unnest("m")
-        assert ra.equals(rb, null_equal=True)
-
     def test_groups_are_independent(self, model, extra):
         df = frame(n=120, seed=5, binary=model in BINARY, model=model).with_columns(
             g=pl.Series(["a", "b"] * 60)

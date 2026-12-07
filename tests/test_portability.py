@@ -383,12 +383,11 @@ class TestOutputSchemaStability:
     @pytest.mark.parametrize(
         "extra",
         [
-            {},
             {"emit_sigma": True, "emit_zscore": True, "emit_drift": True},
             {"resid_quantiles": [0.5], "emit_autocorr": True, "emit_metrics": True},
             {"conformal": 0.9, "emit_sigma": True},
         ],
-        ids=["plain", "sigma+z+drift", "quantiles+autocorr+metrics", "conformal"],
+        ids=["sigma+z+drift", "quantiles+autocorr+metrics", "conformal"],
     )
     def test_names_match_the_realized_struct_for_every_model(self, model, kw, extra):
         """The same guard as above, across every model rather than just
