@@ -1562,7 +1562,11 @@ mod tests {
     #[test]
     fn a_decay_factor_is_the_half_life_it_equals() {
         let h = 7.0;
-        let lam = Decay::Halflife(h).factor(1.0);
+        // Opaque to the optimizer: folded at compile time, `exp2(-1/7)` is
+        // correctly rounded, and the `Halflife` model's run-time call to
+        // the platform's `exp2` need not be (on Windows it is not), so the
+        // `Lam` twin must hold the factor that call gives.
+        let lam = std::hint::black_box(Decay::Halflife(h)).factor(1.0);
         assert!(lam < 1.0 && Decay::Lam(lam).factor(1.0) == lam);
         for (a, b) in [
             (Decay::Lam(lam), Decay::Halflife(h)),

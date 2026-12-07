@@ -345,7 +345,10 @@ fn decayed(half_life: f64) -> DdSketchModelCfg {
 #[test]
 fn the_decayed_weight_is_the_decaying_sum() {
     let mut m = DdSketchModel::new(decayed(20.0)).unwrap();
-    let f = Decay::Halflife(20.0).factor(1.5);
+    // Opaque to the optimizer, so the factor is the platform's `exp2` as
+    // the model's is, not a constant folded at compile time (on Windows
+    // the two differ in the last bit).
+    let f = std::hint::black_box(Decay::Halflife(20.0)).factor(1.5);
     let mut want = 0.0f64;
     let mut s = 4u64;
     for i in 0..500 {

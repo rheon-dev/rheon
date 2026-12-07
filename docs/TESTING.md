@@ -504,9 +504,13 @@ Each of these failed a run once, on a platform the author had not tested.
   is not always. A test that replays a model's formula with the exponent
   built from its own constants got `sqrt` where the model, reading its
   config, called `pow`, and the two differed by a last bit at opt-level 1
-  and in release, never at opt-level 0. Such a test passes its constants
-  through `std::hint::black_box`, so the optimizer sees what the model's
-  code sees.
+  and in release, never at opt-level 0. From opt-level 1 LLVM also folds a
+  call on constants, such as `Decay::Halflife(5.0).factor(1.0)`, to the
+  correctly rounded `exp2(-0.2)` at compile time, where the model calls
+  the platform's `exp2` at run time. Windows Server 2022's `ucrtbase.dll`
+  is an ulp away there, so five such tests failed on Windows alone. Such a
+  test passes its constants through `std::hint::black_box`, so the
+  optimizer sees what the model's code sees.
 - **Chunk invariance is about the numbers.** Compare every float field
   across chunkings. `coef` on each group's last row of each chunk differs
   by design.
