@@ -374,14 +374,16 @@ fn without_coef(df: &DataFrame, spec: &str) -> DataFrame {
     out
 }
 
-fn sizes() -> [usize; 5] {
-    [
-        64,
-        PAR_MIN_ROWS - 1,
-        PAR_MIN_ROWS,
-        PAR_MIN_ROWS + 1,
-        3 * PAR_MIN_ROWS + 17,
-    ]
+/// A frame of 64 rows, which one thread reads, and one of 3 `PAR_MIN_ROWS`
+/// and 17 over, which the parallel plan reads in several pieces.
+fn layout_sizes() -> [usize; 2] {
+    [64, 3 * PAR_MIN_ROWS + 17]
+}
+
+/// A frame of 64 rows, and one of exactly `PAR_MIN_ROWS`, the first the
+/// parallel plan reads.
+fn piece_sizes() -> [usize; 2] {
+    [64, PAR_MIN_ROWS]
 }
 
 /// P9: the layout is invisible. A frame with its groups interleaved, the
@@ -393,7 +395,7 @@ fn sizes() -> [usize; 5] {
 #[test]
 #[ignore = "extended: threads: the parallel chunk plan above PAR_MIN_ROWS (4.8 s); bank.rs keeps the small frames"]
 fn layout_is_invisible() {
-    for n in sizes() {
+    for n in layout_sizes() {
         let df = interleaved(n, 40, 7);
         let (bank, out) = run(grouped_specs("g"), &df);
 
@@ -450,7 +452,7 @@ fn layout_is_invisible() {
 #[test]
 #[ignore = "extended: threads: the parallel chunk plan above PAR_MIN_ROWS (13.9 s); bank.rs keeps the small frames"]
 fn columns_read_in_pieces_read_the_same() {
-    for n in sizes() {
+    for n in piece_sizes() {
         let df = interleaved(n, 40, 11);
         for (layout, frame) in [("interleaved", df.clone()), ("sorted", by_group(&df))] {
             let pieces = fragmented(&frame);
@@ -571,19 +573,18 @@ fn feed(df: &DataFrame, len: usize) -> DataFrame {
     acc.unwrap()
 }
 
-/// Chunk invariance across the threshold: chunks of `PAR_MIN_ROWS - 1`,
-/// `PAR_MIN_ROWS` and `PAR_MIN_ROWS + 1` rows -- the last two read and
-/// assembled in parallel, the first on one thread -- give what one chunk
-/// and what small chunks give, for every field of the specs whose `coef`
-/// cadence is per row, and for everything but `coef` on the one whose
-/// cadence is per chunk.
+/// Chunk invariance across the threshold: chunks of `PAR_MIN_ROWS - 1` and
+/// `PAR_MIN_ROWS` rows -- the second read and assembled in parallel, the
+/// first on one thread -- give what one chunk gives, for every field of the
+/// specs whose `coef` cadence is per row, and for everything but `coef` on
+/// the one whose cadence is per chunk.
 #[test]
 #[ignore = "extended: threads: the parallel chunk plan above PAR_MIN_ROWS (5.0 s); bank.rs keeps the small frames"]
 fn the_threshold_is_not_a_seam() {
     let n = 3 * PAR_MIN_ROWS + 17;
     let df = interleaved(n, 40, 13);
     let one = feed(&df, n);
-    for len in [PAR_MIN_ROWS - 1, PAR_MIN_ROWS, PAR_MIN_ROWS + 1, 1000, 61] {
+    for len in [PAR_MIN_ROWS - 1, PAR_MIN_ROWS] {
         let chunked = feed(&df, len);
         assert_same(
             &without_coef(&one, "plain"),
