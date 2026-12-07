@@ -544,11 +544,11 @@ never rides on the essentials, whatever they said.
 | before every push, always | `./scripts/gate.sh --extended` | every test but the soak tests and the oracle grids |
 | every push to `main` and every pull request | `ci.yml` on Linux and Windows | every test but the soak tests and the oracle grids, and the essentials nowhere |
 | weekly and on dispatch | `ci.yml` on Linux, macOS and Windows | the same suite; macOS is not in a push's run, since its runners are scarce and bill at ten times Linux's rate, and the whole suite has passed on macOS arm64 locally before the push |
-| every push to `main` and every pull request | `mutants.yml`, its pass over the changed lines | every Rust test, the ignored ones included, against each mutant of the changed lines |
+| every push to `main` and every pull request | `mutants.yml`, its pass over the changed lines | the mutants selection ([below](#mutation-runs-test-a-selection)): every Rust test, the ignored ones included, but those 65 the `mutants` profile names, against each mutant of the changed lines |
 | every push to `main` and every pull request | `budgets.yml`, on Linux | the instruction counts, against `budgets.toml` ([Budgets that only tighten](#budgets-that-only-tighten)) |
 | every push to `main`, weekly, and on dispatch | `oracles.yml`, sharded across parallel jobs on Linux | the oracle grids (`-m oracle_grid`), each case held to the oracle ledger ([The oracle ledger](#the-oracle-ledger)) |
 | before a release | `release.yml`, which runs `ci.yml`, `budgets.yml` and `oracles.yml` | as those three, and the oracle ledger's sign-off on its drift since the last release |
-| on their schedules | `polars-canary.yml`; `mutants.yml`'s weekly pass | every test but the soak tests, the oracle grids and the `pins` tests; every Rust test, the ignored ones included, against each mutant of all of `rheon-core` |
+| on their schedules | `polars-canary.yml`; `mutants.yml`'s weekly pass | every test but the soak tests, the oracle grids and the `pins` tests; the mutants selection against each mutant of all of `rheon-core`, weekly, and every Rust test, the ignored ones included, monthly and on a dispatch that asks for it |
 
 **A test is in the essentials unless it is slow, reaches the network or
 sweeps.** The essentials
@@ -564,6 +564,21 @@ test of a hard rule never moves whole: a reduced form, with fewer rows or
 cases, stays in the essentials, and the full form moves. A golden stays
 whole however slow, since fewer rows are other numbers. The `soak` tests
 stay opt-in.
+
+**A statistical test runs in the extended tier or the oracle grids, with
+every seed and draw it was written with** (decided 2026-12-07). A test
+whose answer is a rate or a spread over simulated streams gets its power
+from its count: 2,000 simulated streams of a standard-normal statistic,
+50 seeds of a bound, the size of a gate over 1,500 draws. So it moves out
+of the essentials whole, and is not run on fewer seeds. In Rust it is
+`#[ignore = "extended: a statistical test, ..."]`, and the mutants
+selection leaves it out. In Python the one stream shape the essentials need
+runs there, and the other seeds are `oracle_grid`, which `oracles.yml` runs
+on every push (`test_common_parameters.py`'s 50-seed bounds,
+`test_tdigest.py`'s seeds 1 to 19 against the `tdigest` package,
+`test_windows.py`'s seeds 2 and 3). A deterministic list of cases whose
+dropped cases a test reaches no region by, as coverage shows, is a
+duplicate and is removed instead.
 
 **The oracle grids run on CI, not in the test gate.** A grid that holds a model
 to a third-party oracle over 50 seeds or orders, with batch fits over long
@@ -629,6 +644,62 @@ creeps into the essentials shows where they run. CI runs only the full tier,
 which every push runs anyway, so it spends no minutes timing the
 essentials. Each test
 that moved gives its reason in its mark.
+
+#### Mutation runs test a selection
+
+**A mutant's run tests the selection, not every test** (decided 2026-12-07).
+A mutant is caught by the first test that fails, and a survivor, 29% of
+the mutants, runs every test, so a pass costs about what its survivors do.
+In the baseline run of rheon-core and rheon-polars on CI, the 20 slowest of
+6,034 tests took 59% of the per-test time and the 50 slowest 74%. The
+nextest profile `mutants` in `.config/nextest.toml` leaves out two groups:
+
+- Grids and studies a faster test's code reaches too. Each of 45 tests,
+  instrumented with `cargo-llvm-cov` over the whole of its package, reaches
+  no code region that the package's other tests miss. Five of them are left
+  out once their one region is moved into a test that stays. Of the 1,257
+  mutants caught in seven CI runs, none was caught by these tests alone.
+  A mutant that shifts a number inside a small test's tolerance, but past a
+  grid's, could still survive the selection; the full set finds it.
+- The 20 statistical tests above, which are in the extended tier whole.
+
+The selection also ends a mutant's run at its first failing test and kills
+the tests then running (nextest's `max-fail = 1`, `terminate =
+"immediate"`; its default waits for them). It runs proptest at 32 cases
+(`PROPTEST_CASES=32`), since a mutant needs one failing case, not the input
+space. Every test still runs in the gate, in CI and in the full pass.
+`tests/test_tiers.py` holds every name in the profile to a `fn` of its
+binary, so a renamed test cannot drop back into the selection silently. It
+also holds the profile clear of the tests that the hard-rule table names.
+
+**Mutants build at opt-level 1, with incremental compilation** (the cargo
+profile `mutants` in `Cargo.toml`). On the development Mac, the selection
+took 37 s wall for rheon-core at opt-level 1 against 214 s at opt-level 0,
+and the rebuild after a one-operator edit 23 s incremental at opt-level 1
+against 45 s at opt-level 0 (16 s incremental). Estimated for CI's runners,
+a core survivor falls from about 55 minutes (3,060 s of test time and a
+200 to 300 s build, measured on run 47731520965) to about 4.5 minutes.
+`mutants.yml` sets `CARGO_INCREMENTAL=1`, since the cache action's 0
+would override the profile.
+
+**The weekly pass runs the selection over all of `rheon-core` in 96 shards.
+The full set runs monthly and on a dispatch that asks for it
+(`-f tests=full`), in 192**: at opt-level 1 the full set is about 5.5 hours
+of runner a shard at 96 shards, estimated, at the 325-minute stop.
+
+**The Rust tests of the gate and CI build at opt-level 1 too.** The cargo
+profile `test-opt` is `dev` with this workspace's crates at opt-level 1 (the
+dependencies are at 1 under `dev` already), and `scripts/gate.sh`, `ci.yml`
+and `polars-canary.yml` select it with `--profile test-opt`.
+`scripts/quick.sh`, the loop inside a task, stays on `dev`: its time is a
+rebuild after an edit, 45 s on `dev` and 205 s at opt-level 1 not
+incremental. Measured on the Mac, every rheon-core test takes 178 s of
+wall time at four threads on `test-opt`, against a per-test sum of 2,529 s
+on `dev`, and rheon-polars 222 s against 1,022 s. The cold build of
+rheon-core's tests rises from 47 s to 241 s. Overflow checks and debug assertions stay on, and
+Rust neither reorders nor fuses floating-point operations, so a test's
+numbers are `dev`'s, up to the last bit where a math-library call is folded
+or lowered differently once inlined.
 
 ### Iterating
 
@@ -725,6 +796,14 @@ same results (measured on 2026-10-11):
 | every Rust test | 182 s | 78 to 86 s under nextest, and the doctests |
 | the Python essentials | 116 to 123 s | 30 s in 8 processes (39 s in 4) |
 | every Python test | 302 to 318 s | 134 s: 59 s in 8 processes, then 75 s for the 20 `serial` tests of that day alone |
+
+The two Rust rows are from 2026-10-11, at `dev`'s opt-level 0. On
+2026-12-07, at opt-level 0 and 6,034 tests, the per-test times summed to 967 s for rheon-core's essentials and 206 s for
+rheon-polars', and 1,263 s of wall time at four threads for every Rust test
+(`scripts/gate.sh --extended`'s Rust part). The gate's tests now build with
+the `test-opt` profile ([Mutation runs test a
+selection](#mutation-runs-test-a-selection)): rheon-core's essentials sum to
+206 s at opt-level 1, measured.
 
 **The test gate starts as many processes as the machine has cores free,
 from 2 to 8.** It reads that as the core count less the last minute's load
@@ -834,12 +913,12 @@ own schedule:
 | each commit while a task is in progress, working alone, and once on each wave of two or more merged branches | `./scripts/gate.sh` | `cargo fmt`, `clippy -D warnings`, the Rust tests' essentials (under cargo-nextest where it is installed), `uv lock --check`, `ruff`, `mypy`, the extension's build, `pytest`'s essentials in parallel, and Sphinx with `-W` |
 | before every push, always | `./scripts/gate.sh --extended` | the same checks with every test but the soak tests and the oracle grids |
 | every push to `main` and pull request | `ci.yml` | the suite on Linux at Python 3.12, 3.13 and 3.14, on two Windows builds, Server 2025 and Server 2022, at 3.12 and 3.14, and in the weekly run and on dispatch on macOS at 3.12 and 3.14, each leg in parts: the Rust tests once per OS, at 3.12, and pytest in shards dealt round-robin over the tests (`--shard`), four on macOS, three on Windows and two on Linux, so no job nears its time limit on a slow runner; each job first prints the machine it ran on ([The machines and the CPU paths](#the-machines-and-the-cpu-paths)); on Linux, the format, lint, type and documentation checks (`cargo fmt`, `clippy`, `ruff`, `mypy` and Sphinx); the release comparison's outputs against the newest release's, bit for bit, as a report; the Python coverage of the 3.12 Linux shards, combined, as a report |
-| every push to `main` and pull request | `mutants.yml` | mutation testing of the lines the change touched in `rheon-core` and `rheon-polars/src/span.rs`, in a shard for every thirty mutants the change lists, with one report. The report fails on a mutant no test catches, unless `scripts/mutants_equivalent.toml` lists it |
+| every push to `main` and pull request | `mutants.yml` | mutation testing of the lines the change touched in `rheon-core` and `rheon-polars/src/span.rs`, against the mutants selection, in a shard for every thirty mutants the change lists, with one report. The report fails on a mutant no test catches, unless `scripts/mutants_equivalent.toml` lists it |
 | every push to `main`, weekly, and by hand | `oracles.yml` | the oracle grids (`-m oracle_grid`): the convergence, learning-rate, truth-recovery and long-run grids against third-party batch fits and downloaded datasets, in twelve shards dealt round-robin over the tests (`--shard`), on Linux; no local run takes them ([Two tiers](#two-tiers)). A last job holds every case each shard recorded to the oracle ledger; the weekly run downloads the datasets afresh ([The oracle ledger](#the-oracle-ledger)) |
 | every push to `main` and pull request, and by hand | `budgets.yml` | the instruction counts under Callgrind, against `budgets.toml` ([Budgets that only tighten](#budgets-that-only-tighten)) |
 | every push to `main` but a docs-only one | `benchmark.yml` | throughput, into the job summary and an artifact, never gating |
 | every release | `release.yml` | the whole of `ci.yml`, of `budgets.yml` and of `oracles.yml` (with the ledger's release sign-off); a state written on macOS and continued on Windows and Linux; the suite on the newest Polars the range admits, on the floor of the range and on the newest NumPy, all blocking; the suite on the next Polars major and on NumPy's next release candidate, both advisory |
-| weekly | `ci.yml`, `polars-canary.yml`, `leakcheck.yml`, `benchmark.yml`, `mutants.yml`, `msrv.yml`, `advisories.yml`, `cpu-paths.yml` | the suite again; the suite on the newest py-polars, release candidates included, and on NumPy's next release candidate; the leak check across the boundary with Polars, on Linux and macOS, its control included, and the soak tests; throughput; mutation testing of all of `rheon-core`, as a report; `cargo check` of the workspace on the Rust its `rust-version` declares; both lock files against OSV's published advisories (`scripts/advisories.py`), failing on a vulnerability in a crate the wheel or the command line links and reporting the rest; on Windows, the numeric tests down each CPU path in turn, under Intel SDE and with OpenBLAS's and NumPy's paths pinned ([The machines and the CPU paths](#the-machines-and-the-cpu-paths)) |
+| weekly | `ci.yml`, `polars-canary.yml`, `leakcheck.yml`, `benchmark.yml`, `mutants.yml`, `msrv.yml`, `advisories.yml`, `cpu-paths.yml` | the suite again; the suite on the newest py-polars, release candidates included, and on NumPy's next release candidate; the leak check across the boundary with Polars, on Linux and macOS, its control included, and the soak tests; throughput; mutation testing of all of `rheon-core` (the selection weekly, every test monthly), as a report; `cargo check` of the workspace on the Rust its `rust-version` declares; both lock files against OSV's published advisories (`scripts/advisories.py`), failing on a vulnerability in a crate the wheel or the command line links and reporting the rest; on Windows, the numeric tests down each CPU path in turn, under Intel SDE and with OpenBLAS's and NumPy's paths pinned ([The machines and the CPU paths](#the-machines-and-the-cpu-paths)) |
 | monthly | `polars-canary.yml` | the suite on the floor of the Polars range, the version `pyproject.toml` declares |
 
 **The canary and the release's Polars and NumPy legs leave out the tests
@@ -866,7 +945,7 @@ fourteen classes, counted on 2026-12-04:
 | `TestDocOnlyPushesAreFree` | CI has no paths filter on a push or a pull request; the benchmark, which reports and never gates, skips doc-only pushes |
 | `TestPythonVersions` | every Python the package declares runs on Linux, and the floor and the newest on every OS; the release comparison reports once and never gates; the coverage comes from the floor Linux leg's own shards, combined in a job that reports and never fails; the API reference is built and published once |
 | `TestTheSuiteIsSplitIntoParts` | each OS and Python's work runs in parts: the Rust tests once per OS, at the floor Python, and pytest in shards, four on macOS, three on Windows and two on Linux; the matrix, expanded as GitHub expands it, gives every OS and Python every shard; each step runs in its parts alone, and no `uv run` syncs; each shard's memory measurements reach the release's baseline |
-| `TestMutationTesting` | the mutation run over changed lines gates every push and pull request, with one report, in as many shards as its mutants need. A first job lists the mutants, with the scope, the diff and the pinned cargo-mutants the shards use. It takes a shard for every thirty, at most four-fifths of the slowest shard measured. Each shard stops at 300 minutes, three times the slowest shard measured (98). Every run sits inside a memory scope whose cgroup the kernel holds to 12 GiB, so a runaway mutant is killed alone and cannot shut the runner down (a job proves it on every run). Each mutant is tested under cargo-nextest with the extended tier, and the report expects that many. Each push's pass has a concurrency group of its own, so no later push cancels or replaces it. A pull request's newer commit cancels its older. The weekly pass runs only while public or by hand, and reports its survivors. Every run skips the doctests, stops a mutant at ten times the baseline, stops itself inside its job, and lists the mutants it was given. Its report fails on a run that tested fewer, or on a shard that sent nothing |
+| `TestMutationTesting` | the mutation run over changed lines gates every push and pull request, with one report, in as many shards as its mutants need. A first job lists the mutants, with the scope, the diff and the pinned cargo-mutants the shards use. It takes a shard for every thirty, at most four-fifths of the slowest shard measured. Each shard stops at 300 minutes, three times the slowest shard measured (98). Every run sits inside a memory scope whose cgroup the kernel holds to 12 GiB, so a runaway mutant is killed alone and cannot shut the runner down (a job proves it on every run). Each mutant is tested under cargo-nextest with the extended tier, and the report expects that many. Each push's pass has a concurrency group of its own, so no later push cancels or replaces it. A pull request's newer commit cancels its older. The weekly pass (the selection; every test monthly and on dispatch) runs only while public or by hand, and reports its survivors. Every run skips the doctests, stops a mutant at ten times the baseline, stops itself inside its job, and lists the mutants it was given. Its report fails on a run that tested fewer, or on a shard that sent nothing |
 | `TestTheRustTestsLinkNoPython` | every workflow and the local test gate leave `rheon-py` out of `cargo test`, so no test binary links libpython |
 | `TestTheLinuxPrepIsOneAction` | the step that frees the disk and swaps in `lld` is one composite action, called after the checkout and on Linux alone |
 | `TestActionsArePinnedToCommits` | every external action is pinned to a commit, with the version it names in a comment |
@@ -1201,7 +1280,8 @@ long tests to the test gate.
 `ledger.record` in the test. [Register an oracle
 grid](contributing/register-an-oracle-grid.md) shows both, and how a
 group's id is formed. Every module with a grid
-registers. One that could not yet would be listed in `tests/ledger.py`'s
+registers, but three (2026-12-07): the seeds that moved there from the
+extended tier hold bounds fixed in their tests. A module that cannot yet is listed in `tests/ledger.py`'s
 `PENDING` with the reason it waits, and the rules test fails when a module
 with a grid is in neither. The rules test finds a grid by its mark on the
 test, its class or a parameter, directly or through a module-level name
@@ -1597,7 +1677,9 @@ every pull request. It fails on a survivor that
 entries (2026-12-06), each an equivalent mutant -- a few
 name two that share a line -- with the reason no input can tell it from
 the original. The weekly pass over all of `rheon-core`, 11,138 mutants on
-2026-10-03, reports its survivors without failing on them.
+2026-10-03, reports its survivors without failing on them: the selection
+weekly, every test monthly ([Mutation runs test a
+selection](#mutation-runs-test-a-selection)).
 
 The rest of `rheon-polars/src/` is in the changed lines' scope too, with its
 survivors listed apart and failing nothing, since much of that crate is held

@@ -859,6 +859,11 @@ class TestMutationTesting:
     LISTING = "changed-list"
     COUNT = "${{ needs.changed-list.outputs.shards }}"
     MATRIX = "${{ fromJSON(needs.changed-list.outputs.matrix) }}"
+    #: The same, for the weekly pass: its own listing job, which also says
+    #: which tests the pass runs.
+    WEEKLY_LISTING = "weekly-list"
+    WEEKLY_COUNT = "${{ needs.weekly-list.outputs.shards }}"
+    WEEKLY_MATRIX = "${{ fromJSON(needs.weekly-list.outputs.matrix) }}"
 
     #: The slowest shard of run 37834489097, the push of 103d721: 51 mutants
     #: tested in its 100-minute stop, 114 s each at `-j 2` after a 208 s
@@ -871,9 +876,7 @@ class TestMutationTesting:
 
     def _count(self, job: str) -> str:
         """The shard count a sharded job deals over, as the workflow writes it."""
-        if job == "changed":
-            return self.COUNT
-        return str(len(self.MUT["jobs"][job]["strategy"]["matrix"]["shard"]))
+        return self.COUNT if job == "changed" else self.WEEKLY_COUNT
 
     def test_the_changed_lines_run_on_every_push_and_pull_request_and_gate(self):
         assert {"push", "pull_request"} <= set(self.MUT["on"])
@@ -917,8 +920,8 @@ class TestMutationTesting:
             upload = next(s for s in spec["steps"] if "upload-artifact" in str(s.get("uses", "")))
             assert upload["with"]["name"] == f"{prefix}${{{{ matrix.shard }}}}", job
             report = self.MUT["jobs"][report_job]
-            needs = [self.LISTING, job] if job == "changed" else job
-            assert report["needs"] == needs, report_job
+            listing = self.LISTING if job == "changed" else self.WEEKLY_LISTING
+            assert report["needs"] == [listing, job], report_job
             cond = " ".join(report["if"].split())
             assert cond == f"always() && needs.{job}.result != 'skipped'", cond
             download = next(
@@ -1012,11 +1015,11 @@ class TestMutationTesting:
         assert "mutants_report.py" in run and "--fail-on-missed" not in run
 
     def test_every_shard_runs(self):
-        """The weekly matrix is 0 to 95 written out; the changed lines' is
-        the listing's, 0 to the count less one, which
-        `tests/test_mutants_report.py` holds `scripts/mutants_shards.py` to."""
-        shards = self.MUT["jobs"]["weekly"]["strategy"]["matrix"]["shard"]
-        assert shards == list(range(len(shards)))
+        """Both matrices are their listing job's, 0 to the count less one
+        (the changed lines' from the diff's mutants, which
+        `tests/test_mutants_report.py` holds `scripts/mutants_shards.py` to),
+        and the weekly's from `weekly-list`."""
+        assert self.MUT["jobs"]["weekly"]["strategy"]["matrix"]["shard"] == self.WEEKLY_MATRIX
         assert self.MUT["jobs"]["changed"]["strategy"]["matrix"]["shard"] == self.MATRIX
         for job in self.SHARDED:
             run = self._runs(self.MUT["jobs"][job])
@@ -1053,20 +1056,75 @@ class TestMutationTesting:
             assert f"--expect-runs {self._count(job)}" in report, report_job
             assert "--fail-on-incomplete" in report, report_job
 
+    #: The weekly schedule (the selection) and the monthly (the full set).
+    CRONS = ("41 3 * * 0", "41 5 1 * *")
+
+    def test_the_schedules_are_the_weeks_selection_and_the_months_full_set(self):
+        """Decision of 2026-12-07: the selection weekly over all of
+        rheon-core, the full set monthly and on a dispatch that asks for it.
+        The full set is about 5.5 hours of runner at ninety-six shards, at
+        the 325-minute stop, so it takes twice the shards."""
+        crons = tuple(entry["cron"] for entry in self.MUT["on"]["schedule"])
+        assert crons == self.CRONS, crons
+        tests = self.MUT["on"]["workflow_dispatch"]["inputs"]["tests"]
+        assert tests["options"] == ["selection", "full"] and tests["default"] == "selection"
+        listing = self.MUT["jobs"][self.WEEKLY_LISTING]
+        (size,) = [s for s in listing["steps"] if s.get("id") == "size"]
+        assert f"github.event.schedule == '{self.CRONS[1]}'" in size["env"]["FULL"]
+        assert "inputs.tests == 'full'" in size["env"]["FULL"]
+        assert "tests=full; shards=192; else tests=selection; shards=96" in size["run"]
+        assert " ".join(listing["if"].split()) == " ".join(self.MUT["jobs"]["weekly"]["if"].split())
+        assert self.MUT["jobs"]["weekly"]["needs"] == self.WEEKLY_LISTING
+
+    @pytest.mark.parametrize("job", ["changed", "weekly"])
+    def test_every_mutants_run_is_cheap_the_way_the_selection_says(self, job):
+        """The `mutants` cargo profile (opt-level 1, incremental) with
+        `CARGO_INCREMENTAL=1` set where the cache action's 0 would override
+        it; a nextest profile that stops a mutant's run at its first
+        failure, `mutants` (the selection) or, for the weekly pass's full
+        set, `mutants-full`; and proptest at 32 cases, which a mutant needs
+        one failing case of, not the input space."""
+        spec = self.MUT["jobs"][job]
+        (step,) = [
+            s
+            for s in spec["steps"]
+            if "cargo mutants" in s.get("run", "") and "timeout" in s["run"]
+        ]
+        assert "--profile mutants " in step["run"], job
+        assert step["env"]["CARGO_INCREMENTAL"] == "1", job
+        assert step["env"]["PROPTEST_CASES"] == "32", job
+        profile = step["env"]["NEXTEST_PROFILE"]
+        if job == "changed":
+            assert profile == "mutants"
+        else:
+            assert (
+                profile
+                == "${{ needs.weekly-list.outputs.tests == 'full' && 'mutants-full' || 'mutants' }}"
+            )
+        nextest = tomllib.loads(
+            (pathlib.Path(__file__).resolve().parents[1] / ".config/nextest.toml").read_text(
+                encoding="utf-8"
+            )
+        )["profile"]
+        assert {"mutants", "mutants-full"} <= set(nextest)
+
     def test_a_push_cannot_cancel_the_weekly_pass(self):
         assert "github.event_name" in self.MUT["concurrency"]["group"]
 
-    def _group(self, event: str, ref: str, sha: str) -> str:
+    def _group(self, event: str, ref: str, sha: str, schedule: str = "", tests: str = "") -> str:
         """The concurrency group mutants.yml gives a run, its expressions
         evaluated. They use only contexts, quoted strings, `==`, `!=`, `&&`
         and `||`, which mean what Python's `==`, `!=`, `and` and `or` mean,
         values and precedence alike."""
-        github = SimpleNamespace(event_name=event, ref=ref, sha=sha)
+        github = SimpleNamespace(
+            event_name=event, ref=ref, sha=sha, event=SimpleNamespace(schedule=schedule)
+        )
+        inputs = SimpleNamespace(tests=tests)
 
         def value(m: re.Match[str]) -> str:
             expr = m.group(1).replace("&&", " and ").replace("||", " or ")
             assert re.fullmatch(r"[\w.' =!()-]+", expr), expr
-            return str(eval(expr, {"__builtins__": {}}, {"github": github}))
+            return str(eval(expr, {"__builtins__": {}}, {"github": github, "inputs": inputs}))
 
         return re.sub(r"\$\{\{(.*?)\}\}", value, self.MUT["concurrency"]["group"])
 
@@ -1095,9 +1153,13 @@ class TestMutationTesting:
             for event in ("schedule", "workflow_dispatch", "pull_request")
         }
         assert not others & set(pushes), (others, pushes)
-        assert self._group("schedule", main, "f6" * 20) == f"mutants-schedule-{main}"
-        dispatch = self._group("workflow_dispatch", main, "f6" * 20)
-        assert dispatch == f"mutants-workflow_dispatch-{main}"
+        weekly, monthly = (self._group("schedule", main, "f6" * 20, cron) for cron in self.CRONS)
+        assert weekly == f"mutants-schedule-{main}-{self.CRONS[0]}"
+        # The first of a month that is a Sunday starts both: neither cancels the other.
+        assert weekly != monthly
+        dispatch = self._group("workflow_dispatch", main, "f6" * 20, tests="selection")
+        assert dispatch == f"mutants-workflow_dispatch-{main}-selection"
+        assert dispatch != self._group("workflow_dispatch", main, "f6" * 20, tests="full")
 
 
 class TestTheRustTestsLinkNoPython:
@@ -1109,6 +1171,9 @@ class TestTheRustTestsLinkNoPython:
     start. rheon-py has no Rust tests to lose; pytest covers it."""
 
     EXCLUDE = "--exclude rheon-py"
+    #: A `cargo test` over the workspace, whatever flags (the profile) come
+    #: between the two.
+    WORKSPACE_TEST = re.compile(r"cargo test\b[^\n]*--workspace")
     ROOT = pathlib.Path(__file__).resolve().parents[1]
 
     def test_every_workflow_leaves_the_extension_out(self):
@@ -1117,7 +1182,7 @@ class TestTheRustTestsLinkNoPython:
             for name, wf in ALL.items()
             for job_name, job in wf.get("jobs", {}).items()
             for step in job.get("steps", [])
-            if "cargo test --workspace" in str(step.get("run", ""))
+            if self.WORKSPACE_TEST.search(str(step.get("run", "")))
         ]
         assert {where.split(":")[0] for where, _ in found} >= {"ci.yml", "polars-canary.yml"}
         for where, run in found:
@@ -1128,7 +1193,7 @@ class TestTheRustTestsLinkNoPython:
         runs = [
             line
             for line in gate.splitlines()
-            if "cargo test --workspace" in line and not line.lstrip().startswith("#")
+            if self.WORKSPACE_TEST.search(line) and not line.lstrip().startswith("#")
         ]
         assert runs and all(self.EXCLUDE in line for line in runs), runs
 

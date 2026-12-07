@@ -516,6 +516,7 @@ mod tests {
     /// there, whose bounds moved by at most 8.2e-13 relative, under the
     /// bisection's own 1e-12).
     #[test]
+    #[ignore = "extended: a statistical test, 200 simulated streams of 2,000 rows"]
     fn cm_eb_covers_where_u_is_past_a_thousandth() {
         let mut seed = 0x9e37_79b9_7f4a_7c15u64;
         let mut uniform = || {

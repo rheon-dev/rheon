@@ -181,6 +181,40 @@ def test_what_ships_and_what_gates_a_push_build_release():
     assert set(named) <= {"scripts/quick.py"}, named
 
 
+# --- the Rust tests' profiles -------------------------------------------------
+
+
+def test_the_rust_test_profiles_are_dev_at_opt_level_one():
+    """`test-opt` is dev with this workspace's crates at opt-level 1 (the
+    dependencies are at 1 under dev already), and `mutants` is that with
+    incremental builds. Neither changes what decides a number: overflow
+    checks and debug assertions stay on."""
+    assert CARGO["profile"]["test-opt"] == {"inherits": "dev", "opt-level": 1}
+    assert CARGO["profile"]["mutants"] == {"inherits": "test-opt", "incremental": True}
+    assert CARGO["profile"]["dev"]["incremental"] is False
+    for name in ("test-opt", "mutants"):
+        for key in ("overflow-checks", "debug-assertions", "lto", "codegen-units"):
+            assert key not in CARGO["profile"][name], (name, key)
+
+
+def test_the_gate_and_ci_build_the_rust_tests_at_opt_level_one_and_the_loop_does_not():
+    """The gate, CI's test job and the canary build the Rust tests with
+    `--profile test-opt`; `scripts/quick.py`, the loop inside a task, whose
+    rebuild after an edit is what it spends its time on, stays on dev."""
+    assert "test_profile=test-opt" in GATE
+    for name in ("ci.yml", "polars-canary.yml"):
+        text = (REPO / ".github" / "workflows" / name).read_text(encoding="utf-8")
+        runs = [
+            line
+            for line in text.splitlines()
+            if re.search(r"cargo test\b[^\n]*--workspace", line)
+            and not line.lstrip().startswith("#")
+        ]
+        assert runs and all("--profile test-opt" in line for line in runs), (name, runs)
+    quick = (REPO / "scripts" / "quick.py").read_text(encoding="utf-8")
+    assert "test-opt" not in quick
+
+
 # --- the parallel gate -------------------------------------------------------
 
 
@@ -208,8 +242,10 @@ def test_the_gate_runs_in_parallel_and_keeps_a_serial_switch():
     assert 'pytest_or_none -q -m "$marks and serial"' in GATE
     # nextest where installed, with cargo's doctests beside it, which
     # nextest does not run; `cargo test` otherwise.
-    assert "cargo nextest run --workspace --exclude rheon-py" in GATE
-    assert "cargo test --workspace --exclude rheon-py --doc" in GATE
+    assert (
+        'cargo nextest run --cargo-profile "$test_profile" --workspace --exclude rheon-py' in GATE
+    )
+    assert 'cargo test --profile "$test_profile" --workspace --exclude rheon-py --doc' in GATE
 
 
 def test_nextest_starts_the_slowest_tests_first():

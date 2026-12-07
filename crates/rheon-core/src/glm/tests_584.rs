@@ -104,6 +104,7 @@ fn m8_3_sixteen_rows_of_zeros_determine_no_rate() {
 /// error (`1/√(n μ)`) of the batch fit of every row, where committing at
 /// the first check left it several standard errors off for good.
 #[test]
+#[ignore = "extended: a statistical test, 4 seeds of 20,000 rows"]
 fn m8_3_a_rare_event_stream_is_fitted_to_its_own_rate() {
     for seed in 1..=4u64 {
         let mut s = seed * 7919;

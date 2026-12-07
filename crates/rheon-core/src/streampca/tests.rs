@@ -699,6 +699,7 @@ fn written_late(
 /// gap the rate finds (16 against 1, `c · gap = 4 · 15/35`) is written on
 /// every row of the second half.
 #[test]
+#[ignore = "extended: a statistical test, 8 seeds, three methods"]
 fn a_tie_is_withheld_by_every_method() {
     let mut tie = vec![1.0; 20];
     tie[0] = 4.0;
@@ -827,6 +828,7 @@ fn t_row(k: usize, df: u32, s: &mut u64) -> Vec<f64> {
 /// (the scale is never below the normal's 1). Both sides here: the model
 /// near 1%, the normal reference far above it on the same draws.
 #[test]
+#[ignore = "extended: a statistical test, 1,500 simulated draws and a 200,000-row stream"]
 fn the_gate_holds_its_size_on_heavy_tailed_rows() {
     let (draws, n) = (1500, 300);
     let (mut normal_ref, mut model) = (0, 0);

@@ -76,6 +76,7 @@ fn a_run_by_squaring_neither_underflows_nor_moves_a_power_of_two() {
 /// the tree's read is the definition's, to the bit, and the definition's
 /// walk is taken on few reads.
 #[test]
+#[ignore = "extended: a statistical test, 40 seeded streams of 800 rows"]
 fn the_trees_read_is_the_definitions_on_every_row() {
     let (mut reads, before) = (0usize, fallbacks());
     for seed in 0..40u64 {
@@ -130,6 +131,7 @@ fn exact_weights_never_walk() {
 /// differ they are neighbours in `|e|`, and the weight below the boundary
 /// between them is within `4 (n + 256) u` of half, by a compensated sum.
 #[test]
+#[ignore = "extended: a statistical test, 30 seeded streams"]
 fn a_rebuilt_buffer_reads_the_live_one_and_the_backward_weights_agree() {
     let (mut reads, mut differ, mut worst) = (0usize, 0usize, 0.0f64);
     for seed in 0..30u64 {

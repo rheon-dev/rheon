@@ -839,6 +839,7 @@ fn bns_null(c: &RealizedCfg, n: usize, reps: u64, weight: impl Fn(usize) -> f64)
 /// 1.5 in turn, measured: sd 1.23) are outside the paper's asymptotics.
 /// The statistic is also unmoved by the weights' scale.
 #[test]
+#[ignore = "extended: a statistical test, 2,000 simulated streams"]
 fn bns_is_standard_normal_under_a_decay_and_weights() {
     check_bns_null(2_000, 0.06, (0.005, 0.02));
 }

@@ -402,6 +402,7 @@ fn the_skip_mode_is_restored_on_a_panic() {
 /// in the middle of a run of passed solves -- and the solves passed plus
 /// those run equal to the reference's.
 #[test]
+#[ignore = "extended: a statistical test, three seeds over every case"]
 fn a_passed_solve_moves_no_served_bit() {
     let mut passed_in_all = 0;
     for c in cases() {

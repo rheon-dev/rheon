@@ -167,3 +167,30 @@ incremental = false
 [profile.dev.package."*"]
 debug = false
 opt-level = 1
+
+# The Rust tests of the gate and of CI (scripts/gate.sh, ci.yml,
+# polars-canary.yml): the dev profile with this workspace's own crates at
+# opt-level 1, where dev builds them at 0 (the dependencies are at 1 already,
+# above). Measured on the development Mac, rheon-core's whole test run took
+# 178 s of wall time at opt-level 1 where the per-test sum at 0 was 2,529 s,
+# and rheon-polars' 222 s where it was 1,022 s; the price is the build,
+# 241 s cold for rheon-core's tests where dev takes 47 s. Overflow checks and
+# debug assertions stay on, and Rust neither reorders nor fuses
+# floating-point operations, so a test's numbers are dev's, up to a last bit
+# where a math-library call is folded or lowered differently once inlined.
+# `scripts/quick.sh` stays on `dev`: its loop is an edit and a rebuild, and
+# a rebuild after an edit to rheon-core takes 45 s at opt-level 0 and 205 s
+# at 1, not incremental.
+[profile.test-opt]
+inherits = "dev"
+opt-level = 1
+
+# The mutation tests (.github/workflows/mutants.yml): the profile above with
+# incremental compilation, since cargo-mutants rebuilds after each one-line
+# change and a rebuild redoes only what the change reaches (23 s against
+# 205 s for an edit to rheon-core at opt-level 1, measured on the Mac). Each
+# build directory is a job's own, so a stale incremental artifact cannot
+# reach another mutant.
+[profile.mutants]
+inherits = "test-opt"
+incremental = true

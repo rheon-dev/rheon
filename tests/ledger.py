@@ -63,8 +63,26 @@ ZERO_BELOW = 2.0**-40
 
 #: The modules with an ``oracle_grid`` test that do not register yet, each
 #: with why (``tests/test_oracle_ledger.py`` holds the list to the modules).
-#: Empty: every module with a grid registers.
-PENDING: dict[str, str] = {}
+#: Three modules wait for the seeds that moved out of the extended tier
+#: (2026-12-07): they run in ``oracles.yml``, with every seed they had, and
+#: their bounds are fixed in the test, not recorded in the ledger.
+PENDING: dict[str, str] = {
+    "test_common_parameters": (
+        "the 49 seeds beyond the essentials' hold a kind to itself (a half-life "
+        "against its lam, the feature order, a weight as copies of the row), so "
+        "no library's answer is there to record"
+    ),
+    "test_tdigest": (
+        "seeds 1 to 19 hold the digest's rank errors and tail means to the "
+        "`tdigest` package's under fixed tolerances; the ledger does not record "
+        "them yet"
+    ),
+    "test_windows": (
+        "seeds 2 and 3 of the relative-time grid hold each operator to its "
+        "definition written out in the test, so no library's answer is there "
+        "to record"
+    ),
+}
 
 
 @dataclass

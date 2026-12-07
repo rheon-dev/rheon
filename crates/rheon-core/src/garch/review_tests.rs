@@ -595,6 +595,7 @@ fn garch_8_figarch_short_starts_wait_on_d_se_with_no_row_floor() {
 /// each form's reports are the unit weights' to the bit, the
 /// variance-targeted GARCH's and FIGARCH's among them.
 #[test]
+#[ignore = "extended: a statistical test, seeded series of 1,200 to 4,200 rows, eight configurations"]
 fn garch_9_a_power_of_two_on_every_weight_moves_no_report() {
     let mut cfgs: Vec<GarchCfg> = [
         (GarchVol::Garch, GarchDist::Normal),
@@ -813,6 +814,7 @@ fn garch_12_no_variance_at_or_below_zero_is_reported() {
 /// in the curvature's metric, which is the rounding's. Of twelve 2,000-row
 /// series, nine fit `ν = 300`; none doubles its start.
 #[test]
+#[ignore = "extended: a statistical test, 12 seeded series of 2,000 rows"]
 fn garch_2_a_t_fit_at_its_shape_bound_starts_at_its_first_try() {
     let mut on_bound = 0;
     for seed in 0..12u64 {

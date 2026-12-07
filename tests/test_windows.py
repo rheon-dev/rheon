@@ -3364,14 +3364,24 @@ def _cut_rows(df: pl.DataFrame, ahead: bool) -> set[int]:
     return {i for i in range(df.height) if k[i] != k[-1] and last[k[i]] - t[i] < _RW}
 
 
-_REL_EXTENDED = pytest.mark.extended(reason="a grid: every closed on three seeds, ~1 s a case")
+_REL_EXTENDED = pytest.mark.extended(reason="a grid: every closed on seed 1, ~1 s a case")
+_REL_GRID = pytest.mark.oracle_grid(reason="a grid: every closed on seeds 2 and 3, ~1 s a case")
 
 
 def _rel_grid() -> list[Any]:
-    """``(closed, seed)``: ``("right", 1)`` in the essentials, the rest
-    extended."""
+    """``(closed, seed)``: ``("right", 1)`` in the essentials, the other
+    ``closed`` on seed 1 extended, and seeds 2 and 3 of every ``closed`` in
+    the oracle-grid tier (`.github/workflows/oracles.yml`), every seed kept."""
     return [
-        pytest.param(closed, seed, marks=() if (closed, seed) == ("right", 1) else _REL_EXTENDED)
+        pytest.param(
+            closed,
+            seed,
+            marks=()
+            if (closed, seed) == ("right", 1)
+            else _REL_EXTENDED
+            if seed == 1
+            else _REL_GRID,
+        )
         for closed in ("right", "left", "both", "none")
         for seed in (1, 2, 3)
     ]
