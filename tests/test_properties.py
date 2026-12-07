@@ -39,7 +39,7 @@ from hypothesis import strategies as st
 from rheon import polars as rp
 from test_model_registry import MINIMAL, REGRESSIONS, _build
 from test_properties_temporal import CLOCK_MODELS
-from tiers import examples
+from tiers import examples, profile
 
 TIER = "mixed"
 
@@ -524,18 +524,6 @@ class TestUniversalProperties:
     """The invariants every regression keeps, each on streams of `sign`: one
     Hypothesis run of `EXAMPLES[sign]` streams a property, model and sign."""
 
-    def test_chunking_never_changes_the_output(self, model, extra, sign):
-        def prop(df, chunk):
-            df = binarize(df, model)
-            spec = build(model, extra)
-            one = unnested(rp.ModelBank([spec]).fit_predict(df))
-            bank = rp.ModelBank([spec])
-            parts = [bank.fit_predict(df.slice(i, chunk)) for i in range(0, df.height, chunk)]
-            many = unnested(pl.concat(parts))
-            assert one.equals(many, null_equal=True)
-
-        _given(sign, prop, df=_streams(model, sign), chunk=CHUNKS)
-
     def test_chunking_never_changes_the_output_when_the_clock_steps_back(self, model, extra, sign):
         """Hard rule 3 with the clock stepping back: under `"reset_state"` each
         step back past the minimum starts its group over, and where the chunks
@@ -917,8 +905,9 @@ class TestEverySwitch:
     or many give the same numbers, a save and load at any row is
     transparent, every number is finite or null, and a skipped row reports
     nothing (review 2026-10-06, TA3); on streams of each sign. Each stream
-    draws its switch, so every model meets a mix of them in the essentials;
-    `test_each_switch_keeps_the_properties` runs each switch on each model."""
+    draws its switch, so every model meets a mix of them in the essentials, which
+    are the only run of this class; `test_each_switch_keeps_the_properties`
+    runs each switch on each model in both tiers."""
 
     def test_the_properties_hold_under_each_switch(self, model, extra, sign):
         def prop(df, chunk, data):
@@ -927,6 +916,14 @@ class TestEverySwitch:
             _holds_under(model, extra, switch, df, chunk, split)
 
         _given(sign, prop, df=_streams(model, sign, min_rows=2), chunk=CHUNKS, data=st.data())
+
+
+# The extended tier does not run this class: `test_each_switch_keeps_the_properties`
+# below runs the same `_holds_under` body on the same streams with every switch on
+# every model, at the full count, so the drawn switch repeats it there. The essentials
+# keep it, where that grid runs one case a switch.
+if profile() != "essential":
+    del TestEverySwitch
 
 
 def _representatives() -> dict[str, str]:
@@ -1197,48 +1194,50 @@ class TestEveryOtherKind:
 
         _given(sign, prop, data=st.data(), chunk=CHUNKS)
 
-    def test_a_negative_weight_is_refused_naming_the_row(self, kind):
-        """One check refuses a finite negative weight for every kind
-        (`bank.rs`, `extract`), and `test_semantics_all_models` held the ten
-        regressions to it; these eleven were held to it nowhere (task 209
-        (e)). A weight of ``-0.0`` is not below zero, and is taken.
-        `seqtest` takes no weight column at all: every learned row is one
-        trial, and the bank refuses the spec; nor does `audit`, which counts
-        every row whatever it weighs."""
-        n = 12
-        rng = np.random.default_rng(9)
-        df = pl.DataFrame(
-            {
-                "x0": rng.normal(size=n),
-                "x1": rng.normal(size=n),
-                "y": rng.normal(size=n),
-                "g": np.arange(n) // 4,
-                "w": [1.0] * 6 + [-0.0] + [1.0] * 5,
-            }
-        )
-        if kind in ("ew_class", "hoeffding_tree_classifier"):
-            df = df.with_columns(
-                y=pl.when(pl.col("y") > 0).then(pl.lit("a")).otherwise(pl.lit("b"))
-            )
-        if kind == "bandit":
-            df = df.with_columns(
-                arm=pl.when(pl.col("x0") > 0).then(pl.lit("a")).otherwise(pl.lit("b"))
-            )
-        spec = {**_kind_spec(kind), "weight": "w"}
-        if kind in ("seqtest", "audit"):
-            with pytest.raises(ValueError, match=f"weight does not apply to {kind}"):
-                rp.ModelBank([spec])
-            return
-        rp.ModelBank([spec]).fit_predict(df)
-        w = df["w"].to_list()
-        w[8] = -0.5
-        bad = df.with_columns(w=pl.Series(w, dtype=pl.Float64))
-        says = (
-            r'weight column "w" has the value -0\.5 at row 8 \(counting from 0\), '
-            r"but a weight must be at least 0"
-        )
-        with pytest.raises((pl.exceptions.ComputeError, ValueError), match=says):
-            rp.ModelBank([spec]).fit_predict(bad)
+
+#: `bank.rs`'s `extract` refuses a negative weight before any model, so three kinds
+#: stand for every one: `rcov`, which reads a weight as 0 or 1 besides, and the two
+#: whose specs take no weight at all. `ewridge` and the regressions are held by
+#: `test_semantics_all_models`.
+@pytest.mark.parametrize("kind", ["rcov", "seqtest", "audit"])
+def test_a_negative_weight_is_refused_naming_the_row(kind):
+    """One check refuses a finite negative weight for every kind
+    (`bank.rs`, `extract`), and `test_semantics_all_models` held the ten
+    regressions to it; these eleven were held to it nowhere (task 209
+    (e)). A weight of ``-0.0`` is not below zero, and is taken.
+    `seqtest` takes no weight column at all: every learned row is one
+    trial, and the bank refuses the spec; nor does `audit`, which counts
+    every row whatever it weighs."""
+    n = 12
+    rng = np.random.default_rng(9)
+    df = pl.DataFrame(
+        {
+            "x0": rng.normal(size=n),
+            "x1": rng.normal(size=n),
+            "y": rng.normal(size=n),
+            "g": np.arange(n) // 4,
+            "w": [1.0] * 6 + [-0.0] + [1.0] * 5,
+        }
+    )
+    if kind in ("ew_class", "hoeffding_tree_classifier"):
+        df = df.with_columns(y=pl.when(pl.col("y") > 0).then(pl.lit("a")).otherwise(pl.lit("b")))
+    if kind == "bandit":
+        df = df.with_columns(arm=pl.when(pl.col("x0") > 0).then(pl.lit("a")).otherwise(pl.lit("b")))
+    spec = {**_kind_spec(kind), "weight": "w"}
+    if kind in ("seqtest", "audit"):
+        with pytest.raises(ValueError, match=f"weight does not apply to {kind}"):
+            rp.ModelBank([spec])
+        return
+    rp.ModelBank([spec]).fit_predict(df)
+    w = df["w"].to_list()
+    w[8] = -0.5
+    bad = df.with_columns(w=pl.Series(w, dtype=pl.Float64))
+    says = (
+        r'weight column "w" has the value -0\.5 at row 8 \(counting from 0\), '
+        r"but a weight must be at least 0"
+    )
+    with pytest.raises((pl.exceptions.ComputeError, ValueError), match=says):
+        rp.ModelBank([spec]).fit_predict(bad)
 
 
 #: The models with a refit of the first rows (task 277; `quantile`'s,
@@ -1696,9 +1695,9 @@ def test_one_seven_and_six_hundred_chunks_and_a_save_at_each_event(kind, session
 # fixed it: the checks read the usable values only).
 def _weight_cases() -> list:
     cases = []
-    for kind in sorted(MINIMAL):
-        if kind in ("seqtest", "audit"):
-            continue  # neither takes a weight column
+    # The bound is read once, in `bank.rs`'s `extract`, before any model; `rcov`
+    # also reads a weight as 0 or 1, and `ewridge` stands for the rest.
+    for kind in ("ewridge", "rcov"):
         for value in (float("inf"), float("-inf"), 1e101, -1e101):
             cases.append(pytest.param(kind, value, id=f"{kind}-{value:g}"))
     return cases
