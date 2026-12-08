@@ -2968,4 +2968,58 @@ mod tests {
             }
         }
     }
+
+    /// The constraint projection a solve keeps ([`ProjCache`]) is the one a
+    /// reader would build: at every row of a stream with rows that learn,
+    /// rows that only decay (which leave it stale) and rows of no weight,
+    /// the model's leverage, solve and diagonal read the bits a clone's
+    /// do, a clone starting with no projection and building its own.
+    #[test]
+    fn a_kept_projection_reads_the_bits_a_fresh_one_does() {
+        use crate::OnlineModel;
+        let mut m = Rls::new(RlsCfg {
+            constraints: Some(LinearConstraints {
+                matrix: vec![vec![1.0, 1.0, 0.0, 0.0], vec![0.0, 1.0, -1.0, 0.0]],
+                rhs: vec![1.5, 0.25],
+            }),
+            n_features: 4,
+            ..rls_cfg(4, 1, 50.0, 1.0)
+        })
+        .unwrap();
+        let mut state = 7u64;
+        let (mut saw_fresh, mut saw_stale) = (false, false);
+        for i in 0..200 {
+            let x: Vec<f64> = (0..4).map(|_| lcg(&mut state)).collect();
+            let y = if i % 7 == 3 {
+                None
+            } else {
+                Some(x[0] - 2.0 * x[2] + 0.1 * lcg(&mut state))
+            };
+            let weight = if i % 11 == 5 { 0.0 } else { 1.0 };
+            let fresh = m.clone();
+            for need_vec in [false, true] {
+                let read = |m: &Rls| {
+                    let (mut h, mut g, mut d) = (Vec::new(), Vec::new(), Vec::new());
+                    m.row_gram_leverage_into(&x, 1.0, need_vec, &mut h, &mut g, &mut d);
+                    [h, g, d].concat()
+                };
+                assert_eq!(
+                    bits(&read(&m)),
+                    bits(&read(&fresh)),
+                    "row {i}, vecs {need_vec}"
+                );
+            }
+            let (mut a, mut b) = (Vec::new(), Vec::new());
+            m.row_error_inflation_into(&x, 1.0, &mut a);
+            fresh.row_error_inflation_into(&x, 1.0, &mut b);
+            assert_eq!(bits(&a), bits(&b), "row {i}, inflation");
+            match m.proj.state {
+                ProjState::Fresh => saw_fresh = true,
+                ProjState::Stale => saw_stale = true,
+                ProjState::Singular => {}
+            }
+            m.step(&x, &[y], 1.0, weight);
+        }
+        assert!(saw_fresh && saw_stale, "both states were read");
+    }
 }
