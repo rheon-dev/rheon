@@ -382,12 +382,19 @@ impl Store {
     /// key, empty ones skipped: `collapsed` for the floor's bucket.
     fn reps_and_weights(&self) -> impl DoubleEndedIterator<Item = (f64, f64, bool)> + '_ {
         debug_assert_eq!(self.reps.len(), self.keys.len());
-        self.reps
-            .iter()
-            .zip(&self.w)
-            .zip(&self.keys)
-            .filter(|((_, w), _)| **w > 0.0)
-            .map(|((&r, &w), &k)| (r, w, Some(k) == self.floor))
+        // Keys ascend, so only the first bucket can be the floor's: its key
+        // is the one comparison, the rest are read without their keys.
+        let first = match (self.reps.first(), self.w.first(), self.keys.first()) {
+            (Some(&r), Some(&w), Some(&k)) if w > 0.0 => Some((r, w, Some(k) == self.floor)),
+            _ => None,
+        };
+        let rest = self.reps.get(1..).unwrap_or_default();
+        first.into_iter().chain(
+            rest.iter()
+                .zip(self.w.get(1..).unwrap_or_default())
+                .filter(|(_, w)| **w > 0.0)
+                .map(|(&r, &w)| (r, w, false)),
+        )
     }
 
     /// The buckets as `(representative, weight)`, ascending by key, empty
