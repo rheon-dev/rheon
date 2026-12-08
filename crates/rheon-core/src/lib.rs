@@ -126,6 +126,7 @@ mod isotonic;
 mod kalman;
 mod krls;
 mod lasso;
+mod leaf_linear;
 mod lincon;
 mod margbins;
 mod marginal;
@@ -296,6 +297,7 @@ pub use hoeffding_tree_classifier::{
 };
 pub use hoeffding_tree_regressor::{
     HoeffdingTreeRegressor, HoeffdingTreeRegressorCfg, reg_obs_reserve, reg_struct_bytes,
+    reg_struct_bytes_with,
 };
 pub use holt::{
     HOLT_MAX_HORIZONS, HOLT_MAX_STATE_BYTES, HOLT_STATE_BYTES_CEILING, Holt, HoltCfg, HoltSeason,
@@ -324,6 +326,10 @@ pub use krls::{
     KernelKind, Krls, KrlsCfg,
 };
 pub use lasso::{Lasso, LassoCfg};
+pub use leaf_linear::{
+    LeafLinear, LeafLinearCfg, LeafLinearKind, LeafQuantileCfg, LeafQuantiles,
+    LocalConformalInterval, RegLeafPrediction,
+};
 pub use lincon::LinearConstraints;
 pub use margbins::{
     BinCfg, BinRule, BinStat, DEFAULT_BUDGET_MIB, default_bin_warm_rows,

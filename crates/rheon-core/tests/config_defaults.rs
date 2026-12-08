@@ -16,7 +16,8 @@ use rheon_core::{
     Dependence, DependenceCfg, DependenceMeasure, EvidenceCfg, EwClassOpts, HmmCfgExtras,
     HoeffdingTreeClassifier, HoeffdingTreeClassifierCfg, HoeffdingTreeRegressor,
     HoeffdingTreeRegressorCfg, Holt, HoltCfg, HoltSeason, HoltStart, KalmanFilter, KalmanObs,
-    Kswin, KswinCfg, LeafPrediction, OnClockReset, SarimaEstimate, SplitCriterion, WindowClosed,
+    Kswin, KswinCfg, LeafLinearCfg, LeafLinearKind, LeafPrediction, LeafQuantileCfg, OnClockReset,
+    RegLeafPrediction, SarimaEstimate, SplitCriterion, WindowClosed,
 };
 
 /// Every `pub struct *Cfg` in `crates/rheon-core/src/`, sorted: a new config
@@ -59,6 +60,8 @@ const ALL_CORE_CFGS: &[&str] = &[
     "KrlsCfg",
     "KswinCfg",
     "LassoCfg",
+    "LeafLinearCfg",
+    "LeafQuantileCfg",
     "MarginalCfg",
     "MicroCfg",
     "PaCfg",
@@ -90,6 +93,8 @@ const DEFAULT_CORE_CFGS: &[&str] = &[
     "HoeffdingTreeRegressorCfg",
     "HoltCfg",
     "KswinCfg",
+    "LeafLinearCfg",
+    "LeafQuantileCfg",
 ];
 
 fn collect_rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -305,8 +310,29 @@ fn every_default_core_config_matches_its_documented_defaults_and_validates() {
     assert_eq!(htr.max_depth, None);
     assert_eq!(htr.min_weight, 0.0);
     assert_eq!(htr.max_state_bytes, None);
+    assert_eq!(htr.leaf_prediction, RegLeafPrediction::Mean);
+    assert_eq!(htr.leaf_model, LeafLinearCfg::default());
+    assert_eq!(htr.leaf_quantiles, None);
     HoeffdingTreeRegressor::new(htr.clone()).unwrap();
     roundtrip_named(&htr, "HoeffdingTreeRegressorCfg::default()");
+
+    // LeafLinearCfg
+    let ll = LeafLinearCfg::default();
+    assert_eq!(ll.kind, LeafLinearKind::Perceptron);
+    assert_eq!(ll.learning_rate, 0.01);
+    assert_eq!(ll.l2, 0.0);
+    assert_eq!(ll.ridge, 1.0);
+    assert!(ll.standardize);
+    assert_eq!(ll.model_selector_decay, 0.95);
+    ll.validate("leaf_linear").unwrap();
+    roundtrip_named(&ll, "LeafLinearCfg::default()");
+
+    // LeafQuantileCfg
+    let lq = LeafQuantileCfg::default();
+    assert_eq!(lq.relative_accuracy, rheon_core::DDSKETCH_RELATIVE_ACCURACY);
+    assert_eq!(lq.max_bins, 128);
+    lq.validate("leaf_quantiles").unwrap();
+    roundtrip_named(&lq, "LeafQuantileCfg::default()");
 
     // HoltCfg
     let holt = HoltCfg::default();

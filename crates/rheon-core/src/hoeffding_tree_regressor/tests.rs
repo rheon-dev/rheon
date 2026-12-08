@@ -26,6 +26,7 @@ fn no_platform_math_library_is_called() {
             include_str!("../hoeffding_tree_regressor.rs"),
         ),
         ("qo.rs", include_str!("qo.rs")),
+        ("leaf_linear.rs", include_str!("../leaf_linear.rs")),
     ];
     let platform = [
         ".ln(", ".ln_1p(", ".log(", ".log2(", ".log10(", ".exp(", ".exp2(", ".exp_m1(", ".powf(",
@@ -645,4 +646,230 @@ fn a_leaf_made_at_max_depth_is_inactive() {
     );
     assert_eq!(m.n_leaves(0), 2);
     assert!(m.trees[0].leaves.iter().all(|l| !l.active));
+}
+
+#[test]
+fn linear_leaves_beat_mean_leaves_and_keep_contracts() {
+    use crate::leaf_linear::{LeafLinearCfg, LeafLinearKind, RegLeafPrediction};
+
+    let run = |mode: RegLeafPrediction, lm: LeafLinearCfg| {
+        let cfg = HoeffdingTreeRegressorCfg {
+            n_features: 2,
+            n_targets: 1,
+            grace_period: 40.0,
+            delta: 1e-2,
+            max_slots: 16,
+            leaf_prediction: mode,
+            leaf_model: lm,
+            ..Default::default()
+        };
+        let mut m = HoeffdingTreeRegressor::new(cfg.clone()).unwrap();
+        let mut s = 0xDEAD_BEEF_u64;
+        let mut mae = 0.0;
+        let mut n_eval = 0usize;
+        for i in 0..1600 {
+            let x = [lcg(&mut s) * 2.0, lcg(&mut s) * 2.0];
+            // Piecewise-linear target across x0 = 0.
+            let y = if x[0] <= 0.0 {
+                1.0 + 3.0 * x[0] - 1.5 * x[1]
+            } else {
+                -2.0 - 2.5 * x[0] + 2.0 * x[1]
+            } + 0.05 * lcg(&mut s);
+            // Prequential invariance: predict == step to the bit.
+            let pre = m.predict(&x, 1.0);
+            let st = m.step(&x, &[Some(y)], 1.0, 1.0);
+            assert_eq!(pre.pred[0].to_bits(), st.pred[0].to_bits());
+            assert_eq!(pre.n_eff.to_bits(), st.n_eff.to_bits());
+            assert!(m.state_bytes() <= m.reserved_bytes());
+            assert!(m.reserved_bytes() <= cfg.cap());
+            if i >= 800 && st.pred[0].is_finite() {
+                mae += (y - st.pred[0]).abs();
+                n_eval += 1;
+            }
+        }
+        (m, mae / n_eval as f64)
+    };
+
+    let (_, mae_mean) = run(RegLeafPrediction::Mean, LeafLinearCfg::default());
+    let (m_perc, mae_perc) = run(
+        RegLeafPrediction::Model,
+        LeafLinearCfg {
+            kind: LeafLinearKind::Perceptron,
+            learning_rate: 0.05,
+            standardize: true,
+            ..Default::default()
+        },
+    );
+    let (m_ridge, mae_ridge) = run(
+        RegLeafPrediction::Model,
+        LeafLinearCfg {
+            kind: LeafLinearKind::Ridge,
+            ridge: 0.1,
+            standardize: true,
+            ..Default::default()
+        },
+    );
+    let (m_adap, mae_adap) = run(
+        RegLeafPrediction::Adaptive,
+        LeafLinearCfg {
+            kind: LeafLinearKind::Ridge,
+            ridge: 0.1,
+            standardize: true,
+            ..Default::default()
+        },
+    );
+    assert!(
+        mae_perc < mae_mean * 0.45,
+        "perceptron should beat mean: perc={mae_perc}, mean={mae_mean}"
+    );
+    assert!(
+        mae_ridge < mae_mean * 0.25,
+        "ridge should beat mean decisively: ridge={mae_ridge}, mean={mae_mean}"
+    );
+    assert!(
+        mae_adap < mae_mean * 0.25,
+        "adaptive should select ridge and beat mean: adap={mae_adap}, mean={mae_mean}"
+    );
+    assert!(m_perc.n_leaves(0) >= 2);
+    assert!(m_ridge.n_leaves(0) >= 2);
+    assert!(m_adap.n_leaves(0) >= 2);
+
+    // State save/restore bit-identity & corruption checks on linear-leaf tree.
+    let bytes = rmp_serde::to_vec_named(&m_adap.state()).unwrap();
+    let st: State = rmp_serde::from_slice(&bytes).unwrap();
+    let mut restored = HoeffdingTreeRegressor::restore(&st).unwrap();
+    assert_eq!(restored, m_adap);
+    let mut orig = m_adap.clone();
+    let x_next = [0.65, -0.4];
+    assert_eq!(
+        restored.step(&x_next, &[Some(-3.8)], 1.0, 1.0).pred[0].to_bits(),
+        orig.step(&x_next, &[Some(-3.8)], 1.0, 1.0).pred[0].to_bits()
+    );
+    // Zero-weight row leaves state untouched.
+    let before = restored.clone();
+    let _ = restored.step(&[1e6, -1e6], &[Some(1e9)], 1.0, 0.0);
+    assert_eq!(restored, before);
+
+    // Corruption check: truncated leaf_models is refused on restore.
+    let mut bad = m_adap.clone();
+    bad.trees[0].leaf_models.pop();
+    assert!(HoeffdingTreeRegressor::restore(&bad.state()).is_err());
+}
+
+#[test]
+fn leaf_quantiles_and_heteroscedastic_local_conformal_intervals() {
+    use crate::leaf_linear::{
+        LeafLinearCfg, LeafLinearKind, LeafQuantileCfg, LocalConformalInterval, RegLeafPrediction,
+    };
+
+    let qcfg = LeafQuantileCfg {
+        relative_accuracy: 0.01,
+        max_bins: 64,
+    };
+    let cfg = HoeffdingTreeRegressorCfg {
+        n_features: 2,
+        n_targets: 1,
+        grace_period: 40.0,
+        delta: 1e-2,
+        max_slots: 16,
+        leaf_prediction: RegLeafPrediction::Adaptive,
+        leaf_model: LeafLinearCfg {
+            kind: LeafLinearKind::Ridge,
+            ridge: 0.5,
+            standardize: true,
+            ..Default::default()
+        },
+        leaf_quantiles: Some(qcfg),
+        max_state_bytes: Some(32_768),
+        ..Default::default()
+    };
+    let mut m = HoeffdingTreeRegressor::new(cfg.clone()).unwrap();
+    let mut lc = LocalConformalInterval::new(1, &[0.5, 0.9], 0.05, true).unwrap();
+    let mut s = 0x6210_2026_u64;
+    let mut q_cov = 0usize;
+    let mut q_n = 0usize;
+    let mut c_cov = 0usize;
+    let mut c_n = 0usize;
+    let mut w_low = 0.0;
+    let mut n_low = 0usize;
+    let mut w_high = 0.0;
+    let mut n_high = 0usize;
+
+    for i in 0..3500 {
+        let high = lcg(&mut s) > 0.0;
+        let mag = 0.35 + 0.8 * (lcg(&mut s) + 1.0);
+        let x0 = if high { mag } else { -mag };
+        let x1 = lcg(&mut s) * 2.0;
+        let x = [x0, x1];
+        let z = (lcg(&mut s) + lcg(&mut s) + lcg(&mut s)) * 0.577_350_269;
+        let sigma = if high { 2.5 } else { 0.25 };
+        // Different means + slopes + noise levels on the two halves.
+        let y = if high {
+            5.0 + 1.5 * x1 + sigma * z
+        } else {
+            -5.0 + 1.5 * x1 + sigma * z
+        };
+        let iv_q = m.predict_interval(&x, 0.90)[0];
+        let sc = m.predict_scales(&x)[0];
+        let st = m.step(&x, &[Some(y)], 1.0, 1.0);
+        let iv_c = lc.step_target(0, st.pred[0], sc, Some(y), 1.0, 1.0);
+
+        assert!(m.state_bytes() <= m.reserved_bytes());
+        assert!(m.reserved_bytes() <= cfg.cap());
+
+        if i >= 1200 {
+            if iv_q.1.is_finite() && iv_q.2.is_finite() {
+                q_n += 1;
+                if y >= iv_q.1 && y <= iv_q.2 {
+                    q_cov += 1;
+                }
+            }
+            if iv_c[1].0.is_finite() && iv_c[1].1.is_finite() {
+                assert!(iv_c[1].0 <= iv_c[0].0 && iv_c[0].1 <= iv_c[1].1);
+                c_n += 1;
+                if y >= iv_c[1].0 && y <= iv_c[1].1 {
+                    c_cov += 1;
+                }
+                let width = iv_c[1].1 - iv_c[1].0;
+                if high {
+                    w_high += width;
+                    n_high += 1;
+                } else {
+                    w_low += width;
+                    n_low += 1;
+                }
+            }
+        }
+    }
+    let emp_q = q_cov as f64 / q_n as f64;
+    let emp_c = c_cov as f64 / c_n as f64;
+    assert!(
+        (emp_q - 0.90).abs() < 0.05,
+        "leaf quantile 90% coverage out of band: {emp_q}"
+    );
+    assert!(
+        (emp_c - 0.90).abs() < 0.04,
+        "local conformal 90% coverage out of band: {emp_c}"
+    );
+    let width_ratio = (w_high / n_high as f64) / (w_low / n_low as f64);
+    assert!(
+        width_ratio > 5.0,
+        "heteroscedastic local conformal should adapt width by >5x across 10x noise regimes, got {width_ratio}"
+    );
+
+    // Save/restore round-trip preserves quantile interval predictions to the bit.
+    let bytes = rmp_serde::to_vec_named(&m.state()).unwrap();
+    let st: State = rmp_serde::from_slice(&bytes).unwrap();
+    let back = HoeffdingTreeRegressor::restore(&st).unwrap();
+    let probe = [0.8, -0.3];
+    let a = m.predict_interval(&probe, 0.90)[0];
+    let b = back.predict_interval(&probe, 0.90)[0];
+    assert_eq!(a.0.to_bits(), b.0.to_bits());
+    assert_eq!(a.1.to_bits(), b.1.to_bits());
+    assert_eq!(a.2.to_bits(), b.2.to_bits());
+
+    // Corruption check: truncated leaf_quantiles is refused on restore.
+    let mut bad = m.clone();
+    bad.trees[0].leaf_quantiles.pop();
+    assert!(HoeffdingTreeRegressor::restore(&bad.state()).is_err());
 }

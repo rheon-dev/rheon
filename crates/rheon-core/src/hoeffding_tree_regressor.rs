@@ -50,11 +50,15 @@
 use serde::{Deserialize, Serialize};
 
 use crate::clock_span::{DEFAULT_STATE_BYTES, check_max_state_bytes};
+use crate::ddsketch::Mapping as DdSketchMapping;
+use crate::leaf_linear::{
+    LeafLinear, LeafLinearCfg, LeafQuantileCfg, LeafQuantiles, RegLeafPrediction,
+};
 use crate::model::{
     ModelState, OnlineModel, State, StateError, Step, check_dims, check_min_weight, check_schema,
 };
 
-mod qo;
+pub(crate) mod qo;
 use qo::{QO_HEADER_BYTES, QO_SLOT_BYTES, QoObserver, TargetVar};
 
 /// Packed tree header bytes.
@@ -65,6 +69,14 @@ const REG_BRANCH_BYTES: u64 = 20;
 const REG_LEAF_BYTES: u64 = 35;
 /// Default effective depth ceiling when `max_depth` is `None`.
 const DEFAULT_MAX_DEPTH: usize = u16::MAX as usize;
+
+fn is_default_leaf_pred(p: &RegLeafPrediction) -> bool {
+    *p == RegLeafPrediction::Mean
+}
+
+fn is_default_leaf_model(m: &LeafLinearCfg) -> bool {
+    *m == LeafLinearCfg::default()
+}
 
 /// Configuration for [`HoeffdingTreeRegressor`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -93,6 +105,15 @@ pub struct HoeffdingTreeRegressorCfg {
     pub min_weight: f64,
     /// Per-group packed state cap in bytes (`None` = 256 KB; max 64 MiB).
     pub max_state_bytes: Option<u64>,
+    /// Leaf prediction mode (`Mean` default, `Model`, or `Adaptive`).
+    #[serde(default, skip_serializing_if = "is_default_leaf_pred")]
+    pub leaf_prediction: RegLeafPrediction,
+    /// Online linear leaf settings (used when `leaf_prediction != Mean`).
+    #[serde(default, skip_serializing_if = "is_default_leaf_model")]
+    pub leaf_model: LeafLinearCfg,
+    /// Optional per-leaf bounded residual quantile sketch settings (`None` default).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leaf_quantiles: Option<LeafQuantileCfg>,
 }
 
 impl Default for HoeffdingTreeRegressorCfg {
@@ -110,6 +131,9 @@ impl Default for HoeffdingTreeRegressorCfg {
             max_depth: None,
             min_weight: 0.0,
             max_state_bytes: None,
+            leaf_prediction: RegLeafPrediction::Mean,
+            leaf_model: LeafLinearCfg::default(),
+            leaf_quantiles: None,
         }
     }
 }
@@ -119,6 +143,13 @@ pub fn reg_struct_bytes(n_leaves: usize, n_branches: usize) -> u64 {
     REG_HEADER_BYTES
         .saturating_add(REG_BRANCH_BYTES.saturating_mul(n_branches as u64))
         .saturating_add(REG_LEAF_BYTES.saturating_mul(n_leaves as u64))
+}
+
+/// Packed structural bytes of one regression tree with `extra_per_leaf` bytes
+/// per leaf (linear leaf model and/or per-leaf residual quantile sketch).
+pub fn reg_struct_bytes_with(n_leaves: usize, n_branches: usize, extra_per_leaf: u64) -> u64 {
+    reg_struct_bytes(n_leaves, n_branches)
+        .saturating_add(extra_per_leaf.saturating_mul(n_leaves as u64))
 }
 
 /// Worst-case packed observer bytes reserved for one active regression leaf.
@@ -138,10 +169,21 @@ impl HoeffdingTreeRegressorCfg {
         self.cap() / (self.n_targets.max(1) as u64)
     }
 
+    /// Extra worst-case bytes reserved per leaf for linear models and/or quantile sketches.
+    pub fn leaf_extra_bytes(&self) -> u64 {
+        let lin = if self.leaf_prediction.uses_linear() {
+            self.leaf_model.leaf_bytes(self.n_features)
+        } else {
+            0
+        };
+        let quant = self.leaf_quantiles.map_or(0, |q| q.leaf_bytes());
+        lin.saturating_add(quant)
+    }
+
     /// Minimum bytes needed for one active root leaf with observers per target.
     pub fn min_state_bytes(&self) -> u64 {
-        let one_tree =
-            reg_struct_bytes(1, 0).saturating_add(reg_obs_reserve(self.n_features, self.max_slots));
+        let one_tree = reg_struct_bytes_with(1, 0, self.leaf_extra_bytes())
+            .saturating_add(reg_obs_reserve(self.n_features, self.max_slots));
         one_tree.saturating_mul(self.n_targets as u64)
     }
 
@@ -203,6 +245,10 @@ impl HoeffdingTreeRegressorCfg {
                  max_depth or leave it out."
             ));
         }
+        no.take(self.leaf_model.validate(k_name));
+        if let Some(qcfg) = &self.leaf_quantiles {
+            no.take(qcfg.validate(k_name));
+        }
         no.take(check_min_weight(k_name, self.min_weight));
         no.take(check_max_state_bytes(k_name, self.max_state_bytes));
         if self.n_features >= 1
@@ -211,7 +257,7 @@ impl HoeffdingTreeRegressorCfg {
             && self.max_state_bytes != Some(0)
         {
             let cap = self.cap();
-            let one_tree = reg_struct_bytes(1, 0)
+            let one_tree = reg_struct_bytes_with(1, 0, self.leaf_extra_bytes())
                 .saturating_add(reg_obs_reserve(self.n_features, self.max_slots));
             if cap <= crate::clock_span::STATE_BYTES_CEILING && one_tree > self.per_tree_cap() {
                 let need = one_tree.saturating_mul(self.n_targets as u64);
@@ -270,7 +316,7 @@ impl RegLeaf {
 /// Whether the two sides' means differ at level `delta` over `tried` cuts:
 /// the two-sample `t` at the pooled spread against Student's `t` on `W − 2`
 /// degrees of freedom, `W` the sides' weight.
-fn means_differ(l: &TargetVar, r: &TargetVar, delta: f64, tried: usize) -> bool {
+pub(crate) fn means_differ(l: &TargetVar, r: &TargetVar, delta: f64, tried: usize) -> bool {
     let w = l.n + r.n;
     if !(w > 2.0 && l.n > 0.0 && r.n > 0.0) {
         return false;
@@ -327,10 +373,28 @@ struct RegTree {
     root: NodeRef,
     target_weight: f64,
     rows_learned: u64,
+    /// Optional per-leaf online linear models (`len == leaves.len()` when
+    /// `cfg.leaf_prediction != Mean`, empty otherwise).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    leaf_models: Vec<LeafLinear>,
+    /// Optional per-leaf bounded residual quantile sketches (`len == leaves.len()`
+    /// when `cfg.leaf_quantiles.is_some()`, empty otherwise).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    leaf_quantiles: Vec<LeafQuantiles>,
 }
 
 impl RegTree {
-    fn new() -> Self {
+    fn new(cfg: &HoeffdingTreeRegressorCfg) -> Self {
+        let leaf_models = if cfg.leaf_prediction.uses_linear() {
+            vec![LeafLinear::new(cfg.n_features, &cfg.leaf_model)]
+        } else {
+            Vec::new()
+        };
+        let leaf_quantiles = if cfg.leaf_quantiles.is_some() {
+            vec![LeafQuantiles::default()]
+        } else {
+            Vec::new()
+        };
         Self {
             // The root is active; at `max_depth = 0` its first row drops its
             // observers.
@@ -339,6 +403,14 @@ impl RegTree {
             root: NodeRef::Leaf(0),
             target_weight: 0.0,
             rows_learned: 0,
+            leaf_models,
+            leaf_quantiles,
+        }
+    }
+
+    fn refill_quantiles(&mut self, map: &DdSketchMapping) {
+        for q in &mut self.leaf_quantiles {
+            q.refill(map);
         }
     }
 
@@ -359,12 +431,31 @@ impl RegTree {
         }
     }
 
-    fn state_bytes(&self) -> u64 {
+    #[inline]
+    fn predict_leaf(&self, li: usize, x: &[f64], cfg: &HoeffdingTreeRegressorCfg) -> f64 {
+        let lf = &self.leaves[li];
+        if lf.stats.n <= 0.0 {
+            return f64::NAN;
+        }
+        if self.leaf_models.is_empty() {
+            lf.stats.mean
+        } else {
+            self.leaf_models[li].predict_leaf(x, lf.stats.mean, cfg.leaf_prediction)
+        }
+    }
+
+    fn state_bytes(&self, cfg: &HoeffdingTreeRegressorCfg) -> u64 {
         let mut b = reg_struct_bytes(self.leaves.len(), self.branches.len());
+        for lm in &self.leaf_models {
+            b = b.saturating_add(lm.bytes(&cfg.leaf_model));
+        }
+        for lq in &self.leaf_quantiles {
+            b = b.saturating_add(lq.bytes());
+        }
         for lf in &self.leaves {
             if let Some(obs) = &lf.obs {
                 for ob in obs {
-                    b += ob.bytes();
+                    b = b.saturating_add(ob.bytes());
                 }
             }
         }
@@ -373,12 +464,20 @@ impl RegTree {
 
     fn reserved_bytes(&self, cfg: &HoeffdingTreeRegressorCfg) -> u64 {
         let active = self.leaves.iter().filter(|l| l.active).count() as u64;
-        reg_struct_bytes(self.leaves.len(), self.branches.len())
-            + active * reg_obs_reserve(cfg.n_features, cfg.max_slots)
+        reg_struct_bytes_with(
+            self.leaves.len(),
+            self.branches.len(),
+            cfg.leaf_extra_bytes(),
+        )
+        .saturating_add(active.saturating_mul(reg_obs_reserve(cfg.n_features, cfg.max_slots)))
     }
 
-    fn may_grow(&self, tree_cap: u64) -> bool {
-        reg_struct_bytes(self.leaves.len() + 1, self.branches.len() + 1) <= tree_cap
+    fn may_grow(&self, cfg: &HoeffdingTreeRegressorCfg, tree_cap: u64) -> bool {
+        reg_struct_bytes_with(
+            self.leaves.len() + 1,
+            self.branches.len() + 1,
+            cfg.leaf_extra_bytes(),
+        ) <= tree_cap
     }
 
     /// `ceil(grace_period)` as a row count, at least 1: the factor every
@@ -394,7 +493,11 @@ impl RegTree {
     }
 
     fn enforce_cap(&mut self, cfg: &HoeffdingTreeRegressorCfg, tree_cap: u64) {
-        let sb = reg_struct_bytes(self.leaves.len(), self.branches.len());
+        let sb = reg_struct_bytes_with(
+            self.leaves.len(),
+            self.branches.len(),
+            cfg.leaf_extra_bytes(),
+        );
         let reserve = reg_obs_reserve(cfg.n_features, cfg.max_slots);
         let budget = tree_cap.saturating_sub(sb);
         let max_active = (budget / reserve) as usize;
@@ -425,7 +528,15 @@ impl RegTree {
         }
     }
 
-    fn learn(&mut self, x: &[f64], y: f64, w: f64, cfg: &HoeffdingTreeRegressorCfg, tree_cap: u64) {
+    fn learn(
+        &mut self,
+        x: &[f64],
+        y: f64,
+        w: f64,
+        cfg: &HoeffdingTreeRegressorCfg,
+        q_map: Option<&DdSketchMapping>,
+        tree_cap: u64,
+    ) {
         self.target_weight += w;
         self.rows_learned += 1;
         // The interval is `grace * active` (saturating), so a row count it
@@ -457,14 +568,36 @@ impl RegTree {
         };
         let max_d = cfg.effective_max_depth();
         let k = cfg.n_features;
+        let has_mean = self.leaves[li].stats.n > 0.0;
+        let mean_pred = self.leaves[li].stats.mean;
+        if let (Some(map), Some(qcfg)) = (q_map, cfg.leaf_quantiles)
+            && !self.leaf_quantiles.is_empty()
+            && has_mean
+        {
+            let pred_pre = self.predict_leaf(li, x, cfg);
+            if pred_pre.is_finite() {
+                self.leaf_quantiles[li].update(y - pred_pre, w, map, qcfg.max_bins);
+            }
+        }
+        if !self.leaf_models.is_empty() {
+            self.leaf_models[li].update(
+                x,
+                y,
+                w,
+                mean_pred,
+                has_mean,
+                cfg.leaf_prediction,
+                &cfg.leaf_model,
+            );
+        }
         let leaf = &mut self.leaves[li];
         leaf.stats.update(y, w);
         if !leaf.active {
             return;
         }
         if (leaf.depth as usize) >= max_d {
-            // At max_depth a regression leaf never splits and predicts its mean;
-            // drop observers immediately to reclaim budget.
+            // At max_depth a regression leaf never splits; drop split observers
+            // immediately to reclaim budget (linear/quantile leaf state stays).
             leaf.active = false;
             leaf.obs = None;
             return;
@@ -542,7 +675,7 @@ impl RegTree {
             return false;
         }
         let best = sugg.pop().expect("one scored").1;
-        if !self.may_grow(tree_cap) {
+        if !self.may_grow(cfg, tree_cap) {
             return false;
         }
         let next_depth = self.leaves[li].depth.saturating_add(1);
@@ -552,6 +685,16 @@ impl RegTree {
         let right_idx = self.leaves.len();
         self.leaves[li] = new_l;
         self.leaves.push(new_r);
+        if !self.leaf_models.is_empty() {
+            let child_l = self.leaf_models[li].inherit();
+            let child_r = child_l.clone();
+            self.leaf_models[li] = child_l;
+            self.leaf_models.push(child_r);
+        }
+        if !self.leaf_quantiles.is_empty() {
+            self.leaf_quantiles[li] = LeafQuantiles::default();
+            self.leaf_quantiles.push(LeafQuantiles::default());
+        }
         let bid = self.branches.len() as u32;
         self.branches.push(RegBranch {
             feature: best.feature as u32,
@@ -578,6 +721,24 @@ impl RegTree {
             return false;
         }
         let k = cfg.n_features;
+        if cfg.leaf_prediction.uses_linear() {
+            if self.leaf_models.len() != n_leaves
+                || !self.leaf_models.iter().all(|m| m.sound(k, &cfg.leaf_model))
+            {
+                return false;
+            }
+        } else if !self.leaf_models.is_empty() {
+            return false;
+        }
+        if let Some(qcfg) = cfg.leaf_quantiles {
+            if self.leaf_quantiles.len() != n_leaves
+                || !self.leaf_quantiles.iter().all(|q| q.sound(qcfg.max_bins))
+            {
+                return false;
+            }
+        } else if !self.leaf_quantiles.is_empty() {
+            return false;
+        }
         let max_d = cfg.effective_max_depth();
         let mut seen_branch = vec![false; n_branches];
         let mut seen_leaf = vec![false; n_leaves];
@@ -648,7 +809,7 @@ pub struct HoeffdingTreeRegressor {
 impl HoeffdingTreeRegressor {
     pub fn new(cfg: HoeffdingTreeRegressorCfg) -> Result<Self, String> {
         cfg.validate()?;
-        let trees = (0..cfg.n_targets).map(|_| RegTree::new()).collect();
+        let trees = (0..cfg.n_targets).map(|_| RegTree::new(&cfg)).collect();
         Ok(Self {
             cfg,
             trees,
@@ -690,12 +851,71 @@ impl HoeffdingTreeRegressor {
 
     /// Exact packed state bytes currently used across all targets.
     pub fn state_bytes(&self) -> u64 {
-        self.trees.iter().map(RegTree::state_bytes).sum()
+        self.trees.iter().map(|t| t.state_bytes(&self.cfg)).sum()
     }
 
     /// Worst-case packed bytes reserved across all targets.
     pub fn reserved_bytes(&self) -> u64 {
         self.trees.iter().map(|t| t.reserved_bytes(&self.cfg)).sum()
+    }
+
+    /// Local per-target residual standard deviation at the leaf reached by `x`
+    /// (`NaN` before the leaf has positive spread or when `x` is unusable).
+    ///
+    /// Pairs with [`crate::LocalConformalInterval`] for heteroscedastic
+    /// locally-adaptive conformal prediction intervals.
+    pub fn predict_scales(&self, x: &[f64]) -> Vec<f64> {
+        if !crate::all_usable(x) || x.len() < self.cfg.n_features {
+            return vec![f64::NAN; self.cfg.n_targets];
+        }
+        let mut scales = Vec::with_capacity(self.cfg.n_targets);
+        for tree in &self.trees {
+            if tree.target_weight < self.cfg.min_weight || tree.target_weight <= 0.0 {
+                scales.push(f64::NAN);
+                continue;
+            }
+            let li = tree.leaf_of(x);
+            let scale = if !tree.leaf_models.is_empty() {
+                tree.leaf_models[li].residual_scale().or_else(|| {
+                    let v = tree.leaves[li].stats.var();
+                    (v > 0.0 && v.is_finite()).then(|| v.sqrt())
+                })
+            } else {
+                let v = tree.leaves[li].stats.var();
+                (v > 0.0 && v.is_finite()).then(|| v.sqrt())
+            };
+            scales.push(scale.unwrap_or(f64::NAN));
+        }
+        scales
+    }
+
+    /// Per-target local `(pred, lo, hi)` prediction interval at nominal
+    /// `coverage` in `(0, 1)` when `leaf_quantiles` is configured (`lo`/`hi`
+    /// are `NaN` when leaf quantiles are disabled, empty, or collapsed).
+    pub fn predict_interval(&self, x: &[f64], coverage: f64) -> Vec<(f64, f64, f64)> {
+        if !crate::all_usable(x)
+            || x.len() < self.cfg.n_features
+            || !(coverage.is_finite() && coverage > 0.0 && coverage < 1.0)
+        {
+            return vec![(f64::NAN, f64::NAN, f64::NAN); self.cfg.n_targets];
+        }
+        let mut out = Vec::with_capacity(self.cfg.n_targets);
+        for tree in &self.trees {
+            if tree.target_weight < self.cfg.min_weight || tree.target_weight <= 0.0 {
+                out.push((f64::NAN, f64::NAN, f64::NAN));
+                continue;
+            }
+            let li = tree.leaf_of(x);
+            let pred = tree.predict_leaf(li, x, &self.cfg);
+            if !pred.is_finite() || tree.leaf_quantiles.is_empty() {
+                out.push((pred, f64::NAN, f64::NAN));
+            } else if let Some((lo, hi)) = tree.leaf_quantiles[li].interval(pred, coverage) {
+                out.push((pred, lo, hi));
+            } else {
+                out.push((pred, f64::NAN, f64::NAN));
+            }
+        }
+        out
     }
 
     fn read_into(&self, x: &[f64], out: &mut Step) {
@@ -704,12 +924,8 @@ impl HoeffdingTreeRegressor {
             if tree.target_weight < self.cfg.min_weight || tree.target_weight <= 0.0 {
                 out.pred.push(f64::NAN);
             } else {
-                let lf = &tree.leaves[tree.leaf_of(x)];
-                out.pred.push(if lf.stats.n > 0.0 {
-                    lf.stats.mean
-                } else {
-                    f64::NAN
-                });
+                let li = tree.leaf_of(x);
+                out.pred.push(tree.predict_leaf(li, x, &self.cfg));
             }
         }
         out.n_eff = self.w_sum;
@@ -758,9 +974,13 @@ impl OnlineModel for HoeffdingTreeRegressor {
         }
         self.w_sum += weight;
         let tree_cap = self.cfg.per_tree_cap();
+        let q_map = self
+            .cfg
+            .leaf_quantiles
+            .and_then(|qcfg| DdSketchMapping::new(qcfg.relative_accuracy).ok());
         for (tree, yj) in self.trees.iter_mut().zip(y.iter()) {
             let Some(yv) = *yj else { continue };
-            tree.learn(x, yv, weight, &self.cfg, tree_cap);
+            tree.learn(x, yv, weight, &self.cfg, q_map.as_ref(), tree_cap);
         }
     }
 
@@ -806,13 +1026,24 @@ impl OnlineModel for HoeffdingTreeRegressor {
         check_schema(s)?;
         match &s.model {
             ModelState::HoeffdingTreeRegressor(m) => {
-                let m = (**m).clone();
+                let mut m = (**m).clone();
                 crate::model::check_cfg("hoeffding_tree_regressor", m.cfg.validate())?;
                 if !m.has_shape() {
                     return Err(crate::model::damaged(
                         "hoeffding_tree_regressor",
                         "its trees have the wrong shape",
                     ));
+                }
+                if let Some(qcfg) = m.cfg.leaf_quantiles {
+                    let map = DdSketchMapping::new(qcfg.relative_accuracy).map_err(|_| {
+                        crate::model::damaged(
+                            "hoeffding_tree_regressor",
+                            "its leaf quantile mapping is invalid",
+                        )
+                    })?;
+                    for tree in &mut m.trees {
+                        tree.refill_quantiles(&map);
+                    }
                 }
                 Ok(m)
             }
