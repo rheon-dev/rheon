@@ -2718,3 +2718,52 @@ fn a_span_past_the_largest_double_is_refused_before_the_row_is_taken() {
     let fed = run.feed(&ends, None).unwrap().height();
     assert_eq!(fed + run.finish().unwrap().height(), 3);
 }
+
+fn incr_group(key: Option<&str>, prev: f64) -> IncrState {
+    IncrState {
+        key: key.map(str::to_string),
+        prev: vec![prev],
+        prev_ns: vec![None],
+        prev_int: vec![None],
+        session: None,
+        clock: None,
+        rows: Vec::new(),
+    }
+}
+
+/// The undo log puts the increments' state back to the bit: a group changed
+/// (twice, saved once), a group added, the null group added and the stream's
+/// clock moved; a group the chunk did not touch is not copied; and a second
+/// chunk's log starts clean.
+#[test]
+fn the_undo_log_restores_what_a_chunk_changed_and_added() {
+    let mut state = vec![incr_group(Some("a"), 1.0), incr_group(Some("b"), 2.0)];
+    let mut index: HashMap<String, usize> = [("a".to_string(), 0), ("b".to_string(), 1)].into();
+    let mut null = None;
+    let mut clock = Some(ClockValue::F64(5.0));
+    let before = (state.clone(), index.clone(), null, clock);
+    let mut undo = IncrUndo::default();
+    undo.begin(state.len(), null, clock);
+    undo.save(&state, 1);
+    state[1].prev[0] = 9.0;
+    undo.save(&state, 1);
+    state[1].prev[0] = 10.0;
+    state.push(incr_group(Some("c"), 3.0));
+    index.insert("c".to_string(), 2);
+    undo.save(&state, 2);
+    state.push(incr_group(None, 4.0));
+    null = Some(3);
+    undo.save(&state, 3);
+    clock = Some(ClockValue::F64(8.0));
+    assert_eq!(undo.used, 1, "only the group that existed and changed");
+    undo.restore(&mut state, &mut index, &mut null, &mut clock);
+    assert_eq!((state.clone(), index.clone(), null, clock), before);
+    // The next chunk starts clean, and a restart saves every group once.
+    undo.begin(state.len(), null, clock);
+    undo.save_all(&state);
+    undo.save_all(&state);
+    assert_eq!(undo.used, 2);
+    state[0].prev[0] = -1.0;
+    undo.restore(&mut state, &mut index, &mut null, &mut clock);
+    assert_eq!(state, before.0);
+}

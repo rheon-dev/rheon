@@ -278,6 +278,19 @@ struct IncrState {
     rows: Vec<RowState>,
 }
 
+impl IncrState {
+    /// `self` made a copy of `from`, in the buffers it has.
+    fn copy_from(&mut self, from: &IncrState) {
+        self.key.clone_from(&from.key);
+        self.prev.clone_from(&from.prev);
+        self.prev_ns.clone_from(&from.prev_ns);
+        self.prev_int.clone_from(&from.prev_int);
+        self.session = from.session;
+        self.clock = from.clock;
+        self.rows.clone_from(&from.rows);
+    }
+}
+
 /// The increments' state of a run, borrowed: a run's own, or a copy of it
 /// that a caller reads the increments off without moving the run.
 struct IncrTrack<'a> {
@@ -285,6 +298,101 @@ struct IncrTrack<'a> {
     index: &'a mut HashMap<String, usize>,
     null: &'a mut Option<usize>,
     stream_clock: &'a mut Option<ClockValue>,
+    /// Where a step keeps what it is about to change, for a chunk that may
+    /// have to be taken back in part; `None` for a step nobody undoes.
+    undo: Option<&'a mut IncrUndo>,
+}
+
+/// An undo log of a chunk's increments: the state a group had before the
+/// chunk first changed it, the groups the chunk added (past `len`) and the
+/// stream's clock. Taking the chunk back puts these back, so a chunk costs a
+/// copy of the groups it touches, not of every group the run holds.
+#[derive(Debug, Default)]
+struct IncrUndo {
+    len: usize,
+    null: Option<usize>,
+    stream_clock: Option<ClockValue>,
+    /// The first `used` hold this chunk's; the rest are copies of earlier
+    /// chunks kept for their buffers, which the next copies are made into.
+    saved: Vec<(usize, IncrState)>,
+    used: usize,
+    /// Per group, whether `saved` holds it.
+    seen: Vec<bool>,
+}
+
+impl Clone for IncrUndo {
+    /// A copy of a run starts with an empty log: the log belongs to the
+    /// chunk in flight.
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
+impl IncrUndo {
+    /// Start the log of a chunk, forgetting any a refused one left.
+    fn begin(&mut self, len: usize, null: Option<usize>, stream_clock: Option<ClockValue>) {
+        self.forget();
+        self.len = len;
+        self.null = null;
+        self.stream_clock = stream_clock;
+    }
+
+    fn forget(&mut self) {
+        for (gi, _) in &self.saved[..self.used] {
+            self.seen[*gi] = false;
+        }
+        self.used = 0;
+    }
+
+    /// Keep group `gi`'s state, once, before the chunk changes it.
+    #[inline]
+    fn save(&mut self, state: &[IncrState], gi: usize) {
+        if gi >= self.len {
+            return;
+        }
+        if self.seen.len() < self.len {
+            self.seen.resize(self.len, false);
+        }
+        if !self.seen[gi] {
+            self.seen[gi] = true;
+            match self.saved.get_mut(self.used) {
+                Some((at, copy)) => {
+                    *at = gi;
+                    copy.copy_from(&state[gi]);
+                }
+                None => self.saved.push((gi, state[gi].clone())),
+            }
+            self.used += 1;
+        }
+    }
+
+    fn save_all(&mut self, state: &[IncrState]) {
+        for gi in 0..self.len {
+            self.save(state, gi);
+        }
+    }
+
+    /// Put the increments' state back to where `begin` found it.
+    fn restore(
+        &mut self,
+        state: &mut Vec<IncrState>,
+        index: &mut HashMap<String, usize>,
+        null: &mut Option<usize>,
+        stream_clock: &mut Option<ClockValue>,
+    ) {
+        for (gi, st) in &mut self.saved[..self.used] {
+            std::mem::swap(&mut state[*gi], st);
+            self.seen[*gi] = false;
+        }
+        self.used = 0;
+        for st in state.drain(self.len..) {
+            if let Some(k) = &st.key {
+                index.remove(k);
+            }
+        }
+        *null = self.null;
+        *stream_clock = self.stream_clock;
+    }
 }
 
 /// A chunk's increments' inputs, each read in the form its step is taken
@@ -1314,6 +1422,8 @@ pub struct WindowsRun {
     incr_state: Vec<IncrState>,
     incr_index: HashMap<String, usize>,
     incr_null: Option<usize>,
+    /// The chunk in flight's undo log, kept to reuse its buffers.
+    incr_undo: IncrUndo,
     /// The previous row's clock on the stream, across groups: a step back
     /// past `restart_after_step_back` there restarts every group's windows
     /// in the core, so it restarts every group's increments too (review
@@ -1589,6 +1699,7 @@ impl WindowsRun {
             incr_state: Vec::new(),
             incr_index: HashMap::new(),
             incr_null: None,
+            incr_undo: IncrUndo::default(),
             stream_clock: None,
             run_base: 0,
             resume_skip: 0,
@@ -2122,13 +2233,10 @@ impl WindowsRun {
         // session, as hidden columns of the chunk. On a snapshot: the state
         // must end at the last row the core took, and a slice (`limit`) or
         // a refusal stops short of the chunk's end (review R1, B1).
-        let snapshot = (
-            self.incr_state.clone(),
-            self.incr_index.clone(),
-            self.incr_null,
-            self.stream_clock,
-        );
-        let chunk = self.with_increments(df, &keys, &clock, session.as_deref(), given_incr)?;
+        self.incr_undo
+            .begin(self.incr_state.len(), self.incr_null, self.stream_clock);
+        let chunk =
+            self.with_increments(df, &keys, &clock, session.as_deref(), given_incr, true)?;
 
         // Pass two: Polars evaluates every operator's input -- but an input
         // that is a column of doubles, as a price is, is its values already:
@@ -2244,7 +2352,7 @@ impl WindowsRun {
                         at: i - 1,
                     });
                 }
-                self.rewind_increments(snapshot, df, &keys, &clock, session.as_deref(), i)?;
+                self.rewind_increments(df, &keys, &clock, session.as_deref(), i)?;
                 self.count_made(&codes);
                 return Err(self.refusal(r, chunk_base));
             }
@@ -2268,7 +2376,7 @@ impl WindowsRun {
             self.held.push_back(Arc::new(kept));
         }
         if consumed < n {
-            self.rewind_increments(snapshot, df, &keys, &clock, session.as_deref(), consumed)?;
+            self.rewind_increments(df, &keys, &clock, session.as_deref(), consumed)?;
         }
         let e = match limit {
             None => self.core.drain(),
@@ -2464,24 +2572,18 @@ impl WindowsRun {
     #[allow(clippy::type_complexity)]
     fn rewind_increments(
         &mut self,
-        snapshot: (
-            Vec<IncrState>,
-            HashMap<String, usize>,
-            Option<usize>,
-            Option<ClockValue>,
-        ),
         df: &DataFrame,
         keys: &[Option<&str>],
         clock: &Option<Vec<ClockValue>>,
         session: Option<&[u64]>,
         rows: usize,
     ) -> PolarsResult<()> {
-        (
-            self.incr_state,
-            self.incr_index,
-            self.incr_null,
-            self.stream_clock,
-        ) = snapshot;
+        self.incr_undo.restore(
+            &mut self.incr_state,
+            &mut self.incr_index,
+            &mut self.incr_null,
+            &mut self.stream_clock,
+        );
         if rows > 0 {
             let clock = clock.as_ref().map(|c| c[..rows].to_vec());
             self.with_increments(
@@ -2490,6 +2592,7 @@ impl WindowsRun {
                 &clock,
                 session.map(|s| &s[..rows]),
                 None,
+                false,
             )?;
         }
         Ok(())
@@ -2508,6 +2611,7 @@ impl WindowsRun {
         clock: &Option<Vec<ClockValue>>,
         session: Option<&[u64]>,
         given: Option<IncrInputs>,
+        undoable: bool,
     ) -> PolarsResult<DataFrame> {
         if self.k.increments.is_empty() {
             return Ok(df.clone());
@@ -2523,6 +2627,7 @@ impl WindowsRun {
                 index: &mut self.incr_index,
                 null: &mut self.incr_null,
                 stream_clock: &mut self.stream_clock,
+                undo: undoable.then_some(&mut self.incr_undo),
             },
             (&self.k.increments, &self.k.slots),
             policy,
@@ -2747,6 +2852,7 @@ impl WindowsRun {
                 index: &mut index,
                 null: &mut null,
                 stream_clock: &mut stream_clock,
+                undo: None,
             },
             (&self.k.increments, &self.k.slots),
             self.restart_policy(),
