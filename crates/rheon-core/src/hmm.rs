@@ -279,9 +279,11 @@ impl HmmCfg {
         if chain > cap {
             no.refuse(format!(
                 "hmm: n_components = {} over {} features holds {chain} bytes a group in its \
-                 transition matrices and its states' moments, past max_state_bytes of {cap}. \
+                 transition matrices and its states' moments, past {cap_w0}. \
                  Lower n_components, or raise max_state_bytes (at most 64 MiB).",
-                self.k, self.n_features
+                self.k,
+                self.n_features,
+                cap_w0 = crate::cap_words::cap_of(cap)
             ));
         }
         if !(self.precision_prior.is_finite() && self.precision_prior > 0.0) {

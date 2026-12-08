@@ -276,9 +276,10 @@ impl DdSketchModelCfg {
         if most > cap {
             return Err(format!(
                 "ddsketch: a group's {} sketches and their window may hold {most} bytes before \
-                 any bucket, past max_state_bytes {cap}. Shorten window_rows, read fewer \
+                 any bucket, past {cap_w0}. Shorten window_rows, read fewer \
                  targets in this spec, or raise max_state_bytes.",
-                self.n_targets
+                self.n_targets,
+                cap_w0 = crate::cap_words::cap_bare(cap)
             ));
         }
         Ok(())

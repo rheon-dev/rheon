@@ -142,9 +142,11 @@ impl TDigestModelCfg {
         if most > cap {
             return Err(format!(
                 "tdigest: at compression {} a group's {} digests may hold {most} bytes, past \
-                 max_state_bytes {cap}. Lower the compression, read fewer targets in this spec, \
+                 {cap_w0}. Lower the compression, read fewer targets in this spec, \
                  or raise max_state_bytes.",
-                self.compression, self.n_targets
+                self.compression,
+                self.n_targets,
+                cap_w0 = crate::cap_words::cap_bare(cap)
             ));
         }
         Ok(())

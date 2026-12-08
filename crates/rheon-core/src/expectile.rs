@@ -548,9 +548,9 @@ impl ExpectileCfg {
             if self.n_targets > 0 && !self.windowed() && cap_rows < min_rows {
                 no.refuse(format!(
                     "expectile: adaptive_refit needs room for at least {min_rows} rows per \
-                     target beside the sums, but max_state_bytes ({}) holds only {cap_rows}. \
+                     target beside the sums, but {} holds only {cap_rows}. \
                      Raise max_state_bytes, or set refit_rows = 0 for the one-pass fit alone.",
-                    self.cap()
+                    crate::cap_words::cap_paren(self.cap())
                 ));
             }
         }
@@ -569,13 +569,14 @@ impl ExpectileCfg {
                 if self.n_targets > 0 && bytes > cap {
                     no.refuse(format!(
                         "expectile: its state would hold {bytes} bytes a group, past \
-                         max_state_bytes of {cap}: {}. Lower {}, or raise max_state_bytes.",
+                         {cap_w1}: {}. Lower {}, or raise max_state_bytes.",
                         self.bytes_said(),
                         if self.window_rows.is_some() {
                             "window_rows"
                         } else {
                             "refit_rows"
-                        }
+                        },
+                        cap_w1 = crate::cap_words::cap_of(cap)
                     ));
                 }
             }

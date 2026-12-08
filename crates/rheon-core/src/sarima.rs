@@ -515,11 +515,11 @@ impl SarimaCfg {
             };
             no.refuse(format!(
                 "sarima: the state of {} targets with {what} and {} slots of differencing \
-                 would hold {bytes} bytes, past max_state_bytes of {}. Use a shorter season or \
+                 would hold {bytes} bytes, past {}. Use a shorter season or \
                  lower orders, or raise max_state_bytes.",
                 self.n_targets,
                 self.depth(),
-                self.cap()
+                crate::cap_words::cap_of(self.cap())
             ));
         } else if self.estimate.is_some()
             && (self.buffer_slots() as f64) <= self.structural_minimum()
@@ -528,10 +528,10 @@ impl SarimaCfg {
             // could never pass the structural minimum, so no start would
             // ever be tried.
             no.refuse(format!(
-                "sarima: max_state_bytes of {} leaves room for {} buffered slots a target, \
+                "sarima: {} leaves room for {} buffered slots a target, \
                  and a start of these orders needs more than {} observed slots before it is \
                  tried. Raise max_state_bytes, or use fewer targets or lower orders.",
-                self.cap(),
+                crate::cap_words::cap_of(self.cap()),
                 self.buffer_slots(),
                 self.structural_minimum()
             ));

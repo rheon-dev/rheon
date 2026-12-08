@@ -393,6 +393,7 @@ impl Spec {
         }
 
         // State cap check for emit_conformal_p rings.
+        let share = self.cap_share();
         if self.emit_conformal_p && !self.model.predicts_no_target() {
             let cap = self.conformal_p_cap_bytes();
             if cap > 0 && cap <= STATE_BYTES_CEILING {
@@ -408,31 +409,39 @@ impl Spec {
                         // A cap above the ceiling is no remedy: the raise is
                         // named only where it is legal.
                         let raise = if bytes <= STATE_BYTES_CEILING {
-                            format!(", or raise max_state_bytes to at least {bytes}")
+                            format!(
+                                ", or {}",
+                                rheon_core::cap_words::raise_at_least_clause(bytes)
+                            )
                         } else {
                             String::new()
                         };
                         let msg = format!(
                             "spec {name:?}: emit_conformal_p with conformal_p_window_rows = {w} \
                              holds up to {bytes} bytes a group across {n_rings} slot(s), past \
-                             max_state_bytes of {cap}. Lower conformal_p_window_rows{raise}."
+                             {cap_w0}. Lower conformal_p_window_rows{raise}.",
+                            cap_w0 = rheon_core::cap_words::cap_of(cap)
                         );
-                        no.refuse(self.rewrite_part_cap_refusal(msg));
+                        no.refuse(super::diagnostics::finish_cap_refusal(&share, msg));
                     }
                 } else if clocked {
                     let fixed = n_rings.saturating_mul(CONFORMAL_P_FIXED_BYTES);
                     if fixed > cap {
                         let raise = if fixed <= STATE_BYTES_CEILING {
-                            format!(", or raise max_state_bytes to at least {fixed}")
+                            format!(
+                                ", or {}",
+                                rheon_core::cap_words::raise_at_least_clause(fixed)
+                            )
                         } else {
                             String::new()
                         };
                         let msg = format!(
                             "spec {name:?}: emit_conformal_p holds {fixed} fixed bytes a group \
-                             across {n_rings} slot(s), past max_state_bytes of {cap}. Give fewer targets, half-lives or grid \
-                             points{raise}."
+                             across {n_rings} slot(s), past {cap_w1}. Give fewer targets, half-lives or grid \
+                             points{raise}.",
+                            cap_w1 = rheon_core::cap_words::cap_of(cap)
                         );
-                        no.refuse(self.rewrite_part_cap_refusal(msg));
+                        no.refuse(super::diagnostics::finish_cap_refusal(&share, msg));
                     }
                 }
             }

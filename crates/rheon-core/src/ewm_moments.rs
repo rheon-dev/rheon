@@ -657,7 +657,7 @@ impl EwmMomentsCfg {
                 .max()
                 .unwrap_or(1);
             no.refuse(format!(
-                "ewm_moments: the state takes {bytes} bytes, over max_state_bytes ({cap}): \
+                "ewm_moments: the state takes {bytes} bytes, over {cap_w0}: \
                  its moments to order {top} in {} summaries, {} lag buffers and {} window \
                  rows are {} doubles. Ask for fewer terms, lower orders, shallower lags or a \
                  shorter window, or raise max_state_bytes.",
@@ -665,6 +665,7 @@ impl EwmMomentsCfg {
                 d.lagged.len(),
                 self.window_rows.unwrap_or(0),
                 n + working,
+                cap_w0 = crate::cap_words::cap_paren(cap)
             ));
         }
         no.finish()
@@ -804,9 +805,9 @@ impl EwmMomentsCfg {
         if 8.0 * least > self.cap() as f64 {
             no.refuse(format!(
                 "ewm_moments: the term {name:?} keeps at least {least} moments, {} bytes, past \
-                 max_state_bytes ({}). Ask for lower powers, or raise max_state_bytes.",
+                 {}. Ask for lower powers, or raise max_state_bytes.",
                 8.0 * least,
-                self.cap()
+                crate::cap_words::cap_paren(self.cap())
             ));
         }
         if t.kind == MomentKind::Cumulant && t.powers.len() > 1 {

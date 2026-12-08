@@ -602,10 +602,8 @@ impl DependenceCfg {
         let (fixed, cap) = (self.fixed_bytes(), self.cap());
         if fixed > cap {
             no.refuse(format!(
-                "dependence: a group's state would take {fixed} bytes, past max_state_bytes \
-                 ({cap}). Shorten window_rows or bin_warm_rows, use fewer bins or columns, or \
-                 raise max_state_bytes."
-            ));
+                "dependence: a group's state would take {fixed} bytes, past {cap_w0}. Shorten window_rows or bin_warm_rows, use fewer bins or columns, or \
+                 raise max_state_bytes.", cap_w0 = crate::cap_words::cap_paren(cap)));
         }
         no.finish()
     }

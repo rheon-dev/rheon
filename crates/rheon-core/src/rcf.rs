@@ -164,11 +164,12 @@ impl RandomCutForestCfg {
             if given_ok && bytes > cap {
                 no.refuse(format!(
                     "random_cut_forest: state holds {bytes} bytes for {} trees of size {} and \
-                     width {}, past max_state_bytes of {cap}. Lower n_trees, tree_size or \
+                     width {}, past {cap_w0}. Lower n_trees, tree_size or \
                      shingle_size, or raise max_state_bytes.",
                     self.n_trees,
                     self.tree_size,
-                    self.d_eff().unwrap_or(usize::MAX)
+                    self.d_eff().unwrap_or(usize::MAX),
+                    cap_w0 = crate::cap_words::cap_of(cap)
                 ));
             }
         }

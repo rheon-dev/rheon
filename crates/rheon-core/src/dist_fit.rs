@@ -394,10 +394,10 @@ impl DistFitCfg {
         } else if self.family.fitted_by_likelihood() && self.n_targets > 0 && self.start_rows() == 0
         {
             no.refuse(format!(
-                "dist_fit: max_state_bytes of {} holds no row of a start's buffer beside the \
+                "dist_fit: {} holds no row of a start's buffer beside the \
                  fits of {} targets, {} bytes each. Raise max_state_bytes, or fit fewer targets \
                  in one spec.",
-                self.cap(),
+                crate::cap_words::cap_of(self.cap()),
                 self.n_targets,
                 self.target_bytes() + start::ROW_BYTES
             ));

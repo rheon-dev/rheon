@@ -426,9 +426,12 @@ impl AuditCfg {
                 let bytes = self.capped_fixed_bytes();
                 if bytes > cap {
                     let cap_label = if d.max_state_bytes.is_some() {
-                        format!("max_state_bytes of {cap}")
+                        crate::cap_words::cap_of(cap)
                     } else {
-                        format!("the default max_state_bytes of {cap}")
+                        format!(
+                            "the default {cap_w1}",
+                            cap_w1 = crate::cap_words::cap_of(cap)
+                        )
                     };
                     if let Some(p) = d.precision {
                         // At the lowest precision there is none lower to name.

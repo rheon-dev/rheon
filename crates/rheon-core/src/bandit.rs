@@ -207,10 +207,11 @@ impl BanditCfg {
             if cap > 0 && cap <= crate::clock_span::STATE_BYTES_CEILING && bytes > cap {
                 no.refuse(format!(
                     "bandit: state holds {bytes} bytes for {} arms and {} terms, past \
-                     max_state_bytes of {cap}. Lower the number of arms or features, or raise \
+                     {cap_w0}. Lower the number of arms or features, or raise \
                      max_state_bytes.",
                     self.n_arms,
-                    self.k_total()
+                    self.k_total(),
+                    cap_w0 = crate::cap_words::cap_of(cap)
                 ));
             }
         }

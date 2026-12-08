@@ -437,10 +437,10 @@ impl SpectralCfg {
         if bytes > self.cap() {
             no.refuse(format!(
                 "spectral: the state of {} periods over {} targets would hold {bytes} bytes, \
-                 past max_state_bytes of {}. List fewer periods, or raise max_state_bytes.",
+                 past {}. List fewer periods, or raise max_state_bytes.",
                 self.frequencies.len(),
                 self.n_targets,
-                self.cap()
+                crate::cap_words::cap_of(self.cap())
             ));
         }
         no.finish()

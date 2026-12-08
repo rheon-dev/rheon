@@ -659,9 +659,9 @@ impl GarchCfg {
         let bytes = Garch::state_bytes(self, rows);
         if bytes > self.cap() {
             return Err(format!(
-                "garch: its state would hold {bytes} bytes, past max_state_bytes of {}, with \
+                "garch: its state would hold {bytes} bytes, past {}, with \
                  {} targets{}. Lower {}, or raise max_state_bytes.",
-                self.cap(),
+                crate::cap_words::cap_of(self.cap()),
                 self.n_targets,
                 if self.vol == GarchVol::Figarch {
                     format!(" and truncation {}", self.truncation())
@@ -1229,9 +1229,9 @@ impl OnlineModel for Garch {
                     return Err(crate::model::damaged(
                         "garch",
                         format!(
-                            "it holds {} bytes, past max_state_bytes of {}",
+                            "it holds {} bytes, past {}",
                             m.bytes(),
-                            m.cfg.cap()
+                            crate::cap_words::cap_of(m.cfg.cap())
                         ),
                     ));
                 }

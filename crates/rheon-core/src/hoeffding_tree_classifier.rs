@@ -331,9 +331,11 @@ impl HoeffdingTreeClassifierCfg {
             if cap <= crate::clock_span::STATE_BYTES_CEILING && need > cap {
                 no.refuse(format!(
                     "{k_name}: one active leaf with {} features and {} classes needs {need} \
-                     bytes, past max_state_bytes ({cap}). Raise max_state_bytes to at least \
-                     {need} or use fewer features or classes.",
-                    self.n_features, self.n_classes
+                     bytes, past {cap_w0}. {raise_w} or use fewer features or classes.",
+                    self.n_features,
+                    self.n_classes,
+                    cap_w0 = crate::cap_words::cap_paren(cap),
+                    raise_w = crate::cap_words::raise_at_least(need)
                 ));
             }
         }

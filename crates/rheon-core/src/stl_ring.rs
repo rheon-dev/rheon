@@ -120,7 +120,8 @@ pub fn check_state_bytes(operator: &str, w: usize, cap: u64) -> Result<(), Strin
     if bytes > cap {
         return Err(format!(
             "{operator}: a window of {w} rows holds {bytes} bytes a group (8 W + 24), past \
-             max_state_bytes of {cap}. Shorten the window, or raise max_state_bytes."
+             {cap_w0}. Shorten the window, or raise max_state_bytes.",
+            cap_w0 = crate::cap_words::cap_of(cap)
         ));
     }
     Ok(())

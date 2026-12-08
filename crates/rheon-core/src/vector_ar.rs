@@ -325,12 +325,12 @@ impl VectorArCfg {
         if bytes > self.cap() {
             no.refuse(format!(
                 "vector_ar: the state of {} series at {} lags with {} features would hold \
-                 {bytes} bytes, past max_state_bytes of {}. Use fewer lags or series, or raise \
+                 {bytes} bytes, past {}. Use fewer lags or series, or raise \
                  max_state_bytes.",
                 self.n_targets,
                 self.lags,
                 self.n_features,
-                self.cap()
+                crate::cap_words::cap_of(self.cap())
             ));
         }
         no.finish()

@@ -292,8 +292,10 @@ impl StreamPcaCfg {
         if bytes > cap {
             no.refuse(format!(
                 "pca: the state of {} features and {} components holds {bytes} bytes a group, \
-                 past max_state_bytes of {cap}. Lower n_components, or raise max_state_bytes.",
-                self.n_features, self.n_components
+                 past {cap_w0}. Lower n_components, or raise max_state_bytes.",
+                self.n_features,
+                self.n_components,
+                cap_w0 = crate::cap_words::cap_of(cap)
             ));
         }
         no.finish()

@@ -402,10 +402,10 @@ impl DccCfg {
         let peak = self.peak_bytes();
         if peak > self.cap() {
             return Err(format!(
-                "dcc: its state would hold {peak} bytes, past max_state_bytes of {}, with {} \
+                "dcc: its state would hold {peak} bytes, past {}, with {} \
                  targets: {} bytes for the correlation stage, {} a row of its start's buffer{}. \
                  Lower warm_rows{}, or raise max_state_bytes.",
-                self.cap(),
+                crate::cap_words::cap_of(self.cap()),
                 self.n_targets,
                 self.stage_bytes(),
                 self.row_bytes(),

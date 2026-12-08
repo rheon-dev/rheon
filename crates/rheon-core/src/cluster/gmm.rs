@@ -242,16 +242,21 @@ impl GmmCfg {
         // A cap above the ceiling is no remedy: the raise is named only
         // where it is legal.
         let raise = if min_bytes <= crate::STATE_BYTES_CEILING {
-            format!(", or raise max_state_bytes to at least {min_bytes}")
+            format!(
+                ", or {}",
+                crate::cap_words::raise_at_least_clause(min_bytes)
+            )
         } else {
             String::new()
         };
         if fixed.saturating_add(self.row_bytes()) > self.max_state_bytes {
             return Err(format!(
                 "gmm: {} components of {} features hold {fixed} bytes in their parameters and \
-                 the fits the start keeps, past max_state_bytes of {}. Give fewer components or \
+                 the fits the start keeps, past {}. Give fewer components or \
                  features{raise}.",
-                self.n_components, self.n_features, self.max_state_bytes
+                self.n_components,
+                self.n_features,
+                crate::cap_words::cap_of(self.max_state_bytes)
             ));
         }
         // Condition 1 needs each component's Kish count past its share of
@@ -260,11 +265,11 @@ impl GmmCfg {
         let rows = (self.max_state_bytes - fixed) / self.row_bytes();
         if rows < need {
             return Err(format!(
-                "gmm: the start's buffer holds {rows} rows under max_state_bytes of {}, and \
+                "gmm: the start's buffer holds {rows} rows under {}, and \
                  {} components of {} features need more than {} rows each to be identified \
                  ({need} in all), so it could never start. Give fewer components or \
                  features, or a smaller covariance type{raise}.",
-                self.max_state_bytes,
+                crate::cap_words::cap_of(self.max_state_bytes),
                 self.n_components,
                 self.n_features,
                 need / self.n_components as u64 - 1,

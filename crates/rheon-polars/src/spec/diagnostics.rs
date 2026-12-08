@@ -974,65 +974,32 @@ impl Spec {
         part_need.saturating_mul(shares).saturating_add(settings)
     }
 
-    /// Translate a model or part refusal that checked against [`Self::part_cap`]
-    /// so it never misnames the divided share as `max_state_bytes` and reports
-    /// the true total `max_state_bytes` floor required for the group.
-    pub fn rewrite_part_cap_refusal(&self, msg: String) -> String {
-        let Some(words) = self.cap_share_words() else {
-            return msg;
-        };
-        let Some(cap) = self.state_cap_given() else {
-            return msg;
-        };
+    /// Open the share this spec's `max_state_bytes` is divided into, for a
+    /// model's validation or build to word its refusals under: each refusal
+    /// then names the part's share where it names the cap it was refused
+    /// under, and the group's total where it asks for a raise
+    /// ([`rheon_core::cap_words`] writes both, from the numbers). `None`
+    /// where the cap is held whole by one part, or none is given.
+    pub fn cap_share(&self) -> Option<CapShare> {
+        let words = self.cap_share_words()?;
+        let cap = self.state_cap_given()?;
         if cap == 0 || cap > rheon_core::STATE_BYTES_CEILING {
-            return msg;
+            return None;
         }
-        let Some(part) = self.part_cap() else {
-            return msg;
-        };
-        if part >= cap || !msg.contains("max_state_bytes") {
-            return msg;
+        let part = self.part_cap()?;
+        if part >= cap {
+            return None;
         }
-        let p_paren = format!("max_state_bytes ({part})");
-        let p_of = format!("max_state_bytes of {part}");
-        let p_bare = format!("max_state_bytes {part}");
-        let share_label = format!("its share of {part} bytes");
-        let rewrite_line = |line: &str| -> String {
-            if line.contains(&words) {
-                return line.to_string();
-            }
-            let mut s = line.to_string();
-            let mut touched = false;
-            for p in [&p_paren, &p_of, &p_bare] {
-                if let Some(r) = replace_number_phrase(&s, p, &share_label) {
-                    s = r;
-                    touched = true;
-                }
-            }
-            for (prefix, lower) in [
-                ("Raise max_state_bytes to at least ", false),
-                ("raise max_state_bytes to at least ", true),
-                ("Raise max_state_bytes to ", false),
-            ] {
-                if let Some(rewritten) =
-                    rewrite_cap_floor_hint(&s, prefix, lower, |n| self.total_cap_for_part(n))
-                {
-                    s = rewritten;
-                    touched = true;
-                    break;
-                }
-            }
-            if touched {
-                format!("{} ({words}).", s.trim_end_matches('.'))
-            } else {
-                s
-            }
-        };
-        if msg.contains('\n') {
-            msg.lines().map(rewrite_line).collect::<Vec<_>>().join("\n")
-        } else {
-            rewrite_line(&msg)
-        }
+        let settings = self
+            .settings_parts()
+            .iter()
+            .map(|&(_, b)| b)
+            .fold(0, u64::saturating_add);
+        let shares = self.shared_parts().iter().map(|&(_, n)| n).sum::<u64>();
+        Some(CapShare {
+            words,
+            _scope: rheon_core::cap_words::share_scope(part, shares, settings),
+        })
     }
 
     /// Per-combo active feature indices for `ewridge`/`huber` feature sets, or
@@ -1795,71 +1762,40 @@ fn retired_robust_se_type(w: &str) -> Option<&'static str> {
     }
 }
 
-/// `s` with every `phrase` that ends a number replaced by `with`, or `None`
-/// where there is none: a phrase whose number runs on into more digits
-/// names another number (a share of 13 is not the head of 131072).
-fn replace_number_phrase(s: &str, phrase: &str, with: &str) -> Option<String> {
-    let mut out = String::with_capacity(s.len());
-    let mut from = 0;
-    for (at, _) in s.match_indices(phrase) {
-        let end = at + phrase.len();
-        if s[end..].starts_with(|c: char| c.is_ascii_digit()) {
-            continue;
-        }
-        out.push_str(&s[from..at]);
-        out.push_str(with);
-        from = end;
-    }
-    (from > 0).then(|| {
-        out.push_str(&s[from..]);
-        out
-    })
+/// A share open on this thread ([`Spec::cap_share`]): the words that
+/// account for it, and the scope the cap's writer reads it from.
+pub struct CapShare {
+    words: String,
+    _scope: rheon_core::cap_words::ShareScope,
 }
 
-/// Scale a single-share `max_state_bytes` floor hint in a refusal message to
-/// the total group `max_state_bytes` required under shared-cap division.
-fn rewrite_cap_floor_hint(
-    s: &str,
-    prefix: &str,
-    lower: bool,
-    scale: impl Fn(u64) -> u64,
-) -> Option<String> {
-    let start = s.find(prefix)?;
-    let num_start = start + prefix.len();
-    let digits_len = s[num_start..]
-        .bytes()
-        .take_while(u8::is_ascii_digit)
-        .count();
-    if digits_len == 0 {
-        return None;
-    }
-    let need: u64 = s[num_start..num_start + digits_len].parse().ok()?;
-    let total = scale(need);
-    let after = &s[num_start + digits_len..];
-    let (after_trimmed, had_or_more) = match after.strip_prefix(" or more") {
-        Some(rest) => (rest, true),
-        None => (after, false),
-    };
-    let replacement = if total <= rheon_core::STATE_BYTES_CEILING {
-        if had_or_more {
-            format!("{prefix}{total} or more")
+impl CapShare {
+    /// `msg` as written under the share: each line the writer reworded
+    /// ends with the account of the share (` (max_state_bytes of 1048576,
+    /// shared by ...).`), and the writer's marks are gone.
+    pub fn finish(&self, msg: &str) -> String {
+        let line = |l: &str| -> String {
+            let (plain, marked) = rheon_core::cap_words::strip_marks(l);
+            if marked && !plain.contains(&self.words) {
+                format!("{} ({}).", plain.trim_end_matches('.'), self.words)
+            } else {
+                plain
+            }
+        };
+        if msg.contains('\n') {
+            msg.lines().map(line).collect::<Vec<_>>().join("\n")
         } else {
-            format!("{prefix}{total}")
+            line(msg)
         }
-    } else if lower {
-        format!(
-            "reduce this part's size (raising max_state_bytes would need at least {total} bytes, \
-             above the {} (64 MiB) limit)",
-            rheon_core::STATE_BYTES_CEILING
-        )
-    } else {
-        format!(
-            "This layout needs at least {total} bytes of max_state_bytes in all (above the {} \
-             (64 MiB) limit); reduce this part's size",
-            rheon_core::STATE_BYTES_CEILING
-        )
-    };
-    Some(format!("{}{replacement}{after_trimmed}", &s[..start]))
+    }
+}
+
+/// `msg` finished under `share`, or as it is where none is open.
+pub fn finish_cap_refusal(share: &Option<CapShare>, msg: String) -> String {
+    match share {
+        Some(s) => s.finish(&msg),
+        None => msg,
+    }
 }
 
 #[cfg(test)]

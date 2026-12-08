@@ -386,19 +386,21 @@ impl PowerVariationCfg {
         match self.window_rows {
             Some(w) if base <= cap => format!(
                 "power_variation: its state would hold {bytes} bytes a group, past \
-                 max_state_bytes of {cap}: a window of {w} rows keeps {row} bytes a row for {}. \
+                 {cap_w0}: a window of {w} rows keeps {row} bytes a row for {}. \
                  The largest window_rows that fits is {}. Lower window_rows, or raise \
                  max_state_bytes.",
                 crate::model::count(self.n_targets, "target"),
                 (cap - base) / row,
+                cap_w0 = crate::cap_words::cap_of(cap)
             ),
             _ => format!(
                 "power_variation: its state would hold {bytes} bytes a group, past \
-                 max_state_bytes of {cap}: {} bytes for each of {}, most of it the returns its \
+                 {cap_w1}: {} bytes for each of {}, most of it the returns its \
                  terms reach back over. Give fewer targets or terms a spec, lower a term's \
                  scale or bandwidth, or raise max_state_bytes.",
                 bytes / (self.n_targets as u64).max(1),
                 crate::model::count(self.n_targets, "target"),
+                cap_w1 = crate::cap_words::cap_of(cap)
             ),
         }
     }
