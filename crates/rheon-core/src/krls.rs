@@ -447,9 +447,7 @@ impl KrlsCfg {
             if most > cap {
                 if self.window_clock.is_some() {
                     no.refuse(format!(
-                        "krls: its fixed state holds {most} bytes a group, past max_state_bytes \
-                         {cap}. Raise max_state_bytes."
-                    ));
+                        "krls: its fixed state holds {most} bytes a group, past {cap_w0}. Raise max_state_bytes.", cap_w0 = crate::cap_words::cap_bare(cap)));
                 } else {
                     let param = if self.window_rows.is_some() {
                         "window_rows"
@@ -459,16 +457,12 @@ impl KrlsCfg {
                     let fits = self.largest_fitting(cap);
                     if fits > 0 {
                         no.refuse(format!(
-                            "krls: a group's state may hold {most} bytes, past max_state_bytes \
-                             {cap}. Lower {param} to at most {fits} (fits in {cap} bytes), or \
-                             raise max_state_bytes."
-                        ));
+                            "krls: a group's state may hold {most} bytes, past {cap_w1}. Lower {param} to at most {fits} (fits in {cap} bytes), or \
+                             raise max_state_bytes.", cap_w1 = crate::cap_words::cap_bare(cap)));
                     } else {
                         no.refuse(format!(
-                            "krls: a group's state may hold {most} bytes, past max_state_bytes \
-                             {cap}. Raise max_state_bytes, or fit fewer features or targets in \
-                             this spec."
-                        ));
+                            "krls: a group's state may hold {most} bytes, past {cap_w2}. Raise max_state_bytes, or fit fewer features or targets in \
+                             this spec.", cap_w2 = crate::cap_words::cap_bare(cap)));
                     }
                 }
             }

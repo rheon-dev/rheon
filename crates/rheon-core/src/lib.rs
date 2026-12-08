@@ -73,6 +73,7 @@ mod boundary;
 mod breaks;
 mod budget;
 mod calibration;
+pub mod cap_words;
 mod class_metrics;
 mod clock;
 mod clock_drift;

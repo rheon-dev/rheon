@@ -1347,25 +1347,32 @@ fn every_kind_s_refusal_under_a_shared_cap_prescribes_a_total() {
     assert!(!followed.is_empty());
 }
 
-/// A share's number is rewritten only where it ends: under a share of 13
-/// bytes, a line that also names a cap of 131072 keeps that number.
+/// The writer words a cap as the share only where the number is the
+/// share: under a share of 13 bytes, a line that also names a cap of
+/// 131072, 1300 or 12 keeps those numbers.
 #[test]
-fn a_share_is_not_rewritten_inside_a_longer_number() {
+fn a_share_words_only_the_cap_that_is_the_share() {
+    use rheon_core::cap_words::{cap_bare, cap_of};
     let s: Spec = serde_json::from_str(
         r#"{"name": "s", "model": {"type": "isotonic"}, "targets": ["y"], "features": ["x0"],
             "clock": "t", "gap_cap": 1000.0, "embargo": 10.0, "max_state_bytes": 26}"#,
     )
     .unwrap();
     assert_eq!(s.part_cap(), Some(13));
-    let got = s.rewrite_part_cap_refusal(
-        "m: holds 20 bytes, past max_state_bytes of 13; a group like it holds \
-         max_state_bytes of 131072, max_state_bytes 13 and max_state_bytes 1300."
-            .to_string(),
-    );
+    let share = s.cap_share().expect("a cap shared by two parts");
+    let got = share.finish(&format!(
+        "m: holds 20 bytes, past {}; a group like it holds {}, {} and {}.",
+        cap_of(13),
+        cap_of(131_072),
+        cap_bare(13),
+        cap_bare(1300)
+    ));
     assert!(got.contains("past its share of 13 bytes;"), "{got}");
     assert!(got.contains("max_state_bytes of 131072"), "{got}");
     assert!(got.contains("its share of 13 bytes and"), "{got}");
     assert!(got.contains("max_state_bytes 1300"), "{got}");
+    assert!(got.contains("shared by"), "{got}");
+    assert!(!got.contains('\u{E000}'), "{got}");
 }
 
 /// A refusal never prescribes a `max_state_bytes` above the 64 MiB

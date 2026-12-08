@@ -182,7 +182,8 @@ impl TDigest {
         if most > cap {
             return Err(format!(
                 "TDigest: at compression {compression} a group's digest may hold {most} bytes, \
-                 past max_state_bytes {cap}. Lower the compression or raise max_state_bytes."
+                 past {cap_w0}. Lower the compression or raise max_state_bytes.",
+                cap_w0 = crate::cap_words::cap_bare(cap)
             ));
         }
         Ok(())

@@ -340,14 +340,14 @@ impl HoltCfg {
             // A cap above the ceiling is no remedy: the raise is named only
             // where it is legal.
             let raise = if bytes <= HOLT_STATE_BYTES_CEILING {
-                format!(", or raise max_state_bytes to at least {bytes}")
+                format!(", or {}", crate::cap_words::raise_at_least_clause(bytes))
             } else {
                 String::new()
             };
             no.refuse(format!(
-                "holt: its state would hold {bytes} bytes, past max_state_bytes of {}, with {} \
+                "holt: its state would hold {bytes} bytes, past {}, with {} \
                  targets, seasonal_periods {}{}. Lower seasonal_periods{raise}.",
-                self.cap(),
+                crate::cap_words::cap_of(self.cap()),
                 self.n_targets,
                 self.season_periods,
                 if self.start == HoltStart::Heuristic {

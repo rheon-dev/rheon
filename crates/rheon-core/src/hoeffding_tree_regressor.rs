@@ -217,10 +217,8 @@ impl HoeffdingTreeRegressorCfg {
                 let need = one_tree.saturating_mul(self.n_targets as u64);
                 no.refuse(format!(
                     "{k_name}: one active leaf per target ({} targets, {} features, max_slots {}) \
-                     needs {need} bytes, past max_state_bytes ({cap}). Raise max_state_bytes to \
-                     at least {need}, lower max_slots, or fit fewer targets in one spec.",
-                    self.n_targets, self.n_features, self.max_slots
-                ));
+                     needs {need} bytes, past {cap_w0}. {raise_w}, lower max_slots, or fit fewer targets in one spec.",
+                    self.n_targets, self.n_features, self.max_slots, cap_w0 = crate::cap_words::cap_paren(cap), raise_w = crate::cap_words::raise_at_least(need)));
             }
         }
         no.finish()

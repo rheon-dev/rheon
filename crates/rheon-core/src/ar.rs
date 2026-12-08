@@ -257,12 +257,12 @@ impl ArCfg {
         if bytes > self.cap() {
             no.refuse(format!(
                 "ar: the state of {} lags and {} features over {} targets would hold {bytes} \
-                 bytes, past max_state_bytes of {}. Use fewer or shorter lags, or raise \
+                 bytes, past {}. Use fewer or shorter lags, or raise \
                  max_state_bytes.",
                 self.lags.len(),
                 self.n_features,
                 self.n_targets,
-                self.cap()
+                crate::cap_words::cap_of(self.cap())
             ));
         }
         no.finish()

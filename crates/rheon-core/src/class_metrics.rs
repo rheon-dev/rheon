@@ -94,8 +94,8 @@ impl ReliabilityBins {
         let bytes = Self::max_bytes(n_bins);
         if bytes > cap {
             return Err(format!(
-                "ReliabilityBins: bins = {n_bins} holds {bytes} bytes, past max_state_bytes \
-                 of {cap}. Lower bins or raise max_state_bytes."
+                "ReliabilityBins: bins = {n_bins} holds {bytes} bytes, past {cap_w0}. Lower bins or raise max_state_bytes.",
+                cap_w0 = crate::cap_words::cap_of(cap)
             ));
         }
         Ok(Self {
@@ -355,8 +355,9 @@ impl ClassMetrics {
         if bytes > cap {
             return Err(format!(
                 "ClassMetrics: compression = {compression} and bins = {n_bins} may hold up to \
-                 {bytes} bytes per key, past max_state_bytes of {cap}. Lower compression or \
-                 bins, or raise max_state_bytes."
+                 {bytes} bytes per key, past {cap_w0}. Lower compression or \
+                 bins, or raise max_state_bytes.",
+                cap_w0 = crate::cap_words::cap_of(cap)
             ));
         }
         let pos = TDigest::new(compression)?;

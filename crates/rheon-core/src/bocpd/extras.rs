@@ -110,11 +110,12 @@ impl BocpdCfg {
             .unwrap_or(DEFAULT_STATE_BYTES);
         if per > 0 && cap / per < 2 {
             no.refuse(format!(
-                "bocpd: max_state_bytes of {cap} holds {} live runs of {per} bytes each at \
+                "bocpd: {cap_w0} holds {} live runs of {per} bytes each at \
                  {d} features, and the model needs two at least: the empty run a change \
-                 arrives on and one with data. Raise max_state_bytes to {} or more.",
+                 arrives on and one with data. {}.",
                 cap / per,
-                2 * per
+                crate::cap_words::raise_or_more(2 * per),
+                cap_w0 = crate::cap_words::cap_of(cap)
             ));
         }
 

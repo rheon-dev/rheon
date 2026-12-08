@@ -817,9 +817,9 @@ impl GlmCfg {
             if self.n_targets > 0 && cap_rows < min_rows {
                 no.refuse(format!(
                     "glm: adaptive_refit needs room for at least {min_rows} rows per target, \
-                     but max_state_bytes ({}) holds only {cap_rows}. Raise max_state_bytes, \
+                     but {} holds only {cap_rows}. Raise max_state_bytes, \
                      or set refit_rows = 0 for the step cap alone.",
-                    self.cap()
+                    crate::cap_words::cap_paren(self.cap())
                 ));
             }
         }

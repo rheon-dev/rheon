@@ -396,8 +396,9 @@ impl HmmCfg {
                 if bytes > cap {
                     no.refuse(format!(
                         "hmm: smooth_lag = {lag} with n_components = {k} holds {bytes} bytes a \
-                         group, past max_state_bytes of {cap}. Shorten smooth_lag, or raise \
-                         max_state_bytes (at most 64 MiB)."
+                         group, past {cap_w0}. Shorten smooth_lag, or raise \
+                         max_state_bytes (at most 64 MiB).",
+                        cap_w0 = crate::cap_words::cap_of(cap)
                     ));
                 }
             }

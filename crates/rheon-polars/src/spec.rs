@@ -4818,10 +4818,12 @@ impl Spec {
         }
         self.validate_output_switches(name, decays.as_deref(), no);
         let mut model_no = rheon_core::Refusals::new();
+        let share = self.cap_share();
         self.validate_model(&mut model_no);
         for problem in model_no.problems() {
-            no.refuse(self.rewrite_part_cap_refusal(problem.clone()));
+            no.refuse(diagnostics::finish_cap_refusal(&share, problem.clone()));
         }
+        drop(share);
         if model_no.stopped() {
             let _ = no.stop_here();
         }

@@ -333,15 +333,14 @@ impl RealizedCfg {
         let row = Realized::window_row_bytes(self.n_targets, false);
         match self.window_rows {
             Some(w) if base <= cap => format!(
-                "realized: its state would hold {bytes} bytes a group, past max_state_bytes of \
-                 {cap}: a window of {w} rows keeps {row} bytes a row for {}. The largest \
+                "realized: its state would hold {bytes} bytes a group, past {cap_w0}: a window of {w} rows keeps {row} bytes a row for {}. The largest \
                  window_rows that fits is {}. Lower window_rows, or raise max_state_bytes.",
                 crate::model::count(self.n_targets, "target"),
                 (cap - base) / row,
+                cap_w0 = crate::cap_words::cap_of(cap)
             ),
             _ => format!(
-                "realized: its state would hold {bytes} bytes a group, past max_state_bytes of \
-                 {cap}: {} bytes for each of {}{}. Give fewer targets a spec, {}or raise \
+                "realized: its state would hold {bytes} bytes a group, past {cap_w1}: {} bytes for each of {}{}. Give fewer targets a spec, {}or raise \
                  max_state_bytes.",
                 bytes / m.max(1),
                 crate::model::count(self.n_targets, "target"),
@@ -355,6 +354,7 @@ impl RealizedCfg {
                 } else {
                     ""
                 },
+                cap_w1 = crate::cap_words::cap_of(cap)
             ),
         }
     }

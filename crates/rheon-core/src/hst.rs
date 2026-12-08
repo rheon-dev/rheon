@@ -163,8 +163,10 @@ impl HalfSpaceTreesCfg {
             if cap > 0 && cap <= crate::clock_span::STATE_BYTES_CEILING && bytes > cap {
                 no.refuse(format!(
                     "half_space_trees: state holds {bytes} bytes for {} trees of height {}, past \
-                     max_state_bytes of {cap}. Lower n_trees or height, or raise max_state_bytes.",
-                    self.n_trees, self.height
+                     {cap_w0}. Lower n_trees or height, or raise max_state_bytes.",
+                    self.n_trees,
+                    self.height,
+                    cap_w0 = crate::cap_words::cap_of(cap)
                 ));
             }
         }
