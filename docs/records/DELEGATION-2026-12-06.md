@@ -427,6 +427,45 @@ oracle numbers, measured cost, fixtures and schema steps, what is left, and ques
     2. **Unwindowed `power_variation` & unwindowed `realized`:** `w_sum` is plain `f64` (`f * w_sum + w`) while `Series::weight()` is Knuth TwoSum (`hi[NW] + lo[NW]`), and neither persists a row count in unwindowed mode. Add persisted `#[serde(default)] in_step: Vec<bool>` on `PowerVariation` and `Realized` (or `Series::in_step: Option<bool>`, defaulting to `None`/`false` on schema `< 73`), initialized `true` on `new()`, cleared on any positive-weight unwindowed row where `y[j]` is absent, and checked in `target_weight` before falling back to `s.weight()`.
     3. **`ew_class` (`crates/rheon-core/src/ewclass.rs`):** `n_eff` tracks all accepted rows (labelled or unlabelled) while `target_n_eff_into` sums `classes[c].n_eff()` (rounding differs across classes). Add persisted `accepted_rows: u64` on `EwClass` (and in `ClassMoments` for windowed `ew_class`, or `in_step: bool` for unwindowed + `unlabelled_rows: u64` in `ClassMoments` so a windowed `ew_class` recovers exact shared weight once an unlabelled row ages out of the window); when every accepted row in scope was labelled (`accepted_rows == sum(class.rows_learned())`, windowed difference matching), report `self.n_eff()` to the bit.
 
+### Task `597` — The `libm` audit (`X1-8`)
+
+- **Status:** `part` (left unticked in `docs/PLAN.md`: complete 59-file production audit across `rheon-core` and `rheon-polars`, exhaustive Rust table test `crates/rheon-core/tests/libm_audit.rs`, `//!` case documentation across all 42 non-§5 kept files, `docs/TESTING.md` update, and immediate migration of 3 zero-fixture-conflict files to platform `f64::*` are done; 6 non-§5 files + 2 mixed-file per-row calls are queued for platform migration alongside a `macos-aarch64` fixture refresh, and 8 coordinator-owned §5 files are left untouched until merge).
+- **Complete 59-file production inventory (`crates/rheon-core/src` + `crates/rheon-polars/src`):**
+  - **Moved to platform `f64::*` now (`3` files, verified free of production `libm::` by `MOVED_TO_PLATFORM` in `libm_audit.rs`):**
+    1. `crates/rheon-core/src/robust/norms.rs` (`libm::sin`, `libm::exp` -> `f64::sin`, `f64::exp`; per-row IRLS weights for `Andrews`/`Ramsay`, zero fixtures hit them).
+    2. `crates/rheon-core/src/vector_ar.rs` (`libm::log1p` -> `f64::ln_1p`; continuous Granger LR statistic, zero fixtures hit `GrangerKind::Lr`).
+    3. `crates/rheon-core/src/vector_ar/reads.rs` (`libm::exp` -> `f64::exp`; read-only FPE display while `vector_ar/fit.rs` stays in log-space with `libm::log`, zero fixtures hit `Fpe`).
+  - **Kept under the 4-case rule with explicit `//!` module-doc case statements (`40` non-§5 files):**
+    - **Case 1 (`DiscreteOutcome`, `28` files):** `ar.rs`, `audit/hll.rs`, `boundary.rs`, `conformal_variants.rs` (`ceil()` discrete ring size), `corrchange.rs`, `corrchange/crit_table.rs`, `dcc.rs`, `dcc/mat.rs`, `dist_fit.rs` + 10 submodules (`fit4.rs`, `ged.rs`, `ged/fit.rs`, `johnson_su.rs`, `nig.rs`, `skew_t.rs`, `skewt_fit.rs`, `start.rs`, `student_t.rs`, `t_fit.rs`, also Case 2 recursive Fisher state), `garch/math.rs`, `hoeffding_tree_classifier.rs`, `hoeffding_tree_classifier/observer.rs` (also Case 4 `erf`), `hoeffding_tree_regressor.rs`, `realized/series.rs` (`lm_jump` Case 1 + `erfc` Case 4; per-row `cbrt` queued below), `sarima/est.rs`, `vector_ar/fit.rs`, and `rheon-polars/src/spec/conformal.rs` (`ceil()` discrete ring size).
+    - **Case 2 (`AccumulatesWithRows`, `1` file):** `family.rs` (`LibmMath` only, for recursive clipped nonlinear filters; `StdMath` uses platform `f64`).
+    - **Case 3 (`BytesCompared`, `2` files):** `clock.rs` (`Decay::portable_factor` only, for Arrow window bytes compared byte for byte; `Decay::factor` uses platform `exp2`/`powf`), `philox.rs` (deterministic cross-OS PRNG draws).
+    - **Case 4 (`NoPlatformCounterpart`, `9` files):** `ewm_moments/layout.rs` (`scalbn`), `garch/horizons.rs` (`erfc`), `health_ks.rs` (Smirnov asymptotic KS survival + series stop), `power_variation/series.rs` (`frexp`/`scalbn`/`tgamma`; per-row `pow` queued below), `root.rs` (`scalbn`), `special.rs`, `special/bessel.rs`, `special/beta.rs`, `special/gamma.rs`, `special/normal.rs` (note: `special` is 5 files, total 40 across Cases 1-4).
+  - **Kept as setup-only / zero per-row cost (`CostsNothingSetup`, `2` files, `"unless a timing shows the copy costs nothing there"`):**
+    - `deco/level.rs` (`Nodes::new` runs once per distinct column count `n` and caches the quadrature table).
+    - `power_variation.rs` (`PvKernel::TukeyHanning` `libm::cos` runs once at `Plan::of` construction).
+  - **Queued for platform migration when `macos-aarch64` fixtures can refresh (`PendingPlatformMoveMacOsFixtures`, `6` whole files + `2` per-row calls in mixed files — NOT migrated on Linux because committed `"macos-aarch64"` fixtures hold `tol = 0.0` on macOS and `rheon-polars/tests/state_fixtures.rs:4965` enforces `current.writer == f.writer`):**
+    1. `rheon-core/src/holt/ets.rs` (`libm::expm1` x2 in `damped_steps`; line 585 already calls platform `exp2`; hits `holt_season_mul_damped.rs`).
+    2. `rheon-core/src/scores.rs` (`libm::log` x2 in `binary_log_loss`; hits `rheon-polars` `bank_diagnostics_ext.rs`).
+    3. `rheon-core/src/sgd/variants.rs` (`libm::expm1` in `invariant_scale`; hits `sgd_variants.rs` + `bank_regression_variants.rs`).
+    4. `rheon-core/src/sandwich.rs` (`libm::exp`, `libm::cbrt` x3 in `hall_sheather`; hits `bank_robust_se_types.rs`).
+    5. `rheon-core/src/dependence/mi.rs` (`libm::log` x5; hits `golden.rs:1842` `check_bits` + 7 `dependence*.rs` fixtures).
+    6. `rheon-polars/src/windows/profile/harm.rs` (`libm::cos`, `libm::sin` in `basis`, whose comment notes state already uses platform `exp2`; hits `with_windows_profile*.rs`).
+    - Plus per-row non-Case-4 calls in mixed files: `rheon-core/src/realized/series.rs:297` (`libm::cbrt`, hits `realized_window` `check_bits` + 5 `realized*.rs` fixtures) and `rheon-core/src/power_variation/series.rs:150,643` (`libm::pow`, hits `power_variation_window` `check_bits` + 4 `power_variation*.rs` fixtures).
+  - **Deferred for Section 5 coordinator overlap (`DeferredOverlap`, `8` files — untouched to avoid merge conflicts, all registered in `libm_audit.rs`):**
+    - `cluster/gmm.rs` (`log` — Case 1 BIC), `kalman/innovation.rs` (`log` — candidate to move to `f64::ln`), `kalman/nonlinear.rs` (`exp`/`expm1`/`log`/`pow` — Case 2), `krls/ald.rs` (`hypot` — review vs `f64::hypot`), `krls/kernel.rs` (`exp` — review vs `golden.rs` `check_bits`), `krls/window.rs` (`hypot` — review vs `f64::hypot`), `spectral.rs` (`cos`/`sin` — Case 2 running phase), `streampca.rs` (`log` — Case 1 eigenvalue gap test).
+- **Table test & docs:**
+  - Added `crates/rheon-core/tests/libm_audit.rs`: scans every non-test `.rs` file in `crates/rheon-core/src` and `crates/rheon-polars/src`, enforces 1-to-1 file & exact sorted `libm::*` function-set equality with `AUDIT`, ensures `MOVED_TO_PLATFORM` stays `libm`-free, and verifies every kept audited file names `libm` and its case in its `//!` module doc.
+  - Updated `docs/TESTING.md#the-math-librarys-last-bits` to cite `crates/rheon-core/tests/libm_audit.rs`.
+- **What moves, cost & Rule 5:**
+  - `scripts/compare_release.py --against 2.1.0`: PASS (`8,306` fields of `630` specs, `0` new moves).
+  - `rheon-core` `115/115` `golden`, `49/49` core + `28/28` polars `state_fixtures`, and `libm_audit`: PASS (`SCHEMA_VERSION = 72`, `0` extra state bytes).
+  - **Measured x86-64 cost (`AMD EPYC 9B14`, release, 5x ABBA with identical-binary control, `taskset -c 0`, default load `1.73 -> 1.73`, aligned64 load `1.73 -> 1.75`):**
+    - `ramsay_weight_200k`: `11.91 -> 6.49 ns` (**`0.545x`**, ctl `1.008x`) / `11.82 -> 6.22 ns` (**`0.526x`**, ctl `1.000x`), `SAME_BITS` (`1.8-1.9x` faster)
+    - `andrews_weight_200k`: `20.38 -> 19.32 ns` (**`0.948x`**, ctl `1.002x`) / `27.05 -> 19.20 ns` (**`0.710x`**, ctl `1.006x`), `SAME_BITS`
+    - `huber_ramsay_k5_50k`: `539.66 -> 528.58 ns` (`0.979x`, ctl `0.995x`) / `530.00 -> 504.48 ns` (`0.952x`, ctl `0.999x`)
+    - `huber_andrews_k5_50k`: `546.62 -> 553.23 ns` (`1.012x`, ctl `0.996x`) / `536.82 -> 523.45 ns` (`0.975x`, ctl `1.000x`)
+  - **Arm64 timing owed by coordinator at merge:** Release ABBA (default + 64B-aligned) on `HuberNorm::Andrews`/`Ramsay` (`weight` and `Robust::step_into`), plus any of the 6 `PendingPlatformMoveMacOsFixtures` files migrated on `macos-aarch64`.
+
 ## 7. The tasks delegated to you
 
 Work them in this order (it puts the self-contained ones first). Each entry is in `docs/PLAN.md` on this base except

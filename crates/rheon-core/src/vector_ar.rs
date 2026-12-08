@@ -135,7 +135,7 @@ impl CausalityKind {
                 [s, crate::special::chi2_sf(s, q), q, f64::NAN]
             }
             Self::Lr => {
-                let s = n * libm::log1p(lambda / df);
+                let s = n * (lambda / df).ln_1p();
                 [s, crate::special::chi2_sf(s, q), q, f64::NAN]
             }
         }

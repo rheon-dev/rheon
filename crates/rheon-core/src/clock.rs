@@ -8,6 +8,11 @@
 //! the same decayed clock held exactly, which a model's window decides its
 //! edge from (docs/PLAN.md task 175); and its place on the elapsed clock held
 //! exactly, which a delay decides its release from (task 176).
+//!
+//! **Math library.** [`Decay::factor`] calls the platform's `exp2` and `powf`.
+//! Only [`Decay::portable_factor`] calls `libm::exp2` and `libm::pow`, for
+//! values serialized verbatim into held Arrow window bytes compared byte for
+//! byte across platforms.
 
 use std::cmp::Ordering;
 

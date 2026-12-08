@@ -1,6 +1,10 @@
 //! One return series of a [`super::PowerVariation`]: its compensated sums,
 //! the returns its next terms reach back to, and a window's credits; and
 //! the [`Plan`] the settings fix.
+//!
+//! **Math library.** Overflow-safe power scaling and absolute normal moments
+//! call `libm::frexp`, `libm::scalbn`, and `libm::tgamma` (no platform
+//! counterpart on `f64`), alongside `libm::exp2` and `libm::pow`.
 
 use std::collections::VecDeque;
 

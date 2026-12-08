@@ -1,6 +1,10 @@
 //! One return series of a [`super::Realized`]: its compensated sums, the
 //! last returns its next products are formed with, a window's terms and
 //! Lee and Mykland's own window of products.
+//!
+//! **Math library.** Lee and Mykland's jump flag calls `libm::erfc` (no
+//! platform counterpart on `f64`) and `libm::log` because the tail comparison
+//! decides a discrete jump flag (`1` or `0`), alongside `libm::cbrt`.
 
 use std::collections::VecDeque;
 

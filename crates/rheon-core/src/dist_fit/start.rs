@@ -115,6 +115,9 @@
 //! which a decay alone leaves where it was. A weight's square underflows
 //! below `10⁻¹⁵⁴`, where every verdict read from `Σω²` would read 0; the
 //! ratio is scale-free, so scaling every weight changes nothing.
+//!
+//! **Math library.** Calls `libm::ceil` alongside [`super`] for the start
+//! buffer's discrete cap and optimizer verdicts.
 
 use std::collections::VecDeque;
 

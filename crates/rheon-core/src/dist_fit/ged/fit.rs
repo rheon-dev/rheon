@@ -57,6 +57,10 @@
 //! set. The Wald statistic `(ν − 2)² / Var(ν)`, with `Var(ν) = [H⁻¹]_νν Σω²/W`
 //! and `H = W I(θ)`, is `χ²₁` under the normal; the shape is identified while
 //! it exceeds the `χ²₁` 95% quantile, 3.8415.
+//!
+//! **Math library.** Calls `libm` alongside [`crate::dist_fit`] because the
+//! start optimizer stops on rounding comparisons and the recursive Fisher steps
+//! accumulate across rows.
 
 use serde::{Deserialize, Serialize};
 

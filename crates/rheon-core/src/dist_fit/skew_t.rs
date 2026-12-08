@@ -50,6 +50,10 @@
 //!
 //! with `P(m₀) = ∫_{−∞}^{m₀} m g(m) dm = −κ (1 + η τ²)/(1 − η) t_ν(τ)` at
 //! `τ = m₀/κ`, the t's lower partial moment.
+//!
+//! **Math library.** Calls `libm` alongside [`super`] because the start
+//! optimizer stops on rounding comparisons and the recursive Fisher steps
+//! accumulate across rows.
 
 use super::student_t;
 

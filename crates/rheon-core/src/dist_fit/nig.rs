@@ -56,6 +56,10 @@
 //!   dτ` below `asinh q_α`;
 //! - the **expected information**, the mean outer product of the scores, the
 //!   weights normalized to sum to 1.
+//!
+//! **Math library.** Calls `libm` alongside [`super`] because the start
+//! optimizer stops on rounding comparisons and the recursive Fisher steps
+//! accumulate across rows.
 
 use std::sync::OnceLock;
 

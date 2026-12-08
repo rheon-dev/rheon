@@ -55,6 +55,10 @@
 //!
 //! **Expected shortfall** (lower tail, `ν > 1`): `E[Z | Z ≤ t_α] =
 //! −(ν + t_α²)/(ν − 1) f(t_α)/α = −(1 + η t_α²)/(1 − η) f(t_α)/α`.
+//!
+//! **Math library.** Calls `libm` alongside [`super`] because the start
+//! optimizer stops on rounding comparisons and the recursive Fisher steps
+//! accumulate across rows.
 
 use crate::special::{
     beta_inc_c, beta_inc_inv, betainc, digamma, ln_beta, ndtri, norm_cdf, trigamma,

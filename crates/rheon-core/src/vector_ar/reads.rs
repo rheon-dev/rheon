@@ -591,7 +591,7 @@ impl VectorArFit {
                     let v = fit::criterion(ic, &self.shape, &self.factor, &self.mom, q, &mut s);
                     *o = match (ic, v) {
                         (_, None) => f64::NAN,
-                        (VectorArSelect::Fpe, Some(v)) => libm::exp(v),
+                        (VectorArSelect::Fpe, Some(v)) => v.exp(),
                         (_, Some(v)) => v,
                     };
                 }

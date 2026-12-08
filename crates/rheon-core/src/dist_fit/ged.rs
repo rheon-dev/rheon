@@ -40,8 +40,9 @@
 //! part of the zero mean.
 //!
 //! Standardized moments are in units of `s = 1`; the callers scale them.
-//! Every `ln`, `exp` and power is the `libm` crate's, so a fit is the same
-//! bits on every platform.
+//! Every `ln`, `exp` and power calls the `libm` crate alongside [`super`]:
+//! the start optimizer stops on rounding comparisons and the recursive Fisher
+//! steps accumulate across rows.
 
 use crate::special::{digamma, gamma_q_inv, gammaincc, ln_gamma, trigamma};
 

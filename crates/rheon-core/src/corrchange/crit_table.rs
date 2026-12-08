@@ -17,6 +17,10 @@
 //! the count of lags) and by `γ/T` above (a configured share of the span,
 //! whose law moves with the share). A span past the table's longest is
 //! extrapolated from its two longest in `1/√T`, toward the limit.
+//!
+//! **Math library.** Level-scale interpolation calls `libm::log` and
+//! `libm::sqrt` because the interpolated critical value decides a discrete
+//! correlation-change alarm.
 
 #[rustfmt::skip]
 mod data;

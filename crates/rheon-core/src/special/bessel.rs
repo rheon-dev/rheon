@@ -28,6 +28,10 @@
 //!
 //! Held to mpmath's `besselk` at fifty digits by the second-opinion tests of
 //! the special functions.
+//!
+//! **Math library.** Implements special functions (`K₀`, `K₁`) with no
+//! platform counterpart on Rust's `f64`, using `libm` so callers whose
+//! optimizers depend on them agree across platforms.
 
 use std::f64::consts::{EULER_GAMMA as EULER, PI};
 

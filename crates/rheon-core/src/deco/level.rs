@@ -18,6 +18,11 @@
 //! trapezoid rule of step `h` errs by about `e^(−π²/h)`: below `1e-16` at
 //! `h = 1/10` (the strip narrows as `n` grows: at `1/4` it erred by 2e-13 at `n = 10`). At `n = 2` it is `√κ/(1 + √κ)` exactly (`E[X/(X + cY)]` for
 //! two `χ²₁`).
+//!
+//! **Math library.** `Nodes::new` calls `libm::exp` and `libm::log1p` once per
+//! distinct column count `n` and caches the quadrature table, costing nothing
+//! on the per-row path while keeping the bracketed Newton root solver identical
+//! across platforms.
 
 /// The trapezoid's step and half-range in `x`: the integrands fall as
 /// `eˣ` to the left and at least as `e⁻ˣ` to the right.

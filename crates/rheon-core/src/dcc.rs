@@ -152,6 +152,10 @@
 //! until it is fitted). The margins' start comes before the stage's, so the
 //! peak is the larger of the two. A row costs `O(p k³)`: the factor and
 //! inverse of `R`, and `R⁻¹ ∂R` for each parameter.
+//!
+//! **Math library.** Log-likelihood evaluation calls `libm::log` alongside
+//! `dcc::mat` so the start's Fisher-scoring optimizer and grid argmax stop at
+//! the same discrete fit on every platform.
 
 use std::cell::RefCell;
 

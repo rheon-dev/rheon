@@ -8,6 +8,10 @@
 //! - [`bessel_k01e`] (the scaled modified Bessel functions `K₀ eˣ`, `K₁ eˣ`),
 //! - [`cm_eb_bound`] and [`cm_eb_chunk`] (the conjugate-mixture empirical
 //!   Bernstein uniform boundary of Howard, Ramdas, McAuliffe and Sekhon 2021).
+//!
+//! **Math library.** Implements special functions and tail probabilities with
+//! no platform counterpart on Rust's `f64`, calling `libm` (`erfc`, `exp`,
+//! `log`, `log1p`) so callers' discrete tests agree across platforms.
 
 mod bessel;
 mod beta;

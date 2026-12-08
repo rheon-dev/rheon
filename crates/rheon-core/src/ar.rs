@@ -68,6 +68,10 @@
 //! by `k = q + n_features + 1`; never by the stream's length.
 //! [`Ar::state_bytes`] bounds it, and `max_state_bytes` caps that bound at
 //! construction.
+//!
+//! **Math library.** Order selection (`ArSelect::Bic`, `ArSelect::Hqic`) calls
+//! `libm::log` so a rounding comparison at a criterion tie chooses the same
+//! discrete lag order on every platform.
 
 use std::collections::VecDeque;
 

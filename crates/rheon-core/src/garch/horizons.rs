@@ -41,6 +41,9 @@
 //! it is the variances' sum to about a rounding, however many rows it
 //! spans. The pass costs the largest horizon times one step's work
 //! ([`step_cost`]), held under `max_forecast_work` when the spec is built.
+//!
+//! **Math library.** Calls `libm::erfc`, which has no platform counterpart on
+//! Rust's `f64`.
 
 use serde::{Deserialize, Deserializer};
 

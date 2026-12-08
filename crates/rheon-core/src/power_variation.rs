@@ -122,6 +122,10 @@
 //! and a full `window_rows` window are checked against `max_state_bytes`
 //! when the model is built; a clock window as the rows go in
 //! ([`OnlineModel::state_over_cap`]).
+//!
+//! **Math library.** `PvKernel::TukeyHanning` calls `libm::cos` once during
+//! `Plan::of` construction (never per row), costing nothing on the per-row
+//! path.
 
 use std::collections::VecDeque;
 

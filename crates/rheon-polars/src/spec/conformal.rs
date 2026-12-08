@@ -3,6 +3,10 @@
 //! (`emit_conformal_p`, `conformal_p_window_rows`, `conformal_p_window_size`),
 //! and top-level `max_state_bytes` budget wiring. Split from `spec.rs` to keep
 //! it under the repository's file-size cap.
+//!
+//! **Math library.** Default `conformal_p_window_rows` converts `Decay::Lam`
+//! via `libm::log2` before `ceil()` so a last-bit difference cannot shift the
+//! discrete integer ring length on construction.
 
 use rheon_core::{
     CONFORMAL_P_FIXED_BYTES, ConformalPRing, ConformalPWindow, DEFAULT_CONFORMAL_P_WINDOW_ROWS,

@@ -1104,9 +1104,10 @@ the bit on every platform, and `no_platform_math_library_is_called` finds
 a platform call in its code. Bit identity across platforms is not a case
 by itself. A module that calls the copy names its case in its module docs;
 without one, it calls the platform's function, unless a timing shows the
-copy costs nothing there. Some modules added since 2.0.0 call the copy
-and name no case yet, so `git grep -l 'libm::' crates/rheon-core/src`
-lists more modules than the cases account for.
+copy costs nothing there. `crates/rheon-core/tests/libm_audit.rs` scans
+every production source file in `rheon-core` and `rheon-polars`, checks
+each file's `libm::` function list against its audit table, and checks
+that every kept module states its case in its module docs.
 
 So a test is one of three kinds:
 
