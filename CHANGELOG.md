@@ -1263,6 +1263,34 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Performance
 
+- **`rp.ops.bspline` and `rp.ops.natural_spline` evaluate each column span
+  by span** (PLAN 586 E1/E2). A spline is a polynomial on each knot span, so
+  a column is now one `when/then` over the spans with Horner's rule in each,
+  its coefficients computed in exact rational arithmetic over the knots when
+  the expression is built and rounded once; it was the Cox-de Boor recursion
+  written out as Polars nodes, and a natural-spline column the sum of every
+  B-spline column times its projection. On a million standard-normal rows on
+  one thread, ns a row, eager `select` then `scan_parquet`: a cubic basis
+  on 4 knots 25 / 24 where it was 241 / 129, on 9 knots 149 / 59 where it
+  was 757 / 352, a natural spline on 4 knots 27 / 26 where it was 776 /
+  231, on 9 knots 187 / 77 where it was 1,418 / 497 (plain truncated-power
+  arithmetic of the same shape: 5.5 / 12 and 17 / 19). Over 12 knots, the
+  degree-10 basis takes 1,060 ns a row where it took 137,000. A
+  natural-spline column's serialized expression is 4.4 KB where it was
+  26.7 KB (4 knots). The numbers move within rounding. Against a 60-digit
+  Cox-de Boor recursion over 18 knot sets (realistic, clustered, scaled to
+  1e-9 and 1e9, each knot and its neighbouring doubles), the cubic basis'
+  mean error is 1.2e-17 where it was 1.35e-17 (scipy's `design_matrix`:
+  1.06e-17) and its largest 5.7e-16 where it was 4.8e-16; at degree 5,
+  1.17e-17 against 1.55e-17 and 9.0e-16 against 6.9e-16. A basis value far
+  below 1 in the middle of a span keeps fewer of its own digits: 4e-11 of
+  itself on a value of 2e-9 between knots 1e-3 and 1 apart (1e-19
+  absolute). The natural spline's constraint is its boundary second
+  derivatives rounded once from their exact values; its mean error against
+  the 60-digit projection is 3.7e-17 of a column's scale where it was
+  4.1e-17, its largest 2.7e-15 where it was 2.5e-15. Helpers move:
+  `rp.ops.bspline`, `rp.ops.natural_spline`.
+
 - **A formula target held behind an embargo costs about 1% more per row**:
   `Bank::fit_predict` with a target that is a mean over the next ~1,000
   rows and an embargo of the same span counts 12.54 million instructions

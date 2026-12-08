@@ -4,8 +4,9 @@ Covers ``bspline``, ``natural_spline``, ``hinge``, and ``interactions``:
 
 - exact agreement with ``scipy.interpolate.BSpline.design_matrix``,
   ``scipy.linalg.qr`` natural-spline projection, ``scipy.interpolate.CubicSpline``,
-  ``sklearn.preprocessing.SplineTransformer``, and
-  ``sklearn.preprocessing.PolynomialFeatures``;
+  ``sklearn.preprocessing.SplineTransformer``,
+  ``sklearn.preprocessing.PolynomialFeatures``, patsy's ``bs`` and ``cr``, and
+  a 60-digit Cox-de Boor recursion in mpmath;
 - boundary properties (partition of unity, non-negativity, zero 2nd derivative
   at boundary knots, exact linear/constant/null extrapolation);
 - missing value propagation (``null -> null``, ``NaN -> NaN``), streaming and
@@ -24,7 +25,9 @@ import textwrap
 from pathlib import Path
 from typing import Any
 
+import mpmath
 import numpy as np
+import patsy
 import polars as pl
 import polars.testing
 import pytest
@@ -35,7 +38,7 @@ from sklearn.preprocessing import PolynomialFeatures, SplineTransformer
 import ledger
 import rheon
 from rheon import polars as rp
-from rheon.polars._basis import _bspline_scalar_eval, _nullspace_qr_2rows
+from rheon.polars._basis import _boundary_jets, _nullspace_qr_2rows, _span_polys, _to_float
 from rheon.polars.ops import bspline, hinge, interactions, natural_spline
 
 TIER = "mixed"
@@ -283,8 +286,9 @@ def test_natural_spline_matches_scipy_qr_and_properties(
         assert float(np.max(np.abs(d2_lin))) < 1e-12 * max(1.0, float(np.max(np.abs(vals))))
 
     # Check exact QR nullspace orthogonality and zero 2nd derivatives at boundary knots.
-    _, _, d2_lo = _bspline_scalar_eval(k_arr[0], tuple(knots), 3)
-    _, _, d2_hi = _bspline_scalar_eval(k_arr[-1], tuple(knots), 3)
+    jet_lo, jet_hi = _boundary_jets(tuple(knots), 3, _span_polys(tuple(knots), 3))
+    d2_lo = [_to_float(v) for v in jet_lo[2]]
+    d2_hi = [_to_float(v) for v in jet_hi[2]]
     start = 0 if include_bias else 1
     c_mat = np.array([d2_lo[start:], d2_hi[start:]])
     z_mat = np.array(_nullspace_qr_2rows(d2_lo[start:], d2_hi[start:]))
@@ -312,6 +316,119 @@ def test_natural_spline_matches_scipy_cubicspline_natural_subspace() -> None:
     design = np.column_stack([np.ones(len(xs)), n_nb])
     coef_nb, *_ = np.linalg.lstsq(design, y_true, rcond=None)
     assert float(np.max(np.abs(design @ coef_nb - y_true))) < 1e-13
+
+
+# ---------------------------------------------------------------------------
+# The span-by-span closed form against patsy and a 60-digit Cox-de Boor
+# ---------------------------------------------------------------------------
+
+
+def _realistic_feature() -> tuple[list[float], np.ndarray]:
+    """Lognormal prices, knots at their quantiles, and the knots with each
+    neighbouring double: the rows where the span a value falls in changes."""
+    rng = np.random.default_rng(586)
+    prices = np.exp(rng.normal(4.6, 0.3, 300))
+    knots = np.quantile(prices, [0.0, 0.1, 0.3, 0.5, 0.7, 0.9, 1.0])
+    edges = np.concatenate([knots, np.nextafter(knots, np.inf), np.nextafter(knots, -np.inf)])
+    xs = np.clip(np.concatenate([prices, edges]), knots[0], knots[-1])
+    return knots.tolist(), xs
+
+
+@pytest.mark.parametrize("degree", [1, 2, 3, 5])
+@pytest.mark.parametrize("include_bias", [True, False])
+def test_bspline_matches_patsy_bs(degree: int, include_bias: bool) -> None:
+    """patsy's ``bs`` (the basis statsmodels' ``BSplines`` builds on) is the
+    clamped B-spline basis of the same knots: the boundary knots as its
+    bounds, the rest as interior knots, and ``include_intercept`` as
+    ``include_bias``, both dropping the first column."""
+    knots, xs = _realistic_feature()
+    want = np.asarray(
+        patsy.bs(
+            xs,
+            knots=knots[1:-1],
+            degree=degree,
+            include_intercept=include_bias,
+            lower_bound=knots[0],
+            upper_bound=knots[-1],
+        )
+    )
+    got = (
+        pl.DataFrame({"x": xs})
+        .select(bspline("x", knots, degree=degree, include_bias=include_bias))
+        .to_numpy()
+    )
+    assert got.shape == want.shape
+    assert float(np.max(np.abs(got - want))) < 1e-15
+
+
+def test_natural_spline_spans_patsy_cr_inside_and_beyond_the_knots() -> None:
+    """patsy's natural cubic regression spline ``cr`` is another basis of the
+    same space, linear past the boundary knots: each basis is a fixed linear
+    map of the other, inside the knots and on rows beyond them alike."""
+    knots, xs = _realistic_feature()
+    span = knots[-1] - knots[0]
+    beyond = np.array([knots[0] - 0.5 * span, knots[0] - 1.0, knots[-1] + 1.0, knots[-1] + span])
+    cr_kw = {"knots": knots[1:-1], "lower_bound": knots[0], "upper_bound": knots[-1]}
+    design = patsy.dmatrix("cr(x, **kw) - 1", {"x": xs, "kw": cr_kw})
+    cr_in = np.asarray(design)
+    cr_out = np.asarray(
+        patsy.build_design_matrices([design.design_info], {"x": beyond, "kw": cr_kw})[0]
+    )
+    ns_in = pl.DataFrame({"x": xs}).select(natural_spline("x", knots, include_bias=True)).to_numpy()
+    ns_out = (
+        pl.DataFrame({"x": beyond}).select(natural_spline("x", knots, include_bias=True)).to_numpy()
+    )
+    coef, *_ = np.linalg.lstsq(ns_in, cr_in, rcond=None)
+    assert float(np.max(np.abs(ns_in @ coef - cr_in))) < 1e-12
+    assert float(np.max(np.abs(ns_out @ coef - cr_out))) < 1e-10 * float(np.max(np.abs(cr_out)))
+
+
+def _mp_bspline(x: float, knots: list[float], degree: int) -> list[Any]:
+    """The clamped basis at ``x`` by the Cox-de Boor recursion at 60 digits."""
+    t = [mpmath.mpf(k) for k in [knots[0]] * degree + knots + [knots[-1]] * degree]
+    xm = mpmath.mpf(x)
+    n_basis = len(knots) + degree - 1
+    b = [mpmath.mpf(0)] * (len(t) - 1)
+    span = max(i for i in range(degree, degree + len(knots) - 1) if t[i] <= xm)
+    b[span] = mpmath.mpf(1)
+    for p in range(1, degree + 1):
+        nxt = [mpmath.mpf(0)] * (len(t) - p - 1)
+        for i in range(len(nxt)):
+            if t[i + p] > t[i]:
+                nxt[i] += (xm - t[i]) / (t[i + p] - t[i]) * b[i]
+            if t[i + p + 1] > t[i + 1]:
+                nxt[i] += (t[i + p + 1] - xm) / (t[i + p + 1] - t[i + 1]) * b[i + 1]
+        b = nxt
+    return b[:n_basis]
+
+
+@pytest.mark.parametrize("degree", [3, 5])
+def test_bspline_closed_form_is_within_a_few_ulps_of_a_60_digit_recursion(degree: int) -> None:
+    """Each span's polynomial is evaluated by Horner's rule on coefficients
+    rounded once from their exact values, with the zeros at the ends of a
+    support factored out: within 2 epsilons of a 60-digit Cox-de Boor
+    recursion in absolute terms (the columns sum to 1), and to 1e-13 of
+    each value relative to itself, out to the tails of the support. Here
+    it reads 2.2e-16 absolute at degree 3 and 2.6e-16 at 5, where the
+    recursion in doubles read 2.4e-16 and 2.6e-16 (relative: 1.3e-15 and
+    1.3e-14, where the recursion read 4.2e-16 and 8.1e-16)."""
+    knots, xs = _realistic_feature()
+    got = (
+        pl.DataFrame({"x": xs})
+        .select(bspline("x", knots, degree=degree, include_bias=True))
+        .to_numpy()
+    )
+    with mpmath.workdps(60):
+        worst_abs = 0.0
+        worst_rel = 0.0
+        for row, x in zip(got, xs, strict=True):
+            for g, r in zip(row, _mp_bspline(float(x), knots, degree), strict=True):
+                err = abs(mpmath.mpf(float(g)) - r)
+                worst_abs = max(worst_abs, float(err))
+                if r != 0:
+                    worst_rel = max(worst_rel, float(err / abs(r)))
+    assert worst_abs < 2 * sys.float_info.epsilon
+    assert worst_rel < 1e-13
 
 
 # ---------------------------------------------------------------------------

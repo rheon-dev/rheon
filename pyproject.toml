@@ -135,6 +135,12 @@ dev = [
     # filter or statsmodels' is off on a series' first rows, where the two
     # double-precision filters part by up to 100 ulps.
     "mpmath>=1.3.0",
+    # tests/test_basis.py: patsy (BSD-2-Clause), the formula library under
+    # statsmodels' `BSplines` and `GAM`, whose `bs` is the clamped B-spline
+    # basis `bspline` builds and whose `cr` spans the natural cubic splines
+    # `natural_spline` builds; mpmath above is the basis's 60-digit Cox-de
+    # Boor recursion there. The floor is the version measured.
+    "patsy>=1.0.3",
     # Second opinions for the code review of 2026-09-12
     # (tests/test_second_opinion.py, docs/REVIEW-2026-09-12-PROGRESS.md):
     # statsmodels for Holt / exponential smoothing, the autocorrelation and
