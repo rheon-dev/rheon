@@ -663,7 +663,7 @@ fn a_held_row_without_its_score_folds_nothing_when_it_matures() {
         assert!(!p.pending.is_empty(), "rows are held");
         p.score_pred
             .iter_mut()
-            .for_each(std::collections::VecDeque::clear);
+            .for_each(crate::stream::HeldPreds::clear);
     });
     let mut emptied = Bank::load_bytes(&b, None).unwrap();
     let a = whole.fit_predict(&rest).unwrap();

@@ -428,23 +428,26 @@ impl Stream {
     /// sizes, a window whose length the rows' labels set (review 584,
     /// P4a-8).
     pub fn held_row_bytes(&self) -> u64 {
-        let rows = self
-            .persisted
-            .pending
-            .iter()
-            .map(|r| {
-                (std::mem::size_of::<PendingRow>() + 8 * r.xs.capacity() + 16 * r.ys.capacity())
-                    as u64
-            })
-            .fold(0, u64::saturating_add);
-        let preds = self
+        // Kept beside the rows as they come and go, not walked (task 600):
+        // the cap's checks read it several times a chunk a group.
+        let held = self
             .persisted
             .score_pred
             .iter()
-            .flatten()
-            .map(|p| (std::mem::size_of::<Vec<f64>>() + 8 * p.capacity()) as u64)
-            .fold(0, u64::saturating_add);
-        rows.saturating_add(preds)
+            .map(HeldPreds::bytes)
+            .fold(self.persisted.pending.bytes(), u64::saturating_add);
+        debug_assert_eq!(held, self.held_row_bytes_walked(), "the held rows' count");
+        held
+    }
+
+    /// [`Self::held_row_bytes`] by a walk of every held row and record:
+    /// what the running count is held to.
+    pub fn held_row_bytes_walked(&self) -> u64 {
+        self.persisted
+            .score_pred
+            .iter()
+            .map(HeldPreds::walked_bytes)
+            .fold(self.persisted.pending.walked_bytes(), u64::saturating_add)
     }
 
     /// The most one held row adds to [`Self::held_row_bytes`] under `spec`:

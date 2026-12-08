@@ -281,6 +281,8 @@ impl HeldBreak {
     }
 }
 
+mod held_rows;
+pub use held_rows::{HeldPreds, HeldRows};
 mod label_delay;
 pub use label_delay::{HELD_PRIOR_FROM_SCHEMA, PendingRow, give_old_held_rows_no_prior};
 use label_delay::{LabelRun, held_kind, held_peak};
@@ -619,8 +621,8 @@ pub struct Persisted {
     /// when empty, so a spec without a delay writes the same bytes it always
     /// did. A deque, released from the front (task 270, M-3); written as
     /// the sequence a `Vec` is.
-    #[serde(default, skip_serializing_if = "VecDeque::is_empty")]
-    pub pending: VecDeque<PendingRow>,
+    #[serde(default, skip_serializing_if = "HeldRows::is_empty")]
+    pub pending: HeldRows,
     /// The break skipped rows raised since the last accepted row, waiting
     /// for the next one (docs/PLAN.md task 153). Skipped when there is none.
     #[serde(default, skip_serializing_if = "HeldBreak::is_none")]
@@ -640,7 +642,7 @@ pub struct Persisted {
     /// which the release scores the row against. Skipped when there is none, so a spec
     /// without a delay writes the same bytes it always did.
     #[serde(default, skip_serializing_if = "no_score_preds")]
-    pub score_pred: Vec<std::collections::VecDeque<Vec<f64>>>,
+    pub score_pred: Vec<HeldPreds>,
     /// Per model instance, the ring a windowed spread is cut from (review
     /// 2026-09-12, S1): `None` for an instance with no window, or whose spec
     /// reads no spread. Skipped when every entry is `None`, so no file
@@ -700,8 +702,8 @@ fn is_zero_u64(v: &u64) -> bool {
 }
 
 /// [`Persisted::score_pred`] holds nothing worth writing.
-fn no_score_preds(v: &[std::collections::VecDeque<Vec<f64>>]) -> bool {
-    v.iter().all(std::collections::VecDeque::is_empty)
+fn no_score_preds(v: &[HeldPreds]) -> bool {
+    v.iter().all(HeldPreds::is_empty)
 }
 
 /// Whether a spec's model standardizes its features before its ridge
@@ -1673,13 +1675,11 @@ impl Stream {
                     Vec::new()
                 },
                 notified: vec![Notified::default(); instances],
-                pending: VecDeque::new(),
+                pending: HeldRows::default(),
                 held_break: HeldBreak::default(),
                 last_learned: None,
                 fed: 0,
-                score_pred: (0..instances)
-                    .map(|_| std::collections::VecDeque::new())
-                    .collect(),
+                score_pred: (0..instances).map(|_| HeldPreds::default()).collect(),
                 last_session: None,
                 coef_cadence: CoefCadence::default(),
                 restart_fold: None,
@@ -2110,7 +2110,7 @@ impl Stream {
         let mut saved_qs = std::mem::take(&mut p.score_pred);
         p.score_pred = (0..instances)
             .map(|mi| {
-                let mut saved_q = saved_qs.get_mut(mi).map(std::mem::take);
+                let mut saved_q = saved_qs.get_mut(mi).map(HeldPreds::take_records);
                 let kept = saved_q.as_ref().map_or(0, |q| q.len().min(held));
                 let mut q: std::collections::VecDeque<Vec<f64>> =
                     std::iter::repeat_n(Vec::new(), held - kept).collect();
@@ -2118,7 +2118,7 @@ impl Stream {
                     let skip = saved_q.len() - kept;
                     q.extend(saved_q.drain(skip..));
                 }
-                q
+                HeldPreds::from(q)
             })
             .collect();
         // Checked here, where a file that is not its spec's is refused with
@@ -3101,6 +3101,8 @@ impl Stream {
                 };
             }
         }
+        // The released rows' vectors go to the next rows held (task 659).
+        self.persisted.pending.recycle(released);
         keep_plans(plans);
         Ok(())
     }
@@ -3406,8 +3408,7 @@ impl Stream {
         let mut checks = self.persisted.checks.clone();
         let mut scratch: Vec<Scratch> = (0..n).map(|_| Scratch::default()).collect();
         // Scoring buffers nothing and replays nothing, so its queues stay empty.
-        let mut score_pred: Vec<std::collections::VecDeque<Vec<f64>>> =
-            (0..n).map(|_| std::collections::VecDeque::new()).collect();
+        let mut score_pred: Vec<HeldPreds> = (0..n).map(|_| HeldPreds::default()).collect();
         // Scoring learns nothing, so the decay time does not move and no
         // notice a scoring row might raise is kept.
         let mut decay_time = self.persisted.decay_time.clone();
@@ -3586,7 +3587,7 @@ struct Diagnostics<'a> {
     conformal_p: &'a mut [Vec<ConformalPRing>],
     checks: &'a mut [Checks],
     scratch: &'a mut [Scratch],
-    score_pred: &'a mut [std::collections::VecDeque<Vec<f64>>],
+    score_pred: &'a mut [HeldPreds],
     decay_time: &'a mut [f64],
     restarted: &'a mut [bool],
     pending_clock: &'a mut [f64],
@@ -3834,7 +3835,7 @@ struct Instance<'a> {
     scratch: &'a mut Scratch,
     /// This instance's score-time predictions for the rows still waiting
     /// under `embargo`, oldest first (C21).
-    score_pred: &'a mut std::collections::VecDeque<Vec<f64>>,
+    score_pred: &'a mut HeldPreds,
     /// [`Diagnostics::held_rows`].
     held_rows: usize,
     n_slots: usize,
@@ -5027,7 +5028,8 @@ fn run_instance(
         let mut shown_delay: Option<Box<score_rows::UnpackedDelay>> = None;
         if plan.buffered {
             if !has_conformal_delay && !has_row_infl && !kept {
-                let record = step.pred.clone();
+                let mut record = inst.score_pred.take(step.pred.len());
+                record.extend_from_slice(&step.pred);
                 if places.is_empty() {
                     inst.score_pred.push_back(record);
                 } else if let Some((at, drop)) = places.get(ri).copied() {
@@ -5059,8 +5061,9 @@ fn run_instance(
         } else if !plan.direct() {
             if !has_conformal_delay && !has_row_infl {
                 let n = step.pred.len();
-                match inst.score_pred.pop_front() {
-                    Some(p) if p.len() == n => step.pred.copy_from_slice(&p),
+                let record = inst.score_pred.pop_front();
+                match &record {
+                    Some(p) if p.len() == n => step.pred.copy_from_slice(p),
                     Some(p) if (inst.ungated_spread || inst.ungated_drift) && p.len() == 2 * n => {
                         step.pred.copy_from_slice(&p[..n]);
                         sc.ungated.clear();
@@ -5068,6 +5071,9 @@ fn run_instance(
                         kept = true;
                     }
                     _ => step.pred.fill(f64::NAN),
+                }
+                if let Some(p) = record {
+                    inst.score_pred.give(p);
                 }
             } else {
                 let mp = inst
