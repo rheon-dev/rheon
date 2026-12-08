@@ -566,6 +566,33 @@ oracle numbers, measured cost, fixtures and schema steps, what is left, and ques
   2. Optionally wire `predict_scales` into `rheon-polars` bank conformal score normalization (`conformal_scale="local"`) and/or `leaf_quantiles` interval output columns (`lo_*`, `hi_*`).
   3. Freeze `hoeffding_tree_regressor_linear` and `hoeffding_tree_regressor_quantiles` fixtures under `SCHEMA_VERSION = 73` on `macos-aarch64` (and run arm64 ABBA timing on `htr_mean` / `htr_adaptive_*`).
 
+### Task `615` — Adaptive Random Forest (`ArfClassifier`, `ArfRegressor`)
+
+- **Status:** `part` (`rheon-core` production implementations, frozen Philox lanes `4..=8` + exact `libm` Poisson/exponential/subspace draws, `river 0.26.1` oracle parity & drift-recovery verification, proptests, and x86-64 release profile are complete under `SCHEMA_VERSION = 72`; `ModelState::{ArfClassifier, ArfRegressor}` variants, `OnlineModel` trait impls, `rheon-polars` / `rheon-py` spec wiring, and `v73` fixtures await the coordinator's single `SCHEMA_VERSION 72 -> 73` `macos-aarch64` freeze).
+- **Changes (`SCHEMA_VERSION = 72`, zero `ModelState` / `stream.rs` changes, zero `crate::oracle`/`faer` in `src/`):**
+  - `crates/rheon-core/src/philox.rs`: froze lanes `LANE_ARF_POISSON = 4`, `LANE_ARF_SUBSPACE = 5`, `LANE_HAT_BOOTSTRAP = 6`, `LANE_AMF_CUT = 7`, `LANE_ENSEMBLE_DRAW = 8`; added `LaneReader::{next_exponential, next_poisson, sample_without_replacement}` (exact Knuth for `lambda <= 30`, Hoermann PTRS for `lambda > 30`, pure integer + `libm::{exp, lgamma, log}` cross-OS bit-exact) plus Tier 1 distribution GOF tests (`poisson` chi-square across `0.5..100`, `exponential` KS, `sample_without_replacement` exact marginals & pairs).
+  - `crates/rheon-core/src/arf.rs`, `arf/classifier.rs`, `arf/regressor.rs` (re-exported in `crates/rheon-core/src/lib.rs`):
+    - `ArfMaxFeatures` (`Sqrt`, `Log2`, `All`, `Count`, `Fraction`), `ArfAggregation` (`Median`, `Mean`), `DEFAULT_ARF_ADWIN_MAX_WIDTH = 2048`.
+    - `ArfClassifier` / `ArfClassifierCfg` (`Default`, Gomes et al. 2017): `n_models = 10`, `max_features = Sqrt`, `lambda = 6.0`, `weighted_vote = true`, `drift_delta = Some(0.001)`, `warning_delta = Some(0.01)` on `AdwinRange::Fixed(1.0)` 0/1 error, subspace leaves observing only `m = max_features.resolve(k)` features (`40 * m * C` B instead of `40 * k * C`), dynamic 50/50 (or headroom-bounded) background tree cap split guaranteeing `state_bytes() <= reserved_bytes() <= cap()` unconditionally, Task `608` cold `-inf` NB overflow fallback, `validate_restored()` + `sound()`.
+    - `ArfRegressor` / `ArfRegressorCfg` (`Default`, Gomes et al. 2018): multi-target (`n_targets >= 1`), `n_models = 10`, `max_features = Sqrt`, `lambda = 6.0`, `aggregation = Median`, `weighted_vote = false`, `leaf_prediction = Adaptive` reusing Task `621`'s `LeafLinear` + `QoObserver` subspaces, fixing all 3 verified `river 0.26.1` bugs (`sum_i w_i * y_i` weighted mean with no double division by `n_models`, honors `min_child_weight`, and feeds scale-free `|y - y_hat|` into `AdwinRange::Window` ADWIN — bit-identical drift counts under power-of-two target rescaling).
+  - Audits & tests: registered `ArfClassifierCfg` / `ArfRegressorCfg` in `crates/rheon-core/tests/config_defaults.rs`; audited `philox.rs`, `arf.rs`, `arf/classifier.rs`, `arf/regressor.rs` in `crates/rheon-core/tests/libm_audit.rs`; added `writing_ratchet.toml` entries (`0` findings); added 6 unit tests in `arf/{classifier,regressor}.rs` + `crates/rheon-core/tests/arf_oracle.rs` (4 10-seed `river 0.26.1` benchmarks, seed/group/slot independence, validation refusals, 24-case proptests for clf & reg).
+- **Oracle metrics (10-seed identical SplitMix64 streams vs `river 0.26.1`):**
+  - **S1 Stationary Clf** (`4` features, `1,500` rows, tail `500..1,500`, 5% label noise): `river 0.26.1` `acc = 0.9039, ll = 0.3312` vs `rheon-core` **`acc = 0.8999, ll = 0.3333`**.
+  - **S2 Abrupt Drift Clf** (`2,000` rows, reversal at `1,000`, tail `1,200..2,000`): `river 0.26.1` `ARF = 0.9451` (static HT `0.6531`) vs `rheon-core` **`ARF = 0.9356`** (static HT `0.6115`, `160` warnings, `136` drifts).
+  - **S3 Stationary Piecewise-Linear Reg** (`1,500` rows, tail `500..1,500`): `river 0.26.1` `adaptive = 0.2593, mean = 0.3592` vs `rheon-core` **`adaptive(Perceptron) = 0.2114`, `adaptive(Ridge) = 0.1688`, `mean = 0.3487`**.
+  - **S4 Abrupt Drift Reg** (`2,000` rows, symmetric ±3 sign flip at `1,000`, tail `1,300..2,000`): `river 0.26.1` `adaptive = 0.6120, mean = 2.5112` (empirical-rule normalizer misses symmetric flip) vs `rheon-core` **`adaptive = 0.1794` (`183` drifts), `mean = 0.1616` (`181` drifts)** (`3.4x` / `15.5x` lower MAE).
+- **x86-64 release profile (`AMD EPYC 9B14`, `taskset -c 0`, load `1.57 -> 3.55`, `10k` rows with mid-stream flip, default `256 KiB` cap):**
+  - `arf_clf` (`M = 5`, `k = 5/10/20`): `2.78 / 3.43 / 5.23 us/row`, `state = 57.4 / 61.5 / 112.2 KiB` (`reserved <= 120.8 KiB`).
+  - `arf_clf` (`M = 10`, `k = 5/10/20`): `5.95 / 7.43 / 11.32 us/row`, `state = 99.2 / 133.8 / 199.6 KiB` (`reserved <= 213.0 KiB`).
+  - `arf_reg_mean` (`M = 10`, `k = 5/10/20`): `4.13 / 4.37 / 4.09 us/row`, `state = 105.5 / 101.9 / 94.4 KiB` (`reserved <= 242.1 KiB`).
+  - `arf_reg_adapt_perc` (`M = 10`, `k = 5/10/20`): `6.95 / 9.14 / 12.32 us/row`, `state = 163.4 / 129.9 / 124.6 KiB` (`reserved <= 242.3 KiB`).
+  - `arf_reg_adapt_ridge` (`M = 10`, `k = 5/10/20`): `7.10 / 13.39 / 35.73 us/row`, `state = 228.4 / 227.2 / 199.1 KiB` (`reserved <= 249.6 KiB`).
+- **`v73` wiring checklist owed on `macos-aarch64`:**
+  1. Split `AnyModel` out of `crates/rheon-polars/src/stream.rs` into `stream/any_model.rs` (`MAX_SOURCE_BYTES` headroom, per `TREES-AND-ENSEMBLES-DESIGN.md` §4.3).
+  2. Add `ModelState::ArfClassifier(Box<ArfClassifier>)` and `ModelState::ArfRegressor(Box<ArfRegressor>)` in `crates/rheon-core/src/model.rs`, implement `OnlineModel` on both structs (delegating directly to the inherent `predict_into` / `step_into` / `validate_restored` / `set_state_cap` methods), and register cases in `crates/rheon-core/tests/{cases/mod.rs, golden.rs, model_contract/generated.rs}`.
+  3. Add `ArfClassifierSpec` / `ArfRegressorSpec` in `crates/rheon-polars/src/spec/tree.rs` (or `ensemble.rs`), bank fields (`predicted_class`, `p_<cls>` / target predictions), `python/rheon/_spec_tree.py` builders, `docs/MODELS.md` entries, and `tests/test_arf.py`.
+  4. Freeze `arf_classifier` and `arf_regressor` fixtures under `SCHEMA_VERSION = 73` on `macos-aarch64` and record arm64 timings.
+
 ## 7. The tasks delegated to you
 
 Work them in this order (it puts the self-contained ones first). Each entry is in `docs/PLAN.md` on this base except

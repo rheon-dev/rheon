@@ -97,6 +97,24 @@ const AUDIT: &[Entry] = &[
         note: "BIC/HQIC lag-order selection chooses discrete lag order p",
     },
     Entry {
+        path: "rheon-core/src/arf.rs",
+        case: Case::DiscreteOutcome,
+        fns: &["log2"],
+        note: "ArfMaxFeatures::Log2 computes discrete feature subspace count m",
+    },
+    Entry {
+        path: "rheon-core/src/arf/classifier.rs",
+        case: Case::DiscreteOutcome,
+        fns: &["exp", "log", "log2"],
+        note: "ARF classifier Hoeffding bound and info-gain split tests decide discrete tree structure",
+    },
+    Entry {
+        path: "rheon-core/src/arf/regressor.rs",
+        case: Case::DiscreteOutcome,
+        fns: &["log"],
+        note: "ARF regressor FIMT-DD Hoeffding bound decides discrete tree splits",
+    },
+    Entry {
         path: "rheon-core/src/audit/hll.rs",
         case: Case::DiscreteOutcome,
         fns: &["log"],
@@ -319,8 +337,8 @@ const AUDIT: &[Entry] = &[
     Entry {
         path: "rheon-core/src/philox.rs",
         case: Case::BytesCompared,
-        fns: &["log"],
-        note: "deterministic cross-OS PRNG normal draws",
+        fns: &["exp", "lgamma", "log"],
+        note: "deterministic cross-OS PRNG normal, exponential, and Poisson draws",
     },
     Entry {
         path: "rheon-core/src/power_variation.rs",

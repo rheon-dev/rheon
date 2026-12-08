@@ -12,12 +12,13 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use rheon_core::{
-    Adwin, AdwinCfg, AdwinRange, AuditCfg, AuditDistinctCfg, BocpdCfgExtras, ClockCfg, Decay,
-    Dependence, DependenceCfg, DependenceMeasure, EvidenceCfg, EwClassOpts, HmmCfgExtras,
-    HoeffdingTreeClassifier, HoeffdingTreeClassifierCfg, HoeffdingTreeRegressor,
-    HoeffdingTreeRegressorCfg, Holt, HoltCfg, HoltSeason, HoltStart, KalmanFilter, KalmanObs,
-    Kswin, KswinCfg, LeafLinearCfg, LeafLinearKind, LeafPrediction, LeafQuantileCfg, OnClockReset,
-    RegLeafPrediction, SarimaEstimate, SplitCriterion, WindowClosed,
+    Adwin, AdwinCfg, AdwinRange, ArfAggregation, ArfClassifier, ArfClassifierCfg, ArfMaxFeatures,
+    ArfRegressor, ArfRegressorCfg, AuditCfg, AuditDistinctCfg, BocpdCfgExtras, ClockCfg,
+    DEFAULT_ARF_ADWIN_MAX_WIDTH, Decay, Dependence, DependenceCfg, DependenceMeasure, EvidenceCfg,
+    EwClassOpts, HmmCfgExtras, HoeffdingTreeClassifier, HoeffdingTreeClassifierCfg,
+    HoeffdingTreeRegressor, HoeffdingTreeRegressorCfg, Holt, HoltCfg, HoltSeason, HoltStart,
+    KalmanFilter, KalmanObs, Kswin, KswinCfg, LeafLinearCfg, LeafLinearKind, LeafPrediction,
+    LeafQuantileCfg, OnClockReset, RegLeafPrediction, SarimaEstimate, SplitCriterion, WindowClosed,
 };
 
 /// Every `pub struct *Cfg` in `crates/rheon-core/src/`, sorted: a new config
@@ -26,6 +27,8 @@ use rheon_core::{
 const ALL_CORE_CFGS: &[&str] = &[
     "AdwinCfg",
     "ArCfg",
+    "ArfClassifierCfg",
+    "ArfRegressorCfg",
     "AuditCfg",
     "AuditDistinctCfg",
     "BanditCfg",
@@ -85,6 +88,8 @@ const ALL_CORE_CFGS: &[&str] = &[
 /// `Default` (either by `#[derive(...Default...)]` or `impl Default for ...`).
 const DEFAULT_CORE_CFGS: &[&str] = &[
     "AdwinCfg",
+    "ArfClassifierCfg",
+    "ArfRegressorCfg",
     "AuditDistinctCfg",
     "ClockCfg",
     "DependenceCfg",
@@ -333,6 +338,66 @@ fn every_default_core_config_matches_its_documented_defaults_and_validates() {
     assert_eq!(lq.max_bins, 128);
     lq.validate("leaf_quantiles").unwrap();
     roundtrip_named(&lq, "LeafQuantileCfg::default()");
+
+    // ArfClassifierCfg
+    let arfc = ArfClassifierCfg::default();
+    assert_eq!(arfc.n_features, 1);
+    assert_eq!(arfc.n_classes, 2);
+    assert_eq!(arfc.n_models, 10);
+    assert_eq!(arfc.max_features, ArfMaxFeatures::Sqrt);
+    assert_eq!(arfc.lambda, 6.0);
+    assert!(arfc.weighted_vote);
+    assert_eq!(arfc.drift_delta, Some(0.001));
+    assert_eq!(arfc.warning_delta, Some(0.01));
+    assert_eq!(arfc.adwin_max_width, DEFAULT_ARF_ADWIN_MAX_WIDTH);
+    assert_eq!(arfc.grace_period, 50.0);
+    assert_eq!(arfc.delta, 0.01);
+    assert_eq!(arfc.tau, 0.05);
+    assert_eq!(arfc.split_criterion, SplitCriterion::InfoGain);
+    assert_eq!(arfc.leaf_prediction, LeafPrediction::NaiveBayesAdaptive);
+    assert_eq!(arfc.nb_threshold, 0.0);
+    assert_eq!(arfc.n_splits, 10);
+    assert_eq!(arfc.min_branch_fraction, 0.01);
+    assert_eq!(arfc.max_share_to_split, 0.99);
+    assert!(arfc.merit_preprune);
+    assert_eq!(arfc.max_depth, None);
+    assert_eq!(arfc.min_weight, 0.0);
+    assert_eq!(arfc.max_state_bytes, None);
+    assert_eq!(arfc.seed, 0);
+    assert_eq!(arfc.group_hash, 0);
+    assert_eq!(arfc.slot, 0);
+    ArfClassifier::new(arfc.clone()).unwrap();
+    roundtrip_named(&arfc, "ArfClassifierCfg::default()");
+
+    // ArfRegressorCfg
+    let arfr = ArfRegressorCfg::default();
+    assert_eq!(arfr.n_features, 1);
+    assert_eq!(arfr.n_targets, 1);
+    assert_eq!(arfr.n_models, 10);
+    assert_eq!(arfr.max_features, ArfMaxFeatures::Sqrt);
+    assert_eq!(arfr.lambda, 6.0);
+    assert_eq!(arfr.aggregation, ArfAggregation::Median);
+    assert!(!arfr.weighted_vote);
+    assert_eq!(arfr.drift_delta, Some(0.001));
+    assert_eq!(arfr.warning_delta, Some(0.01));
+    assert_eq!(arfr.adwin_max_width, DEFAULT_ARF_ADWIN_MAX_WIDTH);
+    assert_eq!(arfr.grace_period, 50.0);
+    assert_eq!(arfr.delta, 0.01);
+    assert_eq!(arfr.tau, 0.05);
+    assert_eq!(arfr.min_child_weight, 5.0);
+    assert_eq!(arfr.radius, 0.25);
+    assert_eq!(arfr.max_slots, 32);
+    assert!(arfr.merit_preprune);
+    assert_eq!(arfr.leaf_prediction, RegLeafPrediction::Adaptive);
+    assert_eq!(arfr.leaf_model, LeafLinearCfg::default());
+    assert_eq!(arfr.max_depth, None);
+    assert_eq!(arfr.min_weight, 0.0);
+    assert_eq!(arfr.max_state_bytes, None);
+    assert_eq!(arfr.seed, 0);
+    assert_eq!(arfr.group_hash, 0);
+    assert_eq!(arfr.slot, 0);
+    ArfRegressor::new(arfr.clone()).unwrap();
+    roundtrip_named(&arfr, "ArfRegressorCfg::default()");
 
     // HoltCfg
     let holt = HoltCfg::default();

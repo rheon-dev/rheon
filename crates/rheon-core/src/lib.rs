@@ -65,6 +65,7 @@
 //! See `docs/PLAN.md` §2 and §4.
 
 mod ar;
+pub mod arf;
 mod audit;
 mod bandit;
 pub mod bars;
@@ -184,6 +185,11 @@ mod window;
 mod window_moments;
 
 pub use ar::{Ar, ArCfg, ArSelect, check_lags as check_ar_lags};
+pub use arf::{
+    ArfAggregation, ArfClassifier, ArfClassifierCfg, ArfMaxFeatures, ArfRegressor, ArfRegressorCfg,
+    DEFAULT_ARF_ADWIN_MAX_BUCKETS, DEFAULT_ARF_ADWIN_MAX_WIDTH, MIN_ARF_ADWIN_MAX_WIDTH,
+    arf_clf_obs_reserve, arf_clf_struct_bytes, arf_reg_obs_reserve, arf_reg_struct_bytes,
+};
 pub use audit::{
     AUDIT_COL_BASE_BYTES, AUDIT_PAIR_BYTES, Audit, AuditCfg, AuditDistinctCfg,
     ClockReport as AuditClock, ColumnReport as AuditColumn, DISTINCT_CAP, HLL_CLOCK_ENTRY_BYTES,
@@ -348,7 +354,9 @@ pub use model::{
 };
 pub use pa::{Pa, PaCfg, PaMode};
 pub use philox::{
-    DrawStream, LANE_HST_BUILD, LANE_POLICY_NORMAL, LANE_POLICY_UNIFORM, LANE_RCF_CUT, LaneReader,
+    DrawStream, LANE_AMF_CUT, LANE_ARF_POISSON, LANE_ARF_SUBSPACE, LANE_ENSEMBLE_DRAW,
+    LANE_HAT_BOOTSTRAP, LANE_HST_BUILD, LANE_POLICY_NORMAL, LANE_POLICY_UNIFORM, LANE_RCF_CUT,
+    LaneReader,
 };
 pub use pieces::Sequential;
 pub use power_variation::{

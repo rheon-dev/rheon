@@ -58,7 +58,7 @@ use crate::model::{
     ModelState, OnlineModel, State, StateError, Step, check_min_weight, check_schema,
 };
 
-mod observer;
+pub(crate) mod observer;
 use observer::{GAUSSIAN_OBS_BYTES, GaussianObs, split_merit};
 
 /// Packed header bytes (fixed fields excluding per-class metadata).
