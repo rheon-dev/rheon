@@ -361,29 +361,20 @@ def test_one_row_after_a_refit_the_one_pass_is_the_penalized_batch_fit(tau):
     assert worst <= 0.02, worst
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "task 683: with 678's penalty at the rows' own weights the adaptive handover under a "
-        "ridge stands 0.054 sampling errors (mean of 6 seeds) from the batch fit, against "
-        "0.0064 handing over at 1,024 rows (merged tree, 2026-12-06); 683 decides the guard"
-    ),
-)
 def test_under_a_ridge_that_holds_the_fit_the_adaptive_handover_is_not_early():
     """At ``tau = 0.9`` under a ridge of 1 the penalty holds most of each
     slope (its pseudo-row's share of the coefficient about 0.8), so every
-    row's leverage is small and the adaptive refit hands over at a quarter
-    to half the rows a ridge of 0 waits for. ``glm`` does not hand over
-    while its ridge holds more than 1/16 of a coefficient, since its ridge
-    is a fixed number of pseudo-rows that the rows outgrow, and a fit the
-    ridge held at the check is not the fit the rows come to. ``expectile``'s
-    ridge is a share of the rows' weight, so it holds the fit as much at
-    every later row as at the check, and the early handover costs nothing:
-    at 1,500 rows the fit's gap to the batch fit (the penalized minimiser
-    of every row, scipy) is the gap a handover at 1,024 rows leaves, which
-    is where ``glm``'s rule would put it (the buffer kept to the last
-    doubling before the state's cap). The gap is in the batch fit's own
-    sampling error, ``sqrt(edf / n_kish)`` residual scales, ``edf`` the
+    row's leverage at the penalized fit is small. ``expectile``'s ridge is a
+    share of the rows' weight, holding the fit as much at every later row as
+    at the check, so the adaptive check reads the leverages of the rows'
+    own information and hands over where a ridge of 0 would: at 1,500 rows
+    the fit's gap to the batch fit (the penalized minimiser of every row,
+    scipy) is within 1.2 times, plus 0.02, the gap a handover at 1,024 rows
+    leaves (the buffer kept to the last doubling before the state's cap).
+    Read at the penalized fit the check handed over at a quarter to half
+    the rows, and the gap was 0.054 against 0.0064 (mean of these six
+    streams); read from the rows it is 0.018. The gap is in the batch fit's
+    own sampling error, ``sqrt(edf / n_kish)`` residual scales, ``edf`` the
     penalized fit's degrees of freedom at the weights it uses."""
     k, n, tau, ridge = 3, 1500, 0.9, 1.0
     gaps: dict[str, list[float]] = {"adaptive": [], "late": []}

@@ -95,7 +95,12 @@
 //! 16 times the fit's degrees of freedom: at a tail level the rows on the
 //! heavy side weigh `τ/(1 − τ)` times the rest and are what the fit is
 //! made of (at 0.99 the raw weights' count committed with six rows above
-//! the fit, two yardsticks off). It commits too where the rows of the last
+//! the fit, two yardsticks off). The leverages are the rows' own, without
+//! the ridge: it holds each slope as much at every later row as at the
+//! check, so a leverage small for its sake says nothing of how settled the
+//! rows' sides are (read with it, a ridge of 1 handed over at a quarter of
+//! the rows and left the one pass three times as far from the batch fit);
+//! it is read only where the rows cannot determine a slope. It commits too where the rows of the last
 //! check have kept at most 7.5% of their weight under decay, and at
 //! `max_state_bytes`. A check that does not commit installs its fit and
 //! sums, so the rows until the next check are the one pass's from it. The study measured
@@ -171,6 +176,8 @@ use crate::solve::dot_aug;
 use crate::{Decay, RefitStatus, Stamp, WindowClosed};
 
 #[cfg(test)]
+mod handover_tests;
+#[cfg(test)]
 mod moments_tests;
 #[cfg(test)]
 mod mutant_tests;
@@ -193,19 +200,26 @@ pub const DEFAULT_EXPECTILE_REFIT_ROWS: u32 = 200;
 
 /// Adaptive refit leverage ceiling (`h_max ≤ 1/16`, equivalently leave-one-out
 /// variance inflation `1 / (1 − h_i) ≤ 16/15` and Kish count `n_kish ≥ 16 · edf`,
-/// the cut `glm` reads). `glm` also waits while its ridge holds more than
-/// 1/16 of a coefficient, and while the rows under half the cut determine
-/// less than half the fit's `edf`; this check takes neither. `glm`'s ridge is
-/// a fixed number of pseudo-rows, which the rows outgrow, so a fit the ridge
-/// held at the check is not the fit the rows come to. This ridge is `r W`, a
-/// share of the rows' weight, and holds the fit as much at every later row
-/// as at the check: under a ridge of 1 at `τ = 0.9` the check hands over at
-/// a quarter to half the rows a ridge of 0 waits for, and the fit 1,500 rows
-/// on stands as close to the batch fit as one handed over at 1,024 rows,
-/// where `glm`'s rule would put it (`test_second_opinion_expectile.py`). And
-/// the rows' weights differ by the sides' ratio `τ/(1 − τ)` alone, which the
-/// Kish count reads, not by the orders of magnitude a Fisher weight can take
-/// that let a few rows own a `glm` fit.
+/// the cut `glm` reads), on the rows' own information ([`leverage_check`]).
+/// Under a ridge every leverage at the penalized fit is small because the
+/// penalty holds the fit. `glm` waits while its ridge holds more than 1/16
+/// of a coefficient, since its ridge is a fixed number of pseudo-rows that
+/// the rows outgrow. This ridge is `r W`, a share of the rows' weight, and
+/// holds the fit as much at every later row as at the check, so that wait
+/// would last to `max_state_bytes` (a ridge of 1 holds 0.75 to 0.81 of a
+/// slope at every doubling); and a check that read the penalized leverages
+/// handed over at a quarter to half the rows a ridge of 0 waits for, after
+/// which the one pass stood 0.054 of the batch fit's sampling error from it
+/// 1,500 rows on (mean of six streams at `τ = 0.9`, ridge 1; the penalized
+/// minimiser by scipy, `test_second_opinion_expectile.py`). Read from the
+/// rows alone, the check hands over where it would with no ridge, and the
+/// gap is 0.018, against 0.0064 for the buffer kept to the doubling before
+/// the state's cap. `glm`'s other wait, while the rows under half the cut
+/// determine less than half the fit's `edf`, is not taken: those rows'
+/// weights differ by the sides' ratio `τ/(1 − τ)` alone, which the Kish
+/// count reads, not by the orders of magnitude a Fisher weight can take that
+/// let a few rows own a `glm` fit; beside the penalized leverages it moved
+/// no handover on twelve streams (levels 0.1 to 0.99, ridges 0 to 1).
 const ADAPTIVE_H_CUT: f64 = 0.0625;
 /// Smallest initial row count before the first adaptive refit check.
 const ADAPTIVE_MIN_INIT: u32 = 16;
@@ -339,7 +353,8 @@ pub struct ExpectileCfg {
     pub refit_clock: Option<f64>,
     /// Adaptive doubling refit gated on leverage (`h_max ≤ 1/16` or ≥95% of
     /// rows at `h_i ≤ 1/32`, with `n_kish ≥ 16 · edf`, both at the weights
-    /// the fit uses, or the rows of the last check faded under decay to
+    /// the fit uses and from the rows' own information, not the ridge's,
+    /// or the rows of the last check faded under decay to
     /// 7.5% of their weight) and bounded strictly by `max_state_bytes`.
     #[serde(default, skip_serializing_if = "is_false")]
     pub adaptive_refit: bool,
@@ -1306,10 +1321,16 @@ struct Leverage {
 }
 
 /// The leverages of the rows held at the fit `beta`, at the weights it
-/// uses, `c = v a` (each row's weight times its side's), under the fit's
-/// penalty: `h = c (1/S + d'(C + P)⁻¹d)` about the weighted means beside an
+/// uses, `c = v a` (each row's weight times its side's), from the rows' own
+/// information: `h = c (1/S + d'C⁻¹d)` about the weighted means beside an
 /// intercept (`S = Σ c`, `d` the row's features less their means), `h = c
-/// x'(G + P)⁻¹x` without one. `n_kish = (Σ c)²/Σ c²`: at a tail level the
+/// x'G⁻¹x` without one, and `edf = Σ h`. The penalty is read only where the
+/// rows cannot determine the fit and it holds the fit for good: on a slope
+/// whose feature no row moves, and, where the rows alone have no factor
+/// (features collinear over them), on all of them, `C + P`. Elsewhere it
+/// holds each slope at every later row as at the check, so leverages small
+/// for its sake alone say nothing of how settled the rows' sides are
+/// ([`ADAPTIVE_H_CUT`]). `n_kish = (Σ c)²/Σ c²`: at a tail level the
 /// rows on the heavy side weigh `τ/(1 − τ)` times the rest and are what
 /// the fit is made of, so the count of the raw weights would count the
 /// light side's rows as if they determined it. `None` where the system has
@@ -1354,12 +1375,23 @@ fn leverage_check(fit: &Fit, beta: &[f64], p: usize, tau: f64) -> Option<Leverag
             }
         }
     }
-    for t in 0..q {
+    // The rows' own information: the penalty is kept only for a slope no
+    // row moves (its feature constant over the rows), which it holds
+    // whatever rows come; and where the rows alone do not factor (features
+    // collinear over them), the penalty holds that direction for good, and
+    // the check reads the penalized system.
+    let mut l = Vec::new();
+    let moved: Vec<bool> = (0..q).map(|t| a[at(t, t)] > 0.0).collect();
+    for t in (0..q).filter(|&t| !moved[t]) {
         a[at(t, t)] += fit.pen[t + off];
     }
-    let mut l = Vec::new();
     if q > 0 && !chol_factor_floor::<true>(&a, q, &mut l) {
-        return None;
+        for t in (0..q).filter(|&t| moved[t]) {
+            a[at(t, t)] += fit.pen[t + off];
+        }
+        if !chol_factor_floor::<true>(&a, q, &mut l) {
+            return None;
+        }
     }
     let (mut h_max, mut edf, mut hi_count) = (0.0_f64, 0.0_f64, 0usize);
     let mut u = vec![0.0; q];
