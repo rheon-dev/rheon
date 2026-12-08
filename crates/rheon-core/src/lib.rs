@@ -111,6 +111,7 @@ mod glm;
 /// Fits read off an exported Gram, offline (docs/PLAN.md tasks 226-227).
 pub mod gramfit;
 mod hasher;
+pub mod hat;
 mod hawkes;
 mod health;
 mod health_ks;
@@ -285,6 +286,11 @@ pub use glm::{
     default_glm_refit_rows, default_glm_refit_rows_within,
 };
 pub use hasher::{FixedHasher, FixedState};
+pub use hat::{
+    DEFAULT_HAT_ADWIN_MAX_BUCKETS, DEFAULT_HAT_ADWIN_MAX_WIDTH, HatClassifier, HatClassifierCfg,
+    HatRegressor, HatRegressorCfg, MIN_HAT_ADWIN_MAX_WIDTH, hat_clf_obs_reserve,
+    hat_clf_struct_bytes, hat_reg_obs_reserve, hat_reg_struct_bytes,
+};
 pub use hawkes::{
     Hawkes, HawkesCfg, MAX_STATE_BYTES as HAWKES_MAX_STATE_BYTES,
     STATE_BYTES_CEILING as HAWKES_STATE_BYTES_CEILING,

@@ -14,8 +14,9 @@ use std::path::{Path, PathBuf};
 use rheon_core::{
     Adwin, AdwinCfg, AdwinRange, ArfAggregation, ArfClassifier, ArfClassifierCfg, ArfMaxFeatures,
     ArfRegressor, ArfRegressorCfg, AuditCfg, AuditDistinctCfg, BocpdCfgExtras, ClockCfg,
-    DEFAULT_ARF_ADWIN_MAX_WIDTH, Decay, Dependence, DependenceCfg, DependenceMeasure, EvidenceCfg,
-    EwClassOpts, HmmCfgExtras, HoeffdingTreeClassifier, HoeffdingTreeClassifierCfg,
+    DEFAULT_ARF_ADWIN_MAX_WIDTH, DEFAULT_HAT_ADWIN_MAX_WIDTH, Decay, Dependence, DependenceCfg,
+    DependenceMeasure, EvidenceCfg, EwClassOpts, HatClassifier, HatClassifierCfg, HatRegressor,
+    HatRegressorCfg, HmmCfgExtras, HoeffdingTreeClassifier, HoeffdingTreeClassifierCfg,
     HoeffdingTreeRegressor, HoeffdingTreeRegressorCfg, Holt, HoltCfg, HoltSeason, HoltStart,
     KalmanFilter, KalmanObs, Kswin, KswinCfg, LeafLinearCfg, LeafLinearKind, LeafPrediction,
     LeafQuantileCfg, OnClockReset, RegLeafPrediction, SarimaEstimate, SplitCriterion, WindowClosed,
@@ -52,6 +53,8 @@ const ALL_CORE_CFGS: &[&str] = &[
     "GlmCfg",
     "GmmCfg",
     "HalfSpaceTreesCfg",
+    "HatClassifierCfg",
+    "HatRegressorCfg",
     "HawkesCfg",
     "HmmCfg",
     "HoeffdingTreeClassifierCfg",
@@ -94,6 +97,8 @@ const DEFAULT_CORE_CFGS: &[&str] = &[
     "ClockCfg",
     "DependenceCfg",
     "EvidenceCfg",
+    "HatClassifierCfg",
+    "HatRegressorCfg",
     "HoeffdingTreeClassifierCfg",
     "HoeffdingTreeRegressorCfg",
     "HoltCfg",
@@ -398,6 +403,61 @@ fn every_default_core_config_matches_its_documented_defaults_and_validates() {
     assert_eq!(arfr.slot, 0);
     ArfRegressor::new(arfr.clone()).unwrap();
     roundtrip_named(&arfr, "ArfRegressorCfg::default()");
+
+    // HatClassifierCfg
+    let hatc = HatClassifierCfg::default();
+    assert_eq!(hatc.n_features, 1);
+    assert_eq!(hatc.n_classes, 2);
+    assert_eq!(hatc.grace_period, 200.0);
+    assert_eq!(hatc.delta, 1e-7);
+    assert_eq!(hatc.tau, 0.05);
+    assert_eq!(hatc.split_criterion, SplitCriterion::InfoGain);
+    assert_eq!(hatc.leaf_prediction, LeafPrediction::NaiveBayesAdaptive);
+    assert_eq!(hatc.nb_threshold, 0.0);
+    assert_eq!(hatc.n_splits, 10);
+    assert_eq!(hatc.min_branch_fraction, 0.01);
+    assert_eq!(hatc.max_share_to_split, 0.99);
+    assert!(hatc.merit_preprune);
+    assert_eq!(hatc.max_depth, None);
+    assert!(hatc.bootstrap_sampling);
+    assert_eq!(hatc.drift_window_threshold, 300);
+    assert_eq!(hatc.drift_delta, 0.002);
+    assert_eq!(hatc.adwin_max_width, DEFAULT_HAT_ADWIN_MAX_WIDTH);
+    assert_eq!(hatc.switch_significance, 0.05);
+    assert_eq!(hatc.min_weight, 0.0);
+    assert_eq!(hatc.max_state_bytes, None);
+    assert_eq!(hatc.seed, 0);
+    assert_eq!(hatc.group_hash, 0);
+    assert_eq!(hatc.slot, 0);
+    HatClassifier::new(hatc.clone()).unwrap();
+    roundtrip_named(&hatc, "HatClassifierCfg::default()");
+
+    // HatRegressorCfg
+    let hatr = HatRegressorCfg::default();
+    assert_eq!(hatr.n_features, 1);
+    assert_eq!(hatr.n_targets, 1);
+    assert_eq!(hatr.grace_period, 200.0);
+    assert_eq!(hatr.delta, 1e-7);
+    assert_eq!(hatr.tau, 0.05);
+    assert_eq!(hatr.min_child_weight, 5.0);
+    assert_eq!(hatr.radius, 0.25);
+    assert_eq!(hatr.max_slots, 32);
+    assert!(hatr.merit_preprune);
+    assert_eq!(hatr.leaf_prediction, RegLeafPrediction::Adaptive);
+    assert_eq!(hatr.leaf_model, LeafLinearCfg::default());
+    assert_eq!(hatr.max_depth, None);
+    assert!(hatr.bootstrap_sampling);
+    assert_eq!(hatr.drift_window_threshold, 300);
+    assert_eq!(hatr.drift_delta, 0.002);
+    assert_eq!(hatr.adwin_max_width, DEFAULT_HAT_ADWIN_MAX_WIDTH);
+    assert_eq!(hatr.switch_significance, 0.05);
+    assert_eq!(hatr.min_weight, 0.0);
+    assert_eq!(hatr.max_state_bytes, None);
+    assert_eq!(hatr.seed, 0);
+    assert_eq!(hatr.group_hash, 0);
+    assert_eq!(hatr.slot, 0);
+    HatRegressor::new(hatr.clone()).unwrap();
+    roundtrip_named(&hatr, "HatRegressorCfg::default()");
 
     // HoltCfg
     let holt = HoltCfg::default();

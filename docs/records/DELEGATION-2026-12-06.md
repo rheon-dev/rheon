@@ -593,6 +593,31 @@ oracle numbers, measured cost, fixtures and schema steps, what is left, and ques
   3. Add `ArfClassifierSpec` / `ArfRegressorSpec` in `crates/rheon-polars/src/spec/tree.rs` (or `ensemble.rs`), bank fields (`predicted_class`, `p_<cls>` / target predictions), `python/rheon/_spec_tree.py` builders, `docs/MODELS.md` entries, and `tests/test_arf.py`.
   4. Freeze `arf_classifier` and `arf_regressor` fixtures under `SCHEMA_VERSION = 73` on `macos-aarch64` and record arm64 timings.
 
+### Task `616` — Hoeffding Adaptive Tree (`HatClassifier`, `HatRegressor`)
+
+- **Status:** `part` (`rheon-core` production implementations, per-node bounded ADWIN drift detection, alternate-subtree growth/swap/prune lifecycle with dead-subtree compaction, `river 0.26.1` oracle parity & drift-recovery verification, proptests, and x86-64 release profile are complete under `SCHEMA_VERSION = 72`; `ModelState::{HatClassifier, HatRegressor}` variants, `OnlineModel` trait impls, `rheon-polars` / `rheon-py` spec wiring, and `v73` fixtures await the coordinator's single `SCHEMA_VERSION 72 -> 73` `macos-aarch64` freeze).
+- **Changes (`SCHEMA_VERSION = 72`, zero `ModelState` / `stream.rs` changes, zero `crate::oracle`/`faer` in `src/`):**
+  - `crates/rheon-core/src/hat.rs`, `hat/classifier.rs`, `hat/regressor.rs` (re-exported in `crates/rheon-core/src/lib.rs`):
+    - `DEFAULT_HAT_ADWIN_MAX_WIDTH = 2048`, `DEFAULT_HAT_ADWIN_MAX_BUCKETS = 5`, `MIN_HAT_ADWIN_MAX_WIDTH = 32`.
+    - `HatClassifier` / `HatClassifierCfg` (`Default`, Bifet & Gavaldà 2009): `grace_period = 200.0`, `delta = 1e-7`, `tau = 0.05`, `bootstrap_sampling = true` (MOA/river `Poisson(1)` leaf weight via frozen `LANE_HAT_BOOTSTRAP = 6`), `drift_window_threshold = 300`, `drift_delta = 0.002`, `adwin_max_width = 2048`, `switch_significance = 0.05`, per-node `AdwinRange::Fixed(1.0)` error tracking, pooled-variance Hoeffding/Bernstein swap/prune bound, monotone inverse-squared-error leaf voting (`1 / clamp(e, 1e-2, 1)^2`, fixing `river`'s `e == 0` inversion), Task `608` cold `-inf` NB overflow fallback, end-of-step dead-subtree `compact()`, exact `state_bytes() <= reserved_bytes() <= cap()`, and `validate_restored()` + `sound()`.
+    - `HatRegressor` / `HatRegressorCfg` (`Default`, Bifet & Gavaldà 2009): multi-target (`n_targets >= 1`, `cap / n_targets`), `leaf_prediction = Adaptive` reusing Task `621`'s `LeafLinear` + `QoObserver`, per-node scale-free `AdwinRange::Window` on `|y - y_hat|`, zero-variance-guarded two-sided Welch `z`-test (`2 * special::norm_cdf(-|z|)`) for swap/prune, end-of-step `compact()`.
+    - Fixes all 3 verified `river 0.26.1` HAT bugs: (1) splits inside an alternate subtree attach cleanly via `ParentLink::Alternate(bi)` rather than overwriting the main branch (`river` gets `switches = 0` on S4 because the alternate leaf's first split destroys the main branch prematurely); (2) flat recursive `collect_leaves` avoids `river`'s `.append()` nested-list bug; (3) zero-variance guard prevents `ZeroDivisionError` in Welch's `z`-test on noiseless piecewise-constant regimes.
+  - Audits & tests: registered `HatClassifierCfg` / `HatRegressorCfg` in `crates/rheon-core/tests/config_defaults.rs`; audited `hat/classifier.rs` and `hat/regressor.rs` in `crates/rheon-core/tests/libm_audit.rs`; added `writing_ratchet.toml` entries (`0` findings); added 4 unit tests in `hat/{classifier,regressor}.rs` + `crates/rheon-core/tests/hat_oracle.rs` (4 10-seed `river 0.26.1` benchmarks, alternate split ownership & pruning tests, seed/group/slot independence, validation refusals, 24-case proptests for clf & reg).
+- **Oracle metrics (10-seed identical SplitMix64 streams vs `river 0.26.1`):**
+  - **S1 Stationary Clf** (`4` features, `2,000` rows, tail `800..2,000`, 5% noise): `river 0.26.1` `acc = 0.8885, ll = 0.4897` vs `rheon-core` **`acc = 0.8942, ll = 0.4011`**.
+  - **S2 Abrupt Drift Clf** (`3,000` rows, tree-concept flip at `1,500`, tail `1,900..3,000`): `river 0.26.1` `acc = 0.8791` (`alts = 45, switches = 7`) vs `rheon-core` **`acc = 0.8805`** (static HT `0.6654`, `alts = 43, switches = 11`).
+  - **S3 Stationary Piecewise-Linear Reg** (`2,000` rows, tail `800..2,000`): `river 0.26.1` `adaptive = 0.3121, mean = 0.4137` vs `rheon-core` **`adaptive(Perceptron) = 0.1394` (`2.24x` lower MAE), `adaptive(Ridge) = 0.0957` (`3.26x` lower MAE), `mean = 0.3404`**.
+  - **S4 Abrupt Drift Reg** (`3,000` rows, ±3 sign flip at `1,500`, tail `1,900..3,000`): `river 0.26.1` `adaptive = 0.1915, mean = 0.1767` (`switches = 0` due to parent-overwrite bug) vs `rheon-core` **`adaptive = 0.1534` (`switches = 10/10`), `mean = 0.1428` (`switches = 10/10`)**.
+- **x86-64 release profile (`AMD EPYC 9B14`, `taskset -c 0`, load `0.57 -> 2.00`, `20k` rows with mid-stream flip, default `256 KiB` cap):**
+  - `hat_clf` (`k = 5/10/20`): `1.08 / 1.28 / 2.19 us/row`, `state = 51.3 / 53.1 / 73.3 KiB` (`reserved <= 73.3 KiB`, `sw = 1/1/2`).
+  - `hat_reg_mean` (`k = 5/10/20`): `730.1 / 786.2 / 916.4 ns/row`, `state = 255.3 / 236.5 / 171.8 KiB` (`reserved <= 260.7 KiB`, `sw = 1/1/2, pr = 5/5/2`).
+  - `hat_reg_adapt_perc` (`k = 5/10/20`): `1.18 / 1.61 / 2.45 us/row`, `state = 257.9 / 232.3 / 220.1 KiB` (`reserved <= 259.8 KiB`, `sw = 2/2/3, pr = 0/2/4`).
+  - `hat_reg_adapt_ridge` (`k = 5/10/20`): `1.06 / 1.69 / 4.26 us/row`, `state = 254.9 / 242.6 / 211.0 KiB` (`reserved <= 260.3 KiB`, `sw = 1/1/1`).
+- **`v73` wiring checklist owed on `macos-aarch64`:**
+  1. Add `ModelState::HatClassifier(Box<HatClassifier>)` and `ModelState::HatRegressor(Box<HatRegressor>)` in `crates/rheon-core/src/model.rs`, implement `OnlineModel` on both structs (delegating to `predict_into` / `step_into` / `validate_restored` / `set_state_cap`), and register cases in `crates/rheon-core/tests/{cases/mod.rs, golden.rs, model_contract/generated.rs}`.
+  2. Add `HatClassifierSpec` / `HatRegressorSpec` in `crates/rheon-polars/src/spec/tree.rs`, bank fields (`predicted_class`, `p_<cls>` / target predictions), `python/rheon/_spec_tree.py` builders, `docs/MODELS.md` entries, and `tests/test_hat.py`.
+  3. Freeze `hat_classifier` and `hat_regressor` fixtures under `SCHEMA_VERSION = 73` on `macos-aarch64` and record arm64 timings.
+
 ## 7. The tasks delegated to you
 
 Work them in this order (it puts the self-contained ones first). Each entry is in `docs/PLAN.md` on this base except

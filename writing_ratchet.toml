@@ -684,6 +684,12 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [messages."crates/rheon-core/src/glm.rs"]
 
+[messages."crates/rheon-core/src/hat.rs"]
+
+[messages."crates/rheon-core/src/hat/classifier.rs"]
+
+[messages."crates/rheon-core/src/hat/regressor.rs"]
+
 [messages."crates/rheon-core/src/hawkes.rs"]
 
 [messages."crates/rheon-core/src/hmm/options.rs"]
@@ -991,6 +997,12 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 [vocabulary."crates/rheon-core/src/garch/horizons.rs#messages"]
 
 [vocabulary."crates/rheon-core/src/glm.rs#messages"]
+
+[vocabulary."crates/rheon-core/src/hat.rs#messages"]
+
+[vocabulary."crates/rheon-core/src/hat/classifier.rs#messages"]
+
+[vocabulary."crates/rheon-core/src/hat/regressor.rs#messages"]
 
 [vocabulary."crates/rheon-core/src/hawkes.rs#messages"]
 

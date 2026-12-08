@@ -275,6 +275,18 @@ const AUDIT: &[Entry] = &[
         note: "start optimizer on flat ridge stops at rounding comparisons",
     },
     Entry {
+        path: "rheon-core/src/hat/classifier.rs",
+        case: Case::DiscreteOutcome,
+        fns: &["exp", "log", "log2"],
+        note: "HAT classifier Hoeffding split and alternate-subtree switch bounds decide discrete tree structure",
+    },
+    Entry {
+        path: "rheon-core/src/hat/regressor.rs",
+        case: Case::DiscreteOutcome,
+        fns: &["log"],
+        note: "HAT regressor FIMT-DD Hoeffding bound decides discrete tree splits",
+    },
+    Entry {
         path: "rheon-core/src/health_ks.rs",
         case: Case::NoPlatformCounterpart,
         fns: &["exp", "sqrt"],
