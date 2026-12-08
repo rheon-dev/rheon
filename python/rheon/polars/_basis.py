@@ -15,7 +15,11 @@ Polars query.
 
 All basis construction (clamped knot vector, boundary derivatives, and the
 Householder QR nullspace projection for natural splines) runs in pure Python
-at expression-build time, with no NumPy dependency.
+at expression-build time, with no NumPy dependency. A spline is a polynomial
+on each knot span, so each column is built as one ``when/then`` over the
+spans with Horner's rule in each: the polynomials' coefficients come from
+the Cox-de Boor recursion run in exact rational arithmetic over the knots
+and are rounded once.
 """
 
 from __future__ import annotations
@@ -25,6 +29,7 @@ import math
 import numbers
 import sys
 from collections.abc import Sequence
+from fractions import Fraction
 from typing import Literal
 
 import polars as pl
@@ -34,11 +39,9 @@ from rheon._errors import WrongTypeError
 #: The extrapolation modes :func:`bspline` accepts.
 _EXTRAPOLATION_MODES = ("constant", "linear", "null")
 
-#: Upper bound on spline degree. The Cox-de Boor recursion is written as a
-#: tree that Polars evaluates whole, each basis of degree ``p`` holding two of
-#: degree ``p - 1``, so its expression and its work a row double with each
-#: degree (12 knots, 100,000 rows: 80 ns a row at degree 3, 354 at 5, 1,540
-#: at 7, 15,283 at 10); the bound keeps that finite.
+#: Upper bound on spline degree. A column is a polynomial of ``degree`` on
+#: each of the ``degree + 1`` spans of its support, so its work a row grows
+#: with the square of the degree.
 _MAX_DEGREE = 10
 
 #: Upper bound on interaction order to prevent accidental combinatorial blowup.
@@ -214,174 +217,234 @@ def _clamped_knots(knots: tuple[float, ...], degree: int) -> tuple[float, ...]:
     return (knots[0],) * degree + knots + (knots[-1],) * degree
 
 
-def _bspline_scalar_eval(
-    x_val: float,
-    knots: tuple[float, ...],
-    degree: int,
-) -> tuple[list[float], list[float], list[float]]:
-    """Evaluate clamped B-spline basis values and 1st and 2nd derivatives at ``x_val``."""
-    t = _clamped_knots(knots, degree)
-    m = len(knots) - 1
-    n_t = len(t)
+#: A polynomial in the span's local variable ``u``, ascending coefficients, exact.
+_Poly = list[Fraction]
 
-    # Degree-0 basis on the full knot vector `t`; only spans d .. d + m - 1 have positive width.
-    levels: list[list[float]] = []
-    b0 = [0.0] * (n_t - 1)
-    for s in range(m):
+
+def _poly_add_scaled(acc: _Poly, poly: _Poly, lin: tuple[Fraction, Fraction]) -> _Poly:
+    """Return ``acc + poly * (lin[0] + lin[1] u)``, exactly."""
+    out = acc + [Fraction(0)] * (len(poly) + 1 - len(acc))
+    c0, c1 = lin
+    for j, c in enumerate(poly):
+        out[j] += c * c0
+        out[j + 1] += c * c1
+    return out
+
+
+def _span_polys(knots: tuple[float, ...], degree: int) -> list[dict[int, _Poly]]:
+    """The clamped B-spline basis on each knot span as exact polynomials.
+
+    On span ``s``, ``[k_s, k_{s+1}]`` of width ``H``, write ``x = k_s + H u``
+    with ``u`` in ``[0, 1]``. Only the ``degree + 1`` basis functions
+    ``B_s .. B_{s+degree}`` are nonzero there, and each is a polynomial of
+    ``u`` of degree ``degree``. The Cox-de Boor recursion run on these
+    polynomials, in exact rational arithmetic over the knots (each a binary
+    fraction), gives their coefficients exactly; the caller rounds them once.
+    Returns, per span, ``{basis index: ascending coefficients in u}``.
+    """
+    t = [Fraction(v) for v in _clamped_knots(knots, degree)]
+    out: list[dict[int, _Poly]] = []
+    for s in range(len(knots) - 1):
         idx = degree + s
-        lo, hi = t[idx], t[idx + 1]
-        if (lo <= x_val < hi) or (s == m - 1 and x_val == hi):
-            b0[idx] = 1.0
-    levels.append(b0)
-
-    for p in range(1, degree + 1):
-        prev = levels[-1]
-        cur = [0.0] * (n_t - p - 1)
-        for i in range(len(cur)):
-            val = 0.0
-            d1 = t[i + p] - t[i]
-            if d1 > 0.0 and prev[i] != 0.0:
-                val += ((x_val - t[i]) / d1) * prev[i]
-            d2 = t[i + p + 1] - t[i + 1]
-            if d2 > 0.0 and prev[i + 1] != 0.0:
-                val += ((t[i + p + 1] - x_val) / d2) * prev[i + 1]
-            cur[i] = val
-        levels.append(cur)
-
-    vals = levels[degree]
-    n_basis = len(vals)
-    if degree == 0:
-        return vals, [0.0] * n_basis, [0.0] * n_basis
-
-    # First derivative via de Boor's derivative recurrence.
-    d1_levels: dict[int, list[float]] = {}
-    for p in range(1, degree + 1):
-        prev = levels[p - 1]
-        cur = [0.0] * (n_t - p - 1)
-        for i in range(len(cur)):
-            left = prev[i] / (t[i + p] - t[i]) if t[i + p] > t[i] else 0.0
-            right = prev[i + 1] / (t[i + p + 1] - t[i + 1]) if t[i + p + 1] > t[i + 1] else 0.0
-            cur[i] = float(p) * (left - right)
-        d1_levels[p] = cur
-    d1_vals = d1_levels[degree]
-
-    if degree == 1:
-        return vals, d1_vals, [0.0] * n_basis
-
-    prev_d1 = d1_levels[degree - 1]
-    d2_vals = [0.0] * n_basis
-    for i in range(n_basis):
-        left = prev_d1[i] / (t[i + degree] - t[i]) if t[i + degree] > t[i] else 0.0
-        right = (
-            prev_d1[i + 1] / (t[i + degree + 1] - t[i + 1]) if t[i + degree + 1] > t[i + 1] else 0.0
-        )
-        d2_vals[i] = float(degree) * (left - right)
-    return vals, d1_vals, d2_vals
+        a = t[idx]
+        width = t[idx + 1] - a
+        cur: dict[int, _Poly] = {idx: [Fraction(1)]}
+        for p in range(1, degree + 1):
+            nxt: dict[int, _Poly] = {}
+            for i in range(idx - p, idx + 1):
+                poly: _Poly = []
+                d1 = t[i + p] - t[i]
+                if d1 > 0 and i in cur:
+                    # (x - t_i) / d1 = ((k_s - t_i) + H u) / d1
+                    poly = _poly_add_scaled(poly, cur[i], ((a - t[i]) / d1, width / d1))
+                d2 = t[i + p + 1] - t[i + 1]
+                if d2 > 0 and (i + 1) in cur:
+                    # (t_{i+p+1} - x) / d2 = ((t_{i+p+1} - k_s) - H u) / d2
+                    poly = _poly_add_scaled(
+                        poly, cur[i + 1], ((t[i + p + 1] - a) / d2, -width / d2)
+                    )
+                if poly:
+                    nxt[i] = poly
+            cur = nxt
+        out.append(dict(cur))
+    return out
 
 
-def _bspline_interior_exprs(
-    x_clamped: pl.Expr,
-    knots: tuple[float, ...],
-    degree: int,
-) -> list[pl.Expr]:
-    """Build pure Polars Cox-de Boor expressions on ``x_clamped`` in ``[k_0, k_M]``."""
-    t = _clamped_knots(knots, degree)
-    m = len(knots) - 1
-    n_t = len(t)
+def _to_float(value: Fraction) -> float:
+    """Round an exact value to the nearest double, or to a signed infinity past the largest."""
+    try:
+        return float(value)
+    except OverflowError:
+        return math.inf if value > 0 else -math.inf
 
-    # Active degree-0 span indicators partition [k_0, k_M] with exact exclusivity.
-    basis: list[pl.Expr | None] = [None] * (n_t - 1)
-    if m == 1:
-        basis[degree] = pl.lit(1.0, dtype=pl.Float64)
-    else:
-        for s in range(m):
-            idx = degree + s
-            if s == 0:
-                cond = x_clamped < knots[1]
-            elif s == m - 1:
-                cond = x_clamped >= knots[m - 1]
+
+#: A basis's value, first and second derivative at a boundary knot, one entry a basis.
+_Jet = tuple[list[Fraction], list[Fraction], list[Fraction]]
+
+
+def _boundary_jets(
+    knots: tuple[float, ...], degree: int, polys: list[dict[int, _Poly]]
+) -> tuple[_Jet, _Jet]:
+    """Each basis's exact value, slope and curvature at ``k_0`` and at ``k_{K-1}``.
+
+    ``k_0`` is ``u = 0`` of the first span and ``k_{K-1}`` is ``u = 1`` of the
+    last; with ``x = k + H u``, the ``r``-th derivative in ``x`` is the ``r``-th
+    in ``u`` over ``H^r``.
+    """
+    n_basis = len(knots) + degree - 1
+    jets: list[_Jet] = []
+    for poly_map, lo, hi, at_one in (
+        (polys[0], knots[0], knots[1], False),
+        (polys[-1], knots[-2], knots[-1], True),
+    ):
+        width = Fraction(hi) - Fraction(lo)
+        vals = [Fraction(0)] * n_basis
+        d1 = [Fraction(0)] * n_basis
+        d2 = [Fraction(0)] * n_basis
+        for i, c in poly_map.items():
+            if at_one:
+                vals[i] = sum(c, Fraction(0))
+                d1[i] = sum((j * cj for j, cj in enumerate(c)), Fraction(0)) / width
+                d2[i] = sum((j * (j - 1) * cj for j, cj in enumerate(c)), Fraction(0)) / width**2
             else:
-                cond = (x_clamped >= knots[s]) & (x_clamped < knots[s + 1])
-            basis[idx] = cond.cast(pl.Float64)
-
-    for p in range(1, degree + 1):
-        nxt: list[pl.Expr | None] = [None] * (n_t - p - 1)
-        for i in range(len(nxt)):
-            left_expr = basis[i]
-            right_expr = basis[i + 1]
-            d1 = t[i + p] - t[i]
-            d2 = t[i + p + 1] - t[i + 1]
-            left_term = (
-                ((x_clamped - t[i]) / d1) * left_expr
-                if left_expr is not None and d1 > 0.0
-                else None
-            )
-            right_term = (
-                ((t[i + p + 1] - x_clamped) / d2) * right_expr
-                if right_expr is not None and d2 > 0.0
-                else None
-            )
-            if left_term is not None and right_term is not None:
-                nxt[i] = left_term + right_term
-            elif left_term is not None:
-                nxt[i] = left_term
-            elif right_term is not None:
-                nxt[i] = right_term
-        basis = nxt
-
-    return [expr if expr is not None else pl.lit(0.0, dtype=pl.Float64) for expr in basis]
+                vals[i] = c[0]
+                d1[i] = c[1] / width if len(c) > 1 else Fraction(0)
+                d2[i] = 2 * c[2] / width**2 if len(c) > 2 else Fraction(0)
+        jets.append((vals, d1, d2))
+    return jets[0], jets[1]
 
 
-def _linear_arm(x: pl.Expr, edge: float, val: float, slope: float) -> pl.Expr:
-    """Evaluate ``val + (x - edge) * slope`` without ``0 * inf`` when ``slope == 0``."""
+def _factor_ends(poly: _Poly) -> tuple[int, int, _Poly]:
+    """Split ``p(u) = u^a (1 - u)^b q(u)`` with ``q(0) != 0`` and ``q(1) != 0``, exactly.
+
+    A B-spline vanishes to a high order at the ends of its support, where its
+    power-form coefficients cancel: evaluated as ``u^a v^b q(u)`` with
+    ``v = (k_{s+1} - x) / H``, each factor keeps its relative accuracy near
+    the zero, as the Cox-de Boor recursion's positive terms do.
+    """
+    q = list(poly)
+    while q and q[-1] == 0:
+        q.pop()
+    if not q:
+        return 0, 0, []
+    a = 0
+    while q[0] == 0:
+        q.pop(0)
+        a += 1
+    b = 0
+    while len(q) > 1 and sum(q) == 0:
+        # q(u) = (u - 1) r(u) by synthetic division, so q(u) = (1 - u) (-r(u)).
+        r = [Fraction(0)] * (len(q) - 1)
+        carry = Fraction(0)
+        for j in range(len(q) - 1, 0, -1):
+            carry += q[j]
+            r[j - 1] = carry
+        q = [-c for c in r]
+        b += 1
+    return a, b, q
+
+
+def _shift_half(q: _Poly) -> _Poly:
+    """Coefficients of ``q(u)`` in ``w = u - 1/2``, exactly (Taylor shift by ``1/2``).
+
+    Over ``[0, 1]``, ``|w| <= 1/2``: Horner's rule in ``w`` sums terms a power of
+    two smaller than in ``u``, and so loses less to cancellation.
+    """
+    c = list(q)
+    n = len(c)
+    half = Fraction(1, 2)
+    for i in range(n - 1):
+        for j in range(n - 2, i - 1, -1):
+            c[j] += half * c[j + 1]
+    return c
+
+
+def _span_piece(x: pl.Expr, lo: float, hi: float, poly: _Poly) -> pl.Expr | float:
+    """One span's polynomial as an expression of ``x``, or its value where it is constant.
+
+    ``u = (x - lo) / h`` and ``v = (hi - x) / h`` with ``h = hi - lo``; the
+    polynomial is ``u^a v^b q(u)`` (:func:`_factor_ends`), ``q`` by Horner's
+    rule with its coefficients rounded once from their exact values.
+    """
+    a, b, q = _factor_ends(poly)
+    if not q:
+        return 0.0
+    coefs = [_to_float(c) for c in _shift_half(q)]
+    h = hi - lo
+    u = (x - lo) / h
+    factors = [u] * a + [(hi - x) / h] * b
+    horner: pl.Expr | None = None
+    if len(coefs) > 1:
+        w = u - 0.5
+        horner = w * coefs[-1] + coefs[-2]
+        for c in reversed(coefs[:-2]):
+            horner = horner * w + c
+    if not factors:
+        return coefs[0] if horner is None else horner
+    out = factors[0]
+    for f in factors[1:]:
+        out = out * f
+    if horner is not None:
+        return out * horner
+    return out if coefs[0] == 1.0 else out * coefs[0]
+
+
+#: A branch of :func:`_basis_column`: an expression, a constant, or ``None`` (a null).
+_Piece = pl.Expr | float | None
+
+
+def _arm(x: pl.Expr, edge: float, val: float, slope: float) -> pl.Expr | float:
+    """``val + (x - edge) * slope``, a constant where ``slope == 0`` (no ``0 * inf``)."""
     if slope == 0.0:
-        return pl.lit(val, dtype=pl.Float64)
+        return val
     if val == 0.0:
         return (x - edge) * slope
     return (x - edge) * slope + val
 
 
-def _wrap_extrapolation(
+def _basis_column(
     x: pl.Expr,
-    interior: pl.Expr,
-    k_lo: float,
-    k_hi: float,
-    extrapolation: Literal["constant", "linear", "null"],
-    val_lo: float,
-    slope_lo: float,
-    val_hi: float,
-    slope_hi: float,
+    knots: tuple[float, ...],
+    pieces: list[pl.Expr | float],
+    below: _Piece,
+    above: _Piece,
 ) -> pl.Expr:
-    """Preserve null and NaN and apply the chosen boundary extrapolation."""
-    if extrapolation == "constant":
-        return (
-            pl.when(x.is_null())
-            .then(pl.lit(None, dtype=pl.Float64))
-            .when(x.is_nan())
-            .then(pl.lit(float("nan"), dtype=pl.Float64))
-            .otherwise(interior)
-        )
-    if extrapolation == "null":
-        return (
-            pl.when(x.is_null())
-            .then(pl.lit(None, dtype=pl.Float64))
-            .when(x.is_nan())
-            .then(pl.lit(float("nan"), dtype=pl.Float64))
-            .when((x < k_lo) | (x > k_hi))
-            .then(pl.lit(None, dtype=pl.Float64))
-            .otherwise(interior)
-        )
-    return (
-        pl.when(x.is_null())
-        .then(pl.lit(None, dtype=pl.Float64))
-        .when(x.is_nan())
-        .then(pl.lit(float("nan"), dtype=pl.Float64))
-        .when(x < k_lo)
-        .then(_linear_arm(x, k_lo, val_lo, slope_lo))
-        .when(x > k_hi)
-        .then(_linear_arm(x, k_hi, val_hi, slope_hi))
-        .otherwise(interior)
-    )
+    """One basis column: each row's span piece, or an arm outside the knots.
+
+    ``pieces[s]`` is taken where ``k_s <= x < k_{s+1}`` (the last span closed at
+    ``k_{K-1}``), ``below`` where ``x < k_0`` and ``above`` where ``x > k_{K-1}``,
+    ``x = inf`` included. Polars orders NaN above every number, so the last
+    test is ``x <= inf``, which NaN fails; NaN and null (which fails every
+    test) reach the final branch, which is ``x`` itself. One ``when/then`` chain
+    over ``x``, with neighboring branches that are the same constant (the zeros
+    outside a B-spline's support) merged into one.
+    """
+    branches: list[tuple[pl.Expr, _Piece]] = [(x < knots[0], below)]
+    branches += [(x < knots[s + 1], p) for s, p in enumerate(pieces[:-1])]
+    branches.append((x <= knots[-1], pieces[-1]))
+    branches.append((x <= math.inf, above))
+
+    merged: list[tuple[pl.Expr, _Piece]] = []
+    for cond, branch in branches:
+        if (
+            merged
+            and not isinstance(branch, pl.Expr)
+            and not isinstance(merged[-1][1], pl.Expr)
+            and merged[-1][1] == branch
+        ):
+            merged[-1] = (cond, branch)
+        else:
+            merged.append((cond, branch))
+
+    def lit(branch: _Piece) -> pl.Expr:
+        if isinstance(branch, pl.Expr):
+            return branch
+        return pl.lit(branch, dtype=pl.Float64)
+
+    out = x
+    for cond, branch in reversed(merged):
+        out = pl.when(cond).then(lit(branch)).otherwise(out)
+    return out
 
 
 def _nullspace_qr_2rows(row0: list[float], row1: list[float]) -> list[list[float]]:
@@ -474,7 +537,23 @@ def bspline(
     ``scipy.interpolate.BSpline.design_matrix`` and R's ``splines::bs``. Under
     the default ``include_bias=False``, the first basis function is dropped so
     the remaining ``K + d - 2`` columns do not collinearize with a model's
-    intercept.
+    intercept:
+
+    .. code-block:: text
+
+        B_{i,0}(x) = 1 if t_i <= x < t_{i+1}, else 0
+        B_{i,p}(x) = (x - t_i) / (t_{i+p} - t_i) B_{i,p-1}(x)
+                   + (t_{i+p+1} - x) / (t_{i+p+1} - t_{i+1}) B_{i+1,p-1}(x)
+
+    Each ``B_{i,d}`` is a polynomial of degree ``d`` on each knot span
+    ``[k_s, k_{s+1}]``, nonzero on at most ``d + 1`` of them. A column is
+    evaluated as that polynomial: with ``u = (x - k_s) / h_s`` and
+    ``h_s = k_{s+1} - k_s``, the recursion is run once when the expression is
+    built, in exact rational arithmetic over the knots, and gives each
+    span's polynomial in ``u``; its zeros at the ends of the span are
+    factored out as powers of ``u`` and ``v = (k_{s+1} - x) / h_s``, and the
+    rest is evaluated by Horner's rule in ``u - 1/2`` on coefficients
+    rounded once. The column is one ``when/then`` over the spans.
 
     .. rubric:: Parameters
 
@@ -486,10 +565,11 @@ def bspline(
         (boundary knots and any interior knots), with at least two values.
     ``degree``
         Polynomial degree of the spline basis, an integer from 0 to 10.
-        Default 3 (cubic). The basis is built by the Cox-de Boor recursion
-        as one expression, which doubles with each degree, and so does its
-        cost a row: over 12 knots, about 80 ns a row at degree 3, 350 at 5,
-        1,500 at 7 and 15,000 at 10.
+        Default 3 (cubic). A column holds a polynomial of ``degree`` on each
+        of up to ``degree + 1`` spans, so its cost a row grows with the
+        square of the degree: over 12 knots on one thread, the whole basis
+        takes about 100 ns a row at degree 3, 270 at 5, 490 at 7 and 1,060
+        at 10.
     ``include_bias``
         Whether to keep all ``K + degree - 1`` basis columns (which sum to 1
         on ``[k_0, k_{K-1}]``). Default ``False`` drops the first basis column
@@ -579,25 +659,27 @@ def bspline(
         )
 
     k_lo, k_hi = knot_vals[0], knot_vals[-1]
-    x_clamped = x.clip(lower_bound=k_lo, upper_bound=k_hi)
-    interior_exprs = _bspline_interior_exprs(x_clamped, knot_vals, deg)
-
-    vals_lo, slopes_lo, _ = _bspline_scalar_eval(k_lo, knot_vals, deg)
-    vals_hi, slopes_hi, _ = _bspline_scalar_eval(k_hi, knot_vals, deg)
+    polys = _span_polys(knot_vals, deg)
+    jet_lo, jet_hi = _boundary_jets(knot_vals, deg, polys)
+    spans = list(itertools.pairwise(knot_vals))
 
     out: list[pl.Expr] = []
     for out_idx, b_idx in enumerate(range(start, n_basis)):
-        expr = _wrap_extrapolation(
-            x,
-            interior_exprs[b_idx],
-            k_lo,
-            k_hi,
-            extrapolation,
-            vals_lo[b_idx],
-            slopes_lo[b_idx],
-            vals_hi[b_idx],
-            slopes_hi[b_idx],
-        )
+        pieces = [
+            _span_piece(x, lo, hi, polys[s][b_idx]) if b_idx in polys[s] else 0.0
+            for s, (lo, hi) in enumerate(spans)
+        ]
+        v_lo, v_hi = _to_float(jet_lo[0][b_idx]), _to_float(jet_hi[0][b_idx])
+        below: _Piece
+        above: _Piece
+        if extrapolation == "constant":
+            below, above = v_lo, v_hi
+        elif extrapolation == "linear":
+            below = _arm(x, k_lo, v_lo, _to_float(jet_lo[1][b_idx]))
+            above = _arm(x, k_hi, v_hi, _to_float(jet_hi[1][b_idx]))
+        else:
+            below = above = None
+        expr = _basis_column(x, knot_vals, pieces, below, above)
         out.append(expr.alias(f"{out_prefix}_{out_idx}"))
     return out
 
@@ -627,6 +709,13 @@ def natural_spline(
     .. code-block:: text
 
         N(x) = B(x) Z,     N''(k_0) = 0,     N''(k_{K-1}) = 0
+
+    Each ``N_j`` is a cubic on each knot span, so ``B``'s polynomials there
+    (see :func:`bspline`, exact over the knots) are folded with ``Z`` into
+    one cubic a span when the expression is built: a column is one
+    ``when/then`` over the spans with Horner's rule in each, not a sum of
+    ``K`` B-spline columns. ``C`` is the second derivatives rounded once
+    from their exact values.
 
     Outside ``[k_0, k_{K-1}]``, each basis function extrapolates linearly along
     its boundary tangent ``N(k) + (x - k) N'(k)``. This matches R's
@@ -699,62 +788,37 @@ def natural_spline(
     bias = _check_bool(include_bias, "include_bias", who)
 
     k_lo, k_hi = knot_vals[0], knot_vals[-1]
-    deg = 3
-    vals_lo, slopes_lo, d2_lo = _bspline_scalar_eval(k_lo, knot_vals, deg)
-    vals_hi, slopes_hi, d2_hi = _bspline_scalar_eval(k_hi, knot_vals, deg)
-    _check_boundary_curvature(knot_vals, d2_lo, d2_hi, who)
-
+    polys = _span_polys(knot_vals, 3)
+    (vals_lo, slopes_lo, d2_lo), (vals_hi, slopes_hi, d2_hi) = _boundary_jets(knot_vals, 3, polys)
     start = 0 if bias else 1
-    c0 = d2_lo[start:]
-    c1 = d2_hi[start:]
+    c0 = [_to_float(v) for v in d2_lo[start:]]
+    c1 = [_to_float(v) for v in d2_hi[start:]]
+    _check_boundary_curvature(knot_vals, c0, c1, who)
     z_mat = _nullspace_qr_2rows(c0, c1)  # shape: n_b x (n_b - 2)
     n_b = len(c0)
     n_out = n_b - 2
+    spans = list(itertools.pairwise(knot_vals))
 
-    x_clamped = x.clip(lower_bound=k_lo, upper_bound=k_hi)
-    raw_interior = _bspline_interior_exprs(x_clamped, knot_vals, deg)[start:]
-
-    v_lo_sub = vals_lo[start:]
-    s_lo_sub = slopes_lo[start:]
-    v_hi_sub = vals_hi[start:]
-    s_hi_sub = slopes_hi[start:]
+    def project(column: list[Fraction], j: int) -> Fraction:
+        """``sum_i column[start + i] Z[i][j]``, exactly, over the doubles in ``Z``."""
+        return sum((column[start + i] * Fraction(z_mat[i][j]) for i in range(n_b)), Fraction(0))
 
     out: list[pl.Expr] = []
     for j in range(n_out):
-        terms: list[pl.Expr] = []
-        for i in range(n_b):
-            w = z_mat[i][j]
-            if w == 0.0:
-                continue
-            if w == 1.0:
-                terms.append(raw_interior[i])
-            elif w == -1.0:
-                terms.append(-raw_interior[i])
-            else:
-                terms.append(raw_interior[i] * w)
-        if not terms:
-            interior = pl.lit(0.0, dtype=pl.Float64)
-        else:
-            interior = terms[0]
-            for term in terms[1:]:
-                interior = interior + term
-
-        nv_lo = math.fsum(v_lo_sub[i] * z_mat[i][j] for i in range(n_b))
-        ns_lo = math.fsum(s_lo_sub[i] * z_mat[i][j] for i in range(n_b))
-        nv_hi = math.fsum(v_hi_sub[i] * z_mat[i][j] for i in range(n_b))
-        ns_hi = math.fsum(s_hi_sub[i] * z_mat[i][j] for i in range(n_b))
-
-        expr = _wrap_extrapolation(
-            x,
-            interior,
-            k_lo,
-            k_hi,
-            "linear",
-            nv_lo,
-            ns_lo,
-            nv_hi,
-            ns_hi,
-        )
+        pieces: list[pl.Expr | float] = []
+        for s, (lo, hi) in enumerate(spans):
+            # N_j = sum_i B_{start+i} Z[i][j]: a cubic on the span, exact before rounding.
+            poly: _Poly = [Fraction(0)] * 4
+            for b_idx, b_poly in polys[s].items():
+                if b_idx < start or z_mat[b_idx - start][j] == 0.0:
+                    continue
+                w = Fraction(z_mat[b_idx - start][j])
+                for k, c in enumerate(b_poly):
+                    poly[k] += c * w
+            pieces.append(_span_piece(x, lo, hi, poly))
+        below = _arm(x, k_lo, _to_float(project(vals_lo, j)), _to_float(project(slopes_lo, j)))
+        above = _arm(x, k_hi, _to_float(project(vals_hi, j)), _to_float(project(slopes_hi, j)))
+        expr = _basis_column(x, knot_vals, pieces, below, above)
         out.append(expr.alias(f"{out_prefix}_{j}"))
     return out
 

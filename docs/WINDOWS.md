@@ -713,6 +713,13 @@ and give identical numbers under any chunking.
 Null inputs produce null outputs and NaN inputs produce NaN outputs across all
 four builders.
 
+A spline is a polynomial on each knot span, so each spline column is one
+`when/then` over the spans with Horner's rule in each. The polynomials'
+coefficients are computed exactly from the knots when the expression is
+built (for `natural_spline`, with the projection folded in) and rounded once,
+so a column's work a row is a few arithmetic operations for each span of
+its support.
+
 ## The largest and smallest value, and since an event
 
 **`rp.ops.rolling_max` and `rp.ops.rolling_min` are the largest and smallest value
