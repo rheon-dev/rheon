@@ -1274,6 +1274,20 @@ functions or window operators, outside the `Moves:` grammar.
   window, and the window core's review fixes. Reverting each suspect hunk
   recovered nothing measurable on its own, and none can be removed without
   removing its refusal or moving an output.
+- **Rows held for their labels cost no walk and almost no allocation**
+  (PLAN 600, 659). The bytes the held rows take are kept as a running
+  count as rows are held and released, where the cap's checks and the
+  bank's total walked every held row of every group the chunk touched,
+  twice a chunk with no cap and once a row near a byte cap; the rows sit in
+  a slab ordered by four-byte slot numbers, so a row placed by its label
+  time no longer shifts 192-byte rows; and a released row's vectors and
+  scored record are reused by the next row held. Measured on arm64, one
+  thread: 1,000 groups holding ~400 rows each run 2.2x faster (6.2 to 2.8
+  us a row), 3x with a byte cap given; one group under `label_clock` 1.4-1.6x,
+  under `embargo` 1.06-1.17x; allocations fall from ~3.3 to ~0.7 a row.
+  The pool of reused vectors holds at most the held rows' own vectors
+  again (up to ~64 bytes a held row at four features and one target). No
+  output, saved byte or refusal moves.
 ### Tests and documents
 
 - **The oracle ledger's wait-grid share takes the spread of two cases.**
