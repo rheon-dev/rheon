@@ -3354,20 +3354,29 @@ impl EwRidge {
     /// [`Self::row_coords`] at the features' origin, for an intercept's
     /// variance.
     fn centre_coords(&self, sys: &System, own: Option<&Vec<f64>>) -> Vec<f64> {
+        let mut u = Vec::new();
+        self.centre_coords_into(sys, own, &mut u);
+        u
+    }
+
+    /// [`Self::centre_coords`] written into `u`.
+    fn centre_coords_into(&self, sys: &System, own: Option<&Vec<f64>>, u: &mut Vec<f64>) {
         let use_own = !(sys.intercept_weight.is_some() && !self.cfg.standardize);
-        sys.mean
-            .iter()
-            .zip(&sys.s)
-            .zip(&sys.z)
-            .map(|((&mu, s), &zi)| {
-                let mu = if use_own {
-                    own.map_or(mu, |mj| mj[zi])
-                } else {
-                    mu
-                };
-                mu / s
-            })
-            .collect()
+        u.clear();
+        u.extend(
+            sys.mean
+                .iter()
+                .zip(&sys.s)
+                .zip(&sys.z)
+                .map(|((&mu, s), &zi)| {
+                    let mu = if use_own {
+                        own.map_or(mu, |mj| mj[zi])
+                    } else {
+                        mu
+                    };
+                    mu / s
+                }),
+        );
     }
 
     fn kept_system(
@@ -3411,22 +3420,32 @@ impl EwRidge {
     /// on its rows (review 2026-11-23, REG-13). The window's where there is
     /// one, the live accumulator's otherwise.
     fn error_sizes(&self) -> (Vec<Option<f64>>, Option<Vec<Vec<f64>>>) {
+        let mut sizes = Vec::new();
+        let means = self.error_sizes_into(&mut sizes);
+        (sizes, means)
+    }
+
+    /// [`Self::error_sizes`], the sizes written into `sizes`: a row's
+    /// readers keep one list between rows, where the list was one
+    /// allocation a call.
+    fn error_sizes_into(&self, sizes: &mut Vec<Option<f64>>) -> Option<Vec<Vec<f64>>> {
         let m = self.cfg.n_targets;
         if self.cfg.target_gaps != TargetGaps::Pairwise {
             let kish = self.gram_kish();
-            return (
-                (0..m).map(|j| kish.of(self.acc.grams.of[j])).collect(),
-                None,
-            );
+            sizes.clear();
+            sizes.extend((0..m).map(|j| kish.of(self.acc.grams.of[j])));
+            return None;
         }
         let own = |tm: Option<&crate::ewcov::TargetMoments>, wj: &[f64], mj: &[Vec<f64>]| {
             let sizes = tm.map_or_else(|| vec![None; m], |tm| tm.n_kish(wj));
             (sizes, Some(mj.to_vec()))
         };
-        match self.view() {
+        let (own_sizes, means) = match self.view() {
             Some(v) => own(v.acc.tm.as_ref(), &v.acc.wj, &v.acc.cross.mj),
             None => own(Some(&self.acc.tm), &self.acc.wj, &self.acc.cross.mj),
-        }
+        };
+        *sizes = own_sizes;
+        means
     }
 
     /// Each target's own Kish size under `pairwise`, as [`Self::error_sizes`]
@@ -3795,6 +3814,30 @@ impl Parts {
             }
         }
     }
+}
+
+thread_local! {
+    /// The lists a row's influence readers work in ([`InfluenceBufs`]), lent
+    /// to each read ([`crate::scratch::lend`]) and left here for the next.
+    static INFLUENCE_BUFS: std::cell::Cell<Option<Box<InfluenceBufs>>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// What a row's error inflation and Gram leverage work in: the lists the
+/// readers formed and dropped each row (the sizes, the row's coordinates,
+/// the solve against them, a column of faer's matrix), 5 to 16
+/// allocations a row. One set a thread, each written in full before it is
+/// read, so a read gives the bits one that made them afresh gave.
+#[derive(Default)]
+struct InfluenceBufs {
+    sizes: Vec<Option<f64>>,
+    wj: Vec<f64>,
+    /// The row's coordinates in the system, and the intercept's centre.
+    v: Vec<f64>,
+    u: Vec<f64>,
+    /// `A⁻¹ v`.
+    qv: Vec<f64>,
+    work: QuadWork,
 }
 
 thread_local! {
@@ -4528,7 +4571,24 @@ impl EwRidge {
         if self.beta.is_none() || self.ready.system_of.len() != m * nc {
             return true;
         }
-        let (sizes, means) = self.error_sizes();
+        crate::scratch::lend(&INFLUENCE_BUFS, |b| {
+            self.row_inflation_slots(x, m, nc, out, b);
+        });
+        true
+    }
+
+    /// The slots' `sqrt(1 + h)` of [`Self::row_error_inflation_with_prior_into`],
+    /// in the lists `b` holds between rows.
+    fn row_inflation_slots(
+        &self,
+        x: &[f64],
+        m: usize,
+        nc: usize,
+        out: &mut [f64],
+        b: &mut InfluenceBufs,
+    ) {
+        let InfluenceBufs { sizes, v, work, .. } = b;
+        let means = self.error_sizes_into(sizes);
         if let Some(ev) = &self.evidence {
             for (j, size) in sizes.iter().enumerate().take(m) {
                 let Some(n) = *size else {
@@ -4547,9 +4607,8 @@ impl EwRidge {
                     out[slot] = (1.0 + h).sqrt();
                 }
             }
-            return true;
+            return;
         }
-        let mut v = Vec::new();
         for j in 0..m {
             let Some(n) = sizes[j] else {
                 continue;
@@ -4567,11 +4626,11 @@ impl EwRidge {
                 let Some((sys, factor, proj)) = self.kept_system(slot) else {
                     continue;
                 };
-                let int_term = self.row_coords(sys, x, own, &mut v);
+                let int_term = self.row_coords(sys, x, own, v);
                 let q = factor.map_or(0.0, |factor| {
                     let form = match proj {
-                        Some(p) => p.projected_quad_spd(factor, &v),
-                        None => factor.quad_forms(&v, sys.z.len(), 1)[0],
+                        Some(p) => p.projected_quad_spd(factor, v),
+                        None => factor.quad_form(v, work),
                     };
                     form * sys.scale
                 });
@@ -4579,7 +4638,6 @@ impl EwRidge {
                 out[slot] = (1.0 + h).sqrt();
             }
         }
-        true
     }
 }
 
@@ -4743,143 +4801,159 @@ impl OnlineModel for EwRidge {
         g_inv_x: &mut Vec<f64>,
         diag_g_inv: &mut Vec<f64>,
     ) -> bool {
-        let (m, nc, k) = (self.cfg.n_targets, self.cfg.n_combos(), self.cfg.k_total());
-        let n_slots = m * nc;
-        h_unit.clear();
-        h_unit.resize(n_slots, f64::NAN);
-        if need_vec {
-            g_inv_x.clear();
-            g_inv_x.resize(n_slots * k, f64::NAN);
-            diag_g_inv.clear();
-            diag_g_inv.resize(n_slots * k, f64::NAN);
-        }
-        let lam = self.cfg.decay.factor(d_clock);
-        if self.n_eff() < self.cfg.min_weight || !(lam > 0.0 && lam.is_finite()) {
-            return true;
-        }
-        let mut wj = Vec::new();
-        self.target_n_eff_into(&mut wj);
-        let write = |read: prior::PriorRead,
-                     slot: usize,
-                     h_unit: &mut Vec<f64>,
-                     g_inv_x: &mut Vec<f64>,
-                     diag_g_inv: &mut Vec<f64>| {
-            h_unit[slot] = read.h;
-            if let Some((gx, dg)) = read.vecs {
-                g_inv_x[slot * k..(slot + 1) * k].copy_from_slice(&gx);
-                diag_g_inv[slot * k..(slot + 1) * k].copy_from_slice(&dg);
+        crate::scratch::lend(&INFLUENCE_BUFS, |bufs| {
+            let InfluenceBufs {
+                sizes,
+                wj,
+                v,
+                u,
+                qv,
+                work,
+            } = bufs;
+            let (m, nc, k) = (self.cfg.n_targets, self.cfg.n_combos(), self.cfg.k_total());
+            let n_slots = m * nc;
+            h_unit.clear();
+            h_unit.resize(n_slots, f64::NAN);
+            if need_vec {
+                g_inv_x.clear();
+                g_inv_x.resize(n_slots * k, f64::NAN);
+                diag_g_inv.clear();
+                diag_g_inv.resize(n_slots * k, f64::NAN);
             }
-        };
-        // A target with no weight predicts from the prior alone, which is
-        // then the whole of the fit the row enters.
-        if let Some(tau) = self.cfg.prior_weight
-            && self.cold_start_identified()
-        {
-            for j in 0..m {
-                if wj.get(j).is_some_and(|&w| w <= 0.0) && self.cold_prior_for(None, j).is_some() {
-                    for c in 0..nc {
-                        if let Some(read) = self.prior_cold_read(x, tau, need_vec) {
-                            write(read, j * nc + c, h_unit, g_inv_x, diag_g_inv);
+            let lam = self.cfg.decay.factor(d_clock);
+            if self.n_eff() < self.cfg.min_weight || !(lam > 0.0 && lam.is_finite()) {
+                return true;
+            }
+            self.target_n_eff_into(wj);
+            let write = |read: prior::PriorRead,
+                         slot: usize,
+                         h_unit: &mut Vec<f64>,
+                         g_inv_x: &mut Vec<f64>,
+                         diag_g_inv: &mut Vec<f64>| {
+                h_unit[slot] = read.h;
+                if let Some((gx, dg)) = read.vecs {
+                    g_inv_x[slot * k..(slot + 1) * k].copy_from_slice(&gx);
+                    diag_g_inv[slot * k..(slot + 1) * k].copy_from_slice(&dg);
+                }
+            };
+            // A target with no weight predicts from the prior alone, which is
+            // then the whole of the fit the row enters.
+            if let Some(tau) = self.cfg.prior_weight
+                && self.cold_start_identified()
+            {
+                for j in 0..m {
+                    if wj.get(j).is_some_and(|&w| w <= 0.0)
+                        && self.cold_prior_for(None, j).is_some()
+                    {
+                        for c in 0..nc {
+                            if let Some(read) = self.prior_cold_read(x, tau, need_vec) {
+                                write(read, j * nc + c, h_unit, g_inv_x, diag_g_inv);
+                            }
                         }
                     }
                 }
             }
-        }
-        if self.beta.is_none() || self.ready.system_of.len() != n_slots {
-            return true;
-        }
-        let (_, means) = self.error_sizes();
-        let mut v = Vec::new();
-        for j in 0..m {
-            let w_j = wj.get(j).copied().unwrap_or(0.0);
-            let w_dec = lam * w_j;
-            if !(w_dec > 0.0 && w_dec.is_finite()) {
-                continue;
+            if self.beta.is_none() || self.ready.system_of.len() != n_slots {
+                return true;
             }
-            let own = means.as_ref().map(|mj| &mj[j]);
-            let tau = self.solved_prior_weight(j);
-            for c in 0..nc {
-                let slot = j * nc + c;
-                if self.slot_ill(slot) {
+            let means = self.error_sizes_into(sizes);
+            for j in 0..m {
+                let w_j = wj.get(j).copied().unwrap_or(0.0);
+                let w_dec = lam * w_j;
+                if !(w_dec > 0.0 && w_dec.is_finite()) {
                     continue;
                 }
-                let Some((sys, factor, proj)) = self.kept_system(slot) else {
-                    continue;
-                };
-                // Under a prior the row's step decays the data and not the
-                // prior: the kept system, both together, is read anew.
-                if let Some(tau) = tau {
-                    if let Some(read) = self.prior_gram_read(sys, x, own, w_dec, tau, need_vec) {
-                        write(read, slot, h_unit, g_inv_x, diag_g_inv);
+                let own = means.as_ref().map(|mj| &mj[j]);
+                let tau = self.solved_prior_weight(j);
+                for c in 0..nc {
+                    let slot = j * nc + c;
+                    if self.slot_ill(slot) {
+                        continue;
                     }
-                    continue;
-                }
-                let kk = sys.z.len();
-                // The row's coordinates and the intercept's term, as every
-                // reader of a row's influence forms them; under an equality
-                // constraint each form, solve and diagonal is the projected
-                // system's, `H_c⁻¹`, whose fit the row moves.
-                let int_term = self.row_coords(sys, x, own, &mut v);
-                if !need_vec {
-                    let q = factor.map_or(0.0, |f| {
-                        let form = match proj {
-                            Some(p) => p.projected_quad_spd(f, &v),
-                            None => f.quad_forms(&v, kk, 1)[0],
-                        };
-                        form * sys.scale
+                    let Some((sys, factor, proj)) = self.kept_system(slot) else {
+                        continue;
+                    };
+                    // Under a prior the row's step decays the data and not the
+                    // prior: the kept system, both together, is read anew.
+                    if let Some(tau) = tau {
+                        if let Some(read) = self.prior_gram_read(sys, x, own, w_dec, tau, need_vec)
+                        {
+                            write(read, slot, h_unit, g_inv_x, diag_g_inv);
+                        }
+                        continue;
+                    }
+                    let kk = sys.z.len();
+                    // The row's coordinates and the intercept's term, as every
+                    // reader of a row's influence forms them; under an equality
+                    // constraint each form, solve and diagonal is the projected
+                    // system's, `H_c⁻¹`, whose fit the row moves.
+                    let int_term = self.row_coords(sys, x, own, v);
+                    if !need_vec {
+                        let q = factor.map_or(0.0, |f| {
+                            let form = match proj {
+                                Some(p) => p.projected_quad_spd(f, v),
+                                None => f.quad_form(v, work),
+                            };
+                            form * sys.scale
+                        });
+                        h_unit[slot] = (q + int_term) / w_dec;
+                        continue;
+                    }
+                    let slot_off = slot * k;
+                    let q_vec: Option<&[f64]> = match factor {
+                        Some(f) => {
+                            match proj {
+                                Some(p) => *qv = p.projected_solve_spd(f, v),
+                                None => f.solve_into(v, kk, 1, work, qv),
+                            }
+                            Some(&qv[..])
+                        }
+                        None => None,
+                    };
+                    let q = q_vec.map_or(0.0, |qv| {
+                        v.iter().zip(qv).map(|(a, b)| a * b).sum::<f64>() * sys.scale
                     });
                     h_unit[slot] = (q + int_term) / w_dec;
-                    continue;
-                }
-                let slot_off = slot * k;
-                let q_vec = factor.map(|f| match proj {
-                    Some(p) => p.projected_solve_spd(f, &v),
-                    None => f.solve(&v, kk, 1),
-                });
-                let q = q_vec.as_ref().map_or(0.0, |qv| {
-                    v.iter().zip(qv).map(|(a, b)| a * b).sum::<f64>() * sys.scale
-                });
-                h_unit[slot] = (q + int_term) / w_dec;
-                if let Some(qv) = &q_vec {
-                    for (i2, &zi) in sys.z.iter().enumerate() {
-                        g_inv_x[slot_off + zi] = sys.scale * qv[i2] / (w_dec * sys.s[i2]);
-                    }
-                }
-                if let Some(factor) = factor {
-                    let inv = match proj {
-                        Some(p) => p.projected_inverse_diagonal_spd_fixed(factor),
-                        None => sys
-                            .inv_diag
-                            .0
-                            .get_or_init(|| factor.inverse_diagonal(kk))
-                            .clone(),
-                    };
-                    for (i2, &zi) in sys.z.iter().enumerate() {
-                        diag_g_inv[slot_off + zi] =
-                            sys.scale * inv[i2] / (w_dec * sys.s[i2] * sys.s[i2]);
-                    }
-                }
-                if sys.centred {
-                    let u = self.centre_coords(sys, own);
-                    let mut sum_mu = 0.0;
-                    if let Some(qv) = &q_vec {
-                        for (i2, &ui) in u.iter().enumerate() {
-                            sum_mu += ui * sys.scale * qv[i2];
+                    if let Some(qv) = q_vec {
+                        for (i2, &zi) in sys.z.iter().enumerate() {
+                            g_inv_x[slot_off + zi] = sys.scale * qv[i2] / (w_dec * sys.s[i2]);
                         }
                     }
-                    g_inv_x[slot_off] = (int_term - sum_mu) / w_dec;
-                    let qu = factor.map_or(0.0, |f| {
-                        let form = match proj {
-                            Some(p) => p.projected_quad_spd(f, &u),
-                            None => f.quad_forms(&u, kk, 1)[0],
-                        };
-                        form * sys.scale
-                    });
-                    diag_g_inv[slot_off] = (int_term + qu) / w_dec;
+                    if let Some(factor) = factor {
+                        // Read once a solve: the system, its factor and its
+                        // projection change together, at the solve, which
+                        // empties the cache.
+                        let inv: &[f64] = sys.inv_diag.0.get_or_init(|| match proj {
+                            Some(p) => p.projected_inverse_diagonal_spd_fixed(factor),
+                            None => factor.inverse_diagonal(kk),
+                        });
+                        for (i2, &zi) in sys.z.iter().enumerate() {
+                            diag_g_inv[slot_off + zi] =
+                                sys.scale * inv[i2] / (w_dec * sys.s[i2] * sys.s[i2]);
+                        }
+                    }
+                    if sys.centred {
+                        self.centre_coords_into(sys, own, u);
+                        let mut sum_mu = 0.0;
+                        if let Some(qv) = q_vec {
+                            for (i2, &ui) in u.iter().enumerate() {
+                                sum_mu += ui * sys.scale * qv[i2];
+                            }
+                        }
+                        g_inv_x[slot_off] = (int_term - sum_mu) / w_dec;
+                        let qu = factor.map_or(0.0, |f| {
+                            let form = match proj {
+                                Some(p) => p.projected_quad_spd(f, u),
+                                None => f.quad_form(u, work),
+                            };
+                            form * sys.scale
+                        });
+                        diag_g_inv[slot_off] = (int_term + qu) / w_dec;
+                    }
                 }
             }
-        }
-        true
+            true
+        })
     }
 
     /// Per slot, each coefficient's variance over the noise in `coef`'s

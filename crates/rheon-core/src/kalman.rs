@@ -1834,22 +1834,21 @@ impl Kalman {
     }
 
     /// `[1, x]` standardized against the moments as they stand: the current
-    /// coordinates (the module doc).
-    fn standardized(&self, x: &[f64]) -> Vec<f64> {
+    /// coordinates (the module doc), written into `out`.
+    fn standardized_into(&self, x: &[f64], out: &mut Vec<f64>) {
         let off = usize::from(self.cfg.fit_intercept);
-        (0..self.cfg.k_total())
-            .map(|i| {
-                let raw = if i < off { 1.0 } else { x[i - off] };
-                if !self.cfg.standardize || i < off {
-                    raw
-                } else if off == 0 {
-                    // No intercept to absorb a shift: scale only (C10).
-                    raw / self.current_scale(i).0
-                } else {
-                    self.stats.deviation(i, raw) / self.current_scale(i).0
-                }
-            })
-            .collect()
+        out.clear();
+        out.extend((0..self.cfg.k_total()).map(|i| {
+            let raw = if i < off { 1.0 } else { x[i - off] };
+            if !self.cfg.standardize || i < off {
+                raw
+            } else if off == 0 {
+                // No intercept to absorb a shift: scale only (C10).
+                raw / self.current_scale(i).0
+            } else {
+                self.stats.deviation(i, raw) / self.current_scale(i).0
+            }
+        }));
     }
 
     /// `[1, x]` in the anchor's coordinates, as `step` reads it: a slot that
@@ -1857,13 +1856,24 @@ impl Kalman {
     /// moments as they stand (`step` sets such a slot's anchor to them before
     /// it holds anything; the module doc).
     fn anchored(&self, x: &[f64]) -> Vec<f64> {
-        let off = usize::from(self.cfg.fit_intercept);
-        let mut z = vec![1.0; self.cfg.k_total()];
-        z[off..].copy_from_slice(x);
-        let live: Vec<bool> = (0..z.len()).map(|i| self.is_live(i)).collect();
-        let mut out = vec![0.0; z.len()];
-        self.anchored_into(&z, &live, &mut out);
+        let mut out = Vec::new();
+        self.anchored_in(x, &mut Vec::new(), &mut Vec::new(), &mut out);
         out
+    }
+
+    /// [`Self::anchored`] written into `out`, its row `[1, x]` and its live
+    /// slots formed in `z` and `live`.
+    fn anchored_in(&self, x: &[f64], z: &mut Vec<f64>, live: &mut Vec<bool>, out: &mut Vec<f64>) {
+        let off = usize::from(self.cfg.fit_intercept);
+        let k = self.cfg.k_total();
+        z.clear();
+        z.resize(k, 1.0);
+        z[off..].copy_from_slice(x);
+        live.clear();
+        live.extend((0..k).map(|i| self.is_live(i)));
+        out.clear();
+        out.resize(k, 0.0);
+        self.anchored_into(z, live, out);
     }
 
     /// The row `z` (the intercept's 1 included) in the anchor's coordinates
@@ -2577,27 +2587,44 @@ impl Kalman {
     /// slots, with `w = Phi_aᵀ z^a` and `z` the row in the current
     /// coordinates, which is `step`'s `P <- Phi_a P Phi_aᵀ + Q_a D²` read
     /// through `z^a`.
-    fn prior_quad(&self, pi: usize, x: &[f64], d_clock: f64, r: f64) -> f64 {
+    fn prior_quad(&self, pi: usize, x: &[f64], d_clock: f64, r: f64, b: &mut KalBufs) -> f64 {
         let k = self.cfg.k_total();
         let p = self.cov(pi);
         let p = &p[..];
-        let za = self.anchored(x);
-        let w: Vec<f64> = if self.cfg.reverts() {
-            let phi: Vec<f64> = (0..k).map(|i| self.cfg.phi(i, d_clock)).collect();
-            let live: Vec<bool> = (0..k).map(|i| self.is_live(i)).collect();
-            let (mut a, mut c, mut g) = (vec![1.0; k], vec![0.0; k], vec![0.0; k]);
-            self.map_into(&live, &mut a, &mut c);
-            let coupled = self.coupling(&phi, &c, &live, &mut g);
+        let KalBufs {
+            z,
+            live,
+            za,
+            w,
+            phi,
+            a,
+            c,
+            g,
+            zc,
+            q,
+            ..
+        } = b;
+        self.anchored_in(x, z, live, za);
+        let w: &[f64] = if self.cfg.reverts() {
+            phi.clear();
+            phi.extend((0..k).map(|i| self.cfg.phi(i, d_clock)));
+            for v in [&mut *a, &mut *c, &mut *g] {
+                v.clear();
+                v.resize(k, 0.0);
+            }
+            a.fill(1.0);
+            self.map_into(live, a, c);
+            let coupled = self.coupling(phi, c, live, g);
             // w = Phi_aᵀ z^a: w_0 = phi_0 z_0, w_i = g_i z_0 + phi_i z_i.
-            (0..k)
-                .map(|i| {
-                    if coupled && i > 0 {
-                        g[i] * za[0] + phi[i] * za[i]
-                    } else {
-                        phi[i] * za[i]
-                    }
-                })
-                .collect()
+            w.clear();
+            w.extend((0..k).map(|i| {
+                if coupled && i > 0 {
+                    g[i] * za[0] + phi[i] * za[i]
+                } else {
+                    phi[i] * za[i]
+                }
+            }));
+            w
         } else {
             za
         };
@@ -2610,9 +2637,11 @@ impl Kalman {
             }
             quad += w[i] * acc;
         }
-        let z = self.standardized(x);
-        let mut q = vec![0.0; k];
-        self.q_scaled_into(r, pi, &mut q);
+        self.standardized_into(x, zc);
+        let z = &zc[..];
+        q.clear();
+        q.resize(k, 0.0);
+        self.q_scaled_into(r, pi, q);
         let gap = self.elapsed[pi] + d_clock;
         let dd = gap.powi(2);
         let sized = |i: &usize| p[i * k + i] != 0.0;
@@ -2662,18 +2691,20 @@ impl Kalman {
         let m = self.cfg.n_targets;
         out.clear();
         out.resize(m, f64::INFINITY);
-        for (j, o) in out.iter_mut().enumerate() {
-            let pi = if self.cfg.share_p { 0 } else { j };
-            let r = self.readiness_noise(j);
-            if self.is_unsized(pi) || r.is_nan() {
-                continue;
+        crate::scratch::lend(&KAL_BUFS, |b| {
+            for (j, o) in out.iter_mut().enumerate() {
+                let pi = if self.cfg.share_p { 0 } else { j };
+                let r = self.readiness_noise(j);
+                if self.is_unsized(pi) || r.is_nan() {
+                    continue;
+                }
+                // Against the noise of the row at its own weight, or of a row at
+                // the mean row weight where none is given.
+                let w = self.readout_weight(pi, weight);
+                let h = self.per_noise(self.prior_quad(pi, x, d_clock, r, b), r) * w;
+                *o = (1.0 + h).sqrt();
             }
-            // Against the noise of the row at its own weight, or of a row at
-            // the mean row weight where none is given.
-            let w = self.readout_weight(pi, weight);
-            let h = self.per_noise(self.prior_quad(pi, x, d_clock, r), r) * w;
-            *o = (1.0 + h).sqrt();
-        }
+        });
     }
 
     /// `E[z_i²]` per slot over the rows the standardizer has seen, as `z`
@@ -2978,6 +3009,54 @@ fn matvec(p: &[f64], z: &[f64], out: &mut [f64]) {
     }
 }
 
+thread_local! {
+    /// The lists a row's readers of the prior's leverage work in
+    /// ([`KalBufs`]), lent to each read ([`crate::scratch::lend`]) and left
+    /// here for the next.
+    static KAL_BUFS: std::cell::Cell<Option<Box<KalBufs>>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// What the prior's leverage, the row's error inflation and the Gram
+/// leverage work in: the lists they formed and dropped a call (the row in
+/// the anchor's and the current coordinates, the map, the transition, the
+/// process noise), 5 to 25 allocations a row. Each is cleared and sized
+/// before it is read, so a read gives the bits one with lists of its own
+/// gave.
+#[derive(Default)]
+struct KalBufs {
+    /// The row `[1, x]`, the slots that hold anything, and the row in the
+    /// anchor's coordinates.
+    z: Vec<f64>,
+    live: Vec<bool>,
+    za: Vec<f64>,
+    /// `Phi_aᵀ z^a`, the transition `phi`, the map `a`, `c` and the coupling `g`.
+    w: Vec<f64>,
+    phi: Vec<f64>,
+    a: Vec<f64>,
+    c: Vec<f64>,
+    g: Vec<f64>,
+    /// The row in the current coordinates and the process noise.
+    zc: Vec<f64>,
+    q: Vec<f64>,
+    /// The prior's covariance carried through the transition, the product
+    /// `P_a z^a`, the noise's effective diagonal and the intercept's vector.
+    tmp: Vec<f64>,
+    pa: Vec<f64>,
+    u_a: Vec<f64>,
+    q_h: Vec<f64>,
+    q_eff: Vec<f64>,
+    va: Vec<f64>,
+    /// The current coordinates' scales.
+    sc: Vec<f64>,
+    /// `predict`'s covariances carried through the transition, whether each
+    /// is sized, and the coefficients it carries one target at a time.
+    after: Vec<Vec<f64>>,
+    sized_after: Vec<bool>,
+    v: Vec<f64>,
+    beta: Vec<f64>,
+}
+
 impl OnlineModel for Kalman {
     /// The model's own wait ([`crate::OnlineModel::own_reason`]): its unsized priors, sized from its first rows.
     #[inline]
@@ -3054,148 +3133,177 @@ impl OnlineModel for Kalman {
             diag_g_inv.resize(m * k, f64::NAN);
         }
         let off = usize::from(self.cfg.fit_intercept);
-        for (j, h_slot) in h_unit.iter_mut().enumerate().take(m) {
-            let pi = if self.cfg.share_p { 0 } else { j };
-            let r = self.readiness_noise(j);
-            if self.is_unsized(pi) || r.is_nan() {
-                continue;
-            }
-            let h = self.per_noise(self.prior_quad(pi, x, d_clock, r), r);
-            if h.is_finite() {
-                *h_slot = h;
-            }
-            if !need_vec {
-                continue;
-            }
-            let p_raw = self.cov(pi);
-            let p_raw = &p_raw[..];
-            let za = self.anchored(x);
-            // Prior covariance P_a = Phi_a P Phi_a^T in anchored coords, and
-            // u_a = P_a * za.
-            let (mut pa, w_vec) = if self.cfg.reverts() {
-                let phi: Vec<f64> = (0..k).map(|i| self.cfg.phi(i, d_clock)).collect();
-                let live: Vec<bool> = (0..k).map(|i| self.is_live(i)).collect();
-                let (mut a_m, mut c_m, mut g_m) = (vec![1.0; k], vec![0.0; k], vec![0.0; k]);
-                self.map_into(&live, &mut a_m, &mut c_m);
-                let coupled = self.coupling(&phi, &c_m, &live, &mut g_m);
-                // Apply Phi_a from left and right to P: Phi_a has diagonal `phi`
-                // and optional row-0 coupling `g_m[1..k]`.
-                let mut tmp = vec![0.0; k * k];
-                for r_i in 0..k {
-                    for c_i in 0..k {
-                        let mut v = phi[r_i] * p_raw[r_i * k + c_i];
-                        if coupled && r_i == 0 {
-                            for l in 1..k {
-                                v += g_m[l] * p_raw[l * k + c_i];
+        crate::scratch::lend(&KAL_BUFS, |bufs| {
+            for (j, h_slot) in h_unit.iter_mut().enumerate().take(m) {
+                let pi = if self.cfg.share_p { 0 } else { j };
+                let r = self.readiness_noise(j);
+                if self.is_unsized(pi) || r.is_nan() {
+                    continue;
+                }
+                let h = self.per_noise(self.prior_quad(pi, x, d_clock, r, bufs), r);
+                if h.is_finite() {
+                    *h_slot = h;
+                }
+                if !need_vec {
+                    continue;
+                }
+                let p_raw = self.cov(pi);
+                let p_raw = &p_raw[..];
+                let KalBufs {
+                    z,
+                    live,
+                    za,
+                    phi,
+                    a: a_m,
+                    c: c_m,
+                    g: g_m,
+                    tmp,
+                    pa: out_p,
+                    u_a,
+                    zc: z_cur,
+                    sc: s_cur,
+                    q_h,
+                    q_eff,
+                    va,
+                    ..
+                } = &mut *bufs;
+                self.anchored_in(x, z, live, za);
+                // Prior covariance P_a = Phi_a P Phi_a^T in anchored coords, and
+                // u_a = P_a * za.
+                let pa: &[f64] = if self.cfg.reverts() {
+                    phi.clear();
+                    phi.extend((0..k).map(|i| self.cfg.phi(i, d_clock)));
+                    for v in [&mut *a_m, &mut *c_m, &mut *g_m] {
+                        v.clear();
+                        v.resize(k, 0.0);
+                    }
+                    a_m.fill(1.0);
+                    self.map_into(live, a_m, c_m);
+                    let coupled = self.coupling(phi, c_m, live, g_m);
+                    // Apply Phi_a from left and right to P: Phi_a has diagonal `phi`
+                    // and optional row-0 coupling `g_m[1..k]`.
+                    tmp.clear();
+                    tmp.resize(k * k, 0.0);
+                    for r_i in 0..k {
+                        for c_i in 0..k {
+                            let mut v = phi[r_i] * p_raw[r_i * k + c_i];
+                            if coupled && r_i == 0 {
+                                for l in 1..k {
+                                    v += g_m[l] * p_raw[l * k + c_i];
+                                }
                             }
+                            tmp[r_i * k + c_i] = v;
                         }
-                        tmp[r_i * k + c_i] = v;
                     }
-                }
-                let mut out_p = vec![0.0; k * k];
-                for r_i in 0..k {
-                    for c_i in 0..k {
-                        let mut v = tmp[r_i * k + c_i] * phi[c_i];
-                        if coupled && c_i == 0 {
-                            for l in 1..k {
-                                v += tmp[r_i * k + l] * g_m[l];
+                    out_p.clear();
+                    out_p.resize(k * k, 0.0);
+                    for r_i in 0..k {
+                        for c_i in 0..k {
+                            let mut v = tmp[r_i * k + c_i] * phi[c_i];
+                            if coupled && c_i == 0 {
+                                for l in 1..k {
+                                    v += tmp[r_i * k + l] * g_m[l];
+                                }
                             }
+                            out_p[r_i * k + c_i] = v;
                         }
-                        out_p[r_i * k + c_i] = v;
+                    }
+                    out_p
+                } else {
+                    p_raw
+                };
+                let w_vec = &za[..];
+                u_a.clear();
+                u_a.resize(k, 0.0);
+                for i in 0..k {
+                    let mut acc = 0.0;
+                    for c_i in 0..k {
+                        acc += pa[i * k + c_i] * w_vec[c_i];
+                    }
+                    u_a[i] = acc;
+                }
+                // Process noise effective diagonal in current standardized coords.
+                self.standardized_into(x, z_cur);
+                q_h.clear();
+                q_h.resize(k, 0.0);
+                self.q_scaled_into(r, pi, q_h);
+                let gap = self.elapsed[pi] + d_clock;
+                let dd = gap * gap;
+                q_eff.clear();
+                q_eff.resize(k, 0.0);
+                for i in 0..k {
+                    if p_raw[i * k + i] != 0.0 {
+                        q_eff[i] = if self.cfg.revert_of(i).is_infinite() {
+                            dd * q_h[i]
+                        } else {
+                            q_h[i] * self.cfg.gap_noise(i, gap)
+                        };
                     }
                 }
-                (out_p, za)
-            } else {
-                (p_raw.to_vec(), za)
-            };
-            let _ = &mut pa;
-            let mut u_a = vec![0.0; k];
-            for i in 0..k {
-                let mut acc = 0.0;
-                for c_i in 0..k {
-                    acc += pa[i * k + c_i] * w_vec[c_i];
-                }
-                u_a[i] = acc;
-            }
-            // Process noise effective diagonal in current standardized coords.
-            let z_cur = self.standardized(x);
-            let mut q_h = vec![0.0; k];
-            self.q_scaled_into(r, pi, &mut q_h);
-            let gap = self.elapsed[pi] + d_clock;
-            let dd = gap * gap;
-            let mut q_eff = vec![0.0; k];
-            for i in 0..k {
-                if p_raw[i * k + i] != 0.0 {
-                    q_eff[i] = if self.cfg.revert_of(i).is_infinite() {
-                        dd * q_h[i]
-                    } else {
-                        q_h[i] * self.cfg.gap_noise(i, gap)
-                    };
-                }
-            }
-            // Map both anchored P_a and current Q_eff to original caller units.
-            let slot_off = j * k;
-            if !self.cfg.standardize {
-                for i in 0..k {
-                    g_inv_x[slot_off + i] = self.per_noise(u_a[i] + q_eff[i] * z_cur[i], r);
-                    diag_g_inv[slot_off + i] = self.per_noise(pa[i * k + i] + q_eff[i], r);
-                }
-            } else {
-                let s_a = &self.anchor_scale;
-                let s_cur = self.scales();
-                let (m_cur, m_cur_lo, _) = self.stats.parts();
-                // T_a * u_a + T_cur * (q_eff .* z_cur)
-                for i in 0..k {
-                    if i < off {
-                        let mut v_a = u_a[0];
-                        let mut v_q = q_eff[0] * z_cur[0];
-                        for l in 1..k {
-                            let ma = self.anchor_hi[l] + self.anchor_lo[l];
-                            v_a -= (ma / s_a[l]) * u_a[l];
-                            let mc = m_cur[l] + m_cur_lo[l];
-                            v_q -= (mc / s_cur[l]) * q_eff[l] * z_cur[l];
-                        }
-                        g_inv_x[slot_off] = self.per_noise(v_a + v_q, r);
-                    } else {
-                        g_inv_x[slot_off + i] =
-                            self.per_noise(u_a[i] / s_a[i] + q_eff[i] * z_cur[i] / s_cur[i], r);
+                // Map both anchored P_a and current Q_eff to original caller units.
+                let slot_off = j * k;
+                if !self.cfg.standardize {
+                    for i in 0..k {
+                        g_inv_x[slot_off + i] = self.per_noise(u_a[i] + q_eff[i] * z_cur[i], r);
+                        diag_g_inv[slot_off + i] = self.per_noise(pa[i * k + i] + q_eff[i], r);
                     }
-                }
-                // diag(T_a P_a T_a^T + T_cur diag(q_eff) T_cur^T)
-                for i in off..k {
-                    let da = pa[i * k + i] / (s_a[i] * s_a[i]);
-                    let dq = q_eff[i] / (s_cur[i] * s_cur[i]);
-                    diag_g_inv[slot_off + i] = self.per_noise(da + dq, r);
-                }
-                if off == 1 {
-                    let va: Vec<f64> = (0..k)
-                        .map(|i| {
+                } else {
+                    let s_a = &self.anchor_scale;
+                    s_cur.clear();
+                    s_cur.extend((0..k).map(|i| self.current_scale(i).0));
+                    let (m_cur, m_cur_lo, _) = self.stats.parts();
+                    // T_a * u_a + T_cur * (q_eff .* z_cur)
+                    for i in 0..k {
+                        if i < off {
+                            let mut v_a = u_a[0];
+                            let mut v_q = q_eff[0] * z_cur[0];
+                            for l in 1..k {
+                                let ma = self.anchor_hi[l] + self.anchor_lo[l];
+                                v_a -= (ma / s_a[l]) * u_a[l];
+                                let mc = m_cur[l] + m_cur_lo[l];
+                                v_q -= (mc / s_cur[l]) * q_eff[l] * z_cur[l];
+                            }
+                            g_inv_x[slot_off] = self.per_noise(v_a + v_q, r);
+                        } else {
+                            g_inv_x[slot_off + i] =
+                                self.per_noise(u_a[i] / s_a[i] + q_eff[i] * z_cur[i] / s_cur[i], r);
+                        }
+                    }
+                    // diag(T_a P_a T_a^T + T_cur diag(q_eff) T_cur^T)
+                    for i in off..k {
+                        let da = pa[i * k + i] / (s_a[i] * s_a[i]);
+                        let dq = q_eff[i] / (s_cur[i] * s_cur[i]);
+                        diag_g_inv[slot_off + i] = self.per_noise(da + dq, r);
+                    }
+                    if off == 1 {
+                        va.clear();
+                        va.extend((0..k).map(|i| {
                             if i == 0 {
                                 1.0
                             } else {
                                 -(self.anchor_hi[i] + self.anchor_lo[i]) / s_a[i]
                             }
-                        })
-                        .collect();
-                    let mut quad_a = 0.0;
-                    for r_i in 0..k {
-                        let mut acc = 0.0;
-                        for c_i in 0..k {
-                            acc += pa[r_i * k + c_i] * va[c_i];
+                        }));
+                        let mut quad_a = 0.0;
+                        for r_i in 0..k {
+                            let mut acc = 0.0;
+                            for c_i in 0..k {
+                                acc += pa[r_i * k + c_i] * va[c_i];
+                            }
+                            quad_a += va[r_i] * acc;
                         }
-                        quad_a += va[r_i] * acc;
+                        let mut quad_q = q_eff[0];
+                        for l in 1..k {
+                            let mc = m_cur[l] + m_cur_lo[l];
+                            let ratio = mc / s_cur[l];
+                            quad_q += q_eff[l] * ratio * ratio;
+                        }
+                        diag_g_inv[slot_off] =
+                            self.per_noise(crate::solve::clamp_rounding(quad_a) + quad_q, r);
                     }
-                    let mut quad_q = q_eff[0];
-                    for l in 1..k {
-                        let mc = m_cur[l] + m_cur_lo[l];
-                        let ratio = mc / s_cur[l];
-                        quad_q += q_eff[l] * ratio * ratio;
-                    }
-                    diag_g_inv[slot_off] =
-                        self.per_noise(crate::solve::clamp_rounding(quad_a) + quad_q, r);
                 }
             }
-        }
+        });
         true
     }
 
@@ -3281,91 +3389,114 @@ impl OnlineModel for Kalman {
         let n_eff = self.stats.n_eff();
         let mut pred = vec![f64::NAN; m];
         if n_eff >= self.cfg.min_weight {
-            let zs = self.anchored(x);
-            // The same numbers `step` would emit: its transition moves `b`
-            // by `transit` before the dot product.
-            let reverts = self.cfg.reverts();
-            let (phi, g, coupled) = if reverts {
-                let phi: Vec<f64> = (0..k).map(|i| self.cfg.phi(i, d_clock)).collect();
-                let live: Vec<bool> = (0..k).map(|i| self.is_live(i)).collect();
-                let (mut a, mut c, mut g) = (vec![1.0; k], vec![0.0; k], vec![0.0; k]);
-                self.map_into(&live, &mut a, &mut c);
-                let coupled = self.coupling(&phi, &c, &live, &mut g);
-                (phi, g, coupled)
-            } else {
-                (vec![], vec![], false)
-            };
-            // Whether each covariance is sized as the step will read it:
-            // after the transition, which across a long enough reversion gap
-            // takes every entry to 0 (review fable2, C6). Before it, `predict`
-            // gave `z·b` at a `b` shrunk to nothing where the step withheld.
-            let after: Vec<Vec<f64>> = if reverts {
-                let g = coupled.then_some(&g[..]);
-                let mut v = vec![0.0; k];
-                (0..self.p.len())
-                    .map(|pi| {
-                        let mut p = self.p[pi].clone();
-                        if self.factor() {
-                            forms::transit_cov::<true>(&mut p, &phi, g, &mut v);
-                        } else {
-                            forms::transit_cov::<false>(&mut p, &phi, g, &mut v);
-                        }
-                        p
-                    })
-                    .collect()
-            } else {
-                vec![]
-            };
-            let sized_after: Vec<bool> = after
-                .iter()
-                .map(|p| {
-                    if self.factor() {
-                        !forms::unsized_of::<true>(p, k)
-                    } else {
-                        !forms::unsized_of::<false>(p, k)
+            crate::scratch::lend(&KAL_BUFS, |bufs| {
+                let KalBufs {
+                    z,
+                    live,
+                    za: zs,
+                    phi,
+                    a,
+                    c,
+                    g,
+                    after,
+                    sized_after,
+                    v,
+                    beta,
+                    ..
+                } = bufs;
+                self.anchored_in(x, z, live, zs);
+                // The same numbers `step` would emit: its transition moves `b`
+                // by `transit` before the dot product.
+                let reverts = self.cfg.reverts();
+                let coupled = if reverts {
+                    phi.clear();
+                    phi.extend((0..k).map(|i| self.cfg.phi(i, d_clock)));
+                    for w in [&mut *a, &mut *c, &mut *g] {
+                        w.clear();
+                        w.resize(k, 0.0);
                     }
-                })
-                .collect();
-            // A prior slope not yet in the coordinates, as `step` reads it
-            // after the transition (review 584, M1-3).
-            let offset = |j: usize| {
-                if self.cfg.coef_prior.is_none() || !self.cfg.standardize {
-                    return None;
-                }
-                let pi = if self.cfg.share_p { 0 } else { j };
-                let p = if reverts { &after[pi] } else { &self.p[pi] };
-                Some(if self.factor() {
-                    self.prior_offset::<true>(j, p, x)
+                    a.fill(1.0);
+                    self.map_into(live, a, c);
+                    self.coupling(phi, c, live, g)
                 } else {
-                    self.prior_offset::<false>(j, p, x)
-                })
-            };
-            for (j, p) in pred.iter_mut().enumerate() {
-                let sized = if reverts {
-                    self.wj[j] > 0.0 && sized_after[if self.cfg.share_p { 0 } else { j }]
-                } else {
-                    self.predicts(j)
+                    phi.clear();
+                    g.clear();
+                    false
                 };
-                if sized {
-                    let mut v: f64 = if reverts {
-                        let mut b = self.beta[j].clone();
-                        transit(&mut b, &phi, coupled.then_some(&g[..]));
-                        zs.iter().zip(&b).map(|(z, b)| z * b).sum()
-                    } else {
-                        zs.iter().zip(&self.beta[j]).map(|(z, b)| z * b).sum()
-                    };
-                    if let Some(o) = offset(j) {
-                        v += o;
+                // Whether each covariance is sized as the step will read it:
+                // after the transition, which across a long enough reversion gap
+                // takes every entry to 0 (review fable2, C6). Before it, `predict`
+                // gave `z·b` at a `b` shrunk to nothing where the step withheld.
+                if reverts {
+                    let g = coupled.then_some(&g[..]);
+                    v.clear();
+                    v.resize(k, 0.0);
+                    after.resize_with(self.p.len(), Vec::new);
+                    for (p, src) in after.iter_mut().zip(&self.p) {
+                        p.clone_from(src);
+                        if self.factor() {
+                            forms::transit_cov::<true>(p, phi, g, v);
+                        } else {
+                            forms::transit_cov::<false>(p, phi, g, v);
+                        }
                     }
-                    *p = a_number_or_none(v);
                 }
-            }
-            // The forecasts at the horizons, from the state `step` reads.
-            if !self.cfg.horizons.is_empty() {
-                let g = coupled.then_some(&g[..]);
-                let ahead = self.ahead_of_the_read(&pred, x, &zs, reverts, &phi, g, d_clock);
-                pred.extend_from_slice(&ahead);
-            }
+                sized_after.clear();
+                if reverts {
+                    sized_after.extend(after.iter().map(|p| {
+                        if self.factor() {
+                            !forms::unsized_of::<true>(p, k)
+                        } else {
+                            !forms::unsized_of::<false>(p, k)
+                        }
+                    }));
+                }
+                let after = &after[..];
+                let sized_after = &sized_after[..];
+                let phi = &phi[..];
+                let zs = &zs[..];
+                // A prior slope not yet in the coordinates, as `step` reads it
+                // after the transition (review 584, M1-3).
+                let offset = |j: usize| {
+                    if self.cfg.coef_prior.is_none() || !self.cfg.standardize {
+                        return None;
+                    }
+                    let pi = if self.cfg.share_p { 0 } else { j };
+                    let p = if reverts { &after[pi] } else { &self.p[pi] };
+                    Some(if self.factor() {
+                        self.prior_offset::<true>(j, p, x)
+                    } else {
+                        self.prior_offset::<false>(j, p, x)
+                    })
+                };
+                for (j, p) in pred.iter_mut().enumerate() {
+                    let sized = if reverts {
+                        self.wj[j] > 0.0 && sized_after[if self.cfg.share_p { 0 } else { j }]
+                    } else {
+                        self.predicts(j)
+                    };
+                    if sized {
+                        let mut v: f64 = if reverts {
+                            beta.clear();
+                            beta.extend_from_slice(&self.beta[j]);
+                            transit(beta, phi, coupled.then_some(&g[..]));
+                            zs.iter().zip(beta.iter()).map(|(z, b)| z * b).sum()
+                        } else {
+                            zs.iter().zip(&self.beta[j]).map(|(z, b)| z * b).sum()
+                        };
+                        if let Some(o) = offset(j) {
+                            v += o;
+                        }
+                        *p = a_number_or_none(v);
+                    }
+                }
+                // The forecasts at the horizons, from the state `step` reads.
+                if !self.cfg.horizons.is_empty() {
+                    let g = coupled.then_some(&g[..]);
+                    let ahead = self.ahead_of_the_read(&pred, x, zs, reverts, phi, g, d_clock);
+                    pred.extend_from_slice(&ahead);
+                }
+            });
         }
         let per = 3 * self.cfg.horizons.len();
         pred.resize(m * (1 + per), f64::NAN);

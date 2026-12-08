@@ -118,7 +118,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::Decay;
 use crate::lincon::{
-    ConstraintProj, LinearConstraints, solve_upper_t_packed, system_constraint_matrix,
+    ConstraintProj, LinearConstraints, ProjScratch, solve_upper_t_packed, system_constraint_matrix,
 };
 use crate::model::{ModelState, OnlineModel, State, StateError, Step, check_schema};
 use crate::solve::dot_aug;
@@ -223,6 +223,74 @@ pub struct Rls {
     /// (review 2026-11-23, REG-12). Schema 72.
     #[serde(default, skip_serializing_if = "crate::sqsum::is_zero")]
     s2_scale: i32,
+    /// The equality constraints' projection against `r` as the last solve
+    /// left it ([`ProjCache`]); not part of the state.
+    #[serde(skip)]
+    proj: ProjCache,
+}
+
+/// Whether [`ProjCache`] holds the projection against the factor `r` as it
+/// now stands.
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+enum ProjState {
+    /// Not built against this `r`: a reader builds its own.
+    #[default]
+    Stale,
+    /// Built against this `r`.
+    Fresh,
+    /// This `r` has no projection (`C R⁻¹ R⁻ᵀ Cᵀ` singular).
+    Singular,
+}
+
+/// The equality constraints' projection, built by the solve that moved `r`
+/// and read by the diagnostics of the rows after it, which each rebuilt it
+/// (12 allocations a row at 20 features and one constraint). Every write to
+/// `r` marks it stale; a clone starts stale; two models are equal whatever
+/// they cache. The lists of the projection are kept and written in place by
+/// the next solve.
+#[derive(Debug, Default)]
+struct ProjCache {
+    proj: Option<ConstraintProj>,
+    state: ProjState,
+}
+
+impl Clone for ProjCache {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
+impl PartialEq for ProjCache {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+thread_local! {
+    /// The lists a row's solve and diagnostics work in ([`RlsBufs`]), lent
+    /// to each call ([`crate::scratch::lend`]) and left here for the next.
+    static RLS_BUFS: std::cell::Cell<Option<Box<RlsBufs>>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// What `Rls`'s solve and row readers work in, a list formed and dropped
+/// per call otherwise: each is cleared and sized before it is read, so a
+/// call gives the bits one with lists of its own gave.
+#[derive(Default)]
+struct RlsBufs {
+    /// The row `[1, x]`.
+    z: Vec<f64>,
+    /// Forward substitution `Rᵀ v = z`.
+    v: Vec<f64>,
+    /// The solution `A⁻¹ z`.
+    u: Vec<f64>,
+    /// A unit vector, and the diagonal of the inverse.
+    e: Vec<f64>,
+    diag: Vec<f64>,
+    /// The whitened row, for the projected form.
+    a: Vec<f64>,
+    proj: ProjScratch,
+    q: Vec<f64>,
 }
 
 /// Where row `i` of the packed upper triangle of a `k x k` factor starts,
@@ -572,6 +640,7 @@ impl Rls {
             zbuf: vec![0.0; k],
             ybuf: vec![0.0; cfg.n_targets],
             s2_scale: 0,
+            proj: ProjCache::default(),
             cfg,
         })
     }
@@ -606,6 +675,7 @@ impl Rls {
 
     /// Folds the working row (`zbuf`, `ybuf`) into `R` and `u` ([`fold`]).
     fn fold_row<const DECAY: bool>(&mut self, root: f64) {
+        self.proj.state = ProjState::Stale;
         let k = self.cfg.k_total();
         fold::<DECAY>(
             &mut self.r,
@@ -626,6 +696,46 @@ impl Rls {
         let s = vec![1.0; k];
         let c_mat = system_constraint_matrix(lc, &z, &s, off)?;
         ConstraintProj::from_upper_packed(&self.r, k, c_mat, lc.rhs.clone(), lc.n_constraints())
+    }
+
+    /// `f` on the constraint projection against `r` as it stands: the one
+    /// the last solve kept where that is of this `r`, a fresh build where
+    /// it is not (a row that decayed without learning, a model just loaded).
+    fn with_proj<T>(&self, f: impl FnOnce(Option<&ConstraintProj>) -> T) -> T {
+        match self.proj.state {
+            ProjState::Fresh => f(self.proj.proj.as_ref()),
+            ProjState::Singular => f(None),
+            ProjState::Stale => f(self.constraint_proj().as_ref()),
+        }
+    }
+
+    /// The cache brought to this `r`, its lists written in place once it
+    /// holds a projection ([`ConstraintProj::refresh_upper_packed`]).
+    fn refresh_proj(&mut self, sc: &mut ProjScratch) {
+        let Some(lc) = self.cfg.constraints.as_ref() else {
+            return;
+        };
+        let k = self.cfg.k_total();
+        if let Some(proj) = self.proj.proj.as_mut() {
+            self.proj.state = if proj.refresh_upper_packed(&self.r, sc) {
+                ProjState::Fresh
+            } else {
+                ProjState::Singular
+            };
+            return;
+        }
+        let off = usize::from(self.cfg.fit_intercept);
+        let z: Vec<usize> = (0..k).collect();
+        let s = vec![1.0; k];
+        let built = system_constraint_matrix(lc, &z, &s, off).and_then(|c_mat| {
+            ConstraintProj::from_upper_packed(&self.r, k, c_mat, lc.rhs.clone(), lc.n_constraints())
+        });
+        self.proj.state = if built.is_some() {
+            ProjState::Fresh
+        } else {
+            ProjState::Singular
+        };
+        self.proj.proj = built;
     }
 
     /// `beta_j = R^-1 u_j` by back-substitution, projected onto `R_c beta = r`
@@ -659,18 +769,21 @@ impl Rls {
             us = urest;
         }
         if self.cfg.constraints.is_some() {
-            match self.constraint_proj() {
-                Some(proj) => {
-                    for b in &mut self.beta {
-                        proj.project_solution(b);
+            crate::scratch::lend(&RLS_BUFS, |bufs| {
+                self.refresh_proj(&mut bufs.proj);
+                match (self.proj.state, self.proj.proj.as_ref()) {
+                    (ProjState::Fresh, Some(proj)) => {
+                        for b in &mut self.beta {
+                            proj.project_solution_in(b, &mut bufs.q);
+                        }
+                    }
+                    _ => {
+                        for b in &mut self.beta {
+                            b.fill(f64::NAN);
+                        }
                     }
                 }
-                None => {
-                    for b in &mut self.beta {
-                        b.fill(f64::NAN);
-                    }
-                }
-            }
+            });
         }
     }
 
@@ -679,8 +792,14 @@ impl Rls {
     /// pivot is 0 -- one no row has excited since the prior decayed away --
     /// and NaN where `z` is not a number.
     fn leverage(&self, z: &[f64]) -> f64 {
+        self.leverage_in(z, &mut Vec::new())
+    }
+
+    /// [`Self::leverage`], the forward substitution formed in `v`.
+    fn leverage_in(&self, z: &[f64], v: &mut Vec<f64>) -> f64 {
         let k = self.cfg.k_total();
-        let mut v = vec![0.0; k];
+        v.clear();
+        v.resize(k, 0.0);
         for i in 0..k {
             let mut acc = z[i];
             // Column `i` of each row above: `base(k, m) + i`, and `base`
@@ -701,11 +820,13 @@ impl Rls {
     }
 
     /// Solve `A u = z` (`A = Rᵀ R`) via forward substitution `Rᵀ v = z` and
-    /// backward substitution `R u = v`, returning `(z' A⁻¹ z, u)`. Returns
+    /// backward substitution `R u = v`, returning `z' A⁻¹ z`, with `u` formed
+    /// in `u`, and `v` in `v`. Returns
     /// `None` if a pivot is missing where `z` has weight or entries are non-finite.
-    fn solve_gram(&self, z: &[f64]) -> Option<(f64, Vec<f64>)> {
+    fn solve_gram_in(&self, z: &[f64], v: &mut Vec<f64>, u: &mut Vec<f64>) -> Option<f64> {
         let k = self.cfg.k_total();
-        let mut v = vec![0.0; k];
+        v.clear();
+        v.resize(k, 0.0);
         for i in 0..k {
             let mut acc = z[i];
             let mut at = i;
@@ -724,7 +845,8 @@ impl Rls {
         if !h.is_finite() {
             return None;
         }
-        let mut u = vec![0.0; k];
+        u.clear();
+        u.resize(k, 0.0);
         for i in (0..k).rev() {
             let row = base(k, i);
             let mut acc = v[i];
@@ -738,7 +860,7 @@ impl Rls {
                 return None;
             }
         }
-        u.iter().all(|v| v.is_finite()).then_some((h, u))
+        u.iter().all(|v| v.is_finite()).then_some(h)
     }
 
     /// `s₂ / s₁`, the Kish ratio of the rows the fit learned (the module
@@ -785,29 +907,31 @@ impl OnlineModel for Rls {
     /// constraints are set. Infinite before the fit has learned a row.
     fn row_error_inflation_into(&self, x: &[f64], _d_clock: f64, out: &mut Vec<f64>) -> bool {
         let ratio = match self.kish_ratio() {
-            Some(r) => {
+            Some(r) => crate::scratch::lend(&RLS_BUFS, |b| {
                 let k = self.cfg.k_total();
-                let mut z = Vec::with_capacity(k);
+                let RlsBufs { z, v, a, proj, .. } = b;
+                z.clear();
                 if self.cfg.fit_intercept {
                     z.push(1.0);
                 }
                 z.extend_from_slice(x);
                 if self.cfg.constraints.is_some() {
-                    match self.constraint_proj() {
-                        Some(proj) => {
-                            let mut a = vec![0.0; k];
-                            if solve_upper_t_packed(&self.r, k, &z, &mut a) {
-                                (1.0 + proj.projected_quad_from_whitened(&a) * r).sqrt()
+                    self.with_proj(|p| match p {
+                        Some(p) => {
+                            a.clear();
+                            a.resize(k, 0.0);
+                            if solve_upper_t_packed(&self.r, k, z, a) {
+                                (1.0 + p.projected_quad_from_whitened_in(a, &mut proj.t) * r).sqrt()
                             } else {
                                 f64::INFINITY
                             }
                         }
                         None => f64::NAN,
-                    }
+                    })
                 } else {
-                    (1.0 + self.leverage(&z) * r).sqrt()
+                    (1.0 + self.leverage_in(z, v) * r).sqrt()
                 }
-            }
+            }),
             None => f64::INFINITY,
         };
         out.clear();
@@ -839,68 +963,81 @@ impl OnlineModel for Rls {
         if !(lam > 0.0 && lam.is_finite() && s1 > 0.0) {
             return true;
         }
-        let mut z = Vec::with_capacity(k);
-        if self.cfg.fit_intercept {
-            z.push(1.0);
-        }
-        z.extend_from_slice(x);
-        if self.cfg.constraints.is_some() {
-            // The row moves the constrained fit, whose inverse is the
-            // projected one, `A_c⁻¹ = R⁻¹ (I − W Wᵀ) R⁻ᵀ`, as the error
-            // inflation and the coefficients' variance read it: the plain
-            // `A⁻¹` would count the directions the constraints fix.
-            let Some(proj) = self.constraint_proj() else {
+        crate::scratch::lend(&RLS_BUFS, |bufs| {
+            let RlsBufs {
+                z,
+                v,
+                u,
+                e,
+                diag,
+                proj: sc,
+                ..
+            } = bufs;
+            z.clear();
+            if self.cfg.fit_intercept {
+                z.push(1.0);
+            }
+            z.extend_from_slice(x);
+            if self.cfg.constraints.is_some() {
+                // The row moves the constrained fit, whose inverse is the
+                // projected one, `A_c⁻¹ = R⁻¹ (I − W Wᵀ) R⁻ᵀ`, as the error
+                // inflation and the coefficients' variance read it: the plain
+                // `A⁻¹` would count the directions the constraints fix.
+                return self.with_proj(|proj| {
+                    let Some(proj) = proj else {
+                        return true;
+                    };
+                    let Some(h_raw) = proj.projected_solve_upper_in(&self.r, z, sc, u) else {
+                        return true;
+                    };
+                    let h = h_raw / lam;
+                    if h.is_finite() {
+                        h_unit.fill(h);
+                    }
+                    if need_vec {
+                        proj.projected_inverse_diagonal_upper_fixed_in(&self.r, sc, diag);
+                        for t in 0..m {
+                            let off = t * k;
+                            for i in 0..k {
+                                g_inv_x[off + i] = u[i] / lam;
+                                diag_g_inv[off + i] = diag[i] / lam;
+                            }
+                        }
+                    }
+                    true
+                });
+            }
+            if !need_vec {
+                let h = self.leverage_in(z, v) / lam;
+                if h.is_finite() {
+                    h_unit.fill(h);
+                }
                 return true;
-            };
-            let Some((h_raw, u)) = proj.projected_solve_upper(&self.r, &z) else {
+            }
+            let Some(h_raw) = self.solve_gram_in(z, v, u) else {
                 return true;
             };
             let h = h_raw / lam;
             if h.is_finite() {
                 h_unit.fill(h);
             }
-            if need_vec {
-                let diag = proj.projected_inverse_diagonal_upper_fixed(&self.r);
-                for t in 0..m {
-                    let off = t * k;
-                    for i in 0..k {
-                        g_inv_x[off + i] = u[i] / lam;
-                        diag_g_inv[off + i] = diag[i] / lam;
-                    }
-                }
-            }
-            return true;
-        }
-        if !need_vec {
-            let h = self.leverage(&z) / lam;
-            if h.is_finite() {
-                h_unit.fill(h);
-            }
-            return true;
-        }
-        let Some((h_raw, u)) = self.solve_gram(&z) else {
-            return true;
-        };
-        let h = h_raw / lam;
-        if h.is_finite() {
-            h_unit.fill(h);
-        }
-        let mut e = vec![0.0; k];
-        let diag: Vec<f64> = (0..k)
-            .map(|i| {
+            e.clear();
+            e.resize(k, 0.0);
+            diag.clear();
+            for i in 0..k {
                 e.fill(0.0);
                 e[i] = 1.0;
-                self.leverage(&e) / lam
-            })
-            .collect();
-        for t in 0..m {
-            let off = t * k;
-            for i in 0..k {
-                g_inv_x[off + i] = u[i] / lam;
-                diag_g_inv[off + i] = diag[i];
+                diag.push(self.leverage_in(e, v) / lam);
             }
-        }
-        true
+            for t in 0..m {
+                let off = t * k;
+                for i in 0..k {
+                    g_inv_x[off + i] = u[i] / lam;
+                    diag_g_inv[off + i] = diag[i];
+                }
+            }
+            true
+        })
     }
 
     /// `(s₂ / s₁) diag(A⁻¹)` (or `diag(A_c⁻¹)` under constraints) per target,
@@ -992,6 +1129,7 @@ impl OnlineModel for Rls {
             self.solve();
             self.seen = true;
         } else if decays {
+            self.proj.state = ProjState::Stale;
             for v in &mut self.r {
                 *v *= root;
             }

@@ -185,6 +185,20 @@ fn row_rank_unit(rows: &mut [Vec<f64>], k: usize) -> usize {
     rank
 }
 
+/// The lists a projection's build and reads work in, kept between calls by
+/// a caller that builds or reads one every row: each is cleared and sized
+/// before it is read, so a call gives the bits one with lists of its own
+/// gave.
+#[derive(Debug, Default)]
+pub(crate) struct ProjScratch {
+    v: Vec<f64>,
+    v_hat: Vec<f64>,
+    m_hat: Vec<f64>,
+    pub(crate) a: Vec<f64>,
+    pub(crate) e: Vec<f64>,
+    pub(crate) t: Vec<f64>,
+}
+
 /// Precomputed projection in whitened coordinates for equality constraints
 /// `C x = r` over an SPD system of order `d`.
 #[derive(Debug, Clone)]
@@ -255,38 +269,61 @@ impl ConstraintProj {
         if q == 0 || d < q || c_mat.len() != q * d || rhs.len() != q {
             return None;
         }
-        // Solve `Rᵀ V = Cᵀ`, one column `a` at a time.
-        let mut v = vec![0.0; d * q];
-        for a in 0..q {
-            let src = &c_mat[a * d..(a + 1) * d];
-            let dst = &mut v[a * d..(a + 1) * d];
-            if !solve_upper_t_packed(r_packed, d, src, dst) {
-                return None;
-            }
-        }
-        let (d_scale, l_m, w) = orthonormalize_whitened(&v, d, q)?;
-        // Solve `R U_w = W`, one column `a` at a time.
-        let mut u_w = vec![0.0; d * q];
-        for a in 0..q {
-            let src = &w[a * d..(a + 1) * d];
-            let dst = &mut u_w[a * d..(a + 1) * d];
-            if !solve_upper_packed(r_packed, d, src, dst) {
-                return None;
-            }
-        }
-        if !u_w.iter().all(|x| x.is_finite()) {
-            return None;
-        }
-        Some(Self {
+        let mut proj = Self {
             d,
             q,
             c_mat,
             rhs,
-            d_scale,
-            l_m,
-            w,
-            u_w,
-        })
+            d_scale: Vec::new(),
+            l_m: Vec::new(),
+            w: Vec::new(),
+            u_w: Vec::new(),
+        };
+        proj.refresh_upper_packed(r_packed, &mut ProjScratch::default())
+            .then_some(proj)
+    }
+
+    /// The projection against a new packed factor `r_packed`, written into
+    /// this one's lists: what [`Self::from_upper_packed`] makes of the same
+    /// `C` and `r`, to the bit, without a list formed and dropped. `false`
+    /// where `C R⁻¹ R⁻ᵀ Cᵀ` is singular or ill-conditioned, or a solve
+    /// meets a zero pivot a constraint leans on; the lists are then
+    /// half-written, and the projection is not to be read.
+    pub(crate) fn refresh_upper_packed(&mut self, r_packed: &[f64], sc: &mut ProjScratch) -> bool {
+        let (d, q) = (self.d, self.q);
+        // Solve `Rᵀ V = Cᵀ`, one column `a` at a time.
+        sc.v.clear();
+        sc.v.resize(d * q, 0.0);
+        for a in 0..q {
+            let src = &self.c_mat[a * d..(a + 1) * d];
+            let dst = &mut sc.v[a * d..(a + 1) * d];
+            if !solve_upper_t_packed(r_packed, d, src, dst) {
+                return false;
+            }
+        }
+        if !orthonormalize_whitened_into(
+            &sc.v,
+            d,
+            q,
+            &mut sc.v_hat,
+            &mut sc.m_hat,
+            &mut self.d_scale,
+            &mut self.l_m,
+            &mut self.w,
+        ) {
+            return false;
+        }
+        // Solve `R U_w = W`, one column `a` at a time.
+        self.u_w.clear();
+        self.u_w.resize(d * q, 0.0);
+        for a in 0..q {
+            let src = &self.w[a * d..(a + 1) * d];
+            let dst = &mut self.u_w[a * d..(a + 1) * d];
+            if !solve_upper_packed(r_packed, d, src, dst) {
+                return false;
+            }
+        }
+        self.u_w.iter().all(|x| x.is_finite())
     }
 
     pub(crate) fn n_constraints(&self) -> usize {
@@ -296,11 +333,17 @@ impl ConstraintProj {
     /// Project unconstrained solution `x` (length `d`) onto `C x = r` in place:
     /// `x ← x − H⁻¹ Cᵀ (C H⁻¹ Cᵀ)⁻¹ (C x − r)`.
     pub(crate) fn project_solution(&self, x: &mut [f64]) {
+        self.project_solution_in(x, &mut Vec::new());
+    }
+
+    /// [`Self::project_solution`], its `q` working numbers formed in `z`.
+    pub(crate) fn project_solution_in(&self, x: &mut [f64], z: &mut Vec<f64>) {
         debug_assert_eq!(x.len(), self.d);
         let q = self.q;
         let d = self.d;
         // `res[a] = (C[a]·x − r[a]) / d_scale[a]`, then forward-solve `L_m z = res`.
-        let mut z = vec![0.0; q];
+        z.clear();
+        z.resize(q, 0.0);
         for a in 0..q {
             let dot: f64 = self.c_mat[a * d..(a + 1) * d]
                 .iter()
@@ -324,10 +367,16 @@ impl ConstraintProj {
     /// Projected quadratic form `vᵀ H_c⁻¹ v = ‖(I − W Wᵀ) a‖²` from the
     /// whitened vector `a = L⁻¹ v` (or `R_chol⁻ᵀ v`), length `d`.
     pub(crate) fn projected_quad_from_whitened(&self, a: &[f64]) -> f64 {
+        self.projected_quad_from_whitened_in(a, &mut Vec::new())
+    }
+
+    /// [`Self::projected_quad_from_whitened`], its `q` projections formed in `t`.
+    pub(crate) fn projected_quad_from_whitened_in(&self, a: &[f64], t: &mut Vec<f64>) -> f64 {
         debug_assert_eq!(a.len(), self.d);
         let d = self.d;
         let q = self.q;
-        let mut t = vec![0.0; q];
+        t.clear();
+        t.resize(q, 0.0);
         for (c, tc) in t.iter_mut().enumerate() {
             let col = &self.w[c * d..(c + 1) * d];
             *tc = col.iter().zip(a.iter()).map(|(w, x)| w * x).sum();
@@ -373,17 +422,22 @@ impl ConstraintProj {
     /// upper-triangular factor `R_chol` (`H = R_cholᵀ R_chol`), with the
     /// quadratic form `vᵀ H_c⁻¹ v` beside it: `None` where a triangular
     /// solve meets a zero pivot `v` leans on, or a value that is not finite.
-    pub(crate) fn projected_solve_upper(
+    pub(crate) fn projected_solve_upper_in(
         &self,
         r_packed: &[f64],
         v: &[f64],
-    ) -> Option<(f64, Vec<f64>)> {
+        sc: &mut ProjScratch,
+        u: &mut Vec<f64>,
+    ) -> Option<f64> {
         let d = self.d;
-        let mut a = vec![0.0; d];
-        if !solve_upper_t_packed(r_packed, d, v, &mut a) {
+        let ProjScratch { a, t, .. } = sc;
+        a.clear();
+        a.resize(d, 0.0);
+        if !solve_upper_t_packed(r_packed, d, v, a) {
             return None;
         }
-        let mut t = vec![0.0; self.q];
+        t.clear();
+        t.resize(self.q, 0.0);
         for (c, tc) in t.iter_mut().enumerate() {
             let col = &self.w[c * d..(c + 1) * d];
             *tc = col.iter().zip(a.iter()).map(|(w, x)| w * x).sum();
@@ -394,8 +448,9 @@ impl ConstraintProj {
             }
         }
         let quad: f64 = a.iter().map(|x| x * x).sum();
-        let mut u = vec![0.0; d];
-        (quad.is_finite() && solve_upper_packed(r_packed, d, &a, &mut u)).then_some((quad, u))
+        u.clear();
+        u.resize(d, 0.0);
+        (quad.is_finite() && solve_upper_packed(r_packed, d, a, u)).then_some(quad)
     }
 
     /// Exact diagonal of `H_c⁻¹ = L⁻ᵀ (I − W Wᵀ) L⁻¹` from an `SpdFactor` `L`.
@@ -434,7 +489,11 @@ impl ConstraintProj {
     /// constraints fix, `vᵀ H_c⁻¹ v = 0`, comes out of `(I − W Wᵀ) a` as
     /// a residue of order `d ε ‖a‖`, whose square is noise.
     fn projected_quad_or_fixed(&self, a: &[f64]) -> f64 {
-        let p = self.projected_quad_from_whitened(a);
+        self.projected_quad_or_fixed_in(a, &mut Vec::new())
+    }
+
+    fn projected_quad_or_fixed_in(&self, a: &[f64], t: &mut Vec<f64>) -> f64 {
+        let p = self.projected_quad_from_whitened_in(a, t);
         let n: f64 = a.iter().map(|x| x * x).sum();
         let tol = 8.0 * self.d as f64 * f64::EPSILON;
         if p <= tol * tol * n { 0.0 } else { p }
@@ -456,22 +515,30 @@ impl ConstraintProj {
             .collect()
     }
 
-    /// The same from a packed upper-triangular factor `R_chol`.
-    pub(crate) fn projected_inverse_diagonal_upper_fixed(&self, r_packed: &[f64]) -> Vec<f64> {
+    /// The same from a packed upper-triangular factor `R_chol`, written into
+    /// `out`, the working lists formed in `sc`.
+    pub(crate) fn projected_inverse_diagonal_upper_fixed_in(
+        &self,
+        r_packed: &[f64],
+        sc: &mut ProjScratch,
+        out: &mut Vec<f64>,
+    ) {
         let d = self.d;
-        let mut e = vec![0.0; d];
-        let mut a = vec![0.0; d];
-        (0..d)
-            .map(|i| {
-                e.fill(0.0);
-                e[i] = 1.0;
-                if solve_upper_t_packed(r_packed, d, &e, &mut a) {
-                    self.projected_quad_or_fixed(&a)
-                } else {
-                    f64::INFINITY
-                }
-            })
-            .collect()
+        let ProjScratch { a, e, t, .. } = sc;
+        e.clear();
+        e.resize(d, 0.0);
+        a.clear();
+        a.resize(d, 0.0);
+        out.clear();
+        for i in 0..d {
+            e.fill(0.0);
+            e[i] = 1.0;
+            out.push(if solve_upper_t_packed(r_packed, d, e, a) {
+                self.projected_quad_or_fixed_in(a, t)
+            } else {
+                f64::INFINITY
+            });
+        }
     }
 
     /// Diagonal of the oblique constraint projector `Cᵀ M⁻¹ C H⁻¹` (trace `q`),
@@ -510,16 +577,46 @@ fn orthonormalize_whitened(
     d: usize,
     q: usize,
 ) -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> {
-    let mut d_scale = vec![0.0; q];
-    let mut v_hat = vec![0.0; d * q];
+    let (mut d_scale, mut l_m, mut w) = (Vec::new(), Vec::new(), Vec::new());
+    orthonormalize_whitened_into(
+        v,
+        d,
+        q,
+        &mut Vec::new(),
+        &mut Vec::new(),
+        &mut d_scale,
+        &mut l_m,
+        &mut w,
+    )
+    .then_some((d_scale, l_m, w))
+}
+
+/// [`orthonormalize_whitened`] written into `d_scale`, `l_m` and `w`, its
+/// working lists formed in `v_hat` and `m_hat`: `false` where it returns
+/// `None`, the lists then half-written.
+#[allow(clippy::too_many_arguments)]
+fn orthonormalize_whitened_into(
+    v: &[f64],
+    d: usize,
+    q: usize,
+    v_hat: &mut Vec<f64>,
+    m_hat: &mut Vec<f64>,
+    d_scale: &mut Vec<f64>,
+    l_m: &mut Vec<f64>,
+    w: &mut Vec<f64>,
+) -> bool {
+    d_scale.clear();
+    d_scale.resize(q, 0.0);
+    v_hat.clear();
+    v_hat.resize(d * q, 0.0);
     for a in 0..q {
         let col = &v[a * d..(a + 1) * d];
         if !col.iter().all(|x| x.is_finite()) {
-            return None;
+            return false;
         }
         let norm = euclid_norm(col);
         if !(norm > 0.0 && norm.is_finite()) {
-            return None;
+            return false;
         }
         d_scale[a] = norm;
         let inv = norm.recip();
@@ -527,7 +624,8 @@ fn orthonormalize_whitened(
             *dst = src * inv;
         }
     }
-    let mut m_hat = vec![0.0; q * q];
+    m_hat.clear();
+    m_hat.resize(q * q, 0.0);
     for a in 0..q {
         m_hat[a * q + a] = 1.0;
         let ca = &v_hat[a * d..(a + 1) * d];
@@ -539,7 +637,8 @@ fn orthonormalize_whitened(
         }
     }
     // Strict lower-triangular Cholesky of unit-diagonal `M̂`, zero jitter.
-    let mut l_m = vec![0.0; q * q];
+    l_m.clear();
+    l_m.resize(q * q, 0.0);
     for j in 0..q {
         let mut s = m_hat[j * q + j];
         for t in 0..j {
@@ -549,7 +648,7 @@ fn orthonormalize_whitened(
         // Unit-diagonal correlation matrix: a pivot `s = L_jj²` below `1e-12`
         // implies condition > 1e12 (near-singular `R H⁻¹ Rᵀ`).
         if !(s > 1e-12 && s.is_finite()) {
-            return None;
+            return false;
         }
         let ljj = s.sqrt();
         l_m[j * q + j] = ljj;
@@ -564,13 +663,16 @@ fn orthonormalize_whitened(
     }
     // Check condition of `M̂` via `SpdFactor` as well for larger `q`.
     if q > 1 {
-        let f = SpdFactor::of(&m_hat, q)?;
-        if f.attempts() != 0 || f.carries_no_digit(&m_hat) {
-            return None;
+        let Some(f) = SpdFactor::of(m_hat, q) else {
+            return false;
+        };
+        if f.attempts() != 0 || f.carries_no_digit(m_hat) {
+            return false;
         }
     }
     // `W = V̂ L_m⁻ᵀ` <=> `L_m Wᵀ = V̂ᵀ` (forward sub on each row `i` of `V̂`).
-    let mut w = vec![0.0; d * q];
+    w.clear();
+    w.resize(d * q, 0.0);
     for i in 0..d {
         for a in 0..q {
             let mut acc = v_hat[a * d + i];
@@ -580,10 +682,7 @@ fn orthonormalize_whitened(
             w[a * d + i] = acc / l_m[a * q + a];
         }
     }
-    if !w.iter().all(|x| x.is_finite()) {
-        return None;
-    }
-    Some((d_scale, l_m, w))
+    w.iter().all(|x| x.is_finite())
 }
 
 /// Packed upper-triangular row start (same layout as `rls.rs::base`).
