@@ -640,3 +640,33 @@ def test_regressor_refusals() -> None:
         rp.spec.hoeffding_tree_regressor(
             "m", targets=["y", "z"], features=["x0", "x1"], max_state_bytes=one_leaf_1t
         )
+
+
+@pytest.mark.parametrize("scale", [0.05, 10.0])
+def test_frequency_weights_match_reference_across_scales(scale: float) -> None:
+    """Frequency weights match the longhand QO reference across fractional
+    (w < 1) and heavy (w > 1) weight scales."""
+    df, x, y, w = _reg_stream(29, n=400, k=4, noise=0.2, weighted=True)
+    w_scaled = w * scale
+    df_scaled = df.with_columns(pl.Series("w", w_scaled))
+    got = _rheon_reg_preds(
+        df_scaled, 4, weight="w", grace_period=40.0, delta=1e-3, merit_preprune=True
+    )
+    ref = _RefHTRegressor(4, grace_period=40.0, delta=1e-3, merit_preprune=True)
+    want = np.full(len(y), np.nan, dtype=np.float64)
+    for i in range(len(y)):
+        p = ref.predict(x[i].tolist())
+        if p is not None:
+            want[i] = p
+        ref.learn(x[i].tolist(), float(y[i]), float(w_scaled[i]))
+    assert np.isnan(got[0]) and np.isnan(want[0])
+    np.testing.assert_allclose(got[1:], want[1:], rtol=1e-12, atol=1e-12)
+
+
+@pytest.mark.parametrize("scale", [1e-10, 1e-3, 1e4, 1e100])
+def test_extreme_weight_scales_stay_finite(scale: float) -> None:
+    """Tiny and huge constant weights keep predictions finite with zero NaNs."""
+    df, _, _, _ = _reg_stream(37, n=300, k=4, noise=0.2)
+    df_w = df.with_columns(pl.lit(scale).alias("w"))
+    got = _rheon_reg_preds(df_w, 4, weight="w", grace_period=20.0, delta=1e-3)
+    assert np.isfinite(got[1:]).all()

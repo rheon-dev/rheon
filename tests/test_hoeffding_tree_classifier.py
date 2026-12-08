@@ -593,3 +593,51 @@ def test_classifier_refusals() -> None:
         rp.spec.hoeffding_tree_classifier("m", **base, n_splits=0)
     with pytest.raises(ValueError, match="classes"):
         rp.spec.hoeffding_tree_classifier("m", features=["x0"], label="lab", classes=["only_one"])
+
+
+@pytest.mark.parametrize("scale", [0.05, 10.0])
+def test_frequency_weights_match_river_across_scales(scale: float) -> None:
+    """Under frequency weights (merit_preprune=False), rheon matches river 0.26.1
+    row by row for both fractional (w < 1) and heavy (w > 1) weight scales."""
+    df, x, y_idx, w = _tree_stream(29, n=400, k=4, n_classes=2, noise=0.08, weighted=True)
+    w_scaled = w * scale
+    df_scaled = df.with_columns(pl.Series("w", w_scaled))
+    classes = ["c0", "c1"]
+    got_p, got_c = _rheon_clf_probs(
+        df_scaled,
+        4,
+        classes,
+        weight="w",
+        grace_period=40.0,
+        delta=1e-3,
+        leaf_prediction="adaptive",
+        merit_preprune=False,
+        max_share_to_split=1.0,
+    )
+    want_p, want_c = _run_river_clf(
+        x,
+        y_idx,
+        w_scaled,
+        classes,
+        grace_period=40,
+        delta=1e-3,
+        leaf_prediction="adaptive",
+        merit_preprune=False,
+        max_share_to_split=1.0,
+    )
+    assert np.isnan(got_p[0]).all() and np.isnan(want_p[0]).all()
+    assert float(np.nanmax(np.abs(got_p[1:] - want_p[1:]))) < 1e-11
+    assert got_c[1:] == want_c[1:]
+
+
+@pytest.mark.parametrize("scale", [1e-10, 1e-3, 1e4, 1e100])
+def test_extreme_weight_scales_stay_finite(scale: float) -> None:
+    """Tiny and huge constant weights produce finite probabilities with zero NaNs."""
+    df, _, _, _ = _tree_stream(37, n=300, k=4, n_classes=2, noise=0.05)
+    df_w = df.with_columns(pl.lit(scale).alias("w"))
+    got_p, got_c = _rheon_clf_probs(
+        df_w, 4, ["c0", "c1"], weight="w", grace_period=20.0, delta=1e-3
+    )
+    assert np.isfinite(got_p[1:]).all()
+    assert all(c is not None for c in got_c[1:])
+    np.testing.assert_allclose(got_p[1:].sum(axis=1), 1.0, atol=1e-12)

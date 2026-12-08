@@ -121,19 +121,42 @@ $$
    When $w_t \equiv 1$ and $f = 1$, $W_2 / W = 1$, reducing **identically** to $S / (W - 1)$. (Compare: raw $S / (W - 1)$ breaks completely under decay whenever $W \le 1$ or under scaled weights $w_t = 0.01$!)
 5. **Two-sample `t` test in `HoeffdingTreeRegressor` (`means_differ`):** Under weights/decay, replace $W_L, W_R$ by Kish counts $n_L = W_L^2 / W_{2,L}$, $n_R = W_R^2 / W_{2,R}$, with $df = n_L + n_R - 2$ and pooled variance $(S_L / W_L \cdot n_L + S_R / W_R \cdot n_R) / (n_L + n_R - 2)$ — again reducing identically to the unweighted $t$ test when $w_t \equiv 1, f = 1$.
 
-### 3.3 Frequency weights (`half_life = inf`) vs decayed weights: backward compatibility & `river` parity
+### 3.3 Empirical oracle measurements (`river 0.26.1` vs `v2.1.0` vs Kish/decayed) — Task `606`
 
-Task `606` must settle an explicit contract distinction:
-- **`river` treats `w` as frequency weights** (multiplicity: $w = 3$ means 3 identical copies, e.g., Poisson bagging draw $k \sim \text{Poisson}(\lambda)$ in ARF/HAT/Bagging!). Under frequency weights, $k$ copies of the same observation carry $W = k$, $W_2 = k$ (not $k^2$), and `v2.1.0` shipped `hoeffding_tree_classifier` and `hoeffding_tree_regressor` with frequency weights (pinned by `bank_hoeffding_tree` `v72` fixture and `tests/test_weight_scale.py::EXCEPTIONS`).
-- **Two clean regimes:**
-  1. **Undecayed (`half_life = inf`) with frequency weights (existing `v2.1.0` contract):** Preserves bit-identical `v2.1.0` / `river` parity on weighted streams AND matches Poisson multiplicity $k$ in ARF/HAT/Bagging. Wait: what happens today if someone feeds fractional/tiny importance weights $w_t = 0.01$ or huge $w_t = 1000$ to `hoeffding_tree_*`? We will measure `river 0.26.1` vs `rheon` empirically in Task `606` before finalizing!
-  2. **Decayed (`half_life < inf`):** Decay weights $f_t = 2^{-\Delta t / h}$ are strictly **non-frequency importance weights** — an observation aged by 5 half-lives ($f = 1/32$) is down-weighted, not 1/32 of an independent sample. Therefore under finite `half_life`:
-     - Leaf counts, `TargetVar`, `GaussianObs`, and `QoSlot` stats decay lazily via a **log-scale / multiplicative clock epoch** per leaf (so updating one leaf never scans all $L$ leaves or all $k \cdot \text{max\_slots}$ slots on every row: each leaf stores `last_clock: f64` and decays itself by $f = 2^{-(\text{clock} - \text{leaf.last\_clock}) / h}$ on visit in $O(1)$ amortized per slot / $O(k)$ per active leaf, or $O(1)$ per slot via slot-level `last_clock`!).
-     - Split bound uses exact Hoeffding Kish $n_{\text{kish}} = W^2 / W_2$, and unbiased variance uses $S / (W - W_2 / W)$.
-     - `grace_period` counts **cumulative un-decayed learned weight** (or rows since last split attempt) rather than decayed $W$, because under short `half_life` decayed $W$ saturates at $1/(1-f)$ and could otherwise never reach `grace_period`!
-     - `n_eff` at the model level still obeys hard rule 8 (`w_sum <- f * w_sum + w` before this row's decay), matching every other decayed rheon model (`model_contract.rs`).
+Measured directly against installed `river 0.26.1` (`HoeffdingTreeClassifier` with `GaussianSplitter`, `HoeffdingTreeRegressor`) and `rheon` `v2.1.0` (`143eb1f23`):
 
-Note on schema compatibility: Adding `Decay` + `w2` + `last_clock` fields to `HoeffdingTreeClassifier` / `HoeffdingTreeRegressor` changes their persisted layout (`SCHEMA_VERSION 72 -> 73`). Task `606` will check empirically what can land cleanly under `SCHEMA_VERSION = 72` vs what belongs to the `72 -> 73` schema bump (Section 6).
+1. **Frequency-weight behavior in `river 0.26.1` and `v2.1.0`:**
+   - Under `merit_preprune = False`, `rheon` matches `river 0.26.1` across fractional (`w = 0.05`), unit (`w = 1.0`), heavy (`w = 50.0`), and skewed (`90%` at `0.1`, `10%` at `9.1`, `E[w] = 1.0`, $n_{\text{kish}} = N / 8.29$) streams.
+   - At `w = 0.05`, `GaussianSplitter` / `GaussianObs` cannot emit positive variance until $\sum w > 1.0$ (row 33 in `river`); at `w = 1e-3` over 400 rows, classifier variance stays zero and regressor never reaches `grace_period = 20` or `min_child_weight = 5` (tail MAE `0.9847` vs `0.1239` at `w = 1.0`).
+   - At `w = 1e4` over 400 signal rows, regressor tail MAE degrades `2.8x` (`0.1239 -> 0.3519`) because raw `w` splits on every row with `eps -> 0` and inflated `t^2`.
+   - Across `w in {1e-10, 1e-3, 0.05, 1.0, 1e4, 1e10, 1e100}`, `v2.1.0` produces `0` NaNs on both classifier and regressor.
+2. **Pure-noise false splits over 20 seeds (`n = 1500, k = 4, grace_period = 50, delta = 1e-4, merit_preprune = True`):**
+
+| Regime | Classifier (`river` / `v2.1.0` freq) | Classifier (Kish $n_{\text{kish}}$) | Regressor (`v2.1.0` freq) | Regressor (Kish $n_{\text{kish}}$ + Kish $t$) |
+|---|---:|---:|---:|---:|
+| Undecayed, `w = 1` | `0/20` | `0/20` | `0/20` | `0/20` |
+| Undecayed, `w = 100` | `20/20` (`247` leaves in `river`) | **`0/20`** | splits (`max_diff = 2.90`) | **`0/20`** |
+| Undecayed, skewed `E[w] = 1` (`0.1` / `9.1`) | `3/20` | **`0/20`** | splits (`max_diff = 2.24`) | **`0/20`** |
+| Decayed `hl = 100`, `w = 1` | `0/20` (raw decayed $W$) | **`0/20`** | — | **`0/20`** |
+| Decayed `hl = 100`, `w = 100` | `20/20` (raw decayed $W$) | **`0/20`** | — | **`0/20`** |
+
+3. **Abrupt concept-drift recovery (regime flip at row 1,500; evaluated on rows 1,700–3,000, 10 seeds):**
+   - **Classifier** (accuracy): `hl = inf` (`v2.1.0`/`river`) **`0.0561`** -> `hl = 500` `0.8055` -> `hl = 150` **`0.9956`** -> `hl = 50` **`0.9930`**.
+   - **Regressor** (MAE, noise $\sigma = 0.25$, Bayes MAE `0.20`): `hl = inf` **`1.9597`** -> `hl = 500` `1.0433` -> `hl = 150` `0.3780` -> `hl = 50` **`0.2575`**.
+4. **Weight-scale invariance across 5 orders of magnitude (`0.001*w`, `1.0*w`, `100*w`, `hl = 150` on uneven exponential clock `dt ~ Exp(1.5)`):**
+   - Classifier (`n = 800`): **`0/800` prediction differences**, identical leaf count `(3, 3)`.
+   - Regressor (`n = 800`): **`max abs(pred) diff = 4.44e-16`** (2 ulps), identical leaf count `(4, 4)`.
+
+### 3.4 Exact `v72 -> v73` design & lazy decay layout (Task `606`)
+
+1. **Lazy $O(1)$ per-feature-per-row decay:**
+   - **Classifier (`HoeffdingTreeClassifier`):** Add `decay: Decay` and `clock: f64` to the tree; add `last_clock: f64`, `since_attempt: f64`, and `counts2: Vec<f64>` (`+16 + 8*C` B) to `ClfLeaf`; add `w2: f64` to `GaussianObs` (`40 -> 48` B). On visiting leaf `L` at `clock`, decay `L`'s counts (`* f`), `counts2` (`* f^2`), `mc_correct`/`nb_correct` (`* f`), and its active `k * C` observers once from `L.last_clock` to `clock`. When `half_life < inf`, clip candidate split range `[lo, hi]` to `[max(lo, pooled_mean - 3*sd), min(hi, pooled_mean + 3*sd)]` (computed via Chan merge over the `C` class observers with zero extra state) so an ancient decayed outlier cannot pin candidate thresholds forever.
+   - **Regressor (`HoeffdingTreeRegressor`):** Add `decay: Decay` and `clock: f64` per tree; add `w2: f64` to `TargetVar` (`24 -> 32` B); add `last_clock: f64` to `QoSlot` (`40 -> 56` B); add `last_clock: f64` and `since_attempt: f64` to `RegLeaf` (`35 -> 51` B). On `QoObserver::update`, decay **only the single touched slot** (`O(1)` per feature per row); flush all `<= max_slots` slots only at `grace_period` split evaluation (`best_split`), dropping underflowed slots (`w < f64::MIN_POSITIVE`) and computing exact Chan parallel merge (`w2 = a.w2 + b.w2`). When full at `max_slots` under finite `half_life`, evict a decayed-dead slot (`w < 1e-12 * leaf.stats.w`) before falling back to nearest-slot merge.
+   - **Cadence and thresholds under Kish/decay:** `grace_period` counts positive-weight rows since last split attempt (`since_attempt += 1.0`, avoiding steady-state stall when $W_{\infty} < \text{grace\_period}$); `min_child_weight` and `nb_threshold` test $n_{\text{kish}}$ instead of raw $W$; internal Poisson bagging in ARF/HAT/618 uses an internal `(weight, multiplicity)` update (`W += k*w`, `W2 += k*w^2`) so user weights remain scale-invariant while Poisson multiplicity `k` acts as true frequency.
+   - **Exact `v72 -> v73` loader (`load_v72_task_606`):** Restores `decay = Decay::Halflife(f64::INFINITY)`, `clock = 0.0`, `last_clock = 0.0`, `since_attempt = leaf.total() - leaf.last_split_attempt`, and `w2 = w` (or sets a legacy frequency flag if Option A keeps `v72` states on frequency weights).
+2. **Two user decisions required before landing `v73` code (DELEGATION §4):**
+   - **Undecayed weighted trees (`half_life = inf`):** **Option A (Recommended):** Switch `merit_preprune = True` (default) to Kish importance weights ($n_{\text{kish}} = W^2 / W_2$, removing both kinds from `test_weight_scale.py::EXCEPTIONS`, keeping unweighted streams bit-identical to `v2.1.0`/`river`, and keeping `merit_preprune = False` on `river`'s frequency-weight rule for parity; moves weighted `v2.1.0` streams + 5 `v72` fixtures, needing a Rule 5 choice on loaded `v72` states). **Option B (Conservative):** Keep frequency weights when `half_life = inf` (zero `v2.1.0`/`v72` moves) and activate Kish only when `half_life < inf` (or via an explicit `weight_kind` option).
+   - **`SCHEMA_VERSION` `72 -> 73` freeze:** Adding persisted `decay`/`w2`/`last_clock` fields requires the coordinator's single `72 -> 73` bump on `macos-aarch64` (Section 6).
 
 ---
 

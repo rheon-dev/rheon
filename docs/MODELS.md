@@ -3176,7 +3176,9 @@ Its parameters, their defaults and what each refuses are in its
 [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.hoeffding_tree_regressor),
 and the fields it writes in [OUTPUTS.md](OUTPUTS.md#hoeffding_tree_regressor).
 It takes no exponential decay (`half_life`, `lam`, `min_settled_frac`) and no
-hard window, and reads weights as frequency weights.
+hard window, and reads weights as frequency weights: scaling every weight also
+scales `grace_period`, `min_child_weight`, and the split bound, so normalize
+importance weights near mean 1.
 
 #### The update
 
@@ -6384,7 +6386,9 @@ Its parameters, their defaults and what each refuses are in its
 [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.hoeffding_tree_classifier),
 and the fields it writes in [OUTPUTS.md](OUTPUTS.md#hoeffding_tree_classifier).
 It takes `label` in place of `targets`, takes no exponential decay or hard
-window, and reads weights as frequency weights.
+window, and reads weights as frequency weights: scaling every weight also
+scales `grace_period`, `nb_threshold`, and the split bound, so normalize
+importance weights near mean 1.
 
 #### The update
 
@@ -6400,7 +6404,7 @@ thresholds between its observed min and max via Gaussian CDF splits under
 `"info_gain"`, `"gini"` or `"hellinger"` (two classes only):
 
 ```text
-eps = sqrt(R^2 ln(1 / delta) / (2 W))        R = 1 ("gini"), log2(max(classes seen, 2)) (otherwise)
+eps = sqrt(R^2 ln(1 / delta) / (2 W))        R = 1 ("gini"), sqrt(2) ("hellinger"), log2(max(classes seen, 2)) ("info_gain")
 split when  G(best) - G(second) > eps   or   eps < tau
 ```
 

@@ -483,6 +483,31 @@ oracle numbers, measured cost, fixtures and schema steps, what is left, and ques
 - **Questions for user / coordinator (detailed in `TREES-AND-ENSEMBLES-DESIGN.md` §7.3):** (1) Confirm building `621` shared `LeafLinear` right before `615` ARF so `ARFRegressor` defaults to `"adaptive"` from day one; (2) keep `hoeffding_tree_regressor` default `leaf_prediction = "mean"` (zero `v2.1.0` moves) while defaulting new kinds (`arf_regressor`, `hat_regressor`, `am_rules`) to `"adaptive"`; (3) polymorphic `online_bagging`/`online_boosting` wrapper specs vs separate classifier/regressor constructors for `618`; (4) binary + softmax multi-class support (`C >= 2`) for `sgt_classifier` (`619`).
 - **What moves, cost & Rule 5:** Docs-only (`0` code/output/state/fixture changes; `SCHEMA_VERSION = 72`).
 
+### Task `606` — Hoeffding trees under weights and decay
+
+- **Status:** `part` (left unticked in `docs/PLAN.md`: complete empirical `river 0.26.1` oracle study, mathematical design + `v72 -> v73` layout/loader specification in `docs/records/TREES-AND-ENSEMBLES-DESIGN.md` §3, `docs/MODELS.md` frequency-weight scaling & Hellinger range clarifications, and `river` frequency-weight parity + extreme-weight finiteness tests are done under `SCHEMA_VERSION = 72`; implementing persisted `Decay` + `w2` + `last_clock` requires a user decision on undecayed weight semantics per §4 and a `SCHEMA_VERSION` `72 -> 73` `macos-aarch64` fixture freeze blocked on Linux by `crates/rheon-polars/tests/state_fixtures.rs:4965`).
+- **Empirical oracle findings (`river 0.26.1` vs `v2.1.0` vs exact Kish/decayed):**
+  - `river 0.26.1` treats `w` strictly as frequency weights (`rheon` `merit_preprune=False` matches `river` to `< 1e-11` across `w * 0.05` and `w * 10.0`). At `w = 0.05`, `GaussianSplitter` / `GaussianObs` has zero variance until $\sum w > 1.0$ (row 33 in `river`); at `w = 1e-3`, regressor never splits (`tail MAE 0.9847` vs `0.1239` at `w = 1`); at `w = 1e4`, regressor splits every row and degrades `2.8x` (`MAE 0.3519`). Across `w in {1e-10, 1e-3, 1e4, 1e100}`, `v2.1.0` emits `0` NaNs.
+  - **Pure-noise false splits (20 seeds, `n = 1500, k = 4, grace_period = 50, delta = 1e-4, merit_preprune = True`):**
+    - `w = 1`: `0/20` everywhere.
+    - `w = 100`: `20/20` false splits under frequency weights (`247` leaves in `river`, regressor `max_diff = 2.90`) -> **`0/20`** under Kish $n_{\text{kish}} = W^2 / W_2$ (both clf & reg).
+    - Skewed `E[w] = 1` (`90%` at `0.1`, `10%` at `9.1`, $n_{\text{kish}} = N / 8.29$): `3/20` clf false splits & reg `max_diff = 2.24` (`t^2` inflated `8.29x`) -> **`0/20`** under Kish (both clf & reg).
+    - Decayed `hl = 100, w = 100`: `20/20` with raw decayed $W$ -> **`0/20`** with Kish $n_{\text{kish}}$.
+  - **Abrupt drift recovery (regime flip at row 1,500; rows 1,700–3,000, 10 seeds):**
+    - Classifier accuracy: `hl = inf` (`v2.1.0`/`river`) **`0.0561`** -> `hl = 500` `0.8055` -> `hl = 150` **`0.9956`** -> `hl = 50` `0.9930`.
+    - Regressor MAE (noise $\sigma = 0.25$, Bayes `0.20`): `hl = inf` **`1.9597`** -> `hl = 500` `1.0433` -> `hl = 150` `0.3780` -> `hl = 50` **`0.2575`**.
+  - **Weight-scale invariance (`0.001*w`, `1*w`, `100*w` on uneven exponential clock `dt ~ Exp(1.5)`, `hl = 150`):** `0/800` clf diffs, `4.44e-16` max reg diff, identical leaf counts.
+- **Exact mathematical design (`TREES-AND-ENSEMBLES-DESIGN.md` §3.2–3.4):**
+  - Exact weighted Hoeffding exponent $n_{\text{kish}} = W^2 / W_2$ ($W \leftarrow f W + w$, $W_2 \leftarrow f^2 W_2 + w^2$), reliability-weights variance $S / (W - W_2 / W)$ ($n_{\text{kish}} > 1$), Kish two-sample $t$-test (`df = n_L + n_R - 2`, `ss_L = n_L * S_L / W_L`), positive-weight row `grace_period` (avoiding steady-state stall when $W_{\infty} < \text{grace\_period}$), `min_child_weight`/`nb_threshold` on $n_{\text{kish}}$, lazy $O(1)$ per-slot decay on `QoSlot` (`last_clock: f64`, exact Chan merge `w2 = a.w2 + b.w2`), lazy leaf decay + decayed pooled `mean +/- 3*sd` candidate range clipping on `GaussianObs`, and internal `(weight, multiplicity)` updates for Poisson bagging in ARF/HAT/618. Reduces bit-for-bit identically to `v2.1.0`/`river` on unweighted undecayed streams.
+- **Changes landed now (`SCHEMA_VERSION = 72`, `0` output/state/fixture moves):**
+  - `docs/records/TREES-AND-ENSEMBLES-DESIGN.md` (§3.3–3.4), `docs/MODELS.md` (frequency-weight scaling note & Hellinger `R = sqrt(2)` fix), `tests/test_hoeffding_tree_classifier.py` (`test_frequency_weights_match_river_across_scales`, `test_extreme_weight_scales_stay_finite`), `tests/test_hoeffding_tree_regressor.py` (`test_frequency_weights_match_reference_across_scales`, `test_extreme_weight_scales_stay_finite`), `docs/PLAN.md`.
+- **What moves, cost & Rule 5:** **Zero product code or output moves** (`scripts/compare_release.py --against 2.1.0`: PASS, `0` new moves; `SCHEMA_VERSION = 72`, `0` extra state bytes, no per-row path changed so no ABBA timing needed).
+- **Decisions needed from user / coordinator (`DELEGATION-2026-12-06.md` §4):**
+  1. **Undecayed weighted streams (`half_life = inf`):**
+     - **Option A (Recommended):** Switch `merit_preprune = True` (default) to Kish importance weights ($n_{\text{kish}} = W^2 / W_2$, removing both kinds from `tests/test_weight_scale.py::EXCEPTIONS`, keeping unweighted streams bit-identical to `v2.1.0`/`river`, and keeping `merit_preprune = False` on `river`'s frequency-weight rule for parity). Moves weighted `v2.1.0` streams and all 5 frozen `v72` `hoeffding_tree_*` fixtures -> requires Rule 5 continuation choice (`w2 = w` seeded loader vs legacy frequency flag on loaded `v72` states) and `Moves:` clause.
+     - **Option B (Conservative):** Keep frequency weights when `half_life = inf` (zero `v2.1.0`/`v72` moves) and activate Kish only when `half_life < inf` (or via an opt-in `weight_kind = "importance"`).
+  2. **`SCHEMA_VERSION 72 -> 73` freeze on `macos-aarch64`:** Add persisted `decay`/`clock`/`w2`/`last_clock`/`since_attempt` (`GaussianObs` `40 -> 48` B, `ClfLeaf` `+16 + 8*C` B, `TargetVar` `24 -> 32` B, `QoSlot` `40 -> 56` B, `RegLeaf` `35 -> 51` B) with `load_v72_task_606` and freeze `v73` decayed fixtures on `macos-aarch64`.
+
 ## 7. The tasks delegated to you
 
 Work them in this order (it puts the self-contained ones first). Each entry is in `docs/PLAN.md` on this base except
