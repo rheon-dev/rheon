@@ -256,13 +256,12 @@ impl TDigestModel {
             if !self.cfg.levels.iter().any(|&p| level_identified(p, n)) {
                 continue;
             }
-            let reads = d.quantiles_and_tails(&self.cfg.levels);
-            for (li, (&p, r)) in self.cfg.levels.iter().zip(reads).enumerate() {
-                if let Some((q, es)) = r.filter(|_| level_identified(p, n)) {
+            d.each_quantile_and_tail(&self.cfg.levels, |li, r| {
+                if let Some((q, es)) = r.filter(|_| level_identified(self.cfg.levels[li], n)) {
                     out.pred[2 * nl * j + li] = q;
                     out.pred[2 * nl * j + nl + li] = es;
                 }
-            }
+            });
         }
     }
 

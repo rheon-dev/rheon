@@ -579,14 +579,16 @@ impl<S: HllStamp> SlidingHll<S> {
         if self.heap.len() <= heap_bound(self.live_entries) {
             return;
         }
-        let mut v = std::mem::take(&mut self.heap).into_vec();
-        v.retain(|e| {
-            let head = self.heads[e.reg as usize];
-            head != NONE && S::ord(self.nodes[head as usize].stamp, e.stamp) == Ordering::Equal
+        // A register has one entry that matches its head ([`Self::add_key`]
+        // pushes none beside the one a head of the same stamp already has),
+        // so the entries kept are one a non-empty register: no sort or
+        // dedup, and the heap order, a total order on (stamp, register), is
+        // the same whatever order they are heapified from.
+        let (heads, nodes) = (&self.heads, &self.nodes);
+        self.heap.retain(|e| {
+            let head = heads[e.reg as usize];
+            head != NONE && S::ord(nodes[head as usize].stamp, e.stamp) == Ordering::Equal
         });
-        v.sort_unstable_by_key(|e| e.reg);
-        v.dedup_by_key(|e| e.reg);
-        self.heap = BinaryHeap::from(v);
     }
 
     /// The heap entries held, for the tests of [`heap_bound`].
@@ -670,6 +672,9 @@ impl<S: HllStamp> SlidingHll<S> {
         } else {
             usize::from(self.nodes[old_head as usize].rank)
         };
+        // A head of this very stamp already has its heap entry.
+        let head_stamp_is_now =
+            old_head != NONE && S::ord(self.nodes[old_head as usize].stamp, now) == Ordering::Equal;
 
         // At an equal stamp, a lower-or-equal rank is strictly dominated.
         if self.tails[j] != NONE {
@@ -722,10 +727,12 @@ impl<S: HllStamp> SlidingHll<S> {
                 self.rank_counts[new_front_rank] += 1;
                 self.dirty = true;
             }
-            self.heap.push(HeapEntry {
-                stamp: now,
-                reg: j as u32,
-            });
+            if !head_stamp_is_now {
+                self.heap.push(HeapEntry {
+                    stamp: now,
+                    reg: j as u32,
+                });
+            }
             self.bound_heap();
         }
     }
@@ -910,6 +917,9 @@ impl<S: HllStamp> SlidingHll<S> {
         } else {
             usize::from(self.nodes[old_head as usize].rank)
         };
+        // A head of this very stamp already has its heap entry.
+        let head_stamp_is_now =
+            old_head != NONE && S::ord(self.nodes[old_head as usize].stamp, now) == Ordering::Equal;
         if self.tails[j] != NONE {
             let tail_node = self.nodes[self.tails[j] as usize];
             if S::ord(tail_node.stamp, now) == Ordering::Equal && tail_node.rank >= rho {
@@ -956,10 +966,12 @@ impl<S: HllStamp> SlidingHll<S> {
                 self.rank_counts[new_front_rank] += 1;
                 self.dirty = true;
             }
-            self.heap.push(HeapEntry {
-                stamp: now,
-                reg: j as u32,
-            });
+            if !head_stamp_is_now {
+                self.heap.push(HeapEntry {
+                    stamp: now,
+                    reg: j as u32,
+                });
+            }
             self.bound_heap();
         }
     }
