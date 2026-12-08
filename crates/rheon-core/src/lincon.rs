@@ -577,21 +577,83 @@ fn orthonormalize_whitened(
     d: usize,
     q: usize,
 ) -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> {
-    let (mut d_scale, mut l_m, mut w) = (Vec::new(), Vec::new(), Vec::new());
-    orthonormalize_whitened_into(
-        v,
-        d,
-        q,
-        &mut Vec::new(),
-        &mut Vec::new(),
-        &mut d_scale,
-        &mut l_m,
-        &mut w,
-    )
-    .then_some((d_scale, l_m, w))
+    let mut d_scale = vec![0.0; q];
+    let mut v_hat = vec![0.0; d * q];
+    for a in 0..q {
+        let col = &v[a * d..(a + 1) * d];
+        if !col.iter().all(|x| x.is_finite()) {
+            return None;
+        }
+        let norm = euclid_norm(col);
+        if !(norm > 0.0 && norm.is_finite()) {
+            return None;
+        }
+        d_scale[a] = norm;
+        let inv = norm.recip();
+        for (dst, &src) in v_hat[a * d..(a + 1) * d].iter_mut().zip(col.iter()) {
+            *dst = src * inv;
+        }
+    }
+    let mut m_hat = vec![0.0; q * q];
+    for a in 0..q {
+        m_hat[a * q + a] = 1.0;
+        let ca = &v_hat[a * d..(a + 1) * d];
+        for b in 0..a {
+            let cb = &v_hat[b * d..(b + 1) * d];
+            let dot: f64 = ca.iter().zip(cb.iter()).map(|(x, y)| x * y).sum();
+            m_hat[a * q + b] = dot;
+            m_hat[b * q + a] = dot;
+        }
+    }
+    // Strict lower-triangular Cholesky of unit-diagonal `M̂`, zero jitter.
+    let mut l_m = vec![0.0; q * q];
+    for j in 0..q {
+        let mut s = m_hat[j * q + j];
+        for t in 0..j {
+            let ljt = l_m[j * q + t];
+            s -= ljt * ljt;
+        }
+        // Unit-diagonal correlation matrix: a pivot `s = L_jj²` below `1e-12`
+        // implies condition > 1e12 (near-singular `R H⁻¹ Rᵀ`).
+        if !(s > 1e-12 && s.is_finite()) {
+            return None;
+        }
+        let ljj = s.sqrt();
+        l_m[j * q + j] = ljj;
+        let inv = ljj.recip();
+        for i in (j + 1)..q {
+            let mut sum = m_hat[i * q + j];
+            for t in 0..j {
+                sum -= l_m[i * q + t] * l_m[j * q + t];
+            }
+            l_m[i * q + j] = sum * inv;
+        }
+    }
+    // Check condition of `M̂` via `SpdFactor` as well for larger `q`.
+    if q > 1 {
+        let f = SpdFactor::of(&m_hat, q)?;
+        if f.attempts() != 0 || f.carries_no_digit(&m_hat) {
+            return None;
+        }
+    }
+    // `W = V̂ L_m⁻ᵀ` <=> `L_m Wᵀ = V̂ᵀ` (forward sub on each row `i` of `V̂`).
+    let mut w = vec![0.0; d * q];
+    for i in 0..d {
+        for a in 0..q {
+            let mut acc = v_hat[a * d + i];
+            for b in 0..a {
+                acc -= l_m[a * q + b] * w[b * d + i];
+            }
+            w[a * d + i] = acc / l_m[a * q + a];
+        }
+    }
+    if !w.iter().all(|x| x.is_finite()) {
+        return None;
+    }
+    Some((d_scale, l_m, w))
 }
 
-/// [`orthonormalize_whitened`] written into `d_scale`, `l_m` and `w`, its
+/// [`orthonormalize_whitened`], to the bit, written into `d_scale`, `l_m` and `w`, its
 /// working lists formed in `v_hat` and `m_hat`: `false` where it returns
 /// `None`, the lists then half-written.
 #[allow(clippy::too_many_arguments)]
@@ -1073,6 +1135,35 @@ mod tests {
             let c = (1.0 - sine * sine).sqrt();
             let mut rows = vec![vec![1.0, 0.0], vec![c, sine]];
             assert_eq!(super::row_rank_unit(&mut rows, 2), rank, "sine {sine}");
+        }
+    }
+
+    /// The build into kept lists is the one into fresh ones, to the bit,
+    /// on lists a larger build left full of other numbers, and refuses what
+    /// it refuses: a duplicated constraint column.
+    #[test]
+    fn the_build_into_kept_lists_is_the_build_into_fresh_ones() {
+        let mut state = 5u64;
+        let (mut v_hat, mut m_hat) = (vec![f64::NAN; 200], vec![f64::NAN; 90]);
+        let (mut ds, mut lm, mut w) = (vec![f64::NAN; 30], vec![f64::NAN; 30], vec![f64::NAN; 200]);
+        for (d, q) in [(6, 2), (3, 1), (8, 3), (5, 5), (4, 2)] {
+            let mut v: Vec<f64> = (0..d * q).map(|_| lcg(&mut state)).collect();
+            if d == 4 {
+                // The second column the first: `M̂` singular.
+                let first = v[..d].to_vec();
+                v[d..2 * d].copy_from_slice(&first);
+            }
+            let want = orthonormalize_whitened(&v, d, q);
+            let ok = orthonormalize_whitened_into(
+                &v, d, q, &mut v_hat, &mut m_hat, &mut ds, &mut lm, &mut w,
+            );
+            assert_eq!(ok, want.is_some(), "d={d} q={q}");
+            if let Some((wd, wl, ww)) = want {
+                let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+                assert_eq!(bits(&ds), bits(&wd), "d_scale, d={d} q={q}");
+                assert_eq!(bits(&lm), bits(&wl), "L_m, d={d} q={q}");
+                assert_eq!(bits(&w), bits(&ww), "W, d={d} q={q}");
+            }
         }
     }
 }
