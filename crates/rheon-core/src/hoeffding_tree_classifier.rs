@@ -571,6 +571,38 @@ impl HoeffdingTreeClassifier {
                 best = Some(c);
             }
         }
+        if best.is_none() && self.cfg.merit_preprune {
+            return self.nb_class_finite_terms(leaf, x, tot, scored);
+        }
+        best
+    }
+
+    /// Cold fallback for [`Self::nb_class`] when every class's log score
+    /// overflowed to `-inf`: omits any feature whose density overflows to
+    /// `-inf` for every class with weight (preserving shared terms across
+    /// classes).
+    #[cold]
+    #[inline(never)]
+    fn nb_class_finite_terms(
+        &self,
+        leaf: &ClfLeaf,
+        x: &[f64],
+        tot: f64,
+        scored: Option<u64>,
+    ) -> Option<usize> {
+        let nc = self.cfg.n_classes;
+        let mut best: Option<usize> = None;
+        let mut best_v = f64::NEG_INFINITY;
+        for c in 0..nc {
+            if leaf.counts[c] <= 0.0 {
+                continue;
+            }
+            let v = Self::nb_log_score_finite_terms(&self.cfg, leaf, x, c, tot, scored);
+            if v > best_v {
+                best_v = v;
+                best = Some(c);
+            }
+        }
         best
     }
 
@@ -580,7 +612,8 @@ impl HoeffdingTreeClassifier {
     /// class's sum, so the sums are over the same terms (review 584 M20-10:
     /// a class of one row scored at its prior alone against the others' sums
     /// of log densities, and won on enough features); a density that
-    /// overflows to `-inf` counts as `-inf`.
+    /// overflows to `-inf` counts as `-inf` (when every class overflows on a
+    /// feature, the cold fallback omits that feature from every class's sum).
     ///
     /// `scored` is [`Self::nb_scored`]'s mask for the leaf, read once for
     /// every class's score: which features every class with weight can
@@ -616,6 +649,110 @@ impl HoeffdingTreeClassifier {
             }
         }
         v
+    }
+
+    /// Cold counterpart to [`Self::nb_log_score`] under `merit_preprune`:
+    /// leaves out any feature whose log density overflows to `-inf` for every
+    /// seen class on `x`, keeping every included feature shared across all
+    /// seen classes.
+    #[cold]
+    #[inline(never)]
+    fn nb_log_score_finite_terms(
+        cfg: &HoeffdingTreeClassifierCfg,
+        leaf: &ClfLeaf,
+        x: &[f64],
+        c: usize,
+        tot: f64,
+        scored: Option<u64>,
+    ) -> f64 {
+        let (nc, k) = (cfg.n_classes, cfg.n_features);
+        let mut v = libm::log(leaf.counts[c] / tot);
+        if let Some(obs) = leaf.obs.as_deref() {
+            for (f, &xf) in x.iter().enumerate().take(k) {
+                let takes = match scored {
+                    Some(mask) => (mask >> f) & 1 == 1,
+                    None => Self::nb_scores_feature(leaf, obs, nc, f),
+                };
+                if takes
+                    && (0..nc)
+                        .any(|cc| leaf.counts[cc] > 0.0 && obs[f * nc + cc].log_pdf(xf).is_finite())
+                {
+                    v += obs[f * nc + c].log_pdf(xf);
+                }
+            }
+        }
+        v
+    }
+
+    /// Write majority-class `[class, p_0, ..., p_{C-1}]` from `leaf.counts`.
+    #[inline]
+    fn write_majority_into(leaf: &ClfLeaf, nc: usize, tot: f64, out: &mut Step) {
+        let mut best = 0usize;
+        for c in 1..nc {
+            if leaf.counts[c] > leaf.counts[best] {
+                best = c;
+            }
+        }
+        out.pred[0] = best as f64;
+        for c in 0..nc {
+            out.pred[1 + c] = leaf.counts[c] / tot;
+        }
+    }
+
+    /// Cold fallback for [`Self::score_into`] when every class's naive Bayes
+    /// log score overflowed to `-inf`: retries without all-`-inf` features,
+    /// and falls back to the leaf's majority shares (returning `None` for the
+    /// naive Bayes class) if cross-feature `-inf` still leaves no finite score.
+    #[cold]
+    #[inline(never)]
+    fn score_nb_overflow_fallback(
+        &self,
+        leaf: &ClfLeaf,
+        x: &[f64],
+        tot: f64,
+        scored: Option<u64>,
+        out: &mut Step,
+    ) -> Option<usize> {
+        let nc = self.cfg.n_classes;
+        if self.cfg.merit_preprune {
+            let mut best = 0usize;
+            let mut mx = f64::NEG_INFINITY;
+            for c in 0..nc {
+                if leaf.counts[c] <= 0.0 {
+                    out.pred[1 + c] = f64::NEG_INFINITY;
+                    continue;
+                }
+                let v = Self::nb_log_score_finite_terms(&self.cfg, leaf, x, c, tot, scored);
+                out.pred[1 + c] = v;
+                if v > mx {
+                    mx = v;
+                    best = c;
+                }
+            }
+            if mx.is_finite() {
+                let mut norm = 0.0;
+                for c in 0..nc {
+                    let v = out.pred[1 + c];
+                    if v.is_finite() {
+                        norm += libm::exp(v - mx);
+                    }
+                }
+                if norm.is_finite() && norm > 0.0 {
+                    out.pred[0] = best as f64;
+                    for c in 0..nc {
+                        let v = out.pred[1 + c];
+                        out.pred[1 + c] = if v.is_finite() {
+                            libm::exp(v - mx) / norm
+                        } else {
+                            0.0
+                        };
+                    }
+                    return Some(best);
+                }
+            }
+        }
+        Self::write_majority_into(leaf, nc, tot, out);
+        None
     }
 
     /// Whether naive Bayes scores feature `f` in `leaf`: every class with
@@ -677,12 +814,8 @@ impl HoeffdingTreeClassifier {
                     best = c;
                 }
             }
-            // `nb_class`'s answer: the first class of the greatest score,
-            // none where no score is above minus infinity.
-            let nb = (mx > f64::NEG_INFINITY).then_some(best);
             if !mx.is_finite() {
-                out.pred.fill(f64::NAN);
-                return Some(nb);
+                return Some(self.score_nb_overflow_fallback(leaf, x, tot, scored, out));
             }
             let mut norm = 0.0;
             for c in 0..nc {
@@ -692,8 +825,8 @@ impl HoeffdingTreeClassifier {
                 }
             }
             if !(norm.is_finite() && norm > 0.0) {
-                out.pred.fill(f64::NAN);
-                return Some(nb);
+                Self::write_majority_into(leaf, nc, tot, out);
+                return Some(None);
             }
             out.pred[0] = best as f64;
             for c in 0..nc {
@@ -704,18 +837,9 @@ impl HoeffdingTreeClassifier {
                     0.0
                 };
             }
-            Some(nb)
+            Some(Some(best))
         } else {
-            let mut best = 0usize;
-            for c in 1..nc {
-                if leaf.counts[c] > leaf.counts[best] {
-                    best = c;
-                }
-            }
-            out.pred[0] = best as f64;
-            for c in 0..nc {
-                out.pred[1 + c] = leaf.counts[c] / tot;
-            }
+            Self::write_majority_into(leaf, nc, tot, out);
             None
         }
     }

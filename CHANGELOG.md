@@ -55,6 +55,23 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **`hoeffding_tree_classifier` no longer withholds `not_identified` (`NaN`)
+  when Gaussian naive Bayes log-densities overflow to `-inf` on sparse or
+  tiny-variance features** (PLAN 608, schema-72 part). Under
+  `merit_preprune = True`, when a feature's `log_pdf` overflows to `-inf` for
+  every seen class on a row, a cold fallback omits that feature from every
+  class's sum (preserving shared terms and matching `river` on the remaining
+  features), and if cross-feature `-inf` still leaves no finite score the leaf
+  falls back to its majority class shares without crediting `nb_correct`.
+  Ordinary streams where log-densities stay finite are bit-identical, with zero
+  extra state bytes (`SCHEMA_VERSION = 72`). Speed on x86-64 (`AMD EPYC 9B14`,
+  release, `7x` ABBA with identical-binary control, default and 64-byte-aligned
+  layouts, load `3.34 -> 3.36`): `htc_dense_k5_c3` `1.0025x / 1.0010x`,
+  `htc_dense_k20_c2` `1.0099x / 1.0017x`, `htc_dense_k70_c2` `0.9989x / 1.0030x`,
+  `htc_sparse_k20_c2` `1.0122x / 1.0129x` (`SAME_BITS`, `0` extra bytes; arm64
+  timing owed at merge). Moves: `hoeffding_tree_classifier.*` only on rows
+  where every seen class's naive Bayes log score previously overflowed to
+  `-inf` under `merit_preprune = True`.
 - **Windowed `ddsketch`, `power_variation`, and `realized` report the shared
   weight to the bit for targets present on every row in the window** (PLAN 599,
   schema-72 part). In windowed `ddsketch` (`target_n[j] == ring.w.len()`) and

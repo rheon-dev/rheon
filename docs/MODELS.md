@@ -6398,7 +6398,11 @@ Each leaf keeps class weights `n_c` and, while active, one Gaussian observer
 `(W, mean, S, min, max)` per feature and class. Under `"majority"`, the leaf
 predicts class shares `n_c / Σ n`; under `"naive_bayes"`, Gaussian naive Bayes once the
 leaf's weight reaches `nb_threshold`; under `"adaptive"` (the default), whichever of
-the two has predicted more of the leaf's learned weight right. Every
+the two has predicted more of the leaf's learned weight right. With
+`merit_preprune = True`, naive Bayes scores only features where every seen class has
+positive variance. On a row where a feature's log-density overflows to `-inf` for every
+seen class, that feature is left out of every class's sum; if no finite score remains,
+the leaf falls back to its majority class shares. Every
 `grace_period` of learned weight, each feature scores `n_splits` equally spaced
 thresholds between its observed min and max via Gaussian CDF splits under
 `"info_gain"`, `"gini"` or `"hellinger"` (two classes only):
