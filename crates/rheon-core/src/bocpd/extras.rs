@@ -112,9 +112,9 @@ impl BocpdCfg {
             no.refuse(format!(
                 "bocpd: {cap_w0} holds {} live runs of {per} bytes each at \
                  {d} features, and the model needs two at least: the empty run a change \
-                 arrives on and one with data. {}.",
+                 arrives on and one with data. {raise_w}.",
                 cap / per,
-                crate::cap_words::raise_or_more(2 * per),
+                raise_w = crate::cap_words::raise_or_more(2 * per),
                 cap_w0 = crate::cap_words::cap_of(cap)
             ));
         }

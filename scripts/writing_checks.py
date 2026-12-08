@@ -486,8 +486,15 @@ class Message:
         return "".join(t if k == "lit" else "{" + t + "}" for k, t in self.parts)
 
     def plain(self) -> str:
-        """The literal text, each placeholder as ``{}``."""
-        return "".join(t if k == "lit" else "{}" for k, t in self.parts)
+        """The literal text, each placeholder as ``{}``. The place a message
+        gives the cap's writer's raise (``{raise_w}``, rheon_core::cap_words)
+        reads as the instruction the writer's phrase is: *Raise
+        max_state_bytes to ...*, or *This layout needs ...; reduce this
+        part's size*."""
+        return "".join(
+            t if k == "lit" else "Raise max_state_bytes" if t.strip() == "raise_w" else "{}"
+            for k, t in self.parts
+        )
 
     def literal(self) -> str:
         return "".join(t if k == "lit" else " " for k, t in self.parts)
