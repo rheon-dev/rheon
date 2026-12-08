@@ -198,7 +198,12 @@ def test_a_long_step_empties_the_window(kind, field):
 
     after = STEP_ROW + 1
     emptied = fit(100.0)
-    assert emptied["weight_sum"][after - 1] > 30.0
+    # The row the step lands on is read 81 past the newest row learned: its
+    # window has emptied, so it is withheld at weight 0, not served the fit
+    # of rows older than the window (PLAN 671).
+    assert emptied["weight_sum"][after - 2] > 30.0
+    assert emptied["weight_sum"][after - 1] == 0.0
+    assert emptied[field][after - 1] is None
     assert emptied["weight_sum"][after] == 1.0
     assert emptied[field][after] is None
     fresh = fit(100.0, df.slice(STEP_ROW))

@@ -838,6 +838,8 @@ pub fn settled_weight(weight: f64, first: f64, settled: f64, steps: f64) -> f64 
 mod reasons;
 pub use reasons::withheld_reasons;
 use reasons::*;
+mod emptied;
+use emptied::{window_emptied, withhold_emptied};
 
 /// The settled fraction at which a readiness notice judges a stream
 /// (docs/WARMUP-AND-CONVERGENCE.md §3): the one rule all three notices
@@ -1549,31 +1551,6 @@ fn counts(w: f64) -> bool {
 #[inline]
 fn step_n_eff_below(n_eff: f64, min_weight: &[f64], target: usize) -> bool {
     min_weight.get(target).is_some_and(|t| n_eff < *t)
-}
-
-/// Whether a window of `window` clock units has emptied at a read `gap` past
-/// the newest row learned (PLAN 671): that row has left it, by the edge
-/// `closed` keeps, and every older row with it. The comparison is the
-/// window's own ([`rheon_core::WindowClosed::has_left`]) on the gap.
-fn window_emptied(closed: rheon_core::WindowClosed, gap: f64, window: f64) -> bool {
-    closed.has_left(Stamp::from(gap), Stamp::from(0.0), window)
-}
-
-/// Withhold a read whose window has emptied ([`window_emptied`]): the
-/// window holds no row, so its weight is 0 (hard rule 8) and its fit is
-/// identified by nothing, the reason the models that cut their window at
-/// each read give an empty one. A gate's `min_weight` names it first. The
-/// prediction a gate would have withheld, kept for the spread, goes too:
-/// there is none.
-#[cold]
-fn withhold_emptied(step: &mut rheon_core::Step, ungated: &mut [f64], kept: bool) {
-    step.n_eff = 0.0;
-    step.target_n_eff.iter_mut().for_each(|w| *w = 0.0);
-    step.pred.fill(f64::NAN);
-    step.withhold(rheon_core::Reason::NotIdentified);
-    if kept {
-        ungated.fill(f64::NAN);
-    }
 }
 
 /// Keep each slot's prediction as the step gave it, once, before the first
@@ -4294,19 +4271,9 @@ fn run_instance(
     let n_pin = inst.spec.pinball_level_count();
     let has_ll = inst.spec.emit_metrics.has(MetricKind::LogLoss);
     let mut cap_tn: Vec<f64> = Vec::new();
-    // A windowed fit read once its window has emptied (PLAN 671): a
-    // windowed model that cuts its window from snapshots of its running sums
-    // serves the fit of its last solve, and after a halt longer than the
-    // window that fit is made only of rows older than the window. The
-    // window ends at the model's clock -- the row read, with no delay -- so
-    // once the newest row learned has left the window there, so has every
-    // row the fit holds, and the fit is withheld until a row enters again,
-    // as the models that cut their window at each read already withhold
-    // it. The step from the newest row learned is the gap the read sees: a
-    // learned row's own step, a row only scored its step on a copy of the
-    // clock. A spec with a delay reads its window one delay behind the row
-    // (`embargo`, a formula target) or on the labels' clock
-    // (`label_clock`), which this step is not, so it is not judged here.
+    // A snapshot model's fit read after its window has emptied is withheld
+    // (PLAN 671; `emptied`): judged here on the step from the newest row
+    // learned, which is the window's clock only with no delay.
     let empties = (inst.spec.embargo.is_none()
         && inst.spec.label_clock.is_none()
         && !inst.spec.targets.any_formula())
