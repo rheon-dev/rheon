@@ -1497,15 +1497,20 @@ impl RefreshTime {
                     states[0].close_into(m, row, 0, &mut points);
                 }
             } else {
-                for (pi, &(a, b)) in self.pairs.iter().enumerate() {
-                    let slot = if si == a {
-                        0
-                    } else if si == b {
-                        1
-                    } else {
-                        continue;
-                    };
-                    if states[pi].tick(slot, v, at) {
+                // The pairs holding series `si`, in the order of the pair list
+                // (a < b, by a then b): (a, si) for each a below it, then
+                // (si, b) for each b above it. Found by index, not by a pass
+                // over every pair: a row costs the series, not their pairs.
+                let start = |a: usize| a * m - a * (a + 1) / 2;
+                for a in 0..si {
+                    let pi = start(a) + (si - a - 1);
+                    if states[pi].tick(1, v, at) {
+                        states[pi].close_into(2, row, pi, &mut points);
+                    }
+                }
+                for b in (si + 1)..m {
+                    let pi = start(si) + (b - si - 1);
+                    if states[pi].tick(0, v, at) {
                         states[pi].close_into(2, row, pi, &mut points);
                     }
                 }
@@ -1595,20 +1600,19 @@ impl RefreshTime {
             out.push(df.column(b)?.take_slice(&idx)?.with_name(b.into()));
         }
         if !self.pairs.is_empty() {
-            // Each pair's name once, not formatted again at every point.
-            let names: Vec<String> = self
-                .pairs
-                .iter()
-                .map(|&(a, b)| format!("{}|{}", self.names[a], self.names[b]))
-                .collect();
-            out.push(Column::new(
-                "pair".into(),
-                points
-                    .pi
-                    .iter()
-                    .map(|&pi| names[pi].as_str())
-                    .collect::<Vec<_>>(),
-            ));
+            // Each point's pair name, formatted into one buffer: no string
+            // an allocation of its own to a point.
+            let mut names = StringChunkedBuilder::new("pair".into(), h);
+            let mut text = String::new();
+            for &pi in &points.pi {
+                let (a, b) = self.pairs[pi];
+                text.clear();
+                text.push_str(&self.names[a]);
+                text.push('|');
+                text.push_str(&self.names[b]);
+                names.append_value(&text);
+            }
+            out.push(names.finish().into_column());
         }
         // The completing tick's clock as the input has it: a nanosecond clock
         // read as a Float64 lost its last digits, and a Datetime came out as
@@ -1808,6 +1812,20 @@ mod tests {
         }
         first.align_chunks_par();
         first
+    }
+
+    /// The scan finds the pairs of a series by index; the index is the
+    /// pair's place in the list `new` builds, for every series count.
+    #[test]
+    fn a_pairs_index_is_its_place_in_the_list() {
+        for m in 2..12 {
+            let names: Vec<String> = (0..m).map(|i| format!("s{i}")).collect();
+            let rt = RefreshTime::new(names, true).unwrap();
+            let start = |a: usize| a * m - a * (a + 1) / 2;
+            for (pi, &(a, b)) in rt.pairs.iter().enumerate() {
+                assert_eq!(start(a) + (b - a - 1), pi, "m {m} pair ({a}, {b})");
+            }
+        }
     }
 
     #[test]
