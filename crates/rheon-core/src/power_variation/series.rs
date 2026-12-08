@@ -78,7 +78,7 @@ fn centered(s: Dd, a: Dd, b: Dd, c: Dd, m: f64) -> f64 {
 /// times what is left (a return near the bound leaving a window of
 /// ordinary ones), what is left is rounding of it, and it is summed again
 /// from the terms held.
-fn lost(x: f64, rest: f64) -> bool {
+pub(super) fn lost(x: f64, rest: f64) -> bool {
     x.abs() * f64::EPSILON > rest.abs()
 }
 
@@ -349,6 +349,11 @@ impl Series {
         self.sum(NW)
     }
 
+    /// The returns a window holds for this series; 0 without a window.
+    pub(super) fn held_len(&self) -> usize {
+        self.held.len()
+    }
+
     /// Every sum aged by the factor `f`, the squared weights by `f²`.
     pub(super) fn decay(&mut self, f: f64) {
         if f != 1.0 {
@@ -613,9 +618,11 @@ impl Series {
         sums && rings && held
     }
 
-    /// The series' outputs into `out`: each term, then `n`.
-    pub(super) fn read(&self, plan: &Plan, min_weight: f64, out: &mut Vec<f64>) {
-        if self.sum(NW) < min_weight {
+    /// The series' outputs into `out`: each term, then `n`, gated on
+    /// `gate_weight >= min_weight` (hard rule 8: the weight reported for the
+    /// target).
+    pub(super) fn read(&self, plan: &Plan, min_weight: f64, gate_weight: f64, out: &mut Vec<f64>) {
+        if gate_weight < min_weight {
             out.extend(std::iter::repeat_n(f64::NAN, plan.terms.len() + 1));
             return;
         }

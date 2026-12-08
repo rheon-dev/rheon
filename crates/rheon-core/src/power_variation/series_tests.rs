@@ -185,7 +185,7 @@ fn normalized_overflow_at_the_input_bound_is_withheld_rather_than_infinite() {
         s.learn(&plan, r, w, None);
     }
     let mut out = Vec::new();
-    s.read(&plan, 3.0, &mut out);
+    s.read(&plan, 3.0, s.weight(), &mut out);
     assert!(
         out.iter().all(|v| !v.is_infinite()),
         "no output may be infinite: {out:?}"

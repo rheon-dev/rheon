@@ -560,3 +560,52 @@ fn the_flag_holds_its_level_from_the_first_rows() {
     let per_row = flags as f64 / rows as f64;
     assert!(per_row < 3e-4, "per-row rate {per_row} over {rows} rows");
 }
+
+/// An in-step target in a window reports the shared weight to the bit even
+/// after a huge weight leaves (triggering compensated rebuild) or a missed
+/// row ages out of the window; a target missing a row still inside the window
+/// keeps its own weight.
+#[test]
+fn a_windowed_in_step_target_reports_the_shared_weight_exactly() {
+    let mut c = cfg(2);
+    c.window_rows = Some(4);
+    let mut m = Realized::new(c).unwrap();
+    let rows = [
+        ([None, Some(0.1)], 1e20),
+        ([Some(0.2), Some(0.2)], 0.1),
+        ([Some(0.3), None], 0.2),
+        ([Some(0.4), Some(0.4)], 0.3),
+        ([Some(0.5), Some(0.5)], 0.4),
+        ([Some(0.6), Some(0.6)], 0.5),
+        ([Some(0.7), Some(0.7)], 0.6),
+    ];
+    for (i, (y, w)) in rows.iter().enumerate() {
+        let step = m.step(&[], y, 1.0, *w);
+        if i == 5 {
+            assert!(
+                (step.n_eff - 1.0).abs() <= 1e-12,
+                "huge weight rebuilt cleanly: {}",
+                step.n_eff
+            );
+            assert_eq!(step.target_weight(0).to_bits(), step.n_eff.to_bits());
+            assert!(step.target_weight(1) < step.n_eff - 0.1);
+        }
+        if i == 6 {
+            assert_eq!(step.target_weight(0).to_bits(), step.n_eff.to_bits());
+        }
+    }
+    let mut tw = Vec::new();
+    assert!(m.target_n_eff_into(&mut tw));
+    assert_eq!(tw[0].to_bits(), m.n_eff().to_bits());
+    assert_eq!(tw[1].to_bits(), m.n_eff().to_bits());
+    let final_step = m.step(&[], &[Some(0.8), Some(0.8)], 1.0, 0.7);
+    assert!(final_step.target_n_eff.is_empty());
+    assert_eq!(
+        final_step.target_weight(0).to_bits(),
+        final_step.n_eff.to_bits()
+    );
+    assert_eq!(
+        final_step.target_weight(1).to_bits(),
+        final_step.n_eff.to_bits()
+    );
+}

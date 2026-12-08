@@ -873,3 +873,59 @@ fn a_session_edge_drops_the_returns_before_it_and_keeps_the_sums() {
         "the 2-step return of the session"
     );
 }
+
+/// An in-step target in a window reports the shared weight to the bit even
+/// after a huge weight leaves (triggering compensated rebuild) or a missed
+/// row ages out of the window; a target missing a row still inside the window
+/// keeps its own weight.
+#[test]
+fn a_windowed_in_step_target_reports_the_shared_weight_exactly() {
+    let terms = vec![mp(&[2.0], 1, false)];
+    let mut c = cfg(2, terms, f64::INFINITY);
+    c.window_rows = Some(4);
+    let mut m = PowerVariation::new(c).unwrap();
+    // Row 0 has a huge weight (1e20) and target 0 misses it; row 2 target 1
+    // misses. When row 0 leaves on row 4, both `Window` and `Series` drop
+    // 1e20 and target 0 is present on every row left in the window.
+    let rows = [
+        ([None, Some(0.1)], 1e20),
+        ([Some(0.2), Some(0.2)], 0.1),
+        ([Some(0.3), None], 0.2),
+        ([Some(0.4), Some(0.4)], 0.3),
+        ([Some(0.5), Some(0.5)], 0.4),
+        ([Some(0.6), Some(0.6)], 0.5),
+        ([Some(0.7), Some(0.7)], 0.6),
+    ];
+    for (i, (y, w)) in rows.iter().enumerate() {
+        let step = m.step(&[], y, 1.0, *w);
+        if i == 5 {
+            // Window holds rows 1..=4: target 0 present on all 4, target 1 missed row 2.
+            assert!(
+                (step.n_eff - 1.0).abs() <= 1e-12,
+                "huge weight rebuilt cleanly: {}",
+                step.n_eff
+            );
+            assert_eq!(step.target_weight(0).to_bits(), step.n_eff.to_bits());
+            assert!(step.target_weight(1) < step.n_eff - 0.1);
+        }
+        if i == 6 {
+            // Window holds rows 2..=5; after row 6 it holds 3..=6 (both in step).
+            assert_eq!(step.target_weight(0).to_bits(), step.n_eff.to_bits());
+        }
+    }
+    // Window now holds rows 3..=6: both targets are in step.
+    let mut tw = Vec::new();
+    assert!(m.target_n_eff_into(&mut tw));
+    assert_eq!(tw[0].to_bits(), m.n_eff().to_bits());
+    assert_eq!(tw[1].to_bits(), m.n_eff().to_bits());
+    let final_step = m.step(&[], &[Some(0.8), Some(0.8)], 1.0, 0.7);
+    assert!(final_step.target_n_eff.is_empty());
+    assert_eq!(
+        final_step.target_weight(0).to_bits(),
+        final_step.n_eff.to_bits()
+    );
+    assert_eq!(
+        final_step.target_weight(1).to_bits(),
+        final_step.n_eff.to_bits()
+    );
+}

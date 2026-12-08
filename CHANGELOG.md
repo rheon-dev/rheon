@@ -55,6 +55,26 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **Windowed `ddsketch`, `power_variation`, and `realized` report the shared
+  weight to the bit for targets present on every row in the window** (PLAN 599,
+  schema-72 part). In windowed `ddsketch` (`target_n[j] == ring.w.len()`) and
+  windowed `power_variation` / `realized` (`s.held_len() == w.rows.len()`), an
+  in-step target now reports the window's shared `w_sum` / `w.weight()` directly
+  in `target_n_eff_into` and `Step::target_n_eff` (and gates `min_weight` on it
+  in `power_variation` / `realized`), so `weight_sum_<target>` matches
+  `weight_sum` to the bit and `Step::share_weights()` avoids carrying a
+  duplicate vector even after a `sum_again` cancellation resum or an aged-out
+  missed row; `Window::drop_oldest` in `power_variation` and `realized` also
+  re-sums `(w_hi, w_lo)` on `lost` / `f64::MAX` eviction, matching `Series::take`.
+  Zero extra state bytes (`SCHEMA_VERSION = 72`), zero moves on
+  `scripts/compare_release.py --against 2.1.0`, and all `49/49` core and `28/28`
+  polars `state_fixtures` pass unchanged. Speed on x86-64 (`AMD EPYC 9B14`,
+  release, 5x ABBA with identical-binary control, default and 64-byte-aligned
+  layouts, load `1.75 -> 1.63`): windowed `ddsketch` `1.036x / 1.024x`,
+  windowed `power_variation` `1.036x / 1.037x`, windowed `realized`
+  `1.011x / 1.014x` (`SAME_BITS`, `0` extra bytes). Arm64 timing owed at merge.
+  (`holt`, unwindowed `power_variation`/`realized`, and `ew_class` require
+  persisted `in_step` flags under `SCHEMA_VERSION` `72 -> 73`.)
 - **`dist_fit` start handles half-tied lattice / zero-inflated data without stalling at `MAD == 0` or going quadratic**
   (PLAN 610, part 1). In `dist_fit::start::Start::fit`, when at least half of
   buffered weight sits at one value (`MAD == 0`) and Kish sample size exceeds
