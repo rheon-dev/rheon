@@ -304,6 +304,17 @@ oracle numbers, measured cost, fixtures and schema steps, what is left, and ques
   - `q_zi_k3_n500`: `7,732.1 -> 1,152.4 us` (`0.149x`, ctl `0.995x`) / `7,640.6 -> 1,163.1 us` (`0.152x`, ctl `1.000x`), **`6.7x` faster** (`fails 20 -> 0`)
 - **Arm64 timing owed by coordinator at merge:** Release ABBA (default + 64B-aligned) on `Robust::step` (`quantile`, `refit_rows = 500`) for `q_ord_k3_n500`, `q_ord_k15_n500`, `q_tail_k15_hl50`, and `q_zi_k3_n500`.
 
+### Task `605` — `isotonic` on continuous `x`
+
+- **Status:** `done`.
+- **Changes & §5 overlap note:**
+  - `python/rheon/_spec_isotonic.py`: added a prominent opening paragraph before `.. rubric:: Parameters` explaining that without a window `isotonic` stores every distinct feature value (40 bytes per target, even with `half_life`), stops once a group would exceed `max_state_bytes` (default 256 KB, ~6,500 distinct values for one target), needs upstream rounding (e.g. `pl.col("score").round(3)`) or `window_rows`/`window_size` on continuous `x`, and keeps prior state so a refused bank can be saved and resumed under a larger `max_state_bytes` cap.
+  - `docs/MODELS.md`: added the same continuous-feature guidance in the opening section of `### isotonic`.
+  - `tests/test_isotonic.py` (`TestTheCap`): added `test_continuous_feature_refusal_is_resumable_under_a_larger_cap` (verifying atomic refusal on continuous `x` past `max_state_bytes` followed by `save_bytes` -> `load_bytes` with a larger cap matches an uninterrupted run to the bit) and `test_isotonic_docstring_warns_about_continuous_x_at_top`.
+  - `docs/PLAN.md`.
+  - **§5 overlap:** None.
+- **What moves, cost & Rule 5:** **Zero code or output moves** (`SCHEMA_VERSION = 72`, `0` extra state bytes, no per-row path/layout/default changed so no ABBA timing needed). Built-in adaptive/fixed binning for continuous `x` remains a future feature if the user wants it (no unrequested API added).
+
 ## 7. The tasks delegated to you
 
 Work them in this order (it puts the self-contained ones first). Each entry is in `docs/PLAN.md` on this base except

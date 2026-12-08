@@ -2853,6 +2853,9 @@ or a ranking into an expected value, or wherever a target should only move
 one way with a feature and nothing else is assumed of the shape. The fit is
 scikit-learn's `IsotonicRegression` on the same rows and weights: over every
 row, over a window of rows or of the clock, or on rows weighed by a decay.
+On a continuous feature, pass a window (`window_rows` or `window_size`) or
+round the column upstream (for example `pl.col("score").round(3)`) so distinct
+values stay under `max_state_bytes`.
 
 Its parameters, their defaults and what each refuses are in its
 [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.isotonic),

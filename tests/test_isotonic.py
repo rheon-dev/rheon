@@ -513,6 +513,38 @@ class TestTheCap:
         tail = out.tail(10_000).with_columns(x=pl.Series(x[-10_000:]))
         assert (tail["pred_y"] - tail["x"]).abs().mean() < 0.05
 
+    def test_continuous_feature_refusal_is_resumable_under_a_larger_cap(self) -> None:
+        """A continuous feature refused by ``max_state_bytes`` leaves the bank
+        at its prior chunk; saving and loading under a larger cap resumes to
+        the exact same predictions as an uninterrupted run."""
+        rng = np.random.default_rng(7)
+        x = rng.uniform(0.0, 1.0, 2_000)
+        y = (rng.uniform(0.0, 1.0, 2_000) < x).astype(float)
+        df = pl.DataFrame({"x": x, "y": y})
+        tight = rp.spec.isotonic(
+            "i", targets=["y"], features=["x"], out_of_bounds="clip", max_state_bytes=65_536
+        )
+        roomy = rp.spec.isotonic(
+            "i", targets=["y"], features=["x"], out_of_bounds="clip", max_state_bytes=131_072
+        )
+        bank = rp.ModelBank([tight])
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", rp.ReadinessWarning)
+            head = bank.fit_predict(df.slice(0, 1_000))
+            with pytest.raises(Exception, match="max_state_bytes"):
+                bank.fit_predict(df.slice(1_000))
+            resumed = rp.ModelBank.load_bytes(bank.save_bytes(), specs=[roomy])
+            tail = resumed.fit_predict(df.slice(1_000))
+            whole = rp.ModelBank([roomy]).fit_predict(df)
+        assert pl.concat([head, tail]).equals(whole, null_equal=True)
+
+    def test_isotonic_docstring_warns_about_continuous_x_at_top(self) -> None:
+        """``rp.spec.isotonic``'s opening docstring tells readers before the
+        parameter list that a continuous feature needs a window or rounding."""
+        doc = rp.spec.isotonic.__doc__ or ""
+        top = doc.split(".. rubric:: Parameters")[0].lower()
+        assert "continuous" in top and "window" in top and "round" in top
+
 
 # --- fifty-seed oracle grid (oracles.toml: isotonic.isotonic) ----------------
 
