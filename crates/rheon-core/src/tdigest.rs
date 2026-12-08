@@ -294,6 +294,22 @@ impl TDigest {
     fn merged(&self, fresh: &mut [(f64, f64)]) -> Vec<(f64, f64)> {
         fresh.sort_by(|a, b| a.0.total_cmp(&b.0));
         let mut all = Vec::with_capacity(self.centroids.len() + fresh.len());
+        let mut out = Vec::with_capacity(self.compression as usize + 1);
+        self.merge_sorted_into(fresh, &mut all, &mut out);
+        out
+    }
+
+    /// The merge pass over the centroids and `fresh`, already ascending by
+    /// value, into `out` (cleared first), `all` being its work space: the
+    /// arithmetic of [`Self::merged`], on vectors the caller keeps.
+    fn merge_sorted_into(
+        &self,
+        fresh: &[(f64, f64)],
+        all: &mut Vec<(f64, f64)>,
+        out: &mut Vec<(f64, f64)>,
+    ) {
+        all.clear();
+        out.clear();
         let (mut i, mut j) = (0, 0);
         while i < self.centroids.len() && j < fresh.len() {
             if self.centroids[i].0.total_cmp(&fresh[j].0).is_le() {
@@ -307,10 +323,9 @@ impl TDigest {
         all.extend_from_slice(&self.centroids[i..]);
         all.extend_from_slice(&fresh[j..]);
         let Some((&(mut c, mut w), rest)) = all.split_first() else {
-            return Vec::new();
+            return;
         };
         let total: f64 = all.iter().map(|x| x.1).sum();
-        let mut out = Vec::with_capacity(self.compression as usize + 1);
         let mut before = 0.0;
         let mut q_lim = self.limit(0.0);
         for &(ci, wi) in rest {
@@ -325,7 +340,30 @@ impl TDigest {
             }
         }
         out.push((c, w));
-        out
+    }
+
+    /// Run `f` on what a read walks ([`Self::read_points`]) without
+    /// copying it where it is already held: the buffer while there are no
+    /// centroids, the centroids while the buffer is empty, else the merge
+    /// of the sorted buffer into scratch vectors this thread keeps.
+    fn with_read_points<R>(&self, f: impl FnOnce(&[(f64, f64)]) -> R) -> R {
+        if self.centroids.is_empty() {
+            return f(&self.buffer);
+        }
+        if self.buffer.is_empty() {
+            return f(&self.centroids);
+        }
+        thread_local! {
+            static SCRATCH: std::cell::RefCell<(Vec<(f64, f64)>, Vec<(f64, f64)>)> =
+                const { std::cell::RefCell::new((Vec::new(), Vec::new())) };
+        }
+        SCRATCH.with(|s| {
+            let (all, out) = &mut *s.borrow_mut();
+            // The buffer is kept sorted ([`Self::update`], [`Self::has_shape`]),
+            // so the sort of the merge pass would leave it as it is.
+            self.merge_sorted_into(&self.buffer, all, out);
+            f(out)
+        })
     }
 
     /// The centroids with the buffer merged in, the state untouched.
@@ -375,14 +413,25 @@ impl TDigest {
     /// module's expected shortfall), the boundary centroid's share held to
     /// its tail's side of the quantile.
     pub fn quantiles_and_tails(&self, levels: &[f64]) -> Vec<Option<(f64, f64)>> {
-        let held = self.read_points();
-        levels
-            .iter()
-            .map(|&p| {
-                let q = Self::read(&held, self.lo, self.hi, p)?;
-                Some((q, Self::tail_mean(&held, p, q)?))
-            })
-            .collect()
+        let mut out = Vec::with_capacity(levels.len());
+        self.each_quantile_and_tail(levels, |_, r| out.push(r));
+        out
+    }
+
+    /// [`Self::quantiles_and_tails`], each read handed to `f` with its
+    /// level's index, in order, nothing allocated for the read.
+    pub fn each_quantile_and_tail(
+        &self,
+        levels: &[f64],
+        mut f: impl FnMut(usize, Option<(f64, f64)>),
+    ) {
+        self.with_read_points(|held| {
+            for (i, &p) in levels.iter().enumerate() {
+                let r = Self::read(held, self.lo, self.hi, p)
+                    .and_then(|q| Some((q, Self::tail_mean(held, p, q)?)));
+                f(i, r);
+            }
+        });
     }
 
     /// The smallest distance of a level from 0 or 1 that this compression
