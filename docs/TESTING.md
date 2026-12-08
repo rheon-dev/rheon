@@ -1519,9 +1519,16 @@ fails the comparison, since a path no longer reached is no longer compared:
 | a reset after a step back | the summary's `resets` |
 | zero-weight first rows, and null first rows | the specs whose `weight_sum` is exactly 0 on each group's next row and ends finite and positive |
 | a state saved mid-stream, loaded and continued | the loaded banks that report the rows fed before the save |
+| `garch` predicts a variance | the `garch` rows whose variance forecast is finite |
+| `dcc` predicts a correlation | the `dcc` rows whose correlation forecast is finite |
 
 `tests/test_release_compare.py` runs each counter on a stream that does
-not take its path, where it counts 0.
+not take its path, where it counts 0. The comparison covers each model's
+`fit_predict` output fields and `closed_groups()`, and does not run the
+helper modules (`rheon.gram`, `rheon.corr`, `rp.eval`, `rp.ops`,
+`rp.stream`, `rp.sim`), non-`fit_predict` bank methods, `threads=`, or
+`rheon-cli` and `rheon-bank`; moves in helpers are declared under
+`Helpers move:` in the CHANGELOG.
 
 **A move is declared in the CHANGELOG entry that makes it.** The entry ends
 with `Moves:` and the fields, each backticked as `model.field`, the model

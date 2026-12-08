@@ -70,15 +70,22 @@ class TestSpecialFunctionsAreScipys:
     that covers its gap on each platform (scipy's values differ by platform,
     so a bound set at one platform's maximum does not hold on another).
 
-    Where a bound is wide the gap is scipy's: ``gammaincc`` near ``a = 1/2,
-    x ≈ 1`` (to 380 half-ulps), ``betaln`` with one large argument (cephes
-    forms it from two ``ln Γ`` of size 600; 256 ε), and ``ndtr``'s far
-    lower tail (``exp(-x²)`` with ``x²`` rounded). Each was checked once
-    against a 50-digit evaluation of the defining series, where the core's
-    value was within 4 half-ulps; ``test_the_definitions_at_fifty_digits``
-    holds the core to that standard at a few points. ``ln Γ`` and ``ψ`` are
-    ``garch``'s, kept to the bit, whose recurrence sums twenty logarithms
-    below an argument of 20 (an absolute error of up to 100 ε there)."""
+    Where a bound is wide the gap is largely scipy's: ``gammaincc`` near
+    ``a = 1/2, x ≈ 1`` (up to ~170 ulps below ``x = 1.5``, where the core's
+    small-``a`` series stays within a few ulps and reaches 14.5 ulps near the
+    ``x = 1.5`` switch), ``betaln`` with one large argument (cephes forms it
+    from two ``ln Γ`` of size 600; 256 ε), and ``ndtr``'s far lower tail
+    (``exp(-x²)`` with ``x²`` rounded). Past ``x = a + 1``, the core's
+    ``gamma_q`` switches to the continued fraction whose prefix reads
+    ``ln Γ(a)`` through the 20-step shift recurrence below 20, carrying its
+    rounding into ``gamma_q`` (13.4 ulps at ``a = 0.5, x = 1.8498`` and up to
+    48.1 ulps at ``a = 0.5, x = 1.74`` against 50-digit mpmath; nearby
+    ``a ≈ 0.5`` reaches 43–71 ulps). ``test_the_definitions_at_fifty_digits``
+    holds the core directly against 50-digit series and mpmath references at
+    those points (17.6 ulps at ``I_x(0.3, 150)``'s complement). ``ln Γ`` and
+    ``ψ`` are ``garch``'s, kept to the bit, whose recurrence sums twenty
+    logarithms below an argument of 20 (an absolute error of up to 100 ε
+    there)."""
 
     NU_T = np.linspace(2.05, 300.0, 400)
     NU_G = np.geomspace(1.01, 500.0, 300)
@@ -319,6 +326,22 @@ class TestSpecialFunctionsAreScipys:
             got = self._call("ln_beta", a, b, 0)[3][0]
             assert abs(Decimal(got) - want) <= Decimal(4 * np.finfo(float).eps) * max(1, abs(want))
         assert worst <= 20.0  # measured 17.6, at I_x(0.3, 150)'s complement
+
+        # Past the x = a + 1 switch to the continued fraction, gamma_q reads
+        # ln_gamma(a)'s recurrence below 20: pin (0.5, 1.8498) and the local
+        # peak (0.5, 1.74) directly against 50-digit mpmath.
+        import mpmath as mp
+
+        with mp.workdps(50):
+            for x_pt, bound_p, bound_q in [(1.8498, 4.0, 16.0), (1.74, 4.0, 52.0)]:
+                mp_p = mp.gammainc(0.5, 0, x_pt, regularized=True)
+                mp_q = mp.gammainc(0.5, x_pt, mp.inf, regularized=True)
+                gp = self._call("gamma_p", 0.5, 0, x_pt)[3][0]
+                gq = self._call("gamma_q", 0.5, 0, x_pt)[3][0]
+                ulp_p = float(abs(mp.mpf(gp) - mp_p) / mp.mpf(float(np.spacing(abs(float(mp_p))))))
+                ulp_q = float(abs(mp.mpf(gq) - mp_q) / mp.mpf(float(np.spacing(abs(float(mp_q))))))
+                assert ulp_p <= bound_p, (x_pt, ulp_p)
+                assert ulp_q <= bound_q, (x_pt, ulp_q)
 
     def test_the_scaled_bessel_functions_are_mpmaths(self) -> None:
         """``K₀(x) eˣ`` and ``K₁(x) eˣ``, the normal inverse Gaussian's density
