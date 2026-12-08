@@ -106,8 +106,11 @@ mod tests {
         static BUF: RefCell<Vec<f64>> = const { RefCell::new(Vec::new()) };
     }
 
+    #[derive(Default)]
+    struct Kept(Vec<f64>);
+
     thread_local! {
-        static LENT: Cell<Option<Box<Vec<f64>>>> = const { Cell::new(None) };
+        static LENT: Cell<Option<Box<Kept>>> = const { Cell::new(None) };
     }
 
     /// A lent buffer is kept between calls, and a call inside a call works
@@ -115,15 +118,15 @@ mod tests {
     #[test]
     fn a_lent_buffer_is_kept_and_a_nested_call_gets_its_own() {
         lend(&LENT, |outer| {
-            outer.push(1.0);
+            outer.0.push(1.0);
             lend(&LENT, |inner| {
-                assert!(inner.is_empty());
-                inner.push(2.0);
+                assert!(inner.0.is_empty());
+                inner.0.push(2.0);
             });
-            assert_eq!(outer, &[1.0]);
+            assert_eq!(outer.0, [1.0]);
         });
         // The outer call set its buffer back last: that is the one kept.
-        lend(&LENT, |b| assert_eq!(b, &[1.0]));
+        lend(&LENT, |b| assert_eq!(b.0, [1.0]));
     }
 
     /// A parallel section under a borrow is refused, on this one thread and
