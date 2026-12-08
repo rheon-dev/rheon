@@ -1471,6 +1471,7 @@ lf = pl.scan_parquet("delayed.parquet")
 
 def run(label, rate):
     """Fit a delayed ridge with conformal intervals; print check() findings, coverage and width."""
+    # Configure the delayed spec and fit in streaming batches.
     spec = rp.spec.ewridge(
         "ridge",
         targets=["y"],
@@ -1484,6 +1485,8 @@ def run(label, rate):
     )
     bank = rp.ModelBank([spec])
     out = pl.concat(bank.fit_predict_batches(lf, chunk_size=4_000)).unnest("ridge").tail(8_000)
+
+    # Report check() findings and empirical interval width.
     shown = bank.check().select(
         "severity", "code", "spec", "column", pl.col("value").round_sig_figs(3)
     )
@@ -1494,6 +1497,7 @@ def run(label, rate):
     print(f"{label:12} covered {cov:.1%}, mean half-width {half_width:.2f}")
 
 
+# Compare the fixed default rate against the delay-aware rate.
 run("default 0.05", 0.05)
 run("auto", "auto")
 ```
