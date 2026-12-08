@@ -1263,6 +1263,40 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Performance
 
+- **`isotonic` repairs its fit where a row changes it**, instead of
+  refitting every distinct feature value: pool-adjacent-violators merges
+  only blocks whose own points are out of order, so a row learned (or
+  leaving a window) at one feature value leaves every other block a block
+  of the new fit, and only the block holding that value is run again, its
+  pieces merged with their neighbours while out of order. On arm64
+  (`perf586`, one target, a score with a trend and noise; ABBA medians in
+  both layouts, the identical-binary control within 2%): 10.9 µs a row at
+  6,000 distinct values becomes 2.2 µs (B/A 0.20), 1.85 µs at 1,000 becomes
+  0.45 µs (0.24), 0.29 µs at 100 becomes 0.11 µs (0.36), and the 200-row
+  windowed budget case 0.94 µs becomes 0.61 µs (0.65; 17,716 to 9,232
+  instructions). A row past the state's cap, which reads the frozen fit and
+  learns nothing, costs 7 ns more (36 to 43 ns): the read finds the row's
+  block by a second binary search. A row now costs
+  the points of the blocks it touches (about 50 at 6,000 values here), not
+  every value; a flat stretch of the target is one long block, and a new
+  value still moves the values held above it. A block's value is its
+  points' Neumaier-compensated sums, formed again from the points whenever
+  the block is, and two blocks whose rounded means come within 16 units of
+  rounding are ordered on their exact sums, so every merge is the exact
+  fit's and a saved state goes on to the bit. The saved state's layout is
+  unchanged: a state saved by an earlier build loads to the same bytes and
+  goes on under the new arithmetic, within 1e-15 of `1 + |pred|` of the
+  earlier build's own continuation (4.1e-16 at most on the frozen fixtures); the fit's held copies (24 bytes a distinct value) give way to
+  its blocks (24 bytes a block). Against the exact fit of the same rows in
+  rationals, over 46,540 predictions of twenty forms, the new form's worst
+  error is at or below the old form's in every form (2.1e-15 at worst for
+  both, on targets of order 1) and its mean error too (5.7e-17 against
+  9.8e-17 on a continuous score without a window). Against scikit-learn,
+  whose scipy forms each merged block's sum again as its mean times its
+  weight, predictions part by up to about 1e-15 where blocks merge, where
+  they matched it to the bit without a decay or a repeated value. Moves:
+  `isotonic.pred_*`, `isotonic.resid_*`.
+
 - **A formula target held behind an embargo costs about 1% more per row**:
   `Bank::fit_predict` with a target that is a mean over the next ~1,000
   rows and an embargo of the same span counts 12.54 million instructions

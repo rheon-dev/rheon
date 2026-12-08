@@ -140,26 +140,26 @@ def isotonic(
         f_t  ← min(max(f_t, y_min), y_max)
         pred = f_t at the row's x, linear between the two nearest x fitted
 
-    The fit is computed as scikit-learn computes it. Rows at the same
-    feature value are pooled first: their weights summed, their value the
-    weighted mean. Then pool-adjacent-violators runs over the distinct
-    values in order, merging each run of neighbors that breaks the order
-    into one block at its weighted mean (scipy's implementation, line for
-    line). At a feature between two fitted values the prediction is the
-    line between them, and at a fitted value that value (``numpy.interp``).
-    With one distinct feature value the fit is that value everywhere. Each
-    learned row refits the targets it carried in full: a row costs time in
-    proportion to the distinct feature values held.
+    The fit is scikit-learn's, within the rounding of its sums. Rows at
+    the same feature value are pooled first: their weights summed, their
+    value the weighted mean. Then pool-adjacent-violators runs over the
+    distinct values in order, merging each run of neighbors that breaks the
+    order into one block at its weighted mean. At a feature between two
+    fitted values the prediction is the line between them, and at a fitted
+    value that value (``numpy.interp``). With one distinct feature value
+    the fit is that value everywhere.
 
-    **Exact against the library.** With no decay and no repeated feature
-    value, each prediction is scikit-learn's on the rows before it to the
-    bit, on a platform whose scipy and numpy compute the same unfused
-    products and sums (scipy's and numpy's arm64 wheels fuse a multiply and
-    an add into one rounding, a last-bit difference). Under a window the
-    rows at one feature value are pooled in scikit-learn's order too. A
-    repeated value without a window is pooled as its rows arrive, and a
-    decayed weight is one ``exp2`` of the clock, so either agrees within a
-    few units in the last place.
+    **A row repairs the fit, it does not refit it.** A merge of
+    pool-adjacent-violators reads only the merged points, so a row learned
+    at one feature value leaves every block but the one holding that value
+    as it was: that block's points are pooled again, and the pieces merged
+    with their neighbors while they break the order. A row costs time in
+    proportion to the points of the blocks it touches, plus a search and
+    the move of the held values past its own. A block's value is the sum of
+    its points' weighted values over the sum of their weights, where scipy
+    sums each merge's mean times its weight, so the two agree within a few
+    units in the last place wherever blocks merge, and to the bit where no
+    point has been merged.
 
     **The state** is, a target, each distinct feature value with its weight
     and sum, or under a window each row in it; a decay keeps each weight

@@ -50,7 +50,7 @@ to start with for which question.
 | [`glm`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.glm) · [entry](#glm--generalized-linear-models-poisson-gamma-binomial-tweedie) | step | Poisson, Gamma, binomial and Tweedie regression, a Newton step a row on the likelihood, for counts, positive amounts, proportions and amounts with an exact zero |
 | [`holt`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.holt) · [entry](#holt--holts-linear-trend) | step | Holt's linear trend, the baseline that uses no features |
 | [`ar`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ar) · [entry](#ar--an-autoregression-on-the-targets-own-past) | solve | an autoregression for each target, AR(p), by least squares on lags the model keeps itself, with the features as further inputs, and `AutoReg`'s fit with no decay |
-| [`isotonic`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.isotonic) · [entry](#isotonic--a-monotone-function-of-one-feature) | solve | isotonic regression of each target on one feature, the best non-decreasing (or non-increasing) function, refit by pool-adjacent-violators on every row: the monotone calibrator, scikit-learn's `IsotonicRegression` on the same rows (which pools values within `1e-15`, this model equal values only) |
+| [`isotonic`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.isotonic) · [entry](#isotonic--a-monotone-function-of-one-feature) | solve | isotonic regression of each target on one feature, the best non-decreasing (or non-increasing) function, kept by pool-adjacent-violators, repaired around each row's feature value: the monotone calibrator, scikit-learn's `IsotonicRegression` on the same rows (which pools values within `1e-15`, this model equal values only) |
 | [`krls`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.krls) · [entry](#krls--online-kernel-regression) | solve | online kernel ridge regression, RBF, Laplacian, polynomial or linear, with ALD sparsification or an exact sliding window matching scikit-learn's `KernelRidge` |
 | [`vector_ar`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.vector_ar) · [entry](#vector_ar--a-vector-autoregression-with-granger-tests) | solve | a vector autoregression of the targets together, VAR(p), with Granger causality tests on every row and impulse responses read from the bank; statsmodels' `VAR` with no decay |
 | [`hoeffding_tree_regressor`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.hoeffding_tree_regressor) · [entry](#hoeffding_tree_regressor--incremental-regression-tree) | step | an incremental regression tree, one per target, splitting by variance reduction on bounded quantization observers under a Hoeffding bound and a per-group byte cap |
@@ -2921,20 +2921,32 @@ value the weighted mean. Pool-adjacent-violators then walks the distinct
 values in order. It merges each run of neighbors that breaks the order into
 one block at its weighted mean, and goes back over earlier blocks as a merge
 lowers them; the result is the unique solution of the problem above. The
-model runs scipy's implementation of it line for line, then reads the fit as
-`numpy.interp` does. Beyond the range of the rows learned the prediction is
-null (`out_of_bounds="nan"`, scikit-learn's default, withheld as
-`not_identified`) or the nearer end's value (`"clip"`); one distinct feature
-value is its value everywhere.
+fit is read as `numpy.interp` reads it. Beyond the range of the rows learned
+the prediction is null (`out_of_bounds="nan"`, scikit-learn's default,
+withheld as `not_identified`) or the nearer end's value (`"clip"`); one
+distinct feature value is its value everywhere.
 
-**Every learned row refits in full.** A block of the old fit that does not
-hold the new row never splits, so a local refit would do, but its block
-means would be summed in another order than scipy's. The whole refit costs
-time in proportion to the distinct feature values held, `m`: about 2 ns a
-value on arm64 (macOS, release build, one target), so 0.3 µs a row at 100
-values, 2.0 µs at 1,000 and 16 µs at 8,000. Under a window it is about
-3.4 ns a row the window holds, since its rows at one value are pooled at
-each refit.
+**A row repairs the fit; it does not refit it.** A merge reads only the
+merged points, so a row learned at one feature value leaves every block of
+the fit that does not hold that value a block of the new fit. The model
+runs pool-adjacent-violators again over the points of the block the row
+lands in, and merges the pieces with the blocks beside them while they
+break the order; a row leaving a window does the same where it was. A row
+costs time in proportion to the points of the blocks it touches, not to
+every distinct value held, `m`. On a score with a trend and noise, whose
+blocks hold about 50 points at `m = 6,000`, a row takes about 0.11 µs at
+100 values, 0.45 µs at 1,000 and 2.2 µs at 6,000 (arm64, macOS, release
+build, one target). A refit in full took 0.29, 1.85 and 10.9 µs. A flat stretch
+of the target is one long block, and a row landing in it costs that
+block's points; adding a new value also moves the values held above it.
+
+A block's value is its points' weighted sum over their weight. Each sum
+is taken left to right with a compensated (Neumaier) sum, formed again
+from the points whenever the block is. Two blocks whose rounded means come
+within a few units in the last place of each other are ordered on their
+exact sums. So every merge is the exact fit's, a fit formed in full
+from a saved state is the fit the rows were repaired to, to the bit, and
+each value is within about a rounding of the exact block mean.
 
 **The state** is, a target, each distinct feature value once with its weight
 and its weighted sum, or under a window each row in it, sorted by feature
@@ -2942,7 +2954,7 @@ and target value. Neither is bounded by the settings, so it is checked
 against `max_state_bytes` as the rows go in, and a run that would pass it
 stops naming the group. A continuous score never repeats, so round it in
 the query: `pl.col("score").round(3)` keeps at most 1,001 values between 0
-and 1, and the fit is then exactly scikit-learn's on the rounded score. A
+and 1, and the fit is then scikit-learn's on the rounded score. A
 decay does not bound it either, since an old row's weight shrinks but stays
 in the fit; a window does.
 
@@ -2951,17 +2963,17 @@ in the fit; a window does.
 scaled alike: no weight is touched on a row, and the origin moves every 128
 half-lives.
 
-**Against scikit-learn.** With no decay and no repeated feature value
-without a window, or under any window, each prediction is a longhand
-transcription of what scikit-learn runs, to the bit. In turn, scikit-learn's
-own prediction is that transcription to the bit on every fit too, unfused, or
-with each multiply and add fused into one rounding as the arm64 wheels of
-scipy and numpy compute them. So the only gap is that rounding: 8.3e-16
-at worst on targets of order 1, over ten seeds of six forms (both
-directions, both bounds, a row window and a clock window under either
-edge). A feature value repeated without a window is pooled as its rows
-arrive, and a decayed weight is one `exp2` of the clock, where scikit-learn
-is handed the decay factor: 2.1e-15 at worst on the same targets.
+**Against scikit-learn.** scikit-learn runs scipy's pool-adjacent-violators,
+which forms a merged block's sum again as its mean times its weight at each
+merge, so the two agree within a few units in the last place wherever blocks
+merge, and to the bit where none has. Against the exact fit of the same rows
+in rational arithmetic, the model is the closer of the two. Over 46,540
+predictions of twenty forms (ties, a decay, row and clock windows, rows of
+weight 0, a gap in the clock, 0/1 targets), both are 2.1e-15 at worst on
+targets of order 1. The model's mean error is at or below scikit-learn's
+arithmetic in every form: 5.7e-17 against 9.8e-17 on a continuous score
+without a window. A decayed weight is one `exp2` of the clock, where
+scikit-learn is handed the decay factor.
 
 ### `krls` — online kernel regression
 

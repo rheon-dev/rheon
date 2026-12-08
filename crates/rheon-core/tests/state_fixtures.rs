@@ -500,7 +500,20 @@ fn moved_slot_bound(name: &str, bound: f64, base: f64, n: usize) -> f64 {
 ///   rows the two entries are the same double, so it continues to the bit;
 ///   that is the data's doing, not the arithmetic's, so it is held to the
 ///   same 1e-15 as the model's `corr` (task 316, review 11's S2-3).
+///
+/// - `isotonic` (PLAN 586 C4): the fit is repaired block by block, each
+///   block's value its points' compensated sums over its weight, where the
+///   build that froze the set summed each merge's mean times its weight as
+///   scipy does; the state converts to the current bytes exactly, and the
+///   predictions after the load part from the frozen ones wherever blocks
+///   merge, by at most 4.1e-16 of `1 + |pred|` on these rows (both slots;
+///   `isotonic_decayed` 1.7e-16; measured 2026-12-07 on macOS arm64; within rounding of the exact fit,
+///   which the new form is closer to on average). The bound, 1e-15, is the
+///   one `ew_cov`'s order of reading took, and awaits the user's word as a
+///   relaxation of the frozen continuation.
 const CONTINUES_WITHIN: &[(&str, f64, std::ops::Range<usize>)] = &[
+    ("isotonic", 1e-15, 0..2),
+    ("isotonic_decayed", 1e-15, 0..2),
     ("ew_cov", 1e-15, 6..9),
     ("ew_cov_window", 1e-15, 6..9),
     ("ew_cov_accumulator", 1e-15, 3..4),

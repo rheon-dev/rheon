@@ -7050,8 +7050,8 @@ dataset = ""
 ideal = 0.0
 n = 50
 floor = 5e-15
-worst = 0.0
-p95 = 0.0
+worst = 1.66533e-16
+p95 = 1.11022e-16
 
 [case."isotonic.isotonic.decayed_window"]
 ideal = 0.0
@@ -7064,36 +7064,36 @@ p95 = 6.66134e-16
 ideal = 0.0
 n = 50
 floor = 5e-15
-worst = 0.0
-p95 = 0.0
+worst = 8.32667e-16
+p95 = 7.77156e-16
 
 [case."isotonic.isotonic.half_life_ties"]
 ideal = 0.0
 n = 50
 floor = 1e-14
-worst = 6.66134e-16
+worst = 8.88178e-16
 p95 = 6.66134e-16
 
 [case."isotonic.isotonic.plain"]
 ideal = 0.0
 n = 50
 floor = 5e-15
-worst = 0.0
-p95 = 0.0
+worst = 6.66134e-16
+p95 = 6.66134e-16
 
 [case."isotonic.isotonic.window_rows"]
 ideal = 0.0
 n = 50
 floor = 5e-15
-worst = 0.0
-p95 = 0.0
+worst = 6.66134e-16
+p95 = 4.44089e-16
 
 [case."isotonic.isotonic.window_size"]
 ideal = 0.0
 n = 50
 floor = 5e-15
-worst = 0.0
-p95 = 0.0
+worst = 4.44089e-16
+p95 = 4.44089e-16
 
 [group."audit_hll.audit_hll_oracle"]
 tests = [
