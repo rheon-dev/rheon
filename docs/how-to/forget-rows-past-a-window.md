@@ -72,12 +72,7 @@ before the change should count for nothing.** Two cases call for one:
    A model's window always holds the row it ends
    at, because the model reads its fit after it has learned that row. So
    `"left"` and `"none"` are refused, and so is `"both"` without a
-   `window_size`. After a halt longer than the window, the row read next
-   is past the window of every row learned, so the window holds nothing.
-   That row's prediction is withheld with `weight_sum` 0, named
-   `not_identified` (or `below_min_weight` under a `min_weight`). The next
-   row reads the rows learned since. A halt that `gap_cap` caps below
-   `window_size` counts as `gap_cap` long and empties nothing.
+   `window_size`.
 3. **For equal weights over the window, give
    `half_life=float("inf")` with the `window_size`.** Inside the window
    the weights still halve every `half_life`, so with a finite one the
