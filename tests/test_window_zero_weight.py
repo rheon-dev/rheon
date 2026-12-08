@@ -16,6 +16,8 @@ import pytest
 
 import rheon.polars as rp
 
+TIER = "essential"
+
 
 def _assert_bit_equal(actual: pl.Series, expected: pl.Series, label: str = "") -> None:
     assert actual.len() == expected.len(), f"{label}: len {actual.len()} != {expected.len()}"
