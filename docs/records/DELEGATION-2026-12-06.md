@@ -330,6 +330,40 @@ oracle numbers, measured cost, fixtures and schema steps, what is left, and ques
   - **§5 overlap:** Kept `stream.rs` and `bank.rs` changes minimal (new logic isolated in `stream/drain.rs` and `bank/drain.rs`, staying under `MAX_SOURCE_BYTES`).
 - **What moves, cost & Rule 5:** **Zero output moves** (`scripts/compare_release.py --against 2.1.0`: PASS, `0` new moves), **zero per-row hot-path change** (only an off-path method, so no ABBA timing needed), **`0` extra state bytes**, `SCHEMA_VERSION = 72` unchanged.
 
+### Task `610` — `dist_fit` on lattice data, and positive families
+
+- **Status:** `part` (left unticked in `docs/PLAN.md`: `Start::fit` lattice/half-tied robustness & `O(1)` amortized backoff are complete under `SCHEMA_VERSION = 72`; the two new user-facing features — interval-censored lattice likelihood and positive families — require public API design choices per §4 and a `SCHEMA_VERSION` `72 -> 73` `macos-aarch64` fixture freeze blocked on Linux by `rheon-polars/tests/state_fixtures.rs:4965`).
+- **Pre-fix diagnosis across 6 existing families on 11 lattice / zero-inflated datasets (verified against `scipy.stats.{t,gennorm,johnsonsu,norminvgauss}.fit`):**
+  1. **`MAD == 0` permanent stall (`start.rs:349`):** Whenever `>= 50%` of buffered weight sat at one value (e.g., 60% zero-inflated returns, `N(0, 1.3)` rounded to tick `2.0`, trinary/binary), `self.median(Some(loc)) == 0.0` made `lik.guess(loc, 0.0)` return `None` before `self.wait` was set — blocking even families whose continuous MLE is finite (`skewt` for point mass `p < 2/3`, `ged`) AND running two `O(N log N)` median sorts on every row (`O(N^2 log N)` time).
+  2. **Waiting-row `O(N)` scan (`start.rs:323`):** Even while `self.wait > 0` with no warm candidate (`cand.is_empty()`), `Start::fit` ran `make_contiguous()` and two full `O(N)` buffer scans on every row.
+  3. **Continuous point-density singularity on coarse lattice data (also present in `scipy.stats.fit`):** For Student's `t(nu)` on a point mass of share `p`, `ll(c, s) ~ ((1 - p) * nu - p) * ln(s) -> +inf` as `s -> 0` whenever `p > nu / (1 + nu)` (`p > 0.50` for `t` at `df = 1`, `p > 0.667` for `skewt` at `df = 2`). Even `scipy.stats.{t,gennorm,johnsonsu,norminvgauss}.fit` collapses to `scale = 0.0` on `tick_2.0_t4` and `two_ticks_0.01`, whereas interval-binned likelihood `sum w_i ln(F(y_i + h/2) - F(y_i - h/2))` stays bounded `<= 0` and recovers true `(loc, scale, df)` cleanly (`tick_2.0_t4`: `scale 0.000 -> 1.069, df 5.36`; `two_ticks_0.01`: `scale 0.000 -> 0.00501` vs truth `0.005`).
+- **What landed now (`SCHEMA_VERSION = 72`, `0` extra state bytes, `0` moves on continuous streams):**
+  - `crates/rheon-core/src/dist_fit/start.rs`:
+    1. Early exit `if self.wait > 0 && !warm { return None; }` before `make_contiguous()` and `O(N)` scans.
+    2. When `mad == 0.0` and `kappa < 0.25` (provably impossible on distinct continuous values, since `kappa < 0.25 => max_i (w_i / W) < 0.5`), fall back to scaled mean absolute deviation `sqrt(pi/2) * sum (w_i / W) |y_i - loc|`, which is robust to heavy tails and strictly positive iff the buffer is non-constant; on failed `guess` with `kappa < 0.25`, set `self.wait = ceil(1.0 / kappa)` for geometric backoff.
+  - `crates/rheon-core/src/dist_fit/start/tests.rs`: `mad_zero_fallback_activates_below_kappa_quarter_and_backs_off_on_constants` (tests both sides of `kappa = 0.25` and `<= 20` guess calls over 1,000 constant rows).
+  - `tests/test_dist_fit.py`: `test_lattice_and_half_tied_streams_start_without_mad_zero_stall_or_quadratic_cost` (`skewt`/`ged` recover `> 300..942` rows on 60% zero-inflated and `sigma = 1.3` tick-2.0 data, chunk & save/load bit-identity, `t` at `p = 0.60 > 0.5` and `skewt` at `p = 0.68 > 2/3` stay safely withheld as `not_converged`, constant stream stays `degenerate_variance`).
+  - `docs/MODELS.md` (`#### Tied and lattice values` under `dist_fit`), `CHANGELOG.md`, `docs/PLAN.md`.
+  - **§5 overlap:** None.
+- **What moves, Rule 5 & x86-64 release ABBA (`AMD EPYC 9B14`, 5x ABBA with identical-binary control, `taskset -c 0`, default and 64B-aligned layouts, load `1.78 -> 1.52`, `0` extra state bytes):**
+  - `compare_release.py --against 2.1.0`: PASS (`0` new moves); `49/49` core + `28/28` polars `state_fixtures` pass (`SCHEMA_VERSION = 72`).
+  - `t_cont_2k`: `18,882.0 -> 18,805.8 us` (`0.996x`, ctl `0.998x`, `SAME_BITS`) / `18,869.8 -> 18,951.8 us` (`1.004x`, ctl `1.002x`, `SAME_BITS`)
+  - `skewt_cont_2k`: `34,642.7 -> 34,500.8 us` (`0.996x`, ctl `0.996x`, `SAME_BITS`) / `34,605.2 -> 34,662.1 us` (`1.002x`, ctl `0.995x`, `SAME_BITS`)
+  - `t_zero_inf_4k` (`hl = 10,000`): `192.6 -> 142.0 ms` (`0.737x`, ctl `1.007x`) / `191.9 -> 139.8 ms` (`0.729x`, ctl `1.006x`); Python end-to-end flat `2.29 us/row` through `n = 16,000` (was `O(N^2 log N)`).
+  - `t_const_4k` (`hl = inf`): `66,929.8 -> 306.5 us` (`0.005x`, **`218x` faster**) / `67,042.1 -> 311.1 us` (`0.005x`, **`215x` faster**).
+- **Arm64 timing owed by coordinator at merge:** Release ABBA (default + 64B-aligned) on `DistFit::step_into` for `t_cont_2k`, `skewt_cont_2k`, `t_zero_inf_4k`, and `t_const_4k`.
+- **Proposals for user / coordinator decision (remaining features needing API choices + `SCHEMA_VERSION` `72 -> 73` `macos-aarch64` fixture freeze):**
+  1. **Lattice / interval-censored likelihood feature:**
+     - Add an optional positive step parameter (proposed name: `step: float | None = None`, or `tick: float | None = None`) in `DistFitCfg` (`SCHEMA_VERSION` `72 -> 73`).
+     - When set (`h > 0`), fit the interval likelihood `sum w_i ln(F(y_i + h/2; theta) - F(y_i - h/2; theta))` (bounded `<= 0`, no `scale -> 0` spike on any lattice), report `log_score = ln(F(y + h/2) - F(y - h/2))`, and decide whether `pit` reports mid-PIT `0.5 * (F(y - h/2) + F(y + h/2))` (Czado et al. 2009) or continuous `F(y)`, and whether `quantiles`/`es_levels` remain continuous latent values.
+  2. **Positive families (`DistFamily` additions, `SCHEMA_VERSION` `72 -> 73`):**
+     - **Recommended initial set** (all with `floc` defaulting to `0.0`, since 3-parameter free-`loc` MLE is unbounded as `loc -> min(y)` for `shape <= 1`, and user-supplied finite `floc` shifting support to `(floc, +inf)`):
+       - **`lognormal`** (`scipy.stats.lognorm(s, loc=floc, scale=exp(mu))`): **exact one-pass `O(1)` weighted MLE** via `EwDiag` on `ln(y - floc)` (`32` B/target, zero start buffer, matches `scipy.stats.lognorm.fit(..., floc=floc)` to machine precision; closed-form `ppf`/`cdf`/`lower_es`/`log_score` via `libm::erfc` + `ndtri`).
+       - **`gamma`** (`scipy.stats.gamma(a, loc=floc, scale=mean/a)`): **exact one-pass `O(1)` weighted MLE** via two `EwDiag`s on `x = y - floc` and `ln x` (`64` B/target, zero start buffer), solving strictly concave 1D `ln(a) - psi(a) = ln(mean(x)) - mean(ln x)` via Halley/Newton (`digamma`/`trigamma` + incomplete gamma already exist in `rheon-core` for `ged`!).
+       - **`weibull`** (`scipy.stats.weibull_min(c, loc=floc, scale=scale)`): 2D `(ln scale, ln c)` recursive Newton/Fisher fit with `Start` + `Trusted` and closed-form expected Fisher information `I(theta)` (`c^2`, `1 - gamma_E`, `(pi^2/6 + (1 - gamma_E)^2)/c^2`), closed-form `ppf`/`cdf`/`log_score` and incomplete-gamma `lower_es`.
+       - Optional exact one-pass additions: **`exponential`** (`32` B/target, `scale = mean(y - floc)`) and **`invgauss`** (`64` B/target, exact sufficient stats `mean(x)` and `mean(1/x)`).
+     - **Open API decisions needed from user:** (a) family names (`lognormal` vs `lognorm`, `weibull` vs `weibull_min`, include `exponential`/`invgauss`?); (b) shape field names (`s`/`a`/`c` matching `scipy.stats` vs `sigma`/`shape`/`k`); (c) behavior on `y <= floc`: refuse the chunk (matching `glm` Gamma/log) vs skip row and emit a withheld reason (`non_positive`); (d) freeze new `v73` fixtures on `macos-aarch64` alongside the coordinator's single `72 -> 73` schema bump.
+
 ## 7. The tasks delegated to you
 
 Work them in this order (it puts the self-contained ones first). Each entry is in `docs/PLAN.md` on this base except

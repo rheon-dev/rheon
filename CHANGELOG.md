@@ -55,6 +55,25 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **`dist_fit` start handles half-tied lattice / zero-inflated data without stalling at `MAD == 0` or going quadratic**
+  (PLAN 610, part 1). In `dist_fit::start::Start::fit`, when at least half of
+  buffered weight sits at one value (`MAD == 0`) and Kish sample size exceeds
+  4 (`kappa < 0.25`, provably unreachable on distinct continuous values), the
+  initial scale now falls back to `sqrt(pi/2) * E[|y - loc|]` so families with
+  a finite continuous MLE (such as `skewt` and `ged` on 60% zero-inflated or
+  coarse-tick streams) start cleanly instead of stalling forever, while
+  degenerate or constant multi-row buffers back off geometrically and waiting
+  rows with no warm candidate return before `make_contiguous()` and weight
+  scans (`O(1)` amortized instead of `O(N^2 log N)`). Continuous streams and
+  all `49/49` core and `28/28` polars `state_fixtures` are bit-for-bit
+  identical to 2.1.0 with `0` extra state bytes (`SCHEMA_VERSION = 72`). Speed
+  on x86-64 (`AMD EPYC 9B14`, release, 5x ABBA with identical-binary control,
+  default and 64-byte-aligned layouts, load `1.78 -> 1.52`): continuous `t`
+  `0.996x / 1.004x` (`SAME_BITS`), continuous `skewt` `0.996x / 1.002x`
+  (`SAME_BITS`), 60% zero-inflated `t` (`n = 4,000`) `0.737x / 0.729x` (`1.37x`
+  faster; `2.29 us/row` flat through `n = 16,000`), constant `t` (`n = 4,000`)
+  `0.005x / 0.005x` (`218x` faster, `66.9 -> 0.31 ms`). Arm64 timing owed at
+  merge.
 - **`quantile` refit converges on sparse tail bands, oscillating bands, and
   zero-inflated or binary targets** (PLAN 604). The stated contract that a
   refit running to `REFIT_PASSES` increments `solve_failures` stands, while the

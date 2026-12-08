@@ -5016,6 +5016,17 @@ and its start's rows until it starts, at most its share of
 `max_state_bytes`: on a stream the normal fits, which never rejects the
 normal, that share.
 
+#### Tied and lattice values
+
+Every family above fits a continuous density to the target values. When at
+least half the buffered rows share one value, as on coarse tick grids or
+zero-inflated series, the median absolute deviation is zero and the start
+falls back to the scaled mean absolute deviation once the Kish sample size
+passes four. On a point mass large enough that a continuous density's
+likelihood grows without bound as the scale approaches zero (such as
+Student's t with more than half the weight at one point), the fit stays
+withheld as `not_converged` rather than collapsing.
+
 #### Example
 
 **It finds the distribution it did not see made.** This code fits a normal
