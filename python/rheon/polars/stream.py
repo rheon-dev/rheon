@@ -983,6 +983,16 @@ def refresh_time(
         # `head(n)`, and the same whatever the chunk size.
         this_run = _source_started()
         rt = build()
+        # Only the columns the sampler reads and a point carries: the held
+        # row of a saved state holds those alone, so a wider input changes
+        # nothing but the bytes it moves.
+        plan = lazy.select(
+            list(
+                dict.fromkeys(
+                    [series, clock, value, *([group] if group is not None else []), *keep]
+                )
+            )
+        )
         seen = 0
         read = 0
 
@@ -993,7 +1003,7 @@ def refresh_time(
                 out = out.select(with_columns)
             return out
 
-        for chunk in lazy.collect_batches(chunk_size=rows, maintain_order=True):
+        for chunk in plan.collect_batches(chunk_size=rows, maintain_order=True):
             read += chunk.height
             # Exactly the points still wanted: the rest of a tick's points
             # past them are held, in the state too, for the next feed.
@@ -2244,7 +2254,28 @@ def merge(
         # only up to its last row returned, so a state saved there is the
         # state after the rows returned, whatever the chunk size.
         this_run = _source_started()
-        m = build()
+        plans = lazies
+        if with_columns is not None and loaded is None and save_path is None:
+            # A projection reaches each stream when no state is loaded or
+            # saved (the rows a state holds are the streams' whole rows): the
+            # columns asked for, the clock, the group and each carried one.
+            wanted = {*with_columns, clock, *carried}
+            if group is not None:
+                wanted.add(group)
+            plans = [
+                lz.select([c for c in sc.names() if c in wanted])
+                for lz, sc in zip(lazies, schemas, strict=True)
+            ]
+            m = _native.Merge(
+                names,
+                [
+                    pl.DataFrame(schema=pl.Schema({c: sc[c] for c in sc.names() if c in wanted}))
+                    for sc in schemas
+                ],
+                *settings,
+            )
+        else:
+            m = build()
         # A run that saves its state holds the rows at the last clock it
         # read, for the next part of the streams; a slice holds nothing, so
         # each stream resumes after its rows the slice returned.
@@ -2279,7 +2310,7 @@ def merge(
             if want is None:
                 continue
             if batches[want] is None:
-                batches[want] = lazies[want].collect_batches(chunk_size=rows, maintain_order=True)
+                batches[want] = plans[want].collect_batches(chunk_size=rows, maintain_order=True)
             chunk = next(batches[want], None)  # type: ignore[arg-type]
             if chunk is None:
                 ended[want] = True

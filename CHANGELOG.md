@@ -1289,6 +1289,32 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Performance
 
+- **The stream operators stop copying per row and per chunk** (PLAN 661); every
+  output and saved state is the same to the bit. `bars` kept each row's group
+  key in a new `String`, and `refresh_time` did the same on each change of
+  group, and built, for each grid point, a key, three vectors and (with
+  `pairs`) the pair's name; both now read the key into one buffer and keep
+  each point in flat buffers, with the pair names formatted once a chunk. An
+  Int64 clock is read where it lies, not copied. `with_windows(group=...)`
+  copied every group's increment state (and the index of its keys) at the
+  start of each chunk, to put it back after a refusal or a slice; it now
+  keeps, once, the state of each group the chunk touches (its buffers reused
+  from chunk to chunk), so a run of many groups over small chunks no longer
+  pays for the groups it did not touch. `refresh_time` reads only the columns
+  it uses and carries, and `merge` (with no state loaded or saved) only the
+  columns the query selects. Measured against the commit before, one thread,
+  arm64, B/A of ns a row (default / aligned layout; controls 0.96-1.03):
+  `bars` at 100 groups 0.813 / 0.828 (allocations a row 1.343 to 0.344), at 1
+  group level (0.990 / 0.969); `refresh_time` grids 0.716-0.760 / 0.705-0.739
+  (allocations a row 1.116 to 0.142, and 0.600 to 0.125). Python, default
+  wheel: `bars` 0.92 at 100 and 1,000 groups; `refresh_time` 0.77-0.83,
+  with `pairs` 0.55; `with_windows` with an increment and groups, at 50,000-row
+  chunks level at 100, 1,000 and 10,000 groups, at 2,000-row chunks 0.85
+  (1,000 groups) and 0.46 (10,000), at 500-row chunks and 10,000 groups 0.22;
+  `merge` with two of 22 columns selected 0.125 (0.82 with no other columns).
+  The undo log keeps the touched groups' state between chunks: at most one
+  chunk's worth, where the copy was transient.
+
 - **`rp.ops.bspline` and `rp.ops.natural_spline` evaluate each column span
   by span** (PLAN 586 E1/E2). A spline is a polynomial on each knot span, so
   a column is now one `when/then` over the spans with Horner's rule in each,

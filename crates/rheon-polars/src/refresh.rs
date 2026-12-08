@@ -65,8 +65,8 @@ mod age_tests;
 mod held;
 #[cfg(test)]
 mod held_tests;
-use held::Held;
 pub(crate) use held::{Bin, Cell};
+use held::{Held, HeldPoint};
 
 /// One series' state within a group: its last value, whether it has ticked
 /// since the last grid point, and how many times.
@@ -143,23 +143,22 @@ impl GridState {
         self.series.len() == width && self.pending >= 1 && self.pending == unseen && stamped
     }
 
-    /// The clock of each series' last tick, at a point under `age`; empty
-    /// without it.
-    fn ats(&self) -> Vec<Instant> {
-        self.ats.iter().flatten().copied().collect()
-    }
-
-    /// Start the next interval: every series unseen, every count back to
-    /// zero. Returns the counts the point that just closed was made of.
-    fn close(&mut self, m: usize) -> Vec<u64> {
-        let ticks: Vec<u64> = self.series.iter().map(|s| s.ticks).collect();
+    /// The completed point appended to `out` (each series' last value, the
+    /// counts it was made of, under `age` the clocks of its ticks), then
+    /// [`Self::close`]'s reset: the three vectors a point were allocated one
+    /// by one, and are now three runs of one buffer each.
+    fn close_into(&mut self, m: usize, row: usize, pi: usize, out: &mut Points) {
+        out.row.push(row);
+        out.pi.push(pi);
         for s in self.series.iter_mut() {
+            out.last.push(s.last);
+            out.ticks.push(s.ticks);
             s.seen = false;
             s.ticks = 0;
         }
+        out.ats.extend(self.ats.iter().flatten().copied());
         self.ats.fill(None);
         self.pending = m;
-        ticks
     }
 }
 
@@ -403,7 +402,44 @@ const REFRESH_VERSION: u32 = 3;
 /// the ticks each series contributed since the previous point, each
 /// series' last value, and, under `age`, the clock of the tick each value
 /// came from (empty without it).
-type Point = (GroupKey, usize, usize, Vec<u64>, Vec<f64>, Vec<Instant>);
+///
+/// Held as runs of flat buffers, `w` a point (the series the grid holds, or
+/// 2 for a pair): no vector a point, and no group key, which the output
+/// never reads (it takes the group column from the input at `row`).
+#[derive(Default)]
+struct Points {
+    w: usize,
+    pi: Vec<usize>,
+    row: Vec<usize>,
+    ticks: Vec<u64>,
+    last: Vec<f64>,
+    /// `w` a point under `age`, none otherwise.
+    ats: Vec<Instant>,
+}
+
+impl Points {
+    fn len(&self) -> usize {
+        self.row.len()
+    }
+
+    /// The points from `l` on, as a held row's points and their clocks.
+    fn split_held(&mut self, l: usize, age: bool) -> (Vec<HeldPoint>, Vec<Vec<Instant>>) {
+        let w = self.w;
+        let mut ats = Vec::new();
+        let mut rest = Vec::new();
+        for i in l..self.len() {
+            rest.push((
+                self.pi[i],
+                self.ticks[i * w..(i + 1) * w].to_vec(),
+                self.last[i * w..(i + 1) * w].to_vec(),
+            ));
+            if age {
+                ats.push(self.ats[i * w..(i + 1) * w].to_vec());
+            }
+        }
+        (rest, ats)
+    }
+}
 
 /// A group column as the text its keys are, as the bank keys a group
 /// ([`crate::arrow::key_text`]: a zoned Datetime by its instant, task 160,
@@ -1119,14 +1155,30 @@ impl RefreshTime {
         let take = limit.map_or(held.points.len(), |l| l.min(held.points.len()));
         let names = Self::carried(cols);
         let row = held.frame(df, &names)?;
-        let points: Vec<Point> = held.points[..take]
-            .iter()
-            .enumerate()
-            .map(|(i, (pi, ticks, last))| {
-                let ats = held.ats.as_ref().map_or_else(Vec::new, |a| a[i].clone());
-                (GroupKey(None), *pi, 0, ticks.clone(), last.clone(), ats)
-            })
-            .collect();
+        let mut points = Points {
+            w: if self.pairs.is_empty() {
+                self.names.len()
+            } else {
+                2
+            },
+            ..Points::default()
+        };
+        for (i, (pi, ticks, last)) in held.points[..take].iter().enumerate() {
+            let ats = held.ats.as_ref().map(|a| &a[i][..]);
+            if ticks.len() != points.w
+                || last.len() != points.w
+                || ats.is_some_and(|a| a.len() != points.w)
+            {
+                polars_bail!(ComputeError:
+                    "rp.stream.refresh_time: the held points of the state do not fit its series. \
+                     Start the run again, or resume it from a state this version saved.");
+            }
+            points.pi.push(*pi);
+            points.row.push(0);
+            points.ticks.extend_from_slice(ticks);
+            points.last.extend_from_slice(last);
+            points.ats.extend_from_slice(ats.unwrap_or(&[]));
+        }
         let mut out = self.frame(&row, cols, points)?;
         let held = self.held.as_mut().expect("matched above");
         if take < held.points.len() {
@@ -1250,10 +1302,11 @@ impl RefreshTime {
         // An integer clock as its integers (task 200): its order is the
         // integers', where two doubles near 1.8e18 tie at a step of 1. An
         // unsigned value past an `i64` is refused by row.
-        let ints: Option<Vec<Option<i64>>> = if integer {
+        let ints: Option<Int64Chunked> = if integer {
             let s = time_col.as_materialized_series();
             Some(if time_dtype == DataType::UInt64 {
-                s.u64()?
+                let v: Vec<Option<i64>> = s
+                    .u64()?
                     .iter()
                     .enumerate()
                     .map(|(row, v)| {
@@ -1269,9 +1322,12 @@ impl RefreshTime {
                         })
                         .transpose()
                     })
-                    .collect::<PolarsResult<_>>()?
+                    .collect::<PolarsResult<_>>()?;
+                Int64Chunked::from_iter_options("".into(), v.into_iter())
             } else {
-                s.cast(&DataType::Int64)?.i64()?.iter().collect()
+                // An Int64 clock is read where it is; the others are cast
+                // (one pass), where they were copied again after the cast.
+                s.cast(&DataType::Int64)?.i64()?.clone()
             })
         } else {
             None
@@ -1284,7 +1340,7 @@ impl RefreshTime {
                     .filter(|t| rheon_core::usable_clock(*t))
                     .map(Instant::Number),
                 (_, Some(p), _) => p.get(row).map(Instant::Nanos),
-                (_, _, Some(v)) => v[row].map(Instant::Int),
+                (_, _, Some(v)) => v.get(row).map(Instant::Int),
                 _ => None,
             }
         };
@@ -1311,11 +1367,14 @@ impl RefreshTime {
 
         let m = self.names.len();
         // Rows of the output, as (group, pair index, row index, ticks).
-        let mut points: Vec<Point> = Vec::new();
+        let mut points = Points {
+            w: if self.pairs.is_empty() { m } else { 2 },
+            ..Points::default()
+        };
         let mut consumed = n;
         // The last row's group key, kept while the rows stay in its group:
         // its text was a `String` a row (task 270, H-3).
-        let mut key: Option<GroupKey> = None;
+        let mut key = GroupKey(Some(String::new()));
         for row in 0..n {
             if limit.is_some_and(|l| points.len() >= l) {
                 consumed = row;
@@ -1353,17 +1412,23 @@ impl RefreshTime {
                 _ => self.kind = Some(t.kind()),
             }
             let text = by.map_or(Some(""), |b| b.get(row));
-            let key = match key.as_mut() {
-                Some(k) if k.0.as_deref() == text => k,
-                _ => key.insert(GroupKey(text.map(str::to_string))),
-            };
+            if key.0.as_deref() != text {
+                match (text, &mut key.0) {
+                    (Some(t), Some(b)) => {
+                        b.clear();
+                        b.push_str(t);
+                    }
+                    (t, slot) => *slot = t.map(str::to_string),
+                }
+            }
+            let key = &key;
             if self.monotone {
                 self.close_before(key, at, cols.group.unwrap_or(""))?;
             }
             // Update the last-seen time in place; the key is cloned into the
             // map only the first time its group is seen, not on every row
             // (review 2026-09-18, minor).
-            match self.last_time.get_mut(&*key) {
+            match self.last_time.get_mut(key) {
                 Some(prev) => {
                     if t < *prev {
                         if self.skip_step_back {
@@ -1420,19 +1485,16 @@ impl RefreshTime {
             // Likewise: build and insert only when the group is new, then take
             // it by reference, rather than cloning the key into `entry` every
             // row (review 2026-09-18, minor).
-            if !self.states.contains_key(&*key) {
+            if !self.states.contains_key(key) {
                 let init: Vec<GridState> = (0..n_states)
                     .map(|_| GridState::new(if self.pairs.is_empty() { m } else { 2 }, self.age))
                     .collect();
                 self.states.insert(key.clone(), init);
             }
-            let states = self.states.get_mut(&*key).expect("inserted above");
+            let states = self.states.get_mut(key).expect("inserted above");
             if self.pairs.is_empty() {
                 if states[0].tick(si, v, at) {
-                    let last: Vec<f64> = states[0].series.iter().map(|s| s.last).collect();
-                    let ats = states[0].ats();
-                    let ticks = states[0].close(m);
-                    points.push((key.clone(), 0, row, ticks, last, ats));
+                    states[0].close_into(m, row, 0, &mut points);
                 }
             } else {
                 for (pi, &(a, b)) in self.pairs.iter().enumerate() {
@@ -1444,10 +1506,7 @@ impl RefreshTime {
                         continue;
                     };
                     if states[pi].tick(slot, v, at) {
-                        let last: Vec<f64> = states[pi].series.iter().map(|s| s.last).collect();
-                        let ats = states[pi].ats();
-                        let ticks = states[pi].close(2);
-                        points.push((key.clone(), pi, row, ticks, last, ats));
+                        states[pi].close_into(2, row, pi, &mut points);
                     }
                 }
             }
@@ -1456,17 +1515,17 @@ impl RefreshTime {
         if let Some(l) = limit.filter(|l| points.len() > *l) {
             // Only the last row read can pass the limit: the scan stops
             // before a row once `limit` points are out.
-            let rest = points.split_off(l);
-            let at = rest[0].2;
-            debug_assert!(rest.iter().all(|p| p.2 == at));
-            let mut ats = Vec::with_capacity(rest.len());
-            let rest = rest
-                .into_iter()
-                .map(|(_, pi, _, ticks, last, a)| {
-                    ats.push(a);
-                    (pi, ticks, last)
-                })
-                .collect();
+            let at = points.row[l];
+            debug_assert!(points.row[l..].iter().all(|r| *r == at));
+            let (rest, ats) = points.split_held(l, self.age);
+            let w = points.w;
+            points.pi.truncate(l);
+            points.row.truncate(l);
+            points.ticks.truncate(l * w);
+            points.last.truncate(l * w);
+            if self.age {
+                points.ats.truncate(l * w);
+            }
             let mut held = Held::new(df, &Self::carried(cols), at, rest)?;
             held.ats = self.age.then_some(ats);
             self.held = Some(held);
@@ -1517,15 +1576,13 @@ impl RefreshTime {
         &self,
         df: &DataFrame,
         cols: &RefreshCols<'_>,
-        points: Vec<Point>,
+        points: Points,
     ) -> PolarsResult<DataFrame> {
         let h = points.len();
         // The row of each point's completing tick, which every column taken
         // from the input is read at.
-        let idx: Vec<IdxSize> = points
-            .iter()
-            .map(|(_, _, row, ..)| *row as IdxSize)
-            .collect();
+        let idx: Vec<IdxSize> = points.row.iter().map(|r| *r as IdxSize).collect();
+        let w = points.w;
         let mut out: Vec<Column> = Vec::new();
         if let Some(b) = cols.group {
             // The keys are held as text, because that is what a group key
@@ -1537,16 +1594,19 @@ impl RefreshTime {
             // (task 160, PA4).
             out.push(df.column(b)?.take_slice(&idx)?.with_name(b.into()));
         }
-        let pair_of = |pi: usize| {
-            let (a, b) = self.pairs[pi];
-            format!("{}|{}", self.names[a], self.names[b])
-        };
         if !self.pairs.is_empty() {
+            // Each pair's name once, not formatted again at every point.
+            let names: Vec<String> = self
+                .pairs
+                .iter()
+                .map(|&(a, b)| format!("{}|{}", self.names[a], self.names[b]))
+                .collect();
             out.push(Column::new(
                 "pair".into(),
                 points
+                    .pi
                     .iter()
-                    .map(|(_, pi, ..)| pair_of(*pi))
+                    .map(|&pi| names[pi].as_str())
                     .collect::<Vec<_>>(),
             ));
         }
@@ -1566,10 +1626,7 @@ impl RefreshTime {
         for (si, name) in value_names.iter().enumerate() {
             out.push(Column::new(
                 name.as_str().into(),
-                points
-                    .iter()
-                    .map(|(_, _, _, _, last, _)| last[si])
-                    .collect::<Vec<_>>(),
+                (0..h).map(|p| points.last[p * w + si]).collect::<Vec<_>>(),
             ));
         }
         if self.age {
@@ -1577,7 +1634,7 @@ impl RefreshTime {
             // of the tick the value came from, by Polars' subtraction.
             let now = time.as_materialized_series();
             for (si, name) in value_names.iter().enumerate() {
-                let then = Self::clock_of(now.dtype(), points.iter().map(|p| p.5[si]))?;
+                let then = Self::clock_of(now.dtype(), (0..h).map(|p| points.ats[p * w + si]))?;
                 let name = format!("{}_age", name.strip_suffix("_value").unwrap_or(name));
                 out.push(crate::age::of(&name, now, &then)?.into_column());
             }
@@ -1590,9 +1647,8 @@ impl RefreshTime {
         for (si, name) in tick_names.iter().enumerate() {
             out.push(Column::new(
                 name.as_str().into(),
-                points
-                    .iter()
-                    .map(|(_, _, _, ticks, ..)| ticks[si] as i64)
+                (0..h)
+                    .map(|p| points.ticks[p * w + si] as i64)
                     .collect::<Vec<_>>(),
             ));
         }
@@ -1601,8 +1657,9 @@ impl RefreshTime {
         out.push(Column::new(
             "retained_fraction".into(),
             points
-                .iter()
-                .map(|(_, _, _, ticks, ..)| {
+                .ticks
+                .chunks(w.max(1))
+                .map(|ticks| {
                     let total: u64 = ticks.iter().fold(0, |a, &t| a.saturating_add(t));
                     if total == 0 {
                         f64::NAN

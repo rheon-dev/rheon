@@ -1102,6 +1102,7 @@ impl Bars {
             .collect::<PolarsResult<_>>()?;
         let integer = self.group_dtype.as_ref().is_some_and(integer_key);
 
+        let mut key = GroupKey::ungrouped();
         let mut out: Vec<Out> = Vec::new();
         let mut consumed = n;
         let full = |out: &Vec<Out>| limit.is_some_and(|l| out.len() >= l);
@@ -1123,10 +1124,19 @@ impl Bars {
                     self.cfg.clock, t.kind().name(), k.name()),
                 _ => self.clock_kind = Some(t.kind()),
             }
-            let key = GroupKey(match keys {
-                Some(k) => k.get(row).map(str::to_string),
-                None => Some(String::new()),
-            });
+            // The row's key in one buffer reused across rows: a row of a group
+            // already seen allocates nothing, and `admit` and the outputs clone
+            // it where it is kept.
+            if let Some(k) = keys {
+                match (k.get(row), &mut key.0) {
+                    (Some(s), Some(b)) => {
+                        b.clear();
+                        b.push_str(s);
+                    }
+                    (Some(s), slot) => *slot = Some(s.to_string()),
+                    (None, slot) => *slot = None,
+                }
+            }
             let weight = match weights {
                 None => 1.0,
                 Some(w) => match w.get(row) {

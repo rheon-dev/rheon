@@ -164,6 +164,7 @@ pub(super) fn step_increments(
         index,
         null,
         stream_clock,
+        mut undo,
     } = track;
     let IncrInputs {
         rows: n,
@@ -235,6 +236,9 @@ pub(super) fn step_increments(
             && !(!grouped && state[gi].session != now_session && state[gi].session.is_some())
         {
             if restarts && back_past(prev, now, restart) {
+                if let Some(u) = undo.as_deref_mut() {
+                    u.save_all(state);
+                }
                 for st in state.iter_mut() {
                     st.prev.iter_mut().for_each(|p| *p = f64::NAN);
                     st.prev_ns.iter_mut().for_each(|p| *p = None);
@@ -248,6 +252,9 @@ pub(super) fn step_increments(
                 }
                 continue;
             }
+        }
+        if let Some(u) = undo.as_deref_mut() {
+            u.save(state, gi);
         }
         let st = &mut state[gi];
         let mut new_start = st.session != now_session && st.session.is_some();
