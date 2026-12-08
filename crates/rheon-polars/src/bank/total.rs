@@ -157,6 +157,15 @@ impl Bank {
         })
     }
 
+    /// [`Self::held_rows_by_group`]'s bytes by a walk of every held row and
+    /// record, which the running count is held to (task 600).
+    #[doc(hidden)]
+    pub fn held_rows_walked_by_group(&self, si: usize) -> Vec<u64> {
+        self.states.get(si).map_or_else(Vec::new, |hm| {
+            hm.values().map(|s| s.held_row_bytes_walked()).collect()
+        })
+    }
+
     /// The refusal of a chunk that would take the bank past a
     /// `max_total_bytes` the caller set, its `new` groups admitted: before
     /// any row is learned, so the bank is left as it was.

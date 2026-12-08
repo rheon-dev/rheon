@@ -140,7 +140,7 @@ pub(super) fn shown_conformal_p_sigma(
 #[cold]
 #[inline(never)]
 pub(super) fn pack_score_pred(
-    score_pred: &mut VecDeque<Vec<f64>>,
+    score_pred: &mut HeldPreds,
     conformal: Option<&[Conformal]>,
     conformal_multi: Option<&[ConformalSlot]>,
     has_cp: bool,
@@ -163,7 +163,7 @@ pub(super) fn pack_score_pred(
         + if has_cp { pred.len() } else { 0 }
         + if has_row_infl { row_infl.len() } else { 0 }
         + if kept { ungated.len() } else { 0 };
-    let mut record = Vec::with_capacity(len);
+    let mut record = score_pred.take(len);
     record.extend_from_slice(pred);
     if let Some(cs) = conformal {
         conformal_rows::shown_radii(&mut record, cs, ring, decay, spread);
@@ -196,7 +196,7 @@ pub(super) fn pack_score_pred(
 #[cold]
 #[inline(never)]
 pub(super) fn unpack_score_pred(
-    score_pred: &mut VecDeque<Vec<f64>>,
+    score_pred: &mut HeldPreds,
     conformal: bool,
     multi_conf_parts: usize,
     has_cp: bool,
@@ -218,7 +218,8 @@ pub(super) fn unpack_score_pred(
         shown_sigma: None,
         kept: false,
     };
-    match score_pred.pop_front() {
+    let record = score_pred.pop_front();
+    match &record {
         Some(p) if p.len() == parts * n || (ungated_ok && p.len() == (parts + 1) * n) => {
             let mut off = 0;
             pred.copy_from_slice(&p[off..off + n]);
@@ -248,6 +249,9 @@ pub(super) fn unpack_score_pred(
             }
         }
         _ => pred.fill(f64::NAN),
+    }
+    if let Some(p) = record {
+        score_pred.give(p);
     }
     out
 }

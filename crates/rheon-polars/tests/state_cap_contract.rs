@@ -2585,6 +2585,80 @@ fn the_held_row_bound_is_exact_where_every_part_is_held() {
     assert!(swept >= 12, "{swept}");
 }
 
+/// The bytes the held rows take are a count kept as rows are held and
+/// released (task 600), never walked on a read: after every chunk, at
+/// chunkings of one row to sixty, it equals the walk of every held row and
+/// record over every diagnostic that lengthens the record, on one instance
+/// and a grid of two, under an `embargo`, under `label_clock` with label
+/// times out of arrival order, and under `label_clock` with a full buffer
+/// dropping its oldest; and a state saved mid-stream loads at the same
+/// count and goes on to the same bytes as the bank that saved it.
+#[test]
+fn the_held_rows_count_is_the_walk_of_them() {
+    let delays = [
+        r#""embargo": 40.0, "#,
+        r#""label_clock": "lt", "#,
+        r#""label_clock": "lt", "max_held_rows": 25, "held_overflow": "drop_oldest", "#,
+    ];
+    let frame = |from: usize, n: usize| {
+        let mut df = kinds_frame(from, n);
+        // Delays of 20 to 42 units, so a row is placed among those held.
+        let lt: Vec<f64> = (from..from + n)
+            .map(|i| i as f64 + 20.0 + ((i * 7) % 23) as f64)
+            .collect();
+        df.with_column(Series::new("lt".into(), lt).into()).unwrap();
+        df
+    };
+    let check = |bank: &Bank, what: &str| {
+        let counted: Vec<u64> = bank.held_rows_by_group(0).iter().map(|g| g.1).collect();
+        assert_eq!(counted, bank.held_rows_walked_by_group(0), "{what}");
+        counted
+    };
+    let mut swept = 0;
+    for delay in delays {
+        for extra in RECORD_PARTS {
+            for grid in [false, true] {
+                let mut s = spec(
+                    r#"{"type": "ewridge", "ridge": 1e-6}"#,
+                    &format!(r#""clock": "t", "gap_cap": 1e9, {delay}{extra}"#),
+                )
+                .unwrap();
+                if grid {
+                    s.half_life = serde_json::from_str("[20.0, 50.0]").unwrap();
+                }
+                if s.check().is_err() {
+                    continue;
+                }
+                let what = format!("{delay}{extra}{grid}");
+                let mut bank = Bank::new(vec![s.clone()]).unwrap();
+                let mut whole = Bank::new(vec![s]).unwrap();
+                whole.fit_predict(&frame(0, 240)).unwrap();
+                let (mut at, mut size, mut saved) = (0, 1, None);
+                while at < 240 {
+                    let n = size.min(240 - at);
+                    bank.fit_predict(&frame(at, n)).unwrap();
+                    let counted = check(&bank, &what);
+                    assert!(counted.iter().all(|&b| b > 0), "{what}: rows are held");
+                    at += n;
+                    size = (size * 3) % 61 + 1;
+                    if saved.is_none() && at >= 100 {
+                        saved = Some((at, bank.save_bytes().unwrap(), counted));
+                    }
+                }
+                assert_eq!(check(&bank, &what), check(&whole, &what), "{what}");
+                let (from, bytes, counted) = saved.expect("saved");
+                let mut resumed = Bank::load_bytes(&bytes, None).unwrap();
+                assert_eq!(check(&resumed, &what), counted, "{what}: loaded");
+                resumed.fit_predict(&frame(from, 240 - from)).unwrap();
+                check(&resumed, &what);
+                assert_eq!(resumed.save_bytes().unwrap(), bank.save_bytes().unwrap());
+                swept += 1;
+            }
+        }
+    }
+    assert!(swept >= 36, "{swept}");
+}
+
 /// A spec that closes its groups on a session change is replayed on the
 /// pre-pass with a fresh stream at each close, as the run starts one: two
 /// sessions each within the cap, whose events together would pass it, are

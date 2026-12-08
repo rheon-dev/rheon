@@ -123,10 +123,14 @@ pub fn give_old_held_rows_no_prior(spec: &Spec, p: &mut Persisted) {
     if width == 0 {
         return;
     }
-    for r in p.pending.iter_mut().filter(|r| r.xs.len() == nf) {
-        r.xs.reserve_exact(width);
-        r.xs.resize(nf + width, f64::NAN);
+    for at in 0..p.pending.len() {
+        let r = &mut p.pending[at];
+        if r.xs.len() == nf {
+            r.xs.reserve_exact(width);
+            r.xs.resize(nf + width, f64::NAN);
+        }
     }
+    p.pending.recount();
 }
 
 /// The source of each held row's own column `coef_prior`: the chunk's
@@ -149,19 +153,34 @@ impl<'a> HeldPrior<'a> {
 
 /// A held row's values: its features, then its own prior where the spec
 /// keeps one (NaN where the chunk gives none), in one allocation of
-/// exactly their length.
-fn held_xs(features: &FeatureRows, i: usize, prior: Option<HeldPrior<'_>>, ri: usize) -> Vec<f64> {
+/// exactly their length, a released row's where `pending` keeps one
+/// (task 659).
+fn held_xs(
+    pending: &mut HeldRows,
+    features: &FeatureRows,
+    i: usize,
+    prior: Option<HeldPrior<'_>>,
+    ri: usize,
+) -> Vec<f64> {
     let row = features.row(i);
-    let Some(p) = prior else {
-        return row.to_vec();
-    };
-    let mut xs = Vec::with_capacity(row.len() + p.width);
+    let width = prior.map_or(0, |p| p.width);
+    let mut xs = pending.take_xs(row.len() + width);
     xs.extend_from_slice(row);
-    match p.view.and_then(|v| v.post_at(ri)) {
-        Some(own) if own.len() == p.width => xs.extend_from_slice(own),
-        _ => xs.resize(row.len() + p.width, f64::NAN),
+    if let Some(p) = prior {
+        match p.view.and_then(|v| v.post_at(ri)) {
+            Some(own) if own.len() == p.width => xs.extend_from_slice(own),
+            _ => xs.resize(row.len() + p.width, f64::NAN),
+        }
     }
     xs
+}
+
+/// A held row's targets, `None` where one is not usable, in a released
+/// row's allocation where `pending` keeps one (task 659).
+fn held_ys(pending: &mut HeldRows, targets: &[Vec<f64>], i: usize) -> Vec<Option<f64>> {
+    let mut ys = pending.take_ys(targets.len());
+    ys.extend(targets.iter().map(|t| Some(t[i]).filter(|v| usable(*v))));
+    ys
 }
 
 /// What `label_clock` hands the release (task 341): each row's label time,
@@ -251,7 +270,7 @@ fn held_index(at: usize) -> u32 {
 
 /// The held row that arrived first: the earliest clock, the first in
 /// buffer order among rows that arrived at one clock.
-fn oldest(pending: &VecDeque<PendingRow>) -> usize {
+fn oldest(pending: &HeldRows) -> usize {
     let mut at = 0;
     for (i, r) in pending.iter().enumerate().skip(1) {
         if let (Some(c), Some(o)) = (r.clock, pending[at].clock)
@@ -420,7 +439,7 @@ impl Stream {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn apply_label_delay(
         embargo: Option<Embargo>,
-        pending: &mut VecDeque<PendingRow>,
+        pending: &mut HeldRows,
         held_break: &mut HeldBreak,
         plans: &mut Vec<RowPlan>,
         // Each plan's place on the elapsed clock, by its `ri`: every plan
@@ -533,7 +552,9 @@ impl Stream {
             {
                 let f = formulas.expect("checked");
                 let now = f.seqs[plan.i];
-                for row in pending.range_mut(resolved..) {
+                let from = resolved;
+                for at in from..pending.len() {
+                    let row = &mut pending[at];
                     match res.find_from(row.seq, &mut res_cursor) {
                         Some((at, ys)) if at <= now => {
                             for (&slot, &y) in f.slots.iter().zip(ys) {
@@ -632,17 +653,18 @@ impl Stream {
             if let Some(cuts) = front_cuts.as_deref_mut() {
                 cuts[plan.ri] = pending.front().map(|r| r.d_clock - r.d_fresh);
             }
+            let (xs, ys) = (
+                held_xs(pending, features, i, prior, plan.ri),
+                held_ys(pending, targets, i),
+            );
             pending.push_back(PendingRow {
                 arrived: elapsed[plan.ri],
                 d_clock: plan.d_clock,
                 d_fresh: plan.d_fresh,
                 stamp: plan.stamp,
                 w: plan.w,
-                xs: held_xs(features, i, prior, plan.ri),
-                ys: targets
-                    .iter()
-                    .map(|t| Some(t[i]).filter(|v| usable(*v)))
-                    .collect(),
+                xs,
+                ys,
                 session_changed: held_break.session_changed || plan.session_changed,
                 blend: held_break.blend || plan.blend,
                 capped: held_break.capped || plan.capped,
@@ -725,7 +747,7 @@ impl Stream {
     #[allow(clippy::too_many_arguments)]
     fn hold_for_label(
         lr: &mut LabelRun<'_>,
-        pending: &mut VecDeque<PendingRow>,
+        pending: &mut HeldRows,
         held_break: &mut HeldBreak,
         (plan, mut quiet): (&RowPlan, RowPlan),
         elapsed: &[Option<Stamp>],
@@ -779,7 +801,7 @@ impl Stream {
     /// and then arrival, each to be learned at its label time.
     fn release_labels(
         lr: &mut LabelRun<'_>,
-        pending: &mut VecDeque<PendingRow>,
+        pending: &mut HeldRows,
         plan: &RowPlan,
         (released, out): (&mut Vec<PendingRow>, &mut Vec<RowPlan>),
     ) {
@@ -867,7 +889,7 @@ impl Stream {
     #[allow(clippy::too_many_arguments)]
     fn hold_row(
         lr: &mut LabelRun<'_>,
-        pending: &mut VecDeque<PendingRow>,
+        pending: &mut HeldRows,
         (plan, quiet): (&RowPlan, RowPlan),
         label: ClockValue,
         elapsed: &[Option<Stamp>],
@@ -877,6 +899,10 @@ impl Stream {
     ) {
         let i = plan.i;
         let at = pending.partition_point(|r| r.label.is_some_and(|l| !label.is_before(l)));
+        let (xs, ys) = (
+            held_xs(pending, features, i, prior, plan.ri),
+            held_ys(pending, targets, i),
+        );
         pending.insert(
             at,
             PendingRow {
@@ -885,11 +911,8 @@ impl Stream {
                 d_fresh: 0.0,
                 stamp: plan.stamp,
                 w: plan.w,
-                xs: held_xs(features, i, prior, plan.ri),
-                ys: targets
-                    .iter()
-                    .map(|t| Some(t[i]).filter(|v| usable(*v)))
-                    .collect(),
+                xs,
+                ys,
                 session_changed: false,
                 blend: false,
                 capped: false,
@@ -923,7 +946,7 @@ impl Stream {
     /// clock. A null label time, or one before its row's clock, starts
     /// nothing. A label released before it (a shorter delay overtaking)
     /// starts the clock over at its own time ([`Self::hold_for_label`]).
-    fn seed_labels(lr: &mut LabelRun<'_>, pending: &VecDeque<PendingRow>, plan: &RowPlan) {
+    fn seed_labels(lr: &mut LabelRun<'_>, pending: &HeldRows, plan: &RowPlan) {
         if !pending.is_empty() || lr.learned.started() {
             return;
         }
