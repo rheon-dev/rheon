@@ -861,6 +861,71 @@ fn a_scaler_history_aged_below_the_normal_range_is_forgotten() {
     }
 }
 
+/// The other way a scaler's history falls below the normal range of the row
+/// it meets, and the one the test above cannot reach: a gap leaves the
+/// history at the floor (one row's weight, `sgd.rs`'s `scaler_decay`), so
+/// no gap ages it below the range; a row whose weight is more than about
+/// `4.5e307` times the history's is what takes its share under `2^-1022`.
+/// Forty rows of weight `1e-300`, then one of `1e10` (a ratio of `1e310`),
+/// then unit rows, under `sgd` with a scaler, a constant rate and AdaGrad:
+/// the history is forgotten, the scaler holds the heavy row alone and has
+/// no spread to divide by. Kept (the plain decay), the history gave the
+/// heavy row a spread of its own, `share·(1 − share)` times a squared
+/// difference of 1e-310, and the next rows' coefficients came out 1.7%
+/// (constant) and 1.7% (AdaGrad) away from these, the largest `|coef|` on
+/// the rows 1, 2 and 20 after the heavy one. Pinned to a relative 1e-8, a
+/// tolerance far over the platforms' `exp2` and far under the rule's effect;
+/// the values are the rule's, computed on arm64 with the rule in place.
+#[test]
+fn a_scaler_history_under_a_heavy_row_is_forgotten() {
+    // (schedule, the largest |coefficient| on rows 41, 42 and 60)
+    let pinned = [
+        (
+            LearningRate::Constant,
+            [1.0455511686204067e7, 6.413858079391457e6, 1.3415528304152406e5],
+        ),
+        (
+            LearningRate::AdaGrad,
+            [7.456956182323477e3, 5.083192281792972e3, 1.9189655142936194e3],
+        ),
+    ];
+    for (schedule, want) in pinned {
+        let cfg = SgdCfg {
+            schedule,
+            standardize: true,
+            l2: 0.01,
+            decay: Decay::Halflife(20.0),
+            min_weight: 0.5,
+            ..sgd_cfg()
+        };
+        let mut m = Sgd::new(cfg).unwrap();
+        let mut s = 2701u64;
+        let mut got = Vec::new();
+        for i in 0..61 {
+            let x: Vec<f64> = (0..K).map(|_| 3.0 * lcg(&mut s)).collect();
+            let y: Vec<Option<f64>> = (0..2)
+                .map(|j| Some(0.5 * (j as f64 + 1.0) + x[0] - 0.5 * x[1] + 0.1 * lcg(&mut s)))
+                .collect();
+            let w = match i {
+                40 => 1e10,
+                0..40 => 1e-300,
+                _ => 1.0,
+            };
+            m.step(&x, &y, if i == 0 { 0.0 } else { 1.0 }, w);
+            if [41, 42, 60].contains(&i) {
+                got.push(m.coefficients().iter().flatten().fold(0.0f64, |a, c| a.max(c.abs())));
+            }
+        }
+        for (g, w) in got.iter().zip(want) {
+            assert!(
+                (g - w).abs() <= 1e-8 * w.abs(),
+                "{schedule:?}: the largest |coefficient| {got:?} is not {want:?}: the scaler's \
+                 history, 1e-310 of the heavy row's weight, was kept"
+            );
+        }
+    }
+}
+
 #[test]
 fn pa_predict_is_the_step() {
     // Standardized too, the default since task 195: before the scaler's
