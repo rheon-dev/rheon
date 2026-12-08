@@ -579,17 +579,16 @@ impl<S: HllStamp> SlidingHll<S> {
         if self.heap.len() <= heap_bound(self.live_entries) {
             return;
         }
-        let mut v = std::mem::take(&mut self.heap).into_vec();
         // A register has one entry that matches its head ([`Self::add_key`]
         // pushes none beside the one a head of the same stamp already has),
-        // so the entries kept are one a non-empty register, with no sort or
-        // dedup, and the heap order is the (stamp, register) order whatever
-        // order they are heapified from.
-        v.retain(|e| {
-            let head = self.heads[e.reg as usize];
-            head != NONE && S::ord(self.nodes[head as usize].stamp, e.stamp) == Ordering::Equal
+        // so the entries kept are one a non-empty register: no sort or
+        // dedup, and the heap order, a total order on (stamp, register), is
+        // the same whatever order they are heapified from.
+        let (heads, nodes) = (&self.heads, &self.nodes);
+        self.heap.retain(|e| {
+            let head = heads[e.reg as usize];
+            head != NONE && S::ord(nodes[head as usize].stamp, e.stamp) == Ordering::Equal
         });
-        self.heap = BinaryHeap::from(v);
     }
 
     /// The heap entries held, for the tests of [`heap_bound`].
