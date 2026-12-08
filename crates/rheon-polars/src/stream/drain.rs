@@ -1,0 +1,411 @@
+//! Advance a stream's clock to a time without feeding a new row, releasing and
+//! learning every held row whose wait (`embargo` or `label_clock`) has matured
+//! (`Bank::drain_to`).
+
+use super::*;
+
+/// Format a clock value concisely for refusal messages.
+pub(crate) fn format_clock_value(clock: ClockValue) -> String {
+    match clock {
+        ClockValue::F64(x) => format!("{x}"),
+        ClockValue::I64(v) => format!("{v}"),
+        ClockValue::Ns(ns) => format!("{ns} ns"),
+    }
+}
+
+/// Convert a row-count clock value into its integer row index, or refuse.
+fn row_target(spec: &Spec, clock: ClockValue) -> Result<u64, String> {
+    match clock {
+        ClockValue::I64(v) if v >= 0 => Ok(v as u64),
+        ClockValue::I64(v) => Err(format!(
+            "spec {:?}: drain_to clock must be a non-negative row index, but it is {v}. \
+             Pass an integer row index at or past the stream's current row.",
+            spec.name
+        )),
+        ClockValue::F64(x)
+            if x.is_finite() && x >= 0.0 && x.fract() == 0.0 && x <= (u64::MAX as f64) =>
+        {
+            Ok(x as u64)
+        }
+        ClockValue::F64(x) => Err(format!(
+            "spec {:?}: drain_to clock must be a finite non-negative integer row index, but it is \
+             {x}. Pass a whole row index at or past the stream's current row.",
+            spec.name
+        )),
+        ClockValue::Ns(_) => Err(format!(
+            "spec {:?}: drain_to received a temporal clock, but this spec has no clock column \
+             (row-count clock). Pass an integer row index instead.",
+            spec.name
+        )),
+    }
+}
+
+impl Stream {
+    /// Validate that `clock` can advance this stream without stepping backwards
+    /// or overflowing clock arithmetic. Called across all target streams before
+    /// any stream is mutated so refusals are atomic.
+    pub fn check_drain_clock(
+        &self,
+        spec: &Spec,
+        cfg: &rheon_core::ClockCfg,
+        clock: ClockValue,
+        group: &str,
+    ) -> Result<(), String> {
+        let prefix = format!("spec {:?}{group}", spec.name);
+        if spec.clock.is_none() {
+            let target = row_target(spec, clock)?;
+            if self.persisted.clock.started() {
+                let last_idx = self.persisted.clock.row_count().saturating_sub(1);
+                if target < last_idx {
+                    return Err(format!(
+                        "{prefix}: drain_to clock {target} is before the stream's current row \
+                         index {last_idx}. Pass a row index at or after {last_idx}."
+                    ));
+                }
+            }
+            return Ok(());
+        }
+        if let ClockValue::F64(x) = clock
+            && !x.is_finite()
+        {
+            return Err(format!(
+                "{prefix}: drain_to clock must be finite, but it is {x}. Pass a finite clock \
+                 value at or after the stream's last clock."
+            ));
+        }
+        if let Some(last) = self.persisted.clock.last_clock() {
+            if clock.is_before(last) {
+                let got = format_clock_value(clock);
+                let prev = format_clock_value(last);
+                return Err(format!(
+                    "{prefix}: drain_to clock {got} is before the stream's last clock {prev}. \
+                     Pass a clock value at or after {prev}."
+                ));
+            }
+            let raw = clock.delta(last);
+            if !raw.is_finite() {
+                let got = format_clock_value(clock);
+                let prev = format_clock_value(last);
+                return Err(format!(
+                    "{prefix}: drain_to step from {prev} to {got} overflows finite clock units. \
+                     Pass a closer clock value."
+                ));
+            }
+            if matches!(clock, ClockValue::F64(_)) {
+                let (removed, elapsed_removed) = self.persisted.clock.removed_times();
+                let d = raw.min(cfg.gap_cap);
+                if !(removed + (raw - d)).is_finite() || !elapsed_removed.is_finite() {
+                    let got = format_clock_value(clock);
+                    let prev = format_clock_value(last);
+                    return Err(format!(
+                        "{prefix}: drain_to step from {prev} to {got} overflows clock accounting. \
+                         Pass a closer clock value."
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Advance this stream's clock to `clock` without adding a new row,
+    /// releasing and learning every held row whose wait (`embargo` or
+    /// `label_clock`) has matured. Returns the number of held rows released.
+    ///
+    /// Caller must have validated `clock` with [`Self::check_drain_clock`]
+    /// first.
+    pub fn drain_to(
+        &mut self,
+        spec: &Spec,
+        cfg: &rheon_core::ClockCfg,
+        clock: ClockValue,
+        formula_slots: Option<&[usize]>,
+        parent_post: Option<&[f64]>,
+    ) -> u64 {
+        if !self.persisted.clock.started() {
+            return 0;
+        }
+        // Advance the stream's clock as a skipped (unaccepted) step to `clock`,
+        // folding the gap into `pending` so the next real row and `predict()`
+        // see the exact true gap from the last accepted row while stepping
+        // `last_clock` forward to `clock`.
+        let now_elapsed = if spec.clock.is_none() {
+            let target = row_target(spec, clock).expect("validated by check_drain_clock");
+            let last_idx = self.persisted.clock.row_count().saturating_sub(1);
+            let steps = target.saturating_sub(last_idx);
+            let (capped, stamp) = self.persisted.clock.advance_rows_skipped(cfg, steps);
+            self.persisted.held_break.capped |= capped;
+            stamp
+        } else {
+            let (adv, stamp) =
+                self.persisted
+                    .clock
+                    .advance_clock_skipped(cfg, &self.exact_caps, clock);
+            self.persisted.held_break.capped |= adv.capped;
+            stamp
+        };
+
+        if self.persisted.pending.is_empty() {
+            return 0;
+        }
+
+        let mut released: Vec<PendingRow> = Vec::new();
+        let mut plans: Vec<RowPlan> = Vec::new();
+
+        if spec.label_clock.is_some() {
+            let learned = self
+                .persisted
+                .label_learned
+                .get_or_insert_with(ClockState::new);
+            Self::release_labels_at(
+                clock,
+                usize::MAX,
+                cfg,
+                &self.exact_caps,
+                learned,
+                &mut self.persisted.label_newest,
+                &mut self.persisted.pending,
+                &mut released,
+                &mut plans,
+            );
+        } else {
+            while let Some(row) = self.persisted.pending.pop_front_if(|r| {
+                r.resolved
+                    && self
+                        .embargo
+                        .is_none_or(|e| e.passed(now_elapsed, r.arrived))
+            }) {
+                let slot = released.len();
+                let plan = RowPlan {
+                    ri: usize::MAX,
+                    i: usize::MAX,
+                    pending: slot,
+                    d_clock: row.d_clock,
+                    d_fresh: row.d_fresh,
+                    elapsed_step: row.d_clock,
+                    stamp: row.stamp,
+                    clock: row.clock,
+                    reset: false,
+                    blend: row.blend,
+                    session_changed: row.session_changed,
+                    backwards: false,
+                    stale: false,
+                    capped: row.capped,
+                    accept: true,
+                    want_coef: false,
+                    emit: false,
+                    drift_ri: usize::MAX,
+                    learn: true,
+                    buffered: false,
+                    parks: false,
+                    w: row.w,
+                    zero: Weightless::No,
+                    label: f64::NAN,
+                };
+                released.push(row);
+                plans.push(plan);
+            }
+        }
+
+        if released.is_empty() {
+            return 0;
+        }
+
+        // Keep `DataSummary` in step for any already-resolved formula targets
+        // that matured during this drain.
+        if let (Some(summary), Some(slots)) = (self.persisted.summary.as_mut(), formula_slots) {
+            let n_features = spec.features.len();
+            for plan in &plans {
+                let ys = &released[plan.pending].ys;
+                for &k in slots {
+                    if let Some(y) = ys[k] {
+                        summary.resolved(n_features, k, y);
+                    }
+                }
+                let plain = ys
+                    .iter()
+                    .enumerate()
+                    .any(|(k, y)| !slots.contains(&k) && y.is_some());
+                let formula = slots.iter().any(|&k| ys[k].is_some());
+                if plan.w > 0.0 && !plain && formula {
+                    summary.learned_late();
+                }
+            }
+        }
+
+        // Replay matured rows through the exact same `run_instance` path as
+        // `process_chunk`, with zero output rows (`ChunkOut::empty()`).
+        let drift_resets = spec.drift_action.as_deref() == Some("reset");
+        let coupled = !self.persisted.drift.is_empty() && drift_resets;
+        let min_weight = std::mem::take(&mut self.min_weight);
+        let mut out = ChunkOut::new(spec, self.n_models(), self.n_slots(), 0);
+        let features = FeatureRows::pooled();
+        let targets: [Vec<f64>; 0] = [];
+        let front_cuts: [Option<f64>; 0] = [];
+        let places: [(u32, u32); 0] = [];
+        let rows_before = self.persisted.rows_seen;
+
+        let models = self.models.iter_mut().map(|(_, m)| ModelRef::Learn(m));
+        let rings = self
+            .persisted
+            .resid_win
+            .iter_mut()
+            .map(|r| r.as_mut().map(SpreadRef::Learn));
+        let diag = Diagnostics {
+            resid_var: &mut self.persisted.resid_var,
+            resid_w: &mut self.persisted.resid_w,
+            drift: &mut self.persisted.drift,
+            resid_q: &mut self.persisted.resid_q,
+            autocorr: &mut self.persisted.autocorr,
+            metrics: &mut self.persisted.metrics,
+            scores: &mut self.persisted.scores,
+            interval_scores: &mut self.persisted.interval_scores,
+            conformal: &mut self.persisted.conformal,
+            conformal_multi: &mut self.persisted.conformal_multi,
+            conformal_p: &mut self.persisted.conformal_p,
+            checks: &mut self.persisted.checks,
+            scratch: &mut self.scratch,
+            score_pred: &mut self.persisted.score_pred,
+            decay_time: &mut self.persisted.decay_time,
+            restarted: &mut self.persisted.restarted,
+            pending_clock: &mut self.persisted.pending_clock,
+            notified: &mut self.persisted.notified,
+            refit_over_budget: self.persisted.refit_over_budget,
+            ungated_spread: self.persisted.ungated_spread,
+            weighted_autocorr: self.persisted.weighted_autocorr,
+            ungated_drift: self.persisted.ungated_drift,
+            group_hash: self.group_hash,
+            held_rows: 0,
+        };
+        let mut built = build_instances(
+            spec,
+            models,
+            rings,
+            &self.decays,
+            &self.check_cfgs,
+            diag,
+            &mut out,
+            0,
+            rows_before,
+        );
+        let insts = built.as_mut_slice();
+        let mut fired: Vec<usize> = Vec::new();
+        if let Some(post) = parent_post {
+            // Re-arm the parent's ready post-row coefficients before each
+            // replayed row because `ewridge` clears step priors after each
+            // step.
+            for pi in 0..plans.len() {
+                let mut seen = false;
+                let single_reset = !coupled && drift_resets && insts.len() == 1;
+                for inst in insts.iter_mut() {
+                    if let Some(m) = inst.model.learning() {
+                        m.set_step_priors_flat(None, Some(post));
+                    }
+                    seen |= run_instance(
+                        inst,
+                        &plans[pi..=pi],
+                        &features,
+                        &targets,
+                        &released,
+                        &min_weight,
+                        single_reset,
+                        None,
+                        &front_cuts,
+                        &places,
+                        None,
+                        None,
+                    );
+                    if let Some(m) = inst.model.learning() {
+                        m.clear_step_priors();
+                    }
+                }
+                if seen && (coupled || single_reset) {
+                    if coupled {
+                        insts.iter_mut().for_each(Instance::reset);
+                    }
+                    fired.push(pi);
+                }
+            }
+        } else if coupled && insts.len() > 1 {
+            for pi in 0..plans.len() {
+                let mut seen = false;
+                for inst in insts.iter_mut() {
+                    seen |= run_instance(
+                        inst,
+                        &plans[pi..=pi],
+                        &features,
+                        &targets,
+                        &released,
+                        &min_weight,
+                        false,
+                        None,
+                        &front_cuts,
+                        &places,
+                        None,
+                        None,
+                    );
+                }
+                if seen {
+                    insts.iter_mut().for_each(Instance::reset);
+                    fired.push(pi);
+                }
+            }
+        } else if insts.len() > 1 {
+            use rayon::prelude::*;
+            let run = |inst: &mut Instance| {
+                run_instance(
+                    inst,
+                    &plans,
+                    &features,
+                    &targets,
+                    &released,
+                    &min_weight,
+                    false,
+                    None,
+                    &front_cuts,
+                    &places,
+                    None,
+                    None,
+                );
+            };
+            if crate::pool::inline() {
+                insts.iter_mut().for_each(run);
+            } else {
+                insts.par_iter_mut().for_each(run);
+            }
+        } else if let Some(inst) = insts.first_mut() {
+            run_instance(
+                inst,
+                &plans,
+                &features,
+                &targets,
+                &released,
+                &min_weight,
+                drift_resets,
+                Some(&mut fired),
+                &front_cuts,
+                &places,
+                None,
+                None,
+            );
+        }
+        drop(built);
+        self.min_weight = min_weight;
+
+        // Update `last_learned` identically to `process_chunk`.
+        let has_targets = !spec.targets.is_empty();
+        let mut fired = fired.into_iter().peekable();
+        for (pi, plan) in plans.iter().enumerate() {
+            let restarted_here = fired.next_if_eq(&pi).is_some();
+            let has_target = !has_targets || released[plan.pending].ys.iter().any(Option::is_some);
+            if plan.accept && plan.learn && plan.w > 0.0 && (restarted_here || has_target) {
+                self.persisted.last_learned = if restarted_here {
+                    None
+                } else {
+                    released[plan.pending].clock
+                };
+            }
+        }
+
+        released.len() as u64
+    }
+}

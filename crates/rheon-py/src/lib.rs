@@ -1137,6 +1137,69 @@ impl PyModelBank {
             .map_err(PyValueError::new_err)
     }
 
+    /// Per spec: `(clock_dtype_kind, tz, has_clock, has_duration)` so Python
+    /// can validate and convert temporal / integer / float clock arguments
+    /// cleanly for [`Self::drain_to`].
+    #[allow(clippy::type_complexity)]
+    fn clock_dtypes(
+        slf: &Bound<'_, Self>,
+    ) -> PyResult<Vec<(Option<String>, Option<String>, bool, bool)>> {
+        let this = slf.try_borrow().map_err(|_| busy("clock_dtypes"))?;
+        let dtypes = this.inner.clock_dtypes();
+        Ok(this
+            .inner
+            .specs()
+            .iter()
+            .enumerate()
+            .map(|(si, spec)| {
+                let has_clock = spec.clock.is_some();
+                let has_duration = spec.clock_spans().iter().any(|(_, sp)| sp.is_duration());
+                let (kind, tz) = match dtypes.get(si).and_then(Option::as_ref) {
+                    None => (None, None),
+                    Some(rheon_polars::ClockDtype::Rows) => (Some("rows".to_string()), None),
+                    Some(rheon_polars::ClockDtype::Numeric) => (Some("numeric".to_string()), None),
+                    Some(rheon_polars::ClockDtype::Int(_)) => (Some("int".to_string()), None),
+                    Some(rheon_polars::ClockDtype::Date) => (Some("date".to_string()), None),
+                    Some(rheon_polars::ClockDtype::Datetime { tz, .. }) => {
+                        (Some("datetime".to_string()), tz.clone())
+                    }
+                    Some(rheon_polars::ClockDtype::Duration { .. }) => {
+                        (Some("duration".to_string()), None)
+                    }
+                };
+                (kind, tz, has_clock, has_duration)
+            })
+            .collect())
+    }
+
+    /// Advance the clock to a time without feeding a row, releasing and
+    /// learning every held row whose wait has matured (`Bank::drain_to`).
+    #[pyo3(signature = (kind, f64_val, i64_val, spec=None, keys=None))]
+    fn drain_to(
+        slf: &Bound<'_, Self>,
+        kind: &str,
+        f64_val: f64,
+        i64_val: i64,
+        spec: Option<usize>,
+        keys: Option<Vec<Option<String>>>,
+    ) -> PyResult<u64> {
+        let cv = match kind {
+            "f64" => ClockValue::F64(f64_val),
+            "i64" => ClockValue::I64(i64_val),
+            "ns" => ClockValue::Ns(i64_val),
+            other => {
+                return Err(PyValueError::new_err(format!(
+                    "drain_to: unknown clock kind {other:?}. Pass one of \"f64\", \"i64\", or \"ns\"."
+                )));
+            }
+        };
+        let mut this = slf.try_borrow_mut().map_err(|_| busy("drain_to"))?;
+        let key_vec = keys.map(|ks| ks.into_iter().map(GroupKey).collect::<Vec<_>>());
+        this.inner
+            .drain_to_selected(cv, spec, key_vec.as_deref())
+            .map_err(|e| bank_err(&e))
+    }
+
     fn rows_fed(slf: &Bound<'_, Self>) -> PyResult<u64> {
         let this = slf.try_borrow().map_err(|_| busy("rows_fed"))?;
         Ok(this.inner.rows_fed())

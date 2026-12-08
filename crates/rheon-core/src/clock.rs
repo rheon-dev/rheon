@@ -829,7 +829,7 @@ impl ClockValue {
     /// `self` minus `prev`, in clock units: for two temporal values, the
     /// seconds between them, taken in integer nanoseconds and rounded once;
     /// for two integer ones, their difference in integers, rounded once.
-    fn delta(self, prev: Self) -> f64 {
+    pub fn delta(self, prev: Self) -> f64 {
         match (self, prev) {
             (Self::Ns(c), Self::Ns(p)) => seconds_of_ns(i128::from(c) - i128::from(p)),
             (Self::F64(c), Self::F64(p)) => c - p,
@@ -1094,6 +1094,81 @@ impl ClockState {
         session: Option<u64>,
     ) -> ClockAdvance {
         self.step(cfg, None, clock, session, true, true)
+    }
+
+    /// Number of rows advanced on a row-count clock (`0` before the first
+    /// stamped row).
+    pub fn row_count(&self) -> u64 {
+        self.exact.as_ref().map_or(0, |e| e.rows)
+    }
+
+    /// Advance a clocked stream to `clock` without learning or accepting a
+    /// row (for `Bank::drain_to`), staying in the current session.
+    ///
+    /// Returns `(advance, elapsed_stamp_at_clock)`: `elapsed_stamp_at_clock`
+    /// is the exact elapsed stamp that an accepted row at `clock` would see,
+    /// while `self`'s `last_clock` advances to `clock` and its elapsed gap
+    /// folds into `pending` (capped per `cfg.gap_cap`) so subsequent rows
+    /// and `predict` read the exact true distance from the last accepted row.
+    /// Calling again at the same `clock` leaves `self` unchanged.
+    pub fn advance_clock_skipped(
+        &mut self,
+        cfg: &ClockCfg,
+        caps: &ExactCaps,
+        clock: ClockValue,
+    ) -> (ClockAdvance, Option<Stamp>) {
+        let session = self.prev_session;
+        let mut probe = self.clone();
+        let probed = probe.advance_stamped(cfg, caps, Some(clock), session, true);
+        if self.prev_clock == Some(clock) {
+            return (
+                ClockAdvance {
+                    d_clock: 0.0,
+                    elapsed: 0.0,
+                    reset: false,
+                    session_changed: false,
+                    backwards: None,
+                    skipped_step_back: false,
+                    disorder: None,
+                    capped: false,
+                    accepted: false,
+                    stamp: None,
+                    elapsed_stamp: probed.elapsed_stamp,
+                },
+                probed.elapsed_stamp,
+            );
+        }
+        let saved_rows = self.exact.as_ref().map(|e| e.rows);
+        let adv = self.advance_stamped(cfg, caps, Some(clock), session, false);
+        if let (Some(ex), Some(rows)) = (self.exact.as_mut(), saved_rows) {
+            ex.rows = rows;
+        }
+        (adv, probed.elapsed_stamp)
+    }
+
+    /// Advance an unclocked (row-count) stream by `steps` skipped rows in
+    /// O(1), returning the elapsed stamp at the new last row index
+    /// (`exact.rows - 1`). A zero-step advance returns the current elapsed
+    /// stamp without mutating `self`.
+    pub fn advance_rows_skipped(&mut self, cfg: &ClockCfg, steps: u64) -> (bool, Option<Stamp>) {
+        if !self.started {
+            return (false, None);
+        }
+        let ex = self.exact.get_or_insert_with(Exact::default);
+        let mut capped = false;
+        if steps > 0 {
+            let s = steps as f64;
+            let d_each = 1.0f64.min(cfg.gap_cap);
+            capped = cfg.gap_cap < 1.0;
+            self.pending += s * d_each;
+            self.skipped_elapsed += s;
+            ex.rows = ex.rows.saturating_add(steps);
+            if d_each != 1.0 {
+                ex.removed += s * (1.0 - d_each);
+            }
+        }
+        let last_place = ex.rows.saturating_sub(1) as f64;
+        (capped, Some(Stamp::Raw(last_place, ex.elapsed_removed)))
     }
 
     /// The refusal [`Self::advance`] would report for this row -- its
@@ -4935,5 +5010,72 @@ mod task_252_paths {
         assert!(s_eq.skipped_step_back && !s_eq.reset);
         let s_gt = ic.advance_stamped(&icfg, &caps, Some(ClockValue::I64(9)), None, true);
         assert!(s_gt.reset && !s_gt.skipped_step_back);
+    }
+
+    #[test]
+    fn advance_clock_skipped_folds_gap_and_matches_uninterrupted_step() {
+        let cfg = ClockCfg {
+            gap_cap: 50.0,
+            on_clock_reset: OnClockReset::Error,
+            session_gap: None,
+            min_backwards_jump: 0.0,
+        };
+        let caps = ExactCaps::default();
+
+        // Float clock: single step 10 -> 70 vs drain 10 -> 40 -> 60 then accept 70.
+        let mut direct = ClockState::new();
+        direct.advance_stamped(&cfg, &caps, Some(ClockValue::F64(10.0)), None, true);
+        let d_adv = direct.advance_stamped(&cfg, &caps, Some(ClockValue::F64(70.0)), None, true);
+
+        let mut drained = ClockState::new();
+        drained.advance_stamped(&cfg, &caps, Some(ClockValue::F64(10.0)), None, true);
+        let rows_before = drained.row_count();
+        let (a1, s1) = drained.advance_clock_skipped(&cfg, &caps, ClockValue::F64(40.0));
+        assert!(!a1.capped && s1.is_some());
+        assert_eq!(drained.row_count(), rows_before);
+        // Idempotent repeat at the same clock.
+        let (a_dup, s_dup) = drained.advance_clock_skipped(&cfg, &caps, ClockValue::F64(40.0));
+        assert!(!a_dup.capped && s_dup == s1);
+        let (_, _) = drained.advance_clock_skipped(&cfg, &caps, ClockValue::F64(60.0));
+        let dr_adv = drained.advance_stamped(&cfg, &caps, Some(ClockValue::F64(70.0)), None, true);
+        assert_eq!(dr_adv.d_clock, d_adv.d_clock);
+        assert_eq!(dr_adv.elapsed, d_adv.elapsed);
+        assert_eq!(dr_adv.capped, d_adv.capped);
+        assert_eq!(dr_adv.stamp, d_adv.stamp);
+        assert_eq!(dr_adv.elapsed_stamp, d_adv.elapsed_stamp);
+
+        // Temporal ns clock: 0 -> 10s via drain at 6s matches direct 0 -> 10s.
+        let sec = 1_000_000_000i64;
+        let mut t_dir = ClockState::new();
+        t_dir.advance_stamped(&cfg, &caps, Some(ClockValue::Ns(0)), None, true);
+        let td = t_dir.advance_stamped(&cfg, &caps, Some(ClockValue::Ns(10 * sec)), None, true);
+
+        let mut t_dr = ClockState::new();
+        t_dr.advance_stamped(&cfg, &caps, Some(ClockValue::Ns(0)), None, true);
+        let (_, ts) = t_dr.advance_clock_skipped(&cfg, &caps, ClockValue::Ns(6 * sec));
+        assert_eq!(ts, Some(Stamp::Ns(6 * i128::from(sec))));
+        let tr = t_dr.advance_stamped(&cfg, &caps, Some(ClockValue::Ns(10 * sec)), None, true);
+        assert_eq!(tr.d_clock, td.d_clock);
+        assert_eq!(tr.stamp, td.stamp);
+        assert_eq!(tr.elapsed_stamp, td.elapsed_stamp);
+
+        // Row-count clock: O(1) advance_rows_skipped matches step-by-step skipped rows.
+        let mut r_step = ClockState::new();
+        let mut r_fast = ClockState::new();
+        for _ in 0..5 {
+            r_step.advance_stamped(&cfg, &caps, None, None, true);
+            r_fast.advance_stamped(&cfg, &caps, None, None, true);
+        }
+        for _ in 0..4 {
+            r_step.advance_stamped(&cfg, &caps, None, None, false);
+        }
+        let (capped, stamp) = r_fast.advance_rows_skipped(&cfg, 4);
+        assert!(!capped && stamp == Some(Stamp::Raw(8.0, 0.0)));
+        let rs = r_step.advance_stamped(&cfg, &caps, None, None, true);
+        let rf = r_fast.advance_stamped(&cfg, &caps, None, None, true);
+        assert_eq!(rf.d_clock, rs.d_clock);
+        assert_eq!(rf.elapsed, rs.elapsed);
+        assert_eq!(rf.stamp, rs.stamp);
+        assert_eq!(rf.elapsed_stamp, rs.elapsed_stamp);
     }
 }

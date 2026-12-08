@@ -315,6 +315,21 @@ oracle numbers, measured cost, fixtures and schema steps, what is left, and ques
   - **§5 overlap:** None.
 - **What moves, cost & Rule 5:** **Zero code or output moves** (`SCHEMA_VERSION = 72`, `0` extra state bytes, no per-row path/layout/default changed so no ABBA timing needed). Built-in adaptive/fixed binning for continuous `x` remains a future feature if the user wants it (no unrequested API added).
 
+### Task `609` — `Bank::drain_to(clock)`
+
+- **Status:** `done`.
+- **Changes & §5 overlap note:**
+  - `crates/rheon-core/src/clock.rs`: added `ClockState::row_count`, `ClockState::advance_clock_skipped` (advances `last_clock` to `clock`, folds elapsed gap into `pending`/`skipped_ns`, preserves `exact.rows`, idempotent at same `clock`), and `ClockState::advance_rows_skipped` (O(1) row-count skip advance); exported `ClockValue::delta`.
+  - `crates/rheon-polars/src/stream/label_delay.rs`: factored shared `Stream::release_labels_at` out of `Stream::release_labels`.
+  - `crates/rheon-polars/src/stream/drain.rs` (new): `Stream::check_drain_clock` (atomic validation for finite, monotonicity, integer/row-count bounds, and finite clock accounting) and `Stream::drain_to` (advances clock, releases matured `embargo` / `label_clock` rows, updates `DataSummary` for already-resolved formula targets, replays matured rows through `build_instances` + `run_instance` with `ChunkOut::new(..., 0)` and re-armed `parent_post` per step for `prior_from`, updates `last_learned` without bumping `rows_seen`).
+  - `crates/rheon-polars/src/stream.rs`: registered `mod drain;`, re-exported `IntWidth`, guarded `write_smoothed*` with `if at < inst.n_rows` when `n_rows == 0`.
+  - `crates/rheon-polars/src/bank/drain.rs` (new) & `bank.rs`: `Bank::clock_dtypes`, `Bank::drain_to(clock)`, and `Bank::drain_to_selected(clock, spec, keys)` with 3-phase atomic execution (phase 1 clock dtype/width/step-back validation + mixed clocked/unclocked check, phase 2 copy-based pre-pass for `state_over_cap`/`window_over_budget`/`max_total_bytes` including transitive `prior_from` ancestors, phase 3 topological layer mutation releasing `refit_reserved`, emitting `say_notices`, and calling `note_total`).
+  - `crates/rheon-bank/src/bank.rs`: exposed `Bank::drain_to(&mut self, clock: Clock) -> Result<u64, Error>`.
+  - `crates/rheon-py/src/lib.rs`, `python/rheon/_rheon.pyi`, `python/rheon/polars/_bank.py`, `tests/api_surface.txt`: exposed `ModelBank.drain_to(clock, *, spec=None, group=None) -> int` supporting float, int, `datetime` (naive & tz-aware with exact integer-ns conversion and tz matching), `date`, `timedelta`, and row-count clocks, emitting `ReadinessWarning` notices.
+  - Docs & tests: `docs/how-to/learn-targets-known-late.md`, `CHANGELOG.md`, `writing_ratchet.toml` (`0` findings on both new `drain.rs` files), `crates/rheon-core/src/clock.rs` unit test, `crates/rheon-bank/tests/parity.rs` test, `tests/test_label_delay.py::TestDrainTo` (7 suites covering uninterrupted-stream bit-identity, sentinel-row oracle parity + clean `settled_frac`, partial vs full drain, `label_clock`, temporal/int/row clocks, `group=`/`spec=` filters, atomic step-back/dtype/cap refusals, `prior_from`, `kalman smooth_lag`, and mixed banks).
+  - **§5 overlap:** Kept `stream.rs` and `bank.rs` changes minimal (new logic isolated in `stream/drain.rs` and `bank/drain.rs`, staying under `MAX_SOURCE_BYTES`).
+- **What moves, cost & Rule 5:** **Zero output moves** (`scripts/compare_release.py --against 2.1.0`: PASS, `0` new moves), **zero per-row hot-path change** (only an off-path method, so no ABBA timing needed), **`0` extra state bytes**, `SCHEMA_VERSION = 72` unchanged.
+
 ## 7. The tasks delegated to you
 
 Work them in this order (it puts the self-contained ones first). Each entry is in `docs/PLAN.md` on this base except

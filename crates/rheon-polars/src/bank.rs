@@ -1733,6 +1733,7 @@ fn compare_targets(
 
 mod cap_prepass;
 mod closed_rows;
+mod drain;
 mod inline;
 pub(crate) mod refusals;
 mod total;

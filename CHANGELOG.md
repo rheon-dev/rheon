@@ -34,6 +34,17 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Added
 
+- **`Bank::drain_to(clock)` / `ModelBank.drain_to(clock, *, spec=None, group=None)`**
+  (PLAN 609). Advances each selected stream's clock to `clock` without feeding
+  a sentinel row, releasing and learning every held row whose `embargo` or
+  `label_clock` wait has matured while leaving `rows_fed` unchanged and
+  learning nothing else. Supports floating-point, integer, `Date`, `Datetime`
+  (naive and timezone-aware), `Duration`, and row-count clocks; runs in
+  topological order for `prior_from` hierarchies; preserves bit-for-bit
+  parity with uninterrupted continuation streams when real rows later arrive
+  at or past `clock`; and validates clock types, monotonicity, and state caps
+  atomically before mutating any stream. Zero output moves, zero extra state
+  bytes (`SCHEMA_VERSION = 72`).
 - **`ModelBank.check()` warns on delayed conformal feedback (`conformal_delay`)**
   (PLAN 603). When a spec sets `conformal` with a fixed numeric `conformal_rate`
   under `embargo` or `label_clock` and the delayed loop gain `rate * g(alpha) * n`

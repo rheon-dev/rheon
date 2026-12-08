@@ -308,3 +308,66 @@ fn prior_from_cap_refusal_keeps_rheon_bank_unbroken() {
     assert!(!bank.is_broken());
     assert_eq!(bank.save_bytes().unwrap(), saved);
 }
+
+#[test]
+fn drain_to_releases_matured_rows_and_matches_uninterrupted_continuation() {
+    let specs = Spec::list_from_json(
+        r#"[{
+            "name": "m",
+            "model": {"type": "ewridge", "ridge": 0.1, "standardize": false},
+            "targets": ["y"],
+            "features": ["x"],
+            "clock": "t",
+            "half_life": 20.0,
+            "gap_cap": 100.0,
+            "embargo": 3.0,
+            "min_weight": 1.0
+        }]"#,
+    )
+    .unwrap();
+    let t: Vec<f64> = (0..15).map(|i| i as f64).collect();
+    let x: Vec<f64> = (0..15).map(|i| ((i % 5) as f64) - 2.0).collect();
+    let y: Vec<f64> = x.iter().map(|&v| 1.5 + 2.5 * v).collect();
+
+    let first = rheon_bank::Batch::new(&[
+        rheon_bank::Column::f64("t", &t[..10]),
+        rheon_bank::Column::f64("x", &x[..10]),
+        rheon_bank::Column::f64("y", &y[..10]),
+    ])
+    .unwrap();
+    let rest = rheon_bank::Batch::new(&[
+        rheon_bank::Column::f64("t", &t[10..]),
+        rheon_bank::Column::f64("x", &x[10..]),
+        rheon_bank::Column::f64("y", &y[10..]),
+    ])
+    .unwrap();
+
+    let mut reference = Bank::new(specs.clone()).unwrap();
+    reference.fit_predict(&first).unwrap();
+    let ref_out = reference.fit_predict(&rest).unwrap();
+
+    let mut bank = Bank::new(specs).unwrap();
+    bank.fit_predict(&first).unwrap();
+    assert_eq!(bank.rows_fed(), 10);
+    // Step back is refused atomically.
+    let saved = bank.save_bytes().unwrap();
+    let back = bank.drain_to(rheon_bank::Clock::F64(5.0)).unwrap_err();
+    assert_eq!(back.kind(), rheon_bank::ErrorKind::Refused);
+    assert_eq!(bank.save_bytes().unwrap(), saved);
+    // Wrong clock type maps to ErrorKind::WrongType and leaves bank unchanged.
+    let wrong = bank.drain_to(rheon_bank::Clock::Nanos(10)).unwrap_err();
+    assert_eq!(wrong.kind(), rheon_bank::ErrorKind::WrongType);
+    assert_eq!(bank.save_bytes().unwrap(), saved);
+    // Drain to t=10.0 releases the row at t=7.0 without changing rows_fed.
+    assert_eq!(bank.drain_to(rheon_bank::Clock::F64(10.0)).unwrap(), 1);
+    assert_eq!(bank.rows_fed(), 10);
+    let got_out = bank.fit_predict(&rest).unwrap();
+    assert_eq!(
+        got_out[0].field("pred_y").unwrap().as_f64().unwrap(),
+        ref_out[0].field("pred_y").unwrap().as_f64().unwrap()
+    );
+    assert_eq!(bank.save_bytes().unwrap(), reference.save_bytes().unwrap());
+    // Full drain past remaining 3 held rows.
+    assert_eq!(bank.drain_to(rheon_bank::Clock::F64(20.0)).unwrap(), 3);
+    assert_eq!(bank.drain_to(rheon_bank::Clock::F64(20.0)).unwrap(), 0);
+}

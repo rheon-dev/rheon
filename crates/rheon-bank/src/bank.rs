@@ -232,6 +232,29 @@ impl Bank {
         self.learn(batch, true).map(drop)
     }
 
+    /// Advance the bank's clock to `clock` without feeding a new row,
+    /// releasing and learning every held row whose wait (`embargo` or
+    /// `label_clock`) has matured, and learning nothing else.
+    ///
+    /// Returns the total number of held rows released across all specs and
+    /// groups. Validation and state-cap checks run before any stream is
+    /// mutated, so a refusal leaves the bank unchanged.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorKind::WrongType`] if `clock` does not match a spec's clock
+    /// type; [`ErrorKind::Refused`] if `clock` is non-finite, steps backward
+    /// behind a stream's last clock, overflows clock arithmetic, exceeds a
+    /// state cap or window budget, or if the bank is broken.
+    pub fn drain_to(&mut self, clock: Clock) -> Result<u64, Error> {
+        let cv = match clock {
+            Clock::F64(x) => rheon_polars::rheon_core::ClockValue::F64(x),
+            Clock::I64(v) => rheon_polars::rheon_core::ClockValue::I64(v),
+            Clock::Nanos(ns) => rheon_polars::rheon_core::ClockValue::Ns(ns),
+        };
+        self.inner.drain_to(cv).map_err(|e| Error::from_polars(&e))
+    }
+
     fn learn(
         &mut self,
         batch: &Batch,

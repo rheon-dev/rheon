@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import datetime
 import io
 import numbers
 import operator
@@ -99,6 +100,138 @@ def _refuse_called(name: str) -> NoReturn:
     raise TypeError(
         f"{who}: it is a property, so it takes no call. Read bank.{name} without the call."
     )
+
+
+_EPOCH_DATE = datetime.date(1970, 1, 1)
+_EPOCH_NAIVE = datetime.datetime(1970, 1, 1)
+_EPOCH_UTC = datetime.datetime(1970, 1, 1, tzinfo=datetime.UTC)
+_I64_MIN = -(1 << 63)
+_I64_MAX = (1 << 63) - 1
+
+
+def _to_drain_clock(
+    clock: float | int | datetime.datetime | datetime.date | datetime.timedelta,
+    meta: list[tuple[str | None, str | None, bool, bool]],
+    names: list[str],
+    spec_index: int | None,
+) -> tuple[str, float, int]:
+    """Validate and convert a Python clock argument for ``ModelBank.drain_to``."""
+    who = "ModelBank.drain_to"
+    if isinstance(clock, bool) or clock is None:
+        msg = (
+            f"{who}: clock must be a number, date, datetime, or timedelta, not "
+            f"{type(clock).__name__}. Pass a clock value matching the bank's clock column."
+        )
+        raise WrongTypeError(msg)
+
+    any_clocked = any(has_clock for _, _, has_clock, _ in meta)
+    if spec_index is not None:
+        selected = [spec_index]
+    else:
+        selected = [
+            i for i, (_, _, has_clock, _) in enumerate(meta) if has_clock or not any_clocked
+        ]
+
+    if isinstance(clock, datetime.datetime):
+        for i in selected:
+            kind, tz, _, _ = meta[i]
+            if kind == "datetime":
+                if tz is not None and clock.tzinfo is None:
+                    msg = (
+                        f'spec "{names[i]}": clock column has time zone {tz!r}, but drain_to '
+                        "received a naive datetime. Pass a timezone-aware datetime."
+                    )
+                    raise WrongTypeError(msg)
+                if tz is None and clock.tzinfo is not None:
+                    msg = (
+                        f'spec "{names[i]}": clock column has no time zone, but drain_to '
+                        "received a timezone-aware datetime. Pass a naive datetime."
+                    )
+                    raise WrongTypeError(msg)
+            elif kind in ("date", "duration"):
+                msg = (
+                    f'spec "{names[i]}": clock column is a {kind}, but drain_to received a '
+                    f"datetime. Pass a {kind} value matching the clock column."
+                )
+                raise WrongTypeError(msg)
+        delta = (
+            clock.astimezone(datetime.UTC) - _EPOCH_UTC
+            if clock.tzinfo is not None
+            else clock - _EPOCH_NAIVE
+        )
+        ns = (delta.days * 86_400 + delta.seconds) * 1_000_000_000 + delta.microseconds * 1_000
+        if not (_I64_MIN <= ns <= _I64_MAX):
+            msg = (
+                f"{who}: datetime {clock!r} overflows 64-bit nanoseconds. Pass a timestamp "
+                "between 1677-09-21 and 2262-04-11."
+            )
+            raise ValueError(msg)
+        return ("ns", 0.0, ns)
+
+    if isinstance(clock, datetime.date):
+        for i in selected:
+            kind = meta[i][0]
+            if kind in ("datetime", "duration"):
+                msg = (
+                    f'spec "{names[i]}": clock column is a {kind}, but drain_to received a date. '
+                    f"Pass a {kind} value matching the clock column."
+                )
+                raise WrongTypeError(msg)
+        ns = (clock - _EPOCH_DATE).days * 86_400 * 1_000_000_000
+        if not (_I64_MIN <= ns <= _I64_MAX):
+            msg = (
+                f"{who}: date {clock!r} overflows 64-bit nanoseconds. Pass a date between "
+                "1677-09-22 and 2262-04-11."
+            )
+            raise ValueError(msg)
+        return ("ns", 0.0, ns)
+
+    if isinstance(clock, datetime.timedelta):
+        for i in selected:
+            kind = meta[i][0]
+            if kind in ("date", "datetime"):
+                msg = (
+                    f'spec "{names[i]}": clock column is a {kind}, but drain_to received a '
+                    f"timedelta. Pass a {kind} value matching the clock column."
+                )
+                raise WrongTypeError(msg)
+        ns = (clock.days * 86_400 + clock.seconds) * 1_000_000_000 + clock.microseconds * 1_000
+        if not (_I64_MIN <= ns <= _I64_MAX):
+            msg = (
+                f"{who}: timedelta {clock!r} overflows 64-bit nanoseconds. "
+                "Pass a smaller timedelta."
+            )
+            raise ValueError(msg)
+        return ("ns", 0.0, ns)
+
+    if isinstance(clock, numbers.Integral):
+        v = operator.index(clock)
+        kinds = {meta[i][0] for i in selected}
+        has_int_or_rows = any(meta[i][0] in ("int", "rows") or not meta[i][2] for i in selected)
+        if has_int_or_rows:
+            if "numeric" in kinds:
+                msg = (
+                    f"{who}: the bank mixes integer and floating-point clocks across specs. "
+                    "Pass spec= to drain each separately."
+                )
+                raise ValueError(msg)
+            if not (_I64_MIN <= v <= _I64_MAX):
+                msg = (
+                    f"{who}: integer clock {v} overflows 64-bit signed integers. "
+                    "Pass an integer inside signed 64-bit range."
+                )
+                raise ValueError(msg)
+            return ("i64", 0.0, v)
+        return ("f64", float(v), 0)
+
+    if isinstance(clock, numbers.Real):
+        return ("f64", float(clock), 0)
+
+    msg = (
+        f"{who}: clock must be a number, date, datetime, or timedelta, not "
+        f"{type(clock).__name__}. Pass a clock value matching the bank's clock column."
+    )
+    raise WrongTypeError(msg)
 
 
 def _group_keys(
@@ -595,6 +728,99 @@ class ModelBank:
                 )
                 raise TypeError(msg)
         return self._native.drop_groups(listed, index)
+
+    def drain_to(
+        self,
+        clock: float | int | datetime.datetime | datetime.date | datetime.timedelta,
+        *,
+        spec: str | int | None = None,
+        group: str | Iterable[str | None] | None = None,
+    ) -> int:
+        """Advance the clock to ``clock`` and learn every held row whose wait has ended.
+
+        Use it at the end of a stream or before scoring a checkpoint when
+        ``embargo`` or ``label_clock`` still holds rows whose labels have
+        matured, without feeding a dummy row. Validation and state-cap checks
+        run before any stream moves, so a refusal leaves the bank unchanged.
+
+        .. rubric:: Parameters
+
+        ``clock``
+            The time to advance to, in the type of the clock column: a
+            number, a ``date``, a ``datetime``, a ``timedelta``, or a
+            non-negative integer row index for a spec with no clock column.
+            Must be at or after each selected stream's last clock.
+        ``spec``
+            A spec's name or position, which drains that spec alone.
+            ``None``, the default, drains every spec in the bank.
+        ``group``
+            A group key or list of keys, which drains those groups alone,
+            with ``None`` in a list for the null group. ``None``, the
+            default, drains every group.
+
+        .. rubric:: Returns
+
+        ``int``: the number of held rows released and learned across the
+        selected specs and groups. :attr:`rows_fed` does not change, and no
+        new row is learned or buffered.
+
+        .. rubric:: Raises
+
+        :class:`~rheon.WrongTypeError`
+            ``clock`` does not match a selected spec's clock type or time
+            zone.
+        ``ValueError``
+            ``clock`` is non-finite, steps backward behind a stream's last
+            clock, overflows clock arithmetic, or releasing held rows would
+            exceed a state cap or window budget.
+        ``KeyError``
+            ``spec`` is a name the bank does not hold.
+        ``IndexError``
+            ``spec`` is a position the bank does not hold.
+
+        .. rubric:: Examples
+
+        .. code-block:: python
+
+            import polars as pl
+            from rheon import polars as rp
+
+            spec = rp.spec.ewridge(
+                "m",
+                targets=["y"],
+                features=["x"],
+                clock="t",
+                gap_cap=100.0,
+                half_life=10.0,
+                embargo=3.0,
+            )
+            bank = rp.ModelBank([spec])
+            df = pl.DataFrame(
+                {"t": [0.0, 1.0, 2.0, 3.0], "x": [1.0, 2.0, 3.0, 4.0], "y": [2.0, 4.0, 6.0, 8.0]}
+            )
+            bank.fit_predict(df)
+            released = bank.drain_to(6.0)
+            print(released)
+
+        .. code-block:: text
+
+            3
+
+        .. rubric:: See also
+
+        - :meth:`groups`, which reports each group's last clock value.
+        - :meth:`predict`, which scores against the updated state without
+          learning.
+        """
+        who = "ModelBank.drain_to"
+        index = None if spec is None else self._spec_index(spec, who)
+        keys = _group_keys(group, who)
+        meta = self._native.clock_dtypes()
+        names = self._native.spec_names()
+        kind, f64_val, i64_val = _to_drain_clock(clock, meta, names, index)
+        released = self._native.drain_to(kind, f64_val, i64_val, index, keys)
+        self._warn_notices()
+        return released
 
     @overload
     def skip_learned(self, frame: pl.DataFrame, *, clock_runs_on: bool = False) -> pl.DataFrame: ...

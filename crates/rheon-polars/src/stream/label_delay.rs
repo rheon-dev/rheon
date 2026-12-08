@@ -706,6 +706,26 @@ impl Stream {
         (released, out): (&mut Vec<PendingRow>, &mut Vec<RowPlan>),
     ) {
         let now = plan.clock.expect("a label_clock spec reads a clock column");
+        Self::release_labels_at(
+            now, plan.ri, &lr.cfg, &lr.caps, lr.learned, lr.newest, pending, released, out,
+        );
+    }
+
+    /// Release every held `label_clock` row whose label time `<= now`, in
+    /// label-time then arrival order, advancing `learned` and `newest`.
+    /// Shared by [`Self::hold_for_label`] and [`Self::drain_to`].
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn release_labels_at(
+        now: ClockValue,
+        drift_ri: usize,
+        cfg: &rheon_core::ClockCfg,
+        caps: &ExactCaps,
+        learned: &mut ClockState,
+        newest: &mut Option<(Stamp, f64)>,
+        pending: &mut VecDeque<PendingRow>,
+        released: &mut Vec<PendingRow>,
+        out: &mut Vec<RowPlan>,
+    ) {
         while pending
             .front()
             .and_then(|r| r.label)
@@ -716,17 +736,14 @@ impl Stream {
             // is before a skipped first row's label time alone
             // ([`Self::seed_labels`]): the clock starts over at it, a
             // step of 0, not a step back.
-            if lr
-                .learned
+            if learned
                 .last_clock()
                 .zip(row.label)
                 .is_some_and(|(last, l)| l.is_before(last))
             {
-                *lr.learned = ClockState::new();
+                *learned = ClockState::new();
             }
-            let adv = lr
-                .learned
-                .advance_stamped(&lr.cfg, &lr.caps, row.label, None, true);
+            let adv = learned.advance_stamped(cfg, caps, row.label, None, true);
             // Dated by its arrival, not its label (review 584, P4a-11, as X1-3
             // revised it): a row newer than the newest learned steps the
             // models by the capped clock of arrivals between the two, which
@@ -735,11 +752,11 @@ impl Stream {
             // older it is, so only the differences in delay discount, and
             // the delay every row shares does not shrink the weight the
             // models report and gate on.
-            let (d_clock, age) = match (*lr.newest, row.stamp) {
+            let (d_clock, age) = match (*newest, row.stamp) {
                 (Some((n, before)), Some(at)) => {
                     let ahead = at.since(n) + before;
                     if ahead >= 0.0 {
-                        *lr.newest = Some((at, 0.0));
+                        *newest = Some((at, 0.0));
                         (ahead, 0.0)
                     } else {
                         (0.0, -ahead)
@@ -747,7 +764,7 @@ impl Stream {
                 }
                 (_, at) => {
                     if let Some(at) = at {
-                        *lr.newest = Some((at, 0.0));
+                        *newest = Some((at, 0.0));
                     }
                     (row.d_clock, 0.0)
                 }
@@ -772,7 +789,7 @@ impl Stream {
                 accept: true,
                 want_coef: false,
                 emit: false,
-                drift_ri: plan.ri,
+                drift_ri,
                 learn: true,
                 buffered: false,
                 parks: false,
