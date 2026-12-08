@@ -1316,6 +1316,26 @@ functions or window operators, outside the `Moves:` grammar.
   the 60-digit projection is 3.7e-17 of a column's scale where it was
   4.1e-17, its largest 2.7e-15 where it was 2.5e-15. Helpers move:
   `rp.ops.bspline`, `rp.ops.natural_spline`.
+- **A row's diagnostics read from kept lists, not fresh ones** (PLAN 660):
+  the leverage, the error inflation and the Gram leverage Cook's distance
+  and DFBETAS read, and `kalman`'s reverting `predict`, each formed a dozen
+  lists a row and dropped them. They now work in lists kept per thread
+  (`scratch::lend`), and `rls` with equality constraints keeps the
+  projection its solve built for the readers of the next row, writing its
+  lists in place at each solve; `ewridge` with constraints reads its
+  projected diagonal once a solve, as it did without them. Allocations a
+  row, `ewridge_influence` 16.31 to 3.31 (the rest: the per-solve inverse
+  diagonal under an infinite half-life, and the bank's DFBETAS list),
+  `ewridge_hc2_k20` 4.40 to 0.40, `rls_constraints` 12.03 to 0.05, a
+  `kalman` row's three diagnostic reads 25 to 0 (49 to 0 reverting), `rls`'s
+  30 to 0 (68 to 0 constrained). Time a row on arm64 (ABBA, 6 rounds of 5,
+  both layouts, load 28 to 33 from other builds; the identical-binary
+  control within 0.97 to 1.02): `ewridge_influence` 0.68 and 0.71 of the
+  release's, `rls_constraints` 0.65 and 0.66, `ewridge_hc2_k20` 0.92 and
+  0.95; the cases that read none of it level (`kalman`, `rls`, `ewridge`,
+  `ewridge_constraints_k20`: +0.5% instructions, 0.99 and 1.03 of the time
+  across the two layouts). Every output and the saved state are the same
+  to the bit.
 
 - **A formula target held behind an embargo costs about 1% more per row**:
   `Bank::fit_predict` with a target that is a mean over the next ~1,000

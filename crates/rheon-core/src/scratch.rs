@@ -22,8 +22,26 @@
 //! outside this module fails the test, so a new scratch cannot go around the
 //! count.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::thread::LocalKey;
+
+/// `f` on the thread's buffers in `key`, lent for the call: taken out of the
+/// cell (made, empty, the first time and after a call that panicked), handed
+/// to `f`, and set back after it. Nothing is borrowed while `f` runs, so a
+/// call of the same function on the same thread -- one a rayon wait took up,
+/// or one `f` itself makes -- finds the cell empty and works in buffers of
+/// its own, rather than panicking on a borrow. The form for a function with
+/// many returns or a parallel section; a short, serial one borrows through
+/// [`with_borrow_mut`].
+pub(crate) fn lend<S: Default + 'static, T>(
+    key: &'static LocalKey<Cell<Option<Box<S>>>>,
+    f: impl FnOnce(&mut S) -> T,
+) -> T {
+    let mut bufs = key.take().unwrap_or_default();
+    let out = f(&mut bufs);
+    key.set(Some(bufs));
+    out
+}
 
 /// `f` on the thread's buffer in `key`, borrowed for the call. Nothing in
 /// `f` may open a parallel section: a test panics if it does.
@@ -86,6 +104,29 @@ mod tests {
 
     thread_local! {
         static BUF: RefCell<Vec<f64>> = const { RefCell::new(Vec::new()) };
+    }
+
+    #[derive(Default)]
+    struct Kept(Vec<f64>);
+
+    thread_local! {
+        static LENT: Cell<Option<Box<Kept>>> = const { Cell::new(None) };
+    }
+
+    /// A lent buffer is kept between calls, and a call inside a call works
+    /// in a buffer of its own where a borrow would have panicked.
+    #[test]
+    fn a_lent_buffer_is_kept_and_a_nested_call_gets_its_own() {
+        lend(&LENT, |outer| {
+            outer.0.push(1.0);
+            lend(&LENT, |inner| {
+                assert!(inner.0.is_empty());
+                inner.0.push(2.0);
+            });
+            assert_eq!(outer.0, [1.0]);
+        });
+        // The outer call set its buffer back last: that is the one kept.
+        lend(&LENT, |b| assert_eq!(b.0, [1.0]));
     }
 
     /// A parallel section under a borrow is refused, on this one thread and
