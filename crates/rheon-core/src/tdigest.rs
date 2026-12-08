@@ -86,6 +86,14 @@ use serde::{Deserialize, Serialize};
 /// no longer worth a sketch. No ceiling: `max_state_bytes` bounds it.
 pub const MIN_COMPRESSION: f64 = 10.0;
 
+type ReadScratch = (Vec<(f64, f64)>, Vec<(f64, f64)>);
+
+thread_local! {
+    /// The merge of a read's work space and result, kept by the thread.
+    static READ_SCRATCH: std::cell::RefCell<ReadScratch> =
+        const { std::cell::RefCell::new((Vec::new(), Vec::new())) };
+}
+
 /// A merging t-digest at one compression (the module's equations).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TDigest {
@@ -353,12 +361,7 @@ impl TDigest {
         if self.buffer.is_empty() {
             return f(&self.centroids);
         }
-        thread_local! {
-            static SCRATCH: std::cell::RefCell<(Vec<(f64, f64)>, Vec<(f64, f64)>)> =
-                const { std::cell::RefCell::new((Vec::new(), Vec::new())) };
-        }
-        SCRATCH.with(|s| {
-            let (all, out) = &mut *s.borrow_mut();
+        crate::scratch::with_borrow_mut(&READ_SCRATCH, |(all, out)| {
             // The buffer is kept sorted ([`Self::update`], [`Self::has_shape`]),
             // so the sort of the merge pass would leave it as it is.
             self.merge_sorted_into(&self.buffer, all, out);
