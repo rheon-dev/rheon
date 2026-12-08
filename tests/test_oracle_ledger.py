@@ -251,9 +251,7 @@ LEDGER_EXEMPT: dict[str, str] = {
 #: Kinds whose oracle is statistical, so a bound has room, and that have no
 #: 50-seed twin in `test_second_opinion_grids.py` yet (review X5-9). Only
 #: shrinks: a kind leaves once its group is in the ledger.
-LEDGER_PENDING: frozenset[str] = frozenset(
-    {"gmm", "dist_fit", "tdigest", "ddsketch", "vector_ar", "random_cut_forest"}
-)
+LEDGER_PENDING: frozenset[str] = frozenset({"gmm"})
 
 
 def _kinds() -> list[str]:
@@ -272,7 +270,15 @@ def test_every_kind_has_a_ledger_group_or_says_why_not():
     groups = list(DOC["group"])
 
     def has_group(k: str) -> bool:
-        return any(re.search(rf"(^|[._]){re.escape(k)}($|[._])", g) for g in groups)
+        longer = [o for o in kinds if o != k and re.search(rf"(^|_){re.escape(k)}($|_)", o)]
+        pat = re.compile(rf"(^|[._]){re.escape(k)}($|[._])")
+        for g in groups:
+            cleaned = g
+            for o in longer:
+                cleaned = cleaned.replace(o, "")
+            if pat.search(cleaned):
+                return True
+        return False
 
     missing = [
         k for k in kinds if not has_group(k) and k not in LEDGER_EXEMPT.keys() | LEDGER_PENDING
@@ -282,7 +288,7 @@ def test_every_kind_has_a_ledger_group_or_says_why_not():
         k for k in LEDGER_EXEMPT.keys() | LEDGER_PENDING if has_group(k) or k not in kinds
     )
     assert not stale, f"has a group now, or no such kind: drop it from the lists: {stale}"
-    assert len(LEDGER_PENDING) <= 6
+    assert len(LEDGER_PENDING) <= 1
 
 
 def test_the_ledger_the_hashes_and_the_guards_name_the_same_groups():

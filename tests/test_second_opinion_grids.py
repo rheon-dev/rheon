@@ -26,7 +26,20 @@ The single-seed tests stay where they are, the cheap check in the gate.
   against statsmodels' DFFITS (``tests/test_second_opinion_rls_errors.py``);
 - ``realized_decay``: ``realized`` under a decay and unequal weights against
   the papers' weighted measures written out in numpy, each sum ``fsum``'s
-  (``tests/test_realized.py``'s decay test, in ulps).
+  (``tests/test_realized.py``'s decay test, in ulps);
+- ``dist_fit``: ``dist_fit`` (Student-t and NIG) against scipy's weighted
+  log-likelihood maxima over 50 seeds (``tests/test_second_opinion_nig.py``);
+- ``tdigest``: ``tdigest`` through the bank against the ``tdigest`` package
+  and exact empirical ranks over 50 seeds (``tests/test_tdigest.py``);
+- ``ddsketch``: ``ddsketch`` through the bank against the ``ddsketch``
+  package and exact ``inverted_cdf`` quantiles over 50 seeds
+  (``tests/test_ddsketch.py``);
+- ``vector_ar``: ``vector_ar``'s IRF, orthogonalized IRF, standard errors
+  and FEVD against statsmodels' ``VARResults`` over 50 seeds
+  (``tests/test_second_opinion_vector_ar_irf.py``);
+- ``random_cut_forest``: ``random_cut_forest``'s mean CoDisp against
+  ``rrcf``'s batch-built trees over 50 seeds
+  (``tests/test_random_cut_forest.py``).
 
 Every grid is ``oracle_grid``: CI runs it on every push, no local run does,
 and the gate holds this library's outputs on the first seeds' inputs by a
@@ -35,16 +48,22 @@ hash instead.
 
 from __future__ import annotations
 
+import math
 import warnings
 from typing import Any
 
+import ddsketch as ddsketch_pkg
 import numpy as np
 import polars as pl
 import pytest
+import rrcf
 import statsmodels.api as sm
 import statsmodels.tsa.stattools as stattools
+import tdigest as tdigest_pkg
 from filterpy.kalman import KalmanFilter
+from scipy import optimize, stats
 from statsmodels.stats.outliers_influence import OLSInfluence
+from statsmodels.tsa.api import VAR
 
 import ledger
 import reference_realized as ref
@@ -661,3 +680,342 @@ def test_realized_under_a_decay_is_its_definition_over_fifty_seeds(half_life):
         ledger.record("realized_decay", f"{f}_{tag}_ulps", worst[f], floor=REALIZED_FLOOR[f])
         print(f"{f} {tag}: worst {max(worst[f]):.1f}")
         assert max(worst[f]) <= REALIZED_BOUND[f], (f, max(worst[f]), int(np.argmax(worst[f])))
+
+
+# --- dist_fit against scipy's log-likelihood maximum (review X5-9) ------------
+
+DIST_FIT_ROWS = 4_000
+CHI2_95_3 = 7.814727903251179
+CHI2_95_4 = 9.487729036781154
+
+
+def dist_fit_sample(family: str, seed: int) -> tuple[np.ndarray, pl.DataFrame]:
+    """Seeded heavy-tailed draws for the ``dist_fit`` twin grid."""
+    rng = np.random.default_rng(596_100 + seed)
+    if family == "t":
+        y = stats.t.rvs(df=4.0, loc=1.0, scale=2.0, size=DIST_FIT_ROWS, random_state=rng)
+    else:
+        y = stats.norminvgauss.rvs(
+            1.5, 0.5, loc=1.0, scale=2.0, size=DIST_FIT_ROWS, random_state=rng
+        )
+    df = pl.DataFrame({"t": np.arange(len(y), dtype=float), "y": y})
+    return y, df
+
+
+def dist_fit_last(family: str, frame: pl.DataFrame) -> dict[str, Any]:
+    spec = rp.spec.dist_fit(
+        "m", targets=["y"], family=family, half_life=float("inf"), clock="t", gap_cap=1e9
+    )
+    return rp.ModelBank([spec]).fit_predict(frame).unnest("m").row(-1, named=True)
+
+
+ledger.guard(
+    "dist_fit",
+    lambda: [
+        dist_fit_last(fam, dist_fit_sample(fam, s)[1]) for fam in ("t", "nig") for s in GUARD_SEEDS
+    ],
+    oracles=["scipy"],
+)
+
+
+def _dist_fit_gain_t(y: np.ndarray, last: dict[str, Any]) -> float:
+    at_fit = float(
+        np.sum(stats.t.logpdf(y, last["df_y"], loc=last["loc_y"], scale=last["scale_y"]))
+    )
+
+    def neg(p: np.ndarray) -> float:
+        return -float(
+            np.sum(stats.t.logpdf(y, 1.0 + math.exp(p[2]), loc=p[0], scale=math.exp(p[1])))
+        )
+
+    x0 = [last["loc_y"], math.log(last["scale_y"]), math.log(last["df_y"] - 1.0)]
+    res = optimize.minimize(
+        neg, x0, method="Nelder-Mead", options={"xatol": 1e-8, "fatol": 1e-8, "maxiter": 10_000}
+    )
+    return max(0.0, 2.0 * (-float(res.fun) - at_fit))
+
+
+def _dist_fit_gain_nig(y: np.ndarray, last: dict[str, Any]) -> float:
+    a, b, loc, scale = last["a_y"], last["b_y"], last["loc_y"], last["scale_y"]
+    at_fit = float(np.sum(stats.norminvgauss.logpdf(y, a, b, loc=loc, scale=scale)))
+
+    def neg(p: np.ndarray) -> float:
+        zeta = math.exp(p[3])
+        return -float(
+            np.sum(
+                stats.norminvgauss.logpdf(
+                    y, math.hypot(zeta, p[2]), p[2], loc=p[0], scale=math.exp(p[1])
+                )
+            )
+        )
+
+    x0 = [loc, math.log(scale), b, 0.5 * math.log(a * a - b * b)]
+    res = optimize.minimize(
+        neg, x0, method="Nelder-Mead", options={"xatol": 1e-8, "fatol": 1e-8, "maxiter": 15_000}
+    )
+    return max(0.0, 2.0 * (-float(res.fun) - at_fit))
+
+
+@pytest.mark.parametrize(("family", "bound"), [("t", 3.0 * CHI2_95_3), ("nig", 3.0 * CHI2_95_4)])
+def test_dist_fit_is_within_scipys_maximum_over_fifty_seeds(family: str, bound: float) -> None:
+    """Twice the log-likelihood gain scipy's maximum achieves over the bank's
+    recursive fit across 50 seeds (twin of ``test_second_opinion_nig.py``)."""
+    gains: list[float] = []
+    withheld = 0
+    for seed in SEEDS:
+        y, frame = dist_fit_sample(family, seed)
+        last = dist_fit_last(family, frame)
+        if last["withheld_reason_y"] is not None:
+            withheld += 1
+            continue
+        gain = _dist_fit_gain_t(y[:-1], last) if family == "t" else _dist_fit_gain_nig(y[:-1], last)
+        gains.append(gain)
+    assert len(gains) >= 45, (family, len(gains), withheld)
+    ledger.record("dist_fit", f"{family}_withheld", [withheld], exact=True)
+    ledger.record("dist_fit", f"{family}_ll_gain", gains)
+    assert max(gains) < bound, (family, max(gains), bound)
+
+
+# --- tdigest against the tdigest package and exact ranks (review X5-9) --------
+
+SKETCH_LEVELS = (0.01, 0.05, 0.5, 0.95, 0.99)
+TDIGEST_ROWS = 10_000
+TDIGEST_BOUND = 3.8e-3
+
+
+def tdigest_stream(seed: int) -> tuple[np.ndarray, pl.DataFrame]:
+    rng = np.random.default_rng(596_200 + seed)
+    xs = rng.standard_t(3, TDIGEST_ROWS)
+    return xs, pl.DataFrame({"y": [*xs.tolist(), None]})
+
+
+def tdigest_quantiles(frame: pl.DataFrame) -> np.ndarray:
+    spec = rp.spec.tdigest("d", targets=["y"], quantiles=list(SKETCH_LEVELS), compression=100)
+    last = rp.ModelBank([spec]).fit_predict(frame).unnest("d").row(-1, named=True)
+    return np.array([last[f"q{p}_y"] for p in SKETCH_LEVELS], dtype=float)
+
+
+ledger.guard(
+    "tdigest",
+    lambda: [tdigest_quantiles(tdigest_stream(s)[1]) for s in GUARD_SEEDS],
+    oracles=["tdigest", "numpy"],
+)
+
+
+def test_tdigest_rank_errors_hold_over_fifty_seeds() -> None:
+    """Max quantile rank error against exact empirical ranks and against the
+    ``tdigest`` package over 50 Student-t(3) seeds (twin of
+    ``tests/test_tdigest.py``)."""
+    exact_err: list[float] = []
+    pkg_gap: list[float] = []
+    levels = np.asarray(SKETCH_LEVELS)
+    for seed in SEEDS:
+        xs, frame = tdigest_stream(seed)
+        ours = tdigest_quantiles(frame)
+        theirs_d = tdigest_pkg.TDigest(delta=0.01)
+        theirs_d.batch_update(xs)
+        theirs = np.array([theirs_d.percentile(100.0 * p) for p in SKETCH_LEVELS], dtype=float)
+        s = np.sort(xs)
+        f_ours = np.searchsorted(s, ours, side="right") / len(s)
+        f_theirs = np.searchsorted(s, theirs, side="right") / len(s)
+        exact_err.append(float(np.max(np.abs(f_ours - levels))))
+        pkg_gap.append(float(np.max(np.abs(f_ours - f_theirs))))
+    ledger.record("tdigest", "rank_err_vs_exact", exact_err)
+    ledger.record("tdigest", "rank_gap_vs_package", pkg_gap)
+    assert max(exact_err) <= TDIGEST_BOUND, max(exact_err)
+    assert max(pkg_gap) <= TDIGEST_BOUND, max(pkg_gap)
+
+
+# --- ddsketch against the ddsketch package and exact quantiles (review X5-9) --
+
+DDSKETCH_ROWS = 10_001
+DDSKETCH_ALPHA = 0.01
+
+
+def ddsketch_stream(seed: int) -> tuple[np.ndarray, pl.DataFrame]:
+    rng = np.random.default_rng(596_300 + seed)
+    xs = rng.pareto(2.5, DDSKETCH_ROWS) + 1.0
+    return xs, pl.DataFrame({"y": [*xs.tolist(), None]})
+
+
+def ddsketch_quantiles(frame: pl.DataFrame) -> np.ndarray:
+    spec = rp.spec.ddsketch(
+        "d",
+        targets=["y"],
+        quantiles=list(SKETCH_LEVELS),
+        relative_accuracy=DDSKETCH_ALPHA,
+        half_life=float("inf"),
+    )
+    last = rp.ModelBank([spec]).fit_predict(frame).unnest("d").row(-1, named=True)
+    return np.array([last[f"q{p}_y"] for p in SKETCH_LEVELS], dtype=float)
+
+
+ledger.guard(
+    "ddsketch",
+    lambda: [ddsketch_quantiles(ddsketch_stream(s)[1]) for s in GUARD_SEEDS],
+    oracles=["ddsketch", "numpy"],
+)
+
+
+def test_ddsketch_quantiles_hold_over_fifty_seeds() -> None:
+    """Max relative error against exact ``inverted_cdf`` quantiles (bounded by
+    ``relative_accuracy``) and against the ``ddsketch`` package over 50
+    Pareto(2.5) seeds (twin of ``tests/test_ddsketch.py``)."""
+    exact_rel: list[float] = []
+    pkg_rel: list[float] = []
+    for seed in SEEDS:
+        xs, frame = ddsketch_stream(seed)
+        ours = ddsketch_quantiles(frame)
+        sk = ddsketch_pkg.DDSketch(relative_accuracy=DDSKETCH_ALPHA)
+        for x in xs.tolist():
+            sk.add(x)
+        theirs = np.array([sk.get_quantile_value(p) for p in SKETCH_LEVELS], dtype=float)
+        exact = np.array(
+            [float(np.quantile(xs, p, method="inverted_cdf")) for p in SKETCH_LEVELS], dtype=float
+        )
+        exact_rel.append(float(np.max(np.abs(ours - exact) / exact)))
+        pkg_rel.append(float(np.max(np.abs(ours - theirs) / theirs)))
+    ledger.record("ddsketch", "exact_rel_err", exact_rel)
+    ledger.record(
+        "ddsketch",
+        "package_rel_gap",
+        pkg_rel,
+        floor=4.0 * float(np.finfo(float).eps),
+        floor_derived="4 eps representative rounding between libm and platform log/pow",
+    )
+    assert max(exact_rel) <= DDSKETCH_ALPHA, max(exact_rel)
+    assert max(pkg_rel) <= 1e-12, max(pkg_rel)
+
+
+# --- vector_ar against statsmodels VAR (review X5-9) --------------------------
+
+VAR_K = 3
+VAR_P = 2
+VAR_H = 8
+VAR_ROWS = 600
+
+
+def var_series(seed: int) -> tuple[np.ndarray, pl.DataFrame]:
+    rng = np.random.default_rng(596_400 + seed)
+    a0 = 0.4 * np.eye(VAR_K)
+    a0[0, 1] = 0.25
+    a0[1, 2] = 0.25
+    a1 = -0.15 * np.eye(VAR_K)
+    c = np.array([-0.5, 0.0, 0.5])
+    total = VAR_ROWS + 100
+    y = np.zeros((total, VAR_K))
+    for t in range(VAR_P, total):
+        y[t] = c + a0 @ y[t - 1] + a1 @ y[t - 2] + rng.standard_normal(VAR_K)
+    ys = y[100:]
+    return ys, pl.DataFrame({f"y{i}": ys[:, i] for i in range(VAR_K)})
+
+
+def var_reads(frame: pl.DataFrame) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    names = [f"y{i}" for i in range(VAR_K)]
+    bank = rp.ModelBank([rp.spec.vector_ar("v", targets=names, lags=VAR_P, half_life=float("inf"))])
+    bank.fit(frame)
+    plain = bank.vector_ar(table="irf", steps=VAR_H, se=True).sort("period", "response", "impulse")
+    orth = bank.vector_ar(table="orth_irf", steps=VAR_H, se=True).sort(
+        "period", "response", "impulse"
+    )
+    fevd = bank.vector_ar(table="fevd", steps=VAR_H).sort("response", "horizon", "shock")
+    return (
+        plain["value"].to_numpy().reshape(-1, VAR_K, VAR_K),
+        orth["value"].to_numpy().reshape(-1, VAR_K, VAR_K),
+        plain["stderr"].to_numpy().reshape(-1, VAR_K, VAR_K),
+        fevd["share"].to_numpy().reshape(VAR_K, VAR_H, VAR_K),
+    )
+
+
+ledger.guard(
+    "vector_ar",
+    lambda: [list(var_reads(var_series(s)[1])) for s in GUARD_SEEDS],
+    oracles=["statsmodels"],
+)
+
+
+def test_vector_ar_reads_match_statsmodels_over_fifty_seeds() -> None:
+    """Relative gaps of ``irf``, ``orth_irf``, ``stderr`` and ``fevd`` against
+    statsmodels' ``VARResults`` over 50 seeds (twin of
+    ``tests/test_second_opinion_vector_ar_irf.py``)."""
+    gaps: dict[str, list[float]] = {"irf": [], "orth_irf": [], "stderr": [], "fevd": []}
+    for seed in SEEDS:
+        ys, frame = var_series(seed)
+        got_irf, got_orth, got_se, got_fevd = var_reads(frame)
+        res = VAR(ys).fit(VAR_P, trend="c")
+        irf = res.irf(VAR_H)
+        want_irf = irf.irfs
+        want_orth = irf.orth_irfs
+        want_se = irf.stderr(orth=False)
+        want_fevd = res.fevd(VAR_H).decomp
+        for key, got, want in (
+            ("irf", got_irf, want_irf),
+            ("orth_irf", got_orth, want_orth),
+            ("stderr", got_se, want_se),
+            ("fevd", got_fevd, want_fevd),
+        ):
+            gaps[key].append(float(np.max(np.abs(got - want)) / np.max(np.abs(want))))
+    for key, vals in gaps.items():
+        ledger.record(
+            "vector_ar",
+            f"{key}_rel_gap",
+            vals,
+            floor=1e-12,
+            floor_derived="Higham normal-equations forward bound times (H + 1) across VAR(2) seeds",
+        )
+        assert max(vals) <= 1e-10, (key, max(vals))
+
+
+# --- random_cut_forest against rrcf batch-built trees (review X5-9) -----------
+
+RCF_N_RRCF = 400
+RCF_N_TREES = 1_000
+
+
+def rcf_rows(seed: int) -> tuple[np.ndarray, pl.DataFrame]:
+    rng = np.random.default_rng(596_500 + seed)
+    pts = rng.standard_normal((12, 3)) * np.array([1.0, 3.0, 0.5])
+    probe = np.array([2.5, -4.0, 1.5])
+    rows = np.vstack([pts, probe])
+    return rows, pl.DataFrame({f"x{j}": rows[:, j] for j in range(3)})
+
+
+def rcf_codisp(seed: int, frame: pl.DataFrame) -> float:
+    spec = rp.spec.random_cut_forest(
+        "r",
+        features=["x0", "x1", "x2"],
+        n_trees=RCF_N_TREES,
+        tree_size=16,
+        seed=seed,
+        max_state_bytes=16 << 20,
+    )
+    return float(rp.ModelBank([spec]).fit_predict(frame).unnest("r")["score"].to_numpy()[-1])
+
+
+ledger.guard(
+    "random_cut_forest",
+    lambda: [rcf_codisp(s, rcf_rows(s)[1]) for s in GUARD_SEEDS],
+    oracles=["rrcf"],
+)
+
+
+def test_random_cut_forest_codisp_matches_rrcf_over_fifty_seeds() -> None:
+    """Mean CoDisp z-gap against ``rrcf``'s batch-built trees over 50 seeds
+    (twin of ``tests/test_random_cut_forest.py::test_the_mean_codisp_is_rrcfs``)."""
+    z_gaps: list[float] = []
+    for seed in SEEDS:
+        rows, frame = rcf_rows(seed)
+        labels = list(range(len(rows)))
+        rr = np.array(
+            [
+                rrcf.RCTree(
+                    rows, index_labels=labels, random_state=seed * 1000 + t, precision=12
+                ).codisp(len(rows) - 1)
+                for t in range(RCF_N_RRCF)
+            ]
+        )
+        got = rcf_codisp(seed, frame)
+        se = math.sqrt(float(rr.var(ddof=1)) * (1.0 / RCF_N_RRCF + 1.0 / RCF_N_TREES))
+        z_gaps.append(abs(got - float(rr.mean())) / se)
+    ledger.record("random_cut_forest", "codisp_z_gap", z_gaps)
+    assert max(z_gaps) <= 4.5, (max(z_gaps), int(np.argmax(z_gaps)))

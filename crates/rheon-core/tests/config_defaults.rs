@@ -1,0 +1,363 @@
+//! Registry test of `rheon-core`'s configuration defaults (review 584, X5-7).
+//!
+//! Every `pub struct *Cfg` in `crates/rheon-core/src/` is accounted for in one
+//! registry, and every one that implements `Default` (plus the optional
+//! configuration extensions `BocpdCfgExtras`, `EwClassOpts`, `HmmCfgExtras`,
+//! `KalmanObs`, and `SarimaEstimate`) has its default fields pinned to the
+//! documented values, checked for validity, and round-tripped through named
+//! msgpack.
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use rheon_core::{
+    Adwin, AdwinCfg, AdwinRange, AuditCfg, AuditDistinctCfg, BocpdCfgExtras, ClockCfg, Decay,
+    Dependence, DependenceCfg, DependenceMeasure, EvidenceCfg, EwClassOpts, HmmCfgExtras,
+    HoeffdingTreeClassifier, HoeffdingTreeClassifierCfg, HoeffdingTreeRegressor,
+    HoeffdingTreeRegressorCfg, Holt, HoltCfg, HoltSeason, HoltStart, KalmanFilter, KalmanObs,
+    Kswin, KswinCfg, LeafPrediction, OnClockReset, SarimaEstimate, SplitCriterion, WindowClosed,
+};
+
+/// Every `pub struct *Cfg` in `crates/rheon-core/src/`, sorted: a new config
+/// struct fails the registry test until it is accounted for here (and if it
+/// implements `Default`, checked below).
+const ALL_CORE_CFGS: &[&str] = &[
+    "AdwinCfg",
+    "ArCfg",
+    "AuditCfg",
+    "AuditDistinctCfg",
+    "BanditCfg",
+    "BinCfg",
+    "BocpdCfg",
+    "ClockCfg",
+    "CorrChangeCfg",
+    "DccCfg",
+    "DdSketchModelCfg",
+    "DecoCfg",
+    "DependenceCfg",
+    "DistFitCfg",
+    "EwClassCfg",
+    "EwCovCfg",
+    "EwRidgeCfg",
+    "EvidenceCfg",
+    "EwmMomentsCfg",
+    "ExpectileCfg",
+    "FtrlCfg",
+    "GarchCfg",
+    "GlmCfg",
+    "GmmCfg",
+    "HalfSpaceTreesCfg",
+    "HawkesCfg",
+    "HmmCfg",
+    "HoeffdingTreeClassifierCfg",
+    "HoeffdingTreeRegressorCfg",
+    "HoltCfg",
+    "IsotonicCfg",
+    "KMeansCfg",
+    "KalmanCfg",
+    "KrlsCfg",
+    "KswinCfg",
+    "LassoCfg",
+    "MarginalCfg",
+    "MicroCfg",
+    "PaCfg",
+    "PowerVariationCfg",
+    "RandomCutForestCfg",
+    "RcovCfg",
+    "RealizedCfg",
+    "RlsCfg",
+    "RobustCfg",
+    "SarimaCfg",
+    "SeqTestCfg",
+    "SgdCfg",
+    "SpectralCfg",
+    "StlCfg",
+    "StreamPcaCfg",
+    "TDigestModelCfg",
+    "VectorArCfg",
+];
+
+/// Every `pub struct *Cfg` in `crates/rheon-core/src/` that implements
+/// `Default` (either by `#[derive(...Default...)]` or `impl Default for ...`).
+const DEFAULT_CORE_CFGS: &[&str] = &[
+    "AdwinCfg",
+    "AuditDistinctCfg",
+    "ClockCfg",
+    "DependenceCfg",
+    "EvidenceCfg",
+    "HoeffdingTreeClassifierCfg",
+    "HoeffdingTreeRegressorCfg",
+    "HoltCfg",
+    "KswinCfg",
+];
+
+fn collect_rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    for entry in fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            collect_rs_files(&path, out);
+        } else if path.extension().is_some_and(|e| e == "rs") {
+            out.push(path);
+        }
+    }
+}
+
+/// Scans `crates/rheon-core/src/` for every `pub struct *Cfg` and returns
+/// `(all_cfgs, default_cfgs)`.
+fn scan_core_cfgs() -> (BTreeSet<String>, BTreeSet<String>) {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    collect_rs_files(&src, &mut files);
+    files.sort();
+
+    let mut all = BTreeSet::new();
+    let mut with_default = BTreeSet::new();
+
+    for path in files {
+        let text = fs::read_to_string(&path).unwrap();
+        let lines: Vec<&str> = text.lines().collect();
+        for (idx, line) in lines.iter().enumerate() {
+            let trimmed = line.trim_start();
+            let Some(rest) = trimmed.strip_prefix("pub struct ") else {
+                continue;
+            };
+            let name: String = rest
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                .collect();
+            if !name.ends_with("Cfg") {
+                continue;
+            }
+            let after = rest[name.len()..].trim_start();
+            if !after.starts_with('{') {
+                continue;
+            }
+            all.insert(name.clone());
+
+            // Walk preceding attribute/doc lines for `#[derive(...Default...)]`.
+            let mut derive_default = false;
+            for prev in lines[..idx].iter().rev() {
+                let p = prev.trim();
+                if p.starts_with("#[derive(") && p.contains("Default") {
+                    derive_default = true;
+                }
+                if !(p.is_empty() || p.starts_with("#[") || p.starts_with("///")) {
+                    break;
+                }
+            }
+            let impl_marker = format!("impl Default for {name}");
+            let impl_default = text.contains(&impl_marker);
+            if derive_default || impl_default {
+                with_default.insert(name);
+            }
+        }
+    }
+    (all, with_default)
+}
+
+fn roundtrip_named<T>(val: &T, label: &str)
+where
+    T: serde::Serialize + serde::de::DeserializeOwned + PartialEq + std::fmt::Debug,
+{
+    let bytes = rmp_serde::to_vec_named(val)
+        .unwrap_or_else(|e| panic!("{label}: named msgpack serialize failed: {e}"));
+    let back: T = rmp_serde::from_slice(&bytes)
+        .unwrap_or_else(|e| panic!("{label}: named msgpack deserialize failed: {e}"));
+    assert_eq!(
+        &back, val,
+        "{label}: named msgpack round-trip changed value"
+    );
+}
+
+#[test]
+fn every_core_config_and_default_impl_is_in_the_registry() {
+    let (found_all, found_default) = scan_core_cfgs();
+    let expected_all: BTreeSet<String> = ALL_CORE_CFGS.iter().map(|s| (*s).to_owned()).collect();
+    let expected_default: BTreeSet<String> =
+        DEFAULT_CORE_CFGS.iter().map(|s| (*s).to_owned()).collect();
+
+    assert_eq!(
+        found_all, expected_all,
+        "core *Cfg registry drift: update ALL_CORE_CFGS and check any new Default impl"
+    );
+    assert_eq!(
+        found_default, expected_default,
+        "core Default *Cfg registry drift: update DEFAULT_CORE_CFGS and pin its default fields"
+    );
+}
+
+#[test]
+fn every_default_core_config_matches_its_documented_defaults_and_validates() {
+    // ClockCfg
+    let clock = ClockCfg::default();
+    assert_eq!(clock.gap_cap, f64::INFINITY);
+    assert_eq!(clock.on_clock_reset, OnClockReset::Error);
+    assert_eq!(clock.session_gap, None);
+    assert_eq!(clock.min_backwards_jump, 0.0);
+    roundtrip_named(&clock, "ClockCfg::default()");
+
+    // AuditDistinctCfg
+    let audit_dist = AuditDistinctCfg::default();
+    assert_eq!(audit_dist.precision, None);
+    assert_eq!(audit_dist.window_rows, None);
+    assert_eq!(audit_dist.window_clock, None);
+    assert_eq!(audit_dist.closed, WindowClosed::Right);
+    assert_eq!(audit_dist.max_state_bytes, None);
+    let audit_cfg = AuditCfg {
+        n_columns: 1,
+        pairs: false,
+        distinct_cap: rheon_core::DISTINCT_CAP,
+        gap_cap: None,
+        has_clock: false,
+        distinct: Some(Box::new(audit_dist.clone())),
+    };
+    audit_cfg.validate().unwrap();
+    roundtrip_named(&audit_dist, "AuditDistinctCfg::default()");
+
+    // EvidenceCfg
+    let evidence = EvidenceCfg::default();
+    assert_eq!(evidence, EvidenceCfg::ml2());
+    assert_eq!(evidence.alpha_1, 0.0);
+    assert_eq!(evidence.alpha_2, 0.0);
+    assert_eq!(evidence.lambda_1, 0.0);
+    assert_eq!(evidence.lambda_2, 0.0);
+    evidence.validate().unwrap();
+    roundtrip_named(&evidence, "EvidenceCfg::default()");
+
+    // AdwinCfg
+    let adwin = AdwinCfg::default();
+    assert_eq!(adwin.delta, 0.002);
+    assert_eq!(adwin.clock, 32);
+    assert_eq!(adwin.max_buckets, 5);
+    assert_eq!(adwin.min_window_length, 5);
+    assert_eq!(adwin.grace_period, 10);
+    assert_eq!(adwin.max_width, Adwin::DEFAULT_MAX_WIDTH);
+    assert!(adwin.restart);
+    assert_eq!(adwin.range, AdwinRange::Window);
+    let adwin_det = Adwin::new(adwin);
+    roundtrip_named(&adwin_det, "Adwin::new(AdwinCfg::default())");
+
+    // KswinCfg
+    let kswin = KswinCfg::default();
+    assert_eq!(kswin.alpha, 0.005);
+    assert_eq!(kswin.window_size, 100);
+    assert_eq!(kswin.stat_size, 30);
+    assert_eq!(kswin.seed, 0);
+    assert!(kswin.restart);
+    let kswin_det = Kswin::new(kswin);
+    roundtrip_named(&kswin_det, "Kswin::new(KswinCfg::default())");
+
+    // DependenceCfg
+    let dep = DependenceCfg::default();
+    assert_eq!(dep.n_features, 1);
+    assert_eq!(dep.n_targets, 1);
+    assert_eq!(dep.measures, vec![DependenceMeasure::Mi]);
+    assert_eq!(dep.decay, Decay::Halflife(f64::INFINITY));
+    assert_eq!(dep.min_weight, 0.0);
+    assert_eq!(dep.bins, rheon_core::DEPENDENCE_DEFAULT_BINS);
+    assert_eq!(dep.target_bins, rheon_core::DEPENDENCE_DEFAULT_BINS);
+    assert_eq!(dep.bin_rule, rheon_core::BinRule::Quantile);
+    assert_eq!(dep.bin_warm_rows, None);
+    assert_eq!(dep.bin_warm_span, None);
+    assert_eq!(dep.bin_edges, None);
+    assert_eq!(dep.target_bin_edges, None);
+    assert_eq!(dep.window_rows, None);
+    assert_eq!(dep.window_clock, None);
+    assert_eq!(dep.closed, WindowClosed::Right);
+    assert_eq!(dep.rank_every_rows, None);
+    assert_eq!(dep.rank_every_clock, None);
+    assert_eq!(dep.max_state_bytes, None);
+    Dependence::new(dep.clone()).unwrap();
+    roundtrip_named(&dep, "DependenceCfg::default()");
+
+    // HoeffdingTreeClassifierCfg
+    let htc = HoeffdingTreeClassifierCfg::default();
+    assert_eq!(htc.n_features, 1);
+    assert_eq!(htc.n_classes, 2);
+    assert_eq!(htc.grace_period, 200.0);
+    assert_eq!(htc.delta, 1e-7);
+    assert_eq!(htc.tau, 0.05);
+    assert_eq!(htc.split_criterion, SplitCriterion::InfoGain);
+    assert_eq!(htc.leaf_prediction, LeafPrediction::NaiveBayesAdaptive);
+    assert_eq!(htc.nb_threshold, 0.0);
+    assert_eq!(htc.n_splits, 10);
+    assert_eq!(htc.min_branch_fraction, 0.01);
+    assert_eq!(htc.max_share_to_split, 0.99);
+    assert!(htc.merit_preprune);
+    assert_eq!(htc.max_depth, None);
+    assert_eq!(htc.min_weight, 0.0);
+    assert_eq!(htc.max_state_bytes, None);
+    HoeffdingTreeClassifier::new(htc.clone()).unwrap();
+    roundtrip_named(&htc, "HoeffdingTreeClassifierCfg::default()");
+
+    // HoeffdingTreeRegressorCfg
+    let htr = HoeffdingTreeRegressorCfg::default();
+    assert_eq!(htr.n_features, 1);
+    assert_eq!(htr.n_targets, 1);
+    assert_eq!(htr.grace_period, 200.0);
+    assert_eq!(htr.delta, 1e-7);
+    assert_eq!(htr.tau, 0.05);
+    assert_eq!(htr.min_child_weight, 5.0);
+    assert_eq!(htr.radius, 0.25);
+    assert_eq!(htr.max_slots, 32);
+    assert!(htr.merit_preprune);
+    assert_eq!(htr.max_depth, None);
+    assert_eq!(htr.min_weight, 0.0);
+    assert_eq!(htr.max_state_bytes, None);
+    HoeffdingTreeRegressor::new(htr.clone()).unwrap();
+    roundtrip_named(&htr, "HoeffdingTreeRegressorCfg::default()");
+
+    // HoltCfg
+    let holt = HoltCfg::default();
+    assert_eq!(holt.n_targets, 1);
+    assert_eq!(holt.level_half_life, f64::INFINITY);
+    assert_eq!(holt.trend_half_life, f64::INFINITY);
+    assert_eq!(holt.min_weight, 0.0);
+    assert!(holt.trend);
+    assert_eq!(holt.season, HoltSeason::None);
+    assert_eq!(holt.season_periods, 0);
+    assert_eq!(holt.period, 0.0);
+    assert_eq!(holt.seasonal_half_life, f64::INFINITY);
+    assert_eq!(holt.damping_half_life, f64::INFINITY);
+    assert_eq!(holt.start, HoltStart::Warm);
+    assert!(holt.initial_level.is_empty());
+    assert!(holt.initial_trend.is_empty());
+    assert!(holt.initial_seasonal.is_empty());
+    assert_eq!(holt.max_state_bytes, None);
+    assert!(holt.horizons.is_empty());
+    Holt::new(holt.clone()).unwrap();
+    roundtrip_named(&holt, "HoltCfg::default()");
+}
+
+#[test]
+fn auxiliary_config_extensions_default_to_empty_or_linear_and_roundtrip() {
+    let bocpd_ext = BocpdCfgExtras::default();
+    assert!(bocpd_ext.is_empty());
+    roundtrip_named(&bocpd_ext, "BocpdCfgExtras::default()");
+
+    let ewclass_opts = EwClassOpts::default();
+    assert!(ewclass_opts.is_empty());
+    roundtrip_named(&ewclass_opts, "EwClassOpts::default()");
+
+    let hmm_ext = HmmCfgExtras::default();
+    assert!(hmm_ext.is_empty());
+    assert_eq!(hmm_ext.smooth_lag, None);
+    assert_eq!(hmm_ext.max_state_bytes, None);
+    assert_eq!(hmm_ext.params, None);
+    assert_eq!(hmm_ext.means_weight, None);
+    assert_eq!(hmm_ext.covariance_prior, None);
+    assert_eq!(hmm_ext.covariance_weight, None);
+    roundtrip_named(&hmm_ext, "HmmCfgExtras::default()");
+
+    let kalman_obs = KalmanObs::default();
+    assert!(matches!(kalman_obs.filter, KalmanFilter::Linear));
+    assert!(kalman_obs.is_linear());
+    roundtrip_named(&kalman_obs, "KalmanObs::default()");
+
+    let sarima_est = SarimaEstimate::default();
+    assert!(sarima_est.enforce_stationarity);
+    assert!(sarima_est.enforce_invertibility);
+    assert_eq!(sarima_est.max_se, SarimaEstimate::MAX_SE);
+    roundtrip_named(&sarima_est, "SarimaEstimate::default()");
+}
