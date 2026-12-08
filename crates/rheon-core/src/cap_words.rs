@@ -16,7 +16,7 @@
 //! the spec layer reads the marks to tell which lines it must add the
 //! share's account to, and removes them ([`strip_marks`]).
 
-use std::cell::RefCell;
+use std::cell::Cell;
 
 use crate::STATE_BYTES_CEILING;
 
@@ -35,7 +35,7 @@ struct Share {
 }
 
 thread_local! {
-    static SHARE: RefCell<Option<Share>> = const { RefCell::new(None) };
+    static SHARE: Cell<Option<Share>> = const { Cell::new(None) };
 }
 
 /// Restores the share that was open before it, when dropped.
@@ -45,7 +45,7 @@ pub struct ShareScope {
 
 impl Drop for ShareScope {
     fn drop(&mut self) {
-        SHARE.with(|s| *s.borrow_mut() = self.before);
+        SHARE.set(self.before);
     }
 }
 
@@ -58,12 +58,12 @@ pub fn share_scope(part: u64, shares: u64, settings: u64) -> ShareScope {
         shares: shares.max(1),
         settings,
     };
-    let before = SHARE.with(|s| s.borrow_mut().replace(now));
+    let before = SHARE.replace(Some(now));
     ShareScope { before }
 }
 
 fn share() -> Option<Share> {
-    SHARE.with(|s| *s.borrow())
+    SHARE.get()
 }
 
 /// `text` without the marks [`share_scope`]'s phrases carry, and whether it
