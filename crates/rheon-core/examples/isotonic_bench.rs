@@ -35,8 +35,9 @@ fn cfg(window_rows: Option<usize>, decays: bool) -> IsotonicCfg {
 }
 
 /// Nanoseconds a row over `rows` rows of a feature on `levels` values
-/// (continuous where 0), after `warm` rows.
-fn time(c: IsotonicCfg, levels: usize, warm: usize, rows: usize) -> f64 {
+/// (continuous where 0), after `warm` rows: a target with a trend and noise,
+/// or a 0/1 outcome whose chance is the feature (a calibrated score).
+fn time(c: IsotonicCfg, levels: usize, binary: bool, warm: usize, rows: usize) -> f64 {
     let mut s = 573u64;
     let row = |s: &mut u64| {
         let u = lcg(s);
@@ -45,7 +46,12 @@ fn time(c: IsotonicCfg, levels: usize, warm: usize, rows: usize) -> f64 {
         } else {
             (u * levels as f64).floor() / levels as f64
         };
-        (x, x * x + 0.3 * (lcg(s) - 0.5))
+        let y = if binary {
+            f64::from(lcg(s) < x)
+        } else {
+            x * x + 0.3 * (lcg(s) - 0.5)
+        };
+        (x, y)
     };
     let mut best = f64::INFINITY;
     for _ in 0..5 {
@@ -65,14 +71,21 @@ fn time(c: IsotonicCfg, levels: usize, warm: usize, rows: usize) -> f64 {
 }
 
 fn main() {
-    for decays in [false, true] {
-        for levels in [10, 100, 1_000, 8_000] {
-            let ns = time(cfg(None, decays), levels, 20 * levels, 20_000);
-            println!("pooled  decay={decays:5} distinct={levels:6}  {ns:9.1} ns a row");
-        }
-        for n in [100, 1_000, 8_000] {
-            let ns = time(cfg(Some(n), decays), 0, 2 * n, 20_000);
-            println!("window  decay={decays:5} rows={n:10}  {ns:9.1} ns a row");
+    for binary in [false, true] {
+        for decays in [false, true] {
+            let y = if binary { "0/1  " } else { "trend" };
+            for levels in [10, 100, 1_000, 8_000] {
+                let ns = time(cfg(None, decays), levels, binary, 20 * levels, 20_000);
+                println!("pooled  {y} decay={decays:5} distinct={levels:6}  {ns:9.1} ns a row");
+            }
+            for n in [1_000, 6_000] {
+                let ns = time(cfg(None, decays), 0, binary, n, 2_000);
+                println!("growing {y} decay={decays:5} distinct={n:6}+ {ns:9.1} ns a row");
+            }
+            for n in [100, 1_000, 8_000] {
+                let ns = time(cfg(Some(n), decays), 0, binary, 2 * n, 20_000);
+                println!("window  {y} decay={decays:5} rows={n:10}  {ns:9.1} ns a row");
+            }
         }
     }
 }

@@ -1,11 +1,13 @@
-//! The fit itself, as scikit-learn's `IsotonicRegression` computes it: the
+//! The fit in full, as scikit-learn's `IsotonicRegression` computes it: the
 //! distinct `x` pooled ([`pool_rows`], `_make_unique`), pool-adjacent-
 //! violators over them ([`pava`], scipy's `optimize.isotonic_regression`),
 //! the clip to `[y_min, y_max]`, and the read at a new `x` ([`interp`],
 //! `numpy.interp` behind `interp1d`). Each is transcribed line for line, in
 //! the source's own order of operations and without fused multiply-adds, so
 //! that the fit is scipy's bits on a build that does not contract them
-//! (docs/records/ISOTONIC-DESIGN.md).
+//! (docs/records/ISOTONIC-DESIGN.md). The model repairs its fit by blocks
+//! (`super::blocks`) and forms it here only under a window holding a row
+//! whose kept weight has fallen to 0, which this pooling drops.
 
 use super::OutOfBounds;
 
@@ -164,12 +166,18 @@ pub(crate) fn interp(fx: &[f64], fy: &[f64], x: f64, oob: OutOfBounds) -> f64 {
         // numpy's guard against a non-finite line at a point it holds.
         return fy[j];
     }
-    let slope = (fy[j + 1] - fy[j]) / (fx[j + 1] - fx[j]);
-    let mut r = slope * (x - fx[j]) + fy[j];
+    line(x, fx[j], fy[j], fx[j + 1], fy[j + 1])
+}
+
+/// `numpy.interp`'s line through `(x0, y0)` and `(x1, y1)` read at `x`,
+/// `x0 < x < x1`, with its two fallbacks where the line is not finite.
+pub(crate) fn line(x: f64, x0: f64, y0: f64, x1: f64, y1: f64) -> f64 {
+    let slope = (y1 - y0) / (x1 - x0);
+    let mut r = slope * (x - x0) + y0;
     if r.is_nan() {
-        r = slope * (x - fx[j + 1]) + fy[j + 1];
-        if r.is_nan() && fy[j] == fy[j + 1] {
-            r = fy[j];
+        r = slope * (x - x1) + y1;
+        if r.is_nan() && y0 == y1 {
+            r = y0;
         }
     }
     r

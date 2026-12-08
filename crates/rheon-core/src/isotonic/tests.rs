@@ -205,6 +205,13 @@ fn same(a: f64, b: f64) -> bool {
     a.to_bits() == b.to_bits() || (a.is_nan() && b.is_nan())
 }
 
+/// Within `tol` of each other, or both NaN: the repaired fit sums a
+/// merged block's points where scipy sums each merge's mean times its
+/// weight, a rounding apart (targets of order 1).
+fn near(a: f64, b: f64, tol: f64) -> bool {
+    (a.is_nan() && b.is_nan()) || (a - b).abs() <= tol
+}
+
 /// A stream on `levels` distinct `x` (continuous where 0), weights 1 or
 /// varied, a target with a trend and noise.
 fn stream(n: usize, levels: usize, weighted: bool, seed: u64) -> Vec<Row> {
@@ -226,8 +233,8 @@ fn stream(n: usize, levels: usize, weighted: bool, seed: u64) -> Vec<Row> {
 
 #[test]
 fn each_row_is_predicted_by_the_batch_fit_of_the_rows_before_it() {
-    // Without ties every distinct `x` is one row, so the online sums are
-    // the batch's: to the bit, either direction, either bound, the clip.
+    // Without ties every distinct `x` is one row: within a block's
+    // rounding of the batch, either direction, either bound, the clip.
     for (increasing, oob, y_min) in [
         (true, OutOfBounds::Nan, None),
         (false, OutOfBounds::Clip, None),
@@ -245,7 +252,7 @@ fn each_row_is_predicted_by_the_batch_fit_of_the_rows_before_it() {
         for (i, r) in rows.iter().enumerate() {
             let p = m.step(&[r.0], &[Some(r.1)], 1.0, r.2).pred[0];
             let want = batch(&rows[..i], &c, r.0);
-            assert!(same(p, want), "row {i}: {p} against {want}");
+            assert!(near(p, want, 1e-14), "row {i}: {p} against {want}");
         }
     }
 }
@@ -272,7 +279,7 @@ fn ties_without_a_window_agree_within_their_summing_order() {
 }
 
 #[test]
-fn a_window_is_the_batch_fit_of_its_rows_to_the_bit() {
+fn a_window_is_the_batch_fit_of_its_rows() {
     // Each row held, ties summed in scikit-learn's order.
     for levels in [0, 7] {
         let c = IsotonicCfg {
@@ -285,7 +292,7 @@ fn a_window_is_the_batch_fit_of_its_rows_to_the_bit() {
             let p = m.step(&[r.0], &[Some(r.1)], 1.0, r.2).pred[0];
             let want = batch(&rows[i.saturating_sub(25)..i], &c, r.0);
             assert!(
-                same(p, want),
+                near(p, want, 1e-14),
                 "levels {levels}, row {i}: {p} against {want}"
             );
         }
@@ -310,7 +317,10 @@ fn a_clock_window_keeps_the_rows_of_its_span_under_either_edge() {
             let p = m.step(&[r.0], &[Some(r.1)], 1.0, r.2).pred[0];
             let keep = if closed == WindowClosed::Both { 10 } else { 9 };
             let want = batch(&rows[i.saturating_sub(keep)..i], &c, r.0);
-            assert!(same(p, want), "{closed:?}, row {i}: {p} against {want}");
+            assert!(
+                near(p, want, 1e-14),
+                "{closed:?}, row {i}: {p} against {want}"
+            );
         }
     }
 }
@@ -400,7 +410,7 @@ fn a_row_of_weight_zero_learns_nothing_first_row_too() {
         let s = m.step(&[1.0], &[Some(2.0)], 0.0, 0.0);
         assert!(s.pred[0].is_nan() && s.n_eff == 0.0);
         assert_eq!(m.held(0), 0);
-        assert!(m.targets[0].fx.is_empty());
+        assert!(m.fit(0).0.is_empty());
         m.step(&[1.0], &[Some(2.0)], 1.0, 1.0);
         let s = m.step(&[1.0], &[Some(9.0)], 1.0, 1e-320);
         assert_eq!(s.pred[0], 2.0);
@@ -511,6 +521,99 @@ fn a_row_window_is_checked_at_the_call() {
     };
     let e = past.validate().unwrap_err();
     assert!(e.contains("max_state_bytes"), "{e}");
+}
+
+/// Each target's repaired fit against the fit formed in full from its rows,
+/// as a restore forms it: the same blocks to the bit.
+fn assert_formed_in_full(m: &Isotonic, at: &str) {
+    let mut fresh = m.clone();
+    fresh.rebuild_all();
+    for (j, (t, u)) in m.targets.iter().zip(&fresh.targets).enumerate() {
+        assert!(
+            t.blocks == u.blocks && t.full == u.full,
+            "{at}, target {j}: {:?} against {:?}",
+            t.blocks,
+            u.blocks
+        );
+    }
+}
+
+#[test]
+fn the_repaired_fit_is_the_fit_formed_in_full_after_every_row() {
+    // Rows added to a point, new points, rows leaving a window, the origin
+    // moved: each leaves the blocks a fit formed in full gives, so a
+    // restore goes on to the bit. Ties of exact means (0/1 targets on unit
+    // weights) and a target absent on some rows included.
+    let forms = [
+        cfg(),
+        IsotonicCfg {
+            increasing: false,
+            y_min: Some(-0.2),
+            ..cfg()
+        },
+        IsotonicCfg {
+            decay: Decay::Halflife(2.0),
+            ..cfg()
+        },
+        IsotonicCfg {
+            window_rows: Some(23),
+            ..cfg()
+        },
+        IsotonicCfg {
+            window_rows: Some(40),
+            decay: Decay::Halflife(1.5),
+            increasing: false,
+            ..cfg()
+        },
+        IsotonicCfg {
+            window_clock: Some(9.0),
+            closed: WindowClosed::Both,
+            ..cfg()
+        },
+    ];
+    for (f, c) in forms.into_iter().enumerate() {
+        let c = IsotonicCfg { n_targets: 2, ..c };
+        for (levels, binary) in [(0, false), (7, false), (40, false), (12, true), (0, true)] {
+            let rows = stream(700, levels, !binary, 31 + f as u64);
+            let mut m = Isotonic::new(c.clone()).unwrap();
+            let mut s = 99u64;
+            for (i, r) in rows.iter().enumerate() {
+                let y = if binary {
+                    f64::from(lcg(&mut s) < (0.3 + 0.1 * r.0).clamp(0.0, 1.0))
+                } else {
+                    r.1
+                };
+                let z = (i % 3 != 0).then_some(-y);
+                m.step(&[r.0], &[Some(y), z], 1.0, r.2);
+                assert_formed_in_full(&m, &format!("form {f}, levels {levels}, row {i}"));
+            }
+        }
+    }
+}
+
+#[test]
+fn a_window_row_whose_weight_falls_to_zero_is_dropped_as_scikit_learn_drops_it() {
+    // A row window across a gap of thousands of half-lives: its rows' kept
+    // weights fall to 0 as the origin moves, and the fit is formed in full
+    // without them, then repaired again once they have left.
+    let c = IsotonicCfg {
+        window_rows: Some(10),
+        decay: Decay::Halflife(1.0),
+        out_of_bounds: OutOfBounds::Clip,
+        ..cfg()
+    };
+    let rows = stream(60, 6, true, 41);
+    let mut m = Isotonic::new(c.clone()).unwrap();
+    let mut full = 0;
+    for (i, r) in rows.iter().enumerate() {
+        let d = if i == 25 { 3000.0 } else { 1.0 };
+        let p = m.step(&[r.0], &[Some(r.1)], d, r.2).pred[0];
+        full += usize::from(m.targets[0].full.is_some());
+        assert_formed_in_full(&m, &format!("row {i}"));
+        assert!(!p.is_nan() || i == 0, "row {i}");
+    }
+    assert!(full > 0, "the gap left no row of weight 0");
+    assert!(m.targets[0].full.is_none(), "the zero weights have left");
 }
 
 #[test]

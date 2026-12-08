@@ -660,8 +660,8 @@ largest buffer at the smaller.
 | `ddsketch.targets` | targets T, a sketch each | 1 → 8 | O(n) | O(n) | each target's live buckets are walked for its levels and tail means, and learn its own row | 2.41 · 4.49 · 1.76 · 1.63 |
 | `ddsketch.window` | a row window W | 100 → 800 | O(log n) | O(n) | a row walks the window's live buckets, which grow with the range its rows span; the ring holds W rows, 8 + 4 bytes each | 2.51 · 1.00 · 5.64 · 4.10 |
 | `ddsketch.history` | rows already seen | 1,000 → 8,000 | O(log n) | O(log n) | the live buckets are the values' distinct ones, which an unbounded stream's widening range adds as the log of its rows | 1.47 · 1.00 · 1.24 · 1.30 |
-| `isotonic.window` | a row window W | 100 → 800 | O(n) | O(n) | each learned row refits in full over the window's distinct feature values, which a continuous feature makes its rows; the ring and the sorted rows hold W rows | 6.04 · 1.00 · 7.85 · 6.98 |
-| `isotonic.targets` | targets T, a fit each | 1 → 8 | O(n) | O(n) | each target keeps its own sorted rows and refits them in full | 7.57 · 1.00 · 5.59 · 4.68 |
+| `isotonic.window` | a row window W | 100 → 800 | O(n) | O(n) | a row moves the sorted rows past its own and runs pool-adjacent-violators again over the points of the fit's blocks it touches, and a leaving row the same; the ring and the sorted rows hold W rows | 6.04 · 1.00 · 7.85 · 6.98 |
+| `isotonic.targets` | targets T, a fit each | 1 → 8 | O(n) | O(n) | each target keeps its own sorted rows and repairs its own fit | 7.57 · 1.00 · 5.59 · 4.68 |
 | `isotonic.history` | rows already seen | 1,000 → 8,000 | O(1) | O(1) | a window of 100 rows holds the same rows at any age | 1.01 · 1.00 · 1.00 · 1.00 |
 | `krls.atoms` | dictionary cap M (`max_atoms`), no decay | 8 → 64 | O(n^2) | O(n^2) | a row solves `L_D` and rotates the whitened Cholesky factor, M²; both triangles hold M² | 15.39 · 1.00 · 32.00 · 19.63 |
 | `krls.k` | features k, M = 25 | 4 → 32 | O(n) | O(n) | kernel evaluations against M atoms read M·k; the dictionary holds M·k | 1.21 · 1.00 · 1.97 · 1.81 |

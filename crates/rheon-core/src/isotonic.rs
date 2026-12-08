@@ -13,10 +13,13 @@
 //! ```
 //!
 //! The fit is scikit-learn's `IsotonicRegression` with `sample_weight = w_i
-//! d_i` on the same rows, computed as it computes it ([`fit`]): ties in `x`
-//! pooled (`W = sum w`, value `(sum w y) / W`), pool-adjacent-violators
-//! over the distinct `x` (scipy's), the clip, and `numpy.interp` between
-//! the two neighbours of the row's `x`. Outside the range of the learned
+//! d_i` on the same rows, within the rounding of its sums: ties in `x`
+//! pooled as scikit-learn pools them (`W = sum w`, `S = sum w y`, value
+//! `S / W`), pool-adjacent-violators over the distinct `x`, the clip, and
+//! `numpy.interp`'s rules between the two neighbours of the row's `x`
+//! ([`fit`]). A block of the fit is valued `(sum S) / (sum W)` over its
+//! points, where scipy sums each merge's value times its weight: the two
+//! part by a few ulps where blocks merge. Outside the range of the learned
 //! `x` the prediction is NaN under [`OutOfBounds::Nan`] and the end value
 //! under [`OutOfBounds::Clip`]; one distinct `x` predicts its value
 //! everywhere; before any row, NaN. A row of weight 0 is no row.
@@ -27,8 +30,18 @@
 //! or `window_clock`, the rows of the last span of the clock under
 //! `closed`) each row is held, sorted by `(x, y)` with the older first
 //! among equals, and a row leaving takes itself out; the distinct `x` are
-//! pooled at each fit, in scikit-learn's order. Each learned row refits
-//! the targets it touched in full, `O(m)` for `m` distinct `x`.
+//! pooled from their rows in scikit-learn's order.
+//!
+//! **The fit is repaired, not refitted** ([`blocks`]). Pool-adjacent-
+//! violators merges only blocks whose own points are out of order, so a
+//! change at one `x` leaves every other block of the fit a block of the new
+//! one: a row added, or leaving, runs pool-adjacent-violators again over
+//! the points of the block holding its `x`, and merges the pieces outward
+//! with the blocks beside them while they are out of order. A row costs
+//! the points of the blocks it touches, a binary search and the move of
+//! the sorted rows past its `x`, where a refit costs every point. A block's
+//! sums are formed from its points whenever it is formed, so the fit a
+//! restore forms in full is the fit the rows were repaired to.
 //!
 //! **A decay** (`Halflife` or `Lam`, with or without a window) weighs a row
 //! learned at clock `T_i` by `d_i = decay.factor(T - T_i)` at clock `T`. The
@@ -60,7 +73,11 @@ use crate::clock_span::{DEFAULT_STATE_BYTES, HeldCap, Place, check_max_state_byt
 use crate::model::{ModelState, OnlineModel, State, StateError, Step, check_schema};
 use crate::{Decay, WindowClosed};
 
+mod blocks;
+mod exact;
 pub(crate) mod fit;
+
+use blocks::{Blocks, Piece, Rows};
 
 /// What the fit reads at an `x` beyond the range of the learned `x`:
 /// scikit-learn's `out_of_bounds`, less `"raise"`, which a stream cannot.
@@ -262,17 +279,91 @@ struct Target {
     v: Vec<f64>,
     /// The target's weight, `n_eff` over the rows it was present on.
     weight: f64,
-    /// The fit: its distinct `x` and its values there. Never state: it is
-    /// formed from the rows on every learned row and on a restore.
+    /// The fit as its blocks over the rows, repaired where a row changes
+    /// it ([`blocks`]). Never state: formed from the rows on a restore.
     #[serde(skip)]
-    fx: Vec<f64>,
+    blocks: Blocks,
+    /// Under a window that holds a row whose kept weight has fallen to 0
+    /// (a row scikit-learn drops): the fit formed in full, its distinct
+    /// `x` and its values there, read in place of the blocks. Never state.
     #[serde(skip)]
-    fy: Vec<f64>,
-    /// Without a window, each distinct `x`'s value `S / W`, kept beside
-    /// its sums so a refit divides only where a row landed; empty when it
-    /// must be formed again (a restore, a move of the origin). Never state.
-    #[serde(skip)]
-    uy: Vec<f64>,
+    full: Option<(Vec<f64>, Vec<f64>)>,
+}
+
+/// What a target's fit is formed under: rows or points, the direction,
+/// the clip.
+#[derive(Debug, Clone, Copy)]
+struct Form {
+    windowed: bool,
+    increasing: bool,
+    lo: f64,
+    hi: f64,
+}
+
+/// A change to a target's rows, at a row.
+#[derive(Debug, Clone, Copy)]
+enum Edit {
+    Inserted(usize),
+    Removed(usize),
+    Changed(usize),
+}
+
+impl Target {
+    /// The fit formed in full from the rows.
+    fn rebuild(&mut self, f: Form, s: &mut Scratch) {
+        if f.windowed && self.w.iter().any(|&w| w <= 0.0) {
+            let (mut fx, mut fy) = (Vec::new(), Vec::new());
+            s.w.clear();
+            fit::pool_rows(&self.x, &self.v, &self.w, &mut fx, &mut fy, &mut s.w);
+            fit::isotonic(&mut fy, &mut s.w, &mut s.r, f.increasing, f.lo, f.hi);
+            s.w.clear();
+            s.r.clear();
+            self.blocks.clear();
+            self.full = Some((fx, fy));
+            return;
+        }
+        self.full = None;
+        let rows = Rows {
+            x: &self.x,
+            w: &self.w,
+            v: &self.v,
+            windowed: f.windowed,
+        };
+        self.blocks.rebuild(&rows, f.increasing, &mut s.stack);
+    }
+
+    /// The fit repaired after `edit` to the rows.
+    fn edited(&mut self, edit: Edit, f: Form, s: &mut Scratch) {
+        if self.full.is_some() {
+            return self.rebuild(f, s);
+        }
+        let rows = Rows {
+            x: &self.x,
+            w: &self.w,
+            v: &self.v,
+            windowed: f.windowed,
+        };
+        let b = &mut self.blocks;
+        match edit {
+            Edit::Inserted(i) => b.inserted(&rows, f.increasing, i, &mut s.stack),
+            Edit::Removed(i) => b.removed(&rows, f.increasing, i, &mut s.stack),
+            Edit::Changed(i) => b.changed(&rows, f.increasing, i, &mut s.stack),
+        }
+    }
+
+    /// The fit read at `x`.
+    fn read(&self, x: f64, oob: OutOfBounds, f: Form) -> f64 {
+        match &self.full {
+            Some((fx, fy)) => fit::interp(fx, fy, x, oob),
+            None => self.blocks.read(&self.x, x, oob, f.lo, f.hi),
+        }
+    }
+
+    /// The first and last distinct `x` the fit holds; `None` before any.
+    fn span(&self) -> Option<(f64, f64)> {
+        let xs = self.full.as_ref().map_or(&self.x, |(fx, _)| fx);
+        Some((*xs.first()?, *xs.last()?))
+    }
 }
 
 /// A window's rows, oldest first: each row's `x`, its kept weight, a `y` a
@@ -304,13 +395,13 @@ impl Clock {
     }
 }
 
-/// Scratch for a fit: the weights, scipy's block bounds, and which
-/// targets a row touched.
+/// Scratch for a fit: the blocks a repair forms, and a fit in full's
+/// weights and scipy's block bounds.
 #[derive(Debug, Clone, Default)]
 struct Scratch {
+    stack: Vec<Piece>,
     w: Vec<f64>,
     r: Vec<usize>,
-    touched: Vec<bool>,
 }
 
 impl PartialEq for Scratch {
@@ -377,8 +468,7 @@ impl Isotonic {
             .handed()
             .filter(|&s| self.oldest_has_left(s))?;
         let mut at = self.clone();
-        let mut touched = vec![false; self.cfg.n_targets];
-        at.trim(s, &mut touched);
+        at.trim(s);
         Some(at)
     }
 
@@ -388,8 +478,34 @@ impl Isotonic {
     }
 
     /// Target `j`'s fit: its distinct `x` and the fitted values there.
-    pub fn fit(&self, j: usize) -> (&[f64], &[f64]) {
-        (&self.targets[j].fx, &self.targets[j].fy)
+    pub fn fit(&self, j: usize) -> (Vec<f64>, Vec<f64>) {
+        let t = &self.targets[j];
+        match &t.full {
+            Some((fx, fy)) => (fx.clone(), fy.clone()),
+            None => {
+                let f = self.form();
+                t.blocks.points(&t.x, f.lo, f.hi)
+            }
+        }
+    }
+
+    /// What the fits are formed under.
+    fn form(&self) -> Form {
+        let (lo, hi) = self.cfg.clip();
+        Form {
+            windowed: self.ring.is_some(),
+            increasing: self.cfg.increasing,
+            lo,
+            hi,
+        }
+    }
+
+    /// Every target's fit formed in full.
+    fn rebuild_all(&mut self) {
+        let f = self.form();
+        for t in &mut self.targets {
+            t.rebuild(f, &mut self.scratch);
+        }
     }
 
     /// The distinct `x` (no window) or the rows (a window) target `j`
@@ -407,10 +523,10 @@ impl Isotonic {
     /// that identify its fit: no row yet, or `x` outside the learned range
     /// under [`OutOfBounds::Nan`].
     pub fn beyond_sample(&self, x: f64) -> bool {
-        self.targets.iter().any(|t| match t.fx.len() {
-            0 => true,
-            1 => false,
-            n => self.cfg.out_of_bounds == OutOfBounds::Nan && (x < t.fx[0] || x > t.fx[n - 1]),
+        self.targets.iter().any(|t| match t.span() {
+            None => true,
+            Some((a, b)) if a == b => false,
+            Some((a, b)) => self.cfg.out_of_bounds == OutOfBounds::Nan && (x < a || x > b),
         })
     }
 
@@ -466,9 +582,10 @@ impl Isotonic {
     /// `floor`.
     fn read_into_at(&self, x: f64, floor: f64, out: &mut Step) {
         out.pred.clear();
+        let f = self.form();
         out.pred.extend(self.targets.iter().map(|t| {
             if t.weight >= floor {
-                fit::interp(&t.fx, &t.fy, x, self.cfg.out_of_bounds)
+                t.read(x, self.cfg.out_of_bounds, f)
             } else {
                 f64::NAN
             }
@@ -516,7 +633,6 @@ impl Isotonic {
                 *w *= down;
             }
             if !windowed {
-                t.uy.clear();
                 for s in &mut t.v {
                     *s *= down;
                 }
@@ -538,6 +654,9 @@ impl Isotonic {
                 *w *= down;
             }
         }
+        // Every weight scaled alike moves no fit but its last bits: each
+        // is formed again, as a restore would form it.
+        self.rebuild_all();
         1.0
     }
 
@@ -553,9 +672,10 @@ impl Isotonic {
     }
 
     /// Take the oldest row out of the window and its targets, the weights
-    /// read at the clock as it stands. Marks the targets it touched.
-    fn pop_oldest(&mut self, touched: &mut [bool]) {
+    /// read at the clock as it stands, each target's fit repaired.
+    fn pop_oldest(&mut self) {
         let m = self.cfg.n_targets;
+        let f = self.form();
         let ring = self.ring.as_mut().expect("windowed");
         let Some(x) = ring.x.pop_front() else {
             return;
@@ -568,7 +688,7 @@ impl Isotonic {
         } else {
             kept
         };
-        for ((t, mark), &y) in self.targets.iter_mut().zip(touched.iter_mut()).zip(&ring.y) {
+        for (t, &y) in self.targets.iter_mut().zip(&ring.y) {
             if y.is_nan() {
                 continue;
             }
@@ -581,12 +701,12 @@ impl Isotonic {
             t.x.remove(i);
             t.w.remove(i);
             t.v.remove(i);
+            t.edited(Edit::Removed(i), f, &mut self.scratch);
             t.weight = if t.x.is_empty() {
                 0.0
             } else {
                 (t.weight - w).max(0.0)
             };
-            *mark = true;
         }
         ring.y.drain(..m);
         self.w_sum = if empty {
@@ -597,40 +717,9 @@ impl Isotonic {
     }
 
     /// Drop a clock window's rows that have left at `now`.
-    fn trim(&mut self, now: Stamp, touched: &mut [bool]) {
+    fn trim(&mut self, now: Stamp) {
         while self.oldest_has_left(now) {
-            self.pop_oldest(touched);
-        }
-    }
-
-    /// Fit the targets marked.
-    fn refit(&mut self, touched: &[bool]) {
-        let (lo, hi) = self.cfg.clip();
-        let windowed = self.ring.is_some();
-        for (t, _) in self.targets.iter_mut().zip(touched).filter(|(_, t)| **t) {
-            t.fx.clear();
-            t.fy.clear();
-            let sw = &mut self.scratch.w;
-            sw.clear();
-            if windowed {
-                fit::pool_rows(&t.x, &t.v, &t.w, &mut t.fx, &mut t.fy, sw);
-            } else {
-                if t.uy.len() != t.x.len() {
-                    t.uy.clear();
-                    t.uy.extend(t.v.iter().zip(&t.w).map(|(s, w)| s / w));
-                }
-                t.fx.extend_from_slice(&t.x);
-                t.fy.extend_from_slice(&t.uy);
-                sw.extend_from_slice(&t.w);
-            }
-            fit::isotonic(
-                &mut t.fy,
-                sw,
-                &mut self.scratch.r,
-                self.cfg.increasing,
-                lo,
-                hi,
-            );
+            self.pop_oldest();
         }
     }
 
@@ -639,9 +728,7 @@ impl Isotonic {
     fn read_ahead(&self, key: Stamp, x: f64, floor: f64, out: &mut Step) {
         if self.oldest_has_left(key) {
             let mut at = self.clone();
-            let mut touched = vec![false; self.cfg.n_targets];
-            at.trim(key, &mut touched);
-            at.refit(&touched);
+            at.trim(key);
             at.read_into_at(x, floor, out);
             return;
         }
@@ -837,53 +924,43 @@ impl OnlineModel for Isotonic {
                 return;
             }
         }
-        let mut touched = std::mem::take(&mut self.scratch.touched);
-        touched.clear();
-        touched.resize(m, false);
         // The rows out of a clock window by now leave before the row is
         // read, and `n_eff` is the weight of the rows it reads (hard rule 8).
-        self.trim(key, &mut touched);
-        if touched.iter().any(|t| *t) {
-            self.refit(&touched);
-            touched.fill(false);
-        }
+        self.trim(key);
         self.read_into(x0, out);
         // The row's own decay, after its read (hard rule 8: `n_eff` before
         // it), then the row.
         self.advance(d_clock);
         let scale = self.scale_now();
         let kept = weight * scale;
-        let windowed = self.ring.is_some();
+        let f = self.form();
         for (j, yj) in y.iter().enumerate().take(m) {
             let Some(yj) = *yj else { continue };
             let t = &mut self.targets[j];
-            if windowed {
+            let edit = if f.windowed {
                 let i = upper_bound(&t.x, &t.v, x0, yj);
                 t.x.insert(i, x0);
                 t.w.insert(i, kept);
                 t.v.insert(i, yj);
+                Edit::Inserted(i)
             } else {
                 let i = t.x.partition_point(|p| *p < x0);
                 match t.x.get(i) {
                     Some(&p) if p == x0 => {
                         t.w[i] += kept;
                         t.v[i] += yj * kept;
-                        if let Some(u) = t.uy.get_mut(i) {
-                            *u = t.v[i] / t.w[i];
-                        }
+                        Edit::Changed(i)
                     }
                     _ => {
                         t.x.insert(i, x0);
                         t.w.insert(i, 0.0 + kept);
                         t.v.insert(i, 0.0 + yj * kept);
-                        if t.uy.len() + 1 == t.x.len() {
-                            t.uy.insert(i, t.v[i] / t.w[i]);
-                        }
+                        Edit::Inserted(i)
                     }
                 }
-            }
+            };
+            t.edited(edit, f, &mut self.scratch);
             t.weight += weight;
-            touched[j] = true;
         }
         self.w_sum += weight;
         if let Some(ring) = self.ring.as_mut() {
@@ -895,11 +972,9 @@ impl OnlineModel for Isotonic {
                 ring.stamp.push_back(key);
             }
             if self.cfg.window_rows.is_some_and(|cap| ring.x.len() > cap) {
-                self.pop_oldest(&mut touched);
+                self.pop_oldest();
             }
         }
-        self.refit(&touched);
-        self.scratch.touched = touched;
         if self.cfg.window_rows.is_none() {
             let bytes = self.bytes();
             self.held_cap().note(bytes, cap);
@@ -995,8 +1070,7 @@ impl OnlineModel for Isotonic {
                         "its rows have the wrong shape",
                     ));
                 }
-                let all = vec![true; m.cfg.n_targets];
-                m.refit(&all);
+                m.rebuild_all();
                 Ok(m)
             }
             other => Err(StateError::WrongModel {

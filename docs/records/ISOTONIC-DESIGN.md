@@ -168,3 +168,53 @@ Measured on this Mac against scikit-learn 1.9.1 and scipy 1.18.1:
    reliability curve) are state; a binding like `ModelBank.marginal` could
    return them per group. *Recommendation*: not now; the prediction at any
    score is what a calibrator reads.
+
+## Since: the fit repaired by blocks (PLAN 586 C4, 2026-12-07)
+
+Question 3 reopened by 586's profile (P13: `O(m)` a row, 1.67 ns a distinct
+value, 10 us at the cap's 6,000 values, `pava` 69% and `memmove` 25% of the
+row) and the user's approval of C4. Built in `crates/rheon-core/src/isotonic/blocks.rs`:
+
+- **The repair.** The fit is kept as its blocks (first row, `W`, `S`),
+  never state. An edit at one point (a row added to it, a new point, a row
+  leaving, a point gone) reruns PAV over the points of the block holding it
+  and merges the pieces with the kept blocks either side while out of order;
+  a block emptied by a leaving row is dropped (its neighbours were in order
+  across it). The read is a binary search of the rows and of the block
+  starts. A window holding a row whose kept weight has underflowed to 0
+  (which scikit-learn's pooling drops) falls back to the full scipy fit
+  until such rows have left.
+- **The bits, and why the restore still continues to the bit.** A block's
+  sums are its points' Neumaier sums, left to right, formed again from the
+  points whenever the block is formed, so a block's value depends only on
+  which points it holds. Decisions are taken on compensated running sums
+  except where two values are within `16 eps` relative, where they are
+  taken on the exact sums (Shewchuk expansions, `isotonic/exact.rs`). The
+  exact PAV partition is unique, so the repaired blocks are the blocks a
+  restore forms in full. Without the exact tie-break this failed: a 0/1
+  target under a half-life of 2 rows left a block of ones (value exactly 1)
+  beside ones plus a zero of negligible weight (exactly below 1, rounding
+  to 1 or to `1 - eps` by the order of its sums), merged on one path and not
+  the other. `the_repaired_fit_is_the_fit_formed_in_full_after_every_row`
+  holds it on six forms by five streams, every row.
+- **Accuracy.** Against the exact rational fit of the same rows (scripts in
+  `.claude/coord/isotonic-pav/`): a plain left-to-right block sum was worse
+  than scipy's (its error grows with the block's length, scipy's re-formed
+  `W * mean` sums less so); the Neumaier sum is better than both. Over twenty
+  forms, eight seeds, 300 rows: max error 2.1e-15 for both forms, the new
+  form's mean error at or below the old form's in every form, its max at or
+  below in every form.
+- **Cost** (586 harness, ABBA 8x10 twice in each layout against
+  rheon/main 1de764ef4, load 3.5-7.4, `logs/abba-*.txt`):
+  `isotonic_values_6000` 10.9 -> 2.2 us a row, B/A 0.197-0.203 (blocks of
+  about 50 points there), `_1000` B/A 0.24-0.25, `_100` 0.36-0.37, the
+  windowed budget case (200 rows) 0.64-0.66; controls 0.98-1.01. The cap's
+  frozen read (`_8000`) 1.20 slower, +4 to +10 ns (36 -> 43 ns): the block
+  of the row is a second binary search. Not `O(1)`: a row costs
+  the points of the blocks it touches, `sum |B|^2 / m` on average, which a
+  flat stretch of the target (one long block) makes `O(m)` again, and a new
+  point still moves the sorted values above it (`Vec::insert`).
+- **State.** No layout change: the saved state is the same fields and
+  bytes. Held memory a target: the old fit's copies (`fx`, `fy`, `uy`, 24 B a
+  distinct value) are replaced by the blocks, 24 B a block (at most one a
+  value, about one in 50 on the stream above).

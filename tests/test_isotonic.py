@@ -14,14 +14,17 @@ as scipy's, scikit-learn's and numpy's arm64 wheels compile them.
 
 What is held, and why:
 
-- **The bank against the unfused transcription, to the bit**, wherever the
-  arithmetic order is scikit-learn's: no decay and no repeated feature
-  without a window, and every window (whose rows at one feature are pooled
-  in scikit-learn's sorted order).
+- **The bank against the exact fit**, in rationals, of the same rows: the
+  bank repairs its fit block by block and values a block by its points'
+  compensated sums, where scipy sums each merge's mean times its weight, so
+  the two part by a few units in the last place wherever blocks merge. The
+  bank is held within ``EXACT`` of the exact fit, and no further from it on
+  average than the transcription of scikit-learn's arithmetic (PLAN 586 C4:
+  over 46,540 rows of twenty forms, 2.1e-15 at worst for both, the bank's
+  mean error at or below the transcription's in every form).
 - **scikit-learn against one of the two transcriptions, to the bit**, on
-  every fit: so the only gap between the bank and scikit-learn is the
-  fused multiply-add of the wheel's build, and the worst gap is measured
-  and bounded (``GAP``).
+  every fit: so the transcription is scikit-learn's arithmetic, and the
+  bank's gap to scikit-learn is measured and bounded (``GAP``).
 - **Ties without a window and a decay**: pooled as they arrive, and a
   weight from one ``exp2`` of the clock; within ``1e-14`` of scikit-learn
   on targets of order 1 (measured 2.1e-15 at worst over ten seeds of each
@@ -55,6 +58,12 @@ TIER = "mixed"
 #: arm64 at 8.3e-16 at worst over ten seeds of each form (about 4 ulps of 1;
 #: more ulps of a prediction near 0, whose ulp is smaller).
 GAP = 2e-15
+
+#: The most a prediction parts from the exact fit of the rows before it, on
+#: targets of order 1 without a decay (a decayed weight is the oracle's
+#: double, one ``exp2`` away from the bank's): about four units in the last
+#: place of 1.
+EXACT = 1e-15
 
 
 def _same(a: float | None, b: float) -> bool:
@@ -155,6 +164,51 @@ def _fit(
     return ux, [min(max(v, lo), hi) for v in fy]
 
 
+def _exact(
+    rows: list[tuple[float, float, float]], cfg: dict[str, Any], x: float
+) -> Fraction | None:
+    """The isotonic fit of ``rows`` read at ``x`` in exact rationals: ties
+    pooled, pool-adjacent-violators, the clip, ``numpy.interp``'s line and
+    scikit-learn's bounds; ``None`` where scikit-learn reads NaN."""
+    rows = sorted((r for r in rows if r[2] > 0), key=lambda r: (r[0], r[1]))
+    if not rows:
+        return None
+    pts: list[list[Any]] = []
+    for rx, ry, rw in rows:
+        if pts and pts[-1][0] == rx:
+            pts[-1][1] += Fraction(rw)
+            pts[-1][2] += Fraction(ry) * Fraction(rw)
+        else:
+            pts.append([rx, Fraction(rw), Fraction(ry) * Fraction(rw)])
+    inc = cfg.get("increasing", True)
+    blocks: list[list[Any]] = []
+    for _, w, sy in pts if inc else pts[::-1]:
+        blocks.append([w, sy, 1])
+        while len(blocks) > 1 and blocks[-2][1] / blocks[-2][0] >= blocks[-1][1] / blocks[-1][0]:
+            w2, s2, c2 = blocks.pop()
+            blocks[-1][0] += w2
+            blocks[-1][1] += s2
+            blocks[-1][2] += c2
+    fy = [b[1] / b[0] for b in blocks for _ in range(b[2])]
+    if not inc:
+        fy = fy[::-1]
+    lo, hi = cfg.get("y_min"), cfg.get("y_max")
+    fy = [v if lo is None else max(v, Fraction(lo)) for v in fy]
+    fy = [v if hi is None else min(v, Fraction(hi)) for v in fy]
+    fx = [p[0] for p in pts]
+    if len(fx) == 1:
+        return fy[0]
+    if cfg.get("out_of_bounds", "nan") == "clip":
+        x = min(max(x, fx[0]), fx[-1])
+    elif x < fx[0] or x > fx[-1]:
+        return None
+    j = int(np.searchsorted(fx, x, side="right")) - 1
+    if j == len(fx) - 1 or fx[j] == x:
+        return fy[j]
+    slope = (fy[j + 1] - fy[j]) / (Fraction(fx[j + 1]) - Fraction(fx[j]))
+    return slope * (Fraction(x) - Fraction(fx[j])) + fy[j]
+
+
 def _read(fx: list[float], fy: list[float], x: float, oob: str, fused: bool) -> float:
     """scikit-learn's ``predict``: ``interp1d`` handing ``numpy.interp``
     a one-dimensional fit, ``nan`` or ``clip`` beyond it."""
@@ -246,8 +300,12 @@ FORMS: dict[str, dict[str, Any]] = {
 
 class TestAgainstScikitLearn:
     @pytest.mark.parametrize("form", list(FORMS))
-    def test_each_row_is_the_longhand_fit_of_the_rows_before_it_to_the_bit(self, form: str) -> None:
-        """No repeated feature without a window; a window repeats them."""
+    def test_each_row_is_the_exact_fit_of_the_rows_before_it_within_rounding(
+        self, form: str
+    ) -> None:
+        """No repeated feature without a window; a window repeats them. The
+        bank within ``EXACT`` of the exact fit, and on average no further
+        from it than scikit-learn's arithmetic in longhand."""
         cfg = FORMS[form]
         windowed = "window_rows" in cfg or "window_size" in cfg
         df = _frame(400, 1, levels=17 if windowed else 0)
@@ -257,10 +315,20 @@ class TestAgainstScikitLearn:
         out = _out(s, df)
         oob = cfg.get("out_of_bounds", "nan")
         x = df["x"].to_list()
+        bank, longhand = [], []
         for i, p in enumerate(out["pred_y"].to_list()):
-            fx, fy = _fit(_past(df, i, cfg), cfg, fused=False)
+            past = _past(df, i, cfg)
+            exact = _exact(past, cfg, x[i])
+            fx, fy = _fit(past, cfg, fused=False)
             want = _read(fx, fy, x[i], oob, fused=False)
-            assert _same(p, want), (form, i, p, want)
+            if exact is None:
+                assert p is None and math.isnan(want), (form, i, p, want)
+                continue
+            assert p is not None, (form, i)
+            bank.append(float(abs(Fraction(p) - exact)))
+            longhand.append(float(abs(Fraction(want) - exact)))
+        assert max(bank) <= EXACT, (form, max(bank))
+        assert sum(bank) <= sum(longhand), (form, sum(bank), sum(longhand))
 
     @pytest.mark.parametrize("form", list(FORMS))
     def test_scikit_learn_is_a_transcription_and_the_gap_is_its_fused_rounding(
@@ -351,8 +419,11 @@ class TestAgainstScikitLearn:
         x, z = df["x"].to_list(), df["z"].to_list()
         for i, p in enumerate(out["pred_z"].to_list()):
             past = [(x[k], z[k], 1.0) for k in range(i) if z[k] is not None]
-            fx, fy = _fit(past, {"increasing": False}, fused=False)
-            assert _same(p, _read(fx, fy, x[i], "clip", fused=False)), i
+            want = _exact(past, {"increasing": False, "out_of_bounds": "clip"}, x[i])
+            if want is None:
+                assert p is None, i
+                continue
+            assert p is not None and abs(Fraction(p) - want) <= EXACT, i
 
 
 class TestTheKind:

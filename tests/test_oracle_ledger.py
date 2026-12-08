@@ -637,7 +637,7 @@ class TestTheRules:
         """Each pending case is still in the ledger with a floor past the
         multiple: one tightened or derived leaves the list, and the list
         never grows past the 108 it began with."""
-        assert len(oracles.LOOSE_FLOORS_PENDING) <= 108
+        assert len(oracles.LOOSE_FLOORS_PENDING) <= 105
         for case in sorted(oracles.LOOSE_FLOORS_PENDING):
             e = DOC["case"].get(case)
             assert e is not None and "worst" in e, f"{case}: gone from the ledger; drop it"
