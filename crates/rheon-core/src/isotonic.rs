@@ -963,6 +963,15 @@ impl OnlineModel for Isotonic {
         })
     }
 
+    /// Every path of a row writes the weights its read gated on
+    /// ([`Isotonic::read_into_at`]), or a refusal writes the whole `Step`,
+    /// so the weights before the row, which a clock window's read of the
+    /// handed stamp forms from a trimmed copy of the model, are never read.
+    #[inline]
+    fn row_writes_weights(&self) -> bool {
+        true
+    }
+
     fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {
         out.clear();
         let at = self.at_handed();

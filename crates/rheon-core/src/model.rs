@@ -1130,13 +1130,24 @@ pub trait OnlineModel: Sized {
         let own = self.own_reason();
         out.withheld = Reason::None;
         out.target_n_eff.clear();
-        self.target_n_eff_into(&mut out.target_n_eff);
+        if !self.row_writes_weights() {
+            self.target_n_eff_into(&mut out.target_n_eff);
+        }
         self.step_row_into(x, y, d_clock, weight, out);
         if own != Reason::None {
             out.withheld = own;
         }
         self.name_nulls(out);
         out.share_weights();
+    }
+
+    /// Whether [`Self::step_row_into`] writes `out.target_n_eff` on every
+    /// row, whatever path it takes, so that the weights [`Self::step_into`]
+    /// reads before the row would only be written over: such a model is
+    /// spared that read. `false` -- hence the default -- reads them.
+    #[inline]
+    fn row_writes_weights(&self) -> bool {
+        false
     }
 
     /// Name the nulls of a read whose cause the model knows from the read
