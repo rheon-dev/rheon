@@ -13,9 +13,10 @@
 //! | `Hampel` | `2.0` | `1` on `[0, a]`, `a / u` on `(a, b]`, `a(c - u) / (u(c - b))` on `(b, c]`, else `0`, with `(a, b, c) = (d, 2d, 4d)` |
 //! | `Ramsay` | `0.3` | `exp(-c * u)` |
 //!
-//! `Andrews` and `Ramsay` call the platform's `sin` and `exp`: each weight is a
-//! continuous IRLS multiplier without a discrete rounding branch, accumulation
-//! across rows, or byte-compared state.
+//! **Math library.** `Andrews` and `Ramsay` call `libm`'s `sin` and `exp`:
+//! their weights drive the redescending IRLS refit, whose convergence stop
+//! is a comparison at the rounding (a discrete outcome), and feed the Gram
+//! the state keeps.
 
 use serde::{Deserialize, Serialize};
 
@@ -129,7 +130,7 @@ impl HuberNorm {
                 if z == 0.0 {
                     1.0
                 } else if z <= std::f64::consts::PI {
-                    z.sin() / z
+                    libm::sin(z) / z
                 } else {
                     0.0
                 }
@@ -155,7 +156,7 @@ impl HuberNorm {
                 if u == 0.0 {
                     1.0
                 } else {
-                    (-delta * u).exp()
+                    libm::exp(-delta * u)
                 }
             }
         }
@@ -223,7 +224,7 @@ mod tests {
         assert_eq!(HuberNorm::Tukey.weight(10.0, 4.685), 0.0);
         // Andrews cuts off at a * pi and equals sin(1) at u = a.
         let a = 1.339;
-        assert!((HuberNorm::Andrews.weight(a, a) - 1.0_f64.sin()).abs() < 1e-15);
+        assert!((HuberNorm::Andrews.weight(a, a) - libm::sin(1.0)).abs() < 1e-15);
         assert_eq!(
             HuberNorm::Andrews.weight(a * std::f64::consts::PI + 1e-9, a),
             0.0
@@ -234,6 +235,6 @@ mod tests {
         assert!((HuberNorm::Hampel.weight(6.0, 2.0) - 1.0 / 6.0).abs() < 1e-15);
         assert_eq!(HuberNorm::Hampel.weight(8.0, 2.0), 0.0);
         // Ramsay: exp(-0.3 * u).
-        assert!((HuberNorm::Ramsay.weight(2.0, 0.3) - (-0.6_f64).exp()).abs() < 1e-15);
+        assert!((HuberNorm::Ramsay.weight(2.0, 0.3) - libm::exp(-0.6)).abs() < 1e-15);
     }
 }

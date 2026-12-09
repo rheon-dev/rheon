@@ -2875,6 +2875,52 @@ fn the_target_spread_forms_are_written() {
     }
 }
 
+/// The tree regressor's leaf forms: `hoeffding_tree_regressor_linear`
+/// writes the config's `leaf_prediction`, `leaf_model` and
+/// `leaf_quantiles`, and each tree's `leaf_models` and `leaf_quantiles`,
+/// non-empty; the mean-leaf case writes none of them, the bytes it wrote
+/// before they existed.
+#[test]
+fn the_tree_regressors_leaf_forms_are_written() {
+    if regenerating() {
+        return;
+    }
+    let model = |name: &str| -> rmpv::Value {
+        let f = frozen::ALL.iter().find(|f| f.name == name).unwrap();
+        let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+        at(&v, &["model", f.variant])
+            .cloned()
+            .unwrap_or_else(|| panic!("{name}: no model"))
+    };
+    let linear = model("hoeffding_tree_regressor_linear");
+    for key in ["leaf_prediction", "leaf_model", "leaf_quantiles"] {
+        assert!(
+            at(&linear, &["cfg", key]).is_some(),
+            "no cfg.{key}: {linear}"
+        );
+    }
+    let trees = at(&linear, &["trees"])
+        .and_then(rmpv::Value::as_array)
+        .expect("trees");
+    for t in trees {
+        for key in ["leaf_models", "leaf_quantiles"] {
+            let n = at(t, &[key]).and_then(|a| a.as_array().map(Vec::len));
+            assert!(n.is_some_and(|n| n > 1), "{key}: {n:?}");
+        }
+    }
+    let mean = model("hoeffding_tree_regressor");
+    for key in ["leaf_prediction", "leaf_model", "leaf_quantiles"] {
+        assert!(at(&mean, &["cfg", key]).is_none(), "cfg.{key}: {mean}");
+    }
+    for t in at(&mean, &["trees"])
+        .and_then(rmpv::Value::as_array)
+        .unwrap()
+    {
+        assert!(at(t, &["leaf_models"]).is_none());
+        assert!(at(t, &["leaf_quantiles"]).is_none());
+    }
+}
+
 /// The warm-up's forms of review 584 (M6-2, M6-3): every standardizing
 /// case writes its count of the scaler's weighted rows, `rows`, once it has
 /// learned one; a warming case writes each feature's terms beside it, and a

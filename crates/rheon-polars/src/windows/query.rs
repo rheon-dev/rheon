@@ -5,6 +5,10 @@
 //! It reads each backward, cross-group, profile, and seasonal operator at its
 //! own place in the stream without mutating any state; forward windows are
 //! null because the spec never learns a zero-weight row's target.
+//!
+//! It is read as it arrives and waits for no stamp: at a stamp it shares, a
+//! backward window under `closed="right"` or `"both"` gives it the stamp's
+//! rows before it, `ties="prefix"`'s reading, whatever the kernel's `ties`.
 
 use std::cmp::Ordering;
 

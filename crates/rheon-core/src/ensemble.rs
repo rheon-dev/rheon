@@ -527,6 +527,7 @@ pub(crate) fn parse_class_label(y: &[Option<f64>], n_classes: usize) -> Option<u
 /// Supports both multi-class `[class, p_0, ..., p_{C-1}]` (`pred.len() >= 1 + C`)
 /// and 1-output binary probability learners (`C == 2 && pred.len() == 1`, such
 /// as logistic `Sgd` or `Ftrl`).
+#[allow(clippy::needless_range_loop)]
 pub(crate) fn extract_clf_probs(step: &Step, n_classes: usize, probs: &mut [f64]) -> Option<usize> {
     debug_assert_eq!(probs.len(), n_classes);
     if step.pred.len() > n_classes {

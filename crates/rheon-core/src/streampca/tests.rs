@@ -1179,6 +1179,9 @@ fn svd_converges_without_sweep_cap_or_subnormals_when_rank_deficient() {
     let cases: &[RankCase<'_>] = &[
         ("k3_r2_full", &[9.0, 2.25, 0.16], 2, 0.999, 400, 3),
         ("k3_r2_rank2", &[9.0, 2.25, 0.0], 2, 0.97, 400, 2),
+        // More components than the stream's rank: the third is null, an
+        // exact 0, where the sweeps before stopped on rounding noise.
+        ("k4_r3_rank2", &[9.0, 2.25, 0.0, 0.0], 3, 0.97, 400, 2),
         (
             "k5_r4_full",
             &[16.0, 4.0, 1.0, 0.25, 0.04],

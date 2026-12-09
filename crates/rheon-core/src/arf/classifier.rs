@@ -1412,6 +1412,7 @@ impl ArfClassifier {
     /// Out-of-sample ensemble score into `out`. When `member_classes` is
     /// `Some`, also fills each active member's individual predicted class for
     /// out-of-sample accuracy and drift tracking.
+    #[allow(clippy::needless_range_loop)]
     fn score_into(
         &self,
         x: &[f64],

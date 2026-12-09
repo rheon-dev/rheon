@@ -197,6 +197,7 @@ impl Bank {
     }
 
     /// [`Self::drain_to`] narrowed to one spec and/or a subset of group keys.
+    #[allow(clippy::needless_range_loop)]
     pub fn drain_to_selected(
         &mut self,
         clock: ClockValue,

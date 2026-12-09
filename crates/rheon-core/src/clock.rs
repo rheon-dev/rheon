@@ -1205,8 +1205,9 @@ impl ClockState {
         (adv, probed.elapsed_stamp)
     }
 
-    /// Advance an unclocked (row-count) stream by `steps` skipped rows in
-    /// O(1), returning the elapsed stamp at the new last row index
+    /// Advance an unclocked (row-count) stream by `steps` skipped rows, the
+    /// state `steps` skipped rows reach one at a time to the bit: in O(1)
+    /// without a cap below 1, row by row under one. Returns the elapsed stamp at the new last row index
     /// (`exact.rows - 1`). A zero-step advance returns the current elapsed
     /// stamp without mutating `self`.
     pub fn advance_rows_skipped(&mut self, cfg: &ClockCfg, steps: u64) -> (bool, Option<Stamp>) {
@@ -1216,15 +1217,27 @@ impl ClockState {
         let ex = self.exact.get_or_insert_with(Exact::default);
         let mut capped = false;
         if steps > 0 {
-            let s = steps as f64;
             let d_each = 1.0f64.min(cfg.gap_cap);
             capped = cfg.gap_cap < 1.0;
-            self.pending += s * d_each;
-            self.skipped_elapsed += s;
-            ex.rows = ex.rows.saturating_add(steps);
-            if d_each != 1.0 {
-                ex.removed += s * (1.0 - d_each);
+            if d_each == 1.0 {
+                // Each skipped row adds a whole 1, which the sums hold
+                // exactly below 2^53: one product is the rows' sum.
+                let s = steps as f64;
+                self.pending += s;
+                self.skipped_elapsed += s;
+            } else {
+                // A cap below 1 adds a fraction a row, whose running sum
+                // rounds at each row: added row by row, as the skipped rows
+                // a sentinel row would release add it, so the state is
+                // theirs to the bit (O(steps) here only).
+                let removed_each = 1.0 - d_each;
+                for _ in 0..steps {
+                    self.pending += d_each;
+                    self.skipped_elapsed += 1.0;
+                    ex.removed += removed_each;
+                }
             }
+            ex.rows = ex.rows.saturating_add(steps);
         }
         let last_place = ex.rows.saturating_sub(1) as f64;
         (capped, Some(Stamp::Raw(last_place, ex.elapsed_removed)))
@@ -5136,6 +5149,50 @@ mod task_252_paths {
         assert_eq!(rf.elapsed, rs.elapsed);
         assert_eq!(rf.stamp, rs.stamp);
         assert_eq!(rf.elapsed_stamp, rs.elapsed_stamp);
+    }
+
+    /// `advance_rows_skipped` is the state `steps` skipped rows one at a
+    /// time reach, to the bit, on both sides of `gap_cap = 1` (where each
+    /// skipped row's step is capped below 1) and at it, and the accepted row
+    /// after it reads the same step and stamps.
+    #[test]
+    fn advance_rows_skipped_is_the_per_row_skip_on_both_sides_of_a_cap_of_one() {
+        let caps = ExactCaps::default();
+        for gap_cap in [0.1, 0.3, 0.7, 0.9999, 1.0, 1.5, 50.0, f64::INFINITY] {
+            let cfg = ClockCfg {
+                gap_cap,
+                on_clock_reset: OnClockReset::Error,
+                session_gap: None,
+                min_backwards_jump: 0.0,
+            };
+            for steps in [1u64, 2, 3, 7, 10, 100, 1_000, 12_345] {
+                let mut step = ClockState::new();
+                let mut fast = ClockState::new();
+                for _ in 0..3 {
+                    step.advance_stamped(&cfg, &caps, None, None, true);
+                    fast.advance_stamped(&cfg, &caps, None, None, true);
+                }
+                let mut capped_step = false;
+                for _ in 0..steps {
+                    capped_step |= step.advance_stamped(&cfg, &caps, None, None, false).capped;
+                }
+                let (capped, stamp) = fast.advance_rows_skipped(&cfg, steps);
+                assert_eq!(capped, capped_step, "cap {gap_cap}, {steps} steps");
+                assert_eq!(stamp, Some(Stamp::Raw((2 + steps) as f64, 0.0)));
+                assert_eq!(fast, step, "cap {gap_cap}, {steps} steps");
+                let rs = step.advance_stamped(&cfg, &caps, None, None, true);
+                let rf = fast.advance_stamped(&cfg, &caps, None, None, true);
+                assert_eq!(rf.d_clock.to_bits(), rs.d_clock.to_bits());
+                assert_eq!(rf.elapsed.to_bits(), rs.elapsed.to_bits());
+                assert_eq!(rf.capped, rs.capped);
+                assert_eq!(rf.stamp, rs.stamp);
+                assert_eq!(rf.elapsed_stamp, rs.elapsed_stamp);
+                assert_eq!(
+                    fast, step,
+                    "after the next row: cap {gap_cap}, {steps} steps"
+                );
+            }
+        }
     }
 }
 

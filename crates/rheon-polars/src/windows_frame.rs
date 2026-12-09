@@ -2712,6 +2712,7 @@ impl WindowsRun {
     /// input. `given` is the increments' inputs where a caller has
     /// evaluated them (see [`Self::share`]); the lazy engine does it here
     /// otherwise.
+    #[allow(clippy::too_many_arguments)]
     fn with_increments(
         &mut self,
         df: &DataFrame,

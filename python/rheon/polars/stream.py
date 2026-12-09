@@ -2894,7 +2894,13 @@ def with_windows(
     profile, seasonal, and row operator at its own place without counting in
     any clock, window, cross-section, profile, seasonal ring, or row state,
     leaving every positive-weight row bit-identical to the stream with
-    zero-weight rows removed; its forward windows are null.
+    zero-weight rows removed; its forward windows are null. It is read as it
+    arrives and holds nothing back, so at a stamp it shares with other rows
+    it reads the rows of that stamp before it, as ``ties="prefix"`` reads a
+    stamp, whatever ``ties`` says: under ``closed="right"`` or ``"both"`` a
+    backward window and a cross-group operator give it the stamp's rows so
+    far, where the stamp's other rows read the whole stamp under the default
+    ``ties="instant"``, as Polars' ``rolling_*_by`` does.
 
     **The rows' order and memory.** A backward window under ``closed="right"``
     or ``"both"`` waits for the next distinct stamp (a clock value), and a

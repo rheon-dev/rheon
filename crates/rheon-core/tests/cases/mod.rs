@@ -6146,6 +6146,32 @@ pub fn all() -> Vec<Case> {
             Targets::Linear(2),
             200
         ),
+        // Linear leaves under the adaptive selector and each leaf's residual
+        // quantile sketch: the config's three leaf settings and each leaf's
+        // linear model and sketch are written (none of them by a mean-leaf
+        // tree).
+        case!(
+            "hoeffding_tree_regressor_linear",
+            "HoeffdingTreeRegressor",
+            HoeffdingTreeRegressor,
+            HoeffdingTreeRegressor::new(HoeffdingTreeRegressorCfg {
+                leaf_prediction: rheon_core::RegLeafPrediction::Adaptive,
+                leaf_model: rheon_core::LeafLinearCfg {
+                    kind: rheon_core::LeafLinearKind::Ridge,
+                    ridge: 0.5,
+                    ..Default::default()
+                },
+                leaf_quantiles: Some(rheon_core::LeafQuantileCfg {
+                    relative_accuracy: 0.02,
+                    max_bins: 32,
+                }),
+                ..hoeffding_tree_regressor_cfg(None)
+            })
+            .unwrap(),
+            K,
+            Targets::Linear(2),
+            200
+        ),
         // Contextual bandit (LinUCB, LinTS, eps-greedy): per-arm decayed data
         // information, its decay since the last pull, and the draw counter
         // `n_scored`.

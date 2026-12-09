@@ -504,6 +504,7 @@ impl<M: EnsembleMember> OnlineBaggingClassifier<M> {
     /// then updates ADWIN detectors (on out-of-sample error), resamples each
     /// member via Philox `LANE_ENSEMBLE_DRAW`, and resets the worst member on
     /// error-increase drift.
+    #[allow(clippy::needless_range_loop)]
     pub fn step_into(
         &mut self,
         x: &[f64],

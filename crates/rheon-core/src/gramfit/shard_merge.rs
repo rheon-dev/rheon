@@ -411,6 +411,7 @@ impl SuperAcc {
 
     /// Round the exact accumulated value once to nearest IEEE-754 `f64`
     /// (ties to even).
+    #[allow(clippy::needless_range_loop)]
     pub fn to_f64(&self) -> f64 {
         let neg = (self.words[SUPER_ACC_WORDS - 1] >> 63) != 0;
         let mag = if neg {
@@ -1465,6 +1466,7 @@ pub fn merge_grams(
 }
 
 /// Merge [`Acc`] accumulators across undecayed shards (shared by `EwRidge` and `Lasso`).
+#[allow(clippy::needless_range_loop)]
 fn merge_accs(
     shards: &[&Acc],
     n_targets: usize,

@@ -687,6 +687,14 @@ impl Cross {
     /// Read-only query of every cross-group operator for a zero-weight row:
     /// reads the open or previous stamp at the row's clock without closing,
     /// opening, or mutating any stamp, accumulator, buffer, or warning.
+    ///
+    /// The row is read as it arrives and waits for no stamp to close: under
+    /// `closed="right"` at the open stamp it reads the positive-weight rows
+    /// of that stamp already in, so its value depends on where it sits in
+    /// the stamp (the stamp's rows so far, `ties="prefix"`'s reading), where
+    /// the stamp's own rows read the whole stamp, as Polars' `rolling_*_by`
+    /// reads a stamp. Reading the closed stamp would hold the row until the
+    /// stamp closes, as a positive row waits.
     #[inline(never)]
     pub(super) fn query_zero_weight(
         &self,

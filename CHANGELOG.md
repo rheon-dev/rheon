@@ -1649,21 +1649,16 @@ functions or window operators, outside the `Moves:` grammar.
   again (up to ~64 bytes a held row at four features and one target). No
   output, saved byte or refusal moves.
 - **Audited every production `libm::` call across `rheon-core` and `rheon-polars`
-  and moved `robust/norms.rs`, `vector_ar.rs`, and `vector_ar/reads.rs` to
-  platform math** (PLAN 597). Added `crates/rheon-core/tests/libm_audit.rs` to
-  inventory all production `libm::` calls, lock each file's exact `libm`
-  function set, and require every kept module's `//!` docs to state its case
-  under the four-case rule (`docs/TESTING.md#the-math-librarys-last-bits`).
-  Migrated continuous per-row `HuberNorm::Andrews` (`sin`) and
-  `HuberNorm::Ramsay` (`exp`), Granger LR `ln_1p`, and read-only `Fpe` `exp`
-  to platform `f64` methods (within 1 ulp across platforms; `0` moves on
-  `scripts/compare_release.py --against 2.1.0`, `SCHEMA_VERSION = 72`, `0`
-  extra state bytes). Speed on x86-64 (`AMD EPYC 9B14`, release, 5x ABBA with
-  identical-binary control, default and 64-byte-aligned layouts, load
-  `1.73 -> 1.75`): `HuberNorm::Ramsay::weight` `0.545x / 0.526x` (`1.8-1.9x`
-  faster, `11.9 -> 6.5` / `11.8 -> 6.2 ns`), `HuberNorm::Andrews::weight`
-  `0.948x / 0.710x`, end-to-end `huber` `k = 5` Ramsay `0.979x / 0.952x` and
-  Andrews `1.012x / 0.975x`. Arm64 timing owed at merge.
+  and moved `vector_ar.rs` and `vector_ar/reads.rs` to platform math** (PLAN
+  597). Added `crates/rheon-core/tests/libm_audit.rs` to inventory all
+  production `libm::` calls, lock each file's exact `libm` function set, and
+  require every kept module's `//!` docs to state its case under the four-case
+  rule (`docs/TESTING.md#the-math-librarys-last-bits`). Migrated the Granger LR
+  `ln_1p` and the read-only `Fpe` `exp` to platform `f64` methods (within 1 ulp
+  across platforms; `0` moves on `scripts/compare_release.py --against 2.1.0`,
+  no state change). `huber`'s `"andrews"` and `"ramsay"` weights keep `libm`:
+  they drive the redescending refit, whose convergence stop compares at the
+  rounding, and feed the Gram the state keeps.
 - **`pca(method="svd")` retires null-space Jacobi rows at the matrix's
   rounding floor and tracks row norms in place** (PLAN 681). Whenever the
   stacked `(q + 1) x k` SVD matrix has more rows than its rank — always true
@@ -1674,9 +1669,13 @@ functions or window operators, outside the `Moves:` grammar.
   operations on every row. `orthogonalize_rows_with_norms` now retires rows
   whose squared length falls to or below `(k * eps)^2 * ||S||_F^2` (floored
   at `f64::MIN_POSITIVE` when normal) to exact zero and maintains squared
-  norms in `self.scratch.norms` in register (`0` extra memory). Outputs are
-  bit-for-bit identical to 2.1.0 across `compare_release.py --against 2.1.0`
-  (`0` `pca` fields moved) and every frozen state fixture. Speed on x86-64
+  norms in `self.scratch.norms` in register (`0` extra memory). Where the
+  old sweeps already reached exactly 0 the outputs are 2.1.0's to the bit;
+  where they stopped on the rounding residual, a null component (more
+  components asked than the stream's rank, or the extra stacked row at
+  `n_components + 1 >= k`) now holds an exact 0 where it held rounding
+  noise, and the components beside it move by rounding (1-2 ulps in the
+  frozen far-row state). Speed on x86-64
   (`AMD EPYC 9B14`, release, 7x5 ABBA with identical-binary control, both
   default and 64-byte-aligned layouts, load 1.2-2.0): `k = 3, 2 components`
   `0.053-0.055x` (`11.0-11.4 -> 0.60 us/row`, `18-19x` faster; Callgrind
@@ -1685,7 +1684,9 @@ functions or window operators, outside the `Moves:` grammar.
   `k = 5, 4 components` `0.087x` (`11.5x` faster), `k = 10, 2 components`
   rank-2 `0.044-0.045x` (`22x` faster), full-rank `k = 3, 1 component` and
   `k = 10, 2 components` level (`-5%` to `-9%` `Ir`), and `k = 20, 2
-  components` `0.916-0.917x`. Arm64 timing owed at merge.
+  components` `0.916-0.917x`. Arm64 timing owed at merge. Moves: `pca.*`
+  under `method="svd"` on a stacked matrix of deficient rank, by rounding,
+  and its null components from rounding noise to 0.
 - **Shared linear dot product (`dot_aug`) uses four accumulators from four
   features up** (PLAN 666). The inner dot product shared by `ewridge`, `ar`,
   `rls`, `glm`, `lasso`, `huber`, `quantile`, `expectile` and `pa` summed
@@ -1708,8 +1709,9 @@ functions or window operators, outside the `Moves:` grammar.
   and `k = 200`, with no slowdown at any `k`. Arm64 timing owed at merge.
   Moves: `ar.pred_*`, `ar.resid_*`, `ewridge.pred_*`, `ewridge.resid_*`,
   `rls.pred_*`, `rls.resid_*`, `lasso.pred_*`, `lasso.resid_*`, `glm.*`,
-  `huber.*`, `quantile.*`, `expectile.*`, `pa.*` at four or more features,
-  by rounding (1-2 ulps on ordinary streams).
+  `huber.*`, `quantile.*`, `expectile.*`, `pa.*`, `vector_ar.*` at four or
+  more features, by rounding (1-2 ulps on ordinary streams; `vector_ar`'s
+  frozen state to 17 ulps on a prediction near 0.1).
 
 ### Tests and documents
 

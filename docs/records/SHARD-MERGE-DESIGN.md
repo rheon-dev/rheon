@@ -46,8 +46,25 @@ Achieving invariance across arbitrary shardings has two distinct levels:
 2. **Per-row exact superaccumulator (Option B — `SuperAcc` / Kulisch fixed-point, `SCHEMA_VERSION` `72 -> 73`):**
    - Each scalar sum ($W$, $Q$, $\sum w x_i$, $\sum w x_i x_j$) is stored in a `SuperAcc`: a 34-word `[u64; 34]` two's-complement fixed-point register (`272 B` = exact `34x` of an `8 B` `f64`) covering the entire IEEE-754 finite exponent range $2^{-1074} \dots 2^{1023}$ (`2,098` bits) plus `78` guard/sign bits (exact up to $2^{77}$ extreme-magnitude summands, rounded once to `f64` ties-to-even on read).
    - Products $w \cdot x_i$ and $w \cdot x_i x_j$ are split with error-free `TwoProd` (`fma`) before adding into `SuperAcc`, so shard addition is exact integer vector addition.
-   - **Guarantee:** **0-ULP bit-identical split AND permutation invariance** across `1`, `7`, `1,000`, or $N$ arbitrary shards, even on `offset = 1e8` and `cond(X'X) ~ 1e10` streams.
+   - **Guarantee (as measured; see the correction at the end of this section):** **0-ULP bit-identical split AND permutation invariance** across `1`, `7`, `1,000`, or $N$ arbitrary shards, even on `offset = 1e8` and `cond(X'X) ~ 1e10` streams.
    - **Cost:** `~33-34x` larger state (breaching the `256 KiB` default per-group cap at $k = 43$ features), `13.9x..70.2x` slower per-row updates, and a `SCHEMA_VERSION` `72 -> 73` layout addition.
+
+
+> **Correction at the merge (2026-12-09; a review of the code behind this record).** The "0 ULP" figures
+> for Option B measure *agreement between splits*, not accuracy, and several merge paths are not exact:
+>
+> - `ExactGramAcc::to_ewcov` (`gramfit/shard_merge.rs`) holds the raw sums exactly but centers in `f64`,
+>   `raw_sum/W - m_i m_j`. On the `offset_1e8` stream below (`x ~ ±1e8`, unit spread) that subtraction
+>   cancels two numbers near `1e16`, whose spacing is 2, so the covariance it reads is wrong by
+>   **order 1** on a variance of about 1, identically on every split. Option B's accuracy claim needs exact
+>   centering, `W·Sxx − Sx·Sxᵀ` formed in extended arithmetic before the one rounding, which is not built.
+> - `merge_audit_moments` rounds each shard's `d²`, `d³` and `d⁴` terms to `f64` before the exact sum: it is
+>   permutation-invariant, but not exact.
+> - `precision_scale` is exact only for unit weights.
+> - `merge_ewridges` drops `wsig`/`sig2`, so `sigma2()` reads empty after a merge.
+>
+> So the A/B decision in §6 is between permutation invariance at no cost (A) and split invariance at the
+> cost stated (B); neither as built is "exact" in the sense of matching the exact covariance of the rows.
 
 ---
 
@@ -112,6 +129,8 @@ Three streams were partitioned modulo shard count (`(i * 37 + 11) % M`) and merg
 | `illcond_1e10` | 7 | **0 / 0** | **0** | 3 | 202 (`4.24e-14`) | 90,190 (`1.25e-11`) | 1.76e12 (`2.34e-4`) |
 | `illcond_1e10` | 1,000 | **0 / 0** | **0** | 2 | 195 (`4.09e-14`) | 87,053 (`1.21e-11`) | 1.81e12 (`2.40e-4`) |
 
+*The `SuperAcc` split column is agreement between splits, not accuracy: on `offset_1e8` every split reads the same covariance, wrong by order 1 (`to_ewcov` centers in `f64`; see the correction in §2).*
+
 **Key conclusions:**
 1. **Permutation invariance is exact (`0` ULP)** under merge-only accumulation across all three streams and both `7` and `1,000` shards.
 2. **Well-conditioned & offset-`1e8` split error** under merge-only is $3 \times 10^{-14}$ to $5 \times 10^{-13}$ relative (within $\sim 10^{-12}$ on ridge coefficients) because `EwCov` uses centered Welford + Kahan `m_lo` and `shard_merge` uses a permutation-invariant mean anchor.
@@ -150,5 +169,5 @@ Before wiring a user-facing `merge_states(paths)` / `ModelBank.merge(...)` Polar
 
 1. **Precision contract (Option A vs Option B):**
    - **Option A (recommended default):** Ship merge-only exact accumulation (`0` extra bytes, `0%` per-row cost, `0`-ULP permutation invariance across merge orders, `~1e-13` relative split error on well-conditioned data, `SCHEMA_VERSION = 72` unchanged). Optionally swap internal merge-time `Expansion` for transient `SuperAcc` to make 1,000-shard merges `~20x` faster.
-   - **Option B (opt-in `exact_shards=True`):** Add an opt-in per-row `SuperAcc` mode (`34x` state size -> breaches `256 KiB` cap at $k = 43$, `14x..70x` slower per row, `SCHEMA_VERSION` `72 -> 73` optional layout) for workloads requiring `0`-ULP `1`-vs-`7`-vs-`1,000` split bit-identity on ill-conditioned unregularized solves.
+   - **Option B (opt-in `exact_shards=True`):** Add an opt-in per-row `SuperAcc` mode (`34x` state size -> breaches `256 KiB` cap at $k = 43$, `14x..70x` slower per row, `SCHEMA_VERSION` `72 -> 73` optional layout) for workloads requiring `0`-ULP `1`-vs-`7`-vs-`1,000` split bit-identity on ill-conditioned unregularized solves. *(Corrected 2026-12-09: split bit-identity, not accuracy; `to_ewcov` would need exact centering first, see §2.)*
 2. **Public API shape (`rheon.polars` / `rheon` CLI):** `rp.merge_states(paths, out=...)` / `bank.merge_states(...)` operating on saved state bytes/files, refusing any bank containing non-additive specs or decayed/windowed/clocked configs, plus §5 models (`kalman` no-drift, `ew_cov` Ledoit-Wolf, `spectral` plain DFT) and `529-A` exact models (`ewm_moments`, `bandit`, `seqtest` fixed-$\lambda$).

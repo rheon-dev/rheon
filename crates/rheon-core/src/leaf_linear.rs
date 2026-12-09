@@ -369,6 +369,7 @@ impl PerceptronLeaf {
         }
     }
 
+    #[allow(clippy::needless_range_loop)]
     fn predict(&self, x: &[f64]) -> Option<f64> {
         if self.w_sum <= 0.0 {
             return None;
@@ -399,6 +400,7 @@ impl PerceptronLeaf {
         pred.is_finite().then_some(pred)
     }
 
+    #[allow(clippy::needless_range_loop)]
     fn update(&mut self, x: &[f64], y: f64, w: f64, cfg: &LeafLinearCfg) {
         if w < f64::MIN_POSITIVE {
             return;
@@ -631,6 +633,7 @@ impl RidgeLeaf {
         s.is_finite().then_some(s)
     }
 
+    #[allow(clippy::needless_range_loop)]
     fn update(&mut self, x: &[f64], y: f64, w: f64, cfg: &LeafLinearCfg) {
         if w < f64::MIN_POSITIVE {
             return;
@@ -711,6 +714,7 @@ impl RidgeLeaf {
         self.solve_fit(cfg);
     }
 
+    #[allow(clippy::needless_range_loop)]
     fn solve_fit(&mut self, cfg: &LeafLinearCfg) {
         let k = self.coef.len();
         if k == 0 || self.w_sum <= 0.0 {

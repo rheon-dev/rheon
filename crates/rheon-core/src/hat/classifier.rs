@@ -883,6 +883,7 @@ impl HatClassifier {
         Some(best)
     }
 
+    #[allow(clippy::needless_range_loop)]
     fn score_into(&self, x: &[f64], out: &mut Step) {
         let nc = self.cfg.n_classes;
         out.n_eff = self.w_sum;

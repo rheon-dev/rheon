@@ -234,7 +234,7 @@ const AUDIT: &[Entry] = &[
         path: "rheon-core/src/dist_fit/nig.rs",
         case: Case::DiscreteOutcome,
         fns: &[
-            "acosh", "asinh", "ceil", "cos", "cosh", "exp", "hypot", "log", "sinh", "sqrt",
+            "acosh", "asinh", "ceil", "cos", "cosh", "exp", "hypot", "log", "log1p", "sinh", "sqrt",
         ],
         note: "NIG density/scores for start optimizer (Case 1) + recursive Fisher state (Case 2)",
     },
@@ -395,6 +395,12 @@ const AUDIT: &[Entry] = &[
         note: "lm_jump erfc (Case 4) + discrete jump flag (Case 1); per-row cbrt queued for macOS fixture refresh",
     },
     Entry {
+        path: "rheon-core/src/robust/norms.rs",
+        case: Case::DiscreteOutcome,
+        fns: &["exp", "sin"],
+        note: "Andrews/Ramsay weights drive the redescending IRLS refit's converged() stop at the rounding and feed the saved Gram",
+    },
+    Entry {
         path: "rheon-core/src/root.rs",
         case: Case::NoPlatformCounterpart,
         fns: &["scalbn"],
@@ -451,7 +457,9 @@ const AUDIT: &[Entry] = &[
     Entry {
         path: "rheon-core/src/special/gamma.rs",
         case: Case::NoPlatformCounterpart,
-        fns: &["exp", "expm1", "log", "log1p", "pow", "tgamma"],
+        fns: &[
+            "copysign", "erfc", "exp", "expm1", "log", "log1p", "pow", "sqrt", "tgamma",
+        ],
         note: "tgamma and regularized incomplete gamma special functions",
     },
     Entry {
@@ -495,7 +503,6 @@ const AUDIT: &[Entry] = &[
 /// Files migrated off `libm::` to platform `f64::*` in this audit: must stay
 /// free of production `libm::` calls.
 const MOVED_TO_PLATFORM: &[&str] = &[
-    "rheon-core/src/robust/norms.rs",
     "rheon-core/src/vector_ar.rs",
     "rheon-core/src/vector_ar/reads.rs",
 ];
