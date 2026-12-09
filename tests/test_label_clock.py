@@ -287,6 +287,16 @@ class TestTheAutoStep:
         is the fixed 0.05: each side to the bit, and the two apart under the
         delay."""
         assert spec()["conformal_rate"] == "auto"
+        # Without a delay "auto" is 0.05 to the bit, and the key stays out,
+        # so a spec a bank of an earlier release saved still matches.
+        rebuilt = rp.spec.ewridge("m", targets=["y"], features=["x"], half_life=10.0, conformal=0.9)
+        assert rebuilt["conformal_rate"] is None, rebuilt
+        assert (
+            rp.spec.ewridge(
+                "m", targets=["y"], features=["x"], half_life=10.0, conformal=0.9, embargo=3.0
+            )["conformal_rate"]
+            == "auto"
+        )
         assert (
             rp.spec.ewridge("n", targets=["y"], features=["x"], half_life=10.0)["conformal_rate"]
             is None

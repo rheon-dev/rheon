@@ -2744,7 +2744,8 @@ pub struct Spec {
     /// divided by the rows waiting for their labels. Absent, the fixed 0.05:
     /// the form a spec written before `"auto"` was the default has, and so
     /// a bank file of then, which goes on as it was saved. The Python
-    /// builders write `"auto"` beside `conformal` unless told otherwise.
+    /// builders write `"auto"` beside `conformal` under `embargo`,
+    /// `label_clock` or a formula target unless told otherwise.
     #[serde(default)]
     pub conformal_rate: Option<ConformalRate>,
     /// Emit `conformal_p_<slot>`: standalone out-of-sample unsmoothed

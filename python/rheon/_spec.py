@@ -1411,10 +1411,21 @@ def _common(
         "average_eta": average_eta,
         "emit_metrics": emit_metrics,
         "conformal": conformal,
-        # `"auto"` beside an interval unless told otherwise: a spec without
-        # the key is the fixed 0.05, the form a bank saved before has.
+        # `"auto"` beside an interval whose targets arrive late (an
+        # `embargo`, a `label_clock` or a formula target), unless told
+        # otherwise: with nothing waiting it is 0.05 to the bit, and a spec
+        # without the key is the fixed 0.05, the form a bank saved by an
+        # earlier release has, so a spec without a delay keeps that form.
         "conformal_rate": (
-            "auto" if conformal_rate is None and conformal is not None else conformal_rate
+            "auto"
+            if conformal_rate is None
+            and conformal is not None
+            and (
+                embargo is not None
+                or label_clock is not None
+                or any(isinstance(t, dict) and "formula" in t for t in written)
+            )
+            else conformal_rate
         ),
         "resid_quantiles": resid_quantiles,
         "emit_autocorr": emit_autocorr,
