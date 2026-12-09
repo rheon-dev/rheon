@@ -1,61 +1,34 @@
 <!-- kind: how-to -->
 # Calibrate a score with isotonic regression
 
-This how-to is for anyone whose classifier or ranking gives a score that
-orders the rows well but is not a probability. It fits `isotonic` to the
-score and the target, so each row reads the probability the rows before it
-give its score, and it keeps that calibration current when the score's
-meaning drifts.
+Convert an uncalibrated classifier or ranking score into an out-of-sample probability using `isotonic`, and adapt the calibration automatically when score meaning drifts over time.
 
 ## Prerequisites
 
-These steps need the library and a score with the event it scores:
+Before you start, make sure you have:
 
-- rheon installed with Polars, and numpy for the recipe, which builds its
-  own data and saves it to a parquet file.
-- A score column and a target column of 1 where the event happened and 0
-  where it did not, one row an event in [clock](../GLOSSARY.md#time) order.
-  Any target works, but a target of 0 and 1 makes the fit a probability. For one calibration per segment, give
-  the spec a `group` column, as [Fit one model per
-  group](fit-one-model-per-group.md) shows.
-- The parameters of
-  [`rp.spec.isotonic`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.isotonic),
-  which its docstring defines. Its entry in
-  [MODELS.md](../MODELS.md#isotonic--a-monotone-function-of-one-feature)
-  gives the fit and its cost.
+- rheon installed with Polars, plus NumPy for generating synthetic data and saving it to Parquet.
+- A score column and a binary target (`1` when the event occurred, `0` otherwise) ordered by [clock](../GLOSSARY.md#time). Any numeric target works, while binary `0`/`1` targets calibrate probabilities. Add a `group` column for per-segment calibration ([Fit one model per group](fit-one-model-per-group.md)).
+- Reference documentation for [`rp.spec.isotonic`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.isotonic) and algorithm details in [MODELS.md](../MODELS.md#isotonic--a-monotone-function-of-one-feature).
 
 ## Turn the score into a probability
 
-`isotonic` fits the best function of the score that never falls as the
-score rises, by pool-adjacent-violators, the fit scikit-learn's
-`IsotonicRegression` makes. Each row reads the fit of the rows before it,
-so its own target is never in its own probability.
+`isotonic` fits the best non-decreasing step function of a single feature via pool-adjacent-violators, matching scikit-learn's `IsotonicRegression`. Every row is calibrated from strictly prior rows, keeping calibrated probabilities out-of-sample.
 
-1. **Name the target in `targets` and the score in `features`.** `features`
-   takes exactly one column.
-2. **Round the score in the query.** The state holds each distinct score
-   once, and a continuous score never repeats. `pl.col("score").round(3)`
-   keeps at most 1,001 values between 0 and 1, and a run whose state would
-   pass `max_state_bytes` (256 KB by default) stops with an error naming
-   the group.
-3. **Give `out_of_bounds="clip"`.** A score beyond the range of the scores
-   learned then reads the fit at the nearer end. The default, `"nan"`,
-   withholds it as `not_identified`, as scikit-learn does.
-4. **Give `increasing=False`** where a higher score means a lower
-   probability, such as a distance.
-5. **Run the query, and read `pred_<t>`.** Only the first row is null:
-   nothing before it has been learned.
+1. **Pass the binary target in `targets` and the single score column in `features`.** `features` accepts exactly one column.
+2. **Round continuous scores in the query before the bank.** Because `isotonic` stores one entry per distinct score value, continuous floats grow state without bound. Rounding via `pl.col("score").round(3)` caps `[0, 1]` scores at 1,001 distinct values. Exceeding `max_state_bytes` (default 256 KB per group) stops the run with an error naming the group.
+3. **Set `out_of_bounds="clip"`.** Scores outside the previously seen range then clip to the nearest endpoint instead of returning null with `not_identified` (the default `"nan"`, matching scikit-learn).
+4. **Set `increasing=False`** when larger scores correspond to lower probabilities, such as distances.
+5. **Run the query and read `pred_<t>`.** Only the first row is null, because no prior rows have been learned yet.
 
-This code draws 20,000 scores from an overconfident classifier, whose true
-probability rises from 0.2 to 0.8 where the score runs from 0 to 1, and
-calibrates them:
+This example generates 20,000 overconfident classifier scores whose true click probability is `0.2 + 0.6 × score²` and calibrates them online:
 
 ```python
 import numpy as np
 import polars as pl
 from rheon import polars as rp
 
-# 20,000 scores whose true probability is 0.2 + 0.6 * score squared.
+# Simulate 20,000 scores whose true event probability follows 0.2 + 0.6 * score^2.
 rng = np.random.default_rng(11)
 n = 20_000
 score = rng.uniform(0.0, 1.0, n)
@@ -63,7 +36,7 @@ p_true = 0.2 + 0.6 * score ** 2
 clicked = (rng.uniform(0.0, 1.0, n) < p_true).astype(float)
 pl.DataFrame({"score": score, "clicked": clicked, "p_true": p_true}).write_parquet("scores.parquet")
 
-# 1 to 3. The target on the score rounded to 3 places, clipped at the ends.
+# 1-3. Fit isotonic calibration on 3-decimal rounded scores with endpoint clipping.
 spec = rp.spec.isotonic("cal", targets=["clicked"], features=["score_r"], out_of_bounds="clip")
 out = (
     pl.scan_parquet("scores.parquet")
@@ -74,7 +47,7 @@ out = (
     .with_row_index("row")
 )
 
-# 5. Why rows are null, and the calibrated probability on the last three rows.
+# 5. Inspect withheld counts and compare final calibrated probabilities with p_true.
 print(out.group_by("withheld_reason").len().sort("len"))
 print(out.tail(3).select("score", "p_true", "pred_clicked"))
 ```
@@ -101,33 +74,25 @@ shape: (3, 3)
 └──────────┴──────────┴──────────────┘
 ```
 
-A score of 0.16 means a probability of a click near 0.22, not 0.16, and the
-calibrated probability is within 0.015 of it.
+At a raw score of `0.16`, the true click probability sits near `0.22` rather than `0.16`, and `isotonic` calibrates it within `0.015` (`0.206`).
 
 ## Keep the calibration current when the score drifts
 
-Without a decay or a window, every row ever learned counts alike, so a
-calibration that has drifted is corrected only as slowly as new rows
-outweigh old ones.
+Without a window or decay, all historical observations carry equal weight, so calibration adapts slowly if score semantics shift.
 
-1. **Give `window_rows`** to fit the last that many rows alone, or
-   `window_size` for a span of the clock. A window also bounds the state.
-2. **Or give `half_life`** to weigh each row by its decay. The state still
-   holds every distinct score, so the rounding of step 2 above still
-   bounds it.
+1. **Pass `window_rows` or `window_size`** to fit exclusively on the most recent rows or clock span. A window simultaneously bounds state size.
+2. **Or pass `half_life`** to decay older rows exponentially. State still keeps every distinct score seen, so rounding scores (step 2 of [Turn the score into a probability](#turn-the-score-into-a-probability)) remains necessary to bound memory.
 
-This code lowers the true probability by 0.15 at every score halfway
-through, and fits every row, the last 2,000 rows, and a half-life of 1,000
-rows:
+This example shifts true click probability downward by `0.15` at row 10,000, comparing undecayed `isotonic`, a 2,000-row sliding window, and a 1,000-row half-life:
 
 ```python
-# The same scores, rounded; the probability falls by 0.15 after row 10,000.
+# Reuse rounded scores and drop true click probability by 0.15 halfway through.
 rng = np.random.default_rng(12)
 p2 = np.where(np.arange(n) < n // 2, 0.2 + 0.6 * score ** 2, 0.05 + 0.6 * score ** 2)
 clicked2 = (rng.uniform(0.0, 1.0, n) < p2).astype(float)
 pl.DataFrame({"score": score.round(3), "clicked": clicked2, "p_true": p2}).write_parquet("drift.parquet")
 
-# 1 and 2. Every row, a window of 2,000 rows, and a half-life of 1,000 rows.
+# 1 & 2. Compare undecayed calibration, window_rows=2000, and half_life=1000.
 specs = [
     rp.spec.isotonic("every_row", targets=["clicked"], features=["score"], out_of_bounds="clip"),
     rp.spec.isotonic("last_2000", targets=["clicked"], features=["score"], out_of_bounds="clip", window_rows=2_000),
@@ -135,7 +100,7 @@ specs = [
 ]
 o = pl.scan_parquet("drift.parquet").rheon.fit_predict(specs).collect().with_row_index("row")
 
-# Each fit's mean error against the true probability, before the change and well after it.
+# Measure mean absolute error against p_true before the drift and after adaptation.
 for s in ("every_row", "last_2000", "hl_1000"):
     e = (o[s].struct.field("pred_clicked") - o["p_true"]).abs()
     print(f"{s}: rows 8,000 to 9,999 {e.filter(o['row'].is_between(8_000, 9_999)).mean():.4f}, rows from 15,000 {e.filter(o['row'] >= 15_000).mean():.4f}")
@@ -147,20 +112,14 @@ last_2000: rows 8,000 to 9,999 0.0281, rows from 15,000 0.0239
 hl_1000: rows 8,000 to 9,999 0.0248, rows from 15,000 0.0215
 ```
 
-Before the change, every row gives the closest fit. After it, the fit of
-every row is still 0.08 off, where the window and the half-life have
-followed the change. The cost of following is a noisier fit on a stable
-stream, from fewer rows.
+Before the shift, keeping every row achieves the lowest error (`0.0132`). After the shift, undecayed calibration stays over `0.08` off (`0.0843`) while `last_2000` (`0.0239`) and `hl_1000` (`0.0215`) track the new curve—trading slightly higher variance on stable stretches for rapid drift recovery.
 
 ## Check the result
 
-**Score the calibrated probability and the raw score side by side** with
-`rp.eval.classification_metrics`. The expected calibration error, `ece`,
-should fall, and the ROC AUC should barely move, since the calibration
-keeps the order of the scores:
+**Compare calibrated probabilities against raw scores with `rp.eval.classification_metrics` and `rp.eval.reliability_bins`.** Expected calibration error (`ece`) and Brier score should drop sharply while ROC AUC stays nearly unchanged because monotone transforms preserve score rank order:
 
 ```python
-# The first 2,000 rows of the first stream are the fit's start, so leave them out.
+# Exclude the first 2,000 warm-up rows and compare raw scores against calibrated probabilities.
 late = out.filter(pl.col("row") >= 2_000)
 for col in ("score", "pred_clicked"):
     m = rp.eval.classification_metrics(late, pred=col, target="clicked").row(0, named=True)
@@ -185,18 +144,14 @@ shape: (5, 5)
 └────────┴────────┴──────┴───────────┴─────────────┘
 ```
 
-The ROC AUC falls a little because the fit is a step function: scores in
-one step get one probability, and the order within it is lost.
+ROC AUC dips slightly (`0.7107` to `0.7087`) because a step function assigns identical probabilities to scores pooled into the same plateau, creating ties.
 
-| what you see | what it means | what to do |
+| symptom | cause | fix |
 |---|---|---|
-| `pred_<t>` null, `not_identified`, on scores at the ends | the score lies beyond the range of the scores learned, under `out_of_bounds="nan"` | give `out_of_bounds="clip"` |
-| an error that a group's state would pass `max_state_bytes` | the score has too many distinct values | round the score in the query, or give a window |
-| `ece` low on the whole stream but high on its last rows | the calibration has drifted | give `window_rows`, `window_size` or `half_life` |
-| a calibrated probability that falls as the score rises | the fit was given `increasing=False` | leave `increasing` at its default |
-| a curve that should rise and then fall | a monotone fit cannot follow it | fit the curve with a spline basis, as [Fit a curve with splines](fit-a-curve-with-splines.md) shows |
+| `pred_<t>` is null with `not_identified` at extreme scores | score falls outside the learned range under `out_of_bounds="nan"` | set `out_of_bounds="clip"` |
+| error saying group state exceeds `max_state_bytes` | score column has too many unique values | round scores in the query or add a sliding window |
+| `ece` low overall but high on recent rows | score calibration drifted over time | add `window_rows`, `window_size`, or `half_life` |
+| calibrated probability drops as raw score rises | spec sets `increasing=False` | leave `increasing` at its default (`True`) |
+| true curve rises and then falls | monotone regression cannot bend back downward | use a spline basis in a linear model ([Fit a curve with splines](fit-a-curve-with-splines.md)) |
 
-Every parameter, among them `y_min`, `y_max` and `closed`, is in
-`isotonic`'s
-[docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.isotonic),
-and each field in [OUTPUTS.md](../OUTPUTS.md#isotonic).
+See `isotonic`'s [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.isotonic) for additional options such as `y_min`, `y_max`, and `closed`, and [OUTPUTS.md](../OUTPUTS.md#isotonic) for every output field.

@@ -1,88 +1,54 @@
 <!-- kind: how-to -->
 # Track principal components
 
-This how-to is for anyone who wants the main direction several columns of
-a stream move in together, as it stands at each row. It reads the
-direction's loadings, its share of the variance and each row's coordinate
-along it. It uses
-`ew_cov`'s principal components, refreshed on a schedule. For more columns
-than a `k x k` covariance can be kept for, [`pca`](../MODELS.md#pca--streaming-principal-components)
-learns the components a row at a time in state of the components times the
-columns.
+Track the dominant directions along which multiple stream columns co-move, reading component variances, variance shares, unit loadings, and per-row factor scores online. Use `ew_cov` with scheduled eigendecompositions when the feature count `k` is modest, or switch to [`pca`](../MODELS.md#pca--streaming-principal-components) when `k` is too large to keep a `k x k` covariance matrix per group.
 
 ## Prerequisites
 
-These steps need the library and a few columns that share a common move:
+Prepare the environment and inputs before tracking components:
 
-- rheon installed with Polars, and numpy to make the example's data.
-- A stream with two or more numeric columns, read as the
-  [features](../GLOSSARY.md#the-model-bank-and-what-it-reads) of an
-  [`ew_cov`](../MODELS.md#ew_cov--exponentially-weighted-moments) spec.
-- A [half-life](../GLOSSARY.md#time): how far back the covariance the
-  components are read from reaches. [Time and
-  decay](../explanation/time-and-decay.md) says how a model forgets along
-  its clock.
-- Optionally a [clock](../GLOSSARY.md#time) column, as the recipe's `t`,
-  which needs a `gap_cap`: the largest clock step the model decays by.
+- rheon installed with Polars, plus NumPy to generate the example streams.
+- Two or more numeric [features](../GLOSSARY.md#the-model-bank-and-what-it-reads) passed to [`ew_cov`](../MODELS.md#ew_cov--exponentially-weighted-moments) or [`pca`](../MODELS.md#pca--streaming-principal-components).
+- A [half-life](../GLOSSARY.md#time) setting how far back the covariance or subspace reaches ([Time and decay](../explanation/time-and-decay.md)).
+- Optionally a [clock](../GLOSSARY.md#time) column (such as `t`) paired with `gap_cap`, capping the maximum clock step used for decay.
 
 ## Read the components as the stream runs
 
-The components are the eigenvectors of the covariance the model keeps.
-Each eigendecomposition takes O(k³) time for `k` columns, so the model
-refreshes them on a schedule, and the rows between refreshes read their
-scores from the last loadings.
+`ew_cov` computes principal components directly from its running covariance matrix. Because each eigendecomposition takes `O(k³)` time for `k` columns, refreshing on a schedule avoids recomputing eigenvectors on every row. Rows between refreshes project onto the most recent loadings.
 
-1. **Give `pca=1` for the top component,** or a larger count, at most the
-   number of features. Each row gains, per component `j`, `pc<j>_var` (its
-   eigenvalue), `pc<j>_share` (its share of the total variance),
-   `pc<j>_loading_<feature>` (its unit loading on each column) and
-   `pc<j>_score` (the row's coordinate along it).
-2. **Give `pca_every` to refresh the components every so many
-   [clock units](../GLOSSARY.md#time).** Without a clock, a clock unit is a
-   row. On a clock of times it takes a duration, such as `"5m"`, and `0`
-   refreshes on every row. With neither `pca_every` nor
-   `max_rows_between_pcas`, the components refresh on every row.
-3. **Give `max_rows_between_pcas` to cap the rows between refreshes,**
-   where a burst of rows can arrive within one `pca_every`. Whichever of the
-   two comes first refreshes.
-4. **Add the spec to the query with `rheon.fit_predict([mv])`.** The
-   rows gain the spec's output column, `mv`, which holds its fields.
-5. **Unnest `mv` with Polars' `unnest("mv")`.** Its fields become columns.
-6. **Run the query with `collect()`.** Each row then has the `pc0_*`
-   fields as columns. The first refresh makes each component's largest loading in magnitude positive, and each
-   later refresh keeps a component within 90° of its previous loadings.
-   So a component and its score never flip sign from one refresh to the next.
+1. **Set `pca=1` for the top component** (or up to the feature count). Each component `j` adds `pc<j>_var` (eigenvalue), `pc<j>_share` (share of total variance), `pc<j>_loading_<feature>` (unit loading per column), and `pc<j>_score` (the row's projection along the component).
+2. **Set `pca_every` to control refresh spacing in [clock units](../GLOSSARY.md#time).** Without a clock, units are rows. With a timestamp clock, pass a duration such as `"5m"`. Passing `0`—or omitting both `pca_every` and `max_rows_between_pcas`—refreshes on every row.
+3. **Set `max_rows_between_pcas` to cap rows between refreshes** during bursts that arrive within a single `pca_every` interval. Whichever limit hits first triggers a refresh.
+4. **Chain `rheon.fit_predict([mv])` onto the query** to attach the spec's output column `mv`.
+5. **Expand the fields with Polars' `unnest("mv")`.**
+6. **Execute the query with `collect()`.** On the first refresh, each component aligns so its largest-magnitude loading is positive. Every subsequent refresh keeps each component within 90° of its previous vector, preventing arbitrary sign flips in loadings or scores.
 
-This code plants one factor that moves four columns with known loadings,
-and adds noise of its own to each column, on a clock `t` that advances
-about one unit a row. It tracks the top component, refreshed every 50
-units of `t`, and prints the planted loadings and share beside
-the ones read before the last row:
+This example drives four columns with one planted factor plus unit noise on an irregular clock `t`. It refreshes the top component every 50 clock units and compares recovered loadings and variance share against ground truth:
 
 ```python
 import numpy as np
 import polars as pl
 from rheon import polars as rp
 
-# Four columns moved by one factor with known loadings, each with noise of its own.
+# Drive four columns with a single planted factor (variance 9) plus independent unit noise.
 rng = np.random.default_rng(8)
 n = 6_000
 names = ["s0", "s1", "s2", "s3"]
-loading = np.array([0.6, 0.5, 0.5, 0.37]) / np.linalg.norm([0.6, 0.5, 0.5, 0.37])   # the truth, of unit length
-factor = 3.0 * rng.standard_normal(n)                       # the factor's variance, 9, against each column's noise of 1
+loading = np.array([0.6, 0.5, 0.5, 0.37]) / np.linalg.norm([0.6, 0.5, 0.5, 0.37])   # unit-norm ground-truth loadings
+factor = 3.0 * rng.standard_normal(n)                       # latent factor (variance 9 vs. noise variance 1 per column)
 x = factor[:, None] * loading + rng.standard_normal((n, 4))
-t = np.cumsum(rng.exponential(1.0, n))                     # a clock: about one unit a row, at uneven steps
+t = np.cumsum(rng.exponential(1.0, n))                     # irregular clock (~1 clock unit per row)
 pl.DataFrame(dict(zip(names, x.T))).with_columns(factor=factor, t=t).write_parquet("factor.parquet")
 
-# Track the top component, and read it before the last row.
+# Track the top principal component on a schedule and inspect the final row.
 mv = rp.spec.ew_cov(
     "mv", features=names, clock="t", gap_cap=10.0, half_life=2_000.0,
-    stats=[],                    # no moments on each row: only the component
-    pca=1,                       # 1. the top component
-    pca_every=50.0,              # 2. refreshed every 50 units of t
-    max_rows_between_pcas=100,   # 3. and at least every 100 rows, should rows bunch on the clock
+    stats=[],                    # omit moment columns; emit only PCA fields
+    pca=1,                       # 1. track the top component
+    pca_every=50.0,              # 2. refresh eigenvectors every 50 units of t
+    max_rows_between_pcas=100,   # 3. also refresh after at most 100 rows during bursts
 )
-out = pl.scan_parquet("factor.parquet").rheon.fit_predict([mv]).unnest("mv").collect()   # 4 to 6. add the spec, unnest pc0_*, run
+out = pl.scan_parquet("factor.parquet").rheon.fit_predict([mv]).unnest("mv").collect()   # 4 to 6. run spec and unnest pc0_*
 last = out.row(-1, named=True)
 print("planted loadings " + " ".join(f"{v:.2f}" for v in loading) + f", share {10 / 13:.2f}")
 print("found loadings   " + " ".join(f"{last[f'pc0_loading_{s}']:.2f}" for s in names) + f", share {last['pc0_share']:.2f}")
@@ -95,35 +61,20 @@ found loadings   0.61 0.49 0.50 0.37, share 0.77
 the scores correlate with the factor at 0.95
 ```
 
-The planted share is the factor's variance and one unit of noise along it,
-10, over the total, 13. The scores miss the factor by the noise each
-column adds along the loadings.
+The true variance share is 10 / 13 (`0.77`): the factor's variance (9) plus one unit of noise projected along the loading, divided by the total variance (13). The recovered loadings match the planted vector within 0.01, and `pc0_score` correlates with the latent factor at `0.95` (limited only by per-column observation noise).
 
 ## Track the components of many columns
 
-`ew_cov` keeps the `k × k` covariance, and each refresh decomposes it in
-O(k³) time. `rheon.spec.pca` keeps only the components, so its state grows
-with the components times the columns, and it updates them on every row.
-Use it where the columns are too many for the covariance to be kept per
-group, such as hundreds of columns in each of many groups.
+Keeping a full `k × k` covariance matrix in `ew_cov` grows quadratically in memory and cubically per eigendecomposition. `rheon.spec.pca` maintains only the requested subspace, so memory scales linearly with `n_components × k` and refreshes on every row. Choose `pca` when you have hundreds of columns or many groups.
 
-1. **Build `rheon.spec.pca(name, features=[...])` with `n_components`,**
-   the components to write. Each row gains the same `pc<j>_*` fields as
-   `ew_cov`'s, read before the row is learned.
-2. **Keep the default `method="svd"`,** the incremental singular value
-   decomposition. `"ccipca"` and `"oja"` are stochastic approximations
-   that converge toward the components. The docstring of
-   [`rheon.spec.pca`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.pca)
-   gives each update.
-3. **Read `withheld_reason`** where a component's fields are null.
-   `"not_separated"` means the rows do not yet tell that component's
-   variance from a neighbor's, so its direction is not identified.
+1. **Build `rheon.spec.pca(name, features=[...])` with `n_components`.** Each row emits the same `pc<j>_*` output fields as `ew_cov`, read strictly before learning the row.
+2. **Keep the default `method="svd"`** for exact incremental singular value decomposition. `"ccipca"` and `"oja"` provide lighter stochastic approximations that converge toward the true components (see [`rheon.spec.pca`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.pca) for details). Both `"ccipca"` and the eigengap gate scale internally to remain accurate even at extreme feature magnitudes up to `1e100`.
+3. **Inspect `withheld_reason` when component fields are null.** `"not_separated"` means the stream has not yet statistically separated adjacent eigenvalues—tested using a fourth-moment kurtosis factor (`1 + kappa`)—so the component's direction is not yet identified.
 
-This code plants two factors that move 200 columns, and reads the
-components with `pca` and with `ew_cov`, beside the state each keeps:
+This example embeds two factors across 200 columns and compares `pca` against `ew_cov` on accuracy and state size:
 
 ```python
-# 200 columns moved by two factors, of variance 16 and 4, along known directions, with noise of 1 in each column.
+# Generate 200 columns driven by two orthogonal factors (variances 16 and 4) plus unit noise.
 rng = np.random.default_rng(9)
 n, k = 5_000, 200
 wide = [f"c{i}" for i in range(k)]
@@ -131,14 +82,14 @@ directions = np.linalg.qr(rng.standard_normal((k, 2)))[0].T
 x = (rng.standard_normal((n, 2)) * [4.0, 2.0]) @ directions + rng.standard_normal((n, k))
 pl.DataFrame(x, schema=wide).write_parquet("wide.parquet")
 
-# 1 and 2. The two components learned a row at a time, and the same from ew_cov's covariance.
+# 1 and 2. Compare row-by-row incremental pca against full-covariance ew_cov.
 pc = rp.spec.pca("pc", features=wide, half_life=2_000.0, n_components=2)
 cov = rp.spec.ew_cov("cov", features=wide, half_life=2_000.0, stats=[], pca=2, pca_every=500.0)
 for spec in (pc, cov):
     bank = rp.ModelBank([spec])
     last = pl.concat(bank.fit_predict_batches(pl.scan_parquet("wide.parquet"))).row(-1, named=True)[spec["name"]]
     found = [
-        abs(np.array([last[f"pc{j}_loading_{c}"] for c in wide]) @ directions[j])   # 1 where it is the planted direction
+        abs(np.array([last[f"pc{j}_loading_{c}"] for c in wide]) @ directions[j])   # 1.0 indicates exact alignment
         for j in range(2)
     ]
     print(f"{spec['name']:>3}: variances {last['pc0_var']:.1f} {last['pc1_var']:.1f}, "
@@ -150,28 +101,17 @@ for spec in (pc, cov):
 cov: variances 17.6 5.0, |cos| to the planted 0.999 0.993, state 378,965 bytes
 ```
 
-The planted variances along the two directions are 17 and 5, each
-factor's and one unit of noise. Both specs find them, and each component
-lies within a few degrees of its planted direction. `pca`'s state is a
-fourteenth of `ew_cov`'s, and the gap grows with the columns, since one
-grows as `k` and the other as `k²`.
+Both models recover the planted variances (17 and 5, including one unit of noise along each factor) and align within a few degrees of the true directions (`|cos|` of `0.999` and `0.994`). `pca` uses roughly one-fourteenth the state of `ew_cov` at 200 columns, and the savings widen as `k` grows because `pca` scales as `k` rather than `k²`.
 
 ## Check that it worked
 
-**On data with a planted factor, compare the loadings, the share and the
-scores with the truth, as the recipe does.** On your own data, compare
-the loadings across refreshes: a component read from the covariance of
-the last few half-lives changes as that covariance does, and no faster.
-Their sign checks nothing, since the refresh rule keeps it. The scores between two
-refreshes use the same loadings, so a row's score does not depend on how
-the rows were chunked.
+**Verify loadings, variance shares, and scores against a planted factor, as in the recipes.** On real streams, check that loadings drift smoothly across refreshes at the pace set by `half_life`. Sign consistency across refreshes is guaranteed by the alignment rule, and because rows between refreshes reuse the same loadings, scores remain chunk-invariant.
 
 | what you see | what it means | what to do |
 |---|---|---|
-| the `pc0_*` fields null on a group's first rows | the model is in its [warm-up](../GLOSSARY.md#warm-up-and-readiness): its statistics are null until `weight_sum` reaches `min_weight`, the number of features plus one by default | read the rows after it |
-| the run slows as the columns grow | each refresh takes O(k³) time | increase `pca_every`, and `max_rows_between_pcas` too if you gave it: whichever comes first refreshes |
-| a `ValueError` naming `pca_every` or `max_rows_between_pcas` | either was given without `pca` | give `pca` |
+| `pc0_*` fields null on a group's first rows | `ew_cov` is in [warm-up](../GLOSSARY.md#warm-up-and-readiness) until `weight_sum` reaches `min_weight` (number of features plus one by default) | evaluate rows after warm-up |
+| `pca` fields null with `withheld_reason` `"not_separated"` | adjacent eigenvalues are not yet separated past the kurtosis-scaled eigengap threshold (or two factors have tied variance) | feed more rows, or request fewer components (`n_components`) |
+| `ew_cov` slows down as columns grow | each eigendecomposition takes `O(k³)` time | increase `pca_every` (and `max_rows_between_pcas` if set), or switch to `rheon.spec.pca` |
+| `ValueError` naming `pca_every` or `max_rows_between_pcas` | refresh scheduling was set without enabling `pca` on `ew_cov` | set `pca` to the number of components |
 
-The fields, in the table under `pca`, and every parameter are defined in
-`ew_cov`'s
-[docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ew_cov).
+See [`ew_cov`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ew_cov) (under `pca`) and [`pca`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.pca) for full parameter and output definitions.

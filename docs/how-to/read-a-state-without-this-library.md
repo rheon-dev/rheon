@@ -1,63 +1,39 @@
 <!-- kind: how-to -->
 # Read a state without this library
 
-This how-to is for anyone who wants a program that does not use
-rheon, in Python or another language, to read what a model bank
-has learned.
+Export a [model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads)'s [state](../GLOSSARY.md#saving-and-serving) as standard JSON with `bank.write_json` so programs written in any language can inspect what the bank learned without depending on rheon.
 
-A [model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads)'s
-[state](../GLOSSARY.md#saving-and-serving) is everything it has learned.
-`bank.save` writes it as a binary file, which only this library loads.
-`bank.write_json` exports the same state as JSON, which any JSON reader
-can parse.
+While `bank.save` writes a compact binary file readable only by rheon, `bank.write_json` writes the exact same state in plain JSON.
 
 ## Prerequisites
 
-These steps need the library, to export the state, and a JSON reader:
+Prepare rheon to export the state and a JSON parser in your consumer program:
 
-- rheon installed with Polars, and
-  [Example data](../EXAMPLE-DATA.md) built. The example reads
-  `df`, a frame of 400 rows with the features `x0` and `x1` and the target
-  `y`.
-- A bank that has learned from rows, or a state file loaded with
-  `rp.ModelBank.load` ([Save a state](save-a-state.md)).
-- A JSON reader in the program that reads the export. The example uses
-  Python's `json` module.
+- rheon installed with Polars, and [Example data](../EXAMPLE-DATA.md) built. The example reads `df` (400 rows with features `x0`, `x1` and target `y`).
+- A fitted `ModelBank` (or one loaded from a binary file via `rp.ModelBank.load`; see [Save a state](save-a-state.md)).
+- Any JSON reader in the consuming language (Python's standard `json` module is used here).
 
 ## Export the state and read it
 
-Export the state from Python, and read the JSON in the other program.
+Export from Python, keep the binary state if you need to resume later, and parse special floating-point strings on read.
 
-1. **Export the state with `bank.write_json()`,** which returns the text,
-   or write it to a file with `bank.write_json(path)`. Every export is read
-   back and checked against the state before you get it, and one that does
-   not match raises `ValueError`.
-2. **Keep the binary file too, for resuming,** since `rp.ModelBank.load`
-   reads only that form.
-3. **Parse the JSON with any reader.**
-4. **Turn the strings `"nan"`, `"inf"` and `"-inf"` back into numbers.**
-   JSON has no literal for `NaN` or `±inf`, and an ordinary state can hold
-   them, as a spec with `half_life=inf` (no forgetting) does. The strings
-   are the spelling a spec's `half_life` takes. A NaN keeps its bits: one
-   whose sign bit is set is written `"-nan"`, and any other but the usual
-   one `"nan:0x"` and the 16 hex digits of its bits. A reader that needs
-   only the value reads every string that starts with `nan` or `-nan` as
-   NaN.
+1. **Export with `bank.write_json()`** to get a JSON string, or `bank.write_json(path)` to write directly to disk. rheon verifies every JSON export against the live state before returning and raises `ValueError` on any mismatch.
+2. **Retain the binary `.state` file if you need to resume learning later,** because `rp.ModelBank.load` reads binary state files only.
+3. **Parse the JSON file** with any standard JSON library.
+4. **Convert non-finite float strings (`"nan"`, `"inf"`, `"-inf"`) back to floating-point numbers.** Because JSON lacks literals for `NaN` and `±inf`, rheon encodes them as strings — for example `half_life=inf` becomes `"inf"`. Signed NaNs keep their bits as `"-nan"`, and non-canonical payloads use `"nan:0x"` followed by 16 hex digits. Any reader needing only the numeric value can parse every string starting with `nan` or `-nan` as `NaN`.
 
-This code exports a bank whose spec forgets nothing, and reads its
-`half_life` back as a number. It uses `df` from [Example
-data](../EXAMPLE-DATA.md):
+This example exports a bank with `half_life=float("inf")` and parses `half_life` back into a float (using `df` from [Example data](../EXAMPLE-DATA.md)):
 
 ```python
 import json
 
 bank = rp.ModelBank([rp.spec.ewridge("ridge", targets=["y"], features=["x0", "x1"], half_life=float("inf"))])
 bank.fit_predict(df)
-text = bank.write_json()                  # 1. everything save() writes, as JSON
-bank.write_json("bank.json")              # 1. the same, to a file
-state = json.loads(text)                  # 3. any JSON reader
+text = bank.write_json()                  # export full state as a JSON string
+bank.write_json("bank.json")              # write the same JSON directly to disk
+state = json.loads(text)                  # parse with any standard JSON library
 half_life = state["specs"][0]["half_life"]
-print(f"{state['magic']}: half_life {half_life!r}, as a number {float(half_life)}")   # 4. the string, as a number
+print(f"{state['magic']}: half_life {half_life!r}, as a number {float(half_life)}")   # convert "inf" back to float
 ```
 
 ```text
@@ -66,12 +42,4 @@ rheon-state: half_life 'inf', as a number inf
 
 ## Check that it worked
 
-**The export's `magic` field reads `rheon-state`,** as the example
-prints, its `kind` field `bank`, and each number your program reads matches
-the bank's. `version` is the layout's version, the number
-`rheon.schema_version()` gives. A state saved before rheon wrote every
-state file in one envelope reads `polars-online-bank` there, the package's
-name before 2.0, and names its version `schema_version`; every other field
-reads the same way. For the
-coefficients, compare with `bank.coef()` ([Read the
-coefficients](read-the-coefficients.md)).
+**Confirm the envelope metadata and spot-check model parameters against Python.** A current export sets `magic` to `rheon-state`, `kind` to `bank`, and `version` to `rheon.schema_version()`. Legacy states saved before the unified envelope use `polars-online-bank` (the package name before 2.0) in `magic` and store the layout number under `schema_version`, with all remaining fields unchanged. Compare extracted coefficients directly against `bank.coef()` ([Read the coefficients](read-the-coefficients.md)).

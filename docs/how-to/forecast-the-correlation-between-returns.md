@@ -1,77 +1,52 @@
 <!-- kind: how-to -->
 # Forecast the correlation between returns
 
-This how-to is for anyone who hedges one series with another, or holds a
-portfolio, and needs each pair's correlation for the next row rather than
-an average over a past window. It fits `dcc`, dynamic conditional
-correlation, to two or more return series, reads each pair's correlation
-from the rows before each row, and holds the result against a correlation
-that moves.
+Predict next-period pairwise correlations across two or more return series for hedging or portfolio risk management, rather than relying on a fixed-window moving average. Use `dcc` to standardize each series with its own online GARCH margin and learn dynamic conditional correlation (DCC or asymmetric ADCC) parameters one row at a time.
 
 ## Prerequisites
 
-These steps need the library and the returns:
+Before you start, make sure you have:
 
-- rheon installed with Polars, and numpy for the recipe, which builds its
-  own data and saves it to a parquet file.
-- Two or more columns of returns on the same rows, one row a period in
-  [clock](../GLOSSARY.md#time) order. A row with any of them null is read
-  and not learned.
-- The parameters of
-  [`rp.spec.dcc`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.dcc),
-  which its docstring defines. Its entry in
-  [MODELS.md](../MODELS.md#dcc--how-do-the-correlations-move-from-row-to-row)
-  gives the recursion and how its start is fitted.
+- rheon installed with Polars, plus NumPy for the recipe (which builds and writes its own Parquet input).
+- Two or more return columns aligned on the same rows in [clock](../GLOSSARY.md#time) order. Rows with any null target are still read for predictions but skipped for learning.
+- Familiarity with [`rp.spec.dcc`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.dcc) parameters and its equations in [MODELS.md](../MODELS.md#dcc--how-do-the-correlations-move-from-row-to-row).
 
 ## Forecast each pair's correlation
 
-`dcc` divides each series by its own GARCH variance, the margin, and runs a
-recursion on the products of the results. The recursion's two parameters,
-`alpha` for how far one row's shocks move the correlation and `beta` for
-how much of the last row's it keeps, are learned one row at a time.
+`dcc` fits a GARCH variance margin to each target, standardizes every return by its margin volatility, and runs a dynamic recursion on the outer products of standardized shocks. It learns two persistence parameters online—`alpha` (how strongly a single shock shifts correlation) and `beta` (how much of the previous correlation persists)—or takes fixed values you supply.
 
-1. **Name the returns in `targets`.** Each pair writes `corr_<a>_<b>`, in
-   the order the targets are listed.
-2. **Give `half_life=float("inf")`,** or a finite half-life to let the
-   correlation's long-run level drift. `dcc` requires one of the two.
-3. **Give `asymmetric=True` where joint falls lift the correlation** more
-   than joint rises do. A third parameter, `gamma`, is then learned.
-4. **Leave `alpha` and `beta` out to learn them,** or give both to hold
-   them, as a desk that fixes them from a longer history would.
-5. **Run the query, and read `corr_<a>_<b>`.** The first rows are null:
-   each margin gathers its start, then the correlation gathers its own,
-   and it waits as `not_identified` until the rows tell a moving
-   correlation from a constant one.
+1. **List the return columns in `targets`.** Each pair emits `corr_<a>_<b>` following the order of `targets`.
+2. **Set `half_life=float("inf")`, or pass a finite half-life** when long-run correlation targets drift over time (`dcc` requires `half_life` or `lam`).
+3. **Pass `asymmetric=True` for ADCC** when joint downward moves elevate correlation more strongly than joint upward moves, adding a third learned parameter `gamma`.
+4. **Omit `alpha` and `beta` to estimate them online**, or supply fixed numbers to hold them constant while filtering correlations.
+5. **Run the query and read `corr_<a>_<b>`.** Opening rows stay null while each margin finishes its startup and the correlation stage waits as `not_identified` until data separates dynamic correlation from constant correlation.
 
-This code plants a pair whose correlation moves between about -0.25 and
-0.75 by the DCC recursion itself, with each series' variance a GARCH(1,1).
-It fits `dcc`, and, for comparison, `ew_cov`'s correlation over a half-life
-of 20 rows:
+This recipe simulates `20,000` paired returns with GARCH(1,1) margins and true DCC correlation (`alpha=0.04`, `beta=0.93`, long-run level `0.4`, moving roughly between `-0.25` and `0.75`), comparing `dcc` against `ew_cov` at a 20-row half-life:
 
 ```python
 import numpy as np
 import polars as pl
 from rheon import polars as rp
 
-# Two returns: each a GARCH(1,1), their correlation a DCC at alpha 0.04, beta 0.93, level 0.4.
+# Simulate two GARCH(1,1) return series with DCC correlation (0.04 shock, 0.93 persistence, level 0.4).
 rng = np.random.default_rng(11)
 n = 20_000
 qbar = np.array([[1.0, 0.4], [0.4, 1.0]])
 q, s = qbar.copy(), np.full(2, 2.5)
 r, true_corr = np.zeros((n, 2)), np.zeros(n)
-# Each row's correlation and its returns, given the rows before it.
+# Draw correlated shocks using each row's pre-row conditional correlation matrix.
 for i in range(n):
     d = np.sqrt(np.diag(q))
     corr = q / np.outer(d, d)
-    true_corr[i] = corr[0, 1]                              # row i's correlation, given the rows before it
+    true_corr[i] = corr[0, 1]                              # true pre-row correlation
     z = np.linalg.cholesky(corr) @ rng.standard_normal(2)
     r[i] = np.sqrt(s) * z
-    # The next row's variances and DCC matrix.
+    # Advance marginal variances and the DCC Q matrix for the next row.
     s = 0.05 + 0.08 * r[i] ** 2 + 0.9 * s
     q = 0.03 * qbar + 0.04 * np.outer(z, z) + 0.93 * q
 pl.DataFrame({"a": r[:, 0], "b": r[:, 1], "true_corr": true_corr}).write_parquet("pair.parquet")
 
-# 1 to 5. DCC with its parameters learned, beside an EW correlation of the raw returns.
+# Fit online DCC alongside a 20-row half-life EW correlation on raw returns.
 specs = [
     rp.spec.dcc("dcc", targets=["a", "b"], half_life=float("inf")),
     rp.spec.ew_cov("ew", features=["a", "b"], half_life=20.0),
@@ -79,7 +54,7 @@ specs = [
 out = pl.scan_parquet("pair.parquet").rheon.fit_predict(specs).collect().with_row_index("row")
 print(out.select(pl.col("dcc").struct.field("withheld_reason")).group_by("withheld_reason").len().sort("len"))
 
-# Each correlation against the true one, over the second half.
+# Compare mean absolute correlation error over the final 10,000 rows.
 late = out.filter(pl.col("row") >= 10_000)
 for name in ("dcc", "ew"):
     corr = late[name].struct.field("corr_a_b")
@@ -101,19 +76,14 @@ dcc: mean |corr - true correlation| 0.012
 ew: mean |corr - true correlation| 0.065
 ```
 
-`dcc` reported its first correlation after 3,072 rows of starts, and then
-stayed within about 0.01 of the truth. The EW correlation, which reads
-the raw returns over a fixed half-life, is five times as far off: a
-half-life short enough to follow the correlation is too short to measure
-it.
+After `3,072` startup rows, `dcc` stays within about `0.01` of the true correlation (`0.012` mean absolute error). The fixed-decay `ew_cov` correlation is over `5×` noisier (`0.065`) because a half-life short enough to follow rapid shifts keeps too few rows of weight to estimate correlation cleanly.
 
 ## Read the parameters
 
-**Read `alpha` and `beta` with `bank.coef()`.** Their sum is how long a
-shock to the correlation lasts: at a sum of 0.98, half of it is gone after
-about 35 rows.
+**Inspect fitted correlation dynamics with `bank.coef()`.** The sum `alpha + beta` controls shock persistence—at `0.98`, a correlation shock decays halfway after roughly `35` rows:
 
 ```python
+# Fit the DCC spec in a ModelBank and print learned correlation parameters.
 bank = rp.ModelBank(specs[:1])
 bank.fit(pl.scan_parquet("pair.parquet"))
 for term, coef in bank.coef().select("term", "coef").iter_rows():
@@ -125,17 +95,14 @@ alpha: 0.041
 beta: 0.935
 ```
 
-Both are near the planted 0.04 and 0.93.
+Both estimates closely match the planted `0.04` and `0.93`.
 
 ## Check the result
 
-**Read `loglik`, the row's log-density under the correlation forecast.**
-Its mean over the same rows, beside another model's, says which forecast
-the returns bear out. A constant correlation, `dcc` with `alpha=0.0` and
-`beta=0.0`, is the baseline to beat:
+**Compare mean `loglik` against a constant-correlation baseline.** Each row's `loglik` evaluates the out-of-sample Gaussian log-density under the predicted correlation matrix. Setting `alpha=0.0` and `beta=0.0` holds correlation fixed at its running mean using the exact same GARCH margins:
 
 ```python
-# The same margins with the correlation held at its running mean, beside the learned recursion.
+# Benchmark dynamic DCC against constant correlation (fixed 0.0 parameters) using out-of-sample log-likelihood.
 check = [
     rp.spec.dcc("constant", targets=["a", "b"], half_life=float("inf"), alpha=0.0, beta=0.0),
     rp.spec.dcc("dcc", targets=["a", "b"], half_life=float("inf")),
@@ -151,17 +118,13 @@ constant: mean loglik -2.7623
 dcc: mean loglik -2.7449
 ```
 
-The learned recursion gains 0.017 nats a row over the constant correlation.
+Dynamic correlation improves out-of-sample log-likelihood by `0.017` nats per row over the constant baseline.
 
 | what you see | what it means | what to do |
 |---|---|---|
-| `corr_<a>_<b>` null for the first thousands of rows, `not_identified` | the start's rows do not yet tell a moving correlation from a constant one | wait; where the correlation does not move, it waits for good, and `ew_cov` with `half_life=float("inf")` measures the constant one |
-| `var_<t>` null on one series and `corr_<a>_<b>` reported | that margin found no GARCH process, and the series is divided by its mean square instead | nothing; the pair's correlation still reports |
-| an error that `features` is refused | `dcc` reads the targets alone | fit inputs in a `garch` of each series, and give its standardized residuals with `margins="none"` |
-| an error that `half_life` is required | `dcc` needs a decay for its long-run level | give `half_life=float("inf")` for none |
+| `corr_<a>_<b>` stays null for thousands of rows with `not_identified` | startup rows have not separated moving correlation from constant correlation | wait for more rows; if correlation is constant, use `ew_cov` with `half_life=float("inf")` |
+| `var_<t>` is null on one asset while `corr_<a>_<b>` still reports | that asset's margin has not identified a GARCH process, so `dcc` standardizes it by its running mean square | nothing; if the margin identifies GARCH later, the correlation stage resets cleanly on the new standardization |
+| `TypeError` or `ValueError` rejecting `features` | `dcc` takes return targets only | fit exogenous variance drivers per asset with `garch` first, then pass standardized residuals to `dcc` with `margins="none"` |
+| `ValueError` saying `half_life` is required | `dcc` needs an explicit decay rule for its long-run correlation target | pass `half_life=float("inf")` for no decay |
 
-To give `dcc` series that are standardized already, by margins fitted
-elsewhere, give `margins="none"`. Every parameter is in `dcc`'s
-[docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.dcc),
-and each field in [OUTPUTS.md](../OUTPUTS.md#dcc). [Forecast a return's
-variance](forecast-a-returns-variance.md) fits each margin alone.
+Pass `margins="none"` whenever your inputs are already standardized residuals from external variance models. See `dcc`'s [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.dcc) for all parameters (including `vol`, `dist`, `margin_warm_rows`, and `warm_rows`) and [OUTPUTS.md](../OUTPUTS.md#dcc) for output fields. For univariate variance modeling, see [Forecast a return's variance](forecast-a-returns-variance.md). For equicorrelation across many assets, see [Track the average correlation](track-the-average-correlation.md).

@@ -1,67 +1,39 @@
 <!-- kind: how-to -->
 # Scale a feature by its spread
 
-This how-to is for anyone who wants a model's coefficient to be a
-response per standard deviation of a feature, at the feature's spread as
-it stands on each row. It fits the model on each feature's z-score
-against its own recent mean and spread.
+Express regression coefficients per current standard deviation of each feature—instead of per raw unit—by computing streaming z-scores with `rp.ops.ewm_mean` and `rp.ops.ewm_std` before your model bank.
 
 ## Prerequisites
 
-These steps need the library and a stream with a clock:
+Make sure you have the library and a clocked stream ready:
 
-- rheon installed with Polars, and
-  [Example data](../EXAMPLE-DATA.md) built. The example reads
-  `ticks.parquet`, which holds the README's `df`: 400 rows on the clock
-  `t`, which steps by 1 a row. Its `y` is `1 + 2·x0 − x1` plus noise.
-- A [clock](../GLOSSARY.md#time) column, and the
-  [`gap_cap`](../GLOSSARY.md#time) a clock requires: the largest clock
-  step a window or a model measures. A longer step ends every window open
-  across it, and a model decays it as a step of `gap_cap`.
+- rheon installed with Polars, and [Example data](../EXAMPLE-DATA.md) built. The recipe reads `ticks.parquet` (`df`: 400 rows on unit-step clock `t`, where `y` is `1 + 2·x0 − x1` plus noise).
+- A [clock](../GLOSSARY.md#time) column and its required [`gap_cap`](../GLOSSARY.md#time). Clock steps longer than `gap_cap` close open windows and cap model decay.
 
 ## Fit the model on z-scores
 
-**When a target responds to a feature relative to the feature's current
-volatility, fit the model on the feature's z-score.** A coefficient on a
-raw feature is a response per unit of the feature, the same in a calm hour
-and a volatile one. A coefficient on its z-score is a response per standard
-deviation, at the feature's spread as it stands on that row.
+**Fit on streaming z-scores whenever the target tracks a feature relative to its current volatility.** A raw-feature slope stays in raw units across calm and volatile stretches alike, whereas a z-score slope measures the target's change per standard deviation of the feature at that point in the stream.
 
-1. **Make each z-score a column with `rp.ops.ewm_mean` and `rp.ops.ewm_std` in
-   the query's `.rheon.with_windows`
-   ([`rp.stream.with_windows`](https://rheon-dev.github.io/rheon/stream.html#rheon.polars.stream.with_windows)),
-   chained in the query before the
-   [model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads).** The
-   z-score is `(x − rp.ops.ewm_mean(x)) / rp.ops.ewm_std(x)`. Give both
-   [window operators](../GLOSSARY.md#fitting-a-model) the same
-   `half_life`, how fast the mean and the spread forget, in the clock's
-   units. [Make features that look back over the
-   stream](make-window-features.md) shows the call.
-2. **Name the z-score columns in the spec's `features`,** with the same
-   clock keywords as the `with_windows` call.
-3. **Run the query.** The model's coefficients are per standard deviation
-   of each feature.
+1. **Compute each feature's z-score with `rp.ops.ewm_mean` and `rp.ops.ewm_std` inside `.rheon.with_windows`** ([`rp.stream.with_windows`](https://rheon-dev.github.io/rheon/stream.html#rheon.polars.stream.with_windows)) before the [model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads): `(x − rp.ops.ewm_mean(x)) / rp.ops.ewm_std(x)`. Give both [window operators](../GLOSSARY.md#fitting-a-model) the same `half_life` in clock units ([Make features that look back over the stream](make-window-features.md)).
+2. **Pass the z-score columns in `features`** using the same clock settings as `.rheon.with_windows`.
+3. **Run the query.** Every fitted slope is now expressed per current standard deviation of its feature.
 
-The truth is `y = 1 + 2·x0 − x1`, so per standard deviation of `x0` the
-response is 2 times `x0`'s spread on that row. The
-recipe prints the spread `rp.ops.ewm_std` gives against Polars' own `ewm_std`,
-and the fitted coefficients against the truth. This code uses
-`ticks.parquet` from [Example data](../EXAMPLE-DATA.md):
+Because the true relationship in `ticks.parquet` ([Example data](../EXAMPLE-DATA.md)) is `y` = `1 + 2·x0 − x1`, the true per-standard-deviation slope on `z_x0` is `2 × sd_x0` (and `−1 × sd_x1` on `z_x1`). This recipe verifies `rp.ops.ewm_std` against Polars' `ewm_std` and compares the fitted slopes against truth:
 
 ```python
-# Each feature in units of its current spread, and a fit on those.
-row_clock = dict(clock="t", gap_cap=10.0)                # one clock for the z-scores and the model; t steps by 1 a row
-spread = dict(half_life=100.0)                           # how fast the mean and the spread forget, in the clock's units
+# Compute streaming z-scores and spreads, then fit a ridge regression on the z-scores.
+row_clock = dict(clock="t", gap_cap=10.0)                # shared clock (t steps by 1 per row)
+spread = dict(half_life=100.0)                           # decay half-life for both mean and spread
 zscored = pl.scan_parquet("ticks.parquet").rheon.with_windows(
-    z_x0=(pl.col("x0") - rp.ops.ewm_mean("x0", **spread)) / rp.ops.ewm_std("x0", **spread),   # x0 in units of its current spread
+    z_x0=(pl.col("x0") - rp.ops.ewm_mean("x0", **spread)) / rp.ops.ewm_std("x0", **spread),   # x0 z-score
     z_x1=(pl.col("x1") - rp.ops.ewm_mean("x1", **spread)) / rp.ops.ewm_std("x1", **spread),
     sd_x0=rp.ops.ewm_std("x0", **spread), sd_x1=rp.ops.ewm_std("x1", **spread),
     **row_clock,
 )
 per_sd = rp.spec.ewridge("per_sd", targets=["y"], features=["z_x0", "z_x1"], half_life=100.0, **row_clock)
-fitted = zscored.rheon.fit_predict([per_sd]).collect()   # the rows, the z-scores, the spreads and the column per_sd
+fitted = zscored.rheon.fit_predict([per_sd]).collect()   # execute lazy query
 
-# The spread against Polars', and the fit against the truth.
+# Verify rp.ops.ewm_std against Polars' ewm_std and compare final slopes to truth.
 polars_sd = pl.read_parquet("ticks.parquet")["x0"].ewm_std(half_life=100.0, adjust=False)
 print(f"rp.ops.ewm_std against Polars' ewm_std: largest difference {(fitted['sd_x0'] - polars_sd).abs().max():.12f}")
 last = fitted.row(-1, named=True)
@@ -77,49 +49,18 @@ per standard deviation: z_x0 1.81 (truth 2 x 0.95 = 1.90), z_x1 -0.92 (truth -1 
 
 ## Check the result
 
-**Compare each coefficient with the truth times the feature's spread on
-the same row.** In the recipe, the fitted responses sit within about a
-tenth of the truth, each read at the feature's spread on the last row.
+**Multiply each true raw slope by the feature's current spread to verify the z-score coefficients.** On the final row, both fitted slopes sit within `0.1` of `2 × sd_x0` (`1.90`) and `−1 × sd_x1` (`−0.98`).
 
-**Compare the spread with Polars' own `ewm_std`.** On a clock that steps
-by 1 a row, with `half_life` in rows, `rp.ops.ewm_std` is Polars' `ewm_std`
-with `adjust=False`, as the recipe's first printed line shows. It gives
-those values over a stream in one pass, where Polars' form needs the
-column in memory. On any other clock, the operators weigh each row by the
-time it covers ([How a window operator weighs the rows near each
-row](../WINDOWS.md) lists the operators).
+**Verify `rp.ops.ewm_std` against Polars' `ewm_std(..., adjust=False)`.** On a unit-step clock with `half_life` in rows, both agree to `0.000000000000`—with rheon running in bounded memory in one streaming pass instead of materializing the column. On uneven clocks, `rp.ops.ewm_mean` and `rp.ops.ewm_std` weight each observation by its held time interval ([WINDOWS.md](../WINDOWS.md)).
 
 ## Use z-scores with any model
 
-**A z-score adds one column per feature, and it works with every model.**
-Each z-score is one more column, made by two operators that share their
-window's rows in the `with_windows` pass. A model reads it as any other column, so `ewridge`,
-`rls`, `kalman` and the rest take it alike. A model's coefficients are per
-unit of its features, so z-scored features give coefficients per standard
-deviation.
+**Precomputed z-score columns work identically across every model family.** Inside `.rheon.with_windows`, `ewm_mean` and `ewm_std` share one pass over the window, adding one column per scaled feature that `ewridge`, `rls`, `kalman`, and every other spec read like any regular input.
 
-**For `kalman`, give the z-score columns with `standardize=False`,** so
-the filter does not standardize them a second time against its own
-moments.
+- **`kalman`:** Pass `standardize=False` alongside pre-scaled z-score columns so the filter does not standardize them a second time.
+- **`ftrl`:** Feed centered z-score columns near `0` with `standardize=False` (or pass raw features with `standardize=True`), because unstandardized `ftrl` does not center features. See [`rheon.spec.ftrl`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ftrl) (*Features at a level* and *Standardizing*) for how `standardize` interacts with `l1` sparsity.
 
-**For `ftrl`, give it features near 0, z-scored in the query before the
-bank, or set `standardize=True`.** On its own `ftrl` does not center a
-feature. The docstring of
-[`rheon.spec.ftrl`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ftrl)
-measures, in its Notes under *Features at a level*, how far a feature's
-level carries a coefficient's error into the prediction. Under
-*Standardizing* it says what `standardize` changes: `l1` then zeroes a
-coefficient by its evidence in units of its feature's spread. Give z-scored columns
-with `standardize=False`, as for `kalman`.
-
-**On minute returns, every model lost less with z-scored features.**
-[Features as z-scores](../VALIDATION.md#6-features-as-z-scores-the-per-standard-deviation-recipe)
-fits four specs
-(`ewridge` at two solve cadences, `rls` and `kalman`) to BTCUSDT's next
-one and next five minutes of log returns, each at a half-life of 500
-minutes and with the features raw, then z-scored. Every R² is below 0,
-since no model predicts these returns better than their mean, but each is
-closer to 0 on the z-scores:
+**On minute returns, every model lost less with z-scored features.** [Features as z-scores](../VALIDATION.md#6-features-as-z-scores-the-per-standard-deviation-recipe) evaluates four specs (`ewridge` at two solve schedules, `rls`, and `kalman`) on BTCUSDT 1-minute and 5-minute log returns at a 500-minute half-life. Although every out-of-sample R² stays below `0` on noisy minute returns, z-scoring moves every model closer to `0` on both horizons:
 
 | model | next minute, raw | next minute, z-scores | next five minutes, raw | next five minutes, z-scores |
 |---|---|---|---|---|

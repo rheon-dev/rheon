@@ -1,57 +1,33 @@
 <!-- kind: how-to -->
 # Screen features against a target
 
-This how-to is for anyone with many features and a few targets
-who wants to know, in one pass over a stream, which features move with
-which target. It ranks every (feature, target) pair with `marginal`,
-corrects the ranking for rows that resemble their neighbors, and finds
-the relations a correlation cannot see.
+Screen hundreds or thousands of features against one or more targets in a single streaming pass with `marginal`. Rank linear relationships by t-statistic, adjust sample counts when rows are serially correlated, uncover nonlinear shapes with streaming bins, and protect thin bins from isolated spikes using Huber location estimates.
 
 ## Prerequisites
 
-These steps need the library and the columns to screen:
+Prepare the environment and input columns before screening:
 
-- rheon installed with Polars, and numpy to make the example's data.
-- A stream whose columns hold the
-  [features](../GLOSSARY.md#the-model-bank-and-what-it-reads) and one or
-  more [targets](../GLOSSARY.md#the-model-bank-and-what-it-reads). A
-  column may not be both. Thousands of features are fine: each pair is
-  its own two-column covariance, so a row takes O(p·T) time for `p`
-  features and `T` targets.
-- A [half-life](../GLOSSARY.md#time), or `half_life=float("inf")` for
-  every row to weigh the same. [Time and
-  decay](../explanation/time-and-decay.md) says how a model forgets along
-  its clock.
+- rheon installed with Polars, plus NumPy to generate the example streams.
+- A stream holding numeric [features](../GLOSSARY.md#the-model-bank-and-what-it-reads) and one or more [targets](../GLOSSARY.md#the-model-bank-and-what-it-reads) (no column can serve as both). Because each pair keeps its own two-column covariance, per-row work scales linearly as `O(p·T)` for `p` features and `T` targets—easily handling thousands of features.
+- A [half-life](../GLOSSARY.md#time), or `half_life=float("inf")` to weigh all rows equally ([Time and decay](../explanation/time-and-decay.md)).
 
 ## Rank the pairs
 
-Use `t_stat`, the correlation's t statistic, to rank the pairs, and never
-as a p-value, for two reasons. The rows are neither independent nor
-Gaussian. And the top of a ranking is the best of many chances, which
-noise alone pushes past a threshold set for one test.
+Rank pairs by `|t_stat|` rather than treating `t_stat` as a calibrated p-value. Stream rows are rarely independent or Gaussian, and picking the top values out of hundreds of pairs guarantees that pure noise crosses single-test thresholds.
 
-1. **Build a `marginal` spec with the targets and every feature to
-   screen.**
-2. **Make a [model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads)
-   of the spec with `rp.ModelBank([screen])`.**
-3. **Fit it with `bank.fit`.** Each row writes only `weight_sum`, so
-   `fit` learns the stream and keeps only the state, where the pairs live.
-4. **Read the pairs with `bank.marginal(name)`, and sort them by
-   `|t_stat|`.** The table has one row per (feature, target) pair, with
-   its moments, `corr`, `beta`, `t_stat` and `n_kish`, the effective number
-   of rows behind them. [Its
-   docstring](https://rheon-dev.github.io/rheon/rheon.html#rheon.polars.ModelBank.marginal)
-   defines each column.
+1. **Build a `marginal` spec** naming the target columns and every feature to screen.
+2. **Create a [model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads) with `rp.ModelBank([screen])`.**
+3. **Run `bank.fit(...)` over the stream.** On each row `marginal` emits only `weight_sum`, so `fit` learns every pair's statistics in state without writing a wide per-row frame.
+4. **Extract the summary with `bank.marginal(name)` and sort by `|t_stat|`.** The returned frame holds one row per `(feature, target)` pair with moments, `corr`, `beta`, `t_stat`, and `n_kish` (Kish's effective count of rows). See [`ModelBank.marginal`](https://rheon-dev.github.io/rheon/rheon.html#rheon.polars.ModelBank.marginal) for every column definition.
 
-This code makes 200 features, of which three move the target, screens
-every pair, and prints the five with the largest `|t_stat|`:
+This example builds 200 features where three drive the target linearly and one (`f150`) enters through `|x|`, then prints the top five pairs ranked by `|t_stat|`:
 
 ```python
 import numpy as np
 import polars as pl
 from rheon import polars as rp
 
-# 200 features, of which three move the target, and one (f150) moves it in a V.
+# Build 200 features: three drive y linearly, f150 enters as a V-shape (|x|), and 196 are pure noise.
 rng = np.random.default_rng(2)
 n, p = 4_000, 200
 x = rng.standard_normal((n, p))
@@ -59,11 +35,11 @@ y = x[:, [7, 42, 99]] @ np.array([0.5, -0.4, 0.3]) + 0.6 * np.abs(x[:, 150]) + r
 features = [f"f{j}" for j in range(p)]
 pl.DataFrame(x, schema=features).with_columns(y=y).write_parquet("screen.parquet")
 
-# Screen every pair, and rank them by |t_stat|.
-screen = rp.spec.marginal("screen", targets=["y"], features=features, half_life=float("inf"))   # 1. every pair
-bank = rp.ModelBank([screen])                                                # 2. the bank
-bank.fit(pl.scan_parquet("screen.parquet"))                                  # 3. learn, and keep only the state
-table = bank.marginal("screen").sort(pl.col("t_stat").abs(), descending=True)   # 4. rank the pairs
+# Fit every (feature, target) pair in one pass and rank by |t_stat|.
+screen = rp.spec.marginal("screen", targets=["y"], features=features, half_life=float("inf"))   # 1. screen all pairs
+bank = rp.ModelBank([screen])                                                # 2. create model bank
+bank.fit(pl.scan_parquet("screen.parquet"))                                  # 3. learn stream into state only
+table = bank.marginal("screen").sort(pl.col("t_stat").abs(), descending=True)   # 4. extract and rank pairs
 for r in table.head(5).iter_rows(named=True):
     print(f"{r['feature']}: corr {r['corr']:+.2f}, t_stat {r['t_stat']:+.1f}")
 ```
@@ -76,51 +52,29 @@ f198: corr -0.05, t_stat -3.1
 f81: corr -0.05, t_stat -2.9
 ```
 
-The three planted features lead, in the order of their coefficients. The
-best of the other 197 trails at a `t_stat` of −3.1, a value noise alone
-gives with that many chances. The V-shaped `f150` is not among the five, since its correlation
-with the target is near zero: [Find the relations a correlation cannot
-see](#find-the-relations-a-correlation-cannot-see) finds it.
+The three linear features lead in the exact order of their true slopes, while the strongest of the remaining 197 features trails at `t_stat = −3.1`. Because `|x|` is symmetric around zero, `f150` has near-zero linear correlation and stays hidden here. [Find the relations a correlation cannot see](#find-the-relations-a-correlation-cannot-see) detects it cleanly.
 
 ## Correct the count for rows that resemble their neighbors
 
-Use this when both a feature and the target are smooth, each row close
-to the one before it. `t_stat` is built on `n_kish`, the right count of rows
-for unequal weights, which says nothing about rows that resemble their
-neighbors. So on a smooth stream it claims evidence that is not there.
-Over 1,000 pairs of *independent* AR(1) series with `φ = 0.9` and `0.8`,
-3,000 rows each, `|t_stat|` passed 1.96 on 45% of them. Corrected under
-`"geometric"` at the lags 1, 2, 3, 5, 8 and 13, `|t_stat_serial|` passed
-1.96 on 5.4% of them, the 5% the threshold stands for.
+When both a feature and the target are persistent (autocorrelated), adjacent rows carry redundant information. Plain `t_stat` uses `n_kish`, which adjusts for unequal weights but assumes rows are independent, so smooth noise produces inflated t-statistics. Across 1,000 *independent* AR(1) pairs (`φ = 0.9` and `0.8`, 3,000 rows each), `|t_stat|` exceeded 1.96 on 45% of pairs. Under `serial_rule="geometric"` at lags 1, 2, 3, 5, 8, and 13, `|t_stat_serial|` exceeded 1.96 on 5.4%—right at the nominal 5% rate.
 
-1. **Give `lags`, a list of lags in rows that increases.** Each pair then
-   keeps its moments at each lag.
-2. **Give `serial_rule="geometric"`.** The table gains `n_serial`, a count
-   that allows for the resemblance, after Bartlett (1935):
-   `n_serial = n_kish / (1 + 2 Σ_l ρ_x(l)·ρ_y(l))`, and `t_stat_serial`,
-   the statistic against it. `"geometric"` fits each series'
-   autocorrelations as `ρ(l) = φˡ`, so the lags need not be dense, and
-   reports the fitted `phi_x` and `phi_y`. The
-   [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.marginal)
-   gives the other two rules, `"truncated"` and `"bartlett"`, for dense
-   lags.
-3. **Rank by `|t_stat_serial|` in place of `|t_stat|`.**
+1. **Supply an increasing list of row lags in `lags`.** Each pair tracks lagged autocorrelations at those lags (counted against `max_state_bytes`).
+2. **Set `serial_rule="geometric"`.** The table gains `n_serial`—adjusted via Bartlett's (1935) formula `n_serial = n_kish / (1 + 2 Σ_l ρ_x(l)·ρ_y(l))`—alongside `t_stat_serial`. `"geometric"` fits `ρ(l) = φˡ` per series (reporting `phi_x` and `phi_y`), allowing sparse lags. [`rheon.spec.marginal`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.marginal) documents `"truncated"` and `"bartlett"` for dense lags.
+3. **Rank pairs by `|t_stat_serial|` instead of `|t_stat|`.**
 
-This code makes 500 AR(1) features with `φ = 0.8` and an AR(1) target with
-`φ = 0.9`, all independent, so no feature moves the target. It counts the
-pairs where each statistic passes 1.96:
+This example generates 500 independent AR(1) features (`φ = 0.8`) and an independent AR(1) target (`φ = 0.9`), comparing how often each statistic crosses 1.96:
 
 ```python
 import numpy as np
 import polars as pl
 from rheon import polars as rp
 
-# 500 smooth features and a smooth target, all independent: no pair is related.
+# Generate 500 independent AR(1) features and an independent AR(1) target (zero true relationship).
 rng = np.random.default_rng(5)
 n, p = 3_000, 500
 
 
-# An AR(1) series: each row phi times the row before, plus noise.
+# Simulate an AR(1) process: x[i] = phi * x[i - 1] + Gaussian noise.
 def ar1(phi, shape):
     e = rng.standard_normal(shape)
     out = np.empty(shape)
@@ -130,20 +84,20 @@ def ar1(phi, shape):
     return out
 
 
-# 500 features with phi 0.8 and a target with phi 0.9, saved.
+# Write 500 features (phi = 0.8) and target y (phi = 0.9) to Parquet.
 columns = [f"f{j}" for j in range(p)]
 pl.DataFrame(ar1(0.8, (n, p)), schema=columns).with_columns(y=ar1(0.9, (n,))).write_parquet("smooth.parquet")
 
-# Screen every pair with the serial count.
+# Fit marginal with geometric serial-correlation adjustment across five lags.
 spec = rp.spec.marginal(
     "smooth", targets=["y"], features=columns, half_life=float("inf"),
-    lags=[1, 2, 3, 5, 10],               # 1. the moments at five lags
-    serial_rule="geometric",             # 2. n_serial and t_stat_serial
+    lags=[1, 2, 3, 5, 10],               # 1. row lags for autocorrelation estimation
+    serial_rule="geometric",             # 2. emit n_serial and t_stat_serial
 )
 bank = rp.ModelBank([spec])
 bank.fit(pl.scan_parquet("smooth.parquet"))
 table = bank.marginal("smooth")
-# 3. The share of these unrelated pairs each statistic calls significant at 1.96.
+# 3. Compare false-positive rates at |t| > 1.96 and effective row counts.
 print(f"|t_stat| past 1.96: {(table['t_stat'].abs() > 1.96).mean():.0%}")
 print(f"|t_stat_serial| past 1.96: {(table['t_stat_serial'].abs() > 1.96).mean():.0%}")
 print(f"n_kish {table['n_kish'][0]:.0f}, n_serial about {table['n_serial'].median():.0f}")
@@ -155,43 +109,25 @@ print(f"n_kish {table['n_kish'][0]:.0f}, n_serial about {table['n_serial'].media
 n_kish 3000, n_serial about 482
 ```
 
-`t_stat` calls 44% of these unrelated pairs significant. `t_stat_serial`
-calls about the 5% a threshold of 1.96 stands for, because it counts the
-3,000 smooth rows as about 480 independent ones.
+Unadjusted `t_stat` flags 44% of completely unrelated series, whereas `t_stat_serial` brings the rate down to the nominal 5% by recognizing that 3,000 smooth rows carry roughly 480 independent observations.
 
 ## Find the relations a correlation cannot see
 
-Use this when a feature may act on the target through a threshold, a V or
-a saturation, with `corr` at zero.
+Enable streaming bins when a feature may drive a target through a threshold, V-shape, or saturation where linear `corr` is near zero.
 
-1. **Give `bins`, such as `bins=8`.** Each pair gains the target's weight,
-   mean and variance inside each of the feature's bins, its response
-   curve, in `bin_edges`, `bin_n`, `bin_mean_y` and `bin_var_y`. The edges
-   are learned from the first `bin_warm_rows` learned rows
-   (`ceil(125 × bins² / 32)` by default — 250 at `bins=8`, 1,000 at `bins=16`)
-   and never move. Or give `bin_edges` in place of `bins` to set the edges
-   yourself.
-2. **Read `split_gain` against `corr²`.** `split_gain` is a regression
-   stump's R²: the share of the target's variance the best single cut of
-   the curve removes. Its excess over `corr²` is the nonlinear surplus.
-   `split_at` is where the cut falls.
-3. **Rank by that surplus, and read `split_gain_t` as a ranking too.** As
-   a p-value it would overstate the evidence, because the cut was chosen
-   as the best of `bins − 1`.
+1. **Set `bins` (for example `bins=8`).** Each pair tracks target weight, mean, and variance inside each feature bin (`bin_edges`, `bin_n`, `bin_mean_y`, `bin_var_y`). Bin edges are learned once from the first `bin_warm_rows` learned rows—`ceil(125 × bins² / 32)` by default (250 at `bins=8`, 1,000 at `bins=16`)—and stay fixed afterward. Pass `bin_edges` instead of `bins` to supply custom cut points directly.
+2. **Compare `split_gain` against `corr²`.** `split_gain` is a single-split regression stump's R²—the fraction of target variance explained by the best cut along the binned profile (with its location in `split_at`). Subtracting `corr²` isolates the nonlinear surplus.
+3. **Rank pairs by that surplus (and use `split_gain_t` for ranking only).** Because the cut is picked as the best of `bins − 1` splits, `split_gain_t` overstates significance if interpreted as a p-value.
 
-Binning keeps `O(bins)` of state per pair, and takes one search of the edges
-per feature per row, so ten thousand columns bin in the pass that gives
-their `corr`. This code bins the 200 features of `screen.parquet`, from
-[Rank the pairs](#rank-the-pairs), and prints the three with the largest
-surplus:
+Binning takes `O(bins)` state per pair and one edge lookup per feature per row, scaling to thousands of columns in the same pass as `corr`. This example re-screens `screen.parquet` from [Rank the pairs](#rank-the-pairs) and ranks features by `split_gain − corr²`:
 
 ```python
 binned = rp.spec.marginal("binned", targets=["y"], features=features, half_life=float("inf"),
-                          bins=8)                                  # 1. a response curve per pair
+                          bins=8)                                  # 1. track 8-bin target means per pair
 bank = rp.ModelBank([binned])
 bank.fit(pl.scan_parquet("screen.parquet"))
-table = bank.marginal("binned").with_columns(surplus=pl.col("split_gain") - pl.col("corr") ** 2)   # 2. each pair's surplus over corr²
-for r in table.sort("surplus", descending=True).head(3).iter_rows(named=True):              # 3. rank by the surplus
+table = bank.marginal("binned").with_columns(surplus=pl.col("split_gain") - pl.col("corr") ** 2)   # 2. nonlinear surplus over corr²
+for r in table.sort("surplus", descending=True).head(3).iter_rows(named=True):              # 3. print top 3 nonlinear pairs
     print(f"{r['feature']}: corr {r['corr']:+.2f}, corr² {r['corr'] ** 2:.3f}, split_gain {r['split_gain']:.3f}")
 ```
 
@@ -201,47 +137,31 @@ f181: corr +0.00, corr² 0.000, split_gain 0.002
 f105: corr +0.01, corr² 0.000, split_gain 0.002
 ```
 
-The V-shaped `f150` stands out by ten times the next, with a correlation
-of 0.02.
+`f150` rises straight to first place with ten times the `split_gain` of any noise feature despite its `0.02` linear correlation. For mutual information, rank correlations, or Chatterjee's xi across pairs, see [Measure dependence a correlation misses](measure-dependence-a-correlation-misses.md).
 
 ## Keep one spike from drawing a shape
 
-Use this when the target has rare wild values and you read the bins'
-means. A bin's mean moves by a row's size times its share of the bin. So
-one wild row in a thin bin bends the response curve there, and a screen
-that reads binned means of a residual, or of its square, sees a shape that
-is not in the data.
+Plain bin means shift by a row's target divided by the bin's row count. A single extreme spike in a sparse bin can therefore distort the binned profile, making a flat residual look strongly nonlinear.
 
-1. **Give `bin_stat="huber"`.** Each bin's location is then Huber's
-   M-estimate of location, learned in one pass, as
-   [`huber`](../MODELS.md#huber--robust-regression) weighs a regression's
-   rows. A row's weight is cut back by how far it lies from
-   the bin's location before it, at `bin_huber_delta` (default 1.345)
-   times the target's robust scale.
-2. **Leave `bin_refit_rows` at its default.** Once that many rows are
-   learned, the first rows are refit to convergence once, because, where
-   spikes are a share of the first rows, one pass can be captured by
-   them. [The streams one pass leaves
-   captured](../explanation/robust-scale.md#the-streams-one-pass-leaves-captured)
-   explains why.
-3. **Read `bin_mean_y` as before:** under `"huber"` it is the location,
-   and `bin_n` still counts the rows' weight.
+1. **Set `bin_stat="huber"`.** Each bin estimates a one-pass Huber M-location, down-weighting rows far from the current bin location using `bin_huber_delta` (default `1.345`) times the target's robust scale—the same mechanism used by [`huber`](../MODELS.md#huber--robust-regression).
+2. **Keep `bin_refit_rows` at its default.** Once `bin_refit_rows` rows (`max(500, 30·bins)`) arrive, the bank refits the buffered initial rows to convergence so early spikes cannot capture the single pass ([The streams one pass leaves captured](../explanation/robust-scale.md#the-streams-one-pass-leaves-captured)). Each group's refit memory reservation returns to `refit_budget` once its refit finishes or when the group closes.
+3. **Read `bin_mean_y` and `bin_n` as usual.** Under `"huber"`, `bin_mean_y` holds the robust location while `bin_n` still sums full row weights.
 
-This code puts one row of 1,000 into a bin of twenty rows near 0:
+This example injects a single target spike of `1,000` into a thin middle bin holding 20 rows near `0`:
 
 ```python
 import numpy as np
 import polars as pl
 from rheon import polars as rp
 
-# Twenty rows near 0 in the middle bin, among rows whose target is -5 or +5, then a spike there.
+# Build 20 clean rows near 0 in the middle bin among -5/+5 outer bins, then append one 1,000 spike.
 rng = np.random.default_rng(3)
 i = np.arange(420)
 x = np.where(i % 21 == 0, 0.0, np.where(i % 2 == 0, -0.9, 0.9))
 y = np.where(x == 0.0, 0.0, 5.0 * np.sign(x)) + 0.01 * rng.standard_normal(420)
 pl.DataFrame({"x": np.append(x, 0.0), "y": np.append(y, 1000.0)}).write_parquet("thin.parquet")
 
-# The same bins under each statistic; print the middle bin.
+# Compare plain mean vs. Huber location in the middle bin.
 for stat in ["mean", "huber"]:
     spec = rp.spec.marginal("m", targets=["y"], features=["x"], half_life=float("inf"),
                             bin_edges=[[-0.5, 0.5]], bin_stat=stat)
@@ -256,27 +176,18 @@ mean: middle bin 47.62 over 21 rows
 huber: middle bin 0.51 over 21 rows
 ```
 
-The mean takes the spike's twenty-first share, 47.6. The location moves by
-the cut over twenty, 0.51, and the count still takes the row. These 421
-rows are fewer than the refit's default, `max(500, 30·bins)`, which is
-500 here. So the refit has not run, and 0.51 is what the single pass
-learned.
+The ordinary mean absorbs one twenty-first of the spike (`47.6`), whereas Huber caps the spike's pull at `0.51` while keeping all 21 rows in `bin_n`. Because 421 rows fall below the default `bin_refit_rows` threshold (`max(500, 30·bins) = 500`), the `0.51` comes purely from the one-pass Huber step.
 
 ## Check that it worked
 
-**Plant a feature you know moves the target, and check that it leads the
-ranking.** The recipes plant theirs. On your own stream, add a column you
-build from the target with noise, and read where it ranks.
+**Plant a synthetic feature derived from your target plus noise and verify it tops the ranking.** Add a noisy copy of the target column to your real stream and confirm `marginal` ranks it first with the expected sign.
 
 | what you see | what it means | what to do |
 |---|---|---|
-| `corr`, `beta` and `t_stat` null for every pair | the target has not reached `min_weight`, 3 by default: two rows give a correlation of ±1 whatever the data | feed more rows |
-| many unrelated features with `t_stat` beyond ±2 | the rows resemble their neighbors, so `n_kish` overstates the evidence | give `lags` and `serial_rule`, and rank by `t_stat_serial` |
-| `n_serial` and `t_stat_serial` null for a pair | under `"truncated"` or `"bartlett"`, the two series' autocorrelations have opposite signs; under `"geometric"`, fewer than two kept lags are positive on a side | read `t_stat` for that pair, or try another rule |
-| the bin columns empty and `split_gain` null | the edges are not fixed yet: the first `bin_warm_rows` rows are held to learn them | feed more rows, or give `bin_edges` |
-| a `ValueError` naming `bins` and `window_size` | each of a [hard window](../GLOSSARY.md#fitting-a-model)'s snapshots would hold the whole histogram | bin the features in a second spec without `window_size` |
+| `corr`, `beta`, and `t_stat` null for every pair | the target has not reached `min_weight` (`3` by default, since two rows always correlate at `±1`) | feed more rows |
+| many unrelated features show `t_stat` beyond `±2` | serial correlation inflates `n_kish` | set `lags` and `serial_rule`, and rank by `t_stat_serial` |
+| `n_serial` and `t_stat_serial` null for a pair | under `"truncated"` or `"bartlett"`, the two series' autocorrelations have opposite signs; under `"geometric"`, fewer than two lags have positive autocorrelation on one side | fall back to `t_stat` for that pair, or switch `serial_rule` |
+| bin columns empty and `split_gain` null | fewer than `bin_warm_rows` learned rows have arrived to fix bin edges | feed more rows, or pass explicit `bin_edges` |
+| `ValueError` naming `bins` and `window_size` | every [hard window](../GLOSSARY.md#fitting-a-model) snapshot would have to duplicate the full bin histograms | run binned screening in a separate spec without `window_size` |
 
-Every parameter is in `marginal`'s
-[docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.marginal),
-and the model's reference entry is
-[`marginal`](../MODELS.md#marginal--every-pairs-moments-kept-in-the-state).
+See [`rheon.spec.marginal`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.marginal) for every parameter and [`marginal` in MODELS.md](../MODELS.md#marginal--every-pairs-moments-kept-in-the-state) for formulas.

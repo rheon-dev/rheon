@@ -1,51 +1,30 @@
 <!-- kind: how-to -->
 # Pool Grams
 
-This how-to is for anyone with a [Gram](../GLOSSARY.md#fitting-a-model)
-per block of rows, such as one per week from one pass, who wants to fit or score on any set of the blocks.
-You pool them into one Gram, aged to a common row, with or without the
-blocks' own levels.
+Combine disjoint per-block [Grams](../GLOSSARY.md#fitting-a-model) with `rheon.gram.merge` to fit and score holdout splits without re-reading rows. You can also age decayed blocks (`half_life < inf`) to a shared clock before pooling, or pool within blocks (`within=True`) to remove block-level mean shifts.
+
+Start with [Keep a Gram per block in one pass](fit-weekly-grams-in-one-pass.md) if you have not built per-block Grams yet. Once pooled, see [Fit a ridge from a Gram](fit-a-ridge-from-a-gram.md) for penalty grids and standard errors, or [Fit per-block coefficients](fit-per-block-coefficients.md) to check slope stability across blocks.
 
 ## Prerequisites
 
-These steps need the library and a Gram per block:
+You need rheon with Polars and NumPy, plus disjoint per-block Grams:
 
-- rheon installed with Polars and numpy, an optional extra, which
-  `pip install "rheon[polars,numpy]"` adds. Each recipe generates its
-  own data.
-- A Gram per block, from one pass of a
-  [model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads) over the stream: an `ewridge` spec with
-  `group=` the block's column, such as a week made in the query with
-  `pl.col("ts").dt.truncate("1w")`. Then `bank.gram(name)` gives one dict
-  per block in the order of their keys, oldest first for a week column. [Keep weekly Grams of
-  hundreds of
-  features](fit-weekly-grams-in-one-pass.md#keep-weekly-grams-of-hundreds-of-features)
-  shows what each block holds.
-- The blocks' rows must be disjoint. A row in two blocks counts twice, and
-  `rheon.gram.merge` cannot tell.
+- rheon installed with Polars and NumPy (`pip install "rheon[polars,numpy]"`). Each recipe builds its own synthetic data.
+- Per-block Grams from one pass of a [model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads), such as `ewridge` with `group="week"` via `pl.col("ts").dt.truncate("1w")`. Calling `bank.gram(name)` returns one dictionary per block ordered by group key, oldest first for weeks ([Keep weekly Grams of hundreds of features](fit-weekly-grams-in-one-pass.md#keep-weekly-grams-of-hundreds-of-features)).
+- Disjoint row sets across blocks. `rheon.gram.merge` cannot detect overlap, so any row appearing in two blocks is double-counted.
 
-[Pooling blocks](../GRAM.md#pooling-blocks) explains how a pooled Gram is
-formed, and what pooling within blocks leaves out.
+[Pooling blocks](../GRAM.md#pooling-blocks) gives the Chan–Golub–LeVeque pairwise formula behind `rheon.gram.merge` and explains how within-block pooling removes block means. `rheon.gram.merge` pools weights at any scale (even below `1.5e-154` or above `1.3e154`), ignores zero-weight parts safely, and keeps `target_n_kish` accurate across extreme scales. In union mode (`within=False`), Python's `rheon.gram.merge` squares the pooled weight as `total**2` while Rust's `rheon.gram.solve_subsets` computes `total * total`. The two therefore agree to floating-point rounding (differing by at most 1 ULP in the spread term roughly once in 750 merges) rather than strictly to the bit.
 
 ## Pool blocks, and score a fit on blocks held out
 
-Use this to fit on some blocks and score the fit on others, without
-reading their rows again. Blocks run under `half_life=float("inf")` pool
-as they are.
+Pool disjoint subsets of unweighted blocks (`half_life=float("inf")`) to fit on one span and evaluate mean squared error on held-out blocks without touching raw rows.
 
-1. **Pool the blocks to fit on with `rheon.gram.merge(blocks[:30])`.** It
-   returns the Gram of all their rows.
-2. **Fit with `rheon.gram.solve`.** It returns the intercept first, then a
-   coefficient per feature.
-3. **Pool the blocks held out the same way.**
-4. **Score the fit on the held-out Gram with a function of the Gram's
-   arrays, as `mean_squared_error` in the recipe.** The fit's mean squared
-   error over the held-out rows is a function of the Gram's arrays alone ([Every
-   least-squares fit is a function of the
-   Gram](../GRAM.md#every-least-squares-fit-is-a-function-of-the-gram)).
+1. **Pool the fitting blocks with `rheon.gram.merge(blocks[:30])`** to obtain the Gram of all their rows.
+2. **Fit coefficients with `rheon.gram.solve`,** returning the intercept followed by feature slopes.
+3. **Pool the held-out blocks with `rheon.gram.merge(blocks[30:])`.**
+4. **Score the fit directly on the held-out Gram** using `mean_squared_error`, reading only Gram arrays ([Every least-squares fit is a function of the Gram](../GRAM.md#every-least-squares-fit-is-a-function-of-the-gram)).
 
-This code fits weeks 1 to 30, scores the fit on weeks 31 to 40, and checks
-the score against those weeks' rows:
+This recipe fits weeks 1–30, scores weeks 31–40 from their pooled Gram, and checks that score against the raw held-out rows:
 
 ```python
 from datetime import datetime, timedelta
@@ -55,9 +34,8 @@ import polars as pl
 
 from rheon import polars as rp
 
-# 40 weeks, a row every 20 minutes. 200 features in 40 families of five that share a factor, so
-# two features of one family correlate at 0.5. y depends on six of them, and x25's coefficient is
-# drawn again each week, 0.15 on average.
+# Generate 40 weeks (1 row every 20m) of 200 correlated features in 40 families of 5 (r = 0.5).
+# Six features drive y; x25's true slope varies randomly each week around 0.15.
 rng = np.random.default_rng(7)
 n_weeks, per_week, k = 40, 504, 200
 n = n_weeks * per_week
@@ -66,40 +44,41 @@ b25 = 0.15 + 0.3 * rng.standard_normal(n_weeks)
 y = x[:, [0, 5, 10, 15, 20]] @ [0.5, 0.4, 0.3, 0.2, 0.1] + b25.repeat(per_week) * x[:, 25]
 y += rng.standard_normal(n)
 features = [f"x{j}" for j in range(k)]
-# Stamp each row, from a Monday, and save the table for `pl.scan_parquet` to read.
-start = datetime(2025, 1, 6)  # a Monday
+
+# Write timestamped rows to Parquet so the pass scans lazily.
+start = datetime(2025, 1, 6)  # Monday start
 ts = pl.datetime_range(start, start + timedelta(minutes=20 * (n - 1)), "20m", eager=True)
 pl.DataFrame({"ts": ts, **dict(zip(features, x.T)), "y": y}).write_parquet("weeks.parquet")
 
-# One pass over the file leaves a Gram per week. The week is a column made in the query.
+# Accumulate one unweighted Gram per week in a single blocked pass.
 lf = pl.scan_parquet("weeks.parquet").with_columns(week=pl.col("ts").dt.truncate("1w"))
 spec = rp.spec.ewridge(
     "blocks", targets=["y"], features=features, group="week",
     half_life=float("inf"), solve_every=float("inf"),
-    gram_block_rows=256,      # rows added to the Gram 256 at a time, for a fit over hundreds of features
+    gram_block_rows=256,      # combine 256 rows per matrix product for wide feature sets
 )
 bank = rp.ModelBank([spec])
-bank.fit(lf)  # learns from every row, and keeps only the state
-blocks = bank.gram("blocks")  # one dict per week, oldest first
+bank.fit(lf)  # learn every row without building an output frame
+blocks = bank.gram("blocks")  # one Gram dict per week, oldest first
 
 
-# The score of step 4: a fit's error on any set of weeks, without reading their rows.
+# Step 4 helper: exact MSE on any Gram whose target is present on every row.
 def mean_squared_error(g, coef):
     """A fit's mean squared error over the rows behind g, from g's arrays alone, for a target on every row."""
     b0, b = coef[0], coef[1:]
-    gap = g["cross_moments"][0][0] - b0 - g["means"][1:] @ b  # the target's mean less the fit's
+    gap = g["cross_moments"][0][0] - b0 - g["means"][1:] @ b  # target mean minus fitted mean
     spread = g["target_vars"][0] - 2 * b @ g["cross_centered"][0][1:] + b @ g["comoments"][1:, 1:] @ b
     return spread + gap**2
 
 
-# 1 to 3. Pool the early weeks and fit; pool the weeks held out.
+# 1 to 3. Pool weeks 1-30 to fit and weeks 31-40 to score out-of-sample.
 train = rp.gram.merge(blocks[:30])  # weeks 1 to 30
 held_out = rp.gram.merge(blocks[30:])  # weeks 31 to 40
 coef = rp.gram.solve(train)
 print(f"weeks 1-30: {train['weight_sum']:,.0f} rows, error {mean_squared_error(train, coef):.4f} in sample")
 print(f"weeks 31-40: {held_out['weight_sum']:,.0f} rows, error {mean_squared_error(held_out, coef):.4f} held out")
 
-# The held-out error from the rows themselves, read into memory to check.
+# Verify the Gram-based held-out MSE directly against the raw rows of weeks 31-40.
 rows = pl.read_parquet("weeks.parquet").filter(pl.col("ts") >= start + timedelta(weeks=30))
 pred = coef[0] + rows.select(features).to_numpy() @ coef[1:]
 print(f"from the rows of weeks 31-40: {np.mean((rows['y'].to_numpy() - pred) ** 2):.4f}")
@@ -111,40 +90,18 @@ weeks 31-40: 5,040 rows, error 1.1337 held out
 from the rows of weeks 31-40: 1.1337
 ```
 
-The held-out Gram gives the error the held-out rows give, 1.1337, to
-every digit printed. It is above the in-sample error, 1.0912, as a fit's
-error on rows it never saw usually is. The spread in
-`mean_squared_error` reads `cross_centered`, the form the fit itself is
-solved from, so the score keeps its digits however far the columns'
-means are from 0.
+The Gram-based held-out MSE matches the raw-row computation to every printed digit (1.1337 vs. 1.0912 in-sample). Reading `cross_centered` keeps `mean_squared_error` accurate even when feature means sit far from zero.
 
 ## Age decayed blocks before you pool them
 
-**Under a finite half-life, age each block to the last row of the pooled
-stream before pooling it.** A block's weights are relative to its own
-last row. A week that ended a month before the stream did is therefore
-weighted as if it ended with the stream: too heavily, by exactly the
-decay between its last row and the stream's.
+**Under a finite half-life, age every block to the end of the pooled span before calling `rheon.gram.merge`.** Each block stores weights relative to its own final row. Pooling unaged blocks weights a week from a month ago as heavily as the latest week, overweighted by the decay elapsed since that block ended.
 
-1. **Read each block's last clock value from `bank.groups(name)["clock_last"]`.**
-   It gives the groups in the order `gram()` gives them.
-2. **Compute each block's decay, `0.5 ** (dt / half_life)`,** with `dt`
-   the clock from the block's last row to the stream's last row. If no
-   step of the stream's clock exceeds `gap_cap`, `dt` is the difference of
-   the two clock values; otherwise, sum `min(step, gap_cap)` over the
-   stream's steps after the block's last row, as the model bank caps them.
-3. **Multiply the block's `weight_sum` and `target_weights` by its
-   decay.** Leave the means and co-moments as they are, since they are
-   weighted means. Leave `n_kish` too, since it does not change when every
-   weight is scaled by one factor.
-4. **Pool the aged blocks with `rheon.gram.merge`.**
+1. **Read each block's final clock from `bank.groups(name)["clock_last"]`,** which aligns with `gram()`'s block order.
+2. **Compute each block's decay factor `0.5 ** (dt / half_life)`,** where `dt` is the capped clock distance from the block's last row to the stream's last row. When no clock step exceeds `gap_cap`, `dt` is simply the clock difference. Otherwise, sum `min(step, gap_cap)` across steps after the block's last row to match the model bank's capping.
+3. **Scale `weight_sum` and `target_weights` by that decay factor.** Leave `means`, `comoments`, and `n_kish` untouched — weighted averages and Kish sizes are invariant to uniform weight scaling.
+4. **Pool the aged copies with `rheon.gram.merge`.**
 
-This code runs two specs over the same stream in one pass: a Gram per
-week at a half-life of four weeks, and one Gram of the whole stream at
-the same half-life. Both decay on the clock `ts`, a timestamp, so their
-`half_life` and `gap_cap` are durations. Steps of 20
-minutes are all below the `gap_cap` of an hour, so `dt` is the plain
-difference of the clocks:
+This recipe runs two 4-week half-life specs in one pass — one grouped by week and one ungrouped across the full stream — and checks unaged vs. aged pooling against the full-stream fit. Because every 20-minute step is below the 1-hour `gap_cap`, `dt` equals the plain timestamp difference:
 
 ```python
 from datetime import datetime, timedelta
@@ -154,9 +111,7 @@ import polars as pl
 
 from rheon import polars as rp
 
-# 40 weeks, a row every 20 minutes. 200 features in 40 families of five that share a factor, so
-# two features of one family correlate at 0.5. y depends on six of them, and x25's coefficient is
-# drawn again each week, 0.15 on average.
+# Generate 40 weeks of 200 correlated features and save to Parquet.
 rng = np.random.default_rng(7)
 n_weeks, per_week, k = 40, 504, 200
 n = n_weeks * per_week
@@ -165,12 +120,13 @@ b25 = 0.15 + 0.3 * rng.standard_normal(n_weeks)
 y = x[:, [0, 5, 10, 15, 20]] @ [0.5, 0.4, 0.3, 0.2, 0.1] + b25.repeat(per_week) * x[:, 25]
 y += rng.standard_normal(n)
 features = [f"x{j}" for j in range(k)]
-# Stamp each row, from a Monday, and save the table for `pl.scan_parquet` to read.
-start = datetime(2025, 1, 6)  # a Monday
+
+# Stamp rows from Monday onward and write Parquet.
+start = datetime(2025, 1, 6)  # Monday start
 ts = pl.datetime_range(start, start + timedelta(minutes=20 * (n - 1)), "20m", eager=True)
 pl.DataFrame({"ts": ts, **dict(zip(features, x.T)), "y": y}).write_parquet("weeks.parquet")
 
-# One pass, two specs: a decayed Gram per week, and one decayed Gram of the whole stream.
+# Fit two decayed specs in one pass: one Gram per week and one Gram across the full stream.
 lf = pl.scan_parquet("weeks.parquet").with_columns(week=pl.col("ts").dt.truncate("1w"))
 decayed = dict(
     targets=["y"], features=features, clock="ts", gap_cap="1h", half_life="4w",
@@ -182,8 +138,8 @@ bank = rp.ModelBank(
 bank.fit(lf)
 blocks, whole = bank.gram("by_week"), bank.gram("whole")[0]
 
-# 1 to 3. Age each week to the stream's last row: its weights are relative to its own last row.
-last = bank.groups("by_week")["clock_last"]  # each week's last row, in the order gram() gives them
+# 1 to 3. Age each weekly block's weights to the final timestamp of the stream.
+last = bank.groups("by_week")["clock_last"]  # final clock per week, aligned with blocks
 aged = []
 for block, end in zip(blocks, last):
     decay = 0.5 ** ((last.max() - end) / timedelta(weeks=4))  # 0.5 ** (dt / half_life)
@@ -191,7 +147,7 @@ for block, end in zip(blocks, last):
         dict(block, weight_sum=block["weight_sum"] * decay, target_weights=block["target_weights"] * decay)
     )
 
-# 4. Pool the weeks as they are and aged, each against the whole stream's fit.
+# 4. Compare unaged vs. aged weekly pooling against the single full-stream Gram.
 for how, parts in [("as they are", blocks), ("aged", aged)]:
     gap = np.abs(rp.gram.solve(rp.gram.merge(parts)) - rp.gram.solve(whole)).max()
     shown = "below 1e-12" if gap < 1e-12 else f"{gap:.3f}"
@@ -203,35 +159,18 @@ for how, parts in [("as they are", blocks), ("aged", aged)]:
 40 weeks pooled aged: the largest gap from the whole stream's coefficients is below 1e-12
 ```
 
-Pooled as they are, the decayed weeks weigh the first week as much as the
-last, and a coefficient lands 0.085 from the whole stream's. Aged before
-they are pooled, they give the whole stream's own coefficients.
+Without aging, early weeks carry full weight and shift coefficients by up to 0.085. After aging each block's weights to the stream end, the pooled Gram matches the continuous full-stream fit within 1e-12.
 
 ## Pool within blocks to leave their levels out
 
-**Pool within weeks to ask how a feature moves the target inside a week,
-and keep the union to ask how their levels move together.** Pooled as one
-union, a chance correlation of the weekly means reads as a correlation of
-the rows, and its standard errors divide by every row, as if each row had
-confirmed it. The second question has forty observations, one a week: regress each
-week's mean target (`target_means`) on its features' means (`means`).
+**Pool with `within=True` to measure how features drive the target *inside* each block, without spurious correlation from drifting block levels.** In a union merge, chance correlation across 40 weekly means enters the co-moments while standard errors divide by every row as if every row confirmed it. If you actually want to test whether weekly *levels* co-move, run a 40-row regression of weekly `target_means` on weekly `means` instead.
 
-1. **Pool with `rheon.gram.merge(blocks, within=True)`.** The pooled Gram is
-   that of the rows less their week's means, so a fit on it has an
-   intercept for each week: the within, or fixed-effects, estimator.
-2. **Fit with `rheon.gram.solve`.** It returns `nan` for the intercept, since
-   each week had one and the pooled Gram holds none of them. So does every other
-   `rheon.gram` fit on a Gram pooled within blocks.
-3. **Read the standard errors with `rheon.gram.coef_stats`.** It divides by
-   `n − p − B`, with `p` the features and `B` the weeks the target has rows
-   in, counted in the pooled Gram's `within_parts` and, per target, in
-   `target_within_parts`.
-4. **To fit several sets of blocks, pass `within=True` to
-   `rheon.gram.solve_subsets`,** which pools each subset the same way.
+1. **Pool with `rheon.gram.merge(blocks, within=True)`.** This averages each block's demeaned moments, producing the fixed-effects (within) estimator with an implicit intercept per block.
+2. **Fit with `rheon.gram.solve`.** The intercept comes back `nan` because each block absorbed its own level — the same holds for every `rheon.gram` fitter on a within-pooled Gram.
+3. **Compute standard errors with `rheon.gram.coef_stats`.** It uses `n − p − B` degrees of freedom, where `p` is the feature count and `B` is the count of non-empty blocks stored in `within_parts` (and per target in `target_within_parts`).
+4. **For many subsets at once, pass `within=True` to `rheon.gram.solve_subsets`.**
 
-This code makes `slow`, whose weekly level wanders, and `quick`, which
-moves `y` inside each week. `y`'s weekly level wanders too, apart from
-both:
+This recipe simulates a drifting noise feature (`slow`), an active within-week feature (`quick`, true slope 0.05), and independent weekly level shifts in `y`:
 
 ```python
 from datetime import datetime, timedelta
@@ -241,23 +180,23 @@ import polars as pl
 
 from rheon import polars as rp
 
-# 40 weeks, a row every 20 minutes. slow is an exponentially weighted mean of noise at a half-life
-# of a week, so its weekly level wanders. y's weekly level wanders apart from it, drawn for each
-# week. Only quick moves y inside a week, by 0.05.
+# Simulate 40 weeks: slow drifts with a 1-week half-life (zero true effect on y),
+# y gets independent weekly level shifts, and only quick drives y inside each week (slope 0.05).
 rng = np.random.default_rng(7)
 n_weeks, per_week = 40, 504
 n = n_weeks * per_week
 slow = pl.Series(rng.standard_normal(n)).ewm_mean(half_life=per_week).to_numpy()
 slow = slow / slow.std()
 quick = rng.standard_normal(n)
-level = 0.3 * rng.standard_normal(n_weeks)  # y's level in each week
+level = 0.3 * rng.standard_normal(n_weeks)  # independent weekly shift in y
 y = 0.05 * quick + level.repeat(per_week) + rng.standard_normal(n)
-# Stamp each row, from a Monday, and save the table for `pl.scan_parquet` to read.
-start = datetime(2025, 1, 6)  # a Monday
+
+# Stamp rows from Monday onward and write Parquet.
+start = datetime(2025, 1, 6)  # Monday start
 ts = pl.datetime_range(start, start + timedelta(minutes=20 * (n - 1)), "20m", eager=True)
 pl.DataFrame({"ts": ts, "slow": slow, "quick": quick, "y": y}).write_parquet("levels.parquet")
 
-# One pass over the file leaves a Gram per week.
+# Accumulate one unweighted Gram per week in a single pass.
 lf = pl.scan_parquet("levels.parquet").with_columns(week=pl.col("ts").dt.truncate("1w"))
 spec = rp.spec.ewridge(
     "blocks", targets=["y"], features=["slow", "quick"], group="week",
@@ -267,20 +206,21 @@ bank = rp.ModelBank([spec])
 bank.fit(lf)
 blocks = bank.gram("blocks")
 
-# The chance correlation of the forty weekly means.
-weekly = np.array([[g["means"][1], g["target_means"][0]] for g in blocks])  # each week's mean of slow and of y
+# Measure the chance correlation between the 40 weekly means of slow and y.
+weekly = np.array([[g["means"][1], g["target_means"][0]] for g in blocks])  # weekly means of slow and y
 print(f"the weekly means of slow and y correlate at {np.corrcoef(weekly.T)[0, 1]:.2f} over {n_weeks} weeks")
-# 1 to 3. Slow and quick, pooled as one union and pooled within weeks.
+
+# 1 to 3. Compare union pooling vs. within-week pooling on slow and quick.
 print(f"{'pooled':>12} {'slow':>7} {'t':>5} {'quick':>7} {'t':>5}")
 for how, pooled in [("as a union", rp.gram.merge(blocks)), ("within weeks", rp.gram.merge(blocks, within=True))]:
-    coef = rp.gram.solve(pooled)  # within weeks, coef[0], the intercept, is nan
+    coef = rp.gram.solve(pooled)  # intercept coef[0] is nan when pooled within weeks
     t = rp.gram.coef_stats(pooled, coef)["t"]
     print(f"{how:>12} {coef[1]:>7.3f} {t[1]:>5.1f} {coef[2]:>7.3f} {t[2]:>5.1f}")
 
-# Each week alone, and a t from the spread of the weekly coefficients.
-each = rp.gram.solve_subsets(blocks, [[i] for i in range(n_weeks)])  # each week alone
+# Cross-check by fitting each week alone and computing the Fama-MacBeth t on slow.
+each = rp.gram.solve_subsets(blocks, [[i] for i in range(n_weeks)])  # one fit per week
 weekly_slow = np.array([fits[0]["coef"][1] for fits in each])
-t_weeks = weekly_slow.mean() / (weekly_slow.std(ddof=1) / np.sqrt(n_weeks))  # Fama and MacBeth's t
+t_weeks = weekly_slow.mean() / (weekly_slow.std(ddof=1) / np.sqrt(n_weeks))  # Fama-MacBeth t
 print(f"each week alone: slow's mean coefficient {weekly_slow.mean():.3f}, its t from the weeks {t_weeks:.1f}")
 ```
 
@@ -292,23 +232,16 @@ within weeks  -0.004  -0.3   0.046   6.5
 each week alone: slow's mean coefficient 0.006, its t from the weeks 0.2
 ```
 
-The weekly means of `slow` and `y` correlate at −0.10, within one
-standard error, 1/√40 ≈ 0.16, of 0. Pooled as a union, that correlation gives
-`slow` a coefficient of −0.025 and a t of −3.4. Pooled within weeks,
-`slow`'s t is −0.3. Each week alone agrees: the forty weekly coefficients
-average 0.006, with a t of 0.2 from their spread. `quick` moves `y` inside
-each week, and both forms find it, with a t of 6.4 and of 6.5.
+By chance, the 40 weekly means of `slow` and `y` correlate at −0.10 (well inside `1/√40 ≈ 0.16`). Union pooling turns that noise into a spurious −0.025 slope with `t = −3.4`. Within-week pooling eliminates it (`t = −0.3`), agreeing with per-week fits (`mean = 0.006`, `t = 0.2`), while both forms recover `quick` cleanly (`t = 6.4` and `6.5`).
 
 ## Check that it worked
 
-A pooled Gram worked when a fit on it matches what the rows would give,
-as the first recipe checks against the held-out rows. What else you may
-see, and what to do:
+**Verify that pooled fits and held-out Gram MSE match raw rows** (as checked in the first recipe) and that aged decayed blocks match a single full-stream Gram within `1e-12`.
 
-| what you see | what it means | what to do |
+| symptom | cause | fix |
 |---|---|---|
-| pooled decayed blocks give coefficients apart from one Gram of the whole stream | the blocks were pooled with weights relative to their own last rows | age each block before you pool it ([Age decayed blocks before you pool them](#age-decayed-blocks-before-you-pool-them)) |
-| `rheon.gram.solve_subsets` refuses a subset | the subset names one Gram twice, so its rows would count twice | name each block once |
-| a union of parts refuses a Gram | one part was pooled with `within=True`: its means are 0, and the union would add the gap from 0 to the others' means | pool the blocks themselves as a union, not a Gram already pooled within |
-| the intercept is `nan` | the Gram was pooled within blocks, which holds no intercept | read the slopes, or pool as a union for an intercept |
-| a coefficient's t falls far when you pool within blocks | it rested on a correlation of the blocks' levels | ask the levels' question with one observation a block: regress the blocks' `target_means` on their `means` |
+| pooled decayed blocks differ from one full-stream Gram | blocks were pooled with unaged weights relative to their own end times | age each block's weights to the stream end before merging ([Age decayed blocks before you pool them](#age-decayed-blocks-before-you-pool-them)) |
+| `rheon.gram.solve_subsets` refuses a subset | the subset lists the same block index twice, which would double-count rows | include each block index at most once per subset |
+| union merge refuses a Gram | an input Gram was already pooled with `within=True` (zeroed means) | merge the raw blocks directly as a union instead of mixing within-pooled and raw Grams |
+| intercept is `nan` | the Gram was pooled with `within=True`, so each block absorbed its own intercept | read the slopes, or use a union merge when you need a single intercept |
+| a feature's t drops sharply under `within=True` | its union t came from co-movement of block levels | test level relationships on one row per block by regressing `target_means` on `means` |

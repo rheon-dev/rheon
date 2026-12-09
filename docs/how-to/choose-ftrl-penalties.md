@@ -1,79 +1,40 @@
 <!-- kind: how-to -->
 # Choose `ftrl`'s penalties
 
-This how-to is for anyone who fits `ftrl`, the logistic or sparse linear
-regression that takes one gradient step a row, and finds its fit shrunk
-toward zero, or zeroing the wrong features. It works out how hard the
-penalties `beta`, `l1` and `l2` shrink the fit under a half-life, how to
-shrink it less, and how to make `l1` judge every feature in the same
-units with `standardize=True`.
+Measure how strongly `ftrl`'s `beta`, `l1`, and `l2` penalties shrink coefficients under decay, lighten excessive shrinkage, and enable `standardize=True` so `l1` evaluates every feature in comparable spread units.
 
 ## Prerequisites
 
-These steps need the library:
+Prepare the following before adjusting `ftrl` regularization:
 
-- rheon installed with Polars, with numpy for the recipe, which builds its own
-  data and saves it to a parquet file.
-- Optionally a [clock](../GLOSSARY.md#time) column, with the `gap_cap` a
-  clock requires. Without one, each row is one clock unit. The recipe's
-  clock `t` steps by 1 a row, the same as no clock.
-- The parameters of
-  [`rheon.spec.ftrl`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ftrl),
-  which its docstring defines: `alpha`, the learning-rate scale (0.1 by
-  default), `beta`, its smoothing (1.0), `l1`, the L1 penalty (0.0), and
-  `l2`, the L2 penalty (1.0). Its entry in
-  [MODELS.md](../MODELS.md#ftrl--online-logistic-regression) gives its
-  update equation.
+- rheon installed with Polars, plus NumPy for the synthetic Parquet examples.
+- An optional [clock](../GLOSSARY.md#time) column paired with `gap_cap`. Without a clock, each row advances time by `1` unit (the first script's clock `t` steps by `1` per row).
+- The parameter definitions in [`rheon.spec.ftrl`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ftrl): `alpha` (learning-rate scale, default `0.1`), `beta` (smoothing, default `1.0`), `l1` (L1 sparsity threshold, default `0.0`), and `l2` (L2 shrinkage, default `1.0`). See [MODELS.md](../MODELS.md#ftrl--online-logistic-regression) for the update equation.
 
 ## Work out how hard the penalties shrink the fit
 
-**`ftrl`'s penalties keep a fixed mass, while the evidence grows with the
-weights and the rows' density.** So a heavier or denser stream overcomes
-them sooner, and a shorter half-life shrinks the fit more. With unit
-weights and rows one clock unit apart, the penalties act in steady state as
-a ridge of `(1 − f)(beta/alpha + l2)` on the mean scale. Here `f` is the
-decay factor over one row's clock, `0.5 ** (1 / half_life)` for rows one
-clock unit apart.
+**`ftrl` applies fixed-mass penalties while data evidence scales with row weights and arrival density.** Denser or heavier streams overcome the penalties faster, whereas shorter half-lives shrink coefficients more strongly. With unit weights and one row per clock unit, steady-state regularization equals a mean-scale ridge of `(1 − f)(beta/alpha + l2)`, where `f` is one-row decay (`0.5 ** (1 / half_life)`).
 
-1. **Compute the ridge `(1 − f)(beta/alpha + l2)`.** At the defaults,
-   `beta/alpha + l2` is 11, so at `half_life=100` the ridge is 0.076.
-2. **Read what it does to the intercept.** A ridge `r` on the mean scale
-   shrinks the intercept, whose feature is the constant 1, by a factor
-   `1 / (1 + r)`. Under `loss="squared"`, a constant target of 5 is then
-   fitted at 4.65 at `half_life=100`, and at 4.96 at 1000.
-3. **To shrink less, lower `beta` and `l2`, or lengthen the half-life.**
-   `beta=0.1, l2=0` makes `beta/alpha + l2` 1, an eleventh of the
-   default's. A longer half-life makes `1 − f` smaller. Rows of a larger
-   weight, or more rows a clock unit, outweigh the same penalties sooner.
-4. **To keep `l1` zeroing the same coefficients whatever the weights and
-   the rows' density, use
-   [`lasso`](../MODELS.md#lasso--lasso-path-its-penalty-chosen-as-it-runs)
-   instead.** Its penalty is on the mean scale.
+1. **Compute the effective mean-scale ridge `(1 − f)(beta/alpha + l2)`.** At the defaults (`beta/alpha + l2 = 11`), `half_life=100` produces an effective ridge of `0.076`.
+2. **Check the shrinkage factor `1 / (1 + r)` on the intercept.** Because the intercept multiplies the constant `1`, a constant target of `5` under `loss="squared"` shrinks to `4.65` at `half_life=100` and `4.96` at `1000`.
+3. **Reduce `beta` and `l2`, or lengthen `half_life`, to lighten shrinkage.** Setting `beta=0.1, l2=0` cuts `beta/alpha + l2` from `11` down to `1`. A longer half-life reduces `1 − f`, and higher row weights or denser arrivals outweigh fixed penalties sooner.
+4. **Switch to [`lasso`](../MODELS.md#lasso--lasso-path-its-penalty-chosen-as-it-runs) when `l1` sparsity must stay invariant to row weights and density.** `lasso` applies its penalty on the normalized mean scale.
 
-**The ridge weighs most on a 0/1 target,** whose log-odds the evidence
-pins only weakly: a probability's curvature is at most a quarter. On two
-features at `half_life=200`, with one row a clock unit, the defaults left
-the logistic fit at its steady state up to 0.41 from the decayed maximum
-likelihood in some coefficient, the worst of 50 seeds. `beta=0.1, l2=0`
-left it 0.17 from it. So on a 0/1 target, lower `beta` and `l2` as step
-3 does.
+**Penalty bias hits 0/1 logistic targets hardest**, since logistic curvature is at most `0.25` and pins log-odds weakly. Across 50 seeds of a two-feature logistic stream at `half_life=200` (one row per clock unit), default penalties sat up to `0.41` away from decayed maximum likelihood in at least one coefficient. Switching to `beta=0.1, l2=0` cut that gap to `0.17`.
 
-The recipe plants a constant target of 5 beside a feature `x` that is
-noise. It prints each spec's fitted intercept beside `5 / (1 + r)`, the
-ridge's prediction, at two half-lives, at the default penalties and at
-`beta=0.1, l2=0`. This code builds its own data:
+Fit a constant target of `5` beside noise feature `x` across two half-lives and two penalty levels, comparing every fitted intercept against `5 / (1 + r)`:
 
 ```python
 import numpy as np
 import polars as pl
 from rheon import polars as rp
 
-# A constant target of 5, and a feature x that is noise.
+# Generate a constant target of 5 alongside a pure-noise feature x.
 n = 20_000
 x = np.random.default_rng(1).standard_normal(n)
 pl.DataFrame({"t": np.arange(n, dtype=float), "x": x, "y": np.full(n, 5.0)}).write_parquet("five.parquet")
 
-# ftrl under the squared loss, at two half-lives, with the default penalties and lighter ones.
+# Compare default (`beta=1`, `l2=1`) vs. light (`beta=0.1`, `l2=0`) penalties at two half-lives.
 settings = {"default": dict(beta=1.0, l2=1.0), "light": dict(beta=0.1, l2=0.0)}
 specs = [
     rp.spec.ftrl(f"{name}_{hl:g}", targets=["y"], features=["x"], loss="squared", clock="t", gap_cap=10.0,
@@ -83,11 +44,11 @@ specs = [
 bank = rp.ModelBank(specs)
 bank.fit(pl.scan_parquet("five.parquet"))
 
-# Each fitted intercept, beside the ridge's prediction and the planted 5.
+# Compare each fitted intercept against the steady-state ridge prediction 5 / (1 + r).
 intercepts = dict(bank.coef().filter(term="intercept").select("spec", "coef").iter_rows())
 for hl in (100.0, 1_000.0):
     for name, kw in settings.items():
-        r = (1 - 0.5 ** (1 / hl)) * (kw["beta"] / 0.1 + kw["l2"])     # the ridge on the mean scale
+        r = (1 - 0.5 ** (1 / hl)) * (kw["beta"] / 0.1 + kw["l2"])     # effective mean-scale ridge
         print(f"half_life {hl:>4g}, {name:>7}: fitted {intercepts[f'{name}_{hl:g}']:.3f}, "
               f"5 / (1 + {r:.4f}) = {5 / (1 + r):.3f} (planted 5)")
 ```
@@ -99,32 +60,19 @@ half_life 1000, default: fitted 4.962, 5 / (1 + 0.0076) = 4.962 (planted 5)
 half_life 1000,   light: fitted 4.995, 5 / (1 + 0.0007) = 4.997 (planted 5)
 ```
 
-At the default penalties and a half-life of 100 rows, the fit stands 7%
-below the planted 5. Lighter penalties, or a half-life ten times longer,
-bring it within 1%.
+With default penalties at `half_life=100`, shrinkage pulls the intercept 7% below `5`. Either lightening the penalties or lengthening the half-life tenfold brings it within 1%.
 
 ## Put the penalties in each feature's units of spread
 
-**Without `standardize`, `l1` judges each coefficient in its feature's
-own units, so it zeroes a feature measured in thousandths that one
-measured in thousands would clear with noise alone.** `standardize=True`
-runs the update on each feature divided by its running standard
-deviation, so `l1`, `l2`, `alpha` and `beta` act on every feature in units
-of its spread. `coef` is still reported in the features' own units. The
-default is `False`, the update of rheon 2.0.0, so that no earlier output
-moves.
+**Without `standardize`, `l1` evaluates raw feature units, zeroing small-scale predictive features while letting large-scale noise clear the threshold.** Setting `standardize=True` runs each FTRL step on running-standardized features so `l1`, `l2`, `alpha`, and `beta` act uniformly in units of feature spread. Reported `coef` values are automatically converted back to raw feature units. `standardize` defaults to `False` to preserve rheon 2.0.0 outputs bit for bit.
 
-1. **Set `standardize=True` when the features' scales differ,** or when
-   you do not know them in advance.
-2. **Choose `l1` once, for features of spread 1.** It then zeroes a
-   coefficient by its evidence, whatever the feature's units.
+1. **Enable `standardize=True` whenever feature scales differ** or are unknown ahead of time.
+2. **Tune one `l1` threshold for unit-spread features.** Sparsity then reflects statistical evidence rather than column units.
 
-The recipe plants a 0/1 target that depends on three features measured in
-thousandths, beside seven of noise measured in thousands. This code
-builds its own data:
+Plant a 0/1 target driven by three features measured in thousandths (`x0`–`x2`) alongside seven noise features measured in thousands (`x3`–`x9`):
 
 ```python
-# A 0/1 target moved by x0 to x2, in thousandths, beside x3 to x9, noise in thousands.
+# Simulate a binary target driven by x0..x2 (scale 1e-3) amid seven noise columns x3..x9 (scale 1e3).
 rng = np.random.default_rng(8)
 n, k = 20_000, 10
 z = rng.standard_normal((n, k))
@@ -133,7 +81,7 @@ up = (rng.random(n) < 1.0 / (1.0 + np.exp(-logit))).astype(float)
 names = [f"x{i}" for i in range(k)]
 pl.DataFrame(z * np.array([1e-3] * 3 + [1e3] * 7), schema=names).with_columns(up=up).write_parquet("units.parquet")
 
-# The same ftrl and l1, on the features as they stand and standardized.
+# Fit identical FTRL specs (l1=300) on raw features vs. standardized features.
 specs = [
     rp.spec.ftrl(name, targets=["up"], features=names, half_life=float("inf"), l1=300.0,
                  standardize=standardize, strict_binary=True)
@@ -142,7 +90,7 @@ specs = [
 bank = rp.ModelBank(specs)
 out = pl.concat(bank.fit_predict_batches(pl.scan_parquet("units.parquet")))
 
-# The features each fit kept, and how often it classed the second half's rows right, out-of-sample.
+# Check which features survived L1 thresholding and out-of-sample accuracy on the second half.
 for spec in specs:
     slopes = bank.coef().filter(pl.col("spec") == spec["name"], pl.col("term") != "intercept")
     kept = slopes.filter(pl.col("coef") != 0.0)["term"].to_list()
@@ -156,17 +104,8 @@ as_they_stand: kept ['x3', 'x4', 'x5', 'x6', 'x7', 'x8', 'x9']; classed right 0.
  standardized: kept ['x0', 'x1', 'x2']; classed right 0.78
 ```
 
-On the features as they stand, `l1` zeroed the three that move the
-probability and kept the seven of noise, so the fit classes no better
-than a coin. Standardized, it kept exactly the three.
+Unstandardized `l1` drops all three active features and keeps all seven noise columns, reducing accuracy to a coin flip (`0.50`). Enabling `standardize=True` recovers the exact three true features (`0.78` accuracy).
 
 ## Check the result
 
-**Compare the fit with an unpenalized one on the same rows.** On a target
-whose level you know, as in the recipe, the fitted intercept should
-stand near `1 / (1 + r)` of it. On your own stream under
-`loss="squared"`, fit the same features with
-[`ewridge`](../MODELS.md#ewridge--exponentially-weighted-ridge-regression)
-at `ridge=0` and the same half-life, and read how far `ftrl`'s
-coefficients stand from its. [Choose a learning rate](choose-a-learning-rate.md#choose-ftrls-alpha)
-sets `alpha`, which moves the same ridge.
+**Compare your `ftrl` fit against an unpenalized reference on identical rows.** On a known level, verify the fitted intercept matches `1 / (1 + r)` of the true mean. On real squared-loss streams, run [`ewridge`](../MODELS.md#ewridge--exponentially-weighted-ridge-regression) with `ridge=0` and the same half-life alongside `ftrl` to see how hard the penalties pull each coefficient. See [Choose a learning rate](choose-a-learning-rate.md#choose-ftrls-alpha) for tuning `alpha`, which moves the same effective ridge.

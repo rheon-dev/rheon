@@ -1,78 +1,56 @@
 <!-- kind: how-to -->
 # Fit a generalized linear model
 
-This how-to is for anyone whose target has a floor or a ceiling, or a
-spread that grows with its mean. Such a target is a positive amount, such
-as a price, a size or a duration, a 0/1 outcome or a proportion, or an
-amount with exact zeros, such as an insurance claim. It fits `glm` with
-the family that matches the target, reads its coefficients on the link's
-scale, and checks its mean prediction against the target's mean.
+Predict targets with natural bounds or mean-dependent variance—counts (`"poisson"`), strictly positive amounts like prices or durations (`"gamma"`), `0/1` targets and proportions (`"binomial"`), or zero-inflated positive amounts like insurance claims (`"tweedie"`). Use `glm` to fit online iteratively reweighted least squares (Fisher scoring) with no learning rate to tune, returning out-of-sample mean predictions directly on the target's valid scale.
 
 ## Prerequisites
 
-These steps need the library and a target with features:
+Before you start, make sure you have:
 
-- rheon installed with Polars, and numpy for the recipe, which builds its
-  own data and saves it to a parquet file.
-- A target in its family's range, and its feature columns, in
-  [clock](../GLOSSARY.md#time) order. A value outside the range, such as a
-  0 for the Gamma family, is refused with the row named.
-- The parameters of
-  [`rp.spec.glm`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.glm),
-  which its docstring defines. Its entry in
-  [MODELS.md](../MODELS.md#glm--generalized-linear-models-poisson-gamma-binomial-tweedie)
-  gives the update and how the first rows are fitted. For a count, [Fit a
-  count target](fit-a-count-target.md) compares `glm` with `sgd`.
+- rheon installed with Polars, plus NumPy for the recipe (which generates its own Parquet input).
+- Feature columns and a target column within its family's valid domain, ordered by [clock](../GLOSSARY.md#time). Any out-of-domain value (such as `0` under `"gamma"`) raises an error naming the row.
+- Familiarity with [`rp.spec.glm`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.glm) parameters and the equations in [MODELS.md](../MODELS.md#glm--generalized-linear-models-poisson-gamma-binomial-tweedie). If you have very wide feature sets on a count target and prefer `O(k)` gradient steps in `sgd` (`loss="poisson"`) over Newton steps, see [Fit a count target](fit-a-count-target.md).
 
 ## Fit the model
 
-`glm` takes one Fisher-scoring step a row on the likelihood of every row
-so far, and fits its first rows to convergence once they determine the
-fit. Its prediction is the mean on the target's own scale, so it stays in
-the family's range.
+`glm` takes one Fisher-scoring step per learned row and runs an adaptive doubling full refit on opening rows until leverage and sample size stabilize (bounded by `max_state_bytes` and `refit_budget`). Predictions always live on the target's original scale, so they stay strictly inside the family's range.
 
-1. **Choose the family by the target:**
+**Multi-target specs keep missing targets strictly isolated.** When you pass multiple targets to one `glm` spec, each target maintains its own feature mean squares (for the `ridge` penalty) and its own curvature matrix solely from rows where that target is non-null. A row where target B is null never alters target B's penalty or solves its fit again—matching a single-target `glm` spec on target B to the bit.
 
-   | the target | `family` | its default link |
+1. **Select `family` to match the target's domain:**
+
+   | target domain | `family` | default link |
    |---|---|---|
-   | a count | `"poisson"`, the default | log |
-   | an amount above 0: a price, a size, a duration | `"gamma"` | log |
-   | a 0/1 outcome, or a proportion from 0 to 1 | `"binomial"` | logit |
-   | an amount that is 0 on some rows and above 0 on the rest | `"tweedie"` | log |
+   | non-negative counts | `"poisson"` (default) | log |
+   | strictly positive amounts (prices, sizes, durations) | `"gamma"` | log |
+   | `0/1` values or proportions in `[0, 1]` | `"binomial"` | logit |
+   | non-negative amounts with exact zeros | `"tweedie"` | log |
 
-2. **For the Tweedie family, give `var_power` between 1 and 2.** Its
-   variance is `μ^var_power`. A claim total that is a Poisson count of
-   Gamma amounts of shape `a` has the power `(a + 2) / (a + 1)`. The
-   default is 1.5.
-3. **Keep the default link,** the log for every family but the binomial.
-   Under the log link a coefficient is the log of the factor one unit of
-   its feature multiplies the mean by.
-4. **Give `half_life`** for a fit that follows a drifting relation, or
-   `float("inf")` to weigh every row the same.
-5. **Run the query, and read `pred_<t>`,** the mean before the row is
-   learned, and `coef` for the fit.
+2. **For `"tweedie"`, set `var_power` strictly between `1` and `2`** (default `1.5`), where variance scales as `μ^var_power`. A compound Poisson-Gamma claim total with Gamma shape `a` has exact power `(a + 2) / (a + 1)`.
+3. **Keep the default link** (log for Poisson, Gamma, and Tweedie, or logit for binomial). Under a log link, each coefficient is the log multiplier per unit change in its feature.
+4. **Set `half_life`** for drifting relationships, or `float("inf")` to weigh all rows equally.
+5. **Run the bank and read `pred_<t>`** (the pre-row predicted mean) and `bank.coef()` (coefficients on the link scale).
 
-This code fits a Gamma amount, a 0/1 outcome and a claim total with exact
-zeros, each with its own family, on one feature:
+This recipe simulates `50,000` rows with three targets—a Gamma amount, a binary `0/1` target (`outcome`), and a zero-inflated compound Poisson-Gamma claim total (`var_power=4/3`)—and fits all three families in one pass:
 
 ```python
 import numpy as np
 import polars as pl
 from rheon import polars as rp
 
-# Three targets on one feature x, each with its log mean (or log-odds) linear in x.
+# Simulate 50,000 rows for Gamma, binomial, and Tweedie targets on a single feature x.
 rng = np.random.default_rng(9)
 n = 50_000
 x = rng.standard_normal(n)
-# The three targets, and the frame saved to a parquet file.
-amount = rng.gamma(2.0, np.exp(1.0 + 0.4 * x) / 2.0)                 # Gamma of shape 2: log mean 1 + 0.4x
-outcome = (rng.random(n) < 1 / (1 + np.exp(1.0 - 0.8 * x))).astype(float)  # log-odds -1 + 0.8x
-claims = rng.poisson(np.exp(0.2 + 0.5 * x) / 2.0)                    # a Poisson count of claims,
-claim = np.array([rng.gamma(2.0, 1.0, k).sum() for k in claims])     # each a Gamma of mean 2: log mean 0.2 + 0.5x
+# Generate each target from its planted link-scale linear combination and write to Parquet.
+amount = rng.gamma(2.0, np.exp(1.0 + 0.4 * x) / 2.0)                 # Gamma(shape=2), log mean 1 + 0.4*x
+outcome = (rng.random(n) < 1 / (1 + np.exp(1.0 - 0.8 * x))).astype(float)  # Bernoulli, log-odds -1 + 0.8*x
+claims = rng.poisson(np.exp(0.2 + 0.5 * x) / 2.0)                    # Poisson claim count
+claim = np.array([rng.gamma(2.0, 1.0, k).sum() for k in claims])     # sum of Gamma(2, 1) claims: log mean 0.2 + 0.5*x
 pl.DataFrame({"x": x, "amount": amount, "outcome": outcome, "claim": claim}).write_parquet("glm.parquet")
 print(f"share of claims at exactly 0: {(claim == 0).mean():.3f}")
 
-# 1 to 4. One spec a family; a claim total of Gamma amounts of shape 2 has the power 4/3.
+# Fit one GLM spec per family (compound Poisson-Gamma with shape 2 has var_power = 4/3).
 common = dict(features=["x"], half_life=float("inf"))
 specs = [
     rp.spec.glm("gamma", targets=["amount"], family="gamma", **common),
@@ -82,7 +60,7 @@ specs = [
 bank = rp.ModelBank(specs)
 out = bank.fit_predict(pl.read_parquet("glm.parquet"))
 
-# 5. Each fit's coefficients, beside the planted ones.
+# Inspect learned link-scale coefficients beside the planted values.
 print("planted: amount 1.0 + 0.4x, outcome -1.0 + 0.8x, claim 0.2 + 0.5x")
 print(bank.coef().select("spec", "term", pl.col("coef").round(3)))
 ```
@@ -105,16 +83,14 @@ shape: (6, 3)
 └──────────┴───────────┴────────┘
 ```
 
-Each coefficient is within 0.01 of the one planted. Half the claims are
-exactly 0, which the Gamma family would refuse and the Tweedie fits.
+Every fitted coefficient lands within `0.01` of its planted value, and `"tweedie"` handles the `52.8%` exact zero claims that `"gamma"` would refuse.
 
 ## Check the result
 
-**Hold the mean prediction against the target's mean.** With an
-intercept, a fit near its maximum predicts the target's mean, so the two
-should agree on the rows after the start:
+**Compare mean out-of-sample `pred_<t>` against mean observed target values.** With an intercept, a well-fitted GLM is calibrated in the mean, so predicted and observed averages should align closely after warm-up:
 
 ```python
+# Verify post-warm-up mean calibration across all three GLM families.
 late = out.slice(5_000)
 for name, target in (("gamma", "amount"), ("binomial", "outcome"), ("tweedie", "claim")):
     pred = late[name].struct.field(f"pred_{target}")
@@ -127,17 +103,14 @@ outcome: mean predicted 0.2951, mean observed 0.2934
 claim: mean predicted 1.3991, mean observed 1.3966
 ```
 
-Each mean prediction is within 0.6% of the target's mean.
+All three families calibrate within `0.6%` of the observed target means.
 
 | what you see | what it means | what to do |
 |---|---|---|
-| an error naming a row whose target is outside the family's range | a 0 under the Gamma, or a value past 0 to 1 under the binomial | choose the family that holds it: the Tweedie for exact zeros |
-| `withheld_reason` `not_identified` on the first rows | `refit_rows=0` was given, and the rows do not yet identify the level | wait, or leave `refit_rows` at its default |
-| the predicted mean well off the observed | a link that does not fit, or a relation that drifts | give a finite `half_life`, or add the feature the mean depends on |
-| coefficients pulled toward 0 | a feature far from 0 against its spread: the ridge's pseudo-rows count its level | center the feature, or lower `ridge` |
-| `pred_<t>` null under `link="inverse"` or `"power"` | those links give a mean only where `x'β` is above 0 | keep the log link |
+| `ValueError` naming a row outside the family's domain | a `0` under `"gamma"`, negative value under `"poisson"`/`"tweedie"`, or value outside `[0, 1]` under `"binomial"` | pick the matching family (`"tweedie"` for exact zeros), or replace invalid entries with null |
+| `withheld_reason` reports `not_identified` on opening rows | `refit_rows=0` disabled startup refits, so the model waits until observations identify the level | wait for warm-up, or leave `refit_rows` at its adaptive default |
+| predicted means diverge systematically from observed means | the link function mismatches the data, or relationships drift over time | pass a finite `half_life`, or add missing explanatory features |
+| slopes shrink strongly toward `0` | a feature sits far from `0` relative to its spread, inflating its `ridge` mean-square penalty | center the feature before the bank, or lower `ridge` |
+| `pred_<t>` turns null under `link="inverse"` or `"power"` | canonical links require `x'β` to stay strictly above `0` to give a valid mean | keep the default log link |
 
-Every parameter, among them `ridge`, `refit_rows`, `refit_span` and
-`max_step`, is in `glm`'s
-[docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.glm),
-and each field in [OUTPUTS.md](../OUTPUTS.md#glm).
+See `glm`'s [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.glm) for all parameters (`ridge`, `refit_rows`, `refit_span`, `max_step`, `max_state_bytes`, and `refit_budget`) and [OUTPUTS.md](../OUTPUTS.md#glm) for every output field. For `O(k)` gradient steps on wide count regressions with `sgd`, see [Fit a count target](fit-a-count-target.md).

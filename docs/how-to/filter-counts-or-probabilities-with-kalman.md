@@ -1,57 +1,34 @@
 <!-- kind: how-to -->
 # Track a count's or a probability's drifting coefficients
 
-This how-to is for anyone whose target is a count, such as orders an hour,
-or a 0/1 target, such as whether an ad was clicked, and whose coefficients move over time.
-It fits `kalman` with a Poisson or binomial `family`, through an extended
-(`filter="ekf"`) or unscented (`filter="ukf"`) Kalman filter, and chooses
-how fast its coefficients may drift from the stream's own errors.
+Fit `kalman` to non-Gaussian targets with drifting slopes — `"poisson"` counts, `"binomial"` probabilities, `"gamma"` amounts, or `"tweedie"` targets — using an extended (`filter="ekf"`) or unscented (`filter="ukf"`) Kalman filter. Choose the process-noise variance `q` directly from out-of-sample errors.
 
 ## Prerequisites
 
-These steps need the library and the stream:
+Prepare the following before running a nonlinear Kalman filter:
 
-- rheon installed with Polars, and numpy for the recipes. Each recipe
-  builds its own data and saves it to a parquet file.
-- The target as a column of counts (0 or more) or of values between 0
-  and 1, and the features as columns, in [clock](../GLOSSARY.md#time)
-  order.
-- The parameters of
-  [`rheon.spec.kalman`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.kalman),
-  which its docstring defines. Its entry in
-  [MODELS.md](../MODELS.md#nonlinear-observations-ekf-and-ukf) gives the
-  nonlinear filters' update equations.
-- [Choose a Kalman filter's drift speed](choose-a-kalman-drift-speed.md)
-  for the linear filter, which a target of any real value takes.
+- rheon installed with Polars, plus NumPy for the synthetic Parquet examples.
+- A target column of non-negative counts (`y >= 0`) or values in `[0, 1]`, plus feature columns in [clock](../GLOSSARY.md#time) order.
+- The family, link, and filter options in [`rheon.spec.kalman`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.kalman) and the nonlinear update equations in [MODELS.md](../MODELS.md#nonlinear-observations-ekf-and-ukf).
+- For unconstrained real-valued targets using the exact linear filter, see [Choose a Kalman filter's drift speed](choose-a-kalman-drift-speed.md).
 
 ## Track a count's rate
 
-Under `family="poisson"` the filter predicts a count's mean as
-`exp(c + b x)`, a log-linear rate, and lets each coefficient drift as a
-random walk. `q` sets how fast: it is the variance each coefficient's step
-adds per clock unit, on the scale of the log rate, with a slope per
-standard deviation of its feature. A larger `q` follows a coefficient that
-moves faster, and averages fewer rows.
+With `family="poisson"`, `kalman` models expected counts as `exp(c + b x)` (log link) and lets every coefficient follow a random walk. `q` sets the process-noise variance added per clock unit on the log-rate scale, with slopes measured per feature standard deviation under `standardize=True`. Larger `q` adapts faster to drift while averaging fewer rows. Both EKF and UKF initialize the level directly from the first observation and apply an iterated filter step.
 
-1. **Give `family="poisson"` and `filter="ekf"`.** The link is the log by
-   default. `filter="ukf"` is the unscented filter, which reads the link at
-   three points of the index's spread instead of at its mean.
-2. **Give `q` one value per coefficient, the intercept first.** Under a
-   nonlinear family `q` is required, and `coef_half_life` is refused.
-3. **Give `half_life`.** It decays the features' standardization, not the
-   coefficients: `float("inf")` weighs every row's moments the same.
-4. **Run one spec per value of `q`, beside a `glm` of fixed
-   coefficients,** and compare their errors on the same rows.
+1. **Set `family="poisson"` and `filter="ekf"` (or `filter="ukf"`).** The default link is `"log"`. By default, `filter="ukf"` uses `ukf_rule="scalar_index"`, evaluating a 3-point Gauss-Hermite quadrature along the scalar linear index in `O(k²)` time with feature-order invariance.
+2. **Pass one non-negative value per coefficient in `q`, intercept leading.** Non-Gaussian families require `q` and refuse `coef_half_life`.
+3. **Set `half_life` for feature standardization.** Pass `float("inf")` to weight every row's feature moments equally. `half_life` never decays the coefficients.
+4. **Fit several `q` values beside a fixed-coefficient `glm`** in one model bank and compare out-of-sample errors on identical rows.
 
-This code draws 4,000 hours of orders, whose rate rises with a promotion's
-size `x` by a slope that grows from 0.2 to 1.2:
+Simulate 4,000 hourly order counts whose promotion slope ramps linearly from `0.2` to `1.2`:
 
 ```python
 import numpy as np
 import polars as pl
 from rheon import polars as rp
 
-# Orders an hour, at a rate exp(1.5 + b x), where b grows from 0.2 to 1.2.
+# Simulate 4,000 hourly Poisson counts with rate exp(1.5 + b * x) as b ramps from 0.2 to 1.2.
 rng = np.random.default_rng(23)
 n = 4_000
 x = rng.uniform(-1.0, 1.0, n)
@@ -59,7 +36,7 @@ slope = np.linspace(0.2, 1.2, n)
 orders = rng.poisson(np.exp(1.5 + slope * x)).astype(float)
 pl.DataFrame({"x": x, "orders": orders}).write_parquet("orders.parquet")
 
-# 1 to 4. A Poisson regression of fixed coefficients, and the filter at three drift speeds.
+# 1 to 4. Compare a fixed Poisson GLM against EKF Kalman filters at three drift variances.
 inf = float("inf")
 specs = [rp.spec.glm("fixed", targets=["orders"], features=["x"], family="poisson", half_life=inf, coef_every=0)]
 for q in (1e-6, 1e-5, 1e-4):
@@ -67,7 +44,7 @@ for q in (1e-6, 1e-5, 1e-4):
                                 filter="ekf", q=[q, q], half_life=inf, coef_every=0))
 out = pl.scan_parquet("orders.parquet").rheon.fit_predict(specs).collect()
 
-# Each spec's mean squared error after row 200, and its slope beside the true one.
+# Compare post-warm-up MSE (after row 200) and tracked slopes at rows 1,000 and 3,999.
 for spec in specs:
     name = spec["name"]
     mse = (out[name].struct.field("resid_orders").slice(200) ** 2).mean()
@@ -83,30 +60,21 @@ q=1e-05: error 4.94, slope at rows 1,000 and 3,999: 0.36 (true 0.45), 1.17 (true
 q=0.0001: error 5.02, slope at rows 1,000 and 3,999: 0.37 (true 0.45), 1.21 (true 1.20)
 ```
 
-The filter at `q=1e-5` errs least. Its slope ends at 1.17, against a true
-1.20, where the fixed fit's reads 0.70: the fixed fit averages every row
-so far, so it falls further behind with every row. At `q=1e-6` the
-filter moves too slowly, and at `q=1e-4` it averages too few rows. Most
-of each error is the counts' own noise, whose variance is their mean,
-about 5 here, so the differences between the filters are small beside it.
+`q=1e-5` achieves the lowest error (`4.94`) and tracks the final slope to `1.17` against the planted `1.20`. Because the fixed GLM averages all historical rows equally, its slope stalls at `0.70`. Smaller `q=1e-6` lags behind the ramp, while larger `q=1e-4` adds variance by averaging fewer rows. Because Poisson variance equals the mean (about `5` here), irreducible count noise accounts for most of each MSE.
 
 ## Track a probability
 
-Under `family="binomial"` the filter predicts the probability that the
-target is 1 as `1 / (1 + exp(-(c + b x)))`, the logit link. The steps are the same as
-for a count: the family, a filter and `q`.
+With `family="binomial"`, `kalman` predicts event probability through the logit link `1 / (1 + exp(-(c + b x)))`. Setup matches the count filter: choose the family, pick `"ekf"` or `"ukf"`, and tune `q`.
 
-1. **Give `family="binomial"` and `filter="ukf"` or `"ekf"`.** The target
-   is 0 or 1, or a proportion between them.
-2. **Choose `q` from the errors after a known change,** if the stream has
-   one. A small `q` keeps a coefficient that holds still steady, and a
-   large one moves to a new value sooner.
+If you select `ukf_rule="merwe"` instead of the default `"scalar_index"`, `ukf_beta` must be `0` or greater (default `2.0`). On any row where negative sigma-point weights produce an out-of-range mean, negative variance, or indefinite covariance, `kalman` falls back to the EKF step automatically to keep the posterior valid.
 
-This code draws 6,000 rows of clicks, where the effect of a feature `x`
-on the click's probability turns from 1.0 to −0.5 at row 3,000:
+1. **Set `family="binomial"` with `filter="ukf"` or `"ekf"`.** Targets must be `0`, `1`, or proportions in `[0, 1]`.
+2. **Tune `q` around known regime shifts** when available: smaller `q` smooths quiet stretches, while larger `q` tracks sudden flips sooner.
+
+Simulate 6,000 clicks where `x`'s log-odds slope flips from `1.0` to `−0.5` at row 3,000:
 
 ```python
-# The effect of x turns from 1.0 to -0.5 at row 3,000.
+# Simulate 6,000 clicks where x's slope switches from 1.0 to -0.5 at row 3,000.
 rng = np.random.default_rng(24)
 n = 6_000
 x = rng.standard_normal(n)
@@ -114,7 +82,7 @@ effect = np.where(np.arange(n) < 3_000, 1.0, -0.5)
 clicked = (rng.random(n) < 1 / (1 + np.exp(1.0 - effect * x))).astype(float)
 pl.DataFrame({"x": x, "clicked": clicked}).write_parquet("clicks.parquet")
 
-# 1 and 2. The unscented filter at a slow and a fast drift, and the extended one at the fast.
+# 1 and 2. Compare slow UKF, fast UKF, and fast EKF in one model bank.
 specs = [
     rp.spec.kalman(f"{flt} q={q:g}", targets=["clicked"], features=["x"], family="binomial",
                    filter=flt, q=[q, q], half_life=inf, coef_every=0)
@@ -122,7 +90,7 @@ specs = [
 ]
 out = pl.scan_parquet("clicks.parquet").rheon.fit_predict(specs).collect()
 
-# The log loss on the 500 rows after the change, and the slope 200 rows and 3,000 rows after it.
+# Evaluate post-shift log loss (rows 3,000-3,500) and tracked slopes 200 and 3,000 rows after the flip.
 y = out["clicked"].slice(3_000, 500)
 for spec in specs:
     name = spec["name"]
@@ -138,37 +106,19 @@ ukf q=0.0001: log loss 0.616, slope 0.27 then -0.68
 ekf q=0.0001: log loss 0.616, slope 0.26 then -0.67
 ```
 
-Two hundred rows after the change, the fast filters' slope has moved
-from 1.0 to 0.27 on its way to −0.5, and the slow one's still reads
-0.88. On the last row the slow filter's slope is −0.22, still short of
-the true −0.5, and the fast filters' is −0.68: a fast filter averages
-fewer rows, so its slope wanders further about the true one. The
-unscented and extended filters agree to 0.01 on this stream.
+Two hundred rows after the flip, the faster filters have moved from `1.0` to `0.27`, while the slow filter sits at `0.88`. By row 5,999, the slow filter still lags at `−0.22` (short of `−0.5`), whereas the faster filters sit at `−0.68` with slightly more variance from averaging fewer rows. On this stream, UKF and EKF agree within `0.01`.
 
 ## Check the result
 
-**Compare each spec's error with a fit of fixed coefficients on the same
-rows.** A filter that errs no less than the fixed fit has a `q` too large
-to average the noise, or the coefficients do not move. **Read `coef` with
-`coef_every=0` against what you know of the stream,** such as a promotion
-or a change of price.
+**Benchmark each filter against a static `glm` on identical rows.** If the filter fails to beat the fixed fit, either `q` is overly noisy or the true coefficients are stationary. **Inspect `coef` with `coef_every=0`** against known events such as promotions or price changes.
 
 | what you see | what it means | what to do |
 |---|---|---|
-| an error that names `q` and says it is not set | a nonlinear family has no default drift | give `q`, one value per coefficient, the intercept first |
-| an error that `coef_half_life` cannot be used with the family | a half-life's gain assumes the same information on every row, which a count's or a probability's variance breaks | give `q` instead |
-| an error that names a row and its value | a count is negative, or a binomial target is outside 0 to 1 | set the target null on that row, or choose another `family` |
-| an error that `filter="linear"` applies only to `family="gaussian"` | the default filter is exact only for a linear observation | give `filter="ekf"` or `"ukf"` |
-| a slope that wanders while the effect holds still | `q` is too large | try a `q` ten times smaller, and compare the errors |
-| a slope that reaches a new value thousands of rows late | `q` is too small | try a `q` ten times larger |
+| error naming missing `q` | non-Gaussian families have no default process noise | pass `q` with one value per coefficient, intercept leading |
+| error refusing `coef_half_life` | half-life gains assume constant per-row information, which fails for count and binary variance | pass `q` instead |
+| error naming a row and invalid target value | count is negative, or binomial target lies outside `[0, 1]` | set invalid entries to null, or pick a matching `family` |
+| error saying `filter="linear"` requires `family="gaussian"` | the linear Kalman recursion is exact only for Gaussian identity observations | set `filter="ekf"` or `"ukf"` |
+| slope wanders during stable stretches | `q` is too large | divide `q` by 10 and re-compare out-of-sample error |
+| slope catches up thousands of rows after a shift | `q` is too small | multiply `q` by 10 |
 
-`kalman`'s
-[docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.kalman)
-gives every family, link and filter setting. [Nonlinear observations (EKF
-and UKF)](../MODELS.md#nonlinear-observations-ekf-and-ukf) gives the two
-filters' update equations, and how they were measured against the exact
-posterior.
-[Fit a count target](fit-a-count-target.md) fits a count whose
-coefficients hold still, and [Fit a generalized linear
-model](fit-a-generalized-linear-model.md) a probability or a positive
-amount whose coefficients hold still.
+See [`kalman`'s docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.kalman) for all family, link, and quadrature options, and [Nonlinear observations (EKF and UKF)](../MODELS.md#nonlinear-observations-ekf-and-ukf) for exact update equations and posterior benchmarks. For stationary coefficients, see [Fit a count target](fit-a-count-target.md) and [Fit a generalized linear model](fit-a-generalized-linear-model.md).

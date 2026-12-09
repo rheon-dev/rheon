@@ -1,66 +1,50 @@
 <!-- kind: how-to -->
 # Repair and score a correlation matrix
 
-This how-to is for anyone with a correlation matrix, estimated by a model
-bank or pieced together pair by pair, who wants to make it a valid
-correlation matrix, shrink it, tell its signal from noise, or score a
-predicted correlation matrix.
+Project an invalid pairwise correlation matrix onto the nearest valid one (`rheon.corr.nearest`), and shrink noisy matrices offline (`rheon.corr.shrink`) or online inside `ew_cov`. You can also separate true-factor eigenvalues from Marchenko–Pastur noise (`rheon.corr.mp_edge`) and score predicted matrices against realized ones (`rheon.corr.loss`).
 
-`rheon.corr` repairs, shrinks, summarizes and scores a correlation matrix.
-Each function needs only numpy, and follows the paper it names. `rheon.corr`
-is unstable: its form may change in a minor release ([What is
-stable](../VERSIONS.md#what-is-stable)).
+Every function in `rheon.corr` depends only on NumPy and implements the paper cited in its docstring. `rheon.corr` is marked unstable, so its signatures may change in a minor release ([What is stable](../VERSIONS.md#what-is-stable)). To inspect correlation matrices exported from a model bank's Grams, see [Keep a Gram per block in one pass](fit-weekly-grams-in-one-pass.md) and [Check that a fit is determined](check-a-fit-is-determined.md).
 
 ## Prerequisites
 
-These steps need the library, numpy and a matrix:
+You need rheon with Polars and NumPy, plus a correlation matrix or a streaming covariance spec:
 
-- rheon installed with Polars and numpy, an optional extra, which
-  `pip install "rheon[polars,numpy]"` adds. The example builds its own
-  matrix.
-- A correlation matrix, given as a numpy array, a dict that
-  `bank.gram()` returns, or a [closed
-  group](../GLOSSARY.md#saving-and-serving)'s row ([Close groups and read
-  each one's row](close-groups.md)). `rheon.gram.correlation` turns a
-  [Gram](../GLOSSARY.md#fitting-a-model) into one.
-- To shrink a covariance as it is estimated, a stream of columns for an
-  [`ew_cov`](../MODELS.md#ew_cov--exponentially-weighted-moments) spec.
+- rheon installed with Polars and NumPy (`pip install "rheon[polars,numpy]"`). Each example generates its own data.
+- A correlation matrix from a NumPy array, from `bank.gram()` via `rheon.gram.correlation` on a [Gram](../GLOSSARY.md#fitting-a-model), or from a [closed group](../GLOSSARY.md#saving-and-serving)'s row ([Close groups and read each one's row](close-groups.md)).
+- To apply online shrinkage during streaming estimation, an [`ew_cov`](../MODELS.md#ew_cov--exponentially-weighted-moments) spec over your feature columns.
 
 ## Repair a matrix, then shrink it and tell it from noise
 
-A matrix pieced together pair by pair, each pair on its own rows, need not
-be a correlation matrix at all. Its smallest eigenvalue can be negative,
-which no single set of rows gives.
+Correlations estimated pair by pair on mismatched row subsets can fail to form a positive semidefinite matrix, producing negative eigenvalues impossible on any single sample.
 
-1. **Check the smallest eigenvalue** with numpy's `np.linalg.eigvalsh`.
-2. **Repair the matrix with `rheon.corr.nearest`,** which returns the nearest
-   correlation matrix, how far it moved, and the iterations it took.
-3. **Shrink it with `rheon.corr.shrink`,** toward a constant-correlation
-   target.
-4. **Find the noise edges with `rheon.corr.mp_edge`,** for your matrix's
-   rows and series; the code shows 50 series over 2,000 rows. An eigenvalue outside them is more than pure noise gives.
-5. **Read a correlation's standard error with `rheon.corr.fisher_se`,** for
-   the rows it was estimated on.
+1. **Check the smallest eigenvalue** with `np.linalg.eigvalsh`.
+2. **Project to the nearest correlation matrix with `rheon.corr.nearest`,** which returns the repaired matrix, Frobenius distance moved, and iteration count.
+3. **Shrink toward constant correlation with `rheon.corr.shrink`.**
+4. **Compute Marchenko–Pastur noise edges with `rheon.corr.mp_edge`** for your sample size and series count (50 series over 2,000 rows in the example). Eigenvalues outside those bounds exceed pure-noise expectations.
+5. **Compute Fisher sampling uncertainty with `rheon.corr.fisher_se`** for a correlation estimated on `n` rows.
 
-This code repairs a matrix of three correlations whose smallest
-eigenvalue is negative:
+This example repairs a 3 × 3 pairwise matrix with a negative eigenvalue, applies shrinkage, and evaluates noise edges and standard error:
 
 ```python
 import numpy as np
 
-r = np.array([[1.0, 0.9, 0.7],          # three correlations estimated pair by pair, each on its own rows:
-              [0.9, 1.0, 0.1],          # x0 follows both x1 and x2 closely, yet x1 and x2 barely move together,
-              [0.7, 0.1, 1.0]])         # which no single set of rows can give
-print(f"smallest eigenvalue {np.linalg.eigvalsh(r).min():+.3f}")   # 1. below zero: not a correlation matrix
-# 2. The repair, and how far it moved the matrix.
-fixed, dist, iters = rp.corr.nearest(r)    # Higham (2002): the nearest correlation matrix, by alternating projections
+# Build an impossible pairwise correlation matrix (x0 tracks x1 and x2 closely, yet x1 and x2 barely move together).
+r = np.array([[1.0, 0.9, 0.7],
+              [0.9, 1.0, 0.1],
+              [0.7, 0.1, 1.0]])
+print(f"smallest eigenvalue {np.linalg.eigvalsh(r).min():+.3f}")   # 1. negative: invalid correlation matrix
+
+# 2. Project onto the nearest valid correlation matrix via Higham (2002) alternating projections.
+fixed, dist, iters = rp.corr.nearest(r)
 print(f"repaired: smallest eigenvalue within 1e-8 of 0: {abs(np.linalg.eigvalsh(fixed).min()) < 1e-8}, moved by {dist:.3f}")
 print(np.round(fixed, 3).tolist())
-# 3. Shrinkage.
-shrunk, alpha = rp.corr.shrink(fixed, alpha=0.2)   # Ledoit-Wolf shrinkage toward a constant-correlation target
+
+# 3. Shrink toward a constant-correlation target (alpha = 0.2).
+shrunk, alpha = rp.corr.shrink(fixed, alpha=0.2)
 print(np.round(shrunk, 3).tolist())
-# 4 and 5. The noise edges, and a correlation's standard error.
-lo, hi = rp.corr.mp_edge(n=2000, m=50)     # the Marchenko-Pastur edges: eigenvalues inside them are what pure noise gives
+
+# 4 and 5. Compute Marchenko-Pastur noise edges (50 series, 2,000 rows) and Fisher SE at rho = 0.3.
+lo, hi = rp.corr.mp_edge(n=2000, m=50)
 print(f"noise edges for 50 series over 2,000 rows: {lo:.3f} to {hi:.3f}")
 print(f"standard error of a correlation of 0.3 over 2,000 rows: {rp.corr.fisher_se(n=2000, rho=0.3):.4f}")
 ```
@@ -76,38 +60,26 @@ standard error of a correlation of 0.3 over 2,000 rows: 0.0204
 
 ## Shrink a covariance as the stream runs
 
-An `ew_cov` spec with a short half-life over many columns reads its
-covariance from few effective rows, so its smallest eigenvalues are too
-small and its largest too large. `ew_cov` can shrink the covariance on
-every row, `(1 − s) S + s T`, before it writes any second moment. The
-target `T` is `μ I`, with `μ` the mean variance, and `s` is the intensity.
-`var`, `std`, `cov`, `corr`, `partial_corr`, `mahal` and the components all
-read the shrunk matrix, and `mean` is unchanged.
+When `ew_cov` fits many columns with a short half-life, few effective rows back each covariance entry, inflating the largest eigenvalues and crushing the smallest. Online shrinkage blends the sample covariance `S` with target `T = μ I` (`μ` being mean variance) as `(1 − s) S + s T`. Every second-moment output (`var`, `std`, `cov`, `corr`, `partial_corr`, `mahal`, and components) reads the shrunk matrix, while `mean` stays unchanged.
 
-1. **Give the spec `shrinkage=`.** `"ledoit_wolf"` and `"oas"` estimate
-   `s` on each row from the moments, by the formulas of scikit-learn's
-   `LedoitWolf` and `OAS`. A number from 0 to 1 fixes `s`, and `shrinkage_target=`, a
-   `k × k` matrix in the features' units, replaces `μ I` for a fixed `s`.
-2. **Add `"shrinkage"` to `stats`** to write `s` on each row.
-3. **Score each setting's matrix with `rheon.corr.loss`,** against the
-   matrix the rows realized, or a known one.
+1. **Set `shrinkage=` on `ew_cov`.** `"ledoit_wolf"` and `"oas"` estimate intensity `s` dynamically on every row (matching scikit-learn's `LedoitWolf` and `OAS` formulas). Passing a float in `[0, 1]` fixes `s`, and `shrinkage_target=` replaces `μ I` with a custom `k × k` target matrix in feature units.
+2. **Include `"shrinkage"` in `stats`** to emit each row's intensity `s`.
+3. **Evaluate predicted matrices with `rheon.corr.loss`** against a known or realized correlation matrix.
 
-This code makes 20 columns that each pair correlate at 0.3, fits them at a
-half-life of 30 rows with no shrinkage and three kinds, and scores each
-setting's correlation matrix on every hundredth row against the true one:
+This example simulates 20 equicorrelated columns (`ρ = 0.3`), fits `ew_cov` at a 30-row half-life with four shrinkage settings, and scores every hundredth row against the true matrix:
 
 ```python
 import polars as pl
 from rheon import polars as rp
 
-# 20 columns, each pair correlated at 0.3.
+# Generate 4,000 rows of 20 columns with uniform true pairwise correlation 0.3.
 rng = np.random.default_rng(5)
 n, k = 4_000, 20
 true = np.full((k, k), 0.3) + 0.7 * np.eye(k)
 cols = [f"x{i}" for i in range(k)]
 pl.DataFrame(rng.standard_normal((n, k)) @ np.linalg.cholesky(true).T, schema=cols).write_parquet("wide.parquet")
 
-# 1 and 2. A short half-life, with no shrinkage and with three kinds.
+# 1 and 2. Fit short-half-life ew_cov with no shrinkage, Ledoit-Wolf, OAS, and fixed s = 0.2.
 settings = {"none": None, "ledoit_wolf": "ledoit_wolf", "oas": "oas", "fixed_0_2": 0.2}
 specs = [
     rp.spec.ew_cov(name, features=cols, half_life=30.0, stats=["corr"])
@@ -117,7 +89,7 @@ specs = [
 ]
 rows = pl.scan_parquet("wide.parquet").rheon.fit_predict(specs).collect().gather_every(100, offset=1_000).to_dicts()
 
-# 3. Each setting's mean intensity, and its matrix's mean loss against the true one.
+# 3. Reconstruct each sampled correlation matrix and compute mean shrinkage and QLIKE loss.
 def corr_matrix(fields):
     r = np.eye(k)
     for i in range(k):
@@ -125,7 +97,7 @@ def corr_matrix(fields):
             r[i, j] = r[j, i] = fields[f"corr_x{i}_x{j}"]
     return r
 
-# Each setting's mean intensity and mean loss.
+# Print mean shrinkage intensity and mean QLIKE loss against the true matrix.
 for name in settings:
     s = np.mean([row[name].get("shrinkage", 0.0) for row in rows])
     loss = np.mean([rp.corr.loss(corr_matrix(row[name]), true) for row in rows])
@@ -139,33 +111,24 @@ ledoit_wolf: mean s 0.15, mean qlike 1.5858
   fixed_0_2: mean s 0.20, mean qlike 1.2892
 ```
 
-A half-life of 30 rows gives a covariance of about 87 effective rows for
-190 correlations, and unshrunk it loses 2.96 a row. Ledoit-Wolf and OAS
-each shrink by about 0.15 and halve that loss. A fixed intensity of 0.2
-does better still on this stream, but it is a choice made knowing the
-answer. The estimated intensities need no tuning, and move with the
-effective rows.
+At a 30-row half-life (~87 effective rows across 190 pairs), unshrunk correlations suffer a QLIKE loss of 2.96 per row. Both `"ledoit_wolf"` and `"oas"` automatically pick `s ≈ 0.15` and nearly halve that loss without hand-tuning, adapting automatically as the effective row count shifts. Fixed `s = 0.2` scores lower here only because the true structure is known in advance.
 
 ## Score a predicted correlation matrix
 
-Use this to compare predictions of a correlation matrix, such as two specs'
-`ew_cov` matrices, with the matrix the next period realized.
+Compare competing correlation predictions (such as two `ew_cov` specs) against the realized next-period correlation matrix using proper matrix losses.
 
-1. **Score each predicted matrix against the realized matrix with
-   `rheon.corr.loss`.** Its default, `kind="qlike"`, is 0 for a prediction
-   equal to the realized matrix and above 0 elsewhere, so the lower loss
-   is the better prediction.
+1. **Call `rheon.corr.loss(predicted, realized)`.** Its default `kind="qlike"` is 0 when predicted and realized matrices match and strictly positive otherwise — lower values indicate better predictions.
 
-This code scores a prediction near the realized matrix and one of no
-correlation:
+This snippet compares a near-true prediction (`0.4`) against an identity prediction (`0.0`) on a `0.5` realized correlation:
 
 ```python
 import numpy as np
 
-real = np.array([[1.0, 0.5], [0.5, 1.0]])    # the matrix the period realized
-good = np.array([[1.0, 0.4], [0.4, 1.0]])    # a prediction near it
-flat = np.eye(2)                              # a prediction of no correlation
-print(round(rp.corr.loss(good, real), 4), round(rp.corr.loss(flat, real), 4))   # the lower, the better
+# Score a close correlation prediction vs. an uncorrelated identity matrix against realized rho = 0.5.
+real = np.array([[1.0, 0.5], [0.5, 1.0]])    # realized correlation matrix
+good = np.array([[1.0, 0.4], [0.4, 1.0]])    # close prediction
+flat = np.eye(2)                              # uncorrelated prediction
+print(round(rp.corr.loss(good, real), 4), round(rp.corr.loss(flat, real), 4))   # lower loss is better
 ```
 
 ```text
@@ -174,33 +137,27 @@ print(round(rp.corr.loss(good, real), 4), round(rp.corr.loss(flat, real), 4))   
 
 ## Check that it worked
 
-**The repaired matrix's smallest eigenvalue is 0 to the iteration's
-tolerance,** as the example prints. The repair lands on the edge of the
-valid matrices, so it is not above 0. It moves each correlation a little,
-0.120 in all as a Frobenius distance.
+**Verify that the repaired matrix's smallest eigenvalue reaches 0 within tolerance** (moving 0.120 in Frobenius norm here). Because projection lands on the boundary of positive semidefinite matrices, the minimum eigenvalue sits at 0 rather than strictly above it.
 
-**`rheon.corr.loss(real, real)` is 0,** since a prediction equal to the
-realized matrix scores 0. A loss above 0 on your own prediction is
-expected, and of two predictions, the one with the lower loss is better.
+**Verify that `rheon.corr.loss(real, real)` equals 0.** Any imperfect prediction scores above 0, and smaller losses identify more accurate correlation matrices.
 
 ## Choose another function
 
-The rest, by kind, each with its arguments in the [API
-reference](https://rheon-dev.github.io/rheon/corr.html):
+Additional helpers in `rheon.corr`, grouped by task (full signatures live in the [API reference](https://rheon-dev.github.io/rheon/corr.html)):
 
 | kind | function | what it gives |
 |---|---|---|
-| shrinkage | `shrink` | Ledoit-Wolf shrinkage toward a constant-correlation (or identity) target, and its weight |
-| transform | `to_z`, `from_z` | Fisher's transform and its inverse, clipped so a degenerate ±1 is finite |
-| spectrum | `spectral`, `from_spectral` | the top eigenpairs, and the completion back to a correlation matrix |
-| spectrum | `absorption` | the absorption ratio: how much of the variance the top `k` eigenpairs carry |
-| spectrum | `mp_edge`, `mp_density` | the Marchenko–Pastur edges and density: what pure noise gives |
-| spectrum | `absorption_shift` | the standardized absorption shift, `(fast − slow) / scale` |
-| one number | `equicorr` | [`deco`](../MODELS.md#deco--one-correlation-for-the-whole-matrix)'s one number for the whole matrix, offline |
-| one number | `equicorr_row` | the equicorrelation estimate of one standardized row, the `u` `deco` computes per row |
-| one number | `equicorr_loglik` | the Gaussian log-density of a standardized row under an equicorrelation matrix |
-| sampling error | `fisher_se` | the standard error of a correlation; `phi_a=` and `phi_b=` add the AR(1) inflation, with its caveats |
-| sampling error | `signal_share` | how much of a correlation's movement between blocks is not sampling noise, at Kish's sample size |
-| blocks | `block_means`, `from_blocks` | the mean correlation within and between labeled blocks, and the block matrix back from those means |
-| scale | `epps_invert` | the correlation at a coarser scale, from `ew_cov`'s lagged co-moments |
-| scoring | `loss` | how wrong a predicted correlation matrix was: `qlike`, `z_mse` or Engle–Colacito `minvar` |
+| shrinkage | `shrink` | Ledoit–Wolf shrinkage toward a constant-correlation (or identity) target, plus its weight |
+| transform | `to_z`, `from_z` | Fisher z-transform and inverse, clipped so degenerate `±1` values remain finite |
+| spectrum | `spectral`, `from_spectral` | top eigenpairs and the correlation matrix rebuilt from them |
+| spectrum | `absorption` | absorption ratio: fraction of total variance carried by the top `k` eigenpairs |
+| spectrum | `mp_edge`, `mp_density` | Marchenko–Pastur noise bounds and eigenvalue density |
+| spectrum | `absorption_shift` | standardized absorption shift, `(fast − slow) / scale` |
+| one number | `equicorr` | offline equicorrelation matching [`deco`](../MODELS.md#deco--one-correlation-for-the-whole-matrix) |
+| one number | `equicorr_row` | single-row equicorrelation estimate on standardized data (the `u` computed by `deco`) |
+| one number | `equicorr_loglik` | Gaussian log-density of a standardized row under an equicorrelation matrix |
+| sampling error | `fisher_se` | standard error of a correlation (`phi_a=` and `phi_b=` add AR(1) inflation with caveats) |
+| sampling error | `signal_share` | share of between-block correlation movement beyond sampling noise at Kish sample size |
+| blocks | `block_means`, `from_blocks` | mean correlations within and between labeled blocks, and matrix reconstruction from block means |
+| scale | `epps_invert` | coarser-scale correlation estimated from `ew_cov`'s lagged co-moments |
+| scoring | `loss` | matrix loss (`qlike`, `z_mse`, or Engle–Colacito `minvar`) for predicted correlation matrices |

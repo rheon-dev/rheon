@@ -1,69 +1,41 @@
 <!-- kind: how-to -->
 # Fit a distribution to a target
 
-This how-to is for anyone who needs more of a series than its mean: a band
-to hold a reading to, a value at risk and the expected shortfall past it,
-or a score of how surprising each row was. It fits `dist_fit` to a column
-and chooses the family by the tails the column has. It reads each row's
-quantiles and shortfalls from the rows before it, and checks the fit by
-how often the rows fall past their own quantile.
+Model the full conditional distribution of a streaming column—not just its mean—to compute value-at-risk quantiles, expected shortfall, probability integral transforms (`pit_<t>`), and log-likelihood scores (`log_score_<t>`). Use `dist_fit` to fit parametric families online by exponentially weighted maximum likelihood, evaluating every metric strictly out-of-sample before learning each row.
 
 ## Prerequisites
 
-These steps need the library and a column to fit:
+Before you start, make sure you have:
 
-- rheon installed with Polars, and numpy for the recipe, which builds its
-  own data and saves it to a parquet file.
-- A numeric column, one row a period in [clock](../GLOSSARY.md#time)
-  order. For one fit per series, give the spec a `group` column, as [Fit
-  one model per group](fit-one-model-per-group.md) shows.
-- The parameters of
-  [`rp.spec.dist_fit`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.dist_fit),
-  which its docstring defines. Its entry in
-  [MODELS.md](../MODELS.md#dist_fit--what-values-will-the-target-take)
-  gives each family's density and how its fit starts.
+- rheon installed with Polars, plus NumPy for the recipe (which builds and writes its own Parquet input).
+- A numeric target column ordered by its [clock](../GLOSSARY.md#time). To fit one distribution per series, pass a `group` column ([Fit one model per group](fit-one-model-per-group.md)).
+- Familiarity with [`rp.spec.dist_fit`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.dist_fit) parameters and each family's density and startup logic in [MODELS.md](../MODELS.md#dist_fit--what-values-will-the-target-take).
 
 ## Fit a distribution and read its tail
 
-`dist_fit` fits each target on its own, by weighted maximum likelihood,
-the older rows weighing less by the decay. Every value a row reports is
-read from the fit before the row is learned, so each is a forecast of
-that row.
+`dist_fit` fits each target independently by exponentially weighted maximum likelihood so recent observations carry more weight under decay. Every output field on a row is evaluated from the prior fit before learning that row.
 
-1. **Name the column in `targets`.**
-2. **Choose the family by the tails.** Keep the default `"normal"` where
-   the tails are a normal's. Give `"t"`, Student's t, where they are
-   heavier, as a return's are: its learned degrees of freedom, `df_<t>`,
-   say how heavy, the lower the heavier. Give `"skewt"`, `"johnsonsu"` or
-   `"nig"` where one tail is longer than the other, and `"ged"` where the
-   tails may be lighter than a normal's.
-3. **List the levels in `quantiles` and `es_levels`.** `quantiles=[0.01]`
-   writes `q0.01_<t>`, the 1% quantile, and `es_levels=[0.01]` writes
-   `es0.01_<t>`, the mean of the values below it, the expected shortfall.
-4. **Give `floc=0.0` for a series whose mean is taken to be 0,** such as a
-   daily return. The fit then reads the size of the values alone.
-5. **Give `half_life`** in rows, or in the clock's units, so the fit
-   follows a series whose spread changes.
-6. **Run the query, and read the fields for each target.** Under every
-   family but the normal, a row is withheld as `not_converged` until the
-   fit's start, about 30 to 50 rows of equal weight. Its shape is withheld
-   as `shape_unidentified` while the tails cannot be told from a normal's.
+1. **List target columns in `targets`.**
+2. **Choose `family` to match the tail shape.** Keep `"normal"` for Gaussian tails. Use `"t"` (Student's t) for symmetric heavy tails—its learned degrees of freedom `df_<t>` shrink as tails thicken. Use `"skewt"`, `"johnsonsu"`, or `"nig"` for skewed heavy tails, and `"ged"` when tails may be lighter than normal.
+3. **Request tail levels with `quantiles` and `es_levels`.** Passing `quantiles=[0.01]` writes the 1% quantile `q0.01_<t>`, and `es_levels=[0.01]` writes the lower-tail expected shortfall `es0.01_<t>` (mean of values below that quantile).
+4. **Fix location with `floc=0.0` when the true mean is known to be `0`** (such as daily asset returns), focusing estimation on scale and tail shape.
+5. **Set `half_life` in rows or clock units** so the fitted distribution adapts when volatility or tail shape shifts.
+6. **Run the query and inspect per-target fields.** Non-normal families buffer startup rows (roughly `30` to `50` equal-weight rows, bounded by `max_state_bytes`) and withhold outputs as `not_converged` until the start converges. While the data cannot separate the tails from Gaussian, shape fields stay withheld as `shape_unidentified` and `loc_<t>`/`scale_<t>` report the exact normal fit.
 
-This code draws 20,000 returns from Student's t with 4 degrees of freedom,
-whose scale doubles halfway, and fits a normal and a t to them:
+This recipe simulates `20,000` returns from Student's t with `4` degrees of freedom whose scale doubles at row `10,000`, comparing `family="normal"` against `family="t"` at a `1,000`-row half-life:
 
 ```python
 import numpy as np
 import polars as pl
 from rheon import polars as rp
 
-# 20,000 returns of Student's t at 4 degrees of freedom, scaled by 0.01, then by 0.02 from row 10,000.
+# Simulate 20,000 Student-t(4) returns whose scale doubles from 0.01 to 0.02 at row 10,000.
 rng = np.random.default_rng(11)
 n = 20_000
 scale = np.where(np.arange(n) < 10_000, 0.01, 0.02)
 pl.DataFrame({"ret": scale * rng.standard_t(4, n)}).write_parquet("returns.parquet")
 
-# 1 to 5. A normal and a t, each with its 1% quantile and the mean below it, at a half-life of 1,000 rows.
+# Fit normal and Student-t distributions with 1% quantile, expected shortfall, and fixed zero mean.
 levels = dict(quantiles=[0.01], es_levels=[0.01], floc=0.0, half_life=1_000.0)
 specs = [
     rp.spec.dist_fit("normal", targets=["ret"], **levels),
@@ -71,7 +43,7 @@ specs = [
 ]
 out = pl.scan_parquet("returns.parquet").rheon.fit_predict(specs).collect().with_row_index("row")
 
-# 6. Why the t withheld its first rows, and each fit's reading at the last row.
+# Compare withholding counts before and after the scale jump, plus final tail estimates.
 reason = out["t"].struct.field("withheld_reason_ret")
 print(out.with_columns(reason=reason, after_change=pl.col("row") >= 10_000)
       .group_by("after_change", "reason").len().sort("after_change", "len"))
@@ -99,29 +71,33 @@ normal: 1% quantile -0.0680, mean below it -0.0779
 t: df 3.61, 1% quantile -0.0776, mean below it -0.1115
 ```
 
-At the last row the true 1% quantile is 0.02 times the t's −3.75, so
-−0.0749, and the mean below it −0.1044. The t reads both within 7% and
-finds a tail near the 4 degrees of freedom drawn. The normal's tail is
-too light, so its quantile is too near 0 and its shortfall a quarter
-short.
+At the end of the stream, true Student-t(4) risk figures at scale `0.02` are `−0.0749` (`0.02 × −3.75`) for the 1% quantile and `−0.1044` for expected shortfall. `family="t"` lands within `7%` of both (`df=3.61`), whereas `family="normal"` understates expected shortfall by a quarter because Gaussian tails decay too quickly.
 
-The t's start took 39 rows. When the scale doubled at row 10,000, the
-fit moved far from where its rows had held it. It withheld its readings
-as `not_converged` for 3,526 rows, about three and a half half-lives,
-until the rows since the change held it again. The normal
-reported on every row.
+## Understand post-change recovery and choose between `dist_fit` and sketches
+
+**Expect `not_converged` recovery after a regime change to span several half-lives rather than one.** Startup took only `39` rows in the recipe above, yet after the scale doubled at row `10,000`, `family="t"` withheld `3,526` rows—roughly `3.5` half-lives.
+
+- **Unchanged distribution after an outlier move:** Once new rows pass `50%` of decayed weight after a trust-region reset, recovery finishes in about one half-life.
+- **Genuine regime shift (such as a scale jump):** Newer rows follow the new distribution while older decayed rows still follow the old one. At the combined likelihood maximum, scores from the new rows pull against the old rows. The convergence guard stays active until older rows decay out of that pull—around `1.6` half-lives for a `1.5×` scale shift, `3.5` for a `2×` shift, and `4.8` for a `4×` shift.
+- **Bridging transition stretches:** Run `family="normal"` alongside your heavy-tailed spec inside one bank for uninterrupted baseline quantiles while the heavy-tailed family recovers. Alternatively, shorten `half_life`, keeping it well above `20` rows where sampling noise alone triggers `not_converged`.
+
+Choose between parametric `dist_fit` and nonparametric quantile sketches based on what you need from the tail:
+
+| model | assumptions | forgets old rows | best used for |
+|---|---|---|---|
+| `dist_fit` | parametric family (`normal`, `t`, `skewt`, `ged`, `johnsonsu`, `nig`) | exponentially by `half_life` | deep tail extrapolation, expected shortfall, `pit_<t>`, and `log_score_<t>` under decay |
+| `tdigest` | distribution-free rank sketch | never (entire stream) | signed values (returns, spreads, residuals) when rank accuracy across the whole history matters |
+| `ddsketch` | distribution-free relative-error sketch | `window_rows`, `window_size`, `half_life`, or never | positive skewed values (latencies, sizes, losses) needing fast adaptation to sudden shifts |
+
+See [Track a column's quantiles](track-a-columns-quantiles.md) for `tdigest` and `ddsketch` recipes.
 
 ## Check the result
 
-**Count the rows that fall below their own 1% quantile.** Each row's
-quantile was forecast before the row, so where the fit's tail is right
-about 1% of rows fall below it. `pit_<t>` is the fit's distribution
-function at the row's own value, so a row below its quantile has a `pit`
-under 0.01. The mean `log_score_<t>` says which family fits the rows
-better, the higher the better:
+**Verify tail calibration using `pit_<t>` and compare families with mean `log_score_<t>`.** Because each row's quantile is computed before learning that row, roughly `1%` of rows should have `pit_<t> < 0.01` under a calibrated family. Higher mean `log_score_<t>` indicates a closer fit to the full density:
 
 ```python
-late = out.filter(pl.col("t").struct.field("pit_ret").is_not_null())   # the rows both fits report
+# Compare empirical 1% tail breach rate (pit < 0.01) and mean log score across shared ready rows.
+late = out.filter(pl.col("t").struct.field("pit_ret").is_not_null())   # rows where both families report
 for name in ("normal", "t"):
     fit = late[name].struct.unnest()
     print(f"{name}: share below its 1% quantile {(fit['pit_ret'] < 0.01).mean():.4f}, "
@@ -133,21 +109,15 @@ normal: share below its 1% quantile 0.0186, mean log score 2.561
 t: share below its 1% quantile 0.0121, mean log score 2.645
 ```
 
-On the rows both fits reported, the t's quantile was passed on 1.2% of
-rows and the normal's on 1.9%, almost twice its level. The t's higher
-mean log score says the same of the whole distribution.
+`family="t"` achieves a `1.2%` breach rate (`0.0121`, versus `1.9%` / `0.0186` for `normal`) and beats `normal` in mean log score (`2.645` versus `2.561`).
 
 | what you see | what it means | what to do |
 |---|---|---|
-| more rows below the 1% quantile than 1% | the family's tail is too light for the series | give `family="t"`, or a skewed family where one tail is the longer |
-| `withheld_reason_<t>` `shape_unidentified` on most rows | the rows' tails cannot be told from a normal's | read `family="normal"`, which then fits as well |
-| `not_converged` on a run of rows after a change in the series | the fit is moving to the new spread, and reports again once the rows since the change hold it | read the normal's fit beside it over the run, or shorten `half_life` |
-| `not_converged` scattered over every stretch | a `half_life` so short that sampling noise moves the fit | lengthen `half_life`; at about 20 rows the t withheld about a tenth of its rows, at 200 almost none |
-| `es<level>_<t>` null with `withheld_reason_<t>` `infinite` | under the t at `df_<t>` 1 the tail has no mean | read the quantile, or fit a lighter-tailed family |
-| `degenerate_variance` | every value learned was the same, or equal to `floc` | check the column, or leave `floc` out |
+| breach rate below `q0.01_<t>` substantially exceeds `1%` | the chosen family has tails too light for the stream | switch to `family="t"`, or `"skewt"` / `"johnsonsu"` / `"nig"` when tails are asymmetric |
+| `withheld_reason_<t>` reports `shape_unidentified` on most rows | the data cannot be distinguished from Gaussian | read `family="normal"` (or the normal `loc_<t>`/`scale_<t>` already emitted alongside the reason) |
+| `not_converged` persists for several half-lives after a regime shift | older pre-shift rows still pull against post-shift scores until decay clears them | run `family="normal"` alongside the spec for continuity, or shorten `half_life` |
+| `not_converged` flickers intermittently across calm stretches | `half_life` is too short, so sampling noise keeps tripping the convergence guard | increase `half_life` (at `20` rows `t` withholds roughly a tenth of rows; at `200`, almost none) |
+| `es<level>_<t>` is null with `withheld_reason_<t>` `infinite` | under `t` at `df_<t> = 1`, the tail expectation diverges | read the quantile instead, or choose a lighter-tailed family |
+| `degenerate_variance` | every learned value was identical (or equal to `floc`), giving zero scale | inspect the input column for constant stretches, or omit `floc` |
 
-Every parameter is in `dist_fit`'s
-[docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.dist_fit),
-and each field in [OUTPUTS.md](../OUTPUTS.md#dist_fit). For the
-quantiles of a column with no family assumed, see [Track a column's
-quantiles](track-a-columns-quantiles.md).
+See `dist_fit`'s [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.dist_fit) for all parameters (including `max_state_bytes` for the startup buffer) and [OUTPUTS.md](../OUTPUTS.md#dist_fit) for output fields. For distribution-free quantiles, see [Track a column's quantiles](track-a-columns-quantiles.md).

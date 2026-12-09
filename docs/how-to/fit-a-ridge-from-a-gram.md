@@ -1,49 +1,30 @@
 <!-- kind: how-to -->
 # Fit a ridge from a Gram
 
-This how-to is for anyone with a [Gram](../GLOSSARY.md#fitting-a-model)
-per block of rows, such as one per week from one pass, who wants a ridge
-regression and its t statistics without reading the rows again. You fit
-a grid of ridges in one call, choose one by its error on blocks held out,
-and read each coefficient's standard error and t.
+Fit a whole grid of ridge penalties on a [Gram](../GLOSSARY.md#fitting-a-model) in one call with `rheon.gram.solve` and pick the best penalty on held-out Grams without re-reading rows. Then read classical standard errors and t statistics with `rheon.gram.coef_stats`.
+
+Use this guide once you have per-block Grams ([Keep a Gram per block in one pass](fit-weekly-grams-in-one-pass.md)) and want regularized least squares on pooled blocks. Check collinearity in [Check that a fit is determined](check-a-fit-is-determined.md), check weekly slope stability in [Fit per-block coefficients](fit-per-block-coefficients.md), or use [Fit a Huber regression on a Gram](fit-huber-on-a-gram.md) for outlier resistance.
 
 ## Prerequisites
 
-These steps need the library and a Gram per block:
+You need rheon with Polars and NumPy, plus per-block Grams:
 
-- rheon installed with Polars and numpy, an optional extra, which
-  `pip install "rheon[polars,numpy]"` adds. The recipe generates its own
-  data: 40 weeks of 200 features, of which six matter.
-- A Gram per block from one pass, as [Keep a Gram per block in one
-  pass](fit-weekly-grams-in-one-pass.md) makes them.
-- [A ridge and its t](../GRAM.md#a-ridge-and-its-t) explains the system
-  the ridge solves, how its standard errors are read from the Gram, and
-  what its t assumes.
+- rheon installed with Polars and NumPy (`pip install "rheon[polars,numpy]"`). The recipe builds its own 40-week, 200-feature dataset (six active features).
+- Per-block Grams from a single pass ([Keep a Gram per block in one pass](fit-weekly-grams-in-one-pass.md)).
+- [A ridge and its t](../GRAM.md#a-ridge-and-its-t) explains the centered ridge system, slope constraints and box bounds (`constraints`, `coef_min`, `coef_max`, `coef_sum`), and what `coef_stats` assumes.
 
 ## Choose a ridge on blocks held out, and read its t
 
-Use this when the blocks you fit on hold few rows for their columns, so
-least squares on them is noisy. Two weeks of rows for 201 columns is such
-a case.
+Tune a ridge penalty whenever the fitting blocks have relatively few rows per column — such as two weeks (1,008 rows) across 201 columns — where unpenalized least squares overfits noise.
 
-1. **Keep a Gram per week in one pass,** with an `ewridge` spec whose
-   `group` is the week and whose `half_life` is `float("inf")`.
-   `bank.gram(name)` returns one dict per week, oldest first.
-2. **Pool the weeks to fit on, and the weeks held out, with
-   `rheon.gram.merge`.** Each call returns the Gram of all their rows.
-3. **Fit a grid of ridges in one call, with
-   `rheon.gram.solve(train, ridge=[...], standardize=True)`.** It returns a
-   row of coefficients per ridge, the intercept first. With
-   `standardize=True` one ridge means the same whatever the columns'
-   units.
-4. **Score each row of the grid on the held-out Gram.** The score is a
-   function of the held-out Gram's arrays, as `mean_squared_error` in the
-   recipe.
-5. **Keep the ridge with the lowest held-out error.**
-6. **Read the standard errors and t with `rheon.gram.coef_stats(train,
-   coef)`,** for the least-squares fit and for the ridge you kept.
+1. **Accumulate one unweighted Gram per week** using `ewridge(..., group="week", half_life=float("inf"))` and read `bank.gram(name)` (oldest first).
+2. **Pool the fitting weeks and held-out weeks separately** with `rheon.gram.merge`.
+3. **Fit a penalty grid in one call via `rheon.gram.solve(train, ridge=[...], standardize=True)`.** It returns one coefficient vector per penalty (intercept first), and `standardize=True` puts every penalty in scale-free correlation units.
+4. **Evaluate every grid row on the held-out Gram** using `mean_squared_error`, reading only Gram arrays.
+5. **Select the penalty with the lowest held-out MSE.**
+6. **Inspect standard errors and t statistics with `rheon.gram.coef_stats(train, coef)`** for both ordinary least squares (`ridge=0.0`) and the chosen ridge.
 
-This code makes the stream and runs step 1:
+Step 1 builds the 40-week Parquet stream and extracts weekly Grams:
 
 ```python
 from datetime import datetime, timedelta
@@ -53,9 +34,8 @@ import polars as pl
 
 from rheon import polars as rp
 
-# 40 weeks, a row every 20 minutes. 200 features in 40 families of five that share a factor, so
-# two features of one family correlate at 0.5. y depends on six of them, and x25's coefficient is
-# drawn again each week, 0.15 on average.
+# Generate 40 weeks (1 row every 20m) of 200 correlated features in 40 families of 5 (r = 0.5).
+# Six features drive y; x25's true slope varies randomly each week around 0.15.
 rng = np.random.default_rng(7)
 n_weeks, per_week, k = 40, 504, 200
 n = n_weeks * per_week
@@ -64,29 +44,27 @@ b25 = 0.15 + 0.3 * rng.standard_normal(n_weeks)
 y = x[:, [0, 5, 10, 15, 20]] @ [0.5, 0.4, 0.3, 0.2, 0.1] + b25.repeat(per_week) * x[:, 25]
 y += rng.standard_normal(n)
 features = [f"x{j}" for j in range(k)]
-# Stamp each row, from a Monday, and save the table for `pl.scan_parquet` to read.
-start = datetime(2025, 1, 6)  # a Monday
+
+# Stamp rows from Monday onward and write Parquet.
+start = datetime(2025, 1, 6)  # Monday start
 ts = pl.datetime_range(start, start + timedelta(minutes=20 * (n - 1)), "20m", eager=True)
 pl.DataFrame({"ts": ts, **dict(zip(features, x.T)), "y": y}).write_parquet("weeks.parquet")
 
-# 1. One pass over the file leaves a Gram per week. The week is a column made in the query.
+# 1. Stream once to accumulate one blocked Gram per week.
 lf = pl.scan_parquet("weeks.parquet").with_columns(week=pl.col("ts").dt.truncate("1w"))
 spec = rp.spec.ewridge(
     "blocks", targets=["y"], features=features, group="week",
     half_life=float("inf"), solve_every=float("inf"), target_gaps="pairwise", gram_block_rows=256,
 )
 bank = rp.ModelBank([spec])
-bank.fit(lf)  # learns from every row, and keeps only the state
-blocks = bank.gram("blocks")  # one dict per week, oldest first
+bank.fit(lf)  # learn every row without building an output frame
+blocks = bank.gram("blocks")  # one Gram dict per week, oldest first
 ```
 
-The next code fits a grid of ridges on weeks 1 and 2, and scores each on
-the other 38 weeks. Then it reads the t of the least-squares fit and of
-the best ridge, and checks the standard errors against the two weeks'
-rows:
+Steps 2 through 6 fit six ridge values on weeks 1–2 and score each on weeks 3–40. The code then compares OLS and ridge t statistics and verifies ridge-0 standard errors against the raw two-week rows:
 
 ```python
-# The score of step 4: a fit's mean squared error on any set of weeks, without reading their rows.
+# Step 4 helper: exact MSE from Gram moments alone without reading raw rows.
 def mean_squared_error(g, coef):
     """A fit's mean squared error over the rows behind g, from g's arrays alone."""
     b0, b = coef[0], coef[1:]
@@ -95,28 +73,28 @@ def mean_squared_error(g, coef):
     return spread + gap**2
 
 
-# 2 to 5. Pick the ridge by its error on the weeks held out.
-train, held_out = rp.gram.merge(blocks[:2]), rp.gram.merge(blocks[2:])  # fit on two weeks, judge on 38
+# 2 to 5. Fit on weeks 1-2 across a penalty grid and select the lowest MSE on weeks 3-40.
+train, held_out = rp.gram.merge(blocks[:2]), rp.gram.merge(blocks[2:])  # 2 weeks to fit, 38 held out
 ridges = [0.0, 0.01, 0.03, 0.1, 0.3, 1.0]
-grid = rp.gram.solve(train, ridge=ridges, standardize=True)  # a row per ridge, one eigendecomposition
+grid = rp.gram.solve(train, ridge=ridges, standardize=True)  # shared eigendecomposition across penalties
 errors = [mean_squared_error(held_out, coef) for coef in grid]
 print("held-out error by ridge: " + ", ".join(f"{r} {e:.4f}" for r, e in zip(ridges, errors)))
 best = int(np.argmin(errors))
 
-# 6. coef_stats on the least-squares fit and on the chosen ridge's, for the planted columns.
+# 6. Compare least-squares vs. optimal-ridge coefficients and t statistics on planted features.
 plain, ridged = rp.gram.coef_stats(train, grid[0]), rp.gram.coef_stats(train, grid[best])
 print(f"{'column':>6} {'coef':>6} {'t':>5} {'ridge ' + str(ridges[best]):>12} {'t':>5}")
 for name in ["x0", "x5", "x10", "x15", "x20", "x25"]:
     i = train["columns"].index(name)
     print(f"{name:>6} {grid[0][i]:>6.3f} {plain['t'][i]:>5.1f} {grid[best][i]:>12.3f} {ridged['t'][i]:>5.1f}")
 
-# At ridge 0, coef_stats' standard errors are least squares' own, from the two weeks' rows.
+# Cross-check ridge-0 standard errors (including intercept) against NumPy OLS on the raw rows.
 rows = pl.read_parquet("weeks.parquet").head(2 * per_week)
 design = np.column_stack([np.ones(rows.height), rows.select(features).to_numpy()])
 resid = rows["y"].to_numpy() - design @ grid[0]
 dof = rows.height - design.shape[1]
 se = np.sqrt(np.diag(np.linalg.inv(design.T @ design)) * (resid @ resid) / dof)
-gap = np.abs(plain["se"] / se - 1).max()  # the largest relative gap, the intercept's included
+gap = np.abs(plain["se"] / se - 1).max()  # max relative error across intercept and all slopes
 print(f"coef_stats' standard errors equal the rows' within 1e-9 relative, the intercept's included: {gap < 1e-9}")
 ```
 
@@ -132,28 +110,18 @@ column   coef     t    ridge 0.3     t
 coef_stats' standard errors equal the rows' within 1e-9 relative, the intercept's included: True
 ```
 
-A ridge of 0.3, in correlation units, lowers the held-out error from
-1.3521 to 1.2706. It shrinks every coefficient toward 0, that of `x0`
-from 0.487 to 0.320, and each t falls with its coefficient, from 10.0 to
-6.4 for `x0`. The standard errors barely move: they are least squares',
-read at the ridge's slightly larger residual variance.
+A standardized ridge of 0.3 cuts held-out MSE from 1.3521 to 1.2706. Every slope shrinks toward zero (`x0` drops from 0.487 to 0.320), pulling its t down proportionally (10.0 to 6.4). The standard errors barely change because `coef_stats` computes classical least-squares covariance at the ridge's residual variance.
 
 ## Check the result
 
-**At ridge 0, `rheon.gram.coef_stats` gives the standard errors numpy
-computes from the rows,** within 1e-9 relative in the recipe, the
-intercept's included, when every row
-weighs 1 and `half_life` is `float("inf")`. What else you may see, and
-what to do:
+**At `ridge=0.0` with unit weights and `half_life=float("inf")`, `rheon.gram.coef_stats` matches direct NumPy OLS standard errors** (within `1e-9` relative here, including the intercept).
 
-| what you see | what it means | what to do |
+| symptom | cause | fix |
 |---|---|---|
-| a coefficient's t is as large as a steady column's, though its coefficient changes from week to week | the t assumes one coefficient for all the pooled rows | fit each week alone, and read the spread of the weekly coefficients ([Fit per-block coefficients](fit-per-block-coefficients.md)) |
-| a ridge's t is smaller than least squares' | the ridge shrinks each coefficient, and its standard errors leave out the shrinkage and its bias | read a ridge's t to compare its coefficients with one another, not as a test |
-| the errors are correlated or heteroskedastic | least squares' standard errors are then too small | switch on `emit_robust_se` on the stream ([Can its t be trusted?](../DIAGNOSTICS.md#can-its-t-be-trusted)), or fit per-block coefficients |
-| the intercept's standard error and t are `nan` | the Gram was pooled within blocks, and each block had its own intercept | read the slopes ([Pool within blocks to leave their levels out](pool-grams.md#pool-within-blocks-to-leave-their-levels-out)) |
-| `rheon.gram.solve` differs from `bank.coef()` | the spec has `ridge_scale="sum"` or a `coef_prior`, or a `solve_every` that leaves `bank.coef()` as of an earlier row | to reproduce `bank.coef()`, pass `rheon.gram.solve` the spec's `ridge` and `standardize`. `solve` does not reproduce `ridge_scale="sum"` (a ridge on a decaying scale) or a `coef_prior` (a prior other than zero), so read those fits from `bank.coef()`. For the fit as of the last row, solve the Gram |
+| high t on a feature whose slope fluctuates week to week | pooled t assumes one constant coefficient across all pooled rows | fit each week separately and check the weekly spread ([Fit per-block coefficients](fit-per-block-coefficients.md)) |
+| ridge t values look smaller than least-squares t values | ridge shrinks slopes while standard errors omit shrinkage bias | use ridge t values only to rank features against each other, not as hypothesis tests |
+| residuals are autocorrelated or heteroskedastic | classical standard errors underestimate true sampling variance | enable `emit_robust_se` on the stream ([Can its t be trusted?](../DIAGNOSTICS.md#can-its-t-be-trusted)) or use per-block fits |
+| intercept standard error and t are `nan` | the Gram was pooled with `within=True`, leaving no single intercept | read the slopes ([Pool within blocks to leave their levels out](pool-grams.md#pool-within-blocks-to-leave-their-levels-out)) |
+| `rheon.gram.solve` disagrees with `bank.coef()` | the spec used `ridge_scale="sum"`, `coef_prior`, or a `solve_every` lagging the latest row | match the spec's `ridge` and `standardize` in `rheon.gram.solve`; read `ridge_scale="sum"` or `coef_prior` directly from `bank.coef()` (for latest-row fits, solve the Gram) |
 
-The [reference for `rheon.gram.solve`](https://rheon-dev.github.io/rheon/gram.html#rheon.gram.solve)
-and for [`rheon.gram.coef_stats`](https://rheon-dev.github.io/rheon/gram.html#rheon.gram.coef_stats)
-give every parameter.
+See the API reference for [`rheon.gram.solve`](https://rheon-dev.github.io/rheon/gram.html#rheon.gram.solve) and [`rheon.gram.coef_stats`](https://rheon-dev.github.io/rheon/gram.html#rheon.gram.coef_stats) for every option, including linear equality constraints and slope bounds.

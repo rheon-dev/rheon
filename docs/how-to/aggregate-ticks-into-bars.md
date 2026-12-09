@@ -1,46 +1,26 @@
 <!-- kind: how-to -->
 # Aggregate ticks into bars
 
-This how-to is for anyone with a stream of trades who wants bars: one row
-for each run of trades whose count, volume or value reaches a threshold,
-in place of one row a minute. It makes volume and dollar bars with
-`rp.stream.bars`, imbalance bars from the signed volume `rp.ops.tick_sign`
-gives, and bars over a stream that arrives a file at a time.
+Aggregate raw trade streams into volume, dollar, tick, or imbalance bars—closing each bar when cumulative activity hits a threshold instead of fixed clock intervals—with `rp.stream.bars`, `rp.ops.tick_sign`, and resumable bar state across files.
 
 ## Prerequisites
 
-These steps need the library and a stream of trades:
+Prepare the library and a clock-ordered trade stream:
 
-- rheon installed with Polars, and numpy for the recipe, which builds its
-  own data and saves it to a parquet file.
-- Trades with a [clock](../GLOSSARY.md#time) column, a price and a size,
-  in clock order within each group, such as each symbol.
-- For imbalance bars, [Make features that look back over the
-  stream](make-window-features.md), which shows how `.rheon.with_windows`
-  computes an operator as a column.
+- rheon installed with Polars, plus NumPy for the self-contained recipe data.
+- Trade rows carrying a [clock](../GLOSSARY.md#time) column, `price`, and `size`, sorted in clock order within each group (such as symbol). Float clock values must be finite and at most `1e100` in magnitude ([the range of numbers](../DATA-QUALITY.md#the-range-of-numbers)).
+- For imbalance bars without an explicit side column, familiarity with `.rheon.with_windows` ([Make features that look back over the stream](make-window-features.md)).
 
 ## Make volume and dollar bars
 
-A volume bar closes at the trade that brings the running volume to the
-next multiple of the threshold. The part past it is carried into the next
-bar, so the bars close at the multiples of the running total. A trade larger than the threshold
-stays whole in one bar.
+A volume or dollar bar closes on the trade that pushes cumulative quantity across the next multiple of `threshold`. Any overflow carries into the next bar so closures stay aligned to exact threshold multiples, while single trades exceeding `threshold` remain whole in one bar.
 
-1. **Call `rp.stream.bars` with the stream, its `clock`, `kind="sum"`, a
-   `threshold` and the `quantity` to sum,** such as `quantity="size"` for
-   volume bars. `quantity=pl.col("price") * pl.col("size")` makes dollar
-   bars, and `kind="count"` makes tick bars of `threshold` trades.
-2. **Name each column of a bar as a keyword, with its Polars
-   aggregation** over the bar's trades, such as `close=pl.col("price").last()`
-   or `trades=pl.len()`.
-3. **Give `group` the symbol column when the stream holds several,** so
-   each symbol has bars of its own.
-4. **Give `final=True` when the input is the whole stream,** so the bar
-   still open at its end comes out, with `complete` false. Leave it out
-   when more trades will follow.
+1. **Call `rp.stream.bars` with `clock`, `kind="sum"`, `threshold`, and `quantity`.** Pass `quantity="size"` for volume bars, `quantity=pl.col("price") * pl.col("size")` for dollar bars, or `kind="count"` for fixed-count tick bars.
+2. **Specify bar aggregates as keyword arguments** using Polars reductions such as `first()`, `max()`, `min()`, `last()`, `sum()`, and `pl.len()`.
+3. **Pass `group` when aggregating multiple symbols** so each symbol maintains its own bar sequence. For monotonically growing group keys (such as trading day), pass `group_close="monotone"` to drop closed groups immediately and stay within `max_total_bytes` (default `1 GiB`, with per-group state bounded by `max_state_bytes`, default `256 KiB`).
+4. **Pass `final=True` when processing the complete stream** so the trailing incomplete bar emits with `complete` set to `False`. Omit `final=True` when saving state for more files.
 
-This code builds 6,000 trades of one stock, a few seconds apart, and makes
-a bar each time 50,000 shares have traded:
+This self-contained recipe simulates 6,000 trades and closes a bar every 50,000 shares:
 
 ```python
 from datetime import datetime, timedelta
@@ -49,7 +29,7 @@ import numpy as np
 import polars as pl
 from rheon import polars as rp
 
-# 6,000 trades on 2 May 2024: a price on a cent grid and a size in round lots.
+# Simulate 6,000 trades on 2024-05-02 with cent-grid prices and round-lot share sizes.
 rng = np.random.default_rng(19)
 n = 6_000
 seconds = np.cumsum(rng.integers(1, 10, n))
@@ -58,7 +38,7 @@ price = np.round(50 + np.cumsum(rng.choice([-0.01, 0.0, 0.01], n, p=[0.3, 0.4, 0
 size = rng.integers(1, 20, n) * 100
 pl.DataFrame({"ts": ts, "price": price, "size": size}).write_parquet("trades.parquet")
 
-# 1, 2 and 4. A bar each time 50,000 shares have traded.
+# 1, 2 & 4. Aggregate trades lazily into 50,000-share OHLCV bars.
 ohlc = dict(
     open=pl.col("price").first(), high=pl.col("price").max(),
     low=pl.col("price").min(), close=pl.col("price").last(),
@@ -81,33 +61,24 @@ bar 1: 09:34:43 to 09:39:05, 54 trades, volume 50500, carry 900, close 49.91
 bar 2: 09:39:10 to 09:42:39, 45 trades, volume 49700, carry 600, close 49.9
 ```
 
-The first bar's last trade takes the volume to 50,400, so 400 shares are
-carried into the second bar. Its 50,500 shares take the running total to
-100,900, past the second multiple, and it carries 900.
+Bar 0 totals `50,400` shares and carries `400` into bar 1. Adding bar 1's `50,500` reaches `100,900` total and carries `900` into bar 2.
 
 ## Make imbalance bars from the tick rule
 
-An imbalance bar closes once the signed volume within it reaches the
-threshold either way: once buyers or sellers have dominated by that much.
-A feed with no trade side signs each trade by the tick rule. A trade above
-the last price is a buy (+1) and one below is a sell (−1). A trade at the
-same price takes the sign of the trade before it.
+An imbalance bar closes whenever cumulative *signed* volume inside the open bar reaches `+threshold` or `−threshold`. When your feed omits trade direction, `rp.ops.tick_sign` applies the tick rule: `+1` on an uptick, `−1` on a downtick, and carrying the last nonzero sign across zero-price-change trades.
 
-1. **Make the signed volume a column with `.rheon.with_windows`,** as
-   `rp.ops.tick_sign("price") * pl.col("size")`. A bar does not compute a
-   window operator itself, so it reads the column.
-2. **Call `rp.stream.bars` on that query with `kind="imbalance"` and the
-   column as `quantity`.**
-3. **Read the column's sum in each bar** to see which side closed it.
+1. **Compute signed volume via `.rheon.with_windows`** (`rp.ops.tick_sign("price") * pl.col("size")`), because `bars` reads precomputed columns rather than evaluating window operators itself.
+2. **Chain `rp.stream.bars` with `kind="imbalance"` and `quantity="signed"`.**
+3. **Include `flow=pl.col("signed").sum()`** to record which side drove each closure.
 
-This code makes imbalance bars of 20,000 shares from the same trades:
+This recipe builds 20,000-share imbalance bars from `trades.parquet`:
 
 ```python
-# 1. Each trade's size, signed by the tick rule.
+# 1. Sign trade sizes using the tick rule in a streaming window pass.
 signed = pl.scan_parquet("trades.parquet").rheon.with_windows(
     signed=rp.ops.tick_sign("price") * pl.col("size"), clock="ts", gap_cap="10m",
 )
-# 2 and 3. A bar each time the signed volume within it reaches 20,000 either way.
+# 2 & 3. Close a bar whenever net signed flow hits +/- 20,000 shares.
 imbalance = rp.stream.bars(
     signed, clock="ts", kind="imbalance", threshold=20_000, quantity="signed",
     final=True, close=pl.col("price").last(), flow=pl.col("signed").sum(), trades=pl.len(),
@@ -125,32 +96,27 @@ bar 1: 09:47:12 to 09:51:25, 51 trades, flow -21500, close 49.95
 bar 2: 09:51:28 to 10:15:17, 281 trades, flow -20400, close 49.93
 ```
 
-The first trade has no sign, since it has no price before it, and its size
-counts for nothing. A bar takes 51 trades where one side dominates, and
-281 where buys and sells balance.
+The opening trade has no prior price, so its tick sign is null and contributes zero flow. One-sided selling closes bar 1 in just `51` trades, while balanced trading stretches bar 2 to `281` trades.
 
 ## Make bars over a stream that arrives in parts
 
-The bar still open at the end of one part goes on in the next, so bars
-made a file at a time are the bars of one run.
+**Use `save_state=` and `load_state=` so any bar still open at the end of one file resumes seamlessly in the next file:**
 
-1. **Give each part's run but the last `save_state=` a file name.** The
-   open bar is kept in the state, and does not come out.
-2. **Give the next part's run `load_state=` the same file.**
-3. **Give `final=True` only to the part that ends the stream.**
+1. **Pass `save_state="bars.state"` on every part except the final one** (with `final=False`, the default, so open bars persist in state without emitting prematurely).
+2. **Pass `load_state="bars.state"` on the following part.**
+3. **Pass `final=True` only on the part that closes the stream.**
 
-This code cuts the trades into two files and compares the bars with the
-volume bars above:
+This check splits `trades.parquet` at row 3,500 and verifies exact agreement with single-pass `volume_bars`:
 
 ```python
-# The same trades as two files.
+# Split trades.parquet into two incremental files.
 trades = pl.read_parquet("trades.parquet")
 trades.head(3_500).write_parquet("part1.parquet")
 trades.slice(3_500).write_parquet("part2.parquet")
 
 volume = dict(clock="ts", kind="sum", threshold=50_000, quantity="size", **ohlc)
-first = rp.stream.bars(pl.scan_parquet("part1.parquet"), **volume, save_state="bars.state").collect()   # 1.
-rest = rp.stream.bars(pl.scan_parquet("part2.parquet"), **volume, load_state="bars.state", final=True).collect()  # 2. and 3.
+first = rp.stream.bars(pl.scan_parquet("part1.parquet"), **volume, save_state="bars.state").collect()   # 1. save open bar
+rest = rp.stream.bars(pl.scan_parquet("part2.parquet"), **volume, load_state="bars.state", final=True).collect()  # 2 & 3. resume and finalize
 print(f"{first.height} bars, then {rest.height}; one run's bars: {pl.concat([first, rest]).equals(volume_bars)}")
 ```
 
@@ -160,22 +126,15 @@ print(f"{first.height} bars, then {rest.height}; one run's bars: {pl.concat([fir
 
 ## Check the result
 
-**Read `volume` (or the aggregate of the quantity) and `carry` of the
-first bars**, as the first example prints: each complete bar's running
-total ends at a multiple of the threshold.
+**Inspect `volume` (or your summed quantity) and `carry` across the opening bars:** each complete bar's running total lands on an exact multiple of `threshold` plus `carry`.
 
-| what you see | what it means | what to do |
+| symptom | cause | remedy |
 |---|---|---|
-| an error that a window operator is in `quantity` | a bar does not compute `tick_sign` or another operator | make it a column with `.rheon.with_windows` first, and pass the column's name |
-| fewer bars than expected, the last trades missing | the open bar at the end waits for more trades | give `final=True` on the run that ends the stream |
-| an error naming a row whose clock steps back | the trades of a group are not in clock order | sort by the clock within each group; give `on_step_back="skip"` to drop a late trade |
-| a bar with `complete` false in the middle of a stream | a `session`, `gap_cap` or `max_span` cut it short | read `time_known` for when it became known, or give `partial="drop"` |
-| bars that look ahead of a stream they are joined with | a bar is known only at the trade that closed it | join or merge on `time_known`, not on `time_open` |
-| an error that `load_state` was saved by another call | the resumed call's settings or aggregates differ | give the same settings and aggregates as the run that saved it |
+| error reporting a window operator inside `quantity` | `bars` does not evaluate `rp.ops` expressions directly | compute the operator with `.rheon.with_windows` first and pass its column name |
+| trailing trades missing from output | the final incomplete bar remains buffered in state | pass `final=True` on the last chunk or file |
+| step-back error naming a row | trades are not clock-ordered within a group | sort by clock per group, or pass `on_step_back="skip"` to drop late trades (which can even differ when resuming from a saved state) |
+| mid-stream bar with `complete=False` | a `session`, `gap_cap`, or `max_span` boundary closed the open bar early | read `time_known` for when that bar actually finalized, or pass `partial="drop"` |
+| downstream join leaks future bar data | bar joined on `time_open` instead of when the bar closed | join or merge downstream on `time_known`, never `time_open` |
+| state-load mismatch error | resumed call changed bar settings or aggregate definitions | pass identical settings and aggregates (only `on_step_back` may change on resume) |
 
-A statistic over the last 50 bars is a window of 50 rows over the bars,
-which a bank or `.rheon.with_windows` reads as any other stream. Every
-parameter is in the docstrings of
-[`bars`](https://rheon-dev.github.io/rheon/stream.html#rheon.polars.stream.bars)
-and
-[`tick_sign`](https://rheon-dev.github.io/rheon/ops.html#rheon.polars.ops.tick_sign).
+Feed the resulting bar stream directly into a model bank or `.rheon.with_windows` (for example, a 50-bar trailing feature). See the API reference for [`bars`](https://rheon-dev.github.io/rheon/stream.html#rheon.polars.stream.bars) and [`tick_sign`](https://rheon-dev.github.io/rheon/ops.html#rheon.polars.ops.tick_sign).

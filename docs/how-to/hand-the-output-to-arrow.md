@@ -1,59 +1,41 @@
 <!-- kind: how-to -->
 # Hand the output to Arrow
 
-This how-to is for anyone who wants a model bank's output in a library
-that is not Polars, such as pyarrow or DuckDB, through the Arrow
-PyCapsule interface.
+Export a [model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads)'s output to non-Polars consumers such as pyarrow or DuckDB through the Arrow PyCapsule interface.
 
-To hand a [model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads)'s
-output to a consumer that is not Polars, call `bank.fit_predict_arrow(df)`
-or `bank.predict_arrow(df)` in place of `fit_predict` or `predict`. Each
-returns one `ArrowStruct` per spec, which any reader of
-`__arrow_c_array__` takes directly, with `fit_predict`'s values field for
-field. This export is unstable: its form may change in a minor release
-([What is stable](../VERSIONS.md#what-is-stable), and [Which interfaces
-carry a promise](../explanation/polars-interfaces.md) for why).
+Call `bank.fit_predict_arrow(df)` or `bank.predict_arrow(df)` instead of `fit_predict` or `predict` to receive one `ArrowStruct` per spec. Any library supporting `__arrow_c_array__` consumes an `ArrowStruct` directly with the exact same fields and values as `fit_predict`. This export interface is unstable and may change in a minor release ([What is stable](../VERSIONS.md#what-is-stable); [Which interfaces carry a promise](../explanation/polars-interfaces.md)).
 
 ## Prerequisites
 
-These steps need the library and a frame to fit:
+Prepare rheon, sample frames, and an Arrow-compatible consumer:
 
-- rheon installed with Polars, and
-  [Example data](../EXAMPLE-DATA.md) built. The example reads
-  `df`, a frame of 400 rows on the clock `t`, and `today`, the 400 rows
-  that follow it.
-- A consumer that reads `__arrow_c_array__`, such as pyarrow, or one that
-  takes a Polars `Series`, such as DuckDB ([Pass a struct to
-  pyarrow or DuckDB](#pass-a-struct-to-pyarrow-or-duckdb)).
+- rheon installed with Polars, and [Example data](../EXAMPLE-DATA.md) built. The example reads `df` (400 rows on clock `t`) and `today` (the next 400 rows).
+- A consumer that reads `__arrow_c_array__`, such as pyarrow, or one that takes a Polars `Series`, such as DuckDB ([Pass a struct to pyarrow or DuckDB](#pass-a-struct-to-pyarrow-or-duckdb)).
 
 ## Export the output as Arrow
 
-**Read each `ArrowStruct` once.** Exporting hands its buffers to the consumer, so
-a second read raises `ValueError`.
+**Consume each `ArrowStruct` exactly once.** Exporting transfers ownership of its Arrow buffers to the consumer, so reading the same `ArrowStruct` a second time raises `ValueError`.
 
-1. **Fit the bank with `bank.fit_predict_arrow(df)`,** which returns a
-   list of one `ArrowStruct` per spec, in the specs' order.
-2. **Read each struct once with your consumer,** here `pl.Series`, and
-   keep what that read built.
-3. **Serve new rows the same way with `bank.predict_arrow(df)`.**
+1. **Fit and export with `bank.fit_predict_arrow(df)`,** which returns a list of one `ArrowStruct` per spec in spec order.
+2. **Import each `ArrowStruct` once into your target library** (shown here with `pl.Series`) and reuse the resulting object.
+3. **Serve new rows without learning** via `bank.predict_arrow(df)`.
 
-This code uses `df` and `today` from [Example
-data](../EXAMPLE-DATA.md):
+This example exports one spec's output, verifies exact equality with `fit_predict`, demonstrates the single-read guard, and scores `today` (using `df` and `today` from [Example data](../EXAMPLE-DATA.md)):
 
 ```python
-# One spec's output as Arrow, read once as a Series.
+# Export one spec's output via Arrow PyCapsule and import it once as a Polars Series.
 spec = rp.spec.ewridge("ridge", targets=["y"], features=["x0", "x1"], clock="t", half_life=600.0, gap_cap=300.0)
 bank = rp.ModelBank([spec])
-structs = bank.fit_predict_arrow(df)                    # 1. one per spec, as Arrow
-ridge = pl.Series(structs[0])                           # 2. Polars as the reader here: any reader of __arrow_c_array__ takes it
+structs = bank.fit_predict_arrow(df)                    # returns one ArrowStruct per spec
+ridge = pl.Series(structs[0])                           # any __arrow_c_array__ consumer reads this directly
 print(f"{len(structs)} {type(structs[0]).__name__}; read as a Series: {ridge.name}, {ridge.len()} rows")
 print(f"the same as fit_predict's column: {ridge.equals(rp.ModelBank([spec]).fit_predict(df)['ridge'])}")
-# A second read of the same struct is refused.
+# Attempting to export the same ArrowStruct twice raises ValueError.
 try:
-    pl.Series(structs[0])                               # the second read
+    pl.Series(structs[0])                               # second read fails because buffers were already handed off
 except ValueError as e:
     print(e)
-scored_structs = bank.predict_arrow(today)              # 3. the same for predict, on today: the rows after df's
+scored_structs = bank.predict_arrow(today)              # score new rows without learning
 ```
 
 ```text
@@ -64,17 +46,13 @@ ArrowStruct.__arrow_c_array__(): this struct has already been exported, and the 
 
 ## Check the result
 
-**Compare what the consumer read with `fit_predict`'s column.** In the
-output of [Export the output as Arrow](#export-the-output-as-arrow), the
-`Series` read from the struct equals `fit_predict`'s column `ridge`, and a
-second read of the same struct is refused.
+**Compare the imported Arrow array against `fit_predict`'s column.** In [Export the output as Arrow](#export-the-output-as-arrow), the `Series` read from `ArrowStruct` matches `fit_predict(df)["ridge"]` exactly, and a second export attempt raises `ValueError`.
 
 ## Pass a struct to pyarrow or DuckDB
 
-pyarrow takes a struct as it is, and DuckDB takes it through a Polars
-`Series`, as measured on the versions shown:
+pyarrow reads an `ArrowStruct` directly, while DuckDB expects a Polars `Series` wrapper (verified on the library versions listed):
 
-| consumer | measured on | takes |
+| consumer | tested version | how to pass `s` (`ArrowStruct`) |
 |---|---|---|
-| pyarrow | pyarrow 25.0.1 | a struct as it is: `pa.array(s)` and `pa.table(s)` each take one, values and types unchanged |
-| DuckDB | duckdb 1.5.5 | `pl.Series(s)`. It refuses an `ArrowStruct`, because `__arrow_c_stream__` is the method it looks for. A spec's output arrives table-shaped, one column per field |
+| pyarrow | pyarrow 25.0.1 | pass directly to `pa.array(s)` or `pa.table(s)` with values and types unchanged |
+| DuckDB | duckdb 1.5.5 | wrap as `pl.Series(s)`; DuckDB rejects a bare `ArrowStruct` because it looks for `__arrow_c_stream__`, and expands the output into one column per field |

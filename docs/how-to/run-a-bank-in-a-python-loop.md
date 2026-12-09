@@ -1,69 +1,44 @@
 <!-- kind: how-to -->
 # Run a bank in a Python loop
 
-This how-to is for anyone who feeds a model bank from a Python loop of
-their own, and wants to read the bank between chunks or drop the groups
-that have gone quiet, or to run the same loop from a Rust program.
+Drive a [`ModelBank`](https://rheon-dev.github.io/rheon/rheon.html#rheon.polars.ModelBank) directly from your own Python loop when you want to inspect model state between chunks, evict idle groups, or hand saved state off to a Rust service.
 
-A [model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads) fits a set
-of models, one for each
-[spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) and
-[group](../GLOSSARY.md#the-model-bank-and-what-it-reads), over the same
-rows. In a loop you hold the bank as a
-[`ModelBank`](https://rheon-dev.github.io/rheon/rheon.html#rheon.polars.ModelBank)
-object, pass it each [chunk](../GLOSSARY.md#the-model-bank-and-what-it-reads),
-and ask it what it holds between chunks ([Inspect a
-bank](inspect-a-bank.md)). [Run a bank in a query](run-a-bank-in-a-query.md)
-runs the same bank inside a Polars query instead.
+A [model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads) fits one model per [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) and [group](../GLOSSARY.md#the-model-bank-and-what-it-reads) over the same rows. Holding the `ModelBank` object directly lets you pass each [chunk](../GLOSSARY.md#the-model-bank-and-what-it-reads) explicitly and query coefficients, summaries, or memory between chunks ([Inspect a bank](inspect-a-bank.md)). To keep everything inside one Polars pipeline instead, see [Run a bank in a query](run-a-bank-in-a-query.md).
 
 ## Prerequisites
 
-These steps need the library and a stream:
+Prepare the library, input data, and specs before writing the loop:
 
-- rheon installed with Polars, and
-  [Example data](../EXAMPLE-DATA.md) built. The examples read
-  `df`, a frame of 400 rows on the clock `t`, in which four stocks, `b0` to
-  `b3` in the column `stock_id`, take turns row by row. Its target `y` is
-  `1 + 2·x0 − x1` plus noise. They also read the file `ticks.parquet`, the
-  same rows on disk.
-- One or more specs.
+- rheon installed with Polars, and [Example data](../EXAMPLE-DATA.md) built. These examples read `df` (400 rows on clock `t`, cycling through stocks `b0` to `b3` in `stock_id`) and `ticks.parquet`, the same rows on disk. Planted `y` is `1 + 2·x0 − x1` plus noise.
+- One or more specs describing the models to fit.
 
 ## Feed the bank in a loop
 
-Build the bank once, then hand it the stream a chunk at a time.
+Construct the bank once, stream chunks through it in clock order, and inspect or save state whenever needed.
 
-**Feed a bank from one thread at a time, though `predict`, which learns
-nothing, may run from any number of threads at once.** A bank reads one
-ordered stream, so a call that finds it busy on another thread raises
-`RuntimeError`: wait for that call to return, or give each thread its own
-bank.
+**Feed learning calls from one thread at a time; concurrent `predict` calls are safe.** Because learning mutates one ordered stream, calling a learning method while another thread is using the bank raises `RuntimeError`. Wait for the active call to finish, or give each thread its own `ModelBank`. Read-only `predict` calls learn nothing and may run concurrently from any number of threads.
 
-1. **Build a bank from the specs with `rp.ModelBank(specs)`.** It starts
-   with nothing learned.
-2. **Feed it the stream a chunk at a time with
-   `bank.fit_predict_batches(query, chunk_size=...)`,** which reads a query
-   or a `DataFrame` in chunks of the size given, and yields each chunk's
-   output. With chunks of your own, call `bank.fit_predict(chunk)` on each.
-3. **Between chunks, read what the bank holds,** as `bank.coef()` or
-   `bank.rows_fed`.
-4. **Save the bank when the stream ends,** with `bank.save(path)`.
+**Check `bank.is_broken` if a chunk fails mid-chunk.** Most refusals reject the whole chunk before changing any model, leaving `bank.is_broken` as `False`. If a failure stops partway through a chunk, `bank.is_broken` turns `True`. Every subsequent call — including `coef`, `summary`, `groups`, `drop_groups`, and `save` — then raises `ValueError` until you reload a saved state or create a new bank.
 
-Here the bank reads 100 rows at a time, and stock `b0`'s coefficient on
-`x0` stays near the 2 that `df` plants. This code uses `ticks.parquet`
-from [Example data](../EXAMPLE-DATA.md):
+1. **Create the bank with `rp.ModelBank(specs)`.** Pass `max_total_bytes=` to cap total state memory across groups, and check live usage anytime with `bank.total_bytes()` ([Bound a run's memory](bound-memory.md)).
+2. **Stream chunks with `bank.fit_predict_batches(query, chunk_size=...)`.** It reads a lazy query or `DataFrame` in chunks and yields each chunk with one output column appended per spec. If you already hold individual frames, pass each to `bank.fit_predict(chunk)` (or `bank.fit(query)` to learn without returning outputs).
+3. **Inspect the bank between chunks** using methods like `bank.coef()` and `bank.rows_fed`.
+4. **Save the bank when finished** with `bank.save(path)`.
+
+This loop reads `ticks.parquet` in 100-row chunks and prints stock `b0`'s estimated `x0` slope after each chunk (using `ticks.parquet` from [Example data](../EXAMPLE-DATA.md)):
 
 ```python
 spec = rp.spec.ewridge("ridge", targets=["y"], features=["x0", "x1"],
                        clock="t", half_life=600.0, gap_cap=300.0, group="stock_id")
-bank = rp.ModelBank([spec])                                # 1. nothing learned yet
-for out in bank.fit_predict_batches(pl.scan_parquet("ticks.parquet"), chunk_size=100):   # 2.
-    # out: the chunk's columns, plus one column per spec. 3. Between chunks, the bank answers questions:
+bank = rp.ModelBank([spec])                                # start with an empty bank
+for out in bank.fit_predict_batches(pl.scan_parquet("ticks.parquet"), chunk_size=100):   # stream 100 rows per chunk
+    # Inspect stock b0's current x0 slope between chunks.
     x0 = bank.coef().filter(pl.col("group") == "b0", pl.col("term") == "x0")["coef"][0]
     print(f"after {bank.rows_fed} rows: b0's coefficient on x0 is {x0:.3f}")
-bank.save("bank.state")                                    # 4. written whole or not at all: a temporary file, then a rename
+bank.save("bank.state")                                    # atomic write: temporary file followed by rename
 
-# With chunks of your own: for chunk in pl.scan_parquet("ticks.parquet").collect_batches(): bank.fit_predict(chunk)
-# A run whose product is the state: rp.ModelBank([spec]).fit(query) learns from every row and keeps no output.
+# For custom chunk loops: for chunk in pl.scan_parquet("ticks.parquet").collect_batches(): bank.fit_predict(chunk)
+# To learn state without keeping per-row outputs: rp.ModelBank([spec]).fit(query)
 ```
 
 ```text
@@ -75,40 +50,28 @@ after 400 rows: b0's coefficient on x0 is 2.023
 
 ## Check the result
 
-**Read the coefficient after each chunk against the value the data
-plants.** In the output of [Feed the bank in a
-loop](#feed-the-bank-in-a-loop), stock `b0`'s coefficient on `x0` stays
-near 2 from the first chunk to the last, ending at 2.023.
+**Compare the estimated coefficients after each chunk against the planted truth.** In [Feed the bank in a loop](#feed-the-bank-in-a-loop), stock `b0`'s coefficient on `x0` tracks the planted slope `2` from the first chunk through the last, finishing at `2.023`.
 
 ## Drop the groups that have gone quiet
 
-**A bank keeps every group until you drop it, so in a long-running bank,
-drop the quiet ones with `bank.drop_groups`.** A dropped group starts
-over, with nothing learned, if it appears again.
+**In long-running services, evict inactive groups periodically with `bank.drop_groups`.** By default a bank retains every group it has ever seen. Dropping a group frees its state; if that group key appears again, it starts over with nothing learned.
 
-1. **List the groups with `bank.groups()`,** which gives each group's
-   `clock_last` in the clock column's own dtype. That is a `Datetime` in
-   its unit and zone, an integer clock in its own width, or a float clock
-   as a `Float64`.
-2. **Compare `clock_last` with the current time of the same kind,** and
-   keep the groups quiet for longer than you choose.
-3. **Drop them with `bank.drop_groups(...)`,** which returns how many it
-   dropped.
+1. **List active groups with `bank.groups()`.** Its `clock_last` column preserves the clock's native dtype (`Datetime` with unit and time zone, native integer width, or `Float64`).
+2. **Filter for stale groups** by comparing `clock_last` against a cutoff in the same clock units.
+3. **Remove them with `bank.drop_groups(...)`,** which returns the number of group models dropped.
 
-In `df` the four stocks take turns, so each last ticked at a different
-`t`. This code uses `df` and `ticks.parquet` from [Example
-data](../EXAMPLE-DATA.md):
+Because the four stocks in `df` take turns row by row, each has a different `clock_last` (using `df` and `ticks.parquet` from [Example data](../EXAMPLE-DATA.md)):
 
 ```python
 spec = rp.spec.ewridge("ridge", targets=["y"], features=["x0", "x1"],
                        clock="t", half_life=600.0, gap_cap=300.0, group="stock_id")
 bank = rp.ModelBank([spec])
 bank.fit(pl.scan_parquet("ticks.parquet"))
-for group, rows, clock_last in bank.groups().select("group", "rows_fed", "clock_last").iter_rows():   # 1.
+for group, rows, clock_last in bank.groups().select("group", "rows_fed", "clock_last").iter_rows():   # inspect active groups
     print(f"{group}: {rows} rows, the last at t = {clock_last:.0f}")
-now = df["t"].max()                                        # the current time on the clock t; on a temporal clock, a datetime
-stale = bank.groups().filter(pl.col("clock_last") < now - 2)   # 2. quiet for more than 2 units of t
-print(f"dropped {bank.drop_groups(stale['group'])}; left: {bank.groups()['group'].to_list()}")   # 3.
+now = df["t"].max()                                        # latest clock value (use a datetime on temporal clocks)
+stale = bank.groups().filter(pl.col("clock_last") < now - 2)   # groups idle for more than 2 units of t
+print(f"dropped {bank.drop_groups(stale['group'])}; left: {bank.groups()['group'].to_list()}")   # drop idle groups
 ```
 
 ```text
@@ -119,51 +82,37 @@ b3: 100 rows, the last at t = 399
 dropped 1; left: ['b1', 'b2', 'b3']
 ```
 
-`b0`, last seen at `t = 396`, was quiet for more than 2 units of `t` at
-`t = 399`, so it is the one dropped.
+Stock `b0` last ticked at `t = 396` — more than 2 units behind `t = 399` — so it is dropped while `b1`, `b2`, and `b3` remain.
 
 ## Run the same loop from a Rust program
 
-The `rheon-bank` Rust crate runs this bank without Python: it takes
-columns as Rust slices and returns each output field as a vector, equal to
-this package's to the bit, since it runs the same bank. It reads the specs
-as JSON and the state files `ModelBank.save` writes, so a bank fitted here
-can be served from Rust. [Run a bank from Rust](run-a-bank-from-rust.md)
-sets up the crate and its loop.
+Use the `rheon-bank` Rust crate to run or serve the exact same bank without Python. It executes the same Rust engine on plain slices, matches Python outputs bit for bit, and shares JSON specs and binary state files byte for byte. For full setup and error handling, see [Run a bank from Rust](run-a-bank-from-rust.md).
 
-1. **Write the specs as JSON with `rheon.spec.to_json(specs)`,** and save
-   the bank with `bank.save(path)`.
-2. **Add the crate to the Rust program's `Cargo.toml` from the repository,
-   at a release tag.** It is not on crates.io.
-3. **Read the specs with `Spec::list_from_json`, load the state with
-   `Bank::load_bytes`, and feed it a `Batch` of columns** with
-   `fit_predict`, `fit` or `predict`, as the Python bank is fed.
-4. **Read its documentation with `cargo doc -p rheon-bank --open`** in a
-   checkout: each call, and which of its interfaces moves when rheon takes
-   a new Polars.
+1. **Export specs and state from Python** with `rheon.spec.to_json(specs)` and `ModelBank.save` (`bank.save(path)`).
+2. **Add `rheon-bank` to `Cargo.toml` pinned to a release tag.** The crate lives in the repository rather than on crates.io.
+3. **Load specs and state in Rust** via `Spec::list_from_json` and `Bank::load_bytes`, then pass `Batch` inputs to `fit_predict`, `fit`, or `predict`.
+4. **Browse full Rust API docs** with `cargo doc -p rheon-bank --open` in a local checkout, including which interfaces depend on the pinned Polars version.
 
-This code writes the specs and the state for the Rust program. It uses
-`ticks.parquet` from [Example data](../EXAMPLE-DATA.md):
+Export the spec JSON and fitted state from Python (using `ticks.parquet` from [Example data](../EXAMPLE-DATA.md)):
 
 ```python
 spec = rp.spec.ewridge("ridge", targets=["y"], features=["x0", "x1"],
                        clock="t", half_life=600.0, gap_cap=300.0, group="stock_id")
-with open("specs.json", "w") as f:                        # 1. the specs, as the crate reads them
+with open("specs.json", "w") as f:                        # write specs JSON for rheon-bank
     f.write(rp.spec.to_json([spec]))
 bank = rp.ModelBank([spec])
 bank.fit(pl.scan_parquet("ticks.parquet"))
-bank.save("ridge.state")                                   # 1. the state, as the crate reads it
+bank.save("ridge.state")                                   # binary state shared byte for byte with Rust
 ```
 
-The Rust program depends on the crate at the tag of the release it reads
-(2.):
+Add the crate in `Cargo.toml` pinned to the matching release tag:
 
 ```toml
 [dependencies]
 rheon-bank = { git = "https://github.com/rheon-dev/rheon", tag = "<release tag>" }
 ```
 
-and scores a new row of stock `b1` from the saved state (3.):
+Load the state and score a single row for stock `b1` in Rust:
 
 ```rust
 use rheon_bank::{Bank, Batch, Column, Spec};
@@ -177,7 +126,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Column::f64("x0", &[0.5]),
         Column::f64("x1", &[-0.2]),
     ])?;
-    let out = bank.predict(&row)?;                         // learns nothing, and needs no target
+    let out = bank.predict(&row)?;                         // score without learning; no target column needed
     println!("pred_y {:?}", out[0].field("pred_y").and_then(|f| f.f64_at(0)));
     Ok(())
 }

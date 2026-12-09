@@ -1,66 +1,44 @@
 <!-- kind: how-to -->
 # Start from a prior fit
 
-This how-to is for anyone who fits `ewridge` and has a belief about its
-coefficients before the first row, such as yesterday's fit. You give the
-belief as `coef_prior`, and choose with `ridge_scale` whether its pull
-fades as the rows arrive or lasts for good.
+Shrink an `ewridge` fit toward prior coefficients instead of zero, using either a static vector (`coef_prior=[[...]]`) or a row-varying `List(Float64)` column (`coef_prior="col"`). With a static vector, `ridge_scale` decides whether that pull fades as new rows arrive or lasts permanently.
+
+Three guides cover `ewridge`'s prior and shrinkage options:
+
+| goal | setting | guide |
+|---|---|---|
+| start from a static vector or a row-varying `List(Float64)` column | `coef_prior` (with `ridge_scale` or `prior_weight`) | this page |
+| shrink each group toward a live parent spec in the same model bank | `prior_from` and `prior_weight` | [Shrink each group's fit toward a parent](shrink-each-groups-fit-toward-a-parent.md) |
+| blend each new session's moments with a long-run slow twin | `session_shrink` and `long_half_life` | [Blend each session with the long run](blend-each-session-with-the-long-run.md) |
 
 ## Prerequisites
 
-These steps need the library, an `ewridge` spec and the coefficients to
-start from:
+Prepare the following before configuring a prior:
 
-- rheon, Polars and numpy installed. The recipe generates its own data.
-- An `ewridge` [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads).
-  For a prior that fades, a spec of one ridge value and one feature set:
-  `ridge_scale="sum"` is refused beside a grid of `ridge` values or
-  feature sets, beside `standardize` and beside `window_size`.
-- The prior: one vector per target, in the features' original units, the
-  intercept first and then a coefficient per feature (`len(features) + 1`
-  long when there is an intercept). For a target `y`,
-  `[yesterday_bank.coef().filter(pl.col("target") == "y")["coef"].to_list()]`
-  gives them in that order, from a bank of one spec, one group and one half-life.
+- rheon, Polars, and NumPy installed (each script writes its own synthetic Parquet file).
+- An `ewridge` [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads). For a fading static prior, use one ridge value and one feature set, because `ridge_scale="sum"` is refused beside a grid of `ridge` values or feature sets, beside `standardize`, and beside `window_size`.
+- Either a static prior vector per target in the features' original units (intercept leading, then features in order, length `len(features) + 1` with an intercept) or a `List(Float64)` column in the stream. From a single-spec, single-group, single-half-life bank, `[yesterday_bank.coef().filter(pl.col("target") == "y")["coef"].to_list()]` returns the static vector for target `y` in the required order.
 
-`ridge`, `ridge_scale` and `coef_prior` are defined in [`rheon.spec.ewridge`'s
-docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ewridge),
-and [`ewridge`'s update](../MODELS.md#the-update) gives the two systems a
-[solve](../GLOSSARY.md#fitting-a-model) reads.
+See [`rheon.spec.ewridge`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ewridge) for complete definitions of `ridge`, `ridge_scale`, `coef_prior`, `prior_weight`, and `prior_include_intercept`, and [`ewridge`'s update](../MODELS.md#the-update) for the exact normal equations of every [solve](../GLOSSARY.md#fitting-a-model).
 
 ## Start from a belief that fades
 
-Use this to begin at yesterday's fit and let today's rows take over.
+Use a fading prior to start at yesterday's fit and let today's rows take over.
 
-1. **Give the prior as `coef_prior`,** as `coef_prior=[[0.5, 2.0]]` for
-   one target with an intercept and one feature.
-2. **Give `ridge_scale="sum"`.** The ridge is then multiplied by every
-   decay the stream applies, and set beside the rows' decayed sums, as
-   [`rls`](../MODELS.md#rls--recursive-least-squares) sets its prior. So
-   its pull fades as rows arrive. It pulls every coefficient toward
-   `coef_prior`, the intercept included, until the evidence takes over.
-3. **Give `ridge` the prior's strength.** On features of unit scale, at
-   the first row it pulls about as hard as `ridge` rows that agree with the
-   prior would. Its pull is multiplied by every decay after that, so it
-   halves each half-life while the rows' weight grows.
+1. **Pass the static prior to `coef_prior`**, such as `coef_prior=[[0.5, 2.0]]` for one target with an intercept and one feature.
+2. **Set `ridge_scale="sum"`.** The model scales `ridge` by the product of every decay applied so far and adds it on the sum scale, matching [`rls`](../MODELS.md#rls--recursive-least-squares). Its pull fades as new observations accumulate, and it shrinks every coefficient, including the intercept.
+3. **Set `ridge` to the prior's starting strength.** On unit-scale features, `ridge` weighs roughly as heavily at row 1 as `ridge` rows agreeing with `coef_prior`. Because each decay step scales the prior down while new observations arrive, its influence halves every half-life.
 
 ## Hold the fit near a belief for good
 
-Use this to keep the slopes near `coef_prior`, or near zero without one,
-however many rows arrive.
+Use a permanent prior to anchor slopes near `coef_prior` (or near zero without one) regardless of sample size.
 
-1. **Give the prior as `coef_prior`, and leave `ridge_scale` at its
-   default, `"mean"`.** The [Gram](../GLOSSARY.md#fitting-a-model)'s sums are means, so under `"mean"` the
-   ridge is a penalty per observation that never fades. It never penalizes
-   the intercept, so the intercept's entry of `coef_prior` is not read.
-2. **Give `ridge` the strength of the pull,** in the features' squared
-   units.
+1. **Pass the static prior to `coef_prior` and keep the default `ridge_scale="mean"`.** Because the [Gram](../GLOSSARY.md#fitting-a-model) stores normalized means, `"mean"` adds a fixed per-observation penalty that never fades. Under `"mean"`, the intercept stays unpenalized and its entry in `coef_prior` is ignored.
+2. **Set `ridge` to the desired penalty strength** in the features' squared units.
 
 ## Compare a prior that fades with one that lasts
 
-This code fits today's rows, whose slope is 2.2, three ways: with no
-prior, with yesterday's slope of 2.0 as a prior that fades, and with the
-same prior held for good. Each solves on every row, and `min_weight=0`
-lets each predict from its first row:
+Fit today's stream (true slope `2.2`) three ways: without a prior, with yesterday's slope `2.0` as a fading prior, and with the same prior held permanently. Every spec solves on every row with `min_weight=0` so predictions begin at row 1:
 
 ```python
 import numpy as np
@@ -68,15 +46,15 @@ import polars as pl
 
 from rheon import polars as rp
 
-# Today's truth: y = 0.5 + 2.2 x plus noise. Yesterday's fit was 0.5 + 2.0 x.
+# Simulate today's stream (y = 0.5 + 2.2 * x + noise); yesterday's fit was 0.5 + 2.0 * x.
 rng = np.random.default_rng(11)
 n = 2_000
 x = rng.standard_normal(n)
 y = 0.5 + 2.2 * x + 1.0 * rng.standard_normal(n)
 pl.DataFrame({"t": np.arange(n, dtype=float), "x": x, "y": y}).write_parquet("today_prior.parquet")
-yesterday = [[0.5, 2.0]]   # one vector per target: the intercept, then a coefficient per feature
+yesterday = [[0.5, 2.0]]   # one list per target: [intercept, slope]
 
-# No prior, a prior that fades, and a prior held for good, each worth about 20 rows at the start.
+# Compare no prior, a fading sum-scale prior, and a permanent mean-scale prior (each ridge=20).
 common = dict(targets=["y"], features=["x"], clock="t", gap_cap=10.0, half_life=500.0,
               coef_every=0, max_rows_between_solves=1, min_weight=0)
 specs = [
@@ -86,7 +64,7 @@ specs = [
 ]
 out = pl.scan_parquet("today_prior.parquet").rheon.fit_predict(specs).collect()
 
-# Each fit's slope as the rows arrive, and its error over the first 20 rows.
+# Compare each fit's slope trajectory and MSE over the first 20 rows.
 print("today's slope 2.2, yesterday's 2.0")
 for spec in specs:
     fields = out[spec["name"]].struct.unnest()
@@ -102,23 +80,55 @@ fading: slope after 3 rows 2.02, 50 rows 2.13, 2,000 rows 2.19; error over the f
 lasting: slope after 3 rows 2.01, 50 rows 2.01, 2,000 rows 2.01; error over the first 20 rows 1.09
 ```
 
-With no prior, the first rows' slope is noise: 2.47 after three rows. The
-prior that fades starts at yesterday's 2.0 and reaches today's slope as the
-rows outweigh it. The prior held for good keeps the slope at 2.01: a ridge of
-20 on the mean scale outweighs the rows twenty to one, so the slope moves
-only 0.2/21 off the prior.
+Without a prior, early slopes are noisy (`2.47` after 3 rows). The fading prior opens near `2.0` and moves to `2.19` as today's rows dominate. The permanent prior locks the slope at `2.01`, because `ridge=20` on the mean scale outweighs unit-variance rows twenty to one and moves only `0.2/21` off the prior.
+
+## Shrink toward a row-varying prior column
+
+When the prior changes from row to row — for example, coefficients exported by an external model or a prior-stage spec — pass a `List(Float64)` column name to `coef_prior` paired with `prior_weight`. If the parent spec can run inside the same model bank, prefer `prior_from` ([Shrink each group's fit toward a parent](shrink-each-groups-fit-toward-a-parent.md)).
+
+**A row's column value is treated as the prior after that row, so it never leaks into that row's own prediction.** Under `embargo`, `label_clock`, or a forward-looking formula target, the bank captures each held row's own `coef_prior` vector beside its features (8 bytes per float, counted toward `max_held_rows` and byte limits). When the delay clears and that row releases, the model learns it with its own captured prior rather than the releasing row's newer prior.
+
+1. **Provide a `List(Float64)` column in the input stream.** Each non-null row holds `len(features) + 1` floats when `fit_intercept=True` (intercept leading, then features in `features` order), or `len(features)` without an intercept. Multi-target specs accept either one vector per target concatenated (`len(targets)` times that width) or one vector broadcast across all targets. Null rows skip prior shrinkage on that row.
+2. **Set `coef_every=0` on any prior-stage spec producing that column.** Otherwise `ewridge` writes `coef` only on each group's final row of every chunk, making the second stage depend on chunk boundaries.
+3. **Pass `coef_prior="<col>"` and a positive `prior_weight` to `ewridge`.** Under `standardize=False`, `prior_weight` counts rows of a unit-variance feature. Under `standardize=True`, it counts rows consistently across every feature scale. Set `prior_include_intercept=False` to shrink only the slopes.
+4. **Keep `prior_from`, `feature_sets`, and `evidence=True` off.** Column priors compose with `standardize`, `window_size`, linear `constraints`, and slope bounds (`coef_min`, `coef_max`, `coef_sum`), while `min_weight` defaults to `0` under an active prior.
+
+Write a first-stage spec's `coef` column lazily to Parquet and feed it into a second-stage spec under a 10-unit embargo, reusing `today_prior.parquet`:
+
+```python
+# 1 and 2. Run a first-stage spec with coef_every=0 so every ready row writes a List(Float64) prior.
+upstream = rp.spec.ewridge(
+    "upstream", targets=["y"], features=["x"], clock="t", gap_cap=10.0,
+    half_life=500.0, embargo=10.0, coef_every=0,
+)
+(
+    pl.scan_parquet("today_prior.parquet")
+    .rheon.fit_predict([upstream])
+    .with_columns(prior_coef=pl.col("upstream").struct.field("coef"))
+    .drop("upstream")
+    .sink_parquet("prior_col.parquet")
+)
+
+# 3. Shrink a second-stage spec toward that column under the same 10-unit embargo.
+dynamic = rp.spec.ewridge(
+    "dynamic", targets=["y"], features=["x"], clock="t", gap_cap=10.0,
+    half_life=500.0, embargo=10.0,
+    coef_prior="prior_coef", prior_weight=20.0, prior_include_intercept=True,
+)
+dynamic_out = pl.scan_parquet("prior_col.parquet").rheon.fit_predict([dynamic]).collect()
+```
+
+Every row buffered in `dynamic`'s embargo keeps the `prior_coef` vector captured at prediction time and learns with it once the 10-unit embargo expires.
 
 ## Check the result
 
-**Read the slope at a few rows, as the recipe prints, with `coef_every=0`,
-which writes the coefficients on every row.** A prior that fades starts at
-`coef_prior` and ends at the fit with no prior. A prior held for good stays
-near `coef_prior`.
+**Inspect coefficient paths with `coef_every=0`**, which writes `coef` on every row. A fading static prior opens at `coef_prior` and converges to the unpenalized fit. A permanent prior stays anchored near `coef_prior`. A column prior pulls early or low-weight fits toward the column's values without shifting predictions on the row that supplied each vector.
 
 | what you see | what it means | what to do |
 |---|---|---|
-| the fit never leaves the prior | `ridge_scale` is `"mean"`, whose penalty never fades | give `ridge_scale="sum"` |
-| the prior has no effect on the first rows | `ridge` is small beside the rows' weight | give a larger `ridge`, the prior's weight in rows |
-| the intercept ignores its prior | under `"mean"` the intercept is not penalized | give `ridge_scale="sum"`, the one solve that penalizes the intercept |
-| `ValueError` naming `ridge_scale` | `"sum"` beside `standardize`, a grid of `ridge` values or feature sets, or `window_size` | give one ridge value and one feature set, without `standardize` or `window_size` |
-| `ValueError` naming `coef_prior` | the wrong number of vectors, a vector of the wrong length, or a value that is not finite | give one finite vector per target, `len(features) + 1` long with an intercept |
+| fit never leaves a static prior | `ridge_scale` is `"mean"`, so the penalty never fades | set `ridge_scale="sum"` |
+| static prior barely moves early rows | `ridge` is tiny beside the rows' weight | increase `ridge` to the prior's weight in rows |
+| intercept ignores its static prior | `"mean"` leaves the intercept unpenalized | set `ridge_scale="sum"` to penalize the intercept |
+| `ValueError` naming `ridge_scale` | `"sum"` paired with `standardize`, a `ridge` or `feature_sets` grid, or `window_size` | use one ridge value and one feature set, without `standardize` or `window_size` |
+| `ValueError` naming `coef_prior` | wrong vector count or length, non-finite entry, missing `prior_weight`, or paired with `prior_from` | pass finite static vectors (`len(features) + 1` with intercept), or a `List(Float64)` column name with `prior_weight` and no `prior_from` |
+| column prior shifts across chunk sizes | the prior-producing spec omitted `coef_every=0`, emitting `coef` only at chunk ends | set `coef_every=0` on the prior-producing spec |

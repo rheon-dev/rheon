@@ -1,120 +1,74 @@
 <!-- kind: how-to -->
 # Estimate a block's covariance from ticks
 
-This how-to is for anyone with tick prices of several series who wants the
-covariance and correlation of their returns over each block of the
-stream, such as a trading day. Noise in each tick's price inflates a
-plain realized covariance's variances, and so pulls its correlation toward
-zero. `rcov` estimates the covariance robust to
-that noise, and to series not observed on every row.
+Estimate block-level return covariances and correlations (such as daily matrices from intraday ticks) robustly in the presence of microstructure noise and asynchronous trading with `rcov`. Plain realized covariance suffers from noise-inflated variances and stale-price Epps attenuation. `rcov` provides kernel and pre-averaged estimators that recover the true correlation.
 
 ## Prerequisites
 
-These steps need the library and the prices:
+Prepare the environment and tick stream before estimating block covariances:
 
-- rheon installed with Polars, and numpy to make the example's data.
-- A stream of prices, one column per series, in clock order, and a column
-  that names each row's block, such as the trading day. The block column
-  is the spec's [group](../GLOSSARY.md#the-model-bank-and-what-it-reads),
-  and each block's estimate is written when the block closes.
-- For series that tick at their own times, either the prices carried
-  forward, as step 2 does, or the series put on one grid first, as [Align
-  series that tick at their own
-  times](align-series-that-tick-at-their-own-times.md) shows.
+- rheon installed with Polars, plus NumPy to generate the example data.
+- A clock-ordered stream of price columns plus a block identifier column (such as trading day). That column becomes the spec's [group](../GLOSSARY.md#the-model-bank-and-what-it-reads), and each block's matrix is emitted when the block closes.
+- For asynchronous series, either forward-fill prices within each block (as in step 2) or align ticks onto a shared refresh grid prior to fitting ([Align series that tick at their own times](align-series-that-tick-at-their-own-times.md)).
 
 ## Estimate each block's covariance
 
-`rcov` keeps no decay: a block's close ends its memory, so it refuses a
-`half_life` or `lam`. Each row writes only `weight_sum`, and each block's
-estimate is that block's row of `bank.closed_groups()`.
+Because closing a block ends its memory, `rcov` uses no decay and refuses `half_life` or `lam` (usable row weights must be `0` or `1`). On each row it writes only `weight_sum`. Each completed block's covariance matrix appears as a row in `bank.closed_groups()`.
 
-1. **Choose the estimator, `kind`, for the returns you have.**
-   [Regimes §8](../REGIMES.md#8-rcov-three-estimators-against-each-blocks-truth)
-   measures the three against each block's truth:
+1. **Choose `kind` to match your return quality.** [Regimes §8](../REGIMES.md#8-rcov-three-estimators-against-each-blocks-truth) benchmarks all three estimators against planted ground truth:
 
-   | `kind` | the estimator | use it on |
+   | `kind` | estimator | best for |
    |---|---|---|
-   | `"plain"` | `sum(x x')`, the plain realized covariance | clean returns, where it has the smallest error |
-   | `"kernel"` | the multivariate realized kernel (Barndorff-Nielsen, Hansen, Lunde & Shephard 2011), `sum_h k(h/(H+1)) Gamma_h` with Parzen weights and jittered end points | returns with measurement noise, which barely moves its error |
-   | `"preavg"` | the modulated realized covariance (Christensen, Kinnebrock & Podolskij 2010): returns pre-averaged over `k_n = ceil(theta * block_rows^0.6)` rows | series not observed on every row, where it is the least biased |
+   | `"plain"` | `sum(x x')`, plain realized covariance | clean, synchronous returns with negligible tick noise |
+   | `"kernel"` | multivariate realized kernel (Barndorff-Nielsen, Hansen, Lunde & Shephard 2011): `sum_h k(h/(H+1)) Gamma_h` with Parzen weights and jittered endpoints | noisy returns and refresh-time aligned streams (default) |
+   | `"preavg"` | modulated realized covariance (Christensen, Kinnebrock & Podolskij 2010): returns pre-averaged over `k_n = ceil(theta * block_rows^0.6)` rows | noisy, sparsely observed or asynchronous series carried forward |
 
-   On series put on one refresh grid, use `kind="kernel"`, the default.
-   The kernel's bandwidth `H` is set from the data. Give `bandwidth=` to
-   fix it.
+   For refresh-time aligned streams, keep `kind="kernel"` (default). Its bandwidth `H` is estimated automatically from the data unless you fix it via `bandwidth=`.
+2. **Difference prices within each block in the Polars query before the [model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads).** Apply `.diff().over("block")` so no return crosses a block boundary. For sparsely observed series, chain `forward_fill().over("block")` before `diff()`. The bank [skips](../GLOSSARY.md#the-model-bank-and-what-it-reads) any row containing a null return—including each block's first row and any leading rows before a series' first tick in the block.
+3. **Set `group` to the block column and `group_close="monotone"`.** Each block closes and emits its matrix as soon as the next block's first row arrives.
+4. **Provide `block_rows` (expected rows per block).** This sizes the internal ring buffer (counted against `max_state_bytes` and `bank.total_bytes()`) and sets `"preavg"`'s window. Treat it as a sizing hint rather than a hard row cap. Data-driven `"kernel"` requires `block_rows`, and `"preavg"` requires either `block_rows` or `preavg_rows`.
+5. **Pass `psd=False` under `"preavg"` when reading correlations directly.** This selects the bias-corrected balanced form with window `k_n = floor(theta * sqrt(block_rows))`, which achieved the lowest error in Regimes §8. Keep the default `psd=True` when subsequent steps require a guaranteed positive semi-definite matrix.
+6. **Create the model bank with `rp.ModelBank(specs)`.**
+7. **Stream the returns through `bank.fit(returns)`.**
+8. **Read finished blocks from `bank.closed_groups(name)`.** `rcov` and `rcorr` store the matrix's upper triangle row by row as a flat list—for two series, `rcorr` is `[1, r, 1]`, so element `1` is `r`. Companion fields include `rcov_n`, `rcov_kind`, `rcov_bandwidth_used`, `rcov_omega2`, `rcov_iv_sparse` (noise variance and sparse integrated variance behind the kernel bandwidth), and `rcov_iq` (a realized-quarticity proxy).
 
-2. **Compute the returns from the prices with Polars' `diff()` in the
-   query before the [model
-   bank](../GLOSSARY.md#the-model-bank-and-what-it-reads), over each block with `.over("block")`,** so that
-   no return spans two blocks. For a series not observed on every row,
-   carry its last price forward with `forward_fill().over("block")` before
-   the diff. The bank
-   [skips](../GLOSSARY.md#the-model-bank-and-what-it-reads) each row with a
-   null return: each block's first row, and, for a series carried forward,
-   every row up to and including its first price in the block.
-3. **Build the spec with `group` set to the block column and
-   `group_close="monotone"`,** which closes a block when the next one
-   starts.
-4. **Give `block_rows`, the block's expected length.** It sizes the record
-   of recent returns, a hint and not a limit, and sets `"preavg"`'s window.
-   The kernel with a bandwidth set from the data refuses a spec without
-   it, and so does `"preavg"` without `preavg_rows`.
-5. **For a correlation read on its own under `"preavg"`, give
-   `psd=False`.** It selects the balanced form, a shorter window of
-   `k_n = floor(theta * sqrt(block_rows))` rows with the bias term
-   subtracted, which was the more accurate on the streams Regimes §8
-   measures. It is not
-   always positive semi-definite, so keep the default, `psd=True`, where
-   the matrix must be.
-6. **Make a model bank of the specs with `rp.ModelBank(specs)`.**
-7. **Fit it with `bank.fit(returns)`.**
-8. **Read each block's row of `bank.closed_groups(name)`.** `rcov` and `rcorr` hold the upper
-   triangle of the matrix, row by row, as one flat list: for two series,
-   `[1, r, 1]` in `rcorr`, so `r` is its second entry. Beside them sit
-   `rcov_n`, `rcov_kind`, `rcov_bandwidth_used`, `rcov_omega2` and
-   `rcov_iv_sparse` (the noise variance and sparse integrated variance
-   behind the kernel's bandwidth), and `rcov_iq`, a realized-quarticity
-   proxy.
-
-This code makes 20 blocks of two prices whose returns correlate at 0.6,
-each tick measured with noise. The second series is observed on only
-about 30% of the rows. It carries that series forward, and prints each
-estimator's mean correlation over the blocks:
+This example simulates 20 blocks of two noisy price series whose latent returns correlate at `0.6`, with `p2` observed on only 30% of rows, comparing all four `rcov` variants in one pass:
 
 ```python
 import numpy as np
 import polars as pl
 from rheon import polars as rp
 
-# Two noisy prices whose returns correlate at 0.6; p2 is observed on about 30% of the rows.
+# Simulate 20 blocks of two noisy prices (latent correlation 0.6), observing p2 on only 30% of rows.
 rng = np.random.default_rng(4)
 blocks, rows = 20, 1_000
 z = rng.standard_normal((2, blocks * rows))
-latent = np.cumsum([z[0], 0.6 * z[0] + 0.8 * z[1]], axis=1)  # two efficient prices whose returns correlate at 0.6
-observed = latent + rng.normal(0.0, 0.7, latent.shape)        # each tick measured with noise
+latent = np.cumsum([z[0], 0.6 * z[0] + 0.8 * z[1]], axis=1)  # latent efficient prices (true corr = 0.6)
+observed = latent + rng.normal(0.0, 0.7, latent.shape)        # additive microstructure tick noise
 seen = rng.random(blocks * rows) < 0.3
 pl.DataFrame({
-    "block": np.repeat(np.arange(blocks), rows),              # a block id: a trading day, say
+    "block": np.repeat(np.arange(blocks), rows),              # block ID (e.g., trading day)
     "p1": observed[0], "p2": observed[1], "seen": seen,
 }).with_columns(
-    p2=pl.when("seen").then("p2"),                            # null where p2 was not observed
+    p2=pl.when("seen").then("p2"),                            # null where p2 did not trade
 ).drop("seen").write_parquet("blocks.parquet")
 
-# 2. Each price carried forward and differenced within its block.
+# 2. Forward-fill sparse ticks and compute within-block price differences.
 returns = pl.scan_parquet("blocks.parquet").with_columns(pl.col("p1", "p2").forward_fill().diff().over("block"))
 specs = [
     rp.spec.rcov(name, features=["p1", "p2"],
-                 group="block", group_close="monotone",       # 3. a block closes when the next starts
-                 kind=kind,                                   # 1. the estimator
-                 block_rows=rows,                             # 4. the block's expected length
-                 psd=psd)                                     # 5. False: the balanced pre-averaged form
+                 group="block", group_close="monotone",       # 3. close each block when the next begins
+                 kind=kind,                                   # 1. covariance estimator kind
+                 block_rows=rows,                             # 4. expected rows per block
+                 psd=psd)                                     # 5. False enables bias-corrected balanced preavg
     for name, kind, psd in [("plain", "plain", True), ("kernel", "kernel", True),
                             ("preavg", "preavg", True), ("balanced", "preavg", False)]
 ]
-bank = rp.ModelBank(specs)                                    # 6. the bank
-bank.fit(returns)                                             # 7. learn every block
-# 8. Each estimator's mean correlation over the blocks that closed.
+bank = rp.ModelBank(specs)                                    # 6. build model bank
+bank.fit(returns)                                             # 7. stream all blocks through the bank
+# 8. Average estimated correlations across closed blocks for each estimator.
 for name in ("plain", "kernel", "preavg", "balanced"):
-    closed = bank.closed_groups(name)                          # one row per block that closed
+    closed = bank.closed_groups(name)                          # one row per completed block
     print(f"{name}: mean correlation {closed['rcorr'].list.get(1).mean():.2f} over {closed.height} blocks (truth 0.60)")
 ```
 
@@ -125,22 +79,17 @@ preavg: mean correlation 0.64 over 19 blocks (truth 0.60)
 balanced: mean correlation 0.58 over 19 blocks (truth 0.60)
 ```
 
-The plain sum loses most of the correlation to the noise and the stale
-prices. The kernel recovers more of it, and the two pre-averaged forms
-come closest.
+Plain realized covariance collapses to `0.11` under tick noise and stale prices. The realized kernel recovers `0.47`, and the two pre-averaged estimators land right around the `0.60` truth (`0.64` and `0.58`).
 
 ## Check that it worked
 
-**Plant a known correlation in data shaped like yours, as the recipe
-does, and read which kind finds it.** Fit the kinds side by side in one
-bank: each is its own spec over the same returns.
+**Simulate noisy tick blocks matching your own sparsity and compare all `kind` options side by side in one bank.** Each variant runs over the same stream at minimal overhead.
 
 | what you see | what it means | what to do |
 |---|---|---|
-| one block fewer than the data holds | under `group_close="monotone"` the last block closes only when a later one arrives | expected; a block that ends the input has no estimate |
-| a block's `rcov` and `rcorr` null | the block was too short to estimate from, which gives nulls, not an error | check that the block column groups the rows you mean |
-| `rcov_psd_repaired` true | the estimate had to be made positive semi-definite, by clipping a negative eigenvalue under `psd=True` | read the repaired estimate; null there means the repair could not run, as on an entry that is not finite or a failed eigendecomposition |
-| a `ValueError` naming `half_life` or `lam` | a block's close ends its memory, so `rcov` refuses a decay | drop `half_life` and `lam` |
+| one fewer block than total blocks in the file | `group_close="monotone"` closes a block only once a subsequent block key arrives | expected; the final block stays open until the next block arrives |
+| `rcov` and `rcorr` null for a block | the block had too few usable returns to estimate (for instance shorter than the kernel's `2m` endpoint stretch) | verify the block grouping column and tick density |
+| `rcov_psd_repaired` is `True` | negative eigenvalues were clipped under `psd=True` to restore positive semi-definiteness | inspect the repaired matrix; null means repair failed (non-finite entry or failed eigendecomposition) |
+| `ValueError` naming `half_life` or `lam` | block closure defines `rcov`'s memory, so exponential decay is refused | omit `half_life` and `lam` |
 
-Every parameter and every field of the closed block is in `rcov`'s
-[docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.rcov).
+See [`rheon.spec.rcov`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.rcov) for every parameter and closed-block field.

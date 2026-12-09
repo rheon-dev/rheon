@@ -1,124 +1,77 @@
 <!-- kind: how-to -->
 # Reproduce an earlier version's fit
 
-This how-to is for anyone who needs the numbers an earlier release of
-rheon gave for a spec, such as to compare a fit made before an
-upgrade with one made after it.
+Restore an earlier rheon release's behavior when comparing models across an upgrade or auditing historical outputs, using the compatibility settings documented in the [CHANGELOG](../../CHANGELOG.md).
 
-Most changes to a model's numbers between releases have no setting that
-undoes them. A few have one: the [CHANGELOG](../../CHANGELOG.md) entry
-that changed a default names the setting that gives back the numbers of
-the release before. To go on from a fit an earlier release saved, load
-its [state](../GLOSSARY.md#saving-and-serving) instead, as [Resume from a
-saved state](resume-from-a-saved-state.md) shows. A state saved by 1.0.0
-or later loads, and continues as the CHANGELOG says for each change since:
-most to the bit. One saved by 0.13.0 or earlier is refused, so refit its
-rows under the settings on this page.
+Most numerical fixes between releases have no opt-out setting, while changed defaults and a few semantic changes provide explicit compatibility settings. To continue learning from a fit saved by 1.0.0 or later, load its [state](../GLOSSARY.md#saving-and-serving) directly instead ([Resume from a saved state](resume-from-a-saved-state.md)). States from 0.13.0 or earlier are refused and must be refitted using the settings here.
 
 ## Prerequisites
 
-These steps need the earlier release's number and the spec it ran:
+Gather the target release version and the original spec definition:
 
-- rheon installed with Polars, and
-  [Example data](../EXAMPLE-DATA.md) built. The example reads
-  `ticks.parquet`, 400 rows that Example data writes.
-- The release whose numbers you want, such as 1.2.0, and the
-  [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) you ran under it.
+- rheon installed with Polars, and [Example data](../EXAMPLE-DATA.md) built. The example reads `ticks.parquet` (400 rows).
+- The exact release version you want to match (such as `1.2.0` or `2.0.0`) and the [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) originally run on it.
 
 ## Give the setting that undoes a change
 
-A setting gives back an earlier release's numbers only where the CHANGELOG
-names it as the way back, so start from the CHANGELOG.
+Only changes that the CHANGELOG explicitly pairs with a restoration setting can be undone by parameters, so check the CHANGELOG first.
 
-1. **Read every CHANGELOG entry for your spec's model between the earlier
-   release and this one.** Each entry that moves the model's numbers says
-   by how much, and an entry with a way back names its setting.
-2. **Give the spec each setting the entries name.** These are the
-   settings the CHANGELOG names as a way back:
+1. **Inspect every CHANGELOG entry for your model between the target release and your current version.** Each numerical entry states the magnitude of its move and names any setting that restores the prior default or meaning.
+2. **Apply every applicable compatibility setting to your spec:**
 
-   | to get the numbers of | for | give | what it gives back |
+   | target release | model / feature | setting to pass | what it restores |
    |---|---|---|---|
-   | 1.4.0 | `huber`, `quantile` and `sgd(loss="huber")` | `refit_budget=256 * (features + 26) / (features + 20)`, in MiB; `refit_budget=256` under `huber_scale="rms"` | 1.4.0's groups that refit, which its default of 256 MiB held (see *The refit's budget* below) |
-   | 1.4.0 | `corrchange(kind="window")` | `permute_every_rows=50` | 1.4.0's schedule of draws for the critical value: one every 50 rows, where the default is one every `window_rows`. The statistic itself still moves in its last bits, since it is now merged from blocks of rows |
-   | 1.3.0 and earlier, before the refit existed | `huber` | `huber_refit_rows=0` | numbers close to those releases', with the median absolute deviation (MAD) read from fixed buckets, as those releases read it ([How a stream keeps a median](../explanation/robust-scale.md#how-a-stream-keeps-a-median)) |
-   | 1.3.0 and earlier, before the refit existed | `quantile` | `quantile_refit_rows=0` | numbers close to those releases', from the fit made in one pass |
-   | 1.2.0 and earlier, before `huber_scale` existed | `huber` | `huber_scale="rms"`, and `huber_refit_rows=0` | the scale those releases read: the residuals' root mean square, with no median to keep |
-   | 0.13.0 | `ew_cov` | `bias=True` | the variances without the correction `bias=False`, the default, applies: Kish's `n/(n-1)` |
-   | 0.13.0 | a spec under `window_size` | `closed="both"` | the [hard window](../GLOSSARY.md#fitting-a-model)'s old edge, to the bit: a row exactly `window_size` old stays in |
-   | 0.13.0 | a spec with `emit_drift` and a clock | `drift_threshold=20.0` on a numeric clock, `"20s"` on a temporal one | the drift test's old threshold, which every temporal clock read in seconds |
+   | 2.0.0 | `bocpd` with numeric `hazard` (or no clock) | `hazard_rows=...` | 2.0.0's row-count reading of `hazard` (in 2.1.0, `hazard` became a clock span) |
+   | 2.0.0 | `marginal` with bins | `bin_warm_rows=1000` | 2.0.0's fixed 1,000-row bin warm-up (in 2.1.0, default became `ceil(125 · bins² / 32)`, capped by `bin_budget`) |
+   | 1.4.0 | `huber`, `quantile`, and `sgd(loss="huber")` | `refit_budget=256 * (features + 26) / (features + 20)` in MiB (`refit_budget=256` under `huber_scale="rms"`) | 1.4.0's set of groups that refit under its 256 MiB default (see budget note below) |
+   | 1.4.0 | `corrchange(kind="window")` | `permute_every_rows=50` | 1.4.0's permutation cadence (every 50 rows instead of every `window_rows`; last bits still shift due to block merging) |
+   | 1.3.0 and earlier | `huber` | `huber_refit_rows=0` | pre-refit one-pass fit with fixed-bucket MAD scale ([How a stream keeps a median](../explanation/robust-scale.md#how-a-stream-keeps-a-median)) |
+   | 1.3.0 and earlier | `quantile` | `quantile_refit_rows=0` | pre-refit one-pass fit |
+   | 1.3.0 and earlier | `marginal(bin_stat="huber")` | `bin_refit_rows=0` | pre-refit Huber bins |
+   | 1.3.0 and earlier | `hmm` | `warm_rows=50` | 1.3.0's 50-row warm-up buffer (increased to 1,000 in 1.4.0) |
+   | 1.2.0 and earlier | `huber` | `huber_scale="rms"`, `huber_refit_rows=0` | pre-MAD root-mean-square residual scale with no refit |
+   | 0.13.0 | `ew_cov` | `bias=True` | uncorrected variances before default Kish `n/(n-1)` correction (`bias=False`) |
+   | 0.13.0 | any spec with `window_size` | `closed="both"` | exact old [hard window](../GLOSSARY.md#fitting-a-model) edge keeping rows exactly `window_size` old |
+   | 0.13.0 | any clocked spec with `emit_drift` | `drift_threshold=20.0` (numeric clock) or `"20s"` (temporal clock) | 0.13.0's old drift threshold (temporal clocks previously interpreted it in seconds) |
 
-3. **Fit the spec as before.** Nothing else in the run changes.
+   Other 2.1.0 semantic changes have no compatibility flag — including `deco`'s `rho`, `corrchange`'s `monitor` and `sequential` statistics, zero-weight query rows, `hmm` covariance forgetting, and `withheld_reason` becoming `Categorical`. Pin `rheon>=2.0,<2.1` to keep 2.0.0 outputs ([Meanings changed in 2.1.0](../VERSIONS.md#meanings-changed-in-210)).
 
-**Each setting undoes one change, at the release that made it.** A later
-entry can move the same model's numbers again, with no setting to undo it,
-so step 1 reads every entry between the two releases. Under
-`huber_scale="rms"`, with the default `min_weight` on unit weights,
-`huber_refit_rows=0` gave 1.3.0's numbers to the bit on the stream it was
-tested on. With another `min_weight` or other weights, `huber`'s first
-rows differ from 1.3.0's, with no setting to undo it.
+3. **Run the spec normally.** No other pipeline code needs to change.
 
-**The refit's budget gives back 1.4.0's groups, not every number.** The
-default `refit_budget` is now 320 MiB, which at 5 features and 500 rows
-refits 2,706 groups of one target, where 1.4.0's 256 MiB refit 2,684.
-The table's formula refits the same groups as 1.4.0 did, and for a
-budget `B` given to 1.4.0, give `B · (features + 26) / (features + 20)`.
-The rows before each refit still read this release's scale, with no setting to undo it.
-[Defaults changed in a minor
-release](../VERSIONS.md#defaults-changed-in-a-minor-release) says why
-each group now reserves more.
+**Each parameter reverts only one release's change, and later fixes can still move outputs.** For instance, under `huber_scale="rms"` with default `min_weight` and unit weights, `huber_refit_rows=0` reproduced 1.3.0 bit for bit on the test stream, whereas custom weights or `min_weight` still differ on early rows. Likewise, `sgd(loss="huber")` cannot reproduce releases before 1.4.0 because `sgd`'s step rule changed independently; `huber_refit_rows=0` yields the current one-pass step rule.
 
-For `marginal`'s Huber bins, whose reservation grew by a different share,
-find the budget from the warning each of the two releases gives. A release warns
-only where the budget binds, so run on input with enough groups to reach
-it:
+**Matching 1.4.0's `refit_budget` restores which groups refit rather than every intermediate number.** The default `refit_budget` rose from `256` to `320` MiB in 1.5.0 because each buffered MAD row added 48 bytes. At `5` features and `500` rows, `320` MiB refits `2,706` single-target groups compared to `2,684` under 1.4.0's `256` MiB ([Defaults changed in a minor release](../VERSIONS.md#defaults-changed-in-a-minor-release)). For any custom 1.4.0 budget `B`, pass `B · (features + 26) / (features + 20)`; pre-refit rows still use the current scale estimator.
 
-1. **Run the spec under 1.4.0, and read its readiness warning's "KB a
-   group".**
-2. **Run it under this release, and read its warning's "each group
-   reserving … KiB".**
-3. **Give `refit_budget` 256 times the second figure over the first.**
-   Both figures are rounded, so this comes close to 1.4.0's groups but is
-   not exact.
-4. **Compare the group each warning names as the first to give its refit
-   up,** across the two runs.
+For `marginal`'s Huber bins, whose per-group reservation grew by a different factor, derive the equivalent budget from each release's readiness warning on enough groups to hit the cap:
 
-**`sgd(loss="huber")` has no way back past 1.3.0.** `sgd`'s steps have
-changed since, so `huber_refit_rows=0` gives the one-pass fit of its
-current steps, which no earlier release gave.
+1. **Run the spec on 1.4.0** and note `"KB a group"` in its readiness warning.
+2. **Run the spec on your current release** and note `"each group reserving … KiB"` in its warning.
+3. **Set `refit_budget` to `256` times the second number divided by the first** (approximate due to rounding).
+4. **Confirm that both runs name the same first group giving up its refit.**
 
-This code fits `huber` with both settings of 1.2.0's row, on
-`ticks.parquet` from [Example data](../EXAMPLE-DATA.md), and
-writes its output to `huber-now.parquet`:
+This example runs `huber` with both 1.2.0 compatibility settings on `ticks.parquet` from [Example data](../EXAMPLE-DATA.md):
 
 ```python
-# huber as 1.2.0 fitted it: the residuals' root mean square as its scale, and no refit.
+# Fit huber using 1.2.0's RMS scale and one-pass behavior (no initial refit).
 as_in_1_2_0 = rp.spec.huber("robust", targets=["y"], features=["x0", "x1"], clock="t", half_life=600.0, gap_cap=300.0,
-                        huber_scale="rms",          # the scale before huber_scale existed
-                        huber_refit_rows=0)         # no refit of the first rows
+                        huber_scale="rms",          # restore 1.2.0 RMS scale
+                        huber_refit_rows=0)         # disable the initial refit added in 1.4.0
 pl.scan_parquet("ticks.parquet").rheon.fit_predict([as_in_1_2_0]).sink_parquet("huber-now.parquet")
 ```
 
 ## Check the result
 
-**Compare the predictions with the earlier release's, row by row, on the
-same input.**
+**Diff predictions row by row against the earlier release in an isolated virtual environment.**
 
-1. **Install the earlier release in an environment of its own,** so that
-   it does not replace this one. A release before 2.0 is published under
-   the package's earlier name, polars-online:
+1. **Install the earlier release into a separate environment.** Releases before 2.0 were published under the old package name `polars-online`:
 
    ```sh
    python -m venv old-env
    old-env/bin/python -m pip install "polars-online==1.2.0"
    ```
 
-   On Windows the environment's Python is `old-env\Scripts\python`.
-2. **Run the same spec there, without the settings it did not have yet.**
-   Save this code as `fit_old.py`. It is the spec of the example, with no
-   `huber_scale` and no `huber_refit_rows`, and it writes its output to
-   `huber-1.2.0.parquet`. For a release before 2.0, such as 1.2.0, change
-   the import to `import polars_online as rp` and `.rheon` to `.online`,
-   the names that release has:
+   On Windows, invoke `old-env\Scripts\python`.
+2. **Run the original spec in that environment** (omitting keywords introduced in later releases) and write `huber-1.2.0.parquet`. Save this script as `fit_old.py`; when targeting a pre-2.0 release such as 1.2.0, replace `from rheon import polars as rp` with `import polars_online as rp` and `.rheon` with `.online`:
 
    ```python
    import polars as pl
@@ -128,23 +81,17 @@ same input.**
    pl.scan_parquet("ticks.parquet").rheon.fit_predict([then_spec]).sink_parquet("huber-1.2.0.parquet")
    ```
 
-   Run it with the earlier release's Python, in the directory that holds
-   `ticks.parquet`:
+   Execute `fit_old.py` with the isolated Python interpreter in the directory containing `ticks.parquet`:
 
    ```sh
    old-env/bin/python fit_old.py
    ```
-3. **Compare each `pred_<target>` field of the two outputs.** This code
-   prints the largest difference:
+3. **Measure the maximum absolute difference on each `pred_<target>` field across all rows:**
 
    ```python
-   then = pl.read_parquet("huber-1.2.0.parquet")["robust"].struct.field("pred_y")   # the earlier release's output
+   then = pl.read_parquet("huber-1.2.0.parquet")["robust"].struct.field("pred_y")   # earlier release output
    now = pl.read_parquet("huber-now.parquet")["robust"].struct.field("pred_y")
    print(f"largest difference: {(now - then).abs().max()}")
    ```
 
-A difference of 0 is the earlier release's fit to the bit. A difference
-beyond rounding comes from a change that one of the CHANGELOG entries
-names, the ones step 1 of [Give the setting that undoes a
-change](#give-the-setting-that-undoes-a-change) reads. A different Polars
-or another platform can move the last bits.
+A maximum difference of `0` confirms bit-for-bit reproduction. Differences beyond last-bit platform or Polars rounding come from intermediate CHANGELOG fixes identified in step 1 of [Give the setting that undoes a change](#give-the-setting-that-undoes-a-change).

@@ -1,51 +1,29 @@
 <!-- kind: how-to -->
 # Check that a fit is determined
 
-This how-to is for anyone who fits least squares from a
-[Gram](../GLOSSARY.md#fitting-a-model) and wants to know whether nearly
-dependent columns leave its coefficients undetermined. You read Belsley's
-condition indexes and the variance inflation factors from the Gram, find
-the columns involved, and refit without one of them.
+Diagnose near-collinearity directly from a [Gram](../GLOSSARY.md#fitting-a-model) using Belsley's condition indexes (`rheon.gram.condition`) and variance inflation factors (`rheon.gram.vif`), pinpoint the collinear features, and refit cleanly on a reduced subset (`rheon.gram.subset`).
+
+Run this check before interpreting slopes from [Fit a ridge from a Gram](fit-a-ridge-from-a-gram.md) or [Keep a Gram per block in one pass](fit-weekly-grams-in-one-pass.md) whenever features might nearly repeat each other.
 
 ## Prerequisites
 
-These steps need the library and a Gram:
+You need rheon with Polars and NumPy, plus a Gram to inspect:
 
-- rheon installed with Polars and numpy, an optional extra, which
-  `pip install "rheon[polars,numpy]"` adds. The recipe generates its own
-  data.
-- A Gram, as `bank.gram(name)` returns it for an `ewridge`, `lasso` or
-  `ew_cov` spec, or one pooled from blocks ([Pool
-  Grams](pool-grams.md)).
-- [Is the fit determined?](../GRAM.md#is-the-fit-determined) defines the
-  variance inflation factor and Belsley's condition indexes, and says how
-  to read each.
+- rheon installed with Polars and NumPy (`pip install "rheon[polars,numpy]"`). The recipe generates its own synthetic data.
+- A Gram from `bank.gram(name)` on an `ewridge`, `lasso`, or `ew_cov` spec, or a pooled Gram ([Pool Grams](pool-grams.md)).
+- [Is the fit determined?](../GRAM.md#is-the-fit-determined) defines variance inflation factors and Belsley's condition indexes and explains how to interpret them.
 
 ## Find the columns that leave a fit undetermined
 
-Use this before you read a fit's coefficients, whenever its columns may
-be nearly dependent.
+Run these diagnostics whenever correlated or derived columns could split a true effect unpredictably across coefficients.
 
-1. **Read Belsley's diagnostics with `rheon.gram.condition(g)`.** It returns
-   the `condition_indexes`, and the `proportions`: each column's share of
-   its coefficient's variance in each component, with the intercept among
-   the `columns`.
-2. **Look for an index above 30 whose component holds more than half the
-   variance of two or more columns.** Those columns are the dependency.
-3. **Read each column's variance inflation factor with
-   `rheon.gram.vif(g)`.** A VIF of 10 makes a coefficient's standard error
-   3.2 times as wide as it would be with its column uncorrelated with the
-   rest. Read a VIF past 1e10 as an exact dependency.
-   `rheon.gram.correlation(g)` gives the correlation matrix behind it.
-4. **Refit on a subset that leaves one of the dependent columns out,**
-   with `rheon.gram.subset(g, ["intercept", ...])` and `rheon.gram.solve`. Keep
-   `"intercept"` among the columns, since a subset without it is fitted
-   through the origin.
-5. **Compare the t with and without that column,** with
-   `rheon.gram.coef_stats`.
+1. **Compute Belsley's diagnostics with `rheon.gram.condition(g)`.** It returns `condition_indexes` and `proportions` (each column's share of coefficient variance per singular component, including `"intercept"` in `columns`).
+2. **Flag any index above 30 where two or more columns have variance shares above 0.5.** Those columns form the near-dependency.
+3. **Inspect variance inflation factors with `rheon.gram.vif(g)`.** A VIF of 10 widens a standard error by `3.2×` relative to an orthogonal feature. Treat a VIF above `1e10` as an exact linear dependency, and call `rheon.gram.correlation(g)` to view the underlying correlation matrix.
+4. **Drop one collinear column and refit via `rheon.gram.subset(g, ["intercept", ...])` and `rheon.gram.solve`.** Keep `"intercept"` in the subset list, or the refit passes through the origin.
+5. **Compare t statistics before and after dropping the column** with `rheon.gram.coef_stats`.
 
-The recipe has five independent features and a sixth, `x5`, that is
-`x1 + x2` plus a little noise of its own:
+This recipe generates five independent features plus a sixth column `x5 = x1 + x2` with small noise, then detects and removes the dependency directly from the Gram:
 
 ```python
 import numpy as np
@@ -53,7 +31,7 @@ import polars as pl
 
 from rheon import polars as rp
 
-# Five features, and a sixth that is nearly the sum of two of them: x5 = x1 + x2 + a little noise.
+# Build five independent features plus a near-linear combination: x5 = x1 + x2 + small noise.
 rng = np.random.default_rng(11)
 n = 5_000
 x = rng.standard_normal((n, 5))
@@ -62,7 +40,7 @@ y = x @ [0.5, 0.4, 0.3, 0.2, 0.1] + rng.standard_normal(n)
 features = ["x0", "x1", "x2", "x3", "x4", "x5"]
 pl.DataFrame({**dict(zip(features, [*x.T, x5])), "y": y}).write_parquet("near.parquet")
 
-# One pass leaves one Gram of the six features.
+# Accumulate one unweighted Gram across all 5,000 rows.
 spec = rp.spec.ewridge(
     "fit", targets=["y"], features=features, half_life=float("inf"), solve_every=float("inf")
 )
@@ -70,15 +48,16 @@ bank = rp.ModelBank([spec])
 bank.fit(pl.scan_parquet("near.parquet"))
 g = bank.gram("fit")[0]
 
-# 1 to 3. Belsley's indexes, each column's share of the last component, and the VIFs.
-cond = rp.gram.condition(g)  # Belsley's diagnostics, with the intercept among the columns
+# 1 to 3. Read Belsley's condition indexes, last-component variance shares, and VIFs.
+cond = rp.gram.condition(g)  # includes "intercept" alongside all features
 print("condition indexes: " + ", ".join(f"{v:.1f}" for v in cond["condition_indexes"]))
-last = cond["proportions"][-1]  # each column's share of its variance in the last component
+last = cond["proportions"][-1]  # variance shares on the largest condition index
 print("shares of the last: " + ", ".join(f"{c} {p:.2f}" for c, p in zip(cond["columns"], last)))
 print("VIF: " + ", ".join(f"{c} {v:.0f}" for c, v in zip(features, rp.gram.vif(g))))
-# 4 and 5. The t with x5 in the fit, and without it.
+
+# 4 and 5. Compare feature t statistics with x5 included vs. dropped.
 for cols in (features, features[:5]):
-    part = rp.gram.subset(g, ["intercept", *cols])  # without "intercept", a fit through the origin
+    part = rp.gram.subset(g, ["intercept", *cols])  # keep "intercept" to avoid forcing fit through origin
     t = rp.gram.coef_stats(part, rp.gram.solve(part))["t"]
     print(f"t with {len(cols)} features: " + ", ".join(f"{c} {v:.1f}" for c, v in zip(cols, t[1:])))
 ```
@@ -91,20 +70,14 @@ t with 6 features: x0 35.7, x1 0.3, x2 0.0, x3 14.8, x4 8.2, x5 1.1
 t with 5 features: x0 35.7, x1 29.1, x2 22.2, x3 14.8, x4 8.2
 ```
 
-One condition index, 57.1, stands far above the others, and its component
-holds all of the variance of `x1`, `x2` and `x5`: the dependency, and its
-three columns. Their VIFs are 399 to 816. With `x5` in the fit, the t of
-`x1` and `x2` falls from 29.1 and 22.2 to 0.3 and 0.0, while `x0`, `x3`
-and `x4` keep theirs.
+One condition index (57.1) stands far above the rest, and its component accounts for 100% of the variance of `x1`, `x2`, and `x5` (VIFs 399 to 816). Including `x5` collapses the t statistics of `x1` and `x2` from 29.1 and 22.2 down to 0.3 and 0.0, while leaving orthogonal columns (`x0`, `x3`, `x4`) untouched.
 
 ## Check the result
 
-**A fit is determined when no condition index stands above 30 with two or
-more columns' shares above 0.5 in its component.** Run step 1 again on the
-columns you keep. What else you may see, and what to do:
+**Re-run `rheon.gram.condition` on the reduced Gram and verify that no index exceeds 30 with two or more columns sharing over 0.5 of its variance.**
 
-| what you see | what it means | what to do |
+| symptom | cause | fix |
 |---|---|---|
-| one index above 30, with two or more columns' shares above 0.5 | those columns are nearly dependent, and only their combined effect is fixed | drop one of them, combine them into one column with Polars' `with_columns` in the query before the bank ([Data quality](../DATA-QUALITY.md#collinear)), or fit with a ridge, `rheon.gram.solve(g, ridge=..., standardize=True)` ([Fit a ridge from a Gram](fit-a-ridge-from-a-gram.md)) |
-| a VIF past 1e10 | an exact dependency, which rounding left finite ([`vif`'s reference](https://rheon-dev.github.io/rheon/gram.html#rheon.gram.vif)) | drop a column of the dependency |
-| the intercept's share above 0.5 in a component with a large index | a column's level is far above its spread, so it depends on the intercept | read the columns that share the component with it, as in the first row |
+| index above 30 with two or more columns sharing over 0.5 | those columns are nearly collinear, so only their combined effect is identified | drop one column, merge them via Polars' `with_columns` before the bank ([Data quality](../DATA-QUALITY.md#collinear)), or add ridge shrinkage with `rheon.gram.solve(g, ridge=..., standardize=True)` ([Fit a ridge from a Gram](fit-a-ridge-from-a-gram.md)) |
+| VIF past `1e10` | exact linear dependency kept finite only by floating-point rounding ([`vif` API reference](https://rheon-dev.github.io/rheon/gram.html#rheon.gram.vif)) | drop one column participating in the dependency |
+| `"intercept"` share exceeds 0.5 on a high index | a feature's mean level is huge relative to its spread, making it collinear with the constant column | inspect the features sharing that component and center or drop them |

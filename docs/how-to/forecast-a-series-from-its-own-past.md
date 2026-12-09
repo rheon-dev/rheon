@@ -1,65 +1,42 @@
 <!-- kind: how-to -->
 # Forecast a series from its own past
 
-This how-to is for anyone who predicts the next value of a series, such as
-an hourly load or a daily spread, from its last values, and does not know
-how many of them matter. It fits `ar`, an autoregression that keeps each
-target's last values itself, so no lag columns are built in the query,
-and lets it choose the number of lags as the stream runs.
+Predict the next value of a time series (such as an hourly load or a daily spread) from its own past values without creating manual lag columns. Use `ar` to fit an exponentially weighted autoregression that maintains each target's lag buffer internally and selects the active lag order online as rows stream past.
 
 ## Prerequisites
 
-These steps need the library and the series:
+Before you start, make sure you have:
 
-- rheon installed with Polars, and numpy for the recipe, which builds its
-  own data and saves it to a parquet file.
-- The series as a column, one row a step in
-  [clock](../GLOSSARY.md#time) order. For one series per group, give the
-  spec a `group` column, as [Fit one model per
-  group](fit-one-model-per-group.md) shows.
-- The parameters of
-  [`rp.spec.ar`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ar),
-  which its docstring defines. Its entry in
-  [MODELS.md](../MODELS.md#ar--an-autoregression-on-the-targets-own-past)
-  gives the update.
+- rheon installed with Polars, plus NumPy for the recipe (which builds its own Parquet input).
+- Your target series in a column ordered by its [clock](../GLOSSARY.md#time), one row per step. To fit an independent autoregression per group, pass a `group` column ([Fit one model per group](fit-one-model-per-group.md)).
+- Familiarity with [`rp.spec.ar`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ar) parameters and its equations in [MODELS.md](../MODELS.md#ar--an-autoregression-on-the-targets-own-past).
 
 ## Fit the lags and choose how many
 
-`ar` regresses each row's target on the target's own last values, by
-exponentially weighted least squares, and predicts the row before it
-learns it. Under `select`, it fits every order from 0 lags to `lags` on
-the same rows after each learned row, and predicts from the order an
-information criterion picks.
+`ar` regresses each target on its own recent values using exponentially weighted least squares and predicts each row before learning it. When `select` is set, the model evaluates every lag order from `0` up to `lags` on the exact same rows after each learned row and predicts using the order chosen by the information criterion.
 
-1. **Name the series in `targets`.** Each target is its own series, with
-   its own lags and fit.
-2. **Give `lags` the most lags you would consider,** such as 10, or a list
-   such as `[1, 2, 24]` for an hourly series with a daily lag.
-3. **Give `select="bic"` to choose the order on each row.** `"aic"` keeps
-   more lags, and `"hqic"` sits between the two.
-4. **Give `half_life`:** `float("inf")` for a fit of the whole history, or
-   a number of rows for dynamics that drift.
-5. **Add `features` for inputs known at the row,** such as a calendar
-   column. Their coefficients follow the lags'.
-6. **Run the query, and read `pred_<t>`.** It is null until the target
-   has as many values as its largest lag, and its fit is defined.
+1. **List the target series in `targets`.** Each target maintains its own lag buffer and regression fit.
+2. **Set `lags` to the maximum lag order you want to consider**, such as `10`, or pass an explicit list of lags such as `[1, 2, 24]` for an hourly series with a daily cycle.
+3. **Pass `select="bic"` to select the lag order online on every row.** `"aic"` tends to retain more lags, while `"hqic"` sits between the two.
+4. **Choose `half_life`.** Use `float("inf")` to weigh the entire history equally, or set a finite half-life in rows or clock units when dynamics drift over time.
+5. **Pass exogenous `features` known at prediction time** (such as a calendar indicator). Their coefficients appear after the lag coefficients in `coef`.
+6. **Run the query and read `pred_<t>`.** Predictions stay null until the target has accumulated `max(lags)` values and its fit is well-determined.
 
-This code draws 3,000 rows of an AR(2), and fits it with 10 lags, with 10
-lags under `select="bic"`, and with the true 2:
+This recipe simulates `3,000` rows from an AR(2) process and compares three specs in one pass: all `10` lags, online order selection with `select="bic"` up to `10` lags, and the true order `2`:
 
 ```python
 import numpy as np
 import polars as pl
 from rheon import polars as rp
 
-# y = 2 + 0.6 y[-1] - 0.3 y[-2] + noise of variance 1.
+# Simulate y[t] = 2 + 0.6*y[t-1] - 0.3*y[t-2] + N(0, 1) noise.
 rng = np.random.default_rng(3)
 y = [5.0, 5.0]
 for e in rng.standard_normal(3_000):
     y.append(2.0 + 0.6 * y[-1] - 0.3 * y[-2] + e)
 pl.DataFrame({"y": y}).write_parquet("series.parquet")
 
-# 1 to 4. Every lag up to 10, the order BIC chooses up to 10, and the true order.
+# Compare fixed AR(10), online BIC selection up to lag 10, and the true AR(2).
 inf = float("inf")
 specs = [
     rp.spec.ar("all_10", targets=["y"], lags=10, half_life=inf),
@@ -68,7 +45,7 @@ specs = [
 ]
 out = pl.scan_parquet("series.parquet").rheon.fit_predict(specs).collect().with_row_index("row")
 
-# 6. Each fit's mean squared error on rows 20 to 199, and on the rows after.
+# Measure early (rows 20 to 199) and late (row 200 onward) mean squared error.
 for spec in ("all_10", "bic", "true_2"):
     resid = out[spec].struct.field("resid_y")
     early, late = resid.filter(out["row"].is_between(20, 199)), resid.filter(out["row"] >= 200)
@@ -81,17 +58,14 @@ bic: rows 20-199 1.074, rows 200 on 1.009
 true_2: rows 20-199 1.047, rows 200 on 1.009
 ```
 
-On the early rows, the fit of every lag errs a quarter above the noise's
-variance of 1, since its eight useless coefficients are still noisy. The
-chosen order errs nearly as little as the true one. Once the rows are
-many, every fit is near 1.
+On rows 20 to 199, fitting all 10 lags incurs 25% extra error above the irreducible noise variance of 1 because its eight superfluous lags are still noisy. Online `select="bic"` tracks the true AR(2) closely from early in the stream, and all three converge toward `1` once enough rows accumulate.
 
 ## Read the chosen order
 
-**Read the coefficients with `bank.coef()`.** Under `select`, each lag
-past the chosen order reads 0.
+**Inspect the selected lags with `bank.coef()`.** Under `select`, every lag beyond the currently chosen order reports `0.0`:
 
 ```python
+# Fit the BIC-selected spec and inspect its final lag coefficients.
 bank = rp.ModelBank(specs[1:2])
 bank.fit(pl.scan_parquet("series.parquet"))
 print(", ".join(f"{term} {coef:.3f}" for term, coef in bank.coef().select("term", "coef").iter_rows()))
@@ -101,24 +75,17 @@ print(", ".join(f"{term} {coef:.3f}" for term, coef in bank.coef().select("term"
 intercept 2.008, lag1 0.612, lag2 -0.307, lag3 0.000, lag4 0.000, lag5 0.000, lag6 0.000, lag7 0.000, lag8 0.000, lag9 0.000, lag10 0.000
 ```
 
-BIC chose 2 lags, and their coefficients are near the planted 0.6 and
-−0.3.
+BIC selects `2` lags and recovers coefficients close to the planted `0.6` and `−0.3`, zeroing lags `3` through `10`.
 
 ## Check the result
 
-**Compare the mean of `resid_<t>` squared with the series' own variance.**
-A fit that forecasts the series errs by less than its variance, and by
-its noise's variance once it is right.
+**Compare the mean of squared `resid_<t>` against the target's unconditional variance.** A useful autoregression achieves lower squared error than the raw series variance and approaches the underlying noise variance once correctly specified.
 
 | what you see | what it means | what to do |
 |---|---|---|
-| `pred_<t>` null for a few rows after a session change or a gap | the lags were emptied, since the rows on either side are not adjacent; the fit is kept | nothing; the next `max(lags)` values refill them |
-| an hourly series whose lag 24 reads the wrong hour after a missing row | a lag counts learned rows, not hours | give `spacing="1h"` on a temporal clock, so a lag is that many hours and a missing hour is a hole |
-| the chosen order at `lags` on most rows | the series holds more lags than you allowed | increase `lags`, or add the season's lag to a list |
-| an error that `select` needs `ridge` 0 | the criteria compare least-squares fits | leave `ridge` out |
+| `pred_<t>` is null for a few rows after a session change or gap | the model cleared its lag buffer because rows across the gap are not adjacent, while preserving the learned fit | nothing; the next `max(lags)` learned values refill the buffer automatically |
+| lag 24 on an hourly series points to the wrong hour after a missing row | lags count learned rows by default rather than elapsed clock units | pass `spacing="1h"` on a temporal clock so each lag spans exact hours and missing hours stay holes |
+| the chosen order hits `lags` on most rows | the series carries autocorrelation beyond your maximum lag cap | increase `lags`, or pass an explicit lag list that includes a seasonal lag |
+| `ValueError` saying `select` requires `ridge` `0` | AIC, BIC, and HQIC compare unpenalized least-squares fits | omit `ridge` (or set `ridge=0`) when using `select` |
 
-Every parameter is in `ar`'s
-[docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ar),
-and each field in [OUTPUTS.md](../OUTPUTS.md#ar). For a series with a
-season, [Forecast a seasonal series](forecast-a-seasonal-series.md) fits a
-seasonal ARIMA.
+See `ar`'s [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ar) for all parameters (including `window_size` for a hard cutoff) and [OUTPUTS.md](../OUTPUTS.md#ar) for every output field. For seasonal cycles, see [Forecast a seasonal series](forecast-a-seasonal-series.md) (`sarima` and seasonal `holt`). For multiple interacting series, see [Forecast several series together](forecast-several-series-together.md) (`vector_ar`).

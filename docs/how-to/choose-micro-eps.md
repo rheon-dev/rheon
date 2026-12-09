@@ -1,75 +1,43 @@
 <!-- kind: how-to -->
 # Choose `micro`'s `eps`
 
-This how-to is for anyone who clusters a stream with `micro` and must
-choose `eps`, its one required setting. `eps` bounds the spread of the
-small summaries the clusters are built from, and a wrong value shows in
-the output in one of two ways.
+Tune `eps`—the single required parameter of density-based streaming clustering with `micro`—to recover arbitrarily shaped clusters without fixing `n_clusters` upfront. `eps` bounds the radius of the small micro-cluster summaries linked into clusters. An overly tight or overly coarse value shows up immediately in `n_clusters`, `n_micro`, and `outlier`.
 
 ## Prerequisites
 
-These steps need the library, a stream and a first guess:
+Prepare the environment, stream, and starting estimate before tuning `eps`:
 
-- rheon installed with Polars, and numpy to make the example's data.
-- A stream of numeric
-  [feature](../GLOSSARY.md#the-model-bank-and-what-it-reads) columns,
-  saved as a file in clock order, to read back with `pl.scan_parquet`.
-- A [half-life](../GLOSSARY.md#time): how long a summary whose rows stop
-  lingers. [Time and decay](../explanation/time-and-decay.md) says how a
-  model forgets along its clock.
-- [`micro` in
-  MODELS.md](../MODELS.md#micro--density-based-clustering-any-shape),
-  which defines the summaries and how they are linked into clusters.
+- rheon installed with Polars, plus NumPy to generate the example data.
+- A clock-ordered Parquet file of numeric [feature](../GLOSSARY.md#the-model-bank-and-what-it-reads) columns scanned with `pl.scan_parquet`.
+- A [half-life](../GLOSSARY.md#time) controlling how quickly inactive summaries fade and prune along the clock ([Time and decay](../explanation/time-and-decay.md)).
+- Familiarity with [`micro` in MODELS.md](../MODELS.md#micro--density-based-clustering-any-shape) for how micro-cluster summaries form and link into clusters. For spherical clusters with fixed `K`, see [Keep `kmeans` centers on the data](keep-kmeans-centers-on-the-data.md). For elliptical clusters with probabilities, see [Cluster rows with a Gaussian mixture](cluster-with-a-gaussian-mixture.md).
 
 ## Choose `eps`
 
-`micro` keeps summaries of the rows, each a decayed weight, a center and a
-radius. A summary takes a row only while its radius stays within
-`eps·√p`, for `p` features, so one value of `eps` means the same at any
-`p`. Under the default `standardize=True`, `eps` is in units of each
-feature's exponentially weighted standard deviation. A summary is
-established once its weight reaches `beta_mu` rows of the stream's mean
-weight (default 3), and only established summaries form clusters.
+`micro` compresses incoming rows into micro-cluster summaries, each storing a decayed weight, center, and radius (bounded by `max_clusters` and `max_state_bytes`). A summary absorbs a row only while its radius stays within `eps·√p` for `p` features, so one `eps` value means the same thing across dimensions. Under the default `standardize=True`, `eps` is measured in units of each feature's exponentially weighted standard deviation. Summaries become established once their weight reaches `beta_mu` times the stream's mean row weight (default `3`), and only established summaries link into clusters.
 
-1. **Start from about 0.07 for shapes in two dimensions, and 0.3 for
-   well-separated Gaussian clusters in twenty.** Measured at 20,000 rows,
-   moons at an `eps` of 0.07, rings at 0.1 and five Gaussians in twenty
-   dimensions at 0.3 were each recovered with an adjusted Rand index of
-   1.000.
-2. **Build the spec with `rheon.spec.micro`,** giving `features`,
-   `half_life` and `eps`.
-3. **Run it on a stretch of the stream with
-   `pl.scan_parquet(...).rheon.fit_predict([mc])`.** The rows gain the
-   spec's output column, `mc`, whose fields Polars' `unnest("mc")` spreads
-   into columns.
-4. **Read the last rows' `n_clusters`, `n_micro` and `outlier`.**
-   `n_clusters` is the live clusters, `n_micro` the live summaries, and
-   `outlier` whether no established summary took the row.
-5. **If nearly every row is an `outlier`, increase `eps`.** No summary
-   reaches `beta_mu` before a prune drops it.
-6. **If `n_micro` is about the number of clusters you expect and
-   `n_clusters` is lower, lower `eps`, or set `macro_link=2`.** Without
-   `macro_link`, the link distance is derived from the summaries'
-   spacing, so a few coarse summaries bridge each other. `macro_link=2` links only summaries that
-   touch.
+1. **Start around `0.07` for 2D non-convex shapes and around `0.3` for well-separated clusters in 20 dimensions.** On 20,000-row benchmarks, two moons (`eps=0.07`), concentric rings (`eps=0.1`), and five 20D Gaussians (`eps=0.3`) each achieved an adjusted Rand index of `1.000`.
+2. **Construct the spec with `rheon.spec.micro`,** passing `features`, `half_life`, and `eps`.
+3. **Run it over a sample stretch with `pl.scan_parquet(...).rheon.fit_predict([mc])`** and expand `mc` with Polars' `unnest("mc")`.
+4. **Inspect `n_clusters`, `n_micro`, and `outlier` on the trailing rows.** `n_clusters` counts active clusters, `n_micro` counts active summaries, and `outlier` flags rows that no established summary absorbed.
+5. **Increase `eps` if nearly every row is an `outlier`.** Overly tiny summaries never reach `beta_mu` before pruning removes them.
+6. **Lower `eps`—or set `macro_link=2`—if `n_micro` matches your expected cluster count while `n_clusters` is smaller.** With `macro_link` unset, link distance derives from inter-summary spacing, causing coarse summaries to bridge separate clusters. Setting `macro_link=2` links only summaries whose radii physically touch.
 
-This code makes three round clusters, 5 apart, of spread 0.3, and fits
-`micro` at an `eps` too small, one that fits, and one too coarse, which it
-fits again with `macro_link=2`. It prints what each finds on the last 1,000 rows:
+This example simulates three spherical clusters of spread `0.3` spaced `5` units apart. It compares an overly small `eps` (`0.002`), a well-tuned one (`0.07`), and a coarse one (`0.3`, with and without `macro_link=2`):
 
 ```python
 import numpy as np
 import polars as pl
 from rheon import polars as rp
 
-# Three round clusters of spread 0.3, 5 apart.
+# Generate three spherical clusters (spread 0.3) spaced 5 units apart.
 rng = np.random.default_rng(6)
 n = 6_000
 centers = np.array([[0.0, 0.0], [5.0, 0.0], [0.0, 5.0]])
 xy = centers[rng.integers(0, 3, n)] + 0.3 * rng.standard_normal((n, 2))
 pl.DataFrame({"a": xy[:, 0], "b": xy[:, 1]}).write_parquet("blobs3.parquet")
 
-# 2 to 4. Build and fit each eps, and read the last rows' clusters, summaries and outliers.
+# 2 to 4. Fit each (eps, macro_link) combination and summarize the final 1,000 rows.
 for eps, macro_link in ((0.002, None), (0.07, None), (0.3, None), (0.3, 2.0)):
     mc = rp.spec.micro("mc", features=["a", "b"], half_life=1_000.0, eps=eps, macro_link=macro_link)
     late = pl.scan_parquet("blobs3.parquet").rheon.fit_predict([mc]).collect().unnest("mc").tail(1_000)
@@ -84,24 +52,17 @@ eps 0.3, macro_link None: clusters 1, summaries 3, outliers 0%
 eps 0.3, macro_link 2.0: clusters 3, summaries 3, outliers 0%
 ```
 
-At 0.002 the summaries are too small to be established, so every row is
-an outlier. At 0.3 each cluster is one summary, and the derived link joins
-all three into one cluster. `macro_link=2` separates them again.
+At `eps=0.002`, no summary reaches `beta_mu`, leaving every row flagged as an outlier. At `eps=0.07`, 23 fine summaries resolve all 3 clusters cleanly with a 1% outlier rate. At `eps=0.3`, each cluster collapses into a single summary and automatic spacing links all 3 into 1 cluster—until `macro_link=2` separates them cleanly.
 
 ## Check that it worked
 
-On a stretch where you know the clusters, count them in `n_clusters`, and
-check that few rows of a cluster are flagged `outlier`. On four clusters
-with one row in twenty scattered over a box three times their extent, 94%
-of the scattered rows were flagged and 0.3% of the rest.
+Test on a known segment where the true cluster count is clear: `n_clusters` should match the planted count and in-cluster `outlier` flags should stay near zero. On a benchmark of four clusters plus 5% uniform background noise across a box three times their span, `micro` flagged 94% of scattered points and only `0.3%` of true cluster members.
 
 | what you see | what it means | what to do |
 |---|---|---|
-| nearly every row is an `outlier`, and `cluster` stays null | `eps` is too small: no summary reaches `beta_mu` before it is pruned | increase `eps` |
-| `n_micro` is about the number of clusters, and fewer clusters than you planted | `eps` is too coarse: the derived link, set from the summaries' spacing, bridges them | lower `eps`, or set `macro_link=2` |
-| a `TypeError` naming `eps` | `eps` is required, and was left out | give it, starting from step 1's values |
-| a `ValueError` naming `eps` | `eps` is 0, below 0 or not finite | give a finite value above 0 |
+| nearly every row flagged `outlier` with null `cluster` | `eps` is too small for summaries to reach `beta_mu` before pruning | increase `eps` |
+| `n_micro` near expected clusters, but `n_clusters` is smaller | `eps` is too coarse, causing the derived link distance to bridge separate clusters | lower `eps`, or set `macro_link=2` |
+| `TypeError` naming `eps` | required parameter `eps` was omitted | pass `eps`, starting from step 1's benchmarks |
+| `ValueError` naming `eps` | `eps` is `0`, negative, or non-finite | pass a finite positive value |
 
-The fields are defined in [OUTPUTS.md](../OUTPUTS.md#micro), and every
-parameter, `beta_mu` and `macro_link` among them, in `micro`'s
-[docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.micro).
+See [OUTPUTS.md](../OUTPUTS.md#micro) for field definitions and [`rheon.spec.micro`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.micro) for every parameter, including `beta_mu`, `macro_link`, and clock-unit `prune_every`.

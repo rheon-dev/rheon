@@ -1,82 +1,48 @@
 <!-- kind: how-to -->
 # Choose Holt's smoothing
 
-This how-to is for anyone who fits `holt`, the baseline that extrapolates
-a target's own level and trend, and needs to set how fast each forgets. It
-sets the level's memory with `half_life`, the trend's with
-`trend_half_life`, and turns the trend off with `trend=False` for a flat
-prediction. It also reads the fit's forecast several spans of the clock
-ahead, and starts the fit from a level and trend known in advance.
+Configure `holt` to extrapolate a target's level and trend at the right forgetting speed, turn off the trend for a flat baseline, emit multi-horizon extrapolations with `forecast_spans`, or initialize from known states. For seasonal Holt-Winters (`seasonal="add"` or `"mul"`) and damped trends (`damping_half_life`), see [Forecast a seasonal series](forecast-a-seasonal-series.md#fit-seasonal-holt-winters-with-holt).
 
 ## Prerequisites
 
-These steps need the library:
+Before you start, make sure you have:
 
-- rheon installed with Polars, with numpy for the recipes, which build their
-  own data and save it to a parquet file.
-- Optionally a [clock](../GLOSSARY.md#time) column, with the `gap_cap` a
-  clock requires. Without one, each row is one clock unit. The recipes'
-  clock `t` steps by 1 a row, the same as no clock.
-- The parameters of
-  [`rheon.spec.holt`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.holt),
-  which its docstring defines. Its entry in
-  [MODELS.md](../MODELS.md#holt--holts-linear-trend) gives its update
-  equation.
+- rheon installed with Polars, plus NumPy for the recipes (which build and save their own Parquet files).
+- An optional [clock](../GLOSSARY.md#time) column, paired with the `gap_cap` that any clock requires. Without a clock, each row counts as `1` clock unit (the recipes use a clock `t` stepping by `1` per row, matching the no-clock case).
+- Familiarity with [`rheon.spec.holt`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.holt) parameters and its equations in [MODELS.md](../MODELS.md#holt--holts-linear-trend).
 
 ## Set how fast the level and the trend forget
 
-`holt` keeps a level and a trend for each target, and predicts the level
-plus the trend times the clock since the target was last seen. Each
-forgets at a [half-life](../GLOSSARY.md#time) of its own.
+`holt` tracks a level and a slope for each target, predicting `level + trend * Δclock` using elapsed clock time since the target's previous observation. Each state decays at its own [half-life](../GLOSSARY.md#time).
 
-**The level forgets at the spec's `half_life`, as every model's decay
-does.** `level_half_life` is refused, with a message naming `half_life`.
+**Set the level's decay with `half_life`, matching every other model.** Passing `level_half_life` raises a `TypeError` naming `half_life`.
 
-1. **Give the level's memory as `half_life`,** in clock units. A short one
-   follows a level that wanders, and a long one averages out more noise.
-2. **Give the trend's memory as `trend_half_life`.** By default it is four
-   times the level's half-life, so the trend forgets four times more
-   slowly than the level.
-3. **For the whole history's drift, give `trend_half_life=float("inf")`.**
-   The slope then takes the line fit's gain. With `half_life=float("inf")`
-   as well, the trend is exactly the weighted least-squares slope of the
-   target on the clock. Beside a finite level half-life the slope learns
-   from residuals against a level that forgets, and lands near the line
-   fit's slope: 0.2% to 1% of it off at a level half-life of 5 over 3,000
-   rows of a line in noise.
+1. **Set `half_life` in clock units for the level's memory.** Shorter half-lives track a wandering level quickly, while longer half-lives average out more observation noise.
+2. **Set `trend_half_life` for the slope's memory.** By default it equals four times `half_life`, so the trend adapts four times slower than the level.
+3. **Pass `trend_half_life=float("inf")` to estimate the full-history drift.** The slope then uses the exact line-fit gain. When `half_life=float("inf")` as well, `holt` matches the weighted least-squares line of the target on the clock to machine precision. With a finite level half-life, the slope learns from residuals against a decaying level and lands close to the global slope (within `0.2%` to `1%` at `half_life=5` over `3,000` noisy linear rows).
 
 ## Make the prediction flat
 
-**For a flat prediction, give `trend=False`:** simple exponential
-smoothing, whose level is the target's exponentially weighted mean, with
-the trend held at zero.
+**Set `trend=False` for simple exponential smoothing.** Holding the trend at `0` turns `holt` into an exponentially weighted mean of past target values.
 
-1. **Give the spec `trend=False` and a `half_life`.** The level is then
-   the weighted mean of the targets seen, each weighed by its weight times
-   `0.5 ** (age / half_life)`.
-2. **Leave `trend_half_life` out.** The spec refuses it beside
-   `trend=False`.
+1. **Pass `trend=False` alongside `half_life`.** Each learned target row enters the level weighted by its row weight times `0.5 ** (age / half_life)`.
+2. **Omit `trend_half_life`.** The builder refuses `trend_half_life` when `trend=False`.
 
-The recipe plants a line of slope 0.05 in noise, over 3,000 rows. It fits
-the line fit (both half-lives `inf`), a trend that is the whole history's
-drift beside a level half-life of 5, and a flat prediction at a half-life
-of 20. It prints each beside an independent computation of the same
-quantity: numpy's least-squares line, and Polars' own exponentially
-weighted mean. This code builds its own data:
+This recipe generates `3,000` rows along a noisy line of slope `0.05`. It fits three `holt` specs: a global line fit (both half-lives `inf`), a full-history drift with `half_life=5.0`, and a flat smoother (`trend=False`) at half-life `20`. It checks each result against NumPy's `polyfit` and Polars' `ewm_mean`:
 
 ```python
 import numpy as np
 import polars as pl
 from rheon import polars as rp
 
-# A line of slope 0.05 in noise, one row a clock unit.
+# Generate 3,000 rows along y = 10 + 0.05*t with unit-variance noise (1 row per clock unit).
 rng = np.random.default_rng(2)
 n = 3_000
 t = np.arange(n, dtype=float)
 y = 10.0 + 0.05 * t + rng.standard_normal(n)
 pl.DataFrame({"t": t, "y": y}).write_parquet("line.parquet")
 
-# The line fit, the whole history's drift beside a short level half-life, and a flat prediction.
+# Fit a global line, a fast-level global-drift model, and a flat exponential smoother.
 common = dict(targets=["y"], clock="t", gap_cap=10.0)
 inf = float("inf")
 specs = [
@@ -88,7 +54,7 @@ bank = rp.ModelBank(specs)
 bank.fit(pl.scan_parquet("line.parquet"))
 fitted = {(s, term): c for s, term, c in bank.coef().select("spec", "term", "coef").iter_rows()}
 
-# Each fit beside an independent computation of the same quantity.
+# Verify each fit against NumPy polyfit and Polars ewm_mean.
 slope, _ = np.polyfit(t, y, 1)
 ewm = pl.Series(y).ewm_mean(half_life=20.0, adjust=True)[-1]
 print(f"line_fit trend {fitted['line_fit', 'trend']:.6f}, numpy's least-squares slope {slope:.6f} (planted 0.05)")
@@ -102,39 +68,26 @@ drift trend 0.050395: 0.7% off the line fit's
 flat level 158.6659, Polars' ewm_mean 158.6659, trend 0.0
 ```
 
-With both half-lives `inf`, the trend is numpy's least-squares slope. A
-level half-life of 5 moves it 0.7% off that slope. Under `trend=False`, the
-level is Polars' `ewm_mean` with `adjust=True`, and the trend is 0.
+With both half-lives set to `inf`, `holt` matches NumPy's least-squares slope to six decimal places. Shortening the level half-life to `5` shifts the estimated drift by `0.7%`. With `trend=False`, the level matches Polars' `ewm_mean(adjust=True)` and the trend stays at `0.0`.
 
 ## Choose the half-lives from the stream's own errors
 
-`half_life` takes a list, a [grid](../GLOSSARY.md#grids) fitted in one
-pass, and `trend_half_life` takes one value. So each trend half-life takes
-a spec of its own, each with a list of level half-lives.
+Because `half_life` accepts a list as an in-spec [grid](../GLOSSARY.md#grids) while `trend_half_life` takes a single value, pair each `trend_half_life` value with a spec holding the list of level half-lives.
 
-1. **Make a builder of the spec with `functools.partial`,** giving
-   `half_life` the list of level half-lives:
-   `functools.partial(rheon.spec.holt, targets=["y"], half_life=[5.0, 20.0, 80.0])`.
-2. **Score every pair with `rp.eval.grid_search`,** giving it the builder
-   and `{"trend_half_life": [...]}`. It calls the builder once per trend
-   half-life, and scores every pair on the rows each had not yet seen.
-3. **Run the pair ranked 1 on the rows to come.** Read it with
-   `table.filter(kind="candidate", rank=1).select("trend_half_life", "half_life")`.
-   Report the `choice` row's error, since the rows that made the choice
-   did not score it.
+1. **Create a partial builder with `functools.partial`** that fixes the level grid, such as `functools.partial(rheon.spec.holt, targets=["y"], half_life=[5.0, 20.0, 80.0])`.
+2. **Pass the builder and `{"trend_half_life": [...]}` to `rp.eval.grid_search`.** It creates one spec per trend half-life and evaluates every `(level, trend)` pair out-of-sample.
+3. **Select the top-ranked pair for future streams** via `table.filter(kind="candidate", rank=1).select("trend_half_life", "half_life")`. Report the `"choice"` row's MSE as your out-of-sample score, because it selects each span's winner strictly from prior rows.
 
-The recipe scores three level half-lives against three trend half-lives on
-the line of the first recipe, whose noise has variance 1. This code reads
-`line.parquet`, which the first recipe wrote:
+This recipe scores nine `(level, trend)` combinations on `line.parquet` (where the noise floor is `1.00`):
 
 ```python
 import functools
 
-# One spec per trend half-life, each with a grid of three level half-lives: 9 fits.
+# Build one 3-level grid spec per trend_half_life (9 grid points total) and score out-of-sample.
 holt = functools.partial(rp.spec.holt, targets=["y"], clock="t", gap_cap=10.0, half_life=[5.0, 20.0, 80.0])
 table = rp.eval.grid_search(pl.scan_parquet("line.parquet"), holt, {"trend_half_life": [100.0, 1_000.0, inf]})
 
-# The three best pairs, and what choosing from earlier rows earned.
+# Print the top three pairs and the out-of-sample choice MSE.
 for trend, level, mse in table.filter(kind="candidate").sort("rank").head(3).select("trend_half_life", "half_life", "mse").iter_rows():
     print(f"level half-life {level:>2g}, trend half-life {trend:>4g}: mse {mse:.4f}")
 print(f"chosen from earlier rows: mse {table.filter(kind='choice')['mse'].item():.4f} (the noise alone: 1.00)")
@@ -147,12 +100,9 @@ level half-life 80, trend half-life  100: mse 1.0066
 chosen from earlier rows: mse 1.0046 (the noise alone: 1.00)
 ```
 
-On a line whose slope never changes, the longest memories rank first.
+Because the true slope stays constant on `line.parquet`, the longest memories win.
 
-On a trend that wanders, a shorter trend half-life ranks first. A row's
-textbook gain on the level is `α = 1 − 2^(−1/half_life)` once the weight
-has saturated, so a level half-life of 8 rows is an `α` of 0.083. The
-recipe prints each `α` beside its half-life. This code builds its own data:
+When the true slope drifts over time, shorter half-lives win instead. In steady state, a level half-life corresponds to the textbook smoothing gain `α = 1 − 2^(−1/half_life)` (so `half_life=8` gives `α` equal to `0.083`). This recipe simulates a wandering local linear trend over `30,000` rows and scores `25` `(level, trend)` pairs:
 
 ```python
 import functools
@@ -162,18 +112,18 @@ import polars as pl
 
 from rheon import polars as rp
 
-# A local linear trend: the slope wanders, and the level follows it with steps of its own.
+# Simulate a 30,000-row local linear trend where both slope and level drift stochastically.
 rng = np.random.default_rng(12)
 n = 30_000
 slope = np.cumsum(rng.normal(0, 0.002, n))
 level = np.cumsum(slope + rng.normal(0, 0.1, n))
 pl.DataFrame({"t": np.arange(n, dtype=float), "y": level + rng.standard_normal(n)}).write_parquet("trend.parquet")
 
-# One spec per trend half-life, each a grid of five level half-lives: 25 fits.
+# Evaluate 5 trend half-lives across 5 level half-lives (25 fits in one search).
 holt = functools.partial(rp.spec.holt, targets=["y"], clock="t", gap_cap=5.0, half_life=[2.0, 4.0, 8.0, 16.0, 32.0])
 table = rp.eval.grid_search(pl.scan_parquet("trend.parquet"), holt, {"trend_half_life": [25.0, 100.0, 400.0, 1_600.0, float("inf")]})
 
-# The three best pairs, and what choosing from earlier rows earned.
+# Print the top three pairs alongside each level half-life's steady-state alpha.
 for trend, level, mse in table.filter(kind="candidate").sort("rank").head(3).select("trend_half_life", "half_life", "mse").iter_rows():
     print(f"level half-life {level:>2.0f} (alpha {1 - 2 ** (-1 / level):.3f}), trend half-life {trend:>4g}: mse {mse:.4f}")
 print(f"chosen from earlier rows: mse {table.filter(kind='choice')['mse'].item():.4f}")
@@ -186,39 +136,25 @@ level half-life  4 (alpha 0.159), trend half-life   25: mse 1.1401
 chosen from earlier rows: mse 1.1342
 ```
 
-A level half-life of 8 rows with a trend half-life of 25 ranks first.
-The trend forgets faster than its default, four times the level's, because
-the planted slope wanders. Choosing from earlier rows earned 1.1342
-against the 1.1331 the winner shows over the same rows.
+Here `half_life=8` and `trend_half_life=25` rank first—a trend forgetting faster than the default `4×` ratio to keep up with the drifting slope. Out-of-sample selection reaches `1.1342` MSE, nearly matching the hindsight winner (`1.1331`).
 
 ## Forecast several spans ahead
 
-`pred_<t>` is the forecast of the row itself. `forecast_spans` adds the
-forecast a span `Δ` of the clock past each row, `forecast_h<Δ>_<t>`, and
-its integral over the span, `forecast_sum_h<Δ>_<t>`, such as the total of
-the next 10 units. Each is read before the row is learned, as `pred_<t>`
-is. A span is on the clock, never a count of rows, since the clock of the
-rows to come is not known. `kalman` takes `forecast_spans` too, and
-`garch` takes `forecast_rows` for its variance.
+While `pred_<t>` predicts the current row, `forecast_spans` projects the pre-row level and trend a clock span `Δ` further ahead. For each span it writes both the single-horizon extrapolation `forecast_h<Δ>_<t>` and its integral `forecast_sum_h<Δ>_<t>` (the cumulative total over `[0, Δ]`). Spans are measured in clock units rather than row counts because future arrival times are unknown. `kalman` offers the same `forecast_spans` parameter plus prediction variances `forecast_var_h<Δ>_<t>` ([Choose a Kalman drift speed](choose-a-kalman-drift-speed.md)), while `garch` uses row-counted `forecast_rows` for volatility horizons ([Forecast a return's variance](forecast-a-returns-variance.md)).
 
-1. **Give the spec `forecast_spans=[10, 100]`,** a list of spans in clock
-   units, or a duration such as `"30d"` on a temporal clock. A dict names
-   each one's fields.
-2. **Run the query, and read `forecast_h10_<t>` and
-   `forecast_sum_h10_<t>` on each row.**
+1. **Pass `forecast_spans=[10, 100]`** in clock units, or durations such as `"30d"` on a temporal clock. Pass a `dict` to give horizons custom names.
+2. **Read `forecast_h10_<t>` and `forecast_sum_h10_<t>`** from the spec's output column on each row.
 
-This code forecasts the line of [Make the prediction
-flat](#make-the-prediction-flat) 10 and 100 units past each row, and
-reads the forecasts at its last row:
+This recipe extrapolates `line.parquet` from [Make the prediction flat](#make-the-prediction-flat) by `10` and `100` clock units past every row and checks the last row against the true line:
 
 ```python
-# The line's level and trend, and forecasts 10 and 100 clock units past each row.
+# Project the fitted line 10 and 100 clock units past every row.
 ahead = rp.spec.holt("ahead", targets=["y"], clock="t", gap_cap=10.0, half_life=80.0,
                      trend_half_life=float("inf"), forecast_spans=[10, 100])
 out = pl.scan_parquet("line.parquet").rheon.fit_predict([ahead]).collect()
 last = out.select("t", pl.col("ahead").struct.unnest()).row(-1, named=True)
 for span in (10, 100):
-    truth = 10.0 + 0.05 * (last["t"] + span)                     # the planted line, span units past the last row
+    truth = 10.0 + 0.05 * (last["t"] + span)                     # exact planted line value at t + span
     print(f"{span:>3} past t = {last['t']:.0f}: forecast {last[f'forecast_h{span}_y']:.2f}, "
           f"the line {truth:.2f}; summed over the span {last[f'forecast_sum_h{span}_y']:.1f}")
 ```
@@ -228,35 +164,21 @@ for span in (10, 100):
 100 past t = 2999: forecast 165.01, the line 164.95; summed over the span 16250.7
 ```
 
-Both forecasts are within 0.06 of the line. `forecast_spans` is refused
-beside `seasonal`, `damping_half_life` or `start="heuristic"`.
+Both extrapolations land within `0.06` of the true line. Note that `holt` refuses `forecast_spans` alongside `seasonal`, `damping_half_life`, or `start="heuristic"` ([Forecast a seasonal series](forecast-a-seasonal-series.md#fit-seasonal-holt-winters-with-holt)).
 
 ## Start from a known level and trend
 
-By default `holt` starts with no weight: its first row sets the level, and
-its first few rows' level and trend rest on one or two rows. Where the
-level and trend are known before the stream starts, from an earlier fit or
-from another library, `start="known"` begins from them. Every gain is then
-the fixed one from the first row, `α = 1 − 2^(−1/half_life)` for the
-level, as in statsmodels' `ExponentialSmoothing`.
+By default (`start="warm"`), `holt` starts with zero weight: the first row initializes the level, and early slopes depend on just a few noisy points. When you already know the starting level and slope from a previous run or external fit, pass `start="known"`. Every step then uses fixed exponential smoothing gains (`α = 1 − 2^(−1/half_life)` on the level), matching statsmodels' `ExponentialSmoothing`.
 
-1. **Give `start="known"`, with `initial_level` and `initial_trend`,**
-   the states one clock unit before the first row. `initial_trend` is per
-   unit of the clock, where statsmodels' is per row. Give a list of each
-   for several targets.
-2. **Give `min_weight=0`.** The model's weight starts at 0, so the
-   default `min_weight` withholds the first row, although the known start
-   predicts it.
-3. **Leave the half-lives as you chose them.** They set the gains, as
-   they do for the default start.
-4. **Run the query, and read the first rows' predictions.**
+1. **Pass `start="known"` with `initial_level` and `initial_trend`**, specifying the state one clock unit before the first row. `initial_trend` is per clock unit (whereas statsmodels' is per row). Pass a list of values when fitting multiple targets.
+2. **Set `min_weight=0`.** Because `weight_sum` starts at `0`, the default `min_weight` withholds row `0` even when initial states are provided.
+3. **Keep your chosen `half_life` and `trend_half_life`.** They determine the fixed smoothing gains from the first row onward.
+4. **Run the query and inspect the opening predictions.**
 
-This code fits the line of [Make the prediction
-flat](#make-the-prediction-flat) from the default start and from the
-line's own level and trend, and compares their errors over the first rows:
+This recipe compares `start="warm"` against `start="known"` initialized with the true state (`9.95` level, `0.05` slope) on `line.parquet` from [Make the prediction flat](#make-the-prediction-flat):
 
 ```python
-# 1 to 3. The default start, and a start from the line's level and trend one unit before the first row.
+# Compare warm start against known initialization one clock unit before row 0.
 common = dict(targets=["y"], clock="t", gap_cap=10.0, half_life=80.0, trend_half_life=320.0, min_weight=0.0)
 specs = [
     rp.spec.holt("warm", **common),
@@ -264,7 +186,7 @@ specs = [
 ]
 out = pl.scan_parquet("line.parquet").rheon.fit_predict(specs).collect()
 
-# 4. Each start's mean squared error over the first rows and over the rest (the noise alone: 1.00).
+# Compare opening predictions and MSE across early, middle, and late rows.
 for name in ("warm", "known"):
     err = out.select(sq=(pl.col("y") - pl.col(name).struct.field("pred_y")) ** 2)["sq"]
     print(f"{name:>5}: first prediction {out[name].struct.field('pred_y')[0]}, mse rows 0-9 {err[:10].mean():.2f}, "
@@ -276,22 +198,10 @@ for name in ("warm", "known"):
 known: first prediction 10.0, mse rows 0-9 1.22, rows 10-99 0.88, rows 100 on 1.01
 ```
 
-The default start has no prediction for the first row, which only sets
-its level, and its next nine miss by three times the noise, while its
-trend rests on a few noisy rows. The known start predicts the first row
-at the line's 10.0, and its first ten rows miss by about the noise. From
-row 100 on the two starts predict alike, since both have forgotten where
-they began.
+`start="warm"` produces `None` on row `0` and has `3.21` MSE over rows `0` to `9` while the early trend stabilizes. `start="known"` predicts `10.0` immediately on row `0` and keeps early MSE near the `1.00` noise floor. From row `100` onward, both starts converge identically as initial conditions decay away.
 
 ## Check the result
 
-**Read the level and the trend with `bank.coef()`.** Its `term` column
-names them `level` and `trend`, as the recipe reads them. On a target
-whose drift you know, the trend under `trend_half_life=inf` should stand
-near it.
+**Inspect final states with `bank.coef()`.** Its `term` column reports `level` and `trend` (plus `seasonal_0` onward under seasonal Holt-Winters). On a stream with known drift, `trend` under `trend_half_life=inf` should closely track that slope.
 
-**Compare `holt` with the regression it is a baseline for.** Run both in
-one bank with `emit_sigma=True`, and compare their `sigma` fields
-(`sigma_y` for a target `y`), the spread of each model's error.
-[`holt`'s entry](../MODELS.md#holt--holts-linear-trend) in MODELS.md runs
-that comparison, with a test of which predicts closer.
+**Benchmark your feature-based regression against `holt`.** Run both specs inside one bank with `emit_sigma=True` and compare their `sigma` fields (such as `sigma_y`), or add `seqtest` to test sequentially which model predicts closer ([`holt`'s entry](../MODELS.md#holt--holts-linear-trend)).

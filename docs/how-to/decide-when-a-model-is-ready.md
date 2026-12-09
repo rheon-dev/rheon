@@ -1,68 +1,38 @@
 <!-- kind: how-to -->
 # Decide when a model is ready
 
-This how-to is for anyone who serves a model's predictions from its first
-rows and wants it to report only once it is informed enough. It reads why
-a prediction was withheld, sets the gates that hold predictions back
-through the [warm-up](../GLOSSARY.md#warm-up-and-readiness), and acts on
-a readiness warning.
+Use this guide when serving predictions from a stream's opening rows and you want the model to stay silent until it has seen enough data. You will inspect why rows were withheld, configure readiness gates for the [warm-up](../GLOSSARY.md#warm-up-and-readiness), and resolve a readiness warning.
 
 ## Prerequisites
 
-These steps need the library and a spec to gate:
+Before running these steps, make sure you have:
 
-- rheon installed with Polars, and numpy to make the examples' data.
-- A [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) that takes the
-  gates. `min_weight` applies to every model that predicts,
-  `min_settled_frac` to a spec with a finite `half_life` or a `lam` below 1,
-  and `max_error_inflation` to `ewridge`, `rls`, `kalman` and `lasso`.
-  [Warm-up gates](../MODELS.md#warm-up-gates), in MODELS.md, states each gate, its
-  default and the field it reads.
+- rheon installed with Polars, plus NumPy for generating the example streams.
+- A [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) that supports readiness gates. `min_weight` applies to every predictive model, `min_settled_frac` applies whenever `half_life` is finite or `lam` is below 1, and `max_error_inflation` applies to `ewridge`, `rls`, `kalman`, and `lasso`. See [Warm-up gates](../MODELS.md#warm-up-gates) in `MODELS.md` for each gate's default and backing field.
 
 ## Read why a prediction is withheld
 
-A [gate](../GLOSSARY.md#warm-up-and-readiness) holds back predictions
-only: the model learns from every row either way. On a
-[withheld](../GLOSSARY.md#warm-up-and-readiness) row the prediction is
-null, and the fields that report readiness are filled. [Warm-up and
-readiness](../explanation/warm-up-and-readiness.md) explains what each
-gate measures.
+A [gate](../GLOSSARY.md#warm-up-and-readiness) withholds predictions without stopping learning — the model still learns from every row. On any [withheld](../GLOSSARY.md#warm-up-and-readiness) row, predictions are null while readiness fields remain populated. See [Warm-up and readiness](../explanation/warm-up-and-readiness.md) for what each gate measures.
 
-1. **Run the query, and read `withheld_reason` on each row.** It names
-   the gate that held the row, or a reason the fit cannot be trusted there,
-   such as `ill_conditioned`. [Is it
-   ready?](../DIAGNOSTICS.md#is-it-ready) lists every reason in its order
-   of precedence. The code in [Choose a gate](#choose-a-gate) counts each
-   gate's `withheld_reason` values.
-2. **Read `weight_sum` and `settled_frac` beside it,** the two numbers the
-   `min_weight` and `min_settled_frac` gates compare.
-3. **For `max_error_inflation` on `ewridge`, `rls` or `kalman`, turn on
-   `emit_error_inflation=True`.** Each row
-   gains `error_inflation_<t>`, the factor by which estimation error
-   would inflate that row's prediction error over the noise floor, read
-   against the row's own features.
+1. **Run the query and inspect `withheld_reason` on each row.** This Polars `Categorical` column names the gate that held the row back, or a fit condition that makes the row unsafe to serve (such as `ill_conditioned`). [Is it ready?](../DIAGNOSTICS.md#is-it-ready) lists every code in precedence order, and the script in [Choose a gate](#choose-a-gate) summarizes `withheld_reason` counts across gates.
+2. **Inspect `weight_sum` and `settled_frac` alongside it.** Those two fields are the exact quantities checked by `min_weight` and `min_settled_frac`.
+3. **Enable `emit_error_inflation=True` when tuning `max_error_inflation` on `ewridge`, `rls`, or `kalman`.** Each row gains `error_inflation_<t>`, measuring how much estimation error inflates prediction error above the noise floor at that row's feature vector.
 
 ## Choose a gate
 
-Choose a gate by what matters more: a prediction on every row, or an
-early prediction as good as a late one. `max_error_inflation` reads the
-fit's own size, so it moves with the number of features.
-`min_settled_frac` and `min_weight` ask for a fixed amount of history.
+Pick a gate based on whether you prioritize predicting early or keeping early accuracy close to steady-state accuracy. `max_error_inflation` adapts automatically to feature count and collinearity, whereas `min_settled_frac` and `min_weight` wait for fixed amounts of history.
 
 | gate | what it waits for | choose it when |
 |---|---|---|
-| the default, `max_error_inflation=sqrt(2)` (on `ewridge` alone) | estimation error to inflate a prediction's error over the noise floor by at most `sqrt(2)` | a prediction on almost every row matters most |
-| `max_error_inflation` lowered toward 1, such as 1.05 | estimation error to inflate it by at most 5% | early predictions should be nearly as good as late ones |
-| `min_settled_frac`, such as 0.5 | that share of the steady state: 0.5 is one half-life of the clock | the half-life was chosen to average over regimes or seasons that a shorter history would not represent |
-| `min_weight`, such as 100.0 | that much `weight_sum` | a fixed amount of weight should stand behind each prediction |
+| default `max_error_inflation=sqrt(2)` (on `ewridge` alone) | estimation error to inflate prediction error over the noise floor by at most `sqrt(2)` | getting predictions on nearly every row matters most |
+| `max_error_inflation` lowered toward 1 (such as `1.05`) | estimation error to inflate prediction error by at most 5% | early predictions must be nearly as accurate as late ones |
+| `min_settled_frac` (such as `0.5`) | that fraction of steady state (`0.5` equals one half-life of the clock) | the half-life spans regimes or seasons that shorter history would misrepresent |
+| `min_weight` (such as `100.0`) | at least that much `weight_sum` | every prediction must rest on a fixed minimum weight |
 
-1. **Set the gate you chose in the spec.**
-2. **Run the query, and read each gate's first prediction and early
-   error.**
+1. **Set the chosen gate on your spec.**
+2. **Run the query and compare each gate's first predicted row and early error.**
 
-This code fits ten features under each gate, and prints when each first
-predicts, what held it back, and the error of its predictions before row
-600:
+The script below fits ten features under all four gates, then prints when each first predicts, why earlier rows were withheld, and the MSE before row 600:
 
 ```python
 import numpy as np
@@ -70,7 +40,7 @@ import polars as pl
 
 from rheon import polars as rp
 
-# Ten features, a row a second, y on all of them.
+# Generate 3,000 one-second rows with ten features contributing to y.
 rng = np.random.default_rng(14)
 n, k = 3_000, 10
 x = rng.standard_normal((n, k))
@@ -79,17 +49,17 @@ features = [f"x{j}" for j in range(k)]
 pl.DataFrame({"t": np.arange(n, dtype=float), "y": y} | {f: x[:, j] for j, f in enumerate(features)}).write_parquet("ready.parquet")
 ready = pl.scan_parquet("ready.parquet")
 
-# 1. The same ridge under each readiness gate.
+# 1. Compare the same ridge spec under four readiness gates.
 common = dict(targets=["y"], features=features, clock="t", gap_cap=5.0, half_life=300.0)
 specs = [
-    rp.spec.ewridge("default", **common),  # max_error_inflation=sqrt(2), the one gate on by default
-    rp.spec.ewridge("strict", max_error_inflation=1.05, **common),  # 5% over the noise floor
-    rp.spec.ewridge("settled", min_settled_frac=0.5, **common),  # one half-life of history
-    rp.spec.ewridge("weighted", min_weight=100.0, **common),  # 100 of weight_sum
+    rp.spec.ewridge("default", **common),  # default max_error_inflation=sqrt(2)
+    rp.spec.ewridge("strict", max_error_inflation=1.05, **common),  # at most 5% above noise floor
+    rp.spec.ewridge("settled", min_settled_frac=0.5, **common),  # wait one half-life
+    rp.spec.ewridge("weighted", min_weight=100.0, **common),  # wait for weight_sum >= 100
 ]
 out = ready.rheon.fit_predict(specs).collect()
 
-# 2. Each gate's first prediction, what held it back, and its early error.
+# 2. Report each gate's first prediction, withheld counts, and early MSE before row 600.
 for spec in specs:
     rows = out.select("t", pl.col(spec["name"]).struct.unnest())
     first = rows.filter(pl.col("pred_y").is_not_null())["t"].min()
@@ -106,47 +76,29 @@ settled   predicts from row 301 (below_min_settled_frac on 301 rows); its mse be
 weighted  predicts from row 114 (below_min_weight on 114 rows); its mse before row 600: 1.02
 ```
 
-The default gate holds back the first 12 rows, where 11 coefficients would
-otherwise be fitted on no more rows than they number. Its predictions before
-row 600 have an error of 1.12 against a noise floor of 1, because the
-earliest ones still carry much estimation error. The strict gate, at 5%
-over the floor, waits for 108 rows and its early error is 1.01. The other
-two gates wait for one half-life of history or for 100 of weight, and
-reach the same early error.
+The default gate holds back the first 12 rows so 11 coefficients are never fitted on fewer rows than unknowns. Its early MSE before row 600 is 1.12 against a noise floor of 1 because early predictions still carry substantial estimation noise. Tightening `max_error_inflation` to `1.05` waits until row 108 and cuts early MSE to 1.01, matching the early accuracy of waiting one half-life (`min_settled_frac=0.5`) or 100 units of weight (`min_weight=100.0`).
 
 ## Act on a readiness warning
 
-A `min_weight` above the weight a stream can reach is never met. Under a
-half-life, a target's weight stops growing at a ceiling, so the gate
-withholds every row. The bank then issues a
-[readiness warning](../GLOSSARY.md#warm-up-and-readiness),
-`ReadinessWarning`, that names the gate and gives a figure to change.
+Under exponential decay, `weight_sum` approaches a finite ceiling where each new row only replaces weight lost to decay. If `min_weight` sits above that ceiling, the gate withholds every row forever. Once the bank detects that condition, it emits a [readiness warning](../GLOSSARY.md#warm-up-and-readiness) (`ReadinessWarning`) naming the gate and concrete replacement thresholds.
 
-1. **Read the warning's last sentence.** It says what to change: lower
-   `min_weight` below the ceiling it gives, or increase `half_life` above
-   the value it gives.
-2. **Change one of the two in the spec.** A lower `min_weight` predicts
-   sooner on less weight. A longer `half_life` keeps the gate and
-   remembers more rows.
-3. **Run the query again, and check that the warning is gone and the
-   model predicts.**
+1. **Read the warning's final sentence.** It states the two exact remedies: lower `min_weight` below the reachable ceiling, or increase `half_life` above the threshold it computes.
+2. **Apply one remedy in your spec.** Lowering `min_weight` predicts sooner with less backing weight. Increasing `half_life` keeps the stricter weight threshold by remembering more history.
+3. **Re-run the query and verify that the warning disappears and predictions begin.**
 
-[Is it ready?](../DIAGNOSTICS.md#is-it-ready) gives each form of the
-warning, such as one for a target the rows stopped carrying, and what to
-do about each. This code fits a row every five clock units under a
-`min_weight` of 30, catches the warning, and fits again with each remedy:
+See [Is it ready?](../DIAGNOSTICS.md#is-it-ready) for every form of `ReadinessWarning`, including warnings when a target stops arriving. The script below triggers a warning on rows spaced 5 clock units apart (`min_weight=30.0`, `half_life=50.0`), then verifies both remedies:
 
 ```python
 import warnings
 
-# y = 2x plus noise, a row every five clock units.
+# Generate y = 2x + noise with one row every 5 clock units.
 rng = np.random.default_rng(2)
 t = np.arange(0.0, 1000.0, 5.0)
 x = rng.standard_normal(len(t))
 pl.DataFrame({"t": t, "x": x, "y": 2 * x + rng.standard_normal(len(t))}).write_parquet("sparse.parquet")
 sparse = pl.scan_parquet("sparse.parquet")
 
-# 1. A min_weight of 30 at a half-life of 50: the warning's remedy, its last sentence.
+# 1. Trigger ReadinessWarning (min_weight=30 exceeds ceiling at half_life=50) and print its remedy.
 common = dict(targets=["y"], features=["x"], clock="t", gap_cap=10.0)
 with warnings.catch_warnings(record=True) as caught:
     warnings.simplefilter("always")
@@ -155,7 +107,7 @@ for w in caught:
     if issubclass(w.category, rp.ReadinessWarning):
         print("warning: " + str(w.message).split(". ")[-1])
 
-# 2 and 3. Each remedy: the first row predicted, the weight behind it, and the warnings left.
+# 2 and 3. Verify both remedies: lower min_weight or lengthen half_life.
 for name, gates in (("lower", dict(half_life=50.0, min_weight=14.0)), ("longer", dict(half_life=110.0, min_weight=30.0))):
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
@@ -171,21 +123,17 @@ lower: first predicts at t = 205, weight_sum 14.1, 0 warnings
 longer: first predicts at t = 425, weight_sum 30.0, 0 warnings
 ```
 
-At a row every five clock units and a half-life of 50, `weight_sum` tops
-out near 14.9, so a `min_weight` of 30 withholds every row. A
-`min_weight` of 14 predicts from `t = 205`. A half-life of 110 reaches
-a weight of 30 at `t = 425`, 220 clock units after the lower `min_weight`'s
-first prediction, on twice the weight.
+At one row every 5 clock units and `half_life=50.0`, `weight_sum` tops out near 14.9, so `min_weight=30.0` blocks every row. Lowering `min_weight` to 14 begins predicting at `t = 205`, whereas lengthening `half_life` to 110 reaches a weight of 30 at `t = 425` — 220 clock units later, backed by twice the weight.
 
 ## Check that it worked
 
-Read `withheld_reason` and the first predicted row again:
+Inspect `withheld_reason` and the first predicted row after adjusting your gates:
 
 | what you see | what it means | what to do |
 |---|---|---|
-| no prediction on any row, and a readiness warning | the gate's floor is above what the stream can reach | follow the warning's remedy, as [Act on a readiness warning](#act-on-a-readiness-warning) does |
-| no prediction on any row, and no warning yet | the stream is young: the warning waits until the model is within 5% of its steady state and the gate has withheld every row for a further half-life | feed more rows, or read `weight_sum` and `settled_frac` against the gate |
-| `above_max_error_inflation` on rows long after the warm-up | on `ewridge`, `rls` or `lasso`, Kish's effective sample size behind the fit (its weight, discounted for unevenness) has fallen against its degrees of freedom, as after a gap or under uneven weights; on `kalman`, the row leans on a direction of the features the data rarely showed, or follows a long clock gap | read the gate's own ratio, `bank.summary()`'s `error_inflation`; on `ewridge`, `rls` or `kalman`, also `error_inflation_<t>` (`emit_error_inflation=True`) on those rows |
-| early predictions whose error is well above the later ones' | the gate opens before the estimation error has fallen | lower `max_error_inflation`, or increase `min_settled_frac` or `min_weight` |
-| `target_not_positive`, with a prediction | a multiplicative `holt` season met a target of 0 or below, or an update that would make its level or a seasonal factor 0 or below, and did not learn the row | use `seasonal="add"` for a series that reaches 0 |
-| `ill_conditioned`, `unstable_rate`, `not_identified`, `scale_ratio_moved`, `level_beyond_sample`, `not_converged` or `above_max_state_bytes` | the fit itself cannot be trusted on the row: an `ewridge` solve too near singular, an `sgd` learning rate past its stability bound, a `garch` start whose rows do not tell its variance process from a constant variance, or a `corrchange` flag on a span whose two columns' scale ratio moved, or a `tdigest` or `ddsketch` level its rows do not identify yet, or a `gmm` start whose fit still moves or whose buffer is at its bound | [Is it ready?](../DIAGNOSTICS.md#is-it-ready) says what each reads |
+| no predictions on any row, plus a readiness warning | the gate floor exceeds what the stream can reach | apply the warning's remedy as shown in [Act on a readiness warning](#act-on-a-readiness-warning) |
+| no predictions on any row, and no warning yet | the stream is still young: warnings wait until the model reaches 95% of steady state and withholds every row for another full half-life | feed more rows, or compare `weight_sum` and `settled_frac` against the gate |
+| `above_max_error_inflation` long after warm-up | on `ewridge`, `rls`, or `lasso`, Kish's effective sample size fell relative to degrees of freedom (such as after a clock gap or uneven weights); on `kalman`, the row projects onto a rarely seen feature direction or follows a long gap | inspect `error_inflation` in `bank.summary()`, and enable `emit_error_inflation=True` on `ewridge`, `rls`, or `kalman` to read per-row `error_inflation_<t>` |
+| early predictions with much higher error than later ones | the gate opens before estimation error has dropped | lower `max_error_inflation`, or increase `min_settled_frac` or `min_weight` |
+| `target_not_positive` alongside a prediction | a multiplicative `holt` season encountered a non-positive target (or a step that would drive its level or seasonal factor to 0 or below) and skipped learning that row | switch to `seasonal="add"` for series that can reach 0 or go negative |
+| `ill_conditioned`, `not_identified`, `scale_ratio_moved`, `level_beyond_sample`, `feature_negative`, `not_converged`, `above_max_state_bytes`, or legacy `unstable_rate` | the fit itself is unsafe on that row: a near-singular `ewridge` solve or unfactorizable `gmm` covariance (`ill_conditioned`), an unidentified `garch`/`dcc` start (`not_identified`), a `corrchange` monitor span whose column scale ratio shifted (`scale_ratio_moved`), a `tdigest`/`ddsketch` quantile beyond sample range (`level_beyond_sample`), a negative `garch` input (`feature_negative`), an unconverged or cap-limited `gmm` start (`not_converged`, `above_max_state_bytes`), or `unstable_rate` (legacy states only: since 2.1.0, `sgd` caps each step's rate to prevent overshoot, so `unstable_rate` appears only when continuing a pre-2.1.0 saved state) | check [Is it ready?](../DIAGNOSTICS.md#is-it-ready) for each code's exact trigger and remedy |

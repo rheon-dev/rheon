@@ -1,61 +1,34 @@
 <!-- kind: how-to -->
 # Fit a nonlinear relation with kernel ridge
 
-This how-to is for anyone whose target depends on a few features through
-curves and interactions that a linear model leaves in its residuals. Where
-you do not know the shape well enough to build spline columns, it fits
-`krls`, an online kernel ridge regression, chooses its kernel's length
-scale, and keeps the fit current when the relation moves.
+Capture smooth curves and feature interactions without hand-crafting spline knots by fitting `krls` (online kernel ridge regression), tuning its kernel length scale `gamma`, and keeping the fit current under drift.
 
 ## Prerequisites
 
-These steps need the library and a few numeric features:
+Before you start, make sure you have:
 
-- rheon installed with Polars, and numpy for the recipe, which builds its
-  own data and saves it to a parquet file.
-- A target and a handful of features, one row an observation in
-  [clock](../GLOSSARY.md#time) order. A kernel compares rows by their
-  distance in the features, so the features need comparable units: divide
-  each by its standard deviation first where they differ.
-- The parameters of
-  [`rp.spec.krls`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.krls),
-  which its docstring defines. Its entry in
-  [MODELS.md](../MODELS.md#krls--online-kernel-regression) gives the
-  equations it solves at each row.
+- rheon installed with Polars, plus NumPy for generating synthetic data and saving it to Parquet.
+- One or more targets and a handful of numeric features ordered by [clock](../GLOSSARY.md#time). Because kernels measure Euclidean distance between feature vectors, standardize features with different scales (divide each by its standard deviation) before passing them to `krls`.
+- Reference documentation for [`rp.spec.krls`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.krls) and its equations in [MODELS.md](../MODELS.md#krls--online-kernel-regression).
 
 ## Fit the relation and choose the length scale
 
-`krls` keeps a dictionary of up to `max_atoms` rows that span the feature
-space, admitted one at a time by approximate linear dependence, and solves
-kernel ridge regression on them. Each row is predicted before it is
-learned.
+By default, `krls` maintains a compact dictionary of up to `max_atoms` representative rows chosen by approximate linear dependence (ALD), solving kernel ridge regression over that dictionary before learning each incoming row.
 
-1. **Name the target in `targets` and the features in `features`.**
-2. **Keep `kernel="rbf"`**, the Gaussian kernel `exp(-gamma ||x - y||²)`,
-   unless you have a reason for `"laplacian"`, `"poly"` or `"linear"`.
-3. **Set `gamma` to about `1 / (number of features × each feature's
-   variance)`.** The default, `1 / len(features)`, presumes features of
-   variance 1. A `gamma` far too small makes every row look alike and fits
-   little more than the mean. One far too large makes every row a stranger,
-   fills the dictionary, and fits noise.
-4. **Leave `max_atoms` at 100 unless the fit is short of atoms.** Give
-   `emit_n_atoms=True` and read `n_atoms`: a dictionary that sits at
-   `max_atoms` may need more. Each atom costs state, and a spec whose
-   state would pass `max_state_bytes` (256 KB by default) is refused when
-   it is built, with the largest `max_atoms` that fits.
-5. **Give `ridge`**, scikit-learn's `alpha`, larger where the target is
-   noisy. The default is 1.0.
+1. **Pass the targets in `targets` and scaled features in `features`.**
+2. **Start with `kernel="rbf"`** (the Gaussian kernel `exp(-gamma ||x - y||²)`) unless your problem specifically calls for `"laplacian"`, `"poly"`, or `"linear"`.
+3. **Set `gamma` near `1 / (number of features × each feature's variance)`.** The default `1 / len(features)` assumes unit-variance features. A `gamma` far too small treats every row as identical and collapses toward the mean. Conversely, a `gamma` far too large isolates every row, fills the dictionary immediately, and overfits noise.
+4. **Keep `max_atoms=100` unless diagnostics show the dictionary saturating.** Pass `emit_n_atoms=True` and monitor `n_atoms`. If `n_atoms` hits `max_atoms` while accuracy still improves, increase `max_atoms`. Each atom adds state memory, and specs exceeding `max_state_bytes` (256 KB by default) are refused at construction with the largest `max_atoms` that fits. Bank-wide `ModelBank(max_total_bytes=...)` counts grown atoms across groups.
+5. **Tune `ridge`** (scikit-learn's `alpha`, default `1.0`), increasing it on noisier targets.
 
-This code draws a surface `sin(2 x0) + 0.5 x1²` in two features with
-variance 4/3, and fits it with a linear model and with `krls` at three
-settings:
+This example simulates the nonlinear surface `sin(2 x0) + 0.5 x1²` over two features of variance `4/3`, comparing linear ridge against `krls` at defaults (`gamma=0.5`), too few atoms (`max_atoms=20`), and an oversized `gamma=50.0`:
 
 ```python
 import numpy as np
 import polars as pl
 from rheon import polars as rp
 
-# 10,000 rows of a curved surface in two features, plus noise of standard deviation 0.2.
+# Simulate 10,000 rows from sin(2*x0) + 0.5*x1^2 with noise sd=0.2.
 rng = np.random.default_rng(21)
 n = 10_000
 x0 = rng.uniform(-2, 2, n)
@@ -63,7 +36,7 @@ x1 = rng.uniform(-2, 2, n)
 truth = np.sin(2 * x0) + 0.5 * x1 ** 2
 pl.DataFrame({"x0": x0, "x1": x1, "y": truth + rng.normal(0, 0.2, n), "truth": truth}).write_parquet("surface.parquet")
 
-# 1 to 4. A linear fit, krls at its defaults (gamma 0.5), at too few atoms, and at a gamma 100 times too large.
+# 1-4. Compare linear ridge against default krls, few atoms, and overly large gamma.
 specs = [
     rp.spec.ewridge("linear", targets=["y"], features=["x0", "x1"], half_life=float("inf")),
     rp.spec.krls("kernel", targets=["y"], features=["x0", "x1"], emit_n_atoms=True),
@@ -72,7 +45,7 @@ specs = [
 ]
 out = pl.scan_parquet("surface.parquet").rheon.fit_predict(specs).collect().with_row_index("row")
 
-# Each fit's error against the true surface on the second half, and the atoms it used.
+# Evaluate RMSE against the noiseless surface on the second half and report peak atoms used.
 late = out.filter(pl.col("row") >= 5_000)
 for s in ("linear", "kernel", "few_atoms", "gamma_50"):
     rmse = ((late[s].struct.field("pred_y") - late["truth"]) ** 2).mean() ** 0.5
@@ -87,37 +60,24 @@ few_atoms: error 0.094, atoms 20
 gamma_50: error 0.672, atoms 100
 ```
 
-At its defaults `krls` lands within 0.02 of the true surface with 55 of
-its 100 atoms, where the linear fit misses by 0.86. Twenty atoms are too
-few to span the surface. At `gamma=50` nearly every row is an atom, so
-the dictionary fills early, and the fit cannot reach the rest of the
-space.
+Default `krls` tracks the surface to ~0.02 (`0.022`) using only 55 of its 100 atoms, whereas linear ridge misses by ~0.86 (`0.861`). Capping `max_atoms=20` starves the dictionary (`0.094`), while `gamma=50` fills all 100 atoms early and fails to generalize (`0.672`).
 
 ## Keep the fit current when the relation moves
 
-Without a decay or a window, every row ever learned counts alike, and a
-relation that changes is followed only as new rows outweigh old ones.
+Without decay or a window, every past observation carries equal weight, so a shifting nonlinear relation adapts slowly as new rows dilute old ones.
 
-1. **Give `half_life`** to weigh rows by their decay. The dictionary
-   stays, and its coefficients follow the newer rows. This is the cheaper
-   choice: the state is set by `max_atoms`, not by the rows.
-2. **Or give `window_rows` or `window_size`** for an exact kernel ridge
-   regression on the rows in the window, as scikit-learn's `KernelRidge`
-   fits them. Each row in the window is held with a factor that grows with
-   the square of the rows, so the default `max_state_bytes` allows a window
-   of 250 rows with two features. A window refuses `half_life`,
-   `max_atoms` and `ald_threshold`.
+1. **Add `half_life` to decay past observations** while keeping the ALD dictionary intact. Memory stays bounded strictly by `max_atoms`, making exponential decay the faster, lower-memory choice.
+2. **Or set `window_rows` or `window_size` for exact sliding-window kernel ridge**, matching scikit-learn's `KernelRidge` over the active window. Because exact window factors grow quadratically with window rows, the default `max_state_bytes` holds up to 250 rows for two features. Sliding-window mode refuses finite `half_life`, `max_atoms`, and `ald_threshold`.
 
-This code flips the sign of the `sin(2 x0)` term halfway through, and
-fits every row, a half-life of 500 rows and a window of 250 rows:
+This example flips the sign of `sin(2 x0)` at row 5,000, comparing undecayed `krls`, `half_life=500`, and `window_rows=250`:
 
 ```python
-# The same features; the sin term changes sign after row 5,000.
+# Flip the sign of sin(2*x0) halfway through the 10,000-row stream.
 rng = np.random.default_rng(22)
 truth2 = np.where(np.arange(n) < n // 2, np.sin(2 * x0), -np.sin(2 * x0)) + 0.5 * x1 ** 2
 pl.DataFrame({"x0": x0, "x1": x1, "y": truth2 + rng.normal(0, 0.2, n), "truth": truth2}).write_parquet("flip.parquet")
 
-# 1 and 2. Every row, a half-life of 500 rows, and a window of the last 250 rows.
+# 1 & 2. Compare undecayed krls, exponential decay (half_life=500), and a 250-row exact window.
 specs = [
     rp.spec.krls("every_row", targets=["y"], features=["x0", "x1"]),
     rp.spec.krls("half_life", targets=["y"], features=["x0", "x1"], half_life=500),
@@ -125,7 +85,7 @@ specs = [
 ]
 o = pl.scan_parquet("flip.parquet").rheon.fit_predict(specs).collect().with_row_index("row")
 
-# Each fit's error against the true surface, before the flip and well after it.
+# Compare RMSE before the flip (rows 4,000..4,999) and after adaptation (rows 7,000+).
 for s in ("every_row", "half_life", "window"):
     e = o[s].struct.field("pred_y") - o["truth"]
     before = (e.filter(o["row"].is_between(4_000, 4_999)) ** 2).mean() ** 0.5
@@ -139,29 +99,19 @@ half_life: rows 4,000 to 4,999 0.086, rows from 7,000 0.086
 window: rows 4,000 to 4,999 0.171, rows from 7,000 0.162
 ```
 
-The fit of every row is still averaging the two relations 2,000 rows
-after the flip. The half-life follows it, and the window of 250 rows does
-too, with a noisier fit from fewer rows.
+The undecayed model still blends pre- and post-flip surfaces 2,000 rows after the break (`0.790`). Both `half_life=500` (`0.086`) and `window_rows=250` (`0.162`) adapt cleanly, with the smaller window showing slightly higher variance from fewer active rows.
 
 ## Check the result
 
-**Compare `resid_<t>` with a linear model's on the same rows**, as the
-first example does with the true surface. Where `krls` helps, its
-residuals fall toward the noise. Then read `n_atoms` against `max_atoms`.
+**Compare `resid_<t>` against a linear baseline on the same rows**, then check `n_atoms` against `max_atoms` to confirm the dictionary is neither collapsed nor saturated.
 
-| what you see | what it means | what to do |
+| symptom | cause | fix |
 |---|---|---|
-| a fit no better than the mean, `n_atoms` at 1 | `gamma` is far too small for the features' spread | give a larger `gamma`, or divide the features by their standard deviations |
-| `n_atoms` at `max_atoms` within the first rows, and a poor fit | `gamma` is far too large | lower `gamma` toward `1 / (features × variance)` |
-| `n_atoms` at `max_atoms` and the fit still improving with more | the dictionary is too small for the space | give a larger `max_atoms`, and a larger `max_state_bytes` if the spec is refused |
-| an error that a group's state would pass `max_state_bytes` | `max_atoms` or `window_rows` too large for the cap | take the largest value the error names, or give a larger `max_state_bytes` |
-| a fit that does not follow a change | every row counts alike | give `half_life`, or a window |
-| an error that `coef_every` or `emit_se_coef` is refused | `krls` has no coefficient for each feature | read the predictions; for coefficients, use spline columns and a linear model |
+| predictions near the mean with `n_atoms` stuck at 1 | `gamma` is far too small for feature scales | increase `gamma` or standardize features to unit variance |
+| `n_atoms` hits `max_atoms` immediately with poor fit | `gamma` is far too large | reduce `gamma` toward `1 / (features × variance)` |
+| `n_atoms` hits `max_atoms` while accuracy keeps improving | dictionary too small to cover feature space | increase `max_atoms` (and `max_state_bytes` if refused) |
+| error saying group state exceeds `max_state_bytes` | `max_atoms` or `window_rows` exceeds state cap | use the maximum size named in the error or increase `max_state_bytes` |
+| fit fails to adapt after a relationship shift | undecayed fit weights all history equally | add `half_life` or switch to `window_rows` / `window_size` |
+| error refusing `coef_every` or `emit_se_coef` | `krls` has no per-feature linear coefficients | read predictions, or use splines in a linear model when coefficients are required |
 
-Every parameter, among them `kernel`, `ald_threshold` and `closed`, is in
-`krls`'s
-[docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.krls),
-and each field in [OUTPUTS.md](../OUTPUTS.md#krls). Where you know the
-shape in one feature, spline columns in a linear model, as [Fit a curve
-with splines](fit-a-curve-with-splines.md) shows, keep a coefficient for
-each part of the curve.
+See `krls`'s [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.krls) for all options (including `kernel`, `ald_threshold`, and `closed`) and [OUTPUTS.md](../OUTPUTS.md#krls) for every output field. When nonlinearity lies along known features and you want explicit coefficients, use [Fit a curve with splines](fit-a-curve-with-splines.md).

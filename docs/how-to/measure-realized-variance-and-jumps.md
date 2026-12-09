@@ -1,62 +1,34 @@
 <!-- kind: how-to -->
 # Measure realized variance and jumps
 
-This how-to is for anyone with intraday returns, such as one a minute, who
-wants each day's variance measured from them and the rows where the price
-jumped flagged as the stream runs. It fits `realized`, which measures the
-variance of the returns before each row with and without jumps, and tests
-each row for a jump. It also fits `power_variation`, which builds other
-sums of returns, such as a realized kernel that holds under noise in the
-prices.
+Compute daily (or moving-window) realized variance from intraday returns, separate continuous diffusion variance from price jumps, and flag individual jump rows online. Use `realized` for standard realized variance, bipower variation, and jump tests (Barndorff-Nielsen–Shephard and Lee–Mykland), and use `power_variation` for custom power sums and noise-robust realized kernels.
 
 ## Prerequisites
 
-These steps need the library and the returns:
+Before you start, make sure you have:
 
-- rheon installed with Polars, and numpy for the recipe, which builds its
-  own data and saves it to a parquet file.
-- A column of log returns of a price sampled at even intervals, in
-  [clock](../GLOSSARY.md#time) order, and a column that names each
-  [session](../GLOSSARY.md#time), such as the trading day.
-- The parameters of
-  [`rp.spec.realized`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.realized)
-  and
-  [`rp.spec.power_variation`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.power_variation),
-  which their docstrings define. Their entries in
-  [MODELS.md](../MODELS.md#realized--how-much-did-it-move-and-did-it-jump)
-  give each measure's formula and its paper.
+- rheon installed with Polars, plus NumPy for the recipes (each recipe writes its own Parquet input).
+- A column of evenly spaced intraday log returns in [clock](../GLOSSARY.md#time) order, paired with a [session](../GLOSSARY.md#time) column identifying each trading day (or a window setting).
+- Familiarity with [`rp.spec.realized`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.realized) and [`rp.spec.power_variation`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.power_variation), plus their formulas and literature references in [MODELS.md](../MODELS.md#realized--how-much-did-it-move-and-did-it-jump).
 
 ## Measure each day's variance and flag its jumps
 
-Each measure is a sum over the returns before the row. The realized
-variance `rv_<t>` sums their squares, so a jump enters it whole. The
-bipower variation `bv_<t>` sums products of neighboring absolute returns,
-which a single large return moves little, so it measures the variance
-without the jumps.
+`realized` accumulates intraday return sums strictly from rows prior to each row. Realized variance `rv_<t>` sums squared returns and absorbs jumps in full, whereas bipower variation `bv_<t>` sums scaled products of adjacent absolute returns and isolates continuous variance even when a large jump occurs.
 
-1. **Name the returns in `targets`.**
-2. **Give `session` and `session_gap="reset"`** to sum each day's returns
-   on their own. For a measure over a moving window instead, give `window_rows` or
-   `window_size`.
-3. **Give `half_life=float("inf")`,** so the day's returns all count the
-   same.
-4. **Give `lm_window_rows` for Lee and Mykland's test of each row's own
-   return,** read against the volatility of that many returns before it.
-   `lm_alpha`, 0.01 by default, is the test's significance.
-5. **Run the query.** Read a day's measures on its last row, and each row's
-   `lm_jump_<t>`. `bns_<t>`, Barndorff-Nielsen and Shephard's test of the
-   gap between `rv_<t>` and `bv_<t>`, is a standard normal on a day without
-   jumps.
+1. **Pass the intraday return column in `targets`.**
+2. **Set `session` and `session_gap="reset"`** to reset running sums at the start of every trading day. For a trailing window instead of daily resets, set `window_rows` or `window_size`.
+3. **Pass `half_life=float("inf")`** so every return within the day carries equal weight.
+4. **Set `lm_window_rows` to enable Lee–Mykland per-row jump detection**, testing each return against local volatility estimated from the preceding `lm_window_rows` returns (at significance level `lm_alpha`, `0.01` by default).
+5. **Run the query.** Read end-of-day `rv_<t>`, `bv_<t>`, and `bns_<t>` (the Barndorff-Nielsen–Shephard standardized jump test, distributed standard normal on calm days) on each day's final row, and read `lm_jump_<t>` on every row.
 
-This code makes 60 days of 390 one-minute returns, each day at a variance of
-its own, and plants one jump of size 1 in ten of the days:
+This recipe simulates `60` days of `390` one-minute returns with random daily variances in `[0.5, 2.0]` and plants a single jump of size `1` on ten randomly chosen days:
 
 ```python
 import numpy as np
 import polars as pl
 from rheon import polars as rp
 
-# 60 days of 390 returns, each day's variance between 0.5 and 2, and a jump of 1 on ten days.
+# Simulate 60 days of 390 one-minute returns with random daily variances and 10 single-row jumps of size 1.
 rng = np.random.default_rng(5)
 days, m = 60, 390
 day_var = rng.uniform(0.5, 2.0, days)
@@ -66,14 +38,14 @@ jump_rows = np.array([d * m + rng.integers(50, 340) for d in jump_days])
 ret[jump_rows] += np.sign(rng.standard_normal(10))
 pl.DataFrame({"day": np.repeat(np.arange(days), m), "ret": ret}).write_parquet("minutes.parquet")
 
-# 1 to 4. The day's measures, and Lee and Mykland's test of each row against the 60 returns before it.
+# Accumulate daily realized measures and run Lee-Mykland jump detection over a 60-return local window.
 spec = rp.spec.realized(
     "rv", targets=["ret"], session="day", session_gap="reset", half_life=float("inf"), lm_window_rows=60,
 )
 out = pl.scan_parquet("minutes.parquet").rheon.fit_predict([spec]).collect().with_row_index("row")
 fields = out.select("row", "day", pl.col("rv").struct.unnest())
 
-# 5. Each day's measures on its last row, against the variance of the day's returns before it.
+# Compare end-of-day rv, bv, and BNS test across calm vs. jump days, plus Lee-Mykland hit count.
 last = fields.group_by("day", maintain_order=True).last().with_columns(
     true_var=pl.Series(day_var * (m - 1) / m), jumped=pl.Series(np.isin(np.arange(days), jump_days)),
 )
@@ -99,43 +71,31 @@ shape: (2, 4)
 lm_jump: 10 rows flagged, 10 of the 10 planted jumps among them
 ```
 
-On a day without a jump both measures read the day's variance. On a day
-with one, `rv_<t>` reads three quarters more, the jump's square added,
-and `bv_<t>` stays within a sixth of it. `bns_<t>` passes its 1% value,
-2.33, on every jump day and on one of the 50 others, and `lm_jump_<t>`
-names the very rows.
+On calm days, both `rv_<t>` and `bv_<t>` average `1.01×` true variance. On jump days, `rv_<t>` inflates by `75%` from the squared jump while `bv_<t>` stays within `15%` of the continuous variance. Meanwhile `bns_<t>` clears the `1%` threshold (`2.33`) on `100%` of jump days (and `1` of `50` calm days), and `lm_jump_<t>` pinpoints all `10` planted jump rows with zero false positives.
 
 ## Measure the variance under noise in the prices
 
-A quoted price carries noise, such as the bid-ask bounce, that the true
-price does not. Each return then holds the difference of two noise terms,
-so the sum of squares grows with the number of returns, whatever the true
-variance. A realized kernel sums the returns' products with their
-neighbors too, weighted by a kernel, and the negative products the noise
-makes cancel its squares.
+High-frequency quoted prices contain microstructure noise (such as bid-ask bounce) that introduces negative first-order autocorrelation into observed returns. Summing raw squared returns compounds `2 * m * σ²_noise` into an upward bias that grows with sampling frequency. A realized kernel sums weighted autocovariances across adjacent lags so those negative cross-terms cancel the noise bias.
 
-1. **Give `power_variation` its terms by name.** `{"powers": [2]}` is the
-   sum of squares. `{"kernel": "parzen", "bandwidth": 30}` is the realized
-   kernel with Parzen's weights over 30 lags.
-2. **Read each term as `<term>_<t>`** on each day's last row.
+1. **Define named terms in `power_variation(..., terms=...)`.** Pass `{"powers": [2]}` for standard realized variance and `{"kernel": "parzen", "bandwidth": 30}` for a Parzen realized kernel over `30` lags.
+2. **Read each term from `<term>_<t>`** on each session's final row.
 
-This code adds noise of standard deviation 0.02 to the log price behind
-the returns of 60 days, and measures each day both ways:
+This recipe adds independent log-price microstructure noise (standard deviation `0.02`) across `60` days and compares raw realized variance against a 30-lag Parzen realized kernel:
 
 ```python
-# The same kind of days, with noise of 0.02 in each log price.
+# Simulate 60 days of 390 returns contaminated by log-price microstructure noise (std 0.02).
 rng = np.random.default_rng(6)
 day_var = rng.uniform(0.5, 2.0, days)
 true_ret = np.concatenate([np.sqrt(day_var[d] / m) * rng.standard_normal(m) for d in range(days)])
 noise = 0.02 * rng.standard_normal(days * m)
 pl.DataFrame({"day": np.repeat(np.arange(days), m), "ret": true_ret + np.diff(noise, prepend=0.0)}).write_parquet("noisy.parquet")
 
-# 1. The sum of squares, and the realized kernel at 30 lags.
+# Compute standard realized variance alongside a 30-lag Parzen realized kernel.
 terms = {"rv": {"powers": [2]}, "rk": {"kernel": "parzen", "bandwidth": 30}}
 spec = rp.spec.power_variation("pv", targets=["ret"], terms=terms, session="day", session_gap="reset", half_life=float("inf"))
 out = pl.scan_parquet("noisy.parquet").rheon.fit_predict([spec]).collect()
 
-# 2. Each day's terms on its last row, over the day's true variance.
+# Compare each estimator's mean ratio and cross-day spread against true daily variance.
 last = out.select("day", pl.col("pv").struct.unnest()).group_by("day", maintain_order=True).last()
 ratio = {term: last[f"{term}_ret"] / pl.Series(day_var * (m - 1) / m) for term in terms}
 for term, r in ratio.items():
@@ -147,26 +107,16 @@ rv: mean over the truth 1.30, its spread across days 0.15
 rk: mean over the truth 1.00, its spread across days 0.31
 ```
 
-The sum of squares reads 30% high on every day, the noise's `2·390·0.02²
-= 0.31` added to a mean variance near 1.25. The kernel is right on
-average, and its spread across days is twice as large: it trades the
-noise's bias for variance.
+Raw `rv` overstates true variance by `30%` on average (adding `2 * 390 * 0.02² = 0.31` to a mean variance near `1.25`). The Parzen kernel removes that bias completely (`1.00` mean ratio), trading noise bias for wider day-to-day sampling variance (`0.31` versus `0.15`).
 
 ## Check the result
 
-**Hold `bns_<t>` to its rate on days known to be calm.** On days without a
-jump it is a standard normal, so it passes 2.33 on about 1% of them.
+**Check the false-alarm rate of `bns_<t>` on calm days.** Because `bns_<t>` is asymptotically standard normal without jumps, it should exceed `2.33` on roughly `1%` of calm sessions.
 
 | what you see | what it means | what to do |
 |---|---|---|
-| `rv_<t>` and `bv_<t>` apart on most days | jumps, or noise in the prices, which the two measures read differently | compare `rv_<t>` with a realized kernel from `power_variation`; where the kernel is lower too, the gap is noise |
-| `rv_<t>` grows when the returns are sampled more often | noise in the prices | sample less often, or read a realized kernel |
-| a day's measure that includes the day before | no `session` was given, or `session_gap` is not `"reset"` | give both, or a window of the day's length |
+| `rv_<t>` and `bv_<t>` diverge on most days | either frequent jumps or microstructure noise, which affect the two estimators differently | compare `rv_<t>` against a `power_variation` realized kernel; if the kernel also sits below `rv_<t>`, microstructure noise is driving the gap |
+| `rv_<t>` climbs monotonically as you sample faster | microstructure noise dominates at high sampling rates | sample at a coarser interval, or switch to a realized kernel |
+| daily sums carry over variance from earlier days | `session` was omitted or `session_gap` was not set to `"reset"` | pass both `session` and `session_gap="reset"`, or use a fixed `window_size` / `window_rows` |
 
-Every parameter is in the docstrings of
-[`realized`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.realized)
-and
-[`power_variation`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.power_variation),
-and each field in [OUTPUTS.md](../OUTPUTS.md#realized). [Forecast a
-return's variance](forecast-a-returns-variance.md) forecasts the next
-day's variance from daily returns.
+See the docstrings for [`realized`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.realized) and [`power_variation`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.power_variation) for every parameter and [OUTPUTS.md](../OUTPUTS.md#realized) (and [power_variation](../OUTPUTS.md#power_variation)) for all fields. To model future daily variance from past daily returns, see [Forecast a return's variance](forecast-a-returns-variance.md).

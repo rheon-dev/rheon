@@ -1,48 +1,30 @@
 <!-- kind: how-to -->
 # Make seasonal features
 
-This how-to is for anyone whose target has a daily or weekly pattern,
-such as an hourly load that peaks each evening and drops at weekends. It
-makes the pattern into columns a model weighs with its other features. One
-way is Fourier terms of the row's phase in the day or week, with
-`rp.ops.fourier`. The other is a profile of each hour learned from the
-stream itself, with `rp.ops.ewm_profile`.
+Turn recurring daily, weekly, monthly, or annual cycles into streaming columns that any feature-based model can weigh alongside its other inputs. Choose the operator that fits your pattern and latency requirement:
+
+- **`rp.ops.fourier` and `rp.ops.calendar_fourier`** generate stateless sine and cosine basis columns directly in Polars `with_columns`. Use `fourier` for fixed spans (`"1d"`, `"1w"`) and `calendar_fourier` for variable-length calendar units (`"1mo"`, `"1q"`, `"1y"`).
+- **`rp.ops.ewm_profile`** learns an online exponentially weighted mean, variance, or quantile for each phase bin of a period inside `.rheon.with_windows`, capturing sharp steps (like weekend drops) with zero lag.
+- **`rp.ops.stl` and `rp.ops.mstl`** compute exact statsmodels-equivalent `STL` and `MSTL` LOESS decompositions (`trend`, `seasonal`, `resid`) over a trailing ring buffer emitted `lag` rows late for retrospective diagnostics and review.
 
 ## Prerequisites
 
-These steps need the library and a stream with a temporal clock:
+Before you start, make sure you have:
 
-- rheon installed with Polars, and numpy for the recipe, which builds its
-  own data and saves it to a parquet file.
-- A `Datetime` or `Date` [clock](../GLOSSARY.md#time) column, the rows in
-  clock order. A zoned `Datetime` is read on its wall clock in its own
-  zone, so a daily term peaks at the same local hour in summer and winter.
-- A model that takes features, such as `ewridge`. [Make features that look
-  back over the stream](make-window-features.md) shows how
-  `.rheon.with_windows` adds window columns before a bank.
+- rheon installed with Polars, plus NumPy for the recipes (which write their own Parquet files).
+- A `Datetime` or `Date` [clock](../GLOSSARY.md#time) column in clock order (or an integer clock for fixed-period `fourier`, `stl`, and `mstl`). Zoned `Datetime` clocks evaluate on local wall-clock time so daily peaks stay aligned across daylight-saving shifts.
+- A feature-based model such as `ewridge`. See [Make features that look back over the stream](make-window-features.md) for how `.rheon.with_windows` attaches stateful window columns before a bank.
 
 ## Add Fourier terms of the day and the week
 
-A Fourier term is the sine or cosine of the row's phase in a period: its
-hour in the day, or its hour in the week. A few pairs of them describe a
-smooth cycle, and the model fits their weights as it fits any feature. A
-term reads the row's own clock alone, so it needs no state and no window.
+`rp.ops.fourier` computes sine and cosine pairs from each row's exact reduced phase within a fixed period. Because each term depends only on the current row's clock, it requires no state and no `.rheon.with_windows` call.
 
-1. **Add the terms with `rp.ops.fourier(clock, period=..., harmonics=...)`
-   in `with_columns`.** It returns a list of expressions, so unpack it with
-   `*`. Each harmonic gives a sine and a cosine, named
-   `{clock}_sin{i}_{period}` and `{clock}_cos{i}_{period}`.
-2. **Give one set for each cycle**, such as `period="1d"` and
-   `period="1w"`. A weekly period starts on Monday, as Polars'
-   `dt.truncate` starts a week.
-3. **Give more harmonics for a sharper shape.** One harmonic is a single
-   smooth wave a period. A morning and an evening peak need three or four
-   a day.
-4. **Name the terms in the model's `features`.**
+1. **Unpack `rp.ops.fourier(clock, period=..., harmonics=...)` inside `with_columns`.** The builder returns a list of Polars expressions named `{clock}_sin{i}_{period}` and `{clock}_cos{i}_{period}`.
+2. **Add one call per fixed cycle**, such as `period="1d"` and `period="1w"`. Weekly periods anchor on Monday, matching Polars' `dt.truncate`.
+3. **Increase `harmonics` for sharper shapes.** One harmonic fits a single smooth wave per cycle. Morning and evening peaks typically need three or four daily harmonics.
+4. **Pass the generated column names into your spec's `features`.**
 
-This code builds ten weeks of hourly load with a morning and an evening
-peak and a weekend drop of 15. It fits one model on the daily terms and
-one on the daily and weekly terms:
+This recipe builds ten weeks of hourly load with peaks at `08:00` and `19:00` plus a `-15` weekend drop (`3` noise standard deviation), then compares daily-only Fourier features against daily plus weekly features:
 
 ```python
 from datetime import datetime
@@ -51,7 +33,7 @@ import numpy as np
 import polars as pl
 from rheon import polars as rp
 
-# Ten weeks of hourly load: peaks at 08:00 and 19:00, 15 lower at weekends, noise of 3.
+# Simulate ten weeks of hourly load: 08:00 and 19:00 peaks, -15 weekend drop, noise std 3.
 rng = np.random.default_rng(17)
 ts = pl.datetime_range(datetime(2024, 1, 1), datetime(2024, 3, 10, 23), "1h", eager=True)
 hour = ts.dt.hour().to_numpy().astype(float)
@@ -60,7 +42,7 @@ daily = 20 * np.exp(-((hour - 8) ** 2) / 2) + 25 * np.exp(-((hour - 19) ** 2) / 
 load = 100 + daily - 15 * weekend + rng.normal(0, 3, len(ts))
 pl.DataFrame({"ts": ts, "load": load}).write_parquet("load.parquet")
 
-# 1 to 3. Four harmonics of the day and three of the week.
+# Add four daily harmonics and three weekly harmonics lazily with with_columns.
 terms = pl.scan_parquet("load.parquet").with_columns(
     *rp.ops.fourier("ts", period="1d", harmonics=4),
     *rp.ops.fourier("ts", period="1w", harmonics=3),
@@ -69,7 +51,7 @@ day = [c for c in terms.collect_schema().names() if c.endswith("_1d")]
 week = [c for c in terms.collect_schema().names() if c.endswith("_1w")]
 print(day)
 
-# 4. The terms as features.
+# Fit two ewridge specs: daily harmonics alone vs. daily plus weekly harmonics.
 fit = dict(targets=["load"], clock="ts", half_life="14d", gap_cap="2h")
 specs = [
     rp.spec.ewridge("day", features=day, **fit),
@@ -77,7 +59,7 @@ specs = [
 ]
 out = terms.rheon.fit_predict(specs).collect()
 
-# Each model's prediction error from February on.
+# Compare out-of-sample RMSE from February onward.
 late = out.filter(pl.col("ts") >= datetime(2024, 2, 1))
 for s in ("day", "day_week"):
     print(f"{s}: {((late[s].struct.field('pred_load') - late['load']) ** 2).mean() ** 0.5:.2f}")
@@ -89,39 +71,58 @@ day: 8.00
 day_week: 4.51
 ```
 
-The noise alone would leave an error of 3. The daily terms find the two
-peaks, but not the weekend. The weekly terms take it in part: a step from
-Friday to Saturday is not a smooth wave, and three harmonics round it off.
+The irreducible noise floor is `3`. Daily harmonics capture the two intraday peaks but miss the weekend shift (`8.00` RMSE). Adding three weekly harmonics cuts RMSE to `4.51`, though smooth waves still round off the sharp step between Friday and Saturday.
 
-**For a season that follows the calendar, such as the day of the month or
-of the year, use `rp.ops.calendar_fourier(clock, every="1mo", harmonics=...)`.**
-A month or a year has no fixed length, so `fourier` refuses `"1mo"`, and
-`calendar_fourier` reads the row's share of its own month or year.
+## Add calendar Fourier terms for months, quarters, or years
+
+Because months (`28` to `31` days), quarters, and years (`365` or `366` days) have variable lengths, `rp.ops.fourier` refuses `"1mo"`, `"1q"`, and `"1y"`. Use `rp.ops.calendar_fourier` instead to compute each row's exact fraction of its current calendar unit, matching statsmodels' `CalendarFourier` bit for bit.
+
+1. **Call `rp.ops.calendar_fourier(clock, every="1mo", harmonics=...)` inside `with_columns`.** Accepted `every` units are `"1h"`, `"1d"`, `"1w"`, `"1mo"`, `"1q"`, and `"1y"`.
+2. **Read the generated columns**, named `{clock}_cal_sin{i}_{every}` and `{clock}_cal_cos{i}_{every}` by default (or pass `prefix=` to customize the stem).
+
+This recipe writes three dates spanning January and February and computes monthly calendar Fourier terms lazily from Parquet:
+
+```python
+from datetime import date
+
+# Save three dates spanning a 31-day month and compute monthly calendar Fourier terms.
+pl.DataFrame({"day": [date(2026, 1, 1), date(2026, 1, 16), date(2026, 2, 1)]}).write_parquet("months.parquet")
+cal = (
+    pl.scan_parquet("months.parquet")
+    .with_columns(*rp.ops.calendar_fourier("day", every="1mo", harmonics=2))
+    .collect()
+)
+print(cal.select("day", pl.col("day_cal_sin1_1mo", "day_cal_cos1_1mo").round(3)))
+```
+
+```text
+shape: (3, 3)
+┌────────────┬──────────────────┬──────────────────┐
+│ day        ┆ day_cal_sin1_1mo ┆ day_cal_cos1_1mo │
+│ ---        ┆ ---              ┆ ---              │
+│ date       ┆ f64              ┆ f64              │
+╞════════════╪══════════════════╪══════════════════╡
+│ 2026-01-01 ┆ 0.0              ┆ 1.0              │
+│ 2026-01-16 ┆ 0.101            ┆ -0.995           │
+│ 2026-02-01 ┆ 0.0              ┆ 1.0              │
+└────────────┴──────────────────┴──────────────────┘
+```
+
+Both month starts land at exact phase `0` (`sin=0.0`, `cos=1.0`), while January 16 sits just past mid-month (`cos=-0.995`).
 
 ## Learn the profile of each hour from the stream
 
-`rp.ops.ewm_profile` keeps a decayed mean of the column for each phase of
-a period, such as each of the 168 hours of a week, and gives each row the
-value at its own phase. It learns any shape, a step included, and follows
-a pattern that changes, at the cost of a state of 56 bytes a phase.
+`rp.ops.ewm_profile` maintains an exponentially weighted mean (or variance, standard deviation, or quantile) for each phase bin of a fixed period, such as all `168` hours of a week. It adapts to changing patterns and captures arbitrary steps cleanly, storing `56` bytes of state per phase bin.
 
-1. **Call `rp.ops.ewm_profile` on the target with a `period` and `bins`,**
-   such as `period="1w", bins=168` for each hour of the week.
-2. **Give `closed="left"`,** so the profile a row reads holds no row of its
-   own time, the row itself included. Without it, the profile of a row
-   holds the row's own target, and a model that reads it learns its own
-   answer.
-3. **Give a `half_life`** for how fast an old week's row loses weight
-   against a newer one in its phase.
-4. **Compute it with `.rheon.with_windows`, and name it in `features`.** A
-   phase is null until a row has reached it, so the first week's rows are
-   not learned.
+1. **Call `rp.ops.ewm_profile` with `period` and `bins`**, such as `period="1w", bins=168` for hourly bins across the week.
+2. **Set `closed="left"` whenever the profile feeds a model predicting that same column.** Leaving the default `closed="right"` includes the current row's target inside its own profile feature, causing target leakage.
+3. **Set `half_life`** to control how quickly older cycles lose weight within each phase bin.
+4. **Evaluate it with `.rheon.with_windows` and pass the column name to `features`.** Each bin stays null until its first observation arrives, so models skip the first full cycle automatically.
 
-This code learns the weekly profile of the same load and fits a model on
-it:
+This recipe learns the 168-hour weekly profile of `load.parquet` and fits `ewridge` on it:
 
 ```python
-# 1 to 4. Each hour of the week's usual load, from the rows before it.
+# Compute the lagged 168-hour weekly profile and fit an ewridge model on it.
 usual = pl.scan_parquet("load.parquet").rheon.with_windows(
     typical=rp.ops.ewm_profile("load", period="1w", bins=168, half_life="14d", closed="left"),
     clock="ts", gap_cap="2h",
@@ -137,37 +138,78 @@ rows with no profile yet: 168
 profile: 3.47
 ```
 
-The profile holds the weekend step, so its error is close to the noise's
-3.
+Because each hour of the week keeps its own bin, the profile captures the exact Friday-to-Saturday step and drops RMSE to `3.47`, close to the noise floor of `3`.
+
+## Decompose trend and seasons with STL and MSTL
+
+`rp.ops.stl` and `rp.ops.mstl` run statsmodels-equivalent `STL` and `MSTL` decompositions inside `.rheon.with_windows`, splitting a regularly spaced series into `"trend"`, `"seasonal"`, and `"resid"` components. Because LOESS smoothers revise recent points as new rows arrive, each value is emitted `lag` learned rows late once it stabilizes—making STL and MSTL retrospective analysis tools rather than next-row features.
+
+1. **Call `rp.ops.stl(col, period=..., component=...)`** for a single cycle, or `rp.ops.mstl(col, periods=[...], component=...)` for multiple cycles (add `season=<p>` when reading `component="seasonal"` in MSTL).
+2. **Keep `closed="left"` (the default) to avoid leaking the current row.** By default, `stl` holds a trailing ring of `W = 2h + 1` rows and emits row `t - lag` at row `t` (`lag = h + 1`). With `h = period * (seasonal - 1) / 2`, a `period=24` daily cycle gives `73` hours of lag.
+3. **Check `max_state_bytes` for long cycles.** Each group's ring stores `8 W + 24` bytes against the `256 KB` default cap.
+
+This recipe simulates three weeks of hourly load with a linear trend, a daily wave, and a single `+25` shock at hour `300`, then extracts `"trend"` and `"resid"` with `rp.ops.stl`:
+
+```python
+# Simulate three weeks of hourly load with a daily cycle, linear trend, and a +25 shock at t = 300.
+hours = 21 * 24
+pl.DataFrame({"t": range(hours)}).with_columns(
+    load=100 + 0.05 * pl.col("t") + 10 * ((pl.col("t") % 24 - 12).abs() < 4).cast(pl.Float64)
+    + pl.when(pl.col("t") == 300).then(25.0).otherwise(0.0)
+).write_parquet("stl_load.parquet")
+
+# Extract trend and remainder via STL (default lag is 73 hours for period=24).
+stl_out = pl.scan_parquet("stl_load.parquet").rheon.with_windows(
+    level=rp.ops.stl("load", period=24, component="trend"),
+    surprise=rp.ops.stl("load", period=24, component="resid"),
+    clock="t", gap_cap=1.0,
+).collect()
+print(stl_out.filter(pl.col("t").is_in([372, 373, 374])).select("t", pl.col("level", "surprise").round(2)))
+```
+
+```text
+shape: (3, 3)
+┌─────┬────────┬──────────┐
+│ t   ┆ level  ┆ surprise │
+│ --- ┆ ---    ┆ ---      │
+│ i64 ┆ f64    ┆ f64      │
+╞═════╪════════╪══════════╡
+│ 372 ┆ 118.83 ┆ -0.67    │
+│ 373 ┆ 118.87 ┆ 17.15    │
+│ 374 ┆ 118.93 ┆ -0.67    │
+└─────┴────────┴──────────┘
+```
+
+The shock planted at `t = 300` surfaces cleanly in `surprise` `73` hours afterward at `t = 373` (`17.15`), while `level` stays smooth. For multiple overlapping cycles, pass `periods=[...]` to `rp.ops.mstl`:
+
+```python
+# Decompose two overlapping cycles (periods 3 and 5) and extract the period-3 seasonal component.
+multi_x = [float(i % 3 + 2 * (i % 5) + i // 15) for i in range(80)]
+pl.DataFrame({"t": range(80), "x": multi_x}).write_parquet("multi.parquet")
+three = rp.ops.mstl("x", periods=[3, 5], component="seasonal", season=3)
+mstl_out = pl.scan_parquet("multi.parquet").rheon.with_windows(
+    three.alias("s3"), clock="t", gap_cap=10.0
+).collect()
+print(mstl_out["s3"].is_not_null().sum())
+```
+
+```text
+9
+```
+
+With default MSTL smoother spans (`11` and `15`), the trailing window requires `71` rows before emitting its first decomposed value, leaving `9` non-null rows out of `80`.
 
 ## Check the result
 
-**Compare each model's error, over rows after it has learned, with the
-spread of what no feature can predict**, as the examples do. A seasonal
-feature that helps brings the error down toward the noise.
+**Compare out-of-sample RMSE after warm-up against the irreducible noise level**, as in the `fourier` and `ewm_profile` recipes. Useful seasonal features push prediction error down toward the noise floor.
 
 | what you see | what it means | what to do |
 |---|---|---|
-| an error that `period` is a calendar unit | `fourier` takes a fixed span, and a month has none | use `rp.ops.calendar_fourier` with `every="1mo"`, `"1q"` or `"1y"` |
-| an error that the clock is a float column | a phase is reduced in whole units, which a float has not got | cast the clock to an integer or a `Datetime` |
-| a peak the model rounds off | too few harmonics for the shape | give more `harmonics`, or use `ewm_profile` with `bins` |
-| the profile column null for the first period | a phase is read once a row has reached it | leave those rows out of the evaluation; the model skips them |
-| a model fitted on the profile that looks too good | the profile holds the row's own target | give `closed="left"` |
-| a daily peak an hour off for half the year | the clock is in UTC, and the pattern follows local time | give the clock its time zone with `dt.replace_time_zone`, or `dt.convert_time_zone` |
+| `ValueError` saying `period` is a calendar unit | `fourier` accepts fixed spans only, whereas calendar units vary in length | use `rp.ops.calendar_fourier` with `every="1mo"`, `"1q"`, or `"1y"` |
+| `ValueError` rejecting a float clock column | phase reduction uses exact integer arithmetic | cast the clock column to an integer or `Datetime` |
+| sharp peaks get rounded off | too few Fourier harmonics for the cycle shape | increase `harmonics`, or use `ewm_profile` with `bins` |
+| the profile column is null during the first period | each phase bin needs at least one prior row before reporting | exclude the warm-up cycle from evaluation; models skip null feature rows automatically |
+| a model using `ewm_profile` looks unrealistically accurate | `closed="right"` leaked each row's own target into its profile feature | pass `closed="left"` |
+| daily peaks shift by one hour across daylight saving | the clock is in UTC while the underlying activity follows local wall time | attach the local zone with `dt.replace_time_zone` or `dt.convert_time_zone` |
 
-`rp.ops.stl` and `rp.ops.mstl` split a series into its trend, seasons and
-remainder, as statsmodels' `STL` and `MSTL` do. Each value arrives a day
-or more late, so use them to review a series after the fact, not as a
-feature of the next row. [Seasonal terms, and STL and MSTL read
-late](../WINDOWS.md#seasonal-terms-and-stl-and-mstl-read-late) explains
-the delay, and [A profile by the phase of a
-period](../WINDOWS.md#a-profile-by-the-phase-of-a-period) how a phase is
-read. Every parameter is in the docstrings of
-[`fourier`](https://rheon-dev.github.io/rheon/ops.html#rheon.polars.ops.fourier),
-[`calendar_fourier`](https://rheon-dev.github.io/rheon/ops.html#rheon.polars.ops.calendar_fourier)
-and
-[`ewm_profile`](https://rheon-dev.github.io/rheon/ops.html#rheon.polars.ops.ewm_profile).
-[Find the periods in a series](find-the-periods-in-a-series.md) finds
-which periods a series holds, and [Forecast a seasonal
-series](forecast-a-seasonal-series.md) forecasts the series itself with a
-seasonal ARIMA.
+See [Seasonal terms, and STL and MSTL read late](../WINDOWS.md#seasonal-terms-and-stl-and-mstl-read-late) for delay mechanics and [A profile by the phase of a period](../WINDOWS.md#a-profile-by-the-phase-of-a-period) for phase-bin details. Full parameter lists live in the docstrings for [`fourier`](https://rheon-dev.github.io/rheon/ops.html#rheon.polars.ops.fourier), [`calendar_fourier`](https://rheon-dev.github.io/rheon/ops.html#rheon.polars.ops.calendar_fourier), [`ewm_profile`](https://rheon-dev.github.io/rheon/ops.html#rheon.polars.ops.ewm_profile), [`stl`](https://rheon-dev.github.io/rheon/ops.html#rheon.polars.ops.stl), and [`mstl`](https://rheon-dev.github.io/rheon/ops.html#rheon.polars.ops.mstl). To discover unknown cycle periods before modeling, see [Find the periods in a series](find-the-periods-in-a-series.md). To model seasonality directly inside the model, see [Forecast a seasonal series](forecast-a-seasonal-series.md).

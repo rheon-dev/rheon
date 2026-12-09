@@ -1,76 +1,113 @@
 <!-- kind: how-to -->
 # Choose a model
 
-This how-to is for anyone about to write a
-[spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) (the description
-of a model) who wants to know which of the forty-seven models to name in
-it, and, for watching a stream for change, which model answers which
-question.
+Pick which of rheon's forty-seven models belongs in a [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads), and see which sequential detector answers each change-detection question.
 
 ## Prerequisites
 
-These steps need the library and a question to put to a stream:
+Before you run the examples, make sure you have:
 
-- rheon installed with Polars, and
-  [Example data](../EXAMPLE-DATA.md) built. The examples read
-  `df`, 400 rows a minute apart. In `df`, `y` is `1 + 2·x0 − x1` plus
-  noise, and `ret`'s slope on `signal_a` is 0.8 on rows 0 to 199 and −0.8
-  from row 200. Two examples make their own data.
-- numpy, for the clustering and regimes examples.
-- The question you want the stream to answer, such as *what will the
-  target be?* or *has something changed?*
+- rheon installed with Polars, and [Example data](../EXAMPLE-DATA.md) built. The first two examples and the final comparison use `df`, a 400-row stream spaced one minute apart. In `df`, `y` equals `1 + 2·x0 − x1` plus noise, while `ret`'s slope on `signal_a` flips from 0.8 on rows 0 to 199 to −0.8 from row 200 onward. The remaining examples generate their own data.
+- NumPy installed for the clustering, regime, and bandit examples.
+- The question you want the stream to answer, such as *what will the target be?* or *has something changed?*
 
 ## Choose the family, then the model
 
-**Choose the family by the question you are asking, then the model by what
-your data need.** rheon's models fall into five families, and each
-family answers one kind of question about a stream. Each model has an
-entry in [MODELS.md](../MODELS.md): when to reach for it, its update equations,
-its parameters, a recipe on data whose answer is known, and what it is
-checked against. That page opens with the notation the update equations share.
+**Match your question to a model family, then pick the model that fits your data.** rheon organizes its forty-seven models into five families. Every model has a full reference entry in [MODELS.md](../MODELS.md) covering when to use it, its equations, its parameters, a runnable recipe on synthetic data, and the reference library it is tested against.
 
-1. **Find your question in the table, and read its family.**
-2. **Start with the model the table names.**
-3. **Change to another model of the family when your data match its
-   case** in the last column.
-4. **Look the model up in [MODELS.md](../MODELS.md)** for its parameters,
-   and in its builder's reference page, such as the one for
-   [`rheon.spec.ewridge`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ewridge), for its keywords and their defaults.
+1. **Find your question in the family router** and start with its default model.
+2. **Switch to a specialized model in the family tables** when your target, features, or runtime budget match that row's condition.
+3. **Check parameter details and defaults** in [MODELS.md](../MODELS.md) and in each builder's API reference, such as [`rheon.spec.ewridge`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ewridge).
+4. **Verify your pick against a simpler baseline** with `seqtest` or `rp.eval` before adopting a more complex model.
 
-| your question | the family | start with | change to another when |
+| your question | family | start with | switch when |
 |---|---|---|---|
-| what will the target be? | [Linear models](../MODELS.md#linear-models) | `ewridge` | the coefficients must be current at every row, not solved on a schedule (`rls`); the coefficients drift (`kalman`); some targets are wild (`huber`, `quantile`); a tail should weigh how far its rows lie ([`expectile`](predict-an-expectile.md)); few features matter (`lasso`, `ftrl`); learning a row must take O(k) time for `k` features (`sgd`, `pa`); the target is a count, a positive amount or a proportion ([`glm`](fit-a-generalized-linear-model.md), or `sgd` in O(k) time) or 0/1 (`ftrl`); you want a baseline with no features (`holt`); the target follows its own recent values ([`ar`](forecast-a-series-from-its-own-past.md)), or its own recent values, its past errors and a season, such as an hourly load with a daily cycle ([`sarima`](forecast-a-seasonal-series.md)); several targets follow each other's recent values, or the question is whether one leads another ([`vector_ar`](forecast-several-series-together.md), which tests it as Granger causality; `ar` when each follows only its own); the target only rises, or only falls, with one feature, as a calibrated probability does with its score ([`isotonic`](calibrate-a-score-with-isotonic-regression.md)); the target is a smooth nonlinear function of several features ([`krls`](fit-a-nonlinear-relation-with-kernel-ridge.md)); the target is nonlinear with feature interactions ([`hoeffding_tree_regressor`](grow-a-decision-tree-on-the-stream.md)) |
-| how do these columns vary and move together? | [Moments and correlation](../MODELS.md#moments-and-correlation) | `ew_cov` | there are thousands of columns (`marginal`); you want nonlinear or rank dependence between features and targets — mutual information, Spearman's rho, Kendall's tau-b or Chatterjee's xi ([`dependence`](measure-dependence-a-correlation-misses.md)); one correlation must stand for a whole matrix (`deco`); the prices are noisy ticks (`rcov`); you want to know what the columns hold (`audit`); you want a column's skew, kurtosis, cumulants or autocorrelations at chosen lags (`ewm_moments`); you want how strong a cycle at a chosen period is, such as a daily rhythm in a load ([`spectral`](find-the-periods-in-a-series.md)); you want each return's variance forecast before it arrives ([`garch`](forecast-a-returns-variance.md)); you want what values each target is likely to take, from a fitted distribution: its quantiles, its expected shortfall and how surprising each row was ([`dist_fit`](fit-a-distribution-to-a-target.md)); you want the full correlation matrix of a few return series, moving every row ([`dcc`](forecast-the-correlation-between-returns.md)); you want how much a series moved and whether it jumped ([`realized`](measure-realized-variance-and-jumps.md)); you want the principal components of more columns than a covariance can be kept for (`pca`); you want a sum of powers of returns or of their kernel-weighted autocovariances, such as a realized kernel or a long-run variance, to compose a measure of your own (`power_variation`); you want a column's quantiles, uniform in rank, where its values sit near 0 ([`tdigest`](track-a-columns-quantiles.md)); you want a column's quantiles and tail means within 1% of the value, over a window or all rows ([`ddsketch`](track-a-columns-quantiles.md)) |
-| which group does this row belong to? | [Clustering and classification](../MODELS.md#clustering-and-classification) | `kmeans` | the clusters differ in size, spread and orientation, and you want each row's probability of each and its log-density ([`gmm`](cluster-with-a-gaussian-mixture.md)); the clusters have any shape (`micro`); each row's class is known, to learn from (`ew_class` for Gaussian classes or [`hoeffding_tree_classifier`](grow-a-decision-tree-on-the-stream.md) for nonlinear class boundaries, each taking its `label=` column) |
-| has something held, or changed? | [Sequential tests and regimes](../MODELS.md#sequential-tests-and-regimes) | `seqtest` | the correlations may have changed (`corrchange`); you want the regime's age (`bocpd`) or which regime it is (`hmm`); the rows are events that come in bursts ([`hawkes`](model-events-that-trigger-more-events.md)) |
-| which action should this row take? | [Bandits and anomaly detection](../MODELS.md#bandits-and-anomaly-detection) | [`bandit`](choose-an-action-with-a-contextual-bandit.md) | (one model: choose its `policy`, LinUCB, Thompson sampling or epsilon-greedy) |
-| is this row anomalous? | [Bandits and anomaly detection](../MODELS.md#bandits-and-anomaly-detection) | `half_space_trees` | the features' ranges are not known in advance, or a pattern over several consecutive rows matters (`random_cut_forest`) |
+| What will the target be? | [Linear models](../MODELS.md#linear-models) | `ewridge` | coefficients drift, targets have outliers, the target is a count/probability/tail, the relation is nonlinear or tree-structured, or you only have the target's own past |
+| How do columns vary and move together? | [Moments and correlation](../MODELS.md#moments-and-correlation) | `ew_cov` | you have thousands of columns, nonlinear rank dependence, noisy ticks, volatility/jumps, cycles, full distributions, or streaming quantiles |
+| Which cluster or class does this row belong to? | [Clustering and classification](../MODELS.md#clustering-and-classification) | `kmeans` / `ew_class` | clusters differ in spread and orientation (`gmm`), have arbitrary shapes (`micro`), or classes have nonlinear boundaries (`hoeffding_tree_classifier`) |
+| Has something held, or changed? | [Sequential tests and regimes](../MODELS.md#sequential-tests-and-regimes) | `seqtest` | correlations shift (`corrchange`), you need regime age (`bocpd`), hidden states (`hmm`), or self-exciting event bursts ([`hawkes`](model-events-that-trigger-more-events.md)) |
+| Which action should this row take? | [Bandits and anomaly detection](../MODELS.md#bandits-and-anomaly-detection) | [`bandit`](choose-an-action-with-a-contextual-bandit.md) | choose its `policy`: `"linucb"` (default), `"lints"`, or `"epsilon_greedy"` |
+| Is this row anomalous? | [Bandits and anomaly detection](../MODELS.md#bandits-and-anomaly-detection) | `half_space_trees` | feature ranges are unknown ahead of time, or multi-row temporal patterns matter (`random_cut_forest`) |
 
-A model name linked in the table has a how-to of its own.
+### Linear, time-series, and nonlinear prediction models
 
-A spec's clock, grouping and warm-up mean the same whichever model it
-names. Where a model takes a half-life, it is a half-life on the clock, as
-[Time and decay](../explanation/time-and-decay.md) explains.
-[OUTPUTS.md](../OUTPUTS.md) lists every field a model writes, and
-[TESTING.md](../TESTING.md) what each is checked against.
+Start with `ewridge` for numeric targets, and move to another model in this family when your data or speed constraints require it. A linked model name opens its dedicated how-to:
+
+| model | pick it when |
+|---|---|
+| `ewridge` | default linear regression: exponentially weighted ridge solved on a schedule from running sums |
+| `rls` | recursive least squares: coefficients must be solved exactly on every row, not on a schedule |
+| `kalman` | coefficients drift over time, or you need state-space filtering and multi-step predictions |
+| `huber` | targets contain outliers or heavy tails that pull squared error off course |
+| `quantile` | you want a conditional quantile (such as the median or 95th percentile) rather than the mean |
+| [`expectile`](predict-an-expectile.md) | you want a tail level that weights how far observations sit past the cut |
+| `lasso` | only a subset of features matter and you want sparse coefficients along a penalty path |
+| `ftrl` | sparse high-dimensional linear regression or 0/1 classification with L1 and L2 penalties |
+| `sgd` | learning each row must run in O(k) time for `k` features (supports squared, Huber, and Poisson losses) |
+| `pa` | passive-aggressive regression in O(k) time that moves coefficients only when a row misses its margin |
+| [`glm`](fit-a-generalized-linear-model.md) | the target is a count, a positive amount, or a proportion (exact IRLS; use `sgd` when you need O(k) steps) |
+| `holt` | a feature-free baseline tracking level, trend, optional trend damping, and optional additive or multiplicative seasons |
+| [`ar`](forecast-a-series-from-its-own-past.md) | the target follows its own recent lagged values |
+| [`sarima`](forecast-a-seasonal-series.md) | the target follows its own recent values, past residuals, and a repeating season (such as hourly load with a daily cycle) |
+| [`vector_ar`](forecast-several-series-together.md) | several targets follow each other's recent values, or you want Granger causality tests for which series leads (`ar` when each series depends only on its own past) |
+| [`isotonic`](calibrate-a-score-with-isotonic-regression.md) | the target only rises, or only falls, with one feature (such as calibrating a classifier score into a probability) |
+| [`krls`](fit-a-nonlinear-relation-with-kernel-ridge.md) | the target is a smooth nonlinear function of a handful of features |
+| [`hoeffding_tree_regressor`](grow-a-decision-tree-on-the-stream.md) | the target is nonlinear with threshold splits and feature interactions |
+
+### Moments, correlation, volatility, and quantile models
+
+Start with `ew_cov` for streaming means, variances, covariances, and correlations. Switch when you need high-dimensional screening, volatility, distributions, or streaming quantiles:
+
+| model | pick it when |
+|---|---|
+| `ew_cov` | default streaming moments: exponentially weighted means, variances, covariances, and correlations |
+| `pca` | principal components across more columns than a full covariance matrix can hold |
+| `marginal` | thousands of columns screened one feature against one target at a time |
+| [`dependence`](measure-dependence-a-correlation-misses.md) | nonlinear or rank dependence between features and targets: mutual information, Spearman's rho, Kendall's tau-b, or Chatterjee's xi |
+| `deco` | one average equicorrelation representing an entire correlation matrix |
+| `rcov` | covariance from noisy asynchronous prices and ticks |
+| `audit` | data-quality profiling of what each column holds (missingness, sentinels, drift, and tails) |
+| `ewm_moments` | higher moments of a column: skew, kurtosis, cumulants, or autocorrelations at chosen lags |
+| [`spectral`](find-the-periods-in-a-series.md) | cycle strength at chosen periods, such as a daily rhythm in load |
+| [`garch`](forecast-a-returns-variance.md) | conditional variance predicted before each return arrives |
+| [`dist_fit`](fit-a-distribution-to-a-target.md) | a fitted parametric distribution giving quantiles, expected shortfall, and per-row surprise |
+| [`dcc`](forecast-the-correlation-between-returns.md) | a dynamic full correlation matrix across a few return series that moves on every row |
+| [`realized`](measure-realized-variance-and-jumps.md) | realized variance and whether a series experienced jumps |
+| `power_variation` | sums of powers of returns or kernel-weighted autocovariances (such as realized kernels or long-run variance) |
+| [`tdigest`](track-a-columns-quantiles.md) | streaming quantiles uniform in rank, accurate near the extremes and values near 0 |
+| [`ddsketch`](track-a-columns-quantiles.md) | streaming quantiles and tail means within 1% relative value error, over a window or all rows |
+
+### Clustering, classification, bandits, and anomaly models
+
+Pick unsupervised clustering when rows arrive without classes, classification when classes are observed in `label=`, bandits for logged action rewards, and anomaly detectors to flag unusual rows:
+
+| model | pick it when |
+|---|---|
+| `kmeans` | spherical clusters tracked online by nearest centroid |
+| [`gmm`](cluster-with-a-gaussian-mixture.md) | clusters with different sizes, spreads, and orientations, outputting class probabilities and log-density |
+| `micro` | arbitrarily shaped clusters built from online micro-clusters |
+| `ew_class` | supervised classification with Gaussian classes (reads `label=`) |
+| [`hoeffding_tree_classifier`](grow-a-decision-tree-on-the-stream.md) | supervised classification with nonlinear decision boundaries and interactions (reads `label=`) |
+| [`bandit`](choose-an-action-with-a-contextual-bandit.md) | contextual action selection from logged arms and rewards (`"linucb"`, `"lints"`, or `"epsilon_greedy"`) |
+| `half_space_trees` | fast streaming anomaly detection when feature bounds are known |
+| `random_cut_forest` | streaming anomaly detection when feature ranges are unknown ahead of time, or multi-row patterns matter |
+
+Shared parameters (`clock`, `group`, `half_life`, and warm-up gates) behave identically across every model. Wherever a model takes `half_life`, decay runs along the clock ([Time and decay](../explanation/time-and-decay.md)). See [OUTPUTS.md](../OUTPUTS.md) for every output field each model writes, and [TESTING.md](../TESTING.md) for what each model is checked against.
 
 ## Predict a number with a linear model
 
-**A linear model predicts a number, and a model whose coefficients drift
-follows a relationship that breaks.** `ewridge`, with every row counted
-the same, averages the two slopes of `ret` on `signal_a`. `kalman` follows
-the new one, as far as the afternoon's noisier rows let it.
+**Static ridge averages across a slope break, while `kalman` tracks the shift.** With `half_life=float("inf")`, `ewridge` weights every row equally and blends the two slopes of `ret` on `signal_a`. With `coef_half_life=20.0`, `kalman` lets the slope drift and follows the afternoon reversal as closely as the noise allows.
 
-This code uses `df` from [Example data](../EXAMPLE-DATA.md):
+This example uses `df` from [Example data](../EXAMPLE-DATA.md):
 
 ```python
 common = dict(targets=["ret"], features=["signal_a"], clock="t", gap_cap=10.0)
 specs = [
-    rp.spec.ewridge("ridge", half_life=float("inf"), **common),                # every row counts the same
-    rp.spec.kalman("kalman", half_life=50.0, coef_half_life=20.0, **common),   # a coefficient that may drift
+    rp.spec.ewridge("ridge", half_life=float("inf"), **common),                # equal weight on every row
+    rp.spec.kalman("kalman", half_life=50.0, coef_half_life=20.0, **common),   # allows the slope to drift
 ]
 bank = rp.ModelBank(specs)
-bank.fit(df)                                         # learn every row, keep no output
+bank.fit(df)                                         # fit every row without materializing per-row output
 for r in bank.coef().filter(pl.col("term") == "signal_a").iter_rows(named=True):
     print(f"{r['spec']}: slope at the last row {r['coef']:.2f}")
 ```
@@ -82,13 +119,9 @@ kalman: slope at the last row -0.66
 
 ## Track how columns move together
 
-**A moments model tracks how columns vary and move together, and computes
-each row's statistics from the rows before it.** So a row's correlation
-can serve as a feature for that row without leaking the row's own values.
-Here the correlation of `signal_a` and `ret` changes sign after the change
-of slope at row 200.
+**Moments models compute every row's variance, covariance, or correlation strictly from prior rows.** You can feed a streaming correlation directly into another model as a feature without leaking the current row's values. On `df`, the correlation between `signal_a` and `ret` flips sign after the slope breaks at row 200.
 
-This code uses `df` from [Example data](../EXAMPLE-DATA.md):
+This example uses `df` from [Example data](../EXAMPLE-DATA.md):
 
 ```python
 moves = rp.spec.ew_cov("moves", features=["signal_a", "ret"], clock="t", gap_cap=10.0,
@@ -103,25 +136,22 @@ corr(signal_a, ret) at row 199: 0.41, at row 399: -0.33
 
 ## Label rows by their cluster
 
-**A clustering model labels each row with its nearest cluster before
-learning from the row, and moves the clusters as the stream runs.** Here
-`kmeans` finds three clusters planted at (0, 0), (6, 0) and (0, 6). The
-code makes its own points, since `df` has no clusters:
+**Clustering models assign each row to its nearest cluster before learning from it, then shift centers as new rows arrive.** Here `kmeans` recovers three clusters planted at (0, 0), (6, 0), and (0, 6) on a synthetic Parquet stream of 3,000 points:
 
 ```python
 import numpy as np
 
-# 3,000 points around three planted centers, saved.
+# Generate 3,000 points around three planted centers and write them to Parquet.
 rng = np.random.default_rng(3)
-centers = np.array([[0.0, 0.0], [6.0, 0.0], [0.0, 6.0]])             # three clusters, planted
+centers = np.array([[0.0, 0.0], [6.0, 0.0], [0.0, 6.0]])             # three planted centers
 points = centers[rng.integers(0, 3, 3000)] + rng.standard_normal((3000, 2))
 pl.DataFrame(points, schema=["a", "b"]).write_parquet("points.parquet")
 
-# k-means over the file, and the centers it found.
+# Fit online k-means lazily over the Parquet file and inspect recovered centers.
 clusters = rp.spec.kmeans("clusters", features=["a", "b"], n_clusters=3, half_life=float("inf"))
 bank = rp.ModelBank([clusters])
 bank.fit(pl.scan_parquet("points.parquet"))
-found = bank.coef()["coef"].to_numpy().reshape(3, 2).round(1)       # one row of (a, b) per center
+found = bank.coef()["coef"].to_numpy().reshape(3, 2).round(1)       # one (a, b) pair per cluster center
 print("centers found:", sorted(found.tolist()))
 ```
 
@@ -131,77 +161,57 @@ centers found: [[0.0, -0.1], [0.0, 6.0], [6.0, 0.0]]
 
 ## Detect changes and regimes
 
-**`seqtest`, `corrchange`, `bocpd`, `hmm` and `hawkes` watch a stream for
-change, and each answers its own question.** `seqtest`'s log wealth, `bocpd`'s `run_mode`,
-`hmm`'s probabilities and `hawkes`'s intensities are read before their row
-is learned from, as every
-prediction is, so they can drive a decision on that row. `bocpd`'s
-`p_change` and `corrchange`'s statistic include the row's own values, so
-they flag a change at that row rather than ahead of it.
-[REGIMES.md](../REGIMES.md) measures what each finds on streams whose
-answer is known, and what it misses. Their update equations and parameters are
-under [Sequential tests and
-regimes](../MODELS.md#sequential-tests-and-regimes).
+**Five models monitor streams for structural change, each answering a different question.** `seqtest`'s log wealth, `bocpd`'s `run_mode`, `hmm`'s state probabilities, and `hawkes`'s intensities are computed before learning the current row, so they can drive live decisions on that row. By contrast, `bocpd`'s `p_change` and `corrchange`'s statistic include the current row so they flag a break the instant it arrives. See [REGIMES.md](../REGIMES.md) for measured detection rates on synthetic streams and [Sequential tests and regimes](../MODELS.md#sequential-tests-and-regimes) for equations and parameters.
 
-1. **Find your question in the table, and name its model in a spec.**
-2. **Fit the spec, and read the field the table names on each row.**
+1. **Match your monitoring question in the table** and construct that spec.
+2. **Fit the spec and inspect the listed output field on each row.**
 
-| the question | the model | what it writes on each row |
+| question | model | per-row output |
 |---|---|---|
-| does a column tend to be positive, or does one spec predict closer than another? | [`seqtest`](../MODELS.md#seqtest--a-sequential-test-of-a-sign-by-betting) | the log wealth of a bet on each side; past `ln 20` is the 5% level, however often you look |
-| have the correlations among these columns changed? | [`corrchange`](../MODELS.md#corrchange--has-the-correlation-structure-changed) | a test statistic, its critical value, and a flag where one passes the other |
-| how long has the current regime lasted? | [`bocpd`](../MODELS.md#bocpd--how-long-has-this-regime-lasted) | `run_mode`, the most likely number of rows since the regime began |
-| which regime is the stream in? | [`hmm`](../MODELS.md#hmm--which-regime-are-we-in) | the probability of each hidden state, and the most probable one |
-| how fast are events coming, and how much does each add to the next? | [`hawkes`](../MODELS.md#hawkes--how-much-does-each-event-excite-the-next) | each node's intensity before the row's events, and the fit in `coef` |
+| Does a column tend to be positive, or does one spec predict closer than another? | [`seqtest`](../MODELS.md#seqtest--a-sequential-test-of-a-sign-by-betting) | log wealth of a bet on each side; crossing `ln 20` is significant at the 5% level at any stopping time |
+| Have the correlations among these columns changed? | [`corrchange`](../MODELS.md#corrchange--has-the-correlation-structure-changed) | test statistic, critical value, and boolean flag where the statistic crosses the threshold |
+| How long has the current regime lasted? | [`bocpd`](../MODELS.md#bocpd--how-long-has-this-regime-lasted) | `run_mode`, the most likely number of rows since the current regime started |
+| Which regime is the stream in right now? | [`hmm`](../MODELS.md#hmm--which-regime-are-we-in) | probability of each hidden state and the most probable state |
+| How fast are events arriving, and how strongly do they trigger more events? | [`hawkes`](../MODELS.md#hawkes--how-much-does-each-event-excite-the-next) ([how-to](model-events-that-trigger-more-events.md)) | each node's intensity before the row's events, plus fitted parameters in `coef` |
 
-**Read a regime's age from `bocpd`'s `run_mode`.** Its alarm, `p_change`,
-scores each row on its own, so it barely moves when the spread grows 2.7
-times: no single row of the wider regime is surprising enough on its own.
+**Use `bocpd`'s `run_mode` rather than `p_change` to spot volatility shifts.** Because `p_change` evaluates each row in isolation, a 2.7× jump in spread barely moves it. No single draw from the wider regime is extreme enough alone.
 
-**Tell `hmm` that regimes last.** One return says little about which regime
-it came from. A sticky `transition` matrix lets the filter weigh each row
-against what the rows before it said. `transition_prior` gives the matrix
-its weight: each of its rows counts as `transition_prior × n_components`
-transitions, so `500.0` at two states counts as 1,000. [Keep `hmm` states on their
-regimes](keep-hmm-states-on-their-regimes.md) sets the two.
+**Give `hmm` a sticky `transition` matrix when regimes persist.** A single return carries weak evidence about which regime generated it. Setting `transition` and `transition_prior` anchors the filter across consecutive rows: each row of the transition matrix counts as `transition_prior × n_components` transitions (`500.0` across two states equals 1,000 transitions). See [Keep `hmm` states on their regimes](keep-hmm-states-on-their-regimes.md) for tuning guidance.
 
-This code makes two series whose returns take turns, 500 rows at a time,
-between a calm regime and one 2.7 times as wide. It uses `rp.sim.regimes`,
-which returns the regime each row was drawn in beside the rows. `bocpd`
-dates each switch, and `hmm` says which regime each row is in:
+This example uses `rp.sim.regimes` to generate two return series alternating every 500 rows between a calm regime and a 2.7× wider regime, then runs `bocpd` and `hmm` together in one pass:
 
 ```python
 import polars as pl
 from rheon import polars as rp
 
-# Make the data, and save it with its truth.
-sim = rp.sim.regimes(                                         # two series, and the regime each row was drawn in
-    2, states=[0.3, 0.3], transition=[[0.0, 1.0], [1.0, 0.0]],   # the two regimes take turns, a block each
+# Simulate two series alternating every 500 rows between calm and 2.7x wider regimes.
+sim = rp.sim.regimes(                                         # returns rows alongside ground-truth regimes
+    2, states=[0.3, 0.3], transition=[[0.0, 1.0], [1.0, 0.0]],   # strict alternation across blocks
     n_blocks=6, rows_per_block=500,
-    scale_state=[0.0, 1.0],                                   # regime 1's returns are e = 2.7 times as wide
+    scale_state=[0.0, 1.0],                                   # regime 1 scale is e = 2.7x regime 0
     seed=3,
 )
 truth = sim["truth_rows"].select("t", regime="state")
 sim["rows"].join(truth, on="t").write_parquet("regimes.parquet")
-returns = pl.scan_parquet("regimes.parquet").with_columns(pl.col("x_1", "x_2").diff())   # from the levels
+returns = pl.scan_parquet("regimes.parquet").with_columns(pl.col("x_1", "x_2").diff())   # first differences
 
-# One model dates each switch, the other names the regime.
-age = rp.spec.bocpd("age", features=["x_1", "x_2"], hazard_rows=500.0)   # how long has this regime lasted?
-which = rp.spec.hmm(                                          # which regime is this row in?
+# Pair bocpd (regime age) with hmm (active regime) in one streaming bank.
+age = rp.spec.bocpd("age", features=["x_1", "x_2"], hazard_rows=500.0)   # prior mean regime length: 500 rows
+which = rp.spec.hmm(                                          # two-state Gaussian HMM
     "which", features=["x_1", "x_2"], n_components=2, half_life=float("inf"),
     precision_prior=1e-2, warm_rows=500,
-    transition=[0.998, 0.002, 0.002, 0.998], transition_prior=500.0,   # a regime lasts about 500 rows
+    transition=[0.998, 0.002, 0.002, 0.998], transition_prior=500.0,   # sticky transitions (~500-row regimes)
 )
 out = returns.rheon.fit_predict([age, which]).collect().with_columns(
-    began=pl.col("t") - pl.col("age").struct.field("run_mode"),   # the row the current regime began on
+    began=pl.col("t") - pl.col("age").struct.field("run_mode"),   # estimated start row of current regime
     guess=pl.col("which").struct.field("state"),
 )
-# Score both against the planted switches and regimes.
+# Compare estimated switch dates and regime classifications against planted truth.
 for switch in (500, 1000, 1500, 2000, 2500):
     began = out.filter(pl.col("t") == switch + 50)["began"][0]
     print(f"a switch at row {switch}: 50 rows later, bocpd dates the regime to row {began}")
-predicted = out.filter(pl.col("t") >= 500)                    # hmm seeds its states from the first 500 rows
-agree = (predicted["guess"] == predicted["regime"]).mean()    # its states are numbered as seeded, so read either way
+predicted = out.filter(pl.col("t") >= 500)                    # evaluate after hmm's 500-row seeding period
+agree = (predicted["guess"] == predicted["regime"]).mean()    # hidden state IDs are arbitrary up to permutation
 print(f"hmm puts {max(agree, 1 - agree):.0%} of the rows after seeding in their true regime")
 ```
 
@@ -214,34 +224,21 @@ a switch at row 2500: 50 rows later, bocpd dates the regime to row 2501
 hmm puts 93% of the rows after seeding in their true regime
 ```
 
-Fifty rows after each switch, `bocpd` dates the new regime to within three
-rows of the truth. Without `transition` and `transition_prior`, the filter
-puts 58% of the rows in their true regime.
+Fifty rows after each switch, `bocpd` dates the regime boundary within three rows of the truth, and `hmm` classifies 93% of post-seeding rows accurately. Without `transition` and `transition_prior`, `hmm` drops to 58% accuracy.
 
 ## Choose an action with a bandit
 
-**A bandit recommends an action, an arm, on each row from the row's
-features, and learns from a log of the arms taken and what each paid.**
-`bandit` keeps one linear fit of the reward per arm and recommends the arm
-whose score is highest, read before the row is learned. Its `policy` sets
-how far it explores an arm it knows little of: `"linucb"`, the default,
-adds a confidence bonus, `"lints"` draws the fit from its uncertainty, and
-`"epsilon_greedy"` picks an arm at random with probability `epsilon` and
-writes each row's probability in `p_arm`.
+**`bandit` recommends one action (arm) per row from context features, learning online from logged actions and rewards.** It maintains a separate linear reward model per arm and picks the highest-scoring arm before learning the row. Its `policy` sets exploration: `"linucb"` (default) adds an upper confidence bound, and `"lints"` samples coefficients from each arm's posterior. Under `"epsilon_greedy"`, it picks a random arm with probability `epsilon` and logs the chosen arm's probability in `p_arm`.
 
-1. **Name the context columns in `features`, the logged arm's column in
-   `arm`, every arm in `arms`, and the reward's column in `reward`.** A
-   row whose arm or reward is null is scored and teaches nothing.
-2. **Read `arm`, the recommended arm, and `score_<arm>`, each arm's score,
-   on each row.**
+1. **Map your log columns to `features`, `arm`, `arms`, and `reward`.** When `arm` or `reward` is null, the bandit still recommends an arm without learning from that row.
+2. **Read `arm` for the recommended action and `score_<arm>` for each arm's estimated score.**
 
-This code makes a log in which each arm was picked at random, and arm `a`
-pays more where `x0` is positive:
+This example simulates 4,000 random offers where arm `a` yields more reward when `x0 > 0` and arm `b` yields more otherwise:
 
 ```python
 import numpy as np
 
-# A log of 4,000 offers, each arm picked at random: "a" pays 1 + x0 on average, "b" pays 1 - x0.
+# Simulate 4,000 random offers: arm "a" averages 1 + x0 reward, arm "b" averages 1 - x0.
 rng = np.random.default_rng(9)
 n = 4_000
 x0 = rng.standard_normal(n)
@@ -249,12 +246,12 @@ logged = rng.choice(["a", "b"], n)
 reward = 1.0 + np.where(logged == "a", x0, -x0) + 0.5 * rng.standard_normal(n)
 pl.DataFrame({"x0": x0, "offer": logged, "paid": reward}).write_parquet("offers.parquet")
 
-# One linear fit of the reward per arm, and an arm recommended on each row before it is learned.
+# Fit a LinUCB contextual bandit lazily over the logged offers.
 chooser = rp.spec.bandit("chooser", features=["x0"], arm="offer", arms=["a", "b"], reward="paid",
                          policy="linucb", half_life=float("inf"))
 out = pl.scan_parquet("offers.parquet").rheon.fit_predict([chooser]).collect()
 
-# How often the recommendation is the arm that pays more on average, by quarter of the log.
+# Measure how often the bandit recommends the higher-reward arm in each 1,000-row quarter.
 best = pl.when(pl.col("x0") > 0).then(pl.lit("a")).otherwise(pl.lit("b"))
 right = out.with_row_index("row").select(
     quarter=pl.col("row") // 1_000,
@@ -271,41 +268,30 @@ rows  2000 to 2999: the better arm recommended on 100.0%
 rows  3000 to 3999: the better arm recommended on 100.0%
 ```
 
-The recommendation is read from logged rewards alone, so it is only as good
-as the log's coverage of each arm. A log whose arms were chosen by an
-earlier policy, and not at random, favors the arms it chose.
-[Choose an action with a contextual
-bandit](choose-an-action-with-a-contextual-bandit.md) measures each
-policy on the log and chooses an arm for a new row.
+Offline bandit learning depends on log coverage: if a non-random logging policy favored one arm, arms it rarely picked carry higher uncertainty. See [Choose an action with a contextual bandit](choose-an-action-with-a-contextual-bandit.md) to evaluate policies by replay and serve recommendations on new rows.
 
 ## Check the choice against a baseline
 
-**Test whether the model you chose predicts closer than a simpler one,
-with a sequential test you may read at any row.** Here `seqtest` asks
-whether a regression on `x0` and `x1` predicts `y` closer than `holt`,
-which reads only `y`'s own past. Its evidence passes the 5% level a few
-dozen rows into `df`. [Compare two models](compare-two-models.md) gives
-the other tests between two models.
+**Verify that your chosen model beats a simpler baseline using `seqtest`, which remains valid at any stopping time.** Here `seqtest` compares a linear regression on `x0` and `x1` against a feature-free `holt` baseline on `df`, crossing the 5% threshold at row 48. Note that `seqtest` refuses specs with formula targets. Compute forward targets upfront with `rp.stream.with_windows` before comparing them. See [Compare two models](compare-two-models.md) for additional model comparison tests.
 
-1. **Fit the model you chose and a baseline in one bank.**
-2. **Add a `seqtest` spec whose `a` and `b` name the two specs.**
-3. **Read the first row where `log_e_a_<target>` reaches `ln 20`,** the
-   5% level however often you look.
+1. **Place your chosen model and a baseline spec in the same model bank.**
+2. **Add a `seqtest` spec with `a` and `b` set to the two spec names.**
+3. **Check the first row where `log_e_a_<target>` reaches `ln 20`** (the 5% significance level, valid whenever you inspect it).
 
-This code uses `df` from [Example data](../EXAMPLE-DATA.md):
+This example uses `df` from [Example data](../EXAMPLE-DATA.md):
 
 ```python
 import math
 
-# Two predictions of y, and a test between them.
+# Fit ridge and Holt in the same bank and run a sequential test between their errors.
 common = dict(targets=["y"], clock="t", gap_cap=10.0, half_life=100.0)
 specs = [
     rp.spec.ewridge("ridge", features=["x0", "x1"], **common),
-    rp.spec.holt("holt", **common),                                    # y's own level and trend, no feature
-    rp.spec.seqtest("closer", targets=["y"], a="ridge", b="holt"),     # does ridge predict closer?
+    rp.spec.holt("holt", **common),                                    # feature-free level and trend baseline
+    rp.spec.seqtest("closer", targets=["y"], a="ridge", b="holt"),     # tests whether ridge beats holt
 ]
 out = df.rheon.fit_predict(specs)
-passed = out["closer"].struct.field("log_e_a_y") >= math.log(20)    # the 5% level, however often you look
+passed = out["closer"].struct.field("log_e_a_y") >= math.log(20)    # always-valid 5% threshold
 print(f"ridge predicts closer than holt at the 5% level from row {passed.arg_true()[0]}")
 ```
 

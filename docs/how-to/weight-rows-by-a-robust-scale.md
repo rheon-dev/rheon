@@ -1,78 +1,39 @@
 <!-- kind: how-to -->
 # Weight rows by a robust scale of the target
 
-This how-to is for anyone who wants each row to count in a fit by a weight
-from a scale of its target that a few wild values do not move, such as
-`1 / scale²`.
-It makes the scale with `rp.ops.ewm_quantile` from the targets already known
-on each row, so a row's own target never sets its weight. It also reads
-`huber`'s own scale of its residuals, and chooses the `norm` by which
-`huber` weighs each row in its fit.
+Down-weight volatile periods without letting extreme outliers distort the scale or leak future targets by computing an exponentially weighted MAD with `rp.ops.ewm_quantile`, reading `huber`'s built-in `huber_scale_<target>`, or selecting a redescending `norm` on `huber`.
 
 ## Prerequisites
 
-These steps need the library and a stream with a clock:
+Prepare the library, NumPy, and a clocked stream:
 
-- rheon installed with Polars, and
-  [Example data](../EXAMPLE-DATA.md) built. The examples read
-  `trades`, a stream of quotes with trades between them, and `df`, saved
-  as `ticks.parquet`. `df`'s `ret` is `±0.8·signal_a` plus noise of
-  spread 0.5 on rows 0-99 and 200-299 and 2.0 on the others.
-- numpy 2.0 or later, whose `np.quantile` takes `weights=`, for the
-  examples and the check.
-- A [clock](../GLOSSARY.md#time) column, and the
-  [`gap_cap`](../GLOSSARY.md#time) a clock requires: the largest clock
-  step a window or a model measures. A longer step ends every window open
-  across it, and a model decays it as a step of `gap_cap`.
-- When each row's target becomes known: at the next row, or a fixed delay
-  on the clock later, as under a spec's [`embargo`](../GLOSSARY.md#time)
-  (the delay on the clock between predicting a row and learning from it).
+- rheon installed with Polars, and [Example data](../EXAMPLE-DATA.md) built. The recipes read `trades` (interleaved quotes and trades) and `df` (saved as `ticks.parquet`, where `ret` equals `±0.8·signal_a` plus noise of spread `0.5` on rows 0–99 and 200–299 and `2.0` on rows 100–199 and 300–399).
+- NumPy 2.0 or newer (for `np.quantile(..., weights=)` in the hand-verification steps).
+- A [clock](../GLOSSARY.md#time) column and its required [`gap_cap`](../GLOSSARY.md#time). Clock steps exceeding `gap_cap` close open windows and cap model decay.
+- The arrival timing of each row's target: available by the next row, or delayed by a fixed clock span matching [`embargo`](../GLOSSARY.md#time).
 
 ## Make a robust scale with `rp.ops.ewm_quantile`
 
-**Divide the median of `|x|` by `Φ⁻¹(3/4)` for a scale that a few wild
-values do not move: the median absolute deviation (MAD) of `x` about 0.**
-`Φ⁻¹(3/4) = 0.6744897501960817` is the MAD of a standard normal, so for
-normal values the result estimates their standard deviation. It holds while
-up to half the weight is wild, where a single value of 1e6 is enough to set
-a standard deviation. `rp.ops.ewm_quantile` is the quantile of a window's values, each
-weighed by its age on the clock, as [Quantiles and a robust scale](../WINDOWS.md#quantiles-and-a-robust-scale)
-describes.
+**Divide the exponentially weighted median of `|x|` by `Φ⁻¹(3/4)` (`0.6744897501960817`) for a scale immune to outliers: the exponentially weighted MAD (EW-MAD) about zero.** Because `Φ⁻¹(3/4)` is the MAD of a standard normal variable, dividing by it matches standard deviation on normal data. It tolerates up to half the window weight being wild, whereas a single `1e6` outlier blows up `ewm_std`. See [Quantiles and a robust scale](../WINDOWS.md#quantiles-and-a-robust-scale) for how `rp.ops.ewm_quantile` weights observations by clock age.
 
-1. **Center the value first.** The MAD about 0 is a scale only for a
-   value centered on 0, such as a model's
-   [residual](../GLOSSARY.md#fitting-a-model) or a return. A column with a
-   level needs its median taken off before its MAD, and an operator's input cannot
-   hold another operator. So make the median a column in one
-   `with_windows` call, and take the MAD of the deviation from it in a
-   second.
-2. **Make the scale a column with `rp.ops.ewm_quantile` of the absolute
-   value, at `quantile=0.5`, divided by `0.6744897501960817`.** Call it
-   in `with_windows` before the
-   [model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads), with
-   the stream's clock keywords.
+1. **Ensure the series is centered near zero.** Residuals and returns are already centered around zero. For a column with a non-zero level, compute its trailing median in one `.rheon.with_windows` call. Then take the EW-MAD of deviations from that median in a second chained call, because window operators cannot nest.
+2. **Compute `rp.ops.ewm_quantile(pl.col("...").abs(), quantile=0.5, ...) / 0.6744897501960817`** inside `.rheon.with_windows` before your [model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads) using matching clock settings.
 
-The recipe takes the exponentially weighted MAD (EW-MAD) of each trade's
-print less the mid. That deviation is already centered on 0, so step 1
-has nothing to do. The recipe adds a wild print of 1.00 to every 40th
-trade, whose prints sit about 0.02 from the mid, and compares the two
-scales. It checks the last
-row against numpy's weighted median by hand. This code uses `trades` from
-[Example data](../EXAMPLE-DATA.md):
+This recipe injects a `1.00` spike into every 40th trade print in `trades` ([Example data](../EXAMPLE-DATA.md), true print spread `0.02`), compares `ewm_quantile`-based MAD against `ewm_std`, and verifies the final row against NumPy's weighted median:
 
 ```python
-# The trades' prints about the mid, a few of them wild: every 40th print 1.00 off.
+# Build print deviations from mid with a +1.00 outlier injected every 40th trade.
 prints = trades.filter(pl.col("price").is_not_null()).with_row_index("i").with_columns(
     dev=pl.col("price") - pl.col("mid") + pl.when(pl.col("i") % 40 == 0).then(1.0).otherwise(0.0),
 )
 spread = dict(half_life="2m")
 scales = rp.stream.with_windows(
     prints,
-    mad=rp.ops.ewm_quantile(pl.col("dev").abs(), quantile=0.5, **spread) / 0.6744897501960817,   # the EW-MAD about 0
-    std=rp.ops.ewm_std("dev", **spread),                                                         # moved by every wild print
+    mad=rp.ops.ewm_quantile(pl.col("dev").abs(), quantile=0.5, **spread) / 0.6744897501960817,   # robust EW-MAD about 0
+    std=rp.ops.ewm_std("dev", **spread),                                                         # sensitive to spikes
     clock="ts", gap_cap="5m", group="symbol",
 )
-# The last row's EW-MAD again by hand: numpy's weighted median of |dev| over its symbol's prints.
+# Recompute the final row's EW-MAD directly with NumPy's weighted median.
 last = scales.row(-1, named=True)
 mine = scales.filter(pl.col("symbol") == last["symbol"])
 minutes = (last["ts"] - mine["ts"]).dt.total_microseconds().to_numpy() / 6e7
@@ -86,65 +47,42 @@ last row: mad 0.02126, by hand 0.02132, apart by 0.0027
 medians over the prints: mad 0.0204, std 0.1815; the prints' spread is 0.02
 ```
 
-The two values of the last row are 0.27% apart, inside the 0.78% within
-which `rp.ops.ewm_quantile` reads a quantile. One print in 40 at 50 times the
-spread multiplies the standard deviation by nine, and moves the MAD by 2%.
+`rp.ops.ewm_quantile` tracks the exact weighted median within `0.27%` (inside its `0.78%` relative bucket guarantee). One outlier in 40 inflates `ewm_std` ninefold (`0.1815`) while moving EW-MAD by only `2%` (`0.0204`).
 
 ## Leave out the targets not yet known
 
-**A weight read from a target must leave out the targets not yet known on
-the row it weighs.** A spec's `weight` multiplies the row's place in the
-fit. A weight from the row's own target, such as `1 / scale²` or Huber's
-`min(1, c · scale / |y − m|)` about a level `m`, would let a wild target
-value set its own weight. And the target of a row is not known at that
-row: in a backtest it would weigh the row with the future. Choose the
-window by when each row's target becomes known:
+**Never compute a row's weight from its own target or from targets that have not yet arrived.** Feeding row `t`'s target into `1 / scale²` or `min(1, c · scale / |y − m|)` lets an extreme target skew its own weight. On delayed targets, reading unarrived labels leaks future data into the backtest. Pick the causal lag that matches target arrival:
 
-| the target of row *t* is known | the scale on row *t* | how |
+| when row `t`'s target becomes known | rows included in row `t`'s scale | implementation |
 |---|---|---|
-| at the next row | over the rows before *t* | `closed="left"`: the rows at *t*'s own clock value are outside its window, so its target is too |
-| `d` of the clock later, as under a spec's `embargo` | over the rows whose targets have arrived by *t*, those at or before `t − d` | the stream twice, from `rp.stream.embargo(lf, clock=, delay=d)`: a predict row at *t* and a learn row at `t + d`; the operator reads the target only on the learn rows, `pl.when(pl.col("_online_role") == "learn").then(...)`, and the predict rows, filtered back, carry the scale |
+| by the next row | rows strictly before `t` | pass `closed="left"` so row `t`'s own clock value sits outside its window |
+| `d` clock units later (matching spec `embargo`) | rows whose targets arrived by `t` (at or before `t − d`) | double the stream via `rp.stream.embargo(lf, clock=, delay=d)`, feed targets into `ewm_quantile` only on `"learn"` rows via `pl.when(pl.col("_online_role") == "learn").then(...)`, then filter back to `"predict"` rows |
 
-A shift of the target column by `k` rows in Polars' `with_columns`, before
-the call (`pl.col("y").shift(k).over("symbol")`), lags it by rows rather
-than by clock: right only on a stream whose targets arrive a fixed number
-of rows late. The doubled stream lags it by the clock, as an `embargo`
-does, and in the same order: a target that arrives at the row's own clock value
-counts there.
+Polars' `pl.col("y").shift(k).over("symbol")` lags by row count rather than elapsed clock time and is only causal when target delay is a fixed number of rows. `rp.stream.embargo` lags strictly by clock time and matches spec `embargo` tie ordering (targets maturing exactly at row `t`'s clock count on row `t`).
 
-For a target known `d` of the clock later:
+For a target delayed by `d` clock units:
 
-1. **Double the stream with `rp.stream.embargo(query, clock=, delay=d)`.**
-   Each row comes out twice: a predict row at its own clock value, and a
-   learn row `d` later, told apart by the column `_online_role`.
-2. **Read the target only on the learn rows,** with
-   `pl.when(pl.col("_online_role") == "learn").then(...)` inside the
-   operator.
-3. **Filter back to the predict rows** with
-   `.filter(pl.col("_online_role") == "predict")`. Each carries the scale
-   from the targets that had arrived by its clock value.
+1. **Double the stream with `rp.stream.embargo(query, clock=, delay=d)`** to emit a `"predict"` copy at `t` and a `"learn"` copy at `t + d` tagged in `_online_role`.
+2. **Mask the target to `"learn"` rows** inside `rp.ops.ewm_quantile` with `pl.when(pl.col("_online_role") == "learn").then(...)`.
+3. **Filter back to `"predict"` rows** via `.filter(pl.col("_online_role") == "predict")`.
 
-Here each row's `ret` arrives 5 rows late. The recipe computes its EW-MAD
-on each row from the targets that have arrived, and checks row 250 by
-hand against numpy's weighted median of the targets of rows 0 to 245
-alone. This code uses `df` and `ticks.parquet` from [Example
-data](../EXAMPLE-DATA.md):
+This recipe computes a causal 5-unit delayed EW-MAD of `ret` on `ticks.parquet` ([Example data](../EXAMPLE-DATA.md)) and verifies row 250 against NumPy over rows 0–245:
 
 ```python
-# Each target of ret arrives 5 rows late: the stream twice, a predict row at t and a learn row at t + 5.
+# Delay ret by 5 clock units using rp.stream.embargo so only matured targets enter the EW-MAD.
 doubled = rp.stream.embargo(pl.scan_parquet("ticks.parquet"), clock="t", delay=5.0)
-known = pl.when(pl.col("_online_role") == "learn").then(pl.col("ret").abs())   # a target counts once it has arrived
+known = pl.when(pl.col("_online_role") == "learn").then(pl.col("ret").abs())   # expose target only upon arrival
 scaled = (
     doubled.rheon.with_windows(
         ret_scale=rp.ops.ewm_quantile(known, quantile=0.5, half_life=20.0) / 0.6744897501960817,
         clock="t", gap_cap=10.0,
     )
-    .filter(pl.col("_online_role") == "predict")                               # back to one row per row
+    .filter(pl.col("_online_role") == "predict")                               # restore one row per original observation
     .collect()
 )
-# Row 250's scale again by hand, from the targets of rows 0 to 245 alone.
+# Verify row 250 by hand against rows 0..245 (the targets arrived by t = 250).
 arrived = df["ret"].abs().to_numpy()[:246]
-weight = 0.5 ** ((250 - (np.arange(246) + 5)) / 20.0)                          # each weighed from its arrival
+weight = 0.5 ** ((250 - (np.arange(246) + 5)) / 20.0)                          # decay from each target's arrival time
 by_hand = np.quantile(arrived, 0.5, weights=weight, method="inverted_cdf") / 0.6744897501960817
 got = scaled["ret_scale"][250]
 print(f"row 250: ret_scale {got:.4f}, by hand from rows 0 to 245 {by_hand:.4f}, apart by {abs(got / by_hand - 1):.4f}")
@@ -158,33 +96,22 @@ null on the first 5 rows, before any target has arrived
 in the calm and the volatile stretches: 0.91, 2.30, 0.77, 1.66
 ```
 
-`ret` is `±0.8·signal_a` plus noise of spread 0.5 on rows 0-99 and
-200-299 and 2.0 on the others, so its spread is about 0.94 in the calm
-stretches and 2.15 in the volatile ones, and the scale follows it.
+True spread of `ret` alternates between `~0.94` (calm stretches) and `~2.15` (volatile stretches), and `ret_scale` tracks both regimes cleanly.
 
 ## Use the scale as the row's weight
 
-Give the model the scale as a weight column, and the delay the scale
-assumed.
+Turn the causal scale into inverse-variance weights (`1 / scale²`) and match the model's `embargo` to the scale's delay:
 
-1. **Make the weight a column from the scale with Polars' `with_columns`,**
-   such as `1 / scale²`.
-2. **Name the column in the spec's `weight`.** A row whose weight is null
-   is a [skipped row](../GLOSSARY.md#the-model-bank-and-what-it-reads):
-   the model neither predicts it nor learns from it. So the first rows,
-   before any target has arrived, are skipped.
-3. **Give the spec the `embargo` the scale assumed,** so the model learns
-   each row when its target arrives.
+1. **Compute the weight column with `with_columns`,** such as `1 / ret_scale²`. Keep nonzero weights within `[1e-100, 1e100]` ([the range of numbers](../DATA-QUALITY.md#the-range-of-numbers)). Weights outside that range (including `inf` from a zero scale) are treated as null and skipped.
+2. **Pass `weight="w"` to the spec.** Rows with null weight—such as the opening rows before any target arrives—become [skipped rows](../GLOSSARY.md#the-model-bank-and-what-it-reads) (neither predicted nor learned).
+3. **Pass the matching `embargo` on the spec** so the model delays learning by the exact same horizon.
 
-This code fits `ret` on `signal_a` with each row weighed by
-`1 / ret_scale²`, and counts the rows skipped for a null weight. It uses
-`scaled` from the code in [Leave out the targets not yet
-known](#leave-out-the-targets-not-yet-known):
+This recipe fits `ewridge` on `scaled` from [Leave out the targets not yet known](#leave-out-the-targets-not-yet-known) and checks the skipped-row count:
 
 ```python
-weighted = scaled.with_columns(w=1.0 / pl.col("ret_scale") ** 2)            # 1. the weight, null where the scale is
+weighted = scaled.with_columns(w=1.0 / pl.col("ret_scale") ** 2)            # 1. inverse-variance weight (null on first 5 rows)
 by_scale = rp.spec.ewridge("by_scale", targets=["ret"], features=["signal_a"], weight="w",
-                           clock="t", gap_cap=10.0, half_life=100.0, embargo=5.0)   # 2 and 3
+                           clock="t", gap_cap=10.0, half_life=100.0, embargo=5.0)   # 2 & 3. matching embargo
 bank = rp.ModelBank([by_scale])
 bank.fit_predict(weighted)
 print(f"rows skipped for a null weight: {bank.summary()['rows_skipped'][0]}")
@@ -196,32 +123,19 @@ rows skipped for a null weight: 5
 
 ## Use a model's own scale of its residuals
 
-**For the scale of a model's residual, use the scale `rheon.spec.huber` can
-emit, with `emit_huber_scale=True`, in the field `huber_scale_<target>`.**
-It is the model's own robust scale of its residuals, read before the row.
-It takes each residual in when the row is learned, so the spec's
-`embargo` holds it back as it holds back the fit. Each residual is
-[out-of-sample](../GLOSSARY.md#fitting-a-model), except that a target's
-first 500 learned rows enter it, once those rows are refit to convergence,
-as residuals against that fit (`huber_refit_rows`; 10 rows a feature past
-50 features, and no refit above 100). A row's own residual never enters
-the scale it is emitted with. [The robust scale and the refit of the first
-rows](../explanation/robust-scale.md) explains why the scale is robust
-and why the first rows are refit.
+**To weight by residual volatility instead of raw target volatility, enable `emit_huber_scale=True` on `rp.spec.huber` and read `huber_scale_<target>`.** The emitted scale is read strictly before the current row and folds in each residual only when that row is learned, so spec `embargo` delays it automatically. All residuals entering it are [out-of-sample](../GLOSSARY.md#fitting-a-model) except during the initial refit (`huber_refit_rows`, default 500 rows, scaling to 10 rows per feature past 50 features and disabled past 100 features). See [The robust scale and the refit of the first rows](../explanation/robust-scale.md).
 
-This code fits `huber` on `y`, whose noise has a spread of 0.5, and weighs
-each row of a second model by `1 / huber_scale_y²`. It uses
-`ticks.parquet` from [Example data](../EXAMPLE-DATA.md):
+This recipe reads `huber_scale_y` from `huber` on `ticks.parquet` ([Example data](../EXAMPLE-DATA.md), noise spread `0.5`) to weight a second model by `1 / huber_scale_y²`:
 
 ```python
-# A huber fit that emits its robust scale of the residuals, read before each row.
+# Emit Huber's pre-row robust residual scale and use 1 / scale^2 to weight a second model.
 robust = rp.spec.huber("robust", targets=["y"], features=["x0", "x1"], clock="t", gap_cap=10.0,
                        half_life=100.0, emit_huber_scale=True)
 residual_scale = pl.col("robust").struct.field("huber_scale_y")
 rows = (pl.scan_parquet("ticks.parquet").rheon.fit_predict([robust])
-          .with_columns(w=1.0 / residual_scale ** 2)               # the weight, null where the scale is
+          .with_columns(w=1.0 / residual_scale ** 2)               # null during Huber's warm-up rows
           .collect())
-# A second model, each row weighed by the scale.
+# Fit a weighted ewridge using Huber's emitted residual scale.
 by_residual = rp.spec.ewridge("by_residual", targets=["y"], features=["x0", "x1"], weight="w",
                               clock="t", gap_cap=10.0, half_life=100.0)
 bank = rp.ModelBank([by_residual])
@@ -237,47 +151,32 @@ rows skipped for a null weight: 4
 
 ## Give a wild residual no weight in the model's own fit
 
-**`huber` weighs each row in its fit by a function of `u = |e| / s`, the
-row's residual over the robust scale, and `norm` chooses the function.**
-The default, `"huber"`, never weighs a row 0, so a share of rows that are
-all wild in one direction still pulls the fit. The four redescending
-norms, `"tukey"`, `"andrews"`, `"hampel"` and `"ramsay"`, weigh a row less
-the further it misses, down to 0 past their cut (`"ramsay"` decays toward
-0 and never reaches it). They match `statsmodels.robust.norms`, and the
-[`rheon.spec.huber`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.huber)
-docstring gives each function.
+**Select a redescending `norm` on `rp.spec.huber` when asymmetric outliers all pull in one direction.** `huber` weights each residual by a function of `u = |e| / s`. The default `"huber"` norm caps influence without ever reaching zero, so one-sided bad prints still bias the intercept. Four redescending norms—`"tukey"`, `"andrews"`, `"hampel"`, and `"ramsay"`—reduce influence past their cutoff (dropping strictly to zero for all except `"ramsay"`, which decays toward zero). All match `statsmodels.robust.norms` ([`rheon.spec.huber`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.huber)).
 
-1. **Give `norm` one of the redescending norms** where wild rows can
-   lean one way, such as bad prints above the market. Leave `huber_delta`
-   at the norm's own default, 4.685 for `"tukey"`, unless you want a
-   different cut.
-2. **Give `huber_scale_half_life` where the level can move.** A row past
-   a redescending cut weighs 0 in the fit but still enters the scale, so
-   after a shift larger than the cut the fit follows only once the scale
-   has grown to meet it. A short scale memory makes that wait short.
-3. **Read the fit and `huber_scale_<t>`** as the last section does.
+1. **Pass a redescending `norm` (such as `norm="tukey"`)** when extreme errors skew to one side. Keep each norm's default `huber_delta` (`4.685` for `"tukey"`) unless you need a tighter or looser cutoff.
+2. **Set `huber_scale_half_life` if the underlying level can shift permanently.** Rows past a redescending cutoff carry zero weight in the regression yet still enter the scale. A shorter scale half-life lets the scale expand quickly after a genuine regime shift so the fit catches up.
+3. **Inspect coefficients and `huber_scale_<t>`** as usual.
 
-The recipe plants a line `1 + 2·x` with noise of spread 0.5, and a tenth of
-its rows 10 too high. This code builds its own data:
+This self-contained recipe generates `1 + 2·x` with noise spread `0.5` and 10% of rows shifted up by `+10.0`, comparing `ewridge` against all five `huber` norms after the first `2,000` rows:
 
 ```python
 import numpy as np
 
-# y = 1 + 2·x plus noise of spread 0.5, with a tenth of the rows 10 too high.
+# Generate y = 1 + 2*x + 0.5*e with 10% asymmetric +10.0 outliers.
 rng = np.random.default_rng(14)
 n = 10_000
 x, e = rng.standard_normal((2, n))
 bad = rng.random(n) < 0.1
 pl.DataFrame({"x": x, "y": 1.0 + 2.0 * x + 0.5 * e + np.where(bad, 10.0, 0.0), "bad": bad}).write_parquet("prints.parquet")
 
-# 1. One huber spec per norm, beside least squares.
+# 1. Fit least squares alongside all five Huber norms in one bank.
 norms = ["huber", "tukey", "andrews", "hampel", "ramsay"]
 common = dict(targets=["y"], features=["x"], half_life=2_000.0)
 bank = rp.ModelBank([rp.spec.ewridge("least_squares", **common)]
                     + [rp.spec.huber(norm, norm=norm, emit_huber_scale=True, **common) for norm in norms])
 out = pl.concat(bank.fit_predict_batches(pl.scan_parquet("prints.parquet")))
 
-# 3. Each fit's last intercept, its robust scale, and its error on the good rows after the first 2,000.
+# 3. Compare final intercepts, clean-row MSE after warm-up, and final residual scales.
 intercepts = dict(bank.coef().filter(term="intercept").select("spec", "coef").iter_rows())
 good = out.with_row_index().filter(~pl.col("bad"), pl.col("index") >= 2_000)
 for name in ["least_squares", *norms]:
@@ -297,19 +196,8 @@ least_squares: intercept 2.028 (planted 1), mse on the good rows 1.2502 (noise 0
        ramsay: intercept 1.012 (planted 1), mse on the good rows 0.2475 (noise 0.25), scale 0.547
 ```
 
-The bad rows lift least squares' intercept by about 1, a tenth of 10, and
-Huber's norm by 0.1. The redescending norms give them no weight, or
-almost none under `"ramsay"`, and land within 0.012 of the planted 1.
+One-sided outliers pull least squares' intercept up by `~1.0` and default `"huber"` by `0.10`, while the four redescending norms reject the spikes and stay within `0.012` of the planted intercept `1.0`.
 
 ## Check the result
 
-**Compare the scale on one row with numpy's weighted median of the
-targets known by that row:** `np.quantile(x, 0.5, weights=w,
-method="inverted_cdf")`, with each value weighed by
-`0.5 ** (age / half_life)` from its arrival. The recipes of [Make a robust
-scale with `rp.ops.ewm_quantile`](#make-a-robust-scale-with-rpopsewm_quantile)
-and [Leave out the targets not yet
-known](#leave-out-the-targets-not-yet-known) do so. The two agree within the
-0.78% within which `rp.ops.ewm_quantile` reads a quantile. Then check that the
-scale is null until the first target arrives, and that `bank.summary()`
-counts those rows in `rows_skipped`.
+**Verify your causal scale against NumPy's `np.quantile(x, 0.5, weights=w, method="inverted_cdf")` over only targets known by that row.** Weight each arrived target by `0.5 ** (age / half_life)` from its arrival time, as shown in [Make a robust scale with `rp.ops.ewm_quantile`](#make-a-robust-scale-with-rpopsewm_quantile) and [Leave out the targets not yet known](#leave-out-the-targets-not-yet-known). Both agree within `rp.ops.ewm_quantile`'s `0.78%` relative bound. Finally, confirm that the scale stays null until the first target arrives and that `bank.summary()["rows_skipped"]` reflects those skipped opening rows.

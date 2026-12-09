@@ -1,58 +1,36 @@
 <!-- kind: how-to -->
 # Use more cores
 
-This how-to is for anyone whose model bank runs on fewer cores than the
-machine has, and who wants it to finish sooner by running on more.
+Scale a [model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads) across multiple CPU cores by giving it parallel work units, configuring `threads=`, and splitting wide specs across idle threads.
 
-A [model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads) runs
-one piece of work per [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads)
-and [group](../GLOSSARY.md#the-model-bank-and-what-it-reads) on its own
-threads, so it uses more cores when you give it more pieces. [Where the
-time goes](../explanation/where-the-time-and-memory-go.md#where-the-time-goes)
-explains why, and why the thread count never changes the numbers.
+A model bank dispatches independent work per [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) and [group](../GLOSSARY.md#the-model-bank-and-what-it-reads) onto its thread pool, so throughput grows with the number of independent pieces. Changing thread count never alters numerical outputs ([Where the time goes](../explanation/where-the-time-and-memory-go.md#where-the-time-goes)).
 
 ## Prerequisites
 
-These steps need the library and a machine with several cores:
+Prepare rheon on a multi-core machine:
 
-- rheon installed with Polars, and
-  [Example data](../EXAMPLE-DATA.md) built. The examples read
-  `ticks.parquet`, 400 rows of four stocks in the column `stock_id`. One
-  example builds its own file.
-- A run of a bank on a machine with more than one core.
+- rheon installed with Polars, and [Example data](../EXAMPLE-DATA.md) built. The examples read `ticks.parquet` (400 rows across four stocks in `stock_id`); the first example writes its own synthetic file.
+- A machine with more than one CPU core.
 
 ## Give the bank more pieces of work
 
-**To use more cores, give the bank more pieces of work: more groups, more
-specs, more half-lives, or a wide spec split across threads.**
+**Expose parallelism by combining groups, specs, half-life grids, or wide-spec splits inside one bank.**
 
-1. **Set `group=` on each spec** whose rows fall into groups, such as
-   `group="stock_id"`. Each group is a piece of its own.
-2. **Pass every spec you need to one bank, or to one query's
-   `rheon.fit_predict`,** in place of one bank per spec. Each spec is a
-   piece of its own, and the query reads its file once.
-3. **Give a spec several half-lives as a list,** as
-   `half_life=[100.0, 1000.0]`, in place of a spec per half-life.
-4. **For one wide spec, split its work too,** as [Split one wide spec
-   across threads](#split-one-wide-spec-across-threads) shows.
+1. **Group models with `group=`** (such as `group="stock_id"`). Every group runs as an independent parallel unit.
+2. **Fit all specs in one bank or `.rheon.fit_predict(specs)` call** instead of looping over separate banks. Every spec runs in parallel and the input file is read once.
+3. **Pass multiple half-lives as a list** (`half_life=[100.0, 1000.0]`) rather than duplicating specs.
+4. **Enable intra-spec splitting for a single wide spec** ([Split one wide spec across threads](#split-one-wide-spec-across-threads)).
 
-| what to add | how it runs in parallel | measured |
+| parallelism lever | how the bank parallelizes it | measured speedup |
 |---|---|---|
-| groups, with a spec's `group=` | one piece per group | 20 features over 64 groups: 7.3× from 1 to 14 threads on a 14-core machine |
-| specs, in the list the bank takes | one piece per spec | eight single-group specs, 20 features over 300,000 rows, run in 155 ms in one bank, against 641 ms one at a time |
-| half-lives, as a list given to `half_life=` | each half-life in a grid is its own set of running sums, and a piece's half-lives run in parallel on the bank's threads. Ridge and feature-set grids share one set of sums and are expanded at solve time, so they need no thread | |
-| `shards`, on a wide `marginal` | a piece that runs on several threads: `shards` splits its pairs across the bank's threads within a group ([`marginal`](../MODELS.md#marginal--every-pairs-moments-kept-in-the-state)) | |
-| `gram_threads`, on a wide `ewridge` or `ew_cov` | a piece that runs on several threads: the work on each row's `k × k` [Gram](../GLOSSARY.md#fitting-a-model), or a block's merge, is split across the bank's threads within a group, from 725 columns, or above 256 under `gram_block_rows`. A count caps the share of the threads. The default, `"auto"`, splits only when the groups running at once leave half the threads idle, since a split speeds a run up only on idle threads | one group at 2,000 features: 3.0× under `"auto"` on 14 threads; four groups at 800 features: 1.6×; 28 groups: even, where taking every thread was 9-11% slower ([`gram_threads`](../GRAM.md#one-wide-gram-on-several-threads)) |
-| a Python thread that reads ahead | Python's global lock is released while a chunk is in the bank, so a Python reader thread can run ahead of `ModelBank.fit_predict` | |
+| `group=` on a spec | one work unit per group | 20 features across 64 groups: 7.3× from 1 to 14 threads on a 14-core machine |
+| multiple specs in one bank | one work unit per spec | 8 single-group specs (20 features, 300,000 rows): 155 ms in one bank vs. 641 ms sequentially |
+| list `half_life=` grid | each half-life keeps separate running sums that run in parallel (ridge and feature-set grids share one set of sums and expand at solve time) | |
+| `shards` on wide `marginal` | splits feature pairs across bank threads within a group ([`marginal`](../MODELS.md#marginal--every-pairs-moments-kept-in-the-state)) | |
+| `gram_threads` on wide `ewridge` or `ew_cov` | splits per-row `k × k` [Gram](../GLOSSARY.md#fitting-a-model) work or block merges across bank threads from 725 columns (or above 256 with `gram_block_rows`); `"auto"` (default) splits only when active groups leave half the threads idle | 1 group at 2,000 features: 3.0× with `"auto"` on 14 threads; 4 groups at 800 features: 1.6×; 28 groups: neutral (taking all threads was 9–11% slower; see [`gram_threads`](../GRAM.md#one-wide-gram-on-several-threads)) |
+| Python prefetch thread | `ModelBank.fit_predict` releases the GIL while fitting, letting a Python thread read ahead | |
 
-**Specs run side by side, and each gives the numbers it gives alone.**
-This code runs the comparison of the table's second row on a generated
-parquet file: eight `ewridge` specs of 20 features, one per half-life, in
-one bank and then one at a time. It prints the two times, which are your
-machine's; the ones shown were printed on the machine the table was
-measured on. They include reading the file, where the table times the bank
-alone, so they run longer than the table's. It then prints whether the
-outputs are equal to the bit, which they are:
+**Running multiple specs together produces bit-for-bit identical results to fitting each alone.** This script generates a 300,000-row Parquet file with 20 features and compares eight `ewridge` specs run together versus one by one. Wall times include Parquet I/O and vary by hardware, while outputs match to the bit:
 
 ```python
 import time
@@ -61,7 +39,7 @@ import numpy as np
 import polars as pl
 from rheon import polars as rp
 
-# A file of 20 features, and eight specs that differ only in half-life.
+# Generate 300,000 rows of 20 features and eight specs with different half-lives.
 rng = np.random.default_rng(2)
 n = 300_000
 features = [f"x{j}" for j in range(20)]
@@ -69,9 +47,9 @@ pl.DataFrame(
     {"y": rng.standard_normal(n)} | {f: rng.standard_normal(n) for f in features}
 ).write_parquet("specs.parquet")
 specs = [rp.spec.ewridge(f"h{h}", targets=["y"], features=features, half_life=float(h))
-         for h in (100, 200, 400, 800, 1600, 3200, 6400, 12800)]   # eight specs, one piece each
+         for h in (100, 200, 400, 800, 1600, 3200, 6400, 12800)]   # eight parallel specs
 
-# The eight in one bank, then one at a time.
+# Time all eight specs in one bank versus running each spec separately.
 start = time.perf_counter()
 together = pl.scan_parquet("specs.parquet").rheon.fit_predict(specs).collect()
 in_one_bank = time.perf_counter() - start
@@ -80,7 +58,7 @@ start = time.perf_counter()
 alone = [pl.scan_parquet("specs.parquet").rheon.fit_predict([s]).collect() for s in specs]
 one_at_a_time = time.perf_counter() - start
 
-# The times, and whether the outputs agree.
+# Print wall times and verify bit-for-bit equality across every spec.
 print(f"time: {in_one_bank:.2f} s in one bank, {one_at_a_time:.2f} s one at a time")
 same = all(together[s["name"]].equals(a[s["name"]]) for s, a in zip(specs, alone))
 print("the same output either way:", same)
@@ -93,123 +71,77 @@ the same output either way: True
 
 ## Set the bank's thread count
 
-**Set the bank's thread count with `threads=`, on the bank or the call
-that makes one.** `ModelBank(specs, threads=8)`, `ModelBank.load(path,
-threads=8)`, `rp.fit_predict(..., threads=8)`, `rp.predict`, and the frame
-namespaces' `fit_predict` and `predict` all take it. So do `rheon.gram`'s
-`lars_path`, `lars_paths` and `solve_subsets`, and the command line, as
-`--threads 8` or a `threads` key in the TOML.
+**Control bank parallelism with `threads=` on the bank or query call.** `ModelBank(specs, threads=8)`, `ModelBank.load(path, threads=8)`, `rp.fit_predict(..., threads=8)`, `rp.predict`, `lf.rheon.fit_predict`, `lf.rheon.predict`, `rheon.gram`'s `lars_path` / `lars_paths` / `solve_subsets`, and the command line (`--threads 8` or `threads` in TOML) all accept it.
 
-1. **Give `threads=` an integer,** a set of that many threads. Every bank
-   given the same count shares one set, which goes away with the last of
-   them, and asking for the size the process's default set already has
-   uses that set.
-2. **Or leave `threads` as `None`, the default,** for the process's
-   default set, one thread per core unless `RHEON_MAX_THREADS`
-   sizes it.
+1. **Pass an explicit integer `threads=n`** to use a pool of `n` threads. Banks requesting the same count share one pool (freed when the last bank drops), and matching the default pool size reuses the shared default pool.
+2. **Leave `threads=None` (default)** to use the process-wide shared pool: one thread per core unless `RHEON_MAX_THREADS` overrides it.
 
-The count is not saved with a state, and the output and the saved state
-are the same at any count. A count below 1 or above 1024 (or the
-machine's core count, where that is larger), a float or a bool is
-refused, naming `threads`: 0 is not "one per core" here, `None` is.
+Thread count is not saved in state files, and neither outputs nor saved state bytes depend on it. Values below `1`, above `1024` (or the host core count if larger), floats, and bools are refused (`None` — not `0` — requests the default pool).
 
-**Two environment variables size the default sets of threads, one for
-each:**
+**Two environment variables configure the default pools independently:**
 
-| variable | sizes | unset or `0` | read at | what took effect |
+| variable | controls | unset or `0` | when read | inspect with |
 |---|---|---|---|---|
-| `RHEON_MAX_THREADS` | the bank's default threads, for a bank or call given no `threads` | one thread per core | the first chunk a bank without `threads` fits or scores, or the first `rheon.thread_pool_size()` | [`rheon.thread_pool_size()`](https://rheon-dev.github.io/rheon/rheon.html#rheon.thread_pool_size) |
-| `POLARS_MAX_THREADS` | Polars' readers and writers, and their read-ahead ([Bound a run's memory](bound-memory.md#give-polars-fewer-threads-and-the-bank-every-core)) | one thread per core | `import polars`, which `import rheon` runs | `pl.thread_pool_size()` |
+| `RHEON_MAX_THREADS` | default bank thread pool (when `threads=None`) | one thread per core | first chunk fit or predicted with `threads=None`, or first `rheon.thread_pool_size()` | [`rheon.thread_pool_size()`](https://rheon-dev.github.io/rheon/rheon.html#rheon.thread_pool_size) |
+| `POLARS_MAX_THREADS` | Polars readers, writers, and Parquet read-ahead ([Bound a run's memory](bound-memory.md#give-polars-fewer-threads-and-the-bank-every-core)) | one thread per core | `import polars` (triggered by `import rheon`) | `pl.thread_pool_size()` |
 
-Polars has no per-call thread count, so its threads are set by its
-variable alone, before `import polars`: in the shell, as
-`POLARS_MAX_THREADS=8 python fit.py`, or with `os.environ` at the top of the
-script. `RHEON_MAX_THREADS` is read once, when the default threads
-are first used, and ignored after. `threads=` never reads it. A
-`RHEON_MAX_THREADS` that is not a whole number, or is past the
-same bound as `threads`, makes the first call that uses the default
-threads raise `ValueError`, naming the variable.
-Giving both sets every core slows neither: the models run on the bank's
-threads alone, and Polars' threads compute a formula target's inputs and
-formula once a chunk, for all its groups together.
+Because Polars has no per-call thread parameter, set `POLARS_MAX_THREADS` before importing Polars — either in the shell (`POLARS_MAX_THREADS=8 python fit.py`) or via `os.environ` at script startup. `RHEON_MAX_THREADS` is read once on first default-pool use and ignored afterward; explicit `threads=` ignores it. An invalid or out-of-range `RHEON_MAX_THREADS` raises `ValueError` on first default-pool use. Giving both pools all cores causes no contention: models execute strictly on bank threads, while Polars computes formula-target expressions once per chunk across all groups.
 
 ## Split one wide spec across threads
 
-**Split one wide spec's work across the threads, since on one group it is
-otherwise one thread's work.**
+**Enable intra-spec splitting when fitting a single wide spec over few groups,** since one spec on one group otherwise uses a single thread.
 
-1. **For a wide `marginal`,** a screen of every feature against every
-   target, **give `shards="auto"`.** `shards=10` splits its pairs into ten
-   ranges of features, each run on a thread of its own, a block of rows at
-   a time. `"auto"` sizes the split to the width and the bank's threads.
-   It does not split a narrow spec, or a spec under a [hard
-   window](../GLOSSARY.md#fitting-a-model) that snapshots every row (the
-   default), since there a block is one row.
-2. **For a wide `ewridge` or `ew_cov`, leave `gram_threads` at its
-   default, `"auto"`,** or give it a count to cap its share of the
-   threads.
+1. **Set `shards="auto"` on a wide `marginal` spec** (or an integer like `shards=10` to divide features into ten parallel ranges processed in row blocks). `"auto"` scales the split to feature width and thread count, and leaves narrow specs or per-row [hard windows](../GLOSSARY.md#fitting-a-model) unsplit.
+2. **Keep `gram_threads="auto"` on wide `ewridge` or `ew_cov` specs** (or pass an integer cap to limit the threads used per Gram).
 
-The numbers are the same to the bit at any count, so a saved bank resumes
-under any count. On 14 threads, through `ModelBank.fit_predict` with one
-`marginal` spec and one group, the best of three runs, measured on
-2026-09-25:
+Outputs stay bit-for-bit invariant across counts, so saved states resume on any thread count. Measured on 2026-09-25 over 14 threads through `ModelBank.fit_predict` for a single-group `marginal` spec (best of three runs):
 
-| the spec | `"auto"` ran the bank |
+| workload | speedup with `shards="auto"` |
 |---|---|
-| 10,000 features, nine targets, lags and bins | 4.9 times as fast |
-| the moments of one target alone | 1.2 times as fast, since the bank's own work on each row does not split |
+| 10,000 features, 9 targets, lags and bins | 4.9× faster |
+| single-target moments only | 1.2× faster (fixed per-row bank work does not split) |
 
-[One wide Gram on several
-threads](../GRAM.md#one-wide-gram-on-several-threads) measures
-`gram_threads="auto"`.
+See [One wide Gram on several threads](../GRAM.md#one-wide-gram-on-several-threads) for `gram_threads="auto"` benchmarks.
 
 ## Search over factor sets in one pass
 
-**To search over factor sets, build one spec per set and pass the whole
-list to one `lf.rheon.fit_predict` call.** Each spec runs as its own
-piece of work on each group, and the query reads the file once.
+**Evaluate multiple factor sets in parallel by passing one spec per set into a single `.rheon.fit_predict` call.** Every spec runs in parallel across every group while scanning the Parquet file once.
 
-1. **Build one spec per factor set,** each named after its set.
-2. **Pass the list to one `lf.rheon.fit_predict` call,** with
-   `save_state=` if you want the fits kept. Its output has one column per
-   spec, and one state file, `grid.state`, holds them all.
-3. **Score the specs with `rp.eval.compare_specs`,** choosing each spec's
-   [grid point](../GLOSSARY.md#grids) on the first half of the rows and
-   scoring it on the second.
+1. **Construct one spec per factor set,** using distinct spec names.
+2. **Pass the full spec list to `.rheon.fit_predict`** (with `save_state=` if you want all fitted models saved together in `grid.state`).
+3. **Evaluate and select with `rp.eval.compare_specs`,** choosing each spec's best [grid point](../GLOSSARY.md#grids) on the first half of the stream and scoring it on the second half.
 
-This code is a script of its own, run in a new process, since Polars reads
-`POLARS_MAX_THREADS` when it is first imported. It uses the file
-`ticks.parquet` from [Example data](../EXAMPLE-DATA.md):
+Run this script in a fresh Python process so `POLARS_MAX_THREADS` takes effect at import time (reads `ticks.parquet` from [Example data](../EXAMPLE-DATA.md)):
 
 ```python
 import os
-os.environ["POLARS_MAX_THREADS"] = "8"          # Polars' readers and writers: read at import polars
+os.environ["POLARS_MAX_THREADS"] = "8"          # must be set before importing Polars
 
 import polars as pl
 from rheon import polars as rp
 from itertools import product
 
-# Three factor sets, each with and without standardizing: six specs.
+# Build six specs: three factor sets, each with and without standardization.
 factors = {"mkt": ["x0"], "mkt-sz": ["x0", "x1"], "mkt-sz-val": ["x0", "x1", "x2"]}
 
 def factor_spec(name, features, standardize):
-    return rp.spec.ewridge(f"{name}-std{standardize:d}",                  # "mkt-std0", "mkt-std1", ...
+    return rp.spec.ewridge(f"{name}-std{standardize:d}",                  # e.g. "mkt-std0", "mkt-std1"
                            targets=["y"], features=features, clock="t", gap_cap=300.0,
                            group="stock_id", session="session", session_gap=60.0,
-                           half_life=[100.0, 1000.0], ridge=[1e-3, 0.1],   # gridded inside the spec
+                           half_life=[100.0, 1000.0], ridge=[1e-3, 0.1],   # inner half-life x ridge grid
                            standardize=standardize)
 
 specs = [factor_spec(n, f, s) for (n, f), s in product(factors.items(), [False, True])]
 
-# One pass over the file fits all six.
+# Fit all six specs in a single lazy pass over ticks.parquet.
 (pl.scan_parquet("ticks.parquet")
    .rheon.fit_predict(specs, chunk_size=200_000, save_state="grid.state", threads=8)
    .sink_parquet("grid.parquet"))
 
-# Each spec's grid point chosen on the first half of the rows, then scored on the second.
+# Select each spec's best grid point on the first half and score it on the second half.
 out = pl.read_parquet("grid.parquet")
 half = out.height // 2
-first = rp.eval.compare_specs(out.head(half), specs)                 # one row per spec and grid point
+first = rp.eval.compare_specs(out.head(half), specs)                 # scores per spec and grid point
 second = rp.eval.compare_specs(out.tail(out.height - half), specs)
 picks = first.sort("r2", descending=True).group_by("spec", maintain_order=True).first()
 best = picks.join(second, on=["spec", "slot", "target"], suffix="_after").sort(pl.col("r2_after").round(3), "spec", descending=[True, False])
@@ -226,27 +158,13 @@ mkt-std0        R² 0.672 where chosen, 0.738 after
 mkt-std1        R² 0.672 where chosen, 0.738 after
 ```
 
-`y` in `ticks.parquet` (Example data's `df`) is built from `x0` and `x1`,
-so the set of those two scores best, and adding `x2`, which plays no part,
-scores a little lower. The best point's R² over the rows that chose it
-overstates what choosing it earns ([Calibrating a
-model](../CALIBRATION.md)). Here the second half scores higher all the
-same, since the first holds each fit's
-[warm-up](../GLOSSARY.md#warm-up-and-readiness).
+Because `y` in `ticks.parquet` (Example data's `df`) depends on `x0` and `x1`, the `mkt-sz` specs score highest while adding noise feature `x2` lowers `R²`. Normally selecting on a slice overstates future `R²` ([Calibrating a model](../CALIBRATION.md)); here the second half scores higher because the first half includes each fit's [warm-up](../GLOSSARY.md#warm-up-and-readiness).
 
-On 2.56M rows over 64 groups, the six specs make 6 × 64 pieces of work
-every chunk. There the same query takes 29.0 s at one thread and 4.3 s at
-fourteen, measured on 2026-09-29 by `scripts/parallel_bench.py`.
+At scale (2.56M rows across 64 groups, giving `6 × 64` parallel units per chunk), this query dropped from `29.0 s` on 1 thread to `4.3 s` on 14 threads. That benchmark was measured on 2026-09-29 with `scripts/parallel_bench.py`.
 
 ## Check the result
 
-**Check how many threads the bank runs on with `rheon.thread_pool_size`, and
-that the output is the same at every count.** `rheon.thread_pool_size()`
-gives the default threads' number, and `rheon.thread_pool_size(threads=n)`
-the number a bank given `threads=n` runs on, without starting them. This
-code fits one spec on one thread and on four, and checks the two agree. It
-uses the file `ticks.parquet` from [Example
-data](../EXAMPLE-DATA.md):
+**Verify the active thread count with `rheon.thread_pool_size` and confirm bit-for-bit equality across thread counts.** Calling `rheon.thread_pool_size()` reports the default pool size, while `rheon.thread_pool_size(threads=n)` reports the size a bank with `threads=n` will use without spawning threads. This check uses `ticks.parquet` from [Example data](../EXAMPLE-DATA.md):
 
 ```python
 import polars as pl
@@ -257,7 +175,7 @@ spec = rp.spec.ewridge("ridge", targets=["y"], features=["x0", "x1"], clock="t",
 one = pl.scan_parquet("ticks.parquet").rheon.fit_predict([spec], threads=1).collect()
 four = pl.scan_parquet("ticks.parquet").rheon.fit_predict([spec], threads=4).collect()
 print("the same output on 1 and 4 threads:", one.equals(four))
-print("threads=4 runs on", rp.thread_pool_size(threads=4), "threads")   # reports, starts nothing
+print("threads=4 runs on", rp.thread_pool_size(threads=4), "threads")   # reports count without starting a pool
 ```
 
 ```text
@@ -265,8 +183,4 @@ the same output on 1 and 4 threads: True
 threads=4 runs on 4 threads
 ```
 
-**Then time the run at `threads=1` and at the count you chose, on the same
-file.** For `ewridge` with 20 features over 64 groups, the rows a second
-rose 7.3 times from 1 to 14 threads on a 14-core machine. [Rows a second
-at each thread count](../PERFORMANCE.md#rows-a-second-at-each-thread-count)
-gives the rows a second at each count.
+**Benchmark your target workload at `threads=1` versus your chosen count.** For 20-feature `ewridge` across 64 groups, throughput scaled 7.3× from 1 to 14 threads on a 14-core machine ([Rows a second at each thread count](../PERFORMANCE.md#rows-a-second-at-each-thread-count)).

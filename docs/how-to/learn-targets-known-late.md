@@ -1,70 +1,40 @@
 <!-- kind: how-to -->
 # Learn targets known late
 
-This how-to is for anyone whose target is known only some time after its
-row, such as the next five minutes' return. It shows how to predict each
-row where it sits and learn from it only once its target is known.
+Predict every row at its arrival time and delay learning until its target becomes known—preventing future leakage on forward-horizon or late-arriving targets—using `embargo`, `label_clock`, or `rp.stream.embargo`.
 
-Learning a row before its target is known lets the future into every
-out-of-sample number after it ([A target that looks
-ahead](../explanation/out-of-sample.md#a-target-that-looks-ahead) explains
-why). Three ways hold each row back until its target would have arrived:
+Learning a row before its target is actually observed leaks future data into every subsequent prediction and diagnostic ([A target that looks ahead](../explanation/out-of-sample.md#a-target-that-looks-ahead)). Choose the delay mechanism that matches how your targets arrive:
 
-| the delay | use | where |
+| target arrival pattern | mechanism | configured on |
 |---|---|---|
-| the same for every row | `embargo`, the delay on the clock | the spec |
-| a time of each row's own | `label_clock`, a column of the times | the spec |
-| one delay, to be visible in the frame or for another engine to fit | `rp.stream.embargo` | the query, before the bank |
+| same fixed delay for every row | `embargo` (delay in clock units) | spec |
+| per-row arrival timestamp | `label_clock` (column of target arrival times) | spec |
+| fixed delay materialized as rows (for inspection or external models) | `rp.stream.embargo` | query before the bank |
 
 ## Prerequisites
 
-These steps need the library and a stream with a clock:
+Prepare the library, a clocked stream, and your delay settings:
 
-- rheon installed with Polars, and
-  [Example data](../EXAMPLE-DATA.md) built. The examples read
-  `df`, a frame of 400 rows a minute apart on the clock `ts`, and `lf`, a
-  [query](../GLOSSARY.md#the-model-bank-and-what-it-reads) over the same
-  rows saved as `ticks.parquet`, whose clock `t` counts them.
-- A [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads). With a
-  [clock](../GLOSSARY.md#time) column, the delay is in the clock's units.
-  Without one, it is in rows of the
-  [group](../GLOSSARY.md#the-model-bank-and-what-it-reads).
-- The delay after which each row's target is known, or a column of the
-  time each one is known.
+- rheon installed with Polars, and [Example data](../EXAMPLE-DATA.md) built. The recipes read `df` (400 rows spaced 1 minute apart on timestamp column `ts`) and `lf` (a lazy [query](../GLOSSARY.md#the-model-bank-and-what-it-reads) over `ticks.parquet` with row-index clock `t`).
+- A [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads). With a [clock](../GLOSSARY.md#time) column, delays use clock units. Without one, delays count rows within each [group](../GLOSSARY.md#the-model-bank-and-what-it-reads).
+- Either a fixed delay duration/count or a column recording when each row's target becomes known.
 
 ## Give every row the same delay
 
-**Give the spec an [`embargo`](../GLOSSARY.md#time) when every target takes
-the same time to arrive,** as the next five minutes' return does.
-Everything computed from the targets then sees only those that had
-arrived: the prediction, `sigma`, `zscore`, the metrics, break detection,
-the conformal interval, `weight_sum` and the `min_weight` gate. A
-classifier takes it the same way: [Give `embargo` when the classes arrive
-late](choose-a-covariance-type.md#give-embargo-when-the-classes-arrive-late)
-shows it on `ew_class`.
+**Set `embargo` on the spec when every target becomes known after the same elapsed delay,** such as a 5-minute forward return. Every model prediction and diagnostic—`sigma`, `zscore`, online metrics, break tests, conformal intervals, `weight_sum`, and `min_weight`—then sees strictly the targets that have already matured. Classifiers such as `ew_class` accept `embargo` identically ([Give `embargo` when the classes arrive late](choose-a-covariance-type.md#give-embargo-when-the-classes-arrive-late)).
 
-1. **Give the spec `embargo="5m"`,** or any finite delay above 0, in the
-   clock's units. The bank predicts each row where it sits and learns from
-   it five minutes later on the clock.
-2. **To see the delay row by row, give the spec `emit_clocks=True`.** It
-   writes `scored_clock`, the row's own clock, and `learned_clock`, the
-   clock of the newest row the model had learned from when it predicted
-   the row, both in the clock column's own type. With no clock they are
-   the row's index in its group.
-3. **Fit the bank** with `fit_predict` or a query's `rheon.fit_predict`.
+1. **Pass a finite positive `embargo` in clock units,** such as `embargo="5m"`. The bank predicts each row immediately and buffers it until the clock advances by 5 minutes.
+2. **Add `emit_clocks=True` to audit timing row by row.** It writes `scored_clock` (the row's own clock) and `learned_clock` (the newest row already learned when predicting this row), both in the clock column's dtype (or per-group row index without a clock).
+3. **Fit the stream** via `ModelBank.fit_predict` or `.rheon.fit_predict`.
 
-This code fits `df`'s minute-apart rows under `embargo="5m"`, and prints
-the clocks of five rows, counting from 0. Each row is predicted from the
-rows at least five minutes older, the one exactly five minutes older
-included, so the first five rows have learned nothing. It uses `df` from
-[Example data](../EXAMPLE-DATA.md):
+This recipe fits `df` (from [Example data](../EXAMPLE-DATA.md)) under `embargo="5m"` and prints five rows. Because rows are spaced 1 minute apart and release happens once elapsed time reaches `>= 5m`, rows 0–4 learn nothing and row 5 learns row 0:
 
 ```python
 fwd = rp.spec.ewridge("fwd", targets=["y"], features=["x0", "x1"],
                       clock="ts", gap_cap="1h", half_life="30m",
-                      embargo="5m",      # 1. a target takes five minutes to arrive: learned five minutes later
-                      emit_clocks=True)  # 2. scored_clock and learned_clock on every row
-rows = rp.ModelBank([fwd]).fit_predict(df).unnest("fwd")   # 3. fit
+                      embargo="5m",      # 1. hold each row 5 minutes before learning its target
+                      emit_clocks=True)  # 2. record scored_clock and learned_clock on every row
+rows = rp.ModelBank([fwd]).fit_predict(df).unnest("fwd")   # 3. fit and expand fields
 for row in [0, 4, 5, 6, 300]:
     r = rows.row(row, named=True)
     learned = f"the rows up to {r['learned_clock']:%H:%M}" if r["learned_clock"] else "no row yet"
@@ -79,42 +49,28 @@ row 6: predicted at 09:36, having learned the rows up to 09:31, weight_sum 1.98
 row 300: predicted at 14:30, having learned the rows up to 14:25, weight_sum 43.74
 ```
 
-**How `embargo` counts the delay, and what it does at the stream's
-edges:**
+Key `embargo` rules across clocks, boundaries, and memory caps:
 
-| case | what `embargo` does |
+| behavior | rule under `embargo` |
 |---|---|
-| what the delay counts | the time that passed on the clock column, skipped rows included, and `session_gap` in place of the clock's jump at a session change. It is not the capped step the model decays by, so the release depends on the rows alone and survives any chunking |
-| the step a row is predicted over | the clock from the newest row learned to the row, the held rows' steps included, capped at `gap_cap` as one gap. A `holt` prediction reaches that far ahead, and `kalman`'s `error_inflation` adds that much drift. `predict` against a bank holding rows reads the same clock. Either way the prediction is the one a bank fed only the learned rows gives |
-| exactly at the delay | the row is learned. The time that passed is held exactly: in integer nanoseconds on a temporal clock, and by one subtraction of the two rows' values on a number clock, in integers on an integer clock. Rows 1 ms apart under `embargo="2s"` are each learned 2,000 rows on |
-| with no clock column | one unit is one row of the group, a skipped row included: `embargo=20` is twenty rows |
-| at a clock break | nothing is released early. A clock break's own effect, such as a lag ring's clearing or `session_shrink`'s blend, waits with the row after it, and runs when that row is learned. A reset drops the rows still waiting |
-| at the end of the stream | the rows still waiting are not learned, unless the state is saved and another run resumes from it |
-| in the state | the waiting rows are saved with it: one row's values for each row inside the delay, in each group |
-| how many rows wait | as many as arrive inside the delay. Under `max_state_bytes` they split what is left of the cap with the model, half each beside one model. `max_held_rows` bounds them per group and gives them a part of the cap of their own, that many rows at the most bytes a held row takes, so the model keeps the rest: give it when the rows inside the delay need more than half the cap, or the model does. Past it the chunk is refused, the bank as it was. `held_overflow="drop_oldest"` is refused here, since every row waits the same delay and the row that arrived first is the next to be learned |
-| row by row | `emit_clocks=True`, on any model, writes `scored_clock` and `learned_clock` |
+| elapsed-time accounting | tracks raw clock elapsed time (skipped rows included), substituting `session_gap` at session changes rather than `gap_cap`, so release timing depends solely on the rows and is chunk-invariant |
+| prediction horizon step | predicts over the gap from the newest learned row to the current row (including held rows' span), capped at `gap_cap`. Models like `holt` and `kalman`'s `error_inflation` propagate across that horizon, matching `predict` against the same state |
+| boundary release | releases a row as soon as elapsed time equals or exceeds `embargo`, compared exactly in integer nanoseconds on temporal clocks and by exact subtraction on numeric/integer clocks (for example, 1 ms spacing under `embargo="2s"` releases exactly 2,000 rows later) |
+| without a `clock` column | counts rows within the group (skipped rows included), so `embargo=20` holds each row for 20 rows |
+| clock breaks and resets | clock breaks never release rows early; break side effects (such as clearing lag rings or `session_shrink`) wait until the post-break row is learned. A reset discards waiting rows |
+| stream end and saved state | waiting rows remain unlearned at stream end, and `save_state` preserves them per group so a resumed run releases them seamlessly |
+| memory cap and `max_held_rows` | waiting rows count toward each group's `max_state_bytes`. Without `max_held_rows`, held rows split remaining cap space evenly with the model (half each beside one model). Setting `max_held_rows` caps waiting rows per group and reserves them `max_held_rows` times the maximum bytes per held row so the model keeps the rest; exceeding `max_held_rows` refuses the chunk whole with bank state untouched. `held_overflow="drop_oldest"` is refused under `embargo` because every row waits the same duration and the oldest row is always next to be learned |
+| audit fields | `emit_clocks=True` works on every model and writes `scored_clock` and `learned_clock` |
 
 ## Give each row its own target time
 
-**When targets arrive at times of their own, name a column of those
-times in the spec's `label_clock=`,** of the same type as the clock. A flight's
-delay is known when it lands, so a spec of flights takes
-`label_clock="landed"`. `embargo="5m"` is the
-case where every such time is the clock plus five minutes. The two give
-the same numbers wherever the clock adds up exactly, as a temporal clock
-always does.
+**Set `label_clock=` to a column of per-row target arrival timestamps when delays vary across rows,** such as flight delays known only when each plane lands. The column must share the `clock` column's dtype. A constant `embargo="5m"` corresponds to `label_clock = clock + 5m` and gives identical results wherever clock addition is exact (always true on temporal clocks).
 
-1. **Make the column of the times each target is known,** with Polars'
-   `with_columns`, before the bank or when you write the file.
-2. **Name it in the spec's `label_clock=`.** The bank predicts each row
-   where it sits, holds it, and learns it at its `label_clock` time, at the
-   first row whose clock has reached it. Its target is then compared with
-   the prediction, the interval and the spread the row was given, so every
-   residual diagnostic describes what was shown.
+1. **Create the column of target arrival times** with `with_columns` before the bank (or when writing Parquet).
+2. **Pass `label_clock="<col>"` to the spec.** Each row is predicted immediately, buffered, and learned at the first row whose clock reaches its `label_clock` time. Its residual and conformal interval are evaluated against the prediction and interval originally served on that row.
 3. **Fit the bank.**
 
-This code makes up flights, writes them to a file and fits them from it.
-It builds its own rows:
+This self-contained recipe generates 20,000 flights departing every 10 minutes whose delays become known at landing, then verifies 90% conformal coverage:
 
 ```python
 from datetime import datetime, timedelta
@@ -124,7 +80,7 @@ import polars as pl
 
 from rheon import polars as rp
 
-# 1. Make up flights, one every ten minutes, whose delay is known only when each one lands.
+# 1. Generate 20,000 flights every 10 minutes with distance-dependent landing times.
 rng = np.random.default_rng(3)
 n = 20_000
 distance = rng.uniform(200.0, 2_000.0, n)                            # miles
@@ -132,20 +88,20 @@ start = datetime(2024, 1, 1)
 pl.DataFrame({
     "departed": pl.datetime_range(start, start + timedelta(minutes=10 * (n - 1)), "10m", eager=True),
     "distance": distance,
-    "delay": 0.01 * distance + 10.0 * rng.standard_t(3, n),         # minutes late
+    "delay": 0.01 * distance + 10.0 * rng.standard_t(3, n),         # heavy-tailed delay in minutes
 }).with_columns(
-    landed=pl.col("departed") + pl.duration(minutes=pl.col("distance") / 8.0 + 20.0),  # when the delay is known
+    landed=pl.col("departed") + pl.duration(minutes=pl.col("distance") / 8.0 + 20.0),  # target arrival time
 ).write_parquet("flights.parquet")
 
-# 2. Fit them from the file, each delay learned at its landing.
+# 2. Fit lazily, releasing each flight's target at its landing time with a 90% conformal interval.
 late = rp.spec.ewridge(
     "late", targets=["delay"], features=["distance"],
     clock="departed", gap_cap="1h", half_life="2d",
-    label_clock="landed",   # learned at landing; each interval compared with the one given
-    conformal=0.9,          # lo_delay and hi_delay: an interval meant to hold 90% of delays
+    label_clock="landed",   # learn each row when its flight lands
+    conformal=0.9,          # emit lo_delay and hi_delay targeting 90% coverage
 )
 rows = pl.scan_parquet("flights.parquet").rheon.fit_predict([late]).unnest("late").collect()   # 3. fit
-# Count the intervals that held the delay each flight was given.
+# Measure empirical coverage and mean half-width across all served intervals.
 given = rows.filter(pl.col("lo_delay").is_not_null())
 covered = given.select(((pl.col("delay") - pl.col("pred_delay")).abs() <= pl.col("hi_delay") - pl.col("pred_delay")).mean()).item()
 print(f"{given.height} intervals given, {covered:.3f} of them held the delay that landed,",
@@ -156,79 +112,46 @@ print(f"{given.height} intervals given, {covered:.3f} of them held the delay tha
 19975 intervals given, 0.900 of them held the delay that landed, half-width 23.7 minutes
 ```
 
-**How `label_clock` orders the rows it holds, and what it refuses:**
+Key `label_clock` semantics and constraints:
 
-| case | what `label_clock` does |
+| behavior | rule under `label_clock` |
 |---|---|
-| the order of learning | by `label_clock` time, so a short flight landing first is learned before an earlier long one; rows with one such time in the order they arrived. Each is learned at its time: its step is the one from the time learned before it |
-| `resid` on a row | the target less the prediction the row was given |
-| a weight of 0 | the row is predicted as `predict` predicts it, from the labels learned before it, and never held: it releases no waiting row, so it does not see a label that arrived by its own clock, and a later row with an earlier clock is never predicted by a model that learned a label still waiting there. The model learns nothing from it, it moves no clock, and it takes no room under `max_held_rows`, as under `embargo` |
-| a null `label_clock` time | the row is predicted and never held: a target that never arrives, which `bank.summary()` counts in `labels_missing`. To keep a row that is only to be predicted out of the waiting rows, give it a null `label_clock` time |
-| a `label_clock` time before its row's clock | refused, naming the row: the column does not hold the times the targets are known |
-| how many rows wait | `max_held_rows` bounds them per group. Past it the chunk is refused, or with `held_overflow="drop_oldest"` the row that arrived first is dropped, counted in `labels_dropped` |
-| at a reset, and at the end of the stream | a reset drops the rows still waiting, counted in `labels_dropped`. Rows waiting at the end are not learned, unless the state is saved and another run resumes from it |
-| what it refuses | `embargo` beside it, a [formula target](../GLOSSARY.md#fitting-a-model), `group_close`, a `session` column and `drift_action="reset"` (resetting the model when it flags [drift](detect-a-break.md#act-on-a-break)); and `holt`, `kalman`, `hmm` and `micro`, whose prediction reaches from the newest row learned, which `label_clock` moves to a `label_clock` time |
-| cost | each held row goes into the waiting rows in `label_clock` order: 0.006 microseconds a row with about 100 waiting, 0.38 with about 800 (Apple M4 Pro) |
+| learning order and arrival dating | rows release in ascending `label_clock` order (ties broken by arrival order), so a short flight landing early is learned before an earlier long-haul flight. Each released row is dated by its own arrival clock rather than its `label_clock`: a row newer than all previously learned rows advances the model's clock to its arrival, while an older arrival is learned with no clock step at weight `× 0.5 ** (age / half_life)` (where `age` is its capped-clock distance behind the newest learned row). Shared delay therefore never shrinks `weight_sum` |
+| `resid` field | equals the target minus the prediction originally served on that row |
+| weight `0` rows | predicted like `predict` from already-learned rows and never buffered: they release no waiting rows, leave the clock untouched, and consume zero `max_held_rows` slots (same as under `embargo`) |
+| missing or out-of-range `label_clock` | a null, NaN, or float `label_clock` past `1e100` in magnitude predicts the row without buffering it (counted in `labels_missing` in `bank.summary()`). Use null `label_clock` to predict rows whose targets will never arrive |
+| `label_clock` before `clock` | refused upfront, naming the offending row |
+| buffer limits (`max_held_rows` and `held_overflow`) | `max_held_rows` bounds waiting rows per group and reserves their share of `max_state_bytes`. Past the cap, `held_overflow="refuse"` (default) refuses the chunk, while `held_overflow="drop_oldest"` evicts the earliest-arriving waiting row and increments `labels_dropped` |
+| resets and stream end | a clock reset drops waiting rows (counted in `labels_dropped`); rows still waiting at stream end are saved in state for resumption and otherwise remain unlearned |
+| incompatible options and models | refused alongside `embargo`, a [formula target](../GLOSSARY.md#fitting-a-model), `group_close`, `session`, and `drift_action="reset"` ([Act on a break](detect-a-break.md#act-on-a-break)); also refused on horizon-stepping and lag models (`holt`, `kalman`, `hmm`, `micro`, `hawkes`, clocked `bocpd`, `ar`, `vector_ar`, `sarima`, `garch`, `dcc`) |
+| overhead | inserts each held row into arrival-ordered storage via bisection: `0.006 µs`/row with ~100 rows waiting and `0.38 µs`/row with ~800 waiting (Apple M4 Pro) |
 
-**With hundreds of targets in flight, set `conformal_rate="auto"`.** Each
-row is compared with the interval it was shown, so misses arrive in bursts
-and the default step of 0.05 overshoots. `"auto"` shrinks the step as more
-rows wait for their targets, counting the rows waiting as the stream runs,
-and is 0.05 when nothing waits. On New York's 2013 flights under an 8-hour `embargo`,
-with 338 rows waiting, 0.05 held 90% of delays at a half-width of 203
-minutes, and `"auto"` held 90% at 48. To set the rate by hand for a 90%
-interval with `n` rows waiting, use `0.05 / (1 + n / 48)`.
-[DIAGNOSTICS.md](../DIAGNOSTICS.md#conformal-intervals) has the
-measurement.
+**When hundreds of targets wait concurrently, set `conformal_rate="auto"`.** Delayed misses arrive in bursts, causing the default `0.05` step size to overshoot and widen intervals unnecessarily. `"auto"` automatically scales the step down based on the live count of waiting rows (matching `0.05` when none wait). On New York 2013 flights under an 8-hour `embargo` (~338 rows waiting), `0.05` gave a 203-minute half-width at 90% coverage while `"auto"` held 90% at 48 minutes. To set a manual rate for a 90% interval with `n` waiting rows, use `0.05 / (1 + n / 48)` ([DIAGNOSTICS.md](../DIAGNOSTICS.md#conformal-intervals)).
 
 ## Write the delay out as rows
 
-**Use
-[`rp.stream.embargo`](https://rheon-dev.github.io/rheon/stream.html#rheon.polars.stream.embargo)
-when the delay has to be visible in the frame, or when another engine fits
-the model.** It returns every row twice: a copy to predict at `t` with
-weight 0, and a copy to learn from at `t + delay`.
+**Use [`rp.stream.embargo`](https://rheon-dev.github.io/rheon/stream.html#rheon.polars.stream.embargo) when you want delayed rows visible in the frame or when feeding an external engine.** It duplicates each row into a zero-weight `"predict"` row at `t` and a full-weight `"learn"` row at `t + delay`, merged back into clock order.
 
-1. **Sort the input by the clock across all rows, as
-   `lf.sort("t", maintain_order=True)`, before the call.** Order within
-   each group is not enough, since the call merges the two copies by the
-   clock alone.
-2. **Call `rp.stream.embargo` with the clock and the delay.** It adds two
-   columns: `_online_role`, which says which copy a row is, and
-   `_online_role_weight`, 0 on the copies to predict and 1 on the rest.
-3. **Pass `_online_role_weight` to the spec's `weight`.**
-4. **Keep the copies whose `_online_role` is `"predict"`** after the bank.
+1. **Sort the input globally by `clock`, as `lf.sort("t", maintain_order=True)`,** before calling `rp.stream.embargo`. Per-group ordering is insufficient because the two copies merge on `clock` alone.
+2. **Call `rp.stream.embargo(lf, clock=..., delay=...)`.** It adds `_online_role` (`"predict"` or `"learn"`) and `_online_role_weight` (`0` on predict rows, `1` on learn rows).
+3. **Pass `weight="_online_role_weight"` to the spec.**
+4. **Filter to `pl.col("_online_role") == "predict"`** after the bank.
 
-**The built-in delay agrees with the doubled stream to the bit on `pred`,
-`resid` and `weight_sum` when each row's `t + delay` is another row's
-clock.** An evenly spaced clock with a delay of whole steps is such a case.
-On an irregular clock they differ, since the doubled stream decays a target
-from `t + delay` and the built-in delay learns it at the row that releases
-it. A model whose prediction reads the clock since its last learned row
-differs on any clock: `holt`, `hmm`, `micro`, `kalman`'s
-`error_inflation`, and `sgd` and `pa` while their scaler warms up. The
-doubled stream's last learned row sits `delay` after its row, so such a
-prediction reads `delay` less clock.
+**When every `t + delay` lands on another row's clock (such as evenly spaced steps), `rp.stream.embargo` matches spec `embargo` bit-for-bit on `pred`, `resid`, and `weight_sum`.** On irregular clocks they differ slightly because the doubled stream decays targets from `t + delay` whereas spec `embargo` releases at the next arriving row. Horizon-dependent models (`holt`, `hmm`, `micro`, `kalman`'s `error_inflation`, and warming `sgd`/`pa` scalers) always differ because the doubled stream dates its last learned row `delay` clock units ahead of the original row.
 
-**Every residual diagnostic differs in any case**, from `sigma` and
-`zscore` to the conformal band and drift. `embargo` takes in the residual
-of the prediction the row was given. The doubled stream's learning copy
-forms its residual at `t + delay`, from a model that has since learned
-every row before it.
+**Residual diagnostics always differ between the two forms.** Spec `embargo` scores each residual against the prediction originally served on that row, whereas the doubled stream re-predicts the `"learn"` copy at `t + delay` using a newer fit.
 
-This code doubles `lf`, whose clock `t` moves a row at a time, and holds
-the predicted copies to the built-in delay of the same five units. It uses
-`lf` from [Example data](../EXAMPLE-DATA.md):
+This recipe compares `rp.stream.embargo` against spec `embargo=5.0` on `lf` (from [Example data](../EXAMPLE-DATA.md)), where unit clock spacing makes both match bit-for-bit:
 
 ```python
-# 1. lf is already in clock order across all rows. 2. Every row twice, in clock order.
+# 1 & 2. Duplicate lf (already globally sorted by t) into predict rows at t and learn rows at t + 5.
 doubled = rp.stream.embargo(lf, clock="t", delay=5.0)
 predicted = doubled.rheon.fit_predict(
     [rp.spec.ewridge("m", targets=["y"], features=["x0"], clock="t", gap_cap=10.0,
-                     half_life=50.0, weight="_online_role_weight")]   # 3. 0 on the copies to predict, 1 on the rest
-).filter(pl.col("_online_role") == "predict").collect()               # 4. keep the predicted copies
+                     half_life=50.0, weight="_online_role_weight")]   # 3. zero weight on predict copies
+).filter(pl.col("_online_role") == "predict").collect()               # 4. keep predict rows only
 
-# The built-in delay on the same rows: t is a row apart, so each t + 5 is another row's clock.
+# Compare against built-in spec embargo=5.0 on the identical stream.
 built_in = lf.rheon.fit_predict(
     [rp.spec.ewridge("m", targets=["y"], features=["x0"], clock="t", gap_cap=10.0, half_life=50.0, embargo=5.0)]
 ).collect()
@@ -244,12 +167,7 @@ weight_sum: 400 rows, 400 equal to the bit
 
 ## Check that it worked
 
-**Under `embargo`, check that `scored_clock` less `learned_clock` is at
-least the delay on every row.** `learned_clock` is null until the model
-has learned a row. This code fits `fwd`, the spec of [Give every row the
-same delay](#give-every-row-the-same-delay), on `df` again, and its delay
-is five minutes. It uses `df` from [Example
-data](../EXAMPLE-DATA.md):
+**Under `embargo`, verify that `scored_clock − learned_clock` is at least the embargo on every non-null row.** (`learned_clock` stays null until the first row releases.) This check reruns `fwd` from [Give every row the same delay](#give-every-row-the-same-delay) on `df` (from [Example data](../EXAMPLE-DATA.md)):
 
 ```python
 rows = rp.ModelBank([fwd]).fit_predict(df).unnest("fwd")
@@ -261,8 +179,4 @@ print(f"the shortest time from the newest row learned to the row predicted: {gap
 the shortest time from the newest row learned to the row predicted: 0:05:00
 ```
 
-**Under `label_clock`, read `bank.summary()`'s `labels_missing` and
-`labels_dropped`.** A query keeps no bank, so fit the spec with one first:
-`bank = rp.ModelBank([late])`, then
-`bank.fit(pl.scan_parquet("flights.parquet"))`. The two columns count the rows whose target never arrived and the
-rows dropped while they waited, which the model never learned.
+**Under `label_clock`, inspect `labels_missing` and `labels_dropped` in `bank.summary()`.** Because a lazy query discards its bank upon completion, run through a `ModelBank` directly (`bank = rp.ModelBank([late])`, then `bank.fit(pl.scan_parquet("flights.parquet"))`) to confirm how many rows had missing target times or overflowed `max_held_rows`.

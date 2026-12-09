@@ -1,51 +1,26 @@
 <!-- kind: how-to -->
 # Put an interval on a prediction
 
-This how-to is for anyone who serves a model's predictions and wants an
-interval beside each one that covers the target as often as asked. It
-builds a Gaussian interval from the residuals' spread, an interval from a
-quantile of their size, and a conformal interval that holds its coverage whatever
-the residuals do, including when targets arrive late. It also puts
-several levels or an uneven interval on each row, and a p-value on each
-row's error.
+Use this guide when serving streaming predictions and you need calibrated uncertainty bounds beside every value. You will compare Gaussian, residual-quantile, and adaptive conformal intervals, score intervals with `rp.eval.interval_metrics`, add multiple coverage levels or asymmetric bounds, compute per-row conformal p-values, and keep intervals tight under delayed targets using `conformal_rate="auto"`.
 
 ## Prerequisites
 
-These steps need the library and a model whose error to measure:
+Before running these steps, make sure you have:
 
-- rheon installed with Polars, and numpy to make the examples' data.
-- A [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) of one of the
-  linear models, such as `ewridge`, which take `emit_sigma`,
-  `resid_quantiles`, `conformal` and `emit_conformal_p`. [What each costs, and which models
-  take it](../DIAGNOSTICS.md#what-each-costs-and-which-models-take-it)
-  lists them.
+- rheon installed with Polars, plus NumPy for generating the example streams.
+- A linear [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) such as `ewridge` that supports `emit_sigma`, `resid_quantiles`, `conformal`, and `emit_conformal_p` ([What each costs, and which models take it](../DIAGNOSTICS.md#what-each-costs-and-which-models-take-it)).
 
 ## Put an interval on each prediction
 
-Each interval is read before its row, from the model's
-[out-of-sample](../explanation/out-of-sample.md) residuals, so it can be
-served with the row's prediction. [How wide is its
-error?](../DIAGNOSTICS.md#how-wide-is-its-error) defines each field and
-what it assumes.
+Every interval field is computed before learning the current row from strictly [out-of-sample](../explanation/out-of-sample.md) residuals, so you can serve it directly with the prediction. See [How wide is its error?](../DIAGNOSTICS.md#how-wide-is-its-error) for each field's formula and distributional assumptions.
 
-1. **Turn on the intervals in the spec.** `emit_sigma=True` adds
-   `sigma_<t>`, the residuals' spread. `resid_quantiles=[0.9]` adds
-   `abs_resid_q0.9_<t>`, a quantile of `|resid|`. `conformal=0.9` adds
-   `lo_<t>` and `hi_<t>`, an interval tracked to cover 90% of the rows,
-   and `coverage_<t>`, the coverage it has delivered.
+1. **Enable the interval diagnostics on your spec.** `emit_sigma=True` adds `sigma_<t>` (residual spread), `resid_quantiles=[0.9]` adds `abs_resid_q0.9_<t>` (exponentially weighted quantile of `|resid|`), and `conformal=0.9` adds `lo_<t>`, `hi_<t>`, and realized `coverage_<t>`.
 2. **Run the query.**
-3. **Drop its first several half-lives of rows with `.slice(n)`,** while
-   `sigma`, the quantile and the conformal interval's multiplier of
-   `sigma` approach their steady values. For example, drop ten
-   half-lives with `.slice(5_000)` at a half-life of 500 rows.
-4. **Build each interval:** `pred ± 1.645 · sigma` for a Gaussian 90%
-   interval, `pred ± abs_resid_q0.9` from the quantile, or `lo` to `hi`.
-5. **Read each interval's share of rows covered and its mean
-   half-width.**
+3. **Slice past several initial half-lives with `.slice(n)`** while `sigma`, residual quantiles, and the conformal multiplier approach steady state (for example, `.slice(5_000)` drops ten half-lives at a half-life of 500 rows).
+4. **Construct each interval:** `pred ± 1.645 · sigma` (Gaussian 90%), `pred ± abs_resid_q0.9` (empirical quantile), or `[lo, hi]` (conformal).
+5. **Measure empirical coverage and mean half-width.**
 
-This code builds three 90% intervals on two streams of the same relation,
-one with Gaussian noise and one with Student's t at 3 degrees of freedom,
-scaled to the same standard deviation:
+This script compares all three 90% intervals on identical regressions with Gaussian versus unit-variance Student's t(3) noise:
 
 ```python
 import numpy as np
@@ -53,8 +28,7 @@ import polars as pl
 
 from rheon import polars as rp
 
-# The same relation twice, once with Gaussian noise and once with Student's t at 3 degrees of
-# freedom scaled to the same standard deviation.
+# Generate two 50,000-row streams: identical linear truth with Gaussian vs. unit-variance t(3) noise.
 rng = np.random.default_rng(11)
 n = 50_000
 x0, x1 = rng.standard_normal((2, n))
@@ -62,20 +36,20 @@ noise = {"gauss": rng.standard_normal(n), "t3": rng.standard_t(3, n) / np.sqrt(3
 pl.DataFrame({"x0": x0, "x1": x1} | {f"y_{k}": 1.0 * x0 + 0.5 * x1 + v for k, v in noise.items()}).write_parquet("width.parquet")
 streams = pl.scan_parquet("width.parquet")
 
-# 1. One ridge per stream, with each of the three intervals.
+# 1. Fit one ridge per noise type emitting sigma, 90% |resid| quantile, and 90% conformal bounds.
 specs = [
     rp.spec.ewridge(
         k, targets=[f"y_{k}"], features=["x0", "x1"], half_life=500.0,
-        emit_sigma=True,  # sigma: for the Gaussian interval pred ± 1.645 sigma
-        resid_quantiles=[0.9],  # abs_resid_q0.9: the exponentially weighted 90% quantile of |resid|
-        conformal=0.9,  # lo, hi: an interval tracked to cover 90% of the rows
+        emit_sigma=True,  # sigma for Gaussian interval pred +/- 1.645 sigma
+        resid_quantiles=[0.9],  # abs_resid_q0.9: exponentially weighted 90% quantile of |resid|
+        conformal=0.9,  # lo, hi: adaptive conformal bounds targeting 90% coverage
     )
     for k in noise
 ]
-# 2 and 3. Run the query, past its first ten half-lives.
+# 2 and 3. Stream lazily and drop the first ten half-lives (5,000 rows).
 out = streams.rheon.fit_predict(specs).slice(5_000).collect()
 
-# 4 and 5. Each interval's share of rows covered, and its mean half-width.
+# 4 and 5. Compare empirical coverage and mean half-width for all three intervals.
 print(f"{'noise':6} {'interval':>20} {'covered':>8} {'half-width':>11}")
 for k in noise:
     rows = out.select(pl.col(k).struct.unnest(), y=pl.col(f"y_{k}"))
@@ -100,50 +74,22 @@ t3              pred ± q0.9    0.900       1.359
 t3                conformal    0.900       1.374
 ```
 
-On Gaussian noise the three intervals are the same: each covers 90% of the
-rows at the same width. On Student's t, the Gaussian interval covers 92.8%,
-more than asked, because `sigma` is inflated by the rare huge residuals,
-and it is wider than it needs to be for most rows. The quantile and the
-conformal interval cover 90.0% at a half-width of 1.36 and 1.37, against
-the Gaussian interval's 1.59. Three more streams of 200,000 rows, with a
-half-life of 2,000 rows, were measured on 2026-11-08. On Student's t
-noise at 2.5 degrees of freedom the Gaussian interval covered 95.1%, and
-on a scale mixture 94.2%. The third stream's slope flips halfway and its
-noise triples at three quarters. On it the Gaussian interval covered
-90.0% overall, since its 91.5% while the slope is relearned and its
-88.3% after the noise triples cancel out. `conformal` covered 90.0% on
-all three.
+All three intervals agree on Gaussian noise (`~0.900` coverage, `~1.65` half-width). On Student's t(3) noise, rare extreme residuals inflate `sigma`, making the Gaussian interval over-cover (`92.8%`) at a wider `1.59` half-width, while both quantile and conformal intervals hit `90.0%` at `1.36` and `1.37`. Three additional 200,000-row validation streams (at a half-life of 2,000 rows, measured 2026-11-08) confirm the pattern. The Gaussian interval drifted to `95.1%` on t(2.5) noise and `94.2%` on a scale mixture. On a third stream with a midpoint slope flip and a three-quarter variance jump, Gaussian coverage swung from `91.5%` down to `88.3%` (averaging `90.0%` only by cancellation), whereas `conformal` delivered `90.0%` on all three.
 
-**Serve `lo` and `hi` from `conformal` when the coverage must hold, and
-`sigma` when a scale is enough.** `conformal` tracks a quantile of
-`|resid| / sigma`, a multiplier `m`, and serves `pred ± m · sigma`, so its
-long-run coverage is the number asked for, whatever the residuals do, and
-the interval moves with `sigma` between steps.
+**Use `conformal` (`lo`, `hi`) whenever coverage must hold, and `sigma` when you only need a scale.** Conformal tracking steps a multiplier `m` on `sigma` and serves `pred ± m · sigma`, holding long-run coverage regardless of residual shape while adapting immediately whenever `sigma` moves.
 
 ## Score a conformal interval in one call
 
-`rp.eval.interval_metrics(out, spec)` scores a spec's `conformal`
-intervals from its output column, so the coverage and width of step 5 need
-no expressions of your own. Pass the spec dict, so the call reads the
-nominal coverage from it.
+Use `rp.eval.interval_metrics(out, spec)` to score conformal intervals directly without manual Polars expressions. Pass the spec dict so the function reads `nominal_coverage` automatically.
 
-1. **Call `rp.eval.interval_metrics(out, spec)`** on the output of
-   [Put an interval on each prediction](#put-an-interval-on-each-prediction),
-   past its first rows.
-2. **Read `coverage` against `nominal_coverage`.** `mean_width` is the
-   interval's mean width, `lo` to `hi`. `winkler` is Winkler's interval
-   score, the width plus `2 / (1 − coverage)` times each miss's distance
-   outside the interval: lower is better. `ssc` is the lowest coverage
-   among `ssc_bins` (3 by default) equal groups of rows sorted by width.
-   An `ssc` well below `coverage` says the narrow intervals miss more often
-   than the wide ones.
-3. **Give `window_rows=` to score each run of that many rows apart,** or
-   `group=` to score each group.
+1. **Call `rp.eval.interval_metrics(out, spec)`** on the post-warm-up output from [Put an interval on each prediction](#put-an-interval-on-each-prediction).
+2. **Inspect `coverage` against `nominal_coverage`, plus `mean_width`, `winkler`, and `ssc`.** `winkler` combines width with a `2 / (1 − coverage)` penalty per unit outside the interval (lower is better). `ssc` reports the worst coverage across `ssc_bins` (default 3) equal-count bins sorted by interval width. An `ssc` far below `coverage` indicates under-coverage on narrow intervals.
+3. **Pass `window_rows=` or `group=`** to score across windows or groups separately.
 
-This code reads `out` and `specs` from the first example:
+Running on `out` and `specs` from the first script:
 
 ```python
-# The conformal intervals of both streams, scored.
+# Score both conformal intervals with coverage, width, Winkler score, and SSC.
 for spec in specs:
     row = rp.eval.interval_metrics(out, spec).row(0, named=True)
     print(f"{spec['name']:6} coverage {row['coverage']:.3f} of {row['nominal_coverage']}, "
@@ -155,47 +101,34 @@ gauss  coverage 0.900 of 0.9, mean width 3.31, winkler 4.14, ssc 0.874
 t3     coverage 0.900 of 0.9, mean width 2.75, winkler 4.46, ssc 0.880
 ```
 
-The Student's t interval is narrower and covers as often, but its misses
-lie farther out, so its Winkler score is the higher of the two.
+Although the t(3) interval is narrower (`2.75` vs. `3.31`) at identical `90.0%` coverage, its tail misses fall farther outside the bounds, producing a higher Winkler score (`4.46` vs. `4.14`).
 
 ## Put several levels, or an uneven interval, on each row
 
-A list of levels gives one conformal interval at each, tracked apart, so
-a row can be served at 80% and at 95% at once. The bounds are sorted as
-they are read, so a wider level's interval always holds a narrower one's.
-On skewed residuals a symmetric interval misses mostly on one side.
-`conformal_symmetric=False` tracks the lower and the upper bound apart,
-each to miss on half of the share asked, so the interval moves toward
-the long tail.
+Pass a sorted list to `conformal` to serve multiple coverage levels simultaneously (such as 80% and 95%). Bounds are sorted on read so wider intervals never cross narrower ones. On skewed residuals, a symmetric interval concentrates misses in the long tail. Setting `conformal_symmetric=False` tracks lower and upper bounds separately to split misses evenly (`α/2` on each side).
 
-1. **Give `conformal` a sorted list of levels,** such as `[0.8, 0.95]`.
-   Each row gains `lo_c<lvl>_<t>`, `hi_c<lvl>_<t>` and
-   `coverage_c<lvl>_<t>` for each level, such as `lo_c0.8_y`, in place
-   of `lo_<t>`, `hi_<t>` and `coverage_<t>`.
-2. **Set `conformal_symmetric=False`** for residuals that are skewed.
-3. **Run the query, and read each level's share of rows below `lo` and
-   above `hi`.** An even interval at 90% misses on 5% of the rows each
-   side.
+1. **Pass a sorted list of levels to `conformal`,** such as `[0.8, 0.95]`. Output fields become `lo_c<lvl>_<t>`, `hi_c<lvl>_<t>`, and `coverage_c<lvl>_<t>` (for example, `lo_c0.8_y`) instead of `lo_<t>`, `hi_<t>`, and `coverage_<t>`.
+2. **Set `conformal_symmetric=False`** when residual tails are asymmetric.
+3. **Run the query and check tail miss rates below `lo` and above `hi`** (an even split at 90% misses 5% on each side).
 
-This code puts 80% and 95% intervals on a stream whose noise is skewed to
-the right, an exponential less its mean, once even and once uneven:
+This script fits symmetric (`even`) and asymmetric (`uneven`) 80% and 95% intervals on right-skewed centered exponential noise:
 
 ```python
-# y = 1.0 x0 + 0.5 x1 + noise skewed to the right: an exponential less its mean.
+# Generate 50,000 rows with right-skewed zero-mean exponential noise.
 rng = np.random.default_rng(13)
 n = 50_000
 x0, x1 = rng.standard_normal((2, n))
 pl.DataFrame({"x0": x0, "x1": x1, "y": 1.0 * x0 + 0.5 * x1 + rng.exponential(1.0, n) - 1.0}).write_parquet("skew.parquet")
 
-# 1 and 2. Two levels on each row, with the bounds tracked together or apart.
+# 1 and 2. Fit symmetric vs. asymmetric 80% and 95% conformal intervals.
 common = dict(targets=["y"], features=["x0", "x1"], half_life=500.0, conformal=[0.8, 0.95])
 levels = [
     rp.spec.ewridge("even", **common),
-    rp.spec.ewridge("uneven", conformal_symmetric=False, **common),  # each bound tracked on its own side
+    rp.spec.ewridge("uneven", conformal_symmetric=False, **common),  # separate lower/upper multipliers
 ]
 out = pl.scan_parquet("skew.parquet").rheon.fit_predict(levels).slice(5_000).collect()
 
-# 3. Each level's share of rows below lo and above hi, and its mean width.
+# 3. Compare lower miss rate, upper miss rate, and mean width at both levels.
 print(f"{'spec':7} {'level':>5} {'below lo':>9} {'above hi':>9} {'width':>6}")
 for spec in levels:
     rows = out.select("y", pl.col(spec["name"]).struct.unnest())
@@ -215,36 +148,24 @@ uneven    0.8     0.100     0.100   2.20
 uneven   0.95     0.025     0.025   3.71
 ```
 
-Both forms cover each level's share of the rows, 80% and 95%. The even
-interval misses 14.1% of the rows above at 80%, and at 95% it misses
-5.0% above and almost none below. The uneven one misses on 10% each side at 80%, and 2.5% at 95%.
-At 95% it is also the narrower, 3.71 wide against 4.07, since its lower
-bound no longer reaches as far down as the upper reaches up.
+Both specs hit 80% and 95% total coverage. Symmetric `even` pushes `14.1%` of 80% misses and all `5.0%` of 95% misses into the upper tail. Asymmetric `uneven` splits misses evenly (`10%` on each side at 80%, `2.5%` on each side at 95%) and narrows the 95% interval from `4.07` to `3.71`.
 
 ## Give each row's error a p-value
 
-An interval says whether a row's error was unusual at one level. A
-conformal p-value says how unusual: the weighted share of earlier rows
-whose `|resid| / sigma` was at least as large as this row's. With
-nothing changed, the p-values are spread evenly between 0 and 1, so a
-cutoff of 0.01 flags 1% of the rows.
+While an interval checks a single coverage level, a conformal p-value ranks how extreme each row's normalized residual `|resid| / sigma` is relative to recent history. On a stationary stream, p-values follow Uniform(0, 1), so thresholding at `0.01` flags `1%` of rows regardless of distribution shape.
 
-1. **Turn on `emit_conformal_p=True` in the spec.** Each row gains
-   `conformal_p_<t>`, read before the row is learned. It needs no
-   `conformal`.
-2. **Set the window it compares against,** `conformal_p_window_rows` in
-   rows or `conformal_p_window_size` in clock units. By default it holds
-   ten half-lives of rows.
-3. **Flag the rows whose p-value is below the cutoff you choose.**
+1. **Set `emit_conformal_p=True` on the spec.** Each row gains `conformal_p_<t>`, computed before learning (works with or without `conformal`).
+2. **Optionally set the comparison window** with `conformal_p_window_rows` (rows) or `conformal_p_window_size` (clock units). By default, it holds ten half-lives of rows.
+3. **Flag rows where `conformal_p_<t>` falls below your cutoff.**
 
-This code reads the p-value on the skewed stream above:
+Evaluating `conformal_p_y` on the skewed stream from `skew.parquet`:
 
 ```python
-# 1 and 2. The p-value of each row's error, against ten half-lives of earlier rows.
+# 1 and 2. Enable out-of-sample conformal p-values over the default ten-half-life window.
 p_spec = rp.spec.ewridge("p", targets=["y"], features=["x0", "x1"], half_life=500.0, emit_conformal_p=True)
 p_out = pl.scan_parquet("skew.parquet").rheon.fit_predict([p_spec]).slice(5_000).collect()
 
-# 3. The share of rows each cutoff flags.
+# 3. Verify empirical flag shares at 5% and 1% cutoffs.
 p_value = p_out["p"].struct.field("conformal_p_y")
 for cutoff in (0.05, 0.01):
     print(f"p below {cutoff}: {(p_value < cutoff).mean():.3f} of the rows")
@@ -255,52 +176,37 @@ p below 0.05: 0.049 of the rows
 p below 0.01: 0.009 of the rows
 ```
 
-Each cutoff flags its own share of the rows, 4.9% at 0.05 and 0.9% at
-0.01, though the noise is skewed: the p-value reads the residuals' own
-spread, and assumes no shape for it.
+Even under strong exponential skew, `conformal_p_y` flags `4.9%` at `0.05` and `0.9%` at `0.01`.
 
 ## Keep the coverage when targets arrive late
 
-Under `embargo` or `label_clock`, a row's target arrives after the row was
-shown its interval. So the conformal interval learns of a miss only when
-the target arrives. Once more than about 50 rows wait for their targets,
-for a 90% interval, the default `conformal_rate` of 0.05 no longer holds
-the interval steady. Past about 150, the interval overshoots and
-undershoots, and it is wider on average.
-`"auto"` takes smaller steps the more rows wait for their targets,
-counted at each target's arrival and averaged over the model's
-half-life, and waits for its first interval until the targets it has seen
-outnumber the rows waiting. [Conformal intervals](../DIAGNOSTICS.md#conformal-intervals)
-derives the step and measures it on New York's 2013 flights.
+Under `embargo` or `label_clock`, targets arrive after predictions are served, so the conformal tracker learns of each miss only when the delayed target returns. Once more than ~50 rows sit in flight for a 90% interval, the fixed default `conformal_rate=0.05` loses stability. Past ~150 pending rows, the multiplier oscillates and inflates average width sharply.
 
-1. **Set `conformal_rate="auto"` in the spec,** beside `conformal` and the
-   `embargo` or `label_clock` that delays the targets. With no rows
-   waiting, `"auto"` is 0.05.
+Setting `conformal_rate="auto"` shrinks the step inversely with the exponentially averaged count of pending targets waiting at arrival (at the model's half-life). It also waits for its first interval until seen targets outnumber pending ones. When no rows wait in flight, `"auto"` reproduces fixed `0.05` bit for bit. It works with single levels, multi-level lists (`conformal=[...]`), and asymmetric bounds (`conformal_symmetric=False`). See [Conformal intervals](../DIAGNOSTICS.md#conformal-intervals) for the exact step formula and measurements on New York's 2013 flights.
+
+1. **Add `conformal_rate="auto"`** alongside `conformal` and your `embargo` or `label_clock`.
 2. **Run the query.**
-3. **Read the covered share and the mean half-width,** as step 5 of [Put an interval on each
-   prediction](#put-an-interval-on-each-prediction) does.
+3. **Compare empirical coverage and mean half-width** as in step 5 of [Put an interval on each prediction](#put-an-interval-on-each-prediction).
 
-This code learns each row 300 clock units after predicting it, at a row a
-clock unit, and compares the two rates with the same stream's targets
-learned at once:
+This script compares `conformal_rate=0.05` against `conformal_rate="auto"` both without delay and under a 300-unit `embargo`:
 
 ```python
-# y = 1.0 x0 + 0.5 x1 + noise, Student's t at 3 degrees of freedom, a row each clock unit.
+# Generate 60,000 rows (1 row/clock unit) with unit-variance Student's t(3) noise.
 rng = np.random.default_rng(12)
 n = 60_000
 x0, x1 = rng.standard_normal((2, n))
 pl.DataFrame({"t": np.arange(n, dtype=float), "x0": x0, "x1": x1, "y": 1.0 * x0 + 0.5 * x1 + rng.standard_t(3, n) / np.sqrt(3.0)}).write_parquet("late.parquet")
 late = pl.scan_parquet("late.parquet")
 
-# The two rates, with the targets at once and 300 clock units later.
+# Compare fixed 0.05 vs. adaptive "auto" rates with immediate targets and a 300-unit embargo.
 common = dict(targets=["y"], features=["x0", "x1"], clock="t", gap_cap=5.0, half_life=2_000.0, conformal=0.9)
 print(f"{'targets':16} {'rate':>5} {'covered':>8} {'half-width':>11}")
 for delay, embargo in (("at once", {}), ("300 units later", {"embargo": 300.0})):
     for rate in (0.05, "auto"):
-        # 1 and 2. The same ridge, with the targets at once or 300 units later, at each rate.
+        # 1 and 2. Fit the ridge spec under the chosen delay and conformal_rate.
         spec = rp.spec.ewridge("late", conformal_rate=rate, **embargo, **common)
         rows = late.rheon.fit_predict([spec]).slice(10_000).collect().select("y", pl.col("late").struct.unnest())
-        # 3. The share of rows covered, and the mean half-width.
+        # 3. Measure realized coverage and mean half-width past warm-up.
         covered, width = rows.select(
             covered=pl.col("y").is_between(pl.col("lo_y"), pl.col("hi_y")).mean(),
             width=((pl.col("hi_y") - pl.col("lo_y")) / 2).mean(),
@@ -316,19 +222,16 @@ at once           auto    0.900       1.377
 300 units later   auto    0.900       1.363
 ```
 
-With the targets at once, the two rates are the same. With each target 300
-rows late, both cover 90% of the rows, but the default rate's swings make
-its half-width 2.38 on average, against 1.36 for `"auto"`, about the
-half-width with no delay.
+With immediate feedback, both settings produce identical results (`1.377`). Under a 300-row embargo, both hold `90.0%` coverage, but fixed `0.05` swells to a `2.38` mean half-width while `"auto"` stays tight at `1.36`, matching the zero-delay benchmark.
 
 ## Check that it worked
 
-Read the covered share and the half-width over many half-lives:
+Evaluate realized coverage and mean half-width over many half-lives:
 
 | what you see | what it means | what to do |
 |---|---|---|
-| a Gaussian interval that covers more than asked, and is wider than the quantile's | the residuals have heavy tails, which inflate `sigma` | serve `conformal`'s `lo` and `hi`, or the `resid_quantiles` interval |
-| a conformal interval whose misses fall mostly on one side | the residuals are skewed | set `conformal_symmetric=False` |
-| a conformal interval at the coverage asked, but much wider under a delay than without one | the interval overshoots, since it learns of each miss only when the target arrives | set `conformal_rate="auto"` |
-| a conformal interval slow to recover after the shape of the noise changes | a small rate recovers slowly, and no rate corrects the interval faster than the targets arrive |  choose the rate on an earlier stretch of the stream, as [Choose a model's settings from the stream's own errors](../CALIBRATION.md) chooses any setting |
-| a conformal interval whose share of rows covered sits off the coverage asked, under a `weight` column | each step is scaled by the row's weight over the mean weight, so a heavy row's miss counts for more, and the share of rows covered can sit on either side of the coverage asked | nothing, where the heavy rows are the ones whose coverage matters; otherwise, fit a second spec without `weight` for the interval |
+| Gaussian interval over-covers and runs wider than the empirical quantile | heavy residual tails inflate `sigma` | serve `conformal` bounds (`lo`, `hi`) or `resid_quantiles` |
+| conformal misses cluster on one side | residuals are skewed | set `conformal_symmetric=False` |
+| conformal coverage holds, but width balloons under delayed targets | delayed feedback causes the fixed step to overshoot | set `conformal_rate="auto"` |
+| conformal interval adapts slowly after a distribution shift | a very small step reacts slowly, and feedback cannot outpace target arrival | tune `conformal_rate` on a prior stretch ([Choose a model's settings from the stream's own errors](../CALIBRATION.md)) |
+| unweighted coverage drifts from target level under a `weight` column | steps scale by `w / mean_w`, so weighted coverage matches the target while unweighted row share can differ | leave unchanged if weighted coverage is desired, or run a companion unweighted spec for the interval |

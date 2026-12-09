@@ -1,78 +1,30 @@
 <!-- kind: how-to -->
 # Compare two models
 
-This how-to is for anyone with two models fitted on the same stream who
-wants to know whether one predicts better than the other, or only seemed
-to. It tests whether their errors differ with Diebold and Mariano's test, or
-with Clark and West's when one model nests the other, and with Giacomini and
-White's whether what is known before a row says which model will do better
-on it. A test by betting, and bounds on the mean difference, give evidence
-that can be read at any row.
+Use this guide to test whether one streaming model genuinely predicts better than another — or only appears to by chance. You will run Diebold-Mariano tests for non-nested specs, Clark-West tests for nested specs, Giacomini-White tests for conditional superiority across regimes, and always-valid sequential tests (`seqtest` and `mean_seqtest`) that can be checked on any row.
 
 ## Prerequisites
 
-These steps need the library and two models' predictions on the same rows:
+Before running these steps, make sure you have:
 
-- rheon installed with Polars, and numpy to make the examples' data.
-- [Example data](../EXAMPLE-DATA.md) built, for the examples that read
-  `df`: in it, `ret`'s slope on `signal_a` is 0.8 on rows 0 to 199 and
-  −0.8 from row 200.
-- Two [specs](../GLOSSARY.md#the-model-bank-and-what-it-reads) fitted in
-  the same [bank](../GLOSSARY.md#the-model-bank-and-what-it-reads), so
-  their output columns sit side by side on each row. The tests read each
-  row's [out-of-sample](../explanation/out-of-sample.md) residuals, so a
-  model is judged only on rows neither has learned.
+- rheon installed with Polars, plus NumPy for generating the example streams.
+- [Example data](../EXAMPLE-DATA.md) available for examples that read `df` (where `ret`'s slope on `signal_a` is `0.8` on rows 0 to 199 and `−0.8` from row 200 onward).
+- Two [specs](../GLOSSARY.md#the-model-bank-and-what-it-reads) fitted together in the same [bank](../GLOSSARY.md#the-model-bank-and-what-it-reads) so their outputs sit side by side on identical rows. Every comparison uses strictly [out-of-sample](../explanation/out-of-sample.md) residuals, judging models only on rows neither has learned.
 
 ## Test whether one model's error is lower
 
-Use Diebold and Mariano's test when neither model holds the other's
-features, and Clark and West's when the larger model holds every feature
-of the smaller one and more. Between two such nested models, Diebold and
-Mariano's test leans toward the smaller one: the larger model still
-estimates its extra coefficients, and their noise adds to its error. Clark
-and West's test adds that noise back. [Comparing two
-models](../DIAGNOSTICS.md#comparing-two-models) defines both statistics.
+Use Diebold-Mariano when neither spec's feature set contains the other, and Clark-West when the larger spec nests the smaller one. On nested models, Diebold-Mariano biases against the larger spec because estimation noise in its extra coefficients inflates squared error. Clark-West corrects for that noise ([Comparing two models](../DIAGNOSTICS.md#comparing-two-models)).
 
-1. **Fit both specs in one bank.**
+1. **Put both specs in the same bank.**
 2. **Run the query.**
-3. **For two models that are not nested, call
-   `rp.eval.diebold_mariano(out, a=, b=)`.** It returns `dm`, positive
-   when `a` predicts closer, and its two-sided `p_value`. For a one-sided
-   test that `a` predicts closer, give `alternative="greater"`, and read
-   `p_value` below 0.05.
-4. **For two nested models, call `rp.eval.clark_west(out, big=, small=)`.**
-   It returns a one-sided `p_value`: below 0.05, the larger model predicts
-   better at the 5% level.
-5. **Give either call `lags=`, the lags of its Newey-West variance.** The
-   default, 0, is right only where the loss differentials are uncorrelated
-   from row to row. Two models that each leave out something persistent,
-   such as a feature that moves slowly, make one-step errors that run, and
-   at `lags=0` two such models of equal accuracy were found to differ at 5%
-   on 24% to 32% of simulated streams. For a target that looks `h` rows
-   ahead, give about `2 h`. Rows fewer than `h` apart share shocks, and
-   Newey and West's weights count lag `l` at `1 − l / (lags + 1)`, so
-   `h − 1` lags leave part of that correlation out. A group needs many
-   times `lags` rows: one with at most `4 (lags + 1)` reads a null
-   statistic.
-6. **Pass `group=` to either call** for one test per
-   [group](../GLOSSARY.md#the-model-bank-and-what-it-reads).
-7. **Give `diebold_mariano` the loss you score the models by,** where it
-   is not the squared error: `loss="absolute"`, `loss="pinball"` with
-   `quantile=` for two quantile fits, or `loss="linex"` with `linex_a=`
-   for an error that costs more on one side. A callable that maps a
-   residual expression to a loss expression serves any other.
-8. **On a short stream, give `diebold_mariano`
-   `harvey_correction=True` and `reference="t"`.** The statistic is then
-   scaled by Harvey, Leybourne and Newbold's small-sample factor and read
-   against Student's t at `n − 1` degrees of freedom, as their paper
-   reads it. It is their test only at `lags=0`. Past that, the variance
-   here is Bartlett's, which counts the correlations between rows at less
-   than their size, where theirs counts them in full.
+3. **For non-nested models, call `rp.eval.diebold_mariano(out, a=, b=)`.** Positive `dm` favors `a`, paired with a two-sided `p_value`. Pass `alternative="greater"` for a one-sided test that `a` beats `b` (`p_value < 0.05`).
+4. **For nested models, call `rp.eval.clark_west(out, big=, small=)`.** It returns a one-sided `p_value`. Values below `0.05` support the larger model at the 5% level.
+5. **Set `lags=` for Newey-West variance whenever loss differentials are serially correlated.** The default (`0`) assumes uncorrelated differentials. When both specs omit a persistent factor, `lags=0` falsely rejected equal accuracy on `24%` to `32%` of simulated streams at 5%. For targets looking `h` rows ahead, pass roughly `2 h` (since Bartlett weights taper as `1 − l / (lags + 1)`, leaving `h − 1` lags under-corrected). Ensure each group has well over `4 (lags + 1)` rows, as shorter groups return null.
+6. **Pass `group=`** to compute one test per [group](../GLOSSARY.md#the-model-bank-and-what-it-reads).
+7. **Specify `loss=` on `diebold_mariano` for non-quadratic losses:** `loss="absolute"`, `loss="pinball"` with `quantile=`, `loss="linex"` with `linex_a=`, or a custom callable mapping a residual Polars expression to a loss expression.
+8. **On short streams, add `harvey_correction=True` and `reference="t"` to `diebold_mariano`.** This applies Harvey, Leybourne, and Newbold's small-sample scaling against Student's t with `n − 1` degrees of freedom. Note that it matches their exact test only at `lags=0`, because positive lags here apply Bartlett weights rather than rectangular truncation.
 
-This code compares two nested models on 200 streams, one group each. On
-half of them the larger model's extra coefficient is 0.05, and on the
-other half it is 0. It prints the share of streams on which each test
-finds the larger model better:
+This script compares two nested ridge specs across 200 streams (half with true extra slope `0.05`, half with `0`), showing how often Diebold-Mariano and Clark-West select the larger model:
 
 ```python
 import numpy as np
@@ -80,8 +32,8 @@ import polars as pl
 
 from rheon import polars as rp
 
-# 200 streams of 2,000 rows: y = x0 + c x1 + noise, with c = 0.05 on half of them and 0 on the rest.
-# "small" fits x0 alone; "big" fits x0 and x1, so it nests "small".
+# Generate 200 streams of 2,000 rows: y = x0 + c*x1 + noise (c = 0.05 on half, 0 on half).
+# "big" includes x1 and therefore nests "small" (x0 only).
 rng = np.random.default_rng(10)
 streams, n = 200, 2_000
 c = np.repeat([0.05, 0.0], streams // 2)
@@ -97,13 +49,13 @@ pl.DataFrame(
 ).write_parquet("nested.parquet")
 nested = pl.scan_parquet("nested.parquet")
 
-# 1 and 2. The two nested fits in one bank, one group per stream, every row weighed alike.
+# 1 and 2. Fit both nested specs together per stream with equal row weights.
 common = dict(targets=["y"], half_life=float("inf"), group="stream", min_weight=20.0)
 small = rp.spec.ewridge("small", features=["x0"], **common)
 big = rp.spec.ewridge("big", features=["x0", "x1"], **common)
 out = nested.rheon.fit_predict([small, big]).collect()
 
-# 3 to 6. One test of each kind per stream: does big predict better than small?
+# 3 to 6. Run one-sided Diebold-Mariano and Clark-West tests per stream.
 dm = rp.eval.diebold_mariano(out, a="big", b="small", group="stream", alternative="greater")
 cw = rp.eval.clark_west(out, big="big", small="small", group="stream")
 tests = (
@@ -111,9 +63,9 @@ tests = (
     .join(dm.select("stream", "dm", dm_p="p_value"), on="stream")
     .join(cw.select("stream", cw_p="p_value"), on="stream")
 )
-# The share of streams on which each test finds big better, by the true c.
+# Summarize 5% rejection rates grouped by the true extra coefficient c.
 found = tests.group_by("c").agg(
-    diebold_mariano=(pl.col("dm_p") < 0.05).mean(),  # one-sided at 5%
+    diebold_mariano=(pl.col("dm_p") < 0.05).mean(),  # one-sided 5% test
     clark_west=(pl.col("cw_p") < 0.05).mean(),
 )
 for c_, dm_share, cw_share in found.sort("c", descending=True).iter_rows():
@@ -126,55 +78,29 @@ extra coefficient 0.05: big found better on 1% of streams by Diebold-Mariano, 44
 extra coefficient 0.00: big found better on 0% of streams by Diebold-Mariano, 2% by Clark-West
 ```
 
-Where the extra coefficient is 0.05, Diebold and Mariano's test finds the
-larger model better on 1% of the streams, below its own 5% size. The lean
-toward the smaller model swamps a small real gain. Clark and West's test
-finds it on 44%. Where the extra coefficient is 0, Clark and West's test
-rejects on 2%, within its 5% size.
-
-The same code run with each of the seeds 11 to 15 in place of 10, on 200
-streams each, gives the same picture. Where the extra coefficient is 0.05, Diebold and
-Mariano's test found the larger model better on 0% to 3% of the streams,
-and Clark and West's on 36% to 47%. Where it is 0, Clark and West's test
-rejected on 2% to 6%.
+When `c = 0.05`, Diebold-Mariano detects `big` on just `1%` of streams — below its own 5% nominal level — because estimation-noise bias swamps the small real gain. Clark-West detects it on `44%` while holding false rejections under `c = 0` to `2%`. Repeating this experiment with seeds `11` through `15` (200 streams each) gives the same picture. At `c = 0.05`, Diebold-Mariano selects `big` on `0%` to `3%` of streams versus `36%` to `47%` for Clark-West. At `c = 0`, Clark-West rejects on `2%` to `6%`.
 
 ## Test whether one model is better at some times
 
-Diebold and Mariano's test asks whether one model's mean loss over the
-stream is lower. Giacomini and White's asks whether what is known before a
-row predicts which model will do better on it, such as how the two did on
-the row before. So it finds a model that is better in one regime and
-worse in another, where the two means can cancel. [Comparing two
-models](../DIAGNOSTICS.md#comparing-two-models) defines the other tests.
+Diebold-Mariano tests unconditional average loss over the full stream. Giacomini-White tests conditional predictive ability — whether information known prior to a row (such as the previous loss differential) predicts which model will win next. It catches regime-dependent advantages even when average losses cancel out ([Comparing two models](../DIAGNOSTICS.md#comparing-two-models)).
 
-1. **Fit both specs in one bank, and run the query.**
-2. **Call `rp.eval.giacomini_white(out, a=, b=)`.** It regresses the
-   difference of the two losses on a constant and its own last
-   `instrument_lags` values (1 by default), and returns the Wald statistic
-   `gw`, its degrees of freedom `df` and its `p_value`. A `p_value` below
-   0.05 says, at the 5% level, that the difference is predictable or not
-   zero on average.
-3. **Give `instruments=` the columns known when a row is predicted,** such
-   as a feature of the row, to test whether they predict the difference
-   too. A column made from the target is not known then.
-4. **For a target that looks `h` rows ahead, give `horizon=h` and `lags=`,**
-   as for the two tests above, since the last `h − 1` differences are not
-   yet known when the row is predicted.
+1. **Fit both specs in one bank and run the query.**
+2. **Call `rp.eval.giacomini_white(out, a=, b=)`.** It regresses the loss differential on a constant and its last `instrument_lags` values (default `1`), returning Wald statistic `gw`, degrees of freedom `df`, and `p_value`. A `p_value` below `0.05` rejects equal conditional accuracy.
+3. **Pass `instruments=` for additional columns known at prediction time** (never columns derived from the target).
+4. **For targets looking `h` rows ahead, set `horizon=h` and `lags=`** so instruments exclude the `h − 1` unresolved recent differentials.
 
-This code fits a ridge whose rows all count the same and a Kalman filter
-whose coefficient may drift, on `ret`, whose slope on `signal_a` flips at
-row 200. It uses `df` from [Example data](../EXAMPLE-DATA.md):
+This script compares an equal-weighted ridge against a drifting-slope Kalman filter on `df` from [Example data](../EXAMPLE-DATA.md), where `ret`'s slope on `signal_a` flips at row 200:
 
 ```python
-# The two fits of ret on signal_a, whose slope flips at row 200.
+# Compare a static ridge against a drifting Kalman filter across the row-200 slope flip in df.
 common = dict(targets=["ret"], features=["signal_a"], clock="t", gap_cap=10.0)
 specs = [
-    rp.spec.ewridge("ridge", half_life=float("inf"), **common),                # every row counts the same
-    rp.spec.kalman("kalman", half_life=50.0, coef_half_life=20.0, **common),   # a coefficient that may drift
+    rp.spec.ewridge("ridge", half_life=float("inf"), **common),                # equal weight across all rows
+    rp.spec.kalman("kalman", half_life=50.0, coef_half_life=20.0, **common),   # time-varying coefficient
 ]
 pair = df.rheon.fit_predict(specs)
 
-# Is kalman's loss lower on average, and is it predictably lower given the row before?
+# Test unconditional (Diebold-Mariano) and conditional (Giacomini-White) loss differences.
 dm = rp.eval.diebold_mariano(pair, a="kalman", b="ridge").row(0, named=True)
 gw = rp.eval.giacomini_white(pair, a="kalman", b="ridge").row(0, named=True)
 print(f"Diebold-Mariano: dm {dm['dm']:.2f}, p_value {dm['p_value']:.3f}")
@@ -186,63 +112,28 @@ Diebold-Mariano: dm 4.29, p_value 0.000
 Giacomini-White: gw 18.7 on 2 degrees of freedom, p_value 0.00009
 ```
 
-Both tests find the Kalman filter better. The two degrees of freedom are
-the constant and the last difference: after the flip, the filter's lead on
-one row says it leads on the next.
+Both tests favor `kalman`. The 2 degrees of freedom come from the constant plus the lagged differential: once the slope flips, `kalman`'s advantage on one row strongly predicts its advantage on the next.
 
 ## Read the comparison on every row
 
-A test computed once over the stream answers at its last row. To act the
-first time the evidence is enough, read a test whose evidence can be read
-at every row, as often as you like. A p-value read repeatedly inflates its
-error rate, and so does the per-row statistic `half_life=` gives the two
-tests above, which is one test per row. The evidence a `seqtest` keeps does
-not.
+Fixed-sample p-values — including rolling statistics produced by `half_life=` on `diebold_mariano` or `clark_west` — inflate false positives if you peek continuously and act on the first crossing. Use `seqtest` whenever you want anytime-valid evidence you can inspect on every row.
 
-A `seqtest` asks which model is closer on more rows, by the sign of the
-difference of their absolute errors. The two tests above ask which has the
-smaller mean squared error. A model with rare large errors can win the
-first and lose the second, so read the two as answers to two questions.
+`seqtest` tests which model lands closer more often by betting on the sign of `|resid_b| − |resid_a|`. Unlike squared-error tests, a model with occasional large outliers can win on hit frequency while losing on MSE — treat the two tests as answering distinct questions.
 
-Its 5% holds where, at every row and whatever came before, the next sign
-is no more likely positive than negative. Equally accurate models whose
-errors run from row to row give signs that run, which breaks that. Take
-simulated streams of 5,000 rows from two such models, with errors that
-followed an autoregression at 0.9. Each side's evidence reached `ln 20` on
-61% to 62% of them, where with independent errors each reached it on 3.6%.
+Its 5% guarantee holds whenever each upcoming sign is conditionally fair under equal accuracy. Serially correlated errors break that assumption: across 5,000-row streams with AR(1) errors at `0.9`, each side crossed `ln 20` on `61%` to `62%` of equal-accuracy streams (versus `3.6%` under independent errors).
 
-1. **Name the two specs in a `seqtest` spec's `a` and `b`.** The sign it
-   tests is
-   `|resid_b| − |resid_a|`, positive when `a` came closer. A row where
-   either residual is null, as in a warm-up, sits out the test.
-2. **Put the two specs and the `seqtest` spec in one bank.**
-3. **When a side is a grid, pick its residual field with `a_suffix` or
-   `b_suffix`:** the half-life's suffix, such as `"@h500"`, or a grid
-   point's, such as `"__r0.5@h500"` ([Find an output field by what it
-   holds](find-an-output-field.md)). Without the suffix, the
-   bank refuses the spec and lists the grid's residual fields.
-4. **When a side's label arrives late, give the `seqtest` spec the same
-   delay:** an `embargo` at least the side's, on the side's clock, or the
-   side's `label_clock`. A side under an `embargo` writes its residual on
-   the row it scores, from a label known only later, and a test that
-   counted that row there would reach `ln 20` before a live run could act.
-   The bank refuses a `seqtest` whose delay is shorter than a side's, and
-   names the `embargo` to set.
-5. **Read `log_e_a_<t>` on each row,** and reject the first time it
-   reaches `ln 20`: that is the 5% level, however often you read it, under
-   the null above.
-   `log_e_b_<t>` is the evidence that `b` came closer.
+1. **Create a `seqtest` spec naming `a` and `b`.** It bets on the sign of `|resid_b| − |resid_a|` (positive favors `a`), skipping any row where either residual is null.
+2. **Place both specs and the `seqtest` spec in the same bank.**
+3. **For grid specs, select the residual slot with `a_suffix` or `b_suffix`** (such as `"@h500"` or `"__r0.5@h500"`; see [Find an output field by what it holds](find-an-output-field.md)). Omitting the suffix refuses the spec and prints available residual slots.
+4. **Match delayed-target settings on `seqtest`:** pass an `embargo` at least as long as either side's (on its clock), or pass the same `label_clock`. Otherwise `seqtest` would score delayed targets prematurely; the bank refuses shorter delays and prints the required `embargo`.
+5. **Monitor `log_e_a_<t>` (and `log_e_b_<t>` for `b`) on every row,** rejecting the first time evidence reaches `ln 20` (5% anytime-valid level under the null).
 
-This code makes two
-stocks: on `moves` the coefficient on `x0` wanders, and on `still` it
-stays at 1. A Kalman filter whose coefficients drift should come closer on
-`moves`, and a ridge on `still`. Both specs set `min_weight`, so the test
-reads no row of either model's warm-up:
+This script compares `kalman` and `ridge` across two stocks (`moves` with a drifting slope, `still` with a constant slope of `1`), illustrating why setting `min_weight` prevents noisy warm-up rows from triggering premature rejections:
 
 ```python
 import math
 
-# Two stocks, a row a second each: y = b x0 + 0.5 x1 + noise, where b wanders on "moves" and stays at 1 on "still".
+# Generate two stocks (20,000 rows each): drifting slope on "moves", constant slope 1 on "still".
 rng = np.random.default_rng(13)
 n = 20_000
 x0, x1, e = rng.standard_normal((3, 2, n))
@@ -258,14 +149,14 @@ pl.DataFrame(
 ).sort("t", "stock").write_parquet("drift.parquet")
 drift = pl.scan_parquet("drift.parquet")
 
-# 1 and 2. A ridge, a Kalman filter whose coefficients drift, and a seqtest of the two, one model each per stock.
+# 1 and 2. Run ridge, Kalman, and seqtest together per stock with a shared min_weight gate.
 common = dict(targets=["y"], features=["x0", "x1"], clock="t", gap_cap=5.0, group="stock", min_weight=50.0)
 ridge = rp.spec.ewridge("ridge", half_life=500.0, **common)
 kalman = rp.spec.kalman("kalman", half_life=500.0, coef_half_life=100.0, **common)
-closer = rp.spec.seqtest("closer", targets=["y"], a="kalman", b="ridge", group="stock")  # does kalman predict closer?
+closer = rp.spec.seqtest("closer", targets=["y"], a="kalman", b="ridge", group="stock")  # tests whether kalman lands closer
 out = drift.rheon.fit_predict([ridge, kalman, closer]).collect()
 
-# 5. The first row on which each side's evidence reaches ln 20, the 5% level, on each stock.
+# 5. Print the first row where either side crosses ln(20) (5% anytime-valid level).
 evidence = out.select("t", "stock", pl.col("closer").struct.unnest())  # log_e_a_y, log_e_b_y, wins_a_y, wins_b_y
 for stock in ("moves", "still"):
     rows = evidence.filter(stock=stock)
@@ -273,7 +164,7 @@ for stock in ("moves", "still"):
         first = rows.filter(pl.col(f"log_e_{side}_y") >= math.log(20))["t"].min()
         print(f"{stock}: {name} closer at the 5% level " + (f"from t = {first:.0f}" if first is not None else "on no row"))
 
-# The same test with each model's default min_weight: on "still", the ridge's evidence early on.
+# Compare against default min_weight on "still" to see early warm-up noise triggering premature evidence.
 ungated = {k: v for k, v in common.items() if k != "min_weight"}
 early = (
     drift.rheon.fit_predict([rp.spec.ewridge("ridge", half_life=500.0, **ungated),
@@ -293,28 +184,14 @@ still: ridge closer at the 5% level from t = 14248
 still, default min_weight: ridge closer at the 5% level from t = 25; its log_e_b_y at t = 100: 0.28
 ```
 
-Each test finds the model the stock was made for, and neither finds the
-other. At each model's default `min_weight`, the test on `still` passes the 5%
-level for the ridge at `t = 25`, in the first rows the two models
-predict. By `t = 100` its evidence has fallen back to
-0.28, far below `ln 20`.
+With `min_weight=50.0`, `seqtest` selects `kalman` on `moves` and `ridge` on `still` with zero wrong crossings. Without a shared warm-up gate, `ridge` spikes past `ln 20` on `still` at `t = 25` during `kalman`'s early warm-up, then drops back to `0.28` by `t = 100`.
 
-For two specs' output already in a frame, `rp.eval.seqtest(out, a=, b=)`
-computes the same evidence in Polars expressions.
+If both specs' outputs already sit in a frame, `rp.eval.seqtest(out, a=, b=)` computes the exact same betting evidence directly in Polars.
 
-**To read the size of the difference at every row, and not only its sign,
-call `rp.eval.mean_seqtest(out, a=, b=, bound=)`.** It keeps bounds on the
-mean difference of the two losses, `b`'s less `a`'s, that hold at the 5%
-level however often you read them, under the same condition as a
-`seqtest`. `bound` is a number no difference can pass. Give
-`loss="absolute"` to bound it by the largest error you expect, since a
-squared loss's bound is that error squared. Each row writes `mean_<t>`,
-`lower_<t>`, `upper_<t>`, and `reject_<t>`, true while the bounds exclude
-zero. This code reads `pair`, the ridge and the Kalman filter fitted
-on `df` above:
+**To get anytime-valid confidence bounds on loss magnitude rather than sign alone, call `rp.eval.mean_seqtest(out, a=, b=, bound=)`.** It tracks the mean loss gain (`b` minus `a`) with 5% confidence sequences (`mean_<t>`, `lower_<t>`, `upper_<t>`, and `reject_<t>`) valid at every row under the same independence condition as `seqtest`. Pass `bound` as an upper limit on any single loss difference; using `loss="absolute"` lets you bound by maximum error rather than maximum squared error. Running on `pair` from `df` above:
 
 ```python
-# The mean gain in absolute error of kalman over ridge, with bounds valid at every row.
+# Compute anytime-valid 5% confidence bounds on mean absolute-error gain of kalman over ridge.
 seq = rp.eval.mean_seqtest(pair, a="kalman", b="ridge", loss="absolute", bound=10.0)
 last = seq["mean_seqtest"].struct.unnest().row(-1, named=True)
 print(f"mean gain {last['mean_ret']:.2f}, between {last['lower_ret']:.2f} and {last['upper_ret']:.2f} at the last row")
@@ -324,22 +201,17 @@ print(f"mean gain {last['mean_ret']:.2f}, between {last['lower_ret']:.2f} and {l
 mean gain 0.16, between -0.13 and 0.44 at the last row
 ```
 
-Bounds that hold at every row are wider than a test read once, and the
-absolute loss weighs the flip's large misses less than the squared one. So
-after 400 rows the bounds do not yet exclude a gain of 0.
-
-[`seqtest`](../MODELS.md#seqtest--a-sequential-test-of-a-sign-by-betting)
-states how its evidence grows, and why `ln 20` is the 5% level at any row.
+Anytime-valid bounds are necessarily wider than single-look tests, and absolute error weights large post-flip errors less heavily than squared error, so 400 rows do not yet exclude `0`. See [`seqtest`](../MODELS.md#seqtest--a-sequential-test-of-a-sign-by-betting) for why `ln 20` guarantees the 5% anytime-valid level.
 
 ## Check that it worked
 
-A test of two models is only as good as the rows it reads:
+Verify that test assumptions match the structure of your stream:
 
 | what you see | what it means | what to do |
 |---|---|---|
-| Diebold and Mariano's test never finds a larger, nested model better | the test leans toward the smaller model | use `rp.eval.clark_west` for nested models |
-| a significant `dm`, or a small Clark and West `p_value`, which goes away at a larger `lags` | the differentials correlate from row to row, through a target that looks ahead or errors that persist, and too few lags understate the standard error | set `lags` to about `2 h` for a target `h` rows ahead, and above 0 wherever the differentials correlate |
-| a test that finds a difference on every one of many streams, or on none | the difference is large against the noise, or the streams are too short to see it | read the size of the difference too, as the two models' `mse` from `rp.eval.compare_specs` |
-| a `seqtest` that passes the 5% level in the first rows and falls back | one model is still in its warm-up, and its first predictions are far off; or the signs run | set `min_weight` on both specs, so the test reads only rows both models are ready on |
-| both `log_e_a_<t>` and `log_e_b_<t>` past `ln 20` on one stream | the signs run: the two models' errors persist from row to row, which breaks the test's null | test one row in each block of rows longer than the errors' memory, with `rp.eval.seqtest` over the output filtered to those rows |
-| `log_e_a_<t>` stays null or flat | one side's residual is null on the rows, as in a warm-up | check that both specs predict the rows |
+| Diebold-Mariano never favors a larger nested model | estimation-noise bias favors the smaller spec | use `rp.eval.clark_west` for nested models |
+| significant `dm` or Clark-West `p_value` disappears at higher `lags` | serial correlation in loss differentials caused `lags=0` to understate variance | set `lags` near `2 h` for `h`-step forward targets, and positive whenever differentials persist |
+| significant result on nearly every stream (or none) | effect size is huge relative to noise, or streams are too short | inspect economic magnitude via `mse` in `rp.eval.compare_specs` |
+| `seqtest` crosses `ln 20` early then collapses | warm-up discrepancies between models or correlated error signs | set a common `min_weight` on both specs so `seqtest` scores only ready rows |
+| both `log_e_a_<t>` and `log_e_b_<t>` cross `ln 20` on the same stream | persistent error runs violate the fair-coin null | thin rows to spacing longer than error memory and run `rp.eval.seqtest` on the thinned output |
+| `log_e_a_<t>` stays null or flat | at least one spec outputs null residuals on those rows | confirm both specs clear warm-up and predict on overlapping rows |

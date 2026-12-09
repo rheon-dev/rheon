@@ -1,64 +1,49 @@
 <!-- kind: how-to -->
 # Feed a bank from a database
 
-This how-to is for anyone whose rows live in a database, read through
-DuckDB or an ADBC driver, who wants to fit a model bank on an SQL
-statement's result without first writing it to a file.
+Stream SQL query results from DuckDB or an ADBC driver directly into a [model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads) via `pl.scan_arrow_c_stream`, without staging intermediate files on disk.
 
 ## Prerequisites
 
-These steps need the library, a database client and a table to read:
+Prepare rheon, a recent Polars release, and your database driver:
 
-- rheon installed with Polars, and
-  [Example data](../EXAMPLE-DATA.md) built. The example reads
-  the file `ticks.parquet`.
-- py-polars 1.43.0 or later, whose `pl.scan_arrow_c_stream` reads the
-  statement's result.
-- DuckDB or an ADBC driver, which you install yourself: the package
-  depends on neither.
+- rheon installed with Polars, and [Example data](../EXAMPLE-DATA.md) built. The example queries `ticks.parquet`.
+- py-polars 1.43.0 or newer, which provides `pl.scan_arrow_c_stream`.
+- DuckDB or an ADBC driver installed separately (rheon depends on neither).
 
 ## Read an SQL statement's result into a bank
 
-A [model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads) reads its
-rows in [clock](../GLOSSARY.md#time) order, so the database sorts them,
-and Polars reads its result as a query. The rows cross from the database
-to Polars through the Arrow PyCapsule interface, so no pyarrow is needed.
+Because a model bank expects rows in [clock](../GLOSSARY.md#time) order, let the database sort the result and hand the Arrow stream straight to Polars. Data moves across the Arrow PyCapsule interface, so pyarrow is not required.
 
-1. **Sort the rows by the clock with `ORDER BY` in the SQL statement.**
-2. **Run the statement on a cursor of its own,** from `con.cursor()`.
-3. **Read its result with Polars' `pl.scan_arrow_c_stream`,** which reads
-   it as a [query](../GLOSSARY.md#the-model-bank-and-what-it-reads) of
-   Polars'.
-4. **Chain `.rheon.fit_predict(specs)` on that query.**
-5. **Run the query with `collect()`,** which gives one frame with a
-   column for each spec.
+1. **Order rows by the clock column** with `ORDER BY` in your SQL statement.
+2. **Execute the query on a dedicated cursor** created via `con.cursor()`.
+3. **Wrap the result in `pl.scan_arrow_c_stream`** to create a lazy Polars [query](../GLOSSARY.md#the-model-bank-and-what-it-reads).
+4. **Chain `.rheon.fit_predict(specs)`** onto that query.
+5. **Run the query** with `collect()` (or `sink_parquet()` to stream straight to disk).
 
-This code uses the file `ticks.parquet` from [Example
-data](../EXAMPLE-DATA.md):
+This example queries `ticks.parquet` from [Example data](../EXAMPLE-DATA.md) through DuckDB:
 
 ```python
 import duckdb
 
 spec = rp.spec.ewridge("ridge", targets=["y"], features=["x0", "x1"], clock="t", gap_cap=300.0,
                        half_life=100.0)
-con = duckdb.connect()                                    # an in-memory database
-sql = "SELECT * FROM 'ticks.parquet' ORDER BY t"          # clock order, sorted by the database
+con = duckdb.connect()                                    # in-memory DuckDB connection
+sql = "SELECT * FROM 'ticks.parquet' ORDER BY t"          # sort rows in clock order inside SQL
 fitted = (
-    pl.scan_arrow_c_stream(con.cursor().sql(sql))         # a DuckDB relation, on a cursor of its own
+    pl.scan_arrow_c_stream(con.cursor().sql(sql))         # stream from a dedicated cursor
     .rheon.fit_predict([spec])
     .collect()
 )
-# With ADBC, on a cursor of its own: cur.execute(sql), then pl.scan_arrow_c_stream(cur.fetch_arrow())
+# With ADBC on a dedicated cursor: cur.execute(sql), then pl.scan_arrow_c_stream(cur.fetch_arrow())
 ```
 
 ## Check the result
 
-**Compare the predictions with those of the same spec over the file
-read directly.** This code uses `spec` and `fitted` from [Read an SQL statement's
-result into a bank](#read-an-sql-statements-result-into-a-bank):
+**Compare database-streamed predictions against fitting directly from the Parquet file.** This check uses `spec` and `fitted` from [Read an SQL statement's result into a bank](#read-an-sql-statements-result-into-a-bank):
 
 ```python
-direct = pl.scan_parquet("ticks.parquet").rheon.fit_predict([spec]).collect()   # the file, already in clock order
+direct = pl.scan_parquet("ticks.parquet").rheon.fit_predict([spec]).collect()   # direct Parquet reference
 print("the same predictions as the file's:",
       fitted["ridge"].struct.field("pred_y").equals(direct["ridge"].struct.field("pred_y")))
 ```
@@ -67,30 +52,17 @@ print("the same predictions as the file's:",
 the same predictions as the file's: True
 ```
 
-**To check against real databases, run the two examples.**
-[examples/duckdb_cursors.py](../../examples/duckdb_cursors.py) and
-[examples/adbc_cursors.py](../../examples/adbc_cursors.py) run these steps
-against real databases. Each shows the rule of [Give every SQL statement its own
-cursor](#give-every-sql-statement-its-own-cursor) and the trap of breaking it, and
-exits non-zero if either stops holding.
+**Verify cursor isolation against live databases with the bundled scripts.** [examples/duckdb_cursors.py](../../examples/duckdb_cursors.py) and [examples/adbc_cursors.py](../../examples/adbc_cursors.py) exercise the cursor rules from [Give every SQL statement its own cursor](#give-every-sql-statement-its-own-cursor), demonstrate the failure mode when cursors are reused, and exit non-zero if either behavior changes.
 
 ## Give every SQL statement its own cursor
 
-**Give every SQL statement its own cursor, from `con.cursor()`, because a
-cursor holds one open result.** A second statement run on the same cursor
-or connection springs a trap:
+**Create a fresh cursor (`con.cursor()`) for every open SQL stream, because each cursor holds only one active result.** Reusing a connection or cursor while a stream is still unread corrupts or empties the results:
 
-| database | what springs the trap | what comes back | what says so |
+| database | mistake | result | warning or error |
 |---|---|---|---|
-| DuckDB | a second statement run on the same connection | the first query yields no rows | `ConsumedSourceWarning` |
-| ADBC | the cursor executed again before its first statement's result is read | the newer statement's result one block of rows short, in clock order, and the older one with that block added out of order: on SQLite, 198,976 and 201,024 of 200,000 rows | nothing, for the newer statement; for the older one, a spec with a `clock` refuses the step back |
+| DuckDB | running a second statement on the same connection | first query returns zero rows | `ConsumedSourceWarning` |
+| ADBC | executing another statement on a cursor before its first stream finishes | newer stream drops one block of rows while remaining clock-ordered, and older stream receives that block out of order (observed on SQLite: 198,976 and 201,024 of 200,000 rows) | none on the newer stream; a spec with `clock` refuses the backward step on the older stream |
 
 ## Wait before closing an ADBC cursor
 
-**Do not close an ADBC cursor just after a read of its stream stopped
-early.** A read stops early on an error, such as a spec refusing a clock
-that steps back, or when the consumer stops. Wait about 3 s before closing
-the cursor, or leave it open until the process exits. Closing it at once
-crashed the process with a segmentation fault, measured on SQLite,
-`adbc_driver_manager` 1.12.0 and polars 1.44.2 at 200,000 rows. Either
-remedy avoided it.
+**Do not close an ADBC cursor immediately after an early stream stop.** An early stop happens when a spec rejects a backward clock step or the consumer breaks out of the read. Wait roughly 3 s before closing the cursor, or leave it open until the process exits. Closing the cursor immediately caused a segmentation fault in testing on SQLite with `adbc_driver_manager` 1.12.0 and polars 1.44.2 over 200,000 rows; waiting or deferring close prevented the crash.

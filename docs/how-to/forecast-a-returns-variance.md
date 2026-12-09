@@ -1,80 +1,53 @@
 <!-- kind: how-to -->
 # Forecast a return's variance
 
-This how-to is for anyone who sizes a position, sets a risk limit or
-standardizes a residual by how large the next return is likely to be. It
-fits `garch` to a column of returns, reads each row's variance forecast
-from the rows before it, and forecasts the variance of a return several
-rows long. It also adds an input known before the return, such as a
-scheduled announcement, to the variance equation.
+Estimate how large the next return is likely to be for position sizing, risk limits, or residual standardization. Use `garch` to learn conditional volatility parameters one row at a time and emit one-step and multi-step variance predictions (`forecast_rows`) before learning each row. You can switch between symmetric, asymmetric, and long-memory volatility processes (`vol`) and include pre-known exogenous drivers (`features`).
 
 ## Prerequisites
 
-These steps need the library and a column of returns:
+Before you start, make sure you have:
 
-- rheon installed with Polars, and numpy for the recipe, which builds its
-  own data and saves it to a parquet file.
-- A column of returns, or of any residual whose mean is near 0 and whose
-  size comes in calm and wild spells, one row a period in
-  [clock](../GLOSSARY.md#time) order. For one series per stock, give the
-  spec a `group` column, as [Fit one model per
-  group](fit-one-model-per-group.md) shows.
-- The parameters of
-  [`rp.spec.garch`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.garch),
-  which its docstring defines. Its entry in
-  [MODELS.md](../MODELS.md#garch--how-large-will-the-next-return-be) gives
-  each process's equation and how the first rows are fitted.
+- rheon installed with Polars, plus NumPy for the recipes (each recipe writes its own Parquet input).
+- A column of returns or zero-mean residuals exhibiting volatility clustering, one row per period in [clock](../GLOSSARY.md#time) order. For one volatility model per asset, pass a `group` column ([Fit one model per group](fit-one-model-per-group.md)).
+- Familiarity with [`rp.spec.garch`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.garch) parameters and the process equations in [MODELS.md](../MODELS.md#garch--how-large-will-the-next-return-be).
 
 ## Forecast the next row's variance and a longer return's
 
-`garch` learns the process's parameters one row at a time and reports each
-row's variance before it learns the row. It takes no `half_life`: every
-row it has learned counts toward the parameters.
+`garch` estimates parameters online by recursive quasi-maximum likelihood and emits each row's conditional variance before learning that row. Because every learned observation weighs equally in the likelihood, `garch` does not accept `half_life`.
 
-1. **Name the returns in `targets`.** Each target is its own series with
-   its own parameters.
-2. **Choose the process with `vol`.** Keep the default `"garch"`, or give
-   `"gjr"` where a fall lifts the next variance more than a rise of the
-   same size, as it does in most stock returns.
-3. **Give `dist="t"` where the returns have heavy tails** even after
-   dividing by their variance. The degrees of freedom are learned.
-4. **List the horizons in `forecast_rows`.** `forecast_rows=[5, 20]` adds
-   `var_h5_<t>`, the variance of the return 4 rows past this one, and
-   `var_sum_h20_<t>`, the variance of the return over the 20 rows from this
-   one. A horizon counts rows, not a span of the clock.
-5. **Run the query, and read `var_<t>`.** The first rows are null while the
-   model gathers a start: `below_warm_rows` for its first 64 rows, then
-   `not_identified` until the rows tell a moving variance from a constant
-   one.
+1. **List return columns in `targets`.** Each target fits an independent volatility process with its own parameters.
+2. **Choose the volatility dynamics with `vol`.** Keep `"garch"` for symmetric volatility clustering, switch to `"gjr"` or `"egarch"` for asymmetric leverage effects, or use `"figarch"` for slow long-memory decay.
+3. **Pass `dist="t"` (or `"skewt"` on `"garch"`) for heavy-tailed innovations** when standardized returns still show fat tails. Degrees of freedom are learned online.
+4. **Add multi-step horizons with `forecast_rows`.** Passing `forecast_rows=[5, 20]` emits `var_h5_<t>` (the single-period variance four rows ahead) and `var_sum_h20_<t>` (the cumulative 20-row return variance). Horizons always count learned rows rather than clock durations.
+5. **Run the query and read `var_<t>`.** Opening rows stay null while startup buffers gather evidence: first `below_warm_rows` (`64` rows by default), then `not_identified` until a likelihood-ratio test separates time-varying variance from constant variance.
 
-This code draws 20,000 returns from a GARCH(1,1) whose variance it keeps,
-and forecasts each row's variance and the variance over the next 20 rows:
+This recipe simulates `20,000` returns from a GARCH(1,1) process (`omega=0.05`, `alpha=0.08`, `beta=0.9`, long-run variance `2.5`) and estimates both one-step variance and cumulative 20-row variance:
 
 ```python
 import numpy as np
 import polars as pl
 from rheon import polars as rp
 
-# 20,000 returns from a GARCH(1,1) at omega 0.05, alpha 0.08, beta 0.9: persistence 0.98.
+# Simulate 20,000 GARCH(1,1) returns (omega=0.05, alpha=0.08, persistence=0.98).
 rng = np.random.default_rng(7)
 n = 20_000
 r, var = np.zeros(n), np.zeros(n)
-s = 2.5                                             # the long-run variance, 0.05 / (1 - 0.98)
-# Each row's return, drawn at the variance the rows before it give.
+s = 2.5                                             # unconditional variance: 0.05 / (1 - 0.98)
+# Draw each return from the conditional variance determined by strictly prior rows.
 for i in range(n):
-    var[i] = s                                      # row i's true variance, given the rows before it
+    var[i] = s                                      # true pre-row conditional variance
     r[i] = np.sqrt(s) * rng.standard_normal()
     s = 0.05 + 0.08 * r[i] ** 2 + 0.9 * s
 pl.DataFrame({"ret": r, "true_var": var}).write_parquet("returns.parquet")
 
-# 1 to 4. GARCH(1,1) on the returns, with forecasts 5 and 20 rows long.
+# Fit GARCH(1,1) and emit 5-row and 20-row variance horizons on every row.
 spec = rp.spec.garch("vol", targets=["ret"], forecast_rows=[5, 20])
 out = (
     pl.scan_parquet("returns.parquet").rheon.fit_predict([spec]).collect()
     .select("true_var", pl.col("vol").struct.unnest()).with_row_index("row")
 )
 
-# 5. Why the first rows are null, and the forecasts on three rows.
+# Check startup withholding counts and compare outputs against true variance on rows 10,000 to 10,002.
 print(out.group_by("withheld_reason").len().sort("len"))
 print(out.filter(pl.col("row").is_between(10_000, 10_002)).select("row", "true_var", "var_ret", "var_h5_ret", "var_sum_h20_ret"))
 ```
@@ -102,21 +75,18 @@ shape: (3, 5)
 └───────┴───────────┴───────────┴────────────┴─────────────────┘
 ```
 
-After its 2,048 rows of start, the model forecast every row. On row 10,000
-the variance stood at five times its long-run level of 2.5, so the
-forecast 4 rows on is lower, on its way back down. The 20-row sum is the
-variance of the 20-row return, the number a 20-day risk limit reads.
+After `2,048` startup rows, `garch` reports conditional variance on every remaining row. At row `10,000`, variance stands above `5×` its `2.5` long-run level, so `var_h5_ret` mean-reverts downward while `var_sum_h20_ret` sums the expected 20-row variance for a 20-period risk limit.
 
-This code holds each forecast against the variance the process gives, and
-reads the parameters learned:
+This snippet measures relative error against exact analytical ground truth from row `5,000` onward and inspects the learned parameters:
 
 ```python
-# The true variance of the 20-row return: the long-run level plus the excess, decaying by 0.98 a row.
+# Compare one-step and 20-step cumulative variances against exact analytical ground truth.
 truth20 = np.array([np.sum(2.5 + 0.98 ** np.arange(20) * (v - 2.5)) for v in var])
 late = out.with_columns(pl.Series("true_sum20", truth20)).filter(pl.col("row") >= 5_000)
 for field, truth in (("var_ret", "true_var"), ("var_sum_h20_ret", "true_sum20")):
     print(f"{field}: mean |forecast - truth| / truth {((late[field] - late[truth]).abs() / late[truth]).mean():.3f}")
 
+# Inspect the final estimated GARCH parameters via bank.coef().
 bank = rp.ModelBank([spec])
 bank.fit(pl.scan_parquet("returns.parquet"))
 for term, coef in bank.coef().select("term", "coef").iter_rows():
@@ -131,46 +101,85 @@ alpha: 0.073
 beta: 0.908
 ```
 
-Both forecasts are within about 3% of the truth, and the parameters are
-near the planted 0.05, 0.08 and 0.9.
+Both horizons stay within about `3%` of ground truth, and the fitted parameters closely recover `0.05`, `0.08`, and `0.9`.
+
+## Compare GARCH, GJR, EGARCH, and FIGARCH
+
+Equity and credit returns rarely react symmetrically to shocks: negative returns typically amplify next-period volatility much more than positive returns of equal magnitude (the leverage effect). Pick `vol` according to your asymmetry, exogenous-input, and memory requirements:
+
+| `vol` | dynamics and asymmetry | `features` (GARCH-X) | allowed `dist` | state per target |
+|---|---|---|---|---|
+| `"garch"` | symmetric GARCH(1,1): equal reaction to positive and negative shocks | non-negative inputs (`x >= 0`, `π >= 0`) | `"normal"`, `"t"`, `"skewt"` | `168` bytes |
+| `"gjr"` | adds `γ 1[e_{t−1} < 0] e²_{t−1}`; positive `γ` lifts variance more after falls | non-negative inputs (`x >= 0`, `π >= 0`) | `"normal"`, `"t"` | `216` bytes |
+| `"egarch"` | models `ln s_t` with `α(\|z\| − √(2/π)) + γ z`; negative `γ` captures leverage and positivity holds automatically | inputs of any sign (`π` unconstrained) | `"normal"` | `728` bytes |
+| `"figarch"` | fractionally integrated long memory over `truncation` lags (default `1,000`) | none | `"normal"` | `216 + 8M` bytes |
+
+1. **Start with `vol="gjr"` when negative returns spike volatility and you want `dist="t"`** or direct variance-scale interpretation (`coef` reports `omega`, `alpha`, `gamma`, `beta`).
+2. **Choose `vol="egarch"` when you want log-variance dynamics or signed exogenous `features`** (such as signed sentiment or macro surprises that can either lift or lower variance).
+3. **Choose `vol="figarch"` when squared-return autocorrelation decays slowly like a power law** rather than exponentially. Pass `truncation` to trade lag horizon against memory.
+
+This recipe simulates asymmetric returns with a strong leverage effect (`γ = 0.14` on negative shocks) and compares symmetric `"garch"`, `"gjr"`, and `"egarch"` in a single bank:
+
+```python
+# Simulate 15,000 returns with leverage asymmetry (negative shocks add 0.14*r^2 to next variance).
+asym_rng = np.random.default_rng(19)
+asym_n = 15_000
+asym_r, asym_var = np.zeros(asym_n), np.zeros(asym_n)
+asym_s = 1.0
+# Step conditional variance forward with an extra 0.14 term on negative returns.
+for i in range(asym_n):
+    asym_var[i] = asym_s
+    asym_r[i] = np.sqrt(asym_s) * asym_rng.standard_normal()
+    shock = asym_r[i] ** 2
+    asym_s = 0.05 + (0.04 + (0.14 if asym_r[i] < 0 else 0.0)) * shock + 0.85 * asym_s
+pl.DataFrame({"ret": asym_r, "true_var": asym_var}).write_parquet("asym.parquet")
+
+# Fit symmetric GARCH, GJR-GARCH, and EGARCH together in one streaming pass.
+asym_specs = [
+    rp.spec.garch("sym", targets=["ret"], vol="garch"),
+    rp.spec.garch("gjr", targets=["ret"], vol="gjr"),
+    rp.spec.garch("egarch", targets=["ret"], vol="egarch"),
+]
+asym_bank = rp.ModelBank(asym_specs)
+asym_out = pl.concat(asym_bank.fit_predict_batches(pl.scan_parquet("asym.parquet"))).with_row_index("row")
+asym_late = asym_out.filter(pl.col("row") >= 5_000)
+
+# Compare relative variance error and inspect each asymmetric model's gamma term.
+for name in ("sym", "gjr", "egarch"):
+    rel = ((asym_late[name].struct.field("var_ret") - asym_late["true_var"]).abs() / asym_late["true_var"]).mean()
+    print(f"{name}: mean |forecast - truth| / truth {rel:.3f}")
+print(asym_bank.coef().filter(pl.col("term") == "gamma").select("spec", "term", pl.col("coef").round(3)))
+```
+
+Both `"gjr"` (positive `gamma`) and `"egarch"` (negative `gamma`) separate downward shocks from upward shocks, reducing relative variance error compared to symmetric `"garch"`.
 
 ## Add an input known before the return
 
-An input in the variance equation, GARCH-X, lets a known event lift the
-variance on its own row, where the plain process would learn of it only
-from the return after. The equation becomes `s_t = ω + π·x_t + α e²_{t−1}
-+ β s_{t−1}`, with `π` learned beside the rest.
+Adding exogenous `features` (GARCH-X) lets a known event lift variance on its own row instead of reacting only after the return arrives. Under `"garch"` and `"gjr"`, the variance equation becomes `s_t = ω + π·x_t + α e²_{t−1} + β s_{t−1}`, learning `π` online alongside the volatility parameters.
 
-1. **Give the input in `features`.** The row's own value is read, so the
-   value must be known before the row's return: an announcement calendar,
-   or a measure of the day before shifted down one row with
-   `pl.col("x").shift(1)`.
-2. **Keep the input at 0 or above under `"garch"` and `"gjr"`.** Its `π` is
-   held at 0 or above too, so the variance stays positive. A row with an
-   input below 0 is withheld as `feature_negative` and learned as a row of
-   weight 0. Under `"egarch"` an input of any sign is read.
+1. **Pass pre-known columns in `features`.** Because `garch` reads each row's current feature values, every input must be known before that row's return—such as an earnings calendar or a prior-day volatility column shifted with `pl.col("x").shift(1)`.
+2. **Keep features non-negative under `"garch"` and `"gjr"`.** Both inputs and `π` stay at `0` or above so variance stays positive. Any row with a negative input is withheld as `feature_negative` and learns nothing. Switch to `"egarch"` if an input takes negative values.
 
-This code plants an announcement on one day in twenty that adds 2.0 to that
-day's variance, and fits the returns with and without it:
+This recipe plants a scheduled announcement on `5%` of days that adds `2.0` to that day's variance, comparing plain GARCH against GARCH-X:
 
 ```python
-# Returns whose variance rises by 2.0 on announcement days, known in advance.
+# Simulate returns whose conditional variance jumps by +2.0 on pre-known announcement days (5% rate).
 rng = np.random.default_rng(8)
 news = (rng.random(n) < 0.05).astype(float)
 r, var = np.zeros(n), np.zeros(n)
 s_prev, r_prev = 2.5, 0.0
-# Each row's variance, raised on an announcement day, and its return.
+# Generate each day's true variance (including announcement effect) and draw its return.
 for i in range(n):
     var[i] = 0.05 + 2.0 * news[i] + 0.08 * r_prev ** 2 + 0.9 * s_prev
     r[i] = np.sqrt(var[i]) * rng.standard_normal()
     s_prev, r_prev = var[i], r[i]
 pl.DataFrame({"ret": r, "news": news, "true_var": var}).write_parquet("news.parquet")
 
-# 1 and 2. The plain process, and the process with the announcement as an input.
+# Fit plain GARCH alongside GARCH-X with the announcement indicator as a feature.
 specs = [rp.spec.garch("plain", targets=["ret"]), rp.spec.garch("with_news", targets=["ret"], features=["news"])]
 out = pl.scan_parquet("news.parquet").rheon.fit_predict(specs).collect().with_row_index("row").filter(pl.col("row") >= 5_000)
 
-# Each fit's error against the true variance, on announcement days and on the rest.
+# Compare relative variance error on announcement days vs. quiet days and inspect pi_news.
 for name in ("plain", "with_news"):
     err = (out[name].struct.field("var_ret") - out["true_var"]).abs() / out["true_var"]
     print(f"{name}: announcement days {err.filter(out['news'] == 1).mean():.3f}, other days {err.filter(out['news'] == 0).mean():.3f}")
@@ -192,17 +201,14 @@ shape: (1, 3)
 └───────────┴─────────┴──────────┘
 ```
 
-The plain process misses each announcement by a quarter of its variance,
-and its parameters, bent to fit those days, miss the others by an eighth.
-With the input, `π` lands near the planted 2.0 and both errors fall to 2%.
+Plain GARCH misses announcement days by `25.6%` and distorts its parameters on quiet days (`12.5%` error). Adding `news` recovers `pi_news ≈ 2.07` and drops relative error on both sets of days to `2%`.
 
 ## Check the result
 
-**Read `zscore_<t>`, the return over the square root of its forecast.**
-Where the forecasts are right, its square averages 1, and about 5% of rows
-lie past ±1.96 under normal innovations:
+**Inspect standardized returns `zscore_<t>` (`ret / sqrt(var_<t>)`).** Under well-calibrated normal innovations, `zscore_<t> ** 2` averages `1.0`, and roughly `5%` of observations exceed `±1.96`:
 
 ```python
+# Verify standardized residuals from the first GARCH(1,1) recipe have unit variance and ~5% 1.96-tail rate.
 z = late["zscore_ret"]
 print(f"mean of zscore squared {(z ** 2).mean():.3f}; share past 1.96 {(z.abs() > 1.96).mean():.4f}")
 ```
@@ -213,15 +219,10 @@ mean of zscore squared 0.996; share past 1.96 0.0494
 
 | what you see | what it means | what to do |
 |---|---|---|
-| `var_<t>` null on the first thousands of rows, `not_identified` | the start's rows do not yet tell a moving variance from a constant one | wait; on returns with no clustering it waits for good, and a constant variance, such as `ewm_moments`' or `realized`'s, fits them |
-| `withheld_reason` `not_converged` | the start's fit has not reached its optimum | wait for more rows; the start fits again once as many new rows have come as it held |
-| the mean of `zscore_<t>` squared well above 1 | the variance is forecast too small, often on an event the process cannot see | add the event as an input in `features` |
-| more rows past ±1.96 than 5%, with the mean square near 1 | the innovations have heavier tails than a normal | give `dist="t"` |
-| an error that `half_life` is refused | `garch` weighs every row it has learned | leave `half_life` out |
+| `var_<t>` stays null for thousands of rows with `not_identified` | startup data has not yet separated time-varying volatility from constant variance | wait for more rows; if volatility is truly constant, use `ewm_moments` or `realized` instead |
+| `withheld_reason` reports `not_converged` | the startup optimizer has not reached its optimum | wait; startup retries automatically once the buffered row count doubles |
+| mean squared `zscore_<t>` sits well above `1` | variance estimates are systematically low, often during scheduled events | add the pre-known driver column in `features` |
+| more than `5%` of `zscore_<t>` exceed `±1.96` while mean square stays near `1` | standardized innovations remain heavier-tailed than Gaussian | pass `dist="t"` (or `"skewt"` on `"garch"`) |
+| `ValueError` rejecting `half_life` | `garch` weighs every learned row equally in the likelihood | omit `half_life` |
 
-Every parameter, among them `warm_rows`, `variance_targeting` and
-`max_state_bytes`, is in `garch`'s
-[docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.garch),
-and each field in [OUTPUTS.md](../OUTPUTS.md#garch). [Measure realized
-variance and jumps](measure-realized-variance-and-jumps.md) measures the
-variance a day held from its intraday returns.
+See `garch`'s [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.garch) for additional settings (`warm_rows`, `warm_span`, `variance_targeting`, `max_forecast_work`, and `max_state_bytes`) and [OUTPUTS.md](../OUTPUTS.md#garch) for every output field. To model dynamic correlations across multiple assets, see [Forecast the correlation between returns](forecast-the-correlation-between-returns.md). To measure intraday realized variance and jumps, see [Measure realized variance and jumps](measure-realized-variance-and-jumps.md).

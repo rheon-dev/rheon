@@ -1,85 +1,58 @@
 <!-- kind: how-to -->
 # Model events that trigger more events
 
-This how-to is for anyone whose events come in bursts, where each event
-makes the next likelier for a while: trades, messages, failures, posts. It
-fits `hawkes`, a self-exciting point process, to a stream of events. It
-reads how many events each event causes and how fast its effect fades,
-and each row's intensity, the rate of events expected just before the row.
+Measure self-excitation and cross-excitation in bursty event streams—such as trades, alert cascades, system failures, or social activity—where each event lifts the arrival rate of subsequent events. Use `hawkes` to fit a multivariate Hawkes process in closed form by exponentially weighted least squares, read branching ratios (`alpha`) and base rates (`mu`), and evaluate instantaneous event intensity at every timestamp.
 
 ## Prerequisites
 
-These steps need the library and a stream of events:
+Before you start, make sure you have:
 
-- rheon installed with Polars, and numpy for the recipe, which builds its
-  own data and saves it to a parquet file.
-- One row an event, or one row a tick of the clock, in
-  [clock](../GLOSSARY.md#time) order, with a numeric clock column. Each kind of event
-  is a column whose value on a row is that row's count of it: 1 for one
-  event, 0 or null for none.
-- The parameters of
-  [`rp.spec.hawkes`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.hawkes),
-  which its docstring defines. Its entry in
-  [MODELS.md](../MODELS.md#hawkes--how-much-does-each-event-excite-the-next)
-  gives the intensity's equation and how the fit is solved exactly.
+- rheon installed with Polars, plus NumPy for the recipe (which simulates events and saves Parquet files).
+- Event rows ordered by a numeric [clock](../GLOSSARY.md#time) column, with one numeric column per event type holding that row's event count (`1` for a single event, `0` or null for none).
+- Familiarity with [`rp.spec.hawkes`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.hawkes) parameters and the exact least-squares formulation in [MODELS.md](../MODELS.md#hawkes--how-much-does-each-event-excite-the-next).
 
 ## Fit the process to the events
 
-Each kind of event is a node. A node's intensity is its base rate `mu`
-plus a kernel `α β exp(−β t)` for each earlier event of each node, `t` the
-time since that event. The kernel integrates to `α`, the events one event
-causes, and `1/β` is how long its effect lasts. The fit is exact least
-squares, so it needs no start and no learning rate.
+Each event type acts as a node. Its intensity equals its base rate `mu` plus a sum of exponential kernels `α β exp(−β t)` over prior events from every node (`t` being time elapsed since each event). Here `α` is the expected number of triggered events per triggering event, and `1/β` is the kernel's characteristic timescale. Because the exponential-kernel estimator solves an exact least-squares problem, it requires neither startup buffering nor a learning rate.
 
-1. **Name each kind of event in `targets`.** Each column's value is the
-   row's count of that event.
-2. **Give the clock in `clock`, and `gap_cap`.** `gap_cap` is required
-   with a clock. It caps how far one step of the clock runs the process.
-   Give a cap past every real gap, such as `1e9`, unless the clock ran
-   with the process stopped, as over a market's close.
-3. **Give the decays in `kernel_decays`,** each a rate per unit of the
-   clock. Two or three a decade apart, such as `[0.2, 2.0, 20.0]`, cover a
-   short and a long memory. On a temporal clock give `kernel_half_lives`
-   instead, as durations such as `"500ms"`.
-4. **Give `half_life=float("inf")` to weigh every event the same,** or a
-   finite one for a fit that follows a process whose rates change.
-5. **Read the fit with `ModelBank.coef()`.** For each node, `mu` is the
-   base rate, and `alpha_<j>_beta<β>` is the events of that node one event
-   of `j` causes through the kernel at decay `β`.
+1. **List each event count column in `targets`.**
+2. **Pass the timestamp column in `clock` alongside `gap_cap`.** `gap_cap` limits how much clock time a single row step advances. Set a cap larger than any real quiet period (such as `1e9`) unless the process pauses during closed sessions.
+3. **Provide decay rates in `kernel_decays`** (in units of inverse clock). Spacing two or three rates a decade apart (such as `[0.2, 2.0, 20.0]`) spans both fast and slow excitation. On temporal clocks, pass durations in `kernel_half_lives` (such as `"500ms"`) instead.
+4. **Set `half_life=float("inf")` for equal weighting across all events**, or choose a finite half-life when base rates or branching ratios evolve over time.
+5. **Read fitted rates from `ModelBank.coef()`.** For each node, `mu` gives its base rate and `alpha_<j>_beta<β>` gives how many events of that node one event of node `j` triggers via decay `β`.
 
-This code simulates buys and sells where a buy sets off more buys and some
-sells, and a sell more sells and a few buys, and fits the process:
+This recipe simulates correlated `buy` and `sell` order arrivals by Ogata's thinning algorithm (`mu = [0.3, 0.3]`, branching matrix `[[0.4, 0.1], [0.2, 0.5]]`, decay `2.0`) and recovers every parameter online:
 
 ```python
 import numpy as np
 import polars as pl
 from rheon import polars as rp
 
-# Buys and sells: base rates 0.3 each; alpha[i][j] is the events of i one event of j causes; kernel decay 2.
+# Simulate coupled buy/sell Hawkes events (mu=[0.3, 0.3], alpha=[[0.4, 0.1], [0.2, 0.5]], decay=2.0).
 mu, alpha, beta = np.array([0.3, 0.3]), np.array([[0.4, 0.1], [0.2, 0.5]]), 2.0
 rng = np.random.default_rng(4)
 t, excite, rows = 0.0, np.zeros(2), []
-# The events, drawn one at a time by Ogata's thinning.
+# Draw event times sequentially with Ogata's thinning algorithm.
 while t < 20_000.0:                                  # Ogata's thinning
     bound = (mu + excite).sum()
     step = rng.exponential(1 / bound)
     excite *= np.exp(-beta * step)
     t += step
     rate = mu + excite
-    # An accepted event: its node, its row, and the excitation it adds.
+    # Accept drawn event with probability rate / bound and add its excitation.
     if rng.uniform() * bound <= rate.sum():
-        node = int(rng.uniform() * rate.sum() > rate[0])  # 0 a buy, 1 a sell
+        node = int(rng.uniform() * rate.sum() > rate[0])  # 0 = buy, 1 = sell
         rows.append((t, float(node == 0), float(node == 1)))
         excite += alpha[:, node] * beta
 pl.DataFrame(rows, schema=["t", "buy", "sell"], orient="row").write_parquet("events.parquet")
 
-# 1 to 4. Both nodes, one kernel at the decay 2, every event counting the same.
+# Fit a bivariate Hawkes process with kernel decay 2.0 and equal weighting across events.
 spec = rp.spec.hawkes("flow", targets=["buy", "sell"], kernel_decays=[2.0], clock="t",
                       gap_cap=1e9, half_life=float("inf"))
 bank = rp.ModelBank([spec])
 bank.fit(pl.scan_parquet("events.parquet"))
 
-# 5. The fit, beside the planted rates.
+# Print total simulated events and fitted base rates and branching ratios.
 print(f"{len(rows)} events")
 print(bank.coef().select("target", "term", "coef"))
 ```
@@ -101,30 +74,24 @@ shape: (6, 3)
 └────────┴──────────────────┴──────────┘
 ```
 
-Each base rate is within 0.01 of the planted 0.3, and each `alpha` within
-0.02 of the planted 0.4, 0.1, 0.2 and 0.5. The row `sell`,
-`alpha_buy_beta2` says one buy causes 0.21 sells.
+Every base rate lands within `0.01` of `0.3`, and every branching coefficient lands within `0.02` of its planted value (`0.4`, `0.1`, `0.2`, `0.5`). For instance, `sell` / `alpha_buy_beta2 = 0.208` means each `buy` arrival triggers an average of `0.21` subsequent `sell` arrivals.
 
 ## Read the intensity between events
 
-Each row reports `intensity_<t>`, each node's rate of events per unit of
-the clock just before the row's own events. To read it at times with no
-event, such as once a second, add rows with the event columns at 0:
+On every row, `intensity_<t>` reports each node's predicted arrival rate per clock unit immediately prior to that row's events. To inspect intensity continuously during quiet stretches (such as once per quarter-second), interleave zero-count probe rows at the desired timestamps:
 
-1. **Add a row at each time to read,** with every event column 0.
-2. **Run the query.** A row with no event is read and learns the time it
-   covers, but adds no event.
+1. **Merge probe rows with all event columns set to `0`** at the timestamps you want to evaluate.
+2. **Run `.rheon.fit_predict`.** Zero-event rows report current intensity and integrate the elapsed quiet duration into the likelihood without adding any excitation jump.
 
-This code reads the buys' intensity on a grid of 0.25 units of the clock
-after one sell:
+This recipe interleaves a `0.25`-unit probe grid with `events.parquet` and watches `intensity_buy` spike and decay over `3` clock units after a `sell` arrival:
 
 ```python
-# 1. A row every 0.25 units of the clock, with no event, among the events.
+# Interleave zero-event probe rows every 0.25 clock units into the simulated event stream.
 grid = pl.DataFrame({"t": np.arange(0.0, 20_000.0, 0.25), "buy": 0.0, "sell": 0.0})
 both = pl.concat([pl.read_parquet("events.parquet"), grid]).sort("t")
 both.write_parquet("events_and_grid.parquet")
 
-# 2. The buys' intensity over 3 units of the clock from the first event past 10,000, a sell.
+# Trace intensity_buy over 3 clock units starting from the first event after t = 10,000.
 out = pl.scan_parquet("events_and_grid.parquet").rheon.fit_predict([spec]).collect()
 start = both.filter((pl.col("t") > 10_000) & ((pl.col("buy") + pl.col("sell")) > 0))["t"][0]
 window = out.filter(pl.col("t").is_between(start, start + 3.0))
@@ -152,19 +119,14 @@ shape: (13, 4)
 └──────────────┴─────┴──────┴───────────────┘
 ```
 
-The sell's row reads the intensity just before the sell, 0.33. The sell
-lifts it to 0.52 by the next row, 0.12 later, and the lift fades at the
-decay 2: within 3 units of the clock the intensity is back near the base
-rate.
+Immediately before the `sell` arrives at `10000.877`, `buy` intensity stands at `0.33`. The `sell` lifts it to `0.52` at `t = 10001.0` (`0.12` units afterward), and within `3` clock units it decays back toward the `0.3` base rate at decay `2`.
 
 ## Check the result
 
-**Hold the rate the fit implies against the rate the stream had.** A
-stationary process's long-run rates are `(I − A)⁻¹ mu`, `A` the matrix of
-each `alpha`. Where the fit is right, they match each node's count of
-events over the span of the clock:
+**Compare implied long-run arrival rates against observed event rates and check spectral stability.** For a stationary Hawkes process with branching matrix `A`, theoretical long-run rates equal `(I − A)⁻¹ mu`, and the largest eigenvalue magnitude of `A` must stay strictly below `1`:
 
 ```python
+# Compare implied steady-state rates (I - A)^(-1) mu against empirical arrival rates and check stability.
 fit = {(r["target"], r["term"]): r["coef"] for r in bank.coef().iter_rows(named=True)}
 mu_hat = np.array([fit[("buy", "mu")], fit[("sell", "mu")]])
 a_hat = np.array([[fit[(i, f"alpha_{j}_beta2")] for j in ("buy", "sell")] for i in ("buy", "sell")])
@@ -180,21 +142,14 @@ implied rates [0.653 0.855]; observed [0.653 0.855]
 largest eigenvalue of A 0.593
 ```
 
-The implied rates match the observed ones to three digits, and stand
-near the planted process's 0.643 and 0.857.
-
-The largest eigenvalue of `A` below 1 says the process is stationary:
-each burst dies out.
+Implied rates match observed rates to three decimals (`0.653` and `0.855`, close to the theoretical `0.643` and `0.857`), and the spectral radius `0.593 < 1` confirms that bursts die out rather than exploding.
 
 | what you see | what it means | what to do |
 |---|---|---|
-| `intensity_<t>` null, `withheld_reason` `not_identified` | a node has events at the row's own clock alone, or two nodes' events fall on the same rows | wait for more events; give one row a distinct time per event |
-| `above_max_error_inflation` | the node has fewer events than parameters to fit | wait; the gate opens once its events outnumber its parameters |
-| the largest eigenvalue of `A` at or above 1 | the fit says bursts never die out, often a base rate that changed | give a finite `half_life`, or a window with `window_size` |
-| a negative `alpha` | that node's events hold the other's back | read it as inhibition: the intensity is held at 0 or above |
-| `mu` well above the quiet rate | `gap_cap` cut quiet stretches that were data | give a `gap_cap` past every real gap |
+| `intensity_<t>` stays null with `withheld_reason` `not_identified` | a node only fired on a single timestamp, or two nodes always fire simultaneously | gather more events, or give distinct timestamps to distinct arrivals |
+| `above_max_error_inflation` | the node has seen fewer events than fitted parameters | wait until event counts exceed the parameter count |
+| largest eigenvalue of `A` reaches or exceeds `1` | the fit appears supercritical, often because the underlying base rate drifted | pass a finite `half_life`, or bound history with `window_size` or `window_events` |
+| a negative `alpha` coefficient | arrivals on one node inhibit arrivals on another | interpret as inhibition; predicted intensities remain clamped at `0` or above |
+| `mu` sits far above the true quiet arrival rate | `gap_cap` clipped genuine quiet stretches, shrinking integrated quiet time | increase `gap_cap` above every legitimate quiet interval |
 
-Every parameter, among them `window_events` and `window_size`, is in
-`hawkes`'s
-[docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.hawkes),
-and each field in [OUTPUTS.md](../OUTPUTS.md#hawkes).
+To restrict estimation strictly to recent events, pass `window_events` or `window_size`. Departing events and their marks are removed cleanly from the fit once they leave the window. See `hawkes`'s [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.hawkes) for every parameter and [OUTPUTS.md](../OUTPUTS.md#hawkes) for all output fields.
