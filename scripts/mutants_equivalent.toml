@@ -4184,3 +4184,254 @@ walk's sum, so the walk would find none past it either; under \
 (`held_rows_past_bound`, read before this in the run and the pre-pass), and \
 the cap is that count times `held_row_bytes_for`, the most a row of the spec \
 takes, so the walk finds none past it (fix-caps' report, 2026-12-05)"""
+
+# Survivors of CI run 47943112821 (dispatch at 1de764ef4), worker A of the
+# 1207 round: each is a mutant no input tells from the original.
+
+[[equivalent]]
+file = "crates/rheon-core/src/cluster/gmm.rs"
+function = "pool"
+mutation = "replace > with >="
+line_has = "if !(after > 0.0) {"
+columns = [16]
+why = """`after = 0` needs every `v(j) = 0` and no weight held, so the loop \
+below takes no component (`vj > 0` fails for each): `a`, NaN here, is \
+never read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit.rs"
+function = "DistFit::read_into"
+mutation = "replace + with *"
+line_has = "let levels = if withheld == Some(DistWithheld::LevelNotConverged) {\n                let first = 2 + self.cfg.shape_slots();"
+columns = [31]
+why = """`levels` is read only under `LevelNotConverged`, which only the normal \
+inverse Gaussian reports, with two shape slots: `2 + 2 == 2 * 2`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "EwClass::shrink_pooled"
+mutation = "replace > with >="
+line_has = "let n = (q_sum > 0.0).then(|| w_sum * w_sum / q_sum);"
+columns = [24]
+why = """`q_sum == 0` only with no class of weight, where `seen` is empty and \
+the matrix is not shrunk (the caller has total weight)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/exact.rs"
+function = "Expansion::checked_canonicalize"
+mutation = "replace || with &&"
+line_has = "if n == MAX_PARTS || !h.is_finite() {"
+columns = [31]
+why = """a finite sum of at most `MAX_PARTS` doubles has at most `⌈2098 / 53⌉ = \
+40` rounded tops, so `n == MAX_PARTS` is not reached with `left` \
+non-empty and a finite `h`; with `h` not finite both forms return \
+false"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/expectile.rs"
+function = "Expectile::learn_moments"
+mutation = "replace > with >="
+line_has = "if !(w > 0.0 && total > 0.0) {"
+columns = [16]
+why = """`total` holds the row's own weight, so `w > 0` implies `total > 0`: \
+the guard's two halves agree wherever either is true, and `w = 0` \
+leaves `f = 0` and the moments as they were"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/expectile.rs"
+function = "Expectile::learn_moments"
+mutation = "replace && with ||"
+line_has = "if !(w > 0.0 && total > 0.0) {"
+columns = [22]
+why = """as the first: with `w > 0` implying `total > 0`, and `w = 0` taking a \
+step of `f = 0` that moves nothing, `&&` and `||` leave the moments \
+the same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/expectile.rs"
+function = "Expectile::learn_moments"
+mutation = "replace > with >="
+line_has = "if !(w > 0.0 && total > 0.0) {"
+columns = [31]
+why = """as the first: `total >= 0` beside `w > 0`, which makes `total > 0`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/expectile.rs"
+function = "Expectile::solve"
+mutation = "replace > with >="
+line_has = "a.extend_from_slice(g);\n            if pen > 0.0 {"
+columns = [20]
+why = """`penalty_scale` is finite (a spread or 1), so at `pen == 0` the added \
+term `pen · penalty_scale(..)` is `+0.0`: the diagonal is unchanged"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "<impl OnlineModel for Glm>::restore"
+mutation = "replace > with >="
+line_has = "if s.schema_version < 73 && n > 1 {"
+columns = [47]
+why = """at one target `repeat(1)` is the identity"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "<impl OnlineModel for Glm>::restore"
+mutation = "replace && with ||"
+line_has = "if m.x_square.len() == nf && m.x_weight.len() == 1 {"
+columns = [47]
+why = """a schema-72 state with the mean squares shared but the weight not, or \
+the reverse, has the wrong width after the repeat, and the shape check \
+that follows refuses it as it does the unrepeated one"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/lars.rs"
+function = "lars_lasso_weighted"
+mutation = "replace > with >="
+line_has = "if let Some(j) = (0..k).find(|&j| live[j] && !(weights[j].is_normal() && weights[j] > 0.0)) {"
+columns = [89]
+why = """`is_normal()` is false at 0, so `weights[j] > 0.0` and `>= 0.0` agree \
+beside it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/holt/ets.rs"
+function = "Holt::holds_enough"
+mutation = "replace || with &&"
+line_has = "if self.cfg.season == HoltSeason::None || m < 2 {"
+columns = [48]
+why = """`season == None` with `m >= 2`: the start of a season of none is 10 \
+rows, and below 10 `v = 0` (`start_rows_of(1) = 10 > n`), which \
+returns false as the early return does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/holt/ets.rs"
+function = "Held::joined"
+mutation = "replace - with /"
+line_has = "(1..self.y.len()).any(|i| self.phase[i] == self.phase[i - 1] && self.step[i] < h);"
+columns = [69]
+why = """`joined` only decides whether the rows are rebuilt through `join`, \
+which applies the same test row by row: a rebuild of rows with nothing \
+to join is the same hold (`==` ignores capacity)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/holt/ets.rs"
+function = "Held::joined"
+mutation = "replace && with ||"
+line_has = "(1..self.y.len()).any(|i| self.phase[i] == self.phase[i - 1] && self.step[i] < h);"
+columns = [74]
+why = """as above: a test that is true more often only rebuilds a hold through \
+`join`, which joins where it should"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/holt/ets.rs"
+function = "Held::joined"
+mutation = "replace < with <="
+line_has = "(1..self.y.len()).any(|i| self.phase[i] == self.phase[i - 1] && self.step[i] < h);"
+columns = [90]
+why = """as above: `<=` rebuilds where `<` would not, and `join`'s own `<` \
+keeps the rows apart"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "Kalman::readout_weight"
+mutation = "replace > with >="
+line_has = "if n > 0.0 && v > 0.0 && v.is_finite() {"
+columns = [14]
+why = """`n >= 0` beside `v > 0 && v.is_finite()`: at `n = 0`, `v = w / n` is \
+NaN or infinite, so the later conjuncts fail and 1 is returned"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/model.rs"
+function = "OnlineModel::step"
+mutation = "delete field target_n_eff from struct Step expression"
+line_has = "target_n_eff: STEP_WEIGHTS.take(),"
+why = """`target_n_eff` starts as the thread's kept buffer, for an allocation \
+saved a row; an empty vector is read as the buffer would be, since \
+`step_into` clears it first"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/model.rs"
+function = "usable_weight"
+mutation = "replace | with ^"
+line_has = "(a <= INPUT_BOUND) & ((a >= WEIGHT_FLOOR) | (a == 0.0))"
+columns = [47]
+why = """the two operands are exclusive (`a >= WEIGHT_FLOOR` and `a == 0.0`, \
+floor above 0), so `|` and `^` agree"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust.rs"
+function = "Robust::kish_rows"
+mutation = "replace > with >="
+line_has = "if !(squares > 0.0 && squares.is_finite()) {"
+columns = [22]
+why = """at `squares = 0` the else arm reads `present · (present / 0)` as \
+infinite or NaN, which `n < rows` rejects: `rows` either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust.rs"
+function = "Robust::kish_rows"
+mutation = "replace < with <="
+line_has = "if n < rows { n } else { rows }"
+columns = [14]
+why = """at `n == rows` both arms are the same double"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "bisect"
+mutation = "replace > with >="
+line_has = "if g > lo && g < hi {"
+columns = [14]
+why = """`g = √(lo hi)` with `hi > 2 lo > 0` is at least `√2 lo` before \
+rounding, never `lo`: `g > lo` and `g >= lo` agree on every value `g` \
+takes (an underflow to 0 fails both, as `lo > 0`)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "bisect"
+mutation = "replace < with <="
+line_has = "if g > lo && g < hi {"
+columns = [24]
+why = """`g = √(lo hi)` is under `hi` (`lo < hi`), so `g < hi` and `g <= hi` \
+agree; an overflow to ∞ fails both as `hi` is finite where the line \
+runs"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/spectral.rs"
+function = "shift_due"
+mutation = "replace || with &&"
+line_has = "fn shift_due(a: f64, b: f64, s: f64) -> Option<f64> {\n    if a.is_nan() || a <= 0.0 {"
+columns = [19]
+why = """`a` is a sum of non-negative weights, so below 0 never, and a NaN or a \
+0 makes every other conjunct fail: `m = b / a` is infinite or not a \
+number, so `m != 0` holds but `yy = s − m b` is not above `SPREAD s` \
+(infinite below, NaN) or `s > LEVEL yy` fails; at `a < 0`, `yy = s + \
+b²/|a| >= s`, so `s > LEVEL yy` fails for `s >= 0` and `yy > SPREAD s` \
+fails for `s < 0` past the level. The early return changes no answer"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/spectral.rs"
+function = "anchor_move"
+mutation = "replace || with &&"
+line_has = "fn anchor_move([a, b, s, q]: [f64; 4], dev: f64, lam: f64, w: f64, shift: bool) -> Anchor {\n    if a.is_nan() || a <= 0.0 {"
+columns = [19]
+why = """`a <= 0` or NaN with the guard gone: `m = b / a` is infinite or NaN \
+and `d = dev − m` too, so `rounding = 8 ε (a²/q) |m|` is NaN (`0 · ∞`) \
+or `d.abs() > rounding` is false: `Keep` either way; a negative `a` is \
+no sum of weights"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/streampca.rs"
+function = "StreamPca::kurtosis_scale"
+mutation = "replace && with ||"
+line_has = "if self.fourth_scale != 0 || !(l2.is_finite() && m4.is_finite()) {"
+columns = [55]
+why = """the pooled ratio is under 1 whenever `l2` is infinite (`m4` is finite \
+and under `3 l2`) and infinite whenever `m4` is, in the plain and the \
+scaled arm alike, so reading the scaled one for `l2` or for `m4` alone \
+gives the same 1 or ∞"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/streampca.rs"
+function = "StreamPca::kurtosis_scale_scaled"
+mutation = "replace > with >="
+line_has = "let r = num / (3.0 * l2);\n        if r > 1.0 { r } else { 1.0 }"
+columns = [14]
+why = """at `r == 1` both arms are 1"""
