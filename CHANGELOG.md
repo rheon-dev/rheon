@@ -142,6 +142,28 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **The tree, ensemble and shard-merge models in `rheon-core`: review fixes**
+  (PLAN 615-621, 528; review 2026-12-09). These models are not yet in the
+  bank, so no bank output and no state fixture moves; only `rheon-core`'s
+  Rust interface changes. The Hoeffding Adaptive Tree judges a change's
+  direction by ADWIN's estimate before the row against the newer part's mean
+  after the cut, as MOA and river do (it missed a rise from 0.1 to 0.3 on 12
+  of 20 seeds). AMRules averages its anomaly score over the features beyond one
+  standard deviation only, so its threshold means the same at every feature
+  count; its default `anomaly_threshold` is now `-ln(1 + e^0.75)`, river's
+  -0.75 on log-odds read on `ln p`, and skipped rows stay out of the fallback
+  mean. The ensembles count a member's whole state against `max_state_bytes`
+  (a `ewridge` member's Gram was left out), gate `min_weight` on the labelled
+  weight per target, carry a weight-0 row's clock step, and train a member
+  once at weight `w*k` instead of `k` times (bagging and boosting alike, so a
+  row's cost no longer depends on the stream's history). `set_state_cap`
+  returns a `Result` and refuses a cap below `min_cap_now()` rather than leave
+  a state that will not reload. Restored ADWIN detectors are checked against
+  the configuration. The shard merge centres its covariance exactly (at an
+  offset of 1e8 it read 2.0 where the answer is 1.015) and keeps the pooled
+  residual variance. ADWIN's cut test reads `ln` from the `libm` crate, so
+  every platform cuts at the same row; no output or fixture moved.
+
 - **`expectile`'s one pass reads its penalty at the rows' own weights**
   (PLAN 678). Under a ridge, each slope's penalty is `ridge` times the
   target's weight times its feature's spread. The exact refit and the
