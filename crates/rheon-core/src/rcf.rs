@@ -1376,4 +1376,30 @@ mod tests {
         moved.slot_leaf[go] = other as u32;
         assert!(moved.validate(size, d, &live).is_some());
     }
+
+    /// A cap that is not given is the larger of the group's default and the
+    /// bytes of the default forest at the spec's width: the default's trees
+    /// and points, not the config's own.
+    #[test]
+    fn the_default_cap_is_the_default_forests_at_this_width() {
+        let wide = RandomCutForestCfg {
+            n_features: 64,
+            n_trees: 2,
+            tree_size: 8,
+            ..cfg(1)
+        };
+        let default_forest = RandomCutForestCfg {
+            n_trees: RCF_DEFAULT_TREES,
+            tree_size: RCF_DEFAULT_TREE_SIZE,
+            ..wide.clone()
+        };
+        assert!(default_forest.state_bytes() > crate::DEFAULT_STATE_BYTES);
+        assert!(wide.state_bytes() < crate::DEFAULT_STATE_BYTES);
+        assert_eq!(wide.cap_bytes(), default_forest.state_bytes());
+        let given = RandomCutForestCfg {
+            max_state_bytes: Some(1 << 20),
+            ..wide
+        };
+        assert_eq!(given.cap_bytes(), 1 << 20);
+    }
 }

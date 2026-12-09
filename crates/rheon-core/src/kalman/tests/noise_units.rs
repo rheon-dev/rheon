@@ -597,3 +597,40 @@ fn the_summary_inflation_scales_with_the_readout_weight() {
     assert!((three / one - 3.0).abs() < 1e-12, "{three} {one}");
     assert!((half / one - 0.5).abs() < 1e-12, "{half} {one}");
 }
+
+/// A saved state's row counts are one a target, each finite and at least 0:
+/// a count that is not a number, infinite or below 0, is refused, in either
+/// list, and so is one list longer than the other; an empty list of the
+/// rows' is the earlier schema's, and takes the instants'.
+#[test]
+fn a_state_with_row_counts_no_fit_could_have_is_refused() {
+    let mut m = Kalman::new(KalmanCfg {
+        calibrated_noise: true,
+        ..unstandardized(true)
+    })
+    .unwrap();
+    for (i, (x, y, w)) in rows(30, 0, 5).iter().enumerate() {
+        m.step(x, &[Some(*y)], if i == 0 { 0.0 } else { 1.0 }, *w);
+    }
+    assert_eq!((m.wn.len(), m.wr.len()), (1, 1));
+    let load = |wn: Vec<f64>, wr: Vec<f64>| {
+        let mut c = m.clone();
+        (c.wn, c.wr) = (wn, wr);
+        let bytes = rmp_serde::to_vec_named(&c).unwrap();
+        rmp_serde::from_slice::<Kalman>(&bytes).map(|_| ())
+    };
+    assert!(load(vec![3.0], vec![3.0]).is_ok());
+    assert!(load(vec![0.0], vec![0.0]).is_ok(), "0 is a count");
+    assert!(load(vec![3.0], vec![]).is_ok(), "the earlier schema's");
+    for (what, wn, wr) in [
+        ("a long list", vec![3.0], vec![3.0, 3.0]),
+        ("a NaN", vec![f64::NAN], vec![3.0]),
+        ("a NaN in the rows'", vec![3.0], vec![f64::NAN]),
+        ("below 0", vec![-1.0], vec![3.0]),
+        ("below 0 in the rows'", vec![3.0], vec![-1.0]),
+        ("infinite", vec![f64::INFINITY], vec![3.0]),
+        ("infinite in the rows'", vec![3.0], vec![f64::INFINITY]),
+    ] {
+        assert!(load(wn, wr).is_err(), "{what}");
+    }
+}

@@ -386,7 +386,12 @@ fn a_window_moves_its_anchor_to_its_decayed_mean() {
         };
         xs.push(level + super::tests::normal(&mut s));
         // Rows of weight 1, 2 and 3: a block's weight is not 1.
-        m.step(&[], &[Some(xs[i])], if i == 0 { 0.0 } else { 1.0 }, 1.0 + (i % 3) as f64);
+        m.step(
+            &[],
+            &[Some(xs[i])],
+            if i == 0 { 0.0 } else { 1.0 },
+            1.0 + (i % 3) as f64,
+        );
         if m.anchors != last {
             // The window's rows, those less than `width` old, by weight.
             let from = (i + 1).saturating_sub(width as usize);
