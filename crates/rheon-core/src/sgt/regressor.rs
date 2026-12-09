@@ -569,4 +569,52 @@ mod tests {
         assert!(r2.pred[0].is_nan());
         assert_eq!(restored, before);
     }
+
+    #[test]
+    fn tight_memory_cap_holds_under_growth_and_shrink() {
+        let base = SgtRegressorCfg {
+            n_features: 4,
+            n_targets: 2,
+            grace_period: 15.0,
+            delta: 0.05,
+            gamma: 0.05,
+            max_bins: 16,
+            ..Default::default()
+        };
+        let min_b = base.min_state_bytes();
+        let mut too_small = base.clone();
+        too_small.max_state_bytes = Some(min_b.saturating_sub(1));
+        assert!(SgtRegressor::new(too_small).is_err());
+
+        let tight_cap = min_b + 8_192;
+        let mut cfg = base;
+        cfg.max_state_bytes = Some(tight_cap);
+        let mut m = SgtRegressor::new(cfg).unwrap();
+
+        let mut s = 0x5370_BEEF_u64;
+        let mut next_u = || {
+            s = s.wrapping_mul(6364136223846793005).wrapping_add(1);
+            ((s >> 11) as f64) / ((1u64 << 53) as f64)
+        };
+        for _ in 0..800 {
+            let x = [
+                next_u() * 2.0 - 1.0,
+                next_u() * 2.0 - 1.0,
+                next_u() * 2.0 - 1.0,
+                next_u() * 2.0 - 1.0,
+            ];
+            let y0 = if x[0] > 0.0 { 3.0 } else { -3.0 } + if x[1] > 0.0 { 1.5 } else { -1.5 };
+            let y1 = if x[2] > 0.0 { 2.0 } else { -2.0 } + if x[3] > 0.0 { 1.0 } else { -1.0 };
+            m.step(&x, &[Some(y0), Some(y1)], 1.0, 1.0);
+            assert!(m.state_bytes() <= m.reserved_bytes());
+            assert!(m.reserved_bytes() <= tight_cap);
+        }
+        assert!(m.n_splits() > 0);
+        assert!(m.sound());
+
+        m.set_state_cap(Some(min_b));
+        assert!(m.state_bytes() <= m.reserved_bytes());
+        assert!(m.reserved_bytes() <= min_b);
+        assert!(m.sound());
+    }
 }

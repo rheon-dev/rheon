@@ -220,8 +220,7 @@ impl<M: OnlineModel + Clone> EnsembleMember for OnlineModelMember<M> {
 
     #[inline]
     fn member_state_bytes(&self) -> u64 {
-        let held = self.0.held_state().map_or(0, |(b, _)| b);
-        held.saturating_add(self.0.window_bytes())
+        online_model_bytes(&self.0)
     }
 }
 

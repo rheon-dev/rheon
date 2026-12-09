@@ -1405,4 +1405,151 @@ mod tests {
         assert!(bag_ht.state_bytes() <= bag_ht.reserved_bytes());
         assert!(bag_ht.reserved_bytes() <= bag_ht.cfg().cap());
     }
+
+    #[test]
+    fn tight_memory_cap_holds_for_bagging_trees_and_generic_member() {
+        // Generic `OnlineModelMember` reports nonzero fixed state bytes (not 0).
+        let ew = EwRidge::new(EwRidgeCfg {
+            n_features: 4,
+            n_targets: 1,
+            fit_intercept: true,
+            decay: Decay::Halflife(20.0),
+            ridge: vec![1e-2],
+            feature_sets: vec![],
+            standardize: false,
+            ridge_scale: false,
+            coef_prior: None,
+            session_shrink: None,
+            long_half_life: None,
+            min_weight: 0.0,
+            solve_every: 0.0,
+            solve_share: None,
+            max_rows_between_solves: 1,
+            gram_block_rows: 0,
+            target_gaps: TargetGaps::OwnRows,
+            window: None,
+            window_every: None,
+            max_rows_between_snapshots: None,
+            constraints: None,
+            evidence: None,
+            constraint: None,
+            prior_weight: None,
+            prior_include_intercept: true,
+        })
+        .unwrap();
+        let wrapped = crate::OnlineModelMember(ew.clone());
+        assert_eq!(wrapped.member_state_bytes(), ew.member_state_bytes());
+        assert!(wrapped.member_state_bytes() >= 64 + 5 * 8);
+
+        // Tight-cap classifier bagging over Hoeffding trees under ADWIN drift.
+        let ht_clf = HoeffdingTreeClassifier::new(HoeffdingTreeClassifierCfg {
+            n_features: 3,
+            n_classes: 2,
+            grace_period: 15.0,
+            delta: 0.05,
+            ..Default::default()
+        })
+        .unwrap();
+        let too_small_clf = OnlineBaggingClassifier::new(
+            OnlineBaggingClassifierCfg {
+                n_classes: 2,
+                n_models: 4,
+                method: BaggingMethod::Adwin,
+                max_state_bytes: Some(512),
+                ..Default::default()
+            },
+            ht_clf.clone(),
+        );
+        assert!(too_small_clf.is_err());
+
+        let clf_cap = 32_768;
+        let mut bag_clf = OnlineBaggingClassifier::new(
+            OnlineBaggingClassifierCfg {
+                n_classes: 2,
+                n_models: 4,
+                method: BaggingMethod::Adwin,
+                drift_delta: 0.02,
+                max_state_bytes: Some(clf_cap),
+                seed: 537,
+                ..Default::default()
+            },
+            ht_clf,
+        )
+        .unwrap();
+
+        // Tight-cap regressor bagging over Hoeffding trees under ADWIN drift.
+        let ht_reg = HoeffdingTreeRegressor::new(HoeffdingTreeRegressorCfg {
+            n_features: 3,
+            n_targets: 1,
+            grace_period: 15.0,
+            delta: 0.05,
+            ..Default::default()
+        })
+        .unwrap();
+        let too_small_reg = OnlineBaggingRegressor::new(
+            OnlineBaggingRegressorCfg {
+                n_targets: 1,
+                n_models: 4,
+                method: BaggingMethod::Adwin,
+                max_state_bytes: Some(512),
+                ..Default::default()
+            },
+            ht_reg.clone(),
+        );
+        assert!(too_small_reg.is_err());
+
+        let reg_cap = 40_960;
+        let mut bag_reg = OnlineBaggingRegressor::new(
+            OnlineBaggingRegressorCfg {
+                n_targets: 1,
+                n_models: 4,
+                method: BaggingMethod::Adwin,
+                drift_delta: 0.02,
+                max_state_bytes: Some(reg_cap),
+                seed: 537,
+                ..Default::default()
+            },
+            ht_reg,
+        )
+        .unwrap();
+
+        let mut s = 0x5370_BA66_u64;
+        let mut next_u = || {
+            s = s.wrapping_mul(6364136223846793005).wrapping_add(1);
+            ((s >> 11) as f64) / ((1u64 << 53) as f64)
+        };
+        for i in 0..600 {
+            let x = [
+                next_u() * 2.0 - 1.0,
+                next_u() * 2.0 - 1.0,
+                next_u() * 2.0 - 1.0,
+            ];
+            let flip = if i < 300 { 1.0 } else { -1.0 };
+            let yc = if flip * (x[0] + 0.5 * x[1]) > 0.0 {
+                1.0
+            } else {
+                0.0
+            };
+            let yr = flip * (3.0 * x[0] - 2.0 * x[1] + x[2]);
+            bag_clf.step(&x, &[Some(yc)], 1.0, 1.0);
+            assert!(bag_clf.state_bytes() <= bag_clf.reserved_bytes());
+            assert!(bag_clf.reserved_bytes() <= clf_cap);
+
+            bag_reg.step(&x, &[Some(yr)], 1.0, 1.0);
+            assert!(bag_reg.state_bytes() <= bag_reg.reserved_bytes());
+            assert!(bag_reg.reserved_bytes() <= reg_cap);
+        }
+        assert!(bag_clf.sound());
+        assert!(bag_reg.sound());
+
+        bag_clf.set_state_cap(Some(24_576));
+        assert!(bag_clf.state_bytes() <= bag_clf.reserved_bytes());
+        assert!(bag_clf.reserved_bytes() <= 24_576);
+        assert!(bag_clf.sound());
+
+        bag_reg.set_state_cap(Some(28_672));
+        assert!(bag_reg.state_bytes() <= bag_reg.reserved_bytes());
+        assert!(bag_reg.reserved_bytes() <= 28_672);
+        assert!(bag_reg.sound());
+    }
 }

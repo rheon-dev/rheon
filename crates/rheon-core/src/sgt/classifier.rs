@@ -645,4 +645,65 @@ mod tests {
         assert!(r2.pred.iter().all(|v| v.is_nan()));
         assert_eq!(restored, before);
     }
+
+    #[test]
+    fn tight_memory_cap_holds_under_growth_and_shrink() {
+        for n_classes in [2usize, 3usize] {
+            let base = SgtClassifierCfg {
+                n_features: 4,
+                n_classes,
+                grace_period: 15.0,
+                delta: 0.05,
+                gamma: 0.05,
+                max_bins: 16,
+                ..Default::default()
+            };
+            let min_b = base.min_state_bytes();
+            let mut too_small = base.clone();
+            too_small.max_state_bytes = Some(min_b.saturating_sub(1));
+            assert!(SgtClassifier::new(too_small).is_err());
+
+            let tight_cap = min_b + 8_192;
+            let mut cfg = base;
+            cfg.max_state_bytes = Some(tight_cap);
+            let mut m = SgtClassifier::new(cfg).unwrap();
+
+            let mut s = 0x5370_C1AF_u64 ^ (n_classes as u64);
+            let mut next_u = || {
+                s = s.wrapping_mul(6364136223846793005).wrapping_add(1);
+                ((s >> 11) as f64) / ((1u64 << 53) as f64)
+            };
+            for _ in 0..800 {
+                let x = [
+                    next_u() * 2.0 - 1.0,
+                    next_u() * 2.0 - 1.0,
+                    next_u() * 2.0 - 1.0,
+                    next_u() * 2.0 - 1.0,
+                ];
+                let y = if n_classes == 2 {
+                    if x[0] * x[1] + 0.5 * x[2] > 0.0 {
+                        1.0
+                    } else {
+                        0.0
+                    }
+                } else if x[0] + x[1] < -0.4 {
+                    0.0
+                } else if x[2] - x[3] > 0.2 {
+                    1.0
+                } else {
+                    2.0
+                };
+                m.step(&x, &[Some(y)], 1.0, 1.0);
+                assert!(m.state_bytes() <= m.reserved_bytes());
+                assert!(m.reserved_bytes() <= tight_cap);
+            }
+            assert!(m.n_splits() > 0, "n_classes={n_classes} should split");
+            assert!(m.sound());
+
+            m.set_state_cap(Some(min_b));
+            assert!(m.state_bytes() <= m.reserved_bytes());
+            assert!(m.reserved_bytes() <= min_b);
+            assert!(m.sound());
+        }
+    }
 }

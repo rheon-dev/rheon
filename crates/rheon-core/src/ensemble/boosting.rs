@@ -909,4 +909,70 @@ mod tests {
         }
         assert!(boosted_ftrl.sound());
     }
+
+    #[test]
+    fn tight_memory_cap_holds_for_boosting_trees() {
+        let base = HoeffdingTreeClassifier::new(HoeffdingTreeClassifierCfg {
+            n_features: 3,
+            n_classes: 2,
+            grace_period: 15.0,
+            delta: 0.05,
+            ..Default::default()
+        })
+        .unwrap();
+        let too_small = OnlineBoostingClassifier::new(
+            OnlineBoostingClassifierCfg {
+                n_classes: 2,
+                n_models: 4,
+                method: BoostingMethod::Bole,
+                max_state_bytes: Some(512),
+                ..Default::default()
+            },
+            base.clone(),
+        );
+        assert!(too_small.is_err());
+
+        let cap = 32_768;
+        let mut m = OnlineBoostingClassifier::new(
+            OnlineBoostingClassifierCfg {
+                n_classes: 2,
+                n_models: 4,
+                method: BoostingMethod::Bole,
+                drift_delta: Some(0.02),
+                max_state_bytes: Some(cap),
+                seed: 537,
+                ..Default::default()
+            },
+            base,
+        )
+        .unwrap();
+
+        let mut s = 0x5370_B005_u64;
+        let mut next_u = || {
+            s = s.wrapping_mul(6364136223846793005).wrapping_add(1);
+            ((s >> 11) as f64) / ((1u64 << 53) as f64)
+        };
+        for i in 0..600 {
+            let x = [
+                next_u() * 2.0 - 1.0,
+                next_u() * 2.0 - 1.0,
+                next_u() * 2.0 - 1.0,
+            ];
+            let flip = if i < 300 { 1.0 } else { -1.0 };
+            let y = if flip * (x[0] * x[1] + 0.4 * x[2]) > 0.0 {
+                1.0
+            } else {
+                0.0
+            };
+            m.step(&x, &[Some(y)], 1.0, 1.0);
+            assert!(m.state_bytes() <= m.reserved_bytes());
+            assert!(m.reserved_bytes() <= cap);
+        }
+        assert!(m.sound());
+
+        m.set_state_cap(Some(24_576));
+        assert!(m.state_bytes() <= m.reserved_bytes());
+        assert!(m.reserved_bytes() <= 24_576);
+        assert!(m.sound());
+    }
 }

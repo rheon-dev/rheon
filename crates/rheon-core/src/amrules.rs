@@ -1413,4 +1413,70 @@ mod tests {
         assert!(r2.pred[0].is_nan());
         assert_eq!(restored, before);
     }
+
+    #[test]
+    fn tight_memory_cap_holds_under_rule_expansion_and_drift() {
+        let base = AmRulesCfg {
+            n_features: 4,
+            n_targets: 2,
+            n_min: 20.0,
+            delta: 0.05,
+            max_slots: 16,
+            pred_type: RegLeafPrediction::Adaptive,
+            pred_model: LeafLinearCfg {
+                kind: crate::leaf_linear::LeafLinearKind::Ridge,
+                ridge: 1e-2,
+                ..Default::default()
+            },
+            drift_delta: Some(0.01),
+            anomaly_threshold: Some(-0.75),
+            ..Default::default()
+        };
+        let min_b = base.min_state_bytes();
+        let mut too_small = base.clone();
+        too_small.max_state_bytes = Some(min_b.saturating_sub(1));
+        assert!(AmRules::new(too_small).is_err());
+
+        let tight_cap = min_b + 16_384;
+        let mut cfg = base;
+        cfg.max_state_bytes = Some(tight_cap);
+        let mut m = AmRules::new(cfg).unwrap();
+
+        let mut s = 0x5370_A321_u64;
+        let mut next_u = || {
+            s = s.wrapping_mul(6364136223846793005).wrapping_add(1);
+            ((s >> 11) as f64) / ((1u64 << 53) as f64)
+        };
+        for i in 0..1_000 {
+            let x = [
+                next_u() * 2.0 - 1.0,
+                next_u() * 2.0 - 1.0,
+                next_u() * 2.0 - 1.0,
+                next_u() * 2.0 - 1.0,
+            ];
+            let sign = if i < 500 { 1.0 } else { -1.0 };
+            let y0 = sign
+                * if x[0] > 0.0 {
+                    2.5 * x[1] + 2.0
+                } else {
+                    -2.5 * x[1] - 2.0
+                };
+            let y1 = sign
+                * if x[2] > 0.0 {
+                    1.5 * x[3] + 1.5
+                } else {
+                    -1.5 * x[3] - 1.5
+                };
+            m.step(&x, &[Some(y0), Some(y1)], 1.0, 1.0);
+            assert!(m.state_bytes() <= m.reserved_bytes());
+            assert!(m.reserved_bytes() <= tight_cap);
+        }
+        assert!(m.total_rules() > 0);
+        assert!(m.sound());
+
+        m.set_state_cap(Some(min_b));
+        assert!(m.state_bytes() <= m.reserved_bytes());
+        assert!(m.reserved_bytes() <= min_b);
+        assert!(m.sound());
+    }
 }
