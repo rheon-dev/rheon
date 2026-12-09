@@ -673,3 +673,6 @@ pub fn gamma_p_inv(a: f64, p: f64) -> f64 {
 pub fn gamma_q_inv(a: f64, q: f64) -> f64 {
     gamma_inv(a, q, true)
 }
+
+#[cfg(test)]
+mod temme_tests;

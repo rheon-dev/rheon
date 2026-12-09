@@ -308,3 +308,38 @@ fn an_indefinite_merwe_update_reads_the_extended_variance() {
     eprintln!("indefinite {indefinite}, definite {definite}");
     assert!(indefinite > 0 && definite > 0);
 }
+
+/// The closed range of the means a link gives: `[0, 1]` under the logit,
+/// `[0, ∞)` under the log, inverse and power links, and every number under
+/// the identity.
+#[test]
+fn a_link_holds_the_means_it_gives() {
+    use crate::kalman::nonlinear::{KalmanLink, KalmanObs};
+    let obs = |link| KalmanObs {
+        link,
+        ..KalmanObs::default()
+    };
+    let id = obs(KalmanLink::Identity);
+    assert!(
+        [-1e300, -1.0, 0.0, 0.5, 1e300]
+            .iter()
+            .all(|&m| id.holds_mean(m))
+    );
+    let logit = obs(KalmanLink::Logit);
+    for (m, want) in [
+        (-1e-9, false),
+        (0.0, true),
+        (0.5, true),
+        (1.0, true),
+        (1.0 + 1e-15, false),
+        (17.0, false),
+    ] {
+        assert_eq!(logit.holds_mean(m), want, "logit {m}");
+    }
+    for link in [KalmanLink::Log, KalmanLink::Inverse, KalmanLink::Power] {
+        let o = obs(link);
+        for (m, want) in [(-1e-300, false), (0.0, true), (3.0, true), (1e300, true)] {
+            assert_eq!(o.holds_mean(m), want, "{link:?} {m}");
+        }
+    }
+}

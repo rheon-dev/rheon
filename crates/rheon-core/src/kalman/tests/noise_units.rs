@@ -543,3 +543,57 @@ fn a_zero_variance_beside_covariances_is_sized_again() {
         }
     }
 }
+
+/// The weight a readout reads the noise at, with no weight given, is the
+/// mean weight of the rows that observed the target, `Σ wj / Σ wr`: 1 before
+/// any row, and where that mean is 0 or not a number (a weight is no weight
+/// of 0).
+#[test]
+fn the_readout_weight_is_the_mean_weight_of_the_rows_observed() {
+    let mut m = Kalman::new(KalmanCfg {
+        calibrated_noise: true,
+        ..unstandardized(true)
+    })
+    .unwrap();
+    assert!(m.calibrated());
+    assert_eq!(m.readout_weight(0, None), 1.0, "before any row");
+    for (wj, wr, want) in [
+        (6.0, 3.0, 2.0),
+        (0.5, 4.0, 0.125),
+        (0.0, 3.0, 1.0),
+        (f64::INFINITY, 3.0, 1.0),
+        (5.0, 0.0, 1.0),
+        (0.0, 0.0, 1.0),
+    ] {
+        (m.wj[0], m.wr[0]) = (wj, wr);
+        assert_eq!(m.readout_weight(0, None), want, "{wj} over {wr}");
+    }
+    // The row's own weight, where it is given and above 0.
+    (m.wj[0], m.wr[0]) = (6.0, 3.0);
+    assert_eq!(m.readout_weight(0, Some(5.0)), 5.0);
+    assert_eq!(m.readout_weight(0, Some(0.0)), 2.0);
+}
+
+/// The summary's error inflation reads the noise at the mean weight of the
+/// rows: its square less 1 is proportional to it.
+#[test]
+fn the_summary_inflation_scales_with_the_readout_weight() {
+    let mut m = Kalman::new(KalmanCfg {
+        calibrated_noise: true,
+        ..unstandardized(true)
+    })
+    .unwrap();
+    for (i, (x, y, w)) in rows(200, 0, 29).iter().enumerate() {
+        m.step(x, &[Some(*y)], if i == 0 { 0.0 } else { 1.0 }, *w);
+    }
+    let mut at = |mean: f64| {
+        (m.wj[0], m.wr[0]) = (mean * 4.0, 4.0);
+        let mut out = Vec::new();
+        assert!(m.error_inflation_into(&mut out));
+        out[0] * out[0] - 1.0
+    };
+    let (one, three, half) = (at(1.0), at(3.0), at(0.5));
+    assert!(one > 0.0 && one.is_finite(), "{one}");
+    assert!((three / one - 3.0).abs() < 1e-12, "{three} {one}");
+    assert!((half / one - 0.5).abs() < 1e-12, "{half} {one}");
+}
