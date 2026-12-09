@@ -21,8 +21,15 @@
 //! one Fisher-scoring step a row, each past row's curvature frozen at the
 //! fit that scored it.
 //!
+//! **A solve schedule** (`solve_every`; docs/PLAN.md task 607) holds the
+//! coefficients between solves once a target's level is identified and its
+//! refit has run: each row scored at the held fit, its guarded step summed,
+//! one Fisher pass a solve (the `cadence` module has the equations).
+//!
 //! **The penalty** `P_t` is diagonal: 0 on the intercept and `R s_i` on
-//! slope `i`, `s_i` the feature's mean square over the rows that teach the
+//! slope `i`, `s_i` (under `standardize`, the default for a new spec, the
+//! feature's spread about its mean; in raw units 1; in a state without the
+//! setting, the first release's form below) the feature's mean square over the rows that teach the
 //! target (of positive weight, the target in the family's support),
 //! decayed on the clock (`s' = s + f (x² − s)`, `f = w/(λ W + w)`, `W`
 //! those rows' weight), each target its own: the rows its fit is of, so a

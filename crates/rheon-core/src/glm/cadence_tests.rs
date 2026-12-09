@@ -54,7 +54,7 @@ impl Longhand {
         let mut p = vec![0.0; 3];
         for i in 0..2 {
             let s = self.sq[i];
-            p[i + 1] = if self.raw || !(s > 0.0) {
+            p[i + 1] = if self.raw || s.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
                 self.ridge
             } else {
                 self.ridge * s
@@ -72,8 +72,8 @@ impl Longhand {
             *v *= lam;
         }
         self.w = lam * self.w + 1.0;
-        for i in 0..2 {
-            self.sq[i] += (x[i] * x[i] - self.sq[i]) / self.w;
+        for (q, xi) in self.sq.iter_mut().zip(x) {
+            *q += (xi * xi - *q) / self.w;
         }
         for i in 0..3 {
             for j in 0..3 {
@@ -327,7 +327,12 @@ fn the_blocks_information_share_brings_a_solve() {
                 .map(|(u, v)| u * v)
                 .sum();
             info += w * q;
-            assert_eq!(moved, info >= cadence::SHARE_LINE, "row {}: {info}", t + 1);
+            assert_eq!(
+                moved,
+                info >= 3.0 * cadence::SHARE_LINE,
+                "row {}: {info}",
+                t + 1
+            );
         }
         if moved || system.is_none() {
             // The system the next block's leverages read: `G + P` as the

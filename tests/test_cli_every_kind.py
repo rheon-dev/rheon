@@ -686,7 +686,21 @@ CASES: list[Case] = [
         },
     ),
     Case(
-        "glm2", "glm", {**without(full2(refit_rows=0, max_step=0.5), NOT_GLM), "targets": ["hit"]}
+        "glm2",
+        "glm",
+        {
+            **without(
+                full2(
+                    refit_rows=0,
+                    max_step=0.5,
+                    standardize=False,
+                    solve_every=6.0,
+                    max_rows_between_solves=4,
+                ),
+                NOT_GLM,
+            ),
+            "targets": ["hit"],
+        },
     ),
     # The first rows' refit over a span of the clock (task 538).
     Case(
@@ -708,7 +722,10 @@ CASES: list[Case] = [
     Case(
         "expectile",
         "expectile",
-        without(full(**CLOSE, expectile=0.8, refit_rows=30, refit_budget=64.0), NOT_OFF_MEAN),
+        without(
+            full(**CLOSE, expectile=0.8, refit_rows=30, refit_budget=64.0, standardize=False),
+            NOT_OFF_MEAN,
+        ),
     ),
     # A window of clock units and one of rows, refit exactly on every row: a
     # window takes no decay.

@@ -84,6 +84,28 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Added
 
+- **`solve_every` and `max_rows_between_solves` on `glm`** (PLAN 607):
+  the coefficients held between solves, as in `ewridge` and `expectile`.
+  Each row is predicted and scored at the last solve's fit; `G` takes its
+  curvature as on every row, and its step, held by `max_step` and the log
+  link's exact step read from the last solve's factor (two triangular
+  solves in place of two factorizations), joins the next solve's. A solve
+  re-solves the fit at the penalty the features have moved it to and takes
+  the rows' summed step: one Fisher-scoring pass over the rows since the
+  last. A target joins the schedule once its level is identified and its
+  refit has run or been given up. A block of rows that holds a sixteenth of
+  the fit's information brings a solve whatever the clock: without it a
+  burst of 3,000 rows at `e` times the stream's mean inside one period
+  carried a Poisson intercept 0.4 past the truth in one step. Held to a
+  longhand of the definition by an independent LU (with and without decay,
+  the penalty fixed and moving), to statsmodels' batch fit (within 0.02
+  standard errors of the per-row path's own gap at 10,000 rows, 0.004 at
+  100,000; Poisson, Gamma, Tweedie at 1.5, 2.5 and 3), with no coefficient
+  past 10 on a target 1000 times its draw in 100 seeds a family at a solve
+  every 5, 25 or 100 rows. Refused under the inverse and power links, whose
+  exact row step keeps the fit where it gives a mean. Left out, every row
+  steps the fit as before; a state without the setting writes none of it.
+
 - **`standardize` on `expectile`** (PLAN 607), with `ewridge`'s meaning:
   `True`, the default, measures each slope's ridge in its feature's own
   spread, the fit the model has always made (to the bit); `False` measures
@@ -1340,6 +1362,20 @@ functions or window operators, outside the `Moves:` grammar.
 
 
 ### Performance
+
+- **`glm` with `solve_every`** (PLAN 607): on the per-row path a row
+  factors the `k × k` system twice (the re-solve at the moved penalty and
+  the row's step); on a schedule it takes two triangular solves against the
+  last solve's factor and the update of `G`, and a solve the two
+  factorizations. Measured as the `expectile` entry below (arm64, load
+  13-16, two threads, best of five; Poisson, log link, the default adaptive
+  refit, half-life 1,000), in ns a row against every row, at `solve_every`
+  5 / 25 / 100 clock units: 5 features 401 -> 348 / 249 / 232; 20 features
+  3,674 -> 1,491 / 832 / 749; 50 features 25,493 -> 8,141 / 3,721 / 3,146.
+  The block's information line brings a solve about every `n_eff/16` rows
+  whatever the clock (90 rows here), which bounds the gain at long
+  cadences. `standardize=True` costs nothing beside `None` on every row
+  (3,674 against 3,727 ns at 20 features).
 
 - **`expectile` with `solve_every`** (PLAN 607): a row's update of the sums
   takes O(k²) and a solve O(k³), so spacing the solves cuts the row's cost

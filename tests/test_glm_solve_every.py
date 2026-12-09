@@ -107,7 +107,7 @@ def gap(family: str, power: float, n: int, seed: int, e: float | None) -> float:
 def test_a_schedule_stands_where_the_per_row_path_does(family, power):
     """At 10,000 rows the fit at a solve every 5, 25 and 100 rows stands
     within 0.02 standard errors of the per-row path's gap to statsmodels,
-    on each of two seeds (measured: within 0.007 over five seeds)."""
+    on each of two seeds (measured: within 0.017 over five seeds)."""
     for seed in (0, 1):
         base = gap(family, power, 10_000, seed, None)
         for e in CADENCES[1:]:
@@ -153,7 +153,8 @@ def test_a_burst_inside_one_period_is_followed(family, power):
     """3,000 rows at ``e`` times the stream's mean inside one period of 50
     clock units: the block's information share brings its solves, so 50
     rows after the burst the intercept stands within 0.02 of the per-row
-    path's, where one step from the held fit carried it 0.4 past."""
+    path's (measured 0.009), where one step from the held fit carried it
+    0.4 past."""
     n1, n2, n3 = 2000, 3000, 2000
     X, y = design(family, power, n1 + n2 + n3, 200)
     Xb, yb = design(family, power, n2, 300)

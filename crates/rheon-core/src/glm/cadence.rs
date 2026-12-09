@@ -21,8 +21,8 @@
 //! The per-row path's `q' = q/(1 + c q)` and `a' = a/(1 + c q)` (the row in
 //! `G`, by Sherman-Morrison) are what the guards' formulas take. The rows'
 //! leverages there, `c q`, summed and decayed as `e` is, are the share of
-//! the fit's information the block holds, `L`; once it reaches
-//! [`SHARE_LINE`] a solve comes due whatever the clock, since past it one
+//! the fit's information the block holds, `L`, of about `k` the whole fit
+//! holds; once it reaches `k` [`SHARE_LINE`] a solve comes due whatever the clock, since past it one
 //! step from the held fit no longer stands for the rows' own steps.
 //!
 //! **The solve**, on the rows the schedule names: the fit re-solved at the
@@ -72,8 +72,8 @@ pub(super) struct Held {
 }
 
 /// The block's information share at which its solve comes due whatever the
-/// clock: the adaptive refit's line for a row the fit is determined
-/// without, a leverage of 1/16. A block past it holds enough of the fit's
+/// clock, times the fit's `k` coefficients (its leverages sum to about `k`):
+/// the adaptive refit's line for a determined fit, 1/16. A block past it holds enough of the fit's
 /// information that one Fisher step from the held fit no longer stands for
 /// the rows' own steps: a burst of 3,000 rows at `e` times the stream's
 /// mean inside one period of 50 clock units carried a Poisson intercept
@@ -385,7 +385,10 @@ impl super::Glm {
         // A block that holds [`SHARE_LINE`] of a fit's information brings a
         // solve whatever the clock, a share's solve as the first period's
         // are: it leaves the cadence's own clock and count where they were.
-        let by_info = sc.held.iter().flatten().any(|h| h.info >= SHARE_LINE);
+        // The fit's information is `k` in these units, its leverages
+        // summing to the coefficients' count less what the penalty holds.
+        let line = SHARE_LINE * self.cfg.k_total() as f64;
+        let by_info = sc.held.iter().flatten().any(|h| h.info >= line);
         #[cfg(test)]
         let by_info = by_info && !self.work.no_share_solve;
         if !(explicit || by_weight || by_info) {
