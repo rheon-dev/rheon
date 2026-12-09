@@ -1669,3 +1669,89 @@ fn predict_with_is_the_step_through_a_margins_bound_and_its_start() {
     assert!(b < f && started_on_null, "{b} {f} {started_on_null}");
     assert!(m.started(), "the fresh stage starts again");
 }
+
+/// The bytes the model's state holds now, as its own accountant counts them
+/// ([`OnlineModel::grown_bytes`]): the whole of it, not none, and not a byte.
+#[test]
+fn grown_bytes_is_the_margins_stage_and_buffer() {
+    use crate::OnlineModel;
+    let mut m = Dcc::new(cfg(2, false, None)).unwrap();
+    let fresh = m.grown_bytes().unwrap();
+    assert!(fresh > 1);
+    assert_eq!(fresh, m.bytes());
+    let rows: Vec<Vec<f64>> = (0..30)
+        .map(|i| vec![(i as f64).sin(), (i as f64).cos()])
+        .collect();
+    run(&mut m, &rows);
+    assert_eq!(m.grown_bytes(), Some(m.bytes()));
+    assert!(m.bytes() > fresh, "the buffer holds the rows");
+}
+
+/// A stage's values are ones a stream writes only if each of them is: any
+/// one of them off (a weight below 0 or not finite, a carried decay outside
+/// `[0, 1]`, a parameter below 0, infinite, or not a number once started, a
+/// vector with a value that is not finite) is a state refused, whichever
+/// others hold.
+#[test]
+fn a_stage_with_any_value_off_has_not_the_values_a_stream_writes() {
+    let mut good = Dcc::new(cfg(2, true, None)).unwrap().stage.clone();
+    good.started = true;
+    good.theta = vec![0.1, 0.8];
+    good.w = 3.0;
+    good.pending = 0.5;
+    for v in [
+        &mut good.qbar,
+        &mut good.nbar,
+        &mut good.q,
+        &mut good.dq,
+        &mut good.h,
+        &mut good.buffer,
+    ] {
+        v.clear();
+        v.extend([0.5, -0.25]);
+    }
+    assert!(good.has_values());
+    let mut not_started = good.clone();
+    not_started.started = false;
+    not_started.theta = vec![f64::NAN, f64::NAN];
+    assert!(
+        not_started.has_values(),
+        "a start's parameters are not numbers yet"
+    );
+    let mut zero = good.clone();
+    (zero.w, zero.pending, zero.theta) = (0.0, 0.0, vec![0.0, 1.0]);
+    assert!(zero.has_values(), "the edges are values");
+    let mut one = good.clone();
+    one.pending = 1.0;
+    assert!(one.has_values());
+    type Corrupt = Box<dyn Fn(&mut Stage)>;
+    let bad: Vec<(&str, Corrupt)> = vec![
+        ("w infinite", Box::new(|s| s.w = f64::INFINITY)),
+        ("w NaN", Box::new(|s| s.w = f64::NAN)),
+        ("w negative", Box::new(|s| s.w = -1.0)),
+        ("pending above 1", Box::new(|s| s.pending = 1.5)),
+        ("pending below 0", Box::new(|s| s.pending = -0.5)),
+        ("pending NaN", Box::new(|s| s.pending = f64::NAN)),
+        (
+            "theta NaN once started",
+            Box::new(|s| s.theta[1] = f64::NAN),
+        ),
+        ("theta negative", Box::new(|s| s.theta[0] = -0.1)),
+        ("theta infinite", Box::new(|s| s.theta[0] = f64::INFINITY)),
+        ("qbar", Box::new(|s| s.qbar[1] = f64::NAN)),
+        ("nbar", Box::new(|s| s.nbar[0] = f64::INFINITY)),
+        ("q", Box::new(|s| s.q[1] = f64::NAN)),
+        ("dq", Box::new(|s| s.dq[0] = f64::NEG_INFINITY)),
+        ("h", Box::new(|s| s.h[1] = f64::NAN)),
+        ("buffer", Box::new(|s| s.buffer[0] = f64::INFINITY)),
+    ];
+    for (what, corrupt) in &bad {
+        let mut s = good.clone();
+        corrupt(&mut s);
+        assert!(!s.has_values(), "{what}");
+    }
+    // A parameter negative before the start is no better.
+    let mut s = not_started.clone();
+    s.theta[0] = -1.0;
+    assert!(!s.has_values());
+}

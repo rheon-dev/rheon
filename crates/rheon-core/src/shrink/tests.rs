@@ -614,3 +614,69 @@ fn a_scale_moved_by_large_rows_comes_back_to_zero() {
     old.learn(&c, &[0.5, -0.5], 0.9, 0.1, &mut cu);
     assert!(old.f.is_finite() && old.t.iter().all(|v| v.is_finite()) && old.s == 0);
 }
+
+/// The plain step's bounds are the powers of two it names.
+#[test]
+fn the_plain_steps_bounds_are_two_to_the_300_and_two_to_the_700() {
+    assert_eq!(PLAIN_SQ, crate::sqsum::ldexp(1.0, 300));
+    assert_eq!(PLAIN_F, crate::sqsum::ldexp(1.0, 700));
+}
+
+/// The plain step is taken where `|d|²`, `tr C` and `f` are each at most
+/// their bound, the bound itself included, and writes nothing past it.
+#[test]
+fn the_plain_step_is_taken_inside_its_bounds_and_only_there() {
+    let bound = PLAIN_SQ;
+    let at = |dd_root: f64, tr: f64, f: f64| {
+        let mut m = Fourth {
+            t: vec![0.0],
+            f,
+            s: 0,
+        };
+        let before = m.clone();
+        let took = m.learn_plain(&[tr], &[dd_root], 0.9, 0.1, &mut Vec::new());
+        (took, m == before)
+    };
+    let edge = crate::sqsum::ldexp(1.0, 150);
+    assert_eq!(at(1.0, 1.0, 1.0), (true, false));
+    assert_eq!(at(edge, 1.0, 1.0), (true, false), "|d|² at its bound");
+    assert_eq!(at(edge.next_up(), 1.0, 1.0), (false, true), "|d|² past it");
+    assert_eq!(at(1.0, bound, 1.0), (true, false), "tr C at its bound");
+    assert_eq!(at(1.0, bound.next_up(), 1.0), (false, true));
+    assert_eq!(at(1.0, 1.0, PLAIN_F), (true, false), "f at its bound");
+    assert_eq!(at(1.0, 1.0, PLAIN_F.next_up()), (false, true));
+    assert_eq!(at(1.0, f64::NAN, 1.0), (false, true), "a NaN is not inside");
+}
+
+/// Moments that are not finite are restarted at 0 from the row, whichever
+/// of them is not; the scale moves to where the row and the moments fit.
+#[test]
+fn the_scaled_step_restarts_moments_that_left_the_doubles_and_moves_the_scale() {
+    let learn = |t: f64, f: f64, s: i32| {
+        let mut m = Fourth { t: vec![t], f, s };
+        m.learn_scaled(&[1.0], &[1.0], 0.9, 0.1, &mut Vec::new());
+        m
+    };
+    // A moment that is not finite, with the other finite: both restart.
+    for (t, f) in [(f64::INFINITY, 1.0), (1.0, f64::NAN), (f64::NAN, 1.0)] {
+        let m = learn(t, f, 2);
+        assert!(
+            m.f.is_finite() && m.t.iter().all(|v| v.is_finite()),
+            "{t} {f}"
+        );
+        assert!(m.s <= 2, "{}", m.s);
+        // The one row, from 0: `d = 1`, `b = 0.1` at scale 0.
+        assert_eq!(m.s, 0);
+        // `a (4 u C u + |u|⁴ + 2 |u|² tr C) + b (1 − b)⁴ |d|⁴`, `u = b d`.
+        let want = 0.9 * (4.0 * 0.01 + 1e-4 + 2.0 * 0.01) + 0.1 * 0.9f64.powi(4);
+        assert!((m.f - want).abs() <= 1e-15, "{} against {want}", m.f);
+    }
+    // The scale to the fourth moment: `f = 2^760` has exponent 761 by
+    // `frexp`, which needs `4 n` more past 700: `n = 16`, held 3 more, so
+    // `s = 19`; and to the third: `|t| = 2^600`, exponent 601, needs `3 n`
+    // past 525, `n = 26`, so `s = 29`.
+    let by_f = learn(0.0, crate::sqsum::ldexp(1.0, 760), 3);
+    assert_eq!(by_f.s, 19);
+    let by_t = learn(crate::sqsum::ldexp(1.0, 600), 1.0, 3);
+    assert_eq!(by_t.s, 29);
+}

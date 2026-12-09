@@ -529,4 +529,54 @@ mod tests {
             );
         }
     }
+    /// The arrival's mean after a gap that leaves the history under a
+    /// rounding of the weight is read from the row back, against the exact
+    /// mean: arrivals of `2^60` (a sentinel) then 1, `G` half-lives apart.
+    #[test]
+    fn the_arrival_mean_after_a_long_gap_is_the_exact_mean() {
+        for g in [53i32, 55, 58, 60, 100] {
+            // The row after the gap of weight 1, and of weight 1000, whose
+            // total is no longer near 1.
+            for w in [1.0, 1000.0] {
+                let mut m = ClockDrift::new(1.0).unwrap();
+                m.step(0.0, 2f64.powi(60), 0.0, 1.0);
+                m.step(f64::from(g), 1.0, 0.0, w);
+                let want = exact_lag(&[(2f64.powi(-g), 0.0, 2f64.powi(60)), (w, 0.0, 1.0)]);
+                assert!(
+                    (m.mean_a - want).abs() <= 4.5e-16 * want,
+                    "G {g} w {w}: {} against {want}",
+                    m.mean_a
+                );
+            }
+        }
+    }
+
+    /// An ordinary row moves each mean forward by its share of the step:
+    /// the recursion written plainly, to the bit, over rows at weights and
+    /// steps that leave the history well over a rounding.
+    #[test]
+    fn an_ordinary_row_steps_the_means_forward_by_its_share() {
+        let mut s = 11u64;
+        let mut u = || {
+            s = s
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            ((s >> 11) as f64 + 0.5) / (1u64 << 53) as f64
+        };
+        let mut m = ClockDrift::new(7.0).unwrap();
+        let decay = Decay::Halflife(7.0);
+        let (mut w, mut ma, mut md) = (0.0f64, 0.0f64, 0.0f64);
+        for i in 0..300 {
+            let (dt, a, d, wt) = (u() * 3.0, 50.0 * u(), 1e3 * u(), 0.5 + u());
+            m.step(dt, a, d, wt);
+            let f = decay.portable_factor(dt);
+            let kept = f * w;
+            w = kept + wt;
+            let share = wt / w;
+            ma += share * (a - ma);
+            md += share * (d - md);
+            assert_eq!(m.mean_a.to_bits(), ma.to_bits(), "row {i}");
+            assert_eq!(m.mean_d.to_bits(), md.to_bits(), "row {i}");
+        }
+    }
 }

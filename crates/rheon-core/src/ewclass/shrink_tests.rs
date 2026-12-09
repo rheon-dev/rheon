@@ -233,3 +233,88 @@ fn shrinkage_is_refused_where_there_is_no_matrix() {
     }
     assert!(EwClass::restore(&s).is_err());
 }
+
+/// The pooled fourth moment is each class's, taken to the largest power of
+/// two any class keeps them at: a class whose spread is `1e50` (its fourth
+/// moment kept at a power of two of its own) beside classes of unit spread
+/// has the unit ones' weigh nothing, and the pooled matrix is shrunk at the
+/// intensity the plain sum of the fourth moments gives, which is held in
+/// doubles here (`1e200`).
+#[test]
+fn the_pooled_fourth_moment_is_taken_at_the_largest_scale() {
+    let (k, nc) = (2, 3);
+    let mut m = EwClass::new(cfg(k, nc, Covariance::Shared, Some(Shrinkage::LedoitWolf))).unwrap();
+    let data: Vec<(Vec<f64>, usize)> = rows(240, k, 3)
+        .into_iter()
+        .map(|(x, c)| {
+            let big = if c == 2 { 1e50 } else { 1.0 };
+            (x.iter().map(|v| v * big).collect(), c)
+        })
+        .collect();
+    for (x, c) in &data {
+        m.step(x, &[Some(*c as f64)], 1.0, 1.0);
+    }
+    let scales: Vec<i32> = (0..nc)
+        .map(|c| m.shrink.as_ref().unwrap()[c].fourth().unwrap().scaled().1)
+        .collect();
+    assert!(scales[2] > 0 && scales[0] == 0, "{scales:?}");
+    // The definition: pooled biased covariances, pooled fourth moments about
+    // each class's own mean, one intensity at the pooled Kish size.
+    let counts: Vec<f64> = (0..nc)
+        .map(|c| data.iter().filter(|(_, l)| *l == c).count() as f64)
+        .collect();
+    let total: f64 = counts.iter().sum();
+    let mut pooled = vec![0.0; k * k];
+    let mut fourth = 0.0;
+    #[allow(clippy::needless_range_loop)]
+    for c in 0..nc {
+        let xs: Vec<&Vec<f64>> = data
+            .iter()
+            .filter(|(_, l)| *l == c)
+            .map(|(x, _)| x)
+            .collect();
+        let mean: Vec<f64> = (0..k)
+            .map(|i| xs.iter().map(|x| x[i]).sum::<f64>() / counts[c])
+            .collect();
+        for x in &xs {
+            let z: Vec<f64> = x.iter().zip(&mean).map(|(a, b)| a - b).collect();
+            let zz: f64 = z.iter().map(|v| v * v).sum();
+            fourth += counts[c] / total * zz * zz / counts[c];
+            for i in 0..k {
+                for j in 0..k {
+                    pooled[i * k + j] += counts[c] / total * z[i] * z[j] / counts[c];
+                }
+            }
+        }
+    }
+    let tr: f64 = (0..k).map(|i| pooled[i * k + i]).sum();
+    let frob2: f64 = pooled.iter().map(|v| v * v).sum();
+    let s = crate::shrink::ledoit_wolf(k, tr, frob2, fourth, Some(total));
+    assert!(
+        s > 1e-3 && s < 0.999,
+        "an intensity that is not at a clamp: {s}"
+    );
+    let (mut at, mut w) = (Vec::new(), Vec::new());
+    for c in 0..nc {
+        at.push(c);
+        w.push(m.classes[c].n_eff());
+    }
+    let mut mat = vec![0.0; k * k];
+    for i in 0..k {
+        for j in 0..=i {
+            mat[i * k + j] = pooled[i * k + j];
+        }
+    }
+    let mut out = Vec::new();
+    m.shrink_pooled(&mut mat, &at, &w, w.iter().sum(), &m.classes, &mut out);
+    for i in 0..k {
+        for j in 0..=i {
+            let want = (1.0 - s) * pooled[i * k + j] + if i == j { s * tr / k as f64 } else { 0.0 };
+            let got = mat[i * k + j];
+            assert!(
+                (got - want).abs() <= 1e-6 * want.abs().max(1e-300),
+                "({i},{j}): {got:e} against {want:e}, intensity {s}"
+            );
+        }
+    }
+}

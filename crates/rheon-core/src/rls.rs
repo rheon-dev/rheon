@@ -3022,4 +3022,24 @@ mod tests {
         }
         assert!(saw_fresh && saw_stale, "both states were read");
     }
+    /// A model whose state its settings fix at the first row reports no
+    /// grown bytes ([`crate::OnlineModel::grown_bytes`]): none, not 0 or 1.
+    #[test]
+    fn a_model_whose_settings_fix_its_state_has_no_grown_bytes() {
+        use crate::OnlineModel;
+        let mut m = Rls::new(RlsCfg {
+            n_features: 1,
+            n_targets: 1,
+            fit_intercept: true,
+            decay: Decay::Halflife(20.0),
+            delta: 1e-3,
+            coef_prior: None,
+            min_weight: 0.0,
+            constraints: None,
+        })
+        .unwrap();
+        assert_eq!(m.grown_bytes(), None);
+        m.step(&[1.0], &[Some(2.0)], 1.0, 1.0);
+        assert_eq!(m.grown_bytes(), None);
+    }
 }

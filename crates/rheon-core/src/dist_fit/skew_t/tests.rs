@@ -432,3 +432,52 @@ fn the_shortfall_holds_where_the_density_at_the_quantile_underflows() {
     let sh = Shape::new(0.0, 0.3);
     assert!(sh.lower_es(1e-300) < sh.ppf(1e-300));
 }
+
+/// `E[Z | Z <= t]` by quadrature of the density's logarithm relative to its
+/// value at `t`: no density below the doubles enters, and the level `alpha`
+/// is not needed.
+fn mean_below(lf: impl Fn(f64) -> f64, t: f64) -> f64 {
+    let lf0 = lf(t);
+    let rate = (lf(t - 1e-3) - lf0).abs() / 1e-3;
+    let (n, span) = (400_000, 60.0 / rate);
+    let h = span / f64::from(n);
+    let (mut num, mut den) = (0.0, 0.0);
+    for i in 0..n {
+        let z = t - (f64::from(i) + 0.5) * h;
+        let w = libm::exp(lf(z) - lf0);
+        num += z * w;
+        den += w;
+    }
+    num / den
+}
+
+/// The skewed t's shortfall at levels so deep the density is not a double
+/// is the mean below the quantile: by quadrature where the tail is light,
+/// and `1/(1 − η)` times the quantile where it is heavy.
+#[test]
+fn a_deep_shortfall_is_the_mean_below_its_quantile() {
+    for (eta, lam) in [(0.001, 0.3), (0.005, -0.4), (0.02, 0.5), (0.02, -0.8)] {
+        let sh = Shape::new(eta, lam);
+        for alpha in [1e-300, 1e-310] {
+            let t = sh.ppf(alpha);
+            let es = sh.lower_es(alpha);
+            assert!(es < t, "{eta} {lam} {alpha}: es {es} is not below {t}");
+            let want = mean_below(|z| sh.log_density(z), t);
+            assert!(
+                (es / want - 1.0).abs() < 1e-9,
+                "{eta} {lam} {alpha}: {es} vs the mean below {t}, {want}"
+            );
+        }
+    }
+    for (eta, lam) in [(0.1, 0.3), (0.25, -0.5), (0.4, 0.2)] {
+        let sh = Shape::new(eta, lam);
+        for alpha in [1e-100, 1e-300] {
+            let (t, es) = (sh.ppf(alpha), sh.lower_es(alpha));
+            assert!(es < t);
+            assert!(
+                (es / t * (1.0 - eta) - 1.0).abs() < 1e-8,
+                "{eta} {lam} {alpha}: {es} against {t}"
+            );
+        }
+    }
+}

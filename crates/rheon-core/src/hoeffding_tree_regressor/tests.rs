@@ -646,3 +646,14 @@ fn a_leaf_made_at_max_depth_is_inactive() {
     assert_eq!(m.n_leaves(0), 2);
     assert!(m.trees[0].leaves.iter().all(|l| !l.active));
 }
+
+/// The bytes the model's state holds now, as its own accountant counts them
+/// ([`OnlineModel::grown_bytes`]): the whole of it, not none, and not a byte.
+#[test]
+fn grown_bytes_is_the_trees_reserve() {
+    use crate::OnlineModel;
+    let m = HoeffdingTreeRegressor::new(default_cfg(2, 1)).unwrap();
+    let b = m.grown_bytes().expect("held");
+    assert!(b > 1);
+    assert_eq!(b, m.reserved_bytes());
+}

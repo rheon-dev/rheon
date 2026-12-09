@@ -653,3 +653,66 @@ fn the_unbiased_factor_reads_w2_less_q_only_above_its_rounding() {
         }
     }
 }
+
+/// The factor's margin is `64 ε` of `W²` (or of Kish's `n`), however large
+/// the weights are, and it reads `n / (n − 1)` where the squares are kept at a
+/// power of two of their own.
+#[test]
+fn the_unbiased_factor_margin_is_relative_to_the_weights_and_to_the_count() {
+    // The squares of 1e-100 are under the doubles: they are kept scaled.
+    let two_rows = |w: f64, g: i32| {
+        let mut c = EwCov::new(1);
+        c.update(&[0.0], 1.0, w);
+        c.update(&[1.0], 1.0, w * 0.5f64.powi(g));
+        c
+    };
+    // Plain: weights of 1000, so `W²` is 1e6 and the margin 1.4e-8, over
+    // `W² − Q = 2e6 a`: at `a = 2^-48`, 7e-9, under it.
+    assert!(two_rows(1000.0, 48).unbiased_factor().is_nan());
+    assert!(two_rows(1000.0, 44).unbiased_factor().is_finite());
+    assert!(two_rows(0.001, 44).unbiased_factor().is_finite());
+    assert!(two_rows(0.001, 48).unbiased_factor().is_nan());
+    // Scaled: `n − 1 = 2a/(1 + a²)` against `64 ε n`, `n = 2`: 2.8e-14.
+    let c = two_rows(1e-100, 47);
+    assert_ne!(c.q_sum.s, 0, "the squares are kept at a scale");
+    assert!(c.unbiased_factor().is_nan(), "n − 1 = 1.4e-14 is under it");
+    assert!(two_rows(1e-100, 44).unbiased_factor().is_finite());
+    let c = two_rows(1e-100, 44);
+    let (a, n) = (0.5f64.powi(44), c.n_kish().unwrap());
+    assert!((n - (1.0 + a) * (1.0 + a) / (1.0 + a * a)).abs() < 1e-15);
+    assert!((c.unbiased_factor() - n / (n - 1.0)).abs() <= 1e-9 * n / (n - 1.0));
+    // Unit rows at the scale: Bessel's.
+    let mut u = EwCov::new(1);
+    for i in 0..9 {
+        u.update(&[f64::from(i)], 1.0, 1e-100);
+    }
+    assert_ne!(u.q_sum.s, 0);
+    assert!((u.unbiased_factor() - 9.0 / 8.0).abs() < 1e-14);
+}
+
+/// A target's Kish count from its weight: `W² / Q`, at the sum's own scale,
+/// for a weight outside the doubles' squares too; none before a row.
+#[test]
+fn a_targets_kish_count_is_its_weight_squared_over_its_sum_of_squares() {
+    for scale in [1.0, 1e-100] {
+        let mut t = TargetMoments::new(2);
+        let mut w = [0.0; 2];
+        for (target, y, weight) in [
+            (0, 1.0, 1.0),
+            (0, 2.0, 2.0),
+            (0, 4.0, 3.0),
+            (1, 5.0, 1.0),
+            (1, 6.0, 1.0),
+        ] {
+            let weight = weight * scale;
+            let was = w[target];
+            w[target] += weight;
+            t.learn(target, y, was / w[target], weight / w[target], 1.0, weight);
+        }
+        let n0 = t.n_kish_of(0, w[0]).unwrap();
+        assert!((n0 / (36.0 / 14.0) - 1.0).abs() < 1e-14, "{scale}: {n0}");
+        let n1 = t.n_kish_of(1, w[1]).unwrap();
+        assert!((n1 / 2.0 - 1.0).abs() < 1e-14, "{scale}: {n1}");
+    }
+    assert_eq!(TargetMoments::new(1).n_kish_of(0, 0.0), None);
+}

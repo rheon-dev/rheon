@@ -1052,3 +1052,104 @@ fn the_fourth_moments_scale_is_saved_and_checked() {
     bad.fourth_scale = -1;
     assert!(StreamPca::restore(&bad.state()).is_err());
 }
+
+/// `|v|` at `v`'s largest entry: exact where it is not lost, 0 for zeros,
+/// not a number where `v` has one that is not finite, and finite past the
+/// range of `√(v · v)` either way.
+#[test]
+fn the_scaled_norm_holds_where_the_plain_one_does_not() {
+    assert_eq!(scaled_norm(&[3.0, -4.0]), 5.0);
+    assert_eq!(scaled_norm(&[0.0, 0.0, 0.0]), 0.0);
+    assert!(scaled_norm(&[1.0, f64::INFINITY]).is_nan());
+    assert!(scaled_norm(&[f64::INFINITY, 0.0]).is_nan());
+    assert!(scaled_norm(&[1.0, f64::NAN]).is_nan());
+    let big = scaled_norm(&[1e200, 1e200]);
+    assert!((big / (1e200 * std::f64::consts::SQRT_2) - 1.0).abs() < 1e-15);
+    let small = scaled_norm(&[1e-200, -1e-200]);
+    assert!((small / (1e-200 * std::f64::consts::SQRT_2) - 1.0).abs() < 1e-15);
+}
+
+/// The kurtosis scale reads only the directions that have a variance, at
+/// the power of two the fourth moments are kept at, and the plain ratio
+/// where they are not: to the bit, even where the plain one is subnormal.
+#[test]
+fn the_kurtosis_scale_is_the_pooled_ratio_of_the_directions_with_a_variance() {
+    let mut m = StreamPca::new(cfg(3, 2, PcaMethod::Svd, Decay::Lam(0.9))).unwrap();
+    m.vals = vec![2.0, 1.0];
+    m.fourth = vec![24.0, 6.0];
+    m.fourth_scale = 0;
+    // `30 / (3 × 5)` = 2.
+    assert_eq!(m.kurtosis_scale(), 2.0);
+    m.fourth = vec![3.0, 6.0];
+    assert_eq!(m.kurtosis_scale(), 1.0, "never below 1");
+    // A direction without a variance is not in the pool, whatever its
+    // fourth moment holds.
+    m.vals = vec![2.0, 0.0];
+    m.fourth = vec![24.0, 100.0];
+    assert_eq!(m.kurtosis_scale(), 24.0 / 12.0);
+    // The same pool at a power of two: `m4 · 16^s` over `3 l²`, `s = 1`,
+    // is 16 times it.
+    m.fourth_scale = 1;
+    assert_eq!(m.kurtosis_scale(), 32.0);
+    m.vals = vec![2.0, 0.0];
+    m.fourth = vec![24.0, 100.0];
+    assert_eq!(m.kurtosis_scale(), 32.0, "the same without the zero's");
+    // Variances whose squares are subnormal: the plain ratio, rounded as it
+    // is there, not the scaled one's.
+    m.fourth_scale = 0;
+    m.vals = vec![1.3e-160, 0.7e-160];
+    m.fourth = vec![3.3 * 1.3e-160 * 1.3e-160, 3.3 * 0.7e-160 * 0.7e-160];
+    let (m4, l2) = (
+        m.fourth[0] + m.fourth[1],
+        1.3e-160f64 * 1.3e-160 + 0.7e-160 * 0.7e-160,
+    );
+    let plain = m4 / (3.0 * l2);
+    assert!(plain > 1.0 && l2 < f64::MIN_POSITIVE, "{plain} {l2}");
+    assert_eq!(m.kurtosis_scale().to_bits(), plain.to_bits());
+    assert_ne!(
+        m.kurtosis_scale_scaled().to_bits(),
+        plain.to_bits(),
+        "the scaled ratio is the other"
+    );
+}
+
+/// A saved state whose fourth moments' power of two is not one a stream
+/// writes (below 0, or past what the doubles hold) is refused.
+#[test]
+fn a_state_with_a_fourth_scale_no_stream_writes_is_refused() {
+    let mut m = StreamPca::new(cfg(3, 2, PcaMethod::Svd, Decay::Lam(0.9))).unwrap();
+    for i in 0..10 {
+        let x = f64::from(i);
+        m.step(&[x, x * x % 7.0, 1.0], &[], 1.0, 1.0);
+    }
+    assert!(StreamPca::restore(&m.state()).is_ok());
+    for (what, s) in [("negative", -1), ("past the doubles", 1_000_000)] {
+        let mut bad = m.clone();
+        bad.fourth_scale = s;
+        assert!(StreamPca::restore(&bad.state()).is_err(), "{what}");
+    }
+}
+
+/// A direction whose variance has decayed to the least doubles and below has
+/// none: its row is 0 and its variance 0, never a NaN (the norm of a vector
+/// that underflowed to 0 is 0, not a quotient by it).
+#[test]
+fn a_direction_decayed_past_the_doubles_is_zero_not_not_a_number() {
+    for method in [PcaMethod::Ccipca] {
+        let mut m = StreamPca::new(cfg(3, 2, method, Decay::Lam(0.5))).unwrap();
+        let mut s = 5u64;
+        for i in 0..40 {
+            let x = [uniform(&mut s), 2.0 * uniform(&mut s), uniform(&mut s)];
+            m.step(&x, &[], if i == 0 { 0.0 } else { 1.0 }, 1.0);
+        }
+        for i in 0..1500 {
+            m.step(&[1.0, 2.0, 3.0], &[], 1.0, 1.0);
+            assert!(
+                m.vals.iter().chain(&m.rows).all(|v| v.is_finite()),
+                "row {i}: {:?} {:?}",
+                m.vals,
+                m.rows
+            );
+        }
+    }
+}

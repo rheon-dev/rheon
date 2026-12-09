@@ -1287,4 +1287,119 @@ mod tests {
         bad3.fifo.push_back(999);
         assert!(RandomCutForest::restore(&bad3.state()).is_err());
     }
+    /// The bytes the forest holds at the points it holds now
+    /// ([`crate::OnlineModel::grown_bytes`]): the whole, not none and not a byte.
+    #[test]
+    fn grown_bytes_is_the_forest_at_its_points() {
+        use crate::OnlineModel;
+        let mut m = RandomCutForest::new(cfg(1)).unwrap();
+        let fresh = m.grown_bytes().expect("held");
+        assert!(fresh > 1);
+        for i in 0..20 {
+            m.step(&[i as f64, (i * i % 7) as f64], &[], 1.0, 1.0);
+        }
+        let grown = m.grown_bytes().unwrap();
+        assert_eq!(grown, m.cfg().state_bytes_at(20.min(m.cfg().tree_size)));
+        assert!(grown > fresh);
+    }
+    /// The state's bytes from its parts: a branch holds 28 bytes and a
+    /// point's `d` doubles at 16 each (the box's two ends), a leaf 12, a
+    /// tree one leaf more than its branches; the ring holds `tree_size`
+    /// points of `d` doubles and 8 bytes; a shingle keeps the `shingle − 1`
+    /// rows before; and 8 are the group's. Worked by hand for `d = 2`.
+    #[test]
+    fn the_state_bytes_are_the_trees_ring_and_shingle() {
+        let c = cfg(1);
+        // 8 trees; at `p` points a tree holds `60 p + 12 (p + 1)`; the ring
+        // `32 × (16 + 8)` = 768; no shingle; 8.
+        assert_eq!(c.state_bytes_at(0), 8 * 12 + 768 + 8);
+        assert_eq!(c.state_bytes_at(10), 8 * (600 + 132) + 768 + 8);
+        assert_eq!(c.state_bytes_at(32), 8 * (1920 + 396) + 768 + 8);
+        assert_eq!(c.state_bytes(), c.state_bytes_at(32));
+        assert_eq!(c.state_bytes_at(1000), c.state_bytes(), "at most tree_size");
+        // A shingle of 3 over 2 features: `d = 6`, branch 124, the ring
+        // `32 × (48 + 8)`, and two earlier rows of 2 doubles.
+        let s = cfg(3);
+        assert_eq!(
+            s.state_bytes_at(5),
+            8 * (5 * 124 + 6 * 12) + 32 * 56 + 2 * 2 * 8 + 8
+        );
+        let wide = RandomCutForestCfg {
+            n_features: usize::MAX,
+            shingle_size: 2,
+            ..cfg(1)
+        };
+        assert_eq!(wide.state_bytes(), u64::MAX);
+    }
+    /// A leaf's count is the live ring slots that map to it, and the slot it
+    /// keeps is one of them: a tree whose counts agree but whose leaf keeps
+    /// a slot of another leaf is refused, and so is one whose count is not
+    /// what maps to it though its kept slot does.
+    #[test]
+    fn a_leaf_must_count_its_slots_and_keep_one_of_them() {
+        let mut m = RandomCutForest::new(cfg(1)).unwrap();
+        for x in [[1.0, 1.0], [1.0, 1.0], [3.0, 5.0], [7.0, 2.0], [0.0, 9.0]] {
+            m.step(&x, &[], 1.0, 1.0);
+        }
+        let (size, d) = (m.cfg.tree_size, m.cfg.d_eff().unwrap());
+        let mut live = vec![false; size + 1];
+        for &s in &m.fifo {
+            live[s as usize] = true;
+        }
+        let tree = m.trees[0].clone();
+        assert_eq!(tree.validate(size, d, &live), None);
+        // The leaf of the point seen twice, and one of another leaf's.
+        let two = tree
+            .nodes
+            .iter()
+            .position(|n| n.is_leaf && n.count == 2)
+            .unwrap();
+        let other = tree
+            .nodes
+            .iter()
+            .position(|n| n.is_leaf && n.count == 1)
+            .unwrap();
+        // It keeps a slot that maps to another leaf: every count agrees.
+        let mut kept = tree.clone();
+        kept.nodes[two].dim_or_slot = tree.nodes[other].dim_or_slot;
+        assert!(kept.validate(size, d, &live).is_some());
+        // One of its two slots maps to the other leaf instead: the counts of
+        // both leaves disagree with what maps to them, and each keeps a slot
+        // of its own.
+        let mut moved = tree.clone();
+        let mine: Vec<usize> = (0..=size)
+            .filter(|&s| tree.slot_leaf[s] == two as u32)
+            .collect();
+        assert_eq!(mine.len(), 2);
+        let keeps = tree.nodes[two].dim_or_slot as usize;
+        let go = mine.into_iter().find(|&s| s != keeps).unwrap();
+        moved.slot_leaf[go] = other as u32;
+        assert!(moved.validate(size, d, &live).is_some());
+    }
+
+    /// A cap that is not given is the larger of the group's default and the
+    /// bytes of the default forest at the spec's width: the default's trees
+    /// and points, not the config's own.
+    #[test]
+    fn the_default_cap_is_the_default_forests_at_this_width() {
+        let wide = RandomCutForestCfg {
+            n_features: 64,
+            n_trees: 2,
+            tree_size: 8,
+            ..cfg(1)
+        };
+        let default_forest = RandomCutForestCfg {
+            n_trees: RCF_DEFAULT_TREES,
+            tree_size: RCF_DEFAULT_TREE_SIZE,
+            ..wide.clone()
+        };
+        assert!(default_forest.state_bytes() > crate::DEFAULT_STATE_BYTES);
+        assert!(wide.state_bytes() < crate::DEFAULT_STATE_BYTES);
+        assert_eq!(wide.cap_bytes(), default_forest.state_bytes());
+        let given = RandomCutForestCfg {
+            max_state_bytes: Some(1 << 20),
+            ..wide
+        };
+        assert_eq!(given.cap_bytes(), 1 << 20);
+    }
 }

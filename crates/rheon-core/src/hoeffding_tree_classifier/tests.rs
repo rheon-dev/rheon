@@ -608,3 +608,14 @@ fn a_class_without_variance_does_not_win_on_its_prior_alone() {
     let p = m.predict(&vec![0.0; k], 1.0);
     assert_eq!(p.pred[0], 1.0, "{:?}", p.pred);
 }
+
+/// The bytes the model's state holds now, as its own accountant counts them
+/// ([`OnlineModel::grown_bytes`]): the whole of it, not none, and not a byte.
+#[test]
+fn grown_bytes_is_the_trees_reserve() {
+    use crate::OnlineModel;
+    let m = HoeffdingTreeClassifier::new(default_cfg(2, 2)).unwrap();
+    let b = m.grown_bytes().expect("held");
+    assert!(b > 1);
+    assert_eq!(b, m.reserved_bytes());
+}
