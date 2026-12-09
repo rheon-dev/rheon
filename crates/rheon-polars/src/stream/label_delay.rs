@@ -1111,9 +1111,11 @@ mod prior_tests {
         let mut pending = HeldRows::default();
         // Run-local row 1 of a run starting at 1: the third row of the
         // column, at floats 6 to 9.
+        // The run's rows in the chunk: run-local row `ri` is chunk row
+        // `ri + 1`.
         let view = PriorView {
             width: 3,
-            base: 1,
+            rows: &[1, 2, 3],
             pre: &[],
             post: &post,
         };
