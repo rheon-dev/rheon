@@ -153,7 +153,7 @@ print(f"{given.height} intervals given, {covered:.3f} of them held the delay tha
 ```
 
 ```text
-19975 intervals given, 0.900 of them held the delay that landed, half-width 23.7 minutes
+19957 intervals given, 0.900 of them held the delay that landed, half-width 23.7 minutes
 ```
 
 **How `label_clock` orders the rows it holds, and what it refuses:**
