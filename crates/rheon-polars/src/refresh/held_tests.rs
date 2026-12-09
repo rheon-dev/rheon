@@ -393,3 +393,48 @@ fn a_state_holding_points_is_checked_on_load() {
         );
     }
 }
+
+/// A held point whose ticks, last values or clocks do not fit the series
+/// is refused by a feed, each of the three alone: a state in memory that
+/// the load's own check did not see (the check on load has refused every
+/// file whose points are wrong).
+#[test]
+fn a_feed_refuses_held_points_that_do_not_fit_each_one_alone() {
+    let df = ticks(160);
+    let c = cols(false, KEEP);
+    let mut whole = RefreshTime::new(names(), true).unwrap();
+    let all = whole.feed(&df, &c).unwrap();
+    let t = all.column("time_refresh").unwrap().f64().unwrap();
+    let r = (1..t.len()).find(|&r| t.get(r) == t.get(r - 1)).unwrap();
+    let held = |rt: &mut RefreshTime| {
+        *rt = RefreshTime::new(names(), true).unwrap();
+        rt.feed_limited(&df, &c, Some(r)).unwrap();
+        assert!(rt.held.is_some());
+    };
+    let mut rt = RefreshTime::new(names(), true).unwrap();
+    // The untouched state is fed on: the points come back first.
+    held(&mut rt);
+    let rest = df.slice(rt.rows_fed as i64, df.height() - rt.rows_fed);
+    assert!(rt.feed(&rest, &c).is_ok());
+    for (what, damage) in [
+        (
+            "ticks",
+            (|h: &mut Held| h.points[0].1.push(1)) as fn(&mut Held),
+        ),
+        ("last values", |h: &mut Held| {
+            h.points[0].2.pop();
+        }),
+        ("clocks", |h: &mut Held| {
+            h.ats = Some(vec![vec![]; h.points.len()]);
+        }),
+    ] {
+        held(&mut rt);
+        damage(rt.held.as_mut().unwrap());
+        let rest = df.slice(rt.rows_fed as i64, df.height() - rt.rows_fed);
+        let e = rt.feed(&rest, &c).unwrap_err().to_string();
+        assert!(
+            e.contains("the held points of the state do not fit its series"),
+            "{what}: {e}"
+        );
+    }
+}

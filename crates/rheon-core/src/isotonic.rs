@@ -1094,3 +1094,7 @@ impl OnlineModel for Isotonic {
 #[cfg(test)]
 #[path = "isotonic/tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "isotonic/accessor_tests.rs"]
+mod accessor_tests;

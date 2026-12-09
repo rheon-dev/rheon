@@ -445,3 +445,7 @@ impl Blocks {
         (fx, fy)
     }
 }
+
+#[cfg(test)]
+#[path = "blocks/tests.rs"]
+mod tests;

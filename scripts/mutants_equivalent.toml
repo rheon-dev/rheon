@@ -2765,6 +2765,115 @@ mutation = "replace <impl Clone for FactorWork>::clone -> Self with Default::def
 line_has = "Self::default()"
 why = "the body is `Self::default()` already: a copy of the working space keeps none of it by design"
 
+# PLAN 586 C4's block repair (isotonic/blocks.rs, exact.rs, fit.rs) and the
+# polars survivors of CI run 48089451704 no test can catch (worker I,
+# mutants 919).
+
+[[equivalent]]
+file = "crates/rheon-core/src/isotonic/exact.rs"
+function = "order"
+mutation = "replace > with >="
+line_has = "Some(&v) if v > 0.0 => 1,"
+why = """`grow` drops every zero component (`err != 0.0`, `q != 0.0`), so \
+`d.last()` is `None`, the exact sum being 0, or a component that is not 0: \
+`v > 0.0` and `v >= 0.0` agree on each (a NaN fails both alike)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/isotonic/exact.rs"
+function = "order"
+mutation = "replace < with <="
+line_has = "Some(&v) if v < 0.0 => -1,"
+why = "as above: `d.last()` is never 0, so `v < 0.0` and `v <= 0.0` agree (a NaN fails both alike)"
+
+[[equivalent]]
+file = "crates/rheon-core/src/isotonic/blocks.rs"
+function = "Blocks::inserted"
+mutation = "replace - with +"
+line_has = "let (a, b) = (self.of(lo).min(k), self.of(hi - 1).max(k) + 1);"
+columns = [54]
+why = """`hi - 1` only bounds how many blocks beside the point are formed \
+again; each block's sums are taken from its points whenever it is formed, \
+and the blocks past the edit are blocks of the exact fit, which \
+pool-adjacent-violators over their points forms as themselves, so forming \
+one more block again leaves every start, weight and sum the same to the \
+bit, and costs only the work (`the_repaired_fit_is_the_fit_formed_in_full_after_every_row` \
+and `a_repaired_fit_is_the_exact_fit_after_every_edit` hold either way)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/isotonic/blocks.rs"
+function = "Blocks::inserted"
+mutation = "replace - with /"
+line_has = "let (a, b) = (self.of(lo).min(k), self.of(hi - 1).max(k) + 1);"
+columns = [54]
+why = "as above: `hi / 1` is `hi`, one row past the point, so at most one more block is formed again, as itself"
+
+[[equivalent]]
+file = "crates/rheon-core/src/isotonic/blocks.rs"
+function = "Blocks::read"
+mutation = "replace - with +"
+line_has = "return at(n - 1);"
+columns = [25]
+why = """`at(i)` reads the block holding row `i`, and no block begins past row \
+`n - 1`, so every `i` from `n - 1` on is in the last block: `n + 1` reads \
+the block `n - 1` does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/isotonic/blocks.rs"
+function = "Blocks::read"
+mutation = "replace - with /"
+line_has = "return at(n - 1);"
+columns = [25]
+why = "as above: `n / 1` is `n`, past the last row, in the last block"
+
+[[equivalent]]
+file = "crates/rheon-core/src/isotonic/fit.rs"
+function = "line"
+mutation = "replace * with /"
+line_has = "r = slope * (x - x1) + y1;"
+columns = [19]
+why = """this second try runs only where the first, `slope * (x - x0) + y0`, \
+is NaN, which with `x - x0` above 0 takes a slope that is 0 (a width that \
+overflowed to infinity, so `x - x0` is infinity too, and `x - x1` is then \
+finite) or infinite (an infinite end or a rise that overflowed, over a \
+finite width, so `x - x1` is finite); `x - x1` is below 0 and not 0, so \
+`0 * d` and `0 / d` are both a zero and `inf * d` and `inf / d` the same \
+infinity (the slope NaN gives NaN either way)"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/spec/diagnostics.rs"
+function = "Spec::cap_share"
+mutation = "replace || with &&"
+line_has = "if cap == 0 || cap > rheon_core::STATE_BYTES_CEILING {"
+why = """`part_cap` hands a cap outside its range on whole, `Some(cap)`, for \
+exactly these two (0, and past the ceiling), so with the guard gone the \
+next check, `part >= cap`, returns `None` for the same caps; within the \
+range neither side is true"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/windows_frame.rs"
+function = "<impl Clone for IncrUndo>::clone"
+mutation = "replace <impl Clone for IncrUndo>::clone -> Self with Default::default()"
+line_has = "Self::default()"
+why = "the body is `Self::default()` already: a copy of a run starts with an empty log"
+
+[[equivalent]]
+file = "crates/rheon-polars/src/windows_frame.rs"
+function = "IncrUndo::save"
+mutation = "replace < with <="
+line_has = "if self.seen.len() < self.len {"
+why = "at `seen.len() == len` the `resize(len, false)` it adds leaves the vector as it is"
+
+[[equivalent]]
+file = "crates/rheon-polars/src/windows_frame.rs"
+function = "WindowsRun::feed_inner"
+mutation = "replace < with <="
+line_has = "if consumed < n {"
+why = """at `consumed == n` the chunk was read whole, and `rewind_increments` \
+puts the log's state back and steps the increments over the same `n` rows \
+from it: `step_increments` is a function of the state and the rows, so the \
+state it ends in is the one the chunk's own pass reached; the output is the \
+same, and the cost a second pass of the chunk"""
+
 [[equivalent]]
 file = "crates/rheon-core/src/hmm.rs"
 function = "Hmm::read_into"
