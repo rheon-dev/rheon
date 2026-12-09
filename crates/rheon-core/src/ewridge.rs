@@ -5452,3 +5452,6 @@ mod prior_leverage_tests;
 
 #[cfg(test)]
 mod solve_scratch_tests;
+
+#[cfg(test)]
+mod leverage_oracle_tests;
