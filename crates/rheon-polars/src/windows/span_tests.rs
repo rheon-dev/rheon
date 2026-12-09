@@ -1,8 +1,10 @@
 //! The refusal of a row whose clock runs past the largest double from its
 //! group's origin (`Refusal::Span`), taken before the row is: its state is
-//! untouched, and each event that starts the group's windows over lets the
-//! row in instead (a restart, a reset, a new session, a gap past the cap),
-//! on the stream's clock and on the group's own.
+//! untouched, and each event that starts the group's windows over, a new
+//! session or a gap past the cap, lets the row in instead, on the stream's
+//! clock and on the group's own. (A step back that resets the clock cannot
+//! meet a span past the doubles: a step that long is refused as a step back
+//! first.)
 use rheon_core::{ClockCfg, OnClockReset};
 
 use super::*;

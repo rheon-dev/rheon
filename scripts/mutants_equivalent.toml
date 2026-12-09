@@ -4324,3 +4324,18 @@ function = "still_ours"
 mutation = "replace still_ours -> io::Result<bool> with Ok(false)"
 line_has = "fn still_ours(_handle: &File, _path: &Path) -> io::Result<bool> {\n    Ok(true)"
 why = """the function is `#[cfg(not(unix))]`'s: it is not compiled where the tests and the mutation pass run (Linux, macOS), so no test there can run it"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/windows/cross.rs"
+function = "Cross::row"
+mutation = "replace > with >="
+line_has = "if usable_weight(w) && w > 0.0 { w } else { 0.0 },"
+why = """at `w == 0` the arm's value is `w`, 0.0, and the other arm's is 0.0"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/bank/cap_prepass.rs"
+function = "refusal"
+mutation = "replace + with *"
+line_has = "let prior_in = prior_rows.map(|p| p.view(base + off));"
+why = """the pre-pass measures the bytes the rows would take the state to, and a column prior's values move no byte of it: a held row keeps a prior of a width fixed by the spec (NaN where the view gives it none), and `PriorView::pre_at` and `post_at` read through `get`, so a view at another row gives other numbers or none, never another size or a panic"""
+
