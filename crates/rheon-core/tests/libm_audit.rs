@@ -103,6 +103,12 @@ const AUDIT: &[Entry] = &[
         note: "AMF classifier prequential log-loss accumulates into node CTW log_weight across rows",
     },
     Entry {
+        path: "rheon-core/src/amrules.rs",
+        case: Case::DiscreteOutcome,
+        fns: &["log"],
+        note: "AMRules Hoeffding expansion bound and Cantelli anomaly score decide discrete rule expansions and skips",
+    },
+    Entry {
         path: "rheon-core/src/ar.rs",
         case: Case::DiscreteOutcome,
         fns: &["log"],

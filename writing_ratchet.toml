@@ -636,6 +636,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [messages."crates/rheon-core/src/amf/regressor.rs"]
 
+[messages."crates/rheon-core/src/amrules.rs"]
+
 [messages."crates/rheon-core/src/ar.rs"]
 
 [messages."crates/rheon-core/src/arf.rs"]
@@ -963,6 +965,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 [vocabulary."crates/rheon-core/src/amf/classifier.rs#messages"]
 
 [vocabulary."crates/rheon-core/src/amf/regressor.rs#messages"]
+
+[vocabulary."crates/rheon-core/src/amrules.rs#messages"]
 
 [vocabulary."crates/rheon-core/src/ar.rs#messages"]
 

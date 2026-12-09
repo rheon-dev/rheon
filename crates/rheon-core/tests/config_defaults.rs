@@ -12,16 +12,16 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use rheon_core::{
-    Adwin, AdwinCfg, AdwinRange, AmfClassifier, AmfClassifierCfg, AmfRegressor, AmfRegressorCfg,
-    ArfAggregation, ArfClassifier, ArfClassifierCfg, ArfMaxFeatures, ArfRegressor, ArfRegressorCfg,
-    AuditCfg, AuditDistinctCfg, BocpdCfgExtras, ClockCfg, DEFAULT_ARF_ADWIN_MAX_WIDTH,
-    DEFAULT_HAT_ADWIN_MAX_WIDTH, Decay, Dependence, DependenceCfg, DependenceMeasure, EvidenceCfg,
-    EwClassOpts, HatClassifier, HatClassifierCfg, HatRegressor, HatRegressorCfg, HmmCfgExtras,
-    HoeffdingTreeClassifier, HoeffdingTreeClassifierCfg, HoeffdingTreeRegressor,
-    HoeffdingTreeRegressorCfg, Holt, HoltCfg, HoltSeason, HoltStart, KalmanFilter, KalmanObs,
-    Kswin, KswinCfg, LeafLinearCfg, LeafLinearKind, LeafPrediction, LeafQuantileCfg, OnClockReset,
-    RegLeafPrediction, SarimaEstimate, SgtClassifier, SgtClassifierCfg, SgtRegressor,
-    SgtRegressorCfg, SplitCriterion, WindowClosed,
+    Adwin, AdwinCfg, AdwinRange, AmRules, AmRulesCfg, AmfClassifier, AmfClassifierCfg,
+    AmfRegressor, AmfRegressorCfg, ArfAggregation, ArfClassifier, ArfClassifierCfg, ArfMaxFeatures,
+    ArfRegressor, ArfRegressorCfg, AuditCfg, AuditDistinctCfg, BocpdCfgExtras, ClockCfg,
+    DEFAULT_AMRULES_ADWIN_MAX_WIDTH, DEFAULT_ARF_ADWIN_MAX_WIDTH, DEFAULT_HAT_ADWIN_MAX_WIDTH,
+    Decay, Dependence, DependenceCfg, DependenceMeasure, EvidenceCfg, EwClassOpts, HatClassifier,
+    HatClassifierCfg, HatRegressor, HatRegressorCfg, HmmCfgExtras, HoeffdingTreeClassifier,
+    HoeffdingTreeClassifierCfg, HoeffdingTreeRegressor, HoeffdingTreeRegressorCfg, Holt, HoltCfg,
+    HoltSeason, HoltStart, KalmanFilter, KalmanObs, Kswin, KswinCfg, LeafLinearCfg, LeafLinearKind,
+    LeafPrediction, LeafQuantileCfg, OnClockReset, RegLeafPrediction, SarimaEstimate,
+    SgtClassifier, SgtClassifierCfg, SgtRegressor, SgtRegressorCfg, SplitCriterion, WindowClosed,
 };
 
 /// Every `pub struct *Cfg` in `crates/rheon-core/src/`, sorted: a new config
@@ -31,6 +31,7 @@ const ALL_CORE_CFGS: &[&str] = &[
     "AdwinCfg",
     "AmfClassifierCfg",
     "AmfRegressorCfg",
+    "AmRulesCfg",
     "ArCfg",
     "ArfClassifierCfg",
     "ArfRegressorCfg",
@@ -99,6 +100,7 @@ const DEFAULT_CORE_CFGS: &[&str] = &[
     "AdwinCfg",
     "AmfClassifierCfg",
     "AmfRegressorCfg",
+    "AmRulesCfg",
     "ArfClassifierCfg",
     "ArfRegressorCfg",
     "AuditDistinctCfg",
@@ -387,6 +389,29 @@ fn every_default_core_config_matches_its_documented_defaults_and_validates() {
     assert_eq!(amfr.slot, 0);
     AmfRegressor::new(amfr.clone()).unwrap();
     roundtrip_named(&amfr, "AmfRegressorCfg::default()");
+
+    // AmRulesCfg
+    let amr = AmRulesCfg::default();
+    assert_eq!(amr.n_features, 1);
+    assert_eq!(amr.n_targets, 1);
+    assert_eq!(amr.n_min, 200.0);
+    assert_eq!(amr.delta, 1e-7);
+    assert_eq!(amr.tau, 0.05);
+    assert_eq!(amr.pred_type, RegLeafPrediction::Adaptive);
+    assert_eq!(amr.pred_model, LeafLinearCfg::default());
+    assert_eq!(amr.min_samples_split, 5.0);
+    assert_eq!(amr.radius, 0.25);
+    assert_eq!(amr.max_slots, 32);
+    assert_eq!(amr.drift_delta, Some(0.002));
+    assert_eq!(amr.adwin_max_width, DEFAULT_AMRULES_ADWIN_MAX_WIDTH);
+    assert_eq!(amr.anomaly_threshold, Some(-0.75));
+    assert_eq!(amr.m_min, 30.0);
+    assert!(amr.ordered_rule_set);
+    assert_eq!(amr.max_rules, None);
+    assert_eq!(amr.min_weight, 0.0);
+    assert_eq!(amr.max_state_bytes, None);
+    AmRules::new(amr.clone()).unwrap();
+    roundtrip_named(&amr, "AmRulesCfg::default()");
 
     // ArfClassifierCfg
     let arfc = ArfClassifierCfg::default();

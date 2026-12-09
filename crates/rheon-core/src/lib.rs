@@ -65,6 +65,7 @@
 //! See `docs/PLAN.md` §2 and §4.
 
 pub mod amf;
+pub mod amrules;
 mod ar;
 pub mod arf;
 mod audit;
@@ -190,6 +191,10 @@ mod window_moments;
 pub use amf::{
     AmfClassifier, AmfClassifierCfg, AmfRegressor, AmfRegressorCfg, amf_clf_node_bytes,
     amf_clf_tree_bytes, amf_reg_node_bytes, amf_reg_tree_bytes,
+};
+pub use amrules::{
+    AmRules, AmRulesCfg, DEFAULT_AMRULES_ADWIN_MAX_BUCKETS, DEFAULT_AMRULES_ADWIN_MAX_WIDTH,
+    MIN_AMRULES_ADWIN_MAX_WIDTH, RuleLiteral, amrules_rule_base_bytes, amrules_splitter_reserve,
 };
 pub use ar::{Ar, ArCfg, ArSelect, check_lags as check_ar_lags};
 pub use arf::{
