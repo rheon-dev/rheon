@@ -185,3 +185,61 @@ fn grown_bytes_is_the_runs_and_the_warm_up_it_holds() {
     let w = Bocpd::new(warming(2)).unwrap();
     assert!(w.grown() > 1);
 }
+
+/// A known variance is checked only where the emission is the known
+/// variance, and by the variance's own square over the prior precision: the
+/// prior variance of a regime's mean, `obs_var / kappa`, times `obs_var`
+/// must be a normal double.
+#[test]
+fn the_known_variances_product_is_refused_only_where_it_is_not_a_normal_double() {
+    let known = |obs: Option<Vec<f64>>, kappa: f64| BocpdCfg {
+        emission: BocpdEmission::KnownVariance,
+        prior_kappa: kappa,
+        extras: obs.map(|v| {
+            Box::new(BocpdCfgExtras {
+                nb_hazard: None,
+                obs_var: Some(v),
+                max_state_bytes: None,
+            })
+        }),
+        prior_scale: None,
+        ..cfg(2)
+    };
+    // `obs_var / kappa = 1e-310` is subnormal, its product with `1e-160` zero.
+    assert!(known(Some(vec![1e-160]), 1e150).refuse_unusable().is_err());
+    // The same variance at a unit precision: `1e-320`, no better; at a
+    // precision of 1e-150 the prior variance is `1e-10`, a normal product.
+    assert!(known(Some(vec![1e-160]), 1.0).refuse_unusable().is_err());
+    assert!(known(Some(vec![1e-160]), 1e-150).refuse_unusable().is_ok());
+    assert!(known(Some(vec![1.0, 2.0]), 1.0).refuse_unusable().is_ok());
+    // Another emission reads no known variance, whatever is set; and a
+    // known-variance emission with none set has nothing to check.
+    let other = BocpdCfg {
+        emission: BocpdEmission::Diag,
+        ..known(Some(vec![1e-160]), 1e150)
+    };
+    assert!(other.refuse_unusable().is_ok());
+    assert!(known(None, 1.0).refuse_unusable().is_ok());
+}
+
+/// A saved run's length is a whole count of rows, and the fold keeps none
+/// past `max_run − 1`: that one is a state, the next is not.
+#[test]
+fn a_saved_runs_length_may_be_at_most_the_most_the_fold_keeps() {
+    let mut c = cfg(2);
+    c.max_run = 10;
+    let mut m = Bocpd::new(c).unwrap();
+    let mut n = Normals::new(9);
+    for _ in 0..30 {
+        m.step(&[n.normal(), n.normal()], &[], 1.0, 1.0);
+    }
+    let load =
+        |m: &Bocpd| Bocpd::restore(&crate::State::new(ModelState::Bocpd(Box::new(m.clone()))));
+    assert!(load(&m).is_ok());
+    let longest = m.runs.iter().map(|r| r.len).fold(0.0, f64::max);
+    assert_eq!(longest, 9.0, "the fold keeps runs to max_run − 1");
+    let mut over = m.clone();
+    let at = over.runs.iter().position(|r| r.len == 9.0).unwrap();
+    over.runs[at].len = 10.0;
+    assert!(load(&over).is_err(), "a run of max_run rows");
+}

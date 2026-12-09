@@ -3644,3 +3644,41 @@ fn grown_bytes_is_the_sketches_and_refit_buffers() {
     let grown = m.grown_bytes().unwrap();
     assert!(grown > 1 && grown >= fresh, "{fresh} {grown}");
 }
+
+/// A state holds the squares of its weights only under a quantile loss, one
+/// a target, each at least 0 (infinite past the doubles): a Huber state that
+/// holds any, a quantile state of the wrong width, and a negative or NaN
+/// square are each refused.
+#[test]
+fn a_state_with_squared_weights_its_loss_does_not_keep_is_refused() {
+    use crate::{OnlineModel, State};
+    let fed = |loss| {
+        let mut m = Robust::new(cfg(2, 2, loss)).unwrap();
+        for i in 0..30 {
+            let x = [f64::from(i) * 0.1, f64::from(i % 5)];
+            m.step(&x, &[Some(1.0 + x[0]), Some(2.0 - x[1])], 1.0, 1.0);
+        }
+        m
+    };
+    let load =
+        |m: &Robust| Robust::restore(&State::new(crate::ModelState::Robust(Box::new(m.clone()))));
+    let mut huber = fed(RobustLoss::Huber { delta: 1.5 });
+    assert!(load(&huber).is_ok());
+    assert!(huber.wsq.is_empty());
+    huber.wsq = vec![1.0, 1.0];
+    assert!(load(&huber).is_err(), "a Huber fit keeps no squares");
+    let mut q = fed(RobustLoss::Quantile { tau: 0.5 });
+    assert!(load(&q).is_ok());
+    assert_eq!(q.wsq.len(), 2);
+    let good = q.wsq.clone();
+    q.wsq = vec![1.0];
+    assert!(load(&q).is_err(), "one square for two targets");
+    q.wsq = vec![good[0], f64::INFINITY];
+    assert!(load(&q).is_ok(), "past the doubles is infinite");
+    for bad in [-1.0, f64::NAN] {
+        q.wsq = vec![good[0], bad];
+        assert!(load(&q).is_err(), "{bad}");
+    }
+    q.wsq = Vec::new();
+    assert!(load(&q).is_ok(), "a state with none");
+}
