@@ -243,3 +243,16 @@ fn a_saved_runs_length_may_be_at_most_the_most_the_fold_keeps() {
     over.runs[at].len = 10.0;
     assert!(load(&over).is_err(), "a run of max_run rows");
 }
+
+/// A cap given to a model without extras is kept in the extras it is given.
+#[test]
+fn a_state_cap_given_to_a_model_without_extras_is_kept() {
+    let mut m = Bocpd::new(cfg(2)).unwrap();
+    assert_eq!(m.cfg().max_state_bytes(), None);
+    m.set_state_cap(Some(123_456));
+    assert_eq!(m.cfg().max_state_bytes(), Some(123_456));
+    m.set_state_cap(Some(654_321));
+    assert_eq!(m.cfg().max_state_bytes(), Some(654_321));
+    m.set_state_cap(None);
+    assert_eq!(m.cfg().max_state_bytes(), None);
+}
