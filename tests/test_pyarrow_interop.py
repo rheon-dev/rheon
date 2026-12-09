@@ -217,6 +217,32 @@ def test_coef_crosses_as_a_list() -> None:
     assert out["numpy"][1] == 3, out
 
 
+def test_withheld_reason_crosses_as_polars_exports_a_categorical() -> None:
+    """``withheld_reason`` is a dictionary of names, and it leaves as polars'
+    own export of a categorical column does (``Series.to_arrow()``):
+    ``large_string`` names over ``uint32`` keys, which pyarrow casts to plain
+    strings with the reasons ``fit_predict`` gives. Over ``string_view``
+    names, the bank's working form, pyarrow 25.0.1 had no kernel for the
+    cast (no ``array_take`` of a view array by ``uint32`` keys), and
+    ClickHouse 24.8 refused the type. No field of the output is a view."""
+    out = _child(
+        """
+        arr = pa.array(fresh())
+        reason = arr.type.field("withheld_reason").type
+        own = pl.Series(["a"], dtype=pl.Categorical).to_arrow().type
+        result["types"] = [str(reason.value_type), str(reason.index_type)]
+        result["polars"] = [str(own.value_type), str(own.index_type)]
+        result["cast"] = arr.field("withheld_reason").cast(pa.string()).to_pylist()
+        result["want"] = want["withheld_reason"].cast(pl.String).to_list()
+        result["views"] = [f.name for f in arr.type if "view" in str(f.type)]
+        """
+    )
+    assert out["types"] == out["polars"] == ["large_string", "uint32"], out
+    assert out["cast"] == out["want"], out
+    assert any(r is not None for r in out["want"]), "no row is withheld with a reason"
+    assert out["views"] == [], out
+
+
 def test_pyarrow_validates_the_output_in_full() -> None:
     """`pa.array` imports a capsule without validating it; `validate(full=True)`
     walks every offset, dictionary index and null count (review 2026-09-25)."""
