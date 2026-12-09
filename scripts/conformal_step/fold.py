@@ -173,6 +173,7 @@ def schedule(t, avail, resid, w, half_life, gap_cap):
     order = np.lexsort((rows, avail[rows], at))
     rows, at = rows[order], at[order]
     lam, sigma = _spread(avail[rows], resid[rows], w[rows], float(half_life), float(gap_cap))
+    lam_arrival, f = _arrival(t, w, rows, float(half_life), float(gap_cap))
     released_before = np.searchsorted(at, np.arange(n), side="left")
     served_after = np.searchsorted(at, np.arange(n), side="right")
     held_before = np.cumsum(holds) - holds - released_before
@@ -184,7 +185,52 @@ def schedule(t, avail, resid, w, half_life, gap_cap):
         "released_before": released_before,
         "held_before": held_before,
         "served_after": served_after,
+        "lam_arrival": lam_arrival,
+        "f": f,
     }
+
+
+def _arrival(t, w, rows, half_life, gap_cap):
+    """Each release dated by its row's arrival, as the bank dates it since
+    review 584's P4a-11 (`label_delay.rs`, `release_labels`): on the capped
+    clock of arrivals (each step between rows of weight capped at
+    `gap_cap`), a row newer than the newest one learned decays by the clock
+    between the two and becomes the newest (`lam`, `f` 1); an older one
+    decays nothing (`lam` 1) and weighs `2^(-age/half_life)` of its weight
+    (`f`), `age` how much older it is. The newest starts at the stream's
+    first row of weight. `_spread`'s `lam`, dated by label times, is the
+    pre-P4a-11 dating the radius candidates were measured under."""
+    # The clock between two rows: one subtraction of their raw values where
+    # no capped step lies between them (the bank's stamp), else the sum of
+    # the capped steps.
+    stamp = np.zeros(len(t))
+    caps = np.zeros(len(t), dtype=np.int64)
+    last = None
+    acc, n_caps = 0.0, 0
+    for i in range(len(t)):
+        if w[i] > 0.0:
+            if last is not None:
+                step = t[i] - t[last]
+                if step > gap_cap:
+                    step, n_caps = gap_cap, n_caps + 1
+                acc += step
+            last = i
+        stamp[i], caps[i] = acc, n_caps
+
+    def since(a, b):
+        return t[a] - t[b] if caps[a] == caps[b] else stamp[a] - stamp[b]
+
+    newest = int(np.argmax(w > 0.0))
+    lam = np.ones(len(rows))
+    f = np.ones(len(rows))
+    for k, j in enumerate(rows):
+        ahead = since(j, newest)
+        if ahead >= 0.0:
+            lam[k] = math.exp2(-(ahead / half_life))
+            newest = j
+        else:
+            f[k] = math.exp2(-(-ahead / half_life))
+    return lam, f
 
 
 @nb.njit(cache=True)
@@ -378,7 +424,22 @@ def track(sched, resid, w, coverage, rate=0.05, kind="fixed", c=1.0):
 
 @nb.njit(cache=True)
 def _track_m(
-    n, rows, at, lam, released_before, held_before, resid, w, sig_row, alpha, rate, auto, c, g, zq
+    n,
+    rows,
+    at,
+    lam,
+    f,
+    released_before,
+    held_before,
+    resid,
+    w,
+    sig_row,
+    alpha,
+    rate,
+    auto,
+    c,
+    g,
+    zq,
 ):
     """The bank's tracker since task 368: the radius shown to row i is
     `m * sig_row[i]` (the spread the row reads), a release steps `m` by
@@ -403,8 +464,13 @@ def _track_m(
                 w_rows *= lm
                 k += 1
                 continue
-            w_rows = lm * w_rows + 1.0
-            w_mean += (w[j] - w_mean) / w_rows
+            # The release's weight, an older row's discounted by its age
+            # (`_arrival`), and the bank's mean weight (`mean_weight`).
+            wj = w[j] * f[k]
+            prev = lm * w_rows
+            w_rows = prev + 1.0
+            if wj != w_mean:
+                w_mean = (prev / w_rows) * w_mean + wj / w_rows
             if auto and (dk > 0 or dbar != 0.0):
                 dbar += (dk - dbar) / w_rows
             if not math.isfinite(mult):
@@ -422,7 +488,7 @@ def _track_m(
             eta = rate
             if dbar > 0.0:
                 eta = eta / (1.0 + rate * g * dbar / c)
-            rel = w[j] / w_mean if w_mean > 0.0 else 1.0
+            rel = wj / w_mean if w_mean > 0.0 else 1.0
             mult = max(mult + eta * rel * (miss - alpha), 0.0)
             k += 1
         s = sig_row[i]
@@ -439,7 +505,8 @@ def track_m(sched, resid, w, sig_row, coverage, rate=0.05, auto=False, c=0.5):
         len(resid),
         sched["row"],
         sched["at"],
-        sched["lam"],
+        sched["lam_arrival"],
+        sched["f"],
         sched["released_before"],
         sched["held_before"],
         resid,
