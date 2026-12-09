@@ -266,9 +266,39 @@ impl SgtRegressor {
         self.cfg.fixed_overhead_bytes().saturating_add(tb)
     }
 
+    /// Set the per-group packed state cap, giving up what the state can
+    /// (observers, splitters, rules, subtrees) to hold it.
+    ///
+    /// # Errors
+    ///
+    /// A cap below what the state's structure needs ([`Self::min_cap_now`]):
+    /// the state and its cap are left as they were.
+    pub fn set_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
+        let mut next = self.clone();
+        if next.apply_state_cap(cap).is_ok() && next.sound() {
+            *self = next;
+            Ok(())
+        } else {
+            Err(crate::cap_shrink::cap_refusal(
+                "sgt_regressor",
+                cap.unwrap_or(crate::clock_span::DEFAULT_STATE_BYTES),
+                self.min_cap_now(),
+            ))
+        }
+    }
+
+    /// The smallest cap [`Self::set_state_cap`] takes now: what the state's
+    /// structure needs once it has given up every part it can.
+    pub fn min_cap_now(&self) -> u64 {
+        crate::cap_shrink::least_cap(self.reserved_bytes(), |c| {
+            let mut next = self.clone();
+            next.apply_state_cap(Some(c)).is_ok() && next.sound()
+        })
+    }
+
     /// Update the per-group packed state cap and immediately deactivate excess
     /// active leaf observers if needed.
-    pub fn set_state_cap(&mut self, cap: Option<u64>) {
+    fn apply_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
         self.cfg.max_state_bytes = cap;
         let budget = self.cfg.per_tree_budget();
         for target in &mut self.targets {
@@ -276,6 +306,7 @@ impl SgtRegressor {
                 .tree
                 .enforce_cap(self.cfg.n_features, self.cfg.max_bins, budget);
         }
+        Ok(())
     }
 
     /// Structural and numeric soundness check for restored states.
@@ -612,7 +643,7 @@ mod tests {
         assert!(m.n_splits() > 0);
         assert!(m.sound());
 
-        m.set_state_cap(Some(min_b));
+        m.set_state_cap(Some(min_b)).unwrap();
         assert!(m.state_bytes() <= m.reserved_bytes());
         assert!(m.reserved_bytes() <= min_b);
         assert!(m.sound());

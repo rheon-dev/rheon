@@ -116,7 +116,9 @@ fn tier2_exact_oza_boosting_equations_and_vote_weight_floor() {
             self.member_predict_into(x, d_clock, out);
             self.steps += 1;
         }
-        fn member_set_state_cap(&mut self, _cap: Option<u64>) {}
+        fn member_set_state_cap(&mut self, _cap: Option<u64>) -> Result<(), String> {
+            Ok(())
+        }
         fn member_state_bytes(&self) -> u64 {
             16
         }
@@ -953,7 +955,7 @@ fn tier1_seed_group_slot_independence_multi_learner_wrapping_and_caps() {
         let y = usize::from(x[0] * x[1] > 0.0);
         shrinkable.step(&x, &[Some(y as f64)], 1.0, 1.0);
     }
-    shrinkable.set_state_cap(Some(16 * 1024));
+    shrinkable.set_state_cap(Some(16 * 1024)).unwrap();
     assert!(shrinkable.reserved_bytes() <= 16 * 1024);
     assert!(shrinkable.sound());
 }

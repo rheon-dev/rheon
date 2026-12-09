@@ -647,9 +647,39 @@ impl AmfRegressor {
         self.state_bytes()
     }
 
+    /// Set the per-group packed state cap, giving up what the state can
+    /// (observers, splitters, rules, subtrees) to hold it.
+    ///
+    /// # Errors
+    ///
+    /// A cap below what the state's structure needs ([`Self::min_cap_now`]):
+    /// the state and its cap are left as they were.
+    pub fn set_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
+        let mut next = self.clone();
+        if next.apply_state_cap(cap).is_ok() && next.sound() {
+            *self = next;
+            Ok(())
+        } else {
+            Err(crate::cap_shrink::cap_refusal(
+                "amf_regressor",
+                cap.unwrap_or(crate::clock_span::DEFAULT_STATE_BYTES),
+                self.min_cap_now(),
+            ))
+        }
+    }
+
+    /// The smallest cap [`Self::set_state_cap`] takes now: what the state's
+    /// structure needs once it has given up every part it can.
+    pub fn min_cap_now(&self) -> u64 {
+        crate::cap_shrink::least_cap(self.reserved_bytes(), |c| {
+            let mut next = self.clone();
+            next.apply_state_cap(Some(c)).is_ok() && next.sound()
+        })
+    }
+
     /// Update the per-group packed state cap and prune any tree exceeding the
     /// newly derived node budget.
-    pub fn set_state_cap(&mut self, cap: Option<u64>) {
+    fn apply_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
         self.cfg.max_state_bytes = cap;
         let max_nodes = self.cfg.effective_max_nodes().max(1);
         for target in &mut self.targets {
@@ -657,6 +687,7 @@ impl AmfRegressor {
                 tree.prune_to(max_nodes, self.cfg.use_aggregation);
             }
         }
+        Ok(())
     }
 
     /// Structural and numeric soundness check for restored states.
@@ -920,7 +951,7 @@ mod tests {
         );
 
         let tight = restored.cfg().min_state_bytes() + 4 * amf_reg_node_bytes(3) * 4;
-        restored.set_state_cap(Some(tight));
+        restored.set_state_cap(Some(tight)).unwrap();
         assert!(restored.sound());
         assert!(restored.state_bytes() <= tight);
 

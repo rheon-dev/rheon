@@ -53,18 +53,27 @@ Achieving invariance across arbitrary shardings has two distinct levels:
 > **Correction at the merge (2026-12-09; a review of the code behind this record).** The "0 ULP" figures
 > for Option B measure *agreement between splits*, not accuracy, and several merge paths are not exact:
 >
-> - `ExactGramAcc::to_ewcov` (`gramfit/shard_merge.rs`) holds the raw sums exactly but centers in `f64`,
+> - `ExactGramAcc::to_ewcov` (`gramfit/shard_merge.rs`) held the raw sums exactly but centered in `f64`,
 >   `raw_sum/W - m_i m_j`. On the `offset_1e8` stream below (`x ~ ±1e8`, unit spread) that subtraction
->   cancels two numbers near `1e16`, whose spacing is 2, so the covariance it reads is wrong by
->   **order 1** on a variance of about 1, identically on every split. Option B's accuracy claim needs exact
->   centering, `W·Sxx − Sx·Sxᵀ` formed in extended arithmetic before the one rounding, which is not built.
-> - `merge_audit_moments` rounds each shard's `d²`, `d³` and `d⁴` terms to `f64` before the exact sum: it is
->   permutation-invariant, but not exact.
-> - `precision_scale` is exact only for unit weights.
-> - `merge_ewridges` drops `wsig`/`sig2`, so `sigma2()` reads empty after a merge.
+>   cancels two numbers near `1e16`, whose spacing is 2, so the covariance it read was wrong by
+>   **order 1** on a variance of about 1, identically on every split. *Fixed on branch `tree-fixes`
+>   (2026-12-09):* it now forms `W·Sxx − Sx·Sxᵀ` from the sums' exact parts in expansion arithmetic,
+>   rounds it once and divides by `W²`; at offset `1e8` it matches the oracle's exactly rounded
+>   co-moment within 8 rounding errors (`exact_gram_centres_exactly_at_an_offset_of_1e8`). The
+>   `SuperAcc` column below predates the fix.
+> - `merge_audit_moments` rounds each shard's rescaled moments, its deviation `d`, and the `d²`, `d³`,
+>   `d⁴` and cross terms to `f64` before the exact sum: it is permutation-invariant, but not exact (its
+>   doc now says so).
+> - `precision_scale` cannot be exact: one model over the rows holds `w_first / W`, which depends on the
+>   rows' order, and shards have none. The merge takes the least shard first-row weight (`s_s·W_s`, a
+>   product of rounded ratios) over the merged `W`, a convention, documented as such at the merge.
+> - `merge_ewridges` dropped `wsig`/`sig2`, so `sigma2()` read 0 after a merge. *Fixed:* each target's
+>   residual variance is the shards' pooled by their weights, `Σ w_s v_s / Σ w_s`
+>   (`merged_ridge_keeps_the_pooled_residual_variance`).
 >
 > So the A/B decision in §6 is between permutation invariance at no cost (A) and split invariance at the
-> cost stated (B); neither as built is "exact" in the sense of matching the exact covariance of the rows.
+> cost stated (B). With the fix to `to_ewcov`, B's covariance is exact to the rounding of its last
+> division; A's matches the exact covariance of the rows to the split errors measured in §3.4.
 
 ---
 
@@ -129,7 +138,7 @@ Three streams were partitioned modulo shard count (`(i * 37 + 11) % M`) and merg
 | `illcond_1e10` | 7 | **0 / 0** | **0** | 3 | 202 (`4.24e-14`) | 90,190 (`1.25e-11`) | 1.76e12 (`2.34e-4`) |
 | `illcond_1e10` | 1,000 | **0 / 0** | **0** | 2 | 195 (`4.09e-14`) | 87,053 (`1.21e-11`) | 1.81e12 (`2.40e-4`) |
 
-*The `SuperAcc` split column is agreement between splits, not accuracy: on `offset_1e8` every split reads the same covariance, wrong by order 1 (`to_ewcov` centers in `f64`; see the correction in §2).*
+*The `SuperAcc` split column is agreement between splits, not accuracy: measured before `to_ewcov` centered exactly, every split read the same covariance on `offset_1e8`, wrong by order 1 (see the correction in §2, which records the fix).*
 
 **Key conclusions:**
 1. **Permutation invariance is exact (`0` ULP)** under merge-only accumulation across all three streams and both `7` and `1,000` shards.

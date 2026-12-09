@@ -13,9 +13,9 @@ use crate::drift::Adwin;
 use crate::ensemble::{
     BoostingMethod, DEFAULT_ENSEMBLE_ADWIN_MAX_BUCKETS, DEFAULT_ENSEMBLE_ADWIN_MAX_WIDTH,
     DEFAULT_ENSEMBLE_N_MODELS, ENSEMBLE_BOOST_MEMBER_META_BYTES, ENSEMBLE_HEADER_BYTES,
-    EnsembleMember, MAX_POISSON_LAMBDA, MIN_BOOST_LAMBDA, MemberRow, ensemble_adwin_bytes,
-    extract_clf_probs, new_clf_adwin, parse_class_label, step_member_k, validate_clf_template,
-    validate_shared_ensemble_cfg, worst_adwin_idx,
+    EnsembleMember, MAX_POISSON_LAMBDA, MIN_BOOST_LAMBDA, MemberRow, carry_d_clock,
+    ensemble_adwin_bytes, extract_clf_probs, new_clf_adwin, parse_class_label, step_member_k,
+    validate_clf_template, validate_shared_ensemble_cfg, worst_adwin_idx,
 };
 use crate::model::{Reason, Step, all_usable, usable};
 use crate::philox::{DrawStream, LANE_ENSEMBLE_DRAW};
@@ -52,7 +52,9 @@ pub struct OnlineBoostingClassifierCfg {
     pub group_id: u64,
     /// Deterministic Philox bank-slot identifier (default `0`).
     pub slot_id: u64,
-    /// Minimum accumulated weight before predictions are emitted (default `0.0`).
+    /// Minimum labelled weight a target (the class label, or each regression
+    /// target) has accumulated before its prediction is emitted (default
+    /// `0.0`); a row without the target's label adds nothing to it.
     pub min_weight: f64,
     /// Per-group packed state byte cap (`None` uses the crate default of 256 KiB).
     pub max_state_bytes: Option<u64>,
@@ -222,7 +224,7 @@ impl<M: EnsembleMember> OnlineBoostingClassifier<M> {
         }
 
         let member_cap = (cap.saturating_sub(overhead)) / n_m;
-        template.member_set_state_cap(Some(member_cap));
+        template.member_set_state_cap(Some(member_cap))?;
         let members = (0..cfg.n_models).map(|_| template.clone()).collect();
         let detectors = if cfg.uses_adwin() {
             let delta = cfg.drift_delta.unwrap_or(0.002);
@@ -388,15 +390,46 @@ impl<M: EnsembleMember> OnlineBoostingClassifier<M> {
         cap.saturating_sub(overhead) / n_m
     }
 
+    /// Set the per-group packed state cap, giving up what the state can
+    /// (observers, splitters, rules, subtrees) to hold it.
+    ///
+    /// # Errors
+    ///
+    /// A cap below what the state's structure needs ([`Self::min_cap_now`]):
+    /// the state and its cap are left as they were.
+    pub fn set_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
+        let mut next = self.clone();
+        if next.apply_state_cap(cap).is_ok() && next.sound() {
+            *self = next;
+            Ok(())
+        } else {
+            Err(crate::cap_shrink::cap_refusal(
+                "online_boosting_classifier",
+                cap.unwrap_or(crate::clock_span::DEFAULT_STATE_BYTES),
+                self.min_cap_now(),
+            ))
+        }
+    }
+
+    /// The smallest cap [`Self::set_state_cap`] takes now: what the state's
+    /// structure needs once it has given up every part it can.
+    pub fn min_cap_now(&self) -> u64 {
+        crate::cap_shrink::least_cap(self.reserved_bytes(), |c| {
+            let mut next = self.clone();
+            next.apply_state_cap(Some(c)).is_ok() && next.sound()
+        })
+    }
+
     /// Update the per-group packed state cap and propagate the partitioned
     /// per-member cap immediately to the template and all live members.
-    pub fn set_state_cap(&mut self, cap: Option<u64>) {
+    fn apply_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
         self.cfg.max_state_bytes = cap;
         let m_cap = self.member_cap_for(self.cfg.cap());
-        self.template.member_set_state_cap(Some(m_cap));
+        self.template.member_set_state_cap(Some(m_cap))?;
         for member in &mut self.members {
-            member.member_set_state_cap(Some(m_cap));
+            member.member_set_state_cap(Some(m_cap))?;
         }
+        Ok(())
     }
 
     /// Structural and numeric integrity check for restored states.
@@ -484,6 +517,11 @@ impl<M: EnsembleMember> OnlineBoostingClassifier<M> {
         out.extra = None;
         out.n_eff = self.w_sum;
         out.withheld = Reason::None;
+        // The weight the class's members learned from: what `min_weight`
+        // gates on, as each model gates a target on its own weight.
+        out.target_n_eff.clear();
+        out.target_n_eff.push(self.labeled_weight);
+        out.share_weights();
 
         if let Some(ref mut v) = oos_preds {
             v.clear();
@@ -527,7 +565,13 @@ impl<M: EnsembleMember> OnlineBoostingClassifier<M> {
             }
         }
 
-        if self.w_sum < self.cfg.min_weight || valid_members == 0 {
+        if valid_members == 0 {
+            // No member reads yet: the ensemble's own wait.
+            out.pred.resize(1 + nc, f64::NAN);
+            out.withhold(Reason::WarmRows);
+            return;
+        }
+        if self.labeled_weight < self.cfg.min_weight {
             out.pred.resize(1 + nc, f64::NAN);
             return;
         }
@@ -611,25 +655,23 @@ impl<M: EnsembleMember> OnlineBoostingClassifier<M> {
             self.score_into(x, d_clock, out, None);
         }
 
-        if x.len() != self.n_features()
-            || !all_usable(x)
-            || !(d_clock.is_finite() && d_clock >= 0.0)
-            || !(usable(weight) && weight >= 0.0)
-        {
+        if !(d_clock.is_finite() && d_clock >= 0.0) {
             return;
         }
-        if weight < f64::MIN_POSITIVE {
+        // A row no member learns from -- a weight of 0, or a value refused --
+        // ages the members by its clock step all the same, at their next
+        // update, and touches no counter.
+        if x.len() != self.n_features()
+            || !all_usable(x)
+            || !(usable(weight) && weight >= f64::MIN_POSITIVE)
+        {
+            carry_d_clock(&mut self.pending_d_clock, d_clock);
             return;
         }
 
         self.w_sum += weight;
         let Some(c) = parse_class_label(y, self.cfg.n_classes) else {
-            for pd in &mut self.pending_d_clock {
-                let nd = *pd + d_clock;
-                if nd.is_finite() {
-                    *pd = nd;
-                }
-            }
+            carry_d_clock(&mut self.pending_d_clock, d_clock);
             return;
         };
         self.labeled_weight += weight;
@@ -800,7 +842,9 @@ mod tests {
                 assert_eq!(p.to_bits(), q.to_bits(), "row {i}: predict != step");
             }
             if i % 4 == 0 {
-                let z = b.step(&x, &[y], 1.0, 0.0);
+                // A clock step of 0: a zero-weight row's step carries into
+                // the next row's, which `ensemble_weights.rs` holds.
+                let z = b.step(&x, &[y], 0.0, 0.0);
                 assert_eq!(z.n_eff.to_bits(), pa.n_eff.to_bits());
             }
             let sb = b.step(&x, &[y], 1.0, 1.0);
@@ -826,9 +870,9 @@ mod tests {
         );
 
         let before = restored.clone();
-        let bad = restored.step(&[f64::NAN, 0.0, 0.0], &[Some(1.0)], 1.0, 1.0);
+        let bad = restored.step(&[f64::NAN, 0.0, 0.0], &[Some(1.0)], 0.0, 1.0);
         assert!(bad.pred.iter().all(|v| v.is_nan()));
-        let huge = restored.step(&[INPUT_BOUND * 2.0, 0.0, 0.0], &[Some(1.0)], 1.0, 1.0);
+        let huge = restored.step(&[INPUT_BOUND * 2.0, 0.0, 0.0], &[Some(1.0)], 0.0, 1.0);
         assert!(huge.pred.iter().all(|v| v.is_nan()));
         assert_eq!(restored, before);
     }
@@ -970,7 +1014,7 @@ mod tests {
         }
         assert!(m.sound());
 
-        m.set_state_cap(Some(24_576));
+        m.set_state_cap(Some(24_576)).unwrap();
         assert!(m.state_bytes() <= m.reserved_bytes());
         assert!(m.reserved_bytes() <= 24_576);
         assert!(m.sound());

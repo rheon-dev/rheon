@@ -76,6 +76,7 @@ mod boundary;
 mod breaks;
 mod budget;
 mod calibration;
+mod cap_shrink;
 pub mod cap_words;
 mod class_metrics;
 mod clock;
@@ -98,6 +99,7 @@ mod deco;
 mod dependence;
 mod dist_fit;
 mod drift;
+mod encoded_len;
 pub mod ensemble;
 mod ewclass;
 mod ewcov;
@@ -197,7 +199,8 @@ pub use amf::{
 };
 pub use amrules::{
     AmRules, AmRulesCfg, DEFAULT_AMRULES_ADWIN_MAX_BUCKETS, DEFAULT_AMRULES_ADWIN_MAX_WIDTH,
-    MIN_AMRULES_ADWIN_MAX_WIDTH, RuleLiteral, amrules_rule_base_bytes, amrules_splitter_reserve,
+    DEFAULT_AMRULES_ANOMALY_THRESHOLD, MIN_AMRULES_ADWIN_MAX_WIDTH, RuleLiteral,
+    amrules_rule_base_bytes, amrules_splitter_reserve,
 };
 pub use ar::{Ar, ArCfg, ArSelect, check_lags as check_ar_lags};
 pub use arf::{

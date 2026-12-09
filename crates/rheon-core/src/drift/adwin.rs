@@ -332,6 +332,25 @@ impl Adwin {
             })
     }
 
+    /// Whether the settings this detector holds are `cfg`'s: what a
+    /// restored detector is checked against beside [`Self::sound`], which
+    /// can only hold it to its own. A detector whose `max_width` is past
+    /// its owner's holds more levels than the owner's byte count reserves,
+    /// and one with another `delta` or range flags at another rate.
+    pub fn fits(&self, cfg: &AdwinCfg) -> bool {
+        self.delta == cfg.delta
+            && self.clock == cfg.clock
+            && self.max_buckets == cfg.max_buckets
+            && self.min_window_length == cfg.min_window_length
+            && self.grace_period == cfg.grace_period
+            && self.max_width == cfg.max_width
+            && self.restart == cfg.restart
+            && match cfg.range {
+                AdwinRange::Fixed(r) => !self.windowed_range() && self.range == r,
+                AdwinRange::Window => self.windowed_range(),
+            }
+    }
+
     pub fn reset(&mut self) {
         self.total = 0.0;
         self.var = 0.0;
@@ -348,6 +367,15 @@ impl Adwin {
     /// Feed one value. Returns whether the window was cut on this row; under
     /// `restart` it then starts again empty.
     pub fn update(&mut self, x: f64) -> bool {
+        self.update_estimated(x).0
+    }
+
+    /// [`Self::update`], with the window's mean after this row's cuts and
+    /// before any restart: on a flagged row, the mean of the newer part the
+    /// cuts kept, which against [`Self::estimation`] read before the row
+    /// says which way the values moved (river's `estimation` read on the
+    /// flagged row, MOA's `getEstimation`).
+    pub fn update_estimated(&mut self, x: f64) -> (bool, f64) {
         self.insert(x);
         // Each pass drops a bucket, so no more than the buckets held can be
         // wanted: a bound that holds the loop to a pass count it cannot reach
@@ -358,10 +386,11 @@ impl Adwin {
             held -= 1;
         }
         let change = self.detect();
+        let after = self.estimation();
         if change && self.restart {
             self.reset();
         }
-        change
+        (change, after)
     }
 
     fn insert(&mut self, x: f64) {

@@ -11,11 +11,18 @@
 //! Each target maintains an ordered or unordered list of conjunctive rules plus
 //! a default rule covering unmatched regions:
 //! 1. **Anomaly filter:** once a rule has accumulated weight `> m_min`, each
-//!    feature with positive variance `v_j` and `(x_j - mu_j)^2 > v_j`
-//!    contributes the Cantelli log-odds `ln(p_j / (1 - p_j))` where
-//!    `p_j = 2 v_j / (v_j + (x_j - mu_j)^2)`. Rows whose mean anomaly score
-//!    falls below `anomaly_threshold` (including extreme outliers whose
-//!    `p_j` would underflow to 0) are skipped during training.
+//!    feature with positive variance `v_j` and `(x_j - mu_j)^2 > v_j` (beyond
+//!    one standard deviation) contributes `ln p_j`, where `p_j = 2 v_j / (v_j +
+//!    (x_j - mu_j)^2)` is Cantelli's one-sided bound on that deviation's
+//!    probability; the score is the mean over those features, 0 when there
+//!    are none. Rows scoring below `anomaly_threshold` (extreme outliers,
+//!    whose `p_j` would underflow to 0, included) are skipped during
+//!    training, and stay out of the target's fallback mean. river scores
+//!    the log-odds `ln(p_j / (1 - p_j))` instead, which goes to `+inf` as a
+//!    feature nears one sd and so can mask an outlier in another feature;
+//!    the default threshold is river's `-0.75` on the log-odds read as `ln
+//!    p`, `-ln(1 + e^0.75)`, so one feature alone is judged as river judges
+//!    it.
 //! 2. **Drift pruning:** each non-default rule feeds its out-of-sample
 //!    absolute error `|y - y_hat|` to a bounded scale-free ADWIN detector
 //!    (`AdwinRange::Window`); rules that detect drift are deleted and their
@@ -50,14 +57,19 @@ pub const DEFAULT_AMRULES_ADWIN_MAX_WIDTH: u64 = 2048;
 /// Default ADWIN `max_buckets` inside each AMRules rule drift detector.
 pub const DEFAULT_AMRULES_ADWIN_MAX_BUCKETS: usize = 5;
 
+/// The default `anomaly_threshold`, `-ln(1 + e^0.75)`: river's `-0.75` on
+/// the log-odds `ln(p / (1 - p))` as a bound on `ln p` (`p < 1 / (1 +
+/// e^0.75)` exactly where `ln(p / (1 - p)) < -0.75`).
+pub const DEFAULT_AMRULES_ANOMALY_THRESHOLD: f64 = -1.136_871_006_114_899_9;
+
 /// Minimum ADWIN `max_width` accepted by [`AmRulesCfg`].
 pub const MIN_AMRULES_ADWIN_MAX_WIDTH: u64 = 32;
 
 /// Packed model-level header bytes (`w_sum`, settings).
 const AMRULES_HEADER_BYTES: u64 = 64;
 /// Packed per-target fixed metadata (`labeled_weight`, `fallback_mean`,
-/// `n_drifts`, `n_anomalies`).
-const AMRULES_TARGET_HEADER_BYTES: u64 = 32;
+/// `fallback_weight`, `n_drifts`, `n_anomalies`).
+const AMRULES_TARGET_HEADER_BYTES: u64 = 40;
 /// Packed fixed bytes per rule (`total_weight`, `last_expansion_at`,
 /// `TargetVar` 24 B, flags).
 const AMRULES_RULE_FIXED_BYTES: u64 = 48;
@@ -66,9 +78,9 @@ const AMRULES_RULE_FIXED_BYTES: u64 = 48;
 const AMRULES_LITERAL_BYTES: u64 = 16;
 /// Packed bytes per feature anomaly moment (`TargetVar`: 24 B).
 const AMRULES_FEAT_STATS_BYTES: u64 = 24;
-/// Clamped log-odds score for extreme feature outliers where `(x - mean)^2`
-/// overflows or `proba` underflows to 0.
-const EXTREME_ANOMALY_LOGIT: f64 = -700.0;
+/// The `ln p` a feature scores where `(x - mean)^2` overflows or `p`
+/// underflows to 0.
+const EXTREME_ANOMALY_LOG: f64 = -700.0;
 
 /// One numeric conjunctive literal (`x[feature] <= threshold` when
 /// `upper_bound` is `true`, or `x[feature] > threshold` when `false`).
@@ -121,9 +133,13 @@ pub struct AmRulesCfg {
     pub drift_delta: Option<f64>,
     /// Maximum window width of each rule's ADWIN detector (default `2048`).
     pub adwin_max_width: u64,
-    /// Cantelli log-odds threshold below which an instance is skipped as an
+    /// Threshold on the Cantelli anomaly score (the mean of `ln p` over the
+    /// features beyond one sd) below which an instance is skipped as an
     /// anomaly during training, or `None` to disable anomaly filtering
-    /// (default `Some(-0.75)`).
+    /// (default `Some(-ln(1 + e^0.75))`, about `-1.137`: river's `-0.75` on
+    /// its log-odds `ln(p / (1 - p))` read as `ln p`, so that one feature
+    /// alone is skipped beyond the same 2.29 sd as in river; `-0.75` as `ln
+    /// p` would skip beyond 1.8 sd).
     pub anomaly_threshold: Option<f64>,
     /// Minimum rule weight before anomaly filtering activates (`>= 0`, finite;
     /// default `30.0`).
@@ -155,7 +171,7 @@ impl Default for AmRulesCfg {
             max_slots: 32,
             drift_delta: Some(0.002),
             adwin_max_width: DEFAULT_AMRULES_ADWIN_MAX_WIDTH,
-            anomaly_threshold: Some(-0.75),
+            anomaly_threshold: Some(DEFAULT_AMRULES_ANOMALY_THRESHOLD),
             m_min: 30.0,
             ordered_rule_set: true,
             max_rules: None,
@@ -420,16 +436,20 @@ impl AmRule {
         pred.is_finite().then_some(pred)
     }
 
-    /// Cantelli anomaly score (Duarte et al. 2016) considering features with
+    /// Cantelli anomaly score (Duarte et al. 2016) over the features with
     /// accumulated weight strictly above `min_feat_weight` (`0.0` for public
-    /// inspection; `cfg.m_min` during training). Averages `log(min(1, 2*var / (var + d^2)))`
-    /// across all eligible features: `0.0` when all features lie within 1
-    /// standard deviation, strictly non-positive and monotone decreasing in
-    /// `|x - mean| / sd`, avoiding the `+inf` pole of `log(p / (1 - p))` as
-    /// `p -> 1-` that masks severe outliers in other features.
+    /// inspection; `cfg.m_min` during training) and positive spread: the
+    /// mean of `ln p_j`, `p_j = 2 v_j / (v_j + d_j²)`, over the features
+    /// beyond one standard deviation (`p_j < 1`), as river's `score_one`
+    /// divides by them; `0.0` when no feature is. Within one sd a feature
+    /// says nothing, so counting it in the divisor would make
+    /// `anomaly_threshold` mean a different distance at every feature count.
+    /// `ln p_j` rather than river's `ln(p_j / (1 - p_j))`: non-positive and
+    /// monotone in `|d_j| / sd`, without the `+inf` pole as `p_j -> 1-` by
+    /// which a feature just past one sd masks a severe outlier in another.
     fn anomaly_score_with_min(&self, x: &[f64], min_feat_weight: f64) -> f64 {
         let mut score = 0.0;
-        let mut eligible = 0usize;
+        let mut beyond = 0usize;
         for (fs, &xj) in self.feat_stats.iter().zip(x) {
             if fs.n <= min_feat_weight {
                 continue;
@@ -438,29 +458,30 @@ impl AmRule {
             if !(var > 0.0 && var.is_finite()) {
                 continue;
             }
-            eligible += 1;
             let d = xj - fs.mean;
             let d2 = d * d;
             if !d2.is_finite() {
-                score += EXTREME_ANOMALY_LOGIT;
+                score += EXTREME_ANOMALY_LOG;
+                beyond += 1;
                 continue;
             }
-            if d2 > var {
-                let denom = var + d2;
-                let proba = if denom.is_finite() {
-                    (2.0 * var) / denom
+            let denom = var + d2;
+            let proba = if denom.is_finite() {
+                (2.0 * var) / denom
+            } else {
+                0.0
+            };
+            if proba < 1.0 {
+                beyond += 1;
+                score += if proba <= f64::MIN_POSITIVE {
+                    EXTREME_ANOMALY_LOG
                 } else {
-                    0.0
+                    libm::log(proba)
                 };
-                if proba <= f64::MIN_POSITIVE {
-                    score += EXTREME_ANOMALY_LOGIT;
-                } else if proba < 1.0 {
-                    score += libm::log(proba);
-                }
             }
         }
-        if eligible > 0 {
-            score / (eligible as f64)
+        if beyond > 0 {
+            score / (beyond as f64)
         } else {
             0.0
         }
@@ -709,6 +730,10 @@ impl AmRule {
 struct AmRulesTarget {
     labeled_weight: f64,
     fallback_mean: f64,
+    /// The weight `fallback_mean` is the mean of: the labelled rows no rule
+    /// skipped as an anomaly.
+    #[serde(default)]
+    fallback_weight: f64,
     n_drifts: u64,
     n_anomalies: u64,
     rules: Vec<AmRule>,
@@ -720,6 +745,7 @@ impl AmRulesTarget {
         Self {
             labeled_weight: 0.0,
             fallback_mean: 0.0,
+            fallback_weight: 0.0,
             n_drifts: 0,
             n_anomalies: 0,
             rules: Vec::new(),
@@ -852,22 +878,13 @@ impl AmRulesTarget {
     }
 
     fn learn(&mut self, x: &[f64], y: f64, w: f64, cfg: &AmRulesCfg, budget: u64) {
-        let prev_w = self.labeled_weight;
-        let nw = prev_w + w;
+        let nw = self.labeled_weight + w;
         if nw.is_finite() && nw > 0.0 {
-            if prev_w == 0.0 {
-                self.fallback_mean = y;
-            } else {
-                let r = w / nw;
-                let upd = self.fallback_mean + r * (y - self.fallback_mean);
-                if upd.is_finite() {
-                    self.fallback_mean = upd;
-                }
-            }
             self.labeled_weight = nw;
         }
 
         let mut any_covered = false;
+        let mut any_learned = false;
         let mut to_delete = Vec::new();
 
         for idx in 0..self.rules.len() {
@@ -897,6 +914,7 @@ impl AmRulesTarget {
             }
 
             any_covered = true;
+            any_learned = true;
             self.rules[idx].learn(x, y, w, cfg);
 
             if let Some((lit, chosen_stats, _)) = self.rules[idx].find_expansion_literal(cfg) {
@@ -923,6 +941,24 @@ impl AmRulesTarget {
         if !to_delete.is_empty() {
             for &idx in to_delete.iter().rev() {
                 self.rules.remove(idx);
+            }
+        }
+
+        // The fallback is the mean of the rows learned: a row every covering
+        // rule skipped as an anomaly stays out of it, as out of the rules.
+        if any_learned || !any_covered {
+            let prev = self.fallback_weight;
+            let fw = prev + w;
+            if fw.is_finite() && fw > 0.0 {
+                if prev == 0.0 {
+                    self.fallback_mean = y;
+                } else {
+                    let upd = self.fallback_mean + (w / fw) * (y - self.fallback_mean);
+                    if upd.is_finite() {
+                        self.fallback_mean = upd;
+                    }
+                }
+                self.fallback_weight = fw;
             }
         }
 
@@ -976,6 +1012,8 @@ impl AmRulesTarget {
     fn sound(&self, cfg: &AmRulesCfg) -> bool {
         if !(self.labeled_weight.is_finite()
             && self.labeled_weight >= 0.0
+            && self.fallback_weight.is_finite()
+            && self.fallback_weight >= 0.0
             && self.fallback_mean.is_finite())
         {
             return false;
@@ -1100,14 +1138,45 @@ impl AmRules {
         AMRULES_HEADER_BYTES.saturating_add(tb)
     }
 
+    /// Set the per-group packed state cap, giving up what the state can
+    /// (observers, splitters, rules, subtrees) to hold it.
+    ///
+    /// # Errors
+    ///
+    /// A cap below what the state's structure needs ([`Self::min_cap_now`]):
+    /// the state and its cap are left as they were.
+    pub fn set_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
+        let mut next = self.clone();
+        if next.apply_state_cap(cap).is_ok() && next.sound() {
+            *self = next;
+            Ok(())
+        } else {
+            Err(crate::cap_shrink::cap_refusal(
+                "amrules",
+                cap.unwrap_or(crate::clock_span::DEFAULT_STATE_BYTES),
+                self.min_cap_now(),
+            ))
+        }
+    }
+
+    /// The smallest cap [`Self::set_state_cap`] takes now: what the state's
+    /// structure needs once it has given up every part it can.
+    pub fn min_cap_now(&self) -> u64 {
+        crate::cap_shrink::least_cap(self.reserved_bytes(), |c| {
+            let mut next = self.clone();
+            next.apply_state_cap(Some(c)).is_ok() && next.sound()
+        })
+    }
+
     /// Update the per-group packed state cap and immediately deactivate excess
     /// splitters or prune established rules to hold `reserved_bytes <= cap`.
-    pub fn set_state_cap(&mut self, cap: Option<u64>) {
+    fn apply_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
         self.cfg.max_state_bytes = cap;
         let budget = self.cfg.per_target_budget();
         for target in &mut self.targets {
             target.enforce_cap(&self.cfg, budget);
         }
+        Ok(())
     }
 
     /// Structural and numeric soundness check for restored states.
@@ -1330,7 +1399,7 @@ mod tests {
         }
         // Within 1 sd -> normal (0.0).
         assert_eq!(rule.anomaly_score(&[0.5, -0.5]), 0.0);
-        // 3 sd outlier: var ~ 1.01, d^2 = 9, proba = 2*v/(v + 9) ~ 0.2018 -> logit ~ -1.375 < -0.75.
+        // 3 sd outlier: var ~ 1.01, d^2 = 9, proba = 2*v/(v + 9) ~ 0.2018 -> ln ~ -1.60 < -0.75.
         let s3 = rule.anomaly_score(&[3.0, 0.0]);
         assert!(s3 < -0.75, "3-sigma outlier score {s3} should be < -0.75");
         // A near-1-sd normal feature must NOT cancel/mask a severe outlier in another feature
@@ -1474,9 +1543,108 @@ mod tests {
         assert!(m.total_rules() > 0);
         assert!(m.sound());
 
-        m.set_state_cap(Some(min_b));
+        m.set_state_cap(Some(min_b)).unwrap();
         assert!(m.state_bytes() <= m.reserved_bytes());
         assert!(m.reserved_bytes() <= min_b);
         assert!(m.sound());
+    }
+    /// Standard normals from a seeded LCG (Box-Muller).
+    fn normals(seed: u64) -> impl FnMut() -> f64 {
+        let mut s = seed;
+        let mut u = move || {
+            s = s
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            ((s >> 11) as f64 + 0.5) / ((1u64 << 53) as f64)
+        };
+        move || {
+            let (a, b) = (u(), u());
+            (-2.0 * a.ln()).sqrt() * (std::f64::consts::TAU * b).cos()
+        }
+    }
+
+    /// One feature 3 sd out and the rest half an sd out scores `ln(2/(1 +
+    /// 9))` at any `k`: the mean of `ln p` runs over the features beyond one
+    /// sd, as river's `score_one` divides by them, so `anomaly_threshold`
+    /// means the same at every feature count. Counting the features within
+    /// one sd in the divisor scored it `ln(0.2) / k`, which is above -0.75
+    /// from `k = 3` on, so the row was learned.
+    #[test]
+    fn anomaly_score_is_the_mean_over_features_beyond_one_sd_at_any_k() {
+        for k in [1usize, 2, 4, 8, 16] {
+            let cfg = AmRulesCfg {
+                n_features: k,
+                ..Default::default()
+            };
+            let mut rule = AmRule::new(&cfg, true, false);
+            let mut z = normals(0x5eed ^ k as u64);
+            for _ in 0..500 {
+                let x: Vec<f64> = (0..k).map(|j| 2.0 + (1.0 + j as f64) * z()).collect();
+                let y = x[0] + z();
+                rule.learn(&x, y, 1.0, &cfg);
+            }
+            let x: Vec<f64> = rule
+                .feat_stats
+                .iter()
+                .enumerate()
+                .map(|(j, fs)| fs.mean + if j == 0 { 3.0 } else { 0.5 } * fs.var().sqrt())
+                .collect();
+            let got = rule.anomaly_score_with_min(&x, cfg.m_min);
+            let want = libm::log(0.2);
+            assert!(
+                (got - want).abs() < 1e-12,
+                "k = {k}: score {got}, want ln(0.2) = {want}"
+            );
+            assert!(got < cfg.anomaly_threshold.unwrap(), "k = {k}");
+        }
+    }
+
+    /// Rows a rule skips as anomalies leave the target's fallback mean as
+    /// it would be without them: the same stream with its anomalies left
+    /// out gives the same mean, to the bit.
+    #[test]
+    fn anomalous_rows_stay_out_of_the_fallback_mean() {
+        let cfg = AmRulesCfg {
+            n_features: 2,
+            n_min: 50.0,
+            delta: 0.01,
+            ..Default::default()
+        };
+        let mut with = AmRules::new(cfg.clone()).unwrap();
+        let mut without = AmRules::new(cfg).unwrap();
+        let mut z = normals(0x0a11_0a11);
+        let mut injected = 0u64;
+        for i in 0..3000 {
+            let x = [z(), z()];
+            let y = if x[0] > 0.0 { 3.0 + x[1] } else { -3.0 - x[1] } + 0.2 * z();
+            // Far out on feature 1, where the first rule covering it has
+            // learned enough to judge (ordered rules: that rule decides).
+            let xs = [x[0], 40.0];
+            let judged = with.targets[0]
+                .rules
+                .iter()
+                .find(|r| r.covers(&xs))
+                .is_some_and(|r| r.feat_stats[1].n > with.cfg.m_min);
+            if i % 25 == 0 && judged {
+                with.step(&xs, &[Some(500.0)], 1.0, 1.0);
+                injected += 1;
+            } else {
+                with.step(&x, &[Some(y)], 1.0, 1.0);
+                without.step(&x, &[Some(y)], 1.0, 1.0);
+            }
+        }
+        assert!(injected >= 40, "only {injected} rows were judged by a rule");
+        assert_eq!(
+            with.n_anomalies_skipped() - without.n_anomalies_skipped(),
+            injected,
+            "a spike was learned"
+        );
+        assert_eq!(
+            with.targets[0].fallback_mean.to_bits(),
+            without.targets[0].fallback_mean.to_bits(),
+            "fallback {} with the skipped rows, {} without",
+            with.targets[0].fallback_mean,
+            without.targets[0].fallback_mean,
+        );
     }
 }

@@ -1221,13 +1221,23 @@ impl ArfClfMember {
         {
             return false;
         }
-        if let Some(wd) = &self.warning_detector
-            && !wd.sound()
+        if let (Some(wd), Some(d)) = (&self.warning_detector, cfg.warning_delta)
+            && !(wd.sound()
+                && wd.fits(&arf_adwin_cfg(
+                    d,
+                    cfg.adwin_max_width,
+                    AdwinRange::Fixed(1.0),
+                )))
         {
             return false;
         }
-        if let Some(dd) = &self.drift_detector
-            && !dd.sound()
+        if let (Some(dd), Some(d)) = (&self.drift_detector, cfg.drift_delta)
+            && !(dd.sound()
+                && dd.fits(&arf_adwin_cfg(
+                    d,
+                    cfg.adwin_max_width,
+                    AdwinRange::Fixed(1.0),
+                )))
         {
             return false;
         }
@@ -1354,14 +1364,45 @@ impl ArfClassifier {
         self.cfg.fixed_overhead_bytes().saturating_add(trees)
     }
 
+    /// Set the per-group packed state cap, giving up what the state can
+    /// (observers, splitters, rules, subtrees) to hold it.
+    ///
+    /// # Errors
+    ///
+    /// A cap below what the state's structure needs ([`Self::min_cap_now`]):
+    /// the state and its cap are left as they were.
+    pub fn set_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
+        let mut next = self.clone();
+        if next.apply_state_cap(cap).is_ok() && next.sound() {
+            *self = next;
+            Ok(())
+        } else {
+            Err(crate::cap_shrink::cap_refusal(
+                "arf_classifier",
+                cap.unwrap_or(crate::clock_span::DEFAULT_STATE_BYTES),
+                self.min_cap_now(),
+            ))
+        }
+    }
+
+    /// The smallest cap [`Self::set_state_cap`] takes now: what the state's
+    /// structure needs once it has given up every part it can.
+    pub fn min_cap_now(&self) -> u64 {
+        crate::cap_shrink::least_cap(self.reserved_bytes(), |c| {
+            let mut next = self.clone();
+            next.apply_state_cap(Some(c)).is_ok() && next.sound()
+        })
+    }
+
     /// Update the per-group packed state cap and immediately re-enforce member
     /// budgets.
-    pub fn set_state_cap(&mut self, cap: Option<u64>) {
+    fn apply_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
         self.cfg.max_state_bytes = cap;
         let budget = self.cfg.per_member_budget();
         for member in &mut self.members {
             member.enforce_budget(&self.cfg, budget);
         }
+        Ok(())
     }
 
     /// Structural and numeric soundness check for restored states.
@@ -1810,5 +1851,57 @@ mod tests {
             m.n_drifts_detected() > 0,
             "expected ADWIN drift after concept flip"
         );
+    }
+
+    /// A restored detector is held to the config's settings, not only to
+    /// its own: one whose `max_width` is past the config's holds more than
+    /// the byte count reserves for it, and one with another `delta` or range
+    /// flags at another rate. Each is sound on its own, so a load took it.
+    #[test]
+    fn a_restored_detector_with_other_settings_is_refused() {
+        let cfg = ArfClassifierCfg {
+            n_features: 2,
+            n_models: 3,
+            grace_period: 50.0,
+            ..Default::default()
+        };
+        let mut m = ArfClassifier::new(cfg.clone()).unwrap();
+        let mut s = 0x0dd5_eed5_u64;
+        let mut next_u = || {
+            s = s
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            ((s >> 11) as f64) / ((1u64 << 53) as f64)
+        };
+        for _ in 0..400 {
+            let x = [next_u() * 2.0 - 1.0, next_u() * 2.0 - 1.0];
+            let y = (x[0] > 0.0) ^ (next_u() < 0.1);
+            m.step(&x, &[Some(f64::from(u8::from(y)))], 1.0, 1.0);
+        }
+        let (dd, wd, w) = (
+            cfg.drift_delta.unwrap(),
+            cfg.warning_delta.unwrap(),
+            cfg.adwin_max_width,
+        );
+        for (what, other) in [
+            (
+                "max_width",
+                arf_adwin_cfg(dd, 2 * w, AdwinRange::Fixed(1.0)),
+            ),
+            ("delta", arf_adwin_cfg(wd, w, AdwinRange::Fixed(1.0))),
+            ("range", arf_adwin_cfg(dd, w, AdwinRange::Window)),
+        ] {
+            let mut bad = m.clone();
+            bad.members[0].drift_detector = Some(Adwin::new(other));
+            let bytes = rmp_serde::to_vec_named(&bad).unwrap();
+            let back = rmp_serde::from_slice::<ArfClassifier>(&bytes).unwrap();
+            assert!(
+                back.validate_restored().is_err(),
+                "{what}: a detector of other settings loaded"
+            );
+        }
+        let bytes = rmp_serde::to_vec_named(&m).unwrap();
+        let back = rmp_serde::from_slice::<ArfClassifier>(&bytes).unwrap();
+        assert_eq!(back.validate_restored().unwrap(), m);
     }
 }
