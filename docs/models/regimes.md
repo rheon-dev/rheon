@@ -1,0 +1,495 @@
+<!-- kind: reference -->
+# Sequential tests and regimes
+
+Five models monitor structural properties of a stream without fitting a regression target: testing a target's sign anytime, detecting correlation breaks, dating changepoints, inferring hidden regimes, and estimating self-exciting event intensities. Shared notation, stream parameters, warm-up gates, and memory caps live in [Models](../MODELS.md).
+
+### `seqtest` — a sequential test of a sign, by betting
+
+*API:* [`rheon.spec.seqtest`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.seqtest) — *Rust:* [`seqtest.rs`](../../crates/rheon-core/src/seqtest.rs) — *Outputs:* [fields](../OUTPUTS.md#seqtest)
+
+Anytime-valid sequential sign test by betting, accumulating evidence that remains calibrated whenever you stop and inspect it.
+
+Use `seqtest` to monitor evidence continuously—for example, whether a column leans positive or whether one model beats another—and act the first time it crosses a threshold. Repeatedly peeking at a p-value inflates false positives, whereas the *e-process* maintained by `seqtest` stays valid at every row. Use [`rp.eval.seqtest`](https://rheon-dev.github.io/rheon/eval.html#rheon.polars.eval.seqtest) for the same test on an in-memory frame, and [`rp.eval.compare_specs`](https://rheon-dev.github.io/rheon/eval.html#rheon.polars.eval.compare_specs) to compare several specs in one table.
+
+Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.seqtest), and output fields in [OUTPUTS.md](../OUTPUTS.md#seqtest). Shared spec settings live in [What every spec takes](../MODELS.md#what-every-spec-takes), except `weight`, `half_life`, and `lam` (all refused). Every non-zero row counts as one trial. Set a target to null to skip a row.
+
+#### The update
+
+Each target tracks the log-wealth of two gamblers betting on positive and negative signs respectively, staking the Krichevsky-Trofimov fraction implied by prior counts (and staking `0` whenever prior counts do not favor that side). Zero or null targets place no bet and increment no count:
+
+```
+s = sign(y)                    n⁺, n⁻: the signs counted before this row,  n = n⁺ + n⁻
+b⁺ = max(0, (n⁺ − n⁻) / (n + 1))          b⁻ = max(0, (n⁻ − n⁺) / (n + 1))     the stakes
+ln E⁺ ← ln E⁺ + ln(1 + b⁺ s)              ln E⁻ ← ln E⁻ + ln(1 − b⁻ s)
+```
+
+#### Example
+
+**Cross the 5% threshold when a sign bias exists, and stay below when none exists.** Simulate a `54%`-positive column alongside a symmetric `50/50` column and print the first row where log-evidence reaches `ln 20`:
+
+```python
+import math
+
+import numpy as np
+import polars as pl
+from rheon import polars as rp
+
+# Simulate one column with a small positive drift (54% positive) and one symmetric null column.
+rng = np.random.default_rng(9)
+n = 3000
+pl.DataFrame({
+    "edge": rng.normal(0.1, 1.0, n),                           # positive ~54% of rows
+    "none": rng.normal(0.0, 1.0, n),                           # symmetric around zero
+}).write_parquet("signs.parquet")
+
+# Run seqtest and locate the first row where each column crosses log(20) (alpha = 0.05).
+sign = rp.spec.seqtest("sign", targets=["edge", "none"])
+out = pl.scan_parquet("signs.parquet").rheon.fit_predict([sign]).collect().unnest("sign")
+for col in ("edge", "none"):
+    passed = out.with_row_index("row").filter(pl.col(f"log_e_pos_{col}") >= math.log(20))
+    when = f"at row {passed['row'][0]}" if passed.height else "never"
+    print(f"{col}: the evidence first passes the 5% level {when}")
+```
+
+```text
+edge: the evidence first passes the 5% level at row 324
+none: the evidence first passes the 5% level never
+```
+
+#### See also
+
+Guides and related tools:
+
+- Interpret log-wealth thresholds in [Read a sequential test](../how-to/read-a-sequential-test.md).
+- Compare two bank specs row by row with `a` and `b` in [Compare two models](../how-to/compare-two-models.md#read-the-comparison-on-every-row).
+- [`rp.eval.seqtest`](https://rheon-dev.github.io/rheon/eval.html#rheon.polars.eval.seqtest): bit-identical Polars expression over an in-memory frame.
+- [`rp.eval.compare_specs`](https://rheon-dev.github.io/rheon/eval.html#rheon.polars.eval.compare_specs): multi-spec evaluation table.
+
+#### Notes
+
+**Closed-form parity.** Whenever `max(0, …)` never binds on a side, wealth equals the Beta(½, ½) mixture `2ⁿ B(n⁺+½, n⁻+½) / π`, verified directly in the test suite alongside bit-for-bit parity with `rp.eval.seqtest`.
+
+### `corrchange` — has the correlation structure changed?
+
+*API:* [`rheon.spec.corrchange`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.corrchange) — *Rust:* [`corrchange.rs`](../../crates/rheon-core/src/corrchange.rs) — *Outputs:* [fields](../OUTPUTS.md#corrchange)
+
+Structural-break tests for changes in pairwise feature correlations across three test designs (`"monitor"`, `"sequential"`, `"window"`).
+
+Use `corrchange` to test whether correlations among feature columns shifted, selecting the test regime with `kind`. Use [`bocpd`](#bocpd--how-long-has-this-regime-lasted) to estimate regime run length for levels and spreads, and [`deco`](moments.md#deco--one-correlation-for-the-whole-matrix) to track a smoothly varying average equicorrelation.
+
+Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.corrchange), and output fields in [OUTPUTS.md](../OUTPUTS.md#corrchange). Shared spec settings live in [What every spec takes](../MODELS.md#what-every-spec-takes), except `half_life` and `lam` (accepted only when `scalar=True`).
+
+#### The update
+
+Each `kind` answers a distinct structural-break question:
+
+| `kind` | the question | reports | against | a change is found |
+|---|---|---|---|---|
+| `"monitor"` | was the correlation constant over a span? | on a span's last row | the span's own correlation | at the span's end, up to `window_rows` rows late, and reliably only where it falls well inside a span |
+| `"sequential"` | has it left the level a stable history set? | on each row tested against the history, from the fourth on | a history of `window_rows` rows | as soon as it crosses a boundary |
+| `"window"` | how big is the change? | on every row once both windows are full, `2·window_rows` rows in | the window before | as soon as the two windows differ |
+
+Under `"monitor"` and `"sequential"`, the test statistic is the maximum over all feature pairs, adjusting `alpha` (`0.05` default) via `"bonferroni"` (`alpha / npairs`), `"holm"` (Holm-Bonferroni step-down), or `"none"`. Set `emit_n_flagged=True` to emit `n_flagged`, the count of pairs flagged at the adjusted level.
+
+`kind="monitor"` implements the linearized closed-sample constancy test of Wied, Krämer, and Dehling (2012) over spans of `T = window_rows` rows. Standardizing each span to `x̃`, `ỹ` with correlation `ρ̂` and Bartlett long-run standard deviation `D̂` of `ξ`, each span's final row reports per pair:
+
+```
+ξ_t  = x̃_t ỹ_t − (ρ̂/2)(x̃_t² + ỹ_t²)
+Q    = max_{1≤j≤T} |Σ_{t≤j} ξ_t| / (√T·D̂)
+crit = the 1 − α quantile of Q's own law at T rows and bandwidth L
+```
+
+`crit` reads a pre-simulated Gaussian finite-sample table (correlation-invariant): the asymptotic Kolmogorov quantile minus `0.5826/√T` failed at `T ≤ 200` (flagging `20%` of stable spans when bandwidth reached half the span). Linearized partial sums of `ξ` share the same limit without the paper's raw `max_j (j/√T)·|ρ̂_j − ρ̂_T| / D̂`. That raw form fluctuates near `±1` at two rows and flagged `26%` of stable `100`-row spans at `ρ = 0.9`. A pair flags only if the matching CUSUM of `x̃² − ỹ²` (scale-ratio stability) stays below `crit`. Otherwise the flag is withheld as `scale_ratio_moved`.
+
+`kind="sequential"` implements Wied and Galeano (2013). Each cycle treats `window_rows` rows as stable history (estimating `ρ̂_h` and `D̂`), then monitors up to `monitor_rows` subsequent rows before beginning a new history on a flag or cycle completion. On monitored row `k`, Fisher-transformed deviations use exact finite-sample variances:
+
+```
+V_k  = ((k−3)/√(m−3))·|atanh ρ̂_k − atanh ρ̂_h|·(1 − ρ̂_h²) / D̂     m = window_rows
+stat = max over pairs of V_k / w((k−3)/(m−3))
+w(b) = (1 + b)·(b/(1 + b))^γ               γ = boundary_gamma, 0 ≤ γ ≤ 0.49
+```
+
+Rows flag when `stat` exceeds `crit`. Whereas the paper's raw detector `(k/√m)·|ρ̂_k − ρ̂_h| / D̂` flagged `25%`–`33%` of null cycles immediately at `γ = 0.45`, this Fisher-scaled form holds empirical size at `0.05`–`0.07` across every `γ`.
+
+Every `kind` accepts clock spans via `window_size` (and `monitor_span`) in place of row counts, testing each span at its actual row count and rescaling the window critical value to the current two window sizes.
+
+`kind="window"` computes `‖vech(R_pre − R_post)‖₁` (or max absolute entry under `norm="linf"`) across two adjacent windows of `window_rows` rows, where `vech` stacks upper-triangle correlations of `R_pre` and `R_post`. It flags against either a permutation quantile or an explicit `crit`.
+
+See *The long-run deviation*, *The monitor test*, *The sequential test*, and *The window test* in the docstring's Notes for critical values, `D̂`, and break dating.
+
+#### Example
+
+**Detect a correlation break soon after it starts.** Two series stay uncorrelated until row `2,200`, then jump to correlation `0.7`. `kind="sequential"` flags the break `86` rows later with zero false alarms beforehand:
+
+```python
+import numpy as np
+import polars as pl
+from rheon import polars as rp
+
+# Simulate two series switching from correlation 0.0 to 0.7 at row 2,200.
+rng = np.random.default_rng(10)
+n = 4000
+rho = np.where(np.arange(n) < 2200, 0.0, 0.7)                 # correlation step at row 2,200
+a, e = rng.standard_normal((2, n))
+pl.DataFrame({"a": a, "b": rho * a + np.sqrt(1 - rho**2) * e}).write_parquet("break.parquet")
+
+# Monitor sequentially (500 history rows + up to 1,000 monitored rows per cycle).
+watch = rp.spec.corrchange(
+    "watch", features=["a", "b"],
+    kind="sequential",           # test each incoming row against stable history
+    window_rows=500,             # 500-row baseline history
+    monitor_rows=1000,           # up to 1,000 monitored rows per 1,500-row cycle
+)
+out = pl.scan_parquet("break.parquet").rheon.fit_predict([watch]).collect().unnest("watch")
+for r in out.with_row_index("row").filter(pl.col("flag")).iter_rows(named=True):
+    print(f"flag at row {r['row']}: stat {r['stat']:.2f} past crit {r['crit']:.2f}")
+```
+
+```text
+flag at row 2286: stat 1.85 past crit 1.83
+```
+
+The break occurs inside the second cycle's monitoring phase (starting at row `2,000`) and triggers at row `2,286`, with zero flags in the first cycle or before the break.
+
+#### See also
+
+Guides and related models:
+
+- Tune `boundary_gamma` (`γ` in `w(b)`) and group consecutive window flags in [Detect a break](../how-to/detect-a-break.md#watch-the-features-correlations-with-corrchange).
+- [`bocpd`](#bocpd--how-long-has-this-regime-lasted): posterior over regime run length.
+- [`deco`](moments.md#deco--one-correlation-for-the-whole-matrix): continuously tracked matrix equicorrelation.
+- [REGIMES.md](../REGIMES.md): size and power benchmarks against the original papers.
+
+#### Notes
+
+**Exact diffusion critical values for `"sequential"`.** Rather than simulating quantile `q` for `γ > 0`, `corrchange` solves an absorbing-boundary diffusion PDE ([`boundary.rs`](../../crates/rheon-core/src/boundary.rs)). Because solver time scales as `1/(1/2 − γ)` (seconds at `0.49`, hours near `1/2`), `boundary_gamma > 0.49` is refused.
+
+**O(1)-in-window block merging and permutation cadence.** `kind="window"` merges exact block summaries (count, offset mean, and centered co-moments) via pairwise steps, reading only ~`p/2 + 3` boundary rows for `p` features with zero exit-subtraction drift. Storing each block's mean relative to an internal anchor preserves full precision even at level `1e8` with unit spread. Permutation redraws shuffle `2 * window_rows` pooled rows `n_perm` times every `permute_every_rows` reports (default `window_rows`), amortizing work to `n_perm * p**2` per row. Each quantile serves up to `permute_every_rows − 1` subsequent reports.
+
+**Size and power benchmarks.** `"monitor"` stays at or below nominal `5%` size across spans and correlations ([Is the monitor the size its paper says?](../REGIMES.md#2-is-the-monitor-the-size-its-paper-says), [And is it the power its paper says?](../REGIMES.md#3-and-is-it-the-power-its-paper-says)). `"sequential"` holds `0.05`–`0.07` size across `boundary_gamma` on Wied and Galeano's design (where their Table 2 reached `0.174` at `0.45`) with critical values within `0.03` of Table 1 ([The sequential detector against its paper](../REGIMES.md#9-the-sequential-detector-against-its-paper)). `"window"` flags at rate `alpha` per report, with a full window-length stretch containing a flag roughly one-third of the time (see *The window test* in the docstring's Notes).
+
+### `bocpd` — how long has this regime lasted?
+
+*API:* [`rheon.spec.bocpd`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.bocpd) — *Rust:* [`bocpd.rs`](../../crates/rheon-core/src/bocpd.rs) — *Outputs:* [fields](../OUTPUTS.md#bocpd)
+
+Bayesian online changepoint detection maintaining a full posterior distribution over current regime run length.
+
+Use `bocpd` (Adams and MacKay 2007) to estimate how many rows have elapsed since the last structural break—answering "we are 40 rows into a new regime" rather than just firing a binary alert. Use [`corrchange`](#corrchange--has-the-correlation-structure-changed) for formal correlation-break tests, and a regression model's `emit_breaks` for breaks in linear coefficients.
+
+Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.bocpd), and output fields in [OUTPUTS.md](../OUTPUTS.md#bocpd). Shared spec settings live in [What every spec takes](../MODELS.md#what-every-spec-takes), except `half_life` and `lam` (refused because the run-length posterior handles forgetting, controlled by expected run length `hazard_rows` or clock-time `hazard`).
+
+#### The update
+
+With constant per-row break hazard `H = 1/hazard_rows` and posterior predictive density `π_r` for run length `r`, `bocpd` runs Adams and MacKay's Algorithm 1:
+
+```
+growth:      P(r_t = r+1, x_{1:t}) = P(r_{t−1} = r, x_{1:t−1})·π_r·(1 − H)
+changepoint: P(r_t = 0,   x_{1:t}) = Σ_r P(r_{t−1} = r, x_{1:t−1})·π_r·H
+```
+
+With clock-based `hazard` (`τ` in clock units, rows without a clock, or a duration like `"1h"` on temporal clocks), elapsed gap `d` introduces pre-row break probability `h = 1 − exp(−d/τ)`. Before reading the row, fraction `h` of every run's mass shifts to run length `0`, and Algorithm 1 then steps with `H = 0`. Thus `hazard_rows` assumes breaks occur per observation regardless of gap size, whereas `hazard` models breaks in continuous clock time. Under `hazard`, long gaps make breaks near certain and duplicate timestamps cannot start a run. On unit-spaced steps, the two match at `hazard_rows = 1/(1 − e^{−1/τ})` on every field except `p_change`, related by `p_rows = H + (1 − H)·p_clock`.
+
+Setting `hazard_kind="neg_binomial"` models run length as negative binomial on `{k, k + 1, ...}` with shape `hazard_k >= 1` and per-row probability `hazard_p` in `(0, 1]`. Its hazard `H(r) = P(L = r + 1) / P(L >= r + 1)` equals `0` while `r + 1 < hazard_k` and approaches `hazard_p` as a regime ages. This reduces early false alarms, with `hazard_k = 1` recovering constant hazard `1 / hazard_p`.
+
+Supplying `obs_var` (scalar or per-feature known variance) selects a per-feature normal-normal conjugate model using `mean_prior` and `covariance_prior` as the unknown mean's prior. When priors are omitted, `warm_rows` defaults to `2` regardless of dimension `d`. Without `obs_var`, unknown-covariance warm-up defaults to Kish count `9` (variance relative standard error `1/2`), plus more than `d + 1` rows under `covariance_type="full"` for positive definiteness. Mean-only warm-up defaults to `d + 2` rows.
+
+Active runs are bounded by `max_state_bytes` (default `256 KB`, ceiling `64 MiB`) per group. Whenever pruning and folding leave more runs than the cap allows, lowest-mass runs are dropped (preserving run `0` and the heaviest run), matching the `prune_below` approximation.
+
+#### Example
+
+**Date a volatility regime shift via `run_mode`.** Spread quadruples at row `1,000`. `run_mode` pins the break to row `1,001` nine rows later even though `p_change` barely rises:
+
+```python
+import numpy as np
+import polars as pl
+from rheon import polars as rp
+
+# Simulate a series whose standard deviation jumps from 1.0 to 4.0 at row 1,000.
+rng = np.random.default_rng(11)
+n = 2000
+scale = np.where(np.arange(n) < 1000, 1.0, 4.0)               # 4x spread jump at row 1,000
+pl.DataFrame({"x": rng.standard_normal(n) * scale}).write_parquet("spread.parquet")
+
+# Fit BOCPD and compute the inferred regime start index (row - run_mode).
+runs = rp.spec.bocpd("runs", features=["x"], hazard_rows=500.0)    # expected run length 500 rows
+out = pl.scan_parquet("spread.parquet").rheon.fit_predict([runs]).collect().unnest("runs")
+out = out.with_row_index("row").with_columns(began=pl.col("row") - pl.col("run_mode"))   # inferred regime start
+# Compare inferred break date against peak p_change right after the break.
+found = out.filter((pl.col("row") >= 1000) & (pl.col("began") >= 1000)).row(0, named=True)
+print(f"first row whose run began after the break: {found['row']}, dated to row {found['began']}")
+for row in (1050, 1999):
+    print(f"row {row}: the regime began at row {out['began'][row]}")
+print(f"largest p_change on rows 1000 to 1049: {out['p_change'][1000:1050].max():.2f}")
+```
+
+```text
+first row whose run began after the break: 1009, dated to row 1001
+row 1050: the regime began at row 1001
+row 1999: the regime began at row 1001
+largest p_change on rows 1000 to 1049: 0.02
+```
+
+By row `1,009`, the posterior locks onto the new regime and dates its origin within one row of truth. Because no single wide-regime draw spikes `p_change`, read regime age from `run_mode`.
+
+#### See also
+
+Guides and related models:
+
+- Tune `hazard`, priors, and `robust_beta` in [Choose a changepoint hazard](../how-to/choose-a-changepoint-hazard.md).
+- Read `run_mode` versus `p_change` in [Detect a break](../how-to/detect-a-break.md#date-a-regime-with-bocpd).
+- [`corrchange`](#corrchange--has-the-correlation-structure-changed): formal tests for correlation breaks.
+- [`hmm`](#hmm--which-regime-are-we-in): fixed set of recurring latent regimes.
+- [Two changepoint detectors on the same break](../REGIMES.md#5-two-changepoint-detectors-on-the-same-break): side-by-side comparison of `bocpd` and `corrchange`.
+
+#### Notes
+
+**Reference parity.** At default `prune_below=1e-6` and `max_run=10,000`, the pruned run-length posterior and `p_change` match the unpruned `bayesian_changepoint_detection` package within the pruned-mass bound.
+
+**Block-log optimization under `covariance_type="diag"`.** For two or more features, Student's t scale (`ln ψₙ`) and distance (`ln(1 + z²/νₙ)`) logarithms group into `8`-feature products, falling back per feature near overflow while caching `ln(π(κₙ+1)/κₙ)`. Output differs from elementwise sums only by floating-point rounding, within `8·2⁻⁵²·(1 + Σ|terms|)` of the log density. Single-feature and `"full"` specs are unaffected.
+
+**Asymmetric step behavior.** On Adams and MacKay's finance benchmark (`a = 1, b = 1e-4, hazard = 250`, using `degrees_of_freedom_prior=2.0`, `covariance_prior=[2e-4]`, `hazard_rows=250.0`, `max_run=600`), a `10×` spread jump lifts `p_change > 0.5` within `10` rows. `run_mode` dates both step-up and step-down breaks within one row.
+
+### `hmm` — which regime are we in
+
+*API:* [`rheon.spec.hmm`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.hmm) — *Rust:* [`hmm.rs`](../../crates/rheon-core/src/hmm.rs) — *Outputs:* [fields](../OUTPUTS.md#hmm)
+
+Online Gaussian hidden Markov model filtering latent regime probabilities and stepping state moments and transitions one row at a time.
+
+Use `hmm` to infer recurring latent regimes whose sequence persists across time via a learned transition matrix. Use [`ew_class`](clustering.md#ew_class--gaussian-classification-on-ew_cov-moments) when a column provides explicit class values. `hmm` runs the same Gaussian emission arithmetic unsupervised over hidden states.
+
+Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.hmm), and output fields in [OUTPUTS.md](../OUTPUTS.md#hmm). Shared spec settings live in [What every spec takes](../MODELS.md#what-every-spec-takes).
+
+#### The update
+
+Here *hidden state* means one of `n_components` regimes (distinct from bank state). `hmm` runs Hamilton's forward filter row by row from prior filtered probabilities `p`, emitting all fields except `coef` before learning the row. With state means `μ_l`, covariances `Σ_l`, and transition matrix `Π`:
+
+```
+p1_l   = Σ_k p_k·Π_kl                      the predicted state
+f_l    = N(x | μ_l, Σ_l)                   the state's density
+loglik = ln Σ_l p1_l·f_l                   the row's log-likelihood
+p_l   ← p1_l·f_l / Σ                       the filtered state
+```
+
+Each row distributes weight `w·p_l` across states (summing to `w`). Transitions learn from decayed pairwise counts `N_kl` smoothed by Dirichlet pseudo-counts `τ_kl` (`transition_prior`, or `transition_prior · n_components · transition_kl` when `transition` is supplied so the prior centers on it):
+
+```
+N_kl ← λ N_kl                                    before the row reads Π
+Π_kl = (N_kl + τ_kl) / Σ_l (N_kl + τ_kl)
+ξ_kl = p_k(t−1)·Π_kl·f_l / Σ                     N_kl ← N_kl + w·ξ_kl
+```
+
+Each state tracks weight `W_l`, mean `μ_l`, and mean-form co-moments `M_l` using `ew_cov`'s Welford step (`δ = x − μ_l`, `a = W_l / (W_l + w·p_l)`, `b = w·p_l / (W_l + w·p_l)`):
+
+```
+M_l ← a·M_l + a·b·δδᵀ                            W_l ← W_l + w·p_l
+```
+
+Under `"tied"` or `learn = False`, `Σ_l = M_l + ω_l·I` using fading ridge `ω_l` from `precision_prior`. Under `"spherical"`, each state keeps a single isotropic variance `s_l` forgetting toward a scalar pooled prior via `prior_rows`.
+
+**Partial learning and conjugate priors.** `params` accepts any subset of `"tmc"` (`"t"` transitions, `"m"` means, `"c"` covariances, or `""` to freeze all parameters). `'s'` is refused because initial state probabilities are uniform `1 / n_components`. With supplied `means` and `covs`, `means_weight` sets prior weight in rows (`1.0` default), and `covariance_prior`/`covariance_weight` specify conjugate covariance priors (mutually exclusive with `prior_rows`).
+
+**Fixed-lag smoothing.** Setting `smooth_lag = L` (`≥ 1` learned row) buffers `L` likelihood vectors and emits `smoothed_state0 .. smoothed_state{K-1}` alongside `smoothed_for` (clock dtype) once `L` rows arrive. Under `embargo`, a single arriving row can release `0`, `1`, or many held rows, switching `smoothed_state<j>` to `List(Float64)` and `smoothed_for` to `List(<clock>)` (null when zero rows release). Smoothed posteriors never feed back into filtering. Backward steps use each lagged row's own `Π(z)` under `tvtp_coef` (stored in the ring) or the current learned matrix otherwise, anchored at the filter's forward posterior. Ring size (`8·K·(2·L + 2) + 16·L` bytes, plus `8·K²·L` under `tvtp_coef`) is validated upfront against `max_state_bytes` (`256 KB` default, `64 MiB` ceiling, bounding the smoother alone).
+
+**Stabilized covariance forgetting (`"full"`, `"diag"`, `"spherical"` with `learn = True`).** Plain exponential forgetting lets an unvisited state's covariance collapse onto its next single observation, preventing returning regimes from being recognized. Instead, `hmm` uses stabilized forgetting (Kulhavý and Zarrop, "On a general concept of forgetting", Int. J. Control 58(4), 1993) toward a prior target `Ψ` worth `P₀ = prior_rows` rows (default equal to feature count):
+
+```
+W_l ← λ·W_l                                      the row's decay, before the read
+Σ_l = (W_l·M_l + P₀·Ψ) / (W_l + P₀)
+```
+
+As `W_l → 0`, the state smoothly reverts to broad prior `Ψ` (matching scikit-learn QDA's `reg_param = P₀ / (W_l + P₀)` without decay). Under `"full"`, `Ψ = diag(√ψ)·R·diag(√ψ)` is the pooled within-state covariance (Friedman's 1989 regularized discriminant analysis, matching `"tied"` and `BayesianGaussianMixture`'s `covariance_prior`), preserving shared cross-feature correlations that a diagonal target shrinks away. Under `"diag"` the target is `diag(ψ)`, and under `"spherical"` it is `ψ·I`.
+
+The shared scale `ψ` and pooled correlation `R` track Huber-winsorized deviations (clipped at `√(c·ψ_i)`) at `10×` the model half-life from the seeded pooled covariances:
+
+```
+e_i  = Σ_l p_l·(x_i − μ_li)²,   E_ij = Σ_l p_l·(x_i − μ_li)·(x_j − μ_lj)
+r_i  = min(1, √(c·ψ_i / e_i))                     c = 5.646
+V   ← λ^(1/10)·V + w
+s_i ← s_i + (w/V)·(r_i²·e_i / κ − s_i)            κ = 0.96862
+S_ij ← S_ij + (w/V)·(r_i·r_j·E_ij / κ − S_ij)     under "full"
+ψ_i  = max(s_i, 2⁻¹⁰⁰·max_j s_j)                 precision_prior where every s_i is 0
+R_ij = V/(V + P₀)·S_ij / √(ψ_i·ψ_j)
+```
+
+With clip `c = a²` (`a = 2.3761`, retaining `95%` Gaussian efficiency) and consistency factor `κ = E[min(Z², c)]`, `rᵢ·(xᵢ − μᵢ)` limits single-row influence to `c·ψ` per feature. Winsorized correlation stays within `0.0015` of normal, slowing genuine scale shifts to at most `1 + (c/κ − 1)·w/V` per row. Factor `V/(V + P₀)` keeps `R` strictly positive definite (minimum eigenvalue at least `P₀/(V + P₀)`) even after gaps empty `V`. Reading `V` from the last learned row keeps zero-weight rows from distorting `R`.
+
+Accuracy across `10` seeds of `4,000` rows (two regimes, `d` features equicorrelated at `0.8`, contrast `(1, −1, 1, …)`, true-state seed, mean and worst accuracy):
+
+| stream | `h` | decaying ridge | `diag(ψ)` | pooled `Ψ` |
+|---|---|---|---|---|
+| `d` 8, separation 0.2 | 30 | 0.548 (0.466) | 0.510 (0.428) | 0.926 (0.915) |
+| `d` 8, separation 0.2 | 60 | 0.867 (0.588) | 0.621 (0.554) | 0.940 (0.930) |
+| `d` 16, separation 0.15 | 60 | 0.591 (0.556) | 0.521 (0.427) | 0.926 (0.915) |
+| `d` 4, correlation 0 | 30 | 0.764 (0.587) | 0.899 (0.872) | 0.899 (0.869) |
+
+On steady streams (`h = 400`), all three agree within `0.004`. For a regime returning for `300` rows after `20` half-lives absent (`d = 4`, separation `0.35`), recovery hit `0.16` (ridge), `0.38` (`diag(ψ)`), and `0.97` (pooled) at `h = 30`. At `h = 100`, those reached `0.02`, `0.94`, and `0.98`. A single `(1000, 1000)` outlier on unit-variance data pushed unclipped `ψ` to `500` versus `0.95` with clipping.
+
+**Supplied `means` and `covs` as per-state priors.** When covariances `G_l` are provided, each state forgets toward its own rescaled matrix:
+
+```
+Σ_l  = (W_l·M_l + P₀·diag(√ψ)·G_l·diag(√ψ)) / (W_l + P₀)
+e_i  = Σ_l p_l·(x_i − μ_li)² / G_l,ii             in units of the given variances
+```
+
+Starting `s` at `1` reads `G_l` verbatim on row `1` while letting `ψ` adapt to global variance drift. On zero-mean regimes differing only in correlation (`0.1` vs `0.8`), learning accuracy rose from `0.79` under `diag(ψ)` to `0.98` with per-state `G_l` ([REGIMES.md](../REGIMES.md#1-does-hmm-recover-the-stream-that-made-it)). Because `G_l` carries weight `prior_rows` permanently, swapped wrong-shape priors hurt recovery (`14/24` vs `24/24` returns, `9%` worse steady-state posteriors). Identical scalar-multiple identity matrices fall back to the pooled target, while distinct diagonal variances keep their shape. Measuring in given-variance units protects tiny variances where a plain `2^-100` `psi` floor would lift entries `2^100` below the largest. Across `144` returning-regime runs (`20`–`500` half-lives absent, checked against hmmlearn's oracle forward filter), stabilized priors recovered `136/144` under `"full"` (vs `60/144` for decaying ridge) and `136/144` under `"diag"` (vs `108/144`).
+
+**Cholesky-factor fast path (`d ≥ 13`, `covariance_type = "full"`).** Below `13` features, each state stores co-moments and re-factors in `d³` time. At `13` or more features, each state stores its Cholesky factor `s·L·Lᵀ` (`s ∈ [1/4, 1]`), stepping via `O(d²)` plane rotations against cached prior `F = diag(√f)·R_f·diag(√f)`. Here `R_f` equals `I` for `diag(ψ)` or `G_l`'s shape when given. States refactor whenever any `f_i` drifts past `1/16` from its target or cumulative `w/V` moves reach `1/64`:
+
+```
+Σ_l    = s·L·Lᵀ = (W_l·M_l + F) / (W_l + P₀)
+f_i   ← λ·f_i                                     every row, with W_l
+f_i   ← (1 + 1/32)·P₀·ψ_i, R_f ← R                when any f_i leaves [15/16, 17/16]·P₀·ψ_i
+s'     = s·(W_l + P₀) / (W' + P₀)                 the row learned
+L'L'ᵀ  = L·Lᵀ + (a·w·p_l) / ((W' + P₀)·s')·δδᵀ    by plane rotations
+```
+
+Under `diag(ψ)`, quadratic forms stay within factor `16/15` of the exact recursion. Under the pooled target, feature scales stay within `√(1 ± 1/16)`. On `a·aᵀ + 0.3·I` correlated states (`13`–`20` features, `h = 30`), posteriors differed up to `0.27` over `200` rows (`0.33` nats log-density, vs `0.050` under `diag(ψ)`), shrinking to `0.009` by `2,000` rows. Refactors fire roughly every `1.5·(1/16)·h / ln 2` rows (`7` at `h = 50`, `68` at `h = 500`). On arm64 (`2` states, `13`–`32` features), the factor form runs at `1.12`–`1.26×` exact-form time at `h = 20`, `0.84`–`0.97×` at `h = 50`, and `0.57`–`0.83×` at `h = 500`–`1,000`. Relative to the older decaying ridge, stabilized priors take `0.95`–`1.2×` runtime, and pooled targets plus winsorized scale add `1.11×` (`d = 4`), `1.15×` (`d = 12`), and `1.12`–`1.19×` in factor form (`h = 1,000`).
+
+#### Example
+
+**Beat an oracle nearest-center rule by learning regime persistence.** Two overlapping blobs switch with probability `0.005` per row. `hmm` achieves `92%` state accuracy versus `85%` for the nearest true center:
+
+```python
+import numpy as np
+import polars as pl
+from rheon import polars as rp
+
+# Simulate a sticky two-state Markov chain (0.5% switch chance) over two overlapping blobs.
+rng = np.random.default_rng(12)
+n = 6000
+state = np.zeros(n, dtype=int)
+for i in range(1, n):                                         # 0.5% per-row regime switch probability
+    state[i] = 1 - state[i - 1] if rng.random() < 0.005 else state[i - 1]
+centers = np.array([[-0.75, -0.75], [0.75, 0.75]])            # overlapping unit-variance blobs
+xy = centers[state] + rng.standard_normal((n, 2))
+pl.DataFrame({"x": xy[:, 0], "y": xy[:, 1], "truth": state}).write_parquet("states.parquet")
+
+# Filter online and compare against an oracle nearest-center rule over the last 5,000 rows.
+hidden = rp.spec.hmm("hidden", features=["x", "y"], n_components=2, precision_prior=1e-2,
+                     warm_rows=500, half_life=float("inf"))
+rows = pl.scan_parquet("states.parquet").rheon.fit_predict([hidden]).collect().unnest("hidden").tail(5000)
+right = (rows["state"] == rows["truth"]).mean()               # account for arbitrary state numbering
+nearest = ((rows["x"] + rows["y"] > 0).cast(pl.Int64) == rows["truth"]).mean()   # oracle nearest true center
+print(f"rows in their true state: the filter {max(right, 1 - right):.2f}, the nearest true center {nearest:.2f}")
+```
+
+```text
+rows in their true state: the filter 0.92, the nearest true center 0.85
+```
+
+Because `hmm` carries prior evidence through its learned transition matrix, isolated draws landing closer to the other cluster do not flip the inferred state.
+
+#### See also
+
+Guides and related models:
+
+- Set sticky transition priors and guard against outliers in [Keep `hmm` states on their regimes](../how-to/keep-hmm-states-on-their-regimes.md).
+- [`ew_class`](clustering.md#ew_class--gaussian-classification-on-ew_cov-moments): supervised Gaussian classes with explicit class values.
+- [`kmeans`](clustering.md#kmeans--exponentially-weighted-k-means): seeding initialization (`init`) shared with `hmm`.
+- [`bocpd`](#bocpd--how-long-has-this-regime-lasted): posterior over regime duration rather than recurring states.
+- [Keeping a covariance invertible: four words](clustering.md#keeping-a-covariance-invertible-four-words): how `precision_prior` compares with other covariance regularizers.
+
+#### Notes
+
+**Reference parity.** Per-row filtered posteriors and consecutive-state joints match an independent reference built from hmmlearn's `GaussianHMM` and scipy Gaussian densities, and seeding matches scikit-learn as in `kmeans`. See [Does `hmm` recover the stream that made it?](../REGIMES.md#1-does-hmm-recover-the-stream-that-made-it) for recovery rates under both data seeding and supplied covariances.
+
+### `hawkes` — how much does each event excite the next?
+
+*API:* [`rheon.spec.hawkes`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.hawkes) — *Rust:* [`hawkes.rs`](../../crates/rheon-core/src/hawkes.rs) — *Outputs:* [fields](../OUTPUTS.md#hawkes)
+
+Multivariate self-exciting Hawkes point process estimating each node's base rate and cross-excitation kernel weights in closed form.
+
+Use `hawkes` on bursty event streams—trades, messages, failures—where arrivals temporarily boost subsequent arrival rates. Each target column represents a node, and positive values mark events of that magnitude (`1` for a single event, or a count/mark). Every row emits each node's expected intensity (events per clock unit) evaluated immediately before the row's events from prior history.
+
+Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.hawkes), and output fields in [OUTPUTS.md](../OUTPUTS.md#hawkes). Shared spec settings live in [What every spec takes](../MODELS.md#what-every-spec-takes), except `features` (refused). Row weight acts strictly as an inclusion indicator (`> 0` learns, `0` skips): zero-weight rows do not advance clocks, enter windows, or add to `weight_sum`, while still reading pre-row intensity.
+
+#### The update
+
+Let `R_ju` be node `j`'s decayed excitation at kernel decay `β_u`, `φ = (1, R)`, and `λ_i = θ_iᵀ φ`. Over clock step `d`, `f = λ` is the decay factor (`γ = ln 2 / half_life`):
+
+```
+R_ju ← e^(−β_u d) R_ju      b ← f b      Q ← f Q      G₀₀ ← f G₀₀ + (1 − f) / γ
+each node j with an event of mark m_j, from R before the row's events:
+b_j ← b_j + m_j φ           Q_jl ← Q_jl + m_j m_l       R_ju ← R_ju + m_j β_u
+G₀ₐ = (β_a b_j(a)[0] − R_a) / (β_a − γ)
+Gₐᵦ = (β_a b_j(a)[b] + β_b b_j(b)[a] + β_a β_b Q_j(a)j(b) − R_a R_b) / (β_a + β_b − γ)
+θ_i = G⁻¹ b_i
+```
+
+`θ_i` solves the exponentially weighted least-squares contrast `Σ_i ∫ λ_i² dt − 2 ∫ λ_i dN_i`. Because `G` reconstructs from `b` and `Q`, state stores `8 (k + D (1 + k) + D (D + 1) / 2 + 2)` bytes for `D` nodes and `k = D U` kernels. That totals `64` bytes for `1` node and `2` decays, or `200` bytes for `2` nodes and `3` decays.
+
+#### The kernels, and a temporal clock
+
+Specify kernels either as decay rates per clock unit (`kernel_decays=[1.0, 5.0]`) or half-lives (`kernel_half_lives=[0.5, 2.0]`, where `β = ln 2 / half-life`). On temporal clocks, pass half-lives as durations alongside `window_size` and `gap_cap` (for example, `kernel_half_lives=["500ms", "2s"]`, `window_size="5m"`, `gap_cap="1h"`). Temporal clocks convert nanosecond differences to seconds, agreeing bit-for-bit with an equivalent numeric-second clock on exact binary fractions (like quarter seconds) and within `1e-13` otherwise. **On temporal clocks, output rates are always per second** (matching `holt`'s trend): `intensity` and `mu` are events per second, while branching ratios `alpha` are dimensionless counts. Term names preserve the input convention (`alpha_<j>_beta2` for decays, `alpha_<j>_h500ms` for half-lives).
+
+#### Example
+
+**Recover true Hawkes base rate and branching ratio online.** Simulate one node via Ogata's thinning (`mu = 0.5`, `α = 0.6`, `β = 2`) and compare fitted coefficients to truth:
+
+```python
+import numpy as np
+import polars as pl
+from rheon import polars as rp
+
+# Simulate a 1-node Hawkes process (mu=0.5, alpha=0.6, beta=2.0) by Ogata thinning.
+rng = np.random.default_rng(3)
+t, excite, times = 0.0, 0.0, []
+while t < 5_000.0:
+    # Draw next candidate arrival from current upper-bound intensity.
+    bound = 0.5 + excite
+    step = rng.exponential(1 / bound)
+    excite *= np.exp(-2.0 * step)
+    t += step
+    # Accept candidate proportional to exact decayed intensity.
+    if rng.uniform() * bound <= 0.5 + excite:
+        times.append(t)
+        excite += 0.6 * 2.0
+pl.DataFrame({"t": times, "event": 1.0}).write_parquet("events.parquet")
+
+# Fit least-squares Hawkes with known kernel decay and no forgetting.
+model = rp.spec.hawkes(
+    "h", targets=["event"], kernel_decays=[2.0], clock="t", half_life=float("inf"), gap_cap=1e9
+)
+bank = rp.ModelBank([model])
+bank.fit(pl.scan_parquet("events.parquet"))
+
+# Compare learned base rate (mu) and branching ratio (alpha) against ground truth.
+coef = {r["term"]: r["coef"] for r in bank.coef().iter_rows(named=True)}
+print(f"mu: true 0.50, found {coef['mu']:.2f}")
+print(f"alpha: true 0.60, found {coef['alpha_event_beta2']:.2f}")
+```
+
+```text
+mu: true 0.50, found 0.51
+alpha: true 0.60, found 0.59
+```
+
+#### See also
+
+Related event and regime models:
+
+- [`bocpd`](#bocpd--how-long-has-this-regime-lasted): posterior age of the current regime.
+- [`seqtest`](#seqtest--a-sequential-test-of-a-sign-by-betting): anytime-valid evidence comparing event rates or signs.
+
+#### Notes
+
+**Parity with `tick`.** `hawkes` minimizes `tick`'s `ModelHawkesSumExpKernLeastSq` contrast (up to division by event count). Coefficients agree within `4e-14` of the largest term across `1`–`3` nodes and `1`–`3` decays on full-history and hard-window fits. Decayed fits (absent from `tick`) are verified directly against explicit pairwise event sums.
+
+**Identification gate (`not_identified`).** Identical-timestamp nodes make `G` ill-conditioned (near `1e14`), and unexcited nodes yield zero columns in `G`. Intensities withhold as `withheld_reason = "not_identified"` whenever a diagonally scaled pivot of `G` falls below `1e-10`. Under hard windows, intensities withhold identically whenever a node holds zero prior events (tracked via exact event counts, zeroing cleared sums on last-event exit).
+
+**Event windows and clock windows.** `window_events = W` keeps the last `W` event rows, and `window_size = D` keeps events in `(T − D, T]` (mutually exclusive). `window_size` accepts numeric clock units, row counts without a clock, or durations, observing quiet intervals without distorting exposure. Exiting rows reverse their exact contribution via two-block excitation sums without growing-exponential rescaling. Subtracting a mark rounds near `ε` times its square, so sums rebuild from the ring whenever an exiting squared mark exceeds `2^25` times the node's remaining sum. That removes all drift from a `1e8` mark (which otherwise skewed intensities up to `6.9×`). Storing inter-row gaps rather than cumulative float timestamps preserves small `0.25` steps even past `1e16` (`1e16 + 0.25` rounds to `1e16`). Hard-window fits match `tick` within `1e-14`.
+
+**Window boundary (`closed`).** Eviction uses exact raw timestamps matching Polars' `rolling_*_by(closed=)`: `closed = "right"` (default) keeps `(T − D, T]` (dropping age `D`), `closed = "both"` keeps `[T − D, T]`, and `"left"`/`"none"` are refused.
+
+**Window weights.** Under a window, `weight_sum` and `min_weight` reflect event-row weights prior to the current row's eviction (matching pre-decay weights). Non-event rows are neither stored nor counted. Ensure `min_weight` does not exceed the maximum weight a window can hold.
+
+**Memory bounds (`max_state_bytes`).** Window rows take `8 (2 + D + k)` bytes (`40` bytes for `1` node, `2` decays), plus `32` bytes per timestamp under `window_size`. With `window_events`, state validates upfront against `max_state_bytes` (`256 KB` default, `64 MiB` ceiling), warning past half and refusing past the cap. Default `256 KB` holds ~`6,551` rows (`1` node, `2` decays) or `3,273` (`2` nodes, `3` decays). With `window_size`, live bytes are checked per row: warning once past half and stopping with an error before exceeding the cap. Specs exceeding the cap with zero events are refused upfront.
+
+## Where to go next
+
+Return to [Models](../MODELS.md) for shared spec parameters, notation, and warm-up gates, or check [OUTPUTS.md](../OUTPUTS.md) for every field each model writes.
+
+- [Linear models](linear.md) — regression, robust fits, splines, autoregression, kernel ridge, and trees.
+- [Moments and correlation](moments.md) — running covariances, volatility, distributions, quantiles, and dependence.
+- [Clustering and classification](clustering.md) — online clusters and supervised Gaussian or tree classifiers.
+- [Bandits and anomaly detection](bandits-anomalies.md) — contextual bandits and streaming anomaly detectors.

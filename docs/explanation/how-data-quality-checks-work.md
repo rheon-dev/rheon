@@ -39,7 +39,7 @@ Pairwise Grams also ran 3.6 to 6.1× slower per row and used 1.5 to 3.5× more s
 
 **`rls` loses the slope of any feature stuck at a constant value.** `rls` maintains `A`, the decayed sum of `z zᵀ` (where `z` stacks the intercept 1 and the features), and decays its prior `delta` alongside it. While a feature stays fixed at `c`, every new row adds information strictly along `(1, c)` — the direction of `intercept + c·slope`. Information separating the slope from the intercept decays away on every step with nothing renewing it. Once that orthogonal component falls below floating-point rounding, rounding dictates the slope and it drifts wildly, a failure known in adaptive control as *estimator windup* (Åström and Wittenmark 1995). Predictions remain accurate while the feature stays frozen because only `intercept + c·slope` matters, then blow up the instant the feature moves again.
 
-Stabilized forgetting rules that place a floor under `A` (Kulhavý and Zarrop 1993) were benchmarked and not adopted. In `rls`'s uncentered coordinates, a matrix floor acts like a ridge whose bias grows with the square of the feature level (see [`rls`](../MODELS.md#rls--recursive-least-squares) for measurements).
+Stabilized forgetting rules that place a floor under `A` (Kulhavý and Zarrop 1993) were benchmarked and not adopted. In `rls`'s uncentered coordinates, a matrix floor acts like a ridge whose bias grows with the square of the feature level (see [`rls`](../models/linear.md#rls--recursive-least-squares) for measurements).
 
 ### A level far above its spread
 

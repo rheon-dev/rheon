@@ -2074,8 +2074,8 @@ def ewridge(
 
     .. rubric:: See also
 
-    - `ewridge in docs/MODELS.md
-      <https://github.com/rheon-dev/rheon/blob/main/docs/MODELS.md#ewridge--exponentially-weighted-ridge-regression>`_:
+    - `ewridge in docs/models/linear.md
+      <https://github.com/rheon-dev/rheon/blob/main/docs/models/linear.md#ewridge--exponentially-weighted-ridge-regression>`_:
       recipes on data whose answer is known, and what the model is checked
       against.
     - :func:`rls`, the fit ``ridge_scale="sum"`` gives, by recursive least
@@ -4109,8 +4109,8 @@ def pa(
     - :func:`sgd`, gradient steps with a learning rate, under several
       losses, with the same scaler and constraints.
     - :func:`ewridge`, an exact fit on running sums.
-    - `pa in docs/MODELS.md
-      <https://github.com/rheon-dev/rheon/blob/main/docs/MODELS.md#pa--passive-aggressive-regression>`_:
+    - `pa in docs/models/linear.md
+      <https://github.com/rheon-dev/rheon/blob/main/docs/models/linear.md#pa--passive-aggressive-regression>`_:
       recipes on data whose answer is known.
 
     .. rubric:: Notes

@@ -19,7 +19,7 @@ from doc_recipes import shown_outputs
 TIER = "essential"
 
 REPO = Path(__file__).resolve().parents[1]
-PAGE = REPO / "docs" / "MODELS.md"
+PAGES = sorted((REPO / "docs" / "models").glob("*.md"))
 
 #: The entries of the three families, by the model each heading names.
 MODELS = [
@@ -39,24 +39,25 @@ MODELS = [
 ]
 
 
-def _entries() -> dict[str, tuple[int, int]]:
-    """Each entry's first and last line on the page, 1-based."""
-    lines = PAGE.read_text(encoding="utf-8").splitlines()
-    starts = [
-        (i + 1, m.group(1))
-        for i, line in enumerate(lines)
-        if (m := re.match(r"^### `(\w+)`", line))
-    ]
-    family = [i + 1 for i, line in enumerate(lines) if line.startswith("## ")]
-    out = {}
-    for (start, name), nxt in zip(starts, [*starts[1:], (len(lines) + 1, "")], strict=True):
-        end = min([nxt[0], *(f for f in family if f > start)]) - 1
-        out[name] = (start, end)
+def _entries() -> dict[str, tuple[Path, int, int]]:
+    """Each entry's page and first/last line, 1-based."""
+    out: dict[str, tuple[Path, int, int]] = {}
+    for page in PAGES:
+        lines = page.read_text(encoding="utf-8").splitlines()
+        starts = [
+            (i + 1, m.group(1))
+            for i, line in enumerate(lines)
+            if (m := re.match(r"^### `(\w+)`", line))
+        ]
+        sections = [i + 1 for i, line in enumerate(lines) if line.startswith("## ")]
+        for (start, name), nxt in zip(starts, [*starts[1:], (len(lines) + 1, "")], strict=True):
+            end = min([nxt[0], *(s for s in sections if s > start)]) - 1
+            out[name] = (page, start, end)
     return out
 
 
 @pytest.mark.parametrize("model", MODELS)
 def test_each_entry_has_a_recipe(model):
-    start, end = _entries()[model]
-    recipes = [line for line, _, _ in shown_outputs(PAGE) if start < line <= end]
-    assert recipes, f"`{model}` (MODELS.md lines {start}-{end}) shows no recipe with its output"
+    page, start, end = _entries()[model]
+    recipes = [line for line, _, _ in shown_outputs(page) if start < line <= end]
+    assert recipes, f"`{model}` ({page.name} lines {start}-{end}) shows no recipe with its output"

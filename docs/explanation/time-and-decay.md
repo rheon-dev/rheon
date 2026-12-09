@@ -44,7 +44,7 @@ where `Δclock` is the elapsed step since the previous non-[skipped](../GLOSSARY
 | decayed **sum** | `A` and `b` in `rls`, gradient sums in `ftrl`, and AdaGrad squared-gradient sums in `sgd` | matches each model's native update equations |
 | **centered** second moment (weighted Welford) | models storing second moments as means | prevents catastrophic cancellation when features sit far from zero |
 
-**First-order gradient models (`sgd`, `pa`) do not decay their coefficients directly.** Because they step coefficients row by row rather than solving from sums, their `half_life` decays `weight_sum`, feature standardization moments, residual spreads, and AdaGrad gradient sums (for `sgd`), leaving coefficients intact ([Linear models](../MODELS.md#linear-models)).
+**First-order gradient models (`sgd`, `pa`) do not decay their coefficients directly.** Because they step coefficients row by row rather than solving from sums, their `half_life` decays `weight_sum`, feature standardization moments, residual spreads, and AdaGrad gradient sums (for `sgd`), leaving coefficients intact ([Linear models](../models/linear.md)).
 
 ## Local fits
 

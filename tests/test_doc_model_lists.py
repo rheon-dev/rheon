@@ -156,28 +156,76 @@ def _glance() -> dict[str, str]:
     return families
 
 
+def _strip_fences(text: str) -> str:
+    """Drop fenced code blocks so ``# ...`` comments do not match Markdown headings."""
+    out: list[str] = []
+    in_fence = False
+    for line in text.splitlines():
+        if line.lstrip().startswith("```"):
+            in_fence = not in_fence
+            continue
+        if not in_fence:
+            out.append(line)
+    return "\n".join(out)
+
+
 def test_each_family_heading_of_the_models_page_is_there_once():
-    """MODELS.md's ``##`` headings are unique, so each family's anchor is
-    the one the at-a-glance table, the README and OUTPUTS.md link; a second
-    copy of a family's heading, left by a merge in the middle of `dist_fit`'s
-    entry, once filed six models under the wrong family and sent those
-    links to the copy (review X4-1). Each model's ``###`` entry sits under
-    the family the at-a-glance table gives it."""
+    """MODELS.md's ``##`` headings are unique, its at-a-glance family links
+    map 1-to-1 to the five ``docs/models/*.md`` pages' ``#`` titles, and each
+    model's ``###`` entry sits on the family page the at-a-glance table links."""
     text = MODELS.read_text(encoding="utf-8")
-    headings = re.findall(r"^## (.+)$", text, flags=re.MULTILINE)
+    headings = re.findall(r"^## (.+)$", _strip_fences(text), flags=re.MULTILINE)
     assert len(headings) == len(set(headings)), sorted(h for h in headings if headings.count(h) > 1)
     glance = _glance()
     assert set(glance) == set(_builders()), sorted(set(glance) ^ set(_builders()))
-    assert set(glance.values()) <= set(headings)
-    family, filed = "", {}
-    for line in text.splitlines():
-        if line.startswith("## "):
-            family = line[3:]
-        entry = re.match(r"### `([a-z_]+)`", line)
-        if entry:
-            filed[entry.group(1)] = family
-    wrong = {m: (filed.get(m), f) for m, f in glance.items() if filed.get(m) != f}
-    assert not wrong, wrong
+
+    table = _section(text, "## The models at a glance\n")
+    family_links: dict[str, str] = {}
+    entry_links: dict[str, str] = {}
+    for line in table.splitlines():
+        bold = re.match(r"\| \*\*\[([^\]]+)\]\((models/[^)]+\.md)\)\*\*", line)
+        if bold:
+            family_links[bold.group(1)] = bold.group(2)
+            continue
+        model = re.match(
+            r"\| \[`([a-z_]+)`\]\([^)]+\) · \[entry\]\((models/[^)#]+\.md)#[^)]+\)", line
+        )
+        if model:
+            entry_links[model.group(1)] = model.group(2)
+
+    assert set(family_links) == set(glance.values()), (set(family_links), set(glance.values()))
+    assert set(entry_links) == set(glance), sorted(set(entry_links) ^ set(glance))
+
+    pages = sorted((REPO / "docs" / "models").glob("*.md"))
+    assert {f"models/{p.name}" for p in pages} == set(family_links.values())
+
+    page_titles: dict[str, str] = {}
+    filed_family: dict[str, str] = {}
+    filed_path: dict[str, str] = {}
+    seen_entries: list[str] = []
+    for page in pages:
+        rel = f"models/{page.name}"
+        ptext = _strip_fences(page.read_text(encoding="utf-8"))
+        h1s = re.findall(r"^# (.+)$", ptext, flags=re.MULTILINE)
+        assert len(h1s) == 1, (rel, h1s)
+        page_titles[rel] = h1s[0]
+        for m in re.findall(r"^### `([a-z_]+)`", ptext, flags=re.MULTILINE):
+            seen_entries.append(m)
+            filed_family[m] = h1s[0]
+            filed_path[m] = rel
+
+    assert len(seen_entries) == len(set(seen_entries)), sorted(
+        m for m in seen_entries if seen_entries.count(m) > 1
+    )
+    assert {title: rel for rel, title in page_titles.items()} == family_links
+    wrong_family = {
+        m: (filed_family.get(m), f) for m, f in glance.items() if filed_family.get(m) != f
+    }
+    assert not wrong_family, wrong_family
+    wrong_link = {
+        m: (filed_path.get(m), p) for m, p in entry_links.items() if filed_path.get(m) != p
+    }
+    assert not wrong_link, wrong_link
 
 
 def test_the_readme_and_choose_a_model_name_every_builder():
@@ -190,7 +238,7 @@ def test_the_readme_and_choose_a_model_name_every_builder():
     table = _section(readme, "## Models\n")
     rows = {}
     for line in table.splitlines():
-        row = re.match(r"\| \[([^\]]+)\]\(docs/MODELS\.md#[^)]*\) \|[^|]*\|(.*)\|$", line)
+        row = re.match(r"\| \[([^\]]+)\]\(docs/models/[^)]+\.md\) \|[^|]*\|(.*)\|$", line)
         if row:
             rows[row.group(1)] = re.findall(r"`([a-z_]+)`", row.group(2))
     listed = [m for models in rows.values() for m in models]

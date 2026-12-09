@@ -7,7 +7,7 @@ When fitting `huber`, `quantile`, or `sgd(loss="huber")`, protecting coefficient
 
 **In a single pass, that scale must also recover from noisy early rows.** Once a target learns its opening rows, rheon performs a one-time batch [refit](../GLOSSARY.md#fitting-a-model) to convergence and rebuilds the scale from the converged residuals.
 
-Parameter details for `huber_delta`, `huber_scale`, `huber_scale_half_life`, `huber_refit_rows`, `quantile_refit_rows`, and `refit_budget` live in the API docs for [`rheon.spec.huber`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.huber), [`rheon.spec.quantile`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.quantile), and [`rheon.spec.sgd`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.sgd). Model update equations appear in MODELS.md under [`huber`](../MODELS.md#huber--robust-regression), [`quantile`](../MODELS.md#quantile--robust-regression), and [`sgd`](../MODELS.md#sgd--stochastic-gradient-descent).
+Parameter details for `huber_delta`, `huber_scale`, `huber_scale_half_life`, `huber_refit_rows`, `quantile_refit_rows`, and `refit_budget` live in the API docs for [`rheon.spec.huber`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.huber), [`rheon.spec.quantile`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.quantile), and [`rheon.spec.sgd`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.sgd). Model update equations appear in MODELS.md under [`huber`](../models/linear.md#huber--robust-regression), [`quantile`](../models/linear.md#quantile--robust-regression), and [`sgd`](../models/linear.md#sgd--stochastic-gradient-descent).
 
 ## Huber's loss, and the weights it implies
 
@@ -36,7 +36,7 @@ The derivative `ψ(u)` measures a row's pull on the fit and caps at `±δ`. Rewr
 
 RMS scale fails in two ways during a single pass. First, initial residuals sit near the target's raw level (~1,000) while the intercept starts near 0, and without [decay](../GLOSSARY.md#time) those huge early residuals pollute RMS forever. Second, outliers inflate RMS directly, letting even more outliers pass at full weight. By contrast, a weighted median ignores outlier magnitude once the fit finds the level, staying intact until half the weight sits on outliers.
 
-**The slight residual bias at 1% and 5% contamination belongs to Huber loss itself.** Even down-weighted outliers retain roughly `1.345 · 0.5 / 50 ≈ 0.013` of a normal row's weight, and hundreds of one-sided outliers accumulate. Median regression — which uses only the sign of residuals outside its band — shows similar bias, landing at 2.03 against a true slope of 2 in [`huber`'s example](../MODELS.md#huber--robust-regression).
+**The slight residual bias at 1% and 5% contamination belongs to Huber loss itself.** Even down-weighted outliers retain roughly `1.345 · 0.5 / 50 ≈ 0.013` of a normal row's weight, and hundreds of one-sided outliers accumulate. Median regression — which uses only the sign of residuals outside its band — shows similar bias, landing at 2.03 against a true slope of 2 in [`huber`'s example](../models/linear.md#huber--robust-regression).
 
 ## How a stream keeps a median
 
@@ -149,7 +149,7 @@ Apart from the 200-row refit at 20% contamination, slopes sitting past 0.05 simp
 
 When *all* 500 opening rows share a level shift of 20, they look internally consistent rather than outlying. The refit therefore keeps them until later rows outweigh them, making an early level shift the worst case above. Likewise, loading a saved state onto a stream at a new level does not re-run the refit, so old rows fade only as new data accumulates.
 
-**Memory for refit buffers stays strictly bounded.** Each target buffers rows until its refit triggers (short [groups](../GLOSSARY.md#the-model-bank-and-what-it-reads) that never hit the threshold retain their rows until end of stream). Null-target rows that only age the [clock](../GLOSSARY.md#time) compress into runs of equal clock steps. If a target exceeds 4 runs per buffered row, it aborts the refit and keeps its one-pass fit — which never happens on regular clocks because any gap compresses into one run. Across all groups of a [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads), `refit_budget` caps total reserved refit memory at 320 MiB by default ([`huber`](../MODELS.md#huber--robust-regression)).
+**Memory for refit buffers stays strictly bounded.** Each target buffers rows until its refit triggers (short [groups](../GLOSSARY.md#the-model-bank-and-what-it-reads) that never hit the threshold retain their rows until end of stream). Null-target rows that only age the [clock](../GLOSSARY.md#time) compress into runs of equal clock steps. If a target exceeds 4 runs per buffered row, it aborts the refit and keeps its one-pass fit — which never happens on regular clocks because any gap compresses into one run. Across all groups of a [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads), `refit_budget` caps total reserved refit memory at 320 MiB by default ([`huber`](../models/linear.md#huber--robust-regression)).
 
 ## A level shift: the trade-off a robust scale makes
 

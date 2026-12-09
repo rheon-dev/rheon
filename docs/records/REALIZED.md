@@ -2,7 +2,7 @@
 
 The model, the alternatives weighed and the measurements behind its
 choices. The update equations are in `crates/rheon-core/src/realized.rs`
-and in [MODELS.md](../MODELS.md#realized--how-much-did-it-move-and-did-it-jump);
+and in [MODELS.md](../models/moments.md#realized--how-much-did-it-move-and-did-it-jump);
 the study they follow is `docs/records/STUDY-499-JUMPS.md` on the branch
 `vm/study-499b` (commit 64ef06d; R `highfrequency` 1.0.3, `yuima` 1.15.34,
 `hfvol` 0.1.0, mpmath), built on branch `vm/task-499-realized-vol`

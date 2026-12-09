@@ -88,7 +88,7 @@ Throughput in rows per second for each of the twenty-two models shipped in 2.0.0
 | half-life | 1,000, in every row unless stated otherwise |
 | `k`, `K` | `k`: number of features; `K`: number of clusters or hidden states |
 
-[Linear models](MODELS.md#linear-models):
+[Linear models](models/linear.md):
 
 | model | settings | rows/sec | what sets its speed |
 |---|---|---:|---|
@@ -114,7 +114,7 @@ Throughput in rows per second for each of the twenty-two models shipped in 2.0.0
 
 **A half-life grid maintains one set of sums per half-life and runs them in parallel.** Five half-lives from 500 to 2,500 take 1.45× as long as the shortest half-life alone (`500`, which runs at 2,832,856 rows/s). That single-model baseline is slower than the 1,000 half-life in the table because shorter half-lives trigger solves more frequently.
 
-[Moments and correlation](MODELS.md#moments-and-correlation):
+[Moments and correlation](models/moments.md):
 
 | model | settings | rows/sec | what sets its speed |
 |---|---|---:|---|
@@ -127,7 +127,7 @@ Throughput in rows per second for each of the twenty-two models shipped in 2.0.0
 | `rcov` | 4 features, kernel, blocks of 1000 | 11,614,767 | accumulates per row and evaluates the kernel only when a block closes |
 | `audit` | 20 columns, 256 counters each | 1,616,794 | refreshes every column's counters and metrics per row, emitting only `weight_sum` |
 
-[Clustering and classification](MODELS.md#clustering-and-classification):
+[Clustering and classification](models/clustering.md):
 
 | model | settings | rows/sec | what sets its speed |
 |---|---|---:|---|
@@ -138,7 +138,7 @@ Throughput in rows per second for each of the twenty-two models shipped in 2.0.0
 | `kmeans` | k=20, K=8 | 3,557,727 | computes distance to each center |
 | `micro` | 4 features, `eps=1` | 8,217,433 | computes distance to each center |
 
-[Sequential tests and regimes](MODELS.md#sequential-tests-and-regimes):
+[Sequential tests and regimes](models/regimes.md):
 
 | model | settings | rows/sec | what sets its speed |
 |---|---|---:|---|
