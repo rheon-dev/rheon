@@ -20,7 +20,8 @@ use rheon_core::{
     HoeffdingTreeClassifier, HoeffdingTreeClassifierCfg, HoeffdingTreeRegressor,
     HoeffdingTreeRegressorCfg, Holt, HoltCfg, HoltSeason, HoltStart, KalmanFilter, KalmanObs,
     Kswin, KswinCfg, LeafLinearCfg, LeafLinearKind, LeafPrediction, LeafQuantileCfg, OnClockReset,
-    RegLeafPrediction, SarimaEstimate, SplitCriterion, WindowClosed,
+    RegLeafPrediction, SarimaEstimate, SgtClassifier, SgtClassifierCfg, SgtRegressor,
+    SgtRegressorCfg, SplitCriterion, WindowClosed,
 };
 
 /// Every `pub struct *Cfg` in `crates/rheon-core/src/`, sorted: a new config
@@ -83,6 +84,8 @@ const ALL_CORE_CFGS: &[&str] = &[
     "SarimaCfg",
     "SeqTestCfg",
     "SgdCfg",
+    "SgtClassifierCfg",
+    "SgtRegressorCfg",
     "SpectralCfg",
     "StlCfg",
     "StreamPcaCfg",
@@ -110,6 +113,8 @@ const DEFAULT_CORE_CFGS: &[&str] = &[
     "KswinCfg",
     "LeafLinearCfg",
     "LeafQuantileCfg",
+    "SgtClassifierCfg",
+    "SgtRegressorCfg",
 ];
 
 fn collect_rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -497,6 +502,42 @@ fn every_default_core_config_matches_its_documented_defaults_and_validates() {
     assert_eq!(hatr.slot, 0);
     HatRegressor::new(hatr.clone()).unwrap();
     roundtrip_named(&hatr, "HatRegressorCfg::default()");
+
+    // SgtClassifierCfg
+    let sgtc = SgtClassifierCfg::default();
+    assert_eq!(sgtc.n_features, 1);
+    assert_eq!(sgtc.n_classes, 2);
+    assert_eq!(sgtc.delta, 1e-7);
+    assert_eq!(sgtc.grace_period, 200.0);
+    assert_eq!(sgtc.init_pred, 0.0);
+    assert_eq!(sgtc.max_depth, None);
+    assert_eq!(sgtc.lambda, 0.1);
+    assert_eq!(sgtc.gamma, 1.0);
+    assert_eq!(sgtc.radius, 0.5);
+    assert_eq!(sgtc.std_prop, 0.25);
+    assert_eq!(sgtc.max_bins, 32);
+    assert_eq!(sgtc.min_weight, 0.0);
+    assert_eq!(sgtc.max_state_bytes, None);
+    SgtClassifier::new(sgtc.clone()).unwrap();
+    roundtrip_named(&sgtc, "SgtClassifierCfg::default()");
+
+    // SgtRegressorCfg
+    let sgtr = SgtRegressorCfg::default();
+    assert_eq!(sgtr.n_features, 1);
+    assert_eq!(sgtr.n_targets, 1);
+    assert_eq!(sgtr.delta, 1e-7);
+    assert_eq!(sgtr.grace_period, 200.0);
+    assert_eq!(sgtr.init_pred, 0.0);
+    assert_eq!(sgtr.max_depth, None);
+    assert_eq!(sgtr.lambda, 0.1);
+    assert_eq!(sgtr.gamma, 1.0);
+    assert_eq!(sgtr.radius, 0.5);
+    assert_eq!(sgtr.std_prop, 0.25);
+    assert_eq!(sgtr.max_bins, 32);
+    assert_eq!(sgtr.min_weight, 0.0);
+    assert_eq!(sgtr.max_state_bytes, None);
+    SgtRegressor::new(sgtr.clone()).unwrap();
+    roundtrip_named(&sgtr, "SgtRegressorCfg::default()");
 
     // HoltCfg
     let holt = HoltCfg::default();

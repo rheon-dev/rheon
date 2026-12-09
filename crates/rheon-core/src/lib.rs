@@ -160,6 +160,7 @@ mod scores;
 mod scratch;
 mod seqtest;
 mod sgd;
+pub mod sgt;
 mod shrink;
 mod since;
 mod solve;
@@ -407,6 +408,10 @@ pub use scores::{
 };
 pub use seqtest::{SLOTS as SEQTEST_SLOTS, SeqTest, SeqTestCfg};
 pub use sgd::{LearningRate, Sgd, SgdCfg, SgdLoss};
+pub use sgt::{
+    GradHessStats, SgtClassifier, SgtClassifierCfg, SgtRegressor, SgtRegressorCfg, sgt_obs_reserve,
+    sgt_tree_struct_bytes,
+};
 pub use shrink::{Fourth, ShrinkState, Shrinkage};
 pub use solve::{SpdFactor, quad_forms_logdet, solve_spd};
 pub use spec_ext::{
