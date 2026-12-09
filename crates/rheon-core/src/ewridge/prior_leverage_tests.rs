@@ -389,6 +389,22 @@ fn the_prior_gram_read_refuses_what_it_cannot_form() {
             "decayed weight {bad}"
         );
     }
+    // A system that kept no column reads the intercept alone, and still
+    // refuses a scale that is not above 0.
+    let mut empty = sys.clone();
+    empty.z.clear();
+    empty.s.clear();
+    empty.mean.clear();
+    empty.a = Default::default();
+    assert!(
+        m.prior_gram_read(&empty, &x, None, 0.9 * w, tau, true)
+            .is_some()
+    );
+    empty.scale = 0.0;
+    assert!(
+        m.prior_gram_read(&empty, &x, None, 0.9 * w, tau, true)
+            .is_none()
+    );
     for bad in [0.0, -1.0, f64::NAN] {
         let mut bent = sys.clone();
         bent.intercept_weight = Some(bad);

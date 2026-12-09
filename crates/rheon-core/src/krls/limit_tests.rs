@@ -685,6 +685,22 @@ fn the_decayed_solve_reads_the_diagonal_of_the_packed_gram() {
     a.solve(&cfg, &mut chol, &mut tmp);
     assert!(!a.unsolved && !a.ill);
     assert_eq!(a.theta, vec![0.0; 2]);
+    // And the diagonal is the Gram's entry plus the ridge, not their product:
+    // `S = 2e15` at ridge `2e15` is a system of two well-conditioned
+    // numbers, `4e15`, which a product `4e30` would put past the limit.
+    let cfg = KrlsCfg {
+        n_features: 1,
+        ridge: 2e15,
+        ..ald_cfg(KernelKind::Linear, 1, 2e15, 0.5, Decay::Halflife(2.0))
+    };
+    let mut a = ald::AldState::new(&cfg);
+    a.atoms = vec![1.0];
+    a.l_d = vec![1.0];
+    a.mat = vec![2e15];
+    a.rhs = vec![1.0];
+    a.solve(&cfg, &mut Vec::new(), &mut Vec::new());
+    assert!(!a.unsolved && !a.ill);
+    assert!((a.theta[0] - 1.0 / 4e15).abs() <= 1e-12 / 4e15);
 }
 
 /// A system that does not factor is `ill_conditioned` only where it is
