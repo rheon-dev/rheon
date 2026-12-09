@@ -62,15 +62,15 @@ fn a_flat_departure_moves_the_anchor_between_its_two_thresholds() {
     for (a, q, lam, w, m) in cases {
         let h = one_value(a, m, q);
         let moved = |dev: f64| flat(anchor_move(h, dev, lam, w, true));
-        // The rounding: half of it is the value again, twice it is not.
+        // The rounding: nine tenths of it is the value again, eleven tenths not.
         let rounding = 8.0 * f64::EPSILON * (a * a / q) * m.abs();
         for sign in [1.0, -1.0] {
             let near = |f: f64| m + sign * f * rounding;
             // `m` is large against `rounding`, so these are representable
             // as a departure only to a few percent.
-            if rounding > 40.0 * f64::EPSILON * m.abs() {
-                assert_eq!(moved(near(0.5)), None, "{h:?} below its rounding");
-                assert_eq!(moved(near(2.0)), Some(m), "{h:?} past its rounding");
+            if rounding > 16.0 * f64::EPSILON * m.abs() {
+                assert_eq!(moved(near(0.9)), None, "{h:?} below its rounding");
+                assert_eq!(moved(near(1.1)), Some(m), "{h:?} past its rounding");
             }
         }
         // The spread: the two roots of `λ S + w (m + d)² = LEVEL k d²`,
