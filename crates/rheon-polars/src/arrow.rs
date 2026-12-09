@@ -862,12 +862,81 @@ pub fn f64_values(a: &Float64Array) -> std::borrow::Cow<'_, [f64]> {
 /// library, and it is the same mechanism the pyo3-polars boundary uses -- the
 /// difference being that this interface is public and versioned and that one
 /// is not.
+///
+/// **Its strings leave as large strings** (`large_utf8`), each one in a
+/// string dictionary's values among them: the form polars' own export of a
+/// categorical column takes (`Series.to_arrow()`, a dictionary of
+/// `large_string` values over `uint32` keys). The bank builds its strings
+/// as views (`string_view`), polars' working form, which a reader of the C
+/// interface need not know: pyarrow 25 cannot cast a dictionary over views
+/// to a string (it has no `take` of a view array by `uint32` keys), and
+/// ClickHouse 24.8 refuses the view type outright. The keys, the field
+/// metadata that makes polars read a dictionary as an `Enum`, and every
+/// other column are as built; only the few names of each dictionary, and
+/// any string column, are copied.
 pub fn export_struct_to_c(name: &str, st: StructArray) -> (ArrowSchema, ArrowArray) {
+    let st = portable_struct(st);
     let field = ArrowField::new(name.into(), st.dtype().clone(), true);
     (
         export_field_to_c(&field),
         export_array_to_c(Box::new(st) as Box<dyn polars_arrow::array::Array>),
     )
+}
+
+/// `st` with each child [`portable`]: the fields keep their names,
+/// nullability and metadata, and take their children's new types.
+fn portable_struct(st: StructArray) -> StructArray {
+    let (fields, len, values, validity) = st.into_data();
+    let values: Vec<Box<dyn polars_arrow::array::Array>> =
+        values.into_iter().map(portable).collect();
+    let fields: Vec<ArrowField> = fields
+        .into_iter()
+        .zip(&values)
+        .map(|(mut f, v)| {
+            f.dtype = v.dtype().clone();
+            f
+        })
+        .collect();
+    StructArray::new(ArrowDataType::Struct(fields), len, values, validity)
+}
+
+/// `a` with its string views as large strings ([`export_struct_to_c`]
+/// says why): a string column, a dictionary over strings, and the children
+/// of a struct. Any other array is returned as it is.
+fn portable(a: Box<dyn polars_arrow::array::Array>) -> Box<dyn polars_arrow::array::Array> {
+    use polars_arrow::array::{DictionaryArray, Utf8Array};
+    use polars_arrow::datatypes::IntegerType;
+    match a.dtype() {
+        ArrowDataType::Utf8View => match a.as_any().downcast_ref::<Utf8ViewArray>() {
+            Some(v) => Box::new(v.iter().collect::<Utf8Array<i64>>()),
+            None => a,
+        },
+        ArrowDataType::Dictionary(IntegerType::UInt32, values, sorted)
+            if **values == ArrowDataType::Utf8View =>
+        {
+            let sorted = *sorted;
+            let Some(d) = a.as_any().downcast_ref::<DictionaryArray<u32>>() else {
+                return a;
+            };
+            let (_, keys, values) = d.clone().take();
+            let values = portable(values);
+            let dtype = ArrowDataType::Dictionary(
+                IntegerType::UInt32,
+                Box::new(values.dtype().clone()),
+                sorted,
+            );
+            match DictionaryArray::try_new(dtype, keys, values) {
+                Ok(d) => Box::new(d),
+                // The keys were valid over the same names as views.
+                Err(_) => a,
+            }
+        }
+        ArrowDataType::Struct(_) => match a.as_any().downcast_ref::<StructArray>() {
+            Some(st) => Box::new(portable_struct(st.clone())),
+            None => a,
+        },
+        _ => a,
+    }
 }
 
 /// What role a spec reads a column in, which decides the form it is cast to.

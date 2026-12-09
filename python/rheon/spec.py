@@ -321,8 +321,8 @@ shows them at work.
 the diagnostics
     ``emit_sigma``, ``emit_zscore``, ``emit_se_coef``, ``emit_selected``,
     ``emit_averaged`` with ``average_eta``, ``emit_metrics`` with
-    ``metric_quantiles``, ``conformal`` with ``conformal_rate`` (default 0.05,
-    or ``"auto"``) and ``conformal_symmetric``, ``emit_conformal_p`` with
+    ``metric_quantiles``, ``conformal`` with ``conformal_rate`` (default ``"auto"``,
+    or a number such as 0.05) and ``conformal_symmetric``, ``emit_conformal_p`` with
     ``conformal_p_window_rows`` or ``conformal_p_window_size``,
     ``resid_quantiles``,
     ``emit_autocorr`` with ``resid_autocorr_lag``, ``emit_drift`` with
@@ -855,15 +855,15 @@ The diagnostics add, per slot:
        coverage decays on the clock. Under ``embargo`` or ``label_clock``
        each row is scored against the interval it was shown, when its
        label arrives; with hundreds of rows waiting, misses arrive in
-       bursts and the default step overshoots. ``conformal_rate="auto"``
-       divides the step by the rows waiting: ``0.05 / (1 + 0.1 * g * n)``,
+       bursts and a fixed step overshoots. ``conformal_rate="auto"``, the
+       default, divides the step by the rows waiting: ``0.05 / (1 + 0.1 * g * n)``,
        ``n`` the rows still waiting at each label's arrival averaged over
        the half-life, and ``g`` the density of ``|Z|``, ``Z`` standard
        normal, at the asked quantile (0.21 at 90%); and it waits for its
        first interval until the labels it has read outnumber the rows
        waiting, since the first to arrive were predicted by a model that
        had learned almost nothing. It is 0.05 when nothing waits, and held
-       90% at a quarter of the default's width on New York's 2013 flights
+       90% at a quarter of a fixed 0.05's width on New York's 2013 flights
        with 338 rows waiting. A sorted list of coverages, such as ``[0.8,
        0.9, 0.95]``, tracks an independent interval per level and writes
        ``lo_c<lvl>_<slot>``, ``hi_c<lvl>_<slot>`` and

@@ -2740,7 +2740,12 @@ pub struct Spec {
     /// `true` so existing specs serialize identically.
     #[serde(default = "default_true", skip_serializing_if = "is_true")]
     pub conformal_symmetric: bool,
-    /// Step of the conformal multiplier `m` (`0.05` or `"auto"`).
+    /// Step of the conformal multiplier `m`: a number, or `"auto"`, 0.05
+    /// divided by the rows waiting for their labels. Absent, the fixed 0.05:
+    /// the form a spec written before `"auto"` was the default has, and so
+    /// a bank file of then, which goes on as it was saved. The Python
+    /// builders write `"auto"` beside `conformal` under `embargo`,
+    /// `label_clock` or a formula target unless told otherwise.
     #[serde(default)]
     pub conformal_rate: Option<ConformalRate>,
     /// Emit `conformal_p_<slot>`: standalone out-of-sample unsmoothed
@@ -3613,7 +3618,9 @@ impl Spec {
     }
 
     /// Whether the conformal step reads the rows waiting for their labels
-    /// (`conformal_rate = "auto"`).
+    /// (`conformal_rate = "auto"`). Absent is the fixed 0.05, which a spec
+    /// saved before the builders wrote `"auto"` has (docs/PLAN.md task 603):
+    /// with nothing waiting the two are the same to the bit.
     pub fn conformal_rate_auto(&self) -> bool {
         self.conformal_rate.is_some_and(|r| r.is_auto())
     }

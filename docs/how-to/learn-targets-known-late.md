@@ -153,7 +153,7 @@ print(f"{given.height} intervals given, {covered:.3f} of them held the delay tha
 ```
 
 ```text
-19975 intervals given, 0.900 of them held the delay that landed, half-width 23.7 minutes
+19957 intervals given, 0.900 of them held the delay that landed, half-width 23.7 minutes
 ```
 
 **How `label_clock` orders the rows it holds, and what it refuses:**
@@ -170,9 +170,9 @@ print(f"{given.height} intervals given, {covered:.3f} of them held the delay tha
 | what it refuses | `embargo` beside it, a [formula target](../GLOSSARY.md#fitting-a-model), `group_close`, a `session` column and `drift_action="reset"` (resetting the model when it flags [drift](detect-a-break.md#act-on-a-break)); and `holt`, `kalman`, `hmm` and `micro`, whose prediction reaches from the newest row learned, which `label_clock` moves to a `label_clock` time |
 | cost | each held row goes into the waiting rows in `label_clock` order: 0.006 microseconds a row with about 100 waiting, 0.38 with about 800 (Apple M4 Pro) |
 
-**With hundreds of targets in flight, set `conformal_rate="auto"`.** Each
-row is compared with the interval it was shown, so misses arrive in bursts
-and the default step of 0.05 overshoots. `"auto"` shrinks the step as more
+**With hundreds of targets in flight, keep `conformal_rate` at `"auto"`, its
+default.** Each row is compared with the interval it was shown, so misses
+arrive in bursts and a fixed step of 0.05 overshoots. `"auto"` shrinks the step as more
 rows wait for their targets, counting the rows waiting as the stream runs,
 and is 0.05 when nothing waits. On New York's 2013 flights under an 8-hour `embargo`,
 with 338 rows waiting, 0.05 held 90% of delays at a half-width of 203

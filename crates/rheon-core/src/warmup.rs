@@ -431,7 +431,9 @@ impl Warmup {
             let term = if weight <= 0.0 {
                 0.0
             } else if off == 1 {
-                let d = sc.deviation(i, raw[i]);
+                // The scaler's own deviation, as its variance takes it
+                // (`crate::comp::resolved`).
+                let d = crate::comp::resolved(sc.deviation(i, raw[i]), raw[i], sc.mean(i));
                 weight * a * d * d
             } else {
                 weight * raw[i] * raw[i]

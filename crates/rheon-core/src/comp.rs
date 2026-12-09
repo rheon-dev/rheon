@@ -43,6 +43,47 @@ pub fn dev(x: f64, hi: f64, lo: f64) -> f64 {
     (x - hi) - lo
 }
 
+/// The share of a value's magnitude within which a deviation is no spread
+/// ([`resolved`]): eight rounding steps, `8 ε`, the audit's `STEP_ROUNDING`.
+pub const RESOLUTION: f64 = 8.0 * f64::EPSILON;
+
+/// The deviation `d` of the value `x` from the mean `m`, as a variance
+/// takes it: 0 where `|d|` is within [`RESOLUTION`] of the larger of `|x|`
+/// and `|m|`, and `d` everywhere else (docs/PLAN.md task 602).
+///
+/// Two doubles that close are one value written in the few doubles nearest
+/// it: `1 ± 1e-15` is 1 read to its last bits. Their difference carries no
+/// digit of spread, and fed to a variance it made one of about `1e-31`,
+/// which a model that standardizes divided the feature by, reading its
+/// first real move of 1 as one of `1e15` standard deviations. Read as none,
+/// a feature that only jitters keeps a variance of exactly 0, and the
+/// zero-variance rule every reader has takes it from there.
+///
+/// A feature's own variance alone reads it. A co-moment between two
+/// features or with a target, and a mean, take the whole deviation: a
+/// feature that moved and then holds one value approaches its mean at the
+/// rate its history decays, so each later row's term `b·d·e` of a
+/// co-moment keeps the same share of the decayed sum, and dropping those
+/// terms from the row the deviation falls below the resolution -- about 9
+/// half-lives after the stop at 1e12, 48 at 0.87, never at 0 -- left the
+/// slope where it stood then, a different slope at every level. A
+/// variance's own terms, `b·d²`, decay twice as fast as the history, so
+/// dropping them moves it by under `(8 ε |x|)²` of itself.
+///
+/// Decided once, as the row is learned, and from the row and the mean
+/// alone, so nothing new is kept: a hard window's subtraction removes what
+/// the row added, whatever was decided for it then. A threshold that is
+/// not a number -- an infinite value -- resolves nothing: the deviation is
+/// kept.
+#[inline(always)]
+pub fn resolved(d: f64, x: f64, m: f64) -> f64 {
+    if d.abs() <= RESOLUTION * x.abs().max(m.abs()).min(f64::MAX) {
+        0.0
+    } else {
+        d
+    }
+}
+
 /// `hi + lo += s`, Kahan's compensated step: the part of `s` that `hi`
 /// cannot take is kept in `lo`. Exact while the step is smaller than the
 /// mean -- where a plain step rounds away, a value held row after row
@@ -124,6 +165,37 @@ pub fn from_rows(hi: &mut [f64], lo: &mut [f64], d: &[f64], x: &[f64], a: f64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// [`resolved`] on both sides of its edge, `8ε` of the larger of the
+    /// value and the mean: at it the deviation is none, one double past it
+    /// the deviation stands, at any level and either sign; a value of 0
+    /// against a mean that is not resolves nothing; a deviation that is not
+    /// a number, or one beside an infinite value, is kept.
+    #[test]
+    fn resolved_reads_a_deviation_at_the_resolution_as_none_and_one_past_it_as_itself() {
+        for level in [1.0f64, -3.5, 1e8, 1e12, 1e-200, 1e300] {
+            let edge = RESOLUTION * level.abs();
+            let past = f64::from_bits(edge.to_bits() + 1);
+            for sign in [1.0, -1.0] {
+                assert_eq!(
+                    resolved(sign * edge, level, level).to_bits(),
+                    0f64.to_bits(),
+                    "{level}"
+                );
+                assert_eq!(resolved(sign * past, level, level), sign * past, "{level}");
+            }
+            // The larger of the two sets the edge.
+            assert_eq!(resolved(edge, 0.5 * level, level), 0.0, "{level}");
+        }
+        assert_eq!(
+            resolved(-1e-30, 0.0, 1e-30),
+            -1e-30,
+            "a value of 0 against a mean"
+        );
+        assert!(resolved(f64::NAN, 1.0, 1.0).is_nan());
+        assert_eq!(resolved(f64::INFINITY, f64::INFINITY, 1.0), f64::INFINITY);
+        assert_eq!(resolved(1.0, 1.0, f64::NAN), 1.0);
+    }
 
     /// The pair is exact where the sum is representable, and keeps what a
     /// double would drop.

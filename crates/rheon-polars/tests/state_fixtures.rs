@@ -5820,6 +5820,8 @@ fn leaves(v: &rmpv::Value, path: &str, out: &mut Vec<(String, rmpv::Value)>) {
     }
 }
 
+#[path = "state_fixtures_extra/conformal_rate_kept.rs"]
+mod conformal_rate_kept;
 #[path = "state_fixtures_extra/envelope.rs"]
 mod envelope;
 #[path = "state_fixtures_extra/mod.rs"]

@@ -333,7 +333,8 @@ impl Spec {
         {
             no.refuse(format!(
                 "spec {name:?}: conformal_rate must be finite and above 0, but it is {r}. Set \
-                 conformal_rate to how fast the interval's width adapts, such as the default 0.05."
+                 conformal_rate to how fast the interval's width adapts, such as 0.05, or to \
+                 \"auto\", the default."
             ));
         }
         if self.conformal_rate.is_some() && self.conformal.is_none() {
