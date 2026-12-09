@@ -618,8 +618,8 @@ fn the_pooled_step_skips_components_the_row_gives_nothing() {
     let mut c = c0.clone();
     pool(&mut c, &mut Vec::new(), &comps, &x, lam, |_| 0.0);
     assert_eq!(c, c0);
-    let mut none = vec![EwCovDiag::of(&EwCov::new(k))];
+    let none = vec![EwCovDiag::of(&EwCov::new(k))];
     let mut c = c0.clone();
-    pool(&mut c, &mut Vec::new(), &mut none, &x, lam, |_| 0.0);
+    pool(&mut c, &mut Vec::new(), &none, &x, lam, |_| 0.0);
     assert_eq!(c, c0);
 }

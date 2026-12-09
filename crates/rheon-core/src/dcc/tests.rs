@@ -1724,7 +1724,8 @@ fn a_stage_with_any_value_off_has_not_the_values_a_stream_writes() {
     let mut one = good.clone();
     one.pending = 1.0;
     assert!(one.has_values());
-    let bad: Vec<(&str, Box<dyn Fn(&mut Stage)>)> = vec![
+    type Corrupt = Box<dyn Fn(&mut Stage)>;
+    let bad: Vec<(&str, Corrupt)> = vec![
         ("w infinite", Box::new(|s| s.w = f64::INFINITY)),
         ("w NaN", Box::new(|s| s.w = f64::NAN)),
         ("w negative", Box::new(|s| s.w = -1.0)),
