@@ -4,6 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
+use std::sync::Arc;
 
 use polars::chunked_array::builder::AnonymousOwnedListBuilder;
 use polars::prelude::*;
@@ -307,11 +308,13 @@ fn nudged(h: u64) -> u64 {
 struct SpecColumns {
     features: FeatureCols,
     targets: Vec<Vec<f64>>,
-    clock: Option<ClockCol>,
+    /// The clock, the session's hashes and the weight are shared by the
+    /// specs of one partition that read the same column ([`SharedCols`]).
+    clock: Option<Arc<ClockCol>>,
     /// Each row's label time, for a spec with `label_clock` (task 341).
     label: Option<LabelTimes>,
-    session: Option<Vec<u64>>,
-    weight: Option<Vec<f64>>,
+    session: Option<Arc<[u64]>>,
+    weight: Option<Arc<[f64]>>,
     /// The session column's *values*, in the chunk's own row order, for a
     /// spec that closes a group on a session change (E54): the closed row
     /// reports the span's session, and `session` above is a hash. Read at
@@ -321,7 +324,7 @@ struct SpecColumns {
     session_str: Option<Utf8ViewArray>,
     /// Per-row dynamic priors in layout order (from a `coef_prior` column or
     /// populated between topological layers from a `prior_from` parent spec).
-    prior: Option<PriorRows>,
+    prior: Option<Arc<PriorRows>>,
 }
 
 /// Values as `f64`, null as NaN, in the order `layout` gives (see
@@ -479,12 +482,15 @@ const PAR_MIN_CELLS: usize = 1 << 16;
 /// passes over the chunk, so they are read in parallel (from [`PAR_MIN_ROWS`]
 /// up): with one spec in the bank this phase was a single thread copying
 /// every column in turn.
+#[allow(clippy::too_many_arguments)]
 fn extract(
     chunk: &ArrowChunk,
     spec: &Spec,
     scoring: bool,
     layout: Layout<'_>,
     par_transpose: bool,
+    shared: &SharedCols,
+    part: usize,
 ) -> PolarsResult<SpecColumns> {
     let optional = |name: &str| scoring && !chunk.has(name);
     let par =
@@ -589,93 +595,11 @@ fn extract(
             }
         })
     };
-    let clock = || -> PolarsResult<Option<ClockCol>> {
-        let Some(c) = &spec.clock else {
-            return Ok(None);
-        };
-        // A temporal clock arrives as nanoseconds and a numeric one as
-        // numbers: which, is a question about the source column, settled
-        // where the chunk is built (`crate::arrow`, docs/records/TESTING-LOG.md T-E10).
-        // A clock with no value has no defined delta either way, so a null
-        // -- a NaN in the numeric form, with inf -- is refused by row. So is
-        // a float past `1e100` in magnitude (`usable_clock`, task 657): the
-        // span between two such values can pass the largest double.
-        let bad = |j: usize| {
-            polars_err!(ComputeError:
-                "spec {:?}: clock column {:?} has a null, NaN or infinite value at row {} \
-                 (counting from 0), and a clock needs a value on every row. Drop the rows with \
-                 no clock value, or fill them, before the bank reads them.",
-                spec.name, c, chunk.rows().at(source_row(layout, j))
-            )
-        };
-        // An integer column's values in the stream's row order, a null
-        // refused by row.
-        let gather_i64 = |a: &polars_arrow::array::Int64Array| -> PolarsResult<Vec<i64>> {
-            let values = a.values().as_slice();
-            if let Some(validity) = a.validity().filter(|v| v.unset_bits() > 0) {
-                let n = layout.map_or(values.len(), <[usize]>::len);
-                let source = |j: usize| layout.map_or(j, |perm| perm[j]);
-                if let Some(j) = (0..n).find(|&j| !validity.get_bit(source(j))) {
-                    return Err(bad(j));
-                }
-            }
-            Ok(match layout {
-                Some(perm) => perm.iter().map(|&i| values[i]).collect(),
-                None => values.to_vec(),
-            })
-        };
-        Ok(Some(match chunk.clock(spec, c)? {
-            ClockArray::F64(a) => {
-                let values = f64_values(a);
-                let v: Vec<f64> = match layout {
-                    Some(perm) => perm.iter().map(|&i| values[i]).collect(),
-                    None => values.into_owned(),
-                };
-                // One compare a row, as the finiteness check alone was.
-                if let Some(j) = v.iter().position(|&f| !usable_clock(f)) {
-                    if !v[j].is_finite() {
-                        return Err(bad(j));
-                    }
-                    polars_bail!(ComputeError:
-                        "spec {:?}: clock column {:?} has the value {} at row {} (counting from \
-                         0), past 1e100 in magnitude, the largest a float clock may have: the \
-                         span between two values past it can be too large for a float. Shift \
-                         the clock by subtracting an origin, or rescale it, before the bank \
-                         reads it.",
-                        spec.name, c, crate::spec::num_label(v[j]),
-                        chunk.rows().at(source_row(layout, j))
-                    );
-                }
-                ClockCol::F64(v)
-            }
-            ClockArray::Nanos(a) => ClockCol::Ns(gather_i64(a)?),
-            // An integer clock, as its integers (task 200).
-            ClockArray::I64(a) => ClockCol::I64(gather_i64(a)?),
-            // An unsigned clock past what an `i64` holds is refused by
-            // row: an integer clock is held as one (task 200), and a cast
-            // to a double, which took it before, resolved 2048 there.
-            ClockArray::U64(a) => {
-                let n = layout.map_or(a.len(), <[usize]>::len);
-                let source = |j: usize| layout.map_or(j, |perm| perm[j]);
-                let mut v = Vec::with_capacity(n);
-                for j in 0..n {
-                    let Some(x) = a.get(source(j)) else {
-                        return Err(bad(j));
-                    };
-                    let Ok(x) = i64::try_from(x) else {
-                        polars_bail!(ComputeError:
-                            "spec {:?}: clock column {:?} has the value {} at row {} \
-                             (counting from 0), above {}, the largest value an integer clock \
-                             holds (an Int64's). Shift the clock by subtracting an origin, then \
-                             cast it to Int64.",
-                            spec.name, c, x, chunk.rows().at(source_row(layout, j)), i64::MAX
-                        );
-                    };
-                    v.push(x);
-                }
-                ClockCol::I64(v)
-            }
-        }))
+    let clock = || -> PolarsResult<Option<Arc<ClockCol>>> {
+        match shared.clock.get(&(part, spec.clock.clone())) {
+            Some(c) => Ok(Some(Arc::clone(c))),
+            None => Ok(clock_column(chunk, spec, layout)?.map(Arc::new)),
+        }
     };
     // Each row's label time, as the clock is read but with its nulls kept:
     // a null is a label that never arrives (task 341).
@@ -737,72 +661,30 @@ fn extract(
             }
         }))
     };
-    let session = || -> PolarsResult<(Option<Vec<u64>>, Option<Utf8ViewArray>)> {
+    type Session = (Option<Arc<[u64]>>, Option<Utf8ViewArray>);
+    let session = || -> PolarsResult<Session> {
         match &spec.session {
             Some(c) if !optional(c) => {
                 let a = chunk.str(spec, "session", c)?;
-                let hashes = gathered(a.iter().map(session_hash).collect(), layout);
+                let hashes = match shared.session.get(&(part, c.clone())) {
+                    Some(h) => Arc::clone(h),
+                    None => session_hashes(a, layout).into(),
+                };
                 let vals = spec.closes_on_session().then(|| a.clone());
                 Ok((Some(hashes), vals))
             }
             _ => Ok((None, None)),
         }
     };
-    let weight = || -> PolarsResult<Option<Vec<f64>>> {
+    let weight = || -> PolarsResult<Option<Arc<[f64]>>> {
         match &spec.weight {
             Some(_) if scoring => Ok(None),
             Some(c) => {
-                let v = f64_column(chunk, spec, "weight", c, layout)?;
-                // A negative weight is never meaningful for a weighted mean, and
-                // silently letting one through corrupts the accumulators (the EW
-                // count and the per-target cross moments disagree about whether the
-                // row happened). Non-finite weights are a different case, handled
-                // uniformly with unusable features: NaN, ±inf and a magnitude past
-                // `INPUT_BOUND` mean "no information for this row" and skip it
-                // (docs/PLAN.md §3), so only a *usable* negative weight is an
-                // error. A finite one past the bound is missing too, as the
-                // README says: `-1e101` was refused here (task 278, D-WB).
-                // So is one below `1e-100` in magnitude and not 0, which
-                // `usable_weight` reads as one past the bound (task 657).
-                if let Some(j) = v.iter().position(|&f| usable_weight(f) && f < 0.0) {
-                    polars_bail!(ComputeError:
-                        "spec {:?}: weight column {:?} has the value {} at row {} (counting \
-                         from 0), but a weight must be at least 0. Set the weight to 0 for a \
-                         row the model should predict without learning, or to null to skip \
-                         the row.",
-                        spec.name, c, v[j], chunk.rows().at(source_row(layout, j))
-                    );
-                }
-                // `rcov` sums returns over a block; a fractional weight has
-                // no meaning there, so it takes a weight only as "this row
-                // is a return" or "this row is not" (E57). A weight that is
-                // not usable is missing, as everywhere else (task 278, D-WB).
-                if matches!(spec.model, ModelKind::Rcov { .. })
-                    && let Some(j) = v
-                        .iter()
-                        .position(|&f| usable_weight(f) && f != 0.0 && f != 1.0)
-                {
-                    polars_bail!(ComputeError:
-                        "spec {:?}: weight column {:?} has the value {} at row {} (counting \
-                         from 0), but rcov takes a weight of 0 or 1 only, since a realized \
-                         covariance sums returns rather than weighing them. Set the weight to 1 \
-                         on a row that is a return and to 0 on one that is not.",
-                        spec.name, c, v[j], chunk.rows().at(source_row(layout, j))
-                    );
-                }
-                if matches!(spec.model, ModelKind::RandomCutForest(_))
-                    && let Some(j) = v
-                        .iter()
-                        .position(|&f| usable_weight(f) && f != 0.0 && f != 1.0)
-                {
-                    polars_bail!(ComputeError:
-                        "spec {:?}: weight column {:?} has the value {} at row {} (counting \
-                         from 0), but random_cut_forest takes a weight of 0 or 1 only, since each \
-                         tree inserts whole points into a bounded sample. Set the weight to 1 on \
-                         a row to insert and to 0 on a score-only row.",
-                        spec.name, c, v[j], chunk.rows().at(source_row(layout, j))
-                    );
-                }
+                let v: Arc<[f64]> = match shared.weight.get(&(part, c.clone())) {
+                    Some(v) => Arc::clone(v),
+                    None => weight_column(chunk, spec, c, layout)?.into(),
+                };
+                check_kind_weights(chunk, spec, c, &v, layout)?;
                 Ok(Some(v))
             }
             None => Ok(None),
@@ -816,7 +698,7 @@ fn extract(
         || join_maybe_par(par, clock, || join_maybe_par(par, session, weight)),
     );
     let (session, session_str) = session?;
-    let prior = prior::extract_prior_column(chunk, spec, scoring, layout)?;
+    let prior = prior::extract_prior_column(chunk, spec, scoring)?.map(Arc::new);
     Ok(SpecColumns {
         features: features?,
         targets: targets?,
@@ -1231,7 +1113,7 @@ fn process<'s>(
                 stream,
                 &cfgs[si],
                 &sc.features,
-                sc.clock.as_ref(),
+                sc.clock.as_deref(),
                 sc.session.as_deref(),
                 sc.weight.as_deref(),
                 &bounds,
@@ -1289,7 +1171,7 @@ fn process<'s>(
                     let one = waiting && watch.exact;
                     let run = &idx[off..end.min(off + if one { 1 } else { run_rows })];
                     let mut out = run_buffers(spare.take(), spec, n_models, n_slots, run.len());
-                    let prior_in = sc.prior.as_ref().map(|p| p.view(base + off));
+                    let prior_in = sc.prior.as_deref().map(|p| p.view(run));
                     let learn = |stream: &mut Stream,
                                  out: &mut ChunkOut,
                                  rows: &mut FeatureRows,
@@ -1300,7 +1182,7 @@ fn process<'s>(
                             &cfgs[si],
                             rows,
                             &sc.targets,
-                            sc.clock.as_ref(),
+                            sc.clock.as_deref(),
                             sc.label.as_ref(),
                             sc.session.as_deref(),
                             sc.weight.as_deref(),
@@ -1506,13 +1388,13 @@ fn score(
         ));
         // Every row of the task at once: scoring is one pass.
         let rows = sc.features.rows(base, idx.len());
-        let prior_in = sc.prior.as_ref().map(|p| p.view(base));
+        let prior_in = sc.prior.as_deref().map(|p| p.view(idx));
         stream.predict_chunk_with_prior(
             spec,
             &cfgs[si],
             &rows,
             &sc.targets,
-            sc.clock.as_ref(),
+            sc.clock.as_deref(),
             sc.session.as_deref(),
             idx,
             base,
@@ -3817,10 +3699,8 @@ impl Bank {
         // they run in parallel with each other (docs/records/PERFORMANCE-LOG.md P3). The
         // groups come first because they decide the layout the columns are
         // extracted in (P9).
-        let groups: Vec<Groups<'_>> =
-            map_maybe_par::<_, _, PolarsResult<_>>(&self.specs, par(), |s| {
-                group_indices(chunk, s)
-            })?;
+        let (partitions, part_of) = groups::shared_group_indices(chunk, &self.specs)?;
+        let groups: Vec<&Groups<'_>> = part_of.iter().map(|&u| &partitions[u]).collect();
         // `group_close = "monotone"` reads the keys in the column's own
         // order, not `GroupKey`'s lexicographic one, and refuses a chunk
         // whose keys are out of order -- before any model is touched, beside
@@ -3833,7 +3713,7 @@ impl Bank {
             if spec.closes_monotone() {
                 check_monotone(
                     spec,
-                    &groups[si],
+                    groups[si],
                     n,
                     integer_keys[si],
                     matches!(&key_dtypes[si][0], Some(k) if k.form == KeyForm::Text),
@@ -3842,13 +3722,23 @@ impl Bank {
                 )?;
             }
         }
-        let layouts: Vec<Option<&[usize]>> = groups.iter().map(Groups::layout).collect();
+        let layouts: Vec<Option<&[usize]>> = groups.iter().map(|g| g.layout()).collect();
         let t_group = t0.elapsed();
         let t1 = std::time::Instant::now();
         let par_transpose = transposes_in_parallel(&self.specs);
+        let shared = SharedCols::of(chunk, &self.specs, &part_of, &layouts, false)?;
         let mut cols: Vec<SpecColumns> =
             map_range_maybe_par::<_, PolarsResult<_>>(self.specs.len(), par(), |i| {
-                extract(chunk, &self.specs[i], false, layouts[i], par_transpose)
+                let (spec, layout) = (&self.specs[i], layouts[i]);
+                extract(
+                    chunk,
+                    spec,
+                    false,
+                    layout,
+                    par_transpose,
+                    &shared,
+                    part_of[i],
+                )
             })?;
         let t_extract = t1.elapsed();
         let t2 = std::time::Instant::now();
@@ -4011,7 +3901,7 @@ impl Bank {
             let steps = stream
                 .check_steps(
                     &cfgs[*si],
-                    sc.clock.as_ref(),
+                    sc.clock.as_deref(),
                     sc.session.as_deref(),
                     sc.weight.as_deref(),
                     idx,
@@ -4022,7 +3912,7 @@ impl Bank {
             let clock = stream
                 .check_clock(
                     &cfgs[*si],
-                    sc.clock.as_ref(),
+                    sc.clock.as_deref(),
                     sc.session.as_deref(),
                     sc.weight.as_deref(),
                     idx,
@@ -4050,7 +3940,7 @@ impl Bank {
                         &specs[*si],
                         &cfgs[*si],
                         &sc.features,
-                        sc.clock.as_ref(),
+                        sc.clock.as_deref(),
                         sc.label.as_ref(),
                         sc.session.as_deref(),
                         sc.weight.as_deref(),
@@ -4163,9 +4053,7 @@ impl Bank {
                     }))
                 || (self.window_prepass
                     && work.iter().any(|(si, _, idx, _, stream)| {
-                        cap_prepass::runs(&derived[*si])
-                            && (stream.could_pass_state_cap(idx.len())
-                                || stream.held_rows_could_pass(&specs[*si], idx.len()))
+                        cap_prepass::at_risk(&specs[*si], stream, idx.len())
                     })));
         // Only the cores of the chunk's groups are fed, so only those are kept.
         let snapshot: Vec<(usize, Vec<(GroupKey, WindowsRun)>)> = if needs_snapshot {
@@ -4258,7 +4146,7 @@ impl Bank {
                         &cfgs[*si],
                         &sc.features,
                         &sc.targets,
-                        sc.clock.as_ref(),
+                        sc.clock.as_deref(),
                         sc.label.as_ref(),
                         sc.session.as_deref(),
                         sc.weight.as_deref(),
@@ -4317,8 +4205,10 @@ impl Bank {
                 &layouts,
                 n,
                 cfgs,
-                &cols,
+                &mut cols,
                 &formulas,
+                chunk.rows(),
+                clock_dtypes,
             )
         {
             drop(work);
@@ -4355,7 +4245,7 @@ impl Bank {
         let mut per_spec_rows: Vec<Vec<Box<ChunkOut>>> =
             (0..specs.len()).map(|_| Vec::new()).collect();
         let mut closed: Vec<ClosedRow> = Vec::new();
-        let mut parent_priors: Vec<Option<(Vec<f64>, Vec<f64>)>> =
+        let mut parent_priors: Vec<Option<Arc<PriorRows>>> =
             (0..specs.len()).map(|_| None).collect();
         // From here the streams learn, and raise their notices as they do:
         // a return before the end leaves them in the streams
@@ -4375,14 +4265,13 @@ impl Bank {
                     cols[si].targets = compare_targets(&specs[si], ab, &out, layouts[si])
                         .inspect_err(|e| self.broken = Some(e.to_string()))?;
                 }
+                // The parent's priors as they are, read by each child through
+                // its runs' rows (`PriorRows::view`), not copied a child.
                 if let Some(pi) = derived[si].prior_parent {
-                    let (pre_c, post_c) = parent_priors[pi]
-                        .as_ref()
+                    let parent = parent_priors[pi]
+                        .clone()
                         .expect("parent spec ran in an earlier topological layer");
-                    let width =
-                        specs[si].m() * (specs[si].k() + usize::from(specs[si].fit_intercept));
-                    cols[si].prior =
-                        Some(prior::gather_prior_rows(pre_c, post_c, width, layouts[si]));
+                    cols[si].prior = Some(parent);
                 }
             }
             let w_layer = std::mem::take(&mut layer_work[li]);
@@ -4487,8 +4376,11 @@ impl Bank {
                 if derived[si].is_prior_parent {
                     let width =
                         specs[si].m() * (specs[si].k() + usize::from(specs[si].fit_intercept));
-                    parent_priors[si] =
-                        Some(prior::scatter_parent_captures(&layer_caps[si], n, width));
+                    parent_priors[si] = Some(Arc::new(prior::scatter_parent_captures(
+                        &layer_caps[si],
+                        n,
+                        width,
+                    )));
                 }
             }
             let t_asm = std::time::Instant::now();
@@ -4709,15 +4601,23 @@ impl Bank {
         // A key column of another form names no group the bank holds, and
         // would score every row as a stream never seen (N22).
         self.key_forms(chunk)?;
-        let groups: Vec<Groups<'_>> =
-            map_maybe_par::<_, _, PolarsResult<_>>(&self.specs, par(), |s| {
-                group_indices(chunk, s)
-            })?;
-        let layouts: Vec<Option<&[usize]>> = groups.iter().map(Groups::layout).collect();
+        let (partitions, part_of) = groups::shared_group_indices(chunk, &self.specs)?;
+        let groups: Vec<&Groups<'_>> = part_of.iter().map(|&u| &partitions[u]).collect();
+        let layouts: Vec<Option<&[usize]>> = groups.iter().map(|g| g.layout()).collect();
         let par_transpose = transposes_in_parallel(&self.specs);
+        let shared = SharedCols::of(chunk, &self.specs, &part_of, &layouts, true)?;
         let mut cols: Vec<SpecColumns> =
             map_range_maybe_par::<_, PolarsResult<_>>(self.specs.len(), par(), |i| {
-                extract(chunk, &self.specs[i], true, layouts[i], par_transpose)
+                let (spec, layout) = (&self.specs[i], layouts[i]);
+                extract(
+                    chunk,
+                    spec,
+                    true,
+                    layout,
+                    par_transpose,
+                    &shared,
+                    part_of[i],
+                )
             })?;
 
         let specs = &self.specs;
@@ -4732,7 +4632,8 @@ impl Bank {
         let mut out: Vec<Option<StructArray>> = specs.iter().map(|_| None).collect();
         let mut per_spec_rows: Vec<Vec<Box<ChunkOut>>> =
             (0..specs.len()).map(|_| Vec::new()).collect();
-        let mut parent_live_pre: Vec<Option<Vec<f64>>> = (0..specs.len()).map(|_| None).collect();
+        let mut parent_live_pre: Vec<Option<Arc<PriorRows>>> =
+            (0..specs.len()).map(|_| None).collect();
         // Scoring keeps no run buffers between calls: these go when it ends.
         let mut spares = Spares::default();
 
@@ -4742,12 +4643,10 @@ impl Bank {
                     cols[si].targets = compare_targets(&specs[si], ab, &out, layouts[si])?;
                 }
                 if let Some(pi) = derived[si].prior_parent {
-                    let pre_c = parent_live_pre[pi]
-                        .as_ref()
+                    let parent = parent_live_pre[pi]
+                        .clone()
                         .expect("parent spec scored in an earlier topological layer");
-                    let width =
-                        specs[si].m() * (specs[si].k() + usize::from(specs[si].fit_intercept));
-                    cols[si].prior = Some(prior::gather_prior_rows(pre_c, &[], width, layouts[si]));
+                    cols[si].prior = Some(parent);
                 }
             }
             let mut work_l: Vec<(usize, &[usize], usize, ScoreStream<'_>)> = Vec::new();
@@ -4789,13 +4688,13 @@ impl Bank {
             )?;
             for &si in layer_specs {
                 if derived[si].is_prior_parent {
-                    parent_live_pre[si] = Some(prior::collect_live_parent_prior(
+                    parent_live_pre[si] = Some(Arc::new(prior::collect_live_parent_prior(
                         &specs[si],
                         &self.states[si],
-                        &groups[si],
-                        cols[si].prior.as_ref(),
+                        groups[si],
+                        cols[si].prior.as_deref(),
                         n,
-                    ));
+                    )));
                 }
             }
         }
@@ -5566,11 +5465,13 @@ use arrays::{
 };
 
 mod assembly;
+mod columns;
 mod groups;
 mod new_bank;
 mod prior;
 mod refit_release;
 use assembly::{Sink, assemble};
+use columns::{SharedCols, check_kind_weights, clock_column, session_hashes, weight_column};
 use groups::{Groups, KeyRef, group_indices};
 
 #[cfg(test)]

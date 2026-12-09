@@ -132,7 +132,9 @@
 use serde::{Deserialize, Serialize};
 
 use crate::model::{ModelState, OnlineModel, State, StateError, Step, check_schema};
-use crate::sgd::{scales_of, standardize_row, standardize_row_learning, standardized, unscaled};
+use crate::sgd::{
+    scales_of, standardize_row, standardize_row_learning, standardized, unscale_in_place, unscaled,
+};
 use crate::solve::dot_aug;
 use crate::spread::TargetSpread;
 use crate::{Constraint, Decay, EwDiag, Warmup};
@@ -353,6 +355,32 @@ impl Pa {
 
     pub fn cfg(&self) -> &PaCfg {
         &self.cfg
+    }
+
+    /// Row `j` of [`Self::coefficients`] written into `dst`, with nothing
+    /// allocated: `false`, and `dst` untouched, where there is no row `j`
+    /// or it is not `dst`'s length. The same numbers, to the bit.
+    pub fn coefficient_row_into(&self, j: usize, dst: &mut [f64]) -> bool {
+        let coef = self.avg.as_ref().map_or(&self.beta, |a| &a.beta);
+        let Some(row) = coef.get(j) else {
+            return false;
+        };
+        match &self.scaler {
+            Some(sc) if !self.warmup.switched() => {
+                if sc.k() != dst.len() || row.len() < dst.len() {
+                    return false;
+                }
+                dst.copy_from_slice(&row[..dst.len()]);
+                unscale_in_place(dst, sc, self.cfg.fit_intercept);
+            }
+            _ => {
+                if row.len() != dst.len() {
+                    return false;
+                }
+                dst.copy_from_slice(row);
+            }
+        }
+        true
     }
 
     /// Coefficients in the caller's units: while a scaler warms up, the

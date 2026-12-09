@@ -4140,28 +4140,6 @@ shrinks buckets (`bytes <= pre_bytes`), so at `pre_bytes == cap` both \
 `HeldCap::admit` calls see `<= cap` and return `true` with no side effect"""
 
 [[equivalent]]
-file = "crates/rheon-polars/src/bank/cap_prepass.rs"
-function = "replay_parent_copy"
-mutation = "replace replay_parent_copy -> Option<ParentCapture> with None"
-line_has = ") -> Option<ParentCapture> {"
-why = """the parent's capture gives a `prior_from` child the prior its copy is \
-replayed with in the cap pre-pass; a prior moves the child's coefficients, \
-never the bytes it holds (a held row keeps `held_prior_width` numbers \
-whatever their values), so the row at which a copy passes its cap, and the \
-refusal, are the same with no capture (fix-caps' report, 2026-12-05)"""
-
-[[equivalent]]
-file = "crates/rheon-polars/src/bank/cap_prepass.rs"
-function = "replay_parent_copy"
-mutation = "delete match arm (true, Some(sess))"
-line_has = "(true, Some(sess)) => {"
-why = """without the session bounds the parent's copy is replayed across a \
-session close without starting again, which moves only the coefficients \
-it captures for the child's prior; as above, a prior moves no byte the \
-child holds, so the pre-pass's verdict is the same (fix-caps' report, \
-2026-12-05)"""
-
-[[equivalent]]
 file = "crates/rheon-polars/src/stream/state_cap.rs"
 function = "Stream::held_bytes_could_pass"
 mutation = "replace && with ||"

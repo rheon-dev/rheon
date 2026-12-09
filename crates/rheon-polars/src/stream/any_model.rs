@@ -774,6 +774,43 @@ impl AnyModel {
         dispatch!(self, m => m.n_eff())
     }
 
+    /// Row `j` of [`Self::coefficients`] written into `dst`, where the
+    /// model has that row and it is `dst`'s length: `true` then, and
+    /// `false`, with `dst` untouched, otherwise. A `prior_from` parent's
+    /// coefficients are read twice a row, so the kinds that can be one
+    /// (`ModelKind::has_linear_feature_coef`) read the row in place, with
+    /// nothing allocated; the rest go through [`Self::coefficients`].
+    pub fn coefficient_row_into(&self, j: usize, dst: &mut [f64]) -> bool {
+        let copy = |row: Option<&Vec<f64>>, dst: &mut [f64]| match row {
+            Some(r) if r.len() == dst.len() => {
+                dst.copy_from_slice(r);
+                true
+            }
+            _ => false,
+        };
+        match self {
+            AnyModel::EwRidge(m) => copy(m.coefficients().and_then(|b| b.get(j)), dst),
+            AnyModel::Rls(m) => copy(m.coefficients().get(j), dst),
+            AnyModel::Robust(m) => copy(m.coefficients().and_then(|b| b.get(j)), dst),
+            // Flattened to (target x path point) rows, as `coefficients`.
+            AnyModel::Lasso(m) => copy(
+                m.coefficients()
+                    .and_then(|b| b.iter().flat_map(|per_t| per_t.iter()).nth(j)),
+                dst,
+            ),
+            AnyModel::Kalman(m) => m.coefficient_row_into(j, dst),
+            AnyModel::Ftrl(m) => m.coefficient_row_into(j, dst),
+            AnyModel::Sgd(m) => m.coefficient_row_into(j, dst),
+            AnyModel::Pa(m) => m.coefficient_row_into(j, dst),
+            AnyModel::Glm(m) => m.coefficient_row_into(j, dst),
+            AnyModel::Expectile(m) => m.coefficient_row_into(j, dst),
+            _ => copy(
+                self.coefficients().as_ref().and_then(|rows| rows.get(j)),
+                dst,
+            ),
+        }
+    }
+
     pub fn coefficients(&self) -> Option<Vec<Vec<f64>>> {
         match self {
             AnyModel::EwRidge(m) => m.coefficients().map(|b| b.to_vec()),

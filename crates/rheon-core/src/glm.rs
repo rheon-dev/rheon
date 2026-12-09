@@ -1339,6 +1339,19 @@ impl Glm {
         self.beta.clone()
     }
 
+    /// Row `j` of [`Self::coefficients`] written into `dst`, with nothing
+    /// allocated: `false`, and `dst` untouched, where there is no row `j`
+    /// or it is not `dst`'s length. The same numbers, to the bit.
+    pub fn coefficient_row_into(&self, j: usize, dst: &mut [f64]) -> bool {
+        match self.beta.get(j) {
+            Some(b) if b.len() == dst.len() => {
+                dst.copy_from_slice(b);
+                true
+            }
+            _ => false,
+        }
+    }
+
     pub fn n_eff(&self) -> f64 {
         self.w_sum
     }
