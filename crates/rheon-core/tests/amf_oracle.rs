@@ -4,8 +4,8 @@
 
 use proptest::prelude::*;
 use rheon_core::{
-    AmfClassifier, AmfClassifierCfg, AmfRegressor, AmfRegressorCfg, amf_clf_node_bytes,
-    amf_reg_node_bytes,
+    AmfClassifier, AmfClassifierCfg, AmfRegressor, AmfRegressorCfg, AmfStepScale,
+    amf_clf_node_bytes, amf_reg_node_bytes,
 };
 
 struct SplitMix64(u64);
@@ -171,6 +171,7 @@ fn amf_regressor_matches_river_and_ctw_helps_under_noise() {
             n_targets: 1,
             n_estimators: 10,
             step: 1.0,
+            step_scale: AmfStepScale::Absolute,
             use_aggregation: true,
             max_state_bytes: Some(4 * 1024 * 1024),
             seed,
@@ -182,6 +183,7 @@ fn amf_regressor_matches_river_and_ctw_helps_under_noise() {
             n_targets: 1,
             n_estimators: 10,
             step: 1.0,
+            step_scale: AmfStepScale::Absolute,
             use_aggregation: false,
             max_state_bytes: Some(4 * 1024 * 1024),
             seed,
@@ -224,6 +226,7 @@ fn amf_regressor_matches_river_and_ctw_helps_under_noise() {
             n_targets: 1,
             n_estimators: 10,
             step: 1.0,
+            step_scale: AmfStepScale::Absolute,
             use_aggregation: true,
             max_state_bytes: Some(4 * 1024 * 1024),
             seed,
@@ -257,6 +260,7 @@ fn amf_regressor_matches_river_and_ctw_helps_under_noise() {
             n_targets: 1,
             n_estimators: 10,
             step: 0.5,
+            step_scale: AmfStepScale::Absolute,
             use_aggregation: true,
             max_state_bytes: Some(4 * 1024 * 1024),
             seed,
@@ -268,6 +272,7 @@ fn amf_regressor_matches_river_and_ctw_helps_under_noise() {
             n_targets: 1,
             n_estimators: 10,
             step: 0.5,
+            step_scale: AmfStepScale::Absolute,
             use_aggregation: false,
             max_state_bytes: Some(4 * 1024 * 1024),
             seed,
@@ -304,6 +309,91 @@ fn amf_regressor_matches_river_and_ctw_helps_under_noise() {
     assert!(
         noisy_agg < noisy_noagg,
         "CTW aggregation ({noisy_agg:.4}) should beat unaggregated ({noisy_noagg:.4}) under noise"
+    );
+}
+
+/// S3's target in its own units: `sin(pi x0) + 1.5 (x1 - 0.5)^2 + 0.05 (u - 0.5)`.
+fn s3_row(rng: &mut SplitMix64) -> ([f64; 3], f64) {
+    let x = [rng.next_u01(), rng.next_u01(), rng.next_u01()];
+    let y = (std::f64::consts::PI * x[0]).sin()
+        + 1.5 * (x[1] - 0.5).powi(2)
+        + 0.05 * (rng.next_u01() - 0.5);
+    (x, y)
+}
+
+/// S3's mean and standard deviation in closed form (`E sin(pi x) = 2 / pi`,
+/// `Var = 1/2 - 4/pi^2`; `1.5 (x - 1/2)^2` has mean `1/8` and variance
+/// `2.25 (1/80 - 1/144)`; the noise `0.0025 / 12`).
+const S3_MEAN: f64 = 0.761_619_772_367_581_4;
+const S3_SD: f64 = 0.327_755_394_713_774_6;
+
+/// Tail MAE over S3's ten streams of an otherwise default `AmfRegressor`
+/// with `step_scale`, the target mapped by `map`, divided by `unit`.
+fn s3_tail_mae(step_scale: AmfStepScale, map: impl Fn(f64) -> f64, unit: f64) -> f64 {
+    let mut tot = 0.0;
+    for seed in 0..10u64 {
+        let mut rng = SplitMix64::new(3700 + seed);
+        let mut m = AmfRegressor::new(AmfRegressorCfg {
+            n_features: 3,
+            step_scale,
+            max_state_bytes: Some(4 * 1024 * 1024),
+            seed,
+            ..Default::default()
+        })
+        .unwrap();
+        let (mut e, mut n) = (0.0, 0usize);
+        for i in 0..1500 {
+            let (x, y) = s3_row(&mut rng);
+            let y = map(y);
+            let p = m.step(&x, &[Some(y)], 1.0, 1.0).pred[0];
+            if i >= 500 {
+                e += (y - p).abs();
+                n += 1;
+            }
+        }
+        tot += e / n as f64 / unit;
+    }
+    tot / 10.0
+}
+
+#[test]
+fn amf_regressor_default_step_is_rivers_at_unit_variance_and_free_of_the_targets_units() {
+    // S3 standardized to mean 0, sd 1. river 0.26.1's AMFRegressor (step 1.0,
+    // aggregation on) on these ten streams: tail MAE 0.2036 (no aggregation:
+    // 0.1598). At unit variance the default's loss is river's, to the
+    // estimate of the variance.
+    let unit = s3_tail_mae(AmfStepScale::Target, |y| (y - S3_MEAN) / S3_SD, 1.0);
+    let absolute = s3_tail_mae(AmfStepScale::Absolute, |y| (y - S3_MEAN) / S3_SD, 1.0);
+    eprintln!("S3 at unit variance: default MAE={unit:.4}, absolute step MAE={absolute:.4}");
+    assert!(
+        unit <= 0.215,
+        "S3 unit-variance MAE {unit:.4} above river band (0.2036)"
+    );
+    assert!(
+        (unit - absolute).abs() <= 0.02 * absolute,
+        "at unit variance the default ({unit:.4}) and river's form ({absolute:.4}) differ"
+    );
+    // In S3's own units (sd 0.33), times 10 and times 0.1, the default's
+    // error in those units is one number; river's form moves from 4.97 to
+    // 1.01 times the unaggregated forest's (0.2605, 0.1414, 0.0531 at y x
+    // 0.1, 1, 10 against 0.0524).
+    let at = |c: f64, scale| s3_tail_mae(scale, move |y| c * y, c * S3_SD);
+    let own = at(1.0, AmfStepScale::Target);
+    for c in [0.1, 10.0] {
+        let d = at(c, AmfStepScale::Target);
+        assert!((d - own).abs() < 1e-9, "y x {c}: MAE {d} against {own}");
+    }
+    assert!(
+        (own - unit).abs() < 1e-9,
+        "own units {own} against unit {unit}"
+    );
+    let (small, large) = (
+        at(0.1, AmfStepScale::Absolute),
+        at(10.0, AmfStepScale::Absolute),
+    );
+    assert!(
+        small > 3.0 * large,
+        "river's form at y x 0.1 ({small:.4}) and y x 10 ({large:.4})"
     );
 }
 

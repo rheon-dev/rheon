@@ -194,8 +194,8 @@ mod window;
 mod window_moments;
 
 pub use amf::{
-    AmfClassifier, AmfClassifierCfg, AmfRegressor, AmfRegressorCfg, amf_clf_node_bytes,
-    amf_clf_tree_bytes, amf_reg_node_bytes, amf_reg_tree_bytes,
+    AmfClassifier, AmfClassifierCfg, AmfRegressor, AmfRegressorCfg, AmfStepScale,
+    amf_clf_node_bytes, amf_clf_tree_bytes, amf_reg_node_bytes, amf_reg_tree_bytes,
 };
 pub use amrules::{
     AmRules, AmRulesCfg, DEFAULT_AMRULES_ADWIN_MAX_BUCKETS, DEFAULT_AMRULES_ADWIN_MAX_WIDTH,

@@ -50,7 +50,9 @@ pub mod classifier;
 pub mod regressor;
 
 pub use classifier::{AmfClassifier, AmfClassifierCfg, amf_clf_node_bytes, amf_clf_tree_bytes};
-pub use regressor::{AmfRegressor, AmfRegressorCfg, amf_reg_node_bytes, amf_reg_tree_bytes};
+pub use regressor::{
+    AmfRegressor, AmfRegressorCfg, AmfStepScale, amf_reg_node_bytes, amf_reg_tree_bytes,
+};
 
 /// Packed forest-level header bytes (`w_sum`, `labeled_weight`/`rows_learned`,
 /// plus settings metadata).
