@@ -4435,3 +4435,13 @@ mutation = "replace > with >="
 line_has = "let r = num / (3.0 * l2);\n        if r > 1.0 { r } else { 1.0 }"
 columns = [14]
 why = """at `r == 1` both arms are 1"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dcc.rs"
+function = "Dcc::hold_one_way"
+mutation = "replace || with &&"
+line_has = "if self.margins.is_none() || self.nulled.is_empty() {"
+columns = [35]
+why = """`margins` is `None` exactly where `nulled` is empty (`Dcc::new` builds \
+`nulled` with the margins, and a state that holds one without the other is \
+refused at load), so `||` and `&&` agree on every state a model holds"""
