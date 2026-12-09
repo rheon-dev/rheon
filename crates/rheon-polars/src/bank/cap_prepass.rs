@@ -43,6 +43,7 @@ fn replay_parent_copy(
 ) -> Option<ParentCapture> {
     let gh = crate::stream::draw_group_hash(spec, key);
     let mut copy = Stream::restore_owned_for(spec, gh, stream.save()).ok()?;
+    copy.counter_run = crate::stream::CounterRun::Copy;
     let bounds = match (spec.closes_on_session(), sc.session.as_deref()) {
         (true, Some(sess)) => {
             super::session_bounds(&copy, sess, sc.weight.as_deref(), idx.len(), base)
@@ -70,6 +71,7 @@ fn replay_parent_copy(
         if bounds.get(next_bound) == Some(&off) {
             next_bound += 1;
             copy = Stream::new_for(spec, gh).ok()?;
+            copy.counter_run = crate::stream::CounterRun::Copy;
         }
         let end = bounds.get(next_bound).copied().unwrap_or(idx.len());
         let run = &idx[off..end.min(off + run_rows)];
@@ -123,7 +125,9 @@ pub(super) fn refusal(
 ) -> Option<PolarsError> {
     let at_risk = |si: usize, rows: usize, stream: &Stream| {
         runs(&derived[si])
-            && (stream.could_pass_state_cap(rows) || stream.held_rows_could_pass(&specs[si], rows))
+            && (stream.could_pass_state_cap(rows)
+                || stream.held_rows_could_pass(&specs[si], rows)
+                || stream.counter_could_pass_chunk(&specs[si], rows))
     };
     if !work
         .iter()
@@ -219,6 +223,7 @@ pub(super) fn refusal(
         let prior_rows = gathered_priors[si].as_ref().or(sc.prior.as_ref());
         let gh = crate::stream::draw_group_hash(spec, key);
         let mut copy = Stream::restore_owned_for(spec, gh, stream.save()).map_err(|_| ())?;
+        copy.counter_run = crate::stream::CounterRun::Copy;
         // A session close splits the rows as the run splits them: the
         // span before each boundary, then a fresh stream's rows.
         let bounds = match (spec.closes_on_session(), sc.session.as_deref()) {
@@ -248,6 +253,7 @@ pub(super) fn refusal(
             if bounds.get(next_bound) == Some(&off) {
                 next_bound += 1;
                 copy = Stream::new_for(spec, gh).map_err(|_| ())?;
+                copy.counter_run = crate::stream::CounterRun::Copy;
             }
             let end = bounds.get(next_bound).copied().unwrap_or(idx.len());
             let len = if off >= by_row {
@@ -283,7 +289,14 @@ pub(super) fn refusal(
             if copy.window_over_budget().is_some() {
                 return Err(());
             }
-            let refused = if let Some((bytes, cap, owner)) = copy.state_over_cap() {
+            let refused = if let Some(o) = copy.group_over() {
+                Some(refusals::over_counter(
+                    spec,
+                    key,
+                    &o,
+                    refusals::CapFound::BeforeLearning,
+                ))
+            } else if let Some((bytes, cap, owner)) = copy.state_over_cap() {
                 Some(over_state_cap_before(spec, key, bytes, cap, owner))
             } else if let Some((held, max)) = copy.held_rows_past_bound(spec) {
                 Some(refusals::over_held_rows(spec, key, held, max, true))

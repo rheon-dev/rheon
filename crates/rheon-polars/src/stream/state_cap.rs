@@ -253,6 +253,27 @@ pub(super) fn state_cap_notice(spec: &Spec, bytes: u64, cap: u64) -> String {
     )
 }
 
+/// The group's parts on its counter hold `bytes`, past half of the `line`
+/// its cap leaves them: said once a group, at the first row past it, naming
+/// the largest part.
+pub(super) fn counter_notice(
+    spec: &Spec,
+    bytes: u64,
+    line: u64,
+    parts: &[(String, u64)],
+) -> String {
+    let cap = spec.state_cap_given().unwrap_or(line);
+    let largest = parts.first().map_or_else(String::new, |(what, b)| {
+        format!(", the largest {what} with {b} bytes")
+    });
+    format!(
+        "the group's state holds {bytes} bytes in the parts that refuse at its cap{largest}, \
+         past half of the {line} bytes max_state_bytes of {cap} leaves them beside the parts \
+         its settings size. At {line} bytes the bank stops and refuses the run. Shorten the \
+         windows those parts hold, or raise max_state_bytes, to stay clear of it."
+    )
+}
+
 /// Clocked-embargo `emit_calibration` HAC ring is past half of `max_state_bytes`.
 pub(super) fn calibration_cap_notice(spec: &Spec, bytes: u64, cap: u64) -> String {
     let emb = spec
@@ -268,6 +289,56 @@ pub(super) fn calibration_cap_notice(spec: &Spec, bytes: u64, cap: u64) -> Strin
 }
 
 impl Stream {
+    /// The first of this stream's models or diagnostics whose state a row would
+    /// have taken past its cap: `(bytes, cap, owner)`.
+    pub fn state_over_cap(&self) -> Option<(u64, u64, StateCapOwner)> {
+        self.models
+            .iter()
+            .find_map(|(_, m)| m.state_over_cap())
+            .map(|(b, c)| (b, c, StateCapOwner::Model))
+            .or_else(|| {
+                let n_rings = (self
+                    .persisted
+                    .conformal_p
+                    .iter()
+                    .map(Vec::len)
+                    .sum::<usize>() as u64)
+                    .max(1);
+                self.persisted
+                    .conformal_p
+                    .iter()
+                    .flatten()
+                    .find_map(ConformalPRing::state_over_cap)
+                    .map(|(b, c)| {
+                        (
+                            b.saturating_mul(n_rings),
+                            c.saturating_mul(n_rings),
+                            StateCapOwner::ConformalP,
+                        )
+                    })
+            })
+            .or_else(|| {
+                let n_slots = (self
+                    .persisted
+                    .checks
+                    .iter()
+                    .map(|ch| ch.calibration.len().max(ch.coverage.len()))
+                    .sum::<usize>() as u64)
+                    .max(1);
+                self.persisted
+                    .checks
+                    .iter()
+                    .find_map(Checks::calibration_over_cap)
+                    .map(|(b, c)| {
+                        (
+                            b.saturating_mul(n_slots),
+                            c.saturating_mul(n_slots),
+                            StateCapOwner::CalibrationClock,
+                        )
+                    })
+            })
+    }
+
     /// Whether `rows` rows of a chunk could take a state the data sizes past
     /// its cap -- a model's, a clocked conformal p-value ring's or the
     /// calibration's clock ring's -- by the most a learned row adds to each,
@@ -346,7 +417,7 @@ pub(super) fn hold_models_to_cap(
     spec: &Spec,
     models: &mut [(String, AnyModel)],
 ) -> Result<(), String> {
-    let model_cap = spec.model_state_cap();
+    let model_cap = spec.model_run_cap();
     for (_, m) in models.iter_mut() {
         m.set_state_cap(model_cap);
         if let Some((held, cap)) = m.held_state().filter(|&(held, cap)| held > cap) {
@@ -479,7 +550,12 @@ impl Stream {
         spec.state_cap_given()?;
         match spec.max_held_rows.filter(|_| spec.holds_rows()) {
             Some(n) => Some(n.saturating_mul(spec.held_row_bytes_for(self.n_slots()))),
-            None => spec.part_cap(),
+            // On the group's counter the rows are held, with the other
+            // parts, to its line.
+            None => match self.counter {
+                Some(c) => Some(c.cap),
+                None => spec.part_cap(),
+            },
         }
     }
 

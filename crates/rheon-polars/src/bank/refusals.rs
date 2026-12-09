@@ -38,6 +38,98 @@ pub(super) fn over_state_cap(
     polars_err!(ComputeError: "{}", text)
 }
 
+/// The refusal of a group whose parts on its counter would pass the line
+/// its cap leaves them (task 611): the cap, what the settings and the
+/// allotments take, the parts' sum at the row and each part, largest first,
+/// and the least `max_state_bytes` that takes the row.
+pub(crate) fn over_counter_message(
+    spec: &Spec,
+    group: &str,
+    over: &crate::stream::CounterOver,
+    found: CapFound,
+) -> String {
+    let name = &spec.name;
+    let cap = spec.state_cap_given().unwrap_or(over.cap);
+    let (settings, allotments) = spec
+        .counter()
+        .map_or((0, 0), |c| (c.settings, c.allotments));
+    let top = settings.saturating_add(allotments);
+    let parts = over
+        .parts
+        .iter()
+        .map(|(what, b)| format!("{what} {b}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let parts = if parts.is_empty() {
+        String::new()
+    } else {
+        format!(" ({parts})")
+    };
+    let need = top.saturating_add(over.bytes);
+    let ceiling = rheon_core::STATE_BYTES_CEILING;
+    let raise = if need <= ceiling {
+        format!("raise max_state_bytes to at least {need}, which takes this row")
+    } else {
+        format!(
+            "no max_state_bytes within the {ceiling} (64 MiB) limit takes this row, which needs \
+             {need}"
+        )
+    };
+    let held = format!(
+        "its parts that refuse at the cap would hold {} bytes together{parts}, past the {} \
+         bytes max_state_bytes of {cap} leaves them beside {top} bytes of the parts its \
+         settings size",
+        over.bytes, over.cap
+    );
+    let shorten = "Shorten the windows those parts hold, the embargo or the half-life list, or";
+    match found {
+        CapFound::AsRowsGoIn => format!(
+            "spec {name:?}{group}: {held}, so the bank stopped after learning part of the \
+             chunk, and learned none of the rows from the one that would have passed it. \
+             {shorten} {raise}: the cap is a setting of the run, not of the fit, so the state \
+             saved before this chunk loads under a larger one and goes on from there; feed it \
+             this chunk again."
+        ),
+        CapFound::BeforeLearning => format!(
+            "spec {name:?}{group}: {held}, so the bank refused the chunk and learned none of \
+             it. {shorten} {raise}: the cap is a setting of the run, not of the fit, so the \
+             bank saved now loads under a larger one and takes the chunk."
+        ),
+        CapFound::AtLoad => {
+            if need <= ceiling {
+                format!(
+                    "its parts that refuse at the cap hold {} bytes together in the state file\
+                     {parts}, past the {} bytes max_state_bytes of {cap} leaves them. Load it \
+                     with max_state_bytes of at least {need}: the cap is a setting of the run, \
+                     not of the fit, so the state goes on under it.",
+                    over.bytes, over.cap
+                )
+            } else {
+                format!(
+                    "its parts that refuse at the cap hold {} bytes together in the state file\
+                     {parts}, which need max_state_bytes of {need} in all, past the \
+                     {ceiling} (64 MiB) a group's cap may be, so no max_state_bytes within the \
+                     limit holds this state.",
+                    over.bytes
+                )
+            }
+        }
+    }
+}
+
+/// [`over_counter_message`] as the error of a run that learned part of the
+/// chunk, or of a chunk refused before any row was learned.
+pub(super) fn over_counter(
+    spec: &Spec,
+    key: &GroupKey,
+    over: &crate::stream::CounterOver,
+    found: CapFound,
+) -> PolarsError {
+    let group = super::group_label(spec, key);
+    let text = over_counter_message(spec, &group, over, found);
+    polars_err!(ComputeError: "{}", text)
+}
+
 /// [`over_state_cap`] for a chunk refused before any row was learned.
 pub(super) fn over_state_cap_before(
     spec: &Spec,

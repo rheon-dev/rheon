@@ -2774,6 +2774,14 @@ impl crate::OnlineModel for Hmm {
         self.over.map(|b| (b, self.warm_cap()))
     }
 
+    fn state_warned(&self) -> bool {
+        self.warned
+    }
+
+    fn mark_state_warned(&mut self) {
+        self.warned = true;
+    }
+
     fn set_state_cap(&mut self, cap: Option<u64>) {
         match (self.cfg.extras.as_deref_mut(), cap) {
             (Some(e), _) => e.max_state_bytes = cap,

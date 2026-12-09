@@ -103,7 +103,9 @@ pub use any_model::AnyModel;
 mod build;
 pub use build::{build_models, build_models_for, draw_group_hash};
 use build::{build_one_for, constraint, huber_scale_of, resid_window};
-pub(crate) use build::{default_bin_warm, first_model_builds, init_rule, outputs_per_instance};
+pub(crate) use build::{
+    default_bin_warm, first_model_builds, init_rule, model_holds_data_part, outputs_per_instance,
+};
 mod model_cfgs;
 use model_cfgs::read_floor;
 mod dist_fit_rows;
@@ -1033,6 +1035,13 @@ pub struct Stream {
     /// under `embargo` is held to on the pre-pass's copy, whatever the run's
     /// length (review 584, task H). Not state.
     pub(crate) held_peak: usize,
+    /// The group's counter (`stream/counter.rs`): from the spec, whether
+    /// the held rows are on it, how the bank runs it, the plan past its
+    /// line. Not state.
+    pub(crate) counter: Option<crate::spec::Counter>,
+    held_on_counter: bool,
+    pub(crate) counter_run: CounterRun,
+    counter_over: Option<CounterOver>,
 }
 
 /// How the bank follows a group's refit reservation through one chunk, for
@@ -1074,56 +1083,6 @@ impl Stream {
                     .iter()
                     .flatten()
                     .find_map(ResidWindow::over_budget)
-            })
-    }
-
-    /// The first of this stream's models or diagnostics whose state a row would
-    /// have taken past its cap: `(bytes, cap, owner)`.
-    pub fn state_over_cap(&self) -> Option<(u64, u64, StateCapOwner)> {
-        self.models
-            .iter()
-            .find_map(|(_, m)| m.state_over_cap())
-            .map(|(b, c)| (b, c, StateCapOwner::Model))
-            .or_else(|| {
-                let n_rings = (self
-                    .persisted
-                    .conformal_p
-                    .iter()
-                    .map(Vec::len)
-                    .sum::<usize>() as u64)
-                    .max(1);
-                self.persisted
-                    .conformal_p
-                    .iter()
-                    .flatten()
-                    .find_map(ConformalPRing::state_over_cap)
-                    .map(|(b, c)| {
-                        (
-                            b.saturating_mul(n_rings),
-                            c.saturating_mul(n_rings),
-                            StateCapOwner::ConformalP,
-                        )
-                    })
-            })
-            .or_else(|| {
-                let n_slots = (self
-                    .persisted
-                    .checks
-                    .iter()
-                    .map(|ch| ch.calibration.len().max(ch.coverage.len()))
-                    .sum::<usize>() as u64)
-                    .max(1);
-                self.persisted
-                    .checks
-                    .iter()
-                    .find_map(Checks::calibration_over_cap)
-                    .map(|(b, c)| {
-                        (
-                            b.saturating_mul(n_slots),
-                            c.saturating_mul(n_slots),
-                            StateCapOwner::CalibrationClock,
-                        )
-                    })
             })
     }
 
@@ -1576,6 +1535,7 @@ mod last_row;
 pub use last_row::LastRow;
 
 mod conformal_rows;
+mod counter;
 mod heavy_tail;
 mod notified;
 mod pre_row_sigma;
@@ -1583,6 +1543,7 @@ mod prior;
 mod score_rows;
 mod stack_line;
 mod state_cap;
+pub use counter::{CounterOver, CounterRun};
 mod unmet_floor;
 mod weightless;
 use notified::span_name;
@@ -1604,7 +1565,8 @@ impl Stream {
     }
 
     pub fn new_for(spec: &Spec, group_hash: u64) -> Result<Self, String> {
-        let models = build_models_for(spec, group_hash)?;
+        let mut models = build_models_for(spec, group_hash)?;
+        let counter = counter::run_caps(spec, &mut models);
         let decays: Vec<Decay> = spec.decays()?.into_iter().map(|(_, d)| d).collect();
         let check_cfgs = decays.iter().map(|&d| CheckCfg::of(spec, d)).collect();
         let slots: Vec<usize> = models.iter().map(|(_, m)| m.n_outputs()).collect();
@@ -1701,6 +1663,10 @@ impl Stream {
             refit_watch: RefitWatch::default(),
             held_noted: 0,
             held_peak: 0,
+            counter,
+            held_on_counter: spec.holds_rows() && spec.held_rows_part().is_none(),
+            counter_run: CounterRun::default(),
+            counter_over: None,
         })
         .inspect(|stream| {
             // The bank replays only the rings of a spec that says it keeps
@@ -2144,6 +2110,7 @@ impl Stream {
         // them is refused here in the cap's own words, where it loaded and
         // then refused every chunk (review 2026-12-05, IMP-04).
         state_cap::hold_held_rows_to_cap(spec, &stream)?;
+        stream.hold_counter_to_cap(spec)?;
         Ok(stream)
     }
 
@@ -2911,6 +2878,9 @@ impl Stream {
         // ---- pass 2: the instances ----
         let drift_resets = spec.drift_action.as_deref() == Some("reset");
         let coupled = !self.persisted.drift.is_empty() && drift_resets;
+        // The group's counter (task 611): how this run follows it.
+        let follow = self.follow_counter(spec, &plans, held_before);
+        let (trace_on, lockstep, line) = (follow.trace, follow.lockstep, follow.line);
         // `min_weight` is read by every instance; move it out so the split
         // below can borrow the rest of `self` mutably.
         let min_weight = std::mem::take(&mut self.min_weight);
@@ -2958,10 +2928,11 @@ impl Stream {
             rows_before,
         );
         let insts = built.as_mut_slice();
+        follow.arm(insts, plans.len());
         // The plans, by position, after which a drift detection restarted
         // the models, in order.
         let mut fired: Vec<usize> = Vec::new();
-        if coupled && insts.len() > 1 {
+        if (coupled || lockstep) && insts.len() > 1 {
             for pi in 0..plans.len() {
                 let mut seen = false;
                 for inst in insts.iter_mut() {
@@ -2982,9 +2953,12 @@ impl Stream {
                         None,
                     );
                 }
-                if seen {
+                if coupled && seen {
                     insts.iter_mut().for_each(Instance::reset);
                     fired.push(pi);
+                }
+                if lockstep && follow.sum_at(insts, pi) > line {
+                    break;
                 }
             }
         } else if insts.len() > 1 {
@@ -3015,24 +2989,41 @@ impl Stream {
         } else if let Some(inst) = insts.first_mut() {
             // One instance: a drift reset has nothing to coordinate with, so
             // it resets itself inline at the row that fired.
-            let cap_arg = capture.zip(capture_row_start);
-            run_instance(
-                inst,
-                &plans,
-                features,
-                targets,
-                &released,
-                &min_weight,
-                drift_resets,
-                Some(&mut fired),
-                &front_cuts,
-                &places,
-                prior_in,
-                cap_arg,
-            );
+            // A plan at a time where the line is in reach (lock-step).
+            let mut cap_arg = capture.zip(capture_row_start);
+            let step = if lockstep { 1 } else { plans.len().max(1) };
+            for (ci, part) in plans
+                .chunks(step)
+                .enumerate()
+                .chain(plans.is_empty().then_some((0, &plans[..])))
+            {
+                let mut here = Vec::new();
+                run_instance(
+                    inst,
+                    part,
+                    features,
+                    targets,
+                    &released,
+                    &min_weight,
+                    drift_resets,
+                    Some(&mut here),
+                    &front_cuts,
+                    &places,
+                    prior_in,
+                    cap_arg.as_mut().map(|(c, s)| (&mut **c, *s)),
+                );
+                fired.extend(here.into_iter().map(|p| ci * step + p));
+                if lockstep && follow.sum_at(std::slice::from_ref(inst), ci) > line {
+                    break;
+                }
+            }
         }
+        let traces = counter::take_traces(insts);
         drop(built);
         self.min_weight = min_weight;
+        if trace_on {
+            self.read_counter(spec, &traces, &follow.held, &plans);
+        }
 
         // ---- the clocks a row shows (docs/PLAN.md task 152) ----
         // Its own, and the newest row the models had learned from, at a
@@ -3804,6 +3795,8 @@ struct Instance<'a> {
     /// row being read: what [`settled_weight`] bounds a weight's rounding
     /// by (task 273). The global count, so no chunking moves it.
     steps: u64,
+    /// The group's counter's part of this instance (task 611).
+    counter: Option<counter::InstCounter>,
     /// For rebuilding this instance on a reset: the spec is the only
     /// description of a pristine model, and `decay` says which of its
     /// instances this is.
@@ -4271,6 +4264,10 @@ fn run_instance(
     let has_ll = inst.spec.emit_metrics.has(MetricKind::LogLoss);
     let mut cap_tn: Vec<f64> = Vec::new();
     for (pi, plan) in plans.iter().enumerate() {
+        // The parts after the plan before, and the last after the loop.
+        if pi > 0 {
+            inst.record_parts();
+        }
         // An audit decays nothing and records the clock as fed: its window
         // is keyed by the row's own clock, not the decayed one every model's
         // window ages with (review 584 M17-1), so a gap past `gap_cap`, a
@@ -4691,7 +4688,10 @@ fn run_instance(
                 .step_sharded_into(xs, &sc.ys, step_d, w, inst.shards, step);
             // A state the data sizes passed half of its cap on this row:
             // said once, with the group, by the bank.
-            if let Some((bytes, cap)) = inst.model.get_mut().take_state_warning() {
+            // On the group's counter the group says it, at half the line.
+            if let Some((bytes, cap)) = inst.model.get_mut().take_state_warning()
+                && !inst.counter.as_ref().is_some_and(|c| c.models)
+            {
                 inst.notified.raise(state_cap_notice(inst.spec, bytes, cap));
             }
             // A dcc margin with no fourth moment: said once, by the bank.
@@ -5462,9 +5462,11 @@ fn run_instance(
                 }
                 c.read_health_ks(xs.len(), n_rows, ri, inst.o_health_ks);
             }
+            // On the group's counter the group says it, at half the line.
             if learn
                 && let Some((bytes, _per_cap)) =
                     c.learn(inst.check_cfg, d_clock, plan.stamp, &row, &sc.z, diag_ready)
+                && inst.counter.is_none()
             {
                 let n_slots_total = inst.spec.calibration_clock_slot_count().max(1);
                 let group_cap = inst.spec.calibration_clock_cap_bytes();
@@ -5713,6 +5715,9 @@ fn run_instance(
     // nothing outside a run reads a model with rows held.
     if matches!(inst.model, ModelRef::Learn(_)) {
         inst.model.get_mut().flush(inst.shards);
+    }
+    if !plans.is_empty() {
+        inst.record_parts();
     }
     line.keep();
     drift_seen

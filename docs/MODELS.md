@@ -444,11 +444,24 @@ against it: its settings-sized diagnostics (`emit_robust_se`, the feature
 KS rings, `emit_arch_lm`, `emit_white`), and the settings sized by a count
 (the lags of `ew_cov` and `marginal`, `rcov`'s rings, `lasso`'s penalties,
 `micro`'s clusters, a ridge grid's systems, the diagnostics' lags). What
-they leave is shared evenly
-by each model instance (one a half-life), the conformal p-value rings, the
-calibration's clock rings and the rows held for their labels. So a grid of
-eight half-lives holds the cap, not eight times it, and a refusal names the
-share. `max_held_rows` makes the held rows a settings-sized part instead:
+they leave goes to the data-sized parts, so a grid of eight half-lives
+holds the cap, not eight times it. Some parts refuse at the cap: a model
+instance's window or refit buffer over a span of the clock, the conformal
+p-value rings over a span, the calibration's clock rings, and the rows held
+for their labels. They share one count. A row is taken while their sum
+after it stays within what is left, so one long window beside seven short
+ones has the room the short ones do not use. Each instance's own
+settings-sized part is checked at the call against what is left over the
+instances alone. A part whose cap changes what it computes keeps an even
+share, set at the call, so another part's rows never move its outputs.
+These are the starts that hold as many rows as they have room for
+(`dist_fit`, `garch`, `dcc`, `gmm`, a `glm` or `expectile` refit with no
+`refit_rows`), `bocpd`'s runs, `dependence`'s bins, `ddsketch`'s buckets
+and a tree's leaves. An instance whose state its settings fix keeps its
+share too. A refusal names the parts
+and their sum at the row, and the least `max_state_bytes` that takes it;
+the notice past half of the count is said once a group. `max_held_rows`
+makes the held rows a settings-sized part instead:
 that many rows at the most bytes a held row takes, summed with the
 diagnostics, so the model keeps the rest rather than half. With no cap
 given, each part keeps the 256 KiB default.
@@ -473,7 +486,7 @@ Where each kind's state goes past its settings:
 | `hmm` | its states' transition matrices and moments | settings | `max_state_bytes` |
 | `holt`, `pca`, `bandit`, `half_space_trees`, `random_cut_forest`, `rcov`, `ar`, `spectral`, `vector_ar`, `realized`, `power_variation` | their rings, components, arms, trees and sums | settings | `max_state_bytes`, or the default settings' own bytes where those are larger |
 | any spec under `embargo`, `label_clock` or a formula target | the rows held until their labels are known | data | `max_state_bytes` where given; past the default it is said. Under `max_held_rows`, settings: the rows times the most a held row takes, past it a chunk refused |
-| any spec with `emit_conformal_p` on a clock, or `emit_calibration` under a clock `embargo` | the residuals inside the window | data | its share of `max_state_bytes` |
+| any spec with `emit_conformal_p` on a clock, or `emit_calibration` under a clock `embargo` | the residuals inside the window | data | `max_state_bytes`, with the group's other parts that refuse at it |
 
 The stream operators keep a state a group too, and each takes
 `max_total_bytes`, 1 GiB unless given: `rp.stream.bars`, `refresh_time`,

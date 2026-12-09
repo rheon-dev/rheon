@@ -1422,6 +1422,18 @@ pub trait OnlineModel: Sized {
     /// hence the default.
     fn set_state_cap(&mut self, _cap: Option<u64>) {}
 
+    /// Whether the half-of-the-cap warning of the state the data sizes was
+    /// raised: the latch a caller reads to say a notice once a group. `false`
+    /// for a model whose state the settings fix.
+    fn state_warned(&self) -> bool {
+        false
+    }
+
+    /// Set that latch with no warning of the model's own: the caller said
+    /// it for the group the model's state is a part of. No change of what
+    /// the model learns or refuses.
+    fn mark_state_warned(&mut self) {}
+
     /// The bytes the state the data sizes holds now, counted as its run-time
     /// check counts them, and the cap they are held to: `(held, cap)`. A
     /// load refuses a state past the caller's cap in the cap's own words,

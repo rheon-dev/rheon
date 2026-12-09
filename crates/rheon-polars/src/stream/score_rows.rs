@@ -493,7 +493,10 @@ pub(super) fn step_conformal_p(
                 f64::NAN
             };
             ring.push(a_t, d_clock, stamp, w);
-            if let Some((bytes, _per_cap)) = ring.take_state_warning() {
+            // On the group's counter the group says it, at half the line.
+            if let Some((bytes, _per_cap)) = ring.take_state_warning()
+                && !(ring.is_clocked() && spec.counter().is_some())
+            {
                 let group_cap = spec.conformal_p_cap_bytes();
                 let group_bytes = bytes.saturating_mul(n_rings);
                 notified.raise(state_cap_notice(spec, group_bytes, group_cap));

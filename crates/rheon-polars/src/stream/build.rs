@@ -190,6 +190,24 @@ pub(crate) fn outputs_per_instance(spec: &Spec) -> Result<usize, String> {
     build_one_for(&probe, decay, 0).map(|m| m.n_outputs())
 }
 
+/// Whether a model built for `spec` holds a state the data sizes, which
+/// its run-time check holds to a cap ([`rheon_core::OnlineModel::held_state`]):
+/// read from one model built as [`outputs_per_instance`] builds it, at the
+/// ceiling, so the probe reads the spec's settings and no cap of its own.
+pub(crate) fn model_holds_data_part(spec: &Spec) -> Result<bool, String> {
+    let mut probe = spec.clone();
+    probe.max_held_rows = None;
+    probe.max_state_bytes = Some(rheon_core::STATE_BYTES_CEILING);
+    probe.probe_model_cap = Some(rheon_core::STATE_BYTES_CEILING);
+    if let Some(cap) = probe.model.model_max_state_bytes_mut() {
+        *cap = None;
+    }
+    let Some((_, decay)) = probe.decays()?.into_iter().next() else {
+        return Ok(false);
+    };
+    build_one_for(&probe, decay, 0).map(|m| m.held_state().is_some())
+}
+
 /// Whether the spec's first model instance builds under the spec's own
 /// cap: where it does not, the spec's check names the model's refusal.
 pub(crate) fn first_model_builds(spec: &Spec) -> bool {

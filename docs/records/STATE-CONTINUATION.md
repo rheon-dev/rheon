@@ -1329,3 +1329,20 @@ change. The frozen `v72/isotonic` and `v72/isotonic_decayed`
 `1+|pred|` of their frozen continuations (worst measured 4.1e-16), the
 bound `ew_cov` holds (`CONTINUES_WITHIN`,
 `crates/rheon-core/tests/state_fixtures.rs`), not to the bit.
+
+A fifty-fifth, the user's (granted 2026-12-09; PLAN 611, the caps half): a
+group's parts that refuse at its cap share one count, so under that count
+a conformal p-value ring over a span of the clock and a calibration clock
+slot are held to, and save, the group's line (what the cap leaves beside
+its settings' parts and allotments) where each saved its even share, the
+cap its load reads as the bound its bytes were held to. Two frozen
+fixtures re-save with those values and nothing else moved (each fixture's
+state decoded and compared field by field): `bank_conformal_scores`
+(`rheon-polars`), its `p_clock` ring `cap_bytes` 131072 where it wrote
+65536; `bank_calibration_clock_embargo` (`rheon-polars`), the calibration
+slots of `cal_num` and `cal_ts` 65536 where they wrote 32768 and the
+coverage slot of `cov_num` 43691 where it wrote 21845 (its `quantile`
+keeps its 21845-byte allotment). Both were regenerated; every other
+fixture saves its bytes unchanged, and each v72 copy loads, takes the
+counter's cap at the load as every saved cap is set again, and converts
+to the current bytes. No output moves and no layout changed.

@@ -914,6 +914,25 @@ impl Checks {
             .any(|(held, cap)| held.saturating_add(entry.saturating_mul(rows)) > cap)
     }
 
+    /// Whether a clock ring holds the half-cap latch, `None` without one.
+    pub fn clock_warned(&self) -> Option<bool> {
+        self.calibration
+            .iter()
+            .filter_map(Calibration::clock_warned)
+            .chain(self.coverage.iter().filter_map(Coverage::clock_warned))
+            .reduce(|a, b| a || b)
+    }
+
+    /// Set every clock ring's half-cap latch, with no warning of its own.
+    pub fn mark_clock_warned(&mut self) {
+        self.calibration
+            .iter_mut()
+            .for_each(Calibration::mark_clock_warned);
+        self.coverage
+            .iter_mut()
+            .for_each(Coverage::mark_clock_warned);
+    }
+
     /// The clock rings' bytes, summed over the slots.
     pub fn clock_bytes(&self) -> u64 {
         self.calibration

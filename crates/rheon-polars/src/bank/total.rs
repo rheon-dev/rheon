@@ -157,6 +157,16 @@ impl Bank {
         })
     }
 
+    /// For each group of the `si`-th spec, the bytes its parts on the
+    /// group's counter hold together ([`Stream::counter_bytes`]), 0 where
+    /// it has none: what the tests read a stream's peak by.
+    #[doc(hidden)]
+    pub fn counter_bytes_by_group(&self, si: usize) -> Vec<u64> {
+        self.states.get(si).map_or_else(Vec::new, |hm| {
+            hm.values().map(Stream::counter_bytes).collect()
+        })
+    }
+
     /// [`Self::held_rows_by_group`]'s bytes by a walk of every held row and
     /// record, which the running count is held to (task 600).
     #[doc(hidden)]

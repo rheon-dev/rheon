@@ -173,6 +173,18 @@ impl Calibration {
             .map(|ch| (ch.state_bytes(), ch.cap_bytes()))
     }
 
+    /// The clock ring's half-cap latch, `None` without one.
+    pub fn clock_warned(&self) -> Option<bool> {
+        self.clock_hac.as_ref().map(|ch| ch.warned())
+    }
+
+    /// Set the clock ring's half-cap latch, with no warning of its own.
+    pub fn mark_clock_warned(&mut self) {
+        if let Some(ch) = self.clock_hac.as_mut() {
+            ch.mark_warned();
+        }
+    }
+
     /// Drain any once-per-slot half-cap warning raised by clock-duration HAC.
     pub fn take_state_warning(&mut self) -> Option<(u64, u64)> {
         self.clock_hac
@@ -500,6 +512,18 @@ impl Coverage {
         self.clock_hac
             .as_ref()
             .map(|ch| (ch.state_bytes(), ch.cap_bytes()))
+    }
+
+    /// The clock ring's half-cap latch, `None` without one.
+    pub fn clock_warned(&self) -> Option<bool> {
+        self.clock_hac.as_ref().map(|ch| ch.warned())
+    }
+
+    /// Set the clock ring's half-cap latch, with no warning of its own.
+    pub fn mark_clock_warned(&mut self) {
+        if let Some(ch) = self.clock_hac.as_mut() {
+            ch.mark_warned();
+        }
     }
 
     pub fn take_state_warning(&mut self) -> Option<(u64, u64)> {

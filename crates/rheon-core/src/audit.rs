@@ -2508,6 +2508,16 @@ impl OnlineModel for Audit {
             .map(|bytes| (bytes, cap))
     }
 
+    fn state_warned(&self) -> bool {
+        self.hll.as_ref().is_some_and(|h| h.warned)
+    }
+
+    fn mark_state_warned(&mut self) {
+        if let Some(h) = self.hll.as_mut() {
+            h.warned = true;
+        }
+    }
+
     fn set_state_cap(&mut self, cap: Option<u64>) {
         if let Some(d) = self.cfg.distinct.as_mut() {
             d.max_state_bytes = cap;

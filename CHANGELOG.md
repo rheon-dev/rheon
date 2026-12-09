@@ -34,6 +34,34 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **A group's parts that refuse at its `max_state_bytes` share one count**
+  (PLAN 611): a model instance's window or refit buffer over a span of the
+  clock, the conformal p-value rings over a span, the calibration's clock
+  rings and the rows held for their labels admit a row while their sum
+  after it stays within what the cap leaves beside the parts its settings
+  size, where each was held to an even share. A row the split took is
+  taken, and more: a half-life grid whose longest window holds most of the
+  bytes runs at the group's cap, not refused at an eighth of it. The row
+  is the same however the stream is chunked, on one thread or many, with
+  the pre-pass or without: a group whose rows could pass the line reads the
+  sum after each row, the bank's copy refusing the chunk whole at the row
+  that passes it, and a group no copy ran first goes a row at a time
+  through its instances. A refusal names the parts and their sum at that
+  row and the least `max_state_bytes` that takes it; the notice is said once
+  a group, at half of what the cap leaves. Each instance's settings-sized
+  part is checked at the call against what is left over the instances
+  alone, not a share the rings were charged too. A part whose cap changes
+  what it computes -- `dist_fit`'s, `garch`'s, `dcc`'s and `gmm`'s starts,
+  a `glm` or `expectile` refit with no `refit_rows`, `bocpd`'s runs,
+  `dependence`'s bins, `ddsketch`'s buckets, a tree -- keeps its even share,
+  as does an instance whose state its settings fix, so another part's rows
+  never move its outputs. No output moves where no cap binds. Under the
+  count a clocked ring and a calibration clock slot save the group's line
+  as their cap where they saved their share, so a state saved with one
+  holds those values (rule 5's fifty-fifth exception: the frozen
+  `bank_conformal_scores` and `bank_calibration_clock_embargo` re-save with
+  them, nothing else moved); every earlier state loads and goes on.
+
 - **A weight is exactly 0 or between `1e-100` and `1e100` in magnitude, and
   a float clock at most `1e100`** (PLAN 657): the range is stated once, in
   DATA-QUALITY.md's "The range of numbers". A weight other than 0 below

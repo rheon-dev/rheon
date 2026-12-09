@@ -546,6 +546,11 @@ impl Spec {
 
     /// Per-slot byte budget for each clocked-embargo calibration HAC ring.
     pub fn calibration_clock_per_slot_cap(&self) -> u64 {
+        // On the group's counter each slot is held to the counter: the
+        // group's sum is what is checked.
+        if let Some(c) = self.counter() {
+            return c.cap.max(self.calibration_clock_fixed_bytes());
+        }
         let n_slots = self.calibration_clock_slot_count().max(1);
         self.calibration_clock_cap_bytes() / n_slots
     }
@@ -783,13 +788,16 @@ impl Spec {
     /// refused it).
     pub fn model_state_cap(&self) -> Option<u64> {
         self.model_takes_cap()
-            .then(|| self.probe_model_cap.or_else(|| self.part_cap()))
+            .then(|| {
+                self.probe_model_cap
+                    .or_else(|| self.model_share_terms().map(|(part, _, _)| part))
+            })
             .flatten()
     }
 
     /// Whether the model's own state reads the group's cap
     /// ([`Self::model_state_cap`]).
-    fn model_takes_cap(&self) -> bool {
+    pub(super) fn model_takes_cap(&self) -> bool {
         !matches!(
             &self.model,
             ModelKind::Sgd { loss, .. } if loss.as_deref() != Some("huber")
@@ -924,6 +932,9 @@ impl Spec {
     /// holds whole, or none given.
     pub fn cap_share_words(&self) -> Option<String> {
         let cap = self.state_cap_given()?;
+        if let Some(words) = self.counter_words(cap) {
+            return Some(words);
+        }
         let shared = self.shared_parts();
         let settings = self.settings_parts();
         let shares: u64 = shared.iter().map(|&(_, n)| n).sum();
@@ -960,18 +971,10 @@ impl Spec {
     /// Total group `max_state_bytes` needed so each shared part receives at
     /// least `part_need` bytes after deducting `settings_parts`.
     pub fn total_cap_for_part(&self, part_need: u64) -> u64 {
-        let settings = self
-            .settings_parts()
-            .iter()
-            .map(|&(_, b)| b)
-            .fold(0, u64::saturating_add);
-        let shares = self
-            .shared_parts()
-            .iter()
-            .map(|&(_, n)| n)
-            .sum::<u64>()
-            .max(1);
-        part_need.saturating_mul(shares).saturating_add(settings)
+        match self.model_share_terms() {
+            Some((_, shares, rest)) => part_need.saturating_mul(shares).saturating_add(rest),
+            None => part_need,
+        }
     }
 
     /// Open the share this spec's `max_state_bytes` is divided into, for a
@@ -986,19 +989,13 @@ impl Spec {
         if cap == 0 || cap > rheon_core::STATE_BYTES_CEILING {
             return None;
         }
-        let part = self.part_cap()?;
+        let (part, shares, rest) = self.model_share_terms()?;
         if part >= cap {
             return None;
         }
-        let settings = self
-            .settings_parts()
-            .iter()
-            .map(|&(_, b)| b)
-            .fold(0, u64::saturating_add);
-        let shares = self.shared_parts().iter().map(|&(_, n)| n).sum::<u64>();
         Some(CapShare {
             words,
-            _scope: rheon_core::cap_words::share_scope(part, shares, settings),
+            _scope: rheon_core::cap_words::share_scope(part, shares, rest),
         })
     }
 

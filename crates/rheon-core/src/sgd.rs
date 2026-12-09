@@ -3493,6 +3493,14 @@ impl OnlineModel for Sgd {
         self.over.map(|b| (b, self.span_cap()))
     }
 
+    fn state_warned(&self) -> bool {
+        self.warned
+    }
+
+    fn mark_state_warned(&mut self) {
+        self.warned = true;
+    }
+
     fn set_state_cap(&mut self, cap: Option<u64>) {
         self.cfg.max_state_bytes = cap;
     }

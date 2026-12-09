@@ -156,6 +156,18 @@ impl ClockHac {
         self.cap_bytes
     }
 
+    /// Whether the half-cap warning was raised: the latch a group's notice
+    /// reads.
+    pub fn warned(&self) -> bool {
+        self.warned
+    }
+
+    /// Set the half-cap latch with no warning of the ring's own: the caller
+    /// said it for the group.
+    pub fn mark_warned(&mut self) {
+        self.warned = true;
+    }
+
     /// Hold the ring to the caller's `cap_bytes` from here on: a cap is a
     /// setting of the run, set again on a load (review 584, P5-1).
     pub fn set_cap(&mut self, cap_bytes: u64) {
@@ -426,6 +438,18 @@ impl ClockCoverageHac {
 
     pub fn cap_bytes(&self) -> u64 {
         self.cap_bytes
+    }
+
+    /// Whether the half-cap warning was raised: the latch a group's notice
+    /// reads.
+    pub fn warned(&self) -> bool {
+        self.warned
+    }
+
+    /// Set the half-cap latch with no warning of the ring's own: the caller
+    /// said it for the group.
+    pub fn mark_warned(&mut self) {
+        self.warned = true;
     }
 
     /// Hold the ring to the caller's `cap_bytes` from here on: a cap is a

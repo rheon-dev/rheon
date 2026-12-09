@@ -620,6 +620,18 @@ impl ConformalPRing {
         self.cap_bytes = cap_bytes.max(CONFORMAL_P_FIXED_BYTES);
     }
 
+    /// Whether the half-cap warning was raised: the latch a group's notice
+    /// reads.
+    pub fn warned(&self) -> bool {
+        self.warned
+    }
+
+    /// Set the half-cap latch with no warning of the ring's own: the caller
+    /// said it for the group.
+    pub fn mark_warned(&mut self) {
+        self.warned = true;
+    }
+
     /// Reset all stored scores and clock state, keeping window and cap.
     pub fn reset(&mut self) {
         self.entries.clear();

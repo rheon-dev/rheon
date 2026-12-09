@@ -548,11 +548,17 @@ fn a_group_s_parts_share_its_cap() {
     assert_eq!(grid.model_state_cap(), Some(cap / 8));
     let mut with_p = grid.clone();
     with_p.emit_conformal_p = true;
-    assert_eq!(with_p.model_state_cap(), Some(cap / 9));
-    assert_eq!(with_p.conformal_p_cap_bytes(), cap / 9);
+    // The refit buffers over a span and the rings over a span refuse at
+    // the cap, so they share one counter (task 611): each instance is
+    // built within what is left beside the empty rings, over the instances
+    // alone, and every part is held to the counter's line at run time.
+    let rings = 8 * rheon_core::CONFORMAL_P_FIXED_BYTES;
+    assert_eq!(with_p.model_state_cap(), Some((cap - rings) / 8));
+    assert_eq!(with_p.model_run_cap(), Some(cap));
+    assert_eq!(with_p.conformal_p_per_ring_cap(), cap);
     let words = with_p.cap_share_words().unwrap();
     assert!(
-        words.contains("8 model instances and the conformal p-value rings"),
+        words.contains("the 8 model instances' rows and the conformal p-value rings hold the rest"),
         "{words}"
     );
     // One part alone holds the whole cap, and no cap given shares nothing.
@@ -1354,8 +1360,9 @@ fn every_kind_s_refusal_under_a_shared_cap_prescribes_a_total() {
 fn a_share_words_only_the_cap_that_is_the_share() {
     use rheon_core::cap_words::{cap_bare, cap_of};
     let s: Spec = serde_json::from_str(
-        r#"{"name": "s", "model": {"type": "isotonic"}, "targets": ["y"], "features": ["x0"],
-            "clock": "t", "gap_cap": 1000.0, "embargo": 10.0, "max_state_bytes": 26}"#,
+        r#"{"name": "s", "model": {"type": "isotonic", "window_rows": 1}, "targets": ["y"],
+            "features": ["x0"], "clock": "t", "gap_cap": 1000.0, "embargo": 10.0,
+            "max_state_bytes": 26}"#,
     )
     .unwrap();
     assert_eq!(s.part_cap(), Some(13));

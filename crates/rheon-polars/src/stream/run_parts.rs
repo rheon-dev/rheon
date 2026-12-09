@@ -27,6 +27,7 @@ pub(super) fn build_instances<'a>(
         if let Some(model) = models.next() {
             return Instances::One(Instance {
                 steps: rows_before,
+                counter: None,
                 spec,
                 shards: marginal_shards(spec, model.get()),
                 model,
@@ -202,6 +203,7 @@ pub(super) fn build_instances<'a>(
         let decay = *decays.next().expect("one per instance");
         Instance {
             steps: rows_before,
+            counter: None,
             spec,
             shards: marginal_shards(spec, model.get()),
             model,

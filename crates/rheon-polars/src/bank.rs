@@ -1348,6 +1348,19 @@ fn process<'s>(
                                 outs.push((si, Err(over_budget(spec, key, bytes, cadence, None))));
                                 break 'segments;
                             }
+                            // The group's parts on its counter past its line.
+                            if let Some(o) = stream.group_over() {
+                                outs.push((
+                                    si,
+                                    Err(refusals::over_counter(
+                                        spec,
+                                        key,
+                                        &o,
+                                        refusals::CapFound::AsRowsGoIn,
+                                    )),
+                                ));
+                                break 'segments;
+                            }
                             // A state the data sizes that a row would have taken
                             // past its cap: the model learned no row after it.
                             if let Some((bytes, cap, owner)) = stream.state_over_cap() {
@@ -4165,7 +4178,8 @@ impl Bank {
                     && work.iter().any(|(si, _, idx, _, stream)| {
                         cap_prepass::runs(&derived[*si])
                             && (stream.could_pass_state_cap(idx.len())
-                                || stream.held_rows_could_pass(&specs[*si], idx.len()))
+                                || stream.held_rows_could_pass(&specs[*si], idx.len())
+                                || stream.counter_could_pass_chunk(&specs[*si], idx.len()))
                     })));
         // Only the cores of the chunk's groups are fed, so only those are kept.
         let snapshot: Vec<(usize, Vec<(GroupKey, WindowsRun)>)> = if needs_snapshot {
@@ -4333,6 +4347,18 @@ impl Bank {
             );
             self.broken = torn.then(|| e.to_string());
             return Err(e);
+        }
+
+        // How each group's run follows its counter (task 611): where the
+        // pre-pass ran its copy first and passed, the run need only say the
+        // notice; where none did, its instances go a plan at a time
+        // together near the line.
+        for (si, _, _, _, stream) in work.iter_mut() {
+            stream.counter_run = if self.window_prepass && cap_prepass::runs(&derived[*si]) {
+                crate::stream::CounterRun::Checked
+            } else {
+                crate::stream::CounterRun::Guard
+            };
         }
 
         // Multi-layer topological execution covering both `prior_from`

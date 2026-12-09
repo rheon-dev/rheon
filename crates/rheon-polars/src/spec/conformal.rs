@@ -253,6 +253,13 @@ impl Spec {
 
     /// Per-ring byte budget for each `(instance, slot)` `ConformalPRing`.
     pub fn conformal_p_per_ring_cap(&self) -> u64 {
+        // A ring over a span of the clock on the group's counter is held to
+        // the counter: the group's sum is what is checked.
+        if self.conformal_p_clocked()
+            && let Some(c) = self.counter()
+        {
+            return c.cap.max(rheon_core::CONFORMAL_P_FIXED_BYTES);
+        }
         let n_rings = self.conformal_p_ring_count().max(1);
         self.conformal_p_cap_bytes() / n_rings
     }

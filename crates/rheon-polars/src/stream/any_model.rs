@@ -534,6 +534,16 @@ impl AnyModel {
         dispatch!(self, m => m.set_state_cap(cap))
     }
 
+    /// The half-cap latch ([`OnlineModel::state_warned`]).
+    pub fn state_warned(&self) -> bool {
+        dispatch!(self, m => m.state_warned())
+    }
+
+    /// Set the half-cap latch ([`OnlineModel::mark_state_warned`]).
+    pub fn mark_state_warned(&mut self) {
+        dispatch!(self, m => m.mark_state_warned())
+    }
+
     /// The bytes held and the cap ([`OnlineModel::held_state`]).
     pub fn held_state(&self) -> Option<(u64, u64)> {
         dispatch!(self, m => m.held_state())
