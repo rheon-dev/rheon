@@ -605,6 +605,24 @@ impl LassoMoments {
 }
 
 impl Lasso {
+    /// The most bytes the first solve adds to a state that has not solved
+    /// yet, as the compact encoding counts them at most (9 a number, 5 a
+    /// header): the coefficients, `k_total` a target and point of the path.
+    /// 0 once a solve has run and they are in the state.
+    pub(crate) fn unsolved_fit_bytes(&self) -> u64 {
+        if self.beta.is_some() {
+            return 0;
+        }
+        let m = self.cfg.n_targets as u64;
+        let np = self.cfg.lasso_path.len() as u64;
+        let k = self.cfg.k_total() as u64;
+        let fits = m.saturating_mul(np);
+        fits.saturating_mul(k.saturating_mul(9))
+            .saturating_add(fits.saturating_add(m).saturating_add(2).saturating_mul(5))
+    }
+}
+
+impl Lasso {
     /// The snapshot the window's ring would take of the model as it
     /// stands, undecayed: what its shadow sizes the next snapshot by.
     fn next_snapshot(&self) -> LassoMoments {
@@ -1583,6 +1601,10 @@ fn cd_sweep<const POSITIVE: bool>(
 }
 
 impl OnlineModel for Lasso {
+    fn unsolved_fit_bytes(&self) -> u64 {
+        Lasso::unsolved_fit_bytes(self)
+    }
+
     fn set_solve_share(&mut self, share: Option<f64>) {
         self.cfg.solve_share = share;
     }

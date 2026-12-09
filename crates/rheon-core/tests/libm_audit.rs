@@ -269,6 +269,12 @@ const AUDIT: &[Entry] = &[
         note: "Student-t fit start optimizer (Case 1) + recursive Fisher state (Case 2)",
     },
     Entry {
+        path: "rheon-core/src/drift/adwin.rs",
+        case: Case::DiscreteOutcome,
+        fns: &["log"],
+        note: "ADWIN's bound term d = ln(2 ln(width) / delta) decides each cut, and a cut changes the window for good",
+    },
+    Entry {
         path: "rheon-core/src/ensemble/boosting.rs",
         case: Case::DiscreteOutcome,
         fns: &["log"],

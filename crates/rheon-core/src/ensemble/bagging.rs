@@ -9,9 +9,9 @@ use crate::drift::Adwin;
 use crate::ensemble::{
     BaggingMethod, DEFAULT_ENSEMBLE_ADWIN_MAX_BUCKETS, DEFAULT_ENSEMBLE_ADWIN_MAX_WIDTH,
     DEFAULT_ENSEMBLE_N_MODELS, ENSEMBLE_BAG_MEMBER_META_BYTES, ENSEMBLE_HEADER_BYTES,
-    EnsembleAggregation, EnsembleMember, LeveragingRule, MemberRow, ensemble_adwin_bytes,
-    extract_clf_probs, new_clf_adwin, new_reg_adwin, parse_class_label, step_member_k,
-    validate_clf_template, validate_shared_ensemble_cfg, worst_adwin_idx,
+    EnsembleAggregation, EnsembleMember, LeveragingRule, MemberRow, carry_d_clock,
+    ensemble_adwin_bytes, extract_clf_probs, new_clf_adwin, new_reg_adwin, parse_class_label,
+    step_member_k, validate_clf_template, validate_shared_ensemble_cfg, worst_adwin_idx,
 };
 use crate::model::{Reason, Step, all_usable, usable};
 use crate::philox::{DrawStream, LANE_ENSEMBLE_DRAW, LaneReader};
@@ -41,7 +41,9 @@ pub struct OnlineBaggingClassifierCfg {
     pub group_id: u64,
     /// Deterministic Philox bank-slot identifier (default `0`).
     pub slot_id: u64,
-    /// Minimum accumulated weight before predictions are emitted (default `0.0`).
+    /// Minimum labelled weight a target (the class label, or each regression
+    /// target) has accumulated before its prediction is emitted (default
+    /// `0.0`); a row without the target's label adds nothing to it.
     pub min_weight: f64,
     /// Per-group packed state byte cap (`None` uses the crate default of 256 KiB).
     pub max_state_bytes: Option<u64>,
@@ -182,7 +184,7 @@ impl<M: EnsembleMember> OnlineBaggingClassifier<M> {
         }
 
         let member_cap = (cap.saturating_sub(overhead)) / n_m;
-        template.member_set_state_cap(Some(member_cap));
+        template.member_set_state_cap(Some(member_cap))?;
         let members = (0..cfg.n_models).map(|_| template.clone()).collect();
         let detectors = if cfg.method.uses_adwin() {
             (0..cfg.n_models)
@@ -310,15 +312,46 @@ impl<M: EnsembleMember> OnlineBaggingClassifier<M> {
         cap.saturating_sub(overhead) / n_m
     }
 
+    /// Set the per-group packed state cap, giving up what the state can
+    /// (observers, splitters, rules, subtrees) to hold it.
+    ///
+    /// # Errors
+    ///
+    /// A cap below what the state's structure needs ([`Self::min_cap_now`]):
+    /// the state and its cap are left as they were.
+    pub fn set_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
+        let mut next = self.clone();
+        if next.apply_state_cap(cap).is_ok() && next.sound() {
+            *self = next;
+            Ok(())
+        } else {
+            Err(crate::cap_shrink::cap_refusal(
+                "online_bagging_classifier",
+                cap.unwrap_or(crate::clock_span::DEFAULT_STATE_BYTES),
+                self.min_cap_now(),
+            ))
+        }
+    }
+
+    /// The smallest cap [`Self::set_state_cap`] takes now: what the state's
+    /// structure needs once it has given up every part it can.
+    pub fn min_cap_now(&self) -> u64 {
+        crate::cap_shrink::least_cap(self.reserved_bytes(), |c| {
+            let mut next = self.clone();
+            next.apply_state_cap(Some(c)).is_ok() && next.sound()
+        })
+    }
+
     /// Update the per-group packed state cap and propagate the partitioned
     /// per-member cap immediately to the template and all live members.
-    pub fn set_state_cap(&mut self, cap: Option<u64>) {
+    fn apply_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
         self.cfg.max_state_bytes = cap;
         let m_cap = self.member_cap_for(self.cfg.cap());
-        self.template.member_set_state_cap(Some(m_cap));
+        self.template.member_set_state_cap(Some(m_cap))?;
         for member in &mut self.members {
-            member.member_set_state_cap(Some(m_cap));
+            member.member_set_state_cap(Some(m_cap))?;
         }
+        Ok(())
     }
 
     /// Structural and numeric integrity check for restored states.
@@ -394,6 +427,11 @@ impl<M: EnsembleMember> OnlineBaggingClassifier<M> {
         out.extra = None;
         out.n_eff = self.w_sum;
         out.withheld = Reason::None;
+        // The weight the class's members learned from: what `min_weight`
+        // gates on, as each model gates a target on its own weight.
+        out.target_n_eff.clear();
+        out.target_n_eff.push(self.labeled_weight);
+        out.share_weights();
 
         if let Some(ref mut v) = oos_preds {
             v.clear();
@@ -428,7 +466,13 @@ impl<M: EnsembleMember> OnlineBaggingClassifier<M> {
             }
         }
 
-        if self.w_sum < self.cfg.min_weight || valid_members == 0 {
+        if valid_members == 0 {
+            // No member reads yet: the ensemble's own wait.
+            out.pred.resize(1 + nc, f64::NAN);
+            out.withhold(Reason::WarmRows);
+            return;
+        }
+        if self.labeled_weight < self.cfg.min_weight {
             out.pred.resize(1 + nc, f64::NAN);
             return;
         }
@@ -521,26 +565,23 @@ impl<M: EnsembleMember> OnlineBaggingClassifier<M> {
             self.score_into(x, d_clock, out, None);
         }
 
-        if x.len() != self.n_features()
-            || !all_usable(x)
-            || !(d_clock.is_finite() && d_clock >= 0.0)
-            || !(usable(weight) && weight >= 0.0)
-        {
+        if !(d_clock.is_finite() && d_clock >= 0.0) {
             return;
         }
-        // Zero-weight (or subnormal) rows learn nothing and touch no counter.
-        if weight < f64::MIN_POSITIVE {
+        // A row no member learns from -- a weight of 0, or a value refused --
+        // ages the members by its clock step all the same, at their next
+        // update, and touches no counter.
+        if x.len() != self.n_features()
+            || !all_usable(x)
+            || !(usable(weight) && weight >= f64::MIN_POSITIVE)
+        {
+            carry_d_clock(&mut self.pending_d_clock, d_clock);
             return;
         }
 
         self.w_sum += weight;
         let Some(c) = parse_class_label(y, self.cfg.n_classes) else {
-            for pd in &mut self.pending_d_clock {
-                let nd = *pd + d_clock;
-                if nd.is_finite() {
-                    *pd = nd;
-                }
-            }
+            carry_d_clock(&mut self.pending_d_clock, d_clock);
             return;
         };
         self.labeled_weight += weight;
@@ -627,7 +668,9 @@ pub struct OnlineBaggingRegressorCfg {
     pub group_id: u64,
     /// Deterministic Philox bank-slot identifier (default `0`).
     pub slot_id: u64,
-    /// Minimum accumulated weight before predictions are emitted (default `0.0`).
+    /// Minimum labelled weight a target (the class label, or each regression
+    /// target) has accumulated before its prediction is emitted (default
+    /// `0.0`); a row without the target's label adds nothing to it.
     pub min_weight: f64,
     /// Per-group packed state byte cap (`None` uses the crate default of 256 KiB).
     pub max_state_bytes: Option<u64>,
@@ -791,7 +834,7 @@ impl<M: EnsembleMember> OnlineBaggingRegressor<M> {
         }
 
         let member_cap = (cap.saturating_sub(overhead)) / n_m;
-        template.member_set_state_cap(Some(member_cap));
+        template.member_set_state_cap(Some(member_cap))?;
         let members = (0..cfg.n_models).map(|_| template.clone()).collect();
         let detectors = if cfg.method.uses_adwin() {
             (0..cfg.n_models)
@@ -912,15 +955,46 @@ impl<M: EnsembleMember> OnlineBaggingRegressor<M> {
         cap.saturating_sub(overhead) / n_m
     }
 
+    /// Set the per-group packed state cap, giving up what the state can
+    /// (observers, splitters, rules, subtrees) to hold it.
+    ///
+    /// # Errors
+    ///
+    /// A cap below what the state's structure needs ([`Self::min_cap_now`]):
+    /// the state and its cap are left as they were.
+    pub fn set_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
+        let mut next = self.clone();
+        if next.apply_state_cap(cap).is_ok() && next.sound() {
+            *self = next;
+            Ok(())
+        } else {
+            Err(crate::cap_shrink::cap_refusal(
+                "online_bagging_regressor",
+                cap.unwrap_or(crate::clock_span::DEFAULT_STATE_BYTES),
+                self.min_cap_now(),
+            ))
+        }
+    }
+
+    /// The smallest cap [`Self::set_state_cap`] takes now: what the state's
+    /// structure needs once it has given up every part it can.
+    pub fn min_cap_now(&self) -> u64 {
+        crate::cap_shrink::least_cap(self.reserved_bytes(), |c| {
+            let mut next = self.clone();
+            next.apply_state_cap(Some(c)).is_ok() && next.sound()
+        })
+    }
+
     /// Update the per-group packed state cap and propagate the partitioned
     /// per-member cap immediately to the template and all live members.
-    pub fn set_state_cap(&mut self, cap: Option<u64>) {
+    fn apply_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
         self.cfg.max_state_bytes = cap;
         let m_cap = self.member_cap_for(self.cfg.cap());
-        self.template.member_set_state_cap(Some(m_cap));
+        self.template.member_set_state_cap(Some(m_cap))?;
         for member in &mut self.members {
-            member.member_set_state_cap(Some(m_cap));
+            member.member_set_state_cap(Some(m_cap))?;
         }
+        Ok(())
     }
 
     /// Structural and numeric integrity check for restored states.
@@ -998,6 +1072,11 @@ impl<M: EnsembleMember> OnlineBaggingRegressor<M> {
         out.extra = None;
         out.n_eff = self.w_sum;
         out.withheld = Reason::None;
+        // Each target's labelled weight: what its `min_weight` gate reads,
+        // as each model gates a target on its own weight.
+        out.target_n_eff.clear();
+        out.target_n_eff.extend_from_slice(&self.target_weights);
+        out.share_weights();
 
         if let Some(ref mut v) = oos_preds {
             v.clear();
@@ -1031,13 +1110,14 @@ impl<M: EnsembleMember> OnlineBaggingRegressor<M> {
             }
         }
 
-        if self.w_sum < self.cfg.min_weight {
-            out.pred.resize(nt, f64::NAN);
-            return;
-        }
-
-        for vals in &mut vals_by_target {
+        for (t, vals) in vals_by_target.iter_mut().enumerate() {
             if vals.is_empty() {
+                // No member reads this target yet: the ensemble's own wait.
+                out.pred.push(f64::NAN);
+                out.withhold(Reason::WarmRows);
+                continue;
+            }
+            if self.target_weights[t] < self.cfg.min_weight {
                 out.pred.push(f64::NAN);
                 continue;
             }
@@ -1108,15 +1188,17 @@ impl<M: EnsembleMember> OnlineBaggingRegressor<M> {
             self.score_into(x, d_clock, out, None);
         }
 
-        if x.len() != self.n_features()
-            || y.len() != self.cfg.n_targets
-            || !all_usable(x)
-            || !(d_clock.is_finite() && d_clock >= 0.0)
-            || !(usable(weight) && weight >= 0.0)
-        {
+        if y.len() != self.cfg.n_targets || !(d_clock.is_finite() && d_clock >= 0.0) {
             return;
         }
-        if weight < f64::MIN_POSITIVE {
+        // A row no member learns from -- a weight of 0, or a value refused --
+        // ages the members by its clock step all the same, at their next
+        // update, and touches no counter.
+        if x.len() != self.n_features()
+            || !all_usable(x)
+            || !(usable(weight) && weight >= f64::MIN_POSITIVE)
+        {
+            carry_d_clock(&mut self.pending_d_clock, d_clock);
             return;
         }
 
@@ -1137,12 +1219,7 @@ impl<M: EnsembleMember> OnlineBaggingRegressor<M> {
         }
 
         if !any_obs {
-            for pd in &mut self.pending_d_clock {
-                let nd = *pd + d_clock;
-                if nd.is_finite() {
-                    *pd = nd;
-                }
-            }
+            carry_d_clock(&mut self.pending_d_clock, d_clock);
             return;
         }
 
@@ -1263,7 +1340,9 @@ mod tests {
                 assert_eq!(p.to_bits(), q.to_bits(), "row {i}: predict != step");
             }
             if i % 3 == 0 {
-                let z = b.step(&x, &[y], 1.0, 0.0);
+                // A clock step of 0: a zero-weight row's step carries into
+                // the next row's, which `ensemble_weights.rs` holds.
+                let z = b.step(&x, &[y], 0.0, 0.0);
                 assert_eq!(z.n_eff.to_bits(), pa.n_eff.to_bits());
             }
             let sb = b.step(&x, &[y], 1.0, 1.0);
@@ -1289,9 +1368,9 @@ mod tests {
         );
 
         let before = restored.clone();
-        let bad_x = restored.step(&[f64::NAN, 0.0, 0.0], &[Some(1.0)], 1.0, 1.0);
+        let bad_x = restored.step(&[f64::NAN, 0.0, 0.0], &[Some(1.0)], 0.0, 1.0);
         assert!(bad_x.pred.iter().all(|v| v.is_nan()));
-        let huge_x = restored.step(&[INPUT_BOUND * 2.0, 0.0, 0.0], &[Some(1.0)], 1.0, 1.0);
+        let huge_x = restored.step(&[INPUT_BOUND * 2.0, 0.0, 0.0], &[Some(1.0)], 0.0, 1.0);
         assert!(huge_x.pred.iter().all(|v| v.is_nan()));
         assert_eq!(restored, before);
     }
@@ -1543,14 +1622,235 @@ mod tests {
         assert!(bag_clf.sound());
         assert!(bag_reg.sound());
 
-        bag_clf.set_state_cap(Some(24_576));
+        bag_clf.set_state_cap(Some(24_576)).unwrap();
         assert!(bag_clf.state_bytes() <= bag_clf.reserved_bytes());
         assert!(bag_clf.reserved_bytes() <= 24_576);
         assert!(bag_clf.sound());
 
-        bag_reg.set_state_cap(Some(28_672));
+        bag_reg.set_state_cap(Some(28_672)).unwrap();
         assert!(bag_reg.state_bytes() <= bag_reg.reserved_bytes());
         assert!(bag_reg.reserved_bytes() <= 28_672);
         assert!(bag_reg.sound());
+    }
+    /// The four fixed-state members at k = 100, each trained on 300 rows of
+    /// a realistic linear stream so its matrices are filled: an EW ridge
+    /// (plain, and with evidence, whose first solve adds a k² posterior), an
+    /// RLS, a lasso path and a QDA classifier, whose states each hold a k²
+    /// Gram, factor or covariance per target or class.
+    #[allow(clippy::type_complexity)]
+    fn wide_fixed_members(k: usize) -> Vec<(&'static str, Box<dyn Fn() -> (u64, u64, u64)>)> {
+        use crate::{Lasso, LassoCfg, Rls, RlsCfg};
+        let rows = move |seed: u64, n: usize| {
+            let mut s = seed;
+            let mut u = move || {
+                s = s
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
+                ((s >> 11) as f64) / ((1u64 << 53) as f64) * 2.0 - 1.0
+            };
+            (0..n)
+                .map(|_| {
+                    let x: Vec<f64> = (0..k).map(|_| u()).collect();
+                    let y = x
+                        .iter()
+                        .enumerate()
+                        .map(|(j, v)| v / (1.0 + j as f64))
+                        .sum::<f64>()
+                        + 0.1 * u();
+                    (x, y)
+                })
+                .collect::<Vec<_>>()
+        };
+        fn bytes<M: EnsembleMember + serde::Serialize>(fresh: u64, m: &M) -> (u64, u64, u64) {
+            let file = rmp_serde::to_vec(m).unwrap().len() as u64;
+            (fresh, m.member_state_bytes(), file)
+        }
+        let ewridge = move |evidence: bool| {
+            let mut m = EwRidge::new(EwRidgeCfg {
+                n_features: k,
+                n_targets: 1,
+                fit_intercept: true,
+                decay: Decay::Halflife(200.0),
+                ridge: vec![if evidence { 0.0 } else { 1e-2 }],
+                feature_sets: vec![],
+                standardize: false,
+                ridge_scale: false,
+                coef_prior: None,
+                session_shrink: None,
+                long_half_life: None,
+                min_weight: 0.0,
+                solve_every: 0.0,
+                solve_share: None,
+                max_rows_between_solves: 1,
+                gram_block_rows: 0,
+                target_gaps: TargetGaps::OwnRows,
+                window: None,
+                window_every: None,
+                max_rows_between_snapshots: None,
+                constraints: None,
+                evidence: evidence.then(crate::EvidenceCfg::default),
+                constraint: None,
+                prior_weight: None,
+                prior_include_intercept: true,
+            })
+            .unwrap();
+            let fresh = m.member_state_bytes();
+            let mut out = Step::default();
+            // One solve fills an evidence fit; its k² posterior solves are slow
+            // in a debug build.
+            for (x, y) in rows(1, if evidence { 20 } else { 300 }) {
+                m.member_step_into(&x, &[Some(y)], 1.0, 1.0, &mut out);
+            }
+            bytes(fresh, &m)
+        };
+        let rls = move || {
+            let mut m = Rls::new(RlsCfg {
+                n_features: k,
+                n_targets: 1,
+                fit_intercept: true,
+                decay: Decay::Halflife(200.0),
+                delta: 0.5,
+                coef_prior: None,
+                min_weight: 0.0,
+                constraints: None,
+            })
+            .unwrap();
+            let fresh = m.member_state_bytes();
+            let mut out = Step::default();
+            for (x, y) in rows(2, 300) {
+                m.member_step_into(&x, &[Some(y)], 1.0, 1.0, &mut out);
+            }
+            bytes(fresh, &m)
+        };
+        let lasso = move || {
+            let mut m = Lasso::new(LassoCfg {
+                min_weight_holds_learning: false,
+                n_features: k,
+                n_targets: 1,
+                fit_intercept: true,
+                decay: Decay::Halflife(200.0),
+                lasso_path: vec![0.2, 0.02, 0.0],
+                l1_ratio: 1.0,
+                select_half_life: None,
+                min_weight: 0.0,
+                target_min_weight: Vec::new(),
+                solve_every: 0.0,
+                max_rows_between_solves: 1,
+                solve_share: None,
+                window: None,
+                window_every: None,
+                max_rows_between_snapshots: None,
+                max_iter: 200,
+                tol: 1e-12,
+                target_gaps: TargetGaps::OwnRows,
+                positive: false,
+            })
+            .unwrap();
+            let fresh = m.member_state_bytes();
+            let mut out = Step::default();
+            for (x, y) in rows(3, 300) {
+                m.member_step_into(&x, &[Some(y)], 1.0, 1.0, &mut out);
+            }
+            bytes(fresh, &m)
+        };
+        let ewclass = move || {
+            let mut m = EwClass::new(EwClassCfg {
+                n_features: k,
+                n_classes: 2,
+                decay: Decay::Halflife(200.0),
+                min_weight: 0.0,
+                covariance: Covariance::Full,
+                precision_prior: 1e-2,
+                window: None,
+                window_every: None,
+                max_rows_between_snapshots: None,
+                shrinkage: None,
+            })
+            .unwrap();
+            let fresh = m.member_state_bytes();
+            let mut out = Step::default();
+            for (x, y) in rows(4, 300) {
+                let c = f64::from(u8::from(y > 0.0));
+                m.member_step_into(&x, &[Some(c)], 1.0, 1.0, &mut out);
+            }
+            bytes(fresh, &m)
+        };
+        vec![
+            ("ewridge", Box::new(move || ewridge(false))),
+            ("ewridge evidence", Box::new(move || ewridge(true))),
+            ("rls", Box::new(rls)),
+            ("lasso", Box::new(lasso)),
+            ("ewclass", Box::new(ewclass)),
+        ]
+    }
+
+    /// A fixed-state member is counted at its state's bytes as the compact
+    /// encoding writes them (what a bank counts a group at), its k² parts
+    /// included, so `max_state_bytes` bounds an ensemble of them. Counting
+    /// `k + 1` numbers a target gave 872 bytes for a ridge whose file holds
+    /// 100 KB at k = 100.
+    #[test]
+    fn fixed_state_members_count_their_k_squared_parts_at_k_100() {
+        let k = 100usize;
+        for (name, run) in wide_fixed_members(k) {
+            let (fresh, counted, file) = run();
+            assert!(
+                counted >= file,
+                "{name}: counted {counted} bytes, its state's file holds {file}"
+            );
+            // What an ensemble's cap is checked against when it is built.
+            assert!(
+                fresh >= file,
+                "{name}: counted {fresh} bytes fresh, its state's file holds {file} after 300 rows"
+            );
+            assert!(
+                file >= 8 * (k * k) as u64,
+                "{name}: the state holds {file} bytes, below one k x k matrix"
+            );
+        }
+        // Ten such ridges hold about a megabyte: the default cap of 256 KiB
+        // refuses the ensemble rather than holding it past its cap.
+        let ridge = EwRidge::new(EwRidgeCfg {
+            n_features: k,
+            n_targets: 1,
+            fit_intercept: true,
+            decay: Decay::Halflife(200.0),
+            ridge: vec![1e-2],
+            feature_sets: vec![],
+            standardize: false,
+            ridge_scale: false,
+            coef_prior: None,
+            session_shrink: None,
+            long_half_life: None,
+            min_weight: 0.0,
+            solve_every: 0.0,
+            solve_share: None,
+            max_rows_between_solves: 1,
+            gram_block_rows: 0,
+            target_gaps: TargetGaps::OwnRows,
+            window: None,
+            window_every: None,
+            max_rows_between_snapshots: None,
+            constraints: None,
+            evidence: None,
+            constraint: None,
+            prior_weight: None,
+            prior_include_intercept: true,
+        })
+        .unwrap();
+        let refused =
+            OnlineBaggingRegressor::new(OnlineBaggingRegressorCfg::default(), ridge.clone())
+                .expect_err("ten k = 100 ridges were held under 256 KiB");
+        assert!(refused.contains("max_state_bytes"), "{refused}");
+        let bag = OnlineBaggingRegressor::new(
+            OnlineBaggingRegressorCfg {
+                max_state_bytes: Some(4 << 20),
+                ..Default::default()
+            },
+            ridge,
+        )
+        .unwrap();
+        assert!(bag.state_bytes() >= 10 * 8 * (k * k) as u64);
+        assert!(bag.reserved_bytes() <= 4 << 20);
     }
 }

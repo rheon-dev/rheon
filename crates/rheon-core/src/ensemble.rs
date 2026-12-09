@@ -158,8 +158,31 @@ pub trait EnsembleMember: Clone {
         out: &mut Step,
     );
 
+    /// Learn `row` with multiplicity `k >= 1`: as `k` copies of it at
+    /// weight `weight`, which the default takes as one step at weight
+    /// `k·weight` (a frequency weight). A member that counts rows (an
+    /// effective sample size) may override it to count `k` of them.
+    fn member_step_repeated_into(
+        &mut self,
+        x: &[f64],
+        y: &[Option<f64>],
+        d_clock: f64,
+        weight: f64,
+        k: u64,
+        out: &mut Step,
+    ) {
+        let w = weight * (k as f64);
+        let w = if w.is_finite() { w } else { weight };
+        self.member_step_into(x, y, d_clock, w, out);
+    }
+
     /// Propagate a per-member packed state byte cap (`None` restores default).
-    fn member_set_state_cap(&mut self, cap: Option<u64>);
+    ///
+    /// # Errors
+    ///
+    /// A cap the member's grown structure cannot fit under: the member is
+    /// left as it was.
+    fn member_set_state_cap(&mut self, cap: Option<u64>) -> Result<(), String>;
 
     /// Current packed state bytes used by this member.
     fn member_state_bytes(&self) -> u64;
@@ -180,7 +203,7 @@ pub trait EnsembleMember: Clone {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct OnlineModelMember<M>(pub M);
 
-impl<M: OnlineModel + Clone> EnsembleMember for OnlineModelMember<M> {
+impl<M: OnlineModel + Clone + Serialize> EnsembleMember for OnlineModelMember<M> {
     #[inline]
     fn member_n_features(&self) -> usize {
         self.0.n_features()
@@ -214,8 +237,9 @@ impl<M: OnlineModel + Clone> EnsembleMember for OnlineModelMember<M> {
     }
 
     #[inline]
-    fn member_set_state_cap(&mut self, cap: Option<u64>) {
+    fn member_set_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
         self.0.set_state_cap(cap);
+        Ok(())
     }
 
     #[inline]
@@ -224,17 +248,28 @@ impl<M: OnlineModel + Clone> EnsembleMember for OnlineModelMember<M> {
     }
 }
 
-/// Conservative packed byte estimate for fixed-state `OnlineModel` members
-/// whose `held_state()` returns `None` (linear weights / small matrices).
+/// The bytes an `OnlineModel` member holds. A model whose cap holds its
+/// state counts it as its cap does (`held_state`); one whose settings fix its
+/// state (`EwRidge`, `Rls`, `Lasso`, `EwClass`: a `k x k` Gram, factor or
+/// covariance a target or class) is counted at its state as the compact
+/// encoding writes it at most (what a bank counts a group at), plus the
+/// coefficients a first solve adds (`k + 1` numbers an output, and a
+/// header, and what else the model says its first solve adds,
+/// [`OnlineModel::unsolved_fit_bytes`]), so a fresh template is counted at
+/// no less than it holds once it has learned. The count walks the state where the ensemble is built or its
+/// cap is set or checked, not on a row.
 #[inline]
-fn online_model_bytes<M: OnlineModel>(m: &M) -> u64 {
+fn online_model_bytes<M: OnlineModel + Serialize>(m: &M) -> u64 {
     if let Some((held, _)) = m.held_state() {
         return held.saturating_add(m.window_bytes());
     }
     let k = m.n_features() as u64;
     let out = m.n_outputs().max(1) as u64;
-    let base = 64u64.saturating_add(out.saturating_mul(k.saturating_add(1)).saturating_mul(8));
-    base.saturating_add(m.window_bytes())
+    let solve = 64u64.saturating_add(out.saturating_mul(k.saturating_add(1)).saturating_mul(8));
+    crate::encoded_len::encoded_len_bound(m)
+        .saturating_add(solve)
+        .saturating_add(m.unsolved_fit_bytes())
+        .saturating_add(m.window_bytes())
 }
 
 macro_rules! impl_online_model_member {
@@ -274,8 +309,9 @@ macro_rules! impl_online_model_member {
                 }
 
                 #[inline]
-                fn member_set_state_cap(&mut self, cap: Option<u64>) {
+                fn member_set_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
                     OnlineModel::set_state_cap(self, cap);
+                    Ok(())
                 }
 
                 #[inline]
@@ -325,8 +361,20 @@ impl EnsembleMember for HoeffdingTreeClassifier {
     }
 
     #[inline]
-    fn member_set_state_cap(&mut self, cap: Option<u64>) {
-        self.shrink_to_cap(cap);
+    fn member_set_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
+        let mut next = self.clone();
+        next.shrink_to_cap(cap);
+        let held = cap.unwrap_or(crate::clock_span::DEFAULT_STATE_BYTES);
+        if next.reserved_bytes() <= held {
+            *self = next;
+            Ok(())
+        } else {
+            Err(crate::cap_shrink::cap_refusal(
+                "hoeffding_tree",
+                held,
+                next.reserved_bytes(),
+            ))
+        }
     }
 
     #[inline]
@@ -379,8 +427,20 @@ impl EnsembleMember for HoeffdingTreeRegressor {
     }
 
     #[inline]
-    fn member_set_state_cap(&mut self, cap: Option<u64>) {
-        self.shrink_to_cap(cap);
+    fn member_set_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
+        let mut next = self.clone();
+        next.shrink_to_cap(cap);
+        let held = cap.unwrap_or(crate::clock_span::DEFAULT_STATE_BYTES);
+        if next.reserved_bytes() <= held {
+            *self = next;
+            Ok(())
+        } else {
+            Err(crate::cap_shrink::cap_refusal(
+                "hoeffding_tree",
+                held,
+                next.reserved_bytes(),
+            ))
+        }
     }
 
     #[inline]
@@ -436,8 +496,8 @@ macro_rules! impl_direct_member {
                 }
 
                 #[inline]
-                fn member_set_state_cap(&mut self, cap: Option<u64>) {
-                    self.set_state_cap(cap);
+                fn member_set_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
+                    self.set_state_cap(cap)
                 }
 
                 #[inline]
@@ -646,6 +706,20 @@ pub(crate) fn worst_adwin_idx(detectors: &[Adwin]) -> usize {
     best_idx
 }
 
+/// Carry a row's clock step into every member's pending step: a row no
+/// member learns from (no label, a weight of 0, a value refused) still ages
+/// the members by its step, at their next update, as a model stepped at
+/// weight 0 is aged by `d_clock`.
+#[inline]
+pub(crate) fn carry_d_clock(pending: &mut [f64], d_clock: f64) {
+    for pd in pending {
+        let nd = *pd + d_clock;
+        if nd.is_finite() {
+            *pd = nd;
+        }
+    }
+}
+
 /// Single observation passed to [`step_member_k`].
 #[derive(Clone, Copy)]
 pub(crate) struct MemberRow<'a> {
@@ -655,10 +729,13 @@ pub(crate) struct MemberRow<'a> {
     pub weight: f64,
 }
 
-/// Step `member` `k` times on the same observation `row`, passing
-/// `pending_d_clock + row.d_clock` on the first step and `0.0` on repeats
-/// `1..k` so clock-decayed learners advance by the true elapsed clock exactly
-/// once. When `k == 0`, accumulates `row.d_clock` into `pending_d_clock`.
+/// Step `member` on `row` with multiplicity `k` (its resampling count):
+/// one step at weight `k·w` ([`EnsembleMember::member_step_repeated_into`]),
+/// passing `pending_d_clock + row.d_clock` so a clock-decayed learner
+/// advances by the true elapsed clock once. A row costs one member step
+/// whatever `k` is, where `k` repeated steps cost `k` (a boosting rate
+/// reaches thousands when a long-correct member is first wrong). When `k ==
+/// 0`, accumulates `row.d_clock` into `pending_d_clock`.
 #[inline]
 pub(crate) fn step_member_k<M: EnsembleMember>(
     member: &mut M,
@@ -680,8 +757,5 @@ pub(crate) fn step_member_k<M: EnsembleMember>(
         row.d_clock
     };
     *pending_d_clock = 0.0;
-    member.member_step_into(row.x, row.y, first_d, row.weight, scratch);
-    for _ in 1..k {
-        member.member_step_into(row.x, row.y, 0.0, row.weight, scratch);
-    }
+    member.member_step_repeated_into(row.x, row.y, first_d, row.weight, k as u64, scratch);
 }

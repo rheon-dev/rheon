@@ -414,7 +414,12 @@ fn every_default_core_config_matches_its_documented_defaults_and_validates() {
     assert_eq!(amr.max_slots, 32);
     assert_eq!(amr.drift_delta, Some(0.002));
     assert_eq!(amr.adwin_max_width, DEFAULT_AMRULES_ADWIN_MAX_WIDTH);
-    assert_eq!(amr.anomaly_threshold, Some(-0.75));
+    // river's -0.75 on the log-odds ln(p / (1 - p)), as a bound on ln p.
+    assert_eq!(amr.anomaly_threshold, Some(-libm::log1p(libm::exp(0.75))));
+    assert_eq!(
+        amr.anomaly_threshold,
+        Some(rheon_core::DEFAULT_AMRULES_ANOMALY_THRESHOLD)
+    );
     assert_eq!(amr.m_min, 30.0);
     assert!(amr.ordered_rule_set);
     assert_eq!(amr.max_rules, None);

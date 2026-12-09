@@ -1016,6 +1016,44 @@ struct RidgeView {
 }
 
 impl EwRidge {
+    /// The most bytes the first solve adds to a state that has not solved
+    /// yet, as the compact encoding counts them at most (9 a number, 5 a
+    /// header), so a fresh model is counted at what it will hold: per slot
+    /// (a target and a combo) the coefficients, the readiness statistics'
+    /// support and `edf`, and the slot's system index; under `evidence` each
+    /// slot's posterior covariance, `k_total²` at most; under a kept factor
+    /// each system's matrix. 0 once a solve has run and they are in the
+    /// state.
+    pub(crate) fn unsolved_fit_bytes(&self) -> u64 {
+        if self.beta.is_some() {
+            return 0;
+        }
+        let k = self.cfg.k_total() as u64;
+        let nc = self.cfg.n_combos() as u64;
+        let slots = (self.cfg.n_targets as u64).saturating_mul(nc);
+        let square = k.saturating_mul(k);
+        let mut per_slot = k
+            .saturating_mul(2)
+            .saturating_add(2)
+            .saturating_mul(9)
+            .saturating_add(2 * 5);
+        if self.cfg.evidence.is_some() {
+            per_slot = per_slot
+                .saturating_add(square.saturating_add(3 * k + 4).saturating_mul(9))
+                .saturating_add(5 * 5);
+        }
+        let mut total = slots.saturating_mul(per_slot).saturating_add(5 * 5);
+        if self.keep_factor {
+            let groups = self.acc.grams.grams.len().max(self.cfg.n_targets) as u64;
+            let per_system = square
+                .saturating_add(3 * k + 4)
+                .saturating_mul(9)
+                .saturating_add(5 * 5);
+            total = total.saturating_add(groups.saturating_mul(nc).saturating_mul(per_system));
+        }
+        total
+    }
+
     /// The snapshot the window's ring would take of the model as it
     /// stands, undecayed: what its shadow sizes the next snapshot by.
     fn next_snapshot(&self) -> RidgeMoments {
@@ -1237,6 +1275,20 @@ impl EwRidge {
 
     /// Reconstruct a post-merge [`EwRidge`] from a template and merged [`Acc`],
     /// solving every grid slot cleanly from the merged moments.
+    /// Each target's residual variance and its weight, `(wsig, sig2)`: the
+    /// prequential squared residuals' weighted mean, as a shard merge pools
+    /// them.
+    pub(crate) fn residual_moments(&self) -> (&[f64], &[f64]) {
+        (&self.wsig, &self.sig2)
+    }
+
+    /// Set the residual variance a merge pooled from its shards.
+    pub(crate) fn set_residual_moments(&mut self, wsig: Vec<f64>, sig2: Vec<f64>) {
+        debug_assert!(wsig.len() == self.cfg.n_targets && sig2.len() == self.cfg.n_targets);
+        self.wsig = wsig;
+        self.sig2 = sig2;
+    }
+
     pub(crate) fn from_merged_acc(template: &Self, acc: Acc) -> Self {
         let mut out = Self::new(template.cfg.clone()).expect("template cfg is valid");
         out.acc = acc;
@@ -4702,6 +4754,10 @@ impl EwRidge {
 }
 
 impl OnlineModel for EwRidge {
+    fn unsolved_fit_bytes(&self) -> u64 {
+        EwRidge::unsolved_fit_bytes(self)
+    }
+
     /// The model's own wait ([`crate::OnlineModel::own_reason`]): a fit solved past the condition at which a solve keeps a digit, which the next read reads.
     #[inline]
     fn own_reason(&self) -> crate::Reason {

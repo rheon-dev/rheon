@@ -647,9 +647,39 @@ impl AmfRegressor {
         self.state_bytes()
     }
 
+    /// Set the per-group packed state cap, giving up what the state can
+    /// (observers, splitters, rules, subtrees) to hold it.
+    ///
+    /// # Errors
+    ///
+    /// A cap below what the state's structure needs ([`Self::min_cap_now`]):
+    /// the state and its cap are left as they were.
+    pub fn set_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
+        let mut next = self.clone();
+        if next.apply_state_cap(cap).is_ok() && next.sound() {
+            *self = next;
+            Ok(())
+        } else {
+            Err(crate::cap_shrink::cap_refusal(
+                "amf_regressor",
+                cap.unwrap_or(crate::clock_span::DEFAULT_STATE_BYTES),
+                self.min_cap_now(),
+            ))
+        }
+    }
+
+    /// The smallest cap [`Self::set_state_cap`] takes now: what the state's
+    /// structure needs once it has given up every part it can.
+    pub fn min_cap_now(&self) -> u64 {
+        crate::cap_shrink::least_cap(self.reserved_bytes(), |c| {
+            let mut next = self.clone();
+            next.apply_state_cap(Some(c)).is_ok() && next.sound()
+        })
+    }
+
     /// Update the per-group packed state cap and prune any tree exceeding the
     /// newly derived node budget.
-    pub fn set_state_cap(&mut self, cap: Option<u64>) {
+    fn apply_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
         self.cfg.max_state_bytes = cap;
         let max_nodes = self.cfg.effective_max_nodes().max(1);
         for target in &mut self.targets {
@@ -657,6 +687,7 @@ impl AmfRegressor {
                 tree.prune_to(max_nodes, self.cfg.use_aggregation);
             }
         }
+        Ok(())
     }
 
     /// Structural and numeric soundness check for restored states.
@@ -920,7 +951,7 @@ mod tests {
         );
 
         let tight = restored.cfg().min_state_bytes() + 4 * amf_reg_node_bytes(3) * 4;
-        restored.set_state_cap(Some(tight));
+        restored.set_state_cap(Some(tight)).unwrap();
         assert!(restored.sound());
         assert!(restored.state_bytes() <= tight);
 
@@ -954,13 +985,20 @@ mod tests {
         let root = &m.targets[0].trees[0].nodes[0];
         assert!((root.log_weight - (-8.0)).abs() < 1e-14);
         assert!((root.mean - 3.0).abs() < 1e-14);
-        let want_lwt = log_avg_exp(-8.0, 0.0);
+        // The CTW recursion written out, not the module's `log_avg_exp`:
+        // ln(½e^w + ½e^(lwt_L + lwt_R)) with the children's 0.
+        let want_lwt = (0.5 * (-8.0f64).exp() + 0.5).ln();
         assert!((root.log_weight_tree - want_lwt).abs() < 1e-14);
 
-        // Matches river 0.26.1's exact CTW value 4.999329299739067 for x > threshold.
+        // river 0.26.1's AMFRegressor predicts 4.999329299739067 at x = 2 on
+        // these two rows (a literal from river, not a value this module
+        // computed): the root's 3 at weight ½e^(w - lwt), the leaf's 5 at the
+        // rest. Two rounding errors of it.
         let p = m.predict(&[2.0], 1.0).pred[0];
-        let alpha = 0.5 * (-8.0 - want_lwt).exp();
-        let want_p = alpha * 3.0 + (1.0 - alpha) * 5.0;
-        assert!((p - want_p).abs() < 1e-14);
+        let river = 4.999_329_299_739_067;
+        assert!(
+            (p - river).abs() <= 2.0 * f64::EPSILON * river,
+            "AMF predicts {p} where river predicts {river}"
+        );
     }
 }

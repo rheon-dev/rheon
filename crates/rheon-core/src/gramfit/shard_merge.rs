@@ -71,6 +71,17 @@ fn cholesky_lower_in_place(a: &mut [f64], k: usize) -> bool {
     true
 }
 
+/// `2^e` exactly for `e` in `-1074..=1023`, infinite above.
+fn pow2(e: i64) -> f64 {
+    if e > 1023 {
+        f64::INFINITY
+    } else if e >= -1022 {
+        f64::from_bits(((e + 1023) as u64) << 52)
+    } else {
+        f64::from_bits(1u64 << (e + 1074))
+    }
+}
+
 /// Number of 64-bit words in [`SuperAcc`]: `ceil((1023 + 1074 + 1) / 64) + 1 = 34`.
 pub const SUPER_ACC_WORDS: usize = 34;
 
@@ -409,6 +420,40 @@ impl SuperAcc {
         out
     }
 
+    /// The exact value as doubles that sum to it: each 32-bit half of a word
+    /// of the magnitude at its place (bit `b` is `2^(b - 1074)`), which a
+    /// double holds exactly, signed. Few are nonzero: those the values
+    /// summed reach. A part past the largest double is infinite.
+    #[allow(clippy::needless_range_loop)]
+    pub(crate) fn components(&self) -> Vec<f64> {
+        let neg = (self.words[SUPER_ACC_WORDS - 1] >> 63) != 0;
+        let mag = if neg {
+            let mut m = [0u64; SUPER_ACC_WORDS];
+            let mut carry = true;
+            for i in 0..SUPER_ACC_WORDS {
+                let (v, c) = (!self.words[i]).overflowing_add(u64::from(carry));
+                m[i] = v;
+                carry = c;
+            }
+            m
+        } else {
+            self.words
+        };
+        let sign = if neg { -1.0 } else { 1.0 };
+        let mut out = Vec::new();
+        for (i, &w) in mag.iter().enumerate() {
+            for half in 0..2 {
+                let c = (w >> (32 * half)) & 0xffff_ffff;
+                if c == 0 {
+                    continue;
+                }
+                let e = (64 * i + 32 * half) as i64 - 1074;
+                out.push(sign * (c as f64) * pow2(e));
+            }
+        }
+        out
+    }
+
     /// Round the exact accumulated value once to nearest IEEE-754 `f64`
     /// (ties to even).
     #[allow(clippy::needless_range_loop)]
@@ -571,8 +616,17 @@ impl ExactGramAcc {
     }
 
     /// Convert the exact superaccumulated raw sums into an [`EwCov`] (`w_sum`,
-    /// means, centered lower triangle). Note: raw `E[x_i x_j] - m_i m_j`
-    /// cancels when offset >> spread unless converted in extended precision.
+    /// means, centered lower triangle). Each co-moment is centred exactly,
+    ///
+    /// ```text
+    /// c_ij = (W·S_ij − S_i·S_j) / W²
+    /// ```
+    ///
+    /// with the numerator formed in exact expansion arithmetic from the
+    /// sums' exact parts and rounded once, then divided by `W²`: a few
+    /// rounding errors of `c_ij` itself, at any offset of the columns. The
+    /// raw form, `S_ij/W − m_i m_j` in doubles, loses every digit of the
+    /// spread once the offset's square passes it by `2^53`.
     pub fn to_ewcov(&self) -> EwCov {
         let w = self.w_sum.to_f64();
         let q = self.q_sum.to_f64();
@@ -581,12 +635,24 @@ impl ExactGramAcc {
             return out;
         }
         let means: Vec<f64> = self.sx.iter().map(|s| s.to_f64() / w).collect();
+        let w_parts = self.w_sum.components();
+        let sx_parts: Vec<Vec<f64>> = self.sx.iter().map(SuperAcc::components).collect();
         let mut lower = Vec::with_capacity(self.sxx.len());
         let mut idx = 0;
         for i in 0..self.k {
             for j in 0..=i {
-                let raw = self.sxx[idx].to_f64() / w;
-                lower.push(raw - means[i] * means[j]);
+                let mut num = Expansion::new();
+                for &a in &w_parts {
+                    for b in self.sxx[idx].components() {
+                        exp_add_prod(&mut num, a, b);
+                    }
+                }
+                for &a in &sx_parts[i] {
+                    for &b in &sx_parts[j] {
+                        exp_add_prod(&mut num, -a, b);
+                    }
+                }
+                lower.push(num.value() / w / w);
                 idx += 1;
             }
         }
@@ -1099,6 +1165,14 @@ pub fn merge_ewcovs(shards: &[&EwCov]) -> Result<EwCov, String> {
         }
     }
 
+    // The prior's scale. One model over the rows in time order holds `s =
+    // w_first / W` (each row scales it by `W_before / W_after`, the first
+    // row resets it to 1), the first row's weight over the total. Shards
+    // have no order, so the merge takes the least first-row weight among
+    // them, each read back as `s_s · W_s` (a product of rounded ratios, so
+    // within a few rounding errors of that row's weight), over the merged
+    // `W`: the one model's scale when that row came first, a convention
+    // otherwise, and not exact either way.
     let precision_scale = match prior_sum_min {
         Some(ps) if total_w > 0.0 && (ps / total_w).is_finite() && (ps / total_w) > 0.0 => {
             ps / total_w
@@ -1244,6 +1318,14 @@ pub fn merge_ewcov_diags(shards: &[&EwCovDiag]) -> Result<EwCovDiag, String> {
             );
         }
     }
+    // The prior's scale. One model over the rows in time order holds `s =
+    // w_first / W` (each row scales it by `W_before / W_after`, the first
+    // row resets it to 1), the first row's weight over the total. Shards
+    // have no order, so the merge takes the least first-row weight among
+    // them, each read back as `s_s · W_s` (a product of rounded ratios, so
+    // within a few rounding errors of that row's weight), over the merged
+    // `W`: the one model's scale when that row came first, a convention
+    // otherwise, and not exact either way.
     let precision_scale = match prior_sum_min {
         Some(ps) if total_w > 0.0 && (ps / total_w).is_finite() && (ps / total_w) > 0.0 => {
             ps / total_w
@@ -1631,7 +1713,27 @@ pub fn merge_ewridges(shards: &[&EwRidge]) -> Result<EwRidge, String> {
         cfg.target_gaps,
         cfg.gram_block_rows,
     )?;
-    Ok(EwRidge::from_merged_acc(first, merged_acc))
+    // The residual variance: each shard's prequential squared residuals'
+    // weighted mean, pooled by its weight -- the variance of the residuals
+    // the shards predicted, as one model over their rows would have read
+    // them had each row been predicted by its own shard's fit.
+    let mut wsig = Vec::with_capacity(cfg.n_targets);
+    let mut sig2 = Vec::with_capacity(cfg.n_targets);
+    for t in 0..cfg.n_targets {
+        let parts: Vec<(f64, f64, f64)> = shards
+            .iter()
+            .map(|s| {
+                let (w, v) = s.residual_moments();
+                (w[t], v[t], 0.0)
+            })
+            .collect();
+        let (w, v, _) = exact_weighted_mean(&parts);
+        wsig.push(w);
+        sig2.push(v);
+    }
+    let mut out = EwRidge::from_merged_acc(first, merged_acc);
+    out.set_residual_moments(wsig, sig2);
+    Ok(out)
 }
 
 /// Merge undecayed, unwindowed [`Lasso`] shards using exact [`Expansion`]
@@ -2152,7 +2254,16 @@ pub fn merge_marginals(shards: &[&Marginal]) -> Result<Marginal, String> {
     ))
 }
 
-/// Exact permutation-invariant multi-shard Pébay merge for [`Audit`] `Moments`.
+/// Permutation-invariant multi-shard Pébay merge for [`Audit`] `Moments`:
+/// bit-identical in any shard order, and close to exact, not exact. The
+/// grand mean is exact ([`exact_weighted_mean`]) and every term is summed
+/// exactly, but each shard's terms are formed in doubles first: its moments
+/// rescaled to the common scale (`k`, `k²`, `k³`, `k⁴`), its deviation `d`
+/// from the grand mean rounded to one double, and `d²`, `d³`, `d⁴` and the
+/// cross terms `3d·M2`, `4d·M3`, `6d²·M2` each rounded once. The merged `M2`,
+/// `M3` and `M4` are therefore within a few rounding errors of each term,
+/// which a cancellation between shards' terms (an `M3` near 0) can make
+/// large against the result itself.
 pub(crate) fn merge_audit_moments(shards: &[&Moments]) -> Moments {
     let mut n_total: u64 = 0;
     let mut to_scale = 1.0f64;
@@ -3066,6 +3177,122 @@ mod tests {
         }
         for (a, b) in gm1.cross_centred.iter().zip(&gf.cross_centred) {
             assert!((a - b).abs() < 1e-12, "gram cross_centred {a} vs {b}");
+        }
+    }
+
+    /// Columns at an offset of 1e8 with unit spread: their raw second
+    /// moments are 1e16, so the raw form `S_ij/W − m_i m_j` keeps no digit of
+    /// the covariance. The exactly centred form matches the oracle's
+    /// co-moment, `n·Σ(x_i − x̄)(x_j − x̄)` rounded once, over `n²`, to a few
+    /// rounding errors, merged from 7 shards or kept as one.
+    #[test]
+    fn exact_gram_centres_exactly_at_an_offset_of_1e8() {
+        let (k, n) = (3usize, 2000usize);
+        let mut rng = Rng(0x1e8);
+        let rows: Vec<Vec<f64>> = (0..n)
+            .map(|_| {
+                let z = rng.normal_approx();
+                vec![
+                    1e8 + z,
+                    -3e8 + 0.5 * z + rng.normal_approx(),
+                    1e8 + 2.0 * rng.normal_approx(),
+                ]
+            })
+            .collect();
+        let mut one = ExactGramAcc::new(k);
+        let mut shards: Vec<ExactGramAcc> = (0..7).map(|_| ExactGramAcc::new(k)).collect();
+        for (r, row) in rows.iter().enumerate() {
+            one.update(row, 1.0);
+            shards[r % 7].update(row, 1.0);
+        }
+        let refs: Vec<&ExactGramAcc> = shards.iter().collect();
+        let merged = ExactGramAcc::merge_all(&refs).unwrap().to_ewcov();
+        let whole = one.to_ewcov();
+        let nf = n as f64;
+        for i in 0..k {
+            for j in 0..=i {
+                let xi: Vec<f64> = rows.iter().map(|r| r[i]).collect();
+                let xj: Vec<f64> = rows.iter().map(|r| r[j]).collect();
+                let want = crate::oracle::centred_comoment(&xi, &xj) / nf / nf;
+                for (what, got) in [("merged", merged.cov(i, j)), ("whole", whole.cov(i, j))] {
+                    crate::oracle::assert_within(
+                        got,
+                        want,
+                        8.0 * f64::EPSILON * want.abs(),
+                        format!("{what} cov({i}, {j})"),
+                    );
+                }
+            }
+        }
+        assert_eq!(merged, whole);
+    }
+
+    /// A merged ridge keeps its targets' residual variance: each shard's
+    /// prequential squared residuals' weighted mean, pooled by its weight
+    /// (`Σ w_s v_s / Σ w_s`), the same in any shard order. A merge that
+    /// rebuilt the model fresh reported a residual variance of 0.
+    #[test]
+    fn merged_ridge_keeps_the_pooled_residual_variance() {
+        let (k, n, n_shards) = (3usize, 1400usize, 7usize);
+        let mut rng = Rng(0x0516_2a2e);
+        let cfg = EwRidgeCfg {
+            n_features: k,
+            n_targets: 2,
+            fit_intercept: true,
+            decay: Decay::Halflife(f64::INFINITY),
+            ridge: vec![1e-3],
+            feature_sets: Vec::new(),
+            standardize: false,
+            ridge_scale: false,
+            coef_prior: None,
+            long_half_life: None,
+            session_shrink: None,
+            solve_every: 1.0,
+            max_rows_between_solves: 1,
+            min_weight: 0.0,
+            target_gaps: TargetGaps::OwnRows,
+            window: None,
+            window_every: None,
+            max_rows_between_snapshots: None,
+            gram_block_rows: 0,
+            solve_share: None,
+            constraints: None,
+            evidence: None,
+            constraint: None,
+            prior_weight: None,
+            prior_include_intercept: true,
+        };
+        let mut ridges: Vec<EwRidge> = (0..n_shards)
+            .map(|_| EwRidge::new(cfg.clone()).unwrap())
+            .collect();
+        for i in 0..n {
+            let x: Vec<f64> = (0..k).map(|_| rng.normal_approx()).collect();
+            let y0 = 1.0 + 2.0 * x[0] - x[1] + 0.3 * rng.normal_approx();
+            let y1 = -x[2] + 0.8 * rng.normal_approx();
+            let w = 0.5 + rng.f64();
+            let y1 = (i % 3 != 0).then_some(y1);
+            ridges[(i * 13 + 2) % n_shards].step(&x, &[Some(y0), y1], 1.0, w);
+        }
+        let mut refs: Vec<&EwRidge> = ridges.iter().collect();
+        let merged = merge_ewridges(&refs).unwrap();
+        refs.reverse();
+        let reversed = merge_ewridges(&refs).unwrap();
+        for t in 0..2 {
+            let ws: Vec<f64> = ridges.iter().map(|r| r.residual_moments().0[t]).collect();
+            let vs: Vec<f64> = ridges.iter().map(|r| r.residual_moments().1[t]).collect();
+            let total = crate::oracle::sum(ws.iter().copied());
+            let pooled = crate::oracle::dot(ws.iter().copied().zip(vs.iter().copied())) / total;
+            let (mw, mv) = merged.residual_moments();
+            assert!(pooled > 0.0);
+            assert_eq!(mw[t], total, "target {t}: residual weight");
+            crate::oracle::assert_within(
+                mv[t],
+                pooled,
+                2.0 * f64::EPSILON * pooled,
+                format!("target {t}: residual variance"),
+            );
+            assert_eq!(merged.sigma2()[t].to_bits(), mv[t].to_bits());
+            assert_eq!(reversed.residual_moments().1[t].to_bits(), mv[t].to_bits());
         }
     }
 }

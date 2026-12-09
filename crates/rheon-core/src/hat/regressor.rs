@@ -208,12 +208,13 @@ impl HatRegressorCfg {
     }
 
     #[inline]
+    fn adwin_cfg(&self) -> crate::drift::AdwinCfg {
+        hat_adwin_cfg(self.drift_delta, self.adwin_max_width, AdwinRange::Window)
+    }
+
+    #[inline]
     fn new_adwin(&self) -> Adwin {
-        Adwin::new(hat_adwin_cfg(
-            self.drift_delta,
-            self.adwin_max_width,
-            AdwinRange::Window,
-        ))
+        Adwin::new(self.adwin_cfg())
     }
 
     pub fn validate(&self) -> Result<(), String> {
@@ -756,10 +757,12 @@ impl HatRegTree {
                     let abs_err = (y - y_pred).abs();
                     if abs_err.is_finite() {
                         let lf = &mut self.leaves[li];
-                        let old_err = lf.err_stats.mean;
-                        let changed = lf.drift_detector.update(abs_err);
+                        // The direction of a change: ADWIN's estimate before
+                        // the row against the newer part's mean the cut kept.
+                        let old_err = lf.drift_detector.estimation();
+                        let (changed, new_err) = lf.drift_detector.update_estimated(abs_err);
                         lf.err_stats.update(abs_err, 1.0);
-                        if changed && lf.err_stats.mean < old_err {
+                        if changed && new_err < old_err {
                             lf.err_stats = TargetVar::default();
                         }
                     }
@@ -828,10 +831,15 @@ impl HatRegTree {
                 if let Some(y_pred) = pred_opt {
                     let abs_err = (y - y_pred).abs();
                     if abs_err.is_finite() {
-                        let old_err = self.branches[bi].err_stats.mean;
-                        error_change = self.branches[bi].drift_detector.update(abs_err);
+                        // The direction of a change: ADWIN's estimate before
+                        // the row against the newer part's mean the cut kept
+                        // (river, MOA).
+                        let old_err = self.branches[bi].drift_detector.estimation();
+                        let new_err;
+                        (error_change, new_err) =
+                            self.branches[bi].drift_detector.update_estimated(abs_err);
                         self.branches[bi].err_stats.update(abs_err, 1.0);
-                        if error_change && self.branches[bi].err_stats.mean < old_err {
+                        if error_change && new_err < old_err {
                             self.branches[bi].err_stats = TargetVar::default();
                             error_change = false;
                         }
@@ -999,6 +1007,7 @@ impl HatRegTree {
                         || !b.threshold.is_finite()
                         || b.depth as usize != depth
                         || !b.drift_detector.sound()
+                        || !b.drift_detector.fits(&cfg.adwin_cfg())
                         || !b.err_stats.is_valid()
                     {
                         return false;
@@ -1029,6 +1038,7 @@ impl HatRegTree {
                 || !(lf.last_split_attempt.is_finite() && lf.last_split_attempt >= 0.0)
                 || (lf.active && lf.capped)
                 || !lf.drift_detector.sound()
+                || !lf.drift_detector.fits(&cfg.adwin_cfg())
                 || !lf.err_stats.is_valid()
             {
                 return false;
@@ -1151,12 +1161,43 @@ impl HatRegressor {
         HAT_REG_HEADER_BYTES.saturating_add(trees_b)
     }
 
-    pub fn set_state_cap(&mut self, cap: Option<u64>) {
+    /// Set the per-group packed state cap, giving up what the state can
+    /// (observers, splitters, rules, subtrees) to hold it.
+    ///
+    /// # Errors
+    ///
+    /// A cap below what the state's structure needs ([`Self::min_cap_now`]):
+    /// the state and its cap are left as they were.
+    pub fn set_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
+        let mut next = self.clone();
+        if next.apply_state_cap(cap).is_ok() && next.sound() {
+            *self = next;
+            Ok(())
+        } else {
+            Err(crate::cap_shrink::cap_refusal(
+                "hat_regressor",
+                cap.unwrap_or(crate::clock_span::DEFAULT_STATE_BYTES),
+                self.min_cap_now(),
+            ))
+        }
+    }
+
+    /// The smallest cap [`Self::set_state_cap`] takes now: what the state's
+    /// structure needs once it has given up every part it can.
+    pub fn min_cap_now(&self) -> u64 {
+        crate::cap_shrink::least_cap(self.reserved_bytes(), |c| {
+            let mut next = self.clone();
+            next.apply_state_cap(Some(c)).is_ok() && next.sound()
+        })
+    }
+
+    fn apply_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
         self.cfg.max_state_bytes = cap;
         let budget = self.cfg.per_target_budget();
         for t in &mut self.trees {
             t.enforce_cap(&self.cfg, budget);
         }
+        Ok(())
     }
 
     pub fn sound(&self) -> bool {
@@ -1385,5 +1426,119 @@ mod tests {
         let bad = restored.step(&[INPUT_BOUND * 2.0, 0.0, 0.0], &[Some(1.0)], 1.0, 1.0);
         assert!(bad.pred[0].is_nan());
         assert_eq!(restored, before);
+    }
+    /// A one-split step whose noise rises from sd 0.1 to sd 0.3 at row
+    /// 3,000: the root branch's absolute error rises threefold, a moderate
+    /// rise ADWIN finds. The direction of the change is ADWIN's estimate
+    /// before the row against the newer part's mean after the cut, as river
+    /// and MOA read it; a running mean read one row later says "fell"
+    /// whenever that row's error was below the mean, and no alternate is
+    /// grown.
+    #[test]
+    fn moderate_error_rise_spawns_an_alternate_at_the_branch() {
+        let mut missed = Vec::new();
+        for seed in 0..20u64 {
+            let mut m = HatRegressor::new(HatRegressorCfg {
+                n_features: 2,
+                n_targets: 1,
+                grace_period: 50.0,
+                delta: 0.01,
+                leaf_prediction: RegLeafPrediction::Mean,
+                seed,
+                ..Default::default()
+            })
+            .unwrap();
+            let mut s = 0x2545_f491_4f6c_dd1d_u64 ^ seed.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+            let mut next_u = || {
+                s = s
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
+                ((s >> 11) as f64 + 0.5) / ((1u64 << 53) as f64)
+            };
+            let mut spawned = false;
+            for i in 0..6000 {
+                let x = [next_u() * 2.0 - 1.0, next_u() * 2.0 - 1.0];
+                let sd = if i < 3000 { 0.1 } else { 0.3 };
+                let (u1, u2) = (next_u(), next_u());
+                let z = (-2.0 * u1.ln()).sqrt() * (std::f64::consts::TAU * u2).cos();
+                let y = if x[0] > 0.0 { 1.0 } else { -1.0 } + sd * z;
+                m.step(&x, &[Some(y)], 1.0, 1.0);
+                let t = &m.trees[0];
+                if i == 2999 {
+                    assert!(
+                        matches!(t.root, NodeRef::Branch(_)),
+                        "seed {seed}: the root has not split before the rise"
+                    );
+                    assert_eq!(m.n_live_alternate_trees(), 0, "seed {seed}");
+                }
+                if i >= 3000
+                    && let NodeRef::Branch(b) = t.root
+                    && t.branches[b as usize].alternate.is_some()
+                {
+                    spawned = true;
+                }
+            }
+            if !spawned {
+                missed.push(seed);
+            }
+        }
+        assert!(
+            missed.is_empty(),
+            "no alternate at the root after the rise for seeds {missed:?}"
+        );
+    }
+
+    /// A restored detector is held to the config's settings, not only to
+    /// its own: one whose `max_width` is past the config's holds more than
+    /// the byte count reserves for it, and one with another `delta` or range
+    /// flags at another rate. Each is sound on its own, so a load took it.
+    #[test]
+    fn a_restored_detector_with_other_settings_is_refused() {
+        let cfg = HatRegressorCfg {
+            n_features: 2,
+            grace_period: 50.0,
+            delta: 0.01,
+            leaf_prediction: RegLeafPrediction::Mean,
+            seed: 3,
+            ..Default::default()
+        };
+        let mut m = HatRegressor::new(cfg.clone()).unwrap();
+        let mut s = 0x0dd5_eed5_u64;
+        let mut next_u = || {
+            s = s
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            ((s >> 11) as f64) / ((1u64 << 53) as f64)
+        };
+        for _ in 0..800 {
+            let x = [next_u() * 2.0 - 1.0, next_u() * 2.0 - 1.0];
+            let y = if x[0] > 0.0 { 1.0 } else { -1.0 } + 0.2 * (next_u() - 0.5);
+            m.step(&x, &[Some(y)], 1.0, 1.0);
+        }
+        assert!(!m.trees[0].branches.is_empty());
+        let (d, w) = (cfg.drift_delta, cfg.adwin_max_width);
+        for (what, other) in [
+            ("max_width", hat_adwin_cfg(d, 2 * w, AdwinRange::Window)),
+            ("delta", hat_adwin_cfg(0.01, w, AdwinRange::Window)),
+            ("range", hat_adwin_cfg(d, w, AdwinRange::Fixed(1.0))),
+        ] {
+            for at_branch in [false, true] {
+                let mut bad = m.clone();
+                if at_branch {
+                    bad.trees[0].branches[0].drift_detector = Adwin::new(other);
+                } else {
+                    bad.trees[0].leaves[0].drift_detector = Adwin::new(other);
+                }
+                let bytes = rmp_serde::to_vec_named(&bad).unwrap();
+                let back = rmp_serde::from_slice::<HatRegressor>(&bytes).unwrap();
+                assert!(
+                    back.validate_restored().is_err(),
+                    "{what} (branch {at_branch}): a detector of other settings loaded"
+                );
+            }
+        }
+        let bytes = rmp_serde::to_vec_named(&m).unwrap();
+        let back = rmp_serde::from_slice::<HatRegressor>(&bytes).unwrap();
+        assert_eq!(back.validate_restored().unwrap(), m);
     }
 }

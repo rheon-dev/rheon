@@ -688,14 +688,45 @@ impl AmfClassifier {
         self.state_bytes()
     }
 
+    /// Set the per-group packed state cap, giving up what the state can
+    /// (observers, splitters, rules, subtrees) to hold it.
+    ///
+    /// # Errors
+    ///
+    /// A cap below what the state's structure needs ([`Self::min_cap_now`]):
+    /// the state and its cap are left as they were.
+    pub fn set_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
+        let mut next = self.clone();
+        if next.apply_state_cap(cap).is_ok() && next.sound() {
+            *self = next;
+            Ok(())
+        } else {
+            Err(crate::cap_shrink::cap_refusal(
+                "amf_classifier",
+                cap.unwrap_or(crate::clock_span::DEFAULT_STATE_BYTES),
+                self.min_cap_now(),
+            ))
+        }
+    }
+
+    /// The smallest cap [`Self::set_state_cap`] takes now: what the state's
+    /// structure needs once it has given up every part it can.
+    pub fn min_cap_now(&self) -> u64 {
+        crate::cap_shrink::least_cap(self.reserved_bytes(), |c| {
+            let mut next = self.clone();
+            next.apply_state_cap(Some(c)).is_ok() && next.sound()
+        })
+    }
+
     /// Update the per-group packed state cap and prune any tree exceeding the
     /// newly derived node budget.
-    pub fn set_state_cap(&mut self, cap: Option<u64>) {
+    fn apply_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
         self.cfg.max_state_bytes = cap;
         let max_nodes = self.cfg.effective_max_nodes().max(1);
         for tree in &mut self.trees {
             tree.prune_to(max_nodes, self.cfg.use_aggregation);
         }
+        Ok(())
     }
 
     /// Structural and numeric soundness check for restored states.
@@ -990,7 +1021,7 @@ mod tests {
 
         // Shrinking cap dynamically prunes trees cleanly and keeps sound().
         let tight = restored.cfg().min_state_bytes() + 4 * amf_clf_node_bytes(4, 2) * 4;
-        restored.set_state_cap(Some(tight));
+        restored.set_state_cap(Some(tight)).unwrap();
         assert!(restored.sound());
         assert!(restored.state_bytes() <= tight);
 
@@ -1042,11 +1073,21 @@ mod tests {
         let root = &m.trees[0].nodes[0];
         let left = &m.trees[0].nodes[root.left as usize];
         let right = &m.trees[0].nodes[root.right as usize];
-        let want_lwt = log_avg_exp(
-            root.log_weight,
-            left.log_weight_tree + right.log_weight_tree,
-        );
+        // The CTW recursion written out, not the module's `log_avg_exp`:
+        // ln(½e^w + ½e^(lwt_L + lwt_R)), every term of moderate size here.
+        let want_lwt = (0.5 * root.log_weight.exp()
+            + 0.5 * (left.log_weight_tree + right.log_weight_tree).exp())
+        .ln();
         assert!((root.log_weight_tree - want_lwt).abs() < 1e-14);
+        // The root's own weight at the split, from the closed form: the three
+        // prequential probabilities 3/4, 1/6 and, before row 3, (1 + ½)/(3 +
+        // 1) = 3/8 (Mourtada et al. Eq. 5).
+        let want_root = (0.75f64 * (1.0 / 6.0) * 0.375).ln();
+        assert!(
+            (root.log_weight - want_root).abs() < 1e-14,
+            "{}",
+            root.log_weight
+        );
 
         // Verify top-down prediction equals exact closed-form 2-pruning mixture:
         // (0.5 * exp(w_root) * p_root + 0.5 * exp(lwt_L + lwt_R) * p_leaf) / exp(lwt_root).

@@ -178,12 +178,17 @@ impl HatClassifierCfg {
     }
 
     #[inline]
-    fn new_adwin(&self) -> Adwin {
-        Adwin::new(hat_adwin_cfg(
+    fn adwin_cfg(&self) -> crate::drift::AdwinCfg {
+        hat_adwin_cfg(
             self.drift_delta,
             self.adwin_max_width,
             AdwinRange::Fixed(1.0),
-        ))
+        )
+    }
+
+    #[inline]
+    fn new_adwin(&self) -> Adwin {
+        Adwin::new(self.adwin_cfg())
     }
 
     pub fn validate(&self) -> Result<(), String> {
@@ -562,15 +567,47 @@ impl HatClassifier {
         .saturating_add(active.saturating_mul(obs_b))
     }
 
-    pub fn set_state_cap(&mut self, cap: Option<u64>) {
+    /// Set the per-group packed state cap, giving up what the state can
+    /// (observers, splitters, rules, subtrees) to hold it.
+    ///
+    /// # Errors
+    ///
+    /// A cap below what the state's structure needs ([`Self::min_cap_now`]):
+    /// the state and its cap are left as they were.
+    pub fn set_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
+        let mut next = self.clone();
+        if next.apply_state_cap(cap).is_ok() && next.sound() {
+            *self = next;
+            Ok(())
+        } else {
+            Err(crate::cap_shrink::cap_refusal(
+                "hat_classifier",
+                cap.unwrap_or(crate::clock_span::DEFAULT_STATE_BYTES),
+                self.min_cap_now(),
+            ))
+        }
+    }
+
+    /// The smallest cap [`Self::set_state_cap`] takes now: what the state's
+    /// structure needs once it has given up every part it can.
+    pub fn min_cap_now(&self) -> u64 {
+        crate::cap_shrink::least_cap(self.reserved_bytes(), |c| {
+            let mut next = self.clone();
+            next.apply_state_cap(Some(c)).is_ok() && next.sound()
+        })
+    }
+
+    fn apply_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
         self.cfg.max_state_bytes = cap;
         self.enforce_cap();
+        Ok(())
     }
 
     pub fn sound(&self) -> bool {
         if self.cfg.validate().is_err() {
             return false;
         }
+        let adwin_cfg = self.cfg.adwin_cfg();
         if !(self.w_sum.is_finite()
             && self.w_sum >= 0.0
             && self.labeled_weight.is_finite()
@@ -606,6 +643,7 @@ impl HatClassifier {
                         || !b.threshold.is_finite()
                         || b.depth as usize != depth
                         || !b.drift_detector.sound()
+                        || !b.drift_detector.fits(&adwin_cfg)
                         || !(b.err_sum.is_finite()
                             && b.err_sum >= 0.0
                             && b.err_sum <= b.err_n as f64)
@@ -642,6 +680,7 @@ impl HatClassifier {
                 || !(lf.nb_correct.is_finite() && lf.nb_correct >= 0.0)
                 || (lf.active && lf.capped)
                 || !lf.drift_detector.sound()
+                || !lf.drift_detector.fits(&adwin_cfg)
                 || !(lf.err_sum.is_finite() && lf.err_sum >= 0.0 && lf.err_sum <= lf.err_n as f64)
             {
                 return false;
@@ -1269,11 +1308,13 @@ impl HatClassifier {
                 if pred_cls.is_some() {
                     let detec_in = if pred_cls == Some(c) { 0.0 } else { 1.0 };
                     let lf = &mut self.leaves[li];
-                    let old_err = lf.err_mean();
-                    let changed = lf.drift_detector.update(detec_in);
+                    // The direction of a change: ADWIN's estimate before the
+                    // row against the newer part's mean the cut kept.
+                    let old_err = lf.drift_detector.estimation();
+                    let (changed, new_err) = lf.drift_detector.update_estimated(detec_in);
                     lf.err_n += 1;
                     lf.err_sum += detec_in;
-                    if changed && lf.err_mean() < old_err {
+                    if changed && new_err < old_err {
                         lf.reset_error();
                     }
                 }
@@ -1347,13 +1388,16 @@ impl HatClassifier {
                 let pred_cls = self.leaf_proba_into(&self.leaves[main_li], x, &mut probs);
                 let detec_in = if pred_cls == Some(c) { 0.0 } else { 1.0 };
 
-                let old_err = self.branches[bi].err_mean();
-                let mut error_change = self.branches[bi].drift_detector.update(detec_in);
+                // The direction of a change: ADWIN's estimate before the row
+                // against the newer part's mean the cut kept (river, MOA).
+                let old_err = self.branches[bi].drift_detector.estimation();
+                let (mut error_change, new_err) =
+                    self.branches[bi].drift_detector.update_estimated(detec_in);
                 self.branches[bi].err_n += 1;
                 self.branches[bi].err_sum += detec_in;
 
                 // Error decreased: reset tracker and skip spawning an alternate.
-                if error_change && self.branches[bi].err_mean() < old_err {
+                if error_change && new_err < old_err {
                     self.branches[bi].reset_error();
                     error_change = false;
                 }
@@ -1630,5 +1674,204 @@ mod tests {
         let r = restored.step(&[INPUT_BOUND * 2.0, 0.0, 0.0, 0.0], &[Some(1.0)], 1.0, 1.0);
         assert!(r.pred.iter().all(|v| v.is_nan()));
         assert_eq!(restored, before);
+    }
+    /// A one-split concept whose label noise rises from 10% to 30% at row
+    /// 3,000: the root branch's error rises from about 0.1 to 0.3, a
+    /// moderate rise ADWIN finds. The direction of the change is ADWIN's
+    /// estimate before the row against the newer part's mean after the cut,
+    /// as river and MOA read it; a running mean read one row later says
+    /// "fell" whenever that row was predicted right, about 70% of the time,
+    /// and no alternate is grown.
+    #[test]
+    fn moderate_error_rise_spawns_an_alternate_at_the_branch() {
+        let mut missed = Vec::new();
+        for seed in 0..20u64 {
+            let mut m = HatClassifier::new(HatClassifierCfg {
+                n_features: 2,
+                n_classes: 2,
+                grace_period: 50.0,
+                delta: 0.01,
+                seed,
+                ..Default::default()
+            })
+            .unwrap();
+            let mut s = 0x2545_f491_4f6c_dd1d_u64 ^ seed.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+            let mut next_u = || {
+                s = s
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
+                ((s >> 11) as f64) / ((1u64 << 53) as f64)
+            };
+            let mut spawned = false;
+            for i in 0..6000 {
+                let x = [next_u() * 2.0 - 1.0, next_u() * 2.0 - 1.0];
+                let noise = if i < 3000 { 0.1 } else { 0.3 };
+                let y = (x[0] > 0.0) ^ (next_u() < noise);
+                m.step(&x, &[Some(f64::from(u8::from(y)))], 1.0, 1.0);
+                if i == 2999 {
+                    assert!(
+                        matches!(m.root, NodeRef::Branch(_)),
+                        "seed {seed}: the root has not split before the rise"
+                    );
+                    assert_eq!(m.n_live_alternate_trees(), 0, "seed {seed}");
+                }
+                if i >= 3000
+                    && let NodeRef::Branch(b) = m.root
+                    && m.branches[b as usize].alternate.is_some()
+                {
+                    spawned = true;
+                }
+            }
+            if !spawned {
+                missed.push(seed);
+            }
+        }
+        assert!(
+            missed.is_empty(),
+            "no alternate at the root after the rise for seeds {missed:?}"
+        );
+    }
+
+    /// A restored detector is held to the config's settings, not only to
+    /// its own: one whose `max_width` is past the config's holds more than
+    /// the byte count reserves for it, and one with another `delta` or range
+    /// flags at another rate. Each is sound on its own, so a load took it.
+    #[test]
+    fn a_restored_detector_with_other_settings_is_refused() {
+        let cfg = HatClassifierCfg {
+            n_features: 2,
+            grace_period: 50.0,
+            delta: 0.01,
+            seed: 3,
+            ..Default::default()
+        };
+        let mut m = HatClassifier::new(cfg.clone()).unwrap();
+        let mut s = 0x0dd5_eed5_u64;
+        let mut next_u = || {
+            s = s
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            ((s >> 11) as f64) / ((1u64 << 53) as f64)
+        };
+        for _ in 0..800 {
+            let x = [next_u() * 2.0 - 1.0, next_u() * 2.0 - 1.0];
+            let y = (x[0] > 0.0) ^ (next_u() < 0.1);
+            m.step(&x, &[Some(f64::from(u8::from(y)))], 1.0, 1.0);
+        }
+        assert!(!m.branches.is_empty());
+        let (d, w) = (cfg.drift_delta, cfg.adwin_max_width);
+        for (what, other) in [
+            ("max_width", hat_adwin_cfg(d, 2 * w, AdwinRange::Fixed(1.0))),
+            ("delta", hat_adwin_cfg(0.01, w, AdwinRange::Fixed(1.0))),
+            ("range", hat_adwin_cfg(d, w, AdwinRange::Window)),
+        ] {
+            for at_branch in [false, true] {
+                let mut bad = m.clone();
+                if at_branch {
+                    bad.branches[0].drift_detector = Adwin::new(other);
+                } else {
+                    bad.leaves[0].drift_detector = Adwin::new(other);
+                }
+                let bytes = rmp_serde::to_vec_named(&bad).unwrap();
+                let back = rmp_serde::from_slice::<HatClassifier>(&bytes).unwrap();
+                assert!(
+                    back.validate_restored().is_err(),
+                    "{what} (branch {at_branch}): a detector of other settings loaded"
+                );
+            }
+        }
+        let bytes = rmp_serde::to_vec_named(&m).unwrap();
+        let back = rmp_serde::from_slice::<HatClassifier>(&bytes).unwrap();
+        assert_eq!(back.validate_restored().unwrap(), m);
+    }
+
+    /// While an alternate subtree grows beside a branch, the branch it hangs
+    /// on keeps its own test: a split inside the alternate attaches to the
+    /// alternate, and the main branch's feature, threshold and children are
+    /// the ones it had (river overwrote the main branch on the alternate
+    /// leaf's first split). Checked on every row an alternate lives, until a
+    /// swap or prune compacts the tree, and the alternate must have split.
+    #[test]
+    fn an_alternate_that_splits_leaves_its_main_branch_intact() {
+        let mut m = HatClassifier::new(HatClassifierCfg {
+            n_features: 3,
+            n_classes: 2,
+            grace_period: 30.0,
+            delta: 0.01,
+            drift_window_threshold: 400,
+            drift_delta: 0.02,
+            seed: 19,
+            ..Default::default()
+        })
+        .unwrap();
+        let mut s = 0x9001_u64;
+        let mut next_u = || {
+            s = s
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            ((s >> 11) as f64) / ((1u64 << 53) as f64)
+        };
+        // Per branch with a live alternate: its test and its children when
+        // the alternate was first seen.
+        let mut held: std::collections::BTreeMap<usize, (u32, u64, NodeRef, NodeRef)> =
+            std::collections::BTreeMap::new();
+        let mut alt_splits = 0usize;
+        let mut resolved = (0u64, 0u64);
+        for i in 0..2400 {
+            let x = [
+                next_u() * 2.0 - 1.0,
+                next_u() * 2.0 - 1.0,
+                next_u() * 2.0 - 1.0,
+            ];
+            // The concept turns at row 500 (x[1] takes over from x[0]).
+            let y = if i < 500 { x[0] > 0.0 } else { x[1] > 0.0 };
+            m.step(&x, &[Some(f64::from(u8::from(y)))], 1.0, 1.0);
+            let now = (m.n_switch_alternate_trees, m.n_pruned_alternate_trees);
+            if now != resolved {
+                // A swap or prune compacts the arrays: start again.
+                held.clear();
+                resolved = now;
+            }
+            for (bi, b) in m.branches.iter().enumerate() {
+                let Some(alt) = b.alternate else {
+                    held.remove(&bi);
+                    continue;
+                };
+                if matches!(alt, NodeRef::Branch(_)) {
+                    alt_splits += 1;
+                }
+                let main = (b.feature, b.threshold.to_bits(), b.left, b.right);
+                let before = *held.entry(bi).or_insert(main);
+                // A child leaf of the main branch may split in turn (it is
+                // then a branch of the main subtree); the branch's own test
+                // never changes, and neither child is the alternate's.
+                assert_eq!(
+                    (before.0, before.1),
+                    (main.0, main.1),
+                    "row {i}: branch {bi}"
+                );
+                assert!(main.2 != alt && main.3 != alt, "row {i}: branch {bi}");
+                for (was, is) in [(before.2, main.2), (before.3, main.3)] {
+                    if was != is {
+                        let NodeRef::Leaf(l) = was else {
+                            panic!("row {i}: branch {bi}'s child {was:?} became {is:?}");
+                        };
+                        // Its own split: a branch one level down. A split of
+                        // the alternate's leaf sits at the branch's own depth.
+                        let NodeRef::Branch(nb) = is else {
+                            panic!("row {i}: branch {bi}'s leaf {l} replaced by {is:?}");
+                        };
+                        assert_eq!(
+                            m.branches[nb as usize].depth,
+                            b.depth + 1,
+                            "row {i}: branch {bi}'s leaf {l} replaced by another split"
+                        );
+                    }
+                }
+                held.insert(bi, main);
+            }
+        }
+        assert!(m.n_alternate_trees() > 0, "the turn grew no alternate");
+        assert!(alt_splits > 0, "no alternate split while it lived");
     }
 }

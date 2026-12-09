@@ -116,7 +116,9 @@ fn tier2_exact_oza_boosting_equations_and_vote_weight_floor() {
             self.member_predict_into(x, d_clock, out);
             self.steps += 1;
         }
-        fn member_set_state_cap(&mut self, _cap: Option<u64>) {}
+        fn member_set_state_cap(&mut self, _cap: Option<u64>) -> Result<(), String> {
+            Ok(())
+        }
         fn member_state_bytes(&self) -> u64 {
             16
         }
@@ -205,6 +207,236 @@ fn tier2_exact_oza_boosting_equations_and_vote_weight_floor() {
     }
     assert_eq!(bad.member_vote_weight(0), 0.0);
     assert_eq!(bad.member_vote_weight(1), 0.0);
+}
+
+/// A three-class learner whose state is its weighted class counts on each
+/// side of `x[0] = 0`: additive, so a step at weight `k·w` is `k` steps at
+/// `w`, and the mirror below can keep its own copy.
+#[derive(Debug, Clone, PartialEq)]
+struct SideCounts {
+    counts: [[f64; 3]; 2],
+}
+
+impl SideCounts {
+    fn class(&self, x: &[f64]) -> usize {
+        let c = &self.counts[usize::from(x[0] > 0.0)];
+        let mut best = 0;
+        for j in 1..3 {
+            if c[j] > c[best] {
+                best = j;
+            }
+        }
+        best
+    }
+}
+
+impl EnsembleMember for SideCounts {
+    fn member_n_features(&self) -> usize {
+        1
+    }
+    fn member_n_targets(&self) -> usize {
+        1
+    }
+    fn member_n_outputs(&self) -> usize {
+        4
+    }
+    fn member_predict_into(&self, x: &[f64], _d_clock: f64, out: &mut Step) {
+        let c = &self.counts[usize::from(x[0] > 0.0)];
+        let tot = c[0] + c[1] + c[2] + 3.0;
+        out.pred.clear();
+        out.pred.push(self.class(x) as f64);
+        out.pred.extend(c.iter().map(|v| (v + 1.0) / tot));
+        out.n_eff = tot - 3.0;
+    }
+    fn member_step_into(
+        &mut self,
+        x: &[f64],
+        y: &[Option<f64>],
+        d_clock: f64,
+        weight: f64,
+        out: &mut Step,
+    ) {
+        self.member_predict_into(x, d_clock, out);
+        if let Some(Some(c)) = y.first() {
+            self.counts[usize::from(x[0] > 0.0)][*c as usize] += weight;
+        }
+    }
+    fn member_set_state_cap(&mut self, _cap: Option<u64>) -> Result<(), String> {
+        Ok(())
+    }
+    fn member_state_bytes(&self) -> u64 {
+        48
+    }
+}
+
+/// Every boosting variant against a mirror written from the papers: three
+/// classes, weights from 0.5 to 2, a concept that turns at row 600, and the
+/// draws read from the same Philox lane (`LANE_ENSEMBLE_DRAW`, row counter
+/// `n`, as a caller can). Each row the mirror runs Oza's rate recursion
+/// (Oza 2005, Alg. 2: after the member learns the row `k ~ Poisson(λ)` times,
+/// `λ ← λ·(λc + λw)/(2λc)` if it is right, else `/(2λw)`, with `λc`, `λw` its
+/// weighted right and wrong totals), BOLE's order (Barros et al. 2016:
+/// members sorted by accuracy; a right answer passes `λ` to the strongest
+/// left, a wrong one to the weakest), and ADWIN boosting's replacement (the
+/// member whose detector's estimate is highest when a detector flags a
+/// rise, lowest index on a tie). The members, the right and wrong totals,
+/// the vote weights (`ln((1−ε)/ε) + ln(C−1)`) and the member replaced must
+/// agree with the model's at every row.
+#[test]
+fn tier2_boosting_matches_a_mirror_multiclass_weighted_with_replacement_and_bole_order() {
+    use rheon_core::{Adwin, AdwinCfg, AdwinRange, DrawStream, LANE_ENSEMBLE_DRAW};
+    for method in [
+        BoostingMethod::Oza,
+        BoostingMethod::Adwin,
+        BoostingMethod::Bole,
+    ] {
+        let nm = 5;
+        let cfg = OnlineBoostingClassifierCfg {
+            n_classes: 3,
+            n_models: nm,
+            method,
+            drift_delta: Some(0.05),
+            seed: 21,
+            group_id: 3,
+            slot_id: 9,
+            ..Default::default()
+        };
+        let template = SideCounts {
+            counts: [[0.0; 3]; 2],
+        };
+        let mut m = OnlineBoostingClassifier::new(cfg.clone(), template.clone()).unwrap();
+        let mut mem: Vec<SideCounts> = vec![template.clone(); nm];
+        let mut cw = vec![0.0f64; nm];
+        let mut ww = vec![0.0f64; nm];
+        let mut order: Vec<usize> = (0..nm).collect();
+        let uses_adwin = cfg.uses_adwin();
+        let mut det: Vec<Adwin> = (0..nm)
+            .map(|_| {
+                Adwin::new(AdwinCfg {
+                    delta: 0.05,
+                    clock: 32,
+                    max_buckets: cfg.adwin_max_buckets,
+                    min_window_length: 5,
+                    grace_period: 10,
+                    max_width: cfg.adwin_max_width,
+                    restart: false,
+                    range: AdwinRange::Fixed(1.0),
+                })
+            })
+            .collect();
+        let stream = DrawStream::new(cfg.seed, cfg.group_id, cfg.slot_id);
+        let mut rng = SplitMix64::new(0xB0_05_7E);
+        let mut replaced = 0u64;
+        for n in 0..1200u64 {
+            let x = [rng.next_u01() * 2.0 - 1.0];
+            let side = usize::from(x[0] > 0.0);
+            // Class by side, 15% noise; the sides swap classes at row 600.
+            let mut y = if (n < 600) == (side == 1) { 2 } else { 0 };
+            if rng.next_u01() < 0.15 {
+                y = 1;
+            }
+            let w = 0.5 + 1.5 * rng.next_u01();
+            let oos: Vec<usize> = mem.iter().map(|c| c.class(&x)).collect();
+            m.step(&x, &[Some(y as f64)], 1.0, w);
+
+            // ADWIN on each member's out-of-sample 0/1 error, before learning.
+            let mut change = false;
+            if uses_adwin {
+                for j in 0..nm {
+                    let prev = det[j].estimation();
+                    if det[j].update(f64::from(u8::from(oos[j] != y))) && det[j].estimation() > prev
+                    {
+                        change = true;
+                    }
+                }
+            }
+            if method == BoostingMethod::Bole {
+                let rate = |j: usize| {
+                    let t = cw[j] + ww[j];
+                    if t > 0.0 { cw[j] / t } else { 0.0 }
+                };
+                // Stable, descending by accuracy.
+                let mut sorted = order.clone();
+                sorted.sort_by(|&a, &b| rate(b).total_cmp(&rate(a)));
+                order = sorted;
+            }
+            let mut reader = stream.reader(LANE_ENSEMBLE_DRAW, n, 0);
+            let (mut lam, mut right_last) = (1.0f64, false);
+            let (mut hi, mut lo) = (0usize, nm - 1);
+            for step in 0..nm {
+                let j = match method {
+                    BoostingMethod::Bole if step > 0 && right_last => {
+                        let j = order[hi];
+                        hi += 1;
+                        j
+                    }
+                    BoostingMethod::Bole => {
+                        let j = order[lo];
+                        lo = lo.saturating_sub(1);
+                        j
+                    }
+                    _ => step,
+                };
+                let k = reader.next_poisson(lam.clamp(1e-9, 10_000.0));
+                if k > 0 {
+                    mem[j].counts[side][y] += w * k as f64;
+                }
+                let right = mem[j].class(&x) == y;
+                if right {
+                    cw[j] += lam * w;
+                    lam *= (cw[j] + ww[j]) / (2.0 * cw[j]);
+                } else {
+                    ww[j] += lam * w;
+                    lam *= (cw[j] + ww[j]) / (2.0 * ww[j]);
+                }
+                lam = lam.clamp(1e-9, 10_000.0);
+                right_last = right;
+            }
+            if change {
+                let mut worst = 0;
+                for j in 1..nm {
+                    if det[j].estimation() > det[worst].estimation() {
+                        worst = j;
+                    }
+                }
+                mem[worst] = template.clone();
+                det[worst].reset();
+                cw[worst] = 0.0;
+                ww[worst] = 0.0;
+                replaced += 1;
+            }
+            assert_eq!(m.members(), &mem[..], "{method:?} row {n}: members");
+            assert_eq!(
+                m.correct_weights(),
+                &cw[..],
+                "{method:?} row {n}: right totals"
+            );
+            assert_eq!(
+                m.wrong_weights(),
+                &ww[..],
+                "{method:?} row {n}: wrong totals"
+            );
+            for j in 0..nm {
+                let t = cw[j] + ww[j];
+                let eps = if t > 0.0 { ww[j] / t } else { 1.0 };
+                let want = if eps >= 0.5 {
+                    0.0
+                } else {
+                    let e = eps.max(1e-12);
+                    (((1.0 - e) / e).ln() + 2f64.ln()).max(0.0)
+                };
+                assert!(
+                    (m.member_vote_weight(j) - want).abs() < 1e-12,
+                    "{method:?} row {n}: member {j} vote {} vs {want}",
+                    m.member_vote_weight(j)
+                );
+            }
+        }
+        assert_eq!(m.n_drifts_detected(), replaced, "{method:?}");
+        if method == BoostingMethod::Adwin {
+            assert!(replaced > 0, "the turn at row 600 replaced no member");
+        }
+    }
 }
 
 #[test]
@@ -953,7 +1185,7 @@ fn tier1_seed_group_slot_independence_multi_learner_wrapping_and_caps() {
         let y = usize::from(x[0] * x[1] > 0.0);
         shrinkable.step(&x, &[Some(y as f64)], 1.0, 1.0);
     }
-    shrinkable.set_state_cap(Some(16 * 1024));
+    shrinkable.set_state_cap(Some(16 * 1024)).unwrap();
     assert!(shrinkable.reserved_bytes() <= 16 * 1024);
     assert!(shrinkable.sound());
 }
