@@ -898,6 +898,7 @@ fn glm_gamma_golden() {
         max_step: f64::INFINITY,
         max_state_bytes: None,
         adaptive_refit: false,
+        standardize: None,
     })
     .unwrap();
     let mut got = probe(&mut m, &gamma_rows(), &[0], &[200, 400, 499]);

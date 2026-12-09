@@ -559,6 +559,7 @@ fn glm_golden() {
         max_step: f64::INFINITY,
         max_state_bytes: None,
         adaptive_refit: false,
+        standardize: None,
     })
     .unwrap();
     check("glm", &glm_signature(&mut m), GOLDEN_GLM);
@@ -586,6 +587,7 @@ fn glm_cap_golden() {
         max_step: 0.5,
         max_state_bytes: None,
         adaptive_refit: false,
+        standardize: None,
     })
     .unwrap();
     glm_signature(&mut m);
@@ -611,6 +613,7 @@ fn glm_adaptive_golden() {
         max_step: f64::INFINITY,
         max_state_bytes: None,
         adaptive_refit: true,
+        standardize: None,
     })
     .unwrap();
     check("glm_adaptive", &glm_signature(&mut m), GOLDEN_GLM_ADAPTIVE);

@@ -27,6 +27,7 @@ def glm(
     refit_span: float | Duration | None = None,
     max_step: float | None = None,
     refit_budget: float | None = None,
+    standardize: bool | None = True,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
     """A generalized linear model, fitted one row at a time by reweighted least squares.
@@ -80,17 +81,17 @@ def glm(
         Refused for another family.
     ``ridge``
         ``R``, the penalty ``Σ R s_i β_i²/2`` on the slopes beside the sum of
-        the rows' half deviances, ``s_i`` each feature's weighted mean
-        square over the rows that carry the target, decayed as
-        ``weight_sum`` is, each target its own: above 0. So ``R``
-        is ``R`` pseudo-rows of each feature's own size, and the fit of
-        ``x`` and of ``1000 * x`` predict the same. Default 1: one
+        the rows' half deviances, ``s_i`` each feature's weighted spread
+        about its mean over the rows that carry the target (``standardize``
+        says which measure), decayed as ``weight_sum`` is, each target its
+        own: above 0. So ``R`` is ``R`` pseudo-rows of each feature's own
+        size, and the fit of ``x``, of ``1000 * x`` and of ``x + 10_000``
+        predict the same. Default 1: one
         pseudo-row, beside a few hundred rows a small share of a standard
         error; it keeps every solve defined before the coefficients are
         determined. The intercept is not penalized, as in glum and
         scikit-learn: a penalty on it pulls a rare event's rate toward 1/2.
-        A feature's mean square counts its level as well as its spread, so
-        center a feature far from 0 against its spread. Under the inverse
+        Under the inverse
         and power links the penalty is
         not free of the target's units: ``β`` is on the scale of ``1/μ`` (or
         ``μ^(1 - p)``), so a target in units a hundredth as large has
@@ -99,6 +100,29 @@ def glm(
         3,000 rows of a Gamma, 0.06 standard errors from the unpenalized
         fit with ``η`` near 0.5, 1.1 near 5 and 36 near 50. Scale such a
         target so that ``η`` is of order 1, or lower ``ridge``.
+    ``standardize``
+        What each slope's penalty is measured in, as :func:`ewridge`'s
+        ``standardize``: ``True`` (the default) the feature's weighted
+        spread about its mean (its mean square without an intercept), so
+        neither a feature's scale nor its level moves the fit; ``False``
+        the raw units, ``R`` on every slope, scikit-learn's and
+        statsmodels' penalty, which a feature's scale moves. ``None`` is
+        this model's first release's penalty, kept so a fit made then
+        goes on the same: each feature's mean square about 0, free of its
+        scale but not of its level (a feature at ``10_000 ± 1`` is held
+        ``10⁸`` times too hard, so centre such a feature); a spec written
+        as a dict, JSON or TOML without the key, and a bank saved by that
+        release, have this form. A feature constant over the rows so far
+        has no spread, and its slope takes the unit penalty ``R``, as in
+        raw units, until it varies. Under ``True`` the refit's batch fit of
+        ``x`` and of ``x + c`` agreed to 5e-14 of a coefficient at shifts up
+        to ``10⁴`` spreads (Poisson, 400 rows). The one pass after it moved
+        a coefficient by up to 3e-5 of itself at shifts of 100 to ``10⁴``
+        spreads over 3,000 rows, a few thousandths of its standard error:
+        each row re-solves the fit at the penalty its features moved, and
+        that re-solve holds the intercept toward where it stands, which a
+        shift moves. Under ``False`` the penalty does not move, and the one
+        pass agreed to 4e-8 at ``10⁴`` spreads.
     ``refit_rows``
         The learned rows (each of positive weight, with its target in the
         family's range) after which each target's first rows are fitted to
@@ -506,4 +530,8 @@ def glm(
     # Written only when given, as the Rust spec leaves them out when absent.
     if refit_span is not None:
         model["refit_span"] = refit_span
+    # `None`, the first release's penalty, is the key left out, as a spec
+    # written then has it.
+    if standardize is not None:
+        model["standardize"] = standardize
     return _common(name, model, targets=targets, features=features, **common)

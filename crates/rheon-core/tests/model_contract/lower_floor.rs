@@ -598,6 +598,7 @@ fn glm_cfg() -> GlmCfg {
         max_step: f64::INFINITY,
         max_state_bytes: None,
         adaptive_refit: false,
+        standardize: None,
     }
 }
 

@@ -496,6 +496,8 @@ mod review_tests;
 #[cfg(test)]
 mod second_order_tests;
 #[cfg(test)]
+mod standardize_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_584;
@@ -698,9 +700,25 @@ pub struct GlmCfg {
     /// by `max_state_bytes` (the module docs).
     #[serde(default, skip_serializing_if = "is_false")]
     pub adaptive_refit: bool,
+    /// What each slope's penalty is measured in (docs/PLAN.md task 607):
+    /// `None`, the form of every state written before the setting, the
+    /// feature's mean square about 0, `R s_i` (free of the feature's scale,
+    /// not of its level); `Some(true)` its spread about its mean beside an
+    /// intercept (its mean square without one), `ewridge`'s
+    /// `standardize=True`, free of both; `Some(false)` the raw units, `R` on
+    /// every slope, `ewridge`'s `standardize=False`. Absent when `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub standardize: Option<bool>,
 }
 
 impl GlmCfg {
+    /// Whether each target keeps its features' means: the spread about
+    /// them is the penalty's scale ([`Self::standardize`] true, beside an
+    /// intercept).
+    pub fn keeps_means(&self) -> bool {
+        self.standardize == Some(true) && self.fit_intercept
+    }
+
     pub fn k_total(&self) -> usize {
         self.n_features + usize::from(self.fit_intercept)
     }
@@ -975,6 +993,12 @@ pub struct Glm {
     /// target, as before there was one a target.
     #[serde(with = "per_target_weight")]
     x_weight: Vec<f64>,
+    /// Per target, per feature, laid out as [`Self::x_square`]: the
+    /// feature's weighted mean over the same rows, under `standardize`
+    /// beside an intercept ([`GlmCfg::keeps_means`]), where `x_square` holds
+    /// the spread about it. Empty otherwise, so such a state writes none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    x_mean: Vec<f64>,
     /// Under a refit over a span of the clock: the clock summed from the
     /// rows' steps, a row's place where no stamp is handed.
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -1248,7 +1272,12 @@ fn penalties_into(cfg: &GlmCfg, mean_square: &[f64], pen: &mut Vec<f64>) {
     if cfg.fit_intercept {
         pen.push(0.0);
     }
-    pen.extend(mean_square.iter().map(|&v| penalty_of(cfg.ridge, v)));
+    // In raw units every slope takes `R` alone (`standardize = false`).
+    if cfg.standardize == Some(false) {
+        pen.extend(mean_square.iter().map(|_| cfg.ridge));
+    } else {
+        pen.extend(mean_square.iter().map(|&v| penalty_of(cfg.ridge, v)));
+    }
 }
 
 /// [`penalties_into`] with the mean squares of a refit buffer's own rows at
@@ -1257,10 +1286,34 @@ fn buffer_penalties(cfg: &GlmCfg, rows: &[f64], nf: usize) -> Vec<f64> {
     let mut msq = vec![0.0; nf];
     let sv: f64 = rows.chunks_exact(nf + 2).map(|r| r[nf + 1]).sum();
     if sv > 0.0 && sv.is_finite() {
+        // Under `standardize` beside an intercept, the spread about the
+        // rows' weighted mean: two passes, the mean first.
+        let mut mean = vec![0.0; nf];
+        if cfg.keeps_means() {
+            for row in rows.chunks_exact(nf + 2) {
+                let v = row[nf + 1] / sv;
+                for (m, x) in mean.iter_mut().zip(&row[..nf]) {
+                    *m += v * x;
+                }
+            }
+        }
         for row in rows.chunks_exact(nf + 2) {
             let v = row[nf + 1] / sv;
-            for (s, x) in msq.iter_mut().zip(&row[..nf]) {
-                *s += v * x * x;
+            for ((s, x), m) in msq.iter_mut().zip(&row[..nf]).zip(&mean) {
+                let d = x - m;
+                *s += v * d * d;
+            }
+        }
+        // A feature constant over the rows has no spread, whatever the
+        // rounding of its weighted mean leaves (`1e-32` at a level of 3,
+        // which would all but unpenalize a slope the rows cannot tell from
+        // the intercept): 0, as the running recursion gives it exactly.
+        if cfg.keeps_means() {
+            for (i, s) in msq.iter_mut().enumerate() {
+                let first = rows[i];
+                if rows.chunks_exact(nf + 2).all(|r| r[i] == first) {
+                    *s = 0.0;
+                }
             }
         }
     }
@@ -1315,6 +1368,11 @@ impl Glm {
             solve_failures: 0,
             x_square: vec![0.0; m * cfg.n_features],
             x_weight: vec![0.0; m],
+            x_mean: if cfg.keeps_means() {
+                vec![0.0; m * cfg.n_features]
+            } else {
+                Vec::new()
+            },
             own: 0.0,
             over: None,
             warned: false,
@@ -1886,8 +1944,21 @@ impl Glm {
         let total = lam * *w + weight;
         if weight > 0.0 && total > 0.0 && x.iter().all(|v| v.is_finite()) {
             let f = weight / total;
-            for (v, &xi) in square.iter_mut().zip(x) {
-                *v += f * (xi * xi - *v);
+            match self.x_mean.get_mut(j * nf..(j + 1) * nf) {
+                // The spread about the mean, by Welford's recursion at `f`:
+                // `d = x − m`, `s' = (1 − f)(s + f d²)`, `m' = m + f d`.
+                Some(mean) => {
+                    for ((v, m), &xi) in square.iter_mut().zip(mean.iter_mut()).zip(x) {
+                        let d = xi - *m;
+                        *v = (1.0 - f) * (*v + f * d * d);
+                        *m += f * d;
+                    }
+                }
+                None => {
+                    for (v, &xi) in square.iter_mut().zip(x) {
+                        *v += f * (xi * xi - *v);
+                    }
+                }
             }
             *w = total;
         } else {
@@ -3114,6 +3185,12 @@ impl OnlineModel for Glm {
                     && m.beta.iter().all(|b| b.len() == k)
                     && m.x_square.len() == n * m.cfg.n_features
                     && m.x_weight.len() == n
+                    && m.x_mean.len()
+                        == if m.cfg.keeps_means() {
+                            n * m.cfg.n_features
+                        } else {
+                            0
+                        }
                     && m.refit.len() == if m.cfg.refits() { n } else { 0 }
                     && m.refit.iter().all(|r| r.fits(width, &m.cfg))
                     // Only a span's buffers can be stopped at the cap.
@@ -3143,6 +3220,7 @@ impl OnlineModel for Glm {
                     && m.w_target_d2.iter().copied().all(non_neg)
                     && m.x_square.iter().copied().all(non_neg)
                     && m.x_weight.iter().copied().all(non_neg)
+                    && m.x_mean.iter().all(|v| v.is_finite())
                     && m.refit.iter().all(|r| {
                         r.rows
                             .chunks_exact(width)

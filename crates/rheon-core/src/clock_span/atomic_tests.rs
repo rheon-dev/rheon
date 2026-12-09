@@ -216,6 +216,7 @@ fn glm_refit_span_is_atomic() {
         max_step: f64::INFINITY,
         max_state_bytes: Some(cap),
         adaptive_refit: false,
+        standardize: None,
     };
     let mut m = Glm::new(cfg).unwrap();
     for i in 0..2 {

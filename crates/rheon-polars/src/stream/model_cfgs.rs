@@ -2210,6 +2210,7 @@ pub fn glm_cfg(spec: &Spec) -> Result<rheon_core::GlmCfg, String> {
         max_state_bytes: _,
         max_step,
         refit_budget,
+        standardize,
         ..
     } = &spec.model
     else {
@@ -2272,6 +2273,7 @@ pub fn glm_cfg(spec: &Spec) -> Result<rheon_core::GlmCfg, String> {
             |n| n.0,
         ),
         adaptive_refit,
+        standardize: *standardize,
     })
 }
 

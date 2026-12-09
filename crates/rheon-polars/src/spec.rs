@@ -1700,6 +1700,14 @@ pub enum ModelKind {
         /// absent is [`REFIT_BUDGET_MIB`], `inf` no bound.
         #[serde(default)]
         refit_budget: Option<Num>,
+        /// What each slope's penalty is measured in: `true` the feature's
+        /// spread about its mean, `false` the raw units, as `ewridge`'s
+        /// `standardize`; absent the first release's form, the feature's
+        /// mean square about 0 (a spec written then, and so a bank file of
+        /// then, has none). The Python builder writes `true` unless told
+        /// otherwise. Skipped when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        standardize: Option<bool>,
     },
     /// A self-exciting point process (Hawkes) fitted online by least
     /// squares, exactly: each target is a node, and a value above 0 on a row

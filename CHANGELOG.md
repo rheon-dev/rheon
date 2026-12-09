@@ -34,6 +34,27 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **`glm` measures each slope's penalty in its feature's spread about its
+  mean, by default** (PLAN 607): `standardize`, with `ewridge`'s meaning,
+  `True` for a spec the Python builder makes unless told otherwise. The
+  first release's penalty, each feature's mean square about 0, was free of a
+  feature's scale but not of its level: a feature at `10_000 ± 1` was held
+  `10⁸` times too hard, which the docstring asked the user to cure by
+  centring it. `True` is free of both: the refit's batch fit of `x` and of
+  `x + c` agreed to 5e-14 of a coefficient at shifts up to `10⁴` spreads, and
+  is scikit-learn's `PoissonRegressor`, `GammaRegressor` and
+  `TweedieRegressor` on `StandardScaler`'s columns, mapped back (to 1e-7 at
+  the refit's commit). A feature constant over its rows so far has no spread
+  and takes the unit penalty `R` until it varies. `False` is the raw-unit
+  ridge, those libraries' own penalty; `None` is the first release's form,
+  and is what a spec written as a dict, JSON or TOML without the key means,
+  so a bank saved by 2.1.0, its specs included, loads and continues to the
+  bit, its new groups too. Under `True` each target keeps each feature's
+  mean beside its spread, `8 · features` bytes a target; under `False` the
+  penalty does not move, so no row re-solves the fit for it. Outputs move
+  for a feature whose mean is not 0 against its spread (on a centred
+  feature the two measures are nearly the same). Moves: `glm.*`.
+
 - **A weight is exactly 0 or between `1e-100` and `1e100` in magnitude, and
   a float clock at most `1e100`** (PLAN 657): the range is stated once, in
   DATA-QUALITY.md's "The range of numbers". A weight other than 0 below

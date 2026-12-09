@@ -83,6 +83,9 @@ def online(family: str, X: np.ndarray, y: np.ndarray, **kw: object) -> np.ndarra
         kw["var_power"] = P
     s = rp.spec.glm(
         "m",
+        # The penalty these oracles write longhand: each feature's mean
+        # square, the first release's form (`standardize=None`).
+        standardize=None,
         targets=["y"],
         features=[f"x{j}" for j in range(1, X.shape[1])],
         family=family,
@@ -226,6 +229,9 @@ def test_the_recursion_is_the_familys_irls_step_row_by_row(family):
         path = list(longhand(fam, X, y, guard=True)["path"])
     s = rp.spec.glm(
         "m",
+        # The penalty these oracles write longhand: each feature's mean
+        # square, the first release's form (`standardize=None`).
+        standardize=None,
         targets=["y"],
         features=["x1", "x2"],
         family=family,
@@ -373,6 +379,9 @@ def test_each_family_and_link_is_statsmodels_fit(case, weighted):
     weights = w if weighted else np.ones(n)
     s = rp.spec.glm(
         "m",
+        # The penalty these oracles write longhand: each feature's mean
+        # square, the first release's form (`standardize=None`).
+        standardize=None,
         targets=["y"],
         features=["x1", "x2"],
         half_life=float("inf"),
@@ -419,6 +428,9 @@ def test_a_binomial_refit_of_every_row_is_statsmodels_fit(weighted, half_life):
     def fit_bank(ridge: float) -> np.ndarray:
         s = rp.spec.glm(
             "m",
+            # The penalty these oracles write longhand: each feature's mean
+            # square, the first release's form (`standardize=None`).
+            standardize=None,
             targets=["y"],
             features=["x1", "x2"],
             link="logit",
@@ -510,6 +522,9 @@ def test_a_tweedie_refit_at_the_power_link_solves_statsmodels_score_equation(pow
     X, y = tweedie_design(power, "power", n, 7)
     s = rp.spec.glm(
         "m", targets=["y"], features=["x1", "x2"], family="tweedie", var_power=power,
+        # The penalty these oracles write longhand: each feature's mean
+        # square, the first release's form (`standardize=None`).
+        standardize=None,
         link="power", ridge=ridge, half_life=float("inf"), refit_rows=n,
     )  # fmt: skip
     bank = rp.ModelBank([s])
@@ -787,6 +802,9 @@ def rheon_path(family: str, power: float, X: np.ndarray, y: np.ndarray, **kw: ob
     """The bank's coefficients after every row, under the log link."""
     s = rp.spec.glm(
         "m", targets=["y"], features=["x1", "x2"], family=family, half_life=float("inf"),
+        # The penalty these oracles write longhand: each feature's mean
+        # square, the first release's form (`standardize=None`).
+        standardize=None,
         coef_every=0, **({"var_power": power} if family == "tweedie" else {}), **kw,
     )  # fmt: skip
     out = rp.ModelBank([s]).fit_predict(frame(X, y))

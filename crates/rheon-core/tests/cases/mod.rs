@@ -1127,6 +1127,7 @@ fn glm_cfg(refit_rows: u32) -> GlmCfg {
         max_step: f64::INFINITY,
         max_state_bytes: None,
         adaptive_refit: false,
+        standardize: None,
     }
 }
 
@@ -2913,6 +2914,36 @@ pub fn all() -> Vec<Case> {
         // Poisson and binomial fits under decay, saved after each target's
         // refit ran: the rows after it take the second-order term, which
         // reads the decayed squared weights `w_target_d2` (review 584).
+        // `standardize` (docs/PLAN.md task 607): the spread about the mean,
+        // which keeps each feature's mean, and the raw-unit ridge.
+        case!(
+            "glm_standardized",
+            "Glm",
+            Glm,
+            Glm::new(GlmCfg {
+                family: GlmFamily::Poisson,
+                standardize: Some(true),
+                ..glm_cfg(15)
+            })
+            .unwrap(),
+            K,
+            Targets::Positive(2),
+            40
+        ),
+        case!(
+            "glm_raw_ridge",
+            "Glm",
+            Glm,
+            Glm::new(GlmCfg {
+                family: GlmFamily::Poisson,
+                standardize: Some(false),
+                ..glm_cfg(15)
+            })
+            .unwrap(),
+            K,
+            Targets::Positive(2),
+            40
+        ),
         case!(
             "glm_poisson",
             "Glm",

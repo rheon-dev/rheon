@@ -5571,3 +5571,37 @@ fn the_cadence_forms_are_written() {
         );
     }
 }
+
+/// `glm`'s `standardize` forms (docs/PLAN.md task 607): `True` writes the
+/// setting and each feature's mean beside its spread; `False` the setting
+/// and no means; a state without the setting, the first release's form,
+/// writes neither, so no fixture before it moved.
+#[test]
+fn the_glm_penalty_forms_are_written() {
+    if regenerating() {
+        return;
+    }
+    let decoded = |name: &str| -> rmpv::Value {
+        let f = frozen::ALL.iter().find(|f| f.name == name).unwrap();
+        rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap()
+    };
+    let d = decoded("glm_standardized");
+    let m = at(&d, &["model", "Glm"]).unwrap();
+    assert_eq!(
+        at(m, &["cfg", "standardize"]).and_then(rmpv::Value::as_bool),
+        Some(true)
+    );
+    let means = at(m, &["x_mean"]).and_then(rmpv::Value::as_array).unwrap();
+    assert!(means.iter().any(|v| v.as_f64().is_some_and(|f| f != 0.0)));
+    let d = decoded("glm_raw_ridge");
+    let m = at(&d, &["model", "Glm"]).unwrap();
+    assert_eq!(
+        at(m, &["cfg", "standardize"]).and_then(rmpv::Value::as_bool),
+        Some(false)
+    );
+    assert!(at(m, &["x_mean"]).is_none());
+    let d = decoded("glm_poisson");
+    let m = at(&d, &["model", "Glm"]).unwrap();
+    assert!(at(m, &["cfg", "standardize"]).is_none());
+    assert!(at(m, &["x_mean"]).is_none());
+}

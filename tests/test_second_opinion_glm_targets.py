@@ -65,6 +65,9 @@ def stream(n: int, seed: int) -> pl.DataFrame:
 def fit(df: pl.DataFrame, targets: list[str], **kw: object) -> pl.DataFrame:
     s = rp.spec.glm(
         "m",
+        # The penalty these oracles write longhand: each feature's mean
+        # square, the first release's form (`standardize=None`).
+        standardize=None,
         targets=targets,
         features=FEATURES,
         family="poisson",
