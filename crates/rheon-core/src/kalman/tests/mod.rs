@@ -2597,3 +2597,5 @@ mod tied;
 // parameters keeps the posterior definite, the mean in range and the noise
 // a variance.
 mod merwe_guards;
+
+mod gram_leverage;
