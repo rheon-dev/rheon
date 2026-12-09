@@ -535,15 +535,19 @@ mod tests {
     #[test]
     fn the_arrival_mean_after_a_long_gap_is_the_exact_mean() {
         for g in [53i32, 55, 58, 60, 100] {
-            let mut m = ClockDrift::new(1.0).unwrap();
-            m.step(0.0, 2f64.powi(60), 0.0, 1.0);
-            m.step(f64::from(g), 1.0, 0.0, 1.0);
-            let want = exact_lag(&[(2f64.powi(-g), 0.0, 2f64.powi(60)), (1.0, 0.0, 1.0)]);
-            assert!(
-                (m.mean_a - want).abs() <= 4.5e-16 * want,
-                "G {g}: {} against {want}",
-                m.mean_a
-            );
+            // The row after the gap of weight 1, and of weight 1000, whose
+            // total is no longer near 1.
+            for w in [1.0, 1000.0] {
+                let mut m = ClockDrift::new(1.0).unwrap();
+                m.step(0.0, 2f64.powi(60), 0.0, 1.0);
+                m.step(f64::from(g), 1.0, 0.0, w);
+                let want = exact_lag(&[(2f64.powi(-g), 0.0, 2f64.powi(60)), (w, 0.0, 1.0)]);
+                assert!(
+                    (m.mean_a - want).abs() <= 4.5e-16 * want,
+                    "G {g} w {w}: {} against {want}",
+                    m.mean_a
+                );
+            }
         }
     }
 
