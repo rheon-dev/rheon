@@ -445,14 +445,17 @@ class TestClockedEmbargoCalibration:
 
         # `max_state_bytes` is one cap for every part of a group's state
         # (review 584, CC4 and P4a-8): the rows held until their labels are
-        # known count against it beside the calibration's ring, and here they
-        # pass it first, twelve rows held at once. The chunk is refused whole,
-        # before any row is learned, and the bank saves. The ring's own
-        # warning and refusal are held in Rust (`calibration::clock_hac`).
+        # known count against it beside the calibration's ring, and the two
+        # share one count (PLAN 611), which twelve rows held at once pass.
+        # The chunk is refused whole, before any row is learned, naming the
+        # parts and the cap that takes the row, and the bank saves. The
+        # ring's own warning and refusal are held in Rust
+        # (`calibration::clock_hac`).
         bank = rp.ModelBank([spec])
-        with pytest.raises(ValueError, match="until their labels are known") as e:
+        with pytest.raises(ValueError, match="parts that refuse at the cap") as e:
             bank.fit_predict(df_ok)
-        assert "embargo = 100" in str(e.value)
+        assert "the rows held for their labels" in str(e.value)
+        assert "the calibration's clock rings" in str(e.value)
         assert "learned none of it" in str(e.value)
         assert bank.rows_fed == 0
         bank.save_bytes()
