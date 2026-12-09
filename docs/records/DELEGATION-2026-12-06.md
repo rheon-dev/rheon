@@ -618,6 +618,30 @@ oracle numbers, measured cost, fixtures and schema steps, what is left, and ques
   2. Add `HatClassifierSpec` / `HatRegressorSpec` in `crates/rheon-polars/src/spec/tree.rs`, bank fields (`predicted_class`, `p_<cls>` / target predictions), `python/rheon/_spec_tree.py` builders, `docs/MODELS.md` entries, and `tests/test_hat.py`.
   3. Freeze `hat_classifier` and `hat_regressor` fixtures under `SCHEMA_VERSION = 73` on `macos-aarch64` and record arm64 timings.
 
+### Task `617` — Aggregated Mondrian Forest (`AmfClassifier`, `AmfRegressor`)
+
+- **Status:** `part` (`rheon-core` production implementations, exact Context Tree Weighting Bayesian averaging over all tree prunings, frozen Philox `LANE_AMF_CUT = 7` exponential/coordinate/threshold draws, closed-form `effective_max_nodes` + dynamic BFS cap pruning, `river 0.26.1` oracle parity/calibration verification, proptests, and x86-64 release profile are complete under `SCHEMA_VERSION = 72`; `ModelState::{AmfClassifier, AmfRegressor}` variants, `OnlineModel` trait impls, `rheon-polars` / `rheon-py` spec wiring, and `v73` fixtures await the coordinator's single `SCHEMA_VERSION 72 -> 73` `macos-aarch64` freeze).
+- **Changes (`SCHEMA_VERSION = 72`, zero `ModelState` / `stream.rs` changes, zero `crate::oracle`/`faer` in `src/`):**
+  - `crates/rheon-core/src/amf.rs`, `amf/classifier.rs`, `amf/regressor.rs` (re-exported in `crates/rheon-core/src/lib.rs`):
+    - `AmfClassifier` / `AmfClassifierCfg` (`Default`, Mourtada, Gaïffas & Scornet 2021): `n_estimators = 10`, `step = 1.0`, `use_aggregation = true`, `dirichlet = 0.5`, `split_pure = false`, `max_nodes = None`, closed-form `effective_max_nodes()` from `max_state_bytes` (`56 + 16*k + 8*C` B/node), single-pass allocation-free top-down CTW prediction matching bottom-up aggregation to `4.4e-16`, fixes `river 0.26.1` bug #7 (evaluates prequential Dirichlet probability `(count_c + alpha) / (w_sum + alpha * C)` before incrementing node weight/counts), BFS `prune_to` on `set_state_cap`, full acyclic topology + box + numeric `sound()` & `validate_restored()`.
+    - `AmfRegressor` / `AmfRegressorCfg` (`Default`, Mourtada, Gaïffas & Scornet 2021): multi-target (`n_targets >= 1`, independent forests sharing `cap / (n_targets * n_estimators)` so missing targets leave unaffected forests untouched), `64 + 16*k` B/node, squared-loss CTW log-weights (`0.5 * (mean - y)^2`, floored safely at `-1e290` against overflow), weighted Welford node means, BFS `prune_to`, `sound()` & `validate_restored()`.
+  - Audits & tests: registered `AmfClassifierCfg` / `AmfRegressorCfg` in `crates/rheon-core/tests/config_defaults.rs`; audited `amf.rs` and `amf/classifier.rs` in `crates/rheon-core/tests/libm_audit.rs`; added `writing_ratchet.toml` entries (`0` findings); added 6 unit tests in `amf/{classifier,regressor}.rs` + `crates/rheon-core/tests/amf_oracle.rs` (4 10-seed `river 0.26.1` benchmarks + noisy CTW shrinkage check, seed/group/slot independence, validation refusals, tight-cap & `max_nodes` checks, 24-case proptests for clf & reg).
+- **Oracle metrics (10-seed identical SplitMix64 streams vs `river 0.26.1`):**
+  - **S1 Binary Nonlinear Clf** (`[0, 1]^3` circle, 5% noise, `1,500` rows, tail `500..1,500`): `river 0.26.1` `acc = 0.8599, ll = 0.3838, brier = 0.1146, ece = 0.0957` vs `rheon-core` **`acc = 0.8639, ll = 0.3799, brier = 0.1131, ece = 0.0918`** (beats `river` on all 4 metrics after fixing `river` bug #7).
+  - **S2 3-Class Clf** (`[0, 1]^3`, `dirichlet = 1/3`, `1,500` rows, tail `500..1,500`): `river 0.26.1` `acc = 0.9464, ll = 0.2523` vs `rheon-core` **`acc = 0.9490, ll = 0.2507`**.
+  - **S3 Smooth Nonlinear Reg** (`sin(pi x0) + 1.5 (x1 - 0.5)^2`, `1,500` rows, tail `500..1,500`): `river 0.26.1` `agg MAE = 0.1414, no-agg MAE = 0.0524` vs `rheon-core` **`agg MAE = 0.1368, no-agg MAE = 0.0514`**.
+  - **S4 XOR-Quadrant Reg** (`[0, 1]^2`, `1,500` rows, tail `500..1,500`): `river 0.26.1` `agg MAE = 0.1024` vs `rheon-core` **`agg MAE = 0.1016`**.
+  - **Noisy Signal Reg (5 seeds, CTW vs unaggregated leaf MSE against true signal):** `agg = 0.2005` vs `no-agg = 0.3054` (`1.52x` lower MSE).
+- **x86-64 release profile (`AMD EPYC 9B14`, `taskset -c 0`, load `1.86 -> 2.97`, `20k` rows, default `256 KiB` cap):**
+  - `amf_clf` (`M = 5`, `k = 5/10/20`): `4.47 / 4.64 / 4.73 us/row`, `state = 254.7 / 255.0 / 254.7 KiB` (`max_nodes = 344 / 225 / 133`).
+  - `amf_clf` (`M = 10`, `k = 5/10/20`): `7.37 / 7.70 / 7.88 us/row`, `state = 254.0 / 251.7 / 249.0 KiB` (`max_nodes = 172 / 112 / 66`).
+  - `amf_reg` (`M = 5`, `k = 5/10/20`): `3.77 / 3.69 / 3.86 us/row`, `state = 255.4 / 255.0 / 253.3 KiB` (`max_nodes = 363 / 233 / 136`).
+  - `amf_reg` (`M = 10`, `k = 5/10/20`): `5.97 / 6.40 / 6.26 us/row`, `state = 254.8 / 251.8 / 251.5 KiB` (`max_nodes = 181 / 116 / 68`).
+- **`v73` wiring checklist owed on `macos-aarch64`:**
+  1. Add `ModelState::AmfClassifier(Box<AmfClassifier>)` and `ModelState::AmfRegressor(Box<AmfRegressor>)` in `crates/rheon-core/src/model.rs`, implement `OnlineModel` on both structs (delegating to `predict_into` / `step_into` / `validate_restored` / `set_state_cap`), and register cases in `crates/rheon-core/tests/{cases/mod.rs, golden.rs, model_contract/generated.rs}`.
+  2. Add `AmfClassifierSpec` / `AmfRegressorSpec` in `crates/rheon-polars/src/spec/tree.rs`, bank fields (`predicted_class`, `p_<cls>` / target predictions), `python/rheon/_spec_tree.py` builders, `docs/MODELS.md` entries (documenting coordinate-scale sensitivity of `eta(x)`), and `tests/test_amf.py`.
+  3. Freeze `amf_classifier` and `amf_regressor` fixtures under `SCHEMA_VERSION = 73` on `macos-aarch64` and record arm64 timings.
+
 ## 7. The tasks delegated to you
 
 Work them in this order (it puts the self-contained ones first). Each entry is in `docs/PLAN.md` on this base except

@@ -91,6 +91,18 @@ struct Entry {
 /// Complete registry of production files calling `libm::`, sorted by path.
 const AUDIT: &[Entry] = &[
     Entry {
+        path: "rheon-core/src/amf.rs",
+        case: Case::AccumulatesWithRows,
+        fns: &["exp", "log1p"],
+        note: "AMF Context Tree Weighting log_weight_tree and stopping probabilities accumulate recursively across rows",
+    },
+    Entry {
+        path: "rheon-core/src/amf/classifier.rs",
+        case: Case::AccumulatesWithRows,
+        fns: &["log"],
+        note: "AMF classifier prequential log-loss accumulates into node CTW log_weight across rows",
+    },
+    Entry {
         path: "rheon-core/src/ar.rs",
         case: Case::DiscreteOutcome,
         fns: &["log"],

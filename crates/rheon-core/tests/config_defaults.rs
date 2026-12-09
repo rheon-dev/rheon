@@ -12,14 +12,15 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use rheon_core::{
-    Adwin, AdwinCfg, AdwinRange, ArfAggregation, ArfClassifier, ArfClassifierCfg, ArfMaxFeatures,
-    ArfRegressor, ArfRegressorCfg, AuditCfg, AuditDistinctCfg, BocpdCfgExtras, ClockCfg,
-    DEFAULT_ARF_ADWIN_MAX_WIDTH, DEFAULT_HAT_ADWIN_MAX_WIDTH, Decay, Dependence, DependenceCfg,
-    DependenceMeasure, EvidenceCfg, EwClassOpts, HatClassifier, HatClassifierCfg, HatRegressor,
-    HatRegressorCfg, HmmCfgExtras, HoeffdingTreeClassifier, HoeffdingTreeClassifierCfg,
-    HoeffdingTreeRegressor, HoeffdingTreeRegressorCfg, Holt, HoltCfg, HoltSeason, HoltStart,
-    KalmanFilter, KalmanObs, Kswin, KswinCfg, LeafLinearCfg, LeafLinearKind, LeafPrediction,
-    LeafQuantileCfg, OnClockReset, RegLeafPrediction, SarimaEstimate, SplitCriterion, WindowClosed,
+    Adwin, AdwinCfg, AdwinRange, AmfClassifier, AmfClassifierCfg, AmfRegressor, AmfRegressorCfg,
+    ArfAggregation, ArfClassifier, ArfClassifierCfg, ArfMaxFeatures, ArfRegressor, ArfRegressorCfg,
+    AuditCfg, AuditDistinctCfg, BocpdCfgExtras, ClockCfg, DEFAULT_ARF_ADWIN_MAX_WIDTH,
+    DEFAULT_HAT_ADWIN_MAX_WIDTH, Decay, Dependence, DependenceCfg, DependenceMeasure, EvidenceCfg,
+    EwClassOpts, HatClassifier, HatClassifierCfg, HatRegressor, HatRegressorCfg, HmmCfgExtras,
+    HoeffdingTreeClassifier, HoeffdingTreeClassifierCfg, HoeffdingTreeRegressor,
+    HoeffdingTreeRegressorCfg, Holt, HoltCfg, HoltSeason, HoltStart, KalmanFilter, KalmanObs,
+    Kswin, KswinCfg, LeafLinearCfg, LeafLinearKind, LeafPrediction, LeafQuantileCfg, OnClockReset,
+    RegLeafPrediction, SarimaEstimate, SplitCriterion, WindowClosed,
 };
 
 /// Every `pub struct *Cfg` in `crates/rheon-core/src/`, sorted: a new config
@@ -27,6 +28,8 @@ use rheon_core::{
 /// implements `Default`, checked below).
 const ALL_CORE_CFGS: &[&str] = &[
     "AdwinCfg",
+    "AmfClassifierCfg",
+    "AmfRegressorCfg",
     "ArCfg",
     "ArfClassifierCfg",
     "ArfRegressorCfg",
@@ -91,6 +94,8 @@ const ALL_CORE_CFGS: &[&str] = &[
 /// `Default` (either by `#[derive(...Default...)]` or `impl Default for ...`).
 const DEFAULT_CORE_CFGS: &[&str] = &[
     "AdwinCfg",
+    "AmfClassifierCfg",
+    "AmfRegressorCfg",
     "ArfClassifierCfg",
     "ArfRegressorCfg",
     "AuditDistinctCfg",
@@ -343,6 +348,40 @@ fn every_default_core_config_matches_its_documented_defaults_and_validates() {
     assert_eq!(lq.max_bins, 128);
     lq.validate("leaf_quantiles").unwrap();
     roundtrip_named(&lq, "LeafQuantileCfg::default()");
+
+    // AmfClassifierCfg
+    let amfc = AmfClassifierCfg::default();
+    assert_eq!(amfc.n_features, 1);
+    assert_eq!(amfc.n_classes, 2);
+    assert_eq!(amfc.n_estimators, 10);
+    assert_eq!(amfc.step, 1.0);
+    assert!(amfc.use_aggregation);
+    assert_eq!(amfc.dirichlet, 0.5);
+    assert!(!amfc.split_pure);
+    assert_eq!(amfc.max_nodes, None);
+    assert_eq!(amfc.min_weight, 0.0);
+    assert_eq!(amfc.max_state_bytes, None);
+    assert_eq!(amfc.seed, 0);
+    assert_eq!(amfc.group_hash, 0);
+    assert_eq!(amfc.slot, 0);
+    AmfClassifier::new(amfc.clone()).unwrap();
+    roundtrip_named(&amfc, "AmfClassifierCfg::default()");
+
+    // AmfRegressorCfg
+    let amfr = AmfRegressorCfg::default();
+    assert_eq!(amfr.n_features, 1);
+    assert_eq!(amfr.n_targets, 1);
+    assert_eq!(amfr.n_estimators, 10);
+    assert_eq!(amfr.step, 1.0);
+    assert!(amfr.use_aggregation);
+    assert_eq!(amfr.max_nodes, None);
+    assert_eq!(amfr.min_weight, 0.0);
+    assert_eq!(amfr.max_state_bytes, None);
+    assert_eq!(amfr.seed, 0);
+    assert_eq!(amfr.group_hash, 0);
+    assert_eq!(amfr.slot, 0);
+    AmfRegressor::new(amfr.clone()).unwrap();
+    roundtrip_named(&amfr, "AmfRegressorCfg::default()");
 
     // ArfClassifierCfg
     let arfc = ArfClassifierCfg::default();
