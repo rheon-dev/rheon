@@ -455,7 +455,7 @@ changes planted at known rows:
 - **Intervals that hold their coverage when targets arrive late:** a
   conformal interval (`conformal=0.9`) on each prediction, learned as each
   target becomes known (`label_clock`), with a step that adapts to how
-  many targets are waiting (`conformal_rate="auto"`).
+  many targets are waiting (`conformal_rate="auto"`, the default).
 - **Per-row diagnostics:** a test, on every row, of whether the
   regression's coefficients have moved (`emit_breaks`).
 - **A detector of the features' correlation:** `corrchange`, which flags
@@ -478,8 +478,8 @@ noise has heavy tails.
    known, as columns.**
 4. **Write the stream to a parquet file.**
 5. **Give the model `label_clock="known"`, `conformal=0.9`,
-   `conformal_rate="auto"` and `emit_breaks=True`,** and a second spec
-   with the default step, 0.05, for comparison.
+   `emit_breaks=True`,** its step `"auto"` by default, and a second spec
+   with a fixed step, `conformal_rate=0.05`, for comparison.
 6. **Add a `corrchange` spec on the features.**
 7. **Run the query over the file, and write the readings to count to a
    file with `sink_parquet`,** which runs the query and writes the result
@@ -514,13 +514,13 @@ slope = pl.when(pl.col("t") < 10_000).then(0.5).otherwise(-0.5)   # x_2's slope 
                  known=pl.col("ts") + pl.duration(milliseconds=pl.lit(rng.uniform(25_000, 35_000, n).astype(np.int64))))
    .write_parquet("live.parquet"))                                  # 4.
 
-# 5. The model, its intervals and its break test; and the same model at the default step.
+# 5. The model, its intervals and its break test; and the same model at a fixed step.
 live = dict(targets=["y"], features=["x_1", "x_2"], clock="ts", gap_cap="1s", half_life="200s",
             label_clock="known",                  # each row is learned when its target is known, 25 to 35 s later
             conformal=0.9)                        # an interval meant to cover 90% of the targets
-model = rp.spec.ewridge("model", **live, conformal_rate="auto",   # a step that shrinks as more targets wait
-                        emit_breaks=True)                         # a per-row test of whether the coefficients moved
-fixed = rp.spec.ewridge("fixed", **live)          # the default step, 0.05
+model = rp.spec.ewridge("model", **live,          # the default step, "auto": it shrinks as more targets wait
+                        emit_breaks=True)         # a per-row test of whether the coefficients moved
+fixed = rp.spec.ewridge("fixed", **live, conformal_rate=0.05)   # a fixed step
 # 6. A watcher of the features' correlation.
 watch = rp.spec.corrchange("watch", features=["x_1", "x_2"], kind="sequential",
                            window_rows=300,       # the history the rows after it are monitored against
@@ -569,7 +569,7 @@ correlation changed at row 15000: missed
 
 **Both intervals cover about 90% of the targets, and the adaptive one is
 narrower, 1.56 against 3.50.** About 300 trades, the last 30 seconds of
-them, wait for their targets at any time. At the default step, the
+them, wait for their targets at any time. At a fixed step of 0.05, the
 interval learns of each miss 30 seconds late, overshoots and undershoots,
 and is wider on average.
 `"auto"` takes smaller steps the more rows wait. [Keep the coverage when

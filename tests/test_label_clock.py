@@ -211,8 +211,10 @@ def field(out, name):
 
 class TestTheServedResidualsInReleaseOrder:
     def test_sigma_the_interval_and_the_coverage_are_the_fold(self):
+        """The fold's fixed step: the spec says 0.05, the default being
+        `"auto"`, whose fold is below."""
         df = frame()
-        out = rp.ModelBank([spec()]).fit_predict(df)
+        out = rp.ModelBank([spec(conformal_rate=0.05)]).fit_predict(df)
         pred = field(out, "pred_y")
         want = fold(df, pred)
         for key, exp in want.items():

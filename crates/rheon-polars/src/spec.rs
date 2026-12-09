@@ -2740,7 +2740,8 @@ pub struct Spec {
     /// `true` so existing specs serialize identically.
     #[serde(default = "default_true", skip_serializing_if = "is_true")]
     pub conformal_symmetric: bool,
-    /// Step of the conformal multiplier `m` (`0.05` or `"auto"`).
+    /// Step of the conformal multiplier `m`: a number, or `"auto"` (the
+    /// default), 0.05 divided by the rows waiting for their labels.
     #[serde(default)]
     pub conformal_rate: Option<ConformalRate>,
     /// Emit `conformal_p_<slot>`: standalone out-of-sample unsmoothed
@@ -3613,9 +3614,11 @@ impl Spec {
     }
 
     /// Whether the conformal step reads the rows waiting for their labels
-    /// (`conformal_rate = "auto"`).
+    /// (`conformal_rate = "auto"`, the default: with nothing waiting it is
+    /// the fixed step of 0.05 to the bit, so only a delayed stream reads it
+    /// otherwise; docs/PLAN.md task 603).
     pub fn conformal_rate_auto(&self) -> bool {
-        self.conformal_rate.is_some_and(|r| r.is_auto())
+        self.conformal_rate.is_none_or(|r| r.is_auto())
     }
 
     /// The lag of `emit_autocorr`, `1` unless set.

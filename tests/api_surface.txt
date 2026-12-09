@@ -824,7 +824,7 @@
     clock.restart_after_step_back = null
     clock.session_gap = null
     stream.average_eta = 1.0
-    stream.conformal_rate = 0.05
+    stream.conformal_rate = "auto"
     stream.drift_action = "flag"
     stream.drift_delta = 0.5
     stream.drift_kind = "page_hinkley"
