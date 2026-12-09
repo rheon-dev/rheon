@@ -1,105 +1,49 @@
 <!-- kind: how-to -->
 # What you can do with rheon
 
-Each task runs on data it makes up with a known answer, and prints what
-the library found, to read against that answer.
+These four end-to-end recipes show rheon handling realistic streaming workflows on synthetic data with known ground truth, so you can compare every printed result directly against the true values built into the stream.
 
 | task | what it shows |
 |---|---|
-| [Automate a round of model selection](#automate-a-round-of-model-selection) | exponentially weighted ridge regressions over many combinations of factors, targets and [half-lives](GLOSSARY.md#time) in time and in traded volume, in one pass in bounded memory, so the files may be larger than memory, that writes each fit's [out-of-sample](GLOSSARY.md#fitting-a-model) residuals and coefficients, the combination chosen as best on each trade, and markers where the factors' regime changed, to read how stable each model is |
-| [Build a forward-looking signal and resume it](#build-a-forward-looking-signal-and-resume-it) | a target built as the data streams, a bounded reverse EWMA of the mid, decaying forward over the next five minutes, minus the mid, a feature of the mid minus its EWMA over the last five, and a first-stage ridge's out-of-sample residual as a feature of the second stage, learned under an [embargo](GLOSSARY.md#time) so no prediction has learned from a target still being formed, fitted robustly through jumps, and saved partway and resumed in a fresh process exactly where it left off |
-| [Prediction intervals on late-arriving residuals](#prediction-intervals-on-late-arriving-residuals) | a model whose target is known about 30 seconds after it was predicted, with a 90% prediction interval around each forecast, and flags where a coefficient of the regression and the correlation between the features significantly change, each checked against changes planted at known rows |
-| [Measure correlations on tick data](#measure-correlations-on-tick-data) | correlation from asynchronous tick feeds with different timestamps. Sampling is corrected automatically, so you don't have to fix a sampling frequency grid that might accidentally wash out the real correlation effect |
-| [Capabilities](#capabilities) | each capability the tasks use, with the step that shows it and a guide that covers it |
+| [Automate a round of model selection](#automate-a-round-of-model-selection) | Fits exponentially weighted ridge regressions across many factor sets, targets, and [half-lives](GLOSSARY.md#time) (in both clock time and traded volume) alongside a regime detector in one bounded-memory pass. Writes [out-of-sample](GLOSSARY.md#fitting-a-model) residuals, coefficients, online model selections, and regime flags to disk, then scores every slot without loading the output into RAM. |
+| [Build a forward-looking signal and resume it](#build-a-forward-looking-signal-and-resume-it) | Computes a forward 5-minute bounded reverse-EWMA target and a backward 5-minute EWMA feature as rows stream past, feeds a first-stage ridge residual into a second-stage robust Huber fit under an [embargo](GLOSSARY.md#time), saves state mid-run, and resumes bit-for-bit in a fresh Python process. |
+| [Prediction intervals on late-arriving residuals](#prediction-intervals-on-late-arriving-residuals) | Builds adaptive 90% conformal prediction intervals when targets arrive ~30 seconds late, while flagging significant shifts in both regression coefficients and feature correlations in the same pass. |
+| [Measure correlations on tick data](#measure-correlations-on-tick-data) | Estimates correlations across asynchronous tick feeds with unaligned timestamps using refresh-time sampling, avoiding fixed time grids that attenuate true correlation. |
+| [Capabilities](#capabilities) | Index of every capability used across the four tasks, linking the step that demonstrates it and its dedicated guide. |
 
-Every task reads its rows from parquet files, most often as a
-[query](GLOSSARY.md#the-model-bank-and-what-it-reads) (a chain of Polars
-steps that runs only when you ask for its result). It runs the rows
-through a [model bank](GLOSSARY.md#the-model-bank-and-what-it-reads): a
-set of models, one for each
-[spec](GLOSSARY.md#the-model-bank-and-what-it-reads) (the description of
-one model), fitted together in one pass over the rows. Every model
-predicts each row before it learns from it, so every prediction and
-residual on this page, and every test read from them, is
-[out-of-sample](GLOSSARY.md#fitting-a-model).
+Every recipe reads its input from Parquet files, typically through a lazy [query](GLOSSARY.md#the-model-bank-and-what-it-reads) (a chain of Polars steps that executes only when you collect or sink results). Each query feeds rows through a [model bank](GLOSSARY.md#the-model-bank-and-what-it-reads), which fits a collection of model [specs](GLOSSARY.md#the-model-bank-and-what-it-reads) together in a single pass. Every model predicts each row before learning from it, so every prediction, residual, and diagnostic on this page is strictly [out-of-sample](GLOSSARY.md#fitting-a-model).
 
 ## Prerequisites
 
-Each task builds its own data, so the tasks need only:
+Each task generates its own synthetic Parquet files locally, so you only need:
 
-- rheon installed with Polars and numpy, as
-  `pip install "rheon[polars,numpy]"`.
+- rheon installed with Polars and NumPy via `pip install "rheon[polars,numpy]"`.
 
 ## Automate a round of model selection
 
-Fit exponentially weighted ridge regressions over many combinations of
-factors, targets and half-lives, measured both in time and in traded
-volume, beside a detector of regime changes in the factors. All of it
-runs in one pass over the files, in bounded memory so the files may be
-larger than memory. The pass writes one output: each fit's out-of-sample
-residuals and coefficients, the combination chosen as best
-on each trade (always from the trades before it), and markers where the
-regime changed. Read from it how stable each model is, how often each
-combination was chosen, and where the regimes changed:
+This workflow fits exponentially weighted ridge regressions across many combinations of factors, targets, and half-lives (measured in both wall-clock time and traded share volume) alongside a factor regime-change detector. Everything executes in one bounded-memory pass over Parquet files that can easily exceed RAM. That single pass writes one output file containing every fit's out-of-sample residuals and coefficients, the best model chosen online on each trade (using only prior trades), and markers showing where factor regimes shifted. From that file, you can check model stability, selection frequency, and regime timing:
 
-- **Many combinations of factors and targets, fitted at once**: five
-  named sets drawn from ten factors, for two targets, at two half-lives on
-  each of two clocks. That is 20 [grid points](GLOSSARY.md#grids)
-  (combinations of settings), each fitted to both targets, from one read
-  of the rows.
-- **Local fits on half-lives**, where each row's weight halves every
-  [half-life](GLOSSARY.md#time) on a [clock](GLOSSARY.md#time): two
-  half-lives measured in time (30 minutes and 2 hours) and two measured in
-  traded volume (200,000 and 800,000 shares).
-- **Out-of-sample selection**: the grid point chosen for each target on
-  each trade is the one whose out-of-sample error, exponentially weighted
-  at its own half-life, was lowest on the trades before it.
-- **Changes of coefficients, selection and regime, detected in the same
-  pass**: a test for a break in the coefficients, the grid point chosen on
-  each trade, and the age of the factors' regime.
-- All in one pass over sorted data too large for RAM, split by date
-  across files with session breaks between them. Every
-  [slot](GLOSSARY.md#grids) (each prediction a spec writes) is then scored
-  by **one call over a query of the written output**, which adds up a few
-  sums per slot a chunk at a time, so the output is never held in memory
-  whole.
+- **Many factor sets and targets fitted in one pass:** Five named subsets drawn from ten factors, fitted to two targets across two half-lives on each of two clocks. That produces 20 [grid points](GLOSSARY.md#grids) (parameter combinations), each fitted to both targets from a single read of the input files.
+- **Local fits on two different clocks:** Each row's weight halves every [half-life](GLOSSARY.md#time) along its [clock](GLOSSARY.md#time): either elapsed time (30 minutes and 2 hours) or cumulative traded volume (200,000 and 800,000 shares).
+- **Online out-of-sample model selection:** On every trade and for each target, rheon selects the grid point with the lowest exponentially weighted out-of-sample squared error on earlier trades.
+- **Break and regime monitoring in the same pass:** A coefficient-break test (`emit_breaks`), the online selection history, and a Bayesian changepoint detector (`bocpd`) track stability without extra passes.
+- **Bounded-memory streaming and evaluation:** Input spans multiple daily Parquet files with overnight session breaks. Afterward, a **single streaming call** evaluates every [slot](GLOSSARY.md#grids) (each prediction column a spec writes) chunk by chunk, keeping only running totals in memory instead of loading the full output file.
 
-The recipe plants each answer it looks for. The return `ret_a` loads 0.5
-on factor `f0` throughout, and on `f1` from 0 to 0.6 at the open of
-2024-01-04. The return `ret_b` loads 0.4 on `f3` and −0.3 on `f4`
-throughout. The other six factors play no part, and every factor triples
-in size at noon on 2024-01-03.
+Here is the ground truth planted in the synthetic data:
 
-1. **Make up four days of trades, one parquet file per day,** each day a
-   [session](GLOSSARY.md#time) (the column `day`), with ten factors, two
-   returns, and the cumulative volume of the day beside the timestamps.
-2. **Give the grid to two specs, one for each clock.** A dict of named
-   column lists in `feature_sets`, beside a list of half-lives in
-   `half_life` and two targets in `targets`, makes a
-   [grid](GLOSSARY.md#grids): every combination is fitted from the same
-   rows. `emit_selected=True` adds the grid point chosen for each target
-   on each row. On the time clock, `session="day"` with
-   `session_gap="1m"` ages each fit by one minute at a new day, in place
-   of the night. The volume spec's clock is the day's cumulative volume,
-   so its half-life and its `gap_cap` (the longest step a fit ages by) are
-   in shares, and `session_gap` is the step it takes at a new day, where
-   the volume starts again from zero.
-3. **Add the watchers:** a ridge with `emit_breaks=True`, whose
-   `break_wald_<target>` tests whether a target's coefficients have moved,
-   and a `bocpd` spec, which tracks how long the factors' current regime
-   has lasted.
-4. **Run one query over every file,** `pl.scan_parquet("days/*.parquet")`
-   into `.rheon.fit_predict`, and write the bank's output, with the
-   readings to count, to a file with `sink_parquet`, which runs the query
-   and writes the result without holding it all in memory.
-5. **Count the choices, the break flags and the new regimes by day,** with
-   queries over that file.
-6. **Score every slot of both specs** with `rp.eval.compare_specs` over a
-   query of that file. It runs the query once and reads its result a chunk
-   at a time, adding up a few sums per slot, so it holds one chunk of the
-   file and the sums. Polars holds what it reads of the file ahead of them,
-   which [Cut what Polars reads ahead](how-to/bound-memory.md#cut-what-polars-reads-ahead)
-   bounds.
+- `ret_a` has a true coefficient of `0.5` on `f0` throughout all four days, while its coefficient on `f1` jumps from `0` to `0.6` at the market open on `2024-01-04`.
+- `ret_b` has constant coefficients throughout: `0.4` on `f3` and `−0.3` on `f4`.
+- The remaining six factors (`f2` and `f5` through `f9`) are pure noise.
+- At noon on `2024-01-03`, the standard deviation of all ten factors triples.
+
+Follow these steps to build the data, run the model bank, and inspect the results:
+
+1. **Generate four days of synthetic trades, one Parquet file per day.** Each day is a [session](GLOSSARY.md#time) (`day`) containing timestamps, ten factors, two returns, and cumulative daily share volume.
+2. **Define two grid specs: one on time and one on volume.** Passing a dictionary of named column lists in `feature_sets`, a list of `half_life` values, and two `targets` builds a [grid](GLOSSARY.md#grids) fitted in one pass. Setting `emit_selected=True` records the online winner for each target on every row. On the time clock, `session="day"` and `session_gap="1m"` treat each overnight break as a 1-minute decay step instead of decaying across the whole night. On the volume clock (`cum_volume`), `half_life`, `gap_cap` (the maximum single-step decay), and `session_gap` are measured in shares, with `session_gap` bridging each day where cumulative volume resets to zero.
+3. **Add the stability monitors.** Add a plain ridge spec with `emit_breaks=True` (emitting `break_wald_<target>` to test whether coefficients shifted) and a `bocpd` spec to track how long the current factor regime has persisted.
+4. **Stream all files through one lazy query.** Scan `days/*.parquet` with `pl.scan_parquet`, chain `.rheon.fit_predict`, select the columns you need, and write directly to disk with `.sink_parquet("fitted.parquet")` so the output never has to fit in memory.
+5. **Summarize selections, break flags, and regime starts by day** using streaming Polars queries over `fitted.parquet`.
+6. **Score every slot across both grid specs** with `rp.eval.compare_specs` on a lazy scan of `fitted.parquet`. It reads the file once, chunk by chunk, keeping only per-slot running sums in memory. To cap how many Parquet blocks Polars decodes ahead, see [Cut what Polars reads ahead](how-to/bound-memory.md#cut-what-polars-reads-ahead).
 
 ```python
 from datetime import date, datetime, timedelta
@@ -204,112 +148,42 @@ by_volume, ret_a: best pred_ret_a__f0+f1@h200000 at mse 1.040, the selection mad
 by_volume, ret_b: best pred_ret_b__f3+f4@h800000 at mse 1.007, the selection made as it ran 1.008
 ```
 
-**The pass found each planted change.** For `ret_a`, the time clock's
-selection chose `f0` alone most often on the first two days, and `f0` and
-`f1` from 2024-01-04, the day the coefficient on `f1` rose to 0.6. For
-`ret_b`, it chose `f3` and `f4` on every day. The break test flagged
-nothing on the first two days. It flagged `ret_a`'s coefficients from
-09:31:57 on 2024-01-04, under two minutes after the open, and never
-flagged `ret_b`'s, which do not move. The regime detector found a new
-regime 7 seconds after noon on 2024-01-03, where the factors tripled, and
-on no other day.
+**Every planted change shows up right where expected.** On `ret_a`, online selection picks `f0` alone most often during the first two days, then switches to `f0+f1` on `2024-01-04` when `f1`'s true loading jumps to `0.6`. On `ret_b`, it picks `f3+f4` on all four days. The coefficient-break test stays quiet on the first two days, flags `ret_a` at `09:31:57` on `2024-01-04` (less than two minutes after the open), and never false-alarms on `ret_b`. Meanwhile, `bocpd` detects the new volatility regime 7 seconds after noon on `2024-01-03`, and nowhere else.
 
-**Report the error of the selection made as the stream ran, though it is
-worse than the best grid point's.** The best grid point is known only once
-the stream has ended: picking it after the fact uses every row to choose
-([Why the best error over a grid is
-optimistic](explanation/grids-and-instances.md#why-the-best-error-over-a-grid-is-optimistic)).
-`pred_ret_a__selected` was chosen on each trade from the trades before
-it, so its error is the one a live run would have had. Each of the two
-grid specs writes 22 slots: one prediction per grid point and target, and
-the selection for each target.
+**Report the online selection's MSE rather than the hindsight-best grid point.** Online selection has slightly higher error than the single best grid point, because the best grid point is known only after the entire stream ends ([Why the best error over a grid is optimistic](explanation/grids-and-instances.md#why-the-best-error-over-a-grid-is-optimistic)). By contrast, `pred_ret_a__selected` picks a model on each trade using strictly earlier trades, giving a realistic measure of live performance. Each grid spec writes 22 slots in total: 20 grid-point predictions (10 points × 2 targets) plus the 2 online selections.
 
-**Every part of this round exists elsewhere on its own. What one pass
-gives here is the combination.** scikit-learn refits each feature subset
-on data held in memory (`SequentialFeatureSelector`), statsmodels tests
-for a break on an array in memory (`breaks_cusumolsresid`, and
-`RecursiveLS`'s CUSUM), and river chooses among online models by their
-error (`GreedyRegressor`). Here the 20 grid points for two targets, the
-selection, the break test and the regime detector all run in one query
-over the files. Each is out-of-sample, on clocks of time and of volume
-with sessions between the days, and memory stays bounded however large the
-files.
+**Individual pieces exist in other libraries, but rheon runs them together in one streaming pass.** scikit-learn evaluates feature subsets in memory (`SequentialFeatureSelector`), statsmodels runs break tests on in-memory arrays (`breaks_cusumolsresid` and `RecursiveLS` CUSUM), and river selects among online models by error (`GreedyRegressor`). Here, all 20 grid points across two targets, online selection, break testing, and regime detection execute inside one lazy query over Parquet files. Every piece runs out-of-sample on both time and volume clocks, respects daily session boundaries, and uses bounded memory regardless of file size.
 
 ## Build a forward-looking signal and resume it
 
-Build a target and features as the data streams, and fit a forecast on
-them. The target is a bounded reverse EWMA of the mid, whose weights
-decay forward over the next five minutes, minus the current mid; a feature
-is the mid minus its bounded EWMA over the last five. A first-stage ridge fits a factor on its inputs, and its
-out-of-sample residual becomes a feature of a second stage, which
-forecasts the target. The second stage learns under an embargo: a
-prediction at time T has learned only from rows whose five minutes had
-closed by T, never from a target still being formed, such as the one at
-T − 1. A robust regression handles the price's jumps. The fit is saved
-partway through the data and resumed in a fresh Python process, where
-prediction and training go on exactly as they left off:
+This workflow builds both features and forward-looking targets on the fly while data streams from disk. The target is a bounded reverse EWMA of the mid-price over the next five minutes minus the current mid-price. One feature is the current mid-price minus its bounded EWMA over the past five minutes. A first-stage ridge regression predicts an intermediate factor from its inputs, and its out-of-sample residual feeds into a second-stage regression that predicts the forward target. That second stage learns under a 5-minute embargo. Any prediction at time `T` has learned only from rows whose five-minute forward window closed by `T`, never from an unfinished target such as `T − 1`. To handle sudden jumps in price, a robust `huber` regression runs alongside standard `ewridge`. Finally, we save the bank's state partway through the stream and resume in a fresh Python process, verifying that predictions and state continue identically:
 
-- **A target from a bounded EWMA that looks forward, and a feature from
-  one that looks back.** An EWMA is an exponentially weighted moving
-  average. A [bounded EWMA](GLOSSARY.md#fitting-a-model) is an EWMA whose
-  history has a maximum age: its weights decay along the clock as any
-  EWMA's do, but rows farther than `window_size` from the row drop out
-  instead of fading forever. It runs forward (a target) or backward (a
-  feature), streaming on uneven timestamps. Polars' `ewm_mean_by` has no
-  window and `rolling_mean_by` has no decay. [How a window operator weighs
-  the rows near each row](WINDOWS.md) gives the full definition.
-- **An [embargo](GLOSSARY.md#time)**, the delay on the clock between
-  predicting a row and learning from it: the model learns each row only
-  once its five minutes are known, so it never learns from the future.
-- **A factor from a two-stage regression**: a first-stage ridge fits the
-  factor on its inputs. Its out-of-sample residual (the factor's own move,
-  which its inputs do not explain) is computed in the same query as the
-  windows and written beside them, as a feature of the second stage.
-- **A robust regression**, `huber`, beside a ridge, on a price that jumps.
-- **An exact resume**: a fresh Python process loads the state the first
-  run saved, drops the rows that state has read, and goes on as one
-  unbroken run would.
+- **Forward and backward bounded EWMAs:** A [bounded EWMA](GLOSSARY.md#fitting-a-model) decays weights exponentially along the clock while dropping any row older than `window_size` instead of letting ancient rows linger forever. It runs backward for features and forward (`reverse=True`) for targets over uneven timestamps. Polars' `ewm_mean_by` has no hard cutoff window, and `rolling_mean_by` has no exponential decay. See [How a window operator weighs the rows near each row](WINDOWS.md) for the exact weighting formula.
+- **Strict leakage prevention via [embargo](GLOSSARY.md#time):** Holding each row for five minutes before learning guarantees that no model ever learns from a future price move before it has occurred.
+- **Two-stage residualization in the same pipeline:** The first-stage ridge fits a factor `d` on its inputs. Its out-of-sample residual captures the factor's independent move unexplained by those inputs and passes directly into the second stage as a feature.
+- **Robust estimation alongside ridge:** Comparing `huber` and `ewridge` side by side shows how Huber loss handles rare large price jumps.
+- **Bit-for-bit resume across processes:** A separate Python process loads the saved state, skips rows already read (whether learned or still waiting in the embargo buffer), and finishes the run identically to an uninterrupted pass.
 
-The recipe plants a price whose moves follow each trade's signed size,
-`flow`, and a factor's own move, `e`: right after each trade the mid price
-(`mid`) moves 0.5 per unit of flow and 0.3 per unit of `e`. So each row's
-forward mean holds that move, and the coefficients on `flow` and on the
-factor's residual are 0.5 and 0.3. The factor, `d`, is the sum of its three
-inputs plus `e`. The mid's other steps are a random walk, so how far it
-sits from its bounded EWMA over the last five minutes (the feature
-`stretch`) predicts nothing, and its coefficient is 0. One trade in a
-thousand is followed by a jump of 50.
+Here is the planted ground truth in the synthetic trades:
 
-1. **Make up three days of trades, one parquet file per day.**
-2. **Add the feature and the target as columns with
-   `.rheon.with_windows`.** `rp.ops.ewm_mean("mid", half_life="1m",
-   window_size="5m")` is the bounded EWMA of the last five minutes, and
-   `reverse=True` makes it look at the next five.
-3. **Fit the first-stage ridge of the factor on its inputs,** with
-   `.rheon.fit_predict` chained after `.rheon.with_windows` in the query
-   of step 2.
-4. **Take its residual as a column,** `resid_d`, with
-   `pl.col("factor").struct.field("resid_d")`, which reads the field
-   `resid_d` of the spec `factor`'s output column, and drop that output
-   column.
-5. **Write the columns to a file with `sink_parquet`,** which runs the
-   query and writes the result without holding it all in memory.
-6. **Give the bank two specs,** `robust` (a `huber` model) and `ridge` (an
-   `ewridge` model), on `flow`, `stretch` and `resid_d`, each with
-   `embargo="5m"`. `coef_every=0` writes each fit's coefficients on every
-   row.
-7. **Fit the rows up to noon on the second day.**
-8. **Save the state** (everything the bank has learned, and the rows it
-   holds for their embargo) with `bank.save`.
-9. **In a fresh Python process, load the state, and drop the rows it has
-   read** (learned, or held for their embargo) with `bank.skip_learned`.
-10. **Resume from the state on the rows that remain,** with the query's
-    `rheon.fit_predict(load_state=..., save_state=...)`, which saves the
-    state again when the run ends, and write the predictions with
-    `sink_parquet`.
-11. **Run one unbroken query over every row with the same specs, and
-    compare** its predictions and saved state with the resumed run's, and
-    each spec's coefficients with the planted ones.
+- Right after each trade, the mid-price (`mid`) moves by `0.5 × flow + 0.3 × e` plus small noise. Here `flow` is the trade's signed size and `e` is the independent component of factor `d`. Because the forward EWMA captures that move, the true coefficients on `flow` and the first-stage residual `resid_d` are `0.5` and `0.3`.
+- Factor `d` is the sum of its three observed inputs (`x0`, `x1`, `x2`) plus `e`. Only `d` and `x0`–`x2` are stored on disk, so the first-stage residual recovers `e`.
+- The rest of the mid-price path is a random walk, so `stretch` (how far `mid` sits from its past 5-minute bounded EWMA) has zero predictive power (true coefficient `0`).
+- Roughly 1 trade in 1,000 is followed by a ±50 jump.
+
+Follow these steps to run the pipeline, save mid-stream, and verify exact resume:
+
+1. **Generate three days of synthetic trades, one Parquet file per day.**
+2. **Compute the backward feature and forward target with `.rheon.with_windows`.** `rp.ops.ewm_mean("mid", half_life="1m", window_size="5m")` computes the past 5-minute bounded EWMA; adding `reverse=True` computes the next 5 minutes instead.
+3. **Chain the first-stage ridge regression** onto the same lazy query with `.rheon.fit_predict` to regress `d` on `x0`, `x1`, and `x2`.
+4. **Extract the first-stage out-of-sample residual** (`resid_d`) from the `factor` output column via `pl.col("factor").struct.field("resid_d")`, then drop the `factor` column.
+5. **Stream the engineered features and target to `features.parquet`** using `.sink_parquet` so nothing has to fit in memory.
+6. **Build a second-stage model bank with two specs:** `robust` (`huber`) and `ridge` (`ewridge`), both predicting `fwd` from `flow`, `stretch`, and `resid_d` with `embargo="5m"` and `coef_every=0` (emitting coefficients on every row).
+7. **Fit the bank on all rows up to noon on day two.**
+8. **Save the state with `bank.save("signal.state")`.** The saved file stores both the learned model parameters and the rows still buffered inside the 5-minute embargo.
+9. **In a new Python process, load `signal.state` and skip already-processed rows** with `bank.skip_learned`, which drops both rows already learned and rows already buffered for their embargo.
+10. **Resume over the remaining rows** with `.rheon.fit_predict(load_state=..., save_state=...)` and sink the output to `served.parquet`.
+11. **Run one uninterrupted query over all rows and compare** predictions, saved state bytes, and recovered coefficients against the resumed run and the planted ground truth.
 
 ```python
 from datetime import date, datetime, timedelta
@@ -364,8 +238,7 @@ bank.fit(pl.scan_parquet("features.parquet").filter(pl.col("ts") < datetime(2024
 bank.save("signal.state")                                        # the fits, and the rows still waiting out their embargo
 ```
 
-Steps 9 to 11 run in a fresh Python process, as they would on another
-machine that has the state file and the input:
+Steps 9 through 11 run in a separate Python process, just as they would on another machine that only has the state file and Parquet inputs:
 
 ```python
 from pathlib import Path
@@ -413,84 +286,40 @@ robust: on flow 0.506, 0.023 from 0.5 (root mean square); on resid_d 0.305; on s
 ridge: on flow 0.521, 0.079 from 0.5 (root mean square); on resid_d 0.325; on stretch -0.029
 ```
 
-**The resumed run writes what a run that never stopped writes.** The
-fresh process read the state saved at noon, dropped the 5,506 rows the
-state had already read, and wrote the predictions and the state an
-unbroken run writes, to the bit. A state file loads on macOS, Windows and
-Linux alike. Resumed on another operating system, its predictions match
-within `1e-12 × (1 + |value|)`, since the platforms' math libraries can
-round the last bit differently ([Resume from a saved
-state](how-to/resume-from-a-saved-state.md#check-that-it-worked)).
+**The resumed run matches an uninterrupted run bit for bit.** The second process loads the noon state, skips the 5,506 rows already processed, and reproduces both the exact floating-point predictions and the exact final state bytes of a single continuous pass. State files are portable across macOS, Windows, and Linux. When resumed on a different OS, predictions match within `1e-12 × (1 + |value|)` because platform math libraries can round the final bit differently ([Resume from a saved state](how-to/resume-from-a-saved-state.md#check-that-it-worked)).
 
-**The robust fit stays near the planted coefficients through the jumps,
-and the ridge strays further.** Averaged over the last two days, `huber`
-reads 0.506 on `flow` and 0.305 on the factor's residual, against the
-planted 0.5 and 0.3, and its coefficient on `flow` is 0.023 from 0.5 on a
-typical row, against the ridge's 0.079. A jump of 50 lands in the
-five-minute window of some fifty rows' targets. The ridge weighs each of
-those rows by its squared error, so every jump pulls its coefficients
-away, while `huber` down-weights the rows it misses by far.
+**Huber regression stays close to the true coefficients through jumps, while ridge gets pulled off course.** Averaged across the final two days, `huber` estimates `0.506` on `flow` and `0.305` on `resid_d` (versus the planted `0.5` and `0.3`). Its root-mean-square distance from `0.5` on `flow` is `0.023`, compared to `0.079` for `ewridge`. Because a single ±50 jump falls inside the 5-minute forward window of roughly fifty trades, squared error pulls the ridge coefficients sharply away, whereas `huber` down-weights large residuals.
 
-**Each part has a counterpart elsewhere. What one stream gives here is the
-combination.** Polars and pandas each bound an EWMA by a count of rows
-(Polars' `rolling_mean` with `weights=`, pandas' `rolling(n,
-win_type="exponential")`), and neither bounds one by a span of time. Asked
-for one, pandas refuses `win_type` on a window of time. In Polars, such an
-EWMA is written by hand, as a weighted aggregation inside `rolling`. The
-river library evaluates a model on targets that arrive late
-(`progressive_val_score`'s `delay=`), but its exponentially weighted
-statistics have no window of time. Here the bounded EWMAs, forward and
-back, the embargo, the factor's out-of-sample residual, the robust fit and
-the resume work together on one stream, from files to files.
+**Combining these pieces in one streaming pipeline avoids fragile glue code.** Both Polars (`rolling_mean` with `weights=`) and pandas (`rolling(n, win_type="exponential")`) bound exponential averages by row count rather than elapsed time. Pandas rejects `win_type` on time windows, and Polars requires writing a custom weighted aggregation inside `rolling`. Meanwhile, river's `progressive_val_score` supports delayed targets (`delay=`), but lacks time-bounded EWMAs. With rheon, the forward and backward bounded EWMAs, embargo, two-stage residualization, robust regression, and exact resume all run in one disk-to-disk streaming workflow.
 
 ## Prediction intervals on late-arriving residuals
 
-For a model whose target is known about 30 seconds after it was
-predicted, build a 90% prediction interval around each forecast. Enrich it by
-flagging the rows where a coefficient of the regression significantly
-changes, and where the correlation between the features does. All of it
-runs in one pass over the data, and each check is tested here against
-changes planted at known rows:
+When a model's target is not revealed until ~30 seconds after prediction time, standard online prediction intervals tend to oscillate and widen unnecessarily. This workflow builds a 90% conformal prediction interval that adapts to delayed feedback. In the same pass, it also flags statistically significant breaks in regression coefficients and shifts in feature correlation, checked against planted changes:
 
-- **Intervals that hold their coverage when targets arrive late:** a
-  conformal interval (`conformal=0.9`) on each prediction, learned as each
-  target becomes known (`label_clock`), with a step that adapts to how
-  many targets are waiting (`conformal_rate="auto"`).
-- **Per-row diagnostics:** a test, on every row, of whether the
-  regression's coefficients have moved (`emit_breaks`).
-- **A detector of the features' correlation:** `corrchange`, which flags
-  a change in how the features move together.
-- **Detectors tested against known truth:** `rp.sim.regimes` simulates
-  features whose correlation changes by regime, and reports where each
-  regime begins.
+- **Adaptive conformal intervals under delayed feedback:** Setting `conformal=0.9`, `label_clock`, and `conformal_rate="auto"` updates intervals as each target arrives and scales the step size automatically based on how many predictions are still waiting for targets.
+- **Per-row coefficient break testing:** `emit_breaks=True` tests on every row whether the regression coefficients have shifted.
+- **Feature correlation monitoring:** `corrchange` watches the feature pair and flags when their correlation changes.
+- **Simulated ground truth for detector validation:** `rp.sim.regimes` generates multi-regime feature streams with known transition points so you can verify detections directly.
 
-The recipe plants a correlation between the two features that takes turns
-between 0 and 0.7 every 5,000 rows, and a slope on `x_2` that flips from
-0.5 to −0.5 at row 10,000. The rows are trades about 0.1 seconds apart,
-each row's target becomes known 25 to 35 seconds after the trade, and its
-noise has heavy tails.
+Here is the planted ground truth in the synthetic stream:
 
-1. **Simulate the features' levels with `rp.sim.regimes`,** which also
-   returns the block of rows (one regime) each row is in.
-2. **Take the levels' changes with `diff()`,** since a correlation
-   detector reads changes, not levels.
-3. **Add each trade's time, the target, and the time each target becomes
-   known, as columns.**
-4. **Write the stream to a parquet file.**
-5. **Give the model `label_clock="known"`, `conformal=0.9`,
-   `conformal_rate="auto"` and `emit_breaks=True`,** and a second spec
-   with the default step, 0.05, for comparison.
-6. **Add a `corrchange` spec on the features.**
-7. **Run the query over the file, and write the readings to count to a
-   file with `sink_parquet`,** which runs the query and writes the result
-   without holding it all in memory.
-8. **Read each interval's share of targets covered, and its mean
-   half-width,** past the first five half-lives, with a query over that
-   file.
-9. **Read the break test's flags** before the slope flipped and after it.
-10. **Find the first correlation flag in each block of rows.** Every block
-    after the first begins with a planted change, so a flag in the first
-    block is a false alarm.
+- Trades arrive every ~0.1 seconds on average, with heavy-tailed target noise (scaled Student-t with 3 degrees of freedom).
+- Each row's target becomes known 25 to 35 seconds after prediction time (`known`).
+- The correlation between `x_1` and `x_2` alternates between `0` and `0.7` every 5,000 rows (four blocks across 20,000 rows).
+- The regression slope on `x_2` flips from `+0.5` to `−0.5` at row 10,000.
+
+Follow these steps to simulate the stream, fit the models, and verify interval width and detector accuracy:
+
+1. **Simulate feature levels with `rp.sim.regimes`**, which returns both the rows and each row's ground-truth regime block.
+2. **Convert levels to first differences with `diff()`**, because correlation change detectors operate on increments.
+3. **Add trade timestamps (`ts`), the heavy-tailed target (`y`), and per-row target arrival times (`known`).**
+4. **Write the stream to `live.parquet`.**
+5. **Configure two `ewridge` specs with `label_clock="known"` and `conformal=0.9`:** `model` uses `conformal_rate="auto"` plus `emit_breaks=True`, while `fixed` keeps the default step size (`0.05`) for comparison.
+6. **Add a `corrchange` spec** watching `x_1` and `x_2` sequentially.
+7. **Run the model bank lazily over `live.parquet`** and write coverage flags, interval half-widths, break flags, and correlation flags to `watched.parquet` with `.sink_parquet`.
+8. **Measure empirical coverage and mean half-width** for both conformal specs after the first five half-lives (`t >= 10_000`).
+9. **Count coefficient-break flags** before row 10,000 (false alarms) and find the first detection after the slope flips.
+10. **Find the first correlation flag in each regime block.** Block 0 has no change (any flag there is a false alarm); blocks 1 through 3 each begin with a planted shift.
 
 ```python
 from datetime import datetime
@@ -567,57 +396,27 @@ correlation changed at row 10000: flagged at row 10074
 correlation changed at row 15000: missed
 ```
 
-**Both intervals cover about 90% of the targets, and the adaptive one is
-narrower, 1.56 against 3.50.** About 300 trades, the last 30 seconds of
-them, wait for their targets at any time. At the default step, the
-interval learns of each miss 30 seconds late, overshoots and undershoots,
-and is wider on average.
-`"auto"` takes smaller steps the more rows wait. [Keep the coverage when
-targets arrive
-late](how-to/put-an-interval-on-a-prediction.md#keep-the-coverage-when-targets-arrive-late)
-measures the step on more streams.
+**Both intervals achieve ~90% coverage, but the adaptive step is less than half as wide (`1.56` vs. `3.50`).** At any instant, roughly 300 trades (the past 30 seconds) are waiting for their targets. With a fixed `0.05` step, delayed misses cause the interval width to overshoot and swing back and forth, inflating its average width. Setting `conformal_rate="auto"` shrinks the step size as more predictions queue up for feedback. See [Keep the coverage when targets arrive late](how-to/put-an-interval-on-a-prediction.md#keep-the-coverage-when-targets-arrive-late) for measurements across more streams.
 
-**The break test flagged nothing before the slope flipped, and the
-correlation detector found two of the three planted changes, with no false
-alarm.** The third fell 25 rows into a history, the rows a sequential test
-takes as its baseline, too few for the history's own constancy test to see
-it, so no monitored row was ever on the other side of it. The break test
-needs the targets of the rows after the flip, which arrive about 30 seconds
-late, so it flagged the flip 474 rows after it. [Test a
-detector on known truth](how-to/test-a-detector-on-known-truth.md) runs a
-detector over many simulated streams to measure its false alarms.
+**Neither detector triggers a false alarm, and the one missed correlation shift comes down to baseline alignment.** Because post-flip targets arrive ~30 seconds late (~300 trades), the break test triggers at row 10,474 (474 rows after the slope flips at row 10,000), with zero false alarms beforehand. `corrchange` catches the shifts at rows 5,000 and 10,000 with zero false alarms in block 0, and misses row 15,000. That third shift landed just 25 rows into a new 300-row baseline window. Because that was too brief for the baseline's constancy check to catch it, the monitoring window that followed sat entirely inside the new regime. See [Test a detector on known truth](how-to/test-a-detector-on-known-truth.md) to benchmark false-alarm rates across many simulated streams.
 
-**Each part has a counterpart elsewhere. What one pass gives here is the
-combination.** MAPIE's adaptive conformal inference updates its interval
-with a step you give (`gamma`). Salesforce's `online_conformal` (FACI)
-learns its step from the misses, with a tracker for each horizon it
-predicts, and river's `RegressionJackknife` reads quantiles of past
-residuals. Of the three, checked on 2026-11-08, none sets its step by how
-many targets are waiting. Here that interval, the per-row break test and
-the correlation detector run in the same pass as the model.
+**Existing conformal libraries do not scale step size by pending delayed targets.** MAPIE's adaptive conformal inference uses a fixed user-chosen `gamma`, Salesforce's `online_conformal` (FACI) learns a step per horizon from misses, and river's `RegressionJackknife` uses quantiles of past residuals. Checked on `2026-11-08`, none of the three adapts its step size to the count of targets currently in flight. In rheon, delay-aware intervals, coefficient break testing, and correlation monitoring all run inside the same pass as the model itself.
 
 ## Measure correlations on tick data
 
-Measure the correlation from asynchronous tick feeds with different
-timestamps. Sampling is corrected automatically, so you don't have to fix
-a sampling frequency grid that might accidentally wash out the real
-correlation effect:
+Estimating correlation from asynchronous tick feeds with unaligned timestamps is tricky. Sampling onto a fine fixed time grid introduces artificial zeros whenever an asset did not trade, washing out real correlation. Refresh-time sampling handles asynchronous timestamps automatically:
 
-- **Correlations from asynchronous ticks:** `rp.stream.refresh_time` puts
-  series that tick at their own times on *refresh times*, the times by
-  which every series has ticked again, and a model tracks their moves'
-  correlation there.
+- **Streaming refresh-time alignment:** `rp.stream.refresh_time` emits a new *refresh time* whenever every tracked series has ticked at least once since the previous refresh time, and an `ew_cov` model computes correlations directly on those aligned moves.
 
-The recipe plants three prices that share one move, each adding a move of
-its own as large, so the moves of any two correlate at 0.5.
+In this synthetic example, three assets share a common random walk plus equally sized independent random walks, so the true return correlation between every pair is `0.5`.
 
-1. **Make up the three series' trades, each at times of its own, in one
-   parquet file in clock order.**
-2. **Put the series on refresh times with `rp.stream.refresh_time`.**
-3. **Take each series' change from one refresh time to the next.**
-4. **Track the changes' correlations with an `ew_cov` spec.**
-5. **Read each series' last price every 0.1 clock units, for
-   comparison,** and correlate the changes there.
+Follow these steps to compare refresh-time sampling against a fixed `0.1`-unit grid:
+
+1. **Generate asynchronous trade ticks for three assets** (`AAA`, `BBB`, `CCC`) and write them to a single clock-ordered Parquet file (`ticks.parquet`).
+2. **Align the stream onto refresh times** with `rp.stream.refresh_time`.
+3. **Compute each asset's price change** between consecutive refresh times.
+4. **Estimate pairwise correlations** with an `ew_cov` spec (`half_life=float("inf")` weights every aligned interval equally).
+5. **Compare against a fixed grid** that snapshots each asset's last price every `0.1` clock units via as-of joins and correlates those grid changes.
 
 ```python
 import numpy as np
@@ -664,40 +463,29 @@ planted 0.5; on the refresh times: 0.34, 0.32, 0.36
 read every 0.1: 0.01, 0.02, 0.02
 ```
 
-**On refresh times the correlation is two thirds of the planted 0.5, and
-read every 0.1 clock units it all but vanishes.** Read so often, most
-moves are zero because a series has not ticked, so the moves of two series
-almost never fall together. [Series that tick at their own
-times](explanation/asynchronous-series.md) explains the fall, and [the two
-ways out](explanation/asynchronous-series.md#the-two-ways-out) of it.
+**Refresh-time sampling recovers two-thirds of the true `0.5` correlation (`0.32`–`0.36`), whereas sampling every `0.1` clock units collapses it to `0.01`–`0.02`.** At that high fixed frequency, most intervals contain no trade for a given asset, filling the series with zero changes that rarely align across assets. See [Series that tick at their own times](explanation/asynchronous-series.md) for why asynchronous sampling biases correlation downward and [the two ways out](explanation/asynchronous-series.md#the-two-ways-out).
 
-**Each part has a counterpart elsewhere. What one pass gives here is the
-combination.** Neither Polars nor pandas samples on refresh times, and
-Python's `hfhd` package and R's `highfrequency` package do, on series held
-in memory. Here the refresh times and the correlations on them run as
-queries over parquet files.
+**Refresh-time sampling runs directly as a streaming Parquet query.** Neither Polars nor pandas provides refresh-time alignment; Python's `hfhd` and R's `highfrequency` packages do, but require loading series into memory first. With rheon, both the refresh grid and the correlations on those aligned rows run lazily over Parquet files.
 
 ## Capabilities
 
-Look a capability up to find the step that shows it and a guide that
-covers it. For every model, function and parameter of
-the library, one line each, see [the feature index](FEATURES.md).
+Look up any capability here to jump straight to the step that demonstrates it or the dedicated guide that documents it. For a one-line reference to every model, function, and parameter in rheon, see [the feature index](FEATURES.md).
 
 | capability | what it gives you | shown in | guide |
 |---|---|---|---|
-| a target from a bounded EWMA that looks forward | the exponentially weighted mean of the rows after each row, up to a maximum distance on the clock, less the row's value | [build a signal](#build-a-forward-looking-signal-and-resume-it), step 2 | [Make a target that looks ahead](how-to/make-a-target-that-looks-ahead.md) |
-| a feature from a bounded EWMA that looks back | how far a value sits from its recent weighted mean, with rows older than the window dropped | [build a signal](#build-a-forward-looking-signal-and-resume-it), step 2 | [Make features that look back over the stream](how-to/make-window-features.md) |
-| `embargo` | each row predicted at its own clock value and learned only once its target is known, so no model learns from the future | [build a signal](#build-a-forward-looking-signal-and-resume-it), step 6 | [Learn targets known late](how-to/learn-targets-known-late.md) |
-| a two-stage regression | each first-stage fit's out-of-sample residual as a feature of the second stage | [build a signal](#build-a-forward-looking-signal-and-resume-it), steps 3 to 6 | [Fit on factor residuals](how-to/fit-on-factor-residuals.md) |
-| a half-life in time or in traded volume | a local fit that forgets on any sorted clock, with sessions and gaps measured in its units | [model selection](#automate-a-round-of-model-selection), step 2 | [Handle sessions, gaps and steps back](how-to/handle-sessions-gaps-and-steps-back.md) |
-| many combinations of factors and targets, with multiple specs | every feature set at every half-life, for every target, in several specs, from one read of the rows | [model selection](#automate-a-round-of-model-selection), step 2 | [Grids, instances and slots](explanation/grids-and-instances.md) |
-| one pass that detects changes of coefficients, selection and regimes | a break test, the grid point chosen on each row and a regime's age, beside the fits they watch | [model selection](#automate-a-round-of-model-selection), steps 2 to 5 | [Detect a break](how-to/detect-a-break.md) |
-| model selection made out-of-sample | the grid point whose exponentially weighted out-of-sample error is lowest so far, chosen on each row from the rows before it | [model selection](#automate-a-round-of-model-selection), step 2 | [Choose among a grid's settings as the stream runs](how-to/choose-among-a-grid-online.md) |
-| scores of an output too large to hold | one call over a query of the output, which adds up sums per slot a chunk at a time | [model selection](#automate-a-round-of-model-selection), step 6 | [Score an output too large to hold](how-to/evaluate-an-output-frame.md#score-an-output-too-large-to-hold) |
-| robust regression | a fit that down-weights the rows it misses by far, such as jumps | [build a signal](#build-a-forward-looking-signal-and-resume-it), step 6 | [The robust scale](explanation/robust-scale.md) |
-| an exact resume | a saved state goes on in a fresh process as one unbroken run would, dropping the rows it has read | [build a signal](#build-a-forward-looking-signal-and-resume-it), steps 8 to 11 | [Resume from a saved state](how-to/resume-from-a-saved-state.md) |
-| intervals when targets arrive late | a conformal interval whose step adapts to the targets still waiting | [intervals](#prediction-intervals-on-late-arriving-residuals), steps 5 and 8 | [Put an interval on a prediction](how-to/put-an-interval-on-a-prediction.md) |
-| per-row break tests | a test on every row of whether a regression has broken | [intervals](#prediction-intervals-on-late-arriving-residuals), steps 5 and 9 | [Detect a break](how-to/detect-a-break.md) |
-| a detector of the features' correlation | a flag where the features' correlations change | [intervals](#prediction-intervals-on-late-arriving-residuals), steps 6 and 10 | [Detect a break](how-to/detect-a-break.md#watch-the-features-correlations-with-corrchange) |
-| a detector tested against known truth | a simulated stream with planted regime changes, and each change matched to the detector's flag | [intervals](#prediction-intervals-on-late-arriving-residuals), steps 1 and 10 | [Test a detector on known truth](how-to/test-a-detector-on-known-truth.md) |
-| correlations from asynchronous ticks | series that tick at their own times, aligned on refresh times | [tick data](#measure-correlations-on-tick-data), steps 2 to 4 | [Align series that tick at their own times](how-to/align-series-that-tick-at-their-own-times.md) |
+| forward-looking bounded EWMA target | exponentially weighted mean of future rows up to a hard clock cutoff, minus the current value | [build a signal](#build-a-forward-looking-signal-and-resume-it), step 2 | [Make a target that looks ahead](how-to/make-a-target-that-looks-ahead.md) |
+| backward-looking bounded EWMA feature | distance from a recent weighted mean with observations older than the window dropped | [build a signal](#build-a-forward-looking-signal-and-resume-it), step 2 | [Make features that look back over the stream](how-to/make-window-features.md) |
+| `embargo` | predicts each row immediately and waits to learn until its target is known, preventing future leakage | [build a signal](#build-a-forward-looking-signal-and-resume-it), step 6 | [Learn targets known late](how-to/learn-targets-known-late.md) |
+| two-stage regression | feeds a first-stage model's out-of-sample residual directly as a feature into a second-stage model | [build a signal](#build-a-forward-looking-signal-and-resume-it), steps 3 to 6 | [Fit on factor residuals](how-to/fit-on-factor-residuals.md) |
+| half-lives in time or traded volume | local fits decaying along any sorted clock, with sessions and gap caps in that clock's units | [model selection](#automate-a-round-of-model-selection), step 2 | [Handle sessions, gaps and steps back](how-to/handle-sessions-gaps-and-steps-back.md) |
+| multi-spec factor and target grids | fits every feature set and half-life across multiple targets and specs in a single read | [model selection](#automate-a-round-of-model-selection), step 2 | [Grids, instances and slots](explanation/grids-and-instances.md) |
+| single-pass break and regime monitoring | runs coefficient break tests, online selection tracking, and regime age alongside the models | [model selection](#automate-a-round-of-model-selection), steps 2 to 5 | [Detect a break](how-to/detect-a-break.md) |
+| online out-of-sample model selection | selects the grid point with the lowest exponentially weighted prior error on every row | [model selection](#automate-a-round-of-model-selection), step 2 | [Choose among a grid's settings as the stream runs](how-to/choose-among-a-grid-online.md) |
+| streaming evaluation of large outputs | scores every slot in one lazy pass chunk by chunk without loading the output file into RAM | [model selection](#automate-a-round-of-model-selection), step 6 | [Score an output too large to hold](how-to/evaluate-an-output-frame.md#score-an-output-too-large-to-hold) |
+| robust regression | down-weights large residuals so sudden jumps do not pull coefficients off course | [build a signal](#build-a-forward-looking-signal-and-resume-it), step 6 | [The robust scale](explanation/robust-scale.md) |
+| exact process-to-process resume | loads saved state in a new process, skips already-read rows, and continues identically | [build a signal](#build-a-forward-looking-signal-and-resume-it), steps 8 to 11 | [Resume from a saved state](how-to/resume-from-a-saved-state.md) |
+| prediction intervals for delayed targets | conformal intervals whose step size adapts to the number of pending targets | [intervals](#prediction-intervals-on-late-arriving-residuals), steps 5 and 8 | [Put an interval on a prediction](how-to/put-an-interval-on-a-prediction.md) |
+| per-row coefficient break tests | tests on every row whether regression coefficients have shifted significantly | [intervals](#prediction-intervals-on-late-arriving-residuals), steps 5 and 9 | [Detect a break](how-to/detect-a-break.md) |
+| feature correlation change detector | flags shifts in how features co-move over time | [intervals](#prediction-intervals-on-late-arriving-residuals), steps 6 and 10 | [Detect a break](how-to/detect-a-break.md#watch-the-features-correlations-with-corrchange) |
+| detector validation against known truth | simulates streams with planted regime switches and checks detections against ground truth | [intervals](#prediction-intervals-on-late-arriving-residuals), steps 1 and 10 | [Test a detector on known truth](how-to/test-a-detector-on-known-truth.md) |
+| correlations from asynchronous ticks | aligns unaligned tick feeds on refresh times before estimating correlations | [tick data](#measure-correlations-on-tick-data), steps 2 to 4 | [Align series that tick at their own times](how-to/align-series-that-tick-at-their-own-times.md) |

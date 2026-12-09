@@ -3,76 +3,40 @@
 
 > **GitHub project:** [github.com/rheon-dev/rheon](https://github.com/rheon-dev/rheon)
 >
-> **Formerly polars-online:** from 2.0.0 the package is called rheon, and its Polars interface is the module `rheon.polars`. The models, their numbers and their saved states are unchanged, and [The 2.0 rename](docs/VERSIONS.md#the-20-rename) lists the names a 1.x program changes.
+> **Formerly polars-online:** starting in 2.0.0, the package is named `rheon` and its Polars interface lives in `rheon.polars`. All models, numerical results, and saved state files are unchanged. See [The 2.0 rename](docs/VERSIONS.md#the-20-rename) for the exact 1.x-to-2.0 name mapping.
 >
-> **Every feature, one line each:** [FEATURES.md](docs/FEATURES.md) · **Four complete use cases on model selection, stability, factors, asynchronous streams:** [HIGHLIGHTS.md](docs/HIGHLIGHTS.md)
+> **Full feature index (one line per feature):** [FEATURES.md](docs/FEATURES.md) · **Four end-to-end workflows (model selection, stability, factor construction, asynchronous tick streams):** [HIGHLIGHTS.md](docs/HIGHLIGHTS.md)
 
-rheon fits models online, one row at a time, with bounded memory over
-unlimited data. It is written in Rust, and its online least squares
-consumes over ten million rows a second on 20 factors from a parquet file
-on an M4 MacBook Pro. There are dozens of models, each checked against
-slower libraries by tens of thousands of tests, and by comparison fits
-over every parameter on more than a dozen public data sets and far more
-generated data.
+rheon fits statistical and machine learning models online, one row at a time, using bounded memory over arbitrarily large datasets. Its core is written in Rust: online least squares processes over 10 million rows per second across 20 factors from a Parquet file on an M4 MacBook Pro. The library ships forty-seven models, verified against established libraries through tens of thousands of tests and parameter-by-parameter comparisons across more than a dozen public datasets and extensive synthetic data.
 
-Although efficient and fast on any data set, rheon really shines on
-ordered data, where sharding does not help, and rheon's speed is unmatched
-over parquet data. Most models support a rolling fit that decays the past:
-over ordered data it approximates a local fit over a recent window at each
-step, using rows, time or any increasing number as a clock. It natively
-handles the clock issues of real-world data, such as a break in the clock
-between days, or a different clock for each group. Every prediction comes
-from the past, so rolling diagnostics never use the future. An embargo
-keeps a target that averages over the future from training the past.
+While fast on any tabular data, rheon is built specifically for ordered streams where sharding does not help, and its throughput over Parquet files is hard to match. Most models support exponentially decayed local fits that adapt to recent data along any increasing clock (row counts, timestamps, or numeric counters such as cumulative volume). Real-world clock issues like overnight session breaks, large gaps, and independent clocks per group are handled natively. Every prediction uses only past rows, so diagnostics stay strictly out-of-sample, and built-in embargoes prevent forward-looking targets from leaking future data into earlier estimates.
 
-Many models, or many settings of one model, are fit in the same pass over
-ordered data, and computed in parallel where possible. That makes a large
-scan for model selection much faster than fitting each candidate on its
-own. rheon supports rolling regime detection, both with explicit regime
-models and by exposing the fitted weights and diagnostics of a rolling
-model. It can save and continue its state, so it can checkpoint a model
-and update it on new data as the data become available.
+You can fit many different models, or a full grid of settings for one model, in a single pass over the data, parallelized across CPU cores. That makes large model-selection grids dramatically faster than fitting each option separately. Online regime detection is supported both through dedicated regime models and by exposing time-varying weights and diagnostics from rolling fits. Model state can be saved and resumed cleanly, letting you pause a run and keep learning as new data arrives.
 
-rheon is tightly integrated with [Polars](https://pola.rs): models can use
-Polars expressions to produce lagged factors, and rheon adds tools of its
-own. It includes a rolling EWMA window, which bounds the past's weight to a
-window and so avoids the "infinite decay" problem. It also supports a
-forward target, such as a reverse EWMA that runs from the next row into the
-future. It generates those targets as it runs the models, so it all
-happens in one pass, with no target or formula columns saved first. The
-embargo keeps such a target from leaking the future into the current
-estimate and its diagnostics. All of this can be checkpointed and resumed,
-over static data and in stream processing.
+Tight integration with [Polars](https://pola.rs) lets you define lagged features with standard Polars expressions or use rheon's own streaming window operators. Those include bounded EWMAs, which drop observations older than a hard time window so ancient rows do not linger forever, and forward-looking targets such as a reverse EWMA over upcoming rows. Forward targets are generated on the fly in the same pass, so you do not need to precompute or materialize target columns first. Meanwhile, the embargo keeps future information out of every prediction and diagnostic. The entire workflow can be saved and resumed on both static Parquet archives and live streams.
 
 | section | what it covers |
 |---|---|
 | [Introduction](#introduction) | [a first fit](#a-first-fit) · [the idea](#the-idea) · [terminology](#terminology) · [what you can rely on](#what-you-can-rely-on) · [install](#install) |
-| [What you can do with it](#what-you-can-do-with-it) | four use cases run end to end in [HIGHLIGHTS.md](docs/HIGHLIGHTS.md), and the capabilities they show |
-| [Where to go next](#where-to-go-next) | [the feature index](docs/FEATURES.md), every feature with a line and a link · the pages for each task, by kind |
-| [Models](#models) | the five families, each linking its models' entries in [MODELS.md](docs/MODELS.md) |
-| [What this is not](#what-this-is-not) | what rheon leaves to Polars and to other tools |
-| [Contributing and license](#contributing-and-license) | building from a checkout, and the license |
+| [What you can do with it](#what-you-can-do-with-it) | four end-to-end examples in [HIGHLIGHTS.md](docs/HIGHLIGHTS.md) and the capabilities they demonstrate |
+| [Where to go next](#where-to-go-next) | [the feature index](docs/FEATURES.md) (one line and link per feature) · documentation map by task and kind |
+| [Models](#models) | all five model families, linking each model's entry in [MODELS.md](docs/MODELS.md) |
+| [What this is not](#what-this-is-not) | scope boundaries: what rheon leaves to Polars and other tools |
+| [Contributing and license](#contributing-and-license) | building from a git checkout and licensing |
 
 ## Introduction
 
-Here is a first model fit and an introduction to the library.
+Start with a complete working example, then review rheon's core concepts, terminology, guarantees, and installation options.
 
 ### A first fit
 
-In this first fit you regress each stock's return on two features over a
-made-up trading day. You know the day's true betas (the coefficients of
-the return on each feature), and you read back the betas the model found. It takes
-five steps, each with its result. To run it, install the library and numpy
-with `pip install "rheon[polars,numpy]"` ([Install](#install) has the
-requirements).
+In this example, you regress stock returns on two features across a simulated trading day. Because the true betas (coefficients on each feature) are known, you can check how accurately the model recovers them. To run it, install rheon with Polars and NumPy via `pip install "rheon[polars,numpy]"` (see [Install](#install) for details).
 
-A *spec* describes one model. A *model bank*
-([`ModelBank`](https://rheon-dev.github.io/rheon/rheon.html#rheon.polars.ModelBank))
-fits a set of models together in one pass over the rows, one for each spec
-and each group (the rows that share one value of the column `group=` names,
-here each stock). `.rheon.fit_predict`, chained on a query (a chain of Polars
-steps that runs only when you ask for its result), runs a bank over the
-query's rows and adds the specs' output to them.
+Three concepts drive the code:
+
+- A **spec** describes one model: its model family, input columns, and time-decay behavior.
+- A **model bank** ([`ModelBank`](https://rheon-dev.github.io/rheon/rheon.html#rheon.polars.ModelBank)) fits one or more specs together in a single pass, maintaining an independent model for each spec and each group (here, each `stock_id`).
+- `.rheon.fit_predict`, chained onto a Polars lazy query (a pipeline of steps that runs only when you ask for results), feeds rows through a model bank and appends each spec's outputs to the stream.
 
 ```python
 from datetime import datetime
@@ -141,8 +105,7 @@ ahead = rp.spec.ewridge(
 ahead_out = pl.scan_parquet("prices.parquet").rheon.fit_predict([ahead]).rheon.unnest([ahead]).collect()   # each row's prediction of fwd_ret
 ```
 
-**Step 1 makes up the input,** `prices`, and saves it to a parquet file.
-It begins with these rows:
+**Step 1 generates synthetic input data** (`prices`) and writes it to a Parquet file so every later step reads it lazily. The first six rows look like this:
 
 | ts | stock_id | signal_a | signal_b | ret |
 |---|---|---:|---:|---:|
@@ -153,16 +116,7 @@ It begins with these rows:
 | 09:30:04 | B | -0.54 | -0.08 | -0.08 |
 | 09:30:05 | C | 0.36 | -0.01 | 0.24 |
 
-**Step 2 fits the rows before 15:30, each with the same weight, and saves
-the state, everything the bank has learned.** `whole` is a ridge
-regression solved from running sums (the decayed sums a model keeps in
-place of its rows), and `half_life=float("inf")` forgets nothing. So at
-every row its fit is the batch fit over the rows it has learned, and its
-state is a complete summary of those rows, worth saving and serving.
-`.rheon.fit_predict` adds one column per spec, named after the spec,
-whose value in each row is a record of named fields (its type is Polars'
-`Struct`). `.rheon.unnest`, chained after it, spreads the fields into
-columns. For stock A, `flat` begins:
+**Step 2 fits an equally weighted ridge regression on rows before 15:30 and saves the learned state.** The `ewridge` spec computes ridge regression from running sums (compact statistics stored instead of raw rows). Setting `half_life=float("inf")` turns off decay so every row carries equal weight. At any point in the stream, the fit matches a full regression over all rows learned so far, which makes the saved state a faithful summary for serving future data. Calling `.rheon.fit_predict` adds one output column per spec (a Polars `Struct` named after the spec), and chaining `.rheon.unnest` expands its fields into regular columns. For stock A, `flat` starts with:
 
 | ts | ret | pred_ret | resid_ret | weight_sum | withheld_reason |
 |---|---:|---:|---:|---:|---|
@@ -172,16 +126,9 @@ columns. For stock A, `flat` begins:
 | 09:30:09 | 1.22 | -0.47 | 1.69 | 3 | null |
 | 09:30:12 | -1.18 | 1.64 | -2.81 | 4 | null |
 
-`pred_ret` is each row's prediction, made from the stock's rows before it,
-and `resid_ret` is `ret` less `pred_ret`. `weight_sum` is the weight behind
-that prediction: here the count of the stock's rows learned so far. A
-stock's first three rows have too little behind them, so `pred_ret` is
-null and `withheld_reason` says why ([Warm-up gates](docs/MODELS.md#warm-up-gates)).
+Each row's `pred_ret` comes strictly from earlier rows of that stock, and `resid_ret` is `ret` minus `pred_ret`. `weight_sum` shows how much weight backed that prediction (here, the count of prior rows learned for that stock). The first three rows for each stock do not have enough observations yet, so rheon leaves `pred_ret` null and records why in `withheld_reason` ([Warm-up gates](docs/MODELS.md#warm-up-gates)).
 
-**Step 3 reads the fit back from the saved state, and serves the last half
-hour from it.** The state holds each stock's fit, near the average of the
-true betas until 15:30: 0.48 on `signal_a`, whose beta rises from 0.2 to
-0.75, and -0.2 on `signal_b`. `saved` holds it:
+**Step 3 inspects the saved state and serves predictions for the final half hour.** The coefficients saved at 15:30 sit right around the average true betas up to that time: `0.48` on `signal_a` (whose true beta ramps from `0.2` to `0.75` by 15:30) and `-0.2` on `signal_b`. Here is `saved`:
 
 | group | intercept | signal_a | signal_b |
 |---|---:|---:|---:|
@@ -189,9 +136,7 @@ true betas until 15:30: 0.48 on `signal_a`, whose beta rises from 0.2 to
 | B | -0.01 | 0.45 | -0.19 |
 | C | 0.01 | 0.48 | -0.20 |
 
-`served` predicts the rows from 15:30 with that state, and learns nothing
-from them, so its `weight_sum` stays at the 7,200 rows of each stock the
-state learned. For stock A it begins:
+Calling `.rheon.predict("bank.state")` predicts the rows from 15:30 onward using that fixed state without learning from them. Because nothing new is learned, `weight_sum` stays at 7,200 rows per stock. For stock A, `served` begins:
 
 | ts | pred_ret | weight_sum |
 |---|---:|---:|
@@ -199,19 +144,9 @@ state learned. For stock A it begins:
 | 15:30:03 | 0.22 | 7200 |
 | 15:30:06 | 0.72 | 7200 |
 
-[Resume from a saved state](docs/how-to/resume-from-a-saved-state.md)
-shows how to go on learning from new rows instead.
+To keep learning from new rows instead of serving a frozen state, see [Resume from a saved state](docs/how-to/resume-from-a-saved-state.md).
 
-**Step 4 fits locally, following the recent rows.** Give the same spec a
-clock (the column that says how far apart two rows are, here the
-timestamps `ts`), `gap_cap="5m"` (required with a clock: a gap longer than
-five minutes decays as five), and `half_life="10m"`. Each row's weight then halves every ten
-minutes of `ts`. The fit is now local: it describes the recent past, and
-it moves from row to row, so its final state is a poor summary of the day
-([Local fits](docs/explanation/time-and-decay.md#local-fits)). `coef_every=0` writes, on every row,
-the betas the model holds after that row, from its latest solve. Each hour
-from 10:30, stock A's beta on `signal_a` climbs with the true one, which is
-0.29, 0.38, 0.48, 0.57, 0.66 and 0.75 at those times:
+**Step 4 switches to a local fit that tracks recent data.** Give the spec a clock (timestamp column `ts`), `gap_cap="5m"` (required whenever you set a clock: gaps longer than five minutes decay as five minutes), and `half_life="10m"`. Now each row's weight halves every ten minutes of elapsed time. Because this fit is local and shifts over the day, saving only the final state does not summarize the whole session ([Local fits](docs/explanation/time-and-decay.md#local-fits)). Setting `coef_every=0` outputs the model's current betas on every row (after learning that row, from the latest solve). Hourly from 10:30 onward, stock A's estimated beta on `signal_a` tracks the true values (`0.29`, `0.38`, `0.48`, `0.57`, `0.66`, and `0.75`):
 
 | ts | coef_ret_signal_a | coef_ret_signal_b |
 |---|---:|---:|
@@ -222,18 +157,7 @@ from 10:30, stock A's beta on `signal_a` climbs with the true one, which is
 | 14:30:00 | 0.66 | -0.22 |
 | 15:30:00 | 0.72 | -0.18 |
 
-**Step 5 predicts a target that looks ahead.** `fwd_ret`, a Polars
-expression (a column computation, such as `pl.col("x") + 1`) written with
-`rp.ops.ewm_mean(..., reverse=True)`, is the mean of the stock's returns over
-the next ten minutes, weighted by time. Its value at a row is known only
-ten minutes later. With `embargo="10m"`, the bank predicts each row where
-it sits and learns from it ten minutes later. So `ahead` learns nothing
-from 9:30 to 9:40. `resid_fwd_ret` is null on every row, because no row's
-target is known when the row is predicted. `fit_predict` refuses an
-`embargo` shorter than the target's ten minutes ([Why every prediction is
-out-of-sample](docs/explanation/out-of-sample.md)). `weight_sum`
-is now a decayed weight, less than the count of rows learned. For stock A,
-every five minutes:
+**Step 5 predicts a forward-looking target.** `fwd_ret` is a Polars expression (a column computation like `pl.col("x") + 1`) built with `rp.ops.ewm_mean(..., reverse=True)`. It computes each stock's time-weighted mean return over the next ten minutes, so its value at any row is not known until ten minutes after that row. With `embargo="10m"`, the bank predicts each row immediately and waits ten minutes before learning from it. That means `ahead` learns nothing between 09:30 and 09:40, and `resid_fwd_ret` stays null on every row because the target is not yet known at prediction time. `.rheon.fit_predict` rejects any `embargo` shorter than the target's ten-minute lookahead ([Why every prediction is out-of-sample](docs/explanation/out-of-sample.md)). Under decay, `weight_sum` is now a decayed weight rather than a raw row count. Sampled every five minutes for stock A:
 
 | ts | pred_fwd_ret | resid_fwd_ret | weight_sum |
 |---|---:|---:|---:|
@@ -245,85 +169,53 @@ every five minutes:
 
 ### The idea
 
-Here are a few points to remember about fitting models with rheon.
+Keep these five design principles in mind when fitting models with rheon.
 
-**Every prediction and diagnostic is out-of-sample.** The bank predicts each
-row and computes its diagnostics from what the models learned before it, and
-only then learns from the row ([DIAGNOSTICS.md](docs/DIAGNOSTICS.md)
-says what each diagnostic measures).
+**Every prediction and diagnostic is out-of-sample.** For every row, the model bank computes predictions and diagnostics using only what it learned from earlier rows, and learns from the current row afterward. See [DIAGNOSTICS.md](docs/DIAGNOSTICS.md) for what each diagnostic measures.
 
-**The stream can be far larger than memory.** A bank keeps only what its
-models have learned, and the rows an `embargo` or a window still holds. To fit
-parquet files larger than memory, start the query with
-`pl.scan_parquet("ticks/*.parquet")` before `.rheon.fit_predict`, and end it
-with `.sink_parquet("fitted.parquet")`, which writes the result to a file, in
-place of `.collect()`. A `sort`, a `collect()` before the bank or a
-`rolling` over groups holds its whole input ([What streams, and what does
-not](docs/explanation/chunk-invariance-and-streaming.md#what-streams-and-what-does-not)).
+**Streams can be far larger than memory.** A model bank stores only its model state plus any rows waiting on an `embargo` or active window. To process Parquet files larger than RAM, open the query with `pl.scan_parquet("ticks/*.parquet")`, chain `.rheon.fit_predict(...)`, and finish with `.sink_parquet("fitted.parquet")` instead of `.collect()`. Avoid Polars operations like `sort`, an early `collect()`, or grouped `rolling` before the bank, because they materialize the entire input in memory ([What streams, and what does not](docs/explanation/chunk-invariance-and-streaming.md#what-streams-and-what-does-not)).
 
-**Row order matters when a model forgets, and when a spec has a clock.**
-With a *decay*, older rows count less, and a spec with a clock refuses a
-row that steps back on it. So sort the rows by time with Polars' `sort`, in
-the query before the bank, unless they arrive sorted. A `sort` holds every
-row of its input while it sorts, so write a stream larger than memory to
-its files in order. Without a decay or a clock, the models that solve or
-accumulate give the same answer in any order ([Without a
-decay](docs/explanation/time-and-decay.md#without-a-decay) says why, and
-[the models at a glance](docs/MODELS.md#the-models-at-a-glance) gives each model's kind).
+**Row order matters whenever a model decays or uses a clock.** With decay enabled, older rows carry less weight, and any spec with a `clock` rejects rows that move backward in time. If your rows are not already ordered, sort them in Polars before the bank. Because `sort` holds the entire input in memory, write larger-than-memory datasets to disk in clock order ahead of time. Without decay or a clock, closed-form and accumulation models give the same result in any row order ([Without a decay](docs/explanation/time-and-decay.md#without-a-decay); see [the models at a glance](docs/MODELS.md#the-models-at-a-glance) for each model's category).
 
-**Features and targets can be windows over the stream, written as Polars
-expressions.** A feature can look back, such as the last minute's
-time-weighted mean of the mid, added as a column in the query before the
-bank. A target can look ahead, such as the next minute's VWAP less the mid,
-named in the spec's `targets` and learned once its minute has passed.
-Windows always need the rows in time order ([Make features that look
-back over the stream](docs/how-to/make-window-features.md)).
+**Features and targets can use streaming windows expressed in Polars.** Backward-looking features (such as a 1-minute time-weighted mean of the mid-price) are added as columns in the query before the bank. Forward-looking targets (such as the next minute's VWAP minus the mid-price) go directly into `targets` and are learned once that minute has elapsed. Window operators always require rows in clock order ([Make features that look back over the stream](docs/how-to/make-window-features.md)).
 
-**A model bank runs three ways, with the same numbers from each.** It runs
-inside a Polars query with `.rheon.fit_predict`, in your own Python loop
-calling `ModelBank.fit_predict` on each chunk, or from the standalone
-`rheon` command line, without Python. Three how-tos show each:
-run a bank [in a query](docs/how-to/run-a-bank-in-a-query.md), [in a Python
-loop](docs/how-to/run-a-bank-in-a-python-loop.md) or [from the command
-line](docs/how-to/run-a-bank-from-the-command-line.md).
+**A model bank runs three ways and gives identical numbers in all three.** You can run it inside a Polars query with `.rheon.fit_predict`, drive it chunk by chunk in your own Python loop with `ModelBank.fit_predict`, or run the standalone `rheon` command-line program with no Python at all. Guides cover each mode: [in a query](docs/how-to/run-a-bank-in-a-query.md), [in a Python loop](docs/how-to/run-a-bank-in-a-python-loop.md), and [from the command line](docs/how-to/run-a-bank-from-the-command-line.md).
 
 ### Terminology
 
-rheon uses these words in a sense of its own. The
-[glossary](docs/GLOSSARY.md) defines every other word the docs use for
-the library:
+rheon uses a few terms in specific ways. The [glossary](docs/GLOSSARY.md) defines the full vocabulary used across the documentation:
 
 | term | meaning |
 |---|---|
-| **spec** | the description of one model: which model, which columns it reads, and how it treats time. `rp.spec.ewridge(...)` builds one |
-| **model bank**, or *the bank* | a set of models, one for each spec and each group, fitted together over the same rows, and the Python object that holds them, [`ModelBank`](https://rheon-dev.github.io/rheon/rheon.html#rheon.polars.ModelBank). *The bank* always means a model bank |
-| **stream** | the rows in the order the bank reads them |
-| **chunk** | one of the pieces the bank takes the stream in, one at a time: `chunk_size` rows in a query, 100,000 by default, or each frame passed to `ModelBank.fit_predict` |
-| **state** | everything a bank has learned |
-| **clock**, **decay** | the column, named by `clock=`, that says how far apart two rows are, and the forgetting measured along it: each row's weight halves every `half_life` of the clock ([Time and decay](docs/explanation/time-and-decay.md)) |
-| **`weight_sum`** | the *weight behind the state* that produced a row's prediction, which `min_weight` reads ([`weight_sum`: the weight behind a prediction](docs/explanation/warm-up-and-readiness.md#weight_sum-the-weight-behind-a-prediction)) |
+| **spec** | the configuration of one model: which model to fit, which columns it reads, and how it handles time (built by functions like `rp.spec.ewridge(...)`) |
+| **model bank**, or **bank** | a collection of models (one per spec and per group) fitted together over the same rows, held by [`ModelBank`](https://rheon-dev.github.io/rheon/rheon.html#rheon.polars.ModelBank) |
+| **stream** | the sequence of input rows in the order the bank reads them |
+| **chunk** | one slice of the stream processed at a time: `chunk_size` rows in a Polars query (100,000 by default), or each frame passed to `ModelBank.fit_predict` |
+| **state** | everything a model bank has learned (plus any buffered rows waiting on an embargo or window) |
+| **clock**, **decay** | `clock=` names the column measuring distance between rows; decay halves each past row's weight every `half_life` units along that clock ([Time and decay](docs/explanation/time-and-decay.md)) |
+| **`weight_sum`** | the total decayed weight behind a prediction, checked against `min_weight` ([`weight_sum`: the weight behind a prediction](docs/explanation/warm-up-and-readiness.md#weight_sum-the-weight-behind-a-prediction)) |
 
 ### What you can rely on
 
-These hold for every spec, however a bank is run:
+These guarantees apply to every spec, regardless of how you run the bank:
 
 | | |
 |---|---|
-| **out-of-sample predictions** | every row is predicted before its own target is learned ([Why every prediction is out-of-sample](docs/explanation/out-of-sample.md)), and a target that looks ahead is learned only once its window has closed ([Make a target that looks ahead](docs/how-to/make-a-target-that-looks-ahead.md)) |
-| **bounded memory** | memory grows with the models' state and the rows a delay or a window holds, and never with the number of rows that have passed ([Where the time and memory go](docs/explanation/where-the-time-and-memory-go.md)) |
-| **any chunking** | one chunk or a thousand, with or without a save and resume in the middle, gives the same numbers, to the last bit. Only which rows carry the coefficients can change: `coef`, and `support_coef` and the standard errors beside it ([Chunk invariance and streaming](docs/explanation/chunk-invariance-and-streaming.md)) |
-| **any thread count** | the thread count, set with a bank's `threads=` (or `RHEON_MAX_THREADS` for every bank that does not set it), changes only the speed. The bank's threads share the work by spec and group: with 64 groups, 14 threads process 7.3× the rows per second of one ([Use more cores](docs/how-to/use-more-cores.md)) |
-| **unusable values** | in a feature, target or weight, NaN, ±inf and any magnitude above `1e100` count as null, as does a weight other than 0 below `1e-100` ([the range of numbers](docs/DATA-QUALITY.md#the-range-of-numbers)), so a sentinel such as `1e300` never reaches a model. A sentinel inside that range, such as `-999`, does, and [`bank.check()`](docs/how-to/check-data-quality.md) flags one that recurs. A null target leaves the row predicted and the clock moving, and a null feature or weight skips the row: no prediction, and nothing learned ([Hold a row back](docs/how-to/hold-a-row-back.md)) |
-| **zero weights** | a row of weight 0 is predicted, but the model learns nothing from it and it moves no clock: the next row decays as if it were not there ([Weight rows](docs/how-to/weight-rows.md)) |
-| **one `weight_sum`** | `weight_sum` means the same in every model, so one `min_weight` means the same for every spec in a bank ([`weight_sum`: the weight behind a prediction](docs/explanation/warm-up-and-readiness.md#weight_sum-the-weight-behind-a-prediction)) |
-| **a clock policy** | a spec with a clock caps each step at `gap_cap`, and applies `session_gap` at a session boundary. A step back the model would learn from is refused, naming the row, unless `restart_after_step_back` makes it a reset, or `on_step_back="skip"` drops the late row with every output null and nothing learned ([Handle sessions, gaps and steps back](docs/how-to/handle-sessions-gaps-and-steps-back.md)) |
-| **named mistakes** | every keyword is checked against its type when the spec is built, and a missing column is reported, with the spec that wanted it and the role it had there, before the bank learns any row |
-| **tested** | 5,984 Rust tests and 25,967 Python cases, counted on 2026-12-02 as the `#[test]` lines under `crates/` and by `uv run pytest --collect-only -q`, held to independent libraries such as scikit-learn, statsmodels and river and to adversarial streams, run on Linux and Windows at every push and on macOS every week ([How the library is tested](docs/explanation/how-the-library-is-tested.md)) |
-| **a stable API** | from 1.0, a minor release adds to the API, fixes numbers that were wrong, and may rename a stable part while the old name keeps working. Only a major release removes a stable part or changes a default or a meaning, apart from a few defaults that minor releases changed, each listed with the setting that restores it ([Versions and the Polars pin](docs/VERSIONS.md#this-packages-own-versioning)) |
+| **out-of-sample predictions** | Every row is predicted before its target is learned ([Why every prediction is out-of-sample](docs/explanation/out-of-sample.md)). Forward-looking targets are learned only after their lookahead window closes ([Make a target that looks ahead](docs/how-to/make-a-target-that-looks-ahead.md)). |
+| **bounded memory** | Memory scales with model state plus any rows buffered for a delay or window, never with total rows processed ([Where the time and memory go](docs/explanation/where-the-time-and-memory-go.md)). |
+| **any chunking** | Processing in 1 chunk or 1,000, even when saving and resuming mid-stream, produces bit-for-bit identical predictions. Only which rows carry periodic coefficient outputs (`coef`, `support_coef`, and companion standard errors) can shift ([Chunk invariance and streaming](docs/explanation/chunk-invariance-and-streaming.md)). |
+| **any thread count** | Changing `threads=` (or `RHEON_MAX_THREADS` as a process-wide default) affects speed only, never numerical results. Threads parallelize across specs and groups: with 64 groups, 14 threads reach 7.3× single-thread throughput ([Use more cores](docs/how-to/use-more-cores.md)). |
+| **unusable values** | In features, targets, or weights, NaN, ±inf, and magnitudes above `1e100` are treated as null, as are nonzero weights below `1e-100` ([the range of numbers](docs/DATA-QUALITY.md#the-range-of-numbers)). That keeps sentinels like `1e300` out of models; in-range sentinels like `-999` do reach models, and [`bank.check()`](docs/how-to/check-data-quality.md) flags recurring ones. A null target still emits a prediction and advances the clock without learning that target; a null feature or weight skips the row completely ([Hold a row back](docs/how-to/hold-a-row-back.md)). |
+| **zero weights** | Rows with weight 0 receive a prediction, but the model learns nothing and the clock does not advance. The next row decays as if the zero-weight row were absent ([Weight rows](docs/how-to/weight-rows.md)). |
+| **one `weight_sum`** | `weight_sum` means the same thing across every model, so a single `min_weight` threshold behaves consistently for every spec in a bank ([`weight_sum`: the weight behind a prediction](docs/explanation/warm-up-and-readiness.md#weight_sum-the-weight-behind-a-prediction)). |
+| **a clock policy** | Specs with a clock cap each step at `gap_cap` and apply `session_gap` at session boundaries. Backward steps that the model would learn from raise an error naming the row, unless `restart_after_step_back` resets the model or `on_step_back="skip"` skips the late row with null outputs and no learning ([Handle sessions, gaps and steps back](docs/how-to/handle-sessions-gaps-and-steps-back.md)). |
+| **named mistakes** | Keyword arguments are type-checked when you construct a spec. Missing columns raise an error upfront (naming the spec and the column's role) before any row is processed. |
+| **tested** | 5,984 Rust tests and 25,967 Python cases (counted on 2026-12-02 via `#[test]` under `crates/` and `uv run pytest --collect-only -q`), checked against scikit-learn, statsmodels, river, and adversarial streams. CI runs on Linux and Windows on every push and weekly on macOS ([How the library is tested](docs/explanation/how-the-library-is-tested.md)). |
+| **a stable API** | From 1.0 onward, minor releases add capabilities, fix incorrect numbers, and may introduce renamed aliases while old names keep working. Removals or semantic changes happen only in major releases, apart from a few documented minor-release default changes listed alongside the settings that restore earlier behavior ([Versions and the Polars pin](docs/VERSIONS.md#this-packages-own-versioning)). |
 
 ### Install
 
-Install the wheel from PyPI with pip or uv:
+Install prebuilt wheels from PyPI with `pip` or `uv`:
 
 ```sh
 pip install "rheon[polars]"      # or: uv add "rheon[polars]"
@@ -331,85 +223,45 @@ pip install "rheon[polars]"      # or: uv add "rheon[polars]"
 
 | need | detail |
 |---|---|
-| Python | 3.12 or newer: one wheel per platform covers every CPython from 3.12 on ([How the library is tested](docs/explanation/how-the-library-is-tested.md) lists the versions CI runs) |
-| Polars | `polars>=1.37.0,<3`, installed by the `polars` extra: the range the test suite has measured, which is not a guarantee. A weekly job and every release run the test suite on the newest Polars ([Versions and the Polars pin](docs/VERSIONS.md#the-polars-range)) |
-| depends on | nothing beyond `polars` at run time, and nothing at all for `import rheon` alone, which holds the spec builders and the helpers that need no Polars: the wheel carries its own copy of Polars' Rust code, so it needs no other native library |
-| numpy | needed only by `ModelBank.gram()`, the `rheon.gram`, `rheon.corr` and `rp.sim` helpers, and `bank.check()`'s collinearity and leakage checks: to use them, install it with the package, as `pip install "rheon[polars,numpy]"`. Without it, those calls raise `ModuleNotFoundError`, and `bank.check()` reports one `not_checked` finding for the two checks |
-| wheels | macOS (arm64, x86_64), Windows x64, and Linux (x64 glibc and musl, aarch64 glibc), on PyPI and on each GitHub release beside the command-line binaries. On any other platform, the install builds the package from its source distribution, which needs a stable Rust toolchain ([rustup](https://rustup.rs)) |
-| x86-64 CPUs | the x86-64 wheels are built for CPUs with AVX2 and FMA, which most Intel and AMD processors since about 2013 have (Intel Haswell, AMD Excavator and Zen), as Polars' own default wheels do; some low-end Intel Celeron, Pentium and Atom parts of later years lack them. On an older CPU, or in a virtual machine that hides those features, importing the package warns which feature is missing, and the first model that runs would crash with an illegal instruction. Install `rheon-compat` there instead (next paragraph). Apple silicon and ARM Linux are not affected; a Python running under Rosetta on an Apple silicon Mac is x86-64, and the warning says so |
+| Python | 3.12 or newer; one wheel per platform covers all CPython 3.12+ versions ([How the library is tested](docs/explanation/how-the-library-is-tested.md) lists CI versions) |
+| Polars | `polars>=1.37.0,<3`, installed by the `polars` extra. This is the range tested in CI rather than a strict guarantee; weekly CI and every release test against the newest Polars ([Versions and the Polars pin](docs/VERSIONS.md#the-polars-range)) |
+| depends on | Only `polars` at runtime, and nothing at all for bare `import rheon` (which provides spec builders and Polars-free helpers). Wheels bundle Polars' Rust core directly, so no extra native libraries are needed |
+| numpy | Optional; required only for `ModelBank.gram()`, `rheon.gram`, `rheon.corr`, `rp.sim`, and the collinearity and leakage checks in `bank.check()`. Install via `pip install "rheon[polars,numpy]"`. Without NumPy, those calls raise `ModuleNotFoundError`, and `bank.check()` reports a single `not_checked` finding covering those two checks |
+| wheels | macOS (arm64, x86_64), Windows x64, and Linux (x64 glibc/musl, aarch64 glibc), published on PyPI and on each GitHub release alongside the command-line binaries. Other platforms build from the source distribution and require a stable Rust toolchain ([rustup](https://rustup.rs)) |
+| x86-64 CPUs | Default x86-64 wheels require AVX2 and FMA, supported by most Intel and AMD CPUs since ~2013 (Intel Haswell, AMD Excavator and Zen), matching Polars' default wheels. Some budget Celeron, Pentium, and Atom chips lack them. On older CPUs or VMs that hide those instructions, importing `rheon` warns about the missing feature and running a model will crash with an illegal instruction; install `rheon-compat` instead. Apple Silicon and ARM Linux are unaffected (Python running under Rosetta on Apple Silicon is x86-64, and the warning notes this) |
 | size | 33 to 40 MB to download and 92 to 130 MB installed, by platform |
 
-**On a CPU without AVX2, install `rheon-compat` instead of `rheon`.**
-It is the same source and the same version, built for every x86-64 CPU, and
-it is imported as `rheon` too, so code does not change. The two
-packages conflict: install one or the other, and uninstall one before
-installing the other (`pip uninstall rheon`, then `pip install
-"rheon-compat[polars]"`). Several models run faster on `rheon`, so use
-it wherever the CPU allows ([What the x86-64 wheels need](docs/VERSIONS.md#what-the-x86-64-wheels-need)).
-`rheon-compat` has wheels for the ARM platforms too, built as the
-others are. To skip the check, as a deployment that knows its CPU might, set
-`RHEON_SKIP_CPU_CHECK=1`.
+**On an x86-64 CPU without AVX2, install `rheon-compat` instead of `rheon`.** It comes from the same source and version, compiled for baseline x86-64 CPUs, and still imports as `rheon` so your code stays identical. Because both packages provide the `rheon` module, install only one at a time (`pip uninstall rheon`, then `pip install "rheon-compat[polars]"`). Several models run faster with AVX2, so prefer `rheon` wherever your CPU supports it ([What the x86-64 wheels need](docs/VERSIONS.md#what-the-x86-64-wheels-need)). `rheon-compat` ships ARM wheels identical to `rheon`'s. If your deployment already guarantees CPU compatibility and you want to skip the import-time check, set `RHEON_SKIP_CPU_CHECK=1`.
 
-To build from a checkout, install uv and a stable Rust toolchain
-([CONTRIBUTING.md](CONTRIBUTING.md)), then run from its root:
+To build from a git checkout, install `uv` and a stable Rust toolchain ([CONTRIBUTING.md](CONTRIBUTING.md)), then run from the repository root:
 
 ```sh
 uv sync
 uv run maturin develop --release -m crates/rheon-py/Cargo.toml
 ```
 
-The examples on the how-to, explanation and reference pages read made-up
-frames, built by the code on [Example data](docs/EXAMPLE-DATA.md).
+The examples across the how-to, explanation, and reference guides use synthetic frames built by the script on [Example data](docs/EXAMPLE-DATA.md).
 
-**A Rust program can run the same bank without Python**, through the
-`rheon-bank` crate in this repository. The crate takes columns as plain Rust
-slices and returns each output field as a plain vector. Its outputs are this
-package's to the bit, because it runs the same bank on the same columns. It
-reads the specs as JSON, which `rheon.spec.to_json(specs)` writes, and it
-also reads Python's `json.dumps` of a spec builder's dict. It reads and
-writes the same state files as `ModelBank.save` and `ModelBank.load`, byte
-for byte. The crate is not on crates.io: add it to `Cargo.toml` as a git
-dependency at a release tag. Its documentation (`cargo doc -p rheon-bank
---open` in a checkout) shows the calls, and which interface moves when
-rheon takes a new Polars.
+**You can run the same model bank directly from Rust without Python** via the `rheon-bank` crate in this repository. It takes input columns as plain Rust slices, returns output fields as plain vectors, and matches the Python package bit for bit because both execute the same engine. Specs load from JSON produced by `rheon.spec.to_json(specs)` or Python's `json.dumps` on a spec dictionary. Saved state files are byte-for-byte compatible with `ModelBank.save` and `ModelBank.load`. Because the crate is not published on crates.io, add it to `Cargo.toml` as a git dependency pinned to a release tag. Run `cargo doc -p rheon-bank --open` in a checkout to view its API and see which interfaces depend on the Polars version.
 
 ## What you can do with it
 
-**[HIGHLIGHTS.md](docs/HIGHLIGHTS.md) runs four use cases end to end:**
-linear model selection on many models at once, model stability over time,
-complex factor construction, and correlation of asynchronous streams. Each
-runs in one pass at hundreds of thousands or millions of rows per second, in
-bounded memory:
+**[HIGHLIGHTS.md](docs/HIGHLIGHTS.md) walks through four complete end-to-end workflows:** multi-model selection, tracking model stability over time, multi-stage factor construction, and measuring correlations on asynchronous tick streams. Every workflow runs in a single bounded-memory pass at hundreds of thousands to millions of rows per second:
 
 | task | what it does |
 |---|---|
-| automate a round of model selection | fits exponentially weighted ridge regressions over many combinations of factors, targets and half-lives, measured both in time and in traded volume, beside a detector of regime changes in the factors. All of it runs in one pass over the files, in bounded memory so the files may be larger than memory, and writes one output: each fit's out-of-sample residuals and coefficients, the combination chosen as best on each trade from the trades before it, and markers where the regime changed, from which to read how stable each model is |
-| build a forward-looking signal and resume it | builds, as the data streams, a target from a bounded reverse EWMA of the mid, decaying forward over the next five minutes, minus the mid, and a feature of the mid minus its EWMA over the last five. A first-stage ridge's out-of-sample residual becomes a feature of a second stage, which learns under an embargo, so no prediction has learned from a target still being formed. A robust regression handles the price's jumps, and the fit is saved partway and resumed in a fresh Python process exactly where it left off |
-| prediction intervals on late-arriving residuals | for a model whose target is known about 30 seconds after it was predicted, builds a 90% prediction interval around each forecast, and flags the rows where a coefficient of the regression and the correlation between the features significantly change, each checked against changes planted at known rows |
-| measure correlations on tick data | measures correlation from asynchronous tick feeds with different timestamps. Sampling is corrected automatically, so you don't have to fix a sampling frequency grid that might accidentally wash out the real correlation effect |
+| automate a round of model selection | Fits exponentially weighted ridge regressions across many combinations of factors, targets, and half-lives (in both clock time and traded volume) alongside a factor regime-change detector. Runs in one bounded-memory pass over Parquet files larger than RAM, writing out-of-sample residuals, coefficients, online model selections, and regime markers to a single output file. |
+| build a forward-looking signal and resume it | Builds a forward target (a 5-minute bounded reverse EWMA of the mid-price minus the current mid) and a backward feature (mid minus its 5-minute EWMA) on the fly. Feeds a first-stage ridge's out-of-sample residual into a second-stage robust Huber regression under a 5-minute embargo so no future data leaks, saves state partway through, and resumes bit-for-bit in a fresh Python process. |
+| prediction intervals on late-arriving residuals | Builds adaptive 90% conformal prediction intervals when targets arrive ~30 seconds late, while flagging significant shifts in regression coefficients and feature correlations in the same pass, verified against planted ground-truth changes. |
+| measure correlations on tick data | Computes correlations across asynchronous tick feeds with unaligned timestamps using refresh-time sampling, avoiding arbitrary fixed time grids that wash out true correlations. |
 
-**[The page's index](docs/HIGHLIGHTS.md#capabilities) lists each
-capability the tasks use, with the step that shows it.** The tasks use
-[bounded EWMAs](docs/GLOSSARY.md#fitting-a-model) (exponentially weighted
-moving averages whose rows drop out past a window) forward and back,
-`embargo`, two-stage regressions, and many column combinations and specs
-in one pass. They also use change detection, selection made out-of-sample,
-scores that merge, robust fits, exact resume, and intervals when targets
-arrive late. On tick data, they align
-series that trade at their own times, and fit locally along any clock:
-time, traded volume or trade size.
+**[The capabilities index](docs/HIGHLIGHTS.md#capabilities) maps each feature used in those tasks to its exact code step and dedicated guide.** Together, the examples exercise [bounded EWMAs](docs/GLOSSARY.md#fitting-a-model) (exponentially weighted moving averages with a hard lookback cutoff) both forward and backward, `embargo`, two-stage regressions, and multi-spec grids in one pass. They also cover change detection, online out-of-sample model selection, streaming evaluation over large outputs, robust fits, and exact state resume. On tick data, they align asynchronous streams, build delayed-target prediction intervals, and fit local models along custom clocks such as traded volume.
 
 ## Where to go next
 
-**Every feature of the library is listed in [the feature index](docs/FEATURES.md),**
-one line each with a link to the page that shows it. It lists every model,
-every function and method, the parameters every spec shares, the errors
-and warnings, the environment variables and the command line.
+**Look up any feature in [the feature index](docs/FEATURES.md)** for a one-line summary and link covering every model, function, method, shared spec parameter, error, warning, environment variable, and command-line option.
 
-**To start from what you want to do, find the task in the first column,**
-and the pages for it by kind. A tutorial takes you from nothing to one
-working result, and a how-to solves one task. A reference describes one
-thing completely, and an explanation gives the reasons.
+**Browse the documentation map by task and page type.** Tutorials walk you from scratch to a working result; how-to guides solve one focused task; references document behavior completely; explanations cover the concepts and reasoning behind the design.
 
 | you want to | tutorial | how-to | reference | explanation |
 |---|---|---|---|---|
@@ -425,20 +277,11 @@ thing completely, and an explanation gives the reasons.
 | make a run faster or smaller | | [set the chunk size](docs/how-to/set-the-chunk-size.md) · [use more cores](docs/how-to/use-more-cores.md) · [bound a run's memory](docs/how-to/bound-memory.md) · [fit hundreds of features](docs/how-to/fit-hundreds-of-features.md) | [PERFORMANCE.md](docs/PERFORMANCE.md), the measured costs | [Where the time and memory go](docs/explanation/where-the-time-and-memory-go.md) |
 | upgrade, or trust the numbers | | [reproduce an earlier version's fit](docs/how-to/reproduce-an-earlier-versions-fit.md) | [VERSIONS.md](docs/VERSIONS.md), what each release may change | [How the library is tested](docs/explanation/how-the-library-is-tested.md) |
 
-The API reference, built from the docstrings, is at
-<https://rheon-dev.github.io/rheon/>. [docs/README.md](docs/README.md)
-lists every document by kind, [CHANGELOG.md](CHANGELOG.md) says what each
-release changed, and [llms.txt](llms.txt) is the map a coding agent reads
-([llmstxt.org](https://llmstxt.org)). [GLOSSARY.md](docs/GLOSSARY.md)
-defines every word the documents use for the library.
+You can also browse the generated API reference at <https://rheon-dev.github.io/rheon/>, the complete document directory in [docs/README.md](docs/README.md), release notes in [CHANGELOG.md](CHANGELOG.md), the glossary in [GLOSSARY.md](docs/GLOSSARY.md), and [llms.txt](llms.txt) for coding agents ([llmstxt.org](https://llmstxt.org)).
 
 ## Models
 
-rheon has forty-seven models in five families, and each family
-answers one kind of question about a stream. A spec's clock, grouping and
-warm-up mean the same whichever model it names ([What every spec
-takes](docs/MODELS.md#what-every-spec-takes)), and [Choose a
-model](docs/how-to/choose-a-model.md) says which to start with:
+rheon includes forty-seven models organized into five families, each answering a different kind of question about a stream. Shared parameters (clock, grouping, and warm-up gates) behave identically across every model ([What every spec takes](docs/MODELS.md#what-every-spec-takes)). If you are not sure where to begin, start with [Choose a model](docs/how-to/choose-a-model.md):
 
 | family | the question it answers | its models |
 |---|---|---|
@@ -450,62 +293,29 @@ model](docs/how-to/choose-a-model.md) says which to start with:
 
 ## What this is not
 
-**rheon fits models to rows that are already read and in clock
-order, so reading, joining and ordering the rows is the job of Polars or of
-another tool before the bank.** A bank can take its rows from a database
-through Polars, or run as an operator inside a stream processor. [Chunk
-invariance](docs/explanation/chunk-invariance-and-streaming.md) means the
-chunks another engine hands the bank cannot change the numbers.
+**rheon focuses on fitting models to rows that are already read and sorted in clock order.** Ingestion, joins, and sorting belong to Polars or an external streaming framework. A model bank can pull data from a database through Polars or run inside a stream processor. Because of [chunk invariance](docs/explanation/chunk-invariance-and-streaming.md), the chunk boundaries handed over by another engine never change the numerical outputs.
 
-**When a spec names a `clock`, sort the rows by it before the bank, because
-rheon neither buffers nor reorders rows that arrive late.** A row
-that steps back on the clock is refused, unless its step back is larger
-than `restart_after_step_back`, which resets the model. With
-`on_step_back="skip"`, a late row is dropped in place of the refusal: its
-output is null, its group learns nothing from it, and
-`ModelBank.summary()` counts it in `clock_backwards`. The row is not put
-back in order, so its target is lost to the model. When a new input
-overlaps the rows a saved state has learned, `ModelBank.skip_learned`
-drops them before the bank ([Resume from a saved
-state](docs/how-to/resume-from-a-saved-state.md)). A target that
-arrives late can be held back with [`embargo`](docs/how-to/learn-targets-known-late.md).
-`clock`, `gap_cap`, `restart_after_step_back` and `session` describe time
-*within* a stream, and none of them waits for a late row.
+**When a spec uses a `clock`, sort rows by that column before passing them to the bank.** rheon does not buffer or reorder late-arriving rows. By default, a backward clock step raises an error naming the row. Two parameters override that behavior: `restart_after_step_back` resets the model when the backward jump exceeds a threshold, and `on_step_back="skip"` drops late rows (emitting null outputs, learning nothing, and incrementing `clock_backwards` in `ModelBank.summary()`). Skipped rows are discarded rather than reordered, so their targets are never learned. When resuming on input that overlaps rows already in a saved state, use `ModelBank.skip_learned` to drop the already-processed prefix ([Resume from a saved state](docs/how-to/resume-from-a-saved-state.md)). For targets whose values arrive after a delay, use [`embargo`](docs/how-to/learn-targets-known-late.md). Note that `clock`, `gap_cap`, `restart_after_step_back`, and `session` all describe time *within* an already-ordered stream, and none of them waits for out-of-clock rows.
 
-Five functions of `rp.stream` prepare a stream before the bank.
-`rp.stream.merge` merges streams that each run in clock order, such as
-quotes and trades read from files of their own, into one stream in clock
-order, every row kept. `rp.stream.refresh_time` puts series that tick at
-their own times on one refresh grid ([Align series that tick at their own
-times](docs/how-to/align-series-that-tick-at-their-own-times.md)).
-`rp.stream.bars` aggregates the rows into tick, volume, dollar or
-imbalance bars, each closing when its count or sum reaches a threshold.
-`rp.stream.with_windows` computes the window operators of `rp.ops` over the
-clock ([Make features that look back over the stream](docs/how-to/make-window-features.md)).
-They include exponentially weighted means, variances, quantiles and moments,
-rolling maxima, minima, quantiles and ranks, and means and ranks across the
-groups at one clock value. Others give seasonal profiles, STL
-decompositions, and the clock's own steps and lags.
-`rp.stream.embargo` doubles a stream so that each row's target is learned
-a set delay after its row ([Learn targets known
-late](docs/how-to/learn-targets-known-late.md)). rheon
-deliberately does **not** provide the rest:
+rheon does provide five stream-preparation helpers in `rp.stream`:
+
+- `rp.stream.merge` merges multiple clock-ordered streams (such as separate quote and trade files) into a single ordered stream without dropping rows.
+- `rp.stream.refresh_time` aligns asynchronous series onto a shared refresh grid ([Align series that tick at their own times](docs/how-to/align-series-that-tick-at-their-own-times.md)).
+- `rp.stream.bars` aggregates rows into tick, volume, dollar, or imbalance bars that close whenever a count or sum hits a threshold.
+- `rp.stream.with_windows` evaluates `rp.ops` window operators over the clock ([Make features that look back over the stream](docs/how-to/make-window-features.md)). Available operators include exponentially weighted means, variances, quantiles, and moments, as well as rolling extrema, quantiles, and ranks, cross-sectional group means and ranks, seasonal profiles, STL decompositions, and clock steps and lags.
+- `rp.stream.embargo` duplicates a stream's timeline so each row's target is learned after a fixed delay ([Learn targets known late](docs/how-to/learn-targets-known-late.md)).
+
+Everything outside that core scope is intentionally left to Polars or other specialized tools:
 
 | not provided | use instead |
 |---|---|
-| connectors or ingestion | a Polars reader in the query before the bank, such as `pl.scan_parquet`, or `pl.scan_arrow_c_stream` for a database ([Feed a bank from a database](docs/how-to/feed-a-bank-from-a-database.md)) |
-| windows beyond those, such as a calendar-bucketed aggregation or a rolling window of a function of your own, and asof or interval joins | Polars' `group_by_dynamic`, `rolling`, `join_asof` or `join_where` in the query before the bank, or a streaming framework such as [Pathway](https://pathway.com) |
-| watermarks, or a late-arrival policy that holds late rows and puts them back in order (`on_step_back="skip"` only drops them) | rows put in clock order before the bank, by Polars' `sort` or by a stream processor |
-| distributed execution | one process, whose threads share the work by spec and group ([Use more cores](docs/how-to/use-more-cores.md)) |
+| data connectors and ingestion | a Polars reader before the bank, such as `pl.scan_parquet`, or `pl.scan_arrow_c_stream` for databases ([Feed a bank from a database](docs/how-to/feed-a-bank-from-a-database.md)) |
+| calendar-bucketed aggregations, custom rolling UDFs, and as-of or interval joins | Polars' `group_by_dynamic`, `rolling`, `join_asof`, or `join_where` before the bank, or a streaming engine such as [Pathway](https://pathway.com) |
+| watermarks or late-arrival reordering (`on_step_back="skip"` only drops late rows) | sort rows into clock order before the bank using Polars' `sort` or your stream processor |
+| distributed cluster execution | single-process multithreading across specs and groups ([Use more cores](docs/how-to/use-more-cores.md)) |
 
 ## Contributing and license
 
-[CONTRIBUTING.md](CONTRIBUTING.md) has the commands to build and test from
-a checkout, and how to make a change. The documents for changing the
-library say how to add a model ([EXTENDING.md](docs/EXTENDING.md)),
-what the tests prove ([TESTING.md](docs/TESTING.md)), how to cut a release
-([cut-a-release.md](docs/contributing/cut-a-release.md)) and the rules this
-documentation is written to ([WRITING.md](docs/WRITING.md)).
+See [CONTRIBUTING.md](CONTRIBUTING.md) for local build instructions, test commands, and contribution guidelines. Contributor guides also cover adding a new model ([EXTENDING.md](docs/EXTENDING.md)), what the test suite verifies ([TESTING.md](docs/TESTING.md)), cutting a release ([cut-a-release.md](docs/contributing/cut-a-release.md)), and the documentation style rules ([WRITING.md](docs/WRITING.md)).
 
-rheon is licensed under Apache-2.0. See [SECURITY.md](SECURITY.md)
-to report a vulnerability.
+rheon is licensed under Apache-2.0. To report a security vulnerability, see [SECURITY.md](SECURITY.md).
