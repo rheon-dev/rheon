@@ -3023,3 +3023,6 @@ mod tests {
         assert!(saw_fresh && saw_stale, "both states were read");
     }
 }
+
+#[cfg(test)]
+mod leverage_tests;
