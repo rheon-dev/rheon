@@ -627,7 +627,7 @@ impl StreamPca {
         }
         let f = ab.sqrt();
         s.extend(sc.d.iter().map(|v| f * v));
-        sc.norms.resize(q + 1, 0.0);
+        sc.norms.resize(2 * (q + 1), 0.0);
         orthogonalize_rows_with_norms(s, &mut sc.norms, q + 1, k);
         // Longest first, the earlier row on a tie, so the order is the
         // arithmetic's alone.
@@ -905,44 +905,35 @@ fn dot(a: &[f64], b: &[f64]) -> f64 {
 /// orthogonal to within `k` roundings of their lengths (Hestenes' one-sided
 /// Jacobi): the rows are then `S`'s singular values times its right
 /// singular vectors, and `norms[..n]` holds each row's squared length
-/// (`dot(row_i, row_i)`). A row whose squared length falls within `S`'s own
-/// rounding (`(k * eps)^2 * ||S||_F^2`, floored at `f64::MIN_POSITIVE` when
-/// `||S||_F^2` is normal so the floor itself is never subnormal) is retired
-/// to exact zero: whenever `n > rank(S)` (including every `n_components + 1 >= k`
-/// and every rank-deficient stream), the dependent row's rounding residual
-/// cannot be made orthogonal to a spanning basis and would otherwise spin
-/// through subnormals until `MAX_SWEEPS`. Only `+`, `*`, `/` and `sqrt`,
-/// each correctly rounded, in a fixed order, so the bits are the same on
-/// every platform.
+/// (`dot(row_i, row_i)`; `norms` is `2n` long, its second half scratch). A
+/// row the rotations leave within `k` roundings of its own length at the
+/// start (`|r'|² ≤ (k ε)² |r|²`) was cancelled to its rounding: it lay in the span of the rows it was turned against, and is
+/// retired to exact zero. Whenever `n > rank(S)` (every
+/// `n_components + 1 >= k`, and every rank-deficient stream) one row is
+/// such a residual, which no rotation can make orthogonal to a spanning
+/// basis and which would otherwise spin through subnormals until
+/// `MAX_SWEEPS`. The test is each row's own, not `S`'s scale: a row small
+/// beside a far one but not in its span keeps its digits through the
+/// rotation (one-sided Jacobi's relative accuracy), and is kept. A row whose
+/// squared length is below the least normal double is retired too, so no
+/// rotation reads a subnormal. Only `+`, `*`, `/` and `sqrt`, each correctly
+/// rounded, in a fixed order, so the bits are the same on every platform.
 fn orthogonalize_rows_with_norms(s: &mut [f64], norms: &mut [f64], n: usize, k: usize) {
     let tol = f64::EPSILON * k as f64;
-    let mut frob2 = 0.0;
-    let mut max_norm2 = 0.0f64;
-    for (i, slot) in norms.iter_mut().take(n).enumerate() {
-        let a = dot(row(s, i, k), row(s, i, k));
-        *slot = a;
-        frob2 += a;
-        if a > max_norm2 {
-            max_norm2 = a;
-        }
-    }
-    let scale = if frob2.is_finite() { frob2 } else { max_norm2 };
-    if !(scale > 0.0 && scale.is_finite()) {
-        return;
-    }
     let tol2 = tol * tol;
-    let floor = if scale >= f64::MIN_POSITIVE / tol2 {
-        scale * tol2
-    } else if scale >= f64::MIN_POSITIVE {
-        f64::MIN_POSITIVE
-    } else {
-        0.0
-    };
-    for (i, slot) in norms.iter_mut().take(n).enumerate() {
-        if *slot <= floor || slot.is_nan() {
+    // `norms[..n]` the rows' squared lengths now, `norms[n..2n]` each one's
+    // at the start, `(k ε)²` times over: what a row cancelled to its
+    // rounding has fallen to.
+    let (norms, start) = norms.split_at_mut(n);
+    for (i, (slot, floor)) in norms.iter_mut().zip(start.iter_mut()).enumerate() {
+        let a = dot(row(s, i, k), row(s, i, k));
+        if a < f64::MIN_POSITIVE || a.is_nan() {
             s[i * k..(i + 1) * k].fill(0.0);
             *slot = 0.0;
+        } else {
+            *slot = a;
         }
+        *floor = (tol2 * *slot).max(f64::MIN_POSITIVE);
     }
     #[cfg(test)]
     let mut sweeps = 0usize;
@@ -1008,13 +999,13 @@ fn orthogonalize_rows_with_norms(s: &mut [f64], norms: &mut [f64], n: usize, k: 
                     }
                 }
                 rotated = true;
-                if beta_new > floor {
+                if beta_new > start[r] {
                     norms[r] = beta_new;
                 } else {
                     rr.fill(0.0);
                     norms[r] = 0.0;
                 }
-                if alpha_new > floor {
+                if alpha_new > start[p] {
                     norms[p] = alpha_new;
                     alpha = alpha_new;
                     alpha_root = alpha_new.sqrt();
@@ -1038,7 +1029,7 @@ fn orthogonalize_rows_with_norms(s: &mut [f64], norms: &mut [f64], n: usize, k: 
 
 #[cfg(test)]
 fn orthogonalize_rows(s: &mut [f64], n: usize, k: usize) {
-    let mut norms = vec![0.0; n];
+    let mut norms = vec![0.0; 2 * n];
     orthogonalize_rows_with_norms(s, &mut norms, n, k);
 }
 

@@ -1659,23 +1659,28 @@ functions or window operators, outside the `Moves:` grammar.
   no state change). `huber`'s `"andrews"` and `"ramsay"` weights keep `libm`:
   they drive the redescending refit, whose convergence stop compares at the
   rounding, and feed the Gram the state keeps.
-- **`pca(method="svd")` retires null-space Jacobi rows at the matrix's
-  rounding floor and tracks row norms in place** (PLAN 681). Whenever the
+- **`pca(method="svd")` retires a Jacobi row cancelled to its rounding and
+  tracks row norms in place** (PLAN 681). Whenever the
   stacked `(q + 1) x k` SVD matrix has more rows than its rank — always true
   when `n_components + 1 >= k` (including `k = 3, n_components = 2`) and on
   any rank-deficient stream — Hestenes' scale-invariant orthogonality test
   could never stop on the dependent rounding residual, spinning to
   `MAX_SWEEPS = 64` and driving the residual through hundreds of subnormal
-  operations on every row. `orthogonalize_rows_with_norms` now retires rows
-  whose squared length falls to or below `(k * eps)^2 * ||S||_F^2` (floored
-  at `f64::MIN_POSITIVE` when normal) to exact zero and maintains squared
-  norms in `self.scratch.norms` in register (`0` extra memory). Where the
-  old sweeps already reached exactly 0 the outputs are 2.1.0's to the bit;
-  where they stopped on the rounding residual, a null component (more
-  components asked than the stream's rank, or the extra stacked row at
-  `n_components + 1 >= k`) now holds an exact 0 where it held rounding
-  noise, and the components beside it move by rounding (1-2 ulps in the
-  frozen far-row state). Speed on x86-64
+  operations on every row. `orthogonalize_rows_with_norms` now retires a row
+  the rotations cancel to within `k` roundings of its own length at the
+  start, `(k ε)² |r|²`, as exact zero, and any row whose square is below the
+  least normal double, and keeps the squared norms in place (`0` extra
+  state). The test is each row's own, not the matrix's scale, so a direction
+  small beside a far row keeps its digits through the rotation, as one-sided
+  Jacobi's relative accuracy gives them. Where the old sweeps already reached
+  exactly 0 the outputs are 2.1.0's to the bit; where they stopped on the
+  rounding residual, a cancelled row now holds an exact 0 where it held
+  rounding noise, and the components beside it move by rounding (1-2 ulps
+  in the frozen far-row state, whose components below the far one's
+  rounding, withheld as not separated, take other values). Speed (timed
+  with a floor at the matrix's scale, which the merge replaced by the row's
+  own; the sweeps a row are the same, 4.0 at `k = 3`, 2 components, over
+  4,000 rows, and 3.8 against 3.6 on rank-2 rows) on x86-64
   (`AMD EPYC 9B14`, release, 7x5 ABBA with identical-binary control, both
   default and 64-byte-aligned layouts, load 1.2-2.0): `k = 3, 2 components`
   `0.053-0.055x` (`11.0-11.4 -> 0.60 us/row`, `18-19x` faster; Callgrind

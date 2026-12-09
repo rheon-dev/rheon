@@ -72,8 +72,11 @@ fn the_start_rows_held_sum_each_targets_buffer() {
 fn a_cap_set_on_a_running_group_trims_every_start_buffer() {
     for family in FITTED {
         let mut m = DistFit::new(fam_cfg(family, None)).unwrap();
-        for i in 0..40 {
-            let v = Some(i as f64 % 2.0);
+        // A constant stream, which no start can fit, so every row stays
+        // held (half-tied 0/1 rows start a fit since the start reads their
+        // mean absolute deviation where the median one is 0).
+        for _ in 0..40 {
+            let v = Some(1.0);
             m.step(&[], &[v, v, v], 1.0, 1.0);
         }
         assert_eq!(m.start_rows_held(), 3 * 40, "{family:?}");

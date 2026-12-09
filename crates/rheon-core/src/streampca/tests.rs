@@ -1233,16 +1233,23 @@ fn svd_converges_without_sweep_cap_or_subnormals_when_rank_deficient() {
         }
         let worst = worst_alignment(dirs, k, live, &vectors);
         assert!(worst <= 1e-12, "{label}: 1 - |cos| {worst:e}");
+        // A dead component holds no variance past the rows' own rounding
+        // (the trace's, the separation test's floor): exact 0 where its
+        // row was cancelled, the data's rounding where the rows hold some.
+        let tr: f64 = vals.iter().sum();
         for (j, &v) in vals.iter().enumerate().skip(live) {
-            assert_eq!(v, 0.0, "{label}: dead component {j} kept variance {v:e}");
+            assert!(
+                v <= tr * f64::EPSILON * k as f64,
+                "{label}: dead component {j} kept variance {v:e}"
+            );
         }
     }
 
     // A direction that starts full-rank and then becomes constant under fast
-    // decay must be retired at the rounding floor (`~1e-30`) long before
-    // `a * vals[j]` could reach subnormals (400 half-lives would decay `vals[2]`
-    // to `~1e-121` without retirement, while `EwDiag`'s compensated residual
-    // `d[2]` remains normal at `~1e-121`).
+    // decay keeps its decaying variance (about `1e-118` after 400 half-lives,
+    // `EwDiag`'s compensated residual `d[2]` beside it), below the separation
+    // test's floor, and is retired before its row's square would leave the
+    // normal doubles: no sweep cap, no subnormal.
     let mut m = StreamPca::new(cfg(3, 2, PcaMethod::Svd, Decay::Halflife(1.5))).unwrap();
     let mut s = 6819u64;
     reset_svd_counters();
@@ -1262,7 +1269,10 @@ fn svd_converges_without_sweep_cap_or_subnormals_when_rank_deficient() {
         "decaying_dead: max_sweeps={max_sweeps}, subnormals={subnormals}"
     );
     assert_eq!(subnormals, 0, "decaying_dead: saw {subnormals} subnormals");
-    assert_eq!(m.directions().1[2], 0.0);
+    let vals = m.directions().1;
+    let tr: f64 = vals.iter().sum();
+    assert!(vals[2] <= tr * f64::EPSILON * 3.0, "{vals:?}");
+    assert!(!m.separated(2));
 }
 
 /// Both sides of `orthogonalize_rows`'s rounding floor `tol^2 * scale`:
@@ -1301,10 +1311,13 @@ fn orthogonalize_rows_zero_floor_both_sides_of_threshold() {
     let (_, max_sweeps, subnormals) = read_svd_counters();
     assert!(max_sweeps <= 2, "below floor took {max_sweeps} sweeps");
     assert_eq!(subnormals, 0, "below floor saw {subnormals} subnormals");
-    assert_eq!(
-        &s_below[0..9],
-        &[3.0, 0.0, 0.0, 0.0, 1.5, 0.0, 0.0, 0.0, 0.4]
-    );
+    // The live rows move by the dependent row's rounding alone.
+    for (a, b) in s_below[0..9]
+        .iter()
+        .zip([3.0, 0.0, 0.0, 0.0, 1.5, 0.0, 0.0, 0.0, 0.4])
+    {
+        assert!((a - b).abs() <= 1e-30, "{:?}", &s_below[0..9]);
+    }
     assert_eq!(&s_below[9..12], &[0.0, 0.0, 0.0]);
 
     // 2. Above floor: 3 orthogonal directions rotated by a random orthogonal
