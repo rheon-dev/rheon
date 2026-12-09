@@ -385,6 +385,8 @@ _SKIPPED_WHEN_ABSENT: dict[str, frozenset[str]] = {
             "closed",
             "max_state_bytes",
             "refit_budget",
+            "solve_every",
+            "max_rows_between_solves",
         }
     ),
     "huber": frozenset(

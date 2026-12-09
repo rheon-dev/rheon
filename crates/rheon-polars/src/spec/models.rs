@@ -1815,9 +1815,11 @@ impl Spec {
             ModelKind::Expectile {
                 refit_budget,
                 window_size,
+                solve_every,
                 ..
             } => {
                 no.take(check_refit_budget(&self.name, *refit_budget));
+                no.take(check_solve_every(&self.name, solve_every.as_ref()));
                 let bad_window = window_size
                     .as_ref()
                     .is_some_and(|w| !(w.value().is_finite() && w.value() > 0.0));

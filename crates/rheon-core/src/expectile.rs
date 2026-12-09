@@ -140,6 +140,27 @@
 //! row's own clock step, as weight a decay takes at the row is still
 //! undecayed in it.
 //!
+//! **The solve schedule** (`solve_every`, `max_rows_between_solves`;
+//! docs/PLAN.md task 607). Left out, or at 0, each target's fit is solved
+//! from its sums on every row it learns (under a window, refit), as above.
+//! A cadence above 0 solves as `ewridge`'s, `huber`'s and `quantile`'s do:
+//! once `solve_every` clock units have passed since the last solve, on the
+//! rows' exact stamps ([`crate::since::Since`]), or `max_rows_between_solves`
+//! rows with weight; in its first period also once the weight learned since
+//! the last reaches [`crate::DEFAULT_SOLVE_SHARE`] of the weight the fit
+//! holds ([`crate::since::FirstPeriod`]). A due solve solves every target
+//! that has learned a row since its own last (a window: refits it). Between
+//! solves the sums take every row and `β` stands, so each row is predicted
+//! and its side judged at the last solve's fit: the one pass's argument
+//! that a row cannot cross its own residual no longer covers the rows
+//! between, which the next solve's sums carry at the sides they were
+//! judged on. A target with no fit is solved on each row it learns until it
+//! has one; the first rows' refit runs when due and installs its fit with
+//! its sums. A row of weight 0 never solves and is no row of the cap; a
+//! solve due on it waits for the next row with weight.
+//! Under a window rows leave as they age, and the fit is the window's as of
+//! the last solve.
+//!
 //! **A row of weight 0** learns nothing and counts in no clock (hard rule
 //! 9): its prediction is read as any row's, and the next row that counts
 //! steps as if it were not there, its gap taken once from the last row that
@@ -172,6 +193,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::clock_span::Place;
 use crate::model::{ModelState, OnlineModel, State, StateError, Step, check_schema};
+use crate::since::Since;
 use crate::solve::dot_aug;
 use crate::{Decay, RefitStatus, Stamp, WindowClosed};
 
@@ -185,6 +207,8 @@ mod mutant_tests;
 mod refit_clock_tests;
 #[cfg(test)]
 mod review_tests;
+#[cfg(test)]
+mod schedule_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -358,9 +382,37 @@ pub struct ExpectileCfg {
     /// 7.5% of their weight) and bounded strictly by `max_state_bytes`.
     #[serde(default, skip_serializing_if = "is_false")]
     pub adaptive_refit: bool,
+    /// The solve cadence in clock units, as `ewridge`'s, `huber`'s and
+    /// `quantile`'s: `None`, or at most 0, solves each target's fit from
+    /// its sums on every row it is learned on (the one pass, and a window's
+    /// exact refit); above 0 once that much clock has passed since the last
+    /// solve ([`crate::since::clock_due`]), `inf` never on the clock. Absent
+    /// when not given, so a state without a cadence writes none.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "crate::humanfloat::opt_f64_or_tag"
+    )]
+    pub solve_every: Option<f64>,
+    /// The most rows with weight between two solves under a `solve_every`
+    /// above 0, at least 1; `None` is no cap.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_rows_between_solves: Option<u32>,
 }
 
 impl ExpectileCfg {
+    /// Whether the fit is solved on a cadence ([`Self::solve_every`] above
+    /// 0) rather than on every row.
+    pub fn scheduled(&self) -> bool {
+        self.solve_every.is_some_and(|e| e > 0.0)
+    }
+
+    /// The row cap between solves: [`Self::max_rows_between_solves`], or
+    /// none.
+    fn row_cap(&self) -> u32 {
+        self.max_rows_between_solves.unwrap_or(u32::MAX)
+    }
+
     pub fn k_total(&self) -> usize {
         self.n_features + usize::from(self.fit_intercept)
     }
@@ -553,6 +605,15 @@ impl ExpectileCfg {
                     crate::cap_words::cap_paren(self.cap())
                 ));
             }
+        }
+        if let Some(e) = self.solve_every {
+            no.take(crate::model::check_solve_every("expectile", e));
+        }
+        if self.max_rows_between_solves == Some(0) {
+            no.refuse(
+                "expectile: max_rows_between_solves must be at least 1, but it is 0. Set it to \
+                 the most rows between two solves, 1 for every row, or leave it out for no cap.",
+            );
         }
         match self.max_state_bytes {
             Some(0) => no.refuse(
@@ -782,9 +843,48 @@ struct Clock {
     place: Place,
 }
 
+/// Where a `solve_every` cadence stands ([`ExpectileCfg::scheduled`]), as
+/// `huber`'s and `quantile`'s does: the clock since the last solve on the
+/// rows' stamps ([`Since`]), the rows with weight and the weight learned
+/// since it, whether the cadence's first period still solves by the
+/// weight's share as well ([`crate::since::FirstPeriod`]), and which
+/// targets have learned a row since their last solve. State only under a
+/// cadence, so a state without one writes none of it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+struct Schedule {
+    since: Since,
+    rows: u32,
+    #[serde(with = "crate::humanfloat::f64_or_tag")]
+    weight: f64,
+    #[serde(default, skip_serializing_if = "is_false")]
+    first_period: bool,
+    /// Per target: a row learned since its fit was last solved (or refit).
+    stale: Vec<bool>,
+}
+
+impl Schedule {
+    fn new(m: usize) -> Self {
+        Self {
+            stale: vec![false; m],
+            ..Self::default()
+        }
+    }
+
+    /// The cadence's counters start over at a solve.
+    fn restart(&mut self) {
+        self.since.restart();
+        self.rows = 0;
+        self.weight = 0.0;
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Expectile {
     cfg: ExpectileCfg,
+    /// The solve cadence's place, under a `solve_every` above 0; `None`
+    /// where every row solves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    schedule: Option<Schedule>,
     w_sum: f64,
     /// Per target, the weight of the rows that carried it, decayed.
     w_target: Vec<f64>,
@@ -1495,6 +1595,7 @@ impl Expectile {
         let windowed = cfg.windowed();
         let sums = if windowed { 0 } else { m };
         Ok(Self {
+            schedule: cfg.scheduled().then(|| Schedule::new(m)),
             w_sum: 0.0,
             w_target: vec![0.0; m],
             s: vec![0.0; sums],
@@ -1778,6 +1879,11 @@ impl Expectile {
 
     /// Every target refit on the window's rows, warm-started at its fit.
     fn refit_window(&mut self) {
+        self.refit_window_of(None);
+    }
+
+    /// [`Self::refit_window`] for the targets `only` marks, or every one.
+    fn refit_window_of(&mut self, only: Option<&[bool]>) {
         let (k, m, p) = (self.cfg.n_features, self.cfg.n_targets, self.cfg.k_total());
         let tau = self.cfg.expectile;
         let icpt = self.cfg.fit_intercept;
@@ -1788,6 +1894,9 @@ impl Expectile {
         fit.ridge = self.cfg.ridge;
         fit.icpt = icpt;
         for j in 0..m {
+            if only.is_some_and(|o| !o[j]) {
+                continue;
+            }
             fit.clear();
             for r in 0..w.rows() {
                 if !w.present[r * m + j] {
@@ -1903,7 +2012,12 @@ impl Expectile {
             }
         }
         self.rows[j] += 1;
-        self.solve(j);
+        // Under a cadence the solve waits for the row it comes due on
+        // (`Self::solve_due`); a target with no fit yet solves at once.
+        match self.schedule.as_mut() {
+            Some(sc) if self.fitted[j] => sc.stale[j] = true,
+            _ => self.solve(j),
+        }
     }
 
     /// Target `j`'s fit from its sums, `β = (G + r (W/S) D)⁻¹ c`, `W` its
@@ -2060,6 +2174,11 @@ impl Expectile {
         }
         self.beta[j] = got.beta;
         self.fitted[j] = true;
+        // The refit's fit is its rebuilt sums' own: nothing for a cadence's
+        // next solve to bring up to date.
+        if let Some(sc) = self.schedule.as_mut() {
+            sc.stale[j] = false;
+        }
     }
 
     /// Each target's weight, the window's rows' under a window, into
@@ -2097,7 +2216,10 @@ impl Expectile {
             let mut at = self.clone();
             at.ensure_work();
             at.trim(key);
-            at.refit_window();
+            // Under a cadence the fit stays the last solve's.
+            if at.schedule.is_none() {
+                at.refit_window();
+            }
             at.weights_into(&mut weights);
             at.read_into(x, floor, at.n_eff(), &weights, out);
             return;
@@ -2126,6 +2248,57 @@ impl Expectile {
         out
     }
 
+    /// Drop the next row's handed stamp, on a row refused at the cap.
+    fn discard_next(&mut self) {
+        self.clock.place.discard_next();
+        if let Some(sc) = self.schedule.as_mut() {
+            sc.since.discard_next();
+        }
+    }
+
+    /// Under a `solve_every` cadence, after a row with weight is learned:
+    /// a solve when one is due -- `solve_every` clock units or
+    /// `max_rows_between_solves` rows with weight since the last, or in the
+    /// cadence's first period the weight learned since the last reaching
+    /// [`crate::DEFAULT_SOLVE_SHARE`] of `held`, the weight the fit holds
+    /// ([`crate::since::FirstPeriod`]) -- of every target that learned a
+    /// row since its last (under a window, the window's refit). A window's
+    /// target with no fit yet is refit on each row it is present on until
+    /// it has one, as the one pass solves such a target at once
+    /// ([`Self::learn`]).
+    fn run_cadence(&mut self, held: f64, y: &[Option<f64>]) {
+        let Some(sc) = self.schedule.as_mut() else {
+            return;
+        };
+        let every = self.cfg.solve_every.unwrap_or(0.0);
+        let explicit = crate::since::clock_due(&sc.since, every) || sc.rows >= self.cfg.row_cap();
+        let first = sc.first_period;
+        let due = explicit || (first && sc.weight >= crate::DEFAULT_SOLVE_SHARE * held);
+        if due {
+            // A solve inside the first period keeps the cadence's own clock
+            // and row count where they were; the one that ends it starts them.
+            let period = crate::since::FirstPeriod::keep(first && !explicit, &sc.since, sc.rows);
+            sc.restart();
+            sc.first_period &= !(first && explicit);
+            period.put_back(&mut sc.since, &mut sc.rows);
+            let stale = std::mem::replace(&mut sc.stale, vec![false; self.cfg.n_targets]);
+            if self.window.is_some() {
+                self.refit_window();
+            } else {
+                for (j, _) in stale.iter().enumerate().filter(|(_, s)| **s) {
+                    self.solve(j);
+                }
+            }
+        } else if self.window.is_some() {
+            let fresh: Vec<bool> = (0..self.cfg.n_targets)
+                .map(|j| !self.fitted[j] && y.get(j).is_some_and(Option::is_some))
+                .collect();
+            if fresh.iter().any(|&f| f) {
+                self.refit_window_of(Some(&fresh));
+            }
+        }
+    }
+
     fn step_row(
         &mut self,
         x: &[f64],
@@ -2143,7 +2316,7 @@ impl Expectile {
         let floor = self.cfg.min_weight;
         // Once past the cap no row mutates any field, clock included.
         if self.over.is_some() {
-            self.clock.place.discard_next();
+            self.discard_next();
             self.read_ahead(x, d_clock, key, floor, out);
             return;
         }
@@ -2160,6 +2333,11 @@ impl Expectile {
                 _ => self.clock.seen = Seen::OnlyZero,
             }
             self.clock.place.step(d_clock);
+            // The cadence's clock moves on; a solve due here waits for the
+            // next row with weight, which is no row of the cap.
+            if let Some(sc) = self.schedule.as_mut() {
+                sc.since.step(d_clock);
+            }
             return;
         }
         // Check a clock window's or clock refit's byte cap atomically before
@@ -2179,7 +2357,7 @@ impl Expectile {
             );
             let cap = self.cfg.cap();
             if !self.held_cap().admit(bytes, cap) {
-                self.clock.place.discard_next();
+                self.discard_next();
                 self.read_ahead(x, d_clock, key, floor, out);
                 return;
             }
@@ -2192,7 +2370,7 @@ impl Expectile {
                 .count();
             let (bytes, cap) = (self.refit_clock_bytes(joining), self.cfg.cap());
             if !self.held_cap().admit(bytes, cap) {
-                self.clock.place.discard_next();
+                self.discard_next();
                 self.read_into(x, floor, self.n_eff(), &self.w_target, out);
                 return;
             }
@@ -2206,6 +2384,11 @@ impl Expectile {
         self.clock.skipped = false;
         self.clock.carry = 0.0;
         self.clock.place.step(d_clock);
+        if let Some(sc) = self.schedule.as_mut() {
+            sc.since.step(d_clock);
+            sc.rows = sc.rows.saturating_add(1);
+            sc.weight += weight;
+        }
         if let Some((s, rows)) = handed {
             self.clock.last = (!rows).then_some(s);
         }
@@ -2221,7 +2404,9 @@ impl Expectile {
             // on the weight of the rows left, as `n_eff` reports it (hard
             // rule 8: the weight a row reports and gates on is that of the
             // rows its fit is read from; review 584, M16-5).
-            if self.cfg.window_clock.is_some() && self.trim(key) {
+            // Under a cadence the fit stays the last solve's, as the window
+            // stood then, until the next solve (`ewridge`'s hard window).
+            if self.cfg.window_clock.is_some() && self.trim(key) && self.schedule.is_none() {
                 self.refit_window();
             }
             let n_eff = self.n_eff();
@@ -2243,7 +2428,12 @@ impl Expectile {
             {
                 w.pop_front(nf, m);
             }
-            self.refit_window();
+            if self.schedule.is_some() {
+                let held = self.window.as_ref().map_or(0.0, |w| w.weight(m, None));
+                self.run_cadence(held, y);
+            } else {
+                self.refit_window();
+            }
             if self.cfg.window_clock.is_some() {
                 let (bytes, cap) = (self.clock_bytes_with(0), self.cfg.cap());
                 self.held_cap().note(bytes, cap);
@@ -2318,6 +2508,9 @@ impl Expectile {
             }
         }
         self.w_sum = lam * self.w_sum + weight;
+        if self.schedule.is_some() {
+            self.run_cadence(self.w_sum, y);
+        }
         if self.cfg.refit_clock.is_some() {
             let (bytes, cap) = (self.refit_clock_bytes(0), self.cfg.cap());
             self.held_cap().note(bytes, cap);
@@ -2375,13 +2568,30 @@ impl OnlineModel for Expectile {
     fn stamp_next(&mut self, stamp: Stamp) {
         self.clock.place.hand(stamp);
         self.next_on_rows = false;
+        if let Some(sc) = self.schedule.as_mut() {
+            sc.since.stamp_next(stamp);
+        }
     }
 
     /// On the row clock a row of weight 0 is no step of the decay's gap; a
-    /// clock window keys its rows by the stamp, as on any clock.
+    /// clock window keys its rows by the stamp, as on any clock. A solve
+    /// cadence counts from a row before the first, as
+    /// `max_rows_between_solves` does.
     fn stamp_next_on_rows(&mut self, stamp: Stamp) {
         self.clock.place.hand(stamp);
         self.next_on_rows = true;
+        if let Some(sc) = self.schedule.as_mut() {
+            sc.since.stamp_next_on_rows(stamp);
+        }
+    }
+
+    /// An explicit `solve_every`'s first period also solves by the
+    /// weight's share ([`crate::since::FirstPeriod`]), as `huber`'s does.
+    fn set_first_period_by_share(&mut self, on: bool) {
+        let every = self.cfg.solve_every.unwrap_or(0.0);
+        if let Some(sc) = self.schedule.as_mut() {
+            sc.first_period = on && crate::since::explicit_cadence(None, every);
+        }
     }
 
     fn take_state_warning(&mut self) -> Option<(u64, u64)> {
@@ -2499,6 +2709,10 @@ impl OnlineModel for Expectile {
                     && (m.over.is_none()
                         || m.cfg.refit_clock.is_some()
                         || m.cfg.window_clock.is_some())
+                    && match &m.schedule {
+                        None => !m.cfg.scheduled(),
+                        Some(sc) => m.cfg.scheduled() && sc.stale.len() == n,
+                    }
                     && match (&m.window, m.cfg.windowed()) {
                         (None, false) => true,
                         (Some(w), true) => {
@@ -2530,6 +2744,7 @@ impl OnlineModel for Expectile {
                     && m.w_target.iter().copied().all(non_neg)
                     && m.s.iter().copied().all(non_neg)
                     && non_neg(m.clock.carry)
+                    && m.schedule.as_ref().is_none_or(|sc| non_neg(sc.weight))
                     && non_neg(m.clock.place.own())
                     && m.refit.iter().all(|r| {
                         r.rows

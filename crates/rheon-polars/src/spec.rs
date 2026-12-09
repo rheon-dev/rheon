@@ -1794,6 +1794,16 @@ pub enum ModelKind {
         /// absent.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         refit_budget: Option<Num>,
+        /// The solve cadence, as `huber`'s `solve_every`: a number of the
+        /// clock column's units (rows when the spec has no clock), or a
+        /// duration on a temporal clock; `0` solves every row, `inf` never
+        /// on the clock. Absent solves every row. Skipped when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        solve_every: Option<Span>,
+        /// The most rows with weight between two solves, at least 1.
+        /// Skipped when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_rows_between_solves: Option<u32>,
     },
     /// The GARCH family: a conditional variance for each target, a
     /// zero-mean return series, its parameters estimated online by recursive

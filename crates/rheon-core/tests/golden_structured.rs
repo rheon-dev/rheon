@@ -815,6 +815,8 @@ fn expectile_skewed_golden() {
         closed: WindowClosed::Right,
         max_state_bytes: None,
         adaptive_refit: false,
+        solve_every: None,
+        max_rows_between_solves: None,
     };
     let mut m = Expectile::new(cfg.clone()).unwrap();
     let mut got = probe(&mut m, &rows, &[0], &[200, 400, 599]);

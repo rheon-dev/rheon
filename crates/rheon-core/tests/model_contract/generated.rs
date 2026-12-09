@@ -1381,6 +1381,21 @@ mod generated {
             contract(|| Expectile::new(expectile_cfg()).unwrap(), &rows, split)?;
         }
 
+        /// On a solve cadence, its first period by the weight's share
+        /// marked as a spec marks it.
+        #[test]
+        fn expectile_cadence(rows in stream(2, false), split in 0usize..60) {
+            contract(
+                || {
+                    let mut m = Expectile::new(expectile_cadence_cfg()).unwrap();
+                    m.set_first_period_by_share(true);
+                    m
+                },
+                &rows,
+                split,
+            )?;
+        }
+
         #[test]
         fn expectile_window_rows(rows in stream(2, false), split in 0usize..60) {
             contract(|| Expectile::new(expectile_rows_cfg()).unwrap(), &rows, split)?;

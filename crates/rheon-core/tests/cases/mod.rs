@@ -4508,6 +4508,41 @@ pub fn all() -> Vec<Case> {
             Targets::Linear(2),
             41
         ),
+        // A solve cadence's forms (docs/PLAN.md task 607): saved mid-period,
+        // a target waiting for the next solve and the rows and weight since
+        // the last; and inside the first period, which also solves by the
+        // weight's share (`ewridge_first_period`'s comment).
+        case!(
+            "expectile_cadence",
+            "Expectile",
+            Expectile,
+            Expectile::new(ExpectileCfg {
+                solve_every: Some(7.0),
+                max_rows_between_solves: Some(5),
+                ..expectile_cfg(0)
+            })
+            .unwrap(),
+            K,
+            Targets::Linear(2),
+            40
+        ),
+        case!(
+            "expectile_first_period",
+            "Expectile",
+            Expectile,
+            {
+                let mut m = Expectile::new(ExpectileCfg {
+                    solve_every: Some(FIRST_PERIOD_EVERY),
+                    ..expectile_cfg(0)
+                })
+                .unwrap();
+                m.set_first_period_by_share(true);
+                m
+            },
+            K,
+            Targets::Linear(2),
+            40
+        ),
         // Saved with each target's refit buffer part full.
         case!(
             "expectile_refit",
@@ -7063,6 +7098,8 @@ fn expectile_cfg(refit_rows: u32) -> ExpectileCfg {
         closed: WindowClosed::Right,
         max_state_bytes: None,
         adaptive_refit: false,
+        solve_every: None,
+        max_rows_between_solves: None,
     }
 }
 

@@ -27,6 +27,8 @@ def expectile(
     window_size: float | Duration | None = None,
     closed: Literal["right", "both"] = "right",
     refit_budget: float | None = None,
+    solve_every: float | Duration | None = None,
+    max_rows_between_solves: int | None = None,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
     """Expectile regression, fitted one row at a time by reweighted least squares.
@@ -128,6 +130,22 @@ def expectile(
         Polars' words (``rolling_sum_by(closed=)``). ``"right"``, the
         default, keeps the rows less than ``window_size`` old; ``"both"``
         keeps that row too and is refused without ``window_size``.
+    ``solve_every``, ``max_rows_between_solves``
+        How often each target's fit is solved from its sums, as
+        :func:`ewridge`'s: ``solve_every`` in clock units, or a duration on a
+        temporal clock, at least 0, where ``0`` solves on every row and
+        ``inf`` never on the clock; ``max_rows_between_solves`` the most rows
+        with weight between two solves, at least 1. Default: every row,
+        where :func:`ewridge` defaults to a schedule by weight, so leaving
+        both out is the fit *The update* states. A prediction, and the side
+        each row is judged on, read the coefficients of the last solve, so a
+        coarser schedule is faster and its coefficients older (*The solve
+        schedule* in Notes). A target with no fit yet is solved on each of
+        its rows until it has one, and a given ``solve_every`` above 0 and
+        below ``1e18`` starts with a first period that also solves by weight,
+        as :func:`ewridge`'s does. Under a window the exact refit runs on the
+        schedule's rows alone. The first rows' refit runs on the row it comes
+        due on, whatever the schedule.
     ``max_state_bytes``
         The bytes a group's state may hold: the sums, a refit buffer and a
         window's rows. A refit buffer and ``window_rows`` fix their size, so
@@ -203,6 +221,7 @@ def expectile(
     - a ``max_state_bytes`` of 0 or above 64 MiB, and a refit buffer or a
       ``window_rows`` window that would hold more than it;
     - a ``refit_budget`` not above 0;
+    - a ``solve_every`` below 0 and a ``max_rows_between_solves`` below 1;
     - a ``window_size`` window or a ``refit_span`` refit that passes
       ``max_state_bytes``, as the rows go in.
 
@@ -222,7 +241,7 @@ def expectile(
         W    = λ W + w
         s    = (1 - w / W) (s + (w / W) (x - μ)²)
         μ    = μ + (w / W) (x - μ)
-        β    = (G + ridge (W / S) D)⁻¹ c
+        β    = (G + ridge (W / S) D)⁻¹ c       on every row, or as the solve schedule says
 
     ``G`` and ``c`` are per target, since each target's rows fall on their
     own sides; ``D`` is the slopes' diagonal of ``s``, each feature's spread
@@ -308,7 +327,22 @@ def expectile(
     row: about ``passes * rows * k²`` work a row, the passes 1 to 2 on
     average warm-started at the fit before and at most 10 on awkward data.
 
-    **The spans.** ``half_life``, ``gap_cap``, ``window_size`` and
+    **The solve schedule.** Each row learned updates the sums, O(k²), and
+    a solve of them takes O(k³); under a window the solve is the exact
+    refit of its rows. ``solve_every`` and ``max_rows_between_solves``
+    space the solves as :func:`ewridge`'s do, and between two solves every
+    row is predicted, and judged above or below the fit, at the
+    coefficients of the last. A solve due on a row of weight 0 waits for the
+    next row with weight, and such a row is no row of the cap. Under a
+    window, rows leave it as they age and the coefficients stay the
+    window's as of the last solve, so a coarse ``solve_every`` reports a
+    window that has since moved on. At 20 features and ``expectile=0.9``,
+    with a half-life of 1,000 on a clock of 0.5 to 2 units a row, a solve
+    every 25 clock units took 283 ns a row where one on every row took
+    1,814; a window of 500 rows at 5 features refit every 10 units took
+    5,270 ns a row where every row took 25,843 (an M4 Pro, two threads).
+
+    **The spans.** ``half_life``, ``gap_cap``, ``window_size``, ``solve_every`` and
     ``refit_span`` take a number (rows, with no clock) or a clock duration,
     as every spec's do. ``window_rows`` and ``refit_rows`` count rows of
     positive weight.
@@ -323,6 +357,8 @@ def expectile(
         "window_size": window_size,
         "closed": None if closed == "right" else closed,
         "refit_budget": refit_budget,
+        "solve_every": solve_every,
+        "max_rows_between_solves": max_rows_between_solves,
     }
     # Each absent when not given, as the Rust spec leaves it out, so a bank
     # reports the dict this made (`ModelBank.specs`).

@@ -141,6 +141,8 @@ fn expectile_predict_at_and_floor_and_on_rows() {
             closed: WindowClosed::Right,
             max_state_bytes: None,
             adaptive_refit: false,
+            solve_every: None,
+            max_rows_between_solves: None,
         })
         .unwrap()
     };

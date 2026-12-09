@@ -91,7 +91,7 @@ pub const CLOCK_FIELDS: &[(&str, &[&str])] = &[
     ("marginal", &["window_size", "snapshot_every"]),
     ("hawkes", &["window_size", "kernel_half_lives"]),
     ("audit", &["distinct_window_size"]),
-    ("expectile", &["window_size", "refit_span"]),
+    ("expectile", &["window_size", "refit_span", "solve_every"]),
     ("glm", &["refit_span"]),
     ("garch", &["warm_span"]),
     ("dcc", &["warm_span", "margin_warm_span"]),
@@ -546,10 +546,12 @@ impl Spec {
             ModelKind::Expectile {
                 window_size,
                 refit_span,
+                solve_every,
                 ..
             } => {
                 put(&mut out, "window_size", window_size.as_ref());
                 put(&mut out, "refit_span", refit_span.as_ref());
+                put(&mut out, "solve_every", solve_every.as_ref());
             }
             ModelKind::Glm { refit_span, .. } => {
                 put(&mut out, "refit_span", refit_span.as_ref());

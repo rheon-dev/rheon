@@ -63,6 +63,25 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Added
 
+- **`solve_every` and `max_rows_between_solves` on `expectile`** (PLAN 607),
+  with `ewridge`'s, `huber`'s and `quantile`'s meaning: the clock units, or
+  the rows with weight, between two solves of each target's fit from its
+  sums, a duration on a temporal clock, `0` every row and `inf` never on the
+  clock; a given `solve_every` starts with a first period that also solves
+  by the weight's share. Left out, every row solves, as before, so every
+  output and saved state of a spec without them is the same to the bit (where
+  `ewridge` defaults to a schedule by weight). Between solves each row is
+  predicted and judged above or below the fit at the last solve's
+  coefficients; a target with no fit yet is solved on each of its rows; the
+  first rows' refit runs when it comes due. Under a window the exact refit
+  runs on the schedule's rows alone. Held to statsmodels' `RLM` with
+  `MQuantileNorm` (a window's fit at each solve, the first rows' refit) and
+  `WLS` (each solve at one half), to the batch fit's sampling error under
+  decay with a solve every 25 rows, and to a longhand recursion solved by an
+  independent LU every `k` rows. A state with the schedule writes it (two
+  settings and the schedule's place); one without writes none, so no saved
+  state changes.
+
 - **`ties="instant"|"prefix"` on every window operator** (PLAN 675):
   `ewm_mean`, `ewm_sum`, `ewm_rate`, `ewm_quantile`, `ewm_var`, `ewm_std`,
   `ewm_moments`, `ewm_profile`, `rolling_max`, `rolling_min`,
@@ -1288,6 +1307,18 @@ functions or window operators, outside the `Moves:` grammar.
 
 
 ### Performance
+
+- **`expectile` with `solve_every`** (PLAN 607): a row's update of the sums
+  takes O(k²) and a solve O(k³), so spacing the solves cuts the row's cost
+  to about the update's. Measured on arm64 (an M4 Pro shared with other
+  builds, load 11-17, two threads, best of five), the model stepped as the
+  bank steps it, `expectile=0.9`, half-life 1,000 on a clock of 0.5 to 2
+  units a row, in ns a row against a solve on every row: 5 features 154 ->
+  78 / 53 / 48 at `solve_every` 5 / 25 / 100 clock units (about every 4 /
+  20 / 80 rows); 20 features 1,814 -> 582 / 283 / 221; 50 features 14,181
+  -> 3,914 / 1,538 / 1,092. A window of 500 rows at 5 features, refit
+  exactly at each solve: 25,843 -> 14,901 / 5,270 / 2,336 at `solve_every`
+  2 / 10 / 50. Without `solve_every` the model runs the code it ran before.
 
 - **The stream operators stop copying per row and per chunk** (PLAN 661); every
   output and saved state is the same to the bit. `bars` kept each row's group

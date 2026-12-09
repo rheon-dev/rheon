@@ -5502,3 +5502,59 @@ fn the_per_node_information_states_hold_their_bound() {
         }
     }
 }
+
+/// The solve cadence's forms on `expectile` (docs/PLAN.md task 607): a
+/// state with `solve_every` writes it and its row cap in the settings and
+/// a schedule beside them -- mid-period, the rows and the weight since the
+/// last solve and a target waiting for the next; inside the first period,
+/// its mark. A state without a cadence writes none of them, so no fixture
+/// before the setting moved.
+#[test]
+fn the_cadence_forms_are_written() {
+    if regenerating() {
+        return;
+    }
+    let decoded = |name: &str| -> rmpv::Value {
+        let f = frozen::ALL.iter().find(|f| f.name == name).unwrap();
+        rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap()
+    };
+    let d = decoded("expectile_cadence");
+    let m = at(&d, &["model", "Expectile"]).unwrap();
+    assert!(at(m, &["cfg", "solve_every"]).is_some());
+    assert!(at(m, &["cfg", "max_rows_between_solves"]).is_some());
+    let sc = at(m, &["schedule"]).expect("the schedule");
+    assert!(
+        at(sc, &["rows"])
+            .and_then(rmpv::Value::as_u64)
+            .is_some_and(|n| n > 0)
+    );
+    assert!(
+        at(sc, &["weight"])
+            .and_then(rmpv::Value::as_f64)
+            .is_some_and(|w| w > 0.0)
+    );
+    let stale = at(sc, &["stale"]).and_then(rmpv::Value::as_array).unwrap();
+    assert!(
+        stale.iter().any(|v| v.as_bool() == Some(true)),
+        "no target waits"
+    );
+    assert!(at(sc, &["first_period"]).is_none());
+    let d = decoded("expectile_first_period");
+    let sc = at(&d, &["model", "Expectile", "schedule"]).expect("the schedule");
+    assert_eq!(
+        at(sc, &["first_period"]).and_then(rmpv::Value::as_bool),
+        Some(true)
+    );
+    let d = decoded("expectile");
+    let m = at(&d, &["model", "Expectile"]).unwrap();
+    for path in [
+        &["schedule"][..],
+        &["cfg", "solve_every"],
+        &["cfg", "max_rows_between_solves"],
+    ] {
+        assert!(
+            at(m, path).is_none(),
+            "{path:?} in a state without a cadence"
+        );
+    }
+}
