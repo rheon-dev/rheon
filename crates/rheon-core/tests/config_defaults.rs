@@ -13,19 +13,20 @@ use std::path::{Path, PathBuf};
 
 use rheon_core::{
     Adwin, AdwinCfg, AdwinRange, AmRules, AmRulesCfg, AmfClassifier, AmfClassifierCfg,
-    AmfRegressor, AmfRegressorCfg, ArfAggregation, ArfClassifier, ArfClassifierCfg, ArfMaxFeatures,
-    ArfRegressor, ArfRegressorCfg, AuditCfg, AuditDistinctCfg, BaggingMethod, BocpdCfgExtras,
-    BoostingMethod, ClockCfg, DEFAULT_AMRULES_ADWIN_MAX_WIDTH, DEFAULT_ARF_ADWIN_MAX_WIDTH,
-    DEFAULT_ENSEMBLE_ADWIN_MAX_BUCKETS, DEFAULT_ENSEMBLE_ADWIN_MAX_WIDTH,
-    DEFAULT_ENSEMBLE_N_MODELS, DEFAULT_HAT_ADWIN_MAX_WIDTH, Decay, Dependence, DependenceCfg,
-    DependenceMeasure, EnsembleAggregation, EvidenceCfg, EwClassOpts, HatClassifier,
-    HatClassifierCfg, HatRegressor, HatRegressorCfg, HmmCfgExtras, HoeffdingTreeClassifier,
-    HoeffdingTreeClassifierCfg, HoeffdingTreeRegressor, HoeffdingTreeRegressorCfg, Holt, HoltCfg,
-    HoltSeason, HoltStart, KalmanFilter, KalmanObs, Kswin, KswinCfg, LeafLinearCfg, LeafLinearKind,
-    LeafPrediction, LeafQuantileCfg, OnClockReset, OnlineBaggingClassifier,
-    OnlineBaggingClassifierCfg, OnlineBaggingRegressor, OnlineBaggingRegressorCfg,
-    OnlineBoostingClassifier, OnlineBoostingClassifierCfg, RegLeafPrediction, SarimaEstimate,
-    SgtClassifier, SgtClassifierCfg, SgtRegressor, SgtRegressorCfg, SplitCriterion, WindowClosed,
+    AmfRegressor, AmfRegressorCfg, AmfStepScale, ArfAggregation, ArfClassifier, ArfClassifierCfg,
+    ArfMaxFeatures, ArfRegressor, ArfRegressorCfg, AuditCfg, AuditDistinctCfg, BaggingMethod,
+    BocpdCfgExtras, BoostingMethod, ClockCfg, DEFAULT_AMRULES_ADWIN_MAX_WIDTH,
+    DEFAULT_ARF_ADWIN_MAX_WIDTH, DEFAULT_ENSEMBLE_ADWIN_MAX_BUCKETS,
+    DEFAULT_ENSEMBLE_ADWIN_MAX_WIDTH, DEFAULT_ENSEMBLE_N_MODELS, DEFAULT_HAT_ADWIN_MAX_WIDTH,
+    Decay, Dependence, DependenceCfg, DependenceMeasure, EnsembleAggregation, EvidenceCfg,
+    EwClassOpts, HatClassifier, HatClassifierCfg, HatRegressor, HatRegressorCfg, HmmCfgExtras,
+    HoeffdingTreeClassifier, HoeffdingTreeClassifierCfg, HoeffdingTreeRegressor,
+    HoeffdingTreeRegressorCfg, Holt, HoltCfg, HoltSeason, HoltStart, KalmanFilter, KalmanObs,
+    Kswin, KswinCfg, LeafLinearCfg, LeafLinearKind, LeafPrediction, LeafQuantileCfg, OnClockReset,
+    OnlineBaggingClassifier, OnlineBaggingClassifierCfg, OnlineBaggingRegressor,
+    OnlineBaggingRegressorCfg, OnlineBoostingClassifier, OnlineBoostingClassifierCfg,
+    RegLeafPrediction, SarimaEstimate, SgtClassifier, SgtClassifierCfg, SgtRegressor,
+    SgtRegressorCfg, SplitCriterion, WindowClosed,
 };
 
 /// Every `pub struct *Cfg` in `crates/rheon-core/src/`, sorted: a new config
@@ -390,6 +391,7 @@ fn every_default_core_config_matches_its_documented_defaults_and_validates() {
     assert_eq!(amfr.n_targets, 1);
     assert_eq!(amfr.n_estimators, 10);
     assert_eq!(amfr.step, 1.0);
+    assert_eq!(amfr.step_scale, AmfStepScale::Target);
     assert!(amfr.use_aggregation);
     assert_eq!(amfr.max_nodes, None);
     assert_eq!(amfr.min_weight, 0.0);

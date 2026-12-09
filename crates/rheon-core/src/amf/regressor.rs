@@ -8,6 +8,23 @@
 //! sharing the per-group byte cap equally, so missing targets on individual
 //! rows leave unaffected target forests and their bounding boxes untouched.
 //!
+//! **The step's units.** Each node's log-weight falls by `step * w * loss` per
+//! row, and the squared loss `0.5 (mean - y)^2` is in the target's units
+//! squared. So a fixed `step` weighs the same evidence differently at every
+//! target scale: with river's `step = 1.0` on a smooth target of sd 0.33 the
+//! aggregated forest's error is 2.7 times the unaggregated one's; at y x 10
+//! the two tie, and at y x 0.1 it is 5 times. By default
+//! ([`AmfStepScale::Target`]) the loss is divided by the target's weighted
+//! variance over the rows before this one, `s^2 = sum w (y - ybar)^2 / sum w`,
+//! so the weights are those of a unit-variance target: rescaling `y` rescales
+//! every prediction, shifting it shifts them, and at a unit-variance target
+//! the default is river's. The paper's safe rate `1 / (8 B^2)` for
+//! `|y| <= B` carries the target's scale the same way. `step = 1.0` was kept
+//! after a grid of three signals, five noise levels and three target scales,
+//! at two caps and two lengths: a larger `step` cuts the error by up to a
+//! quarter on a target without noise and multiplies it by up to 2.5 where the
+//! noise is as large as the signal.
+//!
 //! **Portability and contracts.** All transcendentals in CTW log-weight updates
 //! and Philox exponential draws call pure-Rust `libm` (inside `amf` and
 //! `philox`), so splits, weights, predictions, and saved states are
@@ -27,11 +44,37 @@ use crate::clock_span::DEFAULT_STATE_BYTES;
 use crate::model::{Reason, StateError, Step, all_usable, usable};
 use crate::philox::{DrawStream, LANE_AMF_CUT, LaneReader};
 
-/// Packed per-target fixed bytes (`labeled_weight`, `rows_learned`).
-const AMF_REG_TARGET_HEADER_BYTES: u64 = 16;
+/// Packed per-target fixed bytes (`labeled_weight`, `rows_learned`, and the
+/// running target scale's `y_mean` and `y_ss`).
+const AMF_REG_TARGET_HEADER_BYTES: u64 = 32;
 
 /// Packed extra per-node bytes for regression (`mean: f64`).
 const AMF_REG_NODE_EXTRA_BYTES: u64 = 8;
+
+/// The units `step` is in: what the squared loss is divided by before `step`
+/// multiplies it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AmfStepScale {
+    /// Each row's loss is `0.5 (mean - y)^2 / s^2`, where `s^2` is the
+    /// target's weighted variance about its mean over the rows before this
+    /// one. The loss is then free of the target's units: rescaling `y` by `c`
+    /// rescales every prediction by `c`, and shifting it shifts them. Until
+    /// the target has shown two values `s^2` is 0 and no node's weight moves.
+    #[default]
+    Target,
+    /// The loss is `0.5 (mean - y)^2` in the target's units squared, as in
+    /// the paper and river: the same `step` weighs evidence 100 times as
+    /// heavily once `y` is in units 10 times smaller.
+    Absolute,
+}
+
+impl AmfStepScale {
+    /// The form a state saved before the setting existed was learned under.
+    fn saved_before() -> Self {
+        Self::Absolute
+    }
+}
 
 /// Configuration for [`AmfRegressor`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -42,8 +85,13 @@ pub struct AmfRegressorCfg {
     pub n_targets: usize,
     /// Number of Mondrian trees per target (`>= 1`; default `10`).
     pub n_estimators: usize,
-    /// Step size for squared-loss CTW exponential weights (`> 0`, finite; default `1.0`).
+    /// Step size for squared-loss CTW exponential weights (`> 0`, finite;
+    /// default `1.0`), in the units `step_scale` names.
     pub step: f64,
+    /// What the squared loss is divided by before `step` multiplies it
+    /// (default [`AmfStepScale::Target`]: the target's running variance).
+    #[serde(default = "AmfStepScale::saved_before")]
+    pub step_scale: AmfStepScale,
     /// Aggregate over all tree prunings via Context Tree Weighting (default `true`).
     pub use_aggregation: bool,
     /// Optional user node cap per tree (`>= 1` when set; effective cap is the
@@ -68,6 +116,7 @@ impl Default for AmfRegressorCfg {
             n_targets: 1,
             n_estimators: 10,
             step: 1.0,
+            step_scale: AmfStepScale::Target,
             use_aggregation: true,
             max_nodes: None,
             min_weight: 0.0,
@@ -200,12 +249,15 @@ impl AmfRegNode {
     }
 
     #[inline]
-    fn update_downwards(&mut self, x: &[f64], y: f64, w: f64, cfg: &AmfRegressorCfg) {
+    fn update_downwards(&mut self, x: &[f64], y: f64, w: f64, inv_s: f64, cfg: &AmfRegressorCfg) {
         let empty = self.w_sum == 0.0;
         extend_box(&mut self.box_min, &mut self.box_max, x, empty);
 
         if cfg.use_aggregation && !empty {
-            let r = self.mean - y;
+            // `inv_s` is 1 under `Absolute` (the residual itself, to the
+            // bit), `1 / s` under `Target`, and 0 before the target has a
+            // spread (no node's weight moves).
+            let r = (self.mean - y) * inv_s;
             let loss = 0.5 * r * r;
             let delta = cfg.step * w * loss;
             if delta.is_finite() {
@@ -246,11 +298,13 @@ impl AmfRegTree {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn learn(
         &mut self,
         x: &[f64],
         y: f64,
         w: f64,
+        inv_s: f64,
         cfg: &AmfRegressorCfg,
         max_nodes: usize,
         reader: &mut LaneReader,
@@ -311,15 +365,15 @@ impl AmfRegTree {
                             branch.threshold = thr;
                             branch.left = new_l;
                             branch.right = new_r;
-                            branch.update_downwards(x, y, w, cfg);
+                            branch.update_downwards(x, y, w, inv_s, cfg);
                         }
-                        self.nodes[fresh_idx as usize].update_downwards(x, y, w, cfg);
+                        self.nodes[fresh_idx as usize].update_downwards(x, y, w, inv_s, cfg);
                         break fresh_idx as usize;
                     }
                 }
             }
 
-            self.nodes[cur].update_downwards(x, y, w, cfg);
+            self.nodes[cur].update_downwards(x, y, w, inv_s, cfg);
             if self.nodes[cur].is_leaf {
                 break cur;
             }
@@ -534,6 +588,13 @@ impl AmfRegTree {
 struct AmfRegTarget {
     labeled_weight: f64,
     rows_learned: u64,
+    /// Weighted mean of the target over the rows learned (`labeled_weight`
+    /// is its weight).
+    #[serde(default)]
+    y_mean: f64,
+    /// Weighted sum of squared deviations of the target about `y_mean`.
+    #[serde(default)]
+    y_ss: f64,
     trees: Vec<AmfRegTree>,
 }
 
@@ -542,15 +603,63 @@ impl AmfRegTarget {
         Self {
             labeled_weight: 0.0,
             rows_learned: 0,
+            y_mean: 0.0,
+            y_ss: 0.0,
             trees: (0..cfg.n_estimators)
                 .map(|_| AmfRegTree::new(cfg))
                 .collect(),
         }
     }
 
+    /// `1 / s` for this row's loss, `s^2 = y_ss / labeled_weight` the
+    /// target's weighted variance before the row: 1 under `Absolute`, 0
+    /// while the target has no spread (or its square root is not finite).
+    fn inv_scale(&self, scale: AmfStepScale) -> f64 {
+        match scale {
+            AmfStepScale::Absolute => 1.0,
+            AmfStepScale::Target => {
+                if !(self.labeled_weight > 0.0 && self.y_ss > 0.0) {
+                    return 0.0;
+                }
+                let s = (self.y_ss / self.labeled_weight).sqrt();
+                let inv = 1.0 / s;
+                if s > 0.0 && inv.is_finite() { inv } else { 0.0 }
+            }
+        }
+    }
+
+    /// Weighted Welford update of the target's running mean and spread with
+    /// `(y, w)`, after `labeled_weight` has taken `w`.
+    fn update_scale(&mut self, y: f64, w: f64) {
+        let n = self.labeled_weight;
+        if !(n > 0.0 && n.is_finite()) {
+            return;
+        }
+        let m_old = self.y_mean;
+        let ratio = w / n;
+        let upd = m_old + ratio * (y - m_old);
+        self.y_mean = if upd.is_finite() {
+            upd
+        } else {
+            m_old * (1.0 - ratio) + y * ratio
+        };
+        let c = w * (y - m_old) * (y - self.y_mean);
+        if c.is_finite() {
+            if c > 0.0 {
+                let ns = self.y_ss + c;
+                self.y_ss = if ns.is_finite() { ns } else { f64::MAX };
+            }
+        } else if y != m_old {
+            self.y_ss = f64::MAX;
+        }
+    }
+
     fn sound(&self, cfg: &AmfRegressorCfg) -> bool {
         self.labeled_weight.is_finite()
             && self.labeled_weight >= 0.0
+            && self.y_mean.is_finite()
+            && self.y_ss.is_finite()
+            && self.y_ss >= 0.0
             && self.trees.len() == cfg.n_estimators
             && self.trees.iter().all(|t| t.has_shape(cfg))
     }
@@ -837,13 +946,16 @@ impl AmfRegressor {
             if !usable(yv) {
                 continue;
             }
+            // The scale is read before the row, as the prediction was.
+            let inv_s = target.inv_scale(self.cfg.step_scale);
             target.labeled_weight += weight;
+            target.update_scale(yv, weight);
             let row_n = target.rows_learned;
             target.rows_learned += 1;
             for (ei, tree) in target.trees.iter_mut().enumerate() {
                 let tree_id = ((ti * m + ei) as u64) << 32;
                 let mut reader = stream.reader(LANE_AMF_CUT, row_n, tree_id);
-                tree.learn(x, yv, weight, &self.cfg, max_nodes, &mut reader);
+                tree.learn(x, yv, weight, inv_s, &self.cfg, max_nodes, &mut reader);
             }
         }
     }
@@ -859,6 +971,129 @@ impl AmfRegressor {
 mod tests {
     use super::*;
     use crate::model::INPUT_BOUND;
+
+    fn lcg_u01(s: &mut u64) -> f64 {
+        *s = s
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        ((*s >> 11) as f64) / ((1u64 << 53) as f64)
+    }
+
+    /// Prequential predictions of `cfg` on a noisy nonlinear stream whose
+    /// target is `scale * y + shift`.
+    fn run_scaled(cfg: &AmfRegressorCfg, scale: f64, shift: f64) -> Vec<f64> {
+        let mut m = AmfRegressor::new(cfg.clone()).unwrap();
+        let mut s = 0x0a8_5ca1e_u64;
+        let mut out = Vec::new();
+        for _ in 0..400 {
+            let x = [lcg_u01(&mut s), lcg_u01(&mut s)];
+            let y = (3.0 * x[0]).sin() + x[1] * x[1] + 0.3 * (lcg_u01(&mut s) - 0.5);
+            out.push(m.step(&x, &[Some(scale * y + shift)], 1.0, 1.0).pred[0]);
+        }
+        out
+    }
+
+    #[test]
+    fn a_rescaled_target_rescales_every_prediction() {
+        let cfg = AmfRegressorCfg {
+            n_features: 2,
+            n_estimators: 3,
+            seed: 7,
+            ..Default::default()
+        };
+        assert_eq!(cfg.step_scale, AmfStepScale::Target);
+        let base = run_scaled(&cfg, 1.0, 0.0);
+        // A power of two rescales every sum, square and square root exactly,
+        // so the forest's weights are the same to the bit.
+        for c in [8.0, 0.25] {
+            let scaled = run_scaled(&cfg, c, 0.0);
+            for (i, (a, b)) in base.iter().zip(&scaled).enumerate() {
+                assert!(
+                    (a.is_nan() && b.is_nan()) || (c * a).to_bits() == b.to_bits(),
+                    "row {i}: {b} at y x {c}, {a} at y"
+                );
+            }
+        }
+        // Any other factor, and a shift, to their rounding.
+        for (c, shift) in [(10.0, 0.0), (1e-3, 0.0), (1.0, 1e3), (37.0, -5.0)] {
+            let moved = run_scaled(&cfg, c, shift);
+            let mut worst = 0.0_f64;
+            for (a, b) in base.iter().zip(&moved).skip(1) {
+                worst = worst.max(((b - shift) / c - a).abs());
+            }
+            assert!(worst < 1e-9, "y x {c} + {shift}: off by {worst}");
+        }
+        // The paper's and river's form is not: y x 0.25 moves its predictions
+        // by more than the rounding.
+        let abs = AmfRegressorCfg {
+            step_scale: AmfStepScale::Absolute,
+            ..cfg
+        };
+        let a1 = run_scaled(&abs, 1.0, 0.0);
+        let a4 = run_scaled(&abs, 0.25, 0.0);
+        let worst = a1
+            .iter()
+            .zip(&a4)
+            .skip(1)
+            .map(|(a, b)| (b / 0.25 - a).abs())
+            .fold(0.0, f64::max);
+        assert!(worst > 1e-3, "the absolute step moved by only {worst}");
+    }
+
+    #[test]
+    fn no_weight_moves_before_the_target_has_a_spread() {
+        let cfg = AmfRegressorCfg {
+            n_features: 1,
+            n_estimators: 2,
+            ..Default::default()
+        };
+        let mut m = AmfRegressor::new(cfg).unwrap();
+        // Three rows of one value: no spread, so `s^2 = 0` and no loss is
+        // weighed (a loss over 0 would floor every node it touched).
+        for x in [0.0, 1.0, 2.0] {
+            m.step(&[x], &[Some(5.0)], 1.0, 1.0);
+        }
+        for tree in &m.targets[0].trees {
+            for node in &tree.nodes {
+                assert_eq!(node.log_weight, 0.0);
+            }
+        }
+        // The first row off that value is weighed at `s^2 = 0` too; the
+        // next one at the spread the four rows show.
+        m.step(&[3.0], &[Some(9.0)], 1.0, 1.0);
+        assert!(
+            m.targets[0].trees[0]
+                .nodes
+                .iter()
+                .all(|n| n.log_weight == 0.0)
+        );
+        let t = &m.targets[0];
+        assert_eq!(t.y_mean, 6.0);
+        assert_eq!(t.y_ss, 12.0);
+        let before = m.targets[0].trees[0].nodes[0].log_weight;
+        let p = m.step(&[1.5], &[Some(5.0)], 1.0, 1.0);
+        assert!(p.pred[0].is_finite());
+        // The root's mean is 6 over the four rows: a loss of 0.5 (6 - 5)^2 / 3.
+        let root = &m.targets[0].trees[0].nodes[0];
+        assert!(
+            (root.log_weight - (before - 0.5 / 3.0)).abs() < 1e-15,
+            "root log-weight {}",
+            root.log_weight
+        );
+        assert!(m.sound());
+    }
+
+    #[test]
+    fn a_state_saved_before_the_step_scale_keeps_the_absolute_step() {
+        let mut cfg = serde_json::to_value(AmfRegressorCfg::default()).unwrap();
+        cfg.as_object_mut().unwrap().remove("step_scale");
+        let back: AmfRegressorCfg = serde_json::from_value(cfg).unwrap();
+        assert_eq!(back.step_scale, AmfStepScale::Absolute);
+        let new: AmfRegressorCfg =
+            serde_json::from_value(serde_json::to_value(AmfRegressorCfg::default()).unwrap())
+                .unwrap();
+        assert_eq!(new.step_scale, AmfStepScale::Target);
+    }
 
     #[test]
     fn predict_matches_step_and_zero_weight_is_bit_identical() {
@@ -970,6 +1205,7 @@ mod tests {
             n_targets: 1,
             n_estimators: 1,
             step: 1.0,
+            step_scale: AmfStepScale::Absolute,
             use_aggregation: true,
             seed: 0,
             ..Default::default()

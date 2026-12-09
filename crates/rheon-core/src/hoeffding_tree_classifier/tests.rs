@@ -811,3 +811,64 @@ fn nb_overflow_skips_all_inf_features_and_never_emits_nan() {
     assert!(st_wide.pred.iter().all(|v| v.is_finite()));
     assert_eq!(wide.leaves[0].nb_correct, nb_before_wide + 1.0);
 }
+
+/// Every observer of one class at a leaf holds the same weight, to the bit:
+/// a row of class `c` updates `obs[f * nc + c]` for every feature `f` with
+/// the same weight, and a leaf's observers are allocated and dropped as one.
+/// So a squared-weight sum for Kish's `W² / W2` is one number per leaf and
+/// class, not one per observer. It is not the leaf's `counts` either: a
+/// child inherits counts it never observed, and a capped leaf that comes
+/// back starts its observers afresh.
+#[test]
+fn each_class_has_one_observed_weight_across_its_observers() {
+    let (k, nc) = (4, 3);
+    let cfg = HoeffdingTreeClassifierCfg {
+        n_features: k,
+        n_classes: nc,
+        grace_period: 30.0,
+        tau: 0.1,
+        // Tight: leaves are deactivated and come back.
+        max_state_bytes: Some(3_000),
+        ..Default::default()
+    };
+    let mut m = HoeffdingTreeClassifier::new(cfg).unwrap();
+    let mut seed = 606u64;
+    let (mut checked, mut differs_from_counts, mut saw_capped) = (0usize, false, false);
+    for i in 0..6000 {
+        let x: Vec<f64> = (0..k).map(|_| lcg(&mut seed)).collect();
+        let c = if x[0] > 0.3 {
+            2.0
+        } else if (x[1] > 0.0) ^ (x[2] > 0.0) {
+            1.0
+        } else {
+            0.0
+        };
+        // Weights from 0.05 to 5, so no weight sum is a row count.
+        let w = 0.05 + 4.95 * (lcg(&mut seed) + 1.0) / 2.0;
+        m.step(&x, &[Some(c)], 1.0, w);
+        saw_capped |= m.leaves.iter().any(|l| l.capped);
+        if i % 50 != 0 {
+            continue;
+        }
+        for leaf in &m.leaves {
+            let Some(obs) = leaf.obs.as_deref() else {
+                continue;
+            };
+            for cc in 0..nc {
+                let w0 = obs[cc].n;
+                for f in 1..k {
+                    assert_eq!(obs[f * nc + cc].n.to_bits(), w0.to_bits(), "row {i}");
+                }
+                differs_from_counts |= w0 != leaf.counts[cc];
+                checked += 1;
+            }
+        }
+    }
+    assert!(saw_capped, "the cap should have deactivated a leaf");
+    assert!(m.leaves.len() > 3, "the tree should have split");
+    assert!(
+        differs_from_counts,
+        "every leaf's observers saw all its counts"
+    );
+    assert!(checked > 100);
+}
