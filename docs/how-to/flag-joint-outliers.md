@@ -1,21 +1,15 @@
 <!-- kind: how-to -->
 # Flag joint outliers
 
-Flag rows whose feature values look normal individually but form an unusual combination across columns. Choose between parametric Mahalanobis distance (`ew_cov`) for correlated unimodal clouds and tree-based streaming anomaly detectors (`half_space_trees` and `random_cut_forest`) for nonlinear, ringed, or multi-modal distributions where outliers can sit near the mean.
-
-| detector | best for | key requirements & outputs | jump to |
-|---|---|---|---|
-| [`ew_cov`](../MODELS.md#ew_cov--exponentially-weighted-moments) (`mahal`) | Correlated, unimodal clouds where distance from the mean captures joint anomalies | Requires `precision_prior`; `O(k³)` per row for `k` columns. Writes `mahal`, built-in `mahal_quantiles` thresholds, and Gaussian `loglik` to tune `half_life`. | [Flag the rows far from the mean](#flag-the-rows-far-from-the-mean) |
-| [`half_space_trees`](../MODELS.md#half_space_trees--streaming-half-space-trees-anomaly-detection) | Nonlinear or multi-modal streams when feature bounds are known and fixed memory matters | Bounded `score` in `[0, 1]`, weight-scale invariant, fixed state (`max_state_bytes` defaults to 256 KiB). Requires `limits` (omitted columns default to `(0, 1)`); withholds the first `window_rows` (250 by default). | [Flag rows that no mean and covariance describe](#flag-rows-that-no-mean-and-covariance-describe) |
-| [`random_cut_forest`](../MODELS.md#random_cut_forest--robust-random-cut-forest-anomaly-detection) | Nonlinear or multi-modal streams with unknown feature ranges, or temporal patterns | Requires no feature bounds; supports `shingle_size=k` for multi-row sequence patterns. Keeps a FIFO ring of `tree_size` points per tree; accepts only `0` or `1` row weights. | [Flag rows that no mean and covariance describe](#flag-rows-that-no-mean-and-covariance-describe) |
+Flag rows whose feature values look normal individually but violate joint correlations across columns using [`ew_cov`](../models/moments.md#ew_cov--exponentially-weighted-moments)'s Mahalanobis distance (`mahal`), online quantile thresholds (`mahal_quantiles`), and Gaussian `loglik`. For nonlinear, ringed, multi-modal, or temporal sequence anomalies where distance from a single mean fails, see [Detect streaming anomalies](detect-streaming-anomalies.md) (`half_space_trees` and `random_cut_forest`).
 
 ## Prerequisites
 
-Prepare the environment and input columns before configuring any detector:
+Prepare the environment and input columns before configuring `ew_cov`:
 
 - rheon installed with Polars, plus NumPy to generate the synthetic example streams.
-- A stream with two or more numeric [features](../GLOSSARY.md#the-model-bank-and-what-it-reads). For [`ew_cov`](../MODELS.md#ew_cov--exponentially-weighted-moments), Mahalanobis distance inverts the `k × k` covariance matrix on each row, taking `O(k³)` time for `k` columns.
-- For `ew_cov`, a [half-life](../GLOSSARY.md#time) controlling how far back the mean and covariance reach ([Time and decay](../explanation/time-and-decay.md)). For `half_space_trees`, approximate feature ranges for `limits`.
+- A stream with two or more numeric [features](../GLOSSARY.md#the-model-bank-and-what-it-reads). Mahalanobis distance inverts the `k × k` covariance matrix on each row, taking `O(k³)` time for `k` columns.
+- A [half-life](../GLOSSARY.md#time) controlling how far back the mean and covariance reach ([Time and decay](../explanation/time-and-decay.md)).
 
 ## Flag the rows far from the mean
 
@@ -118,65 +112,36 @@ half-life  3000: mean loglik -2.684, flagged 1.3%
 
 A half-life of 100 rows achieves the highest mean `loglik` (`−2.395`). At 3,000 rows the covariance retains the old 0.9 correlation long after row 5,000, while at 10 rows sample noise degrades the inverse. Flag rates stay between 1% and 3% across all five specs, confirming why `loglik` is the right tuning metric.
 
-## Flag rows that no mean and covariance describe
+## Key parameters
 
-Mahalanobis distance assumes anomalies lie far from a single center. When normal data forms a ring, manifold, or multiple separated clusters, an outlier can sit right at the global mean and earn the lowest `mahal` in the stream. [`half_space_trees`](../MODELS.md#half_space_trees--streaming-half-space-trees-anomaly-detection) and [`random_cut_forest`](../MODELS.md#random_cut_forest--robust-random-cut-forest-anomaly-detection) make no parametric assumption about shape: both measure how isolated each row is relative to recent rows and write an out-of-sample `score` (higher means more anomalous) before learning the row.
+Configure these five `ew_cov` parameters to control Mahalanobis distance, adaptive flagging, and covariance tracking speed:
 
-1. **Pick the tree detector that matches your stream.**
-   - **`half_space_trees`** runs faster in fixed memory (`max_state_bytes` defaults to 256 KiB, and the default 10 trees of height 8 take ~82 KiB) and outputs a bounded `score` in `[0, 1]`. Supply each feature's expected range in `limits`, such as `{"u": (-5.0, 5.0)}`. Any column omitted from `limits` defaults to `(0, 1)`, and values outside the bounds fall to one side of every split. Its score is invariant to multiplying all weights by a positive constant.
-   - **`random_cut_forest`** requires no `limits`, adapts to shifting feature scales through a FIFO ring of `tree_size` points per tree, and supports `shingle_size=k` to group `k` consecutive rows into one vector for temporal anomaly detection. Because trees count active points, usable row weights must be `0` or `1`.
-2. **Pass the columns in `features` and set `seed`** so tree geometry stays deterministic across runs and state restores.
-3. **Run the query and flag high `score` values,** for instance above a high quantile of prior scores. `half_space_trees` withholds scores during its first tumbling window of `window_rows` learned rows (250 by default, reporting `withheld_reason` `"below_warm_rows"`).
+| parameter | default | effect |
+|---|---|---|
+| `stats` | `["mean", "std", "corr"]` | Include `"mahal"` for Mahalanobis distance and `"loglik"` for Gaussian log-density to tune `half_life`. |
+| `precision_prior` | `None` | Positive ridge (in squared feature units) added to the co-moments so `mahal` and `loglik` invert cleanly from row 1; decays away over time. Required for both. |
+| `mahal_quantiles` | `None` | List of quantile levels (such as `[0.99]`) emitting exponentially weighted online thresholds (`mahal_q0.99`). Requires `"mahal"` and refuses `window_size`. |
+| `half_life` | required (or `lam`) | Controls how quickly the mean, covariance, and `mahal_quantiles` forget older observations. Tune by maximizing mean out-of-sample `loglik`. |
+| `min_weight` | `len(features) + 1` (for `mahal`) | Minimum `weight_sum` before emitting statistics; rows below it emit null while the covariance warms up. |
 
-This example places points on a ring of radius 3 and plants four outliers at the empty origin `(0, 0)`, comparing both tree detectors against `ew_cov`'s Mahalanobis distance:
+## Check the result
 
-```python
-# Generate points on a ring of radius 3 and plant four outliers at the empty center (0, 0).
-rng = np.random.default_rng(4)
-n = 5_000
-angle = rng.uniform(0, 2 * np.pi, n)
-u = 3 * np.cos(angle) + 0.2 * rng.standard_normal(n)
-v = 3 * np.sin(angle) + 0.2 * rng.standard_normal(n)
-center = [1_500, 2_500, 3_500, 4_500]
-u[center], v[center] = 0.0, 0.0
-pl.DataFrame({"u": u, "v": v}).write_parquet("ring.parquet")
-
-# Run half_space_trees, random_cut_forest, and ew_cov side by side on the ring stream.
-specs = [
-    rp.spec.half_space_trees("hst", features=["u", "v"], limits={"u": (-5.0, 5.0), "v": (-5.0, 5.0)}, seed=1),
-    rp.spec.random_cut_forest("rcf", features=["u", "v"], seed=1),
-    rp.spec.ew_cov("mv", features=["u", "v"], half_life=1_000.0, stats=["mahal"], precision_prior=1e-6),
-]
-scored = pl.scan_parquet("ring.parquet").with_row_index("row").rheon.fit_predict(specs).collect().select(
-    "row", hst=pl.col("hst").struct.field("score"), rcf=pl.col("rcf").struct.field("score"),
-    mahal=pl.col("mv").struct.field("mahal"),
-)
-# Print the share of stream rows scoring higher than each planted center point.
-higher = scored.with_columns((1 - pl.col(c).rank() / pl.col(c).count()).alias(c) for c in ("hst", "rcf", "mahal"))
-for r in higher.filter(pl.col("row").is_in(center)).iter_rows(named=True):
-    print(f"row {r['row']}: rows scoring higher: hst {r['hst']:.1%}, rcf {r['rcf']:.1%}, mahal {r['mahal']:.1%}")
-```
-
-```text
-row 1500: rows scoring higher: hst 2.7%, rcf 0.4%, mahal 100.0%
-row 2500: rows scoring higher: hst 4.1%, rcf 0.5%, mahal 100.0%
-row 3500: rows scoring higher: hst 0.1%, rcf 0.3%, mahal 99.9%
-row 4500: rows scoring higher: hst 0.1%, rcf 0.4%, mahal 99.9%
-```
-
-Both tree detectors isolate all four center points cleanly: `half_space_trees` ranks them in the top 5% (and top 0.1% on subsequent windows), and `random_cut_forest` puts every one in the top 0.5%. Because the ring's mean lies at `(0, 0)`, `mahal` ranks them as the least anomalous rows in the entire stream (99.9%–100.0% of rows score higher).
-
-## Check that it worked
-
-**Inject synthetic anomalies whose marginal values look normal and verify your detector isolates them.** For `ew_cov`, print each column's univariate z-score beside `mahal` and `mahal_q0.99`. Do not treat the ~1% flag rate at `mahal_quantiles=[0.99]` as proof of accuracy. Because the quantile adapts to the stream's own distances, roughly 1% of rows exceed it under any distribution—even when the covariance is misconfigured.
+Inject synthetic anomalies whose marginal values look normal and verify that `mahal` exceeds `mahal_q0.99`. Do not treat the ~1% flag rate at `mahal_quantiles=[0.99]` as proof of accuracy, because the quantile adapts to flag ~1% under any covariance—even a misconfigured one.
 
 | what you see | what it means | what to do |
 |---|---|---|
-| `mahal` and `mahal_q0.99` null on early rows | `ew_cov` is still in [warm-up](../GLOSSARY.md#warm-up-and-readiness) until `weight_sum` reaches `min_weight` (number of features plus one by default) | filter on `>`, which skips nulls, or evaluate after warm-up |
-| `ValueError` naming `mahal_quantiles` and `window_size` | `mahal_quantiles` decays over the full history and cannot pair with a [hard window](../GLOSSARY.md#fitting-a-model) | drop `window_size`, or apply an external threshold to `mahal` |
-| `ValueError` naming `precision_prior` | `mahal` and `loglik` invert the co-moment matrix, requiring a positive ridge | set a finite `precision_prior > 0` |
-| `half_space_trees` `score` null on early rows | no reference window exists until `window_rows` positive-weight rows arrive (`withheld_reason` `"below_warm_rows"`) | wait past the first `window_rows` rows, or shorten `window_rows` |
-| `half_space_trees` misses anomalies on wide columns | columns omitted from `limits` default to `(0, 1)`, so out-of-range rows collapse onto boundary leaves | pass explicit `(lo, hi)` bounds in `limits` covering each feature's normal range |
-| `random_cut_forest` refuses a weight or nulls after a gap | trees accept only `0` or `1` weights; with `shingle_size > 1`, a clock break clears the shingle buffer (`below_warm_rows`) | drop continuous weights (or switch to `half_space_trees`), and allow `shingle_size` consecutive rows after clock breaks |
+| `mahal` and `mahal_q0.99` are null on early rows | `ew_cov` is still in [warm-up](../GLOSSARY.md#warm-up-and-readiness) until `weight_sum` reaches `min_weight` | Filter on `>`, which skips nulls, or evaluate after warm-up |
+| `ValueError` naming `mahal_quantiles` and `window_size` | `mahal_quantiles` decays over full history and cannot pair with a [hard window](../GLOSSARY.md#fitting-a-model) | Drop `window_size`, or apply a separate threshold to `mahal` |
+| `ValueError` naming `precision_prior` | `mahal` and `loglik` invert the co-moment matrix, requiring a positive ridge | Pass a finite `precision_prior > 0` |
+| Planted anomalies inside a ring or between clusters score low on `mahal` | Outliers near the global mean have small Mahalanobis distance on non-Gaussian shapes | Switch to tree-based anomaly detection in [Detect streaming anomalies](detect-streaming-anomalies.md) |
 
-See the API docstrings for [`ew_cov`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ew_cov), [`half_space_trees`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.half_space_trees), and [`random_cut_forest`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.random_cut_forest), and field tables in [OUTPUTS.md](../OUTPUTS.md#half_space_trees) and [`random_cut_forest` outputs](../OUTPUTS.md#random_cut_forest). For density-based anomaly flagging on clustered data, see [Cluster rows with a Gaussian mixture](cluster-with-a-gaussian-mixture.md).
+For ringed, multi-modal, or temporal sequence streams where distance from one center misses outliers, switch to [Detect streaming anomalies](detect-streaming-anomalies.md) (`half_space_trees` or `random_cut_forest`) or `gmm` in [Cluster rows with a Gaussian mixture](cluster-with-a-gaussian-mixture.md).
+
+## Next steps
+
+Extend this workflow with these related guides and references:
+
+- [Detect streaming anomalies](detect-streaming-anomalies.md) — isolate anomalies on ringed, multi-modal, or shingled sequence streams with `half_space_trees` and `random_cut_forest`.
+- [Cluster rows with a Gaussian mixture](cluster-with-a-gaussian-mixture.md) — flag low-density outliers across multiple Gaussian components.
+- [`ew_cov` reference](../models/moments.md#ew_cov--exponentially-weighted-moments) — exact centered covariance updates, `precision_prior` scaling, and `loglik` formula.
+- [Output fields for `ew_cov`](../OUTPUTS.md#ew_cov) — exact field types and null rules for `mahal`, `mahal_q*`, and `loglik`.

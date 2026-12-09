@@ -1,7 +1,7 @@
 <!-- kind: how-to -->
 # Make features that look back over the stream
 
-Compute streaming backward-looking features—such as time-weighted moving averages, trailing VWAPs, trailing extrema, or per-row root-finding—as columns in a Polars lazy [query](../GLOSSARY.md#the-model-bank-and-what-it-reads) before your [model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads) using `rp.ops` and `.rheon.with_windows`.
+Compute streaming backward-looking features—such as time-weighted moving averages, trailing VWAPs, and trailing extrema—as columns in a Polars lazy [query](../GLOSSARY.md#the-model-bank-and-what-it-reads) before your [model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads) using `rp.ops` and `.rheon.with_windows`. For per-row monotonic root-finding (`rp.ops.invert` and `rp.ops.unknown`), see [Invert a window formula](invert-a-window-formula.md).
 
 | task | jump to |
 |---|---|
@@ -10,7 +10,6 @@ Compute streaming backward-looking features—such as time-weighted moving avera
 | Handle simultaneous timestamps causally (`ties="prefix"`) | [Control tied timestamps with `ties`](#control-tied-timestamps-with-ties) |
 | Chain a window over another window's output | [Window an operator's output](#window-an-operators-output) |
 | Pick among all `rp.ops` operators | [Choose the operator for the feature](#choose-the-operator-for-the-feature) |
-| Solve a per-row equation (`rp.ops.invert`, `rp.ops.unknown`) | [Solve an equation of the row for a feature](#solve-an-equation-of-the-row-for-a-feature) |
 
 ## Prerequisites
 
@@ -53,33 +52,6 @@ print(f"rows {fitted.height}, of which predicted {fitted['by_trend'].struct.fiel
 ```text
 ['ts', 'symbol', 'mid', 'side', 'quantity', 'price', 'trend_5s', 'trend_30s', 'edge', 'by_trend']
 rows 3000, of which predicted 2984
-```
-
-## Check the result
-
-**Validate an operator on a single group against its Polars counterpart.** On single-symbol rows with distinct timestamps and no clock breaks, unbounded `rp.ops.ewm_mean` matches Polars' `ewm_mean_by`, and equal-weighted `rp.ops.ewm_sum(..., half_life=float("inf"))` matches Polars' `rolling_sum_by`. This check runs on `AAA` from `trades.parquet` ([Example data](../EXAMPLE-DATA.md)):
-
-```python
-aaa = pl.read_parquet("trades.parquet").filter(pl.col("symbol") == "AAA")   # single symbol
-aaa.write_parquet("aaa.parquet")
-# Compute unbounded EW mean and 1-minute volume with rheon.
-ours = pl.scan_parquet("aaa.parquet").rheon.with_windows(
-    mean=rp.ops.ewm_mean("mid", half_life="5s"),                                 # unbounded trailing EW mean
-    volume=rp.ops.ewm_sum("quantity", half_life=float("inf"), window_size="1m"), # equal-weighted 1m volume
-    clock="ts", gap_cap="5m",
-).collect()
-# Compute the identical quantities with Polars directly.
-polars = aaa.with_columns(
-    mean=pl.col("mid").ewm_mean_by("ts", half_life="5s"),
-    volume=pl.col("quantity").fill_null(0.0).rolling_sum_by("ts", "1m"),    # quotes carry zero volume
-)
-for name in ["mean", "volume"]:
-    print(f"{name}: largest difference from Polars {(ours[name] - polars[name]).abs().max():.12f}")
-```
-
-```text
-mean: largest difference from Polars 0.000000000000
-volume: largest difference from Polars 0.000000000000
 ```
 
 ## Make a weighted mean, such as a VWAP
@@ -230,7 +202,7 @@ All `rp.ops` operators run together inside a single `.rheon.with_windows` pass. 
 | feature needed | `rp.ops` operator(s) |
 |---|---|
 | decayed mean, spread, sum, rate, or quantile | `ewm_mean`, `ewm_std`, `ewm_var`, `ewm_sum`, `ewm_rate`, `ewm_quantile` |
-| skewness, kurtosis, or lagged moments | `ewm_moments` |
+| skewness, kurtosis, or lagged moments | `ewm_moments` ([Track exponentially weighted moments](track-exponentially-weighted-moments.md) for multi-term specs) |
 | exact unweighted max, min, quantile, or rank (matching Polars `rolling_*_by`) | `rolling_max`, `rolling_min`, `rolling_quantile`, `rolling_rank` |
 | cross-sectional mean, spread, quantile, rank, or reference group at one timestamp | `cross_mean`, `cross_std`, `cross_quantile`, `cross_rank`, `cross_ref` |
 | periodic seasonal profile (for example, hour-of-day spread) | `ewm_profile` |
@@ -238,9 +210,9 @@ All `rp.ops` operators run together inside a single `.rheon.with_windows` pass. 
 | stateless Fourier phase terms (no window state needed) | `fourier`, `calendar_fourier` |
 | feed timing health and consecutive-value runs | `clock_step`, `clock_lag`, `clock_drift`, `run_length` |
 | tick-rule trade sign and column step differences | `tick_sign`, `increment` |
-| per-row monotonic equation root (such as implied volatility) | `invert`, `unknown`, `norm_cdf` ([Solve an equation of the row for a feature](#solve-an-equation-of-the-row-for-a-feature)) |
+| per-row monotonic equation root (such as implied volatility) | `invert`, `unknown`, `norm_cdf` ([Invert a window formula](invert-a-window-formula.md)) |
 
-See [WINDOWS.md](../WINDOWS.md) for every operator's definition and reference oracle, plus dedicated guides for [seasonal features](make-seasonal-features.md), [cross-group comparisons](compare-each-group-with-the-others.md), [feed timing](watch-a-feeds-timing.md), and [`tick_sign` bars](aggregate-ticks-into-bars.md).
+See [WINDOWS.md](../WINDOWS.md) for every operator's definition and reference oracle, plus dedicated guides for [inverting a formula](invert-a-window-formula.md), [seasonal features](make-seasonal-features.md), [cross-group comparisons](compare-each-group-with-the-others.md), [feed timing](watch-a-feeds-timing.md), and [`tick_sign` bars](aggregate-ticks-into-bars.md).
 
 1. **Select an operator from the table and build its expression** as in [Add the features as columns before the bank](#add-the-features-as-columns-before-the-bank).
 2. **Pass it to `.rheon.with_windows` alongside any other operators and shared clock keywords.**
@@ -277,47 +249,68 @@ BBB: a row every 0.97 s lately, mid 99.09 against its 90% quantile 99.57, last m
 
 On temporal clocks, `clock_step` reports in seconds. Quotes lack a trade `price`, so their `sign` is null and excluded from signed volume.
 
-## Solve an equation of the row for a feature
-
-**Use `rp.ops.invert` with `rp.ops.unknown()` to solve a monotonic per-row equation directly in Rust with zero Python overhead per row**—for example, inverting Black's pricing formula for implied volatility. `rp.ops.unknown()` acts as a column placeholder that composes with element-wise Polars arithmetic and `rp.ops.norm_cdf`.
-
-1. **Write the left-hand side `f(x)` as a Polars expression of `x = rp.ops.unknown()`.**
-2. **Wrap it in `rp.ops.invert(f, equals, lo, hi, increasing=...)`,** specifying the target column or constant (`equals`), root bracket `[lo, hi]`, and monotonicity (`increasing=True` or `False`).
-3. **Evaluate it in `.rheon.with_windows`**, standalone or alongside window operators. Rows with missing inputs or unbracketed roots return null. Pass `detail=True` to inspect `withheld_reason`.
-
-This self-contained recipe prices three options via Black-76 at volatilities `[0.15, 0.25, 0.40]`, then recovers all three volatilities in Rust:
-
-```python
-from math import erf, log, sqrt
-
-def black76_call(f, k, t, vol):                        # undiscounted Black-76 call price on a forward
-    d1 = (log(f / k) + 0.5 * vol * vol * t) / (vol * sqrt(t))
-    n = lambda z: 0.5 * (1 + erf(z / sqrt(2)))
-    return f * n(d1) - k * n(d1 - vol * sqrt(t))
-
-# Generate three quoted call prices from known volatilities.
-vols = [0.15, 0.25, 0.40]
-quotes = pl.DataFrame({"forward": [100.0, 100.0, 100.0], "strike": [90.0, 100.0, 120.0], "years": [0.5, 1.0, 2.0]})
-quotes = quotes.with_columns(price=pl.Series([black76_call(f, k, t, v) for (f, k, t), v in zip(quotes.rows(), vols)]))
-
-# Express Black-76 as a Polars formula of the unknown volatility x.
-x = rp.ops.unknown()
-d1 = ((pl.col("forward") / pl.col("strike")).log() + 0.5 * x * x * pl.col("years")) / (x * pl.col("years").sqrt())
-price = pl.col("forward") * rp.ops.norm_cdf(d1) - pl.col("strike") * rp.ops.norm_cdf(d1 - x * pl.col("years").sqrt())
-
-# Invert price(x) == quoted price over [0.01, 3.0] on every row.
-implied = quotes.rheon.with_windows(vol=rp.ops.invert(price, "price", 0.01, 3.0, increasing=True))
-print(implied["vol"].round(6).to_list())
-```
-
-```text
-[0.15, 0.25, 0.4]
-```
-
-Every implied volatility matches the planted truth. Roots are certified within `abs_tol` (`2e-12` by default).
-
 ## Rows the output holds back or leaves out
 
 `with_windows` emits each row once every window touching it has resolved ([Which rows a window holds](../WINDOWS.md#which-rows-a-window-holds)). When `group` is set, any forward-looking window (`reverse=True`) requires an explicit `clock` column.
 
 **Only two settings keep rows out of the emitted frame: `partial="drop"` and `save_state=`.** Setting `partial="drop"` drops rows whose window was cut short by a gap or boundary, while `save_state=` holds unresolved tail rows in state for the next run. Without `save_state=`, trailing rows with open windows are emitted with null window values. See [window edges and `partial`](../WINDOWS.md#the-edges-of-a-window-gaps-sessions-and-resets) and [Resume a window run](resume-a-window-run.md).
+
+## Key parameters
+
+Control clock boundaries, tied timestamps, boundary handling, and memory limits across `.rheon.with_windows` and `rp.ops` operators with these six parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `clock`, `gap_cap` | `None` (required for clocked operators) | Stream clock column and maximum gap before closing open windows across all groups. |
+| `half_life` | required on `ewm_*` | Decay pace in clock units (numbers on numeric clocks, durations like `"10s"` on temporal clocks, or `float("inf")` for equal weights with `window_size`). |
+| `window_size` | `None` (required on `rolling_*`) | Hard clock span for each window; drops observations older than `window_size`. |
+| `ties` | `"instant"` | Controls simultaneous timestamps: `"instant"` includes all rows at the same timestamp, while `"prefix"` reads only rows up to the current row causally. |
+| `closed`, `partial` | `"right"`, `"keep"` | Controls whether boundary stamps enter the window (`"right"`, `"left"`, `"both"`, `"none"`) and how truncated windows emit (`"keep"`, `"null"`, `"drop"`). |
+| `group`, `max_total_bytes` | `None`, `None` | Maintains independent per-group windows in global clock order while capping total multi-group window memory. |
+
+## Check the result
+
+**Validate an operator on a single group against its Polars counterpart.** On single-symbol rows with distinct timestamps and no clock breaks, unbounded `rp.ops.ewm_mean` matches Polars' `ewm_mean_by`, and equal-weighted `rp.ops.ewm_sum(..., half_life=float("inf"))` matches Polars' `rolling_sum_by`. This check runs on `AAA` from `trades.parquet` ([Example data](../EXAMPLE-DATA.md)):
+
+```python
+aaa = pl.read_parquet("trades.parquet").filter(pl.col("symbol") == "AAA")   # single symbol
+aaa.write_parquet("aaa.parquet")
+# Compute unbounded EW mean and 1-minute volume with rheon.
+ours = pl.scan_parquet("aaa.parquet").rheon.with_windows(
+    mean=rp.ops.ewm_mean("mid", half_life="5s"),                                 # unbounded trailing EW mean
+    volume=rp.ops.ewm_sum("quantity", half_life=float("inf"), window_size="1m"), # equal-weighted 1m volume
+    clock="ts", gap_cap="5m",
+).collect()
+# Compute the identical quantities with Polars directly.
+polars = aaa.with_columns(
+    mean=pl.col("mid").ewm_mean_by("ts", half_life="5s"),
+    volume=pl.col("quantity").fill_null(0.0).rolling_sum_by("ts", "1m"),    # quotes carry zero volume
+)
+for name in ["mean", "volume"]:
+    print(f"{name}: largest difference from Polars {(ours[name] - polars[name]).abs().max():.12f}")
+```
+
+```text
+mean: largest difference from Polars 0.000000000000
+volume: largest difference from Polars 0.000000000000
+```
+
+Watch for these common pitfalls when combining window operators in a streaming query:
+
+| what you see | what it means | what to do |
+|---|---|---|
+| Chunk refused with `clock column ... steps back` | Input is sorted per group instead of globally by `clock` | Sort by `clock` with `maintain_order=True`, or set `on_step_back="skip"` / `restart_after_step_back` |
+| Same-timestamp rows see values from later rows at that stamp | Default `ties="instant"` groups all rows sharing one timestamp | Pass `ties="prefix"` on each causal backward window operator |
+| `NaN` from a ratio of two `ewm_sum` calls | Both sums are `0.0` on an empty window under default `min_samples=0` | Pass `min_samples=1` on both `ewm_sum` calls so empty windows emit null |
+| Error when nesting one window operator inside another | Direct nesting of stateful window operators is refused at build time | Emit the inner operator in one `.rheon.with_windows` call, then chain a second `.rheon.with_windows` call |
+
+To invert a monotonic per-row equation in Rust (such as Black-76 implied volatility), switch to [Invert a window formula](invert-a-window-formula.md). For forward-looking targets (`reverse=True`), switch to [Make a target that looks ahead](make-a-target-that-looks-ahead.md).
+
+## Next steps
+
+Extend this workflow with these related guides and references:
+
+- [Invert a window formula](invert-a-window-formula.md) — solve monotonic per-row equations in Rust with `rp.ops.invert` and `rp.ops.unknown`.
+- [Make a target that looks ahead](make-a-target-that-looks-ahead.md) — build forward-looking targets (`reverse=True`) without leakage.
+- [Resume a window run](resume-a-window-run.md) — persist and resume `.rheon.with_windows` state across Parquet files.
+- [How a window operator weighs the rows near each row](../WINDOWS.md) — full definitions, edge rules, and reference oracles for every `rp.ops` operator.

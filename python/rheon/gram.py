@@ -541,8 +541,8 @@ def merge(grams: Sequence[Gram], *, within: bool = False) -> Gram:
     - :func:`subset`, which keeps some of a Gram's columns.
     - *Pooling blocks* in `docs/GRAM.md
       <https://github.com/rheon-dev/rheon/blob/main/docs/GRAM.md>`__,
-      the theory, and `Pool Grams
-      <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/pool-grams.md>`__,
+      the theory, and `Pool blocks, and score a fit on blocks held out
+      <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/fit-weekly-grams-in-one-pass.md#pool-blocks-and-score-a-fit-on-blocks-held-out>`__,
       a recipe for pooling, for aging a block first, and for pooling within
       blocks.
 
@@ -1407,8 +1407,8 @@ def correlation(g: Gram) -> Any:
       correlation matrix.
     - *Is the fit determined?* in `docs/GRAM.md
       <https://github.com/rheon-dev/rheon/blob/main/docs/GRAM.md>`__,
-      the theory, and `Check that a fit is determined
-      <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/check-a-fit-is-determined.md>`__,
+      the theory, and `Find the columns that leave a fit undetermined
+      <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/fit-a-ridge-from-a-gram.md#find-the-columns-that-leave-a-fit-undetermined>`__,
       a recipe that runs.
 
     .. rubric:: Notes
@@ -2808,11 +2808,11 @@ def solve_subsets(
       <https://github.com/rheon-dev/rheon/blob/main/docs/GRAM.md>`__,
       the theory, and `Select columns that hold across the weeks
       <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/select-columns-stably-over-weeks.md>`__
-      and `Fit per-block coefficients
-      <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/fit-per-block-coefficients.md>`__,
+      and `Fit each block alone, and read the spread
+      <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/select-columns-stably-over-weeks.md#fit-each-block-alone-and-read-the-spread>`__,
       a recipe of each use.
-    - *Pool within blocks to leave their levels out* in `Pool Grams
-      <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/pool-grams.md>`__.
+    - `Pool within blocks to leave their levels out
+      <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/fit-weekly-grams-in-one-pass.md#pool-within-blocks-to-leave-their-levels-out>`__.
 
     .. rubric:: Notes
 
@@ -3679,8 +3679,8 @@ def vif(g: Gram, *, features: Sequence[str | int] | None = None) -> Any:
     - :func:`condition`, which says which columns share a near-dependency.
     - *Is the fit determined?* in `docs/GRAM.md
       <https://github.com/rheon-dev/rheon/blob/main/docs/GRAM.md>`__,
-      the theory, and `Check that a fit is determined
-      <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/check-a-fit-is-determined.md>`__,
+      the theory, and `Find the columns that leave a fit undetermined
+      <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/fit-a-ridge-from-a-gram.md#find-the-columns-that-leave-a-fit-undetermined>`__,
       a recipe that runs.
 
     .. rubric:: Notes
@@ -3802,8 +3802,8 @@ def condition(g: Gram, *, features: Sequence[str | int] | None = None) -> dict[s
     - :func:`vif`, each column's variance inflation.
     - *Is the fit determined?* in `docs/GRAM.md
       <https://github.com/rheon-dev/rheon/blob/main/docs/GRAM.md>`__,
-      the theory, and `Check that a fit is determined
-      <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/check-a-fit-is-determined.md>`__,
+      the theory, and `Find the columns that leave a fit undetermined
+      <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/fit-a-ridge-from-a-gram.md#find-the-columns-that-leave-a-fit-undetermined>`__,
       a recipe that runs.
 
     .. rubric:: Notes

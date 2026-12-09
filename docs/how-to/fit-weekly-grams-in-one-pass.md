@@ -1,17 +1,16 @@
 <!-- kind: how-to -->
 # Keep a Gram per block in one pass, and fit from it
 
-Accumulate one [Gram](../GLOSSARY.md#fitting-a-model) per time block (such as an hour or a week) in a single streaming pass over disk, then run your first pooled least-squares fits directly from those Grams without re-reading rows.
-
-Start here when building a Gram workflow. Once you have per-block Grams, sibling guides cover [pooling and aging blocks](pool-grams.md), [tuning a ridge grid](fit-a-ridge-from-a-gram.md), [checking collinearity](check-a-fit-is-determined.md), [selecting stable columns across weeks](select-columns-stably-over-weeks.md), [fitting per-block slopes](fit-per-block-coefficients.md), and [saving or compacting Grams](read-grams-from-saved-files.md). Three models — `ewridge`, `lasso`, and `ew_cov` — store a Gram that supports every least-squares fit on their columns ([How a Gram stands in for the rows](../GRAM.md#how-a-gram-stands-in-for-the-rows)).
+Accumulate one [Gram](../GLOSSARY.md#fitting-a-model) per time block in a single streaming pass over disk, then pool blocks, age decayed blocks, remove block levels, and run least-squares fits without re-reading rows. Three models — `ewridge`, `lasso`, and `ew_cov` — store a Gram that supports every least-squares fit on their columns ([How a Gram stands in for the rows](../GRAM.md#how-a-gram-stands-in-for-the-rows)).
 
 ## Prerequisites
 
-You need rheon with Polars and NumPy, plus a column identifying each block:
+Prepare the following before accumulating and pooling per-block Grams:
 
 - rheon installed with Polars and NumPy (`pip install "rheon[polars,numpy]"`). `bank.gram(spec)` returns NumPy arrays, and `rheon.gram` fits from them.
 - [Example data](../EXAMPLE-DATA.md) built. The first recipe reads `lf`, a [query](../GLOSSARY.md#the-model-bank-and-what-it-reads) over `ticks.parquet` with 400 minute-spaced rows (`ts`), five features, and target `y` equal to `1 + 2·x0 − x1` plus noise.
-- A block identifier column, or a timestamp you truncate inside the query (such as `pl.col("ts").dt.truncate("1h")`).
+- A block identifier column, or a timestamp you truncate inside the query (such as `pl.col("ts").dt.truncate("1h")` or `pl.col("ts").dt.truncate("1w")`).
+- Disjoint row sets across blocks. `rheon.gram.merge` cannot detect overlap, so any row present in two blocks is double-counted.
 
 ## Keep a Gram per block, and fit from them
 
@@ -60,29 +59,19 @@ x0 and x1 before 12:00: +2.00 -1.05
 
 ## Keep weekly Grams of hundreds of features
 
-Scale the pattern from [Keep a Gram per block, and fit from them](#keep-a-gram-per-block-and-fit-from-them) to wide streams on disk with hundreds or thousands of features by using weekly blocks and these settings:
-
-| setting | value in recipe | purpose |
-|---|---|---|
-| `group` | `"week"` via `pl.col("ts").dt.truncate("1w")` | maintains a separate state and Gram for each week |
-| `half_life` | `float("inf")` | weights every row equally so weekly Grams hold least-squares sums and pool directly |
-| `solve_every` | `float("inf")` | prevents row-by-row solves (the default when `half_life=float("inf")`), solving only on initial rows |
-| `target_gaps` | `"pairwise"` | keeps one Gram per block regardless of which rows each target misses, ensuring identical targets across blocks |
-| `gram_block_rows` | `256` | combines 256 rows into one matrix product, running 5.1× to 6.6× faster from 256 to 2,000 features ([Add rows to the Gram in blocks](fit-hundreds-of-features.md#add-rows-to-the-gram-in-blocks)) |
-| `gram_threads` | omitted (`"auto"`) | splits wide Gram work across idle bank threads ([Run the Gram's work on idle threads](fit-hundreds-of-features.md#run-the-grams-work-on-idle-threads)) |
-| `group_close` | omitted here; `"monotone"` for ordered weeks with integer keys via `.dt.date().cast(pl.Int32)` | closes each finished week as the next starts and writes all closed Grams to disk via `closed_groups=` on `fit` ([Read Grams from saved files](read-grams-from-saved-files.md)) |
+Scale the pattern to wide disk streams by setting `group="week"`, `target_gaps="pairwise"`, and `gram_block_rows=256` (summarized in [Key parameters](#key-parameters)).
 
 1. **Derive the week column lazily** using `pl.col("ts").dt.truncate("1w")` in `with_columns`.
-2. **Build the spec with the wide-pass settings** from the table.
+2. **Build the spec with the wide-pass settings** (`half_life=float("inf")`, `solve_every=float("inf")`, `target_gaps="pairwise"`, `gram_block_rows=256`).
 3. **Run `bank.fit`** over the lazy query.
 4. **Extract the weekly Grams with `bank.gram(name)`,** oldest first.
 5. **Pool any set of weeks with `rheon.gram.merge`.**
 
-**Each block's Gram holds `k²` entries regardless of row count.** A 201-column co-moment matrix takes 323,208 bytes whether a week has 504 rows or one million. At 10,000 columns, one float64 block takes 800 MB, so 38 weekly blocks over 9.5 million rows require 30 GB. Because a bank holds every open group's Gram (about `8k²` bytes each), use `group_close="monotone"` with `bank.fit_predict_batches(lf)` and write `bank.closed_groups()` per chunk when total Grams exceed RAM ([Read Grams from saved files](read-grams-from-saved-files.md)). To cut what `gram()` exports by 2× to 4×, see [Store a compact Gram](store-a-compact-gram.md).
+**Each block's Gram holds `k²` entries regardless of row count.** A 201-column co-moment matrix takes 323,208 bytes whether a week has 504 rows or one million. At 10,000 columns, one float64 block takes 800 MB, so 38 weekly blocks over 9.5 million rows require 30 GB. When total Grams exceed RAM, flush completed blocks to disk with `group_close="monotone"` and `bank.fit_predict_batches(lf)` ([Read Grams from saved files](read-grams-from-saved-files.md)), or export compact `float32` / `packed` Grams ([Choose a compact form](read-grams-from-saved-files.md#choose-a-compact-form)).
 
-**Pick a block granularity that matches every split you intend to run.** Weekly blocks let you pool arbitrary week spans, hold out the final ten weeks, or inspect week-to-week slope stability. Daily blocks give finer splits at seven times the Gram storage.
+**Pick a block granularity that matches every split you intend to run.** Weekly blocks let you pool arbitrary week spans, hold out the final ten weeks, or check week-to-week slope stability. Daily blocks give finer splits at seven times the Gram storage.
 
-**Use `target_gaps="pairwise"` only when targets share the same non-null rows, or when target gaps are independent of features.** Under the default `target_gaps="own_rows"`, each distinct pattern of target gaps produces its own Gram with a different `targets` list, and `rheon.gram.merge` refuses Grams whose `targets` differ. With `own_rows`, pool only blocks sharing the same `targets` list ([`ewridge`](../MODELS.md#ewridge--exponentially-weighted-ridge-regression) details both modes).
+**Use `target_gaps="pairwise"` only when targets share the same non-null rows, or when target gaps are independent of features.** Under the default `target_gaps="own_rows"`, each pattern of target gaps produces its own Gram with a different `targets` list, and `rheon.gram.merge` refuses Grams whose `targets` differ. With `own_rows`, pool only blocks sharing the same `targets` list ([`ewridge`](../models/linear.md#ewridge--exponentially-weighted-ridge-regression) details both modes).
 
 This standalone recipe generates 40 weeks of 200 correlated features (with six active slopes), builds weekly Grams in one pass, pools all 40 weeks, and checks the result against full in-memory least squares:
 
@@ -167,20 +156,200 @@ the other 194 columns: 1 with |t| above 3, the largest 3.1
 the pooled fit and least squares on the rows agree within 1e-12: True
 ```
 
-Each unweighted block's `weight_sum` and `n_kish` both equal its 504 rows (and `target_n_kish` preserves accurate Kish counts even under extreme weights or after ~500 half-lives of decay). Pooling all 40 weeks matches NumPy's `lstsq` on all 20,160 rows within 1e-12 on every coefficient, recovering each planted slope within roughly one standard error. Among the 194 noise columns, only one exceeds `|t| > 3` (3.1), matching chance expectations.
+Each unweighted block's `weight_sum` and `n_kish` both equal its 504 rows, and `target_n_kish` preserves accurate Kish counts even under extreme weights or after 500 half-lives of decay. Pooling all 40 weeks matches NumPy's `lstsq` on all 20,160 rows within 1e-12 on every coefficient. Look closely at `x25`: its slope is redrawn each week around 0.15 (averaging 0.186), yet its pooled t (20.3) matches constant-slope `x15` (20.3). To separate steady slopes from fluctuating ones using the same 40 Grams, see [Fit each block alone, and read the spread](select-columns-stably-over-weeks.md#fit-each-block-alone-and-read-the-spread).
 
-Look closely at `x25`: its slope is redrawn each week around 0.15 (averaging 0.186 across these 40 weeks), yet its pooled t (20.3) looks identical to constant-slope `x15` (20.3). To separate steady slopes from fluctuating ones using the same 40 Grams, see [Fit per-block coefficients](fit-per-block-coefficients.md).
+## Pool blocks, and score a fit on blocks held out
+
+Pool disjoint subsets of unweighted blocks with `rheon.gram.merge` to fit on one span and evaluate mean squared error on held-out blocks without touching raw rows. [Pooling blocks](../GRAM.md#pooling-blocks) gives the Chan–Golub–LeVeque pairwise formula behind `rheon.gram.merge`. It pools weights at any scale (even below `1.5e-154` or above `1.3e154`), ignores zero-weight parts safely, and keeps `target_n_kish` accurate across extreme scales. In union mode (`within=False`), Python's `rheon.gram.merge` squares pooled weight as `total**2` while Rust's `rheon.gram.solve_subsets` computes `total * total`, agreeing within 1 ULP.
+
+1. **Pool the fitting blocks with `rheon.gram.merge(blocks[:30])`** to obtain the Gram of all their rows.
+2. **Fit coefficients with `rheon.gram.solve`,** returning the intercept followed by feature slopes.
+3. **Pool the held-out blocks with `rheon.gram.merge(blocks[30:])`.**
+4. **Score the fit directly on the held-out Gram** using `mean_squared_error`, reading only Gram arrays ([Every least-squares fit is a function of the Gram](../GRAM.md#every-least-squares-fit-is-a-function-of-the-gram)).
+
+Continuing from `blocks` and `weeks.parquet` above, fit weeks 1–30, score weeks 31–40 from their pooled Gram, and verify against raw held-out rows:
+
+```python
+# Step 4 helper: exact MSE on any Gram whose target is present on every row.
+def mean_squared_error(g, coef):
+    """A fit's mean squared error over the rows behind g, from g's arrays alone, for a target on every row."""
+    b0, b = coef[0], coef[1:]
+    gap = g["cross_moments"][0][0] - b0 - g["means"][1:] @ b  # target mean minus fitted mean
+    spread = g["target_vars"][0] - 2 * b @ g["cross_centered"][0][1:] + b @ g["comoments"][1:, 1:] @ b
+    return spread + gap**2
+
+
+# 1 to 3. Pool weeks 1-30 to fit and weeks 31-40 to score out-of-sample.
+train = rp.gram.merge(blocks[:30])  # weeks 1 to 30
+held_out = rp.gram.merge(blocks[30:])  # weeks 31 to 40
+coef = rp.gram.solve(train)
+print(f"weeks 1-30: {train['weight_sum']:,.0f} rows, error {mean_squared_error(train, coef):.4f} in sample")
+print(f"weeks 31-40: {held_out['weight_sum']:,.0f} rows, error {mean_squared_error(held_out, coef):.4f} held out")
+
+# Verify the Gram-based held-out MSE directly against the raw rows of weeks 31-40.
+rows = pl.read_parquet("weeks.parquet").filter(pl.col("ts") >= start + timedelta(weeks=30))
+pred = coef[0] + rows.select(features).to_numpy() @ coef[1:]
+print(f"from the rows of weeks 31-40: {np.mean((rows['y'].to_numpy() - pred) ** 2):.4f}")
+```
+
+```text
+weeks 1-30: 15,120 rows, error 1.0912 in sample
+weeks 31-40: 5,040 rows, error 1.1337 held out
+from the rows of weeks 31-40: 1.1337
+```
+
+The Gram-based held-out MSE matches the raw-row computation to every printed digit (`1.1337` vs. `1.0912` in sample). Reading `cross_centered` keeps `mean_squared_error` accurate even when feature means sit far from zero.
+
+## Age decayed blocks before you pool them
+
+**Under a finite half-life, age every block to the end of the pooled span before calling `rheon.gram.merge`.** Each block stores weights relative to its own final row. Pooling unaged blocks weights an old week as heavily as the latest week, overweighted by the decay elapsed since that block ended.
+
+1. **Read each block's final clock from `bank.groups(name)["clock_last"]`,** which aligns with `gram()`'s block order.
+2. **Compute each block's decay factor `0.5 ** (dt / half_life)`,** where `dt` is the capped clock distance from the block's last row to the stream's last row. When no clock step exceeds `gap_cap`, `dt` equals the plain clock difference. Otherwise, sum `min(step, gap_cap)` across steps after the block's last row.
+3. **Scale `weight_sum` and `target_weights` by that decay factor.** Leave `means`, `comoments`, and `n_kish` untouched — weighted averages and Kish sizes are invariant to uniform weight scaling.
+4. **Pool the aged copies with `rheon.gram.merge`.**
+
+Reusing `weeks.parquet` above, run two 4-week half-life specs in one pass — one grouped by week and one ungrouped across the full stream — and compare unaged vs. aged pooling against the full-stream fit:
+
+```python
+# Fit two decayed specs in one pass: one Gram per week and one Gram across the full stream.
+lf = pl.scan_parquet("weeks.parquet").with_columns(week=pl.col("ts").dt.truncate("1w"))
+decayed = dict(
+    targets=["y"], features=features, clock="ts", gap_cap="1h", half_life="4w",
+    solve_every=float("inf"),
+)
+bank = rp.ModelBank(
+    [rp.spec.ewridge("by_week", group="week", **decayed), rp.spec.ewridge("whole", **decayed)]
+)
+bank.fit(lf)
+decayed_blocks, whole = bank.gram("by_week"), bank.gram("whole")[0]
+
+# 1 to 3. Age each weekly block's weights to the final timestamp of the stream.
+last = bank.groups("by_week")["clock_last"]  # final clock per week, aligned with blocks
+aged = []
+for block, end in zip(decayed_blocks, last):
+    decay = 0.5 ** ((last.max() - end) / timedelta(weeks=4))  # 0.5 ** (dt / half_life)
+    aged.append(
+        dict(block, weight_sum=block["weight_sum"] * decay, target_weights=block["target_weights"] * decay)
+    )
+
+# 4. Compare unaged vs. aged weekly pooling against the single full-stream Gram.
+for how, parts in [("as they are", decayed_blocks), ("aged", aged)]:
+    gap = np.abs(rp.gram.solve(rp.gram.merge(parts)) - rp.gram.solve(whole)).max()
+    shown = "below 1e-12" if gap < 1e-12 else f"{gap:.3f}"
+    print(f"40 weeks pooled {how}: the largest gap from the whole stream's coefficients is {shown}")
+```
+
+```text
+40 weeks pooled as they are: the largest gap from the whole stream's coefficients is 0.085
+40 weeks pooled aged: the largest gap from the whole stream's coefficients is below 1e-12
+```
+
+Without aging, early weeks carry full weight and shift coefficients by up to `0.085`. After aging each block's weights to the stream end, the pooled Gram matches the continuous full-stream fit within `1e-12`.
+
+## Pool within blocks to leave their levels out
+
+**Pool with `within=True` to measure how features drive the target *inside* each block, without spurious correlation from drifting block levels.** In a union merge, chance correlation across 40 weekly means enters the co-moments while standard errors divide by every row as if every row confirmed it. To test whether weekly *levels* co-move, run a 40-row regression of weekly `target_means` on weekly `means` instead.
+
+1. **Pool with `rheon.gram.merge(blocks, within=True)`.** This averages each block's demeaned moments, producing the fixed-effects estimator with an implicit intercept per block.
+2. **Fit with `rheon.gram.solve`.** The intercept comes back `nan` because each block absorbed its own level — the same holds for every `rheon.gram` fitter on a within-pooled Gram.
+3. **Compute standard errors with `rheon.gram.coef_stats`.** It uses `n − p − B` degrees of freedom, where `p` is the feature count and `B` is the count of non-empty blocks stored in `within_parts` (and per target in `target_within_parts`).
+4. **For many subsets at once, pass `within=True` to `rheon.gram.solve_subsets`.**
+
+This recipe simulates a drifting noise feature (`slow`), an active within-week feature (`quick`, true slope `0.05`), and independent weekly level shifts in `y`:
+
+```python
+# Simulate 40 weeks: slow drifts with a 1-week half-life (zero true effect on y),
+# y gets independent weekly level shifts, and only quick drives y inside each week (slope 0.05).
+rng = np.random.default_rng(7)
+n_weeks, per_week = 40, 504
+n = n_weeks * per_week
+slow = pl.Series(rng.standard_normal(n)).ewm_mean(half_life=per_week).to_numpy()
+slow = slow / slow.std()
+quick = rng.standard_normal(n)
+level = 0.3 * rng.standard_normal(n_weeks)  # independent weekly shift in y
+y = 0.05 * quick + level.repeat(per_week) + rng.standard_normal(n)
+
+# Stamp rows from Monday onward and write Parquet.
+start = datetime(2025, 1, 6)  # Monday start
+ts = pl.datetime_range(start, start + timedelta(minutes=20 * (n - 1)), "20m", eager=True)
+pl.DataFrame({"ts": ts, "slow": slow, "quick": quick, "y": y}).write_parquet("levels.parquet")
+
+# Accumulate one unweighted Gram per week in a single pass.
+lf = pl.scan_parquet("levels.parquet").with_columns(week=pl.col("ts").dt.truncate("1w"))
+spec = rp.spec.ewridge(
+    "blocks", targets=["y"], features=["slow", "quick"], group="week",
+    half_life=float("inf"), solve_every=float("inf"),
+)
+bank = rp.ModelBank([spec])
+bank.fit(lf)
+level_blocks = bank.gram("blocks")
+
+# Measure the chance correlation between the 40 weekly means of slow and y.
+weekly = np.array([[g["means"][1], g["target_means"][0]] for g in level_blocks])  # weekly means of slow and y
+print(f"the weekly means of slow and y correlate at {np.corrcoef(weekly.T)[0, 1]:.2f} over {n_weeks} weeks")
+
+# 1 to 3. Compare union pooling vs. within-week pooling on slow and quick.
+print(f"{'pooled':>12} {'slow':>7} {'t':>5} {'quick':>7} {'t':>5}")
+for how, pooled in [("as a union", rp.gram.merge(level_blocks)), ("within weeks", rp.gram.merge(level_blocks, within=True))]:
+    coef = rp.gram.solve(pooled)  # intercept coef[0] is nan when pooled within weeks
+    t = rp.gram.coef_stats(pooled, coef)["t"]
+    print(f"{how:>12} {coef[1]:>7.3f} {t[1]:>5.1f} {coef[2]:>7.3f} {t[2]:>5.1f}")
+
+# Cross-check by fitting each week alone and computing the Fama-MacBeth t on slow.
+each = rp.gram.solve_subsets(level_blocks, [[i] for i in range(n_weeks)])  # one fit per week
+weekly_slow = np.array([fits[0]["coef"][1] for fits in each])
+t_weeks = weekly_slow.mean() / (weekly_slow.std(ddof=1) / np.sqrt(n_weeks))  # Fama-MacBeth t
+print(f"each week alone: slow's mean coefficient {weekly_slow.mean():.3f}, its t from the weeks {t_weeks:.1f}")
+```
+
+```text
+the weekly means of slow and y correlate at -0.10 over 40 weeks
+      pooled    slow     t   quick     t
+  as a union  -0.025  -3.4   0.047   6.4
+within weeks  -0.004  -0.3   0.046   6.5
+each week alone: slow's mean coefficient 0.006, its t from the weeks 0.2
+```
+
+By chance, the 40 weekly means of `slow` and `y` correlate at `-0.10` (well inside `1/√40 ≈ 0.16`). Union pooling turns that noise into a spurious `-0.025` slope with `t = -3.4`. Within-week pooling removes it (`t = -0.3`), agreeing with per-week fits (`mean = 0.006`, `t = 0.2`), while both forms recover `quick` cleanly (`t = 6.4` and `6.5`).
+
+## Key parameters
+
+These settings control per-block Gram accumulation on `ewridge` and pooling behavior in `rheon.gram.merge`:
+
+| parameter | default | effect |
+|---|---|---|
+| `group` | `None` | maintains one independent Gram per block key (such as truncated weeks) |
+| `half_life` | required | set `float("inf")` for unweighted sums that pool directly; finite values require aging before pooling |
+| `solve_every` | `0` (`inf` for `half_life=inf`) | set `float("inf")` to skip periodic online solves during accumulation |
+| `target_gaps` | `"own_rows"` | `"pairwise"` keeps one shared Gram across all targets per block so blocks share identical `targets` |
+| `gram_block_rows` | `0` | buffers rows into blocked matrix products (`256` runs 5.1× to 6.6× faster on wide feature sets; [Fit hundreds of features](fit-hundreds-of-features.md#add-rows-to-the-gram-in-blocks)) |
+| `gram_threads` | `"auto"` | splits wide Gram updates across idle bank threads ([Run the Gram's work on idle threads](fit-hundreds-of-features.md#run-the-grams-work-on-idle-threads)) |
+| `group_close` | `None` | `"monotone"` closes completed integer/text/categorical blocks so finished Grams flush to disk ([Read Grams from saved files](read-grams-from-saved-files.md)) |
+| `within` (`rheon.gram.merge`) | `False` | `True` drops between-block mean differences and pools only within-block centered moments |
 
 ## Check that it worked
 
-**With unit row weights, the pooled Gram's `weight_sum` equals the total rows processed** (400 in the hourly example and 20,160 in the weekly example). `rheon.gram.solve` matches in-memory least squares within floating-point rounding (`1e-12` in [Keep weekly Grams of hundreds of features](#keep-weekly-grams-of-hundreds-of-features)).
+Verify that unit-weight pooled `weight_sum` equals total rows processed, pooled fits match direct least squares within `1e-12`, held-out Gram MSE matches raw rows, and aged decayed blocks match a single full-stream Gram within `1e-12`:
 
-| symptom | cause | fix |
+| what you see | what it means | what to do |
 |---|---|---|
 | `rheon.gram.merge` refuses blocks with differing `targets` | under `target_gaps="own_rows"`, each gap pattern creates a separate Gram per block | pool only Grams sharing the same `targets` list, or switch to `target_gaps="pairwise"` where valid |
-| the pass runs out of memory | the bank holds a `k²` Gram for every open block | cast the week key to integer days (`.dt.date().cast(pl.Int32)`), set `group_close="monotone"`, iterate `bank.fit_predict_batches(lf)`, and flush `bank.closed_groups()` per chunk ([Close groups](close-groups.md), [Read Grams from saved files](read-grams-from-saved-files.md)) |
+| the pass runs out of memory | the bank holds a `k²` Gram for every open block | cast week keys to `.dt.date().cast(pl.Int32)`, set `group_close="monotone"`, and flush `bank.closed_groups()` per chunk ([Read Grams from saved files](read-grams-from-saved-files.md)) |
 | `bank.coef()` disagrees with `rheon.gram.solve` | `solve_every=float("inf")` left `bank.coef()` frozen at the initial solve | solve directly from `bank.gram()` with `rheon.gram.solve` |
+| pooled decayed blocks differ from one full-stream Gram | blocks were pooled with unaged weights relative to their own end times | age each block's weights to the stream end before merging ([Age decayed blocks before you pool them](#age-decayed-blocks-before-you-pool-them)) |
+| union merge refuses a Gram | an input Gram was already pooled with `within=True` (zeroed means) | merge the raw blocks directly as a union instead of mixing within-pooled and raw Grams |
+| intercept is `nan` | the Gram was pooled with `within=True`, so each block absorbed its own intercept | read the slopes, or use a union merge when you need a single intercept |
+| a feature's t drops sharply under `within=True` | its union t came from co-movement of block levels | test level relationships by regressing weekly `target_means` on weekly `means` |
+| `rheon.gram.solve_subsets` refuses a subset | the subset lists the same block index twice, which would double-count rows | include each block index at most once per subset |
 
-## Go on from the Grams
+When your question depends on non-quadratic losses, individual residuals, or robust sandwich standard errors rather than quadratic moments, run streaming specs with online diagnostics instead of Grams ([What a Gram cannot answer](../GRAM.md#what-a-gram-cannot-answer)).
 
-[Wide fits from Grams](../GRAM.md) explains the math behind Gram sufficiency, what each Gram contains, and which tasks require raw rows. It opens with a complete task table linking every follow-on Gram how-to.
+## Next steps
+
+Extend this workflow with these related guides:
+
+- [Wide fits from Grams](../GRAM.md): complete mathematical reference and task table for every `rheon.gram` function.
+- [Fit a ridge from a Gram](fit-a-ridge-from-a-gram.md): tune ridge grids, diagnose collinearity, and run converged Huber regression from one Gram.
+- [Select columns that hold across the weeks](select-columns-stably-over-weeks.md): stability selection across week halves and per-block Fama–MacBeth slope checks.
+- [Read Grams from saved files](read-grams-from-saved-files.md): flush closed weeks to Parquet, reload in NumPy, and export compact `float32` / `packed` Grams.

@@ -24,20 +24,20 @@ Each workflow over saved Grams pairs a `rheon.gram` or `ModelBank` call with a r
 | task | call | how-to |
 |---|---|---|
 | keep one Gram per week in a single pass | `rheon.spec.ewridge(..., group="week")`, `bank.gram()` | [Keep a Gram per block in one pass](how-to/fit-weekly-grams-in-one-pass.md) |
-| pool selected weeks and score on held-out weeks | `rheon.gram.merge` | [Pool Grams](how-to/pool-grams.md#pool-blocks-and-score-a-fit-on-blocks-held-out) |
-| pool decayed weeks after aging to a common time | `rheon.gram.merge`, `bank.groups()` | [Pool Grams](how-to/pool-grams.md#age-decayed-blocks-before-you-pool-them) |
-| pool weeks while removing block-level means | `rheon.gram.merge(..., within=True)` | [Pool Grams](how-to/pool-grams.md#pool-within-blocks-to-leave-their-levels-out) |
+| pool selected weeks and score on held-out weeks | `rheon.gram.merge` | [Pool blocks, and score a fit on blocks held out](how-to/fit-weekly-grams-in-one-pass.md#pool-blocks-and-score-a-fit-on-blocks-held-out) |
+| pool decayed weeks after aging to a common time | `rheon.gram.merge`, `bank.groups()` | [Age decayed blocks before you pool them](how-to/fit-weekly-grams-in-one-pass.md#age-decayed-blocks-before-you-pool-them) |
+| pool weeks while removing block-level means | `rheon.gram.merge(..., within=True)` | [Pool within blocks to leave their levels out](how-to/fit-weekly-grams-in-one-pass.md#pool-within-blocks-to-leave-their-levels-out) |
 | fit a ridge grid and compute standard errors and t-statistics | `rheon.gram.solve`, `rheon.gram.coef_stats` | [Fit a ridge from a Gram](how-to/fit-a-ridge-from-a-gram.md) |
-| diagnose collinearity and fit on a column subset | `rheon.gram.condition`, `rheon.gram.vif`, `rheon.gram.correlation`, `rheon.gram.subset` | [Check that a fit is determined](how-to/check-a-fit-is-determined.md) |
+| diagnose collinearity and fit on a column subset | `rheon.gram.condition`, `rheon.gram.vif`, `rheon.gram.correlation`, `rheon.gram.subset` | [Find the columns that leave a fit undetermined](how-to/fit-a-ridge-from-a-gram.md#find-the-columns-that-leave-a-fit-undetermined) |
 | trace a lasso or elastic-net path | `rheon.gram.lars_path`, `rheon.gram.lasso_path` | [Choose columns on a Gram's lasso path](how-to/choose-columns-on-the-lasso-path.md#choose-columns-on-a-grams-lasso-path) |
 | select features that hold stably across weeks | `rheon.gram.lars_paths`, `rheon.gram.solve_subsets(..., path=...)` | [Select columns that hold across the weeks](how-to/select-columns-stably-over-weeks.md) |
 | calibrate stability thresholds via sign-flip null runs | `rheon.gram.solve_subsets(..., within=True, target_signs=...)` | [Set the threshold from null runs, by sign flips](how-to/select-columns-stably-over-weeks.md#set-the-threshold-from-null-runs-by-sign-flips) |
 | re-screen features inside each half and null run | `rheon.gram.solve_subsets(..., jobs=...)` | [Screen the columns again for each half and each null run](how-to/select-columns-stably-over-weeks.md#screen-the-columns-again-for-each-half-and-each-null-run) |
-| test whether coefficients persist week by week | `rheon.gram.solve_subsets` | [Fit per-block coefficients](how-to/fit-per-block-coefficients.md) |
+| test whether coefficients persist week by week | `rheon.gram.solve_subsets` | [Fit each block alone, and read the spread](how-to/select-columns-stably-over-weeks.md#fit-each-block-alone-and-read-the-spread) |
 | reload Grams from closed-group files, states, or NumPy | `rheon.gram.from_row`, `rp.ModelBank.load`, or numpy alone | [Read Grams from saved files](how-to/read-grams-from-saved-files.md) |
-| cut Gram storage by half or three quarters | `bank.gram(dtype="float32", layout="packed")` | [Store a compact Gram](how-to/store-a-compact-gram.md) |
+| cut Gram storage by half or three quarters | `bank.gram(dtype="float32", layout="packed")` | [Store a compact Gram](how-to/read-grams-from-saved-files.md#choose-a-compact-form) |
 | accelerate wide Grams with row blocking and threads | `gram_block_rows`, `gram_threads` | [Fit hundreds of features](how-to/fit-hundreds-of-features.md) |
-| fit Huber regression reusing one fixed Gram | `rheon.gram.solve`, two Polars queries per pass | [Fit a Huber regression on a Gram](how-to/fit-huber-on-a-gram.md) |
+| fit Huber regression reusing one fixed Gram | `rheon.gram.solve`, two Polars queries per pass | [Run algorithm H over one Gram](how-to/fit-a-ridge-from-a-gram.md#run-algorithm-h-over-one-gram) |
 
 Key terms used throughout Gram workflows:
 
@@ -71,9 +71,9 @@ Two properties let a Gram replace raw rows completely. First, every least-square
 
 No raw row appears on the right-hand side. Ordinary least squares minimizes this quadratic directly, ridge adds `λ b'b`, and lasso adds `λ Σ |b_j|`. Best-subset search, stepwise selection, and information criteria likewise compare its minimum across column subsets. Under a Gaussian linear model, this is Fisher's (1922) sufficiency: the Gram is a sufficient statistic for both the coefficients and the noise variance.
 
-**Fitting on a subset of columns requires only extracting the corresponding sub-block.** Calling `rheon.gram.subset(g, ["intercept", "x0", "x5"])` slices those columns from `C` and from every target's moment arrays, matching a dedicated pass over those columns alone. Include `"intercept"` unless you explicitly want a regression through the origin ([Check that a fit is determined](how-to/check-a-fit-is-determined.md)). Every solver in `rheon.gram` also accepts `features=`, which retains the intercept automatically and returns a full-width coefficient vector with `0` on excluded columns.
+**Fitting on a subset of columns requires only extracting the corresponding sub-block.** Calling `rheon.gram.subset(g, ["intercept", "x0", "x5"])` slices those columns from `C` and from every target's moment arrays, matching a dedicated pass over those columns alone. Include `"intercept"` unless you explicitly want a regression through the origin ([Find the columns that leave a fit undetermined](how-to/fit-a-ridge-from-a-gram.md#find-the-columns-that-leave-a-fit-undetermined)). Every solver in `rheon.gram` also accepts `features=`, which retains the intercept automatically and returns a full-width coefficient vector with `0` on excluded columns.
 
-**The same identity evaluates out-of-sample MSE directly on held-out Grams.** Plugging a fitted `(b_0, b)` into a held-out block's Gram gives the exact mean squared error across those held-out rows without reading them from disk. The only requirement is that target and feature moments cover the same rows, which always holds when the target has no missing entries ([Pool Grams](how-to/pool-grams.md#pool-blocks-and-score-a-fit-on-blocks-held-out)).
+**The same identity evaluates out-of-sample MSE directly on held-out Grams.** Plugging a fitted `(b_0, b)` into a held-out block's Gram gives the exact mean squared error across those held-out rows without reading them from disk. The only requirement is that target and feature moments cover the same rows, which always holds when the target has no missing entries ([Pool blocks, and score a fit on blocks held out](how-to/fit-weekly-grams-in-one-pass.md#pool-blocks-and-score-a-fit-on-blocks-held-out)).
 
 **Centering preserves floating-point precision when columns have large offsets.** A raw second moment for a column near level `L` stores `L²` plus its variance, so recovering variance via `E[x²] − m²` cancels leading digits. Because a float64 double holds about sixteen significant digits, a unit-variance column centered at `1e8` loses every digit of variance under raw sums. Rheon instead updates centered co-moments directly from running deviations via Welford's (1962) and West's (1979) weighted recursion, keeping target cross-moments centered at each target's own mean in `cross_centered` (Chan, Golub, and LeVeque 1983).
 
@@ -93,15 +93,15 @@ Analyses that depend on individual residuals or unrecorded columns cannot be der
 
 | question | why a Gram cannot answer it | alternative |
 |---|---|---|
-| non-quadratic losses (robust, quantile, or logistic) | the optimum depends on each individual residual rather than quadratic moments | run `huber`, `quantile`, or `ftrl` over the stream; for Huber loss, iterate over the rows while reusing one fixed Gram ([Fit a Huber regression on a Gram](how-to/fit-huber-on-a-gram.md)) |
+| non-quadratic losses (robust, quantile, or logistic) | the optimum depends on each individual residual rather than quadratic moments | run `huber`, `quantile`, or `ftrl` over the stream; for Huber loss, iterate over the rows while reusing one fixed Gram ([Run algorithm H over one Gram](how-to/fit-a-ridge-from-a-gram.md#run-algorithm-h-over-one-gram)) |
 | residual tails, autocorrelation, spread, and influential rows | requires inspecting per-row residuals | enable online spec diagnostics during the bank pass ([Is the model working?](DIAGNOSTICS.md)) |
-| heteroskedasticity- or autocorrelation-robust standard errors | the sandwich middle matrix sums per-row `x x' e²` or lagged residual products | enable `emit_robust_se` on the stream ([Can its t be trusted?](DIAGNOSTICS.md#can-its-t-be-trusted)), or measure the dispersion of [per-block coefficients](how-to/fit-per-block-coefficients.md) |
+| heteroskedasticity- or autocorrelation-robust standard errors | the sandwich middle matrix sums per-row `x x' e²` or lagged residual products | enable `emit_robust_se` on the stream ([Can its t be trusted?](DIAGNOSTICS.md#can-its-t-be-trusted)), or measure the dispersion of [per-block coefficients](how-to/select-columns-stably-over-weeks.md#fit-each-block-alone-and-read-the-spread) |
 | unrecorded derived columns (squares, products, or lags) | their cross-moments were never accumulated during the pass | construct the column with Polars `with_columns` before the bank and re-run the pass |
 | lagged co-moments spanning pooled block boundaries | each block records only pairs within its own rows | run `ew_cov(lags=...)` over the unsplit stream (`rheon.gram.merge` sets `lags` to `None`) |
 
 ## Pooling blocks
 
-`rheon.gram.merge` combines Grams from disjoint row sets into one Gram, letting a single streaming pass support arbitrary subsets of blocks afterward. Input blocks must be disjoint: any row present in two blocks is double-counted because `rheon.gram.merge` cannot detect overlap. See [Pool Grams](how-to/pool-grams.md) for runnable recipes covering union pooling, aging decayed blocks, and within-block pooling.
+`rheon.gram.merge` combines Grams from disjoint row sets into one Gram, letting a single streaming pass support arbitrary subsets of blocks afterward. Input blocks must be disjoint: any row present in two blocks is double-counted because `rheon.gram.merge` cannot detect overlap. See [Pool blocks, and score a fit on blocks held out](how-to/fit-weekly-grams-in-one-pass.md#pool-blocks-and-score-a-fit-on-blocks-held-out) for runnable recipes covering union pooling, aging decayed blocks, and within-block pooling.
 
 **Pooling uses Chan, Golub, and LeVeque's (1983) pairwise update so no large sums ever cancel.** Given two blocks `a` and `b` with weights `W_a` and `W_b`, means `m_a` and `m_b`, co-moments `C_a` and `C_b`, and mean gap `Δ = m_b − m_a`, the combined Gram is:
 
@@ -113,7 +113,7 @@ C = (W_a · C_a + W_b · C_b) / W + (W_a · W_b / W²) · Δ Δ'
 
 Each target's moments merge analogously using `target_weights`. Every operation combines weighted moments and mean-difference outer products rather than subtracting large raw totals. Across forty weekly blocks in [Keep weekly Grams of hundreds of features](how-to/fit-weekly-grams-in-one-pass.md#keep-weekly-grams-of-hundreds-of-features), pooled Grams match full-data least squares within `1e-12`.
 
-**Decayed block weights are normalized to each block's own final row.** Under a finite half-life, an older week ended earlier than the stream's last row, so pooling it directly over-weights it by the elapsed decay since its end. Age each block to a common clock point before merging ([Age decayed blocks before you pool them](how-to/pool-grams.md#age-decayed-blocks-before-you-pool-them)). Blocks fitted with `half_life=float("inf")` require no aging and pool directly.
+**Decayed block weights are normalized to each block's own final row.** Under a finite half-life, an older week ended earlier than the stream's last row, so pooling it directly over-weights it by the elapsed decay since its end. Age each block to a common clock point before merging ([Age decayed blocks before you pool them](how-to/fit-weekly-grams-in-one-pass.md#age-decayed-blocks-before-you-pool-them)). Blocks fitted with `half_life=float("inf")` require no aging and pool directly.
 
 **Setting `within=True` drops between-block mean shifts and pools only within-block variation.** Union pooling includes the between-block term `(W_a · W_b / W²) · Δ Δ'`. Calling `rheon.gram.merge(blocks, within=True)` omits that term, averaging each block's centered moments directly by weight:
 
@@ -128,7 +128,7 @@ Each target merges its weights `T_i`, centered cross-moments `c_i`, and variance
 
 **Within-pooled fits omit a global intercept and subtract one degree of freedom per block.** The pooled Gram sets feature `means` to `0` (beside the intercept column's `1`) and discards individual block intercepts. It records non-empty block counts in `within_parts` and per-target counts in `target_within_parts`. `rheon.gram.coef_stats` reads `target_within_parts` as `B` in `n − p − B`, where `n` is `target_n_kish` and `p` is the count of features with nonzero variance.
 
-**Union pooling turns slow level drift into spurious significance.** Suppose both a slow feature (such as an EWMA with a week-long half-life) and a target wander independently across forty weeks. Their forty weekly means still correlate by roughly `±1/√40 = ±0.16` by pure chance. Union co-moments absorb that block-level correlation while standard errors divide by the full row count, treating forty weekly draws as thousands of independent confirmations. Within-block pooling removes that artifact cleanly ([Pool within blocks to leave their levels out](how-to/pool-grams.md#pool-within-blocks-to-leave-their-levels-out)).
+**Union pooling turns slow level drift into spurious significance.** Suppose both a slow feature (such as an EWMA with a week-long half-life) and a target wander independently across forty weeks. Their forty weekly means still correlate by roughly `±1/√40 = ±0.16` by pure chance. Union co-moments absorb that block-level correlation while standard errors divide by the full row count, treating forty weekly draws as thousands of independent confirmations. Within-block pooling removes that artifact cleanly ([Pool within blocks to leave their levels out](how-to/fit-weekly-grams-in-one-pass.md#pool-within-blocks-to-leave-their-levels-out)).
 
 ## A ridge and its t
 
@@ -166,7 +166,7 @@ The trailing term `(b_0 + m'b − ȳ)²` captures any intercept deviation from t
 
 ## Is the fit determined?
 
-When features are nearly collinear, data fixes only their linear combination while splitting weight arbitrarily across correlated columns. Predictions stay accurate even though individual coefficients become meaningless. `rheon.gram.vif` and `rheon.gram.condition` detect collinearity directly from the Gram, backed by `rheon.gram.correlation` ([Check that a fit is determined](how-to/check-a-fit-is-determined.md)).
+When features are nearly collinear, data fixes only their linear combination while splitting weight arbitrarily across correlated columns. Predictions stay accurate even though individual coefficients become meaningless. `rheon.gram.vif` and `rheon.gram.condition` detect collinearity directly from the Gram, backed by `rheon.gram.correlation` ([Find the columns that leave a fit undetermined](how-to/fit-a-ridge-from-a-gram.md#find-the-columns-that-leave-a-fit-undetermined)).
 
 **Variance inflation factors (VIF) quantify how strongly other features inflate each slope's variance.** `VIF_j = 1 / (1 − R²_j)`, where `R²_j` is the R² of regressing column `j` on all remaining features (Marquardt 1970). That vector equals the diagonal of the inverse correlation matrix. Each coefficient's standard error widens by `√VIF_j` compared to an orthogonal design — a VIF of 10 widens standard errors 3.2×. Treat any VIF above `1e10` as an exact linear dependency whose finite value reflects rounding alone (see [`vif`](https://rheon-dev.github.io/rheon/gram.html#rheon.gram.vif)).
 
@@ -226,13 +226,13 @@ Fitting each week's Gram individually exposes whether a relationship holds stead
 
 **Fama and MacBeth's (1973) t-statistic treats the sequence of weekly coefficients as a sample.** Across `B` weekly estimates `b_w`, it divides their mean by `sd(b_w) / √B`. Unlike a pooled standard error, that denominator automatically reflects both within-week error correlation and week-to-week parameter variation. It assumes independent weekly coefficients; if coefficients drift gradually across weeks, substitute Newey and West's (1987) long-run variance for `sd(b_w)²`.
 
-**Fit per-block regressions only on a compact selected subset.** Fitting 201 columns on a single 504-row week is severely underdetermined, so fit each week on the screened subset instead. On six chosen columns in [Fit per-block coefficients](how-to/fit-per-block-coefficients.md), `x25` (whose true slope changes weekly) drops from a pooled t of 26.2 (indistinguishable from constant `x15`'s 26.3) to a Fama-MacBeth t of just 4.1.
+**Fit per-block regressions only on a compact selected subset.** Fitting 201 columns on a single 504-row week is severely underdetermined, so fit each week on the screened subset instead. On six chosen columns in [Fit each block alone, and read the spread](how-to/select-columns-stably-over-weeks.md#fit-each-block-alone-and-read-the-spread), `x25` (whose true slope changes weekly) drops from a pooled t of 26.2 (indistinguishable from constant `x15`'s 26.3) to a Fama-MacBeth t of just 4.1.
 
 ## A compact Gram
 
-The arrays `comoments` (and `lag_comoments` on lagged `ew_cov`) grow as `k²` and dominate storage: at 10,000 columns, `comoments` occupies 800 MB per block in float64. Passing `dtype="float32"` to `bank.gram()` rounds entries to relative precision `2⁻²⁴` (roughly `6e-8`), cutting size in half. Passing `layout="packed"` stores only the upper triangle of symmetric `comoments`, also cutting size in half; together they shrink `comoments` to one quarter. Because lagged matrices are asymmetric, `lag_comoments` is never packed and shrinks by half under float32 alone. Model state inside the bank always stays full float64. See [Store a compact Gram](how-to/store-a-compact-gram.md) for trade-offs and precision checks.
+The arrays `comoments` (and `lag_comoments` on lagged `ew_cov`) grow as `k²` and dominate storage: at 10,000 columns, `comoments` occupies 800 MB per block in float64. Passing `dtype="float32"` to `bank.gram()` rounds entries to relative precision `2⁻²⁴` (roughly `6e-8`), cutting size in half. Passing `layout="packed"` stores only the upper triangle of symmetric `comoments`, also cutting size in half; together they shrink `comoments` to one quarter. Because lagged matrices are asymmetric, `lag_comoments` is never packed and shrinks by half under float32 alone. Model state inside the bank always stays full float64. See [Store a compact Gram](how-to/read-grams-from-saved-files.md#choose-a-compact-form) for trade-offs and precision checks.
 
-**Float32 is safe whenever `κ × 6e-8` sits well below your required coefficient precision.** Perturbing matrix entries by relative error `δ` perturbs linear-system solutions by at most order `κδ` (Higham 2002), where `κ` is the correlation matrix's condition number `np.linalg.cond(rheon.gram.correlation(g)[1:, 1:])`. Typical errors are far smaller because rounding offsets across entries. In [Store a compact Gram](how-to/store-a-compact-gram.md), a float32 Gram with condition number 7.8 moved the fit by only `7e-9` of the largest slope against a worst-case bound of `4.7e-7`.
+**Float32 is safe whenever `κ × 6e-8` sits well below your required coefficient precision.** Perturbing matrix entries by relative error `δ` perturbs linear-system solutions by at most order `κδ` (Higham 2002), where `κ` is the correlation matrix's condition number `np.linalg.cond(rheon.gram.correlation(g)[1:, 1:])`. Typical errors are far smaller because rounding offsets across entries. In [Store a compact Gram](how-to/read-grams-from-saved-files.md#choose-a-compact-form), a float32 Gram with condition number 7.8 moved the fit by only `7e-9` of the largest slope against a worst-case bound of `4.7e-7`.
 
 **Packed Grams reproduce full Grams bit for bit.** Internally the engine maintains the lower triangle and mirrors it into the upper triangle, so packing that upper triangle is completely lossless.
 
@@ -265,9 +265,9 @@ Rows where `"auto"` chooses 1 thread execute identical single-threaded code, sho
 
 ## Huber regression on a Gram
 
-Because Huber regression down-weights large residuals, its weights change with every residual and cannot be captured in a single pass. Fitting Huber loss over a large file therefore takes multiple passes — two lazy queries per pass (one for residual scale, one for cross-moments). However, you do not need to rebuild a Gram on every pass or for every target. Huber's Algorithm H (1981) reuses one fixed unweighted Gram across every pass and every target ([Fit a Huber regression on a Gram](how-to/fit-huber-on-a-gram.md)).
+Because Huber regression down-weights large residuals, its weights change with every residual and cannot be captured in a single pass. Fitting Huber loss over a large file therefore takes multiple passes — two lazy queries per pass (one for residual scale, one for cross-moments). However, you do not need to rebuild a Gram on every pass or for every target. Huber's Algorithm H (1981) reuses one fixed unweighted Gram across every pass and every target ([Run algorithm H over one Gram](how-to/fit-a-ridge-from-a-gram.md#run-algorithm-h-over-one-gram)).
 
-**Applying Huber weights only to target cross-moments is mathematically wrong.** Weighting `x·y` without weighting `x·x'` solves `b = (X'X)⁻¹ X'W y`, shrinking down-weighted observations' targets toward zero rather than toward the regression surface. On the stream in [Fit a Huber regression on a Gram](how-to/fit-huber-on-a-gram.md) (target level 1,000, true slope 2), that broken iteration diverges to slope −59.4 within 30 passes. True iteratively reweighted least squares must reweight `x·x'` too, requiring a fresh Gram per target on every iteration.
+**Applying Huber weights only to target cross-moments is mathematically wrong.** Weighting `x·y` without weighting `x·x'` solves `b = (X'X)⁻¹ X'W y`, shrinking down-weighted observations' targets toward zero rather than toward the regression surface. On the stream in [Run algorithm H over one Gram](how-to/fit-a-ridge-from-a-gram.md#run-algorithm-h-over-one-gram) (target level 1,000, true slope 2), that broken iteration diverges to slope −59.4 within 30 passes. True iteratively reweighted least squares must reweight `x·x'` too, requiring a fresh Gram per target on every iteration.
 
 **Algorithm H adjusts the response instead of the feature matrix.** Given current coefficients `b`, residuals `r = y − x'b`, scale `s`, and cutoff `c`, define the pseudo-response:
 
@@ -289,7 +289,7 @@ Inside the cutoff, `y*` equals `y`; beyond it, `y*` clamps to `x'b ± c·s`. Fit
 
 At statsmodels' default `HuberScale()` cutoff (`d = 2.5`), Proposal 2 breaks even earlier — reaching 8.556 before 20% contamination.
 
-**Algorithm H converges to statsmodels' exact Huber solution, needing slightly more passes than IRLS.** With 5% corrupted rows in [Fit a Huber regression on a Gram](how-to/fit-huber-on-a-gram.md), Algorithm H matches statsmodels' `RLM` slope of 2.0393 within ten passes from either OLS or the median. Iteratively reweighted least squares (rebuilding the Gram every pass) takes five passes, and a single-pass streaming `huber` spec gives 2.0394 on the same stream.
+**Algorithm H converges to statsmodels' exact Huber solution, needing slightly more passes than IRLS.** With 5% corrupted rows in [Run algorithm H over one Gram](how-to/fit-a-ridge-from-a-gram.md#run-algorithm-h-over-one-gram), Algorithm H matches statsmodels' `RLM` slope of 2.0393 within ten passes from either OLS or the median. Iteratively reweighted least squares (rebuilding the Gram every pass) takes five passes, and a single-pass streaming `huber` spec gives 2.0394 on the same stream.
 
 ## Sources
 

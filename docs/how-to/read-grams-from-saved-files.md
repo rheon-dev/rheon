@@ -1,19 +1,16 @@
 <!-- kind: how-to -->
 # Read Grams from saved files
 
-Persist per-block [Grams](../GLOSSARY.md#fitting-a-model) to Parquet and a state file during a single pass (`group_close="monotone"` and `closed_groups=`). Then reload and solve them in a separate program with `rheon.gram.from_row`, or with NumPy alone.
-
-Use this guide to hand Grams across processes or flush completed weeks out of RAM during long passes. To keep Grams in memory for immediate fitting, see [Keep a Gram per block in one pass](fit-weekly-grams-in-one-pass.md). To shrink exported Grams with float32 or packed triangles, see [Store a compact Gram](store-a-compact-gram.md).
+Persist per-block [Grams](../GLOSSARY.md#fitting-a-model) to Parquet and a state file during a single pass (`group_close="monotone"` and `closed_groups=`), reload them with `rheon.gram.from_row` or NumPy alone, and shrink exported Grams by 2× to 4× with `dtype="float32"` and `layout="packed"`.
 
 ## Prerequisites
 
-You need rheon with Polars and NumPy, plus an orderable block column:
+Prepare the following before writing, reloading, or compacting Grams:
 
 - rheon installed with Polars and NumPy (`pip install "rheon[polars,numpy]"`). The recipe builds its own 40-week dataset.
 - A timestamp column to derive an integer, text, or categorical block key for `group_close="monotone"` on the [model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads) (the recipe casts each week's Monday date to an integer day number).
-- An `ewridge` spec accumulating weekly Grams ([Keep weekly Grams of hundreds of features](fit-weekly-grams-in-one-pass.md#keep-weekly-grams-of-hundreds-of-features)).
-
-[Wide fits from Grams](../GRAM.md) explains why every least-squares fit can read saved Grams instead of raw rows.
+- An `ewridge`, `lasso`, or `ew_cov` spec accumulating weekly Grams ([Keep weekly Grams of hundreds of features](fit-weekly-grams-in-one-pass.md#keep-weekly-grams-of-hundreds-of-features)).
+- Familiarity with [Wide fits from Grams](../GRAM.md) and [A compact Gram](../GRAM.md#a-compact-gram) for how float32 rounding and packed triangles behave in downstream solves.
 
 ## Write each finished week's Gram to a file
 
@@ -71,7 +68,7 @@ A separate process can reload all 40 weeks from `blocks.parquet` and `blocks.sta
 
 1. **Read `blocks.parquet` with `pl.read_parquet` and convert each row via `rheon.gram.from_row`.** Each returned dictionary matches `bank.gram()` to the bit (including accurately scaled `target_n_kish`).
 2. **Load `blocks.state` with `rp.ModelBank.load` and call `.gram(name)`** to recover the final open week.
-3. **Pool all weeks with `rheon.gram.merge` and fit with `rheon.gram.solve`** (see [Pool Grams](pool-grams.md)).
+3. **Pool all weeks with `rheon.gram.merge` and fit with `rheon.gram.solve`** ([Pool blocks, and score a fit on blocks held out](fit-weekly-grams-in-one-pass.md#pool-blocks-and-score-a-fit-on-blocks-held-out)).
 
 Continuing from the previous block, reload all 39 closed weeks plus the open week and fit all 40 together:
 
@@ -137,13 +134,106 @@ print(f"numpy alone and rp.gram agree on the first week within 1e-10: {same}")
 numpy alone and rp.gram agree on the first week within 1e-10: True
 ```
 
+## Choose a compact form
+
+Cut exported Gram memory and storage by 2× to 4× by passing `dtype="float32"`, `layout="packed"`, or both to `bank.gram()`. Only `comoments` — and `lag_comoments` on `ew_cov` with `lags` — scale as `k²`, reaching 800 MB per float64 block at 10,000 columns. Both options affect only exported arrays: internal bank state stays float64, and `rheon.gram` promotes every compact form to float64 before merging or solving. Because `lag_comoments` is asymmetric, it is never packed and shrinks by half under float32 alone.
+
+| `bank.gram(...)` | precision and range trade-off | what stays exact |
+|---|---|---|
+| `dtype="float32"` | rounds each co-moment within relative `2⁻²⁴` (`~6e-8`); refuses with `ValueError` naming the column if any entry exceeds float32 max (`~3.4e38`) or falls nonzero below float32 min normal (`~1.2e-38`) | `means` and all target moments stay float64 |
+| `layout="packed"` | none — symmetry makes the lower triangle an exact mirror of the upper triangle, bit for bit | every co-moment entry, bit for bit |
+
+1. **Pool and solve in float64** with `rheon.gram.merge` and `rheon.gram.solve` to establish a reference fit.
+2. **Compute the feature correlation condition number `κ`** via `np.linalg.cond(rheon.gram.correlation(g)[1:, 1:])` (skipping row and column 0, where the constant intercept is `nan`).
+3. **Enable `dtype="float32"` if `κ × 6e-8` sits well below your precision budget.** That product bounds worst-case relative coefficient shift.
+4. **Enable `layout="packed"` in either dtype** to halve matrix bytes with zero precision loss.
+5. **Pass compact Grams directly into `rheon.gram`** just like full float64 Grams.
+
+Reusing `weeks.parquet` above, accumulate all 40 open weekly Grams, compare all four `(dtype, layout)` formats against the float64 reference, and check how float32 refuses an out-of-range variance:
+
+```python
+# Accumulate all 40 weeks in memory to compare export formats across bank.gram().
+compact_lf = pl.scan_parquet("weeks.parquet").with_columns(week=pl.col("ts").dt.truncate("1w"))
+compact_spec = rp.spec.ewridge(
+    "blocks", targets=["y"], features=features, group="week",
+    half_life=float("inf"), solve_every=float("inf"), target_gaps="pairwise", gram_block_rows=256,
+)
+compact_bank = rp.ModelBank([compact_spec])
+compact_bank.fit(compact_lf)
+open_blocks = compact_bank.gram("blocks")
+
+# 1 and 2. Fit the float64 reference and compute kappa on the feature correlation matrix.
+pooled = rp.gram.merge(open_blocks)
+reference = rp.gram.solve(pooled)
+r = rp.gram.correlation(pooled)  # row/col 0 is the constant intercept (nan)
+kappa = np.linalg.cond(r[1:, 1:])
+print(f"condition number {kappa:.1f}; float32's rounding times it, {kappa * 2**-24:.1e}")
+
+# 3 to 5. Measure byte size and relative coefficient shift across all four compact formats.
+for dtype in ("float64", "float32"):
+    for layout in ("full", "packed"):
+        parts = compact_bank.gram("blocks", dtype=dtype, layout=layout)
+        coef = rp.gram.solve(rp.gram.merge(parts))  # promoted to float64 during merge and solve
+        moved = np.abs(coef - reference).max() / np.abs(reference).max()
+        size = parts[0]["comoments"].nbytes
+        print(f"{dtype} {layout:>6}: {size:>7,} bytes a week; the fit moved by {moved:.0e} of its largest coefficient")
+
+# Verify float32 refusal when a column's variance exceeds float32 range (~3.4e38).
+pl.DataFrame({"a": 1e20 * rng.standard_normal(1_000), "y": rng.standard_normal(1_000)}).write_parquet("huge.parquet")
+huge = rp.spec.ewridge(
+    "huge", targets=["y"], features=["a"], half_life=float("inf"), solve_every=float("inf")
+)
+huge_bank = rp.ModelBank([huge])
+huge_bank.fit(pl.scan_parquet("huge.parquet"))
+try:
+    huge_bank.gram("huge", dtype="float32")
+except ValueError as e:
+    print(e)
+```
+
+```text
+condition number 7.8; float32's rounding times it, 4.7e-07
+float64   full: 323,208 bytes a week; the fit moved by 0e+00 of its largest coefficient
+float64 packed: 162,408 bytes a week; the fit moved by 0e+00 of its largest coefficient
+float32   full: 161,604 bytes a week; the fit moved by 7e-09 of its largest coefficient
+float32 packed:  81,204 bytes a week; the fit moved by 7e-09 of its largest coefficient
+ModelBank.gram(dtype="float32"): the co-moment of "a" with itself is 1.03e40, larger in size than float32's largest number, 3.40e38, where it reads inf. Change the scale of "a" before the bank learns the rows, or leave dtype at its default, "float64".
+```
+
+Packed float64 reproduces full float64 bit for bit. Float32 shifts the fit by only `7e-9` of the largest coefficient — well below the `4.7e-7` bound for `κ = 7.8` — while `float32` + `packed` quarters storage to `81,204` bytes per week. For the `1e20`-scale feature, `gram()` refuses to overflow variance `1.03e40` to `inf` and names the offending column.
+
+## Key parameters
+
+These options control flushing closed Grams to disk, reloading them, and choosing compact export layouts:
+
+| parameter | default | effect |
+|---|---|---|
+| `group_close` | `None` | `"monotone"` closes completed integer, text, or categorical blocks as soon as the next block starts |
+| `closed_groups` (`bank.fit`) | `None` | Parquet path receiving one flat row per closed block when `fit` finishes |
+| `bank.save` / `rp.ModelBank.load` | required path | persists and reloads the final open block that never closed |
+| `dtype` (`bank.gram`) | `"float64"` | `"float32"` halves co-moment bytes with `~6e-8` relative rounding |
+| `layout` (`bank.gram`) | `"full"` | `"packed"` stores only the upper triangle, halving symmetric co-moment bytes with zero precision loss |
+
 ## Check the result
 
-**Confirm that closed Parquet rows plus open state blocks equal your stream's total blocks** (39 plus 1 equals 40 here). Pooled fits recover the planted slopes, and a standalone NumPy solve matches `rheon.gram.solve` within `1e-10`.
+Confirm that closed Parquet rows plus open state blocks equal your stream's total blocks (39 plus 1 equals 40 here), a standalone NumPy solve matches `rheon.gram.solve` within `1e-10`, and compact float32 solves stay within `κ × 6e-8` relative shift:
 
-| symptom | cause | fix |
+| what you see | what it means | what to do |
 |---|---|---|
 | `WrongTypeError` stating `group_close` needs an orderable group column | the week key is a datetime rather than an integer, text, or categorical column | cast the truncated week date to integer days with `.dt.date().cast(pl.Int32)` |
 | one block missing from `blocks.parquet` | the final week never closed because no subsequent week arrived | reload the open week from the saved state with `rp.ModelBank.load(path).gram(name)` |
 | NumPy solve disagrees with `rheon.gram.solve` | upper triangle unpacked in column order or not mirrored | index with row-major `numpy.triu_indices(m)` and add `np.triu(cov, 1).T` |
 | wrong target solved on multi-target Grams | each flat list concatenates every target's `m = len(columns)` entries | slice chunks of length `m` for each target in turn |
+| `ValueError` from `gram(dtype="float32")` naming a column | that column's co-moment overflows float32 max or underflows below float32 min normal | rescale the feature before fitting, or keep `dtype="float64"` |
+| float32 shifts coefficients more than you can accept | high condition number `κ` amplifies float32 rounding | keep `dtype="float64"` with `layout="packed"`, and check collinearity via [Find the columns that leave a fit undetermined](fit-a-ridge-from-a-gram.md#find-the-columns-that-leave-a-fit-undetermined) |
+
+When all blocks fit easily in memory, skip Parquet flushing and work straight from `bank.gram()` ([Keep a Gram per block in one pass](fit-weekly-grams-in-one-pass.md)); for non-Python tools that cannot read Parquet list columns, export JSON state via [Read a state without this library](read-a-state-without-this-library.md).
+
+## Next steps
+
+Extend this workflow with these related guides:
+
+- [Keep a Gram per block in one pass](fit-weekly-grams-in-one-pass.md): accumulate, pool, age, and within-demean weekly Grams.
+- [Close groups and read each one's row](close-groups.md): full details on `group_close="monotone"` and chunk-by-chunk flushing.
+- [Fit hundreds of features](fit-hundreds-of-features.md): accelerate wide Gram passes with `gram_block_rows` and `gram_threads`.
+- [Wide fits from Grams](../GRAM.md#a-compact-gram): mathematical perturbation bounds for float32 and packed Grams.

@@ -69,7 +69,7 @@ A half-life of 100 rows achieves the lowest error. At 25 rows, the model forgets
 | `"selected"`, `"averaged"` | the spec's online `emit_selected` or `emit_averaged` prediction when enabled; evaluated on the same rows but never ranked or chosen |
 | `"choice"` | out-of-sample error earned by selecting from rows before each span — the figure to report |
 
-When the optimal setting shifts over time, switch dynamically on every row with `emit_selected` instead; [Choose among a grid's settings as the stream runs](how-to/choose-among-a-grid-online.md) compares online selection with fixing one setting. To reproduce the same split calculation manually on an existing output frame, see [Choose settings by hand](how-to/choose-settings-by-hand.md).
+When the optimal setting shifts over time, switch dynamically on every row with `emit_selected` instead; [Choose among a grid's settings as the stream runs](how-to/choose-among-a-grid-online.md) compares online selection with fixing one setting. To reproduce the same split calculation manually on an existing output frame, see [Choose on one half, and report on the other](how-to/choose-among-a-grid-online.md#choose-on-one-half-and-report-on-the-other).
 
 ## Choose a setting that takes no list
 
