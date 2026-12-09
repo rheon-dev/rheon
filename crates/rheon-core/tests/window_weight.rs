@@ -30,6 +30,7 @@ fn expectile(min_weight: f64) -> Expectile {
         adaptive_refit: false,
         solve_every: None,
         max_rows_between_solves: None,
+        standardize: true,
     })
     .unwrap()
 }

@@ -269,6 +269,7 @@ fn expectile_window_scored_rows_read_at_stamp() {
             adaptive_refit: false,
             solve_every: None,
             max_rows_between_solves: None,
+            standardize: true,
         })
         .unwrap();
         let mut last: Option<f64> = None;

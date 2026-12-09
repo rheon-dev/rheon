@@ -1804,6 +1804,11 @@ pub enum ModelKind {
         /// Skipped when absent.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         max_rows_between_solves: Option<u32>,
+        /// The ridge in each feature's own spread (`true`, the default) or
+        /// in the features' raw squared units (`false`), as `ewridge`'s
+        /// `standardize`. Skipped when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        standardize: Option<bool>,
     },
     /// The GARCH family: a conditional variance for each target, a
     /// zero-mean return series, its parameters estimated online by recursive

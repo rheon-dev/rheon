@@ -4526,6 +4526,21 @@ pub fn all() -> Vec<Case> {
             Targets::Linear(2),
             40
         ),
+        // The ridge in raw units: no feature moments kept (docs/PLAN.md
+        // task 607).
+        case!(
+            "expectile_raw_ridge",
+            "Expectile",
+            Expectile,
+            Expectile::new(ExpectileCfg {
+                standardize: false,
+                ..expectile_cfg(0)
+            })
+            .unwrap(),
+            K,
+            Targets::Linear(2),
+            40
+        ),
         case!(
             "expectile_first_period",
             "Expectile",
@@ -7100,6 +7115,7 @@ fn expectile_cfg(refit_rows: u32) -> ExpectileCfg {
         adaptive_refit: false,
         solve_every: None,
         max_rows_between_solves: None,
+        standardize: true,
     }
 }
 

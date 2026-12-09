@@ -686,6 +686,7 @@ fn expectile_cfg() -> ExpectileCfg {
         adaptive_refit: false,
         solve_every: None,
         max_rows_between_solves: None,
+        standardize: true,
     }
 }
 

@@ -29,6 +29,7 @@ def expectile(
     refit_budget: float | None = None,
     solve_every: float | Duration | None = None,
     max_rows_between_solves: int | None = None,
+    standardize: bool = True,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
     """Expectile regression, fitted one row at a time by reweighted least squares.
@@ -70,6 +71,18 @@ def expectile(
         first row, a duplicated feature included (a feature constant over
         the rows takes a slope of 0); ``0`` is the exact fit, which waits for
         a row per coefficient. Finite and at least 0.
+    ``standardize``
+        What ``ridge`` is measured in, as :func:`ewridge`'s ``standardize``:
+        ``True`` (the default) each feature's own spread about its mean at
+        the rows' weights (its mean square without an intercept), so the fit
+        of ``x``, of ``1000 * x`` and of ``x + 10_000`` predict the same;
+        ``False`` the features' raw squared units, ``ridge * W`` on every
+        slope. At ``expectile=0.5`` every row's squared error is halved and
+        the penalty is not, so this model at ``ridge=r`` is
+        :func:`ewridge`'s fit at ``ridge=2 * r`` and the same
+        ``standardize``. Unlike :func:`ewridge`, whose default is
+        ``False``, the default is ``True``: the fit this model has always
+        made.
     ``refit_rows``
         The learned rows (each of positive weight, with its target) after
         which each target's first rows are fitted exactly, once, and the
@@ -359,6 +372,8 @@ def expectile(
         "refit_budget": refit_budget,
         "solve_every": solve_every,
         "max_rows_between_solves": max_rows_between_solves,
+        # Written only where it is not the default, as `closed` is.
+        "standardize": None if standardize else False,
     }
     # Each absent when not given, as the Rust spec leaves it out, so a bank
     # reports the dict this made (`ModelBank.specs`).

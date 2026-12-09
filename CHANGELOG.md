@@ -63,6 +63,18 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Added
 
+- **`standardize` on `expectile`** (PLAN 607), with `ewridge`'s meaning:
+  `True`, the default, measures each slope's ridge in its feature's own
+  spread, the fit the model has always made (to the bit); `False` measures
+  it in the features' raw squared units, so a feature's scale moves its fit,
+  as `ewridge(standardize=False)` does, and keeps no feature moments. The
+  default differs from `ewridge`'s, as `kalman`'s, `sgd`'s and `pa`'s do. At
+  `expectile=0.5` every row's squared error is halved and the penalty is
+  not, so `expectile(ridge=r)` is `ewridge(ridge=2r)` with the same
+  `standardize`, held by a test on both values, with and without an
+  intercept. `False` is scikit-learn's `Ridge(alpha=ridge * V)` on a
+  window's rows at their sides' weights.
+
 - **`solve_every` and `max_rows_between_solves` on `expectile`** (PLAN 607),
   with `ewridge`'s, `huber`'s and `quantile`'s meaning: the clock units, or
   the rows with weight, between two solves of each target's fit from its

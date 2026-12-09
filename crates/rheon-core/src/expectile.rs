@@ -271,6 +271,14 @@ fn is_false(v: &bool) -> bool {
     !*v
 }
 
+fn is_true(v: &bool) -> bool {
+    *v
+}
+
+fn yes() -> bool {
+    true
+}
+
 /// Maximum rows per target that fit inside a group byte cap `cap` beside
 /// Expectile's fixed sums, the features' raw moments among them under a
 /// `ridge` above 0.
@@ -398,6 +406,14 @@ pub struct ExpectileCfg {
     /// above 0, at least 1; `None` is no cap.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_rows_between_solves: Option<u32>,
+    /// What the ridge's slopes are measured in, as `ewridge`'s
+    /// `standardize`: `true` (the default, and every state written before
+    /// the setting) each feature's own spread about its mean at the rows'
+    /// raw weights (its mean square without an intercept), so the fit of
+    /// `x`, `1000 x` and `x + 10⁴` predict the same; `false` the features'
+    /// raw squared units, `r (W/S)` on every slope. Skipped when true.
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
+    pub standardize: bool,
 }
 
 impl ExpectileCfg {
@@ -437,7 +453,7 @@ impl ExpectileCfg {
             self.n_features,
             self.n_targets,
             self.fit_intercept,
-            self.ridge,
+            self.moment_ridge(),
             self.cap(),
         )
     }
@@ -451,7 +467,7 @@ impl ExpectileCfg {
             m,
             self.fit_intercept,
             w,
-            self.ridge,
+            self.moment_ridge(),
         ))
     }
 
@@ -459,7 +475,14 @@ impl ExpectileCfg {
     /// weights: under a ridge, which reads them, and outside a window,
     /// whose refit reads its rows.
     fn keeps_moments(&self) -> bool {
-        self.ridge > 0.0 && !self.windowed()
+        self.ridge > 0.0 && self.standardize && !self.windowed()
+    }
+
+    /// The ridge the features' moments are kept for: the ridge under
+    /// [`Self::standardize`], whose penalty reads them, and 0 in raw units,
+    /// which reads none.
+    pub fn moment_ridge(&self) -> f64 {
+        if self.standardize { self.ridge } else { 0.0 }
     }
 
     /// The numbers of one target's raw moments: each feature's mean and
@@ -959,6 +982,9 @@ struct Fit {
     /// ([`Fit::set_penalty`]), 0 on the intercept.
     ridge: f64,
     icpt: bool,
+    /// The slopes' penalty in raw units (`standardize = false`), not in
+    /// each feature's spread.
+    raw: bool,
     pen: Vec<f64>,
     z: Vec<f64>,
     y: Vec<f64>,
@@ -1117,6 +1143,15 @@ impl Fit {
         self.pen.clear();
         self.pen.resize(p, 0.0);
         if self.ridge <= 0.0 {
+            return;
+        }
+        if self.raw {
+            let v: f64 = self.v.iter().sum();
+            if v > 0.0 && v.is_finite() {
+                for t in &mut self.pen[usize::from(self.icpt)..] {
+                    *t = self.ridge * v;
+                }
+            }
             return;
         }
         // The moments go into the refit's own scratch, kept between refits:
@@ -1893,6 +1928,7 @@ impl Expectile {
         let fit = &mut self.work.fit;
         fit.ridge = self.cfg.ridge;
         fit.icpt = icpt;
+        fit.raw = !self.cfg.standardize;
         for j in 0..m {
             if only.is_some_and(|o| !o[j]) {
                 continue;
@@ -2058,7 +2094,11 @@ impl Expectile {
                     a[at(i, m)] = g[at(i + 1, m + 1)];
                 }
                 if pen > 0.0 {
-                    a[at(i, i)] += pen * penalty_scale(self.raw_moments[j][q + i]);
+                    a[at(i, i)] += pen
+                        * self
+                            .raw_moments
+                            .get(j)
+                            .map_or(1.0, |r| penalty_scale(r[q + i]));
                 }
             }
             b.clear();
@@ -2077,7 +2117,8 @@ impl Expectile {
             a.extend_from_slice(g);
             if pen > 0.0 {
                 for i in 0..k {
-                    a[at(i, i)] += pen * penalty_scale(self.raw_moments[j][i]);
+                    a[at(i, i)] +=
+                        pen * self.raw_moments.get(j).map_or(1.0, |r| penalty_scale(r[i]));
                 }
             }
             if chol_solve(a, c, k, l, d) {
@@ -2104,6 +2145,7 @@ impl Expectile {
         let fit = &mut self.work.fit;
         fit.ridge = self.cfg.ridge;
         fit.icpt = icpt;
+        fit.raw = !self.cfg.standardize;
         fit.clear();
         for row in self.refit[j].rows.chunks_exact(nf + 2) {
             if icpt {

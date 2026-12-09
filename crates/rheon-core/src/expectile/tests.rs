@@ -54,6 +54,7 @@ fn cfg(k: usize, tau: f64) -> ExpectileCfg {
         adaptive_refit: false,
         solve_every: None,
         max_rows_between_solves: None,
+        standardize: true,
     }
 }
 

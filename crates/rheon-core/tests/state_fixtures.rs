@@ -5503,7 +5503,8 @@ fn the_per_node_information_states_hold_their_bound() {
     }
 }
 
-/// The solve cadence's forms on `expectile` (docs/PLAN.md task 607): a
+/// The solve cadence's forms on `expectile`, and its raw-unit ridge's
+/// (docs/PLAN.md task 607): a
 /// state with `solve_every` writes it and its row cap in the settings and
 /// a schedule beside them -- mid-period, the rows and the weight since the
 /// last solve and a target waiting for the next; inside the first period,
@@ -5545,12 +5546,24 @@ fn the_cadence_forms_are_written() {
         at(sc, &["first_period"]).and_then(rmpv::Value::as_bool),
         Some(true)
     );
+    let d = decoded("expectile_raw_ridge");
+    let m = at(&d, &["model", "Expectile"]).unwrap();
+    assert_eq!(
+        at(m, &["cfg", "standardize"]).and_then(rmpv::Value::as_bool),
+        Some(false)
+    );
+    assert!(
+        at(m, &["raw_moments"]).is_none(),
+        "moments kept for a raw ridge"
+    );
     let d = decoded("expectile");
     let m = at(&d, &["model", "Expectile"]).unwrap();
+    assert!(at(m, &["raw_moments"]).is_some());
     for path in [
         &["schedule"][..],
         &["cfg", "solve_every"],
         &["cfg", "max_rows_between_solves"],
+        &["cfg", "standardize"],
     ] {
         assert!(
             at(m, path).is_none(),

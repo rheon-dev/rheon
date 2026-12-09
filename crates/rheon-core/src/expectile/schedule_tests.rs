@@ -39,6 +39,8 @@ struct Longhand {
     m1: Vec<f64>,
     m2: Vec<f64>,
     n: usize,
+    /// The ridge in raw units (`standardize = false`).
+    raw: bool,
     beta: Option<Vec<f64>>,
 }
 
@@ -55,6 +57,7 @@ impl Longhand {
             m1: vec![0.0; k],
             m2: vec![0.0; k],
             n: 0,
+            raw: false,
             beta: None,
         }
     }
@@ -94,7 +97,11 @@ impl Longhand {
             for i in 0..x.len() {
                 let mean = self.m1[i] / self.w;
                 let spread = self.m2[i] / self.w - mean * mean;
-                let s = if spread > 0.0 { spread } else { 1.0 };
+                let s = if spread > 0.0 && !self.raw {
+                    spread
+                } else {
+                    1.0
+                };
                 a[(i + 1) * p + i + 1] += self.ridge * self.w * s;
             }
             self.beta = Some(oracle::solve(&a, &self.b));
@@ -392,5 +399,47 @@ fn the_refit_runs_under_a_cadence() {
             }
             assert!(!b.schedule.as_ref().unwrap().stale[0]);
         }
+    }
+}
+
+/// Under `standardize = false` each slope's penalty is `r W` in its
+/// feature's raw squared units: the longhand recursion with that penalty,
+/// solved on every row and on a cadence, to 1e-9; and no feature moments
+/// are kept, since nothing reads them.
+#[test]
+fn unstandardized_the_ridge_is_in_raw_units() {
+    let data: Vec<(Vec<f64>, f64)> = stream_of(2, 300, 79)
+        .into_iter()
+        .map(|(x, y)| (vec![x[0] * 30.0, x[1] * 0.02 + 5.0], y))
+        .collect();
+    for every in [None, Some(4.0)] {
+        let c = ExpectileCfg {
+            ridge: 0.2,
+            decay: Decay::Lam(0.995),
+            standardize: false,
+            ..scheduled(2, 0.7, every, None)
+        };
+        let mut m = Expectile::new(c).unwrap();
+        assert!(m.raw_moments.is_empty());
+        let mut oracle = Longhand::new(2, 0.7, 0.2, 0.995);
+        oracle.raw = true;
+        let mut scaled = Longhand::new(2, 0.7, 0.2, 0.995);
+        let mut apart = 0usize;
+        for (t, (x, y)) in data.iter().enumerate() {
+            let row = t as u32 + 1;
+            let due = every.is_none_or(|e| row.is_multiple_of(e as u32));
+            let got = m.step(x, &[Some(*y)], 1.0, 1.0).pred[0];
+            let want = oracle.step(x, *y, 1.0, due);
+            let other = scaled.step(x, *y, 1.0, due);
+            assert!(
+                close(got, want, 1e-9),
+                "every {every:?}, row {row}: {got} against {want}"
+            );
+            apart += usize::from(!close(got, other, 1e-6));
+        }
+        assert!(
+            apart > 200,
+            "the raw ridge is the scaled one on {apart} rows apart of 300"
+        );
     }
 }

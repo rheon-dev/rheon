@@ -1356,6 +1356,7 @@ fn expectile_golden() {
         adaptive_refit: false,
         solve_every: None,
         max_rows_between_solves: None,
+        standardize: true,
     };
     let mut m = Expectile::new(cfg).unwrap();
     let mut got = signature(&mut m, 0);
@@ -1384,6 +1385,7 @@ fn expectile_adaptive_golden() {
         adaptive_refit: true,
         solve_every: None,
         max_rows_between_solves: None,
+        standardize: true,
     };
     let mut m = Expectile::new(cfg).unwrap();
     let mut got = signature(&mut m, 0);
@@ -1411,6 +1413,7 @@ fn expectile_window_golden() {
         adaptive_refit: false,
         solve_every: None,
         max_rows_between_solves: None,
+        standardize: true,
     })
     .unwrap();
     let mut got = signature(&mut m, 0);
