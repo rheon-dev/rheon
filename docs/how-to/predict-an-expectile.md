@@ -9,7 +9,7 @@ Before you start, make sure you have:
 
 - rheon installed with Polars, plus NumPy for the recipe (which builds and writes its own Parquet input).
 - A target column and feature columns ordered by [clock](../GLOSSARY.md#time).
-- Familiarity with [`rp.spec.expectile`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.expectile) parameters and its equations in [MODELS.md](../MODELS.md#expectile--expectile-regression).
+- Familiarity with [`rp.spec.expectile`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.expectile) parameters and its equations in [MODELS.md](../models/linear.md#expectile--expectile-regression).
 
 ## Fit the expectile
 
@@ -58,6 +58,19 @@ spikes of 100: expectile 15.62 + 1.92x, quantile 12.39 + 1.99x
 
 Both models recover the true slope near `2` and sit close together under size-20 spikes. Increasing the same spikes from `20` to `100` lifts the expectile intercept by `3.1` while leaving the quantile untouched—confirming that expectiles account for tail severity whereas quantiles ignore how far exceedances reach.
 
+## Key parameters
+
+Configure the asymmetry level, regularization, startup refit behavior, and sliding-window options with these core `expectile` parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `expectile` | required | Asymmetry level `tau` in `(0, 1)`; rows above the fit weigh `tau` and rows at or below weigh `1 - tau`. |
+| `ridge` | `1e-6` | Scale-invariant slope penalty keeping early solves defined from row 1 (`0` waits for one row per coefficient). |
+| `half_life` | required | Exponential decay span in clock units (or rows without a clock); pass `float("inf")` for equal row weights. |
+| `refit_rows` / `refit_span` | adaptive doubling | Explicit startup refit count or clock span rebuilding running sums from an exact fit (`0` turns refits off). |
+| `window_rows` / `window_size` | `None` | Exact sliding-window refit on every row (pair with `half_life=float("inf")`). |
+| `closed` | `"right"` | Boundary rule for `window_size` (`"right"` excludes rows aged exactly `window_size`; `"both"` keeps them). |
+
 ## Check the result
 
 **Verify the expectile's first-order balance condition on out-of-sample residuals.** At level `tau`, `tau` times the sum of positive residuals should match `1 − tau` times the sum of negative residual magnitudes, giving a ratio near `1`:
@@ -83,4 +96,13 @@ The out-of-sample balance ratio sits within `4%` of `1`.
 | `pred_<t>` is null on the opening rows | `ridge=0` was set, so the model waits for at least one row per coefficient | keep the default `ridge` (`1e-6`) |
 | `expectile=0.5` matches `ewridge` | the `0.5` expectile is ordinary least squares | use `ewridge` when you want mean predictions plus its full diagnostic suite |
 
-See `expectile`'s [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.expectile) for all parameters (`ridge`, `refit_rows`, `refit_span`, `window_rows`, `window_size`, and `refit_budget`) and [OUTPUTS.md](../OUTPUTS.md#expectile) for every output field.
+When you want a strict exceedance share unaffected by outlier magnitude, switch to [`quantile`](../models/linear.md#quantile--robust-regression); for mean regression with full standard-error and break diagnostics, use `ewridge` in [Choose a ridge and a half-life](choose-a-ridge-and-half-life.md).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [`expectile` in MODELS.md](../models/linear.md#expectile--expectile-regression) — asymmetric reweighted least-squares equations and adaptive refit rules.
+- [`expectile` in OUTPUTS.md](../OUTPUTS.md#expectile) — exact prediction, residual, and withholding fields.
+- [`quantile` in MODELS.md](../models/linear.md#quantile--robust-regression) — compare conditional quantiles when tail severity should not move the level.
+- [Put an interval on a prediction](put-an-interval-on-a-prediction.md) — build calibrated prediction intervals with `conformal` or `quantile`.

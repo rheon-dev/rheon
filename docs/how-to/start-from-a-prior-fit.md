@@ -19,14 +19,14 @@ Prepare the following before configuring a prior:
 - An `ewridge` [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads). For a fading static prior, use one ridge value and one feature set, because `ridge_scale="sum"` is refused beside a grid of `ridge` values or feature sets, beside `standardize`, and beside `window_size`.
 - Either a static prior vector per target in the features' original units (intercept leading, then features in order, length `len(features) + 1` with an intercept) or a `List(Float64)` column in the stream. From a single-spec, single-group, single-half-life bank, `[yesterday_bank.coef().filter(pl.col("target") == "y")["coef"].to_list()]` returns the static vector for target `y` in the required order.
 
-See [`rheon.spec.ewridge`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ewridge) for complete definitions of `ridge`, `ridge_scale`, `coef_prior`, `prior_weight`, and `prior_include_intercept`, and [`ewridge`'s update](../MODELS.md#the-update) for the exact normal equations of every [solve](../GLOSSARY.md#fitting-a-model).
+See [`rheon.spec.ewridge`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ewridge) for complete definitions of `ridge`, `ridge_scale`, `coef_prior`, `prior_weight`, and `prior_include_intercept`, and [`ewridge`'s update](../models/linear.md#the-update) for the exact normal equations of every [solve](../GLOSSARY.md#fitting-a-model).
 
 ## Start from a belief that fades
 
 Use a fading prior to start at yesterday's fit and let today's rows take over.
 
 1. **Pass the static prior to `coef_prior`**, such as `coef_prior=[[0.5, 2.0]]` for one target with an intercept and one feature.
-2. **Set `ridge_scale="sum"`.** The model scales `ridge` by the product of every decay applied so far and adds it on the sum scale, matching [`rls`](../MODELS.md#rls--recursive-least-squares). Its pull fades as new observations accumulate, and it shrinks every coefficient, including the intercept.
+2. **Set `ridge_scale="sum"`.** The model scales `ridge` by the product of every decay applied so far and adds it on the sum scale, matching [`rls`](../models/linear.md#rls--recursive-least-squares). Its pull fades as new observations accumulate, and it shrinks every coefficient, including the intercept.
 3. **Set `ridge` to the prior's starting strength.** On unit-scale features, `ridge` weighs roughly as heavily at row 1 as `ridge` rows agreeing with `coef_prior`. Because each decay step scales the prior down while new observations arrive, its influence halves every half-life.
 
 ## Hold the fit near a belief for good
@@ -120,6 +120,19 @@ dynamic_out = pl.scan_parquet("prior_col.parquet").rheon.fit_predict([dynamic]).
 
 Every row buffered in `dynamic`'s embargo keeps the `prior_coef` vector captured at prediction time and learns with it once the 10-unit embargo expires.
 
+## Key parameters
+
+Control static priors, fading versus permanent shrinkage, row-varying prior columns, and intercept pooling on `rp.spec.ewridge` with these six parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `coef_prior` | `None` | Static `list[list[float]]` (one vector per target, intercept leading) or a `List(Float64)` column name for row-varying priors. |
+| `ridge_scale` | `"mean"` | Static prior persistence: `"sum"` lets the prior fade with decay (and penalizes the intercept), while `"mean"` holds slopes near it permanently. |
+| `ridge` | `1e-6` | Strength of a static `coef_prior` (in rows of unit-variance data under `"sum"`, or per-observation feature squared units under `"mean"`). |
+| `prior_weight` | `None` | Strength (in rows of data) of a row-varying column `coef_prior`; required with a column prior and refused without one (or `prior_from`). |
+| `prior_include_intercept` | `True` | Whether `prior_weight` shrinks the intercept alongside slopes (`False` shrinks slopes only). |
+| `coef_every` (prior spec) | `None` (chunk end) | Set `coef_every=0` on any prior-producing spec emitting `coef` so downstream column priors stay chunk-invariant. |
+
 ## Check the result
 
 **Inspect coefficient paths with `coef_every=0`**, which writes `coef` on every row. A fading static prior opens at `coef_prior` and converges to the unpenalized fit. A permanent prior stays anchored near `coef_prior`. A column prior pulls early or low-weight fits toward the column's values without shifting predictions on the row that supplied each vector.
@@ -132,3 +145,14 @@ Every row buffered in `dynamic`'s embargo keeps the `prior_coef` vector captured
 | `ValueError` naming `ridge_scale` | `"sum"` paired with `standardize`, a `ridge` or `feature_sets` grid, or `window_size` | use one ridge value and one feature set, without `standardize` or `window_size` |
 | `ValueError` naming `coef_prior` | wrong vector count or length, non-finite entry, missing `prior_weight`, or paired with `prior_from` | pass finite static vectors (`len(features) + 1` with intercept), or a `List(Float64)` column name with `prior_weight` and no `prior_from` |
 | column prior shifts across chunk sizes | the prior-producing spec omitted `coef_every=0`, emitting `coef` only at chunk ends | set `coef_every=0` on the prior-producing spec |
+
+When the prior comes from a pooled parent spec inside the same model bank, prefer `prior_from` over exporting a column ([Shrink each group's fit toward a parent](shrink-each-groups-fit-toward-a-parent.md)). When you want each new session to blend automatically with a slow long-run twin, use `session_shrink` ([Blend each session with the long run](blend-each-session-with-the-long-run.md)).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Shrink each group's fit toward a parent](shrink-each-groups-fit-toward-a-parent.md) — shrink child groups toward a live parent spec in the same bank with `prior_from`.
+- [Blend each session with the long run](blend-each-session-with-the-long-run.md) — blend fresh session fits with a slow long-run twin using `session_shrink`.
+- [Read the coefficients](read-the-coefficients.md) — extract prior vectors from a fitted bank with `bank.coef()` and `coef_every=0`.
+- [`ewridge` update equations](../models/linear.md#the-update) — exact normal equations for `ridge_scale="sum"`, `"mean"`, and `prior_weight`.

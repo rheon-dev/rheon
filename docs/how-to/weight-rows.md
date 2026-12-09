@@ -50,9 +50,28 @@ row 102: pred_y 2.4487, weight_sum 101
 weights times 10: pred_y moves by at most 0, weight_sum is 10 times as large
 ```
 
+## Key parameters
+
+Control per-row influence, readiness thresholds, and decay pace with these core weighting parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `weight` | `None` | Numeric column holding per-row weights (`0` for predict-only, or `[1e-100, 1e100]` to learn). |
+| `min_weight` | model default (e.g., `k + 1` on `ewridge`) | Accumulated weight required before outputs stop being null; scale proportionally with mean-form weights. |
+| `half_life` | required on decaying specs | Exponential decay span combining multiplicatively with each positive row weight (zero-weight rows do not advance decay). |
+
 ## Check the result
 
 **Check `weight_sum` around weighted rows and confirm scale invariance when expected.** In [Weight the rows](#weight-the-rows), row 100 receives a prediction while `weight_sum` stays at 100 on row 101 because row 100 carried weight `0`. Multiplying every weight by 10 changes `pred_y` by `0` and multiplies `weight_sum` by 10.
+
+| what you see | what it means | what to do |
+|---|---|---|
+| `ValueError` naming a row in the weight column | a weight was negative within `[1e-100, 1e100]` in magnitude | clip or filter negative weights in Polars before the bank |
+| row skipped with null prediction instead of predict-only | a computed weight underflowed into `(0, 1e-100)` or exceeded `1e100`, counting as missing | clamp near-zero weights explicitly to `0.0` (predict-only) or clip into `[1e-100, 1e100]` |
+| warm-up ends far earlier than expected | weights average above `1` while `min_weight` stayed at its unit-weight default | scale `min_weight` by your mean row weight on mean-form models |
+| `ValueError` refusing `weight=` on the spec | `seqtest` and `audit` refuse row weights, and `rcov` allows only `0` or `1` | omit `weight`, or null the target column to skip learning a row |
+
+To downweight volatile rows automatically from the target's robust scale instead of building static weights, switch to [Weight rows by a robust scale of the target](weight-rows-by-a-robust-scale.md). To exclude specific rows from learning while keeping their predictions, see [Hold a row back](hold-a-row-back.md).
 
 ## Check how the model reads a weight
 
@@ -76,3 +95,12 @@ weights times 10: pred_y moves by at most 0, weight_sum is 10 times as large
 | `seqtest` | refused, because every learned row is a single betting trial; null the target to skip learning a row |
 | `audit` | refused, because an audit counts raw column values regardless of weight |
 | `corrchange` | reaches `weight_sum` and the `scalar` standardizer only; the correlation-change statistic treats rows unweighted |
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Hold a row back](hold-a-row-back.md) — use zero-weight rows or null targets to predict without learning.
+- [Weight rows by a robust scale of the target](weight-rows-by-a-robust-scale.md) — compute adaptive inverse-variance weights online.
+- [Decide when a model is ready](decide-when-a-model-is-ready.md) — pair `min_weight` with `min_settled_frac` and error-inflation gates.
+- [The range of numbers](../DATA-QUALITY.md#the-range-of-numbers) — exact finite and underflow limits for weights, features, and clocks.

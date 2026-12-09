@@ -75,6 +75,36 @@ scored_clock, learned_clock        under emit_clocks, once per spec
 
 Numbers inside field names format as plain decimals within `[1e-6, 1e7)` (such as `pred_y__r0.000001@h500`) and in compact scientific notation outside that range (such as `1e-300`).
 
+## Key parameters
+
+Use these spec-inspection helpers and unnesting options to resolve output field names programmatically:
+
+| option | when to set it | effect |
+|---|---|---|
+| `rp.spec.output_index(spec)` | looking up any output field on a single spec or grid | Returns a Polars frame listing every field name, `kind`, `target`, grid coordinates, and dtype. |
+| `rp.spec.coef_fields(spec)` | indexing one coefficient inside a `coef` list | Returns each term's list field name, list `position`, and unnested column name. |
+| `rp.spec.output_fields(spec)` | checking the complete set of emitted field names | Returns the flat list of output field names that the spec writes. |
+| `rp.spec.coef_index(spec)` | checking the fixed width and order of a `coef` vector | Returns one row per term in list order for casting to fixed-width arrays. |
+| `separator` (on `.rheon.unnest`) | unnesting multiple specs with shared targets side by side | Prefixes every unpacked column with `<spec><separator>` so names never collide. |
+
 ## Check that it worked
 
-**Compare the looked-up name against `rheon.spec.output_fields(spec)` or `out["m"].struct.fields`.** Every field returned by `output_index` appears in both lists, as `pred_y__r0.000001@h500` does here. To unpack `coef` lists into regular columns named with the same grammar, see [Read the coefficients](read-the-coefficients.md).
+**Compare the looked-up name against `rheon.spec.output_fields(spec)` or `out["m"].struct.fields`.** Every field returned by `output_index` appears in both lists, as `pred_y__r0.000001@h500` does here.
+
+| what you see | what it means | what to do |
+|---|---|---|
+| `ColumnNotFoundError` after adding a `ridge` or `half_life` grid | grid points append `__` and `@` suffixes to bare field names | filter `rp.spec.output_index(spec)` instead of hard-coding field names |
+| text parser confuses a target name with a grid suffix | target or feature-set name contains `__` or `@` | avoid `__` and `@` in names, or filter `rp.spec.output_index(spec)` |
+| wrong slope read from a `coef` list | list position shifted after changing `features`, `fit_intercept`, or grid axes | read `position` from `rp.spec.coef_fields(spec)` or call `.rheon.unnest` |
+| duplicate column error during `.rheon.unnest` | two specs share target or diagnostic field names | pass `separator="."` to `.rheon.unnest(specs, separator=".")` |
+
+To unpack every `coef` list into named columns automatically instead of indexing list positions by hand, see [Read the coefficients](read-the-coefficients.md); to score prediction columns directly across a finished run, see [Evaluate an output frame](evaluate-an-output-frame.md).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Read the coefficients](read-the-coefficients.md) — unpack per-row `coef` lists with `.rheon.unnest` or inspect final values with `bank.coef()`.
+- [OUTPUTS.md](../OUTPUTS.md) — complete catalog of field names, dtypes, and grid suffixes for every model.
+- [Choose among a grid's settings as the stream runs](choose-among-a-grid-online.md) — emit `emit_selected` and `emit_averaged` fields across a grid.
+- [Evaluate an output frame](evaluate-an-output-frame.md) — score prediction and residual fields with `rp.eval.metrics`.

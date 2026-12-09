@@ -90,6 +90,19 @@ Each snapshot-based model truncates its own statistics under `window_size`, and 
 
 2. **Recover cleanly after a refusal.** Standard budget refusals occur before learning any row of the chunk, so increasing the cap or switching to `{"thin": ...}` lets you replay that chunk. Two overruns can only be detected mid-chunk: a spec with `drift_action="reset"` ([Act on a break](detect-a-break.md#act-on-a-break)), and a snapshot that expands mid-chunk (as `ewridge` or `lasso` does when targets first go missing on different rows). After a mid-chunk overrun, the bank refuses further calls and must be reloaded from its last saved state with `rp.ModelBank.load`.
 
+## Key parameters
+
+Control hard-window span, boundary inclusion, snapshot cadence, and snapshot-ring memory with these core parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `window_size` | `None` | Hard cutoff age in clock units (or rows without a clock) past which rows carry weight `0`. |
+| `closed` | `"right"` | Boundary rule for rows aged exactly `window_size`: `"right"` drops them; `"both"` keeps them. |
+| `half_life` | required | Decay pace inside the hard window; pass `float("inf")` for equal weights across the window. |
+| `snapshot_every` | `None` | Clock spacing between stored snapshots; unset stores one snapshot per row unless capped by rows. |
+| `max_rows_between_snapshots` | `None` | Maximum rows between snapshots; whichever limit hits first records a snapshot. |
+| `window_budget` | `None` (`{"refuse": 256}` MiB) | Per-`(spec, group)` snapshot cap in MiB using `"refuse"` or `"thin"` (which halves snapshots and doubles spacing). |
+
 ## Check the result
 
 **Compare a fit under a hard window against an unwindowed spec fitted solely to the rows inside the final window.** With per-row snapshots (default) and no thinning, both agree to floating-point rounding. Under default `closed="right"`, filter the slice with `pl.col("t") > last_t - window_size`. This recipe checks a flat 100-unit `ewridge` window on `ticks.parquet` from [Example data](../EXAMPLE-DATA.md):
@@ -117,3 +130,21 @@ the same within 1e-12: True
 ```
 
 Because hard-window cuts subtract expired snapshots from running sums, precision gradually declines as the discarded share of historical weight grows very large.
+
+| what you see | what it means | what to do |
+|---|---|---|
+| `ValueError` refusing an option beside `window_size` | the model forbids options such as `session_shrink`, `ridge_scale="sum"`, or `ew_cov`'s `lags` on a hard window | remove the incompatible option, or run it in a separate unwindowed spec |
+| chunk refused past `256 MiB` snapshot memory | per-row snapshots exceeded the default `window_budget` | set `snapshot_every`, increase `window_budget`, or switch to `window_budget={"thin": ...}` |
+| bank refuses further calls after a mid-chunk budget overrun | a `drift_action="reset"` or expanding per-target snapshot exceeded the cap mid-chunk | reload the bank from its last saved state with `rp.ModelBank.load` |
+| effective window slightly narrower than `window_size` | `snapshot_every` or `{"thin": ...}` spaced snapshots apart | tighten `snapshot_every` or increase the thinning budget |
+
+When gradual forgetting is enough and snapshot ring memory is unnecessary, omit `window_size` and tune `half_life` in [Choose a ridge and a half-life](choose-a-ridge-and-half-life.md). To build rolling feature columns ahead of a bank, use `rp.stream.with_windows` in [Make features that look back over the stream](make-window-features.md).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [A hard window in MODELS.md](../MODELS.md#a-hard-window) — complete list of models supporting `window_size` and snapshot behavior.
+- [A hard window explanation](../explanation/time-and-decay.md#a-hard-window) — how snapshot subtraction keeps hard windows exact and fast.
+- [Bound a run's memory](bound-memory.md) — cap bank-wide state, snapshot rings, and Polars read-ahead memory together.
+- [Make features that look back over the stream](make-window-features.md) — compute rolling window features with `rp.stream.with_windows`.

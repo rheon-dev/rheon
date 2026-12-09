@@ -103,11 +103,24 @@ flagged: 1486 of 4000 rows
 
 Latency crosses `0.5 s` about 5 minutes after drift starts (`09:46:40`), and the frozen price flags on its 60th unchanged row. The decayed arrival step crosses `2.0 s` 17 rows after the `10:20:00` slowdown begins.
 
+## Key parameters
+
+Tune decay windows, step statistics, freeze tolerances, and gap resets across the timing operators and `.rheon.with_windows` with these parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `half_life` (`clock_lag`, `clock_drift`, `clock_step`) | required | Decay half-life along the arrival clock (`float("inf")` weights every arrival equally). |
+| `stat` (`clock_step`) | `"mean"` | Inter-arrival summary: `"mean"`, `"var"`, `"std"` (jitter), `"zeros"` (repeated timestamps), or `"backs"` (backward steps). |
+| `abs_tol` (`run_length`) | `0.0` | Maximum absolute change still counted as unchanged for freeze detection. |
+| `clock` (`with_windows`) | `None` (set to arrival column) | Arrival-timestamp column driving decay across all timing operators. |
+| `gap_cap` (`with_windows`) | required with `clock` | Maximum arrival step before decayed sums reset; widen it past normal quiet stretches. |
+| `group` (`with_windows`) | `None` | Partition timing operators and run lengths per venue, feed, or symbol. |
+
 ## Check the result
 
 **Compare timing columns across a known-healthy stretch and a degraded stretch.** Healthy feeds exhibit low steady lag, near-zero drift, and short run lengths.
 
-| symptom | cause | remedy |
+| what you see | what it means | what to do |
 |---|---|---|
 | large steady `lag` with `drift` near `0` | constant network or clock offset | set the lag threshold above the normal offset if rows remain usable |
 | persistently positive `drift` | consumer cannot keep pace with feed, or clocks are drifting apart | increase consumer throughput or synchronize event/arrival clocks |
@@ -116,4 +129,13 @@ Latency crosses `0.5 s` about 5 minutes after drift starts (`09:46:40`), and the
 | missing `half_life` error | timing operators require an explicit decay parameter | pass a finite `half_life` or `float("inf")` for equal weights |
 | lag, drift, and step reset after quiet spells | a gap longer than `gap_cap` cleared the decayed sums | widen `gap_cap` past normal quiet intervals |
 
-See [A stream's health: run lengths and two clocks](../WINDOWS.md#a-streams-health-run-lengths-and-two-clocks) and the API reference entries for [`clock_lag`](https://rheon-dev.github.io/rheon/ops.html#rheon.polars.ops.clock_lag), [`clock_drift`](https://rheon-dev.github.io/rheon/ops.html#rheon.polars.ops.clock_drift), [`clock_step`](https://rheon-dev.github.io/rheon/ops.html#rheon.polars.ops.clock_step), and [`run_length`](https://rheon-dev.github.io/rheon/ops.html#rheon.polars.ops.run_length).
+To audit column distributions, null rates, and recurring sentinels rather than live feed timing, switch to `audit` in [Check a stream's data quality](check-data-quality.md). To handle session boundaries, expected gaps, and step-backs inside a model bank, see [Handle sessions, gaps, and steps back](handle-sessions-gaps-and-steps-back.md).
+
+## Next steps
+
+Extend this workflow with these related guides and references:
+
+- [Hold a row back](hold-a-row-back.md) — turn timing flags into weight `0` so stale rows receive predictions without corrupting model state.
+- [Handle sessions, gaps, and steps back](handle-sessions-gaps-and-steps-back.md) — configure `gap_cap`, `session_gap`, `on_step_back`, and `restart_after_step_back`.
+- [A stream's health: run lengths and two clocks](../WINDOWS.md#a-streams-health-run-lengths-and-two-clocks) — exact definitions and edge-case rules for `clock_lag`, `clock_drift`, `clock_step`, and `run_length`.
+- [Check a stream's data quality](check-data-quality.md) — screen for NaNs, sentinels, and value-range violations with `audit`.

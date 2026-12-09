@@ -67,6 +67,19 @@ Put the rows in clock order before feeding the bank so every chunk arrives sorte
 
    The warning never aborts a run, and it can miss steps that Polars cannot serialize for inspection. When you have already guaranteed the order outside Polars, suppress it with `warnings.simplefilter("ignore", rp.OrderNotGuaranteedWarning)`.
 
+## Key parameters
+
+Control clock validation, order-preserving Polars operators, session resets, and step-back handling with these six parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `clock`, `gap_cap` (spec) | `None` | Clock column and required maximum decay step across gaps; enforces non-decreasing order per group and session. |
+| `maintain_order` (Polars) | `False` / `None` | Pass `maintain_order=True` on `sort`/`group_by` and `maintain_order="left"` on `join` to keep deterministic order and silence `OrderNotGuaranteedWarning`. |
+| `session`, `session_gap` (spec) | `None` | Session column and boundary step (or `"reset"`), allowing clocks to reset cleanly between trading days or sessions. |
+| `on_step_back` (spec) | `"error"` | Step-back policy: `"error"` refuses the whole chunk with bank state untouched, while `"skip"` drops late rows with null outputs. |
+| `restart_after_step_back` (spec) | `None` | Threshold above which a backward clock jump resets the model for stream replays while smaller steps back obey `on_step_back`. |
+| `bank.skip_learned(frame)` | `clock_runs_on=False` | Drops rows already learned by a loaded state file before resuming on overlapping input. |
+
 ## Check the result
 
 Confirm that your query runs with zero `OrderNotGuaranteedWarning` warnings and zero step-back errors. To verify an input stream directly before feeding a bank, count negative clock differences within each `group=` and `session=` combination using Polars' `diff`. This check inspects `ordered` from step 1 over `stock_id` and `session`:
@@ -80,6 +93,15 @@ print(f"steps back: {steps_back}")
 ```text
 steps back: 0
 ```
+
+| what you see | what it means | what to do |
+|---|---|---|
+| `OrderNotGuaranteedWarning` when building a lazy query | a Polars `join`, `group_by`, `unique`, or multi-key `sort` may shuffle rows across runs | add `maintain_order="left"` on `join`, `maintain_order=True` on `group_by`/`sort`, or sort by clock and tie-breaker before the bank |
+| `ValueError` naming a spec, clock column, and 0-based row index | a group's clock stepped back within a session | sort input before the bank, call `bank.skip_learned`, set `session` / `session_gap`, or configure `restart_after_step_back` / `on_step_back="skip"` |
+| `steps_back > 0` in the pre-bank check | rows are out of order inside at least one `(group, session)` pair | sort by clock, or write pre-sorted Parquet files for streams larger than RAM |
+| tied timestamps yield different predictions across runs | `sort("t")` without `maintain_order=True` reordered rows sharing one clock value | pass `maintain_order=True` or include a deterministic tie-breaking column |
+
+To combine multiple pre-sorted streams lazily without an in-memory sort, use `rp.stream.merge` ([Merge streams by the clock](merge-streams-by-the-clock.md)); to tune session boundaries, clock caps, and replay policies in full, see [Handle sessions, gaps and steps back](handle-sessions-gaps-and-steps-back.md).
 
 ## Fix a chunk the bank refused
 
@@ -138,3 +160,12 @@ for which to choose.
 sorted: 10 rows learned
 replayed: clock_backwards 1, resets 1
 ```
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Handle sessions, gaps and steps back](handle-sessions-gaps-and-steps-back.md) — configure `gap_cap`, `session_gap`, `on_step_back`, and `restart_after_step_back`.
+- [Merge streams by the clock](merge-streams-by-the-clock.md) — combine multiple pre-sorted streams lazily without buffering them in memory.
+- [Resume from a saved state](resume-from-a-saved-state.md#resume-on-input-that-overlaps-the-state) — skip already-learned rows safely with `bank.skip_learned` or `--skip-learned`.
+- [Why you set the row order](../explanation/chunk-invariance-and-streaming.md#why-you-set-the-row-order) — how arrival order governs streaming predictions and chunk invariance.

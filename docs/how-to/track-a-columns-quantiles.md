@@ -107,6 +107,19 @@ row 50000: window 126.0 (exact 126.5), every row 92.1
 
 The 5,000-row sketch stays within `0.6%` of exact NumPy quantiles over those `5,000` rows (well inside its `0.78%` accuracy bound) and completes the shift once the window turns over. Meanwhile, the full-history sketch still lags at `92.1` by row `50,000` because 80% of its observations predate the regime shift.
 
+## Key parameters
+
+Balance quantile accuracy, window forgetting, and per-group state size across `tdigest` and `ddsketch` with these main parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `quantiles` | required | Probability levels strictly between `0` and `1`; emits `q<level>_<t>` (quantile) and `es<level>_<t>` (tail mean). |
+| `compression` (`tdigest`) | `100.0` (at least `10`) | Controls centroid budget and rank accuracy; doubling `compression` halves rank error while doubling centroid state. |
+| `relative_accuracy` (`ddsketch`) | `tanh(1/128)` (`≈ 0.0078`) | Relative error guarantee on positive values; tightening it (such as `0.001`) increases bucket count. |
+| `window_rows` / `window_size` (`ddsketch`) | `None` | Restricts buckets to a trailing row count or clock span, evicting expired rows cleanly; mutually exclusive. |
+| `half_life` (`ddsketch`) | `None` | Exponentially decays older bucket counts on `ddsketch` (refused on `tdigest`). |
+| `max_state_bytes` | `262144` (256 KiB) | Per-group cap on centroids, buckets, and hard-window rings (up to 64 MiB); `ddsketch` collapses lowest buckets if exceeded. |
+
 ## Check the result
 
 **Validate sketch readings against exact NumPy quantiles on an in-memory slice**, as shown in both recipes. `tdigest` should stay within roughly `0.002` in empirical rank, and `ddsketch` should stay within `relative_accuracy` of the exact value.
@@ -118,4 +131,13 @@ The 5,000-row sketch stays within `0.6%` of exact NumPy quantiles over those `5,
 | a `tdigest` quantile reacts sluggishly to a level shift | `tdigest` retains the entire stream with equal weight | switch to `ddsketch` with `window_rows`, `window_size`, or `half_life` |
 | `ValueError` rejecting `half_life` on `tdigest` | `tdigest` does not support decay | omit `half_life`, or switch to `ddsketch` |
 
-See [OUTPUTS.md](../OUTPUTS.md#tdigest) and [OUTPUTS.md](../OUTPUTS.md#ddsketch) for every output field, and check the docstrings for [`tdigest`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.tdigest) and [`ddsketch`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ddsketch).
+When you want parametric tail models (Student-t or generalized Pareto quantiles, PIT scores, and expected shortfall under decay), switch to `dist_fit` in [Fit a distribution to a target](fit-a-distribution-to-a-target.md); for higher-order streaming skewness and kurtosis, see [Track exponentially weighted moments](track-exponentially-weighted-moments.md).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Fit a distribution to a target](fit-a-distribution-to-a-target.md) — estimate parametric quantiles, PIT scores, and tail risk with `dist_fit`.
+- [Track exponentially weighted moments](track-exponentially-weighted-moments.md) — track streaming skewness, kurtosis, and cumulants with `ewm_moments`.
+- [`tdigest` and `ddsketch` reference](../models/moments.md#tdigest--where-do-this-columns-quantiles-stand) — centroid merging, bucket error bounds, and memory formulas.
+- [Output fields for `tdigest`](../OUTPUTS.md#tdigest) and [`ddsketch`](../OUTPUTS.md#ddsketch) — exact field names, dtypes, and withholding rules.

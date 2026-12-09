@@ -126,6 +126,18 @@ Respond according to which diagnostic fired:
 | `spread_ratio_<feature>` below `0.5` | feed froze and carried forward stale values | null stale observations older than their sampling interval in Polars before the bank ([Constant and frozen features](../DATA-QUALITY.md#constant-and-frozen-features)), or switch to `ewridge` whose constant ridge prevents blow-ups |
 | sustained large `\|mean_shift_<feature>\|` | feature level shifted to a new regime | refit from the flagged row as in [Detect a break](detect-a-break.md#date-a-break-with-a-test-run-once), because slopes fitted at the old level may no longer apply |
 
+## Key parameters
+
+Control spread, level, and rolling distribution-shape monitoring with these core feature-health parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `emit_feature_health` | `False` | Emits `spread_ratio_<feature>` and `mean_shift_<feature>` before each row is learned. |
+| `feature_health_half_life` | model's `half_life` | Short-horizon decay for spread and level ratios against a reference memory four times longer; required when model memory is unbounded. |
+| `feature_ks_window_rows` | `None` | Total positive-weight rows held per feature for the rolling two-sample KS shape test (emits `ks_stat_<feature>` and `ks_p_<feature>`). |
+| `feature_ks_recent_rows` | `None` | Number of newest rows in the KS window compared against the older `feature_ks_window_rows - feature_ks_recent_rows` rows. |
+| `max_state_bytes` | `256 KiB` | Per-group state cap that bounds buffered KS window rows alongside model state. |
+
 ## Check that it worked
 
 Re-run the query after cleaning the input and verify that `spread_ratio_<feature>` stays inside `[0.5, 2]` and the affected coefficient stays stable across the repaired stretch.
@@ -135,3 +147,14 @@ Re-run the query after cleaning the input and verify that `spread_ratio_<feature
 | `\|mean_shift\| > 0.3` on several percent of rows for a slow feature | persistent features wander naturally (an AR(1) at `0.95` crossed `0.3` on `6%` of rows) | loosen the threshold to `0.5` (crossed on only `0.03%` of rows for that AR(1)) |
 | flag appears after the feed failure began | fields decay at `feature_health_half_life` (defaulting to the model's half-life) and lag by `embargo` (freezing at row 1,500 at `half_life=20` flagged at row 1,547, or 1,646 under a 100-row embargo) | expect the decay lag and subtract `embargo` when dating the outage |
 | spec refuses `emit_feature_health` | model memory is unbounded (`half_life=inf` without `window_size`), leaving no short-vs-long contrast | pass a finite `feature_health_half_life`, or set a finite `half_life` or `window_size` |
+
+To inspect null rates, constant columns, and extreme values before fitting a regression, switch to `audit` in [Check a stream's data quality](check-data-quality.md); to detect breaks in target residuals rather than feature feeds, use [Detect a break](detect-a-break.md).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Check a stream's data quality](check-data-quality.md) — audit null counts, constant streams, and extreme values with `rp.spec.audit`.
+- [Detect a break](detect-a-break.md) — monitor residual breaks and trigger automatic resets when relationships shift.
+- [Are its features healthy?](../DIAGNOSTICS.md#are-its-features-healthy) — formulas, false-alarm rates, and supported models.
+- [Constant and frozen features](../DATA-QUALITY.md#constant-and-frozen-features) — cleaning stale carried-forward values before the bank.

@@ -26,7 +26,7 @@ Prepare rheon on a multi-core machine:
 | `group=` on a spec | one work unit per group | 20 features across 64 groups: 7.3× from 1 to 14 threads on a 14-core machine |
 | multiple specs in one bank | one work unit per spec | 8 single-group specs (20 features, 300,000 rows): 155 ms in one bank vs. 641 ms sequentially |
 | list `half_life=` grid | each half-life keeps separate running sums that run in parallel (ridge and feature-set grids share one set of sums and expand at solve time) | |
-| `shards` on wide `marginal` | splits feature pairs across bank threads within a group ([`marginal`](../MODELS.md#marginal--every-pairs-moments-kept-in-the-state)) | |
+| `shards` on wide `marginal` | splits feature pairs across bank threads within a group ([`marginal`](../models/moments.md#marginal--every-pairs-moments-kept-in-the-state)) | |
 | `gram_threads` on wide `ewridge` or `ew_cov` | splits per-row `k × k` [Gram](../GLOSSARY.md#fitting-a-model) work or block merges across bank threads from 725 columns (or above 256 with `gram_block_rows`); `"auto"` (default) splits only when active groups leave half the threads idle | 1 group at 2,000 features: 3.0× with `"auto"` on 14 threads; 4 groups at 800 features: 1.6×; 28 groups: neutral (taking all threads was 9–11% slower; see [`gram_threads`](../GRAM.md#one-wide-gram-on-several-threads)) |
 | Python prefetch thread | `ModelBank.fit_predict` releases the GIL while fitting, letting a Python thread read ahead | |
 
@@ -162,6 +162,19 @@ Because `y` in `ticks.parquet` (Example data's `df`) depends on `x0` and `x1`, t
 
 At scale (2.56M rows across 64 groups, giving `6 × 64` parallel units per chunk), this query dropped from `29.0 s` on 1 thread to `4.3 s` on 14 threads. That benchmark was measured on 2026-09-29 with `scripts/parallel_bench.py`.
 
+## Key parameters
+
+Control bank thread pools, Polars I/O concurrency, intra-spec splitting, and chunk dispatch size with these six settings:
+
+| parameter | default | effect |
+|---|---|---|
+| `threads` (`ModelBank`, `fit_predict`, `--threads`) | `None` (default pool) | Explicit worker thread count (`1` to `1024`, or host core count); `None` reuses the shared default pool. |
+| `RHEON_MAX_THREADS` (env var) | host cores | Sizes the shared default bank pool on first use when `threads=None`; ignored when `threads=` is passed explicitly. |
+| `POLARS_MAX_THREADS` (env var) | host cores | Sizes Polars' reader and writer pool; must be set before importing Polars (or `rheon`). |
+| `gram_threads` (`ewridge`, `ew_cov`) | `"auto"` | Splits wide `k × k` Gram work (725+ columns, or 256+ with `gram_block_rows`) across idle bank threads; accepts `"auto"` or an integer cap. |
+| `shards` (`marginal`) | `None` | Splits wide `marginal` feature pairs across bank threads within a group (`"auto"` or an integer shard count). |
+| `chunk_size` (`fit_predict`, `--chunk-size`) | `100,000` | Rows dispatched per parallel chunk; larger chunks amortize dispatch overhead while holding more rows in memory. |
+
 ## Check the result
 
 **Verify the active thread count with `rheon.thread_pool_size` and confirm bit-for-bit equality across thread counts.** Calling `rheon.thread_pool_size()` reports the default pool size, while `rheon.thread_pool_size(threads=n)` reports the size a bank with `threads=n` will use without spawning threads. This check uses `ticks.parquet` from [Example data](../EXAMPLE-DATA.md):
@@ -184,3 +197,22 @@ threads=4 runs on 4 threads
 ```
 
 **Benchmark your target workload at `threads=1` versus your chosen count.** For 20-feature `ewridge` across 64 groups, throughput scaled 7.3× from 1 to 14 threads on a 14-core machine ([Rows a second at each thread count](../PERFORMANCE.md#rows-a-second-at-each-thread-count)).
+
+| what you see | what it means | what to do |
+|---|---|---|
+| CPU stays near one core despite `threads=8` | one single-group narrow spec exposes only one parallel work unit | run multiple specs in one bank, add `group=`, pass a `half_life` list, or enable `shards="auto"` / `gram_threads="auto"` on wide specs |
+| `POLARS_MAX_THREADS` change has no effect | `os.environ["POLARS_MAX_THREADS"]` ran after importing Polars or `rheon` | set `POLARS_MAX_THREADS` in the shell or before the first import |
+| `RHEON_MAX_THREADS` change is ignored mid-process | the shared default pool reads `RHEON_MAX_THREADS` once on first use | pass explicit `threads=n` per bank or query, or start a fresh Python process |
+| `ValueError` passing `threads=0` | `0` is refused because `None` selects the default pool | omit `threads` (or pass `threads=None`) for the default pool, or pass an integer `>= 1` |
+| peak RAM climbs with high `POLARS_MAX_THREADS` | each Polars reader thread buffers Parquet blocks ahead of the bank | lower `POLARS_MAX_THREADS` while keeping bank `threads=` high ([Bound a run's memory](bound-memory.md#give-polars-fewer-threads-and-the-bank-every-core)) |
+
+When memory pressure — rather than CPU throughput — limits your run, separate Polars reader threads and cap state size in [Bound a run's memory](bound-memory.md); to tune chunk size for dispatch overhead versus RAM, see [Set the chunk size](set-the-chunk-size.md).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Bound a run's memory](bound-memory.md) — lower Polars reader concurrency while keeping bank worker threads high.
+- [Set the chunk size](set-the-chunk-size.md) — tune `chunk_size` to balance parallel dispatch overhead against RAM.
+- [Fit hundreds of features](fit-hundreds-of-features.md) — optimize wide Gram specs with `gram_block_rows`, `gram_threads`, and solve cadences.
+- [Where the time and memory go](../explanation/where-the-time-and-memory-go.md) — how bank threading, Gram solves, and Polars I/O scale across cores.

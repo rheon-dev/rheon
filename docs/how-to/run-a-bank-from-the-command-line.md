@@ -98,6 +98,19 @@ processed 400 rows (1 chunk), no output
 saved state to gram.state
 ```
 
+## Key parameters
+
+Control config validation, state files, serving mode, and streaming execution on the `rheon` command line with these six options:
+
+| flag / TOML key | default | effect |
+|---|---|---|
+| `--config` | required | Path to the TOML config file; relative paths inside TOML resolve from the config file's directory. |
+| `--dry-run` | off | Validates config, input schema, and loaded state on zero rows, then prints every `<spec>.<field>` output column. |
+| `--load-state` / `--save-state` | unset | Resumes from an existing state file and commits final bank state after the primary output succeeds. |
+| `--predict` (`predict`) | off | Predicts rows from `--load-state` without learning (refuses `--save-state` and `--closed-groups`). |
+| `--no-output` | off | Skips per-row output when saving only `--save-state` or `--closed-groups`. |
+| `--chunk-size`, `--threads`, `--output-layout` | `100,000`, all cores, `struct` | Tune streaming chunk size, worker thread count, and nested (`struct`) vs. flattened (`flat`) output columns. |
+
 ## Check that it worked
 
 **Check the exit status first: `0` means success.** Exit code `1` indicates a refused config or runtime error, and `2` indicates invalid command-line arguments ([Exit status](../RUNNER.md#exit-status)). Error messages and [readiness warnings](../GLOSSARY.md#warm-up-and-readiness) both print to standard error, so non-empty standard error alone does not indicate failure.
@@ -123,3 +136,22 @@ the same spec: True
 ```
 
 Predictions written by `rheon` match the Python bank bit for bit ([Specs in TOML](../RUNNER.md#specs-in-toml)).
+
+| what you see | what it means | what to do |
+|---|---|---|
+| exit code `2` with a usage message | unknown flag or missing argument | run `rheon --help` and check flag spellings |
+| exit code `1` during `--dry-run` | missing input column, output column collision, unreadable state, or short embargo | fix the column, path, or embargo named on standard error |
+| refusal when passing `--no-output` | neither `--save-state` nor `--closed-groups` was set | provide at least one destination (`output`, `save_state`, or `closed_groups`) |
+| non-empty standard error alongside exit code `0` | progress lines and readiness warnings write to standard error | rely on exit code `0` and pass `--quiet` to suppress interactive progress lines |
+| relative paths resolve unexpectedly | TOML paths resolve from the TOML file's directory, while flag paths resolve from the working directory | keep job-relative paths inside TOML or pass explicit flag paths |
+
+When a pipeline needs dynamic Polars feature transforms or window operators in the same pass, switch to [Run a bank in a query](run-a-bank-in-a-query.md); for live chunk-by-chunk inspection in Python, see [Run a bank in a Python loop](run-a-bank-in-a-python-loop.md).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Resume from a saved state](resume-from-a-saved-state.md#resume-from-the-command-line) — continue learning across scheduled runs with `--load-state` and `--skip-learned`.
+- [Serve from a saved state](serve-from-a-saved-state.md#serve-from-the-command-line) — score live batches without learning using `--predict`.
+- [Run a bank in a query](run-a-bank-in-a-query.md) — build lazy Polars pipelines with `.rheon.fit_predict` when Python transforms are needed.
+- [The `rheon` command line](../RUNNER.md) — full reference for every flag, TOML key, closed-groups sidecar, and exit status.

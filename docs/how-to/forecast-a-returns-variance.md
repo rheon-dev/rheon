@@ -9,7 +9,7 @@ Before you start, make sure you have:
 
 - rheon installed with Polars, plus NumPy for the recipes (each recipe writes its own Parquet input).
 - A column of returns or zero-mean residuals exhibiting volatility clustering, one row per period in [clock](../GLOSSARY.md#time) order. For one volatility model per asset, pass a `group` column ([Fit one model per group](fit-one-model-per-group.md)).
-- Familiarity with [`rp.spec.garch`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.garch) parameters and the process equations in [MODELS.md](../MODELS.md#garch--how-large-will-the-next-return-be).
+- Familiarity with [`rp.spec.garch`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.garch) parameters and the process equations in [MODELS.md](../models/moments.md#garch--how-large-will-the-next-return-be).
 
 ## Forecast the next row's variance and a longer return's
 
@@ -203,6 +203,19 @@ shape: (1, 3)
 
 Plain GARCH misses announcement days by `25.6%` and distorts its parameters on quiet days (`12.5%` error). Adding `news` recovers `pi_news ≈ 2.07` and drops relative error on both sets of days to `2%`.
 
+## Key parameters
+
+Select the volatility dynamics, tail distribution, multi-step horizons, and exogenous inputs with these core `garch` parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `vol` | `"garch"` | Volatility process: `"garch"` (symmetric), `"gjr"` (leverage), `"egarch"` (log-variance), or `"figarch"` (long memory). |
+| `dist` | `"normal"` | Innovation distribution: `"normal"`, `"t"` (`"garch"` / `"gjr"`), or `"skewt"` (`"garch"` only). |
+| `forecast_rows` | `None` | Multi-step horizons (list or named dict of row counts) emitting single-period `var_h<h>_<t>` and cumulative `var_sum_h<h>_<t>`. |
+| `features` | `None` | Pre-known exogenous variance drivers (GARCH-X); must be non-negative on `"garch"` and `"gjr"`, signed allowed on `"egarch"`. |
+| `truncation` | `1,000` (for `"figarch"`) | Number of squared-return lags retained by `"figarch"` (`8` bytes per lag per group). |
+| `warm_rows` | `None` (`64` without features) | Startup rows buffered before the first likelihood fit (`max(64, next_power_of_two(8 * n_free))` when unset). |
+
 ## Check the result
 
 **Inspect standardized returns `zscore_<t>` (`ret / sqrt(var_<t>)`).** Under well-calibrated normal innovations, `zscore_<t> ** 2` averages `1.0`, and roughly `5%` of observations exceed `±1.96`:
@@ -225,4 +238,13 @@ mean of zscore squared 0.996; share past 1.96 0.0494
 | more than `5%` of `zscore_<t>` exceed `±1.96` while mean square stays near `1` | standardized innovations remain heavier-tailed than Gaussian | pass `dist="t"` (or `"skewt"` on `"garch"`) |
 | `ValueError` rejecting `half_life` | `garch` weighs every learned row equally in the likelihood | omit `half_life` |
 
-See `garch`'s [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.garch) for additional settings (`warm_rows`, `warm_span`, `variance_targeting`, `max_forecast_work`, and `max_state_bytes`) and [OUTPUTS.md](../OUTPUTS.md#garch) for every output field. To model dynamic correlations across multiple assets, see [Forecast the correlation between returns](forecast-the-correlation-between-returns.md). To measure intraday realized variance and jumps, see [Measure realized variance and jumps](measure-realized-variance-and-jumps.md).
+For time-varying correlations across multiple return series, switch to `dcc` in [Forecast the correlation between returns](forecast-the-correlation-between-returns.md). For nonparametric intraday variance and jump decomposition use `realized` in [Measure realized variance and jumps](measure-realized-variance-and-jumps.md), or use `ewm_moments` in [Track exponentially weighted moments](track-exponentially-weighted-moments.md) for simple exponential variance smoothing.
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [`garch` in MODELS.md](../models/moments.md#garch--how-large-will-the-next-return-be) — volatility equations, startup identification checks, and parameter bounds.
+- [`garch` in OUTPUTS.md](../OUTPUTS.md#garch) — exact output field names, multi-step horizon columns, and withholding codes.
+- [Forecast the correlation between returns](forecast-the-correlation-between-returns.md) — extend per-asset volatility models to dynamic correlations with `dcc`.
+- [Measure realized variance and jumps](measure-realized-variance-and-jumps.md) — separate continuous intraday volatility from jumps with `realized`.

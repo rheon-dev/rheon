@@ -8,7 +8,7 @@ Capture bends, kinks, and feature interactions while keeping the speed and inter
 Before you start, make sure you have:
 
 - rheon installed with Polars, plus NumPy for generating synthetic data and saving it to Parquet.
-- A linear model to fit the expanded columns, such as [`ewridge`](../MODELS.md#ewridge--exponentially-weighted-ridge-regression), `rls`, or `sgd` (any spec taking `features` accepts them).
+- A linear model to fit the expanded columns, such as [`ewridge`](../models/linear.md#ewridge--exponentially-weighted-ridge-regression), `rls`, or `sgd` (any spec taking `features` accepts them).
 - API reference for [`rp.ops.natural_spline`](https://rheon-dev.github.io/rheon/ops.html#rheon.polars.ops.natural_spline), [`rp.ops.bspline`](https://rheon-dev.github.io/rheon/ops.html#rheon.polars.ops.bspline), [`rp.ops.hinge`](https://rheon-dev.github.io/rheon/ops.html#rheon.polars.ops.hinge), and [`rp.ops.interactions`](https://rheon-dev.github.io/rheon/ops.html#rheon.polars.ops.interactions).
 
 Each helper returns a list of stateless Polars expressions—one per basis column. Because each output depends solely on the current row's inputs, results are identical under any chunking.
@@ -137,6 +137,19 @@ shape: (4, 2)
 └───────────────┴───────────┘
 ```
 
+## Key parameters
+
+Control knot placement, basis degree, boundary extrapolation, and generated column names with these core basis-helper parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `knots` | required | Ordered breakpoints spanning the feature range for `natural_spline`, `bspline`, or `hinge`. |
+| `degree` | `3` (`bspline`), `2` (`interactions`) | Polynomial degree for B-spline segments or maximum interaction order for feature products. |
+| `extrapolation` (on `bspline`) | `"constant"` | Boundary rule beyond outer knots: `"constant"` holds flat, `"linear"` extends linearly, `"null"` writes null. |
+| `include_bias` | `False` | Omits the constant basis column by default so it does not duplicate the model's intercept. |
+| `prefix` | `None` | Custom name prefix for generated basis columns instead of deriving names from the input expression. |
+| `include_self` (on `interactions`) | `False` | Set `True` to include squared and self-power columns alongside cross-feature products. |
+
 ## Check the result
 
 **Compare out-of-sample residuals with and without the expanded columns**, as in [Fit a smooth curve in one feature](#fit-a-smooth-curve-in-one-feature). Useful basis columns pull residuals toward the noise floor.
@@ -170,7 +183,7 @@ shape: (2, 4)
 
 Neither basis knows the quadratic curvature past 35 degrees: the natural spline continues linearly while the B-spline stays flat at `73.17`.
 
-| symptom | cause | fix |
+| what you see | what it means | what to do |
 |---|---|---|
 | residual no smaller than a linear fit | knots miss the bend, or the relationship is linear | place knots where data concentrate, such as feature quantiles |
 | coefficients swing wildly across rows | too many knots for the sample weight, creating collinear basis columns | use fewer knots or increase `ridge` |
@@ -178,4 +191,13 @@ Neither basis knows the quadratic curvature past 35 degrees: the natural spline 
 | null predictions past outer knots | `bspline` configured with `extrapolation="null"` | widen knots to cover the full feature range |
 | hinge coefficient equals the full slope | base feature omitted from `features` | include the raw feature alongside its hinge column |
 
-See the [`rp.ops`](https://rheon-dev.github.io/rheon/ops.html) reference for options such as `include_bias` and `degree`. When you do not know which curves or multi-feature interactions exist upfront, use [kernel ridge](fit-a-nonlinear-relation-with-kernel-ridge.md) instead.
+When you do not know which curves or multi-feature interactions exist upfront, switch to `krls` in [Fit a nonlinear relation with kernel ridge](fit-a-nonlinear-relation-with-kernel-ridge.md) or `hoeffding_tree_regressor` in [Grow a decision tree on the stream](grow-a-decision-tree-on-the-stream.md).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Fit a nonlinear relation with kernel ridge](fit-a-nonlinear-relation-with-kernel-ridge.md) — learn smooth nonlinearities automatically without choosing knots.
+- [Fit locally along a feature](fit-locally-along-a-feature.md) — estimate a one-sided local linear curve by sorting on a feature.
+- [Make seasonal features](make-seasonal-features.md) — add Fourier and calendar basis columns for periodic patterns.
+- [`rp.ops` API reference](https://rheon-dev.github.io/rheon/ops.html) — full options for `natural_spline`, `bspline`, `hinge`, and `interactions`.

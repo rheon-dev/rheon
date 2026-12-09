@@ -9,7 +9,7 @@ Before you start, make sure you have:
 
 - rheon installed with Polars, plus NumPy for the recipes (each recipe writes its own Parquet input).
 - A column of evenly spaced intraday log returns in [clock](../GLOSSARY.md#time) order, paired with a [session](../GLOSSARY.md#time) column identifying each trading day (or a window setting).
-- Familiarity with [`rp.spec.realized`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.realized) and [`rp.spec.power_variation`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.power_variation), plus their formulas and literature references in [MODELS.md](../MODELS.md#realized--how-much-did-it-move-and-did-it-jump).
+- Familiarity with [`rp.spec.realized`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.realized) and [`rp.spec.power_variation`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.power_variation), plus their formulas and literature references in [MODELS.md](../models/moments.md#realized--how-much-did-it-move-and-did-it-jump).
 
 ## Measure each day's variance and flag its jumps
 
@@ -109,6 +109,19 @@ rk: mean over the truth 1.00, its spread across days 0.31
 
 Raw `rv` overstates true variance by `30%` on average (adding `2 * 390 * 0.02² = 0.31` to a mean variance near `1.25`). The Parzen kernel removes that bias completely (`1.00` mean ratio), trading noise bias for wider day-to-day sampling variance (`0.31` versus `0.15`).
 
+## Key parameters
+
+Control daily resets, Lee-Mykland jump detection, realized kernels, and trailing windows across `realized` and `power_variation` with these six parameter groups:
+
+| parameter | default | effect |
+|---|---|---|
+| `session`, `session_gap` | `None` | Session column paired with `session_gap="reset"` to reset intraday running sums at each trading day boundary. |
+| `half_life` | required (or `lam`) | Decay half-life; pass `float("inf")` so every return inside a session or hard window carries equal weight. |
+| `lm_window_rows`, `lm_alpha` (`realized`) | `None`, `0.01` | Local return window enabling per-row Lee-Mykland jump flags (`lm_jump_<t>`) at significance level `lm_alpha`. |
+| `terms` (`power_variation`) | required | Dict mapping output names to power sums (`{"powers": [2]}`) or realized kernels (`{"kernel": "parzen", "bandwidth": 30}`). |
+| `window_rows`, `window_size` | `None` | Hard trailing row or clock window for moving intraday estimates instead of session resets (`closed="right"` by default). |
+| `max_state_bytes` | `262144` (256 KB) | Per-group byte limit capping hard-window buffers. |
+
 ## Check the result
 
 **Check the false-alarm rate of `bns_<t>` on calm days.** Because `bns_<t>` is asymptotically standard normal without jumps, it should exceed `2.33` on roughly `1%` of calm sessions.
@@ -119,4 +132,13 @@ Raw `rv` overstates true variance by `30%` on average (adding `2 * 390 * 0.02² 
 | `rv_<t>` climbs monotonically as you sample faster | microstructure noise dominates at high sampling rates | sample at a coarser interval, or switch to a realized kernel |
 | daily sums carry over variance from earlier days | `session` was omitted or `session_gap` was not set to `"reset"` | pass both `session` and `session_gap="reset"`, or use a fixed `window_size` / `window_rows` |
 
-See the docstrings for [`realized`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.realized) and [`power_variation`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.power_variation) for every parameter and [OUTPUTS.md](../OUTPUTS.md#realized) (and [power_variation](../OUTPUTS.md#power_variation)) for all fields. To model future daily variance from past daily returns, see [Forecast a return's variance](forecast-a-returns-variance.md).
+To forecast future conditional variance from daily returns rather than measuring intraday realized variance, switch to `garch` ([Forecast a return's variance](forecast-a-returns-variance.md)); for noise-robust realized covariance across multiple asynchronous assets, switch to `rcov` ([Estimate a block's covariance from ticks](estimate-a-blocks-covariance-from-ticks.md)).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Forecast a return's variance](forecast-a-returns-variance.md) — model conditional volatility and multi-step variance forecasts with `garch`.
+- [Estimate a block's covariance from ticks](estimate-a-blocks-covariance-from-ticks.md) — compute noise-robust realized covariance across assets with `rcov`.
+- [`realized` reference](../models/moments.md#realized--how-much-did-it-move-and-did-it-jump) — bipower variation, Barndorff-Nielsen-Shephard, and Lee-Mykland formulas.
+- [`realized` output fields](../OUTPUTS.md#realized) — every field emitted by `realized` (see also [`power_variation`](../OUTPUTS.md#power_variation)).

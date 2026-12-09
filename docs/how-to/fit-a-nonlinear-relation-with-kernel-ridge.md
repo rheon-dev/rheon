@@ -9,7 +9,7 @@ Before you start, make sure you have:
 
 - rheon installed with Polars, plus NumPy for generating synthetic data and saving it to Parquet.
 - One or more targets and a handful of numeric features ordered by [clock](../GLOSSARY.md#time). Because kernels measure Euclidean distance between feature vectors, standardize features with different scales (divide each by its standard deviation) before passing them to `krls`.
-- Reference documentation for [`rp.spec.krls`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.krls) and its equations in [MODELS.md](../MODELS.md#krls--online-kernel-regression).
+- Reference documentation for [`rp.spec.krls`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.krls) and its equations in [MODELS.md](../models/linear.md#krls--online-kernel-regression).
 
 ## Fit the relation and choose the length scale
 
@@ -101,11 +101,25 @@ window: rows 4,000 to 4,999 0.171, rows from 7,000 0.162
 
 The undecayed model still blends pre- and post-flip surfaces 2,000 rows after the break (`0.790`). Both `half_life=500` (`0.086`) and `window_rows=250` (`0.162`) adapt cleanly, with the smaller window showing slightly higher variance from fewer active rows.
 
+## Key parameters
+
+Control the kernel family, length scale, dictionary budget, and forgetting mode with these `krls` parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `kernel` | `"rbf"` | Similarity function: `"rbf"` (Gaussian), `"laplacian"`, `"poly"` (with `degree=3`, `coef0=1.0`), or `"linear"`. |
+| `gamma` | `1 / len(features)` | Inverse length scale for `"rbf"`, `"laplacian"`, and `"poly"`; aim near `1 / (len(features) × feature_variance)`. |
+| `ridge` | `1.0` | L2 regularization penalty (scikit-learn's `alpha`); increase it on noisier targets. |
+| `max_atoms` | `100` | Maximum ALD dictionary size (refused in sliding-window mode); checked against `max_state_bytes` (`256 KiB` default). |
+| `ald_threshold` | `1e-3` | Relative projection-residual cutoff in `[0, 1)` deciding when a row joins the dictionary (refused in sliding-window mode). |
+| `half_life` / `window_rows` / `window_size` | `None` (undecayed) | Exponential decay over ALD atoms (`half_life`) or exact sliding-window kernel ridge (`window_rows` / `window_size`, mutually exclusive with finite `half_life` and `max_atoms`). |
+| `emit_n_atoms` | `False` | Add `n_atoms` per row so you can check whether the dictionary stays collapsed at `1` or saturates `max_atoms`. |
+
 ## Check the result
 
 **Compare `resid_<t>` against a linear baseline on the same rows**, then check `n_atoms` against `max_atoms` to confirm the dictionary is neither collapsed nor saturated.
 
-| symptom | cause | fix |
+| what you see | what it means | what to do |
 |---|---|---|
 | predictions near the mean with `n_atoms` stuck at 1 | `gamma` is far too small for feature scales | increase `gamma` or standardize features to unit variance |
 | `n_atoms` hits `max_atoms` immediately with poor fit | `gamma` is far too large | reduce `gamma` toward `1 / (features × variance)` |
@@ -114,4 +128,13 @@ The undecayed model still blends pre- and post-flip surfaces 2,000 rows after th
 | fit fails to adapt after a relationship shift | undecayed fit weights all history equally | add `half_life` or switch to `window_rows` / `window_size` |
 | error refusing `coef_every` or `emit_se_coef` | `krls` has no per-feature linear coefficients | read predictions, or use splines in a linear model when coefficients are required |
 
-See `krls`'s [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.krls) for all options (including `kernel`, `ald_threshold`, and `closed`) and [OUTPUTS.md](../OUTPUTS.md#krls) for every output field. When nonlinearity lies along known features and you want explicit coefficients, use [Fit a curve with splines](fit-a-curve-with-splines.md).
+When nonlinearity lies along known features and you need explicit linear coefficients, switch to [Fit a curve with splines](fit-a-curve-with-splines.md); for sharp thresholds and axis-aligned splits, use `hoeffding_tree_regressor` in [Grow a decision tree on the stream](grow-a-decision-tree-on-the-stream.md).
+
+## Next steps
+
+Extend this workflow with these related guides and references:
+
+- [Fit a curve with splines](fit-a-curve-with-splines.md) — fit smooth additive curves with explicit linear slopes via `rp.ops.natural_spline` and `ewridge`.
+- [Grow a decision tree on the stream](grow-a-decision-tree-on-the-stream.md) — model non-smooth interactions and step changes with `hoeffding_tree_regressor`.
+- [`krls` reference](../models/linear.md#krls--online-kernel-regression) — ALD update equations, exact window parity, and state footprint rules.
+- [Output fields for `krls`](../OUTPUTS.md#krls) and [`rheon.spec.krls`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.krls) — full parameter reference and `n_atoms` output schema.

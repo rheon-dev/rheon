@@ -9,7 +9,7 @@ Before you start, make sure you have:
 
 - rheon installed with Polars, plus NumPy for the recipes (which build and save their own Parquet files).
 - An optional [clock](../GLOSSARY.md#time) column, paired with the `gap_cap` that any clock requires. Without a clock, each row counts as `1` clock unit (the recipes use a clock `t` stepping by `1` per row, matching the no-clock case).
-- Familiarity with [`rheon.spec.holt`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.holt) parameters and its equations in [MODELS.md](../MODELS.md#holt--holts-linear-trend).
+- Familiarity with [`rheon.spec.holt`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.holt) parameters and its equations in [MODELS.md](../models/linear.md#holt--holts-linear-trend).
 
 ## Set how fast the level and the trend forget
 
@@ -200,8 +200,40 @@ known: first prediction 10.0, mse rows 0-9 1.22, rows 10-99 0.88, rows 100 on 1.
 
 `start="warm"` produces `None` on row `0` and has `3.21` MSE over rows `0` to `9` while the early trend stabilizes. `start="known"` predicts `10.0` immediately on row `0` and keeps early MSE near the `1.00` noise floor. From row `100` onward, both starts converge identically as initial conditions decay away.
 
+## Key parameters
+
+Control level and slope decay, multi-horizon extrapolation, and startup initialization on `rp.spec.holt` with these six parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `half_life` | required (or `lam`) | Decay half-life for the level in rows or clock units; accepts a list to form an in-spec grid. |
+| `trend_half_life` | `4 × half_life` | Decay half-life for the slope in clock units; pass `float("inf")` for global drift (refused when `trend=False`). |
+| `trend` | `True` | Track level plus linear slope (`True`) or hold slope at `0` for simple exponential smoothing (`False`). |
+| `forecast_spans` | `None` | List or dict of clock horizons `Δ` emitting `forecast_h<Δ>_<t>` and `forecast_sum_h<Δ>_<t>` (refused with `seasonal`, `damping_half_life`, or `start="heuristic"`). |
+| `start` | `"warm"` | Startup mode: `"warm"` learns from zero weight, `"known"` fixes gains from initial states, and `"heuristic"` initializes seasonal components. |
+| `initial_level`, `initial_trend` | `None` | Level and per-clock-unit slope one clock unit before row `0` (required with `start="known"`; pair with `min_weight=0` to predict row `0`). |
+
 ## Check the result
 
 **Inspect final states with `bank.coef()`.** Its `term` column reports `level` and `trend` (plus `seasonal_0` onward under seasonal Holt-Winters). On a stream with known drift, `trend` under `trend_half_life=inf` should closely track that slope.
 
-**Benchmark your feature-based regression against `holt`.** Run both specs inside one bank with `emit_sigma=True` and compare their `sigma` fields (such as `sigma_y`), or add `seqtest` to test sequentially which model predicts closer ([`holt`'s entry](../MODELS.md#holt--holts-linear-trend)).
+**Benchmark your feature-based regression against `holt`.** Run both specs inside one bank with `emit_sigma=True` and compare their `sigma` fields (such as `sigma_y`), or add `seqtest` to test sequentially which model predicts closer ([`holt`'s entry](../models/linear.md#holt--holts-linear-trend)).
+
+| what you see | what it means | what to do |
+|---|---|---|
+| `TypeError` when passing `level_half_life` | `holt` names the level decay `half_life`, matching every other model | pass `half_life=` instead of `level_half_life=` |
+| `pred_<t>` is null on row `0` despite `start="known"` | `weight_sum` starts at `0`, triggering the default `min_weight` gate | set `min_weight=0` alongside `start="known"` |
+| `ValueError` passing `trend_half_life` with `trend=False` | flat exponential smoothing carries no slope to decay | omit `trend_half_life` when `trend=False` |
+| `ValueError` pairing `forecast_spans` with `seasonal` or `damping_half_life` | `forecast_spans` applies only to undamped non-seasonal `holt` | omit `forecast_spans`, or forecast seasonal series without it |
+| linear extrapolations overshoot on mean-reverting series | undamped trend projects straight indefinitely | add `damping_half_life`, or switch to `ar` |
+
+For repeating seasonal cycles or damped trends, see [Forecast a seasonal series](forecast-a-seasonal-series.md). When you need multi-horizon forecast variances or exogenous features beside a drifting state, switch to `kalman` ([Choose a Kalman drift speed](choose-a-kalman-drift-speed.md)) or `ar` ([Forecast a series from its own past](forecast-a-series-from-its-own-past.md)).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Forecast a seasonal series](forecast-a-seasonal-series.md) — enable seasonal Holt-Winters (`seasonal="add"` or `"mul"`), damped trends, or `sarima`.
+- [Forecast a series from its own past](forecast-a-series-from-its-own-past.md) — model autoregressive lag dynamics directly with `ar`.
+- [`holt` reference](../models/linear.md#holt--holts-linear-trend) — exact level, trend, seasonal, and `forecast_spans` equations.
+- [`holt` output fields](../OUTPUTS.md#holt) — complete list of prediction, forecast, and coefficient fields.

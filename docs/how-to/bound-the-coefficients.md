@@ -12,7 +12,7 @@ Before you start, make sure you have:
 
 ## Bound the slopes of `sgd`
 
-After every gradient step, `sgd` projects the slopes onto the nearest feasible point, guaranteeing that reported [coefficients](../GLOSSARY.md#fitting-a-model) satisfy all bounds after every learned row. The intercept always remains unconstrained. Bounds work with every `sgd` loss and learning-rate schedule listed in [`sgd`'s entry](../MODELS.md#sgd--stochastic-gradient-descent).
+After every gradient step, `sgd` projects the slopes onto the nearest feasible point, guaranteeing that reported [coefficients](../GLOSSARY.md#fitting-a-model) satisfy all bounds after every learned row. The intercept always remains unconstrained. Bounds work with every `sgd` loss and learning-rate schedule listed in [`sgd`'s entry](../models/linear.md#sgd--stochastic-gradient-descent).
 
 **Use `coef_min` and `coef_max` (a scalar or one value per feature, with `-inf`/`inf` for unbounded sides) together with `coef_sum` for a fixed total:**
 
@@ -156,6 +156,36 @@ gram.solve: a 0.648, b 0.352
 
 All three fits agree to three decimals. Because both unconstrained slopes are positive here, `a + b = 1` gives the exact same solution as `coef_sum=1.0`.
 
+## Key parameters
+
+Control box bounds, fixed-sum simplexes, linear equalities, and boundary damping with these parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `coef_min` / `coef_max` | `None` | Lower and upper bounds on slopes (scalar or one value per feature, with `-inf`/`inf` for open sides); supported on `sgd`, `pa`, and `ewridge`. The intercept stays free. |
+| `coef_sum` | `None` | Fixed sum enforced across all slopes (`sgd`, `pa`, `ewridge`). Pair with `coef_min=0.0` for non-negative portfolio weights. |
+| `c` (`pa`) | `1.0` | Maximum step size under `mode="pa1"`. Lower it (such as `0.01`) to stop bounded `pa` slopes from oscillating along active boundaries. |
+| `constraints` | `None` | Pair `(R, r)` enforcing exact linear equations `R·β = r` on slopes (`ewridge`, `rls`, `rheon.gram.solve`). Preserves `se_coef` on `ewridge`. |
+| `standardize` | `True` (`sgd`, `pa`), `False` (`ewridge`) | Scales features internally before solving; all bounds and `constraints` still apply in original feature units. |
+
 ## Check the result
 
 **Emit coefficients with `coef_every=0` and verify that every constraint holds.** In `coef`, index 0 holds the intercept and the remaining entries hold the slopes. Every slope stays within `[coef_min, coef_max]`, sums to `coef_sum` when set (as checked by the `assert` in the first recipe), and satisfies `R·β = r` under `constraints`.
+
+| what you see | what it means | what to do |
+|---|---|---|
+| `pa` slopes wander widely along the boundary | default `c=1.0` takes oversized steps when the unconstrained optimum lies outside the bounds | lower `c` (such as `0.01`) or switch to `ewridge` for an exact quadratic-program solve |
+| `ValueError` combining `coef_min`/`coef_max`/`coef_sum` with `emit_se_coef` or `evidence=True` | active inequality boundaries shift across rows, invalidating unconstrained variance formulas | drop the incompatible options, or express pure linear equalities with `constraints` where `emit_se_coef=True` works |
+| `ValueError` naming `constraints` shape or rank | `R` has the wrong column count, more rows than features, or linearly dependent rows | give `R` one column per feature (excluding the intercept) with linearly independent rows |
+| `ValueError` saying bounds have no feasible point | `coef_min` exceeds `coef_max`, or `coef_sum` falls outside the sum of `[coef_min, coef_max]` | check each bound's sign and verify that the feasible region is non-empty |
+
+When you want soft shrinkage toward zero rather than hard bounds, use `lasso` or `ftrl` ([Choose columns on the lasso path](choose-columns-on-the-lasso-path.md)); for a non-decreasing curve on one feature, switch to [`isotonic`](../models/linear.md#isotonic--a-monotone-function-of-one-feature).
+
+## Next steps
+
+Extend this workflow with these related guides and references:
+
+- [Choose a ridge and a half-life](choose-a-ridge-and-half-life.md) — tune `ewridge` shrinkage and decay jointly via `rp.eval.grid_search`.
+- [Fit a ridge from a Gram](fit-a-ridge-from-a-gram.md) — solve constrained or bounded ridge fits offline from saved Grams with `rheon.gram.solve`.
+- [`ewridge` reference](../models/linear.md#ewridge--exponentially-weighted-ridge-regression) — exact equations for bounded ridge and linear equality constraints.
+- [`sgd` reference](../models/linear.md#sgd--stochastic-gradient-descent) — losses, schedules, and projected gradient steps.

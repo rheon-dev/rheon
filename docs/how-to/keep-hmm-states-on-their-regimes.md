@@ -9,7 +9,7 @@ Prepare the environment, stream, and base `hmm` settings before tuning regime tr
 
 - rheon installed with Polars, plus NumPy to generate the third recipe's data.
 - A clock-ordered Parquet file of numeric [feature](../GLOSSARY.md#the-model-bank-and-what-it-reads) columns scanned with `pl.scan_parquet`.
-- An [`hmm`](../MODELS.md#hmm--which-regime-are-we-in) spec setting `n_components` and a small `precision_prior` ridge (in squared feature units). Under the default `covariance_type = "full"`, `"diag"`, or `"spherical"` (one variance per state), a learning model pulls each state's covariance toward the pooled within-state covariance with weight `prior_rows`. It falls back to `precision_prior` only when every feature's pooled variance is `0`. Pass `covariance_prior` and `covariance_weight` for hmmlearn's conjugate prior instead.
+- An [`hmm`](../models/regimes.md#hmm--which-regime-are-we-in) spec setting `n_components` and a small `precision_prior` ridge (in squared feature units). Under the default `covariance_type = "full"`, `"diag"`, or `"spherical"` (one variance per state), a learning model pulls each state's covariance toward the pooled within-state covariance with weight `prior_rows`. It falls back to `precision_prior` only when every feature's pooled variance is `0`. Pass `covariance_prior` and `covariance_weight` for hmmlearn's conjugate prior instead.
 - A rough estimate of expected regime duration in rows.
 
 ## Tell the filter that regimes last
@@ -154,6 +154,19 @@ anchored: 95% in their true state; state 0 holds 1674 rows, state 1 1326
 
 On the raw stream, state 1 absorbs the `(1000, 1000)` outlier and holds `0` of the final `3,000` rows, collapsing accuracy to `53%`. Clipping (`93%`), held emissions (`97%`), and anchored means (`95%`) all keep both states active and balanced.
 
+## Key parameters
+
+Control state persistence, retrospective smoothing, outlier anchoring, and seeding with these core `hmm` parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `n_components` | required | Number of hidden regimes (`2` to `1,024`). |
+| `precision_prior` | required | Positive ridge on each state covariance in squared feature units. |
+| `transition` / `transition_prior` | uniform / `1.0` per cell | Prior transition matrix and pseudo-count per cell keeping regimes sticky across noisy rows. |
+| `smooth_lag` | `None` | Fixed-lag smoother lookback in learned rows, writing `smoothed_state<j>` and `smoothed_for` without altering online filtering. |
+| `params` / `means_weight` | `"tmc"` / `1.0` | Subset of `"tmc"` (`t` transitions, `m` means, `c` covariances) that learns, plus pseudo-row anchor weight on given `means`. |
+| `warm_rows` | `max(1_000, n_components)` | Learned rows buffered to seed states before filtering begins when `means` and `covs` are omitted. |
+
 ## Check that it worked
 
 Inspect recent state counts alongside regime agreement on a labeled or simulated stretch. Every active regime should retain balanced occupancy without collapsing onto a single state.
@@ -166,4 +179,13 @@ Inspect recent state counts alongside regime agreement on a labeled or simulated
 | every field null except `weight_sum`, `settled_frac`, `withheld_reason`, and `coef` | fewer than `warm_rows` rows have arrived to seed the states | evaluate rows after seeding, or supply explicit `means` and `covs` |
 | states split by direction instead of volatility under default prior | k-means seeding separates means rather than variances | pass a sticky `transition` and `transition_prior` first; supply explicit `means` and `covs` if needed |
 
-See [OUTPUTS.md](../OUTPUTS.md#hmm) for field definitions, [`rheon.spec.hmm`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.hmm) for all parameters (including *Limits* and *The transition prior*), and [Seeding: a model that places its starting values](../explanation/warm-up-and-readiness.md#seeding-a-model-that-places-its-starting-values) for initialization details.
+When regimes do not recur from a fixed state list and you want online changepoint probabilities instead, switch to `bocpd` in [Choose a changepoint hazard](choose-a-changepoint-hazard.md). For clustering rows without Markov transition persistence, use `gmm` in [Cluster rows with a Gaussian mixture](cluster-with-a-gaussian-mixture.md).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [`hmm` in MODELS.md](../models/regimes.md#hmm--which-regime-are-we-in) — filtering equations, transition priors, and smoothing details.
+- [`hmm` in OUTPUTS.md](../OUTPUTS.md#hmm) — exact state, probability, and fixed-lag smoother output fields.
+- [Choose a changepoint hazard](choose-a-changepoint-hazard.md) — detect open-ended regime breaks online with `bocpd`.
+- [Seeding: a model that places its starting values](../explanation/warm-up-and-readiness.md#seeding-a-model-that-places-its-starting-values) — how startup buffers initialize state means and covariances.

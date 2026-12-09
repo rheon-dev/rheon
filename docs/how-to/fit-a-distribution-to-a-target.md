@@ -9,7 +9,7 @@ Before you start, make sure you have:
 
 - rheon installed with Polars, plus NumPy for the recipe (which builds and writes its own Parquet input).
 - A numeric target column ordered by its [clock](../GLOSSARY.md#time). To fit one distribution per series, pass a `group` column ([Fit one model per group](fit-one-model-per-group.md)).
-- Familiarity with [`rp.spec.dist_fit`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.dist_fit) parameters and each family's density and startup logic in [MODELS.md](../MODELS.md#dist_fit--what-values-will-the-target-take).
+- Familiarity with [`rp.spec.dist_fit`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.dist_fit) parameters and each family's density and startup logic in [MODELS.md](../models/moments.md#dist_fit--what-values-will-the-target-take).
 
 ## Fit a distribution and read its tail
 
@@ -91,6 +91,19 @@ Choose between parametric `dist_fit` and nonparametric quantile sketches based o
 
 See [Track a column's quantiles](track-a-columns-quantiles.md) for `tdigest` and `ddsketch` recipes.
 
+## Key parameters
+
+Select the parametric tail family, requested risk levels, fixed location, and startup memory on `rp.spec.dist_fit` with these parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `family` | `"normal"` | Parametric distribution: `"normal"`, `"t"`, `"skewt"`, `"ged"`, `"johnsonsu"`, or `"nig"`. |
+| `quantiles` | `None` | Probability levels in `(0, 1)` emitting out-of-sample `q<level>_<t>` columns (such as `[0.01]` for 1% value at risk). |
+| `es_levels` | `None` | Lower-tail levels emitting expected shortfall `es<level>_<t>` (mean conditional on falling below `q<level>_<t>`). |
+| `floc` | `None` | Fixes the distribution's location parameter (for example `floc=0.0` on zero-mean returns) instead of estimating it. |
+| `half_life` | required (or `lam`) | Exponential decay horizon for weighted maximum likelihood; keep well above 20 rows for non-normal families. |
+| `max_state_bytes` | `262144` (256 KiB) | Per-group cap on the startup row buffer used by non-normal families before convergence. |
+
 ## Check the result
 
 **Verify tail calibration using `pit_<t>` and compare families with mean `log_score_<t>`.** Because each row's quantile is computed before learning that row, roughly `1%` of rows should have `pit_<t> < 0.01` under a calibrated family. Higher mean `log_score_<t>` indicates a closer fit to the full density:
@@ -120,4 +133,13 @@ t: share below its 1% quantile 0.0121, mean log score 2.645
 | `es<level>_<t>` is null with `withheld_reason_<t>` `infinite` | under `t` at `df_<t> = 1`, the tail expectation diverges | read the quantile instead, or choose a lighter-tailed family |
 | `degenerate_variance` | every learned value was identical (or equal to `floc`), giving zero scale | inspect the input column for constant stretches, or omit `floc` |
 
-See `dist_fit`'s [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.dist_fit) for all parameters (including `max_state_bytes` for the startup buffer) and [OUTPUTS.md](../OUTPUTS.md#dist_fit) for output fields. For distribution-free quantiles, see [Track a column's quantiles](track-a-columns-quantiles.md).
+When you want distribution-free quantiles without assuming a parametric family or waiting through `not_converged` recovery, switch to `tdigest` or `ddsketch` in [Track a column's quantiles](track-a-columns-quantiles.md), or use [`ewm_moments`](../models/moments.md#ewm_moments--moments-to-any-order-lagged-or-not) for raw streaming skewness and kurtosis.
+
+## Next steps
+
+Extend this workflow with these related guides and references:
+
+- [Track a column's quantiles](track-a-columns-quantiles.md) — estimate nonparametric quantiles and expected shortfall with `tdigest` and `ddsketch`.
+- [Measure heavy tails](measure-heavy-tails.md) — calibrate drift thresholds from residual kurtosis and compare tail monitors.
+- [`dist_fit` reference](../models/moments.md#dist_fit--what-values-will-the-target-take) — density parameterizations, trust-region startup, and recovery behavior.
+- [Output fields for `dist_fit`](../OUTPUTS.md#dist_fit) — exact field names and dtypes for `pit_<t>`, `log_score_<t>`, quantiles, and expected shortfall.

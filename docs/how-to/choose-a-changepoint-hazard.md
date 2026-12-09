@@ -9,7 +9,7 @@ Prepare the following before tuning `bocpd`:
 
 - rheon, Polars, and NumPy installed (each script writes its own synthetic Parquet file).
 - A stream saved in clock order so `pl.scan_parquet` reads it lazily as a [query](../GLOSSARY.md#the-model-bank-and-what-it-reads) (a Polars `LazyFrame`).
-- A `bocpd` [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) ([`bocpd` in MODELS.md](../MODELS.md#bocpd--how-long-has-this-regime-lasted)) and hazard values to compare. See [Choose a model's settings from the stream's own errors](../CALIBRATION.md) for how `rp.eval.grid_search` evaluates choices on unseen stretches.
+- A `bocpd` [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) ([`bocpd` in MODELS.md](../models/regimes.md#bocpd--how-long-has-this-regime-lasted)) and hazard values to compare. See [Choose a model's settings from the stream's own errors](../CALIBRATION.md) for how `rp.eval.grid_search` evaluates choices on unseen stretches.
 
 ## Choose the hazard
 
@@ -243,6 +243,19 @@ robust_beta 0.3: p_change 0.01 on the outlier; regime began at row 261 before th
 
 Without tempering, the spike starts a fake regime at row 201. At `0.1`, the spike produces `p_change = 0.00` while the true shift is dated exactly to row 400. At `0.3`, tempering over-forgives the shift and misdates both stretches (rows 261 and 518).
 
+## Key parameters
+
+Tune expected regime length, conjugate priors, and outlier resistance with these core `rp.spec.bocpd` parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `hazard_rows` / `hazard` | `None` | Expected regime length in rows (`hazard_rows`) or clock units (`hazard`) under `hazard_kind="constant"`. |
+| `hazard_kind` | `"constant"` | Sets geometric run lengths (`"constant"`) or peaked durations (`"neg_binomial"` using `hazard_k` and `hazard_p`). |
+| `mean_prior` / `covariance_prior` | `None` | Conjugate prior mean and within-regime variance; omitted, both seed automatically from the first `warm_rows` rows. |
+| `mean_precision_prior` / `degrees_of_freedom_prior` | `1.0` / `d + 2` | Prior strength on the regime mean (in rows) and variance degrees of freedom. |
+| `obs_var` | `None` | Known observation noise variance per feature; switches to an exact normal-normal conjugate model and refuses `degrees_of_freedom_prior` and `robust_beta`. |
+| `robust_beta` | `None` | Tempering power on `"diag"` predictive densities (start near `0.1` on standardized features) so single spikes do not trigger false breaks. |
+
 ## Check that it worked
 
 A hazard search succeeds when the rank-1 value falls strictly inside your grid and the choice `loglik` sits close to rank 1:
@@ -254,3 +267,14 @@ A hazard search succeeds when the rank-1 value falls strictly inside your grid a
 | choice `loglik` sits below rank 1 | earlier stretches selected a different hazard on some folds | report the choice `loglik`, which reflects out-of-sample selection |
 | visible regime shifts produce no breaks | explicit priors are too wide for the data's scale | omit `mean_prior` and `covariance_prior`, or set them in the data's units |
 | one outlying row resets the regime | the predictive density is untempered | add `robust_beta=0.1` with `covariance_type="diag"` on standardized features |
+
+When a series switches back and forth among a small set of recurring regimes instead of starting a new regime at every break, switch to `hmm` in [Keep HMM states on their regimes](keep-hmm-states-on-their-regimes.md); to test regression residuals for structural breaks, see [Detect a break](detect-a-break.md).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Date a regime with `bocpd`](detect-a-break.md#date-a-regime-with-bocpd) — read `run_mode` across grouped streams without misdating breaks.
+- [`bocpd` model reference](../models/regimes.md#bocpd--how-long-has-this-regime-lasted) — run-length recursion, clock hazards, and tempering benchmarks.
+- [Output fields for `bocpd`](../OUTPUTS.md#bocpd) — exact field types and null rules for `run_mode`, `p_change`, and `loglik`.
+- [Choose a model's settings from the stream's own errors](../CALIBRATION.md) — how `rp.eval.grid_search` evaluates candidates out-of-sample.

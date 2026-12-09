@@ -9,7 +9,7 @@ Prepare the following before running a nonlinear Kalman filter:
 
 - rheon installed with Polars, plus NumPy for the synthetic Parquet examples.
 - A target column of non-negative counts (`y >= 0`) or values in `[0, 1]`, plus feature columns in [clock](../GLOSSARY.md#time) order.
-- The family, link, and filter options in [`rheon.spec.kalman`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.kalman) and the nonlinear update equations in [MODELS.md](../MODELS.md#nonlinear-observations-ekf-and-ukf).
+- The family, link, and filter options in [`rheon.spec.kalman`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.kalman) and the nonlinear update equations in [MODELS.md](../models/linear.md#nonlinear-observations-ekf-and-ukf).
 - For unconstrained real-valued targets using the exact linear filter, see [Choose a Kalman filter's drift speed](choose-a-kalman-drift-speed.md).
 
 ## Track a count's rate
@@ -108,6 +108,19 @@ ekf q=0.0001: log loss 0.616, slope 0.26 then -0.67
 
 Two hundred rows after the flip, the faster filters have moved from `1.0` to `0.27`, while the slow filter sits at `0.88`. By row 5,999, the slow filter still lags at `−0.22` (short of `−0.5`), whereas the faster filters sit at `−0.68` with slightly more variance from averaging fewer rows. On this stream, UKF and EKF agree within `0.01`.
 
+## Key parameters
+
+Select the observation distribution, nonlinear filter update, and per-coefficient drift speed with these `kalman` parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `family` | `"gaussian"` | Observation distribution: `"poisson"` (`y >= 0`), `"binomial"` (`0 <= y <= 1`), `"gamma"` (`y > 0`), or `"tweedie"` (with `var_power`, default `1.5`). |
+| `link` | family default | Mean link: `"log"` for Poisson, Gamma, and Tweedie; `"logit"` for binomial; `"identity"` for Gaussian. |
+| `filter` | `"linear"` | Nonlinear update rule: `"ekf"` (iterated extended Kalman) or `"ukf"` (unscented Kalman); `"linear"` is refused for non-Gaussian families. |
+| `q` | `None` (required here) | Per-coefficient process-noise variance per clock unit, intercept leading; non-Gaussian families refuse `coef_half_life`. |
+| `half_life` | required (or `lam`) | Decay half-life for feature standardization moments only (`float("inf")` weights feature moments equally); never decays coefficients. |
+| `ukf_rule` | `"scalar_index"` (under `"ukf"`) | Quadrature rule: `"scalar_index"` (3-point Gauss-Hermite in `O(k²)`) or `"merwe"` (tuned with `ukf_alpha`, `ukf_beta=2.0`, `ukf_kappa`). |
+
 ## Check the result
 
 **Benchmark each filter against a static `glm` on identical rows.** If the filter fails to beat the fixed fit, either `q` is overly noisy or the true coefficients are stationary. **Inspect `coef` with `coef_every=0`** against known events such as promotions or price changes.
@@ -121,4 +134,13 @@ Two hundred rows after the flip, the faster filters have moved from `1.0` to `0.
 | slope wanders during stable stretches | `q` is too large | divide `q` by 10 and re-compare out-of-sample error |
 | slope catches up thousands of rows after a shift | `q` is too small | multiply `q` by 10 |
 
-See [`kalman`'s docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.kalman) for all family, link, and quadrature options, and [Nonlinear observations (EKF and UKF)](../MODELS.md#nonlinear-observations-ekf-and-ukf) for exact update equations and posterior benchmarks. For stationary coefficients, see [Fit a count target](fit-a-count-target.md) and [Fit a generalized linear model](fit-a-generalized-linear-model.md).
+When coefficients are stationary rather than drifting, switch to `glm` in [Fit a count target](fit-a-count-target.md) or [Fit a generalized linear model](fit-a-generalized-linear-model.md); for unconstrained real-valued targets, use the exact linear filter in [Choose a Kalman filter's drift speed](choose-a-kalman-drift-speed.md).
+
+## Next steps
+
+Extend this workflow with these related guides and references:
+
+- [Choose a Kalman filter's drift speed](choose-a-kalman-drift-speed.md) — tune `coef_half_life` and `q` for linear Gaussian `kalman` filters.
+- [Fit a generalized linear model](fit-a-generalized-linear-model.md) — exponentially weighted Poisson, binomial, Gamma, and Tweedie GLMs when random-walk drift is unnecessary.
+- [Nonlinear observations (EKF and UKF)](../models/linear.md#nonlinear-observations-ekf-and-ukf) — update equations, quadrature rules, and posterior benchmarks.
+- [Output fields for `kalman`](../OUTPUTS.md#kalman) and [`rheon.spec.kalman`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.kalman) — exact output field schemas and every family, link, and dispersion option.

@@ -9,7 +9,7 @@ Before you start, make sure you have:
 
 - rheon installed with Polars, plus NumPy for the recipe (which builds and writes its own Parquet input).
 - Two or more return columns aligned on the same rows in [clock](../GLOSSARY.md#time) order. Rows with any null target are still read for predictions but skipped for learning.
-- Familiarity with [`rp.spec.dcc`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.dcc) parameters and its equations in [MODELS.md](../MODELS.md#dcc--how-do-the-correlations-move-from-row-to-row).
+- Familiarity with [`rp.spec.dcc`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.dcc) parameters and its equations in [MODELS.md](../models/moments.md#dcc--how-do-the-correlations-move-from-row-to-row).
 
 ## Forecast each pair's correlation
 
@@ -97,6 +97,19 @@ beta: 0.935
 
 Both estimates closely match the planted `0.04` and `0.93`.
 
+## Key parameters
+
+Control margin standardization, correlation asymmetry, and long-run correlation memory with these core `rp.spec.dcc` parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `asymmetric` | `False` | Enables ADCC with a third parameter `gamma` so joint negative returns lift correlation more than joint positive returns. |
+| `margins` | `"garch"` | Fits one online GARCH margin per target by default; pass `"none"` when inputs are already standardized residuals. |
+| `vol` / `dist` | `"garch"` / `"normal"` | Chooses the margin volatility model and innovation law (same choices as `rp.spec.garch`; refused with `margins="none"`). |
+| `alpha` / `beta` / `gamma` | `None` (learned online) | Fixes correlation dynamics when passed together (`alpha + beta <= 1 - 1e-4`), skipping online parameter identification. |
+| `half_life` / `lam` | required | Decay memory for the long-run correlation target `Q_bar`; pass `half_life=float("inf")` for stationary long-run levels. |
+| `margin_warm_rows` / `warm_rows` | `None` (adaptive from 64) | Overrides adaptive doubling startup lengths for the margin stage and correlation stage. |
+
 ## Check the result
 
 **Compare mean `loglik` against a constant-correlation baseline.** Each row's `loglik` evaluates the out-of-sample Gaussian log-density under the predicted correlation matrix. Setting `alpha=0.0` and `beta=0.0` holds correlation fixed at its running mean using the exact same GARCH margins:
@@ -127,4 +140,13 @@ Dynamic correlation improves out-of-sample log-likelihood by `0.017` nats per ro
 | `TypeError` or `ValueError` rejecting `features` | `dcc` takes return targets only | fit exogenous variance drivers per asset with `garch` first, then pass standardized residuals to `dcc` with `margins="none"` |
 | `ValueError` saying `half_life` is required | `dcc` needs an explicit decay rule for its long-run correlation target | pass `half_life=float("inf")` for no decay |
 
-Pass `margins="none"` whenever your inputs are already standardized residuals from external variance models. See `dcc`'s [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.dcc) for all parameters (including `vol`, `dist`, `margin_warm_rows`, and `warm_rows`) and [OUTPUTS.md](../OUTPUTS.md#dcc) for output fields. For univariate variance modeling, see [Forecast a return's variance](forecast-a-returns-variance.md). For equicorrelation across many assets, see [Track the average correlation](track-the-average-correlation.md).
+When correlations stay nearly constant or you need a full covariance matrix without a multi-thousand-row startup, switch to `ew_cov` in [Choose a covariance type](choose-a-covariance-type.md); for one average equicorrelation across dozens of assets, use `deco` in [Track the average correlation](track-the-average-correlation.md).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Forecast a return's variance](forecast-a-returns-variance.md) — fit standalone `garch` margins with exogenous variance features before passing standardized residuals to `dcc(margins="none")`.
+- [Track the average correlation](track-the-average-correlation.md) — model large asset panels with `deco`'s single equicorrelation parameter.
+- [`dcc` model reference](../models/moments.md#dcc--how-do-the-correlations-move-from-row-to-row) — exact DCC/ADCC recursion, likelihood, and startup rules.
+- [Output fields for `dcc`](../OUTPUTS.md#dcc) — exact field types and null conditions for `corr_<a>_<b>`, `var_<t>`, and `loglik`.

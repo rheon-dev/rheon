@@ -1,7 +1,7 @@
 <!-- kind: how-to -->
 # Align series that tick at their own times
 
-Synchronize asynchronous tick streams—such as trades from multiple stocks—onto a streaming refresh grid with `rp.stream.refresh_time`, measure staleness with `age=True`, and bound multi-group memory with `group_close="monotone"`. Then fit covariance or regression models on the aligned changes. See [Series that tick at their own times](../explanation/asynchronous-series.md) for why fine fixed grids attenuate correlation.
+Synchronize asynchronous tick streams—such as trades from multiple stocks—onto a streaming refresh grid with `rp.stream.refresh_time`, measure staleness with `age=True`, and bound multi-group memory with `group_close="monotone"`. Then fit covariance or regression models on the aligned price changes in one lazy pass.
 
 ## Prerequisites
 
@@ -166,14 +166,38 @@ print(daily_grid.select("day", "time_refresh", "AAA_value", "BBB_value").rows())
 [(1, 1.5, 100.0, 20.0), (2, 1.5, 101.0, 20.5), (3, 1.5, 102.0, 21.0)]
 ```
 
+## Key parameters
+
+Tune alignment granularity, staleness reporting, and per-group memory with these main `rp.stream.refresh_time` parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `names` | required | Declares every tracked series and fixes output column order; ticks outside `names` are refused. |
+| `pairs` | `False` | Runs an independent two-series refresh grid per unordered pair (`a\|b`) so one slow series does not throttle faster pairs. |
+| `age` | `False` | Emits `<s>_age` (`a_age` and `b_age` with `pairs=True`) measuring how old each retained observation is at `time_refresh`. |
+| `group` | `None` | Runs an independent refresh grid per group key (such as trading day). |
+| `group_close` | `None` | Set `"monotone"` on non-decreasing group keys to drop closed groups immediately and keep memory at one group. |
+| `on_step_back` | `"error"` | Refuses backward clock steps by default; pass `"skip"` to drop late ticks with a `ReadinessWarning`. |
+| `max_total_bytes` | `None` | Caps total open-group state bytes; default `None` warns at 512 MiB and 1 GiB without refusing chunks. |
+
 ## Check that it worked
 
 **Inspect `retained_fraction` and each `n_obs_<s>` column.** Because a joint refresh grid advances at the pace of the slowest series, fast series discard many intermediate ticks while the bottleneck series keeps `n_obs` near `1`.
 
-| symptom | cause | remedy |
+| what you see | what it means | what to do |
 |---|---|---|
 | low `retained_fraction` with one series showing large `n_obs` | one slow series throttles the entire joint grid | pass `pairs=True` to run an independent two-series refresh grid per unordered pair (`pair = "a\|b"`, columns `group`, `pair`, `time_refresh`, `a_value`, `b_value`, optional `a_age`/`b_age`, `n_obs_a`, `n_obs_b`, `retained_fraction`), then filter by `pair` and difference `a_value` and `b_value` |
 | step-back error naming a row | ticks are not clock-ordered within a group | sort ticks by clock within each `group`, or pass `on_step_back="skip"` to drop late ticks (emitting one `ReadinessWarning` per run) |
-| error naming an unlisted series | a tick's `series` value is absent from `names` (such as a typo) | add the series to `names` or filter it out beforehand |
+| error naming an unlisted series | a tick's `series` value is absent from `names` (such as a typo) | add the series to `names` or filter it out before calling `refresh_time` |
+| `ValueError` on resume naming `age` or `group_close` | the resumed call changed `age` or `group_close` from the saved state | pass the exact `age` and `group_close` settings used when saving |
 
-See [`refresh_time`'s API reference](https://rheon-dev.github.io/rheon/stream.html#rheon.polars.stream.refresh_time) for all options, and [Estimate a block's covariance from ticks](estimate-a-blocks-covariance-from-ticks.md) for noise-robust covariance estimation on refresh-grid changes.
+When you want regular time, volume, or dollar bars instead of event-driven refresh points, switch to [Aggregate ticks into bars](aggregate-ticks-into-bars.md); to merge pre-sorted streams without waiting for every series to tick, see [Merge streams by the clock](merge-streams-by-the-clock.md).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Series that tick at their own times](../explanation/asynchronous-series.md) — why fine fixed grids attenuate correlation and how refresh-time alignment avoids it.
+- [Estimate a block's covariance from ticks](estimate-a-blocks-covariance-from-ticks.md) — compute noise-robust realized covariance (`rcov`) on aligned tick changes.
+- [A `refresh_time` run's state](../STATE-WORKFLOW.md#a-refresh_time-runs-state) — save and resume `refresh_time` across file boundaries.
+- [`refresh_time` API reference](https://rheon-dev.github.io/rheon/stream.html#rheon.polars.stream.refresh_time) — complete parameter list, output columns, and state options.

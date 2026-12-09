@@ -9,7 +9,7 @@ Before you start, make sure you have:
 
 - rheon installed with Polars, plus NumPy for the recipes (each recipe writes its own Parquet input).
 - Your target series in a column ordered by its [clock](../GLOSSARY.md#time), either regularly spaced (one row per step) or paired with an uneven clock column.
-- Familiarity with [`rheon.spec.spectral`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.spectral) parameters and its equations in [MODELS.md](../MODELS.md#spectral--how-strong-is-each-cycle).
+- Familiarity with [`rheon.spec.spectral`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.spectral) parameters and its equations in [MODELS.md](../models/moments.md#spectral--how-strong-is-each-cycle).
 
 ## Scan a grid of periods
 
@@ -91,6 +91,19 @@ period 45.5: power 0.00798
 
 The daily cycle explains `21%` of total variance and the weekly cycle `7.6%`, matching the planted amplitudes (a sine of amplitude `0.8` has variance `0.32`, which is `22%` of the total `1.445` variance).
 
+## Key parameters
+
+Configure the period grid, uneven-time estimator, detrending, and memory horizon on `rp.spec.spectral` with these parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `periods` | required | List of up to `4,096` candidate periods in clock units (or rows without a clock); must be at least `2 * spacing` under `"dft"`. |
+| `method` | `"dft"` | `"dft"` runs an exponentially weighted Fourier periodogram for uniform spacing; `"lomb_scargle"` fits uneven timestamps and emits variance share in `[0, 1]`. |
+| `spacing` | `1` | Sample spacing in clock units under `"dft"`, setting the Nyquist cutoff at `2 * spacing` (omitted for `"lomb_scargle"`). |
+| `scaling` | `"density"` | Under `"dft"`, `"density"` matches SciPy's power spectral density and `"spectrum"` reports squared amplitude. |
+| `detrend` | `True` | Subtracts the running weighted mean before scoring cycles so a non-zero baseline does not leak into long periods. |
+| `window_size` | `None` | Restricts the periodogram to a hard clock window instead of decaying the full history (requires `half_life`). |
+
 ## Check the result
 
 **Validate your grid by injecting a known synthetic sine wave** into a copy of your series and confirming `spectral` detects it at the exact period. **Always compare peaks against the grid's median power** rather than `0`, because noise contributes positive power at every frequency.
@@ -103,4 +116,13 @@ The daily cycle explains `21%` of total variance and the weekly cycle `7.6%`, ma
 | all powers turn null after a long gap | a clock gap exceeded `gap_cap`, clearing the running sums | increase `gap_cap` if phase holds across the gap |
 | long-period powers fluctuate wildly row by row | the stream contains too few complete cycles of that period | cap the periods you test at a small fraction of total stream length |
 
-See `spectral`'s [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.spectral) for all parameters (including `detrend` and `window_size`) and [OUTPUTS.md](../OUTPUTS.md#spectral) for output fields. To detect cycles remaining in a model's errors, see [Find what a model misses](find-what-the-model-misses.md#find-a-cycle-the-residuals-still-hold). Once you know the periods, build basis columns with [Make seasonal features](make-seasonal-features.md) or model them directly with [Forecast a seasonal series](forecast-a-seasonal-series.md).
+Once you have identified the cycle periods, switch to `sarima` or seasonal `holt` in [Forecast a seasonal series](forecast-a-seasonal-series.md) to predict the series directly, or build Fourier basis columns in [Make seasonal features](make-seasonal-features.md) for any linear model.
+
+## Next steps
+
+Extend this workflow with these related guides and references:
+
+- [Forecast a seasonal series](forecast-a-seasonal-series.md) — model discovered cycles directly with `sarima` or seasonal `holt`.
+- [Make seasonal features](make-seasonal-features.md) — turn known periods and harmonics into causal features for `ewridge` or `kalman`.
+- [Find a cycle the residuals still hold](find-what-the-model-misses.md#find-a-cycle-the-residuals-still-hold) — run `spectral` on model residuals to spot unmodeled periodicity.
+- [`spectral` reference](../models/moments.md#spectral--how-strong-is-each-cycle) and [output fields](../OUTPUTS.md#spectral) — exact DFT, Lomb-Scargle, and `power_p<k>_<t>` definitions.

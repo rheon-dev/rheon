@@ -8,7 +8,7 @@ Test whether a streaming column tends to be positive—and act the very first ro
 Prepare the environment and target column before running a sequential test:
 
 - rheon installed with Polars, plus NumPy to generate the first example's data. The grouped example uses `lf` (built over `df`) from [Example data](../EXAMPLE-DATA.md).
-- A clock-ordered stream containing the column whose sign you are testing, passed as a [target](../GLOSSARY.md#the-model-bank-and-what-it-reads) of [`seqtest`](../MODELS.md#seqtest--a-sequential-test-of-a-sign-by-betting). Each non-null target row counts as one trial. Set a target value to null to skip that row.
+- A clock-ordered stream containing the column whose sign you are testing, passed as a [target](../GLOSSARY.md#the-model-bank-and-what-it-reads) of [`seqtest`](../models/regimes.md#seqtest--a-sequential-test-of-a-sign-by-betting). Each non-null target row counts as one trial. Set a target value to null to skip that row.
 
 ## Reject the first time the evidence is enough
 
@@ -86,6 +86,18 @@ print(f"stocks whose y tends positive at the 5% level: {rejected.height} of {sig
 stocks whose y tends positive at the 5% level: 2 of 4
 ```
 
+## Key parameters
+
+Configure single-column sign tests, live two-spec comparisons, grouping, and trial counters with these `seqtest` parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `targets` | required | Columns whose row-by-row sign is tested (or residual targets shared by `a` and `b`); null entries skip that trial. |
+| `a` / `b` | `None` | Names of two peer specs in the same bank to compare live via `\|resid_b\| - \|resid_a\|` (`a_suffix` / `b_suffix` select grid points). |
+| `group` | `None` | Run an independent e-process per group; apply the Bonferroni cutoff `ln(20 k)` to control family-wise error across `k` groups. |
+| `min_weight` | `0.0` | Minimum non-null trial count before emitting log-evidence fields. |
+| `emit_target_weight` | `False` | Add per-target trial counts `weight_sum_<t>` alongside `log_e_pos_<t>` and `log_e_neg_<t>`. |
+
 ## Check that it worked
 
 Run `seqtest` alongside a simulated zero-edge column like `fair`: its log-wealth should stay below `ln 20` on at least 95% of streams regardless of stopping time.
@@ -97,4 +109,13 @@ Run `seqtest` alongside a simulated zero-edge column like `fair`: its log-wealth
 | `ValueError` naming `weight`, `half_life`, or `lam` | `seqtest` treats each non-null observation as one unweighted trial | omit those parameters, and null a target entry to skip a row |
 | `ValueError` when comparing specs (`a=`, `b=`) on a formula target | a formula target emits no residual on prediction rows until its look-ahead window closes, leaving zero trials | materialize the target column with `rp.stream.with_windows` and compare on that column |
 
-See [OUTPUTS.md](../OUTPUTS.md#seqtest) for field definitions and [`rheon.spec.seqtest`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.seqtest) for every parameter (including `emit_target_weight`). For an in-memory frame without a bank, call [`rp.eval.seqtest`](https://rheon-dev.github.io/rheon/eval.html#rheon.polars.eval.seqtest). To run a live head-to-head comparison between two specs via `seqtest(a=..., b=...)`, see [Compare two models](compare-two-models.md#read-the-comparison-on-every-row).
+When effect magnitudes matter or you want a live loss comparison between two models, use `seqtest(a=..., b=...)` or `rp.eval.compare_specs` in [Compare two models](compare-two-models.md). To detect an abrupt regime or correlation break instead, switch to `bocpd` or `corrchange` in [Detect a break](detect-a-break.md).
+
+## Next steps
+
+Extend this workflow with these related guides and references:
+
+- [Compare two models](compare-two-models.md#read-the-comparison-on-every-row) — run live head-to-head sequential tests between two specs with `seqtest(a=..., b=...)`.
+- [`seqtest` reference](../models/regimes.md#seqtest--a-sequential-test-of-a-sign-by-betting) — betting martingale construction, Ville's inequality, and conditional null guarantees.
+- [Output fields for `seqtest`](../OUTPUTS.md#seqtest) — exact field types and null rules for `log_e_pos_<t>` and `log_e_neg_<t>`.
+- [`rp.eval.seqtest`](https://rheon-dev.github.io/rheon/eval.html#rheon.polars.eval.seqtest) API reference — run the same sequential sign test on an in-memory frame without a bank.

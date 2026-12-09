@@ -44,9 +44,28 @@ the same as fit_predict's column: True
 ArrowStruct.__arrow_c_array__(): this struct has already been exported, and the Arrow PyCapsule interface hands its buffers to the consumer, so it can be read once. Keep what the first read built, such as its pl.Series or pyarrow array, and read that.
 ```
 
+## Key parameters
+
+Choose the export method and Arrow consumer wrapper using these four entry points:
+
+| option | when to set it | effect |
+|---|---|---|
+| `bank.fit_predict_arrow(df)` | fitting chunks in a Python loop | Learns the chunk in place and returns a list of one single-read `ArrowStruct` per spec in spec order. |
+| `bank.predict_arrow(df)` | serving live batches without learning | Scores `df` without mutating bank state and returns one `ArrowStruct` per spec. |
+| `pa.array(s)` / `pa.table(s)` | consuming output in pyarrow | Imports `ArrowStruct` directly through `__arrow_c_array__` with zero copies. |
+| `pl.Series(s)` | passing output to DuckDB or Polars | Consumes `ArrowStruct` once into a Polars `Series` so engines expecting `__arrow_c_stream__` can read it. |
+
 ## Check the result
 
 **Compare the imported Arrow array against `fit_predict`'s column.** In [Export the output as Arrow](#export-the-output-as-arrow), the `Series` read from `ArrowStruct` matches `fit_predict(df)["ridge"]` exactly, and a second export attempt raises `ValueError`.
+
+| what you see | what it means | what to do |
+|---|---|---|
+| `ValueError` saying the `ArrowStruct` has already been exported | PyCapsule transfers buffer ownership on the first read | import each `ArrowStruct` once (into `pa.array` or `pl.Series`) and reuse that object |
+| DuckDB rejects a bare `ArrowStruct` | DuckDB expects `__arrow_c_stream__` rather than `__arrow_c_array__` | wrap the struct as `pl.Series(s)` before registering or querying it in DuckDB |
+| exported fields belong to a different spec than expected | `fit_predict_arrow` returns structs in the bank's spec order | zip the returned list with `bank.specs` instead of assuming alphabetical order |
+
+When staying inside Polars or writing Parquet directly, use `.rheon.fit_predict` ([Run a bank in a query](run-a-bank-in-a-query.md)) or `bank.fit_predict` ([Run a bank in a Python loop](run-a-bank-in-a-python-loop.md)) instead of this unstable Arrow export interface.
 
 ## Pass a struct to pyarrow or DuckDB
 
@@ -56,3 +75,12 @@ pyarrow reads an `ArrowStruct` directly, while DuckDB expects a Polars `Series` 
 |---|---|---|
 | pyarrow | pyarrow 25.0.1 | pass directly to `pa.array(s)` or `pa.table(s)` with values and types unchanged |
 | DuckDB | duckdb 1.5.5 | wrap as `pl.Series(s)`; DuckDB rejects a bare `ArrowStruct` because it looks for `__arrow_c_stream__`, and expands the output into one column per field |
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Feed a bank from a database](feed-a-bank-from-a-database.md) — stream SQL results into a bank via `pl.scan_arrow_c_stream`.
+- [Run a bank in a Python loop](run-a-bank-in-a-python-loop.md) — drive chunks manually and inspect live `ModelBank` state.
+- [Run a bank in a query](run-a-bank-in-a-query.md) — stream Parquet files lazily and write outputs straight to disk.
+- [Which interfaces carry a promise](../explanation/polars-interfaces.md) — stability guarantees across Polars, Arrow, and command-line entry points.

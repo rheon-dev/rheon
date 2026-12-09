@@ -1,7 +1,7 @@
 <!-- kind: how-to -->
 # Check a stream's data quality
 
-Use this guide after fitting a model bank on a stream when you want to verify that the input data can actually be learned from. You will add an `audit` spec beside your models, run `bank.check()` after a pass, and fix the faults it flags in Polars before refitting.
+Verify that an input stream can support a fit before trusting model outputs. Add an `audit` spec beside your models, run `bank.check()` after a pass, and fix every flagged fault in Polars before refitting.
 
 ## Prerequisites
 
@@ -192,6 +192,19 @@ row  17500:   20 accounts in the last 1,000 rows
 
 Because `account` exceeds `distinct_cap` (256), `n_unique` is null. The sketch estimates 4,678 accounts against the exact 4,779 (2.1% low, near its theoretical standard error). Before row 15,000, the 1,000-row window holds roughly 910 accounts (the expectation for 1,000 draws from 5,000 accounts is 906). Row 15,000 reflects only the rows before the fault, and by row 17,500 the window drops cleanly to 20 accounts.
 
+## Key parameters
+
+Control what `rp.spec.audit` tracks and how `bank.audit()` reports it with these main parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `columns` | required | Lists every feature and target column to audit; `audit` takes `columns` instead of `features` and `targets`. |
+| `pairs` | `False` | Tracks pairwise correlations and exact-equality counts so `bank.check()` can emit `duplicate` findings (`O(k²)` state). |
+| `distinct_cap` | `None` (`256`) | Exact distinct-value counter cap per column (1 to 65,536); past this cap `n_unique` becomes null. |
+| `distinct_precision` | `None` (off) | Enables a HyperLogLog++ sketch at precision `8` to `16` (`2^p` bytes per column) and emits `approx_n_unique`. |
+| `distinct_window_rows` / `distinct_window_size` | `None` | Limits only the HyperLogLog++ sketch to a trailing row count or clock span; mutually exclusive and needs `distinct_precision`. |
+| `pooled` (on `bank.audit`) | `False` | Merges all active groups into one combined stream summary. |
+
 ## Check that it worked
 
 **Apply your fixes in Polars, refit on a new bank, and call `check()` again.** Resolved faults disappear from the table. Here, converting `-999.0` to null causes the model to skip unmeasured rows, and dropping `x2` removes the constant feature. This script reuses `quotes` from [Run the check after a pass](#run-the-check-after-a-pass):
@@ -213,4 +226,22 @@ warning missing ridge x3 0.3
 info missing audit x3 0.3
 ```
 
-The sentinel, its heavy tail, and the constant feature are all gone. Only `x3`'s gaps remain because we left them untouched. See [Null values](../DATA-QUALITY.md#null-values) to choose how to handle a frequently missing feature.
+The sentinel, its heavy tail, and the constant feature are all gone. Only `x3`'s gaps remain because we left them untouched.
+
+| what you see | what it means | what to do |
+|---|---|---|
+| `not_checked` finding for `collinear` or `leakage` | NumPy is not installed, so Gram-based checks were skipped | install `rheon[polars,numpy]` and run `bank.check()` again |
+| `audit` reports `info` while a model reports `warning` on the same column | `audit` does not know feature vs. target roles, whereas models skip rows on null features | clean feature nulls first; see [Null values](../DATA-QUALITY.md#null-values) |
+| `n_unique` is null in `bank.audit()` | column cardinality exceeded `distinct_cap` (256 by default) | set `distinct_precision=12` to read `approx_n_unique` past the cap |
+| `ValueError` refusing `half_life`, `weight`, or `group_close` on `audit` | `audit` counts every row undecayed across all groups | omit those options on `audit`, and include any weight column in `columns` |
+
+To monitor feature drift, correlation changes, or missingness row by row during a run instead of auditing after a pass, switch to `emit_feature_health=True` in [Check feature health](check-feature-health.md) or watch feed cadence in [Watch a feed's timing](watch-a-feeds-timing.md).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Data quality reference](../DATA-QUALITY.md) — every finding code, threshold, and remedy.
+- [`audit` model reference](../models/moments.md#audit--what-a-streams-columns-hold) — exact algorithms, sketch bounds, and memory footprint.
+- [Output fields for `audit`](../OUTPUTS.md#audit) — per-row fields emitted when `distinct_precision` is set.
+- [How data quality checks work](../explanation/how-data-quality-checks-work.md) — why each check runs from bank state without re-scanning rows.

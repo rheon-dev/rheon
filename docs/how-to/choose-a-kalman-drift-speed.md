@@ -9,7 +9,7 @@ Prepare the following before tuning a linear Kalman filter:
 
 - rheon installed with Polars, plus NumPy for the synthetic Parquet examples.
 - A [clock](../GLOSSARY.md#time) column paired with `gap_cap` (every script here uses a numeric clock `t` stepping by `1` per row).
-- The parameter definitions in [`rheon.spec.kalman`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.kalman) and the update equations in [MODELS.md](../MODELS.md#kalman--random-walk-β-dynamic-linear-model).
+- The parameter definitions in [`rheon.spec.kalman`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.kalman) and the update equations in [MODELS.md](../models/linear.md#kalman--random-walk-β-dynamic-linear-model).
 
 ## Give each coefficient its own drift speed
 
@@ -282,6 +282,19 @@ barely_trusted: mse 0.945 on the first 50, 0.971 after (noise 1)
 
 The tight prior (`0.814`) cuts early error sharply over the first 50 rows, after which all three filters converge to `0.971` as data outweighs the prior.
 
+## Key parameters
+
+Control per-coefficient drift, mean reversion, fixed-lag smoothing, priors, and covariance numerics with these parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `coef_half_life` | `None` | Scalar or per-coefficient list (intercept first) of drift half-lives in clock units (`inf` freezes a coefficient). Mutually exclusive with `q`. |
+| `q` | `None` | Direct process-noise variance per coefficient (intercept first), adding `q_i·D²` over a step of `D` clock units. Mutually exclusive with `coef_half_life`. |
+| `half_life` | required (or `lam`) | Decays observation-noise estimation and feature standardization rather than coefficient drift. |
+| `revert_half_life` | `inf` | Exponential reversion half-life pulling intermittent slopes toward zero between active rows (keep intercept at `inf` for non-zero targets). |
+| `smooth_lag` | `None` | Fixed-lag Rauch-Tung-Striebel smoother look-ahead count `L` emitting `smoothed_coef` and `smoothed_for_<t>` without altering online predictions. |
+| `coef_prior` / `p0` | `None` / `1.0` | Initial coefficients per target (in original units) and prior slope variance as a multiple of observation noise; set `covariance_form="square_root"` when `p0 >= 1e8`. |
+
 ## Check the result
 
 **Inspect every coefficient trajectory with `coef_every=0`**, which writes `coef` on every row. Constant coefficients should stay flat, while drifting coefficients should follow known regime shifts cleanly.
@@ -289,3 +302,22 @@ The tight prior (`0.814`) cuts early error sharply over the first 50 rows, after
 **Compare every spec on shared rows via `rp.eval.grid_search`.** A wide margin identifies a clear winner. Near-ties like `x0_only_30` and `x0_only_100` perform similarly, and the `choice` row reports realistic out-of-sample error ([Why the best error over a grid is optimistic](../explanation/grids-and-instances.md#why-the-best-error-over-a-grid-is-optimistic)).
 
 **Verify innovation calibration with `emit_mahal=True` (linear Gaussian filter only).** `mahal_<t>` reports the unsigned out-of-sample Mahalanobis distance (`|residual| / sqrt(predictive variance)`). When drift and noise are well specified, roughly 10% of rows exceed `1.645` and the mean of `mahal_<t>²` sits near `1`. A share far from 10% flags miscalibrated uncertainty. Because estimated noise adapts to wrong drift speeds, rank speeds by `scoring="loglik"` rather than `mahal_<t>` alone.
+
+| what you see | what it means | what to do |
+|---|---|---|
+| `ValueError` passing both `coef_half_life` and `q` | only one process-noise parameterization is allowed | specify either `coef_half_life` or `q`, never both |
+| far-ahead `predict` barely reverts toward the target level | `gap_cap` caps elapsed clock time during prediction | increase `gap_cap` to several multiples of `revert_half_life` |
+| `RheonWarning` about `p0` precision loss | `p0` exceeded `7e7` under the default `"covariance"` form | set `covariance_form="square_root"` for very diffuse priors |
+| `ValueError` combining `smooth_lag` with `covariance_form="square_root"` | fixed-lag RTS smoothing requires `"covariance"` form | lower `p0` so `"covariance"` stays accurate, or omit `smooth_lag` |
+| `mahal_<t>` exceeds `1.645` far more or less than 10% of rows | drift speed or noise memory is miscalibrated | compare candidate speeds with `emit_loglik=True` and `rp.eval.grid_search(..., scoring="loglik")` |
+
+When one shared exponential half-life fits every coefficient equally well, switch to [`ewridge`](../models/linear.md#ewridge--exponentially-weighted-ridge-regression) ([Choose a ridge and a half-life](choose-a-ridge-and-half-life.md)); for count, binary, or positive targets, use [Track a count's or a probability's drifting coefficients](filter-counts-or-probabilities-with-kalman.md).
+
+## Next steps
+
+Extend this workflow with these related guides and references:
+
+- [Track a count's or a probability's drifting coefficients](filter-counts-or-probabilities-with-kalman.md) — run EKF and UKF filters for Poisson, binomial, and Gamma targets.
+- [Start from a prior fit](start-from-a-prior-fit.md) — seed streaming regressions from offline or previous-period coefficients.
+- [`kalman` reference](../models/linear.md#kalman--random-walk-β-dynamic-linear-model) — state-space equations, smoother details, and `forecast_spans`.
+- [Output fields for `kalman`](../OUTPUTS.md#kalman) — exact field names and dtypes for `pred_<t>`, `loglik_<t>`, `mahal_<t>`, and smoothed outputs.

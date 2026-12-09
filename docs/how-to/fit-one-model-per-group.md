@@ -75,6 +75,19 @@ hour 15: 60 rows, last prediction 0.466
 hour 16: 10 rows, last prediction 3.179
 ```
 
+## Key parameters
+
+Control per-group isolation, automatic group closing, and bank memory limits with these six parameters and methods:
+
+| parameter | default | effect |
+|---|---|---|
+| `group` (spec) | `None` | Column name whose distinct values each receive an independent model state and clock. |
+| `group_close` (spec) | `None` | Automatic eviction mode: `"monotone"` closes earlier keys as keys rise, and `"session"` closes groups when `session` changes. |
+| `session`, `session_gap` (spec) | `None` | Session identifier column and clock step (or `"reset"`) applied per group at session boundaries. |
+| `closed_groups` (`fit_predict` / `fit`) | `None` | Output Parquet path for draining `group_close` summary rows after each chunk instead of buffering them in RAM. |
+| `max_total_bytes` (`ModelBank` / `fit_predict`) | `None` | Total open-group byte ceiling across the bank; warns at 512 MiB and 1 GiB when unset. |
+| `bank.drop_groups(keys)` | manual | Evict inactive group keys in a Python loop, freeing their model state and refit reservations. |
+
 ## Check that it worked
 
 **Verify isolation by running the same spec without `group` on a single group's filtered rows.** The predictions should match to `0.0`. This check uses `df` from [Example data](../EXAMPLE-DATA.md) along with `per_stock` and `together` from [Fit a model for each value of a column](#fit-a-model-for-each-value-of-a-column):
@@ -91,6 +104,15 @@ print(f"b0 in the bank against b0 alone: {(in_bank - b0['per_stock'].struct.fiel
 b0 in the bank against b0 alone: 0.0 largest difference
 ```
 
+| what you see | what it means | what to do |
+|---|---|---|
+| type-family refusal on a later chunk or file | the `group` column changed type family (such as `Int64` to `Float64`) | cast the `group` column to one consistent dtype before the bank |
+| bank memory climbs steadily across long runs | new group keys keep arriving without eviction | enable `group_close="monotone"` / `"session"`, call `bank.drop_groups(...)`, or cap `max_total_bytes` |
+| grouped predictions differ from an isolated single-group fit | rows within the group arrived in a different order or stepped back | sort the input by clock with `maintain_order=True` before the bank |
+| small groups produce noisy slopes | every group fits independently with zero pooling | shrink group fits toward a pooled parent spec ([Shrink each group's fit toward a parent](shrink-each-groups-fit-toward-a-parent.md)) |
+
+When sparse groups benefit from pooling rather than strict isolation, link each group to a shared parent spec ([Shrink each group's fit toward a parent](shrink-each-groups-fit-toward-a-parent.md)). When you want cross-sectional features across groups at each timestamp, compute them with `rp.ops.cross_*` ([Compare each group with the others](compare-each-group-with-the-others.md)).
+
 ## Keep the group column's type
 
 **Keep each `group` or `session` column within one type family across all chunks and files.** Cast mismatched files upfront with Polars' `cast` before passing them to the bank. Because group keys are formatted as text, an `Int64` `1` and a `Float64` `1.0` would become distinct groups. The bank records the type family from its first chunk—integer, float, text, boolean, or temporal (including unit and time zone)—in its saved state and refuses mismatched types by name. Compatible widths within a family (such as `Int32` after `Int64`, or `Categorical` after `String`) are accepted. Readers such as `bank.groups()` return keys as text, sorted numerically for integer columns with any null group listed first.
@@ -102,3 +124,12 @@ b0 in the bank against b0 alone: 0.0 largest difference
 - **Evict inactive keys manually** in a Python loop by listing quiet keys with `bank.groups()` and removing them with `bank.drop_groups(...)` ([Drop the groups that have gone quiet](run-a-bank-in-a-python-loop.md#drop-the-groups-that-have-gone-quiet)). Dropping a group frees its state and any refit memory reservation it held.
 - **Close completed groups automatically** with `group_close`, which writes each [closed group](../GLOSSARY.md#saving-and-serving)'s running sums out and frees its state. Use `group_close="monotone"` for keys arriving in strictly rising order (such as block IDs, with dates cast to integers or text first), or `group_close="session"` to close each group when its `session` column changes. Drain closed rows with `bank.closed_groups()`, or write them directly to disk with `closed_groups=` so they do not pile up in memory ([Close groups and read each one's row](close-groups.md)).
 - **Enforce a total bank memory ceiling** with `ModelBank(max_total_bytes=...)`, which tracks grown per-group state across the bank ([Bound memory](bound-memory.md)).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Close groups and read each one's row](close-groups.md) — drain closed-group running sums automatically with `group_close` and `closed_groups=`.
+- [Shrink each group's fit toward a parent](shrink-each-groups-fit-toward-a-parent.md) — borrow strength across groups with hierarchical `prior_from` shrinkage.
+- [Bound a run's memory](bound-memory.md) — cap total open-group state with `max_total_bytes` and control Polars read-ahead.
+- [Use more cores](use-more-cores.md) — parallelize grouped specs automatically across CPU threads.

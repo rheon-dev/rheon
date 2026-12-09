@@ -40,6 +40,35 @@ print(f"{state['magic']}: half_life {half_life!r}, as a number {float(half_life)
 rheon-state: half_life 'inf', as a number inf
 ```
 
+## Key parameters
+
+Control JSON output formatting and recognize the top-level envelope fields produced by `bank.write_json` using these options and keys:
+
+| option or field | default | effect |
+|---|---|---|
+| `file` (argument) | `None` | Returns a UTF-8 JSON string when omitted, or writes directly to a file path or open file object. |
+| `pretty` (argument) | `True` | Indents the JSON across multiple lines; pass `False` for compact single-line output. |
+| `magic` (envelope key) | `"rheon-state"` | Identifies a current unified state envelope (pre-2.0 states report `"polars-online-bank"`). |
+| `kind` / `version` (envelope keys) | `"bank"` / `rheon.schema_version()` | Identifies the exported object kind and binary layout version for consumer checks. |
+
 ## Check that it worked
 
 **Confirm the envelope metadata and spot-check model parameters against Python.** A current export sets `magic` to `rheon-state`, `kind` to `bank`, and `version` to `rheon.schema_version()`. Legacy states saved before the unified envelope use `polars-online-bank` (the package name before 2.0) in `magic` and store the layout number under `schema_version`, with all remaining fields unchanged. Compare extracted coefficients directly against `bank.coef()` ([Read the coefficients](read-the-coefficients.md)).
+
+| what you see | what it means | what to do |
+|---|---|---|
+| string `"inf"`, `"-inf"`, `"nan"`, or `"nan:0x..."` in a numeric field | JSON has no native literals for non-finite floats, so rheon encodes them as strings | parse those string sentinels back into IEEE-754 floats in your consumer |
+| `rp.ModelBank.load` refuses the `.json` file | `ModelBank.load` reads compact binary `.state` files only | keep a binary copy saved with `bank.save()` whenever you need to resume or serve in rheon |
+| `magic` reads `"polars-online-bank"` and `version` is missing | the export came from a pre-2.0 legacy envelope | check `schema_version` instead of `version`; all inner model fields match |
+| `ValueError` during `bank.write_json` | internal round-trip verification detected a mismatch or the bank is broken | inspect `bank.is_broken` and reload from your last valid binary `.state` file |
+
+When the downstream consumer runs in Python or Rust with rheon available and needs to resume learning or serve directly, save and load the compact binary state in [Save a state](save-a-state.md) or [Run a bank from Rust](run-a-bank-from-rust.md).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Save a state](save-a-state.md) — write compact binary `.state` files for resuming and serving inside rheon.
+- [Inspect a bank](inspect-a-bank.md) — read `coef()`, `summary()`, `describe()`, and `total_bytes()` directly in Python.
+- [Read the coefficients](read-the-coefficients.md) — verify exported weights against `bank.coef()`.
+- [Run a bank from Rust](run-a-bank-from-rust.md) — load binary bank states natively in Rust via `rheon-bank`.

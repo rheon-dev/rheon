@@ -16,7 +16,7 @@ Before you start, make sure you have:
 
 - rheon installed with Polars, plus NumPy for the recipe (which writes its own Parquet input).
 - A non-negative count target (`0` or greater on every non-[null](../GLOSSARY.md#the-model-bank-and-what-it-reads) row).
-- Familiarity with [`rheon.spec.sgd`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.sgd) parameters and the Poisson link and gradient equations in [MODELS.md](../MODELS.md#sgd--stochastic-gradient-descent) (and [`glm`](../MODELS.md#glm--generalized-linear-models-poisson-gamma-binomial-tweedie) for the Newton-step alternative).
+- Familiarity with [`rheon.spec.sgd`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.sgd) parameters and the Poisson link and gradient equations in [MODELS.md](../models/linear.md#sgd--stochastic-gradient-descent) (and [`glm`](../models/linear.md#glm--generalized-linear-models-poisson-gamma-binomial-tweedie) for the Newton-step alternative).
 
 ## Fit the counts under the Poisson loss
 
@@ -88,8 +88,37 @@ except ValueError as refused:
 spec "counts": target column "arrivals" has the value -1 at row 1 (counting from 0), but loss="poisson" takes a count, which is never negative. Set the target to null on rows the model should predict without learning, or choose another loss.
 ```
 
+## Key parameters
+
+Control rate stability, step sizes, and feature scaling on `rp.spec.sgd(..., loss="poisson")` with these core parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `loss` | `"squared"` | Set `"poisson"` to model non-negative counts under a log link (`pred = exp(zᵀβ)`). |
+| `learning_rate` | `0.01` | Step size per standardized gradient coordinate; lower it if predicted rates oscillate on wide or high-count streams. |
+| `schedule` | `"constant"` | Learning-rate schedule (`"constant"`, `"invscaling"`, `"optimal"`, `"adagrad"`, or `"adam"`). |
+| `clip_gradient` | `1e3` | Clamps each gradient coordinate to `±clip_gradient`, guarding the exponential link against extreme count spikes. |
+| `standardize` | `True` | Standardizes features internally before taking steps so features on different scales share one learning rate. |
+| `half_life` / `lam` | required | Decay memory for standardization and regularization; set `half_life=float("inf")` for stationary counts. |
+
 ## Check the result
 
-**Verify that mean predicted rates match mean observed counts.** Because `pred_<target>` is an out-of-sample rate prediction, its average over a long post-warm-up stretch should closely track the observed count mean.
+**Verify that mean predicted rates match mean observed counts and inspect log-rate slopes via `bank.coef()`.** Because `pred_<target>` is an out-of-sample rate prediction, its post-warm-up average should closely track the observed count mean.
 
-**Inspect log-rate coefficients with `bank.coef()`.** Each slope measures the change in `log(rate)` per unit of its feature. Implausibly large coefficients indicate step-size divergence—keep `clip_gradient` active and reduce `learning_rate`, or switch to exact Newton steps with [`glm(family="poisson")`](fit-a-generalized-linear-model.md).
+| what you see | what it means | what to do |
+|---|---|---|
+| `ValueError` naming a negative count row | `loss="poisson"` refuses negative counts to protect the log link | replace negative sentinels with null in Polars before the bank, or choose another loss |
+| predicted rates explode or oscillate wildly | `learning_rate` is too large for the stream's count scale or `clip_gradient` was disabled | keep `clip_gradient=1e3`, lower `learning_rate`, or switch to `"adagrad"` |
+| slopes converge slowly on correlated features | first-order gradient steps zig-zag across collinear features | switch to exact Newton steps in `glm(family="poisson")` |
+| `pred_<target>` differs from `bank.coef()` magnitude | predictions are on the count scale (`exp(zᵀβ)`), while `coef()` reports log-rate slopes `β` | exponentiate `coef` (`exp(β)`) to read multiplicative rate ratios per unit of feature |
+
+For most count streams with tens to hundreds of features where fast, tuning-free convergence matters, switch to exact Newton steps in [Fit a generalized linear model](fit-a-generalized-linear-model.md); when latent log-rates follow a random walk, use `kalman(family="poisson")` in [Filter counts or probabilities with Kalman](filter-counts-or-probabilities-with-kalman.md).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Fit a generalized linear model](fit-a-generalized-linear-model.md) — fit exact Fisher-scoring Poisson, Gamma, binomial, or Tweedie models without tuning a learning rate.
+- [Choose a learning rate](choose-a-learning-rate.md) — tune `learning_rate` and `schedule` across `sgd` losses.
+- [Filter counts or probabilities with Kalman](filter-counts-or-probabilities-with-kalman.md) — track drifting log-rates with a state-space Poisson filter.
+- [`sgd` model reference](../models/linear.md#sgd--stochastic-gradient-descent) — exact Poisson link, gradient safeguard, and clipping equations.

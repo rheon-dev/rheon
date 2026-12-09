@@ -132,6 +132,18 @@ Short-lived groups whose weight never reaches the readiness floor can end with n
 1. **Inspect `bank.coef()` for small groups.** A group that never reaches its readiness floor (such as two rows over two features) has no `coef` entry, and `bank.solve_failures()` counts only solves that ran.
 2. **Force those solves with `min_weight=0` or `solve_every=0`.** Setting `min_weight=0` removes the weight floor (and stops withholding predictions on weight), while `solve_every=0` solves on every row via the clock schedule.
 
+## Key parameters
+
+Control solve cadence, staleness caps, wide-matrix batching, and coefficient output frequency with these `ewridge` parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `solve_every` | `None` (weight schedule under finite `half_life`; every row under `inf`/`lam`) | Clock interval between solves; `0` solves every row, and `float("inf")` (or `>= 1e18`) disables clock and first-period weight solves. |
+| `max_rows_between_solves` | `None` (off) | Hard upper bound on learned rows between solves regardless of the clock; `1` solves every ready row. |
+| `min_weight` | model default (`0` under finite `half_life` with default `max_error_inflation`) | Readiness floor; under the default schedule, solves pause while a group sits more than 1.4% below its floor. Set `0` to force early solves. |
+| `coef_every` | `None` (chunk ends) | Clock cadence for writing `coef` into output rows; `0` writes coefficients on every row so individual solves are directly visible. |
+| `gram_block_rows` | `0` (off) | Buffer rows and update the `k × k` Gram via one matrix product on wide regressions; requires a spaced solve schedule. |
+
 ## Check the result
 
 **Compare your chosen schedule against `max_rows_between_solves=1` in one model bank** and compute the mean squared difference between their `pred_<target>` fields. That gap measures staleness directly. Measure speedup separately by timing each schedule in its own bank, as in [Space the solves under `half_life=float("inf")` or `lam`](#space-the-solves-under-half_lifefloatinf-or-lam).
@@ -141,3 +153,14 @@ Short-lived groups whose weight never reaches the readiness floor can end with n
 | large gap from the every-row fit, or sluggish tracking after a change | solves are too far apart for the half-life | lower `solve_every` or add `max_rows_between_solves` |
 | slow runs under `half_life=float("inf")` or `lam` | the default solves on every row | set a finite `solve_every` |
 | missing `coef` rows for groups with few observations | the group stayed below its readiness floor, so no solve ran | set `min_weight=0` or `solve_every=0` |
+
+When you need exact per-row updates at `O(k²)` cost instead of re-factoring a Gram on every row, switch to [`rls`](../models/linear.md#rls--recursive-least-squares), or accumulate block Grams offline in [Fit weekly Grams in one pass](fit-weekly-grams-in-one-pass.md) when streaming predictions are unnecessary.
+
+## Next steps
+
+Extend this workflow with these related guides and references:
+
+- [`ewridge` reference](../models/linear.md#ewridge--exponentially-weighted-ridge-regression) — full solve schedule edge rules, Gram updates, and complexity bounds.
+- [Fit hundreds of features](fit-hundreds-of-features.md) — pair spaced solves with `gram_block_rows` and `gram_threads` on wide regressions.
+- [Decide when a model is ready](decide-when-a-model-is-ready.md) — tune `min_weight`, `min_settled_frac`, and `max_error_inflation` floors.
+- [Where the time and memory go](../explanation/where-the-time-and-memory-go.md) — compare Gram accumulation cost against per-solve factoring cost.

@@ -1,7 +1,7 @@
 <!-- kind: how-to -->
 # Aggregate ticks into bars
 
-Aggregate raw trade streams into volume, dollar, tick, or imbalance bars—closing each bar when cumulative activity hits a threshold instead of fixed clock intervals—with `rp.stream.bars`, `rp.ops.tick_sign`, and resumable bar state across files.
+Aggregate raw trade streams into volume, dollar, tick, or imbalance bars with `rp.stream.bars`. Close each bar when cumulative activity reaches a threshold instead of fixed clock intervals, sign trades with `rp.ops.tick_sign`, and resume open bars across files.
 
 ## Prerequisites
 
@@ -124,11 +124,24 @@ print(f"{first.height} bars, then {rest.height}; one run's bars: {pl.concat([fir
 70 bars, then 51; one run's bars: True
 ```
 
+## Key parameters
+
+Configure bar closing rules, trailing behavior, and multi-group memory with these core `rp.stream.bars` parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `kind` | required | Bar rule: `"count"` (fixed trade count), `"sum"` (cumulative positive `quantity`), or `"imbalance"` (net signed flow hitting `±threshold`). |
+| `threshold` | required | Positive bar size (scalar, column name, or expression) that triggers each bar close. |
+| `quantity` | `None` | Column name or Polars expression summed per bar; required for `"sum"` and `"imbalance"`, refused for `"count"`. |
+| `final` | `False` | Emit trailing incomplete bars (`complete=False`) at stream end; leave `False` when saving state for more files. |
+| `partial` | `"keep"` | Controls bars closed early by `session`, `gap_cap`, or `max_span` (`"keep"` emits with `complete=False`; `"drop"` discards them). |
+| `group_close` | `None` | Set `"monotone"` for non-decreasing group keys to drop closed groups immediately under `max_total_bytes` (`1 GiB` default; `max_state_bytes` defaults to `256 KiB`). |
+
 ## Check the result
 
 **Inspect `volume` (or your summed quantity) and `carry` across the opening bars:** each complete bar's running total lands on an exact multiple of `threshold` plus `carry`.
 
-| symptom | cause | remedy |
+| what you see | what it means | what to do |
 |---|---|---|
 | error reporting a window operator inside `quantity` | `bars` does not evaluate `rp.ops` expressions directly | compute the operator with `.rheon.with_windows` first and pass its column name |
 | trailing trades missing from output | the final incomplete bar remains buffered in state | pass `final=True` on the last chunk or file |
@@ -137,4 +150,13 @@ print(f"{first.height} bars, then {rest.height}; one run's bars: {pl.concat([fir
 | downstream join leaks future bar data | bar joined on `time_open` instead of when the bar closed | join or merge downstream on `time_known`, never `time_open` |
 | state-load mismatch error | resumed call changed bar settings or aggregate definitions | pass identical settings and aggregates (only `on_step_back` may change on resume) |
 
-Feed the resulting bar stream directly into a model bank or `.rheon.with_windows` (for example, a 50-bar trailing feature). See the API reference for [`bars`](https://rheon-dev.github.io/rheon/stream.html#rheon.polars.stream.bars) and [`tick_sign`](https://rheon-dev.github.io/rheon/ops.html#rheon.polars.ops.tick_sign).
+For synchronized refresh-time sampling across asynchronous series instead of activity-driven bars, switch to `rp.stream.refresh_time` in [Align series that tick at their own times](align-series-that-tick-at-their-own-times.md), or use `rp.stream.merge` in [Merge streams by the clock](merge-streams-by-the-clock.md) to keep every raw tick interleaved in clock order.
+
+## Next steps
+
+Extend this workflow with these related guides and references:
+
+- [Make features that look back over the stream](make-window-features.md) — compute rolling features on bar streams or sign trades with `rp.ops.tick_sign`.
+- [Merge streams by the clock](merge-streams-by-the-clock.md) — interleave multiple raw streams before aggregating into bars.
+- [Checkpoint a pipeline of stages](checkpoint-a-pipeline-of-stages.md) — save `bars` state atomically alongside downstream windows and model banks.
+- [`rp.stream.bars`](https://rheon-dev.github.io/rheon/stream.html#rheon.polars.stream.bars) and [`rp.ops.tick_sign`](https://rheon-dev.github.io/rheon/ops.html#rheon.polars.ops.tick_sign) API references — full parameter signatures, carry rules, and state persistence details.

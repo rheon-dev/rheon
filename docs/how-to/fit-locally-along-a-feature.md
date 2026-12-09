@@ -70,12 +70,43 @@ bandwidth 1.0:  0.29
 straight line:  0.39
 ```
 
+## Key parameters
+
+Control bandwidth, gap clamping, per-point solves, and warm-up stabilization with these core parameters on `ewridge`:
+
+| parameter | default | effect |
+|---|---|---|
+| `clock` | `None` | Feature column sorted in ascending order whose distance `Δx` drives exponential kernel decay. |
+| `half_life` | required | Kernel bandwidth in the sorted feature's units (`0.5 ** (Δx / half_life)`). |
+| `gap_cap` | required with `clock` | Caps decay across wide sparse regions in the feature so isolated gaps do not erase local history. |
+| `max_rows_between_solves` | `None` | Set `1` to solve the local linear fit at every feature value. |
+| `coef_every` | `None` | Set `0` to record the local intercept and slope on every non-skipped row. |
+| `min_weight` | `0` (or `k + 1` floor on solves) | Minimum local weight before emitting predictions; increase to withhold noisy left-edge estimates. |
+
 ## Check the result
 
 **Compare the local fit's root-mean-square error against a global straight line.** In [Fit a model locally along a feature](#fit-a-model-locally-along-a-feature), the `0.25` bandwidth cuts RMS error to `0.08`, compared with `0.39` for a single straight line. Widening the bandwidth to `1.0` over-smooths the curvature (`0.29`), pulling the estimate most of the way back toward the global line.
+
+| what you see | what it means | what to do |
+|---|---|---|
+| fitted curve lags sharp bends | one-sided kernel weights only smaller feature values | narrow `half_life` to track curvature faster |
+| fitted curve looks jagged | bandwidth is too narrow for the observation density | widen `half_life` or increase `min_weight` |
+| `ValueError` reporting a step back | rows were not sorted by the `clock` feature before the bank | call `.sort("x", maintain_order=True)` ahead of `.rheon.fit_predict` |
+| tied feature values vary across runs | Polars `sort` reordered ties without `maintain_order=True` | pass `maintain_order=True` to `.sort(...)` |
+
+When the dataset is too large to sort in memory or you need a two-sided curve without one-sided lag, switch to `rp.ops.natural_spline` in [Fit a curve with splines](fit-a-curve-with-splines.md) or `krls` in [Fit a nonlinear relation with kernel ridge](fit-a-nonlinear-relation-with-kernel-ridge.md).
 
 ## Fit other columns along the feature
 
 **The `clock` column does not have to appear in `features`.** Put other columns in `features` to estimate how their regression slopes vary smoothly across `clock`.
 
 1. **Place the other columns in `features` while keeping the sorting feature in `clock=`**, such as `features=["z"], clock="x"`, sorting the stream by `x` as in step 1 of [Fit a model locally along a feature](#fit-a-model-locally-along-a-feature).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Fit a curve with splines](fit-a-curve-with-splines.md) — fit smooth curves in a single pass without sorting the stream.
+- [Fit a nonlinear relation with kernel ridge](fit-a-nonlinear-relation-with-kernel-ridge.md) — model multi-feature nonlinearities with `krls`.
+- [A feature as the clock](../explanation/time-and-decay.md#a-feature-as-the-clock) — how exponential decay behaves as a one-sided kernel in feature space.
+- [Tutorial: Local fit with a clock](../tutorials/local-fit-with-a-clock.md) — end-to-end walkthrough of clock-ordered local fitting.

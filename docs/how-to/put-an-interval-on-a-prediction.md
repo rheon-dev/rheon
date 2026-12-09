@@ -1,7 +1,7 @@
 <!-- kind: how-to -->
 # Put an interval on a prediction
 
-Use this guide when serving streaming predictions and you need calibrated uncertainty bounds beside every value. You will compare Gaussian, residual-quantile, and adaptive conformal intervals, score intervals with `rp.eval.interval_metrics`, add multiple coverage levels or asymmetric bounds, compute per-row conformal p-values, and keep intervals tight under delayed targets using `conformal_rate="auto"`.
+Attach calibrated uncertainty bounds to every streaming prediction by comparing Gaussian, residual-quantile, and adaptive conformal intervals. Score intervals with `rp.eval.interval_metrics`, serve multiple or asymmetric coverage levels, compute conformal p-values, and keep delayed-target intervals tight with `conformal_rate="auto"`.
 
 ## Prerequisites
 
@@ -224,6 +224,19 @@ at once           auto    0.900       1.377
 
 With immediate feedback, both settings produce identical results (`1.377`). Under a 300-row embargo, both hold `90.0%` coverage, but fixed `0.05` swells to a `2.38` mean half-width while `"auto"` stays tight at `1.36`, matching the zero-delay benchmark.
 
+## Key parameters
+
+Configure adaptive conformal tracking, asymmetric tails, p-value windows, and interval scoring with these parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `conformal` | `None` | Target coverage float (such as `0.9`) or sorted list of levels (such as `[0.8, 0.95]`) emitting `lo_*`, `hi_*`, and `coverage_*`. |
+| `conformal_rate` | `0.05` | Multiplier adaptation step size; set `"auto"` under `embargo` or `label_clock` to scale down inversely with pending in-flight rows. |
+| `conformal_symmetric` | `True` | Tracks one symmetric multiplier around `pred`; set `False` to track lower and upper multipliers separately on skewed residuals. |
+| `resid_quantiles` | `None` | List of probability levels emitting exponentially weighted empirical quantiles of `\|resid\|` (`abs_resid_q<lvl>_<t>`). |
+| `emit_conformal_p` | `False` | Adds per-row `conformal_p_<t>` ranking `\|resid\| / sigma` over the past ten half-lives (override with `conformal_p_window_rows` or `conformal_p_window_size`). |
+| `ssc_bins` (`rp.eval.interval_metrics`) | `3` | Equal-count width strata used to report worst-stratum coverage (`ssc`) alongside `coverage`, `mean_width`, and `winkler`. |
+
 ## Check that it worked
 
 Evaluate realized coverage and mean half-width over many half-lives:
@@ -235,3 +248,14 @@ Evaluate realized coverage and mean half-width over many half-lives:
 | conformal coverage holds, but width balloons under delayed targets | delayed feedback causes the fixed step to overshoot | set `conformal_rate="auto"` |
 | conformal interval adapts slowly after a distribution shift | a very small step reacts slowly, and feedback cannot outpace target arrival | tune `conformal_rate` on a prior stretch ([Choose a model's settings from the stream's own errors](../CALIBRATION.md)) |
 | unweighted coverage drifts from target level under a `weight` column | steps scale by `w / mean_w`, so weighted coverage matches the target while unweighted row share can differ | leave unchanged if weighted coverage is desired, or run a companion unweighted spec for the interval |
+
+To model conditional quantiles directly as linear functions of features, switch to [`quantile`](../models/linear.md#quantile--robust-regression). For a full parametric predictive density and expected shortfall, use `dist_fit` in [Fit a distribution to a target](fit-a-distribution-to-a-target.md).
+
+## Next steps
+
+Extend this workflow with these related guides and references:
+
+- [Learn targets known late](learn-targets-known-late.md) — pair `embargo` and `label_clock` with `conformal_rate="auto"`.
+- [Fit a distribution to a target](fit-a-distribution-to-a-target.md) — estimate parametric quantiles, `pit_<t>`, and expected shortfall with `dist_fit`.
+- [Conformal intervals](../DIAGNOSTICS.md#conformal-intervals) — exact adaptive step equations, delay scaling, and validation benchmarks.
+- [Monitor readiness, standard errors, calibration, and breaks](../tutorials/monitor-and-diagnose-a-stream.md) — end-to-end tutorial auditing conformal coverage across a regime break.

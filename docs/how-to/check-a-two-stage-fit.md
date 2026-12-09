@@ -1,7 +1,7 @@
 <!-- kind: how-to -->
 # Check a two-stage fit
 
-Use this guide when your quantity of interest is a second-stage coefficient — such as mean-reversion speed to fair value — fitted on a first stage's out-of-sample residual. You will attach the diagnostics each stage needs, run two comparison specs alongside it, and verify the estimated coefficient against planted ground truth.
+Verify a second-stage coefficient—such as mean-reversion speed to fair value—fitted on a first stage's out-of-sample residual. Attach calibration and Newey-West diagnostics, run two single-stage comparison specs beside the two-stage fit, and check estimates against planted truth.
 
 ## Prerequisites
 
@@ -129,6 +129,19 @@ Each diagnostic answers a distinct question about the fit:
 
 See [Checking a fit stage by stage](../explanation/how-diagnostics-work.md#checking-a-fit-stage-by-stage) for why residual features attenuate slopes and why run-once calibration retains early rows.
 
+## Key parameters
+
+Enable calibration, autocorrelation-robust standard errors, and leakage protection on the second stage with these core parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `emit_calibration` | `False` | Emit `calibration_slope_<t>` and `calibration_wald_<t>` to verify whether stage-2 predictions need rescaling. |
+| `calibration_half_life` | `None` (spec `half_life`) | Decay span for calibration statistics; set a finite duration (such as `"4h"`) under `half_life=float("inf")` to forget early warm-up rows. |
+| `emit_se_coef` | `False` | Emit plain OLS/ridge coefficient standard errors (`se_coef`) assuming independent residuals. |
+| `emit_robust_se` | `False` | Emit heteroskedasticity- and autocorrelation-consistent standard errors (`se_coef_hac` when `horizon_rows` or `robust_se_lags` is set). |
+| `horizon_rows` | `None` | Target overlap horizon in rows; sets Newey-West lag width to `2 × horizon_rows` for both `se_coef_hac` and `calibration_wald`. |
+| `embargo` | `None` | Minimum clock delay before learning a row, preventing forward-looking targets from leaking into stage-2 fits. |
+
 ## Check that it worked
 
 **Verify that the two-stage slope sits close to truth (here within `1.5` `se_coef_hac`), calibration reads near `1`, and every forward-looking t-statistic uses `se_coef_hac`.** Relying on plain `se_coef` in `both` would have kept three zero-effect features.
@@ -138,3 +151,14 @@ See [Checking a fit stage by stage](../explanation/how-diagnostics-work.md#check
 | calibration slope far from 1 under `half_life=float("inf")` | run-once calibration still weights early warm-up rows | set `calibration_half_life` (such as `"4h"`); if slope stays far from 1 after warm-up, rescale ([Check the scale of a model's predictions](check-the-scale.md)) |
 | t-statistic via `se_coef` much larger than via `se_coef_hac` | forward-looking targets create overlapping residuals | rely on `se_coef_hac` with `horizon_rows` set to the target window in rows ([Check a coefficient's standard error](check-standard-errors.md)) |
 | `se_coef` and `se_coef_hac` null on early rows | the model has not cleared readiness (`min_weight`), or a decaying fit has not reached 95% of steady state | read the final non-null row as shown above |
+
+When every feature is available at once and you want predictive accuracy rather than an isolated residual slope, skip the two-stage split and fit one single-stage `ewridge` spec (like `joint` above) directly; see [Fit on factor residuals](fit-on-factor-residuals.md).
+
+## Next steps
+
+Extend this workflow with these related guides and explanations:
+
+- [Fit on factor residuals](fit-on-factor-residuals.md) — build two-stage residual pipelines with `.rheon.unnest`.
+- [Check a coefficient's standard error](check-standard-errors.md) — choose between plain `se_coef`, HC0/HC2, clustered, and Newey-West HAC standard errors.
+- [Check the scale of a model's predictions](check-the-scale.md) — diagnose and rescale miscalibrated predictions using `calibration_slope_<t>`.
+- [Checking a fit stage by stage](../explanation/how-diagnostics-work.md#checking-a-fit-stage-by-stage) — why first-stage estimation error attenuates slopes and why overlapping targets inflate plain t-statistics.

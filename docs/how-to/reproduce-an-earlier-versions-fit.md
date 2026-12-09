@@ -95,3 +95,21 @@ pl.scan_parquet("ticks.parquet").rheon.fit_predict([as_in_1_2_0]).sink_parquet("
    ```
 
 A maximum difference of `0` confirms bit-for-bit reproduction. Differences beyond last-bit platform or Polars rounding come from intermediate CHANGELOG fixes identified in step 1 of [Give the setting that undoes a change](#give-the-setting-that-undoes-a-change).
+
+| what you see | what it means | what to do |
+|---|---|---|
+| `largest difference` near `1e-15` | platform math library or Polars floating-point rounding | expected for floating-point parity across environments |
+| material prediction gap despite passing compatibility settings | a 2.1.0 semantic change or numerical bug fix has no opt-out parameter | check [Meanings changed in 2.1.0](../VERSIONS.md#meanings-changed-in-210) and pin `rheon>=2.0,<2.1` |
+| error refusing a saved state from 0.13.0 or earlier | pre-1.0 binary state files are not loadable in current releases | refit from raw input rows using the compatibility settings above |
+| a different group loses its refit under `refit_budget` | buffered MAD row size grew in 1.5.0 | rescale `refit_budget` using `B · (features + 26) / (features + 20)` or compare readiness warnings |
+
+To continue learning from a state already saved by release 1.0.0 or later without refitting from raw rows, load the saved state directly as in [Resume from a saved state](resume-from-a-saved-state.md).
+
+## Next steps
+
+Extend this workflow with these related guides and references:
+
+- [Version compatibility and release changes](../VERSIONS.md) — complete catalog of changed defaults and semantic changes without opt-out flags.
+- [CHANGELOG](../../CHANGELOG.md) — release-by-release record of numerical fixes and restoration settings.
+- [Resume from a saved state](resume-from-a-saved-state.md) — continue learning directly from states saved by 1.0.0 or later.
+- [How a stream keeps a median](../explanation/robust-scale.md#how-a-stream-keeps-a-median) — background on the MAD scale and refit buffer changes in `huber` and `marginal`.

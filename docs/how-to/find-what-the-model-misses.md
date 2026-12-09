@@ -108,7 +108,7 @@ Choose your action based on which test fired:
 | `ljung_box` | omitted lag in residuals, or a half-life too long for a shifting relationship | add lagged features via Polars `.shift()` before the bank, or shorten `half_life`; set `emit_autocorr=True` to read `autocorr_<t>` at `resid_autocorr_lag` (default `1`, near `0` when clean) |
 | `ramsey_reset` | nonlinear curvature | add squares, interactions, or splines in Polars `with_columns` before the bank |
 | `breusch_pagan` or `white` | residual spread varies with features | keep the coefficients, turn on `emit_robust_se=True` and read `se_coef_hc0` in place of `se_coef` on `ewridge`/`rls` ([Check a coefficient's standard error](check-standard-errors.md)), or pass inverse-variance row weights via `weight=` |
-| `arch_lm` | volatility clustering in time | keep the mean fit and forecast conditional variance with [`garch`](../MODELS.md#garch--how-large-will-the-next-return-be) |
+| `arch_lm` | volatility clustering in time | keep the mean fit and forecast conditional variance with [`garch`](../models/moments.md#garch--how-large-will-the-next-return-be) |
 
 ## Test the spread for clusters and squares
 
@@ -212,6 +212,19 @@ period  12 hours: power 0.4
 
 Power at 24 hours stands more than a thousand times higher than at 168 or 12 hours, isolating the missing daily cycle immediately.
 
+## Key parameters
+
+Control residual autocorrelation, heteroskedasticity, curvature, and forward-horizon overlap tests with these six spec parameter groups:
+
+| parameter | default | effect |
+|---|---|---|
+| `emit_specification` | `False` | Emit `ljung_box_<t>`, `breusch_pagan_<t>`, and `ramsey_reset_<t>` once the fit reaches 95% of steady state. |
+| `specification_half_life` | `half_life` | Decay memory shared by specification, ARCH LM, and White tests; pass `float("inf")` to accumulate over the full stream. |
+| `ljung_box_lags`, `arch_lm_lags` | `10`, `10` | Lag counts tested for residual autocorrelation (`emit_specification=True`) and volatility clustering (`emit_arch_lm=True`). |
+| `emit_white`, `white_interaction_terms` | `False`, `True` | Test squared residuals against features, squares, and cross-products; set `white_interaction_terms=False` on wide specs. |
+| `emit_autocorr`, `resid_autocorr_lag` | `False`, `1` | Emit signed residual autocorrelation `autocorr_<t>` at a chosen lag without running the full Ljung-Box bundle. |
+| `horizon_rows` / `embargo` | `None` | Shift `ljung_box` lags past the forward-target overlap horizon and enable Newey-West variance in `breusch_pagan` and `ramsey_reset`. |
+
 ## Check that it worked
 
 Re-run the specification tests after adding your features, as `lag_fixed` and `curve_fixed` do. Every median should fall back below its 5% cutoff near `clean` (expect 2.0% to 7.0% of individual rows to cross the 5% level even on clean streams). If a statistic remains high:
@@ -221,3 +234,14 @@ Re-run the specification tests after adding your features, as `lag_fixed` and `c
 | high `ljung_box` on a forward-looking target | overlapping targets correlate nearby residuals | pass `horizon_rows=` or `embargo=` so lags start past the overlap horizon |
 | quiet `breusch_pagan` despite suspected feature-dependent spread | variance depends symmetrically on a feature (such as `\|x0\|`) | enable `emit_white=True`, whose quadratic terms detect `x0²` |
 | quiet `ramsey_reset` despite suspected curvature | curvature lives in a feature with small linear weight in `pred` | add the feature's square directly as in `curve_fixed` |
+
+When residual tests stay quiet yet predictions are systematically too small or too large, check online calibration ([Check the scale of a model's predictions](check-the-scale.md)); when slopes shift abruptly rather than missing a static feature, monitor structural breaks ([Detect a break](detect-a-break.md)).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Make seasonal features](make-seasonal-features.md) — add `rp.ops.fourier` harmonics once `spectral` isolates a missing cycle.
+- [Check a coefficient's standard error](check-standard-errors.md) — switch to HC0/HC2 or HAC standard errors when `breusch_pagan` or `white` fires.
+- [Forecast a return's variance](forecast-a-returns-variance.md) — model conditional volatility with `garch` when `arch_lm` fires.
+- [What is it missing?](../DIAGNOSTICS.md#what-is-it-missing) — formulas, degrees of freedom, and critical values for every specification test.

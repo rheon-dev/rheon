@@ -1,7 +1,7 @@
 <!-- kind: how-to -->
 # Evaluate an output frame
 
-Use this guide to score a bank's predictions after a run — by spec, by group, or across clock windows — or online row by row during streaming. You will also evaluate outputs too large to fit in memory by passing lazy queries directly into `rp.eval`, score renamed or forward-looking targets, and evaluate predicted probabilities.
+Score a bank's out-of-sample predictions after a run — by spec, by group, or across clock windows — or online row by row during streaming. Evaluate outputs larger than RAM directly from lazy queries with `rp.eval`, score renamed or forward-looking targets, and audit predicted probabilities.
 
 ## Prerequisites
 
@@ -266,6 +266,19 @@ predicted 0.89, realized 0.90
 
 Every reliability bin sits within `0.03` of the realized positive rate, matching the `0.014` `ece`.
 
+## Key parameters
+
+Control post-run scoring slices, loss functions, probability bins, and online metric fields with these parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `spec` / `specs` (`rp.eval.*`) | required | Spec name or spec dict; pass the spec dict whenever targets were aliased via `rheon.target(..., name=)`. |
+| `group` (`rp.eval.*`) | `None` | Column name breaking metrics down per group (such as per symbol) while streaming in bounded memory. |
+| `min_samples` (`rp.eval.*`) | `30` | Minimum finite scored rows required before reporting summary statistics for a group or window. |
+| `mae` / `quantiles` (`metrics`, `window_metrics`) | `False` / `None` | Adds `mae`, `pinball_q<τ>`, and `d2_pinball_q<τ>` alongside default `r2`, `ic`, `hit_rate`, and `mse`. |
+| `bins` (`classification_metrics`, `reliability_bins`) | `10` | Number of equal probability bins across `[0, 1]` used for `ece`, `mce`, and reliability curves. |
+| `emit_metrics` / `metric_quantiles` (spec) | `False` / `None` | Emits exponentially weighted online metrics directly on every row (`True` for `ic`, `r2`, `hit_rate`, or a list such as `["mae", "pinball"]`). |
+
 ## Check that it worked
 
 Verify that row counts, window metrics, and sign scores match expectations:
@@ -276,3 +289,14 @@ Verify that row counts, window metrics, and sign scores match expectations:
 | two specs report different scored row counts `n` | specs cleared warm-up on different rows (or skipped different out-of-range rows) | compare on shared rows using `rp.eval.diebold_mariano` |
 | opening window's `R²` sits far below later windows | opening window includes early warm-up predictions | inspect subsequent windows or tighten readiness gates ([Decide when a model is ready](decide-when-a-model-is-ready.md)) |
 | `hit_rate` stays `1.0` regardless of accuracy | target is strictly positive (such as a raw price ratio near `1`), so signs always agree | center the target around zero (for example, `ratio − 1` or `.log()`) |
+
+To test whether one model's accuracy lead exceeds random noise, use `rp.eval.diebold_mariano`, `rp.eval.clark_west`, or `rp.eval.seqtest` in [Compare two models](compare-two-models.md); to audit prediction interval coverage and width, switch to `rp.eval.interval_metrics` in [Put an interval on a prediction](put-an-interval-on-a-prediction.md).
+
+## Next steps
+
+Extend this workflow with these related guides and references:
+
+- [Compare two models](compare-two-models.md) — test whether one spec beats another with Diebold-Mariano, Clark-West, and sequential betting.
+- [Put an interval on a prediction](put-an-interval-on-a-prediction.md) — score adaptive conformal bounds with `rp.eval.interval_metrics`.
+- [Cut what Polars reads ahead](bound-memory.md#cut-what-polars-reads-ahead) — keep peak memory flat when streaming `rp.eval` over multi-million-row Parquet outputs.
+- [Is another model better?](../DIAGNOSTICS.md#is-another-model-better) — exact definitions of `R²`, `IC`, `hit_rate`, and comparison tests.

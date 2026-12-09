@@ -48,10 +48,6 @@ after 300 rows: b0's coefficient on x0 is 2.087
 after 400 rows: b0's coefficient on x0 is 2.023
 ```
 
-## Check the result
-
-**Compare the estimated coefficients after each chunk against the planted truth.** In [Feed the bank in a loop](#feed-the-bank-in-a-loop), stock `b0`'s coefficient on `x0` tracks the planted slope `2` from the first chunk through the last, finishing at `2.023`.
-
 ## Drop the groups that have gone quiet
 
 **In long-running services, evict inactive groups periodically with `bank.drop_groups`.** By default a bank retains every group it has ever seen. Dropping a group frees its state; if that group key appears again, it starts over with nothing learned.
@@ -131,3 +127,38 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 ```
+
+## Key parameters
+
+Control parallelism, memory bounds, streaming batch sizes, and group eviction on `ModelBank` with these parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `specs` (`ModelBank`) | required | Iterable of spec dicts fitted together over each chunk in one pass. |
+| `threads` (`ModelBank`) | `None` (one per core) | Worker threads shared across specs and groups inside each chunk (also capped by `RHEON_MAX_THREADS`). |
+| `max_total_bytes` (`ModelBank`) | `None` (`1 GiB` warning floor) | Bank-wide state memory cap across all specs and groups; set explicitly to refuse chunks past the cap (inspect via `bank.total_bytes()`). |
+| `chunk_size` (`fit_predict_batches`) | `None` (Polars default) | Target rows per yielded batch when streaming a lazy query or `DataFrame`. |
+| `closed_groups` (`fit_predict_batches`) | `None` | Optional file path archiving groups evicted by `group_close` while streaming. |
+| `keys` (`drop_groups`) | required | Group key or iterable of keys to evict from state (optionally scoped to one `spec`). |
+
+## Check the result
+
+**Compare the estimated coefficients after each chunk against the planted truth.** In [Feed the bank in a loop](#feed-the-bank-in-a-loop), stock `b0`'s coefficient on `x0` tracks the planted slope `2` from the first chunk through the last, finishing at `2.023`.
+
+| what you see | what it means | what to do |
+|---|---|---|
+| `RuntimeError` during a learning call | two threads called learning methods on the same `ModelBank` concurrently | serialize learning calls on one thread, or give each thread its own `ModelBank` |
+| `ValueError` on every call after a failed chunk | a mid-chunk failure left `bank.is_broken` set to `True` | reload the last saved state or create a new `ModelBank` |
+| bank memory climbs steadily across long runs | every seen group remains in state until evicted | filter `bank.groups()` by `clock_last` and call `bank.drop_groups(...)`, or set `group_close` |
+| `coef` appears only on chunk boundaries | default `coef_every` writes coefficients on each chunk's last row | pass an explicit `coef_every` on the spec, or read `bank.coef()` between chunks |
+
+When you do not need between-chunk Python inspection or manual group eviction, stay inside one lazy Polars query as in [Run a bank in a query](run-a-bank-in-a-query.md). To run a bank directly from a shell script, see [Run a bank from the command line](run-a-bank-from-the-command-line.md).
+
+## Next steps
+
+Extend this workflow with these related guides and references:
+
+- [Run a bank in a query](run-a-bank-in-a-query.md) — chain `.rheon.fit_predict` lazily inside Polars without an explicit Python loop.
+- [Inspect a bank](inspect-a-bank.md) — query `bank.coef()`, `bank.summary()`, `bank.groups()`, and `bank.solve_failures()` between chunks.
+- [Bound memory](bound-memory.md) — cap bank-wide state with `max_total_bytes` and drop closed groups cleanly.
+- [Run a bank from Rust](run-a-bank-from-rust.md) — load exported JSON specs and binary state files directly in `rheon-bank`.

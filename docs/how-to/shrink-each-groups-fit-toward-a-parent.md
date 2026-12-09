@@ -12,7 +12,7 @@ Prepare the following before configuring hierarchical shrinkage:
 - rheon installed with Polars, plus NumPy for the synthetic Parquet example.
 - A group column alongside target and feature columns in [clock](../GLOSSARY.md#time) order.
 - Familiarity with per-group specs ([Fit one model per group](fit-one-model-per-group.md)).
-- The parameter rules in [`rheon.spec.ewridge`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ewridge) and the normal equations in [MODELS.md](../MODELS.md#ewridge--exponentially-weighted-ridge-regression).
+- The parameter rules in [`rheon.spec.ewridge`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ewridge) and the normal equations in [MODELS.md](../models/linear.md#ewridge--exponentially-weighted-ridge-regression).
 
 ## Shrink each group toward the whole
 
@@ -86,6 +86,19 @@ When combining `prior_from` with clocks, delays, or forward-looking targets, the
 - **Skipped late rows (`on_step_back="skip"`) and zero-weight rows behind the parent's clock.** When a pooled parent skips a stale row or predicts a zero-weight row behind its clock, its fit already holds rows from future clock times. On such rows, the parent hands the child no prior so future targets never leak backward.
 - **Formula targets built from window operators.** Each spec resolves formula targets over its own groups and clock policy. When parent and child share a formula target using window operators, the bank requires identical `group`, `clock`, `gap_cap`, `session`, `session_gap`, `restart_after_step_back`, and `on_step_back` on both specs so both shrink toward the same quantity.
 
+## Key parameters
+
+Configure parent-to-child pooling strength, intercept shrinkage, feature scaling, and causal delay alignment on `rp.spec.ewridge` with these parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `prior_from` | `None` | Name of an upstream `ewridge` spec in the same bank whose coefficients act as the hierarchical prior (must share `targets`, `features`, and `fit_intercept`). |
+| `prior_weight` | `None` | Positive row-count strength pulling each child group's normal equations toward the parent; required whenever `prior_from` is set. |
+| `prior_include_intercept` | `True` | Shrinks both intercept and slopes toward the parent; set `False` when group baseline levels differ widely. |
+| `standardize` | `False` | Scales features by running spread so `prior_weight` measures equivalent rows consistently across any feature units. |
+| `min_weight` | `0.0` (with a prior) | Defaults to `0` when `prior_from` is set so sparse groups predict from row 1 by borrowing the parent's fit. |
+| `embargo` / `label_clock` | `None` | Enforces causality across delayed targets: parent's embargo must be at least as long as child's on the same clock. |
+
 ## Check the result
 
 **Compare every child spec against both the parent alone and the unpooled groups on identical rows.** A well-tuned child beats the parent overall by adapting to each group and beats unpooled groups on early rows by borrowing strength. **Test a small range of `prior_weight` values in one bank** and keep the lowest-error choice.
@@ -100,4 +113,13 @@ When combining `prior_from` with clocks, delays, or forward-looking targets, the
 | error naming `embargo`, `label_clock`, or differing clock policies on formula targets | parent would learn earlier or evaluate a different formula target than child | match delays and clock policies across parent and child |
 | tiny-scale feature (such as returns) sticks to the parent's slope for thousands of rows | under `standardize=False`, `prior_weight` counts rows of a unit-variance feature | set `standardize=True` so `prior_weight` counts rows in any units |
 
-See [`ewridge`'s docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ewridge) and [Hierarchical shrinkage toward a parent spec](../MODELS.md#ewridge--exponentially-weighted-ridge-regression) in MODELS.md for complete parameter rules and equations.
+To shrink toward a fixed offline fit or external vector column instead of a live parent spec, switch to `coef_prior` in [Start from a prior fit](start-from-a-prior-fit.md). To blend each session with a group's own long-run twin, use [Blend each session with the long run](blend-each-session-with-the-long-run.md).
+
+## Next steps
+
+Extend this workflow with these related guides and references:
+
+- [Start from a prior fit](start-from-a-prior-fit.md) — shrink `ewridge`, `rls`, or `kalman` toward a static vector or external column prior.
+- [Blend each session with the long run](blend-each-session-with-the-long-run.md) — pair fast session fits with a slow long-run twin using `session_shrink`.
+- [`ewridge` reference](../models/linear.md#ewridge--exponentially-weighted-ridge-regression) — normal equations and topological parent-child execution rules.
+- [Build a streaming multi-asset panel pipeline](../tutorials/multi-asset-panel-pipeline.md) — end-to-end tutorial combining `prior_from` with embargoed multi-asset windows.

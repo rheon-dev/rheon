@@ -222,6 +222,18 @@ The chunked index matches the single-pass run within `5.6e-16` (floating-point r
 - **Trading-day counter (`day`):** One step equals one trading session, so weekends and holidays add zero decay, and `half_life` or `window_size` counts trading days. Derive counters from your exchange calendar (for example `pl.col("date").rank("dense") - 1` over the full calendar) so numbering stays continuous across chunks. Set `gap_cap` in trading days so halted symbols reset windows across long absences.
 - **Calendar `Date`/`Datetime` clock:** Specify durations such as `half_life="14d"`. Weekends age the fit by two days, and a 30-calendar-day span holds ~21 trading days—appropriate for calendar-driven phenomena like accrued interest or news decay.
 
+## Key parameters
+
+Choose the corporate-action formula, chunk carry state, and clock scale across your adjustment pipeline with these options:
+
+| option | when to set it | effect |
+|---|---|---|
+| `split_ratio`, `dividend` | every symbol-day row | Expresses new shares per old share (`1.0` normally) and cash per pre-ex-date share (`0.0` normally) to cancel mechanical jumps. |
+| Total-return vs. price-only factor | building `factor` before `.rheon.with_windows` | `(P_t * s_t + D_t) / P_(t-1)` credits dividends as gains; `P_t * s_t / (P_(t-1) - D_t)` strips ex-date drops without crediting dividends. |
+| `level = index_mean * price / index` | converting index averages back to share units | Restates any linear window summary of `index` in today's quoted share units so `price / level` stays continuous. |
+| `carry.parquet` (`last_price`, `last_index`) | feeding incremental chunks | Preserves `shift(1)` and `cum_prod()` continuity across chunk cuts; store beside your bank or window state file. |
+| `clock` (`day` vs. `Date`/`Datetime`) and `gap_cap` | `.rheon.with_windows` and bank specs | Trading-day counters skip weekend decay; calendar clocks decay across weekends and reset halted symbols past `gap_cap`. |
+
 ## Check the result
 
 **Verify `level` against a hand-rescaled EWMA matching Polars' `ewm_mean_by` recursion.** Rescale the prior mean by `(P_t / P_(t-1)) / f_t`, decay by `0.5 ** (step / half_life)`, blend in today's close, and confirm that `factor` equals the raw ratio on every non-event day:
@@ -249,7 +261,7 @@ largest gap between factor and price ratio on a day with no event: 0.0e+00
 
 Use this table to troubleshoot common adjustment issues:
 
-| symptom | cause | remedy |
+| what you see | what it means | what to do |
 |---|---|---|
 | `price / mean` plunges by the split factor on a split date | the window operator read raw `price` | run windows on `index` and scale back via `index_mean * price / index` |
 | `factor` jumps far from `1.0` on a day with no corporate action | missing split or dividend record | backfill the corporate-actions feed (a factor near `2.0` or `0.5` points to a missed split) |
@@ -257,3 +269,14 @@ Use this table to troubleshoot common adjustment issues:
 | `index` snaps back to `1.0` at every chunk boundary | chunk did not carry prior state | join carried `last_price` and `last_index` before computing factors |
 | formula error naming `shift` or `cum_prod` | cross-row method placed inside `.rheon.with_windows` | compute `shift`/`cum_prod` in Polars `with_columns` before calling `.rheon.with_windows` |
 | symbol rows appear out of clock order | an unconstrained join or shuffle preceded `shift`/`cum_prod` | sort by `(symbol, clock)` right before `shift`/`cum_prod`, then by `(clock, symbol)` before rheon |
+
+If your feed already carries clean total returns without price jumps, pass them straight into [Make features that look back over the stream](make-window-features.md). For asynchronous tick series, see [Align series that tick at their own times](align-series-that-tick-at-their-own-times.md).
+
+## Next steps
+
+Extend this workflow with these related guides and references:
+
+- [Make features that look back over the stream](make-window-features.md) — compute rolling and exponentially weighted features over the adjusted index.
+- [Resume a window run](resume-a-window-run.md) — pair `.rheon.with_windows` `save_state`/`load_state` with your per-symbol carry table.
+- [Checkpoint a pipeline of stages](checkpoint-a-pipeline-of-stages.md) — persist window and model-bank stages atomically in one file.
+- [Put rows in clock order](put-rows-in-clock-order.md) — maintain global `(clock, symbol)` ordering after joins and chunked loads.

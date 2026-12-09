@@ -38,6 +38,18 @@ fitted = (
 # With ADBC on a dedicated cursor: cur.execute(sql), then pl.scan_arrow_c_stream(cur.fetch_arrow())
 ```
 
+## Key parameters
+
+Control SQL ordering, cursor isolation, and Polars streaming behavior across database-backed bank runs with these five options:
+
+| option | when to set it | effect |
+|---|---|---|
+| `ORDER BY <clock>` (SQL) | any clocked spec | Sorts rows inside the database before streaming so every group arrives in clock order without buffering in Polars. |
+| `con.cursor()` (DuckDB / ADBC) | every open stream | Gives each active Arrow C stream its own cursor so concurrent statements never truncate or scramble rows. |
+| `chunk_size` (`fit_predict`) | memory or throughput tuning (default `100,000`) | Caps how many streamed Arrow rows enter the bank per chunk without changing outputs. |
+| `save_state` (`fit_predict`) | scheduled or resumed pipelines (default `None`) | Persists final bank state to disk once the database stream completes. |
+| `sink_parquet()` (Polars) | outputs larger than RAM | Streams predictions straight to Parquet instead of materializing every row with `collect()`. |
+
 ## Check the result
 
 **Compare database-streamed predictions against fitting directly from the Parquet file.** This check uses `spec` and `fitted` from [Read an SQL statement's result into a bank](#read-an-sql-statements-result-into-a-bank):
@@ -54,6 +66,15 @@ the same predictions as the file's: True
 
 **Verify cursor isolation against live databases with the bundled scripts.** [examples/duckdb_cursors.py](../../examples/duckdb_cursors.py) and [examples/adbc_cursors.py](../../examples/adbc_cursors.py) exercise the cursor rules from [Give every SQL statement its own cursor](#give-every-sql-statement-its-own-cursor), demonstrate the failure mode when cursors are reused, and exit non-zero if either behavior changes.
 
+| what you see | what it means | what to do |
+|---|---|---|
+| `ConsumedSourceWarning` and zero output rows (DuckDB) | a second statement ran on the same DuckDB connection | open a fresh `con.cursor()` for every streaming SQL query |
+| backward clock refusal or a missing block of rows (ADBC) | another statement ran on a cursor before its first stream finished | keep one cursor per open stream until that stream completes |
+| segmentation fault right after an early stream stop (ADBC) | the ADBC cursor closed before background reads drained | wait roughly 3 s before closing the cursor, or let process exit close it |
+| bank refuses an out-of-order chunk | the SQL statement omitted `ORDER BY` on the clock column | add `ORDER BY <clock>` in SQL or sort before the bank |
+
+When inputs already sit in Parquet files, scan them directly with `pl.scan_parquet` ([Run a bank in a query](run-a-bank-in-a-query.md)); when rows arrive from a custom Python iterator or live feed, drive chunks manually in [Run a bank in a Python loop](run-a-bank-in-a-python-loop.md).
+
 ## Give every SQL statement its own cursor
 
 **Create a fresh cursor (`con.cursor()`) for every open SQL stream, because each cursor holds only one active result.** Reusing a connection or cursor while a stream is still unread corrupts or empties the results:
@@ -66,3 +87,12 @@ the same predictions as the file's: True
 ## Wait before closing an ADBC cursor
 
 **Do not close an ADBC cursor immediately after an early stream stop.** An early stop happens when a spec rejects a backward clock step or the consumer breaks out of the read. Wait roughly 3 s before closing the cursor, or leave it open until the process exits. Closing the cursor immediately caused a segmentation fault in testing on SQLite with `adbc_driver_manager` 1.12.0 and polars 1.44.2 over 200,000 rows; waiting or deferring close prevented the crash.
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Run a bank in a query](run-a-bank-in-a-query.md) — stream Parquet files lazily into a bank with `.rheon.fit_predict` and `sink_parquet`.
+- [Put rows in clock order](put-rows-in-clock-order.md) — guarantee row order across Polars operations and recover from refused chunks.
+- [Hand the output to Arrow](hand-the-output-to-arrow.md) — export bank predictions directly to pyarrow or DuckDB via Arrow PyCapsule.
+- [Bound a run's memory](bound-memory.md) — cap bank state bytes and keep Polars streaming memory bounded.

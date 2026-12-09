@@ -1,14 +1,14 @@
 <!-- kind: how-to -->
 # Track principal components
 
-Track the dominant directions along which multiple stream columns co-move, reading component variances, variance shares, unit loadings, and per-row factor scores online. Use `ew_cov` with scheduled eigendecompositions when the feature count `k` is modest, or switch to [`pca`](../MODELS.md#pca--streaming-principal-components) when `k` is too large to keep a `k x k` covariance matrix per group.
+Track the dominant directions along which multiple stream columns co-move, reading component variances, variance shares, unit loadings, and per-row factor scores online. Use `ew_cov` with scheduled eigendecompositions when the feature count `k` is modest, or switch to [`pca`](../models/moments.md#pca--streaming-principal-components) when `k` is too large to keep a `k x k` covariance matrix per group.
 
 ## Prerequisites
 
 Prepare the environment and inputs before tracking components:
 
 - rheon installed with Polars, plus NumPy to generate the example streams.
-- Two or more numeric [features](../GLOSSARY.md#the-model-bank-and-what-it-reads) passed to [`ew_cov`](../MODELS.md#ew_cov--exponentially-weighted-moments) or [`pca`](../MODELS.md#pca--streaming-principal-components).
+- Two or more numeric [features](../GLOSSARY.md#the-model-bank-and-what-it-reads) passed to [`ew_cov`](../models/moments.md#ew_cov--exponentially-weighted-moments) or [`pca`](../models/moments.md#pca--streaming-principal-components).
 - A [half-life](../GLOSSARY.md#time) setting how far back the covariance or subspace reaches ([Time and decay](../explanation/time-and-decay.md)).
 - Optionally a [clock](../GLOSSARY.md#time) column (such as `t`) paired with `gap_cap`, capping the maximum clock step used for decay.
 
@@ -103,6 +103,19 @@ cov: variances 17.6 5.0, |cos| to the planted 0.999 0.993, state 378,965 bytes
 
 Both models recover the planted variances (17 and 5, including one unit of noise along each factor) and align within a few degrees of the true directions (`|cos|` of `0.999` and `0.994`). `pca` uses roughly one-fourteenth the state of `ew_cov` at 200 columns, and the savings widen as `k` grows because `pca` scales as `k` rather than `k²`.
 
+## Key parameters
+
+Control component count, refresh scheduling, and incremental PCA algorithms with these core `ew_cov` and `pca` parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `pca` (on `ew_cov`) | `None` | Number of top eigenvectors tracked from `ew_cov`'s running covariance matrix. |
+| `pca_every` / `max_rows_between_pcas` (on `ew_cov`) | `None` (every row when both unset) | Clock interval and row cap between `O(k³)` eigendecomposition refreshes; whichever hits first refreshes loadings. |
+| `stats` (on `ew_cov`) | `["mean", "std", "corr"]` | Set `[]` to emit only `pc<j>_*` columns without writing pairwise moment columns. |
+| `n_components` (on `pca`) | `2` (`1` for a single feature) | Number of leading subspace directions kept in `O(n_components × k)` state. |
+| `method` (on `pca`) | `"svd"` | Subspace algorithm: `"svd"` (exact incremental SVD), `"ccipca"`, or `"oja"`. |
+| `learning_rate` (on `pca` with `"oja"`) | `4.0` | Step-size gain for `"oja"` (refused under `"svd"` and `"ccipca"`). |
+
 ## Check that it worked
 
 **Verify loadings, variance shares, and scores against a planted factor, as in the recipes.** On real streams, check that loadings drift smoothly across refreshes at the pace set by `half_life`. Sign consistency across refreshes is guaranteed by the alignment rule, and because rows between refreshes reuse the same loadings, scores remain chunk-invariant.
@@ -114,4 +127,13 @@ Both models recover the planted variances (17 and 5, including one unit of noise
 | `ew_cov` slows down as columns grow | each eigendecomposition takes `O(k³)` time | increase `pca_every` (and `max_rows_between_pcas` if set), or switch to `rheon.spec.pca` |
 | `ValueError` naming `pca_every` or `max_rows_between_pcas` | refresh scheduling was set without enabling `pca` on `ew_cov` | set `pca` to the number of components |
 
-See [`ew_cov`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ew_cov) (under `pca`) and [`pca`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.pca) for full parameter and output definitions.
+When you want Mahalanobis anomaly distances or pairwise correlations alongside a few components on modest column counts, keep `ew_cov` with `stats` enabled in [Flag joint outliers](flag-joint-outliers.md). To regress a target on factor residuals instead of tracking unsupervised directions alone, see [Fit on factor residuals](fit-on-factor-residuals.md).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [`pca` in MODELS.md](../models/moments.md#pca--streaming-principal-components) — incremental SVD, CCIPCA, Oja updates, and eigengap gating rules.
+- [`ew_cov` in MODELS.md](../models/moments.md#ew_cov--exponentially-weighted-moments) — full-covariance PCA, hard-window support, and shrinkage options.
+- [`pca` in OUTPUTS.md](../OUTPUTS.md#pca) — exact `pc<j>_*` output fields, dtypes, and withholding codes.
+- [Fit on factor residuals](fit-on-factor-residuals.md) — remove shared factor exposure before fitting downstream regressions.

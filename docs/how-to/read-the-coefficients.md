@@ -133,6 +133,35 @@ for instance, ridge, b0, b1, b2 in blocks_wide.sort("instance", "ridge").iter_ro
 @h500 ridge 0.5: intercept 0.97, x0 1.30, x1 -0.63
 ```
 
+## Key parameters
+
+Control when per-row coefficient lists are emitted and how unpacked columns are named with these core parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `coef_every` (on spec) | `None` | Clock span between `coef` emissions (`0` emits on every non-skipped row; unset emits once per group per chunk). |
+| `max_rows_between_coefs` (on spec) | `None` | Row cap between `coef` emissions; triggers alongside `coef_every` when both are set. |
+| `separator` (on `.rheon.unnest`) | `None` | Prefixes unpacked columns with `<spec><separator>` so multiple specs sharing targets do not collide. |
+| `spec` / `group` (on `bank.coef()`) | `None` | Filters the bank's final coefficient table to a single spec or group key. |
+
 ## Check that it worked
 
 **Each group's final row in the unpacked output matches `bank.coef()`** (such as 2.02 for `b0`'s slope on `x0`). Step 3 prints `True`, confirming that unpacking a saved Parquet file via its state file reproduces the live unpacked columns identically.
+
+| what you see | what it means | what to do |
+|---|---|---|
+| `coef` is null on most output rows | no cadence was set, so `coef` appears only on each group's last non-skipped row per chunk | set `coef_every=0` for every row, or set a clock or row cadence |
+| different rows carry `coef` when `chunk_size` changes | unscheduled `coef` follows chunk boundaries | set `coef_every` or `max_rows_between_coefs` for chunk-invariant emission |
+| duplicate column error in `.rheon.unnest(specs)` | two specs share target or diagnostic column names | pass `separator="."` to `.rheon.unnest(specs, separator=".")` |
+| opening rows have null `coef` even with `coef_every=0` | the model has not yet seen enough rows to solve its parameters | evaluate coefficients once warm-up completes |
+
+When you only need one specific field name or list index without unpacking every coefficient column, use `rp.spec.output_index` and `rp.spec.coef_fields` in [Find an output field by what it holds](find-an-output-field.md). To inspect coefficient standard errors and t-statistics alongside slopes, see [Check a coefficient's standard error](check-standard-errors.md).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Find an output field by what it holds](find-an-output-field.md) — look up exact grid field names and list positions programmatically.
+- [Check a coefficient's standard error](check-standard-errors.md) — enable plain, HC, and HAC standard errors on regression coefficients.
+- [Set the chunk size](set-the-chunk-size.md) — understand how chunking interacts with unscheduled `coef` and `support_coef` rows.
+- [OUTPUTS.md](../OUTPUTS.md) — full list of models emitting `coef` and their term order.

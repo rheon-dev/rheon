@@ -60,10 +60,6 @@ b3's coefficients on its last row: intercept 1.04, x0 1.99, x1 -0.97, x2 -0.13
 
 The bank appends one output column named `"ridge"` whose value on each row is a record of named fields ([Find an output field](find-an-output-field.md)). Filtering on `weight_sum > 50` keeps each stock's rows once roughly 50 rows of decayed weight back its fit.
 
-## Check the result
-
-**Verify bit-for-bit chunk invariance and compare estimated coefficients against the planted truth.** In the output of [Run the query to a file](#run-the-query-to-a-file), chunks of 100,000 rows and chunks of 1 row differ by `0.0`. Stock `b3`'s final coefficients sit close to the planted intercept `1`, slopes `2` on `x0` and `−1` on `x1`, and `0` on `x2`.
-
 ## Unnest a wide spec before writing it
 
 **Unnest wide spec outputs before `sink_parquet` to speed up Parquet writes.** Polars encodes nested record fields several times slower than flat columns, which adds up on wide specs such as a 20-series `ew_cov` emitting 233 fields.
@@ -115,3 +111,39 @@ fitted = rp.fit_predict(lf, [spec], save_state="ridge.state")   # equivalent to 
 columns = rp.unnest(fitted, [spec]).collect()                   # equivalent to fitted.rheon.unnest([spec]); saves state
 predicted = rp.predict(later, "ridge.state").collect()             # equivalent to later.rheon.predict("ridge.state")
 ```
+
+## Key parameters
+
+Control streaming chunk size, parallelism, memory bounds, and state files on `.rheon.fit_predict` and `rp.fit_predict` with these six parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `specs` | `None` | List of specs to run; may be omitted when `load_state` supplies saved specs. |
+| `chunk_size` | `None` (`100,000`) | Rows processed per streaming chunk; changes memory and throughput without altering outputs. |
+| `threads` | `None` (shared pool) | Caps the bank's worker threads for this query. |
+| `max_total_bytes` | `None` | Hard cap on open-group bank state bytes; default `None` warns at 512 MiB and 1 GiB without refusing chunks. |
+| `load_state` / `save_state` | `None` | Resumes from an existing state file and writes final state to disk once the query finishes. |
+| `closed_groups` | `None` | Destination Parquet path for draining `group_close` rows after every chunk. |
+
+## Check the result
+
+**Verify bit-for-bit chunk invariance and compare estimated coefficients against the planted truth.** In the output of [Run the query to a file](#run-the-query-to-a-file), chunks of 100,000 rows and chunks of 1 row differ by `0.0`. Stock `b3`'s final coefficients sit close to the planted intercept `1`, slopes `2` on `x0` and `−1` on `x1`, and `0` on `x2`.
+
+| what you see | what it means | what to do |
+|---|---|---|
+| `ColumnNotFoundError` or `WrongTypeError` when building the query | a spec named a missing column or incompatible dtype | fix the column name or cast its dtype before `.rheon.fit_predict` |
+| `ComputeError` or `ValueError` mid-run | a row value violated a clock or numeric contract (null clock, step back, or negative count) | inspect the named row and fix ordering or sentinels upstream |
+| peak RAM spikes during `sink_parquet` | a `filter` or computed column ran before `.rheon.fit_predict`, increasing Polars read-ahead | move `filter` after `.rheon.fit_predict` or pass weight `0` |
+| slow Parquet writes on wide specs | Polars encodes wide nested output columns slower than flat columns | chain `.rheon.unnest([spec])` right before `sink_parquet` |
+| mypy or pyright flags `.rheon` as unknown | the `.rheon` frame namespace registers dynamically at import time | call top-level `rp.fit_predict`, `rp.predict`, and `rp.unnest` instead |
+
+When you need live inspection between chunks (`bank.coef()`, `bank.summary()`, or `bank.check()`), run the bank in [Run a bank in a Python loop](run-a-bank-in-a-python-loop.md); for scheduled batch jobs without Python, see [Run a bank from the command line](run-a-bank-from-the-command-line.md).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Set the chunk size](set-the-chunk-size.md) — balance streaming RAM against throughput and understand `coef` emission per chunk.
+- [Bound a run's memory](bound-memory.md) — cap bank state and prevent Polars Parquet read-ahead spikes.
+- [Run a bank in a Python loop](run-a-bank-in-a-python-loop.md) — inspect, check, or save a live `ModelBank` between chunks.
+- [Chunk invariance and streaming](../explanation/chunk-invariance-and-streaming.md) — why predictions match across every `chunk_size`.

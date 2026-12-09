@@ -1,7 +1,7 @@
 <!-- kind: how-to -->
 # Check a coefficient's standard error
 
-Use this guide when interpreting t-statistics on streaming regression coefficients and you want standard errors that match your residual structure. You will enable plain, heteroskedasticity-robust (`hc0`, `hc2`), Newey-West (`hac`), session-clustered (`cluster`), and M-estimator (`huber`, `quantile`) standard errors, expand them with `rheon.unnest`, and pick the right one for your stream.
+Compute plain, heteroskedasticity-robust (`hc0`, `hc2`), Newey-West (`hac`), session-clustered (`cluster`), and M-estimator (`huber`, `quantile`) standard errors on streaming regression coefficients. Expand them into scalar columns with `.rheon.unnest` and pick the estimator that matches your residual structure.
 
 ## Prerequisites
 
@@ -183,6 +183,19 @@ On one-step targets, verify homoskedasticity and independence directly with `emi
 
 Note that `rheon.gram.coef_stats` (for saved Grams) and `marginal`'s `t_stat` both use Kish's effective sample size without adjusting for serial overlap. Treat `rheon.gram.coef_stats` t-statistics as relative magnitudes, and on `marginal` enable `lags=` and `serial_rule=` ([`rheon.spec.marginal`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.marginal)) to read `t_stat_serial` ([Can its t be trusted?](../DIAGNOSTICS.md#can-its-t-be-trusted)).
 
+## Key parameters
+
+Enable plain and robust coefficient standard errors, declare target overlap, and select sandwich estimators with these parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `emit_se_coef` | `False` | Emits plain `se_coef` assuming independent, homoskedastic residuals (`ewridge`, `rls`, `kalman`). |
+| `emit_robust_se` | `False` | Emits sandwich standard errors (`se_coef_hc0`, plus `se_coef_hac` when lags exceed zero) on unconstrained `ewridge`, `rls`, `huber`, and `quantile`. |
+| `robust_se_types` | `None` (`["hc0"]`) | Selects robust estimators from `"hc0"`, `"hc2"` (`ewridge`/`rls` only), and `"cluster"` (requires `session=`). |
+| `horizon_rows` | `None` | Target look-ahead horizon in rows; sets default Newey-West lags to `2 × horizon_rows`. Required alongside `clock` and `embargo`. |
+| `robust_se_lags` | `None` | Explicit Newey-West lag count overriding `2 × horizon_rows` (up to `2^20`). |
+| `robust_se_half_life` | `None` (spec `half_life`) | Independent decay half-life for the robust sandwich running sums. |
+
 ## Check that it worked
 
 Validate any standard-error configuration on simulated zero-slope streams matching your overlap or session structure: `|t| > 1.96` should reject near 5% of streams. On real streams, compare robust estimators directly against `se_coef`:
@@ -194,3 +207,14 @@ Validate any standard-error configuration on simulated zero-slope streams matchi
 | `se_coef_cluster` several times `se_coef` | residuals share session-level shocks | use `se_coef_cluster` |
 | `ReadinessWarning` reporting horizon 0 | the spec uses both `clock` and `embargo` without `horizon_rows` | pass `horizon_rows=` set to the target horizon in rows |
 | `ReadinessWarning` reporting lags capped at 64 | the horizon inferred from `embargo` exceeds 32 rows | pass explicit `horizon_rows=` (which allocates `2 × horizon_rows` lags) or set `robust_se_lags` directly |
+
+To test whether residuals actually violate homoskedasticity or independence first, enable `emit_specification=True` in [Find what a model misses](find-what-the-model-misses.md); for Bayesian posterior parameter uncertainty on drifting coefficients, switch to [`kalman`](../models/linear.md#kalman--random-walk-β-dynamic-linear-model) with `emit_se_coef=True`.
+
+## Next steps
+
+Extend this workflow with these related guides and references:
+
+- [Find what a model misses](find-what-the-model-misses.md) — run online Breusch-Pagan and Ljung-Box tests on residuals.
+- [Learn targets known late](learn-targets-known-late.md) — configure `embargo` and `label_clock` for forward-looking targets.
+- [Can its t be trusted?](../DIAGNOSTICS.md#can-its-t-be-trusted) — exact sandwich formulas, lag defaults, and cluster rules.
+- [Monitor readiness, standard errors, calibration, and breaks](../tutorials/monitor-and-diagnose-a-stream.md) — end-to-end tutorial auditing SEs alongside readiness and breaks.

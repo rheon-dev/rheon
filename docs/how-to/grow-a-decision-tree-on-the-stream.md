@@ -9,7 +9,7 @@ Before you start, make sure you have:
 
 - rheon installed with Polars, plus NumPy for generating synthetic data and saving it to Parquet.
 - Numeric features alongside either a class column or numeric target, ordered by [clock](../GLOSSARY.md#time).
-- Reference documentation for [`rp.spec.hoeffding_tree_classifier`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.hoeffding_tree_classifier) and [`rp.spec.hoeffding_tree_regressor`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.hoeffding_tree_regressor), and split-test details in MODELS.md ([classification tree](../MODELS.md#hoeffding_tree_classifier--incremental-classification-tree) and [regression tree](../MODELS.md#hoeffding_tree_regressor--incremental-regression-tree)).
+- Reference documentation for [`rp.spec.hoeffding_tree_classifier`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.hoeffding_tree_classifier) and [`rp.spec.hoeffding_tree_regressor`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.hoeffding_tree_regressor), and split-test details in MODELS.md ([classification tree](../models/clustering.md#hoeffding_tree_classifier--incremental-classification-tree) and [regression tree](../models/linear.md#hoeffding_tree_regressor--incremental-regression-tree)).
 
 ## Classify with a tree
 
@@ -106,11 +106,24 @@ tree_scaled: 0.186
 
 With unscaled `ret`, `tree_raw` cannot isolate the `0.005` threshold and lags linear ridge (`0.639` vs. `0.597`). Scaling `ret` cuts RMSE to `0.186`.
 
+## Key parameters
+
+Control split confidence, evaluation cadence, numeric bucketing, and tree memory bounds with these parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `delta` | `1e-7` | Hoeffding bound confidence level in `(0, 1)`; larger values (such as `1e-3`) split sooner with less evidence. |
+| `grace_period` | `200.0` | Weight accumulated at a leaf between split evaluations; lowering it lets trees check for splits more often. |
+| `tau` | `0.05` | Tie-breaking threshold splitting a leaf once the Hoeffding bound drops below `tau` even when two features are close. |
+| `radius` (`hoeffding_tree_regressor`) | `0.25` | Bucket width in raw feature units for numeric split summaries; set near one-tenth of feature spread or scale features to ~1. |
+| `split_criterion` / `leaf_prediction` (`hoeffding_tree_classifier`) | `"info_gain"` / `"adaptive"` | Split score (`"info_gain"`, `"gini"`, `"hellinger"`) and leaf probability rule (`"adaptive"`, `"naive_bayes"`, `"majority"`). |
+| `max_depth` / `max_state_bytes` | `None` / `262144` (256 KiB) | Caps tree depth and per-group state bytes; leaves past the memory cap deactivate lowest-merit branches. |
+
 ## Check the result
 
 **Track accuracy or RMSE across sequential stretches of the stream**, as above. Once error plateaus, the tree has learned the splits supported by its features and memory budget. Note that grown tree leaves count toward both per-group `max_state_bytes` and bank-wide `ModelBank(max_total_bytes=...)`.
 
-| symptom | cause | fix |
+| what you see | what it means | what to do |
 |---|---|---|
 | tree predicts a constant for thousands of rows | Hoeffding bound has not triggered a split yet | increase `delta` (such as `1e-3`) or lower `grace_period` |
 | regression tree matches or trails a linear model | feature spread does not match `radius` | rescale features to spread ~1 or set `radius` to ~1/10 of spread |
@@ -119,4 +132,13 @@ With unscaled `ret`, `tree_raw` cannot isolate the `0.005` threshold and lags li
 | accuracy plateaus early with many features | tree reached `max_state_bytes` and deactivated its weakest leaves | increase `max_state_bytes` or cap `max_depth` |
 | accuracy drops after a concept shift | trees retain all historical splits and counts | switch to a decaying model such as `ew_class` or `krls` |
 
-See each builder's docstring for options such as `split_criterion`, `leaf_prediction`, and `max_depth`, and see OUTPUTS.md for every field emitted by [classification trees](../OUTPUTS.md#hoeffding_tree_classifier) and [regression trees](../OUTPUTS.md#hoeffding_tree_regressor).
+When the nonlinear relation drifts over time and must forget old regimes, switch to `krls` in [Fit a nonlinear relation with kernel ridge](fit-a-nonlinear-relation-with-kernel-ridge.md) or spline features on `ewridge` in [Fit a curve with splines](fit-a-curve-with-splines.md).
+
+## Next steps
+
+Extend this workflow with these related guides and references:
+
+- [Fit a nonlinear relation with kernel ridge](fit-a-nonlinear-relation-with-kernel-ridge.md) — track smooth drifting nonlinearities with exponentially decaying `krls`.
+- [Fit a curve with splines](fit-a-curve-with-splines.md) — pair causal `rp.ops.natural_spline` features with `ewridge` or `kalman`.
+- [`hoeffding_tree_classifier` reference](../models/clustering.md#hoeffding_tree_classifier--incremental-classification-tree) and [output fields](../OUTPUTS.md#hoeffding_tree_classifier) — split criteria, Naive Bayes Adaptive leaves, and class probabilities.
+- [`hoeffding_tree_regressor` reference](../models/linear.md#hoeffding_tree_regressor--incremental-regression-tree) and [output fields](../OUTPUTS.md#hoeffding_tree_regressor) — bucketed regression splits and memory bounds.

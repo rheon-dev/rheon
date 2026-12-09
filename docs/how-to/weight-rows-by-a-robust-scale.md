@@ -1,7 +1,7 @@
 <!-- kind: how-to -->
 # Weight rows by a robust scale of the target
 
-Down-weight volatile periods without letting extreme outliers distort the scale or leak future targets by computing an exponentially weighted MAD with `rp.ops.ewm_quantile`, reading `huber`'s built-in `huber_scale_<target>`, or selecting a redescending `norm` on `huber`.
+Down-weight volatile periods without letting extreme outliers distort the scale or leak future targets. Compute a causal exponentially weighted MAD with `rp.ops.ewm_quantile`, read `huber`'s built-in `huber_scale_<target>`, or choose a redescending `norm` on `huber`.
 
 ## Prerequisites
 
@@ -198,6 +198,37 @@ least_squares: intercept 2.028 (planted 1), mse on the good rows 1.2502 (noise 0
 
 One-sided outliers pull least squares' intercept up by `~1.0` and default `"huber"` by `0.10`, while the four redescending norms reject the spikes and stay within `0.012` of the planted intercept `1.0`.
 
+## Key parameters
+
+Control causal scale estimation, target embargoing, and robust loss clipping across `rp.ops.ewm_quantile`, `rp.stream.embargo`, and `rp.spec.huber` with these core parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `quantile` / `half_life` (`ewm_quantile`) | required | Sets the quantile level (`0.5` for median) and decay span; divide `ewm_quantile(\|x\|, 0.5)` by `0.67448975` for EW-MAD. |
+| `closed` (`ewm_quantile`) | `"right"` | Pass `"left"` for next-row targets so row `t`'s own target stays outside its scale window. |
+| `delay` / `role` (`rp.stream.embargo`) | required / `"_online_role"` | Doubles the stream by `delay` clock units into `"predict"` and `"learn"` rows so delayed targets enter the scale only upon arrival. |
+| `norm` (`huber`) | `"huber"` | Residual weighting loss: `"huber"` caps influence, while `"tukey"`, `"andrews"`, `"hampel"`, and `"ramsay"` redescend toward zero on one-sided spikes. |
+| `huber_delta` / `huber_scale` (`huber`) | norm-specific (`1.345` for `"huber"`, `4.685` for `"tukey"`) / `"mad"` | Cutoff in units of residual scale (`"mad"` or `"rms"`). |
+| `huber_scale_half_life` / `emit_huber_scale` (`huber`) | `None` (model `half_life`) / `False` | Shortens scale memory so redescending norms recover after level shifts, and emits pre-row `huber_scale_<target>`. |
+
 ## Check the result
 
 **Verify your causal scale against NumPy's `np.quantile(x, 0.5, weights=w, method="inverted_cdf")` over only targets known by that row.** Weight each arrived target by `0.5 ** (age / half_life)` from its arrival time, as shown in [Make a robust scale with `rp.ops.ewm_quantile`](#make-a-robust-scale-with-rpopsewm_quantile) and [Leave out the targets not yet known](#leave-out-the-targets-not-yet-known). Both agree within `rp.ops.ewm_quantile`'s `0.78%` relative bound. Finally, confirm that the scale stays null until the first target arrives and that `bank.summary()["rows_skipped"]` reflects those skipped opening rows.
+
+| what you see | what it means | what to do |
+|---|---|---|
+| `rows_skipped` increases mid-stream when weighting by `1 / scale²` | a flat stretch produced `scale = 0`, yielding `inf` weights that the bank skips | floor the scale with `pl.max_horizontal(scale, eps)` before squaring |
+| backtest performance looks unrealistically strong | `ewm_quantile` used `closed="right"` or omitted `rp.stream.embargo` on a delayed target, leaking future targets into row weights | pass `closed="left"` for immediate targets or `rp.stream.embargo` matching `embargo=` |
+| a redescending `huber` norm stalls after a permanent level shift | shifted residuals exceed the redescending cutoff and get zero weight while the MAD scale stays narrow | shorten `huber_scale_half_life` (for example, one-fifth of `half_life`) so scale widens faster |
+| early `huber_scale_<t>` differs slightly from manual out-of-sample EW-MAD | `huber` refits its opening `huber_refit_rows` rows in batch once at startup | compare past `huber_refit_rows` or set `huber_refit_rows=0` if you want pure online startup |
+
+When rows carry known exogenous weights (such as volume or sample counts) instead of an estimated volatility scale, see [Weight rows](weight-rows.md); to model dynamic conditional variance directly, switch to `garch` in [Forecast a return's variance](forecast-a-returns-variance.md).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Weight rows](weight-rows.md) — pass exogenous weights and combine them with exponential decay.
+- [Learn targets known late](learn-targets-known-late.md) — align `embargo`, `label_clock`, and `rp.stream.embargo` on delayed targets.
+- [The robust scale and the refit of the first rows](../explanation/robust-scale.md) — how Huber's MAD scale behaves under outliers and level shifts.
+- [`huber` model reference](../models/linear.md#huber--robust-regression) — all five norms, default cutoffs, and refit rules.

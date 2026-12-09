@@ -47,11 +47,32 @@ rp.ops.ewm_std against Polars' ewm_std: largest difference 0.000000000000
 per standard deviation: z_x0 1.81 (truth 2 x 0.95 = 1.90), z_x1 -0.92 (truth -1 x 0.98 = -0.98)
 ```
 
+## Key parameters
+
+Control decay memory, window boundaries, spread estimation, and downstream standardization across `.rheon.with_windows` and the spec with these five parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `half_life` (`ewm_mean`, `ewm_std`) | required | Decay half-life in clock units (or rows without a clock) shared by the running mean and spread. |
+| `clock`, `gap_cap` (`with_windows`) | `None` | Clock column and gap cap matching the downstream spec; gaps beyond `gap_cap` close open windows. |
+| `window_size`, `closed` (`ewm_mean`, `ewm_std`) | `None`, `"right"` | Optional hard trailing window cutoff and boundary rule (`"right"`, `"left"`, `"both"`, or `"none"`). |
+| `min_samples`, `bias` (`ewm_std`) | `1`, `False` | Minimum rows before emitting a spread and unbiased (`False`) vs. population (`True`) variance scaling. |
+| `standardize` (downstream spec) | model default | Set `standardize=False` on `kalman` or `ftrl` when passing precomputed z-scores so features are not scaled twice. |
+
 ## Check the result
 
 **Multiply each true raw slope by the feature's current spread to verify the z-score coefficients.** On the final row, both fitted slopes sit within `0.1` of `2 × sd_x0` (`1.90`) and `−1 × sd_x1` (`−0.98`).
 
 **Verify `rp.ops.ewm_std` against Polars' `ewm_std(..., adjust=False)`.** On a unit-step clock with `half_life` in rows, both agree to `0.000000000000`—with rheon running in bounded memory in one streaming pass instead of materializing the column. On uneven clocks, `rp.ops.ewm_mean` and `rp.ops.ewm_std` weight each observation by its held time interval ([WINDOWS.md](../WINDOWS.md)).
+
+| what you see | what it means | what to do |
+|---|---|---|
+| opening rows emit null z-scores | `rp.ops.ewm_std` needs at least two observations to produce a non-zero spread | allow warm-up rows to pass, or gate predictions with `min_weight` |
+| `rp.ops.ewm_std` differs from Polars' `ewm_std` | clock spacing is uneven, or Polars defaulted to `adjust=True` | pass `adjust=False` on unit-step clocks, or review time weighting in [WINDOWS.md](../WINDOWS.md) |
+| `kalman` or `ftrl` slopes behave unexpectedly on z-scores | the model standardized pre-scaled features a second time | set `standardize=False` on `kalman` or `ftrl` when passing z-score columns |
+| extreme z-scores on flat stretches | feature spread approached `0`, dividing by a tiny standard deviation | floor the spread or skip constant features in Polars before dividing |
+
+When you want raw-unit slopes with a scale-invariant ridge penalty rather than volatility-normalized slopes, pass `standardize=True` directly on `ewridge` ([Choose a ridge and a half-life](choose-a-ridge-and-half-life.md)); for outlier-resistant scaling based on running robust spread, see [Weight rows by a robust scale](weight-rows-by-a-robust-scale.md).
 
 ## Use z-scores with any model
 
@@ -68,3 +89,12 @@ per standard deviation: z_x0 1.81 (truth 2 x 0.95 = 1.90), z_x1 -0.92 (truth -1 
 | `ewridge`, solved every row | -0.0647 | -0.0412 | -0.1113 | -0.0474 |
 | `rls` | -0.0644 | -0.0412 | -0.1108 | -0.0475 |
 | `kalman` | -0.0699 | -0.0455 | -0.1005 | -0.0427 |
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Make features that look back over the stream](make-window-features.md) — compute rolling and exponentially weighted features lazily with `.rheon.with_windows`.
+- [Weight rows by a robust scale](weight-rows-by-a-robust-scale.md) — downweight volatile stretches using running robust spread estimates.
+- [Choose a ridge and a half-life](choose-a-ridge-and-half-life.md) — compare raw features against `ewridge(..., standardize=True)`.
+- [Streaming windows reference](../WINDOWS.md) — clock-time weighting, `closed` boundaries, and checkpointing for `rp.ops.*`.

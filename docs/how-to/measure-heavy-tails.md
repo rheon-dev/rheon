@@ -1,7 +1,7 @@
 <!-- kind: how-to -->
 # Measure heavy tails
 
-Use this guide to measure tail heaviness in model residuals or raw series and calibrate residual thresholds such as `drift_threshold` so false-alarm rates stay under control. You will measure residual kurtosis on a stable stretch, pick tail-aware drift and volatility monitors, and track higher moments with `ewm_moments` alongside brief links to rheon's dedicated distribution, quantile, and volatility guides.
+Measure tail heaviness in model residuals or raw series and calibrate `drift_threshold` so false-alarm rates stay under control. Audit residual kurtosis on a stable stretch, pick tail-aware drift and volatility monitors, and track higher moments with `ewm_moments`.
 
 ## Prerequisites
 
@@ -213,6 +213,19 @@ skew 1.39, kurtosis 5.81
 
 Both estimates land within `0.2` of the theoretical gamma moments.
 
+## Key parameters
+
+Enable residual tail diagnostics, calibrate drift alarms, and configure dedicated tail specs with these parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `emit_tails` (spec) | `False` | Adds `skew_<t>`, excess `kurtosis_<t>` (`0` for Gaussian), and `jarque_bera_<t>` on out-of-sample residuals. |
+| `emit_sigma` (spec) | `False` | Adds exponentially weighted residual spread `sigma_<t>` for monitoring volatility jumps under heavy tails. |
+| `emit_drift` / `drift_threshold` (spec) | `False` / `20.0` (unclocked) | Enables Page-Hinkley level-shift flags (`drift_<t>`); increase `drift_threshold` from stable kurtosis (required in `sigma × clock units` with a clock). |
+| `emit_breaks` (spec) | `False` | Adds `cusum_sq_<t>` for spread shifts (use `sigma_<t>` against baseline once mean kurtosis reaches `4` or higher). |
+| `family` / `quantiles` / `es_levels` (`dist_fit`) | `"normal"` / `None` / `None` | Parametric distribution (`"t"`, `"skewt"`, `"ged"`, `"johnsonsu"`, `"nig"`) emitting tail quantiles and expected shortfall. |
+| `terms` / `kind` (`ewm_moments`) | required / `"central"` | Tracks arbitrary higher-order or lagged moments on any column; set `kind="standardized"` for skewness and raw kurtosis. |
+
 ## Check that it worked
 
 Re-count flags over a known-stable stretch as in step 5. At `drift_threshold=50`, `drift` flagged only `1` of `200,000` stable rows (`0.5` per `100,000`), matching the `0.3` benchmark for t(3) noise in [the table of `drift` flags](../DIAGNOSTICS.md#are-its-tails-heavy).
@@ -223,3 +236,14 @@ Re-count flags over a known-stable stretch as in step 5. At `drift_threshold=50`
 | `kurtosis_<t>` jumps wildly row to row | windowed kurtosis is noisy under heavy tails and never stabilizes when the fourth moment is infinite | average `kurtosis_<t>` across a long stretch rather than reading one row |
 | `jarque_bera_<t>` past `5.99` on most rows | residuals are non-Gaussian | treat tails as heavy and calibrate thresholds using this workflow |
 | no break flag fires on a planted variance jump | `drift` divides by `sigma`, which rises alongside the noise | monitor `sigma` directly against its stable baseline |
+
+When extreme rows pull regression slopes off course, switch from `ewridge` to `huber` or `quantile` ([Weight rows by a robust scale](weight-rows-by-a-robust-scale.md)). For unbiased higher moments, co-moments, and standard errors, see [Track exponentially weighted moments](track-exponentially-weighted-moments.md).
+
+## Next steps
+
+Extend this workflow with these related guides and references:
+
+- [Track exponentially weighted moments](track-exponentially-weighted-moments.md) — compute unbiased higher-order, cross-column, and lagged moments with `ewm_moments`.
+- [Fit a distribution to a target](fit-a-distribution-to-a-target.md) — estimate parametric tails, expected shortfall, and `pit_<t>` with `dist_fit`.
+- [Detect a break](detect-a-break.md) — combine `emit_drift`, `emit_breaks`, and `bocpd` for structural shift detection.
+- [Are its tails heavy?](../DIAGNOSTICS.md#are-its-tails-heavy) — full `drift_threshold` calibration tables across Student-t noise degrees of freedom.

@@ -9,7 +9,7 @@ Before you start, make sure you have:
 
 - rheon installed with Polars, plus NumPy for the recipe (which simulates events and saves Parquet files).
 - Event rows ordered by a numeric [clock](../GLOSSARY.md#time) column, with one numeric column per event type holding that row's event count (`1` for a single event, `0` or null for none).
-- Familiarity with [`rp.spec.hawkes`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.hawkes) parameters and the exact least-squares formulation in [MODELS.md](../MODELS.md#hawkes--how-much-does-each-event-excite-the-next).
+- Familiarity with [`rp.spec.hawkes`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.hawkes) parameters and the exact least-squares formulation in [MODELS.md](../models/regimes.md#hawkes--how-much-does-each-event-excite-the-next).
 
 ## Fit the process to the events
 
@@ -121,6 +121,19 @@ shape: (13, 4)
 
 Immediately before the `sell` arrives at `10000.877`, `buy` intensity stands at `0.33`. The `sell` lifts it to `0.52` at `t = 10001.0` (`0.12` units afterward), and within `3` clock units it decays back toward the `0.3` base rate at decay `2`.
 
+## Key parameters
+
+Configure excitation timescales, memory decay, and hard event windows on `rp.spec.hawkes` with these core parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `targets` | required | Event-count column per node (`1` for one arrival, `0` or null for none); each node excites every other node. |
+| `clock` / `gap_cap` | required | Event timestamp column and maximum quiet step before capping; set `gap_cap` above every legitimate quiet interval. |
+| `kernel_decays` / `kernel_half_lives` | one required | Exponential decay rates `β` (in inverse clock units) or durations on temporal clocks; spacing 2–3 rates a decade apart spans fast and slow bursts. |
+| `half_life` / `lam` | required | Forgetting memory for `mu` and `alpha`; pass `half_life=float("inf")` for stationary rates or pair with a hard window. |
+| `window_events` / `window_size` | `None` | Restricts estimation to the last `window_events` event rows or trailing `window_size` clock span, evicting older events cleanly. |
+| `closed` | `"right"` | Sets whether events sitting exactly one `window_size` back drop (`"right"`) or stay (`"both"`). |
+
 ## Check the result
 
 **Compare implied long-run arrival rates against observed event rates and check spectral stability.** For a stationary Hawkes process with branching matrix `A`, theoretical long-run rates equal `(I − A)⁻¹ mu`, and the largest eigenvalue magnitude of `A` must stay strictly below `1`:
@@ -152,4 +165,13 @@ Implied rates match observed rates to three decimals (`0.653` and `0.855`, close
 | a negative `alpha` coefficient | arrivals on one node inhibit arrivals on another | interpret as inhibition; predicted intensities remain clamped at `0` or above |
 | `mu` sits far above the true quiet arrival rate | `gap_cap` clipped genuine quiet stretches, shrinking integrated quiet time | increase `gap_cap` above every legitimate quiet interval |
 
-To restrict estimation strictly to recent events, pass `window_events` or `window_size`. Departing events and their marks are removed cleanly from the fit once they leave the window. See `hawkes`'s [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.hawkes) for every parameter and [OUTPUTS.md](../OUTPUTS.md#hawkes) for all output fields.
+When event counts arrive on a regular bar grid driven by external features rather than self-exciting irregular timestamps, switch to `glm(family="poisson")` in [Fit a generalized linear model](fit-a-generalized-linear-model.md) or `sgd(loss="poisson")` in [Fit a count target](fit-a-count-target.md).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [`hawkes` model reference](../models/regimes.md#hawkes--how-much-does-each-event-excite-the-next) — exact least-squares normal equations, inhibition handling, and API docstring links.
+- [Output fields for `hawkes`](../OUTPUTS.md#hawkes) — field dtypes and null rules for `intensity_<t>` and `loglik`.
+- [Fit a generalized linear model](fit-a-generalized-linear-model.md) — model exogenous count rates on fixed intervals with Poisson GLM.
+- [Forget rows past a window](forget-rows-past-a-window.md) — tune hard clock windows and compare them against exponential decay.

@@ -9,7 +9,7 @@ Prepare the environment and inputs before measuring nonlinear dependence:
 
 - rheon installed with Polars, plus NumPy to generate the example Parquet files.
 - Numeric features and one or more targets in [clock](../GLOSSARY.md#time) order.
-- Familiarity with [`rp.spec.dependence`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.dependence) and the formulas in [MODELS.md](../MODELS.md#dependence--nonlinear-dependence-mutual-information-and-rank-correlations).
+- Familiarity with [`rp.spec.dependence`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.dependence) and the formulas in [MODELS.md](../models/moments.md#dependence--nonlinear-dependence-mutual-information-and-rank-correlations).
 
 ## Read every pair's dependence
 
@@ -108,6 +108,19 @@ shape: (5, 4)
 
 Once 1,000 post-onset rows fill the window (row 6,000), `mi_mm_x_y` reaches `0.80` and `xi_x_y` reaches `0.60`. Unwindowed `all_rows_mi` reaches only `0.1` by row 9,999 because its initial `y` bin edges were calibrated on noise around `0` and `x²` runs past them.
 
+## Key parameters
+
+Select dependence statistics, rolling window scope, binning behavior, and rank refresh cadence with these core `dependence` parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `measures` | `["mi"]` | Subset of `"mi"`, `"mi_mm"` (bias-corrected), `"spearman"`, `"kendall"`, and `"xi"`. |
+| `window_rows` | `None` | Exact positive-weight row count kept for rank measures and adaptive bin edges. |
+| `window_size` | `None` | Clock-unit rolling window alternative to `window_rows` (refused beside finite `half_life`). |
+| `bins` | auto (up to `16`) | Number of bins per column (`2` to `65,534`) used by `"mi"` and `"mi_mm"`. |
+| `bin_rule` | `"quantile"` | Edge placement strategy learned during warm-up: `"quantile"` (equal-weight) or `"fixed"` (equal-width). |
+| `rank_every` / `rank_every_rows` | `None` / `1` | Refresh cadence for per-row `"spearman"` and `"xi"` updates (`bank.dependence()` always computes exact values). |
+
 ## Check the result
 
 **Include an independent noise column beside your real features** (like `noise` in the first recipe) to establish a practical zero floor. Plug-in mutual information carries an upward finite-sample bias near `(bins - 1)² / (2 N)`. Using `"mi_mm"` subtracts most of that bias.
@@ -118,6 +131,15 @@ Once 1,000 post-onset rows fill the window (row 6,000), `mi_mm_x_y` reaches `0.8
 | error stating a rank measure needs a window | `"spearman"`, `"kendall"`, and `"xi"` compute over buffered window rows | pass `window_rows` or `window_size` (without finite `half_life`) |
 | mutual information well above `0` on pure noise | plug-in bias from using too many bins for the sample size | switch to `"mi_mm"`, or reduce `bins` |
 | mutual information stays flat after a strong relation appears | values drifted past the initial warm-up bin edges | add a window with a rank measure, or set fixed `bin_edges` spanning the full range |
-| a column's measures remain null permanently (`not_identified`) | the column was constant when bin edges were learned | inspect the input ([Check data quality](check-data-quality.md)) |
+| a column's measures remain null permanently (`not_identified`) | the column was constant when bin edges were learned | inspect the input ([Check a stream's data quality](check-data-quality.md)) |
 
-See [`rp.spec.dependence`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.dependence) for `bin_rule`, `bin_edges`, `rank_every`, and `max_state_bytes`, and [OUTPUTS.md](../OUTPUTS.md#dependence) for field names. For fast linear screening and binned regression stumps across thousands of features, see [Screen features against a target](screen-features-against-a-target.md) (`marginal`).
+For fast linear screening and binned regression stumps across thousands of features, switch to `marginal` in [Screen features against a target](screen-features-against-a-target.md). To track rolling linear covariance and partial correlations across feature pairs without a target, use `ew_cov` in [Track the average correlation](track-the-average-correlation.md).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [`dependence` in MODELS.md](../models/moments.md#dependence--nonlinear-dependence-mutual-information-and-rank-correlations) — estimator formulas, Miller-Madow correction, and memory sizing.
+- [`dependence` in OUTPUTS.md](../OUTPUTS.md#dependence) — exact per-row output fields and summary columns from `bank.dependence()`.
+- [Screen features against a target](screen-features-against-a-target.md) — screen thousands of features linearly and with binned stumps using `marginal`.
+- [Fit a nonlinear relation with kernel ridge](fit-a-nonlinear-relation-with-kernel-ridge.md) — model nonlinear relationships discovered by `mi_mm` or `xi`.

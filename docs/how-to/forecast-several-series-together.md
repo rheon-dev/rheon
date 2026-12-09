@@ -9,8 +9,8 @@ Before you start, make sure you have:
 
 - rheon installed with Polars, plus NumPy for the recipe (which writes its own Parquet input).
 - All target series as columns in one frame ordered by [clock](../GLOSSARY.md#time), one row per step. Because `vector_ar` learns jointly, rows where any target is null are still predicted but skipped for learning and lag entries.
-- Familiarity with [`ar`](../MODELS.md#ar--an-autoregression-on-the-targets-own-past), which the recipe runs beside `vector_ar` as a single-series baseline ([Forecast a series from its own past](forecast-a-series-from-its-own-past.md)).
-- Reference for [`rheon.spec.vector_ar`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.vector_ar), [`ModelBank.vector_ar`](https://rheon-dev.github.io/rheon/rheon.html#rheon.polars.ModelBank.vector_ar), and the equations in [MODELS.md](../MODELS.md#vector_ar--a-vector-autoregression-with-granger-tests).
+- Familiarity with [`ar`](../models/linear.md#ar--an-autoregression-on-the-targets-own-past), which the recipe runs beside `vector_ar` as a single-series baseline ([Forecast a series from its own past](forecast-a-series-from-its-own-past.md)).
+- Reference for [`rheon.spec.vector_ar`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.vector_ar), [`ModelBank.vector_ar`](https://rheon-dev.github.io/rheon/rheon.html#rheon.polars.ModelBank.vector_ar), and the equations in [MODELS.md](../models/linear.md#vector_ar--a-vector-autoregression-with-granger-tests).
 
 ## Fit the series together and choose the order
 
@@ -120,6 +120,19 @@ largest modulus 0.50, stable: True
 
 A shock to `rate` hits `spread` one step afterward (`0.48`), peaks at step `2` (`0.62`), and then decays cleanly. At a 10-row horizon, `rate` shocks account for `50%` of `spread`'s error variance, and the largest root modulus (`0.50`) confirms stability.
 
+## Key parameters
+
+Configure lag order, automatic order selection, online Granger causality tests, and post-fit structural queries with these parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `targets` (`vector_ar`) | required | Interacting target columns modeled jointly in the `VAR(p)` system (rows with any null target skip learning). |
+| `lags` (`vector_ar`) | required | Maximum lag order `p` held in the internal lag buffer; resets across session changes or gaps past `gap_cap`. |
+| `select` (`vector_ar`) | `None` (fixed `lags`) | Online order selection criterion (`"bic"`, `"aic"`, `"hqic"`, or `"fpe"`); requires `ridge=None` (`0.0`). |
+| `causality` (`vector_ar`) | `None` | List of `{"caused": ..., "causing": ...}` dicts emitting `causality<i>_stat` and `causality<i>_p` (`causality_kind` defaults to `"f"`). |
+| `half_life` (`vector_ar`) | required (or `lam`) | Exponential decay in rows or clock units (`float("inf")` weights every row equally to match batch `VAR`). |
+| `table` (`bank.vector_ar`) | `"irf"` | Post-fit query table (`"irf"`, `"orth_irf"`, `"fevd"`, `"stability"`, `"mean"`, `"order"`, or `"causality"`) with horizon `steps` (default `10`). |
+
 ## Check the result
 
 **Compare per-target MSE between `vector_ar` and `ar`.** Independent targets perform similarly under both models, while driven targets improve under `vector_ar`. **Check Granger p-values across multiple rows** rather than a single point—real predictive leads remain consistently small as new data arrives.
@@ -133,4 +146,13 @@ A shock to `rate` hits `spread` one step afterward (`0.48`), peaks at step `2` (
 | `ValueError` saying `select` or `causality` needs `ridge` `0` | order selection and Granger tests apply to unpenalized least squares | omit `ridge` when using `select` or `causality` |
 | `table="stability"` reports `stable` as `False` | at least one companion root sits on or outside the unit circle, so shocks persist | difference non-stationary series with Polars' `diff()` before the bank |
 
-See `vector_ar`'s [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.vector_ar) for all parameters (including `max_state_bytes` for wide systems and notes on Granger test sizing under decay) and [`ModelBank.vector_ar`](https://rheon-dev.github.io/rheon/rheon.html#rheon.polars.ModelBank.vector_ar) for every query table. To measure pairwise lead-lag relationships via cross-correlations instead, see [Find which series leads](find-which-series-leads.md).
+Switch to `ar` in [Forecast a series from its own past](forecast-a-series-from-its-own-past.md) when series do not drive each other or go missing on different rows. Use `sarima` in [Forecast a seasonal series](forecast-a-seasonal-series.md) for seasonal cycles, or `ew_cov(lags=...)` in [Find which series leads](find-which-series-leads.md) for pairwise cross-correlations.
+
+## Next steps
+
+Extend this workflow with these related guides and references:
+
+- [Forecast a series from its own past](forecast-a-series-from-its-own-past.md) — fit independent `ar` models when targets have staggered nulls or no cross-series coupling.
+- [Find which series leads](find-which-series-leads.md) — screen pairwise lead-lag correlations across columns with `ew_cov`.
+- [`vector_ar` reference](../models/linear.md#vector_ar--a-vector-autoregression-with-granger-tests) — VAR equations, companion stability, and Granger test sizing under decay.
+- [Output fields for `vector_ar`](../OUTPUTS.md#vector_ar) and [`ModelBank.vector_ar`](https://rheon-dev.github.io/rheon/rheon.html#rheon.polars.ModelBank.vector_ar) — per-row output schemas and post-fit structural tables.

@@ -165,6 +165,19 @@ pred_y: 393 rows, 393 equal to the bit
 weight_sum: 400 rows, 400 equal to the bit
 ```
 
+## Key parameters
+
+Control fixed embargoes, per-row target arrival timestamps, buffer limits, and conformal step scaling with these six parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `embargo` (spec) | `None` | Fixed positive delay in clock units (or rows without a clock) between predicting a row and learning its target. |
+| `label_clock` (spec) | `None` | Column of per-row target arrival times matching `clock`'s dtype (refused beside `embargo`, `session`, `group_close`, and lag or horizon models). |
+| `emit_clocks` (spec) | `False` | Emit `scored_clock` and `learned_clock` on every row to audit causal release timing. |
+| `max_held_rows`, `held_overflow` (spec) | `None`, `"refuse"` | Per-group limit on buffered waiting rows; under `label_clock`, `held_overflow="drop_oldest"` evicts the earliest arrival instead of refusing the chunk. |
+| `conformal_rate` (spec) | `0.05` | Adaptive conformal step size; set `"auto"` when hundreds of rows wait concurrently so bursty misses do not widen intervals. |
+| `rp.stream.embargo(lf, clock=, delay=)` | `role="_online_role"` | Materializes zero-weight `"predict"` rows at `t` and full-weight `"learn"` rows at `t + delay` on a globally clock-sorted query. |
+
 ## Check that it worked
 
 **Under `embargo`, verify that `scored_clock − learned_clock` is at least the embargo on every non-null row.** (`learned_clock` stays null until the first row releases.) This check reruns `fwd` from [Give every row the same delay](#give-every-row-the-same-delay) on `df` (from [Example data](../EXAMPLE-DATA.md)):
@@ -180,3 +193,22 @@ the shortest time from the newest row learned to the row predicted: 0:05:00
 ```
 
 **Under `label_clock`, inspect `labels_missing` and `labels_dropped` in `bank.summary()`.** Because a lazy query discards its bank upon completion, run through a `ModelBank` directly (`bank = rp.ModelBank([late])`, then `bank.fit(pl.scan_parquet("flights.parquet"))`) to confirm how many rows had missing target times or overflowed `max_held_rows`.
+
+| what you see | what it means | what to do |
+|---|---|---|
+| `scored_clock − learned_clock` falls short of your forward horizon | `embargo` is too small or `label_clock` precedes true target availability | increase `embargo` or fix the `label_clock` column before re-running |
+| refusal naming a row where `label_clock` precedes `clock` | a target arrival timestamp sits earlier than the row's own prediction clock | inspect and repair the offending row's timestamps before the bank |
+| chunk refused at `max_held_rows` or `max_state_bytes` | waiting rows exceeded the per-group buffer limit | increase `max_held_rows` or `max_state_bytes`, or set `held_overflow="drop_oldest"` under `label_clock` |
+| conformal intervals grow far wider than expected | default `conformal_rate=0.05` overshoots when delayed misses arrive in bursts | set `conformal_rate="auto"` |
+| `labels_missing` is non-zero in `bank.summary()` | rows had null, NaN, or out-of-range `label_clock` values and were predicted without buffering | verify whether those rows intentionally lack targets or repair null timestamps |
+
+To construct forward-looking returns or window targets directly in the stream before applying `embargo`, see [Make a target that looks ahead](make-a-target-that-looks-ahead.md); to score selected rows without ever learning them, pass weight `0` ([Hold a row back](hold-a-row-back.md)).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Make a target that looks ahead](make-a-target-that-looks-ahead.md) — build causal forward-horizon targets in Polars or formula targets paired with `embargo`.
+- [Hold a row back](hold-a-row-back.md) — predict rows without updating bank state using weight `0`.
+- [Put an interval on a prediction](put-an-interval-on-a-prediction.md) — configure `conformal` and `conformal_rate="auto"` on delayed streams.
+- [A target that looks ahead](../explanation/out-of-sample.md#a-target-that-looks-ahead) — why forward horizons require explicit embargoes to prevent future leakage.

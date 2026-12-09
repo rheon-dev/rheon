@@ -9,7 +9,7 @@ Before you start, make sure you have:
 
 - rheon installed with Polars, plus NumPy for generating synthetic data and saving it to Parquet.
 - A [clock](../GLOSSARY.md#time)-ordered decision log containing context features, the logged action (`arm`), and its observed `reward`.
-- Reference documentation for [`rp.spec.bandit`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.bandit) and policy scoring formulas in [MODELS.md](../MODELS.md#bandit--linear-contextual-bandits).
+- Reference documentation for [`rp.spec.bandit`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.bandit) and policy scoring formulas in [MODELS.md](../models/bandits-anomalies.md#bandit--linear-contextual-bandits).
 
 ## Fit the arms and measure a policy on the log
 
@@ -104,6 +104,19 @@ shape: (3, 7)
 
 Each row selects the highest-scoring arm with `p_arm` equal to `1 - 0.1 + 0.1 / 3` (`0.933333`). Random draws use a deterministic stream keyed by `seed`, making runs reproducible.
 
+## Key parameters
+
+Control arm exploration, regularization, and reward forgetting with these core `rp.spec.bandit` parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `policy` | `"linucb"` | Arm-selection rule: `"linucb"` (upper confidence bound), `"lints"` (Thompson sampling), or `"epsilon_greedy"`. |
+| `alpha` | `1.0` | Exploration scale for `"linucb"` and `"lints"`; `0.0` recovers greedy scoring. Refused with `"epsilon_greedy"`. |
+| `epsilon` | `0.1` | Uniform random exploration probability under `policy="epsilon_greedy"`. Refused with `"linucb"` or `"lints"`. |
+| `ridge` | `1.0` | Undecayed per-arm ridge prior precision (`A_a = ridge * I`), keeping early matrix solves well-conditioned. |
+| `half_life` | required | Decay memory for arm rewards; pass `float("inf")` for stationary rewards or a finite span for drifting rewards. |
+| `seed` | `None` (`0`) | Deterministic Philox seed governing random draws under `"lints"` and `"epsilon_greedy"`. |
+
 ## Check the result
 
 **Inspect per-arm reward slopes via `bank.coef()`** (one row per arm and term) and compare against expected behavior:
@@ -130,11 +143,20 @@ shape: (6, 3)
 
 Every recovered slope sits within `0.01` of the true parameter planted for that arm.
 
-| symptom | cause | fix |
+| what you see | what it means | what to do |
 |---|---|---|
 | error reporting missing `half_life` | `bandit` requires an explicit `half_life` | pass `half_life=float("inf")` for no decay, or a finite duration |
 | error refusing `targets` | `bandit` takes `arm` and `reward` instead of `targets` | specify `arm`, `arms`, and `reward` |
 | noisy replay reward from very few matched rows | logging policy rarely picked the recommended arm | collect exploratory logs covering all arms across contexts |
 | neglected arm drifts back toward score 0 | under finite `half_life`, observations decay while the `ridge` prior stays fixed | set `half_life=float("inf")` when arm rewards are stationary |
 
-See `bandit`'s [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.bandit) for parameters such as `alpha`, `ridge`, and `seed`, and [OUTPUTS.md](../OUTPUTS.md#bandit) for every output field.
+When you observe the target on every row without partial arm feedback, fit a supervised regression or classifier with [`ewridge`](../models/linear.md#ewridge--exponentially-weighted-ridge-regression) or [`ftrl`](../models/linear.md#ftrl--online-logistic-regression) instead of `bandit`.
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [`bandit` model reference](../models/bandits-anomalies.md#bandit--linear-contextual-bandits) — exact LinUCB, Thompson sampling, and epsilon-greedy equations.
+- [Output fields for `bandit`](../OUTPUTS.md#bandit) — field dtypes and null rules for `arm`, `score_<arm>`, and `p_arm`.
+- [Serve from a saved state](serve-from-a-saved-state.md) — score unseen contexts from a frozen bank file in Python or from the command line.
+- [Read the coefficients](read-the-coefficients.md) — inspect and reshape per-arm slopes returned by `bank.coef()`.

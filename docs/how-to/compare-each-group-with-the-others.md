@@ -107,16 +107,38 @@ now: 0.573
 
 The causal lagged cross-section (`before`) legitimately captures `6%` (`0.061`) of return variance from the `0.4` lagged index loading. The contemporaneous `now` feature jumps to `57%` (`0.573`) purely by leaking simultaneous returns unavailable at prediction time.
 
+## Key parameters
+
+Control timestamp causality, peer weighting, peer subsets, and per-stamp memory on `rp.ops.cross_*` operators with these parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `closed` | `"right"` | `"right"` reads the current timestamp (for descriptive spreads); `"left"` reads the previous timestamp so predictive features stay strictly causal. |
+| `weight` | `None` (unit weight) | Column or element-wise expression weighting each row in `cross_mean`, `cross_std`, or `cross_quantile` (`0` excludes a row from the aggregate while still emitting to it). |
+| `where` (`cross_ref`) | required | Boolean predicate selecting the single reference group at each timestamp whose value is broadcast across all rows. |
+| `neighbors` | `None` (all groups) | List column naming each row's allowed peer group keys (for example, a stock's sector) to restrict the cross-section. |
+| `max_state_bytes` | `262144` (256 KiB) | Per-operator memory cap on buffered rows of an open `"right"` stamp (up to 64 MiB). |
+| `group` (`.rheon.with_windows`) | `None` | Identifies each entity in the cross-section; required whenever a query includes any `cross_*` operator. |
+
 ## Check the result
 
 **Validate any cross operator on a small sample against Polars' `.over(clock)`** (such as `pl.col("r").rank().over("t")` versus `cross_rank`). Both agree.
 
-| symptom | cause | remedy |
+| what you see | what it means | what to do |
 |---|---|---|
 | step-back error naming a row behind the currently open stamp | rows are not globally sorted by `clock` across groups | sort by `(clock, group)` before `.rheon.with_windows`, or pass `on_step_back="skip"` to drop late rows |
 | all-null cross-sectional column | fewer than two weighted non-null rows share each timestamp | verify groups share aligned timestamps (round or bucket timestamps onto a common grid first) |
 | error reporting multiple reference rows at one stamp | `where` matched more than one row at a single timestamp | tighten the `where` predicate to select exactly one group |
-| warning that open stamp state passed half of `max_state_bytes` | `closed="right"` buffers all rows of the active timestamp until it closes | increase `max_state_bytes`, or switch to `closed="left"` where mean/std hold no row buffer |
+| warning that open stamp state passed half of `max_state_bytes` | `closed="right"` buffers all rows of the active timestamp until it closes | increase `max_state_bytes`, or switch to `closed="left"` where mean and std hold no row buffer |
 | unrealistically high predictive accuracy | feature used default `closed="right"` and leaked contemporaneous values | pass `closed="left"` on every predictive cross-sectional feature |
 
-Pass `neighbors=` to restrict a cross-section to a per-row list of peer groups (such as a stock's sector). See [Across groups at one stamp](../WINDOWS.md#across-groups-at-one-stamp) and the API reference entries for [`cross_mean`](https://rheon-dev.github.io/rheon/ops.html#rheon.polars.ops.cross_mean), [`cross_std`](https://rheon-dev.github.io/rheon/ops.html#rheon.polars.ops.cross_std), [`cross_rank`](https://rheon-dev.github.io/rheon/ops.html#rheon.polars.ops.cross_rank), [`cross_quantile`](https://rheon-dev.github.io/rheon/ops.html#rheon.polars.ops.cross_quantile), and [`cross_ref`](https://rheon-dev.github.io/rheon/ops.html#rheon.polars.ops.cross_ref).
+For per-group time windows instead of same-stamp peers, see [Make features that look back over the stream](make-window-features.md). To pool regression slopes across sparse groups, use `prior_from` in [Shrink each group's fit toward a parent](shrink-each-groups-fit-toward-a-parent.md).
+
+## Next steps
+
+Extend this workflow with these related guides and references:
+
+- [Across groups at one stamp](../WINDOWS.md#across-groups-at-one-stamp) — full semantics for `closed`, `neighbors`, `weight`, and tie handling.
+- [Make features that look back over the stream](make-window-features.md) — combine cross-sectional and rolling time-window operators in one pass.
+- [Put rows in clock order](put-rows-in-clock-order.md) — enforce global `(clock, group)` ordering across partitioned Parquet files.
+- [Build a streaming multi-asset panel pipeline](../tutorials/multi-asset-panel-pipeline.md) — end-to-end tutorial combining `cross_mean(..., closed="left")` with hierarchical modeling.

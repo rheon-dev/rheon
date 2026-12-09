@@ -1,7 +1,7 @@
 <!-- kind: how-to -->
 # Test a detector on known truth
 
-Use this guide to validate any correlation or regime detector — such as `corrchange`, `hmm`, `bocpd`, or `deco` — before trusting it on live data. You will simulate multi-regime streams with known switch points using `rp.sim.regimes`, run your detector lazily over returns, and measure detection latency and false alarms directly against ground truth.
+Validate any correlation or regime detector—such as `corrchange`, `hmm`, `bocpd`, or `deco`—on multi-regime streams with known switch points. Simulate ground-truth regimes with `rp.sim.regimes`, stream returns through your detector, and measure detection latency and false-alarm rates directly.
 
 ## Prerequisites
 
@@ -98,6 +98,20 @@ planted at row 5000: found at row 5222, 222 rows later
 false alarms: 0
 ```
 
+## Key parameters
+
+Configure regime correlations, block transitions, boundary smoothness, and realistic stream imperfections in `rp.sim.regimes` with these parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `m` | required | Number of simulated level columns (`x_1` through `x_m`); take `.diff()` before feeding correlation detectors. |
+| `states` | required | Sequence of equicorrelation scalars or full `m × m` correlation matrices, one per hidden regime. |
+| `transition` | required | Markov transition matrix governing regime switches across consecutive blocks. |
+| `n_blocks` / `rows_per_block` | required | Number of blocks and rows per block (override per-state block lengths with `durations`). |
+| `design` / `smooth_rows` | `"step"`, `0` | Boundary shape: `"step"` for abrupt jumps or `"smooth"` interpolating linearly over `smooth_rows`. |
+| `phi` / `noise` / `async_rates` | `0.0`, `0.0`, `None` | Stream perturbations: return autocorrelation (`phi`), level observation noise (`noise`), and per-series observation rates (`async_rates`). |
+| `seed` | `0` | Random seed reproducing identical simulated frames under the same NumPy version. |
+
 ## Check that it worked
 
 **Evaluate false alarms on stationary null streams across multiple random seeds.** Because false alarms are rare, one run is too noisy to judge calibration. This script runs `watch` across ten 6,000-row streams held constant at `0.35`, reusing `watch` and `pl` from [Score the detector against the truth](#score-the-detector-against-the-truth) and `rp` from [Simulate a stream whose truth is known](#simulate-a-stream-whose-truth-is-known):
@@ -123,4 +137,13 @@ flags on 60,000 rows with no change: 5
 | detection delay too slow to act on | baseline history is long, requiring more post-switch rows to cross | shorten `window_rows` (or `window_size`) and re-measure null false alarms, since shorter baselines fire more easily |
 | excess flags on stationary streams | `alpha` is too loose, or autocorrelation / noise / asynchrony breaks detector assumptions | turn on `phi`, `noise`, and `async_rates` one at a time to isolate the cause; see [Detect a break](detect-a-break.md#watch-the-features-correlations-with-corrchange) for `corrchange` boundaries and reset behavior |
 
-See [REGIMES.md](../REGIMES.md) for multi-seed benchmarks comparing `hmm`, `corrchange`, `bocpd`, `deco`, and `rcov` across every perturbation.
+To compare two predictive models on real streams rather than validating a regime detector on synthetic truth, use [Compare two models](compare-two-models.md); once your benchmark harness is ready, tune detector parameters directly in [Detect a break](detect-a-break.md) or [Choose a changepoint hazard](choose-a-changepoint-hazard.md).
+
+## Next steps
+
+Extend this workflow with these related guides and references:
+
+- [Regime benchmarks](../REGIMES.md) — multi-seed benchmarks comparing `hmm`, `corrchange`, `bocpd`, `deco`, and `rcov` across perturbations.
+- [Detect a break](detect-a-break.md#watch-the-features-correlations-with-corrchange) — tune `corrchange` window, monitor, and sequential modes.
+- [Choose a changepoint hazard](choose-a-changepoint-hazard.md) — calibrate `bocpd` run-length priors and hazard spans.
+- [Keep HMM states on their regimes](keep-hmm-states-on-their-regimes.md) — stabilize online `hmm` emission covariances and warm-up buffers.

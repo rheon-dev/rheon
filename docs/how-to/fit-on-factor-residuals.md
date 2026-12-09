@@ -72,6 +72,19 @@ stage2 = rp.spec.ewridge(
    .sink_parquet("fitted.parquet"))
 ```
 
+## Key parameters
+
+Configure forward formula targets, embargo alignment, hard-window memory, robust HAC errors, and unnesting with these parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `targets` (`stage2`) | required | Accepts forward `rp.ops.*(..., reverse=True)` expressions aliased with `.alias("name")` to compute look-ahead targets without leakage. |
+| `window_size` (`ewridge`) | `None` | Sets a hard clock window on the stage-2 Gram; pair with `half_life=float("inf")` for equal weights or a finite `half_life` for decay inside the window. |
+| `embargo` (`ewridge`) | `None` | Holds each row until `embargo` clock units pass before learning; must be at least the forward target's `window_size`. |
+| `emit_robust_se` / `horizon_rows` | `False` / `None` | Enables `se_coef_hac` over `2 × horizon_rows` Newey-West lags; set `horizon_rows` explicitly whenever a `clock` is present. |
+| `snapshot_every` (`ewridge`) | `None` (every row) | Thins hard-window Gram snapshots to trade a small coverage band for proportionally lower per-group memory. |
+| `separator` (`.rheon.unnest`) | `None` | Prefixes every unnested field with `<spec><separator>` (such as `"."`) so shared field names like `weight_sum` never collide. |
+
 ## Check that it worked
 
 **Compare each instrument's final stage-2 coefficients and `se_coef_hac` against the planted values.** Because `coef` is emitted on each group's last row per chunk by default, filter to non-null rows and take each instrument's final entry. This code reads `fitted.parquet` written in [Build the pipeline](#build-the-pipeline):
@@ -93,7 +106,15 @@ b, resid_d1: planted -0.300, estimated -0.282 (se_coef_hac 0.020)
 
 **Expect `se_coef_hac` to remain null during warm-up.** Diagnostics fold residuals only once the model is [ready](../GLOSSARY.md#warm-up-and-readiness) and the stream has reached 95% of steady state on the model's longest memory. Under a hard window with `half_life=float("inf")`, that equivalent half-life is roughly `window_size / 2.885`, so 95% takes about 1.5 hard windows (`t` around 1,500 here).
 
-See [Check a two-stage fit](check-a-two-stage-fit.md) for calibration and standard-error diagnostics across both stages.
+| what you see | what it means | what to do |
+|---|---|---|
+| `ValueError` refusing `embargo` shorter than the target window | learning a row before its forward window closes would leak future values | set `embargo` to at least the forward target's `window_size` |
+| `ValueError` naming `window_size` and `half_life` | a hard window requires an explicit `half_life` | pass `half_life=float("inf")` for equal weights or a finite `half_life` |
+| `se_coef_hac` stays null on early rows or warns of horizon 0 | diagnostics wait for 95% steady state, and clocked specs default `horizon_rows` to `0` | inspect rows past ~1.5 hard windows and pass `horizon_rows` explicitly |
+| `DuplicateError` from `.rheon.unnest` | multiple specs share field names like `weight_sum` | pass `separator="."` or extract needed fields via `.struct.field(...)` |
+| high RAM on millions of rows with `with_columns` between stages | Parquet read-ahead outpaces stage 2 | run both banks inside a `collect_batches` loop or thin hard-window snapshots with `snapshot_every` |
+
+When all factor inputs can enter one regression directly without stage-1 residualization, fit a single `ewridge` with `feature_sets` ([Choose a ridge and a half-life](choose-a-ridge-and-half-life.md)) or compare subsets offline from a saved Gram ([Fit a ridge from a Gram](fit-a-ridge-from-a-gram.md)). See [Check a two-stage fit](check-a-two-stage-fit.md) for calibration and standard-error diagnostics across both stages.
 
 ## If `rheon.unnest` refuses the output
 
@@ -135,3 +156,12 @@ the loop's predictions are the query's: True
 ```
 
 **By default, a hard window keeps one running-sum snapshot per row inside the window**, so memory scales with rows per window per group. Pass `snapshot_every` on the second ridge to thin snapshots: setting `snapshot_every=10` stores one-tenth as many snapshots, keeping window coverage between `window_size` minus 10 and `window_size`. Measured on an Apple M4 Pro, each snapshot adds roughly 1.3 KB to peak memory, so a two-hour hard window at one row per second (7,200 snapshots) uses about 9 MB per group.
+
+## Next steps
+
+Extend this workflow with these related guides and references:
+
+- [Check a two-stage fit](check-a-two-stage-fit.md) — audit calibration, influence, and robust standard errors across chained banks.
+- [Make a target that looks ahead](make-a-target-that-looks-ahead.md) — build causal forward formula targets with `reverse=True` and `embargo`.
+- [Check a coefficient's standard error](check-standard-errors.md) — choose between plain, HC0, HC2, HAC, and session-clustered SEs.
+- [Bound memory](bound-memory.md) — control Polars read-ahead, snapshot thinning, and bank-wide byte caps on multi-stage queries.

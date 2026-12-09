@@ -9,7 +9,7 @@ Before you start, make sure you have:
 
 - rheon installed with Polars, plus NumPy for the recipe (which builds its own Parquet input).
 - Your target series in a column ordered by its [clock](../GLOSSARY.md#time), one row per step. To fit an independent autoregression per group, pass a `group` column ([Fit one model per group](fit-one-model-per-group.md)).
-- Familiarity with [`rp.spec.ar`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ar) parameters and its equations in [MODELS.md](../MODELS.md#ar--an-autoregression-on-the-targets-own-past).
+- Familiarity with [`rp.spec.ar`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ar) parameters and its equations in [MODELS.md](../models/linear.md#ar--an-autoregression-on-the-targets-own-past).
 
 ## Fit the lags and choose how many
 
@@ -77,6 +77,19 @@ intercept 2.008, lag1 0.612, lag2 -0.307, lag3 0.000, lag4 0.000, lag5 0.000, la
 
 BIC selects `2` lags and recovers coefficients close to the planted `0.6` and `−0.3`, zeroing lags `3` through `10`.
 
+## Key parameters
+
+Control lag orders, online model selection, clock spacing, and regularization on `rp.spec.ar` with these six parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `lags` | required | Integer maximum lag order (`1..lags`) or explicit list of positive lags (such as `[1, 2, 24]`). |
+| `select` | `None` | Online lag-order selector (`"aic"`, `"bic"`, or `"hqic"`) evaluating orders `0..lags` on every row; requires `ridge=0` (or omitted). |
+| `half_life` | required (or `lam`) | Decay half-life in rows or clock units (`float("inf")` weighs all history equally). |
+| `features` | `None` | Optional exogenous feature columns known at prediction time, appended after the lag coefficients in `coef`. |
+| `spacing` | `None` | Fixed clock interval per lag step on a clocked stream so missing timestamps leave holes instead of shifting lags. |
+| `ridge`, `window_size` | `0`, `None` | Optional L2 penalty (refused beside `select`) and optional hard clock window cutoff (`closed="right"` by default). |
+
 ## Check the result
 
 **Compare the mean of squared `resid_<t>` against the target's unconditional variance.** A useful autoregression achieves lower squared error than the raw series variance and approaches the underlying noise variance once correctly specified.
@@ -88,4 +101,13 @@ BIC selects `2` lags and recovers coefficients close to the planted `0.6` and `�
 | the chosen order hits `lags` on most rows | the series carries autocorrelation beyond your maximum lag cap | increase `lags`, or pass an explicit lag list that includes a seasonal lag |
 | `ValueError` saying `select` requires `ridge` `0` | AIC, BIC, and HQIC compare unpenalized least-squares fits | omit `ridge` (or set `ridge=0`) when using `select` |
 
-See `ar`'s [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ar) for all parameters (including `window_size` for a hard cutoff) and [OUTPUTS.md](../OUTPUTS.md#ar) for every output field. For seasonal cycles, see [Forecast a seasonal series](forecast-a-seasonal-series.md) (`sarima` and seasonal `holt`). For multiple interacting series, see [Forecast several series together](forecast-several-series-together.md) (`vector_ar`).
+For repeating seasonal cycles with moving-average terms or damped trends, switch to `sarima` or seasonal `holt` ([Forecast a seasonal series](forecast-a-seasonal-series.md)); for multiple interacting series, switch to `vector_ar` ([Forecast several series together](forecast-several-series-together.md)).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Forecast a seasonal series](forecast-a-seasonal-series.md) — fit `sarima` or seasonal Holt-Winters when periodic structure dominates.
+- [Forecast several series together](forecast-several-series-together.md) — fit joint lags and Granger tests across series with `vector_ar`.
+- [`ar` reference](../models/linear.md#ar--an-autoregression-on-the-targets-own-past) — lag buffer rules, information criteria, and clock-spacing equations.
+- [`ar` output fields](../OUTPUTS.md#ar) — every prediction, residual, and lag coefficient field emitted by `ar`.

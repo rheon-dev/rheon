@@ -85,11 +85,23 @@ The checkpointed two-part run matches one uninterrupted pass bit for bit on both
 
 **Exchange checkpoints seamlessly with Rust programs.** The `rheon-bank` crate exposes `checkpoint::load`, `checkpoint::save`, and `checkpoint::bytes` alongside `Bank::load_bytes`, allowing pipelines to hand off between Python and Rust at any checkpoint ([Run a bank from Rust](run-a-bank-from-rust.md)).
 
+## Key parameters
+
+Bundle, reload, and wire per-stage states across chained operators with these parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `path` (`save_checkpoint`) | required | Destination checkpoint path written via a temporary sibling, flushed, and renamed atomically. |
+| `stages` (`save_checkpoint`) | required | Mapping from stage names to state file paths, `ModelBank` instances, or raw state bytes. |
+| `source` (`load_checkpoint`) | required | Checkpoint path or raw bytes; returns a `dict[str, bytes]` preserving the saved stage order. |
+| `save_state` (stage operators & `fit_predict`) | `None` | Temporary file path where each stage writes its end-of-part state for bundling. |
+| `load_state` (stage operators & `fit_predict`) | `None` | Prior stage state: stream operators accept raw bytes directly, while `.rheon.fit_predict` takes `rp.ModelBank.load_bytes(blob)`. |
+
 ## Check the result
 
 **Concatenate the multi-part outputs with `pl.concat` and verify exact equality against one uninterrupted pass** on a sample small enough to run both ways.
 
-| error | cause | fix |
+| what you see | what it means | what to do |
 |---|---|---|
 | file is not a checkpoint (names actual kind) | `load_checkpoint` was passed a single stage's state file | pass the checkpoint path, or load the state file directly in its stage |
 | stage state is damaged or is itself a checkpoint | invalid bytes or nested checkpoint passed to `save_checkpoint` | pass each stage's own saved state file, `ModelBank`, or bytes |
@@ -97,4 +109,14 @@ The checkpointed two-part run matches one uninterrupted pass bit for bit on both
 | `with_windows` `load_state` reports mismatched formulas | resumed call changed formulas or clock keywords | pass identical `with_windows` arguments on every part |
 | `OSError` noting checkpoint is in place but not known to survive power loss | filesystem could not flush the directory after renaming | defer committing input offsets until a subsequent checkpoint succeeds |
 
-See the API reference for [`save_checkpoint`](https://rheon-dev.github.io/rheon/stream.html#rheon.polars.stream.save_checkpoint) and [`load_checkpoint`](https://rheon-dev.github.io/rheon/stream.html#rheon.polars.stream.load_checkpoint) for every argument and error class.
+For a single-stage pipeline containing only a model bank or only `.rheon.with_windows`, skip checkpoint bundling and use `save_state=` and `load_state=` directly as in [Resume from a saved state](resume-from-a-saved-state.md) or [Resume a window run](resume-a-window-run.md).
+
+## Next steps
+
+Extend this workflow with these related guides and references:
+
+- [Resume from a saved state](resume-from-a-saved-state.md) — continue a standalone model bank across files and handle overlapping timestamps.
+- [Resume a window run](resume-a-window-run.md) — save and restore `.rheon.with_windows` state on its own.
+- [Run a bank from Rust](run-a-bank-from-rust.md) — load the same checkpoint file in Rust via `rheon_bank::checkpoint::load`.
+- [State and resuming](../explanation/state-and-resuming.md) — how state serialization preserves bit-exact parity across chunk cuts and resets.
+- [`save_checkpoint`](https://rheon-dev.github.io/rheon/stream.html#rheon.polars.stream.save_checkpoint) and [`load_checkpoint`](https://rheon-dev.github.io/rheon/stream.html#rheon.polars.stream.load_checkpoint) API references — full parameter signatures and error classes.

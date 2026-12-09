@@ -66,6 +66,19 @@ head(500), then the rest: 500 rows, then 2500; one run's output: True
 
 **Always pass `session=` (such as the trading date) when your clock starts over at the same timestamp each day.** Otherwise the next day's file opens with the exact same timestamp as the saved file and looks like the same input. **Similarly, if distinct inputs can share identical values at the cut boundary (such as a fixed daily grid), resume only on the original input** so another file is not mistaken for it.
 
+## Key parameters
+
+Control state persistence, clock boundaries, and open-group memory on `rp.stream.with_windows` and `.rheon.with_windows` with these main parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `save_state` | `None` | Writes running sums and buffered open forward-window rows to disk when the query or slice ends. |
+| `load_state` | `None` | Reloads a saved state path or bytes when the query is built; formulas, `ties`, and clock settings must match. |
+| `clock` / `gap_cap` | `None` | Clock column and maximum step before a clock break closes open windows (`gap_cap` is required with `clock`). |
+| `session` | `None` | Resets windows at session boundaries and prevents a new day's opening timestamp from colliding with a sliced save. |
+| `group` | `None` | Tracks independent window and resume state per group key. |
+| `max_total_bytes` | `None` | Caps total open-group state bytes across all window operators (`float("inf")` disables the cap). |
+
 ## Check the result
 
 **Concatenate the multi-part outputs with `pl.concat` and verify exact equality against one uninterrupted pass**, as shown in both recipes above.
@@ -97,4 +110,22 @@ except (ValueError, pl.exceptions.ComputeError) as e:                # wrapped i
 with_windows: the state was saved from a slice of its input, and this is another input: it starts before the last row the state read
 ```
 
-For the full contract matrix and verification tests, see [A window run's state](../STATE-WORKFLOW.md#a-window-runs-state).
+Common resume errors follow directly from formula or boundary mismatches:
+
+| what you see | what it means | what to do |
+|---|---|---|
+| `ValueError` on `load_state=` naming formulas, `ties`, or clock settings | the resumed query differs from the query that saved the state | pass identical window formulas, `ties`, and clock keywords on save and load |
+| error naming `another input` or an overlapping timestamp | the next file starts at or before the last processed timestamp without starting a new session | cut files strictly between timestamps, pass `session=`, or use `rp.ops.active_time` |
+| next day's file mistaken for the previous sliced file | the clock starts at the same wall time each day with no `session=` column | pass `session=` (such as trading date) on both save and resume |
+| `ValueError` naming a newer state version | the state was written by a newer rheon release than the current build | upgrade rheon to at least the release that saved the state |
+
+When you need to save and resume a window operator together with a downstream model bank as one atomic unit, use [Checkpoint a pipeline of stages](checkpoint-a-pipeline-of-stages.md); to resume a model bank alone, see [Resume from a saved state](resume-from-a-saved-state.md).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Checkpoint a pipeline of stages](checkpoint-a-pipeline-of-stages.md) — persist window stages and model banks atomically with `rp.stream.save_checkpoint`.
+- [Resume from a saved state](resume-from-a-saved-state.md) — continue model bank learning across file cuts and overlapping inputs.
+- [Make features that look back over the stream](make-window-features.md) — build causal backward and forward window features before a bank.
+- [A window run's state](../STATE-WORKFLOW.md#a-window-runs-state) — full contract matrix and verification rules for saved window states.

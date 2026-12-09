@@ -9,7 +9,7 @@ Before you start, make sure you have:
 
 - rheon installed with Polars, plus NumPy for the recipe (which generates its own Parquet input).
 - Feature columns and a target column within its family's valid domain, ordered by [clock](../GLOSSARY.md#time). Any out-of-domain value (such as `0` under `"gamma"`) raises an error naming the row.
-- Familiarity with [`rp.spec.glm`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.glm) parameters and the equations in [MODELS.md](../MODELS.md#glm--generalized-linear-models-poisson-gamma-binomial-tweedie). If you have very wide feature sets on a count target and prefer `O(k)` gradient steps in `sgd` (`loss="poisson"`) over Newton steps, see [Fit a count target](fit-a-count-target.md).
+- Familiarity with [`rp.spec.glm`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.glm) parameters and the equations in [MODELS.md](../models/linear.md#glm--generalized-linear-models-poisson-gamma-binomial-tweedie). If you have very wide feature sets on a count target and prefer `O(k)` gradient steps in `sgd` (`loss="poisson"`) over Newton steps, see [Fit a count target](fit-a-count-target.md).
 
 ## Fit the model
 
@@ -85,6 +85,19 @@ shape: (6, 3)
 
 Every fitted coefficient lands within `0.01` of its planted value, and `"tweedie"` handles the `52.8%` exact zero claims that `"gamma"` would refuse.
 
+## Key parameters
+
+Control the target family, link function, Tweedie variance power, regularization, and startup refit budget on `rp.spec.glm` with these six parameter groups:
+
+| parameter | default | effect |
+|---|---|---|
+| `family` | `"poisson"` | Target distribution: `"poisson"` (counts), `"gamma"` (strictly positive), `"binomial"` (`[0, 1]`), or `"tweedie"` (non-negative with zeros). |
+| `link` | `"log"` (`"logit"` for `"binomial"`) | Mean-to-linear link (`"log"`, `"logit"`, `"inverse"`, or `"power"`); keep the default unless a model requires canonical links. |
+| `var_power` | `1.5` (`"tweedie"` only) | Tweedie variance power strictly between `1` and `2` (`Var(y) ∝ μ^var_power`); refused on other families. |
+| `ridge` | `1.0` | L2 penalty scaled by each feature's mean square so predictions stay invariant to feature rescaling. |
+| `refit_rows`, `refit_span` | adaptive (`max_state_bytes`) | Opening rows or clock span buffered for full Fisher-scoring startup refits; set `refit_rows=0` to disable startup refits. |
+| `max_step`, `max_state_bytes` | `None` (`1.0` if refit off), `262144` (256 KB) | Newton step cap and per-group byte limit for startup refit buffers (`refit_budget` caps total MiB across groups at `320`). |
+
 ## Check the result
 
 **Compare mean out-of-sample `pred_<t>` against mean observed target values.** With an intercept, a well-fitted GLM is calibrated in the mean, so predicted and observed averages should align closely after warm-up:
@@ -113,4 +126,13 @@ All three families calibrate within `0.6%` of the observed target means.
 | slopes shrink strongly toward `0` | a feature sits far from `0` relative to its spread, inflating its `ridge` mean-square penalty | center the feature before the bank, or lower `ridge` |
 | `pred_<t>` turns null under `link="inverse"` or `"power"` | canonical links require `x'β` to stay strictly above `0` to give a valid mean | keep the default log link |
 
-See `glm`'s [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.glm) for all parameters (`ridge`, `refit_rows`, `refit_span`, `max_step`, `max_state_bytes`, and `refit_budget`) and [OUTPUTS.md](../OUTPUTS.md#glm) for every output field. For `O(k)` gradient steps on wide count regressions with `sgd`, see [Fit a count target](fit-a-count-target.md).
+For wide count or binary feature sets where `O(k)` gradient steps outperform `O(k²)` Fisher scoring, switch to `sgd(loss="poisson")` ([Fit a count target](fit-a-count-target.md)) or `ftrl` ([Choose `ftrl`'s penalties](choose-ftrl-penalties.md)). For explicit state-space drift with uncertainty on counts or probabilities, use `kalman` ([Filter counts or probabilities with Kalman](filter-counts-or-probabilities-with-kalman.md)).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Fit a count target](fit-a-count-target.md) — use `sgd(loss="poisson")` for fast `O(k)` gradient updates on wide count streams.
+- [Filter counts or probabilities with Kalman](filter-counts-or-probabilities-with-kalman.md) — track drifting latent states on Poisson or binomial observations.
+- [`glm` reference](../models/linear.md#glm--generalized-linear-models-poisson-gamma-binomial-tweedie) — Fisher-scoring updates, startup refits, and link equations.
+- [`glm` output fields](../OUTPUTS.md#glm) — every prediction, residual, and diagnostic column emitted by `glm`.

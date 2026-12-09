@@ -77,6 +77,17 @@ print(pl.read_parquet("blocks.parquet").select("group", "rows_fed").rows())
 [('0', 100), ('1', 100), ('2', 100)]
 ```
 
+## Key parameters
+
+Control when groups close and how closed summary rows leave the bank with these main parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `group_close` (on spec) | `None` | Closes groups automatically on rising keys (`"monotone"`) or session boundaries (`"session"`). |
+| `closed_groups` (on `fit` / `fit_predict`) | `None` | Drains closed rows after each chunk and writes them atomically to a Parquet file on completion. |
+| `drop` (on `bank.closed_groups`) | `True` | Removes returned rows from the bank's queue; set `False` to peek without clearing the queue. |
+| `spec` (on `bank.closed_groups`) | `None` | Filters drained closed rows to a single spec name when the bank holds multiple specs. |
+
 ## Check that it worked
 
 **Compare a closed row against `bank.gram()` on a separate bank fed only that group's rows.** The packed `means`, `comoments`, and `weight_sum` match to the bit. This check uses `blocks`, `by_block`, and `closed` from [Close each group as its rows end](#close-each-group-as-its-rows-end):
@@ -94,4 +105,20 @@ print(all(row[k] == still_open[k].tolist() for k in ["means", "comoments"]), row
 True True
 ```
 
-See [Repair and score a correlation matrix](repair-and-score-a-correlation-matrix.md) to work with correlation matrices unpacked from closed rows.
+| what you see | what it means | what to do |
+|---|---|---|
+| the final group is absent from `closed_groups()` | no later key or session arrived to prove the final group ended | read the final open group with `bank.gram()` |
+| `ValueError` under `"monotone"` naming a row or dtype | keys stepped down, contained null, or used float or temporal dtypes | cast group keys to integer or zero-padded text and sort before the bank |
+| `ValueError` refusing `group_close` on the spec | the spec also sets `embargo`, `label_clock`, or a formula target | remove delayed-learning options, or drop old keys manually with `bank.drop_groups` |
+| bank memory or saved state keeps growing | unread closed rows remain queued inside the bank | drain `bank.closed_groups()` periodically or pass `closed_groups=` to write to disk |
+
+When group keys interleave indefinitely rather than closing in order, free inactive keys manually with `bank.drop_groups` or enforce a bank cap in [Bound a run's memory](bound-memory.md).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Keep a Gram per block in one pass](fit-weekly-grams-in-one-pass.md) — accumulate weekly Grams with `group_close="monotone"` and pool blocks afterward.
+- [Read Grams from saved files](read-grams-from-saved-files.md) — unpack saved closed rows with `rp.gram.from_row` or plain NumPy.
+- [Repair and score a correlation matrix](repair-and-score-a-correlation-matrix.md) — clean and evaluate correlation matrices unpacked from closed rows.
+- [Bound a run's memory](bound-memory.md) — cap total bank state when active groups grow across chunks.

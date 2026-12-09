@@ -9,7 +9,7 @@ Prepare the following before adjusting `ftrl` regularization:
 
 - rheon installed with Polars, plus NumPy for the synthetic Parquet examples.
 - An optional [clock](../GLOSSARY.md#time) column paired with `gap_cap`. Without a clock, each row advances time by `1` unit (the first script's clock `t` steps by `1` per row).
-- The parameter definitions in [`rheon.spec.ftrl`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ftrl): `alpha` (learning-rate scale, default `0.1`), `beta` (smoothing, default `1.0`), `l1` (L1 sparsity threshold, default `0.0`), and `l2` (L2 shrinkage, default `1.0`). See [MODELS.md](../MODELS.md#ftrl--online-logistic-regression) for the update equation.
+- The parameter definitions in [`rheon.spec.ftrl`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ftrl): `alpha` (learning-rate scale, default `0.1`), `beta` (smoothing, default `1.0`), `l1` (L1 sparsity threshold, default `0.0`), and `l2` (L2 shrinkage, default `1.0`). See [MODELS.md](../models/linear.md#ftrl--online-logistic-regression) for the update equation.
 
 ## Work out how hard the penalties shrink the fit
 
@@ -18,7 +18,7 @@ Prepare the following before adjusting `ftrl` regularization:
 1. **Compute the effective mean-scale ridge `(1 − f)(beta/alpha + l2)`.** At the defaults (`beta/alpha + l2 = 11`), `half_life=100` produces an effective ridge of `0.076`.
 2. **Check the shrinkage factor `1 / (1 + r)` on the intercept.** Because the intercept multiplies the constant `1`, a constant target of `5` under `loss="squared"` shrinks to `4.65` at `half_life=100` and `4.96` at `1000`.
 3. **Reduce `beta` and `l2`, or lengthen `half_life`, to lighten shrinkage.** Setting `beta=0.1, l2=0` cuts `beta/alpha + l2` from `11` down to `1`. A longer half-life reduces `1 − f`, and higher row weights or denser arrivals outweigh fixed penalties sooner.
-4. **Switch to [`lasso`](../MODELS.md#lasso--lasso-path-its-penalty-chosen-as-it-runs) when `l1` sparsity must stay invariant to row weights and density.** `lasso` applies its penalty on the normalized mean scale.
+4. **Switch to [`lasso`](../models/linear.md#lasso--lasso-path-its-penalty-chosen-as-it-runs) when `l1` sparsity must stay invariant to row weights and density.** `lasso` applies its penalty on the normalized mean scale.
 
 **Penalty bias hits 0/1 logistic targets hardest**, since logistic curvature is at most `0.25` and pins log-odds weakly. Across 50 seeds of a two-feature logistic stream at `half_life=200` (one row per clock unit), default penalties sat up to `0.41` away from decayed maximum likelihood in at least one coefficient. Switching to `beta=0.1, l2=0` cut that gap to `0.17`.
 
@@ -106,6 +106,37 @@ as_they_stand: kept ['x3', 'x4', 'x5', 'x6', 'x7', 'x8', 'x9']; classed right 0.
 
 Unstandardized `l1` drops all three active features and keeps all seven noise columns, reducing accuracy to a coin flip (`0.50`). Enabling `standardize=True` recovers the exact three true features (`0.78` accuracy).
 
+## Key parameters
+
+Control `ftrl`'s learning scale, L1 sparsity, L2 shrinkage, loss, and feature scaling with these parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `alpha` | `0.1` | Per-coordinate learning-rate scale; larger values lower the effective ridge `(1 − f)(beta/alpha + l2)` and move weights faster. |
+| `beta` | `1.0` | Smoothing constant stabilizing early gradient steps; contributes `beta / alpha` (`10` at defaults) to fixed-mass regularization. |
+| `l1` | `0.0` | L1 sparsity threshold zeroing slopes whose summed gradient stays below `l1`. |
+| `l2` | `1.0` | Fixed-mass L2 ridge penalty added on top of `beta / alpha`. |
+| `loss` | `"logistic"` | Objective function: `"logistic"` for 0/1 probabilities or `"squared"` for continuous targets. |
+| `standardize` | `False` | Scales features by their running spread before applying `l1`, `l2`, `alpha`, and `beta`; reported `coef` converts back to original units. |
+
 ## Check the result
 
-**Compare your `ftrl` fit against an unpenalized reference on identical rows.** On a known level, verify the fitted intercept matches `1 / (1 + r)` of the true mean. On real squared-loss streams, run [`ewridge`](../MODELS.md#ewridge--exponentially-weighted-ridge-regression) with `ridge=0` and the same half-life alongside `ftrl` to see how hard the penalties pull each coefficient. See [Choose a learning rate](choose-a-learning-rate.md#choose-ftrls-alpha) for tuning `alpha`, which moves the same effective ridge.
+**Compare your `ftrl` fit against an unpenalized reference on identical rows.** On a known level, verify the fitted intercept matches `1 / (1 + r)` of the true mean. On real squared-loss streams, run [`ewridge`](../models/linear.md#ewridge--exponentially-weighted-ridge-regression) with `ridge=0` and the same half-life alongside `ftrl` to see how hard the penalties pull each coefficient. See [Choose a learning rate](choose-a-learning-rate.md#choose-ftrls-alpha) for tuning `alpha`, which moves the same effective ridge.
+
+| what you see | what it means | what to do |
+|---|---|---|
+| intercept or slopes shrink far below truth at short `half_life` | fixed-mass `beta/alpha + l2` dominates the decayed weight | lower `beta` and `l2` (such as `beta=0.1, l2=0.0`) or lengthen `half_life` |
+| `l1` drops predictive small-scale columns and keeps large-scale noise | unstandardized `l1` evaluates gradients in raw feature units | set `standardize=True` and re-tune `l1` on unit-spread features |
+| feature sparsity changes when row weights or arrival density change | `ftrl` penalties sit on fixed sum scale rather than normalized mean scale | rescale `l1`/`l2` with arrival rate, or switch to `lasso` |
+| logistic accuracy stalls near 50% despite informative features | `l1` threshold exceeds the logistic gradient mass (`<= 0.25` curvature) | lower `l1` and verify `strict_binary=True` catches non-0/1 target rows |
+
+Switch to [`lasso`](../models/linear.md#lasso--lasso-path-its-penalty-chosen-as-it-runs) when you need continuous-target L1 selection invariant to arrival density ([Choose columns on the lasso path](choose-columns-on-the-lasso-path.md)), or to [`glm`](../models/linear.md#glm--generalized-linear-models-poisson-gamma-binomial-tweedie) for count and positive-target distributions beyond binary logistic.
+
+## Next steps
+
+Extend this workflow with these related guides and references:
+
+- [Choose a learning rate](choose-a-learning-rate.md#choose-ftrls-alpha) — tune `ftrl`'s `alpha` alongside `sgd` and `pa` step sizes.
+- [Choose columns on the lasso path](choose-columns-on-the-lasso-path.md) — run mean-scale sparse selection online with `lasso`.
+- [`ftrl` reference](../models/linear.md#ftrl--online-logistic-regression) — update equations, logistic vs. squared loss, and `strict_binary`.
+- [Output fields for `ftrl`](../OUTPUTS.md#ftrl) — exact output field names and dtypes.

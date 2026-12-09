@@ -24,7 +24,7 @@ Use a session blend when per-session shifts fluctuate around a stable long-run r
 3. **Set `session_shrink=f` in `[0, 1]` to choose the long run's share.** At every session change, the model replaces its means and co-moments with `1 − f` of the current session's moments plus `f` of the slow twin's. Setting `0` disables blending, while `1` resets the moments completely to the long run.
 4. **Set `max_rows_between_solves=1` when the new session's first rows must reflect the blend right away.** Coefficients stay at their last [solved](../GLOSSARY.md#fitting-a-model) values until the next scheduled solve reads the blended moments. Solving on every row incorporates the blend on row 1 of the new session so row 2 predicts from it immediately.
 
-**Blending changes only the moments, leaving all weights and readiness counters intact.** The session keeps its `weight_sum`, [Kish's effective sample size](../GLOSSARY.md#the-model-bank-and-what-it-reads), and ridge decay factor (`p` in [`ewridge`'s update](../MODELS.md#the-update)), so warm-up gates and solve schedules stay fixed. A small `f` therefore shifts predictions smoothly by a small amount.
+**Blending changes only the moments, leaving all weights and readiness counters intact.** The session keeps its `weight_sum`, [Kish's effective sample size](../GLOSSARY.md#the-model-bank-and-what-it-reads), and ridge decay factor (`p` in [`ewridge`'s update](../models/linear.md#the-update)), so warm-up gates and solve schedules stay fixed. A small `f` therefore shifts predictions smoothly by a small amount.
 
 Simulate 40 sessions of 300 rows each, drawing per-session slopes independently around a long-run slope of `2` with a 50-row half-life. After 10 warm-up sessions, compare opening slope distance from `2.0` and early-session MSE (first 20 rows of each session) across three blend shares:
 
@@ -69,6 +69,18 @@ session_shrink=1.0: slope off the long run after the first row 0.14; error over 
 
 Noise variance accounts for `0.25` of the MSE, while the remainder comes from opening slope mismatch. Because each session draws an independent slope around `2`, `session_shrink=1.0` predicts the first 20 rows best (`0.511` versus `0.691`). When session slopes persist from day to day, a smaller `f` retains useful carryover.
 
+## Key parameters
+
+Configure session blending and immediate opening-row solves with these core `ewridge` parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `session` | `None` | Column marking session boundaries; every change triggers a moment blend. |
+| `session_gap` | `None` | Numeric decay span applied at each session change (cannot be `"reset"` beside blending). |
+| `session_shrink` | `None` | Long-run share `f` in `[0, 1]` blended into each new session's moments; `0` disables blending and `1` resets moments to the slow twin. |
+| `long_half_life` | `None` | Decay half-life of the slow twin Gram in clock units; set `float("inf")` to retain full history. |
+| `max_rows_between_solves` | `None` | Maximum rows between solves; set `1` so the first row of a new session reflects the blend immediately. |
+
 ## Check the result
 
 **Compare opening-row MSE across two or three values of `session_shrink` (including `0`) in one model bank.** A helpful blend lowers early-session error while letting the session's own rows dominate once enough observations arrive.
@@ -78,3 +90,14 @@ Noise variance accounts for `0.25` of the MSE, while the remainder comes from op
 | predictions stay unchanged right after a session boundary | coefficients keep their previous values until the next solve runs | set `max_rows_between_solves=1` |
 | early-session error climbs as `f` grows | consecutive sessions carry over their slopes, so yesterday's close beats the long-run average | lower `session_shrink`, or omit it |
 | `ValueError` naming `session_shrink` or `long_half_life` | one parameter is missing, `session_shrink` lies outside `[0, 1]`, `session` is missing, or it conflicts with `session_gap="reset"`, `group_close="session"`, or `window_size` | supply both parameters alongside a `session` column and a numeric `session_gap` |
+
+For a full reset between sessions instead of a blend, set `session_gap="reset"` in [Handle sessions, gaps and steps back](handle-sessions-gaps-and-steps-back.md). For fixed or row-varying coefficient priors use `coef_prior` in [Start from a prior fit](start-from-a-prior-fit.md), or use `prior_from` in [Shrink each group's fit toward a parent](shrink-each-groups-fit-toward-a-parent.md) to shrink groups toward a pooled parent.
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Handle sessions, gaps and steps back](handle-sessions-gaps-and-steps-back.md) — configure `session`, `session_gap`, `gap_cap`, and clock policies across boundaries.
+- [Start from a prior fit](start-from-a-prior-fit.md) — anchor a model toward a fixed or time-varying `coef_prior`.
+- [Shrink each group's fit toward a parent](shrink-each-groups-fit-toward-a-parent.md) — borrow strength across groups with `prior_from`.
+- [`ewridge` in MODELS.md](../models/linear.md#ewridge--exponentially-weighted-ridge-regression) — full parameter specification, session-blend equations, and update rules.

@@ -1,7 +1,7 @@
 <!-- kind: how-to -->
 # Merge streams by the clock
 
-Interleave multiple clock-ordered streams—such as separate quote and trade Parquet files—into one globally clock-ordered stream with `rp.stream.merge`. Optionally carry each stream's latest values forward with ages, resume across file cuts, or aggregate ticks into bars. To sample asynchronous series onto a synchronized refresh grid instead, see [Align series that tick at their own times](align-series-that-tick-at-their-own-times.md).
+Interleave multiple clock-ordered streams—such as separate quote and trade Parquet files—into one globally clock-ordered stream with `rp.stream.merge`. Carry each stream's latest values forward with ages, resume cleanly across file cuts, or aggregate merged ticks into bars.
 
 ## Prerequisites
 
@@ -174,11 +174,25 @@ bar 2: 09:30:08 to 09:30:08, trades 1, close 10.04, vwap 10.040, complete False
 
 Bar 0 closes at `09:30:03` (`330` shares total), carrying `130` shares into bar 1, which closes at `09:30:06` (`490` shares total). Single trades larger than `threshold` stay whole in one bar. See [`bars`' API reference](https://rheon-dev.github.io/rheon/stream.html#rheon.polars.stream.bars).
 
+## Key parameters
+
+Control stream tagging, forward-filled columns, step-back handling, and resumable boundary buffers with these `rp.stream.merge` parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `clock` | required | Clock column name sharing one identical dtype (and time unit/zone) across every input stream. |
+| `source` | `"source"` | Name of the output column tagging which input stream supplied each emitted row. |
+| `group` | `None` | Grouping column used for per-group clock validation and per-group `carry` state. |
+| `carry` | `()` | Column name or list of names forward-filled per group alongside `<col>_age` staleness columns. |
+| `on_step_back` | `"error"` | Set `"skip"` to drop late out-of-order rows with a `ReadinessWarning` instead of stopping with an error. |
+| `restart_after_step_back` | `None` | Clock step-back threshold that resets per-group merge and `carry` state (for example, at a new trading day). |
+| `save_state` / `load_state` | `None` | Persist buffered final-timestamp ties and `carry` rows across incremental file cuts. |
+
 ## Check that it worked
 
 **Verify `source` tags and clock monotonicity across resumed parts.** Every row identifies its originating stream and the merged clock never decreases within a group.
 
-| symptom | cause | remedy |
+| what you see | what it means | what to do |
 |---|---|---|
 | step-back error naming one input stream and row | that input stream is not globally sorted by `clock` | sort that stream by `clock`; pass `restart_after_step_back` for legitimate day resets, or `on_step_back="skip"` to drop late rows with a `ReadinessWarning` |
 | clock-kind mismatch error naming two streams | clock columns differ in dtype, time unit, or time zone | cast every stream's clock to one dtype, such as `pl.col("ts").dt.cast_time_unit("us")` |
@@ -187,4 +201,13 @@ Bar 0 closes at `09:30:03` (`330` shares total), carrying `130` shares into bar 
 | fewer rows emitted when using `save_state` | rows on the final timestamp are held until the next part confirms no earlier-listed ties arrive | resume the next part with `load_state=`, which emits those rows first |
 | null carried column after prior non-null observations | row belongs to another `group` or a newly reset day under `restart_after_step_back` | ensure `group=` matches your downstream grouping; each reset day waits for its own first observation |
 
-See [`merge`'s API reference](https://rheon-dev.github.io/rheon/stream.html#rheon.polars.stream.merge) for all options.
+To sample asynchronous series onto a synchronized refresh-time grid instead of keeping every tick interleaved, switch to `rp.stream.refresh_time` in [Align series that tick at their own times](align-series-that-tick-at-their-own-times.md). For tick, volume, dollar, or imbalance bars from one stream, see [Aggregate ticks into bars](aggregate-ticks-into-bars.md).
+
+## Next steps
+
+Extend this workflow with these related guides and references:
+
+- [Align series that tick at their own times](align-series-that-tick-at-their-own-times.md) — synchronize asynchronous streams onto refresh-time bars for multivariate models.
+- [Aggregate ticks into bars](aggregate-ticks-into-bars.md) — build volume, dollar, and tick-rule imbalance bars with resumable bar state.
+- [Checkpoint a pipeline of stages](checkpoint-a-pipeline-of-stages.md) — save `merge`, window, and model-bank states together in one atomic checkpoint.
+- [`rp.stream.merge`](https://rheon-dev.github.io/rheon/stream.html#rheon.polars.stream.merge) and [`rp.stream.bars`](https://rheon-dev.github.io/rheon/stream.html#rheon.polars.stream.bars) API references — complete parameter signatures and memory-cap notes.

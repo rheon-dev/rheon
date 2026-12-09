@@ -9,7 +9,7 @@ Before you start, make sure you have:
 
 - rheon installed with Polars, plus NumPy for generating synthetic data and saving it to Parquet.
 - A score column and a binary target (`1` when the event occurred, `0` otherwise) ordered by [clock](../GLOSSARY.md#time). Any numeric target works, while binary `0`/`1` targets calibrate probabilities. Add a `group` column for per-segment calibration ([Fit one model per group](fit-one-model-per-group.md)).
-- Reference documentation for [`rp.spec.isotonic`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.isotonic) and algorithm details in [MODELS.md](../MODELS.md#isotonic--a-monotone-function-of-one-feature).
+- Reference documentation for [`rp.spec.isotonic`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.isotonic) and algorithm details in [MODELS.md](../models/linear.md#isotonic--a-monotone-function-of-one-feature).
 
 ## Turn the score into a probability
 
@@ -114,6 +114,19 @@ hl_1000: rows 8,000 to 9,999 0.0248, rows from 15,000 0.0215
 
 Before the shift, keeping every row achieves the lowest error (`0.0132`). After the shift, undecayed calibration stays over `0.08` off (`0.0843`) while `last_2000` (`0.0239`) and `hl_1000` (`0.0215`) track the new curve—trading slightly higher variance on stable stretches for rapid drift recovery.
 
+## Key parameters
+
+Control monotonicity, boundary handling, adaptation speed, and state memory on `rp.spec.isotonic` with these six parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `increasing` | `True` | Fit a non-decreasing step function (`True`) or a non-increasing one (`False`, such as for distances). |
+| `out_of_bounds` | `"nan"` | Withhold scores outside the seen feature range (`"nan"`) or clip them to the nearest endpoint (`"clip"`). |
+| `y_min`, `y_max` | `None` | Optional lower and upper bounds clamping fitted predictions (for example, `0.0` and `1.0`). |
+| `window_rows`, `window_size` | `None` | Hard trailing window in rows or clock units so calibration tracks drifting score distributions and caps state size. |
+| `half_life` | `None` (no decay) | Exponential decay half-life in rows or clock units; keeps all distinct score values unless paired with a window. |
+| `max_state_bytes` | `262144` (256 KB) | Per-group byte limit for stored score points; exceeding it refuses the run until scores are rounded or windowed. |
+
 ## Check the result
 
 **Compare calibrated probabilities against raw scores with `rp.eval.classification_metrics` and `rp.eval.reliability_bins`.** Expected calibration error (`ece`) and Brier score should drop sharply while ROC AUC stays nearly unchanged because monotone transforms preserve score rank order:
@@ -146,7 +159,7 @@ shape: (5, 5)
 
 ROC AUC dips slightly (`0.7107` to `0.7087`) because a step function assigns identical probabilities to scores pooled into the same plateau, creating ties.
 
-| symptom | cause | fix |
+| what you see | what it means | what to do |
 |---|---|---|
 | `pred_<t>` is null with `not_identified` at extreme scores | score falls outside the learned range under `out_of_bounds="nan"` | set `out_of_bounds="clip"` |
 | error saying group state exceeds `max_state_bytes` | score column has too many unique values | round scores in the query or add a sliding window |
@@ -154,4 +167,13 @@ ROC AUC dips slightly (`0.7107` to `0.7087`) because a step function assigns ide
 | calibrated probability drops as raw score rises | spec sets `increasing=False` | leave `increasing` at its default (`True`) |
 | true curve rises and then falls | monotone regression cannot bend back downward | use a spline basis in a linear model ([Fit a curve with splines](fit-a-curve-with-splines.md)) |
 
-See `isotonic`'s [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.isotonic) for additional options such as `y_min`, `y_max`, and `closed`, and [OUTPUTS.md](../OUTPUTS.md#isotonic) for every output field.
+For smooth non-monotone curves or multi-feature calibration, switch to splines ([Fit a curve with splines](fit-a-curve-with-splines.md)) or logistic `glm` ([Fit a generalized linear model](fit-a-generalized-linear-model.md)). To monitor calibration directly on an existing linear or logistic model without a second stage, see [Check the scale of a model's predictions](check-the-scale.md).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Check the scale of a model's predictions](check-the-scale.md) — audit linear and logistic probability calibration online with Wald and Spiegelhalter tests.
+- [Fit a curve with splines](fit-a-curve-with-splines.md) — fit smooth nonlinear curves when monotonicity does not hold.
+- [`isotonic` reference](../models/linear.md#isotonic--a-monotone-function-of-one-feature) — pool-adjacent-violators equations, `closed` boundaries, and memory bounds.
+- [`isotonic` output fields](../OUTPUTS.md#isotonic) — every prediction, residual, and withholding field emitted by `isotonic`.

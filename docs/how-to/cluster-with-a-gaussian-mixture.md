@@ -9,7 +9,7 @@ Prepare the environment and feature scale before fitting `gmm`:
 
 - rheon installed with Polars, plus NumPy to generate the example Parquet files.
 - Clock-ordered numeric columns ([clock](../GLOSSARY.md#time)) scaled so feature variances sit well above `reg_covar` (`1e-6`). Rescale tiny quantities such as raw basis-point returns prior to fitting.
-- Familiarity with [`rheon.spec.gmm`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.gmm) and its equations in [MODELS.md](../MODELS.md#gmm--a-gaussian-mixture-by-online-em).
+- Familiarity with [`rheon.spec.gmm`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.gmm) and its equations in [MODELS.md](../models/clustering.md#gmm--a-gaussian-mixture-by-online-em).
 
 ## Fit the mixture and choose its shape
 
@@ -115,6 +115,19 @@ threshold -8.56: 14 rows flagged, 12 of the 15 scattered rows
 
 The `−8.56` threshold catches `12` of the `15` scattered outliers with only two false alarms. The remaining three scattered points landed inside the normal clusters' support, where density alone cannot distinguish them from normal rows.
 
+## Key parameters
+
+Configure mixture component count, covariance geometry, initialization gates, and reproducibility with these core `gmm` parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `n_components` | required | Number of Gaussian components fitted to the stream (at least `1`). |
+| `covariance_type` | `"full"` | Component covariance shape: `"full"`, `"diag"`, `"spherical"`, or `"tied"`. |
+| `reg_covar` | `1e-6` | Positive diagonal floor added to each component covariance in squared feature units. |
+| `delta_bic` | `10.0` | Minimum BIC improvement required over `n_components - 1` components before initialization passes. |
+| `n_init` | `1` | Number of k-means++ EM starts attempted during initialization; higher values reduce merged components. |
+| `seed` | `None` (`0`) | Random seed controlling reproducible k-means++ initialization across runs. |
+
 ## Check the result
 
 **Verify each spec's start row, mean `loglik`, and recovered parameters.** A well-matched mixture initializes within a few hundred rows, beats simpler covariance shapes on out-of-sample `loglik`, and recovers interpretable weights and means.
@@ -128,4 +141,13 @@ The `−8.56` threshold catches `12` of the `15` scattered outliers with only tw
 | one component's weight decays toward `0` under finite `half_life` | that cluster stopped receiving rows | no action required; the component regains weight if rows return near it |
 | one component spans two distinct clusters | initial EM merged them | increase `n_init` for more starting attempts and compare `loglik` |
 
-See [`rheon.spec.gmm`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.gmm) for all parameters and initialization conditions, and [OUTPUTS.md](../OUTPUTS.md#gmm) for field definitions. For distance-only clustering see [Keep `kmeans` centers on the data](keep-kmeans-centers-on-the-data.md), and for non-parametric anomaly detection see [Flag joint outliers](flag-joint-outliers.md).
+For distance-only clustering without covariance matrices, switch to `kmeans` in [Keep `kmeans` centers on the data](keep-kmeans-centers-on-the-data.md); for single-Gaussian Mahalanobis screening use [Flag joint outliers](flag-joint-outliers.md), or use non-parametric trees in [Detect streaming anomalies](detect-streaming-anomalies.md) when normal data are non-Gaussian.
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [`gmm` in MODELS.md](../models/clustering.md#gmm--a-gaussian-mixture-by-online-em) — online EM equations, initialization criteria, and memory bounds.
+- [`gmm` in OUTPUTS.md](../OUTPUTS.md#gmm) — exact field names, dtypes, and withholding rules.
+- [Keep `kmeans` centers on the data](keep-kmeans-centers-on-the-data.md) — compare distance-based clustering and density micro-clusters.
+- [Detect streaming anomalies](detect-streaming-anomalies.md) — score non-Gaussian and sequence anomalies with `half_space_trees` and `random_cut_forest`.

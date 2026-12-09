@@ -201,7 +201,20 @@ print(f"mean gain {last['mean_ret']:.2f}, between {last['lower_ret']:.2f} and {l
 mean gain 0.16, between -0.13 and 0.44 at the last row
 ```
 
-Anytime-valid bounds are necessarily wider than single-look tests, and absolute error weights large post-flip errors less heavily than squared error, so 400 rows do not yet exclude `0`. See [`seqtest`](../MODELS.md#seqtest--a-sequential-test-of-a-sign-by-betting) for why `ln 20` guarantees the 5% anytime-valid level.
+Anytime-valid bounds are necessarily wider than single-look tests, and absolute error weights large post-flip errors less heavily than squared error, so 400 rows do not yet exclude `0`. See [`seqtest`](../models/regimes.md#seqtest--a-sequential-test-of-a-sign-by-betting) for why `ln 20` guarantees the 5% anytime-valid level.
+
+## Key parameters
+
+Control loss functions, serial-correlation adjustments, grid selection, and sequential bounds across `rp.eval.*` and `rp.spec.seqtest` with these six parameter groups:
+
+| parameter | default | effect |
+|---|---|---|
+| `lags` (`diebold_mariano`, `clark_west`, `giacomini_white`) | `0` | Newey-West lag truncation for serially correlated loss differentials; use roughly `2 h` for `h`-step forward targets. |
+| `loss` (`diebold_mariano`, `giacomini_white`, `mean_seqtest`) | `"squared"` | Loss function: `"squared"`, `"absolute"`, `"pinball"` (with `quantile=`), `"linex"` (with `linex_a=`), or a custom Polars callable. |
+| `alternative`, `harvey_correction`, `reference` (`diebold_mariano`) | `"two-sided"`, `False`, `"normal"` | One-sided direction (`"greater"`/`"less"`) and Harvey-Leybourne-Newbold small-sample scaling against Student's `t` (`lags=0`). |
+| `instrument_lags`, `horizon`, `instruments` (`giacomini_white`) | `1`, `1`, `None` | Conditional test instruments (lagged loss differentials plus known pre-row columns), shifting lags past `horizon`. |
+| `a_suffix`, `b_suffix` (`seqtest`, `rp.eval.*`) | `None` / `""` | Residual slot selector (such as `"@h500"` or `"__r0.5@h500"`) required whenever either spec defines a grid. |
+| `bound`, `alpha` (`mean_seqtest`) | required, `0.05` | Upper limit on single-row loss differences and anytime-valid significance level for confidence sequences. |
 
 ## Check that it worked
 
@@ -215,3 +228,14 @@ Verify that test assumptions match the structure of your stream:
 | `seqtest` crosses `ln 20` early then collapses | warm-up discrepancies between models or correlated error signs | set a common `min_weight` on both specs so `seqtest` scores only ready rows |
 | both `log_e_a_<t>` and `log_e_b_<t>` cross `ln 20` on the same stream | persistent error runs violate the fair-coin null | thin rows to spacing longer than error memory and run `rp.eval.seqtest` on the thinned output |
 | `log_e_a_<t>` stays null or flat | at least one spec outputs null residuals on those rows | confirm both specs clear warm-up and predict on overlapping rows |
+
+To rank many candidate settings at once without pairwise tests, use `rp.eval.grid_search` or online grid selection ([Choose among a grid online](choose-among-a-grid-online.md)); to compute standalone summary metrics on one frame, see [Evaluate an output frame](evaluate-an-output-frame.md).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Read a sequential test](read-a-sequential-test.md) — tune `seqtest` betting evidence and interpret `log_e_a_<t>` trajectories.
+- [Evaluate an output frame](evaluate-an-output-frame.md) — compute per-spec summary metrics with `rp.eval.metrics` and `rp.eval.compare_specs`.
+- [Comparing two models](../DIAGNOSTICS.md#comparing-two-models) — mathematical definitions for Diebold-Mariano, Clark-West, and Giacomini-White.
+- [`seqtest` reference](../models/regimes.md#seqtest--a-sequential-test-of-a-sign-by-betting) — betting martingale construction and the `ln 20` guarantee.

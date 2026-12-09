@@ -283,6 +283,19 @@ print(f"cut after {rows['local'][99]:%a %H:%M}; two chunks equal one run: {two_c
 cut after Sun 08:00; two chunks equal one run: True
 ```
 
+## Key parameters
+
+Define your exchange schedule and align model decay, gating, and period edges with these parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `periods` (`active_time`, `in_periods`) | required | List of daily `(start, end)` `datetime.time` pairs (or date-keyed schedule dict) defining open trading hours. |
+| `time_zone` (`active_time`, `in_periods`) | required | IANA time zone (such as `"America/New_York"`) applied before checking periods so DST transitions stay exact. |
+| `holidays` / `week_mask` / `special_days` | `()` / Mon–Fri / `None` | Calendar exclusions, open weekdays, and half-day or special-date period overrides shared across both calls. |
+| `closed` (`in_periods`) | `"right"` | Boundary inclusion rule: `"right"` matches `(start, end]`, `"left"` matches `[start, end)`, `"both"`, or `"none"`. |
+| `weight` (spec) | `None` (unit weight) | Pass `in_period.cast(pl.Float64)` so off-hours rows (`0.0`) still receive predictions without learning or advancing the clock. |
+| `half_life` / `gap_cap` (spec & windows) | required / required | Active-time `Duration` values; set `gap_cap` to at least one full period length so normal inter-day jumps are not clipped. |
+
 ## Check the result
 
 Verify both causality (mutating a future row changes zero preceding model or window outputs) and exact decay math (recomputing the final `weight_sum` by hand).
@@ -322,7 +335,7 @@ weight_sum on the last row: 23.794537; by hand 23.794537
 
 Use this checklist to diagnose calendar or active-time issues:
 
-| symptom | cause | remedy |
+| what you see | what it means | what to do |
 |---|---|---|
 | coefficients move outside the period | off-hours rows carry weight `1` | cast `in_period` to `Float64` (`0.0` outside) and pass it as `weight=` |
 | off-hours rows emit null predictions | `weight_sum` has not yet reached `min_weight` | wait for active periods to accumulate weight, or lower `min_weight` ([Decide when a model is ready](decide-when-a-model-is-ready.md)) |
@@ -332,3 +345,14 @@ Use this checklist to diagnose calendar or active-time issues:
 | clock advances on weekends or holidays | those days are marked open in your calendar | pass weekday closures in `holidays` and open weekdays in `week_mask` to both calls |
 | period shifts by 1 hour around DST changes | periods were evaluated in UTC instead of exchange local time | set `time_zone` to the exchange zone (for example `"America/New_York"`) |
 | clock or flag differs across runs or chunks | different schedule arguments were passed | share one schedule mapping across every `active_time` and `in_periods` call |
+
+For step-decay or resets at day boundaries on a wall clock, use `session` and `session_gap` in [Handle sessions, gaps and steps back](handle-sessions-gaps-and-steps-back.md). To skip arbitrary rows by condition instead of a schedule, see [Hold a row back](hold-a-row-back.md).
+
+## Next steps
+
+Extend this workflow with these related guides and references:
+
+- [Handle sessions, gaps and steps back](handle-sessions-gaps-and-steps-back.md) — combine `gap_cap`, `session_gap`, and `on_step_back` policies on wall clocks.
+- [Hold a row back](hold-a-row-back.md) — predict arbitrary rows without learning using zero row weights.
+- [Resume a window run](resume-a-window-run.md) — persist and reload `.rheon.with_windows` state across daily file cuts.
+- [Time and decay](../explanation/time-and-decay.md) — how clocks, half-lives, and durations govern forgetting across gaps.

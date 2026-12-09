@@ -175,23 +175,35 @@ wrote 0 rows (0 chunks) to rerun-fitted.parquet
 saved state to run.state
 ```
 
+## Key parameters
+
+Control state loading, spec validation, memory caps, and overlap filtering with these core resume parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `load_state` (on `.rheon.fit_predict`) | `None` | Path to a saved state file loaded before processing continuation rows. |
+| `save_state` (on `.rheon.fit_predict`) | `None` | Destination path where updated bank state is written after the final row. |
+| `specs` (on `ModelBank.load` / `fit_predict`) | `None` | Optional spec list validated against the saved state's specs before any row runs. |
+| `max_total_bytes` (on `ModelBank.load`) | `None` | Re-applies a bank-wide byte cap on resume, because run-level byte caps are not saved inside state files. |
+| `clock_runs_on` (on `bank.skip_learned`) | `False` | Set `True` to confirm clocks increase monotonically across `session` or `restart_after_step_back` boundaries. |
+
 ## Check that it worked
 
 Resuming from a state saved by the same rheon version matches an uninterrupted pass bit for bit on the same OS, and within `1e-12 × (1 + |value|)` across operating systems. States saved by any earlier release from 1.0 onward also load and continue bit for bit unless the [CHANGELOG](../../CHANGELOG.md) documents a tolerance or behavioral change for that model ([docs/STATE-WORKFLOW.md](../STATE-WORKFLOW.md)).
 
 **Verify parity against one uninterrupted run over the combined stream.** Compare continuation `pred_<target>` values (as in [Resume a bank object](#resume-a-bank-object)) or compare `save_bytes()` directly (as in [Resume on input that overlaps the state](#resume-on-input-that-overlaps-the-state)). Remember that without `coef_every` or `max_rows_between_coefs`, `coef` is emitted on each group's last non-[skipped](../GLOSSARY.md#the-model-bank-and-what-it-reads) row per chunk, so chunk boundaries can shift which rows carry `coef`.
 
-**Diagnose load errors from the exception raised by `rp.ModelBank.load`:**
+**Diagnose load errors from the error returned by `rp.ModelBank.load`:**
 
-| condition | error raised | fix |
+| what you see | what it means | what to do |
 |---|---|---|
-| file does not exist | `FileNotFoundError` | build a new bank with `rp.ModelBank(specs)` on a first run, or fix the path |
-| not a bank state, or saved specs mismatch `specs=` | `ValueError` | check the path or pass the exact specs used to save the state |
-| state holds more delayed rows or bytes than the caller's `max_held_rows` or `max_state_bytes` | `ValueError` | raise `max_held_rows` or `max_state_bytes` to at least the count or bytes reported in the error |
-| internal state contradicts its own spec | `ValueError` | refit the bank from raw input |
-| file truncated or corrupted (checksum mismatch) | `ValueError` (reports damaged file) | load an intact backup or refit from raw input |
-| saved under a newer schema or envelope version | `ValueError` | upgrade rheon to the saving version or newer |
-| saved by 0.13.0 or earlier | `ValueError` (reports older version) | refit from raw input; inspect your build's schema with `rheon.schema_version()` |
+| `FileNotFoundError` | state file does not exist at the path | build a new bank with `rp.ModelBank(specs)` on a first run, or fix the path |
+| `ValueError` reporting spec mismatch or non-state file | file is not a bank state, or saved specs mismatch `specs=` | check the path or pass the exact specs used to save the state |
+| `ValueError` naming `max_held_rows` or `max_state_bytes` | state holds more delayed rows or bytes than the caller's cap | increase `max_held_rows` or `max_state_bytes` to at least the count or bytes reported in the error |
+| `ValueError` reporting contradictory internal state | saved internal state contradicts its own spec | refit the bank from raw input |
+| `ValueError` reporting a damaged file | file was truncated or corrupted (checksum mismatch) | load an intact backup or refit from raw input |
+| `ValueError` reporting a newer schema or envelope version | state was saved under a newer rheon version | upgrade rheon to the saving version or newer |
+| `ValueError` reporting an older version (`0.13.0` or earlier) | state uses a pre-1.0 schema | refit from raw input; inspect your build's schema with `rheon.schema_version()` |
 
 This check demonstrates three failed loads — missing file, mismatched spec, and non-state file (using `df` and `ticks.parquet` from [Example data](../EXAMPLE-DATA.md)):
 
@@ -215,3 +227,14 @@ FileNotFoundError: [Errno 2] No such file or directory: 'nowhere.state'
 ValueError: state file: its specs do not match the bank's specs: spec "ridge" (1 of 1) differs at features: ["x0","x1"] in the file, ["x0"] in the bank. Load the state with the specs it was saved with.
 ValueError: state file: these bytes are not a rheon bank state file, or the file is cut short. Load a whole file that ModelBank.save or the command line's save_state wrote.
 ```
+
+To score live feature-only rows from a saved state without learning or updating state, switch to `.rheon.predict` in [Serve from a saved state](serve-from-a-saved-state.md). To save and resume a multi-stage pipeline combining `with_windows` or `bars` with a model bank atomically, use [Checkpoint a pipeline of stages](checkpoint-a-pipeline-of-stages.md).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Save a state](save-a-state.md) — write bank state from Python, lazy queries, or the command line.
+- [Serve from a saved state](serve-from-a-saved-state.md) — predict new feature-only rows without mutating saved state.
+- [Checkpoint a pipeline of stages](checkpoint-a-pipeline-of-stages.md) — checkpoint windows, bars, and model banks together in one manifest.
+- [State and resuming](../explanation/state-and-resuming.md) — format guarantees, failure boundaries, and cross-platform reproducibility.

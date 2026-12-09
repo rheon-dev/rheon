@@ -143,7 +143,7 @@ f105: corr +0.01, corr² 0.000, split_gain 0.002
 
 Plain bin means shift by a row's target divided by the bin's row count. A single extreme spike in a sparse bin can therefore distort the binned profile, making a flat residual look strongly nonlinear.
 
-1. **Set `bin_stat="huber"`.** Each bin estimates a one-pass Huber M-location, down-weighting rows far from the current bin location using `bin_huber_delta` (default `1.345`) times the target's robust scale—the same mechanism used by [`huber`](../MODELS.md#huber--robust-regression).
+1. **Set `bin_stat="huber"`.** Each bin estimates a one-pass Huber M-location, down-weighting rows far from the current bin location using `bin_huber_delta` (default `1.345`) times the target's robust scale—the same mechanism used by [`huber`](../models/linear.md#huber--robust-regression).
 2. **Keep `bin_refit_rows` at its default.** Once `bin_refit_rows` rows (`max(500, 30·bins)`) arrive, the bank refits the buffered initial rows to convergence so early spikes cannot capture the single pass ([The streams one pass leaves captured](../explanation/robust-scale.md#the-streams-one-pass-leaves-captured)). Each group's refit memory reservation returns to `refit_budget` once its refit finishes or when the group closes.
 3. **Read `bin_mean_y` and `bin_n` as usual.** Under `"huber"`, `bin_mean_y` holds the robust location while `bin_n` still sums full row weights.
 
@@ -178,6 +178,19 @@ huber: middle bin 0.51 over 21 rows
 
 The ordinary mean absorbs one twenty-first of the spike (`47.6`), whereas Huber caps the spike's pull at `0.51` while keeping all 21 rows in `bin_n`. Because 421 rows fall below the default `bin_refit_rows` threshold (`max(500, 30·bins) = 500`), the `0.51` comes purely from the one-pass Huber step.
 
+## Key parameters
+
+Control decay length, serial-correlation adjustments, streaming bins, and outlier-resistant bin summaries with these `marginal` parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `half_life` | required (or `lam`) | Exponential decay in rows or clock units (`float("inf")` weights every row equally). |
+| `lags` | `None` | Strictly increasing list of positive integer row lags tracked for per-series autocorrelation and lead-lag summaries. |
+| `serial_rule` | `None` | Effective-count rule (`"geometric"`, `"truncated"`, or `"bartlett"`) adding `n_serial` and `t_stat_serial`. |
+| `bins` / `bin_edges` | `None` | Number of streaming quantile bins (edges fixed after `bin_warm_rows`) or explicit per-feature cut points; adds `split_gain` and `bin_mean_y`. |
+| `bin_stat` | `"mean"` | Per-bin location estimator: `"mean"` or robust `"huber"` (using `bin_huber_delta=1.345` and `bin_refit_rows=max(500, 30 × bins)`). |
+| `min_weight` | `3.0` | Minimum `weight_sum` before `corr`, `beta`, `t_stat`, and binned split statistics emit non-null values. |
+
 ## Check that it worked
 
 **Plant a synthetic feature derived from your target plus noise and verify it tops the ranking.** Add a noisy copy of the target column to your real stream and confirm `marginal` ranks it first with the expected sign.
@@ -190,4 +203,13 @@ The ordinary mean absorbs one twenty-first of the spike (`47.6`), whereas Huber 
 | bin columns empty and `split_gain` null | fewer than `bin_warm_rows` learned rows have arrived to fix bin edges | feed more rows, or pass explicit `bin_edges` |
 | `ValueError` naming `bins` and `window_size` | every [hard window](../GLOSSARY.md#fitting-a-model) snapshot would have to duplicate the full bin histograms | run binned screening in a separate spec without `window_size` |
 
-See [`rheon.spec.marginal`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.marginal) for every parameter and [`marginal` in MODELS.md](../MODELS.md#marginal--every-pairs-moments-kept-in-the-state) for formulas.
+To measure mutual information, rank correlations, or Chatterjee's xi instead of binned stump gain, switch to `dependence` in [Measure dependence a correlation misses](measure-dependence-a-correlation-misses.md). Once screening narrows the candidate set, fit features jointly with `lasso` or `ewridge` in [Choose columns on the lasso path](choose-columns-on-the-lasso-path.md).
+
+## Next steps
+
+Extend this workflow with these related guides and references:
+
+- [Measure dependence a correlation misses](measure-dependence-a-correlation-misses.md) — rank nonlinear pairs using mutual information, Spearman/Kendall, and Chatterjee's xi with `dependence`.
+- [Choose columns on the lasso path](choose-columns-on-the-lasso-path.md) — move from marginal screening to joint penalized feature selection.
+- [`marginal` reference](../models/moments.md#marginal--every-pairs-moments-kept-in-the-state) — pair covariance, Bartlett serial correction, and Huber bin equations.
+- [Output fields for `marginal`](../OUTPUTS.md#marginal) and [`ModelBank.marginal`](https://rheon-dev.github.io/rheon/rheon.html#rheon.polars.ModelBank.marginal) — exact per-row and summary table schemas.

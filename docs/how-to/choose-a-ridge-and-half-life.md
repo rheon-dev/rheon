@@ -13,7 +13,7 @@ Prepare the following before running these recipes:
 
 ## Choose a ridge
 
-**`ewridge` measures `ridge` in the features' squared units, so set `standardize=True` whenever one penalty value must transfer across feature scales.** See [the `ewridge` reference](../MODELS.md#ewridge--exponentially-weighted-ridge-regression) for the full solve equations.
+**`ewridge` measures `ridge` in the features' squared units, so set `standardize=True` whenever one penalty value must transfer across feature scales.** See [the `ewridge` reference](../models/linear.md#ewridge--exponentially-weighted-ridge-regression) for the full solve equations.
 
 1. **Pass a list of `ridge` values spaced by factors of about 3.** One [Gram](../GLOSSARY.md#fitting-a-model) solves every ridge in the list in a single pass.
 2. **Add `standardize=True` when feature scales vary or may change.** Without it, scaling features up tenfold demands a hundredfold larger penalty for the same shrinkage.
@@ -158,6 +158,19 @@ rank 1: half-life 200, ridge 0.3; chosen from earlier rows: mse 1.1662
 
 As `half_life` falls from `800` to `50` rows, the optimal `ridge` climbs tenfold from `0.1` to `1`.
 
+## Key parameters
+
+Control penalty grids, scale invariance, automatic evidence tuning, and split evaluation with these parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `ridge` (`ewridge`) | `1e-6` | Scalar or list of L2 penalties; passing a list solves every penalty from one Gram per `half_life`. |
+| `half_life` (`ewridge`) | required (or `lam`) | Scalar or list of decay half-lives in rows or clock units; each distinct value maintains one Gram. |
+| `standardize` (`ewridge`) | `False` | Standardize features by their running spread before applying `ridge` so one penalty transfers across feature scales. |
+| `evidence` (`ewridge`) | `False` | Pick `ridge` automatically at every solve by maximizing marginal likelihood (refuses explicit `ridge`, `coef_prior`, `constraints`, and slope bounds) and emit `pred_std_<t>`. |
+| `n_splits` (`grid_search`) | `5` | Contiguous time splits used by `rp.eval.grid_search` to rank candidates and evaluate the out-of-sample `"choice"` row. |
+| `scoring` (`grid_search`) | `"mse"` | Selection metric (`"mse"` or `"loglik"`) used to rank grid points. |
+
 ## Check that it worked
 
 A search succeeds when the rank-1 ridge sits strictly inside your grid and the choice MSE tracks the rank-1 MSE closely:
@@ -167,3 +180,14 @@ A search succeeds when the rank-1 ridge sits strictly inside your grid and the c
 | rank-1 ridge hits the smallest or largest value in the list | the optimum may lie beyond the grid edge | extend the grid past that end and search again |
 | best ridge shifts across half-lives | memory length and shrinkage interact | search `half_life` and `ridge` together in one spec |
 | best ridge changes when feature scales change, as `tenfold` showed | `ridge` scales with feature variance when unstandardized | set `standardize=True`, or re-run the search on the rescaled features |
+
+To pick or average grid points online row by row instead of fixing one setting up front, use `emit_selected=True` or `emit_averaged=True` in [Choose among a grid online](choose-among-a-grid-online.md). For heavy-tailed outliers or sparse feature selection, switch to `huber` or `lasso` ([Choose a model](choose-a-model.md)).
+
+## Next steps
+
+Extend this workflow with these related guides and references:
+
+- [Choose among a grid online](choose-among-a-grid-online.md) — switch or average across grid points online on every row, or compare splits manually.
+- [Fit a ridge from a Gram](fit-a-ridge-from-a-gram.md) — sweep ridge penalties offline across saved weekly Grams without re-reading raw rows.
+- [`ewridge` reference](../models/linear.md#ewridge--exponentially-weighted-ridge-regression) — exact ridge equations, `evidence` fixed-point iteration, and `ridge_scale` options.
+- [Choose a half-life with `rp.eval.grid_search`](../CALIBRATION.md#choose-a-half-life-with-rpevalgrid_search) — how `grid_search` ranks grid points out-of-sample.

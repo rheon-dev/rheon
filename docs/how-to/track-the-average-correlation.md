@@ -8,12 +8,12 @@ Track a single dynamic average correlation across many series—or within and be
 Prepare the environment and series before tracking equicorrelation:
 
 - rheon installed with Polars, plus NumPy to generate the example stream.
-- Two or more numeric [features](../GLOSSARY.md#the-model-bank-and-what-it-reads) passed to [`deco`](../MODELS.md#deco--one-correlation-for-the-whole-matrix).
+- Two or more numeric [features](../GLOSSARY.md#the-model-bank-and-what-it-reads) passed to [`deco`](../models/moments.md#deco--one-correlation-for-the-whole-matrix).
 - A finite [half-life](../GLOSSARY.md#time), which `deco` requires: both the standardizing means and variances and the reported correlation level decay along this half-life ([Time and decay](../explanation/time-and-decay.md)).
 
 ## Read the level, and one per block
 
-On each row, `deco` computes a single-row equicorrelation estimate `u` and maintains the smooth level `rho`. Always use `rho` rather than averaging `u`: because `u` is a per-row ratio, it is systematically biased downward—often by a third or more at high correlations—no matter how many rows you average. `rho` instead tracks the exponentially weighted numerator and denominator separately and divides once. When you need individual pairwise correlations (at `O(m²)` per row), pair `deco` with [`ew_cov`](../MODELS.md#ew_cov--exponentially-weighted-moments) (`stats=["corr"]`).
+On each row, `deco` computes a single-row equicorrelation estimate `u` and maintains the smooth level `rho`. Always use `rho` rather than averaging `u`: because `u` is a per-row ratio, it is systematically biased downward—often by a third or more at high correlations—no matter how many rows you average. `rho` instead tracks the exponentially weighted numerator and denominator separately and divides once. When you need individual pairwise correlations (at `O(m²)` per row), pair `deco` with [`ew_cov`](../models/moments.md#ew_cov--exponentially-weighted-moments) (`stats=["corr"]`).
 
 1. **List the series in `features` and exclude any column that is constant from row 0.** A zero-variance column has no standardized value and is omitted from its block (a block left with fewer than two non-constant columns produces no `u`). Because `loglik` evaluates the joint density across all columns, any constant feature keeps `loglik` null on every row.
 2. **Pass `blocks` to track intra-block and cross-block correlations,** such as equity sectors. Assign every feature to exactly one block, with at least two features per block. Output fields become `rho_<A>` per block and `rho_<A>_<B>` per block pair (with matching `u_*` fields).
@@ -60,6 +60,19 @@ row 3999: banks truth 0.6, rho 0.61, mean corr 0.61; miners truth 0.4, rho 0.42;
 
 `rho_banks` tracks the shift from `0.2` to `0.6` and matches the exact mean of `ew_cov`'s pairwise correlations (`0.25` and `0.61`), while `rho_miners` stays near `0.4` and `rho_banks_miners` stays near `0.0`.
 
+## Key parameters
+
+Configure block partitioning, decay speed, equicorrelation dynamics, and level scaling on `rp.spec.deco` with these parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `features` | required | Two or more non-constant numeric columns tracked in `O(m)` time per row. |
+| `half_life` | required (finite) | Decays both the standardizing means/variances and the equicorrelation level; must exceed `1.71` rows so warm-up completes. |
+| `blocks` | `None` (one global block) | Dict assigning every feature to exactly one block (at least 2 per block), emitting `rho_<A>` and cross-block `rho_<A>_<B>`. |
+| `dynamics` | `"ew"` | `"ew"` tracks equicorrelation exponentially at `half_life`; `"linear"` applies Engle-Kelly GARCH-style recursion with `alpha` and `beta`. |
+| `alpha` / `beta` | `None` / `None` | Non-negative persistence weights (`alpha + beta < 1`) required only under `dynamics="linear"`. |
+| `level` | `"ratio"` | `"ratio"` divides exponentially weighted numerator by denominator (unbiased); `"bounded"` caps per-row leverage under heavy outliers. |
+
 ## Check that it worked
 
 **Verify that `rho` matches the mean of `ew_cov`'s `corr_*` fields over a known segment and tracks shifts cleanly.** See [Regimes §7](../REGIMES.md#7-deco-an-equicorrelation-that-moves) for accuracy and switch-tracking benchmarks.
@@ -71,4 +84,13 @@ row 3999: banks truth 0.6, rho 0.61, mean corr 0.61; miners truth 0.4, rho 0.42;
 | `u` sits around two-thirds of `ew_cov`'s mean `corr`, while `rho` matches | expected downward ratio bias of per-row `u` noted by Engle and Kelly | use `rho` rather than `u` |
 | `rho` stays null on every row | a half-life under `1.71` rows never accumulates more than five effective rows in the standardizer | increase `half_life` |
 
-See [`rheon.spec.deco`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.deco) for all parameters—including `dynamics="linear"` with explicit `alpha` and `beta`—and [OUTPUTS.md](../OUTPUTS.md#deco) for field definitions.
+When individual pairwise correlations matter rather than one level per block, switch to `ew_cov` (`stats=["corr"]`) or `dcc` in [Forecast the correlation between returns](forecast-the-correlation-between-returns.md); to test for structural breaks across the whole correlation matrix, switch to [`corrchange`](../models/regimes.md#corrchange--has-the-correlation-structure-changed).
+
+## Next steps
+
+Extend this workflow with these related guides and references:
+
+- [Forecast the correlation between returns](forecast-the-correlation-between-returns.md) — estimate full pairwise GARCH-DCC conditional correlations.
+- [Repair and score a correlation matrix](repair-and-score-a-correlation-matrix.md) — project noisy matrices to positive definite and evaluate shrinkage.
+- [`deco` reference](../models/moments.md#deco--one-correlation-for-the-whole-matrix) — Engle-Kelly equations, `dynamics="linear"`, and `level="bounded"`.
+- [Output fields for `deco`](../OUTPUTS.md#deco) — exact field names and dtypes for `rho_*`, `u_*`, and `loglik`.

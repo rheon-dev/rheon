@@ -1,7 +1,7 @@
 <!-- kind: how-to -->
 # Find an influential row
 
-Use this guide when a handful of bad rows — such as misprinted ticks or corrupted sensor readings — may be pulling your streaming regression off course. You will compute per-row influence (`influence_<t>`), pinpoint which coefficients moved (`cooks_distance_<t>` and `dfbetas`), and decide whether to filter, keep, or down-weight those rows.
+Isolate individual rows — such as misprinted ticks or corrupted sensor readings — that pull a streaming regression off course. Compute per-row influence (`influence_<t>`), Cook's distance, and `dfbetas`, then decide whether to filter, keep, or down-weight flagged rows.
 
 ## Prerequisites
 
@@ -117,6 +117,18 @@ Once you isolate influential rows, act based on what caused them:
 | genuine event the model should learn | keep it |
 | genuine but rare extreme draw that should not dominate the fit | switch to `huber`, whose loss grows linearly past `huber_delta` |
 
+## Key parameters
+
+Enable per-row influence diagnostics on `ewridge`, `rls`, or `kalman` with these five parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `emit_influence` | `False` | Emits `influence_<t>` (online DFFITS) for each target once the fit reaches 95% of steady state. |
+| `emit_cooks_distance` | `False` | Emits `cooks_distance_<t>` matching statsmodels' `OLSInfluence` scale from the same start row. |
+| `emit_dfbetas` | `False` | Emits per-coefficient `dfbetas` shifts in units of each slope's standard error; expand with `.rheon.unnest`. |
+| `influence_half_life` | `None` (model `half_life`) | Sets the residual-variance memory used to normalize influence diagnostics. |
+| `coef_every` / `max_rows_between_solves` | `None` | Controls how often `coef` is emitted and solved; set `coef_every=0` and `max_rows_between_solves=1` to measure single-row slope steps directly. |
+
 ## Check that it worked
 
 Re-run the query after cleaning or switching models and re-rank rows by `|influence_<t>|`. On clean streams across half-lives of `20` to `1,000` rows and `2` to `10` features, four times `sqrt((k + 1) / weight_sum)` flags only `0.001%` to `0.014%` of rows. Individual runs vary slightly (`2` of `8,997`, or `0.022%`, in the example above).
@@ -124,3 +136,16 @@ Re-run the query after cleaning or switching models and re-rank rows by `|influe
 | what you see | what it means | what to do |
 |---|---|---|
 | too many flagged rows under a fixed cutoff like `0.5` | short memory or high feature count increases baseline leverage (`0.5` flagged `7.3%` of clean rows at `half_life=20` with three features) | use the scaling cutoff `4 · sqrt((k + 1) / weight_sum)` from step 3 |
+| `influence_<t>` is null across opening rows | influence waits until the fit reaches 95% of steady state (~4.3 half-lives) | slice past warm-up or wait until `settled_frac` passes `0.95` |
+| `ValueError` refusing `emit_influence` | only `ewridge`, `rls`, and `kalman` expose the hat-matrix diagonal needed for influence | run a parallel `ewridge` spec beside your main model to rank influential rows |
+
+To flag unusual feature combinations before fitting a target regression, switch to `ew_cov` in [Flag joint outliers](flag-joint-outliers.md) or tree ensembles in [Detect streaming anomalies](detect-streaming-anomalies.md).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Which row moved it?](../DIAGNOSTICS.md#which-row-moved-it) — exact online DFFITS, Cook's distance, and DFBETAS formulas.
+- [Weight rows by a robust scale](weight-rows-by-a-robust-scale.md) — down-weight extreme draws automatically with `huber` and redescending norms.
+- [Check a stream's data quality](check-data-quality.md) — catch sentinels, frozen feeds, and heavy tails with `bank.check()`.
+- [Flag joint outliers](flag-joint-outliers.md) — score multivariate feature anomalies with `ew_cov`'s Mahalanobis distance.

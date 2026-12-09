@@ -184,3 +184,39 @@ print(f"quotes predicted: {printed.filter(~is_trade)['pred_edge'].count()} of {(
 trades predicted: 893 of 899
 quotes predicted: 0 of 2101
 ```
+
+## Key parameters
+
+Control forward window spans, tie-breaking rules, embargo delays, and spec alignment with these parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `reverse` (`rp.ops.*`) | `False` | Set `True` on any of the eight supported window operators to look ahead from each row instead of looking back. |
+| `window_size` (`rp.ops.*`) | `None` (required with `reverse=True`) | Forward horizon span on the clock (such as `"1m"` or `"5m"`). |
+| `embargo` (spec) | `None` | Minimum clock delay before learning a row; `fit_predict` requires `embargo >= window_size` on every formula target. |
+| `closed` (`rp.ops.*`) | `"right"` | Endpoint inclusion for forward windows: `"right"` is `(t, t + w]`, `"left"` is `[t, t + w)`, `"both"` is `[t, t + w]`, and `"none"` is `(t, t + w)`. |
+| `ties` (`rp.ops.*`) | `"instant"` | Controls repeated timestamps when `closed` includes `t` (`"left"` or `"both"`): `"instant"` reads all rows at `t`, while `"prefix"` reads only the current and later rows at `t`. |
+| `like` (`with_windows`) | `None` | Copies clock, `gap_cap`, `session`, and `group` settings from a spec and nulls forward targets on every row that spec skips. |
+
+## Check the result
+
+Compare predictions from a formula target against its precomputed column form via `.rheon.with_windows(target, like=spec)` under the same `embargo`; outside the exact `embargo == window_size` boundary under `closed="right"`, both agree to `0.0`.
+
+| what you see | what it means | what to do |
+|---|---|---|
+| `ValueError` saying `fit_predict` needs an embargo of at least `window_size` | `embargo` is missing or shorter than a formula target's forward window | set `embargo` to at least the longest `window_size`, or use `bank.fit` when predictions are unnecessary |
+| `resid_<target>` is null on every row | formula targets are unknown when a row is predicted | precompute the column via `rp.stream.with_windows(..., like=spec)` paired with the same `embargo` |
+| `ValueError` naming `with_columns` on a formula target | the expression has no forward operator (`reverse=True`) | derive contemporaneous targets with `with_columns` or backward targets with `.rheon.with_windows` |
+| `hit_rate_<target>` reads `1.00` on a price ratio | raw ratios stay positive near `1.0`, giving every row the same sign | center the target around zero via `ratio - 1` or `.log()` |
+| `ValueError` naming `group_close` or unsupported model | formula targets cannot pair with `group_close`, feature-only models, `ew_class`, `seqtest`, or count/probability `ftrl`/`sgd` | precompute the target column with `with_windows` and pass `embargo` explicitly |
+
+When a future target column already exists with per-row arrival times instead of a fixed window span, pass `label_clock=` as in [Learn targets known late](learn-targets-known-late.md). To build trailing features from past rows only, see [Make features that look back over the stream](make-window-features.md).
+
+## Next steps
+
+Extend this workflow with these related guides and references:
+
+- [Learn targets known late](learn-targets-known-late.md) — pair `embargo`, `label_clock`, and `max_held_rows` with delayed outcomes.
+- [Make features that look back over the stream](make-window-features.md) — build causal trailing features and control `ties` on repeated timestamps.
+- [A target that looks ahead](../explanation/out-of-sample.md#a-target-that-looks-ahead) — how forward windows and embargoes keep every prediction strictly out-of-sample.
+- [What a window operator costs](../PERFORMANCE.md#what-a-window-operator-costs) — compare runtime and peak memory between formula targets and precomputed columns.

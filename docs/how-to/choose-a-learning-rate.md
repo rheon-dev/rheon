@@ -8,7 +8,7 @@ Tune step sizes for per-row online models (`sgd`, `ftrl`, and `pa`) to balance a
 Prepare the following before tuning per-row step sizes:
 
 - rheon installed with Polars, plus NumPy for the synthetic Parquet examples.
-- The parameter definitions in [`rheon.spec.sgd`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.sgd), [`rheon.spec.ftrl`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ftrl), and [`rheon.spec.pa`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.pa), and the update equations in MODELS.md for [`sgd`](../MODELS.md#sgd--stochastic-gradient-descent), [`ftrl`](../MODELS.md#ftrl--online-logistic-regression), and [`pa`](../MODELS.md#pa--passive-aggressive-regression).
+- The parameter definitions in [`rheon.spec.sgd`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.sgd), [`rheon.spec.ftrl`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ftrl), and [`rheon.spec.pa`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.pa), and the update equations in MODELS.md for [`sgd`](../models/linear.md#sgd--stochastic-gradient-descent), [`ftrl`](../models/linear.md#ftrl--online-logistic-regression), and [`pa`](../models/linear.md#pa--passive-aggressive-regression).
 
 ## Choose `sgd`'s learning rate
 
@@ -312,8 +312,40 @@ pa2_small: intercept 1.03 before the bad row,  10.80 after it (planted 1); mse o
 
 Uncapped `"pa"` absorbs nearly the entire spike (`484.70`). Default `"pa1"` caps the displacement to `1` target unit (`2.09`), while `"pa2"` at `c=0.01` still jumps to `10.80` and recovers slowly because subsequent steps stay heavily damped.
 
+## Key parameters
+
+Control per-row step sizes, iterate averaging, weight scaling, and outlier caps across `sgd`, `ftrl`, and `pa` with these six parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `learning_rate` (`sgd`) | `0.01` | Base gradient step scale; under `standardize=True` and `schedule="constant"`, memory is roughly `1 / learning_rate` rows. |
+| `schedule` (`sgd`) | `"constant"` | Step schedule: `"constant"`, `"inv_scaling"` (`power=0.5`), `"adagrad"`, or Bottou's `"optimal"` (requires `l1 + l2 > 0` and omits `learning_rate`). |
+| `average` (`sgd`, `pa`) | `False` | Serve an exponentially weighted Polyak-Ruppert average of iterates controlled by `half_life`, cutting step-size sensitivity. |
+| `invariant` (`sgd`) | `False` | Apply importance-invariant steps on weighted squared-loss streams (refused with `"adagrad"`). |
+| `alpha` (`ftrl`) | `0.1` | Per-coordinate learning-rate scale in target-per-feature units; governs post-break convergence speed under finite `half_life`. |
+| `mode`, `c` (`pa`) | `"pa1"`, `1.0` | Step guard: `"pa1"` caps step size at `c`, `"pa2"` damps by `1 / (2c)`, and `"pa"` leaves steps uncapped (refuses `c`). |
+
 ## Check the result
 
 **Inspect coefficient paths across known regime shifts with `coef_every=0`.** A rate that is too small lags changes for hundreds of rows. A rate that is too large jitters at steady state or jumps wildly on outliers.
 
 **Rank step settings on shared out-of-sample rows via `rp.eval.grid_search`.** Pass one spec per value in a single bank, as [Search the rate from the stream's own errors](#search-the-rate-from-the-streams-own-errors) shows for `sgd`'s `learning_rate`. Use the same pattern to tune `pa`'s `c` and `ftrl`'s `alpha`.
+
+| what you see | what it means | what to do |
+|---|---|---|
+| coefficients lag behind shifts for hundreds of rows | `learning_rate` or `alpha` is too small for the jump size | increase the step size, or search candidates with `rp.eval.grid_search` |
+| steady-state MSE climbs at larger `learning_rate` values | per-row gradient noise dominates raw iterates | set `average=True` on `sgd` or `pa` and tune `half_life` instead |
+| `schedule="optimal"` increases MSE on stationary data | `l1 + l2` is too small, leaving opening steps capped for thousands of rows | increase `l1` or `l2` (such as `1e-2`) so the decay stabilizes promptly |
+| weighted rows cause MSE spikes on `sgd` | heavy row weights overshoot linear gradient steps | set `invariant=True` (squared loss, non-AdaGrad schedules) |
+| a single target outlier wrecks `pa` predictions | `mode="pa"` is uncapped, or `"pa2"` still scales linearly with extreme residuals | keep the default `mode="pa1"` and tune `c` |
+
+For closed-form updates with no learning rate to tune on narrow or medium feature sets, switch to [`ewridge`](../models/linear.md#ewridge--exponentially-weighted-ridge-regression) or [`glm`](../models/linear.md#glm--generalized-linear-models-poisson-gamma-binomial-tweedie) ([Choose a ridge and a half-life](choose-a-ridge-and-half-life.md)).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Choose `ftrl`'s penalties](choose-ftrl-penalties.md) — balance `l1`, `l2`, and `beta` alongside `alpha` for sparse streams.
+- [Choose a ridge and a half-life](choose-a-ridge-and-half-life.md) — use closed-form ridge solves when `O(k)` gradient steps are unnecessary.
+- [Choose among a grid online](choose-among-a-grid-online.md) — select or average competing step settings online row by row.
+- [Linear models reference](../models/linear.md#sgd--stochastic-gradient-descent) — exact update equations for `sgd`, `ftrl`, and `pa`.

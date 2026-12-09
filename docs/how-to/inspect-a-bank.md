@@ -190,6 +190,36 @@ slow intercept 0.993 x0 1.992 x1 -1.007
 ['spec', 'group', 'pred_y', 'resid_y', 'weight_sum', 'settled_frac', 'withheld_reason', 'coef', 'support_coef']
 ```
 
+## Key parameters
+
+Filter inspection tables or configure bank memory and thread settings with these core options:
+
+| option | default | effect |
+|---|---|---|
+| `spec` (on `summary`, `describe`, `last_row`, `groups`) | `None` (all specs) | Restricts the returned Polars frame to one named spec in a multi-spec bank. |
+| `group` (on `summary`, `describe`, `last_row`) | `None` (all groups) | Restricts the returned table to one group key. |
+| `drop` (on `bank.closed_groups`) | `True` | Drains returned closed groups from the bank queue; pass `False` to inspect without clearing them. |
+| `max_total_bytes` (on `ModelBank` / `load`) | `None` | Enforces a hard total-state byte cap measured identically to `bank.total_bytes()`; `None` warns at 512 MiB and 1 GiB. |
+| `threads` (on `ModelBank` / `load`) | `None` (shared pool) | Sets the thread count for a live or reloaded bank; saved state files do not embed a thread count. |
+
 ## Check that it worked
 
-**While no group has been dropped or closed, summing `summary()`'s `rows_fed` across a spec's groups equals `bank.rows_fed`** (400 in the first example), and each group's count matches `bank.groups()`. Whenever `rows_learned` is smaller than `rows_fed`, inspect `rows_skipped`, `rows_zero_weight`, and `describe()`'s `unusable_count` to see why rows were skipped or held. For deeper diagnostics on problematic inputs, run `bank.check()` ([Check data quality](check-data-quality.md)).
+**While no group has been dropped or closed, summing `summary()`'s `rows_fed` across a spec's groups equals `bank.rows_fed`** (400 in the first example), and each group's count matches `bank.groups()`. Whenever `rows_learned` is smaller than `rows_fed`, inspect `rows_skipped`, `rows_zero_weight`, and `describe()`'s `unusable_count` to see why rows were skipped or held.
+
+| what you see | what it means | what to do |
+|---|---|---|
+| `summary()["weight_sum"]` is larger than the output column's `weight_sum` | `summary()` reports undecayed input weight totals, while output columns report decayed model weight | read `last_row()` for the decayed model `weight_sum` |
+| `rows_learned` is smaller than `rows_fed` | rows had null features, zero weights, unusable values, or are still held under `embargo` | inspect `rows_skipped`, `rows_zero_weight`, and `describe()`'s `unusable_count` |
+| `bank.is_broken` is `True` and calls raise `ValueError` | a refusal stopped execution mid-chunk, leaving internal state inconsistent | reload the bank from your last saved state file before continuing |
+| process RAM or `.state` file size exceeds `bank.total_bytes()` | `total_bytes()` counts numerical state payloads only, excluding heap and file framing | expect heap usage near `1.1×`–`2.2×` and saved files near `0.7×`–`2.5×` of `total_bytes()` |
+
+To read a bank's learned parameters from another language without installing rheon, export plain JSON in [Read a state without this library](read-a-state-without-this-library.md); to audit input faults automatically, run `bank.check()` in [Check a stream's data quality](check-data-quality.md).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Read the coefficients](read-the-coefficients.md) — unpack, filter, and pivot `bank.coef()` across grids and groups.
+- [Check a stream's data quality](check-data-quality.md) — run `bank.check()` and `bank.audit()` to spot sentinels, nulls, and collinearity.
+- [Bound a run's memory](bound-memory.md) — cap bank state with `max_total_bytes` and drop idle groups safely.
+- [Save a state](save-a-state.md) — persist and reload bank state cleanly between runs.

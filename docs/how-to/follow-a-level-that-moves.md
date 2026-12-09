@@ -168,6 +168,37 @@ mean squared error from row 1,000: sarima 1.39, the value a day before 3.82
 
 Because irreducible noise has variance 1, `sarima` lands within 0.4 of the noise floor (`1.39`), whereas the 24-hour naive baseline absorbs a full day of level drift (`3.82`).
 
+## Key parameters
+
+Control how fast `pa`, `sgd(loss="huber")`, and `sarima` adapt to shifting levels and cycles with these core parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `c` (`pa`) | `1.0` | Caps each step under `mode="pa1"` (or damps it under `"pa2"`); increase to `10.0` or higher on drifting targets. |
+| `mode` / `eps` (`pa`) | `"pa1"` / `0.01` | Selects step bounding (`"pa"`, `"pa1"`, `"pa2"`) and dead-zone margin in units of target spread `s_y`. |
+| `huber_scale` (`sgd`) | `"mad"` | Residual scale estimator for Huber clipping: `"mad"` resists outliers, while `"rms"` reacts faster to level shifts. |
+| `huber_scale_half_life` (`sgd`) | `None` (model `half_life`) | Memory of the Huber residual scale; set roughly one-fifth of `half_life` or shorter so `"mad"` recovers after jumps. |
+| `order` / `seasonal_order` (`sarima`) | required / `(0, 0, 0, 0)` | Sets regular differencing `(p, d, q)` and seasonal differencing `(P, D, Q, s)` applied internally. |
+| `max_se` (`sarima`) | `0.1` | Maximum parameter standard error required before `sarima` stops withholding early predictions. |
+
 ## Check the result
 
 **Measure post-shift error and recovery time on a known shift.** Plant a synthetic drift or jump, or select a historical segment where the level moved sharply. Compute `pred_<target>` minus the target row by row, then compare both post-shift mean absolute error and the row count until average error stays small across each setting.
+
+| what you see | what it means | what to do |
+|---|---|---|
+| `pa` trails a falling or rising target for hundreds of rows | default `c=1.0` caps intercept steps near one unit per row, and `eps` scales with drift-inflated spread | increase `c` to `10` or higher, or difference the target and drifting features in Polars |
+| `pa` overshoots sharply when a level feature is added at `c=1` | standardization maps raw level shifts into large coefficient updates | increase `c` alongside the level feature, or fit on first differences instead |
+| `sgd(loss="huber")` stalls after a level jump | `"mad"` residual scale stays pinned at the old noise level and caps every intercept step | set `huber_scale_half_life` to one-fifth of `half_life` or shorter |
+| `sarima` emits nulls on opening rows | parameter standard errors have not yet dropped below `max_se` | wait past warm-up, or pass known fixed `params=` if available |
+
+When a drifting level needs exact online regression with state-space noise tracking, switch to `kalman` in [Choose a Kalman drift speed](choose-a-kalman-drift-speed.md); for a univariate local trend without features, see `holt` in [Choose Holt's smoothing](choose-holts-smoothing.md).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Choose a Kalman drift speed](choose-a-kalman-drift-speed.md) — track random-walk slopes and levels with `kalman`.
+- [Forecast a seasonal series](forecast-a-seasonal-series.md) — compare `sarima`, `holt`, and seasonal features on cyclical series.
+- [The robust scale and the refit of the first rows](../explanation/robust-scale.md) — why `"mad"` lags a level jump and how `huber_scale_half_life` trades off recovery against outlier bursts.
+- [`pa`, `sgd`, and `sarima` model reference](../models/linear.md#pa--passive-aggressive-regression) — update equations, step caps, and differencing rules.

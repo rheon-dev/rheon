@@ -59,6 +59,36 @@ rows predicted: 400
 the same predictions as one run: True
 ```
 
+## Key parameters
+
+Use these `ModelBank` methods and spec options to wire chunked execution and engine persistence safely:
+
+| option | when to set it | effect |
+|---|---|---|
+| `bank.fit_predict(chunk)` | on every ordered incoming chunk | Predicts and learns the chunk in place while returning the Polars output frame. |
+| `bank.save_bytes()` | when the streaming engine requests a persistence snapshot | Serializes full bank state to an immutable `bytes` buffer with checksum protection. |
+| `rp.ModelBank.load_bytes(blob, specs=specs)` | on operator recovery after downtime | Restores exact bank state from bytes and validates specs upfront before feeding new chunks. |
+| `max_total_bytes` (on `ModelBank` / `load_bytes`) | when active group keys grow unboundedly | Caps total bank state across all specs and groups in memory. |
+| `coef_every` / `max_rows_between_coefs` | when downstream operators read `coef` | Keeps coefficient emission independent of Pathway's chunk boundaries. |
+
 ## Check the result
 
 **Compare predictions produced across a save-and-restore boundary against one uninterrupted run over the same rows.** The two outputs match exactly. For a fuller script, see [examples/pathway_integration.py](../../examples/pathway_integration.py), which runs `BankOperator` over 500-row frames without Pathway. It also sketches calling the operator row by row through `pw.udf` over a CSV directory, showing operator placement without wiring persistence.
+
+| what you see | what it means | what to do |
+|---|---|---|
+| `ValueError` reporting a step back on an arriving chunk | an out-of-order chunk or replayed row arrived below the group's last clock | order chunks by clock upstream, or filter replays with `bank.skip_learned` |
+| `ValueError` inside `load_bytes` after deployment | saved state specs do not match the operator's new `specs` | version operator state alongside spec changes, or start a new bank |
+| `coef` appears on different rows after changing batch sizes | unscheduled `coef` emits on each group's last row per chunk | set `coef_every` or `max_rows_between_coefs` on the spec |
+| operator memory grows steadily over long runs | active group keys accumulate without closure or eviction | pass `max_total_bytes` on `ModelBank` and `load_bytes`, or call `bank.drop_groups` |
+
+When your stream lives in Parquet files or Polars lazy queries without an external engine, run directly with [Run a bank in a query](run-a-bank-in-a-query.md); for a custom Python iterator loop, use [Run a bank in a Python loop](run-a-bank-in-a-python-loop.md).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Run a bank in a Python loop](run-a-bank-in-a-python-loop.md) — drive `ModelBank` directly across Python batches or live queues.
+- [Resume from a saved state](resume-from-a-saved-state.md) — handle overlapping replay inputs with `bank.skip_learned`.
+- [Bound a run's memory](bound-memory.md) — cap bank-wide and per-group memory for long-running streaming deployments.
+- [Chunk invariance and streaming](../explanation/chunk-invariance-and-streaming.md) — why predictions match identically regardless of how chunks arrive.

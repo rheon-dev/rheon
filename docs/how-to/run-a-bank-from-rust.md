@@ -132,11 +132,24 @@ Most refusals — such as a backward clock step — return an `Error` with a des
 2. **If `is_broken()` is `false`,** fix the batch and submit it again.
 3. **If `is_broken()` is `true`,** reload the last saved state or construct a new bank. A broken bank refuses every further `fit`, `predict`, `fit_predict`, `save`, `save_bytes`, and `drop_groups` call with `ErrorKind::Refused`.
 
+## Key parameters
+
+Control spec loading, execution modes, resource caps, group pruning, and recovery in `rheon-bank` with these methods:
+
+| option | when to set it | effect |
+|---|---|---|
+| `Spec::from_json` / `Spec::list_from_json` | building a bank in Rust | Parses spec JSON exported by `rp.spec.to_json` (or written directly) into validated `Spec` values for `Bank::new`. |
+| `Bank::load(path, expected)` / `load_bytes` | resuming or serving saved state | Loads specs and group state byte for byte from Python or Rust; pass `Some(&specs)` to reject mismatched specs. |
+| `fit_predict` / `fit` / `predict` | processing each `Batch` | Predict-then-learn (`fit_predict`), learn-only (`fit`), or frozen serving without targets (`predict`). |
+| `set_threads` / `set_max_total_bytes` | tuning throughput and RAM | Caps the bank's thread pool (`Option<usize>`) and total state bytes across all groups (`Option<f64>`). |
+| `groups` / `drop_groups` / `take_notices` | operating long-lived services | Lists active group keys, evicts closed groups to reclaim memory, and drains pending runtime notices. |
+| `is_broken()` & `checkpoint::{save, load}` | handling refusals or multi-stage runs | Checks whether a failed batch left the bank unusable, or exchanges multi-stage checkpoints with `rp.stream.save_checkpoint`. |
+
 ## Check the result
 
 **Score identical rows in Python and Rust from the same saved state and verify that their outputs match**, as shown for `x = 2` above.
 
-| symptom | cause | fix |
+| what you see | what it means | what to do |
 |---|---|---|
 | `ErrorKind::ColumnNotFound` | batch omits a column required by a spec (message lists present columns) | add the missing column with the exact spec name |
 | `ErrorKind::WrongType` | column dtype does not match its role, such as text for a feature | pass the same column type used during Python fitting |
@@ -145,4 +158,13 @@ Most refusals — such as a backward clock step — return an `Error` with a des
 | `pred_y` is `None` | row is withheld, such as before reaching `min_weight` | inspect the `withheld_reason` output field |
 | two Polars versions in Cargo's build | your binary depends on a different Polars version than `rheon-bank` pins | no action needed; Cargo isolates both crates and plain columns pass no Polars types |
 
-To exchange multi-stage pipeline checkpoints written by `rp.stream.save_checkpoint` between Python and Rust, use `checkpoint::load`, `checkpoint::save`, and `checkpoint::bytes` ([Checkpoint a pipeline of stages](checkpoint-a-pipeline-of-stages.md)). Run `cargo doc -p rheon-bank --open` for the complete API, including the `arrow` module for zero-copy Arrow array inputs.
+For zero-Python batch runs over Parquet files without writing Rust, use the `rheon` binary in [Run a bank from the command line](run-a-bank-from-the-command-line.md). If your Rust service already holds zero-copy Arrow arrays, use `rheon_bank::arrow` (`cargo doc -p rheon-bank --open`).
+
+## Next steps
+
+Extend this workflow with these related guides and references:
+
+- [Save a state](save-a-state.md) — persist Python bank states and raw bytes that `Bank::load` reads byte for byte.
+- [Checkpoint a pipeline of stages](checkpoint-a-pipeline-of-stages.md) — exchange multi-stage window and bank checkpoints between Python and Rust.
+- [Run a bank from the command line](run-a-bank-from-the-command-line.md) — run standalone Parquet jobs using TOML specs without writing Rust.
+- [Read a state without this library](read-a-state-without-this-library.md) — export bank state as standard JSON for inspection in any language.

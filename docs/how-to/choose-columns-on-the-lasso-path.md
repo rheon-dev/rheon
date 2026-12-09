@@ -8,7 +8,7 @@ Select sparse feature subsets either online with `lasso` or offline from saved G
 Prepare the following before running sparse selection:
 
 - rheon installed with Polars and NumPy (`pip install "rheon[polars,numpy]"`), as each script writes its own synthetic Parquet file.
-- For streaming selection, the parameters in [`rheon.spec.lasso`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.lasso) and the update equation in [MODELS.md](../MODELS.md#lasso--lasso-path-its-penalty-chosen-as-it-runs).
+- For streaming selection, the parameters in [`rheon.spec.lasso`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.lasso) and the update equation in [MODELS.md](../models/linear.md#lasso--lasso-path-its-penalty-chosen-as-it-runs).
 - For Gram-based paths, one Gram per block from a single streaming pass ([Keep a Gram per block in one pass](fit-weekly-grams-in-one-pass.md)). See [Choosing columns on the lasso path](../GRAM.md#choosing-columns-on-the-lasso-path) for path theory, knot behavior, and stopping rules.
 
 ## Scale the penalties with the target
@@ -262,10 +262,41 @@ least squares on the same four weeks: held-out error 1.2265
 
 All six true features enter first (`x25` enters third because its mean slope over weeks 1–4 is `0.32`, versus `0.186` across all 40 weeks). Only after them do `x117` (noise) and `x4` (correlated sibling of `x0`) enter. Coordinate descent matches LARS to within `1e-9` at every knot. Selecting `0.0369` keeps 18 columns and cuts held-out MSE from `1.2265` (unpenalized least squares) down to `1.1328`.
 
+## Key parameters
+
+Control sparsity, penalty selection memory, convergence, and sign constraints with these core `lasso` parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `penalties` | required | Strictly decreasing non-negative penalties in target units solved along the coordinate-descent path. |
+| `l1_ratio` | `1.0` | Share of L1 penalty in `[0, 1]`; `1.0` fits pure lasso and values below `1.0` fit an elastic net. |
+| `select_half_life` | model's `half_life` | Decay half-life for ranking penalties by out-of-sample squared error; set `float("inf")` for stationary sparsity. |
+| `max_iter` | `100` (`1,000` in `rheon.gram.lasso_path`) | Maximum coordinate-descent sweeps per solve; increase when collinear features cause non-convergence. |
+| `tol` | `1e-10` | Relative stopping tolerance scaled by target spread (or largest standardized feature-target covariance). |
+| `positive` | `False` | Constrains every slope to be non-negative while keeping the intercept free. |
+
 ## Check the result
 
 **Verify `bank.solve_failures()` is `0`** for your streaming `lasso` spec so every coordinate descent reaches tolerance.
 
-**Inspect the selected support.** Run `bank.fit_predict`, check the final row's `penalty_selected_<t>`, and filter `bank.coef()` to that `penalty` to confirm the retained features match domain expectations ([`lasso` example in MODELS.md](../MODELS.md#lasso--lasso-path-its-penalty-chosen-as-it-runs)).
+**Inspect the selected support.** Run `bank.fit_predict`, check the final row's `penalty_selected_<t>`, and filter `bank.coef()` to that `penalty` to confirm the retained features match domain expectations ([`lasso` example in MODELS.md](../models/linear.md#lasso--lasso-path-its-penalty-chosen-as-it-runs)).
 
 **Cross-check Gram paths with `rheon.gram.lars_path` at the knots**, as shown in [Choose columns on a Gram's lasso path](#choose-columns-on-a-grams-lasso-path). LARS yields exact knot solutions that coordinate descent should match to tolerance. If a `ReadinessWarning` reports an unconverged penalty in `rheon.gram.lasso_path`, increase `max_iter` or use `rheon.gram.lars_path` directly.
+
+| what you see | what it means | what to do |
+|---|---|---|
+| `bank.solve_failures()` returns a positive count | correlated features slowed coordinate descent past `max_iter` sweeps | increase `max_iter` (such as `1_000`) and refit until failures reach `0` |
+| noise features enter after rescaling the target | L1 penalties scale linearly with target units | rescale `penalties` by the same multiplier applied to the target |
+| small negative weights on noise features in long-only models | unconstrained coordinate descent allows negative slopes at low penalties | set `positive=True` to keep all slopes non-negative |
+| `ReadinessWarning` from `rheon.gram.lasso_path` | coordinate descent stopped before `tol` at a penalty point | increase `max_iter` or trace exact knots with `rheon.gram.lars_path` |
+
+For single-pass sparse updates on very wide streams where maintaining a Gram is costly, switch to `ftrl` in [Choose `ftrl`'s penalties](choose-ftrl-penalties.md); for dense shrinkage that retains every feature, use `ewridge` in [Choose a ridge and a half-life](choose-a-ridge-and-half-life.md).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Select columns that hold across the weeks](select-columns-stably-over-weeks.md) — score feature stability across block splits with `rheon.gram.lars_paths`.
+- [Fit a ridge from a Gram](fit-a-ridge-from-a-gram.md) — solve ridge grids, inspect collinearity, and fit Huber regressions on saved Grams.
+- [`lasso` in MODELS.md](../models/linear.md#lasso--lasso-path-its-penalty-chosen-as-it-runs) — coordinate-descent formulation and update rules.
+- [Choosing columns on the lasso path](../GRAM.md#choosing-columns-on-the-lasso-path) — exact LARS knot behavior and Gram path reference.

@@ -1,7 +1,7 @@
 <!-- kind: how-to -->
 # Detect a break
 
-Use this guide when monitoring a streaming model or its feature columns for structural breaks. You will test residuals and coefficients for [breaks](../GLOSSARY.md#fitting-a-model) on both decaying and non-decaying fits, compare residual drift detectors, watch feature correlations with `corrchange`, and date regime switches with `bocpd`.
+Monitor a streaming regression or feature stream for structural [breaks](../GLOSSARY.md#fitting-a-model). Combine residual CUSUM, `break_wald`, drift detectors, `corrchange`, and `bocpd` to spot and date mean, variance, slope, or correlation shifts.
 
 ## Prerequisites
 
@@ -237,7 +237,7 @@ Choose your action by which flags fire:
 
 ## Watch the features' correlations with `corrchange`
 
-`corrchange` tests whether correlations among feature columns have shifted, without needing a target. Its `kind="sequential"` monitors incoming rows against a baseline history assumed stable. See [`corrchange` in `MODELS.md`](../MODELS.md#corrchange--has-the-correlation-structure-changed) for all three modes (`"monitor"`, `"sequential"`, and `"window"`) and exact test statistics.
+`corrchange` tests whether correlations among feature columns have shifted, without needing a target. Its `kind="sequential"` monitors incoming rows against a baseline history assumed stable. See [`corrchange` in `MODELS.md`](../models/regimes.md#corrchange--has-the-correlation-structure-changed) for all three modes (`"monitor"`, `"sequential"`, and `"window"`) and exact test statistics.
 
 1. **Choose clock spans (`window_size`, `monitor_span`) or row counts (`window_rows`, `monitor_rows`).** On a clocked stream, pass `window_size=` (such as `"5m"`) and `monitor_span=` (such as `"15m"`) in clock units. `max_state_bytes` (default 256 KiB, up to 64 MiB) bounds how many rows a clock span can buffer. On an unclocked stream, pass `window_rows=` and `monitor_rows=`. Do not mix clock-span and row-count arguments. Each sequential cycle holds the baseline history, then tests incoming rows up to `monitor_span` (or `monitor_rows`), ending early on a flag before starting a new history. (`kind="monitor"` checks stability within the baseline itself.)
 2. **Tune `boundary_gamma` when early detection matters.** Positive values (up to `0.49`) lower the boundary early in each monitoring period so shifts right after the baseline are caught sooner, while late shifts are caught later in the cycle. Each monitored correlation is tested on Fisher's scale at its exact variance, keeping false-alarm rates controlled across `boundary_gamma`. Measured on Wied and Galeano's GARCH pairs and Gaussian pairs across histories of 50 to 1,000 rows at nominal `0.05`:
@@ -333,9 +333,9 @@ clocked_flags = (
 
 ## Date a regime with `bocpd`
 
-`bocpd` tracks a posterior distribution over run length `r` (rows elapsed since the last break), telling you the age of the current regime. See [`bocpd` in `MODELS.md`](../MODELS.md#bocpd--how-long-has-this-regime-lasted) for its recursion and [Choose a changepoint hazard](choose-a-changepoint-hazard.md) for setting expected regime length.
+`bocpd` tracks a posterior distribution over run length `r` (rows elapsed since the last break), telling you the age of the current regime. See [`bocpd` in `MODELS.md`](../models/regimes.md#bocpd--how-long-has-this-regime-lasted) for its recursion and [Choose a changepoint hazard](choose-a-changepoint-hazard.md) for setting expected regime length.
 
-**Date breaks with `run_mode`, not `p_change`.** Under `hazard_rows`, `p_change` equals `P(r ≤ 1)` from the single newest row (under `hazard`, the probability that this row began a new run). Subtle breaks such as a variance jump barely move `p_change` — peaking at `0.02` over the 50 rows after volatility quadruples in [`bocpd` in `MODELS.md`](../MODELS.md#bocpd--how-long-has-this-regime-lasted). See *Reading p_change and run_mode* in [`rheon.spec.bocpd`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.bocpd) for measurements across three break types.
+**Date breaks with `run_mode`, not `p_change`.** Under `hazard_rows`, `p_change` equals `P(r ≤ 1)` from the single newest row (under `hazard`, the probability that this row began a new run). Subtle breaks such as a variance jump barely move `p_change` — peaking at `0.02` over the 50 rows after volatility quadruples in [`bocpd` in `MODELS.md`](../models/regimes.md#bocpd--how-long-has-this-regime-lasted). See *Reading p_change and run_mode* in [`rheon.spec.bocpd`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.bocpd) for measurements across three break types.
 
 1. **Create a `bocpd` spec over your features with a hazard.** Pass `group=` to track one independent regime per series.
 2. **Run the query** to obtain `run_mode` and `p_change` on each row.
@@ -380,6 +380,19 @@ stock B: break at row 1300, dated to row 1301 (stream count: 3301)
 
 Using each stock's own row counter places both breaks within one row of ground truth (`600` and `1301`), whereas subtracting `run_mode` from the global stream index misdates both.
 
+## Key parameters
+
+Configure regression break tests, residual drift detectors, correlation monitors, and changepoint tracking with these core parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `emit_breaks` / `breaks_half_life` | `False` / model `half_life` | Emits `studentized_<t>`, `cusum_<t>`, `cusum_sq_<t>`, and `break_wald_<t>`; defaults to matching the model's decay memory. |
+| `emit_drift` / `drift_kind` | `False` / `"page_hinkley"` | Emits boolean `drift_<t>` using `"page_hinkley"`, `"cusum"`, `"adwin"`, `"kswin"`, `"ddm"`, or `"eddm"`. |
+| `drift_action` | `"flag"` | Flags drift without modifying state by default; set `"reset"` to clear model state when `drift_<t>` fires. |
+| `kind` (on `corrchange`) | `"monitor"` | Chooses baseline stability check (`"monitor"`), live cycle monitoring (`"sequential"`), or sliding two-window permutation testing (`"window"`). |
+| `boundary_gamma` / `alpha_adjust` (on `corrchange`) | `0` / `"bonferroni"` | Increases early sensitivity (`0` to `0.49`) in `"sequential"` mode and controls multi-pair family-wise error (`"bonferroni"` or `"holm"`). |
+| `hazard_rows` / `hazard` (on `bocpd`) | `None` | Sets expected regime length in rows or clock units for posterior run-length tracking (`run_mode`, `p_change`). |
+
 ## Check that it worked
 
 Run your configured detectors over a known-stable stretch and verify that flags match the baseline false-alarm rates in [Has it broken?](../DIAGNOSTICS.md#has-it-broken). When they do not:
@@ -392,3 +405,14 @@ Run your configured detectors over a known-stable stretch and verify that flags 
 | false flags on a forward-looking target | overlapping windows correlate consecutive residuals | pass `horizon_rows=` (clocked) or `embargo=` (unclocked) so tests apply Newey-West adjustment ([Can its t be trusted?](../DIAGNOSTICS.md#can-its-t-be-trusted)) |
 | excess `corrchange` flags on stable streams under `kind="sequential"` | baseline history is too short or heavy-tailed (`0.08` to `0.12` of cycles at 50 rows of `t_5` pairs) | increase `window_size` (or `window_rows`) so each baseline holds several hundred rows |
 | null `corrchange` `flag` with `withheld_reason` equal to `scale_ratio_moved` | under `kind="monitor"`, one column's volatility shifted relative to the other inside the span, invalidating the null law | switch to `kind="window"`, where each window's correlations are scale-invariant |
+
+To test whether a single mean or loss difference has a consistent non-zero sign, switch to `seqtest` in [Read a sequential test](read-a-sequential-test.md). For streams switching among recurring states, use `hmm` in [Keep HMM states on their regimes](keep-hmm-states-on-their-regimes.md).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Choose a changepoint hazard](choose-a-changepoint-hazard.md) — tune `bocpd` hazards, priors, and outlier tempering with `grid_search`.
+- [Test a detector on known truth](test-a-detector-on-known-truth.md) — benchmark false-alarm rates and detection latency on simulated streams.
+- [Has it broken?](../DIAGNOSTICS.md#has-it-broken) — false-alarm rates and 200-stream detection latency across models.
+- [`corrchange` and `bocpd` reference](../models/regimes.md#corrchange--has-the-correlation-structure-changed) — exact test statistics, critical values, and state bounds.

@@ -13,7 +13,7 @@ Before you start, make sure you have:
 - rheon installed with Polars, plus NumPy for the recipes (which build and save their own Parquet input).
 - Your series in a column ordered by its [clock](../GLOSSARY.md#time), one row per seasonal slot (such as one hour). On a temporal clock, set `spacing` on `sarima` or `period` on `holt` to define the slot width.
 - The cycle length in slots, such as `24` for hourly daily seasonality.
-- Familiarity with [`rp.spec.sarima`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.sarima) and [`rp.spec.holt`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.holt), plus their equations in [MODELS.md](../MODELS.md#sarima--seasonal-arima-estimated-online) and [Holt's linear trend](../MODELS.md#holt--holts-linear-trend).
+- Familiarity with [`rp.spec.sarima`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.sarima) and [`rp.spec.holt`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.holt), plus their equations in [MODELS.md](../models/linear.md#sarima--seasonal-arima-estimated-online) and [Holt's linear trend](../models/linear.md#holt--holts-linear-trend).
 
 ## Fit a seasonal ARIMA
 
@@ -125,6 +125,19 @@ for name in ("hw_add", "hw_mul"):
 
 `hw_add` reports `level`, `trend`, and `seasonal_0` through `seasonal_23` (`26` terms), which you can inspect or feed directly into `start="known"` on a subsequent run. See [Choose Holt's smoothing](choose-holts-smoothing.md) for tuning level and trend half-lives and configuring `start="known"`.
 
+## Key parameters
+
+Configure seasonal ARIMA orders, slot spacing, Holt-Winters smoothing half-lives, and initialization modes with these parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `order` / `seasonal_order` (`sarima`) | required / `None` | Non-seasonal `(p, d, q)` and seasonal `(P, D, Q, s)` orders matching statsmodels `SARIMAX` (set `D=1` to difference one cycle back). |
+| `spacing` (`sarima`) | `1` | Width of one seasonal slot in clock units; required on a temporal clock so missing slots preserve cycle phase. |
+| `max_se` / `params` (`sarima`) | `0.1` / `None` | Startup identification standard-error ceiling (`max_se`), or an explicit pre-fitted parameter vector (`params`) skipping startup estimation. |
+| `seasonal` / `seasonal_periods` (`holt`) | `None` / `None` | `"add"` for constant-amplitude swings or `"mul"` for level-proportional swings across `seasonal_periods` slots per cycle. |
+| `seasonal_half_life` / `damping_half_life` (`holt`) | `None` / `inf` | Decay half-life for seasonal factors (`inf` freezes them) and trend damping half-life flattening distant extrapolations. |
+| `period` / `start` (`holt`) | `m` / `"warm"` | Clock duration of one full cycle (`period`) and initialization (`start="heuristic"` or `"known"`, required for seasonal or damped `holt`). |
+
 ## Check the result
 
 **For `sarima`, compare the mean of squared `resid_<t>` against the fitted `sigma2`.** When the orders match the series, the two numbers sit close together (here `1.06` versus `1.10`). For seasonal `holt`, verify that `resid_<t>` drops well below a non-seasonal baseline run in the same bank.
@@ -137,4 +150,13 @@ for name in ("hw_add", "hw_mul"):
 | `holt` tags rows with `target_not_positive` under `seasonal="mul"` | a target value, new level, or seasonal factor dropped to `0` or below | filter or shift non-positive values, or switch to `seasonal="add"` |
 | residual errors stay well above `sigma2` | the chosen cycle length or orders do not match the data | identify active cycles with [Find the periods in a series](find-the-periods-in-a-series.md) or check residual cycles in [Find what a model misses](find-what-the-model-misses.md#find-a-cycle-the-residuals-still-hold) |
 
-To run an offline statsmodels `SARIMAX` fit online, pass its parameter vector via `params`. See [`sarima`'s docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.sarima), [`holt`'s docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.holt), [OUTPUTS.md](../OUTPUTS.md#sarima), and [OUTPUTS.md](../OUTPUTS.md#holt) for full parameter and output details. For a wandering level, see [Follow a level that moves](follow-a-level-that-moves.md#let-sarima-difference-a-seasonal-series). For non-seasonal autoregression, see [Forecast a series from its own past](forecast-a-series-from-its-own-past.md). To pass seasonal terms as features into a linear model instead, see [Make seasonal features](make-seasonal-features.md).
+For non-seasonal autoregression switch to `ar` in [Forecast a series from its own past](forecast-a-series-from-its-own-past.md); when you need multiple overlapping cycles alongside exogenous features in `ewridge` or `kalman`, build Fourier columns in [Make seasonal features](make-seasonal-features.md).
+
+## Next steps
+
+Extend this workflow with these related guides and references:
+
+- [Choose Holt's smoothing](choose-holts-smoothing.md) — tune `half_life`, `trend_half_life`, `forecast_spans`, and `start="known"` on `holt`.
+- [Find the periods in a series](find-the-periods-in-a-series.md) — discover unknown cycle lengths online with `spectral`.
+- [Follow a level that moves](follow-a-level-that-moves.md#let-sarima-difference-a-seasonal-series) — handle random-walk levels alongside seasonality.
+- [`sarima` reference](../models/linear.md#sarima--seasonal-arima-estimated-online) and [output fields](../OUTPUTS.md#sarima) — online MLE startup, `params` hand-off, and `holt` ([`holt` reference](../models/linear.md#holt--holts-linear-trend)).

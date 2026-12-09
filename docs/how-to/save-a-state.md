@@ -79,6 +79,19 @@ See [Run a bank from the command line](run-a-bank-from-the-command-line.md) for 
 
 **Export state as JSON when another language or tool needs to inspect it without rheon.** `bank.write_json()` writes everything `save()` stores in standard JSON ([Read a state without this library](read-a-state-without-this-library.md)).
 
+## Key parameters
+
+Control atomic file persistence, spec validation, in-memory byte round-trips, and resource limits when saving or loading bank state with these parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `save_state` (`.rheon.fit_predict`) | `None` | Path written atomically after the bank processes the final row of the query. |
+| `load_state` (`.rheon.fit_predict`) | `None` | Path loaded at query construction to resume learning; may match `save_state` to overwrite in place. |
+| `specs` (`ModelBank.load`, `load_bytes`) | `None` | Optional list of expected specs; raises an error if the saved file's embedded specs differ. |
+| `threads` / `max_total_bytes` (`ModelBank.load`) | `None` / `None` | Overrides the thread pool size and bank-wide byte cap on the reloaded `ModelBank`. |
+| `bank.save_bytes()` / `ModelBank.load_bytes(blob)` | — | Serializes and reloads the exact checksummed state envelope in memory (for databases, Redis, or object stores). |
+| `bank.write_json(path)` | — | Exports full state as plain JSON for inspection outside rheon. |
+
 ## Check that it worked
 
 **Reload the file with `rp.ModelBank.load` and inspect its summary.** Because every state file embeds its [specs](../GLOSSARY.md#the-model-bank-and-what-it-reads), the path alone suffices. This check verifies `bank-2024-01-02.state` and `bank-2024-01-03.state` created in [Give each day's input its own state file](#give-each-days-input-its-own-state-file) from [Example data](../EXAMPLE-DATA.md):
@@ -94,3 +107,21 @@ for day in ["2024-01-02", "2024-01-03"]:
 ```
 
 Day 2's state reflects all 800 rows across both days, while day 1's state stays untouched at 400 rows. See [Inspect a bank](inspect-a-bank.md) to read coefficients, diagnostics, and group clocks from a loaded bank.
+
+| what you see | what it means | what to do |
+|---|---|---|
+| `ValueError` refusing a state saved by an older or newer version | files from 0.13.0 or earlier are unsupported, and newer release formats need the newer build | refit pre-1.0 states from input, or upgrade rheon before loading states from a newer release |
+| `ValueError` saying specs do not match the saved file | the `specs=` passed to `ModelBank.load` differ from the specs embedded in the file | omit `specs=` to load embedded specs, or align your spec list with the saved bank |
+| `save_state` updated even though `sink_parquet` failed on Polars 1.x | the bank finished before the downstream sink failed | write to a dated `save_state` filename per run, or run via the `rheon` command line |
+| `ValueError` loading a `.rheon.with_windows` file via `ModelBank.load` | window runs use a distinct state format from bank states | pass window state files to `.rheon.with_windows(..., load_state=...)` instead |
+
+When a pipeline combines `.rheon.with_windows` and a bank, save every stage atomically via `rp.stream.save_checkpoint` ([Checkpoint a pipeline of stages](checkpoint-a-pipeline-of-stages.md)). To inspect state outside rheon, export JSON via [Read a state without this library](read-a-state-without-this-library.md).
+
+## Next steps
+
+Extend this workflow with these related guides and references:
+
+- [Resume from a saved state](resume-from-a-saved-state.md) — continue learning cleanly across files and handle overlapping timestamps.
+- [Serve from a saved state](serve-from-a-saved-state.md) — score live rows with `.rheon.predict` without mutating learned state.
+- [Checkpoint a pipeline of stages](checkpoint-a-pipeline-of-stages.md) — persist window operators and banks atomically in one file.
+- [State and resuming](../explanation/state-and-resuming.md) — checksum envelopes, atomic write guarantees, and forward-compatibility rules.

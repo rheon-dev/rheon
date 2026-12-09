@@ -72,6 +72,32 @@ rheon --config job.toml --load-state run.state --predict --input today.parquet -
 wrote 400 rows (1 chunk) to today-served.parquet
 ```
 
+## How each kind of row is served
+
+Every row is evaluated against the frozen state, with specific rules for edge cases:
+
+| row condition | `predict` behavior |
+|---|---|
+| target column absent | accepted; `resid_<target>` is null |
+| weight column present | ignored (not read) |
+| unseen group key | emits null predictions |
+| null or unusable feature value | emits null predictions (same skip rule as `fit_predict`) |
+| clock earlier than the group's last learned clock | predicted against the frozen state with zero elapsed clock step (never refused, never resets) |
+| session boundary where `session_gap="reset"` or `group_close="session"` would reset the group | emits null predictions with `weight_sum` equal to `0` |
+| rows arriving while earlier rows remain buffered under `embargo` | predicted against the frozen state without releasing buffered rows; `weight_sum` and `learned_clock` remain fixed until a future `fit_predict` releases them |
+
+## Key parameters
+
+Control state validation, streaming chunk size, and concurrency when serving in Python or from the command line with these main parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `specs` (on `ModelBank.load`) | `None` | Verifies that the loaded file matches your expected specs; `None` accepts the embedded specs unchecked. |
+| `bank` (on `.rheon.predict`) | required | Accepts either a loaded `ModelBank` (read at execution time) or a state path (read once when the query is built). |
+| `chunk_size` (on `.rheon.predict`) | `None` (`100,000`) | Rows predicted per streaming chunk without altering outputs. |
+| `threads` (on `ModelBank.load` / `.rheon.predict`) | `None` (shared pool) | Controls concurrent serving threads; predictions stay identical across every thread count. |
+| `--predict` (command line) | off | Runs `rheon` read-only against `--load-state`, ignoring `save_state` and `closed_groups` in the TOML file. |
+
 ## Check that it worked
 
 **Row *i* of `predict` matches what `fit_predict` would output if row *i* arrived next on its group's stream.** Every field matches `fit_predict`'s schema — `pred_<target>`, `weight_sum`, `sigma_<target>`, `zscore_<target>`, `emit_selected` winners, and metrics ([docs/DIAGNOSTICS.md](../DIAGNOSTICS.md); [OUTPUTS.md](../OUTPUTS.md)). Two frozen-state differences apply: `emit_drift` never triggers, and `coef` appears only on each group's last non-[skipped](../GLOSSARY.md#the-model-bank-and-what-it-reads) row per chunk because coefficients never change. Repeated `predict` calls produce identical numbers on any thread count.
@@ -88,16 +114,20 @@ print(f"today's first row, served: {first:.6f}; one run: {one_run['ridge'].struc
 today's first row, served: 1.603543; one run: 1.603543
 ```
 
-## How each kind of row is served
+| what you see | what it means | what to do |
+|---|---|---|
+| predictions are null for a group | the group key was unseen when the state was saved, or a feature was unusable | check `bank.groups()` to confirm the group exists in the state and verify feature nulls |
+| `resid_<target>` is null on every row | the input frame omitted the target column | expected for live serving; include the target column if you want residuals computed |
+| query passed a file path ignores a refreshed `.state` file | `.rheon.predict("bank.state")` loads the file once when the query is built | rebuild the query or pass a live reloaded `ModelBank` object |
+| command line refuses `--save-state` or `--closed-groups` | explicit write flags conflict with `--predict` read-only mode | remove those flags from the command (keys inside `job.toml` are ignored safely) |
 
-Every row is evaluated against the frozen state, with specific rules for edge cases:
+When incoming rows carry targets and should keep updating model state instead of staying frozen, switch to [Resume from a saved state](resume-from-a-saved-state.md).
 
-| row condition | `predict` behavior |
-|---|---|
-| target column absent | accepted; `resid_<target>` is null |
-| weight column present | ignored (not read) |
-| unseen group key | emits null predictions |
-| null or unusable feature value | emits null predictions (same skip rule as `fit_predict`) |
-| clock earlier than the group's last learned clock | predicted against the frozen state with zero elapsed clock step (never refused, never resets) |
-| session boundary where `session_gap="reset"` or `group_close="session"` would reset the group | emits null predictions with `weight_sum` equal to `0` |
-| rows arriving while earlier rows remain buffered under `embargo` | predicted against the frozen state without releasing buffered rows; `weight_sum` and `learned_clock` remain fixed until a future `fit_predict` releases them |
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Resume from a saved state](resume-from-a-saved-state.md) — continue learning from a saved state across sequential files or overlapping inputs.
+- [Save a state](save-a-state.md) — write atomic binary state files from Python, queries, or the command line.
+- [Run a bank from the command line](run-a-bank-from-the-command-line.md) — configure `job.toml` and schedule unattended batch runs.
+- [A bank's state and resuming it](../explanation/state-and-resuming.md) — how frozen states preserve exact coefficients, clocks, and warm-up metadata.

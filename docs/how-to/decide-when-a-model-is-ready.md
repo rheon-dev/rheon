@@ -1,7 +1,7 @@
 <!-- kind: how-to -->
 # Decide when a model is ready
 
-Use this guide when serving predictions from a stream's opening rows and you want the model to stay silent until it has seen enough data. You will inspect why rows were withheld, configure readiness gates for the [warm-up](../GLOSSARY.md#warm-up-and-readiness), and resolve a readiness warning.
+Keep a streaming model silent during [warm-up](../GLOSSARY.md#warm-up-and-readiness) until it has learned enough history to serve reliable predictions. Inspect why rows were withheld, configure readiness gates, and resolve readiness warnings.
 
 ## Prerequisites
 
@@ -125,6 +125,17 @@ longer: first predicts at t = 425, weight_sum 30.0, 0 warnings
 
 At one row every 5 clock units and `half_life=50.0`, `weight_sum` tops out near 14.9, so `min_weight=30.0` blocks every row. Lowering `min_weight` to 14 begins predicting at `t = 205`, whereas lengthening `half_life` to 110 reaches a weight of 30 at `t = 425` — 220 clock units later, backed by twice the weight.
 
+## Key parameters
+
+Configure readiness thresholds and inspect per-row estimation-error inflation with these four parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `min_weight` | model default (see [`MODELS.md`](../MODELS.md#warm-up-gates)) | Minimum `weight_sum` required before predictions emit; applies to every predictive model. |
+| `min_settled_frac` | `0.0` (off) | Minimum fraction of steady state (`settled_frac`) required before emitting; applies under finite `half_life` or `lam < 1`. |
+| `max_error_inflation` | `sqrt(2)` on `ewridge`, `ar`, `vector_ar`, `hawkes`; off on `rls`, `kalman`, `lasso` | Maximum allowed `sqrt(1 + edf / n_kish)` inflation over the noise floor; lowers toward `1.0` for stricter warm-up. |
+| `emit_error_inflation` | `False` | Add per-row `error_inflation_<t>` on `ewridge`, `rls`, and `kalman` to inspect leverage and estimation noise directly. |
+
 ## Check that it worked
 
 Inspect `withheld_reason` and the first predicted row after adjusting your gates:
@@ -137,3 +148,14 @@ Inspect `withheld_reason` and the first predicted row after adjusting your gates
 | early predictions with much higher error than later ones | the gate opens before estimation error has dropped | lower `max_error_inflation`, or increase `min_settled_frac` or `min_weight` |
 | `target_not_positive` alongside a prediction | a multiplicative `holt` season encountered a non-positive target (or a step that would drive its level or seasonal factor to 0 or below) and skipped learning that row | switch to `seasonal="add"` for series that can reach 0 or go negative |
 | `ill_conditioned`, `not_identified`, `scale_ratio_moved`, `level_beyond_sample`, `feature_negative`, `not_converged`, `above_max_state_bytes`, or legacy `unstable_rate` | the fit itself is unsafe on that row: a near-singular `ewridge` solve or unfactorizable `gmm` covariance (`ill_conditioned`), an unidentified `garch`/`dcc` start (`not_identified`), a `corrchange` monitor span whose column scale ratio shifted (`scale_ratio_moved`), a `tdigest`/`ddsketch` quantile beyond sample range (`level_beyond_sample`), a negative `garch` input (`feature_negative`), an unconverged or cap-limited `gmm` start (`not_converged`, `above_max_state_bytes`), or `unstable_rate` (legacy states only: since 2.1.0, `sgd` caps each step's rate to prevent overshoot, so `unstable_rate` appears only when continuing a pre-2.1.0 saved state) | check [Is it ready?](../DIAGNOSTICS.md#is-it-ready) for each code's exact trigger and remedy |
+
+To predict selected rows without learning from them instead of withholding predictions during warm-up, assign weight `0` or call `bank.predict` in [Hold a row back](hold-a-row-back.md); to attach per-row uncertainty bands once readiness clears, see [Put an interval on a prediction](put-an-interval-on-a-prediction.md).
+
+## Next steps
+
+Extend this workflow with these related guides and references:
+
+- [Warm-up and readiness](../explanation/warm-up-and-readiness.md) — exact definitions of `weight_sum`, `settled_frac`, and `error_inflation`.
+- [Warm-up gates in `MODELS.md`](../MODELS.md#warm-up-gates) — per-model gate defaults and backing fields across every family.
+- [Is it ready?](../DIAGNOSTICS.md#is-it-ready) — every `withheld_reason` code in precedence order and all `ReadinessWarning` forms.
+- [Hold a row back](hold-a-row-back.md) — withhold learning on corrupted rows while continuing to emit predictions.

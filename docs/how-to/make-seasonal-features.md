@@ -199,6 +199,19 @@ print(mstl_out["s3"].is_not_null().sum())
 
 With default MSTL smoother spans (`11` and `15`), the trailing window requires `71` rows before emitting its first decomposed value, leaving `9` non-null rows out of `80`.
 
+## Key parameters
+
+Choose cycle spans, basis resolution, leakage boundaries, and state caps across seasonal operators with these main parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `period` / `every` | required | Fixed cycle length for `fourier`, `ewm_profile`, and `stl` (`"1d"`, `"1w"`, or integer slots), or calendar unit for `calendar_fourier` (`"1mo"`, `"1q"`, `"1y"`). |
+| `harmonics` (`fourier`, `calendar_fourier`, `ewm_profile`) | required (`None` on `ewm_profile`) | Number of sine/cosine pairs (`2 * harmonics` terms); higher counts resolve sharper intraday or seasonal peaks. |
+| `bins` / `half_life` (`ewm_profile`) | `None` / required | Cuts each period into `bins` phase buckets (such as `168` hours per week) and decays older cycles by `half_life`. |
+| `closed` (`ewm_profile`, `stl`, `mstl`) | `"right"` (`ewm_profile`), `"left"` (`stl`/`mstl`) | Pass `closed="left"` on `ewm_profile` when profiling the target column itself so each row excludes its own value. |
+| `component` / `seasonal` (`stl`, `mstl`) | `"trend"` / `7` | Selects `"trend"`, `"seasonal"`, or `"resid"` and sets the odd LOESS seasonal smoother span (controlling trailing lag). |
+| `max_state_bytes` (`ewm_profile`, `stl`, `mstl`) | `262144` (256 KiB) | Per-group ring or bin budget (up to 64 MiB); increase it for long STL/MSTL seasonal periods. |
+
 ## Check the result
 
 **Compare out-of-sample RMSE after warm-up against the irreducible noise level**, as in the `fourier` and `ewm_profile` recipes. Useful seasonal features push prediction error down toward the noise floor.
@@ -212,4 +225,13 @@ With default MSTL smoother spans (`11` and `15`), the trailing window requires `
 | a model using `ewm_profile` looks unrealistically accurate | `closed="right"` leaked each row's own target into its profile feature | pass `closed="left"` |
 | daily peaks shift by one hour across daylight saving | the clock is in UTC while the underlying activity follows local wall time | attach the local zone with `dt.replace_time_zone` or `dt.convert_time_zone` |
 
-See [Seasonal terms, and STL and MSTL read late](../WINDOWS.md#seasonal-terms-and-stl-and-mstl-read-late) for delay mechanics and [A profile by the phase of a period](../WINDOWS.md#a-profile-by-the-phase-of-a-period) for phase-bin details. Full parameter lists live in the docstrings for [`fourier`](https://rheon-dev.github.io/rheon/ops.html#rheon.polars.ops.fourier), [`calendar_fourier`](https://rheon-dev.github.io/rheon/ops.html#rheon.polars.ops.calendar_fourier), [`ewm_profile`](https://rheon-dev.github.io/rheon/ops.html#rheon.polars.ops.ewm_profile), [`stl`](https://rheon-dev.github.io/rheon/ops.html#rheon.polars.ops.stl), and [`mstl`](https://rheon-dev.github.io/rheon/ops.html#rheon.polars.ops.mstl). To discover unknown cycle periods before modeling, see [Find the periods in a series](find-the-periods-in-a-series.md). To model seasonality directly inside the model, see [Forecast a seasonal series](forecast-a-seasonal-series.md).
+When you want the model itself to difference and track seasonal dynamics without building feature columns, switch to `sarima` or `holt` in [Forecast a seasonal series](forecast-a-seasonal-series.md); to discover unknown cycle periods first, see [Find the periods in a series](find-the-periods-in-a-series.md).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Forecast a seasonal series](forecast-a-seasonal-series.md) — compare `sarima`, `holt`, and seasonal features directly on cyclical targets.
+- [Find the periods in a series](find-the-periods-in-a-series.md) — detect dominant frequencies with `spectral` before picking periods.
+- [Make features that look back over the stream](make-window-features.md) — chain stateful window operators inside `.rheon.with_windows`.
+- [Seasonal terms, and STL and MSTL read late](../WINDOWS.md#seasonal-terms-and-stl-and-mstl-read-late) — delay mechanics, phase-bin details, and [ops API reference](https://rheon-dev.github.io/rheon/ops.html#rheon.polars.ops.fourier).

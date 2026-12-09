@@ -110,8 +110,35 @@ row         weight_sum     weight_sum_a     weight_sum_b           pred_b  withh
 
 After row 3,000, `weight_sum_b` halves every 500 rows because `b` receives no non-null values to learn. Once `weight_sum_b` drops below 200 just before row 4,000, `pred_b` is withheld and the bank issues a readiness warning after a half-life below the floor. Meanwhile, `weight_sum` and `weight_sum_a` remain near 720. Because `withheld_reason` is one row-level field, it reports `below_min_weight` whenever any target is withheld.
 
+## Key parameters
+
+Control per-target missingness handling, readiness diagnostics, and coefficient visibility across multi-target specs with these parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `target_gaps` (`ewridge`, `lasso`) | `"own_rows"` | `"own_rows"` branches one feature Gram per distinct missingness pattern; `"pairwise"` shares one matrix across all rows (unbiased only when missingness is independent of features). |
+| `emit_target_weight` | `False` | Emit per-target `weight_sum_<t>` alongside overall `weight_sum` so sparse targets dropping below `min_weight` are visible. |
+| `min_weight` | model default | Enforced per target against `weight_sum_<t>`; a target that stops arriving decays below `min_weight` and withholds `pred_<t>`. |
+| `coef_every` | `None` (chunk ends) | Set `0` to write `coef` on every row and confirm sibling targets keep moving when another target is null. |
+
 ## Check the result
 
-**Inspect per-target slopes with `bank.coef()`**, filtering by the `target` column to verify each target matches its expected relationship.
+**Inspect per-target slopes with `bank.coef()`**, filtering by the `target` column to verify each target matches its expected relationship, and spot-check per-row coefficient movement with `coef_every=0`.
 
-**Confirm targets keep learning across another target's gaps using `coef_every=0`.** With `coef_every=0`, every row writes the current `coef` vector. If a target's coefficients freeze whenever a sibling target goes null, split that target into its own spec or switch from `rls` to `ewridge`.
+| what you see | what it means | what to do |
+|---|---|---|
+| one target's slopes freeze when a sibling target goes null | both targets share one `rls` spec (whose shared factor skips any row with a null target) | split targets into separate `rls` specs, or switch to `ewridge`, `lasso`, or `glm` |
+| `withheld_reason = "below_min_weight"` while `weight_sum` stays high | one target's own `weight_sum_<t>` decayed below `min_weight` while other targets kept arriving | enable `emit_target_weight=True` and inspect `weight_sum_<t>` per target |
+| `target_gaps="pairwise"` slopes drift away from isolated per-target fits | target missingness correlates with feature values, biasing the shared feature variance | switch back to default `target_gaps="own_rows"` |
+| memory climbs across many targets under `target_gaps="own_rows"` | each distinct missingness pattern keeps its own `k × k` Gram | check `bank.total_bytes()`, group targets that share gaps, or use `"pairwise"` only if missingness is independent of features |
+
+When a target arrives late in time rather than going missing permanently, delay learning with `embargo` or `label_clock` in [Learn targets known late](learn-targets-known-late.md). To hold specific rows out of learning without altering target nulls, assign weight `0` in [Hold a row back](hold-a-row-back.md).
+
+## Next steps
+
+Extend this workflow with these related guides and references:
+
+- [Hold a row back](hold-a-row-back.md) — compare null targets, weight `0`, skipped rows, and `bank.predict`.
+- [Learn targets known late](learn-targets-known-late.md) — pair `embargo` and `label_clock` with targets that become known after prediction time.
+- [Decide when a model is ready](decide-when-a-model-is-ready.md) — read `withheld_reason` and resolve readiness warnings when sparse targets decay below `min_weight`.
+- [`ewridge` reference](../models/linear.md#ewridge--exponentially-weighted-ridge-regression) and [`rls` reference](../models/linear.md#rls--recursive-least-squares) — multi-target update equations and Gram branching rules.

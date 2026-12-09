@@ -131,6 +131,29 @@ Pick the remedy that matches what calibration reports over several half-lives:
 | probability z-score well below 0 | probabilities are underconfident because coefficients lag behind the true relationship | increase the learning rate |
 | slope near 1, yet high MSE | predictions are properly scaled, but key features or nonlinearities are missing | run residual diagnostic tests ([Find what a model misses](find-what-the-model-misses.md)) |
 
+## Key parameters
+
+Control online calibration tracking, probability z-tests, and forward-horizon overlap corrections with these spec parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `emit_calibration` | `False` | Emit `calibration_slope_<t>`, `calibration_intercept_<t>`, and `calibration_wald_<t>` (or `calibration_coverage_<t>` on quantile specs) before each row is learned. |
+| `emit_spiegelhalter` | `False` | Emit Spiegelhalter's probability calibration z-score `spiegelhalter_<t>` on logistic specs (`ftrl`, logistic `sgd`, binomial `glm`). |
+| `calibration_half_life` | `4 × half_life` | Decay memory for calibration and Spiegelhalter statistics; pass `float("inf")` to accumulate across the full stream. |
+| `horizon_rows` | `None` | Overlap horizon in rows on clocked specs so calibration tests adjust variance for overlapping forward targets. |
+| `embargo` | `None` | Delay before learning in clock units or rows; on clocked specs without `horizon_rows`, `emit_calibration` infers a Newey-West bandwidth from `embargo`. |
+
 ## Check that it worked
 
 After refitting, repeat steps 1 through 3. A well-scaled fit keeps its slope near 1 and crosses `5.99` on few rows (0% to 0.3% of rows at the default calibration memory). If you rescaled predictions online, compare rescaled MSE against raw MSE over identical rows. Rescaling an already calibrated fit leaves MSE unchanged (`1.017` vs. `1.017` for `steady`). By default, `calibration_half_life` equals four times the model's half-life ([One memory per diagnostic: run once or windowed](../DIAGNOSTICS.md#one-memory-per-diagnostic-run-once-or-windowed)). If the slope stays far from 1 across several calibration half-lives, revisit [Fix a fit that is the wrong size](#fix-a-fit-that-is-the-wrong-size).
+
+When a score needs nonlinear monotone recalibration rather than a linear rescaling, add a second-stage `isotonic` model ([Calibrate a score with isotonic regression](calibrate-a-score-with-isotonic-regression.md)); when predictions are scaled accurately yet residuals stay structured, switch to [Find what a model misses](find-what-the-model-misses.md).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Calibrate a score with isotonic regression](calibrate-a-score-with-isotonic-regression.md) — map uncalibrated scores to monotone probabilities in a second stage.
+- [Find what a model misses](find-what-the-model-misses.md) — diagnose omitted lags, curvature, and heteroskedasticity once scale looks healthy.
+- [Put an interval on a prediction](put-an-interval-on-a-prediction.md) — pair calibrated predictions with adaptive conformal intervals.
+- [Is it scaled right?](../DIAGNOSTICS.md#is-it-scaled-right) — exact calibration formulas, quantile coverage tests, and Spiegelhalter thresholds.

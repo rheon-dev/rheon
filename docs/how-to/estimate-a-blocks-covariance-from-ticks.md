@@ -81,6 +81,19 @@ balanced: mean correlation 0.58 over 19 blocks (truth 0.60)
 
 Plain realized covariance collapses to `0.11` under tick noise and stale prices. The realized kernel recovers `0.47`, and the two pre-averaged estimators land right around the `0.60` truth (`0.64` and `0.58`).
 
+## Key parameters
+
+Select the block covariance estimator, ring sizing, and positive semi-definite projection with these core `rcov` parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `kind` | `"kernel"` | Block estimator: `"plain"`, `"kernel"` (Parzen realized kernel), or `"preavg"` (pre-averaged returns). |
+| `group_close` | `None` | Set `"monotone"` with `group` so each finished block emits its covariance row into `bank.closed_groups()`. |
+| `block_rows` | `None` | Expected rows per block; sizes the lag ring and is required for data-driven `"kernel"` bandwidth selection. |
+| `preavg_rows` | `None` | Fixed pre-averaging window length for `"preavg"` when you prefer an explicit window over `block_rows`. |
+| `bandwidth` | `None` | Fixed kernel lag depth `H` for `"kernel"`; leave unset to estimate `H` automatically from noise and integrated variance. |
+| `psd` | `True` | Projects negative eigenvalues to zero; set `False` under `"preavg"` for the bias-corrected balanced estimator. |
+
 ## Check that it worked
 
 **Simulate noisy tick blocks matching your own sparsity and compare all `kind` options side by side in one bank.** Each variant runs over the same stream at minimal overhead.
@@ -92,4 +105,13 @@ Plain realized covariance collapses to `0.11` under tick noise and stale prices.
 | `rcov_psd_repaired` is `True` | negative eigenvalues were clipped under `psd=True` to restore positive semi-definiteness | inspect the repaired matrix; null means repair failed (non-finite entry or failed eigendecomposition) |
 | `ValueError` naming `half_life` or `lam` | block closure defines `rcov`'s memory, so exponential decay is refused | omit `half_life` and `lam` |
 
-See [`rheon.spec.rcov`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.rcov) for every parameter and closed-block field.
+For continuously updated rolling covariances without discrete block closures, use `ew_cov` in [Track the average correlation](track-the-average-correlation.md) or `dcc` in [Forecast the correlation between returns](forecast-the-correlation-between-returns.md). For univariate intraday variance and jump splits, use `realized` in [Measure realized variance and jumps](measure-realized-variance-and-jumps.md).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Align series that tick at their own times](align-series-that-tick-at-their-own-times.md) — synchronize asynchronous tick streams with `rp.stream.refresh_time` before estimating covariances.
+- [Repair and score a correlation matrix](repair-and-score-a-correlation-matrix.md) — clean, shrink, and score correlation matrices emitted from closed blocks.
+- [Measure realized variance and jumps](measure-realized-variance-and-jumps.md) — separate continuous variance from intraday jumps on single return series.
+- [`rcov` in MODELS.md](../models/moments.md#rcov--a-blocks-realized-covariance-robust-to-noise) — estimator formulas, closed-block fields, and bandwidth rules.

@@ -3,7 +3,7 @@
 
 Speed up wide `ewridge` or `ew_cov` passes where maintaining the `k × k` [Gram](../GLOSSARY.md#fitting-a-model) dominates runtime. Buffer rows into blocked matrix products (`gram_block_rows`) and split Gram work across idle bank threads (`gram_threads`).
 
-To accumulate one Gram per time block and fit models offline afterward, see [Keep a Gram per block in one pass](fit-weekly-grams-in-one-pass.md). To shrink the memory footprint of exported wide Grams, see [Store a compact Gram](store-a-compact-gram.md).
+To accumulate one Gram per time block and fit models offline afterward, see [Keep a Gram per block in one pass](fit-weekly-grams-in-one-pass.md). To shrink the memory footprint of exported wide Grams, see [Choose a compact form](read-grams-from-saved-files.md#choose-a-compact-form).
 
 ## Prerequisites
 
@@ -104,13 +104,37 @@ the 990 features with no effect: the largest |coefficient| 0.05
 
 Blocking cuts runtime by roughly 3× over row-by-row learning, and eight threads halve it again. Elapsed times include Parquet reading and single-threaded `O(k)` work, so results vary by machine (these numbers were measured on a 14-core machine at a load average near 5). The 1-thread and 8-thread blocked Grams match bit for bit, the blocked fit matches the row-by-row fit within 1e-12, and the planted slopes recover within 0.02.
 
+## Key parameters
+
+Tune blocked Gram matrix products, solve frequency, and multi-thread Gram work with these core parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `gram_block_rows` (`ewridge`) | `None` (`0`, off) | Buffers that many rows into one blocked matrix product; set `256` for wide streams (refused if solving every row or with `window_size`). |
+| `gram_threads` (`ewridge`, `ew_cov`) | `"auto"` (`None`) | Caps bank threads used per wide Gram; `"auto"` parallelizes only when at least half the bank's threads are idle. |
+| `solve_every` | `None` (by weight) | Clock spacing between solves; set `float("inf")` when fitting offline from `bank.gram()` so blocks fill cleanly. |
+| `max_rows_between_solves` | `None` (off) | Maximum rows between solves regardless of clock; set above `gram_block_rows` (such as `1000`) to keep blocking effective. |
+| `threads` (on `ModelBank` / `fit_predict`) | `None` (one per core) | Sizes the bank's thread pool that `gram_threads` draws from. |
+| `target_gaps` (`ewridge`) | `"own_rows"` | Set `"pairwise"` when multi-target nulls differ across rows and one shared Gram fits all targets. |
+
 ## Check the result
 
 **Verify that 1-thread and multi-thread Grams match bit for bit** and compare timings on your own Parquet files.
 
-| symptom | cause | fix |
+| what you see | what it means | what to do |
 |---|---|---|
 | `gram_block_rows` is refused | the spec solves on every row (the default under `half_life=float("inf")` or `lam`) or sets `window_size` | set a solve spacing such as `solve_every=float("inf")` (optionally with a row cap), and remove `window_size` |
 | no speed-up from blocking | frequent solves dominate runtime because solves take the same time either way | solve less often, or compute fits from `bank.gram()` with `rheon.gram` after the pass |
 | no speed-up from `gram_threads` | active groups already saturate all threads so `"auto"` stays at 1, or column count is at most 256 (blocked) or under 725 (unblocked) | no thread gain available for the Gram; see [Use more cores](use-more-cores.md) for other parallelization options |
 | blocked and row-by-row fits differ in the last digits | blocked matrix products sum terms in a different order | expected; both agree to floating-point rounding |
+
+When feature count `k` is too large to hold a `k × k` Gram in memory or per-row latency must stay `O(k)`, switch to `sgd` in [Choose a learning rate](choose-a-learning-rate.md) or `ftrl` in [Choose FTRL penalties](choose-ftrl-penalties.md).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Keep a Gram per block in one pass](fit-weekly-grams-in-one-pass.md) — accumulate weekly Grams with `group_close="monotone"` and pool blocks afterward.
+- [Choose a compact form](read-grams-from-saved-files.md#choose-a-compact-form) — store exported wide Grams in `float32` or `packed` layout.
+- [Use more cores](use-more-cores.md) — size `threads=` across multi-group and multi-spec banks.
+- [One wide Gram on several threads](../GRAM.md#one-wide-gram-on-several-threads) — why multi-thread Gram updates stay exact to the bit.

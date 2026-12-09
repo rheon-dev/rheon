@@ -9,7 +9,7 @@ Prepare the environment, stream, and base `ew_class` parameters before comparing
 
 - rheon installed with Polars, plus NumPy to generate the example streams.
 - A clock-ordered Parquet file containing numeric [feature](../GLOSSARY.md#the-model-bank-and-what-it-reads) columns and a class column, scanned via `pl.scan_parquet`.
-- An [`ew_class`](../MODELS.md#ew_class--gaussian-classification-on-ew_cov-moments) spec specifying the class column in `label=`, all valid class names in `classes=`, and a positive `precision_prior` ridge so every class's covariance is invertible from its first observation.
+- An [`ew_class`](../models/clustering.md#ew_class--gaussian-classification-on-ew_cov-moments) spec specifying the class column in `label=`, all valid class names in `classes=`, and a positive `precision_prior` ridge so every class's covariance is invertible from its first observation.
 
 ## Choose the shape of each class's covariance
 
@@ -211,6 +211,19 @@ first row with a class: 52
 
 Row 0's class is learned at row 50, and `class` remains withheld until `weight_sum` (counting learned rows with non-null `label`) meets `min_weight` two rows onward at row `52`.
 
+## Key parameters
+
+Configure class covariance structure, shrinkage, priors, and sliding memory with these core `ew_class` parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `covariance_type` | `"full"` | Covariance shape per class: `"full"` (QDA), `"tied"` (shared LDA), or `"diag"` (Gaussian naive Bayes). |
+| `precision_prior` | required unless `reg_param` or `var_smoothing` is set | Positive ridge added to each class covariance in squared feature units so single-row classes stay invertible. |
+| `shrinkage` | `None` | Spherical shrinkage (`"oas"`, `"ledoit_wolf"`, or a float in `[0, 1]`) for `"full"` or `"tied"` when rows per class are sparse. |
+| `reg_param` / `var_smoothing` | `None` | Mutually exclusive alternatives to `shrinkage`: identity regularization (`reg_param`) or diagonal variance floor (`var_smoothing`). |
+| `priors` | `None` | Fixed class probabilities replacing empirical frequencies to trade precision for recall on rare classes. |
+| `window_size` | `None` | Hard window span (clock units or rows) that drops stale class observations when class locations shift. |
+
 ## Check that it worked
 
 Score each spec's predicted `class` against the `label=` column after warm-up, and inspect per-class probabilities `p_<class>` to gauge confidence.
@@ -224,4 +237,13 @@ Score each spec's predicted `class` against the `label=` column after warm-up, a
 | `class` stays null past normal warm-up | `embargo` delays learning until the embargo window elapses | read rows past both embargo and warm-up |
 | `ValueError` naming a row | the `label` column contains a value missing from `classes` | list every valid class name in `classes` |
 
-See [OUTPUTS.md](../OUTPUTS.md#ew_class) for field definitions and [`rheon.spec.ew_class`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ew_class) for every parameter and per-row computational complexity.
+For nonlinear decision boundaries without Gaussian class assumptions, switch to `hoeffding_tree_classifier` in [Grow a decision tree on the stream](grow-a-decision-tree-on-the-stream.md); when class labels are absent, switch to `gmm` in [Cluster rows with a Gaussian mixture](cluster-with-a-gaussian-mixture.md).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [`ew_class` in MODELS.md](../models/clustering.md#ew_class--gaussian-classification-on-ew_cov-moments) — covariance equations, shrinkage details, and per-row complexity.
+- [`ew_class` in OUTPUTS.md](../OUTPUTS.md#ew_class) — exact output field names, types, and null conditions.
+- [Forget rows past a window](forget-rows-past-a-window.md) — configure hard windows and snapshot memory budgets.
+- [Learn targets known late](learn-targets-known-late.md) — delay learning with `embargo` or `label_clock` when true labels arrive later.
