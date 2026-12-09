@@ -90,8 +90,8 @@ def test_two_fit_predicts_in_series_give_what_a_loop_over_the_two_banks_gives(
     yielded: list[int] = []
     real = _frame._in_morsels
 
-    def counted(out: pl.DataFrame):
-        for part in real(out):
+    def counted(out: pl.DataFrame, **kept):
+        for part in real(out, **kept):
             yielded.append(part.height)
             yield part
 
@@ -144,8 +144,8 @@ def test_a_window_source_feeding_a_fit_through_unnest_gives_the_eager_result(mon
     windows: list[int] = []
     real = stream._in_morsels
 
-    def counted(out: pl.DataFrame):
-        for part in real(out):
+    def counted(out: pl.DataFrame, **kept):
+        for part in real(out, **kept):
             windows.append(part.height)
             yield part
 
@@ -154,3 +154,24 @@ def test_a_window_source_feeding_a_fit_through_unnest_gives_the_eager_result(mon
     # The window source's own output was sliced, past its seven chunks.
     assert len(windows) > 2 * 7
     assert sum(windows) == df.height
+
+
+def test_a_frame_given_is_a_frame_returned_in_the_chunks_the_stream_read(monkeypatch):
+    """A caller that collects eagerly holds the whole result, so the bound on
+    the frames Polars keeps in flight keeps nothing there: a frame given to a
+    stream operator comes back in the chunks the stream made, where the same query
+    run lazily is cut at the bound; the rows are the same."""
+    monkeypatch.setattr(_frame, "_MORSEL_BYTES", 1_024)
+    df = _frame_of(2_000)
+    kept = {"clock": "t", "gap_cap": 10.0}
+    dev = pl.col("x1") - rp.ops.ewm_mean("x1", half_life=20.0, window_size=60.0)
+    lazy = df.lazy().rheon.with_windows(dev=dev, **kept).collect()
+    eager = df.rheon.with_windows(dev=dev, **kept)
+    assert eager.equals(lazy)
+    # One chunk fed, and the rows its windows had still to resolve at the end.
+    assert eager["dev"].n_chunks() == 2
+    assert lazy["dev"].n_chunks() > 4
+    # A frame within the bound is yielded whole either way, as it was.
+    whole = list(_frame._in_morsels(df, eager=True))
+    assert len(whole) == 1 and whole[0] is df
+    assert len(list(_frame._in_morsels(df))) > 1

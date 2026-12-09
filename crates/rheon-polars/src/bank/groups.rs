@@ -333,6 +333,7 @@ pub(crate) fn group_indices<'c>(chunk: &'c ArrowChunk, spec: &Spec) -> PolarsRes
                 // a boolean, or a list.
                 ArrowCol::F64(_)
                 | ArrowCol::Num(_)
+                | ArrowCol::Parts(_)
                 | ArrowCol::Nanos(_)
                 | ArrowCol::Bool(_)
                 | ArrowCol::ListF64(_) => {
