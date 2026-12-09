@@ -531,6 +531,14 @@ impl ModelKind {
                 max_rows_between_solves,
                 ..
             }
+            | ModelKind::Expectile {
+                max_rows_between_solves,
+                ..
+            }
+            | ModelKind::Glm {
+                max_rows_between_solves,
+                ..
+            }
             | ModelKind::VectorAr(VectorArSpec {
                 max_rows_between_solves,
                 ..

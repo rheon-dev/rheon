@@ -536,7 +536,7 @@ limit.
 | `level_over_spread` | warning | a feature's `abs(mean) / std` passes the limit of a model that does not center it (the table of limits after this one) |
 | `level_over_spread` | info | the same ratio passes `1e6` for a model that centers its features, which loses nothing; arithmetic on the raw values elsewhere may |
 | `scales_apart` | warning | the widest feature's spread over the narrowest's passes the limit of a model that uses one step size for every column (the table of limits after this one) |
-| `ridge_shrinks` | warning | `ewridge`, `huber` or `quantile` without `standardize`: the smallest ridge is a quarter of a feature's variance or more, so it takes a fifth of that coefficient or more |
+| `ridge_shrinks` | warning | `ewridge`, `huber`, `quantile` or `expectile` without `standardize`: the smallest ridge is a quarter of a feature's variance or more, so it takes a fifth of that coefficient or more |
 
 Each limit is the largest value at which the model's out-of-sample R² fell
 by no more than 0.05, at half-lives of 20, 200 and infinite. `rls`'s level

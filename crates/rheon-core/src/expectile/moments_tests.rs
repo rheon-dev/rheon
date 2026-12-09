@@ -29,6 +29,9 @@ fn cfg(k: usize, tau: f64, ridge: f64, icpt: bool) -> ExpectileCfg {
         closed: WindowClosed::Right,
         max_state_bytes: None,
         adaptive_refit: false,
+        solve_every: None,
+        max_rows_between_solves: None,
+        standardize: true,
     }
 }
 

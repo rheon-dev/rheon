@@ -391,9 +391,10 @@ the diagnostics
     notes the footprint; past the budget, the spec is refused. Refused on
     models and specs without a bounded state cap.
 
-``standardize``, which nine models take, defaults to ``False`` in ``ewridge``,
+``standardize``, which eleven models take, defaults to ``False`` in ``ewridge``,
 ``huber``, ``quantile`` and ``ftrl``, and to ``True`` in ``kalman``, ``sgd``, ``pa``,
-``kmeans`` and ``micro``. Each builder says what it scales.
+``kmeans``, ``micro``, ``expectile`` and ``glm``. Each builder says what it scales;
+``glm`` also takes ``None``, its first release's penalty.
 
 .. rubric:: Clock units
 

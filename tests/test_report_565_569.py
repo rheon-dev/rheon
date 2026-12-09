@@ -621,12 +621,12 @@ def test_a_null_target_counts_in_weight_sum_but_not_in_its_min_weight() -> None:
 # PLAN 569: standardize on the linear specs
 
 
-@pytest.mark.parametrize("kind", ["rls", "lasso", "expectile", "glm"])
+@pytest.mark.parametrize("kind", ["rls", "lasso"])
 def test_the_specs_without_standardize_refuse_it_by_name(kind: str) -> None:
-    """PLAN 569: ``lasso`` always standardizes, and ``rls``, ``expectile``
-    and ``glm`` take no ``standardize``, as MODELS.md's table of shared
-    settings says. ``ewridge``, ``huber``, ``quantile``, ``kalman``, ``sgd``,
-    ``pa`` and now ``ftrl`` take it (``ftrl``'s is held below and in
-    ``test_ftrl.py``)."""
+    """PLAN 569: ``lasso`` always standardizes, and ``rls`` takes no
+    ``standardize``, as MODELS.md's table of shared settings says
+    (``expectile`` and ``glm`` take it since PLAN 607). ``ewridge``,
+    ``huber``, ``quantile``, ``kalman``, ``sgd``, ``pa`` and now ``ftrl``
+    take it (``ftrl``'s is held below and in ``test_ftrl.py``)."""
     with pytest.raises(TypeError, match=f'{kind}\\(\\) takes no parameter "standardize"'):
         getattr(rp.spec, kind)("m", targets=["y"], features=["x"], standardize=True)

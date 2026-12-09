@@ -598,6 +598,9 @@ fn glm_cfg() -> GlmCfg {
         max_step: f64::INFINITY,
         max_state_bytes: None,
         adaptive_refit: false,
+        standardize: None,
+        solve_every: None,
+        max_rows_between_solves: None,
     }
 }
 
@@ -684,6 +687,20 @@ fn expectile_cfg() -> ExpectileCfg {
         closed: WindowClosed::Right,
         max_state_bytes: None,
         adaptive_refit: false,
+        solve_every: None,
+        max_rows_between_solves: None,
+        standardize: true,
+    }
+}
+
+/// [`expectile_cfg`] on a solve cadence of 3 clock units beside a row cap
+/// of 4 (docs/PLAN.md task 607), so the probes' splits land inside its
+/// periods and the refit runs between its solves.
+fn expectile_cadence_cfg() -> ExpectileCfg {
+    ExpectileCfg {
+        solve_every: Some(3.0),
+        max_rows_between_solves: Some(4),
+        ..expectile_cfg()
     }
 }
 

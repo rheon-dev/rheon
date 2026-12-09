@@ -351,6 +351,9 @@
     window_size = None
     closed = 'right'
     refit_budget = None
+    solve_every = None
+    max_rows_between_solves = None
+    standardize = True
     common
   ftrl:
     name
@@ -389,6 +392,9 @@
     refit_span = None
     max_step = None
     refit_budget = None
+    standardize = True
+    solve_every = None
+    max_rows_between_solves = None
     common
   gmm:
     name
@@ -1174,6 +1180,7 @@
     model.n_targets = 1
     model.refit_rows = 0
     model.ridge = 1e-06
+    model.standardize = true
     model.window_clock = null
     model.window_rows = null
     stream.breaks_half_life = 50.0
@@ -1245,6 +1252,7 @@
     model.n_targets = 1
     model.refit_rows = 0
     model.ridge = 1.0
+    model.standardize = true
     model.var_power = 1.5
     stream.breaks_half_life = 50.0
     stream.calibration_half_life = 200.0
@@ -4366,10 +4374,10 @@
     ew_cov: bias, closed, gram_threads, lags, mahal_quantiles, max_rows_between_pcas, max_rows_between_snapshots, pca, pca_every, precision_prior, shrinkage, shrinkage_target, snapshot_every, stats, window_budget, window_size
     ewm_moments: bias, emit_se, kind, lag_tolerance, max_state_bytes, terms, window_rows, window_size
     ewridge: closed, coef_max, coef_min, coef_prior, coef_sum, constraints, evidence, evidence_prior, feature_sets, gram_block_rows, gram_threads, long_half_life, max_rows_between_snapshots, max_rows_between_solves, prior_from, prior_include_intercept, prior_weight, ridge, ridge_scale, session_shrink, snapshot_every, solve_every, standardize, target_gaps, window_budget, window_size
-    expectile: closed, expectile, max_state_bytes, refit_budget, refit_rows, refit_span, ridge, window_rows, window_size
+    expectile: closed, expectile, max_rows_between_solves, max_state_bytes, refit_budget, refit_rows, refit_span, ridge, solve_every, standardize, window_rows, window_size
     ftrl: alpha, beta, l1, l2, loss, standardize, strict_binary
     garch: dist, forecast_rows, max_forecast_work, max_state_bytes, truncation, variance_targeting, vol, warm_rows, warm_span
-    glm: family, link, max_state_bytes, max_step, refit_budget, refit_rows, refit_span, ridge, var_power
+    glm: family, link, max_rows_between_solves, max_state_bytes, max_step, refit_budget, refit_rows, refit_span, ridge, solve_every, standardize, var_power
     gmm: covariance_type, delta_bic, max_iter, max_state_bytes, n_components, n_init, reg_covar, seed, tol
     half_space_trees: height, limits, max_state_bytes, n_trees, seed, window_rows
     hawkes: closed, kernel_decays, kernel_half_lives, max_state_bytes, window_events, window_size

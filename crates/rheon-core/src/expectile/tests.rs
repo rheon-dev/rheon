@@ -52,6 +52,9 @@ fn cfg(k: usize, tau: f64) -> ExpectileCfg {
         closed: WindowClosed::Right,
         max_state_bytes: None,
         adaptive_refit: false,
+        solve_every: None,
+        max_rows_between_solves: None,
+        standardize: true,
     }
 }
 
@@ -82,6 +85,11 @@ fn lu_wls(rows: &[(Vec<f64>, f64, f64)]) -> Vec<f64> {
         }
     }
     oracle::solve(&g, &b)
+}
+
+/// [`lu_expectile`], for the cadence's tests beside these.
+pub(super) fn lu_expectile_of(rows: &[(Vec<f64>, f64, f64)], tau: f64) -> Vec<f64> {
+    lu_expectile(rows, tau)
 }
 
 /// The expectile regression by its definition: the WLS fit (by the LU)

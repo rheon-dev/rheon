@@ -244,7 +244,7 @@ def test_the_spec_module_states_each_standardize_default():
         if "standardize" in getattr(rp.spec, name).__wrapped__.__code__.co_varnames
     }
     assert off | on == takes and not off & on, (off, on, takes)
-    words = {7: "seven", 8: "eight", 9: "nine", 10: "ten"}
+    words = {7: "seven", 8: "eight", 9: "nine", 10: "ten", 11: "eleven"}
     assert found.group(1) == words[len(takes)]
     for name in takes:
         model = resolved(build(name, 2, True))["model"]
