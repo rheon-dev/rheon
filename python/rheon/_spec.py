@@ -1411,7 +1411,11 @@ def _common(
         "average_eta": average_eta,
         "emit_metrics": emit_metrics,
         "conformal": conformal,
-        "conformal_rate": conformal_rate,
+        # `"auto"` beside an interval unless told otherwise: a spec without
+        # the key is the fixed 0.05, the form a bank saved before has.
+        "conformal_rate": (
+            "auto" if conformal_rate is None and conformal is not None else conformal_rate
+        ),
         "resid_quantiles": resid_quantiles,
         "emit_autocorr": emit_autocorr,
         "resid_autocorr_lag": resid_autocorr_lag,

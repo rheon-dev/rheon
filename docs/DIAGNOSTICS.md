@@ -1468,8 +1468,10 @@ of rows 1,000 to 2,000.
 the mean weight**, so a heavy row's miss counts for more. The share of
 rows covered can then sit on either side of the number asked for. The step is
 taken once per predicted row, so the interval moves faster in clock time where
-rows are denser. `conformal_rate` is `"auto"` by default, which is a step
-of 0.05 while no row waits for its target.
+rows are denser. The spec builders set `conformal_rate` to `"auto"` by
+default, which is a step of 0.05 while no row waits for its target. A spec
+written without the key, as a bank saved by an earlier release holds it,
+keeps the fixed 0.05.
 
 **Under a long delay, `"auto"`, the default, shrinks the step.** Under
 `embargo` or `label_clock` a row's target becomes known after the row was

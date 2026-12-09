@@ -34,6 +34,28 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **The spec builders give a conformal interval `conformal_rate="auto"` by
+  default** (PLAN 603): under `embargo`, `label_clock` or a formula target
+  that looks ahead, the interval's step shrinks with the rows waiting for
+  their targets, `0.05 / (1 + 0.1 · g · n̄)`, where a fixed 0.05 overshoots
+  once more than about 50 rows wait at 90%. Measured from the bank's own
+  intervals on the generated grid of 96 streams at 90%, 0.05 holds its
+  coverage at a width within 10% of the best fixed step on 72, losing every
+  long delay, and `"auto"` on all 96. With no row waiting `"auto"` is 0.05 to
+  the bit, so an undelayed interval moves no bit. A bank saved by an earlier
+  release keeps 0.05: its specs have no `conformal_rate`, and a spec without
+  the key, written by hand or in a TOML file, is the fixed 0.05 as before.
+  To load such a bank against specs built today, pass `conformal_rate=0.05`
+  to the builder. Moves: `*.lo_*`, `*.hi_*`, `*.coverage_*` (a builder's
+  delayed spec that left `conformal_rate` out).
+- **The Arrow export's strings leave as `large_string`** (PLAN 483/484, the
+  export trap): `fit_predict_arrow` and `predict_arrow` hand `withheld_reason`
+  and `ew_class`'s labels out as a dictionary of `large_string` names over
+  `uint32` keys, as polars' own `Series.to_arrow()` gives a categorical, and
+  any string column as `large_string`. They were `string_view`, which
+  pyarrow 25 could not cast to a string (it has no `take` of a view array by
+  `uint32` keys) and ClickHouse 24.8 refused. The keys, the field metadata
+  that makes polars read an `Enum`, and every value are as before.
 - **A weight is exactly 0 or between `1e-100` and `1e100` in magnitude, and
   a float clock at most `1e100`** (PLAN 657): the range is stated once, in
   DATA-QUALITY.md's "The range of numbers". A weight other than 0 below
