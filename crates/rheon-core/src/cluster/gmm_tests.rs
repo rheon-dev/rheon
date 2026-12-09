@@ -572,3 +572,54 @@ fn grown_bytes_is_the_fixed_state_and_the_start_buffer() {
     assert_eq!(grown, m.cfg.fixed_bytes() + m.buffer_bytes());
     assert!(grown > fresh, "the start's buffer holds rows");
 }
+
+/// The pooled step adds each component's `g_j δ_j δ_jᵀ`, `g_j = (λ W_j / W_j')
+/// (v_j / W')`, to a pool decayed once by `λ W / W'`: a component of no
+/// weight that the row gives none takes no step and leaves no NaN where
+/// `0/0` was, whichever component comes first, and a row of weight 0 leaves
+/// the pool as it was.
+#[test]
+fn the_pooled_step_skips_components_the_row_gives_nothing() {
+    let k = 2;
+    let mut live = EwCovDiag::of(&EwCov::new(k));
+    live.update(&[1.0, -2.0], 1.0, 2.0);
+    live.update(&[3.0, 0.5], 1.0, 1.0);
+    let empty = EwCovDiag::of(&EwCov::new(k));
+    assert_eq!(empty.n_eff(), 0.0);
+    let (lam, x) = (0.9, [2.0, 1.0]);
+    let (n, v) = (live.n_eff(), 1.5);
+    let c0 = vec![0.5, 0.25, 2.0];
+    let want = {
+        let after = lam * n + v;
+        let a = lam * n / after;
+        let g = (lam * n / (lam * n + v)) * (v / after);
+        let d = [live.deviation(0, x[0]), live.deviation(1, x[1])];
+        [
+            a * c0[0] + g * d[0] * d[0],
+            a * c0[1] + g * d[1] * d[0],
+            a * c0[2] + g * d[1] * d[1],
+        ]
+    };
+    for order in [[0usize, 1], [1, 0]] {
+        let comps = [live.clone(), empty.clone()].map(|c| c).to_vec();
+        let comps: Vec<_> = order.iter().map(|&i| comps[i].clone()).collect();
+        let mut c = c0.clone();
+        let take = |j: usize| if comps[j].n_eff() > 0.0 { v } else { 0.0 };
+        pool(&mut c, &mut Vec::new(), &comps, &x, lam, take);
+        for (g, w) in c.iter().zip(want) {
+            assert!(
+                g.is_finite() && (g - w).abs() <= 1e-14 * w.abs().max(1.0),
+                "{order:?}: {g} vs {w}"
+            );
+        }
+    }
+    // A row that no component takes is the decay alone: the pool stays.
+    let comps = vec![live.clone(), empty];
+    let mut c = c0.clone();
+    pool(&mut c, &mut Vec::new(), &comps, &x, lam, |_| 0.0);
+    assert_eq!(c, c0);
+    let mut none = vec![EwCovDiag::of(&EwCov::new(k))];
+    let mut c = c0.clone();
+    pool(&mut c, &mut Vec::new(), &mut none, &x, lam, |_| 0.0);
+    assert_eq!(c, c0);
+}

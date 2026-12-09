@@ -306,3 +306,70 @@ fn a_schema_72_total_loads_as_the_covariance_72_read() {
     assert_eq!(rmp_serde::to_vec_named(&again).unwrap(), bytes);
     assert!(Gmm::restore(&at(73)).is_err());
 }
+
+/// A tied state that holds both forms, or a total of another shape, is left
+/// as it is for the shape check to refuse: the conversion reads a total
+/// only where it is the one form and of the model's width.
+#[test]
+fn a_total_beside_the_shared_covariance_or_of_another_width_is_not_read() {
+    let mut g = Gmm::new(GmmCfg::new(2, 2, GmmCovariance::Tied)).unwrap();
+    for x in far_pair(500, 6.0, 5) {
+        g.learn(&x, 1.0, 1.0);
+    }
+    let good =
+        || Box::new(EwCov::at_moments(2, 10.0, &[0.0, 0.0], &[1.0, 0.0, 0.0, 1.0]).without_runs());
+    // Both forms: `C_W` and a total of the right width.
+    let mut both = g.clone();
+    let Some(Comps::Tied { pooled, total, .. }) = both.comps.as_mut() else {
+        panic!("tied")
+    };
+    assert!(!pooled.is_empty());
+    *total = Some(good());
+    let before = both.clone();
+    both.pool_total();
+    assert_eq!(both, before);
+    assert!(Gmm::restore(&State::new(ModelState::Gmm(Box::new(both)))).is_err());
+    // One form, of another width: the total of three features, not two.
+    let mut wide = g.clone();
+    let Some(Comps::Tied { pooled, total, .. }) = wide.comps.as_mut() else {
+        panic!("tied")
+    };
+    pooled.clear();
+    *total = Some(Box::new(EwCov::new(3)));
+    let before = wide.clone();
+    wide.pool_total();
+    assert_eq!(wide, before);
+    // The one form, of the right width, is read.
+    let mut one = g.clone();
+    let Some(Comps::Tied { pooled, total, .. }) = one.comps.as_mut() else {
+        panic!("tied")
+    };
+    pooled.clear();
+    *total = Some(good());
+    one.pool_total();
+    let Some(Comps::Tied { pooled, total, .. }) = one.comps.as_ref() else {
+        panic!("tied")
+    };
+    assert_eq!(pooled.len(), 3);
+    assert!(total.is_none());
+    // Components with no weight between them take none of the spread: the
+    // shared covariance is the total's, not a NaN.
+    let mut none = g.clone();
+    let Some(Comps::Tied {
+        comps,
+        pooled,
+        total,
+        ..
+    }) = none.comps.as_mut()
+    else {
+        panic!("tied")
+    };
+    *comps = vec![EwCovDiag::of(&EwCov::new(2)); 2];
+    pooled.clear();
+    *total = Some(good());
+    none.pool_total();
+    let Some(Comps::Tied { pooled, .. }) = none.comps.as_ref() else {
+        panic!("tied")
+    };
+    assert_eq!(pooled, &[1.0, 0.0, 1.0]);
+}
