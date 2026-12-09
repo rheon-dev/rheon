@@ -1368,6 +1368,7 @@ fn merge_parts(
     restart_text: Option<String>,
     carry: Option<Vec<String>>,
     skip_step_back: bool,
+    monotone: bool,
 ) -> (Vec<polars::prelude::Schema>, rheon_polars::MergeConfig) {
     let schemas = frames
         .into_iter()
@@ -1381,6 +1382,7 @@ fn merge_parts(
         restart_text,
         carry: carry.unwrap_or_default(),
         skip_step_back,
+        monotone,
     };
     (schemas, cfg)
 }
@@ -1388,7 +1390,7 @@ fn merge_parts(
 #[pymethods]
 impl PyMerge {
     #[new]
-    #[pyo3(signature = (names, frames, clock, source, group=None, restart=None, restart_text=None, carry=None, skip_step_back=false, max_total_bytes=None))]
+    #[pyo3(signature = (names, frames, clock, source, group=None, restart=None, restart_text=None, carry=None, skip_step_back=false, max_total_bytes=None, monotone=false))]
     #[allow(clippy::too_many_arguments)]
     fn new(
         names: Vec<String>,
@@ -1401,6 +1403,7 @@ impl PyMerge {
         carry: Option<Vec<String>>,
         skip_step_back: bool,
         max_total_bytes: Option<f64>,
+        monotone: bool,
     ) -> PyResult<Self> {
         let (schemas, cfg) = merge_parts(
             frames,
@@ -1411,6 +1414,7 @@ impl PyMerge {
             restart_text,
             carry,
             skip_step_back,
+            monotone,
         );
         Ok(Self {
             inner: rheon_polars::Merge::new(names, schemas, cfg)
@@ -1422,7 +1426,7 @@ impl PyMerge {
 
     /// A merge that goes on from a saved state (`Merge::load_bytes`).
     #[staticmethod]
-    #[pyo3(signature = (state, names, frames, clock, source, group=None, restart=None, restart_text=None, carry=None, skip_step_back=false, max_total_bytes=None))]
+    #[pyo3(signature = (state, names, frames, clock, source, group=None, restart=None, restart_text=None, carry=None, skip_step_back=false, max_total_bytes=None, monotone=false))]
     #[allow(clippy::too_many_arguments)]
     fn load_bytes(
         state: &[u8],
@@ -1436,6 +1440,7 @@ impl PyMerge {
         carry: Option<Vec<String>>,
         skip_step_back: bool,
         max_total_bytes: Option<f64>,
+        monotone: bool,
     ) -> PyResult<Self> {
         let (schemas, cfg) = merge_parts(
             frames,
@@ -1446,6 +1451,7 @@ impl PyMerge {
             restart_text,
             carry,
             skip_step_back,
+            monotone,
         );
         Ok(Self {
             inner: rheon_polars::Merge::load_bytes(state, names, schemas, cfg)

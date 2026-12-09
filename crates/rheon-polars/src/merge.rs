@@ -83,6 +83,8 @@
 
 #[cfg(test)]
 mod carry_tests;
+#[cfg(test)]
+mod monotone_tests;
 mod state;
 #[cfg(test)]
 mod tests;
@@ -130,6 +132,10 @@ pub struct MergeConfig {
     /// Whether backward steps that do not restart state are dropped as stale
     /// (`on_step_back = "skip"`) rather than refused.
     pub skip_step_back: bool,
+    /// `group_close = "monotone"` (review 584, P6-10): the merged rows'
+    /// `group` keys only grow, and a greater key closes every group below
+    /// it, so a key such as a day holds one group's state at a time.
+    pub monotone: bool,
 }
 
 /// How a clock column's values are ordered and stepped.
@@ -352,6 +358,49 @@ pub struct Merge {
     /// What the groups may hold in all and hold (review 584, P6-10). Not
     /// state.
     total: crate::totals::Totals,
+    /// Under `group_close = "monotone"`: the greatest key of the merged
+    /// rows so far, which the state keeps, and its group's id; the stale
+    /// rows of the groups the close has closed, which the state keeps so
+    /// its count stays a total; whether a pull has passed the greatest key
+    /// and closes the groups below it as it ends; whether the key column is
+    /// an integer one, which orders its keys as numbers.
+    high_water: Option<String>,
+    high_water_gid: Option<u32>,
+    skipped_closed: u64,
+    close_pending: bool,
+    integer_keys: bool,
+}
+
+/// The id of a group the monotone close has closed, which rows still
+/// queued may hold: each is below the greatest key, so it is refused as it
+/// goes out ([`Merge::monotone_refusal`]).
+const CLOSED: u32 = u32::MAX;
+
+/// Two keys of a group column in the order `group_close = "monotone"` reads
+/// them, as the bank orders its own: as numbers for an integer column and
+/// as text (bytes) otherwise.
+fn key_order(a: &str, b: &str, integer: bool) -> Ordering {
+    if integer && let (Ok(x), Ok(y)) = (a.parse::<i128>(), b.parse::<i128>()) {
+        return x.cmp(&y);
+    }
+    a.as_bytes().cmp(b.as_bytes())
+}
+
+/// `v` without the entries of the groups `remap` closes, in their order.
+fn keep_vec<T>(v: &mut Vec<T>, remap: &[u32]) {
+    let mut gid = 0;
+    v.retain(|_| {
+        gid += 1;
+        remap[gid - 1] != CLOSED
+    });
+}
+
+/// The text of row `row`'s key in `group`, as the merge keys its groups;
+/// `None` for a null.
+fn key_at(df: &DataFrame, group: Option<&str>, row: usize) -> Option<String> {
+    let col = df.column(group?).ok()?.as_materialized_series();
+    let text = crate::arrow::key_text(&col.slice(row as i64, 1)).ok()?;
+    text.str().ok()?.get(0).map(str::to_owned)
 }
 
 /// A column a dtype refusal names, in Polars' words.
@@ -482,6 +531,17 @@ impl Merge {
                 }
             }
         }
+        if cfg.monotone && cfg.group.is_none() {
+            polars_bail!(ComputeError:
+                "{WHO}: group_close=\"monotone\" closes each group when a greater key arrives, \
+                 but no group is given. Give group, or leave out group_close."
+            );
+        }
+        let integer_keys = cfg
+            .group
+            .as_ref()
+            .and_then(|g| out_schema.get(g))
+            .is_some_and(DataType::is_integer);
         if let Some(group) = &cfg.group {
             let dtype = out_schema.get(group).expect("checked above");
             let unreadable = matches!(
@@ -570,6 +630,11 @@ impl Merge {
             skipped_run: if grouped { Vec::new() } else { vec![false] },
             skipped_groups_run: 0,
             total: crate::totals::Totals::new(WHO),
+            high_water: None,
+            high_water_gid: None,
+            skipped_closed: 0,
+            close_pending: false,
+            integer_keys,
         })
     }
 
@@ -735,7 +800,7 @@ impl Merge {
     pub fn total_skipped_step_back(&self) -> u64 {
         self.skipped_step_back
             .iter()
-            .fold(0u64, |acc, &n| acc.saturating_add(n))
+            .fold(self.skipped_closed, |acc, &n| acc.saturating_add(n))
     }
 
     /// Persisted stale-row counts by group key.
@@ -1185,9 +1250,35 @@ impl Merge {
                 // Whether the rows stopped inside the block, its head no
                 // longer the least.
                 let mut stopped = false;
+                // Under `group_close = "monotone"`, a row whose key is below
+                // the greatest so far, or null, with its key's text.
+                let mut below: Option<Option<String>> = None;
                 loop {
                     let row = block.pos;
                     let key = block.keys[row];
+                    // The merged rows' keys only grow: the first row of a
+                    // greater key raises the mark, and the groups below it
+                    // close as the pull ends; a lesser key is refused.
+                    if self.cfg.monotone && Some(block.gids[row]) != self.high_water_gid {
+                        let g = block.gids[row];
+                        let text = if g == CLOSED {
+                            key_at(&block.df, self.cfg.group.as_deref(), row)
+                        } else {
+                            self.group_keys[g as usize].clone()
+                        };
+                        let ord = match (&text, &self.high_water) {
+                            (None, _) => Ordering::Less,
+                            (Some(_), None) => Ordering::Greater,
+                            (Some(k), Some(h)) => key_order(k, h, self.integer_keys),
+                        };
+                        if ord == Ordering::Less {
+                            below = Some(text);
+                            break;
+                        }
+                        self.close_pending |= ord == Ordering::Greater && self.high_water.is_some();
+                        self.high_water = text;
+                        self.high_water_gid = Some(g);
+                    }
                     let gid = block.gids.get(row).map_or(0, |&g| g as usize);
                     let last = &mut self.group_last[gid];
                     if let Some(l) = *last
@@ -1221,6 +1312,9 @@ impl Merge {
                 let row_number = block.first_row.map(|f| f + block.pos as u64);
                 if block.first_row.is_some() && emitted_any {
                     input.taken = Some(last_out);
+                }
+                if let Some(text) = below {
+                    return Err(self.monotone_refusal(i, text.as_deref(), row_number));
                 }
                 if let Some((gid, l, key)) = stepped {
                     let back = self.back(l, key);
@@ -1293,7 +1387,106 @@ impl Merge {
         if carrying && out.height() > 0 {
             self.carry_forward(&mut out, &meta)?;
         }
+        if std::mem::take(&mut self.close_pending) {
+            self.close_below_high_water();
+        }
         Ok((out, want))
+    }
+
+    /// The refusal of a row whose `group` key is below the greatest of the
+    /// merged rows before it, or null, under `group_close = "monotone"`: at
+    /// row `row` of input `i` (`None` for a row a state held).
+    #[cold]
+    fn monotone_refusal(&self, i: usize, key: Option<&str>, row: Option<u64>) -> PolarsError {
+        let group = self.cfg.group.as_deref().unwrap_or_default();
+        let at = match row {
+            Some(r) => format!(
+                "input {:?}'s row {r} (counting from 0)",
+                self.inputs[i].name
+            ),
+            None => format!("a row of input {:?} the state held", self.inputs[i].name),
+        };
+        match (key, &self.high_water) {
+            (None, _) => polars_err!(ComputeError:
+                "{WHO}: {at} has a null {group:?}, but group_close=\"monotone\" closes groups \
+                 in the order of their keys, and a null has no place in that order. Give every \
+                 row a group key."
+            ),
+            (Some(k), Some(h)) => polars_err!(ComputeError:
+                "{WHO}: {at} has {group} = {k:?} after {group} = {h:?} in the merged rows, but \
+                 group_close=\"monotone\" needs the keys in ascending order, as numbers for an \
+                 integer column and as text otherwise, in every stream and across them at each \
+                 clock. Sort the streams' rows by {group:?} within the clock, or leave out \
+                 group_close."
+            ),
+            (Some(k), None) => polars_err!(ComputeError:
+                "{WHO}: {at} has {group} = {k:?}, which group_close=\"monotone\" could not \
+                 place. Leave out group_close."
+            ),
+        }
+    }
+
+    /// The monotone close: every group whose key is below the greatest key
+    /// of the merged rows is dropped -- its last clock, its carried values
+    /// and its bytes, its stale-row count kept in the state's total -- and
+    /// the groups left take the ids from 0, the rows still queued theirs,
+    /// or [`CLOSED`] where theirs closed. So the state holds the groups of
+    /// keys not yet passed, one in a stream whose keys come in order.
+    fn close_below_high_water(&mut self) {
+        let Some(h) = self.high_water.clone() else {
+            return;
+        };
+        let n = self.group_keys.len();
+        let mut remap = vec![CLOSED; n];
+        let mut kept = 0u32;
+        for (gid, key) in self.group_keys.iter().enumerate() {
+            let open = key
+                .as_deref()
+                .is_some_and(|k| key_order(k, &h, self.integer_keys) != Ordering::Less);
+            if open {
+                remap[gid] = kept;
+                kept += 1;
+            }
+        }
+        if kept as usize == n {
+            return;
+        }
+        for (gid, key) in self.group_keys.iter().enumerate() {
+            if remap[gid] == CLOSED {
+                self.skipped_closed = self
+                    .skipped_closed
+                    .saturating_add(self.skipped_step_back[gid]);
+                self.total
+                    .release(self.group_bytes(key.as_deref().map_or(0, str::len)));
+            }
+        }
+        keep_vec(&mut self.group_keys, &remap);
+        keep_vec(&mut self.group_last, &remap);
+        keep_vec(&mut self.skipped_step_back, &remap);
+        keep_vec(&mut self.skipped_run, &remap);
+        if !self.carry.is_empty() {
+            keep_vec(&mut self.pos, &remap);
+        }
+        for c in &mut self.carry {
+            keep_vec(&mut c.slots, &remap);
+        }
+        self.gid_of.clear();
+        self.null_gid = None;
+        for (gid, key) in self.group_keys.iter().enumerate() {
+            if let Some(k) = key {
+                self.gid_of.insert(k.clone(), gid as u32);
+            }
+        }
+        for input in &mut self.inputs {
+            for block in &mut input.queue {
+                for g in &mut block.gids {
+                    if *g != CLOSED {
+                        *g = remap[*g as usize];
+                    }
+                }
+            }
+        }
+        self.high_water_gid = self.high_water_gid.map(|g| remap[g as usize]);
     }
 
     /// The clocks of `keys` as a column of the clock's dtype, null where

@@ -20,6 +20,13 @@
 //!              non-null value of each column, the clock it was read at and
 //!              its input's restarts then; the value as `refresh_time`'s held
 //!              row keeps a value, a `Cell`)
+//! skip_step_back  true under `on_step_back = "skip"`; absent otherwise
+//! skipped_step_back  per group, its stale rows dropped, sorted by key;
+//!              absent when none
+//! skipped_closed  under `group_close = "monotone"`, the stale rows of the
+//!              groups the close has closed; absent when none
+//! high_water   under `group_close = "monotone"`, the greatest key of the
+//!              merged rows; absent otherwise and before the first row
 //! checksum     the xxh3-64 of every byte before it
 //! ```
 //!
@@ -44,14 +51,14 @@ pub(crate) const MERGE_VERSION: u32 = 1;
 /// A clock value as the state keeps it: an integer clock's, or a temporal
 /// one's physical integer, exactly; a float clock's as itself.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-enum Stamp {
+pub(super) enum Stamp {
     Int(i64),
     Float(f64),
 }
 
 /// One input's state.
 #[derive(Debug, Serialize, Deserialize)]
-struct InputState {
+pub(super) struct InputState {
     last: Option<Stamp>,
     restarts: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -60,7 +67,7 @@ struct InputState {
 
 /// A carried column's last value in one group, as the state keeps it.
 #[derive(Debug, Serialize, Deserialize)]
-struct CarriedState {
+pub(super) struct CarriedState {
     restarts: u64,
     at: Stamp,
     value: Cell,
@@ -68,37 +75,49 @@ struct CarriedState {
 
 /// The values `carry` holds (PLAN 556): the columns, and each group's.
 #[derive(Debug, Serialize, Deserialize)]
-struct CarryState {
+pub(super) struct CarryState {
     columns: Vec<String>,
     groups: Vec<(GroupKey, Vec<Option<CarriedState>>)>,
 }
 
 #[derive(Serialize, Deserialize)]
-struct MergeFile {
-    magic: String,
-    kind: String,
-    version: u32,
-    clock: String,
-    group: Option<String>,
-    clock_dtype: String,
-    names: Vec<String>,
-    inputs: Vec<InputState>,
-    groups: Vec<(GroupKey, Stamp)>,
+pub(super) struct MergeFile {
+    pub(super) magic: String,
+    pub(super) kind: String,
+    pub(super) version: u32,
+    pub(super) clock: String,
+    pub(super) group: Option<String>,
+    pub(super) clock_dtype: String,
+    pub(super) names: Vec<String>,
+    pub(super) inputs: Vec<InputState>,
+    pub(super) groups: Vec<(GroupKey, Stamp)>,
     /// Under `carry` alone, so a merge without it writes the bytes it did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    carry: Option<CarryState>,
+    pub(super) carry: Option<CarryState>,
     /// True under `on_step_back = "skip"`; absent under `"error"` so existing
     /// state bytes are untouched.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    skip_step_back: bool,
+    pub(super) skip_step_back: bool,
     /// Per-group stale rows dropped under `on_step_back = "skip"`, sorted by
     /// group key; absent when empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    skipped_step_back: Vec<(GroupKey, u64)>,
+    pub(super) skipped_step_back: Vec<(GroupKey, u64)>,
+    /// Stale rows dropped in groups the monotone close has closed; absent
+    /// when none, so a merge without the close writes the bytes it did.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub(super) skipped_closed: u64,
+    /// Under `group_close = "monotone"`, the greatest key of the merged
+    /// rows; absent otherwise, and before a row has gone out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) high_water: Option<GroupKey>,
     /// The xxh3-64 of every byte before it (`checksum.rs`), last; read from
     /// the file's last bytes, never by serde.
     #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
-    checksum: Option<crate::checksum::Trailer>,
+    pub(super) checksum: Option<crate::checksum::Trailer>,
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
 }
 
 const START_OVER: &str = "Load an undamaged copy of the state file, or leave out load_state to \
@@ -224,6 +243,8 @@ impl Merge {
             carry,
             skip_step_back: self.cfg.skip_step_back,
             skipped_step_back,
+            skipped_closed: self.skipped_closed,
+            high_water: self.high_water.clone().map(|h| GroupKey(Some(h))),
             checksum: Some(crate::checksum::Trailer::Patched),
         };
         let mut out = rmp_serde::to_vec_named(&file).map_err(|e| e.to_string())?;
@@ -358,9 +379,51 @@ impl Merge {
                  {now:?}. Give on_step_back = {was:?}, or leave out load_state to start over."
             ));
         }
-        if !file.skip_step_back && !file.skipped_step_back.is_empty() {
+        if !file.skip_step_back && (!file.skipped_step_back.is_empty() || file.skipped_closed > 0) {
             return Err(damaged(
                 "it records skipped step-back rows under on_step_back=\"error\"",
+            ));
+        }
+        // The close is a setting the state was saved under, read off the
+        // state: a monotone state keeps its greatest key once a row has gone
+        // out, and holds the groups of that key alone. Loaded without the
+        // close it would never close a group again; a state of several
+        // groups saved without it, loaded under it, holds groups the close
+        // would never close (as `refresh_time` refuses either).
+        let high_water = match file.high_water {
+            None => None,
+            Some(GroupKey(Some(h))) if self.cfg.group.is_some() => Some(h),
+            Some(_) => {
+                return Err(damaged(
+                    "it keeps a monotone close's greatest key, but no group or a null one",
+                ));
+            }
+        };
+        if high_water.is_some() && !self.cfg.monotone {
+            return Err(format!(
+                "{WHO}: the state was saved with group_close=\"monotone\" (it keeps the \
+                 greatest key of the merged rows), but this call gives none, and without the \
+                 close no group would close again. Give group_close=\"monotone\", as the state \
+                 was saved, or leave out load_state to start over."
+            ));
+        }
+        if self.cfg.monotone && high_water.is_none() && file.groups.len() > 1 {
+            return Err(format!(
+                "{WHO}: the state holds {} groups, so it was saved without \
+                 group_close=\"monotone\", which holds the groups of one key, but this call \
+                 gives it, and it would never close the groups already open. Leave out \
+                 group_close, as the state was saved, or leave out load_state to start over.",
+                file.groups.len()
+            ));
+        }
+        if let Some(h) = &high_water
+            && file
+                .groups
+                .iter()
+                .any(|(k, _)| k.0.as_deref() != Some(h.as_str()))
+        {
+            return Err(damaged(
+                "it holds a group whose key is not its monotone close's greatest key",
             ));
         }
         if file.inputs.len() != self.inputs.len() {
@@ -393,6 +456,11 @@ impl Merge {
             };
             self.group_last[gid as usize] = Some(k);
         }
+        if let Some(h) = high_water {
+            self.high_water_gid = self.gid_of.get(&h).copied();
+            self.high_water = Some(h);
+        }
+        self.skipped_closed = file.skipped_closed;
         if let Some(carry) = file.carry {
             self.restore_carry(carry)?;
         }

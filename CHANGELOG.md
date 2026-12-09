@@ -63,6 +63,22 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Added
 
+- **`rp.stream.merge(group_close="monotone")`** (PLAN 595; review 584,
+  P6-10): where the `group` key only grows in the merged rows, such as a
+  day, a row of a greater key closes every group below it, its last clock,
+  carried values and bytes dropped and its stale-row count kept in the
+  state's total, so the state holds one key's group however many keys the
+  streams run through (a day's group is about a hundred bytes, which
+  without the close accrued a group a day). Keys must come in ascending
+  order across the merged rows, as numbers for an integer column and as
+  text otherwise; a lesser or null key is refused, naming the stream and
+  its row, the same at any chunking. The rows are the rows without the
+  close, to the bit. The state keeps the greatest key and the closed
+  groups' stale rows, two fields written only under the close, so a merge
+  without it writes the bytes it did; a state is loaded only under the
+  close it was saved with, as `refresh_time`'s is. Its frozen fixture is
+  `merge_monotone`. Moves no output.
+
 - **`ties="instant"|"prefix"` on every window operator** (PLAN 675):
   `ewm_mean`, `ewm_sum`, `ewm_rate`, `ewm_quantile`, `ewm_var`, `ewm_std`,
   `ewm_moments`, `ewm_profile`, `rolling_max`, `rolling_min`,

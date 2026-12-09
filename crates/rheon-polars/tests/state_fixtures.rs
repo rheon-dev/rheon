@@ -2661,6 +2661,7 @@ fn merge_cfg(by: bool) -> MergeConfig {
         restart: by.then_some(rheon_polars::Restart::Int(600_000_000_000)),
         restart_text: by.then(|| "10m".into()),
         skip_step_back: false,
+        monotone: false,
         carry: Vec::new(),
     }
 }
@@ -3611,6 +3612,11 @@ fn kinds() -> Vec<Kind> {
             name: "merge_step_back_skip",
             first: step_back_fixtures::merge_step_back_skip_first,
             run: step_back_fixtures::merge_step_back_skip_run,
+        },
+        Kind {
+            name: "merge_monotone",
+            first: step_back_fixtures::merge_monotone_first,
+            run: step_back_fixtures::merge_monotone_run,
         },
         Kind {
             name: "refresh_time_step_back_skip",
