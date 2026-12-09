@@ -4184,3 +4184,55 @@ walk's sum, so the walk would find none past it either; under \
 (`held_rows_past_bound`, read before this in the run and the pre-pass), and \
 the cap is that count times `held_row_bytes_for`, the most a row of the spec \
 takes, so the walk finds none past it (fix-caps' report, 2026-12-05)"""
+
+# PLAN 546, mutants of 919dd7486 (worker K): lincon's orthonormalisation,
+# rls's projection cache.
+
+[[equivalent]]
+file = "crates/rheon-core/src/rls.rs"
+function = "<impl Clone for ProjCache>::clone"
+mutation = "replace <impl Clone for ProjCache>::clone -> Self with Default::default()"
+line_has = "Self::default()"
+why = "the body is `Self::default()` already: a copy starts with no projection by design, and `Default::default()` at the return type `Self` is that call"
+
+[[equivalent]]
+file = "crates/rheon-core/src/lincon.rs"
+function = "orthonormalize_whitened_into"
+mutation = "replace > with >="
+line_has = "if !(norm > 0.0 && norm.is_finite()) {"
+why = """the two differ only for a column of norm exactly 0, which the mutant \
+lets through with `inv = ∞`: `0 · ∞` is NaN in `v_hat`, and that NaN reaches \
+the last check whichever way the column sits -- through `m_hat`'s dot \
+products into a pivot `s` that is NaN, which `s > 1e-12` refuses, or, for \
+one column, straight into `w`, whose entries are then not all finite -- so \
+the function returns `false` as the guard does (the lists are half-written \
+on `false`, by its doc)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/lincon.rs"
+function = "orthonormalize_whitened_into"
+mutation = "replace > with >="
+line_has = "    if q > 1 {"
+why = """the two differ only at `q = 1`, where `M̂` is the one entry 1 and its \
+factor needs no jitter and carries every digit (`‖M̂⁻¹‖₁ = 1`, far under the \
+limit), so the check the mutant adds passes; a `q` of 0 is refused by both \
+callers before the call"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "<impl OnlineModel for Kalman>::row_gram_leverage_into"
+mutation = "replace * with /"
+line_has = "let mut v_q = q_eff[0] * z_cur[0];"
+why = """the line runs for the intercept's slot (`i < off`), whose current \
+coordinate `z_cur[0]` is the intercept's 1 -- `standardized_into` passes a \
+slot under `off` through as given -- so `q_eff[0] / 1` is `q_eff[0] · 1`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "<impl OnlineModel for Kalman>::predict"
+mutation = "replace || with &&"
+line_has = "if self.cfg.coef_prior.is_none() || !self.cfg.standardize {"
+why = """the mutant calls `prior_offset` where the original returns none: with \
+no `coef_prior`, or unstandardized, it returns 0.0 (it filters on both), and \
+`v += 0.0` is `v` but for the sign of a zero, which `==` and the output \
+cannot tell (`-0.0 + 0.0` is `+0.0`)"""
