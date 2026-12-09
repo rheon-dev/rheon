@@ -314,3 +314,7 @@ impl Bank {
             .fold(0, u64::saturating_add);
     }
 }
+
+#[cfg(test)]
+#[path = "total_tests.rs"]
+mod tests;

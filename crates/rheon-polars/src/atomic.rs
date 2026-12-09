@@ -1033,4 +1033,49 @@ mod tests {
         assert!(young.exists() && other.exists());
         fs::remove_dir_all(&dir).unwrap();
     }
+
+    /// A temporary beside a destination is a killed writer's litter after a
+    /// week unmodified and not before: one of six days stays, one of eight
+    /// goes, and a folder of either age and a file of another name stay.
+    #[test]
+    fn a_temporary_is_litter_after_a_week() {
+        assert_eq!(STALE_AFTER, std::time::Duration::from_secs(604_800));
+        let dir = std::env::temp_dir().join(format!("rheon-atomic-week-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let day = std::time::Duration::from_secs(86_400);
+        let aged = |name: &str, days: u32| {
+            let path = dir.join(name);
+            let f = File::create(&path).unwrap();
+            f.set_modified(std::time::SystemTime::now() - day * days)
+                .unwrap();
+            path
+        };
+        let dest = dir.join("state");
+        let young = aged(".state.tmp1-0-0", 6);
+        let old = aged(".state.tmp2-0-0", 8);
+        let other = aged(".other.tmp3-0-0", 8);
+        let plain = aged("state.bak", 8);
+        let folder = dir.join(".state.tmp4-0-0");
+        fs::create_dir_all(&folder).unwrap();
+        clear_stale(&dest);
+        assert!(young.exists(), "six days is not a week");
+        assert!(!old.exists(), "eight days is");
+        assert!(other.exists() && plain.exists() && folder.exists());
+        // Once per destination per process: a litter made after is left.
+        let later = aged(".state.tmp5-0-0", 9);
+        clear_stale(&dest);
+        assert!(later.exists());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The process's token is one number, drawn once, and not a number a
+    /// constant would be.
+    #[test]
+    fn the_token_is_one_drawn_number() {
+        let t = token();
+        assert!(t > 1);
+        assert_eq!(token(), t);
+        let a = temp_name(Path::new("out/state"), 3).unwrap();
+        assert!(a.to_string_lossy().contains(&format!("{t:016x}")), "{a:?}");
+    }
 }

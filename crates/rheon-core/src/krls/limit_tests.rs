@@ -594,3 +594,144 @@ fn the_decayed_solve_is_withheld_past_the_limit() {
         }
     }
 }
+
+/// The ALD rounding bound, `max(64, m + 8) ε λ²` with `λ = √k(x, x) +
+/// Σ |a_j| √k(d_j, d_j)`, `a = L_D⁻ᵀ z`: 60 atoms `s_j e_j` of a linear
+/// kernel on 60 features (`s_j` of 1/2, 1 and 2, so the atoms' norms and the
+/// factor differ), a `z` of dyadic numbers, so `λ` is exact. A residual a
+/// hair over the bound is admitted and a hair under is not, and one at the
+/// bound exactly is not (`>`); 60 atoms put `m + 8` above 64, where the sum
+/// and the product with 8 part from the floor.
+#[test]
+fn the_ald_bound_is_its_formula_at_sixty_atoms() {
+    let k = 60usize;
+    let cfg = ald_cfg(
+        KernelKind::Linear,
+        k,
+        1.0,
+        0.0,
+        Decay::Halflife(f64::INFINITY),
+    );
+    let kern = cfg.kernel_eval();
+    let s = |j: usize| [0.5, 1.0, 2.0][j % 3];
+    let mut a = ald::AldState::new(&cfg);
+    a.atoms = vec![0.0; k * k];
+    a.l_d = vec![0.0; k * (k + 1) / 2];
+    for j in 0..k {
+        a.atoms[j * k + j] = s(j);
+        a.l_d[j * (j + 1) / 2 + j] = s(j);
+    }
+    let z: Vec<f64> = (0..k).map(|j| (j % 5 + 1) as f64 / 4.0).collect();
+    let knn = 1.0f64;
+    let lam = knn.sqrt() + z.iter().sum::<f64>();
+    let mut tmp = Vec::new();
+    for m in [k, 4] {
+        let (atoms_m, z_m) = (&z[..m], z[..m].iter().sum::<f64>());
+        let mut part = ald::AldState::new(&cfg);
+        part.atoms = a.atoms[..m * k].to_vec();
+        part.l_d = (0..m)
+            .flat_map(|i| (0..=i).map(move |j| if i == j { s(i) } else { 0.0 }))
+            .collect();
+        let lam = if m == k { lam } else { knn.sqrt() + z_m };
+        let bound = (m as f64 + 8.0).max(64.0) * f64::EPSILON * lam * lam;
+        assert!(part.clears_rounding(kern, k, knn, bound * (1.0 + 1e-9), atoms_m, &mut tmp));
+        assert!(!part.clears_rounding(kern, k, knn, bound * (1.0 - 1e-9), atoms_m, &mut tmp));
+        assert!(!part.clears_rounding(kern, k, knn, bound, atoms_m, &mut tmp));
+    }
+}
+
+/// The residual is compared with the threshold's share of `k(x, x)`, `delta
+/// > thresh · knn`: atoms `(1, 0)` at threshold 1/2. The row `(0.5, 0.5)` has
+/// `delta = 1/4 = thresh · knn` exactly, every number a power of two, and
+/// is not admitted; `(0.3, 0.6)` has `delta = 0.36` over `0.5 · 0.45` (and
+/// under `0.5 / 0.45`), and is.
+#[test]
+fn an_ald_row_is_admitted_only_over_its_thresholds_share() {
+    let run = |x: [f64; 2]| {
+        let cfg = ald_cfg(
+            KernelKind::Linear,
+            2,
+            1.0,
+            0.5,
+            Decay::Halflife(f64::INFINITY),
+        );
+        let mut m = Krls::new(cfg).unwrap();
+        step(&mut m, &[1.0, 0.0], 0.0, 1.0);
+        assert_eq!(m.n_atoms(), 1);
+        step(&mut m, &x, 1.0, 1.0);
+        m.n_atoms()
+    };
+    assert_eq!(run([0.5, 0.5]), 1);
+    assert_eq!(run([0.3, 0.6]), 2);
+    // Just either side of the tie.
+    assert_eq!(run([0.5, 0.5f64.next_up()]), 2);
+    assert_eq!(run([0.5, 0.5f64.next_down()]), 1);
+}
+
+/// The decayed dictionary's solve reads the system's diagonal `S_ii + r`
+/// from the packed `S`, not from a neighbour: `S = [[1e30, 0.9e15], [0.9e15,
+/// 1]]` at ridge 1 is well conditioned once equilibrated (the second pivot
+/// 1.19 of 2), and is served; read at the wrong entry, the second diagonal
+/// would be `0.9e15` and its pivot past the limit.
+#[test]
+fn the_decayed_solve_reads_the_diagonal_of_the_packed_gram() {
+    let cfg = ald_cfg(KernelKind::Linear, 2, 1.0, 0.5, Decay::Halflife(2.0));
+    let mut a = ald::AldState::new(&cfg);
+    a.atoms = vec![1.0, 0.0, 0.0, 1.0];
+    a.l_d = vec![1.0, 0.0, 1.0];
+    a.mat = vec![1e30, 0.9e15, 1.0];
+    a.rhs = vec![0.0; 2];
+    let (mut chol, mut tmp) = (Vec::new(), Vec::new());
+    a.solve(&cfg, &mut chol, &mut tmp);
+    assert!(!a.unsolved && !a.ill);
+    assert_eq!(a.theta, vec![0.0; 2]);
+    // And the diagonal is the Gram's entry plus the ridge, not their product:
+    // `S = 2e15` at ridge `2e15` is a system of two well-conditioned
+    // numbers, `4e15`, which a product `4e30` would put past the limit.
+    let cfg = KrlsCfg {
+        n_features: 1,
+        ridge: 2e15,
+        ..ald_cfg(KernelKind::Linear, 1, 2e15, 0.5, Decay::Halflife(2.0))
+    };
+    let mut a = ald::AldState::new(&cfg);
+    a.atoms = vec![1.0];
+    a.l_d = vec![1.0];
+    a.mat = vec![2e15];
+    a.rhs = vec![1.0];
+    a.solve(&cfg, &mut Vec::new(), &mut Vec::new());
+    assert!(!a.unsolved && !a.ill);
+    assert!((a.theta[0] - 1.0 / 4e15).abs() <= 1e-12 / 4e15);
+    // Nor their difference: `S = 1` at ridge 2 has a diagonal of 3, where
+    // `S - r` would be -1, which no pivot is above.
+    let cfg = KrlsCfg { ridge: 2.0, ..cfg };
+    a.mat = vec![1.0];
+    a.solve(&cfg, &mut Vec::new(), &mut Vec::new());
+    assert!(!a.unsolved && !a.ill);
+    assert!((a.theta[0] - 1.0 / 3.0).abs() <= 1e-15);
+}
+
+/// A system that does not factor is `ill_conditioned` only where it is
+/// finite: a finite Gram and ridge whose sum is not positive definite is;
+/// one holding an infinity, or under an infinite ridge, is not (an overflow,
+/// not a condition).
+#[test]
+fn a_system_that_does_not_factor_is_ill_only_where_it_is_finite() {
+    let cfg = ald_cfg(KernelKind::Linear, 1, 0.1, 0.5, Decay::Halflife(2.0));
+    let solve = |mat: f64, ridge: f64| {
+        let cfg = KrlsCfg {
+            ridge,
+            ..cfg.clone()
+        };
+        let mut a = ald::AldState::new(&cfg);
+        a.atoms = vec![1.0];
+        a.l_d = vec![1.0];
+        a.mat = vec![mat];
+        a.rhs = vec![0.0];
+        a.solve(&cfg, &mut Vec::new(), &mut Vec::new());
+        (a.unsolved, a.ill)
+    };
+    assert_eq!(solve(-5.0, 0.1), (true, true));
+    assert_eq!(solve(f64::INFINITY, 0.1), (true, false));
+    assert_eq!(solve(1.0, f64::INFINITY), (true, false));
+    assert_eq!(solve(1.0, 0.1), (false, false));
+}

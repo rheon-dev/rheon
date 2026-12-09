@@ -1121,3 +1121,29 @@ line_has = """for l in 1..k {
                             let mc = m_cur[l] + m_cur_lo[l];"""
 kind = "rounding"
 why = "as the anchor's pair above: the current mean's `lo` is at most 3.4e-17 of the spread, and `hi − lo` moves the ratio by under one rounding"
+
+# Survivors of CI run 47943112821 (the dispatch at 1de764ef4, PLAN 546, worker B, 2026-12-08): each no test can catch.
+
+[[tolerated]]
+file = "crates/rheon-core/src/krls/digits.rs"
+function = "carries_no_digit"
+mutation = "replace < with <="
+line_has = "if bound < limit {"
+kind = "tie"
+why = """the two part only where the comparison bound equals the limit exactly, in which case the long way goes on to Hager's estimate, a lower bound on the same `||H^-1||_1` that the bound is an upper bound of, so it is below the limit whenever the bound is not above it: the answer is the same unless the estimate also equals the limit to the bit, an exact equality of two continuous statistics no matrix can be built to reach"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/krls/digits.rs"
+function = "carries_no_digit"
+mutation = "replace < with =="
+line_has = "if bound < limit {"
+kind = "below-error"
+why = """the mutant sends every bound under the limit to Hager's estimate, a lower bound on the same norm that the bound is an upper bound of (a few roundings apart), which decides `false` too wherever the norm is under the limit by more than its own rounding, `m u` relative; it differs only for a norm within that of the limit, below the computation's own error"""
+
+[[tolerated]]
+file = "crates/rheon-polars/src/atomic.rs"
+function = "clear_stale"
+mutation = "replace > with >="
+line_has = ".is_some_and(|age| age > STALE_AFTER);"
+kind = "tie"
+why = """the two part only for a file whose age is exactly a week, read against `now` taken inside the call: no file can be made exactly that old to the nanosecond at the moment of the read"""

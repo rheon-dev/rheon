@@ -1006,3 +1006,26 @@ fn an_empty_point_mean_joined_to_one_of_no_weight_takes_its_value() {
     let got = held.plus_point(gone);
     assert_eq!((got.s, got.w, got.n), (4.0, 1.0, 3.0));
 }
+
+/// A point-mass mean joined by a segment that holds nothing keeps its own
+/// sums and its own anchor, undiscounted, looking back (the later segment
+/// adds no row: nothing moves), and looking ahead the mirror: an empty
+/// nearer segment leaves the later one's sums at its anchor.
+#[test]
+fn an_empty_segment_leaves_a_point_means_sums_where_they_are() {
+    let held = Acc {
+        s: 4.0,
+        w: 1.0,
+        n: 1.0,
+        ..Acc::default()
+    };
+    let back = kernel(Direction::Backward, 3.0, None, Closed::Right);
+    let (got, at) = acc::then_by_point(&back, 0.25, held, 7.0, Acc::default(), 9.0);
+    assert_eq!((got.s, got.w, got.n, at), (4.0, 1.0, 1.0, 7.0));
+    let ahead = kernel(Direction::Forward, 3.0, None, Closed::Right);
+    let (got, at) = acc::then_by_point(&ahead, 0.25, Acc::default(), 7.0, held, 9.0);
+    assert_eq!((got.s, got.w, got.n, at), (4.0, 1.0, 1.0, 9.0));
+    // And one that holds rows moves them: discounted by `f` and joined.
+    let (got, at) = acc::then_by_point(&back, 0.25, held, 7.0, held, 9.0);
+    assert_eq!((got.w, got.n, at), (0.25 + 1.0, 2.0, 9.0));
+}

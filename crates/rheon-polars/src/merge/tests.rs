@@ -289,6 +289,15 @@ fn a_bad_clock_value_is_refused_naming_its_input_and_row() {
         vec![Some(0.0), Some(1.0), Some(f64::INFINITY)],
         "is infinite at row 2",
     );
+    // A float clock is held within 1e100 in magnitude, as a stream holds one.
+    bad(
+        vec![Some(0.0), Some(1.0), Some(2e100)],
+        "is past 1e100 in magnitude at row 2",
+    );
+    bad(
+        vec![Some(0.0), Some(1.0), Some(-2e100)],
+        "is past 1e100 in magnitude at row 2",
+    );
     let d = df!("t" => [1u64, u64::MAX]).unwrap();
     let mut m = merge_of(std::slice::from_ref(&d), cfg("t"));
     let e = m.push(0, d).unwrap_err().to_string();
@@ -1006,4 +1015,44 @@ fn drive_by(m: &mut Merge, chunks: &[Vec<DataFrame>], limit: Option<usize>) -> D
         }
     }
     out
+}
+
+/// Two inputs whose rows alternate, one chunk each, give every row a place
+/// other than the one it has in the parts stacked: the gather puts them in
+/// the order of the clock, and a pull that takes one input's rows alone is
+/// the parts as they are.
+#[test]
+fn rows_that_alternate_between_inputs_are_put_in_clock_order() {
+    let a = f64_input(&[1.0, 3.0, 5.0], 1);
+    let b = f64_input(&[0.0, 2.0, 4.0], 2);
+    let mut m = merge_of(&[a.clone(), b.clone()], cfg("t"));
+    let out = drive(&mut m, &[vec![a.clone()], vec![b.clone()]], None, false);
+    let t: Vec<f64> = out
+        .column("t")
+        .unwrap()
+        .f64()
+        .unwrap()
+        .into_no_null_iter()
+        .collect();
+    assert_eq!(t, [0.0, 1.0, 2.0, 3.0, 4.0, 5.0]);
+    let x: Vec<i64> = out
+        .column("x")
+        .unwrap()
+        .i64()
+        .unwrap()
+        .into_no_null_iter()
+        .collect();
+    assert_eq!(x, [2000, 1000, 2001, 1001, 2002, 1002]);
+    // One input after the other: the rows as the parts hold them.
+    let b = f64_input(&[10.0, 11.0], 2);
+    let mut m = merge_of(&[a.clone(), b.clone()], cfg("t"));
+    let out = drive(&mut m, &[vec![a], vec![b]], None, false);
+    let x: Vec<i64> = out
+        .column("x")
+        .unwrap()
+        .i64()
+        .unwrap()
+        .into_no_null_iter()
+        .collect();
+    assert_eq!(x, [1000, 1001, 1002, 2000, 2001]);
 }

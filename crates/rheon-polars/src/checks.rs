@@ -1179,4 +1179,119 @@ mod tests {
             assert_eq!(without.cusum_absorber, None, "{halves}");
         }
     }
+    fn row<'a>(w: f64, age: f64) -> RowView<'a> {
+        RowView {
+            preds: &[],
+            resid: &[],
+            huber_cut: None,
+            inflation: None,
+            gram_h: None,
+            gram_g_inv_x: None,
+            gram_diag: None,
+            w,
+            age,
+            score_d: 1.0,
+            ys: &[],
+            xs: &[],
+            nc: 1,
+        }
+    }
+
+    /// A row's weight in a memory is its own, discounted by its age at that
+    /// memory's decay where it is older than the newest learned (a late
+    /// label's row), and in the pair with the slow memory, whose decay
+    /// `slow_factor` takes from the fast one's: a row that is not older, or
+    /// whose age is negative, weighs what it is.
+    #[test]
+    fn a_late_rows_weight_is_discounted_by_its_age_at_each_memory() {
+        for decay in [Decay::Halflife(20.0), Decay::Halflife(3.0), Decay::Lam(0.9)] {
+            for age in [-5.0, -0.5, 0.0, 0.25, 1.0, 7.0, 90.0] {
+                let r = row(2.5, age);
+                let f = if age > 0.0 {
+                    match decay {
+                        Decay::Halflife(h) => 0.5f64.powf(age / h),
+                        Decay::Lam(l) => l.powf(age),
+                    }
+                } else {
+                    1.0
+                };
+                let close = |a: f64, b: f64| (a - b).abs() <= 1e-14 * b.abs();
+                assert!(close(r.weight_at(decay), 2.5 * f), "{decay:?} {age}");
+                let (fast, slow) = r.weights_at(decay);
+                assert!(close(fast, 2.5 * f), "{decay:?} {age}");
+                let want = 2.5 * if age > 0.0 { f.sqrt().sqrt() } else { 1.0 };
+                assert!(close(slow, want), "{decay:?} {age}: {slow} {want}");
+            }
+        }
+    }
+
+    /// The robust covariance's sums fold a row by the target and combination
+    /// its slot belongs to: slot `s` is target `s / nc`. Two targets under
+    /// two combinations each, the second target missing: its slots only age,
+    /// the first's fold, and both combinations of a target fold the same;
+    /// under a `huber` fit's cut per target the same, a target with no cut
+    /// yet ages, and a residual that is not a number ages.
+    #[test]
+    fn the_sandwich_folds_a_slot_by_its_target_and_not_its_neighbour() {
+        let spec: Spec = serde_json::from_str(
+            r#"{"name": "m", "targets": ["y1", "y2"], "features": ["a", "b"],
+                "fit_intercept": false, "emit_robust_se": true,
+                "model": {"type": "kalman", "coef_half_life": 10.0}}"#,
+        )
+        .unwrap();
+        let cfg = CheckCfg::of(&spec, Decay::Halflife(20.0));
+        let nc = 2;
+        let n_slots = 4;
+        let rec = [0.0; 4];
+        let preds = [1.0; 4];
+        let learn = |ys: &[Option<f64>], cut: Option<&[f64]>, resid: &[f64]| {
+            let mut checks = Checks::new(&spec, n_slots);
+            assert_eq!(checks.sandwich.len(), n_slots);
+            let fresh = checks.sandwich[0].clone();
+            for i in 0..40 {
+                let xs = [1.0 + f64::from(i % 5), 2.0 - f64::from(i % 3)];
+                let view = RowView {
+                    preds: &preds,
+                    resid,
+                    huber_cut: cut,
+                    inflation: None,
+                    gram_h: None,
+                    gram_g_inv_x: None,
+                    gram_diag: None,
+                    w: 1.0,
+                    age: 0.0,
+                    score_d: 1.0,
+                    ys,
+                    xs: &xs,
+                    nc,
+                };
+                checks.learn(&cfg, 1.0, None, &view, &rec, true);
+            }
+            (checks.sandwich, fresh)
+        };
+        let resid = [0.5, 0.5, -0.25, -0.25];
+        // The second target is missing: its slots age, the first's fold.
+        let (s, fresh) = learn(&[Some(1.0), None], None, &resid);
+        assert_eq!(s[0], s[1]);
+        assert_eq!(s[2], s[3]);
+        assert_ne!(s[0], s[2]);
+        assert_eq!(s[2], fresh);
+        // Both present, the first with a cut and the second without one yet.
+        let (s, fresh) = learn(&[Some(1.0), Some(2.0)], Some(&[1.0, f64::NAN]), &resid);
+        assert_eq!(s[0], s[1]);
+        assert_eq!(s[2], s[3]);
+        assert_ne!(s[0], s[2]);
+        assert_eq!(s[2], fresh);
+        // A cut each, and a residual that is not a number for the second.
+        let nan = [0.5, 0.5, f64::NAN, f64::NAN];
+        let (s, _) = learn(&[Some(1.0), Some(2.0)], Some(&[1.0, 1.0]), &nan);
+        assert_eq!(s[0], s[1]);
+        assert_eq!(s[2], s[3]);
+        assert_ne!(s[0], s[2]);
+        // The same cut and residuals under no `huber`: the second target
+        // folds its bread.
+        let (s, _) = learn(&[Some(1.0), Some(2.0)], None, &resid);
+        assert_eq!(s[0], s[1]);
+        assert_ne!(s[0], s[2]);
+    }
 }

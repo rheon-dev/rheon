@@ -926,3 +926,45 @@ impl AnyModel {
         Ok(v)
     }
 }
+
+#[cfg(test)]
+mod counted_tests {
+    use super::*;
+
+    fn built(model: &str) -> AnyModel {
+        let spec: Spec = serde_json::from_str(&format!(
+            r#"{{"name": "m", "targets": ["y"], "features": ["a", "b"],
+                "half_life": 20.0, "model": {model}}}"#
+        ))
+        .unwrap();
+        crate::stream::build::build_one_for(&spec, Decay::Halflife(20.0), 0).unwrap()
+    }
+
+    /// A model whose refit buffers rows is counted at the most the buffer
+    /// holds while the refit waits, and at nothing once it has run or been
+    /// given up (`glm` and `expectile`, which keep no grown state); a model
+    /// with no refit is counted at its held state, none here.
+    #[test]
+    fn a_waiting_refits_buffer_is_counted_until_it_is_done() {
+        for model in [
+            r#"{"type": "glm"}"#,
+            r#"{"type": "expectile", "expectile": 0.9}"#,
+        ] {
+            let mut m = built(model);
+            let reserved = m.refit_reservation() as u64;
+            assert!(reserved > 0, "{model}");
+            assert!(m.refit_status().iter().any(|s| !s.done), "{model}");
+            assert_eq!(m.counted_bytes(), reserved, "{model}");
+            m.refit_give_up();
+            assert!(m.refit_status().iter().all(|s| s.done), "{model}");
+            assert!(m.refit_reservation() > 0, "{model}");
+            assert_eq!(m.counted_bytes(), 0, "{model}");
+        }
+        for model in [
+            r#"{"type": "marginal"}"#,
+            r#"{"type": "ewridge", "ridge": 1.0}"#,
+        ] {
+            assert_eq!(built(model).counted_bytes(), 0, "{model}");
+        }
+    }
+}

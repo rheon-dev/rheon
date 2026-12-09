@@ -1434,4 +1434,166 @@ mod tests {
             assert!(e.contains("keeps 5 rows of a stamp of 0 to 4"), "{at}: {e}");
         }
     }
+    /// The core with a `"left"` mean over neighbors and rank, and a
+    /// `"right"` mean over neighbors and rank, fed `n` rows of one stamp
+    /// (`t = 10`) from four groups, drained after each, and the stamp
+    /// before it (`t = 5`), which its `"left"` operators read.
+    fn open_stamp_core(n: usize, stale_inside: bool, with_right: bool) -> Windows {
+        let base = CrossDef {
+            weight: None,
+            ..def(CrossStat::Rank, false)
+        };
+        let left = |d: CrossDef| CrossDef {
+            closed: CrossClosed::Left,
+            ..d
+        };
+        let nbr = |d: CrossDef| CrossDef {
+            stat: CrossStat::Mean,
+            neighbors: Some(0),
+            ..d
+        };
+        let mut defs = vec![left(base.clone()), left(nbr(base.clone()))];
+        if with_right {
+            defs.extend([base.clone(), nbr(base)]);
+        }
+        let cfg = ClockCfg {
+            gap_cap: 1e9,
+            on_clock_reset: rheon_core::OnClockReset::Skip,
+            ..ClockCfg::default()
+        };
+        let names = ["a", "b", "c", "d", "e", "f"];
+        let list: Vec<Option<String>> = names.iter().map(|n| Some((*n).to_string())).collect();
+        let mut core = Windows::with_cross(Vec::new(), Vec::new(), defs, cfg).unwrap();
+        core.set_grouped(true);
+        let mut rows: Vec<(f64, &str)> = vec![(5.0, "a"), (5.0, "b")];
+        rows.extend((0..n).map(|i| (10.0, names[i % names.len()])));
+        if stale_inside {
+            rows.insert(rows.len() - 1, (7.0, "f"));
+        }
+        for (i, (clock, g)) in rows.into_iter().enumerate() {
+            let gi = core.group(Some(g));
+            let lists = [Some(list.as_slice())];
+            core.push(&super::super::RowIn {
+                group: gi,
+                clock: Some(ClockValue::F64(clock)),
+                session: None,
+                values: &[(i * 3 % 5) as f64, 1.0],
+                accept: true,
+                lists: &lists,
+            })
+            .unwrap();
+            let _ = core.drain();
+            core.check().unwrap_or_else(|e| panic!("row {i}: {e}"));
+        }
+        core
+    }
+
+    /// A state that is not the open stamp's rows in order is refused at its
+    /// check, each part of it by itself: the rows a neighbor operator keeps
+    /// from the stamp's own rows still waiting and from the ones already out,
+    /// in order, inside the stamp; the rank table before the stamp, with the
+    /// counts from 1 and each above the last. A stale row inside the stamp
+    /// is not one of its rows.
+    #[test]
+    fn a_state_that_is_not_the_open_stamps_rows_in_order_is_refused() {
+        let core = open_stamp_core(4, false, true);
+        let c = core.cross.as_ref().unwrap();
+        // The "right" operator's rows wait (a tail).
+        assert_eq!(c.nb_open[1].len(), 4);
+        assert_eq!(c.nb_open[3].len(), 4);
+        let refused = |mutate: &dyn Fn(&mut Cross), what: &str| {
+            let mut bad = core.clone();
+            mutate(bad.cross.as_mut().unwrap());
+            let e = bad.check().expect_err(what);
+            assert!(e.contains("not the stamps' rows in order"), "{what}: {e}");
+        };
+        // The stamp before's table of the rank: counts from 1 and rising.
+        assert!(!c.prev_rows[0].is_empty());
+        refused(&|c| c.prev_rows[0][0].1 = 0.5, "a first count under 1");
+        // A right operator's tail: the waiting rows' own `seq`.
+        refused(&|c| c.nb_open[3][3].seq += 1, "a tail row of another");
+        refused(
+            &|c| c.nb_open[3][0].seq += 1,
+            "a tail row of another, first",
+        );
+    }
+
+    /// With only `"left"` operators the stamp's rows go out as they come, so
+    /// all of its neighbor rows are a lead, which must lie inside `[first,
+    /// seen)`, `seen` the rows known, and rise strictly.
+    #[test]
+    fn a_lead_of_rows_already_out_is_inside_the_stamp_and_rising() {
+        let core = open_stamp_core(4, false, false);
+        let c = core.cross.as_ref().unwrap();
+        let first = c.open.unwrap().1;
+        let seen = first.max(core.held_first).min(core.next_seq);
+        assert_eq!(c.nb_open[1].len(), 4);
+        assert_eq!(seen, first + 4, "every row of the stamp is out");
+        let refused = |mutate: &dyn Fn(&mut Cross), what: &str| {
+            let mut bad = core.clone();
+            mutate(bad.cross.as_mut().unwrap());
+            let e = bad.check().expect_err(what);
+            assert!(e.contains("not the stamps' rows in order"), "{what}: {e}");
+        };
+        refused(&|c| c.nb_open[1][0].seq = first - 1, "before the stamp");
+        refused(&|c| c.nb_open[1][3].seq = seen, "at the rows known");
+        refused(&|c| c.nb_open[1][3].seq = seen + 40, "past the rows known");
+        refused(&|c| c.nb_open[1][1].seq = first, "no rise");
+        refused(&|c| c.nb_open[1][2].seq = first + 1, "no rise, the middle");
+        refused(&|c| c.nb_open[1][2].seq = first + 3, "a fall at the end");
+    }
+
+    /// The same under a stale row inside the stamp (`on_step_back = "skip"`):
+    /// not counted among the stamp's rows, so a `"right"` operator, whose
+    /// rows still wait, and the open stamp's rank rows agree, and the state
+    /// checks at every row.
+    #[test]
+    fn a_stale_row_inside_a_right_stamp_is_not_one_of_its_rows() {
+        let core = open_stamp_core(4, true, true);
+        assert_eq!(core.total_skipped_step_back(), 1);
+        let c = core.cross.as_ref().unwrap();
+        assert_eq!(c.nb_open[3].len(), 4);
+        core.check().unwrap();
+    }
+
+    /// A weight that is not above 0, or not a finite number, is a weight of
+    /// 0: the row is no part of the weighted mean.
+    #[test]
+    fn a_weight_that_is_not_a_positive_number_weighs_nothing() {
+        let d = CrossDef {
+            weight: Some(1),
+            ..def(CrossStat::Mean, false)
+        };
+        let cfg = ClockCfg {
+            gap_cap: 1e9,
+            ..ClockCfg::default()
+        };
+        let mut core = Windows::with_cross(Vec::new(), Vec::new(), vec![d], cfg).unwrap();
+        let rows = [
+            (1.0, 2.0),
+            (10.0, -1.0),
+            (100.0, f64::INFINITY),
+            (1000.0, f64::NAN),
+            (10_000.0, 0.0),
+            (5.0, 3.0),
+            (7.0, -1e-300),
+        ];
+        let gi = core.group(None);
+        for (x, w) in rows {
+            core.push(&super::super::RowIn {
+                group: gi,
+                clock: Some(ClockValue::F64(1.0)),
+                session: None,
+                values: &[x, w],
+                accept: true,
+                lists: &[],
+            })
+            .unwrap();
+        }
+        let out = core.finish().values;
+        let want = (1.0 * 2.0 + 5.0 * 3.0) / (2.0 + 3.0);
+        for (i, v) in out[0].iter().enumerate() {
+            assert!((v - want).abs() <= 1e-12, "row {i}: {v} {want}");
+        }
+    }
 }

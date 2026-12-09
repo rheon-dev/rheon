@@ -304,3 +304,90 @@ fn dictionary_strings(values: &dyn Array) -> Option<Vec<Option<String>>> {
     }
     None
 }
+
+#[cfg(test)]
+mod dict_tests {
+    use super::*;
+    use polars_arrow::bitmap::MutableBitmap;
+    use polars_arrow::datatypes::ArrowDataType as Dt;
+
+    fn values(v: &[Option<&str>]) -> Box<dyn Array> {
+        Utf8Array::<i32>::from(v).boxed()
+    }
+
+    fn dict_of(keys: &[u8], valid: Option<&[bool]>, vals: &[Option<&str>]) -> Box<dyn Array> {
+        let mut k = PrimitiveArray::<u8>::from_vec(keys.to_vec());
+        if let Some(valid) = valid {
+            let mut b = MutableBitmap::new();
+            valid.iter().for_each(|&v| b.push(v));
+            k = k.with_validity(Some(b.into()));
+        }
+        DictionaryArray::<u8>::try_from_keys(k, values(vals), false)
+            .unwrap()
+            .boxed()
+    }
+
+    fn cats(c: &[&str]) -> (Codes, Vec<String>) {
+        let names: Vec<String> = c.iter().map(|s| (*s).to_string()).collect();
+        let codes = names.iter().cloned().zip(0u32..).collect();
+        (codes, names)
+    }
+
+    /// A dictionary that is the categories' prefix hands its keys over as
+    /// they are (their own type, nulls kept); one with a value past the
+    /// categories is refused by name, though every value before it is a
+    /// category; one in another order is read through its codes.
+    #[test]
+    fn a_dictionary_is_read_in_the_categories_codes() {
+        let (codes, names) = cats(&["a", "b", "c"]);
+        // The categories' own prefix: the keys, in their own type.
+        let a = dict_of(&[0, 1, 1, 0], None, &[Some("a"), Some("b")]);
+        let out = dict::<u8>(a.as_ref(), "f", &codes, &names).unwrap();
+        assert_eq!(out.dtype(), &Dt::UInt8);
+        let out = out.as_any().downcast_ref::<PrimitiveArray<u8>>().unwrap();
+        assert_eq!(out.values().as_slice(), [0, 1, 1, 0]);
+        // More values than categories: the extra one is no category.
+        let (codes2, names2) = cats(&["a", "b"]);
+        let a = dict_of(&[0, 1], None, &[Some("a"), Some("b"), Some("c")]);
+        let e = dict::<u8>(a.as_ref(), "f", &codes2, &names2)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            e.contains("not one of its Enum's categories") && e.contains("\"c\""),
+            "{e}"
+        );
+        // Another order: through the codes, as `UInt32`.
+        let a = dict_of(&[0, 1, 1, 0], None, &[Some("b"), Some("a")]);
+        let out = dict::<u8>(a.as_ref(), "f", &codes, &names).unwrap();
+        assert_eq!(out.dtype(), &Dt::UInt32);
+        let out = out.as_any().downcast_ref::<PrimitiveArray<u32>>().unwrap();
+        assert_eq!(out.values().as_slice(), [1, 0, 0, 1]);
+    }
+
+    /// A null key reads code 0 whatever its slot holds, and stays null; a
+    /// null among the dictionary's values is a null where a key points at it.
+    #[test]
+    fn a_null_key_reads_code_zero_and_stays_null() {
+        let (codes, names) = cats(&["a", "b", "c"]);
+        // Values out of the categories' order, a null key over slot 1.
+        let a = dict_of(
+            &[0, 1, 1, 0],
+            Some(&[true, true, false, true]),
+            &[Some("c"), Some("b")],
+        );
+        let out = dict::<u8>(a.as_ref(), "f", &codes, &names).unwrap();
+        let out = out.as_any().downcast_ref::<PrimitiveArray<u32>>().unwrap();
+        assert_eq!(out.values().as_slice(), [2, 1, 0, 2]);
+        assert!(!out.is_valid(2));
+        assert!(out.is_valid(0) && out.is_valid(1) && out.is_valid(3));
+        // A null value: the key that points at it is null, the rest are not.
+        let a = dict_of(&[0, 1, 0], None, &[None, Some("b")]);
+        let out = dict::<u8>(a.as_ref(), "f", &codes, &names).unwrap();
+        let out = out.as_any().downcast_ref::<PrimitiveArray<u32>>().unwrap();
+        assert_eq!(out.values().as_slice(), [0, 1, 0]);
+        assert_eq!(
+            (out.is_valid(0), out.is_valid(1), out.is_valid(2)),
+            (false, true, false)
+        );
+    }
+}
