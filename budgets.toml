@@ -335,7 +335,7 @@ budget = 31558542
 
 [instructions.isotonic]
 what = "isotonic, one target on one feature over a window of 200 rows under a decay, read at the nearer end beyond them: AnyModel::step_into, a sorted insert and a whole pool-adjacent-violators pass over the window a row; its budget is CI's first count"
-budget = 18257837
+budget = 9933256
 
 [instructions.ddsketch]
 what = "ddsketch, one column at the default relative_accuracy, three levels: AnyModel::step_into, a walk of its live buckets a row for the levels and tail means; its budget is CI's first count"
@@ -420,7 +420,7 @@ budget = 1613211
 [instructions.bars_volume_groups100]
 what = "Bars::feed of one frame, as bars_volume, grouped over 100 groups, one row of each in turn after a warm-up of 20 rows a group: a row finds its group's open bar, about half the groups close one; its budget is CI's first count (locally 2,276,447)"
 # No budget yet: CI's Valgrind count of the first run sets it (`scripts/budgets.py apply`).
-budget = 2162114
+budget = 2013733
 [instructions.window_ewm_mean_running]
 what = "WindowsRun::feed of one frame, ewm_mean of x0 with no window, half-life 1000: the running mean, the baseline of window_clock_step_running"
 
