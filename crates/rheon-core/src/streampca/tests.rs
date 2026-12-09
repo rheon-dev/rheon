@@ -1129,3 +1129,27 @@ fn a_state_with_a_fourth_scale_no_stream_writes_is_refused() {
         assert!(StreamPca::restore(&bad.state()).is_err(), "{what}");
     }
 }
+
+/// A direction whose variance has decayed to the least doubles and below has
+/// none: its row is 0 and its variance 0, never a NaN (the norm of a vector
+/// that underflowed to 0 is 0, not a quotient by it).
+#[test]
+fn a_direction_decayed_past_the_doubles_is_zero_not_not_a_number() {
+    for method in [PcaMethod::Ccipca] {
+        let mut m = StreamPca::new(cfg(3, 2, method, Decay::Lam(0.5))).unwrap();
+        let mut s = 5u64;
+        for i in 0..40 {
+            let x = [uniform(&mut s), 2.0 * uniform(&mut s), uniform(&mut s)];
+            m.step(&x, &[], if i == 0 { 0.0 } else { 1.0 }, 1.0);
+        }
+        for i in 0..1500 {
+            m.step(&[1.0, 2.0, 3.0], &[], 1.0, 1.0);
+            assert!(
+                m.vals.iter().chain(&m.rows).all(|v| v.is_finite()),
+                "row {i}: {:?} {:?}",
+                m.vals,
+                m.rows
+            );
+        }
+    }
+}
