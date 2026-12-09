@@ -701,6 +701,13 @@ fn the_decayed_solve_reads_the_diagonal_of_the_packed_gram() {
     a.solve(&cfg, &mut Vec::new(), &mut Vec::new());
     assert!(!a.unsolved && !a.ill);
     assert!((a.theta[0] - 1.0 / 4e15).abs() <= 1e-12 / 4e15);
+    // Nor their difference: `S = 1` at ridge 2 has a diagonal of 3, where
+    // `S - r` would be -1, which no pivot is above.
+    let cfg = KrlsCfg { ridge: 2.0, ..cfg };
+    a.mat = vec![1.0];
+    a.solve(&cfg, &mut Vec::new(), &mut Vec::new());
+    assert!(!a.unsolved && !a.ill);
+    assert!((a.theta[0] - 1.0 / 3.0).abs() <= 1e-15);
 }
 
 /// A system that does not factor is `ill_conditioned` only where it is

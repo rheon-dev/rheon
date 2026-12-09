@@ -4316,7 +4316,7 @@ file = "crates/rheon-polars/src/merge.rs"
 function = "Merge::assemble"
 mutation = "replace + with *"
 line_has = ".all(|(n, &(p, r))| base[p as usize] + r == n as IdxSize);"
-why = """`in_order` only says whether the gather can be skipped: where it is false the gather by the picks' own positions is taken, which for picks that are in order is the identity, so the rows are the same bits either way"""
+why = """`in_order` only says whether the gather can be skipped: where it is false the gather by the picks' own positions is taken, which for picks that are in order is the identity, so the rows are the same bits either way; and the mutant is false for any two picks or more (the second pick is row 0 of a part with a base above 0, or row 1 of part 0, whose base is 0, and `0 * r != 1`), so it only ever takes that gather"""
 
 [[equivalent]]
 file = "crates/rheon-polars/src/atomic.rs"
@@ -4339,3 +4339,65 @@ mutation = "replace + with *"
 line_has = "let prior_in = prior_rows.map(|p| p.view(base + off));"
 why = """the pre-pass measures the bytes the rows would take the state to, and a column prior's values move no byte of it: a held row keeps a prior of a width fixed by the spec (NaN where the view gives it none), and `PriorView::pre_at` and `post_at` read through `get`, so a view at another row gives other numbers or none, never another size or a panic"""
 
+[[equivalent]]
+file = "crates/rheon-polars/src/checks.rs"
+function = "RowView<'_>::weight_at"
+mutation = "replace > with >="
+line_has = "if self.age > 0.0 {\n            self.w * decay.factor(self.age)"
+why = """at an age of 0 the first arm's value is `w * factor(0)`, and `factor(0)` is exactly 1 for every decay (`exp2(-0.0)`, `lam^0`, 1 for no decay), the second arm's `w`"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/checks.rs"
+function = "RowView<'_>::weights_at"
+mutation = "replace > with >="
+line_has = "if self.age > 0.0 {\n            let f = decay.factor(self.age);"
+why = """at an age of 0 the first arm gives `(w * 1, w * slow_factor(1))`, and `slow_factor(1) = sqrt(sqrt(1))` is exactly 1: the second arm's `(w, w)`"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/windows.rs"
+function = "Windows::push"
+mutation = "replace || with &&"
+line_has = "|| r.1.session_changed\n"
+why = """the stream's clock reports a session change only where the group's own clock does (an ungrouped stream feeds both the one session, and a grouped one feeds the stream's clock none), and a reset only with a step back, which cannot meet a span past the doubles (a step that long is refused as a step back first): the term `r.1.reset && r.1.session_changed` is never the only true one, and `r.3.session_changed` carries every case"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/windows.rs"
+function = "Windows::push"
+mutation = "replace || with &&"
+line_has = "|| r.1.capped\n"
+why = """the stream's clock is capped only where the group's own is (the group's last row is no later than the stream's, so its gap is no shorter), so `r.3.capped` is true wherever `r.1.capped` is, and the term `r.1.session_changed && r.1.capped` is never the only true one"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/windows.rs"
+function = "Windows::push"
+mutation = "replace || with &&"
+line_has = "|| r.3.reset\n"
+why = """the term `r.1.capped && r.3.reset` loses only a reset of the group's own clock, which needs a step back that no span past the doubles meets (refused as a step back first); and a capped row is carried by `r.3.capped`"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/merge.rs"
+function = "Merge::assemble"
+mutation = "replace == with !="
+line_has = ".all(|(n, &(p, r))| base[p as usize] + r == n as IdxSize);"
+why = """the parts are made in the order the picks first use them, so the first pick is row 0 of part 0 and `base[0] + 0 == 0`: `all(!=)` is never true, `in_order` is false, and the gather by the identity is taken, the rows the stacked parts are"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/bank/closed_rows.rs"
+function = "close_rows"
+mutation = "replace match guard !t.is_empty() && per > 0 with true"
+line_has = "Some(t) if !t.is_empty() && per > 0 => t"
+why = """a Gram whose model has coefficients has targets (`ew_cov`, whose Gram has none, has no coefficients), so `t.is_empty()` never holds with `coefs`; and `per == 0` only where the list of coefficients is empty, whose slices and whose flattening are both empty"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/bank/closed_rows.rs"
+function = "close_rows"
+mutation = "replace && with ||"
+line_has = "Some(t) if !t.is_empty() && per > 0 => t"
+why = """as the guard replaced by `true`: with targets and coefficients both present the two operands agree, and `per == 0` gives the empty list by either arm"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/bank/closed_rows.rs"
+function = "close_rows"
+mutation = "replace > with >="
+line_has = "Some(t) if !t.is_empty() && per > 0 => t"
+why = """`per == 0` only where the list of coefficients is empty, whose slices `c[0..0]` and whose flattening are both empty"""

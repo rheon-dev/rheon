@@ -1524,7 +1524,7 @@ mod tests {
     /// A harmonic fit read as its row joins (`ties = "prefix"`) is, at stamps
     /// that never repeat, what the same fit reads once the stamp has closed:
     /// the two are the same bits, row by row, beside each other in one core
-    /// (two outputs a row) and drained every few rows, so that the held
+    /// (four outputs a row) and drained every few rows, so that the held
     /// rows' first is past 0.
     #[test]
     fn a_harmonic_read_at_its_row_is_the_read_at_its_closed_stamp() {
@@ -1546,8 +1546,37 @@ mod tests {
             gap_cap: 1e9,
             ..ClockCfg::default()
         };
+        // Beside a window operator (so the profiles' outputs start at 1) and
+        // a profile between them (so the one read at its row is the third).
+        let kernel = super::super::KernelDef {
+            ties: crate::windows::Ties::Instant,
+            direction: super::super::Direction::Backward,
+            half_life: 5.0,
+            window_size: None,
+            window_ns: None,
+            closed: Closed::Right,
+            since: None,
+        };
+        let op = super::super::OpDef {
+            kernel: 0,
+            stat: super::super::Stat::Mean,
+            input: 0,
+            min_samples: 1,
+            partial: super::super::Partial::Keep,
+            bias: false,
+            quantile: None,
+            max_state_bytes: None,
+            interpolation: None,
+            rank_method: None,
+        };
+        let filler = ProfileDef {
+            harmonics: 1,
+            window: None,
+            ..at_close.clone()
+        };
         let mut core =
-            Windows::with_profiles(Vec::new(), Vec::new(), vec![at_row, at_close], cfg).unwrap();
+            Windows::with_profiles(vec![kernel], vec![op], vec![at_close, filler, at_row], cfg)
+                .unwrap();
         let mut s = 3u64;
         let mut next = || {
             s = s
@@ -1555,7 +1584,7 @@ mod tests {
                 .wrapping_add(1442695040888963407);
             (s >> 11) as f64 / (1u64 << 53) as f64
         };
-        let mut out: Vec<Vec<f64>> = vec![Vec::new(); 2];
+        let mut out: Vec<Vec<f64>> = vec![Vec::new(); 4];
         for k in 0..60usize {
             let gi = core.group(None);
             core.push(&RowIn {
@@ -1576,10 +1605,9 @@ mod tests {
         for (o, col) in core.finish().values.iter().enumerate() {
             out[o].extend(col);
         }
-        assert_eq!(out[0].len(), 60);
-        assert_eq!(out[1].len(), 60);
-        assert!(out[0].iter().filter(|v| v.is_finite()).count() > 20);
-        for (i, (a, b)) in out[0].iter().zip(&out[1]).enumerate() {
+        assert!(out.iter().all(|c| c.len() == 60));
+        assert!(out[3].iter().filter(|v| v.is_finite()).count() > 20);
+        for (i, (a, b)) in out[3].iter().zip(&out[1]).enumerate() {
             assert!(
                 a.to_bits() == b.to_bits() || (a.is_nan() && b.is_nan()),
                 "row {i}: {a} {b}"

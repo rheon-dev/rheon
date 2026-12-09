@@ -6,7 +6,7 @@ use polars::prelude::*;
 
 fn spec() -> Spec {
     serde_json::from_str(
-        r#"{"name": "closes", "model": {"type": "ewridge", "ridge": 0.1},
+        r#"{"name": "closes", "model": {"type": "ewridge", "ridge": [0.1, 1.0]},
             "targets": ["y0", "y1"], "features": ["x0", "x1"],
             "half_life": 50.0, "coef_every": 1, "group": "g",
             "group_close": "monotone"}"#,
@@ -114,13 +114,13 @@ fn a_closed_rows_coefficients_are_its_gram_targets_slices() {
         }
     };
     let c0 = ref_of(&r0, "1").unwrap();
-    assert_eq!(c0.len(), 3);
+    assert_eq!(c0.len(), 6);
     close(&find("1", &["y0"]), &c0);
-    assert_eq!(find("1", &["y1"]), vec![None; 3]);
+    assert_eq!(find("1", &["y1"]), vec![None; 6]);
     let c1 = ref_of(&r1, "2").unwrap();
     close(&find("2", &["y1"]), &c1);
-    assert_eq!(find("2", &["y0"]), vec![None; 3]);
-    assert_eq!(find("3", &["y0", "y1"]), vec![None; 6]);
+    assert_eq!(find("2", &["y0"]), vec![None; 6]);
+    assert_eq!(find("3", &["y0", "y1"]), vec![None; 12]);
     let mut want = ref_of(&r0, "4").unwrap();
     want.extend(ref_of(&r1, "4").unwrap());
     close(&find("4", &["y0", "y1"]), &want);
