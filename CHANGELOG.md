@@ -1455,7 +1455,19 @@ functions or window operators, outside the `Moves:` grammar.
   median SE gap from `0.57` to `0.026`; on a 10x level shift past 512 rows,
   worst SE drops from `13.4` to `1.18`; `outlier_at_row_1500` (50 seeds) and
   `rare_category_near_0` (100 seeds) both tighten; log and logit links are
-  bit-identical. Speed on x86-64 (`AMD EPYC 9B14`, release, 7x5 ABBA with
+  bit-identical. Over the whole canonical grid (20 seeds a case, on arm64,
+  against the build before it) the coefficient gap to statsmodels falls on
+  13 to 19 seeds of 20 in every case it was read on, its median and its sum
+  with it. The cost the grid measures: the grid's 95th percentile of
+  `covariate_order` (0.232 to 0.253 standard errors) and `eta_to_the_edge`
+  (0.273 to 0.319), whose worst seeds fall (0.459 to 0.452, 0.412 to 0.355)
+  and whose order among the seeds the rescale reshuffles; the worst seed's
+  prediction drift under zero weights (0.0137 to 0.0148, its median level);
+  and one more null row on one seed of `outlier_at_row_1500` (67 to 68),
+  the row after a target 1,000 times its mean, where the rescaled curvature
+  holds the fit at the domain's edge a row longer. The rescale is first-order
+  exact on a level move and leaves only the non-uniform part of a move, where
+  frozen curvature left all of it. Speed on x86-64 (`AMD EPYC 9B14`, release, 7x5 ABBA with
   identical-binary control, default and 64-byte-aligned layouts, load
   1.6-2.0): Gamma inverse `k = 2` `1.100-1.113x` (`191-194 -> 213 ns/row`),
   `k = 20` `1.067-1.074x` (`2.73-2.74 -> 2.92-2.93 us/row`), Tweedie power

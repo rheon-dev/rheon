@@ -6738,7 +6738,7 @@ p95 = 64.0
 ideal = 0.0
 n = 20
 worst = 0.459046
-p95 = 0.231567
+p95 = 0.252683
 
 [case."second_opinion_glm_canonical.canonical_links.covariate_order_unpredicted"]
 ideal = 0.0
@@ -6751,7 +6751,7 @@ p95 = 64.0
 ideal = 0.0
 n = 20
 worst = 0.412074
-p95 = 0.272517
+p95 = 0.319378
 
 [case."second_opinion_glm_canonical.canonical_links.eta_to_the_edge_unpredicted"]
 ideal = 0.0
@@ -6835,7 +6835,7 @@ p95 = 1.72518
 ideal = 0.0
 n = 20
 tolerance = 0.0
-worst = 67.0
+worst = 68.0
 p95 = 65.0
 
 [case."second_opinion_glm_canonical.canonical_links.outlier_at_row_30"]
@@ -8776,7 +8776,7 @@ p95 = 0.00274292
 [case."second_opinion_glm_canonical.canonical_links.weights_with_zeros_prediction_drift"]
 ideal = 0.0
 n = 20
-worst = 0.0137171
+worst = 0.0147717
 p95 = 0.0118752
 
 [case."second_opinion_glm_canonical.canonical_links.first_y_huge_past_a_cap_of_512_prediction_drift"]
@@ -12238,3 +12238,35 @@ to = 0.15
 date = 2026-12-07
 reason = "the count is arch's alone and moves with the runner, by two cases where 6% covers one: arch's own fits decide which of the 380 cases of the wait grid are clear (a statistic 0.5 or more from the cut, its fit in the bank's set), and the bank does not enter the count. Run 47825074381 (fa9aa252a) read 0.926316 (352 clear) on shard 11; run 47866423179 (d71013645) read 0.921053 (350 clear) on shard 3, the grid having moved shards when the test reorg added oracle_grid tests ahead of it in node-id order. No garch source, test helper, arch, scipy or numpy version changed between the two shas (uv.lock unchanged), and 342 of the 1,199 other cases read other numbers between the same two runs, most in their last bits. macOS arm64 reads 351, counted from arch's fits alone with no bank call, where hi garch_t seed 13 sits 0.502 from the 0.5 margin and SLSQP stops short on several fits. Two cases are 7.1% of the gap from 1; 15% is twice that spread, as the 6% was twice the spread of one case"
 changelog = "the oracle ledger's wait-grid share takes the spread of two cases"
+
+[[raised]]
+key = "second_opinion_glm_canonical.canonical_links.covariate_order.p95"
+from = 0.231567
+to = 0.252683
+date = 2026-12-09
+reason = "593's rescale of the past rows' curvature after each pooled step under the inverse and power links: first-order exact on a level move, it lowers the coefficient gap on 13 to 19 seeds of 20 in each case and the median and sum with it (arm64, against the build before it, traced by swapping glm.rs back); this number is the reshuffled order of seeds or one row of the far-target case held at the domain's edge a row longer"
+changelog = "the grid's 95th percentile of `covariate_order`"
+
+[[raised]]
+key = "second_opinion_glm_canonical.canonical_links.eta_to_the_edge.p95"
+from = 0.272517
+to = 0.319378
+date = 2026-12-09
+reason = "593's rescale of the past rows' curvature after each pooled step under the inverse and power links: first-order exact on a level move, it lowers the coefficient gap on 13 to 19 seeds of 20 in each case and the median and sum with it (arm64, against the build before it, traced by swapping glm.rs back); this number is the reshuffled order of seeds or one row of the far-target case held at the domain's edge a row longer"
+changelog = "the grid's 95th percentile of `covariate_order`"
+
+[[raised]]
+key = "second_opinion_glm_canonical.canonical_links.outlier_at_row_1500_unpredicted.worst"
+from = 67.0
+to = 68.0
+date = 2026-12-09
+reason = "593's rescale of the past rows' curvature after each pooled step under the inverse and power links: first-order exact on a level move, it lowers the coefficient gap on 13 to 19 seeds of 20 in each case and the median and sum with it (arm64, against the build before it, traced by swapping glm.rs back); this number is the reshuffled order of seeds or one row of the far-target case held at the domain's edge a row longer"
+changelog = "the grid's 95th percentile of `covariate_order`"
+
+[[raised]]
+key = "second_opinion_glm_canonical.canonical_links.weights_with_zeros_prediction_drift.worst"
+from = 0.0137171
+to = 0.0147717
+date = 2026-12-09
+reason = "593's rescale of the past rows' curvature after each pooled step under the inverse and power links: first-order exact on a level move, it lowers the coefficient gap on 13 to 19 seeds of 20 in each case and the median and sum with it (arm64, against the build before it, traced by swapping glm.rs back); this number is the reshuffled order of seeds or one row of the far-target case held at the domain's edge a row longer"
+changelog = "the grid's 95th percentile of `covariate_order`"
