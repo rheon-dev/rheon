@@ -1168,3 +1168,44 @@ fn select_takes_no_order_that_passes_through_every_row() {
         );
     }
 }
+
+/// An order with one residual degree of freedom is a candidate: at 15 rows
+/// with six lags the largest order has `9 − 8 = 1`, where the exact fit it
+/// is not (a residual to rounding at none) is the best of the orders most
+/// of the time on noise.
+#[test]
+fn an_order_with_one_degree_of_freedom_left_is_a_candidate() {
+    let n = 15;
+    let v = vec![1.0; n];
+    let mut sixth = 0;
+    for ic in [ArSelect::Aic, ArSelect::Bic] {
+        for seed in 0..40u64 {
+            let (x, y) = series(n, seed);
+            let mut m = Ar::new(ArCfg {
+                select: Some(ic),
+                ..cfg((1..=6).collect(), 1, Decay::Halflife(f64::INFINITY))
+            })
+            .unwrap();
+            for t in 0..n {
+                m.step(&[x[t]], &[Some(y[t])], 1.0, 1.0);
+            }
+            let kish = (n - 6) as f64;
+            let pen = |k: usize| match ic {
+                ArSelect::Aic => 2.0 * k as f64,
+                ArSelect::Bic => kish.ln() * k as f64,
+                ArSelect::Hqic => 2.0 * kish.ln().ln() * k as f64,
+            };
+            let crit: Vec<f64> = (0..=6)
+                .map(|q| kish * order_fit(q, 6, &x, &y, &v).1.ln() + pen(q + 2))
+                .collect();
+            let best = (0..=6)
+                .min_by(|&a, &b| crit[a].total_cmp(&crit[b]))
+                .unwrap();
+            let Some(c) = m.coefficients() else { continue };
+            let chosen = (1..=6).rev().find(|&l| c[0][l] != 0.0).unwrap_or(0);
+            assert_eq!(chosen, best, "{ic:?} seed {seed}: {crit:?}");
+            sixth += usize::from(best == 6);
+        }
+    }
+    assert!(sixth > 10, "the sixth order was best in {sixth} of 80");
+}

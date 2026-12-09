@@ -2094,4 +2094,65 @@ mod tests {
             );
         }
     }
+
+    /// Merwe's gain is defined only where the noise `R` and the innovation
+    /// variance `S` are each a normal positive number: `R = 0` is none
+    /// whatever else holds, and `S = 0` beside an `R` above 0 (a negative
+    /// centre weight cancelling it) is none, and not an indefinite
+    /// posterior.
+    #[test]
+    fn a_merwe_gain_needs_a_noise_and_a_variance_above_0() {
+        use crate::kalman::nonlinear::*;
+        let obs = |beta: f64| KalmanObs {
+            ukf_rule: UkfRule::Merwe,
+            ukf_beta: beta,
+            ..KalmanObs::default()
+        };
+        // One feature, no pair: the centre weight is `1 − α² + β + 1`.
+        let gain = |beta: f64, v: f64, d0: f64, r_scale: f64, weight: f64| {
+            let ev = UkfEval {
+                pred: 0.0,
+                mu0: d0,
+                fallback_ekf: false,
+                sc_delta: 0.0,
+                sc_mu_p: 0.0,
+                sc_mu_m: 0.0,
+                merwe_n: 0,
+                merwe_v: v,
+            };
+            let mut g = [0.0];
+            let got = ukf_gain(
+                &obs(beta),
+                &ev,
+                r_scale,
+                weight,
+                &[1.0],
+                &mut UkfScratch {
+                    cross: vec![0.0],
+                    ..UkfScratch::default()
+                },
+                &mut g,
+            );
+            (got, g[0])
+        };
+        // `β = 2`: the centre weight is 3, `S = 3 d₀² + R`.
+        let (ok, g) = gain(2.0, 4.0, 1.0, 1.0, 2.0);
+        assert_eq!(ok, Ok((3.0 + 2.0, 2.0, 0.0)));
+        assert_eq!(g, 0.0);
+        // No noise: no gain, though the variance is above 0.
+        assert_eq!(gain(2.0, 0.0, 1.0, 1.0, 2.0).0, Err(NoGain::Undefined));
+        assert_eq!(gain(2.0, 4.0, 1.0, 0.0, 2.0).0, Err(NoGain::Undefined));
+        assert_eq!(
+            gain(2.0, 4.0, 1.0, 1.0, f64::INFINITY).0,
+            Err(NoGain::Undefined)
+        );
+        assert_eq!(
+            gain(2.0, f64::INFINITY, 1.0, 1.0, 2.0).0,
+            Err(NoGain::Undefined)
+        );
+        // `β = −2`: the centre weight is −1 and `S = −d₀² + R = 0`.
+        assert_eq!(gain(-2.0, 2.0, 1.0, 1.0, 2.0).0, Err(NoGain::Undefined));
+        assert_eq!(gain(-2.0, 4.0, 1.0, 1.0, 2.0).0, Ok((1.0, 2.0, 0.0)));
+        assert_eq!(gain(-2.0, 1.0, 1.0, 1.0, 2.0).0, Err(NoGain::Undefined));
+    }
 }
