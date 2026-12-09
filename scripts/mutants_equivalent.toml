@@ -39,12 +39,13 @@ fires, and the zero standard deviation makes `ρ̂` and every `ξ` NaN"""
 file = "crates/rheon-core/src/cluster/summary.rs"
 function = "FeatureMoments::step_long"
 mutation = "replace > with >="
-line_has = "let d = if cap > 0.0 && d * d > cap {"
-why = """the first `>`: `cap` is 0 only where the reference's variance is 0, \
-and a deviation from a reference without spread starts it over before this \
-line, so here `cap = 0` comes with `d = 0`, which no clip changes; the \
-second: at `d² = cap` exactly both branches give `±√(d²)`, and `√(fl(d²)) = \
-|d|` for every double that neither overflows nor underflows"""
+line_has = "if cap > 0.0 && d * d > cap {"
+why = """the second `>`: at `d² = cap` exactly both branches give `±√(d²)`, \
+and `√(fl(d²)) = |d|` for every double that neither overflows nor \
+underflows. (The first is no longer equivalent: a reference without spread \
+takes a deviation below the resolution unclipped into its mean, which \
+`a_reference_without_spread_takes_jitter_in_its_mean_and_not_its_variance` \
+holds.)"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/cluster/summary.rs"
@@ -1104,7 +1105,7 @@ tests, since task 201 removed `update_about`'s centre)"""
 file = "crates/rheon-core/src/sgd.rs"
 function = "standardized"
 mutation = "replace + with -"
-line_has = "let scale = if crate::variance_is_usable(v, v + mean * mean) {"
+line_has = "if !crate::variance_is_usable(v, v + mean * mean) {"
 why = """the mutant is inside the second argument, which `variance_is_usable` \
 ignores (it tests the variance alone)"""
 
@@ -1112,21 +1113,21 @@ ignores (it tests the variance alone)"""
 file = "crates/rheon-core/src/sgd.rs"
 function = "standardized"
 mutation = "replace + with *"
-line_has = "let scale = if crate::variance_is_usable(v, v + mean * mean) {"
+line_has = "if !crate::variance_is_usable(v, v + mean * mean) {"
 why = "as above: the second argument of `variance_is_usable` is ignored"
 
 [[equivalent]]
 file = "crates/rheon-core/src/sgd.rs"
 function = "standardized"
 mutation = "replace * with +"
-line_has = "let scale = if crate::variance_is_usable(v, v + mean * mean) {"
+line_has = "if !crate::variance_is_usable(v, v + mean * mean) {"
 why = "as above: the second argument of `variance_is_usable` is ignored"
 
 [[equivalent]]
 file = "crates/rheon-core/src/sgd.rs"
 function = "standardized"
 mutation = "replace * with /"
-line_has = "let scale = if crate::variance_is_usable(v, v + mean * mean) {"
+line_has = "if !crate::variance_is_usable(v, v + mean * mean) {"
 why = "as above: the second argument of `variance_is_usable` is ignored"
 
 [[equivalent]]
@@ -1451,7 +1452,7 @@ rows to the build before task 206); the mean and scale it writes beside \
 file = "crates/rheon-core/src/sgd.rs"
 function = "standardize_row"
 mutation = "replace + with -"
-line_has = "let s = if crate::variance_is_usable(v, v + m * m) {"
+line_has = "let usable = crate::variance_is_usable(v, v + m * m);"
 why = """the mutant is inside the second argument, which `variance_is_usable` \
 ignores (it tests the variance alone), as in `standardized`"""
 
@@ -1459,21 +1460,21 @@ ignores (it tests the variance alone), as in `standardized`"""
 file = "crates/rheon-core/src/sgd.rs"
 function = "standardize_row"
 mutation = "replace + with *"
-line_has = "let s = if crate::variance_is_usable(v, v + m * m) {"
+line_has = "let usable = crate::variance_is_usable(v, v + m * m);"
 why = "as above: the second argument of `variance_is_usable` is ignored"
 
 [[equivalent]]
 file = "crates/rheon-core/src/sgd.rs"
 function = "standardize_row"
 mutation = "replace * with +"
-line_has = "let s = if crate::variance_is_usable(v, v + m * m) {"
+line_has = "let usable = crate::variance_is_usable(v, v + m * m);"
 why = "as above: the second argument of `variance_is_usable` is ignored"
 
 [[equivalent]]
 file = "crates/rheon-core/src/sgd.rs"
 function = "standardize_row"
 mutation = "replace * with /"
-line_has = "let s = if crate::variance_is_usable(v, v + m * m) {"
+line_has = "let usable = crate::variance_is_usable(v, v + m * m);"
 why = "as above: the second argument of `variance_is_usable` is ignored"
 
 [[equivalent]]
@@ -3874,7 +3875,7 @@ infinite pivot)"""
 file = "crates/rheon-core/src/sgd.rs"
 function = "<impl pulp::WithSimd for StandardizeLanes<'_>>::with_simd"
 mutation = "replace + with -"
-line_has = "let s = if crate::variance_is_usable(v, v + h2 * h2) {"
+line_has = "let usable = crate::variance_is_usable(v, v + h2 * h2);"
 why = """`variance_is_usable(var, _raw_second_moment)` reads only its first \
 argument (`var > 0.0 && var.is_finite()`), so no change to the second \
 argument's arithmetic can move the result"""
@@ -3883,7 +3884,7 @@ argument's arithmetic can move the result"""
 file = "crates/rheon-core/src/sgd.rs"
 function = "<impl pulp::WithSimd for StandardizeLanes<'_>>::with_simd"
 mutation = "replace + with *"
-line_has = "let s = if crate::variance_is_usable(v, v + h2 * h2) {"
+line_has = "let usable = crate::variance_is_usable(v, v + h2 * h2);"
 why = """`variance_is_usable(var, _raw_second_moment)` reads only its first \
 argument (`var > 0.0 && var.is_finite()`), so no change to the second \
 argument's arithmetic can move the result"""
@@ -3892,7 +3893,7 @@ argument's arithmetic can move the result"""
 file = "crates/rheon-core/src/sgd.rs"
 function = "<impl pulp::WithSimd for StandardizeLanes<'_>>::with_simd"
 mutation = "replace * with +"
-line_has = "let s = if crate::variance_is_usable(v, v + h2 * h2) {"
+line_has = "let usable = crate::variance_is_usable(v, v + h2 * h2);"
 why = """`variance_is_usable(var, _raw_second_moment)` reads only its first \
 argument (`var > 0.0 && var.is_finite()`), so no change to the second \
 argument's arithmetic can move the result"""
@@ -3901,7 +3902,7 @@ argument's arithmetic can move the result"""
 file = "crates/rheon-core/src/sgd.rs"
 function = "<impl pulp::WithSimd for StandardizeLanes<'_>>::with_simd"
 mutation = "replace * with /"
-line_has = "let s = if crate::variance_is_usable(v, v + h2 * h2) {"
+line_has = "let usable = crate::variance_is_usable(v, v + h2 * h2);"
 why = """`variance_is_usable(var, _raw_second_moment)` reads only its first \
 argument (`var > 0.0 && var.is_finite()`), so no change to the second \
 argument's arithmetic can move the result"""

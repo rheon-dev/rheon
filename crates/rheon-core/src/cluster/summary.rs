@@ -674,6 +674,36 @@ mod tests {
     use super::*;
     use crate::clock::Decay;
 
+    /// A feature's reference without spread (five rows of exactly 1) takes
+    /// a row within the resolution of it (`1 + 2ε`) as no move: it is not
+    /// started over and its variance stays 0, while its mean takes the
+    /// whole deviation, unclipped, as every mean does. A row past the
+    /// resolution starts it over (docs/PLAN.md task 602).
+    #[test]
+    fn a_reference_without_spread_takes_jitter_in_its_mean_and_not_its_variance() {
+        let e = f64::EPSILON;
+        let mut m = FeatureMoments::new(1);
+        for _ in 0..START_ROWS {
+            m.absorb(&[1.0], 1.0);
+        }
+        assert_eq!((m.var_long[0], m.n_start[0]), (0.0, START_ROWS as u32));
+        m.absorb(&[1.0 + 2.0 * e], 1.0);
+        assert_eq!(m.var_long[0], 0.0, "jitter is no spread");
+        assert_eq!(
+            m.n_start[0], START_ROWS as u32,
+            "nor a move that starts over"
+        );
+        // The step `2ε/6` is under a rounding of 1: the pair keeps it.
+        assert!(
+            m.mean_long[0] == 1.0 && m.mean_long_lo[0] > 0.0,
+            "the mean took the deviation: {} {:e}",
+            m.mean_long[0],
+            m.mean_long_lo[0]
+        );
+        m.absorb(&[1.5], 1.0);
+        assert_eq!(m.n_start[0], 1, "a real move starts the reference over");
+    }
+
     /// The kept pair is the pair the two calls return, to the bit, whether
     /// kept or taken afresh (task 250): under a half-life, none, `lam < 1`
     /// and `lam = 1`; over steps of 0 and `-0.0` (other bits, so another
