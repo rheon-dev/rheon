@@ -504,6 +504,15 @@ impl HoeffdingTreeClassifier {
             + active * clf_obs_reserve(self.cfg.n_features, self.cfg.n_classes)
     }
 
+    pub(crate) fn shrink_to_cap(&mut self, cap: Option<u64>) {
+        self.cfg.max_state_bytes = cap;
+        self.enforce_cap();
+    }
+
+    pub(crate) fn is_sound(&self) -> bool {
+        self.cfg.validate().is_ok() && self.has_shape()
+    }
+
     /// Output names matching `ew_class`: `class`, then `p_<name>` per class.
     pub fn labels(classes: &[String]) -> Vec<String> {
         let mut out = Vec::with_capacity(1 + classes.len());

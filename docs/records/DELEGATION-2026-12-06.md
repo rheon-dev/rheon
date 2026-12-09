@@ -687,6 +687,42 @@ oracle numbers, measured cost, fixtures and schema steps, what is left, and ques
   2. Add `AmRulesSpec` in `crates/rheon-polars/src/spec/tree.rs`, bank fields (target predictions + optional rule count / anomaly score), `python/rheon/_spec_tree.py` builder, `docs/MODELS.md` entry, and `tests/test_amrules.py`.
   3. Freeze `amrules` fixtures under `SCHEMA_VERSION = 73` on `macos-aarch64` and record arm64 timings.
 
+### Task `618` — Online Bagging & Boosting Wrappers (`OnlineBaggingClassifier`, `OnlineBaggingRegressor`, `OnlineBoostingClassifier`)
+
+- **Status:** `part` (`rheon-core` generic ensemble wrappers over any `rheon-core` learner via `EnsembleMember` + `OnlineModelMember`, frozen Philox `LANE_ENSEMBLE_DRAW = 8` Poisson/uniform draws, Oza–Russell bagging & AdaBoost, ADWIN bagging & boosting, Leveraging Bagging with all 5 resampling rules, BOLE error-ordered boosting, partitioned per-member `max_state_bytes` accounting & immediate `set_state_cap` shrink, `river 0.26.1` oracle parity and bug-fix verification, proptests, and x86-64 release profile are complete under `SCHEMA_VERSION = 72`; `ModelState` wrapper variants, `OnlineModel` trait impls, `rheon-polars` / `rheon-py` nested spec wiring, and `v73` fixtures await the coordinator's single `SCHEMA_VERSION 72 -> 73` `macos-aarch64` freeze).
+- **Changes (`SCHEMA_VERSION = 72`, zero `ModelState` / `stream.rs` changes, zero `crate::oracle`/`faer` in `src/`):**
+  - `crates/rheon-core/src/ensemble.rs`, `ensemble/bagging.rs`, `ensemble/boosting.rs` (re-exported in `crates/rheon-core/src/lib.rs`) + `pub(crate)` `shrink_to_cap` / `is_sound` helpers on `HoeffdingTreeClassifier` & `HoeffdingTreeRegressor` (zero behavioral change to `OnlineModel`):
+    - `EnsembleMember` trait + zero-overhead `OnlineModelMember<M>` adapter + direct impls for `HoeffdingTree{Classifier,Regressor}`, `Hat{Classifier,Regressor}`, `Arf{Classifier,Regressor}`, `Amf{Classifier,Regressor}`, `Sgt{Classifier,Regressor}`, `AmRules`, `EwClass`, `Sgd`, `Pa`, `Ftrl`, `EwRidge`, `Rls`, `Lasso`, `Glm`, `Robust`, `Expectile`, `Krls`, and `Isotonic` (supporting both `1 + C` multi-class and `1`-output binary probability learners, and tracking per-member `pending_d_clock` so clock-decayed learners experience exact true elapsed clock time and bit-identical `predict == step` parity).
+    - `OnlineBaggingClassifier<M>` / `OnlineBaggingClassifierCfg` & `OnlineBaggingRegressor<M>` / `OnlineBaggingRegressorCfg` (`Default`, Oza & Russell 2001 / Oza 2005; Bifet et al. 2009; Bifet et al. 2010): `BaggingMethod::{Oza, Adwin, Leveraging(LeveragingRule)}` with all 5 Leveraging rules (`Bag`, `Me`, `Half`, `Wt`, `Subag`), multi-target `Mean`/`Median` regression aggregation, bounded per-member `Adwin` (`restart = false`, `max_width = 2048`, `Fixed(1.0)` clf / `Window` reg) monitoring **out-of-sample** error before learning and replacing `argmax(estimation)` on error-increase drift.
+    - `OnlineBoostingClassifier<M>` / `OnlineBoostingClassifierCfg` (`Default`, Oza & Russell 2001 / Oza 2005; Bifet et al. 2009; Barros et al. 2016): `BoostingMethod::{Oza, Adwin, Bole}`, exact `Poisson(lambda)` sequential boosting updates, SAMME-compatible `libm::log((1 - eps) / eps) + libm::log(C - 1)` vote weight with `0.0` floor for `eps >= error_bound`, and out-of-sample ADWIN replacement resetting both member and `(correct_weight, wrong_weight)`.
+    - Fixes all 4 verified `river 0.26.1` ensemble bugs: (1) `ADWINBaggingClassifier` feeding accuracy instead of error, evaluating in-sample, and resetting the best member; (2) `ADWINBoostingClassifier` hardcoding `poisson(1)` plus the same accuracy/best-member bug; (3) `LeveragingBaggingClassifier` crashing on `me` (`AttributeError`) and `half` (`TypeError`) and evaluating ADWIN in-sample after `k` updates; (4) `AdaBoostClassifier` assigning full vote weight `1.0` to worse-than-random (`eps > 0.5`) learners instead of `0.0`.
+  - Audits & tests: registered `OnlineBaggingClassifierCfg`, `OnlineBaggingRegressorCfg`, `OnlineBoostingClassifierCfg` in `crates/rheon-core/tests/config_defaults.rs`; audited `ensemble/boosting.rs` (`log`) in `crates/rheon-core/tests/libm_audit.rs`; added `writing_ratchet.toml` entries (`0` findings); added 4 unit tests in `ensemble/{bagging,boosting}.rs` + `crates/rheon-core/tests/ensemble_oracle.rs` (Tier 1 seed/group/slot independence, Tier 2 exact `< 1e-13` Oza boosting equations + all 5 Leveraging rules + 7 base-learner types, Tier 3 10-seed E1–E4 benchmarks vs `river 0.26.1`, validation refusals, dynamic `set_state_cap` shrink, 24-case proptests).
+- **Oracle metrics (10-seed identical SplitMix64 streams over `HoeffdingTree*` vs `river 0.26.1`):**
+  - **E1 Stationary Nonlinear Clf** (`4` features, `2,000` rows, tail `500..2,000`, 5% noise):
+    - `oza_bag`: `river` `acc = 0.7661, ll = 0.4921` vs `rheon-core` **`acc = 0.7669, ll = 0.4903`**.
+    - `oza_boost`: `river` `acc = 0.7679, ll = 0.5859` vs `rheon-core` **`acc = 0.7724, ll = 0.5820`**.
+    - `bole`: `river` `acc = 0.7591, ll = 0.6101` vs `rheon-core` **`acc = 0.7627, ll = 0.6046`**.
+    - `lev_bag`: `rheon-core` **`acc = 0.8095, ll = 0.4388`** (`river` `0.8272, 0.4228`); all 5 Leveraging rules (`bag`, `me`, `half`, `wt`, `subag`) pass cleanly (whereas `river` crashes on `me`/`half`).
+  - **E2 Abrupt Drift Clf at row 1,500** (`4` features, `3,000` rows, tail `1,900..3,000`):
+    - **`adwin_bag`**: `river` (bugged) `acc = 0.5262, ll = 0.7132` vs `rheon-core` **`acc = 0.9128, ll = 0.3394`** (`+38.7 pp` accuracy, `2.10x` lower log-loss, `81` drift replacements).
+    - **`lev_bag`**: `river` `acc = 0.7891, ll = 0.5003` vs `rheon-core` **`acc = 0.8965, ll = 0.3937`** (`+10.7 pp` accuracy).
+    - **`adwin_boost`**: `river` (bugged) `acc = 0.5526, ll = 0.7074` vs `rheon-core` **`acc = 0.8970, ll = 0.4360`** (`+34.4 pp` accuracy, `1.62x` lower log-loss, `145` drift replacements).
+  - **E3 Stationary Nonlinear Reg** (`3` features, `2,000` rows, tail `500..2,000`): `river` `single_ht = 0.4259, bagging_reg = 0.3568` vs `rheon-core` **`mean MAE = 0.3602, median MAE = 0.3723`**.
+  - **E4 Abrupt Drift Reg at row 1,500** (`3` features, `3,000` rows, tail `1,900..3,000`): `river` `bagging_reg = 1.7243` (`rheon-core` static `1.4480`) vs `rheon-core` **`ADWIN MAE = 0.5558`** (`3.10x` lower MAE than `river`, `98` drift replacements).
+- **x86-64 release profile (`AMD EPYC 9B14`, `taskset -c 0`, load `1.69 -> 1.79`, `20k` rows with mid-stream drift, default `256 KiB` cap, over `HoeffdingTree*`):**
+  - `adwin_bag_clf` (`M = 5`, `k = 5/10/20`): `3.91 / 5.97 / 10.32 us/row`, `res = 30.8 / 54.3 / 85.0 KiB`.
+  - `adwin_bag_clf` (`M = 10`, `k = 5/10/20`): `8.47 / 12.51 / 20.32 us/row`, `res = 66.8 / 112.7 / 207.3 KiB`.
+  - `lev_bag_clf` (`M = 5`, `k = 5/10/20`): `12.70 / 18.93 / 27.80 us/row`, `res = 143.8 / 244.1 / 253.2 KiB`.
+  - `lev_bag_clf` (`M = 10`, `k = 5/10/20`): `24.50 / 31.84 / 45.55 us/row`, `res = 250.9 / 251.6 / 248.6 KiB`.
+  - `adwin_boost_clf` (`M = 5`, `k = 5/10/20`): `5.52 / 7.76 / 15.13 us/row`, `res = 25.5 / 49.4 / 83.5 KiB`.
+  - `adwin_boost_clf` (`M = 10`, `k = 5/10/20`): `10.28 / 17.05 / 25.41 us/row`, `res = 62.5 / 152.8 / 171.8 KiB`.
+  - `adwin_bag_reg` (`M = 5`, `k = 5/10/20`): `1.56 / 1.61 / 1.63 us/row`, `state = 51.2 / 54.4 / 40.1 KiB` (`res <= 237.2 KiB`).
+  - `adwin_bag_reg` (`M = 10`, `k = 5/10`): `2.70 / 2.67 us/row`, `state = 62.1 / 52.6 KiB` (`res <= 220.9 KiB`).
+- **`v73` wiring checklist owed on `macos-aarch64`:**
+  1. Add `ModelState::{OnlineBaggingClassifier, OnlineBaggingRegressor, OnlineBoostingClassifier}` variants (wrapping boxed enum-dispatched `ModelState` base learners or concrete inner `AnyModel`) in `crates/rheon-core/src/model.rs`, implement `OnlineModel`, and register cases in `crates/rheon-core/tests/{cases/mod.rs, golden.rs, model_contract/generated.rs}`.
+  2. Add nested-base-spec builders (`online_bagging_classifier`, `online_bagging_regressor`, `online_boosting_classifier`) in `crates/rheon-polars/src/spec/tree.rs` and `python/rheon/_spec_tree.py`, `docs/MODELS.md` entries, and `tests/test_ensemble.py`.
+  3. Freeze ensemble fixtures under `SCHEMA_VERSION = 73` on `macos-aarch64` and record arm64 timings.
+
 ## 7. The tasks delegated to you
 
 Work them in this order (it puts the self-contained ones first). Each entry is in `docs/PLAN.md` on this base except

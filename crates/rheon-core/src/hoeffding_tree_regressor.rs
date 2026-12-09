@@ -859,6 +859,18 @@ impl HoeffdingTreeRegressor {
         self.trees.iter().map(|t| t.reserved_bytes(&self.cfg)).sum()
     }
 
+    pub(crate) fn shrink_to_cap(&mut self, cap: Option<u64>) {
+        self.cfg.max_state_bytes = cap;
+        let tree_cap = self.cfg.per_tree_cap();
+        for tree in &mut self.trees {
+            tree.enforce_cap(&self.cfg, tree_cap);
+        }
+    }
+
+    pub(crate) fn is_sound(&self) -> bool {
+        self.cfg.validate().is_ok() && self.has_shape()
+    }
+
     /// Local per-target residual standard deviation at the leaf reached by `x`
     /// (`NaN` before the leaf has positive spread or when `x` is unusable).
     ///

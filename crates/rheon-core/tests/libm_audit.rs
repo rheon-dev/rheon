@@ -269,6 +269,12 @@ const AUDIT: &[Entry] = &[
         note: "Student-t fit start optimizer (Case 1) + recursive Fisher state (Case 2)",
     },
     Entry {
+        path: "rheon-core/src/ensemble/boosting.rs",
+        case: Case::DiscreteOutcome,
+        fns: &["log"],
+        note: "online boosting vote weights ln((1 - eps) / eps) decide discrete argmax class predictions",
+    },
+    Entry {
         path: "rheon-core/src/ewm_moments/layout.rs",
         case: Case::NoPlatformCounterpart,
         fns: &["scalbn"],

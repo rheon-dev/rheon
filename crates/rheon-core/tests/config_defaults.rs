@@ -14,13 +14,17 @@ use std::path::{Path, PathBuf};
 use rheon_core::{
     Adwin, AdwinCfg, AdwinRange, AmRules, AmRulesCfg, AmfClassifier, AmfClassifierCfg,
     AmfRegressor, AmfRegressorCfg, ArfAggregation, ArfClassifier, ArfClassifierCfg, ArfMaxFeatures,
-    ArfRegressor, ArfRegressorCfg, AuditCfg, AuditDistinctCfg, BocpdCfgExtras, ClockCfg,
-    DEFAULT_AMRULES_ADWIN_MAX_WIDTH, DEFAULT_ARF_ADWIN_MAX_WIDTH, DEFAULT_HAT_ADWIN_MAX_WIDTH,
-    Decay, Dependence, DependenceCfg, DependenceMeasure, EvidenceCfg, EwClassOpts, HatClassifier,
+    ArfRegressor, ArfRegressorCfg, AuditCfg, AuditDistinctCfg, BaggingMethod, BocpdCfgExtras,
+    BoostingMethod, ClockCfg, DEFAULT_AMRULES_ADWIN_MAX_WIDTH, DEFAULT_ARF_ADWIN_MAX_WIDTH,
+    DEFAULT_ENSEMBLE_ADWIN_MAX_BUCKETS, DEFAULT_ENSEMBLE_ADWIN_MAX_WIDTH,
+    DEFAULT_ENSEMBLE_N_MODELS, DEFAULT_HAT_ADWIN_MAX_WIDTH, Decay, Dependence, DependenceCfg,
+    DependenceMeasure, EnsembleAggregation, EvidenceCfg, EwClassOpts, HatClassifier,
     HatClassifierCfg, HatRegressor, HatRegressorCfg, HmmCfgExtras, HoeffdingTreeClassifier,
     HoeffdingTreeClassifierCfg, HoeffdingTreeRegressor, HoeffdingTreeRegressorCfg, Holt, HoltCfg,
     HoltSeason, HoltStart, KalmanFilter, KalmanObs, Kswin, KswinCfg, LeafLinearCfg, LeafLinearKind,
-    LeafPrediction, LeafQuantileCfg, OnClockReset, RegLeafPrediction, SarimaEstimate,
+    LeafPrediction, LeafQuantileCfg, OnClockReset, OnlineBaggingClassifier,
+    OnlineBaggingClassifierCfg, OnlineBaggingRegressor, OnlineBaggingRegressorCfg,
+    OnlineBoostingClassifier, OnlineBoostingClassifierCfg, RegLeafPrediction, SarimaEstimate,
     SgtClassifier, SgtClassifierCfg, SgtRegressor, SgtRegressorCfg, SplitCriterion, WindowClosed,
 };
 
@@ -75,6 +79,9 @@ const ALL_CORE_CFGS: &[&str] = &[
     "LeafQuantileCfg",
     "MarginalCfg",
     "MicroCfg",
+    "OnlineBaggingClassifierCfg",
+    "OnlineBaggingRegressorCfg",
+    "OnlineBoostingClassifierCfg",
     "PaCfg",
     "PowerVariationCfg",
     "RandomCutForestCfg",
@@ -115,6 +122,9 @@ const DEFAULT_CORE_CFGS: &[&str] = &[
     "KswinCfg",
     "LeafLinearCfg",
     "LeafQuantileCfg",
+    "OnlineBaggingClassifierCfg",
+    "OnlineBaggingRegressorCfg",
+    "OnlineBoostingClassifierCfg",
     "SgtClassifierCfg",
     "SgtRegressorCfg",
 ];
@@ -563,6 +573,70 @@ fn every_default_core_config_matches_its_documented_defaults_and_validates() {
     assert_eq!(sgtr.max_state_bytes, None);
     SgtRegressor::new(sgtr.clone()).unwrap();
     roundtrip_named(&sgtr, "SgtRegressorCfg::default()");
+
+    // OnlineBaggingClassifierCfg
+    let obc = OnlineBaggingClassifierCfg::default();
+    assert_eq!(obc.n_classes, 2);
+    assert_eq!(obc.n_models, DEFAULT_ENSEMBLE_N_MODELS);
+    assert_eq!(obc.method, BaggingMethod::Oza);
+    assert_eq!(obc.lambda, 1.0);
+    assert_eq!(obc.drift_delta, 0.002);
+    assert_eq!(obc.adwin_max_width, DEFAULT_ENSEMBLE_ADWIN_MAX_WIDTH);
+    assert_eq!(obc.adwin_max_buckets, DEFAULT_ENSEMBLE_ADWIN_MAX_BUCKETS);
+    assert_eq!(obc.seed, 0);
+    assert_eq!(obc.group_id, 0);
+    assert_eq!(obc.slot_id, 0);
+    assert_eq!(obc.min_weight, 0.0);
+    assert_eq!(obc.max_state_bytes, None);
+    OnlineBaggingClassifier::new(
+        obc.clone(),
+        HoeffdingTreeClassifier::new(HoeffdingTreeClassifierCfg::default()).unwrap(),
+    )
+    .unwrap();
+    roundtrip_named(&obc, "OnlineBaggingClassifierCfg::default()");
+
+    // OnlineBaggingRegressorCfg
+    let obr = OnlineBaggingRegressorCfg::default();
+    assert_eq!(obr.n_targets, 1);
+    assert_eq!(obr.n_models, DEFAULT_ENSEMBLE_N_MODELS);
+    assert_eq!(obr.method, BaggingMethod::Oza);
+    assert_eq!(obr.lambda, 1.0);
+    assert_eq!(obr.aggregation, EnsembleAggregation::Mean);
+    assert_eq!(obr.drift_delta, 0.002);
+    assert_eq!(obr.adwin_max_width, DEFAULT_ENSEMBLE_ADWIN_MAX_WIDTH);
+    assert_eq!(obr.adwin_max_buckets, DEFAULT_ENSEMBLE_ADWIN_MAX_BUCKETS);
+    assert_eq!(obr.seed, 0);
+    assert_eq!(obr.group_id, 0);
+    assert_eq!(obr.slot_id, 0);
+    assert_eq!(obr.min_weight, 0.0);
+    assert_eq!(obr.max_state_bytes, None);
+    OnlineBaggingRegressor::new(
+        obr.clone(),
+        HoeffdingTreeRegressor::new(HoeffdingTreeRegressorCfg::default()).unwrap(),
+    )
+    .unwrap();
+    roundtrip_named(&obr, "OnlineBaggingRegressorCfg::default()");
+
+    // OnlineBoostingClassifierCfg
+    let boost = OnlineBoostingClassifierCfg::default();
+    assert_eq!(boost.n_classes, 2);
+    assert_eq!(boost.n_models, DEFAULT_ENSEMBLE_N_MODELS);
+    assert_eq!(boost.method, BoostingMethod::Oza);
+    assert_eq!(boost.error_bound, 0.5);
+    assert_eq!(boost.drift_delta, Some(0.002));
+    assert_eq!(boost.adwin_max_width, DEFAULT_ENSEMBLE_ADWIN_MAX_WIDTH);
+    assert_eq!(boost.adwin_max_buckets, DEFAULT_ENSEMBLE_ADWIN_MAX_BUCKETS);
+    assert_eq!(boost.seed, 0);
+    assert_eq!(boost.group_id, 0);
+    assert_eq!(boost.slot_id, 0);
+    assert_eq!(boost.min_weight, 0.0);
+    assert_eq!(boost.max_state_bytes, None);
+    OnlineBoostingClassifier::new(
+        boost.clone(),
+        HoeffdingTreeClassifier::new(HoeffdingTreeClassifierCfg::default()).unwrap(),
+    )
+    .unwrap();
+    roundtrip_named(&boost, "OnlineBoostingClassifierCfg::default()");
 
     // HoltCfg
     let holt = HoltCfg::default();

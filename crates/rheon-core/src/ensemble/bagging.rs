@@ -1,0 +1,1408 @@
+//! Online bagging wrappers for classification and regression: Oza–Russell
+//! online bagging (Oza and Russell 2001; Oza 2005), ADWIN bagging (Bifet et al.
+//! 2009), and Leveraging Bagging (Bifet et al. 2010).
+
+use serde::{Deserialize, Serialize};
+
+use crate::clock_span::DEFAULT_STATE_BYTES;
+use crate::drift::Adwin;
+use crate::ensemble::{
+    BaggingMethod, DEFAULT_ENSEMBLE_ADWIN_MAX_BUCKETS, DEFAULT_ENSEMBLE_ADWIN_MAX_WIDTH,
+    DEFAULT_ENSEMBLE_N_MODELS, ENSEMBLE_BAG_MEMBER_META_BYTES, ENSEMBLE_HEADER_BYTES,
+    EnsembleAggregation, EnsembleMember, LeveragingRule, MemberRow, ensemble_adwin_bytes,
+    extract_clf_probs, new_clf_adwin, new_reg_adwin, parse_class_label, step_member_k,
+    validate_clf_template, validate_shared_ensemble_cfg, worst_adwin_idx,
+};
+use crate::model::{Reason, Step, all_usable, usable};
+use crate::philox::{DrawStream, LANE_ENSEMBLE_DRAW, LaneReader};
+
+/// Configuration for [`OnlineBaggingClassifier`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OnlineBaggingClassifierCfg {
+    /// Number of discrete classes (`>= 2`; default `2`).
+    pub n_classes: usize,
+    /// Number of bagged base learners (`1..=256`; default `10`).
+    pub n_models: usize,
+    /// Online bagging variant (default `BaggingMethod::Oza`).
+    pub method: BaggingMethod,
+    /// Poisson resampling mean `lambda` (`> 0`, finite; default `1.0` for
+    /// Oza/ADWIN bagging; `6.0` is standard for `Leveraging(Bag)`).
+    pub lambda: f64,
+    /// ADWIN confidence `delta` in `(0, 1)` used when `method` is `Adwin` or
+    /// `Leveraging(_)` (default `0.002`).
+    pub drift_delta: f64,
+    /// Bounded ADWIN window width per member (`>= 32`; default `2048`).
+    pub adwin_max_width: u64,
+    /// ADWIN bucket cap per exponential-histogram level (`>= 2`; default `5`).
+    pub adwin_max_buckets: usize,
+    /// Deterministic Philox RNG seed (default `0`).
+    pub seed: u64,
+    /// Deterministic Philox group identifier (default `0`).
+    pub group_id: u64,
+    /// Deterministic Philox bank-slot identifier (default `0`).
+    pub slot_id: u64,
+    /// Minimum accumulated weight before predictions are emitted (default `0.0`).
+    pub min_weight: f64,
+    /// Per-group packed state byte cap (`None` uses the crate default of 256 KiB).
+    pub max_state_bytes: Option<u64>,
+}
+
+impl Default for OnlineBaggingClassifierCfg {
+    fn default() -> Self {
+        Self {
+            n_classes: 2,
+            n_models: DEFAULT_ENSEMBLE_N_MODELS,
+            method: BaggingMethod::Oza,
+            lambda: 1.0,
+            drift_delta: 0.002,
+            adwin_max_width: DEFAULT_ENSEMBLE_ADWIN_MAX_WIDTH,
+            adwin_max_buckets: DEFAULT_ENSEMBLE_ADWIN_MAX_BUCKETS,
+            seed: 0,
+            group_id: 0,
+            slot_id: 0,
+            min_weight: 0.0,
+            max_state_bytes: None,
+        }
+    }
+}
+
+impl OnlineBaggingClassifierCfg {
+    /// Convenience preset for ADWIN bagging (Bifet et al. 2009).
+    pub fn adwin(n_classes: usize) -> Self {
+        Self {
+            n_classes,
+            method: BaggingMethod::Adwin,
+            ..Default::default()
+        }
+    }
+
+    /// Convenience preset for Leveraging Bagging (Bifet et al. 2010; default
+    /// `lambda = 6.0`).
+    pub fn leveraging(n_classes: usize, rule: LeveragingRule) -> Self {
+        Self {
+            n_classes,
+            method: BaggingMethod::Leveraging(rule),
+            lambda: 6.0,
+            ..Default::default()
+        }
+    }
+
+    /// Effective packed state cap in bytes.
+    #[inline]
+    pub fn cap(&self) -> u64 {
+        self.max_state_bytes.unwrap_or(DEFAULT_STATE_BYTES)
+    }
+
+    /// Per-member ADWIN byte footprint (`0` for `BaggingMethod::Oza`).
+    #[inline]
+    pub fn member_adwin_bytes(&self) -> u64 {
+        if self.method.uses_adwin() {
+            ensemble_adwin_bytes(self.adwin_max_width, self.adwin_max_buckets, false)
+        } else {
+            0
+        }
+    }
+
+    /// Validate all configuration parameters.
+    pub fn validate(&self) -> Result<(), String> {
+        const OWNER: &str = "online_bagging_classifier";
+        let mut no = crate::Refusals::new();
+        if self.n_classes < 2 {
+            no.refuse(format!(
+                "{OWNER}: n_classes must be at least 2, but it is {}. Set n_classes to 2 or more.",
+                self.n_classes
+            ));
+        }
+        if !(self.lambda.is_finite() && self.lambda > 0.0 && self.lambda <= 10_000.0) {
+            no.refuse(format!(
+                "{OWNER}: lambda must be finite, above 0 and at most 10000, but it is {}. Set \
+                 lambda to a positive rate such as 1.0 or 6.0.",
+                self.lambda
+            ));
+        }
+        if !(self.drift_delta.is_finite() && self.drift_delta > 0.0 && self.drift_delta < 1.0) {
+            no.refuse(format!(
+                "{OWNER}: drift_delta must be finite, above 0 and below 1, but it is {}. Set \
+                 drift_delta to a confidence level such as 0.002.",
+                self.drift_delta
+            ));
+        }
+        validate_shared_ensemble_cfg(
+            OWNER,
+            self.n_models,
+            self.adwin_max_width,
+            self.adwin_max_buckets,
+            self.min_weight,
+            self.max_state_bytes,
+            &mut no,
+        );
+        no.finish()
+    }
+}
+
+/// Online bagging classifier over any [`EnsembleMember`] base learner.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OnlineBaggingClassifier<M> {
+    cfg: OnlineBaggingClassifierCfg,
+    template: M,
+    members: Vec<M>,
+    pending_d_clock: Vec<f64>,
+    detectors: Vec<Adwin>,
+    w_sum: f64,
+    labeled_weight: f64,
+    draw_row: u64,
+    n_drifts: u64,
+}
+
+impl<M: EnsembleMember> OnlineBaggingClassifier<M> {
+    /// Build a new online bagging classifier by cloning `template` `n_models`
+    /// times and partitioning `max_state_bytes` across all members.
+    pub fn new(cfg: OnlineBaggingClassifierCfg, mut template: M) -> Result<Self, String> {
+        const OWNER: &str = "online_bagging_classifier";
+        cfg.validate()?;
+        validate_clf_template(OWNER, &template, cfg.n_classes)?;
+
+        let n_m = cfg.n_models as u64;
+        let adwin_b = cfg.member_adwin_bytes();
+        let meta_per_member = ENSEMBLE_BAG_MEMBER_META_BYTES.saturating_add(adwin_b);
+        let template_b = template.member_state_bytes();
+        let init_member_res = template.member_reserved_bytes();
+        let overhead = ENSEMBLE_HEADER_BYTES
+            .saturating_add(template_b)
+            .saturating_add(n_m.saturating_mul(meta_per_member));
+        let min_needed = overhead.saturating_add(n_m.saturating_mul(init_member_res));
+        let cap = cfg.cap();
+        if cap < min_needed {
+            return Err(format!(
+                "{OWNER}: max_state_bytes must be at least {min_needed} to hold {} members, \
+                 but it is {cap}. Raise max_state_bytes to at least {min_needed} or reduce \
+                 n_models.",
+                cfg.n_models
+            ));
+        }
+
+        let member_cap = (cap.saturating_sub(overhead)) / n_m;
+        template.member_set_state_cap(Some(member_cap));
+        let members = (0..cfg.n_models).map(|_| template.clone()).collect();
+        let detectors = if cfg.method.uses_adwin() {
+            (0..cfg.n_models)
+                .map(|_| new_clf_adwin(cfg.drift_delta, cfg.adwin_max_width, cfg.adwin_max_buckets))
+                .collect()
+        } else {
+            Vec::new()
+        };
+
+        Ok(Self {
+            pending_d_clock: vec![0.0; cfg.n_models],
+            cfg,
+            template,
+            members,
+            detectors,
+            w_sum: 0.0,
+            labeled_weight: 0.0,
+            draw_row: 0,
+            n_drifts: 0,
+        })
+    }
+
+    /// Ensemble configuration.
+    #[inline]
+    pub fn cfg(&self) -> &OnlineBaggingClassifierCfg {
+        &self.cfg
+    }
+
+    /// Feature count of the wrapped base learner.
+    #[inline]
+    pub fn n_features(&self) -> usize {
+        self.template.member_n_features()
+    }
+
+    /// Number of discrete classes.
+    #[inline]
+    pub fn n_classes(&self) -> usize {
+        self.cfg.n_classes
+    }
+
+    /// Target count (`1`, the class label).
+    #[inline]
+    pub fn n_targets(&self) -> usize {
+        1
+    }
+
+    /// Output count (`1 + n_classes`: predicted class followed by class probabilities).
+    #[inline]
+    pub fn n_outputs(&self) -> usize {
+        1 + self.cfg.n_classes
+    }
+
+    /// Number of ensemble members.
+    #[inline]
+    pub fn n_models(&self) -> usize {
+        self.members.len()
+    }
+
+    /// Accumulated total observation weight.
+    #[inline]
+    pub fn n_eff(&self) -> f64 {
+        self.w_sum
+    }
+
+    /// Write labeled weight into `out` (length 1).
+    pub fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {
+        out.clear();
+        out.push(self.labeled_weight);
+        true
+    }
+
+    /// Total concept-drift member replacements performed so far.
+    #[inline]
+    pub fn n_drifts_detected(&self) -> u64 {
+        self.n_drifts
+    }
+
+    /// Borrow all active ensemble members.
+    #[inline]
+    pub fn members(&self) -> &[M] {
+        &self.members
+    }
+
+    /// Current packed state bytes across header, template, metadata, ADWINs,
+    /// and all ensemble members.
+    pub fn state_bytes(&self) -> u64 {
+        let adwin_b = self.cfg.member_adwin_bytes();
+        let meta = (self.members.len() as u64)
+            .saturating_mul(ENSEMBLE_BAG_MEMBER_META_BYTES.saturating_add(adwin_b));
+        let members_b = self
+            .members
+            .iter()
+            .fold(0u64, |acc, m| acc.saturating_add(m.member_state_bytes()));
+        ENSEMBLE_HEADER_BYTES
+            .saturating_add(self.template.member_state_bytes())
+            .saturating_add(meta)
+            .saturating_add(members_b)
+    }
+
+    /// Worst-case packed bytes reserved across the wrapper and every member
+    /// (`<= cfg.cap()`).
+    pub fn reserved_bytes(&self) -> u64 {
+        let adwin_b = self.cfg.member_adwin_bytes();
+        let meta = (self.members.len() as u64)
+            .saturating_mul(ENSEMBLE_BAG_MEMBER_META_BYTES.saturating_add(adwin_b));
+        let members_b = self
+            .members
+            .iter()
+            .fold(0u64, |acc, m| acc.saturating_add(m.member_reserved_bytes()));
+        ENSEMBLE_HEADER_BYTES
+            .saturating_add(self.template.member_state_bytes())
+            .saturating_add(meta)
+            .saturating_add(members_b)
+    }
+
+    /// Per-member byte budget under `self.cfg.cap()`.
+    fn member_cap_for(&self, cap: u64) -> u64 {
+        let n_m = self.cfg.n_models.max(1) as u64;
+        let adwin_b = self.cfg.member_adwin_bytes();
+        let overhead = ENSEMBLE_HEADER_BYTES
+            .saturating_add(self.template.member_state_bytes())
+            .saturating_add(
+                n_m.saturating_mul(ENSEMBLE_BAG_MEMBER_META_BYTES.saturating_add(adwin_b)),
+            );
+        cap.saturating_sub(overhead) / n_m
+    }
+
+    /// Update the per-group packed state cap and propagate the partitioned
+    /// per-member cap immediately to the template and all live members.
+    pub fn set_state_cap(&mut self, cap: Option<u64>) {
+        self.cfg.max_state_bytes = cap;
+        let m_cap = self.member_cap_for(self.cfg.cap());
+        self.template.member_set_state_cap(Some(m_cap));
+        for member in &mut self.members {
+            member.member_set_state_cap(Some(m_cap));
+        }
+    }
+
+    /// Structural and numeric integrity check for restored states.
+    pub fn sound(&self) -> bool {
+        if self.cfg.validate().is_err() {
+            return false;
+        }
+        if validate_clf_template(
+            "online_bagging_classifier",
+            &self.template,
+            self.cfg.n_classes,
+        )
+        .is_err()
+        {
+            return false;
+        }
+        if !(self.w_sum.is_finite()
+            && self.w_sum >= 0.0
+            && self.labeled_weight.is_finite()
+            && self.labeled_weight >= 0.0)
+        {
+            return false;
+        }
+        if self.members.len() != self.cfg.n_models
+            || self.pending_d_clock.len() != self.cfg.n_models
+        {
+            return false;
+        }
+        if !self
+            .pending_d_clock
+            .iter()
+            .all(|d| d.is_finite() && *d >= 0.0)
+        {
+            return false;
+        }
+        let expected_det = if self.cfg.method.uses_adwin() {
+            self.cfg.n_models
+        } else {
+            0
+        };
+        if self.detectors.len() != expected_det || !self.detectors.iter().all(Adwin::sound) {
+            return false;
+        }
+        if !self.template.member_sound() || !self.members.iter().all(EnsembleMember::member_sound) {
+            return false;
+        }
+        self.reserved_bytes() <= self.cfg.cap()
+    }
+
+    /// Validate a deserialized wrapper before use.
+    pub fn validate_restored(self) -> Result<Self, String> {
+        if self.sound() {
+            Ok(self)
+        } else {
+            Err(
+                "online_bagging_classifier: it is damaged, since its saved ensemble state has \
+                 invalid structure or exceeds its memory cap. Load an undamaged copy of the state \
+                 file, or rebuild it from its input."
+                    .into(),
+            )
+        }
+    }
+
+    fn score_into(
+        &self,
+        x: &[f64],
+        d_clock: f64,
+        out: &mut Step,
+        mut oos_preds: Option<&mut Vec<Option<usize>>>,
+    ) {
+        let nc = self.cfg.n_classes;
+        out.pred.clear();
+        out.extra = None;
+        out.n_eff = self.w_sum;
+        out.withheld = Reason::None;
+
+        if let Some(ref mut v) = oos_preds {
+            v.clear();
+            v.resize(self.members.len(), None);
+        }
+
+        if x.len() != self.n_features()
+            || !all_usable(x)
+            || !(d_clock.is_finite() && d_clock >= 0.0)
+        {
+            out.pred.resize(1 + nc, f64::NAN);
+            return;
+        }
+
+        let mut prob_sum = vec![0.0; nc];
+        let mut member_probs = vec![0.0; nc];
+        let mut member_step = Step::default();
+        let mut valid_members = 0usize;
+
+        for (i, member) in self.members.iter().enumerate() {
+            let eff_d = self.pending_d_clock[i] + d_clock;
+            let eff_d = if eff_d.is_finite() { eff_d } else { d_clock };
+            member.member_predict_into(x, eff_d, &mut member_step);
+            if let Some(cls) = extract_clf_probs(&member_step, nc, &mut member_probs) {
+                if let Some(ref mut v) = oos_preds {
+                    v[i] = Some(cls);
+                }
+                for c in 0..nc {
+                    prob_sum[c] += member_probs[c];
+                }
+                valid_members += 1;
+            }
+        }
+
+        if self.w_sum < self.cfg.min_weight || valid_members == 0 {
+            out.pred.resize(1 + nc, f64::NAN);
+            return;
+        }
+
+        let denom = valid_members as f64;
+        let mut best_c = 0usize;
+        let mut best_p = -1.0;
+        out.pred.push(0.0);
+        for (c, &ps) in prob_sum.iter().enumerate() {
+            let p = ps / denom;
+            if p > best_p {
+                best_p = p;
+                best_c = c;
+            }
+            out.pred.push(p);
+        }
+        out.pred[0] = best_c as f64;
+    }
+
+    /// Out-of-sample prediction into `out` without mutating state.
+    pub fn predict_into(&self, x: &[f64], d_clock: f64, out: &mut Step) {
+        self.score_into(x, d_clock, out, None);
+    }
+
+    /// Out-of-sample prediction without mutating state.
+    pub fn predict(&self, x: &[f64], d_clock: f64) -> Step {
+        let mut out = Step::default();
+        self.predict_into(x, d_clock, &mut out);
+        out
+    }
+
+    /// Draw bootstrap repetition count `k` for member `i`.
+    #[inline]
+    fn draw_k(
+        &self,
+        reader: &mut LaneReader,
+        member_idx: usize,
+        oos_pred: Option<usize>,
+        y_class: usize,
+    ) -> usize {
+        match self.cfg.method {
+            BaggingMethod::Oza | BaggingMethod::Adwin => {
+                reader.next_poisson(self.cfg.lambda) as usize
+            }
+            BaggingMethod::Leveraging(LeveragingRule::Bag) => {
+                reader.next_poisson(self.cfg.lambda) as usize
+            }
+            BaggingMethod::Leveraging(LeveragingRule::Me) => {
+                if oos_pred != Some(y_class) {
+                    1
+                } else {
+                    let err = self.detectors[member_idx].estimation();
+                    if !(err.is_finite() && err > 0.0) {
+                        0
+                    } else if err >= 0.5 {
+                        1
+                    } else {
+                        usize::from(reader.next_u01() < (err / (1.0 - err)))
+                    }
+                }
+            }
+            BaggingMethod::Leveraging(LeveragingRule::Half) => usize::from(reader.next_u01() < 0.5),
+            BaggingMethod::Leveraging(LeveragingRule::Wt) => {
+                1usize.saturating_add(reader.next_poisson(1.0) as usize)
+            }
+            BaggingMethod::Leveraging(LeveragingRule::Subag) => {
+                usize::from(reader.next_poisson(1.0) > 0)
+            }
+        }
+    }
+
+    /// Prequential step: writes the exact out-of-sample prediction into `out`,
+    /// then updates ADWIN detectors (on out-of-sample error), resamples each
+    /// member via Philox `LANE_ENSEMBLE_DRAW`, and resets the worst member on
+    /// error-increase drift.
+    pub fn step_into(
+        &mut self,
+        x: &[f64],
+        y: &[Option<f64>],
+        d_clock: f64,
+        weight: f64,
+        out: &mut Step,
+    ) {
+        let need_oos = self.cfg.method.uses_adwin();
+        let mut oos_preds = Vec::new();
+        if need_oos {
+            self.score_into(x, d_clock, out, Some(&mut oos_preds));
+        } else {
+            self.score_into(x, d_clock, out, None);
+        }
+
+        if x.len() != self.n_features()
+            || !all_usable(x)
+            || !(d_clock.is_finite() && d_clock >= 0.0)
+            || !(usable(weight) && weight >= 0.0)
+        {
+            return;
+        }
+        // Zero-weight (or subnormal) rows learn nothing and touch no counter.
+        if weight < f64::MIN_POSITIVE {
+            return;
+        }
+
+        self.w_sum += weight;
+        let Some(c) = parse_class_label(y, self.cfg.n_classes) else {
+            for pd in &mut self.pending_d_clock {
+                let nd = *pd + d_clock;
+                if nd.is_finite() {
+                    *pd = nd;
+                }
+            }
+            return;
+        };
+        self.labeled_weight += weight;
+
+        let stream = DrawStream::new(self.cfg.seed, self.cfg.group_id, self.cfg.slot_id);
+        let mut reader = stream.reader(LANE_ENSEMBLE_DRAW, self.draw_row, 0);
+        self.draw_row = self.draw_row.wrapping_add(1);
+
+        let mut change_detected = false;
+        let mut scratch = Step::default();
+        let y_one = [Some(c as f64)];
+
+        for i in 0..self.members.len() {
+            let oos = if need_oos { oos_preds[i] } else { None };
+            // Compute resampling weight `k` before updating ADWIN so `me`
+            // reads the pre-row error rate cleanly.
+            let k = self.draw_k(&mut reader, i, oos, c);
+
+            // Feed out-of-sample 0/1 error (NOT accuracy) into ADWIN before
+            // learning this row (Bifet et al. 2009 / 2010).
+            if need_oos && let Some(pred_c) = oos {
+                let err = if pred_c == c { 0.0 } else { 1.0 };
+                let prev_est = self.detectors[i].estimation();
+                if self.detectors[i].update(err) && self.detectors[i].estimation() > prev_est {
+                    change_detected = true;
+                }
+            }
+
+            step_member_k(
+                &mut self.members[i],
+                &mut self.pending_d_clock[i],
+                k,
+                MemberRow {
+                    x,
+                    y: &y_one,
+                    d_clock,
+                    weight,
+                },
+                &mut scratch,
+            );
+        }
+
+        if change_detected {
+            let worst = worst_adwin_idx(&self.detectors);
+            self.members[worst] = self.template.clone();
+            self.detectors[worst].reset();
+            self.pending_d_clock[worst] = 0.0;
+            self.n_drifts = self.n_drifts.saturating_add(1);
+        }
+    }
+
+    /// Prequential step returning the out-of-sample [`Step`].
+    pub fn step(&mut self, x: &[f64], y: &[Option<f64>], d_clock: f64, weight: f64) -> Step {
+        let mut out = Step::default();
+        self.step_into(x, y, d_clock, weight, &mut out);
+        out
+    }
+}
+
+/// Configuration for [`OnlineBaggingRegressor`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OnlineBaggingRegressorCfg {
+    /// Number of regression targets (`>= 1`; default `1`).
+    pub n_targets: usize,
+    /// Number of bagged base learners (`1..=256`; default `10`).
+    pub n_models: usize,
+    /// Online bagging variant (default `BaggingMethod::Oza`; `Leveraging(Me)`
+    /// is classification-only and refused).
+    pub method: BaggingMethod,
+    /// Poisson resampling mean `lambda` (`> 0`, finite; default `1.0`).
+    pub lambda: f64,
+    /// Prediction aggregation rule across ensemble members (default `Mean`).
+    pub aggregation: EnsembleAggregation,
+    /// ADWIN confidence `delta` in `(0, 1)` used when `method` is `Adwin` or
+    /// `Leveraging(_)` (default `0.002`).
+    pub drift_delta: f64,
+    /// Bounded ADWIN window width per member (`>= 32`; default `2048`).
+    pub adwin_max_width: u64,
+    /// ADWIN bucket cap per exponential-histogram level (`>= 2`; default `5`).
+    pub adwin_max_buckets: usize,
+    /// Deterministic Philox RNG seed (default `0`).
+    pub seed: u64,
+    /// Deterministic Philox group identifier (default `0`).
+    pub group_id: u64,
+    /// Deterministic Philox bank-slot identifier (default `0`).
+    pub slot_id: u64,
+    /// Minimum accumulated weight before predictions are emitted (default `0.0`).
+    pub min_weight: f64,
+    /// Per-group packed state byte cap (`None` uses the crate default of 256 KiB).
+    pub max_state_bytes: Option<u64>,
+}
+
+impl Default for OnlineBaggingRegressorCfg {
+    fn default() -> Self {
+        Self {
+            n_targets: 1,
+            n_models: DEFAULT_ENSEMBLE_N_MODELS,
+            method: BaggingMethod::Oza,
+            lambda: 1.0,
+            aggregation: EnsembleAggregation::Mean,
+            drift_delta: 0.002,
+            adwin_max_width: DEFAULT_ENSEMBLE_ADWIN_MAX_WIDTH,
+            adwin_max_buckets: DEFAULT_ENSEMBLE_ADWIN_MAX_BUCKETS,
+            seed: 0,
+            group_id: 0,
+            slot_id: 0,
+            min_weight: 0.0,
+            max_state_bytes: None,
+        }
+    }
+}
+
+impl OnlineBaggingRegressorCfg {
+    /// Convenience preset for ADWIN bagging regression.
+    pub fn adwin(n_targets: usize) -> Self {
+        Self {
+            n_targets,
+            method: BaggingMethod::Adwin,
+            ..Default::default()
+        }
+    }
+
+    /// Convenience preset for Leveraging Bagging regression (`lambda = 6.0`).
+    pub fn leveraging(n_targets: usize, rule: LeveragingRule) -> Self {
+        Self {
+            n_targets,
+            method: BaggingMethod::Leveraging(rule),
+            lambda: 6.0,
+            ..Default::default()
+        }
+    }
+
+    /// Effective packed state cap in bytes.
+    #[inline]
+    pub fn cap(&self) -> u64 {
+        self.max_state_bytes.unwrap_or(DEFAULT_STATE_BYTES)
+    }
+
+    /// Per-member continuous ADWIN byte footprint (`0` for `BaggingMethod::Oza`).
+    #[inline]
+    pub fn member_adwin_bytes(&self) -> u64 {
+        if self.method.uses_adwin() {
+            ensemble_adwin_bytes(self.adwin_max_width, self.adwin_max_buckets, true)
+        } else {
+            0
+        }
+    }
+
+    /// Validate all configuration parameters.
+    pub fn validate(&self) -> Result<(), String> {
+        const OWNER: &str = "online_bagging_regressor";
+        let mut no = crate::Refusals::new();
+        if self.n_targets == 0 {
+            no.refuse(format!(
+                "{OWNER}: n_targets must be at least 1, but it is 0. Set n_targets to 1 or more."
+            ));
+        }
+        if matches!(self.method, BaggingMethod::Leveraging(LeveragingRule::Me)) {
+            no.refuse(format!(
+                "{OWNER}: method leveraging me is only valid for classification, not for \
+                 regression. Use oza, adwin, leveraging bag, leveraging half, leveraging wt or \
+                 leveraging subag."
+            ));
+        }
+        if !(self.lambda.is_finite() && self.lambda > 0.0 && self.lambda <= 10_000.0) {
+            no.refuse(format!(
+                "{OWNER}: lambda must be finite, above 0 and at most 10000, but it is {}. Set \
+                 lambda to a positive rate such as 1.0 or 6.0.",
+                self.lambda
+            ));
+        }
+        if !(self.drift_delta.is_finite() && self.drift_delta > 0.0 && self.drift_delta < 1.0) {
+            no.refuse(format!(
+                "{OWNER}: drift_delta must be finite, above 0 and below 1, but it is {}. Set \
+                 drift_delta to a confidence level such as 0.002.",
+                self.drift_delta
+            ));
+        }
+        validate_shared_ensemble_cfg(
+            OWNER,
+            self.n_models,
+            self.adwin_max_width,
+            self.adwin_max_buckets,
+            self.min_weight,
+            self.max_state_bytes,
+            &mut no,
+        );
+        no.finish()
+    }
+}
+
+/// Multi-target online bagging regressor over any [`EnsembleMember`] base
+/// learner.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OnlineBaggingRegressor<M> {
+    cfg: OnlineBaggingRegressorCfg,
+    template: M,
+    members: Vec<M>,
+    pending_d_clock: Vec<f64>,
+    detectors: Vec<Adwin>,
+    w_sum: f64,
+    target_weights: Vec<f64>,
+    draw_row: u64,
+    n_drifts: u64,
+}
+
+impl<M: EnsembleMember> OnlineBaggingRegressor<M> {
+    /// Build a new online bagging regressor by cloning `template` `n_models`
+    /// times and partitioning `max_state_bytes` across all members.
+    pub fn new(cfg: OnlineBaggingRegressorCfg, mut template: M) -> Result<Self, String> {
+        const OWNER: &str = "online_bagging_regressor";
+        cfg.validate()?;
+        if template.member_n_features() == 0 {
+            return Err(format!(
+                "{OWNER}: base model must have at least 1 feature, but it has 0. Pass a base \
+                 model configured with n_features of 1 or more."
+            ));
+        }
+        if template.member_n_targets() != cfg.n_targets
+            || template.member_n_outputs() < cfg.n_targets
+        {
+            return Err(format!(
+                "{OWNER}: base model must have {} targets, but it has {}. Set the base model's \
+                 n_targets to {}.",
+                cfg.n_targets,
+                template.member_n_targets(),
+                cfg.n_targets,
+            ));
+        }
+
+        let n_m = cfg.n_models as u64;
+        let adwin_b = cfg.member_adwin_bytes();
+        let meta_per_member = ENSEMBLE_BAG_MEMBER_META_BYTES.saturating_add(adwin_b);
+        let template_b = template.member_state_bytes();
+        let init_member_res = template.member_reserved_bytes();
+        let overhead = ENSEMBLE_HEADER_BYTES
+            .saturating_add(template_b)
+            .saturating_add(n_m.saturating_mul(meta_per_member));
+        let min_needed = overhead.saturating_add(n_m.saturating_mul(init_member_res));
+        let cap = cfg.cap();
+        if cap < min_needed {
+            return Err(format!(
+                "{OWNER}: max_state_bytes must be at least {min_needed} to hold {} members, \
+                 but it is {cap}. Raise max_state_bytes to at least {min_needed} or reduce \
+                 n_models.",
+                cfg.n_models
+            ));
+        }
+
+        let member_cap = (cap.saturating_sub(overhead)) / n_m;
+        template.member_set_state_cap(Some(member_cap));
+        let members = (0..cfg.n_models).map(|_| template.clone()).collect();
+        let detectors = if cfg.method.uses_adwin() {
+            (0..cfg.n_models)
+                .map(|_| new_reg_adwin(cfg.drift_delta, cfg.adwin_max_width, cfg.adwin_max_buckets))
+                .collect()
+        } else {
+            Vec::new()
+        };
+
+        Ok(Self {
+            pending_d_clock: vec![0.0; cfg.n_models],
+            target_weights: vec![0.0; cfg.n_targets],
+            cfg,
+            template,
+            members,
+            detectors,
+            w_sum: 0.0,
+            draw_row: 0,
+            n_drifts: 0,
+        })
+    }
+
+    /// Ensemble configuration.
+    #[inline]
+    pub fn cfg(&self) -> &OnlineBaggingRegressorCfg {
+        &self.cfg
+    }
+
+    /// Feature count of the wrapped base learner.
+    #[inline]
+    pub fn n_features(&self) -> usize {
+        self.template.member_n_features()
+    }
+
+    /// Number of regression targets.
+    #[inline]
+    pub fn n_targets(&self) -> usize {
+        self.cfg.n_targets
+    }
+
+    /// Number of output predictions (`n_targets`).
+    #[inline]
+    pub fn n_outputs(&self) -> usize {
+        self.cfg.n_targets
+    }
+
+    /// Number of ensemble members.
+    #[inline]
+    pub fn n_models(&self) -> usize {
+        self.members.len()
+    }
+
+    /// Accumulated total observation weight.
+    #[inline]
+    pub fn n_eff(&self) -> f64 {
+        self.w_sum
+    }
+
+    /// Write per-target labeled weights into `out`.
+    pub fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {
+        out.clear();
+        out.extend_from_slice(&self.target_weights);
+        true
+    }
+
+    /// Total concept-drift member replacements performed so far.
+    #[inline]
+    pub fn n_drifts_detected(&self) -> u64 {
+        self.n_drifts
+    }
+
+    /// Borrow all active ensemble members.
+    #[inline]
+    pub fn members(&self) -> &[M] {
+        &self.members
+    }
+
+    /// Current packed state bytes across header, template, metadata, ADWINs,
+    /// and all ensemble members.
+    pub fn state_bytes(&self) -> u64 {
+        let adwin_b = self.cfg.member_adwin_bytes();
+        let meta = (self.members.len() as u64)
+            .saturating_mul(ENSEMBLE_BAG_MEMBER_META_BYTES.saturating_add(adwin_b));
+        let members_b = self
+            .members
+            .iter()
+            .fold(0u64, |acc, m| acc.saturating_add(m.member_state_bytes()));
+        ENSEMBLE_HEADER_BYTES
+            .saturating_add(self.template.member_state_bytes())
+            .saturating_add(meta)
+            .saturating_add(members_b)
+    }
+
+    /// Worst-case packed bytes reserved across the wrapper and every member
+    /// (`<= cfg.cap()`).
+    pub fn reserved_bytes(&self) -> u64 {
+        let adwin_b = self.cfg.member_adwin_bytes();
+        let meta = (self.members.len() as u64)
+            .saturating_mul(ENSEMBLE_BAG_MEMBER_META_BYTES.saturating_add(adwin_b));
+        let members_b = self
+            .members
+            .iter()
+            .fold(0u64, |acc, m| acc.saturating_add(m.member_reserved_bytes()));
+        ENSEMBLE_HEADER_BYTES
+            .saturating_add(self.template.member_state_bytes())
+            .saturating_add(meta)
+            .saturating_add(members_b)
+    }
+
+    fn member_cap_for(&self, cap: u64) -> u64 {
+        let n_m = self.cfg.n_models.max(1) as u64;
+        let adwin_b = self.cfg.member_adwin_bytes();
+        let overhead = ENSEMBLE_HEADER_BYTES
+            .saturating_add(self.template.member_state_bytes())
+            .saturating_add(
+                n_m.saturating_mul(ENSEMBLE_BAG_MEMBER_META_BYTES.saturating_add(adwin_b)),
+            );
+        cap.saturating_sub(overhead) / n_m
+    }
+
+    /// Update the per-group packed state cap and propagate the partitioned
+    /// per-member cap immediately to the template and all live members.
+    pub fn set_state_cap(&mut self, cap: Option<u64>) {
+        self.cfg.max_state_bytes = cap;
+        let m_cap = self.member_cap_for(self.cfg.cap());
+        self.template.member_set_state_cap(Some(m_cap));
+        for member in &mut self.members {
+            member.member_set_state_cap(Some(m_cap));
+        }
+    }
+
+    /// Structural and numeric integrity check for restored states.
+    pub fn sound(&self) -> bool {
+        if self.cfg.validate().is_err() {
+            return false;
+        }
+        if self.template.member_n_features() == 0
+            || self.template.member_n_targets() != self.cfg.n_targets
+            || self.template.member_n_outputs() < self.cfg.n_targets
+        {
+            return false;
+        }
+        if !(self.w_sum.is_finite() && self.w_sum >= 0.0) {
+            return false;
+        }
+        if self.target_weights.len() != self.cfg.n_targets
+            || !self
+                .target_weights
+                .iter()
+                .all(|w| w.is_finite() && *w >= 0.0)
+        {
+            return false;
+        }
+        if self.members.len() != self.cfg.n_models
+            || self.pending_d_clock.len() != self.cfg.n_models
+        {
+            return false;
+        }
+        if !self
+            .pending_d_clock
+            .iter()
+            .all(|d| d.is_finite() && *d >= 0.0)
+        {
+            return false;
+        }
+        let expected_det = if self.cfg.method.uses_adwin() {
+            self.cfg.n_models
+        } else {
+            0
+        };
+        if self.detectors.len() != expected_det || !self.detectors.iter().all(Adwin::sound) {
+            return false;
+        }
+        if !self.template.member_sound() || !self.members.iter().all(EnsembleMember::member_sound) {
+            return false;
+        }
+        self.reserved_bytes() <= self.cfg.cap()
+    }
+
+    /// Validate a deserialized wrapper before use.
+    pub fn validate_restored(self) -> Result<Self, String> {
+        if self.sound() {
+            Ok(self)
+        } else {
+            Err(
+                "online_bagging_regressor: it is damaged, since its saved ensemble state has \
+                 invalid structure or exceeds its memory cap. Load an undamaged copy of the state \
+                 file, or rebuild it from its input."
+                    .into(),
+            )
+        }
+    }
+
+    fn score_into(
+        &self,
+        x: &[f64],
+        d_clock: f64,
+        out: &mut Step,
+        mut oos_preds: Option<&mut Vec<f64>>,
+    ) {
+        let nt = self.cfg.n_targets;
+        let nm = self.members.len();
+        out.pred.clear();
+        out.extra = None;
+        out.n_eff = self.w_sum;
+        out.withheld = Reason::None;
+
+        if let Some(ref mut v) = oos_preds {
+            v.clear();
+            v.resize(nm * nt, f64::NAN);
+        }
+
+        if x.len() != self.n_features()
+            || !all_usable(x)
+            || !(d_clock.is_finite() && d_clock >= 0.0)
+        {
+            out.pred.resize(nt, f64::NAN);
+            return;
+        }
+
+        let mut member_step = Step::default();
+        let mut vals_by_target: Vec<Vec<f64>> = (0..nt).map(|_| Vec::with_capacity(nm)).collect();
+
+        for (i, member) in self.members.iter().enumerate() {
+            let eff_d = self.pending_d_clock[i] + d_clock;
+            let eff_d = if eff_d.is_finite() { eff_d } else { d_clock };
+            member.member_predict_into(x, eff_d, &mut member_step);
+            for (t, slot) in vals_by_target.iter_mut().enumerate() {
+                if let Some(&p) = member_step.pred.get(t)
+                    && p.is_finite()
+                {
+                    if let Some(ref mut v) = oos_preds {
+                        v[i * nt + t] = p;
+                    }
+                    slot.push(p);
+                }
+            }
+        }
+
+        if self.w_sum < self.cfg.min_weight {
+            out.pred.resize(nt, f64::NAN);
+            return;
+        }
+
+        for vals in &mut vals_by_target {
+            if vals.is_empty() {
+                out.pred.push(f64::NAN);
+                continue;
+            }
+            let agg = match self.cfg.aggregation {
+                EnsembleAggregation::Mean => vals.iter().sum::<f64>() / (vals.len() as f64),
+                EnsembleAggregation::Median => {
+                    vals.sort_by(f64::total_cmp);
+                    let mid = vals.len() / 2;
+                    if vals.len().is_multiple_of(2) {
+                        0.5 * (vals[mid - 1] + vals[mid])
+                    } else {
+                        vals[mid]
+                    }
+                }
+            };
+            out.pred.push(agg);
+        }
+    }
+
+    /// Out-of-sample prediction into `out` without mutating state.
+    pub fn predict_into(&self, x: &[f64], d_clock: f64, out: &mut Step) {
+        self.score_into(x, d_clock, out, None);
+    }
+
+    /// Out-of-sample prediction without mutating state.
+    pub fn predict(&self, x: &[f64], d_clock: f64) -> Step {
+        let mut out = Step::default();
+        self.predict_into(x, d_clock, &mut out);
+        out
+    }
+
+    #[inline]
+    fn draw_k(&self, reader: &mut LaneReader) -> usize {
+        match self.cfg.method {
+            BaggingMethod::Oza
+            | BaggingMethod::Adwin
+            | BaggingMethod::Leveraging(LeveragingRule::Bag) => {
+                reader.next_poisson(self.cfg.lambda) as usize
+            }
+            BaggingMethod::Leveraging(LeveragingRule::Half) => usize::from(reader.next_u01() < 0.5),
+            BaggingMethod::Leveraging(LeveragingRule::Wt) => {
+                1usize.saturating_add(reader.next_poisson(1.0) as usize)
+            }
+            BaggingMethod::Leveraging(LeveragingRule::Subag) => {
+                usize::from(reader.next_poisson(1.0) > 0)
+            }
+            BaggingMethod::Leveraging(LeveragingRule::Me) => 1,
+        }
+    }
+
+    /// Prequential step: writes the exact out-of-sample prediction into `out`,
+    /// then updates scale-free ADWIN detectors on out-of-sample MAE, resamples
+    /// each member via Philox `LANE_ENSEMBLE_DRAW`, and replaces the worst
+    /// member on error-increase drift.
+    pub fn step_into(
+        &mut self,
+        x: &[f64],
+        y: &[Option<f64>],
+        d_clock: f64,
+        weight: f64,
+        out: &mut Step,
+    ) {
+        let need_oos = self.cfg.method.uses_adwin();
+        let mut oos_preds = Vec::new();
+        if need_oos {
+            self.score_into(x, d_clock, out, Some(&mut oos_preds));
+        } else {
+            self.score_into(x, d_clock, out, None);
+        }
+
+        if x.len() != self.n_features()
+            || y.len() != self.cfg.n_targets
+            || !all_usable(x)
+            || !(d_clock.is_finite() && d_clock >= 0.0)
+            || !(usable(weight) && weight >= 0.0)
+        {
+            return;
+        }
+        if weight < f64::MIN_POSITIVE {
+            return;
+        }
+
+        self.w_sum += weight;
+        let nt = self.cfg.n_targets;
+        let mut any_obs = false;
+        let mut y_clean = Vec::with_capacity(nt);
+        for (ti, &yo) in y.iter().enumerate() {
+            if let Some(v) = yo
+                && usable(v)
+            {
+                self.target_weights[ti] += weight;
+                y_clean.push(Some(v));
+                any_obs = true;
+            } else {
+                y_clean.push(None);
+            }
+        }
+
+        if !any_obs {
+            for pd in &mut self.pending_d_clock {
+                let nd = *pd + d_clock;
+                if nd.is_finite() {
+                    *pd = nd;
+                }
+            }
+            return;
+        }
+
+        let stream = DrawStream::new(self.cfg.seed, self.cfg.group_id, self.cfg.slot_id);
+        let mut reader = stream.reader(LANE_ENSEMBLE_DRAW, self.draw_row, 0);
+        self.draw_row = self.draw_row.wrapping_add(1);
+
+        let mut change_detected = false;
+        let mut scratch = Step::default();
+
+        for i in 0..self.members.len() {
+            let k = self.draw_k(&mut reader);
+
+            if need_oos {
+                let mut err_sum = 0.0;
+                let mut err_cnt = 0usize;
+                for (t, &yo) in y_clean.iter().enumerate() {
+                    if let Some(yv) = yo {
+                        let p = oos_preds[i * nt + t];
+                        if p.is_finite() {
+                            let ae = (yv - p).abs();
+                            if ae.is_finite() {
+                                err_sum += ae;
+                                err_cnt += 1;
+                            }
+                        }
+                    }
+                }
+                if err_cnt > 0 {
+                    let mae = err_sum / (err_cnt as f64);
+                    let prev_est = self.detectors[i].estimation();
+                    if self.detectors[i].update(mae) && self.detectors[i].estimation() > prev_est {
+                        change_detected = true;
+                    }
+                }
+            }
+
+            step_member_k(
+                &mut self.members[i],
+                &mut self.pending_d_clock[i],
+                k,
+                MemberRow {
+                    x,
+                    y: &y_clean,
+                    d_clock,
+                    weight,
+                },
+                &mut scratch,
+            );
+        }
+
+        if change_detected {
+            let worst = worst_adwin_idx(&self.detectors);
+            self.members[worst] = self.template.clone();
+            self.detectors[worst].reset();
+            self.pending_d_clock[worst] = 0.0;
+            self.n_drifts = self.n_drifts.saturating_add(1);
+        }
+    }
+
+    /// Prequential step returning the out-of-sample [`Step`].
+    pub fn step(&mut self, x: &[f64], y: &[Option<f64>], d_clock: f64, weight: f64) -> Step {
+        let mut out = Step::default();
+        self.step_into(x, y, d_clock, weight, &mut out);
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::INPUT_BOUND;
+    use crate::{
+        Covariance, Decay, EwClass, EwClassCfg, EwRidge, EwRidgeCfg, HoeffdingTreeClassifier,
+        HoeffdingTreeClassifierCfg, HoeffdingTreeRegressor, HoeffdingTreeRegressorCfg, TargetGaps,
+    };
+
+    #[test]
+    fn bagging_clf_predict_matches_step_and_zero_weight_is_bit_identical() {
+        let base = HoeffdingTreeClassifier::new(HoeffdingTreeClassifierCfg {
+            n_features: 3,
+            n_classes: 2,
+            grace_period: 25.0,
+            delta: 0.01,
+            ..Default::default()
+        })
+        .unwrap();
+        let cfg = OnlineBaggingClassifierCfg {
+            n_classes: 2,
+            n_models: 5,
+            method: BaggingMethod::Adwin,
+            seed: 42,
+            ..Default::default()
+        };
+        let mut a = OnlineBaggingClassifier::new(cfg.clone(), base.clone()).unwrap();
+        let mut b = OnlineBaggingClassifier::new(cfg, base).unwrap();
+
+        let mut s = 0x618_0001_u64;
+        let mut next_u = || {
+            s = s.wrapping_mul(6364136223846793005).wrapping_add(1);
+            ((s >> 11) as f64) / ((1u64 << 53) as f64)
+        };
+        for i in 0..300 {
+            let x = [
+                next_u() * 2.0 - 1.0,
+                next_u() * 2.0 - 1.0,
+                next_u() * 2.0 - 1.0,
+            ];
+            let y = if i % 11 == 0 {
+                None
+            } else {
+                Some(if x[0] + x[1] > 0.0 { 1.0 } else { 0.0 })
+            };
+            let pa = a.predict(&x, 1.0);
+            let sa = a.step(&x, &[y], 1.0, 1.0);
+            assert_eq!(pa.n_eff.to_bits(), sa.n_eff.to_bits());
+            for (p, q) in pa.pred.iter().zip(&sa.pred) {
+                assert_eq!(p.to_bits(), q.to_bits(), "row {i}: predict != step");
+            }
+            if i % 3 == 0 {
+                let z = b.step(&x, &[y], 1.0, 0.0);
+                assert_eq!(z.n_eff.to_bits(), pa.n_eff.to_bits());
+            }
+            let sb = b.step(&x, &[y], 1.0, 1.0);
+            for (p, q) in sa.pred.iter().zip(&sb.pred) {
+                assert_eq!(p.to_bits(), q.to_bits(), "row {i}: zero-weight drift");
+            }
+            assert!(a.state_bytes() <= a.reserved_bytes());
+            assert!(a.reserved_bytes() <= a.cfg().cap());
+        }
+        assert_eq!(a, b);
+        assert!(a.sound());
+
+        let bytes = rmp_serde::to_vec_named(&a).unwrap();
+        let mut restored =
+            rmp_serde::from_slice::<OnlineBaggingClassifier<HoeffdingTreeClassifier>>(&bytes)
+                .unwrap()
+                .validate_restored()
+                .unwrap();
+        assert_eq!(a, restored);
+        assert_eq!(
+            a.step(&[0.5, 0.5, 0.0], &[Some(1.0)], 1.0, 1.0),
+            restored.step(&[0.5, 0.5, 0.0], &[Some(1.0)], 1.0, 1.0)
+        );
+
+        let before = restored.clone();
+        let bad_x = restored.step(&[f64::NAN, 0.0, 0.0], &[Some(1.0)], 1.0, 1.0);
+        assert!(bad_x.pred.iter().all(|v| v.is_nan()));
+        let huge_x = restored.step(&[INPUT_BOUND * 2.0, 0.0, 0.0], &[Some(1.0)], 1.0, 1.0);
+        assert!(huge_x.pred.iter().all(|v| v.is_nan()));
+        assert_eq!(restored, before);
+    }
+
+    #[test]
+    fn bagging_wraps_clock_decayed_ewclass_and_ewridge_with_exact_predict_step_parity() {
+        let ew_clf = EwClass::new(EwClassCfg {
+            n_features: 2,
+            n_classes: 2,
+            decay: Decay::Halflife(20.0),
+            min_weight: 0.0,
+            covariance: Covariance::Diagonal,
+            precision_prior: 1e-2,
+            window: None,
+            window_every: None,
+            max_rows_between_snapshots: None,
+            shrinkage: None,
+        })
+        .unwrap();
+        let mut bag_clf = OnlineBaggingClassifier::new(
+            OnlineBaggingClassifierCfg {
+                n_classes: 2,
+                n_models: 4,
+                method: BaggingMethod::Oza,
+                seed: 7,
+                ..Default::default()
+            },
+            ew_clf,
+        )
+        .unwrap();
+
+        let ew_reg = EwRidge::new(EwRidgeCfg {
+            n_features: 2,
+            n_targets: 2,
+            fit_intercept: true,
+            decay: Decay::Halflife(20.0),
+            ridge: vec![0.1],
+            feature_sets: vec![],
+            standardize: false,
+            ridge_scale: false,
+            coef_prior: None,
+            session_shrink: None,
+            long_half_life: None,
+            min_weight: 0.0,
+            solve_every: 0.0,
+            solve_share: None,
+            max_rows_between_solves: 1,
+            gram_block_rows: 0,
+            target_gaps: TargetGaps::OwnRows,
+            window: None,
+            window_every: None,
+            max_rows_between_snapshots: None,
+            constraints: None,
+            evidence: None,
+            constraint: None,
+            prior_weight: None,
+            prior_include_intercept: true,
+        })
+        .unwrap();
+        let mut bag_reg = OnlineBaggingRegressor::new(
+            OnlineBaggingRegressorCfg {
+                n_targets: 2,
+                n_models: 4,
+                method: BaggingMethod::Adwin,
+                aggregation: EnsembleAggregation::Median,
+                seed: 9,
+                ..Default::default()
+            },
+            ew_reg,
+        )
+        .unwrap();
+
+        for i in 0..80 {
+            let x = [(i as f64 * 0.17).sin(), (i as f64 * 0.31).cos()];
+            let dc = 1.0 + (i % 3) as f64;
+            let yc = if x[0] > 0.0 { 1.0 } else { 0.0 };
+            let pc = bag_clf.predict(&x, dc);
+            let sc = bag_clf.step(&x, &[Some(yc)], dc, 1.0);
+            for (p, q) in pc.pred.iter().zip(&sc.pred) {
+                assert_eq!(p.to_bits(), q.to_bits(), "ewclass row {i}");
+            }
+
+            let yr = [
+                Some(2.0 * x[0] - x[1]),
+                if i % 5 == 0 { None } else { Some(x[0] + x[1]) },
+            ];
+            let pr = bag_reg.predict(&x, dc);
+            let sr = bag_reg.step(&x, &yr, dc, 1.0);
+            for (p, q) in pr.pred.iter().zip(&sr.pred) {
+                assert_eq!(p.to_bits(), q.to_bits(), "ewridge row {i}");
+            }
+        }
+        assert!(bag_clf.sound());
+        assert!(bag_reg.sound());
+
+        let ht_reg = HoeffdingTreeRegressor::new(HoeffdingTreeRegressorCfg {
+            n_features: 2,
+            n_targets: 1,
+            grace_period: 20.0,
+            ..Default::default()
+        })
+        .unwrap();
+        let mut bag_ht =
+            OnlineBaggingRegressor::new(OnlineBaggingRegressorCfg::adwin(1), ht_reg).unwrap();
+        for i in 0..100 {
+            let x = [(i as f64 * 0.13).sin(), (i as f64 * 0.29).cos()];
+            let y = 3.0 * x[0] - x[1];
+            let p = bag_ht.predict(&x, 1.0);
+            let s = bag_ht.step(&x, &[Some(y)], 1.0, 1.0);
+            assert_eq!(p.pred[0].to_bits(), s.pred[0].to_bits());
+        }
+        assert!(bag_ht.state_bytes() <= bag_ht.reserved_bytes());
+        assert!(bag_ht.reserved_bytes() <= bag_ht.cfg().cap());
+    }
+}

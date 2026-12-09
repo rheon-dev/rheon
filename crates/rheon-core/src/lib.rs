@@ -97,6 +97,7 @@ mod deco;
 mod dependence;
 mod dist_fit;
 mod drift;
+pub mod ensemble;
 mod ewclass;
 mod ewcov;
 mod ewdiag;
@@ -263,6 +264,14 @@ pub use dist_fit::{DistFamily, DistFit, DistFitCfg, DistWithheld};
 pub use drift::{
     Adwin, AdwinCfg, AdwinRange, Cusum, Ddm, DriftDetector, Eddm, ErrorRate, Kswin, KswinCfg,
     PageHinkley, ks_critical_h, ks_equal_tail,
+};
+pub use ensemble::{
+    BaggingMethod, BoostingMethod, DEFAULT_ENSEMBLE_ADWIN_MAX_BUCKETS,
+    DEFAULT_ENSEMBLE_ADWIN_MAX_WIDTH, DEFAULT_ENSEMBLE_N_MODELS, ENSEMBLE_BAG_MEMBER_META_BYTES,
+    ENSEMBLE_BOOST_MEMBER_META_BYTES, ENSEMBLE_HEADER_BYTES, EnsembleAggregation, EnsembleMember,
+    LeveragingRule, MAX_ENSEMBLE_N_MODELS, MIN_ENSEMBLE_ADWIN_MAX_WIDTH, OnlineBaggingClassifier,
+    OnlineBaggingClassifierCfg, OnlineBaggingRegressor, OnlineBaggingRegressorCfg,
+    OnlineBoostingClassifier, OnlineBoostingClassifierCfg, OnlineModelMember,
 };
 pub use ewclass::{Covariance, EwClass, EwClassCfg, EwClassOpts};
 pub use ewcov::{
