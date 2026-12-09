@@ -12,10 +12,18 @@
 //! its columns, and where to write the state and the outputs. A number goes
 //! each way as its 64 bits, an unsigned integer, so every value, a `NaN`'s
 //! payload included, crosses exactly; a missing value is `null`.
+//!
+//! A request may also name transforms run on each batch before the bank
+//! sees it: `windows`, the configuration `with_windows` writes, whose run
+//! each step feeds (or, with `windows_end`, finishes or settles) and whose
+//! state is written to `windows_state`; and `ops`, the Fourier terms added
+//! to each batch after it. Each step then reports the batch it fed the
+//! bank, and a step whose batch has no rows calls the bank with none.
 
 use std::path::PathBuf;
 
-use rheon_bank::{Bank, Batch, Column, Data, Field, Spec, TimeUnit, Values};
+use rheon_bank::ops::{self, Period};
+use rheon_bank::{Bank, Batch, Column, Data, Field, Spec, TimeUnit, Values, Windows};
 use serde_json::{Value, json};
 
 fn unit(text: &str) -> TimeUnit {
@@ -129,6 +137,29 @@ fn encode(f: &Field, lo: usize, hi: usize) -> Vec<Value> {
         .collect()
 }
 
+/// `b` with the Fourier terms `op` names added: `{"op": "fourier", "clock",
+/// "units" or "duration", "harmonics", "origin", "prefix"}` or `{"op":
+/// "calendar_fourier", "clock", "every", "harmonics", "prefix"}`.
+fn transform(b: &Batch, op: &Value) -> Batch {
+    let clock = op["clock"].as_str().unwrap();
+    let harmonics = op["harmonics"].as_u64().unwrap() as usize;
+    let prefix = op["prefix"].as_str();
+    match op["op"].as_str().unwrap() {
+        "fourier" => {
+            let period = match op["units"].as_i64() {
+                Some(p) => Period::Units(p),
+                None => Period::Duration(op["duration"].as_str().unwrap()),
+            };
+            ops::fourier(b, clock, period, harmonics, op["origin"].as_i64(), prefix).unwrap()
+        }
+        "calendar_fourier" => {
+            ops::calendar_fourier(b, clock, op["every"].as_str().unwrap(), harmonics, prefix)
+                .unwrap()
+        }
+        other => panic!("no op {other:?}"),
+    }
+}
+
 fn main() {
     let path = PathBuf::from(std::env::args().nth(1).expect("a request file"));
     let request: Value =
@@ -146,11 +177,39 @@ fn main() {
         bank.set_threads(Some(n as usize)).unwrap();
     }
     let mut steps = Vec::new();
+    let mut fed = Vec::new();
+    let mut windows: Option<Windows> = None;
+    let transforms = !request["windows"].is_null() || !request["ops"].is_null();
     for step in request["steps"].as_array().map_or(&[][..], Vec::as_slice) {
-        let b = batch(
-            step["columns"].as_array().unwrap(),
-            step["row_base"].as_u64().unwrap_or(0) as usize,
-        );
+        let mut b = match step["windows_end"].as_str() {
+            Some("finish") => windows.as_mut().unwrap().finish().unwrap(),
+            Some("settle") => windows.as_mut().unwrap().settle().unwrap(),
+            Some(other) => panic!("no windows_end {other:?}"),
+            None => batch(
+                step["columns"].as_array().unwrap(),
+                step["row_base"].as_u64().unwrap_or(0) as usize,
+            ),
+        };
+        if let (Some(config), None) = (request["windows"].as_str(), step["windows_end"].as_str()) {
+            let w = windows.get_or_insert_with(|| Windows::new(config, &b).unwrap());
+            b = w.feed(&b).unwrap();
+        }
+        for op in request["ops"].as_array().map_or(&[][..], Vec::as_slice) {
+            b = transform(&b, op);
+        }
+        if transforms {
+            let fields: Vec<Value> = b
+                .fields()
+                .unwrap()
+                .iter()
+                .map(|f| json!({"name": f.name, "values": encode(f, 0, f.len())}))
+                .collect();
+            fed.push(Value::Array(fields));
+            if b.height() == 0 {
+                steps.push(Value::Array(Vec::new()));
+                continue;
+            }
+        }
         let out = match step["call"].as_str().unwrap() {
             "fit_predict" => bank.fit_predict(&b).unwrap(),
             "predict" => bank.predict(&b).unwrap(),
@@ -181,6 +240,14 @@ fn main() {
     if let Some(out_state) = request["out_state"].as_str() {
         std::fs::write(out_state, bank.save_bytes().unwrap()).unwrap();
     }
-    let report = json!({"steps": steps, "output_fields": fields, "rows_fed": bank.rows_fed()});
+    if let (Some(path), Some(w)) = (request["windows_state"].as_str(), &windows) {
+        std::fs::write(path, w.save_bytes().unwrap()).unwrap();
+    }
+    let report = json!({
+        "steps": steps,
+        "fed": fed,
+        "output_fields": fields,
+        "rows_fed": bank.rows_fed(),
+    });
     std::fs::write(request["out"].as_str().unwrap(), report.to_string()).unwrap();
 }

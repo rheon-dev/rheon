@@ -119,6 +119,7 @@ loaded back, on any operating system, to go on learning or to serve.
 | [`ModelBank.skip_learned`](https://rheon-dev.github.io/rheon/rheon.html#rheon.polars.ModelBank.skip_learned) | keeps only the rows of an input the state has not learned, to resume on input that overlaps it | [Resume from a saved state](how-to/resume-from-a-saved-state.md) |
 | [`ModelBank.write_json`](https://rheon-dev.github.io/rheon/rheon.html#rheon.polars.ModelBank.write_json) | writes the state as JSON, for a program without this library | [Read a state without this library](how-to/read-a-state-without-this-library.md) |
 | [`rheon.spec.to_json`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.to_json) | writes specs as the JSON a Rust program reads to build the same bank, through the `rheon-bank` crate | [Install](../README.md#install) · [Run a bank from Rust](how-to/run-a-bank-from-rust.md) |
+| `rheon_bank::Windows`, `rheon_bank::ops::fourier`, `rheon_bank::ops::calendar_fourier` | `with_windows` and the Fourier terms in a Rust program, the Python package's columns to the bit, so a bank fitted in Python is served on the same features | [Run a bank from Rust](how-to/run-a-bank-from-rust.md#make-window-and-fourier-features-in-rust) |
 
 ## Reading a bank
 

@@ -296,7 +296,7 @@ fn widened<T: NativeType, W: Copy>(
 }
 
 /// One Arrow array as a [`Field`].
-fn field(name: &str, a: &dyn Array) -> Result<Field, Error> {
+pub(crate) fn field(name: &str, a: &dyn Array) -> Result<Field, Error> {
     let make = |dtype: DType, (values, valid): (Values, Option<Vec<bool>>)| Field {
         name: name.to_string(),
         dtype,

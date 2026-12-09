@@ -17,12 +17,17 @@ the extension, so each side reads only the other's bytes.
   learns without predicting and learns again; every output is this
   package's to the bit, its state is this package's byte for byte, and,
   loaded back here, it goes on exactly as the bank that never left.
+- The transforms (``with_windows``, ``fourier``, ``calendar_fourier``) run
+  in Rust give this package's columns to the bit, a bank fed them this
+  package's state, and a window run saved to go on this package's state.
 """
 
 from __future__ import annotations
 
 import contextlib
 import json
+import math
+import random
 import shutil
 import struct
 import subprocess
@@ -318,3 +323,144 @@ def test_a_saved_state_goes_on_in_rust_and_comes_back(
     # The stream is not degenerate: most rows past the start are predicted.
     pred = want_rest.get_column("ridge").struct.field("pred_y0")
     assert pred.is_not_null().sum() > rest.height // 2
+
+
+#: The window formulas of the transforms' test: a mean looking back, one
+#: looking ahead, a daily profile, and the deviation from the mean across
+#: the groups at each stamp.
+def _window_formulas() -> dict[str, pl.Expr]:
+    return {
+        "m": rp.ops.ewm_mean("x", half_life="10m"),
+        "fwd": rp.ops.ewm_mean("x", half_life="5m", window_size="20m", reverse=True),
+        "prof": rp.ops.ewm_profile("x", period="1d", half_life="7d", harmonics=2),
+        "dev": pl.col("x") - rp.ops.cross_mean("x"),
+    }
+
+
+#: The Fourier terms, as the driver's request names them and as this
+#: package writes them.
+_OPS: list[dict[str, Any]] = [
+    {"op": "fourier", "clock": "t", "duration": "1d", "harmonics": 2},
+    {"op": "fourier", "clock": "k", "units": 24, "harmonics": 1, "origin": 5, "prefix": "kk"},
+    {"op": "calendar_fourier", "clock": "t", "every": "1w", "harmonics": 1},
+    {"op": "calendar_fourier", "clock": "t", "every": "1mo", "harmonics": 2},
+]
+
+
+def _py_ops() -> list[pl.Expr]:
+    return [
+        *rp.ops.fourier("t", period="1d", harmonics=2),
+        *rp.ops.fourier("k", period=24, harmonics=1, origin=5, prefix="kk"),
+        *rp.ops.calendar_fourier("t", every="1w", harmonics=1),
+        *rp.ops.calendar_fourier("t", every="1mo", harmonics=2),
+    ]
+
+
+def _window_stream(n: int, seed: int) -> pl.DataFrame:
+    """Four groups on a New York clock in microseconds across the night the
+    clocks went forward and the end of a month, one to four groups a stamp,
+    an hourly integer clock, a daily season in ``x`` and nulls in it."""
+    rng = random.Random(seed)
+    t = 1_709_150_400_000_000  # 2024-02-28 20:00 UTC
+    ts: list[int] = []
+    g: list[str] = []
+    x: list[float | None] = []
+    while len(ts) < n:
+        t += rng.choice([60, 300, 900, 1800]) * 1_000_000
+        for s in ["a", "b", "c", "d"][: rng.randint(1, 4)]:
+            hour = t // 3_600_000_000
+            ts.append(t)
+            g.append(s)
+            v = math.sin(hour * math.tau / 24) + 0.3 * (rng.random() - 0.5)
+            x.append(None if len(x) % 41 == 17 else v)
+    ts, g, x = ts[:n], g[:n], x[:n]
+    return pl.DataFrame(
+        {
+            "t": pl.Series(ts, dtype=pl.Int64)
+            .cast(pl.Datetime("us"))
+            .dt.replace_time_zone("UTC")
+            .dt.convert_time_zone("America/New_York"),
+            "k": [v // 3_600_000_000 for v in ts],
+            "g": g,
+            "x": pl.Series(x, dtype=pl.Float64),
+        }
+    )
+
+
+@pytest.mark.parametrize("end", ["finish", "settle"])
+def test_the_transforms_in_rust_give_this_package_s_columns_bank_and_state(
+    driver: Path, tmp_path: Path, end: str
+) -> None:
+    """``with_windows`` and the Fourier terms run by the Rust program on a
+    stream fed in batches give this package's columns to the bit, and a
+    bank fed them holds this package's state byte for byte; at the end of
+    a run saved to go on, the window run's state too."""
+    df = _window_stream(1500, seed=4)
+    formulas = _window_formulas()
+    clock = {"clock": "t", "group": "g", "gap_cap": "1h"}
+    config = {"formulas": rp.stream._formulas("with_windows", (), formulas), **clock}
+    spec = rp.spec.ewridge(
+        "ridge",
+        targets=["fwd"],
+        features=["m", "prof", "dev", "t_sin1_1d", "t_cos1_1d", "kk_cos1_24"],
+        clock="t",
+        group="g",
+        half_life="1d",
+        gap_cap="2h",
+        min_weight=3.0,
+    )
+
+    py_state = tmp_path / "py_windows.bin"
+    if end == "settle":
+        out = rp.stream.with_windows(df.lazy(), save_state=py_state, **clock, **formulas).collect()
+    else:
+        out = rp.stream.with_windows(df, **clock, **formulas)
+    fed = out.with_columns(_py_ops())
+
+    sizes = [1, 37, 200, 5, 400, 64]
+    steps: list[dict[str, Any]] = []
+    lo = 0
+    while lo < df.height:
+        part = df.slice(lo, sizes[len(steps) % len(sizes)])
+        steps.append({"call": "fit_predict", "columns": [_column(s) for s in part.iter_columns()]})
+        lo += part.height
+    steps.append({"call": "fit_predict", "windows_end": end})
+    rust_state = tmp_path / "rust_windows.bin"
+    report = _run(
+        driver,
+        tmp_path,
+        {
+            "specs": json.dumps([spec]),
+            "windows": json.dumps(config),
+            "ops": _OPS,
+            "steps": steps,
+            "windows_state": str(rust_state),
+            "out_state": str(tmp_path / "rust_bank.bin"),
+        },
+    )
+
+    bank = rp.ModelBank([spec])
+    at = 0
+    for got_fed, got_out in zip(report["fed"], report["steps"], strict=True):
+        h = len(got_fed[0]["values"])
+        want_fed = fed.slice(at, h)
+        assert got_fed == [{"name": s.name, "values": _encode(s)} for s in want_fed.iter_columns()]
+        want = [] if h == 0 else _outputs(bank.fit_predict(want_fed), [spec])
+        assert got_out == want, f"rows {at}..{at + h}"
+        at += h
+    assert at == fed.height
+    assert (tmp_path / "rust_bank.bin").read_bytes() == bank.save_bytes()
+    if end == "settle":
+        assert rust_state.read_bytes() == py_state.read_bytes()
+    # Not degenerate: every term and window computed, most rows predicted.
+    for name in ["m", "fwd", "prof", "dev", "t_sin1_1d", "kk_cos1_24", "t_cal_sin2_1mo"]:
+        assert fed.get_column(name).is_not_null().sum() > fed.height // 2, name
+    predicted = sum(
+        v is not None
+        for step in report["steps"]
+        for out in step
+        for f in out["fields"]
+        if f["name"] == "pred_fwd"
+        for v in f["values"]
+    )
+    assert predicted > fed.height // 2, predicted

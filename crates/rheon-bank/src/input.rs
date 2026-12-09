@@ -1,7 +1,8 @@
 //! The columns a bank is fed: plain Rust slices, gathered into a [`Batch`].
 
 use polars::prelude::{
-    DataFrame, Int32Chunked, Int64Chunked, IntoColumn, IntoSeries, PlSmallStr, Series, TimeZone,
+    CompatLevel, DataFrame, Int32Chunked, Int64Chunked, IntoColumn, IntoSeries, PlSmallStr, Series,
+    TimeZone,
 };
 use polars_arrow::array::{Array, BooleanArray, ListArray, PrimitiveArray, Utf8ViewArray};
 use polars_arrow::bitmap::Bitmap;
@@ -10,6 +11,7 @@ use polars_arrow::offset::{Offsets, OffsetsBuffer};
 use polars_arrow::types::NativeType;
 
 use crate::error::{Error, ErrorKind};
+use crate::output::Field;
 
 /// The unit of a temporal column's integers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -140,6 +142,9 @@ impl<'a> Column<'a> {
     }
 
     /// The column, with its values present only where `valid` is `true`.
+    /// A batch keeps nothing of a value where `valid` is `false`: it holds
+    /// the type's zero there (an empty text, `false`), as a Polars frame
+    /// built from options does.
     #[must_use]
     pub fn with_valid(mut self, valid: &'a [bool]) -> Self {
         self.valid = Some(valid);
@@ -250,6 +255,58 @@ impl Batch {
     pub fn row_base(&self) -> usize {
         self.row_base
     }
+
+    /// The columns' names, in order.
+    #[must_use]
+    pub fn names(&self) -> Vec<String> {
+        self.frame
+            .get_column_names()
+            .into_iter()
+            .map(ToString::to_string)
+            .collect()
+    }
+
+    /// The column named `name`, read out as an output's field is: its
+    /// values in the widest Rust type of their kind, its type as Polars
+    /// names it, and which rows have a value. What a transform's batch
+    /// ([`crate::Windows`], [`crate::ops`]) holds is read here.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorKind::ColumnNotFound`]: the batch has no such column; the
+    /// message lists the ones it has.
+    pub fn field(&self, name: &str) -> Result<Field, Error> {
+        let col = self.frame.column(name).map_err(|_| {
+            Error::new(
+                ErrorKind::ColumnNotFound,
+                format!(
+                    "batch: there is no column {name:?}. The batch has {}. Name one of those.",
+                    self.names()
+                        .iter()
+                        .map(|n| format!("{n:?}"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            )
+        })?;
+        let series = col.as_materialized_series().rechunk();
+        let array = series.to_arrow(0, CompatLevel::newest());
+        crate::output::field(name, array.as_ref())
+    }
+
+    /// Every column, in order, each as [`Self::field`] reads it.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::field`]'s.
+    pub fn fields(&self) -> Result<Vec<Field>, Error> {
+        self.names().iter().map(|n| self.field(n)).collect()
+    }
+
+    /// A batch of `frame`'s columns as they are, for a transform's output.
+    pub(crate) fn from_frame(frame: DataFrame) -> Self {
+        Self { frame, row_base: 0 }
+    }
 }
 
 /// The validity bitmap of `c`, `None` when every row is valid.
@@ -275,8 +332,20 @@ fn validity(c: &Column<'_>) -> Result<Option<Bitmap>, Error> {
         .then(|| valid.iter().copied().collect::<Bitmap>()))
 }
 
+/// The values of a column, each missing one written as the type's zero: what
+/// lies under a null is no part of the data, so a batch holds the same bytes
+/// whatever the caller left there, as a Polars frame built from options does
+/// -- a state that keeps rows, such as a window run's, saves them as they lie.
 fn primitive<T: NativeType>(values: &[T], valid: Option<Bitmap>) -> Box<dyn Array> {
-    PrimitiveArray::<T>::from_vec(values.to_vec())
+    let values = match &valid {
+        None => values.to_vec(),
+        Some(ok) => values
+            .iter()
+            .zip(ok.iter())
+            .map(|(&v, ok)| if ok { v } else { T::default() })
+            .collect(),
+    };
+    PrimitiveArray::<T>::from_vec(values)
         .with_validity(valid)
         .boxed()
 }
@@ -297,10 +366,26 @@ fn series(c: &Column<'_>) -> Result<Series, Error> {
         Data::U32(v) => primitive(v, valid),
         Data::U16(v) => primitive(v, valid),
         Data::U8(v) => primitive(v, valid),
-        Data::Bool(v) => BooleanArray::from_slice(v).with_validity(valid).boxed(),
-        Data::Str(v) => Utf8ViewArray::from_slice_values(v)
-            .with_validity(valid)
-            .boxed(),
+        Data::Bool(v) => {
+            let v: Vec<bool> = match &valid {
+                None => v.to_vec(),
+                Some(ok) => v.iter().zip(ok.iter()).map(|(&v, ok)| v && ok).collect(),
+            };
+            BooleanArray::from_slice(&v).with_validity(valid).boxed()
+        }
+        Data::Str(v) => {
+            let v: Vec<&str> = match &valid {
+                None => v.to_vec(),
+                Some(ok) => v
+                    .iter()
+                    .zip(ok.iter())
+                    .map(|(&v, ok)| if ok { v } else { "" })
+                    .collect(),
+            };
+            Utf8ViewArray::from_slice_values(&v)
+                .with_validity(valid)
+                .boxed()
+        }
         Data::Datetime { values, unit, tz } => {
             let tz = TimeZone::opt_try_new(tz).map_err(|e| {
                 Error::new(

@@ -30,6 +30,10 @@ serde_json.workspace = true
 # A spec's JSON error names the field, not an offset; already linked by
 # the Python extension.
 serde_path_to_error = "0.1"
+# A zoned clock's wall time and the calendar's months for the Fourier terms
+# (`ops`): the version `rheon-polars` and Polars' `timezones` feature already
+# link, so nothing new is linked (CLAUDE.md rule 12).
+chrono = { version = "0.4.45", default-features = false }
 
 [dev-dependencies]
 rmp-serde.workspace = true

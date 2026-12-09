@@ -3418,6 +3418,7 @@ dependencies = [
 name = "rheon-bank"
 version = "2.1.0"
 dependencies = [
+ "chrono",
  "polars",
  "polars-arrow",
  "rheon-polars",

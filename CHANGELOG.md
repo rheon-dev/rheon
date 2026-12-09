@@ -63,6 +63,21 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Added
 
+- **The transforms in the `rheon-bank` crate** (PLAN 611): `Windows`, the
+  Python package's `rp.stream.with_windows`, built from the same JSON
+  configuration (each formula as its compact tree), fed `Batch` by `Batch`,
+  finished or settled, and saved and loaded as the Python call's state; and
+  `ops::fourier` and `ops::calendar_fourier`, the Python functions' Fourier
+  terms, added to a batch as `with_columns` adds them. Every window
+  operator rides on `Windows`, `ewm_profile` and `cross_mean` among them.
+  The columns are the Python package's to the bit, and a bank fed them
+  holds the Python bank's state byte for byte (`tests/test_rust_bank.py`
+  drives a Rust program against this package; `crates/rheon-bank/tests/
+  transforms.rs` holds the crate against the frame path). `Batch` gains
+  `names`, `field` and `fields` to read a transform's columns, and holds
+  the type's zero under a masked value, as a Polars frame built from
+  options does: a window run saves the rows it holds as they lie, so the
+  value a caller left under a null changed its state's bytes.
 - **`ties="instant"|"prefix"` on every window operator** (PLAN 675):
   `ewm_mean`, `ewm_sum`, `ewm_rate`, `ewm_quantile`, `ewm_var`, `ewm_std`,
   `ewm_moments`, `ewm_profile`, `rolling_max`, `rolling_min`,

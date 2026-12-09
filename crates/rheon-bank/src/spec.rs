@@ -94,19 +94,29 @@ fn checked(spec: rheon_polars::Spec) -> Result<Spec, Error> {
 /// one. Text after the value, such as a second spec on a line of its own, is
 /// refused rather than dropped.
 fn parse<T: serde::de::DeserializeOwned>(json: &str) -> Result<T, Error> {
+    parse_named(json, "spec", ErrorKind::Spec)
+}
+
+/// [`parse`] for the JSON of `what`, refused as `kind`: `invalid <what>:
+/// <path>: <message>`.
+pub(crate) fn parse_named<T: serde::de::DeserializeOwned>(
+    json: &str,
+    what: &str,
+    kind: ErrorKind,
+) -> Result<T, Error> {
     let text = finite_words(json);
     let mut de = serde_json::Deserializer::from_str(&text);
     let value = serde_path_to_error::deserialize(&mut de).map_err(|e| {
         let path = e.path().to_string();
         let inner = rheon_polars::name_renamed(&e.into_inner().to_string());
         let message = match path.as_str() {
-            "" | "." => format!("invalid spec: {inner}"),
-            p => format!("invalid spec: {p}: {inner}"),
+            "" | "." => format!("invalid {what}: {inner}"),
+            p => format!("invalid {what}: {p}: {inner}"),
         };
-        Error::new(ErrorKind::Spec, message)
+        Error::new(kind, message)
     })?;
     de.end()
-        .map_err(|e| Error::new(ErrorKind::Spec, format!("invalid spec: {e}")))?;
+        .map_err(|e| Error::new(kind, format!("invalid {what}: {e}")))?;
     Ok(value)
 }
 

@@ -5,7 +5,8 @@ This how-to is for anyone who wants to run a bank inside a Rust program,
 such as a service that predicts rows as they arrive, with no Python. It
 uses the `rheon-bank` crate, which runs the bank the Python package runs,
 on plain Rust columns. It fits a bank in Rust, serves a bank fitted in
-Python, and recovers from a refused batch.
+Python, makes the window and Fourier features the Python package makes,
+and recovers from a refused batch.
 
 ## Prerequisites
 
@@ -153,6 +154,30 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 The crate's numbers are the Python package's to the bit, and the two read
 and write each other's state files byte for byte.
+
+## Make window and Fourier features in Rust
+
+A bank fitted in Python on columns that `rp.stream.with_windows` and
+`rp.ops.fourier` computed needs the same columns in Rust. The crate runs
+both, with the Python package's numbers to the bit.
+
+1. **Write the window run's configuration as JSON:** a list of formulas,
+   each a name and a compact tree such as `["ewm_mean", ["col", "x"],
+   {"half_life": "10m"}]`, and the clock settings `with_windows` takes,
+   such as `"clock": "t"` and `"gap_cap": "1h"`. The tree is the form a
+   spec's formula target takes, the same in every release.
+2. **Build the run with `Windows::new(config, &batch)`** and feed each
+   batch to `feed`, which returns the rows it resolved with a column for
+   each formula. A row whose formula looks ahead comes out in a later
+   batch, once the rows that resolve it have come.
+3. **Add the Fourier terms with `ops::fourier` or
+   `ops::calendar_fourier`,** which return the batch with the terms
+   added, named as the Python functions name them.
+4. **Feed the result to the bank.** Read any column with
+   `batch.field(name)`.
+5. **At the end of the stream call `finish`,** or, to go on later,
+   `settle` and then `save_bytes`; `Windows::load_bytes` goes on from
+   those bytes, as `with_windows(load_state=...)` does.
 
 ## Recover from a refused batch
 

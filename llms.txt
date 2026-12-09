@@ -106,6 +106,9 @@ Windows alike.
 The `rheon-bank` Rust crate (a git dependency at a release tag) runs the same bank
 from Rust, to the bit, on the same state files, reading specs that
 `rheon.spec.to_json(specs)` writes; `cargo doc -p rheon-bank --open` shows the calls.
+It also runs `with_windows` (`Windows`) and the Fourier terms (`ops::fourier`,
+`ops::calendar_fourier`), so a Rust service computes the features a Python bank was
+fitted on, to the bit.
 
 ## Start here
 

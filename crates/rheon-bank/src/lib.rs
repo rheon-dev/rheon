@@ -79,6 +79,22 @@
 //!   keep a long-running bank's groups in bounds; [`Bank::solve_failures`]
 //!   says where a solve needed help; [`Bank::set_threads`] sizes its pool.
 //!
+//! # Transforms before the bank
+//!
+//! - [`Windows`] is the Python package's `rheon.polars.stream.with_windows`:
+//!   window operators over the stream -- exponentially weighted statistics
+//!   looking back or ahead, rolling extremes and quantiles, a seasonal
+//!   profile (`ewm_profile`), statistics across groups at each stamp
+//!   (`cross_mean` and its kin) -- read from the same JSON configuration,
+//!   fed batch by batch, and saved and resumed as the Python call's state.
+//! - [`ops::fourier`] and [`ops::calendar_fourier`] are the Python
+//!   package's Fourier terms of a fixed period and of a calendar period.
+//!
+//! Each returns a [`Batch`], which a bank takes as it is and whose columns
+//! [`Batch::field`] reads. Their values are the Python package's to the
+//! bit, so a bank fed them holds the state a Python bank fed the Python
+//! transforms holds, byte for byte.
+//!
 //! # Two interfaces, and what each is tied to
 //!
 //! The plain columns above name no Polars or Arrow type, so a program using
@@ -123,11 +139,14 @@ mod bank;
 pub mod checkpoint;
 mod error;
 mod input;
+pub mod ops;
 mod output;
 mod spec;
+mod windows;
 
 pub use bank::{Bank, Clock, GroupInfo, GroupKey};
 pub use error::{Error, ErrorKind};
 pub use input::{Batch, Column, Data, TimeUnit};
 pub use output::{DType, Field, Output, Values};
 pub use spec::Spec;
+pub use windows::Windows;
