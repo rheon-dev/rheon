@@ -268,6 +268,14 @@ fn a_block_leaves_a_residue_past_the_multiple_of_what_the_window_keeps() {
         let s = RESIDUE * 2.0 * f / g;
         assert_eq!(leaves(true, total, open, [1.0, 0.0, 1.0, s], g), want);
     }
+    // A spread of 7e-9 on a raw sum of 1000 is under `SPREAD` of it (1e-7),
+    // and over `SPREAD / 1000`: no spread, so the sum is the rest.
+    let tiny = 2f64.powi(-27);
+    let (total, open) = ([9.0, 90.0, 9.0, 900.0], [1.0, 10.0, 1.0, 100.0 + tiny]);
+    for (f, want) in [(0.99, false), (1.01, true)] {
+        let s = RESIDUE * (1000.0 + tiny) * f / g;
+        assert_eq!(leaves(true, total, open, [1.0, 0.0, 1.0, s], g), want);
+    }
     // A window of one value has no spread: its `Σ a x²` is the rest.
     let (total, open) = ([9.0, 90.0, 9.0, 900.0], [1.0, 10.0, 1.0, 100.0]);
     for (f, want) in [(0.99, false), (1.01, true)] {
@@ -479,4 +487,21 @@ fn lomb_scargle_without_detrend_keeps_no_anchor() {
         m.step(&[], &[Some(xs[i])], if i == 0 { 0.0 } else { 1.0 }, 1.0);
         assert!(m.anchors.is_empty(), "row {i}");
     }
+}
+
+/// Sums that hold twenty rows of one value, 5 above an anchor at a level,
+/// meet a row 1e-4 off it: the departure is measured from the anchor, so the
+/// anchor moves to the rows' value, `1e9 + 5`.
+#[test]
+fn a_departure_in_a_stream_is_measured_from_the_anchor() {
+    let mut m = ls_win(f64::INFINITY, 10.0);
+    m.win = None;
+    m.cfg.window = None;
+    m.anchors = vec![1e9];
+    let s = &mut m.sums[0];
+    (s.a, s.b, s.s, s.q) = (20.0, 100.0, 500.0, 20.0);
+    m.w_sum = 20.0;
+    let rot = [[1.0, 0.0], [1.0, 0.0]];
+    m.learn(&[Some(1e9 + 5.0 + 1e-4)], 1.0, 1.0, &rot);
+    assert_eq!(m.anchors, vec![1e9 + 5.0]);
 }
