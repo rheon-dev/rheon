@@ -687,3 +687,299 @@ which the Rust driver needs too.
 | `po-xgb-python`, `po-lgb-python` | `po.gbdt` with `engine="python"`; `po-xgb-native-sketch` with `sample_rows=None` |
 
 `--f32` casts the features to Float32 as the replays read them.
+
+---
+
+## 9. Fewer source reads, no disk copies, and fewer boosting rounds
+
+`po.gbdt` (§7) reads the source four times for XGBoost (the bottom-k sample
+pass plus XGBoost's three passes with `ref`) and twice for LightGBM (sample
+rows, then push). When the source is a Parquet query that joins or computes
+derived features, every pass re-runs the query, while writing batches to an
+uncompressed Arrow IPC spill on disk cost more than re-reading plain Parquet
+(§5: 160 seconds reading a 41 GB spill against 105 seconds re-running Parquet
+at 1e8 × 50). Meanwhile, boosting itself dominates total training time (§1:
+3.5 seconds per round at 1e8 × 50, nearly half an hour for 500 rounds).
+
+This section measures four complementary ways to cut source reads, avoid disk
+copies, and reduce boosting rounds before any production code is changed:
+(1) selective Parquet sampling without a full pass, (2) an in-memory `u8`
+bin-code cache for XGBoost's passes, (3) per-pass projection, predicate
+pushdown, and width-aware batch sizing, and (4) `base_margin` / `init_score`
+from a `rheon` `ModelBank`'s out-of-sample predictions with temporal early
+stopping.
+
+### 9.1 Measurement setup and hardware limits
+
+All new measurements below ran on Linux x86-64 (`AMD EPYC 9B14`, 4 vCPUs /
+2 cores, 15 GiB RAM), pinned to two vCPUs (`taskset -c 0,1`, `threads=2`
+across Polars, Rust, XGBoost 3.4.1, and LightGBM 4.7.0, with `rheon 2.1.0`
+built in `--release`, Polars 2.1.0, PyArrow 25.0.1, and NumPy 2.5.2) and
+capped below 7.0 GiB subprocess peak RSS (`VmHWM` / `ru_maxrss`).
+
+- **Measured live on x86-64 (2 vCPUs):** `2.5e6 × 50`, `5e6 × 50`, and
+  `1e7 × 50` (4 Parquet parts, 100 row groups of 100,000 rows, 3.87 GB, plus
+  a 12 × 1,000,000-row multi-page variant with 64 KiB pages and Parquet
+  `OffsetIndex`, 3.22 GB); time-ordered era-drifting `2e6 × 50` (4 regimes
+  across 20 row groups); wide `5e5 × 500`, `1e6 × 500`, and `2e6 × 500`
+  (8 Parquet parts, 40 row groups of 50,000 rows, 7.34 GB; XGBoost at
+  `2e6 × 500` projected ~9.8 GiB and was skipped under the 7.0 GiB cap,
+  while LightGBM ran live at 6.26 GiB); and `1e6 × 20` chronological
+  regression and binary-classification regimes for `base_margin` /
+  `init_score`.
+- **Query shapes:** plain `scan_parquet`, a left lookup join with five
+  derived arithmetic features (`derived_join`, 56 or 506 features), a left
+  lookup join with twenty nonlinear `log1p`/`sqrt`/`sin`/ratio expressions
+  (`heavy_derived_join`, 71 features), and `derived_join` with a selective
+  filter (`derived_join_filter`, 9.06 million rows kept).
+- **Owed before implementation approval:** live `1e8 × 50` measurements
+  (XGBoost's binned matrix alone takes 27.8 to 35.3 GB, §7.4) on a machine
+  with at least 48 GiB RAM, live `2e6 × 500` XGBoost runs, and `arm64`
+  timings for all four pillars. Section 9.6 anchors analytical `1e8 × 50`
+  projections directly to the 48 GB arm64 runs in §1, §4.3, §5, and §7.4.
+
+### 9.2 Baseline `po.gbdt` and per-pass pushdown audit
+
+**Polars 2.1.0 pushes projections and predicates down on every pass, but
+three avoidable costs sit in today's `po.gbdt` path.** Inspecting
+`LazyFrame.explain()` confirms that Polars projects only requested columns
+(`52/54` for features + label, `0/54` for plain `pl.len()` in 3.8 ms) and
+pushes both static predicates (`x2 > -2.7`) and dynamic join filters
+(`lookup_key.dynamic_predicate()`, `lk_active`) into the Parquet scan.
+However, baseline profiling on x86-64 surfaced three concrete waste points:
+
+| shape and query | route | passes | pre-boost, s | `sample_s`, s | `waited_s`, s | peak RSS, GiB | `rchar`, GB | boost, s (rounds) | load |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---|
+| `1e7 × 50` plain | single source pass | 1 | 4.67 | — | — | 0.68 | 3.82 | — | 5.5 -> 5.2 |
+| `1e7 × 50` plain | `po.gbdt` XGBoost | 4 | 38.34 | 5.04 | 7.65 | 3.93 | 15.30 | 82.81 (50) | 5.2 -> 3.2 |
+| `1e7 × 50` plain | `po.gbdt` XGBoost (`sample_rows=None`) | 4 | 59.87 | 0.00 | 4.13 | 3.78 | 15.30 | 83.28 (50) | 3.7 -> 3.2 |
+| `1e7 × 50` plain | `po.gbdt` LightGBM (`in_memory=False`) | 2 | 30.70 | 5.92 | 5.09 | 2.63 | 7.65 | 65.65 (50) | 3.2 -> 3.7 |
+| `1e7 × 50` `derived_join` | `po.gbdt` XGBoost | 4 | 40.50 | 5.07 | 7.36 | 4.08 | 15.35 | 20.25 (20) | 3.6 -> 3.8 |
+| `1e7 × 50` `heavy_derived_join` | single source pass (cold) | 1 | 20.35 | — | — | 0.74 | 3.84 | — | 2.6 -> 3.5 |
+| `1e7 × 50` `derived_join_filter` | `po.gbdt` XGBoost (`9.06M` rows) | 4 | 38.83 | 4.28 | 5.72 | 4.08 | 15.35 | 12.15 (20) | 3.3 -> 3.6 |
+| `1e6 × 500` plain | `po.gbdt` XGBoost (`_CHUNK=262k`) | 4 | 107.51 | 24.68 | 72.47 | 5.18 | 14.66 | 19.24 (20) | 11.6 -> 11.4 |
+| `1e6 × 500` plain | `po.gbdt` LightGBM (`_CHUNK=262k`) | 2 | 70.07 | 31.20 | 34.90 | 4.97 | 7.33 | 24.72 (20) | 10.6 -> 9.8 |
+| `2e6 × 500` plain | single source pass (`_CHUNK=262k`) | 1 | 47.97 | — | — | 3.12 | 7.33 | — | 8.4 -> 15.9 |
+| `2e6 × 500` plain | single source pass (`chunk=32,768`) | 1 | **25.44** | — | — | **1.34** | 7.33 | — | 3.5 -> 7.6 |
+| `2e6 × 500` plain | `po.gbdt` LightGBM (`_CHUNK=262k`) | 2 | 126.22 | 53.30 | 56.16 | 6.26 | 14.66 | 53.04 (20) | 15.9 -> 9.7 |
+
+1. **Width-blind chunk size (`_CHUNK = 262,144` rows regardless of column count):**
+   At 500 float64 columns, one batch is 1.05 GB (over 3 GB in flight with
+   read-ahead), thrashing the OS page cache (`12.92 GB` physical disk reads
+   on `1e6 × 500` = 3.66 GB of Parquet, leaving XGBoost waiting 72.5 of
+   107.5 seconds). Scaling `chunk_size` to a fixed byte budget
+   (`32,768` rows at 500 features) cut a `2e6 × 500` scan from **47.97 s to
+   25.44 s (1.89× faster)** and peak RSS from **3.12 GiB to 1.34 GiB
+   (2.34× less RAM)** with zero change to any tree.
+2. **Pass 0 computes unused `label` and `base_margin` / `init_score` columns:**
+   The sample pass executes the full projected plan even though bin cuts never
+   read `label` or `base_margin` / `init_score`. When a `base_margin` comes
+   from an upstream `rheon` `ModelBank` inside the `LazyFrame`, Pass 0 runs
+   the entire online model only to discard its predictions (§9.5). Projecting
+   only features (plus `weight` when weighted sampling is active) removes that
+   redundant pass completely.
+3. **Derived features and metadata repeat across passes:**
+   On filtered joins (`derived_join_filter`), LightGBM's row-count query
+   takes 0.124 s before Pass 1, and XGBoost's passes re-evaluate derived
+   expressions and re-copy metadata on Passes 2 and 3. Computing derived
+   features once into the `u8` bin-code cache (§9.4) eliminates those
+   repeated evaluations.
+
+### 9.3 Sampling without a full pass
+
+**Direct sequential Parquet row-group reading cuts sample I/O 4× to 10× at
+under 0.5 GiB RSS, while Polars `concat(slices)` neither skips I/O nor bounds
+memory.** Stratified row-group sampling reads a small subset of row groups
+spread evenly across the full file span and subsamples 200,000 rows from them.
+
+| dataset and layout | strategy | sample, s | peak RSS, GiB | `rchar`, MB | I/O vs full |
+|---|---|---:|---:|---:|---:|
+| `1e7 × 50` (`100` RGs × `100k`) | full-pass bottom-k (today) | 9.64 | 0.80 | 3,825 | 1.0× |
+| `1e7 × 50` (`100` RGs × `100k`) | Polars `concat(40 slices)` | 6.13 | 4.07 | 3,729 | 1.03× |
+| `1e7 × 50` (`100` RGs × `100k`) | direct stratified 10/100 RGs (warm / cold) | **1.10 / 2.78** | **0.49** | **375** | **10.2×** |
+| `1e7 × 50` (`100` RGs × `100k`) | direct stratified 20/100 RGs (warm / cold) | **0.82 / 4.70** | **0.50** | **748** | **5.1×** |
+| `1e7 × 50` `derived_join` | full-pass bottom-k | 6.58 | 1.20 | 3,838 | 1.0× |
+| `1e7 × 50` `derived_join` | direct 20 RGs -> join + exprs | **0.76** | **0.61** | **750** | **5.1×** |
+| `1e7 × 50` `heavy_derived_join` | full-pass (`20.35 s` cold scan) | 20.35 | 0.74 | 3,839 | 1.0× |
+| `1e7 × 50` `heavy_derived_join` | direct 20 RGs -> join + 20 exprs | **0.85** | **0.67** | **750** | **5.1×** |
+| `1e7 × 50` (`12` RGs × `1M`, `64 KiB` pages) | Polars `concat(40 slices)` | 3.45 | 4.05 | 3,115 | 1.03× |
+| `2e6 × 500` (`40` RGs × `50k`) | full-pass bottom-k | 49.60 | 3.57 | 7,329 | 1.0× |
+| `2e6 × 500` (`40` RGs × `50k`) | Polars `concat(40 slices)` | 47.97 | 8.15 | 7,313 | 1.00× |
+| `2e6 × 500` (`40` RGs × `50k`) | direct stratified 10/40 RGs (cold) | **9.44** | **1.80** | **1,834** | **4.0×** |
+
+Polars `pl.concat([lf.slice(o, run) ...])` schedules every slice concurrently
+(spiking RSS to 4.07 GiB on `1e7 × 50` and 8.15 to 12.63 GiB on `2e6 × 500`)
+and still reads 97.4% of a multi-page file even when Parquet `OffsetIndex`
+metadata is present (`~122` 64 KiB pages per 1M-row group). A production
+selective sampler must therefore read Parquet row groups—and, for coarse
+row groups exceeding ~250k rows, individual pages through Parquet's
+`OffsetIndex`—sequentially in Rust (`polars-parquet`), which reads ~64 MB
+instead of 3,222 MB on 1M-row groups.
+
+**Stratified row-group sampling matches today's accuracy spread (§4.5) even
+on era-drifting time-sorted data, where a naive prefix fails catastrophically.**
+Validation RMSE after 50 boosting rounds (five seeds on `2e6 × 50` and
+`2.5e6 × 50`; three seeds on `1e7 × 50`):
+
+| dataset | strategy | seeds | valid RMSE min..max (mean) | mean `sample_s`, s |
+|---|---|---:|---|---:|
+| `2e6 × 50` era-drifting (4 regimes) | XGBoost own sketch | 1 | `0.8196` | — |
+| `2e6 × 50` era-drifting | XGBoost full bottom-k (today) | 5 | `0.8123..0.8234` (`0.8178`) | — |
+| `2e6 × 50` era-drifting | XGBoost naive prefix (`head(200k)`) | 1 | **`1.4979`** (**+83%**) | 0.13 |
+| `2e6 × 50` era-drifting | XGBoost every-RG slice (20 slices) | 5 | `0.8152..0.8231` (`0.8186`) | 1.29 |
+| `2e6 × 50` era-drifting | **XGBoost direct 4/20 stratified RGs** | 5 | **`0.8055..0.8213`** (`0.8143`) | **0.18** |
+| `2e6 × 50` era-drifting | LightGBM own sample | 5 | `0.7163..0.7285` (`0.7205`) | — |
+| `2e6 × 50` era-drifting | LightGBM 40-slice reference | 5 | `0.7081..0.7288` (`0.7193`) | 1.28 |
+| `1e7 × 50` stationary | XGBoost full bottom-k (today) | 3 | `1.2618..1.2691` (`1.2654`) | — |
+| `1e7 × 50` stationary | **XGBoost direct 20/100 stratified RGs** | 3 | **`1.2630..1.2694`** (`1.2661`) | **0.82** |
+| `1e7 × 50` stationary | LightGBM own sample | 3 | `1.2594..1.2686` (`1.2637`) | — |
+| `1e7 × 50` stationary | LightGBM 40-slice reference | 3 | `1.2562..1.2675` (`1.2606`) | 12.68 |
+
+**Exact `LGBM_SampleIndices` cannot skip Parquet pages or row groups.**
+LightGBM's 200,000 uniform indices have mean spacing `N / 200,000` (50 rows
+at `1e7`, 500 rows at `1e8`). Across every layout tested (`8 KiB`, `64 KiB`,
+`256 KiB`, and `1 MiB` data pages), exact `LGBM_SampleIndices` touched
+**100.0% of row groups and 100.0% of data pages** at `2e6` and `1e7` (and
+`99.999992%` of 64 KiB pages at `1e8`, since `(1 - 8192/1e8)^200000 = 7.7e-8`).
+Exact LightGBM tree identity can therefore reduce Pass 1 only via column
+projection (omitting `label`/`weight`/`init_score`); skipping Parquet row
+groups in LightGBM requires opting into a stratified sample via
+`LGBM_DatasetCreateFromSampledColumn`, which stays inside LightGBM's own
+seed spread above.
+
+**Query eligibility:** Selective Parquet reading applies to raw Parquet paths,
+projections, elementwise `with_columns`, and row-preserving `many_to_one`
+left joins (sampling the Parquet source first so the join and expressions run
+only on 200,000 rows: 8.7× to 24× faster above) when `weight=None`. Arbitrary
+`.filter(...)`, stateful window/group/online-model transforms, and unbounded
+`weight=` (where priority sampling must inspect every row so heavy rows are
+not missed) must keep the full pass.
+
+### 9.4 In-memory `u8` bin-code cache for XGBoost
+
+**Quantizing features to 1-byte bin codes during Pass 1 eliminates Passes 2
+and 3 from the source, produces bit-identical trees, and lowers peak matrix-build
+RSS on every query measured.** On Pass 1 (`GetDataShape`, while XGBoost holds
+near-zero matrix memory), a branchless binary search (`~125–210M values/s` on
+2 vCPUs) quantizes each value against the planted cuts (`v < edge`, matching
+XGBoost 3.4.1's `upper_bound` rule) into `1 byte/value` `u8` codes plus 1-bit
+validity bitmaps only for nullable columns and `4 B/row` float32 labels.
+Polars and its Parquet/join buffers close immediately after Pass 1. Passes 2
+and 3 decode each chunk through a 256-entry L1-resident representative lookup
+table (`rep[0] = nextafter(cuts[1], -inf)`, `rep[b] = cuts[b]` for `b >= 1`)
+at `~2.0B values/s` (0.50 s total across both passes at `1e7 × 50`) and free
+each cache chunk immediately as Pass 3 consumes it.
+
+| shape and query | baseline `po.gbdt` (time / bin RSS / `rchar`) | `u8` cache only (exact hash) | selective sample + `u8` cache | cache size | `quant` / `decode` |
+|---|---|---|---|---:|---:|
+| `2.5e6 × 50` plain | `10.96 s` / `1.54 GiB` / `3.82 GB` | `9.70 s` (-11.6%) / `1.19 GiB` / `1.91 GB` | **`8.59 s` (-21.7%)** / `1.26 GiB` / `1.14 GB` | `140.6 MB` | `0.94 / 0.12 s` |
+| `1e7 × 50` plain | `38.71 s` / `3.66 GiB` / `15.30 GB` | `36.34 s` (-6.1%) / **`3.44 GiB`** / `7.65 GB` | **`31.98 s` (-17.4%)** / **`3.58 GiB`** / `4.58 GB` | `562.5 MB` | `4.03 / 0.50 s` |
+| `1e7 × 50` `derived_join` | `45.31 s` / `4.44 GiB` / `15.35 GB` | `39.78 s` (-12.2%) / **`3.74 GiB`** / `7.68 GB` | **`35.77 s` (-21.1%)** / **`3.88 GiB`** / `4.59 GB` | `615.0 MB` | `4.51 / 0.55 s` |
+| `1e7 × 50` `heavy_derived_join` | `59.26 s` / `5.95 GiB` / `15.35 GB` | `52.46 s` (-11.5%) / **`4.64 GiB`** / `7.68 GB` | **`47.08 s` (-20.6%)** / **`4.72 GiB`** / `4.59 GB` | `772.5 MB` | `6.40 / 0.65 s` |
+| `1e7 × 50` `derived_join_filter` | `39.88 s` / `3.86 GiB` / `15.35 GB` | **`36.65 s` (-8.1%)** / **`3.47 GiB`** / `7.68 GB` | *(filter keeps full Pass 0)* | `557.4 MB` | `4.52 / 0.50 s` |
+| `5e5 × 500` plain | `39.90 s` / `4.56 GiB` / `7.33 GB` | `25.30 s` (-36.6%) / **`2.38 GiB`** / `3.66 GB` | **`23.64 s` (-40.8%)** / **`2.58 GiB`** / `2.57 GB` | `258.8 MB` | `2.00 / 0.27 s` |
+| `1e6 × 500` plain | `87.29 s` / `5.26 GiB` / `14.66 GB` | `55.57 s` (-36.3%) / **`3.81 GiB`** / `7.33 GB` | **`50.04 s` (-42.7%)** / **`4.02 GiB`** / `4.40 GB` | `517.5 MB` | `4.89 / 0.54 s` |
+| `1e6 × 500` `derived_join` | `52.93 s` / `6.55 GiB` / `14.66 GB` | `41.53 s` (-21.5%) / **`3.86 GiB`** / `7.33 GB` | **`37.06 s` (-30.0%)** / **`4.69 GiB`** / `4.40 GB` | `522.8 MB` | `4.27 / 0.53 s` |
+
+- **Bit-identical trees:** Every deterministic source (`2.5e6 × 50`,
+  `1e7 × 50`, `5e5 × 500`, `1e6 × 500`, and `derived_join` with
+  `maintain_order="left"`) produced the exact same cut hash, tree hash, and
+  validation RMSE as today's `po.gbdt`.
+- **Correctness win on unordered joins:** Polars' default `join(how="left")`
+  (without `maintain_order="left"`) emits rows in non-deterministic parallel
+  order across passes. Today's multi-pass reader therefore feeds XGBoost
+  different row orders on Passes 1, 2, and 3, whereas the `u8` cache executes
+  the query once and guarantees identical row alignment across every pass.
+- **Why peak RSS drops:** Closing Polars and its join/read-ahead buffers
+  after Pass 1 frees more memory (`0.7` to `2.7 GiB` here; `7.5 GB` at
+  `1e8 × 50` in §7.4) than the `u8` cache occupies (`1.10 B/value`: `562.5 MB`
+  at `1e7 × 50`, `5.63 GB` at `1e8 × 50` vs `41 GB` on disk), and Pass 3
+  frees cache chunks as XGBoost allocates `ColumnMatrix`. A `max_cache_bytes`
+  guard falls back cleanly to streaming whenever `N × p` would exceed a safe
+  share of available memory (for example `1e8 × 500` on a 48 GB host).
+
+### 9.5 Fewer boosting rounds via `rheon` `base_margin` / `init_score` and temporal early stopping
+
+**Using a `rheon` `ModelBank`'s strictly out-of-sample predictions (`ewridge`
+for regression, `glm(family="binomial")` for binary classification) as
+`base_margin` / `init_score` cuts boosting rounds by 55% to 82% on stationary
+data and cuts test error up to 14× under drift—with zero target leakage by
+construction.** Measured on `1e6 × 20` chronological splits (600k train /
+200k later validation / 200k later test, max 500 rounds, early stopping
+patience 30, 2 vCPUs):
+
+| regime | library | cold best round (test metric) | `rheon` bank time (RSS) | warm margin best round (test metric) | rounds to beat cold valid | round saving at equal valid | warm `margin + feat` test metric |
+|---|---|---|---:|---|---:|---:|---|
+| drifting regression (`y_drift`, noise 0.50) | XGBoost | 259 (`RMSE 7.878`) | `3.70 s` (`0.47 GiB`) | 453 (**`RMSE 0.564`**, 14.0× lower) | **1** | **-99.6%** | `0.568` (best rd 252) |
+| drifting regression (`y_drift`) | LightGBM | 143 (`RMSE 7.878`) | `3.70 s` (`0.47 GiB`) | 303 (**`RMSE 0.570`**, 13.8× lower) | **1** | **-99.3%** | `0.571` (best rd 178) |
+| stationary lin + nl (`y_stat`, noise 0.50) | XGBoost | 500 (`RMSE 0.5368`) | `5.16 s` (`0.89 GiB`) | 484 (**`RMSE 0.5225`**) | **127** | **-74.6%** | `0.5236` (beats cold rd 164) |
+| stationary lin + nl (`y_stat`) | LightGBM | 500 (`RMSE 0.5429`) | `5.16 s` (`0.89 GiB`) | 455 (**`RMSE 0.5261`**) | **90** | **-82.0%** | `0.5271` (beats cold rd 118) |
+| stationary binary (`y_bin_stat`) | XGBoost | 223 (`LL 0.4916`) | `7.45 s` | 158 (**`LL 0.4904`**) | **81** | **-63.7%** | — |
+| stationary binary (`y_bin_stat`) | LightGBM | 152 (`LL 0.4923`) | `7.45 s` | 151 (**`LL 0.4909`**) | **69** | **-54.6%** | — |
+| drifting binary (`y_bin`) | XGBoost | 60 (`LL 0.5513`) | `7.63 s` (`0.93 GiB`) | 208 (**`LL 0.2933`**, -46.8%) | **1** | **-98.3%** | `0.2970` (best rd 120) |
+| drifting binary (`y_bin`) | LightGBM | 47 (`LL 0.5521`) | `7.63 s` (`0.93 GiB`) | 168 (**`LL 0.2937`**, -46.8%) | **1** | **-97.9%** | `0.2962` (best rd 63) |
+| pure nonlinear control (`y_pure_nl`) | XGBoost | 355 (`RMSE 0.5126`) | `5.29 s` (`0.90 GiB`) | 348 (`RMSE 0.5161`) | *(none)* | — | **`0.5112`** (beats cold rd 230) |
+| pure nonlinear control (`y_pure_nl`) | LightGBM | 500 (`RMSE 0.5177`) | `5.29 s` (`0.90 GiB`) | 433 (`RMSE 0.5171`) | 390 | -22.0% | **`0.5155`** (beats cold rd 317) |
+
+- **Payback at scale:** Streaming `rheon` `ewridge` across `1e7 × 50` took
+  **20.00 s** (`2.00 µs/row`, `2.92 GiB` peak RSS) on 2 vCPUs. Against
+  `1e7 × 50` boosting cost (`1.66 s/round` XGBoost, `1.31 s/round` LightGBM),
+  break-even is **13 to 16 rounds saved**. Saving 300 to 400 rounds cuts
+  **480 to 640 s net** on `1e7 × 50`—roughly **50× larger** than pre-boost
+  I/O savings.
+- **Why Pillars (2) and (3) are required to run `rheon` without a disk copy:**
+  On `595k × 20`, a single streaming `rheon` pass took `1.91 s`, but passing
+  that `LazyFrame` directly to today's `po.gbdt.xgboost_matrix(...,
+  base_margin="margin")` took **`8.49 s`** (`4.45×` the `rheon` cost: `2.13 s`
+  in Pass 0 plus `6.36 s` across Passes 1 to 3). Dropping `base_margin` from
+  Pass 0 (§9.2) and caching `f32` `margin` alongside the `u8` codes (§9.4,
+  `+40 MB` at `1e7`, `+400 MB` at `1e8`) runs `rheon` **once** with zero
+  `predicted.parquet` disk copy.
+
+### 9.6 Analytical scaling to `1e8 × 50`
+
+Anchored to the 48 GB arm64 8-thread measurements in §1 (`3.5 s/round`
+boosting), §5 (`105 s` re-reading Parquet vs `160 s` reading a `41 GB` spill),
+and §7.4 (`po.gbdt` `LazyFrame` `58.4 s` / `35.3 GB` vs IPC `48.6 s` /
+`27.8 GB`), with live `1e8 × 50` and `arm64` confirmation owed before
+implementation:
+
+| metric at `1e8 × 50` | today `po.gbdt` `LazyFrame` (4 passes) | today + `41 GB` disk spill (§5) | selective sample + `u8` cache + pushdown | same + `rheon` `base_margin` (300–400 fewer rounds) |
+|---|---|---|---|---|
+| Parquet bytes read | `155 GB` (4 × `38.7 GB`) | `39 GB` + `41 GB` write + `164 GB` read | **`~39.5 GB`** (`3.9×` less; `0` disk write) | **`~39.5 GB`** (`0` `predicted.parquet` copy) |
+| in-memory cache | `0 GB` | `0 GB` (`41 GB` disk) | **`5.63 GB`** (`5.10` codes + `0.13` bitmaps + `0.40` label) | **`6.03 GB`** (`+0.40 GB` `f32` margin) |
+| peak RAM (`48 GB` anchor) | `35.3 GB` (§7.4) | `~28–31 GB` | **`~29–33 GB`** (`-7.5 GB` Polars freed after Pass 1; drains on Pass 3) | **`~30–34 GB`** |
+| pre-boost, plain Parquet (8-thr est.) | `58.4 s` (§7.4) | `~110–160 s` (§5) | **`~44–50 s`** (-14% to -25%; -30% to -40% cold I/O) | `+~50–100 s` `rheon` (runs once, not 4×) |
+| pre-boost, heavy join/derived (`20 s`/pass est.) | `~130 s` | `~125–180 s` | **`~64–70 s`** (`~2×` faster, zero disk spill) | same + 1× `rheon` |
+| boosting (`500` cold vs `100–200` warm rounds) | `1,750 s` (29.2 min) | `1,750 s` | `1,750 s` | **`350–700 s`** (**`-1,050 to -1,400 s` saved**) |
+
+### 9.7 Not reopened without new evidence
+
+Three ideas ruled out in §4 and §5 remain closed:
+
+- **Feeding bin codes directly to XGBoost or LightGBM:** Both libraries still
+  search every incoming numeric value against their cut arrays; decoding
+  `u8 -> f32` through an L1 LUT takes only `0.50 s` across two `1e7 × 50`
+  passes while keeping exact tree-hash identity.
+- **External memory (`ExtMemQuantileDMatrix`):** Still 3× to 40× slower per
+  boosting round (§5), and LightGBM has no external-memory mode.
+- **LightGBM forced bins:** Slower than LightGBM's own sampling and alters
+  categorical and missing-value handling (§4.2).
+
+### 9.8 Ranked build proposal
+
+Nothing in `crates/` or `python/rheon/` has been modified yet. Ranked by
+wall-time saved, peak RAM delta, implementation scope, and accuracy
+preservation:
+
+| rank | proposal | wall-time saved | peak RAM delta | complexity | accuracy / trees |
+|---:|---|---|---|---|---|
+| **1** | **Width-scaled `_CHUNK` + Pass-0 feature-only projection:** size `_CHUNK` by byte budget (`target_bytes / (8 * p)`) and omit `label` / `base_margin` / `init_score` on Pass 0 | **1.89× faster** wide scans (`2e6 × 500`: `48.0 -> 25.4 s`); eliminates 1 full `rheon` pass on lazy margins | **-1.78 GiB** (`3.12 -> 1.34 GiB` at `2e6 × 500`) | low (~40 lines) | **bit-identical** |
+| **2** | **In-memory `u8` bin-code + label/margin cache for XGBoost (bounded by `max_cache_bytes`):** quantize on Pass 1, close Polars, decode via L1 LUT on Passes 2 and 3 freeing chunks on Pass 3 | **-12% to -37%** pre-boost on Parquet (`-36%` at `1e6 × 500`, `~2×` on heavy joins); removes 3× redundant `rheon` passes and `41 GB` disk spill | **-0.22 to -2.69 GiB lower** `bin` peak RSS on every measured query (`5.6 GB` at `1e8 × 50`; automatic streaming fallback) | medium (~400 lines Rust) | **bit-identical** on deterministic queries; fixes unordered-join pass drift |
+| **3** | **Fused `rheon` `ModelBank` `base_margin` / `init_score` + temporal early-stopping workflow:** pair out-of-sample `rheon` predictions with the cache (zero `predicted.parquet` copy) and a strictly later validation split | **Largest end-to-end gain:** **-55% to -82%** boosting rounds (`480–640 s` net at `1e7 × 50`, `~950–1,350 s` net at `1e8 × 50`) | `+0.40 GB` at `1e8` for cached `f32` margin; zero disk copy | low–medium (workflow guide + optional helper) | strictly out-of-sample; **14× lower RMSE** / **-47% log-loss** under drift; safe on pure nonlinear targets when also included as a feature |
+| **4** | **Native Rust `polars-parquet` stratified row-group / `OffsetIndex` selective sampler:** sequential RG/page reader pushed below projections, elementwise expressions, and `many_to_one` left joins when `weight=None` (default for XGBoost; opt-in for LightGBM) | **4× to 10× less Pass-0 I/O** (`5.0 -> 0.8 s` on `1e7 × 50`, `20.4 -> 0.85 s` on `heavy_derived_join`, `49.6 -> 9.4 s` on `2e6 × 500`); brings XGBoost combined savings to **-17% to -43%** | `0.49–1.80 GiB` (avoids Polars' `4–12.6 GiB` slice blowup) | medium–high (plan eligibility + `polars-parquet` `OffsetIndex` reader) | within §4.5 RMSE spread on stationary and era-drifting data; exact `LGBM_SampleIndices` keeps full pass |
+
+Recommended rollout once live `1e8 × 50` and `arm64` runs confirm the
+projections: ship Rank 1 immediately, follow with Ranks 2 and 3 together (so
+`rheon` margins run once with zero disk spill and unlock the dominant
+boosting-round savings), and add Rank 4 for eligible Parquet sources.
