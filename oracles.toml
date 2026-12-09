@@ -8998,7 +8998,7 @@ floor = 8.881784197001252e-16
 ideal = 0.0
 worst = 10.1828
 p95 = 0.435712
-n = 48
+n = 50
 
 [case."second_opinion_grids.dist_fit.nig_withheld"]
 ideal = 0.0

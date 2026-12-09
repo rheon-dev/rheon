@@ -264,7 +264,7 @@ are 0.5, 1, 1.5 or 2 at random, so the single-slot memo hits when a step repeats
 
 ## Contradictions with earlier numbers
 
-- MSTL 427 ms an emission (PLAN §1c) against 198.6 ms here, same W = 2,353 by the default windows.
+- MSTL 427 ms an emission (PLAN-586 brief, §1c) against 198.6 ms here, same W = 2,353 by the default windows.
 - B4c's "+6% at three operators" (native) against the wheel's +16-17% at four windowed operators on one key (+8.5-10%
   at 100 keys).
 - 443's windowed mean at 5.8x Polars (winbench, 2M rows) against 4.4x here (wheel, v210): WIN-1's gain since.
