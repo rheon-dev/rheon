@@ -266,6 +266,7 @@ fn the_pooled_fourth_moment_is_taken_at_the_largest_scale() {
     let total: f64 = counts.iter().sum();
     let mut pooled = vec![0.0; k * k];
     let mut fourth = 0.0;
+    #[allow(clippy::needless_range_loop)]
     for c in 0..nc {
         let xs: Vec<&Vec<f64>> = data
             .iter()
