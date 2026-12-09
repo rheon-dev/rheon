@@ -164,6 +164,85 @@ fn chunk_invariance() {
     }
 }
 
+/// A feature column that arrives in several arrow chunks is read across
+/// them where it lies, not joined into one first, and the bank cannot tell:
+/// every field of the output, `coef` among them, and the state it saves are
+/// the bytes the same frame in one chunk gives, whatever type the feature has
+/// and wherever the cuts fall, an empty chunk among them.
+#[test]
+fn a_feature_in_several_chunks_is_the_feature_in_one() {
+    let base = make_df(400);
+    let typed = |dtype: &DataType| {
+        let mut df = base.clone();
+        let x0 = df.column("x0").unwrap().cast(dtype).unwrap();
+        df.with_column(x0).unwrap();
+        df
+    };
+    // Cuts at 1 row, an empty piece, a tile's edge (128) and one past it.
+    let pieces = |df: &DataFrame, cuts: &[usize]| {
+        let mut at = 0;
+        let mut out: Option<DataFrame> = None;
+        for &c in cuts.iter().chain(std::iter::once(&df.height())) {
+            let piece = df.slice(at as i64, c - at);
+            match &mut out {
+                None => out = Some(piece),
+                Some(acc) => {
+                    acc.vstack_mut(&piece).unwrap();
+                }
+            }
+            at = c;
+        }
+        out.unwrap()
+    };
+    let run = |df: &DataFrame| {
+        let mut bank = Bank::new(vec![spec_json("m", true)]).unwrap();
+        let out = bank.fit_predict(df).unwrap();
+        let scored = bank.predict(df).unwrap();
+        (out, scored, bank.save_bytes().unwrap())
+    };
+    for dtype in [
+        DataType::Float64,
+        DataType::Float32,
+        DataType::Int32,
+        DataType::UInt16,
+    ] {
+        let one = typed(&dtype);
+        let (want, want_scored, want_state) = run(&one);
+        for cuts in [vec![1], vec![1, 1, 128, 129], vec![200], vec![399]] {
+            let many = pieces(&one, &cuts);
+            assert!(
+                many.column("x0")
+                    .unwrap()
+                    .as_materialized_series()
+                    .n_chunks()
+                    > 1,
+                "{dtype} {cuts:?}: not in chunks"
+            );
+            let (got, got_scored, got_state) = run(&many);
+            for (a, b) in want
+                .iter()
+                .zip(&got)
+                .chain(want_scored.iter().zip(&got_scored))
+            {
+                // Every value as the text of its shortest round trip: a float
+                // by its bits, a NaN as itself, and nothing left out.
+                let every = |c: &Column| -> Vec<String> {
+                    c.as_materialized_series()
+                        .iter()
+                        .map(|v| format!("{v:?}"))
+                        .collect()
+                };
+                assert!(
+                    every(a) == every(b),
+                    "{dtype} {cuts:?}: {} differs",
+                    a.name()
+                );
+            }
+            assert_eq!(want_state, got_state, "{dtype} {cuts:?}: state");
+        }
+    }
+}
+
 #[test]
 fn save_load_mid_stream_is_identical() {
     let df = make_df(300);

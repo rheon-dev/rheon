@@ -968,6 +968,9 @@ def refresh_time(
     # built, as polars reports its own schema errors.
     schema = build().feed(pl.DataFrame(schema=in_schema)).schema
 
+    # A frame in is a frame out: collected whole, so slices bound nothing.
+    eager = not isinstance(lf, pl.LazyFrame)
+
     def source(
         with_columns: list[str] | None,
         predicate: pl.Expr | None,
@@ -1009,7 +1012,7 @@ def refresh_time(
             # past them are held, in the state too, for the next feed.
             out = rt.feed(chunk, None if n_rows is None else n_rows - seen)
             seen += out.height
-            yield from _in_morsels(emit(out))
+            yield from _in_morsels(emit(out), eager=eager)
             if n_rows is not None and seen >= n_rows:
                 break
         else:
@@ -1018,7 +1021,7 @@ def refresh_time(
             # takes them.
             out = rt.feed(pl.DataFrame(schema=in_schema), None if n_rows is None else n_rows - seen)
             if out.height:
-                yield from _in_morsels(emit(out))
+                yield from _in_morsels(emit(out), eager=eager)
         # Reached once the input is fed, or the slice is: not on a run the
         # caller abandons, nor one the sampler ended with an error.
         for notice in rt.take_notices():
@@ -1784,6 +1787,9 @@ def bars(
 
     schema = finish(build().feed(empty)).schema
 
+    # A frame in is a frame out: collected whole, so slices bound nothing.
+    eager = not isinstance(lf, pl.LazyFrame)
+
     def source(
         with_columns: list[str] | None,
         predicate: pl.Expr | None,
@@ -1813,7 +1819,7 @@ def bars(
             read += chunk.height
             out = b.feed(chunk, None if n_rows is None else n_rows - seen)
             seen += out.height
-            yield from _in_morsels(emit(out))
+            yield from _in_morsels(emit(out), eager=eager)
             if n_rows is not None and seen >= n_rows:
                 sliced = True
                 break
@@ -1822,7 +1828,7 @@ def bars(
             # stay open, in the state too, so the state is the state after
             # the last bar returned.
             out = b.finish(None if n_rows is None else n_rows - seen)
-            yield from _in_morsels(emit(out))
+            yield from _in_morsels(emit(out), eager=eager)
         for notice in b.take_step_back_notices():
             warnings.warn(ReadinessWarning(notice), stacklevel=_user_stacklevel())
         if save_path is not None:
@@ -2242,6 +2248,9 @@ def merge(
         )
         python_scans.append(_is_python_scan(lz, text))
 
+    # Frames only in is a frame out: collected whole, so slices bound nothing.
+    eager = all(isinstance(f, pl.DataFrame) for _, f in named)
+
     def source_fn(
         with_columns: list[str] | None,
         predicate: pl.Expr | None,
@@ -2299,7 +2308,7 @@ def merge(
             out, want = m.pull(cap, hold)
             seen += out.height
             if out.height:
-                yield from _in_morsels(emit(out))
+                yield from _in_morsels(emit(out), eager=eager)
             # A slice met reads no further: the stream the merge asks for
             # next may hold a row past it, which the slice must not read
             # (review 2026-11-23, MERGE-1).
@@ -2337,8 +2346,7 @@ def merge(
         is_pure=save_path is None,
         **_explain_named(f"merge: {len(names)} stream(s)"),
     )
-    every_frame = all(isinstance(f, pl.DataFrame) for _, f in named)
-    return plan.collect() if every_frame else plan
+    return plan.collect() if eager else plan
 
 
 def _merge_inputs(frames: tuple[Any, ...], who: str) -> list[tuple[str, _Frame]]:
@@ -3027,6 +3035,9 @@ def with_windows(
     schema = first.feed(empty).schema
     needed = set(first.needed())
 
+    # A frame in is a frame out: collected whole, so slices bound nothing.
+    eager = not isinstance(lf, pl.LazyFrame)
+
     def source(
         with_columns: list[str] | None,
         predicate: pl.Expr | None,
@@ -3062,7 +3073,7 @@ def with_windows(
             out = w.feed(chunk, None if n_rows is None else n_rows - seen)
             _warn_state(w)
             seen += out.height
-            yield from _in_morsels(done(out))
+            yield from _in_morsels(done(out), eager=eager)
             if n_rows is not None and seen >= n_rows:
                 sliced = True
                 break
@@ -3071,7 +3082,7 @@ def with_windows(
             out = w.finish()
             if n_rows is not None:
                 out = out.head(n_rows - seen)
-            yield from _in_morsels(done(out))
+            yield from _in_morsels(done(out), eager=eager)
         elif not sliced and n_rows is None:
             # The input's end under a saved state: a run resumed on this
             # state is refused an input that starts at the last stamp, so no
@@ -3080,7 +3091,7 @@ def with_windows(
             # leave now, not with a later call.
             out = w.settle()
             seen += out.height
-            yield from _in_morsels(done(out))
+            yield from _in_morsels(done(out), eager=eager)
         # Reached once the input is fed, or the slice is: not on a run the
         # caller abandons, nor one the windows ended with an error. Under a
         # slice -- asked for, satisfied or not (review R5, C2) -- the state

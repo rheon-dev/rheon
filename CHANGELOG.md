@@ -1322,6 +1322,35 @@ functions or window operators, outside the `Moves:` grammar.
   1,818 to 1,744 bytes asked a row. The child's own cost, a solve each row
   toward a prior that moves each row, is unchanged: the pair is still 1.6
   times the two specs unlinked (534 ns a row).
+- **A feature column the source holds in several chunks is no longer joined
+  into a copy of itself** (PLAN 663); every output and saved state is the
+  same to the bit. A frame reaches the bank in several chunks per column
+  whenever the source's pieces are smaller than the chunk the bank is fed: a
+  Parquet file written with Polars' default row groups (262,144 rows) read
+  in 100,000-row chunks (60% of the chunks, two arrays each), row groups of
+  65,536 rows or fewer (every chunk), and the second bank of a chain (91% of
+  its chunks, 8 or 9 arrays: the first bank's output in 1 MiB slices). The
+  bank joined each such column into one array before reading it, a copy of
+  every feature, target and clock column of the chunk. The features, the
+  bulk of the bytes, are now read across the arrays where they lie, and only
+  the target, weight, clock and keys are still joined. Measured (arm64, Python,
+  `sgd` without decay, 100,000-row chunks of two arrays each, the same
+  chunks joined first as the control; one million rows, best of 7, load 10):
+  the cost of the chunks was 0.9% at 2 features, 2.5% at 8, 4.8% at 50, and
+  `ewridge` at 8 1.4%; it is 0.0-1.2% now. A Parquet file at Polars' default
+  row groups, 2,000,000 rows, 8 `sgd` features, best of 4, 4 interleaved
+  rounds: 307-329 ms before, 302-315 after, peak resident memory 746-1,044 MB
+  before, 690-732 after; the chain of two such banks 379-405 ms before, 376-407
+  after (no change), 818-844 MB before, 743-768 after. A column of one chunk
+  is level within its noise of 1-2%, 6 interleaved rounds, the best of each
+  (`sgd` at 2, 8 and 50 features: 136.8 / 140.0 / 293.7 ms before, 138.0 /
+  140.4 / 291.9 after). Not timed on x86. For Rust callers, `ArrowCol` gains
+  `Parts` (a feature in several arrays) and `NumArray` gains `F64`, both in
+  enums that were already `non_exhaustive`. `rp.stream.with_windows`,
+  `bars`, `refresh_time` and `merge`, given frames and so returning a frame,
+  no longer cut each chunk's output into the 1 MiB slices that bound a lazy
+  query's frames in flight (they bound nothing when the result is held
+  whole): the result comes back in the chunks the stream made.
 
 - **The stream operators stop copying per row and per chunk** (PLAN 661); every
   output and saved state is the same to the bit. `bars` kept each row's group

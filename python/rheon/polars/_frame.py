@@ -622,14 +622,17 @@ def _source_runs() -> int:
 _MORSEL_BYTES = 1 << 20
 
 
-def _in_morsels(out: pl.DataFrame) -> Iterator[pl.DataFrame]:
+def _in_morsels(out: pl.DataFrame, *, eager: bool = False) -> Iterator[pl.DataFrame]:
     """``out`` in consecutive slices of as many rows as fit in
     `_MORSEL_BYTES` at its mean bytes a row by ``estimated_size()`` (one at
     the least), the last taking the rest: what a source yields in place of
     ``out``. A frame within the bound, an empty one included, is yielded
-    whole."""
+    whole, and so is every frame when the caller collects eagerly (``eager``,
+    for a frame given and a frame returned): the whole result is held then,
+    so a bound on the frames in flight keeps nothing, and its slices only
+    leave the result in more chunks for whatever reads it next."""
     size = out.estimated_size()
-    if size <= _MORSEL_BYTES:
+    if eager or size <= _MORSEL_BYTES:
         yield out
         return
     rows = max(1, int(out.height * _MORSEL_BYTES // size))
