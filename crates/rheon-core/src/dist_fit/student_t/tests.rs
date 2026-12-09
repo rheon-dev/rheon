@@ -336,7 +336,7 @@ fn mean_below(lf: impl Fn(f64) -> f64, t: f64) -> f64 {
 /// `η t²`, and `1/(1 − η)` times the quantile where it is heavy.
 #[test]
 fn a_deep_shortfall_is_the_mean_below_its_quantile() {
-    for eta in [1e-3, 5e-3, 0.02] {
+    for eta in [0.0, 1e-3, 5e-3, 0.02] {
         for alpha in [1e-300, 1e-310] {
             let t = ppf(alpha, eta);
             let es = lower_es(alpha, eta);
