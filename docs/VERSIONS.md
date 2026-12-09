@@ -1,174 +1,88 @@
 <!-- kind: reference -->
 # Versions and the Polars pin
 
-This page is the reference, for anyone who pins rheon in their
-requirements or upgrades it, on what each release may change and which
-versions of Polars it runs with.
+Reference for pinning rheon in project requirements, upgrading across releases, migrating from 1.x `polars-online`, and matching supported Polars, NumPy, and CPU versions.
 
-Two versions matter when you install this package. Its own version says
-when to expect a breaking change. The range of Polars its `polars` extra
-accepts, `polars>=1.37.0,<3`, is measured by this project, and Polars does not
-promise it.
+Two versions govern every install: rheon's own version declares API and numeric stability, while the `polars` extra declares `polars>=1.37.0,<3` — a range tested by this project rather than promised by Polars.
+
+| section | what it covers |
+|---|---|
+| [The 2.0 rename](#the-20-rename) | migrating from `polars-online` 1.x to `rheon`, removed 1.x aliases, thin forwarder package, states, pickles, and environment variables |
+| [This package's own versioning](#this-packages-own-versioning) | pinning rules, API stability surfaces, semantic versioning policy, 2.1.0 semantic changes, minor-release default changes, renamed symbols, and state-file compatibility |
+| [The Polars range](#the-polars-range) | pinned Rust `polars`, `pyo3-polars`, and `pyo3` versions, why the floor is `1.37.0`, and tested py-polars versions |
+| [NumPy](#numpy) | optional `numpy>=1.26` dependency and release testing legs |
+| [What the x86-64 wheels need](#what-the-x86-64-wheels-need) | AVX2/FMA requirements for default wheels, `rheon-compat` for baseline CPUs, and import-time CPU checks |
 
 ## The 2.0 rename
 
-**From 2.0.0 the package is called rheon, and its Polars interface is the
-module `rheon.polars`.** The models keep the parameters, defaults, output
-fields and state files they had in 1.6.0, and a fit under the current names
-gives the same numbers to the bit. To move a program to 2.0, change its
-install line, its imports and the names in [Names the rename
-changed](#names-the-rename-changed). Then replace any name that 1.6.0 still
-read with a deprecation warning, since 2.0 refuses each of them.
+**Starting in 2.0.0, the package is named `rheon` and its Polars interface lives in `rheon.polars`.** Every model keeps the exact parameters, defaults, output fields, and state files from 1.6.0, producing bit-for-bit identical numbers under the new names. To migrate a 1.x program to 2.0, update your install requirement, imports, and the symbols in [Names the rename changed](#names-the-rename-changed). Replace any deprecated names that 1.6.0 warned about, because 2.0 refuses them outright.
 
 ### Names the rename changed
 
-**Every name that carried the old package's name now carries rheon's.** The
-spec builders, their keywords, the output fields, the TOML keys and the
-command line's flags keep their names. Each changed name, by its 1.x
-spelling:
+**Every identifier carrying the old package name now carries `rheon`.** Spec builders, keywords, output fields, TOML keys, and command-line flags all keep their existing names:
 
 | in 1.x | in 2.0 |
 |---|---|
-| `pip install polars-online` | `pip install "rheon[polars]"`. Polars is an extra, so `pip install rheon` alone installs no Polars |
+| `pip install polars-online` | `pip install "rheon[polars]"` (Polars is now an extra, so bare `pip install rheon` does not install Polars) |
 | `pip install polars-online-compat`, the build for every x86-64 CPU | `pip install "rheon-compat[polars]"` ([What the x86-64 wheels need](#what-the-x86-64-wheels-need)) |
 | the `numpy` extra, `polars-online[numpy]` | `rheon[numpy]`, as in `pip install "rheon[polars,numpy]"` |
-| `import polars_online as po` | `from rheon import polars as rp`, which holds every public name |
+| `import polars_online as po` | `from rheon import polars as rp`, which exposes every public name |
 | `po.ModelBank`, `po.fit_predict`, `po.ewm_mean`, `po.stream` and every other name | `rp.ModelBank`, `rp.fit_predict`, `rp.ewm_mean`, `rp.stream` and the rest |
-| the frame namespace `.online`, as `lf.online.fit_predict` | `.rheon`, as `lf.rheon.fit_predict`. Importing `rheon.polars` registers it |
+| the frame namespace `.online`, as `lf.online.fit_predict` | `.rheon`, as `lf.rheon.fit_predict` (registered on importing `rheon.polars`) |
 | `PolarsOnlineWarning` and `PolarsOnlineDeprecationWarning` | `rheon.RheonWarning` and `rheon.RheonDeprecationWarning` |
 | `POLARS_ONLINE_MAX_THREADS`, `POLARS_ONLINE_TIMING`, `POLARS_ONLINE_WARN_UNSTABLE` and `POLARS_ONLINE_SKIP_CPU_CHECK` | `RHEON_MAX_THREADS`, `RHEON_TIMING`, `RHEON_WARN_UNSTABLE` and `RHEON_SKIP_CPU_CHECK` ([Environment variables across the rename](#environment-variables-across-the-rename)) |
 | the command `polars-online` | the command `rheon` |
-| `po.gbdt`, the unstable training inputs for XGBoost and LightGBM | no public module: it was an internal helper and never a stable interface, so 2.0 keeps it out of the public names, where it can change without a major release |
+| `po.gbdt`, the unstable training inputs for XGBoost and LightGBM | no public module: it was an internal helper rather than a stable interface, so 2.0 keeps it private where it can evolve without a major release |
 
-The repository is at
-[github.com/rheon-dev/rheon](https://github.com/rheon-dev/rheon), and the
-API reference at
-[rheon-dev.github.io/rheon](https://rheon-dev.github.io/rheon/).
+The repository lives at [github.com/rheon-dev/rheon](https://github.com/rheon-dev/rheon), and the API reference at [rheon-dev.github.io/rheon](https://rheon-dev.github.io/rheon/).
 
-**The names that need no Polars are in `rheon` itself, and `import rheon`
-runs without Polars installed.** They are the module `rheon.spec` and the
-function `rheon.target`, the error classes, the warnings `RheonWarning`,
-`RheonDeprecationWarning`, `ReadinessWarning` and `UnstableWarning`, the
-modules `rheon.gram` and `rheon.corr`, and the functions
-`rheon.schema_version()`, `rheon.native_version()` and
-`rheon.thread_pool_size()`. `rheon.polars` re-exports each of them, so `rp.spec` and `rheon.spec` are the same module.
-Without Polars, `from rheon import polars` raises an `ImportError` that says
-to install `rheon[polars]`.
+**Polars-free APIs live in `rheon` itself, so `import rheon` works without Polars installed.** That top-level namespace includes `rheon.spec`, `rheon.target`, error classes, `RheonWarning`, `RheonDeprecationWarning`, `ReadinessWarning`, `UnstableWarning`, `rheon.gram`, `rheon.corr`, `rheon.schema_version()`, `rheon.native_version()`, and `rheon.thread_pool_size()`. `rheon.polars` re-exports every one of them, making `rp.spec` and `rheon.spec` the same module. Without Polars installed, `from rheon import polars` raises an `ImportError` pointing to `rheon[polars]`.
 
-**`rp.ColumnNotFoundError`, `rp.OutputColumnNotFoundError` and
-`rp.UnstableWarning` keep Polars' classes as parents, as in 1.x.** Each is a
-subclass of the `rheon` class of the same name, which has no Polars parent.
-So `except rheon.ColumnNotFoundError` catches both. Once `rheon.polars` is
-imported, the library raises the `rp.` classes, so `except
-pl.exceptions.ColumnNotFoundError` goes on catching what it caught in 1.x.
+**`rp.ColumnNotFoundError`, `rp.OutputColumnNotFoundError`, and `rp.UnstableWarning` retain Polars base classes as in 1.x.** Each subclasses the Polars-free `rheon` class of the same name, so `except rheon.ColumnNotFoundError` catches both. Once `rheon.polars` is imported, the library raises the `rp.` subclasses, so `except pl.exceptions.ColumnNotFoundError` continues catching what it caught in 1.x.
 
 ### What 2.0 removes
 
-**2.0 refuses every name that the 1.x series read under an old spelling.**
-In 1.x, a parameter, keyword, word, function or call form renamed from
-2026-10-11 on was still read, with a `PolarsOnlineDeprecationWarning`. In 2.0
-each is refused, and the error names the current spelling ([How an old
-name is refused](#how-an-old-name-is-refused)). A program that runs on
-1.6.0 with no such warning needs none of these changes. To find the names a
-program still uses, run its tests under 1.6.0 with that warning made an
-error: `warnings.simplefilter("error", po.PolarsOnlineDeprecationWarning)`.
+**Version 2.0 refuses every deprecated alias that 1.x accepted with a warning.** In 1.x, parameters, keywords, values, functions, and call forms renamed on or after 2026-10-11 still worked while issuing `PolarsOnlineDeprecationWarning`. In 2.0, every old spelling fails with an error naming its current replacement ([How an old name is refused](#how-an-old-name-is-refused)). Code that runs cleanly on 1.6.0 needs no changes here. To find deprecated calls upfront, run your test suite on 1.6.0 with `warnings.simplefilter("error", po.PolarsOnlineDeprecationWarning)`:
 
 | what 1.x still read | what 2.0 takes |
 |---|---|
-| the model keywords and words renamed on 2026-10-11, such as `kmeans`' `k` and `"kmeanspp"` | the names in [Names that changed](#names-that-changed), such as `n_clusters` and `"k-means++"` |
+| model keywords and string values renamed on 2026-10-11, such as `kmeans`' `k` and `"kmeanspp"` | the names in [Names that changed](#names-that-changed), such as `n_clusters` and `"k-means++"` |
 | `po.rewm_mean`, `po.rewm_sum` and `po.rewm_rate` | `rp.ops.ewm_mean(..., reverse=True)` and the rest |
 | `ModelBank.to_json` and `save_json`; `save(path=)` and `load(path=)` | `write_json(file=None)`; `save(file=)` and `load(source=)` |
-| the calls `bank.rows_fed()` and `bank.output_fields()` | the properties `bank.rows_fed` and `bank.output_fields` |
-| `closed_groups` and `chunk_size` given by position to `fit` and `fit_predict_batches` | the same arguments by keyword |
+| calls `bank.rows_fed()` and `bank.output_fields()` | properties `bank.rows_fed` and `bank.output_fields` |
+| `closed_groups` and `chunk_size` passed positionally to `fit` and `fit_predict_batches` | the same arguments passed by keyword |
 | `po.eval`'s `spec_name` and `spec_names`; `po.corr.matrix` | `spec` and `specs`; `rheon.gram.correlation` |
 | `po.gram.subset(cols=)`, `max_steps` in `lars_path` and `lars_paths`, and `cross_centred` in `po.gram.from_row` | `rheon.gram.subset(columns=)`, `max_iter` and `cross_centered` |
 
-**Two arguments that 1.x accepted and ignored are refused.** A number or a
-duration given as `with_windows`' `session_gap` is refused, since every
-window ends at a session change and none spans the gap. `theta` beside
-`preavg_rows` in `rp.spec.rcov` is refused, from the builder, a spec dict
-and a TOML file.
-A window run's state saved with a numeric `session_gap` still loads under a
-call without one.
+**Two ignored 1.x arguments are now refused.** Passing a numeric or duration `session_gap` to `with_windows` fails because windows always end at session boundaries and never span gaps. Passing `theta` alongside `preavg_rows` in `rp.spec.rcov` fails across the builder, spec dicts, and TOML configs. Existing window states saved with a numeric `session_gap` still load when `session_gap` is omitted.
 
-**`rheon.WrongTypeError`, `rheon.RefusedValueError` and
-`rheon.OutputColumnNotFoundError` each have one standard parent.** They are
-a `TypeError`, a `ValueError` and a `ColumnNotFoundError`, and no longer
-also a `ValueError`, a `TypeError` and a `KeyError`. Catch the class the
-problem names.
+**`rheon.WrongTypeError`, `rheon.RefusedValueError`, and `rheon.OutputColumnNotFoundError` each inherit from one standard base class.** They subclass `TypeError`, `ValueError`, and `ColumnNotFoundError` respectively — dropping their extra `ValueError`, `TypeError`, and `KeyError` bases. Catch the class matching the error.
 
 ### Code that still imports polars_online
 
-**polars-online 2.0.0 is a thin package that keeps a 1.x program's imports
-working on rheon.** It holds no models of its own and depends on
-`rheon[polars]>=2.0.0,<3`. `import polars_online` gives rheon's Polars
-interface, `rheon.polars`, with one `DeprecationWarning` a process. The
-`.online` frame namespace gives one more, the first time it is used, and
-1.x pickles load ([States and pickles across the
-rename](#states-and-pickles-across-the-rename)). It does not make a 1.x
-program run unchanged. The warning classes are renamed, and the thin package
-has no alias under the old names, so `po.PolarsOnlineWarning` and
-`po.PolarsOnlineDeprecationWarning` fail at their lookup, and so does the
-filter recommended above: run that check under 1.6.0. Every call goes to
-rheon, so a name that 2.0 removes is refused through the thin package as
-well.
-`polars-online-compat` 2.0.0 forwards to `rheon-compat` the same way.
-Install the thin package to keep a program running while you change its
-imports, then move the program to `rheon` and uninstall it. A requirement
-pinned as `polars-online~=1.0` stays on the 1.x series and never installs
-it.
+**`polars-online` 2.0.0 is a thin compatibility shim forwarding imports to `rheon`.** It contains no models of its own and depends on `rheon[polars]>=2.0.0,<3`. Running `import polars_online` returns `rheon.polars` with one `DeprecationWarning` per process, first use of `.online` emits one more, and 1.x pickles load ([States and pickles across the rename](#states-and-pickles-across-the-rename)).
 
-**If you installed rheon 1.5.0, `pip install -U rheon` gives you 2.0.0, which
-removes what 1.5.0 forwarded.** rheon 1.5.0 was an earlier forwarder: it
-pinned polars-online 1.5.0, and a program imported it as `import rheon.polars
-as po`, with the `.online` frame namespace and the `PolarsOnlineWarning` and
-`PolarsOnlineDeprecationWarning` classes. In 2.0.0 `rheon` holds the
-models itself. Change the import to `from rheon import polars as rp` (the
-module name `rheon.polars` is the same), and `po.` to `rp.`; `.online` to
-`.rheon`, as `lf.rheon.fit_predict`; and the warning classes to
-`rheon.RheonWarning` and `rheon.RheonDeprecationWarning`. Polars is now the
-extra, so install `"rheon[polars]"`. Or pin `rheon==1.5.0` to stay on the
-forwarder.
+The shim does not run arbitrary 1.x code unchanged. Because warning classes were renamed without old aliases, `po.PolarsOnlineWarning` and `po.PolarsOnlineDeprecationWarning` fail on attribute lookup (run the deprecation filter check under 1.6.0). Every call routes directly to `rheon`, so names removed in 2.0 are refused through the shim. `polars-online-compat` 2.0.0 forwards to `rheon-compat` identically. Use the shim temporarily during migration, then switch to `rheon` and uninstall it. Requirements pinned to `polars-online~=1.0` stay on 1.x and never install the shim.
+
+**Upgrading `rheon` from 1.5.0 to 2.0.0 via `pip install -U rheon` removes the 1.5.0 forwarder behavior.** `rheon` 1.5.0 was an early forwarder pinning `polars-online` 1.5.0 under `import rheon.polars as po`, `.online`, `PolarsOnlineWarning`, and `PolarsOnlineDeprecationWarning`. Starting in 2.0.0, `rheon` ships the models directly. Update imports to `from rheon import polars as rp` (keeping `rheon.polars`) and change `po.` to `rp.`, `.online` to `.rheon` (`lf.rheon.fit_predict`), and the warning classes to `rheon.RheonWarning` and `rheon.RheonDeprecationWarning`. Install `"rheon[polars]"` for the Polars extra, or pin `rheon==1.5.0` to stay on the forwarder.
 
 ### States and pickles across the rename
 
-**A state file that 1.x saved loads in 2.0, and goes on as it would in
-1.6.0.** The rename kept the file's format and its schema version, so
-`rp.ModelBank.load` reads a bank that 1.6.0 saved and continues it to the
-bit. A window run's state from `with_windows(save_state=...)` loads into
-`lf.rheon.with_windows(load_state=...)` the same way. Some states that
-1.x releases before 1.6.0 saved go on within a stated tolerance instead,
-each named in [State files across
-releases](#state-files-across-releases).
+**State files saved by 1.x load in 2.0 and continue identically to 1.6.0.** Because the file format and schema version did not change, `rp.ModelBank.load` reads a 1.6.0 state and resumes it bit for bit. Window states from `with_windows(save_state=...)` load into `lf.rheon.with_windows(load_state=...)` identically. Older 1.x states saved before 1.6.0 that continue within a documented tolerance are listed in [State files across releases](#state-files-across-releases).
 
-**A pickle made by 1.x loads in 2.0 only with the thin polars-online
-2.0.0 installed.** A pickle names the class of each object by its import
-path, and 1.x's bank is `polars_online._bank.ModelBank`. The thin package
-maps `polars_online._bank` to `rheon.polars._bank` and
-`polars_online._polars_online` to `rheon._rheon`, so the pickle loads and
-goes on as rheon's bank. Without the thin package, unpickling raises
-`ModuleNotFoundError`. To upgrade without it, load each pickled bank under
-1.x and save it with `bank.save(...)`, then read the file under 2.0 with
-`rp.ModelBank.load`. A pickle made by 2.0 holds the same state, behind
-rheon's import path.
+**Pickles written by 1.x load in 2.0 only when `polars-online` 2.0.0 is installed.** Pickles record class import paths, and 1.x banks reference `polars_online._bank.ModelBank`. The thin shim maps `polars_online._bank` to `rheon.polars._bank` and `polars_online._polars_online` to `rheon._rheon` so unpickling produces a live `rheon` bank. Without the shim, unpickling raises `ModuleNotFoundError`. To migrate without installing the shim, load each pickle in 1.x, write it via `bank.save(...)`, and load the state file in 2.0 with `rp.ModelBank.load`. Pickles created under 2.0 store identical state under `rheon`'s import path.
 
 ### Environment variables across the rename
 
-**Each environment variable is read by its `RHEON_` name, and by its old
-`POLARS_ONLINE_` name while the new one is unset.** An empty value counts
-as set. When both are set, the new name is used and nothing is printed.
-2.x reads the old names, and the next major release stops reading them.
+**Every environment variable checks its `RHEON_` name before falling back to `POLARS_ONLINE_` when the new name is unset.** An empty string counts as set. When both are set, the `RHEON_` variable wins silently. All 2.x releases read the old names, and the next major release removes the fallback.
 
-**In Python, each old name that is read gives one
-`rheon.RheonDeprecationWarning` a process, at `import rheon`.** For
-`POLARS_ONLINE_MAX_THREADS` it reads:
+**In Python, each legacy variable read emits one `rheon.RheonDeprecationWarning` per process during `import rheon`.** For `POLARS_ONLINE_MAX_THREADS`:
 
 ```text
 rheon: the environment variable POLARS_ONLINE_MAX_THREADS was renamed RHEON_MAX_THREADS. The old name is read for now, and will not be read from the next major release. Set RHEON_MAX_THREADS instead.
 ```
 
-**The command line prints one notice for each old name when it starts,** to
-standard error. For `POLARS_ONLINE_TIMING` it reads:
+**The command line writes one warning per legacy variable to standard error at startup.** For `POLARS_ONLINE_TIMING`:
 
 ```text
 rheon: warning: POLARS_ONLINE_TIMING was renamed RHEON_TIMING, and the old name is read for now. Set RHEON_TIMING instead.
@@ -176,90 +90,42 @@ rheon: warning: POLARS_ONLINE_TIMING was renamed RHEON_TIMING, and the old name 
 
 ## This package's own versioning
 
-**Version 1.0 starts this package's promise of a stable API.** A minor
-release adds to it, and may rename a stable part while the old name keeps
-working. Only a major release removes a stable part or changes a default
-or a meaning. Minor releases changed a few defaults all the same, each
-with the setting that restores it. The package follows semantic
-versioning, and
-[CHANGELOG.md](../CHANGELOG.md) lists what each release changed.
+**Version 1.0 begins rheon's stable API commitment under semantic versioning.** Minor releases add capabilities and may introduce aliases while keeping old names working. Only major releases remove stable APIs or change defaults and semantics — apart from a few documented minor-release default changes that provide settings to restore prior behavior. See [CHANGELOG.md](../CHANGELOG.md) for every release's detailed notes.
 
 ### Pinning the version
 
-**To keep your code working across the 2.x series, pin the major version
-in your requirements, as `rheon~=2.0` or `rheon>=2,<3`.**
-A minor release adds models, parameters, outputs and functions, and breaks
-nothing stable. It can also correct numbers that were wrong, or move last
-bits when a sum is taken in another order, each declared with its size. So
-pin the minor as well if your numbers must not move. 2.1.0 also changed the
-meaning of some 2.0.0 outputs, each named in [Meanings changed in
-2.1.0](#meanings-changed-in-210).
-`rheon~=2.1.0` pins the current minor: it takes that minor's patch
-releases and stops before the next minor.
-[Reproduce an earlier version's fit](how-to/reproduce-an-earlier-versions-fit.md)
-shows how to get back an earlier release's numbers where a setting gives
-them back.
+**Pin the major version (`rheon~=2.0` or `rheon>=2,<3`) to stay compatible across 2.x releases.** Minor releases add models, parameters, outputs, and functions without breaking stable APIs. Because minor releases can fix incorrect numbers or alter floating-point rounding order (each change declared with its measured magnitude), pin the minor version if exact numeric outputs must stay frozen. Note that 2.1.0 changed the semantics of several 2.0.0 outputs ([Meanings changed in 2.1.0](#meanings-changed-in-210)). Pin the current minor with `rheon~=2.1.0` to take patch fixes while blocking the next minor release. See [Reproduce an earlier version's fit](how-to/reproduce-an-earlier-versions-fit.md) for restoring previous release numbers via parameters.
 
-**Code written for 0.x needs the changes the CHANGELOG lists under
-*Changed (breaking)* before it runs on 1.0.** Version 1.0 renamed and
-removed parts of the 0.x API, to make it more standard and consistent. A
-[spec](GLOSSARY.md#the-model-bank-and-what-it-reads) keyword renamed up to
-2026-10-07 is refused with an error that names the new one. One renamed on
-2026-10-11, when the parameters took the names 1.0 keeps, was read with a
-warning through 1.x, and 2.0 refuses it in the same way ([Names that
-changed](#names-that-changed)).
+**Code written for 0.x requires the migrations listed under *Changed (breaking)* in the CHANGELOG before running on 1.0+.** Version 1.0 standardized 0.x names across models. Spec keywords renamed on or before 2026-10-07 fail with an error naming the current parameter ([spec](GLOSSARY.md#the-model-bank-and-what-it-reads)). Names standardized on 2026-10-11 warned through 1.x and fail identically in 2.0 ([Names that changed](#names-that-changed)).
 
 ### What is stable
 
-**Stable means part of this package's API, and a breaking change to a
-stable part needs a new major version.** `tests/test_api_surface.py`
-compares the stable parts with a snapshot of them, `tests/api_surface.txt`,
-so a change to one shows as a diff in review. The command line's [exit
-status](RUNNER.md#exit-status) is held by a test of its own. An unstable part can change its form
-in any minor release:
+**Stable items belong to rheon's public API and break only in a new major release.** `tests/test_api_surface.py` compares the stable parts with a snapshot (`tests/api_surface.txt`) so any change appears as a diff in review. A dedicated test guards the command line's [exit status](RUNNER.md#exit-status). Unstable interfaces may change in any minor release:
 
 | | what it covers |
 |---|---|
-| **stable** | everything in `rheon.__all__` and `rheon.polars.__all__`; the `rheon.spec` constructors, their keywords and their defaults; the functions of the helper modules `rp.eval`, `rheon.gram`, `rp.ops` and `rp.stream`; the `.rheon` namespace; the [output field names](how-to/find-an-output-field.md); the columns, and their types, of the frames a bank and `rheon.spec` return, and of the closed-groups frame; the words each string-valued parameter takes; the TOML config keys and the compact list-tree written form of a formula target; the command line's flags, its exit status and the files it writes; the environment variables the package reads; and the Rust crate `rheon-bank`'s public items, the one Rust crate a program outside this repository depends on, from the repository at a release tag. Its plain-column interface names no Polars or Arrow type. Its `arrow` module's types are `polars-arrow`'s at the exact Polars version rheon pins, so they change whenever a release moves that pin |
-| **unstable** | the Arrow export: `fit_predict_arrow`, `predict_arrow` and `ArrowStruct`; and the modules `rp.sim` and `rheon.corr`. Each says so in its docstring, and warns with `UnstableWarning` when used with `RHEON_WARN_UNSTABLE=1` set |
-| **not stable** | any name that starts with an underscore, apart from the two columns `rp.stream.embargo` adds, `_online_role` and `_online_role_weight`, which are stable; the other Rust crates (`rheon-core`, `rheon-polars`, `rheon-cli` and `rheon-py`), which a program reaches through `rheon-bank` or the Python package, never directly; a model's numbers within the 1e-12 tolerance its stored reference results are held to, which depend on the platform and the Polars version; and the text the command line prints (its summary, readiness warnings and errors) and the timing lines `RHEON_TIMING=1` asks for, which are written for a person and may be reworded in a minor release |
+| **stable** | everything in `rheon.__all__` and `rheon.polars.__all__`; all `rheon.spec` builders, their keywords, and defaults; helper functions in `rp.eval`, `rheon.gram`, `rp.ops`, and `rp.stream`; the `.rheon` namespace; the [output field names](how-to/find-an-output-field.md); column names and dtypes of frames returned by a bank, `rheon.spec`, and closed-groups tables; accepted string literals for parameters; TOML config keys and the compact list-tree encoding of formula targets; command-line flags, exit status, and written files; environment variables; and public items of the `rheon-bank` Rust crate (consumed via git release tag). Its plain-column API names no Polars or Arrow types, while its `arrow` module re-exports `polars-arrow` types at rheon's exact pinned Rust Polars version and updates whenever that pin moves |
+| **unstable** | Arrow export (`fit_predict_arrow`, `predict_arrow`, `ArrowStruct`) plus `rp.sim` and `rheon.corr`. Each declares instability in its docstring and emits `UnstableWarning` when `RHEON_WARN_UNSTABLE=1` is set |
+| **not stable** | underscore-prefixed names, apart from `_online_role` and `_online_role_weight` added by `rp.stream.embargo` (which are stable); internal workspace crates (`rheon-core`, `rheon-polars`, `rheon-cli`, `rheon-py`), accessed only via `rheon-bank` or Python; numeric variations within the `1e-12` cross-platform reference tolerance; and human-formatted command-line text (summaries, readiness warnings, errors) or `RHEON_TIMING=1` lines |
 
-**Each unstable part is unstable for a reason that a promise would make
-costly.** The Arrow export's input side still arrives
-as a Polars frame, and its import is not built. `rp.sim` and `rheon.corr`
-stand beside the bank: neither reads its outputs, as `rp.eval` and
-`rheon.gram` do. `rp.sim`'s frames also rest on NumPy's `Generator`, which
-promises no stream across NumPy versions. By contrast, a formula target's
-compact list tree is rheon's own representation—decoupled from Polars'
-internal expression serialization—so it is stable across releases in TOML
-configs, Python spec dicts, and saved states alike.
+**Unstable modules stay unstable while their boundaries are still evolving.** Arrow export accepts Polars inputs only and lacks a matching Arrow import path. `rp.sim` and `rheon.corr` operate independently of bank outputs (unlike `rp.eval` and `rheon.gram`), and `rp.sim` depends on NumPy's `Generator`, which does not promise cross-version bit streams. By contrast, a formula target's compact list tree is rheon's own representation, decoupled from Polars' internal expression serialization. It therefore stays stable across releases in TOML configs, Python spec dicts, and saved states.
 
 ### What the API is
 
-**The API is bigger than `rheon.__all__` and `rheon.polars.__all__`: four surfaces can break
-your code with no error at import.** Each is stable, and each
-change to one shows as a diff in the snapshot:
+**Four API surfaces beyond `rheon.__all__` and `rheon.polars.__all__` can break pipelines even when imports succeed.** All four are stable and guarded by the API snapshot:
 
 | surface | what is API | how a change would break you |
 |---|---|---|
-| output field names, the largest surface | every field name you read from a spec's output column, as `out["m"].struct.field("pred_y")`: `pred_y__r0.000001@h100`, `resid_y__r0.5@h100`, `abs_resid_q0.95_y0`, `weight_sum@h500`. They are built from ridge values, half-life suffixes, feature-set labels, quantile levels and target names | a new output, a renamed suffix or a float rendered another way fails as a `StructFieldNotFoundError` in your pipeline |
-| the spec constructors | the forty-seven model builders of `rheon.spec`, every keyword's name and every default. The keywords are keyword-only, so their order is not API | a renamed keyword is refused, naming the new one ([How an old name is refused](#how-an-old-name-is-refused)) |
-| defaults | every default, whether a builder sets it in Python or the bank resolves it in Rust from a keyword left as `None` | no error: it silently changes your numbers, which is worse than breaking your code |
-| state files and the TOML config | a state file's layout and version, and every key of a run config, a spec and each model type | a file or a config that loaded before is refused |
+| output field names, the largest surface | every field read from a spec's output column (`out["m"].struct.field("pred_y")`), such as `pred_y__r0.000001@h100`, `resid_y__r0.5@h100`, `abs_resid_q0.95_y0`, and `weight_sum@h500` — formed from ridge values, half-life suffixes, feature-set labels, quantile levels, and target names | renaming a suffix or formatting a float differently triggers `StructFieldNotFoundError` at runtime |
+| the spec constructors | all forty-seven `rheon.spec` builders, every keyword name, and every default (all parameters are keyword-only, so argument order is not API) | passing a renamed keyword fails with an error naming the current spelling ([How an old name is refused](#how-an-old-name-is-refused)) |
+| defaults | every default value, whether assigned in Python builders or resolved in Rust from `None` | silent numeric drift without any error, worse than a loud failure |
+| state files and the TOML config | state file layout and schema version, plus every key in run configs, specs, and model sections | previously valid state files or configs are refused |
 
-**A state file records the schema version that decides whether it
-loads.** `rheon.schema_version()` gives the installed release's, which moves
-with every change to a state's layout. A release refuses a file whose
-schema is older than the oldest it loads, by that version. A window run's
-state, a `rp.stream.refresh_time` state and a pipeline checkpoint each carry
-a version of their own, beside their kind, at the head of the file, and
-each loads in every later release as a bank's state does.
+**Every state file embeds a schema version that governs load compatibility.** `rheon.schema_version()` returns the current bank schema version, which increments on every layout change, and any file older than the supported minimum is refused. Window-run states, `rp.stream.refresh_time` states, and pipeline checkpoints store their own version and kind in the file header and follow the same forward-compatibility rules.
 
 ### What each kind of release may change
 
-**A changed default or meaning needs a major release, and a fix to numbers
-that were wrong a minor one.** A number is wrong when it disagrees with
-the model's stated definition, the update equations its docstring gives:
+**Semantic or default changes belong in major releases, whereas fixes to incorrect numbers ship in minor releases.** A number is incorrect when it violates the model's documented update equations:
 
 | a change | the release it needs |
 |---|---|
@@ -267,42 +133,29 @@ the model's stated definition, the update equations its docstring gives:
 | a fix to numbers that were wrong | minor, declared in the CHANGELOG with the difference `scripts/compare_release.py` measures from the last release |
 | a change of arithmetic order or kernel that moves last bits within rounding | minor, declared in the CHANGELOG with its measured size |
 | a new model, parameter, output or function | minor |
-| a stable name renamed | major: the old name is refused, naming the new one, as [How an old name is refused](#how-an-old-name-is-refused) says |
+| a stable name renamed | major: the old name is refused, naming the new one ([How an old name is refused](#how-an-old-name-is-refused)) |
 | a default or a meaning changed, or a stable name removed | major |
 | a change to an unstable part | minor, declared in the CHANGELOG |
 
 ### Meanings changed in 2.1.0
 
-**2.1.0 changes the meaning of some 2.0.0 outputs and defaults, changes
-that need a major release by the rule in [What each kind of release may
-change](#what-each-kind-of-release-may-change).**
-The maintainer chose to release them as 2.1.0 all the same. Each is in the
-CHANGELOG under *Changed*, with the outputs it moves. Only `bocpd`'s
-`hazard` has a setting that gives back 2.0.0's reading. To keep 2.0.0's
-numbers for the rest, stay on 2.0, as `rheon>=2.0,<2.1`:
+**Release 2.1.0 changed the semantics of seven 2.0.0 behaviors — changes that normally require a major release under [What each kind of release may change](#what-each-kind-of-release-may-change).** The maintainer elected to ship them in 2.1.0 and listed each with its numeric impact under *Changed* in the CHANGELOG. Only `bocpd`'s `hazard` has a parameter that restores 2.0.0 behavior. To keep 2.0.0 behavior for the remaining items, pin `rheon>=2.0,<2.1`:
 
 | feature | what changed | to read it as 2.0.0 did |
 |---|---|---|
-| `deco`'s `rho` | the ratio of the weighted means of a row's mean off-diagonal product and its mean square, where it was the weighted mean of that ratio taken row by row | no setting |
-| `corrchange`'s `monitor` and `sequential` | other statistics: a linear CUSUM against a grid-corrected critical value, and Fisher's `z` detector | no setting |
-| a number `hazard` in `bocpd`, with no clock or on a numeric one | a span of the clock, as every other clock parameter is, where it read as rows | give it as `hazard_rows` |
-| a row of weight 0 | on every model, a query: predicted, learned from by nothing, and in no clock | no setting |
-| `hmm` under `"full"` and `"diag"`, in a model that learns | forgets each state's covariance toward a prior, where it kept a ridge that decayed with the state's data | no setting |
-| `withheld_reason` | a `Categorical` with one fixed list of reasons, where it was an `Enum` of each spec's own reasons | no setting; every value is as it was |
-| `emit_specification` or `emit_tails` on `ftrl`, or on `sgd` with `loss="logistic"` or `"poisson"` | refused, naming the switch: the residuals' variance follows the mean, so each test rejected on every row | no setting; leave the switch out |
+| `deco`'s `rho` | ratio of weighted means of per-row off-diagonal products and mean squares, replacing the weighted mean of per-row ratios | no setting |
+| `corrchange`'s `monitor` and `sequential` | replaced statistics with a linear CUSUM against a grid-corrected critical value and a Fisher `z` detector | no setting |
+| numeric `hazard` in `bocpd` (unclocked or numeric clock) | interpreted in clock units like every other clock parameter, instead of row counts | pass `hazard_rows` |
+| a row of weight 0 | treated uniformly as a query across all models: predicted, never learned, and excluded from every clock | no setting |
+| `hmm` under `"full"` and `"diag"` when learning | shrinks each state's covariance toward a prior instead of decaying a fixed ridge with the state's data | no setting |
+| `withheld_reason` | typed as `Categorical` with one shared reason list instead of per-spec `Enum` types | no setting; string values are unchanged |
+| `emit_specification` or `emit_tails` on `ftrl`, or on `sgd` with `loss="logistic"` or `"poisson"` | refused with an error naming the switch, because mean-dependent residual variance caused rejection on every row | no setting; omit the switch |
 
-**A cap that 2.1.0 adds to a 2.0.0 feature warns at its default and refuses
-only where you set it.** So a call that 2.0.0 ran still runs, but for the
-switches the table above names. A cap that refuses at its default waits
-for the next major release.
+**Caps added in 2.1.0 to existing 2.0.0 features warn at their default value and refuse only when configured explicitly.** Existing 2.0.0 calls therefore keep running apart from the refused diagnostic switches above. Caps that refuse at their default wait for the next major release.
 
 ### Defaults changed in a minor release
 
-**Some defaults have changed in a minor release, against the row for a
-changed default in [What each kind of release may
-change](#what-each-kind-of-release-may-change).** Each was the maintainer's
-decision, and the CHANGELOG declares each with its size. Each moves a
-fit's numbers, and each can be set back to its old value:
+**Eight defaults changed across minor releases by maintainer decision, departing from [What each kind of release may change](#what-each-kind-of-release-may-change).** Each entry appears in the CHANGELOG with its measured numeric impact and provides a parameter to restore prior behavior:
 
 | parameter | release | old default | new default | to set the old default |
 |---|---|---|---|---|
@@ -313,145 +166,35 @@ fit's numbers, and each can be set back to its old value:
 | `hmm`'s `warm_rows` | 1.4.0 | 50 | 1,000 | `warm_rows=50` |
 | `refit_budget` | 1.5.0 | 256 MiB | 320 MiB | `refit_budget=256` |
 | `corrchange(kind="window")`'s `permute_every_rows` | 1.5.0 | 50 | `window_rows` | `permute_every_rows=50` |
-| `marginal`'s `bin_warm_rows` | 2.1.0 | 1,000 | `ceil(125 · bins² / 32)`, at least `bins`, cut to the rows `bin_budget` holds: 1,000 at 16 bins | `bin_warm_rows=1000` |
+| `marginal`'s `bin_warm_rows` | 2.1.0 | 1,000 | `ceil(125 · bins² / 32)`, at least `bins`, capped to `bin_budget` capacity (1,000 at 16 bins) | `bin_warm_rows=1000` |
 
-**`huber_scale` moved from `"rms"` to `"mad"` in 1.3.0.** It is the scale
-`huber` and `sgd(loss="huber")` draw their cut in, and Huber's loss caps a
-row's pull at `huber_delta` times that scale. A root mean square is set by
-one wild row, so wild rows widened the cut meant to catch them, and the fit
-drifted toward least squares. A median absolute deviation moves by a wild
-row's weight, whatever the size of its miss.
-[MODELS.md](MODELS.md#huber--robust-regression) gives the slopes measured
-under each scale. `huber_scale="rms"` restores the earlier numbers to the
-bit. A state saved under the old default loads under it.
+**`huber_scale` moved from `"rms"` to `"mad"` in 1.3.0.** Huber loss caps each row's pull at `huber_delta` times this scale in `huber` and `sgd(loss="huber")`. One extreme outlier inflates `"rms"`, widening the threshold and pulling fits toward ordinary least squares. By contrast, `"mad"` shifts only by the outlier's weight regardless of residual magnitude ([`huber`](MODELS.md#huber--robust-regression) compares measured slopes). Passing `huber_scale="rms"` restores 1.2.0 outputs bit for bit, and states saved under `"rms"` continue under `"rms"`.
 
-**1.4.0 turned on `huber_refit_rows`, at 500.** One pass weighs each row by
-the fit before it, so a share of wild rows can capture the first fits of
-`huber` and `sgd(loss="huber")`, and without decay the fit stays captured.
-The refit fits each target's first 500 learned rows to convergence, once
-(the default is `max(500, 10 × features)` up to 100 features, and off above 100), and rebuilds the scale
-from that fit's residuals. At one-sided wild rows on an eighth of 20,000
-rows, 13 of 40 `huber` streams ended more than 0.05 from statsmodels'
-converged fit, and none with the refit. MODELS.md gives the capture
-measured with and without the refit. `huber_refit_rows=0` turns the refit
-off, and the default MAD scale then reads its sketch on the fixed buckets
-1.3.0 used. A state saved before it loads with the refit off and goes on
-to the bit. A group a resumed bank first sees after the load, or one a
-drift reset starts over, refits under the default.
+**`huber_refit_rows` turned on at 500 in 1.4.0.** Single-pass Huber weights each row from the prior fit, so early outliers can permanently capture fits without decay in `huber` and `sgd(loss="huber")`. The one-time refit solves each target's first 500 learned rows to convergence (`max(500, 10 × features)` up to 100 features, off above 100) and rebuilds the scale from those residuals. With one-sided outliers on an eighth of 20,000 rows, 13 of 40 `huber` streams stayed > 0.05 from statsmodels without refitting, versus 0 with refitting (MODELS.md lists full measurements). Setting `huber_refit_rows=0` disables refitting and uses 1.3.0's fixed MAD sketch buckets. Pre-1.4.0 states load with refitting off and resume bit for bit, while newly appearing groups or drift-reset groups refit under the default.
 
-**1.4.0 turned on `quantile`'s refit of its first rows,
-`quantile_refit_rows`, at the same count.** Without decay its one pass
-kept the rows its warm-up took as least squares in its sums at full
-weight. Three wild first targets left the worst of 50 streams 0.22 from
-statsmodels' `QuantReg` after 8,000 rows, against 0.0053 with the refit.
-`quantile_refit_rows=0` turns it off. A state saved before it loads with
-it off.
+**`quantile_refit_rows` turned on at 500 in 1.4.0.** Without decay, single-pass `quantile` kept warm-up rows fitted as least squares at full weight. Three extreme early targets left the worst of 50 streams 0.22 away from statsmodels' `QuantReg` after 8,000 rows, versus 0.0053 with refitting. Setting `quantile_refit_rows=0` turns it off, and pre-1.4.0 states load with it off.
 
-**1.4.0 turned on `marginal(bin_stat="huber")`'s refit of its first rows,
-`bin_refit_rows`.** Spikes in the first rows pull the bins' locations,
-and without decay the bins stay captured. The test ran 50 streams on 16 bins
-with spikes of about 20 scales and no decay. After 2,000 rows at 12% and
-20% spikes, the worst was 1.3 and 3.5 target scales from statsmodels'
-M-location, and 0.015 and 0.14 with the refit. `bin_refit_rows=0` turns it
-off. A state saved by 1.0 to 1.3 loads with the refit off and continues
-exactly.
+**`bin_refit_rows` turned on for `marginal(bin_stat="huber")` in 1.4.0.** Early spikes capture bin locations permanently when decay is off. Testing ran 50 undecayed streams on 16 bins with ~20-scale spikes over 2,000 rows. Against statsmodels' M-location, worst-case error fell from 1.3 (at 12% spikes) and 3.5 target scales (at 20%) to 0.015 and 0.14 with refitting. Passing `bin_refit_rows=0` disables it, and states from 1.0 through 1.3 load with refitting off and continue exactly.
 
-**1.4.0 increased `hmm`'s `warm_rows` from 50 to 1,000 rows** (or
-`n_components` where that is more). The seeding places states where the
-buffered rows are, and 50 rows hold one or two regimes. On three regimes
-lasting about 50 rows each, the worst of 50 seeds put 0.46 of the rows in
-their true state, and 1,000 rows put 0.95. `warm_rows=50` sets the old
-count. A group a saved state had already seeded is past its warm-up, so
-the new count does not reach it.
+**`hmm`'s `warm_rows` increased from 50 to 1,000 in 1.4.0 (or `n_components` if larger).** Fifty rows typically span only one or two regimes, starving initial state seeding. Across 50 seeds on three ~50-row regimes, worst-case true-state accuracy jumped from 0.46 at 50 rows to 0.95 at 1,000 rows. Passing `warm_rows=50` restores the old count, and already-seeded groups in saved states are unaffected.
 
-**1.5.0 increased `refit_budget` from 256 to 320 MiB.**
-The budget bounds the rows that the refits of all of a spec's groups hold.
-Each group reserves the most its refit can hold when the bank first sees
-it. The group whose reservation would pass the budget keeps its one-pass
-fit, and so does every new group after it. The same release keeps 48 more
-bytes for each held row: 8 for the row's one-pass residual, and 40 for its
-place in the tree that the residuals' exact median is read from while the
-refit waits.
-At 5 features and 500 rows a target now reserves 124 KB where it reserved
-100 KB, so 256 MiB would refit 2,164 such targets where it refit 2,684.
-320 MiB refits 2,706. Where the budget binds, a bank holds up to 64 MiB
-more, the difference between the two bounds. `refit_budget=256` restores
-the old bound. A bank saved under the old default resumes under the new
-one. The groups it gave up stay given up, every group it holds goes on to
-the bit, and the groups it first sees after the load refit until 320 MiB
-is reserved.
+**`refit_budget` increased from 256 MiB to 320 MiB in 1.5.0.** This budget caps total memory reserved across all groups' refit buffers. Once full, additional groups fall back to single-pass fitting. Release 1.5.0 added 48 bytes per buffered row (8 bytes for the one-pass residual and 40 bytes for an ordered tree maintaining exact medians during warm-up). At 5 features and 500 rows, per-target reservation grew from 100 KB to 124 KB, dropping 256 MiB capacity from 2,684 targets to 2,164. Increasing the default to 320 MiB accommodates 2,706 targets (at most 64 MiB extra peak memory when bound). Passing `refit_budget=256` restores the old cap. Saved states resume under the new cap: skipped groups stay skipped, buffered groups continue bit for bit, and newly seen groups reserve up to 320 MiB.
 
-**The same release changed `corrchange(kind="window")`'s
-`permute_every_rows` from 50 to `window_rows`.** Without a fixed `crit`,
-the critical value is a quantile of `n_perm` draws, each a shuffle of the
-two windows' pooled rows. One redraw costs `n_perm · window_rows · k²`
-for `k` features, so a redraw every 50 rows cost more a row the longer
-the window. A redraw once a window's length of rows costs `n_perm · k²` a
-row, whatever the window. Each critical value is then in force for one
-shift of the windows, after which they share no row with the windows it
-was drawn from. The test's size stayed near `alpha`: at alpha 0.05 and 200
-draws, 4.8% to 5.2% of non-overlapping spans of rows with no change were
-flagged, at windows of 50 to 400 rows. `permute_every_rows=50` restores
-the old schedule of draws. A saved state keeps the value it was saved
-with, given or a default. So a bank saved under the old default goes on
-redrawing every 50 rows, and a group it first sees after the load redraws
-every `window_rows` rows.
+**`corrchange(kind="window")`'s `permute_every_rows` changed from 50 to `window_rows` in 1.5.0.** Without a fixed `crit`, each redraw shuffles both windows' pooled rows across `n_perm` draws at work `n_perm · window_rows · k²` for `k` features. Redrawing every 50 rows grew slower with window length, whereas redrawing every `window_rows` rows holds per-row work at `n_perm · k²` regardless of window size and refreshes thresholds once windows become disjoint. Empirical false-positive rates stayed near `alpha` (4.8% to 5.2% at alpha 0.05 and 200 draws across windows of 50 to 400 rows). Passing `permute_every_rows=50` restores the old schedule. Saved states preserve their saved cadence for existing groups while newly seen groups use `window_rows`.
 
-**2.1.0 made `marginal`'s `bin_warm_rows` follow `bins`.** The bins' edges
-are quantiles of the first `bin_warm_rows` learned rows. An edge at
-probability `q` read from `n` rows is off by `sqrt(q (1 - q) / n)` in rank,
-most at the median edge. So the rows that hold every edge within a quarter
-of a bin grow with the square of `bins`: `ceil(125 · bins² / 32)`. That is
-the old 1,000 at the default 16 bins, so a spec that leaves `bins` at 16
-fits as before. At 4 bins the bins are learned from 63 rows, and at 64 from
-16,000, where 1,000 rows put the median edge half a bin off. Where
-`bin_budget` cannot hold that many rows, the default is cut to the rows it
-can, and the bank says so in a warning. `bin_warm_rows=1000` restores the
-old count.
+**`marginal`'s `bin_warm_rows` scaled with `bins` in 2.1.0.** Quantile bin edges at probability `q` estimated from `n` rows carry rank error `sqrt(q (1 - q) / n)`, peaking at the median. Holding every edge within a quarter bin requires `ceil(125 · bins² / 32)` rows. That equals 1,000 at the default 16 bins, drops to 63 rows at 4 bins, and rises to 16,000 rows at 64 bins (where 1,000 rows left the median edge half a bin off). If `bin_budget` cannot fit that count, the bank caps it with a warning. Passing `bin_warm_rows=1000` restores the fixed count.
 
 ### How an old name is refused
 
-**2.0 reads no name under an old spelling: a renamed name is refused, and
-the error names the new one.** The 1.x series read the parameters,
-functions, keywords and call forms renamed since 2026-10-11 under their old
-names, with a `PolarsOnlineDeprecationWarning`. 2.0 removes each of those
-forwards. The output fields and frame columns renamed at 1.0.0 were never
-read under their old names, and the spec parameters renamed up to
-2026-10-07 were already refused.
+**Version 2.0 refuses all deprecated aliases with errors naming their current spelling.** Every renamed parameter, function, keyword, or call form that emitted `PolarsOnlineDeprecationWarning` in 1.x fails in 2.0. Output fields and frame columns renamed at 1.0.0 were never aliased, and spec parameters renamed through 2026-10-07 were refused already.
 
-A spec builder's old keyword, a spec dict's old key, a TOML file's old key
-and an old word of a spec parameter fail alike. The error is a
-`TypeError` from a builder or a function, and a `ValueError` from a spec
-dict, a TOML file or a word: `kmeans(k=3)` fails with `k was renamed
-n_clusters`, and `init="kmeanspp"` with `the old name of "k-means++"`. A
-name another model still takes, such as `ewridge`'s `k` as a feature, is
-not touched. A name that has no current spelling to point to, or whose
-model takes none, gets the plain unknown-name error.
+Old spec-builder keywords, spec-dict keys, TOML keys, and string parameter values fail consistently. Builders and functions raise `TypeError`, while spec dicts, TOML configs, and string values raise `ValueError`. For example, `kmeans(k=3)` reports `k was renamed n_clusters`, and `init="kmeanspp"` reports `the old name of "k-means++"`. Valid names on other models (such as `ewridge` with a feature named `k`) stay unaffected, and unrecognized names raise standard unknown-name errors.
 
-**One kind of name is still read under its old path: a window operator
-2.0 exported at the root of `rheon.polars`.** The operators live in
-`rheon.polars.ops`. `rp.ewm_mean`, `rp.ewm_quantile`, `rp.ewm_rate`,
-`rp.ewm_std`, `rp.ewm_sum`, `rp.ewm_var` and `rp.increment` still work,
-each with a `RheonDeprecationWarning` naming its `rp.ops` path, and give
-the same expression; the next major release removes them.
+**Seven root-level window operator exports remain deprecated aliases in `rheon.polars`.** Window operators live under `rheon.polars.ops`. Root aliases `rp.ewm_mean`, `rp.ewm_quantile`, `rp.ewm_rate`, `rp.ewm_std`, `rp.ewm_sum`, `rp.ewm_var`, and `rp.increment` still return identical expressions while emitting `RheonDeprecationWarning` pointing to `rp.ops`. The next major release removes them.
 
 ### Names that changed
 
-**Each name renamed or removed since 0.x has one current name or
-replacement, listed by its old name.** Older pages, notes and the
-CHANGELOG use the names of their day. The table writes an old name with
-`po.`, the 1.x package, and a current one with `rp.` (`rheon.polars`) or
-`rheon.`. On 2026-10-02 the
-public parameters and output fields were renamed to Polars' words. A few
-other changes renamed one name each, and four surfaces were removed. A
-spec that passes a parameter renamed on 2026-10-02 is refused, and the
-message names the new one. On 2026-10-11 the parameters took the names they
-keep at 1.0: scikit-learn's for the mixture, clustering and changepoint
-models, and one name for one thing across the models. At 1.0.0 the output
-fields and frame columns took one grammar, and a few functions and keywords
-were renamed. The 1.x series read those old names with a
-`PolarsOnlineDeprecationWarning`; 2.0 refuses every one of them, naming the
-new spelling (see [How an old name is refused](#how-an-old-name-is-refused)).
+**Every symbol renamed or removed since 0.x maps to one current spelling or replacement.** Older notes and CHANGELOG sections use the names of their release era, written below with `po.` for 1.x and `rp.` (`rheon.polars`) or `rheon.` for 2.x. Major renames occurred on 2026-10-02 (aligning parameters and outputs with Polars), 2026-10-11 (aligning clustering, mixture, and changepoint parameters with scikit-learn), and 1.0.0 (unifying output-field and column grammar), alongside four API removals. In 2.0, passing any renamed parameter or alias fails with an error naming its current replacement ([How an old name is refused](#how-an-old-name-is-refused)):
 
 | a dated section or record says | the name now | changed in |
 |---|---|---|
@@ -512,33 +255,11 @@ new spelling (see [How an old name is refused](#how-an-old-name-is-refused)).
 
 ### State files across releases
 
-**A state file a build of 1.0 or later saved loads in every 1.x and 2.x
-build after it, and a state file a 0.x release saved does not load in 1.0
-or later.** A
-[state](GLOSSARY.md#saving-and-serving) is everything a bank has learned.
-The oldest layout a build loads stays at 1.0's for the whole 1.x and 2.x
-series, and each change to a state's layout ships a loader for the layout before
-it. A 0.x state is refused by its schema version, with an error that says
-to fit the bank again on its input ([A bank's state and resuming
-it](explanation/state-and-resuming.md)). The 0.x releases wrote schema 14
-(0.10.0), 17 (0.11.1), 19 (0.12.0) and 20 (0.13.0), all below 1.0's 61,
-so every release from 1.0 on refuses each file they saved.
+**State files saved by 1.0 or newer load in every subsequent 1.x and 2.x release, whereas 0.x state files do not load in 1.0+.** A [state](GLOSSARY.md#saving-and-serving) holds everything a bank has learned. Every schema change ships a migration loader back to 1.0's schema 61. Pre-1.0 releases wrote older schemas: 14 (0.10.0), 17 (0.11.1), 19 (0.12.0), and 20 (0.13.0). Version 1.0+ refuses those files with an error directing you to refit on the input ([A bank's state and resuming it](explanation/state-and-resuming.md)).
 
-**A saved state of each kind, frozen in the test suite, checks this
-promise three ways,** apart from the states of a model whose computation a
-release changed. The current layout's
-frozen states load, continue to the bit, and save back byte for byte. A
-previous layout's frozen states load through its loader, continue to the
-bit, and save back as the current layout's bytes of the same case. So,
-outside those cases, the loader turns a state into what the newer release
-writes from the same rows. [Why a state loads in later
-versions](explanation/state-and-resuming.md#why-a-state-loads-in-later-versions)
-gives the reasons.
+**Frozen reference state files in the test suite verify three guarantees for unchanged computations.** Current-layout fixtures load, resume bit for bit, and re-save byte for byte. Previous-layout fixtures migrate through their loaders, resume bit for bit, and re-save as exact current-layout bytes. See [Why a state loads in later versions](explanation/state-and-resuming.md#why-a-state-loads-in-later-versions) for how migration loaders preserve continuity.
 
-**Where a release changed how a model computes, most states saved before
-it keep the rule they were fitted under and go on to the bit.** The cases
-that do not are described in the CHANGELOG entry of the release that made
-the change. Those of the releases up to 1.5.0 are also in this list:
+**When a release changes how a model computes, most pre-change states keep their original rule and resume bit for bit.** Releases with tolerance or behavior differences note them in the CHANGELOG, and those through 1.5.0 are summarized here:
 
 | a state saved by | holding | how it goes on after the load |
 |---|---|---|
@@ -556,129 +277,67 @@ the change. Those of the releases up to 1.5.0 are also in this list:
 | 1.5.0 or earlier | a window run's state, or a window formula inside a bank's state | it loads and saves back the same bytes, and continues within 1e-12 relative, not to the bit, once a row after the load has a gap of a hundredth of a half-life or more (a row's held mass is taken from the discount's own `exp2` from there up). A gap below that, and `ewm_sum`, `ewm_rate` and `ewm_quantile`, are as before |
 | 1.5.0 or earlier | a window run's state, or a window formula inside a bank's state, whose call has an `ewm_sum` with the default `min_samples` | it is refused as another call, since the default of a sum is now 0 and the state's call says 1. An expression that says `min_samples=1` resumes it, with its nulls where a window holds no value |
 
-**A window run's state, a `refresh_time` state and a pipeline checkpoint
-are held to the same promise,** a formula target inside a bank's state too.
+**Window-run states, `refresh_time` states, pipeline checkpoints, and formula targets inside bank states obey the exact same contract.**
 
-**The state files of every release on PyPI are checked against each new
-release before it ships.** The releases from 1.0 on are read from PyPI, so a
-release is checked from the moment it is uploaded. Each spec of a fixed
-workload is fitted under each release on the first half of a stream and
-saved. The new release must refuse each 0.x file by its version, with the
-message to "fit it on its input". It must load each file of 1.0 or later and go on
-over the second half to the bit, against its own fit of both halves. Two
-cases differ by design: the states of a model whose computation a release
-changed, and the specs whose numbers a CHANGELOG entry moved since that release. An
-`ewridge` with `gram_block_rows` set, saved by 1.0.0 or 1.0.1, whose target sums 1.1.0 took in
-another order, goes on within 5.2e-16 of the new release's own. [The state
-files of earlier
-releases](RELEASE-READINESS.md#the-state-files-of-earlier-releases) has
-how the test runs.
+**Pre-release tests verify state files produced by every published PyPI release.** Because releases from 1.0 onward are read from PyPI automatically, every new upload enters coverage immediately. Each release fits a standard workload on the first half of a stream and saves state. The new build must refuse every 0.x file with the message `"fit it on its input"` and load every 1.0+ file, resuming the second half bit for bit against a fresh two-half run. Only models with documented computational changes or declared CHANGELOG numeric shifts differ — for instance, `ewridge` with `gram_block_rows` saved by 1.0.0 or 1.0.1 continues within `5.2e-16` after 1.1.0 reordered target sums. See [The state files of earlier releases](RELEASE-READINESS.md#the-state-files-of-earlier-releases) for test details.
 
 ## The Polars range
 
-**Moving the Polars floor up needs a minor release, and dropping a Polars
-major version a major one.** A resolver that installs the new release
-upgrades Polars with it, inside the same Polars major, so no code has to
-change for a higher floor. If you must stay on an older Polars, stay on
-the older minor of this package:
+**Increasing the Polars floor requires a minor release, while dropping a Polars major version requires a major release.** Package resolvers upgrade Polars within the same major version alongside a minor upgrade of rheon, keeping user code intact. Pin an older minor of rheon if your environment requires an older Polars:
 
 | a change to the Polars range | the release it needs |
 |---|---|
 | widening it to admit a newer Polars | minor |
 | moving the floor up | minor |
-| capping it below a Polars that broke this library, as [Move the Polars range](contributing/move-the-polars-range.md) describes | patch |
+| capping it below a Polars that broke this library ([Move the Polars range](contributing/move-the-polars-range.md)) | patch |
 | dropping a Polars major version | major |
 
 ### What is pinned
 
-**The wheel carries its own Rust `polars`, pinned exactly, and shares one
-process with the py-polars you install.** Data crosses between the two
-only through the interfaces that [Polars
-interfaces](explanation/polars-interfaces.md) describes, so py-polars can
-be any version in the range:
+**Each wheel embeds its own exact Rust `polars` version inside the same process as your installed py-polars.** Data crosses between the two only across the boundaries in [Polars interfaces](explanation/polars-interfaces.md), letting py-polars vary freely within the supported range:
 
 | py-polars | rust polars | pyo3-polars | pyo3 | Python |
 |---|---|---|---|---|
 | **>= 1.37.0, < 3** (built and tested against 2.0.0) | 0.55.2 | 0.28 | 0.29 | ≥ 3.12 (`abi3-py312`) |
 
-**The lowest py-polars depends on what you use:**
+**The minimum py-polars version depends on which interface you call:**
 
 | what you use | the lowest py-polars | why |
 |---|---|---|
-| `ModelBank` alone | 1.28.1 | the release that added the `PySeries._export` it calls |
-| every call that reads a query, such as `lf.rheon.fit_predict`, `lf.rheon.predict`, `ModelBank.fit` and `ModelBank.fit_predict_batches`, `with_windows` and `refresh_time` | 1.37.0 | they read the query one chunk at a time, with `LazyFrame.collect_batches`, which before 1.37.0 reads ahead of a slower reader without limit ([The floor and the ceiling](#the-floor-and-the-ceiling)) |
-| the examples that stream a DuckDB, ADBC or pyarrow source into a bank | 1.43.0 | for `pl.scan_arrow_c_stream` |
+| `ModelBank` alone | 1.28.1 | first release providing `PySeries._export` |
+| streaming query calls (`lf.rheon.fit_predict`, `lf.rheon.predict`, `ModelBank.fit`, `ModelBank.fit_predict_batches`, `with_windows`, `refresh_time`) | 1.37.0 | streams chunks via `LazyFrame.collect_batches`, which read ahead without bound before 1.37.0 ([The floor and the ceiling](#the-floor-and-the-ceiling)) |
+| streaming DuckDB, ADBC, or pyarrow into a bank | 1.43.0 | requires `pl.scan_arrow_c_stream` |
 
 ### The floor and the ceiling
 
-**The floor is 1.37.0, because older py-polars reads a query faster than
-the bank takes its chunks, and holds what it has read.** Below it, a
-query reading a file held the whole file in memory: reading a 1 GB parquet
-file to its end as a query held 1.6 GB on 1.34.0 and 1.36.1, against 0.33 GB
-on 1.37.0.
+**The floor is 1.37.0 because older py-polars versions read queries ahead without backpressure.** Below 1.37.0, streaming a 1 GB Parquet file held the entire input in RAM — peaking at 1.6 GB on 1.34.0 and 1.36.1 versus 0.33 GB on 1.37.0.
 
-**The ceiling, `<3`, admits every 2.x on the strength of 2.0.0, the pin,
-on which the whole suite passes at every change.** Two runs hedge it: the blocking newest-Polars leg of every release,
-and the weekly run on the newest Polars. [Why the range is 1.37.0 to
-3](explanation/polars-interfaces.md#why-the-range-is-1370-to-3) gives the
-measurements behind both ends.
+**The `<3` ceiling admits all 2.x releases based on the pinned 2.0.0 test suite.** Two continuous checks hedge that ceiling: a blocking newest-Polars leg on every release and a weekly canary against newest Polars. See [Why the range is 1.37.0 to 3](explanation/polars-interfaces.md#why-the-range-is-1370-to-3) for the measurements behind both bounds.
 
 ### Where the suite has passed
 
-**The suite passes on 2.0.0, the pin, at every change, and on the floor,
-1.37.0, before every release and once a month**
-([The runs that watch the
-dependencies](RELEASE-READINESS.md#the-runs-that-watch-the-dependencies)). On
-the floor on 2026-10-12, 6,762 tests passed and 27 skipped: two for a
-Windows-only path spelling, and 25 each naming the newer Polars it needs.
-Most of the 25 check against a Polars function that has changed since,
-and the rest stream a database or a pyarrow reader through
-`pl.scan_arrow_c_stream`. The suite has also passed on 1.38.1, 1.44.1,
-1.44.2 (the pin until 2026-10-08) and 2.0.0rc1 with identical numbers.
-`tests/test_scaffold.py` asserts the pin and the range.
+**The full suite runs on pinned 2.0.0 on every commit, and on the floor, 1.37.0, monthly and before every release ([The runs that watch the dependencies](RELEASE-READINESS.md#the-runs-that-watch-the-dependencies)).** On 2026-10-12 against 1.37.0, 6,762 tests passed and 27 skipped (2 Windows-only path tests and 25 tests declaring newer Polars features such as `pl.scan_arrow_c_stream` or changed Polars helpers). The suite passed with identical numbers on 1.38.1, 1.44.1, 1.44.2 (pinned until 2026-10-08), and 2.0.0rc1. `tests/test_scaffold.py` enforces both the pin and the range.
 
-**The Rust `polars` inside the wheel is 0.55.2, and the command line uses
-it alone:** the `rheon` command never touches py-polars, so the
-py-polars range does not apply to it.
+**The wheel bundles Rust `polars` 0.55.2, and the standalone `rheon` command line uses it exclusively.** Because the command line never imports py-polars, the py-polars range does not apply to it.
 
-[Polars interfaces](explanation/polars-interfaces.md) explains why a
-break on a new Polars is expected maintenance, and which paths to check
-first.
+See [Polars interfaces](explanation/polars-interfaces.md) for why breaking changes on new Polars releases are routine maintenance and which integration paths to inspect first.
 
 ## NumPy
 
-**NumPy is the second optional dependency, beside Polars, as `numpy>=1.26`
-with no ceiling.** It is needed only by the `numpy` extra, `rheon[numpy]`, for
-`rp.sim`, `rheon.corr`, `rheon.gram` and `ModelBank.gram`. The floor follows
-the oldest Python this package supports: NumPy's first wheels for Python
-3.12 are 1.26.0. No run on NumPy 1.26 is recorded.
+**NumPy is optional (`numpy>=1.26`, uncapped) and required only by the `numpy` extra (`rheon[numpy]`).** Only `rp.sim`, `rheon.corr`, `rheon.gram`, and `ModelBank.gram` import NumPy. The 1.26 floor matches Python 3.12's first NumPy wheels (1.26.0), though no test run on 1.26 itself is recorded.
 
-**The newest NumPy blocks a release, and its next release candidate is
-advisory.** Every other job runs on the locked NumPy, so the release runs
-the Python suite with only NumPy upgraded, in two legs:
+**Every release tests against both the newest stable NumPy (blocking) and NumPy's next prerelease (advisory).** Because all other CI jobs use locked NumPy, these two release legs upgrade NumPy alone:
 
 | leg | resolves to | blocks the publish |
 |---|---|---|
-| the newest NumPy | the newest stable that `numpy>=1.26` admits | yes |
-| NumPy's next release candidate | a release candidate while one is out, and the newest stable again otherwise | no |
+| the newest NumPy | newest stable release admitted by `numpy>=1.26` | yes |
+| NumPy's next release candidate | active release candidate when present, otherwise newest stable | no |
 
-The weekly run on the newest dependencies, the canary ([The runs that watch
-the dependencies](RELEASE-READINESS.md#the-runs-that-watch-the-dependencies)),
-runs the advisory leg too. Only NumPy moves in these
-runs, so a red one names it. With no ceiling, a NumPy that breaks this
-library blocks every release until it is fixed or capped, the same trade
-the Polars range makes.
+The weekly dependency canary runs the advisory leg ([The runs that watch the dependencies](RELEASE-READINESS.md#the-runs-that-watch-the-dependencies)). Because only NumPy changes in those legs, any failure isolates NumPy immediately. Leaving the upper bound open mirrors Polars: any breaking NumPy release blocks publishing until fixed or capped.
 
 ## What the x86-64 wheels need
 
-**The x86-64 wheels of `rheon` need a CPU with AVX2, FMA and the rest of
-Polars' default feature set, and `rheon-compat` builds the same package
-for every x86-64 CPU.** Install it as `pip install "rheon-compat[polars]"`. Both are built from one source at one
-version, and both are imported as `rheon`. A Linux (glibc and musl),
-Windows or macOS Intel wheel of `rheon` is compiled for the features
-below, which are the ones Polars builds its own default runtime
-(`polars-runtime-32`) for, as its wheels record them in
-`BUILD_FEATURE_FLAGS`:
+**Default x86-64 wheels of `rheon` require AVX2, FMA, and Polars' default CPU flags, while `rheon-compat` targets baseline x86-64.** Install the compatibility package with `pip install "rheon-compat[polars]"`. Both distributions compile from identical source at the same version and import as `rheon`. Default Linux (glibc and musl), Windows, and macOS Intel wheels require the features matching Polars' `polars-runtime-32` (`BUILD_FEATURE_FLAGS`):
 
 | group | features |
 |---|---|
@@ -686,47 +345,12 @@ below, which are the ones Polars builds its own default runtime
 | AVX | `avx`, `avx2`, `fma` |
 | bit manipulation | `bmi1`, `bmi2`, `lzcnt`, `movbe`, `pclmulqdq` |
 
-That is the x86-64-v3 level of the instruction set, less `f16c` and `xsave`
-and plus `pclmulqdq`. Intel's Haswell (2013) and AMD's Excavator (2015) and
-Zen have all of them; some low-end Intel Celeron, Pentium and Atom parts of
-later years do not, and neither do some virtual machines, which hide features
-from the guest. The ARM wheels, macOS arm64 and Linux aarch64, are unchanged
-and need nothing: they are built for ARM's baseline, with its vector unit.
+This set equals x86-64-v3 minus `f16c` and `xsave`, plus `pclmulqdq`. Intel Haswell (2013), AMD Excavator (2015), and AMD Zen CPUs support all of them. Budget Celeron, Pentium, and Atom chips — plus virtual machines masking host instructions — can lack them. ARM wheels (macOS arm64 and Linux aarch64) target baseline ARM with NEON and need no extra flags.
 
-**Why: the compiler may use the features anywhere, and several models run
-faster.** The same commit was built twice on an Intel Xeon, once for baseline
-x86-64 and once for x86-64-v3, and its output and saved state matched bit for
-bit in every model compared (Rust fuses no multiply and add of its own). The
-instructions the benchmark cases execute fell by a median of 4.3% (from 39%
-fewer in `rcov` to 2.7% more in one case). The time of the benchmark bodies,
-v3 over baseline, was 0.84 for `ew_class`, 0.87 for `ewridge` at 200 features
-and 0.94 at 20, 0.95 for a bank of every moment of `ew_cov`, and 0.96 for a
-window sum. It was 1.01 to 1.02 for `bocpd` and a window mean. `hmm` ran about
-7% slower on that build until its factorization of small matrices was
-written out in the library, after which it ran at about 0.93 of the baseline
-build's time. Only Intel was measured: no AMD machine was available.
+**Using x86-64-v3 speeds up several models with bit-for-bit identical numerical outputs.** Building the same commit on Intel Xeon for baseline x86-64 versus x86-64-v3 produced identical predictions and saved states across every compared model (Rust does not auto-fuse multiply-adds). Executed instructions dropped by a median of 4.3% (ranging from 39% fewer in `rcov` to 2.7% more in one case). Runtime ratios (v3 over baseline) were 0.84 for `ew_class`, 0.87 for 200-feature `ewridge` (0.94 at 20 features), 0.95 for full `ew_cov`, and 0.96 for window sums. `bocpd` and window means ran at 1.01 to 1.02. `hmm` initially ran ~7% slower until hand-written small-matrix factorizations brought it to ~0.93 of baseline. All figures came from Intel hardware, as no AMD host was tested.
 
-**A CPU that lacks a feature gets a warning at import, before the extension
-loads.** `import rheon` reads the CPU's features with the `cpuid`
-instruction, in pure Python, and compares them with the list the wheel was
-built for. A feature missing from the CPU issues a `RuntimeWarning` that
-names it and says to install `rheon-compat`; going on would end in an
-illegal instruction at the first model that used one. The check does nothing
-on ARM, in `rheon-compat`, in a package built from the source
-distribution (which is built for baseline x86-64), and when the environment
-variable `RHEON_SKIP_CPU_CHECK` is set to anything. A CPU the check
-cannot read, because the system refuses executable memory, is not a reason to
-refuse the import: it warns of nothing.
+**Importing `rheon` on an unsupported x86-64 CPU emits a `RuntimeWarning` before loading native code.** Pure-Python `cpuid` inspection checks host flags against the wheel's requirements. Any missing flag warns and recommends `rheon-compat`, because proceeding triggers an illegal instruction crash on the first model call. The check is skipped on ARM, in `rheon-compat`, in sdist builds (baseline x86-64), and whenever `RHEON_SKIP_CPU_CHECK` is set to any value. If the OS denies executable memory for `cpuid`, the check stays silent and allows the import.
 
-**To change from one package to the other, uninstall the first.** The two
-install the same files under `rheon/`, so pip does not stop both being
-installed, and the second install's files replace the first's; uninstalling
-either then removes files the other needs. Run `pip uninstall rheon`
-before `pip install "rheon-compat[polars]"`, and the reverse. Both have wheels
-for macOS (arm64, x86_64), Windows x64 and Linux (x64 glibc and musl, aarch64
-glibc), and an sdist for the rest, so either installs wherever the other
-does; on ARM they are the same build.
+**Uninstall one package before installing the other.** Both packages write to `rheon/`, so pip lets them coexist and overwrite each other's files. Uninstalling either afterward breaks the remaining install. Always run `pip uninstall rheon` before `pip install "rheon-compat[polars]"` (and vice versa). Both packages publish matching wheels for macOS (arm64, x86_64), Windows x64, and Linux (x64 glibc/musl, aarch64 glibc), plus an sdist — and ship identical ARM builds.
 
-**The two share a version number and a state file format, so a state saved by
-one loads in the other.** Nothing in a state file records the instruction set
-the build used.
+**Both packages share exact versions and state formats, so state files transfer freely between them.** Saved states encode no CPU instruction-set metadata.

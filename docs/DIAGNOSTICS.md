@@ -1,18 +1,11 @@
 <!-- kind: reference -->
 # Is the model working?
 
-This reference page lists, for anyone who reads a model's output and
-wants to know whether its predictions can be trusted, each question, the
-diagnostic that answers it and its fields. Each diagnostic is a switch in
-the spec that adds fields to the model's output on every row, or a call in
-`rp.eval` that scores an output after the run.
+This reference maps every diagnostic question about a fitted model to the switch, output fields, thresholds, and limitations that answer it. Each online diagnostic is a spec switch that appends fields to every output row; post-run evaluation lives in `rp.eval`.
 
-[Data quality](DATA-QUALITY.md) asks whether the data can be
-learned from at all. This page asks whether the model learned from it well.
+Where [Data quality](DATA-QUALITY.md) checks whether your input stream is fit to learn from, this page checks whether the model actually learned well from it.
 
-Here is a stream whose relationship changes halfway: the slope on `x1`
-flips from 0.5 to −0.5 at row 3,000. A ridge regression with a half-life of
-200 rows is fitted with one diagnostic for each of three questions:
+To see diagnostics in action, consider a 6,000-row stream where the true slope on `x1` flips from `0.5` to `−0.5` at row 3,000. This example fits an exponentially weighted ridge regression (`half_life=200`) with three diagnostic groups enabled — running accuracy (`emit_metrics`), calibration (`emit_calibration`), and structural breaks (`emit_breaks`):
 
 ```python
 import numpy as np
@@ -20,7 +13,7 @@ import polars as pl
 
 from rheon import polars as rp
 
-# y = 1.0 x0 + b x1 + noise, where b flips from 0.5 to -0.5 at row 3,000 of 6,000.
+# Simulate y = 1.0 * x0 + b * x1 + noise, flipping b from 0.5 to -0.5 at row 3,000.
 rng = np.random.default_rng(0)
 n, at = 6_000, 3_000
 x0, x1 = rng.standard_normal((2, n))
@@ -28,16 +21,16 @@ y = 1.0 * x0 + np.where(np.arange(n) < at, 0.5, -0.5) * x1 + rng.standard_normal
 pl.DataFrame({"t": np.arange(n, dtype=float), "x0": x0, "x1": x1, "y": y}).write_parquet("flip.parquet")
 lf = pl.scan_parquet("flip.parquet")
 
-# A ridge with one diagnostic for each of the three questions.
+# Enable running accuracy, calibration, and break diagnostics on one ridge spec.
 model = rp.spec.ewridge(
     "ridge", targets=["y"], features=["x0", "x1"], clock="t", gap_cap=5.0, half_life=200.0,
-    emit_metrics=True,  # how good is it: ic_y, r2_y, hit_rate_y
-    emit_calibration=True,  # is it scaled right: calibration_slope_y, _intercept_y, _wald_y
-    emit_breaks=True,  # has it broken: studentized_y, cusum_y, cusum_sq_y, break_wald_y
+    emit_metrics=True,  # running accuracy: ic_y, r2_y, hit_rate_y
+    emit_calibration=True,  # prediction scaling: calibration_slope_y, _intercept_y, _wald_y
+    emit_breaks=True,  # break tests: studentized_y, cusum_y, cusum_sq_y, break_wald_y
 )
 out = lf.rheon.fit_predict([model]).rheon.unnest([model]).collect()
 
-# Each diagnostic's share of rows past its threshold before and after the flip, and its first row after.
+# Compare each flag's trigger rate before and after the slope flip, plus its first trigger row.
 before, after = pl.col("t").is_between(1_000, at - 1), pl.col("t") >= at
 flags = {
     "calibration_wald > 5.99": pl.col("calibration_wald_y") > 5.99,
@@ -51,7 +44,7 @@ for name, flag in flags.items():
     share_after = out.filter(after).select(flag.mean()).item()
     first = out.filter(after & flag)["t"].min()
     print(f"{name:24} {share_before:>17.1%} {share_after:>17.1%} {'-' if first is None else f'{first:.0f}':>16}")
-# R² just before the flip, and as the fit relearns after it.
+# Print running R² right before the flip and as the fit relearns afterward.
 r2 = out.filter(pl.col("t").is_in([2_999.0, 3_100.0, 3_300.0, 5_999.0]))["r2_y"]
 print("r2_y at rows 2,999, 3,100, 3,300 and 5,999: " + ", ".join(f"{v:.2f}" for v in r2))
 ```
@@ -65,56 +58,33 @@ break_wald > 21.1                     0.0%             76.8%             3059
 r2_y at rows 2,999, 3,100, 3,300 and 5,999: 0.51, 0.43, 0.44, 0.55
 ```
 
-`break_wald` sees the flip 59 rows after it, and it stays past its
-threshold on 77% of the rows after. It is the Wald distance between two
-fits of the same regression, one at the diagnostic's memory and one at four
-times it, and it grows when a coefficient moves. The two CUSUMs watch the
-residuals' mean and spread. After the flip they pass 3 on 1.8% and 2.8% of
-the rows, well above the 0.3% they pass on a stream with no break, but far
-below `break_wald`'s 76.8%. A
-slope that flips on a feature centered at zero leaves the residuals' mean at
-zero, so the CUSUM barely sees it. The spread grows only while the fit
-catches up, so the CUSUM of squares fires early and briefly. The calibration
-stays quiet because the fit forgets: within a few half-lives it has learned
-the new slope, and its predictions are scaled right again. The running R²
-falls from 0.51 before the flip to 0.43 a hundred rows after, and is back
-to 0.55 by the end. Each question below has a section of its own: which
-diagnostic answers it, what that diagnostic cannot see, and a link to the
-how-to page whose recipe runs it.
+`break_wald` catches the slope flip 59 rows after row 3,000 and stays above threshold on 76.8% (nearly 77%) of subsequent rows. It computes the Wald distance between two internal regressions — one at the diagnostic's memory and one at four times that memory — so it reacts directly when any coefficient shifts.
 
-**Every recipe on this page, and on the how-to pages it links, is a
-complete program.** Each recipe generates its data
-with the answer planted, saves it to parquet and reads it back with
-`pl.scan_parquet`, as a stream too large to hold would be read. Its output
-is shown below it. `tests/test_diagnostics_page.py` runs this page's
-recipes, and `tests/test_kind_pages.py` runs the how-to pages'. Each holds
-its output to what is shown, so none goes stale. A number past a
-million in an output is a model that has blown up. Its digits depend on
-the platform's rounding, so the test holds such a number only to being past
-a million. Warnings that a recipe raises, such as a `ReadinessWarning`, go
-to the standard error stream and are not shown.
+By contrast, `cusum` and `cusum_sq` track residual mean and variance. After the flip, they exceed 3 on only 1.8% and 2.8% of rows (above their 0.3% baseline, yet far below `break_wald`'s 76.8%). Because `x1` has mean zero, flipping its slope leaves the mean residual at zero and keeps `cusum` largely blind. Residual variance spikes only briefly while the model adapts, so `cusum_sq` fires early and then subsides. `calibration_wald` stays quiet because exponential decay relearns the new slope within a few half-lives, and running `r2_y` dips from 0.51 to 0.43 before recovering to 0.55.
 
-These are the words of the library that the page uses:
+**Every recipe on this page and its linked how-tos is verified automatically.** Each script generates synthetic data with known ground truth, writes Parquet, and scans it lazily with `pl.scan_parquet`. `tests/test_diagnostics_page.py` checks this page's recipes and `tests/test_kind_pages.py` checks the linked how-tos against their shown outputs. Warnings written to stderr (such as `ReadinessWarning`) are omitted from output blocks, and blown-up outputs above one million are verified by magnitude alone because trailing digits depend on platform rounding.
 
-| word | what it means here |
+Core terms used throughout this reference:
+
+| term | meaning |
 |---|---|
-| spec | one model's description: the model, the columns it reads, and how it treats time. `rheon.spec.ewridge(...)` makes one, and [MODELS.md's model table](MODELS.md#the-models-at-a-glance) lists every kind |
-| bank | `rp.ModelBank`, a model bank: a set of models, one for each spec and group, fitted together over the same rows |
-| EW | exponentially weighted: each row's weight halves every half-life of the memory given |
-| slot | one prediction of one target, at one point of a grid such as a list of ridge values. A diagnostic writes one field per slot, suffixed with the target, as `cusum_y` |
-| out-of-sample | a row's prediction is made before the model learns from the row, so its residual `resid = y − pred` is one the model has not seen |
-| `half_life` | each row's weight halves every `half_life` of the clock column, or of the rows when there is no clock. `inf` forgets nothing |
-| memory | a diagnostic's own half-life, its `*_half_life` keyword. `inf` runs it once over the whole stream |
-| Kish size | `n_kish = (Σw)² / Σw²`: the number of equally weighted rows that a set of decayed weights is worth, `2.885 × half_life` rows in steady state |
-| `weight_sum` | the weight a model has accumulated before the row: a weight, which counts rows only when nothing decays |
+| spec | a model's definition — model kind, input columns, and clock policy — created via builders like `rheon.spec.ewridge(...)` ([all models](MODELS.md#the-models-at-a-glance)) |
+| bank | `rp.ModelBank`: a collection of models (one per spec and group) fitted in parallel over the same stream |
+| EW | exponentially weighted: each learned row's weight halves every half-life along the configured clock |
+| slot | one target prediction at one grid point (for example, one ridge value in a list); per-slot diagnostics suffix their fields by target, as in `cusum_y` |
+| out-of-sample | predicted strictly before the model learns the row, so `resid = y − pred` reflects unseen data |
+| `half_life` | clock distance (or row count without a clock) over which a row's weight halves; `inf` disables decay |
+| memory | a diagnostic's own half-life (`*_half_life`); `inf` accumulates once across the entire stream |
+| Kish size | `n_kish = (Σw)² / Σw²`: effective count of equal-weight rows represented by decayed weights (`2.885 × half_life` rows in steady state) |
+| `weight_sum` | accumulated decayed weight before learning the current row (equals a row count only without decay) |
 
-Each question, the diagnostic that answers it, and its fields:
+Use this decision table to jump straight to the right diagnostic for your question:
 
-| question | switch or call | fields, per slot `<t>` | section |
+| question | switch or call | output fields (per slot `<t>`) | section |
 |---|---|---|---|
 | is it scaled right? | `emit_calibration`, `emit_spiegelhalter` | `calibration_slope_<t>`, `calibration_intercept_<t>`, `calibration_wald_<t>`, `spiegelhalter_<t>` | [Is it scaled right?](#is-it-scaled-right) |
 | has it broken? | `emit_breaks`, `emit_drift` | `studentized_<t>`, `cusum_<t>`, `cusum_sq_<t>`, `break_wald_<t>`, `drift_<t>` | [Has it broken?](#has-it-broken) |
-| can its t be trusted? | `emit_se_coef`, `emit_robust_se` | `se_coef`, `se_coef_hc0`, `se_coef_hac`, beside `coef` | [Can its t be trusted?](#can-its-t-be-trusted) |
+| can its t be trusted? | `emit_se_coef`, `emit_robust_se` | `se_coef`, `se_coef_hc0`, `se_coef_hac`, alongside `coef` | [Can its t be trusted?](#can-its-t-be-trusted) |
 | what is it missing? | `emit_specification`, `emit_arch_lm`, `emit_white`, `emit_autocorr` | `ljung_box_<t>`, `breusch_pagan_<t>`, `ramsey_reset_<t>`, `arch_lm_<t>`, `white_<t>`, `autocorr_<t>` | [What is it missing?](#what-is-it-missing) |
 | are its tails heavy? | `emit_tails` | `skew_<t>`, `kurtosis_<t>`, `jarque_bera_<t>` | [Are its tails heavy?](#are-its-tails-heavy) |
 | which row moved it? | `emit_influence`, `emit_cooks_distance`, `emit_dfbetas` | `influence_<t>`, `cooks_distance_<t>`, `dfbetas` | [Which row moved it?](#which-row-moved-it) |
@@ -124,125 +94,59 @@ Each question, the diagnostic that answers it, and its fields:
 | is it ready? | `min_weight`, `min_settled_frac`, `max_error_inflation`, `emit_error_inflation`, `emit_target_weight` | `weight_sum`, `settled_frac`, `withheld_reason`, `error_inflation_<t>`, `weight_sum_<t>` | [Is it ready?](#is-it-ready) |
 | how wide is its error? | `emit_sigma`, `emit_zscore`, `resid_quantiles`, `conformal`, `conformal_symmetric`, `emit_conformal_p` | `sigma_<t>`, `zscore_<t>`, `abs_resid_q<p>_<t>`, `lo_<t>`, `hi_<t>`, `coverage_<t>`, `lo_c<lvl>_<t>`, `hi_c<lvl>_<t>`, `coverage_c<lvl>_<t>`, `conformal_p_<t>` | [How wide is its error?](#how-wide-is-its-error) |
 
-[Check a two-stage fit](how-to/check-a-two-stage-fit.md)
-checks a two-stage fit stage by stage with these diagnostics, and [Test a
-detector on known truth](how-to/test-a-detector-on-known-truth.md) scores a
-regime or break detector against streams whose truth is known.
+For end-to-end diagnostic workflows, see [Check a two-stage fit](how-to/check-a-two-stage-fit.md) and [Test a detector on known truth](how-to/test-a-detector-on-known-truth.md).
 
 ## How the diagnostics work
 
-[How the diagnostics work](explanation/how-diagnostics-work.md) explains
-why each diagnostic keeps a memory of its own, when it starts to read, how
-to read a statistic that is read on every row, and how a fit built in
-stages is checked stage by stage.
+Every online diagnostic runs inside the bank's single forward pass using strictly out-of-sample residuals and its own bounded state. For the conceptual design — why diagnostics keep separate memories, when they begin folding rows, and how to interpret per-row test streams — see [How the diagnostics work](explanation/how-diagnostics-work.md).
 
 ### Out-of-sample, by construction
 
-**Every residual a diagnostic reads was made before the model learned from
-its row.** A bank predicts a row, records the residual, and only then
-learns the row. So a diagnostic built from those residuals is
-out-of-sample, as Dawid's (1984) evaluation is. It judges the predictions the
-model actually made, in the order it made them, on targets it had not yet
-seen. Nothing has to be held out, and nothing is refitted.
+**Every residual fed to a diagnostic comes from a prediction made before the model learns that row.** The bank predicts row `t`, records the residual, and only then learns row `t`. Every diagnostic therefore evaluates real production predictions in arrival order without holding out data or refitting, matching Dawid's (1984) sequential evaluation framework.
 
-**Run once, that residual is Brown, Durbin and Evans' (1975) recursive
-residual, which is why the classical tests apply without a refit.** For
-least squares on the rows before `t`, with coefficients `b_{t−1}` and Gram
-`X'X` over those rows,
+**Without decay (`inf`), standardized out-of-sample residuals are exact Brown, Durbin, and Evans (1975) recursive residuals, so classical tests apply with zero refitting.** For least squares fitted on rows before `t` with coefficients `b_{t−1}` and Gram `X'X`:
 
 ```text
 v_t = (y_t − x_t' b_{t−1}) / sqrt(1 + x_t' (X'X)⁻¹ x_t)
 ```
 
-Under a constant relationship with independent Gaussian noise of variance
-`σ²`, the `v_t` are independent `N(0, σ²)`. A residual from the final fit
-is not: the fit has seen it, so the residuals are correlated and shrunk
-toward zero. The denominator is the model's `error_inflation`, so
-`resid / error_inflation` is `v_t`. `ewridge`, `rls` and `kalman` keep the
-factor, and on the other models 1 stands in. The CUSUM, the CUSUM of squares,
-Ljung-Box, Breusch-Pagan, RESET and Jarque-Bera all read these residuals,
-and run once with no ridge each matches statsmodels' test on the same rows
-(`tests/test_second_opinion_diagnostics.py`).
+Under a constant linear model with independent Gaussian noise of variance `σ²`, the recursive residuals `v_t` are independent `N(0, σ²)` — unlike in-sample residuals, which are correlated and shrunk toward zero. The denominator is the model's `error_inflation`, so `resid / error_inflation` equals `v_t` on `ewridge`, `rls`, and `kalman` (and defaults to 1 on models that do not track leverage). CUSUM, CUSUM of squares, Ljung-Box, Breusch-Pagan, RESET, and Jarque-Bera all consume `v_t`; run without decay or ridge, every test matches statsmodels on the exact same rows (`tests/test_second_opinion_diagnostics.py`).
 
 ### One memory per diagnostic: run once or windowed
 
-**Each diagnostic keeps one set of running sums per slot, with a half-life of its
-own.** Its keyword is the switch's name with `_half_life`, as
-`calibration_half_life`. Left out, it is the fit's own memory, except for
-the calibration, whose memory is four times it. `inf` runs the diagnostic
-once over the whole stream.
+**Each diagnostic maintains its own running sums per slot with a dedicated `*_half_life` keyword** (such as `calibration_half_life`). By default, every diagnostic inherits the fit's own memory except calibration, which uses four times that memory. Setting `inf` runs the diagnostic once across the entire stream.
 
-**The fit's own memory equals its half-life, apart from two fits whose
-memory another parameter sets.** Under `window_size`, it is the half-life whose
-exponential weights have the window's Kish size. A window of `W` rows is
-worth `W` rows, and weights `λ^i` are worth `(1 + λ)/(1 − λ)`. So `λ = (W −
-1)/(W + 1)`, and the half-life is `ln 2 / ln((W + 1)/(W − 1))` rows, about
-`W / 2.885`. On a clock column the window is in clock units, and the
-half-life is `W ln 2 / 2` of them. A window beside a half-life takes the
-Kish size of the decayed weights cut at the window. `kalman` forgets its
-coefficients at `coef_half_life`, so its diagnostics read at that, the
-shortest finite one where it gives one per coefficient. The CUSUM's null
-share alone reads the intercept's entry, since the intercept is what
-absorbs a level. Under `window_size` that share reads the window itself
-([Has it broken?](#has-it-broken)).
+**A fit's memory equals `half_life`, with two special cases:**
 
-| form | memory | what it is | use it beside |
+- **Under a hard window (`window_size`):** memory equals the exponential half-life with the same Kish size as the window. A row window of width `W` carries Kish size `W`, whereas exponential weights `λ^i` carry Kish size `(1 + λ)/(1 − λ)`. Equating the two gives `λ = (W − 1)/(W + 1)` and half-life `ln 2 / ln((W + 1)/(W − 1))` (about `W / 2.885` rows). On a clocked window, the equivalent half-life is `W ln 2 / 2` clock units; combining `window_size` with `half_life` uses the truncated decayed Kish size.
+- **On `kalman`:** coefficients forget at `coef_half_life`, so diagnostics adopt `coef_half_life` (or the shortest finite entry when given a per-coefficient list). One subtlety: CUSUM's null-variance adjustment reads the intercept's entry alone because the intercept absorbs level shifts, while under `window_size` it uses the exact hard-window adjustment ([Has it broken?](#has-it-broken)).
+
+| mode | memory | behavior | pair with |
 |---|---|---|---|
-| run once | `inf` | the classical test, with its critical values, at `n` rows | a fit that does not forget (`half_life=inf`) |
-| windowed | finite | the same statistic over exponentially weighted moments, read at the Kish size `n_kish` in place of `n` | a fit that forgets |
+| run once | `inf` | exact classical test with standard critical values at `n` rows | non-decaying fit (`half_life=inf`) |
+| finite memory | finite | same statistic over EW moments using Kish size `n_kish` instead of `n` | decaying fit |
 
-Why a run-once test needs a fit that does not forget, why the
-calibration's memory is four times the fit's, and what a shorter memory
-trades are in [Run once or
-windowed](explanation/how-diagnostics-work.md#run-once-or-windowed).
+See [Run once or windowed](explanation/how-diagnostics-work.md#run-once-or-windowed) for why non-decaying tests require non-decaying fits, why calibration uses four times the fit's memory, and how shorter diagnostic memories trade speed for variance.
 
-**A diagnostic folds a row only once the model is ready.** A row whose
-prediction a gate withheld has no residual, so `min_weight`,
-`max_error_inflation` and `min_settled_frac` keep it out. Beside a fit that
-forgets, a diagnostic also waits until the stream has come 95% of the way to its steady state on
-the longest finite memory the model keeps, 4.3 of that memory's half-lives.
-Under `window_size` with no decay that memory is the window's Kish
-half-life, so a diagnostic starts about `1.5 W` rows in. A fit with several
-memories reaches its steady state only once the longest has, so six models count a
-memory beside their half-life:
+**Diagnostics fold rows only after the model is ready.** Rows withheld by `min_weight`, `max_error_inflation`, or `min_settled_frac` have no predictions and are skipped. On any decaying fit, residual diagnostics also wait until the stream reaches 95% of steady state (`4.3` half-lives) on the model's longest finite memory (about `1.5 W` rows under `window_size` without decay). Six models track an additional finite memory alongside `half_life`:
 
-| model | the memory it counts beside `half_life` |
+| model | additional memory counted alongside `half_life` |
 |---|---|
-| `holt` | its trend's, `trend_half_life`, four times its level's by default |
+| `holt` | `trend_half_life` (defaults to 4× level half-life) |
 | `kalman` | `coef_half_life` |
-| `ewridge` | `long_half_life`, when given |
-| `lasso` | `select_half_life`, when given |
-| `huber`, `sgd` | the Huber scale's `huber_scale_half_life`, when given |
+| `ewridge` | `long_half_life` (when set) |
+| `lasso` | `select_half_life` (when set) |
+| `huber`, `sgd` | `huber_scale_half_life` (when set) |
 
-`sgd` and `pa` under `standardize` fold from the row their scaler
-switches the fit to the caller's units, once every feature's variance is
-known to a relative standard error of 0.3 (row 24 at the earliest). The
-fields of the twin fits and of feature health read the target and the
-features alone, and fold every row.
+Under `standardize=True`, `sgd` and `pa` begin folding once their scaler switches into original units — when every feature's variance reaches a relative standard error of `0.3` (row 24 at the earliest). Diagnostics that read only raw features and targets (`break_wald`'s twin fits and `emit_feature_health`) fold every row immediately.
 
-**The readiness warnings read the model's own half-life, not the longest
-memory.** `settled_frac`, `min_settled_frac`, `summary()` and the readiness
-warnings that a gate is not met read the decay `half_life` sets, so they can judge
-a stream long before its diagnostics start. Under `window_size` with no
-decay there is no steady state to approach, so `settled_frac` is null and no readiness warning
-judges the stream. Its diagnostics still start 4.3 of the hard window's Kish half-lives
-in.
+**Readiness warnings track the model's own `half_life`, not the longest auxiliary memory.** `settled_frac`, `min_settled_frac`, `summary()`, and unmet-gate warnings all read `half_life` directly so they report problems well before auxiliary diagnostics activate. Under `window_size` without decay, `settled_frac` is null and no readiness warning evaluates steady state, though diagnostics still wait `4.3` equivalent Kish half-lives.
 
-**Run once, beside a fit that forgets nothing, give the model a
-`min_weight` of a few rows per coefficient,** since only the gates hold
-back the warm-up there. Why a diagnostic waits for the longest memory,
-and what a fit far from its truth or with no `min_weight` does to the
-statistics, are in [When a diagnostic starts to
-read](explanation/how-diagnostics-work.md#when-a-diagnostic-starts-to-read).
-How to read a statistic that is read on every row is in [Reading a
-statistic that is read on every
-row](explanation/how-diagnostics-work.md#reading-a-statistic-that-is-read-on-every-row).
+**For non-decaying (`inf`) fits, set `min_weight` to a few rows per coefficient** so warm-up gates hold back noisy initial residuals; without decay, no steady-state wait applies. See [When a diagnostic starts to read](explanation/how-diagnostics-work.md#when-a-diagnostic-starts-to-read) for warm-up effects and [Reading a statistic that is read on every row](explanation/how-diagnostics-work.md#reading-a-statistic-that-is-read-on-every-row) for interpreting sequential per-row test streams.
 
 ### Every switch at once
 
-Every switch adds its fields to the spec's output column, and one spec can
-carry them all. A switch's tuning keywords sit beside it, each at its
-default if it has one:
+Every diagnostic switch appends its fields to the spec's output column, and all switches can be enabled together on one spec. This recipe enables every diagnostic switch alongside its default tuning keywords and prints all resulting output columns:
 
 ```python
 import numpy as np
@@ -250,7 +154,7 @@ import polars as pl
 
 from rheon import polars as rp
 
-# Two thousand rows of y = x0 + 0.5 x1 + noise.
+# Generate 2,000 rows of y = x0 + 0.5 * x1 + noise.
 rng = np.random.default_rng(16)
 n = 2_000
 x0, x1 = rng.standard_normal((2, n))
@@ -259,36 +163,36 @@ pl.DataFrame(
 ).write_parquet("every.parquet")
 lf = pl.scan_parquet("every.parquet")
 
-# One spec with every switch on.
+# Enable every diagnostic switch on a single ewridge spec with default tuning values.
 every = rp.spec.ewridge(
     "every", targets=["y"], features=["x0", "x1"], clock="t", gap_cap=5.0, half_life=200.0,
-    emit_sigma=True,              # sigma_y: EW standard deviation of the out-of-sample residuals
-    emit_zscore=True,             # zscore_y: resid / sigma, how surprising the row was
+    emit_sigma=True,              # sigma_y: EW standard deviation of out-of-sample residuals
+    emit_zscore=True,             # zscore_y: resid / sigma standardized surprise
     resid_quantiles=[0.5, 0.9],   # abs_resid_q0.5_y, abs_resid_q0.9_y: EW quantiles of |resid|
-    conformal=0.9,                # lo_y, hi_y, coverage_y: an interval at this coverage ...
-    conformal_rate=0.05,          #   ... whose width adapts this fast
-    emit_metrics=True,            # ic_y, r2_y, hit_rate_y: running accuracy
-    emit_autocorr=True,           # autocorr_y: each residual against the one ...
-    resid_autocorr_lag=1,         #   ... this many predicted rows back
-    emit_drift=True,              # drift_y: Page-Hinkley on |resid| ...
-    drift_delta=0.5,              #   ... with this tolerance, in units of sigma ...
-    drift_threshold=20.0,         #   ... and this threshold, in sigma times clock units
+    conformal=0.9,                # lo_y, hi_y, coverage_y: adaptive 90% prediction interval
+    conformal_rate=0.05,          #   conformal width adaptation rate
+    emit_metrics=True,            # ic_y, r2_y, hit_rate_y: running accuracy metrics
+    emit_autocorr=True,           # autocorr_y: lag correlation of residuals
+    resid_autocorr_lag=1,         #   lag in predicted rows
+    emit_drift=True,              # drift_y: Page-Hinkley detector on |resid| / sigma
+    drift_delta=0.5,              #   allowance in sigma units
+    drift_threshold=20.0,         #   alarm threshold in sigma * clock units
     emit_calibration=True,        # calibration_slope_y, _intercept_y, _wald_y
-    calibration_half_life=800.0,  #   the default: four times the fit's memory, here its half-life
+    calibration_half_life=800.0,  #   default: 4x fit memory (here 4 * 200)
     emit_breaks=True,             # studentized_y, cusum_y, cusum_sq_y, break_wald_y
-    breaks_half_life=200.0,       #   the default: the fit's memory, as for each below
+    breaks_half_life=200.0,       #   default: matches fit memory (same for switches below)
     emit_specification=True,      # ljung_box_y, breusch_pagan_y, ramsey_reset_y
-    ljung_box_lags=10,            #   the default
+    ljung_box_lags=10,            #   default lag count
     emit_tails=True,              # skew_y, kurtosis_y, jarque_bera_y
-    emit_influence=True,          # influence_y: ewridge, rls and kalman
-    emit_feature_health=True,     # spread_ratio_x0, mean_shift_x0, and x1's
-    emit_error_inflation=True,    # error_inflation_y: ewridge, rls and kalman
-    emit_se_coef=True,            # se_coef, beside coef: ewridge, rls and kalman
-    emit_robust_se=True,          # se_coef_hc0, se_coef_hac, beside coef: ewridge and rls ...
-    robust_se_lags=10,            #   ... with Newey and West's lags to this many rows (default: twice the horizon)
-    emit_clocks=True,             # scored_clock, learned_clock: every model takes it
+    emit_influence=True,          # influence_y (ewridge, rls, kalman)
+    emit_feature_health=True,     # spread_ratio_<f>, mean_shift_<f> for x0 and x1
+    emit_error_inflation=True,    # error_inflation_y (ewridge, rls, kalman)
+    emit_se_coef=True,            # se_coef alongside coef (ewridge, rls, kalman)
+    emit_robust_se=True,          # se_coef_hc0, se_coef_hac alongside coef
+    robust_se_lags=10,            #   Newey-West lags (default: twice horizon)
+    emit_clocks=True,             # scored_clock, learned_clock (supported by all models)
 )
-# Fit, and list every field the switches added, six to a line.
+# Run the bank, unnest all output fields, and print them six per line.
 out = lf.rheon.fit_predict([every]).rheon.unnest([every]).collect()
 fields = [c for c in out.columns if c not in ("t", "x0", "x1", "y")]
 for i in range(0, len(fields), 6):
@@ -309,277 +213,123 @@ se_coef_hac_y_intercept se_coef_hac_y_x0 se_coef_hac_y_x1 scored_clock learned_c
 
 ### What each costs, and which models take it
 
-**Most diagnostics add a few nanoseconds a row, and the ones that solve
-or keep a matrix add microseconds.** Each was timed alone, added to an
-`ewridge` with one slot, over 200,000 rows with 5 features and 100,000 rows
-with 20, in one chunk, the best of five runs, on 2026-10-09. The machine
-was shared, at a load average near 3.3, and the noise of a measurement is
-about ±10 ns. The fit alone and the two switches whose paths changed since,
-`emit_feature_health` and `emit_specification`, were timed again on
-2026-10-24 for 1.3.0 the same way, at a load of 1.9 to 3.4. The fit alone
-took 191 ns a row at 5 features and 326 ns at 20.
+**Scalar residual diagnostics add nanoseconds per row, whereas matrix-based diagnostics (`emit_robust_se`, `emit_specification`, `emit_breaks`) add microseconds.** Each switch was benchmarked individually on a single-slot `ewridge` over 200,000 rows (5 features) and 100,000 rows (20 features) in one chunk (best of five runs, 2026-10-09, load ~3.3, ±10 ns measurement noise). The baseline fit, `emit_feature_health`, and `emit_specification` were re-measured on 2026-10-24 for 1.3.0 (load 1.9 to 3.4), with the baseline fit taking 191 ns per row at 5 features and 326 ns at 20 features:
 
-| switch | added per row, 5 features | 20 features | grows with | models |
+| switch | added per row (5 features) | 20 features | scaling | supported models |
 |---|---:|---:|---|---|
-| `emit_sigma`, `emit_zscore`, `emit_autocorr`, `conformal`, `emit_drift` | under 10 ns | under 10 ns | nothing | the linear models |
-| `emit_metrics` | 8 ns | 15 ns | nothing | the linear models |
-| `resid_quantiles` (two levels) | 14 ns | 24 ns | nothing | the linear models |
-| `emit_se_coef` | 10 ns | 19 ns | `k²`, on `coef`'s rows only | `ewridge`, `rls`, `kalman` |
-| `emit_calibration` | 20 ns | 26 ns | nothing | the linear models |
-| `emit_feature_health` | 31 ns | 75 ns | `k` | the linear models with features |
-| `emit_error_inflation` | 125 ns | 334 ns | `k²`: a triangular solve | `ewridge`, `rls`, `kalman` |
-| `emit_influence` | 145 ns | 349 ns | `k²`, the same solve | `ewridge`, `rls`, `kalman` |
-| `emit_tails` | 157 ns | 355 ns | `k²`, the same solve | the linear models |
-| `emit_robust_se` (10 lags) | 350 ns | 3,266 ns | `L × k²` for `L` lags | `ewridge`, `rls` |
-| `emit_specification` | 737 ns | 1,898 ns | `k²`, and the lags | the linear models |
-| `emit_breaks` | 903 ns | 4,567 ns | `k²`: two fits and their distance | the linear models |
+| `emit_sigma`, `emit_zscore`, `emit_autocorr`, `conformal`, `emit_drift` | under 10 ns | under 10 ns | constant | all linear models |
+| `emit_metrics` | 8 ns | 15 ns | constant | all linear models |
+| `resid_quantiles` (two levels) | 14 ns | 24 ns | constant | all linear models |
+| `emit_se_coef` | 10 ns | 19 ns | `k²` (on `coef` rows only) | `ewridge`, `rls`, `kalman` |
+| `emit_calibration` | 20 ns | 26 ns | constant | all linear models |
+| `emit_feature_health` | 31 ns | 75 ns | `k` | linear models with features |
+| `emit_error_inflation` | 125 ns | 334 ns | `k²` (triangular solve) | `ewridge`, `rls`, `kalman` |
+| `emit_influence` | 145 ns | 349 ns | `k²` (same triangular solve) | `ewridge`, `rls`, `kalman` |
+| `emit_tails` | 157 ns | 355 ns | `k²` (same triangular solve) | all linear models |
+| `emit_robust_se` (10 lags) | 350 ns | 3,266 ns | `L × k²` for `L` lags | `ewridge`, `rls`, `huber` (Huber norm), `quantile` |
+| `emit_specification` | 737 ns | 1,898 ns | `k²` plus lags | all linear models |
+| `emit_breaks` | 903 ns | 4,567 ns | `k²` (twin fits + Wald distance) | all linear models |
 
-The linear models are the family [Models](MODELS.md#linear-models) lists:
-`ewridge`, `rls`, `lasso`, `kalman`, `huber`, `quantile`, `sgd`, `pa`,
-`ftrl`, `glm`, `expectile`, `holt` and `ar`, with `vector_ar`, `isotonic`,
-`krls`, `sarima` and `hoeffding_tree_regressor` beside them, which take the same residual switches. Those with features are
-all but `holt`, and `ar` where it is given features. Any other model refuses a
-residual switch by name, and a model outside a switch's list refuses that
-switch and names the models that take it.
+The linear models are the family listed in [Models](MODELS.md#linear-models): `ewridge`, `rls`, `lasso`, `kalman`, `huber`, `quantile`, `sgd`, `pa`, `ftrl`, `glm`, `expectile`, `holt`, and `ar`, along with `vector_ar`, `isotonic`, `krls`, `sarima`, and `hoeffding_tree_regressor`, all of which accept the residual switches. Every model in that group except `holt` (and `ar` when given no features) accepts `emit_feature_health`. Unsupported models refuse any disallowed switch by name and list the models that accept it.
 
-**`glm` and `expectile` take the residual switches too, except where a
-test's null fails by construction.** A `glm`'s residuals have its family's
-variance, which moves with the mean, and its family's shape. On a stream a
-Poisson fit fits exactly, Breusch-Pagan and Jarque-Bera rejected on every
-row, and RESET, read under a constant variance, on a quarter of them, so a
-`glm` refuses `emit_specification` and `emit_tails`. An expectile at a
-level other than 0.5 is not the mean, so its residuals' mean is not 0 where
-it fits exactly: at 0.9 on unit Gaussian noise the Mincer-Zarnowitz Wald
-and the CUSUM rejected on every row. An `expectile` off 0.5 refuses
-`emit_calibration` and `emit_breaks`.
+**`glm` and `expectile` refuse switches whose statistical null is violated by design.** A `glm`'s residual variance scales with its mean and follows a non-Gaussian family distribution. Even on an exact Poisson fit, Breusch-Pagan and Jarque-Bera reject on every row and constant-variance RESET rejects on 25% of rows, so `glm` refuses `emit_specification` and `emit_tails`. Likewise, an `expectile` at any level other than `0.5` does not target the conditional mean, leaving nonzero mean residuals. Tested at `0.9` on unit Gaussian noise, Mincer-Zarnowitz Wald and CUSUM reject on every row, so `expectile` off `0.5` refuses `emit_calibration` and `emit_breaks`.
 
 ## Is it scaled right?
 
-**A prediction can be correlated with the target and still be the wrong
-size, and the calibration measures by how much.** Mincer and Zarnowitz
-(1969) regress the target on the prediction, `y = a + b · pred`. A
-prediction that is scaled right has `b = 1` and `a = 0`. A slope above 1
-says the predictions are too small: a ridge shrank them, or a learning rate
-was too slow. A slope below 1 says they are too large: a fit with too many
-coefficients for its memory follows its own noise.
+**A prediction can correlate strongly with the target while still having the wrong scale or offset, and calibration measures both.** Mincer and Zarnowitz (1969) regress the target on the prediction: `y = a + b · pred`. Well-calibrated predictions satisfy `b = 1` and `a = 0`. A slope above `1` means predictions are under-scaled (for example, from heavy ridge shrinkage or a slow learning rate). A slope below `1` means predictions are over-scaled (for example, from too many coefficients chasing noise over a short memory).
 
-| | `emit_calibration` |
+| property | `emit_calibration` |
 |---|---|
-| fields | `calibration_slope_<t>`, `calibration_intercept_<t>`, `calibration_wald_<t>`, read before the row |
-| update | exponentially weighted means of `pred`, `y`, `pred²` and `pred · y` at `calibration_half_life`; `b = cov(pred, y) / var(pred)`, `a = ȳ − b · p̄` |
-| statistic | `wald = (n_kish − 2) · ((ȳ − p̄)² + (b − 1)² · var(pred)) / s²`, with `s²` the regression's residual mean square: `chi2(2)` when `a = 0` and `b = 1` |
-| memory | four times the fit's memory; `inf` runs it once, where `wald / 2` is the least-squares F statistic, `F(2, n − 2)` |
-| threshold | `wald > 5.99`, `chi2(2)`'s 5% value. Run once on calibrated fits it passed on 5.0% to 7.0% of 400 streams; at the default memory, on 0% to 0.3% of rows |
-| cost, models | 20 ns a row; the linear models |
+| fields | `calibration_slope_<t>`, `calibration_intercept_<t>`, `calibration_wald_<t>` (computed before learning each row) |
+| tracking | EW means of `pred`, `y`, `pred²`, and `pred · y` at `calibration_half_life`; `b = cov(pred, y) / var(pred)`, `a = ȳ − b · p̄` |
+| statistic | `wald = (n_kish − 2) · ((ȳ − p̄)² + (b − 1)² · var(pred)) / s²`, where `s²` is the regression residual mean square (`chi2(2)` under `a = 0` and `b = 1`) |
+| memory | four times the fit's memory by default; `inf` runs once over the full stream, where `wald / 2` equals the OLS `F(2, n − 2)` statistic |
+| threshold | `wald > 5.99` (`chi2(2)` 5% level); run once on calibrated fits it exceeded 5.99 on 5.0% to 7.0% of 400 streams, and at default finite memory on 0% to 0.3% of rows |
+| cost & models | 20 ns per row; all linear models |
 
-[Check the scale of a model's predictions](how-to/check-the-scale.md) reads
-the calibration, rescales a prediction by it, and fixes a fit of the wrong
-size.
+See [Check the scale of a model's predictions](how-to/check-the-scale.md) to read calibration output, rescale predictions, and correct mis-scaled fits.
 
-**On a target that looks ahead, the Wald statistic takes Newey and West's
-variance.** Targets that overlap correlate the residuals, as [Can its t be
-trusted?](#can-its-t-be-trusted) explains. Under a horizon of `h` rows the
-test of `a = 0, b = 1` is Wald's with the regression's sandwich at `2h`
-lags, built from the residual under the null, `y − pred`. On a spec with a
-clock column, an `embargo`, and no explicit `horizon_rows`, `emit_calibration`
-infers a clock-duration Newey and West Bartlett kernel over bandwidth
-`B = 2 * embargo`. Each prior residual within `0 <= dt < B` takes weight
-`1 - dt / B`, bounded per group by `max_state_bytes` (default 256 KB, ceiling
-64 MiB; warns once past half and refuses atomically at the cap). Passing
-`horizon_rows` selects the discrete row-lag sandwich instead. On the two-stage
-example's look-ahead target, a slope of 0.99 came with a `wald` of 1.1
-under `horizon_rows=150`, consistent with `a = 0, b = 1` ([Check each
-stage with the diagnostics it asks
-for](how-to/check-a-two-stage-fit.md#check-each-stage-with-the-diagnostics-it-asks-for)).
+**Under forward-looking targets, `calibration_wald` applies a Newey-West long-run variance.** Overlapping targets create serially correlated residuals ([Can its t be trusted?](#can-its-t-be-trusted)). Under an `h`-row horizon (`horizon_rows`), the joint test of `a = 0, b = 1` uses a Newey-West sandwich over `2h` lags built from the null residual `y − pred`. When a clocked spec sets `embargo` without `horizon_rows`, `emit_calibration` automatically infers a clock-duration Newey-West Bartlett kernel over bandwidth `B = 2 * embargo`. Prior residuals within `0 <= dt < B` receive weight `1 - dt / B`, bounded per group by `max_state_bytes` (256 KB default, 64 MiB ceiling). Exceeding half the cap triggers a one-time warning, and reaching the cap refuses atomically. Passing `horizon_rows` explicitly selects the discrete row-lag sandwich instead. On the two-stage look-ahead example, a slope of `0.99` produced `wald = 1.1` under `horizon_rows=150`, consistent with `a = 0, b = 1` ([Check each stage with the diagnostics it asks for](how-to/check-a-two-stage-fit.md#check-each-stage-with-the-diagnostics-it-asks-for)).
 
-**Read a quantile fit's calibration as its coverage.** A prediction of the
-`q`-th quantile is calibrated when the target falls below it on a share
-`q` of rows. Mincer and Zarnowitz's regression asks whether it is the
-mean, and on a stable fit at `q = 0.9` it passed its 5% value on every
-row. So on `quantile`, and on `sgd` under `loss="quantile"`,
-`emit_calibration` writes two other fields:
+**On quantile models, calibration measures empirical coverage instead of linear slope.** A `q`-th quantile prediction is calibrated when the target falls below it on fraction `q` of rows. Mincer-Zarnowitz tests conditional mean calibration and rejects every row on a stable `q = 0.9` quantile fit. On `quantile` and `sgd` with `loss="quantile"`, `emit_calibration` therefore emits two coverage-based fields:
 
-| field | what it is |
+| field | meaning |
 |---|---|
-| `calibration_coverage_<t>` | the EW share of rows below the prediction |
-| `calibration_wald_<t>` | the binomial test of that share at Kish's size, `(Σω d)² / (q (1 − q) Σω²)` with `d = 1{y < pred} − q`: `chi2(1)` at a calibrated quantile, with Newey and West's lag products under a horizon |
+| `calibration_coverage_<t>` | EW share of rows where `y < pred` |
+| `calibration_wald_<t>` | binomial Wald test at Kish size, `(Σω d)² / (q (1 − q) Σω²)` with `d = 1{y < pred} − q` (`chi2(1)` when calibrated, with Newey-West lag products under a horizon) |
 
-On 30 clean streams the coverage's median read 0.499 to 0.500 at
-`q = 0.5`, and 0.895 to 0.900 at `q = 0.9`.
+Across 30 clean streams, median coverage sat between `0.499` and `0.500` at `q = 0.5` and between `0.895` and `0.900` at `q = 0.9`. At default memory, `calibration_wald` exceeded the `chi2(1)` 5% threshold (`3.84`) on 0% to 1.7% of rows — conservative because the fit absorbs part of any drift. On these quantile models, `cusum` sums `d / sqrt(q (1 − q))` instead of studentized residuals. Raw quantile residuals do not have mean zero and would flag every row at `q = 0.9`.
 
-**For binary probability predictions, `emit_spiegelhalter` adds Spiegelhalter's
-(1986) calibration z-statistic (`spiegelhalter_<t>`).** Sharing
-`calibration_half_life`, it compares the sum of `(y − p)(1 − 2p)` against its
-null standard deviation `sqrt(Σ (1 − 2p)² p (1 − p))`, which is approximately
-`N(0, 1)` when the probabilities are calibrated. Run once (`inf`), it matches
-MAPIE's `spiegelhalter_statistic`. It is accepted by logistic models (`ftrl`,
-`sgd(loss="logistic")` and `glm(family="binomial")`) and refused on others. At the default memory the test
-passed 3.84 on 0% to 1.7% of rows. It is conservative, as the slope's test
-is beside a fit that absorbs what it reads. `cusum` sums
-`d / sqrt(q (1 − q))` there in place of the studentized residual. The
-studentized residual flagged every row at `q = 0.9`, because a quantile's
-residuals do not have a zero mean.
+**For binary probability models, `emit_spiegelhalter` adds Spiegelhalter's (1986) calibration z-statistic (`spiegelhalter_<t>`).** Sharing `calibration_half_life`, it divides the weighted sum of `(y − p)(1 − 2p)` by its null standard deviation `sqrt(Σ (1 − 2p)² p (1 − p))`, which follows `N(0, 1)` under calibrated probabilities. Run once (`inf`), it matches MAPIE's `spiegelhalter_statistic`. Only logistic probability models (`ftrl`, `sgd(loss="logistic")`, and `glm(family="binomial")`) accept `emit_spiegelhalter`; all other models refuse it.
 
-**It cannot see a fit that is wrong but calibrated.** A model missing a
-feature still predicts `E[y | its features]`, whose calibration slope is 1.
-A low R² with a slope of 1 is a model with too little information, which
-no rescaling repairs.
+**Calibration cannot detect missing features.** A model omitting important features still predicts `E[y | its features]`, which has calibration slope `1`. Low R² paired with slope `1` indicates missing information rather than mis-scaling, and rescaling will not improve accuracy.
 
 ## Has it broken?
 
-**A relationship can break in three ways, and each diagnostic sees some of
-them.** The intercept can shift, which gives the residuals a mean. The
-noise can grow, which changes the residuals' spread. Or a slope can move,
-which on a feature centered at zero leaves the residuals' mean at zero and
-widens their spread only until the fit catches up.
+**A stream relationship breaks in three distinct ways, and no single test sees all three.** An intercept shift pushes residual mean away from zero, and a noise shift changes residual spread. By contrast, a slope flip on a zero-mean feature leaves residual mean at zero and widens spread only while the fit adapts. Choose your detector accordingly:
 
-| field | what it is | sees | with no break |
+| field | definition | detects | null distribution |
 |---|---|---|---|
-| `studentized_<t>` | the row's recursive residual over the spread of those before it, `z = (resid / error_inflation) / s`, read once that spread has 10 rows of Kish size | each row's surprise | about `N(0, 1)` |
-| `cusum_<t>` | the weighted sum of the studentized residuals before the row, standardized: `Σωz / sqrt(r Σω²)` | a mean in the residuals: an intercept shift | `N(0, 1)` |
-| `cusum_sq_<t>` | the weighted sum of `z² − 1`, standardized by its measured spread: `Σω(z² − 1) / sqrt(r₂ (m₄ − 1) Σω²)`, `m₄` the mean of `z⁴` at four times the memory | a change in the residuals' spread | `N(0, 1)`, whatever the tails |
-| `break_wald_<t>` | the Wald distance between two least-squares fits of the target on the slot's features, one at the memory and one at four times it, over the exact variance of their difference; null run once | a coefficient that moved, the slope's or the intercept's | `chi2(k)`, with `k` the coefficients |
-| `drift_<t>` | true on the row a Page-Hinkley detector (Page 1954; Hinkley 1971) on `\|resid\| / sigma` climbs `drift_threshold` above its lowest point; or, under `drift_kind`, Page's two-sided CUSUM on `resid / sigma`, ADWIN (Bifet and Gavaldà 2007) or KSWIN (Raab et al. 2020) on `\|resid\|`, or DDM (Gama et al. 2004) or EDDM (Baena-García et al. 2006) on the rate of residuals past `error_above`, each set by `drift_options` | a rise in the residuals' level, beyond `drift_delta` sigmas; under the others, a shift either way (CUSUM), a change in the errors' mean (ADWIN) or distribution (KSWIN), or a rise in the error rate (DDM, EDDM) | false |
+| `studentized_<t>` | recursive residual divided by prior scale, `z = (resid / error_inflation) / s` (emitted once prior scale reaches 10 Kish rows) | per-row surprise | ~`N(0, 1)` |
+| `cusum_<t>` | standardized weighted sum of prior studentized residuals: `Σωz / sqrt(r Σω²)` | nonzero residual mean (intercept shifts) | `N(0, 1)` |
+| `cusum_sq_<t>` | standardized weighted sum of `z² − 1`: `Σω(z² − 1) / sqrt(r₂ (m₄ − 1) Σω²)`, with `m₄` the fourth moment of `z⁴` at 4× memory | changes in residual spread (volatility breaks) | `N(0, 1)`, even under heavy tails |
+| `break_wald_<t>` | Wald distance between two internal regressions at `breaks_half_life` and 4× `breaks_half_life`, using the exact variance of their difference (null when run once) | any shifted coefficient (slopes or intercept) | `chi2(k)` for `k` coefficients |
+| `drift_<t>` | `True` when Page-Hinkley (Page 1954; Hinkley 1971) on `\|resid\| / sigma` rises `drift_threshold` above its running minimum; or, via `drift_kind` and `drift_options`, two-sided CUSUM on `resid / sigma`, ADWIN (Bifet and Gavaldà 2007) or KSWIN (Raab et al. 2020) on `\|resid\|`, or DDM (Gama et al. 2004) / EDDM (Baena-García et al. 2006) on error rates above `error_above` | sustained rise in error magnitude past `drift_delta` sigmas (or two-sided shift, mean/distribution shift, or error-rate jump depending on `drift_kind`) | `False` |
 
-`ω` is each row's weight times its decay at `breaks_half_life`, the
-fit's memory by default. `r` and `r₂` are 1 run once, and windowed they
-are the nulls' shares that *A windowed CUSUM is over its own null* derives.
+Here `ω` is each row's weight decayed at `breaks_half_life` (defaulting to the fit's memory). The null variance factors `r` and `r₂` equal `1` when run once (`inf`) and adjust for fit absorption under finite memory.
 
-**Run once, the CUSUM is Brown, Durbin and Evans' test.** With unit
-weights `Σω²` is the row count `r`, so `cusum · sqrt(r)` is their CUSUM
-path, read against the 5% boundary `±0.948 (sqrt(T) + 2r / sqrt(T))` over
-a run of `T` rows. `T` is the length of the run being tested, so a monitor
-fixes it in advance as the horizon it will watch. On 1,000 streams of
-3,000 rows with an intercept break of half a noise sd at row 1,500, the
-CUSUM crossed on every one, 236 rows after the break on the median, and
-statsmodels' own crossed 241 rows after. On the same streams with no
-break, both crossed on 6.0% of them, 1.3 standard errors (0.75 points
-each) above the boundary's 5%. `scripts/diagnostics_rates.py run_once`
-makes these streams and counts the crossings.
+**Run once (`inf`), `cusum` is the exact Brown-Durbin-Evans recursive CUSUM test.** At unit weights, `Σω²` equals row count `r`, so `cusum · sqrt(r)` matches their CUSUM path against the 5% boundary `±0.948 (sqrt(T) + 2r / sqrt(T))` over a pre-specified monitoring length `T`. Across 1,000 streams of 3,000 rows with a `0.5`-sigma intercept jump at row 1,500, both rheon and statsmodels crossed on 100% of streams (median delay 236 rows for rheon vs. 241 for statsmodels). On 1,000 clean streams, both crossed on 6.0% (`1.3` standard errors of `0.75` points above nominal 5%, measured by `scripts/diagnostics_rates.py run_once`).
 
-**The CUSUM of squares is not Brown, Durbin and Evans' CUSUM of squares.**
-Theirs, `s_r`, is the share of a whole run's squares that fell in its
-first `r` rows, read against a boundary. This one is the sum of `z² − 1`
-over its own standard deviation, which reads the spread the residuals have
-drifted to from the one their studentizing scale held. It divides by the
-measured `E[z⁴] − 1`, the variance of `z²`, and not by a Gaussian's 2, so
-it holds its rate on heavy tails. Each cell below is the share past 1.96,
-of rows windowed, and of 40 streams' last rows run once:
+**`cusum_sq` standardizes `z² − 1` by its empirical variance rather than the Gaussian value 2, preserving false-alarm rates under heavy tails.** Unlike Brown, Durbin, and Evans' cumulative ratio `s_r`, `cusum_sq` sums `z² − 1` divided by the square root of measured `E[z⁴] − 1`. Tracking that fourth moment at 4× memory keeps a variance jump from hiding inside its own denominator. Run once, its mean sits slightly positive (`+0.1` to `+0.4` at row 6,000) because early `z` values divide by a noisy initial scale. Each cell shows the share exceeding `1.96` (rows under finite memory; final row across 40 streams when run once):
 
-| noise | over 2, windowed | over `E[z⁴] − 1`, windowed | over 2, run once | over `E[z⁴] − 1`, run once |
+| noise | dividing by 2 (finite memory) | dividing by `E[z⁴] − 1` (finite memory) | dividing by 2 (run once) | dividing by `E[z⁴] − 1` (run once) |
 |---|---:|---:|---:|---:|
-| Student's t, 3 to 5 degrees of freedom | 11% to 33% | 4.7% to 5.5% | 28% to 53% | 2.5% to 7.5% |
+| Student-t (3 to 5 df) | 11% to 33% | 4.7% to 5.5% | 28% to 53% | 2.5% to 7.5% |
 | Gaussian | | 6.3% | | 2.5% |
 
-Run once its mean sits a little above 0, +0.1 to +0.4 at the
-last of 6,000 rows, since the first rows' `z` are read against a young
-scale and spread wider than 1. The fourth moment is read at four times the
-memory, so that a change of spread does not hide itself in it at once.
+**Under finite memory, `cusum` acts as an exponentially weighted moving sum** — the exponential analog of Chu, Hornik, and Kuan's (1995) rectangular MOSUM.
 
-**With a memory, the CUSUM is a moving sum**, as Chu, Hornik and Kuan's
-(1995) MOSUM is, with an exponential window in place of a rectangular one.
+**Finite-memory CUSUM adjusts its denominator for level absorption by the underlying fit.** A decaying fit behaves like an EW mean of past shocks, so subtracting it makes consecutive residuals negatively correlated and shrinks the variance of their sum. In continuous time, the residual sum carries variance share `r = h_fit / (h_fit + h)` relative to independent shocks (`0.5` when `h = h_fit`, giving standard deviation `0.71`), independent of arrival rate. Here `h_fit` is the fit's memory, or for `kalman` with per-coefficient `coef_half_life`, the intercept's entry (since only the intercept absorbs levels; `inf` pins the intercept and yields `r = 1`). Reading the shortest entry instead inflated clean spreads on `[inf, 30, 30]` to `1.40` and `[30, 10, 10]` to `1.29` (vs. `1.03` on `[30, 30, 30]`), whereas using the intercept entry brings all three to ~`1.03`. `cusum_sq` undergoes the same `0.5` absorption from its scale tracker. Measured across 30 clean streams on `ewridge`, `rls`, `lasso`, and `kalman` (`half_life=200`, diagnostic memories 50 to 800, via `scripts/diagnostics_rates.py memories`):
 
-**A windowed CUSUM is over its own null, since the fit absorbs part of
-every level it sums.** A fit that forgets is an EW mean of the shocks
-before each row, so its residual is the shock less that mean. A sum of
-those residuals at a memory `h` therefore cancels much of itself. In
-continuous time the sum's variance is `r = h_fit / (h_fit + h)` of the
-plain sum's, whatever the rows' rate: one half at equal memories, a
-standard deviation of 0.71. `h_fit` is the memory at which the fit absorbs
-a level, the fit's own, apart from a `kalman` whose `coef_half_life` gives
-each coefficient its own. There a level is absorbed by the intercept's
-coefficient alone, so `h_fit` is the intercept's entry, and `inf` there
-pins it, absorbs nothing, and leaves the plain sum. Read at the shortest
-entry instead, `[inf, 30, 30]` spread 1.40 on clean streams and `[30, 10,
-10]` 1.29, where `[30, 30, 30]` read 1.03; at the intercept's each reads
-about 1.03. The CUSUM of squares is studentized by a scale
-at its own memory, which absorbs the squares' level the same way, so its
-share is one half. Each is divided by its share, as far as its sums have
-filled (*A young sum's share is nearer 1*). On 30 clean streams beside `ewridge`, `rls`, `lasso` and
-`kalman` at a half-life of 200, at memories of 50 to 800, from each
-stream's readiness on, the spreads read:
-
-| | not divided | divided by its share |
+| statistic | unadjusted spread | adjusted by variance share |
 |---|---:|---:|
 | `cusum` | 0.48 to 0.94 | 1.03 to 1.06 |
 | `cusum_sq` | 0.72 to 0.79 | 0.98 to 1.26 |
 
-The widest reads of the CUSUM of squares come from a few of its first
-values, whose fourth moment is read off a handful of rows.
-`scripts/diagnostics_rates.py memories` makes these streams.
+The widest `cusum_sq` readings (`1.26`) occur right after activation while `m₄` still rests on only a handful of rows.
 
-**A young sum's share is nearer 1.** The share that *A windowed CUSUM is
-over its own null* derives is that of sums which have filled their memory.
-The diagnostics start once the stream is 95% of the way to its steady
-state, so the fit's residuals are steady from the first row. But a sum of a few
-of them holds little of what the fit's mean has spread a level over, and
-its variance is nearly the plain sum's. Over sums that have run for a time
-`T`, `x = T ln 2 / h`, the CUSUM's share beside an exponential fit is
+**Early in a diagnostic's life, its variance share starts near 1 and decays smoothly toward its steady-state limit.** When diagnostics start at 95% of steady state, the fit's residuals are already stationary, but a fresh sum of just a few residuals experiences little cancellation yet. After elapsed time `T` (`x = T ln 2 / h`), the exact finite-time variance share for `cusum` next to an exponential fit is:
 
 ```text
 r(x) = h_fit / (h_fit + h) + (2h / (h_fit + h)) x e^(−(1 + min(1, β)) x) F(|1 − β| x) / (1 − e^(−2x))
 ```
 
-with `β = h / h_fit` and `F(a) = (1 − e^(−a)) / a`. It is 1 at the first
-row and the filled share in the limit. Beside a window it is the same
-integral over the window's weights. The CUSUM of squares' scale starts a
-few rows before its sums, once it has 10 rows of Kish's size, and its
-share runs from 1 to one half as
+where `β = h / h_fit` and `F(a) = (1 − e^(−a)) / a`. It moves smoothly from `1` on row 1 to `h_fit / (h_fit + h)` in the limit (using the matching integral under a hard window). For `cusum_sq`, whose scale starts once it reaches 10 Kish rows, the share transitions from `1` to `1/2` as:
 
 ```text
 r₂ = 1/2 + (q − D) / (1 + q) + D² ln(N / D) / (1 − q²)
 ```
 
-with `q = e^(−x)`, `D` the scale's lead on the sums, and `N = D + 1 − q`.
-The sums' own weights tell how far they have filled. Their `Σω` decays at
-the memory and the fourth moment's at four times it, so the ratio of the
-two runs from 1 to 1/4 as `(1 + p)(1 + p²) / 4`, `p = e^(−x/4)`, whatever
-the rows' rate and the weights' scale. Divided by the filled share from
-the first row, the two CUSUMs were too wide while young. Beside `ewridge`
-at a half-life of 200, at memories of 50 to 800, the share of rows past
-1.96 read, on 3 sets of 100 clean streams over the filled share
-and of 300 over the share as filled:
+where `q = e^(−x)`, `D` is the scale's lead ahead of the sum, and `N = D + 1 − q`. The ratio of the sum's `Σω` to the fourth moment's `Σω` (decayed at 4× memory) runs from `1` to `1/4` as `(1 + p)(1 + p²) / 4` (`p = e^(−x/4)`). That ratio tracks fill fraction regardless of arrival rate or weight scale. Applying the steady-state denominator from row 1 inflated early false alarms dramatically (especially at long memories and on `sgd`, where `cusum_sq` hit 15% early). Comparing shares past `1.96` on `ewridge` (`half_life=200`, memories 50 to 800; 3 sets of 100 streams for steady-state denominator vs. 300 streams for fill-adjusted denominator):
 
-| | first 150 rows after readiness | rows 300 to 600 | rows 4,700 on |
+| statistic & denominator | first 150 rows after readiness | rows 300 to 600 | rows 4,700 onward |
 |---|---:|---:|---:|
-| `cusum`, over the filled share | 6.5% to 34% | 4.8% to 23% | 5.3% |
-| `cusum`, over the share as filled | 6.1% to 6.4% | 5.4% to 5.9% | 5.0% to 5.4% |
-| `cusum_sq`, over the filled share | 11% to 16% | 5.0% to 15% | 4.9% to 5.2% |
-| `cusum_sq`, over the share as filled | 6.2% to 6.7% | 5.0% to 5.2% | 4.8% to 5.0% |
+| `cusum`, steady-state share | 6.5% to 34% | 4.8% to 23% | 5.3% |
+| `cusum`, fill-adjusted share | 6.1% to 6.4% | 5.4% to 5.9% | 5.0% to 5.4% |
+| `cusum_sq`, steady-state share | 11% to 16% | 5.0% to 15% | 4.9% to 5.2% |
+| `cusum_sq`, fill-adjusted share | 6.2% to 6.7% | 5.0% to 5.2% | 4.8% to 5.0% |
 
-A longer memory was worse, since its sums take longer to fill. The rest
-of the excess over 5% in the first rows is the young scale's: the first
-`z` are read against a spread of few rows, which leaves them a little
-wider than 1. The CUSUM of squares beside `sgd`, divided by one half from
-its first row, read 15% there.
+The slight residual excess above 5% during the first 150 rows reflects sampling noise in the young studentizing scale. `quantile` with an intercept absorbs coverage identically and applies the same adjustment. Across 30 clean streams at `q = 0.5`, its `cusum` spread was `1.03`, `1.05`, and `1.09` at memories 50, 200, and 800 (reaching up to `1.25` at `q = 0.9`, memory 800). Because `huber`, `holt`, and gradient models (`sgd`, `pa`, `ftrl`) absorb levels at model-specific paces, they use the unadjusted sum.
 
-`quantile` with an intercept absorbs its coverage the same way, and its
-indicators' CUSUM is divided by the same share. On the 30 clean streams
-of the spreads' table at `q = 0.5`, that CUSUM's spread read 1.03, 1.05 and 1.09 at
-memories of 50, 200 and 800. At `q = 0.9` it reads up to 1.25 at 800 once
-filled. `huber`, `holt` and the gradient fits absorb at a pace of their
-own, so they keep the plain sum.
-
-**A window absorbs a level as a mean over its rows, so it absorbs a share
-of its own.** Under `window_size` the fit's prediction is a mean of the
-rows in the window, weighted by the decay inside it. A sum of its residuals
-cancels less than one beside an exponential of the same Kish size. With the
-fit's weights `g(y)` on the rows before it, the share is
+**Under a hard window (`window_size`), `cusum` uses the exact window-absorption formula.** A hard-window fit cancels less residual variance than an exponential fit of the same Kish size. For fit weights `g(y)` over past lags and `κ = ln 2 / h`:
 
 ```text
 r = 1 − 2 ∫ g(y) e^(−κ y) dy + ∫∫ g(y) g(y') e^(−κ |y − y'|) dy dy'
 ```
 
-with `κ = ln 2 / h`, `h` the CUSUM's memory. A window of `W` with no decay
-weighs its rows alike. With `u = W ln 2 / h` that gives `r = 1 + 2 e^(−u) / u
-− 2 (1 − e^(−u)) / u²`, 0.703 at the default memory, where read as an
-exponential it is one half. Beside a decay the weights are the decay's, cut
-at `W`. The share then runs from the window's form, for a window much
-shorter than the half-life, to `h_fit / (h_fit + h)`, for one much longer.
-The table is 20 sets of 20 clean streams of 6,000 rows beside `ewridge`,
-over rows 3,000 on:
+With an unweighted window of width `W` and `u = W ln 2 / h`, this simplifies to `r = 1 + 2 e^(−u) / u − 2 (1 − e^(−u)) / u²`. At default memory that equals `0.703`, compared with `0.5` for an exponential fit. When combined with exponential decay, `r` interpolates smoothly between the window formula (`W ≪ half_life`) and `h_fit / (h_fit + h)` (`W ≫ half_life`). Measured over rows 3,000 onward across 20 sets of 20 clean 6,000-row streams on `ewridge`:
 
-| window, half-life | spread of `cusum`, over the window's share | read as an exponential of its Kish size |
+| window, half-life | `cusum` spread (exact window share) | `cusum` spread (exponential Kish approximation) |
 |---|---:|---:|
 | 100 rows, none | 1.01 | 1.20 |
 | 400 rows, none | 1.00 | 1.19 |
@@ -587,15 +337,9 @@ over rows 3,000 on:
 | 400 rows, 200 | 1.01 | 1.08 |
 | 100 rows, 50 | 1.02 | 1.10 |
 
-**Beside a fit that keeps the plain sum, `|cusum| > 3` is conservative and
-finds less.** Its spread reads below 1 there. The table is measured at a
-half-life of 200 on 30 clean streams of 6,000 rows, from each stream's
-readiness on, and on 60 streams of 3,000 rows whose intercept moved half a
-noise sd at row 1,500. For `holt` the streams are 12,000 and 9,000 rows,
-with the break at 6,000, past its trend's readiness.
-`scripts/diagnostics_rates.py memories` makes them:
+**On models using the unadjusted sum (`huber`, `holt`, `ftrl`, `sgd`, `pa`), `|cusum| > 3` is conservative and misses more breaks — use `break_wald` instead.** Gradient models absorb level shifts via their learning rate, shrinking residual CUSUM spread well below `1`. Across 30 clean 6,000-row streams and 60 break streams (3,000 rows, `0.5`-sigma intercept shift at row 1,500; for `holt`, 12,000 and 9,000 rows with the break at 6,000; `half_life=200` via `scripts/diagnostics_rates.py memories`):
 
-| model | spread of `cusum`, memory 50 / 200 / 800 | breaks `\|cusum\| > 3` found | `break_wald` found |
+| model | clean `cusum` spread (memory 50 / 200 / 800) | breaks caught by `\|cusum\| > 3` | breaks caught by `break_wald` |
 |---|---|---|---|
 | `ewridge`, `rls`, `lasso`, `kalman` | 1.03-1.04 / 1.05-1.06 / 1.05-1.06 | 100% / 100% / 100% | 93% / 100% / 100% |
 | `quantile` | 1.03 / 1.05 / 1.09 | 100% / 100% / 100% | 93% / 100% / 100% |
@@ -605,979 +349,377 @@ with the break at 6,000, past its trend's readiness.
 | `sgd` | 0.78 / 0.55 / 0.37 | 88% / 50% / 0% | 93% / 100% / 100% |
 | `pa` | 0.51 / 0.48 / 0.47 | 0% / 0% / 0% | 93% / 100% / 100% |
 
-A gradient fit absorbs a level at its learning rate, so the residuals the
-CUSUM sums carry little of the move. Beside `pa` it found no break at any
-memory, and beside `sgd` it found 88%, 50% and 0% of them at memories of 50,
-200 and 800. `break_wald` reads the
-target and the features alone, so it finds a break beside every model
-with features alike. Beside `holt` its pair of fits has only the level to compare. On
-the clean streams `|cusum| > 3` held on at most 0.6% of rows beside any
-model, and `break_wald` on at most 0.01%. `calibration_wald` past
-`chi2(2)`'s 0.01% value found none of the breaks beside `sgd` and `ftrl`.
-Beside `pa` it held on every clean row, whose predictions here were not
-calibrated.
+Because `break_wald` fits directly on raw features and targets (or level alone on `holt`), its detection power is identical across model families. By contrast, `|cusum| > 3` catches 0% of breaks on `pa` and drops to 0% at memory 800 on `sgd`. On clean streams, `|cusum| > 3` stayed at or below `0.6%` across all models and `break_wald` stayed at or below `0.01%`. (`calibration_wald` at `chi2(2)`'s 0.01% cutoff caught zero breaks on `sgd` and `ftrl`, while firing on every clean row of uncalibrated `pa`.)
 
-Beside a fit at a half-life of 200, each flag found every break of its own
-kind, after the median delays the next table gives. The breaks are on 200 streams of 3,000 rows, at row 1,500, made by
-`scripts/diagnostics_rates.py breaks` in the three ways of [Detect a
-break](how-to/detect-a-break.md#test-a-fit-that-forgets-for-a-break)'s
-first recipe. The rows
-flagged with no break are on 200 streams of 25,000 rows, the Gaussian
-streams of [Are its tails heavy?](#are-its-tails-heavy), made by
-`scripts/diagnostics_rates.py windowed`:
+**Detection speed and baseline false-alarm rates.** At `half_life=200`, each flag caught 100% of breaks of its target type across 200 streams of 3,000 rows (break at row 1,500, generated by `scripts/diagnostics_rates.py breaks` matching [Detect a break](how-to/detect-a-break.md#test-a-fit-that-forgets-for-a-break)). Clean false-alarm rates come from 200 Gaussian streams of 25,000 rows ([Are its tails heavy?](#are-its-tails-heavy), `scripts/diagnostics_rates.py windowed`):
 
-| flag | the breaks it found | median delay | rows flagged with no break |
+| flag | target breaks caught | median delay | false-alarm rate (no break) |
 |---|---|---:|---:|
-| `\|cusum\| > 3` | every intercept break | 66 rows | 0.28% |
-| `\|cusum_sq\| > 3` | every variance break | 20 rows | 0.28% |
-| `break_wald > 21.1`, `chi2(3)`'s 0.01% value | every slope break | 55 rows | 0.011% |
+| `\|cusum\| > 3` | 100% of intercept breaks | 66 rows | 0.28% |
+| `\|cusum_sq\| > 3` | 100% of variance breaks | 20 rows | 0.28% |
+| `break_wald > 21.1` (`chi2(3)` 0.01% cutoff) | 100% of slope breaks | 55 rows | 0.011% |
 
-A normal variable passes 3 on 0.27% of draws. Not divided by their
-null's share, the two CUSUMs held on 0.002% and 0.011% of the rows with
-no break, and found the breaks 96 and 20 rows after them.
+A standard normal exceeds `3` on `0.27%` of draws. Without the null-share adjustment, `cusum` and `cusum_sq` fired on only `0.002%` and `0.011%` of clean rows, delaying intercept detection to 96 rows (while variance stayed at 20 rows).
 
-**`break_wald` reads the exact variance of the two fits' difference.**
-Each fit is `β = G⁻¹ Σ ω z y` over `z = (1, x)`. With noise of variance
-`σ²`, the difference has the variance
+**`break_wald` computes the exact covariance of the difference between its fast and slow regressions.** Writing each regression as `β = G⁻¹ Σ ω z y` over `z = (1, x)` under noise variance `σ²`, the exact covariance of `β_f − β_s` is:
 
 ```text
 σ² (A_f H_ff A_f + A_s H_ss A_s − A_f H_fs A_s − A_s H_fs A_f)
 ```
 
-where `A = G⁻¹`, and the `H` are the sums of `ω_f² z z'`, `ω_s² z z'`
-and `ω_f ω_s z z'`, which the diagnostic keeps. It is formed as
-`D H_ff D + A_s E₂ A_s + C + C'`, with `D = A_f − A_s`,
-`E₂ = H_ff + H_ss − H_fs − H_fs'` and `C = D (H_ff − H_fs) A_s`. That is
-the same matrix, but each of its terms is the size of the whole. The four
-terms above are 500 times it or more over the first rows past the wait, and
-cancel to it.
-That variance is a sum
-of one outer product per row, of `(A_f ω_f − A_s ω_s) z`, and those
-vectors are orthogonal to the design: summed against `z'` they give
-`A_f G_f − A_s G_s`, the identity less itself. So over `n` rows its rank
-is at most `n − k` for `k` coefficients, and `break_wald` waits for `2k`
-rows, whatever their weights. Read sooner, the rounding would decide the
-distance, and multiplying every weight by one constant could turn it on
-or off. A gap long enough to leave the old rows below the rounding of the
-new ones starts the wait over. That is where the history's share of the
-weight after the row, squared, is at most `2^-53`: for a history of `W`
-rows at weight 1, a gap of `26.5 + log₂ W` half-lives before a row of
-weight 1. Without starting the wait over, the rows just after such a gap
-read their distance off a variance whose rank was theirs alone.
-Multiplying every weight by one constant then moved it by 8.6e-4 of itself
-after a gap's decay of `2^-60`, and by more than itself at `2^-80`. After
-a gap that took the history to 0, the same multiplication turned the
-statistic on or off. The slow fit's Gram alone
-would serve both fits only while the design holds still. When a feature's
-spread fell tenfold with nothing broken, that shortcut passed 21.1 after
-the change on 85% of 100 streams, and the exact variance on none. On
-streams with no break, `break_wald` passed `chi2(3)`'s 5% value on 4.5% to
-5.0% of rows. Beside AR(1) features at 0.99 and 0.999 it passed on 3.4%
-and 3.1%, with means of 2.9 and 2.7 for `chi2(3)`'s 3. With 20 features at
-a half-life of 20 its mean was 20.7, for `chi2(21)`'s 21.
+where `A = G⁻¹` and `H` tracks the squared and cross-decayed design sums (`ω_f² z z'`, `ω_s² z z'`, and `ω_f ω_s z z'`). Right after warm-up, those four terms can be 500× larger than their sum and suffer catastrophic cancellation. To prevent cancellation, rheon rewrites the sum as `D H_ff D + A_s E₂ A_s + C + C'` so every term sits at the final scale. Here `D = A_f − A_s`, `E₂ = H_ff + H_ss − H_fs − H_fs'`, and `C = D (H_ff − H_fs) A_s`.
 
-**The CUSUM cannot see a slope that moves on a feature centered at zero.**
-The residuals of the old fit on the new relationship are `(b_new − b_old)
-· x + noise`, whose mean is zero when `x`'s mean is. Run once over the
-same 1,000 streams as the intercept breaks of *Run once, the CUSUM is
-Brown, Durbin and Evans' test*, with `x0`'s slope rising
-by half at row 1,500, the CUSUM crossed on 6.5% of them. It crossed on
-6.0% of the streams with no break, within one standard error of 6.5%.
-`break_wald` exists for this case, on a fit that forgets: run once, it is
-null.
+The variance sums outer products of `(A_f ω_f − A_s ω_s) z`, which sum against `z'` to `A_f G_f − A_s G_s` (zero). Over `n` rows its rank is therefore at most `n − k` for `k` coefficients, so `break_wald` waits for `2k` rows (regardless of weight magnitude) to prevent rounding from breaking scale invariance. A gap that pushes past history's squared weight share below `2^-53` — about `26.5 + log₂ W` half-lives for weight `W` before a unit-weight row — resets that `2k`-row wait. Without resetting the wait, uniform weight rescaling shifted `break_wald` by `8.6e-4` relatively after a `2^-60` gap, by over 100% after `2^-80`, and toggled output availability after a history-zeroing gap.
 
-**`drift` sees a rise in the residuals' level, and little else.** It is
-scaled by `sigma`, which adapts to a larger spread within a half-life. Beside
-a fit at a half-life of 200 it found 1.5% of the variance breaks on those
-200 streams and none of the others. Its false-alarm rate depends on the residuals' tails,
-which [Are its tails heavy?](#are-its-tails-heavy) measures. It reads the
-residuals of the predictions a readiness gate withholds too, as `sigma`
-does, so a gate never hides a break: under `drift_action="reset"` the rows
-a `min_weight` withholds after a reset are the rows that show the next
-break.
+Using the exact variance also avoids false alarms when feature volatility changes without any coefficient break. A shortcut reusing the slow Gram alone triggered `break_wald > 21.1` on 85% of 100 clean streams after a 10× drop in feature spread, whereas the exact variance triggered on 0%. On clean streams, `break_wald` crossed `chi2(3)`'s 5% threshold on `4.5%` to `5.0%` of rows. On persistent AR(1) features at `0.99` and `0.999`, it crossed on `3.4%` and `3.1%` (means `2.9` and `2.7` vs. `3`); with 20 features at `half_life=20`, its mean was `20.7` (vs. `chi2(21)`'s `21`).
 
-**On an irregular clock, `drift_kind="cusum"` false-alarms sooner.** Its
-sums grow by `d (z − k)`, `d` the row's clock step, so a step scales the
-noise as well as the drift. We simulated 2,000 runs on standard normal
-errors at `h = 5`, `k = 0.5` and a mean step of 1. They averaged 469 rows to
-a false alarm at steps of 1 and 79 at steps drawn from `Exp(1)`. At steps of
-0.1 nine times in ten and 9.1 otherwise, they averaged 30. Where a steady
-false-alarm rate matters, read the errors on a regular clock or a row
-clock.
+**CUSUM cannot see a slope break on a zero-mean feature.** Under a new slope, old-model residuals equal `(b_new − b_old) · x + noise`, which still has mean zero whenever `x` is centered. On 1,000 run-once streams where `x0`'s slope jumped by `0.5` at row 1,500, CUSUM crossed on `6.5%` of streams — within one standard error of its `6.0%` clean rate. Use `break_wald` for slope shifts on decaying fits (it is null when run once).
 
-**ADWIN, DDM, EDDM and KSWIN take their settings in `drift_options`, by
-river's names, and count rows, not clock.** Three of river's names are
-words the spec uses for another thing, so they take the spec's. River's
-`clock` (ADWIN's rows between scans) is `scan_every_rows`, KSWIN's
-`window_size` is `window_rows` (a `window_size` is a span of the clock),
-and DDM's `drift_threshold` is `drift_sigmas`. River's spelling of each is
-refused naming the spec's. Each statistic is defined on a
-number of observations: ADWIN's bound on the rows of its window's two
-parts, DDM's binomial deviation of an error rate, EDDM's mean distance
-between errors and KSWIN's exact Kolmogorov-Smirnov null on two samples of
-`stat_size` rows. So a span of the clock has no meaning for them, and any
-weight above 0 is one row. DDM and EDDM require `error_above`, the
-`|resid|` past which a row is an error, in the target's units. A key the
-kind does not read is refused, and so are `drift_delta` and
-`drift_threshold` beside a kind that does not read them. Each key, its
-default and the detector's update are in the
-[`rheon.spec`](https://rheon-dev.github.io/rheon/spec.html) reference,
-under `emit_drift`.
+**`drift` (Page-Hinkley) detects sustained increases in error level, not slope shifts.** Because it scales by adaptive `sigma`, a variance shift gets absorbed within one half-life: at `half_life=200` it caught only `1.5%` of variance breaks across 200 streams and zero slope breaks. False-alarm rates depend strongly on residual kurtosis ([Are its tails heavy?](#are-its-tails-heavy)). Like `sigma`, `drift` folds residuals even on rows withheld by readiness gates so that `drift_action="reset"` never hides a break immediately after a reset.
 
-[Detect a break](how-to/detect-a-break.md) runs these tests on a stream
-that breaks in each of the three ways, dates a break with the run-once
-CUSUM, and says what to do at each. Read together, the flags tell the
-breaks apart: `cusum` fires on an intercept shift and `cusum_sq` first on
-a change of noise. `break_wald` fires on a moved coefficient, the
-intercept's included, so it fires on an intercept shift too. `cusum_sq`
-fires on a slope break as well, while the fit catches up. Apart from those
-two cases, each flag is quiet, or late, on the other kinds. For the noise
-and slope breaks, over the 200 streams of each break that
-`scripts/diagnostics_rates.py breaks` makes, the share of streams each
-flag fired on, and its median delay, are:
+**On irregular clocks, `drift_kind="cusum"` triggers false alarms much faster.** Its increments `d (z − k)` scale by clock step `d`, inflating noise variance alongside drift. Across 2,000 standard-normal runs (`h = 5`, `k = 0.5`, mean step `1`), average rows to false alarm dropped from `469` at constant unit steps to `79` under `Exp(1)` steps. When steps were `0.1` (90%) and `9.1` (10%), average rows dropped to `30`. Use a regular or row-count clock whenever `drift_kind="cusum"` requires a predictable false-alarm rate.
 
-| break | flag | streams it fired on | median delay |
+**Alternative drift detectors (`ADWIN`, `DDM`, `EDDM`, `KSWIN`) configure via `drift_options` and count rows rather than clock time.** Each test statistic is defined directly on observation counts (ADWIN subwindow bounds, DDM binomial error rate, EDDM inter-error distance, KSWIN exact Kolmogorov-Smirnov test on `stat_size` rows), so any positive weight counts as one row. Three river parameter names clash with rheon spec keywords and are renamed (river's spellings are refused with helpful guidance):
+
+- ADWIN's `clock` → `scan_every_rows`
+- KSWIN's `window_size` → `window_rows`
+- DDM's `drift_threshold` → `drift_sigmas`
+
+DDM and EDDM require `error_above` (the `|resid|` cutoff defining an error, in target units). Unused keys in `drift_options` — as well as `drift_delta` or `drift_threshold` on detectors that do not read them — are refused upfront. See [`rheon.spec`](https://rheon-dev.github.io/rheon/spec.html) under `emit_drift` for every key and default.
+
+**Reading break flags together tells the three break types apart.** See [Detect a break](how-to/detect-a-break.md) for runnable examples and remedies. In short: `cusum` flags intercept shifts, `cusum_sq` flags noise shifts fastest, and `break_wald` flags any shifted coefficient (slopes or intercept). (`cusum_sq` also fires temporarily after a slope flip while the fit adapts.) Across 200 streams per break type (`scripts/diagnostics_rates.py breaks`):
+
+| planted break | flag | streams flagged | median delay |
 |---|---|---:|---:|
-| the noise doubled | `\|cusum_sq\| > 3` | every one | within 20 rows |
-| the noise doubled | `\|cusum\| > 3` | half | 174 rows |
-| the noise doubled | `break_wald > 21.1` | 17% | 205 rows |
-| a slope moved | `break_wald > 21.1` | every one | within 55 rows |
-| a slope moved | `\|cusum\| > 3` | a quarter | 204 rows |
-| a slope moved | `\|cusum_sq\| > 3` | nine in ten | 74 rows |
+| noise doubled | `\|cusum_sq\| > 3` | 100% | 20 rows |
+| noise doubled | `\|cusum\| > 3` | 50% | 174 rows |
+| noise doubled | `break_wald > 21.1` | 17% | 205 rows |
+| slope moved | `break_wald > 21.1` | 100% | 55 rows |
+| slope moved | `\|cusum\| > 3` | 25% | 204 rows |
+| slope moved | `\|cusum_sq\| > 3` | 90% | 74 rows |
 
 ## Can its t be trusted?
 
-**A coefficient's standard error assumes residuals that are independent
-and equally spread, and a target that looks ahead breaks the first
-assumption.** A target that sums the next `h` rows' changes shares `h − 1`
-of them with its neighbor. Its residuals are then correlated over `h − 1`
-rows by construction, a moving average of order `h − 1`. Against a feature
-that moves slowly, the coefficient's variance grows by about `1 + 2 Σ ρ_x(l)
-ρ_e(l)` over the lags, close to `h`. So a t that ignores the overlap is
-about `sqrt(h)` times too large. Newey and West (1987) estimate the
-coefficients' covariance with the lagged products of the scores added
-back, at Bartlett weights that keep the estimate positive.
+**Classical standard errors assume independent, constant-variance residuals — an assumption that forward-looking targets break by construction.** A target summing the next `h` rows' changes shares `h − 1` shocks with its immediate neighbor, producing `MA(h − 1)` residual autocorrelation. Against a persistent feature, true coefficient variance scales up by roughly `1 + 2 Σ ρ_x(l) ρ_e(l)` (near `h`), inflating naive t-statistics by `sqrt(h)`. Newey and West (1987) restore valid inference by adding lagged score cross-products weighted with Bartlett weights so the covariance matrix stays positive semi-definite.
 
-| field | standard error | robust to |
+| field | estimator | robust to |
 |---|---|---|
-| `se_coef` (`emit_se_coef`) | `sigma · sqrt(diag(M))`, `M` the inverse Gram over `n_kish`; `kalman`'s posterior | nothing: it assumes independent residuals of one spread |
-| `se_coef_hc0` (`emit_robust_se`) | the sandwich `B⁻¹ M B⁻¹`, `B` the weighted Gram of `(1, x)`, `M` from the raw out-of-sample residual `e²`, which is `e_in / (1 − h)`: White's (1980) sandwich at the meat the taxonomy calls HC3 | a spread that moves with the features |
-| `se_coef_hc2` (`robust_se_types` holding `"hc2"`) | the same sandwich with each residual over the row's own `error_inflation`, `M = Σ w² (e / ε)² z z'` | the same, without the estimation error `e` carries |
-| `se_coef_hac` (`emit_robust_se`) | the primary sandwich with Newey and West's lag products to `robust_se_lags`, weighted `1 − l / (L + 1)` | heteroskedasticity and residuals correlated up to `L` rows apart |
-| `se_coef_cluster` (`robust_se_types` holding `"cluster"`) | the sandwich with `M = Σ_g s_g s_g'`, `s_g` the sum of a session's scores `w e z`: each session a cluster | errors correlated in any way within a session, independent across sessions |
+| `se_coef` (`emit_se_coef`) | `sigma · sqrt(diag(M))` (`M` = inverse Gram over `n_kish`); posterior SE on `kalman` | homoskedastic, independent residuals only |
+| `se_coef_hc0` (`emit_robust_se`) | sandwich `B⁻¹ M B⁻¹` (`B` = weighted Gram of `(1, x)`, `M` from raw out-of-sample residual `e²`, matching `e_in / (1 − h)` — White's 1980 sandwich with HC3 meat) | heteroskedasticity (spread varying with features) |
+| `se_coef_hc2` (`robust_se_types` holding `"hc2"`) | sandwich dividing each residual by its row's `error_inflation`, `M = Σ w² (e / ε)² z z'` (`ewridge`, `rls` only) | heteroskedasticity without out-of-sample estimation-error inflation |
+| `se_coef_hac` (`emit_robust_se`) | primary sandwich plus Newey-West lag products up to `robust_se_lags` weighted by `1 − l / (L + 1)` | heteroskedasticity and serial correlation up to `L` rows |
+| `se_coef_cluster` (`robust_se_types` holding `"cluster"`) | session-clustered sandwich `M = Σ_g s_g s_g'`, where `s_g` sums scores `w e z` within each session | arbitrary within-session error correlation (independent across sessions) |
 
-All sit on `coef`'s rows, laid out like `coef`, the intercept first.
-`se_coef_hc0` is one quantity on every spec, 2.0.0's column, whether
-`robust_se_types` is left out or names it. `se_coef_hac` is written when
-`robust_se_lags` or the horizon gives a lag. The raw residual `e` carries
-its row's estimation error, `ε² = 1 + h` times the noise under the fit as
-it is (its decay, ridge, window and solve cadence), so `hc0` errs large;
-`hc2` divides it out. On an every-row unpenalized fit at a half-life of 20
-rows, over 2,000 streams, the variance from `hc2` was 0.97 to 1.01 of the
-coefficients' true variance and from `hc0` 1.07 to 1.09. The in-sample
-members HC0 to HC2 divide by the leverage of the every-row unpenalized fit
-at the sandwich's own memory. That is the residual's variance only where a
-row's weight is the inverse of its noise variance, which decay weights are
-not: they read 0.77 to 0.92 of it. So `robust_se_types` offers `"hc0"` and
-`"hc2"` alone. `huber` (the Huber norm) writes its
-M-estimator's sandwich in `se_coef_hc0`: the scores `clamp(e, ±c)` over
-the bread `Σ w 1{|e| ≤ c} z z'`, `c` the cut each row was scored at. `quantile` writes its own, statsmodels' `QuantReg` `vcov="robust"`: the
-scores `τ − 1{e ≤ 0}` over the Gram, the whole over `f(0)²`. `f(0)` is the
-errors' density at the quantile, an Epanechnikov kernel estimate at Hall
-and Sheather's bandwidth `min(sd(y), IQR(e)/1.34) · (Φ⁻¹(τ + h_n) −
-Φ⁻¹(τ − h_n))`, `h_n` of order `n^(−1/3)`. Online each row's kernel term is
-taken at the bandwidth of the rows up to it, `n` their Kish count. The
-quartiles are read from two sketches of `|e|`, one each side of 0, at the
-levels `τ` puts them. Over 5,000 rows of t(3) noise at `τ` of 0.25, 0.5 and
-0.8 it read within 3.4% of statsmodels'. The cluster member takes each
-session as a cluster, so the clusters are runs of one value in the stream.
-It keeps the open cluster's sum beside the closed ones' `Σ s s'`, `(k + 1)²
-+ k + 1` numbers a slot however many sessions pass. With no small-sample
-factor it is statsmodels' `cov_type="cluster"` with `use_correction=False`
-on the rows sorted by session, within 1.6% over 4,000 rows.
-Beside `constraints` the sandwich is refused: it is the unconstrained
-fit's, where `se_coef` is the constrained fit's. Each member and lag keeps
-`(k + 1)²` sums per slot. Setting `robust_se_types` or `max_state_bytes`
-therefore enforces `max_state_bytes` (256 KB per group by default, ceiling
-64 MiB): a spec past the cap is refused at build time, and one past half
-raises a
-`ReadinessWarning`. `e` is the row's out-of-sample
-residual, so the sandwich carries the estimation error that a sandwich over
-in-sample residuals leaves out, and it tends to read above statsmodels'
-`cov_type="HC0"` and `"HAC"`, though not always. Run once on 1,500 rows,
-over 50 seeds, the ratio to statsmodels' ran from 0.990 to 1.034 for HC0
-and from 0.985 to 1.059 for HAC, and was below 1 for some coefficient on 5
-and 8 of the seeds. The lags default to twice the target's horizon in rows.
-The memory is `robust_se_half_life`, the fit's by default. It costs 350 ns
-a row at 5 features and 10 lags, and only `ewridge` and `rls` take it, the
-least-squares fits.
+All standard-error fields appear on `coef` rows in the same layout (intercept first). `se_coef_hc0` always keeps its 2.0.0 definition regardless of `robust_se_types`, while `se_coef_hac` appears whenever `robust_se_lags` or a horizon sets a positive lag count.
 
-**The sandwich's bread folds every row the fit learns, and its meat waits
-for readiness.** The fit's error is `B⁻¹ Σ ω z ε` over every row it
-learned, so `B` folds each of them. A residual from before the stream has
-come 95% of the way to its steady state carries the fit's warm-up as well
-as the noise. On `rls`, whose prior pulls its first predictions toward 0, a
-target at 5,000 left residuals of thousands of noise deviations. In the
-meat they read 87 times the slope's variance 12 rows after readiness. So
-`M` folds a row's residual only from
-readiness, and each meat is read times `Σ ω²` over the bread's rows over
-`Σ ω²` over its own: its rows' meat per unit of squared weight, taken for
-the rows it did not fold. No member is written before readiness, where the
-meat has no row. Over 1,000 streams at a half-life of 50 rows,
-`se_coef_hc0²` read 0.96 to 1.10 of the slope's variance from 3 to 182 rows
-after readiness, and statsmodels' weighted HC0 over the same decayed rows
-1.07 to 1.20 of it. A sandwich folded from readiness, bread and meat alike,
-is the fit of the rows since then, not the fit's: it read 39 times the
-variance 3 rows after readiness and 1.12 times 182 rows after. A `huber`
-row joins the bread once it is scored with a cut, its `ψ'` read from its
-residual, and a `quantile` fit's density folds every residual, before
-readiness too.
+**Why `robust_se_types` offers `"hc0"` and `"hc2"` rather than classical in-sample HC0–HC2.** Each out-of-sample residual `e` carries estimation variance `ε² = 1 + h` under the active fit (including decay, ridge, hard window, and solve schedule). As a result, `"hc0"` slightly overestimates variance, whereas `hc2` (`"hc2"`) divides `ε` out. Across 2,000 streams of every-row unpenalized fits (`half_life=20`), `hc2` matched `0.97` to `1.01` of true coefficient variance (vs. `1.07` to `1.09` for `"hc0"`). Classical in-sample HC0–HC2 leverage corrections assume inverse-variance weights rather than decay weights and underestimated variance (`0.77` to `0.92`), so rheon exposes only `"hc0"`, `"hc2"`, and `"cluster"`.
 
-**Every diagnostic that needs the horizon reads the same number of
-rows.** On a spec with no clock column it is `embargo`, rounded up,
-since a row is a unit there. On a clock column `embargo` is in clock units,
-and the rows it spans are not known before the stream, so the spec gives
-`horizon_rows`, the rows the target looks ahead. It is a count of rows,
-named as `warm_rows` and `window_rows` are, because the residuals overlap by
-rows whatever the clock. On a clocked `embargo` with no `horizon_rows`, `emit_calibration` infers a
-clock-duration Bartlett kernel over bandwidth `2 * embargo` bounded by
-`max_state_bytes` (for both mean calibration and quantile coverage) and issues
-no warning. Every other diagnostic that reads a horizon (`emit_breaks`,
-`emit_specification`, and `emit_robust_se`) falls back to a horizon of 0 and
-says so once in a `ReadinessWarning`. Under a horizon of `h` rows:
+**Model-specific sandwiches and `constraints`.** `emit_robust_se` is supported by unconstrained `ewridge`, unconstrained `rls`, `huber` (default Huber norm), and `quantile` (350 ns/row at 5 features and 10 lags, using `robust_se_half_life`, which defaults to the fit's memory):
 
-| diagnostic | under a horizon |
+- **`huber` (Huber norm):** writes the M-estimator sandwich in `se_coef_hc0`, using clamped scores `clamp(e, ±c)` over the bread `Σ w 1{|e| ≤ c} z z'` (with `c` each row's cut).
+- **`quantile`:** writes the `QuantReg` `vcov="robust"` sandwich in `se_coef_hc0`, dividing scores `τ − 1{e ≤ 0}` over the Gram by `f(0)²`. The density `f(0)` uses an online Epanechnikov kernel at Hall-Sheather bandwidth `min(sd(y), IQR(e)/1.34) · (Φ⁻¹(τ + h_n) − Φ⁻¹(τ − h_n))` with `h_n` of order `n^(−1/3)`. Online, `n` is Kish count and quartiles come from two one-sided sketches of `|e|` at `τ`. Over 5,000 rows of t(3) noise (`τ` = `0.25`, `0.5`, `0.8`), it matched statsmodels within `3.4%`. (Neither `huber` nor `quantile` accepts `"hc2"`.)
+- **Clustered (`"cluster"`):** treats each contiguous `session` run as one cluster. It keeps the active cluster sum alongside closed clusters' `Σ s s'`, storing `(k + 1)² + k + 1` numbers per slot regardless of session count. Without small-sample correction, it matches statsmodels' `cov_type="cluster"` (`use_correction=False`) within `1.6%` over 4,000 rows.
+- **Constraints and memory caps:** specs with `constraints` refuse `emit_robust_se` because the sandwich reflects the unconstrained fit (whereas `se_coef` reflects constraints). Each type and lag stores `(k + 1)²` sums per slot, so setting `robust_se_types` or `max_state_bytes` enforces the per-group cap (256 KB default, 64 MiB ceiling). Specs past the cap fail at build time, and specs past half issue a `ReadinessWarning`.
+
+Because `e` is out-of-sample, the sandwich includes estimation error omitted by in-sample sandwiches and typically sits slightly above statsmodels' `cov_type="HC0"` and `"HAC"`. Run once on 1,500 rows across 50 seeds, ratios to statsmodels ranged from `0.990` to `1.034` (HC0) and `0.985` to `1.059` (HAC), dipping below `1` for some coefficient on 5 and 8 seeds. Lags default to twice the target horizon in rows.
+
+**Bread folds every learned row; meat waits for readiness.** Because estimation error equals `B⁻¹ Σ ω z ε` across every learned row, the bread `B` folds all learned rows. Pre-readiness residuals carry massive warm-up bias — on `rls` with a target near `5,000`, early prior shrinkage inflated meat variance `87×` 12 rows after readiness. The meat `M` therefore folds rows only after readiness, emitting null beforehand. It scales by total bread `Σ ω²` over meat `Σ ω²`, projecting post-readiness variance per unit squared weight cleanly onto the full fit. Across 1,000 streams (`half_life=50`), `se_coef_hc0²` stayed within `0.96` to `1.10` of true slope variance from 3 to 182 rows after readiness (vs. `1.07` to `1.20` for statsmodels weighted HC0, and `39×` then `1.12×` if bread waited for readiness too). On `huber`, rows enter the bread once evaluated with a cut (`ψ'` from residual); on `quantile`, density estimation folds every residual including warm-up.
+
+**All horizon-aware diagnostics share one horizon count.** Without a clock column, the horizon equals `embargo` rounded up; with a clock column, set `horizon_rows` explicitly (named like `warm_rows` and `window_rows` because residual overlap counts rows regardless of clock spacing). If a clocked spec sets `embargo` without `horizon_rows`, `emit_calibration` automatically uses its clock-duration Bartlett kernel over bandwidth `2 * embargo` (bounded by `max_state_bytes`, with no warning for mean or quantile calibration). By contrast, `emit_breaks`, `emit_specification`, and `emit_robust_se` fall back to horizon `0` and emit one `ReadinessWarning`:
+
+| diagnostic | adjustment under horizon `h` |
 |---|---|
-| `se_coef_hac` | its lags default to `2h` |
-| `calibration_wald` | Wald's test of `a = 0, b = 1` with Newey and West's variance at `2h` lags, from the residual under the null, `y − pred` |
-| `cusum`, `cusum_sq` | each sum over its long-run variance: Bartlett's weights on its terms' products over `2h` lags |
-| `break_wald` | the noise variance times the studentized residuals' long-run over short-run variance |
-| `ljung_box` | tests lags `h` to `h + L − 1` against Bartlett's covariance past an `MA(h − 1)` |
-| `breusch_pagan`, `ramsey_reset` | Wald's test of the same coefficients with Newey and West's variance at `2h` lags, from the residual under each null |
+| `se_coef_hac` | defaults to `2h` lags |
+| `calibration_wald` | Newey-West Wald test of `a = 0, b = 1` over `2h` lags using null residual `y − pred` |
+| `cusum`, `cusum_sq` | scales each sum by Bartlett long-run variance over `2h` lags |
+| `break_wald` | scales noise variance by the long-run to short-run variance ratio of studentized residuals |
+| `ljung_box` | shifts tested lags to `h` through `h + L − 1` against Bartlett covariance past `MA(h − 1)` |
+| `breusch_pagan`, `ramsey_reset` | Newey-West Wald test over `2h` lags using each test's null residual |
 
-**Lags read from `embargo` stop at 64.** Each lag adds a sum to every slot
-of each diagnostic that reads the horizon:
+**Auto-derived `embargo` lags cap at 64 to protect memory.** Each lag allocates per-slot state across enabled diagnostics:
 
-| diagnostic | numbers a slot keeps per lag |
+| diagnostic | floats stored per slot per lag |
 |---|---:|
-| `se_coef_hac`'s sandwich | `(k + 1)²` |
+| `se_coef_hac` sandwich | `(k + 1)²` |
 | `breusch_pagan` | `(k + 1)²` |
 | `ramsey_reset` | 16 |
 | `calibration_wald` | 4 |
 | `cusum`, `cusum_sq` | 2 each |
 
-So an embargo of 5,000 rows, 10,000 lags, would ask about 21 MB a slot at
-10 features, 9.7 MB of it for each of `se_coef_hac` and `breusch_pagan`. The cap of 64
-lags covers a horizon of 32 rows at twice it, and past that a `ReadinessWarning` says so.
-A `horizon_rows` given by the spec takes twice its value in lags, whatever
-they cost. `robust_se_lags` sets `se_coef_hac`'s lags alone.
+At 10 features, an un-capped 5,000-row embargo (10,000 lags) would consume ~21 MB per slot (9.7 MB each for `se_coef_hac` and `breusch_pagan`). The 64-lag automatic cap covers up to a 32-row horizon and emits a `ReadinessWarning` above that. Explicit `horizon_rows` applies the full `2h` lags without capping, and `robust_se_lags` overrides `se_coef_hac` lags independently.
 
-The table is measured on 30 streams of 4,000 rows, each a five-row
-look-ahead target against two AR(1) features at 0.5 to 0.95, with nothing
-missing. Each cell is the share of rows 1,500 to 3,999 on which the plain
-form passed its 5% value, and after the arrow the horizon's form:
+Across 30 clean 4,000-row streams of a 5-row forward target against two AR(1) features (rows 1,500–3,999, `half_life=200`), horizon adjustments brought 5% false-alarm rates back to nominal (`plain → horizon-adjusted`):
 
-| at a half-life of 200 | `breusch_pagan` | `ramsey_reset` | `calibration_wald` | `cusum` | `cusum_sq` | `break_wald` |
+| AR(1) persistence | `breusch_pagan` | `ramsey_reset` | `calibration_wald` | `cusum` | `cusum_sq` | `break_wald` |
 |---|---:|---:|---:|---:|---:|---:|
 | AR 0.5 | 20.6% → 4.0% | 10.1% → 3.1% | 7.9% → 0.0% | 23.6% → 7.6% | 12.7% → 6.2% | 47.6% → 2.5% |
 | AR 0.8 | 28.0% → 4.3% | 22.4% → 3.9% | 11.7% → 0.1% | 23.1% → 7.4% | 14.0% → 8.2% | 56.4% → 4.4% |
 | AR 0.95 | 37.9% → 4.7% | 39.2% → 5.2% | 18.6% → 0.0% | 24.9% → 8.1% | 14.7% → 7.1% | 62.5% → 4.7% |
 
-Run once, the plain forms passed on 5% to 68%, and the horizon's on 2.1%
-to 13.2%. Newey and West's estimate errs small on a few thousand rows of a
-persistent feature, and a run-once statistic keeps every row of it. At a
-ten-row horizon the windowed forms passed on 0.0% to 8.4%. `break_wald`'s
-factor is exact for a persistent feature and generous for one that is not,
-whose slopes' variance the overlap barely moves: against independent
-features it passed on 1.1% to 2.1%. The CUSUMs read 6% to 9%: Bartlett's
-weights over `2h` lags take in a little less than the overlap's whole
-long-run variance. The windowed calibration reads low because the fit
-absorbs part of a miscalibration ([Is it scaled
-right?](#is-it-scaled-right)), with or without a horizon.
+Run once (`inf`), plain forms rejected on 5% to 68% versus 2.1% to 13.2% with horizon adjustment (Newey-West slightly underestimates variance over a few thousand persistent rows). At a 10-row horizon, finite-memory forms ranged from `0.0%` to `8.4%`. `break_wald`'s factor is exact for persistent features and conservative for independent ones (`1.1%` to `2.1%`). `cusum` and `cusum_sq` sit at `6%` to `9%` because `2h` Bartlett weights slightly under-weight long-run variance, while finite-memory calibration stays low due to fit absorption ([Is it scaled right?](#is-it-scaled-right)).
 
-On a target summing the next `h` rows' shocks against a persistent
-feature, the coefficient's true spread was 2.1 to 2.3 times `se_coef` at
-`h = 5`. It was 3.1 to 4.2 times at `h = 20`. `se_coef_hac` read 83% to
-97% of the true spread at `L = h`, and 90% to 104% at `L = 2h`, the
-default.
+On an `h`-row forward target against a persistent feature, true coefficient spread reached `2.1` to `2.3×` naive `se_coef` at `h = 5` and `3.1` to `4.2×` at `h = 20`. `se_coef_hac` captured `83%` to `97%` of true spread at `L = h` and `90%` to `104%` at the default `L = 2h`. See [Check a coefficient's standard error](how-to/check-standard-errors.md) for a side-by-side benchmark across 100 null streams.
 
-[Check a coefficient's standard error](how-to/check-standard-errors.md)
-compares the three standard errors on 100 streams whose true slope is 0,
-and chooses the one to read.
-
-**`rheon.gram.coef_stats` and `marginal`'s `t_stat` read Kish's size too, and are
-silent about the overlap the same way.** `rheon.gram.coef_stats` computes each
-coefficient's standard error and t from a Gram, such as one loaded from a
-state, at `n = target_n_kish` ([A ridge and its
-t](GRAM.md#a-ridge-and-its-t)). Read its t as a scale for
-comparing coefficients. `marginal`'s `t_stat_serial` (with `lags=` and
-`serial_rule=`) corrects each pair's count
-for rows that resemble their neighbors, after Bartlett (1935): over
-1,000 pairs of independent AR(1) series, `|t|` passed 1.96 on 45% of them
-and `|t_stat_serial|` on 5.4%
-([`marginal`](MODELS.md#marginal--every-pairs-moments-kept-in-the-state)).
+**Offline Gram and `marginal` t-statistics.** `rheon.gram.coef_stats` and `marginal`'s `t_stat` both scale by Kish size (`n = target_n_kish` on Grams; [A ridge and its t](GRAM.md#a-ridge-and-its-t)) without adjusting for forward-target overlap, so treat raw t-statistics as relative scales. On `marginal`, use `t_stat_serial` (with `lags=` and `serial_rule=`) for Bartlett's (1935) autocorrelation correction: across 1,000 independent AR(1) pairs, raw `|t|` exceeded `1.96` on `45%` of pairs, whereas `|t_stat_serial|` dropped to `5.4%` ([`marginal`](MODELS.md#marginal--every-pairs-moments-kept-in-the-state)).
 
 ## What is it missing?
 
-**A residual stream with nothing left to learn looks like noise: no lag,
-no spread that follows a feature, no curvature.** Three tests and one
-correlation look for what is left.
+**Well-specified residuals behave like white noise — no autocorrelation, no feature-driven variance, and no unmodeled curvature.** Six residual-check fields test what structure remains in residuals:
 
-| field | statistic | with nothing missing | sees |
+| field | statistic | null distribution | detects |
 |---|---|---|---|
-| `ljung_box_<t>` | Box and Pierce's (1970) `Q = n Σ_{l=1..L} ρ̂_l²` over `ljung_box_lags` lags (default 10), at Kish's `n`; run once, Ljung and Box's (1978) `n(n + 2) Σ ρ̂_l² / (n − l)` | `chi2(L)`: 18.3 at 5% for 10 lags | a lag the fit is missing, or a half-life too long |
-| `breusch_pagan_<t>` | Koenker's (1981) form of Breusch and Pagan's (1979) test: `n R²` of `resid²` regressed on the slot's features | `chi2(k)` for `k` features | a spread that moves with a feature, linearly |
-| `ramsey_reset_<t>` | Ramsey's (1969) RESET as a Lagrange multiplier: `n R²` of `resid` on `pred²` and `pred³` beside `pred` | `chi2(2)`: 5.99 at 5% | a curvature the fit is missing |
-| `arch_lm_<t>` (`emit_arch_lm`) | Engle's (1982) ARCH LM test: `n R²` of `resid²` regressed on its `arch_lm_lags` lags (default 10), sharing `specification_half_life`; capped at 256 KB per group across slots | `chi2(L)`: 18.3 at 5% for 10 lags | volatility clustering in the residuals |
-| `white_<t>` (`emit_white`) | White's (1980) heteroskedasticity test: `n R²` of `resid²` regressed on constant, features, squares and pairwise products (`white_interaction_terms=True`, default), or constant and squares alone (`False`), sharing `specification_half_life`; capped at 256 KB per group across slots (up to 21 features with interactions, 253 without) | `chi2(d − 1)` | general heteroskedasticity, including symmetric or cross-feature spread |
-| `autocorr_<t>` (`emit_autocorr`) | the EW correlation of each residual with the one `resid_autocorr_lag` predicted rows back (default 1) | near 0 | one lag, read as a correlation |
+| `ljung_box_<t>` | Box-Pierce (1970) `Q = n Σ_{l=1..L} ρ̂_l²` over `ljung_box_lags` lags (default 10) at Kish `n`; run once, Ljung-Box (1978) `n(n + 2) Σ ρ̂_l² / (n − l)` | `chi2(L)` (`18.3` at 5% for 10 lags) | missing lags or overly long `half_life` |
+| `breusch_pagan_<t>` | Koenker's (1981) Breusch-Pagan (1979) LM test: `n R²` of `resid²` on slot features | `chi2(k)` for `k` features | variance varying linearly with features |
+| `ramsey_reset_<t>` | Ramsey (1969) RESET LM test: `n R²` of `resid` on `pred²` and `pred³` alongside `pred` | `chi2(2)` (`5.99` at 5%) | unmodeled nonlinearity along `pred` |
+| `arch_lm_<t>` (`emit_arch_lm`) | Engle (1982) ARCH LM test: `n R²` of `resid²` on `arch_lm_lags` lags (default 10), sharing `specification_half_life`; capped at 256 KB per group across slots | `chi2(L)` (`18.3` at 5% for 10 lags) | volatility clustering in residuals |
+| `white_<t>` (`emit_white`) | White (1980) test: `n R²` of `resid²` on constant, features, squares, and cross-products (`white_interaction_terms=True`, default) or constant and squares alone (`False`), sharing `specification_half_life`; capped at 256 KB per group (up to 21 features with interactions, 253 without) | `chi2(d − 1)` | general heteroskedasticity, including symmetric or interaction variance |
+| `autocorr_<t>` (`emit_autocorr`) | EW correlation between each residual and the residual `resid_autocorr_lag` predicted rows earlier (default 1) | near `0` | signed single-lag autocorrelation |
 
-`emit_specification` writes the first three at `specification_half_life`,
-the model's half-life by default. Run once, they are statsmodels'
-`acorr_ljungbox`, `het_breuschpagan` and `compare_lm_test` on the
-out-of-sample residuals. On 200 streams of 3,000 rows, each passed its 5%
-value on 2.0% to 7.0% of the rows of streams missing nothing, run once or
-windowed. Each passed on 98% to 100% of the rows of streams missing what it
-looks for: an AR(1) at 0.3, a spread linear in a feature, a square of one.
-`emit_autocorr` reads at the model's half-life, and a gap capped by
-`gap_cap` or a session change starts a new run of lags.
+`emit_specification` emits the first three fields at `specification_half_life` (defaulting to the model's `half_life`). Run once (`inf`), they match statsmodels' `acorr_ljungbox`, `het_breuschpagan`, and `compare_lm_test` on out-of-sample residuals. Across 200 streams of 3,000 rows, each triggered its 5% cutoff on `2.0%` to `7.0%` of clean rows (run once or finite memory). When its target defect was planted (AR(1) `0.3`, linear spread, or quadratic feature), each triggered on `98%` to `100%` of rows. `emit_autocorr` uses the model's `half_life` and resets its lag buffer at `gap_cap` breaks and session changes.
 
-**Under a memory, `ljung_box` drops Ljung and Box's small-sample
-factor.** Their `(n + 2)/(n − l)` corrects for the `l` rows of a sample
-that have no partner `l` rows back. Under exponential weights every row
-but the oldest has one, and the factor only inflates `Q` at Kish's `n`.
-On iid residuals with 10 lags, Ljung and Box's form passed its 5% value
-on 15.8% of streams at a half-life of 10 rows, and on 9.7% at 20. Box and
-Pierce's passed on 4.8% and 5.7%. From a half-life of 50 to 200 the
-two read 4.6% to 6.7%. Run once, Ljung and Box's held at 5.3% to 7.7%
-from 30 to 1,000 rows, where Box and Pierce's fell to 2.7% at 30, so the
-run-once form keeps it.
+**Why finite-memory `ljung_box` uses Box-Pierce without Ljung-Box's small-sample factor.** The `(n + 2)/(n − l)` multiplier adjusts for the `l` edge rows lacking lag partners in a fixed sample. Under exponential decay, every row except the oldest has partners, so that factor inflates `Q` at small Kish `n`. On iid residuals with 10 lags, Ljung-Box's factor rejected at 5% on `15.8%` of streams at `half_life=10` and `9.7%` at `half_life=20`. Box-Pierce stayed at `4.8%` and `5.7%`, and both agreed at `4.6%` to `6.7%` for half-lives 50 to 200. Run once, Ljung-Box held `5.3%` to `7.7%` from 30 to 1,000 rows where Box-Pierce dropped to `2.7%` at 30 rows, so the run-once form retains `(n + 2)/(n − l)`.
 
-**On a target that looks ahead `h` rows, `ljung_box` tests lags `h` to
-`h + L − 1`.** Its residuals are correlated within the horizon by
-construction, so lags 1 to `h − 1` would find the overlap and nothing else.
-The plain `Q` passed its 5% value on 61% of the rows of five-row look-ahead
-streams with nothing missing, and the shifted one on 6.0% to 6.7%. The
-horizon is `embargo` on a spec with no clock column and `horizon_rows` on
-one with ([Can its t be trusted?](#can-its-t-be-trusted)). There
-`breusch_pagan` and `ramsey_reset` become Wald's tests of the same coefficients
-with Newey and West's variance. Beside an AR(1) feature at 0.95, on
-streams missing nothing, their `n R²` forms passed their 5% values on 38%
-and 39% of the rows, and the Wald forms on 4.7% and 5.2%.
+**Under an `h`-row forward horizon, `ljung_box` shifts to lags `h` through `h + L − 1`.** Lags `1` to `h − 1` reflect overlap by construction: unshifted `Q` triggered on `61%` of clean 5-row look-ahead streams versus `6.0%` to `6.7%` shifted. The horizon comes from `embargo` (unclocked) or `horizon_rows` (clocked; [Can its t be trusted?](#can-its-t-be-trusted)). Under a horizon, `breusch_pagan` and `ramsey_reset` also switch to Newey-West Wald tests — cutting false alarms alongside an AR(1) `0.95` feature from `38%` and `39%` down to `4.7%` and `5.2%`.
 
-**Each test sees only its own shape.** Breusch-Pagan regresses `resid²` on
-the features themselves, so a spread symmetric in a feature, as `|x0|`, is
-invisible to it. On the stream of [Find what a model
-misses](how-to/find-what-the-model-misses.md)'s recipe, with its noise times `0.5 +
-|x0|` in place of `exp(0.5 x0)`, it read a median of 3.0, under `chi2(2)`'s
-5% value of 5.99. `ramsey_reset`, whose `pred²` carries `x0²`, read 7.7, and
-caught the spread in its place. Ljung-Box sees correlation at the lags it
-tests and no further. RESET sees curvature along the prediction, so a
-curvature in a feature the prediction barely uses can hide from it.
-
-[Find what a model misses](how-to/find-what-the-model-misses.md) plants a
-lag, a spread and a curvature, reads which test fires on each, and adds the
-feature that fixes it.
+**Know each test's blind spots.** Breusch-Pagan tests linear dependence of `resid²` on features and misses symmetric variance such as `|x0|`. In [Find what a model misses](how-to/find-what-the-model-misses.md), replacing `exp(0.5 x0)` with `0.5 + |x0|` left Breusch-Pagan at median `3.0` (below `chi2(2)`'s `5.99`). By contrast, `ramsey_reset` — whose `pred²` carries `x0²` — caught it at `7.7`, and `emit_white` tests squared terms directly. Ljung-Box detects autocorrelation only within its configured lag window, and RESET misses nonlinearity in features carrying near-zero weight in `pred`. See [Find what a model misses](how-to/find-what-the-model-misses.md) for runnable recipes planting and fixing each defect.
 
 ## Are its tails heavy?
 
-**Heavy tails change what every threshold on the residuals means, so
-measure them before setting one.** A detector tuned on Gaussian residuals
-fires more often on residuals with heavy tails, because large residuals
-are more common there, and nothing has broken.
+**Heavy tails shift the false-alarm rate of every residual threshold, so measure residual kurtosis before tuning detectors.** A detector calibrated on Gaussian errors fires frequently on fat-tailed noise even when nothing has broken.
 
-| | `emit_tails` |
+| property | `emit_tails` |
 |---|---|
-| fields | `skew_<t>`, `kurtosis_<t>` (excess: 0 for a Gaussian), `jarque_bera_<t>` |
-| what it reads | the recursive residuals `resid / error_inflation`, or `resid` on a model without it |
-| statistic | Jarque and Bera's (1980) `n / 6 · (skew² + kurtosis² / 4)` at Kish's `n`: `chi2(2)` for Gaussian residuals |
-| memory | `tails_half_life`, the model's by default; run once they are `scipy.stats`' `skew` and `kurtosis` and statsmodels' `jarque_bera` |
-| threshold | `jarque_bera > 5.99`: 4.7% to 5.0% of the rows of Gaussian residuals on 200 streams, and every row of Student's t with 5 degrees of freedom |
-| cost, models | 157 ns a row at 5 features; the linear models |
+| fields | `skew_<t>`, `kurtosis_<t>` (excess: `0` for Gaussian), `jarque_bera_<t>` |
+| input | recursive residuals `resid / error_inflation` (or `resid` where leverage is unavailable) |
+| statistic | Jarque-Bera (1980) `n / 6 · (skew² + kurtosis² / 4)` at Kish `n` (`chi2(2)` under Gaussian residuals) |
+| memory | `tails_half_life` (defaults to the model's `half_life`); run once (`inf`), matches `scipy.stats`' `skew` and `kurtosis` and statsmodels' `jarque_bera` |
+| threshold | `jarque_bera > 5.99` (triggered on `4.7%` to `5.0%` of Gaussian rows across 200 streams, and 100% of Student-t(5) rows) |
+| cost & models | 157 ns per row at 5 features; all linear models |
 
-**`drift_threshold` is set against the residuals' kurtosis.** On 200
-streams of 25,000 rows at a half-life of 200, `y = 0.5 + x0 − x1` plus
-noise, `drift` flagged at these rates. `kurtosis` is read as its mean over each
-stream, averaged over the streams.
-`scripts/diagnostics_rates.py windowed` makes the streams, and every figure
-of `drift`'s rates and of the CUSUM of squares' shares:
+**Choosing `drift_threshold` from residual kurtosis.** Across 200 clean streams of 25,000 rows (`half_life=200`, `y = 0.5 + x0 − x1` plus noise, via `scripts/diagnostics_rates.py windowed`), average `kurtosis` maps directly to `drift` false alarms per 100,000 rows:
 
-| noise | mean `kurtosis` | flags per 100,000 rows at 20 | at 30 | at 50 | at 80 |
+| noise | mean `kurtosis` | flags / 100,000 rows at 20 | at 30 | at 50 | at 80 |
 |---|---:|---:|---:|---:|---:|
-| Gaussian, Student's t with 10 or 6 degrees of freedom | under 3 | 0 | 0 | 0 | 0 |
-| Student's t, 5 degrees of freedom | 3.9 | 0.1 | 0 | 0 | 0 |
-| Student's t, 4 degrees of freedom | 8.8 | 0.8 | 0.1 | 0 | 0 |
-| Student's t, 3 degrees of freedom | 30 | 5.6 | 1.6 | 0.3 | 0.1 |
+| Gaussian or Student-t (10 or 6 df) | under 3 | 0 | 0 | 0 | 0 |
+| Student-t (5 df) | 3.9 | 0.1 | 0 | 0 | 0 |
+| Student-t (4 df) | 8.8 | 0.8 | 0.1 | 0 | 0 |
+| Student-t (3 df) | 30 | 5.6 | 1.6 | 0.3 | 0.1 |
 
-**The CUSUM of squares reads the tails it is given.** It standardizes
-the sum of `z² − 1` by the measured variance of `z²`, `E[z⁴] − 1`, and
-not by a Gaussian's 2. Under an excess kurtosis `κ` that variance is
-`2 + κ`. On the same 200 streams, `|cusum_sq| > 3` held on these
-shares of rows. The bank writes the first column. The second is the same
-statistic rebuilt from `studentized` with 2 in its place, a rebuild that
-gives the bank's own `cusum_sq` back within 1e-11:
+**`cusum_sq` adapts to tail weight automatically.** Instead of assuming the Gaussian variance `2` for `z²`, it divides by measured `E[z⁴] − 1` (equal to `2 + κ` under excess kurtosis `κ`). Across the same 200 streams, comparing rheon's output against a manual rebuild dividing by `2` (verified against `studentized` within `1e-11`) shows the false-alarm share for `|cusum_sq| > 3`:
 
-| noise | over `E[z⁴] − 1` | over 2 |
+| noise | dividing by `E[z⁴] − 1` | dividing by 2 |
 |---|---:|---:|
 | Gaussian | 0.28% | 0.35% |
-| Student's t, 5 degrees of freedom | 0.54% | 8.4% |
-| Student's t, 4 degrees of freedom | 0.73% | 15% |
-| Student's t, 3 degrees of freedom | 0.99% | 31% |
+| Student-t (5 df) | 0.54% | 8.4% |
+| Student-t (4 df) | 0.73% | 15% |
+| Student-t (3 df) | 0.99% | 31% |
 
-On the same streams `|cusum| > 3` held on 0.28% to 0.70% of rows, and
-`break_wald > 21.1` on 0.11% or fewer, even with 3 degrees of freedom.
-What the CUSUM of squares gives up is power: under heavy tails a squared residual varies so
-much that a change of spread takes longer to stand out from it.
+On those same streams, `|cusum| > 3` stayed between `0.28%` and `0.70%`, and `break_wald > 21.1` stayed at or below `0.11%` even at 3 degrees of freedom. The trade-off is power: because squared heavy-tailed residuals are noisy, genuine variance jumps take longer to stand out.
 
-**A windowed kurtosis is itself noisy under heavy tails.** The kurtosis of
-Student's t with 3 degrees of freedom is infinite, so a windowed estimate
-never steadies. Over the rows of those 200 streams its median was 11.5,
-and its mean 30, the table's figure. Read the mean over a long stable
-stretch, as the measurements in the table did.
-
-[Measure heavy tails](how-to/measure-heavy-tails.md) measures the tails
-over a stable stretch, sets `drift_threshold` from them by the table, and
-counts each detector's flags before and after a break that triples the
-noise.
+**Average finite-memory kurtosis over a long stable period before reading the table.** For distributions with infinite fourth moment (such as Student-t(3)), point-in-time kurtosis fluctuates heavily — across those 200 streams its median was `11.5` while its mean was `30`. See [Measure heavy tails](how-to/measure-heavy-tails.md) to measure baseline kurtosis, pick `drift_threshold`, and benchmark detectors across a 3× variance jump.
 
 ## Which row moved it?
 
-**One bad row can move a fit more than a thousand good ones, and
-`influence` names it.** A row's influence on a least-squares fit is its
-residual times its leverage: a row far out in the features and far off the
-line moves the coefficients most. Belsley, Kuh and Welsch's (1980) DFFITS
-measures that move in the fit's own metric. `influence` is its online
-form, against the fit before the row:
+**A single extreme observation can shift regression coefficients more than a thousand normal rows — `influence` isolates it.** Influence combines residual surprise with feature leverage, implementing an online version of Belsley, Kuh, and Welsch's (1980) DFFITS relative to the pre-row fit:
 
 ```text
 influence = (v / s) · sqrt(h),     h = error_inflation² − 1
 ```
 
-Here `h` is the row's leverage against the fit before it, `v` its
-recursive residual, and `s` the spread of those before it at
-`influence_half_life`. Its square is the move of the coefficients,
-`Δb' A Δb / s²`, times `1 + h`. Run once with no ridge, it is statsmodels'
-`OLSInfluence.dffits` at the last row of the rows so far, to 7e-11. It is
-not the in-sample DFFITS of an earlier row, which reads the rows after it
-too. It costs 145 ns a row at 5 features, and only `ewridge`, `rls` and
-`kalman` take it, the models that read a row's leverage. Under `embargo` a
-row is folded at its release with the residual and the error inflation of
-its prediction, so its influence is the move it made against the fit that
-predicted it.
+Here `h` is leverage against the prior fit, `v` is the recursive residual, and `s` is the prior scale at `influence_half_life`. Squaring `influence` equals the scaled coefficient shift `Δb' A Δb / s²` times `1 + h`. Run once without ridge, it matches statsmodels' `OLSInfluence.dffits` on the final row of each prefix to `7e-11` (unlike retrospective in-sample DFFITS, which peeks at future rows). It adds 145 ns per row at 5 features and is supported by `ewridge`, `rls`, and `kalman`. Under `embargo`, a row folds upon release using its original prediction residual and error inflation, measuring its impact on the fit that predicted it. See [Find an influential row](how-to/find-an-influential-row.md) for a complete detection and cleanup workflow.
 
-[Find an influential row](how-to/find-an-influential-row.md) plants three
-bad prints, ranks the rows by influence, and decides what to do with the
-rows past the cutoff.
+**Two opt-in companions share `influence_half_life` on `ewridge`, `rls`, and `kalman`:**
 
-**Two opt-in companions share `influence_half_life` on `ewridge`, `rls` and
-`kalman`:**
+- **`emit_cooks_distance` (`cooks_distance_<t>`):** online Cook's (1977) distance `w e² h / ((1 + h) · p · s²)`. Written in recursive residual `v = e / sqrt(1 + h)` and free parameter count `p` (reduced by one per equality constraint), this equals `v² h / (p s²)`. Here `s²` equals `Σ ω v² / Σ ω` — the unit-weight error variance under importance weights (differing from statsmodels WLS's `n − k` divisor by mean weight and decay). It adds 16 bytes (two floats) per slot, evaluates zero-weight rows as unit-weight predictions without learning them, and matches statsmodels' `OLSInfluence.cooks_distance` at each prefix's final row when run once without ridge.
+- **`emit_dfbetas` (`dfbetas`):** a `List(Float64)` matching `coef`'s layout (unnested as `dfbetas_<t>_<term>`) showing each coefficient's standardized shift caused by that row, always reported in original feature units even under `standardize=True`. Run once without ridge, it matches statsmodels' `OLSInfluence.dfbetas` at each prefix's final row.
 
-- **`emit_cooks_distance`** writes `cooks_distance_<t>`: online Cook's (1977)
-  distance `w e² h / ((1 + h) · p · s²)`. Here `e` is the row's
-  out-of-sample residual, `h` its leverage and `p` the fit's free
-  parameters (each equality constraint fixes one). In the recursive
-  residual `v = e / sqrt(1 + h)` it is `v² h / (p s²)`. `s²` is `Σ ω v² / Σ ω`, the spread of a
-  unit-weight row under the importance weights (statsmodels' WLS divides
-  the same sum by `n − k`, which differs by the mean weight and, under
-  decay, by the weight over the row count). It adds two numbers a slot to
-  the state (16 bytes). A row of weight 0 is scored as a unit-weight
-  candidate: predicted and not learned. Run once with no ridge, it matches
-  statsmodels' `OLSInfluence.cooks_distance` at the last row of the prefix.
-- **`emit_dfbetas`** writes `dfbetas` as a `List(Float64)` laid out like `coef`
-  (unnested as `dfbetas_<t>_<term>`): each coefficient's standardized shift
-  from the row, in the caller's original units even under `standardize=True`.
-  Run once with no ridge, it matches statsmodels' `OLSInfluence.dfbetas` at the
-  last row of the prefix.
-
-**A cutoff scales with the fit: `4 · sqrt((k + 1) / weight_sum)` for `k`
-features.** A clean row's influence is about its leverage's square root,
-and a leverage is about `(k + 1) / weight_sum`. So a fit with more
-features or a shorter memory reads larger on every row. On clean rows at
-half-lives of 20 to 1,000 rows and 2 to 10 features, the 99.9th
-percentile of `|influence|` read 2.5 to 3.2 times `sqrt((k + 1) /
-weight_sum)`. Four times it held 0.001% to 0.014% of the clean rows, and
-every row planted six spreads out and six off the line, one in 200. For a
-fit at a half-life of 200 with two features, that cutoff is 0.41. A fixed
-0.5 held 7.3% of the clean rows of a fit at a half-life of 20 with three
-features.
+**Use the adaptive cutoff `4 · sqrt((k + 1) / weight_sum)` for `k` features rather than a fixed number.** Because average leverage scales as `(k + 1) / weight_sum`, fits with more features or shorter memories produce larger baseline influence. Across half-lives 20 to 1,000 and 2 to 10 features, the 99.9th percentile of clean `|influence|` sat at `2.5` to `3.2` times `sqrt((k + 1) / weight_sum)`. Using `4×` flagged only `0.001%` to `0.014%` of clean rows while catching 100% of planted 6-sigma outliers (1 in 200 rows; cutoff `0.41` at `half_life=200`, `k=2`). By contrast, a fixed `0.5` cutoff falsely flagged `7.3%` of clean rows at `half_life=20`, `k=3`.
 
 ## Are its features healthy?
 
-**A feature can go wrong without any residual showing it: a feed that
-stops and is carried forward is still a number on every row.** A fit that
-keeps sums, such as `rls`, then sees a column that no longer varies. Under
-forgetting, the information about that coefficient decays and nothing
-replaces it, so the coefficient winds up (Åström and Wittenmark 1995).
-[Data quality](DATA-QUALITY.md#constant-and-frozen-features)
-measures the windup. `emit_feature_health` watches the features
-themselves, and flags a frozen feed long before a coefficient runs away.
+**A frozen or shifted feature feed can silently corrupt a model before residuals show anything wrong.** When an upstream feed stalls and forward-fills a constant value, forgetting models like `rls` lose information on that slope until the coefficient winds up (Åström and Wittenmark 1995; see [Constant and frozen features](DATA-QUALITY.md#constant-and-frozen-features)). `emit_feature_health` monitors input feature moments directly so you catch stalled or drifting feeds early.
 
-| | `emit_feature_health` |
+| property | `emit_feature_health` |
 |---|---|
-| fields | `spread_ratio_<feature>`, `mean_shift_<feature>`, once per instance (the part of the model that fits one half-life) and feature, read before the row |
-| update | each feature's EW mean and standard deviation at `feature_health_half_life` and at four times it |
-| statistic | `spread_ratio` is the fast standard deviation over the slow one; `mean_shift` the two means' difference in units of the slow standard deviation. A steady feature reads about 1 and 0 |
-| memory | the fit's memory by default; refused where that is `inf` (run once, with no window), since both memories would be the whole stream |
-| threshold | `spread_ratio` outside 0.5 to 2: no row of a clean feature at a half-life of 200, independent or AR(1) at 0.95. `\|mean_shift\| > 0.3`: every move of one spread, within 190 rows; 6% of rows of an AR(1) feature at 0.95, and 0.03% above 0.5 |
-| cost, models | 31 ns a row at 5 features; the linear models with features |
+| fields | `spread_ratio_<feature>`, `mean_shift_<feature>` (one pair per half-life instance and feature, computed before learning each row) |
+| tracking | each feature's EW mean and standard deviation at `feature_health_half_life` and 4× that memory |
+| statistic | `spread_ratio` = fast std / slow std (steady ~`1`); `mean_shift` = (fast mean − slow mean) / slow std (steady ~`0`) |
+| memory | defaults to the fit's memory; refused under `half_life=inf` with no hard window because both memories would equal the full stream |
+| thresholds | `spread_ratio` outside `0.5` to `2` flagged 0% of clean rows at `half_life=200` (even AR(1) `0.95`); `\|mean_shift\| > 0.3` caught 100% of 1-sigma shifts within 190 rows (6% of clean AR(1) `0.95` rows; `0.03%` above `0.5`) |
+| cost & models | 31 ns per row at 5 features; all linear models with features |
 
-Under `embargo` the features fold when their row is released, with the
-row's target, so the fields lag the feed by the embargo. On a feed frozen
-at row 1,500 at a half-life of 20, the ratio fell below 0.5 at row 1,547.
-Under an embargo of 100 rows it fell below at row 1,646.
+Under `embargo`, feature moments fold upon row release alongside the target, so alerts lag the feed by the embargo duration. On a feed frozen at row 1,500 (`half_life=20`), `spread_ratio` crossed `0.5` at row 1,547 without embargo and row 1,646 under `embargo=100`. See [Check the health of a model's features](how-to/check-feature-health.md) for a worked example catching a freeze ~1,000 rows before `rls` diverges.
 
-[Check the health of a model's features](how-to/check-feature-health.md)
-freezes a feed, flags it about a thousand rows before `rls`'s coefficient
-runs away, and fixes a stale or moved feature.
-
-For a nonparametric two-sample check that works independently of
-`emit_feature_health` (and under `half_life=inf`), set `feature_ks_window_rows`
-and `feature_ks_recent_rows`. Each feature keeps a rolling ring of
-`feature_ks_window_rows` positive-weight values (bounded to 256 KiB per group).
-Before each row is learned, it reports the exact two-sample
-Kolmogorov–Smirnov statistic `ks_stat_<feature>` and two-sided p-value
-`ks_p_<feature>`, comparing the older `feature_ks_window_rows - feature_ks_recent_rows`
-values against the newest `feature_ks_recent_rows`.
+**Nonparametric distribution-shift detection (`feature_ks_window_rows`, `feature_ks_recent_rows`).** Independent of `emit_feature_health` — and supported even under `half_life=inf` — these parameters maintain a fixed-size ring buffer of `feature_ks_window_rows` positive-weight observations per feature (capped at 256 KiB per group). Before each row is learned, they emit the exact two-sample Kolmogorov–Smirnov statistic `ks_stat_<feature>` and two-sided p-value `ks_p_<feature>`, comparing the older `feature_ks_window_rows - feature_ks_recent_rows` values against the newest `feature_ks_recent_rows`.
 
 ## Is another model better?
 
-**A model is better than another only on residuals neither has learned,
-and every comparison here reads those.** The comparisons come in three
-kinds: a choice among a grid's settings as the stream runs, a test that
-one model predicts better than another, and metrics over an output frame
-after the run.
+**Valid model comparison uses strictly out-of-sample residuals that neither model has learned from.** rheon supports online accuracy tracking, online grid selection/averaging, formal two-model hypothesis tests, and post-run streaming evaluation:
 
-| kind | switch or call | what it gives | how-to |
+| purpose | switches or functions | outputs | how-to |
 |---|---|---|---|
-| running accuracy | `emit_metrics`, `metric_quantiles` | `emit_metrics=True` writes `ic_<t>`, `r2_<t>` and `hit_rate_<t>`; a list of names picks any subset of `ic`, `r2`, `hit_rate`, `mae`, `pinball`, `log_loss`, `coverage`, `width` and `winkler` | |
-| a choice as the stream runs | `emit_selected`, `emit_averaged` | the grid point with the lowest EW error so far, and every slot's prediction weighted by its error | [Choose among a grid's settings as the stream runs](how-to/choose-among-a-grid-online.md) |
-| a test of two models | `rp.eval.diebold_mariano`, `rp.eval.clark_west`, `rp.eval.giacomini_white`, `rp.eval.seqtest`, `rp.eval.mean_seqtest`, the `seqtest` model | unconditional or conditional accuracy tests, or anytime-valid evidence that can be read at any row | [Compare two models](how-to/compare-two-models.md) |
-| metrics after the run | `rp.eval.metrics`, `window_metrics`, `interval_metrics`, `classification_metrics`, `reliability_bins`, `compare_specs`, over the output or a query of it for an output too large to hold; `rp.eval.sums` for scores that add up across runs | R², IC, hit rate, MSE, opt-in MAE, pinball and D² pinball; interval coverage, mean width, Winkler score and size-stratified coverage (SSC); binary ROC-AUC, PR-AUC (Average Precision), exact ECE, MCE, Brier and reliability bins | [Evaluate an output frame](how-to/evaluate-an-output-frame.md) |
+| running accuracy | `emit_metrics`, `metric_quantiles` | `emit_metrics=True` emits `ic_<t>`, `r2_<t>`, and `hit_rate_<t>`; pass a list to choose any subset of `ic`, `r2`, `hit_rate`, `mae`, `pinball`, `log_loss`, `coverage`, `width`, and `winkler` | |
+| online grid selection | `emit_selected`, `emit_averaged` | best-so-far grid point and exponentially weighted ensemble prediction across slots | [Choose among a grid's settings as the stream runs](how-to/choose-among-a-grid-online.md) |
+| two-model tests | `rp.eval.diebold_mariano`, `rp.eval.clark_west`, `rp.eval.giacomini_white`, `rp.eval.seqtest`, `rp.eval.mean_seqtest`, `seqtest` spec | unconditional/conditional equal-accuracy tests and anytime-valid sequential evidence | [Compare two models](how-to/compare-two-models.md) |
+| post-run evaluation | `rp.eval.metrics`, `window_metrics`, `interval_metrics`, `classification_metrics`, `reliability_bins`, `compare_specs`, `rp.eval.sums` | R², IC, hit rate, MSE, opt-in MAE/pinball/`D²` pinball; interval coverage, mean width, Winkler score, and size-stratified coverage (SSC); binary ROC-AUC, PR-AUC (Average Precision), exact ECE, MCE, Brier, and reliability bins | [Evaluate an output frame](how-to/evaluate-an-output-frame.md) |
 
-**`hit_rate` asks whether prediction and target fall on the same side of
-zero.** A row where either is exactly zero is on neither side, and both
-`emit_metrics` and `rp.eval.metrics` leave it out. So on a target that is
-always positive, such as a plain ratio, every row whose prediction is
-positive too counts as a hit, and `hit_rate` sits near 1 and says
-nothing. Write a
-return about zero with Polars expressions ([Write a ratio target to sit
-about zero](how-to/make-a-target-that-looks-ahead.md#write-a-ratio-target-to-sit-about-zero)). An `sgd` fit with
-`loss="poisson"` has no side to be on, a positive rate against a count,
-and its `hit_rate` is null.
+**How `hit_rate` handles sign and non-regression targets.** `hit_rate` measures how often prediction and target share the same sign, excluding rows where either equals zero. On strictly positive targets (such as raw price ratios), `hit_rate` stays near `1` and carries no information — center ratios around zero first ([Write a ratio target to sit about zero](how-to/make-a-target-that-looks-ahead.md#write-a-ratio-target-to-sit-about-zero)). On `sgd` with `loss="poisson"`, `hit_rate` is null because positive rates against counts have no sign.
 
-On an `sgd` or `ftrl` fit with `loss="logistic"`, `pred` is a probability
-and `y` a 0/1 target, so the three metrics mean something else under the
-same names:
+On binary probability models (`sgd`/`ftrl` with `loss="logistic"`, or `glm(family="binomial")`), `pred` is a probability against a `0`/`1` target, so the metric fields take probability definitions:
 
-| field | on a binary probability model (`sgd`/`ftrl` with `loss="logistic"`, or `glm(family="binomial")`) |
+| field | meaning on binary probability models (`sgd`/`ftrl` with `loss="logistic"`, `glm(family="binomial")`) |
 |---|---|
-| `hit_rate` | the accuracy at a 0.5 threshold |
-| `r2` | the Brier skill score against the running base rate |
-| `ic` | the point-biserial correlation between the probability and the target |
-| `log_loss` | EW binary cross-entropy via `emit_metrics=["log_loss"]` (clipping probabilities at machine epsilon); `rp.eval.metrics(..., binary=True)` computes it after the run |
+| `hit_rate` | classification accuracy at a `0.5` probability threshold |
+| `r2` | Brier skill score relative to the running base rate |
+| `ic` | point-biserial correlation between predicted probability and `0`/`1` target |
+| `log_loss` | EW binary cross-entropy via `emit_metrics=["log_loss"]` (clipping probabilities at machine epsilon); computed post-run via `rp.eval.metrics(..., binary=True)` |
 
-**Loss and interval scores can be selected by name in `emit_metrics`.** Passing a list of names selects any subset of `ic`, `r2`, `hit_rate`, `mae`, `pinball`, `log_loss`, `coverage`, `width` and `winkler`. `mae` tracks the EW mean of `|y − pred|`. `pinball` defaults to the model's quantile level on `quantile` and `sgd(loss="quantile")` as `pinball_<t>`, or scores explicit levels from `metric_quantiles` as `pinball_q<τ>_<t>`. `log_loss` is accepted only on binary probability models. `coverage`, `width` and `winkler` (Winkler 1972) require `conformal`, un-cross crossed bounds with `min` and `max`, and reuse conformal's `coverage*` fields without duplication. Size-stratified coverage (SSC) and `D²` pinball require the full window distribution and live in `rp.eval` alone.
+**Selecting individual metrics by name.** Passing a list to `emit_metrics` enables any subset of `ic`, `r2`, `hit_rate`, `mae`, `pinball`, `log_loss`, `coverage`, `width`, and `winkler`. `mae` tracks EW mean `|y − pred|`. `pinball` evaluates the model's quantile on `quantile` / `sgd(loss="quantile")` as `pinball_<t>`, or any custom levels in `metric_quantiles` as `pinball_q<τ>_<t>`. `log_loss` is accepted only on binary probability models. `coverage`, `width`, and `winkler` (Winkler 1972) require `conformal`, un-cross inverted bounds with `min`/`max`, and reuse conformal's `coverage*` fields without duplication. Metrics needing full-window distributions — size-stratified coverage (SSC) and `D²` pinball — live exclusively in `rp.eval`.
 
 ### Choosing among a grid's settings
 
-Two switches choose among a grid's slots as the stream runs, by each
-slot's exponentially weighted out-of-sample error so far. `emit_selected`
-commits to the best slot. `emit_averaged` hedges across all of them. A
-spec with one slot per target refuses both, since one slot leaves nothing
-to choose or average.
+`emit_selected` and `emit_averaged` combine multiple slots online using each slot's EW out-of-sample error (`emit_selected` picks the single leader; `emit_averaged` blends all slots). Specs with only one slot per target refuse both switches:
 
-| switch | fields, one per target | what it gives |
+| switch | fields (per target) | behavior |
 |---|---|---|
-| `emit_selected` | `selected_<t>`, `pred_<t>__selected` | the ridge value, feature set or half-life with the lowest EW out-of-sample error so far, each slot at its own half-life |
-| `emit_averaged` | `pred_<t>__averaged` | every slot's prediction, weighted by `exp(-eta * (mse / best_mse - 1))`, with `mse` the slot's EW squared error and `best_mse` the best slot's; `average_eta` is `eta` (default 1), and `inf` gives `emit_selected`'s choice |
+| `emit_selected` | `selected_<t>`, `pred_<t>__selected` | picks the ridge, feature set, or half-life with the lowest EW out-of-sample error so far (each slot decaying at its own half-life) |
+| `emit_averaged` | `pred_<t>__averaged` | blends all slots with weights `exp(-eta * (mse / best_mse - 1))` using `mse`, `best_mse`, and `average_eta` (`eta`, default `1`; `inf` matches `emit_selected`) |
 
-**Across a half-life grid, each slot's error decays at its own half-life,
-so a short half-life is ranked on fewer, more recent rows.** Within a
-ridge or feature-set grid, the slots share one half-life and are ranked
-like for like. `lasso`'s `select_half_life` ranks its path on one
-half-life.
-
-[Choose among a grid's settings as the stream
-runs](how-to/choose-among-a-grid-online.md) turns both switches on, reads
-them against the grid's own slots, and says when to fix one setting with
-`rp.eval.grid_search` instead.
+**Watch how half-life grids rank slots.** Across a `half_life` grid, each slot's error decays at its own half-life, ranking shorter half-lives on fewer, fresher rows. Within a `ridge` or `feature_sets` grid, every slot shares one half-life (and `lasso`'s `select_half_life` ranks its path at one common memory). See [Choose among a grid's settings as the stream runs](how-to/choose-among-a-grid-online.md) for when to adapt online versus fixing one setting with `rp.eval.grid_search`.
 
 ### Comparing two models
 
-**Diebold and Mariano's (1995) test asks whether two models' squared
-errors differ on average.** Its statistic is the mean of the loss
-differential `d = resid_b² − resid_a²` over Newey and West's standard
-error, about `N(0, 1)` when the two predict equally well.
-`rp.eval.diebold_mariano(out, a=, b=)` computes it. Its `lags` are 0 by
-default, which is right only where the differentials are uncorrelated from
-row to row: where neither model's one-step errors can be predicted from
-its past errors. Two models that each leave out something persistent make
-errors that run, and so differentials that do, however equal their
-accuracy. At `lags=0`, two such models, equally accurate by construction,
-were found to differ at 5% on 24% to 32% of simulated streams of 200 and
-2,000 rows. For a target that looks `h` rows ahead, rows fewer than `h`
-apart share shocks. Give it about `2 h` lags, as the bank's diagnostics
-take for the same variance. Newey and West's weights count lag `l` at
-`1 − l / (lags + 1)`, so `h − 1` lags leave part of the overlap out. Even
-so the test rejects too often on short keys. On two equally accurate
-`h`-step forecasts (`h` 5 and 20), `2 h` lags rejected at 5% on 9% to 15%
-of streams of 200 rows, 7% of streams of 2,000 and 6% of streams of
-20,000. A key with at most `4 (lags + 1)` rows reads a null statistic, since the
-variance's sum over a short key shrinks toward zero as `lags` nears its
-rows.
+**Diebold-Mariano (1995) tests whether two models have equal average loss.** `rp.eval.diebold_mariano(out, a=, b=)` divides the mean loss differential `d = resid_b² − resid_a²` by its Newey-West standard error, yielding an `N(0, 1)` statistic under equal accuracy. Its default `lags=0` is valid only when differentials are serially uncorrelated. If both models omit a persistent factor, differentials become autocorrelated even when accuracy is identical — at `lags=0`, equally accurate models falsely rejected at 5% on `24%` to `32%` of 200-row and 2,000-row streams. For an `h`-row forward target, pass `lags ≈ 2 h` (since Bartlett weight `1 − l / (lags + 1)` under-weights long lags if you stop at `h − 1`). Even at `2 h` lags, finite-sample rejection on 5-step and 20-step horizons ran `9%` to `15%` at 200 rows, `7%` at 2,000 rows, and `6%` at 20,000 rows. Keys with at most `4 (lags + 1)` rows return null to avoid variance collapse.
 
-**Between two nested models, the test leans toward the smaller one, and
-Clark and West's (2007) correction removes the lean.** When the larger
-model's extra coefficients are truly zero, it still estimates them, and
-their noise adds `(pred_small − pred_big)²` to its squared error on
-average. So under the null the differential favors the smaller model,
-and the test rarely finds the larger one better even when it is (Clark and
-McCracken 2001). Clark and West add the term back:
+**For nested models, use Clark-West (2007) to remove small-model bias.** When a larger model's extra features have zero true weight, estimating their noisy slopes adds `(pred_small − pred_big)²` to its expected squared error, biasing standard Diebold-Mariano toward the smaller model (Clark and McCracken 2001). `rp.eval.clark_west(out, big=, small=)` restores that term:
 
 ```text
 f  = resid_small² − resid_big² + (resid_big − resid_small)²
 cw = f̄ · n / sqrt(S)            one-sided: cw > 1.645 rejects at 5%
 ```
 
-Here `n` is the number of rows where both models have a residual, `f̄` the
-mean of `f` over them, and `S` Newey and West's long-run sum of squares of
-`f` about `f̄`, at the call's `lags`: its long-run variance times `n`.
+Here `n` counts rows where both models carry residuals, `f̄` is the mean of `f`, and `S` is the Newey-West long-run sum of squares of `f` around `f̄` at `lags`.
 
-`rp.eval.clark_west(out, big=, small=)` computes it. With `half_life`,
-each call gives its statistic on every row instead, exponentially
-weighted, from a key's `min_samples`-th row. Each row's value rests on
-about `2.9 · half_life` rows however long the stream. So it is near
-`N(0, 1)` only where `half_life` is well above `lags`: on noise at
-`half_life=5` and `lags=4` it passed 1.96 on 17% of rows. It is also one
-test per row, so acting the first time it passes 1.96 is not a test at 5%.
+**Online tracking via `half_life` vs. sequential betting (`seqtest`).** Passing `half_life` to `diebold_mariano` or `clark_west` emits EW per-row statistics from `min_samples` onward, backed by ~`2.9 · half_life` effective rows. Keep `half_life` much larger than `lags` (at `half_life=5`, `lags=4`, noise crossed `1.96` on `17%` of rows), and remember that peeking at every row inflates fixed-sample 5% rates.
 
-`rp.eval.seqtest` and the `seqtest` model give evidence that one model
-predicts closer on more rows, by betting on the sign of
-`|resid_b| − |resid_a|`. That is a different question from the two tests
-above, which compare mean squared errors: a model with rare large errors
-can be closer on most rows and still have the larger mean squared error.
-The evidence can be read at every row, as often as you like: reject the
-first time `log_e_a ≥ ln 20` for the 5% level
-([`seqtest`](MODELS.md#seqtest--a-sequential-test-of-a-sign-by-betting)).
-The 5% holds where, at every row and whatever came before, the next sign
-is no more likely positive than negative. Two equally accurate models
-whose errors run from row to row break that: their signs run too, and the
-bet that follows the run grows. On simulated streams of 5,000 rows from
-two such models, with errors that followed an autoregression at 0.9, each
-bet reached `ln 20` on 61% to 62% of streams, where with independent
-errors each reached it on 3.6%. Test one row in each block of rows longer
-than the errors' memory there.
+For anytime-valid monitoring you can inspect on every row, use `rp.eval.seqtest` or the `seqtest` model. It bets on the sign of `|resid_b| − |resid_a|` and rejects at 5% the first time `log_e_a ≥ ln 20` ([`seqtest`](MODELS.md#seqtest--a-sequential-test-of-a-sign-by-betting)). Note that sign betting tests *which model is closer more often*, not lower MSE — a model with occasional huge errors can win most rows while still having higher MSE. Its 5% guarantee requires conditional sign symmetry given past rows. On 5,000-row streams with AR(1) `0.9` correlated errors, sign streaks pushed `ln 20` false rejections to `61%`–`62%` (vs. `3.6%` on independent errors), so subsample one row per block longer than error memory. See [Compare two models](how-to/compare-two-models.md) for worked nested and sequential comparisons across 200 streams.
 
-[Compare two models](how-to/compare-two-models.md) runs both tests on 200
-pairs of nested models, and reads a `seqtest` of two models as the stream
-runs.
+**Additional model-comparison tools in `rp.eval`:**
 
-**Additional forecast comparison tools in `rp.eval`:**
-
-- **`rp.eval.diebold_mariano`** also supports `loss="squared"|"absolute"|"pinball"|"linex"`
-  (with `quantile` or `linex_a`), Harvey, Leybourne and Newbold's (1997)
-  small-sample scaling (`harvey_correction=True`), Student-t p-values (`reference="t"`), and
-  one-sided tests (`alternative="greater"|"less"`), while keeping the original
-  `harvey_correction=False`, `reference="normal"`, `alternative="two-sided"` defaults.
-- **`rp.eval.giacomini_white`** tests equal *conditional* predictive ability
-  (Giacomini and White 2006) by testing `E[h_t · d_t] = 0` against
-  instruments `h_t` known when row `t` is forecast (a constant, the
-  differentials `d_{t-horizon}` and the `instrument_lags - 1` before it, and
-  optional extra `instruments` columns). Under a target that looks `h` rows
-  ahead, `horizon=h`: the differential one row back shares `h - 1` shocks
-  with the row's own, and lagged from 1 the test rejects an exact null on
-  every long stream. It streams a Wald chi-squared statistic and p-value in
-  one pass within a 256 KB per-group state cap, with optional `half_life` for
-  rolling values.
-- **`rp.eval.mean_seqtest`** gives an anytime-valid sequential test and
-  confidence sequence for the mean loss differential of bounded differences
-  (`|d_t| <= bound`) using either the conjugate-mixture empirical Bernstein
-  bound (`method="cm_eb"`, Howard et al. 2021) or predictable plug-in betting
-  (`method="betting"`, Waudby-Smith and Ramdas 2024). Both are valid when each
-  differential has the tested mean given the rows before it. Persistent
-  differentials, or a target that looks ahead, reject a true null nearly
-  always (99.8% of mean-zero AR(1) streams at 0.9), so test one row in each
-  block longer than the errors' memory.
+- **`rp.eval.diebold_mariano` options:** supports `loss="squared"|"absolute"|"pinball"|"linex"` (with `quantile` or `linex_a`), Harvey-Leybourne-Newbold (1997) finite-sample adjustment (`harvey_correction=True`), Student-t p-values (`reference="t"`), and one-sided tests (`alternative="greater"|"less"`), while keeping `harvey_correction=False`, `reference="normal"`, and `alternative="two-sided"` as defaults.
+- **`rp.eval.giacomini_white`:** tests equal *conditional* predictive ability (Giacomini and White 2006) via `E[h_t · d_t] = 0` against instruments `h_t` known at prediction time. Instruments include a constant, `d_{t-horizon}` plus `instrument_lags - 1` prior lags, and optional `instruments` columns. Set `horizon=h` for `h`-row look-ahead targets, since lag-1 differentials share `h - 1` shocks and otherwise trigger 100% false rejection on long streams. Streams Wald chi-squared statistics and p-values in one pass within a 256 KB per-group cap, with optional `half_life` for EW tracking.
+- **`rp.eval.mean_seqtest`:** anytime-valid sequential test and confidence sequence for bounded loss differentials (`|d_t| <= bound`) using conjugate-mixture empirical Bernstein bounds (`method="cm_eb"`, Howard et al. 2021) or predictable plug-in betting (`method="betting"`, Waudby-Smith and Ramdas 2024). Because both assume martingale differences, serially correlated or look-ahead differentials reject nearly every true null (`99.8%` on zero-mean AR(1) `0.9` streams) — test one row per block longer than error memory.
 
 ### Evaluating an output frame
 
-`rp.eval`'s calls score a finished run's output frame: `metrics` per spec
-and group, `window_metrics` per window of the clock, `interval_metrics` for
-conformal intervals, `classification_metrics` and `reliability_bins` for binary
-probability predictions, `compare_specs` over several specs, and `unpack` to
-long form. Passing `mae=True` or `quantiles=[...]` to `metrics` or
-`window_metrics` adds `mae`, `pinball_q<τ>` and `d2_pinball_q<τ>` alongside the
-default columns. `rp.eval.interval_metrics` computes `n`, `coverage`,
-`mean_width`, `winkler` (Winkler 1972) and `ssc` (size-stratified coverage over
-`ssc_bins` equal-count width bins, Angelopoulos and Bates 2021) for single- or
-multi-level conformal outputs, with `group`, `weight` and `window_rows`.
-`rp.eval.classification_metrics` streams binary scores through two per-class
-merging t-digests and exact uniform `[0, 1]` reliability bins to report
-`roc_auc`, `pr_auc` (Average Precision), exact `ece`, `mce` and `brier` in
-bounded memory per key. It accepts either a bank spec or plain `pred` and
-`target` columns on a `DataFrame` or `LazyFrame` with bit-for-bit chunk
-invariance. `rp.eval.reliability_bins` returns the underlying per-bin table
-without building t-digests. For an output too large to hold, each takes a query
-of it in place of the frame, as the tests of two specs do, and reads it a chunk
-at a time, reducing each chunk to bounded state per slot and group.
-Two do not: `interval_metrics`, and the `quantiles` of `metrics` and
-`window_metrics`, collect the query's rows for the slots they score.
-The sums are centered, so a target far from zero keeps its variance.
-`merge_sums` adds the sums of several runs, the same to rounding whatever
-the split, and `from_sums` turns the total into the metrics. [Evaluate an output
-frame](how-to/evaluate-an-output-frame.md) runs each, and says when to
-pass the spec dict in place of its name.
+`rp.eval` summarizes completed runs lazily or in memory: `metrics` (per spec and group), `window_metrics` (per clock window), `interval_metrics` (conformal intervals), `classification_metrics` and `reliability_bins` (binary probabilities), `compare_specs` (multi-spec comparison), and `unpack` (long format).
+
+- **Regression & quantile metrics:** passing `mae=True` or `quantiles=[...]` to `metrics` or `window_metrics` adds `mae`, `pinball_q<τ>`, and `d2_pinball_q<τ>`.
+- **Interval metrics:** `rp.eval.interval_metrics` reports `n`, `coverage`, `mean_width`, `winkler` (Winkler 1972), and `ssc` (size-stratified coverage over `ssc_bins` equal-count width bins, Angelopoulos and Bates 2021) for single- or multi-level conformal outputs, supporting `group`, `weight`, and `window_rows`.
+- **Binary probability metrics:** `rp.eval.classification_metrics` streams binary probabilities through per-class merging t-digests and exact uniform `[0, 1]` reliability bins to compute `roc_auc`, `pr_auc` (Average Precision), exact `ece`, `mce`, and `brier` in bounded memory per key. It accepts either a bank spec or plain `pred`/`target` columns on a `DataFrame` or `LazyFrame` with bit-for-bit chunk invariance; `rp.eval.reliability_bins` returns the per-bin table alone without building t-digests.
+- **Large outputs & combining runs:** pass a lazy query instead of an in-memory frame to evaluate chunk by chunk in bounded memory. Only `interval_metrics` and the `quantiles` option of `metrics`/`window_metrics` materialize target slots. Running sums are centered so high-level targets preserve variance; `merge_sums` combines separate runs identically regardless of split, and `from_sums` turns combined sums into metrics. See [Evaluate an output frame](how-to/evaluate-an-output-frame.md) for runnable examples and when to pass a spec dict instead of its string name.
 
 ## Is it ready?
 
-**A model should not report a number before it has seen enough data to
-give one, and three gates say what "enough" means.** A fourth, the
-seeding warm-up, holds back the models that seed themselves from their
-first rows. The gates hold back predictions only: the model learns from
-every row either way. [Warm-up gates](MODELS.md#warm-up-gates), in
-MODELS.md, states each gate, its default and the field it reads, and [Warm-up and
-readiness](explanation/warm-up-and-readiness.md) explains what each
-measures. A withheld
-prediction's `withheld_reason` names the gate that held it:
+**A model withholds predictions until it has learned enough data to produce reliable numbers, governed by three shared gates plus model-specific seeding and stability checks.** Gates withhold predictions only — models still learn from every valid row during warm-up. See [Warm-up gates](MODELS.md#warm-up-gates) for defaults and [Warm-up and readiness](explanation/warm-up-and-readiness.md) for what each gate measures. Whenever a prediction is withheld, `withheld_reason` (a Polars `Categorical` column) records the highest-precedence cause:
 
-| gate | `withheld_reason` |
+| gate or cause | `withheld_reason` |
 |---|---|
 | `min_settled_frac` | `below_min_settled_frac` |
 | `min_weight` | `below_min_weight` |
 | `max_error_inflation` | `above_max_error_inflation` |
-| `warm_rows` (`kmeans`, `hmm`, `bocpd`): the rows a model learns from before it has seeded its centers, states or prior; `kalman`'s rows before a target's prior is sized; the rows `garch` buffers for a target's start (`warm_rows`, `warm_span`), and `dcc` for its margins' and its own; the rows before `deco`'s standardizer holds more than five effective rows, while it has no level | `below_warm_rows` |
-| none, the solve itself (`ewridge`): a fit whose normal equations are past the condition at which a solve keeps a digit, see [`ewridge`](MODELS.md#ewridge--exponentially-weighted-ridge-regression) | `ill_conditioned` |
-| none, the learning rate itself (`sgd`, a state saved before each step's rate was capped so that it cannot overshoot its own row): a target whose recent steps' gains have a mean square above twice their mean, so each step grows its own row's residual and the fit diverges | `unstable_rate` |
-| none, the evidence itself (`garch`): a start whose likelihood-ratio statistic against a constant variance is under χ² at 0.999 for the restrictions that puts on the process, so its rows do not identify the process; it buffers more rows and refits, see [`garch`](MODELS.md#garch--how-large-will-the-next-return-be); `dcc`'s start, whose statistic against constant correlation falls short the same way, see [`dcc`](MODELS.md#dcc--how-do-the-correlations-move-from-row-to-row) | `not_identified` |
-| none, the check beside the statistic (`corrchange`, `kind="monitor"`): a span whose correlation statistic passed its critical value while the same CUSUM of `x̃² − ỹ²` passed it too, so the two columns' scale ratio moved and the statistic is off its null law; its `flag` is null | `scale_ratio_moved` |
-| none, the sample itself (`tdigest`, `ddsketch`): a quantile level past the expected level of the smallest or largest of the `n` rows before it, `1/(n + 1)` or `n/(n + 1)`, see [`tdigest`](MODELS.md#tdigest--where-do-this-columns-quantiles-stand) | `level_beyond_sample` |
-| none, the row itself (`garch` with inputs under GARCH or GJR): an input below 0, which the variance equation cannot read, since its term `π'x` could take the variance below 0; the row is learned as a row of weight 0 | `feature_negative` |
-| none, the start's convergence itself (`gmm`): a start whose fit, refitted at each doubling of its buffer, scores the rows added since the last try more than `3 p / n` above the last try's fit did, `p` its free parameters and `n` the buffer's effective size | `not_converged` |
-| none, the start's buffer itself (`gmm`): a buffer at its `max_state_bytes` with no start, which is never forced | `above_max_state_bytes` |
+| `warm_rows` (`kmeans`, `hmm`, `bocpd` seeding rows; `kalman` initial target prior sizing; `garch` `warm_rows`/`warm_span` and `dcc` margin/correlation buffers; `deco` standardizer before exceeding 5 effective rows; `holt` heuristic start) | `below_warm_rows` |
+| numerical conditioning (`ewridge` normal equations past conditioning limit, see [`ewridge`](MODELS.md#ewridge--exponentially-weighted-ridge-regression); `krls` kernel system; `gmm` covariance failing Cholesky even with `reg_covar`, which resets from that row) | `ill_conditioned` |
+| legacy learning-rate divergence (`sgd` states saved before per-step rate capping, where mean squared step gain exceeded twice mean gain) | `unstable_rate` |
+| unidentifiable fit (`garch` or `dcc` likelihood ratio against constant variance/correlation below 0.999 χ², see [`garch`](MODELS.md#garch--how-large-will-the-next-return-be) and [`dcc`](MODELS.md#dcc--how-do-the-correlations-move-from-row-to-row); `vector_ar` non-PD moments; `isotonic` out-of-bounds with `"nan"`; `krls` before first row or empty window; `hawkes` unexcited/indistinguishable terms; `gmm` start) | `not_identified` |
+| scale-ratio shift (`corrchange`, `kind="monitor"` span where both the correlation statistic and `x̃² − ỹ²` CUSUM crossed critical value, leaving `flag` null) | `scale_ratio_moved` |
+| insufficient component separation (`pca` eigenvalue gap below separation test; `gmm` BIC below separation threshold) | `not_separated` |
+| extreme tail query (`tdigest` or `ddsketch` quantile outside expected sample range `1/(n + 1)` to `n/(n + 1)`, see [`tdigest`](MODELS.md#tdigest--where-do-this-columns-quantiles-stand)) | `level_beyond_sample` |
+| negative input under variance positivity (`garch` with GARCH/GJR and input below `0`, where `π'x` could turn variance negative; row is treated as weight `0`) | `feature_negative` |
+| non-positive multiplicative target (`holt` with multiplicative seasonality when target, level, or seasonal factor falls to `0` or below — prediction stands, row is not learned) | `target_not_positive` |
+| unconverged initialization (`gmm` buffer refit shifting log-likelihood by more than `3 p / n` for `p` parameters and effective size `n`; `garch`/`dcc` start above Newton-decrement tolerance) | `not_converged` |
+| initialization buffer cap (`gmm` buffer hitting `max_state_bytes` before starting, never forced) | `above_max_state_bytes` |
 
-The reasons are listed in their order of precedence, which is the order
-`withheld_reason` reports them in. `max_error_inflation` is on by default
-on `ewridge` alone, at `sqrt(2)`. `emit_error_inflation` writes each row's
-own factor, `error_inflation_<t>`, against the row's own features: large
-for a row leaning on a direction the data never showed.
+Reasons are checked and reported in this precedence order. `max_error_inflation` defaults to `sqrt(2)` on `ewridge` only (off elsewhere); `emit_error_inflation` outputs each row's own `error_inflation_<t>`, which grows whenever a row projects onto an under-explored feature direction.
 
-**A `min_weight` above the weight a stream can reach is never met, and a
-readiness warning says so.** Under a half-life, a row's weight decays, so a
-target's weight stops growing at a ceiling, where each new row only
-replaces what decay removes. For rows of weight `w` spaced `d` clock units
-apart, the ceiling is `w / (1 − 2^(−d / half_life))`: for rows of weight 1,
-one clock unit apart, about 7.7 at a half-life of 5. Rows that come
-faster or weigh more lift the ceiling, so the warning projects it and does
-not promise it. The ceiling holds for a target every row carries. A target
-the rows stop carrying has none: its weight halves every half-life, toward
-0. The warning tells the two apart by `weight_sum`, the weight of every row
-the model learned, whether the row carried the target or not: a target's
-own weight below it means the model has not learned the target from every
-row. One weight at one time cannot say whether such a target has stopped or
-comes on a share of the rows, so the warning says only that its weight falls
-on each row without it. Once the model is
-within 5% of its steady state and the gate has withheld every row for a
-further half-life, the bank issues a `ReadinessWarning` that names the
-gate, and the target where the model predicts one. Its forms:
+**Unreachable `min_weight` triggers a `ReadinessWarning`.** Under exponential decay, accumulated weight approaches a steady-state ceiling where each new row only offsets prior decay. For weight-`w` rows spaced `d` clock units apart, that ceiling equals `w / (1 − 2^(−d / half_life))` — roughly `7.7` for unit weights one clock unit apart at `half_life=5`. Because denser or heavier future rows can lift the ceiling, warnings project from rows seen so far rather than guaranteeing permanence. If a target stops arriving on rows (all nulls), its weight decays toward `0`: comparing target weight against overall `weight_sum` identifies whether rows have stopped carrying that target. Once the model reaches 95% of steady state and the gate still withholds every row for one additional half-life, the bank emits a `ReadinessWarning` naming the gate and affected target:
 
-| what the warning finds | what it gives | what to do |
+| condition detected | warning details | action |
 |---|---|---|
-| a target every row carries, with a ceiling it can project from the rows so far | the ceiling, rounded down, and the `half_life` (or `lam`) above which the ceiling passes the floor the gate reads (`min_weight`, or 2 for `ew_cov`) | lower `min_weight` below the ceiling, or increase `half_life` (or `lam`) above the value given |
-| a target the model has not learned from every row, where rows that each carried it would reach the floor | no figure: the target's weight falls on each row without it, toward 0 if the rows have stopped carrying it | check that rows reach the model with the target's value (`rls` learns a row only where every target has a value) |
-| a target the model has not learned from every row, where rows that each carried it would not reach the floor either | the ceiling of rows that each carry the target, rounded down, and the `half_life` (or `lam`) above which it passes the floor | lower `min_weight` below that ceiling, or increase `half_life` (or `lam`) above the value given, and check that rows carry the target's value |
-| no row the model learned has the target's value and a positive weight (for a model that predicts no target, a positive weight alone) | no figure: there is no weight to project from | check that rows reach the model with the target's value and a positive weight |
-| rows too uneven to project, such as one row far heavier than the rest | no figure | lower `min_weight`, or increase `half_life` (or `lam`) |
-| a hard window, which limits the weight in addition to the decay | no figure | lower `min_weight`, or increase `half_life` (or `lam`) or `window_size` |
+| target present on every row with projectable ceiling | projected ceiling (rounded down) and minimum `half_life` (or `lam`) needed to clear the floor (`min_weight`, or `2` for `ew_cov`) | lower `min_weight` below ceiling, or increase `half_life` (or `lam`) above the quoted threshold |
+| sparse target where full-coverage rows would clear the floor | no numeric ceiling (target weight decays on every row missing it) | verify target values are reaching the model (`rls` learns a row only when all targets are non-null) |
+| sparse target where even full-coverage rows fall short | projected full-coverage ceiling (rounded down) and required `half_life` (or `lam`) | lower `min_weight` or increase `half_life`/`lam`, and verify target availability |
+| zero learned rows with non-null target and positive weight | no numeric ceiling (no weight to project from) | verify non-null targets and positive weights reach the model |
+| highly uneven row weights preventing projection | no numeric ceiling | lower `min_weight`, or increase `half_life` (or `lam`) |
+| hard window (`window_size`) capping weight alongside decay | no numeric ceiling | lower `min_weight`, or increase `half_life` (`lam`) or `window_size` |
 
-`ew_cov` needs a weight of at least 2 for a covariance, so it lifts a
-lower `min_weight` to 2, and its warning says so and does not offer
-lowering `min_weight`.
+Because `ew_cov` requires weight at least `2` to estimate covariance, it lifts any lower `min_weight` to `2` and does not suggest lowering `min_weight` below `2`.
 
-**The noise gate warns the same way while the model has not fit at
-all.** Until `weight_sum` reaches a row per coefficient, or `min_weight`
-where it is set, the model has no fit and `error_inflation` is infinite,
-which no `max_error_inflation` opens. It comes at the same point as the
-`min_weight` warning. It gives where `weight_sum` tops out at the rows so
-far, rounded down. It also gives the `half_life` (or `lam`) above which the
-model fits and Kish's effective sample size carries its coefficients,
-rounded up. On rows too uneven to project it gives no figure. A row of
-weight 0 counts in no clock, so it neither starts nor ends the wait and
-never carries the warning. A target's
-nulls do not move `weight_sum`, so this warning has no form for a target
-the rows stopped carrying.
-
-[Decide when a model is ready](how-to/decide-when-a-model-is-ready.md)
-reads `withheld_reason`, chooses among the gates on one stream, and
-applies a warning's remedy.
+**`max_error_inflation` warns similarly if the model never reaches enough weight to fit.** Until `weight_sum` reaches one row per coefficient (or `min_weight`), `error_inflation` stays infinite and never clears `max_error_inflation`. At the same 95% + 1 half-life mark, the bank reports two figures. One is the projected `weight_sum` ceiling (rounded down); the other is the `half_life` (or `lam`) needed for Kish sample size to support the coefficients (rounded up). On uneven weights, both figures are omitted. Zero-weight rows neither advance the clock nor trigger warnings, and target nulls do not affect `weight_sum`. See [Decide when a model is ready](how-to/decide-when-a-model-is-ready.md) for runnable warm-up examples.
 
 ## How wide is its error?
 
-**Four diagnostics measure a prediction's error as the stream runs.**
-Each is read before its row, so it can be served with the row's
-prediction. [Put an interval on a
-prediction](how-to/put-an-interval-on-a-prediction.md) builds an interval
-from each and reads its coverage.
+**Four online diagnostics quantify prediction uncertainty before each row is learned**, letting you serve error bands alongside every prediction ([Put an interval on a prediction](how-to/put-an-interval-on-a-prediction.md)):
 
-| field | what it is | assumes |
+| field | meaning | distributional assumption |
 |---|---|---|
-| `sigma_<t>` (`emit_sigma`) | the EW standard deviation of the out-of-sample residuals, at the model's half-life | nothing, as a spread; `pred ± z · sigma` assumes Gaussian residuals |
-| `zscore_<t>` (`emit_zscore`) | `resid / sigma`: how surprising the row was, in units of recent error | as `sigma` |
-| `abs_resid_q<p>_<t>` (`resid_quantiles`) | the EW quantile of `\|resid\|` at level `p`, from one decaying DDSketch per slot, within 0.78% of the exact weighted quantile | no distribution |
-| `lo_<t>`, `hi_<t>`, `coverage_<t>` (or `*_c<lvl>_<t>` for a list) (`conformal`, `conformal_symmetric`) | symmetric or asymmetric intervals tracked to cover the share(s) asked for, and the coverage delivered | no distribution |
-| `conformal_p_<t>` (`emit_conformal_p`) | standalone out-of-sample conformal p-value of `\|resid\| / sigma` against a rolling calibration ring | exchangeability over the window |
+| `sigma_<t>` (`emit_sigma`) | EW standard deviation of out-of-sample residuals at the model's `half_life` | none for `sigma`; `pred ± z · sigma` assumes Gaussian residuals |
+| `zscore_<t>` (`emit_zscore`) | `resid / sigma` (standardized surprise in recent error units) | same as `sigma` |
+| `abs_resid_q<p>_<t>` (`resid_quantiles`) | EW quantile of `\|resid\|` at level `p` via decaying DDSketch per slot (within `0.78%` of exact weighted quantile) | none |
+| `lo_<t>`, `hi_<t>`, `coverage_<t>` (or `*_c<lvl>_<t>` for lists) (`conformal`, `conformal_symmetric`) | adaptive symmetric or asymmetric prediction intervals targeting requested coverage plus realized coverage | none |
+| `conformal_p_<t>` (`emit_conformal_p`) | standalone out-of-sample conformal p-value of `\|resid\| / sigma` against a ring buffer | exchangeability over the ring window |
 
-`sigma`'s weight ages on every row the model sees, a row with no
-prediction included, so it forgets across a gap as the clock says. A row
-of weight 0 counts in no clock, so it ages nothing. Under a `window_size` it is the window's, as the fit is. It
-folds the residuals of the predictions a readiness gate withholds too. A
-gate withholds output only, so `sigma` is the same whatever `min_weight`,
-`min_settled_frac` or `max_error_inflation` says, and it can be a number
-on a row whose prediction is withheld. So are `zscore`, the drift
-detector's scale, the ranking of `emit_selected` and `emit_averaged`, and
-the conformal interval, `m · sigma`. On `ewridge` it reads none below
-the model's own floor of a row per unknown, where the system has fewer
-rows than unknowns. Each of these costs under 25 ns a row, and the ten
-linear models take them.
+`sigma`'s weight decays on every row the model sees — including rows with no prediction — so gaps decay cleanly across the clock (while zero-weight rows do not advance the clock). Under `window_size`, `sigma` tracks the hard window just like the fit. Because readiness gates withhold output only, `sigma`, `zscore`, `drift`'s scale, `emit_selected`/`emit_averaged`, and conformal intervals (`m · sigma`) still fold residuals from withheld rows. Only `ewridge` skips folding below one row per unknown, where the system is underdetermined. Each switch adds under 25 ns per row and is supported by all linear models.
 
 ### Conformal intervals
 
-**`conformal` tracks a quantile of `|resid| / sigma`, so its long-run
-coverage is the number asked for, whatever the residuals do.** The
-interval is `pred ± m · sigma`, with `sigma` the residual spread the row
-reads. The multiplier `m` grows by `conformal_rate · coverage` on a miss
-and shrinks by `conformal_rate · (1 − coverage)` on a hit. That is the
-quantile-tracking step of Angelopoulos, Candès and Tibshirani (2023), on
-the residual in units of `sigma`, so the rate means the same in any units.
-A miss is rarer than a hit by the ratio the coverage sets, so the two steps
-balance exactly at the coverage asked for. This is conformal prediction
-(Vovk, Gammerman and Shafer 2005) without a held-out set, because every
-residual is already out-of-sample.
+**`conformal` adapts a scale multiplier on `|resid| / sigma` so long-run empirical coverage converges to the requested level without distributional assumptions.** Each interval spans `pred ± m · sigma`. On a miss, `m` increases by `conformal_rate · coverage`; on a hit, it decreases by `conformal_rate · (1 − coverage)`. This implements Angelopoulos, Candès, and Tibshirani's (2023) quantile-tracking control directly on scale-free `|resid| / sigma`, bringing online conformal prediction (Vovk, Gammerman, and Shafer 2005) to streaming models with no held-out calibration set.
 
-**`m` starts where a Gaussian would put it, 1.645 for a 90% interval, and
-the interval moves with `sigma` from the first row.** The first interval
-comes on the row after the first residual. While the model learns, its
-errors shrink and `sigma` with them, so the interval narrows at once. The
-multiplier only learns the shape of the residuals, which moves slowly. A
-tracker of the width itself would have had to step down from the errors of
-a model that had learned almost nothing. On a stream whose targets arrived
-50 to 300 rows late, such a tracker started at five times its steady width
-and took 7,000 rows to come down; the multiplier's interval covered 90.6%
-of rows 1,000 to 2,000.
+**Initializing `m` at the Gaussian quantile (`1.645` for 90%) lets intervals track shrinking warm-up errors immediately.** Intervals begin right after the first residual. While the fit improves and `sigma` shrinks, `pred ± m · sigma` narrows at once while `m` only tracks slow tail-shape adjustments. Tracking raw width directly starts far too wide. On a delayed stream (50 to 300 rows late), a direct width tracker opened at 5× steady width and needed 7,000 rows to stabilize. Multiplier tracking achieved `90.6%` coverage on rows 1,000 to 2,000.
 
-**Under a `weight` column, each step is scaled by the row's weight over
-the mean weight**, so a heavy row's miss counts for more. The share of
-rows covered can then sit on either side of the number asked for. The step is
-taken once per predicted row, so the interval moves faster in clock time where
-rows are denser. `conformal_rate` is 0.05 by default.
+**Row weights and arrival density.** With a `weight` column, each adjustment scales by row weight divided by mean weight so heavy misses move `m` proportionally (unweighted row coverage can sit slightly off target). Steps apply once per predicted row (default `conformal_rate=0.05`), so intervals adapt faster in wall-clock time during busy stretches.
 
-**Under a long delay, set `conformal_rate="auto"`.** Under
-`embargo` or `label_clock` a row's target becomes known after the row was
-shown its interval, and the row is checked against the interval it was
-shown. So the multiplier learns of a miss only when the target becomes known,
-and every row served in the meantime was shown an interval from the same
-multiplier. With `n` rows waiting for their targets on average (the rows
-that arrive in a unit of clock, times the mean delay), the interval is a
-feedback loop whose news is `n` steps old.
+**Under delayed feedback (`embargo` or `label_clock`), always set `conformal_rate="auto"`.** When `n` rows are waiting in flight for their targets, every in-flight row receives an interval using the old multiplier, creating an `n`-step delayed feedback loop. Each step shifts miss rate by roughly `conformal_rate · g`, where `g` is the density of `|Z|` for standard normal `Z` at the target quantile. Its value is `0.64` at 50%, `0.21` at 90%, `0.12` at 95%, and `0.029` at 99%. Feedback stays stable while `conformal_rate · g · n` remains below `0.5` and oscillates past `1.6`, inflating mean width. Using `0.05 / (1 + 0.1 · g · n)` (for 90%: `0.05 / (1 + n / 48)`) restores stability while matching `0.05` bit for bit when `n = 0`.
 
-Each step moves the share of misses by about `conformal_rate · g`. Here `g`
-is the density of `|Z|` at the quantile asked for, with `Z` standard
-normal: 0.64 for a 50% interval, 0.21 for 90%, 0.12 for 95% and 0.029 for
-99%. A loop whose news is `n` steps old holds steady when that move times
-`n` stays below about one half. Past about 1.6 it swings: the interval
-overshoots, the misses stop, it undershoots, and it is wider on
-average. So the step should be `0.05 / (1 + 0.1 · g · n)`, which is the
-default when nothing waits. For a 90% interval that is `0.05 / (1 + n /
-48)`.
+`"auto"` applies that formula online using the EW mean of in-flight rows per group over the model's `half_life`. Smoothing `n` intentionally prevents rush-hour bias: using instantaneous queue counts shrinks steps right when delays spike (which pushed afternoon 90% flight coverage to `92.1%`). Under constant delay, `"auto"` matches the fixed-`n` formula directly. `"auto"` also withholds its first interval until released targets outnumber pending rows, preventing noisy early spreads from locking in under a small step (zero wait when nothing is pending).
 
-`"auto"` takes that step with `n` counted as the stream runs: each time a
-target becomes known, the rows still waiting in its group, averaged over the
-model's half-life. With nothing waiting it is 0.05 to the bit. The mean
-is slow on purpose. A step that read the count at each instant would take
-its smallest steps when the waiting rows pile up, which is when the
-misses do. Flights pile up in the afternoon, when the delays are worst, and
-such a step covered 92.1% of them where 90% was asked. Under a delay that
-does not move, the formula with a fixed `n` gives the same step.
+Benchmarked on 2013 NYC flights (327,346 departures, tree arrival-delay residuals evaluated October–December), `"auto"` kept 90% interval half-widths within 4% to 11% of zero-delay baselines:
 
-**`"auto"` also waits for its first interval until the targets it has seen
-outnumber the rows waiting.** The first targets to arrive belong to rows
-predicted by a model that had learned from one or two, and a small step
-corrects an interval scaled by their spread only slowly. With nothing
-waiting it does not wait.
-
-On New York's 2013 flights (327,346 departures, the residual of a tree
-model's arrival delay, scored on October to December), `"auto"` held 90%
-intervals 4% to 11% wider than with no delay, as the formula did:
-
-| labels | rows waiting | default 0.05: covered, half-width | the formula's rate | the formula: covered, half-width | `"auto"`: covered, half-width |
+| feedback timing | pending rows | default `0.05` (covered, half-width) | formula rate | formula (covered, half-width) | `"auto"` (covered, half-width) |
 |---|---:|---:|---:|---:|---:|
-| at once | 0 | 90.0%, 44.9 minutes | 0.05 | 90.0%, 44.9 minutes | 90.0%, 44.9 minutes |
-| an `embargo` of 1 hour | 54 | 90.0%, 48.0 | 0.024 | 90.0%, 46.7 | 90.0%, 46.7 |
-| at landing (`label_clock`) | 152 | 90.0%, 65.8 | 0.012 | 90.0%, 50.0 | 90.0%, 50.0 |
-| an `embargo` of 8 hours | 338 | 90.2%, 203 | 0.0063 | 90.0%, 48.1 | 90.0%, 48.0 |
+| immediate | 0 | 90.0%, 44.9 minutes | 0.05 | 90.0%, 44.9 minutes | 90.0%, 44.9 minutes |
+| `embargo` of 1 hour | 54 | 90.0%, 48.0 | 0.024 | 90.0%, 46.7 | 90.0%, 46.7 |
+| arrival (`label_clock`) | 152 | 90.0%, 65.8 | 0.012 | 90.0%, 50.0 | 90.0%, 50.0 |
+| `embargo` of 8 hours | 338 | 90.2%, 203 | 0.0063 | 90.0%, 48.1 | 90.0%, 48.0 |
 
-At 50% the default's swing pins the multiplier at zero for long stretches,
-so under the 8-hour delay it covered 71% of rows at a half-width of 134
-minutes. The formula's 0.0022 covered 50.1% at 15.5.
+At 50% coverage under an 8-hour delay, fixed `0.05` oscillated into zero-clamp (`71%` coverage at `134` minutes half-width), whereas `0.0022` hit `50.1%` at `15.5` minutes. Note the trade-off: smaller steps react more slowly to shape shifts that `sigma` does not capture, and no controller can react faster than target arrival. If tail shape shifts faster than your delay, tune `conformal_rate` on prior history via [CALIBRATION.md](CALIBRATION.md). See [Put an interval on a prediction](how-to/put-an-interval-on-a-prediction.md) for runnable comparisons across Gaussian, quantile, and delayed conformal intervals.
 
-A smaller step also recovers more slowly from an interval that is wrong
-for a reason `sigma` does not follow, such as a change in the shape of the
-noise. No step corrects the interval faster than the targets become known. Where the noise moves within the
-delay, choose the rate on earlier months, as
-[CALIBRATION.md](CALIBRATION.md) chooses any setting.
+**Multi-level and asymmetric intervals.** Passing a sorted list such as `conformal=[0.8, 0.9, 0.95]` tracks independent multipliers per level and outputs `lo_c<lvl>_<t>`, `hi_c<lvl>_<t>`, and `coverage_c<lvl>_<t>` (with `coverage` populated in `output_index`). Offsets are sorted at read time so lower bounds stay non-increasing and upper bounds stay non-decreasing across levels. Setting `conformal_symmetric=False` replaces the single radius multiplier with separate signed trackers: `m_lo` on `−resid / sigma` and `m_hi` on `+resid / sigma`. Each targets tail `alpha / 2` with no zero floor, allowing asymmetric intervals on skewed residuals. If `m_lo + m_hi` falls below `0`, bounds are ordered before output so `lo <= y <= hi` always matches `coverage_<t>`. Both options compose freely with `conformal_rate="auto"`, `embargo`, and `label_clock`.
 
-[Put an interval on a
-prediction](how-to/put-an-interval-on-a-prediction.md) compares the
-Gaussian, quantile and conformal intervals on Gaussian and heavy-tailed
-noise, and sets `conformal_rate="auto"` under a delay.
+**Standalone conformal p-values (`emit_conformal_p=True`).** Independent of `conformal`, `emit_conformal_p=True` emits `conformal_p_<t>` against a ring buffer (Tibshirani et al. 2019). It equals the weighted conformal p-value `(Σ ω_i 1{a_i ≥ a_t} + w_t) / (Σ ω_i + w_t)` for `a = |resid| / sigma`. Including test weight `w_t` preserves invariance under uniform weight rescaling, reducing to `(count + 1) / (n + 1)` at unit weights. Zero-weight rows evaluate at the ring's mean weight without entering the ring.
 
-**Multi-level and asymmetric conformal intervals.** Passing a sorted list of
-levels such as `conformal=[0.8, 0.9, 0.95]` tracks an independent interval per
-level and writes `lo_c<lvl>_<t>`, `hi_c<lvl>_<t>` and `coverage_c<lvl>_<t>`
-(with `coverage` populated in `output_index`). Offsets are sorted at read time
-so lower bounds stay non-increasing and upper bounds non-decreasing across
-levels. Setting `conformal_symmetric=False` replaces the single radius
-multiplier with separate signed lower and upper trackers: `m_lo` on
-`−resid / sigma` and `m_hi` on `+resid / sigma`, each at tail `alpha / 2` with
-no zero clamp. Bounds can therefore shift asymmetrically on skewed errors, and
-where `m_lo + m_hi` falls below 0 they cross; the row writes the interval it
-is scored against, its two ends in order, so `lo <= y <= hi` agrees with
-`coverage_<t>`. It works with single- or multi-level `conformal`,
-`conformal_rate="auto"`, `embargo` and `label_clock`.
+Default ring sizes adapt automatically to the clock and decay:
 
-**Standalone conformal p-values (`emit_conformal_p=True`).** Independent of
-`conformal`, `emit_conformal_p=True` emits `conformal_p_<t>`, the unsmoothed
-out-of-sample conformal p-value `(Σ ω_i 1{a_i ≥ a_t} + w_t) / (Σ ω_i + w_t)`
-for `a = |resid| / sigma` against a rolling calibration ring, `w_t` the row's
-own weight. The test point enters with its weight (Tibshirani et al. 2019), so
-the p-value does not move when every weight is scaled, and at unit weights it
-is `(count + 1) / (n + 1)`. A row of weight 0 takes the ring's mean weight. By
-default the ring holds `ceil(10 * half_life)` positive-weight rows on a row
-clock with finite decay, capturing 99.9% of the decayed weight (floored at
-10). On a clock column with a finite decay it is a clock window of ten of the
-longest half-life of the grid, the span past which a score carries under
-`2^-10` of its weight; with no decay, 1,000 positive-weight rows
-(`conformal_p_window_rows`). A default row window is shrunk to fit
-`max_state_bytes`, so a default never refuses a spec. Setting
-`conformal_p_window_size` instead keeps a clock-span window, expiring old
-scores at the row's clock stamp. The ring's memory is bounded by the spec's
-`max_state_bytes` budget (default 256 KiB, ceiling 64 MiB), warning once past
-half the cap and refusing atomically before exceeding it. Zero-weight rows are
-scored without entering the ring.
+- **Row clock with finite decay:** `ceil(10 * half_life)` positive-weight rows (minimum `10`, capturing 99.9% of decayed weight, shrunk if needed to fit `max_state_bytes`).
+- **Clocked stream with finite decay:** clock span of `10×` the grid's longest half-life (beyond `2^-10` weight).
+- **No decay (`inf`):** `1,000` positive-weight rows (`conformal_p_window_rows`).
+
+Set `conformal_p_window_size` explicitly for a custom clock-span ring. Memory stays bounded by `max_state_bytes` (256 KiB default, 64 MiB ceiling; warns past half and refuses atomically before exceeding the cap).
 
 ## Sources
 
-Each claim on this page that is not measured here rests on one of these.
+Every theoretical claim on this page not derived empirically here comes from:
 
-| source | for |
+| reference | topic |
 |---|---|
 | Angelopoulos, A. N. and Bates, S. (2021). A gentle introduction to conformal prediction and distribution-free uncertainty quantification. *arXiv:2107.07511*. | size-stratified coverage (`ssc`) in `rp.eval.interval_metrics` |
-| Angelopoulos, A. N., Candès, E. J. and Tibshirani, R. J. (2023). Conformal PID control for time series prediction. *Advances in Neural Information Processing Systems* 36. | the quantile-tracking step of `conformal` |
+| Angelopoulos, A. N., Candès, E. J. and Tibshirani, R. J. (2023). Conformal PID control for time series prediction. *Advances in Neural Information Processing Systems* 36. | quantile-tracking step behind `conformal` |
 | Åström, K. J. and Wittenmark, B. (1995). *Adaptive Control*, 2nd ed. Addison-Wesley. | estimator windup under exponential forgetting |
 | Baena-García, M., del Campo-Ávila, J., Fidalgo, R., Bifet, A., Gavaldà, R. and Morales-Bueno, R. (2006). Early drift detection method. *Fourth International Workshop on Knowledge Discovery from Data Streams*, 77–86. | `drift_kind="eddm"` |
-| Bartlett, M. S. (1935). Some aspects of the time-correlation problem in regard to tests of significance. *Journal of the Royal Statistical Society* 98(3), 536–543. | the count correction behind `marginal`'s `t_stat_serial` |
-| Belsley, D. A., Kuh, E. and Welsch, R. E. (1980). *Regression Diagnostics*. Wiley. | DFFITS, the basis of `influence` |
+| Bartlett, M. S. (1935). Some aspects of the time-correlation problem in regard to tests of significance. *Journal of the Royal Statistical Society* 98(3), 536–543. | serial-correlation count adjustment in `marginal`'s `t_stat_serial` |
+| Belsley, D. A., Kuh, E. and Welsch, R. E. (1980). *Regression Diagnostics*. Wiley. | DFFITS behind `influence` |
 | Bifet, A. and Gavaldà, R. (2007). Learning from time-changing data with adaptive windowing. *Proceedings of the 2007 SIAM International Conference on Data Mining*, 443–448. | `drift_kind="adwin"` |
-| Box, G. E. P. and Pierce, D. A. (1970). Distribution of residual autocorrelations in autoregressive-integrated moving average time series models. *Journal of the American Statistical Association* 65(332), 1509–1526. | the windowed form of `ljung_box` |
+| Box, G. E. P. and Pierce, D. A. (1970). Distribution of residual autocorrelations in autoregressive-integrated moving average time series models. *Journal of the American Statistical Association* 65(332), 1509–1526. | finite-memory form of `ljung_box` |
 | Breusch, T. S. and Pagan, A. R. (1979). A simple test for heteroscedasticity and random coefficient variation. *Econometrica* 47(5), 1287–1294. | `breusch_pagan` |
 | Brown, R. L., Durbin, J. and Evans, J. M. (1975). Techniques for testing the constancy of regression relationships over time. *Journal of the Royal Statistical Society, Series B* 37(2), 149–192. | recursive residuals, the CUSUM and the CUSUM of squares, and their boundaries |
 | Chu, C.-S. J., Hornik, K. and Kuan, C.-M. (1995). MOSUM tests for parameter constancy. *Biometrika* 82(3), 603–617. | the moving-sum form of the CUSUM |
@@ -1593,7 +735,7 @@ Each claim on this page that is not measured here rests on one of these.
 | Hinkley, D. V. (1971). Inference about the change-point from cumulative sum tests. *Biometrika* 58(3), 509–523. | the Page-Hinkley detector behind `drift` |
 | Howard, S. R., Ramdas, A., McAuliffe, J. and Sekhon, J. (2021). Time-uniform, nonparametric, nonasymptotic confidence sequences. *Annals of Statistics* 49(2), 1055–1080. | `method="cm_eb"` in `rp.eval.mean_seqtest` |
 | Jarque, C. M. and Bera, A. K. (1980). Efficient tests for normality, homoscedasticity and serial independence of regression residuals. *Economics Letters* 6(3), 255–259. | `jarque_bera` |
-| Kish, L. (1965). *Survey Sampling*. Wiley. | the effective sample size of unequal weights |
+| Kish, L. (1965). *Survey Sampling*. Wiley. | the Kish count of unequal weights |
 | Koenker, R. (1981). A note on studentizing a test for heteroscedasticity. *Journal of Econometrics* 17(1), 107–112. | the `n R²` form of `breusch_pagan` |
 | Ljung, G. M. and Box, G. E. P. (1978). On a measure of lack of fit in time series models. *Biometrika* 65(2), 297–303. | `ljung_box` |
 | Mincer, J. A. and Zarnowitz, V. (1969). The evaluation of economic forecasts. In *Economic Forecasts and Expectations*, ed. J. A. Mincer, 3–46. NBER. | the calibration regression |
