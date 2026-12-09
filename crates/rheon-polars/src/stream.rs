@@ -3018,7 +3018,11 @@ impl Stream {
                 }
             }
         }
-        let traces = counter::take_traces(insts);
+        let traces = if trace_on {
+            counter::take_traces(insts)
+        } else {
+            Vec::new()
+        };
         drop(built);
         self.min_weight = min_weight;
         if trace_on {
