@@ -66,13 +66,17 @@ At `t = 11`, the window covers `(1, 11]`. The row at `t = 10` holds `x = 1` over
 **Window membership matches Polars' `rolling_*_by` semantics over timestamps.** By default (`ties="instant"`), every row sharing the same clock value (*stamp*) receives the exact same window, including later rows at that stamp. Passing `ties="prefix"` restricts each row to same-stamp rows up to itself in input order:
 
 ```text
-  backward (default closed="right")       forward (reverse=True, closed="right")
-  (t - w ------------ t]                  (t ------------ t + w]
-  <--- past rows -----^                   ^----- future rows --->
+backward windows (past from stamp t, span W):
+  closed="right" (default): (t - W -------- t]  includes stamp t (waits for next stamp)
+  closed="left":            [t - W -------- t)  excludes stamp t (resolves immediately)
 
-  tied timestamps at t = 1.0:  [row A (t=1.0), row B (t=1.0)]
-    ties="instant" (default):  row A sees {A, B}; row B sees {A, B}  (waits for next stamp)
-    ties="prefix":             row A sees {A};    row B sees {A, B}  (causal as rows arrive)
+forward windows (reverse=True, ahead from stamp t, span W):
+  closed="right" (default): (t -------- t + W]  excludes stamp t, includes t + W
+  closed="both":            [t -------- t + W]  includes both stamp t and t + W
+
+tied timestamps at t = 1.0: [row A (t=1.0), row B (t=1.0)] (backward, closed="right")
+  ties="instant" (default): row A sees {A, B}; row B sees {A, B} (waits for next stamp)
+  ties="prefix":            row A sees {A};    row B sees {A, B} (strictly causal)
 ```
 
 With window span `w = window_size`, `closed` controls which interval endpoints enter the window and therefore when a backward window becomes known:

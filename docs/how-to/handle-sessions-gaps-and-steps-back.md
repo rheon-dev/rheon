@@ -22,6 +22,22 @@ Market streams regularly encounter overnight session boundaries, quiet gaps, and
 
 **A [clock break](../GLOSSARY.md#time) occurs whenever `gap_cap` shortens a step or `session` changes.** Models that keep position-indexed history (such as lags) clear those buffers at every clock break because the previous row no longer represents the immediately preceding moment. See [Gaps, sessions and steps back](../explanation/time-and-decay.md#gaps-sessions-and-steps-back) for the full timing model.
 
+Each event along the clock follows one strict causal timeline from prediction to learning, with `embargo` or `label_clock` delaying target learning until the target is known:
+
+```text
+clock t:    09:30   09:31  [2h quiet]   11:31   11:30 (-1m)    Day 2 09:30
+event:      row 0   row 1  gap > cap    row 2   step back      session change
+              |       |                   |        |              |
+row order:  predict(t) -> learn(t)  (each row predicts before learning itself)
+decay:      dt=1m   dt clamped to gap_cap          |              dt = session_gap
+                                                   |              ("reset" -> W=0)
+step back:  step <= restart_after_step_back: refuse ("error") or drop row ("skip")
+            step >  restart_after_step_back: reset group state (weight_sum = 0.0)
+
+embargo = E or label_clock = L (prevents future target leakage):
+  at t:     predict(t) now --> hold in buffer --> learn(t) when clock >= t + E (or L)
+```
+
 Configure the policy in four steps and verify its effect on `weight_sum`:
 
 1. **Set `gap_cap` to the longest single step a quiet spell may decay the fit by,** such as `gap_cap="5m"`. Any longer gap decays as `gap_cap`.
@@ -75,6 +91,18 @@ row      capped    uncapped  one_minute       reset
 - `uncapped` drops to `1.00` on row 201 because 2 days of decay wiped out the morning session, leaving only row 200.
 - `one_minute` barely changes because the session boundary applied a 1-minute step.
 - `reset` drops to `0.00` on row 200 because the model started over at the boundary.
+
+Use these checks when `weight_sum` or clock diagnostics look unexpected across a boundary:
+
+| what you see | what it means | what to do |
+|---|---|---|
+| `weight_sum` collapses near `1.0` after an overnight gap | `gap_cap` was wide enough to let the idle interval decay prior weight away | lower `gap_cap` to active trading spacing, or set `session=` with a small `session_gap` |
+| chunk fails with a backward-clock error | a timestamp stepped back while `on_step_back="error"` (the default) | sort input by clock, or set `on_step_back="skip"` and `restart_after_step_back` |
+| rows emit all-null fields and a `ReadinessWarning` | `on_step_back="skip"` dropped late rows behind the group's latest clock | inspect `clock_backwards` and `rows_skipped` in `bank.summary()`, or fix upstream feed ordering |
+| lag-based models emit nulls right after a quiet gap | clamping a step at `gap_cap` triggered a clock break and cleared position lags | widen `gap_cap` only if lags remain valid across that gap, or expect warm-up after breaks |
+| forward-horizon target accuracy looks unrealistically high | targets were learned at row time `t` before the future horizon elapsed | set `embargo=` or `label_clock=` so rows learn only once the target is known ([Learn targets known late](learn-targets-known-late.md)) |
+
+To pause decay outside fixed daily hours without causing clock breaks, use `rp.ops.active_time` and `rp.ops.in_periods` ([Learn only during fixed hours](learn-only-during-fixed-hours.md)). To close and emit each group's final row at session boundaries rather than resetting in place, use `group_close="session"` ([Close groups](close-groups.md)).
 
 ## Choose what a step back means
 
@@ -134,3 +162,25 @@ composed weight_sum at reset row 5: 0.0
 Under `skip_only`, row 4 advances the clock to `16.0`, so rows 5 (`10.0`) and 6 (`12.0`) both remain behind `16.0` and are skipped. Under `composed`, steps of `3.0` and `5.0` (`<= 5.0`) are skipped cleanly. The step of `6.0` at row 5 exceeds `5.0`, resets the model (`weight_sum = 0.0`), and sets the clock back to `10.0` so row 6 (`12.0`) is learned normally.
 
 For the exact refusal message when `on_step_back="error"` rejects a chunk—and a full decision table for fixing it—see [Fix a chunk the bank refused](put-rows-in-clock-order.md#fix-a-chunk-the-bank-refused).
+
+## Key parameters
+
+Six spec parameters control how a clocked stream handles gaps, sessions, backward steps, and delayed targets:
+
+| parameter | default | effect |
+|---|---|---|
+| `gap_cap` | required whenever `clock` is set | caps the elapsed decay step between consecutive learned rows and triggers a clock break when it clamps |
+| `session` | `None` | names a column whose value changes mark session boundaries within each group |
+| `session_gap` | `None` (required with `session` unless `group_close="session"`) | replaces the elapsed jump at a session change (capped by `gap_cap`), or resets the group when `"reset"` |
+| `on_step_back` | `"error"` | refuses the chunk on backward steps (`"error"`), or drops stale rows as all-null outputs (`"skip"`) |
+| `restart_after_step_back` | `None` | resets a group when a backward step strictly exceeds this threshold; `0` resets on every step back |
+| `embargo`, `label_clock` | `None` | holds each row in a buffer after predicting until `clock >= t + embargo` (or `label_clock`) before learning |
+
+## Next steps
+
+Extend this clock policy workflow with these related guides:
+
+- [Put rows in clock order](put-rows-in-clock-order.md) — fix unsorted chunks and read step-back refusal messages.
+- [Learn targets known late](learn-targets-known-late.md) — hold forward-horizon targets with `embargo` and `label_clock`.
+- [Learn only during fixed hours](learn-only-during-fixed-hours.md) — pause decay outside scheduled trading windows using `rp.ops.active_time`.
+- [Time and decay](../explanation/time-and-decay.md) — read the full timing and decay rules behind clock breaks.

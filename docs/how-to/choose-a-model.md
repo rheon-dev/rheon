@@ -15,6 +15,31 @@ Before you run the examples, make sure you have:
 
 **Match your question to a model family, then pick the model that fits your data.** rheon organizes its forty-seven models into five families. Every model has a full reference entry in [MODELS.md](../MODELS.md) covering when to use it, its equations, its parameters, a runnable recipe on synthetic data, and the reference library it is tested against.
 
+```mermaid
+flowchart TD
+    Q["Primary stream question"] -->|"Predict numeric target"| L["Linear models"]
+    Q -->|"Track moments, volatility, quantiles"| M["Moments and correlation"]
+    Q -->|"Assign clusters or classes"| C["Clustering and classification"]
+    Q -->|"Detect changes or regimes"| R["Sequential tests and regimes"]
+    Q -->|"Pick actions or flag anomalies"| B["Bandits and anomaly detection"]
+
+    L --> L1["Standard or drifting: ewridge, rls, kalman"]
+    L --> L2["Outliers, tails, counts: huber, quantile, expectile, glm"]
+    L --> L3["Sparse or O(k) steps: lasso, ftrl, sgd, pa"]
+    L --> L4["Own past or nonlinear: holt, ar, sarima, vector_ar, krls, hoeffding_tree_regressor, isotonic"]
+
+    M --> M1["Moments and wide screening: ew_cov, pca, ewm_moments, marginal, dependence, deco, audit"]
+    M --> M2["Volatility, cycles, quantiles: garch, dcc, realized, power_variation, rcov, spectral, dist_fit, tdigest, ddsketch"]
+
+    C --> C1["Unsupervised: kmeans, gmm, micro"]
+    C --> C2["Supervised (label=): ew_class, hoeffding_tree_classifier"]
+
+    R --> R1["seqtest, corrchange, bocpd, hmm, hawkes"]
+
+    B --> B1["Logged rewards: bandit"]
+    B --> B2["Unusual rows: half_space_trees, random_cut_forest"]
+```
+
 1. **Find your question in the family router** and start with its default model.
 2. **Switch to a specialized model in the family tables** when your target, features, or runtime budget match that row's condition.
 3. **Check parameter details and defaults** in [MODELS.md](../MODELS.md) and in each builder's API reference, such as [`rheon.spec.ewridge`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ewridge).
@@ -22,12 +47,12 @@ Before you run the examples, make sure you have:
 
 | your question | family | start with | switch when |
 |---|---|---|---|
-| What will the target be? | [Linear models](../MODELS.md#linear-models) | `ewridge` | coefficients drift, targets have outliers, the target is a count/probability/tail, the relation is nonlinear or tree-structured, or you only have the target's own past |
-| How do columns vary and move together? | [Moments and correlation](../MODELS.md#moments-and-correlation) | `ew_cov` | you have thousands of columns, nonlinear rank dependence, noisy ticks, volatility/jumps, cycles, full distributions, or streaming quantiles |
-| Which cluster or class does this row belong to? | [Clustering and classification](../MODELS.md#clustering-and-classification) | `kmeans` / `ew_class` | clusters differ in spread and orientation (`gmm`), have arbitrary shapes (`micro`), or classes have nonlinear boundaries (`hoeffding_tree_classifier`) |
-| Has something held, or changed? | [Sequential tests and regimes](../MODELS.md#sequential-tests-and-regimes) | `seqtest` | correlations shift (`corrchange`), you need regime age (`bocpd`), hidden states (`hmm`), or self-exciting event bursts ([`hawkes`](model-events-that-trigger-more-events.md)) |
-| Which action should this row take? | [Bandits and anomaly detection](../MODELS.md#bandits-and-anomaly-detection) | [`bandit`](choose-an-action-with-a-contextual-bandit.md) | choose its `policy`: `"linucb"` (default), `"lints"`, or `"epsilon_greedy"` |
-| Is this row anomalous? | [Bandits and anomaly detection](../MODELS.md#bandits-and-anomaly-detection) | `half_space_trees` | feature ranges are unknown ahead of time, or multi-row temporal patterns matter (`random_cut_forest`) |
+| What will the target be? | [Linear models](../models/linear.md) | `ewridge` | coefficients drift, targets have outliers, the target is a count/probability/tail, the relation is nonlinear or tree-structured, or you only have the target's own past |
+| How do columns vary and move together? | [Moments and correlation](../models/moments.md) | `ew_cov` | you have thousands of columns, nonlinear rank dependence, noisy ticks, volatility/jumps, cycles, full distributions, or streaming quantiles |
+| Which cluster or class does this row belong to? | [Clustering and classification](../models/clustering.md) | `kmeans` / `ew_class` | clusters differ in spread and orientation (`gmm`), have arbitrary shapes (`micro`), or classes have nonlinear boundaries (`hoeffding_tree_classifier`) |
+| Has something held, or changed? | [Sequential tests and regimes](../models/regimes.md) | `seqtest` | correlations shift (`corrchange`), you need regime age (`bocpd`), hidden states (`hmm`), or self-exciting event bursts ([`hawkes`](model-events-that-trigger-more-events.md)) |
+| Which action should this row take? | [Bandits and anomaly detection](../models/bandits-anomalies.md) | [`bandit`](choose-an-action-with-a-contextual-bandit.md) | choose its `policy`: `"linucb"` (default), `"lints"`, or `"epsilon_greedy"` |
+| Is this row anomalous? | [Bandits and anomaly detection](../models/bandits-anomalies.md) | `half_space_trees` | feature ranges are unknown ahead of time, or multi-row temporal patterns matter (`random_cut_forest`) |
 
 ### Linear, time-series, and nonlinear prediction models
 
@@ -161,18 +186,18 @@ centers found: [[0.0, -0.1], [0.0, 6.0], [6.0, 0.0]]
 
 ## Detect changes and regimes
 
-**Five models monitor streams for structural change, each answering a different question.** `seqtest`'s log wealth, `bocpd`'s `run_mode`, `hmm`'s state probabilities, and `hawkes`'s intensities are computed before learning the current row, so they can drive live decisions on that row. By contrast, `bocpd`'s `p_change` and `corrchange`'s statistic include the current row so they flag a break the instant it arrives. See [REGIMES.md](../REGIMES.md) for measured detection rates on synthetic streams and [Sequential tests and regimes](../MODELS.md#sequential-tests-and-regimes) for equations and parameters.
+**Five models monitor streams for structural change, each answering a different question.** `seqtest`'s log wealth, `bocpd`'s `run_mode`, `hmm`'s state probabilities, and `hawkes`'s intensities are computed before learning the current row, so they can drive live decisions on that row. By contrast, `bocpd`'s `p_change` and `corrchange`'s statistic include the current row so they flag a break the instant it arrives. See [REGIMES.md](../REGIMES.md) for measured detection rates on synthetic streams and [Sequential tests and regimes](../models/regimes.md) for equations and parameters.
 
 1. **Match your monitoring question in the table** and construct that spec.
 2. **Fit the spec and inspect the listed output field on each row.**
 
 | question | model | per-row output |
 |---|---|---|
-| Does a column tend to be positive, or does one spec predict closer than another? | [`seqtest`](../MODELS.md#seqtest--a-sequential-test-of-a-sign-by-betting) | log wealth of a bet on each side; crossing `ln 20` is significant at the 5% level at any stopping time |
-| Have the correlations among these columns changed? | [`corrchange`](../MODELS.md#corrchange--has-the-correlation-structure-changed) | test statistic, critical value, and boolean flag where the statistic crosses the threshold |
-| How long has the current regime lasted? | [`bocpd`](../MODELS.md#bocpd--how-long-has-this-regime-lasted) | `run_mode`, the most likely number of rows since the current regime started |
-| Which regime is the stream in right now? | [`hmm`](../MODELS.md#hmm--which-regime-are-we-in) | probability of each hidden state and the most probable state |
-| How fast are events arriving, and how strongly do they trigger more events? | [`hawkes`](../MODELS.md#hawkes--how-much-does-each-event-excite-the-next) ([how-to](model-events-that-trigger-more-events.md)) | each node's intensity before the row's events, plus fitted parameters in `coef` |
+| Does a column tend to be positive, or does one spec predict closer than another? | [`seqtest`](../models/regimes.md#seqtest--a-sequential-test-of-a-sign-by-betting) | log wealth of a bet on each side; crossing `ln 20` is significant at the 5% level at any stopping time |
+| Have the correlations among these columns changed? | [`corrchange`](../models/regimes.md#corrchange--has-the-correlation-structure-changed) | test statistic, critical value, and boolean flag where the statistic crosses the threshold |
+| How long has the current regime lasted? | [`bocpd`](../models/regimes.md#bocpd--how-long-has-this-regime-lasted) | `run_mode`, the most likely number of rows since the current regime started |
+| Which regime is the stream in right now? | [`hmm`](../models/regimes.md#hmm--which-regime-are-we-in) | probability of each hidden state and the most probable state |
+| How fast are events arriving, and how strongly do they trigger more events? | [`hawkes`](../models/regimes.md#hawkes--how-much-does-each-event-excite-the-next) ([how-to](model-events-that-trigger-more-events.md)) | each node's intensity before the row's events, plus fitted parameters in `coef` |
 
 **Use `bocpd`'s `run_mode` rather than `p_change` to spot volatility shifts.** Because `p_change` evaluates each row in isolation, a 2.7× jump in spread barely moves it. No single draw from the wider regime is extreme enough alone.
 
@@ -270,6 +295,32 @@ rows  3000 to 3999: the better arm recommended on 100.0%
 
 Offline bandit learning depends on log coverage: if a non-random logging policy favored one arm, arms it rarely picked carry higher uncertainty. See [Choose an action with a contextual bandit](choose-an-action-with-a-contextual-bandit.md) to evaluate policies by replay and serve recommendations on new rows.
 
+## Key parameters
+
+Shared spec keywords govern decay, grouping, warm-up readiness, and diagnostics across nearly every model family:
+
+| parameter | default | effect |
+|---|---|---|
+| `half_life` | required on decaying models (`float("inf")` turns decay off) | sets how fast older rows fade along the clock, or accepts a list for a multi-half-life grid |
+| `clock`, `gap_cap` | `None` (one clock unit per row); `gap_cap` required with `clock` | measures decay in elapsed time or volume and caps how much a quiet gap can decay state |
+| `group` | `None` (single stream) | fits an independent model state and clock per group key |
+| `min_weight`, `max_error_inflation` | model-specific (see [Warm-up gates](../MODELS.md#warm-up-gates)) | withholds predictions until enough weight and low enough estimation noise accumulate |
+| `standardize` | `True` on `sgd` and `pa`; `False` on other models that accept it | scales features online before applying penalties or gradient steps |
+| `coef_every`, `emit_*` | `None` / `False` | controls coefficient emission cadence and opt-in diagnostics such as standard errors, metrics, and breaks |
+
+## When to use something else
+
+Several models solve overlapping tasks with different speed, state, or statistical trade-offs. Use these six common decision forks as quick rules, or see [Comparing overlapping models](../MODELS.md#comparing-overlapping-models) for all twelve overlapping groups:
+
+| starting model | stay with it when | switch when |
+|---|---|---|
+| [`ewridge`](../models/linear.md#ewridge--exponentially-weighted-ridge-regression) | scheduled solves or a `ridge`/`half_life` grid over running sums fits your speed budget | coefficients must solve exactly on every row (`rls`), or slopes drift as random walks (`kalman`) |
+| [`huber`](../models/linear.md#huber--robust-regression) | you want a conditional mean that resists target outliers | you need a conditional percentile (`quantile`) or an asymmetric magnitude-weighted tail (`expectile`) |
+| [`glm`](../models/linear.md#glm--generalized-linear-models-poisson-gamma-binomial-tweedie) | targets are counts, positive amounts, or proportions needing exact IRLS Newton steps | you need O(k) steps across wide features (`sgd` with `loss="poisson"` or `"logistic"`), or state-space filtering (`kalman` with `family=`) |
+| [`krls`](../models/linear.md#krls--online-kernel-regression) | the target is a smooth nonlinear function of a few features | interactions follow sharp threshold splits (`hoeffding_tree_regressor`), or spline basis columns with linear weights suffice (`ewridge` + `rp.ops.natural_spline`) |
+| [`bocpd`](../models/regimes.md#bocpd--how-long-has-this-regime-lasted) | you need regime run length without fixing a finite set of states | the stream switches among recurring latent regimes (`hmm`), correlations shift (`corrchange`), or you need an anytime-valid sign test (`seqtest`) |
+| [`ew_cov`](../models/moments.md#ew_cov--exponentially-weighted-moments) (`mahal`) | normal rows form one elliptical cloud and Mahalanobis distance separates outliers | normal rows are multimodal with known bounds (`half_space_trees`), or bounds are unknown or anomalies span multi-row sequences (`random_cut_forest`) |
+
 ## Check the choice against a baseline
 
 **Verify that your chosen model beats a simpler baseline using `seqtest`, which remains valid at any stopping time.** Here `seqtest` compares a linear regression on `x0` and `x1` against a feature-free `holt` baseline on `df`, crossing the 5% threshold at row 48. Note that `seqtest` refuses specs with formula targets. Compute forward targets upfront with `rp.stream.with_windows` before comparing them. See [Compare two models](compare-two-models.md) for additional model comparison tests.
@@ -298,3 +349,24 @@ print(f"ridge predicts closer than holt at the 5% level from row {passed.arg_tru
 ```text
 ridge predicts closer than holt at the 5% level from row 48
 ```
+
+Check these common warning signs when validating your candidate model against a baseline:
+
+| what you see | what it means | what to do |
+|---|---|---|
+| `log_e_a_<target>` stays below `ln 20` | the candidate has not beaten the baseline with 5% anytime-valid confidence | keep the simpler baseline, adjust `half_life`, or test a richer feature set before switching models |
+| predictions stay null longer than expected | a warm-up gate (`min_weight`, `min_settled_frac`, or `max_error_inflation`) is withholding output | inspect `withheld_reason` and `weight_sum` ([Decide when a model is ready](decide-when-a-model-is-ready.md)) |
+| `ewridge` lags behind a sudden slope reversal | static or slow decay blends pre-break and post-break slopes | shorten `half_life`, switch to `kalman` with `coef_half_life`, or pair with a break detector |
+| `hmm` flips states on individual noisy rows | transition priors are too weak to hold persistent regimes | set a sticky `transition` matrix and increase `transition_prior` ([Keep `hmm` states on their regimes](keep-hmm-states-on-their-regimes.md)) |
+| `seqtest` refuses a spec with a formula target | `seqtest` reads realized target columns directly | compute forward targets upfront with `rp.stream.with_windows` before comparing specs |
+
+When you want to compare a full grid of `half_life` and `ridge` values automatically rather than testing two hand-picked specs, switch to [Choose among a grid online](choose-among-a-grid-online.md).
+
+## Next steps
+
+Extend your model selection workflow with these related guides:
+
+- [Comparing overlapping models](../MODELS.md#comparing-overlapping-models) — review all twelve overlapping model groups and their exact switch criteria.
+- [Compare two models](compare-two-models.md) — run sequential and block-level comparisons between competing specs.
+- [Choose among a grid online](choose-among-a-grid-online.md) — select or average across `half_life` and `ridge` grids in one pass.
+- [OUTPUTS.md](../OUTPUTS.md) — look up every output column field produced by your chosen model.
