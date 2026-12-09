@@ -228,3 +228,19 @@ fn add_checked_stops_short_of_overflow() {
     assert_eq!(e.value(), big);
     assert!(e.add_checked(-1.0));
 }
+
+/// Parts read from a file are taken only in the form this library writes:
+/// each below the last's rounding and the last the sum rounded. Two parts
+/// that overlap the sum's rounding are not (`3 + 2^53` rounds to `2^53 + 4`,
+/// whose remainder is `-1`).
+#[test]
+fn parts_of_two_are_canonical_or_refused() {
+    let two53 = 9_007_199_254_740_992.0;
+    assert!(Expansion::from_parts(vec![3.0, two53]).is_err());
+    let e = Expansion::from_parts(vec![-1.0, two53 + 4.0]).unwrap();
+    assert_eq!(e.parts(), [-1.0, two53 + 4.0]);
+    assert!(Expansion::from_parts(vec![1.0, two53]).is_ok());
+    assert!(Expansion::from_parts(vec![1.0]).is_ok());
+    assert!(Expansion::from_parts(vec![]).is_ok());
+    assert!(Expansion::from_parts(vec![f64::MAX, f64::MAX]).is_err());
+}

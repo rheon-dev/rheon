@@ -147,3 +147,21 @@ fn the_next_point_is_the_midpoint_or_the_geometric_mean() {
         assert!((g / want - 1.0).abs() < 1e-14 && g > lo && g < hi, "{g:e}");
     }
 }
+
+/// `ln(1 + u) − u` from its series below `|u| = 10⁻³` and the incomplete
+/// gamma function's helper above it, each to a few ulps of the 50-digit
+/// value.
+#[test]
+fn ln_1p_minus_u_is_the_logarithm_less_its_argument_on_both_sides_of_its_switch() {
+    for (u, want) in LOG1PMX {
+        let got = super::ln_1p_minus_u(u);
+        assert!(ulps(got, want) <= 3.0, "u {u}: {got:e} vs {want:e}");
+    }
+    // The series at the switch's near side and the other form at its far
+    // side agree where they meet: `ln(1 + u) − u` at `u = ±1e-3`.
+    for u in [0.00099999, -0.00099999, 0.001, -0.001] {
+        let want = log1pmx(u);
+        assert!(ulps(super::ln_1p_minus_u(u), want) <= 4.0, "u {u}");
+    }
+    assert_eq!(super::ln_1p_minus_u(0.0), 0.0);
+}

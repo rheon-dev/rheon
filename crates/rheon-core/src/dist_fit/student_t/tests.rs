@@ -340,7 +340,10 @@ fn a_deep_shortfall_is_the_mean_below_its_quantile() {
         for alpha in [1e-300, 1e-310] {
             let t = ppf(alpha, eta);
             let es = lower_es(alpha, eta);
-            assert!(es < t, "{eta} {alpha}: es {es} is not below its quantile {t}");
+            assert!(
+                es < t,
+                "{eta} {alpha}: es {es} is not below its quantile {t}"
+            );
             let want = mean_below(|z| log_density(z, eta), t);
             assert!(
                 (es / want - 1.0).abs() < 1e-9,

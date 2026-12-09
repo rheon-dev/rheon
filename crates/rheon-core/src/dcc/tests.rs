@@ -1699,7 +1699,14 @@ fn a_stage_with_any_value_off_has_not_the_values_a_stream_writes() {
     good.theta = vec![0.1, 0.8];
     good.w = 3.0;
     good.pending = 0.5;
-    for v in [&mut good.qbar, &mut good.nbar, &mut good.q, &mut good.dq, &mut good.h, &mut good.buffer] {
+    for v in [
+        &mut good.qbar,
+        &mut good.nbar,
+        &mut good.q,
+        &mut good.dq,
+        &mut good.h,
+        &mut good.buffer,
+    ] {
         v.clear();
         v.extend([0.5, -0.25]);
     }
@@ -1707,7 +1714,10 @@ fn a_stage_with_any_value_off_has_not_the_values_a_stream_writes() {
     let mut not_started = good.clone();
     not_started.started = false;
     not_started.theta = vec![f64::NAN, f64::NAN];
-    assert!(not_started.has_values(), "a start's parameters are not numbers yet");
+    assert!(
+        not_started.has_values(),
+        "a start's parameters are not numbers yet"
+    );
     let mut zero = good.clone();
     (zero.w, zero.pending, zero.theta) = (0.0, 0.0, vec![0.0, 1.0]);
     assert!(zero.has_values(), "the edges are values");
@@ -1721,7 +1731,10 @@ fn a_stage_with_any_value_off_has_not_the_values_a_stream_writes() {
         ("pending above 1", Box::new(|s| s.pending = 1.5)),
         ("pending below 0", Box::new(|s| s.pending = -0.5)),
         ("pending NaN", Box::new(|s| s.pending = f64::NAN)),
-        ("theta NaN once started", Box::new(|s| s.theta[1] = f64::NAN)),
+        (
+            "theta NaN once started",
+            Box::new(|s| s.theta[1] = f64::NAN),
+        ),
         ("theta negative", Box::new(|s| s.theta[0] = -0.1)),
         ("theta infinite", Box::new(|s| s.theta[0] = f64::INFINITY)),
         ("qbar", Box::new(|s| s.qbar[1] = f64::NAN)),

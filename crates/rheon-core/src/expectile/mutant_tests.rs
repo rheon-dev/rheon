@@ -282,3 +282,111 @@ fn clock_window_cap_eviction_and_over_cap_row_clock_weight() {
         at_4.pred[0]
     );
 }
+
+/// The default adaptive refit is on from the cap that holds `2 k` rows a
+/// target beside the sums, `k` the features and the intercept, and not a
+/// byte under it.
+#[test]
+fn the_default_adaptive_refit_starts_at_two_rows_a_coefficient() {
+    for (nf, nt, icpt) in [
+        (3usize, 1usize, true),
+        (3, 2, false),
+        (5, 1, true),
+        (2, 3, true),
+    ] {
+        let k = (nf + usize::from(icpt)) as u32;
+        let rows = |cap: u64| adaptive_expectile_refit_cap_rows(nf, nt, icpt, 0.0, cap);
+        let mut cap = 0u64;
+        while rows(cap) < 2 * k {
+            cap += 1;
+        }
+        assert_eq!(rows(cap), 2 * k, "{nf} {nt} {icpt}");
+        assert!(default_expectile_adaptive_refit(
+            nf, nt, icpt, false, cap, 0.3, 0.0
+        ));
+        assert!(!default_expectile_adaptive_refit(
+            nf,
+            nt,
+            icpt,
+            false,
+            cap - 1,
+            0.3,
+            0.0
+        ));
+        assert!(!default_expectile_adaptive_refit(
+            nf, nt, icpt, true, cap, 0.3, 0.0
+        ));
+        assert!(!default_expectile_adaptive_refit(
+            nf, nt, icpt, false, cap, 0.5, 0.0
+        ));
+    }
+}
+
+/// The refusal for a state past its cap says what the state holds.
+#[test]
+fn the_bytes_said_are_the_sums_and_the_refit_buffer() {
+    let mut c = cfg_of(3, 0.7);
+    c.n_targets = 2;
+    c.refit_rows = 50;
+    let said = c.bytes_said();
+    assert!(
+        said.starts_with(&format!("{} bytes of sums for 2 targets", c.sums_bytes())),
+        "{said}"
+    );
+    assert!(
+        said.contains("a refit buffer of 50 rows of 5 numbers for each"),
+        "{said}"
+    );
+    c.max_state_bytes = Some(1);
+    let refused = c.validate().unwrap_err();
+    assert!(refused.contains(&said), "{refused}");
+}
+
+/// The features' moments over a refit's rows are those of rows with a
+/// weight above 0 and finite: none otherwise, and the buffer untouched.
+#[test]
+fn a_refits_moments_need_a_weight_above_0_and_finite() {
+    let mut fit = Fit {
+        icpt: true,
+        ..Fit::default()
+    };
+    for (z, v) in [([1.0, 2.0], 1.0), ([1.0, 4.0], 3.0)] {
+        fit.z.extend_from_slice(&z);
+        fit.y.push(0.0);
+        fit.v.push(v);
+    }
+    let mut out = vec![-7.0];
+    // mean 3.5, spread (1·2.25 + 3·0.25) / 4 = 0.75.
+    assert_eq!(fit.moments_into(2, &mut out), Some(4.0));
+    assert_eq!(out, vec![3.5, 0.75]);
+    for v in [[0.0, 0.0], [f64::INFINITY, 1.0], [f64::NAN, 1.0]] {
+        fit.v = v.to_vec();
+        let mut out = vec![-7.0];
+        assert_eq!(fit.moments_into(2, &mut out), None, "{v:?}");
+        assert_eq!(out, vec![-7.0], "untouched");
+    }
+}
+
+/// A saved state's raw moments are a mean that is finite and a spread of at
+/// least 0 each, whichever the other.
+#[test]
+fn a_state_with_a_mean_or_a_spread_no_stream_writes_is_refused() {
+    let mut c = cfg_of(2, 0.7);
+    c.ridge = 0.5;
+    let mut m = Expectile::new(c).unwrap();
+    for (x, y) in stream_of(2, 30, 3) {
+        m.step(&x, &[Some(y)], 1.0, 1.0);
+    }
+    assert!(Expectile::restore(&m.state()).is_ok());
+    let nf = 2;
+    for (what, at, v) in [
+        ("a NaN mean", 0, f64::NAN),
+        ("an infinite mean", 1, f64::INFINITY),
+        ("a negative spread", nf, -1.0),
+        ("a NaN spread", nf + 1, f64::NAN),
+    ] {
+        let mut bad = m.clone();
+        bad.raw_moments[0][at] = v;
+        assert!(Expectile::restore(&bad.state()).is_err(), "{what}");
+    }
+}

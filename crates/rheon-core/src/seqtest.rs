@@ -876,7 +876,10 @@ mod tests {
         assert!(SeqTest::restore(&good.state()).is_ok());
         let mut edge = good.clone();
         (edge.n_pos[0], edge.n_neg[1], edge.w_sum) = (0.0, 1e300, 0.0);
-        assert!(SeqTest::restore(&edge.state()).is_ok(), "the edges are values");
+        assert!(
+            SeqTest::restore(&edge.state()).is_ok(),
+            "the edges are values"
+        );
         type Corrupt = Box<dyn Fn(&mut SeqTest)>;
         let bad: Vec<(&str, Corrupt)> = vec![
             ("n_pos negative", Box::new(|m| m.n_pos[1] = -1.0)),
@@ -887,7 +890,10 @@ mod tests {
             ("n_neg fractional", Box::new(|m| m.n_neg[1] = 0.5)),
             ("n_neg infinite", Box::new(|m| m.n_neg[0] = f64::INFINITY)),
             ("log_e_pos NaN", Box::new(|m| m.log_e_pos[0] = f64::NAN)),
-            ("log_e_pos infinite", Box::new(|m| m.log_e_pos[1] = f64::INFINITY)),
+            (
+                "log_e_pos infinite",
+                Box::new(|m| m.log_e_pos[1] = f64::INFINITY),
+            ),
             ("log_e_neg NaN", Box::new(|m| m.log_e_neg[1] = f64::NAN)),
             ("w_sum negative", Box::new(|m| m.w_sum = -1.0)),
             ("w_sum infinite", Box::new(|m| m.w_sum = f64::INFINITY)),

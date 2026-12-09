@@ -5004,7 +5004,10 @@ mod wire_tests {
             started: true,
             skipped_elapsed: 0.25,
             exact: None,
-            pending_int: Ticks { whole: 3, frac: 0.75 },
+            pending_int: Ticks {
+                whole: 3,
+                frac: 0.75,
+            },
         }
     }
 
@@ -5015,35 +5018,120 @@ mod wire_tests {
     fn a_clock_state_with_a_time_held_back_below_0_or_not_a_number_is_refused() {
         let ok = ClockState::try_from(wire()).unwrap();
         assert_eq!((ok.pending, ok.skipped_elapsed), (0.5, 0.25));
-        assert_eq!(ok.pending_int, Ticks { whole: 3, frac: 0.75 });
+        assert_eq!(
+            ok.pending_int,
+            Ticks {
+                whole: 3,
+                frac: 0.75
+            }
+        );
         let edge = ClockStateWire {
             pending: 0.0,
             skipped_elapsed: 0.0,
-            pending_int: Ticks { whole: 0, frac: 0.0 },
+            pending_int: Ticks {
+                whole: 0,
+                frac: 0.0,
+            },
             ..wire()
         };
         assert!(ClockState::try_from(edge).is_ok(), "0 is a time");
         let top = ClockStateWire {
-            pending_int: Ticks { whole: 0, frac: 1.0 - f64::EPSILON / 2.0 },
+            pending_int: Ticks {
+                whole: 0,
+                frac: 1.0 - f64::EPSILON / 2.0,
+            },
             ..wire()
         };
         assert!(ClockState::try_from(top).is_ok(), "a fraction under 1");
         let refused: [(&str, ClockStateWire); 9] = [
-            ("pending below 0", ClockStateWire { pending: -0.5, ..wire() }),
-            ("pending NaN", ClockStateWire { pending: f64::NAN, ..wire() }),
-            ("skipped below 0", ClockStateWire { skipped_elapsed: -1.0, ..wire() }),
-            ("skipped NaN", ClockStateWire { skipped_elapsed: f64::NAN, ..wire() }),
-            ("whole below 0", ClockStateWire { pending_int: Ticks { whole: -1, frac: 0.5 }, ..wire() }),
-            ("fraction below 0", ClockStateWire { pending_int: Ticks { whole: 1, frac: -0.5 }, ..wire() }),
-            ("fraction at 1", ClockStateWire { pending_int: Ticks { whole: 1, frac: 1.0 }, ..wire() }),
-            ("fraction above 1", ClockStateWire { pending_int: Ticks { whole: 1, frac: 2.0 }, ..wire() }),
-            ("fraction NaN", ClockStateWire { pending_int: Ticks { whole: 1, frac: f64::NAN }, ..wire() }),
+            (
+                "pending below 0",
+                ClockStateWire {
+                    pending: -0.5,
+                    ..wire()
+                },
+            ),
+            (
+                "pending NaN",
+                ClockStateWire {
+                    pending: f64::NAN,
+                    ..wire()
+                },
+            ),
+            (
+                "skipped below 0",
+                ClockStateWire {
+                    skipped_elapsed: -1.0,
+                    ..wire()
+                },
+            ),
+            (
+                "skipped NaN",
+                ClockStateWire {
+                    skipped_elapsed: f64::NAN,
+                    ..wire()
+                },
+            ),
+            (
+                "whole below 0",
+                ClockStateWire {
+                    pending_int: Ticks {
+                        whole: -1,
+                        frac: 0.5,
+                    },
+                    ..wire()
+                },
+            ),
+            (
+                "fraction below 0",
+                ClockStateWire {
+                    pending_int: Ticks {
+                        whole: 1,
+                        frac: -0.5,
+                    },
+                    ..wire()
+                },
+            ),
+            (
+                "fraction at 1",
+                ClockStateWire {
+                    pending_int: Ticks {
+                        whole: 1,
+                        frac: 1.0,
+                    },
+                    ..wire()
+                },
+            ),
+            (
+                "fraction above 1",
+                ClockStateWire {
+                    pending_int: Ticks {
+                        whole: 1,
+                        frac: 2.0,
+                    },
+                    ..wire()
+                },
+            ),
+            (
+                "fraction NaN",
+                ClockStateWire {
+                    pending_int: Ticks {
+                        whole: 1,
+                        frac: f64::NAN,
+                    },
+                    ..wire()
+                },
+            ),
         ];
         for (what, w) in refused {
             assert!(ClockState::try_from(w).is_err(), "{what}");
         }
         // Each pair of faults, whichever alone is fine: both refused.
-        let both = ClockStateWire { pending: -1.0, skipped_elapsed: -1.0, ..wire() };
+        let both = ClockStateWire {
+            pending: -1.0,
+            skipped_elapsed: -1.0,
+            ..wire()
+        };
         assert!(ClockState::try_from(both).is_err());
     }
 }
