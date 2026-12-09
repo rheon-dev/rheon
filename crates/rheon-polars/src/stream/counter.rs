@@ -226,14 +226,16 @@ impl Stream {
         let (trace, lockstep, line) = match self.counter {
             Some(c) => {
                 let past = self.counter_could_pass(spec, plans.len(), c.cap);
-                let half = !past
-                    && !self.counter_warned()
-                    && self.counter_could_pass(spec, plans.len(), c.cap / 2);
-                (
-                    past || half,
-                    past && self.counter_run == CounterRun::Guard,
-                    c.cap,
-                )
+                let half = || {
+                    !self.counter_warned() && self.counter_could_pass(spec, plans.len(), c.cap / 2)
+                };
+                // A run after a copy that passed cannot pass the line: it
+                // reads the parts only for the notice.
+                let trace = match self.counter_run {
+                    CounterRun::Checked => half(),
+                    _ => past || half(),
+                };
+                (trace, past && self.counter_run == CounterRun::Guard, c.cap)
             }
             None => (false, false, u64::MAX),
         };
