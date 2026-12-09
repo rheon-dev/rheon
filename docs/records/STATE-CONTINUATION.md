@@ -1329,3 +1329,23 @@ change. The frozen `v72/isotonic` and `v72/isotonic_decayed`
 `1+|pred|` of their frozen continuations (worst measured 4.1e-16), the
 bound `ew_cov` holds (`CONTINUES_WITHIN`,
 `crates/rheon-core/tests/state_fixtures.rs`), not to the bit.
+
+A fifty-fourth, the user's (granted 2026-12-09; PLAN 666 and 681): the
+shared linear dot product `dot_aug` sums four features or more in four
+accumulators, folded pairwise, where it summed in one; and `pca(method=
+"svd")` retires a Jacobi row the rotations cancel to its own rounding.
+Both move numbers by rounding, and the first moves numbers a state holds,
+which the rows before its save formed. The current-schema `rheon-core`
+fixtures `ar`, `ar_filling`, `ar_select`, `ar_spacing`, `ar_window`,
+`vector_ar`, `vector_ar_filling`, `vector_ar_origin`, `vector_ar_window`
+(666) and `pca_far` (681) are regenerated; every other fixture keeps its
+bytes. The kept `v72/` sets of the nine `ar` and `vector_ar` cases convert
+to a state whose floats part from the current fixture's in their last
+bits, so neither the converted state nor the continuation is this build's
+to the bit: each loads, re-saves bytes that load back the same, converts
+to the current fixture field for field with each float within 2e-15 of
+`1+|x|`, and continues within 2e-15 of `1+|value|` of its frozen
+continuation (worst measured 5.9e-16 in the state, 3.9e-16 in the
+continuation, `vector_ar_window`, on macOS arm64; `MOVED`,
+`crates/rheon-core/tests/state_fixtures.rs`). No layout changed. No kept
+`pca` case moves.

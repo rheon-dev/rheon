@@ -430,6 +430,17 @@ fn previous_sets() -> Vec<(u32, &'static [&'static Fixture])> {
 ///   kept state's `w_mean` holds the old step's last bits. On these rows it
 ///   moved by one ulp (2.2e-16 relative), measured 2026-11-23 on every kept
 ///   set; the bound is 45 times that.
+/// - `ar`, `ar_filling`, `ar_select`, `ar_spacing`, `ar_window`,
+///   `vector_ar`, `vector_ar_filling`, `vector_ar_origin`,
+///   `vector_ar_window`: the shared linear dot product sums four
+///   features or more in four accumulators (PLAN 666), so a kept state's
+///   fitted sums, which the rows before its save formed, part from this
+///   build's in their last bits, and so does each prediction after the load
+///   (rule 5's fifty-fourth exception, the user's, 2026-12-09). On these rows
+///   the converted state moved by at most 5.9e-16 and the continuation by at
+///   most 3.9e-16 of `1 + |value|` (`vector_ar_window`; the `ar` cases at
+///   most 2.7e-16), measured 2026-12-09 on macOS arm64 on the kept set of 72;
+///   the bound is 2e-15, 3.4 times the larger.
 const MOVED: &[(&str, f64)] = &[
     ("lasso", 1e-9),
     ("lasso_window", 1e-9),
@@ -438,6 +449,15 @@ const MOVED: &[(&str, f64)] = &[
     ("bocpd_warming", 1e-13),
     ("corrchange_window", 0.25),
     ("micro", 1e-14),
+    ("ar", 2e-15),
+    ("ar_filling", 2e-15),
+    ("ar_select", 2e-15),
+    ("ar_spacing", 2e-15),
+    ("ar_window", 2e-15),
+    ("vector_ar", 2e-15),
+    ("vector_ar_filling", 2e-15),
+    ("vector_ar_origin", 2e-15),
+    ("vector_ar_window", 2e-15),
 ];
 
 /// The [`MOVED`] cases whose bound covers only some numbers, each with the

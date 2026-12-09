@@ -1728,7 +1728,10 @@ functions or window operators, outside the `Moves:` grammar.
   `rls.pred_*`, `rls.resid_*`, `lasso.pred_*`, `lasso.resid_*`, `glm.*`,
   `huber.*`, `quantile.*`, `expectile.*`, `pa.*`, `vector_ar.*` at four or
   more features, by rounding (1-2 ulps on ordinary streams; `vector_ar`'s
-  frozen state to 17 ulps on a prediction near 0.1).
+  frozen state to 17 ulps on a prediction near 0.1). A state saved by 2.1.0
+  holds sums its rows formed in one accumulator: it loads and goes on within
+  2e-15 of `1 + |value|` of 2.1.0's own continuation (measured at most
+  5.9e-16 on the kept `ar` and `vector_ar` states), not to the bit.
 
 ### Tests and documents
 
