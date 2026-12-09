@@ -90,6 +90,9 @@
 //! [`Withheld`] for each reason. Nothing here allocates, and every division
 //! is guarded: the regula falsi ratio by the bracket's ends having opposite
 //! signs, `κ₁` by `hi > lo`.
+//!
+//! **Math library.** Calls `libm::scalbn`, which has no platform counterpart
+//! on Rust's `f64`.
 
 /// A value of the function and a bound on its absolute rounding error: the
 /// exact function's value at that point lies in `value ± error`.

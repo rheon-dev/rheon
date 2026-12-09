@@ -1,6 +1,9 @@
 //! The summaries `ewm_moments` keeps over a group of legs, and Pébay's
 //! merge of a summary with a row (the online update) and with another
 //! summary (a window's blocks). See the parent module's docs.
+//!
+//! **Math library.** Calls `libm::scalbn`, which has no platform counterpart
+//! on Rust's `f64`.
 
 use serde::{Deserialize, Serialize};
 

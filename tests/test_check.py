@@ -832,3 +832,157 @@ def test_few_values_waits_for_the_set_to_be_complete_not_a_count(values):
         f = cs.audit_findings(df)
         got = set(f.filter(code="few_values")["column"])
         assert ("x" in got) is told, (n, f)
+
+
+def test_conformal_delay_fires_past_loop_gain_threshold_and_not_below(tmp_path):
+    """A fixed conformal_rate under a label delay warns once the delayed loop
+    gain ``rate * g(alpha) * n_held`` reaches ``CONFORMAL_DELAY_GAIN`` (1.0),
+    stays silent below it, under ``conformal_rate="auto"``, and without a delay,
+    and matches across chunking, save/load, and ``predict``."""
+    from datetime import datetime, timedelta
+
+    rng = np.random.default_rng(42)
+    n = 600
+    x0 = rng.standard_normal(n)
+    y = 1.5 * x0 + rng.standard_normal(n)
+    t = np.arange(n, dtype=float)
+    df = pl.DataFrame({"t": t, "x0": x0, "y": y})
+
+    # At conformal=0.9 (g = 0.20627) and rate=0.05, k = 0.0103135, so the exact
+    # threshold k * n = 1.0 falls between n = 96 (0.990) and n = 97 (1.0004).
+    for embargo, should_fire in [(96.0, False), (97.0, True)]:
+        spec = rp.spec.ewridge(
+            "m", targets=["y"], features=["x0"], half_life=200.0, conformal=0.9, embargo=embargo
+        )
+        bank = rp.ModelBank([spec])
+        bank.fit(df)
+        f = bank.check().filter(code="conformal_delay")
+        assert (f.height == 1) is should_fire, (embargo, f)
+        if should_fire:
+            row = f.row(0, named=True)
+            assert row["severity"] == "warning"
+            assert row["threshold"] == _check.CONFORMAL_DELAY_GAIN
+            assert row["value"] == pytest.approx(
+                0.05 * _check._conformal_gain(0.9, True) * embargo, rel=1e-12
+            )
+            assert 'conformal_rate="auto"' in row["message"]
+
+    # Asymmetric conformal halves each side's gain: n = 193 is below 1.0, n = 194 is above.
+    for embargo, should_fire in [(193.0, False), (194.0, True)]:
+        spec = rp.spec.ewridge(
+            "m",
+            targets=["y"],
+            features=["x0"],
+            half_life=200.0,
+            conformal=0.9,
+            conformal_symmetric=False,
+            embargo=embargo,
+        )
+        bank = rp.ModelBank([spec])
+        bank.fit(df)
+        f = bank.check().filter(code="conformal_delay")
+        assert (f.height == 1) is should_fire, (embargo, f)
+
+    # Multi-level conformal checks the tightest level (0.5 -> g = 0.6366):
+    # at rate=0.05, n = 31 gives 0.987 (silent), n = 32 gives 1.019 (warns).
+    for embargo, should_fire in [(31.0, False), (32.0, True)]:
+        spec = rp.spec.ewridge(
+            "m",
+            targets=["y"],
+            features=["x0"],
+            half_life=200.0,
+            conformal=[0.5, 0.9],
+            embargo=embargo,
+        )
+        bank = rp.ModelBank([spec])
+        bank.fit(df)
+        f = bank.check().filter(code="conformal_delay")
+        assert (f.height == 1) is should_fire, (embargo, f)
+
+    # label_clock (variable delay, mean ~150 rows) warns on default 0.05, stays
+    # silent on conformal_rate="auto" and on lowered fixed rate.
+    label_t = t + 150.0
+    df_lc = df.with_columns(pl.Series("lt", label_t))
+    specs_lc = [
+        rp.spec.ewridge(
+            "fixed",
+            targets=["y"],
+            features=["x0"],
+            clock="t",
+            gap_cap=50.0,
+            half_life=200.0,
+            label_clock="lt",
+            conformal=0.9,
+        ),
+        rp.spec.ewridge(
+            "auto",
+            targets=["y"],
+            features=["x0"],
+            clock="t",
+            gap_cap=50.0,
+            half_life=200.0,
+            label_clock="lt",
+            conformal=0.9,
+            conformal_rate="auto",
+        ),
+        rp.spec.ewridge(
+            "tuned",
+            targets=["y"],
+            features=["x0"],
+            clock="t",
+            gap_cap=50.0,
+            half_life=200.0,
+            label_clock="lt",
+            conformal=0.9,
+            conformal_rate=0.015,
+        ),
+        rp.spec.ewridge(
+            "nodelay",
+            targets=["y"],
+            features=["x0"],
+            clock="t",
+            gap_cap=50.0,
+            half_life=200.0,
+            conformal=0.9,
+        ),
+    ]
+    bank = rp.ModelBank(specs_lc)
+    bank.fit(df_lc)
+    f = bank.check().filter(code="conformal_delay")
+    assert set(f["spec"]) == {"fixed"}, f
+    assert f["column"][0] == "lt"
+
+    # Temporal clock + duration embargo.
+    t0 = datetime(2025, 1, 1)
+    df_dt = pl.DataFrame(
+        {
+            "ts": [t0 + timedelta(minutes=i) for i in range(n)],
+            "x0": x0,
+            "y": y,
+        }
+    )
+    spec_dt = rp.spec.ewridge(
+        "dt",
+        targets=["y"],
+        features=["x0"],
+        clock="ts",
+        gap_cap="30m",
+        half_life="200m",
+        embargo="2h",
+        conformal=0.9,
+    )
+    bank_dt = rp.ModelBank([spec_dt])
+    bank_dt.fit(df_dt)
+    f_dt = bank_dt.check().filter(code="conformal_delay")
+    assert f_dt.height == 1 and f_dt["column"][0] == "ts", f_dt
+
+    # Save/load, chunk invariance, and predict() non-mutation.
+    bank_dt.save(tmp_path / "dt.state")
+    assert rp.ModelBank.load(tmp_path / "dt.state").check().equals(bank_dt.check())
+    chunked = rp.ModelBank([spec_dt])
+    for part in df_dt.iter_slices(37):
+        chunked.fit(part)
+    assert chunked.check().equals(bank_dt.check())
+    before = bank_dt.check()
+    bank_dt.predict(df_dt.tail(50))
+    assert bank_dt.check().equals(before)

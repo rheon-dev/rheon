@@ -20,6 +20,11 @@
 //!           1  bandit policy standard normals
 //!           2  half-space tree construction (n = 0)
 //!           3  random cut forest insertion cuts
+//!           4  adaptive random forest Poisson bagging draws
+//!           5  adaptive random forest leaf feature subspaces
+//!           6  Hoeffding adaptive tree leaf bootstrap draws
+//!           7  aggregated Mondrian forest split-time and cut draws
+//!           8  online bagging and boosting ensemble draws
 //!   n     the decision's index: for the bandit, the rows of positive weight
 //!         stepped before it plus those scored ahead of it and not stepped
 //!         yet, so every decision draws afresh and a zero-weight row draws
@@ -30,9 +35,10 @@
 //! ## Cross-platform bit-exactness
 //!
 //! All word conversions use integer arithmetic, IEEE-754 operations (`+`, `-`,
-//! `*`, `/`, `sqrt`), and `libm::log` (never the host C library's `log`), so
-//! every uniform, index, and Wichura AS 241 standard normal is bit-identical
-//! across macOS, Linux, and Windows on both arm64 and x86-64.
+//! `*`, `/`, `sqrt`), and `libm` (`exp`, `lgamma`, `log`; never the host C
+//! library), so every uniform, index, Wichura AS 241 standard normal,
+//! exponential, Poisson, and subspace draw is bit-identical across macOS,
+//! Linux, and Windows on both arm64 and x86-64.
 
 use serde::{Deserialize, Serialize};
 
@@ -53,6 +59,16 @@ pub const LANE_POLICY_NORMAL: u64 = 1;
 pub const LANE_HST_BUILD: u64 = 2;
 /// Frozen Philox lane: random cut forest per-insertion cut draws.
 pub const LANE_RCF_CUT: u64 = 3;
+/// Frozen Philox lane: adaptive random forest per-row Poisson bagging draws.
+pub const LANE_ARF_POISSON: u64 = 4;
+/// Frozen Philox lane: adaptive random forest per-leaf feature subspace draws.
+pub const LANE_ARF_SUBSPACE: u64 = 5;
+/// Frozen Philox lane: Hoeffding adaptive tree leaf Poisson(1) bootstrap draws.
+pub const LANE_HAT_BOOTSTRAP: u64 = 6;
+/// Frozen Philox lane: aggregated Mondrian forest exponential/cut draws.
+pub const LANE_AMF_CUT: u64 = 7;
+/// Frozen Philox lane: online bagging and boosting ensemble draws.
+pub const LANE_ENSEMBLE_DRAW: u64 = 8;
 
 /// One Philox4x64-10 block from a 256-bit counter and 128-bit key.
 #[inline]
@@ -299,6 +315,91 @@ impl LaneReader {
     pub fn next_normal(&mut self) -> f64 {
         normal(self.next_word())
     }
+
+    /// Exponential draw with rate `rate > 0`: `-ln(U) / rate` using `libm::log`
+    /// for cross-platform bit-exactness. Returns `0.0` for non-positive or
+    /// non-finite rates.
+    #[inline]
+    pub fn next_exponential(&mut self, rate: f64) -> f64 {
+        if !(rate.is_finite() && rate > 0.0) {
+            return 0.0;
+        }
+        -libm::log(self.next_u01_open()) / rate
+    }
+
+    /// Poisson(`rate`) draw via Knuth's exact product algorithm for `rate <= 30`
+    /// and Hoermann's PTRS transformed-rejection algorithm for `rate > 30`
+    /// (pure integer + `libm::{exp, log, lgamma}`, cross-OS bit-exact).
+    ///
+    /// Non-positive or NaN rates return `0`; extreme rates past `1e12` clamp to
+    /// the nearest `u64` expectation so extreme boosting weights cannot loop.
+    pub fn next_poisson(&mut self, rate: f64) -> u64 {
+        if !(rate.is_finite() && rate > 0.0) {
+            return 0;
+        }
+        if rate <= 30.0 {
+            let limit = libm::exp(-rate);
+            let mut prod = 1.0;
+            let mut k = 0u64;
+            loop {
+                prod *= self.next_u01_open();
+                if prod <= limit {
+                    return k;
+                }
+                k += 1;
+            }
+        }
+        if rate > 1e12 {
+            return rate.min(u64::MAX as f64) as u64;
+        }
+        // Hoermann (1993) Algorithm PTRS.
+        let smu = rate.sqrt();
+        let b = 0.931 + 2.53 * smu;
+        let a = -0.059 + 0.024_83 * b;
+        let inv_alpha = 1.1239 + 1.1328 / (b - 3.4);
+        let vr = 0.9277 - 3.6224 / (b - 2.0);
+        let log_rate = libm::log(rate);
+        loop {
+            let u = self.next_u01() - 0.5;
+            let v = self.next_u01_open();
+            let us = 0.5 - u.abs();
+            let k_f = ((2.0 * a / us + b) * u + rate + 0.43).floor();
+            if k_f < 0.0 {
+                continue;
+            }
+            if us >= 0.07 && v <= vr {
+                return k_f as u64;
+            }
+            if us < 0.013 && v > us {
+                continue;
+            }
+            let lhs = libm::log(v * inv_alpha / (a / (us * us) + b));
+            let rhs = -rate + k_f * log_rate - libm::lgamma(k_f + 1.0);
+            if lhs <= rhs {
+                return k_f as u64;
+            }
+        }
+    }
+
+    /// Sample `m` distinct indices in `0..n` uniformly without replacement via
+    /// partial Fisher-Yates using [`below`], returned in strictly increasing
+    /// order. When `m >= n`, returns `0..n` without consuming words.
+    pub fn sample_without_replacement(&mut self, n: usize, m: usize) -> Vec<u32> {
+        if m == 0 || n == 0 {
+            return Vec::new();
+        }
+        if m >= n {
+            return (0..n as u32).collect();
+        }
+        let mut pool: Vec<u32> = (0..n as u32).collect();
+        for i in 0..m {
+            let offset = below(self.next_word(), n - i);
+            pool.swap(i, i + offset);
+        }
+        pool.truncate(m);
+        pool.sort_unstable();
+        pool
+    }
 }
 
 #[cfg(test)]
@@ -410,6 +511,158 @@ mod tests {
             let blk = s.block((tree << 32) | b, LANE_RCF_CUT, 9);
             for w in blk {
                 assert_eq!(tr.next_word(), w);
+            }
+        }
+    }
+
+    #[test]
+    fn poisson_draws_pass_mean_variance_and_chi_square_gof() {
+        // Tier 1 goodness-of-fit across Knuth (<= 30), algorithm boundary
+        // (29.9 <-> 30.1), and Hoermann PTRS (> 30).
+        let stream = DrawStream::new(2026_0615, 0x1111_2222, 0);
+        let n_draws = 20_000usize;
+        for (idx, &lam) in [0.5_f64, 1.0, 6.0, 29.9, 30.1, 100.0].iter().enumerate() {
+            let mut reader = stream.reader(LANE_ARF_POISSON, idx as u64, 0);
+            let mut sum = 0.0;
+            let mut sum2 = 0.0;
+            let max_k = (lam + 6.0 * lam.sqrt()).ceil() as usize + 6;
+            let mut counts = vec![0usize; max_k + 1];
+            for _ in 0..n_draws {
+                let k = reader.next_poisson(lam) as usize;
+                let kf = k as f64;
+                sum += kf;
+                sum2 += kf * kf;
+                counts[k.min(max_k)] += 1;
+            }
+            let mean = sum / n_draws as f64;
+            let var = (sum2 - sum * sum / n_draws as f64) / (n_draws - 1) as f64;
+            let se_mean = (lam / n_draws as f64).sqrt();
+            // Var(S^2) = (2 * lam^2 + lam) / N for Poisson(lam).
+            let se_var = ((2.0 * lam * lam + lam) / n_draws as f64).sqrt();
+            assert!(
+                (mean - lam).abs() < 4.0 * se_mean,
+                "lam={lam}: mean={mean}, se={se_mean}"
+            );
+            assert!(
+                (var - lam).abs() < 4.5 * se_var,
+                "lam={lam}: var={var}, se={se_var}"
+            );
+
+            // Pearson chi-square test merging low-expected tail bins (>= 10).
+            let mut exp_bin = 0.0;
+            let mut obs_bin = 0.0;
+            let mut chi2 = 0.0;
+            let mut bins = 0usize;
+            let mut cum_p = 0.0;
+            for (k, &obs) in counts.iter().enumerate() {
+                let p = if k < max_k {
+                    let pk = libm::exp(
+                        -lam + (k as f64) * libm::log(lam) - libm::lgamma(k as f64 + 1.0),
+                    );
+                    cum_p += pk;
+                    pk
+                } else {
+                    (1.0 - cum_p).max(0.0)
+                };
+                exp_bin += p * n_draws as f64;
+                obs_bin += obs as f64;
+                if exp_bin >= 10.0 {
+                    let d = obs_bin - exp_bin;
+                    chi2 += d * d / exp_bin;
+                    bins += 1;
+                    exp_bin = 0.0;
+                    obs_bin = 0.0;
+                }
+            }
+            if exp_bin > 0.0 {
+                // Fold trailing partial bin into chi2 if >= 5, else ignore tiny tail.
+                if exp_bin >= 5.0 {
+                    let d = obs_bin - exp_bin;
+                    chi2 += d * d / exp_bin;
+                    bins += 1;
+                }
+            }
+            let df = (bins.saturating_sub(1)) as f64;
+            let p_val = crate::special::chi2_sf(chi2, df);
+            assert!(
+                p_val > 1e-3,
+                "lam={lam}: chi2={chi2:.2} on df={df} gave p={p_val:.4e}"
+            );
+        }
+        assert_eq!(stream.reader(LANE_ARF_POISSON, 0, 0).next_poisson(0.0), 0);
+        assert_eq!(stream.reader(LANE_ARF_POISSON, 0, 0).next_poisson(-1.0), 0);
+        assert_eq!(
+            stream.reader(LANE_ARF_POISSON, 0, 0).next_poisson(f64::NAN),
+            0
+        );
+    }
+
+    #[test]
+    fn exponential_draws_pass_ks_goodness_of_fit() {
+        let stream = DrawStream::new(0xE123_4567, 99, 1);
+        let n = 20_000usize;
+        for (i, &rate) in [0.5_f64, 2.5].iter().enumerate() {
+            let mut r = stream.reader(LANE_AMF_CUT, i as u64, 0);
+            let mut vals = Vec::with_capacity(n);
+            let mut sum = 0.0;
+            for _ in 0..n {
+                let x = r.next_exponential(rate);
+                assert!(x > 0.0 && x.is_finite());
+                vals.push(x);
+                sum += x;
+            }
+            let mean = sum / n as f64;
+            let expected_mean = 1.0 / rate;
+            let se = expected_mean / (n as f64).sqrt();
+            assert!((mean - expected_mean).abs() < 4.0 * se);
+            vals.sort_by(f64::total_cmp);
+            let mut d_max = 0.0_f64;
+            for (idx, &x) in vals.iter().enumerate() {
+                let cdf = 1.0 - libm::exp(-rate * x);
+                let d1 = ((idx + 1) as f64 / n as f64 - cdf).abs();
+                let d2 = (cdf - idx as f64 / n as f64).abs();
+                d_max = d_max.max(d1.max(d2));
+            }
+            let crit = 1.95 / (n as f64).sqrt();
+            assert!(d_max < crit, "rate={rate}: KS D={d_max:.5} >= {crit:.5}");
+        }
+    }
+
+    #[test]
+    fn sample_without_replacement_matches_exact_marginals_and_pairs() {
+        let stream = DrawStream::new(0x50B5_ACE0, 7, 2);
+        let (k, m, n) = (10usize, 4usize, 20_000usize);
+        let mut single = [0usize; 10];
+        let mut pair = [[0usize; 10]; 10];
+        for i in 0..n {
+            let mut r = stream.reader(LANE_ARF_SUBSPACE, i as u64, 0);
+            let sub = r.sample_without_replacement(k, m);
+            assert_eq!(sub.len(), m);
+            assert!(sub.windows(2).all(|w| w[0] < w[1]));
+            for &a in &sub {
+                single[a as usize] += 1;
+                for &b in &sub {
+                    if a < b {
+                        pair[a as usize][b as usize] += 1;
+                    }
+                }
+            }
+        }
+        let p1 = m as f64 / k as f64;
+        let se1 = (p1 * (1.0 - p1) / n as f64).sqrt();
+        for (f, &c) in single.iter().enumerate() {
+            let emp = c as f64 / n as f64;
+            assert!((emp - p1).abs() < 4.0 * se1, "f={f}: emp={emp}, p1={p1}");
+        }
+        let p2 = (m * (m - 1)) as f64 / (k * (k - 1)) as f64;
+        let se2 = (p2 * (1.0 - p2) / n as f64).sqrt();
+        for (a, row) in pair.iter().enumerate() {
+            for (b, &cnt) in row.iter().enumerate().skip(a + 1) {
+                let emp = cnt as f64 / n as f64;
+                assert!(
+                    (emp - p2).abs() < 4.5 * se2,
+                    "pair ({a},{b}): emp={emp}, p2={p2}"
+                );
             }
         }
     }

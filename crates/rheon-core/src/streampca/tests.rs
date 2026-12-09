@@ -1153,3 +1153,230 @@ fn a_direction_decayed_past_the_doubles_is_zero_not_not_a_number() {
         }
     }
 }
+
+fn reset_svd_counters() {
+    SVD_SWEEPS.with(|c| c.set(0));
+    SVD_MAX_SWEEPS.with(|c| c.set(0));
+    SVD_SUBNORMALS.with(|c| c.set(0));
+}
+
+fn read_svd_counters() -> (usize, usize, u64) {
+    (
+        SVD_SWEEPS.with(std::cell::Cell::get),
+        SVD_MAX_SWEEPS.with(std::cell::Cell::get),
+        SVD_SUBNORMALS.with(std::cell::Cell::get),
+    )
+}
+
+/// When the stacked matrix `S` has more rows than its rank (`n_components + 1 >= k`,
+/// such as `k = 3, n_components = 2`, or any stream of rank `< q + 1`), at least
+/// one singular value is zero. Its residual row must be retired at the matrix's
+/// rounding floor rather than spinning to `MAX_SWEEPS` through subnormals, while
+/// keeping exact oracle agreement on every live direction.
+#[test]
+fn svd_converges_without_sweep_cap_or_subnormals_when_rank_deficient() {
+    type RankCase<'a> = (&'a str, &'a [f64], usize, f64, usize, usize);
+    let cases: &[RankCase<'_>] = &[
+        ("k3_r2_full", &[9.0, 2.25, 0.16], 2, 0.999, 400, 3),
+        ("k3_r2_rank2", &[9.0, 2.25, 0.0], 2, 0.97, 400, 2),
+        (
+            "k5_r4_full",
+            &[16.0, 4.0, 1.0, 0.25, 0.04],
+            4,
+            0.999,
+            300,
+            5,
+        ),
+        (
+            "k10_r2_rank2",
+            &[9.0, 2.25, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            2,
+            0.97,
+            300,
+            2,
+        ),
+    ];
+    for (idx, &(label, spectrum, r, lam, n_rows, live)) in cases.iter().enumerate() {
+        let k = spectrum.len();
+        let mut m = StreamPca::new(cfg(k, r, PcaMethod::Svd, Decay::Lam(lam))).unwrap();
+        let mut stream = Stream::new(spectrum, 6810 + idx as u64);
+        let mut history = Vec::with_capacity(n_rows);
+        reset_svd_counters();
+        for _ in 0..n_rows {
+            let x = stream.row();
+            m.step(&x, &[], 1.0, 1.0);
+            history.push((x, 1.0));
+        }
+        let (total_sweeps, max_sweeps, subnormals) = read_svd_counters();
+        assert!(
+            max_sweeps <= 12,
+            "{label}: max_sweeps={max_sweeps} (total={total_sweeps}, subnormals={subnormals})"
+        );
+        assert_eq!(
+            subnormals, 0,
+            "{label}: saw {subnormals} subnormals (max_sweeps={max_sweeps})"
+        );
+
+        let (c, _) = covariance(&history, lam);
+        let (values, vectors) = crate::oracle::sym_eigen(&c);
+        let (dirs, vals) = m.directions();
+        for j in 0..live {
+            let want = values[k - 1 - j];
+            assert!(
+                (vals[j] - want).abs() <= 1e-12 * values[k - 1],
+                "{label}: component {j} variance {} against {want}",
+                vals[j]
+            );
+        }
+        let worst = worst_alignment(dirs, k, live, &vectors);
+        assert!(worst <= 1e-12, "{label}: 1 - |cos| {worst:e}");
+        for (j, &v) in vals.iter().enumerate().skip(live) {
+            assert_eq!(v, 0.0, "{label}: dead component {j} kept variance {v:e}");
+        }
+    }
+
+    // A direction that starts full-rank and then becomes constant under fast
+    // decay must be retired at the rounding floor (`~1e-30`) long before
+    // `a * vals[j]` could reach subnormals (400 half-lives would decay `vals[2]`
+    // to `~1e-121` without retirement, while `EwDiag`'s compensated residual
+    // `d[2]` remains normal at `~1e-121`).
+    let mut m = StreamPca::new(cfg(3, 2, PcaMethod::Svd, Decay::Halflife(1.5))).unwrap();
+    let mut s = 6819u64;
+    reset_svd_counters();
+    for i in 0..600 {
+        let z0 = 3.0 * normal(&mut s);
+        let z1 = 1.5 * normal(&mut s);
+        let z2 = if i < 20 {
+            1.0 + 0.4 * normal(&mut s)
+        } else {
+            1.0
+        };
+        m.step(&[z0, z1, z2], &[], 1.0, 1.0);
+    }
+    let (_, max_sweeps, subnormals) = read_svd_counters();
+    assert!(
+        max_sweeps <= 12,
+        "decaying_dead: max_sweeps={max_sweeps}, subnormals={subnormals}"
+    );
+    assert_eq!(subnormals, 0, "decaying_dead: saw {subnormals} subnormals");
+    assert_eq!(m.directions().1[2], 0.0);
+}
+
+/// Both sides of `orthogonalize_rows`'s rounding floor `tol^2 * scale`:
+/// a dependent row below the floor is retired cleanly without spinning or forming
+/// subnormals, a live row above the floor is kept and orthogonalized, and tiny
+/// overall scales near `f64::MIN_POSITIVE` neither underflow the floor into a
+/// subnormal nor spin on an underflowed squared norm.
+#[test]
+fn orthogonalize_rows_zero_floor_both_sides_of_threshold() {
+    let k = 3;
+    let tol = f64::EPSILON * k as f64;
+    let tol2 = tol * tol;
+
+    // 1. Below floor: 3 orthogonal rows of lengths (3.0, 1.5, 0.4) plus a 4th
+    //    row in their span with squared length `0.25 * floor`. Must retire to
+    //    exact zero in 1 sweep with 0 subnormals, leaving the live rows untouched.
+    let base_scale = 9.0 + 2.25 + 0.16;
+    let floor = base_scale * tol2;
+    let below_len = (0.25 * floor).sqrt();
+    let mut s_below = vec![
+        3.0,
+        0.0,
+        0.0,
+        0.0,
+        1.5,
+        0.0,
+        0.0,
+        0.0,
+        0.4,
+        below_len / 3.0f64.sqrt(),
+        below_len / 3.0f64.sqrt(),
+        below_len / 3.0f64.sqrt(),
+    ];
+    reset_svd_counters();
+    orthogonalize_rows(&mut s_below, 4, k);
+    let (_, max_sweeps, subnormals) = read_svd_counters();
+    assert!(max_sweeps <= 2, "below floor took {max_sweeps} sweeps");
+    assert_eq!(subnormals, 0, "below floor saw {subnormals} subnormals");
+    assert_eq!(
+        &s_below[0..9],
+        &[3.0, 0.0, 0.0, 0.0, 1.5, 0.0, 0.0, 0.0, 0.4]
+    );
+    assert_eq!(&s_below[9..12], &[0.0, 0.0, 0.0]);
+
+    // 2. Above floor: 3 orthogonal directions rotated by a random orthogonal
+    //    matrix where the smallest genuine direction has squared length
+    //    `1e4 * floor` (length `100 * tol * sqrt(scale)`, ~2.2e-13 beside 3.0).
+    //    Must NOT be flushed; its singular value must survive accurately.
+    let mut seed = 68123u64;
+    let q = basis(k, &mut seed);
+    let small_len = (1e4 * floor).sqrt();
+    let lens = [3.0, 1.5, small_len];
+    // Mix the three orthogonal rows with a known non-trivial left rotation so
+    // Jacobi genuinely rotates them back to the true singular values.
+    let mix = [[0.8, 0.6, 0.0], [-0.6, 0.8, 0.0], [0.0, 0.0, 1.0]];
+    let mut s_above = vec![0.0; 3 * k];
+    for i in 0..3 {
+        for j in 0..3 {
+            let coef = mix[i][j] * lens[j];
+            for c in 0..k {
+                s_above[i * k + c] += coef * q[j][c];
+            }
+        }
+    }
+    reset_svd_counters();
+    orthogonalize_rows(&mut s_above, 3, k);
+    let (_, max_sweeps, subnormals) = read_svd_counters();
+    assert!(max_sweeps <= 10, "above floor took {max_sweeps} sweeps");
+    assert_eq!(subnormals, 0, "above floor saw {subnormals} subnormals");
+    let mut norms: Vec<f64> = (0..3)
+        .map(|i| dot(row(&s_above, i, k), row(&s_above, i, k)))
+        .collect();
+    norms.sort_by(|a, b| b.total_cmp(a));
+    assert!((norms[0] - 9.0).abs() <= 1e-12 * 9.0, "{norms:?}");
+    assert!((norms[1] - 2.25).abs() <= 1e-12 * 2.25, "{norms:?}");
+    assert!(
+        (norms[2] - small_len * small_len).abs() <= 1e-2 * (small_len * small_len),
+        "small genuine direction was lost: got {:e}, want {:e}",
+        norms[2],
+        small_len * small_len
+    );
+
+    // 3. Tiny overall scale below `f64::MIN_POSITIVE / tol^2` (~5e-278):
+    //    `scale * tol^2` would underflow to a subnormal if unguarded.
+    let tiny = 1e-145;
+    let mut s_tiny = vec![
+        3.0 * tiny,
+        0.5 * tiny,
+        -0.2 * tiny,
+        -0.4 * tiny,
+        1.5 * tiny,
+        0.3 * tiny,
+        0.1 * tiny,
+        -0.2 * tiny,
+        0.4 * tiny,
+        1.2 * tiny,
+        -0.7 * tiny,
+        0.5 * tiny,
+    ];
+    let before_tiny: f64 = s_tiny.iter().map(|v| v * v).sum();
+    reset_svd_counters();
+    orthogonalize_rows(&mut s_tiny, 4, k);
+    let (_, max_sweeps, subnormals) = read_svd_counters();
+    let after_tiny: f64 = s_tiny.iter().map(|v| v * v).sum();
+    assert!(max_sweeps <= 12, "tiny scale took {max_sweeps} sweeps");
+    assert_eq!(subnormals, 0, "tiny scale saw {subnormals} subnormals");
+    assert!(
+        (before_tiny - after_tiny).abs() <= 1e-12 * before_tiny,
+        "tiny scale Frobenius drift: {before_tiny:e} -> {after_tiny:e}"
+    );
+
+    // 4. Underflowed row whose entries are nonzero (~1e-200) so `dot(rr, rr) == 0.0`
+    //    while `dot(rp, rr) != 0.0`: must flush to exact zero without spinning.
+    let mut s_under = vec![3.0, 0.0, 0.0, 0.0, 1.5, 0.0, 1e-200, 1e-200, 1e-200];
+    reset_svd_counters();
+    orthogonalize_rows(&mut s_under, 3, k);
+    let (_, max_sweeps, _) = read_svd_counters();
+    assert!(max_sweeps <= 2, "underflowed row took {max_sweeps} sweeps");
+    assert_eq!(&s_under[6..9], &[0.0, 0.0, 0.0]);
+}

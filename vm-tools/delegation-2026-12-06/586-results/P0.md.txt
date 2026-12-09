@@ -1,0 +1,219 @@
+# P0: harness, cases and builds
+
+Part P0 of PLAN 586, 2026-12-04, M4 Pro (arm64, 14 cores, 48 GB). Shas: v200 `5122b435e`,
+pre584 `3d174eac1`, v210 `143eb1f23`. **Nothing here is a measurement**: the only runs were
+smoke checks (one block a case, under build load 5-9) and the proofs, which are counts.
+Usage and the lock: `HARNESS.md`.
+
+## What was built
+
+- **Harness** `crates/rheon-bench/examples/perf586.rs` on branch `perf-586` (slot 1), cherry-picked
+  onto `vm-tools/perf-586` (I0's branch, worktree `wt-i0`). Sources ported: stage2-583's
+  `abba_583.rs` (the BIN_LINE output, the v2 list), rel-budgets' `budgettime.rs` (native
+  instruction counts via `proc_pid_rusage`), the perf week's `perf-harness` (`loop`; its
+  `online_bench::polars_online_budget_*` names are `rheon_bench::rheon_budget_*` here).
+  Modes: `time` (also as `<reps> <suite>` for ab_583.py), `loop`, `allocs`, `state`, `proof`, `list`.
+- **Cases:** every budget case and scaling cell of the sha (through `rheon_bench`'s own setups and
+  `rheon_budget_*` blocks), plus **101 new cases** (`perf586 list new`): 82 model-level
+  (`perf586_model_rows`) and 19 bank-level (`perf586_bank_rows`). The new cases' rows come from
+  a copy of rheon_bench's LCG generator; `bref_ewridge_k5` and the budget `bank_ewridge_k5`
+  give the same output digest (`10c6f94dfffb7728`), so the copy reproduces rheon_bench's rows
+  bit for bit.
+- **Binaries** `bin/{v200,pre584,v210}.{default,aligned}`, `bin/MANIFEST.md`, `bin/alignment.txt`.
+- **Python envs** `venv/v200`, `venv/v210` (PyPI `rheon==2.0.0` / `2.1.0`, polars 2.2.0, numpy
+  2.5.5); `venv/v200a`, `venv/v210a` (aligned wheels built locally, same polars).
+- **Tools** `tools/ab_583.py` (unchanged), `tools/abba.py` (import ported to `rheon.polars`;
+  `abba.py once` runs on both PyPI envs), `tools/counters.py` (process = the binary's file
+  name), `tools/build_bins.sh`, `tools/build_wheels.sh`.
+- **I0's branch** `vm-tools/perf-586`: the harness commits cherry-picked; `cases.tsv` matched to
+  the harness (entries `perf586_model_rows`/`perf586_bank_rows`; `ar_h5`, `garch_aparch` dropped;
+  `ewridge_hc3_k20` → `ewridge_hc2_k20`; `bref_*`, `bank_zero_weight_10pct`,
+  `bank_null_target_10pct`, `isotonic_values_6000` added; 247 ids, all present in the harness);
+  `build.sh` passes `--cfg perf586_<name>` on every build (so names lld itself on Linux).
+  Not pushed.
+
+## What the plan got wrong, or left open
+
+1. `ar_h5`: `ar` has no forecasts at v2.1.0 (559 gave `forecast_spans`/`forecast_rows` to holt,
+   kalman, garch and dcc). Dropped.
+2. `garch_aparch`: garch's `vol` is `garch`, `gjr`, `egarch` or `figarch`; no APARCH. Dropped.
+3. `ewridge_hc3_k20`: v2.1.0's `robust_se_types` are `hc0`, `hc2`, `cluster` (review 584 dropped
+   hc1/hc3, which pre584 had). Case is `ewridge_hc2_k20`; it is n/a at pre584 only for `cluster`.
+4. `realized_kernel`, `realized_tsrv`: `realized` has no kernel or two-scale option; both are
+   `power_variation` terms (a Parzen kernel term; the 1- and 10-step terms TSRV is composed of).
+5. Huber's and quantile's SEs are `emit_robust_se` (`se_coef_hc0`), not `emit_se_coef`
+   (refused); new with 584, so n/a at pre584.
+6. The spec-level outputs (robust/cluster SEs, scores, conformal, drift detectors, ARCH LM,
+   White, Cook's D/DFBETAS) live in the bank's stream, not in `AnyModel::step_into`: those cases
+   run as bank cases, beside bank references (`bref_*`), never beside a model budget case.
+7. **Possible defect for P12a:** under `half_life` 1,000 the robust SEs, ARCH LM, White and
+   Cook's D/DFBETAS are null on every row of 3,000 (the PyPI 2.1.0 wheel shows the same:
+   `logs/probe_diag*.py`); with `half_life` inf they are written. So P12a's bank cases run
+   without a decay. Whether the decayed nulls are intended is P12a's question.
+8. **Possible defect for P5:** a seasonal `holt` (add or mul, `start="heuristic"`) on the
+   irregular clock never starts (all 3,000 rows `below_min_weight`, 2.1.0 wheel); on a row clock
+   it starts after 120 rows. The seasonal cases run on a row clock.
+9. Drift: `page_hinkley`/`cusum` need `drift_threshold` on a clocked spec (50 clock units here);
+   DDM/EDDM use `error_above` 0.2 (`error_above_sigma` is new with 584; pre584's default counts no
+   errors). The drift cases are on `ewridge_k5`'s residuals (bank), not on `seqtest`.
+10. The forecast parameters are `forecast_spans` (holt, kalman) and `forecast_rows` (garch), not
+    `horizons`.
+11. Not built (left to their parts' drivers, as section 3 says): the P10 window/Python cases,
+    P11a's bank caps/held-row cases, P11b's merge/checkpoint/step-back/prior_from/rheon_bank
+    cases, P12b. Two simple bank inputs were added (`bank_zero_weight_10pct`,
+    `bank_null_target_10pct`).
+12. `htc_at_cap` needs a stream a tree keeps splitting on: on 3-centre blobs the tree stops at
+    26 KB; on a noisy 4-feature checkerboard it reaches its cap (258,526 of 262,144 packed bytes,
+    244 of 382 leaves active) within the 50,000-row warm-up.
+13. `isotonic_values_8000` passes the default cap (state_over_cap at 262,168 bytes): it times the
+    refusal, not the O(n) pass; `isotonic_values_6000` (239,608 bytes held) is the largest under
+    the cap.
+14. Instruments: the template's events are cycles, atomic_fail, active cycles, instructions,
+    branch mispredicts, L1D load misses. The M4 Pro's event database has no L2 data-cache event
+    (only L2 TLB misses), so no second template. counters.py's process filter is the binary's
+    file name (`v210.default`), not `perf586`.
+15. Allocation counts per case (plan's P0 output) were not taken: the brief said to measure
+    nothing beyond a smoke check. `perf586 allocs new` gives them (Lane C, exact).
+
+## Manifest
+
+| binary | sha | rustc | RUSTFLAGS | sha256 (16) | built |
+|---|---|---|---|---|---|
+| pre584.aligned | 3d174eac1 | rustc 1.99.1 (58cf8f9c3 2026-10-13) | `--cfg perf586_pre584 -C llvm-args=-align-all-functions=6 -C symbol-mangling-version=v0` | 7ca55865a1d8f79c | 2026-12-04 23:54:52 |
+| pre584.default | 3d174eac1 | rustc 1.99.1 (58cf8f9c3 2026-10-13) | `--cfg perf586_pre584` | c3ba14c3960100eb | 2026-12-04 23:53:19 |
+| v200.aligned | 5122b435e | rustc 1.99.1 (58cf8f9c3 2026-10-13) | `--cfg perf586_v200 -C llvm-args=-align-all-functions=6 -C symbol-mangling-version=v0` | 0b83f3b5819f3fdc | 2026-12-04 23:48:27 |
+| v200.default | 5122b435e | rustc 1.99.1 (58cf8f9c3 2026-10-13) | `--cfg perf586_v200` | ccdc80a25167a268 | 2026-12-04 23:43:42 |
+| v210.aligned | 143eb1f23 | rustc 1.99.1 (58cf8f9c3 2026-10-13) | `--cfg perf586_v210 -C llvm-args=-align-all-functions=6 -C symbol-mangling-version=v0` | 875ea6a73006f807 | 2026-12-04 23:51:43 |
+| v210.default | 143eb1f23 | rustc 1.99.1 (58cf8f9c3 2026-10-13) | `--cfg perf586_v210` | 7ac4fcfdfefdf5f1 | 2026-12-04 23:50:09 |
+
+Harness commit: `perf-586` fe87c332b (= `vm-tools/perf-586` 7deae38ec), all six binaries.
+
+Full sha256:
+
+- `pre584.aligned` 7ca55865a1d8f79c5bdd267fb282be2414e4c384297420e038da01318a0627b9 (95072344 bytes)
+- `pre584.default` c3ba14c3960100eb56a9627a4492c110f4acbb72eae1da66cd11d4d37664d7de (93001032 bytes)
+- `v200.aligned` 0b83f3b5819f3fdc66f06cfc2c5b73fd42b28d1f88ee852c41b27b2eaaac96af (83645608 bytes)
+- `v200.default` ccdc80a25167a268da9918f2cc4d74e153d5abaf57e9aa1d9ee6b0f17b0f77b3 (81807160 bytes)
+- `v210.aligned` 875ea6a73006f807b1c8da9bdb7faadb5d6114ed50915ca5abc7e233208c6bee (96302424 bytes)
+- `v210.default` 7ac4fcfdfefdf5f10b61a58c28d3aa2356fa05f90c24ad78796b40c50e574ed9 (94231064 bytes)
+
+Alignment (`nm`, `_R...rheon` text symbols on a 64-byte boundary):
+
+- pre584.aligned: 13974 rheon Rust functions, 0 not on a 64-byte boundary
+- v200.aligned: 7349 rheon Rust functions, 0 not on a 64-byte boundary
+- v210.aligned: 14739 rheon Rust functions, 0 not on a 64-byte boundary
+- control: v210.default has 13,421 of its 14,739 such functions off a 64-byte boundary, so the flag is what aligns them
+
+Digests agree across the two layouts of each sha (checked: ewridge_k20, hmm, bank_seqtest at v200 and v210; glm_k20, bocpd at pre584).
+
+## Instruments check
+
+`results/P0.raw.ewridge_k20.trace` (v210.default of the first harness commit, 3 s of `loop ewridge_k20`, under the lock, load 8.6 from the builds: a check of the events, not a figure). `tools/counters.py` reads cycles, instructions, branch mispredicts and L1D load misses per function; see item 14 above.
+
+## The case table (101 new cases; proofs in `logs/proof-{v200,pre584,v210}.default.txt`)
+
+Every new case reaches its path at v210 (0 refused). At pre584, 4 are refused, each a feature new in review 584 (`deco_bounded`, `huber_se_k20`, `quantile_hs_se_k20`, `ewridge_cluster_se`): those have no base, only an absolute cost. At v200, 13 run (options on 2.0.0 models); the rest are refused as unknown models or fields. No case needed the pre-589 respelling at pre584.
+
+| id | part | mode | beside | builds at | proof at v210 | at pre584 |
+|---|---|---|---|---|---|---|
+| `glm_poisson_k4` | P1 | Model | — | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `glm_poisson_k9` | P1 | Model | — | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `glm_gamma_inverse_k20` | P1 | Model | — | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `glm_tweedie15_k20` | P1 | Model | — | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `glm_binomial_k20` | P1 | Model | — | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `bocpd_nb_hazard` | P2 | Model | bocpd | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `bocpd_clock_hazard` | P2 | Model | bocpd | v200, pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `bocpd_noprune` | P2 | Model | bocpd | v200, pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `bref_ewridge_k5` | P2 | Bank | — | v200, pre584, v210 | non-null: pred_y0=1000 resid_y0=1000 weight_sum=1000 settled_frac=1000 withheld_reason=0 coef=1 support_coef=1 | as v210 |
+| `drift_page_hinkley` | P2 | Bank | bref_ewridge_k5 | pre584, v210 | non-null: pred_y0=1000 resid_y0=1000 drift_y0=1000 weight_sum=1000 settled_frac=1000 withheld_reason=0 coef=1 support_coef=1 | as v210 |
+| `drift_cusum` | P2 | Bank | bref_ewridge_k5 | pre584, v210 | non-null: pred_y0=1000 resid_y0=1000 drift_y0=1000 weight_sum=1000 settled_frac=1000 withheld_reason=0 coef=1 support_coef=1 | as v210 |
+| `drift_adwin` | P2 | Bank | bref_ewridge_k5 | pre584, v210 | non-null: pred_y0=1000 resid_y0=1000 drift_y0=1000 weight_sum=1000 settled_frac=1000 withheld_reason=0 coef=1 support_coef=1 | as v210 |
+| `drift_ddm` | P2 | Bank | bref_ewridge_k5 | pre584, v210 | non-null: pred_y0=1000 resid_y0=1000 drift_y0=1000 weight_sum=1000 settled_frac=1000 withheld_reason=0 coef=1 support_coef=1 | as v210 |
+| `drift_eddm` | P2 | Bank | bref_ewridge_k5 | pre584, v210 | non-null: pred_y0=1000 resid_y0=1000 drift_y0=1000 weight_sum=1000 settled_frac=1000 withheld_reason=0 coef=1 support_coef=1 | as v210 |
+| `drift_kswin` | P2 | Bank | bref_ewridge_k5 | pre584, v210 | non-null: pred_y0=1000 resid_y0=1000 drift_y0=1000 weight_sum=1000 settled_frac=1000 withheld_reason=0 coef=1 support_coef=1 | as v210 |
+| `corrchange_window_clock` | P2 | Model | corrchange_window_w100 | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state Some((14256, 262144)) · state_over_cap None | as v210 |
+| `kalman_prior_loglik_mahal_k20` | P3 | Model | kalman | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `bandit_linucb_k4` | P4 | Model | rls | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `bandit_linucb_k4_nodecay` | P4 | Model | rls | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `bandit_linucb_k21` | P4 | Model | rls | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `bandit_linucb_k21_nodecay` | P4 | Model | rls | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `bandit_thompson_k21` | P4 | Model | rls | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `bandit_thompson_k21_nodecay` | P4 | Model | rls | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `bandit_eps_greedy_k21` | P4 | Model | rls | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `bandit_eps_greedy_k21_nodecay` | P4 | Model | rls | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `htc_at_cap` | P4 | Model | hoeffding_tree_classifier | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None · tree: packed 258526 B, reserved 261406 B, 382 leaves, 244 active | as v210 |
+| `hst` | P4 | Model | — | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `rcf` | P4 | Model | — | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `krls_sliding` | P4 | Model | krls | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `holt_seasonal_add` | P5 | Model | holt | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `holt_seasonal_mul_damped` | P5 | Model | holt | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `holt_h5` | P5 | Model | holt | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `holt_3targets_misses` | P5 | Model | holt | v200, pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `spectral_lombscargle` | P5 | Model | spectral | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `hmm_k20` | P7 | Model | hmm | v200, pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `hmm_smooth_lag` | P7 | Model | hmm | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `hmm_spherical` | P7 | Model | hmm | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `gmm_diag_k4` | P7 | Model | kmeans | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `gmm_full_k4` | P7 | Model | kmeans | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `kmeans_fixed_centers` | P7 | Model | kmeans | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `ew_class_priors` | P7 | Model | ew_class | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `dist_fit_normal` | P7 | Model | — | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `dist_fit_t` | P7 | Model | — | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `dist_fit_skewt` | P7 | Model | — | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `dist_fit_ged` | P7 | Model | — | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `dist_fit_jsu` | P7 | Model | — | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `dist_fit_nig` | P7 | Model | — | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `dep_mi` | P8 | Model | dependence | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `dep_spearman` | P8 | Model | dependence | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `dep_kendall` | P8 | Model | dependence | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `dep_xi` | P8 | Model | dependence | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `dep_decay` | P8 | Model | dependence | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `ew_cov_oas` | P8 | Model | ew_cov_k5 | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `ew_cov_fixed_shrink` | P8 | Model | ew_cov_k5 | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `ew_class_lw` | P8 | Model | ew_class | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `ew_cov_raw_loglik` | P8 | Model | ew_cov_k5 | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `pca_oja` | P8 | Model | pca | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `pca_ccipca` | P8 | Model | pca | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `deco_bounded` | P8 | Model | deco | v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | refused: unknown field `level`, expected one of `dynamics`, `alpha`, `beta`, `blocks` |
+| `deco_blocks` | P8 | Model | deco | v200, pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `garch_egarch` | P9 | Model | garch | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `garch_gjr` | P9 | Model | garch | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `garch_skewt` | P9 | Model | garch | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `garch_start` | P9 | Model | garch | pre584, v210 | predicted 500/1000 · withheld {"None": 500, "WarmRows": 500} · held_state None · state_over_cap None | as v210 |
+| `garch_h5` | P9 | Model | garch | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `realized_kernel` | P9 | Model | power_variation | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `realized_tsrv` | P9 | Model | power_variation | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `hawkes_window_events10` | P9 | Model | hawkes | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `bank_zero_weight_10pct` | P11b | Bank | bref_ewridge_k5 | v200, pre584, v210 | non-null: pred_y0=1000 resid_y0=1000 weight_sum=1000 settled_frac=1000 withheld_reason=0 coef=1 support_coef=1 | as v210 |
+| `bank_null_target_10pct` | P11b | Bank | bref_ewridge_k5 | v200, pre584, v210 | non-null: pred_y0=1000 resid_y0=908 weight_sum=1000 settled_frac=1000 withheld_reason=0 coef=1 support_coef=1 | as v210 |
+| `ewridge_constraints_k20` | P12a | Model | ewridge_k20 | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `rls_constraints` | P12a | Model | rls | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `ewridge_qp_bounds_k20` | P12a | Model | ewridge_k20 | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `ewridge_evidence` | P12a | Model | ewridge_k20 | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `lasso_positive` | P12a | Model | lasso_k20 | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `lasso_window` | P12a | Model | lasso_k20 | v200, pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `huber_tukey` | P12a | Model | huber_k20 | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `pa_averaged` | P12a | Model | pa | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `sgd_l1` | P12a | Model | sgd | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `ftrl_standardize` | P12a | Model | ftrl | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `bref_ewridge_k5_inf` | P12a | Bank | — | v200, pre584, v210 | non-null: pred_y0=1000 resid_y0=1000 weight_sum=1000 settled_frac=0 withheld_reason=0 coef=1 support_coef=1 | as v210 |
+| `bref_ewridge_k20` | P12a | Bank | — | v200, pre584, v210 | non-null: pred_y0=1000 resid_y0=1000 weight_sum=1000 settled_frac=0 withheld_reason=0 coef=1 support_coef=1 | as v210 |
+| `bref_huber_k20` | P12a | Bank | — | v200, pre584, v210 | non-null: pred_y0=1000 resid_y0=1000 weight_sum=1000 settled_frac=0 withheld_reason=0 coef=1 support_coef=1 | as v210 |
+| `bref_quantile_k20` | P12a | Bank | — | v200, pre584, v210 | non-null: pred_y0=1000 resid_y0=1000 weight_sum=1000 settled_frac=0 withheld_reason=0 coef=1 support_coef=1 | as v210 |
+| `ewridge_hc2_k20` | P12a | Bank | bref_ewridge_k20 | pre584, v210 | non-null: pred_y0=1000 resid_y0=1000 weight_sum=1000 settled_frac=0 withheld_reason=0 coef=1 support_coef=1 se_coef_hc0=1 se_coef_hc2=1 | as v210 |
+| `huber_se_k20` | P12a | Bank | bref_huber_k20 | v210 | non-null: pred_y0=1000 resid_y0=1000 weight_sum=1000 settled_frac=0 withheld_reason=0 coef=1 support_coef=1 se_coef_hc0=1 | refused: emit_robust_se needs a least-squares fit, as ewridge and rls have, but huber has none: a r |
+| `quantile_hs_se_k20` | P12a | Bank | bref_quantile_k20 | v210 | non-null: pred_y0=1000 resid_y0=1000 weight_sum=1000 settled_frac=0 withheld_reason=0 coef=1 support_coef=1 se_coef_hc0=1 | refused: emit_robust_se needs a least-squares fit, as ewridge and rls have, but quantile has none:  |
+| `ewridge_cluster_se` | P12a | Bank | bref_ewridge_k20 | v210 | non-null: pred_y0=1000 resid_y0=1000 weight_sum=1000 settled_frac=0 withheld_reason=0 coef=1 support_coef=1 se_coef_cluster=1 | refused: robust_se_types must be "hc0", "hc1", "hc2" or "hc3", but it is "cluster". Use one of thos |
+| `ewridge_scores_k20` | P12a | Bank | bref_ewridge_k20 | pre584, v210 | non-null: pred_y0=1000 resid_y0=1000 ic_y0=1000 r2_y0=1000 hit_rate_y0=1000 mae_y0=1000 pinball_q0.1_y0=1000 pinball_q0.5_y0=1000 pinball_q0.9_y0=1000 weight_sum=1000 settled_frac=0 withheld_reason=0 coef=1 support_coef=1 | as v210 |
+| `ewridge_conformal_multi` | P12a | Bank | bref_ewridge_k20 | pre584, v210 | non-null: pred_y0=1000 resid_y0=1000 lo_c0.8_y0=1000 hi_c0.8_y0=1000 coverage_c0.8_y0=1000 lo_c0.9_y0=1000 hi_c0.9_y0=1000 coverage_c0.9_y0=1000 lo_c0.95_y0=1000 hi_c0.95_y0=1000 coverage_c0.95_y0=1000 conformal_p_y0=1000 weight_sum=1000 settled_frac=0 withhel | as v210 |
+| `ewridge_arch_lm` | P12a | Bank | bref_ewridge_k5_inf | pre584, v210 | non-null: pred_y0=1000 resid_y0=1000 arch_lm_y0=1000 weight_sum=1000 settled_frac=0 withheld_reason=0 coef=1 support_coef=1 | as v210 |
+| `ewridge_white` | P12a | Bank | bref_ewridge_k5_inf | pre584, v210 | non-null: pred_y0=1000 resid_y0=1000 white_y0=1000 weight_sum=1000 settled_frac=0 withheld_reason=0 coef=1 support_coef=1 | as v210 |
+| `ewridge_influence` | P12a | Bank | bref_ewridge_k5_inf | pre584, v210 | non-null: pred_y0=1000 resid_y0=1000 cooks_distance_y0=1000 weight_sum=1000 settled_frac=0 withheld_reason=0 coef=1 support_coef=1 dfbetas=1000 | as v210 |
+| `ddsketch_at_cap` | P13 | Model | ddsketch | pre584, v210 | predicted 1000/1000 · withheld {"LevelCollapsed": 1000} · held_state Some((8184, 8192)) · state_over_cap None | as v210 |
+| `audit_hll` | P13 | Model | audit_continuous | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state None · state_over_cap None | as v210 |
+| `audit_hll_window_rows` | P13 | Model | audit_continuous | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state Some((56784, 262144)) · state_over_cap None | as v210 |
+| `audit_hll_window_clock` | P13 | Model | audit_continuous | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state Some((92480, 262144)) · state_over_cap None | as v210 |
+| `isotonic_values_100` | P13 | Model | isotonic | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state Some((4648, 262144)) · state_over_cap None | as v210 |
+| `isotonic_values_1000` | P13 | Model | isotonic | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state Some((40648, 262144)) · state_over_cap None | as v210 |
+| `isotonic_values_6000` | P13 | Model | isotonic | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state Some((239608, 262144)) · state_over_cap None | as v210 |
+| `isotonic_values_8000` | P13 | Model | isotonic | pre584, v210 | predicted 1000/1000 · withheld {"None": 1000} · held_state Some((262128, 262144)) · state_over_cap Some((262168, 262144)) | as v210 |

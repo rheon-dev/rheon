@@ -1,0 +1,181 @@
+# P4: bandit, Hoeffding trees, half-space trees, random cut forest, krls
+
+Part P4 of PLAN 586, 2026-12-05 07:25-07:58, M4 Pro (arm64, 14 cores, 48 GB). Shas: v200 `5122b435e`,
+pre584 `3d174eac1`, v210 `143eb1f23`; the six P0 binaries (`bin/MANIFEST.md`), nothing built, no code changed.
+x86: pending I1/I2; F fills those columns. `isotonic` is P13's, not here.
+
+**Measured only.** The timing lock was held 07:30:32-07:40:44 (ABBA both layouts, direct `time`, 29 CPU Counters
+recordings, an ABBA rerun of the small cases). Load (1-minute) over every timed block: 1.9-5.6 (logged in each raw
+file). **Caveat:** during the first ABBA (07:30:35-07:31:37) and the first direct `time` pass, P2's `xctrace export`
+(post-processing, 1.4-2.4 cores) was running although P2 had released the lock; the small cases (`hoeffding_tree_*`,
+`hst`, `krls`, `rls`, the two noisiest bandit cases) were re-run at 07:40 with no foreign xctrace
+(`abba2-pre584-*.txt`); their verdicts below use the rerun. The bandit and `htc_at_cap` effects are 1.4-3.8x, far
+outside any control. The lldb probes and `/usr/bin/time -l` instruction counts ran after the release, in Lane C, one
+process at a time (P5 held the lock from 07:40:56).
+
+## Commands and raw files (all under `results/P4.raw/`)
+
+| what | command | raw |
+|---|---|---|
+| proofs | `bin/<sha>.default proof P4` (1 thread) | `proof.txt` |
+| allocations, state | `bin/<sha>.default {allocs,state} P4` | `counts.txt` |
+| ABBA, both layouts | `abba.sh`: `venv/v210/bin/python tools/ab_583.py --mode bin --a bin/$BASE.$L --b bin/v210.$L --rounds 6 --reps 5 --suite <ids>`; pre584 against v210 for the 15 new cases + `rls`, v200 against v210 for `rls`; rerun of 7 small cases | `abba-{pre584,v200}-{default,aligned}.txt`, `abba2-pre584-{default,aligned}.txt` |
+| best / p25 / native instructions | `time.sh`: `bin/<sha>.<L> time 10 P4`, two passes x 3 shas x 2 layouts; `summarize_time.py` | `time.txt`, `time.summary.txt` |
+| CPU Counters | `record.sh <bin> <case> <s> <tag>` via `record-batch.sh` (xctrace `polars-cpu-counters`, `loop`), 29 recordings; leaf `tools/counters.py`, inclusive `tools/counters_incl.py` | `traces/*.{counters,incl}.txt`, `record.log` |
+| split attempts and cap checks per row | `probe/count_probe.py` under lldb (address breakpoints on `perf586_model_rows`, `score_into`, `enforce_cap`, `attempt_split`; auto-continue, no build): `time 1 htc_at_cap` and `loop htc_at_cap 15`, both shas | `probe/htc_*.events`, `probe/*.lldb.log`, `probe/htc_at_cap.analysis.txt` |
+| htc past the cap | `state htc_at_cap R` (R = 51k-400k) and `/usr/bin/time -l` instructions retired of the same runs | `htc_growth.txt`, `htc_growth_instr.txt` |
+
+Method notes (as P1/P3):
+- Cycles per row = best ns x 4.5 GHz; IPC = native instructions (the binary's `ins`, identical across layouts and
+  passes to 0.2%) / those cycles. Mispredicts and L1D misses per row = (per kilo-instruction from the counters) x
+  instructions. The P0 model cases' `loop` streams fresh rows, so their L1D figures include the generator's first
+  touches; read them as ratios between builds, not absolutes.
+- `htc_at_cap`'s `loop` continues the stream past the timed block (the tree keeps growing in leaves past the cap at
+  both shas, below), so its counter profile describes the tree further on than the block `time` measures. The
+  block's own instructions come from `time`; the long-run instructions from `/usr/bin/time -l`.
+- The bandit's factorizations a row are read from the exact instruction counts: at every policy, decay minus no
+  decay is **43,593 instructions a row** (linucb 75,222 - 31,629; eps 74,866 - 31,273; lints 89,020 - 45,427), i.e.
+  exactly two more `Factor::read` at k = 22 (21,797 instructions each), which is what the code does (below). An lldb
+  count of `Factor::read` was started and stopped when the lock came free (lldb at ~200 hits/s); not needed.
+
+## Proofs (each case reached its path)
+
+- Every case predicted 1000/1000 at pre584 and v210 (`proof.txt`); every P4 model is new since 2.0.0 (v200 refuses
+  `bandit`, `hoeffding_tree_classifier`, `half_space_trees`, `random_cut_forest`, `krls`), so the base is pre584;
+  `rls` (the reference) is v200 against v210.
+- Bandit: 3 arms, k = 4 / 21 features (+ intercept: k_total 5 / 22), every row logs an arm and learns; n_eff
+  1,070-1,074 (decay) / 2,999 (no decay). Withheld `None` 1000 at v210.
+- `htc_at_cap`: the tree at its cap after the 50,000-row warm-up: packed 258,526 B, reserved 261,406 B of 262,144
+  (v210; pre584 248,939 / 259,499), 382 leaves, 244 active (pre584 585 / 227). In the block, v210 attempts **47
+  splits** and runs `enforce_cap` 11 times (pre584 27 and 10); output digests under lldb equal the timed runs'.
+- **The budget case `hoeffding_tree_classifier` never splits**: 1 leaf, 1 active at both shas (grace period 200,
+  default bound). It times the naive Bayes read at a root with observers, nothing of the tree.
+- `hst`, `rcf`: 3,000 rows, past their first window / tree fill; `krls_sliding` n_eff 200 (window full).
+
+## Results table (arm64; x86 pending I1/I2)
+
+Ratio is B/A median from ab_583 (6 rounds x 5 setups), control A'/A median and range in brackets; for the rerun
+cases the rerun's figures. ns/row is the minimum of 2 direct `time 10` runs (default / aligned).
+
+| rank | case | what the row does (v210) | ns/row v210 (d / a) | ns/row base (d / a) | ratio default (control) | ratio aligned (control) | counts? | instr/row base -> v210 | IPC base -> v210 | cycles/row base -> v210 | mispred/row (% cyc @14) | L1D miss/row (loop) | allocs/row (B/row) | state B (base -> v210) / cap | top (v210 leaf, % cycles) | verdict | cause |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | bandit_eps_greedy_k21 (decay) | every arm's `A = ridge I + g λ D` refactored (3 Cholesky k=22), `t = R^-T z`, mean `t'u` | 2,932 / 2,940 | 729 / 759 | **3.829** (1.036, 0.954-1.142) | **3.846** (1.035, 0.868-1.220) | yes | 9,940 -> 74,866 (+653%) | 3.03 -> 5.67 | 3,281 -> 13,195 | 6.0 (0.6%) | 339 | 0 | 8,305 -> 7,765 / 256 KiB | axpy `next<IterMut,Iter>` 31.9, Factor::read 22.0, next 8.1, checked_sub 4.9, score_with 4.8, spec_next 3.8, forward 3.4 | solve, i/l | 3 factorizations a row = 65.4k of 74.9k instr (87%); pre584 read a cached `beta` by one dot per arm and folded the logged arm by Givens |
+| 2 | bandit_linucb_k21 (decay) | as 1, + width `‖t‖` | 2,985 / 3,000 | 1,152 / 1,084 | **2.607** (1.026, 0.996-1.049) | **2.569** (0.997, 0.805-1.274) | yes | 21,754 -> 75,222 (+246%) | 4.46 -> 5.60 | 4,876 -> 13,433 | 6.8 (0.7%) | 183 | 0 | 8,297 -> 7,757 / 256 KiB | axpy 30.5, Factor::read 25.5, forward 8.7, spec_next 7.4, checked_sub 6.4, base 5.2 (2 recordings agree) | solve, i/l | as 1: 3 x 21.8k = 87% of instructions. pre584: K forward subs + sqrt(λ) scale of every arm + Givens on one |
+| 3 | bandit_thompson_k21 (decay) | as 2, + 66 Philox normals a row | 3,337 / 3,448 | 1,656 / 1,513 | **2.177** (1.026, 0.999-1.088) | **2.093** (1.017, 0.943-1.348) | yes | 32,763 -> 89,020 (+172%) | 4.81 -> 5.93 | 6,809 -> 15,016 | 18.7 (1.7%) | 35 | 0 | 8,296 -> 7,756 / 256 KiB | axpy 31.9, Factor::read 16.8, spec_next 8.1, forward 7.2, base 5.7, philox4x64 4.5, checked_sub 4.4, ppnd16 2.9, horner8 1.5 | solve, i/l | as 2 (73% of instructions); the draws are unchanged (below) |
+| 4 | bandit_eps_greedy_k21_nodecay | the logged arm refactored (1 Cholesky k=22) | 1,318 / 1,321 | 652 / 654 | **2.043** (1.014, 0.962-1.088) | **2.013** (1.016, 0.949-1.118) | yes | 7,797 -> 31,273 (+301%) | 2.66 -> 5.27 | 2,932 -> 5,929 | (no v210 recording) | — | 0 | as 1 | (as 4b) | solve | 1 factorization a row (21.8k of 31.3k instr, 70%) + 3 forward subs, against pre584's Givens O(k^2) and a dot per arm. Digest **same** as pre584 |
+| 5 | bandit_linucb_k4 (decay, k_total 5) | as 2 at k=5 | 285 / 283 | 162 / 182 | **1.655** (1.019, 0.981-1.055) | **1.567** (1.045, 0.809-1.226) | yes | 3,312 -> 6,823 (+106%) | 4.55 -> 5.36 | 728 -> 1,272 | 0.9 (1.0%) | 8.5 | 0 | 935 -> 860 / 256 KiB | Factor::read 18.7 incl, forward 13.6 incl | i/l | 3 reads x ~1.39k instr (decay - no decay = 2,781) |
+| 6 | htc_at_cap (classifier at its 256 KiB cap, 3 classes, 8 features) | descend, NB score, learn; split attempts; `enforce_cap` every 20 x active rows | 843 / 894 | 626 / 656 | **1.385** (1.028, 0.995-1.084) | **1.399** (0.991, 0.842-1.246) | yes | 12,207 -> 18,838 (+54%) | 4.34 -> 4.97 | 2,815 -> 3,794 | 16.9 (6.2%) | 1,121 (loop) | **4.24 (229 B)**; pre584 1.82 (275 B); warm-up 3.96 / 3.49 | msgpack 438,915 -> 437,789; packed 258,526, reserved 261,406 / 262,144 | (loop, incl.) **enforce_cap 54.8 (pre584 4.1), its sort 54.6, `promise` 21.9**, score_into 19.9 (pre584 45.9), attempt_split 4.5, malloc+free 3.0 | i/l, alloc, mem (loop) | M20's rules keep every leaf eligible: no leaf is killed for good (M20-2, -3), so `enforce_cap` sorts all leaves (382 at 51k rows, 1,149 at 200k) by `promise()` on each call, against pre584's live set; split attempts 27 -> 47 per 1000 rows (+74%); allocations 1.8 -> 4.2 a row |
+| 7 | bandit_linucb_k21_nodecay | as 4, + width | 1,379 / 1,386 | 1,036 / 1,037 | **1.311** (1.017, 0.984-1.045) | **1.308** (0.999, 0.796-1.219) | yes | 19,611 -> 31,629 (+61%) | 4.21 -> 5.10 | 4,662 -> 6,206 | 2.8 (0.6%) | 33 | 0 | as 2 | axpy 36.1, forward 15.7, Factor::read 11.8, spec_next 9.7, base 6.1 | solve, i/l | as 4. Digest **same** as pre584 |
+| 8 | bandit_thompson_k21_nodecay | as 7, + 66 normals | 1,777 / 1,877 | 1,534 / 1,426 | **1.232** (0.997, 0.988-1.054) rerun; 1.268 first | **1.235** (1.012, 0.981-1.022) rerun; 1.205 first | yes (rerun) | 30,620 -> 45,427 (+48%) | 4.77 -> 5.68 | 6,418 -> 7,996 | 15.9 (2.8%) | 27 | 0 | as 3 | axpy, philox4x64 9.0, horner8 9.0, ppnd16 4.2, forward, Factor::read | solve, i/l | as 4; the draws ~0.40 us of the row at both shas. Digest same |
+| 9 | bandit_linucb_k4_nodecay | as 7 at k=5 | 170 / 168 | 141 / 157 | 1.115 (1.001, 0.963-1.124) rerun; 1.188 SLOWER first (1.045, 0.969-1.111) | 1.089 (0.999, 0.957-1.117) rerun; 1.095 first | **no** (default once, aligned never) | 2,876 -> 4,042 (+40.5%) | 4.54 -> 5.34 | 633 -> 756 | — | — | 0 | as 5 | — | i/l | +1.2k instr (one k=5 read a row) at higher IPC; time marginal |
+| 10 | hoeffding_tree_regressor (budget, 8 features) | QO observers, split attempts (`means_differ`: a Student t sf per attempt) | 75 / 75 | 74 / 73 | 1.003 (0.994, 0.934-1.055) rerun | 1.035 (1.019, 0.942-1.072) rerun | no | 1,595 -> 1,706 (+7.0%) | 4.84 -> 5.06 | 330 -> 338 | 1.6 (6.6%) | 9.2 | 0.077 (16.5 B); pre584 0.099 (setup noise) | 26,976 -> 26,951 | step 59.0, learn 13.1, update 6.0 | i/l | +111 instr: M20's `means_differ` gate and the depth rule; digest **moved** (outputs changed by M20) |
+| 11 | hst (default forest) | path mass in every tree, score from the reference window | 243 / 246 | 230 / 241 | 1.012 (1.000, 0.956-1.026) rerun | 1.003 (1.004, 0.971-1.100) rerun | no | 3,810 -> 3,848 (+1.0%) | 3.68 -> 3.52 | 1,035 -> 1,094 | 5.4 (6.9%) | 16 | 0 | 92,242 -> 92,242 / 256 KiB (cap was 2 MiB) | score_of 50.5, child 21.6, step 7.7 | mem | unchanged (the `Reason` bookkeeping only) |
+| 12 | krls (budget, 50 atoms, ALD) | kernel row, Givens rank-1, back solve | 2,048 / 2,040 | 2,062 / 2,044 | 0.998 (1.000, 0.986-1.020) rerun | 0.999 (1.003, 0.992-1.055) rerun | no | 54,313 -> 54,508 (+0.4%) | 5.90 -> 5.94 | 9,200 -> 9,179 | 24.5 (3.7%) | 23 | 0 | 26,993 -> 26,969 | givens_rank1_update 27.4, mul 15.0, eval 9.5, exp 7.1 | i/l | unchanged |
+| 13 | krls_sliding (window 200) | the window's exact downdate and refit | 47,116 / 46,698 | 46,170 / 46,263 | 1.011 (1.009, 0.988-1.019) | 1.006 (1.039, 1.002-1.166) | no | 1,067,917 -> 1,068,085 (+0.0%) | 5.14 -> 5.08 | 207,767 -> 210,140 | 769 (5.1%) | 16.8k | 0 (warm-up 0.037) | 193,878 -> 193,854 | mul 42.3, drop_oldest 8.6, back_solve 5.1, forward_solve 4.1 | mem | unchanged; 23x `krls` |
+| 14 | rcf (40 trees x 256 points, 4 features) | insert + CoDisp in every tree, FIFO evict | 27,916 / 28,035 | 28,005 / 27,385 | 0.995 (1.027, 0.976-1.069) | 1.004 (0.992, 0.885-1.138) | no | 341,599 -> 341,635 (+0.0%) | 2.77 -> 2.72 | 123,231 -> 125,624 | 741 (8.3%) | 15.3k | 0 (warm-up 0.041) | 2,455,829 -> 2,455,829 / 1,075,688 (accountant) | insert_and_codisp 21.9, draw_cut 21.3, index 16.3, count_up 6.7, recompute_box 5.6, philox4x64 3.9 | mem | unchanged |
+| 15 | rls (reference, v200 -> v210) | 2.0.0 model | 304 / 305 | 278 / 304 (v200); 300 / 303 (pre584) | v200: 0.950 (1.007, 0.933-1.014); pre584: 0.998 rerun | v200: 0.997 (0.996, 0.949-1.052); pre584: 1.028 rerun | no | 6,035 -> 6,059 -> 6,151 (+1.9%) | 4.82 -> 4.49 | 1,251 -> 1,369 | 0.1 | 26 | 0 (v200 0.226: setup noise) | 4,540 | — | i/l | level |
+| 16 | hoeffding_tree_classifier (budget, never splits) | NB scored once a row (the fix) | 234 / 241 | 308 / 310 | **0.753 FASTER** (1.001, 0.917-1.008) rerun | **0.785 FASTER** (1.002, 0.936-1.052) rerun | faster, both layouts | 7,957 -> 6,541 (-17.8%) | 5.73 -> 6.22 | 1,388 -> 1,051 | 1.6 (2.2%) | 1.6 | 0.80 (127 B), pre584 0.79: setup noise | 2,039 -> 2,039 | (loop) exp 15.9, step 14.4, share_weights 12.7, index 12.2, nb_log_score 11.1 | i | **the rel-budgets fix confirmed on arm64**: naive Bayes scored once a row, below pre584 |
+
+Absolute cost at v210 beside the 2.0.0 analogue `rls` (304 ns/row): `bandit_linucb_k21` 2.99 us (**9.8x**, three
+arms of k=22), no decay 1.38 us (4.5x); `bandit_eps_greedy_k21` 2.93 us (9.6x: the cheapest policy now costs what
+LinUCB does); `bandit_linucb_k4` 285 ns. `rcf` 27.9 us/row (0.70 us per tree), `krls_sliding` 47 us/row (23x `krls`),
+`htc_at_cap` 0.84 us, `hst` 0.24 us.
+
+## The bandit: factorizations a pull
+
+v210 (`bandit.rs`, B3c's Cholesky path): each arm keeps `D`, `d`, `g` and reads `A = ridge I + g λ D` through a
+Cholesky factor cached by its `g` (`Factor::read`, outer-product, packed rows). Under a decay every arm's `g` moves
+every row, so **every arm is refactored every row (K = 3 at k = 22)**; without a decay only the logged arm is (its
+`D` changed). The exact counts give one read at k = 22 = **21,797 instructions**, ~3.9k cycles at IPC 5.6, for 1,771
+multiply-subtract updates, 231 divisions and 22 square roots: **~8.7 instructions per element operation**. The leaf
+profile shows why: the inner `x -= rij * y` loop (`next<IterMut,Iter>`, 30-36%) is scalar, and `spec_next`,
+`checked_sub`, `base`, `split_at_mut_checked`, `index_mut` (index bookkeeping, ~20% of cycles) are not hoisted.
+
+| case | reads a row | instr in reads | share of the row's instructions |
+|---|---|---|---|
+| linucb / eps / lints k21, decay | 3 | 65.4k | 87% / 87% / 73% |
+| linucb / eps / lints k21, no decay | 1 | 21.8k | 69% / 70% / 48% |
+| linucb k4, decay / no decay | 3 / 1 | ~4.2k / 1.4k | 61% / 34% |
+
+pre584 kept each arm's square-root factor and moved it by `sqrt(λ)` scaling (O(k²) an arm) and Givens rotations on the
+logged arm (O(k²)), with a cached `beta`: that is the M7 semantics change (an undecayed prior), which a scaled factor
+cannot express. The outputs moved under decay (digests `moved`); **without a decay the digests are `same` as
+pre584's**, at 1.3-2.0x the cost.
+
+**The Philox draws' share** (LinTS): lints minus linucb at the same shas is 352 ns (decay) / 398 ns (no decay) at
+v210 and 504 / 498 ns at pre584: 13.8k instructions a row at v210 (11.0k at pre584) for 66 normals (Wichura `ppnd16`
++ `horner8` + `philox4x64`): ~11% of the decayed LinTS row, ~22% of the undecayed one. Not the regression.
+
+## htc_at_cap: the cap and M20's rules
+
+- In the timed block (rows 50,001-51,000): split attempts 27 -> 47, `enforce_cap` 10 -> 11, instructions +6.6k a row.
+- Past the block (`/usr/bin/time -l`, instructions retired, generator included): 51k-100k rows 11.6k -> 16.2k a row,
+  100k-200k 6.8k -> 11.9k, 200k-400k 4.3k -> 9.1k: **a constant ~+5k instructions a row, so the ratio grows with the
+  stream (1.40x, 1.76x, 2.13x)** as both builds' active leaves fall (pre584 227 -> 172, v210 244 -> 188 by 200k).
+- The leaf count grows past the cap at both shas (pre584 585 -> 1,360 leaves, v210 382 -> 1,149 at 51k -> 200k rows);
+  the packed figure holds at the cap; msgpack grows 438 KB -> 503 KB (1.67x -> 1.92x the 256 KiB cap).
+- The loop profile (the stream run on past the block) puts **54.8% of v210's cycles in `enforce_cap`** (its stable
+  sort 54.6%, the `promise()` comparator 21.9% leaf; pre584 4.1%), at about the same call rate (8.2 against 10.6 calls
+  per 1,000 rows by the lldb count): each call is far dearer because the eligible set (`active || capped`) is every
+  leaf at v210, no leaf being killed for good any more, and the comparator reads two leaves' counts (random access;
+  L1D 59.5 misses / kinstr).
+
+## Findings, ranked
+
+1. **bandit under a decay: 2.1-3.8x pre584, counted in both layouts** (eps-greedy 3.83 / 3.85, LinUCB 2.61 / 2.57,
+   LinTS 2.18 / 2.09 at k=21; LinUCB k=4 1.66 / 1.57). Cause: all K arms are refactored every row (3 Cholesky at k=22,
+   87% of the row's instructions). **eps-greedy is the worst at 3.8x**, which the recorded "1.4-2.6x" did not include:
+   at pre584 it read a cached `beta` by a dot per arm. Recorded LinUCB 1,102 -> 2,846 and LinTS 1,578 -> 3,302 are
+   reproduced (1,082 -> 2,848 and 1,497 -> 3,213 in the ABBA).
+2. **bandit without a decay: 1.23-2.04x, counted in both layouts** at k=21 (eps 2.04 / 2.01, LinUCB 1.31 / 1.31, LinTS
+   1.23 / 1.24), with output digests **identical to pre584's**: one k=22 refactor a row (the logged arm), 70% of the
+   eps row's instructions. k=4 does not count (1.12 / 1.09).
+3. **The factorization kernel is instruction-bound at ~8.7 instructions per element operation** (IPC 5.6-6.5): the
+   same kernel class as P1's glm Cholesky (C1 there).
+4. **htc_at_cap 1.39 / 1.40x pre584, counted**, +54% instructions, 4.2 allocations a row (1.8). Cause: M20's rules
+   (no permanent leaf death, the grace period on reactivation, the null split against `eps`): +74% split attempts,
+   and `enforce_cap` sorting every leaf by `promise()`; the gap is ~+5k instructions a row at every stream length
+   measured, 2.1x by 200k-400k rows.
+5. **hoeffding_tree_classifier's naive-Bayes fix confirmed on arm64**: 0.75 / 0.79 of pre584 (faster in both layouts),
+   -17.8% instructions. The budget case never splits (1 leaf), so it says nothing of the tree.
+6. `hoeffding_tree_regressor` +7.0% instructions, time level (digest moved by M20); `hst`, `rcf`, `krls`,
+   `krls_sliding`, `rls` level (instructions within 0-1.9%).
+7. `rcf` is memory-bound (IPC 2.7, ~15k L1D misses a row) at 27.9 us/row; its msgpack (2.46 MB) is **2.28x the
+   accountant's figure** (`state_bytes` at d=4: 1,075,688 B, which is also its cap).
+
+## Candidate fixes (none made), expected gains
+
+| # | fix | bits | expected gain (arm64, from these counts) | meets |
+|---|---|---|---|---|
+| B1 | `bandit::Factor::read` (and `forward`) as a packed kernel without per-element bounds checks or per-`j` `split_at_mut`, the inner `x -= rij * y` vectorized across `x` (independent elements; each stays a separate multiply then subtract, no FMA contraction, the same `j` order); the divisions likewise 2-wide | identical | read 21.8k -> ~6-8k instr, ~3.9k -> ~1.3-1.8k cycles: **linucb_k21 2.99 -> ~1.2-1.6 us (1.1-1.4x pre584 instead of 2.6x); eps_k21 2.93 -> ~1.1-1.5 us; no decay 1.38 -> ~0.8-0.9 us (below pre584's 1.04)**. Same kernel as P1 C1 (glm), P3 C6 (Merwe): one shared packed SPD kernel. Time on x86 too | 586 |
+| B2 | Fold `g D + ridge I` into the factor's first pass (one sweep instead of `extend(map)` then a diagonal pass); compute `cap = ‖z‖/sqrt(ridge)` only for LinUCB/LinTS | identical | small (~250 element writes a read, ~3%) | 586 |
+| B3 | No decay: the logged arm's factor by a rank-one Cholesky update `A + w z z'` (O(k²)) instead of a refactor | **moves bits** (a different factor of the same `A`); settle by oracle / the 5-ulp rule first. B3c found the rank-one *eigen* update under decay could not hold 5 ulps; the Cholesky update without decay is untested | no-decay rows to about pre584's cost (k=21 ~1.0 us); nothing under decay | 586 |
+| H1 | `enforce_cap`: compute `promise()` once per eligible leaf into `(promise, index)` keys and select the `cutoff` lowest by that total order (`select_nth_unstable` on `(promise.total_cmp, index)`, or a stable sort of the keys) | identical (the same set of leaves is capped and reactivated: ties broken by index exactly as the stable sort does) | the sort is ~55% of v210's cycles in the long-run profile; expect most of the ~+5k instr/row gap back past ~100k rows, and part of the +6.6k at 51k | 586 |
+| H2 | `best_candidate_of`: reuse `left`/`right` buffers and keep the best cut as indices (no `left.clone()`/`right.clone()` on each improvement); `attempt_split`'s `observed` and `scored` in reusable scratch | identical | ~2 of the 4.2 allocations a row at the cap (0.047 attempts a row x ~45 allocations an attempt, estimate) | 586 |
+
+## Memory
+
+| model | state at fullest (msgpack) | accountant / cap | note |
+|---|---|---|---|
+| bandit k21, 3 arms | 7,757 B (pre584 8,297) | cap 256 KiB | fixed size; the per-arm factors (3 x 275 f64) are work, not state |
+| htc_at_cap | 437,789 B at 51k rows, 501,785 B at 200k | packed 258,526 / reserved 261,406 of 262,144 | msgpack 1.67-1.92x the cap and still growing with leaves (pre584 the same: 438,915 -> 502,933) |
+| hst default | 92,242 B | cap 256 KiB (pre584: 2 MiB) | fixed |
+| rcf default (d=4) | 2,455,829 B | `state_bytes` 1,075,688 B = cap | msgpack 2.28x the accountant's figure |
+| krls_sliding (window 200) | 193,854 B | — | window-bounded |
+| krls (50 atoms) | 26,969 B | — | — |
+
+`held_state` is `None` for every P4 model at v210 (no accountant figure at the model level in this harness).
+
+## Open questions
+- The block-level split of `htc_at_cap`'s +6.6k instructions between the extra split attempts (+20 a block) and
+  `enforce_cap`'s larger sort: the counters' `loop` profile is of the stream further on, not of the block. An
+  Instruments recording of `state htc_at_cap 51000` against `50000` (difference) would settle it.
+- B3's ulps: untested.
+- x86 columns: pending I1/I2. The factorization kernel's speed-up (B1) must be timed on x86 (no-platform-worse).
+
+## Contradictions
+- PLAN rank 4 recorded "1.4-2.6x" for the bandit; **eps-greedy is 3.8x** (decay) and 2.0x (no decay). The recorded
+  LinUCB and LinTS figures are reproduced to 1%.
+- The PLAN lists `htc_at_cap` as a memory case only; it is also a counted slowdown (1.39x) and the only P4 case with
+  allocations on its rows (4.2, up from 1.8).
+- The `hoeffding_tree_classifier` budget case cannot show split-path regressions: it never splits.

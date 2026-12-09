@@ -8945,6 +8945,127 @@ p95 = 0.0
 n = 1
 tolerance = 0.0
 
+[group."second_opinion_grids.ddsketch"]
+tests = [
+    "tests/test_second_opinion_grids.py::test_ddsketch_quantiles_hold_over_fifty_seeds",
+]
+oracles = { "ddsketch" = "3.0.1", "numpy" = "2.5.2" }
+dataset = ""
+
+[group."second_opinion_grids.dist_fit"]
+tests = [
+    "tests/test_second_opinion_grids.py::test_dist_fit_is_within_scipys_maximum_over_fifty_seeds[nig-28.463187110343462]",
+    "tests/test_second_opinion_grids.py::test_dist_fit_is_within_scipys_maximum_over_fifty_seeds[t-23.44418370975354]",
+]
+oracles = { "scipy" = "1.18.1" }
+dataset = ""
+
+[group."second_opinion_grids.random_cut_forest"]
+tests = [
+    "tests/test_second_opinion_grids.py::test_random_cut_forest_codisp_matches_rrcf_over_fifty_seeds",
+]
+oracles = { "rrcf" = "0.4.4" }
+dataset = ""
+
+[group."second_opinion_grids.tdigest"]
+tests = [
+    "tests/test_second_opinion_grids.py::test_tdigest_rank_errors_hold_over_fifty_seeds",
+]
+oracles = { "numpy" = "2.5.2", "tdigest" = "0.5.2.2" }
+dataset = ""
+
+[group."second_opinion_grids.vector_ar"]
+tests = [
+    "tests/test_second_opinion_grids.py::test_vector_ar_reads_match_statsmodels_over_fifty_seeds",
+]
+oracles = { "statsmodels" = "0.15.0" }
+dataset = ""
+
+[case."second_opinion_grids.ddsketch.exact_rel_err"]
+ideal = 0.0
+worst = 0.00998266
+p95 = 0.00995819
+n = 50
+
+[case."second_opinion_grids.ddsketch.package_rel_gap"]
+ideal = 0.0
+worst = 1.66155e-16
+p95 = 1.66155e-16
+n = 50
+floor = 8.881784197001252e-16
+
+[case."second_opinion_grids.dist_fit.nig_ll_gain"]
+ideal = 0.0
+worst = 10.1828
+p95 = 0.435712
+n = 48
+
+[case."second_opinion_grids.dist_fit.nig_withheld"]
+ideal = 0.0
+worst = 2.0
+p95 = 2.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_grids.dist_fit.t_ll_gain"]
+ideal = 0.0
+worst = 0.131428
+p95 = 0.117931
+n = 49
+
+[case."second_opinion_grids.dist_fit.t_withheld"]
+ideal = 0.0
+worst = 1.0
+p95 = 1.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_grids.random_cut_forest.codisp_z_gap"]
+ideal = 0.0
+worst = 2.49269
+p95 = 2.28352
+n = 50
+
+[case."second_opinion_grids.tdigest.rank_err_vs_exact"]
+ideal = 0.0
+worst = 0.0021
+p95 = 0.0015
+n = 50
+
+[case."second_opinion_grids.tdigest.rank_gap_vs_package"]
+ideal = 0.0
+worst = 0.0024
+p95 = 0.0015
+n = 50
+
+[case."second_opinion_grids.vector_ar.fevd_rel_gap"]
+ideal = 0.0
+worst = 1.77636e-15
+p95 = 9.99201e-16
+n = 50
+floor = 1e-12
+
+[case."second_opinion_grids.vector_ar.irf_rel_gap"]
+ideal = 0.0
+worst = 3.10862e-15
+p95 = 1.83187e-15
+n = 50
+floor = 1e-12
+
+[case."second_opinion_grids.vector_ar.orth_irf_rel_gap"]
+ideal = 0.0
+worst = 3.42019e-15
+p95 = 1.8487e-15
+n = 50
+floor = 1e-12
+
+[case."second_opinion_grids.vector_ar.stderr_rel_gap"]
+ideal = 0.0
+worst = 4.41453e-15
+p95 = 3.31091e-15
+n = 50
+floor = 1e-12
+
 # --- raises
 
 [[raised]]

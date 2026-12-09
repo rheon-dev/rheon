@@ -453,6 +453,62 @@ impl Isotonic {
         &self.cfg
     }
 
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn merge_parts(&self) -> Result<(f64, Vec<(&[f64], &[f64], &[f64], f64)>), String> {
+        if !crate::shard_merge::is_undecayed(self.cfg.decay) {
+            return Err(
+                "isotonic: cannot shard-merge states with decay. Set half_life to inf.".into(),
+            );
+        }
+        if self.cfg.windowed() || self.ring.is_some() {
+            return Err(
+                "isotonic: cannot shard-merge windowed states. Leave out window_size and \
+                 window_rows."
+                    .into(),
+            );
+        }
+        if self.over.is_some() {
+            return Err(
+                "isotonic: cannot shard-merge a state already over its state cap. Raise \
+                 max_state_bytes before fitting."
+                    .into(),
+            );
+        }
+        let targets = self
+            .targets
+            .iter()
+            .map(|t| (t.x.as_slice(), t.w.as_slice(), t.v.as_slice(), t.weight))
+            .collect();
+        Ok((self.w_sum, targets))
+    }
+
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn from_merged(
+        template: &Self,
+        w_sum: f64,
+        targets: Vec<(Vec<f64>, Vec<f64>, Vec<f64>, f64)>,
+    ) -> Result<Self, String> {
+        let mut out = Self::new(template.cfg.clone()).expect("template cfg is valid");
+        let total_pts: u64 = targets.iter().map(|t| t.0.len() as u64).sum();
+        let bytes = total_pts.saturating_mul(ISOTONIC_POINT_BYTES);
+        let cap = out.cfg.cap();
+        if bytes > cap {
+            return Err(format!(
+                "isotonic: merged distinct feature values hold {bytes} bytes, past \
+                 max_state_bytes {cap}. Raise max_state_bytes or round features upstream."
+            ));
+        }
+        out.w_sum = w_sum;
+        for (dst, (x, w, v, weight)) in out.targets.iter_mut().zip(targets) {
+            dst.x = x;
+            dst.w = w;
+            dst.v = v;
+            dst.weight = weight;
+        }
+        out.rebuild_all();
+        Ok(out)
+    }
+
     /// Every learned row's weight (the window's under a window): `n_eff`.
     pub fn n_eff(&self) -> f64 {
         self.at_handed().map_or(self.w_sum, |at| at.w_sum)

@@ -25,6 +25,10 @@
 //! in an intrusive doubly-linked slab (8 bytes per register header plus one
 //! node per live entry) paired with a bounded lazy min-heap over register
 //! fronts for amortized `O(log m)` expiry and `O(1)` cached reads.
+//!
+//! **Math library.** Linear counting calls `libm::log` because its threshold
+//! comparison (`lc <= THRESHOLDS[p]`) decides the discrete branch between
+//! linear counting and the raw HyperLogLog estimator.
 
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;

@@ -1,6 +1,10 @@
 //! One return series of a [`super::Realized`]: its compensated sums, the
 //! last returns its next products are formed with, a window's terms and
 //! Lee and Mykland's own window of products.
+//!
+//! **Math library.** Lee and Mykland's jump flag calls `libm::erfc` (no
+//! platform counterpart on `f64`) and `libm::log` because the tail comparison
+//! decides a discrete jump flag (`1` or `0`), alongside `libm::cbrt`.
 
 use std::collections::VecDeque;
 
@@ -36,7 +40,7 @@ pub(super) fn add(hi: &mut f64, lo: &mut f64, x: f64) {
 /// times what is left (a return near the bound leaving a window of
 /// ordinary ones), what is left is rounding of it, and it is summed again
 /// from the terms held.
-fn lost(x: f64, rest: f64) -> bool {
+pub(super) fn lost(x: f64, rest: f64) -> bool {
     x.abs() * f64::EPSILON > rest.abs()
 }
 
@@ -250,6 +254,11 @@ impl Series {
         self.sum(NW)
     }
 
+    /// The returns a window holds for this series; 0 without a window.
+    pub(super) fn held_len(&self) -> usize {
+        self.held.len()
+    }
+
     /// Every sum aged by the factor `f`, the squared weights by `f²`.
     pub(super) fn decay(&mut self, f: f64) {
         if f != 1.0 {
@@ -453,9 +462,18 @@ impl Series {
     }
 
     /// The series' outputs into `out`, from its state as it stands, for a
-    /// row whose return is `r` (none where the row has none).
-    pub(super) fn read(&self, r: Option<f64>, min_weight: f64, beta: f64, out: &mut Vec<f64>) {
-        if self.sum(NW) < min_weight {
+    /// row whose return is `r` (none where the row has none), gated on
+    /// `gate_weight >= min_weight` (hard rule 8: the weight reported for the
+    /// target).
+    pub(super) fn read(
+        &self,
+        r: Option<f64>,
+        min_weight: f64,
+        gate_weight: f64,
+        beta: f64,
+        out: &mut Vec<f64>,
+    ) {
+        if gate_weight < min_weight {
             out.extend([f64::NAN; OUTPUTS_PER_TARGET]);
             return;
         }

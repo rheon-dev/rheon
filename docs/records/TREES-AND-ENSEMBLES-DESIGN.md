@@ -1,0 +1,334 @@
+<!-- kind: record -->
+# Trees and ensembles: oracle-library scan and design note
+
+*Status: design note before implementation (PLAN 614, 2026-12-08), covering PLAN 606, 608, and 615–621 on top of `HOEFFDING-TREES-DESIGN.md` (`SCHEMA_VERSION = 72`, `v2.1.0` base `143eb1f23`).*
+
+This record scans `river 0.26.1` (`forest`, `tree`, `ensemble`, `rules`), documents the CapyMOA/MOA and paper conventions for every family in PLAN 615–621, settles the four cross-cutting architectural questions before any new tree or ensemble model is built, and recommends a concrete implementation order.
+
+## 1. Scope and starting inventory
+
+### 1.1 Already built in `v2.1.0`
+
+- **`hoeffding_tree_classifier`** (`crates/rheon-core/src/hoeffding_tree_classifier.rs`, `observer.rs`): VFDT (Domingos & Hulten 2000) with per-`(feature, class)` `GaussianObs` (40 B each), `info_gain` / `gini` / `hellinger` criteria, `majority` / `naive_bayes` / `adaptive` leaf modes, exact per-group `max_state_bytes` (default `262_144` B, ceiling `67_108_864` B) with promise-ranked (`total - max(counts)`) graceful observer deactivation, pure-`libm` transcendentals, frequency weights, and no decay/window.
+- **`hoeffding_tree_regressor`** (`crates/rheon-core/src/hoeffding_tree_regressor.rs`, `qo.rs`): FIMT-style mean-leaf regression tree (Ikonomovska, Gama & Dzeroski 2011) with bounded Quantization Observers (Mastelini & de Carvalho 2021; `radius = 0.25`, `max_slots = 32`, both `river` `QOSplitter` bugs fixed), variance-reduction + optional two-sample `t`-test `merit_preprune`, one independent tree per target (`cap / n_targets`), multi-target + formula targets, and **full bank-level residual diagnostics including `conformal=` already wired** (symmetric, asymmetric, multi-level, `emit_conformal_p`, verified in `tests/test_hoeffding_tree_regressor.py`). Missing: **linear leaves** (`model` / `adaptive` leaf modes) and optional **per-leaf local intervals**.
+- **Reusable core primitives already in `rheon-core`:**
+  - `crates/rheon-core/src/drift/adwin.rs`: Bounded (`max_width`), scale-free (`AdwinRange::Window` default; `AdwinRange::Fixed(1.0)` for `[0, 1]` parity with `river`), serde-ready ADWIN2 with pairwise-merge recomputation on cuts (fixing `river`'s variance-cancellation bug).
+  - `crates/rheon-core/src/philox.rs`: Counter-based Philox4x64-10 PRNG (`key = [seed, group_hash]`, `counter = [j, lane, n, slot]`), pure integer + `libm::log` cross-OS bit-exact draws, frozen lanes `0..=3` (`bandit` uniform/normal, `half_space_trees`, `random_cut_forest`).
+  - `crates/rheon-core/src/conformal.rs` & `conformal_variants.rs`: Bank-level ACI, multi-level, asymmetric, and conformal p-value machinery.
+  - `crates/rheon-core/src/ewridge.rs`, `sgd.rs`, `pa.rs`, `ddsketch.rs`, `tdigest.rs`: Online linear and quantile primitives.
+
+Note on PLAN 470: `PLAN 470` governs the unexported batch GBDT adapter (`python/rheon/polars/_gbdt.py`), not online Hoeffding trees (built in PLAN 503).
+
+---
+
+## 2. Oracle-library scan (`river 0.26.1`, MOA/CapyMOA, and papers)
+
+All `river` inspections below were read directly from installed `river 0.26.1` source in `.venv` and verified with live reproductions. Java/JVM is not installed on this Linux host, so CapyMOA/MOA cannot run locally; MOA/CapyMOA differences are cited from their published papers and reference implementations.
+
+### 2.1 Family-by-family matrix
+
+| Task | Family & papers | `river 0.26.1` oracle & defaults | Core math & MOA/CapyMOA differences |
+|---|---|---|---|
+| **615** | **Adaptive Random Forest (ARF)**<br>Gomes et al. (2017) *ML* 106(9–10):1469–1495 (clf); Gomes et al. (2018) ESANN (reg) | `forest.ARFClassifier`: `n_models=10`, `max_features="sqrt"`, `lambda_value=6`, `disable_weighted_vote=False` (`Accuracy`), `drift_detector=ADWIN(0.001)`, `warning_detector=ADWIN(0.01)`, `grace_period=50`, `delta=0.01`, `tau=0.05`, `leaf_prediction="nba"`.<br>`forest.ARFRegressor`: same forest defaults except `aggregation_method="median"`, `disable_weighted_vote=True` (`MSE`), `leaf_prediction="adaptive"`, `leaf_model=LinearRegression()`, `model_selector_decay=0.95`. | Each tree draws $k \sim \text{Poisson}(\lambda)$ per row (skipping $k = 0$), samples a fixed random feature subset of size `max_features` per leaf at leaf creation, updates active + optional background tree with weight $k$, feeds out-of-sample error to warning/drift ADWINs (`0/1` error for clf; normalized residual for reg), spawns a fresh background tree on warning, and swaps background tree in on drift.<br>**MOA/CapyMOA difference:** Gomes et al. (2018) / MOA uses `FIMT-DD` with Page-Hinkley/ADWIN on residuals and mean aggregation; `river` uses `HoeffdingTreeRegressor` with `(err + 3 sd) / (6 sd)` empirical-rule normalization and defaults to `median` aggregation. Rheon's `AdwinRange::Window` is strictly scale-free without assuming zero-mean Gaussian residuals. |
+| **616** | **Hoeffding Adaptive Tree (HAT)**<br>Bifet & Gavaldà (2009) IDA:249–260 | `tree.HoeffdingAdaptiveTreeClassifier` & `Regressor`: `grace_period=200`, `delta=1e-7`, `tau=0.05`, `bootstrap_sampling=True` (leaf Poisson(1)), `drift_window_threshold=300`, `drift_detector=ADWIN(0.002)`, `switch_significance=0.05`; clf `leaf_prediction="nba"`, reg `leaf_prediction="adaptive"`. | Every internal branch tracks an ADWIN detector on its subtree's prediction errors (`0/1` for clf, `abs(y - y_hat)` for reg) and a running error mean/variance. On increasing error drift, the branch spawns an alternate subtree leaf grown in parallel on incoming rows. Once both main and alternate subtrees observe `> drift_window_threshold` rows, a Hoeffding/Bernstein bound (clf: $\sqrt{2 e (1 - e) \ln(2/\alpha)(1/n_a + 1/n_m)}$) or two-sided Welch $z$-test (reg) swaps the alternate in if significantly better, or prunes it if significantly worse.<br>**MOA difference:** MOA attaches an alternate subtree correctly to the branch slot and only switches on passing the test; `river 0.26.1` has a severe parent-pointer overwrite bug (Section 2.2). |
+| **617** | **Aggregated Mondrian Forest (AMF)**<br>Lakshminarayanan, Roy & Teh (2014) NeurIPS; Mourtada, Gaïffas & Scornet (2021) *JRSS-B* 83(3):505–533 | `forest.AMFClassifier`: `n_estimators=10`, `step=1.0`, `use_aggregation=True`, `dirichlet=0.5`, `split_pure=False`, `max_nodes=None`.<br>`forest.AMFRegressor`: `n_estimators=10`, `step=1.0`, `use_aggregation=True`, `max_nodes=None`. | Each tree draws a Mondrian process over node bounding boxes $[l_j, u_j]$. For input $x$, range extension $\eta(x) = \sum_j (\max(0, x_j - u_j) + \max(0, l_j - x_j))$; draw $E \sim \text{Exp}(\eta(x))$. If $\tau_{\text{parent}} + E < \tau_{\text{node}}$, insert a split above the node along feature $j$ with probability proportional to its extension and threshold uniform in the extension gap. Every node maintains Dirichlet-smoothed class probabilities $(n_c + \alpha)/(n + \alpha C)$ (clf) or running mean (reg) and log-weight $w_v \leftarrow w_v - \eta_{\text{step}} \ell_t(v)$ (log-loss for clf, $\frac{1}{2}(y - \hat{y})^2$ for reg). Exact Context-Tree Weighting (CTW) recursion computes $\ln W_v = \text{logsumexp}(w_v, \ln W_{\text{left}} + \ln W_{\text{right}})$ bottom-up and aggregates every pruning in closed form at prediction time. **Scaling sensitivity:** $\eta(x)$ sums raw coordinate distances, so feature scaling directly controls split frequency (document clearly; optionally pair with upstream standardization). |
+| **618** | **Online Bagging & Boosting Wrappers**<br>Oza & Russell (2001) AISTATS; Oza (2005) SMC; Bifet et al. (2009) KDD (ADWIN Bag/Boost); Bifet et al. (2010) ECML-PKDD (Leveraging Bagging); Barros et al. (2016) IJCNN (BOLE) | `ensemble.BaggingClassifier`, `BaggingRegressor` (`n_models=10`, Poisson(1)); `ADWINBaggingClassifier` (`n_models=10`); `LeveragingBaggingClassifier` (`n_models=10`, `w=6`, `adwin_delta=0.002`, `bagging_method="bag"`); `AdaBoostClassifier`, `ADWINBoostingClassifier`, `BOLEClassifier`. | **Oza Bagging:** $M$ base learners, each updated with $k \sim \text{Poisson}(1)$ (or pass weight $k \cdot w$ for weighted rheon models rather than looping `learn_one` $k$ times where mathematically identical, or $k$ sequential steps when non-linear/SGD!). **ADWIN / Leveraging Bagging:** $k \sim \text{Poisson}(\lambda)$ ($\lambda=1$ or $\lambda=6$); per-member ADWIN monitors **out-of-sample** error; on increasing error drift, reset the member with highest estimated error. **Oza Online Boosting:** sequentially pass $\lambda_m$ starting at $\lambda_1 = 1$, draw $k \sim \text{Poisson}(\lambda_m)$, update $\lambda^{\text{sc}}_m, \lambda^{\text{sw}}_m$ and rescale $\lambda_{m+1} = \lambda_m / (2 \epsilon_m)$ on error or $\lambda_m / (2 (1 - \epsilon_m))$ on hit; vote weight $\ln((1 - \epsilon_m)/\epsilon_m)$ for $\epsilon_m < 0.5$ (and $0$ when $\epsilon_m \ge 0.5$). **ADWIN Boosting:** adds per-member ADWIN resetting the worst member and zeroing its $(\lambda^{\text{sc}}, \lambda^{\text{sw}})$. |
+| **619** | **Stochastic Gradient Trees (SGT)**<br>Gouk, Pfahringer & Frank (2019) ACML:1094–1109; Mastelini & de Carvalho (2021) QO | `tree.SGTClassifier` (`BinaryCrossEntropyLoss`) & `SGTRegressor` (`SquaredErrorLoss`): `delta=1e-7`, `grace_period=200`, `init_pred=0.0`, `max_depth=None`, `lambda_value=0.1`, `gamma=1.0`, `feature_quantizer=StaticQuantizer(n_bins=64, warm_start=100)` or `DynamicQuantizer(radius=0.5, std_prop=0.25)`. | Single incremental tree directly minimizing a twice-differentiable loss via second-order Taylor approximation. Each leaf predicts $\hat{f}$, computes $(g_i, h_i)$, updates bin-level `(Var(g), Var(h), Cov(g, h))`. Every `grace_period`, compares the null split (updating $\hat{f} \leftarrow \hat{f} + \Delta_0$ with $\Delta = -\bar{g}/(\bar{h} + \lambda)$) against binary cuts $(\Delta_L, \Delta_R)$ with split penalty $2\gamma/W$. Expected loss change $\bar{\Delta L} = \Delta \bar{g} + \frac{1}{2}\bar{h}\Delta^2$ and its variance $\text{Var}(\Delta L) = \Delta^2 \text{Var}(g) + \frac{1}{4}\Delta^4 \text{Var}(h) + \Delta^3 \text{Cov}(g, h)$ are tested by a one-sided $F_{1, n-1}$ (equivalently $t^2_{n-1}$) test at level $\delta$. **MOA/CapyMOA:** CapyMOA also supports SGT with multi-class and Huber losses and boosted chains (`SGB`). |
+| **620** | **AMRules**<br>Almeida, Ferreira & Gama (2013) ECML-PKDD; Duarte, Gama & Bifet (2016) *ACM TKDD* 10(3):1–22 | `rules.AMRules`: `n_min=200`, `delta=1e-7`, `tau=0.05`, `pred_type="adaptive"`, `pred_model=LinearRegression()`, `splitter=TEBSTSplitter()`, `drift_detector=ADWIN()`, `fading_factor=0.99`, `anomaly_threshold=-0.75`, `m_min=30`, `ordered_rule_set=True`, `min_samples_split=5`. | Ordered or unordered set of conjunctive rules (`x_f <= t` or `x_f > t`) plus a default rule. Each rule holds literals, feature QO splitters, a mean + linear consequent with faded-MAE adaptive selection, per-feature mean/variance for Cantelli anomaly filtering (skipping training updates on anomalous rows once weight `> m_min`), and a per-rule ADWIN (or Page-Hinkley) drift detector on `abs(y - y_hat)` that deletes the rule on drift. Every `n_min` learned weight, a rule attempts to append one literal using the Hoeffding variance-ratio test (`best - second > eps` or `eps < tau`); when the default rule expands, it spawns a new rule and resets the default rule. |
+| **621** | **Intervals & Model-Tree Linear Leaves**<br>Ikonomovska, Gama & Dzeroski (2011) *DMKD* (FIMT-DD); Romano et al. (2019) / Gibbs & Candès (2021) (conformal) | `tree.HoeffdingTreeRegressor`: `leaf_prediction` in `("adaptive", "model", "mean")`, `leaf_model=LinearRegression()`, `model_selector_decay=0.95`. | **Linear leaves:** Each leaf keeps target stats `(W, mean, S)` plus an online linear learner (standardized SGD-perceptron as in FIMT-DD / `river`, or bounded online `EwRidge` / RLS for scale-free exact fits) inherited from parent on split; `adaptive` tracks exponentially faded MSE of mean vs linear model (`fmse <- rho * fmse + (y - y_hat)^2`) and serves the lower-FMSE predictor.<br>**Intervals:** Global bank-level `conformal=` already works on `hoeffding_tree_regressor`. Per-leaf local intervals can be provided either via (a) existing bank `conformal=` (zero extra tree bytes, heteroscedastic scaling when paired with per-leaf residual scale / normalized nonconformity score $\lvert y - \hat{y} \rvert / \hat{\sigma}_{\text{leaf}}$) or (b) opt-in per-leaf quantile sketches (`DdSketch` / leaf residual scale). |
+
+**Context families scanned and deferred:**
+- **`ExtremelyFastDecisionTreeClassifier` (EFDT / HATT, Manapragada et al. 2018):** Keeps active split observers at **every internal branch** (not just leaves) to re-evaluate splits every `min_samples_reevaluate` rows. This multiplies state bytes by $(L + B) / A$ and duplicates HAT's non-stationary role at higher memory cost; not part of `615–621`.
+- **`SRPClassifier` / `SRPRegressor` (Streaming Random Patches, Gomes et al. 2019):** Subspace + bagging + warning/drift background models over any learner. Its mechanics are covered by the combination of ARF (`615`) and the generic bagging wrapper (`618`).
+
+### 2.2 Verified upstream bugs in `river 0.26.1` (do not replicate)
+
+Every bug below was confirmed directly in `.venv/.../river/` and reproduced in Python on `river 0.26.1`:
+
+1. **`ADWINBaggingClassifier.learn_one` (`river/ensemble/bagging.py:224–243`):**
+   - Evaluates `model.predict_one(x)` **after** `model.learn_one(x, y)` (in-sample error leak).
+   - Feeds `int(y_pred == y)` (**accuracy**, `1` when correct) instead of error `int(y_pred != y)` into ADWIN.
+   - Checks `estimation > error_estimation` (triggers when accuracy *increases*) and resets `argmax(estimation)` — **evicting the highest-accuracy base model**!
+2. **`ADWINBoostingClassifier.learn_one` (`river/ensemble/boosting.py:171–206`):**
+   - Hardcodes `utils.random.poisson(1, self._rng)` on line 175 instead of `poisson(lambda_poisson, self._rng)` — never actually boosts!
+   - Carries the exact same `int(y_pred == y)` accuracy-as-error bug, evicting the best model on accuracy increases.
+3. **`LeveragingBaggingClassifier` (`river/ensemble/bagging.py:355–408`):**
+   - Evaluates `self[i].predict_one(x)` after `model.learn_one(x, y)` (in-sample leak).
+   - `bagging_method="me"` crashes with `AttributeError: 'Random' object has no attribute 'rand'` (line 365); `bagging_method="half"` crashes with `TypeError: Random.randint() missing 1 required positional argument: 'b'` (line 373).
+4. **`AdaBoostClassifier.predict_proba_one` (`river/ensemble/boosting.py:101–102`):**
+   - Assigns positive vote weight `model_weight = 1.0` when `epsilon > 0.5` (worse than random) instead of `0.0`.
+5. **`ARFRegressor` (`river/forest/adaptive_random_forest.py:953–997`):**
+   - When `aggregation_method="mean"` and `disable_weighted_vote=False`, line 966 multiplies `y_pred *= weights` (normalized to sum to `1`) and line 972 then calls `y_pred.mean()`, dividing by `n_models` a second time (reproduced on constant `y = 10.0`, `n_models = 5`: predicts `2.0` instead of `10.0`!).
+   - `_new_base_model()` (line 979) omits `min_samples_split=self.min_samples_split`, silently pinning every tree to `5` (reproduced with `min_samples_split=17 -> 5`).
+   - `_drift_detector_input` normalizes `(err + 3*sd)/(6*sd)` assuming `mean(err) == 0` and unbounded Gaussian tails; not clipped to `[0, 1]`.
+6. **`HoeffdingAdaptiveTreeClassifier` & `Regressor` (`hatc_nodes.py:159–258`, `hatr_nodes.py:130–231`):**
+   - When updating `self._alternate_tree.learn_one(...)`, `AdaBranch*` passes `parent=parent, parent_branch=parent_branch` (the **main branch's** parent slot). As soon as an alternate leaf splits, `_attempt_to_split` overwrites `parent.children[parent_branch]` (or `tree._root`) immediately, bypassing `drift_window_threshold` and `switch_significance` (reproduced on a 5,000-row XOR drift stream: `n_alternate_trees = 4`, `n_switch_alternate_trees = 0`, `n_pruned_alternate_trees = 0`).
+   - `AdaBranch*.traverse` calls `found_nodes.append(node._alternate_tree.traverse(...))` instead of `extend`, nesting a `list` if an alternate subtree ever splits in place.
+   - `AdaBranchRegressor.learn_one` line 196 divides by `math.sqrt(alt_s2_er / alt_n + cur_s2_er / cur_n)` without a zero-variance guard (`ZeroDivisionError`).
+7. **`AMFClassifier` (`river/tree/mondrian/mondrian_tree_nodes.py:319–326` and `_river_rust`):**
+   - Increments `self.n_samples += 1` **before** evaluating `(count + dirichlet) / (n_samples + dirichlet * n_classes)` for the CTW log-loss weight update (reproduced on steps 2–3: `weight = log(0.5/3.0)` instead of Mourtada et al. Eq. (5)'s predictive probability `log(0.5/2.0)` whose class scores sum to `1`).
+8. **`SGTClassifier` & `SGTRegressor` (`stochastic_gradient_tree.py:123–153`, `losses.py:42–48`, `sgt_nodes.py:133–155`, `sgt_quantizer.py:139`):**
+   - **Double sigmoid in `SGTClassifier`:** `learn_one` calls `y_pred_raw = self.loss_func.transfer(node.prediction())` and passes `y_pred_raw` to `BinaryCrossEntropyLoss.compute_derivatives`, which calls `self.transfer(y_pred)` a **second time** (reproduced at `pred = 0.0, y = 1.0`: `grad = -0.3775`, `hess = 0.2350` instead of `-0.5`, `0.25`).
+   - **`left_dlms +=` accumulation bug (`sgt_nodes.py:137`):** accumulates `left_dlms` across every threshold in the loop instead of recomputing per cut, mixing prior partitions' loss variance into later cuts.
+   - **Asymmetric gamma penalty comparison (`sgt_nodes.py:148–149`):** compares unpenalized `loss_mean` against `candidate.merit.loss_mean` which already includes `+ 2 * gamma / W`.
+   - **Quadratic grace-period slowdown after null-split leaf updates (`stochastic_gradient_tree.py:131`, `sgt_nodes.py:195`):** sets `last_split_attempt_at = total_weight` before `reset()` zeros `total_weight`, so successive updates wait `gp, 2*gp, 3*gp, ...` rows (reproduced with `grace_period=20, max_depth=0`: updates occur at rows `20, 60`, not `20, 40, 60, ...`).
+   - **`StaticQuantizer` crashes with `ZeroDivisionError`** if a feature is constant over `warm_start` rows (line 139).
+9. **`AMRules` (`river/rules/amrules.py:50, 135, 401`):**
+   - `AdaptiveRegressor` loops `range(int(w))`, dropping fractional weights `w < 1.0`.
+   - Keys `self._rules` by `hash(updated_rule)` (collision overwrites another rule).
+   - No `max_rules` / memory bound; `score_one` uses `2*var/(var + d^2)` which exceeds `1.0` for `|d| < sd` and skips those features.
+10. **`BaseSRPEnsemble._VALID_TRAINING_METHODS` (`streaming_random_patches.py:28–32`):** duplicates `_TRAIN_RESAMPLING` and omits `_TRAIN_RANDOM_SUBSPACES`.
+
+**Oracle testing consequence:** Rheon MUST implement the **correct papers**, never these bugs. Against `river 0.26.1`, exact parity tests apply only to unbugged configurations (e.g., `ARFClassifier`, `ARFRegressor(aggregation_method="median", min_samples_split=5)`, `BaggingClassifier`/`BaggingRegressor`, `AMFRegressor`, `AMFClassifier` accuracy bands, `HoeffdingTreeRegressor` linear leaves); for bugged `river` classes (`ADWINBagging`, `ADWINBoosting`, `LeveragingBagging(me/half)`, `SGTClassifier`, `HAT` alternate switching), pair `river` accuracy comparisons with independent longhand reference implementations of the paper equations.
+
+---
+
+## 3. Architectural Question 1: `half_life`/decay vs drift-replacement (jointly with Task `606`)
+
+### 3.1 Two orthogonal mechanisms
+
+1. **Smooth exponential forgetting (`half_life` / `lam`, row or clock units):**
+   Gradually down-weights older observations inside each leaf's sufficient statistics and observers so a fixed tree tracks smooth/gradual drift without tearing down its structure.
+2. **Abrupt structural drift-replacement (ADWIN per tree / branch / rule / member):**
+   Monitors out-of-sample error sequences with a bounded `Adwin` detector and replaces whole trees (ARF, ADWIN-bagging/boosting), subtrees (HAT), or rules (AMRules) when the error distribution shifts abruptly.
+
+**Rule:** Keep both mechanisms **orthogonal**.
+- Default `half_life = "inf"` (no decay) on all trees and ensembles, preserving stationary asymptotic consistency and matching `river` defaults.
+- When a user sets a finite `half_life` (or `lam`), the tree applies exponential forgetting inside leaves/observers (Section 3.2).
+- ADWIN drift-replacement remains row-observation-based (`SPAN-INVENTORY.md`: ADWIN tests the sequence of observed prediction errors, not clock elapsed time) and composes cleanly with optional `half_life`: `half_life` tracks gradual drift in leaf parameters while ADWIN triggers structural replacement on sudden regime breaks.
+
+### 3.2 Exact mathematics of weights and decay in Hoeffding trees (Task `606`)
+
+Let row $t$ arrive with positive weight $w_t > 0$ after clock step $\Delta t \ge 0$, giving decay factor $f_t = 2^{-\Delta t / h} \in (0, 1]$ ($f_t = 1$ when $h = \infty$).
+
+For any leaf or observer holding accumulated weight $W$ and squared-weight sum $W_2$:
+$$
+W \leftarrow f_t W + w_t, \qquad W_2 \leftarrow f_t^2 W_2 + w_t^2, \qquad n_{\text{kish}} = \frac{W^2}{W_2}.
+$$
+
+**Why Kish effective sample size $n_{\text{kish}} = W^2 / W_2$ is the unique sound quantity under decay (and importance weights):**
+1. **Exact undecayed unweighted identity:** When $h = \infty$ and every $w_t = 1$, $W = W_2 = N$, so $n_{\text{kish}} = N$ **to the bit** — zero output move on unweighted `v2.1.0` and `river` streams.
+2. **Strict scale invariance:** Scaling all weights by $c > 0$ sends $W \mapsto c W$, $W_2 \mapsto c^2 W_2$, leaving $n_{\text{kish}} = W^2 / W_2$ **invariant**. A Hoeffding bound evaluated at raw $W$ shrinks by $1/\sqrt{c}$ under unit rescaling, whereas $\varepsilon = \sqrt{R^2 \ln(1/\delta) / (2 n_{\text{kish}})}$ depends only on the true effective sample size (equivalent to Hoeffding's inequality for weighted bounded sums $\sum a_i X_i$, whose sub-Gaussian variance proxy is $\frac{R^2}{4}\sum a_i^2 / (\sum a_i)^2 = \frac{R^2}{4 n_{\text{kish}}}$!).
+3. **Finite asymptotic ceiling under decay:** For constant $w_t = 1$ and constant decay $f < 1$, $W \to \frac{1}{1-f}$ and $W_2 \to \frac{1}{1-f^2}$, so
+   $$
+   n_{\text{kish}} \to \frac{1 + f}{1 - f} \approx \frac{2 h}{\ln 2} \approx 2.885\, h.
+   $$
+   Consequently, a decayed leaf with half-life $h$ can never claim infinite statistical confidence: $\varepsilon$ stops shrinking once $n_{\text{kish}}$ saturates near $2.885\, h$, automatically preventing spurious splits when the forgetting window is too short to distinguish features! (And notice: under the Hoeffding bound for weighted independent bounded variables $Z_i \in [0, R]$ with weights $a_i = f^{t-i} w_i$, $P(|\bar{Z}_w - \mathbb{E}\bar{Z}_w| \ge \varepsilon) \le 2 \exp(-2 \varepsilon^2 (\sum a_i)^2 / (R^2 \sum a_i^2)) = 2 \exp(-2 n_{\text{kish}} \varepsilon^2 / R^2)$, so $n_{\text{kish}}$ is not a heuristic — it is the **exact** Hoeffding exponent!)
+4. **Unbiased weighted variance denominator:** For weighted/decayed `GaussianObs` and `TargetVar`, the reliability-weights unbiased variance estimator is
+   $$
+   s^2 = \frac{S}{W - W_2 / W} = \frac{S}{W (1 - 1 / n_{\text{kish}})}, \qquad \text{valid for } W^2 > W_2 \iff n_{\text{kish}} > 1.
+   $$
+   When $w_t \equiv 1$ and $f = 1$, $W_2 / W = 1$, reducing **identically** to $S / (W - 1)$. (Compare: raw $S / (W - 1)$ breaks completely under decay whenever $W \le 1$ or under scaled weights $w_t = 0.01$!)
+5. **Two-sample `t` test in `HoeffdingTreeRegressor` (`means_differ`):** Under weights/decay, replace $W_L, W_R$ by Kish counts $n_L = W_L^2 / W_{2,L}$, $n_R = W_R^2 / W_{2,R}$, with $df = n_L + n_R - 2$ and pooled variance $(S_L / W_L \cdot n_L + S_R / W_R \cdot n_R) / (n_L + n_R - 2)$ — again reducing identically to the unweighted $t$ test when $w_t \equiv 1, f = 1$.
+
+### 3.3 Empirical oracle measurements (`river 0.26.1` vs `v2.1.0` vs Kish/decayed) — Task `606`
+
+Measured directly against installed `river 0.26.1` (`HoeffdingTreeClassifier` with `GaussianSplitter`, `HoeffdingTreeRegressor`) and `rheon` `v2.1.0` (`143eb1f23`):
+
+1. **Frequency-weight behavior in `river 0.26.1` and `v2.1.0`:**
+   - Under `merit_preprune = False`, `rheon` matches `river 0.26.1` across fractional (`w = 0.05`), unit (`w = 1.0`), heavy (`w = 50.0`), and skewed (`90%` at `0.1`, `10%` at `9.1`, `E[w] = 1.0`, $n_{\text{kish}} = N / 8.29$) streams.
+   - At `w = 0.05`, `GaussianSplitter` / `GaussianObs` cannot emit positive variance until $\sum w > 1.0$ (row 33 in `river`); at `w = 1e-3` over 400 rows, classifier variance stays zero and regressor never reaches `grace_period = 20` or `min_child_weight = 5` (tail MAE `0.9847` vs `0.1239` at `w = 1.0`).
+   - At `w = 1e4` over 400 signal rows, regressor tail MAE degrades `2.8x` (`0.1239 -> 0.3519`) because raw `w` splits on every row with `eps -> 0` and inflated `t^2`.
+   - Across `w in {1e-10, 1e-3, 0.05, 1.0, 1e4, 1e10, 1e100}`, `v2.1.0` produces `0` NaNs on both classifier and regressor.
+2. **Pure-noise false splits over 20 seeds (`n = 1500, k = 4, grace_period = 50, delta = 1e-4, merit_preprune = True`):**
+
+| Regime | Classifier (`river` / `v2.1.0` freq) | Classifier (Kish $n_{\text{kish}}$) | Regressor (`v2.1.0` freq) | Regressor (Kish $n_{\text{kish}}$ + Kish $t$) |
+|---|---:|---:|---:|---:|
+| Undecayed, `w = 1` | `0/20` | `0/20` | `0/20` | `0/20` |
+| Undecayed, `w = 100` | `20/20` (`247` leaves in `river`) | **`0/20`** | splits (`max_diff = 2.90`) | **`0/20`** |
+| Undecayed, skewed `E[w] = 1` (`0.1` / `9.1`) | `3/20` | **`0/20`** | splits (`max_diff = 2.24`) | **`0/20`** |
+| Decayed `hl = 100`, `w = 1` | `0/20` (raw decayed $W$) | **`0/20`** | — | **`0/20`** |
+| Decayed `hl = 100`, `w = 100` | `20/20` (raw decayed $W$) | **`0/20`** | — | **`0/20`** |
+
+3. **Abrupt concept-drift recovery (regime flip at row 1,500; evaluated on rows 1,700–3,000, 10 seeds):**
+   - **Classifier** (accuracy): `hl = inf` (`v2.1.0`/`river`) **`0.0561`** -> `hl = 500` `0.8055` -> `hl = 150` **`0.9956`** -> `hl = 50` **`0.9930`**.
+   - **Regressor** (MAE, noise $\sigma = 0.25$, Bayes MAE `0.20`): `hl = inf` **`1.9597`** -> `hl = 500` `1.0433` -> `hl = 150` `0.3780` -> `hl = 50` **`0.2575`**.
+4. **Weight-scale invariance across 5 orders of magnitude (`0.001*w`, `1.0*w`, `100*w`, `hl = 150` on uneven exponential clock `dt ~ Exp(1.5)`):**
+   - Classifier (`n = 800`): **`0/800` prediction differences**, identical leaf count `(3, 3)`.
+   - Regressor (`n = 800`): **`max abs(pred) diff = 4.44e-16`** (2 ulps), identical leaf count `(4, 4)`.
+
+### 3.4 Exact `v72 -> v73` design & lazy decay layout (Task `606`)
+
+1. **Lazy $O(1)$ per-feature-per-row decay:**
+   - **Classifier (`HoeffdingTreeClassifier`):** Add `decay: Decay` and `clock: f64` to the tree; add `last_clock: f64`, `since_attempt: f64`, and `counts2: Vec<f64>` (`+16 + 8*C` B) to `ClfLeaf`; add `w2: f64` to `GaussianObs` (`40 -> 48` B). On visiting leaf `L` at `clock`, decay `L`'s counts (`* f`), `counts2` (`* f^2`), `mc_correct`/`nb_correct` (`* f`), and its active `k * C` observers once from `L.last_clock` to `clock`. When `half_life < inf`, clip candidate split range `[lo, hi]` to `[max(lo, pooled_mean - 3*sd), min(hi, pooled_mean + 3*sd)]` (computed via Chan merge over the `C` class observers with zero extra state) so an ancient decayed outlier cannot pin candidate thresholds forever.
+   - **Regressor (`HoeffdingTreeRegressor`):** Add `decay: Decay` and `clock: f64` per tree; add `w2: f64` to `TargetVar` (`24 -> 32` B); add `last_clock: f64` to `QoSlot` (`40 -> 56` B); add `last_clock: f64` and `since_attempt: f64` to `RegLeaf` (`35 -> 51` B). On `QoObserver::update`, decay **only the single touched slot** (`O(1)` per feature per row); flush all `<= max_slots` slots only at `grace_period` split evaluation (`best_split`), dropping underflowed slots (`w < f64::MIN_POSITIVE`) and computing exact Chan parallel merge (`w2 = a.w2 + b.w2`). When full at `max_slots` under finite `half_life`, evict a decayed-dead slot (`w < 1e-12 * leaf.stats.w`) before falling back to nearest-slot merge.
+   - **Cadence and thresholds under Kish/decay:** `grace_period` counts positive-weight rows since last split attempt (`since_attempt += 1.0`, avoiding steady-state stall when $W_{\infty} < \text{grace\_period}$); `min_child_weight` and `nb_threshold` test $n_{\text{kish}}$ instead of raw $W$; internal Poisson bagging in ARF/HAT/618 uses an internal `(weight, multiplicity)` update (`W += k*w`, `W2 += k*w^2`) so user weights remain scale-invariant while Poisson multiplicity `k` acts as true frequency.
+   - **Exact `v72 -> v73` loader (`load_v72_task_606`):** Restores `decay = Decay::Halflife(f64::INFINITY)`, `clock = 0.0`, `last_clock = 0.0`, `since_attempt = leaf.total() - leaf.last_split_attempt`, and `w2 = w` (or sets a legacy frequency flag if Option A keeps `v72` states on frequency weights).
+2. **Two user decisions required before landing `v73` code (DELEGATION §4):**
+   - **Undecayed weighted trees (`half_life = inf`):** **Option A (Recommended):** Switch `merit_preprune = True` (default) to Kish importance weights ($n_{\text{kish}} = W^2 / W_2$, removing both kinds from `test_weight_scale.py::EXCEPTIONS`, keeping unweighted streams bit-identical to `v2.1.0`/`river`, and keeping `merit_preprune = False` on `river`'s frequency-weight rule for parity; moves weighted `v2.1.0` streams + 5 `v72` fixtures, needing a Rule 5 choice on loaded `v72` states). **Option B (Conservative):** Keep frequency weights when `half_life = inf` (zero `v2.1.0`/`v72` moves) and activate Kish only when `half_life < inf` (or via an explicit `weight_kind` option).
+   - **`SCHEMA_VERSION` `72 -> 73` freeze:** Adding persisted `decay`/`w2`/`last_clock` fields requires the coordinator's single `72 -> 73` bump on `macos-aarch64` (Section 6).
+
+### 3.5 Sparse, unbalanced data and the adaptive leaf (Task `608`)
+
+We benchmarked `river 0.26.1` (`HoeffdingTreeClassifier(leaf_prediction="nba")`, taken first as the oracle) against `rheon v2.1.0` across 40+ synthetic sparse/unbalanced streams (`80%–99.8%` zeros; `1%–15%` minority classes; binary indicators, Zipf one-hot, continuous bursts, Poisson counts, dense+sparse mixtures, 3-class and 5-class) plus 4 bundled `river` datasets (`Phishing`, `Shuttle`, `ImageSegments`, `Bananas`).
+
+1. **Where `v2.1.0` already beats `river 0.26.1`:** Review 584's shared-term NB check (`M20-10`, preventing a 1-row rare class from winning on its prior alone) and non-permanent deactivation (`M20-3`) prevent `river`'s worst sparse/unbalanced collapses (e.g., on `1%` minority `S8`, `river` kills the root at `bal = 0.500` vs `v2.1.0` `0.797`; on 5-class mixed `[80/10/5/3/2]`, `river` gets `bal = 0.386, ll = 0.748` vs `v2.1.0` `0.582 / 0.361`; on `Shuttle`, `v2.1.0` gets `acc = 0.9939, ll = 0.0617` vs `river` `0.9905 / 0.0775`).
+2. **Concrete `rheon`-only defect fixed immediately under `SCHEMA_VERSION = 72`:**
+   - Under `merit_preprune = True`, `nb_log_score` sums `GaussianObs::log_pdf(xf)` over every feature where all seen classes have `var > 0`. When a sparse or near-constant feature has tiny positive variance (e.g., `1e-290` from rare `1e-145` values) and a row carries a spike (`1e10`, well inside `BOUND_X = 1e150`), `d^2 / (-2 v)` overflows to `-inf` for every class, wiping out all other informative features and causing `score_into` to emit `NaN` (`withheld_reason = "not_identified"`), whereas `river` skips `-inf` and returns finite probabilities (`0.9998 / 0.0002`).
+   - **Schema-72 fix (zero extra state, zero hot-path overhead, zero moves on normal streams):** Keep the hot path unchanged; on the `#[cold]` `!mx.is_finite()` path, omit any feature whose `log_pdf(xf)` overflows to `-inf` for **every** seen class (preserving M20-10's shared-term invariant and matching `river` to `< 1e-11` on remaining features), and if cross-feature `-inf` still leaves no finite score, fall back to the leaf's majority-class shares (`nb_class` returning `None` so `nb_correct` is not falsely credited).
+3. **Core statistical pathology shared by both `river 0.26.1` and `rheon v2.1.0`:**
+   - **Heteroscedastic Gaussian $O(1 / p_0)$ variance-ratio explosion:** For a sparse feature with firing rate $p_c \ll 1$, $\mu_c \approx p_c$ and $\sigma_c^2 \approx p_c (1 - p_c) \approx p_c$. On any nonzero $x_f = 1$, Gaussian `log_pdf` gives log-likelihood ratio $\Delta\ell(1) = \tfrac{1}{2}(1/p_0 - 1/p_1) + \tfrac{1}{2}\ln(p_0 / p_1) = O(1 / p_0)$ instead of $\ln(p_1 / p_0)$. Under class imbalance ($N_0 \gg N_1$), even on a **100% pure-noise** sparse feature ($p_0 = p_1 = p$), the minority class conditioned on having seen $\ge 1$ nonzero (`var > 0`) has $\hat{\sigma}_1^2 \ge 1 / N_1 \gg p \approx \hat{\sigma}_0^2$, creating `+40` to `+150` nat false log-odds swings (`p_true = 8.3e-53` on a `y = 0` row!). Even on a true-signal Zipf one-hot feature (`p_0 = 0.0067, p_1 = 0.25`, true `P(y=0) = 0.40`), Gaussian NB emits `3.9e-29` (`+72.8` nats vs true `+3.62` nats).
+   - **Double harm to `adaptive` (`nb_correct >= mc_correct`):** Either sparse-noise false positives push NB raw accuracy below majority's `90–98%`, collapsing `adaptive` to pure `majority` (`bal = 0.50`), OR when NB ties/beats majority on 0/1 accuracy, `adaptive` activates NB and incurs `2x–4x` worse log-loss than constant `majority`.
+   - **M20-10 blind spot on sparse multiclass:** Requiring every seen class to have `var > 0` drops dense informative features whenever one rare class (e.g., `1%` class `c2` in `[90/9/1]`) is identically `0.0` on those features.
+4. **Empirical oracle comparison (`10`-seed single-leaf means + full-tree real datasets) of Zero-Inflated Hurdle NB (`h64`, exact Welford `(nz_n, nz_mean, nz_s)` on `x != 0`, Empirical-Bayes Beta prior centered at leaf pooled rate `m = 2` + Empirical-Bayes nonzero variance shrinkage `nu_0 = 5` toward leaf pooled nonzero variance) vs compact algebraic recovery (`h48`, `nz_n` only) vs `v2.1.0` and `river 0.26.1`:**
+
+| Benchmark (`acc / bal / ll`) | `mc` | `river 0.26.1` (`nba`) | `v2.1.0` (`nba`) | `h48` (`nz_n` only) | **`h64` Hurdle (`acc_ge`)** | **`h64` Hurdle (`brier`)** |
+|---|---|---|---|---|---|---|
+| `sparse_bin` (92/8, 10 seeds) | `0.919 / 0.500 / 0.282` | `0.896 / 0.534 / 0.352` (full) | `0.919 / 0.500 / 0.282` | `0.919 / 0.500 / 0.282` | **`0.954 / 0.735 / 0.151`** | **`0.954 / 0.735 / 0.151`** |
+| `dense_plus_sparse` (92/8, 10 seeds) | `0.919 / 0.500 / 0.282` | `0.918 / 0.622 / 0.296` (full) | `0.941 / 0.743 / 0.739` | `0.978 / 0.922 / 0.090` | **`0.982 / 0.924 / 0.052`** | **`0.982 / 0.924 / 0.052`** |
+| `sparse_burst` (95/5, 10 seeds) | `0.950 / 0.500 / 0.198` | `0.957 / 0.621 / 0.199` (full) | `0.950 / 0.525 / 0.243` | `0.950 / 0.500 / 0.198` | **`0.982 / 0.862 / 0.073`** | **`0.982 / 0.862 / 0.073`** |
+| `zipf_onehot` (96/4, 10 seeds) | `0.957 / 0.500 / 0.178` | `0.966 / 0.535 / 0.153` (full) | `0.963 / 0.687 / 0.592` | `0.957 / 0.500 / 0.178` | **`0.965 / 0.717 / 0.133`** | **`0.965 / 0.723 / 0.132`** |
+| `3class_zero_rare` (`[90/9/1]`, 10 seeds) | `0.904 / 0.333 / 0.349` | `0.926 / 0.462 / 0.309` (full) | `0.908 / 0.505 / 0.316` | `0.975 / 0.931 / 0.068` | **`0.975 / 0.931 / 0.068`** | **`0.975 / 0.931 / 0.068`** |
+| `shifted_1e9` (`0` + `1e9`, 10 seeds) | `0.950 / 0.500 / 0.198` | — | `0.950 / 0.500 / 0.198` | `0.946 / 0.628 / 0.702` | **`0.980 / 0.828 / 0.094`** | **`0.980 / 0.828 / 0.094`** |
+| Full tree `REAL: Phishing` | `0.686 / 0.652 / 0.593` | `0.893 / 0.891 / 0.397` | `0.893 / 0.891 / 0.373` | — | `0.890 / 0.889 / 0.325` | **`0.906 / 0.906 / 0.268`** |
+| Full tree `REAL: Shuttle(5k)` | `0.920 / 0.500 / 0.278` | `0.992 / 0.966 / 0.113` | `0.992 / 0.971 / 0.090` | — | **`0.994 / 0.972 / 0.099`** | **`0.994 / 0.972 / 0.095`** |
+| Full tree `REAL: ImageSegments` | `0.127 / 0.126 / 2.037` | `0.799 / 0.795 / 1.749` | `0.804 / 0.799 / 1.640` | — | **`0.818 / 0.814 / 1.146`** | **`0.818 / 0.814 / 1.146`** |
+| Full tree `REAL: Bananas` (dense) | `0.553 / 0.502 / 0.691` | `0.677 / 0.662 / 0.645` | `0.665 / 0.642 / 0.655` | — | **`0.665 / 0.642 / 0.655`** | `0.663 / 0.637 / 0.647` |
+
+   - **Why `h48` fails:** Recovering $S_+ = S - n_0 \mu \mu_+$ algebraically suffers catastrophic cancellation on binary `{0, 1}` and large-offset (`1e9`) sparse features, leaving tiny positive rounding noise that fires a degenerate Gaussian. Exact Welford `(nz_n, nz_mean, nz_s)` (`h64`, `+24` B/observer) has zero cancellation at any scale and reduces **bit-for-bit identically to `v2.1.0`** on every dense non-zero stream (`Bananas`, dense heteroscedastic `N(0, 1)` vs `N(0, 4)`, balanced Gaussian, and all `v72` fixtures).
+   - **Adaptive switch rule (`acc_ge` vs `brier` vs `ll`):** Switching on raw log-loss (`nb_ll < mc_ll`) is unsafe (collapses `ImageSegments` from `80.4%` to `11.7%` accuracy and drops `Bananas` `66.5% -> 61.5%`). Bounded Brier score (`nb_brier < mc_brier`) never collapses on `ImageSegments` (`81.8%`) and beats `acc_ge` on `Phishing` (`90.6% / ll 0.268` vs `89.0% / ll 0.325`), `Shuttle`, and `zipf_onehot`, while `acc_ge` + `h64` preserves exact `v2.1.0` switching semantics on dense streams.
+   - **Exact `v72 -> v73` layout & decisions needed (DELEGATION §4):** Adding `(nz_n, nz_mean, nz_s)` to `GaussianObs` (`40 -> 64` B, or `72` B with Task `606`'s `w2`, shrinking max active leaves at `256 KiB` by `37.5%`) and choosing between automatic zero-inflated hurdle under `merit_preprune = True` vs opt-in flag, and between `acc_ge` vs `brier` adaptive switching, require user approval (state-cap / default change) and the coordinator's single `SCHEMA_VERSION 72 -> 73` `macos-aarch64` fixture freeze (`load_v72_task_608` initializing `nz_n = obs.n, nz_mean = obs.mean, nz_s = obs.s`, preserving dense `v72` states bit-for-bit).
+
+---
+
+## 4. Architectural Question 2: Ensemble size inside `max_state_bytes` (and `stream.rs` headroom)
+
+### 4.1 Exact per-family byte accounting
+
+Every tree and ensemble model keeps **strictly bounded per-group packed state** (`state_bytes() <= reserved_bytes() <= max_state_bytes`, default `262_144` B = 256 KiB, ceiling `67_108_864` B = 64 MiB), **gracefully stops growing / deactivates observers at cap without refusing rows (`HeldCap`)**, and **refuses at build time** if `min_state_bytes > max_state_bytes`.
+
+First, bound `Adwin` cleanly: an `Adwin` with `max_buckets = M` (default `5`) and `max_width = W_max` (default `2048` in trees/ensembles, giving $\le 11$ levels, vs `u64::MAX` unbounded) holds at most `L_max = floor(log2(W_max)) + 1` levels $\times (M + 1)$ buckets $\times 32$ B (`total, variance, min, max` = 4 `f64`s) plus 64 B header:
+$$
+\text{adwin\_bytes}(M, W_{\max}) = 64 + 32 (M + 1)\bigl(\lfloor \log_2 W_{\max} \rfloor + 1\bigr).
+$$
+At $M = 5, W_{\max} = 2048$ (12 levels): `64 + 32 * 6 * 12 = 2,368` B worst case (and for `Fixed(1.0)` binary error where `min`/`max` are unused, `64 + 16 * 6 * 12 = 1,216` B).
+
+| Model family | Exact packed bytes formula (`k` features, `C` classes, `T` targets, `M` ensemble members) | Minimum viable state (`min_state_bytes`) | At-cap graceful degradation |
+|---|---|---|---|
+| **621 Linear leaves (`hoeffding_tree_regressor`)** | Per leaf adds `leaf_model_bytes`: SGD-perceptron = `8 * (k + 1) + 24 * k` (weights + online feature mean/var for standardization) + `16` (`fmse_mean`, `fmse_model`) = `32*k + 24` B; online `EwRidge` = `4*(k+1)*(k+2) + 8*(k+1) + 16` B (packed upper triangle). | `T * (reg_struct(1,0) + leaf_model_bytes + reg_obs_reserve(k, max_slots))` | Same promise-ranked observer deactivation (`obs_reserve`); leaves keep their linear weights (no new splits once `struct_bytes` hits cap). |
+| **615 ARF Classifier** | `M` active trees + up to `M` background trees (`B_bg <= M`) + `2 * M` bounded ADWINs (`adwin_bytes`). Active leaf observers only store the `m = max_features` sampled features (**`40 * m * C` B instead of `40 * k * C`!** — a $\sqrt{k}$ memory win!). | `M * (clf_struct(C, 1, 0) + 40*m*C + 2*adwin_bytes)` (with optional `bg_reserve` when warning detector enabled, or dynamic share `per_tree_cap / 2` while background tree is alive). | Divide `tree_budget = (cap - 2*M*adwin_bytes) / M`. When a tree has no background tree, active tree gets `tree_budget`; while a background tree exists, split `tree_budget` 50/50 (running `enforce_cap` on the active tree before spawning the background tree so worst-case bytes never exceed `cap`). |
+| **615 ARF Regressor** | `T` targets $\times$ (`M` active + background trees + `2 * M` ADWINs), each leaf storing `m = max_features` QO observers (`m * (2 + 40 * max_slots)` B) + linear leaf if `adaptive`/`model`. | `T * M * (reg_struct(1,0) + leaf_model + m*(2 + 40*max_slots) + 2*adwin_bytes)` | Same `tree_budget = (cap / T - 2*M*adwin_bytes) / M`, 50/50 split while background tree is active. |
+| **616 HAT Classifier / Regressor** | Main tree + live alternate subtrees (in the same arena or dedicated alternate arena) + one bounded `Adwin` per internal branch (`adwin_bytes`). | Same as single tree + 1 branch `adwin_bytes` + 1 alternate root leaf reserve. | Cap both total nodes (`main + alternates`) and per-branch ADWINs: stop splitting main/alternate leaves once `struct + adwins + 1 obs_reserve > cap`, and refuse spawning new alternate subtrees (or drop the lowest-gain alternate) when `cap` cannot hold an extra active root + ADWIN. |
+| **617 AMF Classifier / Regressor** | Fixed per-node size: `node_bytes = 32` (parent/children/depth/time/split/weight/log_weight_tree) `+ 16*k` (`min[k]`, `max[k]`) `+ 8*C` (clf counts) or `+ 16` (reg `n, mean`). | `M * node_bytes` (1 root per tree; `T * M * node_bytes` for multi-target reg). | **Exact closed-form `max_nodes` derived automatically from `max_state_bytes`:** `effective_max_nodes = min(user_max_nodes, (cap / (M * T)) / node_bytes)`. Zero runtime eviction needed; once a tree reaches `effective_max_nodes`, splits stop cleanly while bounding boxes, counts/means, and CTW log-weights keep updating. |
+| **619 SGT Classifier / Regressor** | Per leaf: `32` B header + `k * (2 + 64 * max_bins)` B (`GradHessStats` per bin: `n, g_mean, g_s, h_mean, h_s, gh_c, x_thr` = 56–64 B). | `T * (40 + 32 + k * (2 + 64 * max_bins))` | Same promise-ranked observer deactivation as `HoeffdingTreeRegressor` (promise = `total_weight * abs(loss_mean)` or `g_s`). |
+| **620 AMRules** | Per rule: `32` B header + `16 * n_literals` + `leaf_model_bytes` + `24 * k` (per-feature anomaly `Mean`/`Var`) + `adwin_bytes` + `k * (2 + 40 * max_slots)` (active splitter). | `T * (default_rule_bytes)` | Hard-derive `max_rules` / active splitter count from `cap`: once `cap` is tight, drop expansion splitters on established rules (keeping their consequent + drift detector) and stop adding rules beyond budget; when drift deletes a rule, budget is immediately reclaimed. |
+| **618 Bagging / Boosting Wrappers** | `M` cloned inner `OnlineModel`s + `M` bounded ADWINs (for ADWIN/Leveraging modes) + `16 * M` (`correct_weight, wrong_weight` for boosting). | `M * (inner_min_bytes + adwin_bytes)` | Set each inner model's `max_state_bytes = (cap - overhead) / M` at build time and propagate `set_state_cap` cleanly; inner models enforce their own caps! |
+
+### 4.2 Sizing check against default `256 KiB` (`262,144` B)
+
+Concrete minimum footprints (`min_state_bytes`) for `M = 10` models, `max_features = round(sqrt(k))`, `W_max = 2048` (`adwin = 1,216` B binary / `2,368` B continuous), `max_slots = 32` (QO = `1,282` B/feature):
+
+| Workload (`M = 10`) | ARF Clf (`min_state_bytes`) | ARF Reg (`mean` leaves, `max_slots=32`) | AMF Clf (`nodes / tree` at 256 KiB) | Fits `256 KiB` default? |
+|---|---|---|---|---|
+| `k = 5, C = 2, T = 1` (`m = 2`) | `~26.9 KiB` (20 ADWINs + 10 roots) | `~73.5 KiB` | `~204` nodes/tree (`128` B/node) | **YES** (generous room) |
+| `k = 10, C = 2, T = 1` (`m = 3`) | `~27.7 KiB` | `~86.3 KiB` | `~126` nodes/tree (`208` B/node) | **YES** |
+| `k = 20, C = 5, T = 1` (`m = 4`) | `~33.1 KiB` | `~99.1 KiB` | `~66` nodes/tree (`392` B/node) | **YES** (emit `ReadinessWarning` on reg/AMF when headroom < 2 leaves/tree or < 32 nodes/tree) |
+| `k = 50, C = 5, T = 1` (`m = 7`) | `~39.0 KiB` | `~137.5 KiB` | `~30` nodes/tree (`872` B/node) | **YES** (`ReadinessWarning` suggesting `max_state_bytes >= 1_048_576`) |
+| `k = 50, C = 5, T = 5` (`m = 7`) | N/A (`T = 1`) | `~687.5 KiB` | `~6` nodes/tree | **Refused at build time** on reg (`687.5 KiB > 256 KiB`), message names exact minimum bytes |
+
+Key takeaway: Because ARF only observes `max_features = sqrt(k)` features per leaf (and bounded ADWINs use `~1.2–2.4 KiB` each), **default `max_state_bytes = 262_144` (256 KiB) works comfortably for all realistic 10-tree ensembles without raising the global cap**, while emitting a `ReadinessWarning` when headroom is tight and refusing cleanly at spec build time when `min_state_bytes > max_state_bytes`.
+
+### 4.3 `MAX_SOURCE_BYTES` extraction plan (prerequisite before adding new kinds)
+
+`tests/test_repo_hygiene.py` enforces `MAX_SOURCE_BYTES = 260_000` (and `docs/EXTENDING.md` warns at `250_000` B). Current file sizes on `delegate/2026-12-06`:
+- `crates/rheon-polars/src/stream.rs`: **`254,356` B** (`5.6 KB` left)
+- `crates/rheon-polars/src/bank.rs`: **`253,614` B** (`6.4 KB` left)
+- `crates/rheon-polars/src/spec.rs`: **`249,768` B** (`10.2 KB` left)
+- `python/rheon/_spec.py`: **`245,648` B** (`14.4 KB` left)
+
+**Mandatory refactor before wiring any new `ModelKind` in Wave 3B:**
+1. Extract `AnyModel` enum + `dispatch!` + `restore` + `build_one` from `crates/rheon-polars/src/stream.rs` into `crates/rheon-polars/src/stream/any_model.rs` (frees ~35–50 KB in `stream.rs`).
+2. Keep all new tree/ensemble `ModelKind` config structs and validation helpers in `crates/rheon-polars/src/spec/tree.rs` and `crates/rheon-polars/src/spec/ensemble.rs`, and their `*_cfg` builders in `crates/rheon-polars/src/stream/model_cfgs.rs` (or `stream/tree_cfgs.rs`).
+3. Keep all new output/coef field layouts in `crates/rheon-polars/src/bank/fields.rs` (`bank.rs` untouched).
+4. Place all new Python spec builders in `python/rheon/_spec_tree.py` (already exists or new dedicated family module) and `python/rheon/_spec_ensemble.py`, keeping `_spec.py` purely as re-exports.
+
+---
+
+## 5. Architectural Question 3: How random draws are tested
+
+Every randomized tree/ensemble (`ARF`, `HAT`, `AMF`, `618` bagging/boosting) follows the exact Philox discipline established by `bandit` (`tests/test_bandit.py::TestPoliciesAndPhilox`) and `random_cut_forest`:
+
+### 5.1 Deterministic Philox stream architecture
+
+- **PRNG:** `rheon_core::philox::philox4x64` with `key = [seed, group_hash]`, `counter = [j, lane, n, slot]`, where `seed: Option<u64>` defaults to `None` (resolved to `0` or bank-assigned default matching `bandit`/`half_space_trees`/`random_cut_forest` per PLAN 589).
+- **Frozen lane assignments (extending `crates/rheon-core/src/philox.rs`):**
+  - `LANE_ARF_POISSON = 4` (per-row, per-tree Poisson($\lambda$) draws: `j = (tree_idx << 32) | block`, `n = rows_learned`)
+  - `LANE_ARF_SUBSPACE = 5` (per-leaf feature subspace selection without replacement: `j = (tree_idx << 32) | leaf_creation_id`, `n = subspace_draw_seq`)
+  - `LANE_HAT_BOOTSTRAP = 6` (per-row leaf Poisson(1) bootstrap draws)
+  - `LANE_AMF_CUT = 7` (per-tree, per-node Mondrian exponential split times, coordinate selection, uniform cut thresholds: `j = (tree_idx << 32) | step_block`, `n = rows_learned`)
+  - `LANE_ENSEMBLE_DRAW = 8` (618 bagging/boosting Poisson & resampling draws)
+- **Cross-platform distributions in `philox.rs` (pure integer + `libm`):**
+  - `poisson(rate, stream) -> u64`: exact Knuth algorithm (`exp(-rate)` product of `u01_open` draws) for `rate <= 30.0` (covers `lambda = 1` and `lambda = 6` in exact arithmetic via `libm::exp`), and Hormann's PTRS transformed-rejection algorithm (via `libm::log`, `libm::lgamma`) for `rate > 30.0`, capped cleanly to avoid runaway loops on extreme boosting `lambda`.
+  - `exponential(rate, stream) -> f64`: `-libm::log(u01_open(w)) / rate`.
+  - `sample_without_replacement(k, m, stream)`: partial Fisher-Yates using `philox::below`.
+- **Invariants held by contract tests:**
+  1. `predict` matches `step` to the bit on every row (random draws happen only on learning, never inside `predict`, or for prediction-time draws advance no state).
+  2. Zero-weight rows (hard rule 9) do not advance `n` or touch any Philox counter; the stream with zero-weight rows matches the stream without them bit-for-bit.
+  3. Chunk invariance (1 chunk vs 7-row chunks vs 1-row chunks) and `save_bytes`/`load_bytes` mid-stream are bit-identical.
+  4. Seed, group key, and spec name produce independent draw streams.
+
+### 5.2 Three-tier statistical & oracle test suite (modeled on `test_bandit.py`)
+
+1. **Tier 1 — Direct draw-distribution goodness-of-fit tests (Rust unit tests in `philox.rs`):**
+   - `poisson(lambda)` for $\lambda \in \{0.5, 1.0, 6.0, 29.9, 30.1, 100.0\}$ over $N = 20{,}000$ Philox draws: assert empirical mean and variance within $4\text{ SE}$ of $\lambda$, Pearson $\chi^2$ goodness-of-fit $p > 10^{-3}$ against exact Poisson PMF, and exact continuity across the $\lambda = 30$ algorithm switch.
+   - `exponential(rate)` over $N = 20{,}000$ draws: Kolmogorov-Smirnov $D_N < 1.95 / \sqrt{N}$ ($p > 10^{-3}$) and mean/variance within $4\text{ SE}$.
+   - `sample_without_replacement(k, m)` over $N = 20{,}000$ draws: single-feature marginal inclusion rate within $4\text{ SE}$ of $m / k$ and pairwise inclusion rate within $4\text{ SE}$ of $m(m-1)/(k(k-1))$.
+2. **Tier 2 — Deterministic component & exact-recursion parity:**
+   - For fixed draws / deterministic sub-components (e.g., AMF CTW `log_weight_tree` recursion and backward aggregation, SGT `GradHessStats` variance and $F$-test p-value, AMRules Cantelli anomaly score and variance ratio, linear leaf FMSE switching, Oza boosting $\lambda$/weight updates): exact numerical agreement against `river` or longhand equations from the papers to `< 1e-12`.
+3. **Tier 3 — Multi-seed accuracy / calibration oracle bands (`tests/test_second_opinion_grids.py` + `oracles.toml`):**
+   - Modeled directly on `test_bandit.py::TestPoliciesAndPhilox::test_lints_posterior_mean_and_variance_match_ridge_posterior` and the 50-seed `river` grids in `test_hoeffding_tree_{classifier,regressor}.py`:
+   - Run 20–50 independent seeds on standardized stationary AND abrupt-drift streams (`SEA`, `Agrawal`/axis-aligned tree, `Friedman` + shift, `Bananas`-like 2D nonlinear boundary) for both rheon and `river 0.26.1` (using unbugged `river` paths or fixed paper references where `river 0.26.1` has verified bugs from Section 2.2).
+   - Register mean accuracy / log-loss / Brier / tail MAE gap against `river` in `oracles.toml` (tightening-only ledger) and verify via two-sample $t$/bootstrap interval that rheon's distribution of accuracy/loss matches or beats `river` (and strictly beats `river` on post-drift recovery where `river` suffers from the `ADWINBagging`/`HAT`/`SGT` bugs!).
+
+---
+
+## 6. Explicit Linux `SCHEMA_VERSION 72 -> 73` staging plan
+
+### 6.1 The host constraint
+
+- `v2.1.0` shipped `SCHEMA_VERSION = 72`. Per `CLAUDE.md` hard rule 5 and `DELEGATION-2026-12-06.md` §4 & §7, each new `ModelState` variant (Tasks `615–620`) and any struct-layout addition to existing Hoeffding trees (Tasks `606`, `621`) belongs to the branch's single `SCHEMA_VERSION` `72 -> 73` bump.
+- On this Linux (`x86_64`) host, bumping `SCHEMA_VERSION` `72 -> 73` requires regenerating all `28` existing `rheon-polars` current fixtures (`v73`), which stamps `writer = "linux-x86_64"`. However, `crates/rheon-polars/tests/state_fixtures.rs:4965` hard-asserts `assert_eq!(current.writer, f.writer)` against all archived `v61..=v72` fixtures (all written on `"macos-aarch64"`). Relaxing line 4965 or spoofing `writer` is forbidden by §4.
+- Meanwhile, pure `rheon-core` structs and modules (not yet adding a `ModelState` variant to `v72`, or using `#[serde(default, skip_serializing_if = ...)]` only when `v72` fixture bytes stay 100% unchanged and default specs emit identical bytes) keep `SCHEMA_VERSION = 72` and all `49` `rheon-core` + `28` `rheon-polars` fixtures completely green.
+
+### 6.2 Staged delivery workflow on `delegate/2026-12-06`
+
+1. **Stage A (on this Linux host, `SCHEMA_VERSION = 72`):**
+   - Complete every `SCHEMA_VERSION = 72` compatible improvement for Tasks `606` and `608` (verifying zero moves on existing `"macos-aarch64"` `hoeffding_tree_*` fixtures, or documenting any Rule 5 move explicitly in §6).
+   - Perform the `stream.rs` / `spec.rs` / `_spec.py` file-size extraction (`< 250 KB`) cleanly before adding any tree/ensemble plumbing.
+   - Build complete, production-quality, oracle-verified `rheon-core` implementations for `621`, `615`, `616`, `617`, `619`, `620`, `618` (with full `OnlineModel` impls, `has_shape()`, `state_bytes()` / `reserved_bytes()`, `philox` distribution tests, `crate::oracle` + longhand + `river 0.26.1` accuracy/parity verification, and x86-64 release ABBA timings), keeping `ModelState` / `SCHEMA_VERSION = 72` untouched OR gating any `72 -> 73` loader step cleanly so `scripts/quick.sh --base 143eb1f23 --extended` stays 100% green on every push.
+2. **Stage B (coordinator's single `72 -> 73` freeze on `macos-aarch64`):**
+   - At merge, the coordinator folds all `task_<n>` `v72 -> v73` loader steps and new `ModelState` variants into its single `SCHEMA_VERSION = 73` bump on `macos-aarch64`, copies `v72/` fixtures, regenerates all current fixtures under `writer = "macos-aarch64"`, freezes one fixture per new variant/form (`bank_arf`, `bank_hat`, `bank_amf`, `bank_sgt`, `bank_amrules`, `bank_ensemble`, `hoeffding_tree_regressor_linear`, `hoeffding_tree_decayed`), and runs the arm64 ABBA timing checks.
+
+---
+
+## 7. Recommendation and implementation order
+
+### 7.1 Key dependency decision: `621` (linear leaves) before `615` (`ARF`)
+
+PLAN 615 notes *"First to build after 614"*, while `river`'s `ARFRegressor` (615), `HoeffdingAdaptiveTreeRegressor` (616), and `AMRules` (620) **all default to `leaf_prediction = "adaptive"` with linear leaf models**. Building `621`'s leaf-model abstraction (`LeafLinear`: standardized online SGD/perceptron + optional online ridge + faded-MSE adaptive selector) **first** — or as the very first shared module before `615` — avoids implementing `ARFRegressor` with mean-only leaves and immediately rewriting its leaves, byte accountant, and fixtures in `621`.
+
+For **intervals (`621` part 2)**:
+- Because `hoeffding_tree_regressor` **already** supports bank-level `conformal=` (symmetric, asymmetric, multi-level, `emit_conformal_p`), do **not** duplicate global ACI inside the tree.
+- Add **heteroscedastic local interval support** cleanly via either (a) exposing per-leaf residual scale $\hat{\sigma}_{\text{leaf}} = \sqrt{S / (W - 1)}$ (already maintained in every `RegLeaf::stats` at **0 extra bytes**!) to normalize bank conformal scores (optional future `conformal` extension) or (b) opt-in per-leaf `DdSketch` quantile leaves (`leaf_quantiles`) explicitly accounted inside `max_state_bytes` (note cost: `~1–4 KiB` per leaf, so opt-in only, default off). Keeping default `leaf_prediction = "mean"` on `hoeffding_tree_regressor` ensures **zero output moves** on existing `v2.1.0` specs while `ARFRegressor` / `HATRegressor` / `AMRules` can default to `"adaptive"`!
+
+### 7.2 Recommended build order
+
+| Step | Task(s) | Rationale | Dependencies & shared primitives introduced |
+|---:|---|---|---|
+| **1** | **614** (this note) | Settles decay/Kish math, byte accounting, `river 0.26.1` bugs, Philox test plan, and `72 -> 73` staging. | None. |
+| **2** | **606** (`Hoeffding` trees under weights & decay) | Settles frequency vs Kish effective weight $n_{\text{kish}} = W^2 / W_2$ and exponential forgetting semantics on single trees before forests wrap them. | Existing `hoeffding_tree_{classifier,regressor}`. |
+| **3** | **608** (Classifier adaptive leaf on sparse, unbalanced data) | Fixes single-tree `adaptive` (`nba`) leaf quality before ARF (`615`) and HAT (`616`) inherit it as their default leaf predictor! | Existing `hoeffding_tree_classifier`. |
+| **4** | **Prereq + 621** (`stream.rs` split + linear leaves & intervals) | Extracts `stream/any_model.rs` (`< 250 KB`), builds shared `LeafLinear` + faded-MSE selector (`mean` / `model` / `adaptive`) for `HoeffdingTreeRegressor`, and verifies conformal / local interval options. | `606`, existing `conformal` & `hoeffding_tree_regressor`. |
+| **5** | **615** (Adaptive Random Forest — clf & reg) | Highest-impact online tree ensemble; reuses `hoeffding_tree_*`, `LeafLinear` (`621`), bounded `Adwin`, and new `philox` Poisson/subspace helpers. | `606`, `608`, `621`, `philox` (`LANE_ARF_*`), `drift::Adwin`. |
+| **6** | **616** (Hoeffding Adaptive Tree — clf & reg) | Reuses tree arenas, `LeafLinear` (`621`), `philox` Poisson(1), and `drift::Adwin` for per-branch alternate subtrees (fixing `river`'s parent-overwrite & `traverse` bugs). | `606`, `608`, `621`, `drift::Adwin`. |
+| **7** | **617** (Aggregated Mondrian Forest — clf & reg) | Self-contained, fast, exact CTW probability calibration, zero split-threshold tuning, exact `max_nodes` from `max_state_bytes`. | `philox` (`LANE_AMF_CUT`). |
+| **8** | **619** (Stochastic Gradient Trees — clf & reg) | Self-contained second-order gradient/hessian tree with bounded QO quantizer and $F$-test (fixing `river`'s double-sigmoid, `left_dlms +=`, and quadratic reset bugs). | `special` ($F$/Beta survival already in `rheon-core`), bounded QO pattern. |
+| **9** | **620** (AMRules) | Reuses bounded QO splitter, `LeafLinear` (`621`), and per-rule `Adwin` with bounded rule count under `max_state_bytes`. | `621`, `qo`, `drift::Adwin`. |
+| **10** | **618** (Online Bagging & Boosting wrappers) | Broadest plumbing surface (wraps any arbitrary rheon classifier/regressor `Spec` / `OnlineModel`, nested `ModelState`, subdivided `max_state_bytes`); building last ensures every new tree kind is wrappable out of the box and implements corrected Oza/ADWIN/Leveraging algorithms. | `philox` (`LANE_ENSEMBLE_DRAW`), `drift::Adwin`, nested `Spec` / `AnyModel` architecture. |
+
+### 7.3 Open questions for the user / coordinator (logged in `DELEGATION-2026-12-06.md` §6)
+
+1. **Order of `621` vs `615`:** Confirm building `621`'s shared `LeafLinear` right before `615` (ARF) so `ARFRegressor` ships with `leaf_prediction = "adaptive"` from day one (matching `river`), rather than shipping mean-only ARF first and changing its default in `621`.
+2. **Default `hoeffding_tree_regressor` `leaf_prediction`:** Keep `"mean"` as default on `hoeffding_tree_regressor` (zero moves on `v2.1.0` specs) while defaulting `arf_regressor` / `hat_regressor` / `am_rules` to `"adaptive"`, or change `hoeffding_tree_regressor`'s default to `"adaptive"` (requires `Moves:` and user approval per §4). Recommendation: keep `"mean"` on `hoeffding_tree_regressor`, default `"adaptive"` on the new kinds.
+3. **Wrapper API shape for `618`:** Expose two explicit specs (`bagging` with `method="oza" | "adwin" | "leveraging"`, and `boosting` with `method="oza" | "adwin" | "bole"`) taking an inner `base: dict` spec, vs separate constructors (`bagging_classifier`, `bagging_regressor`, `adwin_bagging`, `leveraging_bagging`, `adaboost`, `adwin_boosting`). Recommendation: two polymorphic specs (`online_bagging` / `online_boosting`, or `bagging` / `boosting`) matching rheon's unified spec style where classifier vs regressor output schema is inferred from the wrapped spec.
+4. **SGT multi-class (`619`):** `river`'s `SGTClassifier` is binary-only (`BinaryCrossEntropyLoss`). Confirm whether `sgt_classifier` should support binary + one-vs-rest / softmax multi-class from the start (reusing `C` trees or vector leaf logits) or match `river`'s binary scope first. Recommendation: support arbitrary `C >= 2` (binary uses 1 logit tree; $C > 2$ uses $C$ per-class softmax logit trees sharing `cap / C`, matching `ew_class`/`hoeffding_tree_classifier`'s general `classes` contract).

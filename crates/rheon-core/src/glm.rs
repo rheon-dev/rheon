@@ -409,7 +409,16 @@
 //! half-life holds the commit too, its ordinary rows owning a fit of so few
 //! effective rows: at 10 rows two of four streams had not committed in
 //! 3,000 rows, their buffers growing toward the cap (at 20 rows all four
-//! committed by 1,024).
+//! committed by 1,024). Once the pooled deviance step is active (`w/(w + n)
+//! ≤ 1/16`), the stored curvature `G` is also re-read at the stepped fit `β₁`
+//! before adding the row: under these links `W(η) = η^(−p/(p − 1))/(p − 1)²`,
+//! so `β'Gβ = Σ v_i W_i η_i²` scales as `c²` under a uniform scale shift
+//! `β → c β` (and for Gamma `p = 2`, `β'G(β)β ≡ Σ v_i` identically at every
+//! `β`). Multiplying the decayed `G` by `(β₀'Gβ₀ / β₁'Gβ₁)^(p / (2 (p − 1)))`
+//! moves the past rows' curvature with the fit (`0` extra state, exact on a
+//! uniform level shift), curing the `½ ln(N/n₀)` stale-curvature lag past a
+//! refit cap while leaving extrapolated rows (`w/(w + n) > 1/16`) and
+//! out-of-domain steps untouched.
 //!
 //! A refit given up or failed leaves `G` the
 //! rows' curvature at fits scored from the start, which stand for no rows
@@ -478,6 +487,8 @@ use level::Level;
 
 #[cfg(test)]
 mod collapse_tests;
+#[cfg(test)]
+mod curvature_tests;
 #[cfg(test)]
 mod guard_tests;
 mod level;
@@ -1091,6 +1102,11 @@ struct Work {
     /// the ownership condition can fail.
     #[cfg(test)]
     unowned_commit: bool,
+    /// Post-step curvature rescaling switched off ([`Glm::prox_learn`]), so
+    /// the tests that hold the cure for the stale-curvature lag can compare
+    /// directly against frozen curvature on the same seeds.
+    #[cfg(test)]
+    stale_curvature: bool,
     /// Every adaptive check's commit before the ownership condition, and
     /// the deletion's move it read ([`Glm::run_refit`]).
     #[cfg(test)]
@@ -1124,6 +1140,36 @@ impl PartialEq for Work {
 #[inline]
 fn at(i: usize, j: usize) -> usize {
     i * (i + 1) / 2 + j
+}
+
+/// `(u' A u, v' A v)` for `A` symmetric, its lower triangle packed row by
+/// row in `a`, computed in a single pass over `a`.
+#[inline]
+fn quad_packed_pair(a: &[f64], u: &[f64], v: &[f64]) -> (f64, f64) {
+    let mut su = 0.0;
+    let mut sv = 0.0;
+    for i in 0..u.len() {
+        let row = i * (i + 1) / 2;
+        let a_row = &a[row..row + i + 1];
+        let (mut ou, mut ov) = (0.0, 0.0);
+        for j in 0..i {
+            let aij = a_row[j];
+            ou += aij * u[j];
+            ov += aij * v[j];
+        }
+        let aii = a_row[i];
+        let ui = u[i];
+        let vi = v[i];
+        su += ui * (aii * ui + 2.0 * ou);
+        sv += vi * (aii * vi + 2.0 * ov);
+    }
+    (su, sv)
+}
+
+#[cfg(test)]
+#[inline]
+fn quad_packed(a: &[f64], v: &[f64]) -> f64 {
+    quad_packed_pair(a, v, v).0
 }
 
 /// Factor `(A + P) = L Lᵀ` into `l`, `P` the diagonal penalty in `pen`;
@@ -1861,25 +1907,63 @@ impl Glm {
                 None => return false,
             }
         };
-        let cw = weight * (mu / (eta_w * p1 * p1));
-        work.g.clear();
-        work.g.extend_from_slice(&gram[j]);
-        let x = &work.x;
-        for i in 0..k {
-            let cx = cw * x[i];
-            for (m, xm) in x.iter().enumerate().take(i + 1) {
-                work.g[at(i, m)] += cx * xm;
-            }
-        }
         let moved = (u - eta).clamp(-cfg.max_step, cfg.max_step);
         let scale = moved / q;
-        if !(work.g.iter().all(|v| v.is_finite()) && scale.is_finite()) {
+        if !scale.is_finite() {
+            return false;
+        }
+        work.s.clear();
+        work.s
+            .extend(beta[j].iter().zip(&work.d).map(|(&b, &d)| b + scale * d));
+        if !work.s.iter().all(|v| v.is_finite()) {
+            return false;
+        }
+        // Re-read the past rows' curvature at the new fit when this step
+        // was gated on the pooled deviance form (`w/(w + n) ≤ 1/16`): under
+        // the inverse and power links `W(η) = η^(-p/(p - 1)) / (p - 1)²`,
+        // so `β' G β = ∑ v_i W_i η_i²` scales as `c²` when every row's `η`
+        // moves by a factor `c` (and for Gamma `p = 2`, `β' G(β) β ≡ ∑ v_i`
+        // identically at every `β`). Scaling the decayed `G` by
+        // `(β₀' G β₀ / β₁' G β₁)^(p / (2 (p - 1)))` keeps `G` tracking the
+        // current curvature without distorting extrapolated or out-of-domain
+        // rows where `pooled_rows` is `None`.
+        let mut curv_scale = 1.0;
+        #[cfg(test)]
+        let rescale_curv = !work.stale_curvature;
+        #[cfg(not(test))]
+        let rescale_curv = true;
+        if rescale_curv && pooled_rows.is_some() && moved != 0.0 {
+            let (q0, q1) = quad_packed_pair(&gram[j], &beta[j], &work.s);
+            if q0 > 0.0 && q1 > 0.0 && q0.is_finite() && q1.is_finite() {
+                let ratio = q0 / q1;
+                let gamma = if p1 == 1.0 {
+                    ratio
+                } else {
+                    ratio.powf(0.5 * (p1 + 1.0) / p1)
+                };
+                if gamma > 0.0 && gamma.is_finite() {
+                    curv_scale = gamma;
+                }
+            }
+        }
+        let cw = weight * (mu / (eta_w * p1 * p1));
+        let g_old = &gram[j];
+        work.g.resize(g_old.len(), 0.0);
+        let x = &work.x;
+        for i in 0..k {
+            let row = i * (i + 1) / 2;
+            let cx = cw * x[i];
+            let dst = &mut work.g[row..row + i + 1];
+            let src = &g_old[row..row + i + 1];
+            for m in 0..=i {
+                dst[m] = src[m] * curv_scale + cx * x[m];
+            }
+        }
+        if !work.g.iter().all(|v| v.is_finite()) {
             return false;
         }
         std::mem::swap(&mut gram[j], &mut work.g);
-        for (b, d) in beta[j].iter_mut().zip(&work.d) {
-            *b += scale * d;
-        }
+        std::mem::swap(&mut beta[j], &mut work.s);
         true
     }
 

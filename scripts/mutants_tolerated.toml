@@ -608,12 +608,12 @@ the stream, its rows counted one each \
 [[tolerated]]
 file = "crates/rheon-core/src/robust/quantile_refit.rs"
 function = "Robust::refit_quantile"
-mutation = "replace match guard !done with true"
-line_has = "(Pass::Newton(h), Some(b)) if !done => {"
+mutation = "replace match guard !done && (accel_maj || matches!(pass, Pass::Newton(_))) with true"
+line_has = "if !done && (accel_maj || matches!(pass, Pass::Newton(_))) =>"
 kind = "below-error"
 why = """on the pass the stop accepts, the mutant also damps the step: a \
 step that moves no fitted value by more than `1e-10` of the scale, which \
-lowers `F` or raises it within `F`'s rounding, so `damped` returns it \
+lowers `F` or raises it within `F`'s rounding, so `damped_step` returns it \
 whole. Measured over 120 streams (seeds 200-239 at `τ` 0.5, 0.9 and 0.25, \
 400 rows, refit at 300): 0 of 48,000 predictions moved"""
 
@@ -640,7 +640,9 @@ why = """at `|r| = h` both arms are `τh` (or `(τ − 1)h` at `r = −h`) in re
 file = "crates/rheon-core/src/robust/quantile_refit.rs"
 function = "stream_row"
 mutation = "replace < with <="
-line_has = "    if r[i].abs() < h {"
+line_has = """fn stream_row(rows: &Rows<'_>, r: &[f64], i: usize, h: f64, tau: f64) -> RowUpdate {
+    if r[i].abs() < h {"""
+columns = [19]
 kind = "tie"
 why = """a row at `|r| = h` exactly, a residual against the scale times the width, is a band row or a nudge; the two part nowhere else."""
 

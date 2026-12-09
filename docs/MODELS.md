@@ -2898,6 +2898,9 @@ or a ranking into an expected value, or wherever a target should only move
 one way with a feature and nothing else is assumed of the shape. The fit is
 scikit-learn's `IsotonicRegression` on the same rows and weights: over every
 row, over a window of rows or of the clock, or on rows weighed by a decay.
+On a continuous feature, pass a window (`window_rows` or `window_size`) or
+round the column upstream (for example `pl.col("score").round(3)`) so distinct
+values stay under `max_state_bytes`.
 
 Its parameters, their defaults and what each refuses are in its
 [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.isotonic),
@@ -3250,7 +3253,9 @@ Its parameters, their defaults and what each refuses are in its
 [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.hoeffding_tree_regressor),
 and the fields it writes in [OUTPUTS.md](OUTPUTS.md#hoeffding_tree_regressor).
 It takes no exponential decay (`half_life`, `lam`, `min_settled_frac`) and no
-hard window, and reads weights as frequency weights.
+hard window, and reads weights as frequency weights: scaling every weight also
+scales `grace_period`, `min_child_weight`, and the split bound, so normalize
+importance weights near mean 1.
 
 #### The update
 
@@ -5120,6 +5125,17 @@ and its start's rows until it starts, at most its share of
 `max_state_bytes`: on a stream the normal fits, which never rejects the
 normal, that share.
 
+#### Tied and lattice values
+
+Every family above fits a continuous density to the target values. When at
+least half the buffered rows share one value, as on coarse tick grids or
+zero-inflated series, the median absolute deviation is zero and the start
+falls back to the scaled mean absolute deviation once the Kish sample size
+passes four. On a point mass large enough that a continuous density's
+likelihood grows without bound as the scale approaches zero (such as
+Student's t with more than half the weight at one point), the fit stays
+withheld as `not_converged` rather than collapsing.
+
 #### Example
 
 **It finds the distribution it did not see made.** This code fits a normal
@@ -6505,7 +6521,9 @@ Its parameters, their defaults and what each refuses are in its
 [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.hoeffding_tree_classifier),
 and the fields it writes in [OUTPUTS.md](OUTPUTS.md#hoeffding_tree_classifier).
 It takes `label` in place of `targets`, takes no exponential decay or hard
-window, and reads weights as frequency weights.
+window, and reads weights as frequency weights: scaling every weight also
+scales `grace_period`, `nb_threshold`, and the split bound, so normalize
+importance weights near mean 1.
 
 #### The update
 
@@ -6515,13 +6533,17 @@ Each leaf keeps class weights `n_c` and, while active, one Gaussian observer
 `(W, mean, S, min, max)` per feature and class. Under `"majority"`, the leaf
 predicts class shares `n_c / Σ n`; under `"naive_bayes"`, Gaussian naive Bayes once the
 leaf's weight reaches `nb_threshold`; under `"adaptive"` (the default), whichever of
-the two has predicted more of the leaf's learned weight right. Every
+the two has predicted more of the leaf's learned weight right. With
+`merit_preprune = True`, naive Bayes scores only features where every seen class has
+positive variance. On a row where a feature's log-density overflows to `-inf` for every
+seen class, that feature is left out of every class's sum; if no finite score remains,
+the leaf falls back to its majority class shares. Every
 `grace_period` of learned weight, each feature scores `n_splits` equally spaced
 thresholds between its observed min and max via Gaussian CDF splits under
 `"info_gain"`, `"gini"` or `"hellinger"` (two classes only):
 
 ```text
-eps = sqrt(R^2 ln(1 / delta) / (2 W))        R = 1 ("gini"), log2(max(classes seen, 2)) (otherwise)
+eps = sqrt(R^2 ln(1 / delta) / (2 W))        R = 1 ("gini"), sqrt(2) ("hellinger"), log2(max(classes seen, 2)) ("info_gain")
 split when  G(best) - G(second) > eps   or   eps < tau
 ```
 

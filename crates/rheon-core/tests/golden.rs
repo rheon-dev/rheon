@@ -1630,6 +1630,7 @@ fn hoeffding_tree_regressor_golden() {
         max_depth: None,
         min_weight: 0.0,
         max_state_bytes: None,
+        ..Default::default()
     })
     .unwrap();
     let mut got = Vec::new();

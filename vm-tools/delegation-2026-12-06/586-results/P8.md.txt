@@ -1,0 +1,202 @@
+# P8: dependence, deco and the covariance family (v200 / pre584 / v210)
+
+Part P8 of PLAN 586, 2026-12-05 09:00-09:55, M4 Pro (arm64, 14 cores, 48 GB). Shas: v200 `5122b435e`, pre584
+`3d174eac1`, v210 `143eb1f23`; the six P0 binaries and the four P0 venvs. Nothing built, no code changed. x86: pending
+I1/I2 (no `intel/` yet); F fills those columns.
+
+**Lanes.** Count work (proofs, allocations, state, native instructions, lldb hit counts) ran 09:00-09:17 while P7 held
+the lock (single-threaded). Timing lock held **09:17:11-09:37:50**: ABBA 6x5 (09:19, load 1.7-2.1) and 12x20 (09:20-09:24,
+load 1.6-5.8), 36 CPU Counters recordings (09:25-09:36, load 2.4-7.0), direct `time` (09:36, load 6.5-6.8), Python ABBA
+(09:36-09:37, load 5.5-6.5). Each block's `uptime; ps` is in its raw file. A user process `.venv/bin/python` (one core)
+and macOS's `mediaanalysisd` ran throughout; P7 exported traces (one core) during the first minutes.
+
+## Commands and raw files (all under `results/P8.raw/`, `README.md` there lists each)
+
+| what | command | raw |
+|---|---|---|
+| proofs, allocations, state | `bin/<sha>.default {proof,allocs,state} P8 ew_class` (1 thread) | `proof.txt`, `counts.txt` |
+| native instructions | `bin/<sha>.default time 3 <ids>` (P7 held the lock) | `ins.txt` |
+| ABBA | `abba.sh`: `tools/ab_583.py --mode bin --a bin/$BASE.$L --b bin/v210.$L --rounds R --reps N --suite <ids>`; BASE pre584 (all 21 that pre584 has) and v200 (deco, deco_blocks, rcov, ew_cov_lags, ew_class); R x N = 6 x 5 (set 1) and 12 x 20 (set 2) | `abba-*.txt`, `abba12-*.txt` |
+| best / p25 | `time.sh`: `time 10`, 2 passes x 3 shas x 2 layouts | `time.txt`, `time.summary.txt` |
+| CPU Counters | `record-batch.sh` (xctrace `polars-cpu-counters`, `loop <case> 6`): 11 cases at v210 + pre584, deco_blocks at v200, 11 more at v210, dependence r2 at both; read with **P5's `sample_counters.py`** (per sample, block frames only); splits with P5's `buckets.py`/`incl.py`/`chains.py` and a new `leafsplit.py` | `traces/`, `counters.summary.txt`, `*.buckets.txt`, `*.incl.txt`, `*.leaves.txt` |
+| allocation sites, re-learn and Newton counts | lldb: malloc breakpoints inside `rheon_budget_model_rows`; hit counts of `edges_from`, `remember_shares`, `MiTables::new` (mi.rs:341) and of `level_of`/`mean_u`/`share` over one block (`time 1 <case>`) | `lldb_*.txt`, `dependence.*.txt`, `deco_bounded.newton.v210.txt` |
+| Python (no native case for ew_class diag) | `pyabba.sh`: `ab_583.py --mode py` of `py/scripts/p8bench.py --rows 100000 --repeats 5`, 4 rounds, PyPI v200/v210 and the aligned v200a/v210a | `pyabba-{default,aligned}.txt` |
+
+Method notes:
+- Per-row figures from the counters: instructions per row from `time` (native `proc_pid_rusage`), cycles = instructions /
+  the recording's IPC; mispredicts and L1D misses = per-kilo-instruction x instructions. Shares of cycles by function come
+  from the samples; per-function IPC is not readable (P5's note).
+- ABBA verdict: "counts" = beyond the control in both layouts in at least one set, with instructions agreeing.
+- The deco v200 trace is P6's (`results/P6.raw/traces/deco.v200.default.r1.xml.gz`).
+- The bank-level Python cases have no symbols (the wheels are stripped): their causes are read from the native cases.
+
+## Proofs (each case reached its path)
+
+- Every model case `predicted 1000/1000` at each sha it runs, except `rcov` (0/1000: it emits block statistics; held by
+  `tests/workloads.rs`). `dep_*`: `n_eff` 200.0 (the 200-row window full), `dep_decay` 1064.8; withheld reason `None` on
+  every block row at v210.
+- Refused by design: every new model at v200; `deco_bounded` at pre584 (no `level` field); `dependence`, `ew_cov_k5`,
+  `ew_cov_lw*`, `pca` have no budget case at v200.
+- Digests (`time.summary.txt`): identical pre584 = v210 for 20 of 21 cases; **moved: `dependence`** (M14-9's re-learn, by
+  design). `deco` moved v200 -> pre584 (PLAN 551's ratio level), `deco_blocks` too. Layouts agree to the bit at every
+  sha. `dep_mi` is **identical at pre584 and v210** (MI and Miller-Madow on unit weights) with +5.3% instructions.
+- **Re-learn fires (M14-9)**, one 1,000-row block of the budget case (`time 1 dependence`, lldb): `edges_from` 495 hits
+  = **45 re-learns x 11 margins**, `MiTables::new` 45 (every re-learn rebuilds every table), `remember_shares` 45; at
+  pre584 0. The rank cadence (`rank_every_rows` 10) checks drift 100 times a block: **45% of checks fire, on i.i.d.
+  uniform rows** (`Shape::Linear`, no drift). B2d's commit recorded 3.4% of rows for one stationary pair; with 10 pairs
+  any one margin's drift rebuilds all.
+- **deco_bounded Newton**: 1,000 `level_of` calls, **2,816 evaluations of `mean_u`/`share`** in the block (2.82 a row).
+- Allocations per row of the block: **`dependence` 5.20 calls, 5,310 B a row at v210** (pre584 0.0 when not first in
+  the run; deterministic over 3 runs and in either position); its setup 11,115 calls / 10.8 MB vs 1,267 / 0.67 MB.
+  Every other P8 case 0.000 a row at every sha (the 0.226 a row printed for whichever case runs first is the process's
+  first-use cost, not the case's). Call sites (lldb, 60 hits): `edges_from`'s `collect` of each margin's
+  `(value, weight)` pairs and its edges, `MiTables::new` (mi.rs:341), `remember_shares` (mi.rs:408), all under
+  `relearn_edges` inlined into `refresh_periodic_ranks`: ~118 allocations a re-learn.
+- State (msgpack after warm-up + block; no P8 model fills a bound): dependence 49,647 -> 52,413 B (+2,766: the learned
+  shares a pair kept for the drift test), dep_* +44-54 B, pca +26 B, deco 784 (v200) -> 878 B, deco_blocks 877 -> 1,025 B,
+  others unchanged. `held_state None` for every case (no accountant figure on these paths).
+
+## Results (arm64; x86 pending I1/I2)
+
+ns/row: ABBA set 1 minimum of B (v210) and A (base), default / aligned (direct `time` in `time.summary.txt` agrees within
+its higher load's noise). Ratios: B/A median, set 1 then set 2, control (A'/A) range. Instructions: native per row.
+Cycles, IPC, mispredicts, L1D: v210 recording (base where recorded).
+
+### dependence (new since 2.0.0; base pre584)
+
+| rank | case | what the row does | ns/row v210 (d / a) | vs pre584, d / a (ctl) | counts? | instr/row (vs base) | cycles/row, IPC | mispred/row (% cyc @14) | L1D/row | allocs/row (B) | state B | top functions (% cycles, v210) | verdict | cause, from the counters |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | dependence (budget: 10 features x 1 target, W=200, all five measures, 16 bins, rank every 10) | MI+MM read of 10 pairs a row, Kendall counters, Spearman/xi refresh every 10 rows, **edges re-learned where drifted** | 19,496 / 19,640 | **1.275 (0.98-1.03) / 1.269 (0.97-1.03)**; set 2 1.267 / 1.274 | **yes** | 320,226 -> 387,930 (**+21.1%**) | 82,538 (pre584 65,087), 4.70 (4.92) | 1,014 (17.2%) vs 734 (15.8%) | **62.5 vs 13.8** | **5.20 (5,310)** vs 0 | 52,413 | mi_from_slice 16.0, slice iter 10.7, sign_cmp 9.0, Kendall update 7.6, log 6.9, sort (all) 20.3, edges_from 6.7 incl. | br (17.2%) | **+17.5k cycles a row: the re-learn +11.0k (63%)** = `edges_from` (11 sorts of 200 pairs) 5.57k + the rest of the re-learn (gather, drift test, table rebuild, `remember_shares`) 4.58k + malloc/free 0.84k; **the MI read +6.7k (38%)** (`log` +1.2k, the cell loops +4.6k); Spearman/xi refresh, Kendall, eviction flat (`dependence.buckets.txt`). 45 re-learns a block, ~245k cycles each. L1D misses x4.5 and +280 mispredicts a row come with it (fresh tables; sorting) |
+| 2 | dep_xi (xi alone, rank every 10) | sorts a pair's window at the cadence | 3,701 / 3,862 | 0.998 / **1.037 (0.96-1.01)**; set 2 1.034 / **1.040** | no (aligned only) | 78,215 -> 81,899 (+4.7%) | 16,090 (15,519), 5.09 | 183 (15.9%) | 5.0 | 0 | 22,295 | sort/partition ~25, spearman_and_xi 7 | br | +571 cycles: `refresh_periodic_ranks`' own frame (842) appears (the doubling / gate re-read, M14-4); no re-learn (no MI) |
+| 3 | dep_kendall | incremental Kendall counters | 4,243 / 4,112 | **1.041 (0.98-1.01)** / 1.012; set 2 1.046 / 1.009 | no (default only) | 81,182 -> 82,227 (+1.3%) | 17,458, 4.71 | **284 (22.8%)** | 6.7 | 0 | 22,292 | sign_cmp 43.1, KendallCounters 35.4 | **br** | not profiled at pre584; +1.3% instructions |
+| 4 | dep_mi (MI + MI-MM, W=200) | MI of 10 pairs from the bin table | 6,657 / 7,028 | 0.988 / 1.060 (1.01-1.05); set 2 1.015 / 1.009 | no | 144,481 -> 152,074 (+5.3%), **digest identical** | 29,529 (29,366), 5.15 (4.92) | 215 (10.2%) | 7.8 | 0 | 31,809 | mi_from_slice 41.3, slice iter 20.6, log 15.3 | i/l | cycles +0.6%: the +7.6k instructions (Kish's size for MM, M14-7; the one-bin test) run at higher IPC |
+| 5 | dep_decay (MI, no window) | MI read, decayed table | 8,531 / 8,575 | 0.979 / 1.011; set 2 1.000 / 0.997 | no | 231,999 -> 244,518 (+5.4%) | 36,225 (37,001), 6.75 (6.27) | 21.5 | 7.1 (21.6) | 0 | 25,207 | mi_from_slice 56.0, log 36.0 | i | level; IPC up |
+| 6 | dep_spearman | Spearman refresh every 10 | 3,793 / 3,915 | level both sets | no | 82,250 -> 83,344 (+1.3%) | 16,439, 5.07 | 181 (15.4%) | 10.3 | 0 | 22,301 | centered_avg_ranks 10.6, sorts | br | — |
+
+**Each measure's share** of the v210 budget row (82.5k cycles, `dependence.buckets.txt`): MI read 36.5k (44%: mi_from_slice
+13.3k, log 5.7k, cell loops 17.5k), **re-learn 11.0k (13%)**, Spearman+xi refresh 15.8k (19%), Kendall 11.5k (14%),
+eviction 3.1k, the rest 3.6k. The one-measure cases are each level against pre584 in time: the regression lives only where
+MI and a rank measure share a window (the re-learn reads the ranks' value ring; a window of bins alone keeps no values).
+
+### deco (2.0.0 model: base v200; deco_bounded new: no base)
+
+| rank | case | what the row does | ns/row v210 (d / a) | vs v200, d / a (ctl) | vs pre584 | counts? | instr/row v200 -> pre584 -> v210 | cycles/row, IPC | mispred, L1D /row | allocs | state B | top functions (% cycles) | verdict | cause |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | deco_bounded (k=20, `level="bounded"`) | the ratio level's sums + **g_n⁻¹ by warm-started Newton**, 2.82 trapezoid evaluations a row | 624-677 (direct; p25 686) | — | — | — (new) | 8,564 (**2.6x deco**) | **2,587, IPC 3.31** | 0.25, 9.6 | 0 | 927 | **share 61.1 + mul 9.3 (the trapezoid loop: 1,825 cycles a row, ~650 an evaluation)**, level_of 1.1 | i/l (IPC 3.3: a dependent add chain and a divide a node) | **5.1-5.5x the ratio default** (B2d recorded 3.8x at 811 vs 215 ns/row): ~230 nodes an evaluation (5,241 instructions a row in `share` / 2.82), ~2.8 cycles a node: the `num`/`dnum` accumulations are serial |
+| 2 | deco (k=20) | ratio level, loglik, standardiser | 110.6 / 109.5 | **1.112 (0.63-1.00) / 1.126 (0.96-1.03)**; set 2 1.113 / 1.101 | 1.024 / 1.040 (set 1 a SLOWER); set 2 level | **yes vs v200** | 2,990 -> 3,191 -> 3,291 (+10.1%) | 494 (v200 452), 6.67 | 0.02, 3.4 | 0 | 878 (784) | block_sums_into 11.7, advance_ratio 11.6 incl. | i | **v200 -> v210 +41 cycles: `advance_ratio` +57-62 (PLAN 551's ratio level, the user's 26th exception)**, CC5 `warming`/`level_short`/wrapper +8, other frames -20 (P6 found the same) |
+| 3 | deco_blocks (k=20, 2 blocks of 10) | as deco, 3 correlation values | 183.4 / 181.9 | **1.104 (0.67-1.00) / 1.103 (0.98-1.02)**; set 2 1.074 / 1.088 | 1.006 / 1.011 level | **yes vs v200** | 4,310 -> 4,814 -> 4,931 (+14.4%) | 768 (v200 695), 6.42 | 0.17, 5.6 | 0 | 1,025 (877) | block_sums_into 9.9, comparison_bound 7.6, memmove 6.4, loglik_in 30 incl. | i | **v200 -> pre584 +64 cycles: `advance_ratio` 9.5 -> 95 (+86)**; pre584 -> v210 +9: CC5 (wrapper +5, level_short 2.3) |
+
+**Python, 2.0.0's data and specs** (`pyabba-*.txt`, 100k rows, v200 -> v210, default / aligned, controls within
+0.96-1.03): `deco blocks` k=20 in **4 blocks 1.178 / 1.178** (351 -> 410 ns, +59-66 ns), **2 blocks 1.100 / 1.083**
+(+21-26 ns), `deco` 1.129 / 1.090 (+19-21 ns), against the bank-row constant `seqtest` 1.130 / 1.150 (+9-10 ns). The 4-block
+row carries 10 correlation values (4 blocks + 6 pairs) to the 2-block row's 3: its +50-56 ns past the bank constant is
+about 3.3x the 2-block's +12-17 ns, the ratio of values. **The ratio level costs about 5 ns a correlation value**; P6's
+"deco, blocks 1.19x" is that and the bank's per-row constant.
+
+### ew_cov and shrinkage (new options: base pre584; ew_cov_lags 2.0.0)
+
+| rank | case | ns/row v210 (d / a) | vs pre584, d / a (ctl) | counts? | instr/row pre584 -> v210 | cycles/row, IPC | x ew_cov_k5 (time d / a; instr) | top functions (% cycles) | verdict | cause |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | ew_cov_k5 | 48.2 / 48.6 | **1.058 (0.93-1.01) / 1.057 (1.00-1.02)**; set 2 1.055 / 1.057 (controls 0.89-1.09, 0.97-1.08) | **yes** (set 1) | 1,593 -> 1,649 (+3.5%) | 213 (201), 7.73 | 1 | predict_into 37.2, upper_rows_map (correlation) 17.4 | i | +12.4 cycles: CC5's wrapper and hooks (+56 instr: AnyModel 4.6 + step_row_into 6.0 vs step_into 9.2) and **`upper_rows_map`'s correlation +12.6 cycles with no source change in it** (inlining or layout; the aligned layout reads the same 1.057) |
+| 2 | ew_cov_lw_k5 (Ledoit-Wolf) | 92.3 / 90.6 | 0.982 / 1.019; set 2 level | no | 3,014 -> 3,091 (+2.6%) | 400, 7.73 | **1.91 / 1.86; 1.87** | predict_into 15.9, Fourth::learn 11.9 (49 cycles), shrunk 41 incl., **memset + bzero 24 cycles (6%)** | i | shrinkage's own cost +187 cycles over k5: fourth moments 49, the shrunk read 41 + its copy 16, shrink_into 13, a zero-fill through `write<f64>` -> `_platform_memset`/`__bzero` 24 a row (`chains.py`) |
+| 3 | ew_cov_oas | 64.7 / 66.1 | 1.000 / 1.037 (a SLOWER); set 2 level | no | 2,224 -> 2,287 (+2.8%) | 295, 7.76 | **1.34 / 1.36; 1.39** | predict_into 22.7, shrunk 48 incl. | i | the shrunk read and its copy; no fourth moments |
+| 4 | ew_cov_fixed_shrink (0.1) | 66.9 / 63.6 | 1.036 (d SLOWER) / 1.023; set 2 level | no | 2,054 -> 2,106 (+2.5%) | 282, 7.48 | **1.39 / 1.31; 1.28** | predict_into 28.8, shrunk 33 incl. | i | as OAS without its estimate |
+| 5 | ew_cov_lw (k=20) | 621 / 626 | level | no | 12,044 -> 12,121 (+0.6%) | 2,642, 4.59 | vs `ew_cov` k=20 (443 / 455, 7,205 instr; P6): **1.40 / 1.38; 1.68** | Fourth::learn 18.4, mul 8.5 | i/l | O(k²) fourth moments a row |
+| 6 | ew_cov_raw_loglik | 182.9 / 182.9 | 1.026 / 1.035 (a SLOWER); set 2 level | no | 4,675 -> 4,727 (+1.1%) | 744, 6.35 | 3.8 / 3.8; 2.87 | log 6.1, read_with_precision 3.9 | i | the loglik's factor read a row |
+| 7 | ew_class_lw (k=20, 3 classes) | 1,545 / 1,573 | level both sets | no | 37,852 -> 37,945 (+0.2%) | 6,450, 5.88 | vs ew_class **1.22 / 1.14; 1.16** | Fourth 278 cycles, shrink 432 incl., shrunk 220 | i | LW over the pooled moments: +880 cycles over ew_class (5,570) |
+| 8 | ew_cov_lags (2.0.0; base v200) | 660.5 / 612.4 | vs v200 1.002 / 0.990; vs pre584 level | no | 16,698 -> 16,541 -> 16,608 (-0.5%) | 2,763, 6.01 | — | iter 34.0, predict_into 19.5, EwLagCov::update 16.9 | i | level |
+| 9 | rcov (2.0.0; base v200) | 589 / 593 | vs v200 1.003 / 1.001; vs pre584 level | no | 18,137 -> 18,135 -> 18,173 (+0.2%) | 2,410, 7.54 | — | closure 35.7, next_back 35.6 | i | level |
+| — | ew_class (k=20 full; reference) | 1,367 / 1,305 | **vs v200 0.900 / 0.891 FASTER**; vs pre584 level | faster | 38,798 -> 32,691 -> 32,812 | 5,570, 5.89 | — | factorize 1,234, score 2,824 incl. | i | task 479 (P6) |
+
+**The user's open trade-off (PLAN 27.6), arm64 v210:** Ledoit-Wolf **x1.86-1.91** time (x1.87 instructions) over
+`ew_cov_k5`, OAS **x1.34-1.36** (x1.39), fixed **x1.31-1.39** (x1.28); at k=20 LW x1.38-1.40 (x1.68); `ew_class` LW
+x1.14-1.22 (x1.16). The recorded 27.6 figures (LW 1.84-1.94, OAS 1.32-1.36, fixed 1.20-1.28) hold; fixed reads a little
+higher in time here (64-67 ns, inside a 13 us block's spread). x86 owed by I1/I2.
+
+### pca (new: base pre584)
+
+| rank | case | ns/row v210 (d / a) | vs pre584, d / a (ctl) | counts? | instr/row | cycles/row, IPC | top functions (% cycles) | verdict | cause |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | pca_oja (k=20, q=1) | 126.7 / 136.3 | **1.065 (0.91-1.04) / 1.082 (0.98-1.01)**; set 2 1.079 (SLOWER) / 1.078 | **yes** (set 1) | 3,277 -> 3,691 (**+12.6%**) | 549 (505), 6.72 | read_into 21.1, mul 9.0, dot 6.6, learn_oja 6.4 | i | +44.5 cycles: **`name_nulls` -> `withhold_nan`'s scan of the outputs (`any<f64>`) 16.2**, the CC5 wrapper (`AnyModel::step_into`) 14.6, memmove +17.7, M19-6's kurtosis scale (`separated` 7.2 + `log` 7.9, a fourth-moment `dot` +7.8); `read_into` -41 |
+| 2 | pca (incremental SVD) | 314.6 / 317.5 | **1.039 (0.93-1.02) / 1.038 (0.93-1.01)**; set 2 1.041 / 1.034 (a SLOWER) | **yes** (set 1) | 6,316 -> 6,742 (+6.7%) | 1,330 (1,285), 5.07 | dot 26.8, mul 21.7, orthogonalize_rows 8.8 | i/l | +45 cycles: `withhold_nan` scan 12.9, fourth-moment `dot` +10, wrapper; bisect: +4.5% at d14470add (M19-6), +2.4% CC5 |
+| 3 | pca_ccipca | 157.3 / 169.7 | 1.037 / **1.051 (0.93-1.10)**; set 2 1.056 / 1.066 (a SLOWER) | no (one layout a set) | 3,497 -> 3,916 (+12.0%) | 666 (629), 5.88 | read_into 13.4, mul 12.2, learn_ccipca 6.9 | i | +37 cycles, as pca_oja (+419 instructions: the same constant across the three methods) |
+
+### ew_class diagonal (2.0.0; no native case): Python only
+
+| case | ns/row v200 -> v210 (d; a) | B/A d / a (ctl) | counts? | past the bank constant |
+|---|---|---|---|---|
+| ew_class diag k=20, 3 classes | 289 -> 320; 283 -> 320 | **1.136 / 1.134** (0.96-1.01) | yes | +22 / +27 ns (seqtest +8.9 / +10.3) |
+| ew_class diag k=5 | 217 -> 242; 214 -> 240 | **1.133 / 1.124** | yes | +16 / +16 ns |
+| ew_class full k=20 | 1,738 -> 1,539 | 0.900 / 0.903 FASTER | — | — |
+
+The diagonal model's extra grows only ~0.4 ns a feature (k=5 -> 20): a per-row cost of about 15 ns besides the bank's
+constant, not the k-long scoring loop. Its source since 2.0.0 adds, per class and row, the `all(var + add > 0)` pass and
+`diagonal_jitter` guard (ewclass.rs:1430-1446), the cached `diag_log_det`, and CC5's `own_reason` and per-class target
+weights; which of these carries the 15 ns needs a native case (`ew_class_diag`, a rebuild window) or symbols in the wheel.
+
+## Findings, ranked
+
+1. **dependence +27% in time (1.27 both layouts, both sets), +21.1% instructions, 5.2 allocations and 5.3 KB a row, 4.5x
+   the L1D misses: M14-9's re-learn fires on 45% of the drift checks on stationary i.i.d. rows** and costs 63% of the
+   rise (11.0k of 17.5k cycles a row; each re-learn sorts 11 margins and rebuilds every table, ~245k cycles, ~118
+   allocations). The drift test's threshold, half a bin's share (1/32 at 16 bins), is below a 200-row window's own
+   sampling spread of a share (sqrt(p(1-p)/200) = 0.035 at the median), so the window's turnover alone trips it. The other
+   38% is a dearer MI read alongside it (+6.7k cycles; `dep_mi` with edges learned once is level).
+2. **deco_bounded is 5.1-5.5x the ratio default** (624-677 vs 122 ns; 2,587 cycles a row at IPC 3.3): 2.82 trapezoid
+   evaluations a row of ~230 nodes, each node a divide and two serially dependent accumulations (70% of the row).
+3. **deco +11% and deco_blocks +7-10% vs v200 (counted, both layouts)** = PLAN 551's ratio level (`advance_ratio` +57-86
+   cycles) plus CC5 (~+8); level vs pre584. Through Python the ratio level costs ~5 ns a correlation value: deco blocks
+   with 4 blocks 1.18x, 2 blocks 1.08-1.10x, deco 1.09-1.13x, the bank constant 1.13-1.15x.
+4. **ew_class diagonal 1.13x through Python (both layouts, k=5 and k=20)**: ~15 ns a row past the bank's +9-10 ns, nearly
+   flat in k; not attributable without a native case.
+5. **pca family +4-8% (pca, pca_oja counted in set 1), +6.7-12.6% instructions**: a constant ~+420 instructions / ~+40
+   cycles in all three methods: `name_nulls`' NaN scan of the outputs every row (13-16 cycles), the CC5 wrapper, M19-6's
+   kurtosis scale (a fourth-moment dot and a `log` in the gap test).
+6. **ew_cov_k5 +5.6% (set 1 both layouts), +3.5% instructions**: CC5 plus +12.6 cycles in the correlation map whose source
+   did not change.
+7. **Shrinkage costs (27.6's open trade-off) confirmed on arm64**: LW x1.86-1.91, OAS x1.34-1.36, fixed x1.31-1.39 over
+   ew_cov k=5; LW x1.38-1.40 at k=20; ew_class LW x1.14-1.22. LW's row spends 24 of 400 cycles (6%) in a zero-fill call.
+8. Level: dep_mi, dep_decay, dep_spearman, dep_kendall/dep_xi (one layout each), ew_cov_lw/oas/fixed/raw_loglik,
+   ew_class_lw, rcov, ew_cov_lags; ew_class 0.89-0.90x vs v200 (P6's win, kept).
+
+## Candidate fixes (none made), expected gains (arm64, from these counters)
+
+| # | fix | bits | expected gain | meets |
+|---|---|---|---|---|
+| D1 | **dependence: re-learn into kept buffers** (the margins' `(value, weight)` scratch, the edges written in place, the tables cleared and refilled rather than `MiTables::new`, the learned shares' vector reused) | identical (same arithmetic, same order) | the 5.2 allocations and 5.3 KB a row; malloc/free 0.84k cycles (1.0%) and part of the L1D misses (62 vs 14 a row): **~1-3%** of the budget row | 586 |
+| D2 | **dependence: learn a margin's edges from the order the rank refresh already sorts** (the refresh sorts each pair's x and y over the same window in the same call; `edges_from` sorts them again) | identical where `edges_from` reads only the sorted values and their cumulative weights (to check at ties of value, where the weights' summation order could differ) | `edges_from` 5.57k cycles a row: **up to ~6.7%** | 586 |
+| D3 | **dependence: a drift test at the window's sampling spread** (a share moved by more than a multiple of `sqrt(p(1-p)/n_kish)` instead of `1/(2b)`) or re-learn only the drifted margins | moves outputs (which edges, when): settle by oracle (B2d's MI-within-0.025-nats check against learning every row) | up to the re-learn's 13% + the read's 8% (back toward pre584's 15.3 us); at minimum the 45% check rate on i.i.d. rows falls | 586 (M14-9) |
+| B1 | deco_bounded: keep `a·y` per node with the nodes (built once a column count; `share` multiplies it again every evaluation) | identical (the same product) | the loop's `mul` share (9.3%) in part: ~3-5% | — |
+| B2 | deco_bounded: two or four partial sums in `share`'s node loop (the serial `num`/`dnum` chains bound it at ~2.8 cycles a node) | moves the last bits of the level: settle against the quadrature oracle (`the_expected_row_estimate_is_its_beta_integral`) | ~1.5-2x on 70% of the row: **~30-40%** of deco_bounded | — |
+| P1 | pca (and every model whose `name_nulls` scans its outputs): write the withheld reason where the step writes the NaN, not by a scan of the outputs after it | identical | 13-16 cycles a row: pca_oja ~3%, ccipca ~2.5%, pca ~1% | 586 |
+| S1 | ew_cov shrinkage (LW): fill the zeroed scratch in the loop that writes it (no `memset`/`bzero` call for 2k floats) | identical | 24 of 400 cycles: **~6% of ew_cov_lw_k5**, less at k=20 | — |
+| — | P6's C3 (the wrapper for default-hook models) and C4 (deco's `own_reason` read once) apply here: deco ~1-2%, pca ~2-3%, ew_cov_k5 ~2-3% | identical | — | 586 |
+
+## Memory at the fullest state
+
+No P8 model has a bound its row path fills in these cases (`held_state None`, `state_over_cap None` everywhere).
+`dependence`'s state is bounded by its window (52,413 B at W=200, k=10 after the block, +2,766 B since pre584 for the
+learned shares); P11a owns the fullest-state table at the cap.
+
+## Open questions
+
+- Which part of the dependence MI read's +6.7k cycles is the relearned edges filling more joint cells (more `log`
+  calls) and which is other read work: `dep_mi` (edges learned once) is level, so it comes with the re-learn; a count of
+  non-empty cells or `log` calls a read at both shas would settle it (lldb is too slow for ~1.4M hits a block).
+- ew_class diagonal's ~15 ns a row (Python only): needs a native case.
+- `ew_cov_k5`'s +12.6 cycles in `upper_rows_map`'s correlation with no source change (aligned layout the same): inlining
+  of a caller, not attributed.
+- B2d's dependence wall times (5.4k -> 13.4k -> 5.2k ns/row) do not match this case (pre584 15.2-16.4k, v210 19.5-20.9k
+  ns/row natively, one thread): a different case, harness or unit; see Contradictions.
+
+## Contradictions
+
+- **dependence**: PLAN 586 section 2 quotes B2c/B2d wall time "5.4k -> 13.4k -> 5.2k ns/row", implying the re-learn's
+  cost was taken back; here the budget case runs 15.2k (pre584) -> 19.5k ns/row (v210) and the instruction rise (+21.1%)
+  matches the bisect's +21.0% from d14470add on. The re-learn did fall from every refresh (B2c, 13.4k) to the drifted
+  ones (B2d), but it still fires on 45% of checks on i.i.d. rows.
+- **deco_bounded / deco**: B2d's 811 vs 215 ns/row (3.8x) is 624-677 vs 122 ns here (5.1-5.5x); the deco default case
+  here is the k=20 budget case at one thread.
+- B2d's commit says the re-learn fires on "3.4% of rows" for a stationary pair; the budget case (10 pairs) fires on 4.5%
+  of rows, 45% of its 100 checks.
+- P6's "deco +11% vs v200, level vs pre584" is confirmed (1.10-1.13 vs v200; 1.01-1.04 vs pre584).

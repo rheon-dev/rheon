@@ -24,6 +24,10 @@
 //! values enter no ring. The ring holds `8 * window * k` bytes per group,
 //! capped by the spec's `max_state_bytes`, [`FEATURE_KS_MAX_STATE_BYTES`]
 //! (256 KiB) by default.
+//!
+//! **Math library.** Smirnov's asymptotic two-sample KS survival function has
+//! no platform counterpart and stops its series at a rounding comparison; it
+//! calls `libm::exp` and `libm::sqrt`.
 
 use std::collections::VecDeque;
 

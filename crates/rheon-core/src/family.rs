@@ -48,6 +48,11 @@
 //! mean `e^η` must stay below 1 and nothing in IRLS keeps it there. Its
 //! own start `η = 0` is `μ = 1`, where the weight `μ/(1 − μ)` is infinite,
 //! and statsmodels and glum both fail on a well-specified problem of it.
+//!
+//! **Math library.** [`StdMath`] calls the platform's `exp`, `ln`, and `powf`
+//! (used by `glm`). [`LibmMath`] calls `libm::exp`, `libm::log`, and
+//! `libm::pow` for recursive nonlinear Kalman filters where last-bit
+//! differences accumulate across rows.
 
 use serde::{Deserialize, Serialize};
 

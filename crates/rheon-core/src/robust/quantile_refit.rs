@@ -60,11 +60,41 @@
 //! short of the warm-up's three a coefficient (a half-life shorter than
 //! the stream's warm-up), is left as the stream built it.
 
-use super::{Robust, RowUpdate, WARM_ROWS};
+use super::{HuberScale, Robust, RowUpdate, WARM_ROWS};
 use crate::huber_refit::{
     REFIT_PASSES, REFIT_ROUNDING, REFIT_TOL, Rows, converged, fitted, pass_move, rebuild_scale,
     scale_of,
 };
+
+/// Consecutive non-contracting reversals (`dh * prev_dh < 0` with `|dh| >=
+/// 0.99 * |prev_dh|`) in the recomputed band half-width `h` before the refit
+/// freezes `h` and minimizes the fixed-band convex loss `F_h`. Discrete
+/// order-statistic swaps in `wmedian(|r|)` can put the coupled `(β, h)`
+/// iteration into a 2-cycle where each pass strictly lowers its own `F_{h_p}`
+/// without settling, while converging damped oscillations shrink `|dh|` and
+/// reset the counter.
+const H_FREEZE_CYCLE_REVERSALS: u32 = 8;
+
+/// Pass index at which a still-moving band half-width `h` is frozen so the
+/// remaining half of [`REFIT_PASSES`] solves the strictly convex fixed-`h`
+/// problem cleanly.
+const H_FREEZE_PASS: usize = REFIT_PASSES / 2;
+
+/// Consecutive sparse-band (`inside < k`) passes using the unit-weight
+/// majorizer before switching to Levenberg-Marquardt blended Newton. Streams
+/// that only step into the band on a handful of passes stay bit-identical to
+/// the unit-weight majorizer, while sparse tail bands that would crawl past
+/// 200 passes accelerate cleanly well before the cap.
+const MAJORIZE_ACCEL_RUN: u32 = 16;
+
+/// Minimum Levenberg-Marquardt outside-row weight `alpha` during accelerated
+/// sparse-band (`inside < k`) passes.
+const BLEND_ALPHA_MIN: f64 = 1e-6;
+
+/// Minimum single-pass scale ratio `s / prev_s` required to read `s <=
+/// REFIT_TOL * s0` as geometric scale collapse onto a point-mass face rather
+/// than a single-step drop away from large initial outliers.
+const SCALE_COLLAPSE_RATIO: f64 = 0.01;
 
 /// What a pass of the refit does to the buffered rows.
 #[derive(Debug, Clone, Copy)]
@@ -85,6 +115,10 @@ thread_local! {
     /// squares, Newton, the majorizer's -- and the Newton steps halved: what
     /// a test reads to see a branch run.
     pub(super) static PASS_KINDS: std::cell::Cell<[u32; 4]> = const { std::cell::Cell::new([0; 4]) };
+    /// Test-only switch forcing the pass loop to run to [`REFIT_PASSES`] so
+    /// the `ran_to_cap() -> solve_failures += 1` contract stays covered even
+    /// when every ordinary stream converges before the cap.
+    pub(super) static FORCE_CAP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Count a pass of kind `i` ([`PASS_KINDS`]); nothing outside tests.
@@ -96,6 +130,19 @@ fn count_pass(_i: usize) {
         v[_i] += 1;
         c.set(v);
     });
+}
+
+/// Whether tests requested running the refit loop to [`REFIT_PASSES`].
+#[inline]
+fn force_cap() -> bool {
+    #[cfg(test)]
+    {
+        FORCE_CAP.with(std::cell::Cell::get)
+    }
+    #[cfg(not(test))]
+    {
+        false
+    }
 }
 
 /// Halvings of a Newton step before the refit reads it as one that does
@@ -156,6 +203,7 @@ impl Robust {
         };
         let mut z = vec![0.0; k];
         let mut r = vec![0.0; n];
+        let mut absr = vec![0.0; n];
         // The passes' factor jitters are the refit's, not failures of the
         // fit, as in `huber`'s refit.
         let failures = self.solve_failures;
@@ -164,32 +212,116 @@ impl Robust {
         let mut spare = Vec::new();
         // The last pass's kind and the move it made ([`Self::refit_done`]).
         let mut last: Option<(usize, f64)> = None;
-        for _ in 0..REFIT_PASSES {
+        // Consecutive damped-step move tracker so a line-search floor cannot
+        // spin to the pass cap while leaving full steps bit-identical.
+        let mut last_damped: Option<(usize, f64)> = None;
+        // Band-freeze state: freeze `h` once the recomputed band oscillates,
+        // collapses geometrically onto a point-mass face, or reaches half
+        // the pass budget so the remaining passes minimize fixed-`h` convex
+        // `F_h`.
+        let mut h_frozen: Option<f64> = None;
+        let mut last_h: Option<f64> = None;
+        let mut s0: Option<f64> = None;
+        let mut prev_s: Option<f64> = None;
+        let mut prev_h: Option<f64> = None;
+        let mut prev_dh = 0.0f64;
+        let mut cycle_revs = 0u32;
+        // Adaptive Levenberg-Marquardt outside-row weight for sparse bands
+        // (`inside < k`) once a stream stays in `Pass::Majorize`.
+        let mut alpha = (kf / count).min(1.0);
+        let mut maj_run = 0u32;
+        for pass_idx in 0..REFIT_PASSES {
             passes += 1;
             let mut scale = None;
             let pass = match &beta {
                 None => Pass::LeastSquares,
-                Some(b) => match self.band_at(&rows, b, &vs, width, &mut r) {
-                    None => Pass::LeastSquares,
-                    Some(h) => {
-                        scale = Some(h / width);
-                        let inside: f64 = (0..n)
-                            .filter(|&i| r[i].abs() < h)
-                            .map(|i| v[i] / rows.w(i))
-                            .sum();
-                        if inside < kf {
-                            Pass::Majorize(h)
-                        } else {
-                            Pass::Newton(h)
+                Some(b) => {
+                    for (i, ri) in r.iter_mut().enumerate() {
+                        *ri = rows.y(i) - fitted(b, rows.x(i), intercept);
+                    }
+                    let h_opt = if let Some(h) = h_frozen {
+                        Some(h)
+                    } else {
+                        for (a, &ri) in absr.iter_mut().zip(&r) {
+                            *a = ri.abs();
+                        }
+                        let s_opt = scale_of(self.cfg.huber_scale, &absr, &vs).or_else(|| {
+                            if prev_h.is_some() {
+                                None
+                            } else if self.cfg.huber_scale == HuberScale::Mad {
+                                scale_of(HuberScale::Rms, &absr, &vs)
+                            } else {
+                                None
+                            }
+                        });
+                        match s_opt {
+                            Some(s) => {
+                                let h = s * width;
+                                let s0_val = *s0.get_or_insert(s);
+                                if s <= REFIT_TOL * s0_val
+                                    && prev_s.is_some_and(|ps| s > SCALE_COLLAPSE_RATIO * ps)
+                                {
+                                    h_frozen = Some(h);
+                                }
+                                if let Some(ph) = prev_h {
+                                    let dh = h - ph;
+                                    if dh * prev_dh < 0.0 && dh.abs() >= 0.99 * prev_dh.abs() {
+                                        cycle_revs += 1;
+                                    } else if dh != 0.0 {
+                                        cycle_revs = 0;
+                                    }
+                                    if dh != 0.0 {
+                                        prev_dh = dh;
+                                    }
+                                }
+                                prev_h = Some(h);
+                                prev_s = Some(s);
+                                if cycle_revs >= H_FREEZE_CYCLE_REVERSALS
+                                    || pass_idx >= H_FREEZE_PASS
+                                {
+                                    h_frozen = Some(h);
+                                }
+                                Some(h)
+                            }
+                            None => {
+                                if let Some(ph) = prev_h {
+                                    h_frozen = Some(ph);
+                                    Some(ph)
+                                } else {
+                                    None
+                                }
+                            }
+                        }
+                    };
+                    match h_opt {
+                        None => Pass::LeastSquares,
+                        Some(h) => {
+                            last_h = Some(h);
+                            scale = Some(h / width);
+                            let inside: f64 = (0..n)
+                                .filter(|&i| r[i].abs() < h)
+                                .map(|i| v[i] / rows.w(i))
+                                .sum();
+                            if inside < kf {
+                                Pass::Majorize(h)
+                            } else {
+                                Pass::Newton(h)
+                            }
                         }
                     }
-                },
+                }
             };
             let kind = match pass {
                 Pass::LeastSquares => 0,
                 Pass::Newton(_) => 1,
                 Pass::Majorize(_) => 2,
             };
+            if matches!(pass, Pass::Majorize(_)) {
+                maj_run += 1;
+            } else {
+                maj_run = 0;
+            }
+            let accel_maj = matches!(pass, Pass::Majorize(_)) && maj_run >= MAJORIZE_ACCEL_RUN;
             count_pass(kind);
             match pass {
                 Pass::LeastSquares => self.replay_rows(j, &rows, &mut z, |i| RowUpdate::Fit {
@@ -198,6 +330,16 @@ impl Robust {
                 }),
                 Pass::Newton(h) => {
                     self.replay_rows(j, &rows, &mut z, |i| stream_row(&rows, &r, i, h, tau));
+                }
+                Pass::Majorize(h) if accel_maj => {
+                    let pass_alpha = if (2.0 * h / alpha).is_finite() {
+                        alpha
+                    } else {
+                        1.0
+                    };
+                    self.replay_rows(j, &rows, &mut z, |i| {
+                        blended_row(&rows, &r, i, h, tau, pass_alpha)
+                    });
                 }
                 Pass::Majorize(h) => {
                     self.replay_rows(j, &rows, &mut z, |i| majorizer_row(&rows, &r, i, h, tau));
@@ -223,23 +365,49 @@ impl Robust {
             self.scratch = sc;
             solved = true;
             let done = self.refit_done(&rows, beta.as_deref(), &next, scale, kind, &mut last);
-            let (fit, stalled) = match (pass, beta.take()) {
-                (Pass::Newton(h), Some(b)) if !done => {
-                    match self.damped(j, &rows, &v, &r, &b, next, h, tau) {
-                        Some(c) => (c, false),
-                        None => (b, true),
+            match (pass, beta.take()) {
+                (Pass::Newton(h), Some(b)) | (Pass::Majorize(h), Some(b))
+                    if !done && (accel_maj || matches!(pass, Pass::Newton(_))) =>
+                {
+                    match self.damped_step(j, &rows, &v, &r, &b, next, h, tau) {
+                        Some((c, halved)) => {
+                            let damped_done = if halved {
+                                self.damped_done(&rows, &b, &c, scale, kind, &mut last_damped)
+                            } else {
+                                last_damped = None;
+                                false
+                            };
+                            spare = b;
+                            beta = Some(c);
+                            if accel_maj {
+                                alpha = if halved {
+                                    (alpha * 2.0).min(1.0)
+                                } else {
+                                    (alpha * 0.25).max(BLEND_ALPHA_MIN)
+                                };
+                            }
+                            if damped_done && !force_cap() {
+                                break;
+                            }
+                        }
+                        None => {
+                            beta = Some(b);
+                            if !force_cap() {
+                                break;
+                            }
+                        }
                     }
                 }
                 (_, old) => {
+                    last_damped = None;
                     if let Some(old) = old {
                         spare = old;
                     }
-                    (next, false)
+                    beta = Some(next);
+                    if done && !force_cap() {
+                        break;
+                    }
                 }
-            };
-            beta = Some(fit);
-            if done || stalled {
-                break;
             }
         }
         self.solve_failures = failures;
@@ -261,8 +429,21 @@ impl Robust {
         // stream's rows would leave it no weight -- a band holding no row
         // left the sums at weight 0 and the next row without a fit (task
         // 281) -- where the majorizer's hold every row at its weight and
-        // solve to the converged fit.
-        match self.band_at(&rows, &b, &vs, width, &mut r) {
+        // solve to the converged fit. When the refit froze `h` (or MAD
+        // collapsed to 0 on a point-mass face), keep that band rather than
+        // resetting the sums to OLS.
+        for (i, ri) in r.iter_mut().enumerate() {
+            *ri = rows.y(i) - fitted(&b, rows.x(i), intercept);
+        }
+        let rebuild_h = h_frozen
+            .or_else(|| {
+                for (a, &ri) in absr.iter_mut().zip(&r) {
+                    *a = ri.abs();
+                }
+                scale_of(self.cfg.huber_scale, &absr, &vs).map(|s| s * width)
+            })
+            .or(last_h);
+        match rebuild_h {
             Some(h) => {
                 let inside: f64 = (0..n)
                     .filter(|&i| r[i].abs() < h)
@@ -298,18 +479,9 @@ impl Robust {
     /// is at most [`REFIT_TOL`] of the pass's scale -- or, past that, inside
     /// the band rounding alone can leave moving, a few hundred units in the
     /// last place of the fitted values' terms ([`REFIT_ROUNDING`]), and no
-    /// smaller than the last pass's of the same kind. Passes that are still
-    /// converging shrink their moves; rounding does not. So the refit runs
-    /// to the fit's rounding at any level, where stopping at the first move
-    /// inside the band stopped as far from the minimum as the band is wide,
-    /// a few hundred units in the last place of the level: the fit then
-    /// differed under a level shift by that much, and so did the residuals
-    /// the scale's sketch is anchored at, by up to 5e-6 of their size, which
-    /// moved rows across its buckets' edges and the band by a bucket
-    /// (review 584's level-shift test, 724 units in the last place of a
-    /// level of 1e9). At a level near 0 the band is far inside the
-    /// tolerance and the rule is [`converged`]'s. A state saved before it
-    /// (`warm_by_variance` false) keeps [`converged`]'s, to the bit.
+    /// smaller than half the last pass's of the same kind. Passes that are
+    /// still converging shrink their moves; rounding does not. A state saved
+    /// before it (`warm_by_variance` false) keeps [`converged`]'s, to the bit.
     fn refit_done(
         &self,
         rows: &Rows<'_>,
@@ -337,50 +509,39 @@ impl Robust {
         moved <= tol || (moved <= tol + REFIT_ROUNDING * size && stopped)
     }
 
-    /// The band's half-width at fit `b`, the residuals written into `r`:
-    /// the MAD of the residuals (the root mean square under the RMS) at the
-    /// scale's weights `vs` times `width`, `None` where there is no scale.
-    fn band_at(
+    /// Whether consecutive halved steps have stalled at the line-search floor:
+    /// the accepted damped move `pass_move(before, after)` is inside `tol +
+    /// REFIT_ROUNDING * size` and no longer shrinking (`moved >= 0.5 * prev`).
+    /// Requiring two consecutive halved steps prevents a single heavily damped
+    /// step on an ill-conditioned band Gram from stopping prematurely while
+    /// preventing an infinite loop when the undamped proposal stays above `tol`.
+    fn damped_done(
         &self,
         rows: &Rows<'_>,
-        b: &[f64],
-        vs: &[f64],
-        width: f64,
-        r: &mut [f64],
-    ) -> Option<f64> {
-        let intercept = self.cfg.fit_intercept;
-        for (i, ri) in r.iter_mut().enumerate() {
-            *ri = rows.y(i) - fitted(b, rows.x(i), intercept);
+        before: &[f64],
+        after: &[f64],
+        scale: Option<f64>,
+        kind: usize,
+        last_damped: &mut Option<(usize, f64)>,
+    ) -> bool {
+        if !self.warm_by_variance {
+            return false;
         }
-        let absr: Vec<f64> = r.iter().map(|v| v.abs()).collect();
-        scale_of(self.cfg.huber_scale, &absr, vs).map(|s| s * width)
+        let (moved, size) = pass_move(rows, self.cfg.fit_intercept, before, after);
+        let tol = REFIT_TOL * scale.unwrap_or(0.0);
+        let stopped = match *last_damped {
+            Some((k, prev)) => k == kind && moved >= 0.5 * prev,
+            None => false,
+        };
+        *last_damped = Some((kind, moved));
+        moved <= tol + REFIT_ROUNDING * size && stopped
     }
 
-    /// The Newton step from `b` to `next` at the band `h`, halved until the
-    /// penalized smoothed loss `F` (the module docs) does not rise past its
-    /// rounding: `next` itself where the full step does not. The sums are
-    /// the Newton pass's, which give `F`'s penalty its band weight and
-    /// scales; `r` holds the residuals at `b`.
-    ///
-    /// `F` is compared as its change from `b`, `ΔF = Σ v_i (ρ_h(r_i − d_i)
-    /// − ρ_h(r_i))` plus the penalty's change, `d_i = z_i'(c − b)` the move
-    /// of row `i`'s fitted value: every term is in the residuals' units,
-    /// and the step's, so nothing in it reads the target's level. `F` itself
-    /// does: each `y_i − z_i'c` is rounded at the level, `1e-10` a row at a
-    /// level of `1e6`, so two values of `F` read a Newton step of `1e-5`
-    /// that lowered it as one that raised it, ten thousand times past `F`'s
-    /// slack, and the refit stopped there, a level apart from the fit it
-    /// reached at 0. A row's change is written in its piece's closed form,
-    /// a multiple of `d_i`, so its rounding is relative to the change and
-    /// the slack is a few units in the last place of the change's terms.
-    ///
-    /// `None` where the full step raises `F` past that rounding and no
-    /// shorter step along it lowers `F` at all: `b` is then `F`'s minimum to
-    /// its rounding, the fit stands and the refit has converged. A Newton
-    /// direction of a convex `F` lowers it near `b` unless its slope along
-    /// it is lost in that rounding, which is where the solve's own rounding
-    /// leaves a step of a few hundred units in the last place of the fitted
-    /// values' level, pass after pass, at a level far from 0.
+    /// The Newton (or blended) step from `b` to `next` at the band `h`,
+    /// halved until the penalized smoothed loss `F` (the module docs) does
+    /// not rise past its rounding: `next` itself where the full step does
+    /// not.
+    #[cfg(test)]
     #[allow(clippy::too_many_arguments)]
     fn damped(
         &self,
@@ -393,6 +554,24 @@ impl Robust {
         h: f64,
         tau: f64,
     ) -> Option<Vec<f64>> {
+        self.damped_step(j, rows, v, r, b, next, h, tau)
+            .map(|(c, _)| c)
+    }
+
+    /// Line search along `b -> next` on `F_h` returning `(accepted, halved)`.
+    /// See [`Self::damped`] for the rounding-free `ΔF` formulation.
+    #[allow(clippy::too_many_arguments)]
+    fn damped_step(
+        &self,
+        j: usize,
+        rows: &Rows<'_>,
+        v: &[f64],
+        r: &[f64],
+        b: &[f64],
+        next: Vec<f64>,
+        h: f64,
+        tau: f64,
+    ) -> Option<(Vec<f64>, bool)> {
         let intercept = self.cfg.fit_intercept;
         let (s, keep) = self.band_scales(j);
         let pen_weight = self.wj[j] * self.cfg.ridge / (4.0 * h);
@@ -421,7 +600,7 @@ impl Robust {
         let slack = |size: f64| 64.0 * f64::EPSILON * size;
         let (f, size) = change(&next);
         if f <= slack(size) {
-            return Some(next);
+            return Some((next, false));
         }
         count_pass(3);
         let mut t = 1.0;
@@ -433,7 +612,7 @@ impl Robust {
             }
             let (f, size) = change(&out);
             if f <= slack(size) {
-                return (f < 0.0).then_some(out);
+                return (f < 0.0).then_some((out, true));
             }
         }
         None
@@ -487,6 +666,25 @@ fn majorizer_row(rows: &Rows<'_>, r: &[f64], i: usize, h: f64, tau: f64) -> RowU
     RowUpdate::Fit {
         w: rows.w(i),
         target: rows.y(i) - r[i] + step,
+    }
+}
+
+/// Row `i` in a Levenberg-Marquardt blended Newton step when the band holds
+/// fewer than `k` rows: exact band curvature on inside rows and `alpha`-scaled
+/// data-Gram curvature on outside rows with target `z'β + (2h / alpha) · ψ(r)`,
+/// preserving the exact gradient of `F_h` while remaining strictly SPD and
+/// matching `damped_step`'s penalty weight.
+fn blended_row(rows: &Rows<'_>, r: &[f64], i: usize, h: f64, tau: f64, alpha: f64) -> RowUpdate {
+    if r[i].abs() < h {
+        RowUpdate::Fit {
+            w: rows.w(i),
+            target: rows.y(i) + 2.0 * h * (tau - 0.5),
+        }
+    } else {
+        RowUpdate::Fit {
+            w: alpha * rows.w(i),
+            target: rows.y(i) - r[i] + (2.0 * h / alpha) * psi(r[i], tau),
+        }
     }
 }
 

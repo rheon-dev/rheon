@@ -24,6 +24,13 @@ listed and passed. The probe also counts each hard path its workload is
 built to reach (`release_probe.PATHS`), and a path counted 0 fails the
 run: a comparison that no longer reaches a path does not compare it.
 
+The probe compares each spec's ``fit_predict`` output fields and
+``closed_groups()``; it does not run the helper modules (``rheon.gram``,
+``rheon.corr``, ``rp.eval``, ``rp.ops``, ``rp.stream``, ``rp.sim``),
+non-``fit_predict`` bank inspection methods, ``threads=``, or ``rheon-cli``
+and ``rheon-bank`` (helper moves are declared under ``Helpers move:`` in
+``CHANGELOG.md``).
+
 The released version is installed from PyPI into a cached venv under
 `.cache/release-compare/`, beside the Polars this environment has, and
 `scripts/release_probe.py` runs under both builds. A release before 2.0 is

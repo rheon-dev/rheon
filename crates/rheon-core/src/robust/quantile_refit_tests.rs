@@ -678,11 +678,19 @@ fn a_band_with_no_row_keeps_the_targets_weight() {
 
 /// A refit that takes every pass is counted once in `solve_failures`, on
 /// its row, over what the model without the refit counts there, and its
-/// last pass's fit stands: 16 rows with four targets 30 off, `τ = 0.75` and
-/// `quantile_eps = 1e-3`, found by a search over short streams (task 281,
-/// mutants), which do not settle in the 200 passes.
+/// last pass's fit stands. The 16-row stream with four targets 30 off at
+/// `τ = 0.75` and `quantile_eps = 1e-3` previously ran to the 200-pass cap
+/// under the unit-weight majorizer; with sparse-band acceleration it now
+/// converges well below the cap, and forcing the pass loop to its cap
+/// verifies the `ran_to_cap() -> solve_failures += 1` contract directly.
 #[test]
 fn a_refit_that_runs_to_its_cap_is_counted_once() {
+    struct ResetCap;
+    impl Drop for ResetCap {
+        fn drop(&mut self) {
+            super::quantile_refit::FORCE_CAP.with(|c| c.set(false));
+        }
+    }
     let rows = [
         (0.861098701750727, 3.1475333096309686),
         (0.6664494252134896, 2.031214985879759),
@@ -706,17 +714,38 @@ fn a_refit_that_runs_to_its_cap_is_counted_once() {
     c.n_features = 1;
     let mut off = Robust::new(c.clone()).unwrap();
     c.refit_rows = rows.len() as u32;
+    // Normal run: the 16-row stream now converges well below the 200-pass cap.
+    let mut normal = Robust::new(c.clone()).unwrap();
+    for (x, y) in &rows {
+        normal.step(&[*x], &[Some(*y)], 1.0, 1.0);
+        off.step(&[*x], &[Some(*y)], 1.0, 1.0);
+    }
+    let st_norm = normal.refit_status()[0];
+    assert!(
+        st_norm.done && !st_norm.ran_to_cap() && !st_norm.failed,
+        "{st_norm:?}"
+    );
+    assert_eq!(normal.solve_failures, off.solve_failures);
+
+    // Forced-cap run: hitting REFIT_PASSES counts once in `solve_failures` on
+    // the refit row and not before.
+    let mut c_off = base(0.75, Decay::Lam(1.0), 0);
+    c_off.quantile_eps = 1e-3;
+    c_off.n_features = 1;
+    let mut off2 = Robust::new(c_off).unwrap();
     let mut on = Robust::new(c).unwrap();
+    let _guard = ResetCap;
+    super::quantile_refit::FORCE_CAP.with(|flag| flag.set(true));
     for (i, (x, y)) in rows.iter().enumerate() {
         on.step(&[*x], &[Some(*y)], 1.0, 1.0);
-        off.step(&[*x], &[Some(*y)], 1.0, 1.0);
+        off2.step(&[*x], &[Some(*y)], 1.0, 1.0);
         if i + 1 < rows.len() {
-            assert_eq!(on.solve_failures, off.solve_failures, "row {i}");
+            assert_eq!(on.solve_failures, off2.solve_failures, "row {i}");
         }
     }
     let st = on.refit_status()[0];
     assert!(st.done && st.ran_to_cap() && !st.failed, "{st:?}");
-    assert_eq!(on.solve_failures, off.solve_failures + 1);
+    assert_eq!(on.solve_failures, off2.solve_failures + 1);
 }
 
 /// The converged fit's band is counted as a pass's is, one row each and
@@ -780,4 +809,209 @@ fn a_binary_feature_keeps_its_coefficient_under_standardize() {
             "{plain:?} against {scaled:?}"
         );
     }
+}
+
+/// Zero-inflated targets (65% exact zero, 35% positive) collapse the MAD
+/// scale geometrically toward 0 as the fit approaches the zero hyperplane:
+/// without freezing the band once the scale collapses past `REFIT_TOL` of
+/// its starting scale, the ratio `moved / s` stays O(1) until the pass cap
+/// and counts a `solve_failure`, or a zero-MAD final rebuild resets the
+/// sums to OLS. Both zero-inflated and binary tail-quantile streams must
+/// converge cleanly without hitting the cap or falling back to OLS.
+#[test]
+fn zero_inflated_and_binary_targets_converge_without_cap_or_ols_reset() {
+    // 1. 65% zero-inflated stream at tau = 0.25 and 0.50: exact quantile
+    // plane is 0.
+    let n = 120usize;
+    let mut s = 17u64;
+    let mut zi_x = Vec::with_capacity(n);
+    let mut zi_y = Vec::with_capacity(n);
+    for i in 0..n {
+        let x = [lcg(&mut s), lcg(&mut s)];
+        let y = if i % 20 < 13 {
+            0.0
+        } else {
+            2.0 + x[0] - 0.5 * x[1] + 0.5 * laplace(&mut s).abs()
+        };
+        zi_x.push(x);
+        zi_y.push(y);
+    }
+    for tau in [0.25, 0.5] {
+        let mut c = base(tau, Decay::Lam(1.0), n as u32);
+        c.n_features = 2;
+        let mut m = Robust::new(c).unwrap();
+        for i in 0..n {
+            m.step(&zi_x[i], &[Some(zi_y[i])], 1.0, 1.0);
+        }
+        let st = m.refit_status()[0];
+        assert!(
+            st.done && !st.failed && !st.ran_to_cap(),
+            "zero-inflated tau={tau}: {st:?}"
+        );
+        assert_eq!(m.solve_failures, 0, "zero-inflated tau={tau}");
+        let b = &m.coefficients().unwrap()[0];
+        for (idx, &coef) in b.iter().enumerate() {
+            assert!(
+                coef.abs() < 1e-6,
+                "zero-inflated tau={tau} coef[{idx}]={coef} (expected ~0)"
+            );
+        }
+    }
+
+    // 2. Binary target at p = 7, tau = 0.99: true 0.99-quantile is near 1.0
+    // (check loss ~0.005); an OLS fallback on zero MAD leaves check loss > 0.5.
+    let n_bin = 100usize;
+    let p_bin = 7usize;
+    let mut sb = 91u64;
+    let mut bx = Vec::with_capacity(n_bin);
+    let mut by = Vec::with_capacity(n_bin);
+    for _ in 0..n_bin {
+        let row: Vec<f64> = (0..p_bin).map(|_| lcg(&mut sb)).collect();
+        let prob = 1.0 / (1.0 + (-0.8 * row[0] + 0.5 * row[1]).exp());
+        let u = 0.5 * (lcg(&mut sb) + 1.0);
+        by.push(if u < prob { 1.0 } else { 0.0 });
+        bx.push(row);
+    }
+    let mut c = base(0.99, Decay::Lam(1.0), n_bin as u32);
+    c.n_features = p_bin;
+    let mut m = Robust::new(c).unwrap();
+    for i in 0..n_bin {
+        m.step(&bx[i], &[Some(by[i])], 1.0, 1.0);
+    }
+    let st = m.refit_status()[0];
+    assert!(
+        st.done && !st.failed && !st.ran_to_cap(),
+        "binary tau=0.99: {st:?}"
+    );
+    assert_eq!(m.solve_failures, 0, "binary tau=0.99");
+    let b = &m.coefficients().unwrap()[0];
+    let loss: f64 = (0..n_bin)
+        .map(|i| {
+            let pred = b[0]
+                + bx[i]
+                    .iter()
+                    .zip(&b[1..])
+                    .map(|(xi, bi)| xi * bi)
+                    .sum::<f64>();
+            let r = by[i] - pred;
+            if r >= 0.0 { 0.99 * r } else { -0.01 * r }
+        })
+        .sum::<f64>()
+        / n_bin as f64;
+    assert!(loss < 0.03, "binary tau=0.99 check loss too high: {loss}");
+}
+
+/// Tail quantiles under a short half-life have fewer than `k` effective rows
+/// inside the smoothing band: the unit-weight majorizer crawls past 200
+/// passes even on clean Gaussian-like data, whereas Levenberg-Marquardt
+/// blended Newton with line search converges well below the cap.
+#[test]
+fn sparse_tail_band_converges_without_running_to_cap() {
+    let n = 500usize;
+    let p = 15usize;
+    let mut s = 1u64;
+    let mut xs = Vec::with_capacity(n);
+    let mut ys = Vec::with_capacity(n);
+    for _ in 0..n {
+        let row: Vec<f64> = (0..p)
+            .map(|_| {
+                let u = (0.5 * (lcg(&mut s) + 1.0)).max(1e-300);
+                let v = 0.5 * (lcg(&mut s) + 1.0);
+                (-2.0 * u.ln()).sqrt() * (std::f64::consts::TAU * v).cos()
+            })
+            .collect();
+        let u = (0.5 * (lcg(&mut s) + 1.0)).max(1e-300);
+        let v = 0.5 * (lcg(&mut s) + 1.0);
+        let eps = (-2.0 * u.ln()).sqrt() * (std::f64::consts::TAU * v).cos();
+        let y = 1.0 + 0.5 * row[0] - 0.3 * row[1] + 0.2 * row[2] + eps;
+        xs.push(row);
+        ys.push(y);
+    }
+    for tau in [0.01, 0.99] {
+        let mut c = base(tau, Decay::Halflife(50.0), n as u32);
+        c.n_features = p;
+        let mut m = Robust::new(c).unwrap();
+        for i in 0..n {
+            m.step(&xs[i], &[Some(ys[i])], 1.0, 1.0);
+        }
+        let st = m.refit_status()[0];
+        assert!(
+            st.done && !st.failed && !st.ran_to_cap(),
+            "sparse tail tau={tau}: {st:?}"
+        );
+        assert_eq!(m.solve_failures, 0, "sparse tail tau={tau}");
+    }
+}
+
+/// Recomputing `h = width * MAD(|r|)` on every pass can enter a 2-cycle on
+/// clean high-dimensional streams with a narrow `quantile_eps`. Once `h`
+/// reverses direction repeatedly it freezes and the fixed-band convex Newton
+/// loop converges cleanly.
+#[test]
+fn band_recomputation_oscillation_freezes_and_converges() {
+    let n = 200usize;
+    let p = 15usize;
+    for seed in 0..8u64 {
+        let mut s = 700 + seed * 97;
+        let mut xs = Vec::with_capacity(n);
+        let mut ys = Vec::with_capacity(n);
+        for _ in 0..n {
+            let row: Vec<f64> = (0..p)
+                .map(|_| {
+                    let u = (0.5 * (lcg(&mut s) + 1.0)).max(1e-300);
+                    let v = 0.5 * (lcg(&mut s) + 1.0);
+                    (-2.0 * u.ln()).sqrt() * (std::f64::consts::TAU * v).cos()
+                })
+                .collect();
+            let u = (0.5 * (lcg(&mut s) + 1.0)).max(1e-300);
+            let v = 0.5 * (lcg(&mut s) + 1.0);
+            let eps = (-2.0 * u.ln()).sqrt() * (std::f64::consts::TAU * v).cos();
+            let y = 1.0 + 0.5 * row[0] - 0.3 * row[1] + 0.2 * row[2] + eps;
+            xs.push(row);
+            ys.push(y);
+        }
+        let mut c = base(0.5, Decay::Lam(1.0), n as u32);
+        c.n_features = p;
+        c.quantile_eps = 0.05;
+        let mut m = Robust::new(c).unwrap();
+        for i in 0..n {
+            m.step(&xs[i], &[Some(ys[i])], 1.0, 1.0);
+        }
+        let st = m.refit_status()[0];
+        assert!(
+            st.done && !st.failed && !st.ran_to_cap(),
+            "seed {seed}: {st:?}"
+        );
+        assert_eq!(m.solve_failures, 0, "seed {seed}");
+    }
+}
+
+/// The other side of the scale-collapse guard: 35% giant symmetric outliers
+/// (±1e12) inflate the initial OLS scale `s0` by ~1e12, so when the refit
+/// drops onto the clean bulk (noise 0.2), `s / s0 < 1e-10` in a single large
+/// step. The guard must not freeze `h` at an intermediate outlier-inflated
+/// width; the refit must still recover the clean slopes to within noise.
+#[test]
+fn huge_outliers_do_not_trigger_scale_collapse_freeze() {
+    let n = 300usize;
+    let mut s = 55u64;
+    let mut data = Vec::with_capacity(n);
+    for i in 0..n {
+        let x = [lcg(&mut s), lcg(&mut s)];
+        let out = if i % 20 < 7 {
+            if i % 2 == 0 { 1e12 } else { -1e12 }
+        } else {
+            0.0
+        };
+        let y = 1.0 + 2.0 * x[0] - x[1] + 0.2 * laplace(&mut s) + out;
+        data.push((x, vec![Some(y)], 1.0));
+    }
+    let mut m = Robust::new(base(0.5, Decay::Lam(1.0), n as u32)).unwrap();
+    run(&mut m, &data);
+    let st = m.refit_status()[0];
+    assert!(st.done && !st.failed && !st.ran_to_cap(), "{st:?}");
+    assert_eq!(m.solve_failures, 0);
+    let b = &m.coefficients().unwrap()[0];
+    assert!((b[1] - 2.0).abs() < 0.2, "slope 0: {b:?}");
+    assert!((b[2] + 1.0).abs() < 0.2, "slope 1: {b:?}");
 }

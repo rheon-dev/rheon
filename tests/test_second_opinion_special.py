@@ -379,6 +379,22 @@ class TestSpecialFunctionsAreScipys:
             assert abs(Decimal(got) - want) <= Decimal(4 * np.finfo(float).eps) * max(1, abs(want))
         assert worst <= 20.0  # measured 17.6, at I_x(0.3, 150)'s complement
 
+        # Past the x = a + 1 switch to the continued fraction, gamma_q reads
+        # ln_gamma(a)'s recurrence below 20: pin (0.5, 1.8498) and the local
+        # peak (0.5, 1.74) directly against 50-digit mpmath.
+        import mpmath as mp
+
+        with mp.workdps(50):
+            for x_pt, bound_p, bound_q in [(1.8498, 4.0, 16.0), (1.74, 4.0, 52.0)]:
+                mp_p = mp.gammainc(0.5, 0, x_pt, regularized=True)
+                mp_q = mp.gammainc(0.5, x_pt, mp.inf, regularized=True)
+                gp = self._call("gamma_p", 0.5, 0, x_pt)[3][0]
+                gq = self._call("gamma_q", 0.5, 0, x_pt)[3][0]
+                ulp_p = float(abs(mp.mpf(gp) - mp_p) / mp.mpf(float(np.spacing(abs(float(mp_p))))))
+                ulp_q = float(abs(mp.mpf(gq) - mp_q) / mp.mpf(float(np.spacing(abs(float(mp_q))))))
+                assert ulp_p <= bound_p, (x_pt, ulp_p)
+                assert ulp_q <= bound_q, (x_pt, ulp_q)
+
     def test_the_scaled_bessel_functions_are_mpmaths(self) -> None:
         """``K₀(x) eˣ`` and ``K₁(x) eˣ``, the normal inverse Gaussian's density
         and scores, against mpmath's ``besselk`` at 50 digits over ``x`` from

@@ -349,6 +349,53 @@ impl DdSketchModel {
         &self.cfg
     }
 
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn merge_parts(&self) -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> {
+        if !crate::shard_merge::is_undecayed(self.cfg.decay) {
+            return Err(
+                "ddsketch: cannot shard-merge states with decay. Set half_life to inf.".into(),
+            );
+        }
+        if self.cfg.windowed() || self.ring.is_some() {
+            return Err(
+                "ddsketch: cannot shard-merge windowed states. Leave out window_size and \
+                 window_rows."
+                    .into(),
+            );
+        }
+        if self.over.is_some() {
+            return Err(
+                "ddsketch: cannot shard-merge a state already over its state cap. Raise \
+                 max_state_bytes before fitting."
+                    .into(),
+            );
+        }
+        Ok((&self.sketches, self.w_sum, &self.target_w, &self.target_w2))
+    }
+
+    pub(crate) fn from_merged(
+        template: &Self,
+        sketches: Vec<DdSketch>,
+        w_sum: f64,
+        target_w: Vec<f64>,
+        target_w2: Vec<f64>,
+    ) -> Result<Self, String> {
+        let mut out = Self::new(template.cfg.clone()).expect("template cfg is valid");
+        out.sketches = sketches;
+        out.w_sum = w_sum;
+        out.target_w = target_w;
+        out.target_w2 = target_w2;
+        let bytes = out.bytes();
+        let cap = out.cfg.cap();
+        if bytes > cap {
+            return Err(format!(
+                "ddsketch: merged sketches hold {bytes} bytes, past max_state_bytes {cap}. \
+                 Raise max_state_bytes or collapse buckets before merging."
+            ));
+        }
+        Ok(out)
+    }
+
     pub fn mapping(&self) -> &Mapping {
         &self.map
     }
@@ -452,6 +499,26 @@ impl DdSketchModel {
         }
     }
 
+    /// Each target's weight as the state stands: the shared `w_sum` where a
+    /// window holds target `j` on every row in it, so an in-step target agrees
+    /// with `n_eff` to the bit even after a cancellation resum or a missed row
+    /// that has left the window. Unwindowed `ddsketch` runs the same decay and
+    /// addition on `w_sum` and `target_w[j]` for every in-step target.
+    fn fill_target_weights(&self, out: &mut Vec<f64>) {
+        match &self.ring {
+            Some(r) => {
+                let rows = r.w.len() as u64;
+                out.extend(
+                    self.target_w
+                        .iter()
+                        .zip(&self.target_n)
+                        .map(|(&w, &n)| if n == rows { self.w_sum } else { w }),
+                );
+            }
+            None => out.extend_from_slice(&self.target_w),
+        }
+    }
+
     /// The levels and their tail means, target by target (the quantiles at
     /// `2 nl j + l`, the tail means at `2 nl j + nl + l`), NaN where a level
     /// is withheld.
@@ -468,7 +535,7 @@ impl DdSketchModel {
         out.n_eff = self.w_sum;
         out.extra = None;
         out.target_n_eff.clear();
-        out.target_n_eff.extend_from_slice(&self.target_w);
+        self.fill_target_weights(&mut out.target_n_eff);
         if self.beyond_sample() {
             out.withhold(crate::Reason::LevelBeyondSample);
         }
@@ -883,9 +950,9 @@ impl OnlineModel for DdSketchModel {
             Some(s) => {
                 let mut at = self.clone();
                 at.trim(s);
-                out.extend_from_slice(&at.target_w);
+                at.fill_target_weights(out);
             }
-            None => out.extend_from_slice(&self.target_w),
+            None => self.fill_target_weights(out),
         }
         true
     }

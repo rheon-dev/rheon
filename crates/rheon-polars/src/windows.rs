@@ -2333,6 +2333,10 @@ pub struct Windows {
     /// Held rows skipped as stale under `on_step_back = "skip"`, ascending by `seq`.
     #[serde(default, skip_serializing_if = "VecDeque::is_empty")]
     stale_seqs: VecDeque<u64>,
+    /// Held zero-weight rows under `like=spec`, ascending by `seq`: resolved
+    /// immediately without entering any cross-section stamp.
+    #[serde(default, skip_serializing_if = "VecDeque::is_empty")]
+    zero_weight_seqs: VecDeque<u64>,
     #[serde(skip)]
     skipped_run: step_back::TransientSkips,
 }
@@ -2417,6 +2421,7 @@ mod memo_tests;
 mod moments;
 mod plain;
 mod profile;
+mod query;
 mod seasonal;
 mod step_back;
 
@@ -2434,6 +2439,7 @@ pub use profile::{
     BUCKET_BYTES as PROFILE_BUCKET_BYTES, PROFILE_STATE_BYTES, PROFILE_STATE_BYTES_CEILING,
     PhaseSpan, ProfileDef, ProfileStat, canonical_zone,
 };
+pub use query::ZeroRowIn;
 pub use seasonal::{StlComponent, StlDef};
 
 /// Group keys, as text, to their groups: hashed with a fixed, fast hasher,
@@ -2555,6 +2561,7 @@ impl Windows {
             window_warned: false,
             window_warning: None,
             stale_seqs: VecDeque::new(),
+            zero_weight_seqs: VecDeque::new(),
             skipped_run: step_back::TransientSkips::default(),
             n_forward: u32::try_from(n_forward).map_err(|_| "too many kernels")?,
             kernels: Arc::new(kernels),
@@ -2762,6 +2769,11 @@ impl Windows {
     /// and a load.
     pub fn next_seq(&self) -> u64 {
         self.next_seq
+    }
+
+    /// The ungrouped group's index if it has already been created.
+    pub(super) fn find_ungrouped(&self) -> Option<usize> {
+        self.index.get("").copied()
     }
 
     /// The index of the group with this key, as text; a new key makes a new
@@ -3007,7 +3019,13 @@ impl Windows {
         // The cross-group operators' state with this row, before anything
         // moves: a row that would take an operator past its cap is refused.
         let cross_held = match &self.cross {
-            Some(c) => Some(c.check_row(row, seq, self.n_outputs)?),
+            Some(c) => Some(c.check_row(
+                row,
+                seq,
+                self.n_outputs,
+                &self.stale_seqs,
+                &self.zero_weight_seqs,
+            )?),
             None => None,
         };
         // A profile's state with this row, before anything moves: a row
@@ -3137,6 +3155,7 @@ impl Windows {
                 &mut rows,
                 seq,
                 &self.stale_seqs,
+                &self.zero_weight_seqs,
             );
         }
 
@@ -3803,7 +3822,12 @@ impl Windows {
                 meta: &mut self.held_meta,
                 find: &find,
             };
-            c.finish(&mut rows, self.next_seq, &self.stale_seqs);
+            c.finish(
+                &mut rows,
+                self.next_seq,
+                &self.stale_seqs,
+                &self.zero_weight_seqs,
+            );
         }
         self.ready = self.held_meta.len();
         self.ready_kept = self.held_meta.iter().filter(|m| !m.drop).count();
@@ -3820,6 +3844,12 @@ impl Windows {
             }
             self.stale_seqs.pop_front();
             stale[(s - self.held_first) as usize] = true;
+        }
+        while let Some(&s) = self.zero_weight_seqs.front() {
+            if s >= limit {
+                break;
+            }
+            self.zero_weight_seqs.pop_front();
         }
         let mut out = Emitted {
             first_seq: self.held_first,

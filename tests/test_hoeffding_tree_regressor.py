@@ -640,3 +640,105 @@ def test_regressor_refusals() -> None:
         rp.spec.hoeffding_tree_regressor(
             "m", targets=["y", "z"], features=["x0", "x1"], max_state_bytes=one_leaf_1t
         )
+
+
+@pytest.mark.parametrize("scale", [0.05, 10.0])
+def test_frequency_weights_match_reference_across_scales(scale: float) -> None:
+    """Frequency weights match the longhand QO reference across fractional
+    (w < 1) and heavy (w > 1) weight scales."""
+    df, x, y, w = _reg_stream(29, n=400, k=4, noise=0.2, weighted=True)
+    w_scaled = w * scale
+    df_scaled = df.with_columns(pl.Series("w", w_scaled))
+    got = _rheon_reg_preds(
+        df_scaled, 4, weight="w", grace_period=40.0, delta=1e-3, merit_preprune=True
+    )
+    ref = _RefHTRegressor(4, grace_period=40.0, delta=1e-3, merit_preprune=True)
+    want = np.full(len(y), np.nan, dtype=np.float64)
+    for i in range(len(y)):
+        p = ref.predict(x[i].tolist())
+        if p is not None:
+            want[i] = p
+        ref.learn(x[i].tolist(), float(y[i]), float(w_scaled[i]))
+    assert np.isnan(got[0]) and np.isnan(want[0])
+    np.testing.assert_allclose(got[1:], want[1:], rtol=1e-12, atol=1e-12)
+
+
+@pytest.mark.parametrize("scale", [1e-10, 1e-3, 1e4, 1e100])
+def test_extreme_weight_scales_stay_finite(scale: float) -> None:
+    """Tiny and huge constant weights keep predictions finite with zero NaNs."""
+    df, _, _, _ = _reg_stream(37, n=300, k=4, noise=0.2)
+    df_w = df.with_columns(pl.lit(scale).alias("w"))
+    got = _rheon_reg_preds(df_w, 4, weight="w", grace_period=20.0, delta=1e-3)
+    assert np.isfinite(got[1:]).all()
+
+
+class TestConformalIntervals:
+    """Bank-level adaptive conformal intervals wired onto hoeffding_tree_regressor."""
+
+    def test_symmetric_asymmetric_multilevel_and_p_values(self, tmp_path) -> None:
+        rng = np.random.default_rng(621)
+        n = 2500
+        x0 = rng.uniform(-2.0, 2.0, n)
+        x1 = rng.uniform(-2.0, 2.0, n)
+        # Skewed exponential noise (mean 0) to exercise asymmetric conformal intervals.
+        noise = rng.exponential(scale=0.6, size=n) - 0.6
+        y = np.where(x0 <= 0.0, -2.0 + 0.5 * x1, 2.0 - 0.5 * x1) + noise
+        df = pl.DataFrame({"x0": x0, "x1": x1, "y": y})
+
+        spec_sym = rp.spec.hoeffding_tree_regressor(
+            "sym",
+            targets=["y"],
+            features=["x0", "x1"],
+            grace_period=40.0,
+            delta=1e-2,
+            conformal=0.90,
+            emit_conformal_p=True,
+        )
+        spec_asym = rp.spec.hoeffding_tree_regressor(
+            "asym",
+            targets=["y"],
+            features=["x0", "x1"],
+            grace_period=40.0,
+            delta=1e-2,
+            conformal=[0.50, 0.90],
+            conformal_symmetric=False,
+        )
+
+        out = rp.ModelBank([spec_sym, spec_asym]).fit_predict(df)
+
+        # 1. Symmetric 90% coverage holds after warm-up and conformal_p lies in (0, 1].
+        sym = out["sym"]
+        lo = sym.struct.field("lo_y").to_numpy()
+        hi = sym.struct.field("hi_y").to_numpy()
+        pvals = sym.struct.field("conformal_p_y").to_numpy()
+        tail = slice(500, n)
+        valid = np.isfinite(lo[tail]) & np.isfinite(hi[tail])
+        assert valid.all()
+        cov_sym = float(np.mean((y[tail] >= lo[tail]) & (y[tail] <= hi[tail])))
+        assert abs(cov_sym - 0.90) < 0.04, f"symmetric 90% coverage drifted: {cov_sym}"
+        p_valid = pvals[tail][np.isfinite(pvals[tail])]
+        assert len(p_valid) > 1500
+        assert float(p_valid.min()) > 0.0 and float(p_valid.max()) <= 1.0
+
+        # 2. Multi-level asymmetric [50%, 90%] intervals never cross and hold both levels.
+        asym = out["asym"]
+        lo50 = asym.struct.field("lo_c0.5_y").to_numpy()
+        hi50 = asym.struct.field("hi_c0.5_y").to_numpy()
+        lo90 = asym.struct.field("lo_c0.9_y").to_numpy()
+        hi90 = asym.struct.field("hi_c0.9_y").to_numpy()
+        assert (lo90[tail] <= lo50[tail] + 1e-12).all()
+        assert (hi50[tail] <= hi90[tail] + 1e-12).all()
+        cov50 = float(np.mean((y[tail] >= lo50[tail]) & (y[tail] <= hi50[tail])))
+        cov90 = float(np.mean((y[tail] >= lo90[tail]) & (y[tail] <= hi90[tail])))
+        assert abs(cov50 - 0.50) < 0.05, f"asymmetric 50% coverage drifted: {cov50}"
+        assert abs(cov90 - 0.90) < 0.04, f"asymmetric 90% coverage drifted: {cov90}"
+
+        # 3. Chunk invariance and save/resume bit-identity with conformal enabled.
+        bank = rp.ModelBank([spec_sym, spec_asym])
+        part1 = bank.fit_predict(df.slice(0, 1000))
+        path = tmp_path / "htr_conformal.state"
+        bank.save(path)
+        part2 = rp.ModelBank.load(path).fit_predict(df.slice(1000))
+        resumed = pl.concat([part1, part2])
+        assert out["sym"].equals(resumed["sym"], null_equal=True)
+        assert out["asym"].equals(resumed["asym"], null_equal=True)

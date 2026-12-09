@@ -27,6 +27,7 @@ mod merge;
 mod merge_tests;
 mod qp;
 mod ridge;
+pub mod shard_merge;
 mod system;
 #[cfg(test)]
 mod tests;

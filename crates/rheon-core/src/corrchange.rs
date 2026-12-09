@@ -131,6 +131,10 @@
 //! Unset, `permute_every_rows` is `window_rows` (task 328): a redraw is
 //! `n_perm` passes over the `2·window_rows` pooled rows, so held for a
 //! window's length it costs `O(n_perm·k²)` a row whatever the window.
+//!
+//! **Math library.** Fisher-z transforms call `libm::atanh` because the
+//! resulting monitor statistic is compared against the critical threshold to
+//! decide a discrete change-point alarm.
 
 use std::collections::VecDeque;
 

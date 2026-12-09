@@ -212,7 +212,7 @@ fn tq_overflow_at_the_input_bound_is_withheld_rather_than_infinite() {
         }
         s.learn(r, w, None, Some(8));
     }
-    s.read(None, 3.0, 0.99, &mut out);
+    s.read(None, 3.0, s.weight(), 0.99, &mut out);
     assert!(
         out.iter().all(|v| !v.is_infinite()),
         "no output may be infinite: {out:?}"

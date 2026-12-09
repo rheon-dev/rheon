@@ -172,6 +172,7 @@ pub fn hoeffding_tree_regressor_cfg(spec: &Spec) -> Result<HoeffdingTreeRegresso
         max_depth: t.max_depth,
         min_weight: spec.min_periods_or_default(),
         max_state_bytes: spec.model_state_cap(),
+        ..d
     };
     cfg.validate()?;
     Ok(cfg)

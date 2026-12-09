@@ -1,0 +1,223 @@
+# P6: the 2.0.0 models (v200 / pre584 / v210) and CC5's spread
+
+Part P6 of PLAN 586, 2026-12-05 07:55-09:05, M4 Pro (arm64, 14 cores, 48 GB). Shas: v200 `5122b435e`, pre584
+`3d174eac1`, v210 `143eb1f23`; the six P0 binaries (`bin/MANIFEST.md`) and the four P0 venvs, nothing built, no code
+changed. x86: pending I1/I2 (no `intel/` yet); F fills those columns.
+
+**Measured only.** The timing lock was held 07:57:48-08:56:36 (two native ABBA sets in both layouts, 44 CPU Counters
+recordings, direct `time` passes, Python-wheel ABBA of 2.0.0's `benchmark.py` and `wide_benchmark.py`, a deco
+re-check). Load (1-minute) at the start and end of every timed block: 3.4-6.8, with one exception: the recording
+`ewridge_k5.pre584.default.r2` started at 12.6 (XprotectService scanning P7's lldb launches; its counter table is
+disturbed and not used; r1 is). P7 ran single-threaded lldb probes (Lane C, one core) through the recordings and
+the second ABBA set. Counts (allocations, state, proofs) ran in Lane C at 07:55, while P5 held the lock.
+
+**Reused from task 583** (slot 5, `.claude/slots/5/.claude/coord/583/`): its six bit-identical fixes (holt horizons
+pass, ftrl scaler read, ewridge NaN slots, Cross::advance share, hmm factor cache, the bank's last row) are all in
+pre584 (commits 42a573447..5eed008cd are ancestors of 3d174eac1), so v200 -> pre584 already includes them; its
+`ir_final.txt` (v2 / base / final instructions, arm64 native) agrees with this part's native counts to within 1%
+(ewridge_k5 1,960 / 2,068 here 1,961 / 2,069; seqtest-groups 8,730 / 9,621 vs 8,731 / 9,685). The 2.1.0 sign-offs
+(95f09b17d, f7a067ae2, `budgets.toml [[signoff]]`) settled the v200 -> pre584 causes; the 584 bisect
+(`.claude/coord/584/budgets-bisect.txt`, arm64 native instructions at each first-parent merge) attributes
+pre584 -> v210. This part re-measured time, which 583 and the bisect had only for 15 cases.
+
+## Commands and raw files (all under `results/P6.raw/`)
+
+| what | command | raw |
+|---|---|---|
+| proofs | `bin/<sha>.default proof P6` (1 thread) | `proof.txt` |
+| allocations, state | `bin/<sha>.default {allocs,state} P6`; `sum_counts.py` | `counts.txt`, `counts.summary.txt` |
+| ABBA set 1 | `abba.sh` (ROUNDS=12): `tools/ab_583.py --mode bin --a bin/$BASE.$L --b bin/v210.$L --rounds 12 --reps 5 --suite P6`, BASE v200 and pre584, L default and aligned | `abba-{v200,pre584}-{default,aligned}.txt`, `abba.summary.txt` (`sum_abba.py`) |
+| ABBA set 2 | `abba2.sh` (30 rounds x 20 reps) | `abba2-*.txt`, `abba2.summary.txt` |
+| best / p25 / native instructions | `time.sh`: `bin/<sha>.<L> time 10 P6`, 2 passes x 3 shas x 2 layouts; `summarize_time.py`, `ins_table.py` | `time.txt`, `time.summary.txt`, `ins.summary.txt` |
+| CPU Counters | `record.sh` / `record-batch.sh` (xctrace `polars-cpu-counters`, `loop <case> 6`), 44 recordings: 11 model cases x 3 shas, r2 of 3 cases, 3 bank cases x 3 shas, poll_plain_12 x 2; **P5's `sample_counters.py`** (each 1 ms sample read as stored; block frames `rheon_budget_`, `perf586_`) | `traces/*.counters.txt`, `traces/*.xml.gz` (the counters-profile export; the 4.1 GB of .trace bundles removed), `counters.summary.txt`, `record.log` |
+| deco re-check | `bin/<sha>.<L> time 20 deco` alone and inside `time 20 P6`, 3 rounds x 3 shas x 2 layouts | `deco_check.txt` |
+| Python ABBA | `pyabba.sh`: `tools/ab_583.py --mode py --a venv/v200/bin/python --b venv/v210/bin/python --script py/scripts/benchmark.py --rounds 4 --extra "--rows 100000 --markdown"`; `wide_benchmark.py` 3 rounds; the aligned pair `venv/v200a`, `venv/v210a`. Scripts are 2.0.0's (`git show 5122b435e:scripts/...`) | `pyabba-{benchmark,wide}-{default,aligned}.txt`, `py/scripts/` |
+
+Method notes:
+- **Counter tables use P5's `sample_counters.py`** (the coordinator's correction: the template stores each 1 ms
+  interval's own counts; `counters.py`/`named_counters.py` keep 10-25% of samples). Per-function IPC is not readable
+  from it (every function shows the run's IPC); shares of cycles are. Per-row figures = run total per kilo-instruction
+  x the native instructions per row from `time`.
+- Budget model cases in `loop` replay one block on a warmed state, so their counters are the block's. **Bank and poll
+  cases re-run their setup each block in `loop`**, and their pool thread has no backtrace (12-80% of cycles
+  dropped): their counter rows describe setup + block and are not used for the block's figures.
+- Native instructions (`ins`, `proc_pid_rusage`) agree across layouts and passes to < 0.3% (polars' seeded hashing
+  moves the bank cases by up to ~1%).
+- `ab_583.py`'s flag uses the control's full range; with 30 rounds the control range is wider than with 12, so set 2
+  flags fewer cases. A ratio is quoted with both sets; "counts" means beyond the control in both layouts in at least
+  one set, with the direct best/p25 and instructions agreeing.
+- `poll_*` do not exist at 2.0.0; their base is pre584 only.
+
+## Proofs (each case reached its path)
+
+- Every model case `predicted 1000/1000` at all three shas, except `marginal`, `marginal_bins_huber`, `rcov`,
+  `audit_continuous` (0/1000: they emit statistics, not a prediction; their paths are held by `tests/workloads.rs`).
+- Digests: identical v200 = pre584 = v210 for 31 of 38 cases. Moved: `sgd` (v210 only: a07681 -> a07695),
+  `sgd_huber_refit` (v210 only), `quantile_refit` (v210 only; X2-1), `deco` (v200 -> pre584: PLAN 551's ratio level),
+  `formula_target_held1k` (v200 -> pre584). Layouts agree to the bit at every sha (ABBA "same" between A and A').
+- Bank cases print their block's rows (1,000; 8,192 for the wide case); `poll_*` 1,000 rows.
+- Allocations per row of the block (`counts.summary.txt`): **unchanged v200 -> v210 in every case** within the setup
+  noise (e.g. ewridge_k5 0.24, ewridge_k200 5.48 (57.6 KB, its solves' factor work), lasso_k20 0.90 -> 0.83 (312 ->
+  94 B), quantile_refit 0.24 -> 0.23, poll_plain_12 31.4 -> 32.3, poll_arrow_12 27.2 -> 27.9 at pre584 -> v210). No
+  case allocates on a row where it did not at 2.0.0; no Allocations recording was needed.
+- State bytes: unchanged except huber/quantile +50 B (v200 -> v210), deco +94 B (551's level), pa +24 B, lasso +18 B,
+  sgd -13 B; bank saves differ by the version string only. None of these models has an accountant figure
+  (`held_state None`); none has a bound to fill (P11a owns the fullest-state table).
+
+## Results table (arm64; x86 pending I1/I2)
+
+ns/row: minimum best of the 4 direct `time` runs (default / aligned). Ratios: B/A median, set 1 then set 2 where they
+differ in verdict, control (A'/A) range in brackets. Instructions native per row. Verdicts all **i** (IPC 5.7-7.9 in
+the counters, mispredicts <= 0.5 a row, L1D misses <= 5 a row) unless marked. "CC5 frames" = inclusive share of
+`push_target_n_eff`/`target_n_eff_into`, `ill_conditioned`, `share_weights`, `warming`/`level_short` and the
+`memcpy` stub, v210 recording.
+
+### Slowdowns and regressions (ranked by the slowdown that counts, then absolute cost)
+
+| rank | case | ns/row v210 (d / a) | v200 (d / a) | pre584 (d / a) | vs v200, d / a (ctl) | vs pre584, d / a (ctl) | counts? | instr v200 -> pre584 -> v210 | mispred/row, L1D/row (v210) | CC5 frames (v210, % cycles) | verdict | cause, from the counters and the bisect |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | bank_ewridge_k5_groups (1,000 groups) | 940 / 925 | 816 / 794 | 879 / 941 | 1.146 (0.75-1.07) / 1.132 (0.93-1.07); set 2 1.151 / 1.153 | 1.029 / 1.033 level | **yes, vs v200** | 14,876 -> 15,969 -> 16,264 (+9.3%) | (setup-bound in loop) | push 0.8, ill 0.1 | i | v200 -> pre584 +7.3%: the bank's per-row work (zero-weight rows count in no clock 3c410d0d, CLOCK-1 bound, the target-weight field, the step-back policy; signed off); pre584 -> v210 +1.9% (CC5 + Categorical reason; bisect -3.3% -> -1.5% net of 584's bank gains) |
+| 2 | bank_seqtest_groups | 541 / 549 | 482 / 490 | 518 / 553 | 1.124 (0.80-1.02) / 1.134 (0.98-1.07); set 2 1.134 / 1.113 | 1.016 / 1.010 level | **yes, vs v200** | 8,731 -> 9,685 -> 9,948 (+13.9%) | — | — | i | as rank 1; pre584 -> v210 +2.7% (CC5's reason and the Categorical column, signed off) |
+| 3 | bank_ewridge_k5 | 204 / 202 | 182 / 181 | 197 / 196 | 1.097 / 1.089; set 2 1.121 / 1.109 | 1.009 / 1.027 level | **yes, vs v200** | 4,746 -> 5,088 -> 5,090 (+7.3%) | — | push 2.4, ill 0.5 (pre584: the bank's own read, ill 2.6, tne 0.5) | i | v200 -> pre584 the bank's per-row work; **pre584 -> v210 +0.0% instructions: CC5 moved the weight and reason reads from the bank into the step** (the pre584 bank read `ill_conditioned` and `target_n_eff_into` itself) |
+| 4 | bank_seqtest | 96 / 95 | 85 / 85 | 92 / 98 | 1.053 level (set 1 d) / 1.103; set 2 1.101 / 1.112 | 1.009 / 0.997 level | **yes, vs v200** (set 2 both) | 1,857 -> 2,097 -> 1,997 (+7.5%) | — | — | i | bank per-row work since 2.0.0 (signed off at +12.6% Linux); pre584 -> v210 **-4.8%** instructions |
+| 5 | ewridge_k5 (1 target) | 69.5 / 73.8 | 62.8 / 62.3 | 59.8 / 66.0 | **1.153 (0.68-1.06) / 1.130 (0.92-1.12)**; set 2 1.177 / 1.165 (controls 0.89-1.56, 0.58-1.10) | 1.091 (0.97-1.04) SLOWER / 1.087 (0.92-1.10) level; set 2 1.089 / 1.075 | **yes vs v200**; vs pre584 default only (aligned median 1.08-1.09 inside a wide control) | 1,961 -> 2,069 -> 2,228 (+13.6%; +7.7% vs pre584) | 0.06, 0.11 | **push_target_n_eff 3.9 (r2 3.5), ill_conditioned 1.5 (1.2), share_weights 0.6, memcpy stub 1.0, AnyModel::step_into leaf 2.0** | i (IPC 7.8) | v200 -> pre584 +5.5% (578h's guards +4.3%, less 583's NaN-slot and Cross gains; signed off). **pre584 -> v210 +159 instr = CC5 alone** (bisect +7.2% at 25ae53c52, +10.8% at 1ecbf8966, +7.5% after 4bf437a05): the step now reads the target's weight through `push_target_n_eff` (a window check, then `extend_from_slice` of one f64, a call to `memcpy` through the dyld stub), the model's `own_reason` -> `ill_conditioned()` (`n_eff()` with its window check, then every slot's `slot_ill`), and `share_weights` compares and clears. The CC5 frames sum to ~7% of the row, the +7.7% instruction rise |
+| 6 | ftrl (20 features, 1 target) | 112.7 / 112.8 | 100.5 / 102.9 | 107.8 / 109.7 | **1.102 (0.93-1.08) / 1.102 (0.94-1.07)**; set 2 1.108 / 1.099 (level) | 1.041 / 1.029 level; set 2 1.037 / 1.033 | **yes, vs v200** (set 1 both) | 3,236 -> 3,320 -> 3,423 (+5.8%; +3.1% vs pre584) | 0.49, 3.5 | share_weights 0.5-0.7, memcpy stub 0.6 (pre584 0.3), AnyModel::step_into leaf 1.1 (0.5) | i (IPC 7.5) | v200 -> pre584 +84 instr: the bound on each target's sum of squared gradients (578g) after 583 took back the scaler read; pre584 -> v210 +103 instr = CC5 (`target_n_eff_into`'s `extend_from_slice` of `w_target`, `share_weights`, the wrapper) |
+| 7 | deco (k=20) | 121.8 / 123.4 | 110.0 / 111.1 | 122.3 / 118.1 | 1.138 (0.95-1.01) SLOWER / 1.109 level; set 2 **1.369 / 1.373** | 1.007 / 1.007 level; set 2 **1.236 / 1.245** | **yes vs v200 (+11%)**; **not vs pre584** (set 2's 1.24 is refuted below) | 2,990 -> 3,191 -> 3,291 (+10.1%; +3.1%) | 0.02, 3.4 | warming 0.4, level_short 0.3, AnyModel leaf 1.2 | i (IPC 6.7) | v200 -> pre584 +6.7%: PLAN 551's ratio level (+5.9%, the user's 26th exception) and REG-7/COV-4; pre584 -> v210 +100 instr: CC5 (`own_reason` = `warming() || level_short()` every row, the wrapper) and B2's deco fixes flat. Direct re-check (`deco_check.txt`, 20 reps, alone and in-suite, 3 rounds): pre584 116-123, v210 113-124, v200 107-113 ns: set 2's v210 137-147 ns was a disturbed run |
+| 8 | lasso_k20 | 441 / 501 (p25 in time.txt) | 473 / 477 | 480 / 477 | 1.061 / 1.058 (set 1 a SLOWER); set 2 1.048 / 1.052 level | **1.041 (0.95-1.04) / 1.052 (0.97-1.03)**; set 2 1.039 (0.89-1.03) / 1.043 level | **yes, vs pre584** (set 1 both) | 11,686 -> 11,710 -> 12,457 (+6.4% vs pre584) | 0.47, 5.1 | target_n_eff_into 0.2, share 0.1 | i (IPC 6.3) | **not CC5**: bisect +5.0% at a42aeac32 (fix-584-B3: M7-6/M7-8, the floor reads its Gram's Kish size; the selection reads kept buffers), CC5 +0.8% |
+| 9 | poll_plain_12 / poll_arrow_12 (12 models, the poll surface) | 4,102 / 4,135; 3,859 / 3,848 | — | 3,971 / 3,914; 3,560 / 3,677 | — | **1.045 (0.96-1.04) / 1.034 (0.98-1.03)**; arrow 1.030 level / 1.044 SLOWER; set 2 1.038 / 1.047 level, arrow 1.035 SLOWER / 1.038 level | **plain yes** (set 1 both); arrow one layout per set | 70,044 -> 72,055 (+2.9%); 64,046 -> 65,948 (+3.0%) | (setup-bound) | push 0.2, unstable 0.8 | — | CC5 across its 12 models and the Categorical reason column (bisect +1.6% / +0.0% net); allocations +0.9 a row (+213 B: the Categorical column's) |
+| 10 | seqtest | 14.8 / 15.2 | 13.7 / 13.9 | 13.6 / 13.6 | 1.100 / 1.082 (a SLOWER); set 2 1.094 (d SLOWER) / 1.095 | 1.080 / 1.105 (a SLOWER); set 2 1.096 / 1.101 level | one layout per set: **not counted** (a 13 us block; controls 0.89-1.42) | 388 -> 387 -> 423 (+9.3%) | 0.49, 0.002 | AnyModel::step_into leaf **9.3% (r2 8.7) vs 4.3% pre584** | i | **+36 instr = the CC5 wrapper alone** (seqtest keeps the default hooks: `own_reason` None, no target weights, no `name_nulls`): the clears of `withheld` and `target_n_eff`, the `share_weights` pass on an empty vector and the dispatch, inlined into `AnyModel::step_into` |
+| 11 | marginal | 28.9 / 28.4 | 27.0 / 27.2 | 27.0 / 27.6 | 1.048 / 1.061; set 2 1.078 / 1.068 level | 1.069 / 1.061; set 2 1.078 / 1.063 level | no (controls 0.89-1.22) | 801 -> 801 -> 837 (+4.5%) | 0.001, 2.4 | AnyModel::step_into leaf **9.4% vs 2.2%** | i | +36 instr, the CC5 wrapper (default hooks). The PLAN's "+17.5% at f062b0e10" is at 1ecbf8966 (cc-A) in the bisect's columns; 4bf437a05 took it to +3.0% |
+| 12 | audit_continuous | 28.7 / 28.9 | 27.6 / 28.0 | 27.8 / 27.9 | 1.028 / 1.025; set 2 1.035 / 1.031 | 1.023 / 1.035; set 2 1.032 / 1.035 (a SLOWER) | no | 691 -> 684 -> 720 (+5.3%) | — | (not recorded) | — | +36 instr, the CC5 wrapper (default hooks) |
+| 13 | sgd_huber_refit | 1,220 / 1,192 | 1,146 / 1,158 | 1,146 / 1,162 | 1.042 / 1.025; set 2 1.038 / 1.041 level | 1.038 / 1.041 (a SLOWER); set 2 1.037 / 1.036 level | no (one layout in set 1) | 29,283 -> 29,391 -> 30,818 (+4.9%) | — | — | — | **not CC5**: +1,427 instr pre584 -> v210 with the digest moved (review 584's sgd/refit changes; bisect +1.7% at 9f50aa107 then +3% across the cc merges); not profiled (no counters: did not count) |
+| 14 | ewridge_gram_t10 (10 targets) | 530 / 533 | 521 / 523 | 514 / 517 | 1.011 / 1.038; set 2 1.007 / 1.028 | 1.029 / 1.025; set 2 1.029 / 1.030 level | no | 13,428 -> 13,396 -> 14,019 (+4.7%) | — | — | — | +623 instr: CC5 over 10 targets (`push_target_n_eff` of 10 weights, `ill_conditioned` over 10 slots, `share_weights` comparing 10) |
+
+### Level, the CC5 constant visible only in instructions
+
+| case | ns/row v210 (d / a) | vs v200 d / a (set 1; set 2) | vs pre584 d / a | instr v200 -> pre584 -> v210 | CC5 instr (pre584 -> v210) | note |
+|---|---|---|---|---|---|---|
+| ewridge_k20 | 188 / 193 | 0.944 / 0.960; 0.956 / 0.957 | 1.024 / 1.037; 1.036 (d SLOWER) / 1.027 | 5,945 -> 5,306 -> 5,465 | **+159** (the same as k5: CC5's ewridge cost does not grow with k) | push 1.1, ill 0.4, share 0.3 % |
+| huber_k20 / _sets / _sum | 198 / 197; 256 / 255; 198 / 201 | level | level | 5,889 -> 5,666 -> 5,748 | +82 (each) | target weights + wrapper |
+| huber_k20_refit | 1,861 / 1,843 | level | level | 47,781 -> 47,887 -> 48,603 | +716 | refit's own share (not CC5 alone; not profiled) |
+| rls | 298 / 307 | level | level | 6,035 -> 6,059 -> 6,151 | +92 | |
+| quantile | 466 / 476 | 0.959 FASTER / 0.966 FASTER; 0.964 / 0.962 | level | 13,180 -> 12,329 -> 12,405 | +76 | share 0.1 % |
+| kmeans | 102 / 102 | 1.048 / 1.031 level | level | 3,024 -> 3,085 -> 3,128 | +43 | `own_reason` = `seeded()`, the wrapper |
+| micro | 50 / 50 | level | level | 1,705 -> 1,701 -> 1,738 | +37 | wrapper |
+| sgd_huber | 94.8 / 95.8 | 1.048 / 1.050 (one layout) | level | 2,743 -> 2,894 -> 2,824 | -70 net | 584's sgd changes faster than CC5's add |
+| ew_cov / ew_cov_lags / rcov / marginal_bins_huber / clock_* / bank_ew_cov_wide_t1 / formula_target_held1k | — | level | level | within +-1.1% vs pre584 | +0 to +36 | |
+
+### Faster (both layouts)
+
+| case | ns/row v210 (d / a) | ratio, d / a | instr | cause |
+|---|---|---|---|---|
+| ew_class | 1,359 / 1,395 (v200 2,033 / 2,090) | vs v200 0.892 / 0.901; 0.889 / 0.896 | 38,798 -> 32,800 (-15.5%) | task 479's Cholesky column loop (signed off) |
+| pa | 69.0 / 68.8 (v200 80.7 / 80.0) | vs v200 0.865 / 0.859; vs pre584 0.928 / 0.929 (set 1 both) | 2,222 -> 2,063 -> 1,963 (-11.7%) | 2.0.0 -> pre584 -7.2%, pre584 -> v210 -4.8% (584's pa changes outweigh CC5's +~80) |
+| quantile_refit | 1,572 / 1,596 | vs v200 0.933 / 0.938; vs pre584 0.942 / 0.938 (both sets) | 42,677 -> 42,334 -> 39,785 (-6.0%) | X2-1 (c53a34481): the refit stops at its fit's rounding; digest moved |
+| ewridge_k200 | 11,905 / 12,325 | vs v200 0.945 / 0.956 (both sets) | 291,137 -> 265,611 (-8.8%) | 5d17e53d (the solve's rarer paths out of line), signed off |
+| sgd (budget case) | 81.6 / 82.3 | vs pre584 level (0.958-0.985) | 2,426 -> 2,579 -> 2,508 (-2.8% vs pre584) | 584's sgd changes |
+
+## Python surfaces (2.0.0's `benchmark.py` 100k rows, `wide_benchmark.py`; PyPI v200 vs v210 default, local aligned wheels)
+
+The control is the same interpreter twice. Counted = beyond the control in both layouts.
+
+- **Slower in both layouts** (B/A default / aligned): `bocpd` gaussian full 1.540 / 1.526 (P2's), `hmm` k=4 1.226 /
+  1.228 (P7's), `deco, blocks` 1.194 / 1.184, `seqtest` 1.128 / 1.163, `ew_class, diagonal` 1.147 / 1.152, `holt`
+  1.133 / 1.137 (P5's), `pa` 1.135 / 1.135, `deco` 1.131 / 1.107, `ewridge k=5` 1.113 / 1.113, `sgd` 1.104 / 1.098,
+  `ftrl` 1.088 / 1.082, `micro` 1.068 / 1.073, `kmeans` (4 features) 1.067 / 1.062, `kalman` 1.066 / 1.058,
+  `lasso` 1.063 / 1.050, `marginal` 1.066 / 1.049, `kmeans` (k=20) 1.044 / 1.032, `ew_cov` 1.034 / 1.044.
+- **One layout only**: `rls` 1.045, `huber` 1.031, `sgd, simplex` 1.034, `rcov` 1.054, `audit` 1.038 (default).
+- **Faster in both**: `ew_cov, mahal` 0.745 / 0.745, `bocpd` diag 0.78-0.82, `ewridge` k=50 0.884 / 0.868,
+  `hmm` k=20 0.885 / 0.881, `ew_class` full/shared 0.89-0.91; wide: `lasso` 3 penalties 0.38-0.44 at k=200-500,
+  ewridge default schedule and solve-every-row 0.92-0.96 at k=200-1000.
+- **The small models' Python rows grew by a near-constant 8-18 ns** (seqtest +9.6, holt +9.6, micro +7.7, pa +10.8,
+  ftrl +13.6, kmeans +13.8, sgd +14.1, ewridge k=5 +17.6 ns/row), while their native model steps moved 0-11 ns
+  (pa and sgd natively faster). The constant matches the bank's per-row work since 2.0.0 natively (`bank_seqtest`
+  85.4 -> 96.2 ns, +10.8 ns), which the 2.1.0 sign-offs name (zero-weight rows in no clock, CLOCK-1's bound, the
+  target-weight field, the step-back policy, then CC5's reason and the Categorical column). It is a cost per bank
+  row, not per model: k=20 cases at 300-600 ns read it as 1-4%.
+- `ew_class, diagonal` (+1.15x, both layouts) and `deco, blocks` (1.19x) have no native case here; candidates for P7 / P8.
+
+## CC5's spread, separated (arm64 native instructions per row, pre584 -> v210, where no other change landed)
+
+| model class | hooks it implements at v210 | added instr/row | % of the row | cases |
+|---|---|---|---|---|
+| default hooks (no own wait, no per-target weight, no `name_nulls`) | none | **+36-37** | seqtest 9.3, marginal 4.5, audit 5.3, micro 2.2 | seqtest, marginal, audit_continuous, micro |
+| `own_reason` only | kmeans (`seeded`), deco (`warming`/`level_short`) | +43; +100 | 1.4; 3.1 | kmeans, deco |
+| per-target weights (`target_n_eff_into` = `w_target` copied) | rls, pa, sgd, ftrl, lasso, huber, quantile, ew_class | **+76-103** | ftrl 3.1, rls 1.5, huber 1.4, quantile 0.6, ew_class 0.3 | |
+| ewridge (`push_target_n_eff` with a window check, `own_reason` = `ill_conditioned()`) | both | **+159 at k=5 and k=20**; +623 at 10 targets | 7.7 (k5), 3.0 (k20), 4.7 (t10) | ewridge_* |
+| inside a bank | the step reads what the bank read before | +0 (bank_ewridge_k5), +1.9-2.7% with the Categorical column | | bank_* |
+
+Where the instructions go (v210 counters, % of cycles): in `ewridge_k5` `push_target_n_eff` 3.5-3.9 (of which a
+`memcpy` call through the dyld stub for one f64, 1.0 plus part of `_platform_memmove` 5.5 -> 6.2),
+`ill_conditioned` 1.2-1.5, `share_weights` 0.6; in seqtest and marginal the wrapper's own instructions,
+`AnyModel::step_into`'s leaf share 4.3 -> 9.3% and 2.2 -> 9.4%. The step's work itself did not change in any of
+these models (each model's `step_row_into` leaf share equals pre584's `step_into` within 1%).
+
+## Findings, ranked
+
+1. **The bank's per-row cost since 2.0.0 is the largest counted slowdown among the 2.0.0 models: +10-15% in both
+   layouts** (bank_ewridge_k5_groups 1.15 / 1.15, bank_seqtest_groups 1.13 / 1.11, bank_ewridge_k5 1.12 / 1.11,
+   bank_seqtest 1.10 / 1.11, set 2; controls within 0.89-1.12), instructions +7-14%. Almost all of it is v200 ->
+   pre584 (signed off: 539, CLOCK-1/STRM-1, the target-weight field, the step-back policy); pre584 -> v210 is level in
+   time (1.01-1.04) and +0.0 to +2.7% instructions, because CC5 moved the bank's own reads into the step. On the
+   Python surface it is a constant +8-18 ns a row on every small model.
+2. **ewridge_k5 +13.6% instructions since 2.0.0, +15-18% in time vs v200 (counted, set 1 both layouts); +7.7% /
+   ~+9% vs pre584 is CC5 alone** (159 instructions a row, independent of k: also +159 at k=20, +623 at 10 targets).
+   By the counters: `push_target_n_eff` + its `memcpy` call ~4.5-5%, `ill_conditioned` ~1.2-1.5%, `share_weights`
+   0.6%.
+3. **CC5's fixed cost per row by class**: +36 instructions for a model with the default hooks (the wrapper alone:
+   seqtest +9.3%, marginal +4.5%, audit +5.3%), +76-103 for a model that copies per-target weights, +159 for ewridge.
+   Its time shows only where the row is short (seqtest 1.08-1.10, marginal 1.05-1.08, both inside 13-29 us blocks'
+   controls).
+4. **ftrl +10% vs v200 (counted, set 1 both layouts)**: half the 2.0.0 -> pre584 sum bound (578g), half CC5.
+5. **lasso_k20 +4-5% vs pre584 (counted, set 1 both layouts), +6.4% instructions, not CC5**: fix-584-B3's floor at
+   the Gram's Kish size (bisect +5.0% at a42aeac32).
+6. **poll_plain_12 +3.5-4.5% vs pre584** (counted, set 1), +2.9% instructions: CC5 across its 12 models and the
+   Categorical reason column; +0.9 allocations a row.
+7. **deco +11% vs v200, level vs pre584.** A second ABBA set read 1.24x vs pre584 in both layouts; the direct
+   re-check (alone and in-suite, 3 rounds, both layouts) puts v210 at pre584's 113-124 ns. Its v200 -> pre584 +6.7%
+   instructions is PLAN 551's ratio level (signed off).
+8. **Allocations and state unchanged** in every P6 case since 2.0.0 (no new allocation on a row).
+9. Faster, to keep: ew_class -15.5% instructions (0.89x time), pa -11.7% (0.86x), quantile_refit -6.0% (0.93-0.94x
+   vs both bases), ewridge_k200 -8.8% (0.95x); Python `ew_cov, mahal` 0.745x, `lasso` wide 0.38-0.44x.
+
+## Candidate fixes (none made), expected gains
+
+| # | fix | bits | expected gain (arm64, from these counters) | meets |
+|---|---|---|---|---|
+| C1 | **Skip the target-weight read where the weights are the shared `n_eff`**: a model keeps a flag that a target's weight has left the shared recursion (a row without that target, a refused target, a window), and while it is clear `target_n_eff_into` returns `false` without filling (or `step_into` compares against the pre-row `n_eff` before copying). `share_weights` then has nothing to clear | identical (the report is "empty = shared" either way; the contract test already holds every model's weights against the recursion) | the per-target-weight class's +76-103 instructions -> ~+40-50 (the copy, the `memcpy` call and the compare go; the flag test stays): ftrl ~1.5%, rls ~0.7%, ewridge part of C2 | 586 |
+| C2 | **ewridge: write its one or few weights without `extend_from_slice`** (a `push` per target below ~4 targets avoids the `memcpy` call through the dyld stub) and **cache `ill_conditioned` at the solve** (it reads only `beta`'s NaN slots and `n_eff >= min_weight`; the slots change only at a solve, the `n_eff` test is one compare against the shared weight the step already has) | identical | `push_target_n_eff` + stub 4.5-5% and `ill_conditioned` 1.2-1.5% of ewridge_k5: **~4-6% of ewridge_k5 (2,228 -> ~2,100-2,140 instr)**, ~1.5% of ewridge_k20, ~3% of ewridge_gram_t10; in the bank ~2-3% of bank_ewridge_k5 | 586 |
+| C3 | **The wrapper for default-hook models**: make `step_into`'s report work conditional on the model having hooks (an associated const per model, or test `target_n_eff.is_empty()` before `share_weights` and skip the clears when the previous row left them empty) | identical | up to the 36 instructions: seqtest 423 -> ~390 (-8%), marginal -4%, audit -5%, micro -2% | 586 |
+| C4 | deco: `own_reason`'s `warming() || level_short()` read once per row with the step's own test (the step computes the same gates) | identical | ~0.7% of deco | — |
+| — | (not P6's) Python `ew_class, diagonal` 1.15x and `deco, blocks` 1.19x since 2.0.0 have no native case: P7 / P8 should add or explain them | — | — | — |
+
+Upper bound for all of C1-C3: CC5's whole cost in the model cases, 1-9% (the classes above); in the bank cases CC5 is
+already near zero (the bank no longer reads what the step now reports).
+
+## Memory at the fullest state
+
+None of the P6 models has a bound that fills on its row path (`held_state None` at v210 for all 28 model cases);
+saved state after warm-up + block in `counts.summary.txt` (largest ewridge_k200 380,868 B, rcov 64,247 B,
+ewridge_gram_t10 55,791 B, ew_cov_lags 23,347 B), unchanged since 2.0.0 except the small field additions listed
+under Proofs. The refit buffers (`huber_k20_refit`, `sgd_huber_refit`, `quantile_refit`) are P11a's fullest-state
+table.
+
+## Open questions
+
+- `sgd_huber_refit` +1,427 instructions (+4.9%) pre584 -> v210 with its digest moved: not CC5, not profiled (its
+  time did not count in both layouts). Which 584 change it is needs the bisect's per-merge column for this case
+  (the bisect has it: +1.7% at 9f50aa107, then +2.4-5.4% across the cc merges, net +2.8%; our native +4.9% differs).
+- `huber_k20_refit` +716 instructions vs pre584 (+1.5%), level in time: not attributed.
+- Bank cases' counters in `loop` read setup + block (no backtraces on the pool thread): a block-only bank profile
+  needs a harness mode that replays one block (P2's note too).
+- Python `ew_class, diagonal` 1.15x and `deco, blocks` 1.19x since 2.0.0 (no native case).
+
+## Contradictions
+
+- **deco, ABBA set 2 vs set 1 and the direct runs**: set 2 (30 rounds x 20 reps) read v210 1.24x pre584 in both
+  layouts with v210 at 137-147 ns; set 1 (12 x 5) 1.007 / 1.007; the direct re-check 113-124 ns at both shas. The
+  set-2 figure is withdrawn (a disturbed run; P7's lldb and XprotectService were active then).
+- **PLAN §2 rank 7 says "marginal +17.5% at f062b0e10"**; in `budgets-bisect.txt`'s column order the +17.5% is
+  at 1ecbf8966 (merge cc-A); f062b0e10 (cc-C) reads +5.5%, as 25ae53c52 does.
+- The recorded "Since 2.0.0: `ewridge_k5` +12.7%" (Linux Ir) agrees with +13.6% native arm64 here; `deco` +10.8%
+  with +10.1%; `bank_ewridge_k5_groups` +10.5% with +9.3%.
+- 583's x86 timing was never done (its entries say "x86-64 is not timed yet"); I2 owes it.

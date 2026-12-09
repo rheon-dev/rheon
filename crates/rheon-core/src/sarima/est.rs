@@ -115,6 +115,10 @@
 //! parameters. `sigma2` is the conditional likelihood's (the mean square
 //! of the innovations), not `SARIMAX`'s exact likelihood's parameter; the
 //! two differ by the start's terms, which fade as `1/n`.
+//!
+//! **Math library.** The conditional Gaussian objective calls `libm::log` so
+//! the start optimizer's stopping comparisons choose the same discrete fit on
+//! every platform.
 
 // Index loops over a matrix's rows and columns read plainest as indices.
 #![allow(clippy::needless_range_loop)]

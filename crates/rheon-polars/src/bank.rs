@@ -1509,6 +1509,7 @@ fn compare_targets(
 
 mod cap_prepass;
 mod closed_rows;
+mod drain;
 mod inline;
 pub(crate) mod refusals;
 mod total;
@@ -2809,6 +2810,12 @@ impl Bank {
     /// out: the denominator of a failure rate.
     pub fn solve_attempts(&self) -> Vec<Vec<(GroupKey, Option<u64>)>> {
         self.per_group(Stream::solve_attempts)
+    }
+
+    /// Rows currently waiting for their labels per group (`embargo`,
+    /// `label_clock`, or unresolved formula targets).
+    pub fn held_counts(&self) -> Vec<Vec<(GroupKey, u64)>> {
+        self.per_group(Stream::held_count)
     }
 
     /// The EW accumulators behind a spec's fit, per group and decay instance

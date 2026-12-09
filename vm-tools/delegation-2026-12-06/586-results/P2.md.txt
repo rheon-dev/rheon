@@ -1,0 +1,216 @@
+# P2: bocpd, the drift detectors, corrchange, seqtest
+
+Part P2 of PLAN 586, 2026-12-05 07:06-07:45, M4 Pro (arm64, 14 cores, 48 GB). Shas: v200 `5122b435e`,
+pre584 `3d174eac1`, v210 `143eb1f23`; the six P0 binaries (`bin/MANIFEST.md`) and the PyPI wheels in `venv/v200`,
+`venv/v210`. Nothing built, no code changed. x86: pending I1/I2 (no `intel/` yet); F fills those columns.
+
+**Timing lock** held 07:15:06-07:28:08 (P3 held it 07:06-07:15; P2's count work ran beside it, one thread).
+Load (1-minute) over every ABBA and `time` block: 3.33-3.98. CPU Counters recordings: 3.6-7.9, except the first six
+drift recordings (8.1-13.7), which were discarded and recorded again at 4.7-5.6 (`r2`; `P2.raw.record.log` has each).
+The busiest processes were `mediaanalysisd` (~1.7 cores) and P4's `lldb` probe.
+
+**Counter columns re-read 2026-12-05 with the per-sample reader** (the first version differenced the template's per-interval
+counts; P5.md, "Method"). **Conclusions: one retracted, the rest stand.** (1) bocpd_full's `rb<faer::Own>` frame (13% of
+cycles, IPC 4.4) and the "open question" it raised were the old reader's artifact: per sample there is no such frame and IPC
+is level (5.72 -> 5.71), so runs alone explain the row. (2) L1D misses were overstated 1.5-4x on the bocpd rows (0.7-3.3 a
+row, not 1.9-5.7), the libm share is 35-38% (not 33-44%; pre584 38%, not 40%), and seqtest's IPC did not move (6.82 -> 6.88; the 5.89 at v200 was the
+reader). (3) drift_kswin stays branch-bound (16.4% of cycles mispredicts, was 17.6%) and corrchange_monitor stays
+memory-bound (46 L1D misses a row at IPC 3.6). The drift_* bank cases' ~10% of samples with a named leaf carry no function-level reading.
+
+## Commands and raw files
+
+| what | command | raw |
+|---|---|---|
+| proofs, allocations, state bytes | `bin/<sha>.default {proof,allocs,state} <16 ids>` (Lane C, 1 thread) | `P2.raw.proof.txt`, `P2.raw.counts.txt` |
+| native instructions a row | `bin/<sha>.default time 3 <ids>` (run while P3 held the lock: its ns are not used, only `ins`) | `P2.raw.ins.txt` |
+| ABBA, both layouts | `P2.raw.timing.sh`: `ab_583.py --mode bin --rounds 6 --reps 5`, pre584 -> v210 (16 ids) and v200 -> v210 (the 7 ids 2.0.0 has); then 12 rounds on the borderline cases | `P2.raw.abba-*.txt`, `P2.raw.abba12-*.txt` |
+| best / p25 | `bin/<sha>.<L> time 10`, two passes x 3 shas x 2 layouts | `P2.raw.time.txt`, `P2.raw.time.summary.txt` |
+| CPU Counters | `P2.raw.record.sh <bin> <case> 5 <tag>` (`P2.raw.record-batch.sh`): v210 every case, pre584 the six bocpd/corrchange_window_clock cases, v200 seqtest | `P2.raw.traces/*.{counters,named}.txt` |
+| per-function read | `P2.raw.tools/named_counters.py` (new: drops the samples without a backtrace, see below), `_libm.py` (libm leaves), `counters_incl.py` | `P2.raw.traces/*.named.txt`, `P2.raw.libm.txt` |
+| **runs held per row** | `P2.raw.tools/runs_held.py <case> 3000 <key>`: the budget stream regenerated in Python bit for bit (rheon-bench's integer LCG, `Blobs`, k=4, **m=1**: bocpd's spec takes its first feature as a target, which draws a `y` a row), fed to the released wheel's `ModelBank` one row at a time, the run vector's length read from `save_json_string` after each row | `P2.raw.runs.*.txt`, `P2.raw.runs.summary.txt` |
+| that the stream is the case's | `P2.raw.tools/checksum.py`: the bank's block sum equals the budget case's checksum (bocpd 2.629234032153125e6 / 2.804008338816477e6 against the binaries' 2.629234032153128e6 / 2.804008338816476e6; bocpd_full likewise), and the run counts at rows 2,000 and 3,000 equal `.claude/coord/584/rel-budgets/bocpdprobe.rs`'s (pre584 9 / 5, v210 12 / 18; full 5 / 2, 5 / 13) | `P2.raw.tools/` |
+| the warm-up's prior | the wheel's state after 100 rows | `P2.raw.prior.txt` |
+| state at the fullest | `P2.raw.tools/fullest.py`: bocpd at its defaults, one stationary regime, `prune_below` 0 | `P2.raw.fullest.txt` |
+| RSS of `rss.bocpd_runs` | `P2.raw.tools/rss_bocpd_runs.py` (the test's frame and spec in a fresh interpreter; peak = `ru_maxrss` after the run less the RSS before it: the venvs have no psutil), `rss_split*.py` | `P2.raw.rss.txt` |
+
+Method notes:
+- **v200 stands in for pre584 in the runs probe**: no pre584 wheel exists, and bocpd/bocpd_full are bit-identical at the
+  two shas (same digest, checksum and state bytes; bocpdprobe's counts agree).
+- **Counters: re-read 2026-12-05 with the per-sample reader** (the template stores each 1 ms interval's own counts, not
+  running totals; the first version differenced consecutive samples and kept 10-25% of them: P5.md, "Method"). `tools/counters.py --named`
+  is the reader now; `named_counters.py` wraps it. Mispredict and L1D columns, IPC, cycles/row, shares and the prose quoting them below
+  are the re-read's.
+- **Counters: samples without a backtrace were dropped.** In several recordings, pool threads (named after the
+  process) carry a handful of samples each with deltas of billions of cycles at IPC ~2 (bocpd_noprune v210: 90% of
+  all cycles in 17 such samples; bocpd_full v210 14%, nb_hazard v210 14%). `tools/counters.py` charges them to `?`
+  and they distort the totals. `--named` keeps only samples whose leaf is named; the kept totals agree with
+  the wall-time IPC (instructions / (ns x ~4.4 GHz)) within 3%.
+- **The bank cases (`bref_ewridge_k5`, `drift_*`) cannot be read by function**: 94-99% of their samples have no
+  backtrace (the bank's rows run on `rheon-0`). Their cost is read from native instructions against `bref_ewridge_k5`.
+- **Allocations recording**: `xctrace --template Allocations --attach <pid>` to a running `loop` stalled too (killed
+  after 90 s, `P2.raw.allocs-record.log`), as P1's `--launch` did. Call sites were read from the code.
+- Cycles/row = instructions / IPC; mispredicts and L1D misses a row = (per kilo-instruction) x instructions, from the
+  kept samples.
+
+## Proofs (each case reached its path)
+
+- bocpd cases: predicted 1000/1000 at every sha; v210 withheld `None` 1000. `bocpd_nb_hazard` and `drift_*` are refused
+  at v200 (no `hazard_k` / `drift_kind`), `corrchange_window_clock` too (no `permute_every`). `bocpd_clock_hazard` at
+  v200 is a **row** hazard of 250 (no clock hazard at 2.0.0: state 1,310 B = bocpd's), so its base is pre584 only.
+- bocpd stacks: `step_into` -> `read_into` -> `log_predictive_student` / `_full` in every recording; `NbHazardTable`
+  frames under `bocpd_nb_hazard`; `transition` + `exp_m1` under `bocpd_clock_hazard`.
+- `drift_*`: `drift_y0` non-null 1000/1000 at pre584 and v210 (`P2.raw.proof.txt`); every drift case's digest equals
+  `bref_ewridge_k5`'s (the flag column is not in the digest).
+- `corrchange_monitor_w2500` predicts 1/1000 by design (its span tests once, at the span's last row); window cases
+  1000/1000.
+- Digests: `bocpd*` moved at v210 (M16-6 moves the outputs); `drift_*`, `corrchange_window_*`, `seqtest`, `bref` equal
+  at every sha where they run; `corrchange_monitor_w2500` moved by a few ulps each sha.
+
+## Runs held per row (the +135%)
+
+Live runs entering each row (`P2.raw.runs.summary.txt`), block = rows 2,000-2,999:
+
+| case | v200 (= pre584) mean / p50 / p95 / max | v210 mean / p50 / p95 / max | ratio of means |
+|---|---|---|---|
+| bocpd | 5.75 / 5 / 10 / 15 | **16.72** / 15 / 28 / 37 | **2.91x** |
+| bocpd_full | 3.97 / 3 / 9 / 16 | 6.76 / 6 / 11 / 16 | 1.70x |
+| bocpd_nb_hazard | — | 16.06 / 15 / 25 / 32 | — |
+| bocpd_clock_hazard | — (row hazard at v200) | 17.18 / 16 / 29 / 38 | — |
+| bocpd_noprune | 200 / 200 / 200 / 200 | 200 / 200 / 200 / 200 | 1 |
+
+**Instructions and time are linear in runs held, with the same slope at both shas** (fit through `bocpd` and
+`bocpd_noprune`, which holds 200 runs at both):
+
+| | instructions a row | ns a row (default) |
+|---|---|---|
+| pre584 | 3,030 + **1,042 a run** | 178 + **34.4 a run** |
+| v210 | 3,023 + **1,042 a run** | 203 + **33.9 a run** |
+
+The pre584 fit predicts v210's `bocpd` from v210's mean runs alone: 3,030 + 1,042 x 16.72 = 20,448 instructions; measured
+20,449. **The whole +127% is more runs (2.91x), none of it dearer runs.** `bocpd_noprune` confirms it directly:
+211,394 -> 211,459 instructions (+0.03%), 1.003 / 0.973 in time.
+
+Why more runs, read from the state: the v200 prior came from d+2 = 6 rows, which held no row of the cluster that raises
+x0 and x3 (the Blobs centres raise x_j for j mod 3 = label), so the prior's scale on x0 and x3 was 0.28. M16-6's
+warm-up holds rows until Kish's size reaches 9, which takes in that cluster: scale 7.16 and 8.94 (**25-31x wider**; x1, x2
+11.9 -> 9.8, 7.9 -> 6.8; `P2.raw.prior.txt`). A wider prior makes each young run's predictive broader, so more run
+lengths stay above `prune_below` = 1e-6. `bocpd_full` uses the same prior (1.70x runs).
+
+## Results table (arm64; x86 pending I1/I2)
+
+Ratio = B/A median from ab_583 (6 rounds x 5 setups), control A'/A median and range in brackets; 12-round reruns where
+noted. ns/row = minimum of the two `time 10` passes (default / aligned); p25 in `P2.raw.time.summary.txt`.
+Base: new cases pre584; 2.0.0 cases both (v200 line below each).
+
+*Counter columns of this table re-read 2026-12-05 with the per-sample reader.*
+
+| rank | case | what the row does | ns/row v210 (d / a) | ns/row base (d / a) | ratio default (control) | ratio aligned (control) | counts? | instr/row base -> v210 | IPC base -> v210 | cycles/row v210 | mispred/row (% cyc @14) | L1D miss/row | allocs/row (B/row) | state B (base -> v210) | top (v210, % cycles) | verdict | cause, from the counters |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | bocpd (diag, 4 feat., max_run 200) | per live run: Student-t predictive (ln), grow/changepoint terms, prune (exp) | 769 / 822 | pre584 376 / 392 | **2.102** (0.974, 0.664-0.991) | **2.157** (1.014, 0.985-1.880) | **yes** | 9,020 -> 20,449 (**+126.7%**) | 5.49 -> 6.03 | 3,391 | 11.7 (4.8%) | 0.7 | 0.227 (110), unchanged since v200 | 1,310 -> 3,407 | exp 16.7-17.4, log 16.6-17.1 (libm leaves incl. stubs **38%**; pre584 38%), log_predictive_student 10.8-11.4, read_into 5.5-5.6, scatter 5.4-5.8, memmove 3.9-4.0 | libm | **+2.91x runs held (5.75 -> 16.72 mean), 1,042 instr and ~34 ns a run at both shas** (M16-6's wider prior) |
+| | ... vs v200 | | | 426 / 416 | 1.988 (1.002, 0.977-1.023) | 1.963 (0.996, 0.952-1.100) | yes | 10,102 -> 20,449 (+102%) | | | | | | | | | v200 -> pre584 was -10.7% instr, same digest |
+| 2 | bocpd_nb_hazard | as bocpd, NB hazard read from a table by run length | 815 / 829 | 434 / 431 | **1.850** (0.981, 0.867-1.005) | **1.911** (0.997, 0.928-1.006) | **yes** | 10,062 -> 20,351 (+102%) | 5.57 -> 6.06 | 3,358 | 12.5 (5.2%) | 3.2 | 0 (warm-up 0.10) | 1,396 -> 3,171 | log 16.2, exp 16.1, log_predictive 10.5, read_into 5.4, scatter 5.4 (libm 36%) | libm | more runs (16.06 mean at v210); 593 instr over the diag fit at 16 runs = the table read |
+| 3 | bocpd_clock_hazard (τ = 250 clock units) | as bocpd, `H = 1 − exp(−d/τ)` a row, joint moved by `transition` | 929 / 856 | 494 / 489 | **1.881** (1.006, 0.909-1.007) | **1.879** (0.999, 0.976-1.009) | **yes** | 10,963 -> 22,561 (+106%) | 5.32 -> 5.90 | 3,824 | 17.6 (6.4%) | 3.3 | **1.000 (137.5)**; pre584 1.000 (51.5) | 1,649 -> 2,937 | exp 16.0, log 14.9, log_predictive 9.3, scatter 5.2, read_into 5.0, memmove 4.5 (libm 35%; malloc+free not in the top) | libm, alloc | more runs (17.18); one `Vec` of the joint's length a row in `Bocpd::transition` (pre-existing; its bytes grew with the runs) |
+| 4 | bocpd_full (gaussian, 4x4 factor a run) | per run: build Σ, Cholesky, quad form, ln | 982 / 1,052 | 643 / 642 | **1.615** (0.982, 0.755-1.004) | **1.646** (1.005, 0.975-1.226) | **yes** | 15,304 -> 24,854 (+62.4%) | 5.72 -> 5.71 | 4,353 | 11.2 (3.6%) | 1.0 | 0 | 1,059 -> 4,040 | log 13.0, log_predictive_full 7.4 (pre584 8.3), exp 5.7, small_solve 5.7, SpdFactor incl. 26.4 (pre584 24.5); no `rb<faer::Own>` frame | libm/solve | **+1.70x runs (3.97 -> 6.76)**; two-point fit 3,423 instr a run (no fixed-runs full case to check it); the `rb<faer::Own>` frame (13% of cycles at IPC 4.4) was the old reader's artifact: per sample there is no such frame, IPC is level (5.72 -> 5.71) and SpdFactor's share moved 24.5 -> 26.4% with the runs
+| | ... vs v200 | | | 626 / 631 | 1.669 (1.000, 0.996-1.007) | 1.690 (0.997, 0.972-1.073) | yes | 15,438 -> 24,854 (+61%) | | | | | | | | | |
+| 5 | corrchange_window_clock (window 125 clock units ≈ 100 rows, 100 perms every 312.5) | the clock window's statistic, its edges by `Stamp` comparison | 2,017 / 1,936 | 1,834 / 1,782 | **1.073** (0.976, 0.958-1.035); 12 r: 1.076 (0.984, 0.935-1.043) | **1.151** (0.991, 0.963-1.008); 12 r: 1.159 (0.992, 0.955-1.020) | **yes** | 58,294 -> 62,531 (+7.3%) | 7.31 -> 7.36 | 8,496 | 11.5 (1.9%) | 4.1 | 0.253 (8.1), unchanged | 12,683 -> 12,686; held 14,256 / 262,144 | CorrChange::read_into 64.9 (pre584 73.9), **Stamp::cmp_span_ns 15.0 (pre584 7.3)**, co_moments 5.5 (6.2), partial_cmp 4.2 (2.5) | i (IPC 7.4, L1D 4 a row) | `cmp_span_ns` +~7.1k instr a row (2.4k -> 9.5k), read_into −3.1k: more span comparisons on the clock (the window at the row's own stamp) |
+| 6 | seqtest (one column's sign, no features) | mixture SPRT update, log1p | 13.2 / 13.6 | v200 12.6 / 12.8; pre584 12.2 / 12.0 | v200: 1.092 (0.980, 0.949-1.004); pre584: 1.025 level, 12 r 1.108 (1.005, 0.884-1.038) | v200: 1.070 level (1.023, 0.972-1.072); pre584: 1.089 (0.989, 0.874-1.066), 12 r 1.120 level (1.000, 0.976-1.167) | by instructions (+9%) and min ns (+8-10% in all 8 runs); time outside the control in one layout of each pair | v200 388 / pre584 387 -> 423 (+9.3%) | 6.82 -> 6.88 | 61 | 0.50 (11%) | 0.003 | 0 | 133 -> 133 | step_row_into 36.7, outputs_into 13.5 (v200 13.4), AnyModel::step_into 8.9 (no frame at v200), log1p 13.4 (v200 16.6) + stub 1.7 | i/br | +36 instr a row on the dispatch and outputs (CC5's per-row reads); IPC did not change (6.82 -> 6.88; the 5.89 read at v200 was the old reader); also on P6's list |
+| 7 | drift_kswin (bank, ewridge k=5) | ring of 100 residuals, 30 drawn, KS statistic | 774 / 765 | 754 / 774 | 0.979 level | 0.990 level | no | 12,072 -> 12,077 | — -> 3.55 | 3,402 | **39.9 (16.4%)** | 41.7 | 0.254 (190.5) = bref's | 5,558 -> 5,536 | insert_tail (sort) 16.6, ks_h 14.6, take_while 11.3 (of the 41% with a backtrace) | br | none (level). **4.2x `bref_ewridge_k5`'s row**: +6,987 instr over it, the sort of 60 values and the KS walk, ~16% of cycles mispredicts |
+| 8 | drift_adwin (bank) | ADWIN buckets | 210 / 211 | 203 / 207 | 0.961 level; 12 r 0.992 | 1.050 level; 12 r 1.036 | no | 5,554 -> 5,644 (+1.6%) | — | — | — | — | 0.258 (190.9) | 5,559 -> 6,373 | (no backtrace) | — | +554 instr over bref |
+| 9 | drift_page_hinkley / cusum / ddm / eddm (bank) | one recursion a row | 195 / 188 / 195 / 196 | 192 / 190 / 194 / 200 | 0.94-0.97 level | 1.01-1.02 level | no | 5,300-5,320 -> 5,304-5,322 (≤ +0.1%) | IPC 5.7-5.8 of the ~10% of samples with a named leaf | — | — | — | 0.254 (190.5) | 4,637-4,749 -> 4,615-4,733 | (no backtrace) | — | +214 to +232 instr over bref (4-5%) |
+| 10 | bref_ewridge_k5 (the drift cases' reference bank) | ewridge k=5 in the bank | 186 / 181 | pre584 180 / 181; v200 181 / 162 | pre584 0.981 level; v200 **1.141** (1.024, 0.971-1.070) | pre584 1.021 level; v200 **1.108** (0.994, 0.978-1.042) | vs v200 yes (6 r); 12 r 1.133 / 1.106 inside wider controls | v200 4,747 / pre584 5,087 -> 5,090 (+7.2% since 2.0.0) | ~5.5 | — | — | — | 0.247 (188.5) | 4,524 -> 4,517 | (no backtrace) | — | +343 instr since 2.0.0, all before pre584 (CC5's spread; P6) |
+| 11 | corrchange_monitor_w2500 | the span's ring, Bartlett-kernel SD at the span's end | 192 / 188 | pre584 191 / 191; v200 200 / 200 | pre584 1.021 / v200 0.974 level | pre584 0.994 / v200 0.944 FASTER | no | v200 3,492 / pre584 2,826 -> 2,852 (+0.9%; −18.3% since 2.0.0) | 3.62 | 788 | 0.2 | **46.1** | 0.510 (255.2); v200 0.509 (334) | 18,970 -> 18,970 | bartlett_sd 45.7, influence_into 17.7, eq 5.4 | mem | none |
+| 12 | corrchange_window_w100 | two adjacent 100-row windows, merge tree | 420 / 421 | pre584 419 / 447; v200 504 / 503 | 1.003 / v200 0.930 FASTER | 1.030 / v200 0.948 level | no | v200 13,581 / pre584 11,120 -> 11,201 (+0.7%; −17.5% since 2.0.0) | 5.91 | 1,895 | 2.0 (1.5%) | 0.5 | 0 | 7,892 -> 7,904 | co_moments 27.2, memcpy 11.2, merge_body 8.9, leaf_body 6.5 | i | none |
+| 13 | bocpd_noprune (200 runs held) | bocpd at 200 runs every row | 6,978 / 7,023 | pre584 7,053 / 7,086; v200 8,081 / 8,113 | 1.003 level; v200 0.857 FASTER | 0.973 level; v200 0.838 FASTER | no | v200 251,488 / pre584 211,394 -> 211,459 (+0.03%) | 6.96 -> 6.95 | 30,425 | 16.9 (0.8%) | 11.4 | 0 | 32,709 at every sha | exp 20.8, log 13.9, log_predictive 13.0, scatter 7.9, read_into 7.8 (libm 39.5%; pre584 39.9%) | libm | none: **the per-run cost did not move** |
+
+Absolute cost beside neighbours (v210): `bocpd` 769 ns at 16.7 runs (~34 ns a run + ~200 fixed), `bocpd_full` 982 ns at
+6.8 runs (~140 ns a run by the two-point fit); `drift_kswin` 774 ns against 186-210 for every other drift kind (4.2x); `corrchange_window_clock`
+2,017 ns against `corrchange_window_w100`'s 420 for a window of about the same rows (**4.8x**, already 4.4x at pre584:
+`read_into` recomputes the window statistic where the row window merges); `seqtest` 13 ns.
+
+## Memory
+
+**State at the fullest** (`P2.raw.fullest.txt`, Python, defaults: `prune_below` 1e-6, `max_run` 10,000,
+`max_state_bytes` 256 KiB, one stationary regime of 4 normal features):
+- With pruning on, the stationary stream holds 10-25 runs (5.0-7.1 KB saved) at both shas over 12,000 rows; the docs'
+  "2,001 kept after 2,000 rows" is not this stream's behaviour.
+- With `prune_below` 0 (the fullest): v210 stops at **2,184 runs (diag)** and **1,213 (full)**, the run words at
+  2,184 x 120 = 262,080 and 1,213 x 216 = 262,008 B against the 262,144 B cap; the bank's saved bytes are then
+  354,714 B (diag) and 331,821 B (full), 1.35x / 1.27x the cap (msgpack and the per-run fields outside the words).
+  v200 has no cap: 5,001 runs and 808,258 B at row 5,000, growing a row at a time to `max_run`.
+- Time per row at the cap (Python bank, one thread, outside the lock: indicative only): ~100 µs (diag), ~165 µs (full),
+  i.e. ~46 and ~136 ns a run, as the native fit's 34 ns/run plus the bank.
+- The P0 cases at `max_run` 200: `bocpd_noprune` 32,709 B at every sha (200 runs); `bocpd` after the block 1,310 ->
+  3,407 B (the extra runs). bocpd has no accountant figure (`held_state None`); its bound is the run count.
+
+**`rss.bocpd_runs` on macOS** (`P2.raw.rss.txt`; 50,000 rows, the test's frame and spec):
+
+| | one thread | default pool (as CI) |
+|---|---|---|
+| v200 | 18.16-18.28 MiB | 21.16-21.70 |
+| v210 | 20.28-20.36 | 23.22-23.63 |
+| difference | **+2.1 MiB (+11%)** | **+2.0 MiB (+9%)** |
+
+Split (one thread): at 10k / 50k / 100k rows v210 - v200 = +1.25 / +1.33 / +1.67 MiB, so mostly a fixed cost. After a
+2,000-row bank run in the same process before the base is read, the difference falls to −0.05 / +0.20 MiB: **the fixed
+part is a first run's one-off cost** (the 2.1.0 extension is 89 MB against 72 MB, and first-touch pages and one-off
+allocations count in the peak). The per-row part is the reason column: Categorical (u32 and a dictionary) at v210
+against Enum (u8) at v200, 0.054 -> 0.197 MiB at 50k rows (+0.14 MiB, +3 B a row). bocpd's runs are at most 200 x 120 B
+= 24 KB at both shas: **not M16-6**, as memfix concluded. The Linux +8 MiB (25.15 -> 33.11) cannot be read on this Mac
+(I3's Linux bisect).
+
+## Allocations
+
+- `bocpd_clock_hazard`: **1.000 allocation a row** at pre584 and v210 (51.5 -> 137.5 B: it scales with the runs).
+  Site from the code: `Bocpd::transition` (`bocpd.rs` ~l. 2019) returns a fresh `Vec::with_capacity(logjoint.len())`
+  every row under a clock hazard. Allocator 7% of the row's cycles (malloc 2.0 + free 5.0 inclusive).
+- `bocpd` 0.227 a row (110 B) at all three shas; `corrchange_monitor_w2500` 0.51 (255 B; v200 334 B);
+  `corrchange_window_clock` 0.253 (8 B); bank cases ~0.25 (190 B, the bank's chunk). None new since pre584.
+- No Instruments Allocations recording (both `--launch` and `--attach` stall).
+
+## Findings, ranked
+
+1. **bocpd +127% instructions, 2.10 / 2.16x time against pre584 (2.0x against 2.0.0), counted in both layouts; the
+   cause is runs held alone.** Mean live runs 5.75 -> 16.72 (p95 10 -> 28, max 15 -> 37); the cost a run is 1,042
+   instructions and ~34 ns at both shas, and the pre584 fit predicts v210's count to 1 instruction in 20,449;
+   `bocpd_noprune` (200 runs at both) moved +0.03%. The runs come from M16-6's prior: 25-31x wider on the two features
+   whose cluster the 6-row warm-up never saw. The same holds for the NB (1.85 / 1.91) and clock (1.88 / 1.88) hazards.
+2. **bocpd_full 1.62 / 1.65x, +62% instructions, counted**: runs 1.70x. The `rb<faer::Own>` frame the first read showed
+   (13% of cycles at IPC 4.4) does not exist in the per-sample read: IPC is level (5.72 -> 5.71), `log_predictive_full`
+   7.4% (pre584 8.3%), SpdFactor 26.4% (24.5%). Runs explain the row; no open question.
+3. **libm is 35-38% of bocpd's cycles** (pre584 38%; noprune 39.5-39.9% at both): ln and exp a run; verdict libm. The
+   share did not grow; the count of runs did.
+4. **corrchange_window_clock +7.3% instructions, 1.07-1.08 / 1.15-1.16x, counted in both layouts (6 and 12 rounds)**:
+   `Stamp::cmp_span_ns` 4.1% -> 15.3% of cycles. It is also 4.8x the row-window case for the same window size, at
+   both shas.
+5. **bocpd_clock_hazard allocates once a row** (`transition`'s Vec), 137.5 B at v210; pre-existing, grown with runs.
+6. `rss.bocpd_runs` on macOS +2.0-2.1 MiB (+9-11%): a first run's fixed cost (~1.3 MiB, gone once warmed) and the
+   Categorical reason column (+0.14 MiB at 50k rows); not bocpd's runs.
+7. seqtest +9.3% instructions (+36 a row: `AnyModel::step_into` and `outputs_into` frames), +8-10% min time; the
+   control at a 13 µs block is too wide to call it in both layouts. bref_ewridge_k5 +7.2% since 2.0.0 (counts against
+   v200), none since pre584. Both are CC5's spread (P6).
+8. Drift detectors: level against pre584 in both layouts (≤ +1.6% instr). KSWIN costs 4.2x the bank row (sort of 60
+   values a row, 16.4% of cycles mispredicts, verdict br).
+9. Wins kept: corrchange_monitor −18% and corrchange_window_w100 −17.5% instructions since 2.0.0; bocpd's per-run cost
+   −16% between 2.0.0 and pre584 (noprune 251k -> 211k).
+
+## Candidate fixes (none made), expected gains
+
+| # | fix | bits | expected gain (arm64) | meets |
+|---|---|---|---|---|
+| C1 | The runs are the cost: any fix to bocpd's +127% changes how many runs live, i.e. the prior (M16-6) or the prune, and moves outputs. At ~34 ns a run, returning to ~6 runs saves ~360 ns of 769 | moves (oracle first) | up to 2x on this stream; depends on the data | 586 |
+| C2 | Cheaper runs, bit-identical: the libm calls a run (ln in the Student-t predictive, exp in the prune / posterior) — e.g. hold per-run terms that depend only on `ν` or the weight longer (task 389's `LengthTerms` does part), or skip `exp` where the prune band already decides (held.rs's `prune_keeps` does for the prune) | identical if the same calls' results are reused | ≤ 35-38% of the row (the libm share), realistically a part of it | — |
+| C3 | `Bocpd::transition`: write into a buffer kept in `Work` instead of a fresh `Vec` a row | identical | 1 allocation a row off `bocpd_clock_hazard`; ~7% of its cycles are malloc/free | — |
+| C4 | `corrchange` clock window: compare spans once a row (or by integer nanoseconds held per row) instead of `Stamp::cmp_span_ns` per comparison | identical | ~7k of 62.5k instr (~11%); the 4.8x gap to the row window is `read_into` itself (recomputing the window), a larger change | — |
+| C5 | KSWIN: keep the drawn sample sorted incrementally or use a counting merge for the KS statistic | identical (same statistic) | up to ~50% of kswin's row (sort + walk ≈ 38% of its cycles with a backtrace) | — |
+
+## Open questions
+- (closed by the re-read) bocpd_full's `rb<faer::Own>` frame was the old counters reader's artifact.
+- `bocpd` 0.227 allocations a row (110 B) at every sha: site not read (no Allocations recording works).
+- The Linux +8 MiB of `rss.bocpd_runs` (I3).
+
+## Contradictions
+- None with the recorded numbers: Linux Ir +134.8% / +64.0% and arm64 +126.5% / +62.4% against native instructions
+  +126.7% / +62.4% here. The recorded cause (M16-6, more live runs) is confirmed; "each run costs ln/exp" holds, and the
+  cost a run did not change.
+- bocpd's docs say a stationary stream keeps "2,001 runs after 2,000 rows" under the defaults; on 4 normal features it
+  kept 10-25 (both shas).

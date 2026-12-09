@@ -109,6 +109,10 @@
 //!
 //! Each term is bounded (`r ≤ 1/(ab)`), where `d⁴` itself overflows for a
 //! value past about `10⁷⁷` and an infinite fourth moment never decays.
+//!
+//! **Math library.** Calls `libm` alongside [`super`] because the start
+//! optimizer stops on rounding comparisons and the recursive Fisher steps
+//! accumulate across rows.
 
 use serde::{Deserialize, Serialize};
 

@@ -72,6 +72,10 @@
 //! Wald statistic `η² / Var(η)`, `Var(η) = [H⁻¹]_ηη Σω²/W`, has the
 //! boundary law `½χ²₀ + ½χ²₁` (Self and Liang 1987); the tail is
 //! identified while it exceeds that law's 95% quantile, 2.7055.
+//!
+//! **Math library.** Calls `libm` alongside [`super`] because the start
+//! optimizer stops on rounding comparisons and the recursive Fisher steps
+//! accumulate across rows.
 
 use serde::{Deserialize, Serialize};
 

@@ -769,3 +769,74 @@ fn a_row_window_over_fractional_weights_stays_within_rounding() {
         rows.push((x, w));
     }
 }
+
+/// An in-step target in a window reports the shared weight to the bit even
+/// when its running sum parted ways with `w_sum` by rounding: after a
+/// cancellation resum triggered by `w²` or a single bucket (not by `w_sum`),
+/// or once a row the target missed has aged out of the window. A target that
+/// still misses a row inside the window keeps its own weight.
+#[test]
+fn a_windowed_in_step_target_reports_the_shared_weight_exactly() {
+    // 1. Trigger `sum_again(0)` via `cancels(w * w, tw2)` while `w_sum`
+    //    does NOT re-sum: `w = 2e4` leaving against `0.3 + 0.7 + 0.1` has
+    //    `w / rem ~ 1.8e4 < CANCELS` (`2^20`), while `w² / rem² ~ 6.8e8 > CANCELS`.
+    let mut m = DdSketchModel::new(rows_cfg(1, &[0.5], 4)).unwrap();
+    let weights = [2e4, 0.3, 0.7, 0.1, 0.2];
+    for (i, &w) in weights.iter().enumerate() {
+        let step = m.step(&[], &[Some(i as f64 + 1.0)], 1.0, w);
+        assert!(
+            step.target_n_eff.is_empty(),
+            "row {i}: {:?}",
+            step.target_n_eff
+        );
+        assert_eq!(
+            step.target_weight(0).to_bits(),
+            step.n_eff.to_bits(),
+            "row {i}"
+        );
+    }
+    // Verify the internal running sums actually diverged by rounding after
+    // `2e4` popped and `sum_again(0)` re-summed `target_w[0]`, yet the
+    // reported weight still equals `w_sum` to the bit.
+    assert_ne!(
+        m.target_w[0].to_bits(),
+        m.w_sum.to_bits(),
+        "test must trigger sum_again divergence: {} vs {}",
+        m.target_w[0],
+        m.w_sum
+    );
+    let mut tw = Vec::new();
+    assert!(m.target_n_eff_into(&mut tw));
+    assert_eq!(tw[0].to_bits(), m.n_eff().to_bits());
+    let next = m.step(&[], &[Some(6.0)], 1.0, 0.4);
+    assert!(next.target_n_eff.is_empty());
+    assert_eq!(next.target_weight(0).to_bits(), next.n_eff.to_bits());
+
+    // 2. Two targets in a clock window: target 0 misses row 0, target 1 misses
+    //    row 2. Once row 0 ages out at stamp 5, target 0 is present on every
+    //    row in the window and reports `n_eff` to the bit while target 1
+    //    still reports its own smaller weight.
+    let mut c = cfg(2, &[0.5]);
+    c.window_clock = Some(4.0);
+    let mut mc = DdSketchModel::new(c).unwrap();
+    let stream = [
+        (0i128, [None, Some(1.0)], 1e5),
+        (1, [Some(2.0), Some(2.0)], 0.1),
+        (2, [Some(3.0), None], 0.2),
+        (3, [Some(4.0), Some(4.0)], 0.3),
+    ];
+    for (t, y, w) in stream {
+        mc.stamp_next(Stamp::Ns(t * 1_000_000_000));
+        mc.step(&[], &y, 1.0, w);
+    }
+    // At stamp 5 (age of row 0 is 5 > 4), row 0 leaves before the read.
+    mc.stamp_next(Stamp::Ns(5_000_000_000));
+    let mut tw_clock = Vec::new();
+    assert!(mc.target_n_eff_into(&mut tw_clock));
+    let shared_clock = mc.n_eff();
+    assert_eq!(tw_clock[0].to_bits(), shared_clock.to_bits());
+    assert!(tw_clock[1] < shared_clock - 0.1);
+    let s = mc.step(&[], &[Some(5.0), Some(5.0)], 2.0, 0.4);
+    assert_eq!(s.target_weight(0).to_bits(), s.n_eff.to_bits());
+    assert!(s.target_weight(1) < s.n_eff - 0.1);
+}

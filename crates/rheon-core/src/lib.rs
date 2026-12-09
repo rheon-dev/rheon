@@ -64,7 +64,10 @@
 //! into capped, session-aware deltas, and every model decays by them.
 //! See `docs/PLAN.md` §2 and §4.
 
+pub mod amf;
+pub mod amrules;
 mod ar;
+pub mod arf;
 mod audit;
 mod bandit;
 pub mod bars;
@@ -95,6 +98,7 @@ mod deco;
 mod dependence;
 mod dist_fit;
 mod drift;
+pub mod ensemble;
 mod ewclass;
 mod ewcov;
 mod ewdiag;
@@ -111,6 +115,7 @@ mod glm;
 /// Fits read off an exported Gram, offline (docs/PLAN.md tasks 226-227).
 pub mod gramfit;
 mod hasher;
+pub mod hat;
 mod hawkes;
 mod health;
 mod health_ks;
@@ -127,6 +132,7 @@ mod isotonic;
 mod kalman;
 mod krls;
 mod lasso;
+mod leaf_linear;
 mod lincon;
 mod margbins;
 mod marginal;
@@ -157,6 +163,8 @@ mod scores;
 mod scratch;
 mod seqtest;
 mod sgd;
+pub mod sgt;
+pub use gramfit::shard_merge;
 mod shrink;
 mod since;
 mod solve;
@@ -183,7 +191,20 @@ mod warmup;
 mod window;
 mod window_moments;
 
+pub use amf::{
+    AmfClassifier, AmfClassifierCfg, AmfRegressor, AmfRegressorCfg, amf_clf_node_bytes,
+    amf_clf_tree_bytes, amf_reg_node_bytes, amf_reg_tree_bytes,
+};
+pub use amrules::{
+    AmRules, AmRulesCfg, DEFAULT_AMRULES_ADWIN_MAX_BUCKETS, DEFAULT_AMRULES_ADWIN_MAX_WIDTH,
+    MIN_AMRULES_ADWIN_MAX_WIDTH, RuleLiteral, amrules_rule_base_bytes, amrules_splitter_reserve,
+};
 pub use ar::{Ar, ArCfg, ArSelect, check_lags as check_ar_lags};
+pub use arf::{
+    ArfAggregation, ArfClassifier, ArfClassifierCfg, ArfMaxFeatures, ArfRegressor, ArfRegressorCfg,
+    DEFAULT_ARF_ADWIN_MAX_BUCKETS, DEFAULT_ARF_ADWIN_MAX_WIDTH, MIN_ARF_ADWIN_MAX_WIDTH,
+    arf_clf_obs_reserve, arf_clf_struct_bytes, arf_reg_obs_reserve, arf_reg_struct_bytes,
+};
 pub use audit::{
     AUDIT_COL_BASE_BYTES, AUDIT_PAIR_BYTES, Audit, AuditCfg, AuditDistinctCfg,
     ClockReport as AuditClock, ColumnReport as AuditColumn, DISTINCT_CAP, HLL_CLOCK_ENTRY_BYTES,
@@ -248,6 +269,14 @@ pub use drift::{
     Adwin, AdwinCfg, AdwinRange, Cusum, Ddm, DriftDetector, Eddm, ErrorRate, Kswin, KswinCfg,
     PageHinkley, ks_critical_h, ks_equal_tail,
 };
+pub use ensemble::{
+    BaggingMethod, BoostingMethod, DEFAULT_ENSEMBLE_ADWIN_MAX_BUCKETS,
+    DEFAULT_ENSEMBLE_ADWIN_MAX_WIDTH, DEFAULT_ENSEMBLE_N_MODELS, ENSEMBLE_BAG_MEMBER_META_BYTES,
+    ENSEMBLE_BOOST_MEMBER_META_BYTES, ENSEMBLE_HEADER_BYTES, EnsembleAggregation, EnsembleMember,
+    LeveragingRule, MAX_ENSEMBLE_N_MODELS, MIN_ENSEMBLE_ADWIN_MAX_WIDTH, OnlineBaggingClassifier,
+    OnlineBaggingClassifierCfg, OnlineBaggingRegressor, OnlineBaggingRegressorCfg,
+    OnlineBoostingClassifier, OnlineBoostingClassifierCfg, OnlineModelMember,
+};
 pub use ewclass::{Covariance, EwClass, EwClassCfg, EwClassOpts};
 pub use ewcov::{
     EwCov, EwCovCfg, EwCovDiag, EwCovModel, EwCovStat, LowerTriangle, Pca, TargetMoments,
@@ -281,6 +310,11 @@ pub use glm::{
     default_glm_refit_rows, default_glm_refit_rows_within,
 };
 pub use hasher::{FixedHasher, FixedState};
+pub use hat::{
+    DEFAULT_HAT_ADWIN_MAX_BUCKETS, DEFAULT_HAT_ADWIN_MAX_WIDTH, HatClassifier, HatClassifierCfg,
+    HatRegressor, HatRegressorCfg, MIN_HAT_ADWIN_MAX_WIDTH, hat_clf_obs_reserve,
+    hat_clf_struct_bytes, hat_reg_obs_reserve, hat_reg_struct_bytes,
+};
 pub use hawkes::{
     Hawkes, HawkesCfg, MAX_STATE_BYTES as HAWKES_MAX_STATE_BYTES,
     STATE_BYTES_CEILING as HAWKES_STATE_BYTES_CEILING,
@@ -299,6 +333,7 @@ pub use hoeffding_tree_classifier::{
 };
 pub use hoeffding_tree_regressor::{
     HoeffdingTreeRegressor, HoeffdingTreeRegressorCfg, reg_obs_reserve, reg_struct_bytes,
+    reg_struct_bytes_with,
 };
 pub use holt::{
     HOLT_MAX_HORIZONS, HOLT_MAX_STATE_BYTES, HOLT_STATE_BYTES_CEILING, Holt, HoltCfg, HoltSeason,
@@ -327,6 +362,10 @@ pub use krls::{
     KernelKind, Krls, KrlsCfg,
 };
 pub use lasso::{Lasso, LassoCfg};
+pub use leaf_linear::{
+    LeafLinear, LeafLinearCfg, LeafLinearKind, LeafQuantileCfg, LeafQuantiles,
+    LocalConformalInterval, RegLeafPrediction,
+};
 pub use lincon::LinearConstraints;
 pub use margbins::{
     BinCfg, BinRule, BinStat, DEFAULT_BUDGET_MIB, default_bin_warm_rows,
@@ -345,7 +384,9 @@ pub use model::{
 };
 pub use pa::{Pa, PaCfg, PaMode};
 pub use philox::{
-    DrawStream, LANE_HST_BUILD, LANE_POLICY_NORMAL, LANE_POLICY_UNIFORM, LANE_RCF_CUT, LaneReader,
+    DrawStream, LANE_AMF_CUT, LANE_ARF_POISSON, LANE_ARF_SUBSPACE, LANE_ENSEMBLE_DRAW,
+    LANE_HAT_BOOTSTRAP, LANE_HST_BUILD, LANE_POLICY_NORMAL, LANE_POLICY_UNIFORM, LANE_RCF_CUT,
+    LaneReader,
 };
 pub use pieces::Sequential;
 pub use power_variation::{
@@ -385,6 +426,10 @@ pub use scores::{
 };
 pub use seqtest::{SLOTS as SEQTEST_SLOTS, SeqTest, SeqTestCfg};
 pub use sgd::{LearningRate, Sgd, SgdCfg, SgdLoss};
+pub use sgt::{
+    GradHessStats, SgtClassifier, SgtClassifierCfg, SgtRegressor, SgtRegressorCfg, sgt_obs_reserve,
+    sgt_tree_struct_bytes,
+};
 pub use shrink::{Fourth, ShrinkState, Shrinkage};
 pub use solve::{SpdFactor, quad_forms_logdet, solve_spd};
 pub use spec_ext::{

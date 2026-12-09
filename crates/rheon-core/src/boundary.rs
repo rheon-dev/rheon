@@ -63,6 +63,10 @@
 //! last bits differ between platforms' libms, so the value may differ in its
 //! last bits too; it is recomputed when a state loads, never stored (docs
 //! "No libm in the state").
+//!
+//! **Math library.** Mixture-boundary log-degree interpolation calls
+//! `libm::log` because the resulting critical threshold decides a discrete
+//! sequential alarm.
 
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};

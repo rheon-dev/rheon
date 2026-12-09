@@ -122,6 +122,10 @@
 //! and a full `window_rows` window are checked against `max_state_bytes`
 //! when the model is built; a clock window as the rows go in
 //! ([`OnlineModel::state_over_cap`]).
+//!
+//! **Math library.** `PvKernel::TukeyHanning` calls `libm::cos` once during
+//! `Plan::of` construction (never per row), costing nothing on the per-row
+//! path.
 
 use std::collections::VecDeque;
 
@@ -463,6 +467,18 @@ impl Window {
     fn weight(&self) -> f64 {
         self.w_hi + self.w_lo
     }
+
+    /// Re-sum the window's shared weight from its held rows when a leaving
+    /// row lost the pair's digits ([`series::lost`]).
+    #[cold]
+    #[inline(never)]
+    fn rebuild_weight(&mut self) {
+        let (mut hi, mut lo) = (0.0, 0.0);
+        for h in &self.rows {
+            series::add(&mut hi, &mut lo, h.w);
+        }
+        (self.w_hi, self.w_lo) = (hi, lo);
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -604,6 +620,18 @@ impl PowerVariation {
         self.window.as_ref().map_or(0, |w| w.rows.len())
     }
 
+    /// The weight reported for `s` as the state stands: the window's shared
+    /// weight where a window holds `s` on every row in it, so an in-step
+    /// target agrees with `n_eff` to the bit.
+    fn target_weight(&self, s: &Series) -> f64 {
+        if let Some(w) = &self.window
+            && s.held_len() == w.rows.len()
+        {
+            return w.weight();
+        }
+        s.weight()
+    }
+
     /// The row's report from the state as it stands: the estimators, the
     /// weights they are of, and `n_eff`.
     fn read_here(&self, out: &mut Step) {
@@ -612,7 +640,7 @@ impl PowerVariation {
         out.extra = None;
         out.target_n_eff.clear();
         out.target_n_eff
-            .extend(self.series.iter().map(Series::weight));
+            .extend(self.series.iter().map(|s| self.target_weight(s)));
     }
 
     /// The report of a row at `now` that moves nothing: from a clock window
@@ -646,7 +674,7 @@ impl PowerVariation {
     fn read_into(&self, pred: &mut Vec<f64>) {
         pred.clear();
         for s in &self.series {
-            s.read(&self.plan, self.cfg.min_weight, pred);
+            s.read(&self.plan, self.cfg.min_weight, self.target_weight(s), pred);
         }
     }
 
@@ -667,9 +695,16 @@ impl PowerVariation {
         let Some(old) = w.rows.pop_front() else {
             return;
         };
-        series::add(&mut w.w_hi, &mut w.w_lo, -old.w);
+        let held = w.w_hi.abs() == f64::MAX;
+        if !held {
+            series::add(&mut w.w_hi, &mut w.w_lo, -old.w);
+        }
         if w.rows.is_empty() {
             (w.w_hi, w.w_lo) = (0.0, 0.0);
+        } else if (held && old.w.abs() >= f64::MAX * f64::EPSILON)
+            || (!held && series::lost(old.w, w.weight()))
+        {
+            w.rebuild_weight();
         }
         for s in &mut self.series {
             s.drop_front(old.seq);
@@ -855,7 +890,7 @@ impl OnlineModel for PowerVariation {
             return at.target_n_eff_into(out);
         }
         out.clear();
-        out.extend(self.series.iter().map(Series::weight));
+        out.extend(self.series.iter().map(|s| self.target_weight(s)));
         true
     }
 

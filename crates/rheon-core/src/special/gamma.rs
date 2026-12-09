@@ -45,6 +45,10 @@
 //! The inverses start from the Wilson–Hilferty or the small-`a` power-law
 //! guess and take Halley steps on `P` (or on `Q` in the upper tail), each
 //! with the density `xᵃ⁻¹ e⁻ˣ/Γ(a)` from the same prefix.
+//!
+//! **Math library.** Implements special functions (`ln Γ`, `ψ`, `ψ′`, `P`,
+//! `Q`, and `libm::tgamma`) with no platform counterpart on Rust's `f64`,
+//! using `libm` so callers' discrete tail tests agree across platforms.
 
 use super::LN_SQRT_2PI;
 

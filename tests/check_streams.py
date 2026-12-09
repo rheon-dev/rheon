@@ -266,6 +266,21 @@ def planted_resets(seed: int):
     )
 
 
+def planted_conformal_delay(seed: int):
+    """Conformal intervals under a 200-row embargo: default fixed rate 0.05 has
+    loop gain 0.05 * 0.206 * 200 = 2.06, past the delay bound; ``auto`` and
+    no-conformal specs stay silent."""
+    x, y = _base(seed)
+    c = dict(targets=["y"], features=FEATURES, half_life=200.0, embargo=200.0, conformal=0.9)
+    specs = [
+        rp.spec.ewridge("ewridge", **c),
+        rp.spec.sgd("sgd", **c),
+        rp.spec.ewridge("ewridge_auto", conformal_rate="auto", **c),
+        rp.spec.ewridge("ewridge_low", conformal_rate=0.01, **c),
+    ]
+    return _frame(x, y), specs
+
+
 #: Each planted stream, the codes it must raise, and the specs it must raise
 #: them for (``None``: every spec but those named in the third entry, which
 #: must stay silent on that code).
@@ -434,6 +449,12 @@ PLANTED: dict[str, tuple[Callable[[int], Any], str, frozenset[str] | None, froze
     # A marginal withholds nothing: it has no prediction to withhold.
     "withheld": (planted_withheld, "withheld", None, frozenset(["marginal"])),
     "resets": (planted_resets, "resets", None, frozenset()),
+    "conformal_delay": (
+        planted_conformal_delay,
+        "conformal_delay",
+        frozenset(["ewridge", "sgd"]),
+        frozenset(["ewridge_auto", "ewridge_low"]),
+    ),
 }
 
 

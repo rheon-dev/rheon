@@ -121,6 +121,24 @@ functions or window operators, outside the `Moves:` grammar.
   period on a DST day counts the real time it holds. Held minute by minute
   to `exchange_calendars`' sessions of the NYSE, Hong Kong and the CME over
   2005-2024, which is a new test-only dependency.
+- **`Bank::drain_to(clock)` / `ModelBank.drain_to(clock, *, spec=None, group=None)`**
+  (PLAN 609). Advances each selected stream's clock to `clock` without feeding
+  a sentinel row, releasing and learning every held row whose `embargo` or
+  `label_clock` wait has matured while leaving `rows_fed` unchanged and
+  learning nothing else. Supports floating-point, integer, `Date`, `Datetime`
+  (naive and timezone-aware), `Duration`, and row-count clocks; runs in
+  topological order for `prior_from` hierarchies; preserves bit-for-bit
+  parity with uninterrupted continuation streams when real rows later arrive
+  at or past `clock`; and validates clock types, monotonicity, and state caps
+  atomically before mutating any stream. Zero output moves, zero extra state
+  bytes (`SCHEMA_VERSION = 72`).
+- **`ModelBank.check()` warns on delayed conformal feedback (`conformal_delay`)**
+  (PLAN 603). When a spec sets `conformal` with a fixed numeric `conformal_rate`
+  under `embargo` or `label_clock` and the delayed loop gain `rate * g(alpha) * n`
+  reaches `1.0` (where intervals begin to overshoot and widen), `check()` emits a
+  `conformal_delay` warning recommending `conformal_rate="auto"` or the damped
+  fixed rate `rate / (1 + rate * g(alpha) * n / 0.5)`. Zero output moves, zero
+  extra state bytes.
 
 ### Fixed
 
@@ -1314,7 +1332,137 @@ functions or window operators, outside the `Moves:` grammar.
   moments made the pool NaN. Helpers move: `rheon.gram.merge`, beside a part
   of weight 0, by a rounding (the other parts' moments are kept as they
   are, not multiplied by their weight and divided again).
-
+- **`hoeffding_tree_classifier` no longer withholds `not_identified` (`NaN`)
+  when Gaussian naive Bayes log-densities overflow to `-inf` on sparse or
+  tiny-variance features** (PLAN 608, schema-72 part). Under
+  `merit_preprune = True`, when a feature's `log_pdf` overflows to `-inf` for
+  every seen class on a row, a cold fallback omits that feature from every
+  class's sum (preserving shared terms and matching `river` on the remaining
+  features), and if cross-feature `-inf` still leaves no finite score the leaf
+  falls back to its majority class shares without crediting `nb_correct`.
+  Ordinary streams where log-densities stay finite are bit-identical, with zero
+  extra state bytes (`SCHEMA_VERSION = 72`). Speed on x86-64 (`AMD EPYC 9B14`,
+  release, `7x` ABBA with identical-binary control, default and 64-byte-aligned
+  layouts, load `3.34 -> 3.36`): `htc_dense_k5_c3` `1.0025x / 1.0010x`,
+  `htc_dense_k20_c2` `1.0099x / 1.0017x`, `htc_dense_k70_c2` `0.9989x / 1.0030x`,
+  `htc_sparse_k20_c2` `1.0122x / 1.0129x` (`SAME_BITS`, `0` extra bytes; arm64
+  timing owed at merge). Moves: `hoeffding_tree_classifier.*` only on rows
+  where every seen class's naive Bayes log score previously overflowed to
+  `-inf` under `merit_preprune = True`.
+- **Windowed `ddsketch`, `power_variation`, and `realized` report the shared
+  weight to the bit for targets present on every row in the window** (PLAN 599,
+  schema-72 part). In windowed `ddsketch` (`target_n[j] == ring.w.len()`) and
+  windowed `power_variation` / `realized` (`s.held_len() == w.rows.len()`), an
+  in-step target now reports the window's shared `w_sum` / `w.weight()` directly
+  in `target_n_eff_into` and `Step::target_n_eff` (and gates `min_weight` on it
+  in `power_variation` / `realized`), so `weight_sum_<target>` matches
+  `weight_sum` to the bit and `Step::share_weights()` avoids carrying a
+  duplicate vector even after a `sum_again` cancellation resum or an aged-out
+  missed row; `Window::drop_oldest` in `power_variation` and `realized` also
+  re-sums `(w_hi, w_lo)` on `lost` / `f64::MAX` eviction, matching `Series::take`.
+  Zero extra state bytes (`SCHEMA_VERSION = 72`), zero moves on
+  `scripts/compare_release.py --against 2.1.0`, and all `49/49` core and `28/28`
+  polars `state_fixtures` pass unchanged. Speed on x86-64 (`AMD EPYC 9B14`,
+  release, 5x ABBA with identical-binary control, default and 64-byte-aligned
+  layouts, load `1.75 -> 1.63`): windowed `ddsketch` `1.036x / 1.024x`,
+  windowed `power_variation` `1.036x / 1.037x`, windowed `realized`
+  `1.011x / 1.014x` (`SAME_BITS`, `0` extra bytes). Arm64 timing owed at merge.
+  (`holt`, unwindowed `power_variation`/`realized`, and `ew_class` require
+  persisted `in_step` flags under `SCHEMA_VERSION` `72 -> 73`.)
+- **`dist_fit` start handles half-tied lattice / zero-inflated data without stalling at `MAD == 0` or going quadratic**
+  (PLAN 610, part 1). In `dist_fit::start::Start::fit`, when at least half of
+  buffered weight sits at one value (`MAD == 0`) and Kish sample size exceeds
+  4 (`kappa < 0.25`, provably unreachable on distinct continuous values), the
+  initial scale now falls back to `sqrt(pi/2) * E[|y - loc|]` so families with
+  a finite continuous MLE (such as `skewt` and `ged` on 60% zero-inflated or
+  coarse-tick streams) start cleanly instead of stalling forever, while
+  degenerate or constant multi-row buffers back off geometrically and waiting
+  rows with no warm candidate return before `make_contiguous()` and weight
+  scans (`O(1)` amortized instead of `O(N^2 log N)`). Continuous streams and
+  all `49/49` core and `28/28` polars `state_fixtures` are bit-for-bit
+  identical to 2.1.0 with `0` extra state bytes (`SCHEMA_VERSION = 72`). Speed
+  on x86-64 (`AMD EPYC 9B14`, release, 5x ABBA with identical-binary control,
+  default and 64-byte-aligned layouts, load `1.78 -> 1.52`): continuous `t`
+  `0.996x / 1.004x` (`SAME_BITS`), continuous `skewt` `0.996x / 1.002x`
+  (`SAME_BITS`), 60% zero-inflated `t` (`n = 4,000`) `0.737x / 0.729x` (`1.37x`
+  faster; `2.29 us/row` flat through `n = 16,000`), constant `t` (`n = 4,000`)
+  `0.005x / 0.005x` (`218x` faster, `66.9 -> 0.31 ms`). Arm64 timing owed at
+  merge.
+- **`quantile` refit converges on sparse tail bands, oscillating bands, and
+  zero-inflated or binary targets** (PLAN 604). The stated contract that a
+  refit running to `REFIT_PASSES` increments `solve_failures` stands, while the
+  four mechanisms that caused false cap hits are resolved: (1) sparse bands
+  (`inside < k`) staying in `Pass::Majorize` for 16 consecutive passes switch
+  to a Levenberg-Marquardt blended Newton step with exact `F_h` gradient and
+  line search; (2) consecutive halved line-search steps stalled at
+  `tol + REFIT_ROUNDING * size` stop instead of spinning on an undamped
+  proposal; (3) the recomputed band half-width `h = width * MAD(|r|)` freezes
+  to minimize fixed-`h` convex `F_h` on non-contracting 2-cycles (`8`
+  consecutive reversals with `|dh| >= 0.99 |prev_dh|`), geometric scale
+  collapse onto a point-mass face (`s <= REFIT_TOL * s0` with
+  `s > 0.01 * prev_s`), exact zero MAD mid-refit (with RMS start fallback when
+  initial MAD is 0), or `REFIT_PASSES / 2`; and (4) the final sums rebuild
+  retains the frozen/last band rather than resetting to OLS on zero MAD
+  (eliminating up to `178x` excess check loss on binary tail quantiles). Over
+  `3,456` streams (8 data families, `p = 1..15`, `tau = 0.01..0.99`,
+  `half_life in {50, 200, inf}`, `standardize in {False, True}`), cap hits drop
+  from `332 / 3,456` (`9.6%`) to `0 / 3,456` (`0.0%`). Ordinary converging
+  streams and all `49/49` core and `28/28` polars `state_fixtures` remain
+  bit-for-bit identical to 2.1.0 with `0` extra state bytes (`SCHEMA_VERSION =
+  72`). Speed on x86-64 (`AMD EPYC 9B14`, release, 5x ABBA with
+  identical-binary control, default and 64-byte-aligned layouts, load
+  `2.01 -> 1.21`): ordinary `k = 3` `0.968x / 0.963x` (`465 -> 450 us`,
+  reusing `absr`), ordinary `k = 15` `1.006x / 1.005x` (level, same bits),
+  sparse tail `k = 15, tau = 0.01, hl = 50` `0.496x / 0.495x` (`2.0x` faster,
+  `fails 5 -> 0`), zero-inflated `k = 3` `0.149x / 0.152x` (`6.7x` faster,
+  `fails 20 -> 0`). Arm64 timing owed at merge.
+- **`rp.stream.with_windows(..., like=spec)` counts no zero-weight row** (PLAN
+  594). When `like=` names a spec with a `weight` column, a row whose weight is
+  `0.0` (including `-0.0`, excluding every nonzero positive weight down to the
+  smallest normal/subnormal) now reads every backward window family (plain,
+  moments, extrema, exact order, cross-group, profiles, STL/MSTL seasonals) and
+  every row operator (`increment`, `tick_sign`, `run_length`, `clock_lag`,
+  `clock_drift`, `clock_step`) through a read-only query path at its own clock
+  and phase without entering any window, advancing any clock, creating unseen
+  groups, tripping `max_state_bytes` / `max_total_bytes`, or emitting state
+  warnings; forward windows remain null (`accept = false`). Positive-weight
+  rows match the zero-weight-removed stream to the bit across chunkings and
+  `save_state` / `load_state`. Streams without `like=weighted_spec` (and chunks
+  with no zero-weight rows) are bit-for-bit identical to 2.1.0 with `0` extra
+  state bytes (`SCHEMA_VERSION = 72`, `WINDOWS_VERSION = 15`). Speed on x86-64
+  (`AMD EPYC 9B14`, release, 7x5 ABBA with identical-binary control, default
+  and 64-byte-aligned layouts, load 1.8-2.4): ungrouped plain `0.997x / 0.994x`,
+  grouped plain `1.013x / 0.988x`, weighted `like=` all-positive
+  `1.001x / 1.014x`, grouped cross `1.027x / 1.036x` (level under two-layout
+  rule), grouped profile `0.995x / 1.028x`; weighted `like=` with 20%
+  zero-weight rows `1.668x / 1.687x` (`265 -> 443 ns/row`) for exact read-only
+  queries. Arm64 timing owed at merge. Helpers move: `rp.stream.with_windows`
+  (only on zero-weight rows under `like=` a weighted spec).
+- **`glm` under the inverse and power links re-reads the past rows' curvature
+  after each pooled step** (PLAN 593). After the refit commits, a fit that
+  moves far (a diluting early outlier past the refit cap, or a level shift
+  without decay) kept past rows' curvature `W(η) = η^(−p/(p − 1))/(p − 1)²`
+  frozen at the fit that scored them, lagging the batch fit by about
+  `½ ln(N/n₀)` in `ln μ`. On each pooled deviance step (`w/(w + n) ≤ 1/16`),
+  the decayed Gram `λ G` is now rescaled by
+  `(β₀' (λ G) β₀ / β₁' (λ G) β₁)^(p / (2 (p − 1)))` before adding the row
+  (`0` extra state, exact for Gamma's identity `β' G(β) β = Σ vᵢ` and any
+  uniform scale move `β → c β`), while extrapolated rows (`w/(w + n) > 1/16`)
+  and out-of-domain steps stay on the unrescaled quadratic step. Over the
+  20-seed canonical grid against statsmodels (`first_y_huge` past a 512-row
+  cap), median prediction drift drops from `0.92` to `0.19` (near the
+  `ln(3000/2500) = 0.18` batch floor), worst drift from `5.26` to `1.89`,
+  median SE gap from `0.57` to `0.026`; on a 10x level shift past 512 rows,
+  worst SE drops from `13.4` to `1.18`; `outlier_at_row_1500` (50 seeds) and
+  `rare_category_near_0` (100 seeds) both tighten; log and logit links are
+  bit-identical. Speed on x86-64 (`AMD EPYC 9B14`, release, 7x5 ABBA with
+  identical-binary control, default and 64-byte-aligned layouts, load
+  1.6-2.0): Gamma inverse `k = 2` `1.100-1.113x` (`191-194 -> 213 ns/row`),
+  `k = 20` `1.067-1.074x` (`2.73-2.74 -> 2.92-2.93 us/row`), Tweedie power
+  `p = 1.5` `k = 2` `1.120-1.124x`, `k = 20` `1.063-1.068x`, `p = 3` `k = 2`
+  `1.077-1.079x`, Poisson log `k = 2` `0.990-1.000x` (bit-identical). Arm64
+  timing owed at merge. Moves: `glm.*` (inverse and power links after the
+  refit).
 
 ### Performance
 
@@ -1500,6 +1648,69 @@ functions or window operators, outside the `Moves:` grammar.
   The pool of reused vectors holds at most the held rows' own vectors
   again (up to ~64 bytes a held row at four features and one target). No
   output, saved byte or refusal moves.
+- **Audited every production `libm::` call across `rheon-core` and `rheon-polars`
+  and moved `robust/norms.rs`, `vector_ar.rs`, and `vector_ar/reads.rs` to
+  platform math** (PLAN 597). Added `crates/rheon-core/tests/libm_audit.rs` to
+  inventory all production `libm::` calls, lock each file's exact `libm`
+  function set, and require every kept module's `//!` docs to state its case
+  under the four-case rule (`docs/TESTING.md#the-math-librarys-last-bits`).
+  Migrated continuous per-row `HuberNorm::Andrews` (`sin`) and
+  `HuberNorm::Ramsay` (`exp`), Granger LR `ln_1p`, and read-only `Fpe` `exp`
+  to platform `f64` methods (within 1 ulp across platforms; `0` moves on
+  `scripts/compare_release.py --against 2.1.0`, `SCHEMA_VERSION = 72`, `0`
+  extra state bytes). Speed on x86-64 (`AMD EPYC 9B14`, release, 5x ABBA with
+  identical-binary control, default and 64-byte-aligned layouts, load
+  `1.73 -> 1.75`): `HuberNorm::Ramsay::weight` `0.545x / 0.526x` (`1.8-1.9x`
+  faster, `11.9 -> 6.5` / `11.8 -> 6.2 ns`), `HuberNorm::Andrews::weight`
+  `0.948x / 0.710x`, end-to-end `huber` `k = 5` Ramsay `0.979x / 0.952x` and
+  Andrews `1.012x / 0.975x`. Arm64 timing owed at merge.
+- **`pca(method="svd")` retires null-space Jacobi rows at the matrix's
+  rounding floor and tracks row norms in place** (PLAN 681). Whenever the
+  stacked `(q + 1) x k` SVD matrix has more rows than its rank — always true
+  when `n_components + 1 >= k` (including `k = 3, n_components = 2`) and on
+  any rank-deficient stream — Hestenes' scale-invariant orthogonality test
+  could never stop on the dependent rounding residual, spinning to
+  `MAX_SWEEPS = 64` and driving the residual through hundreds of subnormal
+  operations on every row. `orthogonalize_rows_with_norms` now retires rows
+  whose squared length falls to or below `(k * eps)^2 * ||S||_F^2` (floored
+  at `f64::MIN_POSITIVE` when normal) to exact zero and maintains squared
+  norms in `self.scratch.norms` in register (`0` extra memory). Outputs are
+  bit-for-bit identical to 2.1.0 across `compare_release.py --against 2.1.0`
+  (`0` `pca` fields moved) and every frozen state fixture. Speed on x86-64
+  (`AMD EPYC 9B14`, release, 7x5 ABBA with identical-binary control, both
+  default and 64-byte-aligned layouts, load 1.2-2.0): `k = 3, 2 components`
+  `0.053-0.055x` (`11.0-11.4 -> 0.60 us/row`, `18-19x` faster; Callgrind
+  `67,579 -> 6,170 Ir/row`), `k = 3, 2 components` rank-2 `0.046-0.047x`
+  (`21-22x` faster), `k = 3, 3 components` `0.058-0.059x` (`17x` faster),
+  `k = 5, 4 components` `0.087x` (`11.5x` faster), `k = 10, 2 components`
+  rank-2 `0.044-0.045x` (`22x` faster), full-rank `k = 3, 1 component` and
+  `k = 10, 2 components` level (`-5%` to `-9%` `Ir`), and `k = 20, 2
+  components` `0.916-0.917x`. Arm64 timing owed at merge.
+- **Shared linear dot product (`dot_aug`) uses four accumulators from four
+  features up** (PLAN 666). The inner dot product shared by `ewridge`, `ar`,
+  `rls`, `glm`, `lasso`, `huber`, `quantile`, `expectile` and `pa` summed
+  with one serial accumulator; from four features it now folds four
+  independent accumulators pairwise in one fixed IEEE-754 order on every
+  platform (both `step` and `predict` use it, including `pa`'s unstandardized
+  path). Below four features it keeps the exact left-to-right order of 2.1.0,
+  so every frozen state fixture loads, continues to the bit and re-saves
+  identically with zero extra memory. Against the 1,024-bit exact oracle
+  (`crate::oracle::exact::dot_aug`), errors stay within Higham's
+  `((k/4) + 4) ε (|b₀| + Σ |bᵢ xᵢ|)` bound (tighter than serial summation)
+  and within 1-2 ulps on ordinary streams (`compare_release.py --against
+  2.1.0`: 16 fields of `ar` moved by 1-2 ulps out of 8,306 fields). Speed on
+  x86-64 (`AMD EPYC 9B14`, release, 7x7 ABBA with identical-binary control,
+  both default and 64-byte-aligned layouts, load 1.5-3.2): `EwRidge::predict`
+  `0.78x` at `k = 20`, `0.51x` at `k = 100`, `0.43-0.44x` at `k = 200`,
+  `0.42x` at `k = 256`; end-to-end `pa` `0.75-0.77x` at `k = 200` and
+  `0.70-0.74x` at `k = 256`, 20-slot `ewridge` grid `0.89-0.94x` at `k = 100`
+  and `0.92-0.94x` at `k = 200`, 10-penalty `lasso` `0.93-0.95x` at `k = 100`
+  and `k = 200`, with no slowdown at any `k`. Arm64 timing owed at merge.
+  Moves: `ar.pred_*`, `ar.resid_*`, `ewridge.pred_*`, `ewridge.resid_*`,
+  `rls.pred_*`, `rls.resid_*`, `lasso.pred_*`, `lasso.resid_*`, `glm.*`,
+  `huber.*`, `quantile.*`, `expectile.*`, `pa.*` at four or more features,
+  by rounding (1-2 ulps on ordinary streams).
+
 ### Tests and documents
 
 - **The oracle ledger's wait-grid share takes the spread of two cases.**

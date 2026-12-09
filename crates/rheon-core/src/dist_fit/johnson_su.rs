@@ -35,6 +35,10 @@
 //! is analytic in the strip `|Im U| < πδ/2` (the poles of `sech`), so the
 //! rule's error falls as `exp(−π²δ/h)`, under `10⁻⁸` of the result at that
 //! step; the weights are normalized to sum to 1.
+//!
+//! **Math library.** Calls `libm` alongside [`super`] because the start
+//! optimizer stops on rounding comparisons and the recursive Fisher steps
+//! accumulate across rows.
 
 use super::fit4::{Family4, Packed, outer};
 use crate::special::{ndtri, norm_cdf};

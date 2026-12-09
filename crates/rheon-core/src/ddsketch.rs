@@ -616,6 +616,40 @@ impl DdSketch {
         self.pos.len() + self.neg.len()
     }
 
+    /// Construct a sketch directly from exact merged bucket vectors and floors.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn from_merged_parts(
+        map: &Mapping,
+        pos_keys: Vec<i32>,
+        pos_w: Vec<f64>,
+        pos_floor: Option<i32>,
+        neg_keys: Vec<i32>,
+        neg_w: Vec<f64>,
+        neg_floor: Option<i32>,
+        zero_w: f64,
+    ) -> Self {
+        let mut out = Self {
+            pos: Store {
+                keys: pos_keys,
+                w: pos_w,
+                n: Vec::new(),
+                reps: Vec::new(),
+                floor: pos_floor,
+            },
+            neg: Store {
+                keys: neg_keys,
+                w: neg_w,
+                n: Vec::new(),
+                reps: Vec::new(),
+                floor: neg_floor,
+            },
+            zero_w,
+            zero_n: 0,
+        };
+        out.refill(map);
+        out
+    }
+
     /// A row of weight `w > 0` in `slot`; `counted` under a window.
     pub fn add(&mut self, map: &Mapping, slot: Slot, w: f64, counted: bool) {
         match slot {

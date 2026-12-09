@@ -68,6 +68,10 @@
 //! ½χ²₂` (Self and Liang 1987), whose 95% quantile is 5.1384. A target
 //! whose test does not reject is `shape_unidentified`, its `loc` and
 //! `scale` reported.
+//!
+//! **Math library.** Calls `libm` alongside [`super`] because the start
+//! optimizer stops on rounding comparisons and the recursive Fisher steps
+//! accumulate across rows.
 
 use serde::{Deserialize, Serialize};
 

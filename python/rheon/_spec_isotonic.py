@@ -30,16 +30,14 @@ def isotonic(
     """Isotonic regression of each target on one feature: the best
     monotone function of the feature, fitted to the rows before each row.
 
-    Use it as a monotone calibrator, such as turning a classifier's score
-    into a probability, or wherever a target should only rise (or only fall)
-    with a feature and nothing else is assumed of the shape: the fit is
-    scikit-learn's ``IsotonicRegression`` on the same rows and weights
-    (scikit-learn pools feature values within ``1e-15`` of each other, and
-    this model pools equal values only: ``0.1 + 0.2`` and ``0.3`` are one
-    point there and two here), one
-    a target in each group. Each row reads the fit of the rows before it at
-    its own feature value, then is learned, so the row's own target is never
-    in its own prediction.
+    Use it as a monotone calibrator (for example, turning a score into a
+    probability), fitting scikit-learn's ``IsotonicRegression`` to each
+    target's prior rows and weights (pooling equal values only, not values
+    within ``1e-15``). A continuous feature needs a window (``window_rows``
+    or ``window_size``) or upstream rounding (for example
+    ``pl.col("score").round(3)``), since without a window every distinct value
+    is kept per target up to ``max_state_bytes`` (resumable under a larger
+    cap).
 
     .. rubric:: Parameters
 

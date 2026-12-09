@@ -2,8 +2,9 @@
 //! matrices, a Cholesky factor and what it solves, the largest eigenvalue
 //! of a symmetric matrix by cyclic Jacobi, and a pivoted solve of the
 //! `p ≤ 4` systems of the estimator. Every operation is IEEE arithmetic in
-//! a fixed order, and `ln` is the `libm` crate's, so the same inputs give
-//! the same bits on every platform.
+//! a fixed order, and `ln` is the `libm` crate's (`libm::log`) because the
+//! log-determinant drives `dcc::fit`'s Fisher-scoring stop and grid argmax, a
+//! discrete optimizer outcome.
 
 /// `L` with `A = L Lᵀ`, lower triangle row-major into `l` (the upper left
 /// at 0); false where `A` is not positive definite or not finite.

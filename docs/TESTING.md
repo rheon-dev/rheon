@@ -1200,9 +1200,10 @@ the bit on every platform, and `no_platform_math_library_is_called` finds
 a platform call in its code. Bit identity across platforms is not a case
 by itself. A module that calls the copy names its case in its module docs;
 without one, it calls the platform's function, unless a timing shows the
-copy costs nothing there. Some modules added since 2.0.0 call the copy
-and name no case yet, so `git grep -l 'libm::' crates/rheon-core/src`
-lists more modules than the cases account for.
+copy costs nothing there. `crates/rheon-core/tests/libm_audit.rs` scans
+every production source file in `rheon-core` and `rheon-polars`, checks
+each file's `libm::` function list against its audit table, and checks
+that every kept module states its case in its module docs.
 
 So a test is one of three kinds:
 
@@ -1616,9 +1617,16 @@ fails the comparison, since a path no longer reached is no longer compared:
 | a reset after a step back | the summary's `resets` |
 | zero-weight first rows, and null first rows | the specs whose `weight_sum` is exactly 0 on each group's next row and ends finite and positive |
 | a state saved mid-stream, loaded and continued | the loaded banks that report the rows fed before the save |
+| `garch` predicts a variance | the `garch` rows whose variance forecast is finite |
+| `dcc` predicts a correlation | the `dcc` rows whose correlation forecast is finite |
 
 `tests/test_release_compare.py` runs each counter on a stream that does
-not take its path, where it counts 0.
+not take its path, where it counts 0. The comparison covers each model's
+`fit_predict` output fields and `closed_groups()`, and does not run the
+helper modules (`rheon.gram`, `rheon.corr`, `rp.eval`, `rp.ops`,
+`rp.stream`, `rp.sim`), non-`fit_predict` bank methods, `threads=`, or
+`rheon-cli` and `rheon-bank`; moves in helpers are declared under
+`Helpers move:` in the CHANGELOG.
 
 **A move is declared in the CHANGELOG entry that makes it.** The entry ends
 with `Moves:` and the fields, each backticked as `model.field`, the model
