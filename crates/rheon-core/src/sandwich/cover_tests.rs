@@ -186,6 +186,22 @@ fn a_bread_past_f64_only_ages() {
     assert_eq!(t.bread[0], 2e200);
 }
 
+/// The sum that decides is the decayed bread plus the row's: a bread of
+/// `1.5e308` decayed by half leaves room for a row of `1e308`, though
+/// neither the bread undecayed nor its sum with the row would.
+#[test]
+fn a_bread_that_decays_to_room_for_the_row_folds_it() {
+    let mut s = Sandwich::new(1, false, 0).with_cover();
+    fold1(&mut s, 1.0);
+    s.bread[0] = 1.5e308;
+    s.update_scored_ready(&[1e154], f64::NAN, 1.0, 0.5, 1.0, f64::NAN, false);
+    assert_eq!(s.bread[0], 1.5e308 * 0.5 + 1e308, "folded");
+    // Not a double after the decay either: aged.
+    s.bread[0] = 1.5e308;
+    s.update_scored_ready(&[1.1e154], f64::NAN, 1.0, 1.0, 1.0, f64::NAN, false);
+    assert_eq!(s.bread[0], 1.5e308, "aged by 1");
+}
+
 fn fold1(s: &mut Sandwich, x: f64) {
     s.update_scored_ready(&[x], f64::NAN, 1.0, 1.0, 1.0, f64::NAN, false);
 }
