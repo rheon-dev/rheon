@@ -1065,3 +1065,57 @@ kind = "rounding"
 why = """the norm of `v` from `√(v · v)` against the entry-scaled form: the \
 same number to 2 ulps, and the same decision (`n > 0`) wherever `v · \
 v` is a normal double"""
+[[tolerated]]
+file = "crates/rheon-core/src/lincon.rs"
+function = "orthonormalize_whitened_into"
+mutation = "replace > with >="
+line_has = """l_m.clear();
+    l_m.resize(q * q, 0.0);
+    for j in 0..q {
+        let mut s = m_hat[j * q + j];
+        for t in 0..j {
+            let ljt = l_m[j * q + t];
+            s -= ljt * ljt;
+        }
+        // Unit-diagonal correlation matrix: a pivot `s = L_jj²` below `1e-12`
+        // implies condition > 1e12 (near-singular `R H⁻¹ Rᵀ`).
+        if !(s > 1e-12 && s.is_finite()) {"""
+kind = "tie"
+why = """the two part only where a computed pivot is the double `1e-12` \
+exactly, and the pivot of the second column is `1 − fl(d²)` for the dot \
+`d` of two unit columns, a multiple of `2⁻⁵³` that `1e-12` is not (`1e-12 · \
+2⁵³` is 9007.2): no pair of columns reaches it, and for a later column it \
+is the difference of computed numbers of the input's making, an exact \
+equality of two continuous quantities. A pivot that close to the floor has a \
+condition number of 4e12, which the neighbouring pivots on either side \
+(the tests' 9e-14 and 3e-5 columns) refuse and accept alike in both"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "<impl OnlineModel for Kalman>::row_gram_leverage_into"
+mutation = "replace + with -"
+line_has = "let ma = self.anchor_hi[l] + self.anchor_lo[l];"
+kind = "rounding"
+why = """`anchor_hi + anchor_lo` is a mean's pair, `lo` Kahan's residual: the \
+mutant forms `hi − lo`, which moves the mean by `2·lo`. Measured over 2,000 \
+rows of features whose mean crosses 0 (the worst case, `lo` kept beside a \
+small `hi`), `|lo|` is at most 3.4e-17 of the feature's spread, so the \
+coordinate it enters moves by 7e-17, under one rounding of it"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "<impl OnlineModel for Kalman>::row_gram_leverage_into"
+mutation = "replace + with -"
+line_has = """v_a -= (ma / s_a[l]) * u_a[l];
+                                let mc = m_cur[l] + m_cur_lo[l];"""
+kind = "rounding"
+why = "as the anchor's pair above: the current mean's `lo` is at most 3.4e-17 of the spread, and `hi − lo` moves the coordinate by under one rounding"
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "<impl OnlineModel for Kalman>::row_gram_leverage_into"
+mutation = "replace + with -"
+line_has = """for l in 1..k {
+                            let mc = m_cur[l] + m_cur_lo[l];"""
+kind = "rounding"
+why = "as the anchor's pair above: the current mean's `lo` is at most 3.4e-17 of the spread, and `hi − lo` moves the ratio by under one rounding"

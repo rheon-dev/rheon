@@ -3043,3 +3043,6 @@ mod tests {
         assert_eq!(m.grown_bytes(), None);
     }
 }
+
+#[cfg(test)]
+mod leverage_tests;
