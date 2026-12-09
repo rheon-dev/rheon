@@ -805,6 +805,27 @@ oracle numbers, measured cost, fixtures and schema steps, what is left, and ques
 - **What moves, cost & Rule 5:** Docs-only (`0` code, `pyproject.toml`, output, state, or fixture changes; `SCHEMA_VERSION = 72`).
 - **What is left:** Complete task `531` (`docs/records/STREAM-PROCESSORS.md`) and hold the user review in task `533` before building anything in `530` (including deciding `rheon.kafka` extra vs recipe, offset-tracked vs `skip_learned`-only replay across tied timestamps, and Rule 12 sign-off if a Rust CLI consumer is wanted).
 
+### Task `534` — .NET wrappers for the model bank (design & Rule 11/12 raise)
+
+- **Status:** `blocked` (deprioritized hold per PLAN `534`: *"Raise before building: hard rule 11... Deprioritized: planned, not scheduled."* Complete design record and explicit Rule 11/12 raise filed in `docs/records/DOTNET-DESIGN.md`; zero product code, Cargo crates, C# projects, or `pyproject.toml` edits built; left unticked in `docs/PLAN.md`).
+- **Deliverables:** `docs/records/DOTNET-DESIGN.md` (`<!-- kind: record -->`), registered in `docs/README.md` under Records, pointer in `docs/PLAN.md`.
+- **Design summary (`docs/records/DOTNET-DESIGN.md`):**
+  - **Minimal C ABI (`crates/rheon-ffi`, `crate-type = ["cdylib"]`, ~22 `extern "C"` symbols) over `rheon-bank`:**
+    - Opaque `RheonBank*` handle, JSON spec creation via `rheon_bank::Spec::list_from_json` (preserving bare `Infinity` handling), `rheon_abi_version` / `rheon_schema_version` (`72`), `RheonStatus` (`0..13` mapping `rheon_bank::ErrorKind` + FFI/panic codes) + stack-passed `RheonError` freed via `rheon_error_free`, with `std::panic::catch_unwind` at every FFI boundary.
+    - **Arrow C Data Interface batch feed & export:** input `RecordBatch` (`+s` `ArrowSchema` + `ArrowArray`) imported zero-copy via `import_field_from_c` + `std::ptr::replace(in_array, ArrowArray::empty())` + `import_array_from_c` (proved on pinned `polars-arrow = "=0.55.2"` in `crates/rheon-polars/tests/arrow_capsule_import.rs`) -> `rheon_polars::chunk_from_frame_rows` (preserving zoned `Datetime(unit, tz)` and exact refusal messages); per-spec outputs exported via `rheon_bank::arrow::export_to_c` carrying Rust release callbacks, with an explicit `RHEON_ARROW_COMPAT_LEGACY` fallback if pinned `Apache.Arrow` .NET lacks C Data Interface import for `Dictionary(UInt32, Utf8View)` (`withheld_reason`) or `LargeList<Float64>` (`coef`).
+    - **State & lifecycle:** `save_bytes` / `load_bytes` / atomic `save_file` / `load_file` (`rheon_bytes_free`), `drain_to_{f64,i64,ns}`, `set_threads`, `set_max_total_bytes`, JSON metadata getters (`specs`, `groups`, `solve_failures`, `take_notices`, `drop_groups`).
+    - **Allocator & threading:** `std::alloc::System` inside `rheon-ffi` (no `PolarsAllocator`, no extra C allocator, avoids Linux `dlopen` TLS slot issues with `jemalloc`); C# `SafeHandle` + `ReaderWriterLockSlim` allowing concurrent `Predict` reads while serializing `FitPredict`/`Fit`/`Dispose`; notes Windows x86-64 `faer` `private-gemm-x86` ~960 MiB/thread packing slab (`Cargo.toml`).
+  - **C# wrapper & NuGet packaging:** `Rheon` (`Apache-2.0`, `net8.0+`, source-generated `[LibraryImport]`, `Apache.Arrow` `Apache-2.0` dependency only) paired with split per-RID native packages `Rheon.Native.{win-x64,osx-arm64,linux-x64,linux-arm64}` (~20–27 MB compressed each, keeping well under NuGet.org's 250 MB limit vs ~55–75 MB uncompressed per `cdylib`).
+  - **Free macOS + Windows + Linux CI matrix:** Free MIT `.NET SDK` locally on macOS arm64 + free GitHub Actions `macos-latest`, `windows-latest`, and `ubuntu-latest` runners (zero Windows dev box or paid Microsoft licenses; zero tracked data files per hard rule 1), testing Python↔C# bit-identical outputs and state continuation, chunk invariance across the C ABI, error codes, disposal races, and Arrow release leak counts.
+- **Explicit CLAUDE.md Rule 11 & Rule 12 raise (required before any build):**
+  - **Rule 11:** .NET CLR (`P/Invoke`) cannot link a Rust `dylib` (no stable Rust ABI), so a minimal C ABI `cdylib` shim is unavoidable if .NET bindings are built.
+  - **Rule 12:** Zero new third-party static libraries are introduced (links the exact same `polars = "=0.55.2"` + `faer` already in `rheon-py`/`rheon-cli`, with `std::alloc::System`), **but** adds a new ~55–75 MB shipped native artifact per RID carrying statically linked Polars plus a second Arrow C Data Interface boundary (`Apache.Arrow` .NET).
+- **What moves, cost & Rule 5:** Docs-only (`0` code, `pyproject.toml`, output, state, or fixture changes; `SCHEMA_VERSION = 72`).
+- **Open user decisions (when un-deprioritized; full detail in `docs/records/DOTNET-DESIGN.md` §7):**
+  1. Schedule (keep deprioritized vs schedule slice 1) and explicit **Rule 11 & Rule 12 sign-off** for `crates/rheon-ffi`.
+  2. Keep `rheon-ffi` internal to .NET NuGet packages vs expose it as a general versioned C API reusable across C/C++, Go, Java FFM, Julia, and task `484` route `(c)` (`kdb+` `2:`).
+  3. Confirm split `Rheon` + `Rheon.Native.<rid>` NuGet layout (`win-x64`, `osx-arm64`, `linux-x64`, `linux-arm64`, `net8.0` LTS minimum) and Arrow export compatibility policy.
+
 ## 7. The tasks delegated to you
 
 Work them in this order (it puts the self-contained ones first). Each entry is in `docs/PLAN.md` on this base except
