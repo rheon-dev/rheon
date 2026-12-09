@@ -859,6 +859,140 @@ oracle numbers, measured cost, fixtures and schema steps, what is left, and ques
   1. **Option A (recommended default) vs Option B (opt-in `exact_shards=True`):** Merge-only exact accumulation gives `0`-ULP permutation invariance at `0` extra bytes, `0%` per-row slowdown, and `SCHEMA_VERSION = 72`; true `1`-vs-`7`-vs-`1,000` split bit-identity on ill-conditioned unregularized solves requires opt-in per-row `SuperAcc` (`34x` state breaching `256 KiB` at `k = 43`, `14x..70x` slower per row, `SCHEMA_VERSION` `72 -> 73`).
   2. Polars/Python `rp.merge_states(paths)` / `ModelBank.merge_states(...)` API shape and post-§5 inclusion of `kalman` (no-drift), `ew_cov` (Ledoit-Wolf), `spectral` (plain DFT), and `529-A` exact models (`ewm_moments`, `bandit`, `seqtest` fixed-$\lambda$).
 
+### Task `527` — Mutation testing over `rheon-polars` (CI proposal ONLY — zero `.github/workflows/` edits)
+
+- **Status:** `part` (complete CI rollout proposal, module/mutant sizing, and ready-to-apply unified diffs filed below and in `docs/records/MUTANTS-POLARS-PROPOSAL-527.md`, registered in `docs/README.md` under Records; zero edits made to `.github/workflows/` per §4 & §7.5; left unticked in `docs/PLAN.md` pending coordinator workflow merge and first `weekly-polars` backlog triage).
+- **Current baseline on `143eb1f23`:**
+  - `.github/workflows/mutants.yml` **already** includes `--package rheon-polars --file crates/rheon-polars/src/**` in `CHANGED_SCOPE` (using `linux-build-prep`, `TMPDIR="$RUNNER_TEMP/mutants-tmp"`, `MUTANTS_MEMORY_MAX=12G`, `nextest`, `-j 2 --minimum-test-timeout 30`).
+  - `scripts/mutants_report.py:55-56` holds `ADVISORY = ("crates/rheon-polars/src/",)` and `FAILING_IN_ADVISORY = ("crates/rheon-polars/src/span.rs",)`.
+  - `weekly` runs `--package rheon-core` only (`96` shards, `-j 4`, no `linux-build-prep`); `rheon-py` stays out (no Rust unit tests, and building it links `libpython` via `pyo3-ffi`, violating `TestTheRustTestsLinkNoPython` in `tests/test_ci_cost_policy.py`).
+- **Quantified `rheon-polars` distribution & updated budget (`crates/rheon-polars/src/`: `173` files, `70,244` prod LoC, `2,448` fns, `30,303` binary/comparison ops = `0.38x` of `rheon-core`'s `79,346` ops; `507` unit tests + `578` integration tests across `63` files in `crates/rheon-polars/tests/`):**
+  - **Growth since 2026-10-13 pilot (`6,145` mutants / `~48 CPU-hours`):** `rheon-polars` roughly doubled as `windows/`, `spec/`, `stream/`, `bank/`, `windows_frame/`, `gbdt/`, `formula/`, `bars/`, `refresh/`, `merge/`, `checkpoint/` shipped. Current estimate: **`~11,500–13,500` mutants** (`~105–140 CPU-hours` total at `30–40 s/mutant` under `-j 2` -> **`~65–88 min/shard`** across **96 shards**, safely inside the `325m` stop / `350m` job timeout with `>3.5x` headroom).
+  - **Coverage tiers:**
+    - **Tier 1 — Rust-heavy (`~55%` of ops):** `windows/` (`17.7%`, 111 unit tests), `spec/` (`17.0%`, 52 unit + `spec_refusals` 50 + `spec_defaults` 18), `windows_frame/` (`5.0%`, 63 unit), `formula/` (`3.4%`, 24 unit + 16 int), `bars/` (`2.4%`, 24 unit), `refresh/` (`2.1%`, 39 unit), `merge/` (`2.1%`, 34 unit), `window_quantile` (`1.2%`), `summary` (`1.0%`), `rows`, `span` (already blocking), `envelope`/`checkpoint`/`atomic`/`checksum`/`pool`/`targets`/`column`/`resid_window`/`wrong_type`/`defaults`/`age`. Promote first into `FAILING_IN_ADVISORY`.
+    - **Tier 2 — Mixed (`~34%` of ops):** `stream/` (`15.9%`, 10 unit + `bank`/`state_fixtures`/`zero_weight`/`model_contract` + pytest), `bank/` (`15.2%`, 80 unit + `bank` 37 + `state_cap_contract` 26 + `label_clock` 18 + pytest), `runner.rs` (`2.4%`, 5 unit + 31 int), `checks.rs` (`1.0%`).
+    - **Tier 3 — Pytest/FFI-heavy (`~11%` of ops):** `gbdt/` (`4.0%`, Rust binner tested, C-API adapters pytest-only), `arrow.rs` (`2.1%`, `arrow_chunk`/`arrow_capsule_import` + pytest), `resolvers.rs`/`gramfit.rs`/`spec_diff.rs`/`totals.rs`/`timing.rs` (`2.0%`, 0 unit tests, pytest-covered).
+- **Phased rollout:** (1) Land `weekly-polars` + `weekly-polars-report` (using `linux-build-prep`, `-j 2 --minimum-test-timeout 30`, `needs: weekly` to prevent saturating the 20-job Free runner pool, and `inputs.suite` dispatch selector) + add `kind = "pytest"` to `scripts/mutants_tolerated.toml` & `tests/test_mutants_report.py::KINDS`; run one `workflow_dispatch -f suite=polars` to measure exact mutant count and survivor backlog. (2) Add Rust tests for genuine gaps and `kind = "pytest"` entries (naming the killing pytest node) for Python-only lines; promote modules Tier 1 -> Tier 2 -> Tier 3 into `FAILING_IN_ADVISORY`. (3) Clear `ADVISORY = ()` and `FAILING_IN_ADVISORY = ()` in `scripts/mutants_report.py` so every push/PR touching `crates/rheon-polars/src/**` gates like `rheon-core`.
+- **Ready-to-apply unified diffs (also recorded in `docs/records/MUTANTS-POLARS-PROPOSAL-527.md` §5):**
+
+```diff
+--- a/.github/workflows/mutants.yml
++++ b/.github/workflows/mutants.yml
+@@ -102,6 +102,13 @@ on:
+           ref's head instead of the weekly pass. Empty runs the weekly pass.
+         required: false
+         default: ""
++      suite:
++        description: >-
++          Weekly pass target when `base` is empty: `all` (core then polars),
++          `core`, or `polars`.
++        required: false
++        default: "all"
+ 
+ permissions: {}
+ 
+@@ -335,7 +342,7 @@ jobs:
+     name: mutants, rheon-core, shard ${{ matrix.shard }} of 96
+     if: >-
+       (github.event_name == 'schedule' && github.event.repository.private == false)
+-      || (github.event_name == 'workflow_dispatch' && inputs.base == '')
++      || (github.event_name == 'workflow_dispatch' && inputs.base == '' && inputs.suite != 'polars')
+     runs-on: ubuntu-latest
+     # The stop below is 325 minutes inside this 350 (GitHub's limit is 360).
+     timeout-minutes: 350
+@@ -425,3 +432,96 @@ jobs:
+       # did not finish fails here, since its counts leave mutants out.
+       - name: report
+         run: python3 scripts/mutants_report.py shards/* --expect-runs 96 --fail-on-incomplete
++
++  weekly-polars:
++    name: mutants, rheon-polars, shard ${{ matrix.shard }} of 96
++    needs: weekly
++    if: >-
++      !cancelled() && (
++        (github.event_name == 'schedule' && github.event.repository.private == false)
++        || (github.event_name == 'workflow_dispatch' && inputs.base == '' && inputs.suite != 'core')
++      )
++    runs-on: ubuntu-latest
++    timeout-minutes: 350
++    permissions:
++      contents: read
++    strategy:
++      fail-fast: false
++      max-parallel: 16
++      matrix:
++        shard: [
++          0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
++          16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31,
++          32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47,
++          48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63,
++          64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79,
++          80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95
++        ]
++    steps:
++      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++      - name: free disk and use a leaner linker
++        uses: ./.github/actions/linux-build-prep
++      - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
++        timeout-minutes: 10
++      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
++        with:
++          key: mutants-weekly-polars
++          cache-on-failure: true
++      - name: install cargo-mutants
++        run: cargo install --locked cargo-mutants --version 27.1.0
++      - name: install cargo-nextest
++        run: cargo install --locked cargo-nextest --version 0.9.148
++      - name: cargo mutants, this shard
++        run: |
++          set +e
++          args=(--package rheon-polars --file 'crates/rheon-polars/src/**' --shard ${{ matrix.shard }}/96 --sharding round-robin)
++          export TMPDIR="$RUNNER_TEMP/mutants-tmp"
++          mkdir -p "$TMPDIR"
++          df -h / "$TMPDIR"; findmnt /tmp || true
++          cargo mutants --list "${args[@]}" > listed.txt
++          code=$?
++          if [ "$code" -ne 0 ]; then exit "$code"; fi
++          disk_peak="$RUNNER_TEMP/disk-peak"
++          ( while :; do df --output=used -B1M "$TMPDIR" | tail -1; sleep 30; done > "$disk_peak" ) &
++          sampler=$!
++          bash scripts/memory_scope.sh "$MUTANTS_MEMORY_MAX" -- \
++            timeout --signal=INT --kill-after=2m 325m cargo mutants "${args[@]}" \
++            --test-tool nextest --cargo-test-arg=--tests --cargo-test-arg=--run-ignored=all \
++            --timeout-multiplier 10 -j 2 --minimum-test-timeout 30 --output shard
++          code=$?
++          kill "$sampler"
++          echo "disk used: $(head -n 1 "$disk_peak") MiB at the start, $(sort -n "$disk_peak" | tail -n 1) MiB at most"
++          mkdir -p shard/mutants.out && cp listed.txt shard/mutants.out/
++          case "$code" in 0|2|3|124|137) exit 0 ;; *) exit "$code" ;; esac
++      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
++        if: always()
++        with:
++          name: mutants-polars-shard-${{ matrix.shard }}
++          path: shard/mutants.out
++          if-no-files-found: ignore
++
++  weekly-polars-report:
++    name: mutants, rheon-polars, the week's report
++    needs: weekly-polars
++    if: always() && needs.weekly-polars.result != 'skipped'
++    runs-on: ubuntu-latest
++    timeout-minutes: 15
++    permissions:
++      contents: read
++    steps:
++      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
++        with:
++          pattern: mutants-polars-shard-*
++          path: shards
++      - name: report
++        run: python3 scripts/mutants_report.py shards/* --expect-runs 96 --fail-on-incomplete
+```
+
+Companion diffs for `scripts/mutants_tolerated.toml` (adding `kind = "pytest"`), `tests/test_mutants_report.py` (`KINDS`), `tests/test_ci_cost_policy.py` (`LONGER`, `SHARDED`, `cargo-mutants` count `3 -> 4`, `cargo-nextest` job set, `linux-build-prep` caller list, `weekly-polars` checks — note the single `||` condition in `weekly`/`weekly-polars` preserves `test_a_longer_job_runs_only_on_linux_while_public_or_by_hand`), and Phase 2–3 `scripts/mutants_report.py` (`ADVISORY` -> `()`) are in `docs/records/MUTANTS-POLARS-PROPOSAL-527.md` §5.2–§5.3.
+- **What moves, cost & Rule 5:** Docs-only (`0` code, workflow, output, state, or fixture changes; `SCHEMA_VERSION = 72`).
+
 ## 7. The tasks delegated to you
 
 Work them in this order (it puts the self-contained ones first). Each entry is in `docs/PLAN.md` on this base except
