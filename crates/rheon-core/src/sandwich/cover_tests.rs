@@ -202,6 +202,18 @@ fn a_bread_that_decays_to_room_for_the_row_folds_it() {
     assert_eq!(s.bread[0], 1.5e308, "aged by 1");
 }
 
+/// A weight and a value whose product with the value's square passes the
+/// doubles only age the bread: `1e200 · (1e60)²` is not a double, though
+/// `(1e200 + 1e60) · 1e60` is.
+#[test]
+fn a_weighted_square_past_f64_only_ages_the_bread() {
+    let mut s = Sandwich::new(1, false, 0).with_cover();
+    fold1(&mut s, 2.0);
+    let before = s.bread[0];
+    s.update_scored_ready(&[1e60], f64::NAN, 1.0, 0.5, 1e200, f64::NAN, false);
+    assert_eq!(s.bread[0], before * 0.5);
+}
+
 fn fold1(s: &mut Sandwich, x: f64) {
     s.update_scored_ready(&[x], f64::NAN, 1.0, 1.0, 1.0, f64::NAN, false);
 }
