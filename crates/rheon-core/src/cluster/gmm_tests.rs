@@ -556,3 +556,19 @@ fn the_held_out_cut_spends_its_level_over_the_tries() {
     assert!((held_out_cut(10.0, 1) - (10.0 + 2.0 * 2f64.ln())).abs() < 1e-12);
     assert!(held_out_cut(10.0, 2) > held_out_cut(10.0, 1));
 }
+
+/// The bytes the model's state holds now ([`OnlineModel::grown_bytes`]): the
+/// whole of it, not none and not a byte.
+#[test]
+fn grown_bytes_is_the_fixed_state_and_the_start_buffer() {
+    let mut m = Gmm::new(GmmCfg::new(2, 2, GmmCovariance::Full)).unwrap();
+    let fresh = m.grown_bytes().expect("held");
+    assert!(fresh > 1);
+    assert_eq!(fresh, m.cfg.fixed_bytes());
+    for r in stream(10, 2, 3) {
+        m.step(&r, &[], 1.0, 1.0);
+    }
+    let grown = m.grown_bytes().unwrap();
+    assert_eq!(grown, m.cfg.fixed_bytes() + m.buffer_bytes());
+    assert!(grown > fresh, "the start's buffer holds rows");
+}

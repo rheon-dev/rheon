@@ -3622,3 +3622,25 @@ fn a_gap_that_forgot_the_history_leaves_the_targets_mean_at_the_row() {
         assert_eq!((m.ybar[0], m.ybar_lo[0]), (1.0, 0.0), "{loss:?}");
     }
 }
+
+/// The bytes the model's state holds now, as its own accountant counts them
+/// ([`OnlineModel::grown_bytes`]): the whole of it, not none, and not a byte.
+#[test]
+fn grown_bytes_is_the_sketches_and_refit_buffers() {
+    use crate::OnlineModel;
+    let mut c = cfg(2, 1, RobustLoss::Huber { delta: 1.5 });
+    c.refit_rows = 30;
+    let mut m = Robust::new(c).unwrap();
+    let fresh = m.grown_bytes().expect("held");
+    for i in 0..40 {
+        let x = [i as f64 * 0.1, (i * i % 5) as f64];
+        m.step(
+            &x,
+            &[Some(1.0 + x[0] - 0.3 * x[1] + (i % 3) as f64 * 0.01)],
+            1.0,
+            1.0,
+        );
+    }
+    let grown = m.grown_bytes().unwrap();
+    assert!(grown > 1 && grown >= fresh, "{fresh} {grown}");
+}

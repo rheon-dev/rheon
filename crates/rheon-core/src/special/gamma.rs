@@ -357,7 +357,10 @@ pub(super) fn log1pmx(t: f64) -> f64 {
     let s = t / (2.0 + t);
     let s2 = s * s;
     let (mut pow, mut k, mut acc) = (s2, 3.0, 0.0f64);
-    loop {
+    // `s² <= 1/9`, so each term falls by a ninth and the sum is met in 17
+    // of them; the bound is never reached, and holds a wrong `s2` to an
+    // answer instead of an endless loop.
+    for _ in 0..64 {
         let d = pow / k;
         acc += d;
         if d <= acc * EPS * 0.5 {

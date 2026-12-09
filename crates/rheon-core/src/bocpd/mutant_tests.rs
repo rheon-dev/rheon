@@ -166,3 +166,22 @@ fn zero_weight_row_at_warm_cap_does_not_breach() {
     assert_eq!(m.state_over_cap(), None);
     assert_eq!(m.warm.len(), 3);
 }
+
+/// The bytes the model's state holds now, as its own accountant counts them
+/// ([`OnlineModel::grown_bytes`]): the whole of it, not none, and not a byte.
+#[test]
+fn grown_bytes_is_the_runs_and_the_warm_up_it_holds() {
+    let mut m = Bocpd::new(cfg(2)).unwrap();
+    let fresh = m.grown_bytes().unwrap();
+    assert!(fresh > 1, "{fresh}");
+    assert_eq!(fresh, m.grown());
+    let mut n = Normals::new(5);
+    for _ in 0..30 {
+        let x = [n.normal(), n.normal()];
+        m.step(&x, &[], 1.0, 1.0);
+    }
+    assert_eq!(m.grown_bytes(), Some(m.grown()));
+    assert!(m.grown() > fresh, "the runs grow the state");
+    let w = Bocpd::new(warming(2)).unwrap();
+    assert!(w.grown() > 1);
+}

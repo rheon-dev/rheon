@@ -730,3 +730,18 @@ fn the_flat_vector_reads_in_statsmodels_order() {
     assert_eq!(p.sigma2, 6.0);
     assert!(SarimaParams::from_flat(&[1.0], 1, [1, 0, 0], [0, 0, 0, 0]).is_none());
 }
+
+/// The bytes the model's state holds now ([`OnlineModel::grown_bytes`]): the
+/// whole of it, not none and not a byte.
+#[test]
+fn grown_bytes_is_the_state_with_its_start_buffer() {
+    use crate::OnlineModel;
+    let mut m = Sarima::new(cfg([1, 0, 1], [1, 0, 1, 4], arma_params())).unwrap();
+    let fresh = m.grown_bytes().expect("held");
+    assert!(fresh > 1);
+    assert_eq!(fresh, m.bytes());
+    for i in 0..30 {
+        m.step(&[], &[Some((i as f64 * 0.7).sin())], 1.0, 1.0);
+    }
+    assert_eq!(m.grown_bytes(), Some(m.bytes()));
+}

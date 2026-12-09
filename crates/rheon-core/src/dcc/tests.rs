@@ -1669,3 +1669,20 @@ fn predict_with_is_the_step_through_a_margins_bound_and_its_start() {
     assert!(b < f && started_on_null, "{b} {f} {started_on_null}");
     assert!(m.started(), "the fresh stage starts again");
 }
+
+/// The bytes the model's state holds now, as its own accountant counts them
+/// ([`OnlineModel::grown_bytes`]): the whole of it, not none, and not a byte.
+#[test]
+fn grown_bytes_is_the_margins_stage_and_buffer() {
+    use crate::OnlineModel;
+    let mut m = Dcc::new(cfg(2, false, None)).unwrap();
+    let fresh = m.grown_bytes().unwrap();
+    assert!(fresh > 1);
+    assert_eq!(fresh, m.bytes());
+    let rows: Vec<Vec<f64>> = (0..30)
+        .map(|i| vec![(i as f64).sin(), (i as f64).cos()])
+        .collect();
+    run(&mut m, &rows);
+    assert_eq!(m.grown_bytes(), Some(m.bytes()));
+    assert!(m.bytes() > fresh, "the buffer holds the rows");
+}

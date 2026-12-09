@@ -559,3 +559,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod gamma_edge_tests;

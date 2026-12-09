@@ -1287,4 +1287,19 @@ mod tests {
         bad3.fifo.push_back(999);
         assert!(RandomCutForest::restore(&bad3.state()).is_err());
     }
+    /// The bytes the forest holds at the points it holds now
+    /// ([`crate::OnlineModel::grown_bytes`]): the whole, not none and not a byte.
+    #[test]
+    fn grown_bytes_is_the_forest_at_its_points() {
+        use crate::OnlineModel;
+        let mut m = RandomCutForest::new(cfg(1)).unwrap();
+        let fresh = m.grown_bytes().expect("held");
+        assert!(fresh > 1);
+        for i in 0..20 {
+            m.step(&[i as f64, (i * i % 7) as f64], &[], 1.0, 1.0);
+        }
+        let grown = m.grown_bytes().unwrap();
+        assert_eq!(grown, m.cfg().state_bytes_at(20.min(m.cfg().tree_size)));
+        assert!(grown > fresh);
+    }
 }

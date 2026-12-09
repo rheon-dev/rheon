@@ -1965,3 +1965,22 @@ fn a_negative_weight_is_counted_as_an_unusable_one_is() {
         serde_json::to_value(&nan).unwrap()
     );
 }
+
+/// The bytes the model's state holds now, as its own accountant counts them
+/// ([`OnlineModel::grown_bytes`]): the whole of it, not none, and not a byte.
+#[test]
+fn grown_bytes_is_the_state_it_holds() {
+    use crate::OnlineModel;
+    let mut m = Audit::new(cfg(3)).unwrap();
+    let fresh = m.grown_bytes().unwrap();
+    assert!(fresh > 1);
+    assert_eq!(fresh, m.state_bytes());
+    feed(
+        &mut m,
+        &(0..40)
+            .map(|i| vec![i as f64, 1.0, -(i as f64)])
+            .collect::<Vec<_>>(),
+    );
+    assert_eq!(m.grown_bytes(), Some(m.state_bytes()));
+    assert!(m.grown_bytes().unwrap() >= fresh);
+}

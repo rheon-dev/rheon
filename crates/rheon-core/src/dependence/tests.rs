@@ -1512,3 +1512,14 @@ fn relearn_against_every_row() {
         );
     }
 }
+
+/// The bytes the model's state holds now, as its own accountant counts them
+/// ([`OnlineModel::grown_bytes`]): the whole of it, not none, and not a byte.
+#[test]
+fn grown_bytes_is_the_tables_ranks_and_window() {
+    use crate::OnlineModel;
+    let m = Dependence::new(DependenceCfg::default()).unwrap();
+    let b = m.grown_bytes().expect("held");
+    assert!(b > 1);
+    assert_eq!(b, m.state_bytes());
+}
