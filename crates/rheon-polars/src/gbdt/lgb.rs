@@ -710,3 +710,74 @@ fn arrow_route<'a>(
     set_names(lib, ds.h, layout)?;
     Ok((ds, 0.0, t.elapsed().as_secs_f64(), meta.width.map(|w| w.0)))
 }
+
+#[cfg(test)]
+mod meta_tests {
+    use super::*;
+    use crate::gbdt::Kind;
+    use crate::gbdt::frames::{Frame, segments_of};
+    use polars_arrow::array::{Array, PrimitiveArray};
+
+    fn floats(v: &[f64]) -> Box<dyn Array> {
+        PrimitiveArray::from_slice(v).boxed()
+    }
+
+    fn layout(weight: bool, margin: bool) -> Layout {
+        Layout {
+            names: vec!["x0".into()],
+            kinds: vec![Kind::Float],
+            label: "y".into(),
+            weight: weight.then(|| "w".into()),
+            margin: margin.then(|| "m".into()),
+        }
+    }
+
+    /// The label and weight of every row go in as LightGBM's float32, in
+    /// order, over segments pushed one after the other; the margin goes in
+    /// class-major.
+    #[test]
+    fn the_meta_collects_labels_weights_and_margins_in_order() {
+        let lay = layout(true, true);
+        let first = Frame::Cols {
+            n: 2,
+            cols: vec![
+                floats(&[0.0, 1.0]),
+                floats(&[0.5, -2.25]),
+                floats(&[1.0, 3.0]),
+                floats(&[10.0, 20.0]),
+            ],
+        };
+        let second = Frame::Cols {
+            n: 1,
+            cols: vec![
+                floats(&[2.0]),
+                floats(&[7.0]),
+                floats(&[0.25]),
+                floats(&[30.0]),
+            ],
+        };
+        let mut meta = Meta::new(&lay, 3, Some(1));
+        let mut row = 0;
+        for frame in [first, second] {
+            for seg in segments_of(frame, &lay).unwrap() {
+                meta.push(&seg, &lay, row).unwrap();
+                row += seg.n as u64;
+            }
+        }
+        assert_eq!(meta.labels, [0.5f32, -2.25, 7.0]);
+        assert_eq!(meta.weights.as_deref(), Some(&[1.0f32, 3.0, 0.25][..]));
+        assert_eq!(meta.scores, [10.0, 20.0, 30.0]);
+        // No weight, no margin: the labels alone.
+        let lay = layout(false, false);
+        let frame = Frame::Cols {
+            n: 2,
+            cols: vec![floats(&[0.0, 1.0]), floats(&[4.0, 5.0])],
+        };
+        let mut meta = Meta::new(&lay, 2, None);
+        for seg in segments_of(frame, &lay).unwrap() {
+            meta.push(&seg, &lay, 0).unwrap();
+        }
+        assert_eq!(meta.labels, [4.0f32, 5.0]);
+        assert!(meta.weights.is_none() && meta.scores.is_empty());
+    }
+}

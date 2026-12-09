@@ -531,3 +531,61 @@ impl Stream {
         (held > cap).then_some((held, cap))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn spec(model_extra: &str, features: &str, targets: &str) -> Spec {
+        serde_json::from_str(&format!(
+            r#"{{"name": "s", "model": {{"type": "ewridge"{model_extra}}},
+                "targets": {targets}, "features": {features}, "clock": "t",
+                "half_life": 20.0, "gap_cap": 50.0, "embargo": 3.0}}"#
+        ))
+        .unwrap()
+    }
+
+    /// The most a held row adds is the spec's bound at the stream's width, or
+    /// where the record at the front of a stream's queue is longer, what
+    /// that record, the row's values, its own prior and its targets take:
+    /// each term counted once, over features and targets of several widths
+    /// and with and without a column prior.
+    #[test]
+    fn a_held_rows_bound_follows_the_longest_record_it_holds() {
+        let cases = [
+            (r#""#, r#"["x0", "x1"]"#, r#"["y"]"#),
+            (
+                r#", "coef_prior": "pc", "prior_weight": 3.0"#,
+                r#"["x0", "x1"]"#,
+                r#"["y"]"#,
+            ),
+            (
+                r#", "coef_prior": "pc", "prior_weight": 3.0"#,
+                r#"["x0", "x1", "x2"]"#,
+                r#"["y", "z"]"#,
+            ),
+        ];
+        for (extra, features, targets) in cases {
+            let spec = spec(extra, features, targets);
+            let mut stream = Stream::new_for(&spec, 0).unwrap();
+            let models = stream.n_models();
+            let (k, m) = (spec.k(), spec.m());
+            let prior = spec.held_prior_width();
+            assert_eq!(prior > 0, extra.contains("coef_prior"), "{extra}");
+            let fixed = std::mem::size_of::<PendingRow>()
+                + 8 * (k + prior)
+                + 16 * m
+                + std::mem::size_of::<Vec<f64>>() * models;
+            let floor = spec.held_row_bytes_for(stream.n_slots());
+            // Nothing held: the walk over the settings' width.
+            let empty = (fixed + 8 * (models * m)) as u64;
+            assert_eq!(stream.held_row_bound(&spec), empty.max(floor));
+            // A record far longer than the spec's bound.
+            let slots = 5_000;
+            stream.persisted.score_pred[0].push_back(vec![0.0; slots]);
+            let want = (fixed + 8 * slots.max(models * m)) as u64;
+            assert!(want > floor, "{want} {floor}");
+            assert_eq!(stream.held_row_bound(&spec), want, "{extra} {features}");
+        }
+    }
+}

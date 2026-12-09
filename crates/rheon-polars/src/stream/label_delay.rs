@@ -1071,3 +1071,78 @@ pub(super) fn held_kind(spec: &Spec, p: &mut Persisted) -> Result<(), String> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod prior_tests {
+    use super::*;
+
+    /// A held row keeps its features, then its own prior from the row's place
+    /// in the chunk's column where there is one of the width the spec keeps,
+    /// else NaNs of that width; one allocation of exactly their length.
+    #[test]
+    fn a_held_row_keeps_its_features_then_its_own_prior_or_nans() {
+        let x0 = [1.0, 2.0, 3.0];
+        let x1 = [10.0, 20.0, 30.0];
+        let features = FeatureRows::from_columns(&[&x0, &x1], 3, None, false);
+        let post: Vec<f64> = (0..12).map(|v| 100.0 + f64::from(v)).collect();
+        let mut pending = HeldRows::default();
+        // Run-local row 1 of a run starting at 1: the third row of the
+        // column, at floats 6 to 9.
+        let view = PriorView {
+            width: 3,
+            base: 1,
+            pre: &[],
+            post: &post,
+        };
+        let prior = Some(HeldPrior {
+            view: Some(view),
+            width: 3,
+        });
+        let xs = held_xs(&mut pending, &features, 2, prior, 1);
+        assert_eq!(xs, vec![3.0, 30.0, 106.0, 107.0, 108.0]);
+        assert_eq!(xs.capacity(), 5);
+        // A column of another width than the spec keeps: NaNs.
+        let narrow = PriorView { width: 2, ..view };
+        let prior = Some(HeldPrior {
+            view: Some(narrow),
+            width: 3,
+        });
+        let xs = held_xs(&mut pending, &features, 2, prior, 1);
+        assert_eq!(xs.len(), 5);
+        assert_eq!(xs[..2], [3.0, 30.0]);
+        assert!(xs[2..].iter().all(|v| v.is_nan()), "{xs:?}");
+        // No column in the chunk, or a row past it: NaNs.
+        for view in [None, Some(view)] {
+            let prior = Some(HeldPrior { view, width: 3 });
+            let ri = if view.is_some() { 40 } else { 1 };
+            let xs = held_xs(&mut pending, &features, 0, prior, ri);
+            assert_eq!(xs.len(), 5);
+            assert_eq!(xs[..2], [1.0, 10.0]);
+            assert!(xs[2..].iter().all(|v| v.is_nan()), "{xs:?}");
+        }
+        // No prior kept: the features alone.
+        assert_eq!(
+            held_xs(&mut pending, &features, 1, None, 0),
+            vec![2.0, 20.0]
+        );
+    }
+
+    /// The held prior exists where the spec keeps one and not otherwise.
+    #[test]
+    fn a_spec_keeps_a_held_prior_only_with_a_column_prior() {
+        let make = |model: &str| -> Spec {
+            serde_json::from_str(&format!(
+                r#"{{"name": "s", "model": {model}, "targets": ["y"],
+                    "features": ["x0", "x1"], "clock": "t", "half_life": 20.0,
+                    "gap_cap": 50.0, "embargo": 3.0}}"#
+            ))
+            .unwrap()
+        };
+        let plain = make(r#"{"type": "ewridge"}"#);
+        assert!(HeldPrior::of(&plain, None).is_none());
+        let prior = make(r#"{"type": "ewridge", "coef_prior": "pc", "prior_weight": 3.0}"#);
+        let held = HeldPrior::of(&prior, None).unwrap();
+        assert_eq!(held.width, 3);
+        assert!(held.view.is_none());
+    }
+}

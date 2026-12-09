@@ -256,6 +256,9 @@ pub(super) fn refusal(
                 run_rows.min(by_row - off)
             };
             let run = &idx[off..end.min(off + len)];
+            // Every run takes a row, so the loop ends: a run of none would
+            // leave `off` where it was for ever.
+            debug_assert!(!run.is_empty(), "a pre-pass run took no row");
             let mut out = run_buffers(None, spec, n_models, n_slots, run.len());
             sc.features.rows_into(&mut rows, base + off, run.len());
             let prior_in = prior_rows.map(|p| p.view(base + off));

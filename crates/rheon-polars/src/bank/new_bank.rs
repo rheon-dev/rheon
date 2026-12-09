@@ -165,3 +165,25 @@ fn windowed_targets_resolved_apart(child: &Spec, parent: &Spec) -> Option<String
         child.name
     ))
 }
+
+#[cfg(test)]
+mod shown_tests {
+    use super::*;
+    use crate::span::Duration;
+
+    /// A clock amount shows as none, as the number a field name renders, or
+    /// as a duration in quotes, the way Python writes it.
+    #[test]
+    fn a_clock_amount_is_shown_in_the_form_python_writes_it() {
+        assert_eq!(shown_span(None), "none");
+        assert_eq!(shown_span(Some(&Span::Units(300.0))), "300");
+        let hour = Span::Duration(Duration::parse("1h").unwrap());
+        assert_eq!(shown_span(Some(&hour)), "\"1h\"");
+        assert_eq!(shown_gap(&Some(SessionGapSpec::Gap(hour))), "\"1h\"");
+        assert_eq!(
+            shown_gap(&Some(SessionGapSpec::Word("reset".to_string()))),
+            "\"reset\""
+        );
+        assert_eq!(shown_gap(&None), "none");
+    }
+}

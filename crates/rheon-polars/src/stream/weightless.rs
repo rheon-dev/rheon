@@ -151,3 +151,78 @@ pub(super) fn steps_back(
     let below = matches!((c, clock.last_clock()), (Some(c), Some(p)) if c.is_before(p));
     below && refused_as_step_back(&clock.clone().advance_stamped(cfg, caps, c, session, true))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rheon_core::{ClockCfg, ExactCaps, OnClockReset};
+
+    fn cfg(on_clock_reset: OnClockReset, min_backwards_jump: f64) -> ClockCfg {
+        ClockCfg {
+            gap_cap: 1e9,
+            on_clock_reset,
+            session_gap: None,
+            min_backwards_jump,
+        }
+    }
+
+    /// A clock that has learned rows at 10 and 20.
+    fn clock(cfg: &ClockCfg) -> ClockState {
+        let mut c = ClockState::new();
+        for t in [10.0, 20.0] {
+            c.advance_stamped(
+                cfg,
+                &ExactCaps::default(),
+                Some(ClockValue::F64(t)),
+                None,
+                true,
+            );
+        }
+        c
+    }
+
+    /// A row scored only is a step back where the clock would refuse or skip
+    /// it: below the last learned row's clock under `error` and `skip`, and
+    /// under a restart policy where the step is no more than the jump (a late
+    /// row), but not where it restarts; never at or past that clock, with no
+    /// clock, or before any row.
+    #[test]
+    fn a_row_only_scored_steps_back_where_the_clock_would_refuse_or_skip_it() {
+        let caps = ExactCaps::default();
+        let at = |t: f64| Some(ClockValue::F64(t));
+        for (policy, jump, below, step_back) in [
+            (OnClockReset::Error, 0.0, 15.0, true),
+            (OnClockReset::Skip, 0.0, 15.0, true),
+            (OnClockReset::ResetState, 8.0, 15.0, true),
+            (OnClockReset::ResetState, 3.0, 15.0, false),
+            (OnClockReset::ResetState, 0.0, 15.0, false),
+            (OnClockReset::SkipOrReset, 8.0, 15.0, true),
+            (OnClockReset::SkipOrReset, 3.0, 15.0, false),
+        ] {
+            let cfg = cfg(policy, jump);
+            let c = clock(&cfg);
+            let what = format!("{policy:?} {jump}");
+            assert_eq!(
+                steps_back(&c, &cfg, &caps, at(below), None),
+                step_back,
+                "{what}"
+            );
+            assert!(!steps_back(&c, &cfg, &caps, at(20.0), None), "{what}");
+            assert!(!steps_back(&c, &cfg, &caps, at(25.0), None), "{what}");
+            assert!(!steps_back(&c, &cfg, &caps, None, None), "{what}");
+            assert!(
+                !steps_back(&ClockState::new(), &cfg, &caps, at(below), None),
+                "{what}"
+            );
+            // The stamp such a row is read at: the last learned row's where
+            // the clock refuses it, else the one it would take.
+            let read = read_stamp(&c, &cfg, &caps, at(below), None);
+            let last = read_stamp(&c, &cfg, &caps, at(20.0), None);
+            if step_back {
+                assert_eq!(read, last, "{what}");
+            } else {
+                assert_ne!(read, last, "{what}");
+            }
+        }
+    }
+}

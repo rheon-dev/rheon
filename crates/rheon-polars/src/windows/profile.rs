@@ -1401,6 +1401,192 @@ mod tests {
         }
     }
 
+    /// What a row would take an operator's state to (`bytes_with`), against
+    /// the state the row then leaves (exactly, but for a windowed
+    /// quantile's, whose sketch buckets that the leaving rows empty are not
+    /// taken off, and which is over by at most those): for every form (buckets, a window's
+    /// rows, a quantile's sketch, a harmonic fit with and without a window),
+    /// rows with a weight of 0, below 0, not a number and positive, a value
+    /// that is not a number, and stamps that let a window's rows go.
+    #[test]
+    fn the_bytes_a_row_would_take_the_state_to_are_the_bytes_it_leaves() {
+        use super::super::{RowIn, Windows};
+        use rheon_core::ClockCfg;
+        let base = ProfileDef {
+            weight: Some(1),
+            half_life: 7.0,
+            ..def(PhaseSpan::Units(6.0), 3)
+        };
+        let win = Some(PhaseSpan::Units(4.0));
+        let defs = vec![
+            base.clone(),
+            ProfileDef {
+                stat: ProfileStat::Var,
+                window: win,
+                ..base.clone()
+            },
+            ProfileDef {
+                stat: ProfileStat::Quantile,
+                quantile: Some(0.5),
+                window: win,
+                ..base.clone()
+            },
+            ProfileDef {
+                stat: ProfileStat::Quantile,
+                quantile: Some(0.25),
+                ..base.clone()
+            },
+            ProfileDef {
+                bins: 0,
+                harmonics: 1,
+                ..base.clone()
+            },
+            ProfileDef {
+                bins: 0,
+                harmonics: 2,
+                stat: ProfileStat::Std,
+                window: win,
+                ..base.clone()
+            },
+        ];
+        let cfg = ClockCfg {
+            gap_cap: 1e9,
+            ..ClockCfg::default()
+        };
+        let mut seen_leave = 0;
+        // Under a clock column, and under the row count without one.
+        for has_clock in [true, false] {
+            let mut core =
+                Windows::with_profiles(Vec::new(), Vec::new(), defs.clone(), cfg).unwrap();
+            let weights = [1.0, 0.0, 2.5, -1.0, f64::NAN, 0.5, 1.5, 0.0, 3.0, 1.0];
+            let mut s = 5u64;
+            let mut next = || {
+                s = s
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
+                (s >> 11) as f64 / (1u64 << 53) as f64
+            };
+            for k in 0..160usize {
+                let t = f64::from(k as u32 / 3);
+                let x = if k % 7 == 3 { f64::NAN } else { 10.0 * next() };
+                let w = weights[k % weights.len()];
+                let gi = core.group(None);
+                let clock = has_clock.then_some(ClockValue::F64(t));
+                let want: Vec<u64> = defs
+                    .iter()
+                    .enumerate()
+                    .map(|(o, d)| {
+                        let fresh;
+                        let st = match core.groups[gi].profile.get(o) {
+                            Some(st) => st,
+                            None => {
+                                fresh = ProfState::new(d);
+                                &fresh
+                            }
+                        };
+                        bytes_with(d, Some(st), clock, &[x, w])
+                    })
+                    .collect();
+                let before: Vec<u64> = core.groups[gi].profile.iter().map(|st| st.bytes).collect();
+                core.push(&RowIn {
+                    group: gi,
+                    clock,
+                    session: None,
+                    values: &[x, w],
+                    accept: true,
+                    lists: &[],
+                })
+                .unwrap();
+                let got: Vec<u64> = core.groups[gi].profile.iter().map(|st| st.bytes).collect();
+                // The bucket forms count the fixed bytes of their buckets only.
+                assert_eq!(got.len(), defs.len());
+                for (o, d) in defs.iter().enumerate() {
+                    if d.stat == ProfileStat::Mean && d.harmonics == 0 {
+                        continue;
+                    }
+                    // A sketch's buckets that the leaving rows empty are not
+                    // taken off the prediction: it is the cap's bound, over by
+                    // at most those.
+                    if d.stat == ProfileStat::Quantile && d.window.is_some() {
+                        assert!(want[o] >= got[o], "row {k} op {o} x {x} w {w}");
+                    } else {
+                        assert_eq!(want[o], got[o], "row {k} op {o} x {x} w {w}");
+                    }
+                    if !before.is_empty() && got[o] < before[o] {
+                        seen_leave += 1;
+                    }
+                }
+            }
+        }
+        assert!(seen_leave > 0, "no window ever let a row go");
+    }
+
+    /// A harmonic fit read as its row joins (`ties = "prefix"`) is, at stamps
+    /// that never repeat, what the same fit reads once the stamp has closed:
+    /// the two are the same bits, row by row, beside each other in one core
+    /// (two outputs a row) and drained every few rows, so that the held
+    /// rows' first is past 0.
+    #[test]
+    fn a_harmonic_read_at_its_row_is_the_read_at_its_closed_stamp() {
+        use super::super::{RowIn, Windows};
+        use rheon_core::ClockCfg;
+        let at_close = ProfileDef {
+            weight: Some(1),
+            bins: 0,
+            harmonics: 2,
+            half_life: 9.0,
+            window: Some(PhaseSpan::Units(12.0)),
+            ..def(PhaseSpan::Units(6.0), 3)
+        };
+        let at_row = ProfileDef {
+            ties: crate::windows::Ties::Prefix,
+            ..at_close.clone()
+        };
+        let cfg = ClockCfg {
+            gap_cap: 1e9,
+            ..ClockCfg::default()
+        };
+        let mut core =
+            Windows::with_profiles(Vec::new(), Vec::new(), vec![at_row, at_close], cfg).unwrap();
+        let mut s = 3u64;
+        let mut next = || {
+            s = s
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (s >> 11) as f64 / (1u64 << 53) as f64
+        };
+        let mut out: Vec<Vec<f64>> = vec![Vec::new(); 2];
+        for k in 0..60usize {
+            let gi = core.group(None);
+            core.push(&RowIn {
+                group: gi,
+                clock: Some(ClockValue::F64(k as f64)),
+                session: None,
+                values: &[3.0 + (k % 6) as f64 + next(), 0.5 + next()],
+                accept: true,
+                lists: &[],
+            })
+            .unwrap();
+            if k % 4 == 3 {
+                for (o, col) in core.drain().values.iter().enumerate() {
+                    out[o].extend(col);
+                }
+            }
+        }
+        for (o, col) in core.finish().values.iter().enumerate() {
+            out[o].extend(col);
+        }
+        assert_eq!(out[0].len(), 60);
+        assert_eq!(out[1].len(), 60);
+        assert!(out[0].iter().filter(|v| v.is_finite()).count() > 20);
+        for (i, (a, b)) in out[0].iter().zip(&out[1]).enumerate() {
+            assert!(
+                a.to_bits() == b.to_bits() || (a.is_nan() && b.is_nan()),
+                "row {i}: {a} {b}"
+            );
+        }
+    }
+
     /// Run `cross` and `profiles` in one core over two groups and return
     /// each output column.
     fn run_cross_and_profiles(

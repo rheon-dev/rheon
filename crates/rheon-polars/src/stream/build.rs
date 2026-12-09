@@ -1170,3 +1170,30 @@ fn holt_seasonal(given: Option<&[FloatOrList]>) -> Vec<Vec<f64>> {
         Some(v) => v.iter().map(FloatOrList::to_vec).collect(),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn spec(model: &str, extra: &str) -> Spec {
+        serde_json::from_str(&format!(
+            r#"{{"name": "m", "targets": ["y"], "features": [],
+                "half_life": 20.0, "model": {model}{extra}}}"#
+        ))
+        .unwrap()
+    }
+
+    /// Whether the first instance builds under the spec's own cap: a model
+    /// builds with room, and is refused where its settings-sized state is
+    /// past a cap of 64 bytes.
+    #[test]
+    fn the_first_model_builds_where_its_cap_holds_it() {
+        let ar = r#"{"type": "ar", "lags": 50}"#;
+        assert!(first_model_builds(&spec(ar, "")));
+        assert!(first_model_builds(&spec(
+            ar,
+            r#", "max_state_bytes": 4000000"#
+        )));
+        assert!(!first_model_builds(&spec(ar, r#", "max_state_bytes": 64"#)));
+    }
+}

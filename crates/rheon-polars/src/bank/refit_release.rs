@@ -266,3 +266,40 @@ impl<'a> Deferral<'a> {
         Some(std::mem::take(&mut self.last)).filter(|w| !w.is_empty())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn spec(budget: &str) -> Spec {
+        serde_json::from_str(&format!(
+            r#"{{"name": "m", "model": {{"type": "huber", "huber_refit_rows": 1000,
+                "refit_budget": {budget}}}, "targets": ["y"], "features": ["x0", "x1"],
+                "half_life": 50.0, "group": "g", "group_close": "monotone"}}"#
+        ))
+        .unwrap()
+    }
+
+    /// A group of a spec whose groups close in key order is admitted against
+    /// its own reservation alone, and that reservation is added to what is
+    /// reserved where it fits; where it does not fit the group is held back
+    /// and nothing is added.
+    #[test]
+    fn a_new_group_adds_its_own_reservation_to_the_reserved() {
+        let s = spec("64.0");
+        let stream = Stream::new_for(&s, 0).unwrap();
+        let need = stream.refit_reservation() as f64;
+        assert!(need > 0.0);
+        for before in [0.0, 1000.0, 1e6] {
+            let mut reserved = before;
+            assert!(admit_alone(&s, &stream, &mut reserved));
+            assert_eq!(reserved, before + need);
+        }
+        // A budget the one group cannot fit: held back, nothing added.
+        let tight = spec("0.0001");
+        let stream = Stream::new_for(&tight, 0).unwrap();
+        let mut reserved = 7.0;
+        assert!(!admit_alone(&tight, &stream, &mut reserved));
+        assert_eq!(reserved, 7.0);
+    }
+}

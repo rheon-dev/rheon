@@ -2418,6 +2418,8 @@ mod moments;
 mod plain;
 mod profile;
 mod seasonal;
+#[cfg(test)]
+mod span_tests;
 mod step_back;
 
 pub use cross::{

@@ -1626,8 +1626,12 @@ fn compare_targets(
 }
 
 mod cap_prepass;
+#[cfg(test)]
+mod closed_coef_tests;
 mod closed_rows;
 mod inline;
+#[cfg(test)]
+mod refit_reserved_tests;
 pub(crate) mod refusals;
 mod total;
 pub(crate) use closed_rows::instance_decay;
