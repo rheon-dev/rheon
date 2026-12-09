@@ -768,6 +768,27 @@ oracle numbers, measured cost, fixtures and schema steps, what is left, and ques
   3. Approval to widen `pyproject.toml` extras (`tests/test_dependency_policy.py:75`) with `rheon[clickhouse]`, and whether `rheon.clickhouse` should run without `rheon[polars]` (which requires landing `docs/ARROW-SOURCES.md` §4 / task `86`'s native Arrow PyCapsule input on `PyModelBank`, zero new crates).
   4. CI test backend: dedicated Linux job with `clickhouse/clickhouse-server:24.8-alpine` (`Apache-2.0`) + cross-OS HTTP `ArrowStream` mock server (recommended) vs `chdb` (`Apache-2.0`, `~350 MB` unpacked, no Windows wheels).
 
+### Task `484` — kdb+ integration (`rheon.kdb`)
+
+- **Status:** `part` (left unticked in `docs/PLAN.md`: complete design record, licensing & Rule 11/12 audit, open-source Parquet/IPC/CSV HDB baseline, and zero-license open kdb+ IPC v3 mock server benchmark are in `docs/records/KDB-DESIGN.md`; **zero commercial kdb+/PyKX binaries or dependencies pulled**; no product code or `pyproject.toml` extras changed; awaits user decisions below).
+- **Deliverables:** `docs/records/KDB-DESIGN.md` (`<!-- kind: record -->`), registered in `docs/README.md` under Records, pointer in `docs/PLAN.md`.
+- **Licensing & policy findings:**
+  - `pykx` (`kxsystems/pykx`) is dual-licensed (Apache-2.0 Python wrapper bundling proprietary `q.so`/`e.so` binaries) with PyPI classifier **`Other/Proprietary License`**, which `tests/test_dependency_policy.py` (`PARKED`) explicitly rejects. It cannot enter `[dependency-groups] dev` or package dependencies; at most a user-installed `pykx.SyncQConnection` can be duck-typed.
+  - Pure open kdb+ IPC v3 protocol (8-byte little-endian framing, typed vectors `1h..16h`, `flip = 98h`, keyed `dict = 99h`, `2000-01-01` epoch `+946_684_800_000_000_000 ns` offset, `0Nj`/`0Np`/`0n` null sentinels) requires zero KX binaries, is 100% OSI-clean (`Apache-2.0`), and beats legacy unmaintained `qpython` by reading contiguous `<i8`/`<f8` buffers straight into NumPy/Arrow.
+  - Route `(c)` (`2:` dynamic C-API load into a `q` tickerplant subscriber's `upd`) uses `KxSystems/kdb` `c/c/k.h` (`Apache-2.0`, symbols resolved dynamically from `q` on Linux/macOS via `dynamic_lookup`; Windows needs KX's `q.lib` stub), keeps Rust's allocator isolated from `q`'s `m9` heap, and is explicitly raised under **CLAUDE.md Rule 11** (unavoidable C ABI shim for `2:`) and **Rule 12** (new ~50–70 MB shipped `cdylib` carrying statically linked `rheon-bank` / `polars = "=0.55.2"`).
+- **Measured open-source baselines (`AMD EPYC 9B14`, `taskset -c 0,1 nice -n 10`, 2 threads, load `1.60`, `5` trading days = `1,000,000` ticks, `20` `sym`s, `k = 8`, `Datetime("ns", "UTC")`, `ewridge(standardize=True, half_life="60s", gap_cap="30s", min_weight=5.0)`, `84,363` B state):**
+  - Oracle in-memory `rheon.polars`: `0.443 s` (`2.26M rows/s`).
+  - `(d1)` Day-by-day 5-partition HDB Parquet loop with `save`/`load` between trading days: **`0.396 s` (`2.53M rows/s`)**, **bit-for-bit identical** (`0` diffs, exact state SHA-256).
+  - `(d2)` Lazy `pl.scan_parquet(5 daily files).rheon.fit_predict(...).sink_parquet(...)`: **`0.504 s` (`1.98M rows/s`)**, **bit-for-bit identical**.
+  - `(d3)` `rheon-cli` release (`flat`, 2 threads): Parquet (`69.9 MB`) **`1.294 s` (`773k rows/s`, `238.7 MiB` Max RSS)** and Arrow IPC (`91.8 MB`) **`1.496 s` (`668k rows/s`, `266.3 MiB`)**, both **bit-for-bit identical**; CSV (`192.5 MB`, `2.75x` larger) exposes two caveats: `LazyCsvReader` reads ISO timestamps as `String` (requiring numeric integer-ns clock) and CSV output refuses `List(Float64)` `coef` (`--no-output` `1.047 s`, `332.0 MiB`).
+  - `(a)+(b)` Public-CI-safe pure-Python open kdb+ IPC v3 mock server + client (date-by-date pull with `2000-01-01` epoch & `0Np`/`0n` null translation -> `ModelBank.fit_predict_arrow` -> keyed-table `99h` write-back): `200k` (`1` day) `0.605 s` (`331k/s`), **`1M` (`5` days) `1.972 s` (`507k rows/s`, `82.0 MB` R / `37.2 MB` W, exact state SHA-256 match to `rheon.polars`!)**, `2M` (`10` days) `3.630 s` (`551k rows/s`, `VmHWM` flat `513.3 -> 514.9 MiB`, `+1.6 MiB` across `2x` days).
+- **What moves, cost & Rule 5:** Docs-only (`0` code, `pyproject.toml`, output, state, or fixture changes; `SCHEMA_VERSION = 72`).
+- **Questions for the user (full detail in `docs/records/KDB-DESIGN.md` §7):**
+  1. Priority across `(a)–(d)` (recommended: `(d)` Parquet/Arrow HDB docs + `(a)+(b)` open IPC v3 adapter first; defer `(c)` `2:` `cdylib` unless in-process tickerplant latency is needed).
+  2. Transport client: zero-dep open kdb+ IPC v3 protocol (recommended — OSI-open, passes `test_dependency_policy.py`) vs optional duck-typed `pykx.SyncQConnection` (never in `pyproject.toml` / `dev`).
+  3. CI licensing policy: confirm public CI tests exclusively against the zero-data in-process open IPC v3 mock server (Linux/macOS/Windows, hard rule 1 compliant), with no licensed kdb+/PyKX in CI.
+  4. CLAUDE.md Rule 11 & Rule 12 sign-off for route `(c)` (`2:` `cdylib` C ABI shim over `rheon-bank` + new ~50–70 MB artifact statically linking Polars; Linux/macOS CI only due to Windows `q.lib`).
+
 ## 7. The tasks delegated to you
 
 Work them in this order (it puts the self-contained ones first). Each entry is in `docs/PLAN.md` on this base except
