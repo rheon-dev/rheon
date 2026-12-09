@@ -1128,6 +1128,8 @@ fn glm_cfg(refit_rows: u32) -> GlmCfg {
         max_state_bytes: None,
         adaptive_refit: false,
         standardize: None,
+        solve_every: None,
+        max_rows_between_solves: None,
     }
 }
 
@@ -2926,6 +2928,45 @@ pub fn all() -> Vec<Case> {
                 ..glm_cfg(15)
             })
             .unwrap(),
+            K,
+            Targets::Positive(2),
+            40
+        ),
+        // A solve cadence (docs/PLAN.md task 607): each target past its
+        // refit on the cadence, saved mid-period with a block of rows held;
+        // and inside the first period.
+        case!(
+            "glm_cadence",
+            "Glm",
+            Glm,
+            Glm::new(GlmCfg {
+                family: GlmFamily::Poisson,
+                // No decay: under the cases' half-life of 10 rows every
+                // row holds a sixteenth of the fit and solves.
+                decay: Decay::Halflife(f64::INFINITY),
+                solve_every: Some(23.0),
+                max_rows_between_solves: Some(13),
+                ..glm_cfg(15)
+            })
+            .unwrap(),
+            K,
+            Targets::Positive(2),
+            303
+        ),
+        case!(
+            "glm_cadence_first_period",
+            "Glm",
+            Glm,
+            {
+                let mut m = Glm::new(GlmCfg {
+                    family: GlmFamily::Poisson,
+                    solve_every: Some(FIRST_PERIOD_EVERY),
+                    ..glm_cfg(15)
+                })
+                .unwrap();
+                m.set_first_period_by_share(true);
+                m
+            },
             K,
             Targets::Positive(2),
             40

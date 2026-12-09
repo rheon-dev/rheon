@@ -217,6 +217,8 @@ fn glm_refit_span_is_atomic() {
         max_state_bytes: Some(cap),
         adaptive_refit: false,
         standardize: None,
+        solve_every: None,
+        max_rows_between_solves: None,
     };
     let mut m = Glm::new(cfg).unwrap();
     for i in 0..2 {

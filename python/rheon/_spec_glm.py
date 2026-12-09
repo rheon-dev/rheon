@@ -28,6 +28,8 @@ def glm(
     max_step: float | None = None,
     refit_budget: float | None = None,
     standardize: bool | None = True,
+    solve_every: float | Duration | None = None,
+    max_rows_between_solves: int | None = None,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
     """A generalized linear model, fitted one row at a time by reweighted least squares.
@@ -534,4 +536,8 @@ def glm(
     # written then has it.
     if standardize is not None:
         model["standardize"] = standardize
+    if solve_every is not None:
+        model["solve_every"] = solve_every
+    if max_rows_between_solves is not None:
+        model["max_rows_between_solves"] = max_rows_between_solves
     return _common(name, model, targets=targets, features=features, **common)

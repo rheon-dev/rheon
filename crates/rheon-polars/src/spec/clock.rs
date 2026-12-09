@@ -92,7 +92,7 @@ pub const CLOCK_FIELDS: &[(&str, &[&str])] = &[
     ("hawkes", &["window_size", "kernel_half_lives"]),
     ("audit", &["distinct_window_size"]),
     ("expectile", &["window_size", "refit_span", "solve_every"]),
-    ("glm", &["refit_span"]),
+    ("glm", &["refit_span", "solve_every"]),
     ("garch", &["warm_span"]),
     ("dcc", &["warm_span", "margin_warm_span"]),
     ("realized", &["window_size"]),
@@ -553,8 +553,13 @@ impl Spec {
                 put(&mut out, "refit_span", refit_span.as_ref());
                 put(&mut out, "solve_every", solve_every.as_ref());
             }
-            ModelKind::Glm { refit_span, .. } => {
+            ModelKind::Glm {
+                refit_span,
+                solve_every,
+                ..
+            } => {
                 put(&mut out, "refit_span", refit_span.as_ref());
+                put(&mut out, "solve_every", solve_every.as_ref());
             }
             ModelKind::Realized { window_size, .. }
             | ModelKind::PowerVariation { window_size, .. } => {

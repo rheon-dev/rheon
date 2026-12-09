@@ -1788,9 +1788,11 @@ impl Spec {
                 family,
                 var_power,
                 refit_budget,
+                solve_every,
                 ..
             } => {
                 no.take(check_refit_budget(&self.name, *refit_budget));
+                no.take(check_solve_every(&self.name, solve_every.as_ref()));
                 // The power is the Tweedie family's: refused where nothing
                 // reads it, as `pa`'s `c` is under mode="pa".
                 let family = family.as_deref().unwrap_or("poisson");

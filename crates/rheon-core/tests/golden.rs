@@ -560,6 +560,8 @@ fn glm_golden() {
         max_state_bytes: None,
         adaptive_refit: false,
         standardize: None,
+        solve_every: None,
+        max_rows_between_solves: None,
     })
     .unwrap();
     check("glm", &glm_signature(&mut m), GOLDEN_GLM);
@@ -588,6 +590,8 @@ fn glm_cap_golden() {
         max_state_bytes: None,
         adaptive_refit: false,
         standardize: None,
+        solve_every: None,
+        max_rows_between_solves: None,
     })
     .unwrap();
     glm_signature(&mut m);
@@ -614,6 +618,8 @@ fn glm_adaptive_golden() {
         max_state_bytes: None,
         adaptive_refit: true,
         standardize: None,
+        solve_every: None,
+        max_rows_between_solves: None,
     })
     .unwrap();
     check("glm_adaptive", &glm_signature(&mut m), GOLDEN_GLM_ADAPTIVE);

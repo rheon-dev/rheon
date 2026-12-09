@@ -1708,6 +1708,16 @@ pub enum ModelKind {
         /// otherwise. Skipped when absent.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         standardize: Option<bool>,
+        /// The solve cadence, as `expectile`'s `solve_every`: the
+        /// coefficients held between solves. Refused under the inverse and
+        /// power links. Absent steps the fit on every row. Skipped when
+        /// absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        solve_every: Option<Span>,
+        /// The most rows with weight between two solves, at least 1.
+        /// Skipped when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_rows_between_solves: Option<u32>,
     },
     /// A self-exciting point process (Hawkes) fitted online by least
     /// squares, exactly: each target is a node, and a value above 0 on a row

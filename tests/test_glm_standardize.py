@@ -36,8 +36,8 @@ def design(family: str, n: int, seed: int, scale: float = 1.0, shift: float = 0.
     elif family == "gamma":
         y = rng.gamma(2.0, mu / 2.0)
     else:
-        n_ = rng.poisson(mu ** 0.5 / 1.0)
-        y = np.where(n_ > 0, rng.gamma(np.maximum(n_, 1) * 1.0, mu ** 0.5), 0.0)
+        n_ = rng.poisson(mu**0.5 / 1.0)
+        y = np.where(n_ > 0, rng.gamma(np.maximum(n_, 1) * 1.0, mu**0.5), 0.0)
     w = rng.uniform(0.5, 2.0, n)
     return pl.DataFrame({"x0": scale * x0 + shift, "x1": x1, "y": y, "w": w})
 
@@ -140,7 +140,9 @@ def test_the_one_pass_keeps_the_batch_fits_invariance_to_its_digits(standardize)
     n = 3000
 
     def fit(**kw: float) -> np.ndarray:
-        return coef_after(spec("poisson", standardize, refit_rows=200), design("poisson", n, 2, **kw))
+        return coef_after(
+            spec("poisson", standardize, refit_rows=200), design("poisson", n, 2, **kw)
+        )
 
     base = fit()
     if standardize:
@@ -181,7 +183,10 @@ def test_the_builders_default_is_true_and_none_leaves_the_key_out():
     is the key left out, the first release's form, which a dict spec
     without it means too, to the bit."""
     assert spec("poisson", True)["model"]["standardize"] is True
-    assert rp.spec.glm("m", targets=["y"], features=["x0"], half_life=INF)["model"]["standardize"] is True
+    assert (
+        rp.spec.glm("m", targets=["y"], features=["x0"], half_life=INF)["model"]["standardize"]
+        is True
+    )
     assert "standardize" not in spec("poisson", None)["model"]
     df = design("poisson", 500, 5)
     a = rp.ModelBank([spec("poisson", None)]).fit_predict(df)

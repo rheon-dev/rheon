@@ -473,7 +473,15 @@ _SKIPPED_WHEN_ABSENT: dict[str, frozenset[str]] = {
             "emit_mahal",
         }
     ),
-    "glm": frozenset({"refit_span", "max_state_bytes", "standardize"}),
+    "glm": frozenset(
+        {
+            "refit_span",
+            "max_state_bytes",
+            "standardize",
+            "solve_every",
+            "max_rows_between_solves",
+        }
+    ),
     "kmeans": frozenset(
         {
             "warm_span",

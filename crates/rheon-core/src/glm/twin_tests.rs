@@ -107,6 +107,8 @@ fn base(family: GlmFamily, link: GlmLink) -> GlmCfg {
         max_state_bytes: None,
         adaptive_refit: false,
         standardize: None,
+        solve_every: None,
+        max_rows_between_solves: None,
     }
 }
 

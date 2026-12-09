@@ -599,6 +599,8 @@ fn glm_cfg() -> GlmCfg {
         max_state_bytes: None,
         adaptive_refit: false,
         standardize: None,
+        solve_every: None,
+        max_rows_between_solves: None,
     }
 }
 

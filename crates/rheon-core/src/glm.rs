@@ -476,6 +476,9 @@ use crate::solve::dot_aug;
 use crate::{Decay, RefitStatus, Stamp};
 use level::Level;
 
+mod cadence;
+#[cfg(test)]
+mod cadence_tests;
 #[cfg(test)]
 mod collapse_tests;
 #[cfg(test)]
@@ -709,9 +712,30 @@ pub struct GlmCfg {
     /// every slope, `ewridge`'s `standardize=False`. Absent when `None`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub standardize: Option<bool>,
+    /// The solve cadence in clock units, as `expectile`'s (the `cadence`
+    /// module): `None`, or at most 0, steps the fit on every row; above 0
+    /// the coefficients are held between solves, which come once that much
+    /// clock has passed since the last, `inf` never on the clock. Refused
+    /// under the inverse and power links. Absent when not given.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "crate::humanfloat::opt_f64_or_tag"
+    )]
+    pub solve_every: Option<f64>,
+    /// The most rows with weight between two solves under a cadence, at
+    /// least 1; `None` is no cap.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_rows_between_solves: Option<u32>,
 }
 
 impl GlmCfg {
+    /// Whether the fit is solved on a cadence ([`Self::solve_every`] above
+    /// 0) rather than stepped on every row.
+    pub fn scheduled(&self) -> bool {
+        self.solve_every.is_some_and(|e| e > 0.0)
+    }
+
     /// Whether each target keeps its features' means: the spread about
     /// them is the penalty's scale ([`Self::standardize`] true, beside an
     /// intercept).
@@ -857,6 +881,23 @@ impl GlmCfg {
                     "fit_intercept is off"
                 }
             ));
+        }
+        if let Some(e) = self.solve_every {
+            no.take(crate::model::check_solve_every("glm", e));
+        }
+        if self.max_rows_between_solves == Some(0) {
+            no.refuse(
+                "glm: max_rows_between_solves must be at least 1, but it is 0. Set it to the most \
+                 rows between two solves, 1 for every row, or leave it out for no cap.",
+            );
+        }
+        if self.scheduled() && !self.link.defined_at_zero() {
+            no.refuse(
+                "glm: solve_every holds the coefficients between solves, but the inverse and \
+                 power links step each row exactly to keep the fit where it gives a mean, and \
+                 a fit held past that edge gives none for a whole period. Leave solve_every \
+                 out, or use the log link.",
+            );
         }
         no.finish()
     }
@@ -1015,6 +1056,10 @@ pub struct Glm {
     /// `None` once they have, and empty once every target's has.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     level: Vec<Option<Level>>,
+    /// The solve cadence's place, under a `solve_every` above 0 (the
+    /// `cadence` module); `None` where every row steps the fit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    schedule: Option<cadence::Schedule>,
     /// The next row's stamp, and a warning raised and not yet taken. Never
     /// state.
     #[serde(skip)]
@@ -1099,6 +1144,11 @@ struct Work {
     /// it, to the bit, so the tests that hold the term can fail.
     #[cfg(test)]
     first_order: bool,
+    /// The cadence's solve by the block's information share switched off
+    /// (the `cadence` module), for the test that holds the cadence alone to
+    /// its definition.
+    #[cfg(test)]
+    no_share_solve: bool,
     /// The exact step's pull to the fit before taken whole as the
     /// quadratic in `η`, the step before the rows' share of it took the
     /// family's own deviance ([`Glm::prox_learn`]), so the tests that hold
@@ -1381,6 +1431,7 @@ impl Glm {
             } else {
                 vec![Some(Level::new(k)); m]
             },
+            schedule: cfg.scheduled().then(|| cadence::Schedule::new(m)),
             next: None,
             warning: None,
             work: Work::default(),
@@ -2920,6 +2971,9 @@ impl OnlineModel for Glm {
                 !self.held_cap().admit(with, cap)
             });
         if rejected {
+            if let Some(sc) = self.schedule.as_mut() {
+                sc.since.discard_next();
+            }
             for (j, p) in out.pred.iter_mut().enumerate() {
                 if self.w_target[j] >= self.cfg.min_weight {
                     *p = self.mean_of(j, x);
@@ -2933,6 +2987,15 @@ impl OnlineModel for Glm {
         let lam = self.cfg.decay.factor(d_clock);
         let off = usize::from(self.cfg.fit_intercept);
         self.work.x[off..].copy_from_slice(x);
+        // The cadence's clock moves on every row; a row of weight 0 is no
+        // row of its cap and never solves.
+        if let Some(sc) = self.schedule.as_mut() {
+            sc.since.step(d_clock);
+            if weight > 0.0 {
+                sc.rows = sc.rows.saturating_add(1);
+                sc.weight += weight;
+            }
+        }
         let now = self.cfg.refit_clock.map(|_| {
             self.own += d_clock;
             handed.unwrap_or(Stamp::from(self.own))
@@ -2966,6 +3029,12 @@ impl OnlineModel for Glm {
             if self.waits(j) {
                 out.pred[j] = f64::NAN;
                 self.wait_row(j, lam, weight, teaching);
+                continue;
+            }
+            // On a solve cadence the row is scored at the held fit and its
+            // step joins the block (the `cadence` module).
+            if self.on_cadence(j) {
+                self.cadence_row(j, eta, teaching, weight, lam);
                 continue;
             }
             // Under the inverse and power links, once the refit has run or
@@ -3076,6 +3145,9 @@ impl OnlineModel for Glm {
             lam * lam,
             weight,
         );
+        if weight > 0.0 {
+            self.run_cadence();
+        }
         out.n_eff = n_eff;
         out.extra = None;
         if now.is_some() {
@@ -3090,6 +3162,29 @@ impl OnlineModel for Glm {
     fn stamp_next(&mut self, stamp: Stamp) {
         if self.cfg.refit_clock.is_some() {
             self.next = Some(stamp);
+        }
+        if let Some(sc) = self.schedule.as_mut() {
+            sc.since.stamp_next(stamp);
+        }
+    }
+
+    /// On the row clock the solve cadence counts from a row before the
+    /// first, as `max_rows_between_solves` does.
+    fn stamp_next_on_rows(&mut self, stamp: Stamp) {
+        if self.cfg.refit_clock.is_some() {
+            self.next = Some(stamp);
+        }
+        if let Some(sc) = self.schedule.as_mut() {
+            sc.since.stamp_next_on_rows(stamp);
+        }
+    }
+
+    /// An explicit `solve_every`'s first period also solves by the
+    /// weight's share ([`crate::since::FirstPeriod`]).
+    fn set_first_period_by_share(&mut self, on: bool) {
+        let every = self.cfg.solve_every.unwrap_or(0.0);
+        if let Some(sc) = self.schedule.as_mut() {
+            sc.first_period = on && crate::since::explicit_cadence(None, every);
         }
     }
 
@@ -3221,6 +3316,10 @@ impl OnlineModel for Glm {
                     && m.x_square.iter().copied().all(non_neg)
                     && m.x_weight.iter().copied().all(non_neg)
                     && m.x_mean.iter().all(|v| v.is_finite())
+                    && match &m.schedule {
+                        None => !m.cfg.scheduled(),
+                        Some(sc) => m.cfg.scheduled() && sc.sound(n, k),
+                    }
                     && m.refit.iter().all(|r| {
                         r.rows
                             .chunks_exact(width)

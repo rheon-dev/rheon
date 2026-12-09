@@ -2211,6 +2211,8 @@ pub fn glm_cfg(spec: &Spec) -> Result<rheon_core::GlmCfg, String> {
         max_step,
         refit_budget,
         standardize,
+        solve_every,
+        max_rows_between_solves,
         ..
     } = &spec.model
     else {
@@ -2274,6 +2276,8 @@ pub fn glm_cfg(spec: &Spec) -> Result<rheon_core::GlmCfg, String> {
         ),
         adaptive_refit,
         standardize: *standardize,
+        solve_every: solve_every.as_ref().map(solve_every_of),
+        max_rows_between_solves: *max_rows_between_solves,
     })
 }
 
