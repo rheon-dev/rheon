@@ -860,4 +860,43 @@ mod tests {
             "55% over 1000 rows: power {p55}"
         );
     }
+    /// A saved state holds counts that are whole numbers of rows at or
+    /// above 0, evidence that is finite, and a weight finite and at or
+    /// above 0: any one value off is a state refused, whichever others hold.
+    #[test]
+    fn a_state_with_a_value_no_stream_writes_is_refused() {
+        let mut good = SeqTest::new(SeqTestCfg {
+            n_targets: 2,
+            min_weight: 0.0,
+        })
+        .unwrap();
+        for i in 0..6 {
+            good.step(&[], &[Some(f64::from(i) - 2.5), Some(1.0)], 1.0, 1.0);
+        }
+        assert!(SeqTest::restore(&good.state()).is_ok());
+        let mut edge = good.clone();
+        (edge.n_pos[0], edge.n_neg[1], edge.w_sum) = (0.0, 1e300, 0.0);
+        assert!(SeqTest::restore(&edge.state()).is_ok(), "the edges are values");
+        type Corrupt = Box<dyn Fn(&mut SeqTest)>;
+        let bad: Vec<(&str, Corrupt)> = vec![
+            ("n_pos negative", Box::new(|m| m.n_pos[1] = -1.0)),
+            ("n_pos fractional", Box::new(|m| m.n_pos[0] = 1.5)),
+            ("n_pos NaN", Box::new(|m| m.n_pos[0] = f64::NAN)),
+            ("n_pos infinite", Box::new(|m| m.n_pos[1] = f64::INFINITY)),
+            ("n_neg negative", Box::new(|m| m.n_neg[0] = -1.0)),
+            ("n_neg fractional", Box::new(|m| m.n_neg[1] = 0.5)),
+            ("n_neg infinite", Box::new(|m| m.n_neg[0] = f64::INFINITY)),
+            ("log_e_pos NaN", Box::new(|m| m.log_e_pos[0] = f64::NAN)),
+            ("log_e_pos infinite", Box::new(|m| m.log_e_pos[1] = f64::INFINITY)),
+            ("log_e_neg NaN", Box::new(|m| m.log_e_neg[1] = f64::NAN)),
+            ("w_sum negative", Box::new(|m| m.w_sum = -1.0)),
+            ("w_sum infinite", Box::new(|m| m.w_sum = f64::INFINITY)),
+            ("w_sum NaN", Box::new(|m| m.w_sum = f64::NAN)),
+        ];
+        for (what, corrupt) in &bad {
+            let mut m = good.clone();
+            corrupt(&mut m);
+            assert!(SeqTest::restore(&m.state()).is_err(), "{what}");
+        }
+    }
 }

@@ -467,3 +467,171 @@ fn far_quantiles_and_shortfalls_are_mpmaths() {
         assert!(ges < gq, "({a}, {b}) {p}");
     }
 }
+
+/// The most Newton steps each level's solve needs on a spread of shapes,
+/// measured: the solve is the same root however it gets there, so only its
+/// step count tells a slower path from the intended one. Each row is one
+/// shape at the levels `LEVELS`; a solve held to its row's steps meets its
+/// tolerance, and one a step fewer is not asked.
+const LEVELS: [f64; 16] = [
+    1e-300,
+    1e-200,
+    1e-100,
+    1e-50,
+    1e-20,
+    1e-10,
+    1e-5,
+    1e-3,
+    0.05,
+    0.3,
+    0.5,
+    0.7,
+    0.95,
+    1.0 - 1e-5,
+    1.0 - 1e-10,
+    1.0 - 1e-15,
+];
+const STEPS_NEEDED: [[usize; 16]; 5] = [
+    [7, 7, 7, 7, 6, 6, 9, 4, 7, 6, 5, 6, 7, 9, 7, 6],
+    [8, 7, 8, 8, 8, 10, 9, 7, 6, 4, 6, 7, 6, 9, 11, 8],
+    [7, 7, 7, 6, 7, 9, 8, 7, 7, 6, 5, 6, 7, 8, 9, 7],
+    [9, 9, 10, 11, 12, 9, 7, 7, 7, 6, 4, 6, 7, 8, 9, 7],
+    [9, 9, 8, 8, 9, 10, 11, 6, 6, 6, 6, 5, 6, 10, 10, 13],
+];
+
+#[test]
+fn the_quantile_solve_meets_its_tolerance_in_the_steps_it_was_measured_to_need() {
+    let thetas = [
+        theta_of(1.5, 0.5, 1.0, 2.0),
+        theta_of(0.5, -0.4, 0.0, 1.0),
+        theta_of(8.0, 3.0, -2.0, 0.3),
+        theta_of(30.0, -10.0, 0.0, 1.0),
+        theta_of(0.1, 0.05, 0.0, 5.0),
+    ];
+    for (th, row) in thetas.iter().zip(STEPS_NEEDED) {
+        let g = Grid::of(th);
+        for (p, steps) in LEVELS.iter().zip(row) {
+            STEPS_CAP.with(|c| c.set(steps));
+            let got = ppf_tau(*p, &g);
+            STEPS_CAP.with(|c| c.set(STEPS));
+            assert!(
+                got.is_some(),
+                "theta {th:?} level {p:e}: not in {steps} steps"
+            );
+        }
+    }
+}
+
+/// The tail read outright against the tail on the panels, where both hold:
+/// its logarithm, its slope and its mean, at depths down to `1e-14`, where
+/// the panels are as accurate as it, and each side.
+#[test]
+fn the_far_tail_is_the_tail_on_the_panels() {
+    let thetas = [
+        theta_of(1.5, 0.5, 1.0, 2.0),
+        theta_of(8.0, -3.0, 0.0, 1.0),
+        theta_of(0.5, 0.2, 0.0, 1.0),
+    ];
+    let mut compared = 0;
+    for th in &thetas {
+        let g = Grid::of(th);
+        for lower in [true, false] {
+            for k in [3.0, 6.0, 10.0, 16.0, 24.0] {
+                let tau = if lower {
+                    g.tau0 - k / g.zeta.sqrt().max(0.3)
+                } else {
+                    g.tau0 + k / g.zeta.sqrt().max(0.3)
+                };
+                let Some((ln_p, slope, mean)) = g.far(tau, lower, true) else {
+                    continue;
+                };
+                let (p, side) = g.tail(tau);
+                assert_eq!(side, lower);
+                if p <= 1e-14 {
+                    continue;
+                }
+                compared += 1;
+                assert!(
+                    (ln_p - libm::log(p)).abs() <= 1e-9 * ln_p.abs().max(1.0),
+                    "{th:?} {tau}: {ln_p} vs {}",
+                    libm::log(p)
+                );
+                let w = g.w(tau);
+                assert!(
+                    (slope / (w / p) - 1.0).abs() < 1e-8,
+                    "{th:?} {tau}: {slope} vs {}",
+                    w / p
+                );
+                let (lo, hi) = if lower {
+                    (g.lo(tau), tau)
+                } else {
+                    (tau, g.hi(tau))
+                };
+                let want = g.integral(lo, hi, libm::sinh) / p;
+                assert!(
+                    (mean - want).abs() <= 1e-8 * want.abs().max(1.0),
+                    "{th:?} {tau}: {mean} vs {want}"
+                );
+            }
+        }
+    }
+    assert!(compared >= 6, "{compared} depths compared");
+}
+
+/// A level's solve is read once and reused, and each level reads its own:
+/// the levels asked in any order, and again, are each a fresh solve's.
+#[test]
+fn each_level_reads_its_own_solve() {
+    let th = theta_of(1.5, 0.5, 1.0, 2.0);
+    let levels = [0.05, 0.5, 0.95, 1e-8];
+    let alone: Vec<(f64, f64)> = levels
+        .iter()
+        .map(|&p| (Levels::of(&th).ppf(p), Levels::of(&th).lower_es(p.min(0.5))))
+        .collect();
+    let mut shared = Levels::of(&th);
+    for pass in 0..2 {
+        for (&p, &(q, _)) in levels.iter().zip(&alone) {
+            assert_eq!(
+                shared.ppf(p).to_bits(),
+                q.to_bits(),
+                "pass {pass} level {p}"
+            );
+        }
+    }
+    for (&p, &(_, es)) in levels.iter().zip(&alone) {
+        assert_eq!(shared.lower_es(p.min(0.5)).to_bits(), es.to_bits());
+    }
+}
+
+/// The shortfall at a deep level is `loc + scale ×` the standard one's.
+#[test]
+fn a_deep_shortfall_is_the_standard_ones_moved_and_scaled() {
+    let std = Levels::of(&theta_of(1.5, 0.5, 0.0, 1.0)).lower_es(1e-80);
+    let moved = Levels::of(&theta_of(1.5, 0.5, 3.0, 2.5)).lower_es(1e-80);
+    assert!(std.is_finite() && std < -10.0, "{std}");
+    assert!(
+        (moved - (3.0 + 2.5 * std)).abs() <= 1e-9 * moved.abs(),
+        "{moved}"
+    );
+    let q = Levels::of(&theta_of(1.5, 0.5, 3.0, 2.5)).ppf(1e-80);
+    let qs = Levels::of(&theta_of(1.5, 0.5, 0.0, 1.0)).ppf(1e-80);
+    assert!((q - (3.0 + 2.5 * qs)).abs() <= 1e-9 * q.abs(), "{q}");
+}
+
+/// The information in `θ`'s own coordinates, through the quadrature that
+/// takes any other, is the information: the identity Jacobian.
+#[test]
+fn the_information_through_the_identity_is_the_information() {
+    for th in [theta_of(1.5, 0.5, 1.0, 2.0), theta_of(0.8, -0.3, -1.0, 0.4)] {
+        let eye: [[f64; 4]; 4] =
+            std::array::from_fn(|r| std::array::from_fn(|c| f64::from(u8::from(r == c))));
+        let got = expected_info_phi(&th, &eye);
+        let want = expected_info(&th);
+        for (k, (g, w)) in got.iter().zip(want).enumerate() {
+            assert!(
+                (g - w).abs() <= 1e-10 * w.abs().max(1e-3),
+                "{th:?} slot {k}: {g} vs {w}"
+            );
+        }
+    }
+}

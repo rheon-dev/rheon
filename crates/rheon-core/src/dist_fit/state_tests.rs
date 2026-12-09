@@ -83,6 +83,14 @@ fn a_cap_set_on_a_running_group_trims_every_start_buffer() {
         assert_eq!(m.cfg.start_rows(), 5);
         assert_eq!(m.start_rows_held(), 3 * 5, "{family:?}");
         assert_eq!(m.held_state(), Some((cap, cap)), "{family:?}");
+        // The weight the buffer keeps beside its rows leaves with them.
+        let mut kept = Vec::new();
+        kept.extend(m.t.iter_mut().map(|f| f.start_mut().total));
+        kept.extend(m.skewt.iter_mut().map(|f| f.start_mut().total));
+        kept.extend(m.ged.iter_mut().map(|f| f.start_mut().total));
+        kept.extend(m.jsu.iter_mut().map(|f| f.start_mut().total));
+        kept.extend(m.nig.iter_mut().map(|f| f.start_mut().total));
+        assert_eq!(kept, vec![Some(5.0); 3], "{family:?}");
     }
 }
 
