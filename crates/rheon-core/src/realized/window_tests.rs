@@ -560,3 +560,35 @@ fn the_flag_holds_its_level_from_the_first_rows() {
     let per_row = flags as f64 / rows as f64;
     assert!(per_row < 3e-4, "per-row rate {per_row} over {rows} rows");
 }
+
+/// A cap the settings pass with no window row at all: no window that fits
+/// is to be named (the base is past the cap, a window of any size more
+/// so), and the refusal names the targets and `lm_window_rows`; with the
+/// cap at the base exactly, the window that fits is 0 rows.
+#[test]
+fn a_cap_the_window_less_state_passes_names_no_window_that_fits() {
+    let mut c = cfg(2);
+    c.lm_window_rows = Some(500);
+    c.window_rows = Some(10);
+    let base = Realized::state_bytes(2, Some(500), Some(0), false);
+    c.max_state_bytes = Some(base - 1);
+    let e = Realized::new(c.clone()).unwrap_err();
+    assert!(
+        !e.contains("largest window_rows"),
+        "no window row makes it fit: {e}"
+    );
+    assert!(
+        e.contains("Give fewer targets a spec, lower lm_window_rows, or raise"),
+        "{e}"
+    );
+    assert!(e.contains("lm_window_rows's products included"), "{e}");
+    // At the base itself the state fits with no window row.
+    c.max_state_bytes = Some(base);
+    let e = Realized::new(c.clone()).unwrap_err();
+    assert!(e.contains("The largest window_rows that fits is 0."), "{e}");
+    // Where a window row fits, the refusal names how many.
+    let row = Realized::window_row_bytes(2, false);
+    c.max_state_bytes = Some(base + 3 * row + row / 2);
+    let e = Realized::new(c).unwrap_err();
+    assert!(e.contains("The largest window_rows that fits is 3."), "{e}");
+}
