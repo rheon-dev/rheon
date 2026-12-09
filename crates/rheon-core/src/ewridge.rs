@@ -1204,6 +1204,50 @@ impl EwRidge {
         &self.cfg
     }
 
+    /// Borrow the underlying accumulators for an exact shard merge, refusing
+    /// decayed, windowed, session-blended, or dynamically-priored states.
+    pub(crate) fn merge_acc(&self) -> Result<std::borrow::Cow<'_, Acc>, String> {
+        if !crate::shard_merge::is_undecayed(self.cfg.decay) {
+            return Err(
+                "ewridge: cannot shard-merge states with decay. Set half_life to inf, or age \
+                 Grams to a common clock first."
+                    .into(),
+            );
+        }
+        if self.cfg.window.is_some() || self.win.is_some() {
+            return Err(
+                "ewridge: cannot shard-merge windowed states. Leave out window_size.".into(),
+            );
+        }
+        if self.slow.is_some() || self.cfg.long_half_life.is_some() {
+            return Err(
+                "ewridge: cannot shard-merge session-blended states. Leave out long_half_life \
+                 and session_shrink."
+                    .into(),
+            );
+        }
+        if self.dynamic_prior.is_some() || self.step_prior.has_pre || self.step_prior.has_post {
+            return Err(
+                "ewridge: cannot shard-merge states with dynamic priors. Leave out prior_weight."
+                    .into(),
+            );
+        }
+        Ok(self.acc.flushed())
+    }
+
+    /// Reconstruct a post-merge [`EwRidge`] from a template and merged [`Acc`],
+    /// solving every grid slot cleanly from the merged moments.
+    pub(crate) fn from_merged_acc(template: &Self, acc: Acc) -> Self {
+        let mut out = Self::new(template.cfg.clone()).expect("template cfg is valid");
+        out.acc = acc;
+        out.keep_factor = template.keep_factor;
+        out.target_min_weight = template.target_min_weight.clone();
+        out.min_weight_output_only = template.min_weight_output_only;
+        out.first_period_by_share = template.first_period_by_share;
+        out.solve();
+        out
+    }
+
     /// Each target's own `min_weight`, as a bank holds a list of them: one
     /// value `>= 0` per target, or none for `min_weight` everywhere. A
     /// target no solve has fit is solved on the row its own weight first

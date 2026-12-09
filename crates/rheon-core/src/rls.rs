@@ -580,6 +580,38 @@ impl Rls {
         &self.cfg
     }
 
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn merge_info(
+        &self,
+    ) -> Result<(&[f64], &[Vec<f64>], f64, &[f64], f64, bool), String> {
+        if !crate::shard_merge::is_undecayed(self.cfg.decay) {
+            return Err("rls: cannot shard-merge states with decay. Set half_life to inf.".into());
+        }
+        let s2 = crate::sqsum::value(self.s2, self.s2_scale);
+        Ok((&self.r, &self.u, self.w_sum, &self.w_target, s2, self.seen))
+    }
+
+    pub(crate) fn from_merged_info(
+        template: &Self,
+        r: Vec<f64>,
+        u: Vec<Vec<f64>>,
+        w_sum: f64,
+        w_target: Vec<f64>,
+        s2: f64,
+        seen: bool,
+    ) -> Self {
+        let mut out = Self::new(template.cfg.clone()).expect("template cfg is valid");
+        out.r = r;
+        out.u = u;
+        out.w_sum = w_sum;
+        out.w_target = w_target;
+        out.s2 = s2;
+        out.s2_scale = 0;
+        out.seen = seen;
+        out.solve();
+        out
+    }
+
     pub fn coefficients(&self) -> &[Vec<f64>] {
         &self.beta
     }

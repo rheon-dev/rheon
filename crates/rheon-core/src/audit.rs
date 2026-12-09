@@ -1868,6 +1868,164 @@ impl Audit {
         self.merge_with(o, false)
     }
 
+    /// Exact permutation-invariant multi-shard merge for unordered `Audit`
+    /// states (no sliding windows, no clock-step merging).
+    pub(crate) fn merge_many_exact(shards: &[&Audit]) -> Result<Audit, String> {
+        let Some((&first, rest)) = shards.split_first() else {
+            return Err(
+                "audit: cannot merge an empty slice of shards. Pass at least one shard.".into(),
+            );
+        };
+        if first.cfg.has_clock {
+            return Err(
+                "audit: cannot shard-merge unordered audits with a clock because clock step \
+                 statistics require ordered streams. Leave out the clock."
+                    .into(),
+            );
+        }
+        if first.cfg.distinct_window_rows().is_some() || first.cfg.distinct_window_clock().is_some()
+        {
+            return Err(
+                "audit: cannot shard-merge audits with windowed distinct-count sketches. Leave \
+                 out the distinct window."
+                    .into(),
+            );
+        }
+        for &o in rest {
+            if (
+                o.cfg.n_columns,
+                o.cfg.pairs,
+                o.cfg.distinct_cap,
+                o.cfg.has_clock,
+            ) != (
+                first.cfg.n_columns,
+                first.cfg.pairs,
+                first.cfg.distinct_cap,
+                first.cfg.has_clock,
+            ) || o.cfg.distinct_precision() != first.cfg.distinct_precision()
+                || o.cfg.distinct_window_rows() != first.cfg.distinct_window_rows()
+                || o.cfg.distinct_window_clock().map(f64::to_bits)
+                    != first.cfg.distinct_window_clock().map(f64::to_bits)
+            {
+                return Err(
+                    "audit: shards have different settings. Pass shards built with matching \
+                     audit settings."
+                        .into(),
+                );
+            }
+        }
+        let k = first.cfg.n_columns;
+        let cap = first.cfg.distinct_cap;
+        let mut out = Audit::new(first.cfg.clone())?;
+        let mut w_exp = crate::exact::Expansion::new();
+        for &s in shards {
+            w_exp.add(s.n_eff);
+        }
+        out.n_eff = w_exp.value();
+        for c in 0..k {
+            let dst = &mut out.columns[c];
+            let mut min_v = f64::INFINITY;
+            let mut max_v = f64::NEG_INFINITY;
+            let mut any_usable = false;
+            for &s in shards {
+                let col = &s.columns[c];
+                dst.null += col.null;
+                dst.nan += col.nan;
+                dst.pos_inf += col.pos_inf;
+                dst.neg_inf += col.neg_inf;
+                dst.beyond += col.beyond;
+                if col.moments.n > 0 {
+                    any_usable = true;
+                    min_v = min_v.min(col.min);
+                    max_v = max_v.max(col.max);
+                }
+            }
+            if any_usable {
+                dst.min = min_v;
+                dst.max = max_v;
+            }
+            let moms: Vec<&Moments> = shards.iter().map(|s| &s.columns[c].moments).collect();
+            dst.moments = crate::shard_merge::merge_audit_moments(&moms);
+            // Exact permutation-invariant Agarwal et al. (2012) Misra-Gries merge:
+            // sum all shard counts in a sorted BTreeMap, then apply one decrement pass.
+            let mut sum_counts = std::collections::BTreeMap::<u64, u64>::new();
+            let mut decrements: u64 = 0;
+            let mut over = false;
+            for &s in shards {
+                let sc = &s.columns[c].counts;
+                decrements += sc.decrements;
+                over |= sc.over;
+                for (&key_bits, &cnt) in &sc.counts {
+                    *sum_counts.entry(key_bits).or_insert(0) += cnt;
+                }
+            }
+            if sum_counts.len() > cap {
+                over = true;
+                let mut vals: Vec<u64> = sum_counts.values().copied().collect();
+                vals.sort_unstable_by(|a, b| b.cmp(a));
+                let drop_by = vals[cap];
+                decrements += drop_by;
+                sum_counts.retain(|_, v| {
+                    if *v > drop_by {
+                        *v -= drop_by;
+                        true
+                    } else {
+                        false
+                    }
+                });
+            }
+            dst.counts.counts.clear();
+            for (k_bits, cnt) in sum_counts {
+                dst.counts.counts.insert(k_bits, cnt);
+            }
+            dst.counts.decrements = decrements;
+            dst.counts.over = over;
+            // Exact permutation-invariant single-pass t-digest merge over all centroids.
+            let mut all_c: Vec<(f64, f64)> = Vec::new();
+            for &s in shards {
+                all_c.extend_from_slice(&s.columns[c].digest.centroids);
+                all_c.extend(s.columns[c].digest.buffer.iter().map(|&v| (v, 1.0)));
+            }
+            all_c.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)));
+            let mut total_exp = crate::exact::Expansion::new();
+            for &(_, w) in &all_c {
+                total_exp.add(w);
+            }
+            let total = total_exp.value();
+            let dcap = (2.0 * total / COMPRESSION).max(1.0);
+            dst.digest.centroids = Digest::join_neighbours(&all_c, dcap);
+            dst.digest.buffer.clear();
+            dst.prev = None;
+            dst.run = 0;
+            dst.longest_run = 0;
+            dst.equal_prev = 0;
+            dst.adjacent = 0;
+            dst.lag = CoMoments::default();
+            dst.min_change = 0.0;
+            dst.min_change_count = 0;
+        }
+        for p in 0..out.pairs.len() {
+            let coms: Vec<&CoMoments> = shards.iter().map(|s| &s.pairs[p].moments).collect();
+            out.pairs[p].moments = crate::shard_merge::merge_audit_comoments(&coms);
+            out.pairs[p].equal = shards.iter().map(|s| s.pairs[p].equal).sum();
+        }
+        if let Some(dst_hll) = out.hll.as_deref_mut()
+            && let HllSketches::Plain(dst_cols) = &mut dst_hll.sketches
+        {
+            for &s in shards {
+                if let Some(src_hll) = s.hll.as_deref()
+                    && let HllSketches::Plain(src_cols) = &src_hll.sketches
+                {
+                    for (d, src) in dst_cols.iter_mut().zip(src_cols) {
+                        d.merge(src);
+                    }
+                }
+            }
+        }
+        out.fresh = true;
+        Ok(out)
+    }
+
     /// [`Self::merge`], except that where the distinct-count sketch cannot
     /// pool (a row window, a window on the row clock, or a union past
     /// `max_state_bytes`) the counts, moments, pairs and clock pool as

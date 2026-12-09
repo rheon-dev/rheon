@@ -655,6 +655,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [messages."crates/rheon-core/src/bocpd/span.rs"]
 
+[messages."crates/rheon-core/src/calibration.rs"]
+
 [messages."crates/rheon-core/src/class_metrics.rs"]
 
 [messages."crates/rheon-core/src/clock_span.rs"]
@@ -697,6 +699,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 [messages."crates/rheon-core/src/garch/horizons.rs"]
 
 [messages."crates/rheon-core/src/glm.rs"]
+
+[messages."crates/rheon-core/src/gramfit/shard_merge.rs"]
 
 [messages."crates/rheon-core/src/hat.rs"]
 
@@ -990,6 +994,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [vocabulary."crates/rheon-core/src/bocpd/span.rs#messages"]
 
+[vocabulary."crates/rheon-core/src/calibration.rs#messages"]
+
 [vocabulary."crates/rheon-core/src/class_metrics.rs#messages"]
 
 [vocabulary."crates/rheon-core/src/clock_span.rs#messages"]
@@ -1031,6 +1037,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 [vocabulary."crates/rheon-core/src/garch/horizons.rs#messages"]
 
 [vocabulary."crates/rheon-core/src/glm.rs#messages"]
+
+[vocabulary."crates/rheon-core/src/gramfit/shard_merge.rs#messages"]
 
 [vocabulary."crates/rheon-core/src/hat.rs#messages"]
 

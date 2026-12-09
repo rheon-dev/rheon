@@ -180,6 +180,25 @@ impl Calibration {
             .and_then(ClockHac::take_state_warning)
     }
 
+    pub(crate) fn joint_if_mergeable(&self) -> Result<&crate::EwCov, String> {
+        if self.hac.is_some() || self.clock_hac.is_some() {
+            return Err(
+                "calibration: cannot shard-merge states with lagged HAC covariance. Leave out \
+                 HAC lags to merge shards."
+                    .into(),
+            );
+        }
+        Ok(&self.joint)
+    }
+
+    pub(crate) fn from_merged_joint(joint: crate::EwCov) -> Self {
+        Self {
+            joint,
+            hac: None,
+            clock_hac: None,
+        }
+    }
+
     /// The rows behind this one are no longer adjacent to it -- a capped gap
     /// or a session change -- so none is a lag of the next.
     pub fn clear_lags(&mut self) {

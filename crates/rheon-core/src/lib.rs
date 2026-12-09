@@ -163,6 +163,7 @@ mod scratch;
 mod seqtest;
 mod sgd;
 pub mod sgt;
+pub use gramfit::shard_merge;
 mod shrink;
 mod since;
 mod solve;

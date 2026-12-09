@@ -652,6 +652,32 @@ impl Lasso {
         &self.cfg
     }
 
+    /// Borrow the underlying accumulators for an exact shard merge, refusing
+    /// decayed or windowed states.
+    pub(crate) fn merge_acc(&self) -> Result<std::borrow::Cow<'_, Acc>, String> {
+        if !crate::shard_merge::is_undecayed(self.cfg.decay) {
+            return Err(
+                "lasso: cannot shard-merge states with decay. Set half_life to inf, or age Grams \
+                 to a common clock first."
+                    .into(),
+            );
+        }
+        if self.cfg.window.is_some() || self.win.is_some() {
+            return Err("lasso: cannot shard-merge windowed states. Leave out window_size.".into());
+        }
+        Ok(self.acc.flushed())
+    }
+
+    /// Reconstruct a post-merge [`Lasso`] from a template and merged [`Acc`],
+    /// solving the full penalty path cleanly from the merged Grams.
+    pub(crate) fn from_merged_acc(template: &Self, acc: Acc) -> Self {
+        let mut out = Self::new(template.cfg.clone()).expect("template cfg is valid");
+        out.acc = acc;
+        out.first_period_by_share = template.first_period_by_share;
+        out.solve();
+        out
+    }
+
     /// Coefficients per (target, path point), in original units.
     pub fn coefficients(&self) -> Option<&Vec<Vec<Vec<f64>>>> {
         self.beta.as_deref()

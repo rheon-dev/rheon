@@ -846,6 +846,43 @@ impl EwClass {
         &self.cfg
     }
 
+    pub(crate) fn check_mergeable(&self) -> Result<(), String> {
+        if !crate::shard_merge::is_undecayed(self.cfg.decay) {
+            return Err(
+                "ew_class: cannot shard-merge states with decay. Set half_life to inf.".into(),
+            );
+        }
+        if self.cfg.window.is_some() || self.win.is_some() {
+            return Err(
+                "ew_class: cannot shard-merge windowed states. Leave out window_size.".into(),
+            );
+        }
+        if self.shrink.is_some() {
+            return Err(
+                "ew_class: cannot shard-merge states with covariance shrinkage. Leave out \
+                 shrinkage."
+                    .into(),
+            );
+        }
+        Ok(())
+    }
+
+    pub(crate) fn from_merged(
+        template: &Self,
+        classes: Vec<EwCov>,
+        diag_classes: Vec<EwCovDiag>,
+        n_eff: f64,
+    ) -> Self {
+        let mut out = match template.opts.clone() {
+            Some(opts) => Self::with_opts(template.cfg.clone(), opts).expect("template is valid"),
+            None => Self::new(template.cfg.clone()).expect("template is valid"),
+        };
+        out.classes = classes;
+        out.diag_classes = diag_classes;
+        out.n_eff = n_eff;
+        out
+    }
+
     pub fn opts(&self) -> Option<&EwClassOpts> {
         self.opts.as_ref()
     }
