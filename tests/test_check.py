@@ -317,15 +317,21 @@ class TestValues:
         var = df["x0"].var()
         assert row["value"] == pytest.approx(1.0 / var, rel=1e-12)
 
-    def test_an_expectiles_ridge_is_told_its_own_way_out(self):
-        """Review 2026-11-23, PY-11: ``expectile`` keeps its ridge in the
-        features' squared units, so the finding holds for it, but it takes
-        no ``standardize``, which the finding told it to set."""
+    def test_an_expectiles_ridge_is_told_its_way_out_only_in_raw_units(self):
+        """Review 2026-11-23, PY-11, and PLAN 607: ``expectile``'s ridge is
+        in each feature's own spread by default (``standardize=True``), so
+        a ridge as large as a feature's variance takes no more of its
+        coefficient than of any other's, and nothing is found; under
+        ``standardize=False`` it is in the features' squared units, and the
+        finding tells it the way back."""
         df, _ = cs.clean_independent(0)
         c = dict(targets=["y"], features=cs.FEATURES, half_life=200.0)
-        f = cs.findings(df, [rp.spec.expectile("e", expectile=0.5, ridge=1.0, **c)])
+        on = cs.findings(df, [rp.spec.expectile("e", expectile=0.5, ridge=1.0, **c)])
+        assert on.filter(code="ridge_shrinks", spec="e").height == 0
+        raw = rp.spec.expectile("e", expectile=0.5, ridge=1.0, standardize=False, **c)
+        f = cs.findings(df, [raw])
         message = f.filter(code="ridge_shrinks", spec="e", column="x0")["message"][0]
-        assert "lower ridge, or rescale" in message and "standardize" not in message
+        assert "set standardize=True, or rescale" in message
 
     def test_glm_is_told_of_an_uncentred_level_and_scales_apart(self):
         """Review 2026-11-23, PY-13 (1): ``glm`` fits on uncentred ``[1, x]``
