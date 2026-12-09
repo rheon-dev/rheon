@@ -385,13 +385,14 @@ fn a_window_moves_its_anchor_to_its_decayed_mean() {
             _ => 40_000.0,
         };
         xs.push(level + super::tests::normal(&mut s));
-        m.step(&[], &[Some(xs[i])], if i == 0 { 0.0 } else { 1.0 }, 1.0);
+        // Rows of weight 1, 2 and 3: a block's weight is not 1.
+        m.step(&[], &[Some(xs[i])], if i == 0 { 0.0 } else { 1.0 }, 1.0 + (i % 3) as f64);
         if m.anchors != last {
             // The window's rows, those less than `width` old, by weight.
             let from = (i + 1).saturating_sub(width as usize);
             let (mut sw, mut sx) = (0.0, 0.0);
             for (k, x) in xs.iter().enumerate().skip(from) {
-                let w = (-((i - k) as f64) / h).exp2();
+                let w = (1.0 + (k % 3) as f64) * (-((i - k) as f64) / h).exp2();
                 sw += w;
                 sx += w * x;
             }
