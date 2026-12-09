@@ -700,7 +700,10 @@ CASES: list[Case] = [
     Case(
         "expectile_span",
         "expectile",
-        without(full2(expectile=0.7, refit_span=40.0), NOT_OFF_MEAN),
+        without(
+            full2(expectile=0.7, refit_span=40.0, solve_every=6.0, max_rows_between_solves=4),
+            NOT_OFF_MEAN,
+        ),
     ),
     Case(
         "expectile",
