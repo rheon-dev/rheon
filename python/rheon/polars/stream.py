@@ -1864,6 +1864,7 @@ def merge(
     load_state: State | bytes | None = None,
     save_state: State | None = None,
     max_total_bytes: float | None = None,
+    group_close: Literal["monotone"] | None = None,
 ) -> pl.DataFrame: ...
 
 
@@ -1880,6 +1881,7 @@ def merge(
     load_state: State | bytes | None = None,
     save_state: State | None = None,
     max_total_bytes: float | None = None,
+    group_close: Literal["monotone"] | None = None,
 ) -> pl.LazyFrame: ...
 
 
@@ -1898,6 +1900,7 @@ def merge(
     load_state: State | bytes | None = None,
     save_state: State | None = None,
     max_total_bytes: float | None = None,
+    group_close: Literal["monotone"] | None = None,
 ) -> pl.DataFrame: ...
 
 
@@ -1916,6 +1919,7 @@ def merge(
     load_state: State | bytes | None = None,
     save_state: State | None = None,
     max_total_bytes: float | None = None,
+    group_close: Literal["monotone"] | None = None,
 ) -> pl.LazyFrame: ...
 
 
@@ -1932,6 +1936,7 @@ def merge(
     load_state: State | bytes | None = None,
     save_state: State | None = None,
     max_total_bytes: float | None = None,
+    group_close: Literal["monotone"] | None = None,
 ) -> pl.LazyFrame | pl.DataFrame: ...
 
 
@@ -1947,6 +1952,7 @@ def merge(
     load_state: State | bytes | None = None,
     save_state: State | None = None,
     max_total_bytes: float | None = None,
+    group_close: Literal["monotone"] | None = None,
 ) -> pl.LazyFrame | pl.DataFrame:
     """Merge streams that each run in clock order into one stream in clock
     order, every row kept.
@@ -2020,6 +2026,16 @@ def merge(
         ``None``, the default, is 1 GiB, said in a warning at half of it and
         at it, and not refused. Set, the chunk that would open a group past
         it is refused, naming the group. Not saved with the state.
+    ``group_close``
+        ``"monotone"``: the merged rows' ``group`` keys only grow, and a row
+        of a greater key closes every group below it, its last clock,
+        carried values and stale-row count dropped (the count kept in the
+        state's total), which holds a key that only grows, such as a day, to
+        one group at a time. Keys must then come in ascending order in the
+        merged rows, as numbers for an integer column and as text otherwise,
+        and none may be null: a row of a lesser key is refused, naming the
+        stream and its row. A state saved under it is loaded under it alone.
+        Default ``None``.
 
     .. rubric:: Returns
 
@@ -2056,12 +2072,15 @@ def merge(
         ``<c>_age`` is already a stream's column or ``source``;
         ``chunk_size`` is below 1; ``restart_after_step_back`` is below 0, or
         a duration on a numeric clock, or a number on a temporal one;
-        ``load_state`` is not such a state, or was saved with other streams,
-        ``clock``, ``group``, ``carry`` or clock dtype. And when the query
-        runs: a clock that is null, NaN or infinite, or one that steps back
-        where the rule above refuses it, each naming the stream and its row,
-        counted from 0 in that stream; or a step back in the merged rows of
-        a group (Notes). Under py-polars
+        ``group_close`` is neither ``"monotone"`` nor ``None``, or given
+        without ``group``; ``load_state`` is not such a state, or was saved
+        with other streams, ``clock``, ``group``, ``carry``, clock dtype or
+        ``group_close``. And when the query runs: a clock that is null, NaN
+        or infinite, or one that steps back where the rule above refuses
+        it, each naming the stream and its row, counted from 0 in that
+        stream; a step back in the merged rows of a group (Notes); or, under
+        ``group_close``, a key below the greatest of the merged rows before
+        it, or a null one. Under py-polars
         1.x these arrive inside Polars' ``ComputeError``, since the merge
         runs as a Polars source, for a ``DataFrame`` too. Under 2.0 each is
         the ``ValueError`` itself.
@@ -2213,6 +2232,18 @@ def merge(
                 f"{type(c).__name__}. Name each column to carry as text, as in carry=['bid']."
             )
     skip_step_back = _check_on_step_back(on_step_back, who) == "skip"
+    if group_close not in (None, "monotone"):
+        msg = (
+            f'{who}: group_close must be "monotone" or None, but it is {group_close!r}. Set it '
+            "to one of those, or leave it out."
+        )
+        raise ValueError(msg)
+    if group_close is not None and group is None:
+        msg = (
+            f'{who}: group_close="monotone" closes each group when a greater key arrives, but no '
+            "group is given. Give group, or leave out group_close."
+        )
+        raise ValueError(msg)
     settings = (
         clock,
         source,
@@ -2222,6 +2253,7 @@ def merge(
         carried,
         skip_step_back,
         max_total_bytes,
+        group_close == "monotone",
     )
 
     def build() -> _native.Merge:
