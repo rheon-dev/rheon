@@ -1,100 +1,66 @@
 <!-- kind: explanation -->
 # Series that tick at their own times
 
-This page is for anyone who fits a correlation, a covariance or a
-regression across series observed at instants of their own, such as the
-trades of several stocks. It explains why such series bias a correlation
-toward zero, and the two ways out the library offers.
+When estimating correlations, covariances, or regressions across asynchronous streams — such as trades from different stocks — standard high-frequency returns systematically underestimate correlation. This guide explains why asynchronous observations pull measured correlation toward zero, and how rheon's two remedies recover it.
 
-**A correlation measured on returns over short intervals falls toward
-zero when the series tick at their own times.** Epps (1979) found it in
-stock prices, and it carries his name: the Epps effect. Two series can
-share every move and still read almost no correlation, because the moves
-they share are recorded at different instants.
+**Correlations measured over short intervals collapse toward zero when series tick asynchronously.** Epps (1979) documented this behavior in stock prices, where it is known as the *Epps effect*. Two series can move in lockstep underneath yet appear nearly uncorrelated at high frequency simply because their trades occur at different timestamps.
 
 ## Why the correlation falls
 
-**A series that has not ticked records no move, so the moves two series
-share land on different rows.** Previous-tick sampling carries each
-series' last observed value forward to every row. On a row where one
-series ticked and the other did not, the first records its move and the
-second records none. The second records the same move later, on the row
-where it next ticks. So a move both series share appears in the first
-series' return on one row and in the second's on a later row.
+**A series that has not ticked records zero change, splitting shared moves across different rows.** Under previous-tick sampling, each series carries its last observed price forward to every timestamp. When series `x_1` ticks on a row where `x_2` stays quiet, `x_1` records the shared move immediately while `x_2` records zero. Series `x_2` records that same shared move later, when it next ticks:
 
-**The returns keep their variances and lose their covariance.** Each
-series' moves all appear, each in some return, so the sum of its squared
-returns is unchanged in expectation: the moves a return gathers are
-independent, so their cross terms average to zero. The product of the two series' returns on one row
-counts a shared move only where both recorded it on that row. The rest of
-the shared moves sit at a lag, in the covariance of one series' return
-with the other's on a later row. A correlation at lag 0 divides the
-shrunken covariance by the whole variances, so it falls toward zero.
+```text
+true shared move arrives at t = 1:
+  t:              0      1      2      3      4
+  x_1 ticks:     [X]--->[X]           [X]
+  x_2 ticks:     [X]           [X]           [X]
 
-**A longer interval loses less, and gives fewer returns.** Over an
-interval of many rows, most shared moves are recorded by both series
-within it, and only those near its edges fall into the next interval. So
-the correlation rises toward the truth as the interval grows. But an
-interval `k` rows long gives a `k`-th of the returns, so the estimate
-grows noisier as it grows less biased.
+previous-tick changes:
+  Δx_1:                  +m     0      ...        (move shows up at t = 1)
+  Δx_2:                  0     +m      ...        (same move shows up at t = 2)
+  product Δx_1·Δx_2:     0      0                 (lag-0 covariance misses it!)
+
+refresh-time intervals (close once BOTH series have ticked):
+  refresh times:  t=0 --------> t=2 --------> t=4
+  Δx_1, Δx_2:            both include +m          (move aligns inside [0, 2])
+```
+
+**Return variances stay intact while lag-0 covariance leaks into lagged cross-terms.** Every move of each series still appears in some return, so each series' variance stays unbiased in expectation (independent increments have zero cross-products). However, the same-row product `Δx_1 · Δx_2` captures a shared move only when both series tick in the same interval. All remaining shared variation migrates into lagged cross-covariances between one series' return and the other's later return. Dividing that shrunken lag-0 covariance by the full variances pulls measured correlation toward zero.
+
+**Coarser intervals reduce bias at the expense of sample size.** Over a wider interval spanning `k` rows, most shared moves occur inside the same bin for both series, leaving only edge effects near bin boundaries. Correlation therefore climbs toward the true value as `k` grows, but `k` times fewer returns remain, increasing estimation variance.
 
 ## The two ways out
 
-**A refresh grid samples the series only once each has ticked.**
-`rp.stream.refresh_time` puts a refresh time at the first instant by which
-every series has ticked since the previous refresh time, the refresh-time rule of
-Barndorff-Nielsen, Hansen, Lunde and Shephard (2011). No interval between
-two refresh times is one in which a series recorded nothing, so most shared moves
-fall in the same interval for both. It does not remove the bias. Each
-series' value at a refresh time is its last tick, which can be up to one of its
-own intervals between ticks old. So a move shortly before a refresh time can be
-recorded by one series in this interval and by the other in the next. The
-refresh grid runs at the pace of the slowest series and drops the faster series'
-other ticks. [Align series that tick at their own
-times](../how-to/align-series-that-tick-at-their-own-times.md) builds the
-refresh grid and fits models on it.
+**Refresh-time sampling waits until every tracked series has ticked at least once.** `rp.stream.refresh_time` implements the refresh-time rule of Barndorff-Nielsen, Hansen, Lunde, and Shephard (2011), placing each refresh time at the earliest instant by which every series has observed a new tick since the prior refresh time. Because no series ever sits silent across an entire refresh interval, most shared moves land in the same interval for both series.
 
-**The lag inversion reads every return, and sums the covariance the lags
-hold back.** The covariance the effect moves away from lag 0 is in the
-lagged cross-covariances, and `ew_cov(lags=...)` keeps those co-moments
-as it runs. `rheon.corr.epps_invert` sums them over lags up to `L − 1`, for a scale of
-`L` rows, with
-the triangular weights of Tóth and Kertész (2009). Those weights make the
-sum the covariance of returns over `L` rows, taken from every window of
-`L` rows rather than from a grid, with the variances summed the same way.
-So it reads the correlation at a scale of `L` rows from every one-row
-return. `L` makes the same trade-off as the sampling interval: too small,
-and a shared move recorded more than `L − 1` rows apart is left out; too
-large, and the sum takes in the noise of many lags. Its formula is in the
-[docstring](https://rheon-dev.github.io/rheon/corr.html#rheon.corr.epps_invert).
+Some attenuation still remains. Each series' value at a refresh time is its latest tick, which can lag the refresh instant by up to one of its own inter-tick intervals. A shared move occurring right before a refresh time can therefore show up in the current interval for one series and the next interval for the other. Refresh-time sampling also runs at the pace of the slowest series and discards intermediate ticks from faster series. See [Align series that tick at their own times](../how-to/align-series-that-tick-at-their-own-times.md) to build refresh grids and fit models on them.
+
+**Lag inversion keeps every one-row return and sums back the displaced covariance across lags.** Because asynchronous sampling shifts covariance from lag 0 into nonzero lags, `ew_cov(lags=...)` tracks those lagged cross-covariances online. Calling `rheon.corr.epps_invert` sums them up to lag `L − 1` using the triangular weights of Tóth and Kertész (2009), matching a scale of `L` rows. Those weights effectively average overlapping `L`-row return covariances (and variances) over every possible starting row rather than sampling on a coarse grid. Choosing `L` trades bias against variance: too small an `L` misses moves separated by more than `L − 1` rows, while too large an `L` accumulates estimation noise across many lags. See the [API docstring](https://rheon-dev.github.io/rheon/corr.html#rheon.corr.epps_invert) for the exact formula.
 
 ## The effect and both ways out on one stream
 
-This code plants a correlation of 0.8 between two series, each observed
-on about a quarter of the rows at random, with `rp.sim.regimes`. It reads
-the correlation by previous-tick sampling at three intervals, on the
-refresh grid, and by the lag inversion at `L = 64`:
+The example below uses `rp.sim.regimes` to simulate two series with a planted correlation of 0.8, where each series ticks independently on roughly 25% of rows. It compares previous-tick sampling across three step sizes against refresh-time sampling and lag inversion at `L = 64`:
 
 ```python
 import polars as pl
 from rheon import polars as rp
 
-# Two series whose returns correlate at 0.8, each observed on about a quarter of the rows.
+# Simulate two series with true return correlation 0.8, each ticking on ~25% of rows.
 sim = rp.sim.regimes(2, states=[0.8], transition=[[1.0]], n_blocks=1, rows_per_block=40_000,
                      async_rates=[0.25, 0.25], seed=7)
 sim["rows"].select("t", "x_1", "x_2").write_parquet("own_ticks.parquet")
 own_ticks = pl.read_parquet("own_ticks.parquet")
-# Previous-tick sampling: each series' last value carried forward, returns every `step` rows.
+# Previous-tick sampling: forward-fill each series and measure returns every `step` rows.
 last = own_ticks.select(pl.col("x_1", "x_2").forward_fill()).drop_nulls()
 for step in (1, 10, 100):
     moves = last.gather_every(step).select(pl.all().diff()).drop_nulls()
     print(f"previous tick, every {step:>3} rows: corr {moves.corr()['x_1'][1]:.3f} from {moves.height} returns")
-# The refresh grid: a refresh time once both series have ticked.
+# Refresh grid: emit an aligned row whenever both series have ticked since the prior refresh.
 long = own_ticks.unpivot(index="t", variable_name="series", value_name="px").drop_nulls().sort("t")
 grid = rp.stream.refresh_time(long, series="series", names=["x_1", "x_2"], clock="t", value="px")
 moves = grid.select(pl.col("x_1_value", "x_2_value").diff()).drop_nulls()
 print(f"refresh grid:              corr {moves.corr()['x_1_value'][1]:.3f} from {moves.height} returns")
-# The lag inversion: every one-row return, with the lagged co-moments summed over L rows.
+# Lag inversion: keep every 1-row return and sum lagged cross-covariances up to lag L - 1.
 ones = last.select(pl.all().diff()).drop_nulls()
 L = 64
 lagged = rp.spec.ew_cov("c", features=["x_1", "x_2"], half_life=float("inf"), stats=[], lags=list(range(1, L)))
@@ -111,17 +77,14 @@ refresh grid:              corr 0.531 from 6294 returns
 lag inversion, L = 64:      corr 0.727 from 39989 returns
 ```
 
-At one row, previous-tick sampling keeps an eighth of the planted 0.8.
-Over 100 rows it recovers 0.72, from a hundredth of the returns. The
-refresh grid recovers two thirds of it, and the lag inversion 0.73 while
-it reads every return. [REGIMES.md](../REGIMES.md#6-the-epps-effect-and-the-two-ways-out)
-measures both ways out on a longer stream, over a sweep of `L` and five
-seeds.
+At 1-row resolution, previous-tick sampling recovers just one-eighth of the planted 0.8 correlation (`0.099`). Coarsening to every 100 rows recovers 0.72, but throws away 99% of the returns. Refresh-time sampling recovers two-thirds of the true correlation (`0.531` from 6,294 aligned intervals), while lag inversion recovers 0.73 using all 39,989 returns. See [REGIMES.md](../REGIMES.md#6-the-epps-effect-and-the-two-ways-out) for a multi-seed sweep across `L` on a longer stream.
 
 ## Sources
+
+The refresh-time rule, Epps effect, and lag-inversion weights follow three papers:
 
 | source | for |
 |---|---|
 | Barndorff-Nielsen, O. E., Hansen, P. R., Lunde, A. and Shephard, N. (2011). Multivariate realised kernels: consistent positive semi-definite estimators of the covariation of equity prices with noise and non-synchronous trading. *Journal of Econometrics* 162(2), 149–169. | the refresh-time rule |
-| Epps, T. W. (1979). Comovements in stock prices in the very short run. *Journal of the American Statistical Association* 74(366), 291–298. | the fall of a correlation over short intervals |
-| Tóth, B. and Kertész, J. (2009). The Epps effect revisited. *Quantitative Finance* 9(7), 793–802. | the lagged co-moments that undo it, and their triangular weights |
+| Epps, T. W. (1979). Comovements in stock prices in the very short run. *Journal of the American Statistical Association* 74(366), 291–298. | correlation collapse over short intervals |
+| Tóth, B. and Kertész, J. (2009). The Epps effect revisited. *Quantitative Finance* 9(7), 793–802. | lagged co-moments and triangular inversion weights |

@@ -1,32 +1,19 @@
 <!-- kind: tutorial -->
 # Follow a local fit through a day
 
-This tutorial is for anyone new to rheon who wants a regression
-that follows the most recent rows of a
-[stream](../GLOSSARY.md#the-model-bank-and-what-it-reads) (the rows a
-[model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads) reads, in
-the order it reads them). You fit a regression that forgets old rows along
-the timestamps, and watch it recover a coefficient you planted, which
-drifts through a trading day and changes overnight.
+Fit a time-decayed regression that tracks a drifting relationship across a trading day, then handle an abrupt overnight regime shift cleanly. You will stream two simulated days of market data through rheon and watch exponential decay track a rising slope during day 1. Then you will add a session reset to keep stale day-1 weights from dragging on day 2.
 
-To run the code, install the library and numpy with
-`pip install "rheon[polars,numpy]"`. Run each step's code in the same
-Python process, in a directory where it may write files.
+To run the code, install rheon with Polars and NumPy via `pip install "rheon[polars,numpy]"`. Run all four steps in the same Python process inside a writable directory.
 
-A [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) describes one
-model: which model it is, which columns it reads, and how it treats time.
-A [model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads) fits a
-model for each spec in one pass over the rows. A
-[query](../GLOSSARY.md#the-model-bank-and-what-it-reads) is a chain of
-Polars steps that runs only when you ask for its result.
+Three core terms drive the workflow:
+
+- A **[spec](../GLOSSARY.md#the-model-bank-and-what-it-reads)** defines one model: its model family, input columns, and time-decay behavior.
+- A **[model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads)** fits one model per spec over a [stream](../GLOSSARY.md#the-model-bank-and-what-it-reads) (input rows in order) in a single pass.
+- A **[query](../GLOSSARY.md#the-model-bank-and-what-it-reads)** is a lazy Polars pipeline that runs only when you request its output.
 
 ## 1. Make up two trading days
 
-Make up two days of one stock's returns, `ret`, a row a second from 9:30
-to 16:00, with a feature `flow`. The coefficient of `ret` on `flow` is the
-answer to recover, and the column `true_coef` keeps it on every row. On
-the first day it rises steadily from 0.2 to 0.8. Overnight it changes, and
-the second day it stays at −0.4. Save the rows to a parquet file:
+Generate two trading days of one stock's returns (`ret`) and a feature (`flow`), sampled once per second from 09:30 to 16:00. Store the planted slope in `true_coef` so you can compare the fitted slope against ground truth. On day 1 it ramps smoothly from `0.2` to `0.8`, then shifts overnight to a flat `−0.4` across day 2. Write both days to a Parquet file:
 
 ```python
 from datetime import datetime, time
@@ -36,24 +23,24 @@ import polars as pl
 
 from rheon import polars as rp
 
-# Two trading days, 9:30 to 16:00, a row a second.
+# Generate two trading days (09:30 to 16:00, 1 row/s) with a day-1 ramp and a day-2 shift.
 rng = np.random.default_rng(1)
 days = []
-for day, (opening, closing) in [(2, (0.2, 0.8)), (3, (-0.4, -0.4))]:   # the coefficient at each day's open and close
+for day, (opening, closing) in [(2, (0.2, 0.8)), (3, (-0.4, -0.4))]:   # true slope at open and close
     ts = pl.datetime_range(datetime(2024, 1, day, 9, 30), datetime(2024, 1, day, 16), "1s",
                            closed="left", eager=True)
     flow = rng.standard_normal(len(ts))
     true_coef = np.linspace(opening, closing, len(ts))
     days.append(pl.DataFrame({
         "ts": ts,
-        "day": ts.dt.date(),                       # the trading day: it changes at the second day's open
+        "day": ts.dt.date(),                       # session identifier that changes each trading day
         "flow": flow,
-        "true_coef": true_coef,                    # the planted coefficient, to compare with the fit
+        "true_coef": true_coef,                    # planted slope for comparison with fitted values
         "ret": true_coef * flow + rng.standard_normal(len(ts)),
     }))
 pl.concat(days).write_parquet("two_days.parquet")
 
-# How many rows each day has, and its first and last timestamps.
+# Print row counts and timestamp bounds for each trading day.
 spans = pl.scan_parquet("two_days.parquet").group_by("day").agg(
     rows=pl.len(), first=pl.col("ts").min(), last=pl.col("ts").max()
 ).sort("day").collect()
@@ -68,42 +55,30 @@ for day, rows, first, last in spans.iter_rows():
 
 ## 2. Fit a regression that follows the recent rows
 
-`rheon.spec.ewridge` builds the spec of a ridge regression whose rows are
-weighted by their age. Give it a [clock](../GLOSSARY.md#time) (the
-timestamp column `ts`) and `half_life="10m"`, so each row's weight halves
-for every ten minutes of `ts` after it. The fit is then local: it is made
-mostly from the last few tens of minutes, and it moves from row to row.
+Configure `rheon.spec.ewridge` with three time settings so the fit tracks recent data along the timestamp [clock](../GLOSSARY.md#time) `ts`:
 
-`gap_cap` is required with a clock. With `gap_cap="5m"`, a gap in `ts`
-longer than five minutes, such as a night, decays the rows the model has
-learned as a five-minute step would.
+- `half_life="10m"` halves each row's weight every ten minutes of elapsed `ts`, keeping the fit local to recent tens of minutes.
+- `gap_cap="5m"` (required whenever a clock is set) caps any single step's decay at five minutes, so an overnight gap ages the model by at most five minutes.
+- `coef_every=0` writes the current fitted coefficients on every row (after learning that row, from the latest solve).
 
-`coef_every=0` writes, on every row, the coefficients the model holds
-after that row, from its latest solve.
-
-Run the spec over both days in a query. The bank adds one [output
-column](../GLOSSARY.md#what-a-bank-writes), named after the spec, whose
-value in each row is a record of named
-[fields](../GLOSSARY.md#what-a-bank-writes), and `.rheon.unnest` turns
-each field into a column. Read the spec's coefficient on `flow` at half
-past each hour of the first day, from 10:30:
+Run the spec over both days in a lazy query. The bank appends one [output column](../GLOSSARY.md#what-a-bank-writes) named `local` holding named [fields](../GLOSSARY.md#what-a-bank-writes), and `.rheon.unnest` expands those fields into regular columns. Sample day 1 hourly from 10:30 onward:
 
 ```python
 local = rp.spec.ewridge(
     "local", targets=["ret"], features=["flow"],
-    clock="ts",                                    # the clock
-    half_life="10m",                               # halves every 10m
-    gap_cap="5m",                                  # caps a gap at 5m
-    coef_every=0,                                  # every row
+    clock="ts",                                    # timestamp clock measuring elapsed time
+    half_life="10m",                               # halve row weights every 10 minutes
+    gap_cap="5m",                                  # cap single-step decay at 5 minutes
+    coef_every=0,                                  # emit fitted coefficients on every row
 )
 fitted = (
-    pl.scan_parquet("two_days.parquet")            # a query over the file
-    .rheon.fit_predict([local])                   # adds the bank's output column, "local"
-    .rheon.unnest([local])                        # one column per field: the coefficient on flow is coef_ret_flow
-    .collect()                                     # runs the query
+    pl.scan_parquet("two_days.parquet")            # scan both days lazily
+    .rheon.fit_predict([local])                   # append the "local" output column
+    .rheon.unnest([local])                        # unpack fields (slope on flow becomes coef_ret_flow)
+    .collect()                                     # execute the query
 )
 
-# The first day, at 10:30 and each hour after it.
+# Inspect day-1 fitted slopes hourly from 10:30 onward.
 first_day = fitted.filter(pl.col("day") == pl.date(2024, 1, 2), pl.col("ts").dt.time().is_in(
     [time(hour, 30) for hour in range(10, 16)]))
 for ts, true, fit, weight in first_day.select("ts", "true_coef", "coef_ret_flow", "weight_sum").iter_rows():
@@ -119,17 +94,14 @@ for ts, true, fit, weight in first_day.select("ts", "true_coef", "coef_ret_flow"
 15:30   true  0.75   fitted  0.73   weight_sum  866
 ```
 
-The fitted coefficient climbs with the true one through the day.
-`weight_sum`, the weight of the rows behind each row's prediction, levels
-off at about 866 rows' worth, since the older rows count for less and
-less.
+The fitted slope tracks the rising ground truth closely throughout day 1. Meanwhile, `weight_sum` (the decayed weight backing each prediction) reaches its steady-state ceiling of about 866 rows as older observations fade out.
 
 ## 3. Read the fit at the next day's open
 
-Read the same output at the second day's open, in its first half hour:
+Inspect the same output across the first 30 minutes of day 2 to see how overnight carryover affects the slope:
 
 ```python
-# The second day's first half hour.
+# Inspect the first 30 minutes of day 2 after the overnight slope shift.
 open_times = [time(9, 30), time(9, 31), time(9, 35), time(9, 40), time(9, 50), time(10, 0)]
 second_open = fitted.filter(pl.col("day") == pl.date(2024, 1, 3), pl.col("ts").dt.time().is_in(open_times))
 for ts, true, fit, weight in second_open.select("ts", "true_coef", "coef_ret_flow", "weight_sum").iter_rows():
@@ -145,35 +117,26 @@ for ts, true, fit, weight in second_open.select("ts", "true_coef", "coef_ret_flo
 10:00   true -0.40   fitted -0.29   weight_sum  834
 ```
 
-The fit opens the second day at 0.80, near where the first day's fit
-ended, and is still at −0.29 half an hour in. Under `gap_cap`, the night
-decayed the first day's rows by only five minutes, so they still carry
-weight into the new day and hold the fit above −0.4 through its first half
-hour. `weight_sum` falls from 866 to 630 by 9:31, as the night's five
-minutes and the first minute decay it.
+Day 2 opens at `0.80` (where day 1 closed) and still sits at `−0.29` thirty minutes later. Because `gap_cap="5m"` capped the overnight decay at five minutes, day 1's rows retain heavy weight well into day 2. By 09:31, `weight_sum` drops only from `866` to `630` (reflecting the capped five-minute overnight decay plus the first minute of day 2).
 
 ## 4. Start the fit over at each day's open
 
-Tell the spec where each day starts. Give it a
-[session](../GLOSSARY.md#time) (`session="day"`, a column whose value
-changes at a boundary) and `session_gap="reset"`. The model then starts
-over with nothing learned wherever `day` changes. Fit it, and read the
-second day's open beside the fit from step 2:
+Mark daily boundaries with a [session](../GLOSSARY.md#time) column (`session="day"`) and set `session_gap="reset"`. Whenever `day` changes, the model discards its prior state and starts fresh. Compare the reset fit directly against the step 2 fit during the first 30 minutes of day 2:
 
 ```python
 by_day = rp.spec.ewridge(
     "by_day", targets=["ret"], features=["flow"],
     clock="ts", half_life="10m", gap_cap="5m", coef_every=0,
-    session="day",                                 # a new value of day is a new session
-    session_gap="reset",                           # the model starts over at each new session
+    session="day",                                 # mark a new session whenever day changes
+    session_gap="reset",                           # discard prior state at each session boundary
 )
-by_day_fitted = pl.scan_parquet("two_days.parquet").rheon.fit_predict([by_day]).rheon.unnest([by_day]).collect()   # as in step 2
+by_day_fitted = pl.scan_parquet("two_days.parquet").rheon.fit_predict([by_day]).rheon.unnest([by_day]).collect()   # fit both days with daily resets
 
-# The second day's first half hour, from both fits.
+# Compare the step 2 carryover fit against the daily reset fit at the day-2 open.
 by_day_open = by_day_fitted.filter(pl.col("ts").is_in(second_open["ts"].implode()))
 for ts, true, carried, reset, weight in zip(second_open["ts"], second_open["true_coef"], second_open["coef_ret_flow"],
                                             by_day_open["coef_ret_flow"], by_day_open["weight_sum"]):
-    reset_text = "null" if reset is None else f"{reset:5.2f}"   # null on the first row after the reset
+    reset_text = "null" if reset is None else f"{reset:5.2f}"   # null on the first row after a reset
     print(f"{ts:%H:%M}   true {true:5.2f}   step 2 {carried:5.2f}   reset {reset_text:>5}   reset weight_sum {weight:4.0f}")
 ```
 
@@ -186,26 +149,19 @@ for ts, true, carried, reset, weight in zip(second_open["ts"], second_open["true
 10:00   true -0.40   step 2 -0.29   reset -0.40   reset weight_sum  758
 ```
 
-The reset fit forgets the first day at 9:30, where `weight_sum` falls to
-0. Its coefficient is null on that row, since the model has learned only
-that one row, and at each time in the table from 9:31 on, it is within 0.1
-of −0.4. The fit from step 2 is still above 0 ten minutes into the day.
-The reset fit's estimates are noisier in the first minutes, since they
-rest on fewer rows. Its `weight_sum` is 58 at 9:31, against 630 for the
-step 2 fit in step 3's table.
+At 09:30, the reset drops `weight_sum` to `0` and leaves the coefficient null on that single initial row. From 09:31 onward, every sampled estimate stays within `0.1` of the true `−0.4`, whereas the step 2 carryover fit is still positive ten minutes into the session. The trade-off is higher early-session variance because fewer rows back the estimate: `weight_sum` is `58` at 09:31 versus `630` for the step 2 fit in step 3.
 
 ## Where to go next
 
-To take the local fit to your own stream, start from the task that matches
-it:
+Adapt this time-decayed workflow to your own stream using the guide that matches your goal:
 
-| to | read |
+| goal | guide |
 |---|---|
-| treat a session boundary as a short step in place of a reset | [Handle sessions, gaps and steps back](../how-to/handle-sessions-gaps-and-steps-back.md) |
-| give each day a model of its own, written out when the day ends | [Close groups and read each one's row](../how-to/close-groups.md) |
-| choose the half-life | [Choose a ridge and a half-life](../how-to/choose-a-ridge-and-half-life.md) |
-| keep each stock's rows in clock order, and read the warning when a query may not | [Put rows in clock order](../how-to/put-rows-in-clock-order.md) |
-| fit a separate model for each stock | [Fit one model per group](../how-to/fit-one-model-per-group.md) |
-| know how a model forgets along its clock, and what `gap_cap` and a session do to the decay | [Time and decay](../explanation/time-and-decay.md) |
-| know why a model withholds its predictions on its first rows after a reset | [Warm-up and readiness](../explanation/warm-up-and-readiness.md) |
-| fit a model over parquet files too large to hold | [Fit a model bank over parquet files in a query](stream-from-parquet.md) |
+| apply a fixed decay step at session boundaries instead of a full reset | [Handle sessions, gaps and steps back](../how-to/handle-sessions-gaps-and-steps-back.md) |
+| fit one model per day and emit a summary row when each day closes | [Close groups and read each one's row](../how-to/close-groups.md) |
+| choose a suitable half-life and ridge penalty | [Choose a ridge and a half-life](../how-to/choose-a-ridge-and-half-life.md) |
+| guarantee clock order and handle `OrderNotGuaranteedWarning` | [Put rows in clock order](../how-to/put-rows-in-clock-order.md) |
+| fit an independent model per stock or group | [Fit one model per group](../how-to/fit-one-model-per-group.md) |
+| understand exponential decay, `gap_cap`, sessions, and hard windows | [Time and decay](../explanation/time-and-decay.md) |
+| learn why early rows after a reset are withheld | [Warm-up and readiness](../explanation/warm-up-and-readiness.md) |
+| stream a fit over Parquet files larger than memory | [Fit a model bank over parquet files in a query](stream-from-parquet.md) |

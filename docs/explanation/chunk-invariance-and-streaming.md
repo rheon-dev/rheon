@@ -1,71 +1,38 @@
 <!-- kind: explanation -->
 # Chunk invariance and streaming
 
-This page is for anyone who runs a model bank over a stream too large to
-hold in memory, and wants to know which of its numbers depend on how the
-stream is cut up, read and ordered.
+When running a model bank over streams larger than memory, it helps to know exactly which results stay invariant and which depend on input ordering. This guide explains why chunk boundaries and thread counts never alter numerical outputs, what keeps memory bounded, which Polars operators break streaming, and how the bank verifies row order.
 
-**A model bank reads its rows one at a time, in the order it is given
-them, and keeps only what its models have learned.** A [model
-bank](../GLOSSARY.md#the-model-bank-and-what-it-reads) fits a set of
-models over the same rows, one for each
-[spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) (the description
-of a model) and each [group](../GLOSSARY.md#the-model-bank-and-what-it-reads)
-(the rows that share one value of the column `group=` names). It takes the
-[stream](../GLOSSARY.md#the-model-bank-and-what-it-reads) in
-[chunks](../GLOSSARY.md#the-model-bank-and-what-it-reads), the rows it
-takes in at once, and carries each model's
-[state](../GLOSSARY.md#saving-and-serving) (what it has learned) from one
-chunk to the next. Three guarantees follow, each from its own part of that
-design:
+**A model bank processes rows strictly in arrival order and retains only compact model state.** A [model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads) maintains an independent model for every [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) and [group](../GLOSSARY.md#the-model-bank-and-what-it-reads) (rows sharing one value of `group=`). It consumes the [stream](../GLOSSARY.md#the-model-bank-and-what-it-reads) in [chunks](../GLOSSARY.md#the-model-bank-and-what-it-reads) and carries each model's [state](../GLOSSARY.md#saving-and-serving) seamlessly across chunk boundaries:
 
-| guarantee | it follows from |
+```text
+  chunk 1 (rows 0..N-1)  ──►  bank updates state  ──►  chunk 2 (rows N..2N-1)  ──►  ...
+         │                                                      │
+         └────────── bit-for-bit identical whether N = 1 or N = 100,000 ───────────┘
+```
+
+Three guarantees follow directly from this architecture:
+
+| guarantee | why it holds |
 |---|---|
-| any chunking gives the same numbers, to the last bit | each row is learned in turn, and a chunk's end is not a step any model takes |
-| memory never grows with the rows that have passed | most models keep [running sums](../GLOSSARY.md#fitting-a-model) in place of their rows, and the rest keep a bounded set of values, such as coefficients or cluster centers. A delay, such as an [`embargo`](../GLOSSARY.md#time), holds only the rows it has not yet released |
+| any chunking yields bit-for-bit identical numbers | rows are learned sequentially, and chunk boundaries trigger no model event |
+| memory stays independent of stream length | models keep [running sums](../GLOSSARY.md#fitting-a-model) or bounded parameters instead of raw rows; delays such as [`embargo`](../GLOSSARY.md#time) buffer only unreleased rows |
 | every prediction is out-of-sample | each row is predicted before it is learned ([Why every prediction is out-of-sample](out-of-sample.md)) |
 
-Each holds for whatever order the rows arrive in. But that order decides
-the numbers, so the bank checks it and never changes it.
+All three hold for whatever order the stream arrives in. Because row order determines the numbers, the bank validates ordering without ever reordering rows itself.
 
 ## Why the chunking cannot change the numbers
 
-**A chunk's end is not an event in the stream.** A model learns each row
-of a group from the state the row before it left, whether that row came
-in the same chunk or the one before. Everything a model does on a
-schedule is measured on the [clock](../GLOSSARY.md#time), in weight or in
-rows, never in chunks. That covers its [decay](../GLOSSARY.md#time), its
-[solves](../GLOSSARY.md#fitting-a-model) and the snapshots
-a [hard window](../GLOSSARY.md#fitting-a-model) takes. It covers the
-release of a row an [`embargo`](../GLOSSARY.md#time) (a delay before a row
-is learned) holds, and the close of the window a [formula
-target](../GLOSSARY.md#fitting-a-model) reads. So one chunk or a thousand
-gives the same numbers, to the bit. So does a save and resume between two
-chunks, since a saved state is what the bank carries across a chunk's end
-([A bank's state and resuming it](state-and-resuming.md)).
+**Chunk boundaries are invisible to every model.** Each row of a group updates the exact state left by the previous row of that group, whether both arrived in the same chunk or across separate chunks. Every scheduled action is driven by the [clock](../GLOSSARY.md#time), accumulated weight, or row count — never by chunk boundaries. That covers [decay](../GLOSSARY.md#time), [solves](../GLOSSARY.md#fitting-a-model), [hard window](../GLOSSARY.md#fitting-a-model) snapshots, [`embargo`](../GLOSSARY.md#time) releases, and [formula target](../GLOSSARY.md#fitting-a-model) lookahead windows. Processing 1 chunk or 1,000 produces identical 64-bit floats. Saving and resuming between chunks matches an uninterrupted pass too, because a saved state captures everything carried across a chunk boundary ([A bank's state and resuming it](state-and-resuming.md)).
 
-**Only which rows carry the coefficients can differ, and only by
-default.** A model writes its `coef`, and `support_coef` and the standard
-errors (`se_coef`, `se_coef_hc0`, `se_coef_hac`) beside it, on each group's last row in every
-chunk, not counting [skipped](../GLOSSARY.md#the-model-bank-and-what-it-reads)
-rows.
-So smaller chunks report the coefficients on more rows, each the fit as it
-stood after that row. Under `coef_every` or
-`max_rows_between_coefs`, which place them on the clock or by a count of
-rows, they do not move with the chunking
-([Read the coefficients](../how-to/read-the-coefficients.md#choose-which-rows-carry-coef)).
+**Only periodic coefficient emission depends on chunk boundaries, and only under the default schedule.** By default, a model emits `coef` (along with `support_coef`, `se_coef`, `se_coef_hc0`, and `se_coef_hac`) on each group's final non-[skipped](../GLOSSARY.md#the-model-bank-and-what-it-reads) row per chunk. Smaller chunks therefore populate coefficients on more rows, each reflecting the fit right after that row. Setting `coef_every` or `max_rows_between_coefs` pins coefficient output to clock intervals or row counts so even those positions stay chunk-invariant ([Read the coefficients](../how-to/read-the-coefficients.md#choose-which-rows-carry-coef)).
 
-This code runs the same spec over `df` as one chunk and as 400 chunks of
-one row, through `fit_predict_batches`, and compares the predictions and
-the rows that carry `coef`. The first two rows carry none in either run:
-the fit needs a row per coefficient, three here, so the model solves
-nothing on its first two rows. It reads `df` from [Example
-data](../EXAMPLE-DATA.md):
+The example below fits `df` (from [Example data](../EXAMPLE-DATA.md)) as a single 400-row chunk and again as 400 single-row chunks via `fit_predict_batches`. Notice that rows 0 and 1 emit no `coef` in either run because solving three coefficients requires at least three rows:
 
 ```python
 spec = rp.spec.ewridge("m", targets=["y"], features=["x0", "x1"], clock="t", half_life=100.0, gap_cap=300.0)
-one_chunk = rp.ModelBank([spec]).fit_predict(df)["m"]                                       # all 400 rows at once
-by_row = pl.concat(rp.ModelBank([spec]).fit_predict_batches(df, chunk_size=1))["m"]       # 400 chunks of one row
+one_chunk = rp.ModelBank([spec]).fit_predict(df)["m"]                                       # process all 400 rows in one chunk
+by_row = pl.concat(rp.ModelBank([spec]).fit_predict_batches(df, chunk_size=1))["m"]       # process 400 single-row chunks
 print(f"largest difference in pred_y: {(one_chunk.struct.field('pred_y') - by_row.struct.field('pred_y')).abs().max()}")
 print(f"rows with coef: {one_chunk.struct.field('coef').is_not_null().sum()} as one chunk, "
       f"{by_row.struct.field('coef').is_not_null().sum()} as 400")
@@ -78,150 +45,53 @@ rows with coef: 1 as one chunk, 398 as 400
 
 ## Why the thread count cannot change the numbers
 
-**No model reads another's state, so the threads that run them cannot
-change what any of them learns.** The bank shares the work of its specs
-and groups among its threads, set by a bank's `threads=`. Each group's
-rows still go through its model in order. A model with many features can
-also split the learning of one group's rows across threads, up to its
-spec's `gram_threads` (`ewridge`, `ew_cov`), and a `marginal` across its
-`shards`. Either gives the same bits at any thread count. So any thread
-count gives the same numbers ([Use more cores](../how-to/use-more-cores.md)).
+**Models never share mutable state across specs or groups, so threading affects speed only.** The bank distributes `(spec, group)` work items across its worker pool (configured via `threads=`), while every group's rows still advance strictly in order through its own model. Wide models can also parallelize a single group's update across threads via `gram_threads` (`ewridge`, `ew_cov`) or `shards` (`marginal`) using deterministic reductions. Any thread count therefore produces bit-for-bit identical outputs ([Use more cores](../how-to/use-more-cores.md)).
 
 ## Why memory stays bounded
 
-**Memory never grows with the number of rows that have passed.** A model that keeps
-running sums holds the same few numbers after a million rows as after ten
-thousand. Every way of running a bank works a chunk at a time, so the rows
-themselves are held only while the bank works on their chunk, apart from
-the rows a delay holds until they can be learned. What a bank
-holds has four parts:
+**Memory scales with model state and active buffers, never with total rows processed.** A model built on running sums uses the same bytes after a million rows as after ten thousand. Because every execution mode streams chunk by chunk, input rows live in RAM only while their chunk is active or while waiting on a delay. Peak memory splits into four buckets:
 
-| part | grows with | what bounds it |
+| bucket | scales with | bound |
 |---|---|---|
-| the state | the models, their settings and the number of groups | not the stream's length. A hard window's ring of snapshots and the bins of `marginal` grow with their settings, and each is capped at 256 MiB by default: each ring, and each group's bins at each half-life |
-| the chunks the bank is working on | `chunk_size` | a few chunks at once |
-| the rows an embargo, a `label_clock` (each row's own time its target is known) or a formula target's window holds until they can be learned | the delay or the window, times the rows' rate | not the stream's length |
-| what Polars has read ahead of the bank | Polars' thread count | Polars' own settings ([Bound a run's memory](../how-to/bound-memory.md#cut-what-polars-reads-ahead)) |
+| model state | specs, settings, and active groups | independent of stream length; hard-window snapshot rings and `marginal` bins cap at 256 MiB each by default, and `max_total_bytes` caps total bank memory (1 GiB by default) |
+| active chunks | `chunk_size` | a small fixed number of chunks in flight |
+| buffered rows for `embargo`, `label_clock`, or formula targets | delay duration or lookahead window times arrival rate | independent of stream length; bounded by `max_total_bytes` and `max_held_rows` (with `held_overflow`) |
+| Polars read-ahead | Polars' thread count | controlled via Polars settings ([Bound a run's memory](../how-to/bound-memory.md#cut-what-polars-reads-ahead)) |
 
-[Peak memory of each way of running a
-bank](../PERFORMANCE.md#peak-memory-of-each-way-of-running-a-bank)
-measures a whole run's peak and says how the figures on this page were
-measured. [Where the memory goes](where-the-time-and-memory-go.md#where-the-memory-goes)
-shows the state's size staying flat from 10,000 rows to 1,000,000.
+See [Peak memory of each way of running a bank](../PERFORMANCE.md#peak-memory-of-each-way-of-running-a-bank) for full-run measurements and [Where the memory goes](where-the-time-and-memory-go.md#where-the-memory-goes) for state sizes from 10,000 to 1,000,000 rows.
 
-**Filter after the bank, not before it.** A `filter` before the bank makes
-Polars read several blocks of each parquet file ahead per thread. A run
-over 12M rows peaked at 2.53 GB with the filter before the bank, against
-0.78 GB with the same filter after it, measured on 2026-09-02 as the most
-memory the process held ([how it was
-measured](../PERFORMANCE.md#how-the-numbers-are-made)). The two
-also mean different things: a filter after the bank changes only which
-rows come out, and one before it changes which rows the model learns
-from. To keep rows from being learned, give them weight 0 in place of a
-filter, as [Hold a row
-back](../how-to/hold-a-row-back.md#keep-a-model-from-learning-rows-in-a-query)
-shows. They are
-still predicted, but they take no clock step: the next row the model learns
-decays as if they were not there.
+**Place `filter` steps after the bank rather than before it.** Filtering before the bank causes Polars to decode several Parquet row groups ahead per thread. Over 12M rows, peak process memory reached 2.53 GB with a pre-bank filter versus 0.78 GB with the same filter placed after the bank (measured 2026-09-02; [how it was measured](../PERFORMANCE.md#how-the-numbers-are-made)). Note that pre- and post-bank filters also differ semantically: filtering after the bank only drops output rows, while filtering before it removes rows from learning. To exclude rows from learning without triggering pre-bank read-ahead, assign them weight `0` instead ([Hold a row back](../how-to/hold-a-row-back.md#keep-a-model-from-learning-rows-in-a-query)). Zero-weight rows still receive predictions, leave model state unchanged, and do not advance the clock, so the next learned row decays as if they were absent.
 
-**A column computed in the
-[query](../GLOSSARY.md#the-model-bank-and-what-it-reads) just before a
-slow bank also lets Polars read ahead.** Polars passes rows from one step
-to the next in blocks. Between the step that reads a file and a step that
-runs on every thread, such as `with_columns`, it holds up to about ten
-blocks a thread. So a query that reads a parquet file and then runs
-`with_columns` reads ahead of the bank. One bank over such a query held
-848 MB at 4M rows, against 279 MB for the same bank over the file's query
-alone, with the column computed on each chunk `collect_batches()` gave.
-So add a column the bank does not need with `with_columns` after the
-bank. Compute one it needs on each chunk `lf.collect_batches()` gives,
-before you pass the chunk to `bank.fit_predict`.
+**Computing columns inside the [query](../GLOSSARY.md#the-model-bank-and-what-it-reads) right before a slower bank also triggers Polars read-ahead.** Polars buffers up to roughly ten blocks per thread between a Parquet scan and multi-threaded operators like `with_columns`. On 4M rows, adding `with_columns` before the bank pushed peak memory to 848 MB. Scanning directly and computing that column per chunk from `collect_batches()` before calling `bank.fit_predict` kept peak memory at 279 MB. Add non-input columns after the bank, or compute input columns per chunk via `lf.collect_batches()` when minimizing RAM.
 
 ## What streams, and what does not
 
-**A query streams when every step in it works a chunk at a time.** A
-query is a Polars `LazyFrame`, a chain of steps that runs only when you
-ask for its result. Three ways of running a bank stream from end to end:
+**A pipeline streams end to end only when every operator processes one chunk at a time.** Three execution modes keep memory bounded from input to output:
 
-| run by | it reads | it writes |
+| execution mode | input | output |
 |---|---|---|
-| a query | files, with `pl.scan_parquet`, which reads them as a query | a file, with `sink_parquet`, which runs the query and writes the result without holding it all in memory |
-| your own loop | each chunk `lf.collect_batches()` gives (one chunk of the result at a time), passed to `bank.fit_predict` | whatever the loop does with each chunk's output |
-| the `rheon` command line | a file | a file |
+| lazy Polars query (`LazyFrame`) | `pl.scan_parquet` | `sink_parquet` (writes to disk without materializing results) |
+| Python chunk loop | `lf.collect_batches()` passed chunk by chunk to `bank.fit_predict` | handled per chunk by your loop |
+| `rheon` command line | input file | output file |
 
-**A step that needs every row before it can give its first row of output
-holds the stream in memory, wherever it sits in the query.** A `sort`
-before the bank holds every row of its input while it sorts. `collect()`,
-which runs the query and returns its whole result, holds the whole
-output. Polars'
-`rolling` over groups, with `.over("group")` or `group_by=`, holds every
-row of its input. On 12M rows it peaks at 6.5 GB with `.over("group")`
-and 1.7 GB with `group_by=`, against 0.25–0.28 GB without groups. A spec's `group=` keeps one set of running
-sums per group instead.
+**Blocking operators materialize the entire stream wherever they appear.** Placing `sort` before the bank buffers all input rows in RAM; calling `collect()` buffers the entire output frame. Similarly, Polars' grouped `rolling` (`.over("group")` or `group_by=`) holds every input row in memory: on 12M rows, peak memory reached 6.5 GB with `.over("group")` and 1.7 GB with `group_by=`, versus 0.25–0.28 GB ungrouped. Use a spec's `group=` parameter instead so rheon tracks one compact set of running sums per group.
 
 ## Why you set the row order
 
-**You set the order before the bank, because the bank never sorts the
-rows it is given.** Reading, joining and ordering the rows is the job of Polars, or of
-another tool, in the query before the bank. The bank holds a row back only
-until its target is known, under an embargo, a `label_clock` or a formula
-target's window. It still learns the rows in their order, except under
-`label_clock`, which learns each row at its own label time ([Learn targets
-known late](../how-to/learn-targets-known-late.md#give-each-row-its-own-target-time)). The README's [What
-this is not](../../README.md#what-this-is-not) says what the library
-leaves to those tools.
+**Prepare clock order before the bank, because rheon never reorders rows.** Ingestion, joins, and sorting belong to Polars or an upstream stream processor (see [What this is not](../../README.md#what-this-is-not)). The bank buffers rows only until delayed targets resolve under `embargo`, `label_clock`, or a formula target's lookahead window. Even then, rows are learned in arrival order — except under `label_clock`, which learns each row at its individual target arrival time ([Learn targets known late](../how-to/learn-targets-known-late.md#give-each-row-its-own-target-time)).
 
-**A model learns in row order, so the same rows in another order give
-other predictions and, for most models, another fit.** Each row is
-predicted from the rows before it, and most models also forget along the
-clock or take a step at each row.
-A query run a chunk at a time, as the bank runs it, can also deliver rows
-in another order than the same query run whole. A `join` or a `group_by`
-keeps its input's order only when told to. A `unique` keeps no order when
-Polars runs the query a chunk at a time, so a `sort` must follow it. [Put
-rows in clock order](../how-to/put-rows-in-clock-order.md) gives each step
-the setting that keeps its order, and shows `OrderNotGuaranteedWarning`
-and the step-back error.
+**Row order governs predictions and, for most models, the fitted state.** Because every row is predicted from prior rows and most models decay or step row by row, permuting rows changes outputs. Streaming execution can also alter Polars' ordering compared with eager execution: `join` and `group_by` preserve order only when requested, and streaming `unique` never preserves order without a trailing `sort`. See [Put rows in clock order](../how-to/put-rows-in-clock-order.md) for the exact ordering flags, `OrderNotGuaranteedWarning`, and step-back errors.
 
-**A bank checks the order it is given in three places, and changes none
-of it.** It warns about the query, and refuses a chunk that runs
-backwards before learning any of it:
+**The bank enforces ordering in three places without reordering data.** It warns on unordered queries and rejects invalid chunks before mutating model state:
 
-| check | what it reads | when it finds disorder |
+| check | scope | action on disorder |
 |---|---|---|
-| the query | the query handed to the bank: a `join`, `group_by` or `unique` whose order Polars does not guarantee, unless a `sort` follows it, and a sort by several keys without `maintain_order=True` | warns with `OrderNotGuaranteedWarning`, naming the step and its fix. The run goes on |
-| the clock | each group's clock within each [session](../GLOSSARY.md#time), row by row, for every spec with a `clock` | refuses the chunk on a [step back](../GLOSSARY.md#time) that `restart_after_step_back` does not make a [reset](../GLOSSARY.md#time) |
-| the group keys | with `group_close="monotone"`, the keys in the column's own order, an integer column as numbers, and a String or Categorical column as text | refuses the chunk on a key below the one before it, since a [closed group](../GLOSSARY.md#saving-and-serving) cannot reopen |
+| query plan check | `join`, `group_by`, or `unique` without a trailing `sort`, or multi-key `sort` without `maintain_order=True` | emits `OrderNotGuaranteedWarning` naming the step and fix; execution continues |
+| clock check | each group's clock within each [session](../GLOSSARY.md#time), row by row, for every spec with `clock` | raises an error refusing the chunk on a [step back](../GLOSSARY.md#time), unless `restart_after_step_back` triggers a [reset](../GLOSSARY.md#time) or `on_step_back="skip"` drops the late row |
+| group-key check | key ordering under `group_close="monotone"` (numeric order for integers, lexicographic order for String/Categorical) | raises an error refusing the chunk on a decreasing key because a [closed group](../GLOSSARY.md#saving-and-serving) cannot reopen |
 
-**The clock is checked group by group, within each session,** so groups
-may take turns row by row: only the rows of one group, within one
-session, need to be in clock order. Two rows with the same clock value are
-zero apart, which is not a step back. A row with a null feature is
-skipped, but its clock is still checked. A row that `predict` serves
-(predicts without learning) is never refused, since it changes no state.
+**Clock order is checked independently per group within each session.** Interleaved groups can arrive in any cross-group rhythm as long as each group's own timestamps stay non-decreasing within a session. Equal timestamps have a zero step and never trigger a step-back error. Rows with null or out-of-range features or weights (nonzero weights outside `1e-100` to `1e100`) are skipped, yet their clocks are still validated. Float clock values past `1e100` in magnitude are refused by row. Serving via `predict` never rejects clock steps because it never mutates state.
 
-**The query check is best-effort, and never fails a run.** It reads
-Polars' printed description of the query (`explain()`), and walks the
-query's steps only when that names a join, an aggregation, a `unique` or
-a `sort`. A step followed by a `sort` counts as ordered, unless that sort
-is by several keys without `maintain_order=True`. Such a sort leaves rows
-with equal keys in no particular order. Sorted by two keys on Polars
-1.44.2 and again on 2.0.0, 2,109 of 10,000 rows came out in another order
-than a stable sort's. Sorted by one key, none did. For a join with
-`maintain_order="left"`, the check reads only its left input. A query
-Polars cannot write out in its serialized form passes without a warning.
-The check reads the query that `fit`, `fit_predict_batches` and a query's
-`rheon` calls are given, so the frames your own loop passes are not
-checked. For a query whose order you know, silence the warning with
-`warnings.simplefilter("ignore", rp.OrderNotGuaranteedWarning)`.
+**The query check is best-effort and never aborts a run.** It inspects Polars' query explanation (`explain()`) and walks the plan only when it sees a join, aggregation, `unique`, or `sort`. Any step followed by a `sort` passes unless that sort uses multiple keys without `maintain_order=True`, which leaves tied keys in arbitrary order. In tests on both Polars 1.44.2 and 2.0.0, sorting 10,000 rows by two keys without `maintain_order=True` reordered 2,109 rows relative to a stable sort, whereas a single-key sort reordered zero. For a `join` with `maintain_order="left"`, the check inspects only the left branch, and plans Polars cannot serialize pass silently. The check runs on queries passed to `fit`, `fit_predict_batches`, and `.rheon` lazy methods, not on eager frames fed manually in a Python loop. If you already know a query preserves order, silence the warning with `warnings.simplefilter("ignore", rp.OrderNotGuaranteedWarning)`.
 
-**`ModelBank.fit` does not warn when its state cannot depend on the row
-order.** That is when every spec is an `ewridge` or `rls` with decay off
-and none of the settings that read the order. Those settings include a
-hard window, a session, a weight, an embargo or `label_clock`, a drift
-reset, a `coef` cadence, a formula target, and any
-[diagnostic](../GLOSSARY.md#fitting-a-model) but `emit_drift`,
-`emit_clocks` and `emit_error_inflation`. `fit`'s docstring lists the
-rest. The running sums of such a spec reach the same state in any order,
-to rounding ([Time and decay](time-and-decay.md#without-a-decay)), and
-`fit` keeps only the state.
+**`ModelBank.fit` skips the warning whenever the final state is order-invariant.** That applies when every spec is `ewridge` or `rls` with decay disabled and no order-sensitive settings are enabled. Order-sensitive settings include hard windows, sessions, weights, embargoes, `label_clock`, drift resets, `coef` cadences, formula targets, and diagnostics other than `emit_drift`, `emit_clocks`, and `emit_error_inflation` (see `fit`'s docstring for the full list). Because those models' running sums are order-invariant up to floating-point rounding ([Time and decay](time-and-decay.md#without-a-decay)) and `fit` discards per-row predictions, input order cannot alter the saved state.
