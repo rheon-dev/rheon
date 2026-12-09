@@ -48,7 +48,7 @@ const LOG1PMX: [(f64, f64); 24] = [
 fn log1pmx_is_the_logarithm_less_its_argument() {
     for (t, want) in LOG1PMX {
         let got = log1pmx(t);
-        assert!(ulps(got, want) <= 2.0, "t {t}: {got:e} vs {want:e}");
+        assert!(ulps(got, want) <= 1.0, "t {t}: {got:e} vs {want:e}");
     }
 }
 
@@ -164,4 +164,17 @@ fn ln_1p_minus_u_is_the_logarithm_less_its_argument_on_both_sides_of_its_switch(
         assert!(ulps(super::ln_1p_minus_u(u), want) <= 4.0, "u {u}");
     }
     assert_eq!(super::ln_1p_minus_u(0.0), 0.0);
+}
+
+/// At `x = a` the upper tail is `½ + r`, rounded once, on the grid of a
+/// number under ½ (2⁻⁵⁴), and the lower is its complement: not the lower
+/// rounded on the grid of a number over ½ and the upper its complement,
+/// which has no odd multiple of 2⁻⁵⁴.
+#[test]
+fn at_x_equal_a_the_upper_tail_is_rounded_once_and_the_lower_is_its_complement() {
+    for a in [1e5, 1e6, 12_345_678.0] {
+        let (p, q) = temme_pq(a, a);
+        assert_eq!(p, 1.0 - q, "a {a}");
+        assert_eq!((q * 2f64.powi(54)) % 2.0, 1.0, "a {a}: {q}");
+    }
 }
