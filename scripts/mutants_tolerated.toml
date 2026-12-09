@@ -778,3 +778,29 @@ series of `|s| = 0.17157`. At every such `x`, `2^e·fl(√2)` for each \
 exponent, the two differ by at most 3 ulps, the original within 2 ulps of \
 the platform's `ln` and the mutant within 1, both inside the 4 that \
 `ln_basic_is_the_logarithm` allows (task 373)"""
+
+# Survivors of CI run 47943112821 (the dispatch at 1de764ef4, PLAN 546, worker B, 2026-12-08): each no test can catch.
+
+[[tolerated]]
+file = "crates/rheon-core/src/krls/digits.rs"
+function = "carries_no_digit"
+mutation = "replace < with <="
+line_has = "if bound < limit {"
+kind = "tie"
+why = """the two part only where the comparison bound equals the limit exactly, in which case the long way goes on to Hager's estimate, a lower bound on the same `||H^-1||_1` that the bound is an upper bound of, so it is below the limit whenever the bound is not above it: the answer is the same unless the estimate also equals the limit to the bit, an exact equality of two continuous statistics no matrix can be built to reach"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/krls/digits.rs"
+function = "carries_no_digit"
+mutation = "replace < with =="
+line_has = "if bound < limit {"
+kind = "below-error"
+why = """the mutant sends every bound under the limit to Hager's estimate, a lower bound on the same norm that the bound is an upper bound of (a few roundings apart), which decides `false` too wherever the norm is under the limit by more than its own rounding, `m u` relative; it differs only for a norm within that of the limit, below the computation's own error"""
+
+[[tolerated]]
+file = "crates/rheon-polars/src/atomic.rs"
+function = "clear_stale"
+mutation = "replace > with >="
+line_has = ".is_some_and(|age| age > STALE_AFTER);"
+kind = "tie"
+why = """the two part only for a file whose age is exactly a week, read against `now` taken inside the call: no file can be made exactly that old to the nanosecond at the moment of the read"""

@@ -4803,4 +4803,102 @@ mod review_2026_11_23_diag8 {
             "{t:?}"
         );
     }
+
+    /// A learned row's `z`, `lam`, `w` and `w_slow`.
+    type Learned = (Vec<f64>, f64, f64, f64);
+
+    fn lcg(state: &mut u64) -> f64 {
+        *state = state
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (*state >> 11) as f64 / (1u64 << 53) as f64 - 0.5
+    }
+
+    /// The three sandwiches by their definition, `H_ff = Σ ω_t² Λ_t² z_t
+    /// z_t'`, `H_ss` the same at the slow memory (`ω_slow`, the slow
+    /// factor) and `H_fs` the cross at `ω ω_slow Λ λ_slow`, over `z = (1, x
+    /// − c)`: rows at equal weights, rows older than the newest (the two
+    /// weights apart, as the aged rows of a late chunk's gap are) and zero
+    /// weights, three features.
+    #[test]
+    fn the_sandwiches_are_their_weighted_sums_under_two_weights() {
+        let mut t = TwinFit::new(3);
+        let mut s = 77u64;
+        // (z, lam, w, w_slow) of each learned row.
+        let mut rows: Vec<Learned> = Vec::new();
+        let mut origin: Vec<f64> = Vec::new();
+        for i in 0..40 {
+            let x: Vec<f64> = (0..3).map(|_| 2.0 * lcg(&mut s)).collect();
+            let y = x[0] - 0.5 * x[1] + lcg(&mut s);
+            let lam = 0.9 + 0.09 * (lcg(&mut s) + 0.5);
+            let w = 0.5 + (lcg(&mut s) + 0.5);
+            let w_slow = match i % 3 {
+                0 => w,
+                1 => 0.3 * w,
+                _ => 1.7 * w,
+            };
+            t.update_aged(&x, y, lam, (w, w_slow));
+            if origin.is_empty() {
+                origin = x.clone();
+            }
+            let mut z = vec![1.0];
+            z.extend(x.iter().zip(&origin).map(|(v, c)| v - c));
+            rows.push((z, lam, w, w_slow));
+        }
+        let d = 4;
+        let sum = |wt: &dyn Fn(&Learned) -> f64, decay: &dyn Fn(f64) -> f64| {
+            let mut h = vec![0.0; d * d];
+            for (n, r) in rows.iter().enumerate() {
+                // The step's decay applies to every row before it and to this
+                // one's predecessors only: the row itself is added after.
+                let carry: f64 = rows[n + 1..].iter().map(|q| decay(q.1)).product();
+                for i in 0..d {
+                    for j in 0..d {
+                        h[i * d + j] += carry * wt(r) * r.0[i] * r.0[j];
+                    }
+                }
+            }
+            h
+        };
+        let close = |got: &[f64], want: &[f64], what: &str| {
+            assert_eq!(got.len(), want.len());
+            for (g, w) in got.iter().zip(want) {
+                assert!((g - w).abs() <= 1e-10 * w.abs().max(1.0), "{what}: {g} {w}");
+            }
+        };
+        close(&t.hff, &sum(&|r| r.2 * r.2, &|l| l * l), "hff");
+        close(
+            &t.hss,
+            &sum(&|r| r.3 * r.3, &|l| slow_factor(l) * slow_factor(l)),
+            "hss",
+        );
+        close(&t.hfs, &sum(&|r| r.2 * r.3, &|l| l * slow_factor(l)), "hfs");
+    }
+
+    /// A residual whose studentized fourth power times the larger weight
+    /// passes the largest double is no term of the sums (`z` ages only),
+    /// where each factor alone is finite: `z = 1e75` at a weight of `1e10`
+    /// has `ω z⁴ = 1e310`, while `z⁴`, `ω z³`, `(ω + z) z³` are not. The
+    /// running weight and the second moment of `v` still move.
+    #[test]
+    fn a_studentized_residual_whose_fourth_power_overflows_is_no_term() {
+        let mut b = Breaks::new();
+        for i in 0..60 {
+            b.update(if i % 2 == 0 { 1.0 } else { -1.0 }, 1.0, 1.0, None);
+        }
+        for (w, w_slow) in [(1e10, 1e10), (1.0, 1e10), (1e10, 1.0)] {
+            let mut u = b.clone();
+            let z = u.studentized(1e75).unwrap();
+            assert!(z > 5e74 && z < 2e75, "{z}");
+            let before = (u.s1, u.s2, u.z1, u.z2, u.z4, u.w4);
+            let v1 = u.v1;
+            u.update_aged(1e75, 1.0, (w, w_slow), None);
+            assert_eq!(before, (u.s1, u.s2, u.z1, u.z2, u.z4, u.w4), "{w} {w_slow}");
+            assert_eq!(u.v1, v1 + w, "{w} {w_slow}");
+            // The same row at weights that fit is a term.
+            let mut ok = b.clone();
+            ok.update_aged(1e75, 1.0, (1.0, 1.0), None);
+            assert_eq!(ok.s1, before.0 + 1.0);
+        }
+    }
 }

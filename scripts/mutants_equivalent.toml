@@ -4184,3 +4184,143 @@ walk's sum, so the walk would find none past it either; under \
 (`held_rows_past_bound`, read before this in the run and the pre-pass), and \
 the cap is that count times `held_row_bytes_for`, the most a row of the spec \
 takes, so the walk finds none past it (fix-caps' report, 2026-12-05)"""
+
+# Survivors of CI run 47943112821 (the dispatch at 1de764ef4, PLAN 546, worker B, 2026-12-08): each no test can catch.
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/digits.rs"
+function = "floored_pivot"
+mutation = "replace > with >="
+line_has = "if zz > room {"
+why = """at `zz == room` the scale is `sqrt(room / zz) = sqrt(1) = 1`, and `v * 1` is `v` for every double: the row is left as it is whichever side takes the tie"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/digits.rs"
+function = "ridge_certifies"
+mutation = "replace > with >="
+line_has = "if m == 0 || (3.0 * order + 1.0) * U > 0.01 || c_k * U > 0.01 || c_k.is_nan() {"
+columns = [42]
+why = """the first `>`, on the order: `(3m + 1) u` is `(3m + 1) 2^-53` exactly for every order a machine reaches, and `0.01` is the double `0x3F847AE147AE147B = 0x147AE147AE147B * 2^-59`, whose odd mantissa is not `(3m + 1) * 64` for any integer: the two never meet, so `>` and `>=` agree on every order"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/digits.rs"
+function = "ridge_certifies"
+mutation = "replace || with &&"
+line_has = "if m == 0 || (3.0 * order + 1.0) * U > 0.01 || c_k * U > 0.01 || c_k.is_nan() {"
+columns = [67]
+why = """the last `||`: `c_k` NaN makes `c_k * U > 0.01` false, so with `&&` the guard no longer refuses it, and the NaN reaches `beta` and `slack`, whose NaN fails `2.5 * slack <= rho`: the result is `false` as the guard gave"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/digits.rs"
+function = "ridge_certifies"
+mutation = "replace * with +"
+line_has = "2.5 * slack <= rho && 2.0 * order.sqrt() < rho * digit_limit(m)"
+columns = [31, 52]
+why = """the second clause is implied by the first for every `c_k >= 0` (what `kernel_rounding` gives, at least 4): `2.5 * slack <= rho` puts `rho` at `2.75 m beta >= 44 m^3 u`, and `digit_limit(m) >= 0.99 / (12 m^2 u)` inside the order guard, so `rho * digit_limit(m) >= 3.6 m`, which clears `2 sqrt(m)`, `2 + sqrt(m)` and, by `rho + limit >= 2 sqrt(rho * limit) >= 3.8 sqrt(m)`, the sum form too (a margin of at least 2.2 over every order up to the guard's, 3e13, checked on a log grid against `digit_limit`'s own formula); a tie needs `rho * limit = 2 sqrt(m)` exactly, which the margin excludes"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/digits.rs"
+function = "ridge_certifies"
+mutation = "replace * with /"
+line_has = "2.5 * slack <= rho && 2.0 * order.sqrt() < rho * digit_limit(m)"
+columns = [31]
+why = """as `* with +` on this line: the second clause is implied by the first with a margin over 2, and `2 / sqrt(m)` is only a weaker bound"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/digits.rs"
+function = "ridge_certifies"
+mutation = "replace < with <="
+line_has = "2.5 * slack <= rho && 2.0 * order.sqrt() < rho * digit_limit(m)"
+columns = [46]
+why = """as `* with +` on this line: the second clause holds with a margin of 2.2 or more wherever the first does, so no `rho` meets it exactly"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/digits.rs"
+function = "comparison_bound"
+mutation = "replace > with >="
+line_has = "let largest = |m: f64, v: f64| if v > m || v.is_nan() { v } else { m };"
+why = """at `v == m` both branches give the same double (`-0.0 == 0.0` is the one pair that differs in sign, and the bound is read only by `<` and `>=` against a limit, which cannot tell them apart)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/ald.rs"
+function = "AldState::learn"
+mutation = "replace > with >="
+line_has = "&& knn > 0.0"
+why = """`knn == 0` makes `delta = 0 - z_norm2 <= 0`, and the next condition `delta > thresh * knn` is `delta > 0`, false: the row is not admitted whichever side takes `knn == 0`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge.rs"
+function = "<impl OnlineModel for EwRidge>::row_gram_leverage_into"
+mutation = "replace || with &&"
+line_has = "if self.beta.is_none() || self.ready.system_of.len() != n_slots {"
+why = """a state has `beta` exactly where it has one `system_of` entry a slot (`beta` unset with `system_of` empty, which `has_shape` checks at a load and a solve keeps), and `n_slots = m * nc >= 1`, so the two operands are true together or false together"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/windows/acc.rs"
+function = "Acc::plus_point"
+mutation = "delete field n from struct Acc expression"
+line_has = "if self.n == 0.0 {\n            return Acc { n, ..o };"
+why = """`n` here is `self.n + o.n` with `self.n == 0`, which is `o.n`, the field `..o` supplies"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/bank/cap_prepass.rs"
+function = "refusal"
+mutation = "replace < with <="
+line_has = "let first = |a: Refused, b: Refused| if (b.0, b.1) < (a.0, a.1) { b } else { a };"
+why = """`first` is given the refusals of two different groups, whose rows are two different rows of the chunk, so `(row, spec)` never ties"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/checks.rs"
+function = "Checks::learn"
+mutation = "replace > with >="
+line_has = "let ready = ready && w > 0.0;"
+why = """a weight of 0 is no row to the sandwich either way: `fold`'s own guard `w > 0.0` ages the sums of a row of weight 0 whether or not `ready` is true, so the meat is not folded on it under either form"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/stream/any_model.rs"
+function = "AnyModel::counted_bytes"
+mutation = "replace > with >="
+line_has = "let refit = if reserved > 0 && self.refit_status().iter().any(|s| !s.done) {"
+why = """at `reserved == 0` the branch's value is `reserved`, 0, and the other branch's is 0 too"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/stream.rs"
+function = "run_instance"
+mutation = "replace && with ||"
+line_has = "let age = if plan.learn && plan.label > 0.0 {"
+why = """`plan.label` is NaN on every row the stream's own plan makes, and a number only on a row released from the held rows, which learns; with `||` a learning row takes the NaN as its age, which `age > 0.0` reads as no age: the same weight"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/stream.rs"
+function = "run_instance"
+mutation = "replace > with >="
+line_has = "let age = if plan.learn && plan.label > 0.0 {"
+why = """at `plan.label == 0.0` the age is the label, 0.0, and the other branch gives 0.0"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/stream.rs"
+function = "run_instance"
+mutation = "replace > with >="
+line_has = "let w = if age > 0.0 {"
+why = """`decay.factor(0.0)` is 1 exactly for every decay (`exp2(-0.0)`, `lam^0`, 1 for no decay), so `w_own * 1` is `w_own`"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/bank.rs"
+function = "Bank::load_bytes"
+mutation = "replace < with <="
+line_has = "if found < crate::checks::COVER_FROM_SCHEMA {"
+why = """a file saved at schema `COVER_FROM_SCHEMA` itself has its coverage sums (that is what the schema is), and `seed_cover` leaves a sandwich that has them as it is"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/merge.rs"
+function = "Merge::assemble"
+mutation = "replace + with *"
+line_has = ".all(|(n, &(p, r))| base[p as usize] + r == n as IdxSize);"
+why = """`in_order` only says whether the gather can be skipped: where it is false the gather by the picks' own positions is taken, which for picks that are in order is the identity, so the rows are the same bits either way"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/atomic.rs"
+function = "still_ours"
+mutation = "replace still_ours -> io::Result<bool> with Ok(false)"
+line_has = "fn still_ours(_handle: &File, _path: &Path) -> io::Result<bool> {\n    Ok(true)"
+why = """the function is `#[cfg(not(unix))]`'s: it is not compiled where the tests and the mutation pass run (Linux, macOS), so no test there can run it"""
