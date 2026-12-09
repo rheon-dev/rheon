@@ -1180,6 +1180,7 @@
     model.n_targets = 1
     model.refit_rows = 0
     model.ridge = 1e-06
+    model.standardize = true
     model.window_clock = null
     model.window_rows = null
     stream.breaks_half_life = 50.0

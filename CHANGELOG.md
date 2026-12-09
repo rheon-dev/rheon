@@ -48,8 +48,14 @@ functions or window operators, outside the `Moves:` grammar.
   and takes the unit penalty `R` until it varies. `False` is the raw-unit
   ridge, those libraries' own penalty; `None` is the first release's form,
   and is what a spec written as a dict, JSON or TOML without the key means,
-  so a bank saved by 2.1.0, its specs included, loads and continues to the
-  bit, its new groups too. Under `True` each target keeps each feature's
+  so a bank saved by 2.1.0 loads with the specs it was saved with, or with
+  `standardize=None` in its `glm` specs, and continues to the bit, its new
+  groups too. Loaded with a `glm` spec the builder now makes, it is refused,
+  naming `model.standardize`: the two are different fits. On a stream whose
+  feature arrives sorted, where the spread is small until the feature has
+  ranged, the inverse link's fit stood 0.51 standard errors from
+  statsmodels' at worst over 20 seeds where the mean square's stood 0.46
+  (0.32 against 0.23 at the 95th percentile). Under `True` each target keeps each feature's
   mean beside its spread, `8 · features` bytes a target; under `False` the
   penalty does not move, so no row re-solves the fit for it. Outputs move
   for a feature whose mean is not 0 against its spread (on a centred

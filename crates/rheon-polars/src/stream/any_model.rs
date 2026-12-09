@@ -886,6 +886,11 @@ impl AnyModel {
             o.entry("standardize")
                 .or_insert(serde_json::Value::Bool(m.cfg().standardize));
         }
+        // `expectile`'s writes it only when off, its default on (PLAN 607).
+        if let (AnyModel::Expectile(m), Some(o)) = (self, v.as_object_mut()) {
+            o.entry("standardize")
+                .or_insert(serde_json::Value::Bool(m.cfg().standardize));
+        }
         Ok(v)
     }
 }
