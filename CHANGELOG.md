@@ -100,8 +100,9 @@ functions or window operators, outside the `Moves:` grammar.
   weak penalty early on a feature that arrives sorted: until it has ranged
   its spread is small, and so is its penalty. The gap of the online fit to
   statsmodels' unpenalized batch fit under the inverse link on a sorted
-  covariate grew from 0.46 to 0.51 standard errors at worst over 20 seeds,
-  and from 0.23 to 0.32 at the 95th percentile (the oracle ledger's
+  covariate grew from 0.46 to 0.47 standard errors at worst over 20 seeds,
+  and from 0.25 to 0.34 at the 95th percentile, beside the curvature rescale
+  of the inverse and power links (the oracle ledger's
   `canonical_links.covariate_order`). Under `True` each target keeps each feature's
   mean beside its spread, `8 · features` bytes a target; under `False` the
   penalty does not move, so no row re-solves the fit for it. Outputs move

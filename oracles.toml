@@ -6737,8 +6737,8 @@ p95 = 64.0
 [case."second_opinion_glm_canonical.canonical_links.covariate_order"]
 ideal = 0.0
 n = 20
-worst = 0.459046
-p95 = 0.252683
+worst = 0.468249
+p95 = 0.344817
 
 [case."second_opinion_glm_canonical.canonical_links.covariate_order_unpredicted"]
 ideal = 0.0
@@ -12274,15 +12274,15 @@ changelog = "the grid's 95th percentile of `covariate_order`"
 [[raised]]
 key = "second_opinion_glm_canonical.canonical_links.covariate_order.worst"
 from = 0.459046
-to = 0.514506
+to = 0.468249
 date = 2026-12-09
-reason = "glm's builder now measures each slope's penalty in its feature's spread about its mean (standardize=True, the user's choice of 2026-12-09, PLAN 607), where it was the mean square; this case's oracle is statsmodels' unpenalized batch fit, so the gap is the online fit's own: a covariate that arrives sorted has a small spread until it has ranged, so its early penalty is weak and the inverse link's exact steps are held less. Measured on darwin-arm64 (the ledger's Linux number follows from CI's next apply)"
-changelog = "The gap of the online fit to statsmodels' unpenalized batch fit under the inverse link on a sorted covariate grew from 0.46 to 0.51 standard"
+reason = "glm's builder now measures each slope's penalty in its feature's spread about its mean (standardize=True, the user's choice of 2026-12-09, PLAN 607), where it was the mean square; this case's oracle is statsmodels' unpenalized batch fit, so the gap is the online fit's own: a covariate that arrives sorted has a small spread until it has ranged, so its early penalty is weak and the inverse link's exact steps are held less. Measured on darwin-arm64 on the build that holds 593's rescale too (integration 1cd8acb37): 607 alone read 0.514506 / 0.324514 against 0.459046 / 0.231567, 593 alone 0.459046 / 0.252683 (its own entry, before this one), and the two together 0.468249 / 0.344817, the 95th percentile the sum of the two moves (0.0211 + 0.0929) and the worst seed nearer 593's; the ledger's Linux numbers follow from CI's next apply"
+changelog = "The gap of the online fit to statsmodels' unpenalized batch fit under the inverse link on a sorted covariate grew from 0.46 to 0.47 standard"
 
 [[raised]]
 key = "second_opinion_glm_canonical.canonical_links.covariate_order.p95"
-from = 0.231567
-to = 0.324514
+from = 0.252683
+to = 0.344817
 date = 2026-12-09
-reason = "glm's builder now measures each slope's penalty in its feature's spread about its mean (standardize=True, the user's choice of 2026-12-09, PLAN 607), where it was the mean square; this case's oracle is statsmodels' unpenalized batch fit, so the gap is the online fit's own: a covariate that arrives sorted has a small spread until it has ranged, so its early penalty is weak and the inverse link's exact steps are held less. Measured on darwin-arm64 (the ledger's Linux number follows from CI's next apply)"
-changelog = "The gap of the online fit to statsmodels' unpenalized batch fit under the inverse link on a sorted covariate grew from 0.46 to 0.51 standard"
+reason = "glm's builder now measures each slope's penalty in its feature's spread about its mean (standardize=True, the user's choice of 2026-12-09, PLAN 607), where it was the mean square; this case's oracle is statsmodels' unpenalized batch fit, so the gap is the online fit's own: a covariate that arrives sorted has a small spread until it has ranged, so its early penalty is weak and the inverse link's exact steps are held less. Measured on darwin-arm64 on the build that holds 593's rescale too (integration 1cd8acb37): 607 alone read 0.514506 / 0.324514 against 0.459046 / 0.231567, 593 alone 0.459046 / 0.252683 (its own entry, before this one), and the two together 0.468249 / 0.344817, the 95th percentile the sum of the two moves (0.0211 + 0.0929) and the worst seed nearer 593's; the ledger's Linux numbers follow from CI's next apply"
+changelog = "The gap of the online fit to statsmodels' unpenalized batch fit under the inverse link on a sorted covariate grew from 0.46 to 0.47 standard"
