@@ -805,6 +805,19 @@ functions or window operators, outside the `Moves:` grammar.
   tie, as the clock's checks do; a copy that passes within a run of rows is
   run again a row at a time to find the row, a cost paid only on a refusal.
   The chunk refused is the same, and no output moves.
+- **A `seqtest` that compares two specs is held to its `max_state_bytes`
+  before the chunk is learned** (PLAN 595): a chunk whose rows would take
+  its held rows past the cap was refused only after the specs it compares
+  had learned the chunk, so the bank stopped (`is_broken`) and had to be
+  loaded from its last save. Its inputs are the compared specs' residuals,
+  which the bank makes as those specs learn; the pre-pass now makes them on
+  copies of the two specs, by the run's own steps, before its copy runs, as
+  it already made a `prior_from` child's priors from copies of its
+  ancestors. The chunk is refused whole, nothing learned and the bank as it
+  was, and loads under a larger cap. Only the groups whose rows an at-risk
+  spec reads are replayed, for a comparison's sides and a child's ancestors
+  alike (it was every group of each ancestor). The run's own check stays
+  behind it. No output moves.
 - **`refresh_time` refuses a state saved under another `group_close`**
   (PLAN 654, IMP-23 (2)): the file does not say whether the monotone close
   was on, and a state saved under it and loaded without it never closed a
@@ -1288,6 +1301,27 @@ functions or window operators, outside the `Moves:` grammar.
 
 
 ### Performance
+
+- **A `prior_from` parent's coefficients are read in place, and its priors
+  serve every child as they are** (PLAN 662); every output and saved state
+  is the same to the bit. Each of a parent's rows read its whole fit twice
+  through a copy of it (`2 × (targets + 1)` allocations a row); the row is
+  now read into the capture directly, for every kind that can be a parent.
+  The priors a parent hands down were copied once more into each child's
+  row order; each child now reads them through its own rows. A bank of
+  several specs on one group column partitions the chunk once for the
+  column, not once a spec, and gathers the clock, session and weight
+  columns they share once. Measured natively (arm64, one thread, 200,000
+  rows in one chunk, the least of 3 runs, before and after interleaved
+  twice, load 12-14 from other builds): a parent over the stream and a
+  child grouped by 100 keys taking its prior from it, 883 to 842 ns a row
+  (0.95), 6.84 to 2.84 allocations a row, 1,362 to 1,122 bytes asked a
+  row; with two children 1,389 to 1,350 ns (0.97), 9.68 to 5.68
+  allocations, 1,859 to 1,498 bytes; four specs on one group column of
+  1,000 keys level in time (1,917 to 1,932 ns, within the runs' spread),
+  1,818 to 1,744 bytes asked a row. The child's own cost, a solve each row
+  toward a prior that moves each row, is unchanged: the pair is still 1.6
+  times the two specs unlinked (534 ns a row).
 
 - **The stream operators stop copying per row and per chunk** (PLAN 661); every
   output and saved state is the same to the bit. `bars` kept each row's group

@@ -1635,46 +1635,76 @@ impl Kalman {
             return self.beta.clone();
         }
         let k = self.cfg.k_total();
-        let off = usize::from(self.cfg.fit_intercept);
-        let mut out = Vec::with_capacity(self.cfg.n_targets);
-        for (j, b) in self.beta.iter().enumerate() {
-            let pi = if self.cfg.share_p { 0 } else { j };
-            // A prior slope not yet in the coordinates reads as itself, an
-            // offset on the raw feature (review 584, M1-3).
-            let waits = |i: usize| {
-                self.cfg.coef_prior.is_some()
-                    && !(if self.factor() {
-                        self.sized::<true>(pi, i)
-                    } else {
-                        self.sized::<false>(pi, i)
-                    })
-            };
-            let mut c = vec![0.0; k];
-            for (i, ci) in c.iter_mut().enumerate().skip(off) {
-                *ci = b[i] / self.anchor_scale[i];
+        (0..self.beta.len())
+            .map(|j| {
+                let mut c = vec![0.0; k];
+                self.standardized_row_into(j, &mut c);
+                c
+            })
+            .collect()
+    }
+
+    /// Row `j` of [`Self::coefficients`] written into `dst`, with nothing
+    /// allocated: `false`, and `dst` untouched, where there is no row `j`
+    /// or it is not `dst`'s length. The same numbers, to the bit.
+    pub fn coefficient_row_into(&self, j: usize, dst: &mut [f64]) -> bool {
+        let Some(b) = self.beta.get(j) else {
+            return false;
+        };
+        if !self.cfg.standardize {
+            if b.len() != dst.len() {
+                return false;
             }
-            if self.cfg.fit_intercept {
-                // b0 is on centred features: unshift by the anchor's means.
-                let mut b0 = b[0];
-                for (i, ci) in c.iter().enumerate().skip(off) {
-                    if waits(i) {
-                        continue;
-                    }
-                    b0 -= ci * self.anchor_hi[i];
-                    b0 -= ci * self.anchor_lo[i];
-                }
-                c[0] = b0;
-            }
-            if let Some(prior) = &self.cfg.coef_prior {
-                for (i, ci) in c.iter_mut().enumerate().skip(off) {
-                    if waits(i) {
-                        *ci = prior[j][i];
-                    }
-                }
-            }
-            out.push(c);
+            dst.copy_from_slice(b);
+            return true;
         }
-        out
+        if self.cfg.k_total() != dst.len() {
+            return false;
+        }
+        dst.fill(0.0);
+        self.standardized_row_into(j, dst);
+        true
+    }
+
+    /// Row `j` of the coefficients under `standardize`, into `c` (`k_total`
+    /// zeros): the slopes over the anchor's scales, the intercept unshifted
+    /// by its means, and a prior slope not yet in the coordinates as itself.
+    fn standardized_row_into(&self, j: usize, c: &mut [f64]) {
+        let off = usize::from(self.cfg.fit_intercept);
+        let b = &self.beta[j];
+        let pi = if self.cfg.share_p { 0 } else { j };
+        // A prior slope not yet in the coordinates reads as itself, an
+        // offset on the raw feature (review 584, M1-3).
+        let waits = |i: usize| {
+            self.cfg.coef_prior.is_some()
+                && !(if self.factor() {
+                    self.sized::<true>(pi, i)
+                } else {
+                    self.sized::<false>(pi, i)
+                })
+        };
+        for (i, ci) in c.iter_mut().enumerate().skip(off) {
+            *ci = b[i] / self.anchor_scale[i];
+        }
+        if self.cfg.fit_intercept {
+            // b0 is on centred features: unshift by the anchor's means.
+            let mut b0 = b[0];
+            for (i, ci) in c.iter().enumerate().skip(off) {
+                if waits(i) {
+                    continue;
+                }
+                b0 -= ci * self.anchor_hi[i];
+                b0 -= ci * self.anchor_lo[i];
+            }
+            c[0] = b0;
+        }
+        if let Some(prior) = &self.cfg.coef_prior {
+            for (i, ci) in c.iter_mut().enumerate().skip(off) {
+                if waits(i) {
+                    *ci = prior[j][i];
+                }
+            }
+        }
     }
 
     /// Process-noise variances for this row, `q_i = sigma^2 * (ln2 / h_i)^2`

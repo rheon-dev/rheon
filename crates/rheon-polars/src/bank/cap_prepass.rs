@@ -10,94 +10,227 @@
 //! against `max_held_rows` (task H): the copy runs the release rule itself,
 //! so the bound is held by the one rule that holds and releases the rows. A spec that closes
 //! its groups on a session change is replayed span by span, a fresh stream
-//! at each boundary, as the run does. When a `prior_from` child is at risk,
-//! its ancestor specs are replayed on copies in topological layer order first
-//! so the child copy receives the chunk's exact parent priors. Only a
-//! `compare` (`seqtest`) spec is not replayed here: its inputs depend on the
-//! compared specs' assembled residuals; there the run's own refusal stops the
-//! bank, and the state saved before the chunk loads under a larger cap.
+//! at each boundary, as the run does.
+//!
+//! A spec whose rows read other specs' rows -- a `prior_from` child, which
+//! reads its parent's coefficients, and a `compare` (`seqtest`) spec, which
+//! reads its two sides' residuals -- is at risk with inputs the run makes
+//! only as earlier layers learn. So before its copy runs, the specs it reads
+//! are replayed on copies, in the run's layer order and by the run's own
+//! `process`, captured and assembled as the run captures and assembles
+//! them: the copy reads the chunk's own priors and residuals. Only the
+//! groups whose rows an at-risk spec reads are replayed, and through them,
+//! transitively, the groups those read (review 2026-12-05, PERF-04 (3)).
+//! The run's own checks stay behind it, for a case the estimate misses.
 use super::*;
 use refusals::over_state_cap_before;
+use std::sync::Arc;
 
-/// Whether a spec's chunk can be replayed on a copy before it is learned:
-/// every spec except `compare` (`seqtest`), whose inputs depend on assembled
-/// residuals of other specs.
-pub(super) fn runs(derived: &SpecDerived) -> bool {
-    derived.compare.is_none()
+/// Whether a group's rows could take its state past its cap, by the most a
+/// row adds: only then does its chunk run first on a copy.
+pub(super) fn at_risk(spec: &Spec, stream: &Stream, rows: usize) -> bool {
+    stream.could_pass_state_cap(rows) || stream.held_rows_could_pass(spec, rows)
 }
 
-/// Replay one group of a `prior_from` ancestor spec on a cloned stream copy,
-/// capturing its pre/post coefficients for downstream at-risk children.
+/// The specs whose rows spec `d`'s rows read: its `prior_from` parent and
+/// the two sides it compares.
+fn inputs(d: &SpecDerived) -> impl Iterator<Item = usize> {
+    d.prior_parent
+        .into_iter()
+        .chain(d.compare.into_iter().flat_map(|(a, b)| [a, b]))
+}
+
+/// What the replay set in place of the specs' own columns, to be put back:
+/// each reader's prior and each comparison's targets as they were.
+#[derive(Default)]
+struct Saved {
+    priors: Vec<(usize, Option<Arc<PriorRows>>)>,
+    targets: Vec<(usize, Vec<Vec<f64>>)>,
+}
+
+/// The inputs of every at-risk spec that reads other specs, made on copies:
+/// the specs it reads (and the specs those read) are replayed, layer by
+/// layer, over the groups whose rows are read, and each reader's prior and
+/// targets set from them in `cols`, as the run sets them between layers.
+/// Returns what it replaced, and per spec whether its inputs could not be
+/// made (a compared side whose output could not be assembled, or a field
+/// it lacks): such a spec's copy is not run, and the run's own check
+/// stands.
 #[allow(clippy::too_many_arguments)]
-fn replay_parent_copy(
-    spec: &Spec,
-    cfg: &ClockCfg,
-    sc: &SpecColumns,
-    formula_targets: Option<crate::stream::FormulaTargets<'_>>,
-    prior_rows: Option<&PriorRows>,
-    key: &GroupKey,
-    idx: &[usize],
-    base: usize,
-    stream: &Stream,
-    width: usize,
-) -> Option<ParentCapture> {
-    let gh = crate::stream::draw_group_hash(spec, key);
-    let mut copy = Stream::restore_owned_for(spec, gh, stream.save()).ok()?;
-    let bounds = match (spec.closes_on_session(), sc.session.as_deref()) {
-        (true, Some(sess)) => {
-            super::session_bounds(&copy, sess, sc.weight.as_deref(), idx.len(), base)
+fn replay_inputs(
+    work: &[(usize, &GroupKey, &[usize], usize, &mut Stream)],
+    risky: &[bool],
+    specs: &[Spec],
+    derived: &[SpecDerived],
+    layers: &[Vec<usize>],
+    layouts: &[Layout<'_>],
+    n: usize,
+    cfgs: &[ClockCfg],
+    cols: &mut [SpecColumns],
+    formulas: &[Option<FormulaBundle>],
+    input_rows: &crate::arrow::InputRows,
+    clock_dtypes: &[Option<crate::stream::ClockDtype>],
+) -> (Saved, Vec<bool>) {
+    let s = specs.len();
+    // The chunk rows of each spec an at-risk reader reads, and from them
+    // the groups replayed: a reader's whole group is replayed, so all its
+    // rows are read in turn from the specs it reads.
+    let mut read: Vec<Option<Vec<bool>>> = (0..s).map(|_| None).collect();
+    let mark = |read: &mut Vec<Option<Vec<bool>>>, si: usize, rows: &[usize]| {
+        for p in inputs(&derived[si]) {
+            let v = read[p].get_or_insert_with(|| vec![false; n]);
+            for &r in rows {
+                v[r] = true;
+            }
         }
-        _ => Vec::new(),
     };
-    let coef_at = crate::stream::last_accepted_for_chunk(
-        &copy,
-        cfg,
-        &sc.features,
-        sc.clock.as_ref(),
-        sc.session.as_deref(),
-        sc.weight.as_deref(),
-        &bounds,
-        base,
-        idx.len(),
-    );
-    let (n_models, n_slots) = (copy.n_models(), copy.n_slots());
-    let run_rows = ChunkOut::run_rows(spec, n_models, n_slots);
-    let mut rows = FeatureRows::pooled();
-    let mut capture = ParentCapture::new(width);
-    let mut off = 0;
-    let mut next_bound = 0;
-    while off < idx.len() {
-        if bounds.get(next_bound) == Some(&off) {
-            next_bound += 1;
-            copy = Stream::new_for(spec, gh).ok()?;
+    let mut checked = vec![false; s];
+    for (w, &r) in work.iter().zip(risky) {
+        if r {
+            checked[w.0] = true;
+            mark(&mut read, w.0, w.2);
         }
-        let end = bounds.get(next_bound).copied().unwrap_or(idx.len());
-        let run = &idx[off..end.min(off + run_rows)];
-        let mut out = run_buffers(None, spec, n_models, n_slots, run.len());
-        sc.features.rows_into(&mut rows, base + off, run.len());
-        let prior_in = prior_rows.map(|p| p.view(base + off));
-        copy.process_chunk_with_prior(
-            spec,
-            cfg,
-            &rows,
-            &sc.targets,
-            sc.clock.as_ref(),
-            sc.label.as_ref(),
-            sc.session.as_deref(),
-            sc.weight.as_deref(),
-            run,
-            base + off,
-            &mut out,
-            coef_at,
-            formula_targets,
-            prior_in,
-            Some(&mut capture),
-        )
-        .ok()?;
-        copy.remember_last(&out);
-        off += run.len();
     }
-    Some(capture)
+    let mut replayed: Vec<Vec<usize>> = (0..s).map(|_| Vec::new()).collect();
+    for layer in layers.iter().rev() {
+        for &si in layer {
+            let Some(v) = read[si].take() else {
+                continue;
+            };
+            for (wi, w) in work.iter().enumerate() {
+                if w.0 == si && w.2.iter().any(|&r| v[r]) {
+                    replayed[si].push(wi);
+                    mark(&mut read, si, w.2);
+                }
+            }
+        }
+    }
+    let compared: Vec<bool> = (0..s)
+        .map(|si| {
+            derived
+                .iter()
+                .any(|d| d.compare.is_some_and(|(a, b)| a == si || b == si))
+        })
+        .collect();
+
+    let mut saved = Saved::default();
+    let mut unknown = vec![false; s];
+    let mut priors: Vec<Option<Arc<PriorRows>>> = (0..s).map(|_| None).collect();
+    let mut out: Vec<Option<StructArray>> = (0..s).map(|_| None).collect();
+    let mut spares = Spares::default();
+    for layer in layers {
+        // Each reader's inputs, from the layers before, as the run sets them.
+        for &si in layer {
+            if !(checked[si] || !replayed[si].is_empty()) {
+                continue;
+            }
+            if inputs(&derived[si]).any(|p| unknown[p]) {
+                unknown[si] = true;
+                continue;
+            }
+            if let Some(pi) = derived[si].prior_parent {
+                let prior = priors[pi].clone();
+                let old = std::mem::replace(&mut cols[si].prior, prior);
+                saved.priors.push((si, old));
+            }
+            if let Some((a, b)) = derived[si].compare {
+                let targets = (out[a].is_some() && out[b].is_some())
+                    .then(|| compare_targets(&specs[si], (a, b), &out, layouts[si]).ok())
+                    .flatten();
+                match targets {
+                    Some(t) => {
+                        let old = std::mem::replace(&mut cols[si].targets, t);
+                        saved.targets.push((si, old));
+                    }
+                    None => unknown[si] = true,
+                }
+            }
+        }
+        // The layer's replayed groups, on copies, through the run's own
+        // `process`: captured where a child reads them, kept as runs where
+        // a comparison does.
+        let mut copies: Vec<(usize, &GroupKey, &[usize], usize, Stream)> = Vec::new();
+        for &si in layer {
+            if unknown[si] {
+                continue;
+            }
+            for &wi in &replayed[si] {
+                let (si, key, idx, base, stream) = &work[wi];
+                let gh = crate::stream::draw_group_hash(&specs[*si], key);
+                match Stream::restore_owned_for(&specs[*si], gh, stream.save()) {
+                    Ok(copy) => copies.push((*si, *key, *idx, *base, copy)),
+                    Err(_) => unknown[*si] = true,
+                }
+            }
+        }
+        if copies.is_empty() {
+            continue;
+        }
+        let w: Vec<(usize, &GroupKey, &[usize], usize, &mut Stream)> = copies
+            .iter_mut()
+            .filter(|c| !unknown[c.0])
+            .map(|(si, key, idx, base, stream)| (*si, *key, *idx, *base, stream))
+            .collect();
+        let mut no_sinks: Vec<Option<Sink<'_>>> = (0..s).map(|_| None).collect();
+        let (runs, _, _, left, caps, _) = process(
+            w,
+            specs,
+            derived,
+            cfgs,
+            cols,
+            formulas,
+            input_rows,
+            &mut no_sinks,
+            &mut spares,
+        );
+        for o in left {
+            spares.give(o);
+        }
+        // A run that passed a cap ends its group's runs there, as in the
+        // run; the rows before it stand, and the group's own copy, at risk
+        // itself, names the refusal.
+        let mut rows: Vec<Vec<Box<ChunkOut>>> = (0..s).map(|_| Vec::new()).collect();
+        for (si, r) in runs.into_iter().flatten() {
+            if let Ok(o) = r {
+                rows[si].push(o);
+            }
+        }
+        let mut layer_caps: Vec<Vec<ParentCapture>> = (0..s).map(|_| Vec::new()).collect();
+        for (si, cap) in caps {
+            layer_caps[si].push(cap);
+        }
+        for &si in layer {
+            if replayed[si].is_empty() || unknown[si] {
+                continue;
+            }
+            if derived[si].is_prior_parent {
+                let width = specs[si].m() * (specs[si].k() + usize::from(specs[si].fit_intercept));
+                priors[si] = Some(Arc::new(prior::scatter_parent_captures(
+                    &layer_caps[si],
+                    n,
+                    width,
+                )));
+            }
+        }
+        let assembled = assemble_phase(
+            specs,
+            derived,
+            n,
+            &mut rows,
+            &mut out,
+            clock_dtypes,
+            |si| compared[si] && !replayed[si].is_empty() && !unknown[si],
+            &mut spares,
+        );
+        if assembled.is_err() {
+            for &si in layer {
+                if compared[si] && out[si].is_none() {
+                    unknown[si] = true;
+                }
+            }
+        }
+    }
+    (saved, unknown)
 }
 
 /// Where a group's copy passed its cap: after the row at this position of
@@ -109,6 +242,9 @@ enum Pass {
 
 /// The refusal of the group whose copy passes its cap at the chunk's first
 /// row, if any, the spec's index breaking a tie on one row.
+///
+/// `cols` is the run's: a reader's prior and targets are set in it from
+/// the replay while the copies run, and put back before this returns.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn refusal(
     work: &[(usize, &GroupKey, &[usize], usize, &mut Stream)],
@@ -118,91 +254,58 @@ pub(super) fn refusal(
     layouts: &[Layout<'_>],
     n: usize,
     cfgs: &[ClockCfg],
+    cols: &mut [SpecColumns],
+    formulas: &[Option<FormulaBundle>],
+    input_rows: &crate::arrow::InputRows,
+    clock_dtypes: &[Option<crate::stream::ClockDtype>],
+) -> Option<PolarsError> {
+    let risky: Vec<bool> = work
+        .iter()
+        .map(|(si, _, idx, _, stream)| at_risk(&specs[*si], stream, idx.len()))
+        .collect();
+    if !risky.iter().any(|&r| r) {
+        return None;
+    }
+    let reads = |si: usize| inputs(&derived[si]).next().is_some();
+    let (saved, unknown) = if work.iter().zip(&risky).any(|(w, &r)| r && reads(w.0)) {
+        replay_inputs(
+            work,
+            &risky,
+            specs,
+            derived,
+            layers,
+            layouts,
+            n,
+            cfgs,
+            cols,
+            formulas,
+            input_rows,
+            clock_dtypes,
+        )
+    } else {
+        (Saved::default(), vec![false; specs.len()])
+    };
+    let found = first_refusal(work, &risky, &unknown, specs, cfgs, cols, formulas);
+    for (si, prior) in saved.priors {
+        cols[si].prior = prior;
+    }
+    for (si, targets) in saved.targets {
+        cols[si].targets = targets;
+    }
+    found
+}
+
+/// The refusal of the first row any at-risk group's copy passes its cap
+/// at, its inputs, where it reads other specs, as `cols` holds them.
+fn first_refusal(
+    work: &[(usize, &GroupKey, &[usize], usize, &mut Stream)],
+    risky: &[bool],
+    unknown: &[bool],
+    specs: &[Spec],
+    cfgs: &[ClockCfg],
     cols: &[SpecColumns],
     formulas: &[Option<FormulaBundle>],
 ) -> Option<PolarsError> {
-    let at_risk = |si: usize, rows: usize, stream: &Stream| {
-        runs(&derived[si])
-            && (stream.could_pass_state_cap(rows) || stream.held_rows_could_pass(&specs[si], rows))
-    };
-    if !work
-        .iter()
-        .any(|(si, _, idx, _, stream)| at_risk(*si, idx.len(), stream))
-    {
-        return None;
-    }
-
-    // Only when a `prior_from` child is actually at risk do we replay its
-    // transitive parent specs on copies to produce exact chunk priors.
-    let mut need_parent_prior = vec![false; specs.len()];
-    let mut need_gathered = vec![false; specs.len()];
-    for (si, _, idx, _, stream) in work {
-        if at_risk(*si, idx.len(), stream) && derived[*si].prior_parent.is_some() {
-            need_gathered[*si] = true;
-            let mut cur = derived[*si].prior_parent;
-            while let Some(pi) = cur {
-                need_parent_prior[pi] = true;
-                if derived[pi].prior_parent.is_some() {
-                    need_gathered[pi] = true;
-                }
-                cur = derived[pi].prior_parent;
-            }
-        }
-    }
-    let mut gathered_priors: Vec<Option<PriorRows>> = (0..specs.len()).map(|_| None).collect();
-    if need_parent_prior.iter().any(|&b| b) {
-        let mut parent_priors: Vec<Option<(Vec<f64>, Vec<f64>)>> =
-            (0..specs.len()).map(|_| None).collect();
-        for layer in layers {
-            for &si in layer {
-                if need_gathered[si]
-                    && let Some(pi) = derived[si].prior_parent
-                    && let Some((pre_c, post_c)) = parent_priors[pi].as_ref()
-                {
-                    let width =
-                        specs[si].m() * (specs[si].k() + usize::from(specs[si].fit_intercept));
-                    gathered_priors[si] =
-                        Some(prior::gather_prior_rows(pre_c, post_c, width, layouts[si]));
-                }
-            }
-            for &si in layer {
-                if !need_parent_prior[si] {
-                    continue;
-                }
-                let spec = &specs[si];
-                let width = spec.m() * (spec.k() + usize::from(spec.fit_intercept));
-                let prior_rows = gathered_priors[si].as_ref().or(cols[si].prior.as_ref());
-                let capture_item = |(_, key, idx, base, stream): &&(
-                    usize,
-                    &GroupKey,
-                    &[usize],
-                    usize,
-                    &mut Stream,
-                )| {
-                    replay_parent_copy(
-                        spec,
-                        &cfgs[si],
-                        &cols[si],
-                        formulas[si].as_ref().map(|b| b.targets(key)),
-                        prior_rows,
-                        key,
-                        idx,
-                        *base,
-                        stream,
-                        width,
-                    )
-                };
-                let items: Vec<_> = work.iter().filter(|w| w.0 == si).collect();
-                let caps: Vec<ParentCapture> = if par() {
-                    items.par_iter().filter_map(capture_item).collect()
-                } else {
-                    items.iter().filter_map(capture_item).collect()
-                };
-                parent_priors[si] = Some(prior::scatter_parent_captures(&caps, n, width));
-            }
-        }
-    }
-
     // One group's copy, run as the run runs it, rows from position `by_row`
     // on one at a time: where it passed its cap, and the refusal; `Ok(None)`
     // where it passes none, `Err(())` where the copy cannot run (the run's
@@ -216,7 +319,6 @@ pub(super) fn refusal(
      -> Result<Option<(Pass, PolarsError)>, ()> {
         let spec = &specs[si];
         let sc = &cols[si];
-        let prior_rows = gathered_priors[si].as_ref().or(sc.prior.as_ref());
         let gh = crate::stream::draw_group_hash(spec, key);
         let mut copy = Stream::restore_owned_for(spec, gh, stream.save()).map_err(|_| ())?;
         // A session close splits the rows as the run splits them: the
@@ -231,7 +333,7 @@ pub(super) fn refusal(
             &copy,
             &cfgs[si],
             &sc.features,
-            sc.clock.as_ref(),
+            sc.clock.as_deref(),
             sc.session.as_deref(),
             sc.weight.as_deref(),
             &bounds,
@@ -258,13 +360,13 @@ pub(super) fn refusal(
             let run = &idx[off..end.min(off + len)];
             let mut out = run_buffers(None, spec, n_models, n_slots, run.len());
             sc.features.rows_into(&mut rows, base + off, run.len());
-            let prior_in = prior_rows.map(|p| p.view(base + off));
+            let prior_in = sc.prior.as_deref().map(|p| p.view(run));
             copy.process_chunk_with_prior(
                 spec,
                 &cfgs[si],
                 &rows,
                 &sc.targets,
-                sc.clock.as_ref(),
+                sc.clock.as_deref(),
                 sc.label.as_ref(),
                 sc.session.as_deref(),
                 sc.weight.as_deref(),
@@ -315,16 +417,13 @@ pub(super) fn refusal(
     // copy, so the row is the one a run cut anywhere names (hard rule 3):
     // a cost paid only on a refusal (review 2026-12-05, IMP-19 (2)).
     type Refused = (usize, usize, PolarsError);
-    let replay = |(si, key, idx, base, stream): &(
-        usize,
-        &GroupKey,
-        &[usize],
-        usize,
-        &mut Stream,
+    let replay = |((si, key, idx, base, stream), &risky): (
+        &(usize, &GroupKey, &[usize], usize, &mut Stream),
+        &bool,
     )|
      -> Option<Refused> {
         let spec = &specs[*si];
-        if !at_risk(*si, idx.len(), stream) {
+        if !risky || unknown[*si] {
             return None;
         }
         // The rows held for their labels rise and fall within a run, so
@@ -349,9 +448,12 @@ pub(super) fn refusal(
     };
     let first = |a: Refused, b: Refused| if (b.0, b.1) < (a.0, a.1) { b } else { a };
     let found = if par() {
-        work.par_iter().filter_map(replay).reduce_with(first)
+        work.par_iter()
+            .zip(risky.par_iter())
+            .filter_map(replay)
+            .reduce_with(first)
     } else {
-        work.iter().filter_map(replay).reduce(first)
+        work.iter().zip(risky).filter_map(replay).reduce(first)
     };
     found.map(|(_, _, e)| e)
 }

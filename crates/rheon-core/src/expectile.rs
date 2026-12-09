@@ -1544,6 +1544,19 @@ impl Expectile {
             .collect()
     }
 
+    /// Row `j` of [`Self::coefficients`] written into `dst`, with nothing
+    /// allocated, where target `j` has a fit: `false`, and `dst` untouched,
+    /// where it has none (its row is `NaN`) or is not `dst`'s length.
+    pub fn coefficient_row_into(&self, j: usize, dst: &mut [f64]) -> bool {
+        match (self.beta.get(j), self.fitted.get(j)) {
+            (Some(b), Some(true)) if b.len() == dst.len() => {
+                dst.copy_from_slice(b);
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// Whether any target has a fit: before one, there are no coefficients
     /// to report.
     pub fn has_fit(&self) -> bool {

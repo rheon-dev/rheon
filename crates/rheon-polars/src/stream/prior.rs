@@ -7,7 +7,10 @@
 
 use super::AnyModel;
 
-/// Per-row dynamic priors in a spec's layout order (`n_rows * width` floats).
+/// Per-row dynamic priors in the chunk's row order (`n_rows * width`
+/// floats), read by each stream through the rows of its run
+/// ([`PriorRows::view`]): one parent's priors serve every child as they
+/// are, with no copy in each child's row order (review 2026-12-05, PERF-04).
 ///
 /// - Under `prior_from`, both `pre` (parent coefficients strictly before row
 ///   `t`) and `post` (parent coefficients after row `t`, for solving `beta(t)`
@@ -26,46 +29,50 @@ pub struct PriorRows {
 }
 
 impl PriorRows {
-    /// Borrow a view starting at `base` in layout order.
+    /// A view of the priors of one run's rows: `rows` are their rows in the
+    /// chunk, in the run's order.
     #[inline]
-    pub fn view(&self, base: usize) -> PriorView<'_> {
+    pub fn view<'a>(&'a self, rows: &'a [usize]) -> PriorView<'a> {
         PriorView {
             width: self.width,
-            base,
+            rows,
             pre: &self.pre,
             post: &self.post,
         }
     }
 }
 
-/// Borrowed slice view of [`PriorRows`] for one stream run starting at `base`.
+/// Borrowed view of [`PriorRows`] for one stream run.
 #[derive(Debug, Clone, Copy)]
 pub struct PriorView<'a> {
     pub width: usize,
-    pub base: usize,
+    /// The run's rows in the chunk.
+    pub rows: &'a [usize],
     pub pre: &'a [f64],
     pub post: &'a [f64],
 }
 
 impl<'a> PriorView<'a> {
+    /// The run's row `ri`'s floats in `buf`, if available.
+    #[inline]
+    fn at(&self, buf: &'a [f64], ri: usize) -> Option<&'a [f64]> {
+        if buf.is_empty() {
+            return None;
+        }
+        let start = *self.rows.get(ri)? * self.width;
+        buf.get(start..start + self.width)
+    }
+
     /// Pre-row slice for run-local row `ri`, if available.
     #[inline]
     pub fn pre_at(&self, ri: usize) -> Option<&'a [f64]> {
-        if self.pre.is_empty() {
-            return None;
-        }
-        let start = (self.base + ri) * self.width;
-        self.pre.get(start..start + self.width)
+        self.at(self.pre, ri)
     }
 
     /// Post-row slice for run-local row `ri`, if available.
     #[inline]
     pub fn post_at(&self, ri: usize) -> Option<&'a [f64]> {
-        if self.post.is_empty() {
-            return None;
-        }
-        let start = (self.base + ri) * self.width;
-        self.post.get(start..start + self.width)
+        self.at(self.post, ri)
     }
 }
 
@@ -145,7 +152,6 @@ pub(crate) fn write_ready_coefs(
     }
     let own_weights = model.target_n_eff_into(tn_buf);
     let shared_w = model.n_eff();
-    let coefs = model.coefficients();
     for j in 0..m {
         let w_j = if own_weights {
             tn_buf.get(j).copied().unwrap_or(shared_w)
@@ -158,12 +164,12 @@ pub(crate) fn write_ready_coefs(
         }
         let target_dst = &mut dst[j * k_total..(j + 1) * k_total];
         if w_j > 0.0 {
-            if let Some(all) = coefs.as_deref()
-                && let Some(slot) = all.get(j)
-                && slot.len() == k_total
-                && slot.iter().all(|v| v.is_finite())
+            // Read in place (`coefficient_row_into`): two of these a parent
+            // row cloned the whole fit twice (review 2026-12-05, PERF-04).
+            if !model.coefficient_row_into(j, target_dst)
+                || !target_dst.iter().all(|v| v.is_finite())
             {
-                target_dst.copy_from_slice(slot);
+                target_dst.fill(f64::NAN);
             }
         } else if let Some(up) = upstream_pre
             && let Some(slot) = up.get(j * k_total..(j + 1) * k_total)

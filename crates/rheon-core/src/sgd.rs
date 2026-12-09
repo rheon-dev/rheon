@@ -1600,6 +1600,36 @@ impl Sgd {
         &self.cfg
     }
 
+    /// Row `j` of [`Self::coefficients`] written into `dst`, with nothing
+    /// allocated: `false`, and `dst` untouched, where there is no row `j`
+    /// or it is not `dst`'s length. The same numbers, to the bit.
+    pub fn coefficient_row_into(&self, j: usize, dst: &mut [f64]) -> bool {
+        let coef = self
+            .extras
+            .as_ref()
+            .and_then(|e| e.avg.as_ref())
+            .map_or(&self.beta, |a| &a.beta);
+        let Some(row) = coef.get(j) else {
+            return false;
+        };
+        match &self.scaler {
+            Some(sc) if !self.warmup.switched() => {
+                if sc.k() != dst.len() || row.len() < dst.len() {
+                    return false;
+                }
+                dst.copy_from_slice(&row[..dst.len()]);
+                unscale_in_place(dst, sc, self.cfg.fit_intercept);
+            }
+            _ => {
+                if row.len() != dst.len() {
+                    return false;
+                }
+                dst.copy_from_slice(row);
+            }
+        }
+        true
+    }
+
     /// Coefficients in the caller's units. While a scaler warms up the
     /// model fits on standardized inputs, so they are unscaled here with
     /// the moments as they stand and the intercept absorbs the shift; once
@@ -2350,25 +2380,26 @@ thread_local! {
 /// the raw second moment, the scale the step standardizes with (C13).
 /// `pa` reads it too (docs/PLAN.md task 195, U2).
 pub(crate) fn scales_of(sc: &EwDiag, off: usize) -> Vec<f64> {
-    (0..sc.k())
-        .map(|i| {
-            if i < off {
-                return 1.0;
-            }
-            if off == 0 {
-                // No intercept: the raw second moment's scale, the
-                // one the step standardizes with (C13).
-                let raw = sc.raw(i);
-                return if raw > 0.0 { raw.sqrt() } else { 1.0 };
-            }
-            let v = sc.var(i);
-            if crate::variance_is_usable(v, sc.raw(i)) {
-                v.sqrt()
-            } else {
-                1.0
-            }
-        })
-        .collect()
+    (0..sc.k()).map(|i| scale_of(sc, off, i)).collect()
+}
+
+/// Slot `i`'s scale in [`scales_of`].
+fn scale_of(sc: &EwDiag, off: usize, i: usize) -> f64 {
+    if i < off {
+        return 1.0;
+    }
+    if off == 0 {
+        // No intercept: the raw second moment's scale, the
+        // one the step standardizes with (C13).
+        let raw = sc.raw(i);
+        return if raw > 0.0 { raw.sqrt() } else { 1.0 };
+    }
+    let v = sc.var(i);
+    if crate::variance_is_usable(v, sc.raw(i)) {
+        v.sqrt()
+    } else {
+        1.0
+    }
 }
 
 /// Coefficients learned in the coordinates `sc` standardizes into, read
@@ -2376,25 +2407,35 @@ pub(crate) fn scales_of(sc: &EwDiag, off: usize) -> Vec<f64> {
 /// over its feature's scale, and the intercept absorbing the shift of the
 /// means. `pa` reads them out the same way (docs/PLAN.md task 195, U2).
 pub(crate) fn unscaled(beta: &[Vec<f64>], sc: &EwDiag, fit_intercept: bool) -> Vec<Vec<f64>> {
-    let off = usize::from(fit_intercept);
-    let scales = scales_of(sc, off);
-    let k = scales.len();
+    let k = sc.k();
     beta.iter()
         .map(|b| {
             let mut c = vec![0.0; k];
-            for i in off..k {
-                c[i] = b[i] / scales[i];
+            for (ci, &bi) in c.iter_mut().zip(b) {
+                *ci = bi;
             }
-            if fit_intercept {
-                let mut b0 = b[0];
-                for (i, ci) in c.iter().enumerate().skip(off) {
-                    b0 -= ci * sc.mean(i);
-                }
-                c[0] = b0;
-            }
+            unscale_in_place(&mut c, sc, fit_intercept);
             c
         })
         .collect()
+}
+
+/// One row of [`unscaled`] in place: `c` holds the row learned in the
+/// standardized coordinates (`sc.k()` slots) and is left holding it in the
+/// caller's units, by the same operations in the same order, so a parent's
+/// coefficients are read out a row at a time with nothing allocated.
+pub(crate) fn unscale_in_place(c: &mut [f64], sc: &EwDiag, fit_intercept: bool) {
+    let off = usize::from(fit_intercept);
+    for (i, ci) in c.iter_mut().enumerate().skip(off) {
+        *ci /= scale_of(sc, off, i);
+    }
+    if fit_intercept {
+        let mut b0 = c[0];
+        for (i, ci) in c.iter().enumerate().skip(off) {
+            b0 -= ci * sc.mean(i);
+        }
+        c[0] = b0;
+    }
 }
 
 /// Whether every slope's gradient `g_i = clip(d·z_i·w + l2·β_i)` is a
