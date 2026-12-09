@@ -198,6 +198,8 @@ use crate::solve::dot_aug;
 use crate::{Decay, RefitStatus, Stamp, WindowClosed};
 
 #[cfg(test)]
+mod constant_tests;
+#[cfg(test)]
 mod handover_tests;
 #[cfg(test)]
 mod moments_tests;
@@ -1188,13 +1190,24 @@ impl Fit {
         }
         for q in off..p {
             let mean = if self.icpt { out[q - off] } else { 0.0 };
-            let spread = (0..n)
-                .map(|i| {
-                    let d = self.z[i * p + q] - mean;
-                    self.v[i] * d * d
-                })
-                .sum::<f64>()
-                / v;
+            // A feature constant over the rows has no spread beside an
+            // intercept, whatever the rounding of its weighted mean leaves
+            // (`1e-33` at a level of 0.1, which all but unpenalized a slope
+            // the rows cannot tell from the intercept): 0, as the running
+            // recursion gives it exactly.
+            let first = self.z.get(q).copied();
+            let constant = self.icpt && (0..n).all(|i| Some(self.z[i * p + q]) == first);
+            let spread = if constant {
+                0.0
+            } else {
+                (0..n)
+                    .map(|i| {
+                        let d = self.z[i * p + q] - mean;
+                        self.v[i] * d * d
+                    })
+                    .sum::<f64>()
+                    / v
+            };
             out.push(spread);
         }
         Some(v)

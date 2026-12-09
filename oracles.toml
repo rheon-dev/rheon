@@ -6737,8 +6737,8 @@ p95 = 64.0
 [case."second_opinion_glm_canonical.canonical_links.covariate_order"]
 ideal = 0.0
 n = 20
-worst = 0.459046
-p95 = 0.231567
+worst = 0.514506
+p95 = 0.324514
 
 [case."second_opinion_glm_canonical.canonical_links.covariate_order_unpredicted"]
 ideal = 0.0
@@ -12117,3 +12117,19 @@ to = 0.15
 date = 2026-12-07
 reason = "the count is arch's alone and moves with the runner, by two cases where 6% covers one: arch's own fits decide which of the 380 cases of the wait grid are clear (a statistic 0.5 or more from the cut, its fit in the bank's set), and the bank does not enter the count. Run 47825074381 (fa9aa252a) read 0.926316 (352 clear) on shard 11; run 47866423179 (d71013645) read 0.921053 (350 clear) on shard 3, the grid having moved shards when the test reorg added oracle_grid tests ahead of it in node-id order. No garch source, test helper, arch, scipy or numpy version changed between the two shas (uv.lock unchanged), and 342 of the 1,199 other cases read other numbers between the same two runs, most in their last bits. macOS arm64 reads 351, counted from arch's fits alone with no bank call, where hi garch_t seed 13 sits 0.502 from the 0.5 margin and SLSQP stops short on several fits. Two cases are 7.1% of the gap from 1; 15% is twice that spread, as the 6% was twice the spread of one case"
 changelog = "the oracle ledger's wait-grid share takes the spread of two cases"
+
+[[raised]]
+key = "second_opinion_glm_canonical.canonical_links.covariate_order.worst"
+from = 0.459046
+to = 0.514506
+date = 2026-12-09
+reason = "glm's builder now measures each slope's penalty in its feature's spread about its mean (standardize=True, the user's choice of 2026-12-09, PLAN 607), where it was the mean square; this case's oracle is statsmodels' unpenalized batch fit, so the gap is the online fit's own: a covariate that arrives sorted has a small spread until it has ranged, so its early penalty is weak and the inverse link's exact steps are held less. Measured on darwin-arm64 (the ledger's Linux number follows from CI's next apply)"
+changelog = "The gap of the online fit to statsmodels' unpenalized batch fit under the inverse link on a sorted covariate grew from 0.46 to 0.51 standard"
+
+[[raised]]
+key = "second_opinion_glm_canonical.canonical_links.covariate_order.p95"
+from = 0.231567
+to = 0.324514
+date = 2026-12-09
+reason = "glm's builder now measures each slope's penalty in its feature's spread about its mean (standardize=True, the user's choice of 2026-12-09, PLAN 607), where it was the mean square; this case's oracle is statsmodels' unpenalized batch fit, so the gap is the online fit's own: a covariate that arrives sorted has a small spread until it has ranged, so its early penalty is weak and the inverse link's exact steps are held less. Measured on darwin-arm64 (the ledger's Linux number follows from CI's next apply)"
+changelog = "The gap of the online fit to statsmodels' unpenalized batch fit under the inverse link on a sorted covariate grew from 0.46 to 0.51 standard"

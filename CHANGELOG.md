@@ -51,11 +51,13 @@ functions or window operators, outside the `Moves:` grammar.
   so a bank saved by 2.1.0 loads with the specs it was saved with, or with
   `standardize=None` in its `glm` specs, and continues to the bit, its new
   groups too. Loaded with a `glm` spec the builder now makes, it is refused,
-  naming `model.standardize`: the two are different fits. On a stream whose
-  feature arrives sorted, where the spread is small until the feature has
-  ranged, the inverse link's fit stood 0.51 standard errors from
-  statsmodels' at worst over 20 seeds where the mean square's stood 0.46
-  (0.32 against 0.23 at the 95th percentile). Under `True` each target keeps each feature's
+  naming `model.standardize`: the two are different fits. Its cost is a
+  weak penalty early on a feature that arrives sorted: until it has ranged
+  its spread is small, and so is its penalty. The gap of the online fit to
+  statsmodels' unpenalized batch fit under the inverse link on a sorted
+  covariate grew from 0.46 to 0.51 standard errors at worst over 20 seeds,
+  and from 0.23 to 0.32 at the 95th percentile (the oracle ledger's
+  `canonical_links.covariate_order`). Under `True` each target keeps each feature's
   mean beside its spread, `8 · features` bytes a target; under `False` the
   penalty does not move, so no row re-solves the fit for it. Outputs move
   for a feature whose mean is not 0 against its spread (on a centred
@@ -187,6 +189,20 @@ functions or window operators, outside the `Moves:` grammar.
   2005-2024, which is a new test-only dependency.
 
 ### Fixed
+
+- **`expectile`'s exact fits give a constant feature no slope** (PLAN 607):
+  the first rows' refit and a window's refit read each feature's spread by
+  two passes over the rows they hold, and of a feature constant over them
+  the rounding of its weighted mean left about `1e-33` (at a level of 0.1),
+  a penalty of next to nothing on a slope the rows cannot tell from the
+  intercept: it took −37 where the docstring promises 0, the intercept
+  making up the difference, so predictions on those rows stood and a row
+  where the feature then varied was predicted from the wild slope. Such a
+  spread is now exactly 0, as the one pass's running recursion already
+  gave it, and the slope takes the unit penalty. Held on both sides of the
+  row where the feature first varies against the penalized fit of the rows
+  by an independent LU. Moves: `expectile.*` on streams with a feature
+  constant over a refit's rows.
 
 - **`expectile`'s one pass reads its penalty at the rows' own weights**
   (PLAN 678). Under a ridge, each slope's penalty is `ridge` times the
