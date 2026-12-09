@@ -18,11 +18,22 @@ exact spec you built.
 
 | family | models |
 |---|---|
-| [Linear models](MODELS.md#linear-models) | [`ewridge`](#ewridge) · [`rls`](#rls) · [`lasso`](#lasso) · [`kalman`](#kalman) · [`huber`](#huber) · [`quantile`](#quantile) · [`sgd`](#sgd) · [`pa`](#pa) · [`ftrl`](#ftrl) · [`glm`](#glm) · [`expectile`](#expectile) · [`holt`](#holt) · [`ar`](#ar) · [`isotonic`](#isotonic) · [`krls`](#krls) · [`vector_ar`](#vector_ar) · [`hoeffding_tree_regressor`](#hoeffding_tree_regressor) · [`sarima`](#sarima) |
-| [Moments and correlation](MODELS.md#moments-and-correlation) | [`ew_cov`](#ew_cov) · [`ewm_moments`](#ewm_moments) · [`pca`](#pca) · [`marginal`](#marginal) · [`dist_fit`](#dist_fit) · [`dependence`](#dependence) · [`deco`](#deco) · [`rcov`](#rcov) · [`audit`](#audit) · [`garch`](#garch) · [`dcc`](#dcc) · [`realized`](#realized) · [`power_variation`](#power_variation) · [`tdigest`](#tdigest) · [`ddsketch`](#ddsketch) · [`spectral`](#spectral) |
-| [Clustering and classification](MODELS.md#clustering-and-classification) | [`kmeans`](#kmeans) · [`gmm`](#gmm) · [`micro`](#micro) · [`ew_class`](#ew_class) · [`hoeffding_tree_classifier`](#hoeffding_tree_classifier) |
-| [Sequential tests and regimes](MODELS.md#sequential-tests-and-regimes) | [`seqtest`](#seqtest) · [`corrchange`](#corrchange) · [`bocpd`](#bocpd) · [`hmm`](#hmm) · [`hawkes`](#hawkes) |
-| [Bandits and anomaly detection](MODELS.md#bandits-and-anomaly-detection) | [`bandit`](#bandit) · [`half_space_trees`](#half_space_trees) · [`random_cut_forest`](#random_cut_forest) |
+| [Linear models](models/linear.md) | [`ewridge`](#ewridge) · [`rls`](#rls) · [`lasso`](#lasso) · [`kalman`](#kalman) · [`huber`](#huber) · [`quantile`](#quantile) · [`sgd`](#sgd) · [`pa`](#pa) · [`ftrl`](#ftrl) · [`glm`](#glm) · [`expectile`](#expectile) · [`holt`](#holt) · [`ar`](#ar) · [`isotonic`](#isotonic) · [`krls`](#krls) · [`vector_ar`](#vector_ar) · [`hoeffding_tree_regressor`](#hoeffding_tree_regressor) · [`sarima`](#sarima) |
+| [Moments and correlation](models/moments.md) | [`ew_cov`](#ew_cov) · [`ewm_moments`](#ewm_moments) · [`pca`](#pca) · [`marginal`](#marginal) · [`dist_fit`](#dist_fit) · [`dependence`](#dependence) · [`deco`](#deco) · [`rcov`](#rcov) · [`audit`](#audit) · [`garch`](#garch) · [`dcc`](#dcc) · [`realized`](#realized) · [`power_variation`](#power_variation) · [`tdigest`](#tdigest) · [`ddsketch`](#ddsketch) · [`spectral`](#spectral) |
+| [Clustering and classification](models/clustering.md) | [`kmeans`](#kmeans) · [`gmm`](#gmm) · [`micro`](#micro) · [`ew_class`](#ew_class) · [`hoeffding_tree_classifier`](#hoeffding_tree_classifier) |
+| [Sequential tests and regimes](models/regimes.md) | [`seqtest`](#seqtest) · [`corrchange`](#corrchange) · [`bocpd`](#bocpd) · [`hmm`](#hmm) · [`hawkes`](#hawkes) |
+| [Bandits and anomaly detection](models/bandits-anomalies.md) | [`bandit`](#bandit) · [`half_space_trees`](#half_space_trees) · [`random_cut_forest`](#random_cut_forest) |
+
+## Common fields by role
+
+Across model families, output fields fall into four operational roles:
+
+| role | common fields | where defined |
+|---|---|---|
+| **Predictions and estimates** | `pred_<t>`, `resid_<t>`, `coef`, `forecast_<h>_<t>`, `class`, `p_<label>`, `cluster`, `arm`, `score` | [Fields most models write](#fields-most-models-write) and each model's table |
+| **Uncertainty and intervals** | `pred_std_<t>`, `se_coef`, `lo_c<level>_<t>`, `hi_c<level>_<t>`, `conformal_p_<t>`, `q<level>_<t>`, `es<level>_<t>`, `var_<h>_<t>` | [`kalman`](#kalman), [`dist_fit`](#dist_fit), [`garch`](#garch), and [DIAGNOSTICS.md](DIAGNOSTICS.md#conformal-intervals) |
+| **Readiness and withholding** | `weight_sum`, `settled_frac`, `withheld_reason`, `support_coef`, `weight_sum_<t>`, `scored_clock`, `learned_clock` | [Fields most models write](#fields-most-models-write) and [What is not listed](#what-is-not-listed) |
+| **Diagnostics, scale, and breaks** | `sigma_<t>`, `zscore_<t>`, `huber_scale_<t>`, `mahal`, `p_change`, `run_length`, `flag`, `log_e_pos_<t>`, `lm_jump_<t>` | [What is not listed](#what-is-not-listed), [DIAGNOSTICS.md](DIAGNOSTICS.md), and [`bocpd`](#bocpd) / [`corrchange`](#corrchange) / [`seqtest`](#seqtest) |
 
 ## The fields of your own spec
 
@@ -157,11 +168,11 @@ the docs set it:
 | `emit_robust_se` (with optional `robust_se_types`, `"hc0"` and `"hc2"`), `ewridge`'s, `rls`'s and `huber`'s | [Can its t be trusted?](DIAGNOSTICS.md#can-its-t-be-trusted) |
 | `emit_clocks`, every model's | [Learn targets known late](how-to/learn-targets-known-late.md#check-that-it-worked), and the table of its two fields after this one |
 | `emit_target_weight`, every model's with a target: `weight_sum_<t>`, the weight `<t>`'s `min_weight` reads, beside `weight_sum` | [Warm-up gates](MODELS.md#warm-up-gates) |
-| `emit_huber_scale`, `huber`'s: `huber_scale_<t>`, the scale each row's cut is drawn in | [`huber`'s table](#huber), and its [entry](MODELS.md#huber--robust-regression) |
-| `emit_loglik` and `emit_mahal`, `kalman`'s: `loglik_<t>` and `mahal_<t>`, each target's out-of-sample Gaussian innovation log-likelihood and Mahalanobis distance | [`kalman`'s table](#kalman), and its [entry](MODELS.md#kalman--random-walk-β-dynamic-linear-model) |
-| `emit_n_atoms`, `krls`'s: `n_atoms`, the dictionary or window size before the row | [`krls`'s table](#krls), and its [entry](MODELS.md#krls--online-kernel-regression) |
-| `ew_cov`'s extra `stats`, its `lags` (`lag_corr_l<l>_<a>_<b>`), `pca` (`pc<j>_*`) and `mahal_quantiles` (`mahal_q<p>`) | its own [section](MODELS.md#ew_cov--exponentially-weighted-moments) and its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ew_cov) |
-| `seqtest`'s `a` and `b`, which replace its four fields with `log_e_a_<t>`, `log_e_b_<t>`, `wins_a_<t>` and `wins_b_<t>` | its own [section](MODELS.md#seqtest--a-sequential-test-of-a-sign-by-betting) and its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.seqtest) |
+| `emit_huber_scale`, `huber`'s: `huber_scale_<t>`, the scale each row's cut is drawn in | [`huber`'s table](#huber), and its [entry](models/linear.md#huber--robust-regression) |
+| `emit_loglik` and `emit_mahal`, `kalman`'s: `loglik_<t>` and `mahal_<t>`, each target's out-of-sample Gaussian innovation log-likelihood and Mahalanobis distance | [`kalman`'s table](#kalman), and its [entry](models/linear.md#kalman--random-walk-β-dynamic-linear-model) |
+| `emit_n_atoms`, `krls`'s: `n_atoms`, the dictionary or window size before the row | [`krls`'s table](#krls), and its [entry](models/linear.md#krls--online-kernel-regression) |
+| `ew_cov`'s extra `stats`, its `lags` (`lag_corr_l<l>_<a>_<b>`), `pca` (`pc<j>_*`) and `mahal_quantiles` (`mahal_q<p>`) | its own [section](models/moments.md#ew_cov--exponentially-weighted-moments) and its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ew_cov) |
+| `seqtest`'s `a` and `b`, which replace its four fields with `log_e_a_<t>`, `log_e_b_<t>`, `wins_a_<t>` and `wins_b_<t>` | its own [section](models/regimes.md#seqtest--a-sequential-test-of-a-sign-by-betting) and its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.seqtest) |
 | `deco`'s named blocks, which turn `u` and `rho` into one field per block and pair of blocks | its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.deco) |
 
 `emit_clocks` is the one switch every model takes, and it adds two fields:

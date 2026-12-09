@@ -32,21 +32,6 @@ REPO = Path(__file__).resolve().parent.parent
 #: what is not text.
 HISTORY = (
     "docs/records/*",
-    # The records filed beside the guides (docs/README.md, *Records*), kept as
-    # they were written.
-    "docs/ARROW-SOURCES.md",
-    "docs/BOOSTED-TREES.md",
-    "docs/CLUSTERING.md",
-    "docs/ENHANCEMENTS.md",
-    "docs/GBDT-ADAPTER.md",
-    "docs/HUBER.md",
-    "docs/IMPROVEMENTS.md",
-    "docs/MARGINAL-LAGS-AND-BINS.md",
-    "docs/PLAN.md",
-    "docs/README-ITERATIONS.md",
-    "docs/REVIEW-*.md",
-    "docs/SIMPLIFICATION.md",
-    "docs/WARMUP-AND-CONVERGENCE.md",
     ".claude/*",
     "uv.lock",
     "Cargo.lock",
@@ -66,6 +51,7 @@ DEFERRED = (
 #: The guides, held to every rule but the one of `po.` in messages.
 GUIDES = (
     "docs/*.md",
+    "docs/models/*",
     "docs/how-to/*",
     "docs/tutorials/*",
     "docs/explanation/*",

@@ -84,6 +84,15 @@ FAMILIES: dict[str, tuple[str, ...]] = {
     "Bandits and anomaly detection": ("bandit", "half_space_trees", "random_cut_forest"),
 }
 
+#: Family page filename stem under `docs/models/` for each family in `FAMILIES`.
+FAMILY_SLUGS: dict[str, str] = {
+    "Linear models": "linear",
+    "Moments and correlation": "moments",
+    "Clustering and classification": "clustering",
+    "Sequential tests and regimes": "regimes",
+    "Bandits and anomaly detection": "bandits-anomalies",
+}
+
 #: Where the four fields most models write are defined in full.
 SHARED = "([shared field](#fields-most-models-write))"
 
@@ -938,29 +947,29 @@ OPTIONAL: list[tuple[str, str]] = [
     ),
     (
         "`emit_huber_scale`, `huber`'s: `huber_scale_<t>`, the scale each row's cut is drawn in",
-        "[`huber`'s table](#huber), and its [entry](MODELS.md#huber--robust-regression)",
+        "[`huber`'s table](#huber), and its [entry](models/linear.md#huber--robust-regression)",
     ),
     (
         "`emit_loglik` and `emit_mahal`, `kalman`'s: `loglik_<t>` and `mahal_<t>`, each target's "
         "out-of-sample Gaussian innovation log-likelihood and Mahalanobis distance",
         "[`kalman`'s table](#kalman), and its "
-        "[entry](MODELS.md#kalman--random-walk-β-dynamic-linear-model)",
+        "[entry](models/linear.md#kalman--random-walk-β-dynamic-linear-model)",
     ),
     (
         "`emit_n_atoms`, `krls`'s: `n_atoms`, the dictionary or window size before the row",
-        "[`krls`'s table](#krls), and its [entry](MODELS.md#krls--online-kernel-regression)",
+        "[`krls`'s table](#krls), and its [entry](models/linear.md#krls--online-kernel-regression)",
     ),
     (
         "`ew_cov`'s extra `stats`, its `lags` (`lag_corr_l<l>_<a>_<b>`), `pca` (`pc<j>_*`) and "
         "`mahal_quantiles` (`mahal_q<p>`)",
-        "its own [section](MODELS.md#ew_cov--exponentially-weighted-moments) and its "
+        "its own [section](models/moments.md#ew_cov--exponentially-weighted-moments) and its "
         "[docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ew_cov)",
     ),
     (
         "`seqtest`'s `a` and `b`, which replace its four fields with `log_e_a_<t>`, "
         "`log_e_b_<t>`, `wins_a_<t>` and `wins_b_<t>`",
-        "its own [section](MODELS.md#seqtest--a-sequential-test-of-a-sign-by-betting) and its "
-        "[docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.seqtest)",
+        "its own [section](models/regimes.md#seqtest--a-sequential-test-of-a-sign-by-betting) "
+        "and its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.seqtest)",
     ),
     (
         "`deco`'s named blocks, which turn `u` and `rho` into one field per block and pair of "
@@ -1146,7 +1155,45 @@ def call(name: str) -> str:
     return f'rp.spec.{name}("m", {args})'.replace("'", '"')
 
 
+#: Common fields grouped by operational role for the quick-index table at the top of the page.
+ROLE_INDEX: list[tuple[str, str, str]] = [
+    (
+        "**Predictions and estimates**",
+        "`pred_<t>`, `resid_<t>`, `coef`, `forecast_<h>_<t>`, `class`, `p_<label>`, "
+        "`cluster`, `arm`, `score`",
+        "[Fields most models write](#fields-most-models-write) and each model's table",
+    ),
+    (
+        "**Uncertainty and intervals**",
+        "`pred_std_<t>`, `se_coef`, `lo_c<level>_<t>`, `hi_c<level>_<t>`, "
+        "`conformal_p_<t>`, `q<level>_<t>`, `es<level>_<t>`, `var_<h>_<t>`",
+        "[`kalman`](#kalman), [`dist_fit`](#dist_fit), [`garch`](#garch), and "
+        "[DIAGNOSTICS.md](DIAGNOSTICS.md#conformal-intervals)",
+    ),
+    (
+        "**Readiness and withholding**",
+        "`weight_sum`, `settled_frac`, `withheld_reason`, `support_coef`, "
+        "`weight_sum_<t>`, `scored_clock`, `learned_clock`",
+        "[Fields most models write](#fields-most-models-write) and "
+        "[What is not listed](#what-is-not-listed)",
+    ),
+    (
+        "**Diagnostics, scale, and breaks**",
+        "`sigma_<t>`, `zscore_<t>`, `huber_scale_<t>`, `mahal`, `p_change`, "
+        "`run_length`, `flag`, `log_e_pos_<t>`, `lm_jump_<t>`",
+        "[What is not listed](#what-is-not-listed), [DIAGNOSTICS.md](DIAGNOSTICS.md), and "
+        "[`bocpd`](#bocpd) / [`corrchange`](#corrchange) / [`seqtest`](#seqtest)",
+    ),
+]
+
+
 READING = f"""\
+## Common fields by role
+
+Across model families, output fields fall into four operational roles:
+
+{table(("role", "common fields", "where defined"), ROLE_INDEX)}
+
 ## The fields of your own spec
 
 A spec of your own can carry a grid, several targets or another name, and
@@ -1376,9 +1423,9 @@ def main() -> None:
     print("| family | models |")
     print("|---|---|")
     for family, names in FAMILIES.items():
-        anchor = family.lower().replace(" ", "-")
+        slug = FAMILY_SLUGS[family]
         links = " · ".join(f"[`{name}`](#{name})" for name in names)
-        print(f"| [{family}](MODELS.md#{anchor}) | {links} |")
+        print(f"| [{family}](models/{slug}.md) | {links} |")
     print()
     print(READING)
     for names in FAMILIES.values():
