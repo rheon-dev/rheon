@@ -1073,11 +1073,21 @@ mod tests {
         let root = &m.trees[0].nodes[0];
         let left = &m.trees[0].nodes[root.left as usize];
         let right = &m.trees[0].nodes[root.right as usize];
-        let want_lwt = log_avg_exp(
-            root.log_weight,
-            left.log_weight_tree + right.log_weight_tree,
-        );
+        // The CTW recursion written out, not the module's `log_avg_exp`:
+        // ln(½e^w + ½e^(lwt_L + lwt_R)), every term of moderate size here.
+        let want_lwt = (0.5 * root.log_weight.exp()
+            + 0.5 * (left.log_weight_tree + right.log_weight_tree).exp())
+        .ln();
         assert!((root.log_weight_tree - want_lwt).abs() < 1e-14);
+        // The root's own weight at the split, from the closed form: the three
+        // prequential probabilities 3/4, 1/6 and, before row 3, (1 + ½)/(3 +
+        // 1) = 3/8 (Mourtada et al. Eq. 5).
+        let want_root = (0.75f64 * (1.0 / 6.0) * 0.375).ln();
+        assert!(
+            (root.log_weight - want_root).abs() < 1e-14,
+            "{}",
+            root.log_weight
+        );
 
         // Verify top-down prediction equals exact closed-form 2-pruning mixture:
         // (0.5 * exp(w_root) * p_root + 0.5 * exp(lwt_L + lwt_R) * p_leaf) / exp(lwt_root).

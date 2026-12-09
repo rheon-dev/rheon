@@ -80,6 +80,136 @@ fn ridge_leaf_matches_exact_batch_ridge_lu_oracle() {
     assert!(leaf.sound(k, &cfg));
 }
 
+/// The standardized ridge leaf's fit, written from its definition and solved
+/// by `faer`'s partial-pivot LU: with `z_j = (x_j − m_j)/s_j` (`m`, `s` the
+/// rows' weighted mean and population sd) and `W` the rows' weight,
+///
+/// ```text
+/// (ZᵀΩZ/W + (ridge/W) I) b = ZᵀΩ(y − ȳ)/W + (ridge/W) (s ⊙ prior),   β = b / s
+/// ```
+///
+/// the prior shrinking the slopes toward `prior` in standardized units.
+/// Returns `(intercept, β)`.
+fn standardized_ridge_oracle(
+    xs: &[[f64; 4]],
+    ys: &[f64],
+    ws: &[f64],
+    ridge: f64,
+    prior: Option<&[f64]>,
+) -> (f64, Vec<f64>) {
+    let k = 4;
+    let w_tot: f64 = ws.iter().sum();
+    let mut m = [0.0; 4];
+    let mut y_bar = 0.0;
+    for ((x, &y), &w) in xs.iter().zip(ys).zip(ws) {
+        for j in 0..k {
+            m[j] += w * x[j] / w_tot;
+        }
+        y_bar += w * y / w_tot;
+    }
+    let mut s = [0.0; 4];
+    for (x, &w) in xs.iter().zip(ws) {
+        for j in 0..k {
+            s[j] += w * (x[j] - m[j]) * (x[j] - m[j]) / w_tot;
+        }
+    }
+    for v in &mut s {
+        *v = v.sqrt();
+    }
+    let pen = ridge / w_tot;
+    let mut a = Mat::<f64>::zeros(k, k);
+    let mut b = Mat::<f64>::zeros(k, 1);
+    for ((x, &y), &w) in xs.iter().zip(ys).zip(ws) {
+        for i in 0..k {
+            let zi = (x[i] - m[i]) / s[i];
+            b[(i, 0)] += w * zi * (y - y_bar) / w_tot;
+            for j in 0..k {
+                a[(i, j)] += w * zi * (x[j] - m[j]) / s[j] / w_tot;
+            }
+        }
+    }
+    for i in 0..k {
+        a[(i, i)] += pen;
+        if let Some(p) = prior {
+            b[(i, 0)] += pen * s[i] * p[i];
+        }
+    }
+    let bz = a.partial_piv_lu().solve(&b);
+    let beta: Vec<f64> = (0..k).map(|j| bz[(j, 0)] / s[j]).collect();
+    let intercept = y_bar - (0..k).map(|j| beta[j] * m[j]).sum::<f64>();
+    (intercept, beta)
+}
+
+/// The standardized ridge leaf (`standardize = true`, the default) against
+/// [`standardized_ridge_oracle`], at the root and in a child that inherits
+/// the parent's slopes as its prior across a split. Features on scales from
+/// 0.25 to 5 and weights 0.5 and 2: the standardization is what the oracle
+/// checks.
+#[test]
+fn standardized_ridge_leaf_and_its_inherited_prior_match_a_faer_oracle() {
+    let ridge = 40.0;
+    let cfg = LeafLinearCfg {
+        kind: LeafLinearKind::Ridge,
+        ridge,
+        standardize: true,
+        ..Default::default()
+    };
+    let mut s = 0x0516_7d2e_u64;
+    let mut draw = |slope: [f64; 4], n: usize| {
+        let mut xs = Vec::new();
+        let mut ys = Vec::new();
+        let mut ws = Vec::new();
+        for i in 0..n {
+            let x = [
+                lcg(&mut s) * 2.0,
+                lcg(&mut s) * 5.0 + 3.0,
+                lcg(&mut s) * 0.25 - 1.0,
+                lcg(&mut s) * 3.0,
+            ];
+            let y = 1.5 + (0..4).map(|j| slope[j] * x[j]).sum::<f64>() + 0.3 * lcg(&mut s);
+            xs.push(x);
+            ys.push(y);
+            ws.push(if i % 3 == 0 { 2.0 } else { 0.5 });
+        }
+        (xs, ys, ws)
+    };
+    let x_test = [0.7, 5.2, -0.8, 1.3];
+    let predict = |(c, b): &(f64, Vec<f64>)| c + (0..4).map(|j| b[j] * x_test[j]).sum::<f64>();
+
+    let (px, py, pw) = draw([2.0, -3.5, 0.75, -0.4], 200);
+    let mut parent = LeafLinear::new(4, &cfg);
+    for (i, ((x, &y), &w)) in px.iter().zip(&py).zip(&pw).enumerate() {
+        parent.update(x, y, w, 0.0, i > 0, RegLeafPrediction::Model, &cfg);
+    }
+    let parent_fit = standardized_ridge_oracle(&px, &py, &pw, ridge, None);
+    let got = parent.predict_model(&x_test).unwrap();
+    let want = predict(&parent_fit);
+    assert!(
+        (got - want).abs() < 1e-10 * want.abs().max(1.0),
+        "root: got {got}, faer {want}"
+    );
+
+    // The child's region has other slopes; the prior pulls toward the parent's.
+    let mut child = parent.inherit();
+    let (cx, cy, cw) = draw([1.0, -2.0, 3.0, 0.5], 60);
+    for (i, ((x, &y), &w)) in cx.iter().zip(&cy).zip(&cw).enumerate() {
+        child.update(x, y, w, 0.0, i > 0, RegLeafPrediction::Model, &cfg);
+    }
+    let child_fit = standardized_ridge_oracle(&cx, &cy, &cw, ridge, Some(&parent_fit.1));
+    let got = child.predict_model(&x_test).unwrap();
+    let want = predict(&child_fit);
+    assert!(
+        (got - want).abs() < 1e-10 * want.abs().max(1.0),
+        "child: got {got}, faer {want}"
+    );
+    // And the prior is felt: without it the fit is another one.
+    let free = predict(&standardized_ridge_oracle(&cx, &cy, &cw, ridge, None));
+    assert!(
+        (free - want).abs() > 1e-3,
+        "the prior moved nothing: {free} vs {want}"
+    );
+}
+
 fn lcg(state: &mut u64) -> f64 {
     *state = state
         .wrapping_mul(6364136223846793005)

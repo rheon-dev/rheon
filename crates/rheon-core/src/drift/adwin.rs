@@ -73,7 +73,11 @@
 //! paper's ADWIN2 does, so a change is flagged again as the old rows left in
 //! `W1` are found and dropped.
 //!
-//! The one `libm` call, `ln` in `d`, decides a comparison and enters no state.
+//! The two logarithms in `d` are the pure-Rust `libm` crate's, not the
+//! platform's: `d` decides a cut, a discrete outcome taken at the rounding
+//! (`|u0/n0 − u1/n1| > ε`), and a cut that went one way on one platform and
+//! the other on another changes the window for good (under a forest or an
+//! adaptive tree, which tree stands). Neither enters the state.
 
 use std::collections::VecDeque;
 
@@ -522,7 +526,7 @@ impl Adwin {
             let mut reduce = false;
             let (mut n0, mut n1, mut u0, mut u1) = (0.0, self.width, 0.0, self.total);
             // The width holds until a cut, after which the scan starts over.
-            let d = (2.0 * self.width.ln() / self.delta).ln();
+            let d = libm::log(2.0 * libm::log(self.width) / self.delta);
             let r = self.range_now();
             'scan: for idx in (0..self.levels.len()).rev() {
                 let size = (1u64 << idx) as f64;

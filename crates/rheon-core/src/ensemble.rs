@@ -158,6 +158,24 @@ pub trait EnsembleMember: Clone {
         out: &mut Step,
     );
 
+    /// Learn `row` with multiplicity `k >= 1`: as `k` copies of it at
+    /// weight `weight`, which the default takes as one step at weight
+    /// `k·weight` (a frequency weight). A member that counts rows (an
+    /// effective sample size) may override it to count `k` of them.
+    fn member_step_repeated_into(
+        &mut self,
+        x: &[f64],
+        y: &[Option<f64>],
+        d_clock: f64,
+        weight: f64,
+        k: u64,
+        out: &mut Step,
+    ) {
+        let w = weight * (k as f64);
+        let w = if w.is_finite() { w } else { weight };
+        self.member_step_into(x, y, d_clock, w, out);
+    }
+
     /// Propagate a per-member packed state byte cap (`None` restores default).
     ///
     /// # Errors
@@ -711,10 +729,13 @@ pub(crate) struct MemberRow<'a> {
     pub weight: f64,
 }
 
-/// Step `member` `k` times on the same observation `row`, passing
-/// `pending_d_clock + row.d_clock` on the first step and `0.0` on repeats
-/// `1..k` so clock-decayed learners advance by the true elapsed clock exactly
-/// once. When `k == 0`, accumulates `row.d_clock` into `pending_d_clock`.
+/// Step `member` on `row` with multiplicity `k` (its resampling count):
+/// one step at weight `k·w` ([`EnsembleMember::member_step_repeated_into`]),
+/// passing `pending_d_clock + row.d_clock` so a clock-decayed learner
+/// advances by the true elapsed clock once. A row costs one member step
+/// whatever `k` is, where `k` repeated steps cost `k` (a boosting rate
+/// reaches thousands when a long-correct member is first wrong). When `k ==
+/// 0`, accumulates `row.d_clock` into `pending_d_clock`.
 #[inline]
 pub(crate) fn step_member_k<M: EnsembleMember>(
     member: &mut M,
@@ -736,8 +757,5 @@ pub(crate) fn step_member_k<M: EnsembleMember>(
         row.d_clock
     };
     *pending_d_clock = 0.0;
-    member.member_step_into(row.x, row.y, first_d, row.weight, scratch);
-    for _ in 1..k {
-        member.member_step_into(row.x, row.y, 0.0, row.weight, scratch);
-    }
+    member.member_step_repeated_into(row.x, row.y, first_d, row.weight, k as u64, scratch);
 }

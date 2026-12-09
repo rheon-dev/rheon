@@ -985,13 +985,20 @@ mod tests {
         let root = &m.targets[0].trees[0].nodes[0];
         assert!((root.log_weight - (-8.0)).abs() < 1e-14);
         assert!((root.mean - 3.0).abs() < 1e-14);
-        let want_lwt = log_avg_exp(-8.0, 0.0);
+        // The CTW recursion written out, not the module's `log_avg_exp`:
+        // ln(½e^w + ½e^(lwt_L + lwt_R)) with the children's 0.
+        let want_lwt = (0.5 * (-8.0f64).exp() + 0.5).ln();
         assert!((root.log_weight_tree - want_lwt).abs() < 1e-14);
 
-        // Matches river 0.26.1's exact CTW value 4.999329299739067 for x > threshold.
+        // river 0.26.1's AMFRegressor predicts 4.999329299739067 at x = 2 on
+        // these two rows (a literal from river, not a value this module
+        // computed): the root's 3 at weight ½e^(w - lwt), the leaf's 5 at the
+        // rest. Two rounding errors of it.
         let p = m.predict(&[2.0], 1.0).pred[0];
-        let alpha = 0.5 * (-8.0 - want_lwt).exp();
-        let want_p = alpha * 3.0 + (1.0 - alpha) * 5.0;
-        assert!((p - want_p).abs() < 1e-14);
+        let river = 4.999_329_299_739_067;
+        assert!(
+            (p - river).abs() <= 2.0 * f64::EPSILON * river,
+            "AMF predicts {p} where river predicts {river}"
+        );
     }
 }

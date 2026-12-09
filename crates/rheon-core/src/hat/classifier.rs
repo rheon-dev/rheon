@@ -1784,4 +1784,94 @@ mod tests {
         let back = rmp_serde::from_slice::<HatClassifier>(&bytes).unwrap();
         assert_eq!(back.validate_restored().unwrap(), m);
     }
+
+    /// While an alternate subtree grows beside a branch, the branch it hangs
+    /// on keeps its own test: a split inside the alternate attaches to the
+    /// alternate, and the main branch's feature, threshold and children are
+    /// the ones it had (river overwrote the main branch on the alternate
+    /// leaf's first split). Checked on every row an alternate lives, until a
+    /// swap or prune compacts the tree, and the alternate must have split.
+    #[test]
+    fn an_alternate_that_splits_leaves_its_main_branch_intact() {
+        let mut m = HatClassifier::new(HatClassifierCfg {
+            n_features: 3,
+            n_classes: 2,
+            grace_period: 30.0,
+            delta: 0.01,
+            drift_window_threshold: 400,
+            drift_delta: 0.02,
+            seed: 19,
+            ..Default::default()
+        })
+        .unwrap();
+        let mut s = 0x9001_u64;
+        let mut next_u = || {
+            s = s
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            ((s >> 11) as f64) / ((1u64 << 53) as f64)
+        };
+        // Per branch with a live alternate: its test and its children when
+        // the alternate was first seen.
+        let mut held: std::collections::BTreeMap<usize, (u32, u64, NodeRef, NodeRef)> =
+            std::collections::BTreeMap::new();
+        let mut alt_splits = 0usize;
+        let mut resolved = (0u64, 0u64);
+        for i in 0..2400 {
+            let x = [
+                next_u() * 2.0 - 1.0,
+                next_u() * 2.0 - 1.0,
+                next_u() * 2.0 - 1.0,
+            ];
+            // The concept turns at row 500 (x[1] takes over from x[0]).
+            let y = if i < 500 { x[0] > 0.0 } else { x[1] > 0.0 };
+            m.step(&x, &[Some(f64::from(u8::from(y)))], 1.0, 1.0);
+            let now = (m.n_switch_alternate_trees, m.n_pruned_alternate_trees);
+            if now != resolved {
+                // A swap or prune compacts the arrays: start again.
+                held.clear();
+                resolved = now;
+            }
+            for (bi, b) in m.branches.iter().enumerate() {
+                let Some(alt) = b.alternate else {
+                    held.remove(&bi);
+                    continue;
+                };
+                if matches!(alt, NodeRef::Branch(_)) {
+                    alt_splits += 1;
+                }
+                let main = (b.feature, b.threshold.to_bits(), b.left, b.right);
+                let before = *held.entry(bi).or_insert(main);
+                // A child leaf of the main branch may split in turn (it is
+                // then a branch of the main subtree); the branch's own test
+                // never changes, and neither child is the alternate's.
+                assert_eq!(
+                    (before.0, before.1),
+                    (main.0, main.1),
+                    "row {i}: branch {bi}"
+                );
+                assert!(main.2 != alt && main.3 != alt, "row {i}: branch {bi}");
+                for (was, is) in [(before.2, main.2), (before.3, main.3)] {
+                    if was != is {
+                        let NodeRef::Leaf(l) = was else {
+                            panic!("row {i}: branch {bi}'s child {was:?} became {is:?}");
+                        };
+                        // Its own split: a branch one level down. A split of
+                        // the alternate's leaf sits at the branch's own depth.
+                        let NodeRef::Branch(nb) = is else {
+                            panic!("row {i}: branch {bi}'s leaf {l} replaced by {is:?}");
+                        };
+                        assert_eq!(
+                            m.branches[nb as usize].depth,
+                            b.depth + 1,
+                            "row {i}: branch {bi}'s leaf {l} replaced by another split"
+                        );
+                    }
+                }
+                held.insert(bi, main);
+            }
+        }
+        assert!(m.n_alternate_trees() > 0, "the turn grew no alternate");
+        assert!(alt_splits > 0, "no alternate split while it lived");
+    }
 }
