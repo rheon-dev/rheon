@@ -622,14 +622,19 @@ fn a_deep_shortfall_is_the_standard_ones_moved_and_scaled() {
 /// takes any other, is the information: the identity Jacobian.
 #[test]
 fn the_information_through_the_identity_is_the_information() {
-    for th in [theta_of(1.5, 0.5, 1.0, 2.0), theta_of(0.8, -0.3, -1.0, 0.4)] {
+    for th in [
+        theta_of(1.5, 0.5, 1.0, 2.0),
+        theta_of(0.8, -0.3, -1.0, 0.4),
+        theta_of(8.0, 3.0, 0.5, 1.5),
+        theta_of(40.0, -10.0, -2.0, 0.7),
+    ] {
         let eye: [[f64; 4]; 4] =
             std::array::from_fn(|r| std::array::from_fn(|c| f64::from(u8::from(r == c))));
         let got = expected_info_phi(&th, &eye);
         let want = expected_info(&th);
         for (k, (g, w)) in got.iter().zip(want).enumerate() {
             assert!(
-                (g - w).abs() <= 1e-10 * w.abs().max(1e-3),
+                (g - w).abs() <= 1e-12 * w.abs().max(1e-3),
                 "{th:?} slot {k}: {g} vs {w}"
             );
         }
