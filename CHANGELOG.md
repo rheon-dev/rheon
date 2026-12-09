@@ -34,6 +34,27 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **A feature that only jitters within a few rounding steps of one value has
+  no spread** (PLAN 602): a deviation within `8ε` of the larger of the value
+  and its mean is read as none in that feature's own variance, in every
+  model that standardizes a feature (`ewridge`, `lasso`, `huber`,
+  `quantile`, `sgd`, `pa`, `ftrl`, `kalman`, `deco`, `kmeans`, `micro`),
+  `ew_cov`'s variances, a target's own spread and `ewm_moments`' central
+  moments. Such a feature, `1 ± 1e-15` say, kept a variance of about `1e-31`
+  of its level squared, and when it then moved by 1 a standardizing model
+  read a move of `1e15` standard deviations: its prediction at the move
+  reached `1e11` to `1e30`. It now has a variance of exactly 0, and every
+  model predicts on it what it does on a feature held at one value. A
+  co-moment between two features or with a target, and a mean, take the
+  whole deviation, so a feature that moved and then holds keeps the slope it
+  learned at every level. `sgd` and `pa` read a feature with no spread as
+  no information (`z = 0`), as `expectile` gives a constant feature a
+  slope of 0: they learn nothing from it until it varies, and their
+  coefficient on it stays where it was. A spread of a few hundred rounding
+  steps or more is read as before. The release comparison moves no bit. A
+  saved state goes on from the variances it holds, which new jitter no
+  longer adds to.
+
 - **The spec builders give a conformal interval whose targets arrive late
   `conformal_rate="auto"` by default** (PLAN 603): under `embargo`,
   `label_clock` or a formula target, the interval's step shrinks with the
@@ -48,6 +69,7 @@ functions or window operators, outside the `Moves:` grammar.
   To load such a bank against specs built today, pass `conformal_rate=0.05`
   to the builder. Moves: `*.lo_*`, `*.hi_*`, `*.coverage_*` (a builder's
   delayed spec that left `conformal_rate` out).
+
 - **The Arrow export's strings leave as `large_string`** (PLAN 483/484, the
   export trap): `fit_predict_arrow` and `predict_arrow` hand `withheld_reason`
   and `ew_class`'s labels out as a dictionary of `large_string` names over
@@ -56,6 +78,7 @@ functions or window operators, outside the `Moves:` grammar.
   pyarrow 25 could not cast to a string (it has no `take` of a view array by
   `uint32` keys) and ClickHouse 24.8 refused. The keys, the field metadata
   that makes polars read an `Enum`, and every value are as before.
+
 - **A weight is exactly 0 or between `1e-100` and `1e100` in magnitude, and
   a float clock at most `1e100`** (PLAN 657): the range is stated once, in
   DATA-QUALITY.md's "The range of numbers". A weight other than 0 below
@@ -1339,6 +1362,13 @@ functions or window operators, outside the `Moves:` grammar.
 
 
 ### Performance
+
+- **The resolution check costs a standardizing update up to about 5%**
+  (PLAN 602): one comparison a feature a row in `EwCov`'s update and in
+  `sgd`'s standardizing. Measured on an Apple M4 Pro, interleaved: `ewridge`
+  at 20 features without a solve 1.055x, at 5 features with a solve each
+  row 1.003x; `sgd` at 5 and 20 features 1.028x and 1.002x; `kalman` at 5
+  0.992x.
 
 - **A `prior_from` parent's coefficients are read in place, and its priors
   serve every child as they are** (PLAN 662); every output and saved state

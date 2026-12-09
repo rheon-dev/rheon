@@ -2232,7 +2232,8 @@ mod tests {
                 let (a, b) = (w_sum / w_new, w / w_new);
                 for i in 0..p {
                     let dlt = crate::comp::dev(row[i], mean[i], mean_lo[i]);
-                    var[i] = a * var[i] + a * b * dlt * dlt;
+                    let r = crate::comp::resolved(dlt, row[i], mean[i]);
+                    var[i] = a * var[i] + a * b * r * r;
                     crate::comp::add(&mut mean[i], &mut mean_lo[i], b * dlt);
                 }
                 w_sum = w_new;
