@@ -72,7 +72,7 @@ Real market feeds include overnight closures, weekends, day boundaries, and late
 
 **A [session](../GLOSSARY.md#time) column marks deliberate boundaries where raw clock jumps should be overridden.** Whenever the session value changes, rheon replaces the raw clock delta with `session_gap` (still capped by `gap_cap`). Passing `session_gap="reset"` [resets](../GLOSSARY.md#time) model state cleanly at each new session, while `group_close="session"` closes the group on the change without stepping. For fixed daily exchange hours, pair `clock=rp.ops.active_time(...)` with `weight=rp.ops.in_periods(...)`. That strictly increasing open-hours clock avoids tied overnight timestamps while letting the model learn and decay only inside open sessions (and predict without aging outside them).
 
-**Lag-based models flush their row buffers at every [clock break](../GLOSSARY.md#time).** A clock break occurs whenever `gap_cap` truncates a step or the session changes. Flushing buffered lags prevents pairing a row right after an outage or overnight open with a stale pre-break observation.
+**Lag-based models flush their row buffers at every [clock break](../GLOSSARY.md#time).** A clock break occurs whenever `gap_cap` truncates a step or the session changes. Flushing buffered lags prevents pairing a row right after an outage or overnight open with a stale pre-break observation. [Window operators](../GLOSSARY.md#fitting-a-model) start over at a break for the same reason: they describe the last few rows or minutes, which a halt interrupts. A fit describes a relation that outlasts a halt, so it keeps what it learned and ages by `gap_cap`.
 
 **Negative clock steps cannot be decayed, so the bank rejects, resets, or skips them.** Running sums hold no row array for inserting out-of-order arrivals, and a negative $\Delta t$ yields $2^{-\Delta t / H} > 1$, amplifying past weights instead of shrinking them. Within a session, any [step back](../GLOSSARY.md#time) causes the bank to refuse the [chunk](../GLOSSARY.md#the-model-bank-and-what-it-reads) by default. You can override that policy with `restart_after_step_back` (resetting the model on jumps larger than the threshold) or `on_step_back="skip"` (dropping late rows with null outputs and no learning). Clock values that move backward *across* a session change are allowed because `session_gap` replaces the clock delta ([Why you set the row order](chunk-invariance-and-streaming.md#why-you-set-the-row-order)).
 
@@ -181,6 +181,27 @@ A row carries three times. Its **predict time** is its own clock value: the mode
 6. **Reach.** A model that forecasts ahead, such as `holt` or `kalman`, forecasts from the newest learned row's clock to the predicted row's clock.
 7. **Breaks.** A step longer than `gap_cap`, or a session change, is a [clock break](../GLOSSARY.md#time). Across it a fit keeps what it learned and ages by `gap_cap`. Lags and [window operators](../GLOSSARY.md#fitting-a-model), which describe the last few rows, start over.
 8. **Floats.** A delay is checked as a difference of two clock values, never by adding the delay to a clock. On a float clock a sum such as `t + 0.1` rounds, and the rounded value could come before the true instant, so the bank never forms it. A `label_clock` column you build as `clock + delay` on a float clock has already rounded: print `label - clock` and check it is the delay, or give one shared delay as `embargo`.
+
+**The bank does not guard a `label_clock` on a float clock, so check the column you build.** The rounding happens in your column, and to the bank a label that rounded below `clock + delay` is a label known early, which it learns early. A guard would also hold back a correct label that equals a clock value. Print `label - clock` and compare it with the delay you meant:
+
+```python
+import polars as pl
+
+# 1. A float clock, and a label time built as clock + 0.1 in a column.
+pl.DataFrame({"t": [0.1 * i for i in range(1, 2_001)]}).with_columns(
+    label=pl.col("t") + 0.1,
+).write_parquet("rows.parquet")
+
+# 2. The delay each row really has, as the bank reads it: label - clock.
+delay = pl.scan_parquet("rows.parquet").select(d=pl.col("label") - pl.col("t")).collect()["d"]
+print(f"shortest {delay.min()!r}, longest {delay.max()!r}, {(delay != 0.1).sum()} of {delay.len()} not exactly 0.1")
+```
+
+```text
+shortest 0.09999999999999432, longest 0.10000000000000142, 1999 of 2000 not exactly 0.1
+```
+
+Differences in the last digits, as here, are the rounding of float addition and move a fit by nothing a test could see. A difference that is larger, or a label that falls before its own clock, means the column is wrong: the bank refuses a label before its clock, and learns one that is too early before its target is known. For one shared delay, give `embargo` and no column is needed.
 
 For a model that is a sum over rows, the rules fit in one sentence: the fit under any delay is the fit with no delay, less the rows not yet learned.
 

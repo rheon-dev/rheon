@@ -66,6 +66,9 @@ shows them at work.
     rows a model learns from, finite and above ``0``, and required with
     ``clock``. The ceiling also caps the step a run of skipped rows hands the
     row after them, however long the run. A step the ceiling cut is a break.
+    Across a break a fit keeps what it learned and ages by ``gap_cap``, since
+    a fit describes a relation that outlasts a halt. Lags and window
+    operators, which describe the last few rows, start over.
     ``ew_cov`` and ``marginal`` clear their lagged co-moments there, and
     ``rcov`` and ``corrchange`` their rings, because a lag counts rows, and the
     row before such a gap is not one row back from the row after it. A break

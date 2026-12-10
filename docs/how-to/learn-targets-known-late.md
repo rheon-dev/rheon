@@ -70,6 +70,8 @@ Key `embargo` rules across clocks, boundaries, and memory caps:
 2. **Pass `label_clock="<col>"` to the spec.** Each row is predicted immediately, buffered, and learned at the first row whose clock reaches its `label_clock` time. Its residual and conformal interval are evaluated against the prediction and interval originally served on that row.
 3. **Fit the bank.**
 
+On a float clock, check the column before you fit: `label_clock` is not guarded, and a `clock + delay` that rounded below the true instant is read as a target known early. Print `label - clock` (`pl.scan_parquet("flights.parquet").select(pl.col("label") - pl.col("t"))`, in your column names) and compare it with the delay you meant. [When a row is known, learned and aged](../explanation/time-and-decay.md#when-a-row-is-known-learned-and-aged) shows the check on a float clock with its output.
+
 This self-contained recipe generates 20,000 flights departing every 10 minutes whose delays become known at landing, then verifies 90% conformal coverage:
 
 <details>
