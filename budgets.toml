@@ -68,11 +68,11 @@ rss = 0.30
 
 [instructions.ewridge_k5]
 what = "ewridge, 5 features, 1 target, half-life 1000: AnyModel::step_into, into one kept Step"
-budget = 2388293
+budget = 2497431
 
 [instructions.ewridge_k20]
 what = "ewridge, 20 features, 1 target, half-life 1000: AnyModel::step_into, into one kept Step"
-budget = 6009056
+budget = 6214194
 
 [instructions.ewridge_k200]
 what = "ewridge, 200 features, 1 target, half-life 1000, min_weight 200, the default schedule: AnyModel::step_into, into one kept Step"
@@ -80,27 +80,27 @@ budget = 262110578
 
 [instructions.ewridge_gram_t10]
 what = "ewridge, 50 features, 10 targets, gram_block_rows 64, pairwise, a solve every 400: AnyModel::step_into, into one kept Step, the targets folded into the block's merge"
-budget = 13878377
+budget = 14338105
 
 [instructions.huber_k20]
 what = "huber, 20 features, 1 target, half-life 1000, the MAD scale: AnyModel::step_into, into one kept Step"
-budget = 5959650
+budget = 6269737
 
 [instructions.huber_k20_sets]
 what = "huber, 20 features, 1 target, half-life 1000, the MAD scale, feature sets of 5, 10 and 20 features: AnyModel::step_into, into one kept Step"
-budget = 7741639
+budget = 8060416
 
 [instructions.huber_k20_sum]
 what = "huber, 20 features, 1 target, half-life 1000, the MAD scale, ridge_scale sum: AnyModel::step_into, into one kept Step"
-budget = 6094848
+budget = 6405217
 
 [instructions.huber_k20_refit]
 what = "huber, 20 features, 1 target, half-life 1000, the MAD scale, the refit of the first 2,500 rows on the block's 500th row: AnyModel::step_into, into one kept Step"
-budget = 48112220
+budget = 52321390
 
 [instructions.sgd]
 what = "sgd, 20 features, squared loss, learning rate 0.01, standardized: AnyModel::step_into, into one kept Step"
-budget = 2647026
+budget = 2703026
 
 [instructions.sgd_huber]
 what = "sgd, 20 features, Huber loss in the MAD scale, learning rate 0.01, standardized: AnyModel::step_into, into one kept Step"
@@ -112,7 +112,7 @@ budget = 32560979
 
 [instructions.pa]
 what = "pa, 20 features, standardized: AnyModel::step_into, into one kept Step"
-budget = 2015180
+budget = 2098180
 
 # No budget yet: CI's Valgrind count of the first run sets it (`scripts/budgets.py apply`).
 [instructions.glm_k20]
@@ -139,11 +139,11 @@ budget = 23908477
 
 [instructions.kmeans]
 what = "kmeans, 4 features, 8 clusters, standardized: AnyModel::step_into, into one kept Step"
-budget = 3269850
+budget = 3358850
 
 [instructions.micro]
 what = "micro, 4 features, eps 1: AnyModel::step_into, into one kept Step"
-budget = 1808214
+budget = 1927950
 
 [instructions.kalman]
 what = "kalman, 20 features, coef half-life 2000: AnyModel::step_into, into one kept Step"
@@ -183,19 +183,19 @@ budget = 54603214
 
 [instructions.ew_cov]
 what = "ew_cov, 20 features, mean, std and corr: AnyModel::step_into, into one kept Step"
-budget = 8206026
+budget = 8434026
 
 [instructions.ew_cov_k5]
 what = "ew_cov, 5 features, mean, std and corr, no shrinkage (the shrinkage's control): AnyModel::step_into, into one kept Step"
-budget = 1812026
+budget = 1885026
 
 [instructions.ew_cov_lw_k5]
 what = "ew_cov, 5 features, mean, std and corr, shrinkage ledoit_wolf: AnyModel::step_into, into one kept Step"
-budget = 3287026
+budget = 3404026
 
 [instructions.ew_cov_lw]
 what = "ew_cov, 20 features, mean, std and corr, shrinkage ledoit_wolf: AnyModel::step_into, into one kept Step"
-budget = 13772026
+budget = 14070026
 
 [instructions.lasso_k20]
 what = "lasso, 20 features, 1 target, half-life 1000, penalties 0.1, 0.01 and 0, the default cadence: AnyModel::step_into, into one kept Step"
@@ -219,19 +219,19 @@ budget = 218029
 
 [instructions.bank_seqtest]
 what = "Bank::fit_predict of one frame, seqtest: every per-row step of the bank around the cheapest model"
-budget = 2253343
+budget = 2309846
 
 [instructions.bank_ewridge_k5]
 what = "Bank::fit_predict of one frame, ewridge with 5 features"
-budget = 5514913
+budget = 5719784
 
 [instructions.bank_seqtest_groups]
 what = "Bank::fit_predict of one frame of 1,000 groups, one row each, seqtest, on a pool of one thread: what a (spec, group) task costs whatever its rows"
-budget = 11032352
+budget = 11517781
 
 [instructions.bank_ewridge_k5_groups]
 what = "Bank::fit_predict of one frame of 1,000 groups, one row each, ewridge with 5 features and a solve every 4 rows, on a pool of one thread"
-budget = 16235463
+budget = 17035502
 
 [instructions.bank_ew_cov_wide_t1]
 what = "Bank::fit_predict of one frame of 8,192 rows, ew_cov's 230 statistics, on a pool of one thread: each run copied into the output as it ends, after the next is learned"
@@ -261,7 +261,7 @@ budget = 13952470
 
 [instructions.quantile_refit]
 what = "quantile, the median, 20 features, half-life 1000, the refit of the first 2,500 rows on the block's 500th row: AnyModel::step_into, into one kept Step"
-budget = 43698680
+budget = 45138194
 
 [instructions.ftrl]
 what = "ftrl, 20 features, logistic loss, half-life 1000: AnyModel::step_into, into one kept Step"
@@ -359,10 +359,10 @@ budget = 455138426
 what = "hoeffding_tree_classifier, three classes over 8 features at grace_period=200 (NBA leaf prediction): AnyModel::step_into, tree traversal, Gaussian NB scoring and per-(feature, class) observer updates; its budget is CI's first count"
 
 # No budget yet: CI's Valgrind count of the first run sets it (`scripts/budgets.py apply`).
-budget = 7483399
+budget = 7990358
 [instructions.hoeffding_tree_regressor]
 what = "hoeffding_tree_regressor, one target over 8 features at grace_period=200 and max_slots=32: AnyModel::step_into, tree traversal, leaf mean prediction and bounded quantization observer updates; its budget is CI's first count"
-budget = 2061934
+budget = 2216582
 
 [instructions.spectral]
 what = "spectral, sixteen periods on an even clock: AnyModel::step_into, into one kept Step, a rotation and an add a period a row; its budget is CI's first count"
@@ -386,7 +386,7 @@ budget = 17906026
 
 [instructions.formula_target_held1k]
 what = "Bank::fit_predict of one frame, ewridge with 5 features, its target the mean of y0 over the next 1,250 clock units (about 1,000 rows) and an embargo of the same span: about a thousand rows held behind each"
-budget = 11894012
+budget = 12176059
 
 [instructions.window_ewm_mean_w10k]
 what = "WindowsRun::feed of one frame, ewm_mean over a window of 12,500 clock units (about 10,000 rows), half-life 1000, inside the stream's first window: a mean cutting its oldest row's held interval on every row; held within 2x of window_ewm_sum_w10k"
@@ -428,7 +428,7 @@ what = "WindowsRun::feed of one frame, ewm_mean of x0 with no window, half-life 
 budget = 632333
 [instructions.window_clock_step_running]
 what = "WindowsRun::feed of one frame, clock_step of the clock t with stat mean, half-life 1000, ungrouped: the decayed mean of the clock's steps, a row operator run before the empty clock-only window core; its difference from window_ewm_mean_running is a row of the clock step above a running mean"
-budget = 1739908
+budget = 1819234
 
 # --- scaling ---------------------------------------------------------------------
 # How a cost grows, not what it is (docs/PERFORMANCE.md, "How cost grows";
@@ -3803,3 +3803,203 @@ to = 12541418
 date = 2026-12-07
 reason = "the 2026-12-06 wave's row-path correctness fixes, none avoidable without removing its refusal: 657's input-range checks, 626's held-row prior and 638's late-label weight at its age, 629's span check before a row joins a window, and the window core's review fixes. CI's Linux count rose from 12,399,229 at 143eb1f23 (already +1.69% over the budget, inside the 2% tolerance) to 12,541,418 at d995b0819 (+1.15%). On arm64, merge by merge, it rose +0.9% in steps of 0.1% to 0.3% (2c10fbd9c, b953e5dcd, 733685573, f6b6bec10, 1d1ff58d0), and targeted reverts of each suspect hunk (630's outside_support and loaded core, 629's span check, the windows and formula modules at 143eb1f23) recovered nothing measurable alone (.claude/coord/budget-ftheld/)"
 changelog = "A formula target held behind an embargo costs about 1% more per row"
+
+[[raised]]
+key = "instructions.ewridge_k5"
+from = 2388293
+to = 2497431
+date = 2026-12-10
+reason = "PLAN 602, the resolution check (a deviation within 8 eps of its values is no spread in a feature's own variance), a correctness fix the user accepted with its cost, 2026-12-10: CI's Linux count 2,397,569 at d2638a17b, +5.38% at its merge 2eacf50d6 (38dcc5c4a to 2bdb71063 alone the same, cell for cell; the merge's other commits touch no core path), -1.11% back by making the check cheaper on budget-602 (every output the same to the bit), +4.17% net, 2,497,431 at b9ebc792c (run 48531680637); the rest of the excess over the budget was already within its tolerance before 602"
+changelog = "The resolution check costs a standardizing update up to about 5%"
+
+[[raised]]
+key = "instructions.ewridge_k20"
+from = 6009056
+to = 6214194
+date = 2026-12-10
+reason = "PLAN 602, the resolution check (a deviation within 8 eps of its values is no spread in a feature's own variance), a correctness fix the user accepted with its cost, 2026-12-10: CI's Linux count 6,011,332 at d2638a17b, +3.93% at its merge 2eacf50d6 (38dcc5c4a to 2bdb71063 alone the same, cell for cell; the merge's other commits touch no core path), -0.51% back by making the check cheaper on budget-602 (every output the same to the bit), +3.37% net, 6,214,194 at b9ebc792c (run 48531680637); the rest of the excess over the budget was already within its tolerance before 602"
+changelog = "The resolution check costs a standardizing update up to about 5%"
+
+[[raised]]
+key = "instructions.ewridge_gram_t10"
+from = 13878377
+to = 14338105
+date = 2026-12-10
+reason = "PLAN 602, the resolution check (a deviation within 8 eps of its values is no spread in a feature's own variance), a correctness fix the user accepted with its cost, 2026-12-10: CI's Linux count 13,538,444 at d2638a17b, +9.32% at its merge 2eacf50d6 (38dcc5c4a to 2bdb71063 alone the same, cell for cell; the merge's other commits touch no core path), -2.68% back by making the check cheaper on budget-602 (every output the same to the bit), +5.91% net, 14,338,105 at b9ebc792c (run 48531680637); the rest of the excess over the budget was already within its tolerance before 602"
+changelog = "The resolution check costs a standardizing update up to about 5%"
+
+[[raised]]
+key = "instructions.huber_k20"
+from = 5959650
+to = 6269737
+date = 2026-12-10
+reason = "PLAN 602, the resolution check (a deviation within 8 eps of its values is no spread in a feature's own variance), a correctness fix the user accepted with its cost, 2026-12-10: CI's Linux count 6,080,220 at d2638a17b, +3.59% at its merge 2eacf50d6 (38dcc5c4a to 2bdb71063 alone the same, cell for cell; the merge's other commits touch no core path), -0.43% back by making the check cheaper on budget-602 (every output the same to the bit), +3.12% net, 6,269,737 at b9ebc792c (run 48531680637); the rest of the excess over the budget was already within its tolerance before 602"
+changelog = "The resolution check costs a standardizing update up to about 5%"
+
+[[raised]]
+key = "instructions.huber_k20_sets"
+from = 7741639
+to = 8060416
+date = 2026-12-10
+reason = "PLAN 602, the resolution check (a deviation within 8 eps of its values is no spread in a feature's own variance), a correctness fix the user accepted with its cost, 2026-12-10: CI's Linux count 7,871,589 at d2638a17b, +2.77% at its merge 2eacf50d6 (38dcc5c4a to 2bdb71063 alone the same, cell for cell; the merge's other commits touch no core path), -0.33% back by making the check cheaper on budget-602 (every output the same to the bit), +2.40% net, 8,060,416 at b9ebc792c (run 48531680637); the rest of the excess over the budget was already within its tolerance before 602"
+changelog = "The resolution check costs a standardizing update up to about 5%"
+
+[[raised]]
+key = "instructions.huber_k20_sum"
+from = 6094848
+to = 6405217
+date = 2026-12-10
+reason = "PLAN 602, the resolution check (a deviation within 8 eps of its values is no spread in a feature's own variance), a correctness fix the user accepted with its cost, 2026-12-10: CI's Linux count 6,215,148 at d2638a17b, +3.51% at its merge 2eacf50d6 (38dcc5c4a to 2bdb71063 alone the same, cell for cell; the merge's other commits touch no core path), -0.42% back by making the check cheaper on budget-602 (every output the same to the bit), +3.06% net, 6,405,217 at b9ebc792c (run 48531680637); the rest of the excess over the budget was already within its tolerance before 602"
+changelog = "The resolution check costs a standardizing update up to about 5%"
+
+[[raised]]
+key = "instructions.huber_k20_refit"
+from = 48112220
+to = 52321390
+date = 2026-12-10
+reason = "PLAN 602, the resolution check (a deviation within 8 eps of its values is no spread in a feature's own variance), a correctness fix the user accepted with its cost, 2026-12-10: CI's Linux count 48,194,098 at d2638a17b, +9.66% at its merge 2eacf50d6 (38dcc5c4a to 2bdb71063 alone the same, cell for cell; the merge's other commits touch no core path), -1.00% back by making the check cheaper on budget-602 (every output the same to the bit), +8.56% net, 52,321,390 at b9ebc792c (run 48531680637); the rest of the excess over the budget was already within its tolerance before 602"
+changelog = "The resolution check costs a standardizing update up to about 5%"
+
+[[raised]]
+key = "instructions.quantile_refit"
+from = 43698680
+to = 45138194
+date = 2026-12-10
+reason = "PLAN 602, the resolution check (a deviation within 8 eps of its values is no spread in a feature's own variance), a correctness fix the user accepted with its cost, 2026-12-10: CI's Linux count 44,390,661 at d2638a17b, +1.77% at its merge 2eacf50d6 (38dcc5c4a to 2bdb71063 alone the same, cell for cell; the merge's other commits touch no core path), -0.20% back by making the check cheaper on budget-602 (every output the same to the bit), +1.68% net, 45,138,194 at b9ebc792c (run 48531680637); the rest of the excess over the budget was already within its tolerance before 602"
+changelog = "The resolution check costs a standardizing update up to about 5%"
+
+[[raised]]
+key = "instructions.sgd"
+from = 2647026
+to = 2703026
+date = 2026-12-10
+reason = "PLAN 602, the resolution check (a deviation within 8 eps of its values is no spread in a feature's own variance), a correctness fix the user accepted with its cost, 2026-12-10: CI's Linux count 2,624,026 at d2638a17b, +3.16% at its merge 2eacf50d6 (38dcc5c4a to 2bdb71063 alone the same, cell for cell; the merge's other commits touch no core path), -0.15% back by making the check cheaper on budget-602 (every output the same to the bit), +3.01% net, 2,703,026 at b9ebc792c (run 48531680637); the rest of the excess over the budget was already within its tolerance before 602"
+changelog = "The resolution check costs a standardizing update up to about 5%"
+
+[[raised]]
+key = "instructions.pa"
+from = 2015180
+to = 2098180
+date = 2026-12-10
+reason = "PLAN 602, the resolution check (a deviation within 8 eps of its values is no spread in a feature's own variance), a correctness fix the user accepted with its cost, 2026-12-10: CI's Linux count 2,019,180 at d2638a17b, +4.11% at its merge 2eacf50d6 (38dcc5c4a to 2bdb71063 alone the same, cell for cell; the merge's other commits touch no core path), -0.19% back by making the check cheaper on budget-602 (every output the same to the bit), +3.91% net, 2,098,180 at b9ebc792c (run 48531680637); the rest of the excess over the budget was already within its tolerance before 602"
+changelog = "The resolution check costs a standardizing update up to about 5%"
+
+[[raised]]
+key = "instructions.kmeans"
+from = 3269850
+to = 3358850
+date = 2026-12-10
+reason = "PLAN 602, the resolution check (a deviation within 8 eps of its values is no spread in a feature's own variance), a correctness fix the user accepted with its cost, 2026-12-10: CI's Linux count 3,269,850 at d2638a17b, +3.46% at its merge 2eacf50d6 (38dcc5c4a to 2bdb71063 alone the same, cell for cell; the merge's other commits touch no core path), -0.71% back by making the check cheaper on budget-602 (every output the same to the bit), +2.72% net, 3,358,850 at b9ebc792c (run 48531680637); the rest of the excess over the budget was already within its tolerance before 602"
+changelog = "The resolution check costs a standardizing update up to about 5%"
+
+[[raised]]
+key = "instructions.micro"
+from = 1808214
+to = 1927950
+date = 2026-12-10
+reason = "PLAN 602, the resolution check (a deviation within 8 eps of its values is no spread in a feature's own variance), a correctness fix the user accepted with its cost, 2026-12-10: CI's Linux count 1,838,950 at d2638a17b, +6.14% at its merge 2eacf50d6 (38dcc5c4a to 2bdb71063 alone the same, cell for cell; the merge's other commits touch no core path), -1.23% back by making the check cheaper on budget-602 (every output the same to the bit), +4.84% net, 1,927,950 at b9ebc792c (run 48531680637); the rest of the excess over the budget was already within its tolerance before 602"
+changelog = "The resolution check costs a standardizing update up to about 5%"
+
+[[raised]]
+key = "instructions.ew_cov"
+from = 8206026
+to = 8434026
+date = 2026-12-10
+reason = "PLAN 602, the resolution check (a deviation within 8 eps of its values is no spread in a feature's own variance), a correctness fix the user accepted with its cost, 2026-12-10: CI's Linux count 8,259,026 at d2638a17b, +2.36% at its merge 2eacf50d6 (38dcc5c4a to 2bdb71063 alone the same, cell for cell; the merge's other commits touch no core path), -0.24% back by making the check cheaper on budget-602 (every output the same to the bit), +2.12% net, 8,434,026 at b9ebc792c (run 48531680637); the rest of the excess over the budget was already within its tolerance before 602"
+changelog = "The resolution check costs a standardizing update up to about 5%"
+
+[[raised]]
+key = "instructions.ew_cov_k5"
+from = 1812026
+to = 1885026
+date = 2026-12-10
+reason = "PLAN 602, the resolution check (a deviation within 8 eps of its values is no spread in a feature's own variance), a correctness fix the user accepted with its cost, 2026-12-10: CI's Linux count 1,813,026 at d2638a17b, +4.96% at its merge 2eacf50d6 (38dcc5c4a to 2bdb71063 alone the same, cell for cell; the merge's other commits touch no core path), -0.95% back by making the check cheaper on budget-602 (every output the same to the bit), +3.97% net, 1,885,026 at b9ebc792c (run 48531680637); the rest of the excess over the budget was already within its tolerance before 602"
+changelog = "The resolution check costs a standardizing update up to about 5%"
+
+[[raised]]
+key = "instructions.ew_cov_lw"
+from = 13772026
+to = 14070026
+date = 2026-12-10
+reason = "PLAN 602, the resolution check (a deviation within 8 eps of its values is no spread in a feature's own variance), a correctness fix the user accepted with its cost, 2026-12-10: CI's Linux count 13,895,026 at d2638a17b, +1.40% at its merge 2eacf50d6 (38dcc5c4a to 2bdb71063 alone the same, cell for cell; the merge's other commits touch no core path), -0.14% back by making the check cheaper on budget-602 (every output the same to the bit), +1.26% net, 14,070,026 at b9ebc792c (run 48531680637); the rest of the excess over the budget was already within its tolerance before 602"
+changelog = "The resolution check costs a standardizing update up to about 5%"
+
+[[raised]]
+key = "instructions.ew_cov_lw_k5"
+from = 3287026
+to = 3404026
+date = 2026-12-10
+reason = "PLAN 602, the resolution check (a deviation within 8 eps of its values is no spread in a feature's own variance), a correctness fix the user accepted with its cost, 2026-12-10: CI's Linux count 3,332,026 at d2638a17b, +2.70% at its merge 2eacf50d6 (38dcc5c4a to 2bdb71063 alone the same, cell for cell; the merge's other commits touch no core path), -0.53% back by making the check cheaper on budget-602 (every output the same to the bit), +2.16% net, 3,404,026 at b9ebc792c (run 48531680637); the rest of the excess over the budget was already within its tolerance before 602"
+changelog = "The resolution check costs a standardizing update up to about 5%"
+
+[[raised]]
+key = "instructions.bank_ewridge_k5"
+from = 5514913
+to = 5719784
+date = 2026-12-10
+reason = "CI's Linux counts, merge by merge (measuring runs on bisect/budget-*): its ewridge's resolution check (PLAN 602, +2.31% at 2eacf50d6, -0.49% back on budget-602) and the 2026-12-09 wave's bank path (post-611 merge 7e5c55707 +0.63%); 5,719,784 at b9ebc792c (run 48531680637)"
+changelog = "The resolution check costs a standardizing update up to about 5%"
+
+[[raised]]
+key = "instructions.bank_ewridge_k5_groups"
+from = 16235463
+to = 17035502
+date = 2026-12-10
+reason = "CI's Linux counts, merge by merge (measuring runs on bisect/budget-*): the 2026-12-09 wave's bank path: the post-611 merge (7e5c55707, PLAN 611's counter) +1.29%, post-672 (2745b9680, the times contract) +0.12%, PLAN 671's re-land (a29e3b4f8) +0.42%; and its ewridge's resolution check (PLAN 602) +0.78%; 17,035,502 at b9ebc792c (run 48531680637)"
+changelog = "The bank's per-row path costs 2-3% more after the 2026-12-09 wave"
+
+[[raised]]
+key = "instructions.bank_seqtest"
+from = 2253343
+to = 2309846
+date = 2026-12-10
+reason = "CI's Linux counts, merge by merge (measuring runs on bisect/budget-*): the 2026-12-09 wave's bank path, none of it PLAN 602 (which moves this case by nothing): the post-611 merge (7e5c55707, PLAN 611's counter) +1.53%, post-672 (2745b9680, the times contract) +0.31%, PLAN 671's re-land (a29e3b4f8) +0.13%; +0.52% over the budget already at 919dd7486; 2,309,846 at b9ebc792c (run 48531680637)"
+changelog = "The bank's per-row path costs 2-3% more after the 2026-12-09 wave"
+
+[[raised]]
+key = "instructions.bank_seqtest_groups"
+from = 11032352
+to = 11517781
+date = 2026-12-10
+reason = "CI's Linux counts, merge by merge (measuring runs on bisect/budget-*): the 2026-12-09 wave's bank path, none of it PLAN 602: the post-611 merge (7e5c55707, PLAN 611's counter) +1.79%, post-672 (2745b9680, the times contract) +0.45%, PLAN 671's re-land (a29e3b4f8) +0.45%; +1.47% over the budget already at 919dd7486; 11,517,781 at b9ebc792c (run 48531680637)"
+changelog = "The bank's per-row path costs 2-3% more after the 2026-12-09 wave"
+
+[[raised]]
+key = "instructions.formula_target_held1k"
+from = 11894012
+to = 12176059
+date = 2026-12-10
+reason = "CI's Linux counts, merge by merge (measuring runs on bisect/budget-*): the 2026-12-09 wave's bank path: the post-611 merge (7e5c55707) +0.53%, post-672 (2745b9680, the times contract) +0.72%; and its ewridge's resolution check (PLAN 602) +1.06%, -0.22% back on budget-602; 12,176,059 at b9ebc792c (run 48531680637)"
+changelog = "The bank's per-row path costs 2-3% more after the 2026-12-09 wave"
+
+[[raised]]
+key = "instructions.window_clock_step_running"
+from = 1739908
+to = 1819234
+date = 2026-12-10
+reason = "CI's Linux counts, merge by merge (measuring runs on bisect/budget-*): three steps, the first two before PLAN 602: +1.70% in the 2026-12-07 wave (863fdfda4 to 919dd7486: PLAN 660, 671, 586 C4, 601, 661), +1.36% in the merges of 2026-12-09 before 602 (ab98491de to a9b07ce65: three mutants merges and the delegated branch, which alone reads 1,754,014 at each of its commits on its own base, so the step is the merges' combination or layout), and PLAN 602 +1.45% (2eacf50d6), -0.33% back on budget-602; 1,819,234 at b9ebc792c (run 48531680637)"
+changelog = "The bank's per-row path costs 2-3% more after the 2026-12-09 wave"
+
+[[raised]]
+key = "instructions.hoeffding_tree_classifier"
+from = 7483399
+to = 7990358
+date = 2026-12-10
+reason = "PLAN 606, Kish's effective size: a squared-weight sum per leaf and class, which buys the correct variance of a small or weighted leaf; CI's Linux count 7,460,149 through a9b07ce65 and 2eacf50d6 (the delegated merge moved it -0.3%), 7,990,358 at b9ebc792c (run 48531680637)"
+changelog = "The Hoeffding trees keep a squared-weight sum for Kish's effective size"
+
+[[raised]]
+key = "instructions.hoeffding_tree_regressor"
+from = 2061934
+to = 2216582
+date = 2026-12-10
+reason = "PLAN 606, Kish's effective size: a squared-weight sum per slot, which buys the correct variance of a small or weighted leaf (2,100,627 at 2eacf50d6 to 2,216,582 at b9ebc792c, run 48531680637); before it, the delegated merge a9b07ce65 +1.9%, answered by the entry beside this one"
+changelog = "The Hoeffding trees keep a squared-weight sum for Kish's effective size"
+
+[[raised]]
+key = "instructions.hoeffding_tree_regressor"
+from = 2061934
+to = 2216582
+date = 2026-12-10
+reason = "PLAN 621 (51559cc99), the linear and quantile leaves: the default mean leaf asks each row whether it keeps either and learns through the path that serves them, +1.47% in CI's Linux count (2,065,934 to 2,096,355 on the delegated branch); PLAN 618 (b393e54b7) +0.39% more, layout alone (it adds two methods the ensembles call, nothing per row)"
+changelog = "The Hoeffding tree regressor's linear and quantile leaves cost its default leaf about 1.5% a row"

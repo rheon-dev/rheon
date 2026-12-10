@@ -1788,7 +1788,35 @@ functions or window operators, outside the `Moves:` grammar.
   `sgd`'s standardizing. Measured on an Apple M4 Pro, interleaved: `ewridge`
   at 20 features without a solve 1.055x, at 5 features with a solve each
   row 1.003x; `sgd` at 5 and 20 features 1.028x and 1.002x; `kalman` at 5
-  0.992x.
+  0.992x. Counted on CI's x86 under Valgrind, after the check was made
+  cheaper (its threshold by plain comparisons, `EwCov`'s test branch-free
+  with its rare row out of line, and a blocked merge that tallies its
+  variances apart only in a block where a deviation resolves; every output
+  the same to the bit): `huber` refitting its first rows +8.6%, `ewridge`
+  with a blocked Gram over 10 targets +5.9%, `micro` +4.8%, `ewridge` at 5
+  features +4.2%, `ew_cov` at 5 +4.0%, `pa` +3.9%, `ewridge` at 20 +3.4%,
+  `huber` at 20 +3.1%, `sgd` +3.0%, `kmeans` +2.7%, and 1.2% to 2.6%
+  elsewhere (`ew_cov`, `quantile` refitting, the bank's `ewridge`); the
+  user accepted the cost, 2026-12-10.
+
+- **The Hoeffding tree regressor's linear and quantile leaves cost its
+  default leaf about 1.5% a row** (PLAN 621): a leaf that predicts its mean,
+  the default, now also asks on each row whether it keeps a linear model or
+  a quantile sketch, and learns through the path that serves them. CI's
+  Valgrind count of the regressor's case rose 1.47% at that change; a later
+  change that added no per-row work (two methods the ensembles call) moved
+  it a further 0.39% by code layout alone.
+
+- **The bank's per-row path costs 2-3% more after the 2026-12-09 wave**:
+  the counter a group's parts consult before they refuse at their cap
+  (PLAN 611), the times contract's checks (PLAN 672) and a windowed fit
+  withheld once its window has emptied (PLAN 671). CI's Valgrind counts,
+  merge by merge: the bank's `seqtest` +1.53%, +0.31% and +0.13%, over
+  1,000 groups +1.79%, +0.45% and +0.45%; `ewridge` over 1,000 groups
+  +1.29%, +0.12% and +0.42%; a formula target held behind an embargo +0.53%
+  and +0.72%. The window core's clock step rose 1.70% in the 2026-12-07
+  wave and 1.36% in the merges of 2026-12-09 before PLAN 602, the delegated
+  branch alone moving it by nothing on its own base.
 
 - **A `prior_from` parent's coefficients are read in place, and its priors
   serve every child as they are** (PLAN 662); every output and saved state
