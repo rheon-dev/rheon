@@ -184,6 +184,31 @@ functions or window operators, outside the `Moves:` grammar.
   for a feature whose mean is not 0 against its spread (on a centred
   feature the two measures are nearly the same). Moves: `glm.*`.
 
+- **A windowed fit is withheld once its window has emptied** (PLAN 671).
+  `ewridge`, `lasso`, `ew_cov`, `ew_class`, `marginal`, `ar`, `vector_ar`
+  and `spectral` with a `window_size` serve the fit of their last solve,
+  and after a halt longer than the window (one `gap_cap` does not cap below
+  it) that fit was made only of rows older than the window: `ewridge`
+  predicted the first row after a 40-unit halt under an 8-unit window from
+  the 8 rows before it, at `weight_sum` 8. The window ends at the row read,
+  so once the newest row learned has left it every row has: the read is now
+  withheld, its `weight_sum` 0, named `not_identified` (or
+  `below_min_weight` under a floor), as the models that cut their window at
+  each read (`krls`, `isotonic`, ...) already withheld an empty window, until
+  a row enters again; the row after it reads the one row learned since, as a
+  fresh bank fed that row does (to 1e-9; the window subtracts a snapshot the
+  fresh bank never added). This covers rows learned, rows of weight 0 and
+  `predict`. Nothing else moves: no row inside the window, no row of a
+  stream without a halt as long as the window, no spec with a delay (an
+  `embargo`, a `label_clock` or a formula target, whose emptied window is
+  withheld in a later change), and no saved state's layout: an old state
+  continues under the new rule. Moves: `ewridge.pred_*`,
+  `ewridge.weight_sum`, `ewridge.withheld_reason`, `lasso.pred_*`,
+  `lasso.weight_sum`, `lasso.withheld_reason`, `ew_cov.*`, `ew_class.*`,
+  `marginal.*`, `ar.pred_*`, `ar.weight_sum`, `ar.withheld_reason`,
+  `vector_ar.*`, `spectral.*`, each on the rows after a halt longer than the
+  window.
+
 - **A weight is exactly 0 or between `1e-100` and `1e100` in magnitude, and
   a float clock at most `1e100`** (PLAN 657): the range is stated once, in
   DATA-QUALITY.md's "The range of numbers". A weight other than 0 below

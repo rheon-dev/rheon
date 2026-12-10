@@ -844,6 +844,8 @@ pub fn settled_weight(weight: f64, first: f64, settled: f64, steps: f64) -> f64 
 mod reasons;
 pub use reasons::withheld_reasons;
 use reasons::*;
+mod emptied;
+use emptied::{window_emptied, withhold_emptied};
 
 /// The settled fraction at which a readiness notice judges a stream
 /// (docs/WARMUP-AND-CONVERGENCE.md §3): the one rule all three notices
@@ -4299,6 +4301,15 @@ fn run_instance(
     let n_pin = inst.spec.pinball_level_count();
     let has_ll = inst.spec.emit_metrics.has(MetricKind::LogLoss);
     let mut cap_tn: Vec<f64> = Vec::new();
+    // A snapshot model's fit read after its window has emptied is withheld
+    // (PLAN 671; `emptied`): judged here on the step from the newest row
+    // learned, which is the window's clock only with no delay.
+    let empties = (inst.spec.embargo.is_none()
+        && inst.spec.label_clock.is_none()
+        && !inst.spec.targets.any_formula())
+    .then(|| inst.spec.model.window_parts().and_then(|(w, _)| w))
+    .flatten();
+    let empties_edge = inst.spec.model.window_edge();
     for (pi, plan) in plans.iter().enumerate() {
         // The parts after the plan before, and the last after the loop.
         if pi > 0 {
@@ -4778,6 +4789,11 @@ fn run_instance(
                 let start = step.pred.len().saturating_sub(m.cfg().k);
                 step.pred[start..].fill(f64::NAN);
             }
+        }
+        if let Some(window) = empties
+            && window_emptied(empties_edge, if learn { d_clock } else { score_d }, window)
+        {
+            withhold_emptied(step, &mut sc.ungated, kept);
         }
         if prior_in.is_some()
             && let Some(m) = inst.model.learning()

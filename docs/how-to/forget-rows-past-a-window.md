@@ -33,6 +33,8 @@ Configure a hard window in four steps:
    ```
 
    Under `"right"` (default), a row exactly `window_size` old drops out (matching [window operators](make-window-features.md) and `rolling_sum_by`). Under `"both"`, it stays. Because a model always evaluates after learning its current row, `"left"`, `"none"`, and `"both"` without `window_size` are refused.
+
+   After a halt longer than `window_size`, every row learned has left the window, so the next row's prediction is withheld with `weight_sum` 0, named `not_identified` (or `below_min_weight` under a `min_weight`). The row after it reads the rows learned since. A halt that `gap_cap` caps below `window_size` counts as `gap_cap` long and empties nothing.
 3. **Pass `half_life=float("inf")` alongside `window_size` for equal weights.** A finite `half_life` continues to decay weights inside the window, placing the most weight on the newest rows.
 4. **Space snapshots with `snapshot_every` to reduce memory,** analogous to `solve_every` on regressions. Pass a clock number or duration (such as `"1m"`), plus optional `max_rows_between_snapshots` so whichever arrives first records a snapshot. Spaced snapshots give an effective window width inside `[window_size − snapshot_every, window_size]` regardless of arrival rate. Thinning via `window_budget` doubles that spacing ([Cap the snapshots' memory](#cap-the-snapshots-memory)).
 
