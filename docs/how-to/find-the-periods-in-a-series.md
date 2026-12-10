@@ -1,66 +1,44 @@
 <!-- kind: how-to -->
 # Find the periods in a series
 
-This how-to is for anyone who wants to know which cycles a series holds,
-such as a daily and a weekly rhythm in an hourly load, before modeling
-them. It reads the power of the series at a grid of periods with
-`spectral`, an exponentially weighted Fourier transform, and picks out the
-periods whose power stands above the rest. For readings that arrive at
-uneven times it uses the Lomb-Scargle power.
+Discover which cycles exist in a time series (such as daily and weekly rhythms in hourly load) before choosing seasonal models or features. Use `spectral` to compute an exponentially weighted periodogram over a grid of periods to test, or switch to Lomb-Scargle when observations arrive at uneven timestamps.
 
 ## Prerequisites
 
-These steps need the library and the series:
+Before you start, make sure you have:
 
-- rheon installed with Polars, and numpy for the recipes. Each recipe
-  builds its own data and saves it to a parquet file.
-- The series as a column in [clock](../GLOSSARY.md#time) order: one row
-  a step, or a clock column of the time of each row.
-- The parameters of
-  [`rheon.spec.spectral`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.spectral),
-  which its docstring defines. Its entry in
-  [MODELS.md](../MODELS.md#spectral--how-strong-is-each-cycle) gives the
-  update equations.
+- rheon installed with Polars, plus NumPy for the recipes (each recipe writes its own Parquet input).
+- Your target series in a column ordered by its [clock](../GLOSSARY.md#time), either regularly spaced (one row per step) or paired with an uneven clock column.
+- Familiarity with [`rheon.spec.spectral`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.spectral) parameters and its equations in [MODELS.md](../models/covariance-and-moments.md#spectral--how-strong-is-each-cycle).
 
 ## Scan a grid of periods
 
-`spectral` keeps, for each period, a running Fourier sum of the target,
-and writes its power on each row. With no decay and a row every
-`spacing`, the power is scipy's `periodogram` of the rows so far at those
-frequencies. A period the series holds has a power far above the median
-over the grid, which is the noise's level.
+For every period in your grid, `spectral` maintains a running Fourier sum of the target and writes its power on each row. Without decay and with uniform `spacing`, its power matches SciPy's `periodogram` over all rows learned so far. True cycles stand out far above the median power across the grid, which measures the background noise floor.
 
-1. **Give `periods` a grid of the periods to test,** in clock units or
-   rows, from twice `spacing` up to a few times the longest cycle you
-   expect. A step of half a unit keeps a peak from falling between two
-   periods. At most 4,096 periods.
-2. **Give `half_life=float("inf")`** to read the whole series, or a
-   number of rows to read the recent ones.
-3. **Read the last row's `power_p<k>_<t>`,** `k` each period's place in
-   `periods`, and put the periods and powers in a frame.
-4. **Keep the local peaks, largest first,** and compare them with the
-   median power.
+1. **Pass the grid of periods to test in `periods`** in clock units (or rows without a clock), starting at `2 * spacing` and extending up to several times the longest expected cycle. A grid step of `0.5` units prevents peaks from slipping between grid points (up to `4,096` periods).
+2. **Set `half_life=float("inf")`** to scan the full stream equally, or pass a finite half-life to track evolving cycles.
+3. **Read `power_p<k>_<t>` on the final row**, where `k` indexes `periods`, and pair each period with its power.
+4. **Extract local maxima sorted largest first** and compare each peak against the median power.
 
-This code draws 12 weeks of an hourly load with a daily and a weekly
-cycle, and scans periods from 2 hours to 400:
+This recipe simulates `12` weeks of hourly load with a daily cycle (amplitude `0.8`), a weekly cycle (amplitude `0.5`), and unit-variance noise, scanning periods from `2` to `400` hours:
 
 ```python
 import numpy as np
 import polars as pl
 from rheon import polars as rp
 
-# 12 weeks of an hourly load: a daily cycle of amplitude 0.8, a weekly one of 0.5, and noise of variance 1.
+# Simulate 12 weeks of hourly load: daily cycle (0.8), weekly cycle (0.5), and unit-variance noise.
 rng = np.random.default_rng(25)
 hours = np.arange(24 * 7 * 12, dtype=float)
 cycles = 0.8 * np.sin(2 * np.pi * hours / 24) + 0.5 * np.sin(2 * np.pi * hours / 168 + 1.0)
 pl.DataFrame({"load": cycles + rng.standard_normal(hours.size)}).write_parquet("load.parquet")
 
-# 1 and 2. The power at every half hour of period from 2 hours to 400, over the whole series.
+# Evaluate spectral power every 0.5 hours from 2 to 400 hours over the full series.
 periods = [float(p) for p in np.arange(2.0, 400.0, 0.5)]
 spec = rp.spec.spectral("s", targets=["load"], periods=periods, half_life=float("inf"))
 last = pl.scan_parquet("load.parquet").rheon.fit_predict([spec]).collect()["s"][-1]
 
-# 3 and 4. The local peaks, largest first, beside the median power.
+# Print the top four local power peaks alongside the median grid power.
 def peaks(last, target):
     power = pl.DataFrame({"period": periods, "power": [last[f"power_p{k}_{target}"] for k in range(len(periods))]})
     is_peak = (pl.col("power") > pl.col("power").shift(1)) & (pl.col("power") > pl.col("power").shift(-1))
@@ -79,35 +57,25 @@ period 150: power 22.5
 period 231: power 17.9
 ```
 
-The daily and weekly cycles, at 24 and 167.5 hours, stand more than a
-hundred times above the median. The next peaks, at 150 and 231 hours, are
-twelve times lower than the weekly one: they sit on either side of it,
-where the weekly cycle leaks into the periods near its own.
+Both planted cycles emerge cleanly at `24` and `167.5` hours, exceeding the median power (`1.71`) by more than `100×`. The smaller peaks at `150` and `231` hours are spectral side lobes leaking from the weekly cycle (`12×` weaker).
 
 ## Scan a series read at uneven times
 
-The Lomb-Scargle power needs no even clock. For each period it fits a
-sine and a cosine of that period to the rows by weighted least squares,
-and reports the share of the series' variance they explain, between 0
-and 1.
+When readings arrive at irregular timestamps, use the Lomb-Scargle periodogram instead of a fixed-spacing DFT. For each period, it fits a sine and cosine directly on the raw timestamps by weighted least squares and reports the fraction of target variance explained (from `0` to `1`).
 
-1. **Give `clock` the column of each row's time, and `gap_cap`,** past
-   which a gap empties the sums, since the phase across it is not known.
-2. **Give `method="lomb_scargle"`.** It takes any finite period, and no
-   `spacing` or `scaling`.
-3. **Read the peaks as in the scan above.** A peak's power is the share
-   of the variance its cycle explains.
+1. **Pass the timestamp column in `clock` alongside `gap_cap`.** Any gap exceeding `gap_cap` clears the running sums because phase continuity across the gap is lost.
+2. **Set `method="lomb_scargle"`.** It accepts any finite period and omits `spacing` and `scaling`.
+3. **Rank local peaks using the same `peaks` helper.** Each value now represents variance share explained by that cycle.
 
-This code draws 1,400 readings of the same load at random times, about
-an hour and a half apart:
+This recipe samples `1,400` observations of the same daily-and-weekly load at random exponential intervals averaging `1.5` hours:
 
 ```python
-# The same cycles, read at random times about 1.5 hours apart.
+# Sample the same daily and weekly cycles at random exponential intervals (~1.5 hours apart).
 t = np.cumsum(rng.exponential(1.5, 1_400))
 cycles = 0.8 * np.sin(2 * np.pi * t / 24) + 0.5 * np.sin(2 * np.pi * t / 168 + 1.0)
 pl.DataFrame({"hour": t, "load": cycles + rng.standard_normal(t.size)}).write_parquet("uneven.parquet")
 
-# 1 to 3. The Lomb-Scargle power on the readings' own clock.
+# Compute Lomb-Scargle variance share directly on the uneven hour clock.
 spec = rp.spec.spectral("s", targets=["load"], periods=periods, method="lomb_scargle",
                         clock="hour", gap_cap=48.0, half_life=float("inf"))
 peaks(pl.scan_parquet("uneven.parquet").rheon.fit_predict([spec]).collect()["s"][-1], "load")
@@ -121,32 +89,40 @@ period 30: power 0.00886
 period 45.5: power 0.00798
 ```
 
-The daily cycle explains about a fifth of the variance, and the weekly
-one less than a tenth. A sine of amplitude 0.8 has a variance of 0.32,
-which is 22% of the series' 1.445, so the daily share is what was
-planted.
+The daily cycle explains `21%` of total variance and the weekly cycle `7.6%`, matching the planted amplitudes (a sine of amplitude `0.8` has variance `0.32`, which is `22%` of the total `1.445` variance).
+
+## Key parameters
+
+Configure the period grid, uneven-time estimator, detrending, and memory horizon on `rp.spec.spectral` with these parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `periods` | required | List of up to `4,096` candidate periods in clock units (or rows without a clock); must be at least `2 * spacing` under `"dft"`. |
+| `method` | `"dft"` | `"dft"` runs an exponentially weighted Fourier periodogram for uniform spacing; `"lomb_scargle"` fits uneven timestamps and emits variance share in `[0, 1]`. |
+| `spacing` | `1` | Sample spacing in clock units under `"dft"`, setting the Nyquist cutoff at `2 * spacing` (omitted for `"lomb_scargle"`). |
+| `scaling` | `"density"` | Under `"dft"`, `"density"` matches SciPy's power spectral density and `"spectrum"` reports squared amplitude. |
+| `detrend` | `True` | Subtracts the running weighted mean before scoring cycles so a non-zero baseline does not leak into long periods. |
+| `window_size` | `None` | Restricts the periodogram to a hard clock window instead of decaying the full history (requires `half_life`). |
 
 ## Check the result
 
-**Plant a cycle of a known period in a copy of the series,** and check
-that the scan finds it at that period. **Compare each peak with the
-median power,** not with zero: every period has some power from the
-noise.
+**Validate your grid by injecting a known synthetic sine wave** into a copy of your series and confirming `spectral` detects it at the exact period. **Always compare peaks against the grid's median power** rather than `0`, because noise contributes positive power at every frequency.
 
 | what you see | what it means | what to do |
 |---|---|---|
-| a cluster of peaks next to a strong one | side lobes: a strong cycle leaks into the periods near it | read the largest peak of the cluster as the cycle |
-| a peak at half or a third of a cycle's period | a harmonic: the cycle is not a pure sine, such as a load with a sharp morning peak | keep the harmonic as a second term when you model the cycle |
-| an error that a period is below twice `spacing` | the default method cannot read a period shorter than two rows | start the grid at twice `spacing`, or use `method="lomb_scargle"` |
-| every power null after a long gap | a gap past `gap_cap` empties the sums | give a longer `gap_cap` |
-| the powers of a long period jump from row to row | the series holds few cycles of that period | read periods up to a fraction of the series' length |
+| a cluster of smaller peaks flanking a tall peak | spectral leakage (side lobes) spilling into adjacent periods | treat the tallest peak in the cluster as the true period |
+| a peak at half or one-third of a strong period | a harmonic caused by a non-sinusoidal cycle shape (such as a sharp morning spike) | include extra harmonics when building seasonal features |
+| `ValueError` saying a period is below twice `spacing` | the default DFT cannot resolve periods shorter than the Nyquist limit (`2 * spacing`) | start `periods` at `2 * spacing`, or switch to `method="lomb_scargle"` |
+| all powers turn null after a long gap | a clock gap exceeded `gap_cap`, clearing the running sums | increase `gap_cap` if phase holds across the gap |
+| long-period powers fluctuate wildly row by row | the stream contains too few complete cycles of that period | cap the periods you test at a small fraction of total stream length |
 
-Every parameter is in `spectral`'s
-[docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.spectral),
-and the fields in [OUTPUTS.md](../OUTPUTS.md#spectral). [Find what a
-model misses](find-what-the-model-misses.md#find-a-cycle-the-residuals-still-hold)
-reads the cycles a model's residuals still hold. Once you know the
-periods, [Make seasonal features](make-seasonal-features.md) gives a
-model each cycle as features, and [Forecast a seasonal
-series](forecast-a-seasonal-series.md) forecasts the series with a
-seasonal ARIMA.
+Once you have identified the cycle periods, switch to `sarima` or seasonal `holt` in [Forecast a seasonal series](forecast-a-seasonal-series.md) to predict the series directly, or build Fourier basis columns in [Make seasonal features](make-seasonal-features.md) for any linear model.
+
+## Next steps
+
+Extend this workflow with these related guides and references:
+
+- [Forecast a seasonal series](forecast-a-seasonal-series.md) — model discovered cycles directly with `sarima` or seasonal `holt`.
+- [Make seasonal features](make-seasonal-features.md) — turn known periods and harmonics into causal features for `ewridge` or `kalman`.
+- [Find a cycle the residuals still hold](find-what-the-model-misses.md#find-a-cycle-the-residuals-still-hold) — run `spectral` on model residuals to spot unmodeled periodicity.
+- [`spectral` reference](../models/covariance-and-moments.md#spectral--how-strong-is-each-cycle) and [output fields](../OUTPUTS.md#spectral) — exact DFT, Lomb-Scargle, and `power_p<k>_<t>` definitions.

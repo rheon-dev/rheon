@@ -1,32 +1,20 @@
 <!-- kind: tutorial -->
 # Fit, save and serve a model bank
 
-This tutorial is for anyone new to rheon who wants to fit a model
-once, and then use it from another program to predict new rows. You fit a
-regression over a file of past rows and save what it learned to a file.
-Then, in a new Python process, you load that file, predict rows whose
-target is not yet known, and compare the predictions with the answer you
-planted.
+Fit a regression over historical rows, save its learned state to disk, and load that state in a separate Python process to predict new rows whose targets are not yet known.
 
-To run the code, install the library and numpy with
-`pip install "rheon[polars,numpy]"`, and run it in a directory where it
-may write files. Run steps 1 and 2 in one Python process, and steps 3 and
-4 in a second one, which step 3 starts.
+To run the code, install rheon with Polars and NumPy via `pip install "rheon[polars,numpy]"` inside a writable directory. Run steps 1 and 2 in your first Python process, then launch a new Python process for steps 3 and 4.
 
-A [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) describes one
-model: which model it is and which columns it reads. A [model
-bank](../GLOSSARY.md#the-model-bank-and-what-it-reads) fits a model for
-each spec in one pass over the rows. Its
-[state](../GLOSSARY.md#saving-and-serving) is everything it has learned,
-which it can save to a file and load back. To
-[serve](../GLOSSARY.md#saving-and-serving) is to predict rows from a state
-without learning from them.
+Four concepts underpin this workflow:
+
+- A **[spec](../GLOSSARY.md#the-model-bank-and-what-it-reads)** defines one model: its model family and input columns.
+- A **[model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads)** fits one model per spec in a single pass over the stream.
+- Its **[state](../GLOSSARY.md#saving-and-serving)** holds everything the bank has learned, which can be saved to disk and reloaded later.
+- To **[serve](../GLOSSARY.md#saving-and-serving)** means predicting new rows from a saved state without learning from them.
 
 ## 1. Make up past rows and new rows
 
-Make up 10,000 past rows whose target `y` is `0.5 + 1.5·x0 − 2·x1` plus
-noise with standard deviation 0.1. Make up five new rows with the features
-only, since their target is not known yet. Save each to a parquet file:
+Generate 10,000 historical rows where the target `y` follows `0.5 + 1.5·x0 − 2·x1` plus Gaussian noise with standard deviation 0.1. Also generate five new feature-only rows (with no target column) to simulate live scoring, and write both datasets to Parquet:
 
 ```python
 import numpy as np
@@ -35,11 +23,11 @@ import polars as pl
 from rheon import polars as rp
 
 rng = np.random.default_rng(3)
-# The past rows: the planted answer is an intercept of 0.5, 1.5 on x0 and -2 on x1.
+# Generate 10,000 historical rows with planted coefficients (0.5, 1.5, -2).
 x0, x1, noise = rng.standard_normal((3, 10_000))
 past = pl.DataFrame({"x0": x0, "x1": x1, "y": 0.5 + 1.5 * x0 - 2.0 * x1 + 0.1 * noise})
 past.write_parquet("past.parquet")
-# Five new rows, with no target.
+# Generate five new feature-only rows without a target column.
 x0, x1 = rng.standard_normal((2, 5))
 pl.DataFrame({"x0": x0, "x1": x1}).write_parquet("new_rows.parquet")
 print(f"{past.height} past rows; new rows' columns: {pl.read_parquet('new_rows.parquet').columns}")
@@ -51,25 +39,18 @@ print(f"{past.height} past rows; new rows' columns: {pl.read_parquet('new_rows.p
 
 ## 2. Fit the past rows and save the state
 
-Fit a ridge regression over the past rows in a
-[query](../GLOSSARY.md#the-model-bank-and-what-it-reads), a chain of
-Polars steps that runs only when you ask for its result. With every row
-weighted the same, the saved state sums up all of the past rows. Besides
-saving the state, the query writes each past row's prediction to
-`past_fitted.parquet`, which the steps after it do not need. Running the
-query is what saves the state, and `sink_parquet` runs it without holding
-the predictions in memory, so it writes them to a file:
+Fit an equally weighted ridge regression (`half_life=float("inf")`) inside a lazy Polars [query](../GLOSSARY.md#the-model-bank-and-what-it-reads) so the saved state summarizes all 10,000 historical rows. Executing the query triggers the state write. Calling `sink_parquet` streams historical predictions to `past_fitted.parquet` without holding them in memory (subsequent steps only need `ridge.state`):
 
 ```python
 spec = rp.spec.ewridge(
-    "ridge",                                     # the spec's name
+    "ridge",                                     # spec name (becomes the output column name)
     targets=["y"], features=["x0", "x1"],
-    half_life=float("inf"),                      # every row counts the same
+    half_life=float("inf"),                      # equal weight on every row (no decay)
 )
 (
-    pl.scan_parquet("past.parquet")              # a query over the past rows: nothing is read yet
-    .rheon.fit_predict([spec], save_state="ridge.state")   # the bank, which saves its state after the last row
-    .sink_parquet("past_fitted.parquet")         # runs the query, writing the predictions to a file
+    pl.scan_parquet("past.parquet")              # scan historical rows lazily
+    .rheon.fit_predict([spec], save_state="ridge.state")   # fit the bank and save state after the final row
+    .sink_parquet("past_fitted.parquet")         # execute the query and stream predictions to disk
 )
 print(f"the state is saved: {rp.ModelBank.load('ridge.state')}")
 ```
@@ -78,24 +59,18 @@ print(f"the state is saved: {rp.ModelBank.load('ridge.state')}")
 the state is saved: ModelBank(['ridge'], groups=1, rows_fed=10000)
 ```
 
-The saved bank holds one model, since the spec names no
-[group](../GLOSSARY.md#the-model-bank-and-what-it-reads) column
-(`group=`), and has learned 10,000 rows. The state file holds the spec and
-what the model learned from those rows, and nothing of the rows
-themselves.
+Because the spec defines no [group](../GLOSSARY.md#the-model-bank-and-what-it-reads) column (`group=`), the saved bank holds one model fitted on 10,000 rows. The state file stores the spec and the learned summary statistics, with none of the raw input rows.
 
 ## 3. Load the state in a new Python process
 
-Close Python and start it again in the same directory. Nothing from the
-first process is left but the files. Load the state, and read the
-coefficients it holds:
+Exit Python and start a fresh session in the same directory so nothing carries over in memory except the files on disk. Load `ridge.state` and inspect the saved coefficients:
 
 ```python
 import polars as pl
 
 from rheon import polars as rp
 
-bank = rp.ModelBank.load("ridge.state")         # the bank, with everything it learned
+bank = rp.ModelBank.load("ridge.state")         # load the spec and learned parameters from disk
 for term, coef in bank.coef().select("term", "coef").iter_rows():
     print(f"{term:>9} {coef:6.3f}")
 ```
@@ -106,24 +81,18 @@ intercept  0.501
        x1 -2.000
 ```
 
-The coefficients match the planted 0.5, 1.5 and −2 to the second decimal
-place, read from the file alone.
+Recovered directly from the state file, the coefficients match the planted `0.5`, `1.5`, and `−2` to within a thousandth.
 
 ## 4. Predict the new rows
 
-Serve the new rows from the state with the query's `.rheon.predict`. The
-bank adds one [output column](../GLOSSARY.md#what-a-bank-writes) named
-after the spec, `ridge`, whose value in each row is a record of named
-[fields](../GLOSSARY.md#what-a-bank-writes). `pred_y` is the prediction of
-`y`, and `weight_sum` is the weight of the rows the prediction was made
-from. Compare each prediction with the planted `0.5 + 1.5·x0 − 2·x1`:
+Serve the five feature-only rows using `.rheon.predict("ridge.state")`. The bank appends one [output column](../GLOSSARY.md#what-a-bank-writes) named `ridge` containing named [fields](../GLOSSARY.md#what-a-bank-writes) such as `pred_y` (the prediction of `y`) and `weight_sum` (the total weight backing that prediction). Passing `"ridge.state"` to `.rheon.unnest` lets rheon read the spec schema straight from the state file. Compare each prediction against the planted noiseless formula `0.5 + 1.5·x0 − 2·x1`:
 
 ```python
 served = (
-    pl.scan_parquet("new_rows.parquet")          # the new rows, with no target
-    .rheon.predict("ridge.state")               # serves the new rows from the state
-    .rheon.unnest("ridge.state")                # the column "ridge" as one column per field: the state names the spec
-    .with_columns(planted=0.5 + 1.5 * pl.col("x0") - 2.0 * pl.col("x1"))   # the answer, to compare
+    pl.scan_parquet("new_rows.parquet")          # scan the five feature-only rows
+    .rheon.predict("ridge.state")               # serve predictions from the saved state without learning
+    .rheon.unnest("ridge.state")                # unpack "ridge" fields using the spec stored in the state file
+    .with_columns(planted=0.5 + 1.5 * pl.col("x0") - 2.0 * pl.col("x1"))   # noiseless ground truth
     .collect()
 )
 for x0, x1, pred, planted, weight in served.select("x0", "x1", "pred_y", "planted", "weight_sum").iter_rows():
@@ -138,21 +107,17 @@ x0 -0.91   x1  0.43   pred_y -1.722   planted -1.724   weight_sum 10000
 x0  2.84   x1  2.85   pred_y -0.946   planted -0.943   weight_sum 10000
 ```
 
-Each prediction is within a few thousandths of the planted value.
-`weight_sum` is 10,000 on every row: each row is predicted from the same
-state, the state saved after the 10,000 past rows. Serving learns nothing,
-so that state never changes.
+Every prediction lands within a few thousandths of the planted value. Because serving never modifies the model, `weight_sum` stays fixed at 10,000 on every row, reflecting the exact state saved after the historical pass.
 
 ## Where to go next
 
-To use a saved state in your own work, start from the task that matches
-it:
+Take saved states further in your own pipeline using the guide that matches your goal:
 
-| to | read |
+| goal | guide |
 |---|---|
-| serve from the command line, with no Python, or serve a frame you hold in memory | [Serve from a saved state](../how-to/serve-from-a-saved-state.md) |
-| go on learning from new rows once their targets are known | [Resume from a saved state](../how-to/resume-from-a-saved-state.md) |
-| save and load the state in every way a bank runs | [Save a state](../how-to/save-a-state.md) |
-| know what a state holds, and why a resumed run matches one that never stopped | [A bank's state and resuming it](../explanation/state-and-resuming.md) |
-| know why saving a fit that follows the recent rows is of limited use | [Local fits](../explanation/time-and-decay.md#local-fits) |
-| fit a model over parquet files too large to hold | [Fit a model bank over parquet files in a query](stream-from-parquet.md) |
+| serve from the command line without Python, or serve an in-memory frame | [Serve from a saved state](../how-to/serve-from-a-saved-state.md) |
+| continue learning from new rows once their targets arrive | [Resume from a saved state](../how-to/resume-from-a-saved-state.md) |
+| save and load state across queries, Python loops, and the command line | [Save a state](../how-to/save-a-state.md) |
+| understand what state files contain and why resumed runs match bit for bit | [A bank's state and resuming it](../explanation/state-and-resuming.md) |
+| learn why saving the final state of a short-half-life local fit is limited | [Local fits](../explanation/time-and-decay.md#local-fits) |
+| stream a fit over Parquet files larger than memory | [Fit a model bank over parquet files in a query](stream-from-parquet.md) |

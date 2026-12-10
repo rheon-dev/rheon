@@ -9,7 +9,7 @@ without costing features, performance, stability, or any stated goal.
 
 *Added 2026-10-06:* this review uses the names of its day, from before task
 144 (2026-10-02) renamed the parameters and fields.
-[VERSIONS.md's table of names that changed](VERSIONS.md#names-that-changed)
+[VERSIONS.md's table of names that changed](../VERSIONS.md#names-that-changed)
 gives today's for each, such as `half_life` for `halflife`.
 
 Outcome, measured rather than asserted:

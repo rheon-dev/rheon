@@ -1,184 +1,82 @@
 <!-- kind: explanation -->
 # The robust scale and the refit of the first rows
 
-This page explains, for anyone who fits `huber`, `quantile` or
-`sgd(loss="huber")`, how these models measure the scale of their residuals,
-why they refit each target's first rows, and what a robust scale gives up
-when the target's level shifts.
+When fitting `huber`, `quantile`, or `sgd(loss="huber")`, protecting coefficients from outliers requires more than a bounded loss function. This guide explains how rheon estimates residual scale robustly in one pass, why it refits each target's opening rows, and the responsiveness trade-off a robust scale makes during a level shift.
 
-**A robust fit needs two parts: a loss whose pull stops growing at a cut,
-and a scale for the cut that rows far off the fit cannot widen.** Least squares lets one row that misses by 50 pull on the fit as hard as
-100 rows that miss by 0.5, and count in its loss as much as 10,000 of
-them. Huber's loss caps a row's pull at a cut of `huber_delta` times the
-residuals' scale. That cut catches the outliers (the rows whose target
-misses far, which a robust fit is for) only if they cannot widen the
-scale it is drawn in. So `huber` and `sgd(loss="huber")` draw their cut
-in a robust scale, and `quantile` draws its band there (the width around
-its fit inside which it treats a row as least squares). By default, and
-always for `quantile`, that scale is
-the MAD (median absolute deviation): the exponentially weighted median of
-the absolute [residuals](../GLOSSARY.md#fitting-a-model), over
-`Φ⁻¹(3/4) = 0.6745` so that it is the standard deviation when the errors
-are normal.
+**A robust streaming model needs two parts: a capped-influence loss and an outlier-proof scale for its cutoff.** Under ordinary least squares, one row off by 50 pulls on the slope as hard as 100 rows off by 0.5 and dominates squared loss by a factor of 10,000. Huber loss caps each row's pull beyond a threshold of `huber_delta` residual scales. That threshold filters outliers only if the outliers themselves cannot inflate the scale. Both `huber` and `sgd(loss="huber")` therefore default to a robust scale, and `quantile` always sizes its smoothing band with it. That scale is the MAD (median absolute deviation): the exponentially weighted median of absolute [residuals](../GLOSSARY.md#fitting-a-model) divided by $\Phi^{-1}(3/4) \approx 0.6745$, matching the standard deviation under normal errors.
 
-**In a stream, the scale also has to survive the first rows, whose fit is
-poor.** So once a target has learned a set number of rows, the model
-fits those rows again to convergence and rebuilds the scale from that
-fit's residuals: a [refit](../GLOSSARY.md#fitting-a-model).
+**In a single pass, that scale must also recover from noisy early rows.** Once a target learns its opening rows, rheon performs a one-time batch [refit](../GLOSSARY.md#fitting-a-model) to convergence and rebuilds the scale from the converged residuals.
 
-`huber_delta`, `huber_scale`, `huber_scale_half_life`, `huber_refit_rows`,
-`quantile_refit_rows` and `refit_budget` are defined in the docstrings of
-[`rheon.spec.huber`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.huber),
-[`rheon.spec.quantile`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.quantile)
-and [`rheon.spec.sgd`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.sgd).
-Each model's update is in its entry in MODELS.md:
-[`huber`](../MODELS.md#huber--robust-regression),
-[`quantile`](../MODELS.md#quantile--robust-regression) and
-[`sgd`](../MODELS.md#sgd--stochastic-gradient-descent).
+Parameter details for `huber_delta`, `huber_scale`, `huber_scale_half_life`, `huber_refit_rows`, `quantile_refit_rows`, and `refit_budget` live in the API docs for [`rheon.spec.huber`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.huber), [`rheon.spec.quantile`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.quantile), and [`rheon.spec.sgd`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.sgd). Model update equations appear in MODELS.md under [`huber`](../models/regression.md#huber--robust-regression), [`quantile`](../models/regression.md#quantile--robust-regression), and [`sgd`](../models/regression.md#sgd--stochastic-gradient-descent).
 
 ## Huber's loss, and the weights it implies
 
-**Huber's loss is quadratic for a small miss and linear for a large
-one.** With `u = e/σ` the residual `e` in units of a scale `σ`, and `δ`
-the cut `huber_delta`:
+**Huber loss is quadratic for small residuals and linear beyond a cutoff.** Letting $u = e / \sigma$ be the residual $e$ scaled by $\sigma$ and $\delta$ be `huber_delta`:
 
-```
-ρ(u) = u²/2           |u| ≤ δ
-     = δ|u| − δ²/2    |u| > δ
-ψ(u) = ρ'(u) = u inside the cut, ±δ beyond it
-```
+$$
+\rho(u) = \begin{cases}
+\dfrac{u^2}{2}, & \lvert u \rvert \le \delta \\[6pt]
+\delta \lvert u \rvert - \dfrac{\delta^2}{2}, & \lvert u \rvert > \delta
+\end{cases}
+\qquad
+\psi(u) = \rho'(u) = \operatorname{clip}(u, -\delta, \delta)
+\qquad
+w(u) = \min\!\left(1, \frac{\delta}{\lvert u \rvert}\right)
+$$
 
-`ψ` is a row's pull on the fit, and it stops growing at the cut. Writing
-`ψ(u) = w(u)·u` with `w(u) = min(1, δ/|u|)` turns the fit into weighted
-least squares, each row at the weight `w` of its own residual. A batch
-fit iterates: fit, compute the residuals, reweight, and fit again, until
-the coefficients stop moving. The default cut, `δ = 1.345`, keeps 95% of
-least squares' efficiency when the errors are normal: with `Z` standard
-normal, the efficiency is `(2Φ(δ) − 1)² / E[ψ(Z)²]`.
+The derivative $\psi(u)$ measures a row's pull on the fit and caps at $\pm\delta$. Rewriting $\psi(u) = w(u)\,u$ turns Huber regression into iteratively reweighted least squares (IRLS). Batch solvers loop — fitting, recomputing residuals, and reweighting — until coefficients converge. The default cutoff $\delta = 1.345$ preserves 95% of least squares' statistical efficiency under standard-normal noise $Z$, given by $(2\Phi(\delta) - 1)^2 / \mathbb{E}[\psi(Z)^2]$.
 
-**In a stream, each row is weighted once, by its residual against the fit
-before the row.** That keeps the weight
-[out-of-sample](../GLOSSARY.md#fitting-a-model), and it lets `huber` and `quantile`
-keep [running sums](../GLOSSARY.md#fitting-a-model) in place of their
-rows, apart from the first rows the refit holds (`sgd` keeps no sums of
-the rows: it moves its coefficients a step a row). So the online fit is
-one pass of the batch iteration, from a fit that improves as it goes: the first
-rows get weights from a poor fit, and the later rows from a good one.
+**Online, each row receives one weight computed from the pre-update fit.** Weighting each row once keeps updates [out-of-sample](../GLOSSARY.md#fitting-a-model) and lets `huber` and `quantile` keep compact [running sums](../GLOSSARY.md#fitting-a-model) instead of raw history (apart from the opening refit buffer). Meanwhile, `sgd` keeps no sums and takes per-row gradient steps. Online fitting therefore acts like a single IRLS pass whose underlying fit improves as data arrives: early rows get weights from a rough fit, while later rows get weights from an accurate one.
 
 ## Why the scale must be robust
 
-**A root mean square of the residuals is no robust scale: the outliers
-widen it, and the cut drawn in it lets them through.** Each cell of the
-table is the median slope over five seeds of `y = 1000 + 2x + 0.5ε`,
-20,000 rows with no [decay](../GLOSSARY.md#time), fitted in one pass (`huber_refit_rows=0`). A
-share of the rows with `x` above 0 is 50 too high, so they tilt the
-slope. statsmodels' `RLM`, its robust linear model, is the batch Huber
-fit iterated to convergence:
+**An RMS residual scale breaks down because outliers inflate the very cutoff meant to suppress them.** The benchmark reports median slopes across five seeds of $y = 1000 + 2x + 0.5\varepsilon$ over 20,000 undecayed rows in one pass (`huber_refit_rows=0`). A fraction of rows with $x > 0$ are shifted up by 50, compared against statsmodels' converged batch `RLM`:
 
-| outliers | least squares | `huber_scale="mad"` (the default) | `huber_scale="rms"` | statsmodels' `RLM`, MAD scale |
+| outliers | least squares | `huber_scale="mad"` (default) | `huber_scale="rms"` | statsmodels `RLM` (MAD scale) |
 |---|---|---|---|---|
 | none | 1.999 | 1.999 | 2.000 | 2.000 |
 | 1% | 2.415 | 2.008 | 2.057 | 2.008 |
 | 5% | 4.050 | 2.040 | 2.675 | 2.039 |
 | 12.5% | 6.975 | 2.124 | 4.882 | 2.124 |
 
-The root mean square fails twice in one pass. A fit's first residuals are
-the target's whole level, about 1,000 while the intercept is still near
-0, and without decay they stay in the scale for good. And the outliers
-inflate the scale that is meant to catch them. The median leaves the
-first residuals behind once the fit has the level, and an outlier moves a
-median by its weight, whatever its size. So the MAD holds until half the
-weight is on outliers.
+RMS scale fails in two ways during a single pass. First, initial residuals sit near the target's raw level (~1,000) while the intercept starts near 0, and without [decay](../GLOSSARY.md#time) those huge early residuals pollute RMS forever. Second, outliers inflate RMS directly, letting even more outliers pass at full weight. By contrast, a weighted median ignores outlier magnitude once the fit finds the level, staying intact until half the weight sits on outliers.
 
-**The small bias left at 1% and 5% is Huber's own.** An outlier is still
-learned, at about `1.345 · 0.5 / 50 ≈ 0.013` of an ordinary row's
-weight, and hundreds of them add up. A fit of the median, which takes
-only the sign of a row's miss beyond its band, is biased the same way: in
-the example of [`huber`'s entry](../MODELS.md#huber--robust-regression),
-it lands at 2.03 against a true slope of 2.
+**The slight residual bias at 1% and 5% contamination belongs to Huber loss itself.** Even down-weighted outliers retain roughly $1.345 \cdot 0.5 / 50 \approx 0.013$ of a normal row's weight, and hundreds of one-sided outliers accumulate. Median regression — which uses only the sign of residuals outside its band — shows similar bias, landing at 2.03 against a true slope of 2 in [`huber`'s example](../models/regression.md#huber--robust-regression).
 
 ## How a stream keeps a median
 
-**While a target's refit waits, its MAD is read exactly, from the
-residuals the refit holds.** Each held row's weight relative to the
-others is fixed once the row is held, since every decay after it applies
-to all of them alike. So the residuals sit in a tree ordered by size, at
-those weights, and reading the median is a walk down it, whose time grows
-with the logarithm of the rows held.
+**Before a target's refit triggers, rheon computes the exact weighted MAD from the buffered residuals.** Because subsequent decay multiplies every buffered row's weight by the same factor, their relative weights stay fixed once inserted. Residuals live in a weighted order-statistic tree so exact median queries run in logarithmic time, yielding the decayed scale estimate:
 
-**From the refit on, and where the refit is off or a target gives it up,
-the median is read
-from a quantile sketch kept per target, within 0.78% of the exact
-weighted median.** The sketch splits each octave, a factor of two, into
-64 buckets of equal width. Its buckets span at most 16 octaves around the
-median, a factor of 65,536. A residual beyond them is folded into the
-outermost bucket on its side, its weight kept, so a wild residual of
-`1e200` takes no more memory than any other. The sketch holds at most
-about 9 KB per target.
+$$
+\hat{\sigma}_{\text{MAD}} = \frac{\operatorname{median}_w(\lvert e_i \rvert)}{\Phi^{-1}(3/4)} \approx \frac{\operatorname{median}_w(\lvert e_i \rvert)}{0.6745}
+$$
 
-**The 0.78% holds until the median moves past a bucket a residual was
-folded into.** That happens when a fit's first residuals, at the target's
-level, are more than 65,536 times the noise's. The median then reads too
-high until the later residuals outweigh them.
+**After the refit — or whenever refitting is disabled or aborted — a compact per-target quantile sketch tracks the median within 0.78%.** Each octave (factor of 2) splits into 64 equal-width buckets spanning up to 16 octaves around the median (a range of 65,536×). Residuals outside that range fold into the outermost bucket on their side while keeping their full weight, so an extreme `1e200` value uses zero extra RAM. Total sketch memory stays under ~9 KB per target.
 
-**The sketch adds 14 to 32 ns per target per row.** Against `"rms"`, with 20
-features and 10 targets over 100,000 to 200,000 rows on an Apple M4 Pro
-under other load, it added 14 to 17 ns per target per row to `huber`. It added 20 to 32 ns to `sgd(loss="huber")`, whose row takes less time
-than `huber`'s: at 20 features the 32 ns were about half of that row.
+**The 0.78% error bound holds unless folded residuals cross the median.** That occurs when initial residuals at the raw target level exceed 65,536× the noise scale, leaving the median elevated until later rows outweigh the opening burst.
 
-**With the refit on, a target in another unit gives the same scale and
-fit, to rounding.** Only a power of two maps the sketch's bucket edges
-onto themselves. So a target in grams where it was in kilograms regroups
-the residuals across bucket edges, and the median can move by up to a
-bucket, 1.6%, where it should move by the factor. The refit gives the
-sketch a unit that scales with the residuals: the median of its
-converged residuals, an order statistic of them. Before the refit, the
-exact median needs no unit. For `huber` and `quantile`, this was measured at levels up to `1e9`, with a first residual `1e-6` of
-the noise. With `u` the unit roundoff, the worst gap in the scale and the slope, in
-units of the noise's spread, was 10 `u·|y|max` under a factor of 3, and
-178 `u·|y|max` under a shift of the level.
+**Updating the sketch costs 14 to 32 ns per target per row.** This was benchmarked against `"rms"` on 20 features and 10 targets over 100,000 to 200,000 rows on an Apple M4 Pro under background load. The MAD sketch added 14 to 17 ns per target per row in `huber`, and 20 to 32 ns in `sgd(loss="huber")` (roughly half of a 20-feature `sgd` row).
 
-**No unit is taken from the residuals as they arrive, because the first
-residuals may all be small beside the rest, and they carry the rounding
-of the target's level.** A sketch anchored at its first
-residual would carry that residual's rounding at the target's level into
-every read, up to a bucket apart in two units for the life of the sketch. So
-with the refit off, the sketch keeps fixed buckets, and the scale in two
-units differs by up to a bucket. Over 50 streams of 1,500 rows with
-heavy-tailed noise and a [half-life](../GLOSSARY.md#time) of 300 rows, that moved `huber`'s
-predictions by up to 0.4% of the target's spread, with the target
-multiplied by 1e±3 and 1e±6. A quantile fit, whose band is drawn in the scale, differs by more: on
-the same streams, by up to 4.4% of the target's spread. A power of two moves nothing.
+**With refitting enabled, rescaling a target's units preserves scale and slope up to floating-point rounding.** Because fixed log-spaced bucket edges align only under power-of-two scaling, switching units from kilograms to grams shifts residuals across bucket boundaries by up to one bucket (1.6%). During refitting, rheon anchors the sketch unit to the exact median of converged residuals, making the bucket grid scale-equivariant. Before the refit, the exact tree needs no unit. We tested `huber` and `quantile` at levels up to `1e9` with an initial residual `1e-6` of noise. Measured in noise standard deviations with unit roundoff $u$, the worst gap in scale or slope stayed within $10\,u\lvert y \rvert_{\max}$ under scaling by 3 and $178\,u\lvert y \rvert_{\max}$ under level shifts.
 
-**Until a target has a scale above 0, no row is down-weighted.** That is before its first residual, or, under the MAD, while half the
-weight or more is on residuals of exactly 0 (under `"rms"`, while every
-residual so far is 0). There is then nothing to judge an outlier against. A scale taken as 1
-would be a cut in the target's own units, which would down-weight the
-first rows of a target in millions and none of one in millionths.
+**Anchoring the sketch on arrival is unsafe because early residuals may be tiny and inherit rounding from the target's level.** Locking bucket edges to the first residual would freeze up to one bucket of unit-scaling discrepancy permanently. With refitting disabled, buckets therefore stay fixed, allowing up to one bucket difference across non-power-of-two rescalings. Across 50 heavy-tailed 1,500-row streams at a 300-row [half-life](../GLOSSARY.md#time), scaling targets by 1e±3 or 1e±6 shifted `huber` predictions by up to 0.4% of target spread. For `quantile` (whose smoothing band depends on scale), shifts reached 4.4%. Scaling by any power of two changes nothing.
+
+**Rows are never down-weighted until a target establishes a positive scale.** That holds before the first nonzero residual, while at least half the MAD weight sits on exact zeros, or while every `"rms"` residual is zero. Until then, there is no empirical scale to judge outliers against. Assuming a fallback scale of 1 would treat unit-scale targets properly while aggressively clipping targets measured in millions and never clipping targets in millionths.
 
 ## The streams one pass leaves captured
 
-**A median over a few streams hides the streams whose first rows the
-outliers capture.** A stream is *captured* here when its final slope
-ends more than 0.05 from `RLM`'s on the same rows. At 12.5% outliers, the median stream of 20,000 rows
-ended within 0.002 of statsmodels' `RLM` in one pass. Over 40 streams, 13
-ended more than 0.05 from it in slope, the worst by 0.43.
+**Median accuracy across seeds hides individual streams whose opening rows get captured by outliers.** Call a stream *captured* if its final slope ends more than 0.05 away from batch `RLM`. At 12.5% outliers, one-pass `huber` matched `RLM` within 0.002 on the median 20,000-row stream — yet 13 of 40 streams ended captured, with the worst off by 0.43.
 
-**The scale is what lets the outliers capture a stream.** Over the first rows the fit is close to least squares, so the outliers
-pull it.
-The MAD then learns the residuals of a fit the outliers have pulled. So
-the cut stays wide, the outliers keep entering at nearly full weight, and
-without decay the fit stays where they pulled it.
+**Scale feedback is what locks a stream into capture.** During the opening rows, the unrefined fit behaves like least squares and bends toward early outliers. The MAD then measures residuals around that pulled fit, keeping the cutoff artificially wide so later outliers keep entering near full weight. Without decay, the fit never escapes.
 
-This code fits one such stream of 2,000 rows, at about
-12.5% outliers, with the refit off and with its default:
+The snippet below compares least squares, one-pass `huber`, and default refit `huber` on a captured 2,000-row stream with ~12.5% one-sided outliers:
 
 ```python
 import numpy as np
 import polars as pl
 from rheon import polars as rp
 
-# y = 1000 + 2x plus noise, with about 12.5% of the rows 50 too high, all where x is above 0.
+# Generate 2,000 rows: y = 1000 + 2x + noise, with ~12.5% shifted +50 where x > 0.
 rng = np.random.default_rng(6)
 n = 2_000
 x = rng.standard_normal(n)
@@ -187,16 +85,16 @@ wild = (rng.random(n) < 0.25) & (x > 0)
 y[wild] += 50.0
 pl.DataFrame({"x": x, "y": y}).write_parquet("captured.parquet")
 
-# Least squares, and huber in one pass and with its refit, every row weighed the same.
+# Compare equally weighted least squares, one-pass huber, and default refit huber.
 common = dict(targets=["y"], features=["x"], half_life=float("inf"))
 specs = [
     rp.spec.ewridge("least_squares", **common),
-    rp.spec.huber("one_pass", huber_refit_rows=0, **common),  # no refit
-    rp.spec.huber("refit", **common),                         # the first 500 rows refit, the default
+    rp.spec.huber("one_pass", huber_refit_rows=0, **common),  # disable initial refit
+    rp.spec.huber("refit", **common),                         # refit first 500 rows (default)
 ]
 bank = rp.ModelBank(specs)
 bank.fit(pl.scan_parquet("captured.parquet"))
-# Each fit's slope, beside the truth.
+# Print estimated slopes alongside the true slope of 2.
 print(f"outliers: {wild.mean():.1%}; the true slope: 2")
 for r in bank.coef().filter(pl.col("term") == "x").iter_rows(named=True):
     print(f"{r['spec']}: slope {r['coef']:.2f}")
@@ -209,53 +107,21 @@ one_pass: slope 3.01
 refit: slope 2.12
 ```
 
-The one pass holds most of the outliers' pull off, and still ends a full
-point from the truth. The refit lands on 2.12. Run on the same rows,
-statsmodels' `RLM` gives 2.13, so the 0.12 left is Huber's own bias at
-this share of outliers.
+One-pass `huber` blocks much of the pull yet still finishes a full unit above the true slope (`3.01`), whereas refitting lands at `2.12`. Batch `RLM` gives `2.13` on the exact same rows, confirming that the remaining `0.12` is Huber's intrinsic bias at this outlier share.
 
 ## The refit of the first rows
 
-**On the row a target's count of learned rows reaches
-`huber_refit_rows`, `huber` fits those rows again by the batch
-iteration, to convergence.** Then it rebuilds the target's running sums
-from the rows at their converged weights, and its scale from the
-converged fit's residuals, and the stream goes on online from that fit.
-The refit runs after the row's own prediction, moves its own target's
-fit alone, and leaves the schedule of its
-[solves](../GLOSSARY.md#fitting-a-model) (`solve_every`) as it was. `quantile` refits at
-`quantile_refit_rows` by Newton steps on its smoothed check loss at its
-band, and rebuilds its sums as the stream would take each row predicted
-by the converged fit. `sgd(loss="huber")` keeps no sums: the converged
-fit replaces its coefficients, and its scale is rebuilt.
+**When a target reaches `huber_refit_rows` learned rows, `huber` runs batch IRLS to convergence on those buffered rows.** It then rebuilds the target's running sums using the converged weights, rebuilds its MAD sketch from the converged residuals, and resumes streaming online. The refit executes after predicting that row, affects only that target, and leaves the [solve](../GLOSSARY.md#fitting-a-model) schedule (`solve_every`) untouched. Similarly, `quantile` refits at `quantile_refit_rows` via Newton steps on its smoothed check loss and rebuilds its running sums, while `sgd(loss="huber")` replaces its coefficients and rebuilds its scale directly.
 
-**The default count is `max(500, 10·k)` rows for `k` features, so that the refit has rows enough for its
-coefficients.** Above 100 features the refit is off by default, since a
-refit of `10·k` rows would run for seconds a target there. A count you
-give is taken at any number of features, up to 2²⁰ rows. `quantile`
-refuses a count above 0 but below three rows a coefficient, the first rows it fits as ordinary least squares.
+**The default refit window is $\max(500, 10k)$ rows for $k$ features, disabled above 100 features.** Ten rows per feature ($10k$) ensures a well-determined batch solve, while skipping refit above 100 features avoids multi-second pauses per target. Explicit values work at any feature count up to $2^{20}$ rows. `quantile` rejects positive counts below three rows per coefficient (matching its initial least-squares warm-up, which tracks Kish's effective count of raw weights).
 
-**Rebuilding the scale is what makes the refit hold.** A refit of the
-coefficients alone, over the first 200 rows of a captured stream, landed
-on `RLM`'s slope, and was pulled back within 300 rows. Its scale still
-held the pulled fit's residuals, so the cut stayed wide. Refitting the
-scale with the coefficients held the fit within 0.003 of `RLM` to the end
-of the stream.
+**Rebuilding the scale alongside the coefficients is essential.** Refitting coefficients alone over 200 rows of a captured stream temporarily matched `RLM`, only to drift back within 300 rows because the stale MAD kept the cutoff wide. Rebuilding both coefficients and scale kept the fit within 0.003 of `RLM` through the end of the stream.
 
-**The refit is of each target's first rows, because a refit of trailing
-rows would free no captured fit.** Passes over the most recent rows leave
-the first rows' weights, and the scale they set, as they were. Measured
-in a simulation of the recursion, three extra passes over a trailing
-buffer of 256 rows closed less than half of the gap to the batch fit at
-12.5% outliers.
+**Refitting must cover the opening rows rather than a trailing buffer.** Extra passes over recent rows cannot undo bad weights already baked into undecayed early sums or a widened initial scale. In simulation, three extra passes over a 256-row trailing buffer closed less than half the gap to batch `RLM` at 12.5% outliers.
 
-**The refit takes `huber` from the first poor fit to the batch fit.**
-Each cell counts, over 40 seeds of the stream of [Why the scale must be
-robust](#why-the-scale-must-be-robust), the streams whose final slope is
-more than 0.05 from `RLM`'s, then more than 0.25, and gives the worst
-distance:
+**Refitting eliminates capture across moderate to heavy contamination in `huber`.** Each cell counts streams (out of 40 seeds of the stream in [Why the scale must be robust](#why-the-scale-must-be-robust)) ending more than `0.05` and more than `0.25` from `RLM`, followed by the worst slope gap:
 
-| outliers | 20,000 rows, `huber_refit_rows=0` | 20,000 rows, 500 (the default) | 2,000 rows, 0 | 2,000 rows, 200 | 2,000 rows, 500 | 2,000 rows, 1,000 |
+| outliers | 20,000 rows, `huber_refit_rows=0` | 20,000 rows, 500 (default) | 2,000 rows, 0 | 2,000 rows, 200 | 2,000 rows, 500 | 2,000 rows, 1,000 |
 |---|---|---|---|---|---|---|
 | 5% | 0 and 0 of 40; worst 0.014 | 0 and 0; 0.001 | 4 and 0; 0.17 | 0 and 0; 0.004 | 0 and 0; 0.003 | 0 and 0; 0.003 |
 | 10% | 6 and 0; 0.19 | 0 and 0; 0.004 | 12 and 6; 0.49 | 0 and 0; 0.008 | 0 and 0; 0.006 | 0 and 0; 0.005 |
@@ -263,27 +129,13 @@ distance:
 | 15% | 15 and 12; 1.08 | 0 and 0; 0.012 | 20 and 18; 2.33 | 1 and 0; 0.054 | 0 and 0; 0.016 | 0 and 0; 0.019 |
 | 20% | 25 and 23; 4.30 | 4 and 0; 0.14 | 29 and 24; 6.68 | 18 and 5; 5.76 | 10 and 1; 0.32 | 3 and 0; 0.15 |
 
-With a half-life of 5,000 rows over 20,000 rows, the refit took the
-captured streams at 15% and 20% from 15 and 26 of 40 to 0 and 2. Over
-20,000 rows, a refit of 200 rows left the same 4 streams at 20% as 500
-do, the worst by 0.18. Over 2,000 rows at 20% outliers, the default of 500 rows left 10 streams
-more than 0.05 off, where 200 rows left 18 and 1,000 rows left 3.
+With a 5,000-row half-life over 20,000 rows, refitting cut captured streams at 15% and 20% outliers from 15 and 26 of 40 down to 0 and 2. Over 20,000 rows, a 200-row refit left the same 4 streams at 20% as 500 rows (worst 0.18). Over 2,000 rows at 20%, the default 500-row refit left 10 streams past 0.05, compared with 18 for 200 rows and 3 for 1,000 rows.
 
-**At 20% outliers the refit meets the edge of Huber's breakdown.** At 20% they are 40% of the rows on their side of `x`. The refit
-weighs each row first by its residual from the one-pass fit they have
-already pulled, so the refit can itself be captured. Over 20,000 rows, a refit of
-1,000 rows left 2 of 40 streams more than 0.05 from `RLM`, none more
-than 0.25.
+**At 20% overall contamination, one-sided outliers reach 40% on the `x > 0` half — near Huber's breakdown edge.** Because the batch refit initializes weights from the already-pulled one-pass fit, heavy one-sided clusters can occasionally still pull it. Over 20,000 rows, a 1,000-row refit reduced streams past 0.05 to 2 of 40 (none past 0.25).
 
-**The refit brings `sgd(loss="huber")` near `RLM` too.** Its one pass
-starts from zero slopes, and over 2,000 rows it left 29 of 40 streams
-captured at 20% outliers (the worst by 3.9) and 3 at 10% (the worst by
-0.070). Over 20,000 rows at 20% it left 31, the worst by 1.6. With the
-refit, on the same stream, each cell counts over 40 seeds the streams
-more than 0.05 and more than 0.25 in slope from `RLM`, then the
-worst distance:
+**Refitting similarly protects `sgd(loss="huber")`.** Without a refit, starting from zero slopes left 29 of 40 streams captured at 20% outliers over 2,000 rows (worst 3.9) and 3 at 10% (worst 0.070). Over 20,000 rows at 20%, 31 streams ended captured (worst 1.6). With refitting enabled (counts past 0.05 and 0.25 from `RLM`, plus worst gap):
 
-| outliers | 20,000 rows, 500 (the default here) | 2,000 rows, 200 | 2,000 rows, 500 | 2,000 rows, 1,000 |
+| outliers | 20,000 rows, 500 (default) | 2,000 rows, 200 | 2,000 rows, 500 | 2,000 rows, 1,000 |
 |---|---|---|---|---|
 | 5% | 8 and 0 of 40; worst 0.091 | 5 and 0; 0.065 | 5 and 0; 0.065 | 5 and 0; 0.065 |
 | 10% | 9 and 0; 0.11 | 2 and 0; 0.075 | 2 and 0; 0.075 | 2 and 0; 0.076 |
@@ -291,91 +143,38 @@ worst distance:
 | 15% | 12 and 0; 0.13 | 10 and 0; 0.076 | 8 and 0; 0.078 | 11 and 0; 0.079 |
 | 20% | 24 and 0; 0.16 | 16 and 3; 2.99 | 8 and 0; 0.14 | 8 and 0; 0.13 |
 
-Apart from a 200-row refit at 20% outliers, which the outliers still
-capture, the streams more than 0.05 away after the refit are the
-constant learning rate's own wander. Its median is about 0.03 at every
-share of outliers.
+Apart from the 200-row refit at 20% contamination, slopes sitting past 0.05 simply reflect the stochastic wander of a constant learning rate (median distance ~0.03 across every contamination level).
 
-**`quantile`'s refit brings its worst stream close to a fit of every
-row.** Measured over 50 streams of 8,000 rows of
-`y = 1 + 2x₀ − x₁ + 0.5·Laplace`, with no decay, as the worst stream's
-largest coefficient gap to statsmodels' `QuantReg` on the same rows:
+**`quantile`'s refit tightens worst-case accuracy sharply toward batch `QuantReg`.** Measured across 50 undecayed 8,000-row streams of $y = 1 + 2x_0 - x_1 + 0.5\,\varepsilon$ (with standard Laplace noise $\varepsilon$), the table reports the worst-stream maximum coefficient error against statsmodels' `QuantReg`:
 
-| the first 500 rows | `quantile_refit_rows=0` | 500 (the default) |
+| contamination in first 500 rows | `quantile_refit_rows=0` | 500 (default) |
 |---|---|---|
 | clean | 0.0057 | 0.0052 |
-| a fifth wild, +50, where `x₀ > 0` | 0.038 | 0.0085 |
-| the first three 1e4 off | 0.22 | 0.0053 |
+| 20% wild (+50 where $x_0 > 0$) | 0.038 | 0.0085 |
+| first three rows off by `1e4` | 0.22 | 0.0053 |
 | t(2) noise | 0.0078 | 0.0058 |
 | Cauchy noise | 0.0175 | 0.0058 |
-| a shift of 20 | 0.093 | 0.061 |
+| level shift of 20 | 0.093 | 0.061 |
 
-A shift of every one of the first rows is no outlier among them, so the refit keeps them. With the refit or without it, they leave only
-as the later rows outweigh them. That is why the shift is the refit's
-worst case in the table. A state loaded at another level has already refit its
-first rows, so the rows of the old level go only as the later rows
-outweigh them, as they would with no refit.
+When *all* 500 opening rows share a level shift of 20, they look internally consistent rather than outlying. The refit therefore keeps them until later rows outweigh them, making an early level shift the worst case above. Likewise, loading a saved state onto a stream at a new level does not re-run the refit, so old rows fade only as new data accumulates.
 
-**A target's rows are held until its refit, and a
-[group](../GLOSSARY.md#the-model-bank-and-what-it-reads) too short to
-reach the count holds them to its end.** Rows that only age a target
-(its value null) are held as runs, one run for
-consecutive such rows at the same [clock](../GLOSSARY.md#time) step. A target with more than 4
-runs for each row of its count gives its refit up and keeps its one-pass
-fit. Under a regular clock that never happens, since a gap of any length
-is one run.
-
-`refit_budget` bounds the memory all of a
-[spec](../GLOSSARY.md#the-model-bank-and-what-it-reads)'s
-groups together may
-reserve for their refits (320 MiB by default), and [`huber`'s
-entry](../MODELS.md#huber--robust-regression) gives what that memory is
-and what the bound does at many groups.
+**Memory for refit buffers stays strictly bounded.** Each target buffers rows until its refit triggers (short [groups](../GLOSSARY.md#the-model-bank-and-what-it-reads) that never hit the threshold retain their rows until end of stream). Null-target rows that only age the [clock](../GLOSSARY.md#time) compress into runs of equal clock steps. If a target exceeds 4 runs per buffered row, it aborts the refit and keeps its one-pass fit — which never happens on regular clocks because any gap compresses into one run. Across all groups of a [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads), `refit_budget` caps total reserved refit memory at 320 MiB by default ([`huber`](../models/regression.md#huber--robust-regression)).
 
 ## A level shift: the trade-off a robust scale makes
 
-**A robust scale slows the fit after a change of level.** In a series, a
-run of large residuals is either a burst of outliers or a new level, and
-no rule on one row can tell them apart. The median treats every row after
-a level shift as an outlier until the median itself has moved, which
-holds the fit back. `huber_scale_half_life` gives the scale a memory of
-its own, the spec's `half_life` by default. Shorter than the fit's, the
-scale follows a shift sooner, but a longer burst of outliers then widens
-the cut. Measured on `y = 2x + 0.5ε`, with `x` and `ε` standard normal
-(seed 1, 14,000 rows), a fit half-life of 500 rows, a shift of +20 at
-row 10,000 and no outliers, as the mean absolute error after the shift:
+**A robust scale slows adaptation immediately after a genuine level shift.** Online, a burst of large residuals looks identical on any single row to a permanent jump in level. Until the MAD itself crosses over to the larger residuals, Huber down-weights every post-shift row as if it were an outlier. Setting `huber_scale_half_life` (defaulting to the model's `half_life`) decouples scale memory from fit memory: a shorter scale half-life tracks shifts faster, while tolerating shorter outlier bursts.
 
-| the fit | rows 0-200 after the shift | rows 200-400 after the shift |
-|---|---|---|
+The benchmark tests $y = 2x + 0.5\varepsilon$ with standard-normal $x$ and $\varepsilon$ (seed 1, 14,000 rows, fit half-life 500, and a +20 jump at row 10,000). It reports mean absolute error after the shift:
+
+| model and scale | rows 0–200 after shift | rows 200–400 after shift |
+|---|---:|---:|
 | least squares (`huber_delta=inf`) | 17.6 | 13.3 |
 | `"rms"` | 19.0 | 15.1 |
-| `"mad"`, the scale's half-life the fit's 500 rows | 19.9 | 19.5 |
+| `"mad"`, scale half-life = fit's 500 rows | 19.9 | 19.5 |
 | `"mad"`, `huber_scale_half_life=100` | 19.2 | 14.6 |
 
-The fit's own half-life sets how long the fit takes to reach the new
-level, about 2,000 rows in every row of the table. Inside that time, the
-MAD at the fit's half-life holds the fit back through the 400 rows
-measured: 19.5 against least squares' 13.3 at rows 200-400. Each row after
-the shift enters at a weight of about `1.345 · 0.5 / 20 ≈ 0.03`, until
-the median of the absolute residuals has crossed to the new level.
-The MAD costs `sgd(loss="huber")` more against its own `"rms"`, since
-its gradient is clipped at
-the cut and it follows a shift by at most `learning_rate · huber_delta`
-times the scale a row. With the same fit half-life and shift, its mean
-absolute error 200-400 rows after the shift was 17.33 under `"mad"` at
-the fit's half-life, 2.45 under `"rms"` and 2.99 at a
-`huber_scale_half_life` of 100. The break tests of [DIAGNOSTICS.md](../DIAGNOSTICS.md#has-it-broken) flag
-such a shift as it happens.
+In all four rows, the fit's 500-row half-life governs full convergence (~2,000 rows). During the first 400 rows, however, MAD at the full 500-row memory stalls adaptation (`19.5` vs. `13.3` for least squares over rows 200–400) because each shifted row enters at weight $1.345 \cdot 0.5 / 20 \approx 0.03$ until the median crosses over. The lag hits `sgd(loss="huber")` even harder because gradient clipping caps each step at `learning_rate · huber_delta` times the scale. Over rows 200–400 after the shift, its MAE was `17.33` under 500-row MAD, `2.45` under `"rms"`, and `2.99` with `huber_scale_half_life=100`. Use break diagnostics ([DIAGNOSTICS.md](../DIAGNOSTICS.md#has-it-broken)) to detect level shifts directly.
 
 ## What a robust scale cannot protect against
 
-**Huber's weights read the residual alone, so they do not protect against
-a wild feature.** A row whose features are far from the rest pulls the
-fit toward itself, so its residual is small and it keeps its full
-weight. Outliers concentrated in one region of `x` act the same way once
-they are the majority there. At 30% of the rows (60% of those with `x`
-above 0) the median breaks too, and so does every estimator that reads
-only residuals. Estimators that also weigh a row by its features need each row's
-leverage, which a solve such as `ewridge`'s can give. Or they need
-several passes over every row, which a stream has only over the first
-rows it holds for the refit.
+**Because Huber weights depend solely on residuals, they do not protect against high-leverage feature outliers.** An observation far out in feature space pulls the regression line toward itself, keeping its own residual small and retaining full weight. Concentrated outliers in one region of `x` behave the same way once they become a local majority. At 30% overall contamination (60% of rows with `x > 0`), the MAD breaks down alongside every residual-only estimator. Resisting leverage outliers requires either per-row leverage diagnostics (available from solves like `ewridge`) or multi-pass robust estimators, which a streaming engine has only inside the opening refit window.

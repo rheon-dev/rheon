@@ -1,85 +1,63 @@
 <!-- kind: how-to -->
 # Find what a model misses
 
-This how-to is for anyone who wants to know what a linear model on a
-stream leaves out: a lag, a spread that follows a feature or clusters in
-time, or a curvature. It runs the specification
-tests on the model's residuals, reads which one fires, and adds the
-feature that fixes it. It also finds a cycle the residuals still hold.
+Use this guide when a linear model leaves predictable structure in its residuals — an omitted lag, feature-dependent or clustered variance, curvature, or an unmodeled seasonal cycle. You will run online specification tests, identify which pattern fired, add the missing feature in Polars, and scan residuals for remaining periodic cycles with `spectral`.
 
 ## Prerequisites
 
-These steps need the library and a linear model:
+Before running these steps, make sure you have:
 
-- rheon installed with Polars, and numpy to make the example's data.
-- A [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) of one of the
-  linear models, such as `ewridge`, which take `emit_specification`,
-  `emit_arch_lm`, `emit_white` and `emit_autocorr`. [What each costs, and which models take
-  it](../DIAGNOSTICS.md#what-each-costs-and-which-models-take-it) lists
-  them.
-- For a [target](../GLOSSARY.md#the-model-bank-and-what-it-reads) that
-  looks ahead: `horizon_rows=` (with a clock) or `embargo=` (without one),
-  so that the tests allow for the overlap: `ljung_box` tests the lags
-  past the horizon, and `breusch_pagan` and `ramsey_reset` take Newey and
-  West's variance ([Can its t be
-  trusted?](../DIAGNOSTICS.md#can-its-t-be-trusted)).
+- rheon installed with Polars, plus NumPy for generating the example streams.
+- A linear [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) such as `ewridge` that supports `emit_specification`, `emit_arch_lm`, `emit_white`, and `emit_autocorr` ([What each costs, and which models take it](../DIAGNOSTICS.md#what-each-costs-and-which-models-take-it)).
+- For a forward-looking [target](../GLOSSARY.md#the-model-bank-and-what-it-reads): `horizon_rows=` (clocked) or `embargo=` (unclocked) so `ljung_box` tests lags beyond the overlap horizon and `breusch_pagan` / `ramsey_reset` use Newey-West variance ([Can its t be trusted?](../DIAGNOSTICS.md#can-its-t-be-trusted)).
 
 ## Run the specification tests
 
-A model's [residuals](../GLOSSARY.md#fitting-a-model) with nothing left to
-learn look like noise: no lag, no spread that follows a feature, no
-curvature. Each specification test looks for one of those shapes in the
-[out-of-sample](../explanation/out-of-sample.md) residuals, and sees only
-its own. [What is it missing?](../DIAGNOSTICS.md#what-is-it-missing)
-defines each test and its distribution with nothing missing.
+When a model captures the signal completely, its [out-of-sample](../explanation/out-of-sample.md) [residuals](../GLOSSARY.md#fitting-a-model) behave like white noise: no autocorrelation, no feature-driven variance, and no curvature. Each specification test targets one specific departure from white noise ([What is it missing?](../DIAGNOSTICS.md#what-is-it-missing)).
 
-1. **Turn on `emit_specification=True` in the spec.** Each row gains
-   `ljung_box_<t>`, `breusch_pagan_<t>` and `ramsey_reset_<t>` for each
-   target `<t>`, at `specification_half_life`, the model's half-life by
-   default.
-2. **Run the query, and read from row 6,000 on.** The tests fold rows
-   once the stream has come 95% of the way to its steady state, about 4.3
-   of the fit's half-lives in, and their fields start at row 4,334 at a
-   half-life of 1,000 rows.
-3. **Read each statistic's median, and compare it with its 5% value:**
-   18.3 for `ljung_box` at its default of 10 lags, `chi2(k)`'s for
-   `breusch_pagan` with `k` features (5.99 for two), and 5.99 for
-   `ramsey_reset`.
-4. **Add the feature the test that fires asks for,** with Polars in the
-   query before the bank, and run the tests again.
+1. **Enable `emit_specification=True` on the spec.** Each row gains `ljung_box_<t>`, `breusch_pagan_<t>`, and `ramsey_reset_<t>` per target `<t>`, evaluated at `specification_half_life` (defaulting to the model's half-life).
+2. **Run the query and read from row 6,000 onward.** Specification tests start folding rows once the model reaches 95% of steady state (about 4.3 half-lives: row 4,334 at a half-life of 1,000 rows).
+3. **Compare each statistic's median against its 5% critical value:** `18.3` for `ljung_box` (10 default lags), `chi2(k)` for `breusch_pagan` with `k` features (`5.99` for two), and `5.99` for `ramsey_reset`.
+4. **Add the missing feature in Polars before the bank** and re-run the tests to verify the fix.
 
-This code plants one fault in each of three streams, fixes two of them
-with Polars before the bank, and reads each statistic's median over rows
-6,000 to 9,999:
+This script plants one fault in each of three streams (autocorrelated noise, feature-dependent spread, and quadratic curvature), repairs the lag and curvature in Polars, and compares medians over rows 6,000 to 9,999:
+
+<details>
+<summary>Generate synthetic input data (<code>missing.parquet</code>)</summary>
 
 ```python
 import numpy as np
 import polars as pl
 
-from rheon import polars as rp
-
-# y = 1.0 x0 + 0.5 x1 + noise on every stream, but for one fault each.
+# Generate a clean stream plus three streams with one planted misspecification each.
 rng = np.random.default_rng(5)
 n = 10_000
 x0, x1, e = rng.standard_normal((3, n))
-ar = np.zeros(n)  # noise that carries 0.4 of the row before
+ar = np.zeros(n)  # AR(1) residual process with phi = 0.4
 for i in range(1, n):
     ar[i] = 0.4 * ar[i - 1] + e[i]
 base = 1.0 * x0 + 0.5 * x1
-# A clean stream and one stream per fault.
+# Write clean, missing-lag, heteroskedastic-spread, and quadratic-curvature targets.
 pl.DataFrame(
     {
         "x0": x0,
         "x1": x1,
         "y_clean": base + e,
-        "y_lag": base + ar,  # a lag the fit is missing
-        "y_spread": base + e * np.exp(0.5 * x0),  # a spread that grows with x0
-        "y_curve": base + 0.3 * x0**2 + e,  # a curvature in x0
+        "y_lag": base + ar,  # omitted lag structure
+        "y_spread": base + e * np.exp(0.5 * x0),  # variance scaling with x0
+        "y_curve": base + 0.3 * x0**2 + e,  # omitted quadratic term in x0
     }
 ).write_parquet("missing.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
+
 missing = pl.scan_parquet("missing.parquet").with_columns(
-    # The fixes step 4 adds, made with Polars before the bank: the row before's target and features for the lag,
-    # x0's square for the curvature.
+    # Step 4 remedies built lazily in Polars: lagged target/features and squared x0.
     y_lag_prev=pl.col("y_lag").shift(1),
     x0_prev=pl.col("x0").shift(1),
     x1_prev=pl.col("x1").shift(1),
@@ -87,11 +65,11 @@ missing = pl.scan_parquet("missing.parquet").with_columns(
 )
 
 
-# 1. A ridge with the three specification tests, on each stream and each fix.
+# 1. Build a ridge spec with all three specification tests enabled.
 def spec(name, target, features):
     return rp.spec.ewridge(
         name, targets=[target], features=features, half_life=1_000.0,
-        emit_specification=True,  # ljung_box (10 lags), breusch_pagan, ramsey_reset, at a memory of 1,000 rows
+        emit_specification=True,  # ljung_box (10 lags), breusch_pagan, and ramsey_reset
     )
 
 
@@ -103,11 +81,10 @@ specs = [
     spec("lag_fixed", "y_lag", ["x0", "x1", "y_lag_prev", "x0_prev", "x1_prev"]),
     spec("curve_fixed", "y_curve", ["x0", "x1", "x0_sq"]),
 ]
-# 2. Run the query, past the fit's first 6,000 rows.
+# 2. Run all six specs lazily and slice past row 6,000.
 out = missing.rheon.fit_predict(specs).slice(6_000).collect()
 
-# 3. Each statistic's median. With nothing missing: chi2(10) has a median of 9.3, and chi2(2), chi2(3)
-# or chi2(5) of 1.4, 2.4 or 4.4.
+# 3. Print median statistics (null medians: chi2(10)=9.3; chi2(2)=1.4, chi2(3)=2.4, chi2(5)=4.4).
 print(f"{'spec':12} {'ljung_box':>10} {'breusch_pagan':>14} {'ramsey_reset':>12}")
 for s in specs:
     name, y = s["name"], s["targets"][0]
@@ -129,58 +106,41 @@ lag_fixed           8.0            3.0          1.0
 curve_fixed         8.0            1.7          1.1
 ```
 
-The clean stream reads 8.0, 1.0 and 0.7, each below its 5% value (18.3,
-5.99 and 5.99). Each faulty stream lights one test, by a factor of 50 or
-more over the clean stream. `ljung_box` reads 447.7 for the missing lag,
-`breusch_pagan` 337.6 for the spread, and `ramsey_reset` 261.5 for the
-curvature. With the row before's target and features added as features,
-made with Polars' `shift(1)`, the lagged stream's `ljung_box` falls back
-to 8.0. Its `breusch_pagan` of 3.0, now on five features, is below
-`chi2(5)`'s 5% value of 11.07. With `x0²` as a feature, the curved
-stream's `ramsey_reset` falls to 1.1. The spread has no fix in the
-features.
+`clean` reads `8.0`, `1.0`, and `0.7` — all well below their 5% thresholds (`18.3`, `5.99`, and `5.99`). Each planted fault spikes only its matching test by more than 50× (`447.7` on `ljung_box`, `337.6` on `breusch_pagan`, `261.5` on `ramsey_reset`). Adding `shift(1)` lags drops `ljung_box` back to `8.0` (with `breusch_pagan` at `3.0`, below `chi2(5)`'s `11.07`), and adding `x0²` brings `ramsey_reset` down to `1.1`. Heteroskedastic spread is a noise property rather than a missing mean feature.
 
 ## Fix what a test finds
 
-Choose the fix by the test that fires:
+Choose your action based on which test fired:
 
-| the test that fires | what the model misses | what to do |
+| test that fires | what is missing | what to do |
 |---|---|---|
-| `ljung_box` | a lag in the residuals, or a half-life too long for a moving relationship | add the lag as a feature, made with Polars' `shift` in the query before the bank, or shorten the half-life. To read one lag as a correlation, turn on `emit_autocorr=True`: `autocorr_<t>` correlates each residual with the one `resid_autocorr_lag` predicted rows back (1 by default), and reads near 0 with nothing missing |
-| `ramsey_reset` | a curvature | add a square, a product, or a transform of the feature that carries it, made with Polars' `with_columns` in the query before the bank |
-| `breusch_pagan` or `white` | a spread that moves with a feature | keep the fit, whose coefficients are still right. On `ewridge` or `rls`, turn on `emit_robust_se=True` and read `se_coef_hc0` in place of `se_coef` ([Check a coefficient's standard error](check-standard-errors.md)). For a more efficient fit, on any model, weight each row by the inverse of its expected variance, in a column the spec names as `weight=` |
-| `arch_lm` | a spread that clusters in time: a large residual follows a large one | keep the fit, whose coefficients are still right. To forecast the spread itself, fit [`garch`](../MODELS.md#garch--how-large-will-the-next-return-be) |
+| `ljung_box` | omitted lag in residuals, or a half-life too long for a shifting relationship | add lagged features via Polars `.shift()` before the bank, or shorten `half_life`; set `emit_autocorr=True` to read `autocorr_<t>` at `resid_autocorr_lag` (default `1`, near `0` when clean) |
+| `ramsey_reset` | nonlinear curvature | add squares, interactions, or splines in Polars `with_columns` before the bank |
+| `breusch_pagan` or `white` | residual spread varies with features | keep the coefficients, turn on `emit_robust_se=True` and read `se_coef_hc0` in place of `se_coef` on `ewridge`/`rls` ([Check a coefficient's standard error](check-standard-errors.md)), or pass inverse-variance row weights via `weight=` |
+| `arch_lm` | volatility clustering in time | keep the mean fit and forecast conditional variance with [`garch`](../models/volatility-and-distributions.md#garch--how-large-will-the-next-return-be) |
 
 ## Test the spread for clusters and squares
 
-`breusch_pagan` sees a spread that moves with a feature in a straight
-line. Two tests see what it misses. Engle's ARCH LM test, `arch_lm_<t>`,
-regresses each squared residual on the squares before it, so it finds a
-spread that clusters in time, as returns' does. White's test,
-`white_<t>`, regresses the squared residual on the features, their
-squares and their products, so it finds a spread that grows with a
-feature on both sides of 0.
+`breusch_pagan` detects only linear dependence of squared residuals on features. Two companion tests catch the patterns it misses. Engle's ARCH LM test (`arch_lm_<t>`) regresses each squared residual on past squared residuals to flag volatility clustering. White's test (`white_<t>`) regresses squared residuals on features, their squares, and cross-products to catch symmetric U-shaped variance.
 
-1. **Turn on `emit_arch_lm=True`, `emit_white=True`, or both.** They
-   read at `specification_half_life`, as `emit_specification`'s tests do.
-2. **Set `arch_lm_lags`** to the number of past squares to regress on, 10
-   by default. Set
-   `white_interaction_terms=False` to leave out the products, for a spec
-   with many features.
-3. **Compare each median with its 5% value:** 18.3 for `arch_lm` at 10
-   lags, and `chi2(d − 1)`'s for `white`, `d` the number of terms it
-   regresses on, the constant included. With two features, their squares
-   and their product, `d − 1` is 5, and the 5% value 11.07.
+1. **Enable `emit_arch_lm=True`, `emit_white=True`, or both.** Both share `specification_half_life` with `emit_specification`.
+2. **Adjust `arch_lm_lags` (default `10`) or `white_interaction_terms=False`** (to omit cross-products on wide feature sets).
+3. **Compare medians against 5% critical values:** `18.3` for `arch_lm` at 10 lags, and `chi2(d − 1)` for `white` across `d` terms including the constant. With two features, their squares, and their product, `d − 1` is 5 and the 5% cutoff is `11.07`.
 
-This code plants a spread that clusters and one that grows with `x0²`,
-and reads the four tests on each:
+This script plants ARCH volatility clustering and symmetric quadratic spread (`0.2 + x0²`), then evaluates all four tests:
+
+<details>
+<summary>Generate synthetic input data (<code>spread.parquet</code>)</summary>
 
 ```python
-# y = 1.0 x0 + 0.5 x1 + noise, with the noise's spread set three ways.
+import numpy as np
+import polars as pl
+
+# Generate clean, ARCH-clustered, and quadratic-variance streams.
 rng = np.random.default_rng(6)
 n = 10_000
 x0, x1, e = rng.standard_normal((3, n))
-arch = np.zeros(n)  # noise whose variance is 0.2 + 0.7 times the row before's square
+arch = np.zeros(n)  # ARCH(1) variance: 0.2 + 0.7 * prev_shock^2
 for i in range(1, n):
     arch[i] = np.sqrt(0.2 + 0.7 * arch[i - 1] ** 2) * e[i]
 base = 1.0 * x0 + 0.5 * x1
@@ -189,13 +149,19 @@ pl.DataFrame(
         "x0": x0,
         "x1": x1,
         "y_clean": base + e,
-        "y_cluster": base + arch,  # a spread that clusters in time
-        "y_square": base + e * np.sqrt(0.2 + x0**2),  # a spread that grows with x0 either side of 0
+        "y_cluster": base + arch,  # volatility clustering over time
+        "y_square": base + e * np.sqrt(0.2 + x0**2),  # symmetric variance growing with x0^2
     }
 ).write_parquet("spread.parquet")
+```
 
+</details>
 
-# 1 and 2. A ridge with the specification tests, ARCH LM at 10 lags, and White's with products.
+```python
+import polars as pl
+from rheon import polars as rp
+
+# 1 and 2. Enable specification tests alongside ARCH LM (10 lags) and White's test.
 def spread_spec(name, target):
     return rp.spec.ewridge(
         name, targets=[target], features=["x0", "x1"], half_life=1_000.0,
@@ -206,7 +172,7 @@ def spread_spec(name, target):
 spread_specs = [spread_spec(k, f"y_{k}") for k in ("clean", "cluster", "square")]
 out = pl.scan_parquet("spread.parquet").rheon.fit_predict(spread_specs).slice(6_000).collect()
 
-# 3. Each statistic's median, past the fit's first 6,000 rows.
+# 3. Print median statistics past row 6,000.
 tests = ["ljung_box", "breusch_pagan", "arch_lm", "white"]
 print(f"{'spec':8} " + " ".join(f"{t:>13}" for t in tests))
 for s in spread_specs:
@@ -222,40 +188,20 @@ cluster           23.7           2.3         705.3           5.1
 square            10.4           3.4           3.7         555.2
 ```
 
-On the clean stream every median is below its 5% value. The clustered
-spread lights `arch_lm` at 705.3, nearly 40 times its 5% value of 18.3,
-and `breusch_pagan` and `white` stay quiet, since the spread follows no
-feature. `ljung_box` reads 23.7, above its 18.3: the large residuals of
-a cluster sway its correlations, though the residuals carry no lag. The
-spread that grows with `x0²` lights `white` at 555.2, where
-`breusch_pagan` reads 3.4, below its 5% value of 5.99, because a straight
-line in `x0` cannot follow a spread that is the same at `−x0` as at
-`x0`.
+Every test stays quiet on `clean`. `cluster` drives `arch_lm` to `705.3` (nearly 40× its `18.3` cutoff) while `breusch_pagan` and `white` stay quiet; `ljung_box` creeps to `23.7` because volatility bursts inflate sample autocorrelations even without a mean lag. `square` spikes `white` to `555.2` while `breusch_pagan` stays at `3.4` (below `5.99`), since a straight line in `x0` misses a symmetric function equal at `−x0` and `x0`.
 
 ## Find a cycle the residuals still hold
 
-A season the model has no feature for, such as a daily rhythm in an hourly
-series, stays in its residuals. `spectral` reads the power of a column at
-the periods you name, from an exponentially weighted Fourier transform on
-the clock; with no decay on an even clock it is scipy's `periodogram` at
-those frequencies. A period whose power stands far above the others is a
-cycle to add, such as with `rp.ops.fourier` terms of that period, as
-[Make seasonal features](make-seasonal-features.md) shows. [Find the
-periods in a series](find-the-periods-in-a-series.md) reads a series' own
-cycles the same way.
+Unmodeled seasonality — such as a 24-hour rhythm in hourly data — leaks straight into residuals. `spectral` estimates power at chosen periods via an exponentially weighted Fourier transform along the clock (matching SciPy's `periodogram` on evenly spaced rows without decay). Any period standing far above the rest is a candidate for `rp.ops.fourier` features ([Make seasonal features](make-seasonal-features.md); see [Find the periods in a series](find-the-periods-in-a-series.md) for running `spectral` directly on a raw series).
 
-1. **Make the residual a column after the bank,** with
-   `pl.col(spec).struct.field("resid_<t>")`.
-2. **Chain a second `.rheon.fit_predict` with a `spectral` spec on it,**
-   whose `periods` are the cycles to test, in clock units.
-3. **Read `power_p<k>_<t>`, the power at the `k`-th period, on the last
-   row.**
+1. **Extract the residual column** with `pl.col(spec).struct.field("resid_<t>")`.
+2. **Chain a second `.rheon.fit_predict` with a `spectral` spec** listing candidate `periods` in clock units.
+3. **Inspect `power_p<k>_<t>` on the final row** for the `k`-th period.
 
-This code fits a ridge that misses a daily cycle, and reads its residuals'
-power at a day, a week and half a day:
+This script fits a ridge missing a 24-hour cycle, then checks residual spectral power at 24, 168, and 12 hours:
 
 ```python
-# y = x0 + a daily cycle of amplitude 1 + noise, one row an hour; the ridge reads x0 alone.
+# Generate 5,000 hourly rows with an unmodeled 24-hour sine wave; ridge uses only x0.
 rng = np.random.default_rng(21)
 n = 5_000
 hour = np.arange(n, dtype=float)
@@ -263,7 +209,7 @@ x0 = rng.standard_normal(n)
 y = x0 + np.sin(2 * np.pi * hour / 24) + rng.standard_normal(n)
 pl.DataFrame({"hour": hour, "x0": x0, "y": y}).write_parquet("hourly.parquet")
 
-# 1 and 2. The ridge's residuals, and their power at a day, a week and half a day.
+# 1 and 2. Stream residuals from the ridge directly into a spectral power estimator.
 ridge = rp.spec.ewridge("ridge", targets=["y"], features=["x0"], clock="hour", gap_cap=5.0, half_life=500.0)
 cycles = rp.spec.spectral("cycles", targets=["resid"], periods=[24.0, 168.0, 12.0], clock="hour", gap_cap=5.0, half_life=1_000.0)
 out = (
@@ -273,7 +219,7 @@ out = (
     .rheon.fit_predict([cycles])
     .collect()
 )
-# 3. The power at each period on the last row.
+# 3. Print final spectral power at daily (24 h), weekly (168 h), and half-day (12 h) periods.
 last = out["cycles"].struct.unnest().row(-1, named=True)
 for k, period in enumerate([24, 168, 12]):
     print(f"period {period:>3} hours: power {last[f'power_p{k}_resid']:.1f}")
@@ -285,19 +231,38 @@ period 168 hours: power 1.2
 period  12 hours: power 0.4
 ```
 
-The power at 24 hours is a thousand times the others': the daily cycle is
-what the ridge misses.
+Power at 24 hours stands more than a thousand times higher than at 168 or 12 hours, isolating the missing daily cycle immediately.
+
+## Key parameters
+
+Control residual autocorrelation, heteroskedasticity, curvature, and forward-horizon overlap tests with these six spec parameter groups:
+
+| parameter | default | effect |
+|---|---|---|
+| `emit_specification` | `False` | Emit `ljung_box_<t>`, `breusch_pagan_<t>`, and `ramsey_reset_<t>` once the fit reaches 95% of steady state. |
+| `specification_half_life` | `half_life` | Decay memory shared by specification, ARCH LM, and White tests; pass `float("inf")` to accumulate over the full stream. |
+| `ljung_box_lags`, `arch_lm_lags` | `10`, `10` | Lag counts tested for residual autocorrelation (`emit_specification=True`) and volatility clustering (`emit_arch_lm=True`). |
+| `emit_white`, `white_interaction_terms` | `False`, `True` | Test squared residuals against features, squares, and cross-products; set `white_interaction_terms=False` on wide specs. |
+| `emit_autocorr`, `resid_autocorr_lag` | `False`, `1` | Emit signed residual autocorrelation `autocorr_<t>` at a chosen lag without running the full Ljung-Box bundle. |
+| `horizon_rows` / `embargo` | `None` | Shift `ljung_box` lags past the forward-target overlap horizon and enable Newey-West variance in `breusch_pagan` and `ramsey_reset`. |
 
 ## Check that it worked
 
-Run the tests again on the spec with its fix, as the recipe's `lag_fixed`
-and `curve_fixed` do. A fixed model reads each median below its 5% value,
-near the clean stream's. On streams missing nothing, each test passes its
-5% value on 2.0% to 7.0% of rows, so a few rows past it are expected.
-Where a test stays high:
+Re-run the specification tests after adding your features, as `lag_fixed` and `curve_fixed` do. Every median should fall back below its 5% cutoff near `clean` (expect 2.0% to 7.0% of individual rows to cross the 5% level even on clean streams). If a statistic remains high:
 
 | what you see | what it means | what to do |
 |---|---|---|
-| `ljung_box` high on a target that looks ahead | the residuals overlap by construction | give `horizon_rows=` or `embargo=`, so it tests lags past the horizon |
-| `breusch_pagan` quiet, and a spread you suspect | the spread is symmetric in a feature, as `\|x0\|`, which it cannot see | turn on `emit_white=True`, whose squares carry `x0²` |
-| `ramsey_reset` quiet, and a curvature you suspect | the curvature is in a feature the prediction barely uses | add the feature's square as a feature, as `curve_fixed` does |
+| high `ljung_box` on a forward-looking target | overlapping targets correlate nearby residuals | pass `horizon_rows=` or `embargo=` so lags start past the overlap horizon |
+| quiet `breusch_pagan` despite suspected feature-dependent spread | variance depends symmetrically on a feature (such as `\|x0\|`) | enable `emit_white=True`, whose quadratic terms detect `x0²` |
+| quiet `ramsey_reset` despite suspected curvature | curvature lives in a feature with small linear weight in `pred` | add the feature's square directly as in `curve_fixed` |
+
+When residual tests stay quiet yet predictions are systematically too small or too large, check online calibration ([Check the scale of a model's predictions](check-the-scale.md)); when slopes shift abruptly rather than missing a static feature, monitor structural breaks ([Detect a break](detect-a-break.md)).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Make seasonal features](make-seasonal-features.md) — add `rp.ops.fourier` harmonics once `spectral` isolates a missing cycle.
+- [Check a coefficient's standard error](check-standard-errors.md) — switch to HC0/HC2 or HAC standard errors when `breusch_pagan` or `white` fires.
+- [Forecast a return's variance](forecast-a-returns-variance.md) — model conditional volatility with `garch` when `arch_lm` fires.
+- [What is it missing?](../DIAGNOSTICS.md#what-is-it-missing) — formulas, degrees of freedom, and critical values for every specification test.

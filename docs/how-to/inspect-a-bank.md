@@ -1,61 +1,42 @@
 <!-- kind: how-to -->
 # Inspect a bank
 
-This how-to is for anyone who wants to know what a model bank holds and
-what it was fed, between chunks or after a run, from a live bank or from a
-state file with no data at hand.
+Read what a [model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads) holds, what data it saw, how much state memory it uses, and whether a refused chunk broke it. Every inspection call works live between chunks or offline from a saved state file.
 
-A [model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads) fits one
-model for each [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads)
-and each [group](../GLOSSARY.md#the-model-bank-and-what-it-reads). It
-describes itself without its data, live or loaded from its file, and
-reports each group as it stood after the last row it learned from.
+A model bank maintains one independent model for each [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) and [group](../GLOSSARY.md#the-model-bank-and-what-it-reads). Inspection calls read the bank's own state directly without re-scanning input rows, reporting each group as of the last row it learned.
 
 ## Prerequisites
 
-These steps need the library and a bank that has learned from rows:
+You need rheon with Polars and a bank that has learned from rows:
 
-- rheon installed with Polars, and
-  [Example data](../EXAMPLE-DATA.md) built. The examples read
-  `lf`, a [query](../GLOSSARY.md#the-model-bank-and-what-it-reads) over
-  `ticks.parquet`: 400 rows in which four stocks, `b0` to `b3` in the
-  column `stock_id`, take turns, and whose target `y` is
-  `1 + 2·x0 − x1` plus noise.
-- A bank, live or loaded with `rp.ModelBank.load` from a state file
-  ([Save a state](save-a-state.md)).
+- rheon installed with Polars, and [Example data](../EXAMPLE-DATA.md) built. The examples read `lf`, a [query](../GLOSSARY.md#the-model-bank-and-what-it-reads) over `ticks.parquet` with 400 rows cycling across four stocks (`b0` to `b3` in `stock_id`). Target `y` is `1 + 2·x0 − x1` plus noise.
+- A live bank, or one loaded from disk with `rp.ModelBank.load` ([Save a state](save-a-state.md)).
 
 ## Read what a bank holds
 
-A bank's own attributes and `groups()` say what it holds, with no table to
-reshape.
+A bank's properties and `groups()` report its specs, active groups, row counts, output fields, and solve health without reshaping any table.
 
-1. **Print `repr(bank)`** for its specs, its groups and the rows it was
-   fed.
-2. **Read `bank.rows_fed` and `bank.solve_failures()`.** The second counts,
-   per group, the solves that needed jitter or kept the previous fit.
-3. **Read `bank.output_fields[name]`** for the fields of a spec's output
-   column.
-4. **List the groups with `bank.groups()`,** one row per (spec, group),
-   with the rows each was fed and its last clock value.
+1. **Print `repr(bank)`** to see its spec names, active group count, and total rows fed.
+2. **Read `bank.rows_fed` and `bank.solve_failures()`.** `solve_failures()` counts, per group, solves that needed numerical jitter or fell back to the previous fit.
+3. **Read `bank.output_fields[name]`** to list the fields in a spec's output column.
+4. **List active groups with `bank.groups()`.** It returns one row per `(spec, group)` with each group's row count and last clock value.
 
-Here a spec with a group per stock learns from `lf`, and the bank it saves
-is loaded back with nothing but the file. This code uses `lf` from
-[Example data](../EXAMPLE-DATA.md):
+This example fits one ridge per stock over `lf`, saves the bank to disk, and inspects it after reloading from the state file alone (using `lf` from [Example data](../EXAMPLE-DATA.md)):
 
 ```python
-# A bank fitted per stock, and saved.
+# Fit one ridge per stock lazily and save model state to disk.
 spec = rp.spec.ewridge("ridge", targets=["y"], features=["x0", "x1", "x2"], clock="t", gap_cap=300.0,
                        half_life=600.0, group="stock_id")
 fitted = rp.ModelBank([spec])
-fitted.fit(lf)                           # learn from every row of the file, keep only the state
+fitted.fit(lf)                           # learn every row without building an output frame
 fitted.save("bank.state")
 
-# Loaded back from the file alone, it describes itself.
-bank = rp.ModelBank.load("bank.state")   # no specs=: the file is enough
-print(repr(bank))                        # 1. its specs, its groups, the rows it was fed
-print(bank.rows_fed, bank.solve_failures()["solve_failures"].to_list())   # 2. rows fed; solves that needed help, per group
-print(bank.output_fields["ridge"])       # 3. the fields of the spec's column
-for spec_name, group, rows, last in bank.groups().iter_rows():   # 4. one row per (spec, group)
+# Reload from the state file alone and inspect metadata, solve health, fields, and groups.
+bank = rp.ModelBank.load("bank.state")   # specs are embedded in the state file
+print(repr(bank))                        # 1. spec names, group count, and total rows fed
+print(bank.rows_fed, bank.solve_failures()["solve_failures"].to_list())   # 2. total rows fed and per-group solve failures
+print(bank.output_fields["ridge"])       # 3. output column field names for "ridge"
+for spec_name, group, rows, last in bank.groups().iter_rows():   # 4. active groups with row counts and last clock
     print(spec_name, group, rows, last)
 ```
 
@@ -69,49 +50,55 @@ ridge b2 100 398.0
 ridge b3 100 399.0
 ```
 
-No solve needed help here. `bank.specs` gives every spec back, as the dict
-its builder made.
+Zero solves needed jitter here. To recover the exact spec dictionaries the bank was built with, read `bank.specs`.
 
-**`bank.specs` returns a read-only copy.** The bank runs the state it was
-built from, so an editable list could drift from it and mislabel what
-`coef()` reports. To change a spec, build and feed a new bank.
+**`bank.specs` returns a read-only copy.** Because the bank runs from the state it was built from, mutating a live spec list could drift from internal state and mislabel `coef()`. Build and fit a new bank whenever you change a spec.
 
 ## Read how each fit is doing and what it was fed
 
-Four methods each return a table, with a row per group, or per group and
-coefficient or column:
+Four universal methods return Polars frames summarizing learned parameters, input counts, column moments, and the latest output row:
 
 | method | one row per | what it holds |
 |---|---|---|
 | `bank.coef()` | coefficient | spec, group, instance, ..., term, coef ([Read the coefficients](read-the-coefficients.md)) |
-| `bank.summary(name)` | group | what it was fed, and its warm-up readings |
-| `bank.describe(name)` | input column per group | its role, count, unusable count and moments |
-| `bank.last_row(name)` | group | the record `fit_predict` wrote on its last row |
+| `bank.summary(name)` | group | input counts, clock events, and warm-up readings |
+| `bank.describe(name)` | input column per group | role, usable count, unusable count, and undecayed moments |
+| `bank.last_row(name)` | group | the exact record `fit_predict` wrote on its last row |
 
-1. **Call each method you need.**
-2. **Reshape the result with Polars,** such as `pivot` to set each
-   group's coefficients side by side.
+Specialized readers inspect model-specific tables, closed groups, data checks, and portable JSON exports:
 
-Here each stock's coefficients come back near the truth the example data
-plants: intercept 1,
-`x0` 2, `x1` −1 and `x2` 0. This code uses `lf` from [Example
-data](../EXAMPLE-DATA.md):
+| method | what it returns |
+|---|---|
+| `bank.gram(name)` | least-squares Gram dictionaries for `ewridge`, `lasso`, and `ew_cov` |
+| `bank.marginal(name)` | univariate slopes, lags, and binned mean curves for `marginal` |
+| `bank.dependence(name)` | mutual information and rank dependence tables for `dependence` |
+| `bank.smoothed_tail(name)` | final fixed-lag smoothed coefficients for `kalman(smooth_lag=...)` |
+| `bank.audit(name)` | column, pair, and clock audit tables for `audit` |
+| `bank.vector_ar(name)` | impulse dynamics, variance decompositions, and Granger tests for `vector_ar` |
+| `bank.closed_groups()` | completed group summaries for specs with `group_close` ([Close groups](close-groups.md)) |
+| `bank.check()` | automated input-data diagnostics ([Check data quality](check-data-quality.md)) |
+| `bank.write_json()` | JSON state export ([Read a state without this library](read-a-state-without-this-library.md)) |
+
+1. **Call each inspection method you need** on the live or reloaded bank.
+2. **Reshape the returned frame with Polars** — for example, call `pivot` on `bank.coef()` to put every group's coefficients side by side.
+
+Here each stock's estimated coefficients recover the planted truth (intercept 1, `x0` 2, `x1` −1, `x2` 0), using `lf` from [Example data](../EXAMPLE-DATA.md):
 
 ```python
-# A ridge per stock, learned from every row of lf.
+# Fit one ridge per stock across lf.
 spec = rp.spec.ewridge("ridge", targets=["y"], features=["x0", "x1", "x2"], clock="t", gap_cap=300.0,
                        half_life=600.0, group="stock_id")
 bank = rp.ModelBank([spec])
 bank.fit(lf)
 
-# 1. The four tables, each a frame.
+# 1. Read the four universal inspection tables.
 betas = bank.coef()                    # one row per coefficient: spec, group, instance, ..., term, coef
-fed = bank.summary("ridge")            # one row per group: what it was fed, and its warm-up readings
+fed = bank.summary("ridge")            # one row per group: input counts and warm-up status
 cols = bank.describe("ridge")          # one row per input column per group: role, count, nulls, moments
-last = bank.last_row("ridge")          # one row per group: the record fit_predict wrote on its last row
+last = bank.last_row("ridge")          # one row per group: latest output record from fit_predict
 
-# 2. Read three of them: the coefficients, what was fed, and b0's columns.
-wide = betas.pivot("term", index="group", values="coef")   # a row per group, a column per term
+# 2. Pivot coefficients by stock and print group counts alongside b0's column moments.
+wide = betas.pivot("term", index="group", values="coef")   # one row per stock, one column per term
 for row in wide.iter_rows(named=True):
     print(row["group"], " ".join(f"{t} {row[t]:.2f}" for t in ["intercept", "x0", "x1", "x2"]))
 for g, n_fed, n_learned, w in fed.select("group", "rows_fed", "rows_learned", "weight_sum").iter_rows():
@@ -135,67 +122,63 @@ b0 x2 (feature): 100 values, mean -0.09, std 0.99
 b0 y (target): 100 values, mean 0.88, std 2.12
 ```
 
-**`last_row()` matches `fit_predict` field for field:** `pred_<target>`, `sigma_<target>`,
-the metrics and the interval when the spec asks for them
-([DIAGNOSTICS.md](../DIAGNOSTICS.md)), `weight_sum`, and `coef` when that
-row carried it. Until a group has a row that is not
-[skipped](../GLOSSARY.md#the-model-bank-and-what-it-reads), its record is
-all nulls.
+**`last_row()` matches `fit_predict` field for field.** It contains `pred_<target>`, `sigma_<target>`, requested metrics and intervals ([DIAGNOSTICS.md](../DIAGNOSTICS.md)), `weight_sum`, and `coef` when emitted on that row. Before a group receives a non-[skipped](../GLOSSARY.md#the-model-bank-and-what-it-reads) row, its record is all nulls.
 
-**`summary()`'s counts and `describe()` cover every row fed to the group,
-without decay.** They say what the model learned from, and `predict`
-moves neither. So `summary()`'s `weight_sum` is 100 in the example, each stock's
-100 rows of weight 1, where the fit's own `weight_sum` has decayed below
-it. `describe()` counts a value as the models do: a null, a NaN, an
-infinity or a magnitude beyond 1e100 counts in `unusable_count`, not in
-`count`.
+**`summary()` and `describe()` track undecayed input totals across every row fed to each group.** Neither changes during `predict`. That is why `summary()` reports `weight_sum` of 100 per stock (100 rows of weight 1), whereas the decayed model's own `weight_sum` is lower. `describe()` classifies nulls, NaNs, infinities, and magnitudes above 1e100 under `unusable_count` rather than `count`.
 
-The columns of `summary()`, each count an `Int64`:
+Each column of `summary()` (all integer counts are `Int64`):
 
 | columns | what they hold |
 |---|---|
 | `rows_fed` | rows routed to the group |
-| `rows_processed` | rows the model accepted: every feature and the weight usable |
-| `rows_skipped` | rows the model skipped, because a feature or the weight was null, NaN, infinite or beyond 1e100 |
-| `rows_learned` | rows that moved the fit: a weight above zero and a target present. Under an embargo a row is counted as it arrives; a formula target's row, when it is released |
-| `rows_zero_weight` | rows of weight 0, which are scored, learn nothing and leave the clock where it was |
-| `weight_sum` | the sum of the accepted rows' weights, undecayed: 1 a row without a weight column |
-| `clock_min`, `clock_max`, `clock_last` | the clock's range and last value, in the clock column's own dtype |
-| `session_changes`, `clock_backwards`, `resets` | what the clock rules met |
-| `solve_failures` | solves that needed jitter or kept the previous fit, which `bank.solve_failures()` lists alone |
-| `refit_given_up` | the targets whose refit of their first rows was given up, past the spec's `refit_budget` or past the cap on how long its buffer of rows ages. 0 on a spec that does not refit |
-| `labels_missing`, `labels_dropped` | under `label_clock`, the rows whose targets were never learned: those whose `label_clock` is null, and those held and then dropped. 0 on every other spec |
-| `settled_frac`, `weight_sum_settled`, `error_inflation`, `support_coef_min` and the feature it belongs to, `n_coef` | the warm-up readings after the last row. `weight_sum_settled` is the weight `weight_sum` tops out at, which says whether a `min_weight` can be met |
+| `rows_processed` | rows accepted by the model (every feature and the weight usable) |
+| `rows_skipped` | rows skipped because a feature or weight was null, NaN, infinite, beyond 1e100, or a nonzero weight below 1e-100 |
+| `rows_learned` | rows that moved the fit (positive weight and non-null target); counted on arrival under `embargo`, and on release for a formula target |
+| `rows_zero_weight` | rows of weight 0, which receive predictions without learning or advancing the clock |
+| `weight_sum` | undecayed sum of accepted row weights (1 per row without a weight column) |
+| `clock_min`, `clock_max`, `clock_last` | clock range and latest value, in the clock column's own dtype |
+| `session_changes`, `clock_backwards`, `resets` | clock-policy events encountered |
+| `solve_failures` | solves that needed jitter or kept the previous fit (returned alone by `bank.solve_failures()`) |
+| `refit_given_up` | targets that skipped their initial refit because of `refit_budget` or buffer age (0 on non-refitting specs) |
+| `labels_missing`, `labels_dropped` | under `label_clock`, rows whose target was never learned because `label_clock` was null or the held row was dropped (0 on other specs) |
+| `settled_frac`, `weight_sum_settled`, `error_inflation`, `support_coef_min` and its feature, `n_coef` | warm-up readings after the last row; `weight_sum_settled` is the steady-state ceiling of `weight_sum`, showing whether `min_weight` is reachable |
+
+## Check memory usage and broken-bank state
+
+Two lightweight checks monitor total state memory and confirm whether a bank can keep running after a refused chunk.
+
+1. **Read `bank.total_bytes()`** for total state bytes across all specs and groups, measured identically to `ModelBank(..., max_total_bytes=...)`. It sums fixed settings-sized state, unread closed groups, and pending readiness warnings. It counts data-grown buffers too: embargo and `label_clock` queues, hard windows, formula-target windows, tree leaves, forest points, sketch centroids, live runs, and start or refit buffers.
+2. **Allow for file and heap overhead when choosing caps.** `total_bytes()` counts numerical state payloads rather than process RAM or state file size. Saved state files typically run 0.7× to 2.5× this figure, and live heap usage runs 1.1× to 2.2× it.
+3. **Check `bank.is_broken` after any refused chunk.** Most refusals — missing columns, backward clock steps, or an explicit `max_total_bytes` cap refusing a chunk upfront — occur before learning starts and leave `bank.is_broken` as `False`. Fix the input (or drop idle groups with `bank.drop_groups`) and continue.
+4. **Reload from your last saved state if `bank.is_broken` is `True`.** A bank becomes broken only if a refusal or panic stops execution partway through learning a chunk, such as a window exceeding its budget under `drift_action="reset"`. Once broken, every further learning, serving, saving, reading (`coef`, `gram`, `summary`, `describe`, `last_row`, `groups`, `closed_groups`, `marginal`, `dependence`, `smoothed_tail`, `audit`, `vector_ar`, `check`, `skip_learned`), and `drop_groups` call raises a `ValueError` naming the original refusal.
+
+By default (`max_total_bytes=None`), a bank warns at half of 1 GiB and at 1 GiB without refusing chunks. Setting `max_total_bytes` refuses chunks whole once exceeded ([Bound a run's memory](bound-memory.md)). In Rust (`rheon-bank`), `bank.total_bytes()` and `bank.is_broken()` provide the same checks, and broken banks return `ErrorKind::Refused` from `fit`, `predict`, `fit_predict`, `save`, `save_bytes`, and `drop_groups` ([Run a bank from Rust](run-a-bank-from-rust.md)).
 
 ## Compare banks from different runs in one table
 
-**All four tables cover every spec by default, with `spec` as the first
-column, so the tables of banks from different runs stack.**
+**All four universal tables include every spec by default, with `spec` as the first column, so outputs from separate runs concatenate cleanly.**
 
-1. **Load each bank's state file** with `rp.ModelBank.load`.
-2. **Stack `coef()`, `summary()` or `describe()` with a plain
-   `pl.concat`,** since they have the same columns for every spec.
-3. **Stack `last_row()` with `how="diagonal_relaxed"`,** since its fields
-   differ between specs. It fills a missing field with nulls.
+1. **Load each saved state file** with `rp.ModelBank.load`.
+2. **Stack `coef()`, `summary()`, or `describe()` with plain `pl.concat`,** because their schemas match across specs.
+3. **Stack `last_row()` with `how="diagonal_relaxed"`,** filling spec-specific fields with nulls where absent.
 
-Here two fits at different half-lives are saved to files of their own and
-compared in one table. This code uses `lf` from [Example
-data](../EXAMPLE-DATA.md):
+This example saves two banks fitted at different half-lives and combines their coefficients and latest rows into shared tables (using `lf` from [Example data](../EXAMPLE-DATA.md)):
 
 ```python
 from pathlib import Path
 
+# Fit and save two separate banks with different half-lives.
 Path("fits").mkdir(exist_ok=True)
-for name, half_life in [("fast", 50.0), ("slow", 1000.0)]:    # two half-lives, a bank and a file each
+for name, half_life in [("fast", 50.0), ("slow", 1000.0)]:
     one = rp.ModelBank([rp.spec.ewridge(name, targets=["y"], features=["x0", "x1"], clock="t",
                                         gap_cap=300.0, half_life=half_life)])
     one.fit(lf)
     one.save(f"fits/{name}.state")
 
-# 1. Load the files back, and stack their tables in one.
+# 1 to 3. Reload every saved bank and stack their inspection tables.
 banks = [rp.ModelBank.load(f) for f in sorted(Path("fits").glob("*.state"))]
-betas = pl.concat([b.coef() for b in banks])                          # 2. the same columns for every spec
-last = pl.concat([b.last_row() for b in banks], how="diagonal_relaxed")   # 3. fields that differ by spec
+betas = pl.concat([b.coef() for b in banks])                          # identical schema across specs
+last = pl.concat([b.last_row() for b in banks], how="diagonal_relaxed")   # align differing output fields with nulls
 for row in betas.pivot("term", index="spec", values="coef").iter_rows(named=True):
     print(row["spec"], " ".join(f"{t} {row[t]:.3f}" for t in ["intercept", "x0", "x1"]))
 print(last.columns)
@@ -207,12 +190,36 @@ slow intercept 0.993 x0 1.992 x1 -1.007
 ['spec', 'group', 'pred_y', 'resid_y', 'weight_sum', 'settled_frac', 'withheld_reason', 'coef', 'support_coef']
 ```
 
+## Key parameters
+
+Filter inspection tables or configure bank memory and thread settings with these core options:
+
+| option | default | effect |
+|---|---|---|
+| `spec` (on `summary`, `describe`, `last_row`, `groups`) | `None` (all specs) | Restricts the returned Polars frame to one named spec in a multi-spec bank. |
+| `group` (on `summary`, `describe`, `last_row`) | `None` (all groups) | Restricts the returned table to one group key. |
+| `drop` (on `bank.closed_groups`) | `True` | Drains returned closed groups from the bank queue; pass `False` to inspect without clearing them. |
+| `max_total_bytes` (on `ModelBank` / `load`) | `None` | Enforces a hard total-state byte cap measured identically to `bank.total_bytes()`; `None` warns at 512 MiB and 1 GiB. |
+| `threads` (on `ModelBank` / `load`) | `None` (shared pool) | Sets the thread count for a live or reloaded bank; saved state files do not embed a thread count. |
+
 ## Check that it worked
 
-**Summed over one spec's groups, `summary()`'s `rows_fed` equals
-`bank.rows_fed`,** 400 in the first example, while no group has been
-dropped or closed. Each group's count matches `bank.groups()`. A group with `rows_learned`
-below its `rows_fed` has rows the model skipped or held, which
-`rows_skipped`, `rows_zero_weight` and `describe()`'s `unusable_count`
-account for. [Check data quality](check-data-quality.md) finds what is
-wrong with such rows.
+**While no group has been dropped or closed, summing `summary()`'s `rows_fed` across a spec's groups equals `bank.rows_fed`** (400 in the first example), and each group's count matches `bank.groups()`. Whenever `rows_learned` is smaller than `rows_fed`, inspect `rows_skipped`, `rows_zero_weight`, and `describe()`'s `unusable_count` to see why rows were skipped or held.
+
+| what you see | what it means | what to do |
+|---|---|---|
+| `summary()["weight_sum"]` is larger than the output column's `weight_sum` | `summary()` reports undecayed input weight totals, while output columns report decayed model weight | read `last_row()` for the decayed model `weight_sum` |
+| `rows_learned` is smaller than `rows_fed` | rows had null features, zero weights, unusable values, or are still held under `embargo` | inspect `rows_skipped`, `rows_zero_weight`, and `describe()`'s `unusable_count` |
+| `bank.is_broken` is `True` and calls raise `ValueError` | a refusal stopped execution mid-chunk, leaving internal state inconsistent | reload the bank from your last saved state file before continuing |
+| process RAM or `.state` file size exceeds `bank.total_bytes()` | `total_bytes()` counts numerical state payloads only, excluding heap and file framing | expect heap usage near `1.1×`–`2.2×` and saved files near `0.7×`–`2.5×` of `total_bytes()` |
+
+To read a bank's learned parameters from another language without installing rheon, export plain JSON in [Read a state without this library](read-a-state-without-this-library.md); to audit input faults automatically, run `bank.check()` in [Check a stream's data quality](check-data-quality.md).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Read the coefficients](read-the-coefficients.md) — unpack, filter, and pivot `bank.coef()` across grids and groups.
+- [Check a stream's data quality](check-data-quality.md) — run `bank.check()` and `bank.audit()` to spot sentinels, nulls, and collinearity.
+- [Bound a run's memory](bound-memory.md) — cap bank state with `max_total_bytes` and drop idle groups safely.
+- [Save a state](save-a-state.md) — persist and reload bank state cleanly between runs.

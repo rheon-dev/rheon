@@ -1,0 +1,1219 @@
+<!-- kind: reference -->
+# Regression models
+
+Twelve models regress one or more numeric targets on feature columns, spanning closed-form least squares, state-space filtering, robust and asymmetric losses, linear-time gradient updates, generalized linear models, and monotone calibration. Shared notation, stream parameters, warm-up gates, and memory caps live in [Models](../MODELS.md).
+
+| model | learns by | state / per-row cost | decay (`half_life`) | hard window (`window_size`) | start here when |
+|---|---|---|---|---|---|
+| [`ewridge`](#ewridge--exponentially-weighted-ridge-regression) | solve | $O(k^2)$ state, $O(k^2)$ update + scheduled $O(k^3)$ solve | decays running sums | snapshot subtraction | default regression or ridge/feature-set grids |
+| [`rls`](#rls--recursive-least-squares) | solve | $O(k^2)$ factor, $O(k^2)$ per row | decays sums `A` and `b` | refused | exact every-row solve or ill-conditioned features |
+| [`lasso`](#lasso--lasso-path-its-penalty-chosen-as-it-runs) | solve | $O(k^2)$ Gram + path, scheduled CD | decays sums and selection error | snapshot subtraction | sparse online L1/elastic-net path selection |
+| [`kalman`](#kalman--random-walk-β-dynamic-linear-model) | filter | $O(k^2)$ covariance, $O(k^2)$ per row | noise & scaler (`coef_half_life` drifts slopes) | refused | coefficients drift as random walks or need smoothing |
+| [`huber`](#huber--robust-regression) | reweight | $O(k^2)$ per target, scheduled solve | decays weighted sums & MAD scale | refused | heavy target outliers pull least squares off |
+| [`quantile`](#quantile--robust-regression) | reweight | $O(k^2)$ per target, scheduled solve | decays weighted sums & MAD scale | refused | conditional median or tail percentiles (`tau`) |
+| [`expectile`](#expectile--expectile-regression) | reweight | $O(k^2)$ per target, $O(k^3)$ solve | decays asymmetric running sums | exact row or clock window | tail levels sensitive to outlier magnitude |
+| [`sgd`](#sgd--stochastic-gradient-descent) | step | $O(k)$ state and per-row step | decays scaler, loss scales & AdaGrad | refused | wide features needing $O(k)$ steps across six losses |
+| [`pa`](#pa--passive-aggressive-regression) | step | $O(k)$ state and per-row step | decays scaler & margin spread | refused | $O(k)$ margin steps with no learning rate to tune |
+| [`ftrl`](#ftrl--online-logistic-regression) | step | $O(k)$ state and per-row step | decays per-coordinate sums | refused | sparse $0/1$ logistic or wide L1 linear streams |
+| [`glm`](#glm--generalized-linear-models-poisson-gamma-binomial-tweedie) | step | $O(k^2)$ Gram, $O(k^3)$ Newton step | decays weighted Gram `G` | refused | counts, positive amounts, proportions, or Tweedie totals |
+| [`isotonic`](#isotonic--a-monotone-function-of-one-feature) | solve | $O(m)$ knots, local PAV repair | clock-origin row weights | exact row or clock window | monotone calibration of one feature |
+
+The chart compares how `ewridge`, `kalman`, and `huber` track a drifting slope across an outlier burst and an abrupt regime jump:
+
+![Online slope tracking comparison across ewridge, kalman, and huber](../assets/drift-tracking-comparison.svg)
+
+Several parameters are shared across regression models:
+
+| parameters | taken by | explained under |
+|---|---|---|
+| `ridge` | `ewridge` (scalar or list grid); `huber`, `quantile`, `expectile`, and `glm` (scalar). `rls` refuses `ridge` and takes `delta` | [`ewridge`](#ewridge--exponentially-weighted-ridge-regression) and [`rls`](#rls--recursive-least-squares) |
+| `solve_every`, `max_rows_between_solves` | `ewridge`, `lasso`, `huber`, `quantile`; `expectile` and `glm`, which solve on every row by default (`glm` refuses a schedule under the inverse and power links) | [`ewridge`](#ewridge--exponentially-weighted-ridge-regression) |
+| `target_gaps` | `ewridge`, `lasso` | [`ewridge`'s docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ewridge) |
+| `window_size` | `ewridge`, `lasso`, `expectile`, `isotonic` | [A hard window](../MODELS.md#a-hard-window) and [Forget rows past a window](../how-to/forget-rows-past-a-window.md) |
+| `standardize` | `ewridge`, `huber`, `quantile`, and `ftrl` (off by default); `kalman`, `sgd`, `pa`, `expectile`, and `glm` (on by default). `lasso` always standardizes. On a ridge, `True` measures each slope's penalty in its feature's spread about its mean and `False` in raw units. `glm` also takes `None`, its first release's penalty: each feature's mean square about 0, free of scale but not of level. `rls` refuses `standardize`, since its prior (`delta`, `coef_prior`) is in the features' own units | [`ewridge`](#ewridge--exponentially-weighted-ridge-regression), [`kalman`](#kalman--random-walk-β-dynamic-linear-model), and [`ftrl`](#ftrl--online-logistic-regression) |
+| `coef_min`, `coef_max`, `coef_sum` | `ewridge` (and `rheon.gram.solve`), `sgd`, `pa` | [`ewridge`](#ewridge--exponentially-weighted-ridge-regression) and [`sgd`](#sgd--stochastic-gradient-descent) |
+| `constraints` | `ewridge`, `rls` (and `rheon.gram.solve`) | [`ewridge`](#ewridge--exponentially-weighted-ridge-regression) and [`rls`](#rls--recursive-least-squares) |
+| `weight` | every model (`rls`, `kalman`, `sgd`, `pa`, `ftrl`, and `glm` scale sums or steps rather than weighted means) | [Weights](../how-to/weight-rows.md) |
+
+### `ewridge` — exponentially weighted ridge regression
+
+*API:* [`rheon.spec.ewridge`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ewridge) — *Rust:* [`ewridge.rs`](../../crates/rheon-core/src/ewridge.rs) — *Outputs:* [fields](../OUTPUTS.md#ewridge)
+
+Exponentially weighted ridge regression solved from running sums.
+
+| property | specification |
+|---|---|
+| **Use when** | Default starting regression for numeric targets, or when solving `ridge` and `feature_sets` grids from one shared Gram; switch to [`huber`](#huber--robust-regression) for target outliers or [`kalman`](#kalman--random-walk-β-dynamic-linear-model) for drifting slopes. |
+| **Inputs & outputs** | `targets`, `features` → `pred_<t>`, `resid_<t>`, `coef`, `support_coef`, optional `pred_std_<t>` (`evidence=True`). |
+| **Cost & state** | $O(k^2)$ per-row Gram update + scheduled $O(k^3)$ Cholesky solve; $O(k^2)$ state per half-life instance. |
+| **Decay & window** | `half_life` decays running sums; supports snapshot-based `window_size` (`snapshot_every`, `window_budget`). |
+| **Warm-up & gates** | Default `min_weight=0` with `max_error_inflation=sqrt(2)` active; withholds `ill_conditioned` solves. |
+
+Start with `ewridge` for any numeric target. Because it keeps a [Gram](../GLOSSARY.md#fitting-a-model) (running sums of feature means and co-moments), a single spec fits grids of `ridge` penalties and `feature_sets` with only one extra solve per grid point. Switch to another linear model when the data require extra structure: [`kalman`](#kalman--random-walk-β-dynamic-linear-model) for drifting coefficients, [`huber`](#huber--robust-regression) for heavy outliers, [`quantile`](#quantile--robust-regression) for conditional quantiles, or [`lasso`](#lasso--lasso-path-its-penalty-chosen-as-it-runs) for sparse coefficients. When per-row learning must stay `O(k)` for `k` features instead of `O(k²)`, use [`sgd`](#sgd--stochastic-gradient-descent) or [`pa`](#pa--passive-aggressive-regression).
+
+Keyword arguments, defaults, and refusals are documented in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ewridge), and emitted fields in [OUTPUTS.md](../OUTPUTS.md#ewridge). Shared spec settings live in [What every spec takes](../MODELS.md#what-every-spec-takes).
+
+#### The update
+
+Under the default `target_gaps="own_rows"`, `S_j`, `η_j`, and their weight `W_j` accumulate strictly over rows where `y_j` is non-null. Under `"pairwise"`, a single `S` weighted by `W` accumulates over every row, while `η_j`, `W_j`, and the feature means used to center the intercept stay restricted to `y_j`'s rows. Slopes then solve the centered system described under *Target gaps* in the docstring's Notes. `W` is the `weight_sum` reported on every row. The equations below show the default mode, with coefficients solved on the solve schedule:
+
+$$
+\begin{aligned}
+W' &= \lambda W + w && \text{(weight\_sum, over every row)} \\
+W'_j &= \lambda W_j + w && \text{(where } y_j \text{ is present; } \lambda W_j \text{ otherwise)} \\
+S'_j &= \frac{\lambda W_j S_j + w\, z z^\top}{W'_j}, & \eta'_j &= \frac{\lambda W_j \eta_j + w\, z\, y_j}{W'_j} \\
+\texttt{ridge\_scale="mean":}\quad &(S_j + \text{ridge} \cdot D)\,\beta_j = \eta_j + \text{ridge} \cdot D \beta_0 && (D = I \text{ with } 0 \text{ at the intercept}) \\
+\texttt{ridge\_scale="sum":}\quad &(W_j S_j + p \cdot \text{ridge} \cdot I)\,\beta_j = W_j \eta_j + p \cdot \text{ridge} \cdot \beta_0 && (p = \text{cumulative decay},\; \beta_0 = \texttt{coef\_prior}) \\
+\texttt{evidence=True:}\quad &\max_{\alpha, \lambda}\; \log p(y \mid \alpha, \lambda), \qquad \text{pred\_std} = \sqrt{\frac{1}{\alpha} + z^\top \Sigma z}
+\end{aligned}
+$$
+
+#### Example
+
+**Fit a grid of half-lives and ridge penalties in one pass.** Each half-life maintains its own Gram, and each `ridge` value runs one additional solve on that Gram. Here a true slope drifts linearly from 1 to 3 across 20,000 rows, and four grid points track it:
+
+```python
+import numpy as np
+import polars as pl
+from rheon import polars as rp
+
+# Simulate a slope on x drifting linearly from 1 to 3 over 20,000 unit-spaced rows.
+rng = np.random.default_rng(1)
+n = 20_000
+x = rng.standard_normal(n)
+slope = 1.0 + 2.0 * np.arange(n) / n
+y = slope * x + 0.5 * rng.standard_normal(n)
+pl.DataFrame({"t": np.arange(n, dtype=float), "x": x, "y": y}).write_parquet("drift.parquet")
+
+# Fit all four (half_life, ridge) combinations in a single spec and pass.
+drift = rp.spec.ewridge(
+    "drift", targets=["y"], features=["x"], clock="t", gap_cap=10.0,
+    half_life=[200.0, 20_000.0],   # two half-lives -> two independent Grams
+    ridge=[1e-6, 0.1],             # two ridges solved from each Gram -> four grid points
+)
+bank = rp.ModelBank([drift])
+bank.fit(pl.scan_parquet("drift.parquet"))   # learn all rows without materializing output
+# Compare the final true slope with each grid point's estimate.
+print(f"the true slope at the last row: {slope[-1]:.2f}")
+for r in bank.coef().filter(pl.col("term") == "x").iter_rows(named=True):
+    print(f"half-life {r['instance']}, ridge {r['ridge']:g}: slope {r['coef']:.2f}")
+```
+
+```text
+the true slope at the last row: 3.00
+half-life @h200, ridge 1e-06: slope 2.98
+half-life @h200, ridge 0.1: slope 2.71
+half-life @h20000, ridge 1e-06: slope 2.11
+half-life @h20000, ridge 0.1: slope 1.92
+```
+
+The `200`-row half-life tracks the final slope closely (`2.98` versus `3.00`), whereas the `20,000`-row half-life averages over the entire stream where the slope hovered near `2`. Adding `ridge=0.1` divides each slope by roughly `1 + 0.1/var(x)` (here `1.1`) because `ridge` adds directly to the feature variance in the normal equations.
+
+#### See also
+
+Guides for configuring `ewridge`:
+
+- Fit grids of `ridge` values and `feature_sets` from one shared Gram in [Grids, instances and slots](../explanation/grids-and-instances.md#how-a-grid-shares-its-work).
+- Control solve frequency with `solve_every` and `max_rows_between_solves` in [Choose when `ewridge` solves](../how-to/choose-when-ewridge-solves.md).
+- Initialize from a previous fit using `coef_prior` and `ridge_scale="sum"` in [Start from a prior fit](../how-to/start-from-a-prior-fit.md).
+- Blend each new session toward a long-run fit with `session_shrink` and `long_half_life` in [Blend each session with the long run](../how-to/blend-each-session-with-the-long-run.md).
+- Accelerate wide feature sets with `gram_block_rows` and `gram_threads` in [Fit hundreds of features](../how-to/fit-hundreds-of-features.md).
+
+Related models and offline tools:
+
+- [`rls`](#rls--recursive-least-squares): exact recursive least squares with half the precision loss on near-collinear designs.
+- [`huber`](#huber--robust-regression): running sums of the same shape with residual-based outlier down-weighting.
+- [GRAM.md](../GRAM.md): extract, pool, and solve saved Grams offline.
+
+#### Notes
+
+**Empirical Bayes (`evidence=True`).** With decay off and `evidence=True`, `ewridge` matches scikit-learn's `BayesianRidge` in both fitted coefficients and predictive standard deviation `pred_std_<t>`. Parity holds under both the scale-invariant default `evidence_prior=0.0` (exact maximum marginal likelihood) and scikit-learn's `1e-6` prior (which scales with target variance).
+
+**Exact OLS parity and memory.** With decay off and `ridge=0`, `ewridge` computes ordinary least squares over all seen rows in any order, matching `numpy.linalg.lstsq` to `2e-13` forward or backward. On `6M` rows × `20` features streamed from Parquet, peak memory reached `1.4 GB` compared to `3.97 GB` for `lstsq`.
+
+**Linear equality constraints (`constraints=(R, r)`).** Passing a full-row-rank `q × k` matrix `R` and length-`q` vector `r` constrains the `k` slopes to satisfy `R β_slopes = r` while leaving any intercept free. Both `ewridge` and `rls` solve the constrained quadratic program by exact null-space projection `β_c = β_u − A Rᵀ (R A Rᵀ)⁻¹ (R β_u − r)`. Both project `se_coef`, `error_inflation`, and `support_coef` via `A_c = A − A Rᵀ (R A Rᵀ)⁻¹ R A`, preserving exact parity between `rls` and `ewridge(ridge_scale="sum")`. In TOML or JSON, write `constraints = { matrix = [[...]], rhs = [...] }`. Equality constraints cannot be combined with `feature_sets`, `coef_min`, `coef_max`, or `coef_sum`, and are refused if `R` is rank-deficient or if `q < 1` or `q > k`.
+
+**Box bounds and fixed slope sums (`coef_min`, `coef_max`, `coef_sum`).** Passing slope bounds (`coef_min` and `coef_max`, as scalars or per-feature lists using `-inf`/`inf` for unbounded entries) or a fixed sum (`coef_sum`) solves a constrained ridge quadratic program in original feature units, even when `standardize=True`. A warm-started primal active-set solver runs on `ewridge`'s solve schedule and leaves the intercept unconstrained when `fit_intercept=True`. Setting `coef_min=0.0, coef_sum=1.0` fits simplex-constrained convex combinations directly.
+
+Under box or sum constraints, `ewridge` keeps `min_weight` at `0` and gates readiness on the unconstrained `max_error_inflation` over the same moments. Because the constrained fit projects the unconstrained estimate onto a convex set containing the true coefficients (in the Gram's metric), its estimation error cannot exceed the unconstrained error. A bare row-per-unknown count says nothing about conditioning, whereas checking the unconstrained noise gate requires one `k × k` factorization per solve. A zero-variance feature takes the value in its box closest to `0` (or to `coef_prior` when set), and the remaining features satisfy `coef_sum` without it—matching how linear equality constraints drop constant columns. If the Hessian is singular (collinear features at `ridge = 0`), the solver starts from the projection of zero so `rheon.gram.solve` stays deterministic across Grams, incrementing `solve_failures`. Reaching the iteration cap increments `solve_failures` identically. Because active constraint sets depend on the data, `support_coef` is omitted, and `emit_se_coef`, `emit_robust_se`, `emit_error_inflation`, `emit_influence`, `feature_sets`, and `constraints` are refused.
+
+**Hierarchical shrinkage (`prior_from`, `prior_weight`, `prior_include_intercept`, and column `coef_prior`).** Setting `prior_from="<parent>"` with a positive `prior_weight` shrinks a child `ewridge` spec toward a parent spec in the same `ModelBank` (for example, shrinking per-ticker models toward a sector or market model). Under `standardize=False`, the sum-scale normal equations add `prior_weight * D_prior * (β − β_parent)`, where `D_prior = I` when `prior_include_intercept=True` (the default) and `D_prior = diag(0, 1, ..., 1)` when `prior_include_intercept=False`. Because that penalty acts in raw feature units, a slope shifts from the parent toward the child once `W · var(x_i)` exceeds `prior_weight`. Thus `prior_weight` acts like a row count for unit-variance features, while a feature of spread `0.01` requires `10⁴` times as many rows. Under `standardize=True`, shrinkage acts on standardized coordinates `[β₀ + m·β, s∘β]`, making `prior_weight` act as a consistent row count in every unit. Zero-variance columns inherit the parent's slope directly. When a child group has little or zero weight `W`, it borrows smoothly from the parent and predicts from its first row. `min_weight` defaults to `0`, falling back to one row per unknown whenever the parent supplies no prior for a solve.
+
+Within each chunk, the bank evaluates parent specs before children in topological order. Predictions on row `t` never see row `t`'s target from either spec, and after row `t` the child solves toward the parent's post-row-`t` coefficients on its own solve schedule. Parent and child must share identical `targets`, `features` (in the same order), and `fit_intercept`. The parent must fit linear coefficients on a single decay and ridge combination and cannot have a shorter `embargo` or looser `label_clock` than the child. Without a clock, an embargo counts rows per group, so a grouped child with an embargo must pair with a parent using the same `group`. Otherwise an ungrouped parent would release targets early and leak them into its coefficients. With formula targets over window operators, parent and child must share the same `group`, `clock`, and clock policy. On any row behind the parent's clock—such as a skipped stale row or a zero-weight row—the parent has already learned future targets, so the child ignores the parent prior on that row.
+
+Passing a column name to `coef_prior="<col>"` with `prior_weight` reads a row-varying prior vector from a `List(Float64)` column instead of a parent spec. Each row's prior represents the prior *after* that row and may incorporate that row's target. Under `embargo`, `label_clock`, or a formula target, every held row retains its own prior until release rather than taking the releasing row's prior, preventing leakage before the target is known. Both `prior_from` and column `coef_prior` compose with `standardize=True`, `fit_intercept=False`, `ridge_scale`, `window_size`, linear `constraints`, and box/sum bounds (`coef_min`, `coef_max`, `coef_sum`), and incorporate the prior precision into `se_coef`, `error_inflation`, and `support_coef`. Both are refused alongside `feature_sets`.
+
+**Conditioning limit on NIST reference datasets.** On NIST's hardest datasets solvable via normal equations in double precision, correlation condition numbers reach `2.7e6`, well inside `ewridge`'s conditioning ceiling. On `Filip` (a degree-10 polynomial conditioned at `1.5e16`), `ewridge` detects the rank loss and withholds the fit, whereas `rls` preserves `7` accurate digits by rotating the design instead of squaring it. See the docstring's Notes for the exact conditioning threshold and check.
+
+### `rls` — recursive least squares
+
+*API:* [`rheon.spec.rls`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.rls) — *Rust:* [`rls.rs`](../../crates/rheon-core/src/rls.rs) — *Outputs:* [fields](../OUTPUTS.md#rls)
+
+Square-root recursive least squares that updates the exact ridge solution on every row.
+
+| property | specification |
+|---|---|
+| **Use when** | Coefficients must update exactly on every row, or collinear features exceed normal-equation precision; prefer [`ewridge`](#ewridge--exponentially-weighted-ridge-regression) when features can freeze. |
+| **Inputs & outputs** | `targets`, `features` → `pred_<t>`, `resid_<t>`, `coef` (all targets share one factor and learn only when every target is non-null). |
+| **Cost & state** | $O(k^2)$ Givens rotation update per row; $O(k^2)$ Cholesky factor plus per-target coefficient vectors. |
+| **Decay & window** | `half_life` decays sums `A` and `b` (fading initial prior `delta * I`); refuses `window_size`. |
+| **Warm-up & gates** | Default `min_weight` equals unknowns (`k + fit_intercept`); `max_error_inflation` is opt-in. |
+
+Use `rls` when coefficients must update on every single row or when feature designs are heavily collinear. It updates a Cholesky factor via rotations in `O(k²)` per row for `k` features, whereas `ewridge` solves a `k × k` system periodically. Its initial prior fades exponentially as rows arrive. Prefer [`ewridge`](#ewridge--exponentially-weighted-ridge-regression) on long streams where a feature can stay constant for extended periods (which causes RLS wind-up), and use [`huber`](#huber--robust-regression) with `ridge_scale="sum"` when you want sum-scale ridge regression with Huber robustness.
+
+Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.rls), and output fields in [OUTPUTS.md](../OUTPUTS.md#rls). Shared spec settings live in [What every spec takes](../MODELS.md#what-every-spec-takes).
+
+#### The update
+
+`A` and `b_j` store decayed sums (rather than means) of `z zᵀ` and `y_j·z`, initialized at `A₀ = delta·I` (corresponding to the textbook prior `P₀ = I/delta`). Because `A` is a sum, row weights enter on the sum scale and larger weights overwhelm the prior sooner ([Weights](../how-to/weight-rows.md)). The engine maintains the Cholesky factor of `A` and folds each row in through Givens rotations (the square-root form):
+
+$$
+\begin{aligned}
+A' &= \lambda A + w\, z z^\top, & b'_j &= \lambda b_j + w\, y_j\, z, & \beta_j &= A^{-1} b_j \\
+A_0 &= \text{delta} \cdot I, & b_{j,0} &= \text{delta} \cdot \beta_{0,j}, & \beta_{0,j} &= \texttt{coef\_prior} \; (0 \text{ by default})
+\end{aligned}
+$$
+
+#### Example
+
+**`rls` matches `ewridge(ridge_scale="sum")` solved on every row to better than `1e-9`.** Here `delta` plays the role of `ridge` on a stream whose slope drifts from 1 to 2:
+
+```python
+import numpy as np
+import polars as pl
+from rheon import polars as rp
+
+# Simulate y = 0.5 + slope * x0 - x1 + noise with slope drifting from 1 to 2.
+rng = np.random.default_rng(2)
+n = 5_000
+x0, x1 = rng.standard_normal((2, n))
+y = 0.5 + (1.0 + np.arange(n) / n) * x0 - x1 + 0.3 * rng.standard_normal(n)
+pl.DataFrame({"t": np.arange(n, dtype=float), "x0": x0, "x1": x1, "y": y}).write_parquet("rls.parquet")
+
+# Compare rls directly against sum-scale ewridge solved on every row.
+common = dict(targets=["y"], features=["x0", "x1"], clock="t", gap_cap=10.0, half_life=300.0)
+specs = [
+    rp.spec.rls("rls", delta=2.0, **common),                      # fading prior A_0 = 2*I
+    rp.spec.ewridge("sum", ridge=2.0, ridge_scale="sum",          # matching fading prior on sum scale
+                    max_rows_between_solves=1, **common),         # solve every row
+]
+out = pl.scan_parquet("rls.parquet").rheon.fit_predict(specs).collect()
+# Check maximum prediction difference and inspect final rls coefficients.
+gap = (out["rls"].struct.field("pred_y") - out["sum"].struct.field("pred_y")).abs().max()
+print(f"the two predictions differ by less than 1e-9 on every row: {gap < 1e-9}")
+print("planted at the last row: [0.50, 2.00, -1.00]")
+print("rls's coefficients at the last row:", [round(c, 2) for c in out["rls"].struct.field("coef").drop_nulls()[-1]])
+```
+
+```text
+the two predictions differ by less than 1e-9 on every row: True
+planted at the last row: [0.50, 2.00, -1.00]
+rls's coefficients at the last row: [0.52, 1.92, -0.99]
+```
+
+#### See also
+
+Alternatives and multi-target notes:
+
+- [`ewridge`](#ewridge--exponentially-weighted-ridge-regression): equivalent fit under `ridge_scale="sum"` solved on a schedule, with a mean-scale default `ridge` that avoids wind-up (see *Wind-up* in `rls`'s docstring Notes).
+- [`huber`](#huber--robust-regression): sum-scale ridge regression with Huber outlier down-weighting.
+- [`kalman`](#kalman--random-walk-β-dynamic-linear-model): explicit random-walk coefficient drift.
+- [Fit targets that go missing on different rows](../how-to/fit-targets-that-go-missing-on-different-rows.md): because `rls` shares one factor across targets, it learns a row only when every target is non-null.
+
+#### Notes
+
+**Reference parity and numerical stability.** `rls` agrees with `ewridge(ridge_scale="sum")` solved on every row to better than `1e-9`. On unit-weighted row clocks, it agrees with padasip's `FilterRLS` (which updates `P` directly) to `1.6e-14` relative error. On NIST's `Filip` degree-10 polynomial (correlation condition number `1.5e16`), `rls` retains `7` accurate digits where `ewridge` withholds the fit, because Givens rotations update the triangular factor directly instead of squaring `zᵀz`.
+
+### `lasso` — lasso path, its penalty chosen as it runs
+
+*API:* [`rheon.spec.lasso`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.lasso) — *Rust:* [`lasso.rs`](../../crates/rheon-core/src/lasso.rs) — *Outputs:* [fields](../OUTPUTS.md#lasso)
+
+Online lasso and elastic-net regularization path with automatic per-row penalty selection.
+
+| property | specification |
+|---|---|
+| **Use when** | You want sparse L1 or elastic-net coefficients across a `penalties` grid with automatic online penalty selection; use [`ftrl`](#ftrl--online-logistic-regression) for $O(k)$ sparse logistic streams. |
+| **Inputs & outputs** | `targets`, `features`, `penalties` → `pred_<t>__p<penalty>`, `resid_<t>__p<penalty>`, `penalty_selected_<t>`, `coef`. |
+| **Cost & state** | $O(k^2)$ Gram update + scheduled coordinate descent across path; $O(k^2 + P k)$ state per target. |
+| **Decay & window** | `half_life` decays sums and selection error (unless `select_half_life` is set); supports snapshot `window_size`. |
+| **Warm-up & gates** | Default `min_weight` equals unknowns (`k + fit_intercept`); `max_error_inflation` is opt-in. |
+
+Use `lasso` when you want sparse regression models where weak features drop to exact zero. Every penalty in `penalties` emits a prediction, and `penalty_selected_<t>` tracks whichever penalty has the lowest exponentially weighted out-of-sample squared error so far, reusing the same Gram. Use [`ewridge`](#ewridge--exponentially-weighted-ridge-regression) for dense ridge fits, and [`ftrl`](#ftrl--online-logistic-regression) for sparse logistic regression on `0/1` targets.
+
+Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.lasso), and output fields in [OUTPUTS.md](../OUTPUTS.md#lasso). Shared spec settings live in [What every spec takes](../MODELS.md#what-every-spec-takes).
+
+#### The update
+
+`lasso` accumulates the same centered running sums as `ewridge`. On each scheduled solve, it runs warm-started coordinate descent across `penalties` on standardized moments: the first penalty starts from the previous solve, and each subsequent penalty starts from the previous penalty's solution. Let `C` be the feature correlation matrix, `s_i` the standard deviation of feature `i`, and `c_i = cov(x_i, y)/s_i`. Here `b_i = β_i·s_i` is the standardized slope, and `s_y` is the target spread (standard deviation with an intercept, or root mean square without one). Each coordinate pass steps every `i`:
+
+$$
+\begin{aligned}
+\rho_i &= c_i - \sum_{j \ne i} C_{ij} b_j \\
+b_i &= \frac{\operatorname{soft}(\rho_i,\; l \cdot \text{l1\_ratio})}{C_{ii} + l \cdot (1 - \text{l1\_ratio})}, \qquad \operatorname{soft}(v, t) = \operatorname{sign}(v)\max(\lvert v \rvert - t,\, 0) \\
+\text{stop} &\text{ when } \max_i \lvert \Delta b_i \rvert < \text{tol} \cdot \max\!\bigl(s_y,\; \max_i \lvert c_i \rvert\bigr) \text{ or after } \texttt{max\_iter} \text{ sweeps} \\
+\beta_i &= \frac{b_i}{s_i}, \qquad \beta_0 = \bar{y} - m^\top \beta
+\end{aligned}
+$$
+
+Without an intercept, moments are uncentered, features scale by root mean square, and no intercept is computed. Under `positive=True`, slope updates clamp at zero (`max(ρ_i − l·l1_ratio, 0)`) while leaving any intercept unconstrained.
+
+#### Example
+
+**Track an entire penalty path and read the online winner on every row.** Here 3 of 20 features drive the target, and the selected penalty recovers exactly those three nonzero slopes:
+
+```python
+import numpy as np
+import polars as pl
+from rheon import polars as rp
+
+# Generate 20 features where only x0, x1, and x2 have nonzero true slopes.
+rng = np.random.default_rng(3)
+n, k = 5_000, 20
+x = rng.standard_normal((n, k))
+y = 2.0 * x[:, 0] - 1.5 * x[:, 1] + 1.0 * x[:, 2] + rng.standard_normal(n)
+names = [f"x{i}" for i in range(k)]
+pl.DataFrame(x, schema=names).with_columns(y=y).write_parquet("wide.parquet")
+
+# Fit four decreasing penalties together and select the lowest-error penalty online.
+las = rp.spec.lasso(
+    "las", targets=["y"], features=names,
+    half_life=float("inf"),                  # equal weight on every row
+    penalties=[0.3, 0.1, 0.03, 0.01],        # warm-started path from strongest to weakest penalty
+)
+bank = rp.ModelBank([las])
+out = pl.concat(bank.fit_predict_batches(pl.scan_parquet("wide.parquet")))   # stream output chunks
+# Inspect the final selected penalty and its surviving nonzero slopes.
+chosen = out["las"].struct.field("penalty_selected_y")[-1]
+slopes = bank.coef().filter(pl.col("penalty") == chosen, pl.col("term") != "intercept")
+kept = slopes.filter(pl.col("coef") != 0.0)
+print(f"penalty in force at the last row: {chosen}")
+print("planted: x0 2.00, x1 -1.50, x2 1.00, the other 17 0")
+print(f"coefficients left nonzero: {kept.height} of {slopes.height}:",
+      {r["term"]: round(r["coef"], 2) for r in kept.iter_rows(named=True)})
+```
+
+```text
+penalty in force at the last row: 0.03
+planted: x0 2.00, x1 -1.50, x2 1.00, the other 17 0
+coefficients left nonzero: 3 of 20: {'x0': 1.97, 'x1': -1.44, 'x2': 0.99}
+```
+
+#### See also
+
+Related models and path-tuning guides:
+
+- [`ewridge`](#ewridge--exponentially-weighted-ridge-regression): dense ridge regression on the same running sums.
+- [GRAM.md](../GRAM.md): offline `rheon.gram.lasso_path` running identical coordinate descent on a saved Gram.
+- [`ftrl`](#ftrl--online-logistic-regression): sparse online logistic regression for `0/1` targets.
+- [Forget rows past a window](../how-to/forget-rows-past-a-window.md): hard windows cut both sums and selection errors at the same boundary so a feature constant inside the window receives an exact zero slope.
+- [Choose columns on the lasso path](../how-to/choose-columns-on-the-lasso-path.md): scaling `penalties` to target spread, ranking across all past residuals, and adjusting iteration counts.
+
+#### Notes
+
+**Online penalty selection evaluates every prediction, including rows withheld by `min_weight`.** Skipping warm-up rows in the selection metric would make the chosen penalty depend on `min_weight`. Across 50 random seeds (`6` penalties, `t(4)` noise, `3,000` rows), gating the selection metric changed the chosen penalty relative to `min_weight=0` on `6` seeds at default `min_weight` and `13` at `min_weight=50`.
+
+**Reference parity.** With decay off, every point on `lasso`'s path matches statsmodels' elastic net on the same rows: at penalty `0.1` with a pure-noise third feature, coefficients match within `1e-7` and both zero the noise column. At penalty `0`, predictions match NumPy least squares within `1e-6`. Every solution is verified against Karush-Kuhn-Tucker optimality conditions, and `rheon.gram.lasso_path` is checked against scikit-learn's `enet_path`.
+
+### `kalman` — random-walk-β dynamic linear model
+
+*API:* [`rheon.spec.kalman`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.kalman) — *Rust:* [`kalman.rs`](../../crates/rheon-core/src/kalman.rs) — *Outputs:* [fields](../OUTPUTS.md#kalman)
+
+Dynamic linear regression whose coefficients drift as random walks, tracked by a Kalman filter.
+
+| property | specification |
+|---|---|
+| **Use when** | Slopes drift as random walks at per-coefficient speeds, revert toward zero, need EKF/UKF links, or need fixed-lag smoothing; use [`ewridge`](#ewridge--exponentially-weighted-ridge-regression) for steady slopes. |
+| **Inputs & outputs** | `targets`, `features` → `pred_<t>`, `resid_<t>`, `coef`, optional `smoothed_coef`, `forecast_<h>_<t>`, `loglik_<t>`, `mahal_<t>`. |
+| **Cost & state** | $O(k^2)$ per-row filter step ($O(k^3)$ for `"merwe"` UKF); $O(k^2)$ covariance (+ $L k^2$ smoother ring). |
+| **Decay & window** | `half_life` decays noise & scaler while `coef_half_life` drives slope drift; refuses `window_size`. |
+| **Warm-up & gates** | Default `min_weight` equals unknowns (`k + fit_intercept`); `max_error_inflation` opt-in; nonlinear links can withhold `not_identified`. |
+
+Use `kalman` when individual coefficients drift at their own speeds—faster than a single exponential half-life can track—or when unsupported coefficients should revert toward zero (`revert_half_life`). Use [`ewridge`](#ewridge--exponentially-weighted-ridge-regression) for coefficients that stay steady over a half-life, and [`rls`](#rls--recursive-least-squares) for exact least squares with a fading prior.
+
+Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.kalman), and output fields in [OUTPUTS.md](../OUTPUTS.md#kalman). Shared spec settings live in [What every spec takes](../MODELS.md#what-every-spec-takes). Here `half_life` decays the observation-noise estimate and feature standardization, while `coef_half_life` governs how quickly each coefficient can drift.
+
+**Multi-horizon predictions (`forecast_spans`).** Setting `forecast_spans` emits predictions at each clock horizon `Δ` ahead of the current row, holding the current row's features fixed with no intervening observations. `forecast_<h>_<t>` gives the expected prediction, `forecast_sum_<h>_<t>` gives its integral over `[0, Δ]`, and `forecast_var_<h>_<t>` gives its variance after propagating the posterior covariance across `Δ` plus elapsed drift since the previous observation. At `Δ = 0`, `forecast_<h>_<t>` equals `pred_<t>`. Under a plain random walk, predictions stay flat with `Δ` while variance grows. With `revert_half_life`, predictions decay toward zero while variance widens. Against `filterpy` on identical unstandardized rows with known observation noise, all three fields match to `1.4e-15`.
+
+#### The update
+
+For each target `j`, `β_j` holds the coefficients and `R_j·P_j` their posterior covariance. `P_j` is stored in units of the observation noise `R_j` (or fixed `obs_var` when supplied). `R_j` tracks the exponentially weighted mean of each row's normalized squared innovation (`e² / v`, counting one per row) so the predictive variance `R_j·v` stays calibrated across varying leverage and row weights. Let `z̃` denote `z` standardized by prior running means `m` and standard deviations `s`, i.e., `[1, (x − m)/s]` (or `x/r` using root mean square `r` without an intercept), or raw `z` under `standardize=False`. Let `d` be the capped clock step (at `gap_cap`), `κ_i` be coefficient `i`'s `revert_half_life`, and `Q` be the process noise in `P_j`'s units—`(ln 2/h_i)²` from `coef_half_life` `h_i`, or `q_i/R_j` from `q`:
+
+$$
+\begin{aligned}
+\beta_j &\leftarrow \Phi \beta_j, & P_j &\leftarrow \Phi P_j \Phi, & \Phi &= \operatorname{diag}\!\bigl(2^{-d / \kappa_i}\bigr) && \text{(reversion, every row)} \\
+D_j &\leftarrow D_j + d &&&&&& \text{(clock since } y_j \text{ last observed)} \\
+P_j &\leftarrow P_j + Q D_j^2, & D_j &\leftarrow 0 &&&& \text{(drift, when } y_j \text{ observed)} \\
+v &= \tilde{z}^\top P_j \tilde{z} + \frac{1}{w}, & K &= \frac{P_j \tilde{z}}{v} &&&& \text{(innovation variance and gain)} \\
+\beta_j &\leftarrow \beta_j + K(y_j - \tilde{z}^\top \beta_j), & P_j &\leftarrow P_j - K \tilde{z}^\top P_j
+\end{aligned}
+$$
+
+A row's weight `w` scales observation precision so its observation variance is `R_j / w`. For a reverting coefficient across gap `D`, drift uses `Q_i·g_i(D)²` in place of `Q_i·D²`, where `g_i(D) = (1 − 2^(−D/κ_i))/θ_i` and `θ_i = ln 2/κ_i`. That matches `Q_i·D²` for short gaps and saturates at `Q_i/θ_i²`, keeping uncertainty bounded across long runs of null targets. See the docstring's update equation for the absolute-covariance form used when `obs_var` is fixed.
+
+The final covariance subtraction cancels two values of size `P_j` to form the smaller posterior, incurring rounding error around `u·p0` (where `u` is machine unit roundoff). At `p0 = 1e12`, standard covariance updates lose precision to the fourth decimal place. Setting `covariance_form = "square_root"` stores `P_j` as an upper-triangular factor `P_j = C Cᵀ` and updates `C` column by column via Carlson's algorithm (`f = Cᵀz̃`, `a_0 = 1/w`, `a_j = a_{j−1} + f_j²`):
+
+$$
+C_j \leftarrow \sqrt{\frac{a_{j-1}}{a_j}}\, C_j - \frac{f_j}{\sqrt{a_{j-1} a_j}} \sum_{i < j} C_i f_i
+$$
+
+Because `C` has magnitude `√p0`, rounding drops to `u·√p0`. Use `"square_root"` for vague priors (`p0` around `1e8` or larger). On arm64, square-root steps take `1.14`–`1.72×` standard runtime without drift, and `2.4`–`16×` with `coef_half_life` or `q` (`5`–`50` coefficients, updating `C` per coefficient). At `p0 = 1e15`, it matches statsmodels' exact diffuse Kalman filter to `3.3e-13`, whereas standard covariance form drifts by up to `0.78`.
+
+#### Nonlinear observations (EKF and UKF)
+
+Set `filter = "ekf"` (iterated extended Kalman filter) or `filter = "ukf"` (unscented Kalman filter) for nonlinear inverse links `μ = g⁻¹(η)` over the drifting linear index `η = z̃ᵀβ`, with variance `φ V(μ) / w`:
+
+| `family` | `link` (default first) | variance `V(μ)` | target support |
+|---|---|---|---|
+| `"gaussian"` | `"log"`, `"logit"` | `1` (fixed `obs_var` required) | any finite value |
+| `"poisson"` | `"log"` | `μ` | `y ≥ 0` |
+| `"binomial"` | `"logit"` | `μ(1 − μ)` | `0 ≤ y ≤ 1` |
+| `"gamma"` | `"log"`, `"inverse"` | `μ²` | `y > 0` |
+| `"tweedie"` (`var_power = p`) | `"log"`, `"power"` | `μᵖ` (`p > 1`, `p ≠ 2`, default `1.5`) | `y ≥ 0` (`1 < p < 2`) or `y > 0` (`p > 2`) |
+
+Gaussian observations with the identity link are already linear, so `filter = "linear"` is exact and `"ekf"`/`"ukf"` refuse that combination.
+
+State transition `β⁻ = Φβ`, `P⁻ = ΦPΦ + Q·g(D)²` stays identical under nonlinear observations. `P` is kept on the absolute `η` scale with explicit `q` and per-slope prior `p0`. The intercept prior is diffuse: the first target observation `y` initializes `η = g(μ₀)` with variance `φ V(μ₀) / (w m²)`. Here `μ₀` equals `y` inside the link domain, or the Jeffreys posterior mean `1/(2w)` (for zero counts) or `(wy + ½)/(w + 1)` (for `0` or `1` binomial targets). `coef_half_life`, `share_p`, `forecast_spans`, and `covariance_form = "square_root"` are refused under nonlinear filters. Use `dispersion` to set the fixed scale `φ > 0` on non-Gaussian families (where `obs_var` is refused).
+
+- **EKF (`filter = "ekf"`):** Each row depends on `β` only through `η = z̃ᵀβ`, so the posterior mode lies along `P⁻z̃`. It minimizes `min_δ δ²/(2v) + w d(y, g⁻¹(η̃ + δ))/(2φ)` (`v = z̃ᵀP⁻z̃`, unit deviance `d`). Newton steps on observed curvature (falling back to Fisher scoring when non-positive) converge from `δ = 0` to machine precision via backtracking line search inside the link domain—yielding the iterated EKF posterior. Its first Fisher step matches plain EKF: `δ = v m (y − μ̃) / s`, `s = m² v + φ V(μ̃) / w`, `m = dμ/dη`. At the mode, `β ← β⁻ + (δ / v) P⁻z̃` and `P ← P⁻ − s K Kᵀ` with `K = (m / s) P⁻z̃` (`O(k²)` per row, `O(1)` per iteration). For `"log"` and `"logit"`, `η` clips to `±30`. Without iterating, a single linearized step sent mean-50 counts to `4.4e10` on the first prediction and pushed `"inverse"` links into `η ≤ 0`, halting learning permanently.
+- **UKF (`filter = "ukf"`):** Propagates sigma points through `g⁻¹(clip(·))` to compute predicted mean `ζ̄`, innovation variance `s`, and cross-covariance `C`. It then sets `β ← β⁻ + K(y − ζ̄)` and `P ← P⁻ − s K Kᵀ` (`K = C / s`). `ukf_noise = "expected"` (default) uses `φ Σ Wm_i V(ζ_i) / w`, while `"plugin"` uses `φ V(g⁻¹(η̃)) / w`.
+  - `ukf_rule = "scalar_index"` (default) applies the 3-point Gauss-Hermite rule (`0, ±√3·s`, weights `2/3, 1/6, 1/6`) directly along `η ~ N(z̃ᵀβ⁻, z̃ᵀP⁻z̃)` in `O(k²)` with 3 link evaluations per row. It is feature-order invariant and beat the full rule against the exact posterior on 8 of 9 `k = 2` grid settings and 7 of 9 static MAP settings.
+  - `ukf_rule = "merwe"` builds `2k + 1` Wan and van der Merwe scaled sigma points via Cholesky in `O(k³)` with defaults `ukf_alpha = 1`, `ukf_beta = 2`, `ukf_kappa = 0`. Using `ukf_alpha = 1` keeps the center weight at `0` rather than `−10⁶` at `ukf_alpha = 1e-3`.
+- **Domain and stability guards:** A UKF row falls back cleanly to iterated EKF (without artificial jitter) whenever Cholesky fails on `P⁻` or a sigma point hits `η ≤ 0` under `"inverse"` or `"power"`. It falls back identically if the UKF posterior index lacks a valid mean or lowers observation likelihood relative to the prior. Both `"inverse"` and `"power"` require `fit_intercept = True`. Rows with non-positive prior index withhold their prediction (`withheld_reason` `not_identified`) while still stepping the filter from the observation's own index.
+- **Fixed-lag smoothing:** `smooth_lag` composes directly with `filter = "ekf"` and `filter = "ukf"`, running the RTS backward recursion along the linear state transition over stored filter steps.
+
+#### Prior mean (`coef_prior`) and innovation diagnostics (`emit_loglik`, `emit_mahal`)
+
+Both linear and nonlinear filters accept a prior coefficient mean via `coef_prior`. The linear Gaussian filter supports per-row out-of-sample innovation diagnostics via `emit_loglik` and `emit_mahal`.
+
+- **`coef_prior`:** Sets the prior mean `β_0` per target with shape `(n_targets, k_total)` in original feature units (intercept first when `fit_intercept = True`), with all finite entries. Supported for both linear and `"ekf"`/`"ukf"` filters. Because the prior defines `c_0 + Σ c_i x_i` in caller units, coordinate changes preserve it. Under `standardize = True`, each slope prior acts on raw features until that feature's scale stabilizes, then maps into standardized coordinates while shifting the intercept by `c_i m_i` so predictions stay unchanged. Wherever the intercept prior is diffuse (linear filter without `obs_var`, and all nonlinear filters), the intercept entry is ignored because the first observation anchors the level directly. `revert_half_life` always reverts toward `0` (`β ← Φβ`), never toward `coef_prior`.
+- **`emit_loglik` and `emit_mahal`:** Linear Gaussian filter only (refused under `filter = "ekf"`, `filter = "ukf"`, non-Gaussian families, or non-identity links). Evaluated strictly before learning the row from one-step innovation `ν = y − z̃ᵀβ⁻` and innovation variance `S = z̃ᵀP⁻z̃ + R / w`:
+  - `loglik_<t> = −½ (ln(2π) + ln(S) + ν² / S)` (Gaussian innovation log-likelihood)
+  - `mahal_<t> = |ν| / √S` (innovation Mahalanobis distance in standard deviations, unsquared)
+
+  When `obs_var` is unset, `R` uses the pre-row noise estimate `σ²_j` (never the current row's innovation), so both outputs stay null until `σ²_j` is positive. Both outputs remain null while withheld by a gate, on zero-weight rows, when the target is null or a formula target, on a diffuse intercept's first observation, or while `P` is unsized.
+
+#### The fixed-lag smoother
+
+Setting `smooth_lag = L` emits retrospective coefficient estimates `L` target observations later, incorporating all data seen up to the emitting row. Outputs appear in `smoothed_coef` (same layout as `coef`), `smoothed_se_coef` (when `emit_smoothed_se` is enabled), and `smoothed_for_<t>` (the clock stamp of the earlier row being described). Whereas `coef` uses data only up to that row, smoothed outputs incorporate the next `L` positive-weight observations of that target (zero-weight rows and null targets do not advance the lag).
+
+After observation `t`, the Rauch-Tung-Striebel recursion steps back `L` observations. Let `β_n`, `P_n` denote the filtered state after observation `n`, and `β⁻`, `P⁻` the prior entering `n + 1` through transition `F` (reversion `Φ` plus any standardizer coordinate transform):
+
+$$
+\begin{aligned}
+G_n &= P_n F^\top \bigl(P^-_{n+1}\bigr)^{-1} \\
+m &\leftarrow \beta_n + G_n \bigl(m - \beta^-_{n+1}\bigr) && (\text{from } m = \beta_t) \\
+V &\leftarrow P_n + G_n \bigl(V - P^-_{n+1}\bigr) G_n^\top && (\text{from } V = P_t)
+\end{aligned}
+$$
+
+Each backward step uses only observation `n`'s filtered pair and the smoothed pair at `n + 1`, so `L` steps yield the exact smoother for `t − L` given observations through `t`. Gains are computed once per arrival from the next observation's prior, and the backward pass runs only on emitting rows. State holds `L` gain matrices of `k²` entries per covariance (`k` coefficients), validated upfront against `max_state_bytes` (`256 KB` per group by default).
+
+Smoothed estimates never feed back into filtering, so live predictions match the plain filter bit for bit. Each smoothed output is written on the row that *completes* the lag (tagged with `smoothed_for_<t>`) rather than on the historical row itself, preventing accidental look-ahead leakage. If fed as a target for the earlier row, attach an `embargo` at least as wide as the lag span on the downstream spec. When the spec itself uses `embargo` or a formula target, one arriving row can release zero, one, or multiple held rows. In that mode, `smoothed_coef` and `smoothed_se_coef` become `List(List(Float64))` and `smoothed_for_<t>` becomes `List(<clock>)`, holding one entry per emitting release in release order (or null when none emit). `smooth_lag` is refused under `covariance_form = "square_root"`. Whenever the filter resets continuity (covariance re-sizing, rejected coordinate change, or failed factorization), smoothing stops at the break so earlier observations smooth strictly up to that boundary. Retrieve the final `L` unfinished observations at end of stream via [`bank.smoothed_tail()`](https://rheon-dev.github.io/rheon/rheon.html#rheon.polars.ModelBank.smoothed_tail).
+
+#### Example
+
+**A drifting Kalman slope adapts rapidly to a regime jump that running sums average away.** Here the true slope jumps from 1 to 3 at row 2,000. `kalman` uses `coef_half_life=20.0` while `ewridge` decays with `half_life=200.0`:
+
+```python
+import numpy as np
+import polars as pl
+from rheon import polars as rp
+
+# Simulate a slope on x that jumps from 1 to 3 at row 2,000 (1 row per clock unit).
+rng = np.random.default_rng(4)
+n = 3_000
+x = rng.standard_normal(n)
+slope = np.where(np.arange(n) < 2_000, 1.0, 3.0)
+y = slope * x + 0.5 * rng.standard_normal(n)
+pl.DataFrame({"t": np.arange(n, dtype=float), "x": x, "y": y}).write_parquet("jump.parquet")
+
+# Compare drifting Kalman coefficients against exponentially weighted ridge sums.
+common = dict(targets=["y"], features=["x"], clock="t", gap_cap=10.0, half_life=200.0, coef_every=0)
+specs = [
+    rp.spec.kalman("kalman", coef_half_life=20.0, **common),            # drifting coefficients
+    rp.spec.ewridge("ewridge", max_rows_between_solves=1, **common),    # solved on every row
+]
+out = pl.scan_parquet("jump.parquet").rheon.fit_predict(specs).collect()
+# Compare estimated slopes immediately before and after the jump.
+for row in (1_999, 2_010, 2_050, 2_200):
+    k = out["kalman"].struct.field("coef")[row][1]     # [intercept, slope] after row
+    e = out["ewridge"].struct.field("coef")[row][1]
+    print(f"row {row}: truth {slope[row]:.0f}, kalman {k:.2f}, ewridge {e:.2f}")
+```
+
+```text
+row 1999: truth 1, kalman 1.00, ewridge 1.01
+row 2010: truth 3, kalman 1.56, ewridge 1.09
+row 2050: truth 3, kalman 2.76, ewridge 1.45
+row 2200: truth 3, kalman 3.04, ewridge 2.05
+```
+
+Ten rows past the jump, `kalman` has closed over a quarter of the gap, and by 200 rows it has fully converged, while `ewridge` is still averaging pre-jump history across its 200-row half-life.
+
+#### See also
+
+Related models and tuning guides:
+
+- [`ewridge`](#ewridge--exponentially-weighted-ridge-regression): coefficients that remain steady across a half-life.
+- [`rls`](#rls--recursive-least-squares): exact match to a zero-drift Kalman filter with fixed noise, `standardize=False`, no `revert_half_life`, `half_life=inf`, and `delta = 1/p0`.
+- [`bank.predict()`](https://rheon-dev.github.io/rheon/rheon.html#rheon.polars.ModelBank.predict): applies reversion `Φ` across elapsed clock time since the last learned row when serving.
+- [Choose a Kalman filter's drift speed](../how-to/choose-a-kalman-drift-speed.md): setting per-coefficient drift and reversion rates and bounding out-of-sample extrapolation.
+- [Scale a feature by its spread](../how-to/scale-a-feature-by-its-spread.md): expressing slopes per current standard deviation under `standardize=False`.
+
+#### Notes
+
+**Under `coef_half_life`, the Kalman gain is independent of the running noise estimate.** Feeding an online noise estimate into the gain weights rows by inverse estimated noise, so a burst of large residuals can distort regression weights severely. In *The noise* (docstring Notes), a zero-drift filter exposed to a burst across one fifth of its first `500` rows pushed slopes to `[-25.5, 33.6]` against the least-squares fit `[4.1, -1.4]`. On the intraday returns of [VALIDATION.md](../VALIDATION.md) section 5, noise-weighted gains gave R² `−0.059` (1-minute) and `−0.075` (5-minute) versus `−0.070` and `−0.101` for noise-independent gains—trading modest volatility-clustering R² for stability against residual bursts.
+
+**Without `obs_var`, the intercept uses a diffuse prior so target level shifts cancel on row one.** The first target observation absorbs its entire innovation into the intercept, matching the exact infinite-variance limit (Durbin and Koopman, *Time Series Analysis by State Space Methods*, §5.2). By contrast, scaling an intercept prior by the online noise estimate absorbs level offsets slowly. At level `1e4` (`coef_half_life=200`, `half_life=300`), predictions remained `0.019`–`0.032` target standard deviations off the unshifted fit across rows `3,000`–`6,000`. Under `coef_half_life` without `obs_var`, neither gain nor prior reads noise scale, making warm-up completely invariant to target units.
+
+**Reference parity.** With `standardize=False`, zero `q`, no `revert_half_life`, and fixed `obs_var=`, `kalman` reduces to exact Bayesian linear regression with ridge penalty `1/p0`, matching river's `BayesianLinearRegression` (no intercept) within `1e-12`. With `standardize=True`, each slope prior waits for its feature's scale and diverges from a static ridge. Against filterpy's `KalmanFilter`, matching explicit `q`, fixed `obs_var` with `p0`, and per-coefficient `coef_half_life` agree to `1.1e-15` relative error (and no-intercept standardized fits to `1.0e-14`). Setting `share_p=True` leaves predictions identical whenever all targets are present on every row (except under explicit `q`), matching per-target `P` bit for bit on section 4 of [VALIDATION.md](../VALIDATION.md).
+
+### `huber` — robust regression
+
+*API:* [`rheon.spec.huber`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.huber) — *Rust:* [`robust.rs`](../../crates/rheon-core/src/robust.rs) — *Outputs:* [fields](../OUTPUTS.md#huber)
+
+Exponentially weighted Huber regression on running sums that down-weights rows with large residuals.
+
+| property | specification |
+|---|---|
+| **Use when** | Heavy target outliers or fat tails pull ordinary least squares off course; use [`quantile`](#quantile--robust-regression) for conditional percentiles or [`sgd`](#sgd--stochastic-gradient-descent) (`loss="huber"`) for $O(k)$ steps. |
+| **Inputs & outputs** | `targets`, `features` → `pred_<t>`, `resid_<t>`, `coef`, `support_coef`, optional `huber_scale_<t>` (`emit_huber_scale=True`). |
+| **Cost & state** | $O(k^2)$ per-target weighted Gram update + scheduled solve; $O(k^2)$ per target (+ temporary refit buffer). |
+| **Decay & window** | `half_life` decays per-target sums and MAD/RMS scale (or `huber_scale_half_life`); refuses `window_size`. |
+| **Warm-up & gates** | Default `min_weight` equals unknowns (`k + fit_intercept`); one-time exact refit at `huber_refit_rows` (default 500 up to 100 features). |
+
+Use `huber` instead of [`ewridge`](#ewridge--exponentially-weighted-ridge-regression) when heavy outliers would pull ordinary least squares off course. Use [`quantile`](#quantile--robust-regression) for conditional medians or tail quantiles, and [`sgd`](#sgd--stochastic-gradient-descent) with `loss="huber"` when `O(k)` per-row updates are required instead of `O(k²)`.
+
+Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.huber), and output fields in [OUTPUTS.md](../OUTPUTS.md#huber). Unlike `ewridge`, `huber` accepts `ridge=` as a single scalar only (never a list). Shared spec settings live in [What every spec takes](../MODELS.md#what-every-spec-takes).
+
+#### The update
+
+Let `e` be the out-of-sample residual against the pre-row fit, `δ` be `huber_delta`, and `σ` be the pre-row residual scale. By default, `σ` is the MAD (exponentially weighted median of `|e|` divided by `Φ⁻¹(3/4) = 0.6745`). Each row enters [`ewridge`'s](#ewridge--exponentially-weighted-ridge-regression) running sums `S_j`, `η_j`, and `W_j` with its weight reduced by its residual, and `β_j` solves on `ewridge`'s schedule:
+
+$$
+\begin{aligned}
+w_r &= w \cdot \min\!\left(1,\; \frac{\delta \sigma}{\lvert e \rvert}\right) && \text{(Huber weight; } w \text{ until } \sigma > 0\text{)} \\
+S_j, \eta_j, W_j &: \text{ same update as } \texttt{ewridge} \text{ with } w_r \text{ in place of } w \\
+\texttt{ridge\_scale="mean":}\quad &(S_j + \text{ridge} \cdot D)\,\beta_j = \eta_j && (D = I \text{ with } 0 \text{ at the intercept}) \\
+\texttt{ridge\_scale="sum":}\quad &(W_j S_j + p \cdot \text{ridge} \cdot I)\,\beta_j = W_j \eta_j && (W_j \text{ after Huber weights; intercept penalized})
+\end{aligned}
+$$
+
+Symbols `z`, `w`, `S_j`, and `η_j` match the [notation table](../MODELS.md#models), `W_j` is the Huber-weighted sum behind `S_j` and `η_j`, and `p` is the cumulative decay product.
+
+Because robust weights differ per target, `huber` maintains separate running sums per target rather than sharing one Gram across targets. The `norm` parameter switches from Huber's monotone weight (`"huber"`) to any of four redescending M-estimator norms matching `statsmodels.robust.norms`: `"tukey"` (biweight, default `huber_delta=4.685`), `"andrews"` (wave, `1.339`), `"hampel"` (three-part, `2.0`), or `"ramsay"` (exponential, `0.3`). Both `weight_sum` and the per-target weight checked by `min_weight` track raw weights `w`. Once a target reaches `huber_refit_rows` learned rows, those initial rows are refit once to convergence and online learning continues from that solution. See *The refit of the first rows* and *The scale* in the docstring's Notes for full details.
+
+#### Example
+
+**Outliers pull ordinary least squares far off slope, whereas default `huber` and `quantile` stay near truth.** Here roughly 2% of rows jump by +50 whenever `x > 0`, tilting the slope upward. Using non-robust RMS scaling (`huber_scale="rms"`) lets far more pull leak through:
+
+```python
+import numpy as np
+import polars as pl
+from rheon import polars as rp
+
+# Simulate y = 1 + 2x + noise with ~2% of rows corrupted by +50 where x > 0.
+rng = np.random.default_rng(5)
+n = 10_000
+x = rng.standard_normal(n)
+y = 1.0 + 2.0 * x + 0.5 * rng.standard_normal(n)
+wild = (rng.random(n) < 0.04) & (x > 0)
+y[wild] += 50.0
+pl.DataFrame({"x": x, "y": y}).write_parquet("wild.parquet")
+
+# Compare least squares, MAD-scaled Huber, RMS-scaled Huber, and median regression.
+common = dict(targets=["y"], features=["x"], half_life=float("inf"))
+specs = [
+    rp.spec.ewridge("ewridge", **common),
+    rp.spec.huber("huber", **common),                         # defaults: huber_delta=1.345, huber_scale="mad"
+    rp.spec.huber("huber_rms", huber_scale="rms", **common),  # non-robust RMS residual scale
+    rp.spec.quantile("median", quantile=0.5, **common),
+]
+bank = rp.ModelBank(specs)
+bank.fit(pl.scan_parquet("wild.parquet"))
+# Print each model's fitted slope alongside the true slope of 2.
+print(f"wild rows: {wild.sum()} of {n}; the true slope: 2")
+for r in bank.coef().filter(pl.col("term") == "x").iter_rows(named=True):
+    print(f"{r['spec']}: slope {r['coef']:.2f}")
+```
+
+```text
+wild rows: 218 of 10000; the true slope: 2
+ewridge: slope 2.89
+huber: slope 2.02
+huber_rms: slope 2.18
+median: slope 2.03
+```
+
+`huber` still assigns small nonzero weights to extreme outliers, landing close to truth (`2.02`). Median regression (`quantile=0.5`) reads only the residual sign beyond its narrow band ([`quantile`](#quantile--robust-regression)), bounding any outlier's pull to that of an ordinary row (`2.03`). Because outliers inflate the root mean square itself, `huber_rms` widens its threshold and drifts to `2.18`.
+
+#### See also
+
+Related models and guides:
+
+- [`ewridge`](#ewridge--exponentially-weighted-ridge-regression): least-squares fit on identical running sums.
+- [`quantile`](#quantile--robust-regression): conditional quantile regression sharing the same sums, MAD scale, and refit mechanism.
+- [`sgd`](#sgd--stochastic-gradient-descent) with `loss="huber"`: `O(k)` per-row Huber steps.
+- [`rls`](#rls--recursive-least-squares): reproduced within `1e-9` by `huber` with `ridge_scale="sum"`, `huber_delta=inf`, `solve_every=0`, and `ridge` equal to `rls`'s `delta`.
+- [Run algorithm H over one Gram](../how-to/fit-a-ridge-from-a-gram.md#run-algorithm-h-over-one-gram): exact offline Huber regression from a shared Gram in two passes per iteration.
+- [Bound a run's memory](../how-to/bound-memory.md#bound-the-rows-a-refit-holds): capping cross-group refit memory via `refit_budget`.
+- [Reproduce an earlier version's fit](../how-to/reproduce-an-earlier-versions-fit.md): disabling the initial refit with `huber_refit_rows=0`.
+
+#### Notes
+
+See [The robust scale and the refit of the first rows](../explanation/robust-scale.md) for why residual scaling must be robust, 40-seed refit benchmarks, and the trade-off during abrupt level shifts.
+
+**Initial refit sizing and iteration cap.** The refit executes once, and subsequent per-row throughput stays within `2%` of normal speed. By default, `huber_refit_rows` scales at `10` rows per feature above `50` and disables itself above `100` features (where one target's buffer would exceed `0.8 MB`), though an explicit count works at any width. Passing a count smaller than the number of coefficients (such as `200` rows at `1,000` features) leaves the problem ridge-dominated and hits the `200`-pass iteration cap (~`9 s` once, logged in `solve_failures`). Although a `50`-pass cap would take ~`2 s` there, `200` passes is needed for heavy one-sided contamination. Across `3,000` streams (`50`–`500` rows, up to `45%` one-sided shifts), `50` passes hit the cap on `127` streams for `huber` versus `8` at `200` passes (slowest: `428` passes). For `sgd(loss="huber")`, those counts were `149` and `9` (all nine above `39%` contamination).
+
+**Reference parity.** One-pass `huber` matches a NumPy reference of its exact recursion within `1e-12` of `1 + |pred|` (max observed `1.9e-15`), and its initial refit matches statsmodels' `RLM` within `1e-5`. With `huber_delta=inf`, `ridge_scale="sum"`, and solving every row, it matches `rls` (`delta=ridge`) within `1e-9`. Against a full-stream offline objective such as scikit-learn's `HuberRegressor`, online `huber` lands close rather than exact for two structural reasons:
+
+| reason | applies to |
+|---|---|
+| each row's Huber weight is computed from the pre-row fit | every row after the refit, or every row when the refit is disabled or skipped |
+| `σ` is an exponentially weighted median (exact over buffered residuals before refit, sketch-estimated afterward or without refit) rather than the offline median of final residuals | every row (or root mean square under `"rms"`) |
+
+### `quantile` — robust regression
+
+*API:* [`rheon.spec.quantile`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.quantile) — *Rust:* [`robust.rs`](../../crates/rheon-core/src/robust.rs) — *Outputs:* [fields](../OUTPUTS.md#quantile)
+
+Exponentially weighted quantile regression targeting the conditional `quantile` level of each target.
+
+| property | specification |
+|---|---|
+| **Use when** | You need a conditional median or tail percentile (`quantile=tau`) unaffected by outlier magnitude; use [`expectile`](#expectile--expectile-regression) for distance-weighted tails. |
+| **Inputs & outputs** | `targets`, `features` → `pred_<t>`, `resid_<t>`, `coef`, `support_coef`. |
+| **Cost & state** | $O(k^2)$ per-target Newton step + scheduled solve; $O(k^2)$ per target (+ temporary refit buffer). |
+| **Decay & window** | `half_life` decays per-target sums and MAD scale; refuses `window_size`. |
+| **Warm-up & gates** | Default `min_weight` equals unknowns (`k + fit_intercept`); one-time exact refit at `quantile_refit_rows` (default 500 up to 100 features). |
+
+Use `quantile` for a conditional median immune to extreme targets, or for conditional tails such as the `0.9` quantile of returns where a conditional mean misses tail behavior. Use [`huber`](#huber--robust-regression) for a robust mean, and [`sgd`](#sgd--stochastic-gradient-descent) with `loss="quantile"` when `O(k)` per-row updates are required instead of `O(k²)`.
+
+Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.quantile), and output fields in [OUTPUTS.md](../OUTPUTS.md#quantile). `quantile` accepts a scalar `ridge=` (refusing lists) and refuses `feature_sets` because out-of-band rows step through one per-target system. Shared spec settings live in [What every spec takes](../MODELS.md#what-every-spec-takes).
+
+#### The update
+
+`quantile` takes one out-of-sample Newton step per row on the check loss smoothed over a uniform kernel of half-width `h`, linearized around the pre-row fit. Let `e` be the residual, `τ` be `quantile`, and `σ` be the target's MAD residual scale (`|e|` median divided by `Φ⁻¹(3/4) = 0.6745`). Here `k` is the coefficient count, `n` is the decayed present-row count (1 per present row), `A` is the factorized in-band system, and `u` is the deviation from band feature means. Symbols `z`, `w`, `S_j`, and `η_j` follow the [notation table](../MODELS.md#models):
+
+$$
+\begin{aligned}
+\psi_\tau(e) &= \tau - \mathbf{1}\{e < 0\} \\
+h &= \sigma \cdot \max\!\left(\text{quantile\_eps},\; \left(\frac{k}{n}\right)^{2/5}\right) && \text{(band half-width)} \\
+\lvert e \rvert < h: &\quad \text{least-squares update to } S_j, \eta_j \text{ with target } y + 2 h \bigl(\tau - \tfrac{1}{2}\bigr) \\
+\lvert e \rvert \ge h: &\quad S_j \text{ unchanged; add } w \cdot 2 h\, \psi_\tau(e)\, z \text{ into } \eta_j \text{ over band weight, capped at } \frac{\lvert e \rvert}{1 + u^\top A^{-1} u}
+\end{aligned}
+$$
+
+The leverage cap ensures no single row moves its own prediction past its target residual. Rows fall back to plain least squares until `σ > 0` and while out-of-sample predictive variance `σ²(1/n + (k − 1)/(n − k − 1))` exceeds `σ²` (roughly two rows per coefficient). Like `huber`, `quantile` stores per-target running sums and runs a one-time exact refit once a target reaches `quantile_refit_rows` learned rows. See *Warm-up and rebuilding*, *The band*, and *The refit of the first rows* in the docstring's Notes.
+
+#### Example
+
+**`quantile=0.9` recovers the conditional 90% quantile line.** With unit-variance normal noise around `1 + 2x`, the true 0.9 quantile is `1 + 1.28 + 2x`:
+
+```python
+import numpy as np
+import polars as pl
+from rheon import polars as rp
+
+# Simulate y = 1 + 2x + N(0, 1); its true 0.9 quantile is 2.28 + 2x.
+rng = np.random.default_rng(4)
+x = rng.standard_normal(20_000)
+y = 1.0 + 2.0 * x + rng.standard_normal(20_000)
+pl.DataFrame({"x": x, "y": y}).write_parquet("tail.parquet")
+
+q90 = rp.spec.quantile(
+    "q90", targets=["y"], features=["x"], half_life=float("inf"),
+    quantile=0.9,                                  # target conditional quantile level
+)
+bank = rp.ModelBank([q90])
+bank.fit(pl.scan_parquet("tail.parquet"))          # learn all rows without materializing output
+# Compare fitted coefficients against the true 0.9 quantile line.
+print("the true line: intercept 2.28, slope 2.00")
+c = {r["term"]: r["coef"] for r in bank.coef().iter_rows(named=True)}
+print(f"found: intercept {c['intercept']:.2f}, slope {c['x']:.2f}")
+```
+
+```text
+the true line: intercept 2.28, slope 2.00
+found: intercept 2.31, slope 1.99
+```
+
+Beyond its narrow band, median regression reads only the sign of each residual, so outliers exert no extra pull. In [`huber`'s example](#huber--robust-regression), `quantile(quantile=0.5)` estimates slope `2.03` against a true `2` where `ewridge` is pulled to `2.89`.
+
+#### See also
+
+Related models:
+
+- [`huber`](#huber--robust-regression): robust conditional mean sharing the same MAD scale sketch.
+- [`ewridge`](#ewridge--exponentially-weighted-ridge-regression): ordinary least squares on identical running sums.
+- [`sgd`](#sgd--stochastic-gradient-descent) with `loss="quantile"`: `O(k)` per-row quantile gradient steps.
+
+#### Notes
+
+See [The refit of the first rows](../explanation/robust-scale.md#the-refit-of-the-first-rows) for 50-stream benchmarks comparing `quantile`'s refit against statsmodels' `QuantReg`. Refit buffer sizing, default row count, and `refit_budget` behave identically to [`huber`](#huber--robust-regression).
+
+**Reference parity.** One-pass `quantile` matches a NumPy reference of its recursion within `1e-9` of `1 + |pred|`. Against full-stream offline `QuantReg`, online `quantile` lands close rather than exact for three reasons:
+
+| reason | applies to |
+|---|---|
+| each row is linearized around the pre-row fit | every row after the refit, or every row when the refit is disabled or skipped |
+| `σ` is an exponentially weighted median (exact before refit, sketch-estimated afterward or without refit) rather than the offline median of final residuals | every row |
+| the check loss is kernel-smoothed across the band `[-h, h]` | every row |
+
+See *Why a Newton step* and *The scale* in the docstring's Notes for skewed-noise comparisons against `QuantReg` and MAD versus RMS scaling.
+
+### `expectile` — expectile regression
+
+*API:* [`rheon.spec.expectile`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.expectile) — *Rust:* [`expectile.rs`](../../crates/rheon-core/src/expectile.rs) — *Outputs:* [fields](../OUTPUTS.md#expectile)
+
+Asymmetric least-squares expectile regression that weights positive residuals by `tau` and non-positive residuals by `1 - tau`.
+
+| property | specification |
+|---|---|
+| **Use when** | A conditional tail level (`expectile=tau`) should weight tail observations by squared distance past the cut; use [`quantile`](#quantile--robust-regression) for rank-based tails. |
+| **Inputs & outputs** | `targets`, `features` → `pred_<t>`, `resid_<t>`, `coef`. |
+| **Cost & state** | $O(k^3)$ per-row Cholesky solve per target (or exact IRLS over window rows), or $O(k^2)$ per row between solves under `solve_every`; $O(k^2)$ state (+ optional window ring). |
+| **Decay & window** | `half_life` decays asymmetric sums; supports exact `window_rows` and `window_size` (checked against `max_state_bytes`). |
+| **Warm-up & gates** | Default `min_weight` equals unknowns (`k + fit_intercept`); adaptive initial exact refit when `tau != 0.5`. |
+
+Use `expectile` when a conditional tail summary should reflect *how far* observations fall into the tail rather than only their count—for instance, the `0.9` expectile of losses, latency, or demand. At `expectile=0.5`, the objective equals ordinary least squares. Use [`quantile`](#quantile--robust-regression) when you want a rank-based tail that extreme values cannot pull.
+
+Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.expectile), and output fields in [OUTPUTS.md](../OUTPUTS.md#expectile). Because each expectile level assigns different asymmetric weights to every row, two levels share no running sums, so each spec fits one level. Shared spec settings live in [What every spec takes](../MODELS.md#what-every-spec-takes).
+
+#### The update
+
+Let `a(r)` equal `tau` when `r > 0` and `1 - tau` when `r ≤ 0`, with `x`, `y`, `w`, and `λ` as in the [notation table](../MODELS.md#models). Per target, `expectile` stores asymmetrically weighted `m`, `C`, `ȳ`, `c`, and total weight `S` beside raw-weighted `W`, feature means `μ`, and feature variances `s`:
+
+$$
+\begin{aligned}
+\text{pred} &= \beta_0 + x^\top \beta_s, & r &= y - \text{pred} && \text{(before the update)} \\
+a &= a(r) \;\bigl(\text{or } \tfrac{1}{2} \text{ before the first fit}\bigr) \\
+S &= \lambda S + w a, & f &= \frac{w a}{S}, & W &= \lambda W + w, & g &= \frac{w}{W} \\
+d &= x - m, & e &= y - \bar{y}, & m &\leftarrow m + f d, & \bar{y} &\leftarrow \bar{y} + f e \\
+C &\leftarrow (1 - f)(C + f\, d d^\top), & c &\leftarrow (1 - f)(c + f\, d e) \\
+s &\leftarrow (1 - g)\bigl(s + g (x - \mu)^2\bigr), & \mu &\leftarrow \mu + g(x - \mu) \\
+\beta_s &= \left(C + \text{ridge} \cdot \frac{W}{S} \operatorname{diag}(s)\right)^{-1} c, & \beta_0 &= \bar{y} - m^\top \beta_s
+\end{aligned}
+$$
+
+`ridge` scales each slope penalty by `W` times that feature's variance while sparing the intercept, acting as `ridge` pseudo-rows in every feature's own units so `x`, `1000·x`, and `x + 10⁴` yield identical predictions. That is the default `standardize=True`; `standardize=False` puts `ridge·W` on every slope in raw squared units. Feature spread `s` uses raw weights regardless of residual sign, matching the exact refit so online learning stays aligned immediately afterward. The default `ridge=1e-6` makes every solve well-defined from row one. Setting `ridge=0` targets the exact unpenalized loss and waits for one row per coefficient. Centered moments preserve numerical accuracy even when feature means dwarf their spreads.
+
+Because one row's step cannot flip its own residual sign, one solve per row suffices—except that online sums cannot retroactively flip earlier rows' signs after coefficients shift. Each target therefore runs a one-time exact refit on its initial rows and rebuilds its running sums with those exact sign assignments. By default (when `refit_rows`, `refit_span`, and windows are unset), the buffer doubles from `max(16, 2 k)` rows up to the remaining share of `max_state_bytes` without a hard feature-count cutoff. It commits once the exact refit satisfies `n_kish ≥ 16 edf` and `max_i h_i ≤ 1/16` (or ≥95% of rows satisfy `h_i ≤ 1/32`). Both checks use asymmetric weights `w a` so tail levels wait for enough heavy-side rows. It commits early if decayed weight from the previous check has fallen to at most `7.5%`, or upon reaching the byte cap. Intermediate checks install their exact refit while waiting. At `expectile = 0.5`, one-pass sums are already exact least squares, so the default refit stays off. Each group reserves `max_state_bytes` against `refit_budget` (`1,280` concurrent refitting groups at defaults). Setting `refit_rows` fixes an exact count, while `refit_span` buffers from a target's first learned row through the first row at least `refit_span` ahead on the clock (enforcing `max_state_bytes` as rows arrive). Passing `window_rows` or `window_size` instead refits all rows inside the active window exactly on every solve (every row by default), iterating weighted least squares (with step halving if loss rises) until no residual sign changes.
+
+**Solving on a schedule.** `expectile` solves on every row by default. `solve_every` and `max_rows_between_solves` space the solves as `ewridge`'s do: between solves each row updates the sums in $O(k^2)$ and is predicted, and judged above or below the fit, at the last solve's coefficients. At 20 features and `expectile=0.9`, a solve every 25 clock units took 283 ns a row against 1,814 ns solving on every row (Apple M4 Pro, two threads).
+
+#### Example
+
+**`expectile=0.9` tracks the upper asymmetric tail pulled by right-skewed noise.** Unit-mean exponential noise has a `0.9` expectile near `2.03`, putting the true line around `1 + 2.03 + 0.5x`:
+
+```python
+import numpy as np
+import polars as pl
+from rheon import polars as rp
+
+# Simulate y = 1 + 0.5x + Exp(1); its true 0.9 expectile is ~3.03 + 0.5x.
+rng = np.random.default_rng(7)
+x = rng.standard_normal(20_000)
+y = 1.0 + 0.5 * x + rng.exponential(1.0, 20_000)
+pl.DataFrame({"x": x, "y": y}).write_parquet("skewed.parquet")
+
+# Fit the 0.9 expectile across the entire stream.
+upper = rp.spec.expectile(
+    "upper", targets=["y"], features=["x"], half_life=float("inf"),
+    expectile=0.9,                                 # asymmetric tail level
+)
+bank = rp.ModelBank([upper])
+bank.fit(pl.scan_parquet("skewed.parquet"))        # learn all rows without materializing output
+# Inspect the recovered intercept and slope.
+c = {r["term"]: r["coef"] for r in bank.coef().iter_rows(named=True)}
+print(f"found: intercept {c['intercept']:.2f}, slope {c['x']:.2f}")
+```
+
+```text
+found: intercept 3.03, slope 0.51
+```
+
+#### See also
+
+Related models:
+
+- [`quantile`](#quantile--robust-regression): rank-based conditional quantile insensitive to extreme values.
+- [`ewridge`](#ewridge--exponentially-weighted-ridge-regression): exact least squares (equivalent to `expectile=0.5`) with full diagnostics.
+- [`huber`](#huber--robust-regression): outlier-resistant conditional mean.
+
+#### Notes
+
+**Reference parity.** `expectile` implements the same objective as statsmodels' `RLM` with `MQuantileNorm(tau, LeastSquares())`: the initial refit matches it to `2.3e-14` relative error, and exact hard-window fits match to `7.6e-15`. An intercept-only window matches `scipy.stats.expectile` within `2` ulps of the largest target. At `tau = 0.5`, the one-pass step is exact decayed least squares to rounding. At asymmetric levels (`tau ≠ 0.5`), one-pass steps are a streaming approximation. Across 10 seeds with decay, fitted values averaged `0.02` to `0.4` full-sample sampling standard errors from exact decayed expectiles (worst case `1.2` at `500` rows, `tau = 0.9`). Without decay, the initial refit shrank that discrepancy fivefold at `500` rows.
+
+**State bounds.** Running sums store `k(k+1)/2 + 2k + 4` numbers per target for `k` coefficients. Fixed refit buffers store `refit_rows · (features + 2)` numbers per target until refit, and `window_rows` stores `8 (features + targets + 1) + targets` bytes per row. Both validate upfront against `max_state_bytes` (`256 KB` default, `64 MiB` max). Clock windows (`window_size`) check `max_state_bytes` dynamically as rows arrive, issuing one warning per group at half capacity and refusing the chunk at the cap with the group name and byte count.
+
+**Zero-weight rows.** Rows with weight `0` receive predictions without entering any clock step, window, or `weight_sum`. The next positive-weight row decays directly from the previous counted row.
+
+### `sgd` — stochastic gradient descent
+
+*API:* [`rheon.spec.sgd`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.sgd) — *Rust:* [`sgd.rs`](../../crates/rheon-core/src/sgd.rs) — *Outputs:* [fields](../OUTPUTS.md#sgd)
+
+Online stochastic gradient descent taking one gradient step per row across six loss functions.
+
+| property | specification |
+|---|---|
+| **Use when** | Wide feature sets require $O(k)$ per-row updates across squared, Huber, quantile, epsilon-insensitive, Poisson, or logistic losses; use [`ewridge`](#ewridge--exponentially-weighted-ridge-regression) for exact $O(k^2)$ fits. |
+| **Inputs & outputs** | `targets`, `features` → `pred_<t>`, `resid_<t>`, `coef`. |
+| **Cost & state** | $O(k)$ per-row gradient step ($O(k \log k)$ with simplex bounds); $O(k)$ state per target. |
+| **Decay & window** | `half_life` decays `weight_sum`, scaler, loss scales, and AdaGrad sums (coefficients stay intact); refuses `window_size`. |
+| **Warm-up & gates** | Default `min_weight` equals unknowns (`k + fit_intercept`); automatic per-row step cap guards overshoot. |
+
+Use `sgd` when per-row learning must stay `O(k)` for `k` features without solving linear systems. With `loss="poisson"`, it fits count targets in `O(k)` per row (compared to `O(k³)` Newton steps in [`glm`](#glm--generalized-linear-models-poisson-gamma-binomial-tweedie)), and it supports slope bounds and sum constraints (`coef_min`, `coef_max`, `coef_sum`) for problems like portfolio weights. Prefer [`ewridge`](#ewridge--exponentially-weighted-ridge-regression) for exact `O(k²)` ridge regression, [`huber`](#huber--robust-regression) or [`quantile`](#quantile--robust-regression) for moment-based robust or quantile regression, and [`pa`](#pa--passive-aggressive-regression) when you want closed-form steps with no learning rate.
+
+Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.sgd), and output fields in [OUTPUTS.md](../OUTPUTS.md#sgd). Shared spec settings live in [What every spec takes](../MODELS.md#what-every-spec-takes).
+
+#### The update
+
+Let `p` be the pre-row prediction, `h` the inverse link, `d` the loss derivative with respect to `eta`, `lrᵢ` the step size for coefficient `i`, and `Gᵢ` AdaGrad's decayed sum of squared gradients. Under `standardize=False` (`z = [1, x]` in raw caller units), each row takes:
+
+$$
+\begin{aligned}
+\eta &= z^\top \beta, \qquad p = h(\eta), \qquad d = \frac{\partial L}{\partial \eta} \\
+g_0 &= d \cdot w, \qquad g_i = d \cdot z_i \cdot w + l_2 \beta_i && \text{(each clipped to } \pm \texttt{clip\_gradient} \cdot u\text{; no } l_2 \text{ on intercept)} \\
+\beta_i &\leftarrow \beta_i - \text{lr}_i g_i, \qquad \text{lr}_i = \begin{cases}
+\text{learning\_rate}, & \texttt{schedule="constant"} \\
+\text{learning\_rate} / (1 + \lambda W)^{\text{power}}, & \texttt{schedule="inv\_scaling"} \\
+\text{learning\_rate} / (\sqrt{G_i} + 10^{-8} u), & \texttt{schedule="adagrad"} \\
+1 / (\alpha (t_0 + t)), & \texttt{schedule="optimal"}\; (\alpha = l_1 + l_2 > 0)
+\end{cases}
+\end{aligned}
+$$
+
+With `l1 > 0`, `sgd` applies Tsuruoka et al.'s cumulative L1 penalty alongside `l2` (matching scikit-learn's `SGDRegressor(penalty="l1"/"elasticnet")`). With `invariant=True` (squared loss on non-AdaGrad schedules), each row takes Karampatziakis and Langford's importance-weight-invariant step `−expm1(−lr·w·‖z‖²) / ‖z‖²`. With `average=True`, predictions use a decay-weighted Polyak-Ruppert running average of the live iterates.
+
+Because `λ·W` is the pre-row weight decayed to the current clock and `Gᵢ` decays by `λ` identically, an intervening zero-weight row leaves subsequent learning rates unchanged.
+
+The unit factor `u` makes gradient clipping and AdaGrad's epsilon scale-invariant. Under `squared` and `huber` losses (whose gradients share target units), `u` equals the target spread `s_y`, and clipping waits until `s_y` is defined. Under the other four losses (whose gradients are signs, counts, or probability errors), `u = 1`.
+
+Each loss determines its link, inverse link `h`, and derivative `dL/d eta`:
+
+| loss | link | `p = h(eta)` | `dL/d eta` |
+|---|---|---|---|
+| `squared` | identity | `eta` | `p − y` |
+| `huber` | identity | `eta` | `clamp(p − y, ±delta·s)` |
+| `quantile` | identity | `eta` | `1{y < p} − τ` |
+| `epsilon_insensitive` | identity | `eta` | 0 within `eps·s_y` of `y`, else `sign(p − y)` |
+| `poisson` | log, for count targets | `exp(clamp(eta, ±30))` | `p − y` |
+| `logistic` | logit, for 0/1 targets | `sigmoid(eta)` | `p − clamp(y, 0, 1)` |
+
+Here `delta` is `huber_delta`, `τ` is `quantile`, `eps` is the insensitive tube half-width, and `s_y` is the target's exponentially weighted standard deviation. Residual scale `s` defaults to out-of-sample MAD `|y − p| / 0.6745` (`huber_scale="mad"`, or RMS under `"rms"`).
+
+Under the default `standardize=True`, steps operate on standardized features `z̃ᵢ = (xᵢ − mᵢ)/sᵢ` (or uncentered `z̃ᵢ = xᵢ/sᵢ` using root mean square `sᵢ` without an intercept). The ridge term reads `l2·sᵢ·βᵢ`, so `gᵢ` equals `d·z̃ᵢ·w + l2·sᵢ·βᵢ`. Once standardization warms up, each step maps directly into raw caller coordinates:
+
+$$
+\beta_i \leftarrow \beta_i - \frac{\text{lr}_i g_i}{s_i}, \qquad \beta_0 \leftarrow \beta_0 - \text{lr}_0 g_0 + \sum_i \frac{m_i\, \text{lr}_i g_i}{s_i}
+$$
+
+For identity-link losses with an intercept, early rows step the intercept via a running mean instead of a raw gradient step. Letting `W_y` be the target's cumulative undecayed learned weight (including the current row), `a = w/W_y`, and `n` be Kish's effective count:
+
+$$
+\begin{aligned}
+\texttt{squared},\; \texttt{huber}: &\quad \beta_0 \leftarrow \beta_0 - a \cdot d && \text{(while } a > \text{rate or } n \le 22\text{; under \texttt{adagrad}, only } n \le 22\text{)} \\
+\texttt{quantile},\; \texttt{epsilon\_insensitive}: &\quad \beta_0 \leftarrow \beta_0 + a(y - p) && \text{(while } n \le 22\text{)}
+\end{aligned}
+$$
+
+See *The target's level* in the docstring's Notes for details and benchmarks.
+
+#### Example
+
+**Fit count targets with `loss="poisson"` and adaptive per-coordinate rates (`schedule="adagrad"`).** The log link guarantees positive predicted rates for true log-rate `0.5 + 0.3·x0 − 0.2·x1`:
+
+```python
+import numpy as np
+import polars as pl
+from rheon import polars as rp
+
+# Simulate Poisson counts with log-rate 0.5 + 0.3*x0 - 0.2*x1.
+rng = np.random.default_rng(6)
+n = 50_000
+x0, x1 = rng.standard_normal((2, n))
+y = rng.poisson(np.exp(0.5 + 0.3 * x0 - 0.2 * x1)).astype(float)
+pl.DataFrame({"x0": x0, "x1": x1, "y": y}).write_parquet("counts.parquet")
+
+# Fit Poisson SGD with AdaGrad per-coordinate step sizes.
+counts = rp.spec.sgd(
+    "counts", targets=["y"], features=["x0", "x1"], half_life=float("inf"),
+    loss="poisson",                          # negative targets fail with an error naming the row
+    schedule="adagrad", learning_rate=0.05,  # adaptive per-coefficient step sizes
+)
+bank = rp.ModelBank([counts])
+bank.fit(pl.scan_parquet("counts.parquet"))
+print("truth:  {'intercept': 0.5, 'x0': 0.3, 'x1': -0.2}")
+print("fitted:", {r["term"]: round(r["coef"], 2) for r in bank.coef().iter_rows(named=True)})
+```
+
+```text
+truth:  {'intercept': 0.5, 'x0': 0.3, 'x1': -0.2}
+fitted: {'intercept': 0.51, 'x0': 0.31, 'x1': -0.21}
+```
+
+Every fitted coefficient lands within `0.01` of the generating log-rate.
+
+#### See also
+
+Related models and tuning guides:
+
+- [`pa`](#pa--passive-aggressive-regression): closed-form steps with no learning rate, sharing the same scaler and slope bounds.
+- [`huber`](#huber--robust-regression) and [`quantile`](#quantile--robust-regression): moment-based robust and quantile fits.
+- [`ftrl`](#ftrl--online-logistic-regression): sparse logistic or linear steps with exact L1 zeroing.
+- [Choose a learning rate](../how-to/choose-a-learning-rate.md#choose-sgds-learning-rate): setting effective memory via learning rates.
+- [Follow a level that moves](../how-to/follow-a-level-that-moves.md#give-sgds-huber-scale-a-shorter-memory): shortening `huber_scale_half_life` when levels shift.
+- [Fit a count target](../how-to/fit-a-count-target.md): configuring `loss="poisson"` and `clip_gradient`.
+- [Bound the coefficients](../how-to/bound-the-coefficients.md#bound-the-slopes-of-sgd): enforcing `coef_min`, `coef_max`, and `coef_sum`.
+
+#### Notes
+
+**Automatic per-row step-size cap prevents single-row overshoot.** A gradient step multiplies the row's residual by `1 − q`, where `q = lr·(w·c·|z|² + l2)` and `c` is the loss curvature. Crossing `q = 1` overshoots the target, and crossing `2` moves farther from it than before. Whenever `q > 1`, `sgd` caps that row's rate to `1 / (w·c·|z|² + l2)` (normalized least mean squares) while leaving all other rows bit-identical. Constant rates past the uncapped stability threshold (`0.261` across five standardized features) now converge cleanly instead of diverging. The cap guards single-row spikes identically. When a feature sat constant for `3,000` rows before jumping to `z = 35.5` at half-life `1,000`, uncapped SGD spiked its slope to `11.8` (true slope `1`), while the cap held it within `1.21`. Legacy saved states predating this cap continue using their original check, emitting `unstable_rate` while gains exceed the stability bound. See *The step's cap* in the docstring's Notes.
+
+**Default standardization keeps one learning rate usable across heterogeneous feature scales.** Without it, features 100× wider push the default learning rate past its stability ceiling and throttle every step to normalized LMS speed. Once every feature's variance reaches relative standard error `0.3` (row `24` at earliest, later for heavy-tailed features), coefficients stay in raw caller units so ongoing scaler movement does not shift predictions. At `half_life=10` (true slope `2`), storing coefficients in moving standardized coordinates drifted the slope to `3.03` (R² `0.978`), whereas storing them in caller units held it at `2.02`.
+
+**Huber refit, quantile convergence, and squared-loss parity.** Initial refitting brings `sgd(loss="huber")` close to statsmodels' `RLM`. See [The refit of the first rows](../explanation/robust-scale.md#the-refit-of-the-first-rows) for 40-seed comparisons alongside `huber`. Under `loss="quantile"` with `schedule="inv_scaling"`, 100,000 rows of skewed noise land within `0.022` (median) and `0.027` (`0.9` quantile) of `QuantReg` (where least squares sits `0.3` and `1.3` away). Under squared loss with `standardize` and no intercept, `sgd` finishes within `0.05` of NumPy least squares over `20,000` rows, and reported coefficients reproduce predictions to `1e-13`.
+
+### `pa` — passive-aggressive regression
+
+*API:* [`rheon.spec.pa`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.pa) — *Rust:* [`pa.rs`](../../crates/rheon-core/src/pa.rs) — *Outputs:* [fields](../OUTPUTS.md#pa)
+
+Passive-aggressive regression taking the smallest coefficient step needed to pull each row inside an error margin.
+
+| property | specification |
+|---|---|
+| **Use when** | You want $O(k)$ margin-based regression steps with no learning rate to tune; use [`sgd`](#sgd--stochastic-gradient-descent) for non-margin losses or explicit step schedules. |
+| **Inputs & outputs** | `targets`, `features` → `pred_<t>`, `resid_<t>`, `coef`. |
+| **Cost & state** | $O(k)$ closed-form projection step per row; $O(k)$ state per target. |
+| **Decay & window** | `half_life` decays `weight_sum`, feature scaler, and margin spread `s_y` (coefficients stay intact); refuses `window_size`. |
+| **Warm-up & gates** | Default `min_weight` equals unknowns (`k + fit_intercept`); `mode` (`"pa"`, `"pa1"`, `"pa2"`) bounds noise steps. |
+
+Use `pa` for `O(k)` per-row updates without tuning a learning rate. Use [`sgd`](#sgd--stochastic-gradient-descent) when you need other losses or an explicit learning-rate schedule, and [`ewridge`](#ewridge--exponentially-weighted-ridge-regression) for exact moment-based ridge regression.
+
+Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.pa), and output fields in [OUTPUTS.md](../OUTPUTS.md#pa). Shared spec settings live in [What every spec takes](../MODELS.md#what-every-spec-takes).
+
+#### The update
+
+Each row requires the fit to land within `eps·s_y` of `y`, where `s_y` is the target's exponentially weighted standard deviation (matching `sgd`'s epsilon-insensitive tube). Letting `p` be the prediction and `z = [1, x]` under `standardize=False`, the update follows the chosen `mode`:
+
+$$
+\begin{aligned}
+\text{loss} &= \max\!\bigl(0,\; \lvert y - p \rvert - \text{eps} \cdot s_y\bigr), \qquad q = \lVert z \rVert^2 \\
+\tau &= \begin{cases}
+\text{loss} / q, & \texttt{mode="pa"} \\
+\min(c,\; \text{loss} / q), & \texttt{mode="pa1"} \\
+\text{loss} / (q + 1 / (2 c)), & \texttt{mode="pa2"}
+\end{cases} \\
+\beta &\leftarrow \beta + \min(w, 1) \cdot \tau \cdot \operatorname{sign}(y - p) \cdot z
+\end{aligned}
+$$
+
+Under the default `standardize=True`, `sgd`'s scaler forms standardized vector `z̃` in place of `z`. After scaler warm-up, coefficients remain in caller units and each step maps back using the row's running means `mᵢ` and standard deviations `sᵢ`:
+
+$$
+\begin{aligned}
+\text{step} &= \min(w, 1) \cdot \tau \cdot \operatorname{sign}(y - p) \\
+\beta_i &\leftarrow \beta_i + \frac{\text{step} \cdot \tilde{z}_i}{s_i}, \qquad \beta_0 \leftarrow \beta_0 + \text{step} - \sum_i \frac{m_i \cdot \text{step} \cdot \tilde{z}_i}{s_i}
+\end{aligned}
+$$
+
+See *The margin's scale*, *c and the target's units*, and *The margin* in the docstring's Notes for scaling details. Setting `average=True` predicts from a decay-weighted Polyak-Ruppert running average of the iterates.
+
+#### Example
+
+**Enforce slope caps (`coef_max`) in `pa` just as in `sgd`.** Here the true model is `1 + 2·x0 − x1`, and setting `coef_max=1.5` holds `x0`'s slope below `1.5` while the remaining coefficients adjust:
+
+```python
+import numpy as np
+import polars as pl
+from rheon import polars as rp
+
+# Simulate y = 1 + 2*x0 - x1 + noise.
+rng = np.random.default_rng(7)
+n = 20_000
+x0, x1 = rng.standard_normal((2, n))
+y = 1.0 + 2.0 * x0 - 1.0 * x1 + 0.3 * rng.standard_normal(n)
+pl.DataFrame({"x0": x0, "x1": x1, "y": y}).write_parquet("pa.parquet")
+
+# Compare unconstrained PA against PA with slopes capped at 1.5.
+common = dict(targets=["y"], features=["x0", "x1"], half_life=float("inf"), c=0.1)
+specs = [
+    rp.spec.pa("free", **common),
+    rp.spec.pa("capped", coef_max=1.5, **common),   # cap every slope at 1.5
+]
+bank = rp.ModelBank(specs)
+bank.fit(pl.scan_parquet("pa.parquet"))
+# Print final fitted coefficients for both specs.
+for name in ("free", "capped"):
+    fitted = {r["term"]: round(r["coef"], 2) for r in bank.coef().filter(pl.col("spec") == name).iter_rows(named=True)}
+    print(f"{name}: {fitted}")
+```
+
+```text
+free: {'intercept': 0.99, 'x0': 2.02, 'x1': -0.98}
+capped: {'intercept': 0.89, 'x0': 1.48, 'x1': -1.09}
+```
+
+The unconstrained fit recovers truth within `0.02`. Capping `x0` below `1.5` shifts the intercept to `0.89` and `x1`'s slope to `−1.09` to compensate.
+
+#### See also
+
+Related models and tuning guides:
+
+- [`sgd`](#sgd--stochastic-gradient-descent): gradient steps across multiple losses sharing the same scaler and slope bounds.
+- [`ewridge`](#ewridge--exponentially-weighted-ridge-regression): exact moment-based ridge regression.
+- [Follow a level that moves](../how-to/follow-a-level-that-moves.md): increasing `c` or differencing targets when levels drift.
+- [Choose a learning rate](../how-to/choose-a-learning-rate.md#choose-pas-mode): selecting a capped or damped `mode` for streams with outliers.
+- [Bound the coefficients](../how-to/bound-the-coefficients.md#bound-the-slopes-of-pa-with-a-small-c): choosing a small `c` when combining `pa` with `coef_min`, `coef_max`, or `coef_sum`.
+
+#### Notes
+
+**Reference parity.** With `eps=0`, no intercept, raw features, and unit weights, `pa` matches river's `PARegressor` across all three modes to `2e-15` in predictions and `9e-16` in coefficients over `500` rows. Comparison uses `eps=0` because river measures its margin in raw target units whereas `pa` measures it in units of `s_y`.
+
+### `ftrl` — online logistic regression
+
+*API:* [`rheon.spec.ftrl`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ftrl) — *Rust:* [`ftrl.rs`](../../crates/rheon-core/src/ftrl.rs) — *Outputs:* [fields](../OUTPUTS.md#ftrl)
+
+Online logistic regression (or sparse linear regression) using Follow-The-Regularized-Leader Proximal updates.
+
+| property | specification |
+|---|---|
+| **Use when** | You fit sparse $0/1$ logistic or high-dimensional linear streams in $O(k)$ per row with exact L1 zeroing; use [`lasso`](#lasso--lasso-path-its-penalty-chosen-as-it-runs) for mean-scale penalties. |
+| **Inputs & outputs** | `targets`, `features` → `pred_<t>`, `resid_<t>`, `coef`. |
+| **Cost & state** | $O(k)$ per-row coordinate update; $O(k)$ per-coordinate running sums per target. |
+| **Decay & window** | `half_life` decays per-coordinate sums `zz`, `n`, `d` (penalties stay fixed); refuses `window_size`. |
+| **Warm-up & gates** | Default `min_weight` equals unknowns (`k + fit_intercept`); `strict_binary=True` refuses targets outside `{0, 1}`. |
+
+Use `ftrl` for `0/1` targets or high-dimensional sparse regression updated in `O(k)` per row. FTRL-Proximal (McMahan et al. 2013) drives weak coefficients to exact zero via `l1` while adapting per-feature step sizes to gradient history. Use [`lasso`](#lasso--lasso-path-its-penalty-chosen-as-it-runs) for a mean-scale L1 penalty that stays invariant to sample size, and [`sgd`](#sgd--stochastic-gradient-descent) for other loss functions.
+
+Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ftrl), and output fields in [OUTPUTS.md](../OUTPUTS.md#ftrl). Shared spec settings live in [What every spec takes](../MODELS.md#what-every-spec-takes).
+
+#### The update
+
+Let `β` be the coefficient vector, `zz`, `n`, and `d` be per-coordinate sums, and `λ_t` be the decay since the target's previous learned row (equal to `λ` when every row has a positive-weight target). Parameters `alpha`, `beta`, `l1`, and `l2` control step rate and regularization:
+
+$$
+\begin{aligned}
+\beta_i &= \begin{cases}
+0, & \lvert zz_i \rvert \le l_1 \\
+-\dfrac{zz_i - \operatorname{sign}(zz_i)\, l_1}{\beta / \alpha + d_i + l_2}, & \lvert zz_i \rvert > l_1
+\end{cases} \\
+p &= \operatorname{sigmoid}(z^\top \beta) \qquad \bigl(\text{or } z^\top \beta \text{ under } \texttt{loss="squared"}\bigr) \\
+zz_i &\leftarrow \lambda_t zz_i, \qquad n_i \leftarrow \lambda_t n_i, \qquad d_i \leftarrow \lambda_t d_i \qquad \text{(on each learned row)} \\
+g_i &= (p - y)\, z_i\, w, \qquad s_i = \frac{\sqrt{n_i + g_i^2} - \sqrt{n_i}}{\alpha} \\
+zz_i &\leftarrow zz_i + g_i - s_i \beta_i, \qquad n_i \leftarrow n_i + g_i^2, \qquad d_i \leftarrow d_i + s_i
+\end{aligned}
+$$
+
+With decay off, `d_i` collapses to `√n_i/alpha`, yielding `(beta + √n_i)/alpha + l2` in the denominator—the exact closed form of river's `FTRLProximal`.
+
+Under `standardize=True`, updates run on features standardized by their running moments (including the admitted row, matching `sgd`), so `l1` thresholds evidence in units of each feature's spread rather than raw units. Internal state stays standardized, while `coef` maps back into raw feature units using current moments.
+
+#### Example
+
+**`l1` zeroes out noise features while keeping true features.** Here a `0/1` target depends on 5 of 50 features, and `ftrl` isolates those 5 while classifying the second half out-of-sample:
+
+```python
+import numpy as np
+import polars as pl
+from rheon import polars as rp
+
+# Simulate a binary target driven only by x0 through x4 out of 50 features.
+rng = np.random.default_rng(8)
+n, k = 20_000, 50
+x = rng.standard_normal((n, k))
+logit = x[:, :5] @ np.array([1.5, -1.0, 1.0, 0.8, -0.8])
+up = (rng.random(n) < 1.0 / (1.0 + np.exp(-logit))).astype(float)
+names = [f"x{i}" for i in range(k)]
+pl.DataFrame(x, schema=names).with_columns(up=up).write_parquet("clicks.parquet")
+
+# Fit sparse online logistic regression across all 50 features.
+sparse = rp.spec.ftrl(
+    "sparse", targets=["up"], features=names, half_life=float("inf"),
+    l1=300.0,                      # zero coefficients whose accumulated gradient stays within 300
+    strict_binary=True,            # refuse targets outside {0, 1}
+)
+bank = rp.ModelBank([sparse])
+out = pl.concat(bank.fit_predict_batches(pl.scan_parquet("clicks.parquet")))
+# Collect nonzero feature slopes after learning.
+slopes = bank.coef().filter(pl.col("term") != "intercept")
+kept = slopes.filter(pl.col("coef") != 0.0)["term"].to_list()
+# Measure out-of-sample accuracy on the second half of the stream.
+p_up = out["sparse"].struct.field("pred_up")      # out-of-sample predicted probabilities
+hits = ((p_up > 0.5).cast(pl.Float64) == out["up"])[n // 2:].mean()
+print(f"coefficients left nonzero: {len(kept)} of {slopes.height}: {kept}")
+print(f"rows of the second half classed right, out-of-sample: {hits:.2f}")
+```
+
+```text
+coefficients left nonzero: 5 of 50: ['x0', 'x1', 'x2', 'x3', 'x4']
+rows of the second half classed right, out-of-sample: 0.81
+```
+
+`l1` preserves all five active features and sets all 45 noise slopes to exact zero.
+
+#### See also
+
+Related models and tuning guides:
+
+- [`lasso`](#lasso--lasso-path-its-penalty-chosen-as-it-runs): mean-scale L1 regularization path solved from running sums.
+- [`sgd`](#sgd--stochastic-gradient-descent): gradient steps across six loss functions.
+- [Choose `ftrl`'s penalties](../how-to/choose-ftrl-penalties.md): understanding how `l1` and `l2` interact with decay.
+- [Choose a learning rate](../how-to/choose-a-learning-rate.md#choose-ftrls-alpha): tuning `alpha` for responsiveness after breaks.
+- [Scale a feature by its spread](../how-to/scale-a-feature-by-its-spread.md): centering and scaling features before unstandardized `ftrl`.
+
+#### Notes
+
+**Reference parity.** With decay off, `ftrl` matches river's `FTRLProximal` row by row to `1e-12`, and matches Vowpal Wabbit's `--ftrl` within single precision.
+
+### `glm` — generalized linear models: Poisson, Gamma, binomial, Tweedie
+
+*API:* [`rheon.spec.glm`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.glm) — *Rust:* [`glm.rs`](../../crates/rheon-core/src/glm.rs) — *Outputs:* [fields](../OUTPUTS.md#glm)
+
+Online generalized linear models updated via one Fisher-scoring (IRLS) Newton step per row.
+
+| property | specification |
+|---|---|
+| **Use when** | Target variance scales with the mean — counts (`"poisson"`), positive amounts (`"gamma"`), proportions (`"binomial"`), or zero-inflated totals (`"tweedie"`); use [`sgd`](#sgd--stochastic-gradient-descent) for $O(k)$ steps. |
+| **Inputs & outputs** | `targets`, `features` → `pred_<t>` (on target scale), `resid_<t>`, `coef`. |
+| **Cost & state** | $O(k^3)$ Cholesky Newton step per row per target, or two triangular solves per row between solves under `solve_every`; $O(k^2)$ Gram (+ temporary initial refit buffer). |
+| **Decay & window** | `half_life` decays weighted Gram `G` (ridge stays un-decayed); refuses `window_size`. |
+| **Warm-up & gates** | Default `min_weight` equals unknowns (`k + fit_intercept`); adaptive initial IRLS refit; withholds `not_identified` or `outside_link_range`. |
+
+Use `glm` when target variance scales with the mean or targets are bounded. Supported families cover counts (`family="poisson"`), strictly positive prices or durations (`"gamma"`), `0/1` or proportional targets (`"binomial"`), and zero-inflated non-negative totals (`"tweedie"`). Predictions return on the target's natural scale. Each row takes `O(k³)` per target for `k` coefficients (one Cholesky factorization). Use [`sgd`](#sgd--stochastic-gradient-descent) (`loss="poisson"` or `"logistic"`) for `O(k)` gradient steps on the same likelihood.
+
+Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.glm), and output fields in [OUTPUTS.md](../OUTPUTS.md#glm). Shared spec settings live in [What every spec takes](../MODELS.md#what-every-spec-takes).
+
+#### The update
+
+Each target maintains a weighted Gram `G` and coefficient vector `β`. With pre-row linear index `η = zᵀβ`, mean `μ = g⁻¹(η)` through link `g`, variance function `V`, and diagonal penalty `P`:
+
+$$
+\begin{aligned}
+W &= \frac{1}{g'(\mu)^2 V(\mu)}, \qquad \tilde{z} = \eta + (y - \mu)\, g'(\mu) \\
+G &\leftarrow \lambda G + w\, W\, z z^\top \\
+\beta &\leftarrow \beta + (G + P)^{-1} \cdot w\, W\, (\tilde{z} - \eta)\, z
+\end{aligned}
+$$
+
+`P` equals `0` on the intercept and `R·sᵢ` on slope `i`, where `R` is `ridge` and `sᵢ` is feature `i`'s decayed spread about its mean (its mean square without an intercept) under the default `standardize=True`. That represents `R` pseudo-rows in natural units so `x`, `1000·x`, and `x + 10⁴` predict identically. `standardize=False` puts `R` on every slope in raw units, as scikit-learn and statsmodels do, and `standardize=None` keeps the first release's mean square about 0, which a feature's level moves. Leaving the intercept unpenalized matches glum and scikit-learn (penalizing it biases a `0.1%` event rate upward by `1.6×` even at `10,000` rows). The score `w·W·(z̃ − η)` simplifies analytically (`w·(y − μ)` for Poisson and binomial). `pred` emits `μ` before learning. Without decay, this recursion acts as online penalized IRLS with working weights `W` evaluated at pre-row fits, tracking statsmodels' `GLM` with `freq_weights`. Freezing working weights introduces an asymptotic drift of roughly `k·ln(n/n₀)/(2·μ̄·n)`—corrected for Poisson and binomial by a second-order term (see Notes)—plus an early-row bias removed by initial refitting. Supported links are canonical plus log: `"log"` (Poisson), `"log"` and `"inverse"` (Gamma), `"logit"` (binomial), and `"log"` and power `μ^(1 − p)` (Tweedie).
+
+**Exact per-row deviance minimization for inverse and power links.** `"inverse"` and `"power"` links require `η > 0`. On an extreme target (such as a Gamma observation `1000` times its mean), a plain Fisher step can push `β` into `η ≤ 0` and halt learning. After the initial refit, each row minimizes its exact penalized deviance—`w·d(y, μ) / 2` plus `(b − β)ᵀ(G + P)(b − β) / 2`. Including `R` on the intercept in `P` anchors the prior fit. Set `A = (G + P)⁻¹` and `q = zᵀA z`. The new linear index then moves to the unique positive root `u > 0` of `u − η + (w·q / (p − 1))·(y − u^(−1/(p − 1)))` (`p = 2` for Gamma):
+
+$$
+\begin{aligned}
+\beta &\leftarrow \beta + \frac{u - \eta}{q}\, A z \\
+G &\leftarrow \lambda G + w \min\!\bigl(W(\eta),\, W(u)\bigr)\, z z^\top
+\end{aligned}
+$$
+
+Because `u` always lies strictly between `η` and the link evaluated at `y`, every step stays inside `u > 0` without overshooting the observation (even from zero coefficients if `refit_budget` skips the refit). `max_step` bounds `|u − η|`. Gamma solves `u` in closed form, and Tweedie converges in two or three scalar Newton iterations.
+
+Evaluated against statsmodels' `GLM` across 16 adversarial streams of `3,000` rows (20 seeds each) after default refitting, the errors are small. On non-extreme adversarial streams (`η` near domain edge, rare categories near `0`, feature-sorted arrivals, heavy noise, misspecified means, zero weights), median errors sat at `0.03`–`0.21` standard errors. At 20 features and `10,000` rows, median error was `0.58` (worst `0.11`–`0.86` across the non-extreme cases). On extreme outlier streams (a target `1000×` its mean or initial target `1e6`), median errors were `0.8` to `1.6` standard errors (worst `6.2`, at most `16` null predictions after refit). Plain Fisher steps on those same streams drifted up to `58` standard errors with up to `933` null predictions.
+
+**Target scaling under inverse and power links.** Because coefficients scale as `1/μ` (or `μ^(1 − p)`), dividing target units by 100 multiplies coefficients by 100, making the same `ridge` pull far harder toward zero. On the `3,000`-row benchmark (`ridge=1`), error versus unpenalized statsmodels `GLM` grew from `0.06` standard errors at `η ≈ 0.5` to `1.1` at `η ≈ 5` and `36` at `η ≈ 50`. Under `"log"`, rescaling target units merely shifts the intercept by its log. For `"inverse"` or `"power"` links, scale targets so `η` sits near `1`, or reduce `ridge`.
+
+**Initial exact refit.** Before seeing `k` rows, underdetermined Fisher steps can diverge permanently—a Gamma row at very negative `η` steps by `y·e^|η|`, while an overestimated Poisson row starves curvature. `glm` therefore buffers each target's first learned rows, runs offline penalized IRLS to convergence, rebuilds `G`, and frees the buffer. By default (when `refit_rows` and `refit_span` are unset), buffer checks double from `max(16, 2 k)` rows up to `max_state_bytes` with no fixed feature-width cliff. The refit commits once `n_kish ≥ 16 edf` and `max_i h_i ≤ 1/16` (or ≥95% of rows satisfy `h_i ≤ 1/32` supplying half of `edf`), with every penalty pseudo-row ≤ `1/16` of its coefficient. Under log and logit links, each row's `η` must stay pinned within `0.25` so 16 all-zero counts never commit an unidentified rate. It commits early if decayed weight from the previous check drops to `7.5%` or at the byte cap, installing intermediate exact refits along the way. Groups reserve `max_state_bytes` against `refit_budget` (`1,280` concurrent refitting groups at defaults). Setting `refit_rows` fixes a row count (`0` disables refitting and activates `max_step = 1` instead). While the buffer fills, per-row `η` moves cap at `1` to keep early predictions safe. Using `max_step` bounds every step without a buffer, trading larger non-decaying bias for memory savings.
+
+**Solving on a schedule.** `glm` takes a Newton step on every row by default. Under `solve_every` or `max_rows_between_solves`, each row is predicted and scored at the last solve's fit, adds its curvature to `G`, and adds its step to a running sum. Each solve solves the fit again at the penalty the features have moved to and takes the rows' summed step: one Fisher-scoring pass over the rows since the last. The schedule starts once a target's refit has run. The inverse and power links refuse it, since their exact row step is what keeps the fit inside the link's range.
+
+**Exact upward steps under the log link.** An upward Fisher step scales as `y μ^(1−p)` (variance power `p`) and can overshoot the row's optimum `ln y`. Without a refit or step cap, single extreme targets destabilized `19` of `100` Gamma streams (`300` rows) and `56` of `100` Tweedie streams (`p = 3`). Even after default refitting, a `1000×` spike destabilized `23` to `43` of `100`. Whenever the startup step cap is inactive, upward rows move `η` to the exact penalized-deviance root in `(η, ln y]` (still bounded by `max_step`), eliminating divergence across all tested seeds. For `p ≤ 2`, every upward row solves this scalar root so steps grow monotonically with `y` (guarding only past `ln y` made Poisson `y = 3.509` step `1.255` vs `0.945` for `3.516`). For `p > 2`, only rows whose Fisher step would pass `ln y` take the exact root, and downward rows always take standard Fisher steps. Each exact upward step takes four or five scalar Newton passes and serves as a safety net alongside refitting or `max_step`.
+
+**Optional post-refit step cap (`max_step = 1`).** Once the refit commits, steps are uncapped by default so online learning tracks offline GLM closely. Under `"log"`, a Fisher step shifts `η` by leverage times `y/μ − 1`, so an extreme feature vector or rare count (`y = 1` at `μ = 0.05`) can push `η` past `1`. Across 20 calm `4,000`-row streams, `max_step = 1` left Poisson and Gamma predictions unchanged and tracked 20× mean shifts just as quickly. After a `1000×` outlier, it cut mean `log μ` error over the next `200` rows from `1.08` to `0.32` (Poisson) and `0.95` to `0.32` (Gamma). Against full-stream offline fits *including* the outlier, `max_step = 1` sat farther for Poisson (`24` vs `15` standard errors at `4,000` rows) and closer for Gamma (`0.86` vs `2.6`). Closest caps were `1`–`2` for Gamma and `2`–`4` for Poisson. Because capping alters the estimand, it stays opt-in.
+
+**Spans and memory bounds.** `half_life`, `gap_cap`, and `refit_span` accept numeric clock units (rows without a clock) or calendar durations, while `refit_rows` counts positive-weight rows. `refit_span` buffers from a target's first learned row through the first row at least `refit_span` ahead on the exact clock (once at least one row per coefficient has arrived). On a unit clock, that covers `refit_span + 1` rows and matches `refit_rows = refit_span + 1` bit for bit. Both respect `max_state_bytes` (`256 KB` default, `64 MiB` max). Count buffers validate at spec construction, whereas clock-span buffers check arrival size dynamically, warning once per group at half capacity and failing with the group and byte count if exceeded.
+
+#### Example
+
+**Predict Poisson count rates directly on the target's scale while learning log-linear coefficients.** Here true counts follow log-mean `0.5 + 0.3·x`:
+
+```python
+import numpy as np
+import polars as pl
+from rheon import polars as rp
+
+# Simulate Poisson counts with true log-mean 0.5 + 0.3*x.
+rng = np.random.default_rng(5)
+x = rng.standard_normal(20_000)
+y = rng.poisson(np.exp(0.5 + 0.3 * x)).astype(float)
+pl.DataFrame({"x": x, "y": y}).write_parquet("counts.parquet")
+
+# Fit an online Poisson GLM with no decay over the Parquet stream.
+bank = rp.ModelBank([rp.spec.glm("pois", targets=["y"], features=["x"], half_life=float("inf"))])
+bank.fit(pl.scan_parquet("counts.parquet"))
+# Print fitted coefficients (on the log-link scale).
+print({r["term"]: round(r["coef"], 2) for r in bank.coef().iter_rows(named=True)})
+```
+
+```text
+{'intercept': 0.5, 'x': 0.3}
+```
+
+#### See also
+
+Related models:
+
+- [`sgd`](#sgd--stochastic-gradient-descent) (`loss="poisson"` or `"logistic"`): `O(k)` gradient steps on the same likelihood.
+- [`ftrl`](#ftrl--online-logistic-regression): sparse online logistic regression.
+- [`ewridge`](#ewridge--exponentially-weighted-ridge-regression): least squares when target variance does not scale with the mean.
+
+#### Notes
+
+**Reference parity.** Across 5 seeds with `20` coefficients and matching `ridge`, `glm` matches statsmodels and glum closely. At `10,000` rows, largest gaps are `0.10` (Poisson), `0.15` (Gamma shape `2`), and `0.11` (Tweedie `p = 1.5`, dispersion `2`) standard errors. By `100,000` rows those tighten to `0.023`, `0.057`, and `0.058`, matching offline estimation error against true coefficients.
+
+**Second-order correction for Poisson and binomial.** Pre-row working weights slightly favor rows predicted high, shifting expected scores by `½·μ''(η)·v` (predictive variance `v`) and the intercept by `k·ln(n/n₀)/(2·μ̄·n)` (`k` coefficients, mean `μ̄`, commit row `n₀`). For Poisson and binomial (known dispersion `1`), `glm` corrects each target by `y − ½·μ''(η)·v` (with `v` capped at `1/16`), cutting 20-coefficient Poisson error at `10,000` rows from `0.23` to `0.10` standard errors. Gamma and Tweedie omit this correction because computing `v` requires an unknown dispersion parameter.
+
+**Fixed state footprint and no hard window.** Each target stores `k(k+1)/2 + k + 1` floats plus its temporary `refit_rows·(features + 2)` refit buffer, checked upfront against `max_state_bytes` (`256 KB` default, shrinking defaults automatically to fit). Because each row's contribution to `G` depends on the fit at arrival, removing old rows exactly would require retaining raw rows (`2,000` rows at `20` coefficients would take `384 KB` per target). `glm` therefore forgets via exponential decay rather than a hard window.
+
+### `isotonic` — a monotone function of one feature
+
+*API:* [`rheon.spec.isotonic`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.isotonic) — *Rust:* [`isotonic.rs`](../../crates/rheon-core/src/isotonic.rs) — *Outputs:* [fields](../OUTPUTS.md#isotonic)
+
+Online isotonic regression of each target on one feature, maintaining the best non-decreasing (or non-increasing under `increasing=False`) function over all prior rows.
+
+| property | specification |
+|---|---|
+| **Use when** | You calibrate a score or fit a monotone curve against one feature without assuming a parametric shape; use [`ewridge`](#ewridge--exponentially-weighted-ridge-regression) with splines for smooth multi-feature curves. |
+| **Inputs & outputs** | `targets`, single-column `features` → `pred_<t>`, `resid_<t>` (no `coef`). |
+| **Cost & state** | Local PAV repair proportional to touched block size; $O(m)$ distinct knots or active window rows capped by `max_state_bytes`. |
+| **Decay & window** | `half_life` decays row weights via moving clock origin; supports exact `window_rows` and `window_size`. |
+| **Warm-up & gates** | Default `min_weight=0`; queries outside observed range withhold `not_identified` under `out_of_bounds="nan"` (or clamp under `"clip"`). |
+
+Use `isotonic` for monotone calibration—mapping raw model outputs to probabilities or rankings to expected values—whenever direction is known without assuming a parametric curve. It matches scikit-learn's `IsotonicRegression` on identical rows and weights across full streams, row or clock windows, or exponential decay.
+
+Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.isotonic), and output fields in [OUTPUTS.md](../OUTPUTS.md#isotonic). Shared spec settings live in [What every spec takes](../MODELS.md#what-every-spec-takes), and `features` must contain exactly one column.
+
+#### The update
+
+For target `t` and prior learned rows `(x_i, y_i, w_i)` with decay weights `d_i` (`1` without decay):
+
+$$
+\begin{aligned}
+f_t &= \arg\min_f \sum_i w_i d_i \bigl(y_i - f(x_i)\bigr)^2 \quad \text{subject to } f \text{ non-decreasing in } x \\
+f_t &\leftarrow \min\!\bigl(\max(f_t, y_{\min}),\; y_{\max}\bigr) \\
+\text{pred} &= \text{linear interpolation of } f_t \text{ between the two nearest fitted } x \text{ values}
+\end{aligned}
+$$
+
+Tied feature values pool into one weighted mean first, and pool-adjacent-violators (PAV) merges neighboring monotone violations into weighted-mean blocks, backtracking whenever a merge violates preceding blocks to produce the unique least-squares optimum. Queries interpolate linearly between fitted knots like `numpy.interp`. Outside the observed feature range, predictions return null (`out_of_bounds="nan"`, default, tagged `not_identified`) or clamp to the nearest boundary (`"clip"`). A single distinct feature value predicts its constant mean everywhere.
+
+**Local PAV repair avoids full refitting.** Because a block merge depends strictly on its constituent points, inserting a row leaves every untouched block valid. `isotonic` re-runs PAV only across the single block receiving the new row and merges outward with adjacent violating blocks (and performs the same local repair when a row exits a window). Runtime scales with touched block size rather than total distinct knots `m`. On a noisy trend (~`50` points per block at `m = 6,000`, arm64 macOS release, one target), local repair took `0.11 µs` (`100` knots), `0.45 µs` (`1,000`), and `2.2 µs` (`6,000`). Full refitting took `0.29`, `1.85`, and `10.9 µs`. Long flat regions form large blocks whose repair scales with that block's size, and inserting brand-new knots shifts higher knots.
+
+Block values use compensated (Neumaier) sums recomputed from block points, breaking near-ties within a few ULPs via exact sums. Every merge therefore matches the exact offline PAV solution, reloaded states match live repaired fits bit for bit, and every knot value sits within rounding of the exact block mean.
+
+**State bounds and rounding continuous inputs.** Each target stores either one weighted summary per distinct feature value (unbounded mode) or every active row sorted by feature and target (hard-window mode). Neither is fixed by spec settings, so memory checks `max_state_bytes` as rows arrive and stops on overflow naming the group. Because unrounded floating-point inputs generate unbounded distinct knots, pass a window (`window_rows` or `window_size`) or round continuous inputs beforehand—for example, `pl.col("score").round(3)` caps `[0, 1]` to at most `1,001` knots and matches scikit-learn on the rounded column. Exponential decay alone never evicts old knots—only a hard window does.
+
+**Clock-origin decay scaling.** Decay stores each row's weight as `w / decay(t_i - t_0)` relative to a moving clock origin `t_0` (rebased every `128` half-lives). Uniform rescaling leaves isotonic regression invariant, so existing weights need no per-row touch.
+
+**Reference parity.** scikit-learn runs scipy's PAV (which re-multiplies block means by weights at each merge), so the two agree within a few ULPs wherever merges occur and bit for bit without merges. We checked `isotonic` against exact rational-arithmetic PAV across `46,540` predictions spanning twenty setups (ties, decay, row/clock windows, zero weights, clock gaps, binary targets). Both stay within `2.1e-15` on unit-scale targets, and `isotonic` matches or beats scikit-learn's mean error in every mode (`5.7e-17` vs `9.8e-17` on continuous unwindowed inputs). Decayed weights use one `exp2` call on elapsed clock, matching scikit-learn given the same weights.
+
+## Where to go next
+
+Return to [Models](../MODELS.md) for shared spec parameters, notation, and warm-up gates, or check [OUTPUTS.md](../OUTPUTS.md) for every field each model writes.
+
+- [Forecasting, kernels, and trees](forecasting-and-trees.md) — Holt-Winters, AR, SARIMA, VAR with Granger tests, kernel ridge, and incremental regression trees.
+- [Covariance, moments, and dependence](covariance-and-moments.md) — EW covariance, streaming PCA, higher-order moments, wide screening, equicorrelation, realized covariance, audits, spectra, and nonlinear dependence.
+- [Volatility, distributions, and sketches](volatility-and-distributions.md) — GARCH, DCC, realized jump tests, power variation, parametric densities, t-digest, and DDSketch.
+- [Clustering and classification](clustering.md) — online clusters and supervised Gaussian or tree classifiers.
+- [Sequential tests and regimes](regimes.md) — changepoints, hidden Markov regimes, sequential tests, and Hawkes processes.
+- [Bandits and anomaly detection](bandits-anomalies.md) — contextual bandits and streaming anomaly detectors.

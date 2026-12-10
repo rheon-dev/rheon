@@ -1,31 +1,29 @@
 <!-- kind: how-to -->
 # Add a model
 
-This how-to is for a contributor adding a model kind to rheon: it
-lists every layer a new model touches, from the recursion in `rheon-core`
-to its line in the feature index, with the test that fails if you skip
-each step. It assumes you know the library's words (spec, [model
+This how-to is for a contributor adding a model kind to rheon. It maps
+every layer a new model touches, from the recursion in `rheon-core` to the
+feature index, along with the test that fails if you skip each step. It
+assumes you know the library's words (spec, [model
 bank](GLOSSARY.md#the-model-bank-and-what-it-reads), state, `weight_sum`)
 but not yet the names of its plumbing.
 
 **No step can be folded into another, because each is a real decision:**
-what the state is, what the spec calls it, what the outputs are named and
+what the state is, what the spec calls it, what the outputs are named, and
 what the tests assert. What can be done is to make each omission fail. The
-steps run in the order the data flows, and each names the check that
-catches skipping it. Where a step says **no check**, nothing catches the
-omission: hold it yourself, by a test of the model's own or, for a page
-of the docs, by reading it. Each step also says
-what the layer it touches holds, since you need that to write the step.
+steps run in the order data flows, and each names the check that catches
+skipping it. Where a step says **no check**, hold it yourself through a
+dedicated model test or by reading the doc page. Every step describes what
+its layer holds so you have full context before editing.
 
 **Put new code in the file each step names, which is often not the file
 the type lives in.** `tests/test_repo_hygiene.py` holds every source file
-to 250,000 bytes (`MAX_SOURCE_BYTES`). `crates/rheon-polars/src/bank.rs`
-and `src/stream.rs` stand within a few hundred bytes of it, and
-`python/rheon/_spec.py` within ten kilobytes; `wc -c` gives each
-one's size. So a new model's builder, its build configuration and its
-output layout each go in a smaller file beside them: steps 7, 8 and 9 name
-each one. Step 7 still adds arms to `stream.rs`, so it starts by moving
-code out of it.
+to 260,000 bytes (`MAX_SOURCE_BYTES`). `crates/rheon-polars/src/bank.rs`
+and `src/stream.rs` sit near that ceiling, and `python/rheon/_spec.py` sits
+within ten kilobytes. Check sizes with `wc -c`. A new model's builder,
+build configuration, and output layout go in smaller sibling files named
+in steps 7, 8, and 9. Step 7 adds match arms to `stream.rs`, so start by
+moving a self-contained block out of it.
 
 **The registry is `ModelKind::KINDS`** in `crates/rheon-polars/src/spec.rs`:
 the spec `type` names, in enum order. Python reaches it as
@@ -42,10 +40,10 @@ You need these before the first step:
 
 - A checkout that builds and passes the test gate, as
   [CONTRIBUTING.md](../CONTRIBUTING.md) sets up.
-- The model's update equations, and an oracle for them: a third-party
-  library that computes the same quantity where one exists, or else the
-  recursion written out longhand, an equivalent model configured
-  differently, or the optimality conditions.
+- The model's update equations and an oracle for them. Use a third-party
+  library that computes the same quantity where one exists, or else write
+  the recursion longhand, compare against an equivalent model
+  configuration, or verify the optimality conditions.
 - The rules every model keeps, in the table of [step
   1](#step-1--srcmodelrs), and the rules a state file's layout keeps, in
   [what each change does to a saved
@@ -82,7 +80,7 @@ The seventeen steps, each with the check that fails if you skip it:
 | [12](#step-12--per-model-sweeps) | four sweep lists, and `tests/convergence.py` | one entry each; a model that predicts a target registers its convergence: a known-truth stream, a third-party oracle and its classes; a grid against an oracle registers with the oracle ledger | `test_the_sweeps_cover_every_regression_model`; `test_every_regression_registers_its_convergence`; `test_every_module_with_a_grid_registers_or_is_pending` |
 | [13](#step-13--teststest_model_registrypy) | `tests/test_model_registry.py` | the `MINIMAL` entry | `test_minimal_names_every_builder` |
 | [14](#step-14--teststest_golden_pipelinepy) | `tests/test_golden_pipeline.py` | a spec in `specs()`, and its lines in `GOLDEN` | `test_the_golden_pipeline_pins_every_model` |
-| [15](#step-15--docsmodelsmd-and-docsfeaturesmd) | `docs/MODELS.md`, `docs/FEATURES.md`, `docs/OUTPUTS.md`, `llms.txt` | the model's heading, its row and its API links; its line in the feature index; its family and field meanings in the OUTPUTS generator; the model count | `test_the_models_page_documents_every_model`, the `test_api_links` pair, `test_feature_index`, the `test_outputs_doc` trio, `test_it_says_how_many_models_there_are` |
+| [15](#step-15--docsmodelsmd-and-docsfeaturesmd) | `docs/models/*.md`, `docs/MODELS.md`, `docs/FEATURES.md`, `docs/OUTPUTS.md`, `llms.txt` | the model's entry in its family page, its row in `MODELS.md` and its API links; its line in the feature index; its family and field meanings in the OUTPUTS generator; the model count | `test_the_models_page_documents_every_model`, the `test_api_links` pair, `test_feature_index`, the `test_outputs_doc` trio, `test_it_says_how_many_models_there_are` |
 | [16](#step-16--changelogmd-and-the-design-note) | `CHANGELOG.md`, and the design note | an entry | **no check** |
 | [17](#step-17--cratesrheon-benchsrcscalingrs) | `crates/rheon-bench/src/scaling.rs`, `docs/PERFORMANCE.md` | a `<kind>.history` cell and a cell for each size the model has, each with its declared growth, and their rows in the table | `every_kind_has_its_cells`; each cell's own test in `crates/rheon-bench/tests/scaling.rs` |
 
@@ -108,9 +106,9 @@ what crosses the spec (step 6). **Derive
 `step`'s prediction from `predict`**, so the two cannot drift. State the
 update equations in the docstring.
 
-**Give the module's unit tests an oracle as well as a golden number.**
+**Give the module's unit tests an oracle beside any golden number.**
 Where another library computes the quantity, the oracle is that library:
-`faer` in Rust tests, and scikit-learn, scipy or statsmodels in
+`faer` in Rust tests, and scikit-learn, scipy, or statsmodels in
 `tests/test_second_opinion.py`
 ([docs/TESTING.md](TESTING.md#libraries-the-package-does-not-depend-on)).
 Otherwise it is the recursion written out longhand, an equivalent model
@@ -366,17 +364,17 @@ Pin the core arithmetic on the fixed 60-row stream:
 an annealed rate, standardization. Add a second, plain one if the model has
 one (`sgd_squared_golden`, `ftrl_squared_golden`). This pins the core
 arithmetic alone, so a move in the Python golden pipeline (step 14) can be
-placed in the core or above it. It is also the only oracle `cargo mutants`
-can see for the recursion, since `cargo mutants` runs the Rust tests and
-never pytest.
+placed in the core or above it. Because `cargo mutants` runs only Rust
+tests and never pytest, this test serves as the sole mutation oracle for
+the core recursion.
 
 **Check:** `test_model_registry::test_the_core_golden_file_pins_every_model`
 reads this file, and fails for a kind in `KINDS` with no
 `fn <kind>_golden()`.
 
-**A model that looks for structure** (clusters, regimes, a change, a
-correlation, self-excitation) is also pinned in `tests/golden_structured.rs`,
-on a stream that has the structure. The fixed stream's features are
+**Pin any model that looks for structure** (clusters, regimes, a change, a
+correlation, or self-excitation) in `tests/golden_structured.rs` on a
+stream containing that structure. The fixed stream's features are
 independent noise, so there a clusterer has no clusters and a change detector
 no change. A mutant that moves a number only when the structure is there
 moves none. Write a stream from the structure the model finds, generated from
@@ -385,12 +383,11 @@ it (the cluster, the run length, the correlation, the parameters the
 simulation used), then pin the signature. Regenerate one test at a time with
 `PRINT_GOLDEN=1`.
 
-**An option for a structure the fixed stream lacks** (a ridge on an
-ill-conditioned pair, a penalty that selects, a coefficient that drifts, a
-sparse design, a rate that decays over many rows) goes in
-`tests/golden_options.rs`. Give it a stream that has the structure. Assert
-that the option did what it is for and that the option off did not, then pin
-the signature.
+**Pin options that need richer signal in `tests/golden_options.rs`.**
+Examples include a ridge on an ill-conditioned pair, a selecting penalty,
+a drifting coefficient, a sparse design, or a rate that decays over many
+rows. Give the test a stream containing that structure. Assert that the
+option did its job while turning it off did not, then pin the signature.
 
 ## The bank — `crates/rheon-polars`
 
@@ -410,8 +407,8 @@ spec.** For example, `holt` takes no features, and `ew_cov`, `kmeans` and
 `micro` take no targets. Per-parameter checks stay in step 1.
 
 **Check:** `kind_name` is exhaustive. `kinds_lists_every_variant_in_order`
-fails until `KINDS` matches the enum, and `KINDS` is what every Python
-check of the later steps reads.
+fails until `KINDS` matches the enum, and every Python check in steps 9
+through 15 reads `KINDS`.
 
 #### A model that is not a regression
 
@@ -454,9 +451,9 @@ family.
 
 **Check:**
 `test_model_registry::test_each_kind_takes_the_per_model_readings_its_predicates_say`
-fails on a builder missing from its `DIAGNOSTIC_READS` table. It fails too
-on a model that takes a reading the table does not give it, or is refused
-one the table does.
+fails on a builder missing from its `DIAGNOSTIC_READS` table. It fails
+when a model accepts a reading absent from the table, or refuses one the
+table grants.
 
 #### Three arms nothing is exhaustive over
 
@@ -635,10 +632,9 @@ to `COEF_SPECS` there, which
 model whose product is its output**: both build from the spec. A model
 whose product is read from its state needs a binding, as `marginal`'s
 pairs have (`ModelBank.marginal`) and `audit`'s counts (`ModelBank.audit`).
-A model whose state says something about the data also goes into
-`python/rheon/_check.py`, as `audit` does (`_audit_findings`), with
-each threshold measured on `tests/check_streams.py`'s clean and planted
-streams.
+A model whose state diagnoses the data belongs in `python/rheon/_check.py`
+beside `audit` (`_audit_findings`), with thresholds measured on
+`tests/check_streams.py`'s clean and planted streams.
 
 ## The Python surface — `python/rheon`
 
@@ -740,9 +736,9 @@ test instead, such as
 `test_portability.TestOutputSchemaStability.test_kmeans_names_match_the_realized_struct`,
 `test_micro_names_match_the_realized_struct`,
 `test_ew_class_names_match_the_realized_struct` and
-`test_seqtest_names_match_the_realized_struct`. It also gets its own
-chunk-invariance, save/load, null-row and zero-weight tests in its step-11
-file.
+`test_seqtest_names_match_the_realized_struct`. Add dedicated
+chunk-invariance, save/load, null-row, and zero-weight tests in its
+step-11 file.
 
 **Add a model that reports on *some* rows by design to
 `model_contract.rs`'s `SPARSE_OUTPUT`.** A span-based test, for one, writes
@@ -783,11 +779,11 @@ model if the table should show it.
 `tests/convergence.py`'s `REGISTRY`, once per value of `loss=` if it takes
 one. A registration brings four things:
 
-- a generator of streams with a known truth;
-- an oracle: a third-party batch fit (statsmodels, scikit-learn or scipy)
+- a generator of streams with a known truth.
+- an oracle: a third-party batch fit (statsmodels, scikit-learn, or scipy)
   of the problem the model means to solve, on the same rows at their
-  decayed weights;
-- the classes that apply to it;
+  decayed weights.
+- the classes that apply to it.
 - one sentence saying what the model converges to.
 
 `tests/test_convergence.py` then runs it over a grid of 50 seeds and
@@ -795,11 +791,11 @@ asserts on the worst seed, never the median. One online pass can be pulled
 away for good on a share of streams while the median looks perfect. The
 classes are these:
 
-- consistency without decay, at the rate theory gives;
+- consistency without decay, at the rate theory gives.
 - the same fit from a wrong start (a loaded state from another regime, an
-  extreme prior, a large level);
-- wild rows, a level shift or heavy tails in the first rows;
-- contamination short of the breakdown point, for a robust model;
+  extreme prior, or a large level).
+- wild rows, a level shift, or heavy tails in the first rows.
+- contamination short of the breakdown point, for a robust model.
 - the fit after a break, within a stated number of half-lives of the
   decayed batch fit.
 
@@ -888,19 +884,22 @@ Pin the whole pipeline's numbers for the model:
 
 ## Docs
 
-A model is documented in its entry in MODELS.md, its line in the feature
-index, its fields in the generated OUTPUTS.md and the model count in
-`llms.txt`, and tests hold each of them to the registry.
+Every new model needs four documentation updates, all verified against the
+registry by tests. Update its entry under `docs/models/` and row in
+`docs/MODELS.md`, its line in `docs/FEATURES.md`, its generated fields in
+`docs/OUTPUTS.md`, and the model count in `llms.txt`.
 
 ### Step 15 — `docs/MODELS.md` and `docs/FEATURES.md`
 
-Write a heading `` ### `<name>` — ... `` under its family's `##` heading
-in `docs/MODELS.md`, with the equations, the parameters and when to reach
-for it. The four families are linear models, moments and correlation,
-clustering and classification, and sequential tests and regimes. Add a row
-under the same family in MODELS.md's table *The models at a glance*, with
-its `entry` link to the new heading. Add a line for its builder in
-`docs/FEATURES.md`'s *Models*, linking its entry and its how-tos.
+Write a `` ### `<name>` — ... `` entry in the model's family page under
+`docs/models/`, including its spec card, equations, example, and links.
+The seven family pages are `regression.md`, `forecasting-and-trees.md`,
+`covariance-and-moments.md`, `volatility-and-distributions.md`,
+`clustering.md`, `regimes.md`, and `bandits-anomalies.md`. Add a row to
+that family page's top quick-reference table and to `docs/MODELS.md`'s
+*The models at a glance* table, linking to the new heading. Add a line for
+its builder in `docs/FEATURES.md`'s *Models* section, linking its entry
+and how-tos.
 
 **Check:**
 `test_model_registry::test_the_models_page_documents_every_model`. And
@@ -924,24 +923,24 @@ until `docs/FEATURES.md` has the builder's line.
 **Check:** `test_outputs_doc`'s `test_the_document_is_what_the_generator_writes`,
 `test_every_model_has_a_section` and `test_no_field_is_left_undocumented`.
 
-**Bump the model count wherever it is spelled out.** Grep for
-`thirty-five`, `35 model` and `all 35` (the count in words and in figures,
-whatever it has become); on 2026-11-24 the count stood in these places:
+**Bump the model count wherever it is spelled out.** Grep for the current
+count in words and figures (for example, `forty-seven`, `47 model`, and
+`all 47`). The count appears in these files:
 
 | file | where | check |
 |---|---|---|
-| `llms.txt` | the *Models* line, "all 35" | `test_llms_txt::test_it_says_how_many_models_there_are` |
-| `README.md` | the models section, "thirty-five models in four families" | **no check** |
+| `llms.txt` | the *Models* line, "all N" | `test_llms_txt::test_it_says_how_many_models_there_are` |
+| `README.md` | the models section, "N models in seven families" | **no check** |
 | `docs/FEATURES.md` | the contents table's *Models* row | **no check** |
 | `docs/MODELS.md` | the first sentence, and the opener of *The models at a glance* | **no check** |
 | `docs/VERSIONS.md` | the row for the spec constructors | **no check** |
-| `docs/TESTING.md` | the `instructions` budget row, "a step of each of the 29 models", the models `crates/rheon-bench/src/lib.rs` steps | **no check** |
+| `docs/TESTING.md` | the `instructions` budget row, naming the models `crates/rheon-bench/src/lib.rs` steps | **no check** |
 | `docs/WRITING.md` | *Plan the map*, on the families | **no check** |
-| `docs/PERFORMANCE.md` | *The table*'s count, "106 over the 31 model kinds' rows", with the cells step 17 adds | **no check** |
+| `docs/PERFORMANCE.md` | *The table*'s count, updated with the cells step 17 adds | **no check** |
 | `docs/how-to/choose-a-model.md` | the first sentence | **no check** |
 
-**Add the model to `docs/how-to/choose-a-model.md`** too, where a reader
-picks a model by their task. **No check.**
+**Add the model to `docs/how-to/choose-a-model.md`** so readers choosing
+by task can discover it. **No check.**
 
 `test_llms_txt::test_every_builder_is_its_spec_type` fails when a new
 builder's name differs from its kind.
@@ -960,9 +959,9 @@ the defaults. The note is kept with the project's records, which
 Add the model's cells to the scaling table:
 
 - `<kind>.history`, which runs the model after 1,000 rows and after 8,000,
-  and must cost the same and keep the same state;
+  checking that runtime and state stay constant.
 - one cell for each size the model has (its features, its targets, its
-  clusters, a window, a held buffer), with the growth its algorithm gives
+  clusters, a window, or a held buffer), with the growth its algorithm gives
   a row's work and its state.
 
 Give each cell its case in `model_case`, and its row, with the reason, in
@@ -975,20 +974,21 @@ cell, and each cell fails past its declared growth.
 
 ### A new family of an existing model
 
-A model with families of its own, `dist_fit`'s distributions among them,
-takes a new one in fewer places than a new model, each of which reads the
-family by an exhaustive match, so the compiler names every place that
-lacks it. For `dist_fit`: `DistFamily` and its `name`, `shape_names` and
-`fitted_by_likelihood` in `crates/rheon-core/src/dist_fit.rs` (the spec's
-word, the shape fields after `scale_<t>`, and whether
-`withheld_reason_<t>` takes `not_converged` and `shape_unidentified`);
-`DistFitCfg::target_bytes`, which bounds the start's buffer; `DistFit::new`,
-`restore` and `read_target`. `bank/fields.rs` and `stream/dist_fit_rows.rs`
-read the family from those, and a reason the family's list lacks stops the
-run rather than writing a null with no reason.
+Adding a family to an existing model (such as a distribution in
+`dist_fit`) touches fewer files than adding a new model. Because every
+branch uses an exhaustive match, the compiler flags every missing arm.
+For `dist_fit`, update `DistFamily` and its `name`, `shape_names`, and
+`fitted_by_likelihood` methods in `crates/rheon-core/src/dist_fit.rs`.
+Those specify the spec word, the shape fields after `scale_<t>`, and
+whether `withheld_reason_<t>` uses `not_converged` and
+`shape_unidentified`. Update `DistFitCfg::target_bytes` (the startup
+buffer bound), along with `DistFit::new`, `restore`, and `read_target`.
+`bank/fields.rs` and `stream/dist_fit_rows.rs` read the family from those
+methods, and a missing withheld reason stops the run instead of emitting
+an unexplained null.
 
 **Check:** `dist_fit` in `tests/model_contract/generated.rs` runs every
-family; the state fixtures hold each family's forms.
+family, and the state fixtures hold each family's forms.
 
 ### Then the test gate
 

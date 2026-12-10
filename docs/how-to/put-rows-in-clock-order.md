@@ -1,103 +1,51 @@
 <!-- kind: how-to -->
 # Put rows in clock order
 
-This how-to is for anyone who fits a model bank on a stream with a clock.
-It shows how to give the bank each group's rows in clock order, and what to
-do when the bank warns about a query's row order or refuses a chunk.
+Feed each group's rows to a model bank in clock order, resolve `OrderNotGuaranteedWarning` on Polars queries, and recover when the bank refuses an out-of-order chunk.
 
 ## Prerequisites
 
-These steps need the library and a stream with a clock:
+Make sure you have the library and a clocked stream ready:
 
-- rheon installed with Polars, and
-  [Example data](../EXAMPLE-DATA.md) built. The examples read
-  `df`, a frame of 400 rows with a clock `t`, and `lf`, a query over the
-  same rows saved as `ticks.parquet`.
-- A [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) with a
-  [clock](../GLOSSARY.md#time): a `clock=` column, and the `gap_cap=` a clock
-  requires. A float clock's values are finite and at most `1e100` in
-  magnitude ([the range of numbers](../DATA-QUALITY.md#the-range-of-numbers)).
+- rheon installed with Polars, and [Example data](../EXAMPLE-DATA.md) built. The recipes read `df` (400 rows on numeric clock `t`) and `lf` (a lazy query over the same rows in `ticks.parquet`).
+- A [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) with a [clock](../GLOSSARY.md#time): a `clock=` column and the required `gap_cap=`. Float clock values must be finite and at most `1e100` in magnitude ([the range of numbers](../DATA-QUALITY.md#the-range-of-numbers)).
 
 ## Sort the rows before the bank
 
-A [model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads) fits a set
-of models over the same rows, one for each
-[spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) and
-[group](../GLOSSARY.md#the-model-bank-and-what-it-reads). A model predicts
-each row from the rows before it, so rows in another order give different
-predictions and, for most models, a different fit. The bank checks the
-order it is given in two ways. It warns of a step in a
-[query](../GLOSSARY.md#the-model-bank-and-what-it-reads) whose row order
-Polars does not promise: a join or a `group_by` without `maintain_order`,
-a `unique`, or a sort by several keys without `maintain_order=True`. And
-it refuses a
-[chunk](../GLOSSARY.md#the-model-bank-and-what-it-reads), the rows it takes
-in at once, where a group's [clock](../GLOSSARY.md#time) [steps
-back](../GLOSSARY.md#time) within a [session](../GLOSSARY.md#time), unless
-`restart_after_step_back` is set below the step, which makes the model
-[reset](../GLOSSARY.md#time) there instead. [Why you set the row
-order](../explanation/chunk-invariance-and-streaming.md#why-you-set-the-row-order)
-explains why the order matters.
+A [model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads) fits one model per [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) and [group](../GLOSSARY.md#the-model-bank-and-what-it-reads) strictly in arrival order. Changing row order changes predictions and, for any decaying or sequential model, changes the fit itself.
 
-Put the rows in clock order before the bank, in the query where there is
-one, so every chunk the bank takes is in order.
+The bank guards row order in two ways. First, before running a [query](../GLOSSARY.md#the-model-bank-and-what-it-reads), it warns about Polars steps that do not promise row order: a `join` or `group_by` without `maintain_order`, a `unique`, or a multi-key sort without `maintain_order=True`. Second, during execution, it refuses any [chunk](../GLOSSARY.md#the-model-bank-and-what-it-reads) where a group's [clock](../GLOSSARY.md#time) [steps back](../GLOSSARY.md#time) within a [session](../GLOSSARY.md#time), unless `restart_after_step_back` triggers a [reset](../GLOSSARY.md#time) or `on_step_back="skip"` drops the late row. See [Why you set the row order](../explanation/chunk-invariance-and-streaming.md#why-you-set-the-row-order) for the full design rationale.
 
-1. **Sort the rows by the clock in the query, before the bank, with
-   `maintain_order=True`.** A sort holds every row in memory while it
-   sorts, so the stream must fit in memory; otherwise, write the rows in
-   clock order where they are made, and check them as in [Check the
-   result](#check-the-result). The bank checks each group's rows on their
-   own, so groups may take turns row by row, and one sort by the clock
-   orders every group. Two rows with the same clock value are zero apart,
-   which is not a step back. Their order still changes the predictions,
-   since the second is predicted after the first is learned, and Polars
-   keeps rows with equal keys in their order only under
-   `maintain_order=True`. This code uses `lf` from [Example
-   data](../EXAMPLE-DATA.md):
+Put the rows in clock order before feeding the bank so every chunk arrives sorted:
+
+1. **Sort by the clock before the bank with `maintain_order=True`.** Sorting holds all rows in memory while reordering, so datasets larger than RAM must be written to disk in clock order ahead of time and checked with [Check the result](#check-the-result). Because the bank tracks each group's clock independently, groups may interleave row by row, and one sort by the clock orders every group. Two rows sharing a clock value are zero units apart (not a step back). The second row is predicted after learning the preceding row, so `maintain_order=True` preserves tie order. This recipe uses `lf` from [Example data](../EXAMPLE-DATA.md):
 
    ```python
-   ordered = lf.sort("t", maintain_order=True)              # a query: nothing runs yet
+   ordered = lf.sort("t", maintain_order=True)              # lazy query: nothing runs yet
    ```
 
-   For a frame in memory, sort it with `df.sort("t", maintain_order=True)`.
-   For a file the command line reads, sort it with Polars before the
-   command line reads it, as
-   `pl.scan_parquet("in.parquet").sort("t", maintain_order=True).sink_parquet("sorted.parquet")`.
-   For chunks fed by a loop of your own, sort the whole stream before you
-   cut it into chunks: a sort within each chunk leaves a row that is late
-   across two chunks.
+   For an in-memory frame, call `df.sort("t", maintain_order=True)`. For command-line runs, pre-sort the file with `pl.scan_parquet("in.parquet").sort("t", maintain_order=True).sink_parquet("sorted.parquet")`. When feeding chunks from a Python loop, sort the entire stream before splitting it into chunks—sorting inside each chunk misses rows that arrive late across chunk boundaries.
 
-2. **Give each query step that can reorder rows its guarantee.** Polars
-   runs a query a block of rows at a time, so a join, a `group_by` or a
-   `unique` can deliver its rows in a different order from the query's
-   whole result, and in a different order on each run. A sort by the clock
-   after such a step fixes the order of rows at different clock values,
-   but rows that share a clock value keep the order the step gave them.
-   Each step, and its guarantee:
+2. **Preserve row order across Polars query steps that can shuffle rows.** Because Polars processes queries in parallel blocks, an unconstrained `join`, `group_by`, or `unique` can return rows in an arbitrary order that varies across runs. Sorting by the clock afterward restores cross-timestamp order, while tied timestamps keep whatever order that step produced. Add the matching option on each step:
 
-   | a query step that may reorder rows | give it |
+   | Polars step that can reorder rows | order guarantee |
    |---|---|
    | `join` | `maintain_order="left"` |
    | `group_by` | `maintain_order=True` |
-   | `unique` | a sort after it, by the clock and a column that tells rows at one clock value apart, with `maintain_order=True` |
-   | a sort | `maintain_order=True` |
-   | anything else | a sort by the clock and such a column, with `maintain_order=True`, before the bank |
+   | `unique` | sort afterward by the clock and a tie-breaking column, with `maintain_order=True` |
+   | `sort` | `maintain_order=True` |
+   | any other reordering step | sort by the clock and a tie-breaking column, with `maintain_order=True`, before the bank |
 
-3. **Run the query, and read any `OrderNotGuaranteedWarning`.** The bank
-   reads the query before it runs, and warns of each step whose order
-   Polars does not promise, naming the step and its fix. This code
-   joins each row's venue to a fee, once as Polars' `join` does by default
-   and once with `maintain_order="left"`, and prints what the bank warns of
-   each. It uses `lf` from [Example data](../EXAMPLE-DATA.md):
+3. **Run the query and check for `OrderNotGuaranteedWarning`.** Before reading rows, the bank inspects the query and warns about each unordered step with its fix. This recipe joins `lf` (from [Example data](../EXAMPLE-DATA.md)) to a venue-fee table, first without `maintain_order` and then with `maintain_order="left"`:
 
    ```python
    import textwrap
    import warnings
 
-   # A fee per venue, and a spec that reads it.
+   # Build a per-venue fee table and a ridge spec reading it.
    pl.DataFrame({"venue": ["X", "Y"], "fee": [0.1, 0.2]}).write_parquet("fees.parquet")
    priced = rp.spec.ewridge("priced", targets=["y"], features=["x0", "fee"], half_life=100.0)
-   # Join both ways, and print the bank's warning, if any.
+   # Run the join without and with maintain_order="left", capturing any order warning.
    for order in [None, "left"]:
        joined = lf.join(pl.scan_parquet("fees.parquet"), on="venue", **({"maintain_order": order} if order else {}))
        with warnings.catch_warnings(record=True) as caught:
@@ -117,22 +65,27 @@ one, so every chunk the bank takes is in order.
    maintain_order='left': no warning
    ```
 
-   The warning never stops a run. It can miss a step: a query that Polars
-   cannot write out for the check to read passes in silence. For a query
-   whose order you know, silence the warning with
-   `warnings.simplefilter("ignore", rp.OrderNotGuaranteedWarning)`.
+   The warning never aborts a run, and it can miss steps that Polars cannot serialize for inspection. When you have already guaranteed the order outside Polars, suppress it with `warnings.simplefilter("ignore", rp.OrderNotGuaranteedWarning)`.
+
+## Key parameters
+
+Control clock validation, order-preserving Polars operators, session resets, and step-back handling with these six parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `clock`, `gap_cap` (spec) | `None` | Clock column and required maximum decay step across gaps; enforces non-decreasing order per group and session. |
+| `maintain_order` (Polars) | `False` / `None` | Pass `maintain_order=True` on `sort`/`group_by` and `maintain_order="left"` on `join` to keep deterministic order and silence `OrderNotGuaranteedWarning`. |
+| `session`, `session_gap` (spec) | `None` | Session column and boundary step (or `"reset"`), allowing clocks to reset cleanly between trading days or sessions. |
+| `on_step_back` (spec) | `"error"` | Step-back policy: `"error"` refuses the whole chunk with bank state untouched, while `"skip"` drops late rows with null outputs. |
+| `restart_after_step_back` (spec) | `None` | Threshold above which a backward clock jump resets the model for stream replays while smaller steps back obey `on_step_back`. |
+| `bank.skip_learned(frame)` | `clock_runs_on=False` | Drops rows already learned by a loaded state file before resuming on overlapping input. |
 
 ## Check the result
 
-Check that the run issued no `OrderNotGuaranteedWarning` and raised no
-error. To check the rows themselves before the bank, count the steps back
-within each group and session, with Polars' `diff` over the spec's
-`group=` and `session=` columns. This code counts them in `ordered`, the
-sorted query of step 1, with `stock_id` as the group and `session` as the
-session:
+Confirm that your query runs with zero `OrderNotGuaranteedWarning` warnings and zero step-back errors. To verify an input stream directly before feeding a bank, count negative clock differences within each `group=` and `session=` combination using Polars' `diff`. This check inspects `ordered` from step 1 over `stock_id` and `session`:
 
 ```python
-# Steps back within each group and session, summed.
+# Count backward clock steps within every (stock_id, session) group.
 steps_back = ordered.select((pl.col("t").diff().over("stock_id", "session") < 0).sum()).collect().item()
 print(f"steps back: {steps_back}")
 ```
@@ -141,65 +94,55 @@ print(f"steps back: {steps_back}")
 steps back: 0
 ```
 
+| what you see | what it means | what to do |
+|---|---|---|
+| `OrderNotGuaranteedWarning` when building a lazy query | a Polars `join`, `group_by`, `unique`, or multi-key `sort` may shuffle rows across runs | add `maintain_order="left"` on `join`, `maintain_order=True` on `group_by`/`sort`, or sort by clock and tie-breaker before the bank |
+| `ValueError` naming a spec, clock column, and 0-based row index | a group's clock stepped back within a session | sort input before the bank, call `bank.skip_learned`, set `session` / `session_gap`, or configure `restart_after_step_back` / `on_step_back="skip"` |
+| `steps_back > 0` in the pre-bank check | rows are out of order inside at least one `(group, session)` pair | sort by clock, or write pre-sorted Parquet files for streams larger than RAM |
+| tied timestamps yield different predictions across runs | `sort("t")` without `maintain_order=True` reordered rows sharing one clock value | pass `maintain_order=True` or include a deterministic tie-breaking column |
+
+To combine multiple pre-sorted streams lazily without an in-memory sort, use `rp.stream.merge` ([Merge streams by the clock](merge-streams-by-the-clock.md)); to tune session boundaries, clock caps, and replay policies in full, see [Handle sessions, gaps and steps back](handle-sessions-gaps-and-steps-back.md).
+
 ## Fix a chunk the bank refused
 
-**The bank refuses a chunk in which a group's clock steps back within a
-session, and learns none of it, unless `restart_after_step_back` is set
-below the step or `on_step_back="skip"` drops the late rows.** It checks every group's clock in every
-spec over the whole chunk before it learns a row. So a refused chunk
-leaves the bank as it was. `predict` learns nothing, so it never refuses a
-row for its clock.
+**By default, any backward clock step within a group and session refuses the entire chunk before learning a single row.** The bank validates every group's clock across every spec up front, leaving its state unchanged on refusal. Only `restart_after_step_back` (which resets the model on larger jumps) or `on_step_back="skip"` (which drops late rows) overrides that refusal. Because `predict` never learns, it never refuses a row for its clock.
 
-**The error names the spec, the clock column, the size of the step back
-and the row, counted from 0.** On a temporal clock the step is a duration,
-such as `1d`. The row is the row's position in the frame given to one
-`fit_predict` call, or in the whole input under `fit_predict_batches`,
-`fit`, a query or the command line.
+**The refusal error names the spec, clock column, step-back size, and 0-based row index.** On a temporal clock, the step size prints as a duration such as `1d`. The row index counts from 0 within the frame passed to `ModelBank.fit_predict`, or from 0 across the full stream under `fit_predict_batches`, `fit`, a lazy query, or the command line.
 
-**Feed the corrected rows again in the form you fed them.** For a frame you
-feed to `fit_predict` yourself, correct it and feed it again to the same
-bank. Under `fit_predict_batches`, `fit`, a query or the command line, the
-chunks before the refused one have been learned, so correct the input and
-run it again from the start. If the bank was loaded from a [saved
-state](../GLOSSARY.md#saving-and-serving), start again from that state:
-load it with `rp.ModelBank.load` and pass the corrected input through
-`bank.skip_learned` (for a query, then run it with `load_state=`), or, on
-the command line, give `--load-state` and `--skip-learned`. Otherwise, run
-it on a bank that starts with nothing learned. Choose the fix by what caused the step back:
+**Re-feed the corrected stream according to how you ran it.** In a manual `ModelBank.fit_predict` loop, fix the refused chunk and pass it again to the same bank. Under `fit_predict_batches`, `fit`, a query, or the command line, the bank has already learned the preceding chunks, so fix the input and rerun from the start. If you resumed from a [saved state](../GLOSSARY.md#saving-and-serving), reload it via `rp.ModelBank.load` and filter the fixed input with `bank.skip_learned` (passing `load_state=` to a query, or `--load-state` and `--skip-learned` on the command line). Otherwise, start from a bank with nothing learned.
 
-| the step back comes from | do this |
+Choose the remedy that matches the root cause:
+
+| cause of the step back | remedy |
 |---|---|
-| rows not in clock order | sort the rows by the clock ([step 1](#sort-the-rows-before-the-bank)) |
-| input that overlaps what a saved state has learned, such as a rerun of the day | drop the rows the state has learned with `bank.skip_learned(frame)`, or `--skip-learned` on the command line ([Resume from a saved state](resume-from-a-saved-state.md#resume-on-input-that-overlaps-the-state)) |
-| the start of a new session, such as the next trading day | set the spec's `session=` to the column whose value changes there, and `session_gap=` to the clock step to apply at the change, or `"reset"`: the clock may step back where a session starts ([Handle sessions, gaps and steps back](handle-sessions-gaps-and-steps-back.md)) |
-| a stream that starts over, such as a replayed day or a feed that started again | set `restart_after_step_back` below the step: the model resets at a step back larger than the setting, and the bank still refuses one no larger |
-| a few rows a feed delivers late, which the model may do without | set the spec's `on_step_back="skip"`: each late row's output is null, its group learns nothing from it and its clock stays where it was, other groups go on, `bank.summary()` counts it in `clock_backwards`, and one `ReadinessWarning` a chunk says how many were skipped. The row is not held and put back in order, so its target is lost to the model: sort the rows when every row should count |
+| unsorted rows | sort by the clock before the bank ([step 1](#sort-the-rows-before-the-bank)) |
+| input overlapping a saved state (such as rerunning a day) | drop already-processed rows with `bank.skip_learned(frame)` or `--skip-learned` ([Resume on input that overlaps the state](resume-from-a-saved-state.md#resume-on-input-that-overlaps-the-state)) |
+| a new session (such as the next trading day) | set `session=` to the session column and `session_gap=` to the step to apply (or `"reset"`), allowing clock resets at session boundaries ([Handle sessions, gaps and steps back](handle-sessions-gaps-and-steps-back.md)) |
+| a stream replay or feed reset | set `restart_after_step_back` below the replay jump so larger steps back reset the model while smaller ones remain guarded |
+| occasional late rows from a live feed that may be dropped | set `on_step_back="skip"` on the spec: each late row receives null outputs, leaves its group's state and clock untouched, does not affect other groups, increments `clock_backwards` in `bank.summary()`, and emits one `ReadinessWarning` per chunk ([Skip late rows or reset on replays](handle-sessions-gaps-and-steps-back.md#skip-late-rows-or-reset-on-replays)). Skipped rows are never reordered, so their targets are lost; sort the input whenever every row must count |
 
-This code feeds ten rows of `df` with the row at `t = 6` two rows late,
-then the same rows sorted, then a day replayed from its start under a
-`restart_after_step_back` below the replay's step. It uses `df` from
-[Example data](../EXAMPLE-DATA.md):
+This recipe uses `df` from [Example data](../EXAMPLE-DATA.md) to demonstrate all three cases: refusing a late row at `t = 6`, learning the sorted rows, and resetting on a replayed prefix under `restart_after_step_back=1.0`:
 
 ```python
 import textwrap
 
-late = df.head(10)[[0, 1, 2, 3, 4, 5, 7, 8, 6, 9]]           # t runs 0 ... 5, 7, 8, 6, 9
+late = df.head(10)[[0, 1, 2, 3, 4, 5, 7, 8, 6, 9]]           # t runs 0..5, 7, 8, 6, 9
 strict = rp.spec.ewridge("strict", targets=["y"], features=["x0"], clock="t", half_life=100.0, gap_cap=300.0)
-# Rows not in clock order: refused.
+# Unsorted input: the bank refuses the chunk and names row 8.
 try:
     rp.ModelBank([strict]).fit_predict(late)
 except ValueError as err:
-    print(textwrap.fill(str(err), 100, break_long_words=False, break_on_hyphens=False))   # the link kept whole
+    print(textwrap.fill(str(err), 100, break_long_words=False, break_on_hyphens=False))   # keep the docs URL intact
 
-# The same rows sorted: learned.
+# Sorted input: all 10 rows are learned.
 bank = rp.ModelBank([strict])
 bank.fit_predict(late.sort("t"))
 print(f"sorted: {bank.summary()['rows_learned'][0]} rows learned")
 
-# A day replayed from its start: the model resets at the step back, and summary() counts both.
-replayed = pl.concat([df.head(6), df.head(4)])               # t runs 0 ... 5, then 0 ... 3 again
+# Replayed prefix: restart_after_step_back=1.0 resets the model when t jumps back from 5 to 0.
+replayed = pl.concat([df.head(6), df.head(4)])               # t runs 0..5, then 0..3 again
 lenient = rp.spec.ewridge("lenient", targets=["y"], features=["x0"], clock="t", half_life=100.0, gap_cap=300.0,
-                          restart_after_step_back=1.0)       # a step back larger than 1 resets the model
+                          restart_after_step_back=1.0)       # steps back > 1.0 reset the model
 bank = rp.ModelBank([lenient])
 bank.fit_predict(replayed)
 counts = bank.summary().row(0, named=True)
@@ -217,3 +160,12 @@ for which to choose.
 sorted: 10 rows learned
 replayed: clock_backwards 1, resets 1
 ```
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Handle sessions, gaps and steps back](handle-sessions-gaps-and-steps-back.md) — configure `gap_cap`, `session_gap`, `on_step_back`, and `restart_after_step_back`.
+- [Merge streams by the clock](merge-streams-by-the-clock.md) — combine multiple pre-sorted streams lazily without buffering them in memory.
+- [Resume from a saved state](resume-from-a-saved-state.md#resume-on-input-that-overlaps-the-state) — skip already-learned rows safely with `bank.skip_learned` or `--skip-learned`.
+- [Why you set the row order](../explanation/chunk-invariance-and-streaming.md#why-you-set-the-row-order) — how arrival order governs streaming predictions and chunk invariance.

@@ -1,112 +1,77 @@
 <!-- kind: reference -->
 # Data quality
 
-This reference page lists, for anyone who runs `bank.check()`, every
-finding it reports, with its threshold and its remedy. `bank.check()`
-reads what a bank kept during a pass and lists what is wrong with the data, and an `audit`
-spec counts what no model keeps. For each problem, the fix is made with
-Polars, in the query before the bank.
+This reference lists every finding that `bank.check()` reports, along with its threshold, its impact on a fit, and how to fix it. `bank.check()` inspects statistics the bank already maintains during a pass, while an `audit` spec tracks column properties that models do not keep. Every problem listed here is fixed with Polars expressions in the query before the bank.
 
-The [diagnostics](DIAGNOSTICS.md) ask
-whether a model is working. This page asks whether the data can be learned
-from at all.
+Where [Diagnostics](DIAGNOSTICS.md) asks whether a model is performing well, this reference asks whether the input data can support a reliable fit at all.
 
-[Check a stream's data quality](how-to/check-data-quality.md) shows how to
-run `bank.check()` beside an `audit` spec after a pass, read each finding,
-and fix what it found. [How the data quality checks
-work](explanation/how-data-quality-checks-work.md) explains what a fit
-cannot tell you about its data, how the check reads it at no cost to the
-run, and why each finding harms a fit.
+For a step-by-step walkthrough of adding an `audit` spec, reading findings, and cleaning the input query, see [Check a stream's data quality](how-to/check-data-quality.md). For the underlying math and why these checks add zero overhead to model runs, see [How the data quality checks work](explanation/how-data-quality-checks-work.md).
 
-`check()`'s findings, and the entries that explain them, use these words
-of the library:
+Key terms used across `check()` findings:
 
-| word | what it means here |
+| term | meaning |
 |---|---|
-| spec | one model's description: the model, the columns it reads, and how it treats time. `rheon.spec.ewridge(...)` makes one; [the model table](MODELS.md#the-models-at-a-glance) lists every kind |
-| bank | `rp.ModelBank`, a model bank: a set of models, one for each spec and group, fitted together over the same rows; `bank.fit(lf)` learns from a query's rows, and `bank.fit_predict_batches(lf)` also returns each row's prediction, made before the row is learned |
-| pass | one run of a bank over the stream |
-| audit | `rheon.spec.audit`, a spec that learns nothing and counts what its columns hold |
-| usable value | a number a model can learn from: not null, NaN or infinite, and no larger than `1e100` in magnitude |
-| group | a spec's `group` column splits the stream, and each value of it gets a fit of its own |
-| `half_life`, `gap_cap` | each row's weight halves every `half_life` of the clock column; `gap_cap` is the longest step between two rows that a model decays by |
-| Gram | the matrix of running sums that `ewridge`, `lasso` and `ew_cov` keep, from which a fit is solved |
-| Kish rows | `weight_sum² / Σw²`: the number of equally weighted rows that a decayed set of rows is worth |
-| robust z | how far a value sits from the median, in units of the median absolute deviation times 1.4826 |
+| spec | the definition of one model: its model family, input columns, and time policy, built with helpers like `rheon.spec.ewridge(...)` ([all models](MODELS.md#the-models-at-a-glance)) |
+| bank | `rp.ModelBank`: a collection of models (one per spec and group) fitted together over the same rows; `bank.fit(lf)` learns from a query, while `bank.fit_predict_batches(lf)` also yields each row's out-of-sample prediction |
+| pass | one streaming traversal of a bank over its input |
+| audit | `rheon.spec.audit`: a read-only spec that learns no model and records per-column data-quality statistics |
+| usable value | a finite value within the accepted numeric range: not null, NaN, or ±inf, with magnitude at most `1e100` (and for nonzero weights, at least `1e-100`) |
+| group | a subset of rows sharing one value of the spec's `group` column, each fitted with its own independent model |
+| `half_life`, `gap_cap` | `half_life` is the clock distance over which a learned row's weight halves; `gap_cap` caps the maximum single-step clock decay |
+| Gram | the running co-moment matrix maintained by `ewridge`, `lasso`, and `ew_cov` to solve fits |
+| Kish rows | `weight_sum² / Σw²`: the effective number of equally weighted rows represented by a set of decayed weights |
+| robust z | distance from the median measured in scaled median absolute deviations (`1.4826 × MAD`) |
 
-| problem | the codes `check()` gives it |
-|---|---|
-| [How the checks work](#how-the-checks-work) | [`not_checked`](#not_checked) |
-| [Null values](#null-values) | [`missing`](#missing), [`few_learned`](#few_learned), [`nothing_learned`](#nothing_learned) |
-| [Sentinel values](#sentinel-values) | [`sentinel`](#sentinel) |
-| [Constant and frozen features](#constant-and-frozen-features) | [`constant`](#constant), [`frozen`](#frozen), [`low_support`](#low_support), [`solve_failures`](#solve_failures) |
-| [A level far above its spread, and scales apart](#a-level-far-above-its-spread-and-scales-apart) | [`level_over_spread`](#level_over_spread), [`scales_apart`](#scales_apart), [`ridge_shrinks`](#ridge_shrinks) |
-| [Duplicated and collinear features](#duplicated-and-collinear-features) | [`duplicate`](#duplicate), [`collinear`](#collinear) |
-| [Categories stored as numbers](#categories-stored-as-numbers) | [`few_values`](#few_values) |
-| [Random walks](#random-walks) | [`random_walk`](#random_walk) |
-| [Heavy tails](#heavy-tails) | [`heavy_tails`](#heavy_tails) |
-| [Leakage](#leakage) | [`leakage`](#leakage) |
-| [The clock](#the-clock) | [`step_back`](#step_back), [`resets`](#resets), [`duplicate_stamps`](#duplicate_stamps), [`gaps`](#gaps), [`irregular_clock`](#irregular_clock) |
-| [Too little data for the fit](#too-little-data-for-the-fit) | [`few_rows`](#few_rows), [`group_sizes`](#group_sizes), [`never_settled`](#never_settled), [`below_min_weight`](#below_min_weight), [`withheld`](#withheld) |
+Use this index to look up any finding code or see whether detecting a problem requires an `audit` spec:
+
+| problem | finding codes | needs `audit`? |
+|---|---|---|
+| [How the checks work](#how-the-checks-work) | [`not_checked`](#not_checked) | no |
+| [Null values](#null-values) | [`missing`](#missing), [`few_learned`](#few_learned), [`nothing_learned`](#nothing_learned) | optional (models report roles; `audit` reports raw columns) |
+| [Sentinel values](#sentinel-values) | [`sentinel`](#sentinel) | yes |
+| [Constant and frozen features](#constant-and-frozen-features) | [`constant`](#constant), [`frozen`](#frozen), [`low_support`](#low_support), [`solve_failures`](#solve_failures) | `frozen` only |
+| [A level far above its spread, and scales apart](#a-level-far-above-its-spread-and-scales-apart) | [`level_over_spread`](#level_over_spread), [`scales_apart`](#scales_apart), [`ridge_shrinks`](#ridge_shrinks) | no |
+| [Duplicated and collinear features](#duplicated-and-collinear-features) | [`duplicate`](#duplicate), [`collinear`](#collinear) | `duplicate` only (`pairs=True`) |
+| [Categories stored as numbers](#categories-stored-as-numbers) | [`few_values`](#few_values) | yes |
+| [Random walks](#random-walks) | [`random_walk`](#random_walk) | yes |
+| [Heavy tails](#heavy-tails) | [`heavy_tails`](#heavy_tails) | yes |
+| [Leakage](#leakage) | [`leakage`](#leakage) | no |
+| [The clock](#the-clock) | [`step_back`](#step_back), [`resets`](#resets), [`duplicate_stamps`](#duplicate_stamps), [`gaps`](#gaps), [`irregular_clock`](#irregular_clock) | `duplicate_stamps`, `gaps`, `irregular_clock` |
+| [Too little data for the fit](#too-little-data-for-the-fit) | [`few_rows`](#few_rows), [`group_sizes`](#group_sizes), [`never_settled`](#never_settled), [`below_min_weight`](#below_min_weight), [`withheld`](#withheld) | no |
 
 ## How the checks work
 
-**`check()` reads only what a bank keeps anyway, and an audit counts what
-no model keeps.** Without an audit in the bank, `check()` says nothing
-about sentinels, frozen feeds, few values, random walks, tails, duplicates
-or the clock's spacing. A group closed under `group_close` has left the
-bank, so `check()` sees only the groups still open, and an audit refuses
-`group_close`. [What the check
-reads](explanation/how-data-quality-checks-work.md#what-the-check-reads)
-explains why the check costs the run nothing.
+**`check()` inspects only state the bank already keeps; add an `audit` spec to check raw column behavior.** Without an `audit` spec in the bank, `check()` cannot detect sentinels, frozen feeds, discrete codes, random walks, heavy tails, duplicate columns, or irregular clock spacing. Because groups closed under `group_close` are freed from the bank, `check()` inspects only open groups, and `audit` refuses `group_close`. See [What the check reads](explanation/how-data-quality-checks-work.md#what-the-check-reads) for why model-side checks add no runtime cost.
 
-**Each finding has a severity.** An `error` means the model cannot learn,
-such as a target that never varies. A `warning` means the fit is
-unreliable. An `info` is worth knowing and often fine, such as a target
-present on a third of the rows by design.
+**Every finding carries one of three severities:**
+
+- **`error`:** the model cannot learn meaningful parameters (for example, a constant target or zero learned rows).
+- **`warning`:** the model fits, but its estimates or predictions are likely degraded or unreliable.
+- **`info`:** notable data structure that may be intentional (for example, a sparse target present on one-third of rows).
 
 <a id="not_checked"></a>
 
-**`not_checked` (info) says that numpy is not installed.** The checks that
-read a Gram, `collinear` and `leakage`, need numpy, an optional extra.
-Install it with `pip install "rheon[polars,numpy]"`.
+**`not_checked` (`info`) indicates that NumPy is not installed.** The Gram-based `collinear` and `leakage` checks depend on the optional NumPy extra. Install it with `pip install "rheon[polars,numpy]"`.
 
-**Every threshold was measured, both for how often it finds a planted
-problem and for how often it fires on clean data.** The streams are
-seeded, of 2,000 rows unless the table says otherwise, and each ran on ten
-seeds. Fifteen specs, every model `check()` reads, ran on the first five
-clean shapes, and no check gave an error or a warning in the 750 runs. An
-audit of every column ran on all twelve, and gave none either. The one
-clean shape on which an audit gives an `info` finding is the target missing on 60% of
-its rows. Each problem planted in the same streams was found on every
-seed, for every spec it harms, and for no other. Each problem's own section
-on this page gives the numbers for its own codes, and `tests/test_check.py` runs
-the sweep. The clean shapes:
+**Every detection threshold was calibrated empirically for both sensitivity and zero false alarms on clean data.** Calibration used seeded streams (2,000 rows unless noted) across ten random seeds. Fifteen specs — covering every model family `check()` inspects — ran across the first five clean shapes (750 runs total) with zero `error` or `warning` findings. An `audit` spec ran across all twelve clean shapes with zero `error` or `warning` findings as well, emitting only a single `info` finding for the target missing on 60% of rows. Every planted defect in those same streams was caught on all ten seeds for every affected spec and for no unaffected spec. Each problem's own calibration numbers appear under its heading, and `tests/test_check.py` verifies the full benchmark matrix:
 
-| clean shape | read by |
+| clean stream shape | checked by |
 |---|---|
-| three independent features, with an R² of 0.9 | the fifteen specs and an audit |
-| ten features correlated at 0.8, with an R² of 0.99: correlated, not collinear | the fifteen specs and an audit |
-| five groups of 400 rows, an R² of 0.5, at a half-life of 50 | the fifteen specs and an audit |
-| forty groups of 50 rows at a half-life of 5, where the guards against chance keep a small group quiet | the fifteen specs and an audit |
-| a target present on 40% of the rows, as a sparse target is | the fifteen specs and an audit |
-| columns persisting at 0.9 a row, and at 0.95 | an audit |
-| uniform values | an audit |
-| Poisson counts about 50 | an audit |
-| values rounded to two decimals, at a level of 100 | an audit |
-| a clock whose steps vary between 0.5 and 1.5 | an audit |
-| six columns that hold still on a coarse grid, over 10,000 rows: the hour of the day on minute data, a regime that stays with probability 0.99, a price in ticks, a spread in whole ticks, an AR(0.9) rounded to integers, and a temperature in whole degrees | an audit |
+| three independent features, R² = 0.9 | all 15 specs and `audit` |
+| ten features correlated at 0.8, R² = 0.99 (correlated, not collinear) | all 15 specs and `audit` |
+| five groups of 400 rows, R² = 0.5, `half_life=50` | all 15 specs and `audit` |
+| forty groups of 50 rows, `half_life=5` (verifies small-sample noise guards) | all 15 specs and `audit` |
+| target present on 40% of rows (sparse target) | all 15 specs and `audit` |
+| persistent columns with lag-1 autocorrelation 0.9 and 0.95 | `audit` |
+| uniform random values | `audit` |
+| Poisson counts centered near 50 | `audit` |
+| continuous values rounded to two decimals around 100 | `audit` |
+| clock with uniform step sizes in `[0.5, 1.5]` | `audit` |
+| six coarse-grid columns over 10,000 rows: hour-of-day on minute data, regime staying put with probability 0.99, price in ticks, spread in whole ticks, integer-rounded AR(0.9), and whole-degree temperature | `audit` |
 
-The docstring of
-[`ModelBank.check`](https://rheon-dev.github.io/rheon/rheon.html#rheon.polars.ModelBank.check)
-lists every check with its threshold.
+See the [`ModelBank.check` docstring](https://rheon-dev.github.io/rheon/rheon.html#rheon.polars.ModelBank.check) for the complete list of codes and exact thresholds.
 
-**Read a number past a million in a recipe's output as a model that has
-blown up, whose digits depend on the platform's rounding.** Each recipe
-generates its data with the problem planted, saves it to parquet and reads
-it back with `pl.scan_parquet`, as a stream too large to hold would be
-read. Its output is shown under it, without the warnings it issues on
-standard error, such as a `ReadinessWarning`.
+**About the recipes on this page.** Each recipe plants one defect into synthetic data, writes it to Parquet, and scans it lazily with `pl.scan_parquet`, matching production streaming usage. Shown outputs omit warnings printed to stderr (such as `ReadinessWarning`). Any printed number exceeding one million indicates a blown-up fit whose trailing digits depend on platform floating-point rounding.
 
 ## Null values
 
@@ -114,58 +79,33 @@ standard error, such as a `ReadinessWarning`.
 <a id="few_learned"></a>
 <a id="nothing_learned"></a>
 
-**A model skips a row on which any feature or the weight is missing.** A
-null, a NaN, an infinity or a magnitude past `1e100` all count as missing.
-The row's outputs are null, nothing is learned from it, and the model takes
-no clock step at it: the step at the next row it learns is measured from
-the last row it did not skip. In `ewridge`, `lasso` and `ew_cov`, which keep one matrix
-of running sums over every column, the whole row is lost to every column,
-not only to the one with the gap. With gaps in 30% of one feature's rows,
-30% of the rows are lost to all of them. With 1,000 columns in one model,
-a row is lost wherever any one of them is missing.
+**A model skips any row where a feature or weight is missing.** Nulls, NaN, ±inf, magnitudes above `1e100`, and nonzero weights below `1e-100` in magnitude all count as missing. On a skipped row, every output field is null, nothing is learned, and the clock does not advance — the next learned row measures its clock step from the previous non-skipped row. Because `ewridge`, `lasso`, and `ew_cov` keep a joint Gram matrix across all columns, one missing feature drops the entire row for every column. If one feature is missing on 30% of rows, 30% of rows are lost across the whole model; with 1,000 features, a null in any single column drops the row.
 
 <a id="the-range-of-numbers"></a>
 
-**The library works on numbers within a stated range, and reads one
-outside it as missing or refuses it.**
+**Accepted numeric ranges.** rheon validates numeric inputs against explicit bounds so internal sums stay finite and well-scaled:
 
-| column | the range | outside it |
+| column role | accepted range | behavior outside range |
 |---|---|---|
-| feature, target | finite, at most `1e100` in magnitude | missing: a feature skips the row, a target leaves it predicted and unlearned |
-| weight | exactly 0, or from `1e-100` to `1e100` in magnitude | missing, and the row is skipped: a weight of `1e-200` is read as one of `1e200` is, not as a weight of 0 |
-| a float clock (`clock`, `label_clock`, and the clocks of the stream functions) | finite, at most `1e100` in magnitude | refused by row, as a null clock is; a label time outside it never arrives, as a null one does |
+| feature, target | finite, magnitude at most `1e100` | treated as missing: a missing feature skips the row; a missing target still predicts and advances the clock without learning that target |
+| weight | exactly `0`, or magnitude between `1e-100` and `1e100` | treated as missing and skips the row (`1e-200` is skipped just like `1e200`, never treated as weight `0`; negative weights below `1e-100` in magnitude are also missing, whereas negative weights in `[-1e100, -1e-100]` are refused as negative) |
+| float clock (`clock`, `label_clock`, and `rp.stream` clocks) | finite, magnitude at most `1e100` | refused row by row (just like a null, NaN, or infinite clock); an out-of-range `label_clock` value never arrives (just like null or NaN) |
 
-The bounds are where every sum a model keeps stays an ordinary double. A
-square of a value or a weight still fits (`1e200` and `1e-200`), and so
-does a product of a weight and a square (`1e300`). Below about `1e-162` a
-weight's square is 0, so a Kish count, a robust standard error or a
-windowed variance would read a row of that weight as no row at all. Two
-float clocks past `8e307` apart have a span past the largest double, so a
-window could not tell which rows it holds. A weight between 0 and
-`1e-100` is not a row that learns a little: multiply the weight column by
-a common factor (and `min_weight` with it), or set such a weight to 0 to
-keep its row as a query.
-A clock with values past `1e100` is shifted by an origin, or rescaled,
-before the bank.
+These limits keep every intermediate sum representable in IEEE-754 double precision: squares of values or weights stay within `1e200` and `1e-200`, and products of weights with squared values fit inside `1e300`. Below roughly `1e-162`, a weight's square underflows to `0`, which breaks Kish row counts, robust standard errors, and hard-window variances by treating the row as having zero weight. Likewise, two float clocks more than `8e307` apart can overflow double-precision subtraction when computing a window span, breaking window eviction.
+
+In `cross_*` and `ewm_profile`, out-of-range weights behave as weight `0`; in `rp.eval`, weighted metrics omit those rows. A weight between `0` and `1e-100` does not mean "learn slightly". Rescale the weight column by a common constant (scaling `min_weight` to match), or set near-zero weights explicitly to `0` to predict without learning. For float clocks exceeding `1e100`, subtract an origin or rescale before passing the stream to the bank.
 
 | code | severity | fires when |
 |---|---|---|
-| `missing` | warning; error at 100% | a feature or the weight is missing on 10% of the rows fed or more |
-| `missing` | info | a target is missing on half the rows or more: a sparse target is a design, and a join gone wrong otherwise |
-| `missing`, from an audit | info; error at 100% | a column is missing on 10% of its rows or more. An audit knows no roles, so it cannot tell a feature from a target |
-| `few_learned` | warning | fewer than half the rows fed were processed, the rest skipped for a missing feature or weight; the column missing most often is named |
-| `nothing_learned` | error | a model (one spec over one group) was fed rows and learned from none |
+| `missing` | warning (error at 100%) | a feature or weight is missing on 10% or more of fed rows |
+| `missing` | info | a target is missing on 50% or more of rows (normal for sparse targets; investigate if unexpected after a join) |
+| `missing` (from `audit`) | info (error at 100%) | any audited column is missing on 10% or more of rows (`audit` does not distinguish features from targets) |
+| `few_learned` | warning | fewer than half of fed rows were processed due to missing features or weights; names the most frequently missing column |
+| `nothing_learned` | error | a model (one spec on one group) received rows but learned from none |
 
-**Leaving the gap alone is right whenever the gap does not depend on the
-target, and a fill from a running mean or the row before is not.** [When
-skipping a row is
-safe](explanation/how-data-quality-checks-work.md#nulls-when-skipping-a-row-is-safe)
-explains why, and why a Gram over each pair's own rows is not built.
+**Leave feature gaps as nulls whenever missingness does not depend on the target — filling with a running mean or forward fill biases slopes.** See [When skipping a row is safe](explanation/how-data-quality-checks-work.md#nulls-when-skipping-a-row-is-safe) for why skipping beats imputation and why rheon does not build pairwise Grams across different row subsets.
 
-The recipe plants gaps in `x1` on more than half the rows, in two ways:
-at random, and more often when `y` is high. It fits plain least squares
-four ways: with the gaps left alone, filled by the running mean, filled
-forward, and with `x1` dropped.
+This recipe plants gaps in `x1` on more than half of the rows in two ways: completely at random, and preferentially when `y` is high. It then compares leaving gaps alone, running-mean fill, forward fill, and dropping `x1`:
 
 ```python
 import numpy as np
@@ -173,14 +113,14 @@ import polars as pl
 
 from rheon import polars as rp
 
-# y = 1.0 x0 + 0.5 x1 + noise, with x0 and x1 correlated at 0.6. Two copies of x1 with gaps on
-# half the rows or more: one whose gaps fall at random, one whose gaps come when y is high.
+# Simulate y = 1.0 * x0 + 0.5 * x1 + noise with corr(x0, x1) = 0.6.
+# Build two gappy copies of x1: one missing at random, one missing when y is high.
 rng = np.random.default_rng(7)
 n = 20_000
 x0 = rng.standard_normal(n)
 x1 = 0.6 * x0 + 0.8 * rng.standard_normal(n)
 y = 1.0 * x0 + 0.5 * x1 + rng.standard_normal(n)
-# Where each copy's gaps fall.
+# Draw missingness masks for both mechanisms.
 gap_at_random = rng.random(n) < 0.6
 gap_when_y_high = rng.random(n) < 1 / (1 + np.exp(-2 * y))
 pl.DataFrame(
@@ -194,7 +134,7 @@ pl.DataFrame(
 lf = pl.scan_parquet("gaps.parquet")
 
 
-# One least-squares fit over a query, reused for each way below.
+# Helper: fit an un-decayed least-squares regression over a query.
 def slopes(query, features):
     """Fit plain least squares (no decay) over the query; return the bank and the coefficients."""
     spec = rp.spec.ewridge("ols", targets=["y"], features=features, half_life=float("inf"))
@@ -203,22 +143,22 @@ def slopes(query, features):
     return bank, dict(bank.coef().select("term", "coef").iter_rows())
 
 
-# What check() says about the copy whose gaps fall at random.
+# Inspect check() findings on the random-gap feature.
 bank, _ = slopes(lf, ["x0", "x1_random"])
 shown = bank.check().select("severity", "code", "spec", "column", pl.col("value").round_sig_figs(3))
 for row in shown.iter_rows():
     print(*row)
 
-# The slopes of x0 and x1 (1.00 and 0.50 in the data) under four ways of handling the gaps.
+# Compare recovered slopes for x0 and x1 (true: 1.00, 0.50) across four gap-handling strategies.
 print(f"{'gaps':10} {'left alone':>12} {'mean fill':>12} {'forward fill':>12} {'drop x1':>12}")
 for x1 in ["x1_random", "x1_by_y"]:
     running_mean = pl.col(x1).cum_sum().forward_fill() / pl.col(x1).cum_count()
     ways = [
-        lf,  # each row with a gap skipped
-        lf.with_columns(pl.col(x1).fill_null(running_mean)),  # the mean of the values so far
-        lf.with_columns(pl.col(x1).fill_null(strategy="forward")),  # the last value seen
+        lf,  # leave nulls alone so the bank skips gappy rows
+        lf.with_columns(pl.col(x1).fill_null(running_mean)),  # impute with running mean
+        lf.with_columns(pl.col(x1).fill_null(strategy="forward")),  # carry last observation forward
     ]
-    # Each way's slopes of x0 and x1, then x0's alone with x1 dropped.
+    # Collect slopes for each fill strategy, then for dropping x1 altogether.
     cells = []
     for query in ways:
         b = slopes(query, ["x0", x1])[1]
@@ -235,50 +175,25 @@ x1_random     0.99 0.51    1.21 0.37    1.26 0.15       1.30 -
 x1_by_y       0.73 0.37    1.28 0.13    1.29 0.07       1.30 -
 ```
 
-`check()` finds `x1_random` missing on 60% of the rows, and the model
-processing only 40% of them. Left alone, the gaps that fall at random cost
-nothing but rows: the slopes are 0.99 and 0.51 for 1.00 and 0.50. Every
-fill is worse. The running mean shrinks `x1`'s slope to 0.37 and moves its
-effect onto `x0`, which reads 1.21. A forward fill shrinks it to 0.15, and
-dropping `x1` leaves `x0` at 1.30, its own effect plus 0.6 of `x1`'s. When
-the gaps come with high `y`, the rows kept are not like the rows lost.
-Then every way is biased, and leaving the gaps alone is still the least
-wrong.
+`check()` flags `x1_random` as missing on 60% of rows, leaving the model to learn from 40% of them. Under random gaps, leaving nulls alone recovers unbiased slopes (`0.99` and `0.51` versus the true `1.00` and `0.50`) at the cost of fewer rows. Every alternative biases both coefficients. Running-mean fill pulls `x1`'s slope down to `0.37` and pushes `x0` up to `1.21`; forward fill collapses `x1` to `0.15`. Dropping `x1` leaves `x0` at `1.30`, absorbing `0.6 × 0.5` of `x1`'s effect. When missingness depends on `y`, every strategy is biased, yet leaving gaps as nulls remains the least distorted.
 
-**What to do.** Leave a feature's gaps as nulls, and let the model skip
-those rows, unless the gaps depend on the target. When a column skips most
-rows and adds little, drop it from the spec, after checking that it is not
-correlated with the features that stay. When a target is missing by design
-(a target known on some rows only), `missing` is `info` only. Use
-`target_gaps` on `ewridge` and `lasso` to choose how a target's own gaps
-are handled.
+**What to do.** Leave feature gaps as nulls so the model skips those rows unless missingness depends on the target. If a feature drops most rows while adding little predictive power, remove it from the spec after checking that it is not strongly correlated with kept features. For intentionally sparse targets (`missing` at `info`), configure `target_gaps` on `ewridge` or `lasso` to control how missing targets affect decay and learning.
 
 ## Sentinel values
 
 <a id="sentinel"></a>
 
-**Every model learns from a finite sentinel, such as `-999` or `0` for "not
-measured", as if it were a measurement.** The models already treat NaN, an infinity and a
-magnitude past `1e100` as missing, so a sentinel of `1e308` is skipped. A
-sentinel inside that range is learned from as a real value. It is an
-outlier planted at one point, and least squares follows outliers.
+**Models treat any finite sentinel value inside `1e100` — such as `-999` or `0` standing for "not measured" — as a real observation.** NaN, ±inf, and magnitudes above `1e100` are automatically skipped (so `1e308` never reaches a model), whereas in-range sentinels act as massive planted outliers that pull least-squares fits off course.
 
 | code | severity | fires when |
 |---|---|---|
-| `sentinel` | warning | a column holds `+inf`, `-inf` or a value past `1e100`. Each such row is skipped as a null is: a division by zero upstream, or a sentinel such as `1e308` |
-| `sentinel` | info | a column holds NaN, not null. The models read it as missing, but Polars' `fill_null`, `drop_nulls` and `null_count` do not |
-| `sentinel` | warning | one value is 1% of a column's usable rows or more, and at least 5 times the largest count any other value could have. A column with 10 values or fewer, or a frozen one, is left out |
+| `sentinel` | warning | a column contains `+inf`, `-inf`, or a magnitude above `1e100` (each row is skipped like null — often a division by zero or a sentinel like `1e308`) |
+| `sentinel` | info | a column contains `NaN` rather than null (models skip `NaN`, whereas Polars' `fill_null`, `drop_nulls`, and `null_count` ignore `NaN`) |
+| `sentinel` | warning | a single value accounts for at least 1% of usable rows and occurs at least 5 times as often as the upper bound for any other value (columns with 10 or fewer distinct values and frozen columns are excluded) |
 
-The thresholds were set by measurement. `-999` planted on 5% of a
-continuous column's rows read 3.9% to 5.8%, at 9.8 to 12 times the next
-count's upper bound. A sentinel on 3% of the rows was found on ten seeds
-of ten, and one on 2% on one seed, or on ten at `distinct_cap=1024`.
-Poisson counts about 50, whose commonest value is 6% of the rows, read
-1.23 times the next value at most.
+These thresholds were calibrated empirically across ten seeds. Planting `-999` on 5% of a continuous column produced observed shares of 3.9% to 5.8%, at 9.8 to 12 times the next value's upper bound. A 3% sentinel was detected on 10 of 10 seeds; a 2% sentinel fired on 1 seed at the default cap and on all 10 seeds with `distinct_cap=1024`. By contrast, clean Poisson counts centered around 50 (whose mode spans 6% of rows) stayed at or below 1.23 times the next value.
 
-[A sentinel erases a
-slope](explanation/how-data-quality-checks-work.md#a-sentinel-erases-a-slope)
-explains why one value on 5% of the rows erases a slope.
+See [A sentinel erases a slope](explanation/how-data-quality-checks-work.md#a-sentinel-erases-a-slope) for the math behind why a 5% sentinel collapses a slope to zero.
 
 ```python
 import numpy as np
@@ -286,7 +201,7 @@ import polars as pl
 
 from rheon import polars as rp
 
-# A feed that writes -999 where x1 was not measured, on 5% of the rows.
+# Simulate a feed that encodes missing x1 values as -999 on 5% of rows.
 rng = np.random.default_rng(11)
 n = 20_000
 x0 = rng.standard_normal(n)
@@ -297,7 +212,7 @@ pl.DataFrame({"x0": x0, "x1": x1_fed, "y": y}).write_parquet("sentinel.parquet")
 lf = pl.scan_parquet("sentinel.parquet")
 
 
-# The same fit for the feed as it comes and for the fix.
+# Helper: run an audit and ridge regression, returning the bank, final slopes, and R².
 def run(query):
     """Fit an audit and a ridge regression; return the bank, the final coefficients and R²."""
     audit = rp.spec.audit("audit", columns=["x0", "x1", "y"])
@@ -308,14 +223,14 @@ def run(query):
     return bank, dict(bank.coef().select("term", "coef").iter_rows()), r2
 
 
-# Left alone: the findings, then the slopes and the R².
+# 1. Fit on the raw feed and print audit findings, slopes, and R².
 bank, coef, r2 = run(lf)
 shown = bank.check().select("severity", "code", "spec", "column", pl.col("value").round_sig_figs(3))
 for row in shown.iter_rows():
     print(*row)
 print(f"left alone:     x0 {coef['x0']:.2f}, x1 {coef['x1']:.3f}, R² {r2:.3f}")
 
-# The fix: make the sentinel null, so the model skips those rows.
+# 2. Replace -999 with null so the model skips affected rows cleanly.
 fixed = lf.with_columns(
     pl.when(pl.col("x1") == -999).then(None).otherwise(pl.col("x1")).alias("x1")
 )
@@ -332,20 +247,9 @@ left alone:     x0 1.01, x1 0.000, R² 0.442
 findings after the fix: 0
 ```
 
-The audit finds `-999` on 4.6% of `x1`'s usable rows, and the tails it
-makes: one value 937 robust standard deviations from the median. The
-ridge regression has nothing to say, since to it the column is a column.
-Left alone, `x1`'s slope is 0.000 where the data has 0.5, and the
-out-of-sample R² over the last 10,000 rows is 0.442. With `-999` made
-null, the rows that held it are skipped, the slope is 0.480, and R² is
-0.549 of the 0.556 the noise allows. The 5% of rows lost are lost at
-random, so the slopes stay unbiased ([Null values](#null-values)).
+The audit detects `-999` on 4.6% of usable rows in `x1`, along with the resulting extreme tail (`937` robust standard deviations from the median). The ridge spec emits no warning of its own because `-999` is a valid finite float. Left untouched, `x1`'s slope collapses to `0.000` (versus the true `0.5`) and out-of-sample R² over the final 10,000 rows drops to `0.442`. Converting `-999` to null lets the bank skip those 5% of rows cleanly, restoring the slope to `0.480` and R² to `0.549` (near the theoretical ceiling of `0.556`). Because the skipped rows occur at random, the estimated slopes remain unbiased ([Null values](#null-values)).
 
-**What to do.** Make a sentinel null in the query before the bank, with
-`pl.when(pl.col("x1") == -999).then(None).otherwise(pl.col("x1"))`. Turn
-NaN into null with `pl.col("x1").fill_nan(None)`, so that Polars' own null
-handling sees it. When a repeated value is real, such as a price that
-rests at zero, keep it, and consider an indicator column for it.
+**What to do.** Map sentinels to null before the bank using `pl.when(pl.col("x1") == -999).then(None).otherwise(pl.col("x1"))`, and normalize `NaN` with `pl.col("x1").fill_nan(None)` so Polars' null operations handle them consistently. If a frequent repeated value is genuine (such as a rate that legitimately sits at zero), keep it and consider adding a binary indicator column for that regime.
 
 ## Constant and frozen features
 
@@ -354,69 +258,34 @@ rests at zero, keep it, and consider an indicator column for it.
 <a id="low_support"></a>
 <a id="solve_failures"></a>
 
-**A feature that holds one value is indistinguishable from the intercept.**
-A column equal to `c` on every row is `c` times the intercept's column of
-ones, so the data cannot say how much of the fit is the slope and how much
-the intercept. A model with a ridge that does not fade, such as `ewridge`,
-sets that slope from the ridge and goes on predicting well. A model whose
-prior fades with its sums, such as `rls`, loses the information that
-separates the two. A feed that stops and is forward-filled makes a feature
-constant over a stretch, which is the same problem in time.
+**A constant feature is collinear with the intercept, and a frozen feed creates the same degeneracy over a stalled stretch.** A column equal to `c` on every row is `c` times the intercept column, so the data cannot separate its slope from the intercept. Models with a persistent ridge (`ewridge`) pin that slope through regularization and continue predicting reliably, whereas models whose prior decays away (`rls`) lose identifiability and wind up. A forward-filled feed that stalls reproduces this problem over time.
 
 | code | severity | fires when |
 |---|---|---|
-| `constant` | error | a target took one value on every row: there is nothing to learn |
-| `constant` | warning | a feature, or an audited column, took one value on every row |
-| `frozen` | warning | from an audit: the rows equal to the row before, less those its values' frequencies give by chance, outnumber the changes at the column's smallest step by five standard errors, in a column whose smallest step is less than half its moves |
-| `low_support` | warning | more than half of the smallest coefficient comes from the ridge rather than the data; not repeated for a column already found constant, collinear or shrunk by the ridge |
-| `solve_failures` | warning | a solve needed jitter, or failed and kept the previous fit: constant or collinear features, or too few rows for their number. For `lasso` (`info`), coordinate descent ran out of sweeps on more than 5% of its descents (one per target and penalty of each solve, excluding initial underdetermined Grams), past chance: the binomial tail of the count at 5% is below 5%. High rates indicate correlated or nearly dependent features |
+| `constant` | error | a target takes a single value on every row (nothing to learn) |
+| `constant` | warning | a feature or audited column takes a single value on every row |
+| `frozen` | warning | (from `audit`) consecutive identical rows, minus repeats expected by chance from value frequencies, exceed smallest-step moves by at least 5 standard errors in a column whose smallest step accounts for less than half its moves |
+| `low_support` | warning | more than half of the weakest coefficient comes from ridge regularization rather than data (omitted when the column is already flagged as `constant`, `collinear`, or `ridge_shrinks`) |
+| `solve_failures` | warning | a solve required numerical jitter or failed and retained the previous fit (typically constant/collinear features or too few rows); for `lasso` (`info`), coordinate descent hit its iteration cap on more than 5% of solves (excluding initial underdetermined Grams, verified at a 5% binomial tail), signaling strongly correlated or nearly dependent features |
 
-**How `frozen` tells a stale feed from a column that holds still.** A
-column that moves smoothly, seen at its own resolution, repeats the row
-before about half as often as it moves by its smallest step, either way.
-A change of 0 is one more step of the grid its values sit on. A stale feed
-adds changes of 0 that the column has no step for, an atom at zero. So the
-audit keeps, per column, its smallest nonzero change and how many changes
-sit at it, beside the rows equal to the row before. Some repeats come by
-chance from the column's own value frequencies: a sentinel on a fifth of
-the rows repeats on 4% of them. `frozen` fires when the repeats, less
-those, outnumber the changes at the smallest step by five standard
-errors: `(repeats − chance − at_step) / sqrt(repeats + at_step) ≥ 5`.
+**How `frozen` distinguishes a stalled feed from discrete values.** A smoothly varying series at finite precision repeats its previous value roughly half as often as it moves by its smallest nonzero step. Zero change is just one step on that quantization grid, whereas a stalled feed injects extra zero changes (an atom at zero). For each column, `audit` tracks the smallest nonzero increment, the moves at that increment (`at_step`), and consecutive repeats (`repeats`). It subtracts repeats expected purely from value frequencies (for instance, a sentinel on 20% of rows repeats on 4% of consecutive pairs by chance). `frozen` fires whenever excess repeats outnumber smallest-step moves by 5 standard errors: `(repeats − chance − at_step) / sqrt(repeats + at_step) ≥ 5`.
 
-**`frozen` says nothing of a column on a coarse grid, a stale one
-included.** A column whose smallest step is half its moves or more moves
-on a coarse grid. The hour of the day on minute data, a regime that stays
-put, a price in ticks, a spread in whole ticks, a count and a temperature
-in whole degrees are such columns. Each holds still for long stretches as
-a matter of course, so its repeats are its own steps, and no atom can be
-told there. Nor can `frozen` tell a stale feed from a column that is
-still for long stretches and moves finely in between. A price that moved
-by a tenth of a tick a row for 200 rows, and by three ticks a row for the
-next 200, read as frozen on ten seeds of ten.
+**`frozen` intentionally skips coarse-grid columns, even if they stall.** Coarse-grid columns are those where the smallest nonzero increment makes up half or more of all moves — such as hour-of-day on minute bars, persistent regimes, tick-level prices, whole-tick spreads, counts, or integer temperatures. Because long flat stretches are normal there, no atom at zero can be separated. Likewise, `frozen` cannot tell a stalled feed from a series alternating between long pauses and fine moves. A synthetic price moving by 0.1 ticks per row for 200 rows and 3 ticks per row for the next 200 flagged as frozen on 10 of 10 seeds.
 
-The thresholds were set by measurement, over ten seeds. These stale feeds
-were found:
+Empirical calibration across ten seeds confirmed the following detection rates:
 
-| planted | `frozen`'s value |
+| planted stall | `frozen` test statistic |
 |---|---:|
-| a feed stopped for the last 10% of the rows | 12.6 or more |
-| a forward fill every 2, 3, 5 or 10 rows | 31.6 or more |
-| 50 rows stuck in the middle | 6.7 |
-| 30 rows stuck in the middle | 5.1 |
+| feed stalled for the final 10% of rows | 12.6 or higher |
+| forward-filled every 2, 3, 5, or 10 rows | 31.6 or higher |
+| 50 consecutive stuck rows in mid-stream | 6.7 |
+| 30 consecutive stuck rows in mid-stream | 5.1 |
 
-Twenty-five rows stuck were not found. Clean columns read 0.6 at most
-(values rounded to two decimals), and the six coarse-grid columns of the clean shapes' table in
-[How the checks work](#how-the-checks-work)
-were silent, as they should be.
+A 25-row stall stayed below threshold. Clean continuous columns stayed at or below `0.6` (even when rounded to two decimals), and all six coarse-grid columns from [How the checks work](#how-the-checks-work) remained silent.
 
-[A frozen feature winds up
-`rls`](explanation/how-data-quality-checks-work.md#a-frozen-feature-winds-up-rls)
-explains why `rls` loses a slope on a frozen feature.
+See [A frozen feature winds up `rls`](explanation/how-data-quality-checks-work.md#a-frozen-feature-winds-up-rls) for why decaying priors cause `rls` slopes to explode during a freeze.
 
-The recipe stops `x1`'s feed at row 300 and brings it back at row 3,300.
-Its last value is carried forward in between, and the join that built the
-table kept the time each value was observed, in `x1_seen`. At a half-life
-of 20 rows, that is 150 half-lives held.
+This recipe freezes `x1` from row 300 to row 3,300 (150 half-lives at `half_life=20`) while forward-filling its last observed value and recording observation timestamps in `x1_seen`:
 
 ```python
 import numpy as np
@@ -424,15 +293,14 @@ import polars as pl
 
 from rheon import polars as rp
 
-# x1's feed stops at row 300 and comes back at row 3,300; the join that built the table carried
-# its last value forward, and kept the time it was observed in x1_seen.
+# Freeze x1 from row 300 to row 3,300 via forward fill while recording its observation clock in x1_seen.
 rng = np.random.default_rng(3)
 n = 3_500
 t = np.arange(n, dtype=float)
 x0 = rng.standard_normal(n)
 x1 = rng.standard_normal(n)
 y = 1.0 * x0 + 0.5 * x1 + 0.2 * rng.standard_normal(n)
-# The span the feed is stopped, and the table as the join built it.
+# Mask the stalled interval and materialize the forward-filled feed.
 stopped = (t >= 300) & (t < 3_300)
 pl.DataFrame(
     {
@@ -446,7 +314,7 @@ pl.DataFrame(
 lf = pl.scan_parquet("frozen.parquet")
 
 
-# One fit per way below, scored while x1 is held and after it moves.
+# Helper: fit an audit and model, measuring peak |slope| during the stall and post-recovery RMSE.
 def run(query, model):
     """Fit an audit and the model; print the findings once. Return x1's largest |slope| while it
     was held, and the rms error of the predictions after it moves again."""
@@ -454,7 +322,7 @@ def run(query, model):
         [rp.spec.audit("audit", columns=["x0", "x1"], clock="t", gap_cap=5.0), model]
     )
     out = pl.concat(bank.fit_predict_batches(query, chunk_size=1_000)).unnest(model["name"])
-    # x1's largest slope while it is held, and the error once it moves.
+    # Measure coefficient blow-up during the stall and prediction error once x1 resumes.
     held = out.filter((pl.col("t") >= 300) & (pl.col("t") < 3_300))
     slope = held.select(pl.col("coef").list.get(2).abs().max()).item()  # coef: [intercept, x0, x1]
     moved = out.filter(pl.col("t") >= 3_300)
@@ -462,7 +330,7 @@ def run(query, model):
     return bank, slope, rmse
 
 
-# Left alone: rls on the held value, and what check() says.
+# 1. Run rls on the forward-filled feed and print check() findings.
 common = dict(
     targets=["y"], features=["x0", "x1"], clock="t", gap_cap=5.0, half_life=20.0, coef_every=1
 )
@@ -473,13 +341,13 @@ for row in shown.iter_rows():
     print(*row)
 print(f"rls, left alone:      largest |slope| while held {slope:.2g}, rms error after {rmse:.2g}")
 
-# The fix: null each value older than one row, so the model skips the rows it did not observe.
+# 2. Null out values older than 1 row so rls skips stale observations.
 stale = pl.col("t") - pl.col("x1_seen") > 1
 fixed = lf.with_columns(pl.when(stale).then(None).otherwise(pl.col("x1")).alias("x1"))
 bank, slope, rmse = run(fixed, rls)
 print(f"rls, stale rows null: largest |slope| while held {slope:.3g}, rms error after {rmse:.3g}")
 
-# Or a model whose ridge does not fade.
+# 3. Compare with ewridge on the raw feed (its ridge regularization never decays away).
 bank, slope, rmse = run(lf, rp.spec.ewridge("ewridge", **common))
 print(f"ewridge, left alone:  largest |slope| while held {slope:.3g}, rms error after {rmse:.3g}")
 ```
@@ -492,27 +360,9 @@ rls, stale rows null: largest |slope| while held 0.481, rms error after 0.234
 ewridge, left alone:  largest |slope| while held 0.481, rms error after 0.247
 ```
 
-The audit finds `x1` repeating the row before on 86% of the rows, 7.79
-standard errors past what chance and its smallest step give. Most of its
-values are one value, so its robust spread is zero and its largest robust
-z is undefined (`None`). `heavy_tails` fires on the column's
-kurtosis, 16.4, and reports it as its value. Left alone, `rls`'s slope on `x1`, 0.5 in the
-data, wandered past 1e13 while the feed was stopped. When `x1` moved
-again, its predictions were off by trillions. With the stale rows made
-null, `rls` skips them, the next row it learns steps across the whole
-stretch on the clock, and `gap_cap` caps that step at 5 rows of decay. The slope stays at 0.481 and
-the error after the feed returns is 0.234, near the noise of 0.2. An
-`ewridge` on the frozen data, left alone, is as good: its ridge does not
-fade, and it centers each feature. It raises a `ReadinessWarning`, on
-the standard error stream, that `x1`'s coefficient is half ridge, which is
-the `low_support` reading.
+The audit catches `x1` repeating on 86% of rows (`7.79` standard errors above its smallest-step baseline). Because most entries share one value, `x1`'s robust spread is zero and its robust z is undefined (`None`), so `heavy_tails` triggers on excess kurtosis (`16.4`) instead. On the raw feed, `rls`'s slope on `x1` (true value `0.5`) drifts past `1e13` during the freeze, exploding post-recovery RMSE into the trillions. Nulling stale rows lets `rls` skip the outage cleanly. `gap_cap` caps the single recovery step at 5 rows of decay, keeping the slope at `0.481` and post-recovery RMSE at `0.234` (near the `0.2` noise floor). Even on the raw frozen feed, `ewridge` stays stable (`0.481` slope, `0.247` RMSE) because it centers every feature and keeps a persistent ridge. It issues a `ReadinessWarning` on stderr when regularization dominates `x1`'s coefficient, matching `low_support`.
 
-**What to do.** Make a stale value null in the query before the bank. When
-the table records the time each value was observed, compare it with the
-row's clock, as the recipe does. Better still, join each feed on the time
-its value was observed, so that a stopped feed leaves nulls in place of
-copies. Drop a feature that is constant everywhere. For a long-running
-stream whose features can go quiet, use `ewridge`, which does not wind up.
+**What to do.** Null out stale observations before the bank by comparing each value's observation timestamp against the row clock. Even better, join feeds on observation timestamps so outages leave nulls instead of forward-filled copies. Drop permanently constant features, and prefer `ewridge` over `rls` on streams where features can go quiet.
 
 ## A level far above its spread, and scales apart
 
@@ -520,33 +370,16 @@ stream whose features can go quiet, use `ewridge`, which does not wind up.
 <a id="scales_apart"></a>
 <a id="ridge_shrinks"></a>
 
-**The models that do not center a feature lose accuracy when its level is
-far from zero, and a ridge shrinks the coefficient of a feature in tiny
-units.** A
-price near 5,000 that moves by about 1 a row has a level 5,000 times its
-spread. A return written as a fraction has a spread near 0.001, so its
-variance is a millionth. Several models do not subtract a feature's mean
-before fitting: `rls`, `ftrl`, `glm`, and `expectile` never do. With
-`standardize=False`, or with `fit_intercept=False`, `kalman`, `sgd`, and
-`pa` do not either. Each loses accuracy once the level passes its measured
-limit.
+**Models that do not center features lose accuracy when a feature's mean dwarfs its spread, and unstandardized ridge penalties over-shrink tiny-unit features.** A price near 5,000 moving by ~1 per row has a level 5,000 times its spread; a fractional return with standard deviation 0.001 has variance `1e-6`. Four models never center features internally: `rls`, `ftrl`, `glm`, and `expectile`. Three others (`kalman`, `sgd`, `pa`) skip centering when `standardize=False` or `fit_intercept=False`. Once a feature's offset or scale ratio exceeds a model's tolerance, accuracy degrades sharply.
 
 | code | severity | fires when |
 |---|---|---|
-| `level_over_spread` | warning | a feature's `abs(mean) / std` passes the limit of a model that does not center it (the table of limits after this one) |
-| `level_over_spread` | info | the same ratio passes `1e6` for a model that centers its features, which loses nothing; arithmetic on the raw values elsewhere may |
-| `scales_apart` | warning | the widest feature's spread over the narrowest's passes the limit of a model that uses one step size for every column (the table of limits after this one) |
-| `ridge_shrinks` | warning | `ewridge`, `huber`, `quantile` or `expectile` without `standardize`: the smallest ridge is a quarter of a feature's variance or more, so it takes a fifth of that coefficient or more |
+| `level_over_spread` | warning | a feature's `abs(mean) / std` exceeds the threshold for an uncentered model (see per-model limits) |
+| `level_over_spread` | info | `abs(mean) / std` exceeds `1e6` on a model that centers features (the model itself loses nothing, though upstream arithmetic on raw values may lose precision) |
+| `scales_apart` | warning | the ratio of the widest to narrowest feature spread exceeds the threshold for a model sharing one step size across columns (see per-model limits) |
+| `ridge_shrinks` | warning | on `ewridge`, `huber`, `quantile`, or `expectile` without `standardize`, the smallest ridge penalty is at least 25% of a feature's variance, shrinking that coefficient by a fifth or more |
 
-Each limit is the largest value at which the model's out-of-sample R² fell
-by no more than 0.05, at half-lives of 20, 200 and infinite. `rls`'s level
-limit is not a constant, since its prior fades with its sums: it is
-`0.9·sqrt(W/delta_left)`, `W` the weight its fit holds and `delta_left`
-the part of its prior that has not decayed. A level or a
-spread ratio counts only when it is five standard errors from chance:
-from what a centered column, or two of equal spread, would show in that
-many rows. That guard keeps a small group quiet. At a quarter of the variance, the
-ridge took 0.02 to 0.03 off the R², and at the whole variance 0.14.
+Each per-model limit is the highest ratio at which out-of-sample R² dropped by no more than `0.05` across half-lives of 20, 200, and infinite. Because `rls`'s prior decays alongside its sums, its level threshold scales dynamically as `0.9·sqrt(W/delta_left)`, where `W` is the fit's accumulated weight and `delta_left` is the remaining undecayed prior. To prevent false alarms on small groups, `level_over_spread` and `scales_apart` fire only when the observed ratio lies at least 5 standard errors beyond chance variation for that group size. For `ridge_shrinks`, a ridge equal to one quarter of feature variance cost `0.02` to `0.03` in R², while a ridge equal to the full variance cost `0.14`:
 
 | model | level limit | spread-ratio limit |
 |---|---|---|
@@ -561,36 +394,20 @@ ridge took 0.02 to 0.03 off the R², and at the whole variance 0.14.
 | `rls` | `0.9·sqrt(W/delta_left)` | 30 |
 | `expectile` | `1e5` | `1e6` |
 
-The models that center their features (`ewridge`, `lasso`, `huber`,
-`quantile`, and `kalman`, `sgd` and `pa` at their default
-`standardize=True`) lost nothing at a level of `1e14` times the spread.
-Nor did they at spreads `1e8` apart, except where a narrow feature met a
-ridge that was not standardized, which `ridge_shrinks` finds.
+Models that center features internally (`ewridge`, `lasso`, `huber`, `quantile`, plus default `standardize=True` on `kalman`, `sgd`, and `pa`) lost zero accuracy up to level-to-spread ratios of `1e14` and scale ratios of `1e8`. The only caveat is unstandardized ridge shrinkage, which `ridge_shrinks` catches.
 
-[A level far above its
-spread](explanation/how-data-quality-checks-work.md#a-level-far-above-its-spread)
-explains why a level loses precision, why it breaks `rls`'s prior, and why
-a step size needs a scale.
+See [A level far above its spread](explanation/how-data-quality-checks-work.md#a-level-far-above-its-spread) for why large offsets erode precision, distort `rls`'s prior, and stall step-size optimizers.
 
-For `rls`, the check reads `r = (L/s)·sqrt(delta_left/W)` at the end of the
-stream. `delta_left` is `delta·(1 − settled_frac)`, all of `delta` without
-decay, and `W` the weight the fit holds, `settled_frac` times
-`weight_sum_settled`, or `weight_sum` without decay. It is the weight and
-not the Kish size: weights 100 times larger moved the harm to levels 10
-times higher. The R² lost over the last tenth of a stream was one curve in
-`r`, at half-lives of 200, 2,000 and infinite, and over 2,000 and 20,000
-rows. It stays at or below 0.05 up to 0.9, the limit:
+For `rls`, the check evaluates `r = (L/s)·sqrt(delta_left/W)` at the end of the pass. Here `delta_left` equals `delta·(1 − settled_frac)` (or full `delta` without decay), and `W` is the accumulated weight (`settled_frac` times `weight_sum_settled`, or `weight_sum` without decay). Scaling weights by 100× shifted the damage threshold 10× higher, confirming that `r` depends on total weight `W` rather than Kish size. Tested across half-lives of 200, 2,000, and infinite over 2,000 and 20,000 rows, R² loss over the final tenth of the stream followed one curve in `r`. It remained at or below `0.05` up to `r = 0.9`:
 
-| `r` | R² lost over the last tenth |
+| `r` | R² lost over final tenth |
 |---|---|
 | 0.55 to 0.71 | 0.007 to 0.018 |
 | 0.8 | 0.013 to 0.037 |
 | 1.8 to 2.2 | 0.10 to 0.11 |
 | past 5 | all of the feature's share |
 
-The recipe fits a price near 5,000 and a return written as a fraction with
-three models: `rls` with no decay, `sgd` with `standardize=False`, and
-`ewridge` at its defaults.
+This recipe compares `rls` (no decay), `sgd(standardize=False)`, and default `ewridge` on a price near 5,000 paired with a fractional return:
 
 ```python
 import numpy as np
@@ -598,7 +415,7 @@ import polars as pl
 
 from rheon import polars as rp
 
-# A price near 5,000 that moves by about 1 a row, and a return written as a fraction (spread 0.001).
+# Simulate a price around 5,000 (spread ~1) and a fractional return (spread 0.001).
 rng = np.random.default_rng(5)
 n = 20_000
 price = 5_000 + rng.standard_normal(n)
@@ -607,7 +424,7 @@ y = 0.5 * (price - 5_000) + 300 * ret + 0.5 * rng.standard_normal(n)
 pl.DataFrame({"price": price, "ret": ret, "y": y}).write_parquet("level.parquet")
 lf = pl.scan_parquet("level.parquet")
 
-# The three models the recipe compares, on the columns as they come.
+# Define three specs to compare on raw vs. rescaled features.
 specs = [
     rp.spec.rls("rls", targets=["y"], features=["price", "ret"], half_life=float("inf")),
     rp.spec.sgd(
@@ -617,7 +434,7 @@ specs = [
 ]
 
 
-# One pass over a query, for the raw columns and for the rescaled ones.
+# Helper: fit all specs, report check() findings, and print R² over the final 10,000 rows.
 def run(query):
     """Fit every spec; print check()'s findings and each spec's R² over the last 10,000 rows."""
     bank = rp.ModelBank(specs)
@@ -627,7 +444,7 @@ def run(query):
     )
     for row in shown.iter_rows():
         print(*row)
-    # Each model's out-of-sample R², or why its predictions were withheld.
+    # Print each model's out-of-sample R², or its final withheld reason if null.
     for s in specs:
         pred = pl.col(s["name"]).struct.field("pred_y")
         r2 = out.select(1 - (pl.col("y") - pred).pow(2).mean() / pl.col("y").var()).item()
@@ -635,7 +452,7 @@ def run(query):
         print(f"{s['name']:8} R² {r2:.3g}" if r2 is not None else f"{s['name']:8} {why[-1]}")
 
 
-# The columns as they come, then rescaled.
+# Compare raw inputs against centered price and return scaled by 1,000.
 run(lf)
 print("-- the price less its first value, the return in thousandths --")
 run(lf.with_columns(pl.col("price") - pl.col("price").first(), pl.col("ret") * 1_000))
@@ -656,77 +473,32 @@ sgd      R² 0.57
 ewridge  R² 0.578
 ```
 
-`check()` finds the price 4,960 sample spreads from zero and the two
-sample spreads 1,020 times apart (5,000 and 1,000 in the generator), for
-both uncentered models. For `ewridge`, which centers,
-it finds only that its default ridge, `1e-6`, is as large as the return's
-variance. Left alone, `rls`'s R² over the last 10,000 rows is 0.005, and
-`sgd`'s is −0.12. Past its stability bound each step's rate is capped so
-that the step cannot overshoot its own row, which keeps the fit from
-diverging: it read an R² of −2e9 uncapped. But on a feature thousands of
-spreads from zero each step is spent on the level, and the slopes learn
-little. `rls`'s prior pins both slopes near zero: the price's,
-whose direction apart from the intercept carries little information at a
-level, and the return's, whose information `n·s²` is 0.02 against
-`delta = 1`. A ridge with that prior solved in numpy reads the same
-0.00487, so it is the prior and not lost precision. Measuring the price
-from its first value alone reads 0.435, and the return in thousandths
-alone 0.149: it takes both. `ewridge` reads
-0.541, where the noise allows about 0.576: its ridge takes about half of the
-return's coefficient. With the price measured from its first value and the
-return in thousandths, `check()` finds nothing, and all three models read
-0.57 to 0.58.
+`check()` flags both uncentered models for the `4,960` level-to-spread ratio on `price` and the `1,020×` scale gap between `price` and `ret` (`5,000` and `1,000` in the generator). Because `ewridge` centers internally, it reports only `ridge_shrinks` — its default `1e-6` ridge matches the return's variance.
 
-**What to do.** Subtract an origin from a level in the query before the
-bank, such as `pl.col("price") - pl.col("price").first()` or a known
-reference price. When the change is what matters, difference it with
-`diff()` instead ([Random walks](#random-walks)). Put features in units of their
-spread, by hand as the recipe does or with the windowed standardization of
-[Scale a feature by its spread](how-to/scale-a-feature-by-its-spread.md).
-Or use `standardize=True`, the default for `kalman`, `sgd` and `pa`, and an
-option on `ewridge`, `huber` and `quantile`.
+On raw inputs, `rls` achieves R² `0.005` and `sgd` drops to `−0.12`. Although per-step rate capping prevents `sgd` from diverging (uncapped R² was `−2e9`), every gradient step gets consumed by the 5,000 offset instead of learning slopes. For `rls`, its prior (`delta = 1`) pins both slopes near zero: `price`'s variation is swamped by its offset from the intercept, and `ret`'s total information `n·s²` is only `0.02` against `delta = 1`. A direct NumPy ridge solve with the exact same prior produces the identical `0.00487`, confirming that the prior — rather than floating-point error — caused the collapse. Fixing only `price` yields R² `0.435` and fixing only `ret` yields `0.149`; both fixes are needed. Meanwhile `ewridge` drops from the `0.576` ceiling to `0.541` because its unstandardized ridge shrinks half of `ret`'s slope. After subtracting the initial price and scaling returns into thousandths, `check()` returns zero findings and all three models reach R² `0.57` to `0.58`.
+
+**What to do.** Subtract a reference level before the bank (such as `pl.col("price") - pl.col("price").first()` or a fixed benchmark), or take first differences with `diff()` when changes are what matter ([Random walks](#random-walks)). Rescale features to comparable spreads manually or with streaming standardization ([Scale a feature by its spread](how-to/scale-a-feature-by-its-spread.md)), or enable `standardize=True` (already the default on `kalman`, `sgd`, and `pa`, and optional on `ewridge`, `huber`, and `quantile`).
 
 ## Duplicated and collinear features
 
 <a id="duplicate"></a>
 <a id="collinear"></a>
 
-**When one feature is nearly a linear combination of the others, the
-predictions stay good and the coefficients mean nothing.** The data
-determine only the combined effect. How it is split among the
-near-duplicates is set by the ridge and by noise, and it moves whenever the
-noise does.
+**When one feature is nearly a linear combination of others, predictions remain accurate while individual coefficients become arbitrary.** The data identify only the combined effect; how that effect splits across near-duplicate columns is driven by ridge regularization and noise, shifting unpredictably as new rows arrive.
 
 | code | severity | fires when |
 |---|---|---|
-| `duplicate` | warning | from an audit with `pairs=True`: two columns correlate at 0.999 or more |
-| `collinear` | warning | the largest variance inflation factor, or the condition index of the design the model solves, over an `ewridge`'s or `lasso`'s features passes 30; `info` for an `ew_cov`. It is checked once the Gram holds ten Kish rows a coefficient |
+| `duplicate` | warning | (from `audit(pairs=True)`) two columns correlate at `0.999` or higher |
+| `collinear` | warning (`info` for `ew_cov`) | the highest variance inflation factor or condition index of the solved design exceeds `30` on `ewridge` or `lasso` (checked once the Gram holds at least 10 Kish rows per coefficient) |
 
-Clean designs reached a variance inflation factor of 5.6 and a condition
-index of 7.6, with ten features correlated at 0.8. A near-duplicate
-`x0 + 0.1·N(0, 1)`, a correlation of 0.995, read 92 to 113. At `0.3`, a
-correlation of 0.957 to 0.963, it read 10.9 to 13.7 and was not flagged. For `duplicate`, a copy, a copy times 100
-plus 3, and a copy plus noise of 0.03 of its spread (a correlation of
-0.9995) were found. A copy plus 0.05 was not. Clean columns correlated at
-0.94 at most.
+Clean designs with ten features correlated at `0.8` stayed at a variance inflation factor of `5.6` and a condition index of `7.6`. A near-duplicate `x0 + 0.1·N(0, 1)` (correlation `0.995`) yielded values of `92` to `113`, whereas adding `0.3` noise (correlation `0.957` to `0.963`) stayed at `10.9` to `13.7` and stayed unflagged. For `duplicate`, exact copies, affine rescalings (`100 × x + 3`), and copies with `0.03` noise (correlation `0.9995`) all fired, while `0.05` noise did not and clean columns peaked at `0.94`.
 
-[Collinear features leave the coefficients to
-chance](explanation/how-data-quality-checks-work.md#collinear-features-leave-the-coefficients-to-chance)
-explains why. A feature's variance inflation factor is `1/(1 − R²ⱼ)`,
-where `R²ⱼ` is the R² of that feature regressed on the others. Belsley's
-condition indexes are each the square root of the ratio of the scaled
-design's largest eigenvalue to one of the others. `check()` reads the design each model solves. A model with
-an intercept centers its features, so its design is their correlation
-matrix. Two independent features that share a level are not collinear
-there: two at 5,000 and 3,000 read 1.0, where the uncentered index read
-5,061. A model fitted through the origin (`fit_intercept=False`) solves
-the raw design, where those two are nearly proportional. So it reads
-Belsley's uncentered index, which `rheon.gram.condition` computes, since
-centering would hide a dependency on the constant. `rheon.gram.vif` computes
-the factors from a saved Gram.
+See [Collinear features leave the coefficients to chance](explanation/how-data-quality-checks-work.md#collinear-features-leave-the-coefficients-to-chance) for the underlying algebra. A feature's variance inflation factor is `1/(1 − R²ⱼ)`, where `R²ⱼ` is the R² of regressing that feature on all others. Belsley's condition indexes are the square roots of the scaled design's eigenvalue ratios relative to its largest eigenvalue. `check()` inspects the exact matrix each model solves:
 
-The recipe records one quantity twice, in dollars as `x0` and in cents as
-`x2`, with a little noise of its own in `x2`.
+- Models with an intercept center features first, so the solved design is their correlation matrix. Two independent features centered around `5,000` and `3,000` yield a centered condition index of `1.0` (versus `5,061` uncentered).
+- Models fitted through the origin (`fit_intercept=False`) solve the raw uncentered design, where two constant-offset features are nearly proportional. `check()` therefore evaluates Belsley's uncentered index — computed directly on saved Grams by `rheon.gram.condition`, alongside `rheon.gram.vif` for variance inflation factors.
+
+This recipe records one quantity twice — in dollars (`x0`) and in cents (`x2`) with slight measurement noise:
 
 ```python
 import numpy as np
@@ -734,7 +506,7 @@ import polars as pl
 
 from rheon import polars as rp
 
-# x0 in dollars and x2 the same quantity in cents, recorded with a little noise of its own.
+# Simulate x0 in dollars and x2 as the same quantity in cents plus slight noise.
 rng = np.random.default_rng(9)
 n = 20_000
 x0 = rng.standard_normal(n)
@@ -745,7 +517,7 @@ pl.DataFrame({"x0": x0, "x1": x1, "x2": x2, "y": y}).write_parquet("collinear.pa
 lf = pl.scan_parquet("collinear.parquet")
 
 
-# One pass over the stream with the given features.
+# Helper: run pairwise audit and ridge regression, reporting R² and slope stability over the final 10,000 rows.
 def run(features):
     """Fit an audit with pairs and a ridge regression; print the findings, R², and x0's
     coefficient over the last 10,000 rows, alone and with x2's share of the same effect."""
@@ -755,13 +527,13 @@ def run(features):
     )
     bank = rp.ModelBank([audit, model])
     out = pl.concat(bank.fit_predict_batches(lf, chunk_size=5_000)).unnest("ridge").tail(10_000)
-    # What the audit and the model each found.
+    # Print audit and model check() findings.
     shown = bank.check().select(
         "severity", "code", "spec", "column", pl.col("value").round_sig_figs(3)
     )
     for row in shown.iter_rows():
         print(*row)
-    # How well it predicts, and how far x0's coefficient wanders.
+    # Compare R², raw x0 coefficient range, and combined effect of x0 + 100 * x2.
     r2 = out.select(1 - (pl.col("y") - pl.col("pred_y")).pow(2).mean() / pl.col("y").var()).item()
     slope = out.select(pl.col("coef").list.get(1)).to_series()  # coef: [intercept, x0, x1, (x2)]
     whole = slope + 100 * out["coef"].list.get(3) if "x2" in features else slope
@@ -771,7 +543,7 @@ def run(features):
     )
 
 
-# Both copies in the model, then only the dollars.
+# Compare fitting with both copies vs. dropping x2.
 run(["x0", "x1", "x2"])
 print("-- x2 dropped --")
 run(["x0", "x1"])
@@ -785,36 +557,21 @@ R² 0.556; x0's coefficient from -5.81 to 9.49; x0's whole effect from 0.96 to 1
 R² 0.556; x0's coefficient from 0.96 to 1.04; x0's whole effect from 0.96 to 1.04
 ```
 
-The audit finds `x2` a copy of `x0` (correlation 1.0 to three figures),
-and the model finds a variance inflation factor of 36,500. The R² is 0.556
-either way, as good as the noise allows. With both columns, `x0`'s own
-coefficient wanders from −5.81 to 9.49 over the last 10,000 rows, while
-the whole effect of `x0`, its coefficient plus 100 times `x2`'s, stays
-between 0.96 and 1.04. With `x2` dropped, `x0`'s coefficient is that
-effect.
+The audit flags `x2` as a duplicate of `x0` (correlation `1.0`), and the ridge model reports a variance inflation factor of `36,500`. Prediction accuracy (`R² = 0.556`) is identical either way. With both columns included, however, `x0`'s individual coefficient swings wildly between `−5.81` and `9.49` even though the combined effect (`coef(x0) + 100 × coef(x2)`) stays tightly bounded between `0.96` and `1.04`. Dropping `x2` stabilizes `x0`'s slope directly at that true effect.
 
-**What to do.** Drop one of a pair of duplicates from the spec. For a
-group of collinear features, keep the one you can explain, combine them
-into one (an average, or a difference that means something), or increase the
-ridge. When only the predictions matter, collinearity does no harm.
+**What to do.** Drop one column from any duplicate pair. For collinear groups, keep the most interpretable feature, combine them into a meaningful summary (such as an average or spread), or increase `ridge`. If you care strictly about predictions and never inspect coefficients, collinearity causes no harm.
 
 ## Categories stored as numbers
 
 <a id="few_values"></a>
 
-**A linear model reads a number as a quantity, so a code stored as a
-number becomes a straight line through the codes.** A venue numbered 0 to
-4, a day of the week or a flag is a category. Its effect on the target has
-no reason to rise by the same amount from code 1 to code 2 as from code 3
-to code 4.
+**Linear models treat every numeric feature as an ordered quantity, forcing a straight line across integer category codes.** A venue ID numbered `0` through `4`, a day of the week, or a status flag is categorical. Its effect on the target has no reason to shift by equal steps from code `1` to `2` and from code `3` to `4`.
 
 | code | severity | fires when |
 |---|---|---|
-| `few_values` | info | from an audit: a column takes 10 distinct values or fewer, at most one for every 20 usable rows (a flag's two values over 40 rows, ten over 200), so the chance the next row brings a value not yet seen is small |
+| `few_values` | info | (from `audit`) a column takes 10 or fewer distinct values and at most 1 distinct value per 20 usable rows (for example, 2 values over 40 rows or 10 values over 200 rows), so unseen values are unlikely |
 
-It is `info`, because a flag that is truly 0 or 1 is fine as a
-number: one indicator is its own one-hot encoding. The distinct count is
-exact up to the audit's `distinct_cap`, 256 by default.
+The severity is `info` because a binary `0`/`1` flag is already valid as a numeric indicator. Distinct counts remain exact up to `audit`'s `distinct_cap` (256 by default).
 
 ```python
 import numpy as np
@@ -822,7 +579,7 @@ import polars as pl
 
 from rheon import polars as rp
 
-# A venue code 0-4 stored as a number; each venue adds its own amount to y, in no order.
+# Simulate integer venue codes 0-4, each adding an unrelated offset to y.
 rng = np.random.default_rng(12)
 n = 20_000
 venue = rng.integers(0, 5, n)
@@ -832,14 +589,14 @@ pl.DataFrame({"venue": venue.astype(float), "x": x, "y": y}).write_parquet("venu
 lf = pl.scan_parquet("venues.parquet")
 
 
-# One pass with the given features, scored on the last 10,000 rows.
+# Helper: run an audit on raw columns and evaluate ridge R² over the final 10,000 rows.
 def run(query, features):
     """Fit an audit of the columns as they arrive, and a ridge regression on the features."""
     audit = rp.spec.audit("audit", columns=["x", "venue"])
     model = rp.spec.ewridge("ridge", targets=["y"], features=features, half_life=2_000.0)
     bank = rp.ModelBank([audit, model])
     out = pl.concat(bank.fit_predict_batches(query, chunk_size=5_000)).unnest("ridge").tail(10_000)
-    # What the audit found, then how well the model predicts.
+    # Print audit findings and final out-of-sample R².
     shown = bank.check().select(
         "severity", "code", "spec", "column", pl.col("value").round_sig_figs(3)
     )
@@ -849,7 +606,7 @@ def run(query, features):
     print(f"R² {r2:.3f}")
 
 
-# The venue code fed as a number, then one-hot.
+# Compare feeding venue as a raw integer vs. one-hot indicators.
 run(lf, ["x", "venue"])
 print("-- one indicator per venue but the first --")
 indicators = [(pl.col("venue") == v).cast(pl.Float64).alias(f"venue_{v}") for v in range(1, 5)]
@@ -864,48 +621,23 @@ info few_values audit venue 5.0
 R² 0.562
 ```
 
-The audit finds 5 values in `venue`, and goes on finding them after the
-fix, since it reads the column as it arrives. Read as a quantity, `venue`
-gives an R² of 0.223. With one indicator for each venue but the first,
-whose effect the intercept takes, the R² is 0.562, as good as the noise
-allows.
+The audit flags 5 distinct values in `venue` (and continues flagging the raw column after the fix). Feeding `venue` directly as a continuous number caps R² at `0.223`. Replacing it with four binary indicators — leaving venue `0` as the baseline absorbed by the intercept — lifts R² to `0.562`, matching the noise ceiling.
 
-**What to do.** One-hot encode a category in the query before the bank:
-one column per value but one, each `(pl.col("venue") == v).cast(pl.Float64)`.
-Leave out one value, or the indicators sum to the intercept's column, which
-is a [constant feature](#constant-and-frozen-features) made of several.
-With many values, consider a separate group per value (the spec's `group`)
-instead.
+**What to do.** One-hot encode categorical integers in Polars before the bank using `(pl.col("venue") == v).cast(pl.Float64)` for every category except one reference level. Including all levels makes the indicators sum to 1, introducing collinearity with the intercept just like a [constant feature](#constant-and-frozen-features). When a column has many categories, pass it to the spec's `group` parameter instead to fit a separate model per category.
 
 ## Random walks
 
 <a id="random_walk"></a>
 
-**A regression of one random walk on another finds a relation that is not
-there.** A random walk is a level whose changes are independent, such as a
-price. Two random walks that have nothing to do with each other wander
-apart and together by chance over any finite stretch. Least squares reads
-the shared drift as a slope, with a t-statistic far past any significance
-line (Granger and Newbold 1974). The Dickey-Fuller statistic (Dickey and
-Fuller 1979) is the t-statistic of `ρ − 1` in a column's regression on its
-own previous value. A random walk has `ρ = 1` and reads near zero, and
-independent rows read about `−sqrt(n)`.
+**Regressing one independent random walk on another manufactures a spurious slope with an arbitrarily large t-statistic.** Because random walks (such as raw asset prices) wander over long stretches, two unrelated walks drift together or apart by pure chance, fooling least squares into reporting high statistical significance (Granger and Newbold 1974). The Dickey-Fuller test (Dickey and Fuller 1979) evaluates the t-statistic on `ρ − 1` when regressing a series on its own lag. A unit-root random walk (`ρ = 1`) sits near `0`, whereas independent white noise sits near `−sqrt(n)`.
 
 | code | severity | fires when |
 |---|---|---|
-| `random_walk` | warning | from an audit: the column persists (its lag-1 slope is told from 0, `t = r·sqrt(n − 2)/sqrt(1 − r²)` above 1.96) and the Dickey-Fuller statistic exceeds the MacKinnon (2010) 1% finite-sample critical value `tau_c(n)` (approaching −3.43 at large `n`) |
+| `random_walk` | warning | (from `audit`) the column shows statistically significant lag-1 persistence (`t = r·sqrt(n − 2)/sqrt(1 − r²)` above `1.96`) and its Dickey-Fuller statistic exceeds the MacKinnon (2010) 1% finite-sample critical value `tau_c(n)` (approaching `−3.43` at large `n`) |
 
-The alarm is a failure to reject, so its miss rate on a true random walk is
-the level, 1 in 100. With no count of rows, white noise is flagged at most
-about 1% of the time at any length, since its slope is not told from 0, and
-a random walk is found from about a dozen pairs. Clean stationary shapes of
-2,000 rows read no higher than −6.5 (even at autocorrelation 0.95). A row counter and a
-clock in epoch seconds, fed as columns, are fits with no residual, and read
-`+inf`.
+Because `random_walk` triggers on failure to reject a unit root at the 1% level, its miss rate on a true random walk is 1 in 100. White noise triggers at most ~1% of the time at any length (failing the persistence screen), while true random walks are detected after roughly a dozen pairs. Stationary 2,000-row streams stayed at or below `−6.5` even at lag-1 autocorrelation `0.95`. Monotonic counters and epoch-second clocks fit with zero residual and yield `+inf`.
 
-[Random walks make a relation out of
-drift](explanation/how-data-quality-checks-work.md#random-walks-make-a-relation-out-of-drift)
-explains why the false relation looks more certain the longer the stream.
+See [Random walks make a relation out of drift](explanation/how-data-quality-checks-work.md#random-walks-make-a-relation-out-of-drift) for why spurious t-statistics grow with sample length.
 
 ```python
 import numpy as np
@@ -913,7 +645,7 @@ import polars as pl
 
 from rheon import polars as rp
 
-# Two random walks that have nothing to do with each other.
+# Simulate two completely independent random walks.
 rng = np.random.default_rng(2)
 n = 5_000
 pl.DataFrame(
@@ -922,27 +654,27 @@ pl.DataFrame(
 lf = pl.scan_parquet("walks.parquet")
 
 
-# One least-squares fit over a query, read back with its t.
+# Helper: run an audit and un-decayed OLS, then compute slope, t-statistic, and R² from the saved Gram.
 def run(query):
     """Fit an audit and plain least squares; print the findings, the slope and its t."""
     audit = rp.spec.audit("audit", columns=["x", "y"])
     ols = rp.spec.ewridge("ols", targets=["y"], features=["x"], half_life=float("inf"), ridge=1e-9)
     bank = rp.ModelBank([audit, ols])
     bank.fit(query)
-    # What the audit and the model each found.
+    # Print audit findings.
     shown = bank.check().select(
         "severity", "code", "spec", "column", pl.col("value").round_sig_figs(3)
     )
     for row in shown.iter_rows():
         print(*row)
-    # Solve the fit again from its running sums, to read the slope's t.
-    g = bank.gram("ols")[0]  # the model's running sums
+    # Solve from the saved Gram to inspect the slope's t-statistic and R².
+    g = bank.gram("ols")[0]  # final Gram matrix
     coef = rp.gram.solve(g, ridge=1e-9)  # [intercept, slope]
-    stats = rp.gram.coef_stats(g, coef)  # the slope's t, and the R², from the same sums
+    stats = rp.gram.coef_stats(g, coef)  # t-statistics and R² derived from the Gram
     print(f"slope {coef[1]:.3f}, t {stats['t'][1]:.1f}, R² {stats['r2']:.3f}")
 
 
-# The walks as they are, then their changes.
+# Compare raw random-walk levels against first differences.
 run(lf)
 print("-- both differenced --")
 run(lf.select(pl.col("x").diff(), pl.col("y").diff()))
@@ -956,45 +688,23 @@ slope -0.228, t -10.9, R² 0.023
 slope -0.014, t -1.0, R² 0.000
 ```
 
-The audit finds both columns indistinguishable from random walks
-(Dickey-Fuller −1.06 and −1.84). On the levels, the slope is −0.228 with a
-t of −10.9, a relation that does not exist. On the changes, it is −0.014
-with a t of −1.0, which is noise, as it should be. The first row of each
-differenced column is null, so the model skips it.
+The audit flags both `x` and `y` as unit-root random walks (Dickey-Fuller statistics `−1.06` and `−1.84`). Regressing raw levels produces a phantom slope of `−0.228` with `t = −10.9`. Differencing both columns removes the spurious correlation (`slope = −0.014`, `t = −1.0`, `R² = 0.000`), while the model automatically skips the initial null row created by `diff()`.
 
-**What to do.** Difference a level with `diff()` in the query before the
-bank, or take its deviation from a moving mean, such as
-`pl.col("x") - rp.ops.ewm_mean("x", ...)`. Model the change of the target on
-the changes of the features. A level that truly belongs in the model, such
-as a spread between two prices that reverts, is not a random walk, and its
-Dickey-Fuller statistic says so.
+**What to do.** Difference non-stationary levels with `diff()` in Polars before the bank, or replace them with deviations from a moving mean such as `pl.col("x") - rp.ops.ewm_mean("x", ...)`. Regress target changes on feature changes. Genuine mean-reverting levels (such as a cointegrated spread between two prices) reject the unit-root test and will not trigger `random_walk`.
 
 ## Heavy tails
 
 <a id="heavy_tails"></a>
 
-**A squared loss follows the largest rows, so a few extreme residuals move
-a fit, its spread and anything built on the spread.** That includes the
-coefficients, `sigma` (the residuals' recent standard deviation), the
-Gaussian interval `pred ± z·sigma`, and `drift`, which tests residuals in
-units of `sigma`.
+**Squared-error models chase extreme observations, distorting coefficients, residual scale `sigma`, Gaussian intervals, and `drift` detectors.** A handful of outliers can pull least-squares slopes far off target, inflate `sigma` (and therefore `pred ± z·sigma`), and trigger false alarms in detectors scaled by `sigma`.
 
 | code | severity | fires when |
 |---|---|---|
-| `heavy_tails` | info | from an audit: an excess kurtosis of 5 or more, or a value 10 robust standard deviations or more from the median (the median absolute deviation, scaled by 1.4826); its value is the robust z where that fired, the kurtosis otherwise |
+| `heavy_tails` | info | (from `audit`) excess kurtosis reaches `5` or higher, or any value sits at least `10` robust standard deviations (`1.4826 × MAD`) from the median (reports the robust z if that triggered, otherwise excess kurtosis) |
 
-Clean columns reached an excess kurtosis of 3.8 (in 50-row groups) and a
-robust z of 5.6. Over 2,000 rows on ten seeds, Student's t with 3 degrees
-of freedom, whose kurtosis is infinite, read a largest robust z of 10 to
-25 and an excess kurtosis of 6 to 43. One value at 30 standard deviations
-read a robust z of 29.
+Clean Gaussian columns stayed below excess kurtosis `3.8` (in 50-row groups) and robust z `5.6`. Across ten seeds of 2,000 rows, Student-t noise with 3 degrees of freedom (infinite theoretical kurtosis) yielded maximum robust z values of `10` to `25` and excess kurtosis of `6` to `43`. A single 30-sigma outlier produced a robust z of `29`.
 
-[Heavy tails move a squared
-loss](explanation/how-data-quality-checks-work.md#heavy-tails-move-a-squared-loss)
-explains why a few extreme rows move a least-squares fit, `sigma` and
-`drift`, and why a conformal interval keeps its coverage. [Are its tails
-heavy?](DIAGNOSTICS.md#are-its-tails-heavy) has the `drift` thresholds
-that flag fewer rows on heavy tails.
+See [Heavy tails move a squared loss](explanation/how-data-quality-checks-work.md#heavy-tails-move-a-squared-loss) for why outliers destabilize least squares and `sigma` while conformal intervals hold nominal coverage, and see [Are its tails heavy?](DIAGNOSTICS.md#are-its-tails-heavy) for calibrated `drift` thresholds under heavy tails.
 
 ```python
 import numpy as np
@@ -1002,7 +712,7 @@ import polars as pl
 
 from rheon import polars as rp
 
-# y = 0.5 x + noise from Student's t with 2 degrees of freedom: a stable relation, rare huge rows.
+# Simulate y = 0.5 * x + heavy-tailed Student-t(2) noise (constant relation, extreme outliers).
 rng = np.random.default_rng(4)
 n = 50_000
 x = rng.standard_normal(n)
@@ -1010,7 +720,7 @@ y = 0.5 * x + 0.3 * rng.standard_t(2, n)
 pl.DataFrame({"t": np.arange(n, dtype=float), "x": x, "y": y}).write_parquet("tails.parquet")
 lf = pl.scan_parquet("tails.parquet")
 
-# An audit, ewridge with its sigma, drift and conformal interval, and huber beside it.
+# Configure an audit alongside ewridge (with sigma, drift, and 90% conformal intervals) and huber.
 common = dict(targets=["y"], features=["x"], clock="t", gap_cap=5.0, half_life=200.0, coef_every=1)
 specs = [
     rp.spec.audit("audit", columns=["x", "y"]),
@@ -1019,14 +729,14 @@ specs = [
     ),
     rp.spec.huber("huber", **common),
 ]
-# Fit over the stream, and print what check() found.
+# Stream through all specs and print audit findings.
 bank = rp.ModelBank(specs)
 out = pl.concat(bank.fit_predict_batches(lf, chunk_size=10_000)).tail(40_000)
 shown = bank.check().select("severity", "code", "spec", "column", pl.col("value").round_sig_figs(3))
 for row in shown.iter_rows():
     print(*row)
 
-# How often each interval covers y, and how often drift fired.
+# Compare Gaussian vs. conformal 90% interval coverage and count false drift flags.
 ew = out.unnest("ewridge")
 gaussian = ew.select(
     ((pl.col("y") - pl.col("pred_y")).abs() <= 1.645 * pl.col("sigma_y")).mean()
@@ -1035,7 +745,7 @@ conformal = ew.select(pl.col("y").is_between(pl.col("lo_y"), pl.col("hi_y")).mea
 flagged = ew.select(pl.col("drift_y").sum()).item()
 print(f"90% interval from sigma covers {gaussian:.3f}; conformal covers {conformal:.3f}")
 print(f"sigma from {ew['sigma_y'].min():.3g} to {ew['sigma_y'].max():.3g}; drift flagged {flagged}")
-# How far each model's slope strays from 0.5.
+# Compare 99th-percentile slope error from the true 0.5 for ewridge vs. huber.
 for name in ["ewridge", "huber"]:
     slope = out.select(pl.col(name).struct.field("coef").list.get(1))  # coef: [intercept, x]
     within = slope.select((pl.all() - 0.5).abs().quantile(0.99)).item()
@@ -1050,52 +760,21 @@ ewridge  slope: 99% of rows within 0.224 of 0.5
 huber    slope: 99% of rows within 0.045 of 0.5
 ```
 
-The audit finds `y`'s largest value 175 robust standard deviations from
-its median. Over the last 40,000 rows, the 90% Gaussian interval built
-from `sigma` covered 95.2% of them, too wide on average, because
-`sigma` ranged from 0.52 to 6.99 as the large rows came and went. The
-conformal interval covered 89.9%. `drift` flagged 12 rows of a relation
-that never changed. `huber`'s slope stayed within 0.045 of 0.5 on 99% of
-the rows, and `ewridge`'s within 0.224.
+The audit flags `y` for a value `175` robust standard deviations from the median. Over the final 40,000 rows, the Gaussian 90% interval built from `sigma` over-covers at `95.2%` because spikes whip `sigma` between `0.52` and `6.99`, while `conformal` hits `89.9%`. Even though the true slope never changes, `drift` triggers 12 false alarms. Meanwhile `huber` keeps its slope within `0.045` of `0.5` on 99% of rows — five times tighter than `ewridge`'s `0.224`.
 
-**What to do.** Fit `huber` or `quantile` when the coefficients matter,
-and use `conformal` for an interval. Increase `drift_threshold` until a
-stretch known to be stable stays unflagged. Clipping a feature at a known
-bound, with `pl.col("x").clip(lo, hi)` in the query before the bank, keeps
-one bad value from moving the fit. Clip a target only when the extremes
-are errors, since clipping real targets biases the fit toward the middle.
+**What to do.** Switch to `huber` or `quantile` when coefficient stability matters, and use `conformal` for distribution-free prediction intervals. Increase `drift_threshold` until a known stable period triggers zero false alarms. You can clip extreme feature values at physical bounds via `pl.col("x").clip(lo, hi)` before the bank; clip targets only when extremes are known data errors, because clipping true target tails biases predictions toward the center.
 
 ## Leakage
 
-**A feature that contains the target makes every out-of-sample number a
-fiction.** It can be the target itself, joined under another name. It can
-be a window computed over rows that the target looks ahead to. Or it can
-be a target learned before it would have been known (Kaufman, Rosset and
-Perlich 2012). `check()` finds the first two when the feature is nearly
-the target. It cannot find the third, which is a matter of when a target is
-learned, and the spec's `embargo` is its fix.
+**Any feature that incorporates future target information invalidates every out-of-sample metric.** Common causes include joining the target under a second column name, computing a window over future rows, or learning a forward target early (Kaufman, Rosset, and Perlich 2012). `check()` flags the first two whenever a feature correlates almost perfectly with a target; preventing the third requires setting `embargo` on the spec.
 
 | code | severity | fires when |
 |---|---|---|
-| `leakage` | warning | a feature correlates with a target at 0.9999 or more, from an `ewridge`'s, `lasso`'s or `ew_cov`'s Gram, or a `marginal`'s pairs |
+| `leakage` | warning | a feature correlates with a target at `0.9999` or higher in an `ewridge`, `lasso`, or `ew_cov` Gram, or across `marginal` pairs |
 
-Clean fits reached a correlation of 0.991 at an R² of 0.99. A feature
-that is the target plus a thousandth of its spread read 0.999999. So the
-line catches a feature that is the target, and not one that merely
-predicts it well. It is a warning, not an error, because a correlation
-cannot tell a copy of the target from two other things. A relation
-measured with little noise passes it: any fit with an R² of 0.9998 or
-more, such as `y = 2x + 0.01 N(0, 1)` at 0.99999. So does a random walk
-against its own previous row once the stream is long. With no decay it
-passed on one seed of ten at 10,000 rows, five at 30,000 and nine at
-100,000.
+Clean fits with R² = `0.99` stayed at correlation `0.991`, whereas a target plus `0.001` standard deviations of noise reached `0.999999`. The finding stays at `warning` rather than `error` because near-unit correlation also arises legitimately in two cases. First, very low-noise relations with R² `0.9998` or higher (such as `y = 2x + 0.01 N(0, 1)` at `0.99999`) cross the threshold. Second, un-decayed random walks regressed on their own previous row cross it over long streams (1 of 10 seeds at 10,000 rows, 5 at 30,000, and 9 at 100,000).
 
-[A target that looks ahead leaks without its
-embargo](explanation/how-data-quality-checks-work.md#a-target-that-looks-ahead-leaks-without-its-embargo)
-explains why a target that looks `k` rows ahead needs an `embargo` of `k`.
-A target made as a column, as here, carries no delay of its own, so the
-embargo is the caller's to set
-([Learn targets known late](how-to/learn-targets-known-late.md)).
+See [A target that looks ahead leaks without its embargo](explanation/how-data-quality-checks-work.md#a-target-that-looks-ahead-leaks-without-its-embargo) for why a `k`-row forward target needs `embargo=k`. Because a precomputed target column carries no metadata about its look-ahead, you must supply `embargo` explicitly ([Learn targets known late](how-to/learn-targets-known-late.md)).
 
 ```python
 import numpy as np
@@ -1103,23 +782,23 @@ import polars as pl
 
 from rheon import polars as rp
 
-# Returns with no structure: nothing in the past predicts the next ten rows.
+# Simulate pure white-noise returns (zero true predictability over the next 10 rows).
 rng = np.random.default_rng(8)
 n = 20_000
 pl.DataFrame({"t": np.arange(n, dtype=float), "r": rng.standard_normal(n)}).write_parquet(
     "returns.parquet"
 )
-# The target, and two features meant to read only the past.
+# Build a 10-row forward target, a leaking feature (shifted the wrong way), and a valid past feature.
 lf = pl.scan_parquet("returns.parquet").with_columns(
-    fwd=pl.col("r").rolling_mean(10).shift(-10),  # the target: the mean return of the next ten rows
+    fwd=pl.col("r").rolling_mean(10).shift(-10),  # forward target: mean return over the next 10 rows
     past_bad=pl.col("r")
     .rolling_mean(10)
-    .shift(-10),  # meant as the last ten rows' mean, shifted the wrong way
-    past=pl.col("r").rolling_mean(10),  # the last ten rows' mean, this row included
+    .shift(-10),  # bug: shifted forward instead of backward, copying the target
+    past=pl.col("r").rolling_mean(10),  # valid backward mean over the last 10 rows
 )
 
 
-# One model of fwd on one feature, with or without an embargo.
+# Helper: fit a ridge regression on fwd and print check() findings and out-of-sample R².
 def run(feature, **embargo):
     """Fit a ridge regression of fwd on one feature; print the findings and the R²."""
     spec = rp.spec.ewridge(
@@ -1127,7 +806,7 @@ def run(feature, **embargo):
     )
     bank = rp.ModelBank([spec])
     out = pl.concat(bank.fit_predict_batches(lf, chunk_size=5_000)).unnest("m")
-    # The out-of-sample R² over the rows whose target is known.
+    # Compute out-of-sample R² over rows with both target and prediction.
     out = out.drop_nulls(["fwd", "pred_fwd"])
     r2 = out.select(
         1 - (pl.col("fwd") - pl.col("pred_fwd")).pow(2).mean() / pl.col("fwd").var()
@@ -1140,10 +819,10 @@ def run(feature, **embargo):
     print(f"{feature}, {'embargo 10' if embargo else 'no embargo'}: R² {r2:.3f}")
 
 
-# The leaking feature, the out-of-sample one, and the out-of-sample one under an embargo.
+# Compare the leaking feature, the valid feature without embargo, and the valid feature with embargo=10.
 run("past_bad")
 run("past")
-run("past", embargo=10.0)  # learn each row ten rows later, when its target is known
+run("past", embargo=10.0)  # hold each row 10 rows before learning its target
 ```
 
 ```text
@@ -1153,20 +832,9 @@ past, no embargo: R² 0.061
 past, embargo 10: R² -0.114
 ```
 
-`check()` finds `past_bad` correlating with the target at 1.0, and the
-R² of 1.000 confirms it. With the feature fixed to look back, and
-no embargo, a stream with nothing to predict shows an R² of 0.061, which
-is leakage that no check can see. With `embargo=10.0`, the R² is −0.114:
-a model chasing noise at a half-life of 50 rows predicts worse than the
-stream's mean would, which is the right answer for data with nothing in
-it.
+`check()` immediately flags `past_bad` at correlation `1.0`, matching its `1.000` R². Fixing the feature direction removes the direct copy, yet without an embargo the pure-noise stream still reports a spurious R² of `0.061` — timing leakage that correlation checks cannot detect. Adding `embargo=10.0` exposes the truth (`R² = −0.114`, since fitting noise at `half_life=50` predicts worse than the mean).
 
-**What to do.** Build each feature from rows at or before its own row, and
-check every `shift(-k)` in the query. Give a spec whose target looks ahead
-an `embargo` as long as the look-ahead, or make it a
-[formula target](GLOSSARY.md#fitting-a-model), whose window the bank
-waits out, with an `embargo` of at least its `window_size`. An R² that is too good on data you
-expected to be hard is itself a finding.
+**What to do.** Ensure every feature reads only rows at or before the current clock, and audit every `shift(-k)` in your query. Set `embargo` to at least the target's look-ahead horizon, or pass a [formula target](GLOSSARY.md#fitting-a-model) so the bank enforces an `embargo` at least as long as its `window_size`. Treat an unexpectedly high R² on a noisy problem as a leakage warning in itself.
 
 ## The clock
 
@@ -1176,53 +844,28 @@ expected to be hard is itself a finding.
 <a id="gaps"></a>
 <a id="irregular_clock"></a>
 
-**A model with a clock weighs each row by the time that has passed, so a
-clock that steps back, repeats or stalls changes what the model
-learns.** Each row's weight halves every `half_life` of clock. Two rows
-with the same stamp weigh the same. A clock that steps back has no
-elapsed time to decay by, and a long gap would decay the fit by all of it.
-The spec's clock policy decides each case, and `check()` reports what the
-policy met
-([Handle sessions, gaps and steps back](how-to/handle-sessions-gaps-and-steps-back.md)).
+**Because clocked models decay weights by elapsed clock time, backward steps, duplicate timestamps, and gaps directly change what a model learns.** Each learned row's weight halves every `half_life` clock units. Identical timestamps incur zero decay, backward steps have no valid elapsed time, and long outages would erase the entire fit without a cap. Your spec's clock policy governs each event, and `check()` reports what occurred ([Handle sessions, gaps and steps back](how-to/handle-sessions-gaps-and-steps-back.md)).
 
 | code | severity | fires when |
 |---|---|---|
-| `step_back` | warning | the clock stepped back within a group, a reset under `restart_after_step_back` or a stale row skipped under `on_step_back="skip"` |
-| `resets` | info | a model started over, at a `session_gap="reset"` or a step back: each start forgets what came before |
-| `duplicate_stamps` | info | from an audit: a row shares the clock of the row before |
-| `gaps` | info | from an audit: a step between rows reaches `gap_cap` |
-| `irregular_clock` | info | from an audit: the coefficient of variation of the regular steps is 0.5 or more |
+| `step_back` | warning | the clock stepped backward within a group (triggering a reset under `restart_after_step_back` or skipping a late row under `on_step_back="skip"`) |
+| `resets` | info | a model reset to empty state at a `session_gap="reset"` boundary or a backward step |
+| `duplicate_stamps` | info | (from `audit`) a row shares the exact same clock timestamp as the preceding row |
+| `gaps` | info | (from `audit`) a clock step reaches or exceeds `gap_cap` |
+| `irregular_clock` | info | (from `audit`) the coefficient of variation of regular clock steps is `0.5` or higher |
 
-For `irregular_clock`, steps drawn from an exponential, which is what
-arrivals at random times give, read 0.96 to 1.04. A clock whose steps
-vary uniformly between 0.5 and 1.5 read 0.29.
+For `irregular_clock`, exponentially spaced random arrivals produce coefficients of variation of `0.96` to `1.04`, whereas uniformly jittered steps in `[0.5, 1.5]` stay at `0.29`.
 
-**What each clock event does.** With `on_step_back="error"` and
-`restart_after_step_back` unset, the default, the bank refuses a chunk with
-any step back, before it learns any row of it. A step back larger than
-`restart_after_step_back` resets the model, which forgets everything, while
-one no larger is refused under `on_step_back="error"` or skipped as a stale
-row under `on_step_back="skip"` (producing an all-null output row without
-moving the group's clock or model state). Equal stamps are zero apart: no decay passes between them, and a window holds
-them together. That is right for two trades in one millisecond, and wrong
-for a row the feed sent twice, which then counts double. A step that
-reaches `gap_cap` is capped, so a quiet hour decays the fit by no more than
-`gap_cap`. It is also a clock break, where a model that keeps past rows by
-position, as a lag does, empties them. On an irregular clock, a half-life
-in clock units weighs rows by time, as it should. A lag or a window counted
-in rows means a different span of time on each row.
+**How clock events affect learning:**
 
-**An audit counts the clock as it ran.** Its clock table, `bank.audit(table="clock")`,
-takes each step as the time that passed, uncapped, so `step_max` is the
-longest quiet spell, not `gap_cap`. On a `Datetime` clock the step columns
-are `Duration`s in the column's unit. An audit reads the stream's clock,
-so it refuses a step back as a model does. To count the steps back
-instead, give it `restart_after_step_back=0.0`: each step back then
-resets its runs and its steps, keeps its counts, and shows in `step_back`
-and `resets`.
+- **Backward steps:** Under the default policy (`on_step_back="error"` with `restart_after_step_back` unset), the bank refuses the entire chunk before learning any row. Setting `restart_after_step_back` resets the model whenever a backward jump exceeds that threshold. Smaller backward steps either raise an error (`on_step_back="error"`) or are skipped as stale (`on_step_back="skip"`, writing an all-null output row without advancing clock or model state).
+- **Duplicate timestamps:** Zero elapsed time passes between tied rows, so neither decays relative to the other and clock windows group them together. This is natural for simultaneous trades in the same millisecond, but double-counts duplicate feed messages.
+- **Capped gaps:** Any step reaching `gap_cap` decays by at most `gap_cap` and triggers a clock break, clearing positional lag buffers because the previous row no longer represents the immediately preceding instant.
+- **Irregular spacing:** Half-lives specified in clock units automatically adjust for irregular arrival rates, whereas row-counted lags and windows span variable durations of wall-clock time.
 
-The recipe makes trades at random times, stamped in whole milliseconds. The
-feed sent 1% of them twice, and delivered 0.5% a few rows late.
+**Inspecting raw clock statistics with `audit`.** `bank.audit(table="clock")` records raw uncapped steps (so `step_max` shows the true longest quiet spell rather than `gap_cap`, returned as `Duration` columns on `Datetime` clocks). Because `audit` enforces the same step-back policy as any model, pass `restart_after_step_back=0.0` if you want it to count backward steps in `step_back` and `resets` instead of aborting on the first out-of-clock row.
+
+This recipe simulates irregular millisecond-stamped trades with 1% duplicate messages and 0.5% delayed rows:
 
 ```python
 import numpy as np
@@ -1230,14 +873,13 @@ import polars as pl
 
 from rheon import polars as rp
 
-# Trades at random times, in whole milliseconds, so some share a stamp. The feed sent 1% of them
-# twice, and delivered 0.5% of them a few rows after their place.
+# Simulate irregular millisecond-stamped trades with 1% duplicates and 0.5% out-of-order late rows.
 rng = np.random.default_rng(6)
 n = 10_000
 t = np.cumsum(rng.exponential(20.0, n)).round()
 x = rng.standard_normal(n)
 trades = pl.DataFrame({"t": t, "x": x, "y": 0.5 * x + rng.standard_normal(n)})
-# Move some rows a few places late, and send a copy of others.
+# Delay 0.5% of rows by 2-5 positions and duplicate 1% of rows.
 place = np.arange(n, dtype=float)
 late = rng.random(n) < 0.005
 place[late] += rng.integers(2, 6, late.sum())
@@ -1247,20 +889,19 @@ pl.concat([trades.with_columns(place=place), resent]).sort("place").drop("place"
 )
 lf = pl.scan_parquet("trades.parquet")
 
-# An audit and a ridge regression on the trades' clock.
+# Define an audit and ridge spec sharing clock="t" and gap_cap=200.
 audit = rp.spec.audit("audit", columns=["x", "y"], clock="t", gap_cap=200.0)
 model = rp.spec.ewridge(
     "ridge", targets=["y"], features=["x"], clock="t", gap_cap=200.0, half_life=5_000.0
 )
 
-# Left alone: every step back is refused.
+# 1. Default policy: the bank rejects the stream at the first backward step.
 try:
     rp.ModelBank([audit, model]).fit(lf)
 except ValueError as err:
     print(str(err).split(". ")[0])
 
-# Told that any step back starts the stream over, the model resets at each late row.
-# (The audit is left out: it reads the same clock, and would refuse the stream too.)
+# 2. Setting restart_after_step_back=0.0 resets the model on every late row (audit omitted to avoid refusal).
 restarting = rp.spec.ewridge(
     "ridge",
     targets=["y"],
@@ -1276,7 +917,7 @@ shown = bank.check().select("severity", "code", "spec", "column", pl.col("value"
 for row in shown.iter_rows():
     print(*row)
 
-# The fix: drop the rows sent twice, then put the rest in clock order.
+# 3. Fix: deduplicate rows and sort into clock order before feeding the bank.
 fixed = lf.unique(maintain_order=True).sort("t", maintain_order=True)
 bank = rp.ModelBank([audit, model])
 bank.fit(fixed)
@@ -1296,23 +937,9 @@ info irregular_clock audit t 0.969
 rows fed 10000, learned 10000
 ```
 
-Left alone, the bank refuses the stream at its first late row, and names
-the row. Told that any step back starts the stream over, the model
-resets at each late row: `check()` finds the steps back and the
-resets, each of which threw away everything learned. With the copies
-dropped and the rows sorted by their clock, every row is learned once. The
-audit then finds 2.5% of the rows sharing a millisecond with the row
-before, which is two trades at once, and steps whose coefficient of
-variation is 0.97, which is arrivals at random. Both are `info`, and
-both are what the data are.
+Under the default policy, the bank aborts at row 185 and names the exact step-back. Allowing resets on any backward step (`restart_after_step_back=0.0`) lets the run finish, but `check()` flags 65 resets — each wiping out the learned fit. Deduplicating and sorting fixes both problems so all 10,000 unique trades are learned once. The remaining `info` findings (`duplicate_stamps` at `2.5%` and `irregular_clock` at `0.97`) accurately reflect legitimate same-millisecond trades and Poisson arrivals.
 
-**What to do.** Sort each group by its clock in the query before the bank,
-with `sort("t", maintain_order=True)`, and drop rows sent twice with
-`unique(maintain_order=True)`, or with `unique(subset=[...])` on the
-columns that identify a row. Set `restart_after_step_back` only when a step
-back truly starts the stream over, such as a replayed day, and give the
-stream a `session` column when its clock starts again at each session. Set
-`gap_cap` to the longest quiet stretch that should decay the fit in full.
+**What to do.** Sort each group into clock order before the bank using `sort("t", maintain_order=True)`, and remove duplicate messages with `unique(maintain_order=True)` (or `unique(subset=[...])` on row-identifying keys). Reserve `restart_after_step_back` for genuine stream resets such as replayed days, supply a `session` column whenever clocks reset across sessions, and set `gap_cap` to the longest quiet interval that should apply full exponential decay.
 
 ## Too little data for the fit
 
@@ -1322,26 +949,17 @@ stream a `session` column when its clock starts again at each session. Set
 <a id="below_min_weight"></a>
 <a id="withheld"></a>
 
-**A group needs at least as many rows as its fit has coefficients, and a
-decayed fit needs a half-life long enough to gather the weight
-`min_weight` asks for.** A bank fits each group on its own rows, so a
-group that trades twice cannot determine three coefficients. A half-life
-too short for the stream's row rate caps the weight a model can ever
-gather. A half-life far longer than the stream leaves the fit far from
-its steady state (`settled_frac` low).
+**Every group needs enough rows to identify its coefficients, and every decaying spec needs a half-life long enough to clear `min_weight`.** Because each group maintains an independent model, a sparse group with two trades cannot solve for three parameters. A half-life too short for the arrival rate caps accumulated weight below `min_weight` forever. Conversely, a half-life far longer than the stream leaves `settled_frac` low and the fit far from steady state.
 
 | code | severity | fires when |
 |---|---|---|
-| `few_rows` | warning | a regression's group learned from fewer rows than its fit has coefficients for each target |
-| `group_sizes` | info | the largest group learned from 100 times the rows of the smallest or more |
-| `never_settled` | warning | a model has seen less than one half-life of clock (`settled_frac` below 0.5) |
-| `below_min_weight` | warning | the weight a model levels off at, `weight_sum_settled`, is below the spec's `min_weight`, so its predictions stay null |
-| `withheld` | warning | a model's last row had its predictions withheld, with the reason |
+| `few_rows` | warning | a regression group learned fewer rows than its number of coefficients per target |
+| `group_sizes` | info | the largest group learned at least `100×` as many rows as the smallest group |
+| `never_settled` | warning | a model elapsed less than one half-life of clock (`settled_frac < 0.5`) |
+| `below_min_weight` | warning | the model's steady-state weight ceiling (`weight_sum_settled`) falls below `min_weight`, keeping predictions null |
+| `withheld` | warning | the model's final row had its predictions withheld (naming the reason) |
 
-[Too little data leaves the fit to the
-ridge](explanation/how-data-quality-checks-work.md#too-little-data-leaves-the-fit-to-the-ridge)
-explains why, and the weight a half-life can gather. The [Warm-up
-gates](MODELS.md#warm-up-gates) section of MODELS.md lists the gates.
+See [Too little data leaves the fit to the ridge](explanation/how-data-quality-checks-work.md#too-little-data-leaves-the-fit-to-the-ridge) for the steady-state weight ceiling formula, and [Warm-up gates](MODELS.md#warm-up-gates) for all gate defaults.
 
 ```python
 import numpy as np
@@ -1349,14 +967,14 @@ import polars as pl
 
 from rheon import polars as rp
 
-# Forty stocks with the same relation y = 0.5 x0 + 0.3 x1 + noise: four trade often, the rest twice.
+# Simulate 40 stocks sharing y = 0.5 * x0 + 0.3 * x1 + noise: 4 liquid stocks (5,000 rows) and 36 illiquid (2 rows).
 rng = np.random.default_rng(10)
 rows = [5_000] * 4 + [2] * 36
 stock = np.repeat([f"S{i:02d}" for i in range(40)], rows)
 n = len(stock)
 x0, x1 = rng.standard_normal(n), rng.standard_normal(n)
 y = 0.5 * x0 + 0.3 * x1 + rng.standard_normal(n)
-# Shuffle the stocks' rows into one stream on one clock.
+# Interleave all stocks onto one shared clock.
 order = rng.permutation(n)
 pl.DataFrame(
     {
@@ -1371,7 +989,7 @@ lf = pl.scan_parquet("stocks.parquet")
 small = [f"S{i:02d}" for i in range(4, 40)]
 
 
-# One regression per group, with a minimum weight before it predicts.
+# Helper: fit grouped ewridge with min_weight=10 and report findings and small-stock prediction coverage.
 def run(query, group):
     """Fit a regression per group; count the findings by code, and the small stocks' predictions."""
     spec = rp.spec.ewridge(
@@ -1384,14 +1002,14 @@ def run(query, group):
     )
     bank = rp.ModelBank([spec])
     out = pl.concat(bank.fit_predict_batches(query, chunk_size=5_000)).unnest("ridge")
-    # The findings by code, and the share of the small stocks' rows predicted.
+    # Count findings per code and measure what share of illiquid-stock rows received predictions.
     for row in bank.check().group_by("severity", "code", maintain_order=True).len().iter_rows():
         print(*row)
     predicted = out.filter(pl.col("stock").is_in(small))["pred_y"].is_not_null().mean()
     print(f"the small stocks' rows predicted: {predicted:.0%}")
 
 
-# Each stock its own group, then the small ones pooled into one.
+# 1. Compare fitting each stock independently vs. pooling the 36 small stocks into one group.
 run(lf, "stock")
 print("-- the small stocks pooled into one group --")
 pooled = lf.with_columns(
@@ -1400,7 +1018,7 @@ pooled = lf.with_columns(
 run(pooled, "pool")
 
 print("-- half-lives that do not suit the stream --")
-# One half-life too short for the row rate, one far longer than the stream.
+# 2. Demonstrate a half-life too short for min_weight and a half-life far longer than the stream.
 specs = [
     rp.spec.ewridge(
         "short",
@@ -1415,7 +1033,7 @@ specs = [
         "long", targets=["y"], features=["x0", "x1"], clock="t", gap_cap=5.0, half_life=100_000.0
     ),
 ]
-# Fit both, and what check() says of each.
+# Fit both specs and inspect their check() warnings and thresholds.
 bank = rp.ModelBank(specs)
 bank.fit(lf)
 shown = bank.check().select(
@@ -1439,24 +1057,9 @@ warning withheld short None None
 warning never_settled long 0.13 0.5
 ```
 
-The first lines count the findings by code. Grouped by stock, each of the
-36 small stocks learned from 2 rows for 3 coefficients. `check()` finds
-that on all 36, with the coefficients set by the ridge rather than the
-data, and the predictions withheld. One `group_sizes` finding notes the
-sizes 2,500 times apart. Not one of the small stocks' rows is predicted.
-Pooled into one group, the small stocks share one fit, `check()` finds
-nothing, and 86% of their rows are predicted, the rest before the pool met
-`min_weight`. A
-half-life of 2 rows levels off at a weight of 3.41, below the `min_weight` of
-10 it was given, so its predictions stay null. A half-life of 100,000 rows
-over a stream of 20,072 has reached 0.13 of its ceiling, so its fit
-is still far from its steady state.
+Grouped individually, all 36 thin stocks learn only 2 rows for 3 parameters, triggering `few_rows`, `low_support`, and `withheld` on every one (plus `group_sizes` for the `2,500×` imbalance) and leaving 0% of their rows predicted. Pooling them into one `"rest"` group clears every warning and predicts 86% of their rows (withholding only the first 10 warm-up rows). In the second test, `half_life=2` caps steady-state weight at `3.41` — permanently below `min_weight=10` — while `half_life=100_000` over `20,072` rows reaches only `settled_frac = 0.13`.
 
-**What to do.** Pool groups too small to fit, with `pl.when` in the query
-before the bank as the recipe does, or fit them with fewer features. Pick
-a half-life that gathers `min_weight` at the stream's row rate, or lower
-`min_weight`. When a stream is shorter than its half-life, feed more
-history, or shorten the half-life.
+**What to do.** Pool thin groups with `pl.when` before the bank (or reduce feature count for sparse groups). Choose a `half_life` long enough to clear `min_weight` at your stream's arrival rate, or lower `min_weight`. When a stream is shorter than one half-life, supply more history or shorten `half_life`.
 
 ## Delayed conformal feedback
 
@@ -1521,35 +1124,38 @@ def run(label, rate):
     print(f"{label:12} covered {cov:.1%}, mean half-width {half_width:.2f}")
 
 
-# Compare the fixed default rate against the delay-aware rate.
-run("default 0.05", 0.05)
+# Compare a fixed rate against the delay-aware default.
+run("fixed 0.05", 0.05)
 run("auto", "auto")
 ```
 
 ```text
 warning conformal_delay ridge t 3.09
-default 0.05 covered 89.4%, mean half-width 3.19
+fixed 0.05   covered 89.4%, mean half-width 3.19
 auto         covered 89.7%, mean half-width 1.62
 ```
 
-With 300 rows waiting, the default rate of `0.05` gives a loop gain of `3.09`,
+With 300 rows waiting, a fixed rate of `0.05` gives a loop gain of `3.09`,
 past the stability edge: `check()` warns, and the mean half-width doubles to
-`3.19` against the true Gaussian half-width of `1.64`. Setting
-`conformal_rate="auto"` scales the step by the waiting count, clears the
+`3.19` against the true Gaussian half-width of `1.64`. `"auto"`, the default
+on a delayed spec, scales the step by the waiting count, clears the
 warning, and holds `89.7%` coverage at a half-width of `1.62`.
 
-**What to do.** Set `conformal_rate="auto"` on any spec that combines
-`conformal` with `embargo` or `label_clock`, or lower `conformal_rate` to about
+**What to do.** Leave `conformal_rate` at `"auto"`, its default on a spec
+with `embargo` or `label_clock`. A spec loaded from a dict, JSON, TOML or
+saved bank written without the key keeps the fixed `0.05`, so set `"auto"`
+there. Or lower `conformal_rate` to about
 `0.05 / (1 + 0.1 * g(alpha) * n)` (about `0.05 / (1 + n / 48)` at 90%
 coverage).
 
 ## Sources
 
-Each claim on this page that is not measured here rests on one of these.
+Every theoretical claim on this reference page not derived empirically here comes from:
 
-| source | for |
+| reference | topic |
 |---|---|
-| Belsley, D. A., Kuh, E. and Welsch, R. E. (1980). *Regression Diagnostics*. Wiley. | condition indexes |
-| Dickey, D. A. and Fuller, W. A. (1979). Distribution of the estimators for autoregressive time series with a unit root. *Journal of the American Statistical Association* 74(366), 427–431. | the unit-root statistic `random_walk` reads |
-| Granger, C. W. J. and Newbold, P. (1974). Spurious regressions in econometrics. *Journal of Econometrics* 2(2), 111–120. | a regression of one random walk on another |
-| Kaufman, S., Rosset, S. and Perlich, C. (2012). Leakage in data mining: formulation, detection, and avoidance. *ACM Transactions on Knowledge Discovery from Data* 6(4). | leakage |
+| Belsley, D. A., Kuh, E., and Welsch, R. E. (1980). *Regression Diagnostics*. Wiley. | condition indexes |
+| Dickey, D. A., and Fuller, W. A. (1979). Distribution of the estimators for autoregressive time series with a unit root. *Journal of the American Statistical Association* 74(366), 427–431. | unit-root test behind `random_walk` |
+| Granger, C. W. J., and Newbold, P. (1974). Spurious regressions in econometrics. *Journal of Econometrics* 2(2), 111–120. | spurious slopes between independent random walks |
+| Kaufman, S., Rosset, S., and Perlich, C. (2012). Leakage in data mining: formulation, detection, and avoidance. *ACM Transactions on Knowledge Discovery from Data* 6(4). | data leakage taxonomy |
+| MacKinnon, J. G. (2010). Critical values for cointegration tests. Queen's Economics Department Working Paper No. 1227. | 1% finite-sample critical values `tau_c(n)` for `random_walk` |

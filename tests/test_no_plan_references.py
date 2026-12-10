@@ -21,6 +21,7 @@ from __future__ import annotations
 import ast
 import importlib
 import inspect
+import posixpath
 import re
 import subprocess
 import sys
@@ -38,13 +39,12 @@ REFERENCE = REPO / "docs" / "reference"
 
 
 def records() -> list[str]:
-    """Each document ``docs/README.md`` lists under *Records*, by its file
-    name without the extension, the plan aside (it has a pattern of its
-    own). Read from the table, so a record filed there is held at once
-    (task 270, review 9's R4-6: ``HUBER.md`` was filed and not held)."""
-    text = (REPO / "docs" / "README.md").read_text(encoding="utf-8")
-    section = text.split("\n## Records\n", 1)[1].split("\n## ", 1)[0]
-    names = re.findall(r"^\| \[([^\]]+)\]\(", section, flags=re.M)
+    """Each document ``docs/records/README.md`` lists, by its file name
+    without the extension, the plan aside (it has a pattern of its own).
+    Read from the table, so a record filed there is held at once (task 270,
+    review 9's R4-6: ``HUBER.md`` was filed and not held)."""
+    text = (REPO / "docs" / "records" / "README.md").read_text(encoding="utf-8")
+    names = re.findall(r"^\| \[([^\]]+)\]\(", text, flags=re.M)
     stems = {name.rsplit(".", 1)[0] for name in names}
     return sorted(stems - {"PLAN"}, key=lambda s: (-len(s), s))
 
@@ -85,6 +85,13 @@ FILES: list[str] = [
     "docs/DATA-QUALITY.md",
     "docs/CALIBRATION.md",
     "docs/MODELS.md",
+    "docs/models/regression.md",
+    "docs/models/forecasting-and-trees.md",
+    "docs/models/covariance-and-moments.md",
+    "docs/models/volatility-and-distributions.md",
+    "docs/models/clustering.md",
+    "docs/models/regimes.md",
+    "docs/models/bandits-anomalies.md",
     "docs/WINDOWS.md",
     "docs/RUNNER.md",
     "docs/STATE-WORKFLOW.md",
@@ -151,11 +158,12 @@ FILES: list[str] = [
     "docs/how-to/evaluate-an-output-frame.md",
     "docs/how-to/decide-when-a-model-is-ready.md",
     "docs/how-to/put-an-interval-on-a-prediction.md",
-    "docs/how-to/choose-settings-by-hand.md",
     "docs/how-to/choose-a-ridge-and-half-life.md",
     "docs/how-to/choose-a-changepoint-hazard.md",
-    "docs/how-to/pool-grams.md",
     "docs/how-to/flag-joint-outliers.md",
+    "docs/how-to/detect-streaming-anomalies.md",
+    "docs/how-to/track-exponentially-weighted-moments.md",
+    "docs/how-to/invert-a-window-formula.md",
     "docs/how-to/track-principal-components.md",
     "docs/how-to/find-which-series-leads.md",
     "docs/how-to/screen-features-against-a-target.md",
@@ -172,7 +180,6 @@ FILES: list[str] = [
     "docs/how-to/checkpoint-a-pipeline-of-stages.md",
     "docs/how-to/run-a-bank-from-rust.md",
     "docs/how-to/keep-kmeans-centers-on-the-data.md",
-    "docs/how-to/choose-micro-eps.md",
     "docs/how-to/choose-a-covariance-type.md",
     "docs/how-to/read-a-sequential-test.md",
     "docs/how-to/keep-hmm-states-on-their-regimes.md",
@@ -184,6 +191,8 @@ FILES: list[str] = [
     "docs/tutorials/stream-from-parquet.md",
     "docs/tutorials/local-fit-with-a-clock.md",
     "docs/tutorials/fit-save-and-serve.md",
+    "docs/tutorials/multi-asset-panel-pipeline.md",
+    "docs/tutorials/monitor-and-diagnose-a-stream.md",
     *sorted(str(p.relative_to(REPO)) for p in REFERENCE.glob("*.rst")),
     "docs/how-to/choose-a-model.md",
     "docs/how-to/calibrate-a-score-with-isotonic-regression.md",
@@ -218,22 +227,22 @@ FILES: list[str] = [
     "docs/explanation/how-data-quality-checks-work.md",
     "docs/explanation/asynchronous-series.md",
     "docs/how-to/blend-each-session-with-the-long-run.md",
-    "docs/how-to/check-a-fit-is-determined.md",
     "docs/how-to/choose-when-ewridge-solves.md",
     "docs/how-to/fit-a-ridge-from-a-gram.md",
-    "docs/how-to/fit-huber-on-a-gram.md",
     "docs/how-to/fit-hundreds-of-features.md",
-    "docs/how-to/fit-per-block-coefficients.md",
     "docs/how-to/read-grams-from-saved-files.md",
     "docs/how-to/resume-a-window-run.md",
     "docs/how-to/select-columns-stably-over-weeks.md",
     "docs/how-to/start-from-a-prior-fit.md",
-    "docs/how-to/store-a-compact-gram.md",
     "docs/how-to/test-a-detector-on-known-truth.md",
     "docs/FEATURES.md",
     "docs/HIGHLIGHTS.md",
+    "docs/CHEATSHEET.md",
+    "docs/TROUBLESHOOTING.md",
     "docs/VERSIONS.md",
     "docs/EXAMPLE-DATA.md",
+    "docs/explanation/coming-from-other-libraries.md",
+    "docs/contributing/README.md",
     "docs/contributing/add-an-output-or-a-parameter.md",
     "docs/contributing/iterate-on-a-change.md",
     "docs/contributing/merge-a-wave-of-branches.md",
@@ -677,13 +686,24 @@ def test_the_state_workflow_page_cites_no_label_of_its_research():
 
 
 def test_every_guide_is_held():
-    """The rule covers the README, every guide in the *Guides* table of
-    `docs/README.md`, `CONTRIBUTING.md` and `llms.txt` (CLAUDE.md, Style),
-    so each is in ``FILES``. A guide added to the table is held from the
-    day it is listed, not when someone remembers to add it here."""
+    """The rule covers the README, every guide in the *Guides* tables of
+    `docs/README.md` and `docs/contributing/README.md`, `CONTRIBUTING.md`,
+    and `llms.txt` (CLAUDE.md, Style), so each is in ``FILES``. A guide
+    added to either table is held from the day it is listed, not when
+    someone remembers to add it here."""
     index = (REPO / "docs" / "README.md").read_text(encoding="utf-8")
     table = index.split("\n## Guides\n", 1)[1].split("\n## ", 1)[0]
-    guides = [f"docs/{name}" for name in re.findall(r"^\| \[[^\]]+\]\(([^)#]+)\)", table, re.M)]
+    guides = [
+        posixpath.normpath(f"docs/{name}")
+        for name in re.findall(r"^\| \[[^\]]+\]\(([^)#]+)\)", table, re.M)
+    ]
+    contrib = (REPO / "docs" / "contributing" / "README.md").read_text(encoding="utf-8")
+    contrib_table = contrib.split("\n## Guides\n", 1)[1].split("\n## ", 1)[0]
+    guides.append("docs/contributing/README.md")
+    guides.extend(
+        posixpath.normpath(f"docs/contributing/{name}")
+        for name in re.findall(r"^\| \[[^\]]+\]\(([^)#]+)\)", contrib_table, re.M)
+    )
     assert len(guides) >= 15, guides
     held = set(FILES)
     missing = [p for p in ["README.md", "CONTRIBUTING.md", "llms.txt", *guides] if p not in held]

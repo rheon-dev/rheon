@@ -1,84 +1,55 @@
 <!-- kind: how-to -->
 # Keep `hmm` states on their regimes
 
-This how-to is for anyone who fits `hmm` to name the regime a stream is
-in, and wants each hidden state to stay one regime of the data. It tells
-the filter (the model's row-by-row estimate of which state the stream
-is in) that regimes last, with a sticky transition prior, and keeps a
-single extreme row from capturing a state. It also reads each row's
-regime again once later rows are in, with `smooth_lag`.
+Keep streaming hidden Markov model (`hmm`) states locked onto true data regimes instead of flipping on noise or getting hijacked by isolated outliers. Supply a sticky transition prior when regimes persist, refine past regime estimates with `smooth_lag`, and guard state means against extreme spikes.
 
 ## Prerequisites
 
-These steps need the library, a stream and a spec:
+Prepare the environment, stream, and base `hmm` settings before tuning regime tracking:
 
-- rheon installed with Polars, and numpy to make the second example's data.
-- A stream of numeric
-  [feature](../GLOSSARY.md#the-model-bank-and-what-it-reads) columns,
-  saved as a file in clock order, to read back with `pl.scan_parquet`.
-- An [`hmm`](../MODELS.md#hmm--which-regime-are-we-in) spec: the number
-  of regimes in `n_components`, and a small `precision_prior`, a ridge on
-  each state's covariance in the features' squared units. Under the default
-  `covariance_type = "full"`, and under `"diag"` and `"spherical"` (one
-  variance a state), a model that learns reads the ridge only where every
-  feature's pooled variance is 0: each state's covariance forgets toward a
-  prior worth `prior_rows` rows instead. `covariance_prior` and
-  `covariance_weight` give hmmlearn's conjugate prior in its place.
-- A rough length for a regime, in rows.
+- rheon installed with Polars, plus NumPy to generate the third recipe's data.
+- A clock-ordered Parquet file of numeric [feature](../GLOSSARY.md#the-model-bank-and-what-it-reads) columns scanned with `pl.scan_parquet`.
+- An [`hmm`](../models/regimes.md#hmm--which-regime-are-we-in) spec setting `n_components` and a small `precision_prior` ridge (in squared feature units). Under the default `covariance_type = "full"`, `"diag"`, or `"spherical"` (one variance per state), a learning model pulls each state's covariance toward the pooled within-state covariance with weight `prior_rows`. It falls back to `precision_prior` only when every feature's pooled variance is `0`. Pass `covariance_prior` and `covariance_weight` for hmmlearn's conjugate prior instead.
+- A rough estimate of expected regime duration in rows.
 
 ## Tell the filter that regimes last
 
-Use a sticky prior when one row says little about its regime, such as
-returns whose spread changes. The filter carries what the rows before have
-shown into each row's answer through a transition matrix, the chance of
-each state given the last. A prior that makes staying likely lets it weigh
-each row against those before it.
+When individual observations carry weak regime evidence—such as volatility shifts where returns share mean zero—the filter relies on its transition matrix to carry information across consecutive rows. A sticky transition prior favors remaining in the active state so noise on one row does not cause rapid state chatter.
 
-1. **Give `transition=` a matrix whose diagonal is near 1,** flattened row
-   by row. For regimes of about 500 rows, a chance of 0.002 a row to leave
-   gives `[0.998, 0.002, 0.002, 0.998]`.
-2. **Give `transition_prior=` the prior's weight,** such as `500.0`. It
-   is a pseudo-count per cell: with `transition` given, each row of the
-   prior counts as `transition_prior × n_components` transitions, so
-   `500.0` at two states counts as 1,000. The matrix learned from the rows
-   starts at the given one and moves from it as the counts grow.
-3. **Add the specs to the query with `rheon.fit_predict(specs)`.**
+1. **Pass a diagonally dominant `transition=` matrix,** flattened row by row. For regimes averaging ~500 rows (leaving probability `0.002` per row), set `[0.998, 0.002, 0.002, 0.998]`.
+2. **Set `transition_prior=` to weight that prior,** such as `500.0`. `transition_prior` is a pseudo-count per cell: with `transition` supplied, each row of the matrix starts with weight `transition_prior × n_components` (`1,000` transitions per row for two states at `500.0`). The learned transition matrix starts there and adapts gradually as observations accumulate.
+3. **Pass the specs to `rheon.fit_predict(specs)`.**
 4. **Run the query with `collect()`.**
-5. **Read each row's `state`.** The states are numbered as they were
-   seeded, so match them to your regimes on rows you know.
+5. **Inspect `state` on each row.** State indices follow seeding order, so map indices to regime names using a known stretch.
 
-This code makes the stream of [Detect changes and
-regimes](choose-a-model.md#detect-changes-and-regimes): two series whose
-returns take turns, 500 rows at a time, between a calm regime and one 2.7
-times as wide, made with `rp.sim.regimes`. It fits the filter under the
-default prior and under a sticky one, and scores the rows after seeding:
+This example builds the alternating-volatility stream from [Detect changes and regimes](choose-a-model.md#detect-changes-and-regimes) (two series switching every 500 rows between calm and `2.7×` wider returns via `rp.sim.regimes`) and compares the default prior against a sticky prior:
 
 ```python
 import polars as pl
 from rheon import polars as rp
 
-# Two series whose returns take turns, 500 rows a regime, and the regime each row was drawn in.
+# Simulate two series switching every 500 rows between calm and 2.7x higher volatility.
 sim = rp.sim.regimes(
     2, states=[0.3, 0.3], transition=[[0.0, 1.0], [1.0, 0.0]],
     n_blocks=6, rows_per_block=500,
-    scale_state=[0.0, 1.0],                                   # regime 1's returns are e = 2.7 times as wide
+    scale_state=[0.0, 1.0],                                   # regime 1 volatility scales by exp(1) = 2.7x
     seed=3,
 )
 truth = sim["truth_rows"].select("t", regime="state")
 sim["rows"].join(truth, on="t").write_parquet("regimes.parquet")
-returns = pl.scan_parquet("regimes.parquet").with_columns(pl.col("x_1", "x_2").diff())   # from the levels
+returns = pl.scan_parquet("regimes.parquet").with_columns(pl.col("x_1", "x_2").diff())   # convert levels to returns
 
-# 1 and 2. The same filter under the default prior and under a sticky one.
+# 1 and 2. Compare the default transition prior against a sticky 500-row prior.
 common = dict(features=["x_1", "x_2"], n_components=2, half_life=float("inf"), precision_prior=1e-2, warm_rows=500)
 specs = [
     rp.spec.hmm("default", **common),
     rp.spec.hmm("sticky", **common, transition=[0.998, 0.002, 0.002, 0.998], transition_prior=500.0),
 ]
-# 3 to 5. Add both specs, run, and read the share of the rows after seeding each puts in its true regime.
+# 3 to 5. Fit both specs and compute post-seeding regime agreement (up to state permutation).
 out = returns.rheon.fit_predict(specs).collect().filter(pl.col("t") >= 500)
 for name in ("default", "sticky"):
     agree = (out[name].struct.field("state") == out["regime"]).mean()
-    print(f"{name}: {max(agree, 1 - agree):.0%} of the rows in their true regime")   # read either numbering
+    print(f"{name}: {max(agree, 1 - agree):.0%} of the rows in their true regime")   # invariant to 0/1 swap
 ```
 
 ```text
@@ -88,31 +59,21 @@ sticky: 93% of the rows in their true regime
 
 ## Read each row's regime again with later rows
 
-**A row's `state` is read before the row, from the rows up to it. To read
-each row's regime with the rows after it as well, give `smooth_lag`.**
-The fixed-lag smoother writes, on each row, `smoothed_state<j>` for the
-row `smooth_lag` learned rows earlier, and that row's clock in
-`smoothed_for`. It never feeds back into the filter, so `state` and the
-fit are the same with or without it.
+**Online `state` uses strictly prior rows.** Pass `smooth_lag` to emit fixed-lag smoothed probabilities incorporating subsequent observations. On each row, the smoother writes `smoothed_state<j>` for the observation `smooth_lag` learned rows back alongside that observation's clock in `smoothed_for`. Smoothing never feeds back into the online filter, so `state` and learned parameters remain identical with or without `smooth_lag`.
 
-1. **Give the spec a `clock`, with its `gap_cap`,** so that
-   `smoothed_for` names each smoothed row by its clock.
-2. **Give `smooth_lag` the learned rows to wait,** such as 50. A longer
-   lag reads more later rows, and holds `8·k·(2·lag + 2) + 16·lag` bytes
-   a group for `k` features, within `max_state_bytes`.
-3. **Join the smoothed probabilities back to their rows on the clock,**
-   from `smoothed_for`.
+1. **Configure a `clock` and `gap_cap`** so `smoothed_for` identifies each smoothed row by clock value.
+2. **Set `smooth_lag` to the lookback lag in learned rows** (for example `50`). Larger lags incorporate more future evidence and use `8·k·(2·lag + 2) + 16·lag` bytes per group for `k` features within `max_state_bytes`.
+3. **Join smoothed probabilities back onto the stream by matching `smoothed_for` to the clock.**
 
-This code smooths the sticky filter of the first recipe, and scores the
-filter and the smoother on the same rows:
+This example attaches a 50-row fixed-lag smoother to the sticky filter and compares filtered versus smoothed accuracy:
 
 ```python
-# 1 and 2. The sticky filter, with a clock and a smoother 50 learned rows behind.
+# 1 and 2. Add a clock and a 50-row fixed-lag smoother to the sticky HMM.
 smoothed = rp.spec.hmm("smoothed", clock="t", gap_cap=1.0, smooth_lag=50, **common,
                        transition=[0.998, 0.002, 0.002, 0.998], transition_prior=500.0)
 rows = returns.rheon.fit_predict([smoothed]).collect().select("t", "regime", pl.col("smoothed").struct.unnest())
 
-# 3. Each row's state from the smoother 50 rows later, joined back on the clock.
+# 3. Join smoothed_state1 back onto each row's clock via smoothed_for and compare accuracy.
 later = rows.select(t="smoothed_for", later_state=(pl.col("smoothed_state1") > 0.5).cast(pl.Int64)).drop_nulls()
 scored = rows.join(later, on="t").filter(pl.col("t") >= 500)
 for name, column in (("filter", "state"), ("smoother", "later_state")):
@@ -125,71 +86,55 @@ for name, column in (("filter", "state"), ("smoother", "later_state")):
 smoother: 96% of the rows in their true regime
 ```
 
-The smoother puts more rows in their true regime. After a switch the
-filter needs a few rows to see that the regime has changed, and the
-smoother has seen them.
+Fixed-lag smoothing lifts regime accuracy from `93%` to `96%` by retroactively resolving the first few rows right after each regime switch once post-switch data confirms the change.
 
 ## Keep an extreme row from capturing a state
 
-Use these steps when the stream can hold a row far outside the rest, such
-as a bad tick. Such a row can be captured by one state, moving that
-state's mean far from the data. A state that then stops winning rows keeps
-that mean, so the model is left one state short.
+An extreme spike—such as a corrupted tick—can pull one hidden state's mean far away from normal data. Once stranded there, that state never wins another normal row, collapsing a two-state model down to one active state.
 
-1. **Choose a guard:**
+1. **Select one of three guards against outlier capture:**
 
-   | guard | when | what to watch |
+   | guard | when to use | trade-off |
    |---|---|---|
-   | clip the features with Polars' `clip()` in the query before the bank | in general | set the bounds where the clean rows do not reach |
-   | give the states with `means` and `covs`, and let only the transitions learn with `params="t"` | you know the regimes in advance | the states no longer follow the stream |
-   | give `means` and `covs`, let the means learn with `params="tm"`, and anchor them with a large `means_weight` | you know the regimes roughly | `means_weight` counts rows: at 1,000 a mean moves as if it had already seen 1,000 rows at the given mean |
+   | clip features with Polars' `clip()` before the bank | General default for unknown regimes | Set bounds comfortably outside clean data |
+   | supply fixed `means` and `covs` with `params="t"` so only transitions learn | Regimes are known ahead of time | Emission means and covariances cannot adapt to drift |
+   | supply `means` and `covs` with `params="tm"` and a large `means_weight` | Regimes are roughly known and may drift slowly | `means_weight` (must be positive) acts as pseudo-rows anchoring each mean—e.g. `1,000` anchors as strongly as 1,000 prior rows |
 
-   A larger `prior_rows` is no guard: it pulls covariances, and the row
-   drags the mean of the state that takes it. On the stream below the raw
-   rows left the same share in their true state at `prior_rows` of 2, 20
-   and 200. Nor is `learn=False` alone: it freezes the transitions too, at
-   uniform unless you give `transition`, and `state` reads the largest
-   `predicted_state<j>`, which then ties on every row.
-
-2. **Add the spec to the query with `rheon.fit_predict([hidden])`.**
+   Increasing `prior_rows` does not prevent capture because `prior_rows` regularizes covariances while leaving state means unprotected (on the synthetic stream here, `prior_rows` of `2`, `20`, and `200` all fail identically on raw rows). Setting `learn=False` alone is insufficient without `transition`: frozen uniform transitions cause `predicted_state<j>` to tie on every row.
+2. **Pass the spec to `rheon.fit_predict([hidden])`.**
 3. **Run the query with `collect()`.**
-4. **Count the rows each state holds** over a stretch after the extreme
-   row.
+4. **Check state occupancy counts** over rows following the spike.
 
-This code makes two overlapping blobs and a sticky chain that switches
-between them about once in 200 rows. It plants one row at (1000, 1000),
-and fits the filter on the raw rows and on rows clipped to ±5. Then it
-fits the raw rows from the planted states, with the states held and with
-the means anchored:
+This example simulates two overlapping 2D clusters with a sticky chain (`0.5%` switch rate per row) and plants one extreme outlier at `(1000, 1000)` on row 2,000. It compares raw inputs, clipped inputs (`±5`), held emissions (`params="t"`), and anchored means (`params="tm"`, `means_weight=1_000.0`):
 
 ```python
 import numpy as np
 import polars as pl
 from rheon import polars as rp
 
-# A sticky two-state chain, two overlapping blobs it switches between, and one extreme row.
+# Simulate a sticky two-state chain over overlapping clusters and inject one extreme spike at row 2,000.
 rng = np.random.default_rng(12)
 n = 6_000
 state = np.zeros(n, dtype=int)
-for i in range(1, n):                                         # each row has a 0.5% chance of a switch
+for i in range(1, n):                                         # 0.5% probability of switching regimes per row
     state[i] = 1 - state[i - 1] if rng.random() < 0.005 else state[i - 1]
 xy = np.array([[-0.75, -0.75], [0.75, 0.75]])[state] + rng.standard_normal((n, 2))
-xy[2_000] = [1_000.0, 1_000.0]                                # the extreme row
+xy[2_000] = [1_000.0, 1_000.0]                                # isolated extreme outlier
 pl.DataFrame({"x": xy[:, 0], "y": xy[:, 1], "truth": state}).write_parquet("states.parquet")
 
-# 1. The same filter on the raw rows and on rows clipped before the bank.
+# 1. Fit the same online HMM on raw features vs. features clipped to [-5, 5].
 hidden = rp.spec.hmm("hidden", features=["x", "y"], n_components=2, precision_prior=1e-2,
                      warm_rows=500, half_life=float("inf"))
 raw = pl.scan_parquet("states.parquet")
 clipped = raw.with_columns(pl.col("x", "y").clip(-5.0, 5.0))
-# 2 to 4. Add the spec, run, and read the last 3,000 rows: the share in their true state, and the rows each state holds.
+# 2 to 4. Evaluate accuracy and per-state row counts across the final 3,000 rows.
 for name, query in (("raw", raw), ("clipped", clipped)):
     rows = query.rheon.fit_predict([hidden]).collect().unnest("hidden").tail(3_000)
     agree = (rows["state"] == rows["truth"]).mean()
     held = [(rows["state"] == s).sum() for s in (0, 1)]
     print(f"{name}: {max(agree, 1 - agree):.0%} in their true state; state 0 holds {held[0]} rows, state 1 {held[1]}")
 
-# The planted states given, flattened: only the transitions learn, or the means learn too at 1,000 rows' weight.
+# Test known emissions on raw rows: transitions only (params="t") vs. anchored means (means_weight=1,000).
 given = dict(features=["x", "y"], n_components=2, precision_prior=1e-2, half_life=float("inf"),
              means=[-0.75, -0.75, 0.75, 0.75], covs=[1.0, 0.0, 0.0, 1.0] * 2)
 for name, spec in (("held", rp.spec.hmm("hidden", params="t", **given)),
@@ -207,27 +152,40 @@ held: 97% in their true state; state 0 holds 1561 rows, state 1 1439
 anchored: 95% in their true state; state 0 holds 1674 rows, state 1 1326
 ```
 
-On the raw rows one state took the extreme row and never won another, so
-every later row went to the other state. Clipped, both states keep their
-blobs, and so do the given states, held or anchored, on the raw rows.
+On the raw stream, state 1 absorbs the `(1000, 1000)` outlier and holds `0` of the final `3,000` rows, collapsing accuracy to `53%`. Clipping (`93%`), held emissions (`97%`), and anchored means (`95%`) all keep both states active and balanced.
+
+## Key parameters
+
+Control state persistence, retrospective smoothing, outlier anchoring, and seeding with these core `hmm` parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `n_components` | required | Number of hidden regimes (`2` to `1,024`). |
+| `precision_prior` | required | Positive ridge on each state covariance in squared feature units. |
+| `transition` / `transition_prior` | uniform / `1.0` per cell | Prior transition matrix and pseudo-count per cell keeping regimes sticky across noisy rows. |
+| `smooth_lag` | `None` | Fixed-lag smoother lookback in learned rows, writing `smoothed_state<j>` and `smoothed_for` without altering online filtering. |
+| `params` / `means_weight` | `"tmc"` / `1.0` | Subset of `"tmc"` (`t` transitions, `m` means, `c` covariances) that learns, plus pseudo-row anchor weight on given `means`. |
+| `warm_rows` | `max(1_000, n_components)` | Learned rows buffered to seed states before filtering begins when `means` and `covs` are omitted. |
 
 ## Check that it worked
 
-Count the rows each state holds over a recent stretch, and, on rows whose
-regime you know, the share in their true state, as the recipes do.
+Inspect recent state counts alongside regime agreement on a labeled or simulated stretch. Every active regime should retain balanced occupancy without collapsing onto a single state.
 
 | what you see | what it means | what to do |
 |---|---|---|
-| few rows in their true regime, where a regime shows only over many rows, such as a spread that widens | one row says little about its regime, and the default prior does not say that regimes last | give a sticky `transition` and a `transition_prior` |
-| one state holds no rows over a long stretch | an extreme row captured it | clip the features before the bank, or give the states with `params="t"` |
-| every row reads `state` 0 under `learn=False` | the frozen transitions are uniform, so the predicted probabilities tie | give a sticky `transition`, or learn the transitions with `params="t"` |
-| every field but `weight_sum`, `settled_frac`, `withheld_reason` and `coef` null | the group has not yet had `warm_rows` rows to seed its states from | read the rows after seeding, or give the states with `means` and `covs` |
-| the states split the rows by direction, and never by regime, under the default prior | the regimes differ in their covariance alone, which the default seeding by k-means cannot see | give a sticky `transition` and a `transition_prior` first, as the first recipe does; give `means` and `covs` where that does not suffice |
+| low regime accuracy when regimes differ mainly in volatility | single rows carry weak evidence and the default prior lacks persistence | add a sticky `transition` matrix and `transition_prior` |
+| one state holds zero rows over a long stretch | an extreme spike captured that state's mean | clip features in Polars before the bank, or fix emissions with `params="t"` |
+| every row predicts `state` `0` under `learn=False` | frozen transitions default to uniform, causing tied state probabilities | pass a sticky `transition`, or learn transitions via `params="t"` |
+| every field null except `weight_sum`, `settled_frac`, `withheld_reason`, and `coef` | fewer than `warm_rows` rows have arrived to seed the states | evaluate rows after seeding, or supply explicit `means` and `covs` |
+| states split by direction instead of volatility under default prior | k-means seeding separates means rather than variances | pass a sticky `transition` and `transition_prior` first; supply explicit `means` and `covs` if needed |
 
-The fields are defined in [OUTPUTS.md](../OUTPUTS.md#hmm), and every
-parameter in `hmm`'s
-[docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.hmm),
-whose Notes, under *Limits* and *The transition prior*, give the rules.
-[Seeding: a model that places its starting
-values](../explanation/warm-up-and-readiness.md#seeding-a-model-that-places-its-starting-values)
-says how the states are seeded.
+When regimes do not recur from a fixed state list and you want online changepoint probabilities instead, switch to `bocpd` in [Choose a changepoint hazard](choose-a-changepoint-hazard.md). For clustering rows without Markov transition persistence, use `gmm` in [Cluster rows with a Gaussian mixture](cluster-with-a-gaussian-mixture.md).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [`hmm` in MODELS.md](../models/regimes.md#hmm--which-regime-are-we-in) — filtering equations, transition priors, and smoothing details.
+- [`hmm` in OUTPUTS.md](../OUTPUTS.md#hmm) — exact state, probability, and fixed-lag smoother output fields.
+- [Choose a changepoint hazard](choose-a-changepoint-hazard.md) — detect open-ended regime breaks online with `bocpd`.
+- [Seeding: a model that places its starting values](../explanation/warm-up-and-readiness.md#seeding-a-model-that-places-its-starting-values) — how startup buffers initialize state means and covariances.

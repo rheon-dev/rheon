@@ -644,11 +644,17 @@ def test_the_cross_os_hand_off_holds_every_kind():
 
 
 def test_the_models_page_documents_every_model():
-    """Every builder gets a `### \\`name\\`` heading under its family's `##`
-    heading in `docs/MODELS.md`; the heading text is what the README's model
-    table links to."""
-    models = (ROOT / "docs" / "MODELS.md").read_text(encoding="utf-8")
-    documented = set(re.findall(r"^### `([a-z_]+)`", models, flags=re.MULTILINE))
+    """Every builder gets a `### \\`name\\`` heading on its family page under
+    `docs/models/`; `docs/MODELS.md`'s at-a-glance table links to each one."""
+    pages = sorted((ROOT / "docs" / "models").glob("*.md"))
+    assert pages, "no family pages found under docs/models/"
+    documented = {
+        m
+        for page in pages
+        for m in re.findall(
+            r"^### `([a-z_]+)`", page.read_text(encoding="utf-8"), flags=re.MULTILINE
+        )
+    }
     assert documented == set(MINIMAL)
 
 

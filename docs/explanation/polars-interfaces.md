@@ -1,47 +1,26 @@
 <!-- kind: explanation -->
 # Polars interfaces
 
-This page explains, for anyone who upgrades Polars under rheon,
-the four ways the library crosses into Polars, which of them carry a
-promise, and what a break on a new Polars looks like.
+Upgrading Polars underneath rheon touches four cross-language boundaries, and three of them carry no stability promise from Polars. This guide explains why the rheon wheel embeds its own Rust Polars, what crosses each boundary, how version breaks surface, and why rheon requires `polars>=1.37.0,<3`.
 
-**Treat a break on a new Polars as expected maintenance, because three of
-the four ways this library crosses into Polars carry no promise from
-Polars.** The two that stream data, `ModelBank` and the IO plugin (Polars'
-hook, `register_io_source`, that lets a Python function act as a query's
-input) behind `lf.rheon.fit_predict`, are among the three. So after you upgrade
-Polars, check a `ModelBank` call first, then a `lf.rheon.fit_predict`
-query. The range of Polars the package
-accepts is measured by this project, run by run, as [Versions and the
-Polars pin](../VERSIONS.md#where-the-suite-has-passed) lists, and not
-promised by Polars.
+**Treat an occasional break on a new Polars release as expected maintenance.** Three of rheon's four interfaces into Polars are internal or marked unstable by Polars. Those three include both data-streaming paths: `ModelBank` and the IO plugin (`register_io_source`, the Polars hook letting a Python generator act as a lazy source) behind `lf.rheon.fit_predict`. After upgrading Polars, test a `ModelBank` call first, then an `lf.rheon.fit_predict` query. Supported Polars versions are verified empirically run by run ([Versions and the Polars pin](../VERSIONS.md#where-the-suite-has-passed)), rather than guaranteed by Polars upstream.
 
 ## Why the library carries its own Polars
 
-**The wheel carries its own Rust `polars`, pinned exactly, and shares one
-process with the py-polars you install.** Data crosses between the two
-only through [the four interfaces](#the-four-interfaces). So the py-polars you install can
-be any version in the range, and the Rust `polars` inside the wheel
-does not move with it. [What is pinned](../VERSIONS.md#what-is-pinned)
-gives the versions on each side.
+**The rheon wheel bundles its own pinned Rust `polars` crate and shares one process with your installed `py-polars`.** Data moves across the boundary exclusively through [the four interfaces](#the-four-interfaces), allowing your installed `py-polars` to vary across the supported range while the embedded Rust `polars` stays fixed ([What is pinned](../VERSIONS.md#what-is-pinned)):
 
-**Two copies of Polars in one process are safe because no Rust object
-crosses between them.** Data crosses on the Arrow C Data Interface, a
-language-independent binary interface whose carrier, `SeriesExport`, is a
-`#[repr(C)]` struct of `ArrowSchema` and `ArrowArray` pointers. No Rust
-`DataFrame`, no `Drop` implementation and no ownership of a raw buffer
-crosses. Each `SeriesExport` carries a `release` callback, a function
-pointer into the binary that produced it, so each side frees its own
-memory with its own allocator. `polars-ffi` 0.55.2's `import_series` goes
-through Arrow's `import_array`. On 2026-08-31, 300 round trips of
-5,000-row frames, and 50 outputs kept past the inputs they came from, ran
-clean.
+```text
+  Python process (installed py-polars: >=1.37.0,<3)
+     │                                       ▲
+     │  Arrow C Data Interface               │  PolarsAllocator capsule
+     │  (SeriesExport + release callback)    │  (polars.polars._allocator)
+     ▼                                       │
+  rheon Rust wheel (pinned Rust polars + rheon-polars engine)
+```
 
-**The allocator is shared on purpose.** pyo3-polars' `PolarsAllocator`
-routes every allocation this extension makes through py-polars' own
-allocator, which it reaches through the capsule
-`polars.polars._allocator`. Polars' own example of a compiled extension
-opens with it:
+**Two copies of Polars coexist safely because zero Rust objects cross the boundary.** Columns transfer over the Arrow C Data Interface using `SeriesExport`, a `#[repr(C)]` struct containing `ArrowSchema` and `ArrowArray` pointers. No Rust `DataFrame`, `Drop` implementation, or raw buffer ownership crosses between binaries. Instead, every `SeriesExport` includes a `release` callback pointing back into the producing binary, so each side frees its buffers with its own allocator. Using `polars-ffi` 0.55.2's `import_series` (via Arrow's `import_array`), 300 round trips of 5,000-row frames plus 50 outputs retained past their inputs completed cleanly on 2026-08-31.
+
+**Both sides intentionally share one memory allocator.** Using `pyo3-polars`'s `PolarsAllocator`, rheon routes its allocations through `py-polars`'s allocator exposed by the `polars.polars._allocator` capsule — the standard pattern from Polars' own compiled-extension template:
 
 ```rust
 use pyo3_polars::PolarsAllocator;
@@ -49,83 +28,36 @@ use pyo3_polars::PolarsAllocator;
 static ALLOC: PolarsAllocator = PolarsAllocator::new();
 ```
 
-It keeps allocation coherent between the two copies of Polars, and it is
-faster than a second, independent heap: measured on 2026-08-31, it gained
-43% throughput at 5 features, 16% at 20 and 5% at 50.
+Sharing one heap keeps allocation coherent and beats running two independent heaps: benchmarked on 2026-08-31, it boosted throughput by 43% at 5 features, 16% at 20 features, and 5% at 50 features.
 
-**One part is fragile: the allocator's capsule.** `polars.polars` is
-not a module that can be imported: it is an attribute of the `polars`
-package that names the real runtime module, which on 2026-08-31 was
-`_polars_runtime_32._polars_runtime`. `PyCapsule_Import` walks a dotted
-name by importing and then reading attributes, which is the only reason
-the lookup succeeds. And `PolarsAllocator` falls back to the system
-allocator without an error when the lookup fails, so a rename in Polars
-would silently cost up to 43% of the throughput.
-`tests/test_scaffold.py` asserts the lookup's path for that reason.
+**The allocator capsule is fragile because lookup failures are silent.** Strictly speaking, `polars.polars` is an attribute on the `polars` package pointing to the runtime module (on 2026-08-31, `_polars_runtime_32._polars_runtime`), not an importable module. Lookup succeeds only because `PyCapsule_Import` walks dotted paths by importing and reading attributes. If Polars renames that path, `PolarsAllocator` falls back silently to the system allocator with no error — costing up to 43% throughput. For that reason, `tests/test_scaffold.py` explicitly verifies the capsule lookup path.
 
-**Linking the user's Polars dynamically is not possible, because Rust has
-no stable binary interface.** A Rust symbol's name carries a hash over the
-compiler version, the crate's version, its features and its whole
-dependency graph. py-polars' runtime exports no Polars Rust symbol to bind
-to, only its Python entry points. Binding to Rust symbols would need a
-compiler and a dependency graph identical to the py-polars wheel's, and
-would break on every Polars patch release and every compiler update.
-Rust's `dylib` crate type keeps the Rust interface, but only between
-binaries built by the same compiler from the same graph, which two wheels
-published months apart by different people are not. Every binding that
-is resolved at run time crosses at the C level, where an interface can be
-relied on: the `release` callbacks and the allocator's capsule.
+**Dynamic linking against the user's Polars binary is impossible because Rust has no stable ABI.** Every Rust symbol name embeds a hash of the compiler version, crate version, feature flags, and full dependency graph. Furthermore, `py-polars` exports only Python entry points, not Polars Rust symbols. Binding directly to Rust symbols would require an identical compiler and dependency graph to the user's `py-polars` wheel and would break on every patch release or compiler bump. Rust's `dylib` crate type works only between binaries compiled together from the same graph — never across separately published wheels. Every runtime boundary therefore crosses at the C ABI level: Arrow `release` callbacks and the allocator capsule.
 
 ## The four interfaces
 
-**Each interface carries the promise that Polars', pyo3-polars' or
-Arrow's own documentation states for it:**
+Each cross-language boundary carries only the stability guarantee documented by Polars, `pyo3-polars`, or Apache Arrow:
 
-| interface | used by | its promise | a break would show as |
+| interface | used by | upstream promise | failure mode |
 |---|---|---|---|
-| pyo3-polars' extension types | `ModelBank` | none beyond the latest definitions working with the latest Polars: provided "for convenience" | a clean `AttributeError` before any data moves |
-| the IO plugin, `polars.io.plugins.register_io_source` | `lf.rheon.fit_predict`, `lf.rheon.predict`, and `with_windows` and `refresh_time` on a query | none: documented, but `@unstable` in py-polars (a warning only under `POLARS_WARN_UNSTABLE`), and its contract is partly unwritten | a wrong row count, not a crash |
-| an expression's serialized form, `expr.meta.serialize(format="json")` | the window formulas, read into this library's own tree | none: Polars calls it unstable across versions; its shapes were measured the same on 1.34.0 and 1.44.2 | an unknown node, refused when the formula is read |
-| the Arrow PyCapsule interface | [`fit_predict_arrow` and `predict_arrow`](../how-to/hand-the-output-to-arrow.md) | an Arrow specification, which py-polars and pyarrow consume. Only the output side uses it, and the frame still goes in as a Polars frame | a break of Arrow's rather than of Polars' |
+| `pyo3-polars` extension types | `ModelBank` | none beyond matching the latest Polars ("provided for convenience") | clean `AttributeError` before moving any data |
+| IO plugin (`polars.io.plugins.register_io_source`) | `lf.rheon.fit_predict`, `lf.rheon.predict`, lazy `with_windows`, lazy `refresh_time` | none: documented, but marked `@unstable` (warns under `POLARS_WARN_UNSTABLE`) with partly unwritten pushdown semantics | wrong row count rather than a crash |
+| JSON expression serialization (`expr.meta.serialize(format="json")`) | window formulas parsed into rheon's AST | none: explicitly unstable across versions (observed unchanged between 1.34.0 and 1.44.2) | unknown-node error when parsing the formula |
+| Arrow PyCapsule interface | [`fit_predict_arrow` and `predict_arrow`](../how-to/hand-the-output-to-arrow.md) | stable Arrow specification consumed by `py-polars` and `pyarrow` (output side only; input remains a Polars frame) | Arrow-level incompatibility rather than Polars |
 
 ## How a break shows
 
-**In `ModelBank`, a mismatch raises an `AttributeError` before any data
-moves, and does not crash the process.** `ModelBank` moves data across the boundary
-through the Arrow C Data Interface, with two private methods of py-polars,
-`_export` and `_import`, so a Polars without them fails at once. The
-absence of `PySeries._export` is why `ModelBank` alone needs py-polars
-1.28.1 or later.
+**In `ModelBank`, an interface mismatch raises `AttributeError` cleanly before processing any row.** Data crosses the Arrow C Data Interface through two private `py-polars` methods, `_export` and `_import`, so a Polars build lacking them fails immediately without crashing. Requiring `PySeries._export` is why `ModelBank` alone requires `py-polars` 1.28.1 or newer.
 
-**In the IO plugin, a break would show as a wrong row count, because part
-of its contract is unwritten.** Polars hands a Python source the columns
-the query needs, a filter and a row limit (from a `select`, a `filter` and
-a `head`), and does not apply them again to what the source returns. So
-the source applies all three itself (`python/rheon/_frame.py`, and `python/rheon/stream.py` for
-`with_windows` and `refresh_time`). `tests/test_frame.py` checks every
-one of the three against the frame the query returns, in both orders, and the weekly run
-on the newest Polars runs those tests.
+**In the IO plugin, a break manifests as a wrong row count because pushdown rules are partly unwritten.** Polars passes projected columns, filter predicates, and row limits (from `select`, `filter`, and `head`) into a Python IO source and skips re-applying them afterward. The source must enforce all three itself (`python/rheon/_frame.py`, plus `python/rheon/stream.py` for `with_windows` and `refresh_time`). To catch silent regressions, `tests/test_frame.py` verifies all three pushdowns in both orders, and weekly CI tests the latest Polars release.
 
-**The serialized form is read narrowly, because it is not stable.** Seven
-node kinds are read, when the formula is taken, under the caller's own
-Polars, and an unknown node is refused. Python and Rust then
-rebuild the formula through Polars' public builders
-(`python/rheon/_formula.py`).
+**Expression JSON is parsed defensively because its schema is unstable.** When accepting a window formula under the caller's Polars build, rheon reads only seven known node kinds and rejects any unknown node upfront. Python and Rust then reconstruct expressions strictly through public Polars builders (`python/rheon/_formula.py`).
 
 ## Why the range is 1.37.0 to 3
 
-**The floor is 1.37.0, the first py-polars whose `LazyFrame.collect_batches`,
-which gives a query's result one chunk at a time, waits for its reader.**
-Every call that reads a query in chunks reads with it. The method arrived
-in py-polars 1.34.0. Until 1.37.0 it runs the query ahead of a reader that
-is slower than the file can be read, and holds every chunk it has not
-handed over. The measurement, on 2026-10-12, read a 1 GB parquet file
-(6,000,000 rows of 21 doubles, in blocks of 100,000 rows) as a query, in
-chunks of 65,536 rows with a 0.5 ms pause each, at
-`POLARS_MAX_THREADS=4`. It sampled the peak resident memory over the
-process's baseline every 2 ms:
+**The minimum version is 1.37.0 — the first `py-polars` release where `LazyFrame.collect_batches` applies backpressure to slow consumers.** Every streaming reader in rheon pulls chunks via `collect_batches`. Introduced in 1.34.0, earlier releases decoded Parquet files faster than a model could consume them and buffered all unread chunks in RAM. On 2026-10-12, we scanned a 1 GB Parquet file (6,000,000 rows × 21 doubles in 100,000-row blocks) in 65,536-row chunks with a 0.5 ms pause per chunk at `POLARS_MAX_THREADS=4`. Peak RSS over baseline (sampled every 2 ms) dropped dramatically once backpressure landed:
 
-| py-polars | peak |
+| `py-polars` | peak memory |
 |---|---:|
 | 1.34.0 | 1,586 MB |
 | 1.36.1 | 1,591 MB |
@@ -133,32 +65,8 @@ process's baseline every 2 ms:
 | 1.37.1 | 328 MB |
 | 2.0.0 | 169 MB |
 
-**Every model is slower than reading the file, so on 1.34.0 to 1.36.1
-Polars held the whole input ahead of the bank.** `lf.rheon.fit_predict`, its result written to
-a parquet file without holding it all in memory, peaked at 1,768 MB on 1.34.0, 920 MB on 1.37.1 and 632 MB on 2.0.0 over
-the same file. An internal helper for gradient-boosted trees, building
-from parquet, peaked at 2.3 GB on 1.34.0 and 1.36.1. Below 1.37.0 the
-library could not keep the promise it is built on, running on data that
-does not fit in memory, so the floor is 1.37.0. Even from 1.37.0, a step
-such as `with_columns` between the file and the bank still lets Polars
-read ahead, as [Chunk invariance and
-streaming](chunk-invariance-and-streaming.md#why-memory-stays-bounded)
-explains.
+**Because every model runs slower than Parquet decoding, Polars 1.34.0 to 1.36.1 buffered the entire file ahead of the bank.** Streaming `lf.rheon.fit_predict` to disk over that same file peaked at 1,768 MB on 1.34.0, 920 MB on 1.37.1, and 632 MB on 2.0.0. An internal gradient-boosted-tree helper peaked at 2.3 GB on 1.34.0 and 1.36.1. Because bounded-memory streaming fails below 1.37.0, the package pins `>=1.37.0`. Even on 1.37.0+, inserting steps like `with_columns` between a scan and the bank still triggers multi-block read-ahead ([Chunk invariance and streaming](chunk-invariance-and-streaming.md#why-memory-stays-bounded)).
 
-**`ModelBank` alone works from 1.28.1, the release that added the
-`PySeries._export` it calls.** One wheel was measured against 17 py-polars
-releases, and its numbers were identical on every release where it ran.
-On 1.26.0 and 1.27.1 it failed with a clean `AttributeError` before any
-data moved, and 1.28.0 fails on a bug of its own.
+**`ModelBank` by itself works back to 1.28.1, when `PySeries._export` was introduced.** Testing one wheel across 17 `py-polars` releases produced identical numerical outputs everywhere it ran. Releases 1.26.0 and 1.27.1 failed immediately with `AttributeError` before moving data, while 1.28.0 failed due to a bug in Polars itself.
 
-**The ceiling, `<3`, bets on measurement that the interfaces hold through
-2.x.** It moved up from `<2` in 0.5.1, on what the 2.0 release candidate,
-`2.0.0rc1`, measured: the whole suite passed with the same numbers as on
-1.44, every interface of the time worked, and `LazyFrame.collect_batches`
-was unchanged. One behavior moved in the library's favor: a query that
-fails after the bank stops the bank's source instead of draining it, so a
-bank's `save_state` is not written on a long stream whose query fails.
-Moving the ceiling up on a release candidate changed nothing for a user
-at the time, because installers do not resolve to a release candidate.
-Two runs hedge the bet: the blocking newest-Polars leg of every release,
-and the weekly run on the newest Polars.
+**The `<3` upper bound is backed by empirical testing on Polars 2.x plus continuous CI coverage.** The ceiling moved from `<2` to `<3` in 0.5.1 after testing against `2.0.0rc1`: the entire suite passed with identical numbers to 1.44, all interfaces worked, and `LazyFrame.collect_batches` stayed compatible. One behavior even improved: failing downstream queries stopped draining the bank's IO source early, avoiding unwanted `save_state` writes on aborted long streams. Moving the ceiling up on a release candidate affected no normal installs because package resolvers skip pre-releases by default. Every release runs a blocking test leg on the newest Polars, reinforced by weekly newest-Polars CI runs.

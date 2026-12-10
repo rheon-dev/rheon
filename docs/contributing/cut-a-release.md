@@ -25,29 +25,29 @@ A release needs these before step 1:
 - The approval of the `Pypi` environment's required reviewer, the owner,
   for step 15. One approval covers both uploads: the release publishes two
   PyPI projects from the one job.
-- **The second PyPI project, `rheon-compat`, set up once, before the
+- **The second PyPI project, `rheon-compat`, set up once before the
   first release that publishes it.** A release uploads the same source under
-  two names, `rheon` and `rheon-compat` (the build for x86-64
-  CPUs without AVX2; [What the x86-64 wheels
+  two names: `rheon` and `rheon-compat` (the build for x86-64
+  CPUs without AVX2, covered in [What the x86-64 wheels
   need](../VERSIONS.md#what-the-x86-64-wheels-need)). Only the maintainer can
-  create the project, and the workflow cannot. On pypi.org, signed in as the
+  create the project, because the workflow cannot. On pypi.org, signed in as the
   project's owner:
   1. Open *Your account*, then *Publishing*, and under *Add a new pending
      publisher* choose *GitHub*.
   2. Enter the PyPI project name `rheon-compat`, the owner `rheon-dev`,
-     the repository `rheon`, the workflow name `release.yml` and the
-     environment name `pypi`. These are the values `rheon`'s own
-     publisher must have, with only the project's name different, so the one
-     `Pypi` environment and its reviewer gate both uploads.
-  3. Save. A pending publisher reserves the name and creates the project at
-     the first upload, and it needs no API token and no change to the
-     repository's settings. Register it before anyone else takes the name.
+     the repository `rheon`, the workflow name `release.yml`, and the
+     environment name `pypi`. These match `rheon`'s own publisher apart from
+     the project name, so the single `Pypi` environment and its reviewer gate
+     both uploads.
+  3. Save. A pending publisher reserves the name and creates the project on
+     the first upload, needing no API token and no change to repository
+     settings. Register it before anyone else takes the name.
   4. After the first release, open the new project's *Publishing* page and
-     check that the publisher is now listed as active, and that both
-     projects name the same repository, workflow and environment.
-  Without it, the compat upload is refused, and since it goes first, that
-  stops the release before anything of the version reaches PyPI; fix the
-  setup and dispatch again.
+     check that the publisher is active, and that both projects name the
+     same repository, workflow, and environment.
+  Without this setup, the compat upload is refused. Because compat uploads
+  before `rheon`, that refusal stops the release before anything reaches
+  PyPI, letting you fix the setup and dispatch again.
 - A network connection: step 1 installs the last release from PyPI.
 - The version number, chosen by [What each kind of release may
   change](../VERSIONS.md#what-each-kind-of-release-may-change). Widening
@@ -64,12 +64,11 @@ Nothing leaves your checkout before step 13.
    prints each field that differs with the first row where it does. It
    exits 2 when it compared nothing, and fails when the release ran under
    half of this build's specs, a `Moves:` pattern is wildcards alone, or
-   a version is not dotted whole numbers. CI
-   runs it on every push, so this run should find nothing new. Declare
-   each difference in the CHANGELOG entry that made it, which ends with
-   `Moves:` and the fields as `model.field`, or find its cause and pin it
-   with a test ([Compare with
-   the last release, bit for
+   a version is not dotted whole numbers. CI runs it on every push, so this
+   run should find nothing new. For any difference, declare it in the
+   matching CHANGELOG entry (ending with `Moves:` and `model.field`
+   entries). Otherwise track down its cause and pin it with a test
+   ([Compare with the last release, bit for
    bit](../RELEASE-READINESS.md#compare-with-the-last-release-bit-for-bit)).
 2. **Benchmark this build against the last release.** Run this
    checkout's `scripts/benchmark.py` and `scripts/wide_benchmark.py` under
@@ -88,8 +87,8 @@ Nothing leaves your checkout before step 13.
       crates/rheon-py/Cargo.toml`. Its environment is `<tag-dir>/.venv`.
    3. Run this build with `uv run python scripts/benchmark.py`, and each
       of the others with its own interpreter, as `<env>/bin/python
-      scripts/benchmark.py` (`<env>\Scripts\python` on Windows). Run
-      `wide_benchmark.py` the same way.
+      scripts/benchmark.py` (`<env>\Scripts\python` on Windows). Repeat
+      that sequence for `scripts/wide_benchmark.py`.
    4. Remove the two, with `git worktree remove <tag-dir>` and by deleting
       `<scratch>`.
 
@@ -145,11 +144,11 @@ Nothing leaves your checkout before step 13.
     `uv run --no-project --python 3.12 python scripts/release_version.py --publish`.
     It prints `version=`, `tag=` and `schema=` and exits 0 when all of
     these hold, and otherwise prints what to fix:
-    - the six places agree;
+    - the six places agree.
     - the CHANGELOG has the version's section, and nothing under
-      `[Unreleased]`;
-    - the example pin is on the version's minor;
-    - the tag is new;
+      `[Unreleased]`.
+    - the example pin is on the version's minor.
+    - the tag is new.
     - no spec or kind in `tests/test_released_state.py`'s
       `PARAMETER_INTRODUCED` or `INTRODUCED` names a newer version.
 11. **Run the suite on the floor of the Polars range, in a scratch copy of
@@ -213,11 +212,12 @@ The release is done when these hold:
 version is used up, and no tag exists.
 
 **A `publish` job that failed after one upload is run again, and finishes
-the other.** It uploads with `skip-existing`, so the files PyPI already has
-are passed over and the rest go up. The usual cause is the compat project's
-publisher, which the first release needs set up ([Prerequisites](#prerequisites));
-the compat upload goes first, so a refusal there leaves nothing of the
-version on PyPI, and the setup is fixed before the next dispatch.
+the other.** It uploads with `skip-existing`, so files PyPI already holds
+are skipped while the remaining files upload. The usual cause is a missing
+publisher on `rheon-compat`, which the initial release requires
+([Prerequisites](#prerequisites)). Because the compat upload runs ahead of
+`rheon`, a refusal there leaves nothing published on PyPI, so you can fix
+the publisher and dispatch again.
 
 **After the upload, re-run a failed `release` job whatever `main` holds,
 and a failed `tag` job unless `main`'s workflow files have changed since
@@ -238,10 +238,10 @@ the same reason the job's is refused.
    the tag.
 4. **Create the GitHub release** with
    `gh release create v<version> <files> --verify-tag --title v<version> --notes-file <notes>`.
-   The files are the run's wheels and sdist, and
-   `artifacts/budgets-baseline/budgets-baseline.json`. They are also each
-   command-line binary, renamed `<name>-<target>` and keeping `.exe`, as
-   the `release` job names it. The `<target>` is the suffix of the
+   Include the run's wheels, sdist,
+   `artifacts/budgets-baseline/budgets-baseline.json`, and each
+   command-line binary renamed `<name>-<target>` (preserving `.exe`), as
+   the `release` job names them. The `<target>` is the suffix of the
    binary's directory, `artifacts/cli-<target>`. The notes are `notes.md`, a blank line, and the
    run's `artifacts/wheel-sizes/sizes.md`.
 

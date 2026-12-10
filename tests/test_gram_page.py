@@ -33,19 +33,24 @@ def test_the_task_table_links_a_how_to_for_each_task():
     text = PAGE.read_text(encoding="utf-8")
     for page in (
         "fit-weekly-grams-in-one-pass",
-        "pool-grams",
         "fit-a-ridge-from-a-gram",
-        "check-a-fit-is-determined",
         "choose-columns-on-the-lasso-path",
         "select-columns-stably-over-weeks",
-        "fit-per-block-coefficients",
         "read-grams-from-saved-files",
-        "store-a-compact-gram",
         "fit-hundreds-of-features",
-        "fit-huber-on-a-gram",
     ):
         assert f"how-to/{page}.md" in text, page
         assert (HOW_TO / f"{page}.md").exists(), page
+    for target in (
+        "how-to/fit-weekly-grams-in-one-pass.md#pool-blocks-and-score-a-fit-on-blocks-held-out",
+        "how-to/fit-weekly-grams-in-one-pass.md#age-decayed-blocks-before-you-pool-them",
+        "how-to/fit-weekly-grams-in-one-pass.md#pool-within-blocks-to-leave-their-levels-out",
+        "how-to/fit-a-ridge-from-a-gram.md#find-the-columns-that-leave-a-fit-undetermined",
+        "how-to/fit-a-ridge-from-a-gram.md#run-algorithm-h-over-one-gram",
+        "how-to/select-columns-stably-over-weeks.md#fit-each-block-alone-and-read-the-spread",
+        "how-to/read-grams-from-saved-files.md#choose-a-compact-form",
+    ):
+        assert target in text, target
 
 
 def test_every_gram_function_is_on_the_page():
