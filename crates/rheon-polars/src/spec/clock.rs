@@ -784,47 +784,55 @@ fn without_clock(d: &str) -> String {
 }
 
 impl ModelKind {
+    /// Whether the model cuts a window from snapshots of its running sums
+    /// at each read (PLAN 688): the eight running-sum models under a
+    /// `window_size`.
+    pub fn cuts_at_reads(&self) -> bool {
+        self.window_parts().is_some_and(|(w, _)| w.is_some())
+    }
+
     /// Whether a read of the model decides a window's edge on the clock,
     /// so scored and ungated reads read at the row's stamp
     /// ([`crate::AnyModel::predict_at_into`]).
     pub fn reads_at_stamp(&self) -> bool {
-        matches!(
-            self,
-            ModelKind::EwmMoments {
-                window_size: Some(_),
-                ..
-            } | ModelKind::Hawkes {
-                window_size: Some(_),
-                ..
-            } | ModelKind::Expectile {
-                window_size: Some(_),
-                ..
-            } | ModelKind::Isotonic {
-                window_size: Some(_),
-                ..
-            } | ModelKind::DdSketch {
-                window_size: Some(_),
-                ..
-            } | ModelKind::CorrChange {
-                window_size: Some(_),
-                ..
-            } | ModelKind::Audit {
-                distinct_window_size: Some(_),
-                ..
-            } | ModelKind::Krls(super::KrlsSpec {
-                window_size: Some(_),
-                ..
-            }) | ModelKind::Dependence(super::DependenceSpec {
-                window_size: Some(_),
-                ..
-            }) | ModelKind::Realized {
-                window_size: Some(_),
-                ..
-            } | ModelKind::PowerVariation {
-                window_size: Some(_),
-                ..
-            }
-        )
+        self.cuts_at_reads()
+            || matches!(
+                self,
+                ModelKind::EwmMoments {
+                    window_size: Some(_),
+                    ..
+                } | ModelKind::Hawkes {
+                    window_size: Some(_),
+                    ..
+                } | ModelKind::Expectile {
+                    window_size: Some(_),
+                    ..
+                } | ModelKind::Isotonic {
+                    window_size: Some(_),
+                    ..
+                } | ModelKind::DdSketch {
+                    window_size: Some(_),
+                    ..
+                } | ModelKind::CorrChange {
+                    window_size: Some(_),
+                    ..
+                } | ModelKind::Audit {
+                    distinct_window_size: Some(_),
+                    ..
+                } | ModelKind::Krls(super::KrlsSpec {
+                    window_size: Some(_),
+                    ..
+                }) | ModelKind::Dependence(super::DependenceSpec {
+                    window_size: Some(_),
+                    ..
+                }) | ModelKind::Realized {
+                    window_size: Some(_),
+                    ..
+                } | ModelKind::PowerVariation {
+                    window_size: Some(_),
+                    ..
+                }
+            )
     }
 
     /// True for the models that learn from no target column, the kinds the

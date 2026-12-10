@@ -1576,6 +1576,33 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
             }
         }
     }
+    // Where a windowed fit stands against the cut a read makes (PLAN 688):
+    // due at the save after a row that brought a solve due, current after a
+    // read that ran it, and absent where it is served as it is; and the
+    // ring a read past the window emptied, held as one snapshot and flagged.
+    for (name, age, emptied) in [
+        ("ewridge_window", Some("due"), false),
+        ("ewridge_window_current", Some("current"), false),
+        ("ewridge_window_emptied", Some("due"), true),
+    ] {
+        let f = frozen::ALL
+            .iter()
+            .find(|f| f.name == name)
+            .unwrap_or_else(|| panic!("{name}: no fixture; add the case and regenerate"));
+        let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+        let got = at(&v, &["model", "EwRidge", "fit_age"]).and_then(rmpv::Value::as_str);
+        assert_eq!(got, age, "{name}: fit_age");
+        let flag = at(&v, &["model", "EwRidge", "win", "snaps", "emptied"])
+            .and_then(rmpv::Value::as_bool)
+            .unwrap_or(false);
+        assert_eq!(flag, emptied, "{name}: the ring's emptied flag");
+        if emptied {
+            let ring = at(&v, &["model", "EwRidge", "win", "snaps", "ring"])
+                .and_then(rmpv::Value::as_array)
+                .unwrap_or_else(|| panic!("{name}: the state has no window ring"));
+            assert_eq!(ring.len(), 1, "{name}: an emptied ring holds one snapshot");
+        }
+    }
     // Every windowed model keeps the running products of its decays, one
     // per decay its window is read with -- two for `lasso`, its selection's
     // beside its moments' -- and every snapshot the products it was taken

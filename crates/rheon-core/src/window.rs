@@ -346,6 +346,7 @@ impl WindowShadow {
                 decay: Products::default(),
                 limit: ring.limit.clone(),
                 next: None,
+                emptied: ring.emptied,
             },
             snapshot,
         }
@@ -359,6 +360,10 @@ impl WindowShadow {
             self.ring.stamp_next(stamp);
         }
         let snapshot = self.snapshot;
+        // The step reads the window at its own stamp first, which drops
+        // what has left before the row's snapshot is offered (PLAN 688).
+        let now = self.ring.next_at(self.clock, d_clock).stamp;
+        self.ring.settle(now, self.clock, || Bytes(snapshot));
         self.ring
             .learn(&mut self.clock, d_clock, || Bytes(snapshot));
     }
@@ -710,6 +715,27 @@ impl<'de, S: Deserialize<'de>> Deserialize<'de> for Entry<S> {
     }
 }
 
+/// Where a windowed fit stands against the rows it was solved from (PLAN
+/// 688; TIME-RULES rule 4). A window is cut at the row about to be
+/// predicted, whose stamp is known only when that row arrives, so a solve the
+/// cadence brings due on a learned row waits for that read: the row's due
+/// decision is taken on the learned row as it always was, and only the
+/// arithmetic waits. A model keeps this beside its fit, `None` for the third
+/// state, *behind*: a row has been learned since the fit was solved and the
+/// cadence did not ask for another, the staleness a cadence permits, which a
+/// read serves as it is. Absent from a model without a window, whose solve
+/// runs on the learned row, and from a state saved before schema 73, whose
+/// build ran its solve: such a fit is behind, which is true of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FitAge {
+    /// A learned row brought a solve due, and no read has run it yet.
+    Due,
+    /// The fit was solved at the last read, at its cut, and no row has been
+    /// learned since: a read whose cut has moved solves again.
+    Current,
+}
+
 /// Snapshots of an accumulator, oldest first, spanning at most one window.
 /// The oldest, the boundary, is held as the struct a model reads, and every
 /// later one written flat as its numbers ([`Pack`]; the `flat` module's docs),
@@ -765,10 +791,18 @@ pub struct Snapshots<S: Pack + Footprint + Clone> {
     #[serde(skip)]
     limit: Limit,
     /// The next learned row's stamp, which the caller hands before it steps
-    /// the model ([`Self::stamp_next`]) and the step takes. Never state:
-    /// nothing is pending between two rows.
+    /// the model ([`Self::stamp_next`]) and the step takes. Not state: the
+    /// handed stamp is for one step, and a saved ring holds none.
     #[serde(skip)]
     next: Option<Stamp>,
+    /// Whether a read found no snapshot inside the window
+    /// ([`Self::settle`]; PLAN 671 and 688): the ring then holds one
+    /// snapshot of the sums as they stand, so the window's view is empty,
+    /// and the next learned row drops it and is snapshotted whatever the
+    /// cadence. Schema 73; absent (`false`) in every ring a read has not
+    /// emptied, so an older state reads as it was written.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    emptied: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -881,6 +915,7 @@ impl<S: Pack + Footprint + Clone> Snapshots<S> {
             decay: Products::default(),
             limit: Limit::default(),
             next: None,
+            emptied: false,
         })
     }
 
@@ -923,11 +958,12 @@ impl<S: Pack + Footprint + Clone> Snapshots<S> {
     /// edge ([`WindowClosed`]). Both comparisons are the stamps' exact
     /// difference ([`Stamp::cmp_span`]).
     fn due(&self, since: usize, now: Stamp) -> bool {
-        self.newest().is_none_or(|at| {
-            since >= self.every
-                || now.cmp_span(at.stamp, self.spacing) != Ordering::Less
-                || self.closed.has_left(now, at.stamp, self.window)
-        })
+        self.emptied
+            || self.newest().is_none_or(|at| {
+                since >= self.every
+                    || now.cmp_span(at.stamp, self.spacing) != Ordering::Less
+                    || self.closed.has_left(now, at.stamp, self.window)
+            })
     }
 
     /// The snapshots, oldest first, each decoded: for a check or a
@@ -945,6 +981,11 @@ impl<S: Pack + Footprint + Clone> Snapshots<S> {
             ring: &mut self.ring,
             entries,
         }
+    }
+
+    /// The boundary's stamp: where the last read cut the window.
+    pub fn boundary_stamp(&self) -> Option<Stamp> {
+        self.ring.front().map(|e| e.stamp)
     }
 
     /// The snapshot to subtract, and the model's clock it is referenced at,
@@ -1044,6 +1085,121 @@ impl<S: Pack + Footprint + Clone> Snapshots<S> {
         }
     }
 
+    /// Whether a read at `now` cuts the window elsewhere than at the ring's
+    /// boundary: the boundary has left the window at `now`, by the ring's
+    /// edge (PLAN 688). A ring a read has emptied stays empty until a row
+    /// is learned, and one before its first row has nothing to cut.
+    #[inline]
+    pub fn moves_at(&self, now: Stamp) -> bool {
+        !self.emptied
+            && self
+                .ring
+                .front()
+                .is_some_and(|e| self.closed.has_left(now, e.stamp, self.window))
+    }
+
+    /// Which snapshot a read at `now` cuts at, oldest first, `u64::MAX`
+    /// where none is inside the window: equal for two reads exactly when
+    /// they read the same window of the same ring.
+    pub fn cut_key_at(&self, now: Stamp) -> u64 {
+        if self.emptied {
+            return u64::MAX;
+        }
+        if !self.moves_at(now) {
+            return 0;
+        }
+        self.ring
+            .places()
+            .position(|(_, stamp, _)| !self.closed.has_left(now, stamp, self.window))
+            .map_or(u64::MAX, |i| i as u64)
+    }
+
+    /// Whether the last read found no snapshot inside the window
+    /// ([`Self::settle`]): the view is then empty, and the read withheld.
+    #[inline]
+    pub fn is_emptied(&self) -> bool {
+        self.emptied
+    }
+
+    /// Bring the ring to a read at `now`, the stamp of the row about to be
+    /// predicted (PLAN 688; TIME-RULES rule 4): drop every snapshot that has
+    /// left the window there, so the boundary is the oldest snapshot inside
+    /// it. Where none is inside -- every row learned has left, or a coarse
+    /// cadence left no snapshot between the newest row and the edge -- the
+    /// window is read as empty (PLAN 671): the ring holds one snapshot of
+    /// the sums as they stand, `make`'s, which the view subtracts whole at a
+    /// factor of 1, and the next learned row is snapshotted whatever the
+    /// cadence ([`Self::offer`]). A coarse cadence may so read as empty a
+    /// window a few rows are inside: the module's conservative direction,
+    /// never a row kept past the edge. `clock` is the model's clock, where
+    /// the sums stand. Whether the boundary moved, which a fit solved at the
+    /// old one reads to know it is out of date.
+    pub fn settle<V: Offer<S>>(
+        &mut self,
+        now: Stamp,
+        clock: f64,
+        make: impl FnOnce() -> V,
+    ) -> bool {
+        if !self.moves_at(now) {
+            return false;
+        }
+        self.trim(now);
+        if self.moves_at(now) {
+            self.empty_with(now, clock, make);
+        }
+        true
+    }
+
+    /// Hold only the snapshot `make` forms of the sums as they stand, at the
+    /// model's `clock`, and mark the ring emptied ([`Self::settle`]).
+    fn empty_with<V: Offer<S>>(&mut self, now: Stamp, clock: f64, make: impl FnOnce() -> V) {
+        while let Some(bytes) = self.ring.pop_front() {
+            self.limit.held = self.limit.held.saturating_sub(bytes);
+        }
+        let snap = make();
+        self.limit.held += snap.bytes();
+        self.ring.push_offer(clock, now, self.decay, snap);
+        self.emptied = true;
+    }
+
+    /// The ring a read at `now` reads, as one snapshot, for a copy of the
+    /// model that a read without the step is answered from (PLAN 688): the
+    /// oldest snapshot inside the window at `now`, or, where none is, the
+    /// emptied ring [`Self::settle`] leaves. Equal to the ring `settle`
+    /// leaves in everything a read of it reads: its boundary, its running
+    /// products, its edge. No budget: a copy is read and dropped.
+    pub fn cut_copy_at<V: Offer<S>>(
+        &self,
+        now: Stamp,
+        clock: f64,
+        make: impl FnOnce() -> V,
+    ) -> Self {
+        let mut copy = Self {
+            window: self.window,
+            every: self.every,
+            spacing: self.spacing,
+            closed: self.closed,
+            since: self.since,
+            ring: Ring::new(),
+            decay: self.decay,
+            limit: Limit::default(),
+            next: None,
+            emptied: self.emptied,
+        };
+        let inside = if self.moves_at(now) {
+            self.ring
+                .places()
+                .position(|(_, stamp, _)| !self.closed.has_left(now, stamp, self.window))
+        } else {
+            Some(0)
+        };
+        match inside.and_then(|i| self.ring.nth_entry(i)) {
+            Some(e) => copy.ring.push_back(e),
+            None => copy.empty_with(now, clock, make),
+        }
+        copy
+    }
+
     /// Whether [`Self::offer`] at `now` would form a snapshot: for a caller
     /// that holds work back and must finish it before the snapshot copies
     /// the state (`Marginal::step_sharded`). A refusing budget may then keep
@@ -1068,6 +1224,16 @@ impl<S: Pack + Footprint + Clone> Snapshots<S> {
     /// that would cross it, and makes none after ([`WindowBudget`]).
     pub fn offer<V: Offer<S>>(&mut self, at: impl Into<At>, make: impl FnOnce() -> V) {
         let at = at.into();
+        if self.emptied {
+            // The snapshot a read emptied the window with holds every row
+            // learned before this one, all of them outside the window at
+            // that read: this row is snapshotted whatever the cadence, so
+            // the boundary is the state before it (`Self::settle`).
+            self.emptied = false;
+            while let Some(bytes) = self.ring.pop_front() {
+                self.limit.held = self.limit.held.saturating_sub(bytes);
+            }
+        }
         self.since = self.since.saturating_add(1);
         if self.limit.over.is_some() {
             return;
@@ -3189,6 +3355,9 @@ mod tests {
             let mut clock = start;
             let mut tripped = None;
             for i in 1..40 {
+                // A model's step: the read at the row's stamp first (PLAN
+                // 688), then the row's snapshot.
+                ring.settle(Stamp::from(clock + 1.0), clock, || i);
                 clock += 1.0;
                 ring.offer(clock, || i);
                 ring.trim(clock);
@@ -3591,6 +3760,7 @@ mod tests {
                 ring.trim(clocks[0]);
                 let mut shadow = WindowShadow::new(clocks[0], &ring, || 0);
                 for (i, w) in clocks.windows(2).enumerate() {
+                    ring.settle(Stamp::from(w[1]), w[0], || i + 1);
                     ring.offer(w[1], || i + 1);
                     ring.trim(w[1]);
                     shadow.learn(w[1] - w[0], None);

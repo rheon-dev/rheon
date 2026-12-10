@@ -114,7 +114,9 @@ fn direct_window(
     let mut m = vec![0.0; k];
     let mut raw = vec![0.0; k * k];
     for i in 0..upto {
-        if !inside(now - t[i], window, closed) {
+        // The window is cut at the row read, `t[upto]` (PLAN 688); the
+        // weights are referenced at the last row learned.
+        if !inside(t[upto] - t[i], window, closed) {
             continue;
         }
         let w = 0.5_f64.powf((now - t[i]) / half_life);
@@ -174,8 +176,10 @@ fn a_window_reports_exactly_the_rows_inside_it() {
             if i > 0 {
                 // The report is referenced at the previous row's clock.
                 let got = crate::OnlineModel::predict(&m, &x, d);
+                t.push(clock);
                 let (w, mean, cen) = direct_window(&xs, &t, half_life, window, i, closed);
-                on_the_boundary += t.iter().filter(|&&tj| t[i - 1] - tj == window).count();
+                t.pop();
+                on_the_boundary += t.iter().filter(|&&tj| clock - tj == window).count();
                 assert!(
                     (got.n_eff - w).abs() < 1e-9 * w.max(1.0),
                     "window {window} row {i}: n_eff {} vs {w}",
@@ -258,18 +262,23 @@ fn a_window_keeps_its_precision_at_a_large_offset() {
             if i > 0 {
                 let got = crate::OnlineModel::predict(&m, &x, d);
                 // S15: the accessor is the windowed weight the report
-                // carries, not the live one.
+                // carries, not the live one, once the model is brought to
+                // the read (PLAN 688: between rows it reads the window it
+                // stores).
+                let mut at = m.clone();
+                crate::OnlineModel::settle_step(&mut at, d);
                 assert!(
-                    (m.n_eff() - got.n_eff).abs() < 1e-12 * got.n_eff.max(1.0),
+                    (at.n_eff() - got.n_eff).abs() < 1e-12 * got.n_eff.max(1.0),
                     "window {window} row {i}: accessor {} vs emitted {}",
                     m.n_eff(),
                     got.n_eff
                 );
                 let now = t[i - 1];
+                // Cut at the row read (PLAN 688).
                 let keep: Vec<usize> = (0..i)
-                    .filter(|&j| inside(now - t[j], window, closed))
+                    .filter(|&j| inside(clock - t[j], window, closed))
                     .collect();
-                on_the_boundary += (0..i).filter(|&j| now - t[j] == window).count();
+                on_the_boundary += (0..i).filter(|&j| clock - t[j] == window).count();
                 let w: Vec<f64> = keep
                     .iter()
                     .map(|&j| 0.5_f64.powf((now - t[j]) / half_life))

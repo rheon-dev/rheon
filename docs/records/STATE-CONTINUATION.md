@@ -1391,3 +1391,53 @@ within 3e-4 in `rheon-core`'s `hoeffding_tree_classifier` and
 `W2_SEEDED`, `crates/rheon-core/tests/state_fixtures.rs`). The current
 fixtures were regenerated, and a form with `w2` other than `W` is frozen in
 each.
+
+A fifty-seventh, the user's (granted 2026-12-09; PLAN 688, FABLE-688,
+adopted): the eight models that cut a hard window from snapshots of their
+running sums (`ewridge`, `lasso`, `ar`, `vector_ar`, `ew_cov`, `ew_class`,
+`marginal`, `spectral`) cut it at the row read, not at the newest row
+learned (TIME-RULES rule 4), and under a window a solve the cadence brings
+due (`max_rows_between_solves`, `solve_every`, `ew_cov`'s `pca_every`) runs
+at the next read, from the window cut there. A fit's place against the cut
+is kept as an optional field, `fit_age` (`due` or `current`; absent is
+behind, the fit served as it stands until the next due solve), beside the
+ring's flag `emptied` for a read that found no snapshot inside the window
+(PLAN 671's empty window, which withholds); both are written only when set.
+No layout of a kept state changed: a state of schema 72 or before holds
+neither, so it loads as behind, with the fit it saved served until its
+next solve, re-saves bytes that load back the same, and goes on under the
+new cut. That is a change of definition (rule 5, tier (c)): the saved
+fit, solved at the old cut, is served until the cadence next solves, and
+every read after the load is cut at its own row. Its continuation is
+therefore neither the frozen one (read at the old cut) nor the current
+fixture's (whose solves ran at the reads), so the kept windowed sets are
+held to this, not to the current bytes: each loads, re-saves bytes that
+load back the same, and continues with each row's weight equal to the
+current fixture's continuation's (the same rows inside the window at each
+read; to the bit on the writer's platform from schema 65, within 1e-12 of
+`1+|w|` before it, whose snapshots carry no running products), its
+predictions recorded
+against its frozen continuation (`CUT_AT_READ`,
+`crates/rheon-core/tests/state_fixtures.rs`). Measured on macOS arm64,
+2026-12-10, the largest part of `1 + |frozen|` over every kept schema:
+`ar_window` 1.44e-2, `ew_class_fixed_window` 3.9e-3, `ew_class_window`
+0.5 (a window of 12 snapshotted every 3 under three classes: a read that
+drops a block of three rows can drop a class), `ew_cov_fixed_window`
+7.85e-2, `ew_cov_oas_window` 0.128, `ew_cov_window` 0.269, `ewridge_window`
+5.71e-2, `lasso_window` 0.120, `spectral_window` 0.208, `vector_ar_window`
+0.117, and `marginal_window`, `marginal_window_lags` and
+`marginal_window_lags_joining` 0 (their predictions read no window; their
+weight moves). In the bank (`rheon-polars`), the kept `bank` and
+`bank_diagnosed` sets hold their windowed specs' columns to a measured
+bound, every other spec to its own rule (`CUT_AT_READ`,
+`crates/rheon-polars/tests/state_fixtures.rs`): `bank`'s `windowed`
+(`ew_cov`, a window of 12) 0.316 (bound 0.32) and `spread_window`
+(`ewridge` with `sigma` under a window of 12, its spread's window cut where
+the fit's is) 0.227 (bound 0.23), and `bank_diagnosed`'s `components`
+(`ew_cov`'s component, a window of 12 snapshotted every 3) 0.655 (bound
+0.66), in no other cell. The current fixtures of the fourteen windowed
+cases and of `bank` and `bank_diagnosed` were regenerated, and two new
+cases, `ewridge_window_current` (a read run after a due learned row) and
+`ewridge_window_emptied` (a read past the window), freeze the forms
+`fit_age = current` and an emptied ring; `ewridge_window` freezes `due`
+(`state_fixtures_parts/layouts.rs` holds each non-empty).

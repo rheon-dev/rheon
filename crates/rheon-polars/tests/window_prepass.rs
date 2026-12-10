@@ -361,22 +361,24 @@ fn a_broken_bank_refuses_its_readers_and_drop_groups() {
 /// The replay decides the window's edge on the rows' stamps, as the ring
 /// does (docs/PLAN.md task 175), under either edge (task 196). Rows 1 ms
 /// apart under a window of a second and a snapshot of 40 bytes every row.
-/// Under `closed = "both"`, a refusing budget between 1001 and 1002
-/// snapshots: the ring keeps the snapshot exactly a second old, holds 1001
-/// from row 1000 on and crosses the budget at row 1001's snapshot. A replay
-/// on the summed clock dropped that snapshot until row 1007 and would cross
-/// only at row 1008, so it let the first piece of 1004 rows through, and
-/// the ring refused it half learned. Under `"right"`, the default, that
-/// snapshot has left at row 1000, so the ring holds 1001 only between a
-/// row's snapshot and its trim: a budget between 1000 and 1001 snapshots is
-/// crossed at row 1000's, and the replay refuses the same first piece.
+/// Each read trims the ring at the row read before its row's snapshot is
+/// offered (PLAN 688), so the ring holds the snapshots inside the window at
+/// that row, and the row's own. Under `closed = "both"` that is 1001 from
+/// row 1000 on (the one exactly a second old kept): a refusing budget
+/// between 1000 and 1001 snapshots is crossed at row 1000's snapshot. A
+/// replay on the summed clock dropped the snapshot a second old until row
+/// 1007 and would have crossed later, letting the first piece of 1004 rows
+/// through, and the ring refused it half learned. Under `"right"`, the
+/// default, that snapshot has left at the read, so the ring holds 1000 from
+/// row 999 on: a budget between 999 and 1000 snapshots is crossed at row
+/// 999's, and the replay refuses the same first piece.
 #[test]
 fn the_prepass_decides_the_windows_edge_on_the_stamps() {
-    // 40,060 bytes, between 1001 snapshots of 40 and 1002; and 40,020,
-    // between 1000 and 1001.
+    // 40,020 bytes, between 1000 snapshots of 40 and 1001; and 39,980,
+    // between 999 and 1000.
     for (closed, mib) in [
-        ("both", "0.038204193115234375"),
-        ("right", "0.038166046142578125"),
+        ("both", "0.038166046142578125"),
+        ("right", "0.0381278991699218750"),
     ] {
         prepass_decides_the_windows_edge_on_the_stamps(closed, mib);
     }

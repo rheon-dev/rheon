@@ -335,8 +335,7 @@ fn ls_win(h: f64, width: f64) -> Spectral {
 }
 
 /// A block that leaves a residue has the total written afresh only where
-/// closed blocks remain: here the one block left is the open one, and the
-/// anchor is not touched until its own spread asks for it.
+/// closed blocks remain: here the one block left is the open one.
 #[test]
 fn a_residue_with_only_the_open_block_left_writes_no_total() {
     let mut m = Spectral::new(SpectralCfg {
@@ -357,7 +356,16 @@ fn a_residue_with_only_the_open_block_left_writes_no_total() {
         m.step(&[], &[Some(x)], if i == 0 { 0.0 } else { 1.0 }, w);
         if i == 15 {
             assert_eq!(m.win.as_ref().unwrap().blocks.len(), 1, "one block left");
-            assert!(m.anchors.is_empty(), "the open block alone moved no anchor");
+            // The window is cut at the row read (PLAN 688): at row 15 it
+            // holds the open block's rows at the level alone, with no spread
+            // a double keeps against it, so the row moves the anchor there
+            // by the rule for a window of one value; before, the leaving
+            // block was still in the sums the row was judged against.
+            assert!(
+                m.anchors.len() == 1 && (m.anchors[0] - 1e5).abs() < 10.0,
+                "the anchor moved to the open block's level: {:?}",
+                m.anchors
+            );
             assert_eq!(RESIDUE_RETOTALS.with(std::cell::Cell::get), 0);
         }
     }

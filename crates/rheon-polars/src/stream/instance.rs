@@ -12,37 +12,96 @@ use super::*;
 /// score. [`Stream::predict_chunk`] runs on `&Stream`, so it can only hand
 /// out the latter -- which is what lets a bank be scored from several
 /// threads at once.
-pub(super) enum ModelRef<'a> {
+///
+/// A row read without a step, of a model that cuts its window from
+/// snapshots of its running sums at each read (PLAN 688), may read a copy
+/// cut at its stamp ([`AnyModel::read_copy_at`]): while the row is read the
+/// copy is what [`Self::get`] gives, and it is kept after the row, keyed by
+/// the cut, for the next row that reads the same window ([`Self::put_read`],
+/// [`Self::take_read`]). Nothing of it reaches the model (hard rule 9).
+pub(super) struct ModelRef<'a> {
+    base: Base<'a>,
+    read: Option<Box<AnyModel>>,
+}
+
+enum Base<'a> {
     Learn(&'a mut AnyModel),
     Score(&'a AnyModel),
 }
 
-impl ModelRef<'_> {
-    pub(super) fn get(&self) -> &AnyModel {
-        match self {
-            ModelRef::Learn(m) => m,
-            ModelRef::Score(m) => m,
+impl<'a> ModelRef<'a> {
+    pub(super) fn learn(m: &'a mut AnyModel) -> Self {
+        Self {
+            base: Base::Learn(m),
+            read: None,
         }
     }
 
+    pub(super) fn score(m: &'a AnyModel) -> Self {
+        Self {
+            base: Base::Score(m),
+            read: None,
+        }
+    }
+}
+
+impl ModelRef<'_> {
+    /// The model a read of the row reads: the copy cut at its stamp while
+    /// one is in place, else the instance's own.
+    pub(super) fn get(&self) -> &AnyModel {
+        if let Some(r) = self.read.as_deref() {
+            return r;
+        }
+        self.own()
+    }
+
+    /// The instance's own model, a read copy or not.
+    pub(super) fn own(&self) -> &AnyModel {
+        match &self.base {
+            Base::Learn(m) => m,
+            Base::Score(m) => m,
+        }
+    }
+
+    /// Whether the instance learns.
+    pub(super) fn is_learn(&self) -> bool {
+        matches!(self.base, Base::Learn(_))
+    }
+
     /// Only a learning instance is ever stepped, blended or reset; the
-    /// scoring plans never ask for any of the three.
+    /// scoring plans never ask for any of the three, and no row that reads
+    /// a copy does.
     pub(super) fn get_mut(&mut self) -> &mut AnyModel {
-        match self {
-            ModelRef::Learn(m) => m,
-            ModelRef::Score(_) => unreachable!("a scoring instance never updates its model"),
+        debug_assert!(self.read.is_none(), "a row reading a copy updates no model");
+        match &mut self.base {
+            Base::Learn(m) => m,
+            Base::Score(_) => unreachable!("a scoring instance never updates its model"),
         }
     }
 
     /// The model, where the instance learns: what a read that sets the
     /// model's floor aside for a moment needs
     /// ([`AnyModel::predict_with_floor`]). A scoring instance folds
-    /// nothing and keeps nothing, so it never reads past a floor.
+    /// nothing and keeps nothing, so it never reads past a floor; nor does
+    /// a row that reads a copy.
     pub(super) fn learning(&mut self) -> Option<&mut AnyModel> {
-        match self {
-            ModelRef::Learn(m) => Some(m),
-            ModelRef::Score(_) => None,
+        if self.read.is_some() {
+            return None;
         }
+        match &mut self.base {
+            Base::Learn(m) => Some(m),
+            Base::Score(_) => None,
+        }
+    }
+
+    /// Read `copy` in the model's place until [`Self::take_read`].
+    pub(super) fn put_read(&mut self, copy: Box<AnyModel>) {
+        self.read = Some(copy);
+    }
+
+    /// The copy read in the model's place, the model's own back.
+    pub(super) fn take_read(&mut self) -> Option<Box<AnyModel>> {
+        self.read.take()
     }
 }
 

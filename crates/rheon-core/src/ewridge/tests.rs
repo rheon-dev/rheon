@@ -2089,7 +2089,10 @@ fn windowed_fit_is_the_fit_of_the_rows_inside(closed: crate::WindowClosed) {
                 m.n_eff()
             );
             let want = direct_window_fit(&xs, &ys, &t, half_life, window, ridge, i + 1, closed);
-            let got = m.coefficients().unwrap();
+            // The fit after the row, its due solve run at the cut of the
+            // row's read (PLAN 688).
+            let solved = m.solved_copy().unwrap_or_else(|| m.clone());
+            let got = solved.coefficients().unwrap();
             for (slot, wanted) in want.iter().enumerate() {
                 // To rounding: the window is a subtraction, but at 2.7
                 // half-lives it discards a sixth of the weight and loses

@@ -262,7 +262,7 @@ impl Stream {
             post: &[],
         });
 
-        let models = self.models.iter_mut().map(|(_, m)| ModelRef::Learn(m));
+        let models = self.models.iter_mut().map(|(_, m)| ModelRef::learn(m));
         let rings = self
             .persisted
             .resid_win

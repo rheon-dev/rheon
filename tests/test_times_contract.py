@@ -23,10 +23,10 @@ predicted. Three tests hold the library to the rules:
   over the rows learned and under ``window_size`` old, at weights
   ``0.5 ** (age / half_life)``.
 
-Where a case fails today only because a later task changes the models (688:
-running-sum windows cut at the row predicted; 670: row-time windows under
-``label_clock``), it is ``xfail(strict=True)`` naming the task, so it flips
-when that task lands. Everything else is a plain test.
+Where a case fails today only because a later task changes the models (670:
+row-time windows under ``label_clock``), it is ``xfail(strict=True)`` naming
+the task, so it flips when that task lands. Everything else is a plain test.
+(688, the running-sum windows cut at the row predicted, has landed.)
 
 The clock is integer-valued (floats holding whole numbers), so every sum
 the tests form is exact.
@@ -45,7 +45,7 @@ import statsmodels.api as sm
 
 from conftest import run_online
 from rheon import polars as rp
-from rheon._times import POST_TARGET_KINDS, RUNNING_SUM_WINDOWS, post_target
+from rheon._times import POST_TARGET_KINDS, post_target
 from rheon.polars import stream
 from test_model_registry import MINIMAL, fullest
 
@@ -545,11 +545,12 @@ WINDOWED = {
     "realized", "power_variation", "ddsketch", "ewm_moments", "spectral", "isotonic",
     "krls", "dependence",
 }  # fmt: skip
-#: The windowed kinds whose window today reads the same either way: the
-#: running-sum models, which cut both at the newest row learned, a delay
-#: behind the row predicted under both delays (TIME-RULES' option A moves
-#: both alike).
-SAME_EITHER_WAY = RUNNING_SUM_WINDOWS
+#: The windowed kinds whose window today reads the same either way: none.
+#: The running-sum models cut theirs at the newest row learned, a delay
+#: behind the row predicted under both delays, until PLAN 688 cut them at
+#: the row read, where ``label_clock`` keeps a row by its label time as
+#: every other window does (670).
+SAME_EITHER_WAY: frozenset[str] = frozenset()
 
 
 def _t2_param(kind: str, window: bool):
@@ -704,11 +705,6 @@ def _t3_param(delay: str, window: bool):
             strict=True, reason="PLAN 670: under label_clock a window keeps a row by its label time"
         )
         return pytest.param(delay, window, marks=mark)
-    if window:
-        mark = pytest.mark.xfail(
-            strict=True, reason="PLAN 688: ewridge cuts its window at the newest row learned"
-        )
-        return pytest.param(delay, window, marks=mark)
     return pytest.param(delay, window)
 
 
@@ -733,6 +729,81 @@ def test_t3_ewridge_is_weighted_least_squares_over_the_rows_learned(delay, windo
     got = unnest(fit([spec], df))["pred_y"].to_numpy()
     rows, want = wls_preds(df, known(df, delay), hl, 30.0 if window else None)
     np.testing.assert_allclose(got[rows], want, rtol=1e-7, atol=1e-9)
+
+
+def _wls_at(df: pl.DataFrame, k: np.ndarray, hl: float, window: float, r: int):
+    """statsmodels' WLS coefficients of the rows learned before the read
+    of row ``r`` (``k <= p[r]``, ``j < r``) and under ``window`` old at
+    ``p[r]``, weighted ``0.5 ** (age / hl)``; ``None`` under five rows."""
+    p = df["t"].to_numpy()
+    X = sm.add_constant(df.select("x0", "x1").to_numpy())
+    y = df["y"].to_numpy()
+    age = p[r] - p
+    inside = (k <= p[r]) & (np.arange(len(p)) < r) & (age < window)
+    if inside.sum() < 5:
+        return None
+    return sm.WLS(y[inside], X[inside], weights=0.5 ** (age[inside] / hl)).fit().params
+
+
+@pytest.mark.parametrize("delay", ["none", "embargo"])
+def test_a_cadence_solve_under_a_window_reads_the_window_at_a_read(delay):
+    """PLAN 688: under a window a solve the cadence brings due runs at the
+    next read, from the window cut there, so every prediction is
+    statsmodels' WLS over the rows learned and inside the window at some
+    read no more than ``max_rows_between_solves`` rows back -- never the
+    window cut at the newest row learned, which held rows up to one step,
+    or one delay, older."""
+    df = base()
+    hl, window, every = 25.0, 30.0, 4
+    spec = rp.spec.ewridge(
+        "m",
+        targets=["y"],
+        features=["x0", "x1"],
+        half_life=hl,
+        ridge=1e-12,
+        max_rows_between_solves=every,
+        window_size=window,
+    )
+    spec = delayed(spec, delay)
+    spec["gap_cap"] = 1e6
+    got = unnest(fit([spec], df))["pred_y"].to_numpy()
+    k = known(df, delay)
+    X = sm.add_constant(df.select("x0", "x1").to_numpy())
+    fits = {r: _wls_at(df, k, hl, window, r) for r in range(len(df))}
+    checked = 0
+    for s in range(40, len(df)):
+        cands = [fits[r] for r in range(max(0, s - every - 1), s + 1) if fits[r] is not None]
+        if not cands or not np.isfinite(got[s]):
+            continue
+        checked += 1
+        preds = np.array([X[s] @ c for c in cands])
+        assert np.min(np.abs(preds - got[s]) / (1.0 + np.abs(preds))) < 1e-7, s
+    assert checked > 150
+
+
+@pytest.mark.parametrize("delay", ["none", "embargo"])
+def test_ew_cov_windowed_mean_is_the_mean_of_the_rows_inside_at_the_read(delay):
+    """PLAN 688: ``ew_cov``'s windowed mean at each row is the weighted mean
+    of the rows learned before it (known by its clock) under ``window_size``
+    old at the row itself, each weighted ``0.5 ** (age / half_life)``: the
+    definition, with numpy's weighted mean."""
+    df = base()
+    hl, window = 25.0, 30.0
+    spec = delayed(
+        rp.spec.ew_cov("m", features=["x0", "x1"], half_life=hl, window_size=window), delay
+    )
+    spec["gap_cap"] = 1e6
+    got = unnest(fit([spec], df))["mean_x0"].to_numpy()
+    p, k, x = df["t"].to_numpy(), known(df, delay), df["x0"].to_numpy()
+    checked = 0
+    for s in range(5, len(df)):
+        inside = (k <= p[s]) & (np.arange(len(p)) < s) & (p[s] - p < window)
+        if inside.sum() < 3 or not np.isfinite(got[s]):
+            continue
+        checked += 1
+        want = np.average(x[inside], weights=0.5 ** ((p[s] - p[inside]) / hl))
+        assert got[s] == pytest.approx(want, rel=1e-9, abs=1e-12), s
+    assert checked > 200
 
 
 def test_known_clock_and_label_max_age():
@@ -777,7 +848,7 @@ def test_explain_states_each_time():
     assert len(blocks) == 3
     assert 'spec "e" (ewridge), clock "t"' in blocks[0]
     assert "target known at  t + 5   (embargo)" in blocks[0]
-    assert "cut at the newest row learned" in blocks[0]
+    assert "newest row learned" not in blocks[0]
     assert "the row's lt   (label_clock)" in blocks[1]
     assert "after its label time" in blocks[1]
     assert "newest row learned" not in blocks[1]

@@ -19,14 +19,6 @@ from __future__ import annotations
 
 from typing import Any
 
-#: The models whose hard window is cut from snapshots of their running sums.
-#: In this version they cut it at the newest row learned rather than at the
-#: row predicted, so their window can hold rows up to one step, or one delay,
-#: older than ``window_size`` (``explain`` says so).
-RUNNING_SUM_WINDOWS = frozenset(
-    {"ewridge", "lasso", "ar", "vector_ar", "ew_cov", "ew_class", "marginal", "spectral"}
-)
-
 #: Output field kinds (``rp.spec.output_index``'s ``kind``) that read the
 #: row's own target, so on a model with a target they are known only at the
 #: row's known time: *post-target* fields. They are the row's error and what
@@ -166,13 +158,6 @@ def explain_spec(spec: dict[str, Any]) -> str:
         closed = model.get("closed", "right")
         edge = "at most" if closed == "both" else "under"
         line = f"  window_size {_span(window)}   the learned rows of age {edge} {_span(window)}"
-        if kind in RUNNING_SUM_WINDOWS:
-            line += (
-                "; in this version the window is cut at the newest row learned, not at "
-                "the row predicted, so it can hold rows one step"
-                + (" or one delay" if delayed else "")
-                + " older"
-            )
         if source == "label_clock":
             line += (
                 "; in this version a row stays in the window for window_size after its "

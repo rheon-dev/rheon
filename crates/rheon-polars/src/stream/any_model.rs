@@ -74,6 +74,41 @@ fn on_the_pool(count: usize) -> rheon_core::Shards<'static> {
 /// `ModelState` rather than on `Self` — and those stay written out, because a
 /// macro that needed a per-variant escape hatch would be harder to read than
 /// the match it replaced (docs/SIMPLIFICATION.md S3).
+/// `$body` for the models that cut a window from snapshots of their running
+/// sums (PLAN 688), `$else` for every other.
+macro_rules! running_sum {
+    ($self:expr, $m:ident => $body:expr, $else:expr) => {
+        match $self {
+            AnyModel::EwRidge($m) => $body,
+            AnyModel::Lasso($m) => $body,
+            AnyModel::Ar($m) => $body,
+            AnyModel::VectorAr($m) => $body,
+            AnyModel::EwCov($m) => $body,
+            AnyModel::EwClass($m) => $body,
+            AnyModel::Marginal($m) => $body,
+            AnyModel::Spectral($m) => $body,
+            _ => $else,
+        }
+    };
+}
+
+/// A copy `$body` makes of one of those models, as an [`AnyModel`].
+macro_rules! running_sum_map {
+    ($self:expr, $m:ident => $body:expr) => {
+        match $self {
+            AnyModel::EwRidge($m) => $body.map(|c| AnyModel::EwRidge(Box::new(c))),
+            AnyModel::Lasso($m) => $body.map(|c| AnyModel::Lasso(Box::new(c))),
+            AnyModel::Ar($m) => $body.map(|c| AnyModel::Ar(Box::new(c))),
+            AnyModel::VectorAr($m) => $body.map(|c| AnyModel::VectorAr(Box::new(c))),
+            AnyModel::EwCov($m) => $body.map(|c| AnyModel::EwCov(Box::new(c))),
+            AnyModel::EwClass($m) => $body.map(|c| AnyModel::EwClass(Box::new(c))),
+            AnyModel::Marginal($m) => $body.map(|c| AnyModel::Marginal(Box::new(c))),
+            AnyModel::Spectral($m) => $body.map(|c| AnyModel::Spectral(Box::new(c))),
+            _ => None,
+        }
+    };
+}
+
 macro_rules! dispatch {
     ($self:expr, $m:ident => $body:expr) => {
         match $self {
@@ -330,6 +365,46 @@ impl AnyModel {
         dispatch!(self, m => m.predict_with(x, y, d_clock))
     }
 
+    /// The model's window brought to the read of a row at `stamp`
+    /// ([`OnlineModel::settle`]): the models that cut a window from
+    /// snapshots of their running sums; every other model does nothing.
+    pub fn settle(&mut self, stamp: Stamp) {
+        running_sum!(self, m => m.settle(stamp), ())
+    }
+
+    /// [`Self::settle`] at the stamp the next step takes
+    /// ([`OnlineModel::settle_step`]).
+    pub fn settle_step(&mut self, d_clock: f64) {
+        running_sum!(self, m => m.settle_step(d_clock), ())
+    }
+
+    /// The next step reads the model as it stands ([`OnlineModel::hold_settle`]).
+    pub fn hold_settle(&mut self) {
+        running_sum!(self, m => m.hold_settle(), ())
+    }
+
+    /// Which window a read at `stamp` reads where it differs from the
+    /// model's own ([`OnlineModel::read_key_at`]).
+    pub fn read_key_at(&self, stamp: Stamp) -> Option<u64> {
+        running_sum!(self, m => m.read_key_at(stamp), None)
+    }
+
+    /// The copy a read at `stamp` reads ([`OnlineModel::read_copy_at`]).
+    pub fn read_copy_at(&self, stamp: Stamp) -> Option<AnyModel> {
+        running_sum_map!(self, m => m.read_copy_at(stamp))
+    }
+
+    /// The copy a field read after the row reads ([`OnlineModel::solved_copy`]).
+    pub fn solved_copy(&self) -> Option<AnyModel> {
+        running_sum_map!(self, m => m.solved_copy())
+    }
+
+    /// Whether the last read found the window empty
+    /// ([`OnlineModel::window_emptied`]).
+    pub fn window_emptied(&self) -> bool {
+        running_sum!(self, m => m.window_emptied(), false)
+    }
+
     /// [`Self::predict_into`] for a row whose stamp the stream knows: a
     /// model whose read decides a window's edge on the clock
     /// ([`ModelKind::reads_at_stamp`]) reads it at `stamp`, as a step would
@@ -355,8 +430,30 @@ impl AnyModel {
             (AnyModel::Dependence(m), Some(s)) => *out = m.predict_at(x, d_clock, s),
             (AnyModel::Realized(m), Some(s)) => *out = m.predict_at(x, y, d_clock, s),
             (AnyModel::PowerVariation(m), Some(s)) => *out = m.predict_at(x, y, d_clock, s),
+            (_, Some(s)) if self.cuts_at_reads() => match self.read_copy_at(s) {
+                Some(copy) => copy.predict_settled_into(x, y, d_clock, out),
+                None => self.predict_settled_into(x, y, d_clock, out),
+            },
             _ => self.predict_into(x, y, d_clock, out),
         }
+    }
+
+    /// Whether the model cuts a window from snapshots of its running sums
+    /// at each read (PLAN 688): the eight running-sum models.
+    pub fn cuts_at_reads(&self) -> bool {
+        running_sum!(self, _m => true, false)
+    }
+
+    /// The read of a model settled at the row's stamp
+    /// ([`OnlineModel::predict_settled_into`]).
+    pub fn predict_settled_into(
+        &self,
+        x: &[f64],
+        y: &[Option<f64>],
+        d_clock: f64,
+        out: &mut rheon_core::Step,
+    ) {
+        dispatch!(self, m => m.predict_settled_into(x, y, d_clock, out))
     }
 
     /// [`Self::predict`] into the caller's step, which it overwrites in
@@ -409,8 +506,23 @@ impl AnyModel {
             AnyModel::Dependence(m) => m.predict_at(x, d_clock, s),
             AnyModel::Realized(m) => m.predict_at(x, y, d_clock, s),
             AnyModel::PowerVariation(m) => m.predict_at(x, y, d_clock, s),
+            _ if self.cuts_at_reads() => match self.read_copy_at(s) {
+                Some(mut copy) => copy.predict_settled_with_floor(x, y, d_clock, floor),
+                None => self.predict_settled_with_floor(x, y, d_clock, floor),
+            },
             _ => self.predict_with_floor(x, y, d_clock, floor),
         }
+    }
+
+    /// [`OnlineModel::predict_settled_with_floor`].
+    pub fn predict_settled_with_floor(
+        &mut self,
+        x: &[f64],
+        y: &[Option<f64>],
+        d_clock: f64,
+        floor: f64,
+    ) -> rheon_core::Step {
+        dispatch!(self, m => m.predict_settled_with_floor(x, y, d_clock, floor))
     }
 
     /// [`Self::predict_into`] for a row at raw clock `clock`

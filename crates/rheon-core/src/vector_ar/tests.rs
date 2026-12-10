@@ -915,7 +915,9 @@ fn a_window_is_least_squares_on_its_rows() {
     // 80 rows.
     let rows: Vec<usize> = (y.len() - 80..y.len()).collect();
     let want = wls(&x, &y, &rows, &vec![1.0; y.len()], 2, 2, 1);
-    assert!(rel_gap(&m.coefficients().unwrap(), &want) < 1e-9);
+    // The fit after the last row, its due solve run in a copy (PLAN 688).
+    let solved = m.solved_copy().unwrap();
+    assert!(rel_gap(&solved.coefficients().unwrap(), &want) < 1e-9);
     // A window that a held value fills is not identified any more.
     let mut held = VectorAr::new(VectorArCfg {
         window: Some(20.0),

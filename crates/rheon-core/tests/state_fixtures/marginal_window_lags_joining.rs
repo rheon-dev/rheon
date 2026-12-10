@@ -120,8 +120,8 @@ pub const FIXTURE: crate::cases::Fixture = crate::cases::Fixture {
     n_eff: &[
         0x40140fc1334cac02, 0x4012b7d41c97cbef, 0x401576ef23a2336c, 0x401606f4702ba82d,
         0x40188d54b5e22a23, 0x401ae86bccbb9c9a, 0x401d1b1fc794ad8b, 0x401f282507824782,
-        0x40238900c7e10cb1, 0x401fd8c453130fad, 0x401db6ccec7632d5, 0x401fb96553db1821,
-        0x401bdbceef6545c7, 0x401dfe36647e27bd, 0x401ffc068a88fac0, 0x401d1b1fc794ad8a,
+        0x401dd86c55450cb0, 0x401fd8c453130fad, 0x401db6ccec7632d5, 0x401bb6ef5604fca4,
+        0x401bdbceef6545c7, 0x401dfe36647e27bd, 0x401ae86bccbb9c9a, 0x401d1b1fc794ad8a,
     ],
     extra: &[
     ],

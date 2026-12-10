@@ -11,9 +11,16 @@ type Row = (Vec<f64>, f64, f64);
 /// The rows the definition keeps at `now`: positive weight, and inside
 /// `window` (age below it, `closed = "right"`), each with its weight
 /// `w · 0.5^(age / half_life)`.
-fn kept(rows: &[Row], now: f64, half_life: f64, window: Option<f64>) -> Vec<(&[f64], f64)> {
+/// The rows of weight, decayed to `now`, inside the window cut at `cut`, the
+/// clock of the row read (PLAN 688).
+fn kept(
+    rows: &[Row],
+    (now, cut): (f64, f64),
+    half_life: f64,
+    window: Option<f64>,
+) -> Vec<(&[f64], f64)> {
     rows.iter()
-        .filter(|(_, t, w)| *w > 0.0 && window.is_none_or(|win| now - *t < win))
+        .filter(|(_, t, w)| *w > 0.0 && window.is_none_or(|win| cut - *t < win))
         .map(|(x, t, w)| (x.as_slice(), w * 0.5_f64.powf((now - t) / half_life)))
         .collect()
 }
@@ -22,7 +29,7 @@ fn kept(rows: &[Row], now: f64, half_life: f64, window: Option<f64>) -> Vec<(&[f
 /// mean of the deviations' outer products, row-major.
 fn definition(
     rows: &[Row],
-    now: f64,
+    now: (f64, f64),
     half_life: f64,
     window: Option<f64>,
 ) -> (f64, f64, Vec<f64>, Vec<f64>) {
@@ -185,7 +192,7 @@ fn mahal_error(
     tr: &super::rounding::Rounding,
 ) -> f64 {
     use crate::oracle::{self, LIBM, U, abs_form};
-    let kept = kept(rows, now, h, None);
+    let kept = kept(rows, (now, now), h, None);
     let k = 3;
     let theta: Vec<f64> = kept
         .iter()
@@ -312,7 +319,8 @@ fn the_unbiased_moments_are_the_definition() {
                 continue;
             }
             let now = rows[i - 1].1;
-            let held = kept(&rows[..i], now, h, window).len();
+            let cut = (now, rows[i].1);
+            let held = kept(&rows[..i], cut, h, window).len();
             if held < 2 {
                 for slot in [VAR, STD, COV, MAHAL, PC] {
                     assert!(got.pred[slot].is_nan(), "row {i} slot {slot}");
@@ -324,7 +332,7 @@ fn the_unbiased_moments_are_the_definition() {
             if window.is_some() && held < 4 {
                 continue;
             }
-            let (v1, v2, mean, s) = definition(&rows[..i], now, h, window);
+            let (v1, v2, mean, s) = definition(&rows[..i], cut, h, window);
             let c = v1 * v1 / (v1 * v1 - v2);
             let (e, te) = (
                 errors(&got.pred, c, x, &mean, &s, ridge),
@@ -407,7 +415,9 @@ fn the_factor_is_bessels_for_unit_rows_and_undefined_for_one() {
 fn a_window_whose_squared_weights_kept_no_digit_reads_undefined() {
     for (light, digits) in [(1e-3, true), (1e-7, false)] {
         let model = |bias: bool| {
-            let mut c = cfg(f64::INFINITY, Some(10.0), bias);
+            // Eleven rows one unit apart at ages 1 to 11 from the row read
+            // (the window is cut there, PLAN 688).
+            let mut c = cfg(f64::INFINITY, Some(11.0), bias);
             c.stats = vec![EwCovStat::Var];
             c.precision_prior = None;
             c.pca = 0;
@@ -499,7 +509,7 @@ fn one_row_of_weight_reads_undefined_however_the_rounding_falls() {
                 }
                 if i >= 22 {
                     let now = rows[i - 1].1;
-                    let (v1, v2, _, sm) = definition(&rows, now, h, window);
+                    let (v1, v2, _, sm) = definition(&rows, (now, now), h, window);
                     let var = v1 * v1 / (v1 * v1 - v2) * sm[0];
                     assert!(
                         (got.pred[VAR] - var).abs() <= 1e-12 * var,
@@ -541,12 +551,13 @@ fn a_component_refreshed_on_one_row_of_weight_recovers_at_the_next() {
 }
 
 /// Under a window, the rows of weight counted are the window's: rows two
-/// clock units apart under a window of 1.5 leave one row inside at every
-/// read, undefined, though the accumulator has learned them all.
+/// clock units apart under a window of 2.5 leave one row inside at every
+/// read (the row before it; the window is cut at the row read, PLAN 688),
+/// undefined, though the accumulator has learned them all.
 #[test]
 fn a_window_holding_one_row_of_weight_reads_undefined() {
-    let mut unbiased = EwCovModel::new(cfg(4.0, Some(1.5), false)).unwrap();
-    let mut biased = EwCovModel::new(cfg(4.0, Some(1.5), true)).unwrap();
+    let mut unbiased = EwCovModel::new(cfg(4.0, Some(2.5), false)).unwrap();
+    let mut biased = EwCovModel::new(cfg(4.0, Some(2.5), true)).unwrap();
     let mut s = 21u64;
     for i in 0..40 {
         let x = [uniform(&mut s), uniform(&mut s), uniform(&mut s)];

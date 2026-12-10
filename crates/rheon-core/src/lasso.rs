@@ -84,7 +84,9 @@ use crate::{Decay, EwCov, GramPart, TargetGaps, TargetMoments};
 
 // The sweep with no dependent chain, from `split::SPLIT_MIN_K` features
 // (task 479).
+mod settle;
 mod split;
+use settle::SettleHeld;
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct LassoCfg {
@@ -455,6 +457,11 @@ pub struct Lasso {
     /// absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     win: Option<Windowed>,
+    /// Where the path stands against the window's rows ([`crate::FitAge`];
+    /// PLAN 688): `None`, behind, without a window and in a state saved
+    /// before schema 73. Written only when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    fit_age: Option<crate::FitAge>,
     #[serde(skip)]
     zbuf: Vec<f64>,
     /// The window's view a solve reads, kept between solves and written
@@ -469,6 +476,10 @@ pub struct Lasso {
     /// between rows so a row allocates none of them. Not state.
     #[serde(skip)]
     kish: crate::window::Kept<KishSizes>,
+    /// The next step neither settles nor reads a settled fit
+    /// ([`OnlineModel::hold_settle`]). Not state.
+    #[serde(skip)]
+    settle_held: SettleHeld,
 }
 
 /// [`Lasso::kish`]: each Gram's Kish size before the row, before it learns
@@ -662,6 +673,8 @@ impl Lasso {
             view: crate::window::Kept::default(),
             sweep: crate::window::Kept::default(),
             kish: crate::window::Kept::default(),
+            fit_age: None,
+            settle_held: SettleHeld::default(),
             cfg,
         })
     }
@@ -1176,6 +1189,15 @@ impl Lasso {
     }
 
     fn solve(&mut self) {
+        self.solve_fit();
+        self.restart_schedule();
+        if self.win.is_some() {
+            self.fit_age = Some(crate::FitAge::Current);
+        }
+    }
+
+    /// The solve's arithmetic, the schedule the caller's (PLAN 688).
+    fn solve_fit(&mut self) {
         // The view is kept between solves and written over; taken out while
         // the solve borrows the model.
         let mut view = self.view.take();
@@ -1362,6 +1384,10 @@ impl Lasso {
         self.solve_failures += unconverged;
         self.solve_attempts += attempts;
         self.beta = Some(Fit(out));
+    }
+
+    /// The schedule restarted, as after a solve.
+    fn restart_schedule(&mut self) {
         self.since_solve.restart();
         self.rows_since_solve = 0;
         self.weight_since_solve = 0.0;
@@ -1625,6 +1651,9 @@ impl OnlineModel for Lasso {
             win.snaps.stamp_next(stamp);
         }
         self.since_solve.stamp_next(stamp);
+        // The row about to be read: the window is cut at its stamp (PLAN
+        // 688), so what is read of the model from here is the row's read.
+        self.settle_at(stamp);
     }
 
     /// On the row clock the solve cadence counts from a row before the
@@ -1634,6 +1663,7 @@ impl OnlineModel for Lasso {
             win.snaps.stamp_next(stamp);
         }
         self.since_solve.stamp_next_on_rows(stamp);
+        self.settle_at(stamp);
     }
 
     fn set_window_budget(&mut self, budget: Option<crate::WindowBudget>) {
@@ -1727,6 +1757,11 @@ impl OnlineModel for Lasso {
         if let Some(refused) = crate::model::refused_step(self, x, y, d_clock, weight) {
             *out = refused;
             return;
+        }
+        // The window cut at this row's stamp, and a due solve run, before
+        // the row is read (PLAN 688), unless the caller holds it.
+        if !std::mem::take(&mut self.settle_held.0) {
+            self.settle_for_step(d_clock);
         }
         let m = self.cfg.n_targets;
         let np = self.cfg.n_lambdas();
@@ -1949,7 +1984,10 @@ impl OnlineModel for Lasso {
         // D10; `Self::own_first_solve`).
         let due = by_cadence
             || self.rows_since_solve >= self.cfg.max_rows_between_solves
-            || (holds && self.beta.is_none() && self.n_eff() >= self.cfg.min_weight)
+            || (holds
+                && self.beta.is_none()
+                && self.fit_age != Some(crate::FitAge::Due)
+                && self.n_eff() >= self.cfg.min_weight)
             || own_first;
         if due {
             let period = crate::since::FirstPeriod::keep(
@@ -1957,9 +1995,11 @@ impl OnlineModel for Lasso {
                 &self.since_solve,
                 self.rows_since_solve,
             );
-            self.solve();
+            self.solve_or_mark();
             self.first_period_by_share &= !(first && explicit);
             period.put_back(&mut self.since_solve, &mut self.rows_since_solve);
+        } else if self.fit_age == Some(crate::FitAge::Current) {
+            self.fit_age = None;
         }
     }
 
@@ -1980,11 +2020,72 @@ impl OnlineModel for Lasso {
         out
     }
 
+    fn predict_settled_with_floor(
+        &mut self,
+        x: &[f64],
+        y: &[Option<f64>],
+        d_clock: f64,
+        floor: f64,
+    ) -> Step {
+        let floor = std::mem::replace(&mut self.cfg.min_weight, floor);
+        let own = std::mem::take(&mut self.cfg.target_min_weight);
+        let mut out = Step::default();
+        OnlineModel::predict_settled_into(self, x, y, d_clock, &mut out);
+        self.cfg.min_weight = floor;
+        self.cfg.target_min_weight = own;
+        out
+    }
+
     fn predict(&self, x: &[f64], d_clock: f64) -> Step {
         if let Some(refused) = crate::model::refused_predict(self, x, d_clock) {
             return refused;
         }
+        if let Some(copy) = self
+            .next_stamp(d_clock)
+            .and_then(|now| self.copy_read_at(now))
+        {
+            return copy.predict_with(x, copy.window_weights().as_ref(), true);
+        }
         self.predict_with(x, self.window_weights().as_ref(), true)
+    }
+
+    fn settle(&mut self, stamp: crate::Stamp) {
+        self.settle_at(stamp);
+    }
+
+    fn settle_step(&mut self, d_clock: f64) {
+        self.settle_for_step(d_clock);
+    }
+
+    fn hold_settle(&mut self) {
+        if self.win.is_some() {
+            self.settle_held.0 = true;
+        }
+    }
+
+    fn read_copy_at(&self, stamp: crate::Stamp) -> Option<Self> {
+        self.copy_read_at(stamp)
+    }
+
+    fn solved_copy(&self) -> Option<Self> {
+        self.copy_solved()
+    }
+
+    fn window_emptied(&self) -> bool {
+        self.win.as_ref().is_some_and(|w| w.snaps.is_emptied())
+    }
+
+    fn read_key_at(&self, stamp: crate::Stamp) -> Option<u64> {
+        let win = self.win.as_ref()?;
+        (self.fit_age == Some(crate::FitAge::Due) || win.snaps.moves_at(stamp))
+            .then(|| win.snaps.cut_key_at(stamp))
+    }
+
+    fn predict_settled_into(&self, x: &[f64], _y: &[Option<f64>], d_clock: f64, out: &mut Step) {
+        *out = match crate::model::refused_predict(self, x, d_clock) {
+            Some(refused) => refused,
+            None => self.predict_with(x, self.window_weights().as_ref(), true),
+        };
     }
 
     fn state(&self) -> State {
@@ -2013,7 +2114,8 @@ impl OnlineModel for Lasso {
                             && b.iter()
                                 .all(|t| t.len() == np && t.iter().all(|c| c.len() == k))
                     })
-                    && m.win.is_some() == m.cfg.window.is_some();
+                    && m.win.is_some() == m.cfg.window.is_some()
+                    && (m.fit_age.is_none() || m.win.is_some());
                 if !m.acc.has_shape(n, k) || !selection {
                     return Err(crate::model::damaged(
                         "lasso",
@@ -3401,13 +3503,14 @@ mod tests {
                 };
                 t += d;
                 // The choice in force for this row: from the rows before it,
-                // inside the window as it stood at the last of them.
+                // inside the window at this row's clock (PLAN 688: the window
+                // is cut at the row predicted), weighed at the last of them.
                 let mut want = [None; 2];
                 for (j, rows) in scored.iter().enumerate() {
                     let mut sums = vec![0.0; np];
                     let mut any = false;
                     for (tj, wj, e2) in rows {
-                        if inside(t_prev - tj, window) {
+                        if inside(t - tj, window) {
                             let om = wj * (-((t_prev - tj) / sel_h)).exp2();
                             for (acc, e) in sums.iter_mut().zip(e2) {
                                 *acc += om * e;
@@ -3423,7 +3526,7 @@ mod tests {
                 }
                 let own = on.iter().map(|rows| {
                     rows.iter()
-                        .filter(|(tr, _)| inside(t_prev - tr, window))
+                        .filter(|(tr, _)| inside(t - tr, window))
                         .map(|(tr, wr)| wr * (-((t_prev - tr) / 20.0)).exp2())
                         .sum::<f64>()
                 });
@@ -3435,7 +3538,7 @@ mod tests {
                     .map(|rows| {
                         let (w1, w2) = rows
                             .iter()
-                            .filter(|(tr, wr)| *wr > 0.0 && inside(t_prev - tr, window))
+                            .filter(|(tr, wr)| *wr > 0.0 && inside(t - tr, window))
                             .map(|(tr, wr)| wr * (-((t_prev - tr) / 20.0)).exp2())
                             .fold((0.0, 0.0), |(a, b), om| (a + om, b + om * om));
                         if w2 > 0.0 { w1 * w1 / w2 } else { 0.0 }

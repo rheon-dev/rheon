@@ -618,6 +618,10 @@ pub struct EwClass {
     /// The step's buffers between rows; see [`ScoreWork`].
     #[serde(skip)]
     work: ScoreWork,
+    /// The next step reads the model as it stands
+    /// ([`crate::OnlineModel::hold_settle`]): not state.
+    #[serde(skip)]
+    settle_held: bool,
 }
 
 impl Serialize for EwClass {
@@ -839,6 +843,7 @@ impl EwClass {
             shrink,
             factors: Factors::default(),
             work: ScoreWork::default(),
+            settle_held: false,
         })
     }
 
@@ -1551,6 +1556,9 @@ impl OnlineModel for EwClass {
         if let Some(win) = self.win.as_mut() {
             win.snaps.stamp_next(stamp);
         }
+        // The row about to be read: the window is cut at its stamp (PLAN
+        // 688), so what is read of the model from here is the row's read.
+        self.settle_at(stamp);
     }
 
     fn set_window_budget(&mut self, budget: Option<crate::WindowBudget>) {
@@ -1635,6 +1643,11 @@ impl OnlineModel for EwClass {
         if let Some(refused) = crate::model::refused_step(self, x, y, d_clock, weight) {
             *out = refused;
             return;
+        }
+        // The window cut at this row's stamp (PLAN 688), unless the stream
+        // has brought it there.
+        if !std::mem::take(&mut self.settle_held) {
+            self.settle_for_step(d_clock);
         }
         let lam = self.cfg.decay.factor(d_clock);
         let n_before = self.n_eff();
@@ -1744,23 +1757,45 @@ impl OnlineModel for EwClass {
     }
 
     fn predict(&self, x: &[f64], d_clock: f64) -> Step {
-        if let Some(refused) = crate::model::refused_predict(self, x, d_clock) {
-            return refused;
+        if let Some(copy) = self
+            .next_stamp(d_clock)
+            .and_then(|now| self.copy_read_at(now))
+        {
+            return copy.predict_settled(x, d_clock);
         }
-        let valid = x.iter().all(|v| v.is_finite());
-        let mut failed = false;
-        let mut pred = Vec::new();
-        let mut work = ScoreWork::default();
-        self.score(x, valid, &mut failed, None, &mut work, &mut pred);
-        Step {
-            withheld: crate::Reason::None,
-            target_n_eff: Vec::new(),
-            pred,
-            n_eff: self.n_eff(),
-            extra: None,
-        }
+        self.predict_settled(x, d_clock)
     }
 
+    fn settle(&mut self, stamp: crate::Stamp) {
+        self.settle_at(stamp);
+    }
+
+    fn settle_step(&mut self, d_clock: f64) {
+        self.settle_for_step(d_clock);
+    }
+
+    fn hold_settle(&mut self) {
+        self.settle_held = true;
+    }
+
+    fn read_copy_at(&self, stamp: crate::Stamp) -> Option<Self> {
+        self.copy_read_at(stamp)
+    }
+
+    fn window_emptied(&self) -> bool {
+        self.win.as_ref().is_some_and(|w| w.snaps.is_emptied())
+    }
+
+    fn read_key_at(&self, stamp: crate::Stamp) -> Option<u64> {
+        let win = self.win.as_ref()?;
+        win.snaps
+            .moves_at(stamp)
+            .then(|| win.snaps.cut_key_at(stamp))
+    }
+
+    fn predict_settled_into(&self, x: &[f64], _y: &[Option<f64>], d_clock: f64, out: &mut Step) {
+        *out = self.predict_settled(x, d_clock);
+    }
     fn state(&self) -> State {
         State::new(ModelState::EwClass(Box::new(self.clone())))
     }
@@ -3667,9 +3702,12 @@ mod tests {
         m.set_window_budget(Some(crate::WindowBudget::Refuse(room / (1024.0 * 1024.0))));
         let mut shadow = m.window_shadow().expect("a window has a shadow");
         assert_eq!(shadow.over_budget(), None);
+        // Rows closer than before, so the ring grows: the window is read at
+        // each row's stamp before its snapshot (PLAN 688), so a ring at its
+        // steady size never passes the half snapshot of room.
         for i in 0..6 {
-            shadow.learn(2.0, None);
-            row(&mut m, 2.0);
+            shadow.learn(1.0, None);
+            row(&mut m, 1.0);
             assert_eq!(shadow.over_budget(), m.window_over_budget(), "row {i}");
         }
         assert!(
@@ -4011,7 +4049,10 @@ mod tests {
                             m.step(x, &[Some(*label as f64)], 1.0, scale * w);
                         }
                         let mut fresh = EwClass::new(c).unwrap();
-                        for (x, label, w) in &rows[rows.len() - width..] {
+                        // The rows inside the window at the row read, one
+                        // unit after the last: the last `width - 1` (PLAN
+                        // 688).
+                        for (x, label, w) in &rows[rows.len() - (width - 1)..] {
                             fresh.step(x, &[Some(*label as f64)], 1.0, scale * w);
                         }
                         let got = m.predict(&probe, 1.0).pred;
@@ -4090,3 +4131,5 @@ mod tests {
 
 #[cfg(test)]
 mod shrink_tests;
+
+mod settle;

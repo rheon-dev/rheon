@@ -5077,6 +5077,9 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 } else {
                     CONTINUES_WITHIN
                 };
+                // Rule 5's fifty-seventh exception ([`CUT_AT_READ`]).
+                let (got, want) =
+                    &cut_at_read_split(f.name, got, &want, &format!("{what}: {name}"));
                 if windowed {
                     same_within(
                         &format!("{what}: {name}, the first row"),
@@ -5149,22 +5152,81 @@ const ZERO_WEIGHT_CLOCK: &[(&str, f64, usize)] = &[
 /// exception, the user's, 2026-12-02).
 const LATE_LABEL_DATED: &[&str] = &["bank_label_clock", "bank_conformal_auto"];
 
+/// The specs whose window is cut from a model's running sums, in the bank
+/// fixtures that hold one, whose kept states of schema 72 and before go on
+/// with the window cut at the row read and a due solve run at the next read
+/// (PLAN 688; rule 5's fifty-seventh exception, the user's, 2026-12-09).
+/// No layout changed: such a state loads and saves bytes that load back the
+/// same (a windowed state is not held to the current fixture's bytes, the
+/// doc above `previous`), every other spec goes on as its own rule says,
+/// and each of these parts from its frozen column by no more than the bound
+/// beside it, of `1 + |frozen|`, in no other cell (a null, a flag): the
+/// figure measured on macOS arm64 on 2026-12-10, every kept schema alike,
+/// rounded up (`RHEON_PRINT_MOVES=1` prints it).
+const CUT_AT_READ: &[(&str, &str, f64)] = &[
+    // `ew_cov` under a window of 12, every row a snapshot: 3.16e-1.
+    ("bank", "windowed", 0.32),
+    // `ewridge` under a window of 12, its `sigma` cut where its fit is:
+    // 2.27e-1.
+    ("bank", "spread_window", 0.23),
+    // `ew_cov`'s component under a window of 12, a snapshot every 3, a
+    // component every 5 rows: 6.55e-1.
+    ("bank_diagnosed", "components", 0.66),
+];
+
+/// [`CUT_AT_READ`]'s hold on fixture `fixture`'s frame `got` against its
+/// frozen `want`: each column it lists checked against its bound, and the
+/// frames without them, for the rest of the checks.
+fn cut_at_read_split(
+    fixture: &str,
+    got: &DataFrame,
+    want: &DataFrame,
+    what: &str,
+) -> (DataFrame, DataFrame) {
+    let (mut got, mut want) = (got.clone(), want.clone());
+    for &(_, col, bound) in CUT_AT_READ.iter().filter(|c| c.0 == fixture) {
+        let (Ok(g), Ok(w)) = (got.column(col), want.column(col)) else {
+            continue;
+        };
+        let (m, o) = parted_by(g.as_materialized_series(), w.as_materialized_series());
+        if std::env::var_os("RHEON_PRINT_MOVES").is_some() {
+            eprintln!("{what}.{col}: cut at the read, {m:.3e} of 1 + |frozen|, {o} other cells");
+        }
+        assert!(
+            m <= bound && o == 0,
+            "{what}.{col}: cut at the read, parts from its frozen column by {m:.3e} of \
+             1 + |frozen| (bound {bound}) and in {o} other cells (bound 0)"
+        );
+        got = got.drop(col).unwrap();
+        want = want.drop(col).unwrap();
+    }
+    (got, want)
+}
+
 /// [`ZERO_WEIGHT_CLOCK`]'s hold on the kept fixture `f` of `kind`.
 fn zero_weight_clock_rule(kind: &Kind, f: &Fixture, what: &str) {
+    let &(_, bound, cells) = ZERO_WEIGHT_CLOCK
+        .iter()
+        .find(|z| z.0 == f.name)
+        .expect("listed");
+    bounded_continuation(kind, f, what, bound, cells);
+}
+
+/// A kept fixture `f` of `kind` that loads, saves bytes that load back the
+/// same, and continues within `bound` of `1 + |frozen|` of its frozen
+/// frames, past it in at most `cells` cells.
+fn bounded_continuation(kind: &Kind, f: &Fixture, what: &str, bound: f64, cells: usize) {
     let input = from_ipc(f.input);
     let (again, frames) =
         (kind.run)(&unhex(f.state), &input).unwrap_or_else(|e| panic!("{what}: {e}"));
     let (resaved, _) = (kind.run)(&again, &input).unwrap_or_else(|e| panic!("{what}: {e}"));
     assert!(resaved == again, "{what}: saved, loaded, saved");
-    let &(_, bound, cells) = ZERO_WEIGHT_CLOCK
-        .iter()
-        .find(|z| z.0 == f.name)
-        .expect("listed");
     assert_eq!(frames.len(), f.output.len(), "{what}");
     let (mut most, mut other, mut moved) = (0.0f64, 0usize, Vec::new());
     for ((name, got), (frozen_name, want)) in frames.iter().zip(f.output) {
         assert_eq!(name, frozen_name, "{what}");
-        let want = from_ipc(want);
+        let (got, want) =
+            cut_at_read_split(f.name, got, &from_ipc(want), &format!("{what}: {name}"));
         for c in want.columns() {
             let g = got
                 .column(c.name())

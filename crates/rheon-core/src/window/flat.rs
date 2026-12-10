@@ -985,6 +985,21 @@ impl<S: Pack + Footprint + Clone> Ring<S> {
 }
 
 impl<S: Pack + Footprint + Clone> Ring<S> {
+    /// The `i`-th snapshot, oldest first, decoded alone.
+    pub(super) fn nth_entry(&self, i: usize) -> Option<Entry<S>> {
+        if i == 0 {
+            return self.front.clone();
+        }
+        records(&self.runs, &self.blocks, self.head)
+            .nth(i - 1)
+            .map(|(shape, rec)| {
+                unpack_entry(&mut Unpacker {
+                    words: rec,
+                    dims: &shape.dims,
+                })
+            })
+    }
+
     /// Every snapshot with its place, decoded, oldest first.
     pub(super) fn entries(&self) -> impl Iterator<Item = Entry<S>> + '_ {
         self.front

@@ -2355,9 +2355,12 @@ def ewridge(
     keeps a ring of its own for it, two floats and a row count a slot,
     bounded with the fit's. Everything that reads the spread reads it over
     the hard window too: drift's scale, the conformal band, and the ranking
-    ``emit_selected`` and ``emit_averaged`` take. The coefficients are the
-    hard window's as of the last solve, so a coarse ``solve_every``
-    reports a hard window that has since moved on.
+    ``emit_selected`` and ``emit_averaged`` take. Each read cuts the window
+    at the row it predicts. A solve the schedule brings due runs at the next
+    read, from the window cut there, and a read that finds rows have left
+    the window since the last solve, with none learned since, solves again.
+    Between, a coarse ``solve_every`` serves the coefficients of the window
+    at that solve, which has since moved on.
 
     **Target gaps.** Target ``j`` keeps its mean ``ybar_j``, the column means
     ``m_j`` and the centered cross-moments ``c_j``, the exponentially

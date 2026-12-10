@@ -1317,6 +1317,88 @@ pub trait OnlineModel: Sized {
         self.stamp_next(stamp);
     }
 
+    /// Bring the model to the read of a row about to be predicted at
+    /// `stamp` (PLAN 688; TIME-RULES rule 4): a model that cuts a window
+    /// from snapshots of its running sums drops the snapshots that have left
+    /// the window there, and runs a solve a learned row brought due, or
+    /// solves again where its fit was solved at a cut that has since moved
+    /// ([`crate::FitAge`]). The caller settles a row with weight before it
+    /// reads anything of the model for the row; a step settles at its own
+    /// stamp first ([`Self::settle_step`]), so a caller that settled at that
+    /// stamp has the step find nothing to do. It learns nothing and moves no
+    /// clock and no schedule. A model without such a window does nothing --
+    /// hence the default.
+    fn settle(&mut self, _stamp: crate::Stamp) {}
+
+    /// [`Self::settle`] at the stamp the next step takes: the one
+    /// [`Self::stamp_next`] handed, or the model's clock `d_clock` on.
+    fn settle_step(&mut self, _d_clock: f64) {}
+
+    /// The next step neither settles nor reads a settled fit: it predicts
+    /// from the model as it stands. A row learned only after its target is
+    /// known, under a delay, is not the row predicted, and a burst of such
+    /// rows is read by the one settle of the row that releases them (PLAN
+    /// 688). Not state: it applies to the next step and the step clears it.
+    fn hold_settle(&mut self) {}
+
+    /// A copy of the model that a read at `stamp` without the step reads,
+    /// where it differs from the model itself (PLAN 688; TIME-RULES rule
+    /// 5): the window cut at `stamp`, and a due solve run, or a fit solved at
+    /// a cut that has moved solved again, in the copy alone. A row of weight
+    /// 0 and `predict` read the copy, its fit and its readiness both, and
+    /// leave the model as it was, so a row that teaches nothing moves no
+    /// state (hard rule 9). `None` where the model's own read is the read:
+    /// every model without such a window -- hence the default.
+    fn read_copy_at(&self, _stamp: crate::Stamp) -> Option<Self> {
+        None
+    }
+
+    /// Which window a read at `stamp` reads, where it differs from the
+    /// model's own read ([`Self::read_copy_at`]): two reads with the same
+    /// key, with nothing learned between them, read the same copy, so a run
+    /// of reads makes one. `None` where the model's own read is the read.
+    fn read_key_at(&self, _stamp: crate::Stamp) -> Option<u64> {
+        None
+    }
+
+    /// The read of a model already settled at the row's stamp, or of the
+    /// copy [`Self::read_copy_at`] gave for it: [`Self::predict_with_into`]
+    /// without the check for a copy. The default is that read.
+    fn predict_settled_into(&self, x: &[f64], y: &[Option<f64>], d_clock: f64, out: &mut Step) {
+        self.predict_with_into(x, y, d_clock, out);
+    }
+
+    /// [`Self::predict_with_floor`] of a model already settled at the row's
+    /// stamp, or of the copy [`Self::read_copy_at`] gave for it.
+    fn predict_settled_with_floor(
+        &mut self,
+        x: &[f64],
+        y: &[Option<f64>],
+        d_clock: f64,
+        floor: f64,
+    ) -> Step {
+        let _ = floor;
+        let mut out = Step::default();
+        self.predict_settled_into(x, y, d_clock, &mut out);
+        out
+    }
+
+    /// A copy whose fit holds every learned row, for a field read after the
+    /// row is learned (`coef`, `support_coef`, `se_coef`, the coefficient
+    /// accessors): where a solve is due and waits for the next read, the
+    /// copy runs it at the cut of the last read (PLAN 688). `None` where the
+    /// model's fit is that fit -- hence the default.
+    fn solved_copy(&self) -> Option<Self> {
+        None
+    }
+
+    /// Whether the last read found the model's window empty, no snapshot
+    /// inside it ([`crate::Snapshots::settle`]; PLAN 671): the read is then
+    /// withheld. `false` for a model without such a window.
+    fn window_emptied(&self) -> bool {
+        false
+    }
+
     /// The raw clock value of the row the next step or prediction is for,
     /// as the clock column gives it: integer nanoseconds, the integer or the
     /// double, never the decayed clock that `gap_cap` and `session_gap`

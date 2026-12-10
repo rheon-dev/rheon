@@ -767,6 +767,11 @@ pub struct EwRidge {
     /// `None` so pre-existing states keep byte-identical serialization.
     #[serde(default)]
     dynamic_prior: Option<Fit<Vec<Vec<f64>>>>,
+    /// Where the fit stands against the window's rows ([`crate::FitAge`];
+    /// PLAN 688): `None`, behind, without a window, and in a state saved
+    /// before schema 73. Written only when set.
+    #[serde(default)]
+    fit_age: Option<crate::FitAge>,
     // scratch buffers (serialized for simplicity; tiny)
     #[serde(skip)]
     zbuf: Vec<f64>,
@@ -796,6 +801,10 @@ pub struct EwRidge {
     /// before a step and cleared after it. Not state.
     #[serde(skip)]
     step_prior: StepPrior,
+    /// The next step neither settles nor reads a settled fit
+    /// ([`OnlineModel::hold_settle`]). Not state.
+    #[serde(skip)]
+    settle_held: settle::SettleHeld,
 }
 
 impl Serialize for EwRidge {
@@ -815,7 +824,7 @@ impl Serialize for EwRidge {
             16
         } else {
             15
-        };
+        } + usize::from(self.fit_age.is_some());
         let mut st = serializer.serialize_struct("EwRidge", len)?;
         st.serialize_field("cfg", &self.cfg)?;
         st.serialize_field("acc", &self.acc)?;
@@ -832,14 +841,18 @@ impl Serialize for EwRidge {
         st.serialize_field("target_min_weight", &self.target_min_weight)?;
         st.serialize_field("min_weight_output_only", &self.min_weight_output_only)?;
         st.serialize_field("first_period_by_share", &self.first_period_by_share)?;
-        if len >= 16 {
+        if self.win.is_some() || self.evidence.is_some() || self.dynamic_prior.is_some() {
             st.serialize_field("win", &self.win)?;
         }
-        if len >= 17 {
+        if self.evidence.is_some() || self.dynamic_prior.is_some() {
             st.serialize_field("evidence", &self.evidence)?;
         }
-        if len >= 18 {
+        if self.dynamic_prior.is_some() {
             st.serialize_field("dynamic_prior", &self.dynamic_prior)?;
+        }
+        // Read by name, so written last and only when set (PLAN 688).
+        if let Some(age) = &self.fit_age {
+            st.serialize_field("fit_age", age)?;
         }
         st.end()
     }
@@ -1108,6 +1121,8 @@ impl EwRidge {
             solves: SolveCount::default(),
             residual_held: ResidualHeld::default(),
             step_prior: StepPrior::default(),
+            fit_age: None,
+            settle_held: settle::SettleHeld::default(),
             cfg,
         })
     }
@@ -1596,6 +1611,8 @@ impl EwRidge {
         // 2026-10-25). Now the output is continuous in `f`. A blend with no
         // weight on either side changes nothing.
         self.acc.blend(slow, f);
+        // A fit solved at the last read no longer holds the moments.
+        self.learned_without_solve();
     }
 
     fn z(&mut self, x: &[f64]) {
@@ -1702,6 +1719,17 @@ impl EwRidge {
     }
 
     fn solve(&mut self) {
+        self.solve_fit();
+        self.restart_schedule();
+        if self.win.is_some() {
+            self.fit_age = Some(crate::FitAge::Current);
+        }
+    }
+
+    /// The solve's arithmetic: the fit from the sums, and under a window
+    /// from its view at the boundary the ring holds. The schedule is the
+    /// caller's ([`Self::solve`]; PLAN 688).
+    fn solve_fit(&mut self) {
         self.solves.0 += 1;
         // The view is kept between solves and written over; taken out while
         // the solve borrows the model.
@@ -1825,7 +1853,6 @@ impl EwRidge {
                 projs: factor_projs,
                 work: Some(work),
             };
-            self.restart_schedule();
             return;
         }
         let mut failures = 0u64;
@@ -2071,7 +2098,6 @@ impl EwRidge {
             projs: factor_projs,
             work: Some(work),
         };
-        self.restart_schedule();
     }
 
     #[cold]
@@ -4784,19 +4810,17 @@ impl OnlineModel for EwRidge {
     /// The window keys the row's snapshot by its stamp (task 175), and the
     /// solve cadence measures its clock by it (task 180).
     fn stamp_next(&mut self, stamp: crate::Stamp) {
-        if let Some(win) = self.win.as_mut() {
-            win.snaps.stamp_next(stamp);
-        }
-        self.since_solve.stamp_next(stamp);
+        self.stamp_only(stamp);
+        // The row about to be read: the window is cut at its stamp (PLAN
+        // 688), so what is read of the model from here is the row's read.
+        self.settle_at(stamp);
     }
 
     /// On the row clock the solve cadence counts from a row before the
     /// first, as `max_rows_between_solves` does (task 278, D13).
     fn stamp_next_on_rows(&mut self, stamp: crate::Stamp) {
-        if let Some(win) = self.win.as_mut() {
-            win.snaps.stamp_next(stamp);
-        }
-        self.since_solve.stamp_next_on_rows(stamp);
+        self.stamp_only_on_rows(stamp);
+        self.settle_at(stamp);
     }
 
     fn set_window_budget(&mut self, budget: Option<crate::WindowBudget>) {
@@ -5214,6 +5238,12 @@ impl OnlineModel for EwRidge {
             *out = refused;
             return;
         }
+        // The window cut at this row's stamp, and a due solve run, before
+        // the row is read (PLAN 688), unless the caller holds it: a row
+        // learned under a delay is not the row predicted.
+        if !std::mem::take(&mut self.settle_held.0) {
+            self.settle_for_step(d_clock);
+        }
         let m = self.cfg.n_targets;
         let nc = self.cfg.n_combos();
         let lam = self.cfg.decay.factor(d_clock);
@@ -5361,7 +5391,9 @@ impl OnlineModel for EwRidge {
         // rows of 80 (review round 4, CC1; docs/PLAN.md task 195, S9b).
         let due = by_cadence
             || self.rows_since_solve >= self.cfg.max_rows_between_solves
-            || (self.beta.is_none() && self.n_eff() >= self.own_floor())
+            || (self.beta.is_none()
+                && !self.first_solve_waits()
+                && self.n_eff() >= self.own_floor())
             || own_first;
         if due {
             let period = crate::since::FirstPeriod::keep(
@@ -5376,10 +5408,12 @@ impl OnlineModel for EwRidge {
             if !explicit && self.solve_is_unread(first) {
                 self.pass_unread_solve();
             } else {
-                self.solve();
+                self.solve_or_mark();
                 self.first_period_by_share &= !(first && explicit);
             }
             period.put_back(&mut self.since_solve, &mut self.rows_since_solve);
+        } else {
+            self.learned_without_solve();
         }
     }
 
@@ -5402,11 +5436,63 @@ impl OnlineModel for EwRidge {
 
     fn predict(&self, x: &[f64], d_clock: f64) -> Step {
         let mut out = Step::default();
+        self.read_into(x, d_clock, &mut out);
+        out
+    }
+
+    fn predict_settled_with_floor(
+        &mut self,
+        x: &[f64],
+        _y: &[Option<f64>],
+        d_clock: f64,
+        floor: f64,
+    ) -> Step {
+        let floor = std::mem::replace(&mut self.cfg.min_weight, floor);
+        let own = std::mem::take(&mut self.target_min_weight);
+        let mut out = Step::default();
         self.predict_into(x, d_clock, &mut out);
+        self.cfg.min_weight = floor;
+        self.target_min_weight = own;
         out
     }
 
     fn predict_with_into(&self, x: &[f64], _y: &[Option<f64>], d_clock: f64, out: &mut Step) {
+        self.read_into(x, d_clock, out);
+    }
+
+    fn settle(&mut self, stamp: crate::Stamp) {
+        self.settle_at(stamp);
+    }
+
+    fn settle_step(&mut self, d_clock: f64) {
+        self.settle_for_step(d_clock);
+    }
+
+    fn hold_settle(&mut self) {
+        if self.win.is_some() {
+            self.settle_held.0 = true;
+        }
+    }
+
+    fn read_copy_at(&self, stamp: crate::Stamp) -> Option<Self> {
+        self.copy_read_at(stamp)
+    }
+
+    fn solved_copy(&self) -> Option<Self> {
+        self.copy_solved()
+    }
+
+    fn window_emptied(&self) -> bool {
+        self.emptied()
+    }
+
+    fn read_key_at(&self, stamp: crate::Stamp) -> Option<u64> {
+        self.read_differs_at(stamp)
+            .then(|| self.win.as_ref().map(|w| w.snaps.cut_key_at(stamp)))
+            .flatten()
+    }
+
+    fn predict_settled_into(&self, x: &[f64], _y: &[Option<f64>], d_clock: f64, out: &mut Step) {
         self.predict_into(x, d_clock, out);
     }
 
@@ -5451,6 +5537,7 @@ impl OnlineModel for EwRidge {
                     || m.wsig.len() != n
                     || m.sig2.len() != n
                     || m.win.is_some() != m.cfg.window.is_some()
+                    || (m.fit_age.is_some() && m.win.is_none())
                 {
                     return Err(crate::model::damaged(
                         "ewridge",
@@ -5519,6 +5606,7 @@ impl OnlineModel for EwRidge {
 
 mod bounded;
 mod evidence;
+mod settle;
 pub use evidence::EvidenceCfg;
 mod prior;
 mod unread;
@@ -5546,6 +5634,9 @@ mod bounded_tests;
 
 #[cfg(test)]
 mod tests_584;
+
+#[cfg(test)]
+mod settle_tests;
 
 #[cfg(test)]
 mod prior_leverage_tests;
