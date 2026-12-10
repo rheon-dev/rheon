@@ -982,8 +982,8 @@ n = 12
 
 [case."online_diagnostics.cusum_size.window_cusum_y_steady"]
 ideal = 0.05
-worst = 0.05421667
-p95 = 0.05421667
+worst = 0.0540875
+p95 = 0.0540875
 n = 12
 
 [case."online_diagnostics.cusum_size.window_cusum_y_young"]
@@ -6724,8 +6724,8 @@ dataset = ""
 [case."second_opinion_glm_canonical.canonical_links.base"]
 ideal = 0.0
 n = 20
-worst = 0.205722
-p95 = 0.197526
+worst = 0.169018
+p95 = 0.150424
 
 [case."second_opinion_glm_canonical.canonical_links.base_unpredicted"]
 ideal = 0.0
@@ -6750,7 +6750,7 @@ p95 = 64.0
 [case."second_opinion_glm_canonical.canonical_links.eta_to_the_edge"]
 ideal = 0.0
 n = 20
-worst = 0.412074
+worst = 0.354704
 p95 = 0.319378
 
 [case."second_opinion_glm_canonical.canonical_links.eta_to_the_edge_unpredicted"]
@@ -6764,7 +6764,7 @@ p95 = 64.0
 ideal = 0.0
 n = 20
 worst = 0.476595
-p95 = 0.140869
+p95 = 0.103188
 
 [case."second_opinion_glm_canonical.canonical_links.first_y_huge_unpredicted"]
 ideal = 0.0
@@ -6776,8 +6776,8 @@ p95 = 75.0
 [case."second_opinion_glm_canonical.canonical_links.first_y_tiny"]
 ideal = 0.0
 n = 20
-worst = 0.198744
-p95 = 0.196085
+worst = 0.167781
+p95 = 0.14685
 
 [case."second_opinion_glm_canonical.canonical_links.first_y_tiny_unpredicted"]
 ideal = 0.0
@@ -6789,8 +6789,8 @@ p95 = 64.0
 [case."second_opinion_glm_canonical.canonical_links.half_life_300"]
 ideal = 0.0
 n = 20
-worst = 0.0737392
-p95 = 0.0736139
+worst = 0.0651163
+p95 = 0.062223
 
 [case."second_opinion_glm_canonical.canonical_links.half_life_300_unpredicted"]
 ideal = 0.0
@@ -6802,8 +6802,8 @@ p95 = 64.0
 [case."second_opinion_glm_canonical.canonical_links.heavy_noise"]
 ideal = 0.0
 n = 20
-worst = 0.361623
-p95 = 0.136939
+worst = 0.165812
+p95 = 0.0920463
 
 [case."second_opinion_glm_canonical.canonical_links.heavy_noise_unpredicted"]
 ideal = 0.0
@@ -6815,8 +6815,8 @@ p95 = 64.0
 [case."second_opinion_glm_canonical.canonical_links.log_linear_truth"]
 ideal = 0.0
 n = 20
-worst = 0.249609
-p95 = 0.176792
+worst = 0.209494
+p95 = 0.139979
 
 [case."second_opinion_glm_canonical.canonical_links.log_linear_truth_unpredicted"]
 ideal = 0.0
@@ -6828,8 +6828,8 @@ p95 = 64.0
 [case."second_opinion_glm_canonical.canonical_links.outlier_at_row_1500"]
 ideal = 0.0
 n = 20
-worst = 5.29597
-p95 = 1.72518
+worst = 5.15079
+p95 = 1.64646
 
 [case."second_opinion_glm_canonical.canonical_links.outlier_at_row_1500_unpredicted"]
 ideal = 0.0
@@ -6841,8 +6841,8 @@ p95 = 65.0
 [case."second_opinion_glm_canonical.canonical_links.outlier_at_row_30"]
 ideal = 0.0
 n = 20
-worst = 0.175176
-p95 = 0.173789
+worst = 0.170891
+p95 = 0.162392
 
 [case."second_opinion_glm_canonical.canonical_links.outlier_at_row_30_unpredicted"]
 ideal = 0.0
@@ -6855,7 +6855,7 @@ p95 = 72.0
 ideal = 0.0
 n = 20
 worst = 0.431705
-p95 = 0.29488
+p95 = 0.25913
 
 [case."second_opinion_glm_canonical.canonical_links.rare_category_near_0_unpredicted"]
 ideal = 0.0
@@ -6867,8 +6867,8 @@ p95 = 64.0
 [case."second_opinion_glm_canonical.canonical_links.target_in_other_units"]
 ideal = 0.0
 n = 20
-worst = 0.207305
-p95 = 0.198765
+worst = 0.168343
+p95 = 0.152022
 
 [case."second_opinion_glm_canonical.canonical_links.target_in_other_units_unpredicted"]
 ideal = 0.0
@@ -6880,8 +6880,8 @@ p95 = 64.0
 [case."second_opinion_glm_canonical.canonical_links.tweedie_1_5_zeros"]
 ideal = 0.0
 n = 20
-worst = 0.193449
-p95 = 0.159294
+worst = 0.153668
+p95 = 0.126876
 
 [case."second_opinion_glm_canonical.canonical_links.tweedie_1_5_zeros_unpredicted"]
 ideal = 0.0
@@ -6893,8 +6893,8 @@ p95 = 64.0
 [case."second_opinion_glm_canonical.canonical_links.tweedie_3"]
 ideal = 0.0
 n = 20
-worst = 0.268459
-p95 = 0.260235
+worst = 0.24899
+p95 = 0.187776
 
 [case."second_opinion_glm_canonical.canonical_links.tweedie_3_unpredicted"]
 ideal = 0.0
@@ -6906,8 +6906,8 @@ p95 = 64.0
 [case."second_opinion_glm_canonical.canonical_links.twenty_features"]
 ideal = 0.0
 n = 20
-worst = 0.114611
-p95 = 0.100999
+worst = 0.0962593
+p95 = 0.0908217
 
 [case."second_opinion_glm_canonical.canonical_links.twenty_features_unpredicted"]
 ideal = 0.0
@@ -8687,12 +8687,12 @@ p95 = 0.0118416
 ideal = 0.0
 n = 20
 worst = 0.0107359
-p95 = 0.00975676
+p95 = 0.00932776
 
 [case."second_opinion_glm_canonical.canonical_links.covariate_order_prediction_drift"]
 ideal = 0.0
 n = 20
-worst = 0.0277855
+worst = 0.0268593
 p95 = 0.0187242
 
 [case."second_opinion_glm_canonical.canonical_links.eta_to_the_edge_prediction_drift"]
@@ -8704,44 +8704,44 @@ p95 = 0.00843709
 [case."second_opinion_glm_canonical.canonical_links.first_y_huge_prediction_drift"]
 ideal = 0.0
 n = 20
-worst = 0.211075
-p95 = 0.210834
+worst = 0.183141
+p95 = 0.182174
 
 [case."second_opinion_glm_canonical.canonical_links.first_y_tiny_prediction_drift"]
 ideal = 0.0
 n = 20
 worst = 0.0106218
-p95 = 0.00986296
+p95 = 0.00956438
 
 [case."second_opinion_glm_canonical.canonical_links.half_life_300_prediction_drift"]
 ideal = 0.0
 n = 20
-worst = 0.0486725
+worst = 0.0474483
 p95 = 0.0347049
 
 [case."second_opinion_glm_canonical.canonical_links.heavy_noise_prediction_drift"]
 ideal = 0.0
 n = 20
-worst = 0.0167062
-p95 = 0.0160115
+worst = 0.0152877
+p95 = 0.0142562
 
 [case."second_opinion_glm_canonical.canonical_links.log_linear_truth_prediction_drift"]
 ideal = 0.0
 n = 20
-worst = 0.0104741
+worst = 0.0100566
 p95 = 0.009567
 
 [case."second_opinion_glm_canonical.canonical_links.outlier_at_row_1500_prediction_drift"]
 ideal = 0.0
 n = 20
 worst = 0.261081
-p95 = 0.134306
+p95 = 0.125328
 
 [case."second_opinion_glm_canonical.canonical_links.outlier_at_row_30_prediction_drift"]
 ideal = 0.0
 n = 20
-worst = 0.0547268
-p95 = 0.0377604
+worst = 0.0507198
+p95 = 0.0353866
 
 [case."second_opinion_glm_canonical.canonical_links.rare_category_near_0_prediction_drift"]
 ideal = 0.0
@@ -8753,19 +8753,19 @@ p95 = 0.00523827
 ideal = 0.0
 n = 20
 worst = 0.010716
-p95 = 0.00977028
+p95 = 0.00934026
 
 [case."second_opinion_glm_canonical.canonical_links.tweedie_1_5_zeros_prediction_drift"]
 ideal = 0.0
 n = 20
 worst = 0.0116422
-p95 = 0.00915422
+p95 = 0.0089373
 
 [case."second_opinion_glm_canonical.canonical_links.tweedie_3_prediction_drift"]
 ideal = 0.0
 n = 20
-worst = 0.00602336
-p95 = 0.00520527
+worst = 0.00562219
+p95 = 0.00492008
 
 [case."second_opinion_glm_canonical.canonical_links.twenty_features_prediction_drift"]
 ideal = 0.0
@@ -8782,8 +8782,8 @@ p95 = 0.0118752
 [case."second_opinion_glm_canonical.canonical_links.first_y_huge_past_a_cap_of_512_prediction_drift"]
 ideal = 0.0
 n = 20
-worst = 5.2568
-p95 = 4.78217
+worst = 1.8901
+p95 = 1.20171
 
 [case."convergence.pa.cauchy_inf_truth_at_2000"]
 ideal = 0.0
@@ -8997,13 +8997,13 @@ floor = 8.881784197001252e-16
 [case."second_opinion_grids.dist_fit.nig_ll_gain"]
 ideal = 0.0
 worst = 10.1828
-p95 = 0.435712
+p95 = 0.385961
 n = 50
 
 [case."second_opinion_grids.dist_fit.nig_withheld"]
 ideal = 0.0
-worst = 2.0
-p95 = 2.0
+worst = 0.0
+p95 = 0.0
 n = 1
 tolerance = 0.0
 
