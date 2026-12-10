@@ -34,6 +34,39 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **A window cut from a model's running sums is cut at the row predicted**
+  (PLAN 688). `ewridge`, `lasso`, `ar`, `vector_ar`, `ew_cov`, `ew_class`,
+  `marginal` and `spectral` keep snapshots of their sums and read a window
+  as today's sums less the oldest snapshot inside it. They cut it at the
+  newest row learned, so a window held rows up to one step, or under an
+  embargo one delay, older than `window_size` at the row read. Each read now
+  cuts it at its own row: the rows read are the learned rows under
+  `window_size` old there, and a read with none withholds. Under a window a
+  solve the cadence brings due (`max_rows_between_solves`, `solve_every`,
+  `ew_cov`'s `pca_every`) runs at the next read, from the window cut there,
+  and a read that finds rows have left since the last solve, with none
+  learned since, solves again; between, the fit is served as it stands, as
+  before. A row of weight 0, and every row `predict` scores, reads a copy
+  cut at its own time and keeps nothing. `sigma` and what reads it are cut
+  where the fit is. A model's `weight_sum` at a row is the weight of the
+  rows inside then. With one shared delay, `embargo` and a `label_clock` of
+  `clock + delay` no longer give the same windowed outputs: the window keeps
+  a row by its label time under `label_clock` (a known departure, listed by
+  `explain()`), now that the window is read where the rule says. Measured
+  against 2.1.0 on a 20,000-row stream of four features and a window of 40
+  rows (macOS arm64, `scripts/compare_outputs.py`): the predictions move by
+  a median of 1.8% of their value where they move (at most 1.5 against a
+  target spread of about 1), `weight_sum` by one row's weight, `ew_cov`'s
+  means by at most 0.08 and its variances by a median of 1.3%; an `ew_cov`
+  component, signed for continuity with its previous refresh, can take the
+  other sign for the rest of the stream, which flips its loadings and
+  scores as a whole. A state saved before this release loads with its fit
+  served as it stands until its next solve, then goes on under the new cut
+  (no layout changed). A row's withholding reason once its window has
+  emptied is `not_identified`, whatever the model's own read said. Moves:
+  `ewridge.*`, `lasso.*`, `ar.*`, `vector_ar.*`, `ew_cov.*`, `ew_class.*`,
+  `marginal.weight_sum`, `marginal.withheld_reason`, `spectral.*`.
+
 - **A `window_size` no longer than `embargo` is refused when the bank is
   built** (PLAN 687), for every model that takes a window, with a message
   that says to lengthen the window past the embargo. A row is learned once

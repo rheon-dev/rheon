@@ -184,8 +184,9 @@ class TestShrinkageIsScikitLearns:
         )
         out = _shrunk_out(spec, x)
         for i in [10, 39, 40, 41, 75, n - 1]:
-            # The rows inside on row i: ages from row i - 1 below the window.
-            rows = x[:i][(i - 1) - np.arange(i) < window]
+            # The rows inside on row i: ages from row i, where the window is
+            # cut (PLAN 688), below the window.
+            rows = x[:i][i - np.arange(i) < window]
             est = self._est(kind).fit(rows)
             got = _shrunk_matrix(out, i, p)
             np.testing.assert_allclose(

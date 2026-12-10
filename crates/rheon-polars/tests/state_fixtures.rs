@@ -184,7 +184,7 @@ const REGENERATE: &str = "PRINT_STATE_FIXTURES=1 cargo test -p rheon-polars --te
 /// `bank_conformal_auto`, continue by the new rule from the rows they hold,
 /// not to their frozen frames nor to the current fixture's; no layout
 /// changed. PLAN 539 then counts such a row in no clock, and holds it for
-/// nothing ([`ZERO_WEIGHT_CLOCK`]).
+/// nothing ([`zero_weight_clock::ZERO_WEIGHT_CLOCK`]).
 ///
 /// 69 kept since 70 put `hmm` under `"full"` and `"diag"` that learns under
 /// a stabilized prior (rule 5's twenty-second exception, the user's,
@@ -194,7 +194,7 @@ const REGENERATE: &str = "PRINT_STATE_FIXTURES=1 cargo test -p rheon-polars --te
 /// no prior and goes on to the bit, so every kept kind converts to the
 /// current bytes exactly. The 69 set was written by the build that held the
 /// zero-weight rows, so its two label kinds converted exactly too, until
-/// PLAN 539 ([`ZERO_WEIGHT_CLOCK`]).
+/// PLAN 539 ([`zero_weight_clock::ZERO_WEIGHT_CLOCK`]).
 ///
 /// 70 kept since 71 ended a bank file and a window run's state (version 11)
 /// with a checksum of their bytes (review P7). A kept file has none and
@@ -219,7 +219,7 @@ const REGENERATE: &str = "PRINT_STATE_FIXTURES=1 cargo test -p rheon-polars --te
 /// forward, and `refresh_time_age` and `refresh_time_age_held`, grids that
 /// give each value's age, each new at 72 in a version that did not move,
 /// since a state without either writes the bytes it did. The 71 set was written by the build that counts a
-/// zero-weight row in no clock (PLAN 539), so [`ZERO_WEIGHT_CLOCK`] is for
+/// zero-weight row in no clock (PLAN 539), so [`zero_weight_clock::ZERO_WEIGHT_CLOCK`] is for
 /// the sets before it.
 ///
 /// 72 kept since 73 gave each row held for its label under a column
@@ -4910,9 +4910,13 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
             // user's, 2026-12-02, a widening of the twenty-fifth): a late label's row is
             // dated by its arrival, so the two label kinds' kept states of
             // schema 71 continue by the new rule too, held to the bound.
-            let late_label = schema == 71 && LATE_LABEL_DATED.contains(&f.name);
-            if (schema <= 70 || late_label) && ZERO_WEIGHT_CLOCK.iter().any(|z| z.0 == f.name) {
-                zero_weight_clock_rule(&kind, f, &what);
+            let late_label = schema == 71 && zero_weight_clock::LATE_LABEL_DATED.contains(&f.name);
+            if (schema <= 70 || late_label)
+                && zero_weight_clock::ZERO_WEIGHT_CLOCK
+                    .iter()
+                    .any(|z| z.0 == f.name)
+            {
+                zero_weight_clock::zero_weight_clock_rule(&kind, f, &what);
                 continue;
             }
             if held_prior::given_none(schema, f.name) {
@@ -5077,9 +5081,9 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 } else {
                     CONTINUES_WITHIN
                 };
-                // Rule 5's fifty-seventh exception ([`CUT_AT_READ`]).
+                // Rule 5's fifty-seventh exception.
                 let (got, want) =
-                    &cut_at_read_split(f.name, got, &want, &format!("{what}: {name}"));
+                    &cut_at_read::split(f.name, got, &want, &format!("{what}: {name}"));
                 if windowed {
                     same_within(
                         &format!("{what}: {name}, the first row"),
@@ -5097,160 +5101,10 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 } else {
                     tol
                 };
-                same_within(&format!("{what}: {name}"), got, &want, tol, within);
+                same_within(&format!("{what}: {name}"), got, want, tol, within);
             }
         }
     }
-}
-
-/// The kinds whose frames hold rows of weight 0, which a build before PLAN
-/// 539 counted in the clock (a step of every clock, a row of the row clock,
-/// a gap of its own under `gap_cap`, a session's and a step back's rule,
-/// and held under `label_clock`), and which this build counts in none (hard
-/// rule 9; the user, 2026-11-21: "the next row should decay as if they
-/// were not present"). Whether a state saved by such a build continues
-/// under the new rule is the user's decision (PLAN 539, step 4), so the
-/// kept states are held to what was measured, not to a rule: each loads,
-/// saves bytes that load back the same, and its continuation parts from
-/// its frozen one, which the old rule wrote, by no more than the bound
-/// beside its kind, relative to `1 + |frozen|` over every number of every
-/// frame (`RHEON_PRINT_MOVES=1` prints each set's figure), and in no more
-/// than the count of other cells -- a null, a flag, a count -- beside it.
-/// Measured 2026-11-21 on macOS arm64. The moves are those of the
-/// continued rows' own zero-weight rows as much as the saved clock's: the
-/// old build counted both. The current fixtures were regenerated.
-///
-/// Widened 2026-11-23 (rule 5's twenty-fifth exception, the user: "Widen
-/// exception 25"): a row of weight 0 under `embargo` or `label_clock` is now
-/// scored as `predict` scores it and releases no held row (review
-/// 2026-11-23, STRM-1), so a kept state whose saved rows wait on such a row
-/// continues further from its frozen frame. Each bound is the figure
-/// measured on macOS arm64 that day, rounded up, and `bank_gated` parts in
-/// two other cells of its `gated` frame. The schema-71 set, written by the build
-/// that counted such rows in no clock but released at them, still converts
-/// to the current bytes; its frozen frames were rewritten to what its
-/// unchanged state now continues to.
-const ZERO_WEIGHT_CLOCK: &[(&str, f64, usize)] = &[
-    // 3.77e-2, `int_clock`'s `pred_y`; `dated` 2.28e-3.
-    ("bank", 0.04, 0),
-    // 1.67e-1, and 2 other cells (was 1.67e-1 and none).
-    ("bank_gated", 0.17, 2),
-    // 4.11e-2 for `v67/` and `v68/` (was 2.86e-3), 1.64e-1 for `v69/` and
-    // `v70/`. Review 584, P4a-11, a late label's row dated by its arrival
-    // (rule 5's forty-second exception; macOS arm64, 2026-12-01): 1.21e-1
-    // for `v67/` and `v68/`, 2.08e-1 for `v69/` to `v71/`.
-    ("bank_label_clock", 0.21, 0),
-    // 1.79e-2 for `v67/` and `v68/` (was 2.86e-3), 1.17e-1 for `v69/` and
-    // `v70/` (was 4.53e-2). P4a-11: 1.88e-1 for `v67/` to `v71/`, and 5
-    // other cells of `waiting`.
-    ("bank_conformal_auto", 0.19, 5),
-];
-
-/// The label kinds whose kept states of schema 71 continue by the arrival
-/// dating of review 584, P4a-11, and are held to [`ZERO_WEIGHT_CLOCK`]'s
-/// bound rather than converted to the current bytes (rule 5's forty-second
-/// exception, the user's, 2026-12-02).
-const LATE_LABEL_DATED: &[&str] = &["bank_label_clock", "bank_conformal_auto"];
-
-/// The specs whose window is cut from a model's running sums, in the bank
-/// fixtures that hold one, whose kept states of schema 72 and before go on
-/// with the window cut at the row read and a due solve run at the next read
-/// (PLAN 688; rule 5's fifty-seventh exception, the user's, 2026-12-09).
-/// No layout changed: such a state loads and saves bytes that load back the
-/// same (a windowed state is not held to the current fixture's bytes, the
-/// doc above `previous`), every other spec goes on as its own rule says,
-/// and each of these parts from its frozen column by no more than the bound
-/// beside it, of `1 + |frozen|`, in no other cell (a null, a flag): the
-/// figure measured on macOS arm64 on 2026-12-10, every kept schema alike,
-/// rounded up (`RHEON_PRINT_MOVES=1` prints it).
-const CUT_AT_READ: &[(&str, &str, f64)] = &[
-    // `ew_cov` under a window of 12, every row a snapshot: 3.16e-1.
-    ("bank", "windowed", 0.32),
-    // `ewridge` under a window of 12, its `sigma` cut where its fit is:
-    // 2.27e-1.
-    ("bank", "spread_window", 0.23),
-    // `ew_cov`'s component under a window of 12, a snapshot every 3, a
-    // component every 5 rows: 6.55e-1.
-    ("bank_diagnosed", "components", 0.66),
-];
-
-/// [`CUT_AT_READ`]'s hold on fixture `fixture`'s frame `got` against its
-/// frozen `want`: each column it lists checked against its bound, and the
-/// frames without them, for the rest of the checks.
-fn cut_at_read_split(
-    fixture: &str,
-    got: &DataFrame,
-    want: &DataFrame,
-    what: &str,
-) -> (DataFrame, DataFrame) {
-    let (mut got, mut want) = (got.clone(), want.clone());
-    for &(_, col, bound) in CUT_AT_READ.iter().filter(|c| c.0 == fixture) {
-        let (Ok(g), Ok(w)) = (got.column(col), want.column(col)) else {
-            continue;
-        };
-        let (m, o) = parted_by(g.as_materialized_series(), w.as_materialized_series());
-        if std::env::var_os("RHEON_PRINT_MOVES").is_some() {
-            eprintln!("{what}.{col}: cut at the read, {m:.3e} of 1 + |frozen|, {o} other cells");
-        }
-        assert!(
-            m <= bound && o == 0,
-            "{what}.{col}: cut at the read, parts from its frozen column by {m:.3e} of \
-             1 + |frozen| (bound {bound}) and in {o} other cells (bound 0)"
-        );
-        got = got.drop(col).unwrap();
-        want = want.drop(col).unwrap();
-    }
-    (got, want)
-}
-
-/// [`ZERO_WEIGHT_CLOCK`]'s hold on the kept fixture `f` of `kind`.
-fn zero_weight_clock_rule(kind: &Kind, f: &Fixture, what: &str) {
-    let &(_, bound, cells) = ZERO_WEIGHT_CLOCK
-        .iter()
-        .find(|z| z.0 == f.name)
-        .expect("listed");
-    bounded_continuation(kind, f, what, bound, cells);
-}
-
-/// A kept fixture `f` of `kind` that loads, saves bytes that load back the
-/// same, and continues within `bound` of `1 + |frozen|` of its frozen
-/// frames, past it in at most `cells` cells.
-fn bounded_continuation(kind: &Kind, f: &Fixture, what: &str, bound: f64, cells: usize) {
-    let input = from_ipc(f.input);
-    let (again, frames) =
-        (kind.run)(&unhex(f.state), &input).unwrap_or_else(|e| panic!("{what}: {e}"));
-    let (resaved, _) = (kind.run)(&again, &input).unwrap_or_else(|e| panic!("{what}: {e}"));
-    assert!(resaved == again, "{what}: saved, loaded, saved");
-    assert_eq!(frames.len(), f.output.len(), "{what}");
-    let (mut most, mut other, mut moved) = (0.0f64, 0usize, Vec::new());
-    for ((name, got), (frozen_name, want)) in frames.iter().zip(f.output) {
-        assert_eq!(name, frozen_name, "{what}");
-        let (got, want) =
-            cut_at_read_split(f.name, got, &from_ipc(want), &format!("{what}: {name}"));
-        for c in want.columns() {
-            let g = got
-                .column(c.name())
-                .unwrap_or_else(|_| panic!("{what}: {name}.{} is gone", c.name()));
-            let (m, o) = parted_by(g.as_materialized_series(), c.as_materialized_series());
-            if m > 0.0 || o > 0 {
-                moved.push(format!("{name}.{}: {m:.2e}, {o} other", c.name()));
-            }
-            most = most.max(m);
-            other += o;
-        }
-    }
-    if std::env::var_os("RHEON_PRINT_MOVES").is_some() {
-        eprintln!(
-            "{what}: at most {most:.3e} of 1 + |frozen|, {other} other cells: {}",
-            moved.join("; ")
-        );
-    }
-    assert!(
-        most <= bound && other <= cells,
-        "{what}: the continuation parts from its frozen one by {most:.3e} of 1 + |frozen| \
-         (bound {bound}) and in {other} other cells (bound {cells}): {}",
-        moved.join("; ")
-    );
 }
 
 /// How far `got` parts from `want`: the largest `|a − b| / (1 + |b|)` over
@@ -5906,6 +5760,8 @@ fn leaves(v: &rmpv::Value, path: &str, out: &mut Vec<(String, rmpv::Value)>) {
 
 #[path = "state_fixtures_extra/conformal_rate_kept.rs"]
 mod conformal_rate_kept;
+#[path = "state_fixtures_extra/cut_at_read.rs"]
+mod cut_at_read;
 #[path = "state_fixtures_extra/envelope.rs"]
 mod envelope;
 #[path = "state_fixtures_extra/mod.rs"]
@@ -5924,6 +5780,8 @@ mod robust_cover;
 mod step_back_fixtures;
 #[path = "state_fixtures_extra/w2_seeded.rs"]
 mod w2_seeded;
+#[path = "state_fixtures_extra/zero_weight_clock.rs"]
+mod zero_weight_clock;
 use extra::dir;
 
 /// The `with_windows_profile_units` fixture freezes the harmonic form's

@@ -163,8 +163,8 @@ def test_row_weights_and_windows_are_numpy_cov_with_aweights(
     bias: bool, window: float | None
 ) -> None:
     """With row weights, rows of weight 0 and a ``window_size``, the moments
-    are ``numpy.cov`` of the rows inside the window under ``aweights``, each
-    row's weight times ``0.5 ** (age / half_life)``: ``ddof=1`` is the
+    are ``numpy.cov`` of the rows inside the window at the row read under
+    ``aweights``, each row's weight times ``0.5 ** (age / half_life)``: ``ddof=1`` is the
     correction, ``ddof=0`` the weighted mean. The principal component's
     variance is ``numpy.linalg.eigh`` of the same matrix."""
     df, t = _weighted_rows(400, seed=34)
@@ -187,9 +187,10 @@ def test_row_weights_and_windows_are_numpy_cov_with_aweights(
     for i in range(20, len(t)):
         # A row of weight 0 counts in no clock (hard rule 9): the state read at
         # row i stands at the last row before it that counted.
+        # The window is cut at the row read, by age at its own clock (PLAN 688).
         last = max(j for j in range(i) if w[j] > 0)
         age = t[last] - t[:i]
-        keep = (w[:i] > 0) & (np.ones(i, bool) if window is None else age < window)
+        keep = (w[:i] > 0) & (np.ones(i, bool) if window is None else t[i] - t[:i] < window)
         if keep.sum() < 3:
             continue
         aw = w[:i][keep] * 0.5 ** (age[keep] / h)

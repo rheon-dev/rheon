@@ -2309,15 +2309,15 @@ GOLDEN: dict[str, float | str | None] = {
 #: residual at its row's weight, as ``sigma`` does, where it gave each 1
 #: (``tests/test_autocorr_weights.py`` holds it to its update equations).
 SWITCHED_GOLDEN: dict[str, float | str | None] = {
-    "window.pred_y0@25": -4.688774079491189,
+    "window.pred_y0@25": -4.685532288016171,
     "window.pred_y0@60": -0.26834997352446543,
-    "window.pred_y0@119": -0.15833472180192615,
-    "window.resid_y0@25": -0.16283174474352702,
+    "window.pred_y0@119": -0.15784967395919958,
+    "window.resid_y0@25": -0.16607353621854504,
     "window.resid_y0@60": -0.2036911552926125,
-    "window.resid_y0@119": 0.10763595084369731,
-    "window.weight_sum@25": 6.16379414615054,
-    "window.weight_sum@60": 6.880644727932429,
-    "window.weight_sum@119": 5.527733129522695,
+    "window.resid_y0@119": 0.10715090300097074,
+    "window.weight_sum@25": 5.3022703799027635,
+    "window.weight_sum@60": 6.306295550433912,
+    "window.weight_sum@119": 5.240558540773436,
     "window.settled_frac@25": 0.48594308667196673,
     "window.settled_frac@60": 0.8482256394506191,
     "window.settled_frac@119": 0.9756511068856094,

@@ -223,7 +223,9 @@ def ew_cov_decayed(
         now = t[-1]
         w = _decayed_weights(t, now, half_life)
         if window is not None:
-            w = np.where(t > now - window, w, 0.0)
+            # Cut at the row read, `nxt` (PLAN 688), not the newest learned.
+            read_at = float(nxt["t"][0])
+            w = np.where(t > read_at - window, w, 0.0)
         sw = math.fsum(w)
         m = math.fsum(w * x) / sw
         # Deviations from the mean in compensated form: the level is 1e6.

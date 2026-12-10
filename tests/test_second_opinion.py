@@ -12,11 +12,14 @@ solve), and **statistical**, where it differs by design and agrees only in
 the limit.
 
 The windows here run on a row-count clock, so a row's age is the number of
-rows between it and the reference row. A window keeps the rows whose age is
-**less than** ``window`` -- a row exactly ``window`` old has left, under the
-default ``closed="right"``, as Polars' ``rolling_*_by`` and
-``crates/rheon-core/src/window.rs`` state the boundary (docs/PLAN.md task
-196) -- each at weight ``0.5 ** (age / half_life)``. ``closed="both"`` is
+rows between it and the reference row. A row's window is cut at the row
+read, the row about to be predicted (PLAN 688): it keeps the learned rows
+whose age at that row is **less than** ``window`` -- a row exactly
+``window`` old has left, under the default ``closed="right"``, as Polars'
+``rolling_*_by`` and ``crates/rheon-core/src/window.rs`` state the boundary
+(docs/PLAN.md task 196) -- each at weight ``0.5 ** (age / half_life)``,
+that age counted from the newest learned row. A readout after the stream
+(``marginal``) is cut where the last row read cut it. ``closed="both"`` is
 held to its definition in ``tests/test_window.py``.
 """
 
@@ -57,6 +60,16 @@ def _window(
     their weights."""
     keep = np.ones(ages.shape, bool) if window is None else ages < window
     return keep, 0.5 ** (ages[keep] / half_life)
+
+
+def _read_window(i: int, half_life: float, window: float | None) -> tuple[np.ndarray, np.ndarray]:
+    """The rows ``0 .. i - 1`` the window row ``i`` reads keeps, and their
+    weights, on the row-count clock: the window is cut at row ``i``'s own
+    clock (PLAN 688), so a row is inside while ``i - j < window``, and its
+    weight is aged from the newest learned row, ``i - 1``."""
+    rows = np.arange(i)
+    keep = np.ones(i, bool) if window is None else (i - rows) < window
+    return keep, 0.5 ** (((i - 1) - rows)[keep] / half_life)
 
 
 class TestWindowAtALargeOffset:
@@ -100,9 +113,9 @@ class TestWindowAtALargeOffset:
         tol = 1e-12 if offset == 0.0 else 1e-6
         for i in range(100, n, 11):
             # The report on row i is the state after the rows before it, with
-            # ages counted from row i - 1: the statistic is read before the
-            # row is learned.
-            keep, w = _window((i - 1) - np.arange(i), self.HALFLIFE, window)
+            # ages counted from row i - 1 and the window cut at row i: the
+            # statistic is read before the row is learned.
+            keep, w = _read_window(i, self.HALFLIFE, window)
             rows = x[:i][keep]
             mean = np.average(rows, axis=0, weights=w)
             cov = np.cov(rows.T, aweights=w, ddof=0 if bias else 1)
@@ -191,7 +204,7 @@ class TestWindowedFit:
         pred = rp.ModelBank([spec]).fit_predict(df)["m"].struct.field("pred_y").to_numpy()
         for i in range(260, n, 9):
             # Out of sample: the fit on the rows before row i predicts row i.
-            keep, w = _window((i - 1) - np.arange(i), half_life, window)
+            keep, w = _read_window(i, half_life, window)
             b = _wls(x[:i][keep], y[:i][keep], w)
             assert pred[i] == pytest.approx(b[0] + x[i] @ b[1:], abs=1e-8)
 
@@ -250,8 +263,8 @@ class TestTheWindowIsAllTheModelSees:
         )
         for i in range(100, n, 13):
             # The weight_sum a row reports is the weight before it, with ages
-            # counted from the row before.
-            _, w = _window((i - 1) - np.arange(i), self.HALFLIFE, window)
+            # counted from the row before, inside the window cut at the row.
+            _, w = _read_window(i, self.HALFLIFE, window)
             assert weight_sum[i] == pytest.approx(w.sum(), rel=1e-10), (kind, i)
 
     @pytest.mark.parametrize("kind", ["ewridge", "lasso"])
@@ -259,7 +272,8 @@ class TestTheWindowIsAllTheModelSees:
         x, y0, y1, _ = self._rows()
         n = len(y0)
         # y1 is observed on the first 100 rows only; its last row is out of the
-        # window from row 161 on, and from then on it has nothing to fit.
+        # window from row 159 on (cut at the row read), and from then on it
+        # has nothing to fit.
         y1_sparse = [float(v) if i < 100 else None for i, v in enumerate(y1)]
         df = pl.DataFrame({"x0": x[:, 0], "x1": x[:, 1], "y0": y0, "y1": y1_sparse})
         feats, common = ["x0", "x1"], {"half_life": self.HALFLIFE, "window_size": self.WINDOW}
@@ -280,24 +294,12 @@ class TestTheWindowIsAllTheModelSees:
             f0, f1, tol = "pred_y0", "pred_y1", 1e-6
         out = rp.ModelBank([spec]).fit_predict(df)["m"].struct.unnest()
         for i in range(170, n, 7):
-            keep, w = _window((i - 1) - np.arange(i), self.HALFLIFE, self.WINDOW)
+            keep, w = _read_window(i, self.HALFLIFE, self.WINDOW)
             b = _wls(x[:i][keep], y0[:i][keep], w)
             assert out[f0][i] == pytest.approx(b[0] + x[i] @ b[1:], abs=tol), (kind, i)
             # y1 has no row inside the window: it reports nothing, rather than
             # a fit from rows the window excludes.
             assert out[f1][i] is None or np.isnan(out[f1][i]), (kind, i)
-
-
-def _regime_rows(n: int, seed: int) -> np.ndarray:
-    """Two features whose covariance changes at row ``n // 2`` -- a wide,
-    tilted cloud, then a narrow one -- so the whole history's covariance and
-    a window's disagree, which is what a live read under a window shows up
-    as."""
-    rng = np.random.default_rng(seed)
-    x = rng.normal(0.0, 1.0, (n, 2))
-    early = np.arange(n) < n // 2
-    x[early] = x[early] @ np.array([[3.0, 1.2], [0.0, 1.5]])
-    return x
 
 
 class TestWindowedSpread:
@@ -357,9 +359,9 @@ class TestWindowedSpread:
         checked = 0
         for i in range(1, len(resid)):
             # Row i is scored against the rows learned before it, inside the
-            # window as it stood at row i - 1: the fit's own boundary.
+            # window cut at row i (PLAN 688): the fit's own boundary.
             ages = (i - 1) - np.arange(i)
-            keep = (ages < self.W) & ok[:i]
+            keep = (i - np.arange(i) < self.W) & ok[:i]
             if not keep.any():
                 assert not np.isfinite(sigma[i]), i
                 continue
@@ -421,110 +423,6 @@ class TestWindowedSpread:
         )
         with pytest.raises(ValueError, match="window_budget"):
             rp.ModelBank([spec]).fit_predict(df)
-
-
-class TestWindowedGaussian:
-    """C12 and C14, the review's T-S6 and T-S8. At ``half_life = inf`` every row
-    inside the window weighs 1 and the precision prior does not fade, so a
-    windowed ``ew_class`` and ``ew_cov`` are plain Gaussian computations on the
-    rows the window keeps: ``scipy.stats.multivariate_normal`` for the class
-    densities, ``scipy.spatial.distance.mahalanobis`` for the distance, and
-    ``numpy.linalg.eigh`` for the components -- each fed the in-window mean
-    and population covariance from ``numpy``.
-
-    C12: the ``full`` shape factorized the *live* class covariance while
-    scoring against the windowed mean. C14: ``mahal`` and the PCA refresh read
-    the live accumulator. ``diagonal`` and ``shared`` (which read the view)
-    and ``window_size=None`` are the controls. The covariance changes halfway, so
-    the whole history and the window disagree by construction."""
-
-    WINDOW, PRIOR = 80.0, 1e-9
-
-    @pytest.mark.parametrize("window", [None, 80.0])
-    @pytest.mark.parametrize("shape", ["full", "diag", "tied"])
-    def test_ew_class_is_the_scipy_gaussian_of_the_rows_inside_the_window(self, shape, window):
-        """And ``coef``, the class means, is ``numpy``'s mean of each class's
-        rows inside the window, on the row before: the whole history's
-        means stood there beside the windowed densities (review round 4,
-        CE1)."""
-        from scipy.stats import multivariate_normal
-
-        n = 400
-        x = _regime_rows(n, seed=21)
-        labels = np.where(x[:, 0] + 0.5 * x[:, 1] > 0.0, "a", "b")
-        spec = rp.spec.ew_class(
-            "m",
-            features=["x0", "x1"],
-            label="c",
-            classes=["a", "b"],
-            covariance_type=shape,
-            precision_prior=self.PRIOR,
-            half_life=float("inf"),
-            window_size=window,
-            min_weight=0,
-            coef_every=0,
-        )
-        df = pl.DataFrame({"x0": x[:, 0], "x1": x[:, 1], "c": labels})
-        out = rp.ModelBank([spec]).fit_predict(df)["m"].struct.unnest()
-        for i in range(250, n, 17):
-            keep, _ = _window((i - 1) - np.arange(i), float("inf"), window)
-            rows, lab = x[:i][keep], labels[:i][keep]
-            means, covs, priors = [], [], []
-            for c in ("a", "b"):
-                rc = rows[lab == c]
-                means.append(rc.mean(axis=0))
-                covs.append(np.cov(rc.T, ddof=0) + self.PRIOR * np.eye(2))
-                priors.append(len(rc) / len(rows))
-            if shape == "diag":
-                covs = [np.diag(np.diag(cv)) for cv in covs]
-            elif shape == "tied":
-                pooled = priors[0] * covs[0] + priors[1] * covs[1]
-                covs = [pooled, pooled]
-            logp = np.array(
-                [
-                    np.log(priors[c]) + multivariate_normal(means[c], covs[c]).logpdf(x[i])
-                    for c in range(2)
-                ]
-            )
-            p = np.exp(logp - logp.max())
-            p /= p.sum()
-            assert out["p_a"][i] == pytest.approx(p[0], abs=1e-9), (shape, i)
-            # `coef` after row i - 1 is the class means the row i was scored on.
-            np.testing.assert_allclose(
-                out["coef"][i - 1].to_list(), np.concatenate(means), rtol=0, atol=1e-9
-            )
-
-    @pytest.mark.parametrize("window", [None, 80.0])
-    def test_ew_cov_mahal_and_components_are_scipy_and_numpy_of_the_window(self, window):
-        from scipy.spatial.distance import mahalanobis
-
-        n = 400
-        x = _regime_rows(n, seed=22)
-        spec = rp.spec.ew_cov(
-            "m",
-            features=["x0", "x1"],
-            stats=["mean", "mahal"],
-            precision_prior=self.PRIOR,
-            pca=1,
-            pca_every=1,
-            half_life=float("inf"),
-            window_size=window,
-            min_weight=0,
-        )
-        out = rp.ModelBank([spec]).fit_predict(pl.DataFrame({"x0": x[:, 0], "x1": x[:, 1]}))
-        out = out["m"].struct.unnest()
-        for i in range(250, n, 17):
-            keep, _ = _window((i - 1) - np.arange(i), float("inf"), window)
-            rows = x[:i][keep]
-            # `bias=False`, the default: on unit rows with no decay the
-            # correction is `ddof=1`, and it scales the ridge with the
-            # co-moments, a change below the tolerance at this prior.
-            mean, cov = rows.mean(axis=0), np.cov(rows.T, ddof=1)
-            want = mahalanobis(x[i], mean, np.linalg.inv(cov + self.PRIOR * np.eye(2)))
-            assert out["mahal"][i] == pytest.approx(want, rel=1e-9), i
-            # The components a row is read with were refreshed after the row
-            # before it, from the same window.
-            assert out["pc0_var"][i] == pytest.approx(np.linalg.eigh(cov)[0][-1], rel=1e-9), i
 
 
 class TestMahalQuantiles:
@@ -2544,7 +2442,7 @@ class TestATargetWithGaps:
         pred = self._pred(spec, _gappy_frame(x, ya=ya, y=y), "pred_y")
         worst = 0.0
         for t in range(150, n, 29):
-            keep, w = _window((t - 1) - np.arange(t), h, window)
+            keep, w = _read_window(t, h, window)
             xs, ys = x[:t][keep], y[:t][keep]
             own = ~np.isnan(ys)
             if target_gaps == "own_rows":

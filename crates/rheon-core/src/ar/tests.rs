@@ -1041,6 +1041,31 @@ fn under_a_window_the_check_runs_through_a_refill() {
     assert!(s.pred[0].is_nan(), "the first full row is withheld");
 }
 
+/// PLAN 688: under a window no row leaves, no read moves the cut, and the
+/// definiteness check still runs on each learned row: a windowed `ar`
+/// predicts as the same model without a window does, to the bit. The
+/// check had moved to the reads whose cut moved alone, and a window wider
+/// than the stream never predicted.
+#[test]
+fn under_a_window_no_row_leaves_the_fit_predicts_as_without_one() {
+    let (x, y) = series(200, 19);
+    let flat = Decay::Halflife(f64::INFINITY);
+    let mut wide = Ar::new(ArCfg {
+        window: Some(1e6),
+        ..cfg(vec![1, 2], 1, flat)
+    })
+    .unwrap();
+    let mut none = Ar::new(cfg(vec![1, 2], 1, flat)).unwrap();
+    let mut seen = 0;
+    for t in 0..200 {
+        let a = wide.step(&[x[t]], &[Some(y[t])], 1.0, 1.0);
+        let b = none.step(&[x[t]], &[Some(y[t])], 1.0, 1.0);
+        assert_eq!(a.pred[0].to_bits(), b.pred[0].to_bits(), "row {t}");
+        seen += usize::from(a.pred[0].is_finite());
+    }
+    assert!(seen > 150, "predicted on {seen} rows");
+}
+
 /// PLAN 584 M12-18: with `spacing` a lag is slots of the clock. On a clock
 /// of one unit a row with nothing skipped and no null target it is the
 /// row-counted model to the bit. With a null target and a skipped slot, a

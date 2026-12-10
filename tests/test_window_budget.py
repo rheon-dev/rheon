@@ -351,12 +351,13 @@ def _capacity(kind: str, df: pl.DataFrame) -> int:
 def _ring_weights(n: int, capacity: int | None) -> tuple[np.ndarray, WindowRing]:
     """Each row's ``weight_sum`` under ``THIN`` (unit weights on the
     row-number clock) from the front of a ring of at most ``capacity``
-    snapshots, and the ring."""
+    snapshots, and the ring. Each row reads the ring as cut at its own
+    clock (PLAN 688), before its own snapshot is offered."""
     ring = WindowRing(THIN["window_size"], capacity=capacity)
-    starts = [ring.learn(i, float(i)) for i in range(n)]
+    starts = [ring.step(i, float(i)) for i in range(n)]
     want = np.zeros(n)
     for t in range(1, n):
-        ages = (t - 1) - np.arange(starts[t - 1], t)
+        ages = (t - 1) - np.arange(starts[t], t)
         want[t] = (0.5 ** (ages / THIN["half_life"])).sum()
     return want, ring
 

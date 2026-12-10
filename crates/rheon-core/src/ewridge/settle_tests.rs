@@ -43,7 +43,7 @@ fn row(i: usize) -> ([f64; 2], f64, f64) {
     let d = if i == 0 {
         0.0
     } else {
-        1.0 + ((i % 3) == 0) as u8 as f64
+        1.0 + f64::from(u8::from(i.is_multiple_of(3)))
     };
     ([a, b], 0.5 + 2.0 * a - b + 0.01 * ((i % 5) as f64), d)
 }

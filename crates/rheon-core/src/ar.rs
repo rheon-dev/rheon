@@ -1029,10 +1029,9 @@ impl OnlineModel for Ar {
             // The fit a learned row taught, checked after every learned
             // row: decay can take a definite Gram back past the check's
             // relative floor where the new rows are collinear. Under a
-            // window, at every read instead, the window cut at the row read
-            // (`Self::settle_at`; PLAN 688), as rows leave it whether or not
-            // a row teaches.
-            if taught.is_some() && self.cfg.window.is_none() {
+            // window, at each read whose cut moved too (`Self::settle_at`;
+            // PLAN 688), as rows leave it whether or not a row teaches.
+            if taught.is_some() {
                 self.recheck(j);
             }
             // The row's own value; under `spacing` its slot is kept as a hole

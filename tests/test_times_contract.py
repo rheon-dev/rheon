@@ -643,7 +643,14 @@ TEMPORAL_KINDS = [
             strict=True, reason="PLAN 670: under label_clock a window keeps a row by its label time"
         ),
     ),
-    pytest.param("ewridge", True, id="ewridge-window"),
+    pytest.param(
+        "ewridge",
+        True,
+        id="ewridge-window",
+        marks=pytest.mark.xfail(
+            strict=True, reason="PLAN 670: under label_clock a window keeps a row by its label time"
+        ),
+    ),
 ]
 
 

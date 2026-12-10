@@ -80,7 +80,7 @@ def run(spec, df: pl.DataFrame, chunks: int = 1) -> pl.DataFrame:
 
 def same_but_the_clock(a: pl.DataFrame, b: pl.DataFrame) -> None:
     """Every field but the clocks, equal to the bit."""
-    clocks = {"t", "scored_clock", "learned_clock"}
+    clocks = {"t", "scored_clock", "learned_clock", "known_clock"}
     cols = [c for c in a.columns if c not in clocks]
     assert a.select(cols).equals(b.select(cols)), cols
 
@@ -133,10 +133,10 @@ class TestTheSteps:
     @pytest.mark.parametrize("closed", ["right", "both"])
     def test_a_model_window_holds_what_the_integers_put_in_it(self, closed):
         """``window_size = 100`` on ``ew_cov`` with no decay: ``weight_sum``
-        counts the rows less than 100 behind the previous row's clock, from
-        the raw integers; a row exactly 100 behind is left out under
-        ``closed="right"``, the default, and kept under ``"both"`` (task
-        196)."""
+        counts the rows less than 100 behind the row read's own clock, where
+        the window is cut (PLAN 688), from the raw integers; a row exactly
+        100 behind is left out under ``closed="right"``, the default, and
+        kept under ``"both"`` (task 196)."""
         df = frame(steps=(1, 7, 100, 50))
         spec = rp.spec.ew_cov(
             "m",
@@ -153,11 +153,10 @@ class TestTheSteps:
         off = offsets(df.height, steps=(1, 7, 100, 50))
         reach = 100 if closed == "both" else 99
         want = [
-            float(sum(1 for j in range(i) if off[i - 1] - off[j] <= reach))
-            for i in range(1, len(off))
+            float(sum(1 for j in range(i) if off[i] - off[j] <= reach)) for i in range(1, len(off))
         ]
         assert got["weight_sum"][1:].to_list() == want
-        edges = sum(1 for i in range(1, len(off)) for j in range(i) if off[i - 1] - off[j] == 100)
+        edges = sum(1 for i in range(1, len(off)) for j in range(i) if off[i] - off[j] == 100)
         assert edges > 3, "rows exactly one window back"
         same_but_the_clock(got, run(spec, shifted(df)))
 

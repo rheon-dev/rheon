@@ -13,12 +13,14 @@ the stream's own clock:
   ``snapshot_every`` past the newest snapshot's or which is
   ``max_rows_between_snapshots`` rows past it, and at any row whose newest
   snapshot has left the window;
-- a row reads the window as the row before it left it: the boundary is the
-  oldest snapshot whose clock is within ``window_size`` of that row's;
+- a row reads the window cut at its own clock, before it is learned (PLAN
+  688): the boundary is the oldest snapshot whose clock is within
+  ``window_size`` of the row read's, and where none is, the window is empty;
 - the window holds the rows from the boundary on, each at its exponential
-  weight, so a windowed mean is their weighted mean and a windowed ridge is
-  scikit-learn's ``Ridge`` on them (``alpha = ridge * the weight``, as
-  ``TestEwRidgeIsSklearnsRidge`` maps it);
+  weight aged from the newest learned row, so a windowed mean is their
+  weighted mean and a windowed ridge is scikit-learn's ``Ridge`` on them
+  (``alpha = ridge * the weight``, as ``TestEwRidgeIsSklearnsRidge`` maps
+  it);
 - a row of weight 0 counts in no clock (hard rule 9): no model sees it, so
   the definitions are written over the rows that count (``counted``) and the
   bank's output is read on them; a ridge solves after every row.
@@ -143,10 +145,11 @@ def snapshot_rows(
 
 def boundary(clock: np.ndarray, snaps: list[int], t: int, window: float = WINDOW) -> int:
     """The row of the snapshot row ``t`` subtracts: the oldest one inside the
-    window of the row before it -- less than a window old, under the default
-    ``closed="right"`` -- which is the ring that row left."""
-    ref = clock[t - 1]
-    return next(j for j in snaps if j <= t - 1 and ref - clock[j] < window)
+    window at row ``t``'s own clock -- less than a window old, under the
+    default ``closed="right"`` -- which is where the read cuts it (PLAN 688);
+    ``t`` itself, so that the window holds no row, where none is inside."""
+    ref = clock[t]
+    return next((j for j in snaps if j <= t - 1 and ref - clock[j] < window), t)
 
 
 def inside(clock: np.ndarray, w: np.ndarray, t: int, b: int) -> np.ndarray:
@@ -364,7 +367,7 @@ class TestTheWindowIsTheDefinitions:
         steps, df = counted_stream(df)
         clock = model_clock(steps)
         ring = WindowRing(WINDOW, every=spacing_of(every), cap=cap, capacity=cap_rows)
-        starts = np.array([ring.learn(i, c) for i, c in enumerate(clock)])
+        starts = np.array([ring.step(i, c) for i, c in enumerate(clock)])
         w, x, y = df["w"].to_numpy(), df.select(FEATURES).to_numpy(), df["y"].to_numpy()
         want = ring_weights(clock, w, starts, HALF_LIFE)
         np.testing.assert_allclose(out["weight_sum"].to_numpy(), want, rtol=1e-9, atol=1e-12)
@@ -380,7 +383,7 @@ class TestTheWindowIsTheDefinitions:
             s = t
             while s > 1 and w[s - 1] <= 0.0:
                 s -= 1
-            b = starts[s - 1]
+            b = starts[s]
             a = w[b:s] * 0.5 ** ((clock[s - 1] - clock[b:s]) / HALF_LIFE)
             if (a > 0).sum() < 10:
                 continue
@@ -433,9 +436,10 @@ class TestTheWindowIsTheDefinitions:
         ids=["ew_cov", "ewridge", "lasso", "marginal", "ew_class"],
     )
     def test_the_effective_window_is_inside_the_window_less_one_spacing(self, every, cap, make):
-        """Every row at most ``window_size - snapshot_every`` old is inside the
-        window and none older than ``window_size`` is, read from the model's
-        own ``weight_sum`` against the weights of those two sets of rows."""
+        """Every row at most ``window_size - snapshot_every`` old at the row
+        read is inside the window and none older than ``window_size`` is,
+        read from the model's own ``weight_sum`` against the weights of those
+        two sets of rows (each aged from the newest learned row)."""
         steps = stream_steps()
         df = label(frame(steps))
         got = run(make(**cadence(every, cap)), df)["weight_sum"].to_numpy()
@@ -443,8 +447,8 @@ class TestTheWindowIsTheDefinitions:
         clock, w = model_clock(steps), df["w"].to_numpy()
         tight = 0
         for t in range(1, len(steps)):
-            age = clock[t - 1] - clock[:t]
-            a = w[:t] * 0.5 ** (age / HALF_LIFE)
+            age = clock[t] - clock[:t]  # at the row read (PLAN 688)
+            a = w[:t] * 0.5 ** ((clock[t - 1] - clock[:t]) / HALF_LIFE)
             least, most = a[age <= WINDOW - SPACING].sum(), a[age <= WINDOW].sum()
             assert least * (1 - 1e-9) - 1e-12 <= got[t] <= most * (1 + 1e-9) + 1e-12, t
             tight += got[t] < most * (1 - 1e-6)
@@ -511,11 +515,11 @@ def capacity(make, df: pl.DataFrame, mib: float) -> int:
 
 
 def ring_weights(clock: np.ndarray, w: np.ndarray, starts: np.ndarray, hl: float) -> np.ndarray:
-    """Each row's ``weight_sum``: the weights of the rows the ring kept after
-    the row before it, ``starts[t - 1]`` to ``t - 1``, aged from that row."""
+    """Each row's ``weight_sum``: the weights of the rows the ring holds when
+    row ``t`` reads it, ``starts[t]`` to ``t - 1``, aged from the row before."""
     got = np.zeros(len(clock))
     for t in range(1, len(clock)):
-        b = starts[t - 1]
+        b = starts[t]
         got[t] = (w[b:t] * 0.5 ** ((clock[t - 1] - clock[b:t]) / hl)).sum()
     return got
 
@@ -599,14 +603,14 @@ class TestEveryWindowedModelsRing:
 
         checked, apart = 0, 0.0
         for t in range(2, len(steps), 2):
-            want = posterior(t, starts[t - 1])
+            want = posterior(t, starts[t])
             if want is None:
                 continue
             # Measured 2026-10-25: at most 2.3e-12 from scipy over the three
             # cadences, the every-row window 0.18-0.99 away; 1e-9 is the bound.
             assert out["p_a"][t] == pytest.approx(want, abs=1e-9), t
             checked += 1
-            every_row = posterior(t, plain[t - 1])
+            every_row = posterior(t, plain[t])
             if every_row is not None:
                 apart = max(apart, abs(every_row - want))
         print(f"{every} {cap}: {checked} rows; the every-row window moves p_a by {apart:.3g}")
