@@ -622,6 +622,78 @@ DECLARED.update(
 #: statistic made in the first half. Keyed as `DECLARED` is.
 NEW_STATISTICS = {("corrchange", "2.0.0")}
 
+#: Rule 5's fifty-seventh exception (the user's, 2026-12-09; PLAN 688): a
+#: window cut from snapshots of a model's running sums is cut at the row
+#: read, not at the newest row learned, and a solve the cadence brings due
+#: runs at the next read, from the window cut there. A release's file holds
+#: a fit solved at the old cut, served as it stands until the next solve,
+#: and goes on under the new cut from there.
+#: - A file of 2.1.0 is held to this build's own continuation from both
+#:   halves: every field to the bit but the ones that read the fit
+#:   (`CUT_AT_READ_FIT`), which part on a leading run of rows, before its
+#:   first solve, and none after (measured on macOS arm64, 2026-12-10: rows
+#:   1 to 3 of `ridge_window` and `ridge_both`, 1 to 7 of `lasso_window`, of
+#:   the 200).
+#: - A file of an older release goes on from numbers this build's own does
+#:   not reach (the entries above), so it is held to its release's own
+#:   continuation within the spec's bound here, relative to ``1 + |v|``,
+#:   measured over every 1.x release and 2.0.0 the same day: `ridge_window`
+#:   0.47, `ridge_both` 0.51, `lasso_window` 0.60, `ew_class_window` 0.053
+#:   (`weight_sum`); `ew_class_window`'s `class` is held to the larger of
+#:   the row's own probabilities instead (one row of 200 takes the other
+#:   class).
+CUT_AT_READ: dict[str, float] = {
+    "ridge_window": 0.48,
+    "ridge_both": 0.52,
+    "lasso_window": 0.61,
+    "ew_class_window": 0.06,
+}
+#: The fields of a `CUT_AT_READ` spec that read its fit, by prefix.
+CUT_AT_READ_FIT = ("pred_", "resid_", "penalty_selected_")
+DECLARED.update(
+    {
+        (name, "2.1.0"): "the next release, Changed: a window cut from a model's running "
+        "sums is cut at the row predicted"
+        for name in ("ridge_window", "ridge_both", "lasso_window")
+    }
+)
+
+
+def _cut_at_read(mine: pl.DataFrame, ours: pl.DataFrame, name: str) -> list[str]:
+    """A 2.1.0 file's rows against this build's own continuation
+    (`CUT_AT_READ`): every field to the bit, but a field that reads the fit,
+    which may part on a leading run of rows and on none after it."""
+    mine, ours = _plain(mine), _plain(ours)
+    out = []
+    parted = np.zeros(mine.height, dtype=bool)
+    for c in ours.columns:
+        _, exact = _gaps(mine[c], ours[c])
+        if exact.all():
+            continue
+        if not c.split(".", 1)[-1].startswith(CUT_AT_READ_FIT):
+            out.append(f"{c} parts from this build's own on {int((~exact).sum())} rows")
+        parted |= ~exact
+    if parted.any():
+        last = int(np.flatnonzero(parted)[-1])
+        # The served fit is the saved one until the first solve after the
+        # load: a run at the stream's start, well short of the stream.
+        if last >= mine.height // 10:
+            out.append(f"{name}: the fit parts from this build's own up to row {last}")
+    else:
+        out.append(f"{name}: the saved fit was never served (no row parts)")
+    return out
+
+
+def _class_from_probabilities(frame: pl.DataFrame, name: str) -> list[str]:
+    """``class`` is the class of the larger probability on each row."""
+    frame = _plain(frame)
+    probs = [c for c in frame.columns if c.startswith(f"{name}.p_")]
+    picked = np.array([c.split(".p_", 1)[1] for c in probs])[
+        frame.select(probs).to_numpy().argmax(axis=1)
+    ]
+    held = frame[f"{name}.class"].to_numpy() == picked
+    return [] if held.all() else [f"{name}.class is not its row's likeliest class"]
+
 
 def _online() -> bool:
     """Whether PyPI answers. An HTTP error is an ``OSError``, and a 404 here
@@ -1199,6 +1271,7 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
         "new_statistics": 0,
         "row_weight": 0,
         "kish": 0,
+        "cut_at_read": 0,
     }
     for name in names:
         specs = [built[r] for r in work[name]] + [built[name]]
@@ -1215,6 +1288,9 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
         rule = dict(within=_within(name, version), young=young)
         if name in ZERO_WEIGHT_MOVED and _version(version) <= _version("2.0.0"):
             rule["within"] = max(rule["within"], ZERO_WEIGHT_WITHIN)
+        if name in CUT_AT_READ and _version(version) <= _version("2.0.0"):
+            rule["within"] = max(rule["within"], CUT_AT_READ[name])
+            used["cut_at_read"] += 1
         if (
             _version(version) <= _version("1.4.0")
             and (name, "1.4.0") in DECLARED
@@ -1230,6 +1306,7 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
         prior = _version(version) <= _version(UNDER_THE_PRIOR.get(name, "0.0.0"))
         restart = _version(version) <= _version(RESTARTED_LEVEL.get(name, "0.0.0"))
         kish = _version(version) <= _version(KISH_FROM_LOAD.get(name, "0.0.0"))
+        own_rows: dict[str, pl.DataFrame] | None = None
         for table in sorted(p.name.split(".")[-2] for p in out.glob(f"{name}.*.parquet")):
             want = pl.read_parquet(out / f"{name}.{table}.parquet")
             if table not in got:
@@ -1247,6 +1324,23 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
             if kish:
                 used["kish"] += 1
                 wrong[f"{name}.{table}"] = _kish_from_load(mine, want, table == "rows")
+                continue
+            if name in CUT_AT_READ and _version(version) == _version("2.1.0"):
+                # Under the new cut (`CUT_AT_READ`): as this build goes on
+                # from both halves, the served fit's first rows aside.
+                if own_rows is None:
+                    used["cut_at_read"] += 1
+                    own = rp.ModelBank(specs)
+                    own.fit_predict(probe.stream().head(probe.HALF))
+                    own_rows = {
+                        "rows": own.fit_predict(second).select(name),
+                        **probe.tables(own, name),
+                    }
+                wrong[f"{name}.{table}"] = (
+                    _cut_at_read(mine, own_rows["rows"], name)
+                    if table == "rows"
+                    else _differences(mine, own_rows[table], against="this build's own")
+                )
                 continue
             if table == "rows" and any(
                 n == name and _version(version) <= _version(since) for n, since in NEW_STATISTICS
@@ -1305,6 +1399,15 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
                 )
                 mine = mine.drop(infl + folded)
                 want = _plain(want).drop(infl + folded)
+            if (
+                table == "rows"
+                and name in CUT_AT_READ
+                and f"{name}.class" in _plain(mine).columns
+                and _version(version) <= _version("2.0.0")
+            ):
+                wrong[f"{name}.rows' class"] = _class_from_probabilities(mine, name)
+                mine = _plain(mine).drop(f"{name}.class")
+                want = _plain(want).drop(f"{name}.class")
             held = rule if table == "rows" else {k: v for k, v in rule.items() if k != "converted"}
             wrong[f"{name}.{table}"] = _differences(mine, want, counted=used, **held)
         # The rows were compared: the release wrote them, all of them.
@@ -1336,6 +1439,8 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
         assert used.get("learned_clock", 0) > 0, used
     restarted = [n for n in names if _version(version) <= _version(RESTARTED_LEVEL.get(n, "0.0.0"))]
     assert bool(used["restart"]) == bool(restarted), used
+    cut = [n for n in names if n in CUT_AT_READ and _version(version) <= _version("2.1.0")]
+    assert used["cut_at_read"] == len(cut), used
     reread = [n for n in names if _read_at_the_row(n, version)]
     assert used["row_weight"] == len(reread), used
     wrong = {k: v for k, v in wrong.items() if v}
