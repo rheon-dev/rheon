@@ -1585,7 +1585,7 @@ linux = { budget = 161.3399 }
 [rss.ewridge_window]
 windows = { budget = 141.629 }
 darwin = { budget = 127.3907 }
-linux = { budget = 198.3633 }
+linux = { budget = 179.6329 }
 
 [rss.bocpd_runs]
 windows = { budget = 17.043 }
@@ -2274,6 +2274,9 @@ weight_sum = { budget = 8.0 }
 withheld_reason = { budget = 4.125 }
 withheld_reason_y = { budget = 4.125 }
 withheld_reason_z = { budget = 4.125 }
+
+[rss.bars_5m]
+linux = { budget = 139.9766 }
 
 # --- raises and sign-offs -------------------------------------------------------
 
