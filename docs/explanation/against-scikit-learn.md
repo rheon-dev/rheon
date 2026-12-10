@@ -3,7 +3,7 @@
 
 If you already fit streaming regressions with scikit-learn, this guide compares rheon's regressions against scikit-learn's `SGDRegressor.partial_fit`, explaining how they differ and where each wins.
 
-**rheon's main regressions solve exactly from running statistics, whereas scikit-learn's streaming estimator takes first-order gradient steps.** [`SGDRegressor.partial_fit`](https://scikit-learn.org/stable/modules/generated/sklearn.linear_model.SGDRegressor.html) is a stochastic optimizer whose fit depends on the learning rate, schedule, feature scaling, and row order. By contrast, `ewridge`, `rls`, `lasso`, `huber`, and `quantile` maintain running statistics and solve directly from them, requiring no learning rate. With decay disabled (`half_life=float("inf")`) and `ridge=0`, `ewridge` matches ordinary least squares from `numpy.linalg.lstsq` to `2e-13` regardless of row order. rheon's direct counterpart to `SGDRegressor` is [`sgd`](../models/linear.md#sgd--stochastic-gradient-descent), a lightweight `O(k)` baseline. At the same constant step size, `sgd` matches `SGDRegressor`'s R² to four decimal places because both run the same recursion.
+**rheon's main regressions solve exactly from running statistics, whereas scikit-learn's streaming estimator takes first-order gradient steps.** [`SGDRegressor.partial_fit`](https://scikit-learn.org/stable/modules/generated/sklearn.linear_model.SGDRegressor.html) is a stochastic optimizer whose fit depends on the learning rate, schedule, feature scaling, and row order. By contrast, `ewridge`, `rls`, `lasso`, `huber`, and `quantile` maintain running statistics and solve directly from them, requiring no learning rate. With decay disabled (`half_life=float("inf")`) and `ridge=0`, `ewridge` matches ordinary least squares from `numpy.linalg.lstsq` to `2e-13` regardless of row order. rheon's direct counterpart to `SGDRegressor` is [`sgd`](../models/regression.md#sgd--stochastic-gradient-descent), a lightweight `O(k)` baseline. At the same constant step size, `sgd` matches `SGDRegressor`'s R² to four decimal places because both run the same recursion.
 
 ## What a prediction saw
 
@@ -43,3 +43,5 @@ Solving adds a full matrix factorization. With `solve_every=inf` and `max_rows_b
 In that same benchmark, `sgd` at learning rate `0.2 / k` ran at 25,678 rows per second in 0.89 MB of state, outpacing batched `SGDRegressor` at 19,180 rows per second. Run `scripts/sklearn_comparison.py` to print the complete tables and parameter grids swept for each contender.
 
 **scikit-learn wins on the broader ecosystem surrounding a model:** pipelines, `GridSearchCV`, probability calibration, and a much larger community of extensions.
+
+For side-by-side API translation tables covering scikit-learn, statsmodels, arch, river, and Polars window expressions, see [Coming from other libraries](coming-from-other-libraries.md).
