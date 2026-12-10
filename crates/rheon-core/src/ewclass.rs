@@ -1786,11 +1786,17 @@ impl OnlineModel for EwClass {
         self.win.as_ref().is_some_and(|w| w.snaps.is_emptied())
     }
 
-    fn read_key_at(&self, stamp: crate::Stamp) -> Option<u64> {
+    fn read_key_at(&self, stamp: crate::Stamp) -> Option<crate::CutKey> {
         let win = self.win.as_ref()?;
         win.snaps
             .moves_at(stamp)
             .then(|| win.snaps.cut_key_at(stamp))
+    }
+
+    fn read_key_holds(&self, stamp: crate::Stamp, key: &crate::CutKey) -> bool {
+        self.win
+            .as_ref()
+            .is_some_and(|win| win.snaps.moves_at(stamp) && win.snaps.cut_holds(stamp, key))
     }
 
     fn predict_settled_into(&self, x: &[f64], _y: &[Option<f64>], d_clock: f64, out: &mut Step) {

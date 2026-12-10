@@ -460,7 +460,7 @@ pub use vector_ar::{
 };
 pub use warmup::{WARMUP_PRECISION, Warmup};
 pub use window::{
-    At, Bytes, Cadence, DiagMoments, Edit, FitAge, Footprint, Moments, Offer, Pack, Packer,
+    At, Bytes, Cadence, CutKey, DiagMoments, Edit, FitAge, Footprint, Moments, Offer, Pack, Packer,
     Snapshots, Unpacker, WindowBudget, WindowClosed, WindowShadow, truncated, truncated_diag,
     truncated_mean, truncated_scalar,
 };

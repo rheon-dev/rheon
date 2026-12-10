@@ -1045,8 +1045,12 @@ impl OnlineModel for VectorAr {
         self.fit.emptied()
     }
 
-    fn read_key_at(&self, stamp: crate::Stamp) -> Option<u64> {
+    fn read_key_at(&self, stamp: crate::Stamp) -> Option<crate::CutKey> {
         self.fit.read_key_at(stamp)
+    }
+
+    fn read_key_holds(&self, stamp: crate::Stamp, key: &crate::CutKey) -> bool {
+        self.fit.read_key_holds(stamp, key)
     }
 
     fn predict_settled_into(&self, x: &[f64], _y: &[Option<f64>], d_clock: f64, out: &mut Step) {

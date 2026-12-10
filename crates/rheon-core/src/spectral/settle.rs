@@ -76,9 +76,15 @@ impl Spectral {
         Some(copy)
     }
 
-    pub(super) fn cut_key(&self, now: crate::Stamp) -> Option<u64> {
+    pub(super) fn cut_key(&self, now: crate::Stamp) -> Option<crate::CutKey> {
         let win = self.win.as_ref()?;
         win.ring.moves_at(now).then(|| win.ring.cut_key_at(now))
+    }
+
+    pub(super) fn cut_key_holds(&self, now: crate::Stamp, key: &crate::CutKey) -> bool {
+        self.win
+            .as_ref()
+            .is_some_and(|win| win.ring.moves_at(now) && win.ring.cut_holds(now, key))
     }
 
     /// [`crate::OnlineModel::predict`] of the model as it stands.

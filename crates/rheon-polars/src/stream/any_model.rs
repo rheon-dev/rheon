@@ -385,13 +385,30 @@ impl AnyModel {
 
     /// Which window a read at `stamp` reads where it differs from the
     /// model's own ([`OnlineModel::read_key_at`]).
-    pub fn read_key_at(&self, stamp: Stamp) -> Option<u64> {
+    pub fn read_key_at(&self, stamp: Stamp) -> Option<CutKey> {
         running_sum!(self, m => m.read_key_at(stamp), None)
+    }
+
+    /// Whether a read at `stamp` reads the copy `key` was made for
+    /// ([`OnlineModel::read_key_holds`]).
+    pub fn read_key_holds(&self, stamp: Stamp, key: &CutKey) -> bool {
+        running_sum!(self, m => m.read_key_holds(stamp, key), false)
     }
 
     /// The copy a read at `stamp` reads ([`OnlineModel::read_copy_at`]).
     pub fn read_copy_at(&self, stamp: Stamp) -> Option<AnyModel> {
         running_sum_map!(self, m => m.read_copy_at(stamp))
+    }
+
+    /// [`Self::read_copy_at`], handed an earlier copy no longer read
+    /// ([`OnlineModel::read_copy_reusing`]).
+    pub fn read_copy_reusing(&self, stamp: Stamp, old: AnyModel) -> Option<AnyModel> {
+        match (self, old) {
+            (AnyModel::EwRidge(m), AnyModel::EwRidge(o)) => m
+                .read_copy_reusing(stamp, *o)
+                .map(|c| AnyModel::EwRidge(Box::new(c))),
+            (m, _) => m.read_copy_at(stamp),
+        }
     }
 
     /// The copy a field read after the row reads ([`OnlineModel::solved_copy`]).
@@ -556,6 +573,17 @@ impl AnyModel {
     /// for a model without a window.
     pub fn stamp_next(&mut self, stamp: Stamp) {
         dispatch!(self, m => m.stamp_next(stamp))
+    }
+
+    /// [`Self::stamp_next`], or [`Self::stamp_next_on_rows`] for `on_rows`,
+    /// handed the copy a read of the same window made
+    /// ([`OnlineModel::stamp_next_taking`]).
+    pub fn stamp_next_taking(&mut self, stamp: Stamp, on_rows: bool, read: AnyModel) {
+        match (self, read) {
+            (AnyModel::EwRidge(m), AnyModel::EwRidge(c)) => m.stamp_next_taking(stamp, on_rows, *c),
+            (m, _) if on_rows => m.stamp_next_on_rows(stamp),
+            (m, _) => m.stamp_next(stamp),
+        }
     }
 
     /// [`Self::stamp_next`] on a stream with no clock column

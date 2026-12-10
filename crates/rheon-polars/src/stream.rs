@@ -13,7 +13,7 @@ use rheon_core::{
     RcovCfg, RcovKind, Rls, RlsCfg, Robust, RobustCfg, RobustLoss, SeedRule, SeqTest, SeqTestCfg,
     Sgd, SgdCfg, SgdLoss, SlotIntervalScores, SlotMetrics, SlotScores, State, WindowShadow,
 };
-use rheon_core::{ClockValue, CoefVariance, ExactCaps, Stamp};
+use rheon_core::{ClockValue, CoefVariance, CutKey, ExactCaps, Stamp};
 use serde::{Deserialize, Serialize};
 
 use crate::arrow::{ClockCol, LabelTimes};
@@ -3733,9 +3733,10 @@ impl RowPlan {
 /// concurrently without sharing buffers.
 #[derive(Default)]
 pub struct Scratch {
-    /// A copy of the model cut at a row's stamp, kept for the next row
-    /// that reads the same window (`cuts`); `None` once the model learns.
-    read_copy: Option<(u64, Box<AnyModel>)>,
+    /// A copy of the model cut at a row's stamp, kept under its key for the
+    /// next row that reads the same window (`cuts`). Once the model learns
+    /// it is kept under no key, for its buffers alone.
+    read_copy: Option<(Option<CutKey>, Box<AnyModel>)>,
     ys: Vec<Option<f64>>,
     r: Vec<f64>,
     sig: Vec<f64>,

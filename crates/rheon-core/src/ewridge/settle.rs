@@ -162,6 +162,13 @@ impl EwRidge {
     /// the model: the ring cut to the one snapshot it reads and the fit
     /// settled as [`Self::settle_at`] settles it. `None` without a window.
     pub(crate) fn cut_copy(&self, now: crate::Stamp) -> Option<Self> {
+        self.cut_copy_reusing(now, None)
+    }
+
+    /// [`Self::cut_copy`], the solve's buffers -- not state, written over
+    /// by each solve -- taken from `old`, an earlier copy, so a run of
+    /// reads whose cut moves does not form them afresh for each copy.
+    pub(crate) fn cut_copy_reusing(&self, now: crate::Stamp, old: Option<Self>) -> Option<Self> {
         let win = self.win.as_ref()?;
         let moved = win.snaps.moves_at(now);
         let snaps = win.snaps.cut_copy_at(now, win.clock, || RidgeOf {
@@ -173,16 +180,25 @@ impl EwRidge {
             sig2: &self.sig2,
         });
         let mut copy = self.with_ring(snaps);
+        if let Some(old) = old {
+            copy.view = old.view;
+            copy.spare_fit = old.spare_fit;
+        }
         copy.settle_fit(moved);
         Some(copy)
     }
 
     /// [`OnlineModel::read_copy_at`].
     pub(super) fn copy_read_at(&self, now: crate::Stamp) -> Option<Self> {
+        self.copy_read_reusing(now, None)
+    }
+
+    /// [`OnlineModel::read_copy_reusing`].
+    pub(super) fn copy_read_reusing(&self, now: crate::Stamp, old: Option<Self>) -> Option<Self> {
         if !self.read_differs_at(now) {
             return None;
         }
-        self.cut_copy(now)
+        self.cut_copy_reusing(now, old)
     }
 
     /// [`OnlineModel::solved_copy`]: a due fit solved at the cut of the
@@ -250,6 +266,41 @@ impl EwRidge {
             win.snaps.stamp_next(stamp);
         }
         self.since_solve.stamp_next(stamp);
+    }
+
+    /// [`crate::OnlineModel::stamp_next_taking`]: the model stamped and its
+    /// ring settled at `stamp` as [`Self::settle_at`] settles it, the rest
+    /// of the settle -- the due solve, and with it the sums' held block
+    /// flushed -- taken from `read`, the copy [`Self::copy_read_at`] made of
+    /// this model for a read of the same window ([`Self::read_key_at`]'s
+    /// key), with nothing learned since. The copy differs from the model
+    /// settled here only in its ring, the stamps the model is handed, and
+    /// the flags and buffers that are not state; those are the model's.
+    pub(crate) fn stamp_taking(&mut self, stamp: crate::Stamp, on_rows: bool, mut read: Self) {
+        if on_rows {
+            self.stamp_only_on_rows(stamp);
+        } else {
+            self.stamp_only(stamp);
+        }
+        let Some(win) = self.win.as_mut() else {
+            return;
+        };
+        // The ring's part of the settle; the fit's part is the copy's, whose
+        // cut moved exactly where this one does (the same key).
+        win.snaps.settle(stamp, win.clock, || RidgeOf {
+            acc: crate::gaps::AccSnapOf {
+                acc: &self.acc,
+                lam: 1.0,
+            },
+            wsig: &self.wsig,
+            sig2: &self.sig2,
+        });
+        std::mem::swap(&mut read.win, &mut self.win);
+        std::mem::swap(&mut read.since_solve, &mut self.since_solve);
+        std::mem::swap(&mut read.residual_held, &mut self.residual_held);
+        std::mem::swap(&mut read.step_prior, &mut self.step_prior);
+        std::mem::swap(&mut read.settle_held, &mut self.settle_held);
+        *self = read;
     }
 
     /// [`Self::stamp_only`] on the row clock.

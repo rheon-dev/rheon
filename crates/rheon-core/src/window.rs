@@ -736,6 +736,50 @@ pub enum FitAge {
     Current,
 }
 
+/// Which snapshot of a ring a read cuts its window at
+/// ([`Snapshots::cut_key_at`]): `at`, its place oldest first, 0 where the
+/// boundary is still inside the window and `u64::MAX` where no snapshot
+/// is; with the stamp read at and the stamps either side of the cut, which
+/// let a later read of the same ring know in two comparisons that it cuts
+/// at the same place ([`Snapshots::cut_holds`]).
+#[derive(Debug, Clone, Copy)]
+pub struct CutKey {
+    at: u64,
+    then: Option<Stamp>,
+    last_out: Option<Stamp>,
+    first_in: Option<Stamp>,
+}
+
+impl CutKey {
+    /// The read of a ring whose boundary is still inside the window.
+    pub const UNMOVED: CutKey = CutKey {
+        at: 0,
+        then: None,
+        last_out: None,
+        first_in: None,
+    };
+
+    /// The read of a ring a read has emptied.
+    const EMPTIED: CutKey = CutKey {
+        at: u64::MAX,
+        then: None,
+        last_out: None,
+        first_in: None,
+    };
+
+    /// Whether two keys of one ring, with nothing learned between them,
+    /// are of the same cut.
+    pub fn same(&self, other: &CutKey) -> bool {
+        self.at == other.at
+    }
+
+    /// Whether the read found no snapshot inside the window: a window read
+    /// empty, which has no fit to share.
+    pub fn is_empty(&self) -> bool {
+        self.at == u64::MAX
+    }
+}
+
 /// Snapshots of an accumulator, oldest first, spanning at most one window.
 /// The oldest, the boundary, is held as the struct a model reads, and every
 /// later one written flat as its numbers ([`Pack`]; the `flat` module's docs),
@@ -1098,20 +1142,58 @@ impl<S: Pack + Footprint + Clone> Snapshots<S> {
                 .is_some_and(|e| self.closed.has_left(now, e.stamp, self.window))
     }
 
-    /// Which snapshot a read at `now` cuts at, oldest first, `u64::MAX`
-    /// where none is inside the window: equal for two reads exactly when
-    /// they read the same window of the same ring.
-    pub fn cut_key_at(&self, now: Stamp) -> u64 {
+    /// Which snapshot a read at `now` cuts at ([`CutKey`]): the same for
+    /// two reads exactly when they read the same window of the same ring.
+    pub fn cut_key_at(&self, now: Stamp) -> CutKey {
         if self.emptied {
-            return u64::MAX;
+            return CutKey::EMPTIED;
         }
         if !self.moves_at(now) {
-            return 0;
+            return CutKey::UNMOVED;
         }
-        self.ring
-            .places()
-            .position(|(_, stamp, _)| !self.closed.has_left(now, stamp, self.window))
-            .map_or(u64::MAX, |i| i as u64)
+        let mut last_out = None;
+        for (i, (_, stamp, _)) in self.ring.places().enumerate() {
+            if !self.closed.has_left(now, stamp, self.window) {
+                return CutKey {
+                    at: i as u64,
+                    then: Some(now),
+                    last_out,
+                    first_in: Some(stamp),
+                };
+            }
+            last_out = Some(stamp);
+        }
+        CutKey {
+            at: u64::MAX,
+            then: Some(now),
+            last_out,
+            first_in: None,
+        }
+    }
+
+    /// Whether a read at `now` cuts where `key` says, `key` being
+    /// [`Self::cut_key_at`]'s for an earlier read of this same ring, with
+    /// nothing learned since: [`Self::cut_key_at`]`(now)` the same as
+    /// `key`, without its walk over the snapshots. A snapshot that has left
+    /// the window at a read has left it at every later one, so at a read
+    /// no earlier than `key`'s the snapshots before the cut are still out,
+    /// and only the two either side of it are checked. A read earlier than
+    /// `key`'s is given `false`, and its caller walks the ring.
+    pub fn cut_holds(&self, now: Stamp, key: &CutKey) -> bool {
+        if self.emptied {
+            return key.at == u64::MAX;
+        }
+        if !self.moves_at(now) {
+            return key.at == 0;
+        }
+        let Some(then) = key.then else {
+            return false;
+        };
+        let left = |s: Stamp| self.closed.has_left(now, s, self.window);
+        key.at != 0
+            && now.cmp_span(then, 0.0) != std::cmp::Ordering::Less
+            && key.last_out.is_some_and(left)
+            && key.first_in.is_none_or(|s| !left(s))
     }
 
     /// Whether the last read found no snapshot inside the window
@@ -3339,6 +3421,59 @@ mod tests {
     /// from a first row at clock 10, and at clock 0 (docs/PLAN.md task 115
     /// (d)). It holds as many snapshots as its ring, counted at the same
     /// bytes.
+    /// PLAN 688's cost: a later read of the same ring knows in two
+    /// comparisons whether it cuts where an earlier read did
+    /// (`cut_holds`), and the answer is the walk's (`cut_key_at`) at every
+    /// read no earlier than the key's, on rings with tied stamps, under
+    /// both edges, before a read empties the ring and after; an earlier
+    /// read is sent to the walk.
+    #[test]
+    fn a_cut_holds_exactly_where_the_walk_finds_the_same_cut() {
+        // Ties, and a stamp behind the one before it, which a ring handed
+        // stamps out of order holds: there the snapshots before the cut are
+        // out at a later read only because they were out at the key's.
+        let orders = [
+            [0.0, 1.0, 0.0, 2.5, 1.0, 1.0, 0.0, 3.0, 0.5, 4.0, 1.0],
+            [0.0, 4.0, -3.0, 2.5, 1.0, -1.5, 0.0, 3.0, 0.5, 4.0, 1.0],
+        ];
+        let mut checked = [0usize; 2];
+        for (closed, steps) in [WindowClosed::Right, WindowClosed::Both]
+            .into_iter()
+            .flat_map(|c| orders.iter().map(move |o| (c, o)))
+        {
+            for emptied in [false, true] {
+                let mut ring: Snapshots<usize> = Snapshots::new(6.0, 1).unwrap().closed(closed);
+                let mut clock = 0.0;
+                for (i, d) in steps.iter().enumerate() {
+                    clock += d;
+                    ring.offer(clock, || i);
+                }
+                if emptied {
+                    ring.settle(Stamp::from(clock + 20.0), clock, || 99);
+                    assert!(ring.is_emptied());
+                }
+                let reads: Vec<f64> = (0..=60).map(|j| 0.5 * j as f64).collect();
+                for &then in &reads {
+                    let key = ring.cut_key_at(Stamp::from(then));
+                    for &now in &reads {
+                        let walk = ring.cut_key_at(Stamp::from(now)).same(&key);
+                        let holds = ring.cut_holds(Stamp::from(now), &key);
+                        if now >= then {
+                            assert_eq!(holds, walk, "{closed:?}, read {now} against {then}");
+                            checked[usize::from(holds)] += 1;
+                        } else {
+                            assert!(!holds || walk, "{closed:?}, read {now} against {then}");
+                        }
+                    }
+                }
+            }
+        }
+        assert!(
+            checked[0] > 100 && checked[1] > 100,
+            "both answers: {checked:?}"
+        );
+    }
+
     #[test]
     fn a_shadow_reports_the_overrun_its_ring_reaches() {
         for (window, start, trips_at) in [

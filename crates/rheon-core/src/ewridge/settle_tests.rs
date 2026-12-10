@@ -143,3 +143,55 @@ fn a_read_copy_is_the_settled_models_read() {
         assert_eq!(m.read_copy_at(now).is_some(), m.read_key_at(now).is_some());
     }
 }
+
+/// A learned row handed the copy a read of the same window made, with
+/// nothing learned since, takes its fit from it rather than solve again
+/// (`stamp_next_taking`), and is left bit for bit as `stamp_next` leaves
+/// it: the saved state, the fit's age, the step after. Reads at half a
+/// step and at the step itself, so the cut sometimes moves between the
+/// read and the row, and the copy is then not handed.
+#[test]
+fn a_learned_row_handed_the_reads_copy_is_left_as_stamp_next_leaves_it() {
+    let bytes = |m: &EwRidge| rmp_serde::to_vec_named(&m.state()).unwrap();
+    let mut taken = 0;
+    for every in [1, 3] {
+        for on_rows in [false, true] {
+            let (mut a, mut b) = (
+                EwRidge::new(cfg(every)).unwrap(),
+                EwRidge::new(cfg(every)).unwrap(),
+            );
+            let mut clock = 0.0;
+            for i in 0..80 {
+                let (x, y, d) = row(i);
+                let now = Stamp::from(clock + d);
+                let read = Stamp::from(clock + if i % 2 == 0 { 0.5 * d } else { d });
+                let copy = b
+                    .read_key_at(read)
+                    .filter(|k| !k.is_empty() && b.read_key_holds(now, k))
+                    .and_then(|_| b.read_copy_at(read));
+                clock += d;
+                if on_rows {
+                    a.stamp_next_on_rows(now);
+                } else {
+                    a.stamp_next(now);
+                }
+                match copy {
+                    Some(c) => {
+                        taken += 1;
+                        b.stamp_next_taking(now, on_rows, c);
+                    }
+                    None if on_rows => b.stamp_next_on_rows(now),
+                    None => b.stamp_next(now),
+                }
+                assert_eq!(a.fit_age(), b.fit_age(), "row {i}");
+                assert_eq!(bytes(&a), bytes(&b), "every {every}, row {i}: the state");
+                let (sa, sb) = (
+                    a.step(&x, &[Some(y)], d, 1.0),
+                    b.step(&x, &[Some(y)], d, 1.0),
+                );
+                same(&sa, &sb, &format!("every {every}, row {i}"));
+            }
+        }
+    }
+    assert!(taken > 40, "the copy is handed on most rows: {taken}");
+}

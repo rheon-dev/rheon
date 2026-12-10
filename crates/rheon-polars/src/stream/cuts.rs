@@ -22,7 +22,7 @@ use super::*;
 /// (PLAN 671's rule, read from the model: a step clears it as it learns).
 #[derive(Default)]
 pub(super) struct RowCut {
-    pub(super) key: Option<u64>,
+    pub(super) key: Option<CutKey>,
     pub(super) emptied: bool,
 }
 
@@ -30,7 +30,7 @@ pub(super) struct RowCut {
 /// reads it.
 pub(super) fn begin_row(
     model: &mut ModelRef<'_>,
-    cache: &mut Option<(u64, Box<AnyModel>)>,
+    cache: &mut Option<(Option<CutKey>, Box<AnyModel>)>,
     plan: &RowPlan,
     stamp: Option<Stamp>,
     row_clock: bool,
@@ -47,21 +47,35 @@ pub(super) fn begin_row(
 
 fn bring(
     model: &mut ModelRef<'_>,
-    cache: &mut Option<(u64, Box<AnyModel>)>,
+    cache: &mut Option<(Option<CutKey>, Box<AnyModel>)>,
     plan: &RowPlan,
     stamp: Option<Stamp>,
     row_clock: bool,
-) -> Option<u64> {
+) -> Option<CutKey> {
     if plan.learn {
-        *cache = None;
+        let kept = cache.take();
         if plan.direct()
             && let Some(s) = stamp
         {
+            // A copy a read of this same window made, with nothing learned
+            // since, is this row's settle already done: the model takes its
+            // fit rather than solve a second time. A window read with no
+            // snapshot inside has no solve to share.
             let m = model.get_mut();
-            if row_clock {
-                m.stamp_next_on_rows(s);
-            } else {
-                m.stamp_next(s);
+            match kept {
+                Some((Some(k), copy)) if !k.is_empty() && m.read_key_holds(s, &k) => {
+                    m.stamp_next_taking(s, row_clock, *copy);
+                }
+                other => {
+                    // Any copy left is kept for its buffers alone, under no
+                    // key (`read_copy_reusing`).
+                    *cache = other.map(|(_, c)| (None, c));
+                    if row_clock {
+                        m.stamp_next_on_rows(s);
+                    } else {
+                        m.stamp_next(s);
+                    }
+                }
             }
         }
         return None;
@@ -72,11 +86,19 @@ fn bring(
         model.get_mut().settle(s);
         return None;
     }
-    let key = model.own().read_key_at(s)?;
     let keeps = matches!(plan.zero, Weightless::No | Weightless::AsIs);
-    let copy = match cache.take() {
-        Some((k, c)) if keeps && k == key => c,
-        _ => Box::new(model.own().read_copy_at(s)?),
+    // The copy kept reads this row's window: checked in a pair of
+    // comparisons, where the key of a new copy walks the ring.
+    let (key, copy) = match cache.take() {
+        Some((Some(k), c)) if keeps && model.own().read_key_holds(s, &k) => (k, c),
+        kept => {
+            let key = model.own().read_key_at(s)?;
+            let copy = match kept {
+                Some((_, old)) => model.own().read_copy_reusing(s, *old)?,
+                None => model.own().read_copy_at(s)?,
+            };
+            (key, Box::new(copy))
+        }
     };
     model.put_read(copy);
     keeps.then_some(key)
@@ -85,13 +107,13 @@ fn bring(
 /// The row read: its copy, where it read one, kept under `key`.
 pub(super) fn end_row(
     model: &mut ModelRef<'_>,
-    cache: &mut Option<(u64, Box<AnyModel>)>,
-    key: Option<u64>,
+    cache: &mut Option<(Option<CutKey>, Box<AnyModel>)>,
+    key: Option<CutKey>,
 ) {
     if let Some(copy) = model.take_read()
         && let Some(k) = key
     {
-        *cache = Some((k, copy));
+        *cache = Some((Some(k), copy));
     }
 }
 

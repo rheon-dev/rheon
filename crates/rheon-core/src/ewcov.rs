@@ -3956,8 +3956,12 @@ impl crate::OnlineModel for EwCovModel {
         self.emptied()
     }
 
-    fn read_key_at(&self, stamp: crate::Stamp) -> Option<u64> {
+    fn read_key_at(&self, stamp: crate::Stamp) -> Option<crate::CutKey> {
         self.cut_key(stamp)
+    }
+
+    fn read_key_holds(&self, stamp: crate::Stamp, key: &crate::CutKey) -> bool {
+        self.cut_key_holds(stamp, key)
     }
 
     fn predict_settled_into(

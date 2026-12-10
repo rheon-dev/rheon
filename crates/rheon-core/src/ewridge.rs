@@ -5478,6 +5478,10 @@ impl OnlineModel for EwRidge {
         self.copy_read_at(stamp)
     }
 
+    fn read_copy_reusing(&self, stamp: crate::Stamp, old: Self) -> Option<Self> {
+        self.copy_read_reusing(stamp, Some(old))
+    }
+
     fn solved_copy(&self) -> Option<Self> {
         self.copy_solved()
     }
@@ -5486,10 +5490,22 @@ impl OnlineModel for EwRidge {
         self.emptied()
     }
 
-    fn read_key_at(&self, stamp: crate::Stamp) -> Option<u64> {
+    fn stamp_next_taking(&mut self, stamp: crate::Stamp, on_rows: bool, read: Self) {
+        self.stamp_taking(stamp, on_rows, read);
+    }
+
+    fn read_key_at(&self, stamp: crate::Stamp) -> Option<crate::CutKey> {
         self.read_differs_at(stamp)
             .then(|| self.win.as_ref().map(|w| w.snaps.cut_key_at(stamp)))
             .flatten()
+    }
+
+    fn read_key_holds(&self, stamp: crate::Stamp, key: &crate::CutKey) -> bool {
+        self.read_differs_at(stamp)
+            && self
+                .win
+                .as_ref()
+                .is_some_and(|w| w.snaps.cut_holds(stamp, key))
     }
 
     fn predict_settled_into(&self, x: &[f64], _y: &[Option<f64>], d_clock: f64, out: &mut Step) {

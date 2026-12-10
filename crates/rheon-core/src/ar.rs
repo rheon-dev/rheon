@@ -1203,14 +1203,24 @@ impl OnlineModel for Ar {
         self.fits.first().is_some_and(EwRidge::emptied)
     }
 
-    fn read_key_at(&self, stamp: crate::Stamp) -> Option<u64> {
+    fn read_key_at(&self, stamp: crate::Stamp) -> Option<crate::CutKey> {
         if !self.fits.iter().any(|f| f.read_differs_at(stamp)) {
             return None;
         }
         self.fits
             .first()
             .and_then(|f| f.read_key_at(stamp))
-            .or(Some(0))
+            .or(Some(crate::CutKey::UNMOVED))
+    }
+
+    fn read_key_holds(&self, stamp: crate::Stamp, key: &crate::CutKey) -> bool {
+        if !self.fits.iter().any(|f| f.read_differs_at(stamp)) {
+            return false;
+        }
+        match self.fits.first() {
+            Some(f) if f.read_differs_at(stamp) => f.read_key_holds(stamp, key),
+            _ => key.same(&crate::CutKey::UNMOVED),
+        }
     }
 
     fn predict_settled_into(&self, x: &[f64], _y: &[Option<f64>], d_clock: f64, out: &mut Step) {

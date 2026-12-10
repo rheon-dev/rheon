@@ -159,9 +159,17 @@ impl EwCovModel {
         Some(copy)
     }
 
-    pub(super) fn cut_key(&self, now: crate::Stamp) -> Option<u64> {
+    pub(super) fn cut_key(&self, now: crate::Stamp) -> Option<crate::CutKey> {
         let win = self.win.as_ref()?;
         self.read_differs_at(now).then(|| win.snaps.cut_key_at(now))
+    }
+
+    pub(super) fn cut_key_holds(&self, now: crate::Stamp, key: &crate::CutKey) -> bool {
+        self.read_differs_at(now)
+            && self
+                .win
+                .as_ref()
+                .is_some_and(|win| win.snaps.cut_holds(now, key))
     }
 
     pub(super) fn emptied(&self) -> bool {

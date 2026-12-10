@@ -1357,8 +1357,43 @@ pub trait OnlineModel: Sized {
     /// model's own read ([`Self::read_copy_at`]): two reads with the same
     /// key, with nothing learned between them, read the same copy, so a run
     /// of reads makes one. `None` where the model's own read is the read.
-    fn read_key_at(&self, _stamp: crate::Stamp) -> Option<u64> {
+    fn read_key_at(&self, _stamp: crate::Stamp) -> Option<crate::CutKey> {
         None
+    }
+
+    /// Whether a read at `stamp` reads the copy `key` was made for:
+    /// [`Self::read_key_at`]`(stamp)` the same as `key`, which was that of
+    /// an earlier read with nothing learned since. A model with a ring of
+    /// snapshots answers without walking it ([`crate::Snapshots::cut_holds`]);
+    /// the default walks it.
+    fn read_key_holds(&self, stamp: crate::Stamp, key: &crate::CutKey) -> bool {
+        self.read_key_at(stamp).is_some_and(|k| k.same(key))
+    }
+
+    /// [`Self::read_copy_at`], handed `old`, an earlier copy no longer
+    /// read, whose buffers that are not state the new copy may take rather
+    /// than form afresh. The copy is the same to the bit. The default drops
+    /// `old`.
+    fn read_copy_reusing(&self, stamp: crate::Stamp, _old: Self) -> Option<Self> {
+        self.read_copy_at(stamp)
+    }
+
+    /// [`Self::stamp_next`] (or [`Self::stamp_next_on_rows`], `on_rows`)
+    /// for a row the model is about to learn, handed `read`: the copy
+    /// [`Self::read_copy_at`] made for an earlier read with nothing learned
+    /// since, whose [`Self::read_key_at`] is this row's. That copy is the
+    /// model settled at this row's read in everything but its ring and the
+    /// stamps it is handed, so a model may take its settled fit from it
+    /// rather than run the same solve a second time: a run of rows of
+    /// weight 0 then costs one solve, not two (PLAN 688's cost). The model
+    /// is left bit for bit as `stamp_next` leaves it. The default ignores
+    /// the copy.
+    fn stamp_next_taking(&mut self, stamp: crate::Stamp, on_rows: bool, _read: Self) {
+        if on_rows {
+            self.stamp_next_on_rows(stamp);
+        } else {
+            self.stamp_next(stamp);
+        }
     }
 
     /// The read of a model already settled at the row's stamp, or of the
