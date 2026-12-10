@@ -295,9 +295,9 @@ fn the_pooled_fourth_moment_is_taken_at_the_largest_scale() {
         "an intensity that is not at a clamp: {s}"
     );
     let (mut at, mut w) = (Vec::new(), Vec::new());
-    for c in 0..nc {
+    for (c, class) in m.classes.iter().enumerate().take(nc) {
         at.push(c);
-        w.push(m.classes[c].n_eff());
+        w.push(class.n_eff());
     }
     let mut mat = vec![0.0; k * k];
     for i in 0..k {
