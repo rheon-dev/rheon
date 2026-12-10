@@ -1560,29 +1560,21 @@ impl EwCov {
         if d.len() != k {
             d.resize(k, 0.0);
         }
+        // `0 < |d| <= threshold`, as `resolved(d) == 0` with `d != 0` reads
+        // it, without a branch: the loop vectorizes, and the rare row's
+        // path is a call of its own, kept off this one.
         let mut any = false;
         for (((di, &xi), &mi), &li) in d.iter_mut().zip(x).zip(&self.m).zip(&self.m_lo) {
             *di = crate::comp::dev(xi, mi, li);
-            any |= *di != 0.0 && crate::comp::resolved(*di, xi, mi) == 0.0;
+            let ad = di.abs();
+            any |= (ad > 0.0) & (ad <= crate::comp::threshold(xi, mi));
         }
         if any {
-            // Any held steps first, then this row's step at once, each
-            // resolved variance written from the one before it.
-            if step.settle(self.c.packed_mut(), k) {
-                self.merged.forget();
-            }
-            let packed = self.c.packed_mut();
-            let old: Vec<f64> = (0..k).map(|i| packed[row_at(i) + i]).collect();
-            EachRow.rank_one(packed, k, d, a, b, self.threads);
-            for i in 0..k {
-                let r = crate::comp::resolved(d[i], x[i], self.m[i]);
-                if r.to_bits() != d[i].to_bits() {
-                    packed[row_at(i) + i] = a * old[i] + a * b * r * r;
-                }
-            }
+            self.rank_one_resolved(x, a, b, step);
         } else {
             step.rank_one(self.c.packed_mut(), k, d, a, b, self.threads);
         }
+        let d = &self.dev.0[..];
         let d = &*d;
         // The precision prior decays with the co-moments. `a == 0` only on
         // the very first observation, when the whole history is discarded and
@@ -1600,6 +1592,30 @@ impl EwCov {
             }
         }
         self.commit_scalars(lam, w, a, w_new);
+    }
+
+    /// [`Self::update_by`]'s co-moment step on a row with a resolved
+    /// deviation (`crate::comp::resolved`), a rare row: any held steps
+    /// first, then this row's step at once, each resolved variance written
+    /// from the one before it. Out of line, so the common row's path stays
+    /// as small as it was.
+    #[cold]
+    #[inline(never)]
+    fn rank_one_resolved<S: CoStep>(&mut self, x: &[f64], a: f64, b: f64, step: &mut S) {
+        let k = self.k;
+        if step.settle(self.c.packed_mut(), k) {
+            self.merged.forget();
+        }
+        let d = &self.dev.0;
+        let packed = self.c.packed_mut();
+        let old: Vec<f64> = (0..k).map(|i| packed[row_at(i) + i]).collect();
+        EachRow.rank_one(packed, k, d, a, b, self.threads);
+        for i in 0..k {
+            let r = crate::comp::resolved(d[i], x[i], self.m[i]);
+            if r.to_bits() != d[i].to_bits() {
+                packed[row_at(i) + i] = a * old[i] + a * b * r * r;
+            }
+        }
     }
 
     /// Overwrite the moments directly. Used when two accumulators are mixed
