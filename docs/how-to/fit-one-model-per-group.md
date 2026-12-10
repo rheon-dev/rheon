@@ -1,58 +1,37 @@
 <!-- kind: how-to -->
 # Fit one model per group
 
-This how-to is for anyone who wants a separate model for each value of a
-column, such as one for each stock, fitted in one pass over the stream.
+Fit an independent model for every distinct value of a column—such as one model per stock or per hour of the day—in a single streaming pass.
 
-A [model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads) fits one
-model for each [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads)
-(the description of a model) and each
-[group](../GLOSSARY.md#the-model-bank-and-what-it-reads): the rows that
-share one value of the column `group=` names. Each group's model sees only
-its own rows, on its own [clock](../GLOSSARY.md#time), so a group's numbers
-are those of the same spec fitted to that group's rows alone.
+A [model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads) maintains one model per [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) and per [group](../GLOSSARY.md#the-model-bank-and-what-it-reads), split by the column named in `group=`. Each group learns only from its own rows on its own [clock](../GLOSSARY.md#time), producing the exact same predictions as running the spec on that group's rows in isolation.
 
 ## Prerequisites
 
-These steps need the library and a column whose values name the groups:
+Before you start, make sure you have:
 
-- rheon installed with Polars, and
-  [Example data](../EXAMPLE-DATA.md) built. The examples read
-  `df`, a frame of 400 rows in which four stocks, `b0` to `b3` in the
-  column `stock_id`, take turns row by row. They also read `lf`, a
-  [query](../GLOSSARY.md#the-model-bank-and-what-it-reads) over the same
-  rows saved as `ticks.parquet`.
-- A column of the stream, or one you make in the query, whose value says
-  which group a row belongs to. The column may be of an integer, float,
-  text, boolean or temporal type.
+- rheon installed with Polars, and [Example data](../EXAMPLE-DATA.md) built. The examples use `df` (400 rows cycling across four stocks `b0` to `b3` in `stock_id`) and `lf` (a [query](../GLOSSARY.md#the-model-bank-and-what-it-reads) over the same rows in `ticks.parquet`).
+- A grouping column already in the stream or derived in your Polars query. Group columns may be integer, float, text, boolean, or temporal types.
 
 ## Fit a model for each value of a column
 
-Name the column in the spec, and the bank fits every group's model in the
-same pass over the rows.
+Set `group=` on the spec so the bank maintains an isolated model for every unique key in one pass.
 
-1. **Name the column in the spec's `group=`,** as
-   `group="stock_id"`. The bank fits a separate model for each distinct
-   value.
-2. **Fit the bank as you would without groups,** with `fit_predict`, `fit`
-   or a query's `rheon.fit_predict`. Each row's output comes from the
-   model of that row's group.
-3. **List the groups with `bank.groups()`,** which gives each group's key,
-   the rows it was fed and its last clock value.
+1. **Pass the grouping column to `group=`**, such as `group="stock_id"`.
+2. **Run the bank as usual** with `fit_predict`, `fit`, or a query's `rheon.fit_predict`. Each row is predicted and learned by its own group's model.
+3. **Inspect active groups with `bank.groups()`**, which reports each group key, the count of rows fed, and its last clock value.
 
-This code fits one model per stock. It uses `df` from [Example
-data](../EXAMPLE-DATA.md):
+This example fits one ridge model per stock using `df` from [Example data](../EXAMPLE-DATA.md):
 
 ```python
-# 1. One model per stock.
+# 1. Configure one ridge model per stock_id.
 per_stock = rp.spec.ewridge(
     "per_stock", targets=["y"], features=["x0", "x1"], clock="t", half_life=600.0, gap_cap=300.0,
-    group="stock_id",           # one model per distinct value of this column
+    group="stock_id",           # maintain an independent model for each stock
 )
-# 2. Fit them all in one pass.
+# 2. Fit all stocks together in a single pass.
 bank = rp.ModelBank([per_stock])
 together = bank.fit_predict(df)
-# 3. The groups the bank has seen.
+# 3. Inspect active groups, row counts, and last clock values.
 for row in bank.groups().iter_rows(named=True):
     print(f"group {row['group']}: {row['rows_fed']} rows, the last at t = {row['clock_last']}")
 ```
@@ -66,26 +45,19 @@ group b3: 100 rows, the last at t = 399.0
 
 ## Group on a column made in the query
 
-**When the groups are not a column of the stream, make the column with
-Polars' `with_columns` in the query before the bank, and name it as the
-spec's `group`.** A seasonal baseline is one such case. `holt`, a model of
-a target's level and trend, has no seasonal term, so group the spec on the
-phase, such as the hour of the day. The bank then fits one level and trend
-per hour.
+**When the grouping key does not exist in the raw stream, derive it with Polars' `with_columns` before the bank and pass that column to `group=`.** While `holt` supports built-in additive or multiplicative seasonality (`seasonal="add"` or `"mul"`), grouping it on a derived phase column is a flexible alternative. Giving `group="hour"` fits an independent level and trend for every hour of the day (see [Forecast a seasonal series](forecast-a-seasonal-series.md) for built-in seasonal models).
 
-1. **Make the phase a column with `with_columns`,** as
-   `hour=pl.col("ts").dt.hour()`.
-2. **Name that column as the spec's `group`,** as `group="hour"`.
-3. **Run the query,** here with `collect`, which runs it and returns its
-   result.
+1. **Create the derived column with `with_columns`**, such as `hour=pl.col("ts").dt.hour()`.
+2. **Name that column in `group=`**, such as `group="hour"`.
+3. **Execute the query** with `collect` (or `sink_parquet` for larger-than-memory streams).
 
-This code uses `lf` from [Example data](../EXAMPLE-DATA.md):
+This example uses `lf` from [Example data](../EXAMPLE-DATA.md):
 
 ```python
 seasonal = rp.spec.holt("seasonal", targets=["y"], clock="ts", gap_cap="1h",
-                        half_life="2h", group="hour")         # 2. one level and trend per hour of the day
-by_hour = lf.with_columns(hour=pl.col("ts").dt.hour()).rheon.fit_predict([seasonal]).collect()   # 1 and 3: the phase, as a column
-# One model per hour: each hour's rows, and the prediction its own model gave its last row.
+                        half_life="2h", group="hour")         # 2. independent level and trend per hour
+by_hour = lf.with_columns(hour=pl.col("ts").dt.hour()).rheon.fit_predict([seasonal]).collect()   # 1 & 3: derive hour and run
+# Summarize row counts and final predictions for each hour's model.
 per_hour = by_hour.group_by("hour", maintain_order=True).agg(
     rows=pl.len(), last_pred=pl.col("seasonal").struct.field("pred_y").last())
 for row in per_hour.iter_rows(named=True):
@@ -103,18 +75,26 @@ hour 15: 60 rows, last prediction 0.466
 hour 16: 10 rows, last prediction 3.179
 ```
 
+## Key parameters
+
+Control per-group isolation, automatic group closing, and bank memory limits with these six parameters and methods:
+
+| parameter | default | effect |
+|---|---|---|
+| `group` (spec) | `None` | Column name whose distinct values each receive an independent model state and clock. |
+| `group_close` (spec) | `None` | Automatic eviction mode: `"monotone"` closes earlier keys as keys rise, and `"session"` closes groups when `session` changes. |
+| `session`, `session_gap` (spec) | `None` | Session identifier column and clock step (or `"reset"`) applied per group at session boundaries. |
+| `closed_groups` (`fit_predict` / `fit`) | `None` | Output Parquet path for draining `group_close` summary rows after each chunk instead of buffering them in RAM. |
+| `max_total_bytes` (`ModelBank` / `fit_predict`) | `None` | Total open-group byte ceiling across the bank; warns at 512 MiB and 1 GiB when unset. |
+| `bank.drop_groups(keys)` | manual | Evict inactive group keys in a Python loop, freeing their model state and refit reservations. |
+
 ## Check that it worked
 
-**Compare one group's predictions in the bank with the same spec fitted to
-that group's rows alone.** Drop `group` from the spec, feed it the group's
-rows, and the predictions agree. This code compares stock `b0`'s. It uses
-`df` from [Example data](../EXAMPLE-DATA.md), and `per_stock`
-and `together` from [Fit a model for each value of a
-column](#fit-a-model-for-each-value-of-a-column):
+**Verify isolation by running the same spec without `group` on a single group's filtered rows.** The predictions should match to `0.0`. This check uses `df` from [Example data](../EXAMPLE-DATA.md) along with `per_stock` and `together` from [Fit a model for each value of a column](#fit-a-model-for-each-value-of-a-column):
 
 ```python
-# Stock b0's rows alone give the same predictions.
-alone = {**per_stock, "group": None}           # a spec is a dict: the same spec without a group
+# Compare stock b0 inside the grouped bank against an ungrouped fit on b0 alone.
+alone = {**per_stock, "group": None}           # specs are plain dicts: remove grouping
 b0 = rp.ModelBank([alone]).fit_predict(df.filter(pl.col("stock_id") == "b0"))
 in_bank = together.filter(pl.col("stock_id") == "b0")["per_stock"].struct.field("pred_y")
 print(f"b0 in the bank against b0 alone: {(in_bank - b0['per_stock'].struct.field('pred_y')).abs().max()} largest difference")
@@ -124,34 +104,32 @@ print(f"b0 in the bank against b0 alone: {(in_bank - b0['per_stock'].struct.fiel
 b0 in the bank against b0 alone: 0.0 largest difference
 ```
 
+| what you see | what it means | what to do |
+|---|---|---|
+| type-family refusal on a later chunk or file | the `group` column changed type family (such as `Int64` to `Float64`) | cast the `group` column to one consistent dtype before the bank |
+| bank memory climbs steadily across long runs | new group keys keep arriving without eviction | enable `group_close="monotone"` / `"session"`, call `bank.drop_groups(...)`, or cap `max_total_bytes` |
+| grouped predictions differ from an isolated single-group fit | rows within the group arrived in a different order or stepped back | sort the input by clock with `maintain_order=True` before the bank |
+| small groups produce noisy slopes | every group fits independently with zero pooling | shrink group fits toward a pooled parent spec ([Shrink each group's fit toward a parent](shrink-each-groups-fit-toward-a-parent.md)) |
+
+When sparse groups benefit from pooling rather than strict isolation, link each group to a shared parent spec ([Shrink each group's fit toward a parent](shrink-each-groups-fit-toward-a-parent.md)). When you want cross-sectional features across groups at each timestamp, compute them with `rp.ops.cross_*` ([Compare each group with the others](compare-each-group-with-the-others.md)).
+
 ## Keep the group column's type
 
-**Give a group or session column the same kind of type in every chunk and
-file,** casting it with Polars' `cast` in the query where one file or chunk
-differs. The column keeps the type its first chunk had. A key is
-its value's text, so an `Int64` `1` and a `Float64` `1.0` would be two
-groups. The bank refuses a column of another kind by name, and keeps the
-kind in its state: integer, float, text, boolean, or a temporal type with
-its unit and zone. An `Int32` after an `Int64`, or a `Categorical` after a
-`String`, is the same kind and goes on. `bank.groups()` and the other
-readers return the keys as text, an integer column's in numeric order, the
-null group first.
+**Keep each `group` or `session` column within one type family across all chunks and files.** Cast mismatched files upfront with Polars' `cast` before passing them to the bank. Because group keys are formatted as text, an `Int64` `1` and a `Float64` `1.0` would become distinct groups. The bank records the type family from its first chunk—integer, float, text, boolean, or temporal (including unit and time zone)—in its saved state and refuses mismatched types by name. Compatible widths within a family (such as `Int32` after `Int64`, or `Categorical` after `String`) are accepted. Readers such as `bank.groups()` return keys as text, sorted numerically for integer columns with any null group listed first.
 
 ## Bound the memory of many groups
 
-**Without `group_close`, the bank keeps every group it has seen.** To free
-the groups that have gone quiet, find them with `bank.groups()` and drop
-them with `bank.drop_groups(...)` ([Drop the groups that have gone
-quiet](run-a-bank-in-a-python-loop.md#drop-the-groups-that-have-gone-quiet)).
+**By default, a model bank retains every group it has seen.** For long-running streams with unbounded keys, choose one of three ways to cap memory:
 
-**With `group_close`, the bank writes out a [closed
-group](../GLOSSARY.md#saving-and-serving)'s running sums and frees its
-memory,** which keeps its memory bounded when new group
-values never stop appearing. `group_close="monotone"` closes a group once
-a higher key arrives, so it needs the keys in order, as a block number
-is. A date column must be cast to an integer or text first ([Close groups
-and read each one's row](close-groups.md)). `group_close="session"` closes a group once its `session` value
-changes. Each closed group's row waits in the bank until it is read, so
-read the closed rows between chunks with `bank.closed_groups()`, or pass
-`closed_groups=` a file, so they do not pile up in the bank. [Close groups
-and read each one's row](close-groups.md) shows what is written.
+- **Evict inactive keys manually** in a Python loop by listing quiet keys with `bank.groups()` and removing them with `bank.drop_groups(...)` ([Drop the groups that have gone quiet](run-a-bank-in-a-python-loop.md#drop-the-groups-that-have-gone-quiet)). Dropping a group frees its state and any refit memory reservation it held.
+- **Close completed groups automatically** with `group_close`, which writes each [closed group](../GLOSSARY.md#saving-and-serving)'s running sums out and frees its state. Use `group_close="monotone"` for keys arriving in strictly rising order (such as block IDs, with dates cast to integers or text first), or `group_close="session"` to close each group when its `session` column changes. Drain closed rows with `bank.closed_groups()`, or write them directly to disk with `closed_groups=` so they do not pile up in memory ([Close groups and read each one's row](close-groups.md)).
+- **Enforce a total bank memory ceiling** with `ModelBank(max_total_bytes=...)`, which tracks grown per-group state across the bank ([Bound memory](bound-memory.md)).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Close groups and read each one's row](close-groups.md) — drain closed-group running sums automatically with `group_close` and `closed_groups=`.
+- [Shrink each group's fit toward a parent](shrink-each-groups-fit-toward-a-parent.md) — borrow strength across groups with hierarchical `prior_from` shrinkage.
+- [Bound a run's memory](bound-memory.md) — cap total open-group state with `max_total_bytes` and control Polars read-ahead.
+- [Use more cores](use-more-cores.md) — parallelize grouped specs automatically across CPU threads.

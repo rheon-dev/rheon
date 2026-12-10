@@ -1,57 +1,36 @@
 <!-- kind: how-to -->
 # Compare each group with the others
 
-This how-to is for anyone whose stream holds many groups at each instant,
-such as the returns of many stocks at each timestamp, who wants each row
-read against the others at the same instant. It makes a stock's return
-less the mean of every stock's, its z-score and its rank, and its return
-beside an index's, with the cross operators of `rp.ops`. It also makes a
-feature from the instant before, which is known when the row arrives.
+Compute streaming cross-sectional features across groups sharing a timestamp—including market-demeaned returns, z-scores, ranks, medians, and spreads against an index—with `rp.ops.cross_*`. Pass `closed="left"` to lag by one instant so every feature is strictly causal.
 
 ## Prerequisites
 
-These steps need the library and a stream of groups:
+Prepare the library and a globally clock-ordered multi-group stream:
 
-- rheon installed with Polars, and numpy for the recipe, which builds its
-  own data and saves it to a parquet file.
-- A [clock](../GLOSSARY.md#time) column and a group column, the rows in
-  clock order across all groups, so that the rows of one instant arrive
-  together. [Put rows in clock order](put-rows-in-clock-order.md) shows
-  how to sort them.
-- [Make features that look back over the stream](make-window-features.md),
-  which shows how `.rheon.with_windows` computes the operators as columns.
+- rheon installed with Polars, plus NumPy for the self-contained recipe data.
+- A [clock](../GLOSSARY.md#time) column and a `group` column sorted in clock order across all groups so rows sharing a timestamp arrive together ([Put rows in clock order](put-rows-in-clock-order.md)).
+- Familiarity with `.rheon.with_windows` ([Make features that look back over the stream](make-window-features.md)).
 
 ## Read each row against its instant
 
-A cross operator reduces the rows of every group at one clock value, a
-stamp, and gives the result to each row of that stamp. By default a row
-reads its own stamp, so its value comes out once the stamp's last row has
-arrived, when the next stamp starts or the input ends.
+Every cross operator aggregates all groups' rows at one clock timestamp and broadcasts that statistic back to each row of that timestamp. Under the default `closed="right"`, each row reads its own timestamp and emits as soon as the next timestamp begins (or the stream ends).
 
-1. **Compute the operators with `.rheon.with_windows`, giving `clock`,
-   `gap_cap` and `group`.** `rp.ops.cross_mean`, `cross_std`, `cross_rank`
-   and `cross_quantile` each read one column of the stamp's rows.
-2. **Write the comparison as Polars arithmetic around them**, such as
-   `pl.col("r") - rp.ops.cross_mean("r")` for a cross-sectional residual,
-   what a stock did beyond what every stock did.
-3. **Use `cross_quantile("r", 0.5)` in place of the mean when one group's
-   outlier should not move the level.**
-4. **Give `weight` an expression that is 0 on rows to leave out of the
-   cross-section,** such as an index among the stocks. Those rows still
-   read the result.
-5. **Read one group's value on every row with `rp.ops.cross_ref` and a
-   `where` predicate** that picks that group's row, such as the index.
+1. **Call `.rheon.with_windows` with `clock`, `gap_cap`, and `group`.** Use `rp.ops.cross_mean`, `cross_std`, `cross_rank`, and `cross_quantile` over the target column.
+2. **Compose standard Polars arithmetic around them,** such as `pl.col("r") - rp.ops.cross_mean("r")` for cross-sectional excess returns.
+3. **Use `cross_quantile("r", 0.5)` instead of `cross_mean`** when single-stock outliers should not pull the center.
+4. **Pass `weight=` to exclude specific rows from the cross-section** (such as an index row alongside stocks). Zero-weight rows still receive the cross-sectional output, and nonzero weights outside `[1e-100, 1e100]` are treated as weight `0` ([the range of numbers](../DATA-QUALITY.md#the-range-of-numbers)).
+5. **Broadcast one reference group's value across every row with `rp.ops.cross_ref("r", where=...)`.**
 
-This code builds 2,000 timestamps of 20 stocks and an index. Each stock
-moves with the index by its own beta, and also with the index's return
-one timestamp before:
+This self-contained recipe generates 2,000 timestamps for 20 stocks plus an index `"IDX"` (where every stock loads on both the contemporaneous index and its 1-step lag) and computes four cross-sectional features:
+
+<details>
+<summary>Generate synthetic input data (<code>panel.parquet</code>)</summary>
 
 ```python
 import numpy as np
 import polars as pl
-from rheon import polars as rp
 
-# 2,000 timestamps of 20 stocks and an index "IDX", in clock order.
+# Generate 2,000 timestamps of 20 stocks and an index "IDX" in global clock order.
 rng = np.random.default_rng(18)
 stamps, names = 2_000, [f"s{i:02d}" for i in range(20)]
 index = rng.normal(0, 0.01, stamps)
@@ -63,8 +42,15 @@ pl.DataFrame({
     "symbol": np.tile(names + ["IDX"], stamps),
     "r": np.column_stack([stocks, index]).ravel(),
 }).write_parquet("panel.parquet")
+```
 
-# 1 to 5. Each row against the stocks at its own timestamp, and against the index.
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
+
+# 1 to 5. Compute cross-sectional residual, z-score, rank, and spread vs. "IDX".
 clock = dict(clock="t", gap_cap=1, group="symbol")
 is_stock = pl.when(pl.col("symbol") != "IDX").then(1.0).otherwise(0.0)
 out = pl.scan_parquet("panel.parquet").rheon.with_windows(
@@ -90,35 +76,25 @@ shape: (3, 7)
 └──────┴────────┴───────────┴───────────┴───────────┴──────┴───────────┘
 ```
 
-The rank takes no weight, so it ranks the index among the stocks. Each
-value is the one Polars gives over the clock on the whole frame, such as
-`pl.col("r").mean().over("t")`, while the stream arrives in chunks.
+Because `cross_rank` takes no weight, it ranks `"IDX"` alongside all 20 stocks. Every value matches Polars' in-memory window expression (such as `pl.col("r").mean().over("t")`) while streaming in bounded memory.
 
 ## Make a feature known when the row arrives
 
-A row's own stamp holds the row's own value and those of rows that arrive
-at the same instant. A model that predicts a row from its own stamp's
-cross-section reads what was not known when the row arrived. Under
-`closed="left"` a row reads the stamp before its own, so its value is
-known as the row arrives.
+**Pass `closed="left"` whenever a cross-sectional column will feed a predictive model.** A row's own timestamp contains the row's own return plus simultaneous peers that are unknown until the timestamp closes. Under `closed="left"`, every row reads the *previous* timestamp's cross-section—strictly known on arrival.
 
-1. **Give the operator `closed="left"`.** It is null on the first stamp,
-   which has no stamp before it, and on the first stamp after a gap past
-   `gap_cap`.
-2. **Name the column in the model's `features`, and fit with the same
-   `group`.**
+1. **Pass `closed="left"` on the cross operator.** It returns null on the stream's opening timestamp and on the first timestamp after any gap exceeding `gap_cap`.
+2. **Pass the resulting column in `features`** and fit per group using the matching `group=` column.
 
-This code fits each stock's return on the mean of every stock's return at
-the stamp before, and, for comparison, on the mean at its own stamp:
+This recipe compares out-of-sample variance explained using `closed="left"` (`mean_before`) versus leaking the contemporaneous cross-section (`mean_now`):
 
 ```python
-# 1. The stocks' mean return at the stamp before, and at the row's own stamp.
+# 1. Build causal (previous-stamp) vs. contemporaneous cross-sectional mean return.
 features = pl.scan_parquet("panel.parquet").filter(pl.col("symbol") != "IDX").rheon.with_windows(
     mean_before=rp.ops.cross_mean("r", closed="left"),
     mean_now=rp.ops.cross_mean("r"),
     **clock,
 )
-# 2. A ridge on each, a fit for each stock.
+# 2. Fit one per-stock ridge model on each feature.
 fit = dict(targets=["r"], half_life=float("inf"), group="symbol")
 specs = [
     rp.spec.ewridge("before", features=["mean_before"], **fit),
@@ -126,7 +102,7 @@ specs = [
 ]
 out = features.rheon.fit_predict(specs).collect()
 
-# The share of the return's variance each predicts, over the second half.
+# Measure fraction of return variance explained over the second half of the stream.
 late = out.filter(pl.col("t") >= 1000)
 for s in ("before", "now"):
     explained = 1 - (late[s].struct.field("resid_r") ** 2).mean() / (late["r"] ** 2).mean()
@@ -138,32 +114,40 @@ before: 0.061
 now: 0.573
 ```
 
-Each stock follows the index's last return by 0.4, and the mean of the
-stamp before, which moves with that return, predicts 6% of the variance. The fit on the
-row's own stamp predicts 57%, but no live model could read that column in
-time.
+The causal lagged cross-section (`before`) legitimately captures `6%` (`0.061`) of return variance from the `0.4` lagged index loading. The contemporaneous `now` feature jumps to `57%` (`0.573`) purely by leaking simultaneous returns unavailable at prediction time.
+
+## Key parameters
+
+Control timestamp causality, peer weighting, peer subsets, and per-stamp memory on `rp.ops.cross_*` operators with these parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `closed` | `"right"` | `"right"` reads the current timestamp (for descriptive spreads); `"left"` reads the previous timestamp so predictive features stay strictly causal. |
+| `weight` | `None` (unit weight) | Column or element-wise expression weighting each row in `cross_mean`, `cross_std`, or `cross_quantile` (`0` excludes a row from the aggregate while still emitting to it). |
+| `where` (`cross_ref`) | required | Boolean predicate selecting the single reference group at each timestamp whose value is broadcast across all rows. |
+| `neighbors` | `None` (all groups) | List column naming each row's allowed peer group keys (for example, a stock's sector) to restrict the cross-section. |
+| `max_state_bytes` | `262144` (256 KiB) | Per-operator memory cap on buffered rows of an open `"right"` stamp (up to 64 MiB). |
+| `group` (`.rheon.with_windows`) | `None` | Identifies each entity in the cross-section; required whenever a query includes any `cross_*` operator. |
 
 ## Check the result
 
-**Compare a column with Polars' `over` the clock on the whole frame,**
-such as `pl.col("r").rank().over("t")` against `cross_rank`, on a sample
-small enough to load. The two agree.
+**Validate any cross operator on a small sample against Polars' `.over(clock)`** (such as `pl.col("r").rank().over("t")` versus `cross_rank`). Both agree.
 
 | what you see | what it means | what to do |
 |---|---|---|
-| an error naming a row whose stamp comes before the one already open | the rows are not in clock order across groups | sort the stream by the clock, then the group |
-| a column null on every row | each stamp holds fewer than two rows of weight with a value, and one row is no cross-section | check that the groups share clock values; round each clock to a common grid first |
-| an error that `where` picks a second row at a stamp | two rows of one stamp match the reference predicate | make the predicate pick one group |
-| a warning that a stamp took the state past half of `max_state_bytes` | under `closed="right"` a stamp's rows are held until it closes | give a larger `max_state_bytes`; under `closed="left"` a mean or a spread holds no row |
-| a model on a cross-sectional feature that looks too good | the feature reads the row's own stamp | give the operator `closed="left"` |
+| step-back error naming a row behind the currently open stamp | rows are not globally sorted by `clock` across groups | sort by `(clock, group)` before `.rheon.with_windows`, or pass `on_step_back="skip"` to drop late rows |
+| all-null cross-sectional column | fewer than two weighted non-null rows share each timestamp | verify groups share aligned timestamps (round or bucket timestamps onto a common grid first) |
+| error reporting multiple reference rows at one stamp | `where` matched more than one row at a single timestamp | tighten the `where` predicate to select exactly one group |
+| warning that open stamp state passed half of `max_state_bytes` | `closed="right"` buffers all rows of the active timestamp until it closes | increase `max_state_bytes`, or switch to `closed="left"` where mean and std hold no row buffer |
+| unrealistically high predictive accuracy | feature used default `closed="right"` and leaked contemporaneous values | pass `closed="left"` on every predictive cross-sectional feature |
 
-`neighbors=` reads only the groups a list column names, such as a stock's
-sector. [Across groups at one stamp](../WINDOWS.md#across-groups-at-one-stamp)
-explains the stamps and the state, and every parameter is in the
-docstrings of
-[`cross_mean`](https://rheon-dev.github.io/rheon/ops.html#rheon.polars.ops.cross_mean),
-[`cross_std`](https://rheon-dev.github.io/rheon/ops.html#rheon.polars.ops.cross_std),
-[`cross_rank`](https://rheon-dev.github.io/rheon/ops.html#rheon.polars.ops.cross_rank),
-[`cross_quantile`](https://rheon-dev.github.io/rheon/ops.html#rheon.polars.ops.cross_quantile)
-and
-[`cross_ref`](https://rheon-dev.github.io/rheon/ops.html#rheon.polars.ops.cross_ref).
+For per-group time windows instead of same-stamp peers, see [Make features that look back over the stream](make-window-features.md). To pool regression slopes across sparse groups, use `prior_from` in [Shrink each group's fit toward a parent](shrink-each-groups-fit-toward-a-parent.md).
+
+## Next steps
+
+Extend this workflow with these related guides and references:
+
+- [Across groups at one stamp](../WINDOWS.md#across-groups-at-one-stamp) — full semantics for `closed`, `neighbors`, `weight`, and tie handling.
+- [Make features that look back over the stream](make-window-features.md) — combine cross-sectional and rolling time-window operators in one pass.
+- [Put rows in clock order](put-rows-in-clock-order.md) — enforce global `(clock, group)` ordering across partitioned Parquet files.
+- [Build a streaming multi-asset panel pipeline](../tutorials/multi-asset-panel-pipeline.md) — end-to-end tutorial combining `cross_mean(..., closed="left")` with hierarchical modeling.

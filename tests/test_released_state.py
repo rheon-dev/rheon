@@ -468,6 +468,17 @@ DECLARED: dict[tuple[str, str], str] = {
     "folds every row the fit learns",
     ("full_rls", "2.1.0"): "the next release, Fixed: the robust standard errors' bread "
     "folds every row the fit learns",
+    # PLAN 606 (the next release's Changed; the user's "B", 2026-12-09): under
+    # `merit_preprune` a tree reads a weight as an importance, Kish's
+    # `W^2 / sum w^2`. A 2.1.0 file loads with each `sum w^2` seeded to its
+    # weight and goes on under the new reading, so on the probe's weighted
+    # rows its later splits and predictions are its own, not the release's
+    # (`KISH_FROM_LOAD`).
+    **{
+        (name, "2.1.0"): "the next release, Changed: the Hoeffding trees read a row "
+        "weight as an importance under `merit_preprune`"
+        for name in ("hoeffding_tree_classifier", "hoeffding_tree_regressor")
+    },
 }
 
 #: The moved specs a release's file goes on in under a rule of this build's
@@ -488,6 +499,19 @@ UNDER_THE_PRIOR: dict[str, str] = {"hmm": "2.0.0"}
 #: on the null rows and the release's value on the rest; the last `coef` is
 #: a number where the release's is.
 RESTARTED_LEVEL: dict[str, str] = {"deco": "2.0.0"}
+
+#: The moved specs that go on under Kish's reading of a weight from the load,
+#: by the newest release whose files it covers (PLAN 606; the user's "B",
+#: 2026-12-09). A file holds no `sum w^2`, so it loads with each seeded to
+#: its weight; on weighted rows a later split comes at another row or cut
+#: than the release's, so its predictions are held to no bound (measured
+#: 2026-12-09 on macOS arm64: the classifier's `class` on 1 row of the
+#: second half, its `p_*` by 2.3e-2, the regressor's `pred_y` by 3.1e-1, of
+#: `1 + |v|`). What the reading leaves alone is held (`_kish_from_load`).
+KISH_FROM_LOAD: dict[str, str] = {
+    "hoeffding_tree_classifier": "2.1.0",
+    "hoeffding_tree_regressor": "2.1.0",
+}
 
 #: The moved specs whose rows' `error_inflation` reads the row's own weight
 #: since a release (PLAN 633; rule 5's forty-sixth exception, the user's, on
@@ -1174,6 +1198,7 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
         "restart": 0,
         "new_statistics": 0,
         "row_weight": 0,
+        "kish": 0,
     }
     for name in names:
         specs = [built[r] for r in work[name]] + [built[name]]
@@ -1204,6 +1229,7 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
             used["conformal"] += 1
         prior = _version(version) <= _version(UNDER_THE_PRIOR.get(name, "0.0.0"))
         restart = _version(version) <= _version(RESTARTED_LEVEL.get(name, "0.0.0"))
+        kish = _version(version) <= _version(KISH_FROM_LOAD.get(name, "0.0.0"))
         for table in sorted(p.name.split(".")[-2] for p in out.glob(f"{name}.*.parquet")):
             want = pl.read_parquet(out / f"{name}.{table}.parquet")
             if table not in got:
@@ -1217,6 +1243,10 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
             if restart:
                 used["restart"] += 1
                 wrong[f"{name}.{table}"] = _restarted_level(mine, want, name, table)
+                continue
+            if kish:
+                used["kish"] += 1
+                wrong[f"{name}.{table}"] = _kish_from_load(mine, want, table == "rows")
                 continue
             if table == "rows" and any(
                 n == name and _version(version) <= _version(since) for n, since in NEW_STATISTICS
@@ -1298,6 +1328,8 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
     assert bool(used["young"]) == young_moved, used
     under = [n for n in names if _version(version) <= _version(UNDER_THE_PRIOR.get(n, "0.0.0"))]
     assert bool(used["prior"]) == bool(under), used
+    kished = [n for n in names if _version(version) <= _version(KISH_FROM_LOAD.get(n, "0.0.0"))]
+    assert bool(used["kish"]) == bool(kished), used
     # `learned_clock`'s exception excused a row: the temporal spec's held
     # rows include ones with no target, released under its `embargo`.
     if "ridge_datetime" in names:
@@ -1308,6 +1340,43 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
     assert used["row_weight"] == len(reread), used
     wrong = {k: v for k, v in wrong.items() if v}
     assert not wrong, "\n".join(f"{k}: {line}" for k, v in sorted(wrong.items()) for line in v)
+
+
+def _kish_from_load(got: pl.DataFrame, want: pl.DataFrame, rows: bool) -> list[str]:
+    """Where a tree that reads its weights by Kish from the load
+    (`KISH_FROM_LOAD`) parts from the release's continuation in what that
+    reading leaves alone: `weight_sum` and the clocks to the bit,
+    `withheld_reason` by value, every float a number, null or NaN where the
+    release's is, and `class` a class where the release's is. Its rows must also
+    part somewhere, or the entry has nothing left to excuse."""
+    got, want = _plain(got), _plain(want)
+    if got.height != want.height:
+        return [f"{got.height} rows against the release's {want.height}"]
+    out = []
+    moved = False
+    for c in want.columns:
+        if c not in got.columns:
+            out.append(f"the release's field {c} is gone")
+            continue
+        u, v = got[c], want[c]
+        field = c.split(".", 1)[-1]
+        if u.dtype.is_float() and v.dtype.is_float() and field != "weight_sum" and not (
+            field.endswith("_clock")
+        ):
+            a, b = u.to_numpy(), v.to_numpy()
+            bad = np.isnan(a) != np.isnan(b)
+            moved |= not np.array_equal(a, b, equal_nan=True)
+        elif field == "class":
+            bad = (u.is_null() != v.is_null()).to_numpy()
+            moved |= not u.equals(v, check_names=False, null_equal=True)
+        else:
+            bad = ~(u.eq_missing(v).to_numpy())
+        if bad.any():
+            row = int(np.flatnonzero(bad)[0])
+            out.append(f"{c} at row {row}: {u[row]!r} against the release's {v[row]!r}")
+    if rows and not moved:
+        out.append("goes on as the release did: take it off KISH_FROM_LOAD")
+    return out
 
 
 def _under_the_prior(got: pl.DataFrame, want: pl.DataFrame) -> list[str]:

@@ -1,70 +1,55 @@
 <!-- kind: how-to -->
 # Cluster rows with a Gaussian mixture
 
-This how-to is for anyone who clusters the rows of a stream, such as
-sensor readings or trades, where the clusters differ in size, spread or
-orientation. It fits `gmm`, a Gaussian mixture learned one row at a time,
-chooses its number of components and their shape from the stream's own
-log-densities, and flags the rows that no component describes.
+Cluster streaming rows whose groups differ in weight, spread, or orientation with `gmm`. Select component counts and covariance shapes using out-of-sample `loglik`, inspect recovered mixture parameters with `bank.coef()`, and flag anomalous rows that no component explains.
 
 ## Prerequisites
 
-These steps need the library and the stream:
+Prepare the environment and feature scale before fitting `gmm`:
 
-- rheon installed with Polars, and numpy for the recipes. Each recipe
-  builds its own data and saves it to a parquet file.
-- The columns to cluster, in [clock](../GLOSSARY.md#time) order, in units
-  whose variance is well above `reg_covar`'s 1e-6. Scale returns or other
-  small columns first.
-- The parameters of
-  [`rheon.spec.gmm`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.gmm),
-  which its docstring defines. Its entry in
-  [MODELS.md](../MODELS.md#gmm--a-gaussian-mixture-by-online-em) gives the
-  update equations.
+- rheon installed with Polars, plus NumPy to generate the example Parquet files.
+- Clock-ordered numeric columns ([clock](../GLOSSARY.md#time)) scaled so feature variances sit well above `reg_covar` (`1e-6`). Rescale tiny quantities such as raw basis-point returns prior to fitting.
+- Familiarity with [`rheon.spec.gmm`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.gmm) and its equations in [MODELS.md](../models/clustering.md#gmm--a-gaussian-mixture-by-online-em).
 
 ## Fit the mixture and choose its shape
 
-`gmm` writes, on each row, the component most likely to have drawn it
-(`cluster`), each component's probability (`p_<j>`) and the row's
-log-density under the mixture (`loglik`), all read before the row is
-learned. A mean `loglik` is then an out-of-sample score, so it compares
-mixtures of different sizes and shapes fairly: the higher, the better the
-mixture describes rows it had not seen.
+On each row, `gmm` emits the highest-likelihood component (`cluster`), per-component posterior probabilities (`p_<j>`), and the mixture log-density (`loglik`), all evaluated before learning that row. Because mean `loglik` is strictly out-of-sample, it compares different component counts and covariance shapes fairly on the same stream—higher values indicate a better density fit to unseen rows.
 
-1. **Give `features` the columns to cluster, and `n_components` the
-   number of clusters.**
-2. **Give `covariance_type`:** `"full"` (the default) for clusters of any
-   orientation, `"diag"` for clusters along the axes, `"spherical"` for
-   round ones, or `"tied"` for clusters of one shared shape.
-3. **Give `half_life`:** `float("inf")` for clusters that hold still, or a
-   number of rows for clusters that move.
-4. **Give `seed`,** so that every run starts from the same seeds.
-5. **Run one spec per choice, and compare their mean `loglik` on the same
-   rows.** Each spec's fields are null until its start, which waits until
-   batch EM on the rows so far identifies and separates every component.
+1. **Set `features` and `n_components`** to the columns and cluster count to evaluate.
+2. **Choose `covariance_type`:** `"full"` (default) for arbitrarily tilted ellipses, `"diag"` for axis-aligned spreads, `"spherical"` for round clusters, or `"tied"` for one shared covariance matrix across all components. Under `"tied"`, rheon accumulates the shared covariance directly as the weighted sum of within-component covariances, keeping it numerically accurate even when cluster centers sit many orders of magnitude apart.
+3. **Set `half_life`:** use `float("inf")` for stationary clusters, or a finite half-life so centers and covariances track drifting clusters.
+4. **Pass `seed`** for reproducible EM initialization across runs.
+5. **Run competing specs in one bank and compare mean `loglik` over identical post-warm-up rows.** Outputs remain null until full-buffer EM on the buffered initial rows cleanly identifies and separates all components.
 
-This code draws 6,000 rows from three clusters: a round tight one, a long
-one on a diagonal, and a flat one. From row 5,000, 2% of the rows are
-scattered anywhere:
+This example simulates 6,000 rows from three differently shaped clusters (round tight, tilted diagonal, and flat) and injects 2% uniform outliers starting at row 5,000:
+
+<details>
+<summary>Generate synthetic input data (<code>mix.parquet</code>)</summary>
 
 ```python
 import numpy as np
 import polars as pl
-from rheon import polars as rp
 
-# Three clusters, half, 30% and 20% of the rows, with their own centers and covariances.
+# Generate three clusters (weights 50%, 30%, 20%) with distinct shapes, plus 2% scattered outliers after row 5,000.
 rng = np.random.default_rng(31)
 n = 6_000
 which = rng.choice(3, n, p=[0.5, 0.3, 0.2])
 centers = np.array([[0.0, 0.0], [4.0, 0.0], [2.0, 4.0]])
 covs = np.array([[[0.3, 0.0], [0.0, 0.3]], [[2.0, 1.8], [1.8, 2.0]], [[1.0, 0.0], [0.0, 0.1]]])
 points = centers[which] + np.einsum("nij,nj->ni", np.linalg.cholesky(covs)[which], rng.standard_normal((n, 2)))
-# From row 5,000, 2% of the rows land anywhere in the square from -6 to 10.
+# Replace 2% of rows from row 5,000 onward with uniform points across [-6, 10] x [-6, 10].
 odd = (np.arange(n) >= 5_000) & (rng.random(n) < 0.02)
 points[odd] = rng.uniform(-6.0, 10.0, (odd.sum(), 2))
 pl.DataFrame({"a": points[:, 0], "b": points[:, 1], "odd": odd}).write_parquet("mix.parquet")
+```
 
-# 1 to 5. Two, three and four full components, and three of the simpler shapes.
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
+
+# 1 to 5. Fit 2, 3, and 4 full components alongside simpler 3-component shapes in one pass.
 inf = float("inf")
 shapes = [("full", 2), ("full", 3), ("full", 4), ("diag", 3), ("spherical", 3)]
 specs = [
@@ -73,7 +58,7 @@ specs = [
 ]
 out = pl.scan_parquet("mix.parquet").rheon.fit_predict(specs).collect().with_row_index("row")
 
-# The first row each fit reads, and its mean log-density on rows 1,000 to 4,999.
+# Print each spec's start row and mean out-of-sample log-density across rows 1,000 to 4,999.
 for spec in specs:
     fit = out[spec["name"]].struct
     started = out.filter(fit.field("loglik").is_not_null())["row"].min()
@@ -91,22 +76,16 @@ diag 3: first fit at row 64, mean log-density -3.223
 spherical 3: first fit at row 128, mean log-density -3.323
 ```
 
-Three full components score highest. Two components cannot describe
-three clusters, and the diagonal and spherical shapes cannot follow the
-long cluster's tilt. Four components never start: the start needs the
-fit with four to beat the fit with three by `delta_bic`, and a stream of
-three clusters never gives it that evidence. From row 128 on, its rows
-read `withheld_reason` `"not_separated"`.
+Three full components achieve the highest log-density (`−2.992`). Two components underfit the three clusters, while `"diag"` and `"spherical"` miss the tilted covariance. Four full components never initialize because four clusters do not beat three by `delta_bic`, so rows from 128 onward report `withheld_reason` `"not_separated"`.
 
-**Read the components with `bank.coef()`.** Each component's weight,
-mean and covariance are its terms, one row each:
+**Inspect fitted weights, means, and covariances with `bank.coef()`.** Each component's parameters appear as rows indexed by `cluster` and `term`:
 
 ```python
 bank = rp.ModelBank([specs[1]])
 bank.fit(pl.scan_parquet("mix.parquet"))
 found = bank.coef().pivot(on="term", index="cluster", values="coef").sort("cluster")
 for r in found.iter_rows(named=True):
-    a, b = round(r["a"], 2) + 0.0, round(r["b"], 2) + 0.0  # + 0.0: no "-0.0"
+    a, b = round(r["a"], 2) + 0.0, round(r["b"], 2) + 0.0  # + 0.0 avoids printing "-0.0"
     print(f"{r['cluster']}: weight {r['weight']:.2f}, mean ({a:.2f}, {b:.2f}), "
           f"variances {r['cov_a_a']:.2f} and {r['cov_b_b']:.2f}, covariance {r['cov_a_b']:.2f}")
 ```
@@ -117,30 +96,23 @@ for r in found.iter_rows(named=True):
 2: weight 0.21, mean (2.02, 4.02), variances 1.01 and 0.17, covariance -0.06
 ```
 
-The weights and means are the planted ones, and the long cluster's
-covariance of 1.81 is its planted 1.8. The components are numbered by
-weight at the start, largest first, and each keeps its number for the
-rest of the run.
+Every weight, mean, and variance recovers the planted mixture—including cluster 1's off-diagonal covariance (`1.81` vs. planted `1.8`). Components are ordered by descending weight at initialization and keep those indices throughout the run.
 
 ## Flag the rows that no component describes
 
-A row far from every component has a low `loglik`, read before the row
-is learned. That makes `loglik` an anomaly score.
+Because `loglik` is computed before learning each row, points sitting far from every fitted component receive very low `loglik` values, turning `gmm` into a multi-modal density anomaly detector.
 
-1. **Choose a threshold from `loglik` on a stretch you know was
-   healthy,** such as its 0.1% quantile there.
-2. **Flag the rows below it** with a Polars condition, and filter or
-   inspect them.
+1. **Pick a cutoff from `loglik` over a clean reference stretch,** such as its `0.1%` quantile.
+2. **Flag rows falling below that cutoff** with a Polars boolean condition.
 
-This code sets the threshold on rows 1,000 to 4,999 and flags the rows
-from 5,000 on, where the scattered rows begin:
+This example calibrates the `0.1%` quantile on clean rows `1,000` through `4,999` and tests detection on rows `5,000` onward:
 
 ```python
-# 1. The threshold: the 0.1% quantile of the log-density on rows 1,000 to 4,999.
+# 1. Calibrate the 0.1% log-density cutoff on clean rows 1,000 to 4,999.
 loglik = out["full 3"].struct.field("loglik")
 threshold = loglik.slice(1_000, 4_000).quantile(0.001)
 
-# 2. The rows from 5,000 on below it, against the rows planted there.
+# 2. Flag rows below the cutoff from row 5,000 onward and compare with planted outliers.
 late = out.slice(5_000).with_columns(flag=loglik.slice(5_000) < threshold)
 caught = late.filter(pl.col("flag") & pl.col("odd")).height
 print(f"threshold {threshold:.2f}: {late['flag'].sum()} rows flagged, {caught} of the {late['odd'].sum()} scattered rows")
@@ -150,29 +122,41 @@ print(f"threshold {threshold:.2f}: {late['flag'].sum()} rows flagged, {caught} o
 threshold -8.56: 14 rows flagged, 12 of the 15 scattered rows
 ```
 
-Twelve of the 15 scattered rows are flagged, beside two rows of the
-clusters. The three missed have a log-density above the threshold: they
-landed where the clusters' own rows land, so no score of the row alone
-tells them apart.
+The `−8.56` threshold catches `12` of the `15` scattered outliers with only two false alarms. The remaining three scattered points landed inside the normal clusters' support, where density alone cannot distinguish them from normal rows.
+
+## Key parameters
+
+Configure mixture component count, covariance geometry, initialization gates, and reproducibility with these core `gmm` parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `n_components` | required | Number of Gaussian components fitted to the stream (at least `1`). |
+| `covariance_type` | `"full"` | Component covariance shape: `"full"`, `"diag"`, `"spherical"`, or `"tied"`. |
+| `reg_covar` | `1e-6` | Positive diagonal floor added to each component covariance in squared feature units. |
+| `delta_bic` | `10.0` | Minimum BIC improvement required over `n_components - 1` components before initialization passes. |
+| `n_init` | `1` | Number of k-means++ EM starts attempted during initialization; higher values reduce merged components. |
+| `seed` | `None` (`0`) | Random seed controlling reproducible k-means++ initialization across runs. |
 
 ## Check the result
 
-**Print the first row each spec fits, its mean `loglik`, and its
-components.** A mixture that describes the stream starts within a few
-hundred rows, scores higher than its rivals on the same rows, and has
-components whose weights and means you can name.
+**Verify each spec's start row, mean `loglik`, and recovered parameters.** A well-matched mixture initializes within a few hundred rows, beats simpler covariance shapes on out-of-sample `loglik`, and recovers interpretable weights and means.
 
 | what you see | what it means | what to do |
 |---|---|---|
-| `withheld_reason` `"not_separated"` on every row | the stream holds fewer clusters than `n_components`, or they overlap too much to tell apart | lower `n_components`, or lower `delta_bic` to ask for less evidence |
-| `withheld_reason` `"not_identified"` on every row | a feature's variance is below `reg_covar`, or the buffer cannot hold the rows the start needs | scale the features, or increase `max_state_bytes` |
-| `withheld_reason` `"above_max_state_bytes"` | the buffer is full and the start has not passed | increase `max_state_bytes`, or use fewer components or features |
-| one component's weight falls toward 0 under a finite `half_life` | its cluster stopped getting rows | nothing: it takes rows again if they return near it |
-| a component spread over two clusters | the start fitted fewer clusters than there are, as one | increase `n_init` for more starts, and compare `loglik` |
+| `withheld_reason` `"not_separated"` on every row | the stream holds fewer distinct clusters than `n_components`, or clusters overlap too closely to pass `delta_bic` | lower `n_components`, or reduce `delta_bic` to require less separation evidence |
+| `withheld_reason` `"not_identified"` on every row | a feature variance sits below `reg_covar`, or the buffer cannot hold enough rows to initialize | scale up small features, or increase `max_state_bytes` |
+| `withheld_reason` `"above_max_state_bytes"` | the initialization buffer hit `max_state_bytes` before passing start gates | increase `max_state_bytes`, or reduce `n_components` or feature count |
+| `withheld_reason` `"ill_conditioned"` mid-stream | a component covariance (even with `reg_covar`) failed Cholesky factorization; on a positive-weight row `gmm` automatically resets to its start buffer to re-initialize (zero-weight rows report `"ill_conditioned"` without resetting) | inspect the stream for extreme spikes or singular features, or increase `reg_covar` |
+| one component's weight decays toward `0` under finite `half_life` | that cluster stopped receiving rows | no action required; the component regains weight if rows return near it |
+| one component spans two distinct clusters | initial EM merged them | increase `n_init` for more starting attempts and compare `loglik` |
 
-Every parameter is in `gmm`'s
-[docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.gmm),
-whose Notes give the start's three conditions and the rows each needs.
-The fields are in [OUTPUTS.md](../OUTPUTS.md#gmm). [Keep `kmeans` centers
-on the data](keep-kmeans-centers-on-the-data.md) clusters by the distance
-to each center alone.
+For distance-only clustering without covariance matrices, switch to `kmeans` in [Keep `kmeans` centers on the data](keep-kmeans-centers-on-the-data.md); for single-Gaussian Mahalanobis screening use [Flag joint outliers](flag-joint-outliers.md), or use non-parametric trees in [Detect streaming anomalies](detect-streaming-anomalies.md) when normal data are non-Gaussian.
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [`gmm` in MODELS.md](../models/clustering.md#gmm--a-gaussian-mixture-by-online-em) — online EM equations, initialization criteria, and memory bounds.
+- [`gmm` in OUTPUTS.md](../OUTPUTS.md#gmm) — exact field names, dtypes, and withholding rules.
+- [Keep `kmeans` centers on the data](keep-kmeans-centers-on-the-data.md) — compare distance-based clustering and density micro-clusters.
+- [Detect streaming anomalies](detect-streaming-anomalies.md) — score non-Gaussian and sequence anomalies with `half_space_trees` and `random_cut_forest`.

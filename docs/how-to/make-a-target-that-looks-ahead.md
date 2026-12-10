@@ -1,98 +1,52 @@
 <!-- kind: how-to -->
 # Make a target that looks ahead
 
-This how-to is for anyone who wants a model to predict a value computed
-from the rows after each row, such as the next five minutes' mean trade
-price less the mid at the row. It gives the target to the model bank as a
-formula it holds until the value is known, or as a column made before the
-bank.
+Predict a forward-looking quantity computed from future rows—such as the next minute's VWAP minus the current mid-price—either as a [formula target](../GLOSSARY.md#fitting-a-model) resolved inside the bank or as a precomputed column paired with an `embargo`.
 
 ## Prerequisites
 
-These steps need the library, a stream with a clock, and a model that
-regresses its targets:
+Make sure you have the library, a clocked stream, and a regression spec ready:
 
-- rheon installed with Polars, and
-  [Example data](../EXAMPLE-DATA.md) built. The examples read
-  `trades.parquet`, a stream of quotes with trades between them. Its `mid`
-  is on every row, and `side`, `quantity` and `price` are null on a quote.
-- A [clock](../GLOSSARY.md#time) column, here the timestamp column `ts`,
-  with the rows in clock order ([Put rows in clock
-  order](put-rows-in-clock-order.md)), and the
-  [`gap_cap`](../GLOSSARY.md#time) a clock requires: the largest clock
-  step a window or a model measures. A longer step ends every window open
-  across it, and a model decays it as a step of `gap_cap`.
-- A [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) whose model
-  regresses its targets. Only such a model takes a target expression.
-  Four kinds of model refuse one, saying why: a model that reads only its
-  features, `ew_class`, `seqtest`, and an `ftrl` or `sgd` fitting a
-  probability or a count.
+- rheon installed with Polars, and [Example data](../EXAMPLE-DATA.md) built. The recipes read `trades.parquet` (interleaved quotes and trades where `mid` is always populated and `side`, `quantity`, and `price` are null on quotes).
+- A [clock](../GLOSSARY.md#time) column (`ts` here) sorted in clock order ([Put rows in clock order](put-rows-in-clock-order.md)), plus the required [`gap_cap`](../GLOSSARY.md#time). Clock steps longer than `gap_cap` close open windows and cap model decay.
+- A [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) for a regression model. Formula targets are refused on four model groups: feature-only models, `ew_class`, `seqtest`, and `ftrl`/`sgd` with probability or count losses.
 
 ## Give the target as a formula in the spec's targets
 
-A [formula target](../GLOSSARY.md#fitting-a-model) is an expression (a
-column computation, such as `pl.col("x") + 1`) that holds a [window
-operator](../GLOSSARY.md#fitting-a-model) looking ahead. The bank computes
-its windows itself, one set per
-[group](../GLOSSARY.md#the-model-bank-and-what-it-reads) on the spec's
-clock, so the groups may interleave in time. It predicts each row where
-the row sits, and learns from the row once the row's window has closed and
-its [`embargo`](../GLOSSARY.md#time) has passed: the delay on the clock
-between predicting a row and learning from it. [A target that looks
-ahead](../explanation/out-of-sample.md#a-target-that-looks-ahead) explains
-why the bank waits.
+A [formula target](../GLOSSARY.md#fitting-a-model) is a Polars expression (a column computation such as `pl.col("x") + 1`) containing at least one forward-looking [window operator](../GLOSSARY.md#fitting-a-model) (`reverse=True`). The bank evaluates each [group](../GLOSSARY.md#the-model-bank-and-what-it-reads)'s forward window internally on the spec's clock while groups interleave freely. It predicts each row immediately, then waits until both the look-ahead window closes and the spec's [`embargo`](../GLOSSARY.md#time) elapses before learning from it ([A target that looks ahead](../explanation/out-of-sample.md#a-target-that-looks-ahead)).
 
-1. **Write the target as an expression around an operator that looks
-   ahead, and name it with `.alias()`.** The operators that look ahead are
-   `rp.ops.ewm_mean`, `rp.ops.ewm_sum`, `rp.ops.ewm_rate` and `rp.ops.ewm_quantile`, each
-   with `reverse=True`. The alias names the output fields: `.alias("fwd_edge")`
-   gives `pred_fwd_edge`. An expression with no operator that looks ahead
-   is known at its own row, and the spec builder raises `ValueError`
-   ([Make a target known at its own row](#make-a-target-known-at-its-own-row)).
-2. **Put the expression in the spec's `targets`.**
-3. **Give the spec an `embargo` of at least the window's `window_size`.**
-   `fit_predict` refuses a shorter one before it reads a row. For a shorter
-   `embargo`, or none, use `bank.fit` or the command line's `--no-output`,
-   which keep no predictions.
-4. **Give the spec the same `clock`, `gap_cap` and `group` as the
-   features' windows.** The builder refuses `group` without `clock`, as
-   `with_windows` does. Leave out `group_close` (the setting that closes a
-   group whose rows have ended), which a formula target refuses.
-5. **Run the query.** `pred_<name>` is filled on each row the model
-   predicts, and `resid_<name>` is null on every row, because a row's
-   target is not known when the row is predicted. The diagnostics take each
-   row in when it is learned, as under any `embargo` ([Learn targets known
-   late](learn-targets-known-late.md)). `pred` and `resid` are on the
-   target's scale.
+1. **Build the target expression with `reverse=True` and name it via `.alias()`.** Eight `rp.ops` operators support `reverse=True` (each requiring `window_size`): `rp.ops.ewm_mean`, `rp.ops.ewm_sum`, `rp.ops.ewm_rate`, `rp.ops.ewm_quantile`, `rolling_max`, `rolling_min`, `rolling_quantile`, and `rolling_rank`. The alias sets the output field names (`.alias("fwd_edge")` creates `pred_fwd_edge`). Expressions with no forward operator are refused with `ValueError` ([Make a target known at its own row](#make-a-target-known-at-its-own-row)).
+2. **Pass the expression directly inside `targets=[...]`.**
+3. **Set `embargo` to at least the longest `window_size` among your formula targets.** `fit_predict` refuses any shorter embargo before reading a row. To fit without emitting predictions (where a shorter or zero embargo is allowed), use `bank.fit` or `--no-output` on the command line.
+4. **Match `clock`, `gap_cap`, and `group` with your feature windows.** As in `with_windows`, `group` requires `clock`, and `group_close` is refused beside formula targets.
+5. **Run the query.** `pred_<name>` populates once warm-up gates clear, while `resid_<name>` stays null on every row because the future target is unknown at prediction time. Diagnostics still consume each delayed residual when the row is learned ([Learn targets known late](learn-targets-known-late.md)). Both `pred` and `resid` stay on the target's scale.
 
-This code fits the next minute's VWAP (volume-weighted average price) of
-the trades, less the mid now, on two trends of the mid that look back. It
-uses `trades.parquet` from [Example data](../EXAMPLE-DATA.md):
+This recipe fits the next minute's exponentially weighted VWAP minus `mid` on two backward trends from `trades.parquet` ([Example data](../EXAMPLE-DATA.md)) and confirms that an embargo shorter than `window_size` is refused:
 
 ```python
-# Features that look back, on one clock shared with the model.
-clock = dict(clock="ts", gap_cap="5m", group="symbol")             # one clock for the windows and the model
-trends = pl.scan_parquet("trades.parquet").rheon.with_windows(    # the features: windows that look back
+# Build backward mid trends on a clock policy shared with the spec.
+clock = dict(clock="ts", gap_cap="5m", group="symbol")             # shared clock settings
+trends = pl.scan_parquet("trades.parquet").rheon.with_windows(    # trailing mid trends
     trend_5s=pl.col("mid") - rp.ops.ewm_mean("mid", half_life="5s", window_size="2m"),
     trend_30s=pl.col("mid") - rp.ops.ewm_mean("mid", half_life="30s", window_size="2m"),
     **clock,
 )
-# 1. A target that looks ahead: the next minute's VWAP, less the mid.
+# 1. Define the forward target: next minute's VWAP minus current mid.
 notional = pl.col("price") * pl.col("quantity")
 next_minute = dict(half_life="10s", window_size="1m", reverse=True)
 fwd_edge = (rp.ops.ewm_sum(notional, **next_minute) / rp.ops.ewm_sum("quantity", **next_minute) - pl.col("mid")).alias("fwd_edge")
-# 2 to 4. The target in targets, learned two minutes late, once its minute is known.
+# 2 to 4. Pass fwd_edge in targets under a 2-minute embargo (>= 1m window_size).
 edge = rp.spec.ewridge("edge", targets=[fwd_edge], features=["trend_5s", "trend_30s"],
                        half_life="30m", embargo="2m", **clock)
-fitted = trends.rheon.fit_predict([edge]).collect()      # 5. trades, the two trends, and the column edge
+fitted = trends.rheon.fit_predict([edge]).collect()      # 5. stream through the bank
 expression = fitted["edge"].struct
 print(f"rows {fitted.height}, of which predicted {fitted.height - expression.field('pred_fwd_edge').null_count()}")
 print(f"resid_fwd_edge null on {expression.field('resid_fwd_edge').null_count()} rows")
 
-# An embargo shorter than the target's window is refused.
+# Verify that fit_predict rejects any embargo shorter than the 1m forward window.
 short = rp.spec.ewridge("short", targets=[fwd_edge], features=["trend_5s"], half_life="30m", embargo="30s", **clock)
 try:
-    trends.rheon.fit_predict([short])                    # refused when the query is built
+    trends.rheon.fit_predict([short])                    # rejected when building the query
 except ValueError as e:
     print(str(e).split(". ")[0])
 ```
@@ -103,35 +57,31 @@ resid_fwd_edge null on 3000 rows
 spec "short": fit_predict needs an embargo of at least 1m, the longest window_size among the look-ahead window operators of its formula targets, but it is 30s
 ```
 
-[Make features that look back over the stream](make-window-features.md)
-shows how the trends are made.
+See [Make features that look back over the stream](make-window-features.md) for how the trailing `trends` features work.
+
+### Tied timestamps on look-ahead targets
+
+**Check `ties` whenever your stream has repeated timestamps and your forward window uses `closed="left"` or `"both"`.** Under the default `closed="right"` (`(t, t + w]`) or `closed="none"`, the row's own timestamp lies outside the forward window, so `ties="instant"` and `ties="prefix"` produce identical targets. Under `closed="left"` (`[t, t + w)`) or `closed="both"` (`[t, t + w]`), the row's own timestamp is included:
+
+- **`ties="instant"` (default)** includes every row sharing the current timestamp, including rows preceding the current row at that timestamp.
+- **`ties="prefix"`** holds only the current row and subsequent rows at that timestamp in frame order (mirroring backward `"prefix"`), so a forward target never reads preceding rows of the same timestamp.
+
+On streams with distinct timestamps, both settings agree bit-for-bit ([Control tied timestamps with `ties`](make-window-features.md#control-tied-timestamps-with-ties)).
 
 ## Check the targets the model learned
 
-**To see the targets the model learned, write the target as a column with
-`with_windows(fwd_edge, like=edge)`, on the query that holds the spec's
-features.** `like=edge` takes the clock keywords from `edge`, and refuses
-any given beside it. It nulls the target on every row the spec would not
-learn from.
+**Materialize the exact targets the bank learned using `.rheon.with_windows(fwd_edge, like=edge)` on the feature query.** Passing `like=edge` copies the spec's clock settings (refusing duplicate clock keywords) and nulls the target on every row the spec would skip.
 
-**Named in `targets` under the same `embargo`, that column gives the same
-predictions row for row, except when the embargo equals the window under
-`closed="right"`.** Then the column form learns each row at the row exactly
-one window after it, and the expression in `targets` at the next row at a
-later clock value. The recipe gives the embargo two minutes, past the
-window's one, and the two forms agree on every row. This code uses
-`trends`, `clock`, `fwd_edge`, `edge` and `fitted` from the code in [Give the
-target as a formula in the spec's
-targets](#give-the-target-as-a-formula-in-the-specs-targets):
+**Passing that column in `targets` under the same `embargo` matches the formula target row for row, with one boundary case.** When `embargo == window_size` under default `closed="right"` and a row lands exactly `window_size` after another, the column form learns at that boundary row while the formula form waits for the next distinct timestamp. With `embargo="2m"` (past the 1-minute window), both agree to `0.0`. This check reuses `trends`, `clock`, `fwd_edge`, `edge`, and `fitted` from [Give the target as a formula in the spec's targets](#give-the-target-as-a-formula-in-the-specs-targets):
 
 ```python
-# The same target as a column, and the same model on it.
-as_column = trends.rheon.with_windows(fwd_edge, like=edge).collect()   # the target the model learned, as a column
+# Materialize fwd_edge as a column with like=edge and fit the identical model on it.
+as_column = trends.rheon.with_windows(fwd_edge, like=edge).collect()   # exact targets learned by edge
 by_column = rp.spec.ewridge("by_column", targets=["fwd_edge"], features=["trend_5s", "trend_30s"],
-                            half_life="30m", embargo="2m", **clock)     # the same model, its target named as that column
+                            half_life="30m", embargo="2m", **clock)     # same spec reading the column
 column_form = as_column.rheon.fit_predict([by_column])
 
-# The two forms compared row for row.
+# Verify bit-for-bit agreement in predictions across both forms.
 expression, column = fitted["edge"].struct, column_form["by_column"].struct
 print(f"largest difference between the two forms: {(expression.field('pred_fwd_edge') - column.field('pred_fwd_edge')).abs().max()}")
 ```
@@ -142,57 +92,36 @@ largest difference between the two forms: 0.0
 
 ## Make the target a column before the bank
 
-**To have a residual on each row whose window has closed, make the target a column with `rp.stream.with_windows` in the query before the
-bank, and give the spec an `embargo` of at least the window's length.**
-The expression is the column `rp.stream.with_windows` makes from it, fed
-back to the bank, so both forms give the same predictions. Their
-predictions differ only where the `embargo` equals the window under the default `closed="right"`
-and a row falls exactly one window after another ([Check the targets the
-model learned](#check-the-targets-the-model-learned)). Apart from that,
-the residual tells them apart: a column holds the target's value at the row,
-so the bank can compare it there, while the expression's value is not
-known until its window closes. A column made from a window that looks ahead
-needs the same `embargo` as the expression, or the model learns each row's
-value at the row, before the rows that value was computed from have
-arrived. So does any column that holds a value from after its row, such as
-the price five minutes on: give the spec an `embargo` of that horizon
-([Learn targets known late](learn-targets-known-late.md)).
+**Precompute the forward target with `rp.stream.with_windows` before the bank whenever you want `resid_<target>` populated on every row whose window has closed—and always pair it with an `embargo` of at least `window_size`.** Because the target value already sits on the row at prediction time, the bank computes `resid_<target>` immediately. Its predictions match the formula form outside the exact boundary case in [Check the targets the model learned](#check-the-targets-the-model-learned). Omitting the matching `embargo` would leak future observations into the model immediately, just as with any precomputed forward column ([Learn targets known late](learn-targets-known-late.md)).
 
-1. **Make the column with `rp.stream.with_windows(query, target, like=spec)`.**
-   `like=` takes the spec's clock settings, and nulls the target on every
-   row the spec would not learn from.
-2. **Name the column in the spec's `targets`,** under the same `embargo`.
-3. **Run the query.** Each row whose window has closed gets a residual.
+1. **Compute the target column via `rp.stream.with_windows(query, target, like=spec)`** so clock settings and skipped-row masks match automatically.
+2. **Pass the column name in `targets` with the same `embargo`.**
+3. **Execute the query.** Every row whose forward window closed before stream end receives a residual.
 
-This code fits the next five minutes' mean trade price less the mid, on a
-trade's signed size, in both forms. `pred` is on the target's scale, so
-`pred + mid` predicts the mean trade price itself. No two of the rows'
-clock values are exactly five minutes apart, so the forms agree under an
-`embargo` equal to the window. It runs on `trades.parquet`, the
-quotes and trades saved in [Example data](../EXAMPLE-DATA.md):
+This recipe compares formula-target and column-target runs for the next 5 minutes' mean trade price minus `mid` on `trades.parquet` ([Example data](../EXAMPLE-DATA.md)). Because `pred` sits on the target's scale, `pred + mid` predicts the future mean price:
 
 ```python
-# A feature, a target that looks ahead, and a fit on the trades.
-flows = pl.scan_parquet("trades.parquet").with_columns(                   # a query, and a feature in it: a trade's signed size
+# Define signed trade flow and a 5-minute look-ahead mean price move.
+flows = pl.scan_parquet("trades.parquet").with_columns(                   # lazy query adding signed trade flow
     flow=pl.when(pl.col("side") == "buy").then(pl.col("quantity")).otherwise(-pl.col("quantity"))
 )
 fwd_move = (
-    rp.ops.ewm_mean("price", half_life=float("inf"), window_size="5m", reverse=True)       # the mean trade price over the next five minutes
-    - pl.col("mid")                                                        # less the mid at the row
-).alias("fwd_move")                                                        # the alias names the target
+    rp.ops.ewm_mean("price", half_life=float("inf"), window_size="5m", reverse=True)       # next 5m unweighted mean trade price
+    - pl.col("mid")                                                        # minus current mid
+).alias("fwd_move")                                                        # output target name
 ahead_5m = rp.spec.ewridge("ahead_5m", targets=[fwd_move], features=["flow"],
                            clock="ts", gap_cap="5m", half_life="30m", embargo="5m", group="symbol")
-moves = flows.rheon.fit_predict([ahead_5m]).rheon.unnest([ahead_5m]).collect()   # does buying predict the price rising?
+moves = flows.rheon.fit_predict([ahead_5m]).rheon.unnest([ahead_5m]).collect()   # formula-target run
 
-# The same target as a column, made in the query by with_windows on the spec's clock, then named in targets.
-as_column = {**ahead_5m, "targets": ["fwd_move"]}                      # a spec is a dict: a copy with the column as target
-made = rp.stream.with_windows(flows, fwd_move, like=ahead_5m).rheon.fit_predict([as_column])   # like= takes the spec's clock settings, and nulls the target where the spec would not learn
+# Run the identical spec with fwd_move precomputed via with_windows(..., like=ahead_5m).
+as_column = {**ahead_5m, "targets": ["fwd_move"]}                      # copy spec dict targeting the column
+made = rp.stream.with_windows(flows, fwd_move, like=ahead_5m).rheon.fit_predict([as_column])   # match clock policy via like=
 column = made.rheon.unnest([as_column]).collect()
 
-# The two forms side by side.
+# Compare predictions and non-null residual counts across both forms.
 same = (moves["pred_fwd_move"] == column["pred_fwd_move"]).sum()
 print(f"rows predicted: {moves['pred_fwd_move'].count()} by the expression, {column['pred_fwd_move'].count()} by the column, {same} equal")
-# The expression form writes no residual, and the column form one on each row but the last five minutes'.
+# Formula targets leave resid null; precomputed columns emit residuals except in the final 5 minutes.
 print(f"residuals: {moves['resid_fwd_move'].count()} from the expression, {column['resid_fwd_move'].count()} from the column")
 ```
 
@@ -201,44 +130,29 @@ rows predicted: 733 by the expression, 733 by the column, 733 equal
 residuals: 0 from the expression, 556 from the column
 ```
 
-**Write a look-ahead target as a column for speed, or give its expression
-in `targets` for less memory.** In the column form, Polars runs the window
-and the bank at once, as two stages of one query. In the expression form the bank resolves the windows itself, one after
-the other in the same pass as the model. On 16M rows, the column form
-took 5.87 s at a peak of 1.23 GB, and the expression form 9.37 s at
-1.09 GB ([What a window operator
-costs](../PERFORMANCE.md#what-a-window-operator-costs)).
+**Choose the column form for throughput or the formula form for lower peak RAM.** Polars pipelines the column form's window and bank stages concurrently, whereas the formula form resolves windows sequentially inside the bank. On 16M rows, the column form ran in `5.87 s` at `1.23 GB` peak memory versus `9.37 s` at `1.09 GB` for the formula form ([What a window operator costs](../PERFORMANCE.md#what-a-window-operator-costs)).
 
 ## Write a ratio target to sit about zero
 
-**Write a ratio target as the quotient less 1 or as its `.log()`.**
-`hit_rate` asks whether the prediction and the target fall on the same
-side of zero ([Is another model
-better?](../DIAGNOSTICS.md#is-another-model-better)). A plain ratio sits
-about 1, where two positive numbers always agree, so its `hit_rate` reads
-1.0 whatever the fit. A difference sits about zero too. A target that
-looks ahead takes the same forms, such as the log of the next five
-minutes' mean trade price over the mid,
-`(rp.ops.ewm_mean("price", half_life=float("inf"), window_size="5m", reverse=True) / pl.col("mid")).log().alias("fwd_log")`.
-`mid * exp(pred)` turns its prediction back into a price. This code regresses four forms of a
-trade's price against the mid at its row on the same signed size, `flow`.
-It reads `trades.parquet` from [Example data](../EXAMPLE-DATA.md):
+**Center ratio targets around zero using `ratio − 1` or `.log()` instead of raw `price / mid`.** Directional metrics such as `hit_rate` test whether predictions and targets share the same sign ([Is another model better?](../DIAGNOSTICS.md#is-another-model-better)). A positive price ratio hovers near `1`, causing `hit_rate` to read `1.00` regardless of skill. Differences and log ratios center at zero—for example, `(rp.ops.ewm_mean("price", half_life=float("inf"), window_size="5m", reverse=True) / pl.col("mid")).log().alias("fwd_log")`, mapped back to price units via `mid * exp(pred)`.
+
+This recipe contrasts all four target forms on `trades.parquet` ([Example data](../EXAMPLE-DATA.md)):
 
 ```python
 flows = pl.scan_parquet("trades.parquet").with_columns(
     flow=pl.when(pl.col("side") == "buy").then(pl.col("quantity")).otherwise(-pl.col("quantity"))
 )
-# Four forms of a trade's price against the mid.
+# Build raw ratio, excess return, log return, and price difference targets.
 returns = flows.with_columns(
-    ratio=pl.col("price") / pl.col("mid"),                              # price / mid, about 1
-    fwd_return=pl.col("price") / pl.col("mid") - 1,                     # the quotient less 1, about zero
-    log_ret=(pl.col("price") / pl.col("mid")).log(),                    # ln(price / mid), about zero
-    diff=pl.col("price") - pl.col("mid"),                               # price - mid, about zero
+    ratio=pl.col("price") / pl.col("mid"),                              # centered near 1.0
+    fwd_return=pl.col("price") / pl.col("mid") - 1,                     # centered near 0.0
+    log_ret=(pl.col("price") / pl.col("mid")).log(),                    # log ratio centered near 0.0
+    diff=pl.col("price") - pl.col("mid"),                               # raw difference centered near 0.0
 )
 vs_mid = rp.spec.ewridge("vs_mid", targets=["ratio", "fwd_return", "log_ret", "diff"], features=["flow"],
                          clock="ts", gap_cap="5m", half_life="30m", group="symbol", emit_metrics=True)
 against_mid = returns.rheon.fit_predict([vs_mid]).rheon.unnest([vs_mid]).collect()
-# How often each form's prediction had the sign right.
+# Compare each target form's directional hit rate.
 for target in ["ratio", "fwd_return", "log_ret", "diff"]:
     print(f"hit_rate of {target}: {against_mid[f'hit_rate_{target}'].drop_nulls()[-1]:.2f}")
 ```
@@ -252,23 +166,15 @@ hit_rate of diff: 0.51
 
 ## Make a target known at its own row
 
-**A target expression requires an operator that looks ahead; otherwise,
-make the target a column with Polars' `with_columns`, chained in the query
-before the bank, and name it in `targets`.** For the command line, which
-has no `with_columns`, make the column in the file it reads. The refusal names the
-call that makes the column. Make the column with `with_windows` instead if
-it reads a window that looks back ([Make features that look back over the
-stream](make-window-features.md)). Here the target, how far from the mid
-each trade printed, is known at the trade's own row, so the spec needs no
-embargo. The quotes have no `quantity`, so the bank skips them, as it
-skips any row with a null feature. This code uses `trades.parquet` from
-[Example data](../EXAMPLE-DATA.md):
+**For targets already known on the current row, derive them with `with_columns` before the bank and pass their column names in `targets`.** Formula targets require a forward-looking operator (`reverse=True`). Passing an ordinary expression raises a `ValueError` naming `with_columns`. On the command line, add the target column to the input file before running `rheon`. If the target uses backward windows, build it with `.rheon.with_windows` ([Make features that look back over the stream](make-window-features.md)).
+
+This recipe fits absolute trade distance from `mid` on trade `quantity` in `trades.parquet` ([Example data](../EXAMPLE-DATA.md)) with no embargo—quotes carry null `quantity` and are skipped automatically:
 
 ```python
-edges = pl.scan_parquet("trades.parquet").with_columns(edge=(pl.col("price") - pl.col("mid")).abs())   # the target as a column, null on the quotes
+edges = pl.scan_parquet("trades.parquet").with_columns(edge=(pl.col("price") - pl.col("mid")).abs())   # contemporaneous target, null on quotes
 by_size = rp.spec.ewridge("by_size", targets=["edge"], features=["quantity"],
                           clock="ts", gap_cap="5m", half_life="30m", group="symbol")
-printed = edges.rheon.fit_predict([by_size]).rheon.unnest([by_size]).collect()   # does a larger trade print farther from the mid?
+printed = edges.rheon.fit_predict([by_size]).rheon.unnest([by_size]).collect()   # fit on trades only
 is_trade = printed["quantity"].is_not_null()
 print(f"trades predicted: {printed.filter(is_trade)['pred_edge'].count()} of {is_trade.sum()}")
 print(f"quotes predicted: {printed.filter(~is_trade)['pred_edge'].count()} of {(~is_trade).sum()}")
@@ -278,3 +184,39 @@ print(f"quotes predicted: {printed.filter(~is_trade)['pred_edge'].count()} of {(
 trades predicted: 893 of 899
 quotes predicted: 0 of 2101
 ```
+
+## Key parameters
+
+Control forward window spans, tie-breaking rules, embargo delays, and spec alignment with these parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `reverse` (`rp.ops.*`) | `False` | Set `True` on any of the eight supported window operators to look ahead from each row instead of looking back. |
+| `window_size` (`rp.ops.*`) | `None` (required with `reverse=True`) | Forward horizon span on the clock (such as `"1m"` or `"5m"`). |
+| `embargo` (spec) | `None` | Minimum clock delay before learning a row; `fit_predict` requires `embargo >= window_size` on every formula target. |
+| `closed` (`rp.ops.*`) | `"right"` | Endpoint inclusion for forward windows: `"right"` is `(t, t + w]`, `"left"` is `[t, t + w)`, `"both"` is `[t, t + w]`, and `"none"` is `(t, t + w)`. |
+| `ties` (`rp.ops.*`) | `"instant"` | Controls repeated timestamps when `closed` includes `t` (`"left"` or `"both"`): `"instant"` reads all rows at `t`, while `"prefix"` reads only the current and later rows at `t`. |
+| `like` (`with_windows`) | `None` | Copies clock, `gap_cap`, `session`, and `group` settings from a spec and nulls forward targets on every row that spec skips. |
+
+## Check the result
+
+Compare predictions from a formula target against its precomputed column form via `.rheon.with_windows(target, like=spec)` under the same `embargo`; outside the exact `embargo == window_size` boundary under `closed="right"`, both agree to `0.0`.
+
+| what you see | what it means | what to do |
+|---|---|---|
+| `ValueError` saying `fit_predict` needs an embargo of at least `window_size` | `embargo` is missing or shorter than a formula target's forward window | set `embargo` to at least the longest `window_size`, or use `bank.fit` when predictions are unnecessary |
+| `resid_<target>` is null on every row | formula targets are unknown when a row is predicted | precompute the column via `rp.stream.with_windows(..., like=spec)` paired with the same `embargo` |
+| `ValueError` naming `with_columns` on a formula target | the expression has no forward operator (`reverse=True`) | derive contemporaneous targets with `with_columns` or backward targets with `.rheon.with_windows` |
+| `hit_rate_<target>` reads `1.00` on a price ratio | raw ratios stay positive near `1.0`, giving every row the same sign | center the target around zero via `ratio - 1` or `.log()` |
+| `ValueError` naming `group_close` or unsupported model | formula targets cannot pair with `group_close`, feature-only models, `ew_class`, `seqtest`, or count/probability `ftrl`/`sgd` | precompute the target column with `with_windows` and pass `embargo` explicitly |
+
+When a future target column already exists with per-row arrival times instead of a fixed window span, pass `label_clock=` as in [Learn targets known late](learn-targets-known-late.md). To build trailing features from past rows only, see [Make features that look back over the stream](make-window-features.md).
+
+## Next steps
+
+Extend this workflow with these related guides and references:
+
+- [Learn targets known late](learn-targets-known-late.md) — pair `embargo`, `label_clock`, and `max_held_rows` with delayed outcomes.
+- [Make features that look back over the stream](make-window-features.md) — build causal trailing features and control `ties` on repeated timestamps.
+- [A target that looks ahead](../explanation/out-of-sample.md#a-target-that-looks-ahead) — how forward windows and embargoes keep every prediction strictly out-of-sample.
+- [What a window operator costs](../PERFORMANCE.md#what-a-window-operator-costs) — compare runtime and peak memory between formula targets and precomputed columns.

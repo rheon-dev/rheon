@@ -1,148 +1,104 @@
 <!-- kind: how-to -->
 # Save a state
 
-This how-to is for anyone who wants to keep what a model bank has learned
-in a file, to go on learning from it or serve new rows, with a bank run as
-a Python object, in a query or from the command line.
+Persist a [model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads)'s learned [state](../GLOSSARY.md#saving-and-serving) to a file or byte buffer so you can inspect it, serve predictions, or continue learning later. The same format works whether you run the bank in a Python loop, a lazy Polars query, or from the command line.
 
 ## Prerequisites
 
-These steps need the library and rows to learn from:
+Prepare rheon, an input stream, and (for command-line runs) the `rheon` binary:
 
-- rheon installed with Polars, and
-  [Example data](../EXAMPLE-DATA.md) built. The examples read
-  `lf` and `later`, [queries](../GLOSSARY.md#the-model-bank-and-what-it-reads)
-  over the files `ticks.parquet` and `today.parquet`, whose rows follow
-  one another on the clock `t`.
-- For the command line: the `rheon` program, whose binaries are
-  attached to each GitHub release, and a TOML file of its settings.
-  [Run a bank from the command line](run-a-bank-from-the-command-line.md)
-  shows both.
+- rheon installed with Polars, and [Example data](../EXAMPLE-DATA.md) built. The examples use `lf` and `later`, lazy [queries](../GLOSSARY.md#the-model-bank-and-what-it-reads) over `ticks.parquet` and `today.parquet` ordered by clock `t`.
+- For command-line saving: the `rheon` binary from the matching GitHub release and a TOML config ([Run a bank from the command line](run-a-bank-from-the-command-line.md)).
 
 ## Pick the calls for the way the bank runs
 
-A [model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads) fits a
-set of models over the same rows, and its
-[state](../GLOSSARY.md#saving-and-serving) is everything it has learned,
-for every [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) and
-[group](../GLOSSARY.md#the-model-bank-and-what-it-reads). Each way of
-running a bank saves and loads the same state file, written whole or not
-at all, and the same to the byte whichever way wrote it:
+Every execution mode writes the exact same binary state file — atomically (whole or not at all), wrapped in a checksummed envelope, and byte-for-byte identical across Python, queries, Rust, and the command line:
 
-| run by | saves with | loads with |
+| execution mode | save with | load with |
 |---|---|---|
-| a bank object | `bank.save(path)`, or `bank.save_bytes()` for a store that is not a file | `rp.ModelBank.load(path)`, or `rp.ModelBank.load_bytes(blob)` |
-| a [query](../GLOSSARY.md#the-model-bank-and-what-it-reads) (a Polars `LazyFrame`, which runs only when you ask for its result) | `save_state=` on `rheon.fit_predict` | `load_state=` on `rheon.fit_predict`, or the path given to `rheon.predict` |
-| the command line | `--save-state` | `--load-state` |
+| `ModelBank` object | `bank.save(path)`, or `bank.save_bytes()` for non-file storage | `rp.ModelBank.load(path)`, or `rp.ModelBank.load_bytes(blob)` |
+| lazy Polars [query](../GLOSSARY.md#the-model-bank-and-what-it-reads) (`LazyFrame`) | `save_state=` on `.rheon.fit_predict` | `load_state=` on `.rheon.fit_predict`, or path passed to `.rheon.predict` |
+| command line (`rheon`) | `--save-state` (or `save_state` in TOML) | `--load-state` (or `load_state` in TOML) |
 
-[One state file, however the bank is
-run](../explanation/state-and-resuming.md#one-state-file-however-the-bank-is-run)
-says when each writes the file, and shows a bank and a query write the
-same bytes.
+See [One state file, however the bank is run](../explanation/state-and-resuming.md#one-state-file-however-the-bank-is-run) for timing details and parity guarantees.
 
 ## Save from a query, and load the file back
 
-On a query, `load_state=` and `save_state=` may name one file, because the
-state is read when the query is built and written whole or not at all.
+In a query, `load_state=` and `save_state=` may point to the same path because `load_state` is read when constructing the query and `save_state` writes atomically after the last row finishes.
 
-1. **Name the file in `save_state=` on `rheon.fit_predict`.** The state
-   is written once the bank has been fed its last row.
-2. **Run the query,** here with `sink_parquet`, which runs it and writes
-   the result to a file without holding it all in memory.
-3. **Serve from the file with `rheon.predict(path)`.**
-4. **Continue from the file with `load_state=`,** naming the same file in
-   `save_state=` to save again.
-5. **Load the file into a bank object with `rp.ModelBank.load`,** or its
-   bytes with `rp.ModelBank.load_bytes`, which reads them as it reads a
-   file.
+1. **Pass `save_state=` to `.rheon.fit_predict`.** The file is written once the bank finishes its final row.
+2. **Execute the query** (for example with `sink_parquet` to stream output to disk without holding it in memory).
+3. **Serve predictions from the saved file** using `rheon.predict(path)`.
+4. **Continue learning from the saved file** using `load_state=`, optionally overwriting the same file via `save_state=`.
+5. **Load the file into a `ModelBank`** with `rp.ModelBank.load(path)`, or round-trip raw bytes with `rp.ModelBank.load_bytes`.
 
-This code saves a state from a query and uses it in each of those ways. It
-uses `lf` and `later` from [Example data](../EXAMPLE-DATA.md):
+This example saves state from a query, serves from it, continues learning on `later`, and round-trips through bytes (using `lf` and `later` from [Example data](../EXAMPLE-DATA.md)):
 
 ```python
 spec = rp.spec.ewridge("ridge", targets=["y"], features=["x0", "x1"], clock="t", half_life=600.0, gap_cap=300.0)
-lf.rheon.fit_predict([spec], save_state="bank.state").sink_parquet("fitted.parquet")             # 1 and 2: fit, then save at the last row
-served = later.rheon.predict("bank.state").collect()                                             # 3: serve from the file
-later.rheon.fit_predict(load_state="bank.state", save_state="bank.state").sink_parquet("more.parquet")  # 4: the next rows: continue, save again
-bank = rp.ModelBank.load_bytes(rp.ModelBank.load("bank.state").save_bytes(), specs=[spec])         # 5: bytes load as a file does
+lf.rheon.fit_predict([spec], save_state="bank.state").sink_parquet("fitted.parquet")             # fit and save after final row
+served = later.rheon.predict("bank.state").collect()                                             # score without learning
+later.rheon.fit_predict(load_state="bank.state", save_state="bank.state").sink_parquet("more.parquet")  # resume and overwrite
+bank = rp.ModelBank.load_bytes(rp.ModelBank.load("bank.state").save_bytes(), specs=[spec])         # round-trip raw state bytes
 ```
 
-To load a saved state and go on learning, from Python or the command line,
-follow [Resume from a saved state](resume-from-a-saved-state.md). It
-covers input that overlaps what the state has learned, and the errors a
-load raises. To predict rows without learning from them, follow [Serve
-from a saved state](serve-from-a-saved-state.md).
+For overlapping inputs and load error handling, see [Resume from a saved state](resume-from-a-saved-state.md). For frozen scoring, see [Serve from a saved state](serve-from-a-saved-state.md).
 
 ## Give each day's input its own state file
 
-**A query abandoned before its last row, or ended by an error inside the
-bank, leaves the `save_state` file as it was.** An error in a step after
-the bank, such as a full disk under `sink_parquet`, does not stop the bank
-on Polars 1.x. The state is then written although the output is missing
-([The one
-gap](../explanation/state-and-resuming.md#the-one-gap-a-failure-after-the-bank)
-has the measurements).
+**Stopping a query early or hitting an error inside the bank leaves `save_state` untouched, whereas a downstream failure after the bank can still write `save_state` on Polars 1.x.** For example, a full disk during `sink_parquet` can fail after the bank has finished and already written the state file ([The one gap](../explanation/state-and-resuming.md#the-one-gap-a-failure-after-the-bank)).
 
-To write the state only with the output, use the command line, which saves
-it after committing the output. In a query, follow these steps:
+To keep saved states strictly synchronized with committed outputs, either use the command line (which saves state only after committing its output file) or give each day's run a dated state file:
 
-1. **Name a dated file in `save_state=` for each day's input,** such as
-   `bank-2024-01-02.state`.
-2. **Load the previous day's file with `load_state=`,** and save the next
-   day to a file of its own. A rerun of a failed day then loads the state
-   of the day before it, which the failure did not overwrite.
+1. **Write each day's state to a dated filename in `save_state=`,** such as `bank-2024-01-02.state`.
+2. **Load yesterday's file in `load_state=` and save today's to a new file.** If today's run fails downstream, re-running it still loads yesterday's intact state.
 
-This code runs two days, each with its own state file. It uses `lf` and
-`later` from [Example data](../EXAMPLE-DATA.md):
+This pattern runs two consecutive days into separate state files (using `lf` and `later` from [Example data](../EXAMPLE-DATA.md)):
 
 ```python
 spec = rp.spec.ewridge("ridge", targets=["y"], features=["x0", "x1"], clock="t", half_life=600.0, gap_cap=300.0)
-(lf.rheon.fit_predict([spec], save_state="bank-2024-01-02.state")   # the first day, and a state file of its own
+(lf.rheon.fit_predict([spec], save_state="bank-2024-01-02.state")   # day 1 gets its own state file
    .sink_parquet("fitted-2024-01-02.parquet"))
-(later.rheon.fit_predict(load_state="bank-2024-01-02.state",        # the next day loads the one before ...
-                          save_state="bank-2024-01-03.state")        # ... and writes a file of its own,
-   .sink_parquet("fitted-2024-01-03.parquet"))                       # so a rerun of it loads bank-2024-01-02 again
+(later.rheon.fit_predict(load_state="bank-2024-01-02.state",        # day 2 loads day 1's state
+                          save_state="bank-2024-01-03.state")        # and saves to a new dated file
+   .sink_parquet("fitted-2024-01-03.parquet"))                       # rerunning day 2 reloads day 1 cleanly
 ```
 
 ## Save from the command line
 
-The command line saves the state only after it has finished writing its
-output file, so a failed run never leaves a state without its output.
+The `rheon` command line commits its output file before writing state, so a failed run never advances the state past missing output.
 
-1. **Give `--save-state` the file to save the state to.**
-2. **Give `--load-state` that file on the next run** to go on from it.
+1. **Pass `--save-state <path>`** (or set `save_state` in TOML) to write the final state.
+2. **Pass `--load-state <path>` on the next run** to continue learning.
 
-[Run a bank from the command line](run-a-bank-from-the-command-line.md)
-gives the steps and their output.
+See [Run a bank from the command line](run-a-bank-from-the-command-line.md) for full examples and outputs.
 
 ## Which builds load the file
 
-**From 1.0, a state a 1.x build saved loads in every later 1.x
-build.** A state saved by 0.13.0 or an earlier release does not load in
-the releases after it: refit the bank from its input. A [window
-run](../GLOSSARY.md#fitting-a-model), started with `with_windows`, keeps a
-state of its own ([Resume a window run](resume-a-window-run.md)). [Why a state loads
-in later
-versions](../explanation/state-and-resuming.md#why-a-state-loads-in-later-versions)
-gives the two parts of a state outside that promise, and the reasons.
+**From 1.0 onward, a state saved by 1.0 or later loads in every later release (1.x and 2.x alike).** States saved by 0.13.0 or earlier are refused and must be refitted from input. A [window run](../GLOSSARY.md#fitting-a-model) (`with_windows`) keeps its own state format ([Resume a window run](resume-a-window-run.md)), and multi-stage pipelines can save every stage atomically in one file with `rp.stream.save_checkpoint` ([Checkpoint a pipeline of stages](checkpoint-a-pipeline-of-stages.md)). See [Why a state loads in later versions](../explanation/state-and-resuming.md#why-a-state-loads-in-later-versions) for exact forward-compatibility guarantees.
 
-**To read a state from a program without this library, export it as
-JSON** with `bank.write_json()`, which holds everything `save` writes.
-[Read a state without this library](read-a-state-without-this-library.md)
-shows how.
+**Export state as JSON when another language or tool needs to inspect it without rheon.** `bank.write_json()` writes everything `save()` stores in standard JSON ([Read a state without this library](read-a-state-without-this-library.md)).
+
+## Key parameters
+
+Control atomic file persistence, spec validation, in-memory byte round-trips, and resource limits when saving or loading bank state with these parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `save_state` (`.rheon.fit_predict`) | `None` | Path written atomically after the bank processes the final row of the query. |
+| `load_state` (`.rheon.fit_predict`) | `None` | Path loaded at query construction to resume learning; may match `save_state` to overwrite in place. |
+| `specs` (`ModelBank.load`, `load_bytes`) | `None` | Optional list of expected specs; raises an error if the saved file's embedded specs differ. |
+| `threads` / `max_total_bytes` (`ModelBank.load`) | `None` / `None` | Overrides the thread pool size and bank-wide byte cap on the reloaded `ModelBank`. |
+| `bank.save_bytes()` / `ModelBank.load_bytes(blob)` | — | Serializes and reloads the exact checksummed state envelope in memory (for databases, Redis, or object stores). |
+| `bank.write_json(path)` | — | Exports full state as plain JSON for inspection outside rheon. |
 
 ## Check that it worked
 
-**Load the file with `rp.ModelBank.load`, and read what the bank says it
-holds.** The file alone is enough, since it carries its specs. This code
-reads `bank-2024-01-02.state` and `bank-2024-01-03.state`, which [Give
-each day's input its own state
-file](#give-each-days-input-its-own-state-file) saved from `lf` and
-`later` of [Example data](../EXAMPLE-DATA.md):
+**Reload the file with `rp.ModelBank.load` and inspect its summary.** Because every state file embeds its [specs](../GLOSSARY.md#the-model-bank-and-what-it-reads), the path alone suffices. This check verifies `bank-2024-01-02.state` and `bank-2024-01-03.state` created in [Give each day's input its own state file](#give-each-days-input-its-own-state-file) from [Example data](../EXAMPLE-DATA.md):
 
 ```python
 for day in ["2024-01-02", "2024-01-03"]:
-    print(day, rp.ModelBank.load(f"bank-{day}.state"))   # the specs, the groups, and the rows fed so far
+    print(day, rp.ModelBank.load(f"bank-{day}.state"))   # prints specs, active groups, and total rows fed
 ```
 
 ```text
@@ -150,6 +106,22 @@ for day in ["2024-01-02", "2024-01-03"]:
 2024-01-03 ModelBank(['ridge'], groups=1, rows_fed=800)
 ```
 
-The second file has learned both days' 800 rows, and the first file is
-unchanged by the second day's run. [Inspect a bank](inspect-a-bank.md) reads the
-rest of what a loaded bank holds.
+Day 2's state reflects all 800 rows across both days, while day 1's state stays untouched at 400 rows. See [Inspect a bank](inspect-a-bank.md) to read coefficients, diagnostics, and group clocks from a loaded bank.
+
+| what you see | what it means | what to do |
+|---|---|---|
+| `ValueError` refusing a state saved by an older or newer version | files from 0.13.0 or earlier are unsupported, and newer release formats need the newer build | refit pre-1.0 states from input, or upgrade rheon before loading states from a newer release |
+| `ValueError` saying specs do not match the saved file | the `specs=` passed to `ModelBank.load` differ from the specs embedded in the file | omit `specs=` to load embedded specs, or align your spec list with the saved bank |
+| `save_state` updated even though `sink_parquet` failed on Polars 1.x | the bank finished before the downstream sink failed | write to a dated `save_state` filename per run, or run via the `rheon` command line |
+| `ValueError` loading a `.rheon.with_windows` file via `ModelBank.load` | window runs use a distinct state format from bank states | pass window state files to `.rheon.with_windows(..., load_state=...)` instead |
+
+When a pipeline combines `.rheon.with_windows` and a bank, save every stage atomically via `rp.stream.save_checkpoint` ([Checkpoint a pipeline of stages](checkpoint-a-pipeline-of-stages.md)). To inspect state outside rheon, export JSON via [Read a state without this library](read-a-state-without-this-library.md).
+
+## Next steps
+
+Extend this workflow with these related guides and references:
+
+- [Resume from a saved state](resume-from-a-saved-state.md) — continue learning cleanly across files and handle overlapping timestamps.
+- [Serve from a saved state](serve-from-a-saved-state.md) — score live rows with `.rheon.predict` without mutating learned state.
+- [Checkpoint a pipeline of stages](checkpoint-a-pipeline-of-stages.md) — persist window operators and banks atomically in one file.
+- [State and resuming](../explanation/state-and-resuming.md) — checksum envelopes, atomic write guarantees, and forward-compatibility rules.

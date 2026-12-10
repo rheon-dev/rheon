@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 430" width="860" height="430" role="img" aria-label="Two-band causal embargo diagram showing sample row lifecycles above and live scored_clock versus learned_clock timestamps below" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, Helvetica, Arial, sans-serif">
+  <defs>
+    <clipPath id="c2b"><rect x="74" y="236" width="746" height="146"/></clipPath>
+  </defs>
+  <rect x="0.5" y="0.5" width="859" height="429" rx="8" fill="#ffffff" stroke="#d0d7de" stroke-width="1"/>
+  <text x="20" y="27" font-size="15" font-weight="600" fill="#1f2328">Causal embargo timeline for forward-looking targets</text>
+  <text x="20" y="45" font-size="11.5" fill="#59636e">Live rheon emit_clocks=True fit (window_size=10, embargo=10): predict immediately, buffer until forward window closes, then learn</text>
+  <text x="20" y="70" font-size="12" fill="#1f2328" font-weight="600">1. Row lifecycle under window_size = 10, embargo = 10 (snapshot at clock t = 20)</text>
+  <rect x="74" y="80" width="616" height="100" rx="4" fill="#f6f8fa" stroke="#e6ebf1" stroke-width="1"/>
+  <line x1="74" y1="80" x2="74" y2="180" stroke="#e6ebf1" stroke-width="1"/>
+  <line x1="162" y1="80" x2="162" y2="180" stroke="#e6ebf1" stroke-width="1"/>
+  <line x1="250" y1="80" x2="250" y2="180" stroke="#e6ebf1" stroke-width="1"/>
+  <line x1="338" y1="80" x2="338" y2="180" stroke="#e6ebf1" stroke-width="1"/>
+  <line x1="426" y1="80" x2="426" y2="180" stroke="#e6ebf1" stroke-width="1"/>
+  <line x1="514" y1="80" x2="514" y2="180" stroke="#e6ebf1" stroke-width="1"/>
+  <line x1="602" y1="80" x2="602" y2="180" stroke="#e6ebf1" stroke-width="1"/>
+  <line x1="690" y1="80" x2="690" y2="180" stroke="#e6ebf1" stroke-width="1"/>
+  <line x1="426" y1="78" x2="426" y2="182" stroke="#cf222e" stroke-width="1.5" stroke-dasharray="4,3"/>
+  <rect x="389.7" y="75.5" width="72.5" height="19" rx="4" fill="#ffebe9" fill-opacity="0.95" stroke="#cf222e" stroke-width="0.9"/>
+  <text x="426" y="88.3" font-size="9.5" fill="#cf222e" font-weight="600" text-anchor="middle">Now: t = 20</text>
+  <text x="66" y="113.5" font-size="10" fill="#1f2328" font-weight="600" text-anchor="end">Row t=5</text>
+  <rect x="162" y="103.5" width="176" height="13" rx="3" fill="#fff8c5" stroke="#9a6700" stroke-width="1.2"/>
+  <text x="250" y="113.2" font-size="9.2" fill="#9a6700" font-weight="500" text-anchor="middle">hold [5, 15]</text>
+  <circle cx="162" cy="110" r="5" fill="#0969da" stroke="#ffffff" stroke-width="1.3"/>
+  <polygon points="338,104.4 343.6,110 338,115.6 332.4,110" fill="#1a7f37" stroke="#ffffff" stroke-width="1.2"/>
+  <text x="702" y="113.5" font-size="10" fill="#1a7f37" font-weight="600">Learned before t=20</text>
+  <text x="66" y="141.5" font-size="10" fill="#1f2328" font-weight="600" text-anchor="end">Row t=10</text>
+  <rect x="250" y="131.5" width="176" height="13" rx="3" fill="#fff8c5" stroke="#9a6700" stroke-width="1.2"/>
+  <text x="338" y="141.2" font-size="9.2" fill="#9a6700" font-weight="500" text-anchor="middle">hold [10, 20]</text>
+  <circle cx="250" cy="138" r="5" fill="#0969da" stroke="#ffffff" stroke-width="1.3"/>
+  <polygon points="426,132.4 431.6,138 426,143.6 420.4,138" fill="#1a7f37" stroke="#ffffff" stroke-width="1.2"/>
+  <text x="702" y="141.5" font-size="10" fill="#1a7f37" font-weight="600">Releases at t=20</text>
+  <text x="66" y="169.5" font-size="10" fill="#1f2328" font-weight="600" text-anchor="end">Row t=15</text>
+  <rect x="338" y="159.5" width="176" height="13" rx="3" fill="#fff8c5" stroke="#9a6700" stroke-width="1.2"/>
+  <text x="426" y="169.2" font-size="9.2" fill="#9a6700" font-weight="500" text-anchor="middle">hold [15, 25]</text>
+  <circle cx="338" cy="166" r="5" fill="#0969da" stroke="#ffffff" stroke-width="1.3"/>
+  <polygon points="514,160.4 519.6,166 514,171.6 508.4,166" fill="#1a7f37" stroke="#ffffff" stroke-width="1.2"/>
+  <text x="702" y="169.5" font-size="10" fill="#9a6700" font-weight="600">Held (zero leakage)</text>
+  <circle cx="74" cy="197" r="4.5" fill="#0969da"/>
+  <text x="84" y="200.5" font-size="10" fill="#1f2328">Predict immediately from learned state (≤ t − 10)</text>
+  <rect x="358" y="192" width="16" height="10" rx="2" fill="#fff8c5" stroke="#9a6700" stroke-width="1.1"/>
+  <text x="380" y="200.5" font-size="10" fill="#1f2328">Held while forward target accumulates</text>
+  <polygon points="610,192 615,197 610,202 605,197" fill="#1a7f37"/>
+  <text x="620" y="200.5" font-size="10" fill="#1f2328">Released into learning at t + 10</text>
+  <text x="20" y="226" font-size="12" fill="#1f2328" font-weight="600">2. Live rheon emit_clocks=True output: scored_clock vs. learned_clock</text>
+  <rect clip-path="url(#c2b)" x="74" y="236" width="213.1" height="146" fill="#f6f8fa"/>
+  <polygon clip-path="url(#c2b)" fill="#fff8c5" fill-opacity="0.72" points="287.1,341.4 308.5,337.4 329.8,333.3 351.1,329.3 372.4,325.2 393.7,321.2 415,317.1 436.3,313.1 457.7,309 479,304.9 500.3,300.9 521.6,296.8 542.9,292.8 564.2,288.7 585.5,284.7 606.9,280.6 628.2,276.6 649.5,272.5 670.8,268.4 692.1,264.4 713.4,260.3 734.7,256.3 756.1,252.2 777.4,248.2 798.7,244.1 820,240.1 820,280.6 798.7,284.7 777.4,288.7 756.1,292.8 734.7,296.8 713.4,300.9 692.1,304.9 670.8,309 649.5,313.1 628.2,317.1 606.9,321.2 585.5,325.2 564.2,329.3 542.9,333.3 521.6,337.4 500.3,341.4 479,345.5 457.7,349.6 436.3,353.6 415,357.7 393.7,361.7 372.4,365.8 351.1,369.8 329.8,373.9 308.5,377.9 287.1,382"/>
+  <line x1="74" y1="382" x2="820" y2="382" stroke="#e6ebf1" stroke-width="1"/>
+  <text x="66" y="385.5" font-size="10" fill="#59636e" text-anchor="end">0</text>
+  <line x1="74" y1="341.4" x2="820" y2="341.4" stroke="#e6ebf1" stroke-width="1"/>
+  <text x="66" y="344.9" font-size="10" fill="#59636e" text-anchor="end">10</text>
+  <line x1="74" y1="300.9" x2="820" y2="300.9" stroke="#e6ebf1" stroke-width="1"/>
+  <text x="66" y="304.4" font-size="10" fill="#59636e" text-anchor="end">20</text>
+  <line x1="74" y1="260.3" x2="820" y2="260.3" stroke="#e6ebf1" stroke-width="1"/>
+  <text x="66" y="263.8" font-size="10" fill="#59636e" text-anchor="end">30</text>
+  <line x1="74" y1="236" x2="74" y2="382" stroke="#e6ebf1" stroke-width="1"/>
+  <line x1="74" y1="382" x2="74" y2="386" stroke="#8c959f" stroke-width="1"/>
+  <text x="74" y="398" font-size="10" fill="#59636e" text-anchor="middle">0</text>
+  <line x1="180.6" y1="236" x2="180.6" y2="382" stroke="#e6ebf1" stroke-width="1"/>
+  <line x1="180.6" y1="382" x2="180.6" y2="386" stroke="#8c959f" stroke-width="1"/>
+  <text x="180.6" y="398" font-size="10" fill="#59636e" text-anchor="middle">5</text>
+  <line x1="287.1" y1="236" x2="287.1" y2="382" stroke="#e6ebf1" stroke-width="1"/>
+  <line x1="287.1" y1="382" x2="287.1" y2="386" stroke="#8c959f" stroke-width="1"/>
+  <text x="287.1" y="398" font-size="10" fill="#59636e" text-anchor="middle">10</text>
+  <line x1="393.7" y1="236" x2="393.7" y2="382" stroke="#e6ebf1" stroke-width="1"/>
+  <line x1="393.7" y1="382" x2="393.7" y2="386" stroke="#8c959f" stroke-width="1"/>
+  <text x="393.7" y="398" font-size="10" fill="#59636e" text-anchor="middle">15</text>
+  <line x1="500.3" y1="236" x2="500.3" y2="382" stroke="#e6ebf1" stroke-width="1"/>
+  <line x1="500.3" y1="382" x2="500.3" y2="386" stroke="#8c959f" stroke-width="1"/>
+  <text x="500.3" y="398" font-size="10" fill="#59636e" text-anchor="middle">20</text>
+  <line x1="606.9" y1="236" x2="606.9" y2="382" stroke="#e6ebf1" stroke-width="1"/>
+  <line x1="606.9" y1="382" x2="606.9" y2="386" stroke="#8c959f" stroke-width="1"/>
+  <text x="606.9" y="398" font-size="10" fill="#59636e" text-anchor="middle">25</text>
+  <line x1="713.4" y1="236" x2="713.4" y2="382" stroke="#e6ebf1" stroke-width="1"/>
+  <line x1="713.4" y1="382" x2="713.4" y2="386" stroke="#8c959f" stroke-width="1"/>
+  <text x="713.4" y="398" font-size="10" fill="#59636e" text-anchor="middle">30</text>
+  <line x1="820" y1="236" x2="820" y2="382" stroke="#e6ebf1" stroke-width="1"/>
+  <line x1="820" y1="382" x2="820" y2="386" stroke="#8c959f" stroke-width="1"/>
+  <text x="820" y="398" font-size="10" fill="#59636e" text-anchor="middle">35</text>
+  <line x1="74" y1="236" x2="74" y2="382" stroke="#8c959f" stroke-width="1"/>
+  <line x1="74" y1="382" x2="820" y2="382" stroke="#8c959f" stroke-width="1"/>
+  <polyline clip-path="url(#c2b)" fill="none" stroke="#0969da" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" points="74,382 95.3,377.9 116.6,373.9 137.9,369.8 159.3,365.8 180.6,361.7 201.9,357.7 223.2,353.6 244.5,349.6 265.8,345.5 287.1,341.4 308.5,337.4 329.8,333.3 351.1,329.3 372.4,325.2 393.7,321.2 415,317.1 436.3,313.1 457.7,309 479,304.9 500.3,300.9 521.6,296.8 542.9,292.8 564.2,288.7 585.5,284.7 606.9,280.6 628.2,276.6 649.5,272.5 670.8,268.4 692.1,264.4 713.4,260.3 734.7,256.3 756.1,252.2 777.4,248.2 798.7,244.1 820,240.1"/>
+  <polyline clip-path="url(#c2b)" fill="none" stroke="#1a7f37" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" points="287.1,382 308.5,377.9 329.8,373.9 351.1,369.8 372.4,365.8 393.7,361.7 415,357.7 436.3,353.6 457.7,349.6 479,345.5 500.3,341.4 521.6,337.4 542.9,333.3 564.2,329.3 585.5,325.2 606.9,321.2 628.2,317.1 649.5,313.1 670.8,309 692.1,304.9 713.4,300.9 734.7,296.8 756.1,292.8 777.4,288.7 798.7,284.7 820,280.6"/>
+  <line x1="606.9" y1="280.6" x2="606.9" y2="321.2" stroke="#9a6700" stroke-width="1.9"/>
+  <circle cx="606.9" cy="280.6" r="3.5" fill="#0969da"/>
+  <circle cx="606.9" cy="321.2" r="3.5" fill="#1a7f37"/>
+  <rect x="614.9" y="287.3" width="90" height="17.5" rx="4" fill="#fff8c5" fill-opacity="0.95" stroke="#9a6700" stroke-width="0.9"/>
+  <text x="659.8" y="299.3" font-size="9.4" fill="#9a6700" font-weight="600" text-anchor="middle">10-unit embargo</text>
+  <rect x="120.9" y="289.4" width="119.3" height="19" rx="4" fill="#ffffff" fill-opacity="0.95" stroke="#d0d7de" stroke-width="0.9"/>
+  <text x="180.6" y="302.2" font-size="9.4" fill="#59636e" font-weight="500" text-anchor="middle">learned_clock = null</text>
+  <text x="325.5" y="286.7" font-size="10.5" fill="#0969da" font-weight="600">scored_clock = t</text>
+  <text x="585.5" y="353.6" font-size="10.5" fill="#1a7f37" font-weight="600">learned_clock = t − 10</text>
+  <text x="447" y="416" font-size="11" fill="#1f2328" font-weight="600" text-anchor="middle">Stream clock t</text>
+  <text x="22" y="309" font-size="11" fill="#1f2328" font-weight="600" text-anchor="middle" transform="rotate(-90 22 309)">Clock value</text>
+</svg>

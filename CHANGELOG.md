@@ -57,7 +57,12 @@ functions or window operators, outside the `Moves:` grammar.
   the new way: the classifier's probabilities move at once through the
   variances (by up to 3e-4 on the frozen test states), and a later split can
   come at another row or another cut than the old build's, which moves the
-  predictions after it. Moves: `hoeffding_tree_classifier.p_*`,
+  predictions after it. A tree loaded from 2.1.0 so goes on under the Kish
+  reading, not as 2.1.0 itself goes on from the same file: on the release
+  probe's weighted stream, the classifier's `class` differed on 1 row of the
+  continuation, its `p_*` by up to 2.3e-2, and the regressor's `pred_y` by
+  up to 3.1e-1, of `1 + |v|`. Its weights, clocks and withheld reasons go on
+  as 2.1.0's. Moves: `hoeffding_tree_classifier.p_*`,
   `hoeffding_tree_classifier.class`, `hoeffding_tree_regressor.pred_*`.
 
 - **A feature that only jitters within a few rounding steps of one value has

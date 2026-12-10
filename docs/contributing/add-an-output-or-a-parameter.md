@@ -70,11 +70,11 @@ saved last row against the frame field for field, which is what catches
 the omission.
 
 **If the Python builders write a default the field would not otherwise
-have, add it to `Spec::fill_defaults` too.** Otherwise a TOML spec and the
+have, add it to `Spec::fill_defaults`.** Otherwise a TOML spec and the
 same spec in Python save different bytes.
 `tests/test_no_output.py`'s `test_the_filled_spec_is_the_one_python_writes`
-compares the two state files, for the specs it builds. Give it a spec that
-leaves the new default out, so it compares the default's two fillings.
+compares the two state files for the specs it builds. Give it a spec that
+omits the new default so the test verifies both defaults agree.
 
 ## What each change does to a saved state
 
@@ -98,19 +98,19 @@ keeps loading. `SCHEMA_VERSION` is one number for both crates, and each
 crate demands a set for every schema up to it. So take a layout change
 from schema `N` to `N + 1` in these steps, in both crates:
 
-1. Copy the current set, every `<case>.rs`, as it is to
-   `tests/state_fixtures/v<N>/`. The directory is the kept set. Add the
-   line `(N, <its count of files>)` to `KEPT_COUNTS` in the crate's
-   `tests/state_fixtures.rs`: a kept set is held to that count and to
-   every case of the set before it, so a file lost later fails the test.
+1. Copy the current set (every `<case>.rs`) unchanged to
+   `tests/state_fixtures/v<N>/` as the kept set. Add `(N, <file count>)` to
+   `KEPT_COUNTS` in the crate's `tests/state_fixtures.rs`. Each kept set is
+   held to that file count and to every case from the previous set, so a
+   dropped fixture fails the test.
 2. Set `SCHEMA_VERSION` (`crates/rheon-core/src/lib.rs`) to `N + 1`.
-3. Write the loader the change needs, where the moved layout is read. A
-   model's state is read in the model's `Deserialize`, as `check_schema`'s
-   doc describes. A bank file is read by `Bank::load_bytes`, in
-   `crates/rheon-polars/src/bank.rs`. A `with_windows` state is read by
+3. Write the loader the change needs where the moved layout is read. A
+   model's state is read in its `Deserialize` implementation, as
+   `check_schema`'s doc describes. A bank file is read by `Bank::load_bytes`
+   in `crates/rheon-polars/src/bank.rs`. A `with_windows` state is read by
    `WindowsRun::load_bytes` (`src/windows_frame.rs`), and a `refresh_time`
-   state by `RefreshTime::load_bytes` (`src/refresh.rs`); the bank
-   crate's fixtures freeze both.
+   state by `RefreshTime::load_bytes` (`src/refresh.rs`). The bank crate's
+   fixtures freeze both.
 4. Regenerate the current set, which is then schema `N + 1`'s:
 
    ```sh

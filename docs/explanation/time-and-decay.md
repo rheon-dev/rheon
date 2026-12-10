@@ -1,227 +1,103 @@
 <!-- kind: explanation -->
 # Time and decay
 
-This page explains, for anyone who sets `half_life` on a spec, how a model
-forgets old rows along a clock, why a huge half-life is not the same as
-none, and how a hard window forgets differently.
+Setting `half_life` controls how quickly a streaming model forgets old observations along a clock. This guide explains how exponential decay works along temporal, integer, or feature clocks, and how `gap_cap` and sessions tame overnight breaks. It also covers why a huge finite half-life differs from `inf`, and how hard windows cut history off cleanly.
 
-**A model forgets old rows by its decay: each row's weight halves every
-`half_life` along a clock.** A [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads)
-is the description of one model, and its
-[clock](../GLOSSARY.md#time) is the column, named by `clock=`, that says
-how far apart two rows are. At each row, the model multiplies the weight
-of everything it has learned by the decay factor
+**Exponential decay halves every learned row's weight after each `half_life` elapsed along the clock.** A [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) names its [clock](../GLOSSARY.md#time) via `clock=`. On every row, the model scales everything learned so far by the decay factor:
 
-```
-0.5 ** (Δclock / half_life)
-```
+$$
+w(\Delta t) = 2^{-\Delta t / H}
+$$
 
-where `Δclock` is the clock's step from the last row of the group the
-model did not [skip](../GLOSSARY.md#the-model-bank-and-what-it-reads). So a
-row one half-life back counts half as much as the newest, and a row three
-half-lives back counts 12.5%. `lam`, the weight kept over one clock unit,
-sets the same decay by its factor: `lam = 0.5 ** (1 / half_life)`. Without
-a clock column, each row is one clock unit after the row before it in its
-[group](../GLOSSARY.md#the-model-bank-and-what-it-reads).
+where $\Delta t$ is the elapsed clock step since the previous non-[skipped](../GLOSSARY.md#the-model-bank-and-what-it-reads) row in that [group](../GLOSSARY.md#the-model-bank-and-what-it-reads) and $H$ is `half_life`. A row one half-life old carries 50% weight, and one three half-lives old carries 12.5%. You can pass the same rate via `lam` (the weight kept over one clock unit, $\lambda = 2^{-1/H}$). Without a clock column, every row advances the clock by 1 unit within its group.
+
+Comparing exponential decay against a hard window ($H = 50$, `window_size=150`) and single-step `gap_cap` clamping illustrates how each rule shapes past-row weights and steady-state `weight_sum`:
+
+![Row weights under exponential decay, hard windows, and gap_cap](../assets/decay-vs-window.svg)
 
 ## Decay along the clock
 
-**Every parameter that measures time acts on the clock, so it means the
-same span of time however densely the rows arrive.** A burst of a hundred
-rows in one second ages the fit by one second, as a single row does,
-though it adds a hundred rows' weight. So `half_life`, `gap_cap`, an
-[`embargo`](../GLOSSARY.md#time) (the delay before a row is learned), a
-[hard window](../GLOSSARY.md#fitting-a-model)'s `window_size` and a
-model's cadences, such as `solve_every`
-(how often a regression solves for its coefficients), are all in [clock
-units](../GLOSSARY.md#time). Only a few settings count rows, such as
-`warm_rows`, the rows some models wait for before they predict. MODELS.md's [The clock and its units](../MODELS.md#the-clock-and-its-units)
-lists every clock parameter, and the value each kind of clock takes, such
-as a duration like `"10m"` for a clock of timestamps.
+**Clock-based parameters measure clock span, not row count, so forgetting stays consistent across bursts and lulls.** A burst of 100 trades inside one second ages prior history by one second — the same decay as a single trade — while adding 100 rows of new weight. Parameters measured in [clock units](../GLOSSARY.md#time) include `half_life`, `gap_cap`, [`embargo`](../GLOSSARY.md#time), [hard window](../GLOSSARY.md#fitting-a-model) `window_size`, and cadences like `solve_every`. Only a few settings count rows directly, such as `warm_rows`. See [The clock and its units](../MODELS.md#the-clock-and-its-units) for every clock parameter and accepted duration syntax (such as `"10m"`).
 
-**On a temporal or an integer clock, a model takes each step in integers,
-so the clock is read exactly.** A temporal clock (a `Datetime`, `Date` or `Duration` column) is
-read in its own integer nanoseconds, and its step is taken in integers
-before it becomes seconds. So a nanosecond timestamp keeps its nanoseconds
-however old the stream is, and the same instants stored in milliseconds,
-microseconds or nanoseconds give the same numbers. A time zone changes
-nothing, since Polars stores a `Datetime` in UTC, so a change of clocks
-for summer time neither stretches nor folds the clock. Integer nanoseconds
-limit the range: a `Datetime` or `Date` clock must lie between the years
-1677 and 2262, and a `Duration` clock must stay below about 292 years.
+**Temporal clocks compute every step in exact integer nanoseconds.** For `Datetime`, `Date`, and `Duration` columns, rheon subtracts integer nanoseconds before converting to seconds. Nanosecond resolution therefore never degrades over multi-year streams, and identical timestamps stored in milliseconds, microseconds, or nanoseconds give identical outputs. Because Polars stores `Datetime` in UTC, time zones and daylight-saving transitions never stretch or fold the clock. Integer nanoseconds restrict `Datetime`/`Date` clocks to years 1677 through 2262, and `Duration` clocks to under ~292 years.
 
-**An integer clock is read as its integers, for the same reason.** Any
-column from `Int8` to `Int64` or `UInt8` to `UInt64` is a clock of
-integers. The step between two rows is taken in integers before it becomes
-a double, and so is every decision on the clock: a step back, a gap past
-`gap_cap`, a cadence, a hard window's edge and an embargo's release. An
-`Int64` column of epoch nanoseconds therefore keeps its nanoseconds, where
-a double near 1.8e18 resolves only 256 of them. A fractional parameter on
-such a clock, such as `gap_cap=0.5`, is compared as the number it is.
+**Integer clocks also evaluate steps and comparisons in exact integers.** Columns typed `Int8` through `Int64` or `UInt8` through `UInt64` compute every clock step, step-back check, `gap_cap`, cadence, hard-window edge, and embargo release in integers before casting to float. An `Int64` epoch-nanosecond clock keeps full nanosecond resolution where a float near 1.8e18 resolves only 256 nanoseconds. Fractional parameters like `gap_cap=0.5` compare at their exact numeric value.
 
-**A clock value a [model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads)
-cannot read exactly is refused, never rounded,** since the step to every
-later row is measured from it. A feature may be null and its row skipped,
-but a clock value cannot be skipped. MODELS.md's [The clock and
-its units](../MODELS.md#the-clock-and-its-units) lists what is refused, by row
-or by name.
+**Invalid clock values raise an error rather than being skipped or rounded.** Because every future decay depends on the clock, a [model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads) cannot skip a bad clock row the way it skips a null feature. Null, NaN, infinite, and out-of-range float clock values (magnitude past `1e100`) are refused by row ([The clock and its units](../MODELS.md#the-clock-and-its-units)).
 
 ## The running sums that decay
 
-**Most models keep [running sums](../GLOSSARY.md#fitting-a-model) in place
-of their rows, and the decay lowers the weight behind those sums.** A regression such as
-`ewridge` keeps, for example, the weighted means of its features and its
-target and their centered co-moments, and solves its coefficients from
-them. The decay factor multiplies a decayed sum, and the weight a mean is
-taken over, which lowers the weight of every row inside it at once. So
-forgetting a row needs no copy of it. The
-sums come in three kinds:
+**Most models compress history into [running sums](../GLOSSARY.md#fitting-a-model), decaying every past row at once with a single multiplication.** For example, `ewridge` stores weighted means and centered co-moments and solves coefficients directly from them. Multiplying the total weight (or decayed sums) by the decay factor ages every prior row simultaneously without storing raw rows. Running statistics take three forms across the library:
 
-| running sum | where | why |
+| running sum | used by | reason |
 |---|---|---|
-| an exponentially weighted **mean** | most models | it stays bounded over a stream of any length |
-| a decayed **sum** | the matrix `A` and vector `b` of `rls` (recursive least squares), and the gradient sums of `ftrl` (online logistic regression) and of `sgd`'s AdaGrad (a step size per coefficient, from the sum of its squared gradients) | the update rule of each model is written in sums |
-| a **centered** second moment, by a weighted Welford update | wherever a model keeps second moments as means | a variance is right even when a feature sits far from zero |
+| exponentially weighted **mean** | most models | stays numerically bounded over streams of any length |
+| decayed **sum** | `A` and `b` in `rls`, gradient sums in `ftrl`, and AdaGrad squared-gradient sums in `sgd` | matches each model's native update equations |
+| **centered** second moment (weighted Welford) | models storing second moments as means | prevents catastrophic cancellation when features sit far from zero |
 
-**`sgd` (stochastic gradient descent) and `pa` (passive-aggressive
-regression) do not decay their coefficients.** Each takes a step
-toward each row from its current coefficients, so there is no sum of
-coefficients to decay. Their `half_life` decays `weight_sum`, the moments
-they scale the features by, and the spreads they keep, and for `sgd` under
-AdaGrad its gradient sums, but not the coefficients. [What `half_life`
-decays](../MODELS.md#linear-models) lists it for each linear model.
+**First-order gradient models (`sgd`, `pa`) do not decay their coefficients directly.** Because they step coefficients row by row rather than solving from sums, their `half_life` decays `weight_sum`, feature standardization moments, residual spreads, and AdaGrad gradient sums (for `sgd`), leaving coefficients intact ([Regression models](../models/regression.md)).
 
 ## Local fits
 
-**Under a finite half-life, the fit of a model that keeps running sums
-describes the recent past, and moves from row to row.** Under
-`half_life="10m"`, the fit weighs the last few tens of minutes on the
-clock most. Its final [state](../GLOSSARY.md#saving-and-serving) (what it
-has learned) describes mostly the recent end of the stream, so saving that
-state may be of limited value as a summary of the whole stream. In a
-regression such as `ewridge`, `coef_every=0` writes the coefficients on
-every row instead: a time series of what the fit found, row by row, which
-step 4 of the README's [A first fit](../../README.md#a-first-fit) shows.
+**Under a finite half-life, running-sum models track a moving local window that shifts continuously.** With `half_life="10m"`, the fit reflects mainly the past few tens of minutes. Its final [state](../GLOSSARY.md#saving-and-serving) summarizes only the tail of the stream rather than the whole run. Set `coef_every=0` on regressions like `ewridge` to record the drifting coefficient vector on every row (as shown in step 4 of [A first fit](../../README.md#a-first-fit)).
 
-**The weight behind a fit levels off at a ceiling, which says how much
-past a half-life keeps.** For rows one clock unit apart, each of weight 1,
-`weight_sum` (the weight a row's prediction rests on) approaches
-`1 / (1 − 0.5 ** (1 / half_life))`, about `1.44 · half_life` rows' worth
-for a long half-life. Under `half_life=50`, that is about 72.6. The field
-`settled_frac`, `1 − 0.5 ** (T / half_life)` with `T` the clock time the
-model has decayed over, is the share of that ceiling such a stream has
-reached: 0.5 after one half-life, 0.75 after two.
-[Warm-up gates](../MODELS.md#warm-up-gates) says how the readiness gates read it.
+**Total decayed weight levels off at a steady-state ceiling determined by arrival rate and half-life.** For unit-weight rows spaced one clock unit apart with $\lambda = 2^{-1/H}$, total weight $W_\infty$, Kish's effective sample size $n_{\text{kish}}$, and `settled_frac` over elapsed clock span $T$ satisfy:
+
+$$
+W_\infty = \frac{1}{1 - \lambda} \approx 1.443\,H, \qquad
+n_{\text{kish}} = \frac{\left(\sum_i w_i\right)^2}{\sum_i w_i^2} = \frac{1 + \lambda}{1 - \lambda} \approx 2.885\,H, \qquad
+\text{settled\_frac}(T) = 1 - 2^{-T / H}
+$$
+
+At `half_life=50`, `weight_sum` converges to 72.6 while `settled_frac` reaches 0.5 after one half-life and 0.75 after two ([Warm-up gates](../MODELS.md#warm-up-gates)).
 
 ### A feature as the clock
 
-**The clock need not hold times: a feature the rows are sorted by can be
-the clock, and the decay is then a kernel in that feature.** A row learned
-at the feature's value `x'` weighs `0.5 ** ((x − x') / half_life)` in the
-prediction at `x`, while no step between neighboring rows exceeds
-`gap_cap`. So `half_life` is a bandwidth in the feature's own units, and
-the fit at each row is a weighted fit on the rows before it in the
-feature's order. The rows must arrive in that order, since a clock that
-steps back is refused, so the query sorts them before the bank.
+**Any sorted numeric feature can serve as `clock=`, turning exponential decay into a one-sided kernel regression.** When $x$ is the clock (and consecutive steps stay below `gap_cap`), a prior row at $x'$ carries weight $2^{-(x - x') / H}$ at $x$. Here `half_life` acts as kernel bandwidth in $x$'s units. Because clocks cannot step back, sort the stream by $x$ before feeding the bank.
 
-**The kernel is one-sided, so the fit lags where the curve bends.** It
-weighs only the rows before each row, never those after it. A narrow
-bandwidth lags less, and a wide one smooths more of the noise. [Fit
-locally along a feature](../how-to/fit-locally-along-a-feature.md) sorts
-the rows by `x`, names `x` as the clock, and compares two bandwidths with
-one straight line through every row.
+**Because the kernel is strictly one-sided, estimates lag where the true curve bends.** Only rows with smaller `x` inform each prediction. Narrower bandwidths track sharp curvature with less lag, while wider bandwidths smooth out more noise ([Fit locally along a feature](../how-to/fit-locally-along-a-feature.md)).
 
 ## Gaps, sessions and steps back
 
-A stream from a market has quiet hours, weekends, day boundaries and
-replays, and the clock's step across each is not the time the fit should
-age by. The spec has a parameter for each kind. [Handle sessions, gaps
-and steps back](../how-to/handle-sessions-gaps-and-steps-back.md)
-fits one regression under four ways of treating a weekend: two caps and
-two treatments of the session change.
+Real market feeds include overnight closures, weekends, day boundaries, and late replays where raw clock jumps do not reflect elapsed trading time. Dedicated clock controls handle each case cleanly ([Handle sessions, gaps and steps back](../how-to/handle-sessions-gaps-and-steps-back.md)):
 
-**`gap_cap` caps each step a model decays by, so one long gap does not
-forget everything at once.** A clock requires it. With a half-life of
-thirty minutes, a weekend of two days is about a hundred half-lives, which
-leaves the rows learned before it almost no weight: the model starts over
-in all but name. Under `gap_cap="5m"` the weekend ages the fit as five
-minutes do. After a run of skipped rows, the step to the next row is
-capped too, however long the run.
+```text
+  Day 1 close (16:00)  ═════ 17.5h overnight gap ═════►  Day 2 open (09:30)
+   • gap_cap="5m" only:              decays as 5 minutes (carries Day 1 weight)
+   • session="day", session_gap="1m": decays as 1 minute across the boundary
+   • session="day", session_gap="reset": clears state cleanly at 09:30
+```
 
-**A session column marks the boundaries where the clock's jump is not
-elapsed time.** At a change of the [session](../GLOSSARY.md#time) column,
-the model steps by `session_gap`, a step you choose, in place of the jump,
-capped at `gap_cap` like any step. Under `session_gap="reset"` it
-[resets](../GLOSSARY.md#time) there. Under `group_close="session"`, the
-group closes at the change, and no step is taken.
+**`gap_cap` limits single-step decay so long outages or weekends never wipe out history.** Every clocked spec requires `gap_cap`. At a 30-minute half-life, a two-day weekend spans nearly 100 half-lives and would reduce prior weight to zero. Setting `gap_cap="5m"` caps that weekend's decay to five minutes — and caps the step following any stretch of skipped rows too.
 
-**A model that keeps past rows by position empties them at a [clock
-break](../GLOSSARY.md#time):** a row where `gap_cap` shortened the step, or
-where the session changes. A lag, a feature's value some rows back, is read
-from those kept rows. At a clock break the row before no longer stands for the moment
-just before, so a lag read across it would pair two moments far apart.
+**A [session](../GLOSSARY.md#time) column marks deliberate boundaries where raw clock jumps should be overridden.** Whenever the session value changes, rheon replaces the raw clock delta with `session_gap` (still capped by `gap_cap`). Passing `session_gap="reset"` [resets](../GLOSSARY.md#time) model state cleanly at each new session, while `group_close="session"` closes the group on the change without stepping. For fixed daily exchange hours, pair `clock=rp.ops.active_time(...)` with `weight=rp.ops.in_periods(...)`. That strictly increasing open-hours clock avoids tied overnight timestamps while letting the model learn and decay only inside open sessions (and predict without aging outside them).
 
-**A model cannot learn a row earlier on the clock than the row before it
-in the same group and session, so the bank refuses a step back or starts
-the model over.** The running sums hold no rows to place the late row
-among. And a decay over a negative step, `0.5 ** (Δclock / half_life)`
-with `Δclock` below 0, is above 1: it would increase the weight of every
-row learned instead of lowering it. So by default the bank refuses a
-[chunk](../GLOSSARY.md#the-model-bank-and-what-it-reads) (the rows it
-takes in at once) in which a group's clock [steps
-back](../GLOSSARY.md#time) within a session. `restart_after_step_back`
-makes a step back larger than its value a reset instead. A clock that
-moves back where the session changes is no step back, since
-`session_gap` takes the step's place. [Why you set the row
-order](chunk-invariance-and-streaming.md#why-you-set-the-row-order)
-says how the bank checks the order.
+**Lag-based models flush their row buffers at every [clock break](../GLOSSARY.md#time).** A clock break occurs whenever `gap_cap` truncates a step or the session changes. Flushing buffered lags prevents pairing a row right after an outage or overnight open with a stale pre-break observation.
+
+**Negative clock steps cannot be decayed, so the bank rejects, resets, or skips them.** Running sums hold no row array for inserting out-of-order arrivals, and a negative $\Delta t$ yields $2^{-\Delta t / H} > 1$, amplifying past weights instead of shrinking them. Within a session, any [step back](../GLOSSARY.md#time) causes the bank to refuse the [chunk](../GLOSSARY.md#the-model-bank-and-what-it-reads) by default. You can override that policy with `restart_after_step_back` (resetting the model on jumps larger than the threshold) or `on_step_back="skip"` (dropping late rows with null outputs and no learning). Clock values that move backward *across* a session change are allowed because `session_gap` replaces the clock delta ([Why you set the row order](chunk-invariance-and-streaming.md#why-you-set-the-row-order)).
 
 ## Without a decay
 
-**With decay off (`half_life=float("inf")` or `lam=1.0`) and no hard
-window, the fit of a model that solves or accumulates converges to the
-batch fit over every row it has seen.** Such a model keeps running sums
-and computes its fit from them, and MODELS.md's [model
-table](../MODELS.md#the-models-at-a-glance) gives each model's kind. Its running sums weigh each row by
-its weight alone, as a batch method weighs the rows it is given.
+**With decay disabled (`half_life=float("inf")` or `lam=1.0`) and no hard window, solving and accumulating models match full batch fits.** Because their running sums weight every row solely by its row weight, they converge to the exact batch estimate over all rows seen ([The models at a glance](../MODELS.md#the-models-at-a-glance)).
 
-**With decay off, row order does not change the fit of a model that
-solves or accumulates,** because the sums it keeps are the same in any
-order. A model that reweights, steps, filters or tests instead depends on
-the row order whether decay is on or off. Each model's kind is in MODELS.md's [model table](../MODELS.md#the-models-at-a-glance), with the outputs that
-depend on the order even so, such as a lag or `lasso`'s
-`penalty_selected`. The settings that read the rows in sequence, such as a
-hard window, a session, a weight or an embargo, are named in [Why you set the row
-order](chunk-invariance-and-streaming.md#why-you-set-the-row-order), and
-`ModelBank.fit`'s docstring lists them all.
-Without them and with no clock column, rows fed forwards, backwards or
-shuffled give the same coefficients, to rounding. With a clock column, the
-bank refuses a step back, unless `restart_after_step_back` makes it a
-reset.
+**Without decay, solving and accumulating models produce order-invariant coefficients.** Because addition is commutative, permuting rows leaves their sums unchanged up to floating-point rounding. By contrast, reweighting, stepping, filtering, and testing models still depend on row order even without decay ([the model table](../MODELS.md#the-models-at-a-glance) lists each category and order-sensitive outputs like lags or `lasso`'s `penalty_selected`). Certain spec settings also depend on row order — including hard windows, sessions, weights, and embargoes ([Why you set the row order](chunk-invariance-and-streaming.md#why-you-set-the-row-order); `ModelBank.fit`'s docstring lists all of them). Without a clock column or those settings, forward, reversed, and shuffled streams yield identical coefficients. With a clock column, backward steps are still refused unless `restart_after_step_back` or `on_step_back="skip"` handles them.
 
-**For no forgetting, give `half_life=float("inf")`: a huge finite
-half-life still forgets, a little.** Under `half_life=1e12`, `settled_frac`
-stays near zero until the stream has run for about 10¹² clock units, so a
-`min_settled_frac` gate ([Warm-up gates](../MODELS.md#warm-up-gates)) stays closed.
+**Always use `half_life=float("inf")` — never a huge finite number — to disable decay.** Under `half_life=1e12`, decay still ticks slowly and `settled_frac` stays near zero until ~10¹² clock units pass, keeping any `min_settled_frac` gate permanently closed ([Warm-up gates](../MODELS.md#warm-up-gates)).
 
-This code fits `ewridge` with no decay to `df`'s rows in their order,
-reversed and shuffled, and solves the same least squares with numpy. The
-last line reads `settled_frac` on the last row under `half_life=1e12`.
-It reads `df` from [Example
-data](../EXAMPLE-DATA.md):
+The example below verifies order invariance against `numpy.linalg.lstsq` on `df` ([Example data](../EXAMPLE-DATA.md)) and contrasts `inf` with `half_life=1e12`:
 
 ```python
-# Plain least squares in three orders, then numpy's.
+# Compare undecayed least squares across three row orders against NumPy's lstsq.
 batch = rp.spec.ewridge("batch", targets=["y"], features=["x0", "x1", "x2"],
-                        half_life=float("inf"),   # no clock, no decay
-                        ridge=0.0)                 # plain least squares, in place of the default ridge of 1e-6
+                        half_life=float("inf"),   # disable clock and decay
+                        ridge=0.0)                 # plain OLS instead of the default 1e-6 ridge
 for order, rows in [("in order", df), ("reversed", df.reverse()), ("shuffled", df.sample(fraction=1.0, shuffle=True, seed=1))]:
-    coef = rp.ModelBank([batch]).fit_predict(rows)["batch"].struct.field("coef")[-1]   # the fit after the last row
+    coef = rp.ModelBank([batch]).fit_predict(rows)["batch"].struct.field("coef")[-1]   # final coefficients
     print(f"{order:<9}", " ".join(f"{c:9.6f}" for c in coef))
 design = np.column_stack([np.ones(df.height), df["x0"], df["x1"], df["x2"]])
 print(f"{'numpy':<9}", " ".join(f"{c:9.6f}" for c in np.linalg.lstsq(design, df["y"], rcond=None)[0]))
 
-# A huge finite half-life, which is not inf.
+# Contrast inf with a huge finite half-life: settled_frac stays near zero.
 huge = rp.spec.ewridge("huge", targets=["y"], features=["x0"], clock="t", half_life=1e12, gap_cap=300.0)
 print(f"settled_frac after 399 units of t under half_life=1e12: {rp.ModelBank([huge]).fit_predict(df)['huge'].struct.field('settled_frac')[-1]:.1e}")
 ```
@@ -236,35 +112,14 @@ settled_frac after 399 units of t under half_life=1e12: 2.8e-10
 
 ## A hard window
 
-**A half-life never forgets a row entirely, and a [hard
-window](../GLOSSARY.md#fitting-a-model) does.** Three half-lives back, a
-row still carries 12.5% of its weight. Under `window_size=w`, a row `w`
-clock units old or older counts for exactly nothing, under the default
-`closed="right"`. Under `closed="both"`, a row exactly `w` old keeps its
-weight. So a fit
-forgets a change in the process completely once the hard window has
-passed it. A row's age is measured on the clock the model decays by, each
-step after `gap_cap` and any `session_gap`, so a capped weekend ages the
-rows before it by the cap. `ewridge`, `lasso`, `ar`, `vector_ar`,
-`ew_cov`, `ew_class`, `marginal` and `spectral` cut a hard window from snapshots of
-their running sums, and [A hard window](../MODELS.md#a-hard-window) names
-the models that take a `window_size` of their own. Inside it the weights still
-halve every `half_life`, and `half_life=float("inf")` makes them equal.
-[Forget rows past a window](../how-to/forget-rows-past-a-window.md) gives its
-settings and what each model truncates.
+**Exponential decay never drops a row to zero, whereas a [hard window](../GLOSSARY.md#fitting-a-model) evicts rows completely once they expire.** Three half-lives back, a row still retains 12.5% weight. Setting `window_size` to $W$ assigns exact weight `0` to rows at least $W$ clock units old under the default `closed="right"` (or strictly older than $W$ under `closed="both"`). Age is measured along the post-cap clock (after `gap_cap` and `session_gap`), so a capped weekend ages history by the cap. Snapshot-based hard windows work on `ewridge`, `lasso`, `ar`, `vector_ar`, `ew_cov`, `ew_class`, `marginal`, and `spectral` (see [A hard window](../MODELS.md#a-hard-window) for models with native `window_size`). Inside the window, rows still decay by `half_life` — or stay equally weighted under `half_life=float("inf")` ([Forget rows past a window](../how-to/forget-rows-past-a-window.md)).
 
-**A hard window forgets a break that a half-life still holds.** In `df`,
-the coefficient of `ret` on `signal_a` flips from 0.8 to −0.8 at row 200
-(counting from 0). This code follows it with a half-life of 100 rows, and
-with a flat hard window of 100 rows. A hundred rows after the break, the
-hard window holds only rows after it and reads the new coefficient, while
-the half-life still gives the old rows half their weight. It reads `df`
-from [Example data](../EXAMPLE-DATA.md):
+**Hard windows recover cleanly from structural breaks that pure exponential decay drags out.** In `df` ([Example data](../EXAMPLE-DATA.md)), the slope of `ret` on `signal_a` flips from `0.8` to `−0.8` at row 200 (0-indexed). Comparing a 100-row half-life against a flat 100-row hard window shows the hard window locking onto `−0.78` by row 300 while exponential decay still sits at `0.00`:
 
 ```python
-common = dict(targets=["ret"], features=["signal_a"], clock="t", gap_cap=300.0, coef_every=0)   # the coefficients on every row
-decayed = rp.spec.ewridge("decayed", half_life=100.0, **common)                              # a half-life of 100 rows
-windowed = rp.spec.ewridge("windowed", half_life=float("inf"), window_size=100.0, **common)  # the last 100 rows, equally weighted
+common = dict(targets=["ret"], features=["signal_a"], clock="t", gap_cap=300.0, coef_every=0)   # record coefficients every row
+decayed = rp.spec.ewridge("decayed", half_life=100.0, **common)                              # exponential decay (half-life 100)
+windowed = rp.spec.ewridge("windowed", half_life=float("inf"), window_size=100.0, **common)  # flat 100-row hard window
 fitted = rp.ModelBank([decayed, windowed]).fit_predict(df)
 print("row  decayed  windowed")
 for row in [199, 250, 300, 399]:
@@ -280,38 +135,26 @@ row  decayed  windowed
 399    -0.39     -0.78
 ```
 
-**The cut is exact, because a decayed sum can be subtracted.** The rows
-learned at or before a time `u` still contribute the running sum as it
-stood at `u`, multiplied by every decay factor since `u`. Subtracting that
-leaves exactly the rows after `u`. So the model keeps a ring of snapshots
-of its running sums, one every row by default, and its hard window's edge
-is the oldest snapshot inside it. A coarser spacing, set by
-`snapshot_every`, discards a little more than asked, never less. A
-subtraction loses precision as the share of the weight it discards grows.
-The loss is negligible at a hard window of three half-lives, and grows as
-the hard window shortens toward the half-life.
+**Hard-window eviction is exact because decayed sums are linear and subtractable.** Rows learned at or before time $u$ contribute the snapshot $S(u)$ scaled by all subsequent decay factors, so subtracting that scaled snapshot from the running sum $S(t)$ leaves strictly the rows in $(u, t]$:
 
-**Under a hard window, `weight_sum` is the weight inside it, so a
-`min_weight` gate (the weight a model must reach before it predicts) waits
-on a weight that levels off once the hard window is full, below the
-ceiling a half-life alone reaches.** This code fits `ew_cov`
-over a hard window of 150 units of `t` with a half-life of 50, and a
-snapshot every 10 units. Without a hard window, the weight levels off at
-its ceiling, about 72.6. A hard window keeps the share of it younger than
-its edge, `1 − 0.5 ** (edge / 50)`, with the edge between 140 and 150
-units back. It reads `df` from [Example
-data](../EXAMPLE-DATA.md):
+$$
+S_{(u, t]} = S(t) - 2^{-(t - u) / H} S(u)
+$$
+
+Models keep a ring buffer of snapshots (every row by default) and evict up to the oldest snapshot inside the window. Setting a coarser `snapshot_every` trades tiny extra eviction for lower memory (discarding slightly more than $W$, never less). Note that subtraction loses floating-point precision when discarded weight dominates retained weight: precision loss is negligible for windows around three half-lives, and grows as `window_size` shrinks toward `half_life`.
+
+**Under a hard window, `weight_sum` counts only active weight inside the window, capping below the unbounded ceiling.** Any `min_weight` gate checks that lower windowed ceiling. The example below compares `ew_cov` with and without a 150-unit hard window at `half_life=50` and `snapshot_every=10` on `df` ([Example data](../EXAMPLE-DATA.md)). Unbounded weight approaches 72.6, while the window retains fraction $1 - 2^{-\text{edge} / 50}$ for an active edge between 140 and 150 units back:
 
 ```python
-# The same model with a hard window and without.
+# Compare steady-state weight_sum with and without a 150-unit hard window.
 cut = rp.spec.ew_cov(
     "cut", features=["x0", "x1"], clock="t", gap_cap=300.0, half_life=50.0,
-    window_size=150.0,             # a row this many clock units old or older contributes exactly nothing
-    snapshot_every=10,             # a snapshot every 10 units of t
-    window_budget={"refuse": 64},  # at most 64 MiB of snapshots per ring
+    window_size=150.0,             # evict rows 150+ clock units old completely
+    snapshot_every=10,             # store one snapshot every 10 clock units
+    window_budget={"refuse": 64},  # cap snapshot ring memory at 64 MiB
 )
 whole = rp.spec.ew_cov("whole", features=["x0", "x1"], clock="t", gap_cap=300.0, half_life=50.0)
-# Each weight_sum on the last row, against the ceiling and the hard window's share of it.
+# Compare final weight_sum against the theoretical unbounded and windowed bounds.
 last = rp.ModelBank([cut, whole]).fit_predict(df).tail(1)
 ceiling = 1 / (1 - 0.5 ** (1 / 50))
 print(f"no hard window: weight_sum {last['whole'].struct.field('weight_sum')[0]:.2f}, the ceiling {ceiling:.2f}")

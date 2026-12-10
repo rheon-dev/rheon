@@ -1,59 +1,33 @@
 <!-- kind: reference -->
 # Measured costs
 
-This page is the reference for anyone who found a model bank's run slower
-or larger than they expected. It gives what each model and each way of
-running a bank was measured to cost in time and memory, and how each figure
-was made. Its last section, how cost grows with size, is for a contributor:
-it gives the growth each surface declares and the tests that hold it.
+Reference measurements of runtime throughput, peak memory, and asymptotic scaling across rheon's models, execution modes, and streaming operators. Each benchmark records its measurement date, hardware, workload, and reproduction command. Contributor-facing complexity declarations and automated scaling checks sit in the final section.
 
-[Where the time and memory go](explanation/where-the-time-and-memory-go.md)
-explains what sets each number, and what to change when one is not what you
-expected.
+For explanations of what drives these numbers and how to tune a slow or memory-heavy pipeline, see [Where the time and memory go](explanation/where-the-time-and-memory-go.md).
 
 | section | read it when | subsections |
 |---|---|---|
-| [How the numbers are made](#how-the-numbers-are-made) | you want how every figure was measured, and the commands that measure it again | |
-| [The current figures](#the-current-figures) | you want a figure the guides quote: each model's rows a second, the bank's work around a row, a query against the eager bank, the speed at each thread count, a run's peak memory, or what a window operator costs | [each model](#rows-a-second-for-each-model) · [the bank's work](#the-banks-work-around-a-row) · [the query](#a-query-against-the-eager-bank) · [`predict`](#serving-against-learning) · [threads](#rows-a-second-at-each-thread-count) · [peak memory](#peak-memory-of-each-way-of-running-a-bank) · [the command line's memory](#peak-memory-of-the-command-line) · [Polars' rolling](#polars-rolling-windows-against-a-specs-groups) · [window operators](#what-a-window-operator-costs) |
-| [How cost grows with size](#how-cost-grows-with-size) | you want how a row's work and a state grow with each size a surface has -- features, targets, groups, specs, a window, the rows already seen -- and the test that holds each | [how a cell is measured](#how-a-cell-is-measured) · [the table](#the-table) · [specs on one stream](#specs-on-one-stream) · [what the table holds](#what-the-table-holds) |
+| [How the numbers are made](#how-the-numbers-are-made) | you want the hardware, memory metric, profiling commands, and scripts that reproduce these benchmarks | |
+| [The current figures](#the-current-figures) | you want measured throughput per model, bank overhead, query vs. eager speed, thread scaling, peak memory, or window-operator timings | [each model](#rows-a-second-for-each-model) · [the bank's work](#the-banks-work-around-a-row) · [the query](#a-query-against-the-eager-bank) · [`predict`](#serving-against-learning) · [threads](#rows-a-second-at-each-thread-count) · [peak memory](#peak-memory-of-each-way-of-running-a-bank) · [the command line's memory](#peak-memory-of-the-command-line) · [Polars' rolling](#polars-rolling-windows-against-a-specs-groups) · [window operators](#what-a-window-operator-costs) |
+| [How cost grows with size](#how-cost-grows-with-size) | you want per-row work and state growth across features, targets, groups, specs, windows, and history, plus the tests enforcing each bound | [how a cell is measured](#how-a-cell-is-measured) · [the table](#the-table) · [specs on one stream](#specs-on-one-stream) · [what the table holds](#what-the-table-holds) |
 
 ## How the numbers are made
 
-**Each figure here states the date it was measured on and how it was made,
-so read it as of its date.** Every release measures [Rows a second for each
-model](#rows-a-second-for-each-model) again. The other figures were
-measured once, on the date each gives. One has no command to measure it
-again: [The bank's work around a row](#the-banks-work-around-a-row) was
-timed by a Rust program the repository does not keep.
+**Read every measurement as of its recorded date and environment.** Every release re-measures [Rows a second for each model](#rows-a-second-for-each-model). All other benchmarks were measured once on their stated dates. One benchmark cannot be re-run from the repository: [The bank's work around a row](#the-banks-work-around-a-row) used a standalone Rust harness that was not committed.
 
-**A figure was measured on one machine unless it says otherwise:** an
-Apple M4 Pro with 10 performance and 4 efficiency cores, a release build
-(thin LTO, `codegen-units = 1`) and a single process. Other jobs often
-shared the machine, so each figure logs the load average beside its run.
-The figures that depart from this say so where they stand: the scaling
-ratios come from a debug build, the instruction counts from CI's Linux
-machines, and the threads of several specs from a build without LTO.
+**Unless noted otherwise, every benchmark ran on an Apple M4 Pro (10 performance cores and 4 efficiency cores) using a single-process release build (`thin` LTO, `codegen-units = 1`).** Because other jobs often shared the host, each benchmark logs its system load average. Three groups depart from this setup and state so in place: scaling ratios use a debug build, instruction counts run on Linux CI runners, and multi-spec thread timings omit LTO.
 
-**Memory is the most memory the process held at once, not the resident
-set size (RSS), unless a figure says otherwise.** It is the number
-`/usr/bin/time -l` prints as "peak memory footprint", which
-`scripts/memory_bench.py` reads, so its python cases run on macOS only.
-Its `cli` cases, the command line's, also run on Linux and Windows, where
-the figure is the platform's peak resident set or working set. RSS is the wrong ruler
-for a bank's memory. Polars has memory-mapped a local parquet file, in
-py-polars 1.x and in the command line's build of 2026-09-02, and the
-file's clean pages count in RSS, though the system drops them under
-pressure at no cost. On 2026-09-02 the command line's RSS grew from 1.37
-to 2.26 GB from 3M to 6M rows, while the most memory it held stayed at
-0.75 GB. On 2026-11-09 a scan of a 481 MiB file, read as fast as it came
-on four threads, peaked at 540 MiB of RSS on py-polars 1.37.0 and 523 on
-1.44.2. The most memory it held was 59 and 40 MiB. py-polars 2.0.0 does
-not map the file, and the same scan peaked at 59 MiB of RSS. The window
-operators' table reads RSS, so compare its rows with one another, not
-with the figures read the other way.
+**Memory figures report peak physical memory footprint, rather than resident set size (RSS), unless stated otherwise.** `scripts/memory_bench.py` reads the "peak memory footprint" printed by `/usr/bin/time -l`, so its Python cases run on macOS only. Its `cli` cases (for the command line) run on Linux and Windows, reporting platform peak RSS or working set.
 
-The raw numbers regenerate with these commands, each run from the
-repository root:
+RSS misstates a model bank's true memory usage when Polars memory-maps local Parquet files. That happened in py-polars 1.x and in the `2026-09-02` command-line build, where clean mapped file pages inflated RSS even though the OS reclaims them at zero cost:
+
+- On `2026-09-02`, command-line RSS grew from `1.37` GB at 3M rows to `2.26` GB at 6M rows, while peak memory footprint stayed flat at `0.75` GB.
+- On `2026-11-09`, scanning a 481 MiB file across four threads peaked at `540` MiB RSS on py-polars `1.37.0` and `523` MiB on `1.44.2`, while peak memory footprint was only `59` and `40` MiB.
+- py-polars `2.0.0` stopped memory-mapping local Parquet files, dropping that same scan's peak RSS to `59` MiB.
+
+The window-operator table reads RSS directly, so compare its rows only with one another.
+
+Reproduce the core and per-model benchmarks from the repository root:
 
 ```sh
 # The pure core, no Polars anywhere: EwRidge::step in a loop
@@ -67,42 +41,27 @@ cargo run --release -p rheon-core --example gram_block_bench
 RHEON_TIMING=1 uv run python scripts/benchmark.py
 ```
 
-Other commands make the rest:
+Additional benchmark commands cover threading, memory, windows, and specific models:
 
 | command | what it measures |
 |---|---|
 | `uv run python scripts/scaling_bench.py` | rows a second at each thread count |
-| `uv run python scripts/memory_bench.py` | a run's peak memory |
-| `uv run python scripts/windows_bench.py` | the window operators |
-| `cargo run --release -p rheon-core --example marg_bench` | `marginal` |
-| `uv run python scripts/sklearn_comparison.py` | this library against scikit-learn's `SGDRegressor` |
-| `cargo run --release -p rheon-core --example sgd_bench`, and the same with `sgd_signature` | `sgd`'s time for each feature |
+| `uv run python scripts/memory_bench.py` | peak memory for queries, loops, and the command line |
+| `uv run python scripts/windows_bench.py` | window-operator throughput and peak memory |
+| `cargo run --release -p rheon-core --example marg_bench` | `marginal` throughput |
+| `uv run python scripts/sklearn_comparison.py` | rheon against scikit-learn's `SGDRegressor` |
+| `cargo run --release -p rheon-core --example sgd_bench`, and the same with `sgd_signature` | `sgd` per-feature timing |
 
-**For the time inside a run, set `RHEON_TIMING=1`, which prints two kinds
-of line to stderr:**
+**Set `RHEON_TIMING=1` to print per-chunk and per-run timing breakdowns to standard error:**
 
 | printed by | once per | fields |
 |---|---|---|
-| the bank | chunk | in wall milliseconds, `extract` (reading the columns), `group` (finding each group's rows), `process` (running the models) and `assemble` (building the output); and `total`, the whole call, of which the four are consecutive parts (`crates/rheon-polars/src/bank.rs`) |
-| the command line | run | `read_wait` and `write_wait`, the bank thread's waits on the reader and the writer; `bank`, its time in the bank; `writer_busy`, the writer's own time; and `total`, the whole run (`crates/rheon-polars/src/runner.rs`) |
+| the bank | chunk | wall milliseconds for `extract` (reading columns), `group` (finding each group's rows), `process` (running the models), `assemble` (building outputs), and `total` (sum of those four consecutive parts, `crates/rheon-polars/src/bank.rs`) |
+| the command line | run | `read_wait` and `write_wait` (bank thread waits on reader and writer), `bank` (time inside the bank), `writer_busy` (writer time), and `total` (full run, `crates/rheon-polars/src/runner.rs`) |
 
-**The lines are written for a person, so their words and fields are not
-promised: a minor release may change them.** The variable turns them on at
-`1` and at no other value, as `RHEON_WARN_UNSTABLE` does. It is
-read once, at a process's first chunk, so set it before the process starts:
-set or cleared later, it changes nothing until the next process. A read of
-the environment costs in proportion to its size, so reading it once keeps a
-call's work independent of the size of the environment.
+**Timing output is formatted for humans, so minor releases may change its wording or fields.** Only the exact value `1` enables `RHEON_TIMING` (matching `RHEON_WARN_UNSTABLE`). The bank reads the environment variable once on the process's first chunk, avoiding repeated environment scans whose cost scales with environment size. Set `RHEON_TIMING=1` before starting the process, because changing it after the first chunk affects only new processes.
 
-**A profile says where inside `process` the time goes, and the wall clock
-says how much.** A sampling profiler counts threads: `assemble` runs on
-every thread and `process` on one for a single group, so on 14 threads a
-20 ms `assemble` reads as 280. The amount is `RHEON_TIMING=1`'s,
-and a profile shows where inside `process` it goes, by function. Its
-attribution to a line inside an inlined recursion is not reliable. On
-macOS these commands build the extension with symbols, sample a Python
-process that runs the workload in a loop by its pid, and list the binary's
-functions and instructions. In `out.txt`, read "Sort by top of stack":
+**Use `RHEON_TIMING=1` for wall-clock totals and a sampling profiler to locate hot functions inside `process`.** Sampling profilers sum CPU time across all threads. For a single-group workload on 14 threads, a 20 ms parallel `assemble` stage appears as 280 ms beside single-threaded `process`. Line-level attribution inside inlined recursion is unreliable. On macOS, build the extension with debug symbols, sample a looping Python process by PID, inspect "Sort by top of stack" in `out.txt`, and disassemble symbols as needed:
 
 ```sh
 CARGO_PROFILE_RELEASE_STRIP=none CARGO_PROFILE_RELEASE_DEBUG=1 uv run maturin develop --release -m crates/rheon-py/Cargo.toml
@@ -111,114 +70,91 @@ nm python/rheon/_rheon.abi3.so
 objdump -d python/rheon/_rheon.abi3.so
 ```
 
-[CONTRIBUTING.md](../CONTRIBUTING.md) says how to measure a change to the
-library against these numbers.
+See [CONTRIBUTING.md](../CONTRIBUTING.md) for benchmarking changes against these baselines.
 
 ## The current figures
 
-**A figure is what one run cost on one machine on its date, under the
-conditions it states.**
-[Where the time and memory
-go](explanation/where-the-time-and-memory-go.md) explains what sets each
-number.
+**Every figure below reflects one workload on one machine on its measurement date.** For the mechanisms behind these timings and memory footprints, see [Where the time and memory go](explanation/where-the-time-and-memory-go.md).
 
 ### Rows a second for each model
 
-Here are rows a second for each of the twenty-two models 2.0.0 had, at its
-usual settings, all under these conditions. The models added since are not
-timed here yet: `scripts/benchmark.py` has no case for them.
+Throughput in rows per second for each of the twenty-two models shipped in 2.0.0 at typical settings. Newer models do not yet have cases in `scripts/benchmark.py`.
 
 | | |
 |---|---|
 | machine | an Apple M4 Pro, one process |
 | runs | three runs of `uv run python scripts/benchmark.py --markdown`, each the best of 3 over 200k rows, and the best of the three for each row; measured on 2026-11-19 at commit `1e2be3c4`, the 2.0.0 build, beside a load average of 5.7 to 5.8 |
-| noise | the three runs of a row lay within 3.4% of one another (`rcov`'s within 12.2%), and on busier days a run has moved by up to 11% from the last on this machine, so read a gap smaller than that as noise |
-| half-life | 1,000, in every row that gives none of its own |
-| `k`, `K` | the number of features; the number of clusters or hidden states |
+| noise | the three runs of a row stayed within 3.4% of one another (`rcov` within 12.2%), and busy-day runs have varied up to 11% on this host, so treat smaller gaps as noise |
+| half-life | 1,000, in every row unless stated otherwise |
+| `k`, `K` | `k`: number of features; `K`: number of clusters or hidden states |
 
-The [linear models](MODELS.md#linear-models):
+[Regression models](models/regression.md) and [Forecasting, kernels, and trees](models/forecasting-and-trees.md):
 
 | model | settings | rows/sec | what sets its speed |
 |---|---|---:|---|
 | `ewridge` | k=5, 1 target, 1 half-life | 6,082,887 | |
 | `ewridge` | k=20, 1 target, 1 half-life | 3,465,506 | |
 | `ewridge` | k=50, 1 target, 1 half-life | 1,260,538 | |
-| `ewridge` | k=20, 10 targets | 1,629,392 | one set of feature sums for every target |
+| `ewridge` | k=20, 10 targets | 1,629,392 | one shared set of feature sums for all targets |
 | `ewridge` | k=20, 5 half-lives, 500 to 2,500 | 1,953,299 | one set of sums per half-life, run in parallel |
-| `ewridge` + `conformal` | k=20, 90% interval | 3,418,307 | nothing measurable: the interval reads the residual the model already has |
-| `rls` | k=20, 1 target | 2,566,245 | its square-root form, at 74% of `ewridge`'s speed: the form is what keeps one extreme row from destroying it by cancellation |
+| `ewridge` + `conformal` | k=20, 90% interval | 3,418,307 | negligible overhead: reuses the model's existing residual |
+| `rls` | k=20, 1 target | 2,566,245 | square-root factorization runs at 74% of `ewridge`'s speed to prevent cancellation on extreme rows |
 | `kalman` | k=20, 1 target | 2,348,214 | |
 | `kalman` | k=20, `revert_half_life` | 1,956,113 | |
 | `lasso` | k=20, 1 target (3-point path) | 2,064,405 | |
 | `huber` | k=20, 1 target | 3,638,663 | |
 | `quantile` | k=20, the median | 1,749,948 | |
-| `sgd` | k=20, squared loss, `standardize=False` | 7,633,588 | the raw step; the default, `standardize=True`, scales each feature on the row first |
-| `sgd` | k=20, `coef_min=0`, `coef_sum=1`, `standardize=False` | 2,408,929 | a simplex constraint sorts `2k` breakpoints per row, which makes `sgd` 3.2 times slower |
-| `pa` | k=20, `standardize=False` | 8,590,512 | the raw step, as for `sgd` |
+| `sgd` | k=20, squared loss, `standardize=False` | 7,633,588 | raw gradient step; default `standardize=True` scales each feature per row first |
+| `sgd` | k=20, `coef_min=0`, `coef_sum=1`, `standardize=False` | 2,408,929 | simplex projection sorts `2k` breakpoints per row, making `sgd` 3.2× slower |
+| `pa` | k=20, `standardize=False` | 8,590,512 | raw projection step, matching `sgd` |
 | `ftrl` | k=20, 1 target | 5,124,832 | |
 | `holt` | level and trend of one column | 12,154,022 | |
 
-**Several targets on the same features in one spec's `targets` share one
-set of feature sums,** so 10 targets take 2.13 times as long as one.
+**Multiple targets on the same features share one set of feature sums.** Fitting 10 targets in one `targets` list therefore takes only 2.13× as long as fitting one target.
 
-**A grid of half-lives keeps one set of sums per half-life, and runs them
-in parallel.** So the grid of five takes 1.45 times as long as its shortest
-half-life, 500, which runs alone at 2,832,856 rows a second. That is slower
-than at the half-life of 1,000 that every other row here uses, because a
-shorter half-life solves more often.
+**A half-life grid maintains one set of sums per half-life and runs them in parallel.** Five half-lives from 500 to 2,500 take 1.45× as long as the shortest half-life alone (`500`, which runs at 2,832,856 rows/s). That single-model baseline is slower than the 1,000 half-life in the table because shorter half-lives trigger solves more frequently.
 
-The models of [moments and correlation](MODELS.md#moments-and-correlation):
+[Covariance, moments, and dependence](models/covariance-and-moments.md):
 
 | model | settings | rows/sec | what sets its speed |
 |---|---|---:|---|
 | `ew_cov` | k=20: mean, std, corr (230 statistics) | 2,694,533 | |
-| `ew_cov` | k=20: mean, mahal, `mahal_q0.99` | 838,204 | the Mahalanobis distance factors a `k × k` matrix by Cholesky once per row |
+| `ew_cov` | k=20: mean, mahal, `mahal_q0.99` | 838,204 | Mahalanobis distance Cholesky-factors a `k × k` matrix every row |
 | `ew_cov` | k=20: mean, cov, lags 1–5 | 1,667,463 | |
-| `marginal` | 20 features against one target | 10,358,624 | `O(k)` pairs a row, and each row writes only `weight_sum`: the pairs are read from the state after the run |
-| `deco` | k=20, one equicorrelation | 5,201,989 | one number for the whole matrix of its `m` series, computed in `O(m)` a row with no `m × m` matrix to factor |
+| `marginal` | 20 features against one target | 10,358,624 | `O(k)` pairs per row, emitting only `weight_sum` (pairs are read from state afterward) |
+| `deco` | k=20, one equicorrelation | 5,201,989 | one scalar across all `m` series in `O(m)` per row, avoiding `m × m` factorization |
 | `deco` | k=20 in 4 blocks | 3,087,073 | |
-| `rcov` | 4 features, kernel, blocks of 1000 | 11,614,767 | it accumulates per row and computes its kernel only when the block closes |
-| `audit` | 20 columns, 256 counters each | 1,616,794 | each row updates every column's counts and measures, and writes only `weight_sum` |
+| `rcov` | 4 features, kernel, blocks of 1000 | 11,614,767 | accumulates per row and evaluates the kernel only when a block closes |
+| `audit` | 20 columns, 256 counters each | 1,616,794 | refreshes every column's counters and metrics per row, emitting only `weight_sum` |
 
-The models of [clustering and classification](MODELS.md#clustering-and-classification):
+[Clustering and classification](models/clustering.md):
 
 | model | settings | rows/sec | what sets its speed |
 |---|---|---:|---|
-| `ew_class` | k=20, 3 classes, full covariance | 615,760 | a `k × k` matrix factored by Cholesky once per *learned* row |
+| `ew_class` | k=20, 3 classes, full covariance | 615,760 | Cholesky-factors a `k × k` matrix once per *learned* row |
 | `ew_class` | k=20, 3 classes, tied covariance | 646,492 | |
 | `ew_class` | k=20, 3 classes, diagonal | 3,597,529 | |
-| `kmeans` | 4 features, K=8 | 5,546,978 | a distance to each center |
-| `kmeans` | k=20, K=8 | 3,557,727 | a distance to each center |
-| `micro` | 4 features, `eps=1` | 8,217,433 | a distance to each center |
+| `kmeans` | 4 features, K=8 | 5,546,978 | computes distance to each center |
+| `kmeans` | k=20, K=8 | 3,557,727 | computes distance to each center |
+| `micro` | 4 features, `eps=1` | 8,217,433 | computes distance to each center |
 
-The [sequential tests and regimes](MODELS.md#sequential-tests-and-regimes):
+[Sequential tests and regimes](models/regimes.md):
 
 | model | settings | rows/sec | what sets its speed |
 |---|---|---:|---|
-| `seqtest` | sign of one column | 15,075,850 | a handful of operations |
+| `seqtest` | sign of one column | 15,075,850 | handful of scalar operations per row |
 | `corrchange` | 4 features, monitor, `window_rows=500` | 6,587,652 | |
-| `corrchange` | 4 features, window 100, permute every 500 | 2,328,397 | its permutation null |
-| `bocpd` | 4 features, `covariance_type="diag"`, `degrees_of_freedom_prior` 3 (its default there), `max_run=200` | 985,296 | the number of runs it keeps |
-| `bocpd` | 4 features, `covariance_type="full"`, `degrees_of_freedom_prior=6.0` (its default there, `d + 2`), `max_run=200` | 1,431,781 | the number of runs it keeps |
-| `hmm` | 4 features, K=2 | 2,996,580 | a `k × k` covariance factorized per state per row, which is `ew_class`'s work with the classes hidden |
+| `corrchange` | 4 features, window 100, permute every 500 | 2,328,397 | permutation null redraws |
+| `bocpd` | 4 features, `covariance_type="diag"`, `degrees_of_freedom_prior` 3 (default), `max_run=200` | 985,296 | number of active run lengths |
+| `bocpd` | 4 features, `covariance_type="full"`, `degrees_of_freedom_prior=6.0` (default, `d + 2`), `max_run=200` | 1,431,781 | number of active run lengths |
+| `hmm` | 4 features, K=2 | 2,996,580 | factors one `k × k` covariance per hidden state per row (like `ew_class`, with latent states) |
 | `hmm` | k=20, K=2 | 472,831 | |
 
-**`corrchange`'s window kind runs at about a third of its monitor kind's
-speed, because its permutation null redraws `n_perm` statistics every
-`permute_every_rows` rows.** A number given as `crit` fixes the threshold,
-and then no redraw runs.
+**`corrchange(kind="window")` runs at about one-third the speed of `kind="monitor"` because its permutation null redraws `n_perm` statistics every `permute_every_rows` rows.** Supplying a numeric `crit` fixes the threshold and skips all permutation redraws.
 
-**`bocpd` slows with the number of run lengths it keeps, so a larger
-`prune_below` makes it faster.** It does `O(runs · d)` work a row for `d`
-features under `covariance_type="diag"`, and `O(runs · d³)` under `"full"`,
-which factors each run's `d × d` scale every row. `prune_below` drops
-every run holding less than that share of the probability mass, and
-`max_run`, 10,000 by default, caps how many runs it keeps. With neither bound the runs grow by one every row, and a stream
-takes `O(rows²)`. A changepoint collapses them to a few dozen, so `bocpd`
-runs faster on data that breaks. A stream that does not break spreads them
-over thousands of run lengths, and there `max_run` is the bound. On 20,000
-i.i.d. Gaussian rows with no `max_run`, measured on 2026-09-06 in one
-process, the best of two or three runs:
+**`bocpd` scales directly with the number of live run lengths, so a larger `prune_below` speeds it up.** Per-row work is `O(runs · d)` for `d` features under `covariance_type="diag"`, and `O(runs · d³)` under `"full"` (which factors each run's `d × d` scale matrix every row). `prune_below` drops run lengths holding less than that probability share, while `max_run` (default 10,000) sets a hard cap. Without either cap, active runs grow by one per row, making a stream `O(rows²)`.
+
+Changepoints collapse the posterior to a few dozen run lengths, so `bocpd` runs faster on streams that break. Stationary streams spread mass over thousands of run lengths until `max_run` binds. On 20,000 i.i.d. Gaussian rows with no `max_run` (measured on 2026-09-06, single process, best of two or three runs):
 
 | `prune_below` | rows/sec |
 |---|---:|
@@ -226,14 +162,7 @@ process, the best of two or three runs:
 | `1e-6`, the default | 324,000 |
 | `1e-4` | 687,000 |
 
-**One feature is the slow case: a `bocpd` row at one feature takes about
-thirty times a two-feature row.** With a single feature a row carries
-little evidence about the run length, so the run-length posterior stays
-spread over many run lengths and many keep more than `prune_below` of the
-mass, where with four features a few dozen do. The work a row is the number
-of live runs, so the time follows. On 60,000 independent standard normal
-rows, one thread of an Apple M4 Pro with the defaults (`max_run` 10,000),
-measured on 2026-11-18 at a load average of 4-5, the best of three:
+**Single-feature `bocpd` is the slowest regime: one feature takes roughly 30× longer per row than two features.** A single column carries weak evidence about run length, leaving posterior mass spread across many active runs above `prune_below`. By contrast, four features concentrate mass onto a few dozen runs, and per-row time tracks live run count directly. On 60,000 i.i.d. standard-normal rows (one Apple M4 Pro thread, default `max_run` 10,000, measured on 2026-11-18 at load average 4-5, best of three):
 
 | features | `prune_below` | µs a row |
 |---:|---|---:|
@@ -243,21 +172,11 @@ measured on 2026-11-18 at a load average of 4-5, the best of three:
 | 1 | `1e-4` | 3.9 |
 | 1 | `1e-3` | 0.37 |
 
-The default does not change with the number of features. A stream of one
-feature that needs speed sets a larger `prune_below` or a smaller `max_run`;
-either drops runs, so `p_change` and `run_mode` move.
+`prune_below` does not change automatically with feature count. For higher throughput on a single-feature stream, increase `prune_below` or lower `max_run`. Both trim active run lengths and can shift `p_change` and `run_mode`.
 
 ### The bank's work around a row
 
-**Around each row the bank clocks it, keeps its schedule, copies its
-features in and writes its fields out, and below about 50 features that
-work is as much as the model's own.** A Rust program written for the
-measurement, which the repository does not keep, timed each model's step
-alone in a loop against the bank's `fit_predict` of the same rows as one
-frame. It ran one spec over one group, on one thread, after a warm-up, on the
-system allocator, the best of eight passes. It was measured on 2026-11-03
-at a load average of 5.0, on the build of [Rows a second for each
-model](#rows-a-second-for-each-model). In ns a row:
+**Below roughly 50 features, bank overhead matches or exceeds the model's own step.** Around each row, the bank advances clocks, tracks schedules, extracts input columns, and writes output fields. A standalone Rust harness (not kept in the repository) timed each model's raw step against a single-frame bank `fit_predict` call on the same rows. It ran one spec over one group on one thread after warm-up, using the system allocator and taking the best of eight passes. Measured on 2026-11-03 at load average 5.0 using the same build setup as [Rows a second for each model](#rows-a-second-for-each-model), in ns per row:
 
 | model | features | the model's step | through the bank | bank over step |
 |---|---:|---:|---:|---:|
@@ -274,12 +193,7 @@ model](#rows-a-second-for-each-model). In ns a row:
 
 ### A query against the eager bank
 
-**A query runs slower than the eager bank on the same rows at many groups,
-because it reads its input as the frames Polars hands it.** On 1M rows of a
-five-feature `ewridge` on all threads,
-`pl.scan_parquet(...).rheon.fit_predict([spec]).collect()` against
-`ModelBank([spec]).fit_predict(df)`, the best of five runs, two rounds, on
-1.3.0's build on 2026-10-24 at a load average of 1.9 to 3.4, in ns a row:
+**With many groups, a Polars query runs slightly slower per row than an eager bank because Polars hands over smaller chunks.** This comparison times `pl.scan_parquet(...).rheon.fit_predict([spec]).collect()` against `ModelBank([spec]).fit_predict(df)` on 1M rows of 5-feature `ewridge` across all threads. Figures are the best of five runs across two rounds on the 1.3.0 build (measured on 2026-10-24 at load average 1.9 to 3.4, in ns per row):
 
 | groups | the query | the eager bank |
 |---|---:|---:|
@@ -287,113 +201,51 @@ five-feature `ewridge` on all threads,
 | 1,000 | 85 | 66 |
 | one group | 205 | 196 |
 
-**At 20 features the query reads a parquet file at over eleven million
-rows a second.** On 4M rows of a 20-feature `ewridge` over 64 groups, with
-a clock, half-life 1,000 and `min_weight` 25 (the workload of [Rows a
-second at each thread count](#rows-a-second-at-each-thread-count)),
-`pl.scan_parquet(...).rheon.fit_predict([spec]).collect()` ran at 11.5M
-rows a second on all 14 cores and 11.3M on 8. The eager bank on the same
-file, its read included, ran at 9.6M and 8.4M. Each figure is the best of
-three, on 2.0.0's main build (`c34869bc`) on 2026-11-20 at a load average
-of about 6.
+**At 20 features, a streaming query reads Parquet and fits at over 11 million rows per second.** The workload fits 4M rows of 20-feature `ewridge` over 64 groups with a clock, half-life 1,000, and `min_weight` 25 (matching [Rows a second at each thread count](#rows-a-second-at-each-thread-count)). Running `pl.scan_parquet(...).rheon.fit_predict([spec]).collect()` reached 11.5M rows/s on 14 cores and 11.3M on 8 cores. The eager bank (including its file read) ran at 9.6M and 8.4M rows/s. Figures are best of three on 2.0.0's main build (`c34869bc`), measured on 2026-11-20 at load average ~6.
 
 ### Serving against learning
 
-**`predict` skips learning, so it runs faster than `fit_predict`, and more
-so for a wider model.** On one frame of a million rows of one group,
-`ModelBank([spec]).predict(df)` against `ModelBank([spec]).fit_predict(df)`
-for an `ewridge` spec, `predict` ran 1.85 times as fast at k=5 and 2.82
-times at k=20. It was measured on 2026-09-29 on a build of the day
-before 0.13.0's release, whose run recorded neither its repetitions nor its load.
+**`predict` skips state updates, running faster than `fit_predict` — especially on wide models.** On a single 1M-row frame of one group with `ewridge`, `ModelBank([spec]).predict(df)` ran 1.85× faster than `ModelBank([spec]).fit_predict(df)` at k=5 and 2.82× faster at k=20. Measured on 2026-09-29 on a build one day before 0.13.0 (repetitions and load average not recorded).
 
 ### Rows a second at each thread count
 
-**A bank runs its pieces of work on several threads, and its speed grows
-with the threads while it has pieces enough to share among them.** Rows a
-second for k=20 over 64 groups, at each thread count, measured on
-2026-09-29 on 0.13.0's build at a load average of 1.9 to 2.1.
-`scripts/scaling_bench.py --markdown` ran each thread count in a process of
-its own, and each figure is the best of three runs:
+**A bank parallelizes across specs and groups, scaling with thread count as long as enough independent work exists.** Throughput for 20-feature `ewridge` across 64 groups by thread count (measured on 2026-09-29 on 0.13.0 at load average 1.9 to 2.1). `scripts/scaling_bench.py --markdown` ran each thread count in its own process, taking the best of three runs:
 
 | threads | 1 | 2 | 4 | 8 | 14 |
 |---|---:|---:|---:|---:|---:|
 | rows/s | 0.98M | 1.89M | 3.44M | 5.98M | 7.08M |
 
-[Use more cores](how-to/use-more-cores.md) shows how to give a bank more
-work it can run at once, set its thread count, and search over factor sets
-in one pass.
+See [Use more cores](how-to/use-more-cores.md) for setting thread counts, exposing parallelism, and running factor-set grids in one pass.
 
 ### Peak memory of each way of running a bank
 
-**As the rows grow, a run's peak memory grows only by the pages the
-allocator keeps, while the bank's own memory stays flat.**
-Measured on 2026-10-24 as the most memory the process ever held, with
-Polars 2.0.0 on 14 cores. The file has 20 features over
-32 groups, parquet in and parquet out, and `ewridge` reads it with a clock,
-a weight and a group per row. The 12M rows are the 3M rows four times
-over, so the state is the same at both sizes. `scripts/memory_bench.py`
-makes the file and runs each case:
+**Model-bank memory stays constant as stream length grows, while any rise in peak memory comes from freed pages retained by the allocator.** Measured on 2026-10-24 as peak memory footprint on macOS (Polars 2.0.0, 14 cores). The workload reads and writes Parquet for a 20-feature `ewridge` over 32 groups with clock, weight, and group columns. Repeating the 3M-row dataset four times produces 12M rows with identical model state. `scripts/memory_bench.py` builds the file and runs both cases:
 
 | what you write | 3M rows | 12M rows | what it is |
 |---|---:|---:|---|
 | `lf.rheon.fit_predict([spec])` | 1.2 GB | 1.8 GB | the bank inside a query |
 | `for chunk in lf.collect_batches(): bank.fit_predict(chunk)` | 1.1 GB | 1.5 GB | your own loop |
 
-The bank does not grow from 3M to 12M rows: the growth is the memory
-allocator keeping pages it has freed. Told to return them at once, with
-`_RJEM_MALLOC_CONF=dirty_decay_ms:0,muzzy_decay_ms:0`, the query holds
-0.86 GB at 3M rows and 0.95 GB at 12M. Of the rest, nearly all is Polars
-reading ahead in the parquet file. The command line holds less: see
-[Peak memory of the command line](#peak-memory-of-the-command-line).
+Bank state does not grow between 3M and 12M rows. Setting `_RJEM_MALLOC_CONF=dirty_decay_ms:0,muzzy_decay_ms:0` returns freed pages immediately, holding the query to 0.86 GB at 3M rows and 0.95 GB at 12M rows. Nearly all remaining memory is Polars reading ahead in the Parquet file. For an even tighter footprint, see [Peak memory of the command line](#peak-memory-of-the-command-line).
 
 ### Peak memory of the command line
 
-**The command line's peak memory stays bounded as the rows grow, 0.75 GB
-at 3M rows and 0.86 GB at 24M, because its allocator reuses the pages it
-frees across all its threads.** Measured on
-2026-10-24 as the most memory the process held, on one file, `ewridge`
-with 20 features, parquet in and parquet out. It is the run of [Peak
-memory of each way of running a
-bank](#peak-memory-of-each-way-of-running-a-bank), on macOS with Polars
-2.0.0 on 14 cores. The 24M rows are the 3M rows eight times over, so the
-state is the same at every size. `scripts/memory_bench.py` makes these
-measurements:
+**Command-line peak memory stays bounded across stream lengths — 0.75 GB at 3M rows and 0.86 GB at 24M rows — because its allocator reuses freed pages across all threads.** This runs the workload from [Peak memory of each way of running a bank](#peak-memory-of-each-way-of-running-a-bank) (measured on 2026-10-24, macOS, Polars 2.0.0, 14 cores, `ewridge` with 20 features, Parquet in and out). Repeating the 3M-row file eight times yields 24M rows with identical state. Measured by `scripts/memory_bench.py`:
 
 | what you run | 3M rows | 12M rows | 24M rows |
 |---|---:|---:|---:|
 | `rheon --config` | 0.75 GB | 0.85 GB | 0.86 GB |
 | `rheon --config`, with `POLARS_ROW_GROUP_PREFETCH_SIZE=1` | 0.42 GB | 0.43 GB | 0.44 GB |
 
-The bank's memory does not grow with the rows, and the allocator reuses
-the pages it frees rather than hold more as the run goes on. Most of what
-is left is Polars reading ahead in the parquet file, and
-`POLARS_ROW_GROUP_PREFETCH_SIZE=1` halves it.
+Bank memory stays constant with row count while the allocator reuses freed pages. Setting `POLARS_ROW_GROUP_PREFETCH_SIZE=1` cuts Polars read-ahead buffering roughly in half.
 
-**The bound comes from how the binary sets up its allocator.** Off
-Windows it is jemalloc, set to one arena for every thread (`narenas:1`).
-jemalloc's default is four arenas a core. Each arena keeps the pages freed
-in it for ten seconds, for the threads on that arena alone. It gives them
-back only when one of those threads allocates again. The reader's, the
-bank's and the writer's buffers then strand pages in every arena, and the
-peak grows with the rows: 0.94, 1.36 and 1.48 GB at 3M, 12M and 24M rows.
-One arena adds no time in these runs. Threads contending for it would show
-as CPU time, and the 12M-row run took 24.5 s of CPU either way.
+**Allocator configuration sets this bound.** Off Windows, the `rheon` binary configures jemalloc with one shared arena across all threads (`narenas:1`). By default, jemalloc allocates four arenas per core and retains freed pages inside each arena for ten seconds, returning them only to threads pinned to that arena. Reader, bank, and writer buffers then strand pages across arenas, inflating peak footprint to 0.94 GB (3M rows), 1.36 GB (12M), and 1.48 GB (24M). Using one arena adds no measurable contention: the 12M-row run uses 24.5 s of CPU time either way.
 
-**`_RJEM_MALLOC_CONF` overrides the binary's setting.** With
-`_RJEM_MALLOC_CONF=dirty_decay_ms:0` freed pages go back to the system at
-once: 0.74, 0.76 and 0.78 GB, for about 18% more CPU time. With
-`POLARS_ROW_GROUP_PREFETCH_SIZE=1`, the system allocator holds less still,
-0.21-0.23 GB, but runs slower. On a million rows of a five-feature `ewridge`, best of
-five runs, it took 1.6 times as long with a thousand one-row groups a
-chunk and 1.2 times as long with one group. On Windows the binary's
-allocator is mimalloc, and these figures were not measured there.
+**`_RJEM_MALLOC_CONF` overrides the binary's jemalloc defaults.** Setting `_RJEM_MALLOC_CONF=dirty_decay_ms:0` returns freed pages immediately (0.74, 0.76, and 0.78 GB) at roughly 18% higher CPU time. Pairing `POLARS_ROW_GROUP_PREFETCH_SIZE=1` with the system allocator trims peak footprint further to 0.21-0.23 GB, at a speed penalty. On 1M rows of 5-feature `ewridge` (best of five runs), the system allocator ran 1.6× slower with 1,000 one-row groups per chunk and 1.2× slower with one group. On Windows, the binary uses mimalloc (not benchmarked here).
 
 ### Polars' rolling windows against a spec's groups
 
-**Polars' `rolling` over groups holds every row of its input, where a
-spec's `group=` keeps one set of running sums per group.** Peak memory of
-a rolling window, with `.over("group")` or `group_by=`, on 12M rows,
-measured on 2026-09-02 as the most memory the process held:
+**Grouped Polars `rolling` windows materialize all input rows, whereas a spec with `group=` retains only compact running sums per group.** Peak memory footprint of a Polars rolling window using `.over("group")` or `group_by=` on 12M rows (measured on 2026-09-02):
 
 | a rolling window | peak memory |
 |---|---:|
@@ -403,15 +255,7 @@ measured on 2026-09-02 as the most memory the process held:
 
 ### What a window operator costs
 
-**A window operator, such as `rp.ops.ewm_mean`, does the same work on a row
-however long its window, and holds about one window of rows.** So a window
-adds little memory: through `with_windows`, within 0.04 GB of reading and
-writing the file alone.
-Measured on 16M rows
-arriving about two a second on the clock, parquet in and parquet out, one
-group, on 2026-10-03 at a load average of 5.0 to 6.0. `scripts/windows_bench.py`
-runs each case in a process of its own, and reads its peak memory as the
-peak RSS from `getrusage`, which counts the file's mapped pages too:
+**Window operators such as `rp.ops.ewm_mean` do constant work per row regardless of window length and retain roughly one window of rows.** Adding a window through `with_windows` stays within 0.04 GB of a plain Parquet read-and-write pass. Measured on 16M rows arriving at ~2 rows/s on the clock (Parquet in and out, one group, measured on 2026-10-03 at load average 5.0 to 6.0). `scripts/windows_bench.py` runs each case in a separate process and reads peak RSS via `getrusage` (which includes mapped file pages):
 
 | what runs | time | peak memory |
 |---|---:|---:|
@@ -421,133 +265,61 @@ peak RSS from `getrusage`, which counts the file's mapped pages too:
 | a model with a formula target, which the bank resolves itself: the native form | 9.37 s | 1.09 GB |
 | the window written by `with_windows(..., like=spec)` and fed back as a plain target: the column form | 5.87 s | 1.23 GB |
 
-**An operator whose input is null on most rows costs about what a dense
-one does.** Every row joins its operator's queue of rows, valued or not. A
-mean's read looks for the operator's oldest valued row from where its last
-search stopped. So each read passes only the null rows that arrived since
-the read before it, and each null row is passed once. On 300k rows with a window of 2,000 rows, one value in 5,000 takes
-184 ns a row backward and 195 ahead, the best of two runs at a load
-average of 3.3, measured on 2026-10-24.
+**Sparse inputs with mostly null rows cost about the same as dense inputs.** Every row (null or valued) enters the operator's queue. Each read resumes searching for the oldest non-null row where the prior search stopped, scanning each null row at most once. On 300k rows with a 2,000-row window and one non-null value per 5,000 rows, throughput measured 184 ns/row backward and 195 ns/row forward (best of two runs, load average 3.3, measured on 2026-10-24).
 
-**Operators with the same direction, back or ahead, and the same
-`half_life`, `window_size` and `closed` share one queue of rows.** Sixteen
-operators on one queue ran in 57% of the time of sixteen with queues of
-their own, and four in 71%, measured on 2026-10-03 by
-`scripts/windows_bench.py` on the same 16M rows.
+**Operators sharing direction (backward or forward), `half_life`, `window_size`, and `closed` share one row queue.** On the same 16M-row benchmark (measured on 2026-10-03 by `scripts/windows_bench.py`), sharing one queue cut runtime to 57% for sixteen operators and 71% for four operators compared with separate queues.
 
-**A look-ahead target written as a column runs faster, and given as an
-expression in `targets` holds less memory,** as the last two rows of the
-table show. In the column form, `with_windows(..., like=spec)` in the query
-before the bank writes the column the spec names in its `targets`, under
-the same `embargo`, and Polars runs the window and the bank at once, as
-two stages of one query. In the native form the bank resolves the windows
-itself, one after the other in the same pass as the model. With many
-groups, it keeps one window state a group. What Polars computes, the
-operators' inputs and the arithmetic around them, it evaluates once a
-chunk for all the chunk's groups together, so the queries a chunk costs do
-not grow with its groups. A group's window step itself is plain Rust. A chunk of one group has one query of each kind to itself. [Make a target that looks
-ahead](how-to/make-a-target-that-looks-ahead.md#check-the-targets-the-model-learned) runs both
-forms.
+**Precomputing a forward-looking target as a column runs faster, while passing a formula target directly in `targets` uses less memory.** In the column form, `with_windows(..., like=spec)` computes the target column before the bank under the same `embargo`, letting Polars overlap both stages in one query. In the native form, the bank resolves the forward window inline alongside the model, keeping one window state per group. Polars evaluates operator inputs and surrounding arithmetic once per chunk across all groups, so query count stays independent of group count, while per-group window steps execute in plain Rust. A single-group chunk runs one query of each kind. See [Check the targets the model learned](how-to/make-a-target-that-looks-ahead.md#check-the-targets-the-model-learned) for both forms side by side.
 
 ## How cost grows with size
 
-**Every surface states how a row's work and its kept state grow with each
-size it has, and a test holds each statement by measuring two sizes.** A
-budget fixes what one workload costs at one size, so it catches a change
-that made the workload slower than before. It cannot catch a cost whose
-growth is wrong at every size. A walk over every group on every row,
-`O(groups)` a row, costs nothing measurable over a handful of groups, and
-one large budget case absorbs it on the day its number is set. Holding the *ratio* of the costs at two sizes to the growth the algorithm
-declares needs no number from an earlier run. The exponent comes from the
-algorithm, so the check catches a defect that was there from the start.
+**Every surface declares how per-row work and state size grow with each dimension, and automated tests check each declaration across two sizes.** Fixed-size budgets detect regressions against past runs, but miss wrong asymptotic complexity that existed from day one. For example, an accidental `O(groups)` scan per row is invisible on a few groups and gets absorbed into a fixed budget. Checking the *ratio* across two sizes needs no historical baseline: the bound comes straight from the algorithm.
 
 ### How a cell is measured
 
-A *cell* is one surface and one size it has: `ewridge`'s features, the
-bank's specs, the groups a window has seen. Each cell runs one workload at
-two sizes, `n` and `step·n` (the step is 8 unless the table says otherwise),
-over the same number of rows after a warm-up that brings the state to where
-a long stream keeps it. It is held to
+A *cell* pairs one surface with one scaling dimension, such as `ewridge` features, bank spec count, or groups seen by a window. Each cell runs the same workload at sizes `n` and `step·n` (default `step = 8`) over equal row counts after warming up to steady-state memory. Each measurement must satisfy `cost(step·n) / cost(n) <= g(step·n) / g(n)`, where `g` is the declared growth (`1` for constant cost, `log n`, or a power of `n`). Any constant overhead lowers the observed ratio, so only super-declared growth fails.
 
-```text
-cost(step·n) / cost(n)  <=  g(step·n) / g(n)
-```
-
-where `g` is the declared growth: 1 for a cost the size must not move,
-`log n`, or `n` to a power. A cost with a fixed part below the growing one
-reads under its bound, so only a growth past the declared one fails.
-
-Four measurements are taken for each cell, at both sizes:
+Five checks cover each cell across both sizes — four native checks in every `cargo test` run, plus Callgrind instruction counts in CI:
 
 | measurement | where | what it reads | allowed past the declared growth, and why |
 |---|---|---|---|
-| a row's time | `crates/rheon-bench/tests/scaling.rs`, every run of `cargo test` (the essentials) | the process's CPU time over a block of rows, the least of three, the small and large sizes taken in turn; the wall clock's where CPU time is not read (Windows). CPU time, because a thread waiting for a core adds none: on a machine running more threads than it has cores, a block longer than a scheduler's slice is stretched by about the load over the cores and a shorter one may not be, so the wall clock's ratio grows with the load, 25-33x for a cell of declared O(1) growth at a load of 50 on 14 cores | a factor of `step^0.5`, 2.8 at a step of 8: time moves with the load and the caches, and a wrong growth is a whole power of the step, 8x |
-| a row's allocations | the same | the allocator's count of calls over the blocks, on every thread but the test harness's (libtest's main thread, and each test's thread outside its blocks), whose calls the other tests of the binary make while one measures | 25%: what a vector's doubling or a hash table's growth adds at one size and not the other; or 4 allocations a block, whatever the ratio, for what reaches the count beside the work: a growth the check is for adds one a row, at least 200 a block |
-| the saved state | the same | the bytes of the state as a state file holds it (msgpack) | 25%, as above |
-| the state's heap | the same | the bytes freed when the workload is dropped, its rows dropped first; for a run of the command line, the most it held above the live heap during the run | 25%, as above |
-| a row's instructions | `.github/workflows/budgets.yml`, Callgrind, on every push (the `scale_*` cases) | the instructions of the block at each size, in one run | 10% (`[scaling]` in `budgets.toml`): a count is exact, and a fixed part only lowers the ratio, so what 10% absorbs is a held structure a little deeper at the large size |
+| a row's time | `crates/rheon-bench/tests/scaling.rs`, every run of `cargo test` (the essentials) | process CPU time over a block of rows (least of three, alternating small and large sizes; wall clock on Windows where CPU time is unavailable). CPU time avoids scheduler inflation: under load 50 on 14 cores, wall-clock ratios for O(1) cells reach 25-33x | `step^0.5` (2.8× at step 8): cache and load noise shift wall/CPU timing, whereas a wrong exponent jumps by a full step (8×) |
+| a row's allocations | the same | allocator call count across all threads except the test harness (libtest's main thread and other test threads outside timed blocks) | 25% (vector doubling or hash-table resizing at one size only), or up to 4 allocations per block regardless of ratio (a true per-row leak adds at least 200 per block) |
+| the saved state | the same | serialized msgpack state bytes | 25%, as above |
+| the state's heap | the same | bytes freed when dropping the workload after dropping its input rows (for the command line, peak live heap above baseline) | 25%, as above |
+| a row's instructions | `.github/workflows/budgets.yml`, Callgrind, on every push (the `scale_*` cases) | exact executed instruction count per block in one run | 10% (`[scaling]` in `budgets.toml`): exact counts absorb only slight structural depth growth at the larger size |
 
-The instruction count is the fine measurement and time the coarse one. A
-count does not see a cache miss, which makes a size that no longer fits in
-cache read slower without its work growing, so the timed check allows a
-factor of 2.8 that the counted one does not need. Callgrind runs on Linux
-alone, so it counts only the cells where a count sees what a timing cannot
-and that stay cheap under Valgrind, the list `BENCH_CELLS` in
-`crates/rheon-bench/src/scaling.rs` holds. They are three models' rows
-already seen, the widths of `ewridge`, `sgd`, `ew_cov` and `marginal`, `ew_cov.window`, the spec counts, the
-bank's, the window operators' and `refresh_time`'s cells whose growth must
-be 1, `windows.kernels`, and `bank.label_clock`. `scripts/budgets.py
-check` holds each to `[scaling.cells]` within the run, a measuring run
-included, since a wrong growth is a defect and not a number to re-measure.
+Instruction counts catch subtle growth that timing misses, while timing catches cache effects cheaply across all 154 cells. Because cache misses slow a larger size without adding instructions, timed checks allow a 2.8× margin that Callgrind does not need. Callgrind runs on Linux only across the 25 cells listed in `BENCH_CELLS` (`crates/rheon-bench/src/scaling.rs`): three models' history cells, widths of `ewridge`, `sgd`, `ew_cov`, and `marginal`, `ew_cov.window`, spec counts, O(1) bank/window/`refresh_time` cells, `windows.kernels`, and `bank.label_clock`. `scripts/budgets.py check` enforces `[scaling.cells]` on every run, including measuring runs, because wrong scaling is a bug rather than a baseline to re-measure.
 
-The rows a workload is fed are copies of their own, as a stream's chunks
-arrive. A slice of a frame shares its parent's buffer. So a state that
-keeps a row of a slice, as the window core keeps the last row it read,
-would keep every row of the parent alive. The heap would then read as
-growing with the stream when it is the test's frame that grows.
+Each workload receives owned row copies mirroring real stream chunks. Slicing one parent frame shares its underlying buffer. Any state retaining a row reference (such as the window core's last row) would keep the entire parent alive and make heap memory look linear in stream length.
 
-The Python surfaces add their own per-call work on top of the bank's, so
-`tests/test_scaling.py`, in the extended tier, times them in the same way.
-It times the chunked `ModelBank.fit_predict` and the Polars source behind
-`LazyFrame.rheon.fit_predict` by their specs, at large calls and at small
-ones, and the Polars source by its rows.
+`tests/test_scaling.py` (extended tier) applies the same ratio check to Python wrappers. It times chunked `ModelBank.fit_predict` and the lazy query reader behind `LazyFrame.rheon.fit_predict` across spec counts (at large and small chunk sizes) and across stream length.
 
-A cell whose measurement exceeds its declaration is a *finding*. It is held
-to its declaration in the extended tier, where it fails until it is fixed.
-A declaration is corrected
-only where the algorithm's own growth is higher by design, with the reason
-in the table.
+Any cell exceeding its declaration is a *finding* that fails the extended tier until fixed. Declarations change only when the algorithm's true complexity is higher by design, with the reason recorded in the table.
 
 ### The table
 
-**154 cells: 113 over the 33 model kinds' rows, 19 over the
-bank, 3 over the command line, 9 over the window operators, 6 over
-`refresh_time`, 2 over `merge`'s `carry` and 2 over the sample of an
-internal helper for gradient-boosted trees.** Each row is one cell: the
-size it varies, its two sizes, the growth declared for a row's work and for
-the state in that size (written in `n`, the size), and the reason. The last
-column has the four native ratios from large to small, as measured on
-2026-11-05 by a debug build: `SCALING_REPORT=1 cargo test -p rheon-bench
---test scaling -- --nocapture` prints them. `bank.label_clock`'s were measured on
-2026-11-08, the same way, at a load of 5, and `windows.rows_held`'s on
-2026-11-20 by a release build (`--release`) at a load of 7, and the four
-`hawkes` cells' on 2026-11-21 by a debug build at a load of 5. The four
-`expectile` cells' were measured on 2026-11-21 the same way, at a load of 14, and the three
-`garch` cells the same day the same way, at a load of 11. The two `dcc` cells were
-measured on 2026-11-22 the same way, at a load of 9, the four `realized` cells at a
-load of 0.5 and the four `power_variation` cells on 2026-11-23 the same way, at a load of 1. The two
-`refresh.age_` cells and the two `merge.carry_` cells were measured on
-2026-11-22 the same way, at a load of 3. The three
-`tdigest` cells were measured on 2026-11-22 the same way, at a load of 3, and the three
-`ddsketch` cells on 2026-11-23 the same way, at a load of 2. The three
-`isotonic` cells were measured on 2026-11-24 the same way, at a load of 12, and
-the four `krls` cells on 2026-11-27 the same way, at a load of 7. The two `.window` cells were
-measured again on 2026-11-06, once a window's snapshots were laid out
-flat. A row's time and allocations are per
-row; the saved state and the heap are the state's. `(CI)` marks the 25 cells
-Callgrind also counts. A cell whose ratio reads below 1 got cheaper at the
-larger size: a fixed cost shared by more rows, or a block that held its
-largest buffer at the smaller.
+**154 cells span 33 model kinds (113 cells), the bank (19), the command line (3), window operators (9), `refresh_time` (6), `merge` `carry` (2), and the internal gradient-boosted tree sampler (2).** Each row lists the varied dimension `n`, small and large sizes, declared per-row work and state growth, and algorithmic rationale. The final column reports the four native ratios (large over small): per-row time, per-row allocations, saved state bytes, and heap bytes. `(CI)` marks the 25 cells counted under Callgrind. Ratios below 1 reflect fixed overhead amortized across more rows or a buffer peaking at the smaller size.
+
+Run `SCALING_REPORT=1 cargo test -p rheon-bench --test scaling -- --nocapture` to print fresh native ratios. Baseline ratios were measured on `2026-11-05` with a debug build. Subsequent additions and re-measurements ran on these dates:
+
+| cells | date | build | load average |
+|---|---|---|---|
+| baseline set | `2026-11-05` | debug | — |
+| two `.window` cells (after flat snapshot layout) | `2026-11-06` | debug | — |
+| `bank.label_clock` | `2026-11-08` | debug | 5 |
+| `windows.rows_held` | `2026-11-20` | `--release` | 7 |
+| four `hawkes` cells | `2026-11-21` | debug | 5 |
+| four `expectile` cells | `2026-11-21` | debug | 14 |
+| three `garch` cells | `2026-11-21` | debug | 11 |
+| two `dcc` cells | `2026-11-22` | debug | 9 |
+| four `realized` cells | `2026-11-22` | debug | 0.5 |
+| two `refresh.age_` and two `merge.carry_` cells | `2026-11-22` | debug | 3 |
+| three `tdigest` cells | `2026-11-22` | debug | 3 |
+| four `power_variation` cells | `2026-11-23` | debug | 1 |
+| three `ddsketch` cells | `2026-11-23` | debug | 2 |
+| three `isotonic` cells | `2026-11-24` | debug | 12 |
+| four `krls` cells | `2026-11-27` | debug | 7 |
 
 | cell | the size | n → step·n | a row's work | state | why | time · allocations · saved · heap, ratio |
 |---|---|---|---|---|---|---|
@@ -679,7 +451,7 @@ largest buffer at the smaller.
 | `random_cut_forest.tree_size` | tree size S, 16 trees | 32 → 256 | O(n) | O(n) | expected depth grows logarithmically, bounded by S; each tree holds at most S points | 1.76 · 1.00 · 8.35 · 7.50 |
 | `random_cut_forest.history` | rows already seen | 1,000 → 8,000 | O(1) | O(1) | FIFO ring caps each tree at tree_size points | 1.00 · 1.00 · 1.00 · 1.00 |
 | `bank.groups_seen` (CI) | groups seen G (a block over 50 of them) | 250 → 2,000 | O(1) | O(n) | a row touches its group's state alone; a state a group | 1.03 · 1.00 · 7.99 · 7.14 |
-| `bank.groups_seen_per_call` (CI) | groups seen G, calls of four rows to one group each | 1,000 → 8,000 | O(1) | O(n) | a call finds each of its groups' state by key and takes only their notices; a state a group | 1.00 · 1.00 · 7.98 · 7.33 |
+| `bank.groups_seen_per_call` (CI) | groups seen G, calls of four rows to one group each | 1,000 → 8,000 | O(1) | O(n) | a call finds each group's state by key and collects only their readiness warnings; a state per group | 1.00 · 1.00 · 7.98 · 7.33 |
 | `bank.specs` (CI) | specs S, one set of columns | 1 → 8 | O(n) | O(n) | each spec steps its model, S | 8.28 · 7.67 · 7.80 · 7.23 |
 | `bank.specs_wide` | specs S from 8 to 64 | 8 → 64 | O(n) | O(n) | S | 7.88 · 7.95 · 7.98 · 7.93 |
 | `bank.specs_distinct` (CI) | specs S, each its own columns | 1 → 8 | O(n) | O(n) | S, the columns looked up a spec | 8.29 · 7.77 · 7.81 · 7.23 |
@@ -721,55 +493,36 @@ largest buffer at the smaller.
 | `gbdt.history` | rows offered | 10,000 → 80,000 | O(1) | O(1) | a priority sample: a row is kept or not by its hash, the heap holds the sample | 0.53 · 0.83 · 1.00 · 1.00 |
 | `gbdt.sample` | sample size N | 1,000 → 8,000 | O(log n) | O(n) | a heap of N, log N; N rows kept | 1.90 · 1.01 · 8.00 · 7.30 |
 
-The surfaces and sizes the table's cells do not measure, each with where it is
-held instead or why it needs no cell:
+Surfaces and dimensions covered outside the 154 cells, along with where each is enforced or why no dedicated cell is needed:
 
 | surface | the size | a row's work | state | held by, or why |
 |---|---|---|---|---|
-| `lasso`, `marginal`, `ew_class` under `window_size` | the window | O(1) | grows with the snapshots the window keeps | the same snapshot machinery as `ewridge.window` and `ew_cov.window` |
-| `ewridge` with `session_shrink` | rows seen | O(1) | O(1) | a second set of sums beside the first, the same update twice |
-| `micro`'s pruning | micro-clusters `m` | O(m²) once a `prune_every`, O(m) a row amortized | O(m) | `micro.max_clusters` reads the amortized row |
-| `kmeans`'s seeding | the warm-up's rows | O(rows·k) once, at seeding | O(warm_rows·p), freed after | once for each spec and group, before the measured block of every cell |
-| `rcov` at a block's close | the block's rows | O(n·H·k²) once a close | the block's rows | the close is the bank's, once a block; `rcov.block_rows` reads the rows that build it |
-| the clock | rows seen | O(1) | O(1) | the `clock_float` and `clock_temporal` budget cases count a fixed block |
-| the bank's `predict` | as `fit_predict`'s | as `fit_predict`'s | unchanged by a call | the same extraction and models, without the update |
-| `Bank::fit_predict` with groups that close | groups open | O(1) a row | O(groups open) | closing a group drops its state; `bank.groups_seen` holds the open ones |
-| the Polars source behind `LazyFrame.rheon.fit_predict` | specs; rows | O(specs); O(1) | the bank's | `tests/test_scaling.py`, by time |
+| `lasso`, `marginal`, `ew_class` under `window_size` | the window | O(1) | grows with the snapshots the window keeps | shares the snapshot machinery checked by `ewridge.window` and `ew_cov.window` |
+| `ewridge` with `session_shrink` | rows seen | O(1) | O(1) | maintains a second set of running sums with the same per-row step |
+| `micro`'s pruning | micro-clusters `m` | O(m²) once a `prune_every`, O(m) a row amortized | O(m) | `micro.max_clusters` checks the amortized per-row work |
+| `kmeans`'s seeding | the warm-up's rows | O(rows·k) once, at seeding | O(warm_rows·p), freed after | runs once per spec and group before each cell's measured block |
+| `rcov` at a block's close | the block's rows | O(n·H·k²) once a close | the block's rows | triggers once per block close; `rcov.block_rows` checks the accumulation rows |
+| the clock | rows seen | O(1) | O(1) | `clock_float` and `clock_temporal` budget cases count a fixed block |
+| the bank's `predict` | as `fit_predict`'s | as `fit_predict`'s | unchanged by a call | same column extraction and model evaluation without learning |
+| `Bank::fit_predict` with groups that close | groups open | O(1) a row | O(groups open) | closing a group drops its state; `bank.groups_seen` checks open groups |
+| the Polars reader behind `LazyFrame.rheon.fit_predict` | specs; rows | O(specs); O(1) | the bank's | `tests/test_scaling.py`, by time |
 | the chunked `ModelBank.fit_predict` | specs, at large and small calls | O(specs) | the bank's | `tests/test_scaling.py`, by time |
-| the gradient-boosted-tree helper's build (internal) | rows | O(1) a row in the sample | O(sample) in the sample; O(rows) in XGBoost's and LightGBM's own matrices | the libraries bin every row by design; the sample is `gbdt.history` and `gbdt.sample` |
+| the gradient-boosted-tree helper's build (internal) | rows | O(1) a row in the sample | O(sample) in the sample; O(rows) in XGBoost's and LightGBM's own matrices | those libraries bin every row by design; sampling is checked by `gbdt.history` and `gbdt.sample` |
 
 ### Specs on one stream
 
-**A bank's cost is linear in the specs it holds, a row at a time and a call
-at a time, whether the specs share their columns or read their own.** The
-spec cells hold it from 1 spec to 8 and from 8 to 64:
+**Per-row and per-call work grows linearly with spec count, whether specs share columns or read distinct columns.** Eight spec cells enforce this from 1 to 8 specs and from 8 to 64 specs:
 
 | the specs | cells |
 |---|---|
-| over one set of columns | `bank.specs`, `bank.specs_wide` |
-| over columns of each spec's own | `bank.specs_distinct`, `bank.specs_distinct_wide` |
-| a mix of `ewridge`, `huber`, `ew_cov`, `kmeans` and `bocpd`, five specs then forty | `bank.specs_mixed` |
-| in calls of four rows, where what a call costs a spec -- its columns looked up, its output assembled -- is most of the cost | `bank.specs_per_call`, `bank.specs_per_call_wide` |
+| over one shared set of columns | `bank.specs`, `bank.specs_wide` |
+| over distinct columns per spec | `bank.specs_distinct`, `bank.specs_distinct_wide` |
+| a mix of `ewridge`, `huber`, `ew_cov`, `kmeans`, and `bocpd` (five specs vs. forty) | `bank.specs_mixed` |
+| four-row calls where per-call lookup and output assembly dominate | `bank.specs_per_call`, `bank.specs_per_call_wide` |
 
-For 8x the specs they read 4.32x to 8.29x in time and 6.04x to 7.95x in
-allocations. The lowest, `bank.specs_per_call`, reads under 8x because a
-call's fixed cost, shared by its specs, is a large share at four rows. Specs
-that share their columns cost what specs over columns of their own cost:
-`bank.specs` and `bank.specs_distinct` read within 3% of each other. At
-four features a spec, its model's step is most of its row, so a column read
-once or once a spec does not show. The Python surfaces read the same
-(`tests/test_scaling.py`). They read 5.4x to 7.2x for 8x the specs through
-the Polars source and the chunked `ModelBank`, and 4.9x at calls of 4 and
-16 rows, where their fixed cost per call is a larger share.
+For 8× as many specs, native cells measure 4.32× to 8.29× in time and 6.04× to 7.95× in allocations. `bank.specs_per_call` sits lowest because per-call fixed overhead is amortized across more specs on four-row calls. Shared and distinct columns match within 3% (`bank.specs` vs. `bank.specs_distinct`) because four-feature model steps dominate column lookup time. Python wrappers (`tests/test_scaling.py`) show matching ratios: 5.4× to 7.2× for 8× specs through the lazy query reader and chunked `ModelBank`, and 4.9× on 4-row and 16-row calls where per-call overhead is larger.
 
-**The bank's threads share the specs of one call, one spec to each piece
-of work, so its speed-up is bounded by the costliest spec and by the
-call's own serial part.** Here is the wall time of 16 calls of 4,096 rows
-after a warm-up, the least of three runs of `cargo run --profile dev-wheel
--p rheon-bench --example spec_threads`, a build without LTO. It was
-measured on 2026-11-05 at a
-load of 9.8 to 11.3 on the 14 cores, so other work held some of the
-threads:
+**Bank threads divide specs across cores (one spec per unit of parallel work), so speedup is capped by the slowest spec and serial call overhead.** The benchmark times 16 calls of 4,096 rows after warm-up using the least of three runs of `cargo run --profile dev-wheel -p rheon-bench --example spec_threads` (built without LTO). Measured on 2026-11-05 at load average 9.8 to 11.3 on 14 cores:
 
 | specs | kind | 1 thread (ms) | 4 threads | 8 threads | speed-up at 4 | at 8 |
 |---|---|---|---|---|---|---|
@@ -779,38 +532,26 @@ threads:
 | 5 | the mix of five | 133.0 | 97.3 | 90.9 | 1.37x | 1.46x |
 | 40 | the mix of five | 1,091.3 | 318.5 | 243.1 | 3.43x | 4.49x |
 
-Three readings, none held by a test. One spec gains nothing from more threads, since
-its rows are sequential. Five specs of different kinds gain 1.4x where four
-threads could give 4x, because the call waits for its slowest spec (here `bocpd` and `huber`, each
-several times an `ewridge` row): the work is not split within a spec. Eight
-or more specs reach 3.1x to 3.4x at 4 threads and 3.6x to 4.7x at 8, short of
-linear by the call's serial part -- extracting the columns, assembling the
-output -- and by the load the machine carried.
+Three patterns emerge from these timings (none enforced by tests). First, one spec gains nothing from extra threads because its rows run sequentially. Second, five heterogeneous specs gain only 1.4× on four threads because the slowest specs (`bocpd` and `huber`, each several times slower per row than `ewridge`) gate completion. Third, eight or more specs reach 3.1× to 3.4× at 4 threads and 3.6× to 4.7× at 8 threads, bounded by serial extraction, output assembly, and host load.
 
 ### What the table holds
 
-**Six cells hold four mechanisms that keep a cost at its declared growth,
-so a change that removes one fails its cells.** Each cell's ratios in
-[The table](#the-table) read at its declaration:
+**Six cells guard four specific implementations that keep asymptotic complexity at its declared bound, so removing any of them fails its cells.** All six read at their declared bounds in [The table](#the-table):
 
 | cell | declared | what keeps it there |
 |---|---|---|
-| `runner.specs_per_call` | O(specs) a call | the command line joins the specs' output columns to the chunk in one pass over their names (`with_columns` in `crates/rheon-polars/src/runner.rs`), so no spec's column rebuilds the schema of the columns before it |
-| `hmm.k`, `ew_class.k_diag` | O(k) under `covariance_type="diag"` | a diagonal state or class keeps its k variances alone (`EwCovDiag`, `crates/rheon-core/src/ewcov/diag.rs`), and so does a window's snapshot of it; a variance's update reads no other entry of the matrix |
-| `corrchange.window`, `corrchange.window_crit` | O(1) a row in `window_rows` | each window is merged from summaries of blocks of `⌈k/2⌉ + 3` rows: a count, an anchor row, the mean's offset from it and the centered co-moments, combined by Chan, Golub and LeVeque's pairwise rule, which needs no subtraction of a row that leaves (`crates/rheon-core/src/window_moments.rs`). A chunk of blocks keeps its suffix sums and a running prefix sum, so a window's full blocks are one suffix and one prefix, and only the rows at its two ends are read |
-| `bank.groups_seen_per_call` | O(1) a call in the groups seen | a spec keeps its groups' states in an index map, and a call borrows its chunk's states by their places in it and takes the readiness notices of those groups alone |
+| `runner.specs_per_call` | O(specs) a call | the command line attaches all spec output columns in one pass over column names (`with_columns` in `crates/rheon-polars/src/runner.rs`), avoiding repeated schema rebuilds |
+| `hmm.k`, `ew_class.k_diag` | O(k) under `covariance_type="diag"` | diagonal states and classes store `k` variances directly (`EwCovDiag`, `crates/rheon-core/src/ewcov/diag.rs`), along with diagonal window snapshots, touching no off-diagonal entries |
+| `corrchange.window`, `corrchange.window_crit` | O(1) a row in `window_rows` | windows merge block summaries of `⌈k/2⌉ + 3` rows (count, anchor row, mean offset, and centered co-moments) via Chan, Golub, and LeVeque's pairwise rule without subtracting departing rows (`crates/rheon-core/src/window_moments.rs`). Prefix and suffix sums cover full blocks, so each row reads only the two window ends |
+| `bank.groups_seen_per_call` | O(1) a call in the groups seen | each spec stores group states in an index map; a call borrows only the chunk's active groups and collects readiness warnings from those groups alone |
 
-A `corrchange` window of fewer than four blocks is read whole from its
-rows, which costs no more than merging its blocks. Its permutation draws are a separate
-`O(n_perm · window_rows · k²)` at each redraw. Unset, `permute_every_rows`
-is `window_rows`, so the draws also cost `O(n_perm · k²)` a row.
+A `corrchange` window shorter than four blocks reads its rows directly at no extra asymptotic cost. Permutation draws add a separate `O(n_perm · window_rows · k²)` step per redraw. Because `permute_every_rows` defaults to `window_rows`, amortized permutation work stays `O(n_perm · k²)` per row.
 
-Four declarations are higher than the obvious guess, because the
-algorithm's own growth is:
+Four cells declare higher complexity than a naive guess because the algorithm itself requires it:
 
 | cell | from | to | why |
 |---|---|---|---|
-| `rcov.k` | O(k) | O(k²) | each lag of the kernel adds a k×k outer product, as `rcov`'s documentation says |
-| `rcov.block_rows` | O(1) | O(n^(3/5)) | the automatic bandwidth's ring depth is `c·block_rows^(3/5)` lags, all read on a row |
-| `audit.history`, its saved state | O(1) | O(log rows) | a counter's msgpack encoding lengthens as its count grows, while its heap stays flat |
-| `bank.label_clock` | O(1) | O(n) in the delay D | each row is placed in `label_clock` order among the D/step held rows, by moving the shorter side of the buffer |
+| `rcov.k` | O(k) | O(k²) | each kernel lag adds a `k×k` outer product, as documented for `rcov` |
+| `rcov.block_rows` | O(1) | O(n^(3/5)) | automatic bandwidth sets ring depth to `c·block_rows^(3/5)` lags, all read per row |
+| `audit.history`, its saved state | O(1) | O(log rows) | msgpack integer encodings lengthen logarithmically as counts grow, while heap stays flat |
+| `bank.label_clock` | O(1) | O(n) in the delay D | inserting a row in `label_clock` order shifts the shorter half of the `D/step` held buffer |

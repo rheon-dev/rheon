@@ -1,75 +1,35 @@
 <!-- kind: how-to -->
 # Check a stream's data quality
 
-This how-to is for anyone who has fitted a model bank on a stream and
-wants to know whether the data can be learned from at all. It runs
-`bank.check()` after a pass, with an `audit` spec beside the models, and
-acts on what it finds.
+Verify that an input stream can support a fit before trusting model outputs. Add an `audit` spec beside your models, run `bank.check()` after a pass, and fix every flagged fault in Polars before refitting.
 
 ## Prerequisites
 
-These steps need the library and a stream to check:
+Before running these steps, make sure you have:
 
-- rheon installed with Polars. The first recipe builds its own data, and the
-  recipe in [Check that it worked](#check-that-it-worked) reuses it. The
-  recipes in [Find a duplicated column](#find-a-duplicated-column) and
-  [Read every group as one stream](#read-every-group-as-one-stream) use
-  `df` from
-  [Example data](../EXAMPLE-DATA.md).
-- A [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) for each
-  model you mean to fit, and the
-  [features](../GLOSSARY.md#the-model-bank-and-what-it-reads) and
-  [target](../GLOSSARY.md#the-model-bank-and-what-it-reads) columns it
-  reads.
-- numpy, which the recipes use to make their data, and which the two
-  checks that read a [Gram](../GLOSSARY.md#fitting-a-model), `collinear`
-  and `leakage`, need. Install it with
-  `pip install "rheon[polars,numpy]"`. Without it, `check()` gives a
-  [`not_checked`](../DATA-QUALITY.md#not_checked) finding in their place.
+- rheon installed with Polars. The first example generates its own data, and [Check that it worked](#check-that-it-worked) reuses it. [Find a duplicated column](#find-a-duplicated-column) and [Read every group as one stream](#read-every-group-as-one-stream) use `df` from [Example data](../EXAMPLE-DATA.md).
+- A [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) for each model you mean to fit, along with its [feature](../GLOSSARY.md#the-model-bank-and-what-it-reads) and [target](../GLOSSARY.md#the-model-bank-and-what-it-reads) columns.
+- NumPy (`pip install "rheon[polars,numpy]"`), which the examples use to build synthetic data and which `bank.check()` needs for its two [Gram](../GLOSSARY.md#fitting-a-model)-based checks (`collinear` and `leakage`). Without NumPy, `check()` reports a single [`not_checked`](../DATA-QUALITY.md#not_checked) finding covering those two checks.
 
 ## Run the check after a pass
 
-A model fitted on a stream fits whatever it is given. It cannot tell you
-that a column is `-999` where it was not measured, or that a feed stopped
-and its last value was carried forward. Nor can it tell you that a feature
-is a price level where a change was meant. `bank.check()` reads what a
-[model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads) kept during
-a pass and lists what is wrong with the data. The
-[diagnostics](../DIAGNOSTICS.md) ask whether a model is working, and
-`check()` asks whether the data can be learned from at all. It reads only
-what the bank kept, adding no work to the run. Call it after a first pass
-and before trusting a fit. An `audit` spec
-counts what no model keeps, such as sentinel values, frozen feeds, heavy
-tails and the clock's spacing, in about 14 KiB of state a column.
+A model learns from whatever numbers arrive. It cannot warn you that `-999` marks an unmeasured entry, that a frozen feed is carrying forward its last quote, or that you passed a raw price level instead of a change. While [diagnostics](../DIAGNOSTICS.md) ask whether a model is performing well, `bank.check()` asks whether the stream itself can support a fit. Because it reads only what the [model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads) already kept during the pass, calling it adds no overhead to the run. Adding an `audit` spec beside your models records column-level statistics that models do not track — sentinels, frozen feeds, heavy tails, and clock spacing — in roughly 14 KiB of state per column.
 
-1. **Put an `audit` spec in the bank beside the models,** with
-   `rheon.spec.audit(name, columns=[...])`. Give it every feature and the
-   target, and the models' [clock](../GLOSSARY.md#time) keywords. An audit
-   fits nothing and predicts nothing.
-2. **Fit the bank over the stream,** with `bank.fit(query)` to learn from
-   every row and keep only the [state](../GLOSSARY.md#saving-and-serving),
-   or with `bank.fit_predict_batches(query)` to keep each row's
-   prediction too.
-3. **Call `bank.check()`.** It returns one row per problem, the worst
-   first.
-4. **Fix each finding with Polars, in the query before the bank.** Each
-   finding's `message` says what is wrong and, for most codes, what to do.
-   It ends with a link to the
-   section of [docs/DATA-QUALITY.md](../DATA-QUALITY.md) that its `code`
-   names. That section shows what the problem does to each model and how to
-   fix it.
+1. **Add an `audit` spec to the bank beside your models** with `rheon.spec.audit(name, columns=[...])`. Pass every feature, every target, and the same [clock](../GLOSSARY.md#time) settings your models use. An audit fits no model and produces no predictions.
+2. **Stream the data through the bank.** Call `bank.fit(query)` to keep only the [state](../GLOSSARY.md#saving-and-serving), or `bank.fit_predict_batches(query)` if you also want per-row predictions.
+3. **Call `bank.check()`.** It returns one finding per problem, ordered from most to least severe.
+4. **Clean each fault in Polars before the bank.** Each finding's `message` explains what went wrong, suggests a fix for most codes, and links directly to the matching section of [DATA-QUALITY.md](../DATA-QUALITY.md) named by `code`.
 
-Here is a stream with three faults planted, fitted by a ridge regression
-with an audit beside it. `x1` is `-999` where it was not measured, `x2` is
-the same value on every row, and `x3` is null on 30% of the rows. This
-code builds its own data:
+The script below plants three faults in a synthetic quote stream — `-999` sentinels in `x1`, a constant `x2`, and 30% nulls in `x3` — then runs a ridge regression alongside an `audit` spec:
+
+<details>
+<summary>Generate synthetic input data (<code>quotes.parquet</code>)</summary>
 
 ```python
 import numpy as np
 import polars as pl
-from rheon import polars as rp
 
-# Quotes, a row a second, with the three faults planted.
+# Generate 20,000 one-second quotes with three planted data-quality faults.
 rng = np.random.default_rng(1)
 n = 20_000
 x0, x1, x3 = rng.standard_normal((3, n))
@@ -78,29 +38,37 @@ pl.DataFrame(
     {
         "t": np.arange(n, dtype=float),
         "x0": x0,
-        "x1": np.where(rng.random(n) < 0.05, -999.0, x1),  # -999 where it was not measured
-        "x2": np.full(n, 1.0),  # one value on every row
-        "x3": np.where(rng.random(n) < 0.3, np.nan, x3),  # null on 30% of the rows
+        "x1": np.where(rng.random(n) < 0.05, -999.0, x1),  # -999 sentinel on 5% of rows
+        "x2": np.full(n, 1.0),  # constant feature on every row
+        "x3": np.where(rng.random(n) < 0.3, np.nan, x3),  # null on 30% of rows
         "y": y,
     }
 ).fill_nan(None).write_parquet("quotes.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
+
 quotes = pl.scan_parquet("quotes.parquet")
 
-# 1. An audit beside a ridge regression, both fitted over the stream.
+# 1. Pair an audit spec with a ridge spec sharing the same clock settings.
 features = ["x0", "x1", "x2", "x3"]
 audit = rp.spec.audit("audit", columns=[*features, "y"], clock="t", gap_cap=5.0)
 model = rp.spec.ewridge(
     "ridge", targets=["y"], features=features, clock="t", gap_cap=5.0, half_life=600.0
 )
 bank = rp.ModelBank([audit, model])
-bank.fit(quotes)  # 2. learn from every row; keep only the state
+bank.fit(quotes)  # 2. stream all rows lazily, retaining only bank state
 
-# 3. The findings, and the advice the worst one gives.
-findings = bank.check()  # one row per problem, the worst first
+# 3. Inspect findings sorted by severity and print the top finding's remedy.
+findings = bank.check()  # one row per finding, worst first
 shown = findings.select("severity", "code", "spec", "column", pl.col("value").round_sig_figs(3))
 for row in shown.iter_rows():
     print(*row)
-print(findings.row(0, named=True)["message"])  # what is wrong, and the section of DATA-QUALITY.md on it
+print(findings.row(0, named=True)["message"])  # diagnostic explanation and DATA-QUALITY.md link
 ```
 
 ```text
@@ -115,68 +83,39 @@ column 'x2' took one value (1) on every usable row of the stream: as a feature i
 
 ## Read the findings
 
-**Each finding is a row, the worst first.** Its `severity` is `error` (the
-model cannot learn), `warning` (the fit is unreliable) or `info` (worth
-knowing, and often fine). Its `code` names the check, such as `missing`,
-`constant`, `collinear` or `leakage`. The `spec`, `group` and `column` say
-where it was found, the measured `value` sits beside its `threshold`, and
-the `message` says what is wrong and, for most codes, what to do. The guide
-[docs/DATA-QUALITY.md](../DATA-QUALITY.md) lists every code under the problem it belongs to, and the docstring of
-[`ModelBank.check`](https://rheon-dev.github.io/rheon/rheon.html#rheon.polars.ModelBank.check)
-lists every check with its threshold.
+**Each row represents one finding, sorted worst first.** `severity` is `error` (the model cannot learn), `warning` (the fit is unreliable), or `info` (worth inspecting, though often expected). `code` names the check (`missing`, `constant`, `collinear`, `leakage`, and so on). `spec`, `group`, and `column` pinpoint where the fault occurred, `value` sits beside its `threshold`, and `message` explains the problem and links to [DATA-QUALITY.md](../DATA-QUALITY.md). See the [`ModelBank.check`](https://rheon-dev.github.io/rheon/rheon.html#rheon.polars.ModelBank.check) docstring for the complete list of codes and thresholds.
 
-**A finding's `value` gives the number measured,** here the share
-missing, the share of the commonest value, a standard deviation of 0, or
-the robust z of the farthest value. Each check reads the values a model can learn
-from. Like a model, it counts NaN, ±inf and any magnitude above `1e100` as
-[null](../GLOSSARY.md#the-model-bank-and-what-it-reads).
+**`value` reports the measured quantity on usable inputs.** Depending on the check, it holds the missing fraction, the share of the most common value, a standard deviation of 0, or the farthest robust z-score. Checks enforce the exact same usable numeric range as models ([the range of numbers](../DATA-QUALITY.md#the-range-of-numbers)):
 
-**Each finding names the spec that found it.** In the recipe, the audit
-sees every fault: `x2` is constant, `-999` is 4.6% of `x1`'s values, and
-`x3` is missing on 30% of the rows. The ridge regression sees the two
-faults it can measure, the constant feature and the missing one. It cannot
-see the sentinel, because to a model `-999` is a number like any other.
-The sentinel also gives `x1` heavy tails: one value 951 robust standard
-deviations from the median (a robust standard deviation is the median
-absolute deviation times 1.4826).
+- In features and targets, NaN, ±inf, and magnitudes above `1e100` count as [null](../GLOSSARY.md#the-model-bank-and-what-it-reads).
+- In a weight column, usable values are exact `0` or finite magnitudes between `1e-100` and `1e100`. Nonzero weights below `1e-100` in magnitude (positive or negative) count as null, just as values past `1e100` do, so the bank skips those rows and counts them as missing in its summary.
+- In a float clock column, values exceeding `1e100` in magnitude are refused row by row (just like null, NaN, and infinite clocks), and a `label_clock` value past `1e100` never arrives.
 
-**The audit and the model can give one fault different severities.** The
-audit reports `x3`'s gaps as `info`, and the model as a `warning`. An
-audit knows no roles, and a gap in a target can be a design, where a gap
-in a feature skips the row.
+**Each finding identifies which spec detected it.** In the output above, `audit` catches every planted fault: `x2` is constant, `-999` accounts for 4.6% of `x1`, and `x3` is missing on 30% of rows. The ridge spec catches the constant and missing features, but cannot flag `-999` because models treat in-range sentinels as ordinary numbers. That sentinel also triggers `heavy_tails` on `x1` at 951 robust standard deviations from the median (where one robust standard deviation equals `1.4826` times the median absolute deviation).
 
-**`check()` reads only the groups still open.** A group closed under
-`group_close` has left the bank with its sums, so no finding comes from
-it. An audit refuses `group_close`, so an audit's findings cover every
-group.
+**An audit and a model can assign different severities to the same column.** Here `audit` reports `x3`'s gaps as `info`, whereas `ridge` reports them as `warning`. An audit does not know column roles — gaps in a target are often intentional, whereas a null feature skips the entire row.
+
+**`check()` inspects only groups that remain open.** Any group closed via `group_close` has already left the bank, so no model finding comes from it. Because `audit` refuses `group_close`, an audit spec still covers every group in the stream.
 
 ## Find a duplicated column
 
-An audit given `pairs=True` keeps each pair of columns' correlation and
-the rows on which the two are equal. `bank.check()` reads them for its
-[`duplicate`](../DATA-QUALITY.md#duplicate) finding.
+Pass `pairs=True` to an `audit` spec to track pairwise correlations and exact-equality rates across its columns. `bank.check()` uses those counts to emit [`duplicate`](../DATA-QUALITY.md#duplicate) findings.
 
-1. **Give the audit `pairs=True`,** with the columns you suspect among
-   its `columns`.
-2. **Fit the bank over the stream.**
-3. **Call `bank.check()`.** A duplicated column gives a `duplicate` row
-   for each group in which it was found.
+1. **Enable `pairs=True` on the audit spec** and include all columns you suspect may duplicate one another in `columns`.
+2. **Stream the data through the bank.**
+3. **Call `bank.check()`.** Each duplicated column produces a `duplicate` finding per group where it appears.
 
-This code adds to
-`df` a copy of `x0` in cents, recorded with a little noise of its own,
-audits it per stock, and prints what `check()` finds. It uses `df` from
-[Example data](../EXAMPLE-DATA.md), and `np` and `rp` from the
-code in [Run the check after a pass](#run-the-check-after-a-pass):
+This script adds a noisy cents-scaled copy of `x0` to `df` from [Example data](../EXAMPLE-DATA.md), audits each stock with `pairs=True`, and prints every finding. It reuses `np` and `rp` from [Run the check after a pass](#run-the-check-after-a-pass):
 
 ```python
-# x0 again, in cents and with a little noise: a duplicate planted in each of the four stocks.
+# Plant a scaled, slightly noisy duplicate of x0 across all four stocks.
 rng = np.random.default_rng(2)
 copied = df.with_columns(x0_cents=pl.col("x0") * 100 + pl.Series(rng.normal(0.0, 0.01, df.height)))
 audit = rp.spec.audit("audit", columns=["x0", "x1", "x0_cents", "y"], clock="t", gap_cap=300.0,
                       pairs=True, group="stock_id")
 bank = rp.ModelBank([audit])
-bank.fit_predict(copied)                          # the output record holds weight_sum alone
-problems = bank.check()                           # sentinel, frozen, few_values, random_walk, heavy_tails, duplicate, ...
+bank.fit_predict(copied)                          # audit output contains only weight_sum
+problems = bank.check()                           # checks sentinel, frozen, few_values, random_walk, heavy_tails, duplicate, ...
 for row in problems.select("severity", "code", "group", "column").iter_rows():
     print(*row)
 ```
@@ -190,32 +129,18 @@ warning duplicate b3 x0_cents
 
 ## Read every group as one stream
 
-`bank.audit()` reads the audit's counts as a table, and its
-[docstring](https://rheon-dev.github.io/rheon/rheon.html#rheon.polars.ModelBank.audit)
-defines each column.
+Call `bank.audit()` to inspect the raw statistics behind `bank.check()`. Its [docstring](https://rheon-dev.github.io/rheon/rheon.html#rheon.polars.ModelBank.audit) defines every column in the returned table.
 
-1. **Call `bank.audit()`.** It returns one row per
-   [group](../GLOSSARY.md#the-model-bank-and-what-it-reads) and column.
-   `table="pairs"` gives one row per group and pair of columns, and
-   `table="clock"` one row per group for the clock.
-2. **Call `bank.audit(pooled=True)` to read every group as one stream.**
-   Groups merge into one audit: the counts exactly, the moments to rounding,
-   and the repeats past `distinct_cap` and the median within the bounds the
-   docstring of
-   [`rheon.spec.audit`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.audit)
-   gives.
+1. **Call `bank.audit()`** for one row per [group](../GLOSSARY.md#the-model-bank-and-what-it-reads) and column. Pass `table="pairs"` for one row per group and column pair, or `table="clock"` for per-group clock diagnostics.
+2. **Pass `pooled=True` to combine all groups into one stream.** Counts merge exactly, moments merge to floating-point rounding, and distinct counts past `distinct_cap` plus medians merge within the accuracy bounds documented on [`rheon.spec.audit`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.audit).
 
-This code reads the audit of [Find a
-duplicated column](#find-a-duplicated-column) per stock and pooled, and
-holds the pooled mean of `x0` to numpy's over all of `df`'s rows. It uses
-`bank` from that code and `df` from
-[Example data](../EXAMPLE-DATA.md):
+This script reads the per-stock and pooled audit tables from [Find a duplicated column](#find-a-duplicated-column) and checks the pooled mean of `x0` against NumPy on `df` from [Example data](../EXAMPLE-DATA.md):
 
 ```python
 columns = bank.audit()                            # one row per (group, column)
-pairs = bank.audit(table="pairs")                 # one row per (group, pair of columns)
-clock = bank.audit(table="clock")                 # one row per group: duplicate stamps, gaps, the steps' spread
-everything = bank.audit(pooled=True)              # the four groups as one stream
+pairs = bank.audit(table="pairs")                 # one row per (group, column pair)
+clock = bank.audit(table="clock")                 # one row per group: duplicate stamps, gaps, step spread
+everything = bank.audit(pooled=True)              # merge all four groups into one stream
 x0 = everything.filter(pl.col("column") == "x0").row(0, named=True)
 print("rows per stock:", columns.filter(pl.col("column") == "x0")["rows_fed"].to_list())
 print(f"pooled: {x0['rows_fed']} rows, mean {x0['mean']:.6f}; numpy over df: {np.mean(df['x0'].to_numpy()):.6f}")
@@ -228,37 +153,17 @@ pooled: 400 rows, mean -0.036620; numpy over df: -0.036620
 
 ## Count a column's distinct values past the cap
 
-An audit counts a column's distinct values exactly up to `distinct_cap`,
-256 by default. Past it, `n_unique` is null. A column of account or
-instrument ids passes the cap at once, and a feed that starts repeating a
-few ids is a fault no model sees. A HyperLogLog++ sketch counts the
-distinct values in a fixed `2^p` bytes a column, with a relative standard
-error of about `1.04 / sqrt(2^p)`. The docstring of
-[`rheon.spec.audit`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.audit)
-gives its estimate and its memory.
+By default, an audit tracks exact distinct values up to `distinct_cap` (256), after which `n_unique` becomes null. High-cardinality columns such as account or instrument IDs exceed 256 almost immediately, hiding feed faults that begin repeating a handful of IDs. Enabling a HyperLogLog++ sketch estimates cardinality in a fixed `2^p` bytes per column with relative standard error near `1.04 / sqrt(2^p)`. See [`rheon.spec.audit`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.audit) for exact sizing and error bounds.
 
-1. **Give the audit `distinct_precision=p`,** from 8 to 16. At 12 the
-   sketch takes 4 KiB a column, and its error is about 1.6%.
-   `bank.audit()` gains `approx_n_unique` beside `n_unique`, and each
-   output row gains `approx_n_unique_<col>`, read before the row joins
-   the sketch.
-2. **To count over recent rows only, add `distinct_window_rows=W`,** or
-   `distinct_window_size=` for a span of the clock. The sketch then counts
-   the values in the window before each row, and the audit's other counts
-   stay over the whole stream. Use a second audit for the window, so the
-   first keeps the whole stream's count.
-3. **Fit the bank with `bank.fit_predict_batches(query)`,** which keeps
-   each row's output, and read the whole stream's count with
-   `bank.audit(spec=name)`.
-4. **Read each row's windowed count.** A count that falls far below its
-   usual level marks a feed that repeats a few values.
+1. **Set `distinct_precision=p`** between 8 and 16. At `p = 12`, the sketch uses 4 KiB per column with roughly 1.6% error. `bank.audit()` adds `approx_n_unique` beside `n_unique`, and each output row gains `approx_n_unique_<col>`, evaluated before the current row enters the sketch.
+2. **Add `distinct_window_rows=W` (or `distinct_window_size=` in clock units) to monitor recent cardinality.** Only the distinct-value sketch is limited to that window. All other audit statistics remain over the full stream. Pair a whole-stream audit with a windowed audit if you need both counts.
+3. **Stream with `bank.fit_predict_batches(query)`** to keep per-row outputs, and inspect the whole-stream total with `bank.audit(spec=name)`.
+4. **Watch the per-row windowed count.** A sharp drop below its normal level flags a feed that has collapsed onto a small repeating set of values.
 
-This code makes trades from 5,000 accounts, with a feed that repeats 20 of
-them from row 15,000, and counts the accounts over the whole stream and
-over the last 1,000 rows:
+This script simulates trades across 5,000 accounts until row 15,000, when a faulty feed begins cycling through only 20 accounts, and tracks both full-stream and 1,000-row cardinality:
 
 ```python
-# Trades, a row a second: 5,000 accounts until row 15,000, then a feed that repeats 20 of them.
+# Generate 20,000 trades: 5,000 active accounts until row 15,000, then only 20 repeating accounts.
 rng = np.random.default_rng(3)
 n = 20_000
 account = rng.integers(0, 5_000, n)
@@ -266,19 +171,19 @@ account[15_000:] = rng.integers(0, 20, n - 15_000)
 pl.DataFrame({"t": np.arange(n, dtype=float), "account": account.astype(float)}).write_parquet("trades.parquet")
 trades = pl.scan_parquet("trades.parquet")
 
-# 1 and 2. A sketch over the whole stream, and one over the last 1,000 rows.
+# 1 and 2. Run a full-stream HyperLogLog++ sketch alongside a 1,000-row windowed sketch.
 whole = rp.spec.audit("whole", columns=["account"], clock="t", gap_cap=5.0, distinct_precision=12)
 recent = rp.spec.audit("recent", columns=["account"], clock="t", gap_cap=5.0, distinct_precision=12,
                        distinct_window_rows=1_000)
 bank = rp.ModelBank([whole, recent])
 out = pl.concat(bank.fit_predict_batches(trades))
 
-# 3. The whole stream's count, beside the exact count Polars makes in memory.
+# 3. Compare the full-stream sketch estimate against Polars' exact in-memory count.
 counts = bank.audit(spec="whole").row(0, named=True)
 exact = trades.select(pl.col("account").n_unique()).collect().item()
 print(f"n_unique {counts['n_unique']}, approx_n_unique {counts['approx_n_unique']}, exact {exact}")
 
-# 4. Each row's count over the 1,000 rows before it, every 2,500 rows.
+# 4. Sample the trailing 1,000-row distinct account count every 2,500 rows.
 window = out.select("t", pl.col("recent").struct.field("approx_n_unique_account"))
 for t, count in window.gather_every(2_500, offset=2_500).iter_rows():
     print(f"row {t:>6.0f}: {count:>4} accounts in the last 1,000 rows")
@@ -295,25 +200,28 @@ row  15000:  908 accounts in the last 1,000 rows
 row  17500:   20 accounts in the last 1,000 rows
 ```
 
-The column passed the cap of 256, so `n_unique` is null. The sketch reads
-4,678 accounts against the exact 4,779, 2.1% low, near its standard error.
-The window reads about 910 accounts on each row before row 15,000, where
-1,000 draws from 5,000 accounts give 906 on average. Row 15,000 reads the
-rows before the fault. By row 17,500 the window reads 20, the accounts the
-faulty feed repeats.
+Because `account` exceeds `distinct_cap` (256), `n_unique` is null. The sketch estimates 4,678 accounts against the exact 4,779 (2.1% low, near its theoretical standard error). Before row 15,000, the 1,000-row window holds roughly 910 accounts (the expectation for 1,000 draws from 5,000 accounts is 906). Row 15,000 reflects only the rows before the fault, and by row 17,500 the window drops cleanly to 20 accounts.
+
+## Key parameters
+
+Control what `rp.spec.audit` tracks and how `bank.audit()` reports it with these main parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `columns` | required | Lists every feature and target column to audit; `audit` takes `columns` instead of `features` and `targets`. |
+| `pairs` | `False` | Tracks pairwise correlations and exact-equality counts so `bank.check()` can emit `duplicate` findings (`O(k²)` state). |
+| `distinct_cap` | `None` (`256`) | Exact distinct-value counter cap per column (1 to 65,536); past this cap `n_unique` becomes null. |
+| `distinct_precision` | `None` (off) | Enables a HyperLogLog++ sketch at precision `8` to `16` (`2^p` bytes per column) and emits `approx_n_unique`. |
+| `distinct_window_rows` / `distinct_window_size` | `None` | Limits only the HyperLogLog++ sketch to a trailing row count or clock span; mutually exclusive and needs `distinct_precision`. |
+| `pooled` (on `bank.audit`) | `False` | Merges all active groups into one combined stream summary. |
 
 ## Check that it worked
 
-**Fix the query, run the pass again on a bank that starts with nothing
-learned, and call `check()` again.** A fault that is fixed gives no
-finding. Here the sentinel is made null, so the model skips those rows,
-and the constant feature is left out. This code uses `quotes` from the
-code in [Run the check after a
-pass](#run-the-check-after-a-pass):
+**Apply your fixes in Polars, refit on a new bank, and call `check()` again.** Resolved faults disappear from the table. Here, converting `-999.0` to null causes the model to skip unmeasured rows, and dropping `x2` removes the constant feature. This script reuses `quotes` from [Run the check after a pass](#run-the-check-after-a-pass):
 
 ```python
-fixed = quotes.with_columns(x1=pl.when(pl.col("x1") == -999.0).then(None).otherwise(pl.col("x1")))   # the sentinel made null
-kept = ["x0", "x1", "x3"]                                                                         # the constant x2 left out
+fixed = quotes.with_columns(x1=pl.when(pl.col("x1") == -999.0).then(None).otherwise(pl.col("x1")))   # convert -999 sentinel to null
+kept = ["x0", "x1", "x3"]                                                                         # drop constant feature x2
 bank = rp.ModelBank([
     rp.spec.audit("audit", columns=[*kept, "y"], clock="t", gap_cap=5.0),
     rp.spec.ewridge("ridge", targets=["y"], features=kept, clock="t", gap_cap=5.0, half_life=600.0),
@@ -328,7 +236,22 @@ warning missing ridge x3 0.3
 info missing audit x3 0.3
 ```
 
-The sentinel, its heavy tail and the constant feature give no finding.
-`x3`'s gaps remain, since the fix leaves them: [Null
-values](../DATA-QUALITY.md#null-values) compares the ways to handle a
-feature missing on many rows.
+The sentinel, its heavy tail, and the constant feature are all gone. Only `x3`'s gaps remain because we left them untouched.
+
+| what you see | what it means | what to do |
+|---|---|---|
+| `not_checked` finding for `collinear` or `leakage` | NumPy is not installed, so Gram-based checks were skipped | install `rheon[polars,numpy]` and run `bank.check()` again |
+| `audit` reports `info` while a model reports `warning` on the same column | `audit` does not know feature vs. target roles, whereas models skip rows on null features | clean feature nulls first; see [Null values](../DATA-QUALITY.md#null-values) |
+| `n_unique` is null in `bank.audit()` | column cardinality exceeded `distinct_cap` (256 by default) | set `distinct_precision=12` to read `approx_n_unique` past the cap |
+| `ValueError` refusing `half_life`, `weight`, or `group_close` on `audit` | `audit` counts every row undecayed across all groups | omit those options on `audit`, and include any weight column in `columns` |
+
+To monitor feature drift, correlation changes, or missingness row by row during a run instead of auditing after a pass, switch to `emit_feature_health=True` in [Check feature health](check-feature-health.md) or watch feed cadence in [Watch a feed's timing](watch-a-feeds-timing.md).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Data quality reference](../DATA-QUALITY.md) — every finding code, threshold, and remedy.
+- [`audit` model reference](../models/covariance-and-moments.md#audit--what-a-streams-columns-hold) — exact algorithms, sketch bounds, and memory footprint.
+- [Output fields for `audit`](../OUTPUTS.md#audit) — per-row fields emitted when `distinct_precision` is set.
+- [How data quality checks work](../explanation/how-data-quality-checks-work.md) — why each check runs from bank state without re-scanning rows.

@@ -139,3 +139,77 @@ def test_run_tells_a_block_that_runs_from_one_that_does_not(tmp_path):
     assert (first, ok) == (1, None)
     assert second == 5
     assert error is not None and "NameError" in error
+
+
+def test_display_math_counts_no_prose_words_and_no_semicolon_hits():
+    long_eq = " + ".join(f"w_{i} x_{i}" for i in range(60))
+    text = (
+        "## Update\n\n"
+        "The weight updates on each row.\n\n"
+        "$$\n"
+        f"W' = \\lambda W + w \\; , \\quad {long_eq}\n"
+        "$$\n\n"
+        "$$ \\beta = (X^\\top W X + \\rho I)^{-1} X^\\top W y \\; $$\n"
+    )
+    numbers, sentences = review.measure(text)
+    assert numbers["prose words"] == 6
+    assert numbers["sentences"] == 1
+    assert numbers["45+"] == 0
+    assert [line for line, _, _ in sentences] == [3]
+    assert hits(text, 1) == []
+    assert hits(text, 3) == []
+
+
+def test_inline_math_counts_as_one_symbol_word_and_preserves_currency_and_code():
+    text = (
+        "## Decay\n\n"
+        "The weight $W' = \\lambda W + w$ decays fast.\n\n"
+        "Spend \\$100 and check `$HOME` with $a \\; b$ today.\n\n"
+        "```python\n"
+        "price = '$10 and $20'\n"
+        "```\n"
+    )
+    numbers, sentences = review.measure(text)
+    assert [w for _, w, _ in sentences] == [5, 8]
+    assert "$100" in sentences[1][2]
+    assert "`$HOME`" in sentences[1][2]
+    assert numbers["code blocks"] == 1
+    assert hits(text, 3) == []
+    # Fenced code is untouched by _mask_math and line count is preserved.
+    masked = review._mask_math(text)
+    assert len(masked.splitlines()) == len(text.splitlines())
+    assert "price = '$10 and $20'" in masked
+    assert "`$HOME`" in masked
+    assert "\\$100" in masked
+
+
+def test_no_opener_catches_heading_jumping_straight_into_display_math():
+    text = (
+        "## Bare equation\n\n"
+        "$$\n"
+        "W' = \\lambda W + w\n"
+        "$$\n\n"
+        "## Single-line equation\n\n"
+        "$$W' = \\lambda W + w$$\n"
+    )
+    found = hits(text, 1)
+    assert len(found) == 2
+    assert found[0].startswith("## Bare equation")
+    assert found[1].startswith("## Single-line equation")
+
+
+def test_account_ignores_numbers_and_tokens_inside_math():
+    old = "Give `half_life=600.0` to 1,000 rows with $\\beta_0 = 0$.\n"
+    new = (
+        "Give `half_life=600.0` to 1,000 rows with\n\n"
+        "$$\n"
+        "\\beta_0 + \\beta_1 x_2 = (X^\\top W X + \\rho I_3)^{-1} X^\\top W y\n"
+        "$$\n"
+    )
+    summary = {
+        kind: (before, after, lost, added)
+        for kind, before, after, lost, added in review.account(old, new)
+    }
+    assert summary["names"] == (1, 1, [], 0)
+    assert summary["numbers"] == (2, 2, [], 0)
+    assert summary["links"] == (0, 0, [], 0)

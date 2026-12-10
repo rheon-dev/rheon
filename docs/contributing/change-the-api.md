@@ -1,20 +1,21 @@
 <!-- kind: how-to -->
 # Change the public API
 
-This how-to is for a contributor who adds, renames or removes a public
-name of rheon, or changes a default, and must see the change as a
-diff and ship it in the right kind of release.
+This how-to is for a contributor who adds, renames, or removes a public
+name in rheon, or changes a default. It shows how to inspect the surface
+diff and choose the matching release kind.
 
-**A change to the public API can break a user with no error at all.**
+**A change to the public API can break a user without any error.**
 A changed default silently changes users' numbers,
 which is worse than breaking their code. A renamed output field fails as a
-`StructFieldNotFoundError` in someone else's pipeline. So one snapshot test,
+`StructFieldNotFoundError` in someone else's pipeline. One snapshot test,
 `tests/test_api_surface.py`, renders the entire public surface to text and
-compares it with a checked-in file, `tests/api_surface.txt`. Every change
-to it is a diff someone has to accept. A rename shows up as `- pred_y__r1e-06 / + pred_y__r0.000001` in the pull
-request, where a reviewer decides whether it is intended, and which
-release it needs. Accidental changes fail, and deliberate ones are
-visible. `tests/test_golden_pipeline.py` does the same for the numbers.
+compares it with the checked-in `tests/api_surface.txt`. Every change
+becomes a diff a reviewer must accept. A rename appears as `- pred_y__r1e-06 / + pred_y__r0.000001` in the pull
+request, where a reviewer checks whether it is intended and which
+release it needs. Accidental changes fail, and deliberate ones stay
+visible. `tests/test_golden_pipeline.py` enforces the same visibility for
+model outputs.
 
 ## Prerequisites
 
@@ -55,9 +56,9 @@ release.
 6. **Declare the change in the CHANGELOG**, under `[Unreleased]`, with
    what moved and by how much.
 7. **If a default changes in a minor release, record the departure.**
-   Give the setting that restores the old default, say *against the
-   policy* in the CHANGELOG entry with the setting as `` `name=value` ``,
-   and add a row and a paragraph to [Defaults changed in a minor
+   Document the setting that restores the old default and include
+   *against the policy* with `` `name=value` `` in the CHANGELOG entry.
+   Add a matching row and paragraph to [Defaults changed in a minor
    release](../VERSIONS.md#defaults-changed-in-a-minor-release).
    `test_a_change_against_the_policy_is_on_the_policy_page`
    (`tests/test_released_state.py`) holds the CHANGELOG entry to that
@@ -94,11 +95,12 @@ The refusals are tables and stubs, on both sides:
 Add the old name to the table that fits, with the new name in the message,
 and a test that the refusal names it.
 
-A minor release can still read an old name for a release, if it needs to,
-by warning with `rheon.RheonDeprecationWarning`, a `DeprecationWarning`
-that names the new spelling, and the next major refuses the name as above.
-No name of the API is read that way now. The environment variables' names
-from before the rename are, until the next major release.
+A minor release can still accept an old name for one release cycle when
+needed. It emits `rheon.RheonDeprecationWarning` (a `DeprecationWarning`
+naming the new spelling), and the next major release refuses the old name
+through those refusal tables. No name in the public API uses that fallback
+today. The pre-rename environment variable names do, until the next major
+release.
 
 ## Add a spec parameter
 
@@ -112,8 +114,8 @@ on PyPI, and an older release refuses a keyword it does not take.
    under the next minor release. An older release is then not asked to
    build it, and the test stops excusing the release as soon as that
    release is on PyPI.
-2. **For a new model kind, enter it in `INTRODUCED`** in the same file,
-   the same way.
+2. **For a new model kind, enter it in `INTRODUCED`** in the same file
+   under the next minor release.
 3. **Leave the entries when you release.**
    `scripts/release_version.py --publish` refuses to publish a version
    older than one named there, since the test would then expect that

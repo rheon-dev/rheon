@@ -1,78 +1,62 @@
 <!-- kind: how-to -->
 # Check the health of a model's features
 
-This how-to is for anyone who fits a linear model on a stream whose
-feature columns can go stale, as a feed that stops and is carried forward
-does. It watches each feature's spread and level as the stream runs, and
-flags a stale or moved feature long before the coefficient on it runs away.
+Use this guide when fitting a linear model on a stream whose feature feeds can freeze, drift in level, or change distribution silently. You will monitor each feature's spread and mean with `emit_feature_health`, detect distribution-shape shifts with rolling two-sample Kolmogorov-Smirnov tests, and catch feed failures long before regression coefficients diverge.
 
 ## Prerequisites
 
-These steps need the library and a linear model with features:
+Before running these steps, make sure you have:
 
-- rheon installed with Polars, and numpy to make the example's data.
-- A [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) of one of the
-  linear models with features, such as `rls` or `ewridge`, which take
-  `emit_feature_health`. [What each costs, and which models take
-  it](../DIAGNOSTICS.md#what-each-costs-and-which-models-take-it) lists
-  them.
-- A spec whose fit forgets (a finite `half_life` or a `window_size`), or
-  a finite `feature_health_half_life`: the switch is refused where its
-  memory is the whole stream.
+- rheon installed with Polars, plus NumPy for generating the example streams.
+- A linear [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) with features (such as `rls` or `ewridge`) that supports `emit_feature_health` ([What each costs, and which models take it](../DIAGNOSTICS.md#what-each-costs-and-which-models-take-it)).
+- Either a decaying fit (finite `half_life` or `window_size`) or an explicit finite `feature_health_half_life`. `emit_feature_health` is refused when its memory spans the entire stream without decay.
 
 ## Watch each feature's spread and level
 
-A feed that stops and is carried forward is still a number on every row,
-so no residual shows it. A fit that keeps sums, such as `rls`, then sees a
-column that no longer varies, and its coefficient on that column winds up.
-`emit_feature_health` compares each feature's spread and mean at the fit's
-memory with those at four times it. [Are its features
-healthy?](../DIAGNOSTICS.md#are-its-features-healthy) defines both fields
-and their thresholds.
+A frozen feed carried forward by an as-of join stays numeric on every row, so residuals alone may not reveal the failure immediately. Meanwhile, recursive-sum fits such as `rls` see zero variation in that column, letting its coefficient drift and eventually blow up. `emit_feature_health` compares each feature's spread and mean at the model's memory against a reference memory four times longer ([Are its features healthy?](../DIAGNOSTICS.md#are-its-features-healthy)).
 
-1. **Turn on `emit_feature_health=True` in the spec.** Each row gains
-   `spread_ratio_<feature>` and `mean_shift_<feature>` for each feature,
-   read before the row. A steady feature reads about 1 and 0.
+1. **Enable `emit_feature_health=True` on the spec.** Each row gains `spread_ratio_<feature>` and `mean_shift_<feature>` per feature, evaluated before the row is learned. Healthy features stay near `1` and `0`.
 2. **Run the query.**
-3. **Flag the rows where `spread_ratio_<feature>` falls outside 0.5 to
-   2,** and those where `|mean_shift_<feature>|` passes 0.3. No row of a
-   clean feature passed the first at a half-life of 200, and every move of
-   one spread passed the second within 190 rows.
-4. **Read the first flagged row of each feature.** Under `embargo`, the
-   fields lag the feed by the embargo, since each row's features are
-   folded when the row is released.
+3. **Flag rows where `spread_ratio_<feature>` leaves `[0.5, 2]`** or where `|mean_shift_<feature>|` exceeds `0.3`. At `half_life=200`, clean features never crossed `[0.5, 2]`, and every 1-sigma level shift crossed `0.3` within 190 rows.
+4. **Inspect the first flagged row per feature.** Under `embargo`, feature-health metrics lag the raw feed by the embargo because rows fold into feature trackers only upon release.
 
-This code holds `x1` at its last value for 3,000 rows, as a feed that
-stopped would, fits `rls`, and prints when `x1`'s spread collapsed beside
-when `rls`'s coefficient on it ran away:
+This script freezes `x1` at its row-299 value for 3,000 rows, fits `rls`, and compares when `spread_ratio_x1` flags the freeze against when `rls`'s slope on `x1` diverges:
+
+<details>
+<summary>Generate synthetic input data (<code>feed.parquet</code>)</summary>
 
 ```python
 import numpy as np
 import polars as pl
 
-from rheon import polars as rp
-
-# y = x0 + 0.5 x1 + noise. x1's feed stops at row 300 and comes back at row 3,300; the join that
-# built the table carried its last value forward.
+# Generate 3,500 rows of y = x0 + 0.5 x1 + noise where x1 freezes between rows 300 and 3,300.
 rng = np.random.default_rng(3)
 n = 3_500
 t = np.arange(n, dtype=float)
 x0, x1 = rng.standard_normal((2, n))
 y = x0 + 0.5 * x1 + 0.2 * rng.standard_normal(n)
-# The fault: x1 held at its row-299 value until row 3,300.
+# Simulate a stale carried-forward feed on x1 from row 300 through row 3,299.
 held = (t >= 300) & (t < 3_300)
 pl.DataFrame({"t": t, "x0": x0, "x1": np.where(held, x1[299], x1), "y": y}).write_parquet("feed.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
+
 feed = pl.scan_parquet("feed.parquet")
 
-# 1 and 2. rls, with its coefficients and each feature's health on every row.
+# 1 and 2. Fit RLS with per-row coefficients and feature-health diagnostics.
 model = rp.spec.rls(
     "m", targets=["y"], features=["x0", "x1"], clock="t", gap_cap=5.0, half_life=20.0,
-    coef_every=0,  # the coefficients on every row
+    coef_every=0,  # emit coefficients on every row
     emit_feature_health=True,  # spread_ratio_x0, spread_ratio_x1, mean_shift_x0, mean_shift_x1
 )
 out = feed.rheon.fit_predict([model]).rheon.unnest([model]).collect()
 
-# 3 and 4. When x1's spread collapsed, and when rls's coefficient on it ran away.
+# 3 and 4. Compare when spread_ratio_x1 flags the freeze vs. when coef_y_x1 diverges past 1.
 quiet = out.filter((pl.col("t") >= 300) & (pl.col("spread_ratio_x1") < 0.5))["t"].min()
 wound = out.filter((pl.col("t") >= 300) & (pl.col("coef_y_x1").abs() > 1.0))["t"].min()
 print(f"x1 held from row 300; its spread_ratio fell below 0.5 at row {quiet:.0f}")
@@ -91,40 +75,20 @@ rls's coefficient on x1 (0.5 in the data) passed 1 at row 1352
   row  3299: spread_ratio_x1 0.000, coefficient on x1 -4.61e+13
 ```
 
-The feed stops at row 300. `spread_ratio_x1` falls below 0.5 at row 358,
-2.9 half-lives in. By then the coefficient has moved to 0.33, wrong but
-plausible, and gives no sign of the fault. `rls`'s
-coefficient on `x1` passes 1 at row 1,352, 52.6 half-lives in, and by the
-time the feed returns it has blown up. The feature-health flag came about
-a thousand rows before the coefficient ran away.
+`spread_ratio_x1` drops below `0.5` at row 358 — just 2.9 half-lives after the freeze starts. At that point, the slope on `x1` has drifted only to `0.33`, still looking superficially plausible. The slope does not cross `1` until row 1,352 (52.6 half-lives later), before exploding by row 3,299. Feature health flags the fault nearly a thousand rows before the fit destabilizes.
 
 ## Test whether a feature's shape moved
 
-A feature can keep its mean and its spread and still change: a price
-that once moved by any amount now moves only by whole ticks, or a sensor
-that saturates. `spread_ratio` and `mean_shift` read the first two moments
-alone, so they miss it. A two-sample Kolmogorov-Smirnov test compares the
-whole distribution of a feature's older rows with its newest.
+A feature can keep its exact mean and variance while changing distribution — for instance, when a continuous quote quantizes onto whole ticks or a sensor saturates. Because `spread_ratio` and `mean_shift` inspect only the first two moments, they stay silent. A rolling two-sample Kolmogorov-Smirnov (KS) test compares the entire empirical distribution of older rows against recent rows.
 
-1. **Give `feature_ks_window_rows=W` and `feature_ks_recent_rows=R`.** Each
-   row gains `ks_stat_<feature>` and `ks_p_<feature>`: the test of the
-   `W − R` older rows of the last `W` against the newest `R`, read before
-   the row. The fields are null until `W` rows of positive weight have
-   arrived. The test needs no `emit_feature_health`, and works under
-   `half_life=inf`.
+1. **Set `feature_ks_window_rows=W` and `feature_ks_recent_rows=R`** (bounded by `max_state_bytes`). Each row gains `ks_stat_<feature>` and `ks_p_<feature>`, testing the `W − R` older rows against the newest `R` rows before learning the current row. Both fields stay null until `W` positive-weight rows arrive. This check works independently of `emit_feature_health` and also runs under `half_life=inf`.
 2. **Run the query.**
-3. **Flag the rows where `ks_p_<feature>` falls below 0.01.** The test
-   assumes the rows are independent, so a persistent feature, such as an
-   AR(1) at 0.9, passes it on half its rows or more. [Are its features
-   healthy?](../DIAGNOSTICS.md#are-its-features-healthy) defines the
-   fields, and the docstring of `rheon.spec` gives the rates measured.
+3. **Flag rows where `ks_p_<feature>` drops below `0.01`.** Note that KS assumes independent rows, so highly persistent features (such as an AR(1) at `0.9`) can cross `0.01` on half their rows or more. See [Are its features healthy?](../DIAGNOSTICS.md#are-its-features-healthy) and the `rheon.spec` docstring for measured rates.
 
-This code turns `x1` from a normal column into a coin of −1 and +1 at row
-3,000, with the same mean and spread, and counts the rows each check
-flags:
+This script switches `x1` at row 3,000 from a standard normal to a coin flip of `−1` and `+1` with identical mean (`0`) and variance (`1`), comparing KS flags against spread and level flags:
 
 ```python
-# x1 normal until row 3,000, then a coin of -1 and +1: the same mean and spread, in another shape.
+# Switch x1 at row 3,000 from N(0, 1) to a +/-1 coin flip (same mean and variance, new shape).
 rng = np.random.default_rng(5)
 n = 6_000
 x0, x1 = rng.standard_normal((2, n))
@@ -132,14 +96,14 @@ x1[3_000:] = rng.choice([-1.0, 1.0], n - 3_000)
 y = x0 + 0.5 * x1 + 0.2 * rng.standard_normal(n)
 pl.DataFrame({"t": np.arange(n, dtype=float), "x0": x0, "x1": x1, "y": y}).write_parquet("shape.parquet")
 
-# 1 and 2. The spread and level beside a test of the shape: the 400 rows before the last 200, against those 200.
+# 1 and 2. Combine spread/level health with a rolling KS test (400 older rows vs. 200 recent rows).
 model = rp.spec.ewridge(
     "m", targets=["y"], features=["x0", "x1"], clock="t", gap_cap=5.0, half_life=200.0,
     emit_feature_health=True, feature_ks_window_rows=600, feature_ks_recent_rows=200,
 )
 out = pl.scan_parquet("shape.parquet").rheon.fit_predict([model]).rheon.unnest([model]).collect()
 
-# 3. The rows each check flags, from row 600, where the test starts: before the change, while the window spans it, and after.
+# 3. Tally shape, spread, and level flags before, across, and after the transition at row 3,000.
 stretch = pl.when(pl.col("t") < 3_000).then(pl.lit("600-2999")).when(pl.col("t") < 3_600).then(pl.lit("3000-3599")).otherwise(pl.lit("3600-5999"))
 for f in ("x0", "x1"):
     flags = out.filter(pl.col("t") >= 600).group_by(stretch.alias("rows"), maintain_order=True).agg(
@@ -160,31 +124,46 @@ x1 rows 3000-3599: shape 417, spread 0, level 0
 x1 rows 3600-5999: shape  32, spread 0, level 0
 ```
 
-Neither the spread nor the level flags `x1` on any row. The test flags it
-on 417 of the 600 rows whose window holds rows from both sides of the
-change, from row 3,066 on. Once the whole window holds the coin, the
-test compares the coin with itself, and flags 32 of 2,400 rows, 1.3%,
-near the rate an unchanged feature gives at this cutoff. The flag says the
-shape moved, not that it stays moved: read the stretch it covers.
+Spread and level flags never fire on `x1`. Meanwhile, KS flags 417 of the 600 transition rows (starting at row 3,066) while the window straddles both distributions. Once the entire 600-row window holds the coin-flip regime, KS returns to baseline false alarms (`32` of `2,400`, or `1.3%`). Because KS flags the transition rather than staying permanently elevated, inspect the flagged window directly.
 
 ## Fix a feature that went wrong
 
-Choose the fix by which field flagged:
+Respond according to which diagnostic fired:
 
-| what flagged | what it means | what to do |
+| flag triggered | root cause | action |
 |---|---|---|
-| `spread_ratio_<feature>` below 0.5 | the feature stopped varying, as a stale feed carried forward does | in the query before the bank, null each value older than its own sampling interval, so the model skips the rows it did not observe ([Data quality](../DATA-QUALITY.md#constant-and-frozen-features) has the recipe). Or fit a model whose ridge does not fade, such as `ewridge`, which does not wind up |
-| `\|mean_shift_<feature>\|` that stays large | the feature moved to a new level | refit the model from the row `mean_shift` flagged, as [Detect a break](detect-a-break.md#date-a-break-with-a-test-run-once) refits from a crossing: a coefficient fitted at the old level may not hold at the new one |
+| `spread_ratio_<feature>` below `0.5` | feed froze and carried forward stale values | null stale observations older than their sampling interval in Polars before the bank ([Constant and frozen features](../DATA-QUALITY.md#constant-and-frozen-features)), or switch to `ewridge` whose constant ridge prevents blow-ups |
+| sustained large `\|mean_shift_<feature>\|` | feature level shifted to a new regime | refit from the flagged row as in [Detect a break](detect-a-break.md#date-a-break-with-a-test-run-once), because slopes fitted at the old level may no longer apply |
+
+## Key parameters
+
+Control spread, level, and rolling distribution-shape monitoring with these core feature-health parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `emit_feature_health` | `False` | Emits `spread_ratio_<feature>` and `mean_shift_<feature>` before each row is learned. |
+| `feature_health_half_life` | model's `half_life` | Short-horizon decay for spread and level ratios against a reference memory four times longer; required when model memory is unbounded. |
+| `feature_ks_window_rows` | `None` | Total positive-weight rows held per feature for the rolling two-sample KS shape test (emits `ks_stat_<feature>` and `ks_p_<feature>`). |
+| `feature_ks_recent_rows` | `None` | Number of newest rows in the KS window compared against the older `feature_ks_window_rows - feature_ks_recent_rows` rows. |
+| `max_state_bytes` | `256 KiB` | Per-group state cap that bounds buffered KS window rows alongside model state. |
 
 ## Check that it worked
 
-Run the query again on the fixed stream, and read the fields over the
-stretch that flagged. A healthy feature's `spread_ratio_<feature>` stays
-within 0.5 to 2, and its coefficient stays near its value before the
-stretch.
+Re-run the query after cleaning the input and verify that `spread_ratio_<feature>` stays inside `[0.5, 2]` and the affected coefficient stays stable across the repaired stretch.
 
 | what you see | what it means | what to do |
 |---|---|---|
-| `\|mean_shift\| > 0.3` on a few percent of rows of a slow-moving feature | a persistent feature wanders: an AR(1) at 0.95 passed 0.3 on 6% of rows | flag such a feature at 0.5, which it passed on 0.03% of rows |
-| the flag comes later than the feed's fault | the fields are read at `feature_health_half_life`, the fit's memory by default, and under `embargo` they lag the feed by the embargo: on a feed frozen at row 1,500 at a half-life of 20, the ratio fell below 0.5 at row 1,547, and under an embargo of 100 rows at row 1,646 | expect the lag, and date the fault from the flag less the embargo |
-| a refusal of `emit_feature_health` | the fit's memory is the whole stream (`half_life=inf` with no window), so both memories would be too | set `feature_health_half_life` to a finite value, or give the fit a finite `half_life` or a `window_size` |
+| `\|mean_shift\| > 0.3` on several percent of rows for a slow feature | persistent features wander naturally (an AR(1) at `0.95` crossed `0.3` on `6%` of rows) | loosen the threshold to `0.5` (crossed on only `0.03%` of rows for that AR(1)) |
+| flag appears after the feed failure began | fields decay at `feature_health_half_life` (defaulting to the model's half-life) and lag by `embargo` (freezing at row 1,500 at `half_life=20` flagged at row 1,547, or 1,646 under a 100-row embargo) | expect the decay lag and subtract `embargo` when dating the outage |
+| spec refuses `emit_feature_health` | model memory is unbounded (`half_life=inf` without `window_size`), leaving no short-vs-long contrast | pass a finite `feature_health_half_life`, or set a finite `half_life` or `window_size` |
+
+To inspect null rates, constant columns, and extreme values before fitting a regression, switch to `audit` in [Check a stream's data quality](check-data-quality.md); to detect breaks in target residuals rather than feature feeds, use [Detect a break](detect-a-break.md).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Check a stream's data quality](check-data-quality.md) — audit null counts, constant streams, and extreme values with `rp.spec.audit`.
+- [Detect a break](detect-a-break.md) — monitor residual breaks and trigger automatic resets when relationships shift.
+- [Are its features healthy?](../DIAGNOSTICS.md#are-its-features-healthy) — formulas, false-alarm rates, and supported models.
+- [Constant and frozen features](../DATA-QUALITY.md#constant-and-frozen-features) — cleaning stale carried-forward values before the bank.

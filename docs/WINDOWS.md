@@ -1,99 +1,61 @@
 <!-- kind: explanation -->
 # How a window operator weighs the rows near each row
 
-This page explains, for anyone who makes features or targets with the
-window operators of [`rp.ops`](https://rheon-dev.github.io/rheon/ops.html),
-which rows each operator's window holds and how it weighs them on a clock
-whose steps are uneven.
+The window operators in [`rp.ops`](https://rheon-dev.github.io/rheon/ops.html) build streaming features and forward targets over unevenly spaced clocks. Understanding exactly which rows enter each window — and how each operator weights them across irregular intervals, ties, gaps, and sessions — lets you choose the right operator without silent lookahead or weighting surprises.
 
-**A window operator returns a Polars expression (a column computation,
-such as `pl.col("x") + 1`) whose value on each row is computed over the rows near it on the [clock](GLOSSARY.md#time): those
-before it, or those after it.** A window that looks back makes a feature,
-such as the last minute's time-weighted mid. A window that looks ahead,
-under `reverse=True` and with the `window_size` it then needs, makes a target, such as the next minute's VWAP
-(volume-weighted average price). Each operator updates running sums, or
-for a quantile a sketch, as each row arrives, where Polars' `rolling`
-gathers the window's rows again for every row ([What a window operator
-costs](PERFORMANCE.md#what-a-window-operator-costs) has the timings).
+**Each window operator returns a Polars expression (a column computation like `pl.col("x") + 1`) evaluated over neighboring rows along the [clock](GLOSSARY.md#time).** Backward windows build features such as the past minute's time-weighted mid-price. Forward windows — enabled with `reverse=True` and a required `window_size` — build targets such as the next minute's VWAP (volume-weighted average price). Rather than re-gathering every window from scratch like Polars' `rolling`, rheon updates running sums or compact sketches incrementally as rows arrive ([What a window operator costs](PERFORMANCE.md#what-a-window-operator-costs)).
 
-**Given a `window_size`, `rp.ops.ewm_mean` gives a *bounded EWMA*:** an
-exponentially weighted moving average whose history has a maximum age. Its
-weights decay along the clock as any EWMA's do, but rows farther than
-`window_size` from the row drop out instead of fading forever.
+**Adding `window_size` to `rp.ops.ewm_mean` produces a *bounded EWMA*:** an exponentially weighted moving average with a hard age cutoff. Row weights still decay smoothly along the clock, while rows farther than `window_size` drop out completely instead of lingering forever.
 
-[Make features that look back over the
-stream](how-to/make-window-features.md) adds windows as columns before the
-bank with `rp.stream.with_windows`, and [Make a target that looks
-ahead](how-to/make-a-target-that-looks-ahead.md) gives a model one as its
-target. [Scale a feature by its spread](how-to/scale-a-feature-by-its-spread.md)
-fits a model on a feature's z-score, made with `rp.ops.ewm_mean` and
-`rp.ops.ewm_std`. Each operator's parameters, their defaults and what each refuses
-are in its docstring under
-[`rp.ops`](https://rheon-dev.github.io/rheon/ops.html).
+For hands-on recipes, see [Make features that look back over the stream](how-to/make-window-features.md) (`rp.stream.with_windows`), [Make a target that looks ahead](how-to/make-a-target-that-looks-ahead.md), and [Scale a feature by its spread](how-to/scale-a-feature-by-its-spread.md) (z-scores built from `rp.ops.ewm_mean` and `rp.ops.ewm_std`). Every operator's full parameter list, defaults, and error conditions live in the [`rp.ops`](https://rheon-dev.github.io/rheon/ops.html) API reference.
 
 ## A row's weight on an uneven clock
 
-**A row's weight falls with its distance on the clock from the row the
-window is read at, and not with its count of rows.** A row `half_life`
-away weighs half as much, and `half_life=float("inf")` weighs every row of
-the window the same. `half_life` and `window_size` are in the clock's
-units: numbers on a numeric clock, and durations such as `"10s"` on a
-temporal one. Each operator then reads the weighted rows its own way:
+**Exponential weights depend on elapsed clock distance from the current row, never on row count.** A row at clock age $\Delta t$ carries decay weight $2^{-\Delta t / H}$ (where $H$ is `half_life`), halving every $H$ clock units, while `half_life=float("inf")` weights every row in the window equally. Both `half_life` and `window_size` use the clock's native units: plain numbers on numeric clocks, and Polars duration strings like `"10s"` on temporal clocks. Each operator aggregates weighted rows in its own way:
 
-| operator | how it weighs the window's rows | what it is held to |
+| operator | how it weights rows in the window | reference benchmark |
 |---|---|---|
-| `rp.ops.ewm_mean` | by default (`adjust=None`), each value is held over the interval ending at its row and weighed by that interval's decayed time, so a burst of rows does not outweigh a quiet period, and a row at a repeated clock value moves no mean. Looking ahead, each value is held until the next row. With `adjust=True`, each row is a point mass weighed by `0.5 ** (age / half_life)` | `ewm_mean_by` (`adjust=None`); Polars' `ewm_mean(adjust=True)` on a row clock (`adjust=True`) |
-| `rp.ops.ewm_sum` | `Σ 0.5 ** (age / half_life) · x`, each row counted once at its own time. Every row at a repeated clock value carries that value's total. A window with no row with a value sums to 0.0 under the default `min_samples=0`, and is null under 1 or more | `ewm_sum_by` on distinct clock values, whose sum at a repeated one runs row by row; `rolling_sum_by`, empty windows included |
-| `rp.ops.ewm_rate` | the sum divided by the decayed time the window covers: a quantity per unit of clock. Each row is a point at its own time, so on Poisson arrivals it is unbiased under `closed="left"`, and on a regular grid of step `Δ` it reads about `1 ± ln 2 · Δ / (2 · half_life)` times the rate (above under `"right"`, below under `"left"`). Where each row's value belongs to the interval since the row before, `rp.ops.ewm_mean(x / rp.ops.increment(clock))` is the interval form, unbiased on a grid and about 28% high on Poisson arrivals | the sum and the decayed time, each as above |
-| `rp.ops.ewm_quantile` | each row weighed as `rp.ops.ewm_sum` weighs it ([Quantiles and a robust scale](#quantiles-and-a-robust-scale)) | numpy's weighted quantile (`inverted_cdf`), within 0.78% |
-| `rp.ops.rolling_quantile` | exact quantile of the unweighted values in the window (`window_size` required), kept in an order-statistic tree, with Polars' six `interpolation` rules (`"nearest"`, `"higher"`, `"lower"`, `"midpoint"`, `"linear"`, `"equiprobable"`) | Polars' `rolling_quantile_by`, bit for bit (missing NaN/infinity excluded) |
-| `rp.ops.rolling_rank` | exact rank of each row's value among the window's unweighted values (`window_size` required, `closed="right"` or `"both"`), under `"average"`, `"min"`, `"max"` or `"dense"` | Polars' `rolling_rank_by`, bit for bit (missing NaN/infinity excluded) |
-| `rp.ops.rolling_max`, `rp.ops.rolling_min` | every row of the window counts once, whatever its age, so there is no `half_life`; with no `window_size`, every row since the stretch began or since the last `since` event ([The largest and smallest value, and since an event](#the-largest-and-smallest-value-and-since-an-event)) | `rolling_max_by` and `rolling_min_by`, bit for bit, a NaN or an infinity read as missing where Polars lets a NaN make the window NaN and counts an infinity |
-| `rp.ops.ewm_var`, `rp.ops.ewm_std` | about `rp.ops.ewm_mean`, each value weighed as the mean weighs it, and looking back only. With `bias=False`, the default, the variance is corrected for the weights' number and inequality, so a window that one row's weight fills is null. A window that holds one value gives 0 exactly | `ewm_var` and `ewm_std` with `adjust=False`, on a clock that steps by 1 a row with `half_life` in rows and an input with no nulls: a null row moves nothing here and the last value is held across the longer step to the next value, which no `ignore_nulls` setting of Polars' does. Polars before 1.44 gave the first row 0.0 under `bias=False`, where it now gives null, as these do |
-| `rp.ops.ewm_moments` | one term of the moments of one or more columns, each perhaps lagged (`{"x": 3}`, `{"x": 1, "x@1": 1}`), each row weighed by its held interval's decayed time as `rp.ops.ewm_var` weighs it, and looking back only. The moments are merged a row at a time by Pébay's rule, so a column far from zero keeps its higher moments. Under `window_size` a row is in the window by its clock value and weighs its whole interval, where `rp.ops.ewm_var` counts only the oldest row's part inside the window. A lag pairs each row with the latest row at or before `t - k`, within `lag_tolerance` | numpy's weighted averages of the deviations' products over the window's rows; scipy's `moment`, `skew`, `kurtosis` and `kstat` at equal weights; `rp.spec.ewm_moments` fed the same weights, to the bit |
+| `rp.ops.ewm_mean` | under default `adjust=None`, each value holds over the interval ending at its row and weighs by that interval's decayed duration, preventing bursts from outweighing quiet periods and preventing repeated stamps from shifting the mean. Looking ahead (`reverse=True`), each value holds until the next row. With `adjust=True`, each row is a point mass weighted $2^{-\Delta t / H}$ | `ewm_mean_by` (`adjust=None`); Polars' `ewm_mean(adjust=True)` on a row clock (`adjust=True`) |
+| `rp.ops.ewm_sum` | point-mass sum $\sum_i 2^{-\Delta t_i / H} x_i$, counting each row once at its clock value. Every row at a tied stamp receives the stamp's total (unless `ties="prefix"`). Empty windows return 0.0 under default `min_samples=0`, or null when `min_samples` is 1 or more | `ewm_sum_by` on distinct stamps (Polars runs row by row on ties); `rolling_sum_by`, including empty windows |
+| `rp.ops.ewm_rate` | `ewm_sum` divided by the window's decayed clock duration (quantity per clock unit). Because each row is a point mass, it is unbiased on Poisson arrivals under `closed="left"`, and reads roughly $1 \pm \frac{\Delta \ln 2}{2 H}$ times the true rate on a regular grid of step $\Delta$ (high under `"right"`, low under `"left"`). When values represent interval totals since the prior row, use `rp.ops.ewm_mean(x / rp.ops.increment(clock))` (unbiased on grids, ~28% high on Poisson arrivals) | `ewm_sum` divided by exact decayed duration |
+| `rp.ops.ewm_quantile` | point-mass weights matching `rp.ops.ewm_sum` ([Quantiles and a robust scale](#quantiles-and-a-robust-scale)) | NumPy weighted quantile (`inverted_cdf`), within 0.78% |
+| `rp.ops.rolling_quantile` | exact unweighted quantile over a required `window_size`, backed by an order-statistic tree supporting all six Polars `interpolation` rules (`"nearest"`, `"higher"`, `"lower"`, `"midpoint"`, `"linear"`, `"equiprobable"`) | Polars' `rolling_quantile_by`, bit for bit (treating NaN/infinity as missing) |
+| `rp.ops.rolling_rank` | exact unweighted rank of the current row within a required `window_size` (`closed="right"` or `"both"`, method `"average"`, `"min"`, `"max"`, or `"dense"`) | Polars' `rolling_rank_by`, bit for bit (treating NaN/infinity as missing) |
+| `rp.ops.rolling_max`, `rp.ops.rolling_min` | unweighted extremum (no `half_life`); without `window_size`, tracks every row since stretch start or the latest `since` event ([The largest and smallest value, and since an event](#the-largest-and-smallest-value-and-since-an-event)) | `rolling_max_by` and `rolling_min_by`, bit for bit (rheon treats NaN/infinity as missing whereas Polars propagates NaN and keeps infinity) |
+| `rp.ops.ewm_var`, `rp.ops.ewm_std` | weighted variance or standard deviation around `rp.ops.ewm_mean` (backward only). Default `bias=False` applies frequency-weight correction so a single-row window returns null, while constant multi-row windows return exact 0 | `ewm_var` and `ewm_std` (`adjust=False`) on unit-step clocks with no nulls (rheon holds the last value across null rows, unlike Polars' `ignore_nulls`; Polars before 1.44 returned 0.0 on row 1 under `bias=False`, now null as in rheon) |
+| `rp.ops.ewm_moments` | single multivariate or lagged central moment term (`{"x": 3}`, `{"x": 1, "x@1": 1}`), weighted by held-interval decayed duration like `rp.ops.ewm_var` (backward only). Merged via Pébay's online rule to preserve digits far from zero. Under `window_size`, each included row contributes its full held interval (unlike `ewm_var`, which clips the oldest row at the window edge). Lags pair each row with the latest row at or before $t - k$ within `lag_tolerance` | NumPy weighted deviation products; scipy `moment`, `skew`, `kurtosis`, and `kstat` under equal weights; `rp.spec.ewm_moments` bit for bit |
 
-`rp.ops.increment`, which is not a window operator, gives an operator an
-input: `x_t − x_{t−1}`, back to the last row with a value in the group and
-session. It is null on the first row of each group and of each session, on a row
-whose input is null, and after a reset, and in seconds when `x` is a
-temporal column.
+Two stateless-window helpers prepare inputs for window operators inside `with_windows`:
 
-`rp.ops.tick_sign`, the tick rule, is the sign of that step: +1 on a price
-above its last one, -1 below it, and over a step of 0 the sign of the
-last step that was not 0. On a price grid, that carried sign is most
-trades' sign. It
-is null where the step is, and on the rows at the first price until it
-first moves; `.fill_null(1.0)` gives the convention that signs a first
-trade +1. Times a size, it is the signed volume of an order-flow sum or of
-an imbalance bar.
+- **`rp.ops.increment`** computes $x_t - x_{t-1}$ back to the previous present value in the same group and session (in seconds for temporal columns). It returns null on the first row of each group or session, on null inputs, and immediately after a reset.
+- **`rp.ops.tick_sign`** applies the tick rule to price steps: `+1` when price rises, `-1` when it falls, and carries the last nonzero direction across zero-change steps (covering most trades on a discrete price grid). It is null whenever the step is null and on initial flat prices until the first move (chain `.fill_null(1.0)` to sign the opening trade `+1`). Multiplied by trade size, it produces signed order flow or imbalance-bar inputs.
 
-[Check the result](how-to/make-window-features.md#check-the-result)
-compares `rp.ops.ewm_mean` and `rp.ops.ewm_sum` with Polars' `ewm_mean_by` and
-`rolling_sum_by`, on one symbol's rows.
+For a row $j$ at timestamp $t_j$ evaluated at clock time $t$ with half-life $H$, point-mass operators and held-interval operators weight that row as:
 
-**A row whose value is missing adds nothing, and gets the window's value
-as it stands.** A null is missing, and so is a NaN, an infinite value or
-one beyond 1e100 in magnitude. Polars' `ewm_mean_by` and `ewm_sum_by`
-give a null row null.
+$$
+w_j^{\text{point}}(t) = 2^{-(t - t_j)/H}, \qquad
+w_j^{\text{held}}(t) \propto \int_{t_{j-1}}^{t_j} 2^{-(t - u)/H}\,du
+$$
 
-**A time-weighted mean weighs each value by how long it held.** Here `x`
-is 1 for ten clock units, and then 0 on ten rows in the next unit. A mean
-that counts each row once reads the burst of zeros as most of the window.
-`rp.ops.ewm_mean` reads the time each value held, and the first value of a
-[stretch](#which-rows-a-window-holds) is held from before the stretch
-begins. This code builds its own rows:
+Under a forward window (`reverse=True`), each value holds forward over $[t_j, t_{j+1})$ instead of backward over $(t_{j-1}, t_j]$, with the decay exponent mirrored to $2^{-(u - t)/H}$.
+
+See [Check the result](how-to/make-window-features.md#check-the-result) for a direct comparison of `rp.ops.ewm_mean` and `rp.ops.ewm_sum` against Polars' `ewm_mean_by` and `rolling_sum_by`.
+
+**Rows with a missing input add nothing to a window while still receiving the window's current output.** Null, NaN, infinity, and magnitudes above `1e100` all count as missing. Unlike Polars' `ewm_mean_by` and `ewm_sum_by` (which output null on null rows), rheon evaluates the window cleanly at every row.
+
+**A time-weighted mean weights values by duration held rather than tick frequency.** Below, `x` holds `1` across ten clock units and then prints `0` ten times inside a single clock unit. Counting rows equally lets the burst of zeros dominate, whereas `rp.ops.ewm_mean` weights each value by the time it held (with a [stretch](#which-rows-a-window-holds)'s first value anchored from before the stretch begins). This snippet builds its own data:
 
 ```python
-# x is 1 from t = 0 to t = 10, then 0 on ten rows in the next clock unit.
+# Construct a stream where x holds 1 from t = 0 to t = 10, then prints ten zeros in one clock unit.
 burst = [10.1 + 0.1 * i for i in range(10)]
 rows = pl.DataFrame({"t": [0.0, 10.0, *burst], "x": [0.0, 1.0, *[0.0] * 10], "one": 1.0})
-# The last ten clock units, every row weighed evenly, by its count and by its time.
+# Compare an equal-count mean against a time-weighted mean over the last 10 clock units.
 even = dict(half_life=float("inf"), window_size=10.0)
 out = rp.stream.with_windows(
     rows,
-    rows_in=rp.ops.ewm_sum("one", **even),                                  # how many rows the window holds
-    by_count=rp.ops.ewm_sum("x", **even) / rp.ops.ewm_sum("one", **even),       # each row counted once
-    by_time=rp.ops.ewm_mean("x", **even),                                   # each value weighed by the time it held
+    rows_in=rp.ops.ewm_sum("one", **even),                                  # count of rows inside the window
+    by_count=rp.ops.ewm_sum("x", **even) / rp.ops.ewm_sum("one", **even),       # equal weight per row
+    by_time=rp.ops.ewm_mean("x", **even),                                   # weight proportional to duration held
     clock="t", gap_cap=20.0,
 )
 last = out.row(-1, named=True)
@@ -106,41 +68,47 @@ at t = 11.0: 11 rows in the window, x = 1 on one of them, for 9 of its 10 clock 
 mean by count 0.091, time-weighted mean 0.900
 ```
 
-The window at `t = 11` is `(1, 11]`. The row at 10 holds its value of 1
-over `(0, 10]`, of which 9 units are inside the window, and the zeros hold
-the last unit. So the time-weighted mean is 0.9, where a mean by count is
-1 in 11.
+At `t = 11`, the window covers `(1, 11]`. The row at `t = 10` holds `x = 1` over `(0, 10]`, contributing 9 clock units inside `(1, 11]`, while the ten zero rows occupy only the final unit. Time-weighted averaging therefore yields 0.9, whereas counting rows equally collapses to 1 in 11 (`0.091`).
 
 ## Which rows a window holds
 
-**A window holds the rows Polars' `rolling_*_by` would give it.** Windows
-are taken over clock values, so every row that shares a clock value (its
-*stamp*) gets the same window, the rows after it at that stamp included,
-unless `ties="prefix"` says otherwise (below).
-With `w` the `window_size`, `closed` sets which ends are in, and so when a
-window that looks back has its value:
+**Window membership matches Polars' `rolling_*_by` semantics over timestamps.** By default (`ties="instant"`), every row sharing the same clock value (*stamp*) receives the exact same window, including later rows at that stamp. Passing `ties="prefix"` restricts each row to same-stamp rows up to itself in input order:
 
-| `closed` | looking back, row *t*'s window | its value is known | looking ahead |
+```text
+backward windows (past from stamp t, span W):
+  closed="right" (default): (t - W -------- t]  includes stamp t (waits for next stamp)
+  closed="left":            [t - W -------- t)  excludes stamp t (resolves immediately)
+
+forward windows (reverse=True, ahead from stamp t, span W):
+  closed="right" (default): (t -------- t + W]  excludes stamp t, includes t + W
+  closed="both":            [t -------- t + W]  includes both stamp t and t + W
+
+tied timestamps at t = 1.0: [row A (t=1.0), row B (t=1.0)] (backward, closed="right")
+  ties="instant" (default): row A sees {A, B}; row B sees {A, B} (waits for next stamp)
+  ties="prefix":            row A sees {A};    row B sees {A, B} (strictly causal)
+```
+
+With window span $W =$ `window_size`, `closed` controls which interval endpoints enter the window and therefore when a backward window becomes known:
+
+| `closed` | backward window for row $t$ | when backward value is known | forward window (`reverse=True`) |
 |---|---|---|---|
-| `"right"`, the default | `(t − w, t]`: the rows at *t*'s own stamp are in | at the next distinct stamp | `(t, t + w]`: a row exactly `w` after *t* is in |
-| `"left"` | `[t − w, t)` | as the stamp arrives | `[t, t + w)`: every row at *t*'s stamp, *t* itself included |
-| `"both"` | both ends | at the next distinct stamp | both ends |
-| `"none"` | neither end | as the stamp arrives | neither end |
+| `"right"` (default) | $(t - W, t]$: includes rows at stamp $t$ | at the next distinct stamp (immediately under `ties="prefix"`) | $(t, t + W]$: includes rows exactly $W$ after $t$ |
+| `"left"` | $[t - W, t)$ | immediately as stamp $t$ arrives | $[t, t + W)$: includes stamp $t$ (and row $t$ itself) |
+| `"both"` | $[t - W, t]$ (both endpoints) | at the next distinct stamp (immediately under `ties="prefix"`) | $[t, t + W]$ (both endpoints) |
+| `"none"` | $(t - W, t)$ (neither endpoint) | immediately as stamp $t$ arrives | $(t, t + W)$ (neither endpoint) |
 
-Counting the rows in each window shows the rule. An evenly weighted sum of
-a column of ones is the number of rows in the window. Five rows on a
-numeric clock, two of them at the stamp 1.0, with a window of 2:
+Summing a column of ones with infinite half-life counts rows in every window directly. On five rows — two sharing stamp `1.0` — with `window_size=2.0`:
 
 ```python
 stamps = pl.DataFrame({"t": [0.0, 1.0, 1.0, 2.0, 3.5], "one": 1.0})
-# Count the rows in each window, back and ahead, under both closed rules.
+# Count rows in backward and forward windows under closed="right" and closed="left".
 counts = rp.stream.with_windows(
     stamps,
     **{f"back_{c}": rp.ops.ewm_sum("one", half_life=float("inf"), window_size=2.0, closed=c) for c in ["right", "left"]},
     **{f"ahead_{c}": rp.ops.ewm_sum("one", half_life=float("inf"), window_size=2.0, closed=c, reverse=True) for c in ["right", "left"]},
     clock="t", gap_cap=10.0,
 )
-# The counts as a table, a line per row.
+# Print the per-row window counts as an aligned table.
 show = lambda v: "null" if v is None else f"{v:.0f}"
 print("   t  back_right  back_left  ahead_right  ahead_left")
 for r in counts.iter_rows(named=True):
@@ -157,26 +125,9 @@ for r in counts.iter_rows(named=True):
  3.5           2          1         null        null
 ```
 
-Both rows at 1.0 get one window. Looking back under `"right"`, it is
-`(−1, 1]`: the row at 0.0 and both rows at 1.0. Under `"left"` it is
-`[−1, 1)`, the row at 0.0 alone, and the row at 0.0 has an empty window,
-so a sum of 0, as Polars' `rolling_sum_by` gives. A window with fewer rows
-with a value than `min_samples` is null instead, and a sum's default is 0.
-Looking ahead from 0.0 under `"right"`, `(0, 2]` holds both rows at 1.0 and
-the row at 2.0. The last two rows' windows ahead are still open when the
-input ends, so they are null.
+Both rows at `t = 1.0` share identical windows under default `ties="instant"`. Looking backward with `"right"` covers `(−1, 1]` (row `0.0` plus both rows at `1.0`), whereas `"left"` covers `[−1, 1)` (row `0.0` only, leaving row `0.0` empty with sum `0`, matching `rolling_sum_by`). Any window with fewer non-missing rows than `min_samples` returns null (`ewm_sum` defaults to `min_samples=0`). Looking forward from `0.0` under `"right"` covers `(0, 2]` (both rows at `1.0` and row `2.0`). The final two rows return null because their forward windows remain open when the stream ends.
 
-**`ties="prefix"` holds only the rows of a row's own stamp up to the row
-itself, in the frame's order.** Every window operator takes it. The default,
-`ties="instant"`, reads a stamp whole, so the first row at a stamp reads the
-rows after it, and its value waits for the stamp to close. A system that
-computes a feature on each row as it arrives cannot have that value: of
-twenty fills stamped in one millisecond, the first does not yet know the
-twentieth. Under `"prefix"` no row reads a later row of its own stamp, and a
-window that looks back is known as its row arrives. Looking ahead it holds
-the row and the stamp's rows after it. Where `closed` leaves the row's own
-stamp out of the window, and on a clock that repeats no stamp, the two
-settings agree. The same five rows, counted looking back:
+**Set `ties="prefix"` when tied timestamps must stay strictly causal in arrival order.** Supported on every window operator, `ties="prefix"` includes only same-stamp rows up to and including the current row for backward windows, and the current row plus later same-stamp rows for forward windows. Under default `ties="instant"`, the first of twenty fills stamped in the same millisecond reads the nineteenth and twentieth fills and must wait for the millisecond to end — impossible in live feature generation. With `ties="prefix"`, backward windows resolve immediately as each row arrives. Whenever `closed` excludes the row's own stamp, or timestamps never repeat, `"instant"` and `"prefix"` produce identical results:
 
 ```python
 stamps = pl.DataFrame({"t": [0.0, 1.0, 1.0, 2.0, 3.5], "one": 1.0})
@@ -193,65 +144,33 @@ print(both["prefix"].to_list())
 [1.0, 2.0, 3.0, 3.0, 2.0]
 ```
 
-The first row at 1.0 holds the row at 0.0 and itself, and the second the
-row at 0.0 and both rows at 1.0.
+Under `"prefix"`, the first row at `1.0` counts only `0.0` and itself (`2.0`), while the second counts `0.0` and both rows at `1.0` (`3.0`).
 
-**A row is in a window by its stamp, but a mean weighs it by the part of
-its held interval inside the window.** So under `"left"` or `"both"`, a row
-exactly one window old counts toward `min_samples`, the fewest rows with a
-value a window must hold, and weighs nothing in a mean, since its interval
-ends at its row.
+**Window membership checks timestamps, while `ewm_mean` weights only the portion of each held interval inside the window.** Under `"left"` or `"both"`, a row sitting exactly `window_size` behind still counts toward `min_samples` (minimum non-missing observations), yet contributes zero weight to `ewm_mean` because its held interval ends at its own timestamp.
 
-**Looking ahead, a row holds its value from its own stamp to the next
-row's, so a mean ahead weighs the intervals inside the window.** On a
-regular grid of step `s`, a window of `window_size=s` under `"right"` holds
-only the row on its far edge, whose interval starts there, and its mean is
-null. A window of `3 * s` weighs the next two rows. For the mean of the rows
-themselves, each weighing 1, divide `rp.ops.ewm_sum("x", ...)` by
-`rp.ops.ewm_sum(pl.lit(1.0), ...)` over the same window.
+**Forward `ewm_mean` holds each row's value forward to the next row, weighting intervals inside the window.** On a regular grid of step `s`, a forward window of `window_size=s` under `closed="right"` contains only the row on the far edge whose interval begins outside the window, returning null. A window of `3 * s` averages the next two intervals. To average future rows with equal point weights of 1 instead, divide `rp.ops.ewm_sum("x", ...)` by `rp.ops.ewm_sum(pl.lit(1.0), ...)` over the same window.
 
-**Without a `window_size`, a window holds every row since its stretch
-began.** A *stretch* is the rows between two clock breaks: it starts at the
-stream's first row, or at the first row after a gap longer than `gap_cap`
-or a session change. A reset starts the window over in the same way. Those rows are weighed by their decay alone.
-An evenly weighted mean, variance or standard deviation
-(`half_life=float("inf")`) needs a `window_size`, and `with_windows`
-refuses one without it.
+**Without `window_size`, a backward operator spans every row since the start of the current stretch.** A *stretch* runs between clock breaks — beginning at row 0, after any gap exceeding `gap_cap`, after any session change, or after a reset — weighted purely by decay. Equal-weighted means, variances, and standard deviations (`half_life=float("inf")`) require a finite `window_size` and are refused without one.
 
-**`with_windows` returns the rows in input order, each once every window
-over it has its value.** A window that looks back, under the default
-`closed="right"`, has its value at the next row with a later clock value,
-and a window that looks ahead once its span has passed. So the output
-trails the input by one clock step for a window that looks back, and by
-the longest look-ahead window for one that looks ahead. A group that falls
-silent holds back the rows after it for at most `gap_cap` of the stream's time. Only a clock column has a `gap_cap`, so a
-window that looks ahead under `group` needs `clock`, and `with_windows`
-raises `ValueError` without it. Each group's clock would count only its own
-rows, and a silent group's windows would hold back every later row until
-the input ended.
+**`with_windows` always emits rows in input order as soon as every operator on a row resolves.** Under default `closed="right"` and `ties="instant"`, backward windows trail by one distinct clock step, and forward windows trail by the longest look-ahead `window_size`. A silent group stalls subsequent rows by at most `gap_cap` of stream time. Only a clock column defines `gap_cap`, so combining a forward window with `group` requires `clock`. Omitting `clock` raises `ValueError`, because per-group row counters would stall every later row until EOF whenever one group went silent.
 
 ## Why a formula around the operators is element-wise
 
-**`with_windows` computes a formula one chunk of rows at a time, so the
-Polars around the operators must read each row alone.** A step that reads
-another row, such as a `shift`, would give a chunk's first row a different
-value from the one it gets in the middle of a chunk. So the call refuses
-it by name, and chunking the stream cannot change its output:
+**Because `with_windows` evaluates formulas chunk by chunk, Polars expressions surrounding window operators must be strictly element-wise.** Operations that cross rows — such as `shift` — would produce different answers at chunk boundaries than mid-chunk. Rejecting them upfront guarantees chunk invariance:
 
 | | in a formula |
 |---|---|
 | allowed, around at least one operator | columns, literals, arithmetic, negation, comparisons, `&` and `\|`, `log`, `exp`, `abs`, `sqrt`, `pow`, `clip`, `fill_null`, `is_null`, `is_not_null`, `is_nan`, `not`, `when/then/otherwise`, `cast` and `alias` |
-| refused by name when the [query](GLOSSARY.md#the-model-bank-and-what-it-reads) is built, since each would depend on where a chunk ended | a `shift`, a cumulative or rolling function, `over` or an aggregation |
-| refused by name when the query is built: write it with Polars' own `with_columns` | a formula with no operator |
+| refused when building the [query](GLOSSARY.md#the-model-bank-and-what-it-reads) because results would depend on chunk boundaries | `shift`, cumulative or rolling functions, `over`, or aggregations |
+| refused when building the query (compute with Polars `with_columns` instead) | any expression containing no window operator |
 
-This code tries both refusals on `trades`, a stream of quotes with trades
-between them. Its `mid` is on every row, and `side`, `quantity` and `price`
-are null on a quote. It uses `trades` from [Example data](EXAMPLE-DATA.md):
+The snippet below triggers both refusals on `trades` (interleaved quotes and trades where `mid` is always present and `side`, `quantity`, and `price` appear on trades only).
+It uses `trades` from [Example data](EXAMPLE-DATA.md):
 
 ```python
 clock = dict(clock="ts", gap_cap="5m", group="symbol")
-lagged = rp.ops.ewm_mean("mid", half_life="5s").shift(1)       # reads the row before: a chunk's first row has none
-spread = pl.col("price") - pl.col("mid")                    # reads the row alone, and no operator
+lagged = rp.ops.ewm_mean("mid", half_life="5s").shift(1)       # invalid: shift crosses chunk boundaries
+spread = pl.col("price") - pl.col("mid")                    # invalid: contains no window operator
 for formula in [lagged, spread]:
     try:
         rp.stream.with_windows(trades, out=formula, **clock)
@@ -264,43 +183,25 @@ with_windows: a formula over window operators reads each row alone, but its expr
 with_windows: 'out' holds no window operator, so it reads only its own row
 ```
 
-**An operator's input can be a formula of the same kind, `rp.ops.increment`
-and `rp.ops.tick_sign` included, but not another operator.** To window an operator's output, make
-it a column in one `with_windows` call, and window that column in a second
-([Window an operator's
-output](how-to/make-window-features.md#window-an-operators-output)).
+**An operator's input expression may use any allowed element-wise expression — including `rp.ops.increment` and `rp.ops.tick_sign` — but not another window operator.** To window an operator's output, materialize it in one `with_windows` call and apply a second `with_windows` call afterward ([Window an operator's output](how-to/make-window-features.md#window-an-operators-output)).
 
 ## The edges of a window: gaps, sessions and resets
 
-**The operators read a spec's clock keywords, given once to `with_windows`
-for every formula in the call.** These are `clock`, `gap_cap`,
-`restart_after_step_back`, `on_step_back`, `session`, `session_gap` and
-`group`, and `gap_cap` is required with a clock. A [formula
-target](GLOSSARY.md#fitting-a-model) reads them from its spec. With `group`, each group keeps its own sessions and windows. Under `on_step_back="skip"`, a row whose clock steps back within its group (at or below `restart_after_step_back` when set) stays in the output with null formula columns without advancing the clock or entering any window, and one `ReadinessWarning` summarizes the run.
+**`with_windows` accepts the same clock policy keywords as a spec once for all formulas in the call:** `clock`, `gap_cap` (required with `clock`), `restart_after_step_back`, `on_step_back`, `session`, `session_gap`, and `group`. A [formula target](GLOSSARY.md#fitting-a-model) inherits these directly from its spec, and `group` isolates sessions and windows per group. Under `on_step_back="skip"`, any backward-stepping row within its group (at or below `restart_after_step_back` if set) stays in the output with null formula columns. It neither advances the clock nor enters any window, and one `ReadinessWarning` summarizes skipped rows.
 
-**Unlike a spec, `with_windows` needs no `session_gap` for a session, since
-every window ends at a session change.** So no window measures the clock's
-step across one. A number or a duration given for `session_gap` is refused, since
-it would change nothing. Only `session_gap="reset"` acts, on the windows looking ahead that a session change leaves open.
+**Because every window ends at a session boundary, `with_windows` does not require `session_gap` beside `session`.** Passing a numeric or duration `session_gap` is refused because no window ever decays across sessions. Only `session_gap="reset"` takes effect, discarding any forward windows still open across the boundary.
 
-**A gap longer than `gap_cap`, or a session change, ends every window open
-across it, and the operator's `partial` sets what the cut window gives.**
-A window that looks back is cut short in the same way where it reaches back
-past the stream's first row, or past the first row after a gap or a reset.
-A [reset](GLOSSARY.md#time) (a step back larger than
-`restart_after_step_back`, or a session change under
-`session_gap="reset"`) discards the open windows instead, so their rows
-come out null, never dropped:
+**To pause decay outside fixed daily trading hours without triggering gaps or off-hours ties, pair `rp.ops.active_time` with `rp.ops.in_periods`.** Both are stateless per-row Polars expressions requiring no `with_windows`. `rp.ops.active_time` returns an integer `Duration` counting real nanoseconds inside your schedule's daily periods plus 1 nanosecond per real millisecond. That tiny tie-break keeps off-hours rows distinct so windows never leak next-morning rows and runs resume across midnight cuts. `rp.ops.in_periods` returns the matching boolean flag to zero out off-hours learning weights ([Learn only during fixed hours](how-to/learn-only-during-fixed-hours.md)).
 
-| `partial` | a cut window gives | for a formula target, the row is | the default for |
+**Gaps exceeding `gap_cap`, session boundaries, and stretch starts truncate open windows, with output controlled by `partial`.** Backward windows reaching before row 0 or before a gap or reset are truncated the same way. A [reset](GLOSSARY.md#time) (a backward step past `restart_after_step_back`, or `session_gap="reset"`) always discards open windows as null rather than dropping rows:
+
+| `partial` | truncated window output | formula-target behavior | default for |
 |---|---|---|---|
-| `"keep"` | the value over what it saw, the window ending at the last row seen | learned from what the window saw | looking back |
-| `"null"` | null | not learned | looking ahead |
-| `"drop"` | nothing: the row leaves the output | not learned, as under `"null"`, while its other targets still are | |
+| `"keep"` | value computed over available rows up to the boundary | row is learned from the partial target | backward windows |
+| `"null"` | null | row is not learned | forward windows |
+| `"drop"` | row omitted from output | target skipped (like `"null"`), while other targets still learn | |
 
-`partial` needs a `window_size`, since without one no window is cut short.
-On `trades`, a window of a minute looking back is cut short on each
-symbol's first minute of rows, 102 rows in all.
+Setting `partial` requires `window_size`, since unbounded stretches cannot be truncated. On `trades`, a 1-minute backward window is partial across each symbol's opening minute (102 rows total).
 This code uses `trades` from [Example data](EXAMPLE-DATA.md):
 
 ```python
@@ -319,91 +220,40 @@ partial="null": 3000 rows, 102 null
 partial="drop": 2898 rows, 0 null
 ```
 
-**A window that looks ahead under `closed="right"` or `"both"` gives its
-value under any `partial` when its far edge falls on the last row before a
-gap or a reset, or on its group's last row when the input ends.** That row is
-in the window and no later row can join it, so the window is whole. A window
-whose far edge lies past the last row of the input is null, since rows past
-the input would have joined it. For a formula target, a reset still starts the model
-over and drops every row waiting to be learned, a whole one with the rest.
+**A forward window under `closed="right"` or `"both"` is complete — under any `partial` — if its far edge lands exactly on the final row before a gap, reset, or stream end.** Because that boundary row sits inside the window and no future row could enter it, the window is whole. Any window whose far edge extends beyond the end of the input returns null because unseen future rows could still enter it. For a formula target, a reset always clears the model and drops every pending row waiting to learn, including completed ones.
 
 ## Quantiles and a robust scale
 
-**`rp.ops.ewm_quantile` is the quantile of the window's values, each weighed as
-`rp.ops.ewm_sum` weighs it.** Row *j* weighs `0.5 ** (age / half_life)`, its age
-taken from the row the window is read at. The quantile at `quantile=q` is
-the smallest value whose share of the weight, counting it and every value
-below it, reaches `q`. That is numpy's weighted quantile,
-`np.quantile(x, q, weights=w, method="inverted_cdf")`. Under
-`half_life=float("inf")` every row of the window weighs the same, and it is
-the plain quantile of the window's values.
+**`rp.ops.ewm_quantile` computes weighted quantiles using the same point-mass decay weights as `rp.ops.ewm_sum`.** Each row $j$ at clock age $\Delta t_j$ carries weight $w_j = 2^{-\Delta t_j / H}$ measured from the current row. At `quantile=q`, the operator returns the smallest value whose cumulative weight share reaches $q$ — matching `np.quantile(x, q, weights=w, method="inverted_cdf")`. With `half_life=float("inf")`, every row weighs equally and it reduces to the unweighted window quantile.
 
-**It reads each value as a bucket, so it is within 0.78% of the exact
-quantile, relatively.** A value `m · 2^e`, with `m` in `[1, 2)`, lands in
-bucket `⌊64 (e + m − 1)⌋`; a negative value lands below zero by its
-magnitude's bucket. So each octave (the range from one power of two to the
-next) holds 64 buckets. A bucket spans a ratio of at most `e^(1/64)`, and the
-value reported for it is within `tanh(1/128)`, about 0.0078, of every value
-in it, at any scale and either sign. A magnitude below the smallest normal
-double, about 2.2e-308, reads as 0. These are DDSketch's buckets (Masson,
-Rim and Lee, 2019), the ones `rheon.spec.huber`'s MAD scale reads too.
+**Logarithmic DDSketch bucketing keeps every quantile within 0.78% relative error at any scale.** A positive value $x = m \cdot 2^{e}$ with $m \in [1, 2)$ maps to an integer bucket index (64 buckets per power-of-two octave), with negative values mirrored below zero:
 
-**A row leaves a window that `window_size` cuts off without a subtraction.** The windowed
-operators keep a window's rows in two stacks: new rows join the newer one,
-and when the older one is empty the newer one turns over into it. A row
-leaving must take its weight out of its bucket. A subtraction would leave a
-rounding behind in a bucket that should be empty, and the roundings would
-build up over a long stream. So at the turnover each row records three
-weights, taken newest row first: what its bucket, its bucket's octave and
-the whole sketch held over the rows newer than it. A row leaving puts those three weights back, and the sketch is
-then exactly the one built from the rows that are left. A sketch kept per
-row, the textbook form of a two-stack queue, would cost the whole sketch a
-row: about 11 KB for a window of 1,000 rows, where this costs 24 bytes.
-A read walks the buckets an octave at a time, then the one octave's 64
-buckets, so a quantile costs about as much as its window's values span
-octaves.
+$$
+b(x) = \lfloor 64 (e + m - 1) \rfloor, \qquad \text{relative error} \le \tanh\!\left(\frac{1}{128}\right) \approx 0.0078
+$$
 
-| the window | what it keeps | its sketches, on standard normal values | time a row, against the same window's `rp.ops.ewm_mean` |
+Each bucket spans a ratio of at most $e^{1/64}$, bounding relative error across arbitrary magnitudes and signs. Magnitudes below the smallest normal float64 (`~2.2e-308`) map to `0`. This is the DDSketch layout (Masson, Rim, and Lee, 2019), also used for `rheon.spec.huber`'s MAD scale.
+
+**Bounded `ewm_quantile` evicts expired rows without floating-point subtraction.** All bounded window operators maintain a two-stack queue: incoming rows push onto the front stack, and whenever the back stack empties, the front stack reverses into it. Subtracting an expired row's weight from a bucket would accumulate rounding residue over long streams. Instead, during reversal each row records three prefix weights (newest first): its bucket, its octave, and total sketch weight over newer rows. Popping an expired row restores those exact three weights in 24 bytes per row (versus ~11 KB per row for storing full textbook sketches in a 1,000-row window). Queries walk occupied octaves and then scan one 64-bucket octave, scaling only with the value range's octave span.
+
+| window mode | internal state | typical buckets (standard normal) | relative per-row runtime |
 |---|---|---|---|
-| no `window_size` | one sketch of every row since the stretch began, decayed, folding the decay in every 64 half-lives and then dropping an end octave that holds at most 1e-12 of the weight | 1,985 buckets, about 16 KB, at a half-life of 500 rows | 1.9 times |
-| a `window_size` | the window's rows, as every windowed operator keeps them, three numbers a row, and two sketches | 1,345 buckets for a window of 1,000 rows | 1.7 times |
-| `reverse=True` | as under a `window_size` | as under a `window_size` | 1.9 times `rp.ops.ewm_sum`'s |
+| no `window_size` | one decayed sketch per stretch, rescaled every 64 half-lives and pruning tail octaves below `1e-12` weight share | 1,985 buckets (~16 KB) at half-life 500 rows | 1.9× `rp.ops.ewm_mean` |
+| bounded `window_size` | active window rows, three saved weights per row, and two sketches | 1,345 buckets for a 1,000-row window | 1.7× `rp.ops.ewm_mean` |
+| `reverse=True` | same as bounded `window_size` | same as bounded `window_size` | 1.9× `rp.ops.ewm_sum` |
 
-The times are the best of five runs over 2,000,000 rows of one group,
-interleaved, through `rp.stream.with_windows`, measured on 2026-10-24 on a
-shared laptop at a load average of 8 to 12.
+Timings reflect the best of five interleaved passes over 2,000,000 rows (single group) through `rp.stream.with_windows`, measured on 2026-10-24 on a shared laptop at load average 8 to 12.
 
-[Weight rows by a robust scale of the target](how-to/weight-rows-by-a-robust-scale.md)
-shows how to make a MAD scale with `rp.ops.ewm_quantile`, and weight each row
-by it without reading targets not yet known.
+See [Weight rows by a robust scale of the target](how-to/weight-rows-by-a-robust-scale.md) for building a causal MAD scale with `rp.ops.ewm_quantile` without leaking future targets.
 
-**For an exact unweighted quantile or rank over a bounded window, use
-`rp.ops.rolling_quantile` and `rp.ops.rolling_rank`.** Both require a
-`window_size` and keep each group's active window in an order-statistic tree,
-so insertions, deletions and order queries run in `O(log W)` time per row.
-`rp.ops.rolling_quantile` supports all six Polars `interpolation` rules
-(`"nearest"`, `"higher"`, `"lower"`, `"midpoint"`, `"linear"` and
-`"equiprobable"`) and matches `rolling_quantile_by` bit for bit (treating NaN,
-infinity and values beyond `1e100` as missing). `rp.ops.rolling_rank` returns
-each row's rank within its window (`closed="right"` or `"both"`, under
-`"average"`, `"min"`, `"max"` or `"dense"`), matching `rolling_rank_by` bit
-for bit. Both bound each group's window state by `max_state_bytes` (256 KB
-by default, at most 64 MiB).
+**Use `rp.ops.rolling_quantile` and `rp.ops.rolling_rank` for exact unweighted quantiles or ranks over bounded windows.** Both require `window_size` and maintain a per-group order-statistic tree supporting `O(log W)` updates and queries. `rp.ops.rolling_quantile` implements all six Polars `interpolation` methods (`"nearest"`, `"higher"`, `"lower"`, `"midpoint"`, `"linear"`, and `"equiprobable"`), matching `rolling_quantile_by` bit for bit while treating NaN, infinity, and magnitudes beyond `1e100` as missing. `rp.ops.rolling_rank` supports `"average"`, `"min"`, `"max"`, and `"dense"` under `closed="right"` or `"both"`, matching `rolling_rank_by` bit for bit. Per-group window memory is bounded by `max_state_bytes` (default 256 KB, ceiling 64 MiB).
 
 ## Across groups at one stamp
 
-**A cross operator reduces the rows of every group at one stamp of the
-clock and gives the result to each of those rows.** `rp.ops.cross_mean`,
-`rp.ops.cross_std`, `rp.ops.cross_rank` and `rp.ops.cross_quantile` read the stamp's
-cross-section: its weighted mean, its spread, a row's rank within it, or a
-level of it. Each gives the value Polars gives over the clock on the whole
-frame, such as `pl.col("r").mean().over("t")` for the mean, while the
-stream arrives in chunks of any size. A row less its stamp's mean is a
-*cross-sectional residual*: what a symbol did beyond what every symbol did.
-This code builds its own rows:
+**Cross-sectional operators aggregate across all groups sharing one timestamp and broadcast the result to each row.** `rp.ops.cross_mean`, `rp.ops.cross_std`, `rp.ops.cross_rank`, and `rp.ops.cross_quantile` compute the weighted mean, spread, rank, or quantile across each stamp's cross-section. They match whole-frame Polars expressions such as `pl.col("r").mean().over("t")` while streaming in arbitrary chunks. Subtracting the cross-sectional mean produces a *cross-sectional residual* — isolating each symbol's move relative to the market. This snippet builds its own panel:
 
 ```python
-# Three symbols' returns at three timestamps, the rows in clock order.
+# Create a three-symbol return panel over three timestamps in clock order.
 panel = pl.DataFrame(
     {
         "t": [1, 1, 1, 2, 2, 2, 3, 3, 3],
@@ -413,9 +263,9 @@ panel = pl.DataFrame(
 )
 out = rp.stream.with_windows(
     panel,
-    resid=pl.col("r") - rp.ops.cross_mean("r"),                         # less every symbol's mean at its stamp
-    rank=rp.ops.cross_rank("r"),                                        # 1 for the smallest at its stamp
-    resid_before=pl.col("r") - rp.ops.cross_mean("r", closed="left"),   # less the stamp before's mean
+    resid=pl.col("r") - rp.ops.cross_mean("r"),                         # demean against current stamp
+    rank=rp.ops.cross_rank("r"),                                        # 1 = smallest return at this stamp
+    resid_before=pl.col("r") - rp.ops.cross_mean("r", closed="left"),   # demean against prior stamp (causal)
     clock="t", gap_cap=10, group="symbol",
 )
 print(out.select("t", "symbol", pl.col("resid", "resid_before").round(3), "rank"))
@@ -440,35 +290,14 @@ shape: (9, 5)
 └─────┴────────┴───────┴──────────────┴──────┘
 ```
 
-**Under `closed="right"`, the default, a row reads its own stamp, so it
-waits until the stamp closes.** A run's rows are in clock order across its
-groups, so a stamp's rows arrive together, and the first row of a later
-stamp closes the stamp, or the end of the input does. A row whose stamp
-comes before the one already open is refused, naming the row. Under
-`closed="left"` a row reads the stamp before its own, which is known when
-the row arrives. That form is causal: a feature it makes reads no row at
-the row's own time, so a model can learn from it without the row's own
-cross-section. Above, `resid_before` at `t = 2` subtracts the mean at
-`t = 1`, 0.01, and the first stamp has none to subtract.
+**Default `closed="right"` waits until the stamp completes; `closed="left"` is strictly causal.** Because rows arrive in clock order across groups, each stamp closes on the first row of a later stamp (or at EOF), and any backward stamp raises an error naming the row. Under `closed="left"`, each row reads the previous stamp's cross-section immediately upon arrival — avoiding contemporaneous lookahead so models can learn from it safely. In the output above, `resid_before` at `t = 2` subtracts the `t = 1` mean (`0.01`), leaving `t = 1` null.
 
-**A row of weight 0, or with no value, counts in no stamp. A cross-section
-of fewer than two rows of weight is null.** One row has no spread, and
-there is nothing to rank it against. A stamp that holds only such rows is
-no stamp: under `"left"` the next row reads the stamp before it. A gap past
-`gap_cap`, a session change or a reset ends the stamp before, as it ends
-every window.
+**Rows with zero weight, unusable weights (outside `1e-100..1e100`), or missing inputs are excluded, and cross-sections require at least two weighted rows.** A single row has no spread or relative rank, so fewer than two rows return null. Stamps containing no valid cross-section are skipped under `"left"`, leaving the prior valid stamp active. Gaps exceeding `gap_cap`, session changes, and resets clear the previous stamp just like any window.
 
-**`neighbors=` names a list column of group keys: each row reads the rows
-of the groups its own list names, in place of every group's.** A transit
-stop can read the stops beside it, and a stock the other stocks in its
-sector. A row's own group counts only where its list names it. Each key
-counts once, and a key with no row at the stamp counts for nothing.
-`rp.ops.cross_ref` reads one reference row's value at each stamp, the row its
-`where=` predicate picks, such as an index's return beside each symbol's.
-A stamp with two such rows is refused, naming the second row:
+**Pass `neighbors=` to restrict each row's cross-section to a per-row list of group keys, or use `rp.ops.cross_ref` to broadcast one reference row.** For example, a transit stop can average adjacent stops, or a stock can average peers in its sector. A row's own group enters only if listed in `neighbors`, duplicate keys count once, and absent keys are ignored. `rp.ops.cross_ref` selects the single row matching `where=` at each stamp (such as a benchmark index return) and raises an error naming the second row if more than one row matches:
 
 ```python
-# Four stops on a line, each reading the delay at the stops beside it, and the line's first stop.
+# Four transit stops reading neighboring delays alongside the opening stop's delay.
 delays = pl.DataFrame(
     {
         "t": [0, 0, 0, 0, 1, 1, 1, 1],
@@ -479,7 +308,7 @@ delays = pl.DataFrame(
 )
 out = rp.stream.with_windows(
     delays,
-    beside_mean=rp.ops.cross_mean("delay", neighbors="beside"),          # null where one stop is beside
+    beside_mean=rp.ops.cross_mean("delay", neighbors="beside"),          # null when fewer than 2 neighbors exist
     first_stop=rp.ops.cross_ref("delay", where=pl.col("stop") == "s1"),
     clock="t", gap_cap=10, group="stop",
 )
@@ -504,40 +333,20 @@ shape: (8, 4)
 └─────┴──────┴─────────────┴────────────┘
 ```
 
-`s1` and `s4` each list one stop, and one row is no cross-section, so each
-reads null. `s3` lists `s2` and `s4`: at `t = 0` it reads (4 + 9) / 2.
+Because `s1` and `s4` each list only one neighbor, their `beside_mean` is null. Meanwhile `s3` averages `s2` and `s4`, giving `(4 + 9) / 2 = 6.5` at `t = 0`.
 
-**The state holds the rows of the open stamp, within `max_state_bytes`.**
-Under `"right"` a stamp's rows wait for it, so the state grows with the
-rows one stamp holds, never with the stream's length. The run warns once,
-as a `RheonWarning`, when a stamp takes it past half of the cap, and
-refuses the row that would take it past the cap. A rank, a quantile and a
-read over neighbors also keep each row's value, and under `"left"` the
-stamp before's; each operator's docstring gives its bytes a row.
+**Cross-section state buffers only the active stamp, bounded by `max_state_bytes`.** Memory scales solely with rows per stamp, never with total stream length. Reaching half of `max_state_bytes` emits one `RheonWarning`, and exceeding the cap refuses the offending row. Ranks, quantiles, and neighbor lookups retain each row's value (and the previous stamp's values under `"left"`); check each operator's docstring for exact bytes per row.
 
-**A cross-section needs every group's rows in one place.** A stream
-partitioned by group, as a Kafka topic keyed by group is, keeps each
-group's rows in order but splits the stamp across partitions. A cross
-operator therefore runs in one consumer that reads every group's rows,
-such as from a topic with a single partition, after the per-group work.
+**Cross-sectional operators require all groups' rows for a stamp in one stream.** If a message broker such as Kafka partitions rows by group key, timestamps are split across partitions. Merge groups into a single ordered consumer (such as a single-partition topic) before running cross-sectional operators.
 
 ## A profile by the phase of a period
 
-**`rp.ops.ewm_profile` reads a column's typical value at each row's phase of a
-period: its hour of the day, its day of the week.** It keeps a decayed
-mean, variance or quantile for each phase of each group, or one smooth
-Fourier curve over the whole period (`harmonics=`), and gives each row the
-value at its own phase. A seasonal adjustment is an expression around it:
-`x - profile` for an additive one, `x / profile` or `x / std_profile` for a
-multiplicative one. Under `closed="left"` a row's profile holds no row of
-its own time, so the adjustment reads only what was known before the row.
-This code builds its own rows:
+**`rp.ops.ewm_profile` tracks a column's recurring seasonal pattern across a fixed cycle such as hour of day or day of week.** For each group, it maintains either binned decayed statistics (mean, variance, or quantile per phase bin) or a smooth periodic Fourier curve (`harmonics=`), emitting each row's expected value at its own phase. Wrapping it in element-wise expressions gives additive (`x - profile`) or multiplicative (`x / profile`, `x / std_profile`) seasonal adjustment. Under `closed="left"`, each row reads only prior cycles with zero contemporaneous leakage:
 
 ```python
 from datetime import datetime, timedelta
 
-# Delays every 6 hours for three days, worse at the morning rush (06:00),
-# with the clocks of Amsterdam.
+# Simulate 6-hourly Amsterdam delays over three days (including spring DST), peaking at 06:00.
 start = datetime(2026, 3, 27)
 delays = pl.DataFrame(
     {
@@ -550,7 +359,7 @@ out = rp.stream.with_windows(
     usual=rp.ops.ewm_profile("delay", period="1d", bins=4, half_life="7d", closed="left"),
     clock="t", gap_cap="1d",
 )
-out = out.with_columns(excess=pl.col("delay") - pl.col("usual"))  # less what that time of day had shown
+out = out.with_columns(excess=pl.col("delay") - pl.col("usual"))  # subtract historical level for this time of day
 print(out.tail(4).select(pl.col("t").dt.strftime("%m-%d %H:%M"), "delay", pl.col("usual", "excess").round(2)))
 ```
 
@@ -568,71 +377,24 @@ shape: (4, 4)
 └─────────────┴───────┴───────┴────────┘
 ```
 
-The 06:00 rows read the rush hour's own level, about 9, so a delay of 9
-there is no excess, where the same delay at midnight would be one.
+At `06:00`, the baseline is roughly `9`, so a delay of `9` shows near-zero excess (`-0.05`), whereas the same reading at midnight would stand out sharply.
 
-**A row's phase is read on the wall clock in the clock column's own time
-zone, as Polars' `dt` namespace reads a zoned value.** The rows above are
-at 00:00, 06:00, 12:00 and 18:00 Amsterdam time on each day, and the third
-day is the one the clocks go forward: its 06:00 is five hours after its
-midnight, and still the rush hour's phase. A phase is `w − w.dt.truncate(period)`
-less an `offset`, `w` the wall clock (`t.dt.replace_time_zone(None)`), so a
-week written `"1w"` starts on Monday, as Polars truncates one. A period of a
-whole number of weeks starts on Monday however it is written (`"7d"`,
-`"168h"`), where Polars starts `"7d"` at the epoch, a Thursday. A
-calendar period (`"1mo"`) has no fixed length, and is refused.
+**Phases follow local wall-clock time in the column's time zone, matching Polars' `dt` namespace.** In the Amsterdam example above, the third day springs forward for daylight saving time — `06:00` arrives five elapsed hours after midnight yet still aligns with the `06:00` rush-hour phase. Formally, phase equals `w − w.dt.truncate(period)` minus any `offset`, where `w` is wall time (`t.dt.replace_time_zone(None)`). Any whole-week period (`"1w"`, `"7d"`, or `"168h"`) aligns to Monday (whereas Polars aligns `"7d"` to the Thursday epoch). Variable-length calendar periods like `"1mo"` have no fixed cycle duration and are refused.
 
-**A phase is read once it holds `min_samples` rows, 1 by default**, counted
-as `rolling_*_by` counts them, so a phase no row has reached is null.
-Each row of a phase weighs by its age, but a phase's read is a ratio in
-which that decay cancels, so a phase unseen for long reads what it read
-when it was last fed; a `window_size` is what drops its old rows. A gap
-past `gap_cap` and a session change keep the profile, since its phase and
-weights read the absolute clock: the night or weekend before a session
-leaves each hour's history in place. A reset empties it. Under a `window_size` each phase
-keeps only its rows inside the window, in two stacks, so a row leaves
-without a subtraction, as it leaves `rp.ops.ewm_mean`'s window. The harmonic
-form is null where its rows do not pin the curve down (fewer distinct
-phases than its `2 · harmonics + 1` terms), and where the phase lies
-beyond its rows, where the fit is noisier than one row. Its variance is the
-fit of the squared residuals about the curve, over the share of the noise
-the fit leaves (a bin's own correction on a bin's basis), so it is the
-noise's whatever the curve's shape. It is null where the fit passes
-through the rows that weigh at the row's phase, since the variance there
-is 0 whatever the noise, as a bin one row's weight fills has none.
+**Each phase emits once it has seen `min_samples` rows (default 1), and profiles persist across gaps and session changes.** Because a phase's weighted average is a ratio, uniform aging cancels out — an unvisited bin retains its last estimate until new rows arrive or a `window_size` expires old rows. Gaps past `gap_cap` and overnight session boundaries preserve the profile because phases anchor to the absolute clock; only an explicit reset clears it. Under `window_size`, each phase evicts old rows through a two-stack queue without floating-point subtraction, matching `rp.ops.ewm_mean`.
 
-**A group's state holds its phases, bounded by the period's shape and the
-window, never by the stream's length**, and held to `max_state_bytes`:
-56 bytes a bin, and under a window each row inside it; the operator's
-docstring gives each form's bytes. A call whose bins pass the cap is
-refused before it reads a row; a state the data grows (a window's rows, a
-quantile's sketches) warns once at half the cap and refuses the row that
-would pass it.
+Harmonic profiles (`harmonics=`) emit null whenever fewer than $2K + 1$ distinct phases (for $K =$ `harmonics`) have been observed or when predicting outside observed phases where extrapolation blows up variance. Their variance estimate smooths squared residuals divided by local leverage (matching binned variance correction), returning null whenever the curve interpolates a single weighted point exactly.
+
+**Per-group profile memory is fixed by cycle structure and window bounds, enforced against `max_state_bytes`.** Binned profiles use 56 bytes per bin plus active rows under `window_size` (see the docstring for exact figures). Configurations whose fixed bins exceed `max_state_bytes` are refused upfront, while data-dependent buffers (window rows or quantile sketches) warn once at half capacity and refuse any row exceeding the cap.
 
 ## Seasonal terms, and STL and MSTL read late
 
-**`rp.ops.fourier` and `rp.ops.calendar_fourier` give each row the sine
-and cosine of its phase**, in a fixed period (`"1d"`, `"1w"`) or a
-calendar one (`"1mo"`, `"1y"`), as features a regression weighs with its
-other inputs. They are plain Polars expressions with no state, so they
-need no `with_windows`. They are statsmodels' `Fourier` terms at the same
-reduced phase to the bit, where statsmodels' own terms drift from them over
-many periods (1.8e-12 after 400 daily periods of hourly rows), and
-`CalendarFourier`'s to the bit. A zoned clock is read on its wall
-clock, as a profile's phase is.
+**`rp.ops.fourier` and `rp.ops.calendar_fourier` generate stateless sine and cosine phase features directly in Polars.** Fixed periods (`"1d"`, `"1w"`) and calendar periods (`"1mo"`, `"1y"`) require no `with_windows` and feed straight into linear models. Both evaluate on wall-clock time for zoned columns. They match statsmodels' `Fourier` and `CalendarFourier` bit for bit at the same reduced phase, avoiding the phase drift statsmodels accumulates over long runs (`1.8e-12` after 400 daily periods of hourly rows).
 
-**`rp.ops.stl` and `rp.ops.mstl` split a regular series into its trend,
-its seasons and the rest, as statsmodels' `STL` and `MSTL` split
-it, from each group's last `W` learned rows.** A decomposition revises its
-last rows as new ones arrive, so each value is read `lag` rows back, where
-it no longer moves: the value of row `t - lag` arrives on row `t`. By
-default `W = 2h + 1` and the lag is `h + 1`, with `h = max p (s - 1) / 2` the
-seasonal smoother's reach. That is 145 rows and a lag of 73 for a daily
-season of hourly rows, and 2,353 and 1,177 for a daily and a weekly one
-under MSTL. This code builds its own rows:
+**`rp.ops.stl` and `rp.ops.mstl` run exact statsmodels-equivalent `STL` and `MSTL` decompositions over a trailing ring of $W$ rows, emitted `lag` rows late.** Because seasonal-trend smoothers revise their newest estimates as future rows arrive, rheon emits row $t - \text{lag}$'s finalized decomposition at row $t$ once it stops moving. By default $W = 2h + 1$ and the lag is $h + 1$, with $h = \max_p p(s - 1)/2$ as the seasonal smoother's reach. That gives 145 rows and a lag of 73 for hourly daily seasonality, or 2,353 rows and a lag of 1,177 for hourly daily-plus-weekly MSTL:
 
 ```python
-# Three weeks of hourly load: a daily shape, a slow rise and one surprise.
+# Simulate three weeks of hourly load with a daily cycle, linear trend, and one +25 shock at t = 300.
 hours = 21 * 24
 load = pl.DataFrame({"t": range(hours)}).with_columns(
     load=100 + 0.05 * pl.col("t") + 10 * ((pl.col("t") % 24 - 12).abs() < 4).cast(pl.Float64)
@@ -644,7 +406,7 @@ out = rp.stream.with_windows(
     rp.ops.stl("load", period=24, component="resid").alias("surprise"),
     clock="t", gap_cap=1.0,
 )
-# Each value is the row 73 hours back: row 373's is row 300's.
+# Outputs lag by 73 hours, so the t = 300 shock appears at t = 373.
 print(out.filter(pl.col("t").is_in([372, 373, 374])).select("t", pl.col("level", "surprise").round(2)))
 ```
 
@@ -661,92 +423,38 @@ shape: (3, 3)
 └─────┴────────┴──────────┘
 ```
 
-**Under `closed="left"`, the default, a row's value reads no row at or
-after its own.** Under `closed="right"` the window ends at the row, so a
-column decomposed that way and used as a feature to predict itself leaks
-its own target into the prediction. A remainder is for review after the
-lag, not a feature for the next row.
+**Default `closed="left"` excludes the current row from its own decomposition.** Switching to `closed="right"` includes the current row, which leaks the target if you decompose a series and immediately use the result to predict itself. Treat `resid` as a retrospective diagnostic after `lag` rows, not as a live feature for the next tick.
 
-**A row is learned when its input is present**: a null learns nothing and
-counts in no lag. A clock break, a session change or a reset empties the
-group's ring, since STL reads rows by position and a gap would shift
-every phase after it. A group's state is its ring, `8 W + 24` bytes,
-bounded by the window and never by the stream's length. It is held to
-`max_state_bytes` (256 KB by default) when the run is built: MSTL's daily
-and weekly seasons on minute rows ask for 1,128,992 bytes, and are refused.
+**Null inputs are skipped without advancing the lag counter, while gaps, session boundaries, and resets clear the ring buffer.** Because STL indexes phases purely by row position, a missing gap shifts every subsequent seasonal phase. Each group's ring requires $8W + 24$ bytes, checked against `max_state_bytes` (default 256 KB) when building the query. For example, daily-plus-weekly minute-level MSTL needs 1,128,992 bytes and is refused unless you increase `max_state_bytes`.
 
-**Which to use**:
+Choose among the three seasonal tools by how you plan to use the output:
 
-| you want | use | because |
+| goal | operator | why |
 |---|---|---|
-| seasonality as inputs to a regression | `rp.ops.fourier`, `rp.ops.calendar_fourier` | no state, no delay; the model weighs the terms with everything else; month, quarter and year periods |
-| a series adjusted by its usual value, spread or quantile at this hour or weekday, now | `rp.ops.ewm_profile` | an online estimate per phase, read on the row itself with no delay; any shape, and a variance or quantile profile |
-| the trend, the seasons and the remainder as statsmodels computes them | `rp.ops.stl`, `rp.ops.mstl` | the standard decomposition, exact, but each value arrives `lag` rows late and needs a regular step |
+| feed seasonal basis columns into a regression | `rp.ops.fourier`, `rp.ops.calendar_fourier` | stateless, zero lag, supports calendar months, quarters, and years; the model learns weights jointly with other features |
+| normalize a live series by its typical level, spread, or quantile at this phase | `rp.ops.ewm_profile` | online per-phase estimate with zero delay; supports arbitrary shapes, variance profiles, and quantile profiles |
+| recover exact statsmodels-style trend, seasonal, and residual components | `rp.ops.stl`, `rp.ops.mstl` | standard LOESS decomposition, requiring regular spacing and arriving `lag` rows late |
 
 ## Basis expansions: splines, hinges and interactions
 
-**`rp.ops.bspline`, `rp.ops.natural_spline`, `rp.ops.hinge` and
-`rp.ops.interactions` expand numeric features into smooth nonlinear or
-interaction columns as plain Polars expressions.** None holds state or reads
-across rows, so they need no `with_windows`, stream in any `LazyFrame` query,
-and give identical numbers under any chunking.
+**`rp.ops.bspline`, `rp.ops.natural_spline`, `rp.ops.hinge`, and `rp.ops.interactions` build smooth nonlinear and interaction features as stateless Polars expressions.** Because they hold no state and never read across rows, they require no `with_windows`, stream lazily in any `LazyFrame` query, and stay chunk-invariant.
 
-- **`rp.ops.bspline(input, knots, *, degree=3, include_bias=False, extrapolation="constant")`**
-  builds clamped B-spline basis functions on strictly increasing knots
-  `[k_0, ..., k_{K-1}]` (repeating both boundary knots with multiplicity
-  `degree + 1`), matching `scipy.interpolate.BSpline.design_matrix` and R's
-  `splines::bs`. Dropping the first column under the default
-  `include_bias=False` avoids collinearity with a model's intercept.
-- **`rp.ops.natural_spline(input, knots, *, include_bias=False)`** projects the
-  clamped cubic B-spline basis onto the orthonormal nullspace of its boundary
-  second-derivative constraints via Householder QR, matching R's `splines::ns`:
-  every basis function has zero second derivative at `k_0` and `k_{K-1}` and
-  extrapolates linearly beyond them. Paired with `rheon.spec.sgd(loss="logistic")`,
-  it gives an online spline probability calibrator.
-- **`rp.ops.hinge(input, knots)`** emits only the piecewise-linear hinge columns
-  `max(0, x - k)` for each knot `k` (leaving `input` itself to the model's
-  feature list when a baseline slope is wanted).
-- **`rp.ops.interactions(inputs, *, degree=2, include_self=False, separator="_x_")`**
-  emits every product of order `2` through `degree` in lexicographic order,
-  matching the nonlinear columns of scikit-learn's `PolynomialFeatures`.
+- **`rp.ops.bspline(input, knots, *, degree=3, include_bias=False, extrapolation="constant")`** constructs clamped B-spline basis columns over strictly increasing knots $[k_0, \dots, k_{K-1}]$ (repeating boundary knots `degree + 1` times), matching `scipy.interpolate.BSpline.design_matrix` and R's `splines::bs`. Omitting the first column under default `include_bias=False` avoids collinearity with an intercept.
+- **`rp.ops.natural_spline(input, knots, *, include_bias=False)`** projects the clamped cubic B-spline basis onto the orthonormal nullspace of its boundary second-derivative constraints via Householder QR, matching R's `splines::ns`. Basis functions have zero second derivative at $k_0$ and $k_{K-1}$ and extrapolate linearly outside them. Paired with `rheon.spec.sgd(loss="logistic")`, it yields an online spline probability calibrator.
+- **`rp.ops.hinge(input, knots)`** emits piecewise-linear hinge columns $\max(0, x - k)$ at each knot $k$ (pass `input` itself in `features` if you also want a baseline slope).
+- **`rp.ops.interactions(inputs, *, degree=2, include_self=False, separator="_x_")`** emits all polynomial interaction products of degree `2` through `degree` in lexicographic order, matching the nonlinear terms of scikit-learn's `PolynomialFeatures`.
 
-Null inputs produce null outputs and NaN inputs produce NaN outputs across all
-four builders.
+Null inputs produce null outputs and NaN inputs produce NaN outputs across all four builders.
 
-A spline is a polynomial on each knot span, so each spline column is one
-`when/then` over the spans with Horner's rule in each. The polynomials'
-coefficients are computed exactly from the knots when the expression is
-built (for `natural_spline`, with the projection folded in) and rounded once,
-so a column's work a row is a few arithmetic operations for each span of
-its support.
+Each spline basis function is piecewise polynomial across knot intervals. Rheon precomputes exact polynomial coefficients at expression construction time (folding in the QR projection for `natural_spline`), rounds once, and compiles each column into a single `when/then` chain evaluated via Horner's rule.
 
 ## The largest and smallest value, and since an event
 
-**`rp.ops.rolling_max` and `rp.ops.rolling_min` are the largest and smallest value
-the window holds.** The window is the one `rolling_max_by` holds under each
-`closed`, and the value is Polars' to the bit. On equal values that differ
-only as `0.0` and `-0.0` the earliest row of the window wins, as in Polars.
-Looking ahead the latest wins, so a forward window is the backward one over
-the reversed stream. A NaN, an infinity or a value beyond 1e100 is read as
-missing, as every operator reads it, where Polars' `rolling_max_by` lets a
-NaN make the window NaN and counts an infinity.
+**`rp.ops.rolling_max` and `rp.ops.rolling_min` track exact window extrema matching Polars' `rolling_max_by` and `rolling_min_by` bit for bit.** Under tied signed zeros (`0.0` vs `-0.0`), backward windows keep the earliest row (matching Polars) and forward windows keep the latest row so reversing a stream mirrors backward and forward results identically. As across all rheon operators, NaN, infinity, and magnitudes past `1e100` count as missing — unlike Polars' `rolling_max_by`, which propagates NaN across the window and retains infinity.
 
-**`since` starts the window over at an event.** It is an element-wise
-boolean of the row, such as `pl.col("new_period")`. A stamp that holds a
-true row, at any of its rows, starts the window at that stamp: every row of
-the stamp is in, every earlier row is out, so the rows of one stamp never
-get two values. Under `closed="left"` or `"none"` the event's stamp is null,
-since its own rows are outside its window and the event emptied the rest.
-With a `window_size`, a window the event cut before its full span is
-partial, under `partial`. The event acts on its operator alone, and under
-`group` each group's events are its own. A gap past `gap_cap` or a session
-change starts the running form over too, as it does every operator; a
-`gap_cap` wide enough keeps a high-water mark across a long gap. `since`
-does not combine with `reverse=True` yet: a window looking ahead would end
-at the next event, and whether such a window is whole has no rule yet.
+**Pass `since=` to reset an extremum at any row-level boolean event** (such as `pl.col("new_period")`). If any row at a given stamp satisfies `since`, the window begins at that stamp: every row at that stamp enters and every earlier row leaves, preventing split outputs within one stamp. Under `closed="left"` or `"none"`, the event stamp itself returns null because its own rows lie outside the window. When combined with `window_size`, windows shortened by a `since` event follow `partial`. Events are scoped to their own operator and group. Gaps exceeding `gap_cap` and session boundaries also reset running extrema (use a wide `gap_cap` to preserve high-water marks across long gaps). Combining `since` with `reverse=True` is not yet supported because forward event-bounded windows have no standard completion rule.
 
-**The drawdown subtracts the high-water mark from the value.** This code makes
-both from a column of equity:
+**Subtracting a running `rolling_max` from the current value computes streaming drawdown directly:**
 
 ```python
 import polars as pl
@@ -768,49 +476,17 @@ print(out["drawdown"].to_list())
 [0.0, 0.0, -1.0, 0.0, 0.0, 0.0]
 ```
 
-Its running worst, the maximum drawdown so far, is `rp.ops.rolling_min` of the
-`drawdown` column in a second call, since an operator's input holds no
-other operator.
+To compute running maximum drawdown, pass the materialized `drawdown` column to `rp.ops.rolling_min` in a second `with_windows` call (since window operators cannot nest directly).
 
-**What it holds.** With no `window_size`, one running extremum and its
-count a group: a few doubles, whatever the stream's length. With a
-`window_size`, the window's rows, as every windowed operator keeps them,
-and one double a row more for the extremum. A row costs 112 bytes for one
-extremum on its own window: 32 for the row, 72 for the operator's value,
-sums and the time they are anchored at, 8 for the extremum. Each other
-operator sharing the window adds 72 bytes a row, and another extremum 80. A window on a clock holds every
-row inside its span, so a burst of rows fills it. `max_state_bytes` bounds
-it, 256 KB a group by default and at most 64 MiB. Without a clock column
-the window's rows are known, and a window past the cap is refused when the
-query is built. On a clock, the row that takes a group's window past it is
-refused.
+**Memory footprint stays O(1) without `window_size` and bounded by `max_state_bytes` with it.** Unbounded running extrema store only one value and count per group. Bounded windows keep active window rows plus one extra double per row. A standalone extremum uses 112 bytes per row (32 for the row, 72 for operator value, sums, and anchor time, plus 8 for the extremum). Additional operators sharing the same window add 72 bytes per row (80 for another extremum). Because clocked windows buffer every row within their span, bursts fill the buffer up to `max_state_bytes` (default 256 KB per group, maximum 64 MiB). Row-count windows exceeding the cap are refused when building the query; clocked windows refuse the specific row that crosses the cap.
 
 ## A stream's health: run lengths and two clocks
 
-**`rp.ops.run_length` counts the rows a value has held, ending at each row.**
-A feed that freezes, a sensor holding its last reading or a countdown
-stopped at one value, shows as a run that keeps growing. Each row gives its
-place in its run, which is Polars' `rle` read row by row: rows of null are
-one run, a null next to a number ends the run on both sides, and `0.0` and
-`-0.0` are one value. A NaN, an infinity or a value beyond 1e100 is missing,
-as every operator reads it, so it joins a run of nulls. With `abs_tol`, two
-adjacent rows at most `abs_tol` apart are one value, so a run can creep. A run
-starts again at a new session and at a reset, as an `rp.ops.increment` does, and
-holds across a gap, since a value held across a gap is still held.
+**`rp.ops.run_length` counts consecutive rows holding the same value, surfacing frozen feeds or stuck sensors.** Each row emits its 1-based index inside the current run — a streaming form of Polars' `rle`. Consecutive nulls form one run, a null next to a number breaks the run on both sides, and `0.0` equals `-0.0`. NaN, infinity, and magnitudes above `1e100` count as missing and join null runs. Setting `abs_tol` treats adjacent values within `abs_tol` as continuing the run (allowing gradual creep). Runs reset on session boundaries and resets (matching `rp.ops.increment`) while persisting across clock gaps because a value held across silence is still frozen.
 
-**`rp.ops.clock_lag` and `rp.ops.clock_drift` read a row's two times.** Where each
-row carries the time its event happened and the time it arrived, the lag
-`d = arrival − event` says how fresh the stream is. `rp.ops.clock_lag` is its
-decayed mean, each row weighing `2 ** (-(t − t_i) / half_life)` on the
-stream's clock. `rp.ops.clock_drift` is the weighted least-squares slope of the
-lag on the arrival time: 0 for a feed late by a steady amount, and 0.001 for
-one falling behind a millisecond a second. The slope is null while every row
-arrived at one time, a single row included, since no line is defined there.
-Both start again at a clock break and a reset, as a window does.
+**`rp.ops.clock_lag` and `rp.ops.clock_drift` monitor feed freshness whenever rows carry both an event timestamp and an arrival timestamp.** Defining lag as $d_i = t_{\text{arrival}, i} - t_{\text{event}, i}$, `rp.ops.clock_lag` computes its exponentially weighted mean with weights $w_i = 2^{-(t - t_i)/H}$ along the stream clock. `rp.ops.clock_drift` computes the weighted least-squares slope of lag against arrival time: `0` for constant latency, or `0.001` for a feed slipping one millisecond per second. Drift is null until at least two distinct arrival times appear. Both operators reset at clock breaks and resets.
 
-Neither keeps a window: a run is three numbers a group, and a drift six, so
-neither grows with the stream. This code shows each on a feed that freezes
-and falls behind:
+Neither operator buffers a window — `run_length` stores three numbers per group and `clock_drift` stores six — keeping state constant for streams of any length:
 
 ```python
 feed = pl.DataFrame({
@@ -818,7 +494,7 @@ feed = pl.DataFrame({
     "event": [-0.1, 0.85, 1.8, 2.7, 3.6, 4.5],
     "x": [1.0, 2.0, 2.0, 2.0, 2.0, 3.0],
 })
-# x holds 2.0 for four rows, and the lag grows from 0.1 to 0.5.
+# Track a 4-row freeze on x = 2.0 alongside lag growing from 0.1 to 0.5.
 out = rp.stream.with_windows(
     feed,
     held=rp.ops.run_length("x"),
@@ -845,26 +521,9 @@ shape: (6, 3)
 └──────┴───────┴───────┘
 ```
 
-The run of 2.0 reaches 4 rows before 3.0 ends it. The slope is null on the
-first row, where one arrival has no spread, and then reads the lag's growth,
-each row weighed the same under `half_life=float("inf")`.
+The freeze on `2.0` climbs to `4.0` before `3.0` ends it. Drift is null on row 0 (a single arrival time defines no slope) and then tracks the rising latency equally across rows under `half_life=float("inf")`.
 
-**`rp.ops.clock_step` reads a time's cadence.** Each row's step is its time
-less the time before it in its group. `rp.ops.clock_step` gives a decayed
-statistic of the steps so far, each step weighing
-`2 ** (-(t − t_i) / half_life)` on the stream's clock, as a lag does. The
-statistic is `stat="mean"` (the default), `"var"` or `"std"`, each
-corrected for the weights' count as Polars' `ewm_var` is unless
-`bias=True`. Or it is the weight of the steps of exactly 0 (`"zeros"`, a
-stamp repeated) or below 0 (`"backs"`, a time out of order). Read on the stream's own clock it says how
-often and how evenly rows arrive; read on an event time of a stream clocked
-by arrival, `"backs"` counts the events that came out of order. The mean
-and the spread are the decayed moments `rp.ops.ewm_moments` keeps, updated
-about the running mean, so a timestamp's sixteen digits do not cost the
-steps' spread any, and a count is the decayed weight of its steps. A row
-whose time is missing gives null, and the next time takes no step across
-it. The steps start again at a clock break and a reset, as a lag's do, and
-the state is a few numbers a group, whatever the stream's length:
+**`rp.ops.clock_step` summarizes inter-arrival spacing, duplicate stamps, and out-of-order events.** On each row, it computes the step from the group's prior timestamp and applies decay weights $w_i = 2^{-(t - t_i)/H}$ along the stream clock. Supported statistics are `stat="mean"` (default), `"var"`, and `"std"` (corrected for weight inequality like Polars' `ewm_var` unless `bias=True`), plus `"zeros"` (decayed weight of zero-step ties) and `"backs"` (decayed weight of negative steps). Applied to the stream clock, it tracks cadence regularity; applied to an event timestamp on an arrival-clocked stream, `"backs"` counts out-of-order arrivals. Centered moment updates (matching `rp.ops.ewm_moments`) preserve full precision even on 16-digit epoch timestamps. Missing timestamps emit null without bridging across the gap, and state clears at clock breaks and resets while storing only a handful of numbers per group:
 
 ```python
 feed = pl.DataFrame({"t": [0.0, 1.0, 1.0, 2.0, 2.0, 2.0, 5.0]})
@@ -896,11 +555,4 @@ shape: (7, 2)
 
 ## Saving and resuming a window run
 
-**A window run's state holds the rows still waiting for their windows to
-close, so a run resumed from it returns those rows before its own.** A
-window that looks back and waits for the next stamp is not one of them. At
-the end of the input it is read as it stands. A resumed run refuses an input
-that starts at the last stamp, so no row can join it. Two runs then give what
-one run gives. [Resume a window
-run](how-to/resume-a-window-run.md) shows how to save and load the state,
-and which inputs a resumed run takes or refuses.
+**A saved window-run state preserves every buffered row waiting for a forward window to close, emitting those rows first when resumed.** Backward windows waiting only for the next distinct timestamp flush at EOF instead of staying open. A resumed run therefore refuses any new file starting at that final stamp, preventing later rows from retroactively joining it. Chained runs therefore match a single uninterrupted pass bit for bit. See [Resume a window run](how-to/resume-a-window-run.md) for saving, resuming across file cuts or slices, and understanding boundary refusals.

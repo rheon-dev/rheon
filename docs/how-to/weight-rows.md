@@ -1,77 +1,41 @@
 <!-- kind: how-to -->
 # Weight rows
 
-This how-to is for anyone who wants some rows to count more than others in
-a fit, and wants to know what the weights do to `weight_sum` and to
-`min_weight`.
+Give some rows more influence than others in a fit, and understand how row weights affect `weight_sum`, `min_weight`, and clock steps.
 
-A [weight](../GLOSSARY.md#the-model-bank-and-what-it-reads) says how much a
-row counts in a fit. In a model that keeps running sums, a row of weight 2
-moves the fit as two rows of weight 1 at the same clock value do.
+A [weight](../GLOSSARY.md#the-model-bank-and-what-it-reads) sets how strongly a row counts when learned. In any model built on running sums, a row with weight 2 affects the fit identically to two rows with weight 1 at the same clock value.
 
-**A weight of 0 is legal, and a negative weight is refused.** A row of
-weight 0 is predicted, but the model learns nothing from it and it moves no
-clock: the next row decays as if it were not there
-([Hold a row back](hold-a-row-back.md)).
+**Valid weights are exactly `0` or between `1e-100` and `1e100` in magnitude.** Negative weights in `[1e-100, 1e100]` are refused with an error. Nonzero weights below `1e-100` in magnitude (positive or negative) or above `1e100` count as missing, just like null, NaN, or ±inf. Rows with missing weights are skipped with null outputs and no clock step ([the range of numbers](../DATA-QUALITY.md#the-range-of-numbers)).
 
-**Weight 0 makes a row a query, and any weight in the supported range keeps
-it a row.** On a clock of row numbers, a row of weight 0 takes no step and
-no place: a lag of one row reads the row before it, and a season or a phase
-passes over it. A row of weight `1e-100` learns almost nothing, but it is a
-row: every sum decays by its step, and it takes its place in every lag and
-season. A weight is exactly 0 or between `1e-100` and `1e100` in magnitude;
-one below `1e-100` is missing, as one past `1e100` is, and its row is
-skipped ([the range of
-numbers](../DATA-QUALITY.md#the-range-of-numbers)). So a computed weight
-that underflows below `1e-100` turns a row into a skipped one, and one that
-underflows to 0 turns it into a query. To keep a row's place in the lags without learning
-from it, make its target null instead, with Polars' `with_columns` in the
-query before the bank.
+**Weight `0` makes a row prediction-only, whereas any valid positive weight keeps it part of the stream.** A zero-weight row receives a prediction, learns nothing, and does not advance the clock. The next row decays as if the zero-weight row were absent, and lags or seasons pass right over it ([Hold a row back](hold-a-row-back.md)). By contrast, a row with weight `1e-100` barely shifts the fit, yet still advances the clock, decays prior sums, and occupies a slot in lags and seasons. Watch out for computed weights that underflow: values below `1e-100` skip the row completely (no prediction), whereas values that underflow to exact `0` predict it without advancing the clock. To preserve a row's slot in lags without learning from it, set its target to null with Polars' `with_columns` instead.
 
 ## Prerequisites
 
-These steps need the library and a column of weights:
+Before you start, make sure you have:
 
-- rheon installed with Polars, and
-  [Example data](../EXAMPLE-DATA.md) built. The example reads
-  `df`, a frame of 400 rows whose target `y` is `1 + 2·x0 − x1` plus noise.
-- A numeric column of row weights, each 0 or above, in the stream or made
-  in the query before the bank with Polars' `with_columns`.
+- rheon installed with Polars, and [Example data](../EXAMPLE-DATA.md) built. The example uses `df` (400 rows where `y` is `1 + 2·x0 − x1` plus noise).
+- A numeric weight column (non-negative, with values `0` or in `[1e-100, 1e100]`) present in the stream or created in the query with Polars' `with_columns`.
 
 ## Weight the rows
 
-Name the weights in the spec, and set its readiness gate in the same
-units.
+Pass the weight column name to `weight=` and align `min_weight` with the scale of your weights.
 
-1. **Name the column of row weights in the spec's `weight`,** as
-   `weight="w"`.
-2. **If the model keeps means, scale `min_weight` by the same factor as
-   the weights.** Scaling every weight by the same factor changes nothing
-   but `weight_sum`, apart from how soon an `ewridge`'s `sigma` and
-   `zscore` start: their floor of a row per unknown is a weight too. So a
-   `min_weight` set for weights of 1 withholds too little under weights of
-   10. Otherwise, read how the model takes a
-   weight in [Check how the model reads a
-   weight](#check-how-the-model-reads-a-weight).
-3. **Fit the stream,** and read `weight_sum`, the weight learned before
-   each row.
+1. **Name the weight column in `weight=`**, such as `weight="w"`.
+2. **Scale `min_weight` by the same factor as your weights on mean-form models.** Multiplying every weight by a constant leaves predictions unchanged and scales only `weight_sum` (and how soon `ewridge`'s `sigma` and `zscore` start, since their one-row-per-unknown floor is measured in weight). A `min_weight` tuned for unit weights withholds too few rows if weights average 10. For models where weight scale interacts with regularization or step size, see [Check how the model reads a weight](#check-how-the-model-reads-a-weight).
+3. **Fit the stream** and inspect `weight_sum` to verify the accumulated weight backing each prediction.
 
-This code gives row 100 a weight of 0 and every other row a weight of 1,
-then scales every weight by 10. With no decay, `weight_sum` counts the
-weight learned before each row: row 100 is predicted, but the row after it
-finds the weight unchanged. It reads `df` from [Example
-data](../EXAMPLE-DATA.md):
+This example sets row 100's weight to `0` and all other weights to `1`, then repeats with every weight multiplied by 10. Without decay, `weight_sum` equals the sum of prior row weights. It reads `df` from [Example data](../EXAMPLE-DATA.md):
 
 ```python
 weighted = rp.spec.ewridge(
     "weighted", targets=["y"], features=["x0", "x1"], half_life=float("inf"),
-    weight="w",                # 1. a column of row weights
+    weight="w",                # 1. column holding per-row weights
 )
-# Row 100 weighs nothing; then every weight times 10.
+# Build unit weights with row 100 zeroed out, then scale all weights by 10.
 ones = df.with_columns(w=pl.when(pl.int_range(pl.len()) == 100).then(0.0).otherwise(1.0))
 tens = ones.with_columns(pl.col("w") * 10)
-fields = [rp.ModelBank([weighted]).fit_predict(frame)["weighted"].struct for frame in (ones, tens)]   # 3. fit each
-# The rows around row 100, and what the scaling moved.
+fields = [rp.ModelBank([weighted]).fit_predict(frame)["weighted"].struct for frame in (ones, tens)]   # 3. fit both streams
+# Inspect rows around row 100 and compare predictions and weight_sum after 10x scaling.
 for row in [99, 100, 101, 102]:
     print(f"row {row}: pred_y {fields[0].field('pred_y')[row]:.4f}, weight_sum {fields[0].field('weight_sum')[row]:g}")
 print(f"weights times 10: pred_y moves by at most {(fields[0].field('pred_y') - fields[1].field('pred_y')).abs().max():g}, "
@@ -86,30 +50,57 @@ row 102: pred_y 2.4487, weight_sum 101
 weights times 10: pred_y moves by at most 0, weight_sum is 10 times as large
 ```
 
+## Key parameters
+
+Control per-row influence, readiness thresholds, and decay pace with these core weighting parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `weight` | `None` | Numeric column holding per-row weights (`0` for predict-only, or `[1e-100, 1e100]` to learn). |
+| `min_weight` | model default (e.g., `k + 1` on `ewridge`) | Accumulated weight required before outputs stop being null; scale proportionally with mean-form weights. |
+| `half_life` | required on decaying specs | Exponential decay span combining multiplicatively with each positive row weight (zero-weight rows do not advance decay). |
+
 ## Check the result
 
-**Read `weight_sum` on the rows around a row you weighted, and the
-predictions under the scaled weights.** In the output of [Weight the
-rows](#weight-the-rows), row 101 finds `weight_sum` at 100, unchanged from
-row 100's, since row 100 weighed nothing. Scaling every weight by 10 moves
-no prediction, and makes `weight_sum` 10 times as large.
+**Check `weight_sum` around weighted rows and confirm scale invariance when expected.** In [Weight the rows](#weight-the-rows), row 100 receives a prediction while `weight_sum` stays at 100 on row 101 because row 100 carried weight `0`. Multiplying every weight by 10 changes `pred_y` by `0` and multiplies `weight_sum` by 10.
+
+| what you see | what it means | what to do |
+|---|---|---|
+| `ValueError` naming a row in the weight column | a weight was negative within `[1e-100, 1e100]` in magnitude | clip or filter negative weights in Polars before the bank |
+| row skipped with null prediction instead of predict-only | a computed weight underflowed into `(0, 1e-100)` or exceeded `1e100`, counting as missing | clamp near-zero weights explicitly to `0.0` (predict-only) or clip into `[1e-100, 1e100]` |
+| warm-up ends far earlier than expected | weights average above `1` while `min_weight` stayed at its unit-weight default | scale `min_weight` by your mean row weight on mean-form models |
+| `ValueError` refusing `weight=` on the spec | `seqtest` and `audit` refuse row weights, and `rcov` allows only `0` or `1` | omit `weight`, or null the target column to skip learning a row |
+
+To downweight volatile rows automatically from the target's robust scale instead of building static weights, switch to [Weight rows by a robust scale of the target](weight-rows-by-a-robust-scale.md). To exclude specific rows from learning while keeping their predictions, see [Hold a row back](hold-a-row-back.md).
 
 ## Check how the model reads a weight
 
-**The models below read a weight differently.** Every other model reads
-a weight as a count of rows, in its running sums:
+**Most models treat row weight as a frequency count in their running sums, so scaling all weights by a constant leaves the fit unchanged.** The models listed here interpret weights differently:
 
-| model | a row's weight is |
+| model | how it reads a row's weight |
 |---|---|
-| `rls` | on the sum scale, against a ridge of fixed size: a heavier stream outweighs it sooner |
-| `glm` | a count of rows in the likelihood, on the sum scale against a `ridge` of fixed size, as `rls`'s: a heavier stream outweighs it sooner |
-| `kalman` | a scale on the observation's precision: its update equation divides the observation noise `R_j` by `w`, so with a fixed `obs_var=` the observation's variance is `obs_var / w` |
-| `sgd` | a step size: the gradient carries it |
-| `ftrl` | an importance weight, as Vowpal Wabbit's, against penalties of fixed size |
-| `pa` | a step size below 1; a weight above 1 counts as 1 |
-| `hmm` | on the sum scale, against the transitions' prior count and, under `learn=True` with a `"full"` or `"diag"` covariance, against the covariance prior worth `prior_rows` rows of weight |
-| `hawkes` | whether a row's events are learned: any weight above 0 learns them at their marks, since an event's excitation is a fact of the process rather than evidence to scale |
-| `rcov` | 0 or 1, since a realized covariance is a sum over returns; any other weight is refused |
-| `seqtest` | refused, since every learned row is one trial: to skip a row, null its target |
-| `audit` | refused: it counts values, whatever their row weighs |
-| `corrchange` | reaches only `weight_sum` and the `scalar` standardizer: its statistic takes each row unweighted |
+| `rls` | sum-scale count against a fixed-size ridge penalty: heavier weights outweigh `ridge` sooner |
+| `glm` | sum-scale row count in the likelihood against a fixed-size `ridge`: heavier weights outweigh `ridge` sooner |
+| `krls` | sample weight scaling the data term against a fixed `ridge`, matching scikit-learn's `KernelRidge(sample_weight=...)` |
+| `bandit` | per-arm sample weight against fixed `ridge`; `min_weight` checks only rows with a logged arm and reward |
+| `kalman` | precision multiplier on observation noise: dividing `R_j` by `w` gives variance `obs_var / w` under fixed `obs_var=` |
+| `sarima` | scales each row's share of the innovation variance in the likelihood |
+| `sgd` | step-size multiplier scaling the row's gradient |
+| `ftrl` | importance weight (as in Vowpal Wabbit) against fixed penalties |
+| `pa` | step-size multiplier below 1; weights above 1 are capped at 1 |
+| `hmm` | sum-scale count against the transition prior and, under `learn=True` with `"full"` or `"diag"` covariance, against the `prior_rows` covariance prior |
+| `hoeffding_tree_classifier`, `hoeffding_tree_regressor` | frequency weight counted toward `grace_period` and leaf split statistics |
+| `hawkes` | binary learn indicator: any positive weight learns the row's events at their marks, because event excitation is a property of the process |
+| `rcov` | restricted to `0` or `1` because realized covariance sums raw returns; any other value is refused |
+| `seqtest` | refused, because every learned row is a single betting trial; null the target to skip learning a row |
+| `audit` | refused, because an audit counts raw column values regardless of weight |
+| `corrchange` | reaches `weight_sum` and the `scalar` standardizer only; the correlation-change statistic treats rows unweighted |
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Hold a row back](hold-a-row-back.md) — use zero-weight rows or null targets to predict without learning.
+- [Weight rows by a robust scale of the target](weight-rows-by-a-robust-scale.md) — compute adaptive inverse-variance weights online.
+- [Decide when a model is ready](decide-when-a-model-is-ready.md) — pair `min_weight` with `min_settled_frac` and error-inflation gates.
+- [The range of numbers](../DATA-QUALITY.md#the-range-of-numbers) — exact finite and underflow limits for weights, features, and clocks.

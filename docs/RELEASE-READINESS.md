@@ -15,12 +15,24 @@ broken release is fixed and dispatched again, and no version is lost.
 [Versions and the Polars pin](VERSIONS.md) the range of Polars a release
 declares and what each kind of release may change.
 
-**Nothing is committed after a release.** What the next release compares
-itself with is read from this one where it was published: its state files
-from its wheels on PyPI ([State files across
-releases](VERSIONS.md#state-files-across-releases)), its measurements from
-an asset of its GitHub release ([The budgets
-baseline](#the-budgets-baseline)).
+**Nothing is committed after a release.** The next release reads its
+baselines directly from published artifacts. It pulls state files from the
+published PyPI wheels ([State files across
+releases](VERSIONS.md#state-files-across-releases)) and measurements from
+the GitHub release asset ([The budgets baseline](#the-budgets-baseline)).
+
+| section | what it covers |
+|---|---|
+| [The release gate](#the-release-gate) | every job in `release.yml`, what blocks upload, and the single manual approval |
+| [No rehearsal](#no-rehearsal) | why releases run live on `main` and which jobs execute only during a release |
+| [The runs that watch the dependencies](#the-runs-that-watch-the-dependencies) | blocking and advisory Polars and NumPy legs across releases and weekly canaries |
+| [The state files of earlier releases](#the-state-files-of-earlier-releases) | PyPI 1.x state compatibility tests, frozen fixtures, and format version constants |
+| [What the API snapshot pins](#what-the-api-snapshot-pins) | every section of `tests/api_surface.txt` and resolved Rust defaults |
+| [Two projects, one source](#two-projects-one-source) | `rheon` (AVX2/FMA) and `rheon-compat` (baseline x86-64) wheel builds and CPU checks |
+| [The README's links on PyPI](#the-readmes-links-on-pypi) | relative-link rewriting and [The README's size row](#the-readmes-size-row) wheel-size guard |
+| [The budgets baseline](#the-budgets-baseline) | how `budgets-baseline.json` is merged, published, and read on later runs |
+| [The tests that hold the workflow](#the-tests-that-hold-the-workflow) | the five test files pinning workflow wiring and packaging |
+| [Compare with the last release, bit for bit](#compare-with-the-last-release-bit-for-bit) | exact output diffing against PyPI via `scripts/compare_release.py` |
 
 ## The release gate
 
@@ -77,7 +89,7 @@ step nothing can undo, and in front of nothing else.
 
 **A tag that turns out to be wrong is *not* fixed by moving it.** The
 `release tags are immutable` ruleset covers `refs/tags/v*` with `deletion`
-and `update` rules and an empty bypass list, so the owner is bound too
+and `update` rules and an empty bypass list, binding the repository owner
 ([Repository settings](contributing/repository-settings.md)). It allows
 *creating* a tag, which is all the workflow does. The fix ships as the
 next version. That agrees with PyPI's rule: version numbers are single-use
@@ -120,11 +132,11 @@ fail:**
 | `publish to PyPI` | the upload |
 
 The floor of the Polars range can be run locally before the dispatch
-([Cut a release](contributing/cut-a-release.md), step 11). The jobs after
-the upload are tested in the suite: `tests/test_release_packaging.py` runs
-the scripts of `tag` and `release` against a local remote and a stand-in
-for `gh`, and `tests/test_release_workflow.py` holds the `verify` job's
-install and its script.
+([Cut a release](contributing/cut-a-release.md), step 11). Two test files
+cover the post-upload jobs: `tests/test_release_packaging.py` runs the
+`tag` and `release` scripts against a local remote and a stand-in `gh`,
+while `tests/test_release_workflow.py` checks `verify`'s install and
+script.
 
 ## The runs that watch the dependencies
 
@@ -160,11 +172,11 @@ pinned version alone would not show that the range holds. The next-major
 leg is early warning for [a new
 major](contributing/move-the-polars-range.md#move-the-ceiling-up-to-a-new-major).
 
-**The floor leg blocks the publish too, because a run on the newest Polars
-says nothing about the oldest one the range admits.** A resolver keeps a
-user's Polars while it is inside the range, so a change that needs a newer
-Polars than the floor would break that user's install. The newest-Polars
-runs prove the ceiling, and only the floor runs prove the floor.
+**The floor leg blocks the publish as well, because passing on the newest
+Polars says nothing about the oldest supported version.** A resolver keeps
+a user's Polars while it is inside the range, so a change needing a newer
+Polars than the floor would break that install. The newest-Polars runs
+prove the ceiling, and the floor runs prove the floor.
 
 ## The state files of earlier releases
 
@@ -176,19 +188,19 @@ each release into the comparison's cache, and runs
 fitted on the first half of the stream and saved. This build must refuse
 each 0.x file by its version, with the message to "fit it on its input".
 It loads each 1.x file with its own spec, and fits the second half beside
-a bank of its own that fitted both halves. Every float, the closed groups,
-the coefficients and `marginal`'s table must agree to the bit, apart from
-the cases VERSIONS lists and the specs whose numbers a CHANGELOG entry
-moved since that release, which the test names with the entry. It runs in
-the suite, and is skipped offline, since it downloads the releases.
+a fresh run that fitted both halves. Every float, closed group,
+coefficient, and `marginal` table must match to the bit. The only allowed
+differences are the cases listed in `VERSIONS.md` and specs with a
+declared CHANGELOG move since that release. The test runs in the suite and
+skips offline because it downloads published wheels.
 
-**The 1.x releases are read from PyPI, not listed by hand.** The test
-names the releases before 1.0 it holds, 0.10.0, 0.11.1, 0.12.0 and 0.13.0,
-each of which wrote a schema of its own. Every 1.x release is read from
-PyPI's JSON description of the package when the suite is collected, every
-final version not yanked, so a release is held from the moment it is
-uploaded, with no edit to the test. A spec that needs a parameter newer
-than a release is entered in `PARAMETER_INTRODUCED`, and a new kind in
+**The 1.x releases are discovered from PyPI instead of listed by hand.**
+The test explicitly names the pre-1.0 releases it checks (`0.10.0`,
+`0.11.1`, `0.12.0`, and `0.13.0`), each of which wrote its own schema.
+Every final, non-yanked 1.x release is fetched from PyPI's JSON API at
+collection time. Each new upload therefore enters coverage immediately
+without editing the test. A spec that needs a parameter newer than a
+release is entered in `PARAMETER_INTRODUCED`, and a new kind in
 `INTRODUCED` ([Add a spec
 parameter](contributing/change-the-api.md#add-a-spec-parameter)).
 
@@ -212,11 +224,11 @@ bank's `format_version` is 2, or 3 when a spec carries a clock parameter
 as a duration. The bank refuses a file older than
 `MIN_BANK_SCHEMA_VERSION` (`crates/rheon-polars/src/bank.rs`) by its
 version, and the models' own states have a floor of their own,
-`MIN_SCHEMA_VERSION` (`crates/rheon-core/src/lib.rs`). A window run's
-state, from `with_windows`, has its own version, `WINDOWS_VERSION`
-(`crates/rheon-polars/src/windows_frame.rs`), and a change to it moves
-the bank's schema too. The state of `rp.stream.refresh_time` has its own
-version, `REFRESH_VERSION` (`crates/rheon-polars/src/refresh.rs`).
+`MIN_SCHEMA_VERSION` (`crates/rheon-core/src/lib.rs`). A `with_windows`
+state has its own version constant, `WINDOWS_VERSION`
+(`crates/rheon-polars/src/windows_frame.rs`), and bumping it moves the
+bank schema alongside it. The state of `rp.stream.refresh_time` has its
+own version, `REFRESH_VERSION` (`crates/rheon-polars/src/refresh.rs`).
 
 ## What the API snapshot pins
 
@@ -295,53 +307,51 @@ they are worth:**
 
 ## Two projects, one source
 
-**A release uploads two PyPI projects built from the one source and the one
-version: `rheon` and `rheon-compat`.** They are imported as
-`rheon` alike. The x86-64 wheels of `rheon` (Linux glibc and
-musl, Windows, macOS Intel) are built with
-`-C target-feature=<the 14 features of Polars' default runtime>`, the
-workflow's `X86_FEATURES`, through `RUSTFLAGS`, which maturin-action hands on
-to its manylinux and musllinux containers. `rheon-compat` is built
-without them, for baseline x86-64, which is what the default build was before the
-split. The ARM wheels (macOS arm64, Linux aarch64) are built alike under both
-names, and `rheon-compat` ships them as Polars' own
-`polars-runtime-compat` does, so that either installs wherever the other
-does. [What the x86-64 wheels need](VERSIONS.md#what-the-x86-64-wheels-need)
-has the features, the reason and what a user does.
+**A release uploads two PyPI projects built from one source and one
+version: `rheon` and `rheon-compat`.** Both import as `rheon`. The x86-64
+wheels of `rheon` (Linux glibc and musl, Windows, and macOS Intel) compile
+with `-C target-feature=<the 14 features of Polars' default runtime>` from
+the workflow's `X86_FEATURES`. `RUSTFLAGS` passes those flags into
+`maturin-action`'s manylinux and musllinux containers. `rheon-compat`
+builds without those flags for baseline x86-64, matching the original
+pre-split target. The ARM wheels (macOS arm64, Linux aarch64) are built
+alike under both names, matching Polars' `polars-runtime-compat` so either
+package installs anywhere the other does. [What the x86-64 wheels
+need](VERSIONS.md#what-the-x86-64-wheels-need) lists the features, the
+rationale, and user guidance.
 
-**A job makes the second project from the same tree, renamed on the runner.**
-Before it builds the compat wheels and sdist, it runs
-`scripts/compat_package.py`, which renames the project in `pyproject.toml`
-(the one place maturin reads a distribution's name from), says what the
-package is in its description, and opens the README with a notice. The module
-and everything else stay.
+**A job produces the second project by renaming the tree on the runner.**
+Before building the compat wheels and sdist, it runs
+`scripts/compat_package.py`. That script renames the project in
+`pyproject.toml` (the sole place maturin reads the distribution name),
+updates the description, and adds a notice to the top of the README. The
+Python module and all other files stay unchanged.
 
-**The features a wheel needs are recorded from the flags the compiler was
-given.** `crates/rheon-py/build.rs` reads the `target-feature` flags from
-cargo and writes them to `python/rheon/_build_flags.py`, a file git
-ignores and the wheel takes (`pyproject.toml`'s `include`), so a wheel cannot
-name one set of features and be compiled for another. The record is empty
-for ARM, for the compat build and for a build from source. First thing in
-`__init__`, before any of the package's other modules, so before the
-extension, `rheon/_cpu_check.py` reads the CPU's features with
-`cpuid` and warns when one of the record's is missing.
+**The features a wheel requires are recorded directly from the compiler
+flags.** `crates/rheon-py/build.rs` reads cargo's `target-feature` flags
+and writes them into `python/rheon/_build_flags.py`. Git ignores that
+generated file while the wheel includes it (`pyproject.toml`'s `include`),
+keeping the recorded feature list bound to the compiled binary. The record
+is empty for ARM, for the compat build, and for builds from source. On
+import, `__init__` runs `rheon/_cpu_check.py` before importing any other
+module or the extension. That check queries `cpuid` and warns if any
+recorded feature is missing.
 
 **Each wheel is held to this in its own build job, before the upload.** The
-smoke test checks which of the two distributions is installed, and not the
-other. It checks that the recorded features are the workflow's list for a
-`rheon` x86-64 wheel and empty for every other. And it checks that the
-runner's CPU has all of them, which runs the machine code of the check on
-Linux, Windows and macOS Intel (musl in Alpine). The failing path, a CPU that lacks a
-feature, cannot be reached on a runner that has them all, so
-`tests/test_cpu_check.py` tests the warning against a faked CPU.
+smoke test checks which of the two distributions is installed, and confirms
+the other is absent. It checks that the recorded features match the
+workflow's list for a `rheon` x86-64 wheel and are empty for every other.
+And it checks that the runner's CPU has all of them, running the machine
+code of the check on Linux, Windows, and macOS Intel (musl in Alpine). The
+failing path, a CPU lacking a feature, cannot run on a runner that has them
+all, so `tests/test_cpu_check.py` tests the warning against a faked CPU.
 
-**The Budgets run and its instruction counts are of the baseline build, not
-the `rheon` wheel a user installs on an x86-64 CPU.** They count the
-workspace's `cargo test -p rheon-bench` cases under Valgrind with no
-`target-feature` flag, which is what `rheon-compat` and every build
-from source are. The x86-64 wheel's instruction counts differ (a median 4.3%
-fewer in the measurement [VERSIONS.md](VERSIONS.md#what-the-x86-64-wheels-need)
-gives), and no budget holds them.
+**The Budgets run measures the baseline build instead of the AVX2 x86-64
+wheel.** It counts `cargo test -p rheon-bench` cases under Valgrind with no
+`target-feature` flag, matching `rheon-compat` and source builds. The
+x86-64 wheel's instruction counts differ (a median 4.3% fewer in the
+measurement [VERSIONS.md](VERSIONS.md#what-the-x86-64-wheels-need) gives),
+and no budget holds them.
 
 **The setup the second project needs on PyPI** is the maintainer's, and
 once: a pending trusted publisher for `rheon-compat` with the
@@ -366,9 +376,9 @@ to *B* MB to download and *C* to *D* MB installed, by platform", and
 names no version. A wheel's download is its file's size. What it installs
 is the sum of its members' unpacked sizes. Each is in megabytes of 10^6
 bytes, rounded to the whole number the row states. The release's
-`wheel-size` job measures every wheel the build matrix made, fails if one
-falls outside either range, and keeps each wheel's exact sizes, which the
-release job writes into the GitHub release's notes
+`wheel-size` job measures every wheel from the build matrix and fails if
+any wheel falls outside either range. It keeps each wheel's exact sizes so
+the release job can write them into the GitHub release notes
 (`scripts/wheel_size.py`). So the row is edited before a release, by the
 change that moved a wheel out of it, and only then. A row that names no
 release needs no refresh after one.
@@ -379,9 +389,9 @@ release needs no refresh after one.
 measurements, which the release publishes beside its wheels.** The
 instruction counts and the memory budgets hold each push to a fixed number
 ([Budgets that only tighten](TESTING.md#budgets-that-only-tighten)). Every
-run also reports how far each case moved since the last release, and a
-release fails on a case that moved more than 10% either way without a
-sign-off for it.
+run reports how far each case moved since the last release, and a release
+fails on any case exceeding 10% drift in either direction without a
+sign-off.
 
 **Those release numbers are the release's own run's.** The `baseline` job
 merges the counts its `budgets` call made and the memory each OS's `ci`
@@ -391,9 +401,9 @@ for any budgeted quantity, or that two legs disagree on, before the
 upload, while the release can still be dispatched again. The release job
 attaches the file to the GitHub release.
 
-**Every later run of `scripts/budgets.py` reads it from the newest
-release,** by GitHub's `releases/latest/download/budgets-baseline.json`,
-which names no version, and needs no token, since the repository is
+**Subsequent runs of `scripts/budgets.py` fetch it from the newest
+release** via GitHub's `releases/latest/download/budgets-baseline.json`,
+which names no version and needs no token because the repository is
 public. CI fails when it cannot read it, so a missing asset cannot quietly
 turn the drift and the sign-off off. Elsewhere, the report says it read
 no baseline and the budgets are held as ever.
@@ -419,10 +429,10 @@ for bit.** A test with a tolerance lets a small numeric change through,
 and a change to the numbers a model returns makes a release a minor.
 `uv run python scripts/compare_release.py` installs the newest release
 from PyPI into a cached venv under `.cache/release-compare/`. It runs the
-workload in `scripts/release_probe.py` under both builds, over 400 rows
-with groups, sessions, gaps, nulls and zero weights, and again on each
-group's first row at weight 0, on it null, and saved mid-stream, loaded
-and continued.
+workload in `scripts/release_probe.py` under both builds over 400 rows
+with groups, sessions, gaps, nulls, and zero weights. It then reruns on
+zero-weight first rows, all-null first rows, and a mid-stream save, load,
+and resume.
 
 **The workload's specs hold every model, every output a regression can
 emit, and the settings that take a path of their own.** Every output is
@@ -447,32 +457,33 @@ and to each path in its `PATHS`, by the keyword that takes it:
 | closing a group | `group_close="session"` |
 | the gradient models | `ftrl`'s squared loss; `pa`'s modes `pa1` and `pa2`; `sgd`'s `adagrad` schedule and its losses `huber`, `quantile`, `epsilon_insensitive`, `poisson` and `logistic` |
 
-**The script compares each spec's `fit_predict` output fields, and the frame
-`closed_groups` drains, bit by bit.** What it does not run sits outside the
-comparison. That leaves out the six helper modules (`rheon.gram`, `rheon.corr`,
-`rp.eval`, `rp.ops`, `rp.stream` including `with_windows` and `refresh_time`,
-and `rp.sim`) and the internal gradient-boosted tree helpers. It also leaves
-out non-`fit_predict` `ModelBank` methods (`predict`, `coef`, `marginal`,
-`gram`, `audit`, `describe`, `summary`, `check`, `last_row`, `smoothed_tail`,
-`vector_ar`, `drain_to`), `threads=`, `rheon-cli`, `rheon-bank`, and setting
-combinations beyond the ones named. Moves in helpers are declared under
-`Helpers move:` in `CHANGELOG.md` rather than `Moves:`. The script prints each
-field that differs, with the first row where it does, and exits 1 unless the
-CHANGELOG declares the move. A declaration is an entry above the release's
-section ending with `Moves:` and the field as `model.field` ([the test suite's
-account](TESTING.md#outputs-against-the-last-release-bit-for-bit) has the
-format). Each run reports which package it imported, so the comparison
-cannot compare a build with itself. A spec the old release refuses is
-listed as not comparable, an addition, not as a difference; so is a field
-only the new build emits. The workload also counts each hard path it
-reaches, such as `bocpd`'s fold, a session crossed, a clock a decade old,
-first rows at weight 0, and a state continued. A path
-counted 0 fails the run. `--against 0.9.1` names another release, and
-`--report` prints without failing.
+**The script compares each spec's `fit_predict` output fields, and the
+frame `closed_groups` drains, bit by bit.** What it does not run is outside
+the comparison. That includes the six helper modules (`rheon.gram`,
+`rheon.corr`, `rp.eval`, `rp.ops`, `rp.stream` with `with_windows` and
+`refresh_time`, and `rp.sim`) and the internal helpers for gradient-boosted
+trees. It also leaves out the `ModelBank` methods other than `fit_predict`
+(`predict`, `coef`, `marginal`, `gram`, `audit`, `describe`, `summary`,
+`check`, `last_row`, `smoothed_tail`, `vector_ar`, `drain_to`). Nor does it
+run a bank's `threads=`, `rheon-cli`, `rheon-bank`, or setting combinations
+beyond the ones listed. A move in a
+helper is declared under `Helpers move:` in `CHANGELOG.md` rather than
+`Moves:`. For every differing field, the script prints the first row where
+outputs diverge and exits 1 unless the CHANGELOG declares the move. A declaration is an entry above the compared
+release's section ending with `Moves:` and `model.field` patterns ([the
+test suite's account](TESTING.md#outputs-against-the-last-release-bit-for-bit)
+gives the format). Each run reports which package it imported so it cannot
+compare a build against itself. A spec the old release refuses (or a field
+only the new build emits) is listed as a non-comparable addition rather
+than a difference. The workload tracks hit counts for each hard path,
+including `bocpd`'s fold, a crossed session, a decade-old clock,
+zero-weight first rows, and a resumed state. Any path counted 0 fails the
+run. `--against 0.9.1` selects another release, and `--report` prints
+without failing.
 
-**CI runs the same comparison on every push and every pull request, on
-Linux, macOS and Windows, and fails on a move no entry declares,** so a
-change shows at the commit that made it. On 2026-11-03, 1.4.0's build against
+**CI runs the same comparison on Linux, macOS, and Windows for every push
+and pull request.** It fails on any undeclared move so changes surface at
+the commit that introduced them. On 2026-11-03, 1.4.0's build against
 1.3.0 compared 1,283 fields of 72 specs, and each of the 637 that differed
 is declared in the CHANGELOG. The specs that set a keyword 1.3.0 does not
 take, such as `huber_refit_rows`, were not comparable.

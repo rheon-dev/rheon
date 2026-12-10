@@ -1,59 +1,35 @@
 <!-- kind: how-to -->
 # Grow a decision tree on the stream
 
-This how-to is for anyone whose classes or target depend on the features
-through thresholds and interactions, such as a class that turns on where
-two features share a sign. It grows a Hoeffding tree one row at a time with
-`hoeffding_tree_classifier` for a class and `hoeffding_tree_regressor` for
-a number, and chooses how soon each leaf splits.
+Fit nonlinear threshold rules and feature interactions online—such as quadrant patterns no straight line can separate—using `hoeffding_tree_classifier` for classes and `hoeffding_tree_regressor` for numeric targets.
 
 ## Prerequisites
 
-These steps need the library and a few numeric features:
+Before you start, make sure you have:
 
-- rheon installed with Polars, and numpy for the recipe, which builds its
-  own data and saves it to a parquet file.
-- Numeric features, and a class column or a numeric target, one row an
-  observation in [clock](../GLOSSARY.md#time) order.
-- The parameters of
-  [`rp.spec.hoeffding_tree_classifier`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.hoeffding_tree_classifier)
-  and
-  [`rp.spec.hoeffding_tree_regressor`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.hoeffding_tree_regressor),
-  which their docstrings define. Their entries in MODELS.md, the
-  [classification tree](../MODELS.md#hoeffding_tree_classifier--incremental-classification-tree)
-  and the
-  [regression tree](../MODELS.md#hoeffding_tree_regressor--incremental-regression-tree),
-  give the split test.
+- rheon installed with Polars, plus NumPy for generating synthetic data and saving it to Parquet.
+- Numeric features alongside either a class column or numeric target, ordered by [clock](../GLOSSARY.md#time).
+- Reference documentation for [`rp.spec.hoeffding_tree_classifier`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.hoeffding_tree_classifier) and [`rp.spec.hoeffding_tree_regressor`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.hoeffding_tree_regressor), and split-test details in MODELS.md ([classification tree](../models/clustering.md#hoeffding_tree_classifier--incremental-classification-tree) and [regression tree](../models/forecasting-and-trees.md#hoeffding_tree_regressor--incremental-regression-tree)).
 
 ## Classify with a tree
 
-A leaf gathers statistics on each feature for at least `grace_period`
-rows' weight. It then splits on the best feature and threshold once the
-Hoeffding bound says the best split beats the next best at confidence
-`1 - delta`. Each row is classed before it is learned.
+Each leaf accumulates per-feature statistics for at least `grace_period` weight, then splits on the best feature and threshold once the Hoeffding bound confirms it beats the second-best split at confidence `1 - delta`. Every row is predicted before learning.
 
-1. **Name the class column in `label`, and every class in `classes`.** The
-   `p_<class>` fields come in that order, and a class outside the list is
-   refused, naming the row.
-2. **Leave out `half_life`.** A tree has no decay: every row it has learned
-   counts in its leaves' statistics, and `half_life` is refused.
-3. **Give a larger `delta` than its default of 1e-7, such as 1e-3, for a
-   tree that splits sooner.** A smaller `delta` asks for stronger evidence
-   before each split. `grace_period`, 200 by default, sets how often a
-   leaf tests for a split.
-4. **Run the query, and read `class` and `p_<class>`.**
+1. **Pass the class column in `label` and list all valid classes in `classes`.** Output fields `p_<class>` follow that exact order, and any row carrying an unlisted class is refused by row.
+2. **Omit `half_life`.** Hoeffding trees accumulate counts without exponential decay and refuse `half_life`.
+3. **Increase `delta` above its default `1e-7` (for example, `1e-3`) to split sooner.** Smaller `delta` demands stronger statistical separation before splitting, while `grace_period` (default `200`) sets how often each leaf evaluates potential splits.
+4. **Run the query and read `class` and `p_<class>`.**
 
-This code draws two features in −1 to 1, with class `"a"` where they share
-a sign and `"b"` where they do not, and 10% of classes flipped. No straight
-line separates the classes. It fits a linear classifier, `ew_class`, and
-trees at two values of `delta`:
+This example generates a two-feature checkerboard where class `"a"` holds whenever `x0` and `x1` share a sign (with 10% noise flips, giving a 0.9 ceiling). No linear boundary separates the quadrants. It compares linear `ew_class` against trees at `delta=1e-7` and `delta=1e-3`:
+
+<details>
+<summary>Generate synthetic input data (<code>quadrants.parquet</code>)</summary>
 
 ```python
 import numpy as np
 import polars as pl
-from rheon import polars as rp
 
-# 20,000 rows of a checkerboard: "a" where x0 and x1 share a sign, with 10% flipped.
+# Simulate 20,000 checkerboard rows: class "a" when x0 and x1 share a sign, with 10% class flips.
 rng = np.random.default_rng(31)
 n = 20_000
 x0 = rng.uniform(-1, 1, n)
@@ -61,8 +37,15 @@ x1 = rng.uniform(-1, 1, n)
 flip = rng.random(n) < 0.1
 cls = np.where((x0 * x1 > 0) ^ flip, "a", "b")
 pl.DataFrame({"x0": x0, "x1": x1, "cls": cls}).write_parquet("quadrants.parquet")
+```
 
-# 1 to 3. A linear classifier, a tree at the default delta, and a tree at delta 1e-3.
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
+
+# 1-3. Compare linear Gaussian classification against Hoeffding trees at two delta values.
 specs = [
     rp.spec.ew_class("linear", features=["x0", "x1"], label="cls", classes=["a", "b"], half_life=float("inf"), precision_prior=1e-3, covariance_type="tied"),
     rp.spec.hoeffding_tree_classifier("tree", features=["x0", "x1"], label="cls", classes=["a", "b"]),
@@ -70,7 +53,7 @@ specs = [
 ]
 out = pl.scan_parquet("quadrants.parquet").rheon.fit_predict(specs).collect().with_row_index("row")
 
-# 4. The share of rows each one classed right, over three stretches of the stream.
+# 4. Measure classification accuracy across three consecutive stretches of the stream.
 for name in ("linear", "tree", "tree_soon"):
     shares = []
     for lo, hi in ((0, 1_999), (2_000, 4_999), (5_000, 19_999)):
@@ -85,37 +68,26 @@ tree: rows 0-1,999 0.517, 2,000-4,999 0.689, 5,000 on 0.847
 tree_soon: rows 0-1,999 0.613, 2,000-4,999 0.846, 5,000 on 0.881
 ```
 
-The best any model can do here is 0.9, since 10% of the classes are
-flipped. The linear classifier does no better than a coin. The tree at
-`delta=1e-3` reaches 0.85 by its 2,000th row, where the default waits
-until after its 5,000th.
+Because 10% of classes are flipped, `0.9` is the theoretical ceiling. `ew_class` stays near chance (`0.5`), whereas `delta=1e-3` reaches ~0.85 (`0.846`) by its 2,000th row while the default `delta` waits past its 5,000th row.
 
 ## Predict a number with a tree
 
-`hoeffding_tree_regressor` fits one tree a target, each leaf predicting
-the mean of its rows. A leaf summarizes each feature in buckets
-`radius` wide, in the feature's own units, so the feature's scale decides
-where a split can fall.
+`hoeffding_tree_regressor` grows one tree per target, predicting each leaf's sample mean. Each leaf tracks numeric features in buckets of width `radius` in raw feature units, so feature scale directly governs split resolution.
 
-1. **Name the targets in `targets` and the features in `features`.**
-2. **Put the features on a spread near 1, or set `radius` to about a
-   tenth of their spread.** The default `radius` of 0.25 suits a feature of
-   about unit spread. A feature on the scale of a return falls in two
-   buckets and is split coarsely.
+1. **Pass the targets in `targets` and features in `features`.**
+2. **Scale features to roughly unit spread, or set `radius` to about one-tenth of their spread.** The default `radius=0.25` works well for features near unit scale. An unscaled return around `±0.02` falls into only two buckets, preventing fine splits.
 
-This code plants a target that steps up by 2 where a return passes 0.005,
-and by 1 where a second feature passes 0.7. It fits the return as it is,
-and divided by 0.02 to a spread of −1 to 1:
+This example creates a step target jumping `+2` above `ret > 0.005` and `+1` above `vol > 0.7`. It compares linear ridge, a tree on raw `ret`, and a tree on `ret` rescaled to `[−1, 1]`:
 
 ```python
-# A target of two steps: +2 where ret > 0.005, +1 where vol > 0.7, and noise of 0.5.
+# Simulate a two-step target (+2 when ret > 0.005, +1 when vol > 0.7) with noise sd=0.5.
 rng = np.random.default_rng(32)
 ret = rng.uniform(-0.02, 0.02, n)
 vol = rng.uniform(0, 1, n)
 truth = np.where(ret > 0.005, 2.0, 0.0) + np.where(vol > 0.7, 1.0, 0.0)
 pl.DataFrame({"ret": ret, "vol": vol, "y": truth + rng.normal(0, 0.5, n), "truth": truth}).write_parquet("steps.parquet")
 
-# 1 and 2. A linear fit, a tree on the raw return, and a tree on the return scaled to -1 to 1.
+# 1 & 2. Compare linear ridge, tree on unscaled ret, and tree on ret scaled to [-1, 1].
 specs = [
     rp.spec.ewridge("linear", targets=["y"], features=["ret", "vol"], half_life=float("inf")),
     rp.spec.hoeffding_tree_regressor("tree_raw", targets=["y"], features=["ret", "vol"]),
@@ -129,7 +101,7 @@ out = (
     .with_row_index("row")
 )
 
-# Each fit's error against the true steps on the second half.
+# Evaluate RMSE against the noiseless step surface on the second half.
 late = out.filter(pl.col("row") >= 10_000)
 for s in ("linear", "tree_raw", "tree_scaled"):
     print(f"{s}: {((late[s].struct.field('pred_y') - late['truth']) ** 2).mean() ** 0.5:.3f}")
@@ -141,25 +113,41 @@ tree_raw: 0.639
 tree_scaled: 0.186
 ```
 
-On the raw return the tree cannot place the step at 0.005 and does worse
-than a straight line. Scaled, it finds both steps.
+With unscaled `ret`, `tree_raw` cannot isolate the `0.005` threshold and lags linear ridge (`0.639` vs. `0.597`). Scaling `ret` cuts RMSE to `0.186`.
+
+## Key parameters
+
+Control split confidence, evaluation cadence, numeric bucketing, and tree memory bounds with these parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `delta` | `1e-7` | Hoeffding bound confidence level in `(0, 1)`; larger values (such as `1e-3`) split sooner with less evidence. |
+| `grace_period` | `200.0` | Weight accumulated at a leaf between split evaluations; lowering it lets trees check for splits more often. |
+| `tau` | `0.05` | Tie-breaking threshold splitting a leaf once the Hoeffding bound drops below `tau` even when two features are close. |
+| `radius` (`hoeffding_tree_regressor`) | `0.25` | Bucket width in raw feature units for numeric split summaries; set near one-tenth of feature spread or scale features to ~1. |
+| `split_criterion` / `leaf_prediction` (`hoeffding_tree_classifier`) | `"info_gain"` / `"adaptive"` | Split score (`"info_gain"`, `"gini"`, `"hellinger"`) and leaf probability rule (`"adaptive"`, `"naive_bayes"`, `"majority"`). |
+| `max_depth` / `max_state_bytes` | `None` / `262144` (256 KiB) | Caps tree depth and per-group state bytes; leaves past the memory cap deactivate lowest-merit branches. |
 
 ## Check the result
 
-**Measure the share classed right, or the error, over stretches of the
-stream**, as the examples do. A tree that has stopped improving long
-before the end has found what its splits can find.
+**Track accuracy or RMSE across sequential stretches of the stream**, as above. Once error plateaus, the tree has learned the splits supported by its features and memory budget. Note that grown tree leaves count toward both per-group `max_state_bytes` and bank-wide `ModelBank(max_total_bytes=...)`.
 
 | what you see | what it means | what to do |
 |---|---|---|
-| a tree no better than a constant for thousands of rows | the Hoeffding bound has not yet let a leaf split | give a larger `delta`, such as 1e-3, or a smaller `grace_period` |
-| a regression tree no better than a straight line | a feature's spread is far from `radius`'s scale | scale the feature to a spread near 1, or set `radius` to a tenth of its spread |
-| an error that `half_life` is refused | a tree learns without decay | leave `half_life` out |
-| an error that `targets` is refused on the classifier | the classifier reads its class from `label` | name the class column in `label` and its values in `classes` |
-| a tree whose accuracy stops rising early on a stream with many features | the tree may have reached `max_state_bytes`, where it stops growing and its weakest leaves stop splitting | give a larger `max_state_bytes`, or a `max_depth` |
-| accuracy that falls after a change in the stream | a tree keeps every split it has made, and its leaves forget nothing | for a stream whose relation moves, use a model with a `half_life`, such as `ew_class` or `krls` |
+| tree predicts a constant for thousands of rows | Hoeffding bound has not triggered a split yet | increase `delta` (such as `1e-3`) or lower `grace_period` |
+| regression tree matches or trails a linear model | feature spread does not match `radius` | rescale features to spread ~1 or set `radius` to ~1/10 of spread |
+| error refusing `half_life` | Hoeffding trees learn without decay | omit `half_life` |
+| error refusing `targets` on the classifier | classifier reads classes from `label` | pass `label` and `classes` instead of `targets` |
+| accuracy plateaus early with many features | tree reached `max_state_bytes` and deactivated its weakest leaves | increase `max_state_bytes` or cap `max_depth` |
+| accuracy drops after a concept shift | trees retain all historical splits and counts | switch to a decaying model such as `ew_class` or `krls` |
 
-Every parameter, among them `split_criterion`, `leaf_prediction` and
-`max_depth`, is in each builder's docstring, and each field in OUTPUTS.md,
-the [classification tree's](../OUTPUTS.md#hoeffding_tree_classifier) and
-the [regression tree's](../OUTPUTS.md#hoeffding_tree_regressor).
+When the nonlinear relation drifts over time and must forget old regimes, switch to `krls` in [Fit a nonlinear relation with kernel ridge](fit-a-nonlinear-relation-with-kernel-ridge.md) or spline features on `ewridge` in [Fit a curve with splines](fit-a-curve-with-splines.md).
+
+## Next steps
+
+Extend this workflow with these related guides and references:
+
+- [Fit a nonlinear relation with kernel ridge](fit-a-nonlinear-relation-with-kernel-ridge.md) — track smooth drifting nonlinearities with exponentially decaying `krls`.
+- [Fit a curve with splines](fit-a-curve-with-splines.md) — pair causal `rp.ops.natural_spline` features with `ewridge` or `kalman`.
+- [`hoeffding_tree_classifier` reference](../models/clustering.md#hoeffding_tree_classifier--incremental-classification-tree) and [output fields](../OUTPUTS.md#hoeffding_tree_classifier) — split criteria, Naive Bayes Adaptive leaves, and class probabilities.
+- [`hoeffding_tree_regressor` reference](../models/forecasting-and-trees.md#hoeffding_tree_regressor--incremental-regression-tree) and [output fields](../OUTPUTS.md#hoeffding_tree_regressor) — bucketed regression splits and memory bounds.

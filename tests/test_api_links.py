@@ -26,6 +26,7 @@ SOURCES = [
     ROOT / "llms.txt",
     ROOT / "docs" / "FEATURES.md",
     ROOT / "docs" / "MODELS.md",
+    *sorted((ROOT / "docs" / "models").glob("*.md")),
 ]
 LINK = re.compile(r"https://rheon-dev\.github\.io/rheon/([\w-]+)\.html(?:#([\w.\-]+))?")
 
@@ -93,22 +94,26 @@ def test_the_model_table_links_every_builder_to_its_page():
 
 
 def test_every_model_section_links_its_builder_and_its_source():
-    """Each `### \\`model\\`` section of `docs/MODELS.md`, under its family's
-    `##` heading, opens with the API line task 58 added."""
-    models = (ROOT / "docs" / "MODELS.md").read_text(encoding="utf-8")
-    # A model's heading names it in code; *What every spec takes* has `###`
-    # subsections of its own, which are no model's.
-    sections = [s for s in re.split(r"\n### ", models)[1:] if s.startswith("`")]
+    """Each `### \\`model\\`` section across `docs/models/*.md` opens with
+    the API and Rust source line."""
+    pages = sorted((ROOT / "docs" / "models").glob("*.md"))
+    assert pages, "no family pages found under docs/models/"
+    sections = [
+        (page.name, s)
+        for page in pages
+        for s in re.split(r"\n### ", page.read_text(encoding="utf-8"))[1:]
+        if s.startswith("`")
+    ]
     assert len(sections) >= 21, "the model sections were not found"
-    for section in sections:
+    for where, section in sections:
         head, body = section.split("\n", 1)
         api = re.search(
             r"\*API:\* \[`rheon\.spec\.([a-z_]+)`\]\(https://rheon-dev\.github\.io/[^)]+\)", body
         )
-        assert api, f"the section '### {head}' has no *API:* link"
-        source = r"\(\.\./(crates/rheon-core/src/[\w/]+\.rs)\)"
+        assert api, f"{where}: the section '### {head}' has no *API:* link"
+        source = r"\(\.\./\.\./(crates/rheon-core/src/[\w/]+\.rs)\)"
         assert re.search(r"\*Rust:\* \[`[\w/.]+`\]" + source, body), (
-            f"the section '### {head}' has no *Rust:* source link"
+            f"{where}: the section '### {head}' has no *Rust:* source link"
         )
         assert (ROOT / re.search(source, body).group(1)).exists()
 
