@@ -3259,17 +3259,14 @@ impl Stream {
                 elapsed_step: adv.d_clock,
                 // Scored, never learned: no window moves, no row is held. A
                 // model whose read decides a window's edge reads it at the
-                // row's stamp, on a copy of the clock.
+                // row's stamp, on a copy of the clock: the stream's own,
+                // under `label_clock` too, where the rows learned are keyed
+                // by their own time (PLAN 670).
                 stamp: spec
                     .reads_at_stamp()
                     .then(|| {
-                        let base = self
-                            .persisted
-                            .label_learned
-                            .as_ref()
-                            .unwrap_or(&self.persisted.clock);
                         weightless::read_stamp(
-                            base,
+                            &self.persisted.clock,
                             cfg,
                             &self.exact_caps,
                             clock.map(|c| c.at(i)),

@@ -876,9 +876,10 @@ fn corrchange_window_and_monitor_scored_rows_read_at_stamp() {
 
 /// Temporal (`Datetime`) clock + `label_clock` + `window_size`: the arrival
 /// clock's `Stamp::Ns` origin (`t_0`) differs from the learned labels'
-/// `Stamp::Ns` origin (`l_0`). Scored rows (buffered, weight-0, and
-/// `Bank::predict`) and ungated `predict_with_floor` reads must use the
-/// `label_learned` clock's stamp, not the arrival clock's.
+/// `Stamp::Ns` origin (`l_0`). Since PLAN 670 a window holds a row by its
+/// own clock, so the rows learned and every read (buffered, weight-0,
+/// `Bank::predict`, and the ungated `predict_with_floor`) must all be
+/// stamped on the arrival clock, one origin.
 #[test]
 fn label_clock_temporal_window_uses_learned_stamp_origin() {
     let n = 120;
@@ -892,10 +893,11 @@ fn label_clock_temporal_window_uses_learned_stamp_origin() {
     let mut w = Vec::with_capacity(n);
     for i in 0..n {
         let t = base_ms + (i as i64) * 500;
-        // 5-second delay so `l_0 - t_0 = 5s > window_size (3s)`: if a scored
-        // row used the arrival clock's `Stamp::Ns` (relative to `t_0`) against
-        // a window stamped on `label_learned` (relative to `l_0`), every
-        // scored row would look 5s older than it is and empty the window!
+        // A 5-second delay against a window of 8s: each row is learned 5s
+        // old and kept 3s more. If a read and the rows learned were stamped
+        // from different origins (`t_0` against `l_0`, 5s apart), the rows
+        // would look 5s older or younger than they are, and the window would
+        // empty or hold rows past 8s.
         let l = t + 5_000;
         let a = r() * 2.0 - 1.0;
         let b = r() * 2.0 - 1.0;
@@ -926,12 +928,12 @@ fn label_clock_temporal_window_uses_learned_stamp_origin() {
     for (kind, model_json, feats) in [
         (
             "expectile",
-            r#"{"type": "expectile", "expectile": 0.7, "window_size": "3s", "closed": "right"}"#,
+            r#"{"type": "expectile", "expectile": 0.7, "window_size": "8s", "closed": "right"}"#,
             r#"["x0", "x1"]"#,
         ),
         (
             "isotonic",
-            r#"{"type": "isotonic", "window_size": "3s", "closed": "right", "out_of_bounds": "clip"}"#,
+            r#"{"type": "isotonic", "window_size": "8s", "closed": "right", "out_of_bounds": "clip"}"#,
             r#"["x0"]"#,
         ),
     ] {
@@ -964,8 +966,8 @@ fn label_clock_temporal_window_uses_learned_stamp_origin() {
             "{kind} label_clock: saved spread moved"
         );
         // Verify non-null predictions appear once labels release (if the
-        // origin were mismatched by 5s > 3s, every scored row's window would
-        // be trimmed empty and pred_y would stay null!).
+        // origins were mismatched by 5s, the 3s each row stays would be
+        // trimmed empty and pred_y would stay null).
         let preds: Vec<Option<f64>> = named(&base, "pred_y").f64().unwrap().iter().collect();
         let finite_after = preds[20..].iter().filter(|v| v.is_some()).count();
         assert!(
