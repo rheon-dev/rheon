@@ -9,7 +9,7 @@ Before you start, make sure you have:
 
 - rheon installed with Polars, plus NumPy for the recipes (each recipe writes its own Parquet input).
 - A column of returns or zero-mean residuals exhibiting volatility clustering, one row per period in [clock](../GLOSSARY.md#time) order. For one volatility model per asset, pass a `group` column ([Fit one model per group](fit-one-model-per-group.md)).
-- Familiarity with [`rp.spec.garch`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.garch) parameters and the process equations in [MODELS.md](../models/moments.md#garch--how-large-will-the-next-return-be).
+- Familiarity with [`rp.spec.garch`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.garch) parameters and the process equations in [MODELS.md](../models/volatility-and-distributions.md#garch--how-large-will-the-next-return-be).
 
 ## Forecast the next row's variance and a longer return's
 
@@ -23,10 +23,12 @@ Before you start, make sure you have:
 
 This recipe simulates `20,000` returns from a GARCH(1,1) process (`omega=0.05`, `alpha=0.08`, `beta=0.9`, long-run variance `2.5`) and estimates both one-step variance and cumulative 20-row variance:
 
+<details>
+<summary>Generate synthetic input data (<code>returns.parquet</code>)</summary>
+
 ```python
 import numpy as np
 import polars as pl
-from rheon import polars as rp
 
 # Simulate 20,000 GARCH(1,1) returns (omega=0.05, alpha=0.08, persistence=0.98).
 rng = np.random.default_rng(7)
@@ -39,6 +41,13 @@ for i in range(n):
     r[i] = np.sqrt(s) * rng.standard_normal()
     s = 0.05 + 0.08 * r[i] ** 2 + 0.9 * s
 pl.DataFrame({"ret": r, "true_var": var}).write_parquet("returns.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
 
 # Fit GARCH(1,1) and emit 5-row and 20-row variance horizons on every row.
 spec = rp.spec.garch("vol", targets=["ret"], forecast_rows=[5, 20])
@@ -120,7 +129,13 @@ Equity and credit returns rarely react symmetrically to shocks: negative returns
 
 This recipe simulates asymmetric returns with a strong leverage effect (`γ = 0.14` on negative shocks) and compares symmetric `"garch"`, `"gjr"`, and `"egarch"` in a single bank:
 
+<details>
+<summary>Generate synthetic input data (<code>asym.parquet</code>)</summary>
+
 ```python
+import numpy as np
+import polars as pl
+
 # Simulate 15,000 returns with leverage asymmetry (negative shocks add 0.14*r^2 to next variance).
 asym_rng = np.random.default_rng(19)
 asym_n = 15_000
@@ -133,6 +148,13 @@ for i in range(asym_n):
     shock = asym_r[i] ** 2
     asym_s = 0.05 + (0.04 + (0.14 if asym_r[i] < 0 else 0.0)) * shock + 0.85 * asym_s
 pl.DataFrame({"ret": asym_r, "true_var": asym_var}).write_parquet("asym.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
 
 # Fit symmetric GARCH, GJR-GARCH, and EGARCH together in one streaming pass.
 asym_specs = [
@@ -244,7 +266,7 @@ For time-varying correlations across multiple return series, switch to `dcc` in 
 
 Extend this workflow with related guides and references:
 
-- [`garch` in MODELS.md](../models/moments.md#garch--how-large-will-the-next-return-be) — volatility equations, startup identification checks, and parameter bounds.
+- [`garch` in MODELS.md](../models/volatility-and-distributions.md#garch--how-large-will-the-next-return-be) — volatility equations, startup identification checks, and parameter bounds.
 - [`garch` in OUTPUTS.md](../OUTPUTS.md#garch) — exact output field names, multi-step horizon columns, and withholding codes.
 - [Forecast the correlation between returns](forecast-the-correlation-between-returns.md) — extend per-asset volatility models to dynamic correlations with `dcc`.
 - [Measure realized variance and jumps](measure-realized-variance-and-jumps.md) — separate continuous intraday volatility from jumps with `realized`.

@@ -9,7 +9,7 @@ Before you start, make sure you have:
 
 - rheon installed with Polars, plus NumPy for the recipe (which builds and writes its own Parquet input).
 - A target column and feature columns ordered by [clock](../GLOSSARY.md#time).
-- Familiarity with [`rp.spec.expectile`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.expectile) parameters and its equations in [MODELS.md](../models/linear.md#expectile--expectile-regression).
+- Familiarity with [`rp.spec.expectile`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.expectile) parameters and its equations in [MODELS.md](../models/regression.md#expectile--expectile-regression).
 
 ## Fit the expectile
 
@@ -24,10 +24,12 @@ By default, `expectile` scales its `ridge` penalty (`1e-6`) using each feature's
 
 This recipe simulates `40,000` rows of skewed demand (`10 + 2x` plus exponential noise) with spikes on one row in `200` (`0.5%`)—first of size `20`, then of size `100`—comparing `expectile=0.9` against `quantile=0.9`:
 
+<details>
+<summary>Generate synthetic input data (<code>demand_20.parquet</code>, <code>demand_100.parquet</code>)</summary>
+
 ```python
 import numpy as np
 import polars as pl
-from rheon import polars as rp
 
 # Simulate 40,000 rows of skewed demand (10 + 2*x + Exp(1)) with spikes on 1 in 200 rows (size 20 or 100).
 rng = np.random.default_rng(13)
@@ -37,6 +39,13 @@ base = 10.0 + 2.0 * x + rng.exponential(1.0, n)
 spike = rng.random(n) < 0.005
 for size in (20.0, 100.0):
     pl.DataFrame({"x": x, "demand": base + spike * size}).write_parquet(f"demand_{size:.0f}.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
 
 # Fit 0.9 expectile and 0.9 quantile specs together with equal row weights.
 common = dict(targets=["demand"], features=["x"], half_life=float("inf"))
@@ -96,13 +105,13 @@ The out-of-sample balance ratio sits within `4%` of `1`.
 | `pred_<t>` is null on the opening rows | `ridge=0` was set, so the model waits for at least one row per coefficient | keep the default `ridge` (`1e-6`) |
 | `expectile=0.5` matches `ewridge` | the `0.5` expectile is ordinary least squares | use `ewridge` when you want mean predictions plus its full diagnostic suite |
 
-When you want a strict exceedance share unaffected by outlier magnitude, switch to [`quantile`](../models/linear.md#quantile--robust-regression); for mean regression with full standard-error and break diagnostics, use `ewridge` in [Choose a ridge and a half-life](choose-a-ridge-and-half-life.md).
+When you want a strict exceedance share unaffected by outlier magnitude, switch to [`quantile`](../models/regression.md#quantile--robust-regression); for mean regression with full standard-error and break diagnostics, use `ewridge` in [Choose a ridge and a half-life](choose-a-ridge-and-half-life.md).
 
 ## Next steps
 
 Extend this workflow with related guides and references:
 
-- [`expectile` in MODELS.md](../models/linear.md#expectile--expectile-regression) — asymmetric reweighted least-squares equations and adaptive refit rules.
+- [`expectile` in MODELS.md](../models/regression.md#expectile--expectile-regression) — asymmetric reweighted least-squares equations and adaptive refit rules.
 - [`expectile` in OUTPUTS.md](../OUTPUTS.md#expectile) — exact prediction, residual, and withholding fields.
-- [`quantile` in MODELS.md](../models/linear.md#quantile--robust-regression) — compare conditional quantiles when tail severity should not move the level.
+- [`quantile` in MODELS.md](../models/regression.md#quantile--robust-regression) — compare conditional quantiles when tail severity should not move the level.
 - [Put an interval on a prediction](put-an-interval-on-a-prediction.md) — build calibrated prediction intervals with `conformal` or `quantile`.

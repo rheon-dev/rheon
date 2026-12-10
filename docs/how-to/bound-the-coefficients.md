@@ -12,7 +12,7 @@ Before you start, make sure you have:
 
 ## Bound the slopes of `sgd`
 
-After every gradient step, `sgd` projects the slopes onto the nearest feasible point, guaranteeing that reported [coefficients](../GLOSSARY.md#fitting-a-model) satisfy all bounds after every learned row. The intercept always remains unconstrained. Bounds work with every `sgd` loss and learning-rate schedule listed in [`sgd`'s entry](../models/linear.md#sgd--stochastic-gradient-descent).
+After every gradient step, `sgd` projects the slopes onto the nearest feasible point, guaranteeing that reported [coefficients](../GLOSSARY.md#fitting-a-model) satisfy all bounds after every learned row. The intercept always remains unconstrained. Bounds work with every `sgd` loss and learning-rate schedule listed in [`sgd`'s entry](../models/regression.md#sgd--stochastic-gradient-descent).
 
 **Use `coef_min` and `coef_max` (a scalar or one value per feature, with `-inf`/`inf` for unbounded sides) together with `coef_sum` for a fixed total:**
 
@@ -179,7 +179,7 @@ Control box bounds, fixed-sum simplexes, linear equalities, and boundary damping
 | `ValueError` naming `constraints` shape or rank | `R` has the wrong column count, more rows than features, or linearly dependent rows | give `R` one column per feature (excluding the intercept) with linearly independent rows |
 | `ValueError` saying bounds have no feasible point | `coef_min` exceeds `coef_max`, or `coef_sum` falls outside the sum of `[coef_min, coef_max]` | check each bound's sign and verify that the feasible region is non-empty |
 
-When you want soft shrinkage toward zero rather than hard bounds, use `lasso` or `ftrl` ([Choose columns on the lasso path](choose-columns-on-the-lasso-path.md)); for a non-decreasing curve on one feature, switch to [`isotonic`](../models/linear.md#isotonic--a-monotone-function-of-one-feature).
+When you want soft shrinkage toward zero rather than hard bounds, use `lasso` or `ftrl` ([Choose columns on the lasso path](choose-columns-on-the-lasso-path.md)); for a non-decreasing curve on one feature, switch to [`isotonic`](../models/regression.md#isotonic--a-monotone-function-of-one-feature).
 
 ## Next steps
 
@@ -187,5 +187,5 @@ Extend this workflow with these related guides and references:
 
 - [Choose a ridge and a half-life](choose-a-ridge-and-half-life.md) — tune `ewridge` shrinkage and decay jointly via `rp.eval.grid_search`.
 - [Fit a ridge from a Gram](fit-a-ridge-from-a-gram.md) — solve constrained or bounded ridge fits offline from saved Grams with `rheon.gram.solve`.
-- [`ewridge` reference](../models/linear.md#ewridge--exponentially-weighted-ridge-regression) — exact equations for bounded ridge and linear equality constraints.
-- [`sgd` reference](../models/linear.md#sgd--stochastic-gradient-descent) — losses, schedules, and projected gradient steps.
+- [`ewridge` reference](../models/regression.md#ewridge--exponentially-weighted-ridge-regression) — exact equations for bounded ridge and linear equality constraints.
+- [`sgd` reference](../models/regression.md#sgd--stochastic-gradient-descent) — losses, schedules, and projected gradient steps.

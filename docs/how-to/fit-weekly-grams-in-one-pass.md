@@ -71,7 +71,7 @@ Scale the pattern to wide disk streams by setting `group="week"`, `target_gaps="
 
 **Pick a block granularity that matches every split you intend to run.** Weekly blocks let you pool arbitrary week spans, hold out the final ten weeks, or check week-to-week slope stability. Daily blocks give finer splits at seven times the Gram storage.
 
-**Use `target_gaps="pairwise"` only when targets share the same non-null rows, or when target gaps are independent of features.** Under the default `target_gaps="own_rows"`, each pattern of target gaps produces its own Gram with a different `targets` list, and `rheon.gram.merge` refuses Grams whose `targets` differ. With `own_rows`, pool only blocks sharing the same `targets` list ([`ewridge`](../models/linear.md#ewridge--exponentially-weighted-ridge-regression) details both modes).
+**Use `target_gaps="pairwise"` only when targets share the same non-null rows, or when target gaps are independent of features.** Under the default `target_gaps="own_rows"`, each pattern of target gaps produces its own Gram with a different `targets` list, and `rheon.gram.merge` refuses Grams whose `targets` differ. With `own_rows`, pool only blocks sharing the same `targets` list ([`ewridge`](../models/regression.md#ewridge--exponentially-weighted-ridge-regression) details both modes).
 
 This standalone recipe generates 40 weeks of 200 correlated features (with six active slopes), builds weekly Grams in one pass, pools all 40 weeks, and checks the result against full in-memory least squares:
 

@@ -23,10 +23,12 @@ Before you start, make sure you have:
 
 This example simulates 30,000 uniformly logged decisions across three arms (`red`, `green`, `blue`), each with a distinct linear reward function in `x0` and `x1`, then replays all three policies:
 
+<details>
+<summary>Generate synthetic input data (<code>logged.parquet</code>)</summary>
+
 ```python
 import numpy as np
 import polars as pl
-from rheon import polars as rp
 
 # Simulate 30,000 uniformly random decisions across 3 arms with linear reward functions.
 rng = np.random.default_rng(41)
@@ -40,6 +42,13 @@ means = theta @ np.vstack([np.ones(n), x0, x1])          # shape (3, n): expecte
 taken = rng.integers(0, 3, n)                             # uniform 1/3 exploration logging policy
 reward = means[taken, np.arange(n)] + rng.normal(0, 1, n)
 pl.DataFrame({"x0": x0, "x1": x1, "arm": np.array(arms)[taken], "reward": reward}).write_parquet("logged.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
 
 # 1-4. Fit LinUCB, Thompson sampling, and epsilon-greedy without decay.
 common = dict(features=["x0", "x1"], arm="arm", arms=arms, reward="reward", half_life=float("inf"))
@@ -150,7 +159,7 @@ Every recovered slope sits within `0.01` of the true parameter planted for that 
 | noisy replay reward from very few matched rows | logging policy rarely picked the recommended arm | collect exploratory logs covering all arms across contexts |
 | neglected arm drifts back toward score 0 | under finite `half_life`, observations decay while the `ridge` prior stays fixed | set `half_life=float("inf")` when arm rewards are stationary |
 
-When you observe the target on every row without partial arm feedback, fit a supervised regression or classifier with [`ewridge`](../models/linear.md#ewridge--exponentially-weighted-ridge-regression) or [`ftrl`](../models/linear.md#ftrl--online-logistic-regression) instead of `bandit`.
+When you observe the target on every row without partial arm feedback, fit a supervised regression or classifier with [`ewridge`](../models/regression.md#ewridge--exponentially-weighted-ridge-regression) or [`ftrl`](../models/regression.md#ftrl--online-logistic-regression) instead of `bandit`.
 
 ## Next steps
 

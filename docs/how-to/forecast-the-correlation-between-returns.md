@@ -9,7 +9,7 @@ Before you start, make sure you have:
 
 - rheon installed with Polars, plus NumPy for the recipe (which builds and writes its own Parquet input).
 - Two or more return columns aligned on the same rows in [clock](../GLOSSARY.md#time) order. Rows with any null target are still read for predictions but skipped for learning.
-- Familiarity with [`rp.spec.dcc`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.dcc) parameters and its equations in [MODELS.md](../models/moments.md#dcc--how-do-the-correlations-move-from-row-to-row).
+- Familiarity with [`rp.spec.dcc`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.dcc) parameters and its equations in [MODELS.md](../models/volatility-and-distributions.md#dcc--how-do-the-correlations-move-from-row-to-row).
 
 ## Forecast each pair's correlation
 
@@ -23,10 +23,12 @@ Before you start, make sure you have:
 
 This recipe simulates `20,000` paired returns with GARCH(1,1) margins and true DCC correlation (`alpha=0.04`, `beta=0.93`, long-run level `0.4`, moving roughly between `-0.25` and `0.75`), comparing `dcc` against `ew_cov` at a 20-row half-life:
 
+<details>
+<summary>Generate synthetic input data (<code>pair.parquet</code>)</summary>
+
 ```python
 import numpy as np
 import polars as pl
-from rheon import polars as rp
 
 # Simulate two GARCH(1,1) return series with DCC correlation (0.04 shock, 0.93 persistence, level 0.4).
 rng = np.random.default_rng(11)
@@ -45,6 +47,13 @@ for i in range(n):
     s = 0.05 + 0.08 * r[i] ** 2 + 0.9 * s
     q = 0.03 * qbar + 0.04 * np.outer(z, z) + 0.93 * q
 pl.DataFrame({"a": r[:, 0], "b": r[:, 1], "true_corr": true_corr}).write_parquet("pair.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
 
 # Fit online DCC alongside a 20-row half-life EW correlation on raw returns.
 specs = [
@@ -148,5 +157,5 @@ Extend this workflow with related guides and references:
 
 - [Forecast a return's variance](forecast-a-returns-variance.md) — fit standalone `garch` margins with exogenous variance features before passing standardized residuals to `dcc(margins="none")`.
 - [Track the average correlation](track-the-average-correlation.md) — model large asset panels with `deco`'s single equicorrelation parameter.
-- [`dcc` model reference](../models/moments.md#dcc--how-do-the-correlations-move-from-row-to-row) — exact DCC/ADCC recursion, likelihood, and startup rules.
+- [`dcc` model reference](../models/volatility-and-distributions.md#dcc--how-do-the-correlations-move-from-row-to-row) — exact DCC/ADCC recursion, likelihood, and startup rules.
 - [Output fields for `dcc`](../OUTPUTS.md#dcc) — exact field types and null conditions for `corr_<a>_<b>`, `var_<t>`, and `loglik`.

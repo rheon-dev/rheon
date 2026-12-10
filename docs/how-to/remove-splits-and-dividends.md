@@ -33,12 +33,12 @@ Compute the index in Polars before calling `.rheon.with_windows`:
 
 This self-contained recipe simulates 60 trading days for `AAA` (2-for-1 split on day 30) and `BBB` (`2.00` dividend on day 45). It compares 10-day half-life means of raw `price` versus `index`, then demonstrates the formula refusal:
 
-```python
-import re
+<details>
+<summary>Generate synthetic input data (<code>prices.parquet</code>)</summary>
 
+```python
 import numpy as np
 import polars as pl
-from rheon import polars as rp
 
 # Generate 60 trading days for AAA (2-for-1 split on day 30) and BBB (2.00 dividend on day 45).
 rng = np.random.default_rng(7)
@@ -57,6 +57,15 @@ for symbol, start, split_on, dividend_on in [("AAA", 100.0, 30, -1), ("BBB", 40.
     frames.append(pl.DataFrame({"symbol": symbol, "day": day, "price": price.round(4),
                                 "split_ratio": split, "dividend": dividend}))
 pl.concat(frames).write_parquet("prices.parquet")
+```
+
+</details>
+
+```python
+import re
+
+import polars as pl
+from rheon import polars as rp
 
 # 1 to 3. Build per-symbol forward factor and total-return index in Polars.
 yesterday = pl.col("price").shift(1).over("symbol")                      # null on each symbol's opening row

@@ -34,10 +34,12 @@ Because closing a block ends its memory, `rcov` uses no decay and refuses `half_
 
 This example simulates 20 blocks of two noisy price series whose latent returns correlate at `0.6`, with `p2` observed on only 30% of rows, comparing all four `rcov` variants in one pass:
 
+<details>
+<summary>Generate synthetic input data (<code>blocks.parquet</code>)</summary>
+
 ```python
 import numpy as np
 import polars as pl
-from rheon import polars as rp
 
 # Simulate 20 blocks of two noisy prices (latent correlation 0.6), observing p2 on only 30% of rows.
 rng = np.random.default_rng(4)
@@ -52,6 +54,13 @@ pl.DataFrame({
 }).with_columns(
     p2=pl.when("seen").then("p2"),                            # null where p2 did not trade
 ).drop("seen").write_parquet("blocks.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
 
 # 2. Forward-fill sparse ticks and compute within-block price differences.
 returns = pl.scan_parquet("blocks.parquet").with_columns(pl.col("p1", "p2").forward_fill().diff().over("block"))
@@ -114,4 +123,4 @@ Extend this workflow with related guides and references:
 - [Align series that tick at their own times](align-series-that-tick-at-their-own-times.md) — synchronize asynchronous tick streams with `rp.stream.refresh_time` before estimating covariances.
 - [Repair and score a correlation matrix](repair-and-score-a-correlation-matrix.md) — clean, shrink, and score correlation matrices emitted from closed blocks.
 - [Measure realized variance and jumps](measure-realized-variance-and-jumps.md) — separate continuous variance from intraday jumps on single return series.
-- [`rcov` in MODELS.md](../models/moments.md#rcov--a-blocks-realized-covariance-robust-to-noise) — estimator formulas, closed-block fields, and bandwidth rules.
+- [`rcov` in MODELS.md](../models/covariance-and-moments.md#rcov--a-blocks-realized-covariance-robust-to-noise) — estimator formulas, closed-block fields, and bandwidth rules.

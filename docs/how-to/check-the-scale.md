@@ -22,11 +22,12 @@ A model can rank rows accurately while producing predictions that are systematic
 
 At a half-life of 2,000 rows (`half_life=2_000.0`), 4.3 half-lives puts the first non-null calibration row at 8,647 (governed by the fit's half-life, not `calibration_half_life`). The script below slices from row 9,000 so all three fits are evaluated over identical rows: one over-regularized (`ridge=1.0`), one overfit (`half_life=30.0` for 21 coefficients), and one well-configured (`steady`):
 
+<details>
+<summary>Generate synthetic input data (<code>wide.parquet</code>)</summary>
+
 ```python
 import numpy as np
 import polars as pl
-
-from rheon import polars as rp
 
 # Generate 20,000 rows with 20 features where only x0 (1.0) and x1 (0.5) drive y.
 rng = np.random.default_rng(1)
@@ -35,6 +36,14 @@ x = rng.standard_normal((n, k))
 y = 1.0 * x[:, 0] + 0.5 * x[:, 1] + rng.standard_normal(n)
 features = [f"x{j}" for j in range(k)]
 pl.DataFrame({"t": np.arange(n, dtype=float), "y": y} | {f: x[:, j] for j, f in enumerate(features)}).write_parquet("wide.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
+
 wide = pl.scan_parquet("wide.parquet")
 
 # 1. Fit three ridge specs with calibration: over-shrunk, overfit, and well-scaled.

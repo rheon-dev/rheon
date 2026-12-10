@@ -34,11 +34,12 @@ Pick a gate based on whether you prioritize predicting early or keeping early ac
 
 The script below fits ten features under all four gates, then prints when each first predicts, why earlier rows were withheld, and the MSE before row 600:
 
+<details>
+<summary>Generate synthetic input data (<code>ready.parquet</code>)</summary>
+
 ```python
 import numpy as np
 import polars as pl
-
-from rheon import polars as rp
 
 # Generate 3,000 one-second rows with ten features contributing to y.
 rng = np.random.default_rng(14)
@@ -47,6 +48,14 @@ x = rng.standard_normal((n, k))
 y = x @ np.linspace(1.0, 0.1, k) + rng.standard_normal(n)
 features = [f"x{j}" for j in range(k)]
 pl.DataFrame({"t": np.arange(n, dtype=float), "y": y} | {f: x[:, j] for j, f in enumerate(features)}).write_parquet("ready.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
+
 ready = pl.scan_parquet("ready.parquet")
 
 # 1. Compare the same ridge spec under four readiness gates.

@@ -36,10 +36,12 @@ Before you start, make sure you have:
 
 This example builds two targets on one feature `x`. At row 3,000, target `b` becomes null for the rest of the stream while target `a`'s true slope on `x` steps from 2 to 3. It compares `a`'s final slope across a combined `rls` spec, a dedicated `rls` spec, and `ewridge` under both `target_gaps` modes:
 
+<details>
+<summary>Generate synthetic input data (<code>two_targets.parquet</code>)</summary>
+
 ```python
 import numpy as np
 import polars as pl
-from rheon import polars as rp
 
 # Generate two targets on x: at row 3,000, a's slope jumps from 2 to 3 and b becomes missing.
 rng = np.random.default_rng(3)
@@ -49,6 +51,13 @@ second_half = np.arange(n) >= 3_000
 a = 1.0 + np.where(second_half, 3.0, 2.0) * x + 0.3 * e1
 b = np.where(second_half, np.nan, -1.0 + 0.5 * x + 0.3 * e2)        # NaN counts as null in targets
 pl.DataFrame({"t": np.arange(n, dtype=float), "x": x, "a": a, "b": b}).write_parquet("two_targets.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
 
 # Compare shared rls, per-target rls, and ewridge under own_rows vs. pairwise.
 common = dict(features=["x"], clock="t", gap_cap=10.0, half_life=500.0)
@@ -141,4 +150,4 @@ Extend this workflow with these related guides and references:
 - [Hold a row back](hold-a-row-back.md) — compare null targets, weight `0`, skipped rows, and `bank.predict`.
 - [Learn targets known late](learn-targets-known-late.md) — pair `embargo` and `label_clock` with targets that become known after prediction time.
 - [Decide when a model is ready](decide-when-a-model-is-ready.md) — read `withheld_reason` and resolve readiness warnings when sparse targets decay below `min_weight`.
-- [`ewridge` reference](../models/linear.md#ewridge--exponentially-weighted-ridge-regression) and [`rls` reference](../models/linear.md#rls--recursive-least-squares) — multi-target update equations and Gram branching rules.
+- [`ewridge` reference](../models/regression.md#ewridge--exponentially-weighted-ridge-regression) and [`rls` reference](../models/regression.md#rls--recursive-least-squares) — multi-target update equations and Gram branching rules.

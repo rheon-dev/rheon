@@ -9,7 +9,7 @@ Before you start, make sure you have:
 
 - rheon installed with Polars, plus NumPy for the recipes (each recipe writes its own Parquet input).
 - A column of evenly spaced intraday log returns in [clock](../GLOSSARY.md#time) order, paired with a [session](../GLOSSARY.md#time) column identifying each trading day (or a window setting).
-- Familiarity with [`rp.spec.realized`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.realized) and [`rp.spec.power_variation`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.power_variation), plus their formulas and literature references in [MODELS.md](../models/moments.md#realized--how-much-did-it-move-and-did-it-jump).
+- Familiarity with [`rp.spec.realized`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.realized) and [`rp.spec.power_variation`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.power_variation), plus their formulas and literature references in [MODELS.md](../models/volatility-and-distributions.md#realized--how-much-did-it-move-and-did-it-jump).
 
 ## Measure each day's variance and flag its jumps
 
@@ -23,10 +23,12 @@ Before you start, make sure you have:
 
 This recipe simulates `60` days of `390` one-minute returns with random daily variances in `[0.5, 2.0]` and plants a single jump of size `1` on ten randomly chosen days:
 
+<details>
+<summary>Generate synthetic input data (<code>minutes.parquet</code>)</summary>
+
 ```python
 import numpy as np
 import polars as pl
-from rheon import polars as rp
 
 # Simulate 60 days of 390 one-minute returns with random daily variances and 10 single-row jumps of size 1.
 rng = np.random.default_rng(5)
@@ -37,6 +39,14 @@ jump_days = rng.choice(days, 10, replace=False)
 jump_rows = np.array([d * m + rng.integers(50, 340) for d in jump_days])
 ret[jump_rows] += np.sign(rng.standard_normal(10))
 pl.DataFrame({"day": np.repeat(np.arange(days), m), "ret": ret}).write_parquet("minutes.parquet")
+```
+
+</details>
+
+```python
+import numpy as np
+import polars as pl
+from rheon import polars as rp
 
 # Accumulate daily realized measures and run Lee-Mykland jump detection over a 60-return local window.
 spec = rp.spec.realized(
@@ -140,5 +150,5 @@ Extend this workflow with related guides and references:
 
 - [Forecast a return's variance](forecast-a-returns-variance.md) — model conditional volatility and multi-step variance forecasts with `garch`.
 - [Estimate a block's covariance from ticks](estimate-a-blocks-covariance-from-ticks.md) — compute noise-robust realized covariance across assets with `rcov`.
-- [`realized` reference](../models/moments.md#realized--how-much-did-it-move-and-did-it-jump) — bipower variation, Barndorff-Nielsen-Shephard, and Lee-Mykland formulas.
+- [`realized` reference](../models/volatility-and-distributions.md#realized--how-much-did-it-move-and-did-it-jump) — bipower variation, Barndorff-Nielsen-Shephard, and Lee-Mykland formulas.
 - [`realized` output fields](../OUTPUTS.md#realized) — every field emitted by `realized` (see also [`power_variation`](../OUTPUTS.md#power_variation)).

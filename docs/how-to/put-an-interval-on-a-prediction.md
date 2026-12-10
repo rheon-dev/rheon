@@ -22,11 +22,12 @@ Every interval field is computed before learning the current row from strictly [
 
 This script compares all three 90% intervals on identical regressions with Gaussian versus unit-variance Student's t(3) noise:
 
+<details>
+<summary>Generate synthetic input data (<code>width.parquet</code>)</summary>
+
 ```python
 import numpy as np
 import polars as pl
-
-from rheon import polars as rp
 
 # Generate two 50,000-row streams: identical linear truth with Gaussian vs. unit-variance t(3) noise.
 rng = np.random.default_rng(11)
@@ -34,9 +35,16 @@ n = 50_000
 x0, x1 = rng.standard_normal((2, n))
 noise = {"gauss": rng.standard_normal(n), "t3": rng.standard_t(3, n) / np.sqrt(3.0)}
 pl.DataFrame({"x0": x0, "x1": x1} | {f"y_{k}": 1.0 * x0 + 0.5 * x1 + v for k, v in noise.items()}).write_parquet("width.parquet")
-streams = pl.scan_parquet("width.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
 
 # 1. Fit one ridge per noise type emitting sigma, 90% |resid| quantile, and 90% conformal bounds.
+streams = pl.scan_parquet("width.parquet")
 specs = [
     rp.spec.ewridge(
         k, targets=[f"y_{k}"], features=["x0", "x1"], half_life=500.0,
@@ -44,14 +52,14 @@ specs = [
         resid_quantiles=[0.9],  # abs_resid_q0.9: exponentially weighted 90% quantile of |resid|
         conformal=0.9,  # lo, hi: adaptive conformal bounds targeting 90% coverage
     )
-    for k in noise
+    for k in ("gauss", "t3")
 ]
 # 2 and 3. Stream lazily and drop the first ten half-lives (5,000 rows).
 out = streams.rheon.fit_predict(specs).slice(5_000).collect()
 
 # 4 and 5. Compare empirical coverage and mean half-width for all three intervals.
 print(f"{'noise':6} {'interval':>20} {'covered':>8} {'half-width':>11}")
-for k in noise:
+for k in ("gauss", "t3"):
     rows = out.select(pl.col(k).struct.unnest(), y=pl.col(f"y_{k}"))
     miss = (pl.col("y") - pl.col(f"pred_y_{k}")).abs()
     intervals = {
@@ -249,7 +257,7 @@ Evaluate realized coverage and mean half-width over many half-lives:
 | conformal interval adapts slowly after a distribution shift | a very small step reacts slowly, and feedback cannot outpace target arrival | tune `conformal_rate` on a prior stretch ([Choose a model's settings from the stream's own errors](../CALIBRATION.md)) |
 | unweighted coverage drifts from target level under a `weight` column | steps scale by `w / mean_w`, so weighted coverage matches the target while unweighted row share can differ | leave unchanged if weighted coverage is desired, or run a companion unweighted spec for the interval |
 
-To model conditional quantiles directly as linear functions of features, switch to [`quantile`](../models/linear.md#quantile--robust-regression). For a full parametric predictive density and expected shortfall, use `dist_fit` in [Fit a distribution to a target](fit-a-distribution-to-a-target.md).
+To model conditional quantiles directly as linear functions of features, switch to [`quantile`](../models/regression.md#quantile--robust-regression). For a full parametric predictive density and expected shortfall, use `dist_fit` in [Fit a distribution to a target](fit-a-distribution-to-a-target.md).
 
 ## Next steps
 

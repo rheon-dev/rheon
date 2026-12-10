@@ -26,7 +26,7 @@ Prepare rheon on a multi-core machine:
 | `group=` on a spec | one work unit per group | 20 features across 64 groups: 7.3× from 1 to 14 threads on a 14-core machine |
 | multiple specs in one bank | one work unit per spec | 8 single-group specs (20 features, 300,000 rows): 155 ms in one bank vs. 641 ms sequentially |
 | list `half_life=` grid | each half-life keeps separate running sums that run in parallel (ridge and feature-set grids share one set of sums and expand at solve time) | |
-| `shards` on wide `marginal` | splits feature pairs across bank threads within a group ([`marginal`](../models/moments.md#marginal--every-pairs-moments-kept-in-the-state)) | |
+| `shards` on wide `marginal` | splits feature pairs across bank threads within a group ([`marginal`](../models/covariance-and-moments.md#marginal--every-pairs-moments-kept-in-the-state)) | |
 | `gram_threads` on wide `ewridge` or `ew_cov` | splits per-row `k × k` [Gram](../GLOSSARY.md#fitting-a-model) work or block merges across bank threads from 725 columns (or above 256 with `gram_block_rows`); `"auto"` (default) splits only when active groups leave half the threads idle | 1 group at 2,000 features: 3.0× with `"auto"` on 14 threads; 4 groups at 800 features: 1.6×; 28 groups: neutral (taking all threads was 9–11% slower; see [`gram_threads`](../GRAM.md#one-wide-gram-on-several-threads)) |
 | Python prefetch thread | `ModelBank.fit_predict` releases the GIL while fitting, letting a Python thread read ahead | |
 

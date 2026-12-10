@@ -139,5 +139,5 @@ Extend this workflow with related guides and references:
 
 - [Fit a distribution to a target](fit-a-distribution-to-a-target.md) — estimate parametric quantiles, PIT scores, and tail risk with `dist_fit`.
 - [Track exponentially weighted moments](track-exponentially-weighted-moments.md) — track streaming skewness, kurtosis, and cumulants with `ewm_moments`.
-- [`tdigest` and `ddsketch` reference](../models/moments.md#tdigest--where-do-this-columns-quantiles-stand) — centroid merging, bucket error bounds, and memory formulas.
+- [`tdigest` and `ddsketch` reference](../models/volatility-and-distributions.md#tdigest--where-do-this-columns-quantiles-stand) — centroid merging, bucket error bounds, and memory formulas.
 - [Output fields for `tdigest`](../OUTPUTS.md#tdigest) and [`ddsketch`](../OUTPUTS.md#ddsketch) — exact field names, dtypes, and withholding rules.

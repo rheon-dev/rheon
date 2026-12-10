@@ -8,12 +8,12 @@ Track a single dynamic average correlation across many series—or within and be
 Prepare the environment and series before tracking equicorrelation:
 
 - rheon installed with Polars, plus NumPy to generate the example stream.
-- Two or more numeric [features](../GLOSSARY.md#the-model-bank-and-what-it-reads) passed to [`deco`](../models/moments.md#deco--one-correlation-for-the-whole-matrix).
+- Two or more numeric [features](../GLOSSARY.md#the-model-bank-and-what-it-reads) passed to [`deco`](../models/covariance-and-moments.md#deco--one-correlation-for-the-whole-matrix).
 - A finite [half-life](../GLOSSARY.md#time), which `deco` requires: both the standardizing means and variances and the reported correlation level decay along this half-life ([Time and decay](../explanation/time-and-decay.md)).
 
 ## Read the level, and one per block
 
-On each row, `deco` computes a single-row equicorrelation estimate `u` and maintains the smooth level `rho`. Always use `rho` rather than averaging `u`: because `u` is a per-row ratio, it is systematically biased downward—often by a third or more at high correlations—no matter how many rows you average. `rho` instead tracks the exponentially weighted numerator and denominator separately and divides once. When you need individual pairwise correlations (at `O(m²)` per row), pair `deco` with [`ew_cov`](../models/moments.md#ew_cov--exponentially-weighted-moments) (`stats=["corr"]`).
+On each row, `deco` computes a single-row equicorrelation estimate `u` and maintains the smooth level `rho`. Always use `rho` rather than averaging `u`: because `u` is a per-row ratio, it is systematically biased downward—often by a third or more at high correlations—no matter how many rows you average. `rho` instead tracks the exponentially weighted numerator and denominator separately and divides once. When you need individual pairwise correlations (at `O(m²)` per row), pair `deco` with [`ew_cov`](../models/covariance-and-moments.md#ew_cov--exponentially-weighted-moments) (`stats=["corr"]`).
 
 1. **List the series in `features` and exclude any column that is constant from row 0.** A zero-variance column has no standardized value and is omitted from its block (a block left with fewer than two non-constant columns produces no `u`). Because `loglik` evaluates the joint density across all columns, any constant feature keeps `loglik` null on every row.
 2. **Pass `blocks` to track intra-block and cross-block correlations,** such as equity sectors. Assign every feature to exactly one block, with at least two features per block. Output fields become `rho_<A>` per block and `rho_<A>_<B>` per block pair (with matching `u_*` fields).
@@ -24,10 +24,12 @@ On each row, `deco` computes a single-row equicorrelation estimate `u` and maint
 
 This example simulates two five-series sectors: intra-sector correlation rises from `0.2` to `0.6` at row 2,000 for `banks`, stays at `0.4` for `miners`, and remains `0.0` between sectors:
 
+<details>
+<summary>Generate synthetic input data (<code>sectors.parquet</code>)</summary>
+
 ```python
 import numpy as np
 import polars as pl
-from rheon import polars as rp
 
 # Simulate two five-series sectors: banks jump from 0.2 to 0.6 at row 2,000; miners stay at 0.4.
 rng = np.random.default_rng(4)
@@ -40,12 +42,23 @@ miners = [f"miner{i}" for i in range(5)]
 cols = {s: np.sqrt(banks_truth) * fa + np.sqrt(1 - banks_truth) * own[i] for i, s in enumerate(banks)}
 cols |= {s: np.sqrt(0.4) * fb + np.sqrt(0.6) * own[5 + i] for i, s in enumerate(miners)}
 pl.DataFrame(cols).write_parquet("sectors.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
 
 # Fit blocked deco across all 10 series alongside pairwise ew_cov on banks.
+banks = [f"bank{i}" for i in range(5)]
+miners = [f"miner{i}" for i in range(5)]
 eq = rp.spec.deco("eq", features=banks + miners, half_life=100.0,       # 1. all 10 series
                   blocks={"banks": banks, "miners": miners})             # 2. per-sector and cross-sector levels
 pairs = rp.spec.ew_cov("pairs", features=banks, half_life=100.0, stats=["corr"])   # 3. all bank pairs
 out = pl.scan_parquet("sectors.parquet").rheon.fit_predict([eq, pairs]).collect()  # 4 and 5. run both specs
+
+# 6. Average ew_cov's bank correlations and compare against blocked deco levels.
 rho = out["eq"].struct.unnest()
 mean_corr = out["pairs"].struct.unnest().select(pl.mean_horizontal(pl.selectors.starts_with("corr_"))).to_series()
 for row in (1_999, 3_999):
@@ -92,5 +105,5 @@ Extend this workflow with these related guides and references:
 
 - [Forecast the correlation between returns](forecast-the-correlation-between-returns.md) — estimate full pairwise GARCH-DCC conditional correlations.
 - [Repair and score a correlation matrix](repair-and-score-a-correlation-matrix.md) — project noisy matrices to positive definite and evaluate shrinkage.
-- [`deco` reference](../models/moments.md#deco--one-correlation-for-the-whole-matrix) — Engle-Kelly equations, `dynamics="linear"`, and `level="bounded"`.
+- [`deco` reference](../models/covariance-and-moments.md#deco--one-correlation-for-the-whole-matrix) — Engle-Kelly equations, `dynamics="linear"`, and `level="bounded"`.
 - [Output fields for `deco`](../OUTPUTS.md#deco) — exact field names and dtypes for `rho_*`, `u_*`, and `loglik`.

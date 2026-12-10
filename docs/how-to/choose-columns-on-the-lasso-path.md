@@ -8,7 +8,7 @@ Select sparse feature subsets either online with `lasso` or offline from saved G
 Prepare the following before running sparse selection:
 
 - rheon installed with Polars and NumPy (`pip install "rheon[polars,numpy]"`), as each script writes its own synthetic Parquet file.
-- For streaming selection, the parameters in [`rheon.spec.lasso`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.lasso) and the update equation in [MODELS.md](../models/linear.md#lasso--lasso-path-its-penalty-chosen-as-it-runs).
+- For streaming selection, the parameters in [`rheon.spec.lasso`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.lasso) and the update equation in [MODELS.md](../models/regression.md#lasso--lasso-path-its-penalty-chosen-as-it-runs).
 - For Gram-based paths, one Gram per block from a single streaming pass ([Keep a Gram per block in one pass](fit-weekly-grams-in-one-pass.md)). See [Choosing columns on the lasso path](../GRAM.md#choosing-columns-on-the-lasso-path) for path theory, knot behavior, and stopping rules.
 
 ## Scale the penalties with the target
@@ -23,10 +23,12 @@ Prepare the following before running sparse selection:
 
 Simulate 10 features (only `x0`, `x1`, and `x2` active) and compare identical versus 10×-scaled penalties on `y` and `10·y`:
 
+<details>
+<summary>Generate synthetic input data (<code>sparse.parquet</code>)</summary>
+
 ```python
 import numpy as np
 import polars as pl
-from rheon import polars as rp
 
 # Simulate 10 features where only x0, x1, and x2 drive y; y10 equals 10 * y.
 rng = np.random.default_rng(3)
@@ -35,6 +37,13 @@ x = rng.standard_normal((n, k))
 y = 2.0 * x[:, 0] - 1.5 * x[:, 1] + 1.0 * x[:, 2] + rng.standard_normal(n)
 names = [f"x{i}" for i in range(k)]
 pl.DataFrame(x, schema=names).with_columns(y=y, y10=10 * y).write_parquet("sparse.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
 
 # Fit y and y10 with identical penalties, plus y10 with 10x-scaled penalties.
 penalties = [0.3, 0.1, 0.03]
@@ -180,13 +189,14 @@ Timings were measured on 14 cores at a 1-minute load average near 12.
 
 Simulate 40 weeks of 200 correlated features (40 five-feature families, 6 active columns). Trace the first 8 active columns on weeks 1–4, verify coordinate descent against LARS at every knot, and tune a 25-point grid on the remaining 36 weeks:
 
+<details>
+<summary>Generate synthetic input data (<code>weeks.parquet</code>)</summary>
+
 ```python
 from datetime import datetime, timedelta
 
 import numpy as np
 import polars as pl
-
-from rheon import polars as rp
 
 # Simulate 40 weeks (20-minute spacing) of 200 features in 40 correlated families; 6 drive y (x25 varies weekly).
 rng = np.random.default_rng(7)
@@ -201,6 +211,14 @@ features = [f"x{j}" for j in range(k)]
 start = datetime(2025, 1, 6)  # Monday start
 ts = pl.datetime_range(start, start + timedelta(minutes=20 * (n - 1)), "20m", eager=True)
 pl.DataFrame({"ts": ts, **dict(zip(features, x.T)), "y": y}).write_parquet("weeks.parquet")
+```
+
+</details>
+
+```python
+import numpy as np
+import polars as pl
+from rheon import polars as rp
 
 # Accumulate one weekly Gram per block in a single streaming pass without solving online.
 lf = pl.scan_parquet("weeks.parquet").with_columns(week=pl.col("ts").dt.truncate("1w"))
@@ -279,7 +297,7 @@ Control sparsity, penalty selection memory, convergence, and sign constraints wi
 
 **Verify `bank.solve_failures()` is `0`** for your streaming `lasso` spec so every coordinate descent reaches tolerance.
 
-**Inspect the selected support.** Run `bank.fit_predict`, check the final row's `penalty_selected_<t>`, and filter `bank.coef()` to that `penalty` to confirm the retained features match domain expectations ([`lasso` example in MODELS.md](../models/linear.md#lasso--lasso-path-its-penalty-chosen-as-it-runs)).
+**Inspect the selected support.** Run `bank.fit_predict`, check the final row's `penalty_selected_<t>`, and filter `bank.coef()` to that `penalty` to confirm the retained features match domain expectations ([`lasso` example in MODELS.md](../models/regression.md#lasso--lasso-path-its-penalty-chosen-as-it-runs)).
 
 **Cross-check Gram paths with `rheon.gram.lars_path` at the knots**, as shown in [Choose columns on a Gram's lasso path](#choose-columns-on-a-grams-lasso-path). LARS yields exact knot solutions that coordinate descent should match to tolerance. If a `ReadinessWarning` reports an unconverged penalty in `rheon.gram.lasso_path`, increase `max_iter` or use `rheon.gram.lars_path` directly.
 
@@ -298,5 +316,5 @@ Extend this workflow with related guides and references:
 
 - [Select columns that hold across the weeks](select-columns-stably-over-weeks.md) — score feature stability across block splits with `rheon.gram.lars_paths`.
 - [Fit a ridge from a Gram](fit-a-ridge-from-a-gram.md) — solve ridge grids, inspect collinearity, and fit Huber regressions on saved Grams.
-- [`lasso` in MODELS.md](../models/linear.md#lasso--lasso-path-its-penalty-chosen-as-it-runs) — coordinate-descent formulation and update rules.
+- [`lasso` in MODELS.md](../models/regression.md#lasso--lasso-path-its-penalty-chosen-as-it-runs) — coordinate-descent formulation and update rules.
 - [Choosing columns on the lasso path](../GRAM.md#choosing-columns-on-the-lasso-path) — exact LARS knot behavior and Gram path reference.

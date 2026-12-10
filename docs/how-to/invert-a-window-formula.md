@@ -23,11 +23,14 @@ Prepare the environment and check that your equation is strictly monotonic on it
 
 This recipe generates 60 option quotes whose true volatility jumps from `0.20` to `0.35` at row 30, recovers every implied volatility in Rust, and smooths the inverted series in one streaming pass:
 
+<details>
+<summary>Generate synthetic input data (<code>options.parquet</code>)</summary>
+
 ```python
 from math import erf, log, sqrt
+
 import numpy as np
 import polars as pl
-from rheon import polars as rp
 
 # Define undiscounted Black-76 call pricing to generate synthetic quotes.
 def black76_call(f, k, t_yr, vol):
@@ -49,6 +52,13 @@ pl.DataFrame({
     "ts": t_sec, "forward": forward, "strike": strike,
     "years": years, "price": prices, "true_vol": true_vol,
 }).write_parquet("options.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
 
 # 1 to 3. Express Black-76 in terms of rp.ops.unknown() and wrap it in rp.ops.invert.
 vol = rp.ops.unknown()

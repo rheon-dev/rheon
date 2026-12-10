@@ -55,13 +55,12 @@ Full-bank speed-ups trail the raw block product because reading columns and per-
 
 This script streams 4,096 rows of 1,000 float32 features three ways: row-by-row, blocked by 256 on one thread, and blocked by 256 on eight threads. It then verifies bit equality across thread counts and accuracy against planted coefficients:
 
-```python
-import time
+<details>
+<summary>Generate synthetic input data (<code>wide.parquet</code>)</summary>
 
+```python
 import numpy as np
 import polars as pl
-
-from rheon import polars as rp
 
 # Generate 4,096 rows of 1,000 float32 features; y sums the first 10 features plus noise.
 rng = np.random.default_rng(3)
@@ -70,6 +69,17 @@ x = rng.standard_normal((n, k), dtype=np.float32)
 y = x[:, :10].sum(axis=1) + rng.standard_normal(n, dtype=np.float32)
 features = [f"x{j}" for j in range(k)]
 pl.DataFrame({**dict(zip(features, x.T)), "y": y}).write_parquet("wide.parquet")
+```
+
+</details>
+
+```python
+import time
+
+import numpy as np
+import polars as pl
+
+from rheon import polars as rp
 
 # Fit the same stream three ways without solves, recording each Gram and elapsed time.
 grams, seconds = {}, {}

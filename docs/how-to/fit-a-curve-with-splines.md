@@ -8,7 +8,7 @@ Capture bends, kinks, and feature interactions while keeping the speed and inter
 Before you start, make sure you have:
 
 - rheon installed with Polars, plus NumPy for generating synthetic data and saving it to Parquet.
-- A linear model to fit the expanded columns, such as [`ewridge`](../models/linear.md#ewridge--exponentially-weighted-ridge-regression), `rls`, or `sgd` (any spec taking `features` accepts them).
+- A linear model to fit the expanded columns, such as [`ewridge`](../models/regression.md#ewridge--exponentially-weighted-ridge-regression), `rls`, or `sgd` (any spec taking `features` accepts them).
 - API reference for [`rp.ops.natural_spline`](https://rheon-dev.github.io/rheon/ops.html#rheon.polars.ops.natural_spline), [`rp.ops.bspline`](https://rheon-dev.github.io/rheon/ops.html#rheon.polars.ops.bspline), [`rp.ops.hinge`](https://rheon-dev.github.io/rheon/ops.html#rheon.polars.ops.hinge), and [`rp.ops.interactions`](https://rheon-dev.github.io/rheon/ops.html#rheon.polars.ops.interactions).
 
 Each helper returns a list of stateless Polars expressions—one per basis column. Because each output depends solely on the current row's inputs, results are identical under any chunking.

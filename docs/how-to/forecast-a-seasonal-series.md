@@ -13,7 +13,7 @@ Before you start, make sure you have:
 - rheon installed with Polars, plus NumPy for the recipes (which build and save their own Parquet input).
 - Your series in a column ordered by its [clock](../GLOSSARY.md#time), one row per seasonal slot (such as one hour). On a temporal clock, set `spacing` on `sarima` or `period` on `holt` to define the slot width.
 - The cycle length in slots, such as `24` for hourly daily seasonality.
-- Familiarity with [`rp.spec.sarima`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.sarima) and [`rp.spec.holt`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.holt), plus their equations in [MODELS.md](../models/linear.md#sarima--seasonal-arima-estimated-online) and [Holt's linear trend](../models/linear.md#holt--holts-linear-trend).
+- Familiarity with [`rp.spec.sarima`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.sarima) and [`rp.spec.holt`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.holt), plus their equations in [MODELS.md](../models/forecasting-and-trees.md#sarima--seasonal-arima-estimated-online) and [Holt's linear trend](../models/forecasting-and-trees.md#holt--holts-linear-trend).
 
 ## Fit a seasonal ARIMA
 
@@ -26,10 +26,12 @@ Before you start, make sure you have:
 
 This recipe simulates `4,000` hours with a baseline level of `20`, a daily seasonal wave, and an AR(1) departure (`0.7` persistence, noise variance `1`). It compares a plain AR(2), an `ar` model adding the 24-hour seasonal lag, and `sarima`:
 
+<details>
+<summary>Generate synthetic input data (<code>hourly.parquet</code>)</summary>
+
 ```python
 import numpy as np
 import polars as pl
-from rheon import polars as rp
 
 # Simulate 4,000 hours: level 20, daily wave, and AR(1) departure (0.7) with unit-variance noise.
 rng = np.random.default_rng(4)
@@ -40,6 +42,13 @@ departure = np.zeros(n)
 for i in range(1, n):
     departure[i] = 0.7 * departure[i - 1] + rng.standard_normal()
 pl.DataFrame({"y": 20.0 + shape + departure}).write_parquet("hourly.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
 
 # Compare AR(2), AR with daily lag 24, and seasonal ARIMA in one pass.
 inf = float("inf")
@@ -159,4 +168,4 @@ Extend this workflow with these related guides and references:
 - [Choose Holt's smoothing](choose-holts-smoothing.md) — tune `half_life`, `trend_half_life`, `forecast_spans`, and `start="known"` on `holt`.
 - [Find the periods in a series](find-the-periods-in-a-series.md) — discover unknown cycle lengths online with `spectral`.
 - [Follow a level that moves](follow-a-level-that-moves.md#let-sarima-difference-a-seasonal-series) — handle random-walk levels alongside seasonality.
-- [`sarima` reference](../models/linear.md#sarima--seasonal-arima-estimated-online) and [output fields](../OUTPUTS.md#sarima) — online MLE startup, `params` hand-off, and `holt` ([`holt` reference](../models/linear.md#holt--holts-linear-trend)).
+- [`sarima` reference](../models/forecasting-and-trees.md#sarima--seasonal-arima-estimated-online) and [output fields](../OUTPUTS.md#sarima) — online MLE startup, `params` hand-off, and `holt` ([`holt` reference](../models/forecasting-and-trees.md#holt--holts-linear-trend)).

@@ -9,7 +9,7 @@ Before you start, make sure you have:
 
 - rheon installed with Polars, plus NumPy for the recipe (which generates its own Parquet input).
 - Feature columns and a target column within its family's valid domain, ordered by [clock](../GLOSSARY.md#time). Any out-of-domain value (such as `0` under `"gamma"`) raises an error naming the row.
-- Familiarity with [`rp.spec.glm`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.glm) parameters and the equations in [MODELS.md](../models/linear.md#glm--generalized-linear-models-poisson-gamma-binomial-tweedie). If you have very wide feature sets on a count target and prefer `O(k)` gradient steps in `sgd` (`loss="poisson"`) over Newton steps, see [Fit a count target](fit-a-count-target.md).
+- Familiarity with [`rp.spec.glm`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.glm) parameters and the equations in [MODELS.md](../models/regression.md#glm--generalized-linear-models-poisson-gamma-binomial-tweedie). If you have very wide feature sets on a count target and prefer `O(k)` gradient steps in `sgd` (`loss="poisson"`) over Newton steps, see [Fit a count target](fit-a-count-target.md).
 
 ## Fit the model
 
@@ -134,5 +134,5 @@ Extend this workflow with related guides and references:
 
 - [Fit a count target](fit-a-count-target.md) — use `sgd(loss="poisson")` for fast `O(k)` gradient updates on wide count streams.
 - [Filter counts or probabilities with Kalman](filter-counts-or-probabilities-with-kalman.md) — track drifting latent states on Poisson or binomial observations.
-- [`glm` reference](../models/linear.md#glm--generalized-linear-models-poisson-gamma-binomial-tweedie) — Fisher-scoring updates, startup refits, and link equations.
+- [`glm` reference](../models/regression.md#glm--generalized-linear-models-poisson-gamma-binomial-tweedie) — Fisher-scoring updates, startup refits, and link equations.
 - [`glm` output fields](../OUTPUTS.md#glm) — every prediction, residual, and diagnostic column emitted by `glm`.

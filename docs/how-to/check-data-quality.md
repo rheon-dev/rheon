@@ -22,10 +22,12 @@ A model learns from whatever numbers arrive. It cannot warn you that `-999` mark
 
 The script below plants three faults in a synthetic quote stream — `-999` sentinels in `x1`, a constant `x2`, and 30% nulls in `x3` — then runs a ridge regression alongside an `audit` spec:
 
+<details>
+<summary>Generate synthetic input data (<code>quotes.parquet</code>)</summary>
+
 ```python
 import numpy as np
 import polars as pl
-from rheon import polars as rp
 
 # Generate 20,000 one-second quotes with three planted data-quality faults.
 rng = np.random.default_rng(1)
@@ -42,6 +44,14 @@ pl.DataFrame(
         "y": y,
     }
 ).fill_nan(None).write_parquet("quotes.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
+
 quotes = pl.scan_parquet("quotes.parquet")
 
 # 1. Pair an audit spec with a ridge spec sharing the same clock settings.
@@ -242,6 +252,6 @@ To monitor feature drift, correlation changes, or missingness row by row during 
 Extend this workflow with related guides and references:
 
 - [Data quality reference](../DATA-QUALITY.md) — every finding code, threshold, and remedy.
-- [`audit` model reference](../models/moments.md#audit--what-a-streams-columns-hold) — exact algorithms, sketch bounds, and memory footprint.
+- [`audit` model reference](../models/covariance-and-moments.md#audit--what-a-streams-columns-hold) — exact algorithms, sketch bounds, and memory footprint.
 - [Output fields for `audit`](../OUTPUTS.md#audit) — per-row fields emitted when `distinct_precision` is set.
 - [How data quality checks work](../explanation/how-data-quality-checks-work.md) — why each check runs from bank state without re-scanning rows.

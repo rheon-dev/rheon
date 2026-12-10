@@ -25,13 +25,14 @@ Tune a ridge penalty whenever the fitting blocks have relatively few rows per co
 
 Step 1 builds the 40-week Parquet stream and extracts weekly Grams:
 
+<details>
+<summary>Generate synthetic input data (<code>weeks.parquet</code>)</summary>
+
 ```python
 from datetime import datetime, timedelta
 
 import numpy as np
 import polars as pl
-
-from rheon import polars as rp
 
 # Generate 40 weeks (1 row every 20m) of 200 correlated features in 40 families of 5 (r = 0.5).
 # Six features drive y; x25's true slope varies randomly each week around 0.15.
@@ -48,6 +49,13 @@ features = [f"x{j}" for j in range(k)]
 start = datetime(2025, 1, 6)  # Monday start
 ts = pl.datetime_range(start, start + timedelta(minutes=20 * (n - 1)), "20m", eager=True)
 pl.DataFrame({"ts": ts, **dict(zip(features, x.T)), "y": y}).write_parquet("weeks.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
 
 # 1. Stream once to accumulate one blocked Gram per week.
 lf = pl.scan_parquet("weeks.parquet").with_columns(week=pl.col("ts").dt.truncate("1w"))
@@ -284,7 +292,7 @@ Check three things after fitting. At `ridge=0.0` with `half_life=float("inf")`, 
 | algorithm H intercept inches by `c·s` per pass or slope diverges | scale was held fixed from outside, or weights were applied only to cross-moments | re-estimate MAD from each pass's residuals, start from OLS or median, and use the clipped pseudo-response `y*` |
 | algorithm H breaks down under heavy outlier fractions | sum-based scales (Proposal 2) break down sooner than MAD | keep the MAD scale (resists up to half outliers) |
 
-When you want single-pass online robust updates without re-reading disk, use [`huber`](../models/linear.md#huber--robust-regression) or [`quantile`](../models/linear.md#quantile--robust-regression); when you want sparse L1 variable selection instead of L2 ridge shrinkage, walk the lasso path ([Choose columns on the lasso path](choose-columns-on-the-lasso-path.md)).
+When you want single-pass online robust updates without re-reading disk, use [`huber`](../models/regression.md#huber--robust-regression) or [`quantile`](../models/regression.md#quantile--robust-regression); when you want sparse L1 variable selection instead of L2 ridge shrinkage, walk the lasso path ([Choose columns on the lasso path](choose-columns-on-the-lasso-path.md)).
 
 ## Next steps
 

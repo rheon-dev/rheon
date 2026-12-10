@@ -9,7 +9,7 @@ Before you start, make sure you have:
 
 - rheon installed with Polars, plus NumPy for generating synthetic data and saving it to Parquet.
 - Numeric features alongside either a class column or numeric target, ordered by [clock](../GLOSSARY.md#time).
-- Reference documentation for [`rp.spec.hoeffding_tree_classifier`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.hoeffding_tree_classifier) and [`rp.spec.hoeffding_tree_regressor`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.hoeffding_tree_regressor), and split-test details in MODELS.md ([classification tree](../models/clustering.md#hoeffding_tree_classifier--incremental-classification-tree) and [regression tree](../models/linear.md#hoeffding_tree_regressor--incremental-regression-tree)).
+- Reference documentation for [`rp.spec.hoeffding_tree_classifier`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.hoeffding_tree_classifier) and [`rp.spec.hoeffding_tree_regressor`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.hoeffding_tree_regressor), and split-test details in MODELS.md ([classification tree](../models/clustering.md#hoeffding_tree_classifier--incremental-classification-tree) and [regression tree](../models/forecasting-and-trees.md#hoeffding_tree_regressor--incremental-regression-tree)).
 
 ## Classify with a tree
 
@@ -22,10 +22,12 @@ Each leaf accumulates per-feature statistics for at least `grace_period` weight,
 
 This example generates a two-feature checkerboard where class `"a"` holds whenever `x0` and `x1` share a sign (with 10% noise flips, giving a 0.9 ceiling). No linear boundary separates the quadrants. It compares linear `ew_class` against trees at `delta=1e-7` and `delta=1e-3`:
 
+<details>
+<summary>Generate synthetic input data (<code>quadrants.parquet</code>)</summary>
+
 ```python
 import numpy as np
 import polars as pl
-from rheon import polars as rp
 
 # Simulate 20,000 checkerboard rows: class "a" when x0 and x1 share a sign, with 10% class flips.
 rng = np.random.default_rng(31)
@@ -35,6 +37,13 @@ x1 = rng.uniform(-1, 1, n)
 flip = rng.random(n) < 0.1
 cls = np.where((x0 * x1 > 0) ^ flip, "a", "b")
 pl.DataFrame({"x0": x0, "x1": x1, "cls": cls}).write_parquet("quadrants.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
 
 # 1-3. Compare linear Gaussian classification against Hoeffding trees at two delta values.
 specs = [
@@ -141,4 +150,4 @@ Extend this workflow with these related guides and references:
 - [Fit a nonlinear relation with kernel ridge](fit-a-nonlinear-relation-with-kernel-ridge.md) — track smooth drifting nonlinearities with exponentially decaying `krls`.
 - [Fit a curve with splines](fit-a-curve-with-splines.md) — pair causal `rp.ops.natural_spline` features with `ewridge` or `kalman`.
 - [`hoeffding_tree_classifier` reference](../models/clustering.md#hoeffding_tree_classifier--incremental-classification-tree) and [output fields](../OUTPUTS.md#hoeffding_tree_classifier) — split criteria, Naive Bayes Adaptive leaves, and class probabilities.
-- [`hoeffding_tree_regressor` reference](../models/linear.md#hoeffding_tree_regressor--incremental-regression-tree) and [output fields](../OUTPUTS.md#hoeffding_tree_regressor) — bucketed regression splits and memory bounds.
+- [`hoeffding_tree_regressor` reference](../models/forecasting-and-trees.md#hoeffding_tree_regressor--incremental-regression-tree) and [output fields](../OUTPUTS.md#hoeffding_tree_regressor) — bucketed regression splits and memory bounds.

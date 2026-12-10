@@ -27,10 +27,12 @@ Each class maintains a weight, mean vector, and covariance matrix, and incoming 
 
 This example compares all three shapes on two streams: `crossed` (identical marginals, opposite correlations `0.8` vs. `−0.8`) and `shifted` (shared covariance, separated means):
 
+<details>
+<summary>Generate synthetic input data (<code>crossed.parquet</code>, <code>shifted.parquet</code>)</summary>
+
 ```python
 import numpy as np
 import polars as pl
-from rheon import polars as rp
 
 rng = np.random.default_rng(8)
 n = 6_000
@@ -43,6 +45,13 @@ pl.DataFrame({"x": z[:, 0], "y": r * z[:, 0] + np.sqrt(1 - r**2) * z[:, 1], "kin
 # Dataset 2: shared covariance matrix, shifted class means.
 xy = np.array([[0.0, 0.0], [1.5, 1.0]])[label] + z @ np.linalg.cholesky([[1.0, 0.6], [0.6, 1.0]]).T
 pl.DataFrame({"x": xy[:, 0], "y": xy[:, 1], "kind": kind}).write_parquet("shifted.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
 
 # 1 and 2. Fit full, tied, and diag covariance shapes together in one bank.
 shapes = [rp.spec.ew_class(shape, features=["x", "y"], label="kind", classes=["a", "b"],

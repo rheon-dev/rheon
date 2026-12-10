@@ -22,11 +22,12 @@ A regression can break in three distinct ways: its intercept shifts, its noise l
 
 This script plants one break of each kind at row 3,000 across three streams, then prints each flag's first detection row and total pre-break false alarms:
 
+<details>
+<summary>Generate synthetic input data (<code>breaks.parquet</code>)</summary>
+
 ```python
 import numpy as np
 import polars as pl
-
-from rheon import polars as rp
 
 # Generate three 6,000-row streams that each break in one distinct way at row 3,000.
 rng = np.random.default_rng(3)
@@ -39,6 +40,14 @@ streams = {
     "slope": 1.0 * x0 + np.where(after, -0.5, 0.5) * x1 + e,  # x1 slope flips from +0.5 to -0.5
 }
 pl.DataFrame({"x0": x0, "x1": x1} | {f"y_{k}": v for k, v in streams.items()}).write_parquet("breaks.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
+
 broken = pl.scan_parquet("breaks.parquet").with_row_index("row")
 
 # 1 and 2. Fit one decaying ridge per stream with windowed break tests and drift detection.
@@ -82,6 +91,10 @@ flags on rows 1,000-2,999, before any break: 15
 ```
 
 Each cell shows the first row flagged after row 3,000. Across all 24,000 pre-break flag-rows (four flags over 2,000 rows in three streams), only 15 flags fired — at or below the stable rates in step 3. Default Page-Hinkley `drift` stayed silent on all three breaks.
+
+Across a planted regime shift (slope flip, level jump, and 1.5× wider noise at row 2,000), `ewridge`'s `break_wald` crosses its threshold, adaptive 90% conformal intervals widen, and `bocpd`'s `run_mode` resets:
+
+![Online break flags, adaptive conformal interval width, and BOCPD run length across a regime shift](../assets/regime-break-monitoring.svg)
 
 ### Which flags fire on each break
 
@@ -291,8 +304,14 @@ The shift at row 560 is flagged 58 rows after the change at `0.0`, 35 rows after
 
 On a timestamped multi-column stream, use `window_size` and `monitor_span` with `alpha_adjust="holm"` and `emit_n_flagged=True` so spans follow clock time and you see how many feature pairs shifted together:
 
+<details>
+<summary>Generate synthetic input data (<code>corr_clocked.parquet</code>)</summary>
+
 ```python
 from datetime import datetime
+
+import numpy as np
+import polars as pl
 
 # Build a 25-minute one-second stream where (a, b) and (a, c) turn correlated after 8 minutes.
 rng_cc = np.random.default_rng(19)
@@ -306,6 +325,13 @@ pl.DataFrame({
     "b": rho_cc * a_cc + np.sqrt(1 - rho_cc**2) * e_b,
     "c": rho_cc * a_cc + np.sqrt(1 - rho_cc**2) * e_c,
 }).write_parquet("corr_clocked.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
 
 # Monitor 5-minute baselines over 15-minute spans with Holm-Bonferroni adjustment and pair counts.
 clocked_watch = rp.spec.corrchange(

@@ -231,4 +231,4 @@ Extend this workflow with related guides and references:
 - [Weight rows](weight-rows.md) — pass exogenous weights and combine them with exponential decay.
 - [Learn targets known late](learn-targets-known-late.md) — align `embargo`, `label_clock`, and `rp.stream.embargo` on delayed targets.
 - [The robust scale and the refit of the first rows](../explanation/robust-scale.md) — how Huber's MAD scale behaves under outliers and level shifts.
-- [`huber` model reference](../models/linear.md#huber--robust-regression) — all five norms, default cutoffs, and refit rules.
+- [`huber` model reference](../models/regression.md#huber--robust-regression) — all five norms, default cutoffs, and refit rules.

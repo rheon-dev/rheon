@@ -9,7 +9,7 @@ Before you start, make sure you have:
 
 - rheon installed with Polars, plus NumPy for the recipes (which build and save their own Parquet files).
 - An optional [clock](../GLOSSARY.md#time) column, paired with the `gap_cap` that any clock requires. Without a clock, each row counts as `1` clock unit (the recipes use a clock `t` stepping by `1` per row, matching the no-clock case).
-- Familiarity with [`rheon.spec.holt`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.holt) parameters and its equations in [MODELS.md](../models/linear.md#holt--holts-linear-trend).
+- Familiarity with [`rheon.spec.holt`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.holt) parameters and its equations in [MODELS.md](../models/forecasting-and-trees.md#holt--holts-linear-trend).
 
 ## Set how fast the level and the trend forget
 
@@ -30,10 +30,12 @@ Before you start, make sure you have:
 
 This recipe generates `3,000` rows along a noisy line of slope `0.05`. It fits three `holt` specs: a global line fit (both half-lives `inf`), a full-history drift with `half_life=5.0`, and a flat smoother (`trend=False`) at half-life `20`. It checks each result against NumPy's `polyfit` and Polars' `ewm_mean`:
 
+<details>
+<summary>Generate synthetic input data (<code>line.parquet</code>)</summary>
+
 ```python
 import numpy as np
 import polars as pl
-from rheon import polars as rp
 
 # Generate 3,000 rows along y = 10 + 0.05*t with unit-variance noise (1 row per clock unit).
 rng = np.random.default_rng(2)
@@ -41,6 +43,14 @@ n = 3_000
 t = np.arange(n, dtype=float)
 y = 10.0 + 0.05 * t + rng.standard_normal(n)
 pl.DataFrame({"t": t, "y": y}).write_parquet("line.parquet")
+```
+
+</details>
+
+```python
+import numpy as np
+import polars as pl
+from rheon import polars as rp
 
 # Fit a global line, a fast-level global-drift model, and a flat exponential smoother.
 common = dict(targets=["y"], clock="t", gap_cap=10.0)
@@ -217,7 +227,7 @@ Control level and slope decay, multi-horizon extrapolation, and startup initiali
 
 **Inspect final states with `bank.coef()`.** Its `term` column reports `level` and `trend` (plus `seasonal_0` onward under seasonal Holt-Winters). On a stream with known drift, `trend` under `trend_half_life=inf` should closely track that slope.
 
-**Benchmark your feature-based regression against `holt`.** Run both specs inside one bank with `emit_sigma=True` and compare their `sigma` fields (such as `sigma_y`), or add `seqtest` to test sequentially which model predicts closer ([`holt`'s entry](../models/linear.md#holt--holts-linear-trend)).
+**Benchmark your feature-based regression against `holt`.** Run both specs inside one bank with `emit_sigma=True` and compare their `sigma` fields (such as `sigma_y`), or add `seqtest` to test sequentially which model predicts closer ([`holt`'s entry](../models/forecasting-and-trees.md#holt--holts-linear-trend)).
 
 | what you see | what it means | what to do |
 |---|---|---|
@@ -235,5 +245,5 @@ Extend this workflow with related guides and references:
 
 - [Forecast a seasonal series](forecast-a-seasonal-series.md) — enable seasonal Holt-Winters (`seasonal="add"` or `"mul"`), damped trends, or `sarima`.
 - [Forecast a series from its own past](forecast-a-series-from-its-own-past.md) — model autoregressive lag dynamics directly with `ar`.
-- [`holt` reference](../models/linear.md#holt--holts-linear-trend) — exact level, trend, seasonal, and `forecast_spans` equations.
+- [`holt` reference](../models/forecasting-and-trees.md#holt--holts-linear-trend) — exact level, trend, seasonal, and `forecast_spans` equations.
 - [`holt` output fields](../OUTPUTS.md#holt) — complete list of prediction, forecast, and coefficient fields.

@@ -25,13 +25,14 @@ Follow these steps whenever a second-stage coefficient is your final output and 
 
 The script below estimates price mean reversion to fair value. Stage 1 removes each series' trailing 10-minute exponentially weighted mean and regresses the mid-price distance `A` on reference distances `x1` through `x3`, producing out-of-sample fair-value residual `resid_A`. Stage 2 regresses the forward 150-second return `B` (30-second reverse EWMA minus current mid) on `resid_A`. Here, the mid equals an efficient random walk plus a transient `u` with a 30-second half-life unseen by the reference series. Over a 150-second window at a 30-second half-life, `u`'s expected reversion fraction is `0.490`, giving a planted slope of `−0.490` on `u`:
 
+<details>
+<summary>Generate synthetic input data (<code>quotes.parquet</code>)</summary>
+
 ```python
 from datetime import datetime, timedelta
 
 import numpy as np
 import polars as pl
-
-from rheon import polars as rp
 
 # Simulate 17 hours of 1-second quotes: mid = efficient random walk p + 30 s transient u.
 # Reference series s1-s3 track p with independent noise and never observe u.
@@ -48,6 +49,14 @@ for i in range(1, n):
 s = np.array([1.0, 0.8, 1.2])[:, None] * p + np.cumsum(rng.normal(0, 0.002, (3, n)), axis=1)
 ts = [datetime(2026, 1, 5) + timedelta(seconds=i) for i in range(n)]
 pl.DataFrame({"ts": ts, "mid": p + u, "s1": s[0], "s2": s[1], "s3": s[2]}).write_parquet("quotes.parquet")
+```
+
+</details>
+
+```python
+import numpy as np
+import polars as pl
+from rheon import polars as rp
 
 # Stage 1: demean each series with a bounded 10-minute EWMA, then regress A on x1..x3 for resid_A.
 clock = dict(clock="ts", gap_cap="5m")

@@ -21,11 +21,13 @@ Prepare the library and clock-ordered input streams:
 
 This recipe writes separate quote and trade Parquet files for two symbols and merges them lazily:
 
+<details>
+<summary>Generate synthetic input data (<code>quotes.parquet</code>, <code>trades.parquet</code>)</summary>
+
 ```python
 from datetime import datetime
 
 import polars as pl
-from rheon import polars as rp
 
 def at(second):                                        # timestamp on 2024-05-02 09:30:<second>
     return datetime(2024, 5, 2, 9, 30, second)
@@ -42,6 +44,13 @@ pl.DataFrame({                                         # clock-ordered trades
     "price": [10.01, 20.00, 10.02],
     "size": [100, 50, 200],
 }).write_parquet("trades.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
 
 # Merge both lazy scans by ts with per-symbol clock checks.
 streams = {"quotes": pl.scan_parquet("quotes.parquet"), "trades": pl.scan_parquet("trades.parquet")}

@@ -9,8 +9,8 @@ Before you start, make sure you have:
 
 - rheon installed with Polars, plus NumPy for the recipe (which writes its own Parquet input).
 - All target series as columns in one frame ordered by [clock](../GLOSSARY.md#time), one row per step. Because `vector_ar` learns jointly, rows where any target is null are still predicted but skipped for learning and lag entries.
-- Familiarity with [`ar`](../models/linear.md#ar--an-autoregression-on-the-targets-own-past), which the recipe runs beside `vector_ar` as a single-series baseline ([Forecast a series from its own past](forecast-a-series-from-its-own-past.md)).
-- Reference for [`rheon.spec.vector_ar`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.vector_ar), [`ModelBank.vector_ar`](https://rheon-dev.github.io/rheon/rheon.html#rheon.polars.ModelBank.vector_ar), and the equations in [MODELS.md](../models/linear.md#vector_ar--a-vector-autoregression-with-granger-tests).
+- Familiarity with [`ar`](../models/forecasting-and-trees.md#ar--an-autoregression-on-the-targets-own-past), which the recipe runs beside `vector_ar` as a single-series baseline ([Forecast a series from its own past](forecast-a-series-from-its-own-past.md)).
+- Reference for [`rheon.spec.vector_ar`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.vector_ar), [`ModelBank.vector_ar`](https://rheon-dev.github.io/rheon/rheon.html#rheon.polars.ModelBank.vector_ar), and the equations in [MODELS.md](../models/forecasting-and-trees.md#vector_ar--a-vector-autoregression-with-granger-tests).
 
 ## Fit the series together and choose the order
 
@@ -23,10 +23,12 @@ Before you start, make sure you have:
 
 This recipe simulates `3,000` rows where `rate` follows its own lag (`0.6`) and `spread` depends on its own lag (`0.3`) plus two lags of `rate` (`0.5` at lag `-1` and `0.2` at lag `-2`). It compares `ar` against `vector_ar`:
 
+<details>
+<summary>Generate synthetic input data (<code>pair.parquet</code>)</summary>
+
 ```python
 import numpy as np
 import polars as pl
-from rheon import polars as rp
 
 # Simulate rate (AR(1)) driving spread with lags 1 and 2 (rate[-1], rate[-2]), unit-variance noise.
 rng = np.random.default_rng(27)
@@ -36,6 +38,13 @@ for t in range(2, n):
     rate[t] = 0.6 * rate[t - 1] + rng.standard_normal()
     spread[t] = 0.3 * spread[t - 1] + 0.5 * rate[t - 1] + 0.2 * rate[t - 2] + rng.standard_normal()
 pl.DataFrame({"rate": rate, "spread": spread}).write_parquet("pair.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
 
 # Fit independent AR models alongside a joint VAR with BIC order selection and Granger tests.
 inf = float("inf")
@@ -154,5 +163,5 @@ Extend this workflow with these related guides and references:
 
 - [Forecast a series from its own past](forecast-a-series-from-its-own-past.md) — fit independent `ar` models when targets have staggered nulls or no cross-series coupling.
 - [Find which series leads](find-which-series-leads.md) — screen pairwise lead-lag correlations across columns with `ew_cov`.
-- [`vector_ar` reference](../models/linear.md#vector_ar--a-vector-autoregression-with-granger-tests) — VAR equations, companion stability, and Granger test sizing under decay.
+- [`vector_ar` reference](../models/forecasting-and-trees.md#vector_ar--a-vector-autoregression-with-granger-tests) — VAR equations, companion stability, and Granger test sizing under decay.
 - [Output fields for `vector_ar`](../OUTPUTS.md#vector_ar) and [`ModelBank.vector_ar`](https://rheon-dev.github.io/rheon/rheon.html#rheon.polars.ModelBank.vector_ar) — per-row output schemas and post-fit structural tables.

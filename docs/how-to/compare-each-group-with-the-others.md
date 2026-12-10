@@ -23,10 +23,12 @@ Every cross operator aggregates all groups' rows at one clock timestamp and broa
 
 This self-contained recipe generates 2,000 timestamps for 20 stocks plus an index `"IDX"` (where every stock loads on both the contemporaneous index and its 1-step lag) and computes four cross-sectional features:
 
+<details>
+<summary>Generate synthetic input data (<code>panel.parquet</code>)</summary>
+
 ```python
 import numpy as np
 import polars as pl
-from rheon import polars as rp
 
 # Generate 2,000 timestamps of 20 stocks and an index "IDX" in global clock order.
 rng = np.random.default_rng(18)
@@ -40,6 +42,13 @@ pl.DataFrame({
     "symbol": np.tile(names + ["IDX"], stamps),
     "r": np.column_stack([stocks, index]).ravel(),
 }).write_parquet("panel.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
 
 # 1 to 5. Compute cross-sectional residual, z-score, rank, and spread vs. "IDX".
 clock = dict(clock="t", gap_cap=1, group="symbol")

@@ -22,11 +22,12 @@ Both switches score every slot by exponentially weighted [out-of-sample](../expl
 
 Fit five half-lives on a slowly wandering slope and compare each fixed half-life against online selection (`emit_selected`) and two averaging temperatures (`average_eta=1` and `10`):
 
+<details>
+<summary>Generate synthetic input data (<code>wander.parquet</code>)</summary>
+
 ```python
 import numpy as np
 import polars as pl
-
-from rheon import polars as rp
 
 # Simulate y = b * x0 + 0.5 * x1 + unit noise with b following a slow random walk.
 rng = np.random.default_rng(9)
@@ -34,6 +35,14 @@ n = 40_000
 x0, x1, e = rng.standard_normal((3, n))
 b = 1.0 + np.cumsum(rng.normal(0, 0.01, n))
 pl.DataFrame({"t": np.arange(n, dtype=float), "x0": x0, "x1": x1, "y": b * x0 + 0.5 * x1 + e}).write_parquet("wander.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
+
 wander = pl.scan_parquet("wander.parquet")
 
 # 1. Fit five half-lives with online selection, default averaging (eta=1), and sharper averaging (eta=10).

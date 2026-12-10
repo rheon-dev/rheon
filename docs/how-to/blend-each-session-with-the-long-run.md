@@ -24,15 +24,16 @@ Use a session blend when per-session shifts fluctuate around a stable long-run r
 3. **Set `session_shrink=f` in `[0, 1]` to choose the long run's share.** At every session change, the model replaces its means and co-moments with `1 − f` of the current session's moments plus `f` of the slow twin's. Setting `0` disables blending, while `1` resets the moments completely to the long run.
 4. **Set `max_rows_between_solves=1` when the new session's first rows must reflect the blend right away.** Coefficients stay at their last [solved](../GLOSSARY.md#fitting-a-model) values until the next scheduled solve reads the blended moments. Solving on every row incorporates the blend on row 1 of the new session so row 2 predicts from it immediately.
 
-**Blending changes only the moments, leaving all weights and readiness counters intact.** The session keeps its `weight_sum`, [Kish's effective sample size](../GLOSSARY.md#the-model-bank-and-what-it-reads), and ridge decay factor (`p` in [`ewridge`'s update](../models/linear.md#the-update)), so warm-up gates and solve schedules stay fixed. A small `f` therefore shifts predictions smoothly by a small amount.
+**Blending changes only the moments, leaving all weights and readiness counters intact.** The session keeps its `weight_sum`, [Kish's effective sample size](../GLOSSARY.md#the-model-bank-and-what-it-reads), and ridge decay factor (`p` in [`ewridge`'s update](../models/regression.md#the-update)), so warm-up gates and solve schedules stay fixed. A small `f` therefore shifts predictions smoothly by a small amount.
 
 Simulate 40 sessions of 300 rows each, drawing per-session slopes independently around a long-run slope of `2` with a 50-row half-life. After 10 warm-up sessions, compare opening slope distance from `2.0` and early-session MSE (first 20 rows of each session) across three blend shares:
+
+<details>
+<summary>Generate synthetic input data (<code>sessions.parquet</code>)</summary>
 
 ```python
 import numpy as np
 import polars as pl
-
-from rheon import polars as rp
 
 # Simulate 40 sessions of 300 rows with per-session slopes drawn around a long-run slope of 2.
 rng = np.random.default_rng(5)
@@ -42,6 +43,14 @@ day = np.repeat(np.arange(days), per_day)
 x = rng.standard_normal(days * per_day)
 y = day_slope[day] * x + 0.5 * rng.standard_normal(days * per_day)
 pl.DataFrame({"t": np.arange(days * per_day, dtype=float), "day": day, "x": x, "y": y}).write_parquet("sessions.parquet")
+```
+
+</details>
+
+```python
+import numpy as np
+import polars as pl
+from rheon import polars as rp
 
 # Compare no blend (0.0), half blend (0.5), and full long-run blend (1.0) in one model bank.
 common = dict(targets=["y"], features=["x"], clock="t", gap_cap=10.0, half_life=50.0,
@@ -100,4 +109,4 @@ Extend this workflow with related guides and references:
 - [Handle sessions, gaps and steps back](handle-sessions-gaps-and-steps-back.md) — configure `session`, `session_gap`, `gap_cap`, and clock policies across boundaries.
 - [Start from a prior fit](start-from-a-prior-fit.md) — anchor a model toward a fixed or time-varying `coef_prior`.
 - [Shrink each group's fit toward a parent](shrink-each-groups-fit-toward-a-parent.md) — borrow strength across groups with `prior_from`.
-- [`ewridge` in MODELS.md](../models/linear.md#ewridge--exponentially-weighted-ridge-regression) — full parameter specification, session-blend equations, and update rules.
+- [`ewridge` in MODELS.md](../models/regression.md#ewridge--exponentially-weighted-ridge-regression) — full parameter specification, session-blend equations, and update rules.

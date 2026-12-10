@@ -37,11 +37,12 @@ See [`rheon.spec.ewridge`](https://rheon-dev.github.io/rheon/spec.html#rheon.spe
 
 Compare four schedules at a 200-row half-life where `x0`'s slope jumps from `1` to `3` at row 10,000, using `coef_every=0` to count every solve where the slope changes:
 
+<details>
+<summary>Generate synthetic input data (<code>jump.parquet</code>)</summary>
+
 ```python
 import numpy as np
 import polars as pl
-
-from rheon import polars as rp
 
 # Simulate y = slope * x0 - x1 + 0.5 * x2 + noise; x0's slope jumps from 1 to 3 at row 10,000.
 rng = np.random.default_rng(7)
@@ -50,6 +51,13 @@ x = rng.standard_normal((3, n))
 slope = np.where(np.arange(n) < 10_000, 1.0, 3.0)
 y = slope * x[0] - x[1] + 0.5 * x[2] + 0.5 * rng.standard_normal(n)
 pl.DataFrame({"t": np.arange(n, dtype=float), "x0": x[0], "x1": x[1], "x2": x[2], "y": y}).write_parquet("jump.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
 
 # Define one spec per solve schedule, writing coefficients on every row.
 common = dict(targets=["y"], features=["x0", "x1", "x2"], clock="t", gap_cap=10.0, half_life=200.0, coef_every=0)
@@ -154,13 +162,13 @@ Control solve cadence, staleness caps, wide-matrix batching, and coefficient out
 | slow runs under `half_life=float("inf")` or `lam` | the default solves on every row | set a finite `solve_every` |
 | missing `coef` rows for groups with few observations | the group stayed below its readiness floor, so no solve ran | set `min_weight=0` or `solve_every=0` |
 
-When you need exact per-row updates at `O(k²)` cost instead of re-factoring a Gram on every row, switch to [`rls`](../models/linear.md#rls--recursive-least-squares), or accumulate block Grams offline in [Fit weekly Grams in one pass](fit-weekly-grams-in-one-pass.md) when streaming predictions are unnecessary.
+When you need exact per-row updates at `O(k²)` cost instead of re-factoring a Gram on every row, switch to [`rls`](../models/regression.md#rls--recursive-least-squares), or accumulate block Grams offline in [Fit weekly Grams in one pass](fit-weekly-grams-in-one-pass.md) when streaming predictions are unnecessary.
 
 ## Next steps
 
 Extend this workflow with these related guides and references:
 
-- [`ewridge` reference](../models/linear.md#ewridge--exponentially-weighted-ridge-regression) — full solve schedule edge rules, Gram updates, and complexity bounds.
+- [`ewridge` reference](../models/regression.md#ewridge--exponentially-weighted-ridge-regression) — full solve schedule edge rules, Gram updates, and complexity bounds.
 - [Fit hundreds of features](fit-hundreds-of-features.md) — pair spaced solves with `gram_block_rows` and `gram_threads` on wide regressions.
 - [Decide when a model is ready](decide-when-a-model-is-ready.md) — tune `min_weight`, `min_settled_frac`, and `max_error_inflation` floors.
 - [Where the time and memory go](../explanation/where-the-time-and-memory-go.md) — compare Gram accumulation cost against per-solve factoring cost.

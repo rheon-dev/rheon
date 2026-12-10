@@ -26,12 +26,14 @@ Before you start, make sure you have:
 
 This recipe builds ten weeks of hourly load with peaks at `08:00` and `19:00` plus a `-15` weekend drop (`3` noise standard deviation), then compares daily-only Fourier features against daily plus weekly features:
 
+<details>
+<summary>Generate synthetic input data (<code>load.parquet</code>)</summary>
+
 ```python
 from datetime import datetime
 
 import numpy as np
 import polars as pl
-from rheon import polars as rp
 
 # Simulate ten weeks of hourly load: 08:00 and 19:00 peaks, -15 weekend drop, noise std 3.
 rng = np.random.default_rng(17)
@@ -41,6 +43,15 @@ weekend = ts.dt.weekday().to_numpy() >= 6
 daily = 20 * np.exp(-((hour - 8) ** 2) / 2) + 25 * np.exp(-((hour - 19) ** 2) / 8)
 load = 100 + daily - 15 * weekend + rng.normal(0, 3, len(ts))
 pl.DataFrame({"ts": ts, "load": load}).write_parquet("load.parquet")
+```
+
+</details>
+
+```python
+from datetime import datetime
+
+import polars as pl
+from rheon import polars as rp
 
 # Add four daily harmonics and three weekly harmonics lazily with with_columns.
 terms = pl.scan_parquet("load.parquet").with_columns(

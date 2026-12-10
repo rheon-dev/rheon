@@ -23,12 +23,14 @@ Each timing operator maintains per-group exponentially decayed sums along the ar
 
 This self-contained recipe generates 4,000 quotes spaced 1 second apart that drift behind on rows 1,000–1,999, freeze price on rows 2,200–2,499, and slow to 5-second spacing on rows 3,000–3,399:
 
+<details>
+<summary>Generate synthetic input data (<code>feed.parquet</code>)</summary>
+
 ```python
 from datetime import datetime, timedelta
 
 import numpy as np
 import polars as pl
-from rheon import polars as rp
 
 # Simulate 4,000 quotes with planted drift (rows 1000-1999), frozen price (2200-2499), and slowdown (3000-3399).
 rng = np.random.default_rng(20)
@@ -46,6 +48,13 @@ pl.DataFrame({
     "event": [start + timedelta(seconds=float(a - l)) for a, l in zip(arrival, lag)],
     "price": price,
 }).write_parquet("feed.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
 
 # 1 to 5. Compute 1-minute decayed lag, drift, cadence, and price run length.
 watch = pl.scan_parquet("feed.parquet").rheon.with_windows(

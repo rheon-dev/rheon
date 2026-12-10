@@ -28,11 +28,12 @@ Every `rp.eval` scorer enforces the same [range of numbers](../DATA-QUALITY.md#t
 
 For a custom Polars `group_by`, call `rp.eval.unpack(out, "ridge")` to melt every slot into long form (`target`, `pred`, `y`). This script fits a ridge and a Kalman filter across three drifting stocks and scores them every way:
 
+<details>
+<summary>Generate synthetic input data (<code>stocks.parquet</code>)</summary>
+
 ```python
 import numpy as np
 import polars as pl
-
-from rheon import polars as rp
 
 # Generate 3 stocks (20,000 rows each) with independent random-walk slopes on x0.
 rng = np.random.default_rng(13)
@@ -48,6 +49,14 @@ pl.DataFrame(
         "y": (b * x0 + 0.5 * x1 + e).ravel(),
     }
 ).sort("t", "stock").write_parquet("stocks.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
+
 stocks = pl.scan_parquet("stocks.parquet")
 
 # 1. Fit ridge and drifting-coefficient Kalman filter side by side per stock.

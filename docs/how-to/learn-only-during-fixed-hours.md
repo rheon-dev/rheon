@@ -32,12 +32,14 @@ A model forgets as its [clock](../GLOSSARY.md#time) advances. **To freeze elapse
 
 This recipe generates 9 days of 15-minute observations from `08:00` to `16:00` New York time starting Thursday 11 January 2024 (spanning a weekend, Monday holiday 15 January, and 6 trading days). The planted target follows `1.5·x0 − 0.5·x1` inside the period and `−1.0·x0 + 0.5·x1` outside it so any off-hours learning shows up immediately:
 
+<details>
+<summary>Generate synthetic input data (<code>ticks.parquet</code>)</summary>
+
 ```python
 from datetime import date, datetime, time, timedelta
 
 import numpy as np
 import polars as pl
-from rheon import polars as rp
 
 # Define the trading window (10:00-12:00 New York time) and weekday holiday once.
 HOURS = dict(periods=[(time(10), time(12))], time_zone="America/New_York", holidays=[date(2024, 1, 15)])
@@ -54,8 +56,19 @@ ts = pl.Series(local_times).dt.replace_time_zone(ZONE).dt.convert_time_zone("UTC
 inside = np.array([t.weekday() < 5 and t.date() not in HOURS["holidays"] and 10 * 60 < t.hour * 60 + t.minute <= 12 * 60 for t in local_times])
 y = np.where(inside, 1.5 * x0 - 0.5 * x1, -1.0 * x0 + 0.5 * x1) + rng.normal(0.0, 0.3, n)
 pl.DataFrame({"ts": ts, "x0": x0, "x1": x1, "y": y}).write_parquet("ticks.parquet")
+```
 
-# 1. Build the active-time clock and boolean learn mask as stateless Polars expressions.
+</details>
+
+```python
+from datetime import date, time, timedelta
+
+import polars as pl
+from rheon import polars as rp
+
+# 1. Define the schedule once and build the active-time clock and boolean learn mask.
+HOURS = dict(periods=[(time(10), time(12))], time_zone="America/New_York", holidays=[date(2024, 1, 15)])
+ZONE = HOURS["time_zone"]
 clock = rp.ops.active_time("ts", **HOURS)
 in_period = rp.ops.in_periods("ts", **HOURS)
 

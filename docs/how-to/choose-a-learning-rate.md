@@ -8,7 +8,7 @@ Tune step sizes for per-row online models (`sgd`, `ftrl`, and `pa`) to balance a
 Prepare the following before tuning per-row step sizes:
 
 - rheon installed with Polars, plus NumPy for the synthetic Parquet examples.
-- The parameter definitions in [`rheon.spec.sgd`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.sgd), [`rheon.spec.ftrl`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ftrl), and [`rheon.spec.pa`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.pa), and the update equations in MODELS.md for [`sgd`](../models/linear.md#sgd--stochastic-gradient-descent), [`ftrl`](../models/linear.md#ftrl--online-logistic-regression), and [`pa`](../models/linear.md#pa--passive-aggressive-regression).
+- The parameter definitions in [`rheon.spec.sgd`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.sgd), [`rheon.spec.ftrl`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ftrl), and [`rheon.spec.pa`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.pa), and the update equations in MODELS.md for [`sgd`](../models/regression.md#sgd--stochastic-gradient-descent), [`ftrl`](../models/regression.md#ftrl--online-logistic-regression), and [`pa`](../models/regression.md#pa--passive-aggressive-regression).
 
 ## Choose `sgd`'s learning rate
 
@@ -20,12 +20,12 @@ Prepare the following before tuning per-row step sizes:
 
 Plant a slope jump from `1` to `3` and count how many rows each rate needs to cover 63% (`1 − 1/e`) of the jump beside `1 / learning_rate`:
 
-```python
-import math
+<details>
+<summary>Generate synthetic input data (<code>jump.parquet</code>)</summary>
 
+```python
 import numpy as np
 import polars as pl
-from rheon import polars as rp
 
 # Simulate y = slope * x + noise where the slope jumps from 1 to 3 at row 3,000.
 rng = np.random.default_rng(3)
@@ -33,6 +33,17 @@ n = 6_000
 x, e = rng.standard_normal((2, n))
 slope = np.where(np.arange(n) < 3_000, 1.0, 3.0)
 pl.DataFrame({"x": x, "y": slope * x + 0.3 * e}).write_parquet("jump.parquet")
+```
+
+</details>
+
+```python
+import math
+
+import numpy as np
+import polars as pl
+
+from rheon import polars as rp
 
 # Compare three constant learning rates, emitting coefficients on every row.
 rates = [0.003, 0.01, 0.03]
@@ -339,7 +350,7 @@ Control per-row step sizes, iterate averaging, weight scaling, and outlier caps 
 | weighted rows cause MSE spikes on `sgd` | heavy row weights overshoot linear gradient steps | set `invariant=True` (squared loss, non-AdaGrad schedules) |
 | a single target outlier wrecks `pa` predictions | `mode="pa"` is uncapped, or `"pa2"` still scales linearly with extreme residuals | keep the default `mode="pa1"` and tune `c` |
 
-For closed-form updates with no learning rate to tune on narrow or medium feature sets, switch to [`ewridge`](../models/linear.md#ewridge--exponentially-weighted-ridge-regression) or [`glm`](../models/linear.md#glm--generalized-linear-models-poisson-gamma-binomial-tweedie) ([Choose a ridge and a half-life](choose-a-ridge-and-half-life.md)).
+For closed-form updates with no learning rate to tune on narrow or medium feature sets, switch to [`ewridge`](../models/regression.md#ewridge--exponentially-weighted-ridge-regression) or [`glm`](../models/regression.md#glm--generalized-linear-models-poisson-gamma-binomial-tweedie) ([Choose a ridge and a half-life](choose-a-ridge-and-half-life.md)).
 
 ## Next steps
 
@@ -348,4 +359,4 @@ Extend this workflow with related guides and references:
 - [Choose `ftrl`'s penalties](choose-ftrl-penalties.md) — balance `l1`, `l2`, and `beta` alongside `alpha` for sparse streams.
 - [Choose a ridge and a half-life](choose-a-ridge-and-half-life.md) — use closed-form ridge solves when `O(k)` gradient steps are unnecessary.
 - [Choose among a grid online](choose-among-a-grid-online.md) — select or average competing step settings online row by row.
-- [Linear models reference](../models/linear.md#sgd--stochastic-gradient-descent) — exact update equations for `sgd`, `ftrl`, and `pa`.
+- [Regression models reference](../models/regression.md#sgd--stochastic-gradient-descent) — exact update equations for `sgd`, `ftrl`, and `pa`.

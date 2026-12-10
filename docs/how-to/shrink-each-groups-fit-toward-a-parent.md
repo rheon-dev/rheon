@@ -12,7 +12,7 @@ Prepare the following before configuring hierarchical shrinkage:
 - rheon installed with Polars, plus NumPy for the synthetic Parquet example.
 - A group column alongside target and feature columns in [clock](../GLOSSARY.md#time) order.
 - Familiarity with per-group specs ([Fit one model per group](fit-one-model-per-group.md)).
-- The parameter rules in [`rheon.spec.ewridge`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ewridge) and the normal equations in [MODELS.md](../models/linear.md#ewridge--exponentially-weighted-ridge-regression).
+- The parameter rules in [`rheon.spec.ewridge`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ewridge) and the normal equations in [MODELS.md](../models/regression.md#ewridge--exponentially-weighted-ridge-regression).
 
 ## Shrink each group toward the whole
 
@@ -26,10 +26,12 @@ The hierarchical prior adds `prior_weight * (β - β_parent)` to each child grou
 
 Simulate 3,000 sales rows across 60 stores (~50 rows per store), where store intercepts vary widely (spread `1` around `5`) while slopes cluster tightly (spread `0.2` around `1`):
 
+<details>
+<summary>Generate synthetic input data (<code>stores.parquet</code>)</summary>
+
 ```python
 import numpy as np
 import polars as pl
-from rheon import polars as rp
 
 # Simulate 60 stores with distinct levels (spread 1 around 5), similar slopes (spread 0.2 around 1), and unit noise.
 rng = np.random.default_rng(26)
@@ -40,6 +42,13 @@ slope = 1.0 + 0.2 * rng.standard_normal(stores)
 x = rng.standard_normal(n)
 sales = level[store] + slope[store] * x + rng.standard_normal(n)
 pl.DataFrame({"store": [f"s{s:02d}" for s in store], "x": x, "sales": sales}).write_parquet("stores.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
 
 # 1 and 2. Define the pooled parent spec and the unpooled per-store baseline.
 inf = float("inf")
@@ -121,5 +130,5 @@ Extend this workflow with these related guides and references:
 
 - [Start from a prior fit](start-from-a-prior-fit.md) — shrink `ewridge`, `rls`, or `kalman` toward a static vector or external column prior.
 - [Blend each session with the long run](blend-each-session-with-the-long-run.md) — pair fast session fits with a slow long-run twin using `session_shrink`.
-- [`ewridge` reference](../models/linear.md#ewridge--exponentially-weighted-ridge-regression) — normal equations and topological parent-child execution rules.
+- [`ewridge` reference](../models/regression.md#ewridge--exponentially-weighted-ridge-regression) — normal equations and topological parent-child execution rules.
 - [Build a streaming multi-asset panel pipeline](../tutorials/multi-asset-panel-pipeline.md) — end-to-end tutorial combining `prior_from` with embargoed multi-asset windows.

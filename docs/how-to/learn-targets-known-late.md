@@ -72,13 +72,14 @@ Key `embargo` rules across clocks, boundaries, and memory caps:
 
 This self-contained recipe generates 20,000 flights departing every 10 minutes whose delays become known at landing, then verifies 90% conformal coverage:
 
+<details>
+<summary>Generate synthetic input data (<code>flights.parquet</code>)</summary>
+
 ```python
 from datetime import datetime, timedelta
 
 import numpy as np
 import polars as pl
-
-from rheon import polars as rp
 
 # 1. Generate 20,000 flights every 10 minutes with distance-dependent landing times.
 rng = np.random.default_rng(3)
@@ -92,6 +93,13 @@ pl.DataFrame({
 }).with_columns(
     landed=pl.col("departed") + pl.duration(minutes=pl.col("distance") / 8.0 + 20.0),  # target arrival time
 ).write_parquet("flights.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
 
 # 2. Fit lazily, releasing each flight's target at its landing time with a 90% conformal interval.
 late = rp.spec.ewridge(

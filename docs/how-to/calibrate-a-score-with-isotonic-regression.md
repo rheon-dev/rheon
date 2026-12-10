@@ -9,7 +9,7 @@ Before you start, make sure you have:
 
 - rheon installed with Polars, plus NumPy for generating synthetic data and saving it to Parquet.
 - A score column and a binary target (`1` when the event occurred, `0` otherwise) ordered by [clock](../GLOSSARY.md#time). Any numeric target works, while binary `0`/`1` targets calibrate probabilities. Add a `group` column for per-segment calibration ([Fit one model per group](fit-one-model-per-group.md)).
-- Reference documentation for [`rp.spec.isotonic`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.isotonic) and algorithm details in [MODELS.md](../models/linear.md#isotonic--a-monotone-function-of-one-feature).
+- Reference documentation for [`rp.spec.isotonic`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.isotonic) and algorithm details in [MODELS.md](../models/regression.md#isotonic--a-monotone-function-of-one-feature).
 
 ## Turn the score into a probability
 
@@ -175,5 +175,5 @@ Extend this workflow with related guides and references:
 
 - [Check the scale of a model's predictions](check-the-scale.md) — audit linear and logistic probability calibration online with Wald and Spiegelhalter tests.
 - [Fit a curve with splines](fit-a-curve-with-splines.md) — fit smooth nonlinear curves when monotonicity does not hold.
-- [`isotonic` reference](../models/linear.md#isotonic--a-monotone-function-of-one-feature) — pool-adjacent-violators equations, `closed` boundaries, and memory bounds.
+- [`isotonic` reference](../models/regression.md#isotonic--a-monotone-function-of-one-feature) — pool-adjacent-violators equations, `closed` boundaries, and memory bounds.
 - [`isotonic` output fields](../OUTPUTS.md#isotonic) — every prediction, residual, and withholding field emitted by `isotonic`.

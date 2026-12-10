@@ -22,12 +22,12 @@ Checking a standard p-value repeatedly as rows arrive inflates the Type I error 
 
 Because `seqtest` is distribution-free and inspects only signs, it ignores magnitudes: a series with 60% tiny gains and 40% large losses is detected as positive even though its arithmetic mean is negative. This example compares such a `skewed` series against a `fair` zero-edge series at the `5%` level:
 
-```python
-import math
+<details>
+<summary>Generate synthetic input data (<code>signs.parquet</code>)</summary>
 
+```python
 import numpy as np
 import polars as pl
-from rheon import polars as rp
 
 # Create a skewed column (60% small +0.1 gains, 40% large -1.0 losses; mean -0.34) and a fair normal column.
 rng = np.random.default_rng(9)
@@ -36,6 +36,15 @@ pl.DataFrame({
     "skewed": np.where(rng.random(n) < 0.6, 0.1, -1.0),   # positive on 60% of rows despite negative mean
     "fair": rng.normal(0.0, 1.0, n),                      # symmetric around zero (no sign edge)
 }).write_parquet("signs.parquet")
+```
+
+</details>
+
+```python
+import math
+
+import polars as pl
+from rheon import polars as rp
 
 # 1 to 3. Run sequential sign tests on both columns.
 sign = rp.spec.seqtest("sign", targets=["skewed", "fair"])

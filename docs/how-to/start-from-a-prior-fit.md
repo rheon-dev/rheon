@@ -19,14 +19,14 @@ Prepare the following before configuring a prior:
 - An `ewridge` [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads). For a fading static prior, use one ridge value and one feature set, because `ridge_scale="sum"` is refused beside a grid of `ridge` values or feature sets, beside `standardize`, and beside `window_size`.
 - Either a static prior vector per target in the features' original units (intercept leading, then features in order, length `len(features) + 1` with an intercept) or a `List(Float64)` column in the stream. From a single-spec, single-group, single-half-life bank, `[yesterday_bank.coef().filter(pl.col("target") == "y")["coef"].to_list()]` returns the static vector for target `y` in the required order.
 
-See [`rheon.spec.ewridge`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ewridge) for complete definitions of `ridge`, `ridge_scale`, `coef_prior`, `prior_weight`, and `prior_include_intercept`, and [`ewridge`'s update](../models/linear.md#the-update) for the exact normal equations of every [solve](../GLOSSARY.md#fitting-a-model).
+See [`rheon.spec.ewridge`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ewridge) for complete definitions of `ridge`, `ridge_scale`, `coef_prior`, `prior_weight`, and `prior_include_intercept`, and [`ewridge`'s update](../models/regression.md#the-update) for the exact normal equations of every [solve](../GLOSSARY.md#fitting-a-model).
 
 ## Start from a belief that fades
 
 Use a fading prior to start at yesterday's fit and let today's rows take over.
 
 1. **Pass the static prior to `coef_prior`**, such as `coef_prior=[[0.5, 2.0]]` for one target with an intercept and one feature.
-2. **Set `ridge_scale="sum"`.** The model scales `ridge` by the product of every decay applied so far and adds it on the sum scale, matching [`rls`](../models/linear.md#rls--recursive-least-squares). Its pull fades as new observations accumulate, and it shrinks every coefficient, including the intercept.
+2. **Set `ridge_scale="sum"`.** The model scales `ridge` by the product of every decay applied so far and adds it on the sum scale, matching [`rls`](../models/regression.md#rls--recursive-least-squares). Its pull fades as new observations accumulate, and it shrinks every coefficient, including the intercept.
 3. **Set `ridge` to the prior's starting strength.** On unit-scale features, `ridge` weighs roughly as heavily at row 1 as `ridge` rows agreeing with `coef_prior`. Because each decay step scales the prior down while new observations arrive, its influence halves every half-life.
 
 ## Hold the fit near a belief for good
@@ -40,11 +40,12 @@ Use a permanent prior to anchor slopes near `coef_prior` (or near zero without o
 
 Fit today's stream (true slope `2.2`) three ways: without a prior, with yesterday's slope `2.0` as a fading prior, and with the same prior held permanently. Every spec solves on every row with `min_weight=0` so predictions begin at row 1:
 
+<details>
+<summary>Generate synthetic input data (<code>today_prior.parquet</code>)</summary>
+
 ```python
 import numpy as np
 import polars as pl
-
-from rheon import polars as rp
 
 # Simulate today's stream (y = 0.5 + 2.2 * x + noise); yesterday's fit was 0.5 + 2.0 * x.
 rng = np.random.default_rng(11)
@@ -52,9 +53,16 @@ n = 2_000
 x = rng.standard_normal(n)
 y = 0.5 + 2.2 * x + 1.0 * rng.standard_normal(n)
 pl.DataFrame({"t": np.arange(n, dtype=float), "x": x, "y": y}).write_parquet("today_prior.parquet")
-yesterday = [[0.5, 2.0]]   # one list per target: [intercept, slope]
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
 
 # Compare no prior, a fading sum-scale prior, and a permanent mean-scale prior (each ridge=20).
+yesterday = [[0.5, 2.0]]   # one list per target: [intercept, slope]
 common = dict(targets=["y"], features=["x"], clock="t", gap_cap=10.0, half_life=500.0,
               coef_every=0, max_rows_between_solves=1, min_weight=0)
 specs = [
@@ -155,4 +163,4 @@ Extend this workflow with related guides and references:
 - [Shrink each group's fit toward a parent](shrink-each-groups-fit-toward-a-parent.md) — shrink child groups toward a live parent spec in the same bank with `prior_from`.
 - [Blend each session with the long run](blend-each-session-with-the-long-run.md) — blend fresh session fits with a slow long-run twin using `session_shrink`.
 - [Read the coefficients](read-the-coefficients.md) — extract prior vectors from a fitted bank with `bank.coef()` and `coef_every=0`.
-- [`ewridge` update equations](../models/linear.md#the-update) — exact normal equations for `ridge_scale="sum"`, `"mean"`, and `prior_weight`.
+- [`ewridge` update equations](../models/regression.md#the-update) — exact normal equations for `ridge_scale="sum"`, `"mean"`, and `prior_weight`.

@@ -11,7 +11,7 @@ You need rheon with Polars and NumPy, plus a correlation matrix or a streaming c
 
 - rheon installed with Polars and NumPy (`pip install "rheon[polars,numpy]"`). Each example generates its own data.
 - A correlation matrix from a NumPy array, from `bank.gram()` via `rheon.gram.correlation` on a [Gram](../GLOSSARY.md#fitting-a-model), or from a [closed group](../GLOSSARY.md#saving-and-serving)'s row ([Close groups and read each one's row](close-groups.md)).
-- To apply online shrinkage during streaming estimation, an [`ew_cov`](../models/moments.md#ew_cov--exponentially-weighted-moments) spec over your feature columns.
+- To apply online shrinkage during streaming estimation, an [`ew_cov`](../models/covariance-and-moments.md#ew_cov--exponentially-weighted-moments) spec over your feature columns.
 
 ## Repair a matrix, then shrink it and tell it from noise
 
@@ -176,7 +176,7 @@ Additional helpers in `rheon.corr`, grouped by task (full signatures live in the
 | spectrum | `absorption` | absorption ratio: fraction of total variance carried by the top `k` eigenpairs |
 | spectrum | `mp_edge`, `mp_density` | Marchenko–Pastur noise bounds and eigenvalue density |
 | spectrum | `absorption_shift` | standardized absorption shift, `(fast − slow) / scale` |
-| one number | `equicorr` | offline equicorrelation matching [`deco`](../models/moments.md#deco--one-correlation-for-the-whole-matrix) |
+| one number | `equicorr` | offline equicorrelation matching [`deco`](../models/covariance-and-moments.md#deco--one-correlation-for-the-whole-matrix) |
 | one number | `equicorr_row` | single-row equicorrelation estimate on standardized data (the `u` computed by `deco`) |
 | one number | `equicorr_loglik` | Gaussian log-density of a standardized row under an equicorrelation matrix |
 | sampling error | `fisher_se` | standard error of a correlation (`phi_a=` and `phi_b=` add AR(1) inflation with caveats) |
@@ -192,4 +192,4 @@ Extend this workflow with related guides and references:
 - [Track the average correlation](track-the-average-correlation.md) — track one equicorrelation across wide panels online with `deco`.
 - [Forecast the correlation between returns](forecast-the-correlation-between-returns.md) — model dynamic conditional correlations with `dcc`.
 - [Keep a Gram per block in one pass](fit-weekly-grams-in-one-pass.md) — export block Grams and extract correlation matrices with `rheon.gram.correlation`.
-- [`ew_cov` reference](../models/moments.md#ew_cov--exponentially-weighted-moments) — online Ledoit-Wolf and OAS shrinkage formulas and `stats` options.
+- [`ew_cov` reference](../models/covariance-and-moments.md#ew_cov--exponentially-weighted-moments) — online Ledoit-Wolf and OAS shrinkage formulas and `stats` options.

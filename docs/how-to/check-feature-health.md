@@ -22,11 +22,12 @@ A frozen feed carried forward by an as-of join stays numeric on every row, so re
 
 This script freezes `x1` at its row-299 value for 3,000 rows, fits `rls`, and compares when `spread_ratio_x1` flags the freeze against when `rls`'s slope on `x1` diverges:
 
+<details>
+<summary>Generate synthetic input data (<code>feed.parquet</code>)</summary>
+
 ```python
 import numpy as np
 import polars as pl
-
-from rheon import polars as rp
 
 # Generate 3,500 rows of y = x0 + 0.5 x1 + noise where x1 freezes between rows 300 and 3,300.
 rng = np.random.default_rng(3)
@@ -37,6 +38,14 @@ y = x0 + 0.5 * x1 + 0.2 * rng.standard_normal(n)
 # Simulate a stale carried-forward feed on x1 from row 300 through row 3,299.
 held = (t >= 300) & (t < 3_300)
 pl.DataFrame({"t": t, "x0": x0, "x1": np.where(held, x1[299], x1), "y": y}).write_parquet("feed.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
+
 feed = pl.scan_parquet("feed.parquet")
 
 # 1 and 2. Fit RLS with per-row coefficients and feature-health diagnostics.

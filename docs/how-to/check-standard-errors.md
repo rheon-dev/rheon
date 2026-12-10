@@ -23,11 +23,12 @@ Plain `se_coef` assumes independent, constant-variance residuals. When a target 
 
 This script fits 100 independent streams of 3,000 rows in one pass. Each target sums the next `h = 10` shocks independent of a persistent feature `x` (true slope `0`), so a valid 5% test should reject on roughly 5% of streams:
 
+<details>
+<summary>Generate synthetic input data (<code>overlap.parquet</code>)</summary>
+
 ```python
 import numpy as np
 import polars as pl
-
-from rheon import polars as rp
 
 # Generate 100 streams of 3,000 rows: AR(1) feature x (0.95) and h=10 overlapping future noise shocks.
 rng = np.random.default_rng(4)
@@ -43,6 +44,14 @@ for s in range(streams):
     fwd = np.convolve(e, np.ones(h), "valid")[1 : n + 1]  # e[i+1] + ... + e[i+h]
     frames.append(pl.DataFrame({"stream": s, "x": x, "fwd": fwd}))
 pl.concat(frames).write_parquet("overlap.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
+
 overlap = pl.scan_parquet("overlap.parquet")
 
 # 1 and 2. Fit one model per stream emitting plain, HC0, and HAC (20-lag) standard errors.
@@ -87,7 +96,13 @@ Rows within the same trading day often share unobserved day-level shocks, making
 
 This script fits 100 streams of 40 days (50 rows per day) where both `x` and `y` contain shared day-level shocks and the true slope is `0`:
 
+<details>
+<summary>Generate synthetic input data (<code>days.parquet</code>)</summary>
+
 ```python
+import numpy as np
+import polars as pl
+
 # Generate 100 streams of 40 days (50 rows/day) with shared daily shocks in x and y (true slope 0).
 rng = np.random.default_rng(7)
 streams, days, per_day = 100, 40, 50
@@ -100,6 +115,14 @@ for s in range(streams):
     frames.append(pl.DataFrame({"stream": s, "day": day, "x": x, "y": y}))
 # Write to Parquet and scan lazily.
 pl.concat(frames).write_parquet("days.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
+
 by_day = pl.scan_parquet("days.parquet")
 
 # 1 and 2. Fit one model per stream emitting plain, HC0, and session-clustered standard errors.
@@ -208,7 +231,7 @@ Validate any standard-error configuration on simulated zero-slope streams matchi
 | `ReadinessWarning` reporting horizon 0 | the spec uses both `clock` and `embargo` without `horizon_rows` | pass `horizon_rows=` set to the target horizon in rows |
 | `ReadinessWarning` reporting lags capped at 64 | the horizon inferred from `embargo` exceeds 32 rows | pass explicit `horizon_rows=` (which allocates `2 × horizon_rows` lags) or set `robust_se_lags` directly |
 
-To test whether residuals actually violate homoskedasticity or independence first, enable `emit_specification=True` in [Find what a model misses](find-what-the-model-misses.md); for Bayesian posterior parameter uncertainty on drifting coefficients, switch to [`kalman`](../models/linear.md#kalman--random-walk-β-dynamic-linear-model) with `emit_se_coef=True`.
+To test whether residuals actually violate homoskedasticity or independence first, enable `emit_specification=True` in [Find what a model misses](find-what-the-model-misses.md); for Bayesian posterior parameter uncertainty on drifting coefficients, switch to [`kalman`](../models/regression.md#kalman--random-walk-β-dynamic-linear-model) with `emit_se_coef=True`.
 
 ## Next steps
 

@@ -9,7 +9,7 @@ Prepare the following before tuning a linear Kalman filter:
 
 - rheon installed with Polars, plus NumPy for the synthetic Parquet examples.
 - A [clock](../GLOSSARY.md#time) column paired with `gap_cap` (every script here uses a numeric clock `t` stepping by `1` per row).
-- The parameter definitions in [`rheon.spec.kalman`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.kalman) and the update equations in [MODELS.md](../models/linear.md#kalman--random-walk-β-dynamic-linear-model).
+- The parameter definitions in [`rheon.spec.kalman`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.kalman) and the update equations in [MODELS.md](../models/regression.md#kalman--random-walk-β-dynamic-linear-model).
 
 ## Give each coefficient its own drift speed
 
@@ -30,10 +30,12 @@ Every [model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads) prediction i
 
 Simulate a wandering slope on `x0`, a constant slope on `x1`, and unit-variance noise (`1.00` theoretical floor, though finite samples can land slightly under it):
 
+<details>
+<summary>Generate synthetic input data (<code>drift.parquet</code>)</summary>
+
 ```python
 import numpy as np
 import polars as pl
-from rheon import polars as rp
 
 # Simulate y = 2 + b * x0 + 0.5 * x1 + noise (variance 1), with b following a random walk.
 rng = np.random.default_rng(5)
@@ -42,6 +44,13 @@ x0, x1, e = rng.standard_normal((3, n))
 b = 1.0 + np.cumsum(rng.normal(0, 0.02, n))
 y = 2.0 + b * x0 + 0.5 * x1 + e
 pl.DataFrame({"t": np.arange(n, dtype=float), "x0": x0, "x1": x1, "y": y}).write_parquet("drift.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
 
 # Compare four shared drift speeds against two specs that let only x0's slope drift.
 common = dict(targets=["y"], features=["x0", "x1"], clock="t", gap_cap=5.0, half_life=500.0)
@@ -311,7 +320,7 @@ Control per-coefficient drift, mean reversion, fixed-lag smoothing, priors, and 
 | `ValueError` combining `smooth_lag` with `covariance_form="square_root"` | fixed-lag RTS smoothing requires `"covariance"` form | lower `p0` so `"covariance"` stays accurate, or omit `smooth_lag` |
 | `mahal_<t>` exceeds `1.645` far more or less than 10% of rows | drift speed or noise memory is miscalibrated | compare candidate speeds with `emit_loglik=True` and `rp.eval.grid_search(..., scoring="loglik")` |
 
-When one shared exponential half-life fits every coefficient equally well, switch to [`ewridge`](../models/linear.md#ewridge--exponentially-weighted-ridge-regression) ([Choose a ridge and a half-life](choose-a-ridge-and-half-life.md)); for count, binary, or positive targets, use [Track a count's or a probability's drifting coefficients](filter-counts-or-probabilities-with-kalman.md).
+When one shared exponential half-life fits every coefficient equally well, switch to [`ewridge`](../models/regression.md#ewridge--exponentially-weighted-ridge-regression) ([Choose a ridge and a half-life](choose-a-ridge-and-half-life.md)); for count, binary, or positive targets, use [Track a count's or a probability's drifting coefficients](filter-counts-or-probabilities-with-kalman.md).
 
 ## Next steps
 
@@ -319,5 +328,5 @@ Extend this workflow with these related guides and references:
 
 - [Track a count's or a probability's drifting coefficients](filter-counts-or-probabilities-with-kalman.md) — run EKF and UKF filters for Poisson, binomial, and Gamma targets.
 - [Start from a prior fit](start-from-a-prior-fit.md) — seed streaming regressions from offline or previous-period coefficients.
-- [`kalman` reference](../models/linear.md#kalman--random-walk-β-dynamic-linear-model) — state-space equations, smoother details, and `forecast_spans`.
+- [`kalman` reference](../models/regression.md#kalman--random-walk-β-dynamic-linear-model) — state-space equations, smoother details, and `forecast_spans`.
 - [Output fields for `kalman`](../OUTPUTS.md#kalman) — exact field names and dtypes for `pred_<t>`, `loglik_<t>`, `mahal_<t>`, and smoothed outputs.

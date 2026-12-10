@@ -144,7 +144,13 @@ Heavy tails in financial returns often stem from time-varying volatility and dis
 
 This quick single-pass example runs all three models together on a correlated GARCH(1,1) pair with a planted jump of `20` at row 15,000:
 
+<details>
+<summary>Generate synthetic input data (<code>pair.parquet</code>)</summary>
+
 ```python
+import numpy as np
+import polars as pl
+
 # Simulate two GARCH(1,1) return series (0.05, 0.08, 0.9; shock corr 0.5) plus a jump at row 15,000.
 rng = np.random.default_rng(3)
 n = 20_000
@@ -159,6 +165,13 @@ for i in range(n):
 # Inject a +20 jump in r1 at row 15,000 and write to Parquet.
 r[15_000, 0] += 20.0
 pl.DataFrame({"r1": r[:, 0], "r2": r[:, 1], "true_var": var}).write_parquet("pair.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
 
 # Fit GARCH variance forecasts, 100-row realized jump detection, and DCC correlation in one pass.
 specs = [

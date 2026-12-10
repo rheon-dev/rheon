@@ -23,13 +23,14 @@ Setting `group_close="monotone"` closes each completed week as soon as the next 
 
 This standalone script builds 40 weeks of 200 features (six active), streams them once, and writes both `blocks.parquet` and `blocks.state`:
 
+<details>
+<summary>Generate synthetic input data (<code>weeks.parquet</code>)</summary>
+
 ```python
 from datetime import datetime, timedelta
 
 import numpy as np
 import polars as pl
-
-from rheon import polars as rp
 
 # Generate 40 weeks (1 row every 20m) of 200 correlated features in 40 families of 5 (r = 0.5).
 # Six features drive y; x25's true slope varies randomly each week around 0.15.
@@ -46,8 +47,16 @@ features = [f"x{j}" for j in range(k)]
 start = datetime(2025, 1, 6)  # Monday start
 ts = pl.datetime_range(start, start + timedelta(minutes=20 * (n - 1)), "20m", eager=True)
 pl.DataFrame({"ts": ts, **dict(zip(features, x.T)), "y": y}).write_parquet("weeks.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
 
 # 1. Derive an orderable Int32 week key (Monday's days since 1970).
+features = [f"x{j}" for j in range(200)]
 lf = pl.scan_parquet("weeks.parquet").with_columns(
     week=pl.col("ts").dt.truncate("1w").dt.date().cast(pl.Int32)
 )

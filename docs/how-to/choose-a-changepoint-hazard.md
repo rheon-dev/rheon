@@ -23,13 +23,12 @@ Prepare the following before tuning `bocpd`:
 
 Simulate a series whose mean jumps every 200 rows on average (level spread `2`, noise spread `1`) and tune `hazard_rows`:
 
-```python
-import functools
+<details>
+<summary>Generate synthetic input data (<code>jumps.parquet</code>)</summary>
 
+```python
 import numpy as np
 import polars as pl
-
-from rheon import polars as rp
 
 # Simulate regimes whose mean jumps every 200 rows on average (level spread 2, unit noise).
 rng = np.random.default_rng(14)
@@ -37,6 +36,16 @@ n = 20_000
 regime = np.cumsum(rng.random(n) < 1 / 200)
 x = rng.normal(0, 2.0, regime.max() + 1)[regime] + rng.standard_normal(n)
 pl.DataFrame({"x": x}).write_parquet("jumps.parquet")
+```
+
+</details>
+
+```python
+import functools
+
+import polars as pl
+
+from rheon import polars as rp
 
 # 2. Define a bocpd builder with conjugate priors matching the planted spreads.
 bocpd = functools.partial(

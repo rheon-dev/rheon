@@ -16,7 +16,7 @@ Before you start, make sure you have:
 
 - rheon installed with Polars, plus NumPy for the recipe (which writes its own Parquet input).
 - A non-negative count target (`0` or greater on every non-[null](../GLOSSARY.md#the-model-bank-and-what-it-reads) row).
-- Familiarity with [`rheon.spec.sgd`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.sgd) parameters and the Poisson link and gradient equations in [MODELS.md](../models/linear.md#sgd--stochastic-gradient-descent) (and [`glm`](../models/linear.md#glm--generalized-linear-models-poisson-gamma-binomial-tweedie) for the Newton-step alternative).
+- Familiarity with [`rheon.spec.sgd`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.sgd) parameters and the Poisson link and gradient equations in [MODELS.md](../models/regression.md#sgd--stochastic-gradient-descent) (and [`glm`](../models/regression.md#glm--generalized-linear-models-poisson-gamma-binomial-tweedie) for the Newton-step alternative).
 
 ## Fit the counts under the Poisson loss
 
@@ -31,10 +31,12 @@ With `loss="poisson"`, `sgd` predicts the expected rate `p = exp(zᵀβ)`, where
 
 This recipe simulates `40,000` Poisson counts with log-rate `1 + 0.4·busy` (average count around `3`) and injects a single `2,000`-count outlier at row `20,000`. It compares default `clip_gradient`, uncapped `clip_gradient=inf`, and the clean stream at `learning_rate=0.003`:
 
+<details>
+<summary>Generate synthetic input data (<code>arrivals.parquet</code>)</summary>
+
 ```python
 import numpy as np
 import polars as pl
-from rheon import polars as rp
 
 # Simulate 40,000 Poisson counts (log-rate 1 + 0.4*busy) plus a single outlier of 2,000 at row 20,000.
 rng = np.random.default_rng(21)
@@ -44,6 +46,13 @@ arrivals = rng.poisson(np.exp(1.0 + 0.4 * busy)).astype(float)
 clean = arrivals.copy()                            # clean control stream without the 2,000 spike
 arrivals[20_000] = 2_000.0
 pl.DataFrame({"busy": busy, "arrivals": arrivals, "clean": clean}).write_parquet("arrivals.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
 
 # Fit Poisson SGD with default clipping, without clipping, and on the clean control stream.
 common = dict(targets=["arrivals"], features=["busy"], half_life=float("inf"), loss="poisson", learning_rate=0.003)
@@ -121,4 +130,4 @@ Extend this workflow with related guides and references:
 - [Fit a generalized linear model](fit-a-generalized-linear-model.md) — fit exact Fisher-scoring Poisson, Gamma, binomial, or Tweedie models without tuning a learning rate.
 - [Choose a learning rate](choose-a-learning-rate.md) — tune `learning_rate` and `schedule` across `sgd` losses.
 - [Filter counts or probabilities with Kalman](filter-counts-or-probabilities-with-kalman.md) — track drifting log-rates with a state-space Poisson filter.
-- [`sgd` model reference](../models/linear.md#sgd--stochastic-gradient-descent) — exact Poisson link, gradient safeguard, and clipping equations.
+- [`sgd` model reference](../models/regression.md#sgd--stochastic-gradient-descent) — exact Poisson link, gradient safeguard, and clipping equations.

@@ -23,12 +23,14 @@ Saving stages into separate files creates a race window: a crash between two sav
 
 This recipe runs a two-stage pipeline (`with_windows` feeding `ewridge`) across two daily Parquet files, saving and reloading both stages atomically through `run.checkpoint`:
 
+<details>
+<summary>Generate synthetic input data (<code>day1.parquet</code>, <code>day2.parquet</code>)</summary>
+
 ```python
 from datetime import datetime, timedelta
 
 import numpy as np
 import polars as pl
-from rheon import polars as rp
 
 # Generate 4,000 rows spaced 2 s apart where y follows the trailing 10-row mean of x.
 rng = np.random.default_rng(21)
@@ -40,6 +42,13 @@ y = 0.5 * np.convolve(x, np.ones(10) / 10)[:n] + rng.normal(0, 0.1, n)
 rows = pl.DataFrame({"ts": ts, "x": x, "y": y})
 rows.head(2_000).write_parquet("day1.parquet")
 rows.slice(2_000).write_parquet("day2.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
 
 # Define the two stateful stages: an EWMA feature followed by a ridge regression.
 windows = dict(x_mean=rp.ops.ewm_mean("x", half_life="10s"), clock="ts", gap_cap="1m")

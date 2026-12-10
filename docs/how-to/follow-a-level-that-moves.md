@@ -33,10 +33,12 @@ Consider a target falling from 1,000 to −1,000 at 0.5 per row (half-life 200 r
 
 This example simulates the falling target from [Give `pa` a larger `c`](#give-pa-a-larger-c) with `level` as a feature, comparing `pa` at the default `c`, at `c=10`, and on first differences. It prints `pred − y` at rows 800 and 1,600 along with the first row after which every prediction stays within 3 of `y`:
 
+<details>
+<summary>Generate synthetic input data (<code>falling.parquet</code>)</summary>
+
 ```python
 import numpy as np
 import polars as pl
-from rheon import polars as rp
 
 # Simulate y falling from 1,000 to -1,000 at 0.5 per row with noise 0.3.
 rng = np.random.default_rng(17)
@@ -44,7 +46,14 @@ level = np.linspace(1000.0, -1000.0, 4000)
 x = rng.normal(size=(4000, 2))
 y = level + 2.0 * x[:, 0] - x[:, 1] + 0.3 * rng.normal(size=4000)
 pl.DataFrame({"x0": x[:, 0], "x1": x[:, 1], "level": level, "y": y}).write_parquet("falling.parquet")
+```
 
+</details>
+
+```python
+import numpy as np
+import polars as pl
+from rheon import polars as rp
 
 # Find the first row from which every subsequent residual stays strictly under 3 (nulls count as misses).
 def within_from(miss):
@@ -201,4 +210,4 @@ Extend this workflow with related guides and references:
 - [Choose a Kalman drift speed](choose-a-kalman-drift-speed.md) — track random-walk slopes and levels with `kalman`.
 - [Forecast a seasonal series](forecast-a-seasonal-series.md) — compare `sarima`, `holt`, and seasonal features on cyclical series.
 - [The robust scale and the refit of the first rows](../explanation/robust-scale.md) — why `"mad"` lags a level jump and how `huber_scale_half_life` trades off recovery against outlier bursts.
-- [`pa`, `sgd`, and `sarima` model reference](../models/linear.md#pa--passive-aggressive-regression) — update equations, step caps, and differencing rules.
+- [`pa` and `sgd`](../models/regression.md#pa--passive-aggressive-regression) and [`sarima`](../models/forecasting-and-trees.md#sarima--seasonal-arima-estimated-online) model references — update equations, step caps, and differencing rules.

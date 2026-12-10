@@ -9,7 +9,7 @@ Prepare the following before running a nonlinear Kalman filter:
 
 - rheon installed with Polars, plus NumPy for the synthetic Parquet examples.
 - A target column of non-negative counts (`y >= 0`) or values in `[0, 1]`, plus feature columns in [clock](../GLOSSARY.md#time) order.
-- The family, link, and filter options in [`rheon.spec.kalman`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.kalman) and the nonlinear update equations in [MODELS.md](../models/linear.md#nonlinear-observations-ekf-and-ukf).
+- The family, link, and filter options in [`rheon.spec.kalman`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.kalman) and the nonlinear update equations in [MODELS.md](../models/regression.md#nonlinear-observations-ekf-and-ukf).
 - For unconstrained real-valued targets using the exact linear filter, see [Choose a Kalman filter's drift speed](choose-a-kalman-drift-speed.md).
 
 ## Track a count's rate
@@ -23,10 +23,12 @@ With `family="poisson"`, `kalman` models expected counts as `exp(c + b x)` (log 
 
 Simulate 4,000 hourly order counts whose promotion slope ramps linearly from `0.2` to `1.2`:
 
+<details>
+<summary>Generate synthetic input data (<code>orders.parquet</code>)</summary>
+
 ```python
 import numpy as np
 import polars as pl
-from rheon import polars as rp
 
 # Simulate 4,000 hourly Poisson counts with rate exp(1.5 + b * x) as b ramps from 0.2 to 1.2.
 rng = np.random.default_rng(23)
@@ -35,6 +37,13 @@ x = rng.uniform(-1.0, 1.0, n)
 slope = np.linspace(0.2, 1.2, n)
 orders = rng.poisson(np.exp(1.5 + slope * x)).astype(float)
 pl.DataFrame({"x": x, "orders": orders}).write_parquet("orders.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
 
 # 1 to 4. Compare a fixed Poisson GLM against EKF Kalman filters at three drift variances.
 inf = float("inf")
@@ -142,5 +151,5 @@ Extend this workflow with these related guides and references:
 
 - [Choose a Kalman filter's drift speed](choose-a-kalman-drift-speed.md) — tune `coef_half_life` and `q` for linear Gaussian `kalman` filters.
 - [Fit a generalized linear model](fit-a-generalized-linear-model.md) — exponentially weighted Poisson, binomial, Gamma, and Tweedie GLMs when random-walk drift is unnecessary.
-- [Nonlinear observations (EKF and UKF)](../models/linear.md#nonlinear-observations-ekf-and-ukf) — update equations, quadrature rules, and posterior benchmarks.
+- [Nonlinear observations (EKF and UKF)](../models/regression.md#nonlinear-observations-ekf-and-ukf) — update equations, quadrature rules, and posterior benchmarks.
 - [Output fields for `kalman`](../OUTPUTS.md#kalman) and [`rheon.spec.kalman`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.kalman) — exact output field schemas and every family, link, and dispersion option.

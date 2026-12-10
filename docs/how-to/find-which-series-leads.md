@@ -8,13 +8,13 @@ Detect lead–lag relationships across stream columns—whether one series moves
 Prepare the environment and input stream before measuring lagged correlations:
 
 - rheon installed with Polars, plus NumPy to generate the example data.
-- A stream with two or more numeric [features](../GLOSSARY.md#the-model-bank-and-what-it-reads) passed to [`ew_cov`](../models/moments.md#ew_cov--exponentially-weighted-moments), ordered by time within each [group](../GLOSSARY.md#the-model-bank-and-what-it-reads). For asynchronous series that tick independently, align them onto a shared refresh grid prior to fitting ([Align series that tick at their own times](align-series-that-tick-at-their-own-times.md)).
+- A stream with two or more numeric [features](../GLOSSARY.md#the-model-bank-and-what-it-reads) passed to [`ew_cov`](../models/covariance-and-moments.md#ew_cov--exponentially-weighted-moments), ordered by time within each [group](../GLOSSARY.md#the-model-bank-and-what-it-reads). For asynchronous series that tick independently, align them onto a shared refresh grid prior to fitting ([Align series that tick at their own times](align-series-that-tick-at-their-own-times.md)).
 - A [half-life](../GLOSSARY.md#time), or `half_life=float("inf")` to weigh all rows equally ([Time and decay](../explanation/time-and-decay.md)).
 - A list of positive integer row lags to test.
 
 ## Read the lagged correlations
 
-Lagged correlation matrices are asymmetric because `a` leading `b` differs from `b` leading `a`. `ew_cov` therefore writes one field per lag and *ordered* pair: `lag_corr_l<l>_<a>_<b>` correlates `a` on the current row with `b` from `l` learned rows back. A peak in `lag_corr_l<l>_<a>_<b>` means `b` leads `a` by `l` rows. Both deviations are centered against the running mean prior to the current row ([`ew_cov`](../models/moments.md#ew_cov--exponentially-weighted-moments)).
+Lagged correlation matrices are asymmetric because `a` leading `b` differs from `b` leading `a`. `ew_cov` therefore writes one field per lag and *ordered* pair: `lag_corr_l<l>_<a>_<b>` correlates `a` on the current row with `b` from `l` learned rows back. A peak in `lag_corr_l<l>_<a>_<b>` means `b` leads `a` by `l` rows. Both deviations are centered against the running mean prior to the current row ([`ew_cov`](../models/covariance-and-moments.md#ew_cov--exponentially-weighted-moments)).
 
 1. **Pass an increasing list of positive integers in `lags`.** Each lag counts rows learned within the group rather than [clock units](../GLOSSARY.md#time). Large lag lists count against `max_state_bytes`.
 2. **Include `"lag_corr"` in `stats`.** Each lag adds `k²` fields for `k` columns—every ordered pair `lag_corr_l<l>_<a>_<b>`, including each column's autocorrelation `lag_corr_l<l>_<a>_<a>`.
@@ -95,4 +95,4 @@ Extend this workflow with these related guides and references:
 - [Align series that tick at their own times](align-series-that-tick-at-their-own-times.md) — sample asynchronous streams onto a shared refresh grid before computing lagged correlations.
 - [Forecast several series together](forecast-several-series-together.md) — run joint `vector_ar` models with online Granger tests and impulse-response tables.
 - [Track exponentially weighted moments](track-exponentially-weighted-moments.md) — compute lagged moments indexed by clock span with `ewm_moments`.
-- [`ew_cov` reference](../models/moments.md#ew_cov--exponentially-weighted-moments) and [Output fields for `ew_cov`](../OUTPUTS.md#ew_cov) — full lag equations, bias rules, and output schemas.
+- [`ew_cov` reference](../models/covariance-and-moments.md#ew_cov--exponentially-weighted-moments) and [Output fields for `ew_cov`](../OUTPUTS.md#ew_cov) — full lag equations, bias rules, and output schemas.

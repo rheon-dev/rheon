@@ -9,7 +9,7 @@ Before you start, make sure you have:
 
 - rheon installed with Polars, plus NumPy for generating synthetic data and saving it to Parquet.
 - One or more targets and a handful of numeric features ordered by [clock](../GLOSSARY.md#time). Because kernels measure Euclidean distance between feature vectors, standardize features with different scales (divide each by its standard deviation) before passing them to `krls`.
-- Reference documentation for [`rp.spec.krls`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.krls) and its equations in [MODELS.md](../models/linear.md#krls--online-kernel-regression).
+- Reference documentation for [`rp.spec.krls`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.krls) and its equations in [MODELS.md](../models/forecasting-and-trees.md#krls--online-kernel-regression).
 
 ## Fit the relation and choose the length scale
 
@@ -23,10 +23,12 @@ By default, `krls` maintains a compact dictionary of up to `max_atoms` represent
 
 This example simulates the nonlinear surface `sin(2 x0) + 0.5 x1²` over two features of variance `4/3`, comparing linear ridge against `krls` at defaults (`gamma=0.5`), too few atoms (`max_atoms=20`), and an oversized `gamma=50.0`:
 
+<details>
+<summary>Generate synthetic input data (<code>surface.parquet</code>)</summary>
+
 ```python
 import numpy as np
 import polars as pl
-from rheon import polars as rp
 
 # Simulate 10,000 rows from sin(2*x0) + 0.5*x1^2 with noise sd=0.2.
 rng = np.random.default_rng(21)
@@ -35,6 +37,13 @@ x0 = rng.uniform(-2, 2, n)
 x1 = rng.uniform(-2, 2, n)
 truth = np.sin(2 * x0) + 0.5 * x1 ** 2
 pl.DataFrame({"x0": x0, "x1": x1, "y": truth + rng.normal(0, 0.2, n), "truth": truth}).write_parquet("surface.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
 
 # 1-4. Compare linear ridge against default krls, few atoms, and overly large gamma.
 specs = [
@@ -136,5 +145,5 @@ Extend this workflow with these related guides and references:
 
 - [Fit a curve with splines](fit-a-curve-with-splines.md) — fit smooth additive curves with explicit linear slopes via `rp.ops.natural_spline` and `ewridge`.
 - [Grow a decision tree on the stream](grow-a-decision-tree-on-the-stream.md) — model non-smooth interactions and step changes with `hoeffding_tree_regressor`.
-- [`krls` reference](../models/linear.md#krls--online-kernel-regression) — ALD update equations, exact window parity, and state footprint rules.
+- [`krls` reference](../models/forecasting-and-trees.md#krls--online-kernel-regression) — ALD update equations, exact window parity, and state footprint rules.
 - [Output fields for `krls`](../OUTPUTS.md#krls) and [`rheon.spec.krls`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.krls) — full parameter reference and `n_atoms` output schema.

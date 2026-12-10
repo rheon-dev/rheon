@@ -24,10 +24,12 @@ Parametric Mahalanobis distance (`ew_cov`) assumes anomalies sit far from a sing
 
 This example places points on a ring of radius 3 and plants four outliers at the empty origin `(0, 0)`, comparing `half_space_trees` and `random_cut_forest` against `ew_cov`'s `mahal`:
 
+<details>
+<summary>Generate synthetic input data (<code>ring.parquet</code>)</summary>
+
 ```python
 import numpy as np
 import polars as pl
-from rheon import polars as rp
 
 # Generate points on a ring of radius 3 and plant four outliers at the empty origin (0, 0).
 rng = np.random.default_rng(4)
@@ -38,6 +40,13 @@ v = 3.0 * np.sin(angle) + 0.2 * rng.standard_normal(n)
 center = [1_500, 2_500, 3_500, 4_500]
 u[center], v[center] = 0.0, 0.0
 pl.DataFrame({"u": u, "v": v}).write_parquet("ring.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
 
 # 1 to 3. Configure both tree ensembles beside ew_cov in one streaming bank.
 specs = [
@@ -99,6 +108,10 @@ row 4500: share scoring higher: hst 0.1%, rcf 0.4%, mahal 99.9%
 ```
 
 Both tree detectors isolate every planted center point: `random_cut_forest` puts all four in the top `0.5%` (minimum anomaly score `17.535` vs. `12.495` normal 99th percentile), and `half_space_trees` places them in the top `4.1%` (and top `0.1%` on later windows). Because the ring's mean sits at `(0, 0)`, `mahal` ranks them as the least anomalous rows in the stream (`99.9%` to `100.0%` of rows score higher).
+
+On a radius-3 ring with six interior and six exterior anomalies, `ew_cov`'s `mahal` misses every center point while `random_cut_forest` flags all twelve above the normal 99th percentile:
+
+![Ring stream anomaly detection comparing ew_cov Mahalanobis distance with random_cut_forest](../assets/ring-anomalies.svg)
 
 ## Detect sequence anomalies with shingling
 

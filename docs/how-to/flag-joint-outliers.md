@@ -1,7 +1,7 @@
 <!-- kind: how-to -->
 # Flag joint outliers
 
-Flag rows whose feature values look normal individually but violate joint correlations across columns using [`ew_cov`](../models/moments.md#ew_cov--exponentially-weighted-moments)'s Mahalanobis distance (`mahal`), online quantile thresholds (`mahal_quantiles`), and Gaussian `loglik`. For nonlinear, ringed, multi-modal, or temporal sequence anomalies where distance from a single mean fails, see [Detect streaming anomalies](detect-streaming-anomalies.md) (`half_space_trees` and `random_cut_forest`).
+Flag rows whose feature values look normal individually but violate joint correlations across columns using [`ew_cov`](../models/covariance-and-moments.md#ew_cov--exponentially-weighted-moments)'s Mahalanobis distance (`mahal`), online quantile thresholds (`mahal_quantiles`), and Gaussian `loglik`. For nonlinear, ringed, multi-modal, or temporal sequence anomalies where distance from a single mean fails, see [Detect streaming anomalies](detect-streaming-anomalies.md) (`half_space_trees` and `random_cut_forest`).
 
 ## Prerequisites
 
@@ -25,10 +25,12 @@ Prepare the environment and input columns before configuring `ew_cov`:
 
 This example creates two columns correlated at 0.9 plus an independent third column, then plants four rows with `x0 = 1.5` and `x1 = −1.5`. Each value sits inside its marginal range, but moving 1.5 standard deviations in opposite directions violates the strong positive correlation:
 
+<details>
+<summary>Generate synthetic input data (<code>joint.parquet</code>)</summary>
+
 ```python
 import numpy as np
 import polars as pl
-from rheon import polars as rp
 
 # Generate two columns correlated at 0.9, an independent third column, and four joint outliers.
 rng = np.random.default_rng(7)
@@ -38,6 +40,13 @@ x0, x1 = a, 0.9 * a + np.sqrt(1 - 0.9**2) * b
 planted = [1_500, 2_500, 3_500, 4_500]
 x0[planted], x1[planted] = 1.5, -1.5
 pl.DataFrame({"x0": x0, "x1": x1, "x2": c}).write_parquet("joint.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
 
 # Stream through ew_cov to compute Mahalanobis distances and flag rows above the 99th percentile.
 mv = rp.spec.ew_cov(
@@ -143,5 +152,5 @@ Extend this workflow with these related guides and references:
 
 - [Detect streaming anomalies](detect-streaming-anomalies.md) — isolate anomalies on ringed, multi-modal, or shingled sequence streams with `half_space_trees` and `random_cut_forest`.
 - [Cluster rows with a Gaussian mixture](cluster-with-a-gaussian-mixture.md) — flag low-density outliers across multiple Gaussian components.
-- [`ew_cov` reference](../models/moments.md#ew_cov--exponentially-weighted-moments) — exact centered covariance updates, `precision_prior` scaling, and `loglik` formula.
+- [`ew_cov` reference](../models/covariance-and-moments.md#ew_cov--exponentially-weighted-moments) — exact centered covariance updates, `precision_prior` scaling, and `loglik` formula.
 - [Output fields for `ew_cov`](../OUTPUTS.md#ew_cov) — exact field types and null rules for `mahal`, `mahal_q*`, and `loglik`.

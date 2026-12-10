@@ -22,12 +22,14 @@ A volume or dollar bar closes on the trade that pushes cumulative quantity acros
 
 This self-contained recipe simulates 6,000 trades and closes a bar every 50,000 shares:
 
+<details>
+<summary>Generate synthetic input data (<code>trades.parquet</code>)</summary>
+
 ```python
 from datetime import datetime, timedelta
 
 import numpy as np
 import polars as pl
-from rheon import polars as rp
 
 # Simulate 6,000 trades on 2024-05-02 with cent-grid prices and round-lot share sizes.
 rng = np.random.default_rng(19)
@@ -37,6 +39,13 @@ ts = [datetime(2024, 5, 2, 9, 30) + timedelta(seconds=int(s)) for s in seconds]
 price = np.round(50 + np.cumsum(rng.choice([-0.01, 0.0, 0.01], n, p=[0.3, 0.4, 0.3])), 2)
 size = rng.integers(1, 20, n) * 100
 pl.DataFrame({"ts": ts, "price": price, "size": size}).write_parquet("trades.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
 
 # 1, 2 & 4. Aggregate trades lazily into 50,000-share OHLCV bars.
 ohlc = dict(

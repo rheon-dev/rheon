@@ -21,11 +21,12 @@ A single row that sits far out in feature space and far off the regression line 
 
 This script plants three bad prints at rows 2,500, 6,000, and 8,200 (`x0 = 6` standard deviations out and `y` `6` noise standard deviations off the line). It then ranks the five most influential rows beside the clean distribution:
 
+<details>
+<summary>Generate synthetic input data (<code>prints.parquet</code>)</summary>
+
 ```python
 import numpy as np
 import polars as pl
-
-from rheon import polars as rp
 
 # Generate 10,000 rows of y = 1.0 x0 + 0.5 x1 + noise with three planted bad prints.
 rng = np.random.default_rng(7)
@@ -37,6 +38,14 @@ bad = [2_500, 6_000, 8_200]
 x0[bad] = 6.0  # 6 standard deviations out in feature space ...
 y[bad] = 1.0 * x0[bad] + 0.5 * x1[bad] - 6.0  # ... and 6 noise standard deviations off the line
 pl.DataFrame({"x0": x0, "x1": x1, "y": y}).write_parquet("prints.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
+
 prints = pl.scan_parquet("prints.parquet").with_row_index("row")
 
 # 1. Fit a ridge emitting per-row influence and solving coefficients on every row.

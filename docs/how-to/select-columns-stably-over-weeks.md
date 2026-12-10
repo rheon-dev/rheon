@@ -24,14 +24,15 @@ Stability selection runs the lasso path across many half-samples of weeks and re
 
 Step 1 builds the 40-week Parquet dataset and collects one Gram per week:
 
+<details>
+<summary>Generate synthetic input data (<code>weeks.parquet</code>)</summary>
+
 ```python
 import time
 from datetime import datetime, timedelta
 
 import numpy as np
 import polars as pl
-
-from rheon import polars as rp
 
 # Generate 40 weeks (1 row every 20m) of 200 correlated features in 40 families of 5 (r = 0.5).
 # Six features drive y; x25's true slope varies randomly each week around 0.15.
@@ -48,8 +49,16 @@ features = [f"x{j}" for j in range(k)]
 start = datetime(2025, 1, 6)  # Monday start
 ts = pl.datetime_range(start, start + timedelta(minutes=20 * (n - 1)), "20m", eager=True)
 pl.DataFrame({"ts": ts, **dict(zip(features, x.T)), "y": y}).write_parquet("weeks.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
 
 # 1. Stream once to accumulate one blocked Gram per week.
+features = [f"x{j}" for j in range(200)]
 lf = pl.scan_parquet("weeks.parquet").with_columns(week=pl.col("ts").dt.truncate("1w"))
 spec = rp.spec.ewridge(
     "blocks", targets=["y"], features=features, group="week",

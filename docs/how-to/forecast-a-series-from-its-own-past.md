@@ -9,7 +9,7 @@ Before you start, make sure you have:
 
 - rheon installed with Polars, plus NumPy for the recipe (which builds its own Parquet input).
 - Your target series in a column ordered by its [clock](../GLOSSARY.md#time), one row per step. To fit an independent autoregression per group, pass a `group` column ([Fit one model per group](fit-one-model-per-group.md)).
-- Familiarity with [`rp.spec.ar`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ar) parameters and its equations in [MODELS.md](../models/linear.md#ar--an-autoregression-on-the-targets-own-past).
+- Familiarity with [`rp.spec.ar`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ar) parameters and its equations in [MODELS.md](../models/forecasting-and-trees.md#ar--an-autoregression-on-the-targets-own-past).
 
 ## Fit the lags and choose how many
 
@@ -24,10 +24,12 @@ Before you start, make sure you have:
 
 This recipe simulates `3,000` rows from an AR(2) process and compares three specs in one pass: all `10` lags, online order selection with `select="bic"` up to `10` lags, and the true order `2`:
 
+<details>
+<summary>Generate synthetic input data (<code>series.parquet</code>)</summary>
+
 ```python
 import numpy as np
 import polars as pl
-from rheon import polars as rp
 
 # Simulate y[t] = 2 + 0.6*y[t-1] - 0.3*y[t-2] + N(0, 1) noise.
 rng = np.random.default_rng(3)
@@ -35,6 +37,13 @@ y = [5.0, 5.0]
 for e in rng.standard_normal(3_000):
     y.append(2.0 + 0.6 * y[-1] - 0.3 * y[-2] + e)
 pl.DataFrame({"y": y}).write_parquet("series.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
 
 # Compare fixed AR(10), online BIC selection up to lag 10, and the true AR(2).
 inf = float("inf")
@@ -109,5 +118,5 @@ Extend this workflow with related guides and references:
 
 - [Forecast a seasonal series](forecast-a-seasonal-series.md) — fit `sarima` or seasonal Holt-Winters when periodic structure dominates.
 - [Forecast several series together](forecast-several-series-together.md) — fit joint lags and Granger tests across series with `vector_ar`.
-- [`ar` reference](../models/linear.md#ar--an-autoregression-on-the-targets-own-past) — lag buffer rules, information criteria, and clock-spacing equations.
+- [`ar` reference](../models/forecasting-and-trees.md#ar--an-autoregression-on-the-targets-own-past) — lag buffer rules, information criteria, and clock-spacing equations.
 - [`ar` output fields](../OUTPUTS.md#ar) — every prediction, residual, and lag coefficient field emitted by `ar`.

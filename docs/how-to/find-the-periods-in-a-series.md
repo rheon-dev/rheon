@@ -9,7 +9,7 @@ Before you start, make sure you have:
 
 - rheon installed with Polars, plus NumPy for the recipes (each recipe writes its own Parquet input).
 - Your target series in a column ordered by its [clock](../GLOSSARY.md#time), either regularly spaced (one row per step) or paired with an uneven clock column.
-- Familiarity with [`rheon.spec.spectral`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.spectral) parameters and its equations in [MODELS.md](../models/moments.md#spectral--how-strong-is-each-cycle).
+- Familiarity with [`rheon.spec.spectral`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.spectral) parameters and its equations in [MODELS.md](../models/covariance-and-moments.md#spectral--how-strong-is-each-cycle).
 
 ## Scan a grid of periods
 
@@ -125,4 +125,4 @@ Extend this workflow with these related guides and references:
 - [Forecast a seasonal series](forecast-a-seasonal-series.md) — model discovered cycles directly with `sarima` or seasonal `holt`.
 - [Make seasonal features](make-seasonal-features.md) — turn known periods and harmonics into causal features for `ewridge` or `kalman`.
 - [Find a cycle the residuals still hold](find-what-the-model-misses.md#find-a-cycle-the-residuals-still-hold) — run `spectral` on model residuals to spot unmodeled periodicity.
-- [`spectral` reference](../models/moments.md#spectral--how-strong-is-each-cycle) and [output fields](../OUTPUTS.md#spectral) — exact DFT, Lomb-Scargle, and `power_p<k>_<t>` definitions.
+- [`spectral` reference](../models/covariance-and-moments.md#spectral--how-strong-is-each-cycle) and [output fields](../OUTPUTS.md#spectral) — exact DFT, Lomb-Scargle, and `power_p<k>_<t>` definitions.

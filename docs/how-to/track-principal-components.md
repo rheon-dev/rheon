@@ -1,14 +1,14 @@
 <!-- kind: how-to -->
 # Track principal components
 
-Track the dominant directions along which multiple stream columns co-move, reading component variances, variance shares, unit loadings, and per-row factor scores online. Use `ew_cov` with scheduled eigendecompositions when the feature count `k` is modest, or switch to [`pca`](../models/moments.md#pca--streaming-principal-components) when `k` is too large to keep a `k x k` covariance matrix per group.
+Track the dominant directions along which multiple stream columns co-move, reading component variances, variance shares, unit loadings, and per-row factor scores online. Use `ew_cov` with scheduled eigendecompositions when the feature count `k` is modest, or switch to [`pca`](../models/covariance-and-moments.md#pca--streaming-principal-components) when `k` is too large to keep a `k x k` covariance matrix per group.
 
 ## Prerequisites
 
 Prepare the environment and inputs before tracking components:
 
 - rheon installed with Polars, plus NumPy to generate the example streams.
-- Two or more numeric [features](../GLOSSARY.md#the-model-bank-and-what-it-reads) passed to [`ew_cov`](../models/moments.md#ew_cov--exponentially-weighted-moments) or [`pca`](../models/moments.md#pca--streaming-principal-components).
+- Two or more numeric [features](../GLOSSARY.md#the-model-bank-and-what-it-reads) passed to [`ew_cov`](../models/covariance-and-moments.md#ew_cov--exponentially-weighted-moments) or [`pca`](../models/covariance-and-moments.md#pca--streaming-principal-components).
 - A [half-life](../GLOSSARY.md#time) setting how far back the covariance or subspace reaches ([Time and decay](../explanation/time-and-decay.md)).
 - Optionally a [clock](../GLOSSARY.md#time) column (such as `t`) paired with `gap_cap`, capping the maximum clock step used for decay.
 
@@ -25,10 +25,12 @@ Prepare the environment and inputs before tracking components:
 
 This example drives four columns with one planted factor plus unit noise on an irregular clock `t`. It refreshes the top component every 50 clock units and compares recovered loadings and variance share against ground truth:
 
+<details>
+<summary>Generate synthetic input data (<code>factor.parquet</code>)</summary>
+
 ```python
 import numpy as np
 import polars as pl
-from rheon import polars as rp
 
 # Drive four columns with a single planted factor (variance 9) plus independent unit noise.
 rng = np.random.default_rng(8)
@@ -39,8 +41,16 @@ factor = 3.0 * rng.standard_normal(n)                       # latent factor (var
 x = factor[:, None] * loading + rng.standard_normal((n, 4))
 t = np.cumsum(rng.exponential(1.0, n))                     # irregular clock (~1 clock unit per row)
 pl.DataFrame(dict(zip(names, x.T))).with_columns(factor=factor, t=t).write_parquet("factor.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
 
 # Track the top principal component on a schedule and inspect the final row.
+names = ["s0", "s1", "s2", "s3"]
 mv = rp.spec.ew_cov(
     "mv", features=names, clock="t", gap_cap=10.0, half_life=2_000.0,
     stats=[],                    # omit moment columns; emit only PCA fields
@@ -133,7 +143,7 @@ When you want Mahalanobis anomaly distances or pairwise correlations alongside a
 
 Extend this workflow with related guides and references:
 
-- [`pca` in MODELS.md](../models/moments.md#pca--streaming-principal-components) — incremental SVD, CCIPCA, Oja updates, and eigengap gating rules.
-- [`ew_cov` in MODELS.md](../models/moments.md#ew_cov--exponentially-weighted-moments) — full-covariance PCA, hard-window support, and shrinkage options.
+- [`pca` in MODELS.md](../models/covariance-and-moments.md#pca--streaming-principal-components) — incremental SVD, CCIPCA, Oja updates, and eigengap gating rules.
+- [`ew_cov` in MODELS.md](../models/covariance-and-moments.md#ew_cov--exponentially-weighted-moments) — full-covariance PCA, hard-window support, and shrinkage options.
 - [`pca` in OUTPUTS.md](../OUTPUTS.md#pca) — exact `pc<j>_*` output fields, dtypes, and withholding codes.
 - [Fit on factor residuals](fit-on-factor-residuals.md) — remove shared factor exposure before fitting downstream regressions.

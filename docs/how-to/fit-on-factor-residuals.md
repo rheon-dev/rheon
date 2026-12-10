@@ -27,11 +27,12 @@ Run both stages in a single lazy query: fit the factor ridges, extract their res
 
 This example simulates two instruments (`a` and `b`) of 3,000 rows each. Each factor's dependent equals the sum of its three inputs plus an idiosyncratic shock `e`, and the next step of `y` equals `0.5 e0 − 0.3 e1` plus noise. Because every row inside the forward window lies after the current row, the true stage-2 slopes on the residuals are `+0.5` and `−0.3`:
 
+<details>
+<summary>Generate synthetic input data (<code>factors.parquet</code>)</summary>
+
 ```python
 import numpy as np
 import polars as pl
-
-from rheon import polars as rp
 
 # Generate two interleaved instruments with planted stage-2 slopes (+0.5 on e0, -0.3 on e1).
 rng = np.random.default_rng(3)
@@ -48,6 +49,13 @@ for g in ["a", "b"]:
                  | {f"x{f}_{j}": x[f, j] for f in range(2) for j in range(3)}))
 # Interleave instruments in clock order and write to Parquet.
 pl.concat(parts).sort("t", maintain_order=True).write_parquet("factors.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
 
 # 1 & 2. Configure stage-1 factor ridges and expressions extracting their out-of-sample residuals.
 clock = dict(clock="t", gap_cap=10.0, group="g")

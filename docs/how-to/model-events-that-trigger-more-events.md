@@ -23,10 +23,12 @@ Each event type acts as a node. Its intensity equals its base rate `mu` plus a s
 
 This recipe simulates correlated `buy` and `sell` order arrivals by Ogata's thinning algorithm (`mu = [0.3, 0.3]`, branching matrix `[[0.4, 0.1], [0.2, 0.5]]`, decay `2.0`) and recovers every parameter online:
 
+<details>
+<summary>Generate synthetic input data (<code>events.parquet</code>)</summary>
+
 ```python
 import numpy as np
 import polars as pl
-from rheon import polars as rp
 
 # Simulate coupled buy/sell Hawkes events (mu=[0.3, 0.3], alpha=[[0.4, 0.1], [0.2, 0.5]], decay=2.0).
 mu, alpha, beta = np.array([0.3, 0.3]), np.array([[0.4, 0.1], [0.2, 0.5]]), 2.0
@@ -45,6 +47,13 @@ while t < 20_000.0:                                  # Ogata's thinning
         rows.append((t, float(node == 0), float(node == 1)))
         excite += alpha[:, node] * beta
 pl.DataFrame(rows, schema=["t", "buy", "sell"], orient="row").write_parquet("events.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
 
 # Fit a bivariate Hawkes process with kernel decay 2.0 and equal weighting across events.
 spec = rp.spec.hawkes("flow", targets=["buy", "sell"], kernel_decays=[2.0], clock="t",

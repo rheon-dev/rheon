@@ -23,10 +23,12 @@ On each row, `gmm` emits the highest-likelihood component (`cluster`), per-compo
 
 This example simulates 6,000 rows from three differently shaped clusters (round tight, tilted diagonal, and flat) and injects 2% uniform outliers starting at row 5,000:
 
+<details>
+<summary>Generate synthetic input data (<code>mix.parquet</code>)</summary>
+
 ```python
 import numpy as np
 import polars as pl
-from rheon import polars as rp
 
 # Generate three clusters (weights 50%, 30%, 20%) with distinct shapes, plus 2% scattered outliers after row 5,000.
 rng = np.random.default_rng(31)
@@ -39,6 +41,13 @@ points = centers[which] + np.einsum("nij,nj->ni", np.linalg.cholesky(covs)[which
 odd = (np.arange(n) >= 5_000) & (rng.random(n) < 0.02)
 points[odd] = rng.uniform(-6.0, 10.0, (odd.sum(), 2))
 pl.DataFrame({"a": points[:, 0], "b": points[:, 1], "odd": odd}).write_parquet("mix.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
 
 # 1 to 5. Fit 2, 3, and 4 full components alongside simpler 3-component shapes in one pass.
 inf = float("inf")

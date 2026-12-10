@@ -9,7 +9,7 @@ Prepare the environment and inputs before measuring nonlinear dependence:
 
 - rheon installed with Polars, plus NumPy to generate the example Parquet files.
 - Numeric features and one or more targets in [clock](../GLOSSARY.md#time) order.
-- Familiarity with [`rp.spec.dependence`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.dependence) and the formulas in [MODELS.md](../models/moments.md#dependence--nonlinear-dependence-mutual-information-and-rank-correlations).
+- Familiarity with [`rp.spec.dependence`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.dependence) and the formulas in [MODELS.md](../models/covariance-and-moments.md#dependence--nonlinear-dependence-mutual-information-and-rank-correlations).
 
 ## Read every pair's dependence
 
@@ -139,7 +139,7 @@ For fast linear screening and binned regression stumps across thousands of featu
 
 Extend this workflow with related guides and references:
 
-- [`dependence` in MODELS.md](../models/moments.md#dependence--nonlinear-dependence-mutual-information-and-rank-correlations) — estimator formulas, Miller-Madow correction, and memory sizing.
+- [`dependence` in MODELS.md](../models/covariance-and-moments.md#dependence--nonlinear-dependence-mutual-information-and-rank-correlations) — estimator formulas, Miller-Madow correction, and memory sizing.
 - [`dependence` in OUTPUTS.md](../OUTPUTS.md#dependence) — exact per-row output fields and summary columns from `bank.dependence()`.
 - [Screen features against a target](screen-features-against-a-target.md) — screen thousands of features linearly and with binned stumps using `marginal`.
 - [Fit a nonlinear relation with kernel ridge](fit-a-nonlinear-relation-with-kernel-ridge.md) — model nonlinear relationships discovered by `mi_mm` or `xi`.

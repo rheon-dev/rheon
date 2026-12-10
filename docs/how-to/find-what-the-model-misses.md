@@ -22,11 +22,12 @@ When a model captures the signal completely, its [out-of-sample](../explanation/
 
 This script plants one fault in each of three streams (autocorrelated noise, feature-dependent spread, and quadratic curvature), repairs the lag and curvature in Polars, and compares medians over rows 6,000 to 9,999:
 
+<details>
+<summary>Generate synthetic input data (<code>missing.parquet</code>)</summary>
+
 ```python
 import numpy as np
 import polars as pl
-
-from rheon import polars as rp
 
 # Generate a clean stream plus three streams with one planted misspecification each.
 rng = np.random.default_rng(5)
@@ -47,6 +48,14 @@ pl.DataFrame(
         "y_curve": base + 0.3 * x0**2 + e,  # omitted quadratic term in x0
     }
 ).write_parquet("missing.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
+
 missing = pl.scan_parquet("missing.parquet").with_columns(
     # Step 4 remedies built lazily in Polars: lagged target/features and squared x0.
     y_lag_prev=pl.col("y_lag").shift(1),
@@ -108,7 +117,7 @@ Choose your action based on which test fired:
 | `ljung_box` | omitted lag in residuals, or a half-life too long for a shifting relationship | add lagged features via Polars `.shift()` before the bank, or shorten `half_life`; set `emit_autocorr=True` to read `autocorr_<t>` at `resid_autocorr_lag` (default `1`, near `0` when clean) |
 | `ramsey_reset` | nonlinear curvature | add squares, interactions, or splines in Polars `with_columns` before the bank |
 | `breusch_pagan` or `white` | residual spread varies with features | keep the coefficients, turn on `emit_robust_se=True` and read `se_coef_hc0` in place of `se_coef` on `ewridge`/`rls` ([Check a coefficient's standard error](check-standard-errors.md)), or pass inverse-variance row weights via `weight=` |
-| `arch_lm` | volatility clustering in time | keep the mean fit and forecast conditional variance with [`garch`](../models/moments.md#garch--how-large-will-the-next-return-be) |
+| `arch_lm` | volatility clustering in time | keep the mean fit and forecast conditional variance with [`garch`](../models/volatility-and-distributions.md#garch--how-large-will-the-next-return-be) |
 
 ## Test the spread for clusters and squares
 
@@ -120,7 +129,13 @@ Choose your action based on which test fired:
 
 This script plants ARCH volatility clustering and symmetric quadratic spread (`0.2 + x0²`), then evaluates all four tests:
 
+<details>
+<summary>Generate synthetic input data (<code>spread.parquet</code>)</summary>
+
 ```python
+import numpy as np
+import polars as pl
+
 # Generate clean, ARCH-clustered, and quadratic-variance streams.
 rng = np.random.default_rng(6)
 n = 10_000
@@ -138,7 +153,13 @@ pl.DataFrame(
         "y_square": base + e * np.sqrt(0.2 + x0**2),  # symmetric variance growing with x0^2
     }
 ).write_parquet("spread.parquet")
+```
 
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
 
 # 1 and 2. Enable specification tests alongside ARCH LM (10 lags) and White's test.
 def spread_spec(name, target):

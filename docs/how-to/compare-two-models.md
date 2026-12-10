@@ -26,11 +26,12 @@ Use Diebold-Mariano when neither spec's feature set contains the other, and Clar
 
 This script compares two nested ridge specs across 200 streams (half with true extra slope `0.05`, half with `0`), showing how often Diebold-Mariano and Clark-West select the larger model:
 
+<details>
+<summary>Generate synthetic input data (<code>nested.parquet</code>)</summary>
+
 ```python
 import numpy as np
 import polars as pl
-
-from rheon import polars as rp
 
 # Generate 200 streams of 2,000 rows: y = x0 + c*x1 + noise (c = 0.05 on half, 0 on half).
 # "big" includes x1 and therefore nests "small" (x0 only).
@@ -47,6 +48,14 @@ pl.DataFrame(
         "y": (x0 + c[:, None] * x1 + e).ravel(),
     }
 ).write_parquet("nested.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
+
 nested = pl.scan_parquet("nested.parquet")
 
 # 1 and 2. Fit both nested specs together per stream with equal row weights.
@@ -130,8 +139,12 @@ Its 5% guarantee holds whenever each upcoming sign is conditionally fair under e
 
 This script compares `kalman` and `ridge` across two stocks (`moves` with a drifting slope, `still` with a constant slope of `1`), illustrating why setting `min_weight` prevents noisy warm-up rows from triggering premature rejections:
 
+<details>
+<summary>Generate synthetic input data (<code>drift.parquet</code>)</summary>
+
 ```python
-import math
+import numpy as np
+import polars as pl
 
 # Generate two stocks (20,000 rows each): drifting slope on "moves", constant slope 1 on "still".
 rng = np.random.default_rng(13)
@@ -147,6 +160,17 @@ pl.DataFrame(
         "y": (b * x0 + 0.5 * x1 + e).ravel(),
     }
 ).sort("t", "stock").write_parquet("drift.parquet")
+```
+
+</details>
+
+```python
+import math
+
+import polars as pl
+
+from rheon import polars as rp
+
 drift = pl.scan_parquet("drift.parquet")
 
 # 1 and 2. Run ridge, Kalman, and seqtest together per stock with a shared min_weight gate.

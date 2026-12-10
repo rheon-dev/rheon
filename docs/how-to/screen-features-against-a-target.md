@@ -64,10 +64,12 @@ When both a feature and the target are persistent (autocorrelated), adjacent row
 
 This example generates 500 independent AR(1) features (`φ = 0.8`) and an independent AR(1) target (`φ = 0.9`), comparing how often each statistic crosses 1.96:
 
+<details>
+<summary>Generate synthetic input data (<code>smooth.parquet</code>)</summary>
+
 ```python
 import numpy as np
 import polars as pl
-from rheon import polars as rp
 
 # Generate 500 independent AR(1) features and an independent AR(1) target (zero true relationship).
 rng = np.random.default_rng(5)
@@ -87,8 +89,16 @@ def ar1(phi, shape):
 # Write 500 features (phi = 0.8) and target y (phi = 0.9) to Parquet.
 columns = [f"f{j}" for j in range(p)]
 pl.DataFrame(ar1(0.8, (n, p)), schema=columns).with_columns(y=ar1(0.9, (n,))).write_parquet("smooth.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
 
 # Fit marginal with geometric serial-correlation adjustment across five lags.
+columns = [f"f{j}" for j in range(500)]
 spec = rp.spec.marginal(
     "smooth", targets=["y"], features=columns, half_life=float("inf"),
     lags=[1, 2, 3, 5, 10],               # 1. row lags for autocorrelation estimation
@@ -143,7 +153,7 @@ f105: corr +0.01, corr² 0.000, split_gain 0.002
 
 Plain bin means shift by a row's target divided by the bin's row count. A single extreme spike in a sparse bin can therefore distort the binned profile, making a flat residual look strongly nonlinear.
 
-1. **Set `bin_stat="huber"`.** Each bin estimates a one-pass Huber M-location, down-weighting rows far from the current bin location using `bin_huber_delta` (default `1.345`) times the target's robust scale—the same mechanism used by [`huber`](../models/linear.md#huber--robust-regression).
+1. **Set `bin_stat="huber"`.** Each bin estimates a one-pass Huber M-location, down-weighting rows far from the current bin location using `bin_huber_delta` (default `1.345`) times the target's robust scale—the same mechanism used by [`huber`](../models/regression.md#huber--robust-regression).
 2. **Keep `bin_refit_rows` at its default.** Once `bin_refit_rows` rows (`max(500, 30·bins)`) arrive, the bank refits the buffered initial rows to convergence so early spikes cannot capture the single pass ([The streams one pass leaves captured](../explanation/robust-scale.md#the-streams-one-pass-leaves-captured)). Each group's refit memory reservation returns to `refit_budget` once its refit finishes or when the group closes.
 3. **Read `bin_mean_y` and `bin_n` as usual.** Under `"huber"`, `bin_mean_y` holds the robust location while `bin_n` still sums full row weights.
 
@@ -211,5 +221,5 @@ Extend this workflow with these related guides and references:
 
 - [Measure dependence a correlation misses](measure-dependence-a-correlation-misses.md) — rank nonlinear pairs using mutual information, Spearman/Kendall, and Chatterjee's xi with `dependence`.
 - [Choose columns on the lasso path](choose-columns-on-the-lasso-path.md) — move from marginal screening to joint penalized feature selection.
-- [`marginal` reference](../models/moments.md#marginal--every-pairs-moments-kept-in-the-state) — pair covariance, Bartlett serial correction, and Huber bin equations.
+- [`marginal` reference](../models/covariance-and-moments.md#marginal--every-pairs-moments-kept-in-the-state) — pair covariance, Bartlett serial correction, and Huber bin equations.
 - [Output fields for `marginal`](../OUTPUTS.md#marginal) and [`ModelBank.marginal`](https://rheon-dev.github.io/rheon/rheon.html#rheon.polars.ModelBank.marginal) — exact per-row and summary table schemas.

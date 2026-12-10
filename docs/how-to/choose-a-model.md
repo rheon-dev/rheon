@@ -13,23 +13,30 @@ Before you run the examples, make sure you have:
 
 ## Choose the family, then the model
 
-**Match your question to a model family, then pick the model that fits your data.** rheon organizes its forty-seven models into five families. Every model has a full reference entry in [MODELS.md](../MODELS.md) covering when to use it, its equations, its parameters, a runnable recipe on synthetic data, and the reference library it is tested against.
+**Match your question to a model family, then pick the model that fits your data.** rheon organizes its forty-seven models into seven families. Every model has a full reference entry in [MODELS.md](../MODELS.md) covering when to use it, its equations, its parameters, a runnable recipe on synthetic data, and the reference library it is tested against.
 
 ```mermaid
 flowchart TD
-    Q["Primary stream question"] -->|"Predict numeric target"| L["Linear models"]
-    Q -->|"Track moments, volatility, quantiles"| M["Moments and correlation"]
+    Q["Primary stream question"] -->|"Linear, robust, GLM, or monotone target"| REG["Regression models"]
+    Q -->|"Own past, kernels, or trees"| FT["Forecasting, kernels, and trees"]
+    Q -->|"Moments, covariance, cycles, dependence"| CM["Covariance, moments, and dependence"]
+    Q -->|"Volatility, distributions, quantiles"| VD["Volatility, distributions, and sketches"]
     Q -->|"Assign clusters or classes"| C["Clustering and classification"]
     Q -->|"Detect changes or regimes"| R["Sequential tests and regimes"]
     Q -->|"Pick actions or flag anomalies"| B["Bandits and anomaly detection"]
 
-    L --> L1["Standard or drifting: ewridge, rls, kalman"]
-    L --> L2["Outliers, tails, counts: huber, quantile, expectile, glm"]
-    L --> L3["Sparse or O(k) steps: lasso, ftrl, sgd, pa"]
-    L --> L4["Own past or nonlinear: holt, ar, sarima, vector_ar, krls, hoeffding_tree_regressor, isotonic"]
+    REG --> REG1["Standard or drifting: ewridge, rls, kalman"]
+    REG --> REG2["Outliers, tails, counts, monotone: huber, quantile, expectile, glm, isotonic"]
+    REG --> REG3["Sparse or O(k) steps: lasso, ftrl, sgd, pa"]
 
-    M --> M1["Moments and wide screening: ew_cov, pca, ewm_moments, marginal, dependence, deco, audit"]
-    M --> M2["Volatility, cycles, quantiles: garch, dcc, realized, power_variation, rcov, spectral, dist_fit, tdigest, ddsketch"]
+    FT --> FT1["Own past: holt, ar, sarima, vector_ar"]
+    FT --> FT2["Nonlinear: krls, hoeffding_tree_regressor"]
+
+    CM --> CM1["Moments & wide screening: ew_cov, pca, ewm_moments, marginal, deco, audit"]
+    CM --> CM2["Ticks, cycles, dependence: rcov, spectral, dependence"]
+
+    VD --> VD1["Volatility & jumps: garch, dcc, realized, power_variation"]
+    VD --> VD2["Distributions & sketches: dist_fit, tdigest, ddsketch"]
 
     C --> C1["Unsupervised: kmeans, gmm, micro"]
     C --> C2["Supervised (label=): ew_class, hoeffding_tree_classifier"]
@@ -47,16 +54,18 @@ flowchart TD
 
 | your question | family | start with | switch when |
 |---|---|---|---|
-| What will the target be? | [Linear models](../models/linear.md) | `ewridge` | coefficients drift, targets have outliers, the target is a count/probability/tail, the relation is nonlinear or tree-structured, or you only have the target's own past |
-| How do columns vary and move together? | [Moments and correlation](../models/moments.md) | `ew_cov` | you have thousands of columns, nonlinear rank dependence, noisy ticks, volatility/jumps, cycles, full distributions, or streaming quantiles |
+| What will the target be from features? | [Regression models](../models/regression.md) | `ewridge` | coefficients drift (`kalman`), targets have outliers (`huber`), you need quantiles/expectiles/counts/monotone curves, or `O(k)` steps (`sgd`, `pa`, `ftrl`) |
+| What will the target be from its own past, kernels, or trees? | [Forecasting, kernels, and trees](../models/forecasting-and-trees.md) | `holt` / `ar` | the series has repeating seasons (`sarima`), several series interact (`vector_ar`), or the relation is nonlinear (`krls`, `hoeffding_tree_regressor`) |
+| How do columns vary, cycle, and move together? | [Covariance, moments, and dependence](../models/covariance-and-moments.md) | `ew_cov` | you have thousands of columns (`pca`, `marginal`), nonlinear rank dependence (`dependence`), noisy ticks (`rcov`), cycles (`spectral`), or column profiling (`audit`) |
+| How volatile is the stream, or what distribution and quantiles does it follow? | [Volatility, distributions, and sketches](../models/volatility-and-distributions.md) | `garch` / `tdigest` | correlations move (`dcc`), you measure realized jumps (`realized`, `power_variation`), parametric tails (`dist_fit`), or relative-error quantiles (`ddsketch`) |
 | Which cluster or class does this row belong to? | [Clustering and classification](../models/clustering.md) | `kmeans` / `ew_class` | clusters differ in spread and orientation (`gmm`), have arbitrary shapes (`micro`), or classes have nonlinear boundaries (`hoeffding_tree_classifier`) |
 | Has something held, or changed? | [Sequential tests and regimes](../models/regimes.md) | `seqtest` | correlations shift (`corrchange`), you need regime age (`bocpd`), hidden states (`hmm`), or self-exciting event bursts ([`hawkes`](model-events-that-trigger-more-events.md)) |
 | Which action should this row take? | [Bandits and anomaly detection](../models/bandits-anomalies.md) | [`bandit`](choose-an-action-with-a-contextual-bandit.md) | choose its `policy`: `"linucb"` (default), `"lints"`, or `"epsilon_greedy"` |
 | Is this row anomalous? | [Bandits and anomaly detection](../models/bandits-anomalies.md) | `half_space_trees` | feature ranges are unknown ahead of time, or multi-row temporal patterns matter (`random_cut_forest`) |
 
-### Linear, time-series, and nonlinear prediction models
+### Regression, forecasting, kernel, and tree models
 
-Start with `ewridge` for numeric targets, and move to another model in this family when your data or speed constraints require it. A linked model name opens its dedicated how-to:
+Start with `ewridge` for feature-driven numeric targets ([Regression models](../models/regression.md)), or `holt` and `ar` when forecasting from a series' own past ([Forecasting, kernels, and trees](../models/forecasting-and-trees.md)). A linked model name opens its dedicated how-to:
 
 | model | pick it when |
 |---|---|
@@ -79,9 +88,9 @@ Start with `ewridge` for numeric targets, and move to another model in this fami
 | [`krls`](fit-a-nonlinear-relation-with-kernel-ridge.md) | the target is a smooth nonlinear function of a handful of features |
 | [`hoeffding_tree_regressor`](grow-a-decision-tree-on-the-stream.md) | the target is nonlinear with threshold splits and feature interactions |
 
-### Moments, correlation, volatility, and quantile models
+### Covariance, moments, volatility, and quantile models
 
-Start with `ew_cov` for streaming means, variances, covariances, and correlations. Switch when you need high-dimensional screening, volatility, distributions, or streaming quantiles:
+Start with `ew_cov` for streaming means, variances, covariances, and correlations ([Covariance, moments, and dependence](../models/covariance-and-moments.md)), or `garch` and `tdigest` for volatility, distributions, and quantiles ([Volatility, distributions, and sketches](../models/volatility-and-distributions.md)):
 
 | model | pick it when |
 |---|---|
@@ -314,12 +323,12 @@ Several models solve overlapping tasks with different speed, state, or statistic
 
 | starting model | stay with it when | switch when |
 |---|---|---|
-| [`ewridge`](../models/linear.md#ewridge--exponentially-weighted-ridge-regression) | scheduled solves or a `ridge`/`half_life` grid over running sums fits your speed budget | coefficients must solve exactly on every row (`rls`), or slopes drift as random walks (`kalman`) |
-| [`huber`](../models/linear.md#huber--robust-regression) | you want a conditional mean that resists target outliers | you need a conditional percentile (`quantile`) or an asymmetric magnitude-weighted tail (`expectile`) |
-| [`glm`](../models/linear.md#glm--generalized-linear-models-poisson-gamma-binomial-tweedie) | targets are counts, positive amounts, or proportions needing exact IRLS Newton steps | you need O(k) steps across wide features (`sgd` with `loss="poisson"` or `"logistic"`), or state-space filtering (`kalman` with `family=`) |
-| [`krls`](../models/linear.md#krls--online-kernel-regression) | the target is a smooth nonlinear function of a few features | interactions follow sharp threshold splits (`hoeffding_tree_regressor`), or spline basis columns with linear weights suffice (`ewridge` + `rp.ops.natural_spline`) |
+| [`ewridge`](../models/regression.md#ewridge--exponentially-weighted-ridge-regression) | scheduled solves or a `ridge`/`half_life` grid over running sums fits your speed budget | coefficients must solve exactly on every row (`rls`), or slopes drift as random walks (`kalman`) |
+| [`huber`](../models/regression.md#huber--robust-regression) | you want a conditional mean that resists target outliers | you need a conditional percentile (`quantile`) or an asymmetric magnitude-weighted tail (`expectile`) |
+| [`glm`](../models/regression.md#glm--generalized-linear-models-poisson-gamma-binomial-tweedie) | targets are counts, positive amounts, or proportions needing exact IRLS Newton steps | you need O(k) steps across wide features (`sgd` with `loss="poisson"` or `"logistic"`), or state-space filtering (`kalman` with `family=`) |
+| [`krls`](../models/forecasting-and-trees.md#krls--online-kernel-regression) | the target is a smooth nonlinear function of a few features | interactions follow sharp threshold splits (`hoeffding_tree_regressor`), or spline basis columns with linear weights suffice (`ewridge` + `rp.ops.natural_spline`) |
 | [`bocpd`](../models/regimes.md#bocpd--how-long-has-this-regime-lasted) | you need regime run length without fixing a finite set of states | the stream switches among recurring latent regimes (`hmm`), correlations shift (`corrchange`), or you need an anytime-valid sign test (`seqtest`) |
-| [`ew_cov`](../models/moments.md#ew_cov--exponentially-weighted-moments) (`mahal`) | normal rows form one elliptical cloud and Mahalanobis distance separates outliers | normal rows are multimodal with known bounds (`half_space_trees`), or bounds are unknown or anomalies span multi-row sequences (`random_cut_forest`) |
+| [`ew_cov`](../models/covariance-and-moments.md#ew_cov--exponentially-weighted-moments) (`mahal`) | normal rows form one elliptical cloud and Mahalanobis distance separates outliers | normal rows are multimodal with known bounds (`half_space_trees`), or bounds are unknown or anomalies span multi-row sequences (`random_cut_forest`) |
 
 ## Check the choice against a baseline
 

@@ -24,10 +24,12 @@ When a cluster stops receiving rows, its center retains its old coordinates whil
 
 This example simulates three spherical clusters and swaps the cluster at `(0, 6)` to `(6, 6)` at row 4,000. Fitting three centers at a half-life of `500` rows, it measures how fast the abandoned center reaches `(6, 6)` under three `dead_frac` values:
 
+<details>
+<summary>Generate synthetic input data (<code>swap.parquet</code>)</summary>
+
 ```python
 import numpy as np
 import polars as pl
-from rheon import polars as rp
 
 # Simulate three clusters; at row 4,000, the cluster at (0, 6) disappears and a new one starts at (6, 6).
 rng = np.random.default_rng(6)
@@ -37,6 +39,13 @@ blob = rng.integers(0, 3, n)
 blob[4_000:] = rng.choice([0, 1, 3], n - 4_000)               # retire cluster 2 and activate cluster 3
 xy = centers[blob] + rng.standard_normal((n, 2))
 pl.DataFrame({"x": xy[:, 0], "y": xy[:, 1]}).write_parquet("swap.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
 
 
 # Euclidean distance from center j to coordinates (x, y) on each row.

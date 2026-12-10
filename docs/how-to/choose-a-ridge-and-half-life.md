@@ -13,7 +13,7 @@ Prepare the following before running these recipes:
 
 ## Choose a ridge
 
-**`ewridge` measures `ridge` in the features' squared units, so set `standardize=True` whenever one penalty value must transfer across feature scales.** See [the `ewridge` reference](../models/linear.md#ewridge--exponentially-weighted-ridge-regression) for the full solve equations.
+**`ewridge` measures `ridge` in the features' squared units, so set `standardize=True` whenever one penalty value must transfer across feature scales.** See [the `ewridge` reference](../models/regression.md#ewridge--exponentially-weighted-ridge-regression) for the full solve equations.
 
 1. **Pass a list of `ridge` values spaced by factors of about 3.** One [Gram](../GLOSSARY.md#fitting-a-model) solves every ridge in the list in a single pass.
 2. **Add `standardize=True` when feature scales vary or may change.** Without it, scaling features up tenfold demands a hundredfold larger penalty for the same shrinkage.
@@ -23,11 +23,12 @@ Prepare the following before running these recipes:
 
 This script searches `ridge` across forty weak features, comparing raw unit-scale features, tenfold-scaled features, and standardized tenfold features:
 
+<details>
+<summary>Generate synthetic input data (<code>wide.parquet</code>)</summary>
+
 ```python
 import numpy as np
 import polars as pl
-
-from rheon import polars as rp
 
 # Generate 40 features with small true slopes, plus copies scaled up 10x.
 rng = np.random.default_rng(5)
@@ -36,6 +37,13 @@ x = rng.standard_normal((n, k))
 y = x @ rng.normal(0, 0.1, k) + rng.standard_normal(n)
 unit, big = [f"x{j}" for j in range(k)], [f"big{j}" for j in range(k)]
 pl.DataFrame({**dict(zip(unit, x.T)), **dict(zip(big, 10 * x.T)), "y": y}).write_parquet("wide.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
 
 # 1 and 2. Define one ridge-grid spec per scaling; each spec solves all 10 ridges from one Gram.
 common = dict(targets=["y"], half_life=200.0, ridge=[0.01, 0.03, 0.1, 0.3, 1.0, 3.0, 10.0, 30.0, 100.0, 300.0])
@@ -112,11 +120,12 @@ Empirical-Bayes evidence matches the grid-searched ridge on both scales and hits
 
 Simulate forty slowly wandering slopes and search both parameters in one pass:
 
+<details>
+<summary>Generate synthetic input data (<code>walk.parquet</code>)</summary>
+
 ```python
 import numpy as np
 import polars as pl
-
-from rheon import polars as rp
 
 # Simulate 40 slopes following independent AR(1) walks (0.999 persistence, spread 0.1).
 rng = np.random.default_rng(6)
@@ -132,6 +141,13 @@ for i in range(1, n):
 names = [f"x{j}" for j in range(k)]
 y = (x * beta).sum(axis=1) + rng.standard_normal(n)
 pl.DataFrame({"t": np.arange(n, dtype=float), **dict(zip(names, x.T)), "y": y}).write_parquet("walk.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
 
 # 1. Define a 3 x 7 grid (21 grid points solved from 3 Grams).
 spec = rp.spec.ewridge(
@@ -189,5 +205,5 @@ Extend this workflow with these related guides and references:
 
 - [Choose among a grid online](choose-among-a-grid-online.md) — switch or average across grid points online on every row, or compare splits manually.
 - [Fit a ridge from a Gram](fit-a-ridge-from-a-gram.md) — sweep ridge penalties offline across saved weekly Grams without re-reading raw rows.
-- [`ewridge` reference](../models/linear.md#ewridge--exponentially-weighted-ridge-regression) — exact ridge equations, `evidence` fixed-point iteration, and `ridge_scale` options.
+- [`ewridge` reference](../models/regression.md#ewridge--exponentially-weighted-ridge-regression) — exact ridge equations, `evidence` fixed-point iteration, and `ridge_scale` options.
 - [Choose a half-life with `rp.eval.grid_search`](../CALIBRATION.md#choose-a-half-life-with-rpevalgrid_search) — how `grid_search` ranks grid points out-of-sample.

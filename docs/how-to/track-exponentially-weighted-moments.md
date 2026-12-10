@@ -22,10 +22,12 @@ Prepare the environment and decide which moment terms you want to monitor:
 
 This example simulates `g` from Gamma(4, 1) alongside a correlated column `y` and an AR(1) series `ar` (lag-1 autocorrelation `0.60`). True moments of `g` are variance `4.0`, raw second moment `20.0`, skewness `1.0`, kurtosis `4.5`, and fourth cumulant `24.0`:
 
+<details>
+<summary>Generate synthetic input data (<code>moments.parquet</code>)</summary>
+
 ```python
 import numpy as np
 import polars as pl
-from rheon import polars as rp
 
 # Simulate Gamma(4, 1), a correlated column y, and an AR(1) series (phi = 0.6).
 rng = np.random.default_rng(5)
@@ -36,6 +38,13 @@ e, ar = rng.standard_normal(n), np.zeros(n)
 for t in range(1, n):
     ar[t] = 0.6 * ar[t - 1] + e[t]
 pl.DataFrame({"g": g, "y": y, "ar": ar}).write_parquet("moments.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
 
 # 1 to 4. Request central, raw, standardized, cumulant, cross, and lagged terms with SEs.
 spec = rp.spec.ewm_moments(
@@ -157,13 +166,13 @@ Verify `ewm_moments` on a known distribution (such as Gamma or standard normal) 
 | Term is null on early rows despite `min_weight=0` | Unbiased denominators need more than one row of weight, and standardized terms need non-zero spread | Filter out early nulls or set `min_weight` above warm-up |
 | Warning or error naming `max_state_bytes` | High-order cross terms (doubled under `emit_se=True`) or a wide hard window exceeded 256 KiB | Increase `max_state_bytes`, drop `emit_se`, or split unrelated columns into separate specs |
 
-Switch to [`ew_cov`](../models/moments.md#ew_cov--exponentially-weighted-moments) for full pairwise covariance matrices, correlations, or Mahalanobis distances, or to `dist_fit` in [Fit a distribution to a target](fit-a-distribution-to-a-target.md) for parametric tail quantiles and expected shortfall.
+Switch to [`ew_cov`](../models/covariance-and-moments.md#ew_cov--exponentially-weighted-moments) for full pairwise covariance matrices, correlations, or Mahalanobis distances, or to `dist_fit` in [Fit a distribution to a target](fit-a-distribution-to-a-target.md) for parametric tail quantiles and expected shortfall.
 
 ## Next steps
 
 Extend this workflow with these related guides and references:
 
-- [`ewm_moments` reference](../models/moments.md#ewm_moments--moments-to-any-order-lagged-or-not) — Pébay's centered recurrence, unbiased formulas, and reference parity checks.
+- [`ewm_moments` reference](../models/covariance-and-moments.md#ewm_moments--moments-to-any-order-lagged-or-not) — Pébay's centered recurrence, unbiased formulas, and reference parity checks.
 - [Output fields for `ewm_moments`](../OUTPUTS.md#ewm_moments) — exact field dtypes and null conditions for terms and `se_<term>`.
 - [Measure heavy tails](measure-heavy-tails.md) — calibrate drift thresholds from residual kurtosis and compare tail models.
 - [Forget rows past a window](forget-rows-past-a-window.md) — tune hard-window memory and compare clock windows across models.
