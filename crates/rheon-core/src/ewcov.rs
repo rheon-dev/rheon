@@ -222,8 +222,19 @@ impl CoStep for EachRow {
 /// A reusable row buffer that is not state: two accumulators with the same
 /// moments are the same accumulator whatever is left in their scratch, and a
 /// state file carries none of it.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Default)]
 pub(crate) struct Scratch(pub(crate) Vec<f64>);
+
+/// Its buffer cloned into the destination's ([`crate::clone_fields`]).
+impl Clone for Scratch {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
+    }
+
+    fn clone_from(&mut self, source: &Self) {
+        self.0.clone_from(&source.0);
+    }
+}
 
 impl PartialEq for Scratch {
     fn eq(&self, _: &Self) -> bool {
@@ -267,7 +278,7 @@ impl PartialEq for Threads {
 /// matrix. `w_open` is `w_sum` at the moment the block opened; the scalars
 /// advance per row, so by flush time `w_sum` is already the post-block weight
 /// and the pre-block one has to have been kept.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Pending {
     /// `0` means blocking is off, which is every model but `ewridge`.
     block_rows: usize,
@@ -276,6 +287,14 @@ pub(crate) struct Pending {
     w: Vec<f64>,
     w_open: f64,
 }
+
+crate::clone_fields!(Pending {
+    block_rows,
+    x,
+    lam,
+    w,
+    w_open
+});
 
 impl Pending {
     fn is_off(&self) -> bool {
@@ -360,7 +379,7 @@ impl Rider for NoRider {
     fn fold(&mut self, _: Option<&Block<'_>>) {}
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
 pub struct EwCov {
     k: usize,
     /// EW sum of weights (the `n_eff` count).
@@ -478,6 +497,26 @@ pub struct EwCov {
     #[serde(default, skip_serializing_if = "Pending::is_off")]
     pending: Pending,
 }
+
+crate::clone_fields!(EwCov {
+    k,
+    w_sum,
+    q_sum,
+    prior_scale,
+    m,
+    c,
+    precision_prior,
+    dev,
+    square,
+    cols,
+    merged,
+    precision_scale,
+    threads,
+    runs,
+    rows_learned,
+    m_lo,
+    pending
+});
 
 impl EwCov {
     pub fn new(k: usize) -> Self {
@@ -1849,7 +1888,7 @@ impl EwCov {
 /// over that column would report, to the bit.
 ///
 /// The moments are weighted *means*, `q` is a sum. Every field is per target.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
 pub struct TargetMoments {
     /// EW mean of `y_t`.
     mean: Vec<f64>,
@@ -1869,6 +1908,14 @@ pub struct TargetMoments {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     q_scale: Vec<i32>,
 }
+
+crate::clone_fields!(TargetMoments {
+    mean,
+    var,
+    q,
+    mean_lo,
+    q_scale
+});
 
 /// A window's snapshot keeps each `Q_t` as a double ([`TargetMoments::decayed`]),
 /// so the packed words are the four lists alone, as before the powers were kept.

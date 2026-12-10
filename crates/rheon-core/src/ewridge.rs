@@ -72,7 +72,7 @@ use crate::since::Since;
 use crate::solve::{FactorWork, OverMoments, QuadWork, SpdFactor, dot_aug};
 use crate::{Decay, EwCov, GramPart, TargetGaps, TargetMoments};
 
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, PartialEq, Deserialize)]
 pub struct EwRidgeCfg {
     pub n_features: usize,
     pub n_targets: usize,
@@ -253,6 +253,34 @@ pub struct EwRidgeCfg {
     #[serde(default = "default_true")]
     pub prior_include_intercept: bool,
 }
+
+crate::clone_fields!(EwRidgeCfg {
+    n_features,
+    n_targets,
+    fit_intercept,
+    decay,
+    ridge,
+    feature_sets,
+    standardize,
+    ridge_scale,
+    coef_prior,
+    session_shrink,
+    long_half_life,
+    min_weight,
+    solve_every,
+    max_rows_between_solves,
+    solve_share,
+    gram_block_rows,
+    target_gaps,
+    window,
+    window_every,
+    max_rows_between_snapshots,
+    constraints,
+    evidence,
+    constraint,
+    prior_weight,
+    prior_include_intercept
+});
 
 fn default_true() -> bool {
     true
@@ -922,12 +950,14 @@ struct Windowed {
 /// the solve reads; the residual variance is what `sigma` and `zscore` read,
 /// and truncating one without the other would report a windowed fit beside an
 /// unwindowed spread.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
 struct RidgeMoments {
     acc: AccSnap,
     wsig: Vec<f64>,
     sig2: Vec<f64>,
 }
+
+crate::clone_fields!(RidgeMoments { acc, wsig, sig2 });
 
 crate::pack_fields!(RidgeMoments { acc, wsig, sig2 });
 
@@ -4060,7 +4090,7 @@ impl PartialEq for CachedInvDiag {
 /// factor its fit came from (docs/WARMUP-AND-CONVERGENCE.md §2.1): the
 /// ridged, normalised sub-block the solve factorized, and how a feature row
 /// is mapped into its space.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
 struct System {
     /// Row-major `kk × kk`, the jitter excluded; the factor is rebuilt from
     /// it on load. Symmetric, and kept as its lower triangle, the one the
@@ -4090,12 +4120,23 @@ struct System {
     intercept_weight: Option<f64>,
 }
 
+crate::clone_fields!(System {
+    a,
+    z,
+    s,
+    mean,
+    centred,
+    scale,
+    inv_diag,
+    intercept_weight
+});
+
 /// What the last solve left for the readiness statistics
 /// (docs/WARMUP-AND-CONVERGENCE.md §2): per output slot (target-major, then
 /// combo), the effective degrees of freedom the fit used and each
 /// coefficient's data share; and, under `keep_factor`, the systems the
 /// per-row leverage is read against.
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Serialize, Deserialize, Default)]
 struct Readiness {
     /// Per slot: an eliminated intercept counts 1, each kept slope its share.
     #[serde(default, with = "crate::humanfloat::vec_f64_or_tag")]
@@ -4125,6 +4166,15 @@ struct Readiness {
     #[serde(skip)]
     spare: crate::window::Kept<Spare>,
 }
+
+crate::clone_fields!(Readiness {
+    edf,
+    support,
+    systems,
+    system_of,
+    pending,
+    spare
+});
 
 /// The pending solves a model has done with, each an `Arc` nothing else
 /// holds, its factor moved to the working space and its lists empty but for
@@ -4462,6 +4512,17 @@ impl Clone for Factors {
             projs: self.projs.clone(),
             work: None,
         }
+    }
+
+    /// The factors cloned into the destination's; its working space kept.
+    fn clone_from(&mut self, source: &Self) {
+        let Self {
+            kept,
+            projs,
+            work: _,
+        } = self;
+        kept.clone_from(&source.kept);
+        projs.clone_from(&source.projs);
     }
 }
 

@@ -660,13 +660,15 @@ impl<'de> Deserialize<'de> for Products {
 /// snapshot, products)`; a ring saved before the products (docs/PLAN.md
 /// task 275) wrote `(clock, stamp, snapshot)`, which reads with none, an
 /// empty list.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, PartialEq)]
 struct Entry<S> {
     clock: f64,
     stamp: Stamp,
     snap: S,
     decay: Products,
 }
+
+crate::clone_fields!(Entry<S> { clock, stamp, snap, decay });
 
 impl<S: Serialize> Serialize for Entry<S> {
     fn serialize<Z: serde::Serializer>(&self, z: Z) -> Result<Z::Ok, Z::Error> {
@@ -1268,18 +1270,70 @@ impl<S: Pack + Footprint + Clone> Snapshots<S> {
             next: None,
             emptied: self.emptied,
         };
-        let inside = if self.moves_at(now) {
+        match self.inside_at(now).and_then(|i| self.ring.nth_entry(i)) {
+            Some(e) => copy.ring.push_back(e),
+            None => copy.empty_with(now, clock, make),
+        }
+        copy
+    }
+
+    /// The place of the snapshot a read at `now` cuts at, oldest first:
+    /// the boundary where it is still inside, `None` where none is.
+    fn inside_at(&self, now: Stamp) -> Option<usize> {
+        if self.moves_at(now) {
             self.ring
                 .places()
                 .position(|(_, stamp, _)| !self.closed.has_left(now, stamp, self.window))
         } else {
             Some(0)
-        };
-        match inside.and_then(|i| self.ring.nth_entry(i)) {
-            Some(e) => copy.ring.push_back(e),
-            None => copy.empty_with(now, clock, make),
         }
-        copy
+    }
+
+    /// [`Self::cut_copy_at`] into `into`, an earlier copy: equal to the copy
+    /// `cut_copy_at` makes, the boundary cloned over the one `into` holds,
+    /// so a run of copies keeps its allocations (PLAN 688's cost).
+    pub fn cut_copy_into<V: Offer<S>>(
+        &self,
+        now: Stamp,
+        clock: f64,
+        make: impl FnOnce() -> V,
+        into: &mut Self,
+    ) {
+        let Self {
+            window,
+            every,
+            spacing,
+            closed,
+            since,
+            ring: _,
+            decay,
+            limit,
+            next,
+            emptied,
+        } = into;
+        *window = self.window;
+        *every = self.every;
+        *spacing = self.spacing;
+        *closed = self.closed;
+        *since = self.since;
+        *decay = self.decay;
+        *limit = Limit::default();
+        *next = None;
+        *emptied = self.emptied;
+        match self.inside_at(now) {
+            Some(0) if self.ring.front().is_some() => {
+                if let Some(front) = self.ring.front() {
+                    into.ring.hold_only(front);
+                }
+            }
+            inside => {
+                into.ring = Ring::new();
+                match inside.and_then(|i| self.ring.nth_entry(i)) {
+                    Some(e) => into.ring.push_back(e),
+                    None => into.empty_with(now, clock, make),
+                }
+            }
+        }
     }
 
     /// Whether [`Self::offer`] at `now` would form a snapshot: for a caller
@@ -1458,7 +1512,7 @@ pub const EMPTY_FRACTION: f64 = 1e-12;
 /// An [`EwCov`]'s data, decayed to the clock of the row it precedes. Means and
 /// centred co-moments do not move under decay; only the two weight sums do,
 /// which is why a snapshot is this and not a whole accumulator.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
 pub struct Moments {
     pub w: f64,
     pub m: Vec<f64>,
@@ -1477,6 +1531,8 @@ pub struct Moments {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub q: Option<f64>,
 }
+
+crate::clone_fields!(Moments { w, m, c, rows, q });
 
 impl Moments {
     /// The accumulator as it stands, decayed by `lam` -- what the snapshot
@@ -1717,6 +1773,9 @@ impl<T> Clone for Kept<T> {
     fn clone(&self) -> Self {
         Self(None)
     }
+
+    /// Scratch, not state: the destination keeps its own to write over.
+    fn clone_from(&mut self, _: &Self) {}
 }
 
 impl<T> PartialEq for Kept<T> {

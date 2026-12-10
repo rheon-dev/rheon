@@ -663,8 +663,19 @@ pub(crate) fn min_weight_of(own: &[f64], min_weight: f64, j: usize) -> f64 {
 /// to its own clone, as the readiness shares' NaN would (`ewridge`'s
 /// `same_bits`). `robust`'s data shares ride on it too (task 116), the
 /// intercept's NaN being their rule.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Default)]
 pub(crate) struct Fit<T>(pub(crate) T);
+
+/// Its value cloned into the destination's ([`crate::clone_fields`]).
+impl<T: Clone> Clone for Fit<T> {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
+    }
+
+    fn clone_from(&mut self, source: &Self) {
+        self.0.clone_from(&source.0);
+    }
+}
 
 impl Serialize for Fit<Vec<Vec<f64>>> {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {

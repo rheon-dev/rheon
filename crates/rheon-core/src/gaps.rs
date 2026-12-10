@@ -120,7 +120,7 @@ pub(crate) fn decay_into(lam: f64, history: f64, w: f64) -> f64 {
 /// steps a Gram over those rows takes, so under `own_rows` it is the Gram's
 /// mean to the bit, and a row the target misses leaves it exactly where it
 /// was.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Cross {
     pub(crate) w: f64,
     pub(crate) m: Vec<f64>,
@@ -151,6 +151,19 @@ pub(crate) struct Cross {
     #[serde(default)]
     pub(crate) n: u64,
 }
+
+crate::clone_fields!(Cross {
+    w,
+    m,
+    mj,
+    my,
+    c,
+    m_lo,
+    my_lo,
+    mj_lo,
+    nj,
+    n
+});
 
 impl Cross {
     pub(crate) fn new(n_targets: usize, k: usize) -> Self {
@@ -432,8 +445,19 @@ impl Cross {
 /// Per-Gram scratch for one row: whether any of its targets is present
 /// ([`PRESENT`]) and whether any is absent ([`ABSENT`]). Not state: equal
 /// whatever it holds, and never written.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Default)]
 struct Flags(Vec<u8>);
+
+/// Its buffer cloned into the destination's ([`crate::clone_fields`]).
+impl Clone for Flags {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
+    }
+
+    fn clone_from(&mut self, source: &Self) {
+        self.0.clone_from(&source.0);
+    }
+}
 
 impl PartialEq for Flags {
     fn eq(&self, _: &Self) -> bool {
@@ -450,7 +474,7 @@ const ABSENT: u8 = 2;
 /// Gram's weight is each of its targets' weight to the bit: the two take the
 /// same steps from the same start, the Gram's by [`EwCov::update`] and
 /// [`EwCov::skip`], the target's by [`Acc::learn`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Grams {
     pub(crate) grams: Vec<EwCov>,
     /// The Gram each target reads, an index into `grams`.
@@ -458,6 +482,8 @@ pub(crate) struct Grams {
     #[serde(skip)]
     flags: Flags,
 }
+
+crate::clone_fields!(Grams { grams, of, flags });
 
 impl Grams {
     /// `windowed` says whether the owner has a window, the one reader of
@@ -697,11 +723,13 @@ fn empty_into(cov: &EwCov, out: &mut EwCov, work: &mut TruncWork) {
 }
 
 /// [`Grams`] as a window's snapshot holds them.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct GramsSnap {
     grams: Vec<Moments>,
     of: Vec<usize>,
 }
+
+crate::clone_fields!(GramsSnap { grams, of });
 
 crate::pack_fields!(GramsSnap { grams, of });
 
@@ -842,7 +870,7 @@ impl crate::Footprint for AccSnap {
 
 /// A regression's accumulators over its rows: its Grams, and per target its
 /// weight, cross-moments and moments. The live ones, and a session twin's.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Acc {
     pub(crate) grams: Grams,
     /// Per target, the weight of the rows it was present on.
@@ -865,6 +893,15 @@ pub(crate) struct Acc {
     #[serde(default, skip_serializing_if = "Held::is_empty")]
     pub(crate) held: Held,
 }
+
+crate::clone_fields!(Acc {
+    grams,
+    wj,
+    cross,
+    tm,
+    scratch,
+    held
+});
 
 impl Acc {
     pub(crate) fn new(n_targets: usize, k: usize, block_rows: usize, windowed: bool) -> Self {
@@ -1391,8 +1428,19 @@ pub(crate) struct RowTarget {
 
 /// [`RowTarget`]s of the row being learned. Not state: equal whatever it
 /// holds, and never written.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Default)]
 struct Scratch(Vec<RowTarget>);
+
+/// Its buffer cloned into the destination's ([`crate::clone_fields`]).
+impl Clone for Scratch {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
+    }
+
+    fn clone_from(&mut self, source: &Self) {
+        self.0.clone_from(&source.0);
+    }
+}
 
 impl PartialEq for Scratch {
     fn eq(&self, _: &Self) -> bool {
@@ -1417,7 +1465,7 @@ impl PartialEq for Scratch {
 /// none: its targets were current through every held row, so their values
 /// start with the next row, a suffix of the block (and so a target's are
 /// after a decay that forgets its history, [`decay_into`]).
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 pub(crate) struct Held {
     /// NaN where a target learns nothing from a row, so tagged in JSON.
     #[serde(with = "crate::humanfloat::vec_vec_f64_or_tag")]
@@ -1427,6 +1475,14 @@ pub(crate) struct Held {
     my: Vec<f64>,
     my_lo: Vec<f64>,
 }
+
+crate::clone_fields!(Held {
+    y,
+    hist,
+    w_end,
+    my,
+    my_lo
+});
 
 impl Held {
     /// Whether no target holds a value: what a state between blocks, or of
@@ -1905,7 +1961,7 @@ fn accumulate(b: &Block<'_>, parts: &[Part], s_acc: &mut [f64], g_acc: &mut [f64
 const FOLD_BAND_MIN: usize = 256;
 
 /// [`Acc`] as a window's snapshot holds it: decayed to the row it precedes.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct AccSnap {
     grams: GramsSnap,
     wj: Vec<f64>,
@@ -1918,6 +1974,13 @@ pub(crate) struct AccSnap {
     #[serde(default)]
     pub(crate) tm: Option<TargetMoments>,
 }
+
+crate::clone_fields!(AccSnap {
+    grams,
+    wj,
+    cross,
+    tm
+});
 
 impl AccSnap {
     /// Per target, the rows of positive weight it was present on before the

@@ -57,8 +57,19 @@ const UP: f64 = 1.0 + 1.0 / (1u64 << 46) as f64;
 const ALPHA_MIN: f64 = f64::from_bits((1023 - 900) << 52);
 
 /// `e`, one number per feature; empty where it is not known.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Default)]
 pub(crate) struct MergeBound(Vec<f64>);
+
+/// Its buffer cloned into the destination's ([`crate::clone_fields`]).
+impl Clone for MergeBound {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
+    }
+
+    fn clone_from(&mut self, source: &Self) {
+        self.0.clone_from(&source.0);
+    }
+}
 
 impl PartialEq for MergeBound {
     fn eq(&self, _: &Self) -> bool {

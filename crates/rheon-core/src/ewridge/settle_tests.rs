@@ -195,3 +195,61 @@ fn a_learned_row_handed_the_reads_copy_is_left_as_stamp_next_leaves_it() {
     }
     assert!(taken > 40, "the copy is handed on most rows: {taken}");
 }
+
+/// PLAN 688's cost: a read's copy made over the last one
+/// (`read_copy_reusing`) is checked, wherever the tests run, against the
+/// copy made afresh (`same_copy`), in its state's bytes and every field.
+/// Driven here through each kind of read that makes one: rows of weight 0
+/// between learned rows (a masked stream), a long run of reads past the
+/// newest row whose cut moves (a `predict` stream), and reads past the
+/// whole window (emptied), under both edges; and the reused copy's read is
+/// the fresh one's to the bit.
+#[test]
+fn a_copy_made_over_the_last_is_the_copy_made_afresh() {
+    let mut reused = 0;
+    for closed in [crate::WindowClosed::Right, crate::WindowClosed::Both] {
+        for every in [1, 3] {
+            let mut m = EwRidge::new(cfg(every)).unwrap();
+            m.set_window_closed(closed);
+            let mut old: Option<EwRidge> = None;
+            let mut read = |m: &EwRidge, now: Stamp, old: &mut Option<EwRidge>| {
+                let copy = match old.take() {
+                    Some(o) => {
+                        reused += 1;
+                        m.read_copy_reusing(now, o)
+                    }
+                    None => m.read_copy_at(now),
+                };
+                let fresh = m.read_copy_at(now);
+                assert_eq!(copy.is_some(), fresh.is_some());
+                if let (Some(c), Some(f)) = (&copy, &fresh) {
+                    let x = [0.3, 0.7];
+                    let (mut a, mut b) = (Step::default(), Step::default());
+                    c.predict_into(&x, 0.0, &mut a);
+                    f.predict_into(&x, 0.0, &mut b);
+                    same(&a, &b, &format!("{closed:?}, every {every}"));
+                }
+                if copy.is_some() {
+                    *old = copy;
+                }
+            };
+            let mut clock = 0.0;
+            // Masked: three reads of weight 0 between learned rows.
+            for i in 0..50 {
+                let (x, y, d) = row(i);
+                for r in 1..4 {
+                    read(&m, Stamp::from(clock + 0.25 * r as f64 * d), &mut old);
+                }
+                clock += d;
+                m.stamp_next(Stamp::from(clock));
+                m.step(&x, &[Some(y)], d, 1.0);
+            }
+            // Predict: reads walking past the newest row, the cut moving,
+            // and on past the window, where it is read empty.
+            for j in 1..60 {
+                read(&m, Stamp::from(clock + 0.2 * j as f64), &mut old);
+            }
+        }
+    }
+    assert!(reused > 400, "copies made over the last: {reused}");
+}

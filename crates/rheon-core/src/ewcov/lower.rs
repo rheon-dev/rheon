@@ -35,7 +35,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 /// build that rounded the upper triangle on its own loads as its lower
 /// triangle mirrored. A file whose matrix is no square, a damaged state's,
 /// is kept as it was written, for its owner's shape check to refuse.
-#[derive(Clone, Default)]
+#[derive(Default)]
 pub struct LowerTriangle {
     /// The side, `k`; 0 in a damaged matrix.
     k: usize,
@@ -45,6 +45,8 @@ pub struct LowerTriangle {
     /// square, the `n` numbers as written.
     v: Vec<f64>,
 }
+
+crate::clone_fields!(LowerTriangle { k, n, v });
 
 /// Where row `i` of a packed lower triangle starts.
 #[inline]

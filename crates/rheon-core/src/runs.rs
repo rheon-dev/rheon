@@ -28,7 +28,7 @@ use serde::{Deserialize, Serialize};
 /// and the learned-row index that started the run, `u64::MAX` before its
 /// first learned row (the module docs). Empty in a state written before the
 /// runs, which knew nothing of them: the next learned row starts every one.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Runs {
     #[serde(default)]
     x: Vec<f64>,
@@ -39,6 +39,8 @@ pub struct Runs {
     #[serde(default)]
     off: bool,
 }
+
+crate::clone_fields!(Runs { x, start, off });
 
 impl Runs {
     pub fn new(k: usize) -> Self {

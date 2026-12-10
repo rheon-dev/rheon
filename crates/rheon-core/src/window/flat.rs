@@ -274,6 +274,31 @@ impl<S: Pack + super::Footprint + Clone> Offer<S> for S {
     }
 }
 
+/// `Clone` for a struct, field by field, with a `clone_from` that clones each
+/// field from the source's into the destination's, so a value cloned into one
+/// of its shape keeps every allocation the two share a size for (PLAN 688's
+/// cost: a read's copy of a model made over the last one). Every field must
+/// be named: the struct is taken apart whole in both, so a field added to it
+/// and not here does not compile.
+#[macro_export]
+macro_rules! clone_fields {
+    ($t:ident $(<$($g:ident),+>)? { $($f:ident),* $(,)? }) => {
+        impl$(<$($g: Clone),+>)? Clone for $t$(<$($g),+>)? {
+            #[inline]
+            fn clone(&self) -> Self {
+                let $t { $($f),* } = self;
+                $t { $($f: Clone::clone($f)),* }
+            }
+
+            #[inline]
+            fn clone_from(&mut self, source: &Self) {
+                let $t { $($f),* } = self;
+                $( Clone::clone_from($f, &source.$f); )*
+            }
+        }
+    };
+}
+
 /// [`Pack`] for a struct, field by field in the order named: every field must
 /// be named, since the struct is taken apart and built again whole.
 #[macro_export]
@@ -703,6 +728,35 @@ impl<S> Ring<S> {
     /// The oldest snapshot.
     pub(super) fn front(&self) -> Option<&Entry<S>> {
         self.front.as_ref()
+    }
+
+    /// Hold `e` alone, as [`Self::new`] then [`Self::push_back`] of a clone
+    /// of it would, the boundary held cloned over this one's.
+    pub(super) fn hold_only(&mut self, e: &Entry<S>)
+    where
+        S: Clone,
+    {
+        let Ring {
+            front,
+            runs,
+            later,
+            blocks,
+            head,
+            words,
+            newest,
+            shaped,
+        } = self;
+        runs.clear();
+        *later = 0;
+        blocks.clear();
+        *head = 0;
+        *words = 0;
+        *newest = Some((e.clock, e.stamp));
+        *shaped = false;
+        match front {
+            Some(f) => f.clone_from(e),
+            None => *front = Some(e.clone()),
+        }
     }
 
     /// A newest block with room for `n` more words: the one there, or a
