@@ -4664,10 +4664,10 @@ why = """`n` here is `self.n + o.n` with `self.n == 0`, which is `o.n`, the fiel
 
 [[equivalent]]
 file = "crates/rheon-polars/src/bank/cap_prepass.rs"
-function = "refusal"
-mutation = "replace < with <="
-line_has = "let first = |a: Refused, b: Refused| if (b.0, b.1) < (a.0, a.1) { b } else { a };"
-why = """`first` is given the refusals of two different groups, whose rows are two different rows of the chunk, so `(row, spec)` never ties"""
+function = "first_refusal"
+mutation = "replace <= with <"
+line_has = "Some(a) if (a.0, a.1) <= (b.0, b.1) => a,"
+why = """the fold compares the refusals of two different groups, whose rows are two different rows of the chunk, so `(row, spec)` never ties"""
 
 [[equivalent]]
 file = "crates/rheon-polars/src/checks.rs"
