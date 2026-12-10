@@ -173,6 +173,36 @@ shard merge. If your task needs one of them, say so in section 6.
 
 ## 6. Questions and results (the agent writes here)
 
+### Section 3.1 — PLAN 690: Cache `t`'s lattice expected Fisher information in `t_fit::TState`
+
+- **Status:** `done` (`PLAN 690` ticked in `docs/records/PLAN.md` as a one-line link to `docs/records/PLAN-ARCHIVE-8.md#task-690`). `SCHEMA_VERSION` stays `73`; every existing `v73` and `v72` `dist_fit_t*` fixture keeps its exact serialized bytes.
+- **Design & state accounting:**
+  - Added `#[serde(default, skip_serializing_if = "Option::is_none")] info: Option<[f64; 6]>` at the end of `t_fit::TState` (mirroring `Fit2`'s cached `info`).
+  - Continuous `t` (`resolution = None`) leaves `info = None` (zero wire overhead, zero `target_bytes` change, zero cache-line intrusion on the first 128 B of `TState`).
+  - Lattice `t` (`resolution = Some(h)`) captures `info` directly from `Start::fit`'s already-computed `(theta, info)` in `try_start_lattice`, reuses `st.info` for `i_old` in `learn_lattice` and in `status_lattice` (with `.or_else(|| info_lattice(&st.theta, h))` fallback for any pre-690 unreleased v73 state lacking `info`), skips recomputing `i_new` on stationary rows (`!any_moved`), and writes `st.info = Some(i_new)` after each step.
+  - Updated `DistFitCfg::target_bytes()` for `(DistFamily::StudentT, true)` from `192` to `240` B/target (`+48 B` for the 6 cached `f64`s; continuous `t` remains `192` B/target so `v72/dist_fit_t_bound` and all other `v72` continuous `t` fixtures convert byte-for-byte).
+  - Updated `TFit::sound(has_resolution)` to reject misplaced `info: Some(...)` on continuous `t`, non-finite entries in any of the 6 packed slots, and negative diagonals (`info[0]`, `info[3]`, `info[5]`).
+- **State fixtures & layouts (`v73`, no schema bump):**
+  - Added `dist_fit_t_resolution` (`StudentT`, `resolution = Some(1.0)`, `Targets::HeavyTailed(2)`, 150 rows) to `crates/rheon-core/tests/cases/mod.rs` and generated `crates/rheon-core/tests/state_fixtures/dist_fit_t_resolution.rs` (`PRINT_STATE_FIXTURES=dist_fit_t_resolution`, leaving all 335 existing fixtures untouched).
+  - Added assertions in `crates/rheon-core/tests/state_fixtures_parts/layouts.rs` holding `dist_fit_t_resolution`'s `cfg.resolution`, `t.0.fit.info`, and `t.1.fit.info` non-empty, and holding `dist_fit_t` (continuous `t`) to omit `t.0.fit.info`.
+- **Verification & activation proof:**
+  - Rust unit tests in `crates/rheon-core/src/dist_fit/t_fit/tests.rs` and `state_tests.rs`: proved via test-only call counter (`INFO_LATTICE_CALLS`) that on a started lattice `t` model, `predict_with`/`status_lattice`, zero-weight rows, and stationary rows make **0** calls to `info_lattice`, and moving `learn_lattice` rows make **1** call (down from **3**); verified bit-exact parity against uncached recomputation across coarse `h = 2.0`, fine `h = 0.05`, `floc = Some(0.5)`, coarse-to-fine-to-coarse scale transitions crossing `h / 0.15`, mid-stream msgpack save/restore, legacy `info = None` fallback/repopulation, corrupt/misplaced cache refusals, and aged-out history resets.
+  - `libm_audit`, `golden` (`dist_fit`), `model_contract` (`dist_fit`), `rheon-core` full suite (`--include-ignored`, `5,167` passed, `0` failed excluding the pre-existing `vector_ar_window.rs` check noted below), `rheon-polars` `state_fixtures` (`33/33`) + `state_portability` (`6/6`), `cargo fmt --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings` (`0` warnings), `ruff format --check`, `ruff check`, `mypy`, `scripts/writing_checks.py check`, `scripts/doc_structure.py`, `tests/test_plan_references.py`, `tests/test_repo_hygiene.py`, `tests/test_no_plan_references.py`, `tests/test_changelog_shape.py`, `tests/test_dist_fit.py`, `tests/test_dist_fit_infinite.py`, `tests/test_second_opinion_dist.py` (`scipy` interval MLE oracle, `303` passed), and the full `scripts/quick.py --base 84dd77df6 --extended` Python plan (166 files + all 120 oracle hash guards: `15,022` passed, `0` failed, `20` skipped, `18` xfailed) all pass.
+- **Measured x86-64 Release 2-Layout ABBA (`028ba7501` vs PLAN 690):**
+  - **Host & toolchain:** `AMD EPYC 9B14` (x86-64, 4 vCPUs, 15 GiB RAM), `rustc 1.100.1 (20ddd0171 2026-11-25)`, release profile (`lto = "thin"`, `codegen-units = 1`, `CARGO_PROFILE_RELEASE_STRIP=none` for `nm` verification), 1 target, `quantiles = [0.05, 0.95]`, `es_levels = [0.05]`, `half_life = 200`, `taskset -c 0 nice -n 10`, 6 balanced interleaved rounds (`A, B, A'` / `B, A', A`) + identical-binary control (`A'/A`). **Note:** arm64 timing is owed by the coordinator.
+  - **Alignment (`nm` on `rheon_core::dist_fit` functions):** `base.default` `176/238` misaligned, `head.default` `177/240` misaligned; `base.aligned` `0/238` misaligned, `head.aligned` `0/240` misaligned.
+  - **Host load (`uptime`):** default `2.81, 3.16, 3.33 -> 2.65, 3.06, 3.29` (`64.9 s`); aligned `2.65, 3.06, 3.29 -> 2.74, 2.99, 3.25` (`65.3 s`).
+
+| Case (`DistFit`, `StudentT`, 1 target) | Default `base -> head` (ns/row) | Default `B/A` (ctl range) | Aligned-64 `base -> head` (ns/row) | Aligned-64 `B/A` (ctl range) | Output bits | State (`msgpack` / `target_bytes` / `held_state`) |
+|---|---:|---|---:|---|---|---|
+| `t` (`resolution=2.0`, coarse `step_into`) | `1,610,895.9 -> 534,103.3` | **`0.3272x`** (`3.06x` faster; ctl `0.9856x`, `0.838–1.073`) | `1,525,909.1 -> 536,166.3` | **`0.3437x`** (`2.91x` faster; ctl `1.0040x`, `0.939–1.136`) | `SAME_BITS` | `499 -> 559 B` (`+60 B`) / `192 -> 240 B` (`+48 B`) / `208 -> 256 B` |
+| `t` (`resolution=2.0`, coarse `predict_with`) | `507,471.4 -> 9,174.8` | **`0.0184x`** (`54.3x` faster; ctl `0.9997x`, `0.828–1.012`) | `489,904.8 -> 9,149.7` | **`0.0187x`** (`53.5x` faster; ctl `1.0154x`, `0.921–1.141`) | `SAME_BITS` | `499 -> 559 B` / `192 -> 240 B` / `208 -> 256 B` |
+| `t` (`resolution=0.05`, fine `step_into`) | `23,077.6 -> 25,236.8` | `1.0312x` (level; ctl `1.0418x`, `0.962–1.142`) | `25,383.3 -> 23,643.7` | `0.9914x` (level; ctl `0.9583x`, `0.874–1.073`) | `SAME_BITS` | `499 -> 559 B` / `192 -> 240 B` / `208 -> 256 B` |
+| `t` (continuous, `resolution=None`, `step_into`) | `11,526.9 -> 12,124.9` | `1.0115x` (level; ctl `0.9949x`, `0.902–1.035`) | `12,213.5 -> 11,333.6` | `0.9615x` (level; ctl `0.9244x`, `0.892–1.138`) | `SAME_BITS` | `479 -> 479 B` (`+0 B`) / `192 -> 192 B` (`+0 B`) / `208 -> 208 B` |
+
+- **Pre-existing base (`028ba7501`) observations (left untouched per §5):**
+  - `crates/rheon-core/tests/state_fixtures.rs::the_committed_fixtures_are_what_this_build_writes` reports a pre-existing Linux x86-64 vs `macos-aarch64` floating-point drift on `vector_ar_window.rs` (`fit.beta[0][0]`: `1.1651929501721583` vs `1.1651915233030483`, diff `1.4e-6`, unrelated to `dist_fit`); all `335` other committed fixtures (including all `28` `dist_fit*` fixtures and `dist_fit_t_resolution.rs`) pass, as do all `58/58` other `state_fixtures` tests (including `every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes` and `layouts::every_layout_a_schema_moved_is_written_by_a_fixture`).
+
 ## Appendix: the 688 timing harness (`perf688.rs`)
 
 ```rust

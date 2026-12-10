@@ -131,6 +131,11 @@ struct TState {
     c_t: [f64; 6],
     /// The trusted weight `W_T`.
     w_t: f64,
+    /// Cached expected lattice Fisher information `I_h(θ)` per unit weight,
+    /// packed `[00, 01, 02, 11, 12, 22]`, kept under `resolution = Some(h)`
+    /// (`None` in continuous mode so continuous `t` states keep their exact bytes).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    info: Option<[f64; 6]>,
 }
 
 impl TState {
@@ -340,9 +345,18 @@ fn eval_lattice(y: f64, theta: &[f64; 3], h: f64) -> Option<(f64, [f64; 3])> {
     )
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Count of `info_lattice` evaluations on the current thread, used by unit
+    /// tests to prove the lattice information cache avoids recomputation.
+    static INFO_LATTICE_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Phase-averaged lattice expected Fisher information of Student's t at `theta`
 /// and step `h`, per unit weight.
 fn info_lattice(theta: &[f64; 3], h: f64) -> Option<[f64; 6]> {
+    #[cfg(test)]
+    INFO_LATTICE_CALLS.with(|c| c.set(c.get() + 1));
     let [loc, ln_s, eta] = *theta;
     let s = libm::exp(ln_s);
     if !(s > 0.0 && s.is_finite()) {
@@ -455,6 +469,7 @@ impl TFit {
             g_t: [0.0; 3],
             c_t: [0.0; 6],
             w_t: 0.0,
+            info: None,
         });
         self.start = Start::default();
         true
@@ -563,7 +578,7 @@ impl TFit {
     ) -> bool {
         self.start.push(y, w, bound);
         let lik = TLatticeLikelihood { h };
-        let Some((theta, _)) = self.start.fit(&lik, floc) else {
+        let Some((theta, info)) = self.start.fit(&lik, floc) else {
             return false;
         };
         self.fit = Some(TState {
@@ -572,6 +587,7 @@ impl TFit {
             g_t: [0.0; 3],
             c_t: [0.0; 6],
             w_t: 0.0,
+            info: Some(info),
         });
         self.start = Start::default();
         true
@@ -584,7 +600,7 @@ impl TFit {
         let Some(mut e) = eval_lattice(y, &st.theta, h) else {
             return;
         };
-        let Some(i_old) = info_lattice(&st.theta, h) else {
+        let Some(i_old) = st.info.or_else(|| info_lattice(&st.theta, h)) else {
             return;
         };
         let i_old_m = full(&i_old);
@@ -599,6 +615,7 @@ impl TFit {
             w * ll - 0.5 * (d[0] * hd[0] + d[1] * hd[1] + d[2] * hd[2])
         };
         let mut val = value(e.0, &cur);
+        let mut any_moved = false;
         for _ in 0..MAX_NEWTON {
             let hd = mat_vec(&prior, &delta(&cur));
             let gr = [0, 1, 2].map(|k| w * e.1[k] - hd[k]);
@@ -631,6 +648,7 @@ impl TFit {
                         val = v;
                         e = ec;
                         moved = true;
+                        any_moved = true;
                         break;
                     }
                 }
@@ -640,15 +658,19 @@ impl TFit {
                 break;
             }
         }
-        let (cur, i_new) = match info_lattice(&cur, h) {
-            Some(i) => (cur, i),
-            None => match eval_lattice(y, &theta, h) {
-                Some(e0) => {
-                    e = e0;
-                    (theta, i_old)
-                }
-                None => return,
-            },
+        let (cur, i_new) = if !any_moved {
+            (theta, i_old)
+        } else {
+            match info_lattice(&cur, h) {
+                Some(i) => (cur, i),
+                None => match eval_lattice(y, &theta, h) {
+                    Some(e0) => {
+                        e = e0;
+                        (theta, i_old)
+                    }
+                    None => return,
+                },
+            }
         };
         let row = Row {
             step: delta(&cur),
@@ -658,6 +680,7 @@ impl TFit {
             moved: Some((i_new.map(|v| v * st.w_t), i_old.map(|v| v * st.w_t))),
         };
         st.theta = cur;
+        st.info = Some(i_new);
         st.trusted().take(&row, &cur, &i_new);
     }
 
@@ -666,7 +689,7 @@ impl TFit {
         let Some(st) = &self.fit else {
             return TStatus::NotConverged;
         };
-        let Some(unit) = info_lattice(&st.theta, h) else {
+        let Some(unit) = st.info.or_else(|| info_lattice(&st.theta, h)) else {
             return TStatus::NotConverged;
         };
         let bounds = bounds(&st.theta, fixed_loc);
@@ -720,7 +743,7 @@ impl TFit {
 
     /// Whether the state's numbers are of a shape and kind a fit can hold:
     /// a restored file's check.
-    pub(super) fn sound(&self) -> bool {
+    pub(super) fn sound(&self, has_resolution: bool) -> bool {
         (0.0..=1.0 + 1e-12).contains(&self.kappa)
             && self.start.sound(3)
             && self.fit.as_ref().is_none_or(|f| {
@@ -733,6 +756,16 @@ impl TFit {
                         .chain(&f.c_t)
                         .chain([&f.w_t])
                         .all(|v| v.is_finite())
+                    && match f.info {
+                        None => true,
+                        Some(info) => {
+                            has_resolution
+                                && info.iter().all(|v| v.is_finite())
+                                && info[0] >= 0.0
+                                && info[3] >= 0.0
+                                && info[5] >= 0.0
+                        }
+                    }
             })
     }
 }

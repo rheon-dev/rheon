@@ -904,3 +904,341 @@ fn a_change_of_spread_is_withheld_while_the_new_rows_pull_against_the_old() {
         assert!(checked > 0, "seed {seed}");
     }
 }
+
+fn reset_info_lattice_calls() -> usize {
+    INFO_LATTICE_CALLS.with(|c| {
+        let prev = c.get();
+        c.set(0);
+        prev
+    })
+}
+
+fn lattice_cfg(hl: f64, h: f64, floc: Option<f64>) -> DistFitCfg {
+    DistFitCfg {
+        floc,
+        resolution: Some(h),
+        ..cfg(hl)
+    }
+}
+
+/// Under lattice `resolution`, `TState::info` caches `info_lattice(&theta, h)`
+/// from the start and after every parameter move: `predict_with`, `status_lattice`,
+/// zero-weight rows, and stationary rows make 0 calls to `info_lattice`; moving
+/// `learn_lattice` rows make 1 call (instead of 3); and every output bit is
+/// identical to recomputing `info_lattice` from scratch on every call.
+#[test]
+fn lattice_info_is_cached_and_matches_recomputation_to_the_bit() {
+    for (h, floc) in [(2.0, None), (0.05, None), (2.0, Some(0.5))] {
+        let mut r = Lcg(313);
+        let ys: Vec<f64> = (0..180)
+            .map(|_| {
+                let raw = 0.5 + 1.5 * r.t(4);
+                (raw / h).round() * h
+            })
+            .collect();
+        let c = lattice_cfg(200.0, h, floc);
+        let mut cached = DistFit::new(c.clone()).unwrap();
+        let mut uncached = DistFit::new(c).unwrap();
+        let mut started_checked = false;
+        let mut moving_steps = 0usize;
+        for (i, &y) in ys.iter().enumerate() {
+            // Force `uncached` to recompute `info_lattice` in both `status_lattice`
+            // and `learn_lattice` (the pre-PLAN-690 behavior).
+            if let Some(st) = uncached.t[0].fit.as_mut() {
+                st.info = None;
+            }
+            let was_started = cached.t[0].started();
+            // `predict_with` / `status_lattice` on a started cached model must make 0 calls.
+            reset_info_lattice_calls();
+            let p_cached = cached.predict_with(&[], &[Some(y)], 1.0);
+            let predict_calls = reset_info_lattice_calls();
+            let p_uncached = uncached.predict_with(&[], &[Some(y)], 1.0);
+            assert_eq!(
+                bits(&p_cached),
+                bits(&p_uncached),
+                "h={h} floc={floc:?} row {i} predict"
+            );
+            if was_started {
+                assert_eq!(predict_calls, 0, "h={h} floc={floc:?} row {i} predict");
+            }
+
+            let w = if i % 19 == 18 { 0.0 } else { 1.0 };
+            let theta_before = cached.t[0].theta();
+            reset_info_lattice_calls();
+            let s_cached = cached.step(&[], &[Some(y)], 1.0, w);
+            let step_calls = reset_info_lattice_calls();
+            let s_uncached = uncached.step(&[], &[Some(y)], 1.0, w);
+            assert_eq!(
+                bits(&s_cached),
+                bits(&s_uncached),
+                "h={h} floc={floc:?} row {i} step"
+            );
+            assert_eq!(cached.t[0].theta(), uncached.t[0].theta());
+
+            if !was_started && cached.t[0].started() {
+                // Immediately after `try_start_lattice`, the cache is already populated.
+                let st = cached.t[0].fit.as_ref().unwrap();
+                let fresh = info_lattice(&st.theta, h);
+                assert_eq!(st.info, fresh, "h={h} floc={floc:?} right after start");
+                assert!(st.info.is_some());
+                started_checked = true;
+            } else if was_started {
+                let st = cached.t[0].fit.as_ref().unwrap();
+                if w == 0.0 {
+                    assert_eq!(step_calls, 0, "zero-weight row must not call info_lattice");
+                } else if theta_before != Some(st.theta) {
+                    assert_eq!(
+                        step_calls, 1,
+                        "moving row must call info_lattice once (only for i_new)"
+                    );
+                    moving_steps += 1;
+                } else {
+                    assert_eq!(
+                        step_calls, 0,
+                        "stationary row must not recompute info_lattice"
+                    );
+                }
+                let fresh = info_lattice(&st.theta, h);
+                assert_eq!(
+                    st.info.map(|a| a.map(f64::to_bits)),
+                    fresh.map(|a| a.map(f64::to_bits)),
+                    "h={h} floc={floc:?} row {i} cached info vs fresh"
+                );
+            }
+        }
+        assert!(started_checked, "h={h} floc={floc:?} never started");
+        assert!(
+            moving_steps > 20,
+            "h={h} floc={floc:?} moving={moving_steps}"
+        );
+
+        // Explicit stationary row (`!any_moved`): a tiny weight at the current
+        // location with zero score along `loc` and step below `1e-15 * w` or no
+        // ascent leaves `theta` untouched and makes 0 calls to `info_lattice`.
+        let mut stat_cached = cached.clone();
+        let mut stat_uncached = cached.clone();
+        stat_uncached.t[0].fit.as_mut().unwrap().info = None;
+        let th_before = stat_cached.t[0].theta().unwrap();
+        reset_info_lattice_calls();
+        // Weight tiny enough relative to `w_before` that `0.5 * dec <= 1e-15 * w`.
+        let s1 = stat_cached.step(&[], &[Some(th_before[0])], 1.0, 1e-20);
+        let stat_calls = reset_info_lattice_calls();
+        let s2 = stat_uncached.step(&[], &[Some(th_before[0])], 1.0, 1e-20);
+        assert_eq!(stat_cached.t[0].theta(), Some(th_before));
+        assert_eq!(stat_calls, 0, "h={h} floc={floc:?} stationary step");
+        assert_eq!(bits(&s1), bits(&s2));
+        assert_eq!(stat_cached.t[0].fit, stat_uncached.t[0].fit);
+    }
+}
+
+/// Save/restore mid-stream under lattice `resolution` matches an uninterrupted
+/// run to the bit; a state saved without `info` (pre-cache schema 73) loads,
+/// predicts to the bit via fallback, and repopulates `info` on the next learned
+/// row; continuous `t` leaves `info` absent from serialized msgpack bytes.
+#[test]
+fn lattice_info_cache_survives_save_load_chunks_and_legacy_none_state() {
+    let h = 2.0;
+    for floc in [None, Some(0.5)] {
+        let mut r = Lcg(419);
+        let ys: Vec<f64> = (0..180)
+            .map(|_| ((0.5 + 1.5 * r.t(4)) / h).round() * h)
+            .collect();
+        let c = lattice_cfg(200.0, h, floc);
+        let mut whole = DistFit::new(c.clone()).unwrap();
+        let mut first_started = None;
+        let want: Vec<Step> = ys
+            .iter()
+            .enumerate()
+            .map(|(i, &y)| {
+                let s = whole.step(&[], &[Some(y)], 1.0, 1.0);
+                if first_started.is_none() && whole.t[0].started() {
+                    first_started = Some(i + 1);
+                }
+                s
+            })
+            .collect();
+        let start_cut = first_started.expect("lattice t started");
+
+        for cut in [5, start_cut, start_cut + 40] {
+            let mut m = DistFit::new(c.clone()).unwrap();
+            let mut got: Vec<Step> = ys[..cut]
+                .iter()
+                .map(|&y| m.step(&[], &[Some(y)], 1.0, 1.0))
+                .collect();
+            let bytes = rmp_serde::to_vec_named(&m.state()).unwrap();
+            let restored_state: State = rmp_serde::from_slice(&bytes).unwrap();
+            let mut resumed = DistFit::restore(&restored_state).unwrap();
+            assert_eq!(rmp_serde::to_vec_named(&resumed.state()).unwrap(), bytes);
+            got.extend(
+                ys[cut..]
+                    .iter()
+                    .map(|&y| resumed.step(&[], &[Some(y)], 1.0, 1.0)),
+            );
+            for (i, (a, b)) in want.iter().zip(&got).enumerate() {
+                assert_eq!(bits(a), bits(b), "floc={floc:?} cut={cut} row={i}");
+            }
+            assert_eq!(resumed, whole);
+        }
+
+        // Legacy state lacking cached `info` (`info: None`) under `resolution = Some(h)`.
+        let cut = start_cut + 40;
+        let mut legacy = DistFit::new(c.clone()).unwrap();
+        for &y in &ys[..cut] {
+            legacy.step(&[], &[Some(y)], 1.0, 1.0);
+        }
+        legacy.t[0].fit.as_mut().unwrap().info = None;
+        let legacy_bytes = rmp_serde::to_vec_named(&legacy.state()).unwrap();
+        let legacy_val = rmpv::decode::read_value(&mut legacy_bytes.as_slice()).unwrap();
+        assert!(
+            !format!("{legacy_val:?}").contains("\"info\""),
+            "None info must be skipped in msgpack"
+        );
+        let state: State = rmp_serde::from_slice(&legacy_bytes).unwrap();
+        let mut resumed = DistFit::restore(&state).unwrap();
+        assert!(resumed.t[0].fit.as_ref().unwrap().info.is_none());
+        // `predict_with` falls back to `info_lattice` and matches bit-for-bit.
+        reset_info_lattice_calls();
+        let p_legacy = resumed.predict_with(&[], &[Some(ys[cut])], 1.0);
+        assert_eq!(reset_info_lattice_calls(), 1);
+        assert_eq!(bits(&p_legacy), bits(&want[cut]));
+        // Learning the next row populates `st.info`, and the rest matches bit-for-bit.
+        let s_first = resumed.step(&[], &[Some(ys[cut])], 1.0, 1.0);
+        assert_eq!(bits(&s_first), bits(&want[cut]));
+        assert!(resumed.t[0].fit.as_ref().unwrap().info.is_some());
+        for (i, &y) in ys[cut + 1..].iter().enumerate() {
+            let s = resumed.step(&[], &[Some(y)], 1.0, 1.0);
+            assert_eq!(bits(&s), bits(&want[cut + 1 + i]));
+        }
+        assert_eq!(resumed, whole);
+    }
+
+    // Continuous `t` (`resolution: None`) keeps `info: None` and omits it on wire.
+    let (cont, _) = fitted(200.0);
+    assert!(cont.t[0].fit.as_ref().unwrap().info.is_none());
+    let cont_bytes = rmp_serde::to_vec_named(&cont.state()).unwrap();
+    let cont_val = rmpv::decode::read_value(&mut cont_bytes.as_slice()).unwrap();
+    assert!(!format!("{cont_val:?}").contains("\"info\""));
+}
+
+/// Crossing the coarse/fine lattice threshold (`h / scale == 0.15`) in both
+/// directions updates `TState::info` cleanly to match fresh `info_lattice`
+/// bit-for-bit on every row.
+#[test]
+fn lattice_info_cache_tracks_coarse_fine_scale_transitions() {
+    let h = 2.0;
+    let thresh_scale = h / lattice::FINE_RATIO; // ~13.333
+    let mut r = Lcg(521);
+    let mut ys = Vec::with_capacity(420);
+    // Phase 1: coarse (scale ~ 1.0 < 13.33)
+    for _ in 0..100 {
+        ys.push(((1.0 * r.t(4)) / h).round() * h);
+    }
+    // Phase 2: fine (scale ~ 40.0 > 13.33)
+    for _ in 0..160 {
+        ys.push(((40.0 * r.t(4)) / h).round() * h);
+    }
+    // Phase 3: back to coarse (scale ~ 1.0 < 13.33)
+    for _ in 0..160 {
+        ys.push(((1.0 * r.t(4)) / h).round() * h);
+    }
+    let c = lattice_cfg(30.0, h, None);
+    let mut cached = DistFit::new(c.clone()).unwrap();
+    let mut uncached = DistFit::new(c).unwrap();
+    let (mut saw_coarse_1, mut saw_fine, mut saw_coarse_2) = (false, false, false);
+    for (i, &y) in ys.iter().enumerate() {
+        if let Some(st) = uncached.t[0].fit.as_mut() {
+            st.info = None;
+        }
+        let s1 = cached.step(&[], &[Some(y)], 1.0, 1.0);
+        let s2 = uncached.step(&[], &[Some(y)], 1.0, 1.0);
+        assert_eq!(bits(&s1), bits(&s2), "row {i}");
+        if let Some(st) = cached.t[0].fit.as_ref() {
+            let scale = libm::exp(st.theta[1]);
+            if scale < thresh_scale {
+                if saw_fine {
+                    saw_coarse_2 = true;
+                } else {
+                    saw_coarse_1 = true;
+                }
+            } else if saw_coarse_1 {
+                saw_fine = true;
+            }
+            let fresh = info_lattice(&st.theta, h).unwrap();
+            assert_eq!(
+                st.info.unwrap().map(f64::to_bits),
+                fresh.map(f64::to_bits),
+                "row {i} scale={scale}"
+            );
+        }
+    }
+    assert!(
+        saw_coarse_1 && saw_fine && saw_coarse_2,
+        "transitions: coarse1={saw_coarse_1} fine={saw_fine} coarse2={saw_coarse_2}"
+    );
+}
+
+/// `DistFit::restore` refuses a continuous `t` state carrying a cached lattice
+/// `info`, and refuses any lattice `t` state with non-finite entries or
+/// negative diagonals in `info`; zero diagonals remain legal and degrade safely.
+#[test]
+fn lattice_info_validation_refuses_corrupt_or_misplaced_cache() {
+    // Continuous `t` with misplaced `info: Some(...)` is refused.
+    let (cont, _) = fitted(200.0);
+    let mut bad = cont.clone();
+    bad.t[0].fit.as_mut().unwrap().info = Some([1.0, 0.0, 0.0, 1.0, 0.0, 1.0]);
+    assert!(DistFit::restore(&bad.state()).is_err());
+
+    // Build a started lattice `t` state.
+    let h = 2.0;
+    let mut r = Lcg(617);
+    let mut m = DistFit::new(lattice_cfg(200.0, h, None)).unwrap();
+    for _ in 0..80 {
+        let y = ((0.5 + 1.5 * r.t(4)) / h).round() * h;
+        m.step(&[], &[Some(y)], 1.0, 1.0);
+    }
+    assert!(m.t[0].started());
+    assert!(DistFit::restore(&m.state()).is_ok());
+
+    // Non-finite entry in any of the 6 packed slots is refused.
+    for slot in 0..6 {
+        for bad_val in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let mut spoiled = m.clone();
+            spoiled.t[0].fit.as_mut().unwrap().info.as_mut().unwrap()[slot] = bad_val;
+            assert!(
+                DistFit::restore(&spoiled.state()).is_err(),
+                "slot {slot} val {bad_val}"
+            );
+        }
+    }
+    // Negative diagonal entry (`0`, `3`, `5`) is refused.
+    for diag in [0, 3, 5] {
+        let mut spoiled = m.clone();
+        spoiled.t[0].fit.as_mut().unwrap().info.as_mut().unwrap()[diag] = -1e-6;
+        assert!(DistFit::restore(&spoiled.state()).is_err(), "diag {diag}");
+    }
+    // Zero diagonals are accepted by `sound()` and withhold cleanly as `NotConverged`.
+    let mut zeroed = m.clone();
+    zeroed.t[0].fit.as_mut().unwrap().info = Some([0.0; 6]);
+    let restored = DistFit::restore(&zeroed.state()).unwrap();
+    assert_eq!(restored.withheld(0), Some(DistWithheld::NotConverged));
+}
+
+/// Aging a lattice `t` fit past `f64::MIN_POSITIVE` drops its `TState` and
+/// cached `info` cleanly so the restarted fit matches a fresh model to the bit.
+#[test]
+fn lattice_history_aged_to_nothing_clears_cached_info() {
+    let h = 2.0;
+    let c = lattice_cfg(20.0, h, None);
+    let mut r = Lcg(733);
+    let mut m = DistFit::new(c.clone()).unwrap();
+    for _ in 0..100 {
+        let y = ((1.5 * r.t(4)) / h).round() * h;
+        m.step(&[], &[Some(y)], 1.0, 1.0);
+    }
+    assert!(m.t[0].fit.as_ref().is_some_and(|f| f.info.is_some()));
+    let mut fresh = DistFit::new(c).unwrap();
+    m.step(&[], &[Some(2.0)], 1e6, 1.0);
+    fresh.step(&[], &[Some(2.0)], 0.0, 1.0);
+    assert_eq!(m.t, fresh.t);
+    assert_eq!(m.fit, fresh.fit);
+}

@@ -1854,6 +1854,24 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Performance
 
+- **`dist_fit(family="t", resolution=...)` caches its expected lattice Fisher
+  information `I(θ)` in `t_fit::TState`** (PLAN 690), eliminating two of the
+  three `phase_avg_info` evaluations per row under a coarse grid (`h >= 0.15 *
+  scale`): `status_lattice` and `learn_lattice`'s prior information read the
+  cached 6-float symmetric matrix directly, and stationary rows skip
+  recomputing it as well. Every output and continuous `t` saved state is
+  bit-identical. Adds 48 bytes per target (`target_bytes` 192 to 240 B; 60 B
+  on wire in msgpack) only when `resolution` is set; continuous `t` omits the
+  field and adds 0 bytes. Measured on Linux x86-64 (`AMD EPYC 9B14`, release,
+  default and 64-byte-aligned layouts, 6 balanced interleaved ABBA rounds with
+  identical-binary control, load 2.65–3.33; arm64 timing pending): coarse
+  `t(resolution=2.0)` `step_into` 1,611 to 534 µs/row default (0.327x, ctl
+  0.838–1.073) and 1,526 to 536 µs/row aligned (0.344x, ctl 0.939–1.136),
+  about 2.9–3.1x faster; coarse `predict_with` 507 to 9.2 µs/row default
+  (0.0184x) and 490 to 9.1 µs/row aligned (0.0187x), about 53–54x faster;
+  fine `t(resolution=0.05)` (1.031x / 0.991x) and continuous `t` (1.012x /
+  0.962x) level within the control's spread.
+
 - **The Hoeffding trees keep a squared-weight sum for Kish's effective
   size** (PLAN 606): 8 bytes per class per active classifier leaf
   (`(40 k + 8) C` where it was `40 k C`; 2.5% at 8 features), and 8 bytes

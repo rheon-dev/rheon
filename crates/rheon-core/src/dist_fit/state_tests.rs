@@ -59,6 +59,15 @@ fn the_held_state_is_the_fixed_bytes_and_the_buffered_rows() {
         let rm = DistFit::new(rcfg.clone()).unwrap();
         assert_eq!(rm.held_state(), Some((fixed, rcfg.cap())), "{family:?}+res");
     }
+    // Student's t under lattice `resolution` caches its 3x3 symmetric expected
+    // Fisher information (+48 B a target over continuous t's 192 B).
+    let t_cont = fam_cfg(DistFamily::StudentT, None);
+    let mut t_lat = fam_cfg(DistFamily::StudentT, None);
+    t_lat.resolution = Some(1.0);
+    assert_eq!(t_cont.target_bytes(), 192);
+    assert_eq!(t_lat.target_bytes(), 240);
+    let tm = DistFit::new(t_lat.clone()).unwrap();
+    assert_eq!(tm.held_state(), Some((3 * 240 + 16, t_lat.cap())));
 }
 
 /// The start's rows are counted by family and by target: each target's own
