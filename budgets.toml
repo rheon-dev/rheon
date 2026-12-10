@@ -1552,8 +1552,8 @@ windows = { budget = 396.1915 }
 
 [rss.ewridge_10_targets]
 darwin = { budget = 104.1407 }
-linux = { budget = 123.1016 }
-windows = { budget = 73.1016 }
+linux = { budget = 103.3829 }
+windows = { budget = 49.8008 }
 
 # Added with the review of 2026-10-23 (task 270 (e)), unmeasured on every
 # platform: `scripts/budgets.py apply` sets each from CI's floor-leg

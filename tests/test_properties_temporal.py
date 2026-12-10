@@ -434,7 +434,9 @@ def clock_specs(draw, model: str, step: int, cap: int):
         kw["weight"] = "w"
     xy = dict(targets=["y"], features=["x0", "x1"], half_life=steps(1, 30))
     if model == "ewridge":
-        kw |= xy | maybe("window_size", 1, 60) | maybe("solve_every", 1, 5) | maybe("embargo", 1, 5)
+        # A window no longer than the embargo is refused (PLAN 687), so the
+        # window starts past the longest embargo drawn below.
+        kw |= xy | maybe("window_size", 6, 60) | maybe("solve_every", 1, 5) | maybe("embargo", 1, 5)
         if draw(st.booleans()):
             gap = draw(
                 st.one_of(

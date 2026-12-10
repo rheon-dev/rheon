@@ -106,8 +106,10 @@ functions or window operators, outside the `Moves:` grammar.
   probe's weighted stream, the classifier's `class` differed on 1 row of the
   continuation, its `p_*` by up to 2.3e-2, and the regressor's `pred_y` by
   up to 3.1e-1, of `1 + |v|`. Its weights, clocks and withheld reasons go on
-  as 2.1.0's. Moves: `hoeffding_tree_classifier.p_*`,
-  `hoeffding_tree_classifier.class`, `hoeffding_tree_regressor.pred_*`.
+  as 2.1.0's. The regressor's `resid_*` is the target minus `pred_*`, so it
+  moves at the same rows by the same amounts. Moves:
+  `hoeffding_tree_classifier.p_*`, `hoeffding_tree_classifier.class`,
+  `hoeffding_tree_regressor.pred_*`, `hoeffding_tree_regressor.resid_*`.
 
 - **A feature that only jitters within a few rounding steps of one value has
   no spread** (PLAN 602): a deviation within `8ε` of the larger of the value
