@@ -1,88 +1,67 @@
 <!-- kind: how-to -->
 # Detect a break
 
-This how-to is for anyone who fits a model on a stream and wants to know
-whether the relationship it fits has broken, how, and when. It tests a
-regression's residuals and coefficients for a
-[break](../GLOSSARY.md#fitting-a-model) as the stream runs, and dates a
-break with a test run once over the whole stream. For the features
-themselves, it watches their correlations with `corrchange` and dates
-their regime with `bocpd`.
+Monitor a streaming regression or feature stream for structural [breaks](../GLOSSARY.md#fitting-a-model). Combine residual CUSUM, `break_wald`, drift detectors, `corrchange`, and `bocpd` to spot and date mean, variance, slope, or correlation shifts.
 
 ## Prerequisites
 
-These steps need the library and a model to watch:
+Before running these steps, make sure you have:
 
-- rheon installed with Polars, and numpy to make the examples' data.
-- For a break in a regression: a
-  [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) of one of the
-  linear models, such as `ewridge`, which take `emit_breaks` and
-  `emit_drift`. [What each costs, and which models take
-  it](../DIAGNOSTICS.md#what-each-costs-and-which-models-take-it) lists
-  them.
-- For a break in the features alone: the columns to watch, for a
-  `corrchange` or a `bocpd` spec.
+- rheon installed with Polars, plus NumPy for generating the example streams.
+- For regression breaks: a linear [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) such as `ewridge` that supports `emit_breaks` and `emit_drift` ([What each costs, and which models take it](../DIAGNOSTICS.md#what-each-costs-and-which-models-take-it)).
+- For feature-only breaks: the columns to monitor in a `corrchange` or `bocpd` spec.
 
 ## Test a fit that forgets for a break
 
-A relationship can break in three ways: its intercept shifts, its noise
-grows, or a slope moves. Each break test sees some of them, so turn them
-on together and read which ones fire. The CUSUMs and `drift` read the
-model's [out-of-sample](../explanation/out-of-sample.md) residuals, and
-`break_wald` compares two fits of the target on the features. Each runs at
-a memory of its own, the fit's half-life by default ([One memory per diagnostic: run
-once or
-windowed](../DIAGNOSTICS.md#one-memory-per-diagnostic-run-once-or-windowed)).
+A regression can break in three distinct ways: its intercept shifts, its noise level changes, or a slope moves. Because each test is sensitive to a different subset of breaks, turn them on together and inspect which flags fire first. Both CUSUM tests and `drift` read [out-of-sample](../explanation/out-of-sample.md) residuals, whereas `break_wald` compares two regressions directly. By default, each diagnostic matches the model's half-life ([One memory per diagnostic: run once or windowed](../DIAGNOSTICS.md#one-memory-per-diagnostic-run-once-or-windowed)).
 
-1. **Turn on `emit_breaks=True` and `emit_drift=True` in the spec.** Each
-   row gains `studentized_<t>`, `cusum_<t>`, `cusum_sq_<t>`,
-   `break_wald_<t>` and `drift_<t>` for each target `<t>`. [Has it
-   broken?](../DIAGNOSTICS.md#has-it-broken) defines each.
+1. **Enable `emit_breaks=True` and `emit_drift=True` on the spec.** Each row adds `studentized_<t>`, `cusum_<t>`, `cusum_sq_<t>`, `break_wald_<t>`, and `drift_<t>` per target `<t>` ([Has it broken?](../DIAGNOSTICS.md#has-it-broken)).
 2. **Run the query.**
-3. **Flag each row against its threshold:** `|cusum| > 3`,
-   `|cusum_sq| > 3`, `break_wald` past `chi2(k + 1)`'s 0.01% value
-   for `k` features (21.1 for the recipe's two), and `drift` true. On a stream with no break
-   the first three hold on about 0.28%, 0.28% and 0.011% of rows beside a
-   fit at a half-life of 200.
-4. **Read the first row each flag fires, and which flags fire together,**
-   by the table in [Which flags fire on each
-   break](#which-flags-fire-on-each-break).
+3. **Compare each diagnostic against its threshold:** `|cusum| > 3`, `|cusum_sq| > 3`, `break_wald` above the 0.01% `chi2(k + 1)` critical value for `k` features (21.1 for two features), and `drift` equal to `True`. On stable streams at `half_life=200.0`, the first three fire on roughly 0.28%, 0.28%, and 0.011% of rows.
+4. **Inspect the first flagged row and the pattern of flags** using [Which flags fire on each break](#which-flags-fire-on-each-break).
 
-This code makes three streams that break at row 3,000, each in one way,
-and prints each flag's first row after the break and its count on the
-stable rows before it:
+This script plants one break of each kind at row 3,000 across three streams, then prints each flag's first detection row and total pre-break false alarms:
+
+<details>
+<summary>Generate synthetic input data (<code>breaks.parquet</code>)</summary>
 
 ```python
 import numpy as np
 import polars as pl
 
-from rheon import polars as rp
-
-# Three streams that break at row 3,000 of 6,000, each in one way.
+# Generate three 6,000-row streams that each break in one distinct way at row 3,000.
 rng = np.random.default_rng(3)
 n, at = 6_000, 3_000
 x0, x1, e = rng.standard_normal((3, n))
 after = np.arange(n) >= at
 streams = {
-    "mean": 1.0 * x0 + 0.5 * x1 + e + 0.5 * after,  # the intercept rises by half a noise standard deviation
-    "variance": 1.0 * x0 + 0.5 * x1 + e * np.where(after, 2.0, 1.0),  # the noise doubles
-    "slope": 1.0 * x0 + np.where(after, -0.5, 0.5) * x1 + e,  # x1's slope flips sign
+    "mean": 1.0 * x0 + 0.5 * x1 + e + 0.5 * after,  # intercept shifts by +0.5 sigma
+    "variance": 1.0 * x0 + 0.5 * x1 + e * np.where(after, 2.0, 1.0),  # noise std doubles
+    "slope": 1.0 * x0 + np.where(after, -0.5, 0.5) * x1 + e,  # x1 slope flips from +0.5 to -0.5
 }
 pl.DataFrame({"x0": x0, "x1": x1} | {f"y_{k}": v for k, v in streams.items()}).write_parquet("breaks.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
+
 broken = pl.scan_parquet("breaks.parquet").with_row_index("row")
 
-# 1 and 2. One ridge per stream, with the windowed break tests and drift.
+# 1 and 2. Fit one decaying ridge per stream with windowed break tests and drift detection.
 specs = [
     rp.spec.ewridge(
         kind, targets=[f"y_{kind}"], features=["x0", "x1"], half_life=200.0,
-        emit_breaks=True,  # memory: the model's 200 rows
-        emit_drift=True,  # at drift_delta=0.5 and drift_threshold=20
+        emit_breaks=True,  # break memory defaults to the model's 200-row half-life
+        emit_drift=True,  # defaults: drift_delta=0.5, drift_threshold=20
     )
     for kind in streams
 ]
 out = broken.rheon.fit_predict(specs).collect()
 
-# 3. The four flags, each a test on one stream's fields.
+# 3. Define threshold rules for all four break flags.
 flags = {
     "|cusum| > 3": lambda y: pl.col(f"cusum_{y}").abs() > 3,
     "|cusum_sq| > 3": lambda y: pl.col(f"cusum_sq_{y}").abs() > 3,
@@ -94,7 +73,7 @@ flagged_before = 0
 for kind in streams:
     rows = out.select("row", pl.col(kind).struct.unnest())
     cells = []
-    # 4. Each flag's first row after the break, and its count on the stable rows before it.
+    # 4. Record the first post-break flag and count pre-break false alarms (rows 1,000-2,999).
     for flag in flags.values():
         first = rows.filter((pl.col("row") >= at) & flag(f"y_{kind}"))["row"].min()
         cells.append("-" if first is None else str(first))
@@ -111,60 +90,44 @@ slope                      -               3087               3072              
 flags on rows 1,000-2,999, before any break: 15
 ```
 
-Each cell is the first row the flag fired after the break. Before row
-3,000 the flags fired on 15 of the 24,000 flag-rows (four flags on 2,000
-rows of each of the three streams), at or below the rates step 3 gives
-for a stream with no break. `drift` fired on none of the breaks.
+Each cell shows the first row flagged after row 3,000. Across all 24,000 pre-break flag-rows (four flags over 2,000 rows in three streams), only 15 flags fired — at or below the stable rates in step 3. Default Page-Hinkley `drift` stayed silent on all three breaks.
+
+Across a planted regime shift (slope flip, level jump, and 1.5× wider noise at row 2,000), `ewridge`'s `break_wald` crosses its threshold, adaptive 90% conformal intervals widen, and `bocpd`'s `run_mode` resets:
+
+![Online break flags, adaptive conformal interval width, and BOCPD run length across a regime shift](../assets/regime-break-monitoring.svg)
 
 ### Which flags fire on each break
 
-Leaving `drift` aside, the three flags tell the breaks apart by which fire,
-and by which fires first:
+Setting `drift` aside, the three break statistics separate intercept, variance, and slope breaks by which ones fire and in what order:
 
 | break | `cusum` | `cusum_sq` | `break_wald` |
 |---|---|---|---|
-| the intercept shifted | fires | quiet, or late | fires, since the intercept is a coefficient |
-| the noise grew | quiet, or late | fires first, within 20 rows on the median | quiet, or late |
-| a slope moved | quiet, or late | fires, while the fit catches up | fires |
+| intercept shifted | fires | quiet, or late | fires (the intercept is a coefficient) |
+| noise grew | quiet, or late | fires first (median within 20 rows) | quiet, or late |
+| slope moved | quiet, or late | fires while the fit adapts | fires |
 
-How late *late* is for the noise and slope breaks, measured over 200
-streams of each, is in [Has it broken?](../DIAGNOSTICS.md#has-it-broken). Beside a gradient fit (`sgd`,
-`pa`, `ftrl`) or `holt`, the CUSUM finds fewer breaks, and `break_wald`,
-which reads the target and the features alone, finds them beside every
-model with features alike. Beside `holt`, which has only a level to
-compare, it found 20% of them at a memory of 50.
+See [Has it broken?](../DIAGNOSTICS.md#has-it-broken) for 200-stream latency measurements across break types. Alongside gradient fits (`sgd`, `pa`, `ftrl`) or `holt`, CUSUM catches fewer breaks because those models adapt quickly. By contrast, `break_wald` reads features and targets directly and keeps full power on every model with features. Beside `holt`, which tracks only a level, `break_wald` caught 20% of breaks at a memory of 50.
 
 ## Choose a drift detector
 
-`drift` is one flag a target, from a detector on the residuals. The
-default, Page and Hinkley's, sums how far `|resid| / sigma` rises above
-its mean, and found none of the three breaks above. `drift_kind` keeps
-another detector in its place, each set by `drift_options` under river's
-names:
+`emit_drift=True` emits one boolean flag (`drift_<t>`) per target from a residual drift detector. The default Page-Hinkley detector monitors `|resid| / sigma` for upward level shifts and missed all three breaks above. Set `drift_kind` to swap in any of six built-in detectors, passing detector-specific parameters in `drift_options` (matching river's parameter names):
 
-| `drift_kind` | what it reads | what it finds |
+| `drift_kind` | input read | change detected |
 |---|---|---|
-| `"page_hinkley"`, the default | `\|resid\| / sigma` | a rise in the residuals' level |
-| `"cusum"` | `resid / sigma`, Page's two-sided CUSUM | a shift either way |
-| `"adwin"` | `\|resid\|`, Bifet and Gavaldà's adaptive window | a change in the errors' mean |
-| `"kswin"` | `\|resid\|`, a Kolmogorov-Smirnov test of the newest rows against older ones | a change in the errors' distribution |
-| `"ddm"`, `"eddm"` | the rate of rows whose error passes `error_above` or `error_above_sigma` | a rise in the error rate, as of a classifier |
+| `"page_hinkley"` (default) | `\|resid\| / sigma` | sustained rise in residual magnitude |
+| `"cusum"` | `resid / sigma` (Page's two-sided CUSUM) | shift in either direction |
+| `"adwin"` | `\|resid\|` (Bifet and Gavaldà adaptive window) | change in mean absolute error |
+| `"kswin"` | `\|resid\|` (Kolmogorov-Smirnov test of recent vs. older rows) | change in error distribution |
+| `"ddm"`, `"eddm"` | rate of errors exceeding `error_above` or `error_above_sigma` | rise in error rate (such as classifier errors) |
 
-1. **Set `drift_kind`** beside `emit_drift=True`.
-2. **Give `drift_options` the detector's settings,** such as
-   `{"delta": 0.002}` for ADWIN or `{"alpha": 0.005}` for KSWIN. A key the
-   detector does not read is refused. `"cusum"` reads `drift_delta` and
-   `drift_threshold`, as Page and Hinkley's does. `"ddm"` and `"eddm"`
-   need `error_above` or `error_above_sigma` in `drift_options`.
-3. **Count each detector's flags before a break you know of,** as the
-   code below does, since each false-alarms at a rate of its own.
+1. **Set `drift_kind` alongside `emit_drift=True`.**
+2. **Pass detector parameters in `drift_options`** — for example, `{"delta": 0.002}` for `"adwin"` or `{"alpha": 0.005}` for `"kswin"`. Unrecognized keys are refused. `"cusum"` uses `drift_delta` and `drift_threshold` just like `"page_hinkley"`, while `"ddm"` and `"eddm"` require `error_above` or `error_above_sigma` in `drift_options`.
+3. **Measure pre-break false alarms on a stable stretch** because default false-alarm rates vary widely across detectors.
 
-This code runs four detectors on the three streams above, and counts each
-one's flags on the 2,000 rows before the break and on the 1,000 rows after
-it:
+This script evaluates four detectors at their defaults on the three streams from `breaks.parquet`, counting flags on the 2,000 rows before the break and the 1,000 rows after it:
 
 ```python
-# 1 and 2. One ridge per stream and detector, at each detector's defaults.
+# 1 and 2. Run four drift detectors at default settings on all three streams.
 detectors = ["page_hinkley", "cusum", "adwin", "kswin"]
 drift_specs = [
     rp.spec.ewridge(
@@ -176,12 +139,12 @@ drift_specs = [
 ]
 out = broken.rheon.fit_predict(drift_specs).collect()
 
-# 3. Each detector's flags on rows 1,000-2,999, before the break, and on rows 3,000-3,999, after it.
+# 3. Print pre-break flags (rows 1,000-2,999) beside post-break flags (rows 3,000-3,999) and first hit.
 print(f"{'break':9}" + "".join(f"{d:>16}" for d in detectors))
 for kind in streams:
     cells = []
     for detector in detectors:
-        # The flags before the break, and after it with the first.
+        # Count flags before and after the planted break at row 3,000.
         drift = out.select("row", flag=pl.col(f"{kind}_{detector}").struct.field(f"drift_y_{kind}"))
         before = drift.filter(pl.col("row").is_between(1_000, at - 1) & pl.col("flag")).height
         after_break = drift.filter(pl.col("row").is_between(at, at + 999) & pl.col("flag"))
@@ -197,41 +160,19 @@ variance            0 | 0     5 | 6 @3023     0 | 1 @3107     3 | 1 @3027
 slope               0 | 0     5 | 3 @3024           0 | 0           3 | 0
 ```
 
-Each cell is the flags before the break, then after it, and the first
-row after it that flagged. The shifted intercept and the moved slope
-enlarge the residuals only while the ridge, at a half-life of 200 rows,
-relearns them, and no detector here told those rows from its false
-alarms. The doubled noise is a change in the residuals
-that no fit absorbs. ADWIN found it 107 rows in, with no flag before it.
-KSWIN found it 27 rows in, but flagged 9 of the 6,000 rows before the
-breaks, since its `alpha` is one row's test and it tests every row. The
-CUSUM, at its default threshold of 5, flagged as often before the
-breaks as after them, so its first flag after says nothing. Increase
-`drift_threshold` for fewer false alarms, or lower KSWIN's `alpha` in
-`drift_options`, and count them again.
+Each cell shows `pre-break | post-break` flag counts plus the earliest post-break row. Because a 200-row ridge quickly adapts to the mean and slope shifts, residual magnitudes spike only briefly and no detector separates them cleanly from noise. By contrast, doubled noise persists permanently. `"adwin"` catches it 107 rows after the break with zero prior false alarms. `"kswin"` catches it in 27 rows, but triggers 9 false alarms across 6,000 pre-break rows because its `alpha` governs a single row's test run repeatedly. At its default threshold of 5, `"cusum"` fires just as often before the break as after. Increase `drift_threshold` for `"cusum"`, or lower `alpha` in `drift_options` for `"kswin"`, and re-check the pre-break count.
 
 ## Date a break with a test run once
 
-A fit that does not forget (`half_life=float("inf")`) runs each break test
-once over the whole stream. There the CUSUM is Brown, Durbin and Evans'
-test, whose path crosses a boundary where the residuals' mean has moved.
+On a non-decaying fit (`half_life=float("inf")`), `emit_breaks=True` runs the classical Brown, Durbin, and Evans CUSUM test over the full stream. Its cumulative sum of studentized residuals crosses a straight boundary once the residual mean shifts.
 
-1. **Fit the spec with `half_life=float("inf")`, `emit_breaks=True` and a
-   `min_weight`.** The `min_weight` keeps the fit's first, wildest
-   predictions out of a test that sums every row.
-2. **Sum `studentized_<t>` over the rows into the CUSUM path,** and count
-   the rows it sums, `r`.
-3. **Compare the path with the 5% boundary
-   `±0.948 (sqrt(T) + 2r / sqrt(T))`,** where `T` is the length of the run
-   being tested. A monitor fixes `T` in advance, as the horizon it will
-   watch.
-4. **Take the first row past the boundary as the detection.** A crossing
-   comes after the break, by a delay that shrinks as the break grows, so
-   every row from the crossing on belongs to the new regime.
-5. **Refit from that row.**
+1. **Configure `half_life=float("inf")`, `emit_breaks=True`, and a `min_weight`.** Requiring `min_weight` keeps noisy warm-up predictions out of the running sum.
+2. **Accumulate `studentized_<t>` into the CUSUM path** alongside the count `r` of non-null residuals summed so far.
+3. **Compare the path against the 5% boundary `±0.948 (sqrt(T) + 2r / sqrt(T))`,** where `T` is the total number of scored rows in the monitored horizon (fixed ahead of time in live monitoring).
+4. **Take the first boundary crossing as the detection point.** Detection lags the true break by an amount that shrinks with break size, so every row from the crossing onward comes from the post-break regime.
+5. **Refit from the crossing row onward.**
 
-This code runs the CUSUM once over a stream whose intercept rises at row
-2,000, and refits from where it crossed:
+This script runs the one-shot CUSUM on a 4,000-row stream whose intercept jumps from `0.2` to `0.7` at row 2,000, then compares full-stream coefficients against refitting from the crossing:
 
 ```python
 import numpy as np
@@ -239,7 +180,7 @@ import polars as pl
 
 from rheon import polars as rp
 
-# y = 0.2 + 1.0 x0 + 0.5 x1 + noise until row 2,000 of 4,000, where the intercept rises to 0.7.
+# Generate 4,000 rows where the intercept shifts from 0.2 to 0.7 at row 2,000.
 rng = np.random.default_rng(2)
 n, at = 4_000, 2_000
 x0, x1 = rng.standard_normal((2, n))
@@ -248,15 +189,14 @@ y = 0.2 + 0.5 * (t >= at) + 1.0 * x0 + 0.5 * x1 + rng.standard_normal(n)
 pl.DataFrame({"t": t, "x0": x0, "x1": x1, "y": y}).write_parquet("shift.parquet")
 shift = pl.scan_parquet("shift.parquet")
 
-# 1. Run once: half_life=inf weighs every row alike, and the CUSUM runs over the whole stream.
+# 1. Fit an equally weighted ridge with emit_breaks=True and a warm-up floor.
 model = rp.spec.ewridge(
     "ols", targets=["y"], features=["x0", "x1"], half_life=float("inf"), min_weight=30.0,
     emit_breaks=True,
 )
 out = shift.rheon.fit_predict([model]).rheon.unnest([model]).collect()
 
-# 2 and 3. Brown, Durbin and Evans' path, the running sum of the studentized residuals, against
-# the 5% boundary for a run of T of them.
+# 2 and 3. Build the Brown-Durbin-Evans CUSUM path and its 5% boundary over T scored rows.
 path = out.select(
     "t",
     path=pl.col("studentized_y").fill_null(0.0).cum_sum(),
@@ -264,14 +204,14 @@ path = out.select(
 )
 T = path["r"].max()
 path = path.with_columns(bound=0.948 * (T**0.5 + 2 * pl.col("r") / T**0.5))
-# The first row past the boundary, and the path at a few rows around the break.
+# 4. Find the first boundary crossing and inspect the path around the break.
 crossed = path.filter(pl.col("path").abs() > pl.col("bound"))["t"].min()
 print(f"the path crossed its boundary at row {crossed:.0f}")
 for row, value, bound in path.filter(pl.col("t").is_in([1_000.0, 2_000.0, 2_200.0, crossed])).select("t", "path", "bound").iter_rows():
     print(f"  row {row:>5.0f}: path {value:>6.1f}, boundary {bound:.1f}")
 
 
-# 5. Refit over all of a query's rows: the whole stream, or from the crossing on.
+# 5. Helper to fit an equally weighted ridge over any lazy query slice.
 def coef(query):
     """The coefficients of a fit over every row of the query."""
     bank = rp.ModelBank([rp.spec.ewridge("ols", targets=["y"], features=["x0", "x1"], half_life=float("inf"))])
@@ -293,80 +233,39 @@ every row:              intercept 0.44, x0 1.02, x1 0.50
 from the crossing on:   intercept 0.69, x0 0.98, x1 0.48
 ```
 
-The path reads 30 at row 1,000 and −9 at row 2,000, the wandering of a
-sum of independent residuals. Then it climbs, to 70 by row 2,200, because
-each new row's residual carries part of the half-unit shift the fit has
-not yet absorbed. It crosses the boundary at row 2,310, 310 rows after the
-break. The fit over every row mixes the two regimes and puts the
-intercept at 0.44, between 0.2 and 0.7. Refitted from the crossing, the
-fit reads 0.69, the new regime's intercept: refitting there loses rows
-but mixes nothing.
+The path wanders near zero before the break (`30` at row 1,000, `−9` at row 2,000). After row 2,000, positive residuals push it to `70` by row 2,200 and past the boundary at row 2,310 (310 rows after the shift). Fitting across all rows blends both regimes (`0.44`, midway between `0.2` and `0.7`), whereas refitting from row 2,310 recovers the new intercept (`0.69`) cleanly.
 
-A slope that moves on a feature centered at zero leaves the residuals'
-mean at zero, so the CUSUM cannot see it. Read `break_wald` for it on a
-fit that forgets, as in [Test a fit that forgets for a
-break](#test-a-fit-that-forgets-for-a-break): run once, it is null.
+A slope change on a zero-mean feature leaves the residual mean at zero, so CUSUM will not fire. To catch slope shifts, read `break_wald` on a decaying fit as in [Test a fit that forgets for a break](#test-a-fit-that-forgets-for-a-break). Under `half_life=float("inf")`, `break_wald` is null.
 
 ## Act on a break
 
-Choose what to do by which flags fire:
+Choose your action by which flags fire:
 
 | what fires | what it means | what to do |
 |---|---|---|
-| `cusum`, alone or with `break_wald` | the level moved | refit from the crossing, as step 5 of [Date a break with a test run once](#date-a-break-with-a-test-run-once) does, or let a fit that forgets catch up |
-| `cusum_sq` alone | the noise changed and the coefficients did not | keep the fit. The residuals' spread (`sigma`, which `emit_sigma` writes), and every interval built on it, is wrong until it adapts |
-| `break_wald` with `cusum_sq`, without `cusum` | a slope moved, where `break_wald` fired first, or the noise grew, where `cusum_sq` fired first and `break_wald` many rows after (3,024 and 3,313 on the recipe's variance break) | for a slope, let the fit catch up, or refit from the flag. For the noise, keep the fit, as the row before says |
-| `drift` | the residuals' level rose | `drift_action="reset"` resets the model at a `drift` flag, which suits a level shift only. Its false alarms depend on the residuals' tails, so set `drift_threshold` from them as [Measure heavy tails](measure-heavy-tails.md) does |
+| `cusum` (alone or with `break_wald`) | the intercept shifted | refit from the crossing as in step 5 of [Date a break with a test run once](#date-a-break-with-a-test-run-once), or let a decaying fit adapt |
+| `cusum_sq` alone | residual variance changed while coefficients held steady | keep the fit; `sigma` (from `emit_sigma`) and any intervals built on it stay inaccurate until `sigma` adapts |
+| `break_wald` and `cusum_sq` without `cusum` | a slope moved if `break_wald` fired first, or variance grew if `cusum_sq` fired first and `break_wald` followed much later (rows 3,024 vs. 3,313 above) | for a slope shift, let the fit adapt or refit from the flag; for a variance shift, keep the fit |
+| `drift` | residual magnitude climbed | `drift_action="reset"` resets the model on a `drift` flag (best suited to level shifts); calibrate `drift_threshold` for heavy tails first ([Measure heavy tails](measure-heavy-tails.md)) |
 
 ## Watch the features' correlations with `corrchange`
 
-`corrchange` tests whether the correlations among the columns you name
-have changed, with no target. Its `kind="sequential"` tests each row
-against a stable history as it arrives. [`corrchange` in
-MODELS.md](../MODELS.md#corrchange--has-the-correlation-structure-changed)
-defines its three kinds and its statistic.
+`corrchange` tests whether correlations among feature columns have shifted, without needing a target. Its `kind="sequential"` monitors incoming rows against a baseline history assumed stable. See [`corrchange` in `MODELS.md`](../models/regimes.md#corrchange--has-the-correlation-structure-changed) for all three modes (`"monitor"`, `"sequential"`, and `"window"`) and exact test statistics.
 
-1. **Set `kind="sequential"`, `window_rows=` to the rows of history to
-   hold stable, and `monitor_rows=` to the rows to test after it.** A
-   cycle is the history, then up to `monitor_rows` rows, each tested as it
-   arrives. A flag, or the cycle's last row, ends the cycle, and the row
-   after it starts a new history. `kind="monitor"` over the history's rows
-   checks that they are stable.
-2. **Set `boundary_gamma` to catch an early change sooner.** Above 0 the
-   boundary starts lower, so a change soon after the history is caught
-   sooner, and a late one later. Each monitored row's correlation is
-   compared on Fisher's scale at its own variance, so the share of stable
-   cycles flagged holds at every `boundary_gamma`. Measured on Wied and
-   Galeano's GARCH pairs and on Gaussian ones, at histories of 50 to 1,000
-   rows and a nominal 0.05:
+1. **Choose clock spans (`window_size`, `monitor_span`) or row counts (`window_rows`, `monitor_rows`).** On a clocked stream, pass `window_size=` (such as `"5m"`) and `monitor_span=` (such as `"15m"`) in clock units. `max_state_bytes` (default 256 KiB, up to 64 MiB) bounds how many rows a clock span can buffer. On an unclocked stream, pass `window_rows=` and `monitor_rows=`. Do not mix clock-span and row-count arguments. Each sequential cycle holds the baseline history, then tests incoming rows up to `monitor_span` (or `monitor_rows`), ending early on a flag before starting a new history. (`kind="monitor"` checks stability within the baseline itself.)
+2. **Tune `boundary_gamma` when early detection matters.** Positive values (up to `0.49`) lower the boundary early in each monitoring period so shifts right after the baseline are caught sooner, while late shifts are caught later in the cycle. Each monitored correlation is tested on Fisher's scale at its exact variance, keeping false-alarm rates controlled across `boundary_gamma`. Measured on Wied and Galeano's GARCH pairs and Gaussian pairs across histories of 50 to 1,000 rows at nominal `0.05`:
 
-   | `boundary_gamma` | a change soon after the history | stable streams flagged, at a nominal 0.05 |
+   | `boundary_gamma` | shift soon after baseline | stable cycles flagged (nominal 0.05) |
    |---|---|---|
-   | 0, the default | caught latest | 0.051 to 0.083 |
+   | 0 (default) | caught latest | 0.051 to 0.083 |
    | 0.45 | caught soonest | 0.047 to 0.074 |
 
-   The paper's own detector, which compared a correlation of the first two
-   monitored rows with the history's, flagged 0.106 to 0.174 of stable
-   cycles at 0.45 in their Table 2, and up to a third at a correlation of
-   0.6.
+   By comparison, the original paper's detector (which compared correlations after only two monitored rows) flagged `0.106` to `0.174` of stable cycles at `0.45` in Table 2, and up to a third at correlation `0.6`.
 
-3. **Run the query, and read the rows where `flag` is true.** Each reports
-   `stat` and the `crit` it passed.
-4. **On a clock, give `window_size=` and `monitor_span=` in clock units,**
-   in place of `window_rows` and `monitor_rows`, such as `"5m"` on a
-   temporal clock. The history then ends at its first row at least
-   `window_size` after its start, however many rows that is, and
-   `max_state_bytes` bounds the rows it may hold.
-5. **With many columns, set `alpha_adjust="holm"`.** `alpha` is spread
-   over the pairs of columns: by default each pair is tested at `alpha`
-   over the number of pairs, Bonferroni's adjustment. Holm's step-down
-   tests the pairs in order of their evidence at a level that rises as
-   each is passed, so it flags at least the pairs Bonferroni's does, at
-   the same chance of any false flag.
+3. **With three or more columns, set `alpha_adjust="holm"` and `emit_n_flagged=True`.** By default, `alpha` is split equally across all feature pairs (`alpha_adjust="bonferroni"`). Holm-Bonferroni step-down (`alpha_adjust="holm"`) orders pairs by evidence and tests successive pairs at higher thresholds, catching at least as many shifts as Bonferroni at the same family-wise false-alarm rate. Adding `emit_n_flagged=True` emits `n_flagged` (`Int64`), counting how many pairs crossed at the adjusted level (`0` or `1` under `scalar=True` or `kind="window"`, null when no report is due or withheld). Under `kind="window"`, one permutation test covers all pairs jointly, so non-default `alpha_adjust` values are refused.
+4. **Run the query and inspect rows where `flag` is `True`.** Each report carries `stat`, `crit`, `since_flag`, `since_change` (on flags), and `n_flagged` when enabled.
 
-This code makes two columns that start to correlate at 0.7 at row 560, 60
-rows into the first cycle's monitored rows, and prints the rows each
-`boundary_gamma` flags:
+The first script plants a correlation jump from `0.0` to `0.7` at row 560 (60 rows into monitoring) and compares detection latency across `boundary_gamma`:
 
 ```python
 import numpy as np
@@ -374,7 +273,7 @@ import polars as pl
 
 from rheon import polars as rp
 
-# Two columns, uncorrelated until row 560, then correlated at 0.7.
+# Generate 1,500 rows of two columns uncorrelated until row 560, then correlated at 0.7.
 rng = np.random.default_rng(10)
 n, at = 1_500, 560
 rho = np.where(np.arange(n) < at, 0.0, 0.7)
@@ -382,13 +281,13 @@ a, e = rng.standard_normal((2, n))
 pl.DataFrame({"a": a, "b": rho * a + np.sqrt(1 - rho**2) * e}).write_parquet("corr.parquet")
 pairs = pl.scan_parquet("corr.parquet").with_row_index("row")
 
-# 1 to 3. The sequential test at three boundaries, and the rows each flags.
+# 1 to 4. Compare sequential detection rows across three boundary_gamma values.
 for gamma in [0.0, 0.25, 0.45]:
     watch = rp.spec.corrchange(
         "watch", features=["a", "b"],
         kind="sequential",
-        window_rows=500,  # 500 rows of history, assumed stable ...
-        monitor_rows=1000,  # ... then each of up to 1,000 rows tested as it arrives
+        window_rows=500,  # 500-row stable baseline history ...
+        monitor_rows=1000,  # ... followed by up to 1,000 monitored rows
         boundary_gamma=gamma,
     )
     out = pairs.rheon.fit_predict([watch]).rheon.unnest([watch]).collect()
@@ -401,54 +300,75 @@ boundary_gamma 0.25: flags at rows [595]
 boundary_gamma 0.45: flags at rows [593]
 ```
 
-The change at row 560 is flagged 58 rows after it at the default, and 35
-and 33 rows after it at 0.25 and 0.45. The next cycle, whose history starts
-at the row after the flag and holds no change, flags nothing at any
-`boundary_gamma`.
+The shift at row 560 is flagged 58 rows after the change at `0.0`, 35 rows after at `0.25`, and 33 rows after at `0.45`. The following cycle starts cleanly inside the new regime and produces zero false alarms at any `boundary_gamma`.
 
-**Count a run of `kind="window"`'s flags as one change.** That kind
-compares the correlations of two adjacent windows of `window_rows` rows
-on every row, and flags against a permutation quantile at the level
-`alpha` (0.05 by default). Two windows that slide by one row are almost
-the same windows, so a statistic above the quantile stays above it for a
-run of rows. Each report flags at the rate `alpha`, but a stretch of a
-window's length of reports holds a flag about a third of the time on rows
-where nothing changed. Set `change_action="reset"`, which empties both
-windows at a flag, so one change gives one flag.
+On a timestamped multi-column stream, use `window_size` and `monitor_span` with `alpha_adjust="holm"` and `emit_n_flagged=True` so spans follow clock time and you see how many feature pairs shifted together:
+
+<details>
+<summary>Generate synthetic input data (<code>corr_clocked.parquet</code>)</summary>
+
+```python
+from datetime import datetime
+
+import numpy as np
+import polars as pl
+
+# Build a 25-minute one-second stream where (a, b) and (a, c) turn correlated after 8 minutes.
+rng_cc = np.random.default_rng(19)
+n_cc = 1_500
+rho_cc = np.where(np.arange(n_cc) < 480, 0.0, 0.7)
+a_cc, e_b, e_c = rng_cc.standard_normal((3, n_cc))
+ts_cc = pl.datetime_range(datetime(2024, 1, 2, 9, 30), datetime(2024, 1, 2, 9, 55), "1s", closed="left", eager=True)
+pl.DataFrame({
+    "ts": ts_cc,
+    "a": a_cc,
+    "b": rho_cc * a_cc + np.sqrt(1 - rho_cc**2) * e_b,
+    "c": rho_cc * a_cc + np.sqrt(1 - rho_cc**2) * e_c,
+}).write_parquet("corr_clocked.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
+
+# Monitor 5-minute baselines over 15-minute spans with Holm-Bonferroni adjustment and pair counts.
+clocked_watch = rp.spec.corrchange(
+    "clocked_watch",
+    features=["a", "b", "c"],
+    kind="sequential",
+    clock="ts",
+    gap_cap="1m",
+    window_size="5m",
+    monitor_span="15m",
+    alpha_adjust="holm",
+    emit_n_flagged=True,
+)
+clocked_flags = (
+    pl.scan_parquet("corr_clocked.parquet")
+    .rheon.fit_predict([clocked_watch])
+    .rheon.unnest([clocked_watch])
+    .filter(pl.col("flag"))
+    .select("ts", "stat", "crit", "n_flagged")
+    .collect()
+)
+```
+
+**Treat a contiguous run of `kind="window"` flags as a single break.** Window mode compares two adjacent windows on every row against a permutation quantile at level `alpha` (default `0.05`). Because windows sliding by one row overlap almost completely, a crossing produces a run of flags. On a stationary stream, a stretch one window long contains at least one flag roughly a third of the time. Set `change_action="reset"` to empty both windows on each flag so every change produces one flag.
 
 ## Date a regime with `bocpd`
 
-`bocpd` keeps a probability distribution over the run length `r`, the
-rows since the last break, so it says how long the current regime has lasted.
-[`bocpd` in
-MODELS.md](../MODELS.md#bocpd--how-long-has-this-regime-lasted) defines
-its update equation, and [Choose a changepoint
-hazard](choose-a-changepoint-hazard.md) sets how often it expects a
-break.
+`bocpd` tracks a posterior distribution over run length `r` (rows elapsed since the last break), telling you the age of the current regime. See [`bocpd` in `MODELS.md`](../models/regimes.md#bocpd--how-long-has-this-regime-lasted) for its recursion and [Choose a changepoint hazard](choose-a-changepoint-hazard.md) for setting expected regime length.
 
-**Date a break from `run_mode`, since `p_change` moves on one row's
-evidence.** Under `hazard_rows`, `p_change` is `P(r ≤ 1)` given the
-row, and under `hazard`, a clock time, the chance that the row began a run. A break
-that takes several rows to show barely lifts it: 0.02 at most in the 50 rows after the spread quadruples in the example in
-[`bocpd` in MODELS.md](../MODELS.md#bocpd--how-long-has-this-regime-lasted).
-[`rheon.spec.bocpd`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.bocpd)'s
-Notes, under *Reading p_change and run_mode*, measure three kinds of
-break.
+**Date breaks with `run_mode`, not `p_change`.** Under `hazard_rows`, `p_change` equals `P(r ≤ 1)` from the single newest row (under `hazard`, the probability that this row began a new run). Subtle breaks such as a variance jump barely move `p_change` — peaking at `0.02` over the 50 rows after volatility quadruples in [`bocpd` in `MODELS.md`](../models/regimes.md#bocpd--how-long-has-this-regime-lasted). See *Reading p_change and run_mode* in [`rheon.spec.bocpd`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.bocpd) for measurements across three break types.
 
-1. **Build a `bocpd` spec on the columns, with a hazard.** Give
-   `group=` for one model per series.
-2. **Run the query.** Each row gains `run_mode` and `p_change`.
-3. **Read the regime's age from `run_mode`,** the most likely run length
-   before the row.
-4. **Date the regime's start as the row number less `run_mode`.** With a
-   `group=`, count the group's own rows, with Polars'
-   `pl.int_range(pl.len()).over(<group>)`, since `run_mode` counts the
-   group's rows and not the stream's.
+1. **Create a `bocpd` spec over your features with a hazard.** Pass `group=` to track one independent regime per series.
+2. **Run the query** to obtain `run_mode` and `p_change` on each row.
+3. **Read current regime age from `run_mode`** (the most probable run length before the current row).
+4. **Compute the regime start row by subtracting `run_mode` from the row index.** With `group=`, count rows within each group using `pl.int_range(pl.len()).over(<group>)`, because `run_mode` counts per-group rows rather than global stream rows.
 
-This code makes two stocks whose rows take turns, each with a spread that
-quadruples at a row of its own. At each stock's last row it dates the
-current regime twice: in the stock's own rows, and wrongly, in the
-stream's:
+This script interleaves two stocks whose volatility quadruples at different per-stock rows (600 for `A`, 1,300 for `B`), then compares per-stock indexing against global stream indexing:
 
 ```python
 import numpy as np
@@ -456,20 +376,20 @@ import polars as pl
 
 from rheon import polars as rp
 
-# Two stocks whose rows take turns; each one's spread quadruples at a row of its own.
+# Generate two interleaved stocks whose volatility quadruples at different per-stock rows.
 rng = np.random.default_rng(11)
 n = 2_000
-breaks = {"A": 600, "B": 1_300}  # the truth: each stock's break, in its own rows
+breaks = {"A": 600, "B": 1_300}  # planted break index within each stock
 frames = []
 for stock, at in breaks.items():
     scale = np.where(np.arange(n) < at, 1.0, 4.0)
     frames.append(pl.DataFrame({"stock": stock, "i": np.arange(n), "ret": rng.standard_normal(n) * scale}))
 pl.concat(frames).sort("i", "stock").write_parquet("regimes.parquet")
 
-# 1 and 2. One bocpd per stock, a break expected every 500 of its rows, and the query run.
+# 1 and 2. Run one bocpd detector per stock with a 500-row expected run length.
 runs = rp.spec.bocpd("regime", features=["ret"], group="stock", hazard_rows=500.0)
 out = pl.scan_parquet("regimes.parquet").rheon.fit_predict([runs]).rheon.unnest([runs]).collect()
-# 3 and 4. The row each current run began on, in the stock's own rows and in the stream's.
+# 3 and 4. Date the active regime using per-stock row indices vs. global stream indices.
 out = out.with_columns(
     began=pl.int_range(pl.len()).over("stock") - pl.col("run_mode"),
     began_in_stream=pl.int_range(pl.len()) - pl.col("run_mode"),
@@ -484,22 +404,41 @@ stock A: break at row 600, dated to row 600 (stream count: 2599)
 stock B: break at row 1300, dated to row 1301 (stream count: 3301)
 ```
 
-Counted in each stock's own rows, each break is dated within a row of the
-truth. Counted in the stream's rows, which interleave the two stocks, the
-same `run_mode` dates neither.
+Using each stock's own row counter places both breaks within one row of ground truth (`600` and `1301`), whereas subtracting `run_mode` from the global stream index misdates both.
+
+## Key parameters
+
+Configure regression break tests, residual drift detectors, correlation monitors, and changepoint tracking with these core parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `emit_breaks` / `breaks_half_life` | `False` / model `half_life` | Emits `studentized_<t>`, `cusum_<t>`, `cusum_sq_<t>`, and `break_wald_<t>`; defaults to matching the model's decay memory. |
+| `emit_drift` / `drift_kind` | `False` / `"page_hinkley"` | Emits boolean `drift_<t>` using `"page_hinkley"`, `"cusum"`, `"adwin"`, `"kswin"`, `"ddm"`, or `"eddm"`. |
+| `drift_action` | `"flag"` | Flags drift without modifying state by default; set `"reset"` to clear model state when `drift_<t>` fires. |
+| `kind` (on `corrchange`) | `"monitor"` | Chooses baseline stability check (`"monitor"`), live cycle monitoring (`"sequential"`), or sliding two-window permutation testing (`"window"`). |
+| `boundary_gamma` / `alpha_adjust` (on `corrchange`) | `0` / `"bonferroni"` | Increases early sensitivity (`0` to `0.49`) in `"sequential"` mode and controls multi-pair family-wise error (`"bonferroni"` or `"holm"`). |
+| `hazard_rows` / `hazard` (on `bocpd`) | `None` | Sets expected regime length in rows or clock units for posterior run-length tracking (`run_mode`, `p_change`). |
 
 ## Check that it worked
 
-Run the same tests on a stretch of the stream known to be stable, and
-count the flags there. They should be rare, at the rates [Has it
-broken?](../DIAGNOSTICS.md#has-it-broken) gives for a stream with no
-break. Where they are not:
+Run your configured detectors over a known-stable stretch and verify that flags match the baseline false-alarm rates in [Has it broken?](../DIAGNOSTICS.md#has-it-broken). When they do not:
 
 | what you see | what it means | what to do |
 |---|---|---|
-| `drift` on many stable rows | the residuals have heavy tails | measure them and set `drift_threshold` from them ([Measure heavy tails](measure-heavy-tails.md)) |
-| a break you planted, and no CUSUM flag beside a gradient fit | the fit absorbs a level at its learning rate, so its residuals carry little of the move | read `break_wald`, which reads the target and the features alone |
-| a slope break, and no CUSUM flag | a slope on a feature centered at zero leaves the residuals' mean at zero | read `break_wald` |
-| flags on a target that looks ahead, with nothing broken | the residuals overlap by construction | give the spec `horizon_rows=` (with a clock) or `embargo=` (without one), so each test allows for it ([Can its t be trusted?](../DIAGNOSTICS.md#can-its-t-be-trusted)) |
-| `corrchange` flags on stable streams under `kind="sequential"` | a short or heavy-tailed history: its correlation and long-run deviation have not converged (0.08 to 0.12 of cycles at 50 rows of `t_5` pairs) | lengthen `window_rows` to a few hundred rows |
-| a `corrchange` `flag` null, with `withheld_reason` `scale_ratio_moved` | under `kind="monitor"`, one column's scale moved against the other's inside the span, where the statistic is off its null law | use `kind="window"`, whose windows' correlations are each free of their own scale |
+| frequent `drift` flags on stable rows | residuals have heavy tails | measure tail kurtosis and increase `drift_threshold` ([Measure heavy tails](measure-heavy-tails.md)) |
+| missed planted break on CUSUM alongside a gradient fit | the fit absorbs level shifts at its learning rate, muting residuals | read `break_wald`, which compares target and features directly |
+| missed slope break on CUSUM | a slope flip on a zero-mean feature leaves residual mean near zero | read `break_wald` |
+| false flags on a forward-looking target | overlapping windows correlate consecutive residuals | pass `horizon_rows=` (clocked) or `embargo=` (unclocked) so tests apply Newey-West adjustment ([Can its t be trusted?](../DIAGNOSTICS.md#can-its-t-be-trusted)) |
+| excess `corrchange` flags on stable streams under `kind="sequential"` | baseline history is too short or heavy-tailed (`0.08` to `0.12` of cycles at 50 rows of `t_5` pairs) | increase `window_size` (or `window_rows`) so each baseline holds several hundred rows |
+| null `corrchange` `flag` with `withheld_reason` equal to `scale_ratio_moved` | under `kind="monitor"`, one column's volatility shifted relative to the other inside the span, invalidating the null law | switch to `kind="window"`, where each window's correlations are scale-invariant |
+
+To test whether a single mean or loss difference has a consistent non-zero sign, switch to `seqtest` in [Read a sequential test](read-a-sequential-test.md). For streams switching among recurring states, use `hmm` in [Keep HMM states on their regimes](keep-hmm-states-on-their-regimes.md).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Choose a changepoint hazard](choose-a-changepoint-hazard.md) — tune `bocpd` hazards, priors, and outlier tempering with `grid_search`.
+- [Test a detector on known truth](test-a-detector-on-known-truth.md) — benchmark false-alarm rates and detection latency on simulated streams.
+- [Has it broken?](../DIAGNOSTICS.md#has-it-broken) — false-alarm rates and 200-stream detection latency across models.
+- [`corrchange` and `bocpd` reference](../models/regimes.md#corrchange--has-the-correlation-structure-changed) — exact test statistics, critical values, and state bounds.

@@ -532,7 +532,7 @@ impl AmRule {
         let mut second_vr = 0.0_f64;
 
         for (fi, obs) in self.splitters.iter().enumerate() {
-            let Some(cand) = obs.best_split(cfg.min_samples_split) else {
+            let Some(cand) = obs.best_split(cfg.min_samples_split, false) else {
                 continue;
             };
             let pre = cand.left.add(cand.right);

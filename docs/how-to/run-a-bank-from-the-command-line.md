@@ -1,84 +1,47 @@
 <!-- kind: how-to -->
 # Run a bank from the command line
 
-This how-to is for anyone who wants to run a model bank as a scheduled
-job, or in a deployment with no Python, from an input file to an output
-file.
+Run a [model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads) from file to file with the standalone `rheon` binary — ideal for scheduled jobs or deployments without Python.
 
-A [model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads) fits a set
-of models over the same rows, one for each
-[spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) (the description
-of a model) and each [group](../GLOSSARY.md#the-model-bank-and-what-it-reads).
-The [command line](../GLOSSARY.md#saving-and-serving), the standalone
-`rheon` program, runs a bank from a TOML file. It takes the same
-specs as Python, reads and writes the same state file, and gives the same
-numbers. Every run reads its TOML file, and flags on the command line
-override most of what it says. [docs/RUNNER.md](../RUNNER.md) is the
-reference for every flag, every TOML key and the exit status.
+The [command line](../GLOSSARY.md#saving-and-serving) program reads a TOML config, executes the same specs as Python, shares the same binary state files, and produces bit-for-bit identical predictions. Command-line flags override most TOML settings. For the full reference of flags, TOML keys, and exit codes, see [docs/RUNNER.md](../RUNNER.md).
 
 ## Prerequisites
 
-A run needs the program, a TOML file and an input file:
+Prepare the binary, input file, and working directory before creating the TOML config:
 
-- The `rheon` program, whose binaries are attached to each GitHub
-  release.
-- [Example data](../EXAMPLE-DATA.md) built, in the
-  directory the commands run in. The examples read `ticks.parquet`, a
-  stream of 400 rows with a clock `t`.
-- An input file in Parquet, Arrow IPC, CSV or NDJSON, holding every column
-  the specs read, the targets included.
+- The standalone `rheon` binary from the matching GitHub release.
+- [Example data](../EXAMPLE-DATA.md) built in the directory where you run the commands. These examples read `ticks.parquet`, 400 rows ordered by clock `t`.
+- An input file in Parquet, Arrow IPC, CSV, or NDJSON containing every column your specs read, including targets.
 
 ## Run a bank over a file
 
-Write the TOML file once, check it, and then run it as often as the job
-needs.
+Define the job once in TOML, validate it with `--dry-run`, and execute it on any schedule.
 
-1. **If a target is computed from its row's columns, such as a return
-   against the mid, make it a column of the input file.** Make it with
-   Polars' `with_columns` before you write the file the run reads. A
-   [formula target](../GLOSSARY.md#fitting-a-model) (a target written as
-   a window expression) in the TOML file must look ahead, as in Python, and [Specs in TOML](../RUNNER.md#specs-in-toml)
-   shows how to write one.
-2. **Write the TOML file,** with the input, the output and one `[[specs]]`
-   table for each spec. Each `[[specs]]` table takes the keywords every
-   spec shares, and its `[specs.model]` table names the model and takes
-   the model's own. Save this file as `job.toml` beside `ticks.parquet`:
+1. **Materialize any row-level derived targets in the input file.** Compute expressions such as returns relative to a mid-price with Polars' `with_columns` before writing the file. A [formula target](../GLOSSARY.md#fitting-a-model) (a window expression in TOML) must look ahead, just as in Python ([Specs in TOML](../RUNNER.md#specs-in-toml)).
+2. **Write the TOML config** with `input`, `output`, and one `[[specs]]` table per [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads). Shared spec parameters go in `[[specs]]`, and model-specific settings go in `[specs.model]`. Save this file as `job.toml` alongside `ticks.parquet`:
 
    ```toml
-   input = "ticks.parquet"      # read a chunk at a time; the extension names the format
-   output = "fitted.parquet"    # the input's columns, plus one column per spec
+   input = "ticks.parquet"      # streamed in chunks; extension selects format
+   output = "fitted.parquet"    # input columns plus one output column per spec
 
-   [[specs]]                    # one table per spec
-   name = "ridge"               # the name of the spec's output column
-   targets = ["y"]              # or a table: { column = "p", name = "price" }, as rp.target
+   [[specs]]                    # one entry per spec
+   name = "ridge"               # output column name
+   targets = ["y"]              # or a formula target table; see Specs in TOML
    features = ["x0"]
-   clock = "t"                  # the clock: how far apart two rows are, which half_life and gap_cap are measured in
-   half_life = 500.0            # in units of t
-   gap_cap = 300.0              # the longest step of t that decays the fit
-   min_weight = 5.0             # the floor, in weight_sum units, below which no prediction is made
+   clock = "t"                  # clock column used for half_life and gap_cap
+   half_life = 500.0            # decay half-life in units of t
+   gap_cap = 300.0              # maximum decay step across clock gaps
+   min_weight = 5.0             # withhold predictions below this weight_sum
    [specs.model]
    type = "ewridge"
    ```
 
-   A relative path in the TOML file is read from the file's own directory,
-   and a relative path given as a flag from the working directory
-   ([Input and output files](../RUNNER.md#input-and-output-files)). So a
-   TOML file runs the same from wherever a scheduler starts it.
-   [examples/bank.toml](../../examples/bank.toml) is a fuller file, and
-   [Specs in TOML](../RUNNER.md#specs-in-toml) gives the keys a spec takes.
+   Relative paths inside the TOML file resolve from the TOML file's directory, while flag paths resolve from the current working directory ([Input and output files](../RUNNER.md#input-and-output-files)). A TOML config therefore runs identically from any scheduler directory. See [examples/bank.toml](../../examples/bank.toml) for a fuller config and [Specs in TOML](../RUNNER.md#specs-in-toml) for all supported keys.
 
-3. **Check the TOML file with `--dry-run`.** It prints each spec's output
-   fields, as `<spec>.<field>`, without feeding the bank a row.
+3. **Validate the config with `--dry-run`.** It checks the schema and prints every `<spec>.<field>` output name without reading any data rows.
+4. **Run the job with `--config`.** Value-level checks (such as backward clock steps) run as chunks stream through. When standard error is a terminal, `rheon` draws an in-place progress line above the summary; logs and pipes omit it automatically, and `--quiet` suppresses it everywhere.
 
-4. **Run it with `--config` alone.** A plain run fits the specs over the
-   input and writes the output. What depends on the rows themselves, such
-   as a clock that steps back, only the run can find. On a terminal, a
-   progress line above the summary counts the rows as each chunk is read,
-   rewritten in place. It is drawn only when standard error is a terminal,
-   so a log or a pipe never holds it, and `--quiet` turns it off.
-
-Here the first command checks `job.toml` (step 3) and the second runs it
-(step 4):
+Validate `job.toml` first, then run it:
 
 ```sh
 rheon --config job.toml --dry-run
@@ -101,45 +64,17 @@ chunk_size: 100000
 wrote 400 rows (1 chunk) to fitted.parquet
 ```
 
-**`--dry-run` refuses what the run would refuse at its first step.** It
-reads the input's schema as the run would, from a parquet footer or a
-CSV's first rows. It opens the bank as the run would, loading
-`--load-state`'s state, and runs it on no rows of that schema. So it
-refuses a state that is not there or was saved from other specs. It
-refuses a column a spec reads that the input lacks, or that the TOML
-file's `keep_columns` (the input columns to keep) leaves out. It
-refuses a formula target's embargo shorter than its window. It lays out
-the output as the run's writer would, so it refuses an input column named
-like a flattened field, such as `ridge.pred_y` beside spec `ridge` in a
-CSV. And it makes and removes a file beside the output, the state and
-the closed groups, so it refuses a directory the run could not write.
+**`--dry-run` catches setup errors before any data is processed.** It reads the input schema (from a Parquet footer or a CSV's leading rows), loads `--load-state` if set, and runs the bank on zero rows. It catches missing or mismatched state files, missing spec columns (including columns dropped by `keep_columns`), and embargoes shorter than a formula target's window. It also catches output-column collisions (such as an input column named `ridge.pred_y` in CSV) and unwritable output, state, or closed-groups directories.
 
 ## Save the state for the next run
 
-**`--save-state` saves the bank's
-[state](../GLOSSARY.md#saving-and-serving), everything it has learned,
-when the run ends.** The state is saved last, after the output is
-committed, so a run that fails leaves the previous output in place and the
-state unwritten. The file is the one a query's `load_state` and
-`save_state` read and write on `lf.rheon.fit_predict`, and the one
-`ModelBank.save` writes. The bytes are the same whichever wrote them
-([One state file, however the bank is
-run](../explanation/state-and-resuming.md#one-state-file-however-the-bank-is-run)).
+**Pass `--save-state` to persist the bank's [state](../GLOSSARY.md#saving-and-serving) after the output file commits.** Because the command line saves state last, a failed run leaves both the previous output and the state untouched. The file matches `ModelBank.save` and `lf.rheon.fit_predict`'s `load_state` / `save_state` byte for byte ([One state file, however the bank is run](../explanation/state-and-resuming.md#one-state-file-however-the-bank-is-run)).
 
-1. **Give `--save-state` the file to save the state to,** or set
-   `save_state` in the TOML file.
-2. **To learn on from the state in the next run, give it to
-   `--load-state`.** [Resume from a saved
-   state](resume-from-a-saved-state.md#resume-from-the-command-line) gives
-   the steps, with `--skip-learned` for input that overlaps what the state
-   has learned.
-3. **To predict new rows from the state without learning from them, give
-   `--predict` beside `--load-state`.** [Serve from a saved
-   state](serve-from-a-saved-state.md#serve-from-the-command-line) gives
-   the steps.
+1. **Set `--save-state` on the command line** (or `save_state` in `job.toml`).
+2. **Pass `--load-state` on the next run to keep learning.** See [Resume from the command line](resume-from-a-saved-state.md#resume-from-the-command-line), including `--skip-learned` and `--clock-runs-on` for overlapping inputs.
+3. **Pass `--predict` alongside `--load-state` to score without learning.** See [Serve from the command line](serve-from-a-saved-state.md#serve-from-the-command-line).
 
-Here the run fits `job.toml`'s spec over `ticks.parquet` and saves the
-state to `run.state`:
+Fit `job.toml` over `ticks.parquet` and save the final state to `run.state`:
 
 ```sh
 rheon --config job.toml --save-state run.state
@@ -152,15 +87,7 @@ saved state to run.state
 
 ## Keep only the state
 
-**`--no-output` writes no per-row output.** A run whose product is its
-state, such as a pass that leaves the running sums of a fit, has no use for
-it. A run needs somewhere to put its work: an output file, a `save_state`,
-or a `closed_groups` file ([Closed groups to a sidecar
-file](../RUNNER.md#closed-groups-to-a-sidecar-file)). Asked for none of the
-three, it is refused before it reads a row. A run with no output keeps no
-prediction, so it is the command line's `ModelBank.fit`, and a formula
-target there takes any embargo, as `fit` does. Here the run saves the
-state and writes nothing else:
+**Pass `--no-output` when you want only the saved state or closed groups, with no per-row output file.** Every run still needs at least one destination (`output`, `save_state`, or `closed_groups`; see [Closed groups to a sidecar file](../RUNNER.md#closed-groups-to-a-sidecar-file)), or `rheon` refuses it before reading a row. Because `--no-output` emits no predictions, it behaves like `ModelBank.fit` and accepts any embargo alongside a formula target.
 
 ```sh
 rheon --config job.toml --no-output --save-state gram.state
@@ -171,42 +98,33 @@ processed 400 rows (1 chunk), no output
 saved state to gram.state
 ```
 
+## Key parameters
+
+Control config validation, state files, serving mode, and streaming execution on the `rheon` command line with these six options:
+
+| flag / TOML key | default | effect |
+|---|---|---|
+| `--config` | required | Path to the TOML config file; relative paths inside TOML resolve from the config file's directory. |
+| `--dry-run` | off | Validates config, input schema, and loaded state on zero rows, then prints every `<spec>.<field>` output column. |
+| `--load-state` / `--save-state` | unset | Resumes from an existing state file and commits final bank state after the primary output succeeds. |
+| `--predict` (`predict`) | off | Predicts rows from `--load-state` without learning (refuses `--save-state` and `--closed-groups`). |
+| `--no-output` | off | Skips per-row output when saving only `--save-state` or `--closed-groups`. |
+| `--chunk-size`, `--threads`, `--output-layout` | `100,000`, all cores, `struct` | Tune streaming chunk size, worker thread count, and nested (`struct`) vs. flattened (`flat`) output columns. |
+
 ## Check that it worked
 
-**Read the exit status: 0 means the run finished and wrote what it was
-asked for.** 1 means it was refused or failed, and 2 that it could not
-parse its command line. Standard error carries the message. A line on
-standard error does not mean the run failed, since the [readiness
-warnings](../GLOSSARY.md#warm-up-and-readiness) about a model's warm-up go
-there too. [Exit status](../RUNNER.md#exit-status)
-gives each status.
+**Check the exit status first: `0` means success.** Exit code `1` indicates a refused config or runtime error, and `2` indicates invalid command-line arguments ([Exit status](../RUNNER.md#exit-status)). Error messages and [readiness warnings](../GLOSSARY.md#warm-up-and-readiness) both print to standard error, so non-empty standard error alone does not indicate failure.
 
-**Read the summary on standard output.** A run prints `wrote` with the
-rows and chunks it wrote, and `saved state to` with the file, as the
-runs in [Run a bank over a file](#run-a-bank-over-a-file) and [Save the
-state for the next run](#save-the-state-for-the-next-run) print. After
-`wrote`, a run prints a line for each spec
-that ended with groups not ready, and nothing for the others. Such a line
-reads `spec "ridge": 2 groups whose last row was withheld (below_min_weight 2)`.
-A spec with groups that have a coefficient set more by the `ridge`
-penalty than by the data adds `; 3 groups with support_coef_min < 0.5` to
-its line. A script reads the
-exit status and the files, never the words, which a minor release may
-reword.
+**Inspect the summary on standard output.** Each run prints the rows and chunks written (`wrote ...`) and any saved path (`saved state to ...`). See [Run a bank over a file](#run-a-bank-over-a-file) and [Save the state for the next run](#save-the-state-for-the-next-run) for sample output. If any [group](../GLOSSARY.md#the-model-bank-and-what-it-reads) ended unready, `rheon` prints one summary line per spec, such as `spec "ridge": 2 groups whose last row was withheld (below_min_weight 2)`. When ridge shrinkage dominates a coefficient, that line appends `; 3 groups with support_coef_min < 0.5`. Automation scripts should rely on exit codes and output files rather than parsing summary wording, which minor releases may adjust.
 
-**To check the spec, build the same bank in Python from the TOML file.**
-`tomllib` reads each `[[specs]]` table as the dict a spec builder returns,
-and `rp.ModelBank` takes the list as it comes. This code builds the bank
-from `job.toml` and compares its spec with the one `rheon.spec.ewridge` makes
-from the same keywords. It uses `job.toml` from [Run a bank over a
-file](#run-a-bank-over-a-file):
+**Cross-check the TOML specs directly in Python with `tomllib`.** Each `[[specs]]` table deserializes into the exact dict format `rp.ModelBank` expects. This check reads `job.toml` from [Run a bank over a file](#run-a-bank-over-a-file) and confirms it matches `rheon.spec.ewridge`:
 
 ```python
 import tomllib
 
 from rheon import polars as rp
 
-with open("job.toml", "rb") as f:                      # tomllib reads a file opened in binary mode
+with open("job.toml", "rb") as f:                      # tomllib requires binary mode
     bank = rp.ModelBank(tomllib.load(f)["specs"])
 spec = rp.spec.ewridge("ridge", targets=["y"], features=["x0"], clock="t",
                        half_life=500.0, gap_cap=300.0, min_weight=5.0)
@@ -217,7 +135,23 @@ print(f"the same spec: {bank.specs[0] == spec}")
 the same spec: True
 ```
 
-The predictions the run writes are, bit for bit, what the same bank
-writes in Python. [Specs in
-TOML](../RUNNER.md#specs-in-toml) compares the command line's predictions
-with the bank's.
+Predictions written by `rheon` match the Python bank bit for bit ([Specs in TOML](../RUNNER.md#specs-in-toml)).
+
+| what you see | what it means | what to do |
+|---|---|---|
+| exit code `2` with a usage message | unknown flag or missing argument | run `rheon --help` and check flag spellings |
+| exit code `1` during `--dry-run` | missing input column, output column collision, unreadable state, or short embargo | fix the column, path, or embargo named on standard error |
+| refusal when passing `--no-output` | neither `--save-state` nor `--closed-groups` was set | provide at least one destination (`output`, `save_state`, or `closed_groups`) |
+| non-empty standard error alongside exit code `0` | progress lines and readiness warnings write to standard error | rely on exit code `0` and pass `--quiet` to suppress interactive progress lines |
+| relative paths resolve unexpectedly | TOML paths resolve from the TOML file's directory, while flag paths resolve from the working directory | keep job-relative paths inside TOML or pass explicit flag paths |
+
+When a pipeline needs dynamic Polars feature transforms or window operators in the same pass, switch to [Run a bank in a query](run-a-bank-in-a-query.md); for live chunk-by-chunk inspection in Python, see [Run a bank in a Python loop](run-a-bank-in-a-python-loop.md).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Resume from a saved state](resume-from-a-saved-state.md#resume-from-the-command-line) — continue learning across scheduled runs with `--load-state` and `--skip-learned`.
+- [Serve from a saved state](serve-from-a-saved-state.md#serve-from-the-command-line) — score live batches without learning using `--predict`.
+- [Run a bank in a query](run-a-bank-in-a-query.md) — build lazy Polars pipelines with `.rheon.fit_predict` when Python transforms are needed.
+- [The `rheon` command line](../RUNNER.md) — full reference for every flag, TOML key, closed-groups sidecar, and exit status.

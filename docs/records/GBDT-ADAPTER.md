@@ -85,7 +85,7 @@ Options combine: D with C is Rust placing the cuts and handing XGBoost its
 Arrow columns (`rust-xgb-columnar-sample`) or codes (`rust-xgb-codes`), and
 C with B is the Python iterator over Polars batches with cuts from a sample
 (`xgb-iter-ref`). The Rust driver is
-[`scripts/gbdt_driver`](../scripts/gbdt_driver), a crate of its own that
+[`scripts/gbdt_driver`](../../scripts/gbdt_driver), a crate of its own that
 the repository's build does not touch.
 
 ## 3. What the libraries take

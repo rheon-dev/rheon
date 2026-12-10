@@ -7,10 +7,10 @@ to do it.
 
 **Clear the build caches after each push wave, once its branches and
 worktrees are removed, or when free disk falls below 100 GB.** Below
-100 GB, a few more worktrees' builds, at up to 28 GB each, would fill the
+100 GB, a few extra worktree builds (up to 28 GB each) can fill the
 disk. Every cache can be deleted while no build or test is using it. The
-next build or run refills what it needs, at the cost [What each cache
-holds](#what-each-cache-holds) gives.
+next build or run refills what it needs, with the rebuild time listed in
+[What each cache holds](#what-each-cache-holds).
 
 ## Prerequisites
 
@@ -33,24 +33,24 @@ Run each step from the main checkout:
    removes this checkout's `target/`, every other
    worktree's `target/` but the worktree slots', and sccache's cache, and prints
    what each freed.
-3. **Add a flag only for a cache you mean to lose.** `--slots` also clears
-   the worktree slots' `target/`, so the next task in each worktree slot builds
-   from nothing. `--test-data` also clears `.cache/` and `.hypothesis/`,
-   and `--uv` runs `uv cache prune`.
+3. **Add a flag only for a cache you mean to lose.** `--slots` clears
+   the worktree slots' `target/` directories, so the next task in each
+   slot builds from scratch. `--test-data` clears `.cache/` and
+   `.hypothesis/`, and `--uv` runs `uv cache prune`.
 
-To check the result, read the sizes the script printed, and the free disk
-it left with `df -h .`.
+To check the result, read the sizes the script printed, and check free disk
+space with `df -h .`.
 
 ## What the script clears
 
 **`scripts/clear_caches.sh` clears the build caches and prints what
 each freed.** By default it removes this checkout's `target/` and sccache's
 cache, after stopping the sccache server. `--worktrees` adds every other
-worktree's `target/`, with two left alone. It keeps the worktree slots', which it
-knows by the main checkout's `.claude/slots/` wherever it runs from. And
-when it runs from another worktree, it keeps the main checkout's, so a
-contributor in another worktree cannot clear the build a test gate in
-the main checkout is using.
+worktree's `target/`, keeping two locations untouched. It preserves the
+worktree slots, which it locates through the main checkout's
+`.claude/slots/` regardless of working directory. When run from another
+worktree, it preserves the main checkout's `target/` so a contributor
+cannot clear a build that an active test gate is using.
 
 | flag | adds |
 |---|---|
@@ -68,8 +68,8 @@ unless a flag names it (`tests/test_dev_loop.py`).
 
 **The builds and the tests fill these directories, and each can be
 deleted while no build or test is using it.** The next build or run
-refills what it needs, at the cost the last column gives. The sizes were
-measured on the development Mac on 2026-10-11.
+refills what it needs, with the rebuild time shown in the last column. The
+sizes were measured on the development Mac on 2026-10-11.
 
 | what | where | filled by | size | the next build after deleting it |
 |---|---|---|---|---|

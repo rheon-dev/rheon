@@ -1,111 +1,77 @@
 <!-- kind: how-to -->
 # Fit hundreds of features
 
-This how-to is for anyone whose `ewridge` or `ew_cov` reads hundreds or
-thousands of features, where updating the
-[Gram](../GLOSSARY.md#fitting-a-model) on each row takes most of the run.
-You will add the rows to the Gram in blocks with `gram_block_rows`, and
-run that work on the bank's idle threads with `gram_threads`.
+Speed up wide `ewridge` or `ew_cov` passes where maintaining the `k × k` [Gram](../GLOSSARY.md#fitting-a-model) dominates runtime. Buffer rows into blocked matrix products (`gram_block_rows`) and split Gram work across idle bank threads (`gram_threads`).
+
+To accumulate one Gram per time block and fit models offline afterward, see [Keep a Gram per block in one pass](fit-weekly-grams-in-one-pass.md). To shrink the memory footprint of exported wide Grams, see [Choose a compact form](read-grams-from-saved-files.md#choose-a-compact-form).
 
 ## Prerequisites
 
-These steps need the library, numpy and a wide stream:
+You need rheon with Polars and NumPy, plus a wide feature set:
 
-- rheon installed with Polars and numpy, an optional extra, which
-  `pip install "rheon[polars,numpy]"` adds. The recipe builds its own
-  data.
-- An `ewridge` spec over 256 columns or more (the features and the
-  intercept). `gram_threads` applies to
-  `ew_cov` too, and `gram_block_rows` to `ewridge` alone.
-- A machine with more than one core, for `gram_threads`.
+- rheon installed with Polars and NumPy (`pip install "rheon[polars,numpy]"`). The benchmark recipe builds its own data.
+- An `ewridge` spec with at least 256 columns (features plus intercept). Both `ewridge` and `ew_cov` accept `gram_threads`, while `gram_block_rows` applies to `ewridge` alone.
+- A multi-core machine for `gram_threads`.
 
-Learning a row takes `O(k²)` time in the Gram of `k` features, and at a
-thousand features that work takes most of the run. [One wide Gram on
-several threads](../GRAM.md#one-wide-gram-on-several-threads) explains why
-splitting it moves no bit, and how `"auto"` chooses a thread count.
+Adding a row to a `k`-feature Gram takes `O(k²)` work, dominating runtime at a thousand features. [One wide Gram on several threads](../GRAM.md#one-wide-gram-on-several-threads) explains why parallelizing that step stays exact to the bit and how `"auto"` selects thread counts.
 
 ## Add rows to the Gram in blocks
 
-Use this for a fit over hundreds of features. `gram_block_rows=256` holds
-256 rows back and adds them to the Gram with one matrix product, in place
-of adding each row as it is learned.
+Use `gram_block_rows=256` whenever `ewridge` fits hundreds or thousands of features. Instead of adding one row at a time, it buffers 256 rows and applies one matrix product.
 
-1. **Give the spec `gram_block_rows=256`.** Fewer rows leave the product
-   short, and more gain little and hold more rows in the state.
-2. **Give a schedule that solves rarely.** A solve brings the Gram up to
-   date before it runs, so blocks speed up only the rows between solves. Under
-   `half_life=float("inf")`, give `solve_every=float("inf")`, which never
-   comes due, and a row cap such as `max_rows_between_solves=1000`, or no
-   cap where the fits are made from the Grams after the pass. The spec
-   refuses `gram_block_rows` where no schedule spaces the solves, beside
-   `window_size`, and past 256 MiB of held rows.
+1. **Set `gram_block_rows=256` on the spec.** Smaller blocks leave the matrix product underutilized. Larger blocks add little speed while holding more rows in state.
+2. **Space out solves so blocks can fill.** Every solve flushes the buffer to bring the Gram current, so blocking only accelerates rows between solves. Under `half_life=float("inf")`, set `solve_every=float("inf")` with a row cap like `max_rows_between_solves=1000`, or omit the cap when fitting from `bank.gram()` after the pass. The spec rejects `gram_block_rows` if solves occur on every row, if `window_size` is set, or if buffered rows would exceed 256 MiB.
 
-Each speed-up in the table is of the rows learned a second, against one row at
-a time, on one thread with no solve. It was measured on an Apple M4 Pro of
-14 cores, timing `ewridge`'s whole step (its prediction, its
-cross-moments and its Gram) with one target, an intercept and a half-life
-of 5,000 rows:
+Measured throughput speed-ups (rows learned per second vs. row-by-row) on one thread with no solves on a 14-core Apple M4 Pro. Timings cover `ewridge`'s full step (prediction, cross-moments, and Gram) with one target, an intercept, and a 5,000-row half-life:
 
-| features | `gram_block_rows=256`, against one row at a time |
+| features | `gram_block_rows=256` vs. row-by-row |
 |---:|---:|
 | 256 | 5.1× |
 | 1,000 | 6.6× |
 | 2,000 | 5.9× |
 
-With a solve every 512 rows, each speed-up falls to about 4×, because a
-solve takes the same time either way. Blocking leaves `weight_sum` and the
-timing of every prediction unchanged, and the output stays the same
-however the stream is cut into chunks ([chunk
-invariance](../explanation/chunk-invariance-and-streaming.md)).
-The coefficients agree with the row-by-row fit to rounding, not to the
-bit, since the product sums each entry in another order.
+Solving every 512 rows lowers those speed-ups to roughly 4× because solves take unchanged time. Blocking preserves `weight_sum`, prediction timing, and [chunk invariance](../explanation/chunk-invariance-and-streaming.md). Coefficients match the row-by-row fit to floating-point rounding rather than to the bit, because the matrix product sums entries in a different order.
 
 ## Run the Gram's work on idle threads
 
-Use this when a bank's few groups leave its threads idle, as a bank that
-keeps a Gram per week often does: fed a stream in time order, it reads a
-[chunk](../GLOSSARY.md#the-model-bank-and-what-it-reads) that holds one
-week's rows, and so has one group to run.
+Use `gram_threads` when a bank has few active groups per chunk, leaving CPU cores idle. For example, a time-ordered bank keeping weekly Grams often sees only one week's group inside a [chunk](../GLOSSARY.md#the-model-bank-and-what-it-reads).
 
-1. **Leave `gram_threads` out (`"auto"`), or give a whole number for a
-   fixed cap.** `"auto"` splits a group's work on its Gram across the
-   bank's threads only when the work the bank runs at once, one piece per
-   spec and group, leaves at least half its threads idle. A bank whose
-   groups already keep every core busy gains nothing from a split. A whole
-   number such as `gram_threads=8` lets one group's Gram use up to eight
-   of the bank's threads whatever the groups. The threads are the bank's
-   own, so it never adds one.
-2. **Size the bank's threads with `threads=`,** as [Use more
-   cores](use-more-cores.md#set-the-banks-thread-count) shows, or leave
-   them at one per core.
+1. **Keep the default `gram_threads="auto"`, or pass an integer cap.** `"auto"` splits a group's Gram work across the bank's threads only when active `(spec, group)` work leaves at least half the threads idle, avoiding overhead when many groups already saturate all cores. An integer cap such as `gram_threads=8` lets one group use up to eight of the bank's threads regardless of group count, without spawning extra threads beyond the bank's pool.
+2. **Size the bank's total threads with `threads=`** ([Set the bank's thread count](use-more-cores.md#set-the-banks-thread-count)), or keep the default of one per core.
 
-The split helps past 256 columns with `gram_block_rows`, and from 725
-without: up to 256 columns a block's product is one piece, and below 725
-columns a row's work on the Gram stays on one thread. The output is the same to the bit at
-every thread count.
+Parallelizing Gram work helps above 256 columns with `gram_block_rows`, and from 725 columns without it. Below those cutoffs, a block product is a single tile and row-by-row work stays memory-bound on one thread. Output stays identical to the bit at every thread count.
 
-The gain was measured on the same machine, at a load average of 7 to 16
-(the load average is the number of processes running or waiting to run,
-averaged over a minute). Each row of the table names what was timed:
+Measured speed-ups on eight threads versus one thread on the same 14-core Apple M4 Pro (at a 1-minute load average of 7 to 16):
 
-| on eight threads, against one | as fast |
+| workload (8 threads vs. 1) | speed-up |
 |---|---:|
-| one Gram's 256-row block product, not a bank, at 2,000 columns | 6.1× |
-| the whole bank at 2,000 columns: one target, float32 columns, `half_life=float("inf")`, no solve, `target_gaps="pairwise"`, `gram_block_rows=256` | 3.9× |
-| one Gram's update a row at a time, without `gram_block_rows`, not a bank, at 1,000 to 10,000 columns | 2.2× to 3.1× |
+| single Gram's 256-row block product alone at 2,000 columns | 6.1× |
+| full bank at 2,000 columns (1 target, float32 inputs, `half_life=float("inf")`, no solves, `target_gaps="pairwise"`, `gram_block_rows=256`) | 3.9× |
+| single Gram's row-by-row step alone (no `gram_block_rows`) at 1,000 to 10,000 columns | 2.2× to 3.1× |
 
-The whole bank gains less than the product, because the rest of a row's
-work, `O(k)`, stays on one thread. For a pass over 10,000 features and
-9.5 million rows, the product alone falls from about 7.1 hours on one
-thread to about 1.1 hours on eight.
+Full-bank speed-ups trail the raw block product because reading columns and per-row `O(k)` work stay single-threaded. Over 10,000 features and 9.5 million rows, the block product alone drops from about 7.1 hours on one thread to 1.1 hours on eight.
 
 ## Time a wide stream by row, blocked, and on eight threads
 
-This code learns 4,096 rows of 1,000 features three ways: a row at a
-time, in blocks of 256 on one thread, and in blocks of 256 on up to eight.
-It prints each time, whether the two blocked Grams are the same to the
-bit, how far the blocked fit is from the row-by-row one, and the planted
-coefficients beside the fit:
+This script streams 4,096 rows of 1,000 float32 features three ways: row-by-row, blocked by 256 on one thread, and blocked by 256 on eight threads. It then verifies bit equality across thread counts and accuracy against planted coefficients:
+
+<details>
+<summary>Generate synthetic input data (<code>wide.parquet</code>)</summary>
+
+```python
+import numpy as np
+import polars as pl
+
+# Generate 4,096 rows of 1,000 float32 features; y sums the first 10 features plus noise.
+rng = np.random.default_rng(3)
+n, k = 4_096, 1_000
+x = rng.standard_normal((n, k), dtype=np.float32)
+y = x[:, :10].sum(axis=1) + rng.standard_normal(n, dtype=np.float32)
+features = [f"x{j}" for j in range(k)]
+pl.DataFrame({**dict(zip(features, x.T)), "y": y}).write_parquet("wide.parquet")
+```
+
+</details>
 
 ```python
 import time
@@ -115,15 +81,7 @@ import polars as pl
 
 from rheon import polars as rp
 
-# 4,096 rows of 1,000 features in float32; y is the sum of the first ten, plus noise.
-rng = np.random.default_rng(3)
-n, k = 4_096, 1_000
-x = rng.standard_normal((n, k), dtype=np.float32)
-y = x[:, :10].sum(axis=1) + rng.standard_normal(n, dtype=np.float32)
-features = [f"x{j}" for j in range(k)]
-pl.DataFrame({**dict(zip(features, x.T)), "y": y}).write_parquet("wide.parquet")
-
-# Learn the same stream three ways, keeping each Gram and time. The pass solves nothing.
+# Fit the same stream three ways without solves, recording each Gram and elapsed time.
 grams, seconds = {}, {}
 for way, block_rows, threads in [("by row", None, 1), ("blocked", 256, 1), ("blocked, 8", 256, 8)]:
     spec = rp.spec.ewridge(
@@ -136,7 +94,7 @@ for way, block_rows, threads in [("by row", None, 1), ("blocked", 256, 1), ("blo
     seconds[way] = time.perf_counter() - t0
     grams[way] = bank.gram("wide")[0]
 
-# The times, the two blocked Grams bit for bit, and the fits against the truth.
+# Report timings, verify bit equality across thread counts, and check recovered slopes.
 print("time: " + ", ".join(f"{s:.2f} s {way}" for way, s in seconds.items()))
 same = grams["blocked"]["comoments"].tobytes() == grams["blocked, 8"]["comoments"].tobytes()
 print(f"the blocked Gram on 1 thread and on 8, bit for bit: {same}")
@@ -154,22 +112,39 @@ x0 to x2, planted 1, found 1.00, 0.99, 0.98
 the 990 features with no effect: the largest |coefficient| 0.05
 ```
 
-The blocks learned the stream about three times as fast as a row at a
-time, and eight threads about twice as fast again. The times include
-reading the file and each row's `O(k)` work, which stay on one thread, and
-they are your machine's: the ones shown were printed on a 14-core machine
-whose other work kept its load average near 5. The two blocked Grams are
-the same to the bit, and the blocked fit agrees with the row-by-row one
-within 1e-12. Each of the three shown is found within 0.02.
+Blocking cuts runtime by roughly 3× over row-by-row learning, and eight threads halve it again. Elapsed times include Parquet reading and single-threaded `O(k)` work, so results vary by machine (these numbers were measured on a 14-core machine at a load average near 5). The 1-thread and 8-thread blocked Grams match bit for bit, the blocked fit matches the row-by-row fit within 1e-12, and the planted slopes recover within 0.02.
+
+## Key parameters
+
+Tune blocked Gram matrix products, solve frequency, and multi-thread Gram work with these core parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `gram_block_rows` (`ewridge`) | `None` (`0`, off) | Buffers that many rows into one blocked matrix product; set `256` for wide streams (refused if solving every row or with `window_size`). |
+| `gram_threads` (`ewridge`, `ew_cov`) | `"auto"` (`None`) | Caps bank threads used per wide Gram; `"auto"` parallelizes only when at least half the bank's threads are idle. |
+| `solve_every` | `None` (by weight) | Clock spacing between solves; set `float("inf")` when fitting offline from `bank.gram()` so blocks fill cleanly. |
+| `max_rows_between_solves` | `None` (off) | Maximum rows between solves regardless of clock; set above `gram_block_rows` (such as `1000`) to keep blocking effective. |
+| `threads` (on `ModelBank` / `fit_predict`) | `None` (one per core) | Sizes the bank's thread pool that `gram_threads` draws from. |
+| `target_gaps` (`ewridge`) | `"own_rows"` | Set `"pairwise"` when multi-target nulls differ across rows and one shared Gram fits all targets. |
 
 ## Check the result
 
-**Compare a Gram learned on one thread with one learned on several,**
-bit for bit, as the recipe does, and time the two runs on the same file.
+**Verify that 1-thread and multi-thread Grams match bit for bit** and compare timings on your own Parquet files.
 
 | what you see | what it means | what to do |
 |---|---|---|
-| a refusal of `gram_block_rows` | the spec solves on every row, the default under `half_life=float("inf")` and under `lam`, or has a `window_size` | give `solve_every` a spacing, such as `float("inf")` with a row cap, and no `window_size` |
-| no speed-up from blocks | the spec solves often, and a solve takes the same time either way | solve more rarely, or leave the fits to `rheon.gram` after the pass |
-| no speed-up from `gram_threads` | the bank's groups already keep every thread busy, so `"auto"` does not split, or the spec has 256 columns or fewer with blocks, or fewer than 725 without | nothing to gain from it; [Use more cores](use-more-cores.md) lists the other ways to use idle cores |
-| the blocked fit differs from the row-by-row one in the last digits | the product sums each entry in another order | expected: the two agree to rounding |
+| `gram_block_rows` is refused | the spec solves on every row (the default under `half_life=float("inf")` or `lam`) or sets `window_size` | set a solve spacing such as `solve_every=float("inf")` (optionally with a row cap), and remove `window_size` |
+| no speed-up from blocking | frequent solves dominate runtime because solves take the same time either way | solve less often, or compute fits from `bank.gram()` with `rheon.gram` after the pass |
+| no speed-up from `gram_threads` | active groups already saturate all threads so `"auto"` stays at 1, or column count is at most 256 (blocked) or under 725 (unblocked) | no thread gain available for the Gram; see [Use more cores](use-more-cores.md) for other parallelization options |
+| blocked and row-by-row fits differ in the last digits | blocked matrix products sum terms in a different order | expected; both agree to floating-point rounding |
+
+When feature count `k` is too large to hold a `k × k` Gram in memory or per-row latency must stay `O(k)`, switch to `sgd` in [Choose a learning rate](choose-a-learning-rate.md) or `ftrl` in [Choose FTRL penalties](choose-ftrl-penalties.md).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Keep a Gram per block in one pass](fit-weekly-grams-in-one-pass.md) — accumulate weekly Grams with `group_close="monotone"` and pool blocks afterward.
+- [Choose a compact form](read-grams-from-saved-files.md#choose-a-compact-form) — store exported wide Grams in `float32` or `packed` layout.
+- [Use more cores](use-more-cores.md) — size `threads=` across multi-group and multi-spec banks.
+- [One wide Gram on several threads](../GRAM.md#one-wide-gram-on-several-threads) — why multi-thread Gram updates stay exact to the bit.

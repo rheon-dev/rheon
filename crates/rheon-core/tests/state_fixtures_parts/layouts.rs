@@ -1206,6 +1206,72 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
             "hoeffding_tree_regressor_capped: expected at least one capped leaf"
         );
     }
+    // The trees' squared-weight sums (PLAN 606): a classifier leaf with
+    // observers writes one per class, a regressor slot its own, and in these
+    // weighted cases (2.5, 1, 0.5) some differ from the weight beside them,
+    // the form a stream of unit weights never takes. A leaf without
+    // observers writes none (the capped case's deactivated leaves).
+    {
+        let model = |name: &str| {
+            let f = frozen::ALL.iter().find(|f| f.name == name).expect(name);
+            rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap()
+        };
+        let num = |v: &rmpv::Value, p: &[&str]| at(v, p).and_then(rmpv::Value::as_f64);
+        for name in [
+            "hoeffding_tree_classifier",
+            "hoeffding_tree_classifier_capped",
+        ] {
+            let v = model(name);
+            let leaves = at(&v, &["model", "HoeffdingTreeClassifier", "leaves"])
+                .and_then(rmpv::Value::as_array)
+                .expect("classifier leaves");
+            let (mut kept, mut moved, mut bare) = (0, false, 0);
+            for l in leaves {
+                match at(l, &["w2"]).and_then(rmpv::Value::as_array) {
+                    Some(w2) => {
+                        assert!(!at(l, &["obs"]).unwrap().is_nil(), "{name}: w2 without obs");
+                        kept += 1;
+                        for (c, w) in w2.iter().enumerate() {
+                            let n = num(l, &["obs", &c.to_string(), "n"]).unwrap();
+                            moved |= w.as_f64().unwrap() != n;
+                        }
+                    }
+                    None => {
+                        assert!(at(l, &["obs"]).unwrap().is_nil(), "{name}: obs without w2");
+                        bare += 1;
+                    }
+                }
+            }
+            assert!(kept > 0 && moved, "{name}: a leaf's w2, other than its W");
+            if name.ends_with("_capped") {
+                assert!(bare > 0, "{name}: a leaf without observers writes no w2");
+            }
+        }
+        let v = model("hoeffding_tree_regressor");
+        let leaves = at(
+            &v,
+            &["model", "HoeffdingTreeRegressor", "trees", "0", "leaves"],
+        )
+        .and_then(rmpv::Value::as_array)
+        .expect("regressor leaves");
+        let mut moved = false;
+        for l in leaves {
+            for ob in at(l, &["obs"])
+                .and_then(rmpv::Value::as_array)
+                .into_iter()
+                .flatten()
+            {
+                for sl in at(ob, &["slots"]).and_then(rmpv::Value::as_array).unwrap() {
+                    let (w2, n) = (num(sl, &["w2"]).unwrap(), num(sl, &["y_var", "n"]).unwrap());
+                    moved |= w2 != n;
+                }
+            }
+        }
+        assert!(
+            moved,
+            "hoeffding_tree_regressor: a slot's w2, other than its W"
+        );
+    }
     // Each refit's first stamp, written only under a span (task 538): in
     // glm on the summed clock, in expectile an integer stamp.
     for (name, variant) in [

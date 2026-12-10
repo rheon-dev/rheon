@@ -32,11 +32,11 @@ The steps follow a task from its start to its merge:
 1. **Check what the taken worktree slots change,** with `git -C
    .claude/slots/<n> diff --name-only main...HEAD` for each taken one
    (`scripts/slot.sh list` names them), and `git -C .claude/slots/<n>
-   status --short` for its uncommitted files. Start the task elsewhere,
-   or later, if the files it will touch are among them. `scripts/slot.sh
-   overlap` cannot answer this: it lists only the files two taken
-   worktree slots share, or one shares with `main`, and the new task has
-   no worktree slot yet.
+   status --short` for its uncommitted files. If your target files are
+   already touched, pick another task or wait until those branches merge.
+   `scripts/slot.sh overlap` cannot answer this: it lists only the files
+   two taken worktree slots share, or one shares with `main`, and the new
+   task has no worktree slot yet.
 2. **Take a worktree slot,** with `scripts/slot.sh take <branch> main`. It
    moves a free worktree slot onto a new branch cut from `main`, and
    prints its path.
@@ -61,9 +61,9 @@ scripts/slot.sh give 1                    # after the branch is merged
 
 **A warm worktree slot rebuilds the Rust tests in 23 s and the inner
 loop's extension in 6 s, where one built from nothing takes 79 s and
-145 s.** Measured on 2026-10-13, at a load of 10 to 20: a worktree slot
-built at one commit and moved to a `main` 40 files and 5,120 lines later,
-against the same worktree slot from nothing.
+145 s.** These times were measured on 2026-10-13 at load 10 to 20. The
+warm slot was built at one commit and moved across 40 files and 5,120
+lines of `main` changes, compared against a cold slot.
 
 | build | from nothing | a warm worktree slot, moved |
 |---|---:|---:|
@@ -98,26 +98,26 @@ down](../TESTING.md#keep-the-machines-load-down) says.
 | `give` | a worktree slot with uncommitted work | the work would be lost with the worktree slot |
 | `give` | a worktree slot that is not taken | there is nothing to give back |
 
-Who holds a worktree slot is a file in the repository's git directory, so
+Who holds a worktree slot is stored in the repository's git directory, so
 the worktree's `git status` stays clean. `scripts/clear_caches.sh
---worktrees` keeps the worktree slots' builds, and `--slots` clears them
-too.
+--worktrees` keeps the worktree slots' builds, while `--slots` clears them.
 
 ## Check what the worktree slots share
 
-**Check what the worktree slots share before merging a branch.** A file two branches both change costs the later one a merge of
-`main`, often a conflict, and a second test gate. So does a file `main`
-changed since a branch's base. `scripts/slot.sh overlap` lists both cases
-for every taken worktree slot. It also checks each existing branch named
-after it, such as one about to be merged:
+**Check what the worktree slots share before merging a branch.** When two
+branches edit the same file, the second branch to merge needs a merge of
+`main`, often a conflict resolution, and a second test gate. The same
+applies when `main` changes a file since a branch's base.
+`scripts/slot.sh overlap` lists both cases for every taken worktree slot
+and for any existing branch passed as an argument:
 
 ```
 scripts/slot.sh overlap                   # the taken worktree slots against each other and main
 scripts/slot.sh overlap my-change         # the same, with an existing branch not in a worktree slot
 ```
 
-Run one after the other the branches that share a file that tooling
-regenerates (the state fixtures, the golden values), or a file most
-changes touch (`stream.rs`, the shared test cases). Each such pair run
-side by side costs the later branch a re-merge and another test gate.
-Branches over separate files merge without one.
+Run branches sequentially when they share a generated file (state fixtures
+or golden values) or a high-traffic file (`stream.rs` or shared test
+cases). Running those pairs concurrently forces the second branch to
+re-merge and re-run the test gate. Branches over separate files merge
+cleanly without an extra gate.

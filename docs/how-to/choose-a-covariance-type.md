@@ -1,73 +1,63 @@
 <!-- kind: how-to -->
 # Choose a covariance type
 
-This how-to is for anyone who classifies rows with `ew_class` and must choose
-what each class keeps: `covariance_type`, scikit-learn's word for the shape
-of each class's covariance. It shrinks each covariance when the rows are
-few for the features, fixes the class priors, and sets `window_size` when
-the classes move and `embargo` when each row's class arrives late.
+Configure `ew_class` to classify streaming rows accurately at minimal compute. Pick `covariance_type` (`"full"`, `"tied"`, or `"diag"`) and apply covariance shrinkage when rows are sparse relative to features. Fix class priors for rare classes, add `window_size` when classes drift, and set `embargo` when a row's true class arrives late.
 
 ## Prerequisites
 
-These steps need the library, a stream with its classes, and a spec:
+Prepare the environment, stream, and base `ew_class` parameters before comparing shapes:
 
-- rheon installed with Polars, and numpy to make the example's data.
-- A stream of numeric
-  [feature](../GLOSSARY.md#the-model-bank-and-what-it-reads) columns and
-  a column of classes, saved as a file in clock order, to read back with
-  `pl.scan_parquet`.
-- An [`ew_class`](../MODELS.md#ew_class--gaussian-classification-on-ew_cov-moments)
-  spec: the class column in `label=`, its values in `classes=`, and a
-  `precision_prior`, a small ridge on each class's covariance that lets a
-  class be predicted from its first row.
+- rheon installed with Polars, plus NumPy to generate the example streams.
+- A clock-ordered Parquet file containing numeric [feature](../GLOSSARY.md#the-model-bank-and-what-it-reads) columns and a class column, scanned via `pl.scan_parquet`.
+- An [`ew_class`](../models/clustering.md#ew_class--gaussian-classification-on-ew_cov-moments) spec specifying the class column in `label=`, all valid class names in `classes=`, and a positive `precision_prior` ridge so every class's covariance is invertible from its first observation.
 
 ## Choose the shape of each class's covariance
 
-Each class keeps a weight, a mean and a covariance, and a row is put in
-the class that makes it most likely. `covariance_type` chooses how much of
-each covariance the model learns:
+Each class maintains a weight, mean vector, and covariance matrix, and incoming rows are assigned to the most likely class. `covariance_type` determines how much covariance structure the model estimates:
 
-| `covariance_type` | the right choice when |
+| `covariance_type` | when to choose it |
 |---|---|
-| `"full"`, the default (quadratic discriminant analysis) | in general |
-| `"tied"`, one covariance for every class (linear discriminant analysis) | the classes differ in location but not in spread. It has fewer parameters to learn |
-| `"diag"`, each class's variances alone (Gaussian naive Bayes) | speed matters most: at 20 features and three classes it runs about four times as fast as the other two ([Rows a second for each model](../PERFORMANCE.md#rows-a-second-for-each-model)), and the gap grows with the number of features. It cannot see a correlation, so two classes with the same marginals and opposite correlations are one class to it |
+| `"full"` (default; quadratic discriminant analysis) | General default whenever classes may differ in feature variances or correlations |
+| `"tied"` (linear discriminant analysis; one shared covariance) | Classes differ in location (means) while sharing a similar spread, reducing parameter count |
+| `"diag"` (Gaussian naive Bayes; per-class variances only) | Throughput is the priority: at 20 features and three classes it runs roughly four times faster than `"full"` or `"tied"` ([Rows a second for each model](../PERFORMANCE.md#rows-a-second-for-each-model)), and the gap widens with feature count. Because `"diag"` ignores correlations, classes with identical marginals and opposite correlations look indistinguishable |
 
-1. **Start from the default, `"full"`.** It is the one shape that sees
-   each class's correlation between features.
-2. **Fit `"tied"` or `"diag"` beside it, as other specs in the same bank,**
-   each spec named after its shape.
-3. **Score each spec's `class` against the class column (`label=`) on
-   rows after the [warm-up](../GLOSSARY.md#warm-up-and-readiness),** and keep the
-   cheapest shape that classifies as many rows right as `"full"`.
+1. **Start with `"full"`** as the baseline that captures every class's feature correlations.
+2. **Add `"tied"` and `"diag"` specs side by side in the same bank,** naming each spec after its shape.
+3. **Compare each spec's `class` output against the `label=` column after [warm-up](../GLOSSARY.md#warm-up-and-readiness),** keeping the fastest shape that matches `"full"`'s accuracy.
 
-This code makes two kinds of class. In the first, two classes share their
-marginals and differ only in the sign of their correlation. In the second,
-two classes share one covariance and differ in their means. It scores the
-three shapes on the last 5,000 rows of each:
+This example compares all three shapes on two streams: `crossed` (identical marginals, opposite correlations `0.8` vs. `−0.8`) and `shifted` (shared covariance, separated means):
+
+<details>
+<summary>Generate synthetic input data (<code>crossed.parquet</code>, <code>shifted.parquet</code>)</summary>
 
 ```python
 import numpy as np
 import polars as pl
-from rheon import polars as rp
 
 rng = np.random.default_rng(8)
 n = 6_000
 label = rng.integers(0, 2, n)
 z = rng.standard_normal((n, 2))
 kind = np.array(["a", "b"])[label]
-# Two classes with the same marginals and opposite correlations, 0.8 and -0.8.
+# Dataset 1: identical marginal distributions, opposite correlations (+0.8 vs. -0.8).
 r = np.where(label == 0, 0.8, -0.8)
 pl.DataFrame({"x": z[:, 0], "y": r * z[:, 0] + np.sqrt(1 - r**2) * z[:, 1], "kind": kind}).write_parquet("crossed.parquet")
-# Two classes with one covariance and different means.
+# Dataset 2: shared covariance matrix, shifted class means.
 xy = np.array([[0.0, 0.0], [1.5, 1.0]])[label] + z @ np.linalg.cholesky([[1.0, 0.6], [0.6, 1.0]]).T
 pl.DataFrame({"x": xy[:, 0], "y": xy[:, 1], "kind": kind}).write_parquet("shifted.parquet")
+```
 
-# 1 and 2. The three shapes, one spec each, in one bank.
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
+
+# 1 and 2. Fit full, tied, and diag covariance shapes together in one bank.
 shapes = [rp.spec.ew_class(shape, features=["x", "y"], label="kind", classes=["a", "b"],
                            covariance_type=shape, precision_prior=0.1, half_life=float("inf"))
           for shape in ("full", "tied", "diag")]
-# 3. The share of the last rows each shape classifies right.
+# 3. Measure post-warm-up accuracy across the last 5,000 rows of each stream.
 for data in ("crossed", "shifted"):
     out = pl.scan_parquet(f"{data}.parquet").rheon.fit_predict(shapes).collect().tail(5_000)
     right = {shape: (out[shape].struct.field("class") == out["kind"]).mean() for shape in ("full", "tied", "diag")}
@@ -79,37 +69,20 @@ crossed: full 0.799, tied 0.467, diag 0.490
 shifted: full 0.783, tied 0.784, diag 0.775
 ```
 
-Where the classes differ only in their correlation, `"tied"` and `"diag"`
-do no better than a coin, and `"full"` classifies four rows in five right.
-Where they differ only in location, the three shapes classify about as many
-rows right, so `"tied"` or `"diag"` does the same work with less.
+On `crossed`, `"tied"` and `"diag"` fall to coin-flip accuracy while `"full"` reaches `0.799`. On `shifted`, all three shapes achieve roughly `0.78`, making `"tied"` or `"diag"` the leaner choice.
 
 ## Shrink each class's covariance when the rows are few
 
-**When a class's weight in rows is not many times the number of
-features, its sample covariance is noisy, and `"full"` classifies worse
-than the simpler shapes. Shrink it with `shrinkage`.** Each class's
-covariance `C` is then used as `(1 − s)·C + s·μ·I`, with `μ` the class's
-mean variance. `"ledoit_wolf"` and `"oas"` estimate the intensity `s`
-from the class's own moments. A number from 0 to 1 fixes it.
+**When a class's accumulated weight is small relative to the feature count, sample covariances become noisy and unshrunk `"full"` degrades below simpler shapes.** Setting `shrinkage` blends each class covariance `C` toward a spherical target, `(1 − s)·C + s·μ·I`, where `μ` is the class's mean variance. `"ledoit_wolf"` and `"oas"` estimate `s` directly from each class's moments (or pass a float in `[0, 1]` to fix `s`).
 
-1. **Give `shrinkage="oas"` or `"ledoit_wolf"`** on `"full"` or
-   `"tied"`. Under `"tied"` the pooled covariance is shrunk once. The
-   spec refuses `shrinkage` under `"diag"`, and `"ledoit_wolf"` beside
-   `window_size`.
-2. **Or give `reg_param`,** scikit-learn's
-   `QuadraticDiscriminantAnalysis(reg_param=...)`, which shrinks toward
-   the identity at a fixed weight, in the features' units. Under `"diag"`,
-   give `var_smoothing`, `GaussianNB`'s floor on every variance. Each is
-   refused beside `shrinkage` and beside the other.
-3. **Keep `precision_prior`.** It is still added after the shrinkage, so
-   that a class seen once has a covariance to invert.
+1. **Set `shrinkage="oas"` or `shrinkage="ledoit_wolf"`** on `"full"` or `"tied"`. Under `"tied"`, rheon shrinks the pooled covariance once. `"oas"` implements Chen et al. (2010) Eq. 23 (retaining the `2/p` terms omitted by scikit-learn's `OAS`), and `"ledoit_wolf"` scales its fourth moments internally so it remains accurate up to `1e100` feature magnitudes. `ew_class` refuses `shrinkage` under `"diag"` and refuses `"ledoit_wolf"` alongside `window_size`.
+2. **Alternatively, pass `reg_param`** (matching scikit-learn's `QuadraticDiscriminantAnalysis(reg_param=...)`) to shrink toward the identity in raw feature units, or pass `var_smoothing` under `"diag"` (matching `GaussianNB`'s variance floor). `shrinkage`, `reg_param`, and `var_smoothing` are mutually exclusive.
+3. **Keep `precision_prior`.** It is still added after shrinkage so a class observed only once stays invertible.
 
-This code makes two classes 0.25 apart in each of 30 features, under a
-half-life of 200 rows, about 290 rows of weight shared by both classes:
+This example separates two classes by `0.25` in each of 30 features under a 200-row half-life (roughly 290 total rows of weight split across both classes):
 
 ```python
-# Two classes whose means differ by 0.25 in each of 30 features.
+# Generate two classes separated by 0.25 along each of 30 features.
 rng = np.random.default_rng(18)
 n, k = 6_000, 30
 label = rng.integers(0, 2, n)
@@ -117,7 +90,7 @@ names = [f"x{j}" for j in range(k)]
 X = rng.standard_normal((n, k)) + np.outer(label, np.full(k, 0.25))
 pl.DataFrame(X, schema=names).with_columns(kind=np.array(["a", "b"])[label]).write_parquet("wide.parquet")
 
-# 1 and 2. The full shape plain, shrunk two ways, and regularized; and the simpler shapes beside them.
+# 1 and 2. Compare plain, OAS-shrunk, Ledoit-Wolf-shrunk, and reg_param full specs against tied and diag.
 base = dict(features=names, label="kind", classes=["a", "b"], precision_prior=0.1, half_life=200.0)
 specs = [
     rp.spec.ew_class("full", **base),
@@ -141,37 +114,30 @@ full_ledoit_wolf: 0.746 right
             diag: 0.741 right
 ```
 
-Shrunk, `"full"` classifies as many rows right as the simpler shapes,
-where plain it falls far below them.
+Plain `"full"` drops to `0.658`, whereas `"oas"` (`0.745`) and `"ledoit_wolf"` (`0.746`) recover full accuracy and slightly outperform `"tied"` and `"diag"`.
 
 ## Fix the class priors
 
-**By default a row's class weighs each class by its share of the rows
-so far. Give `priors` to weigh them by fixed shares instead,** as
-scikit-learn's `priors=` does. Equal priors put more rows in a rare
-class: more of its rows are found, at the cost of more rows put in it
-wrongly.
+**By default, `ew_class` weighs classes by their empirical stream frequencies.** Pass `priors` to enforce fixed weights instead (matching scikit-learn's `priors=`). Equal priors increase recall on a rare class while increasing false positives on that class.
 
-1. **Give `priors` a list aligned with `classes`, or a dict from each
-   class to its share,** summing to 1.
-2. **Score the rare class on its own,** by the share of its rows found
-   and the share of the rows put in it that belong there.
+1. **Pass `priors` as a list aligned with `classes` or a dict mapping each class to its probability,** summing to `1`.
+2. **Evaluate the rare class separately** using recall (fraction of true rare rows found) and precision (fraction of predicted rare rows that are correct).
 
-This code makes a class that holds a tenth of the rows:
+This example simulates a rare class `b` comprising 10% of rows and compares empirical frequencies against equal `[0.5, 0.5]` priors:
 
 ```python
-# A rare class b, a tenth of the rows, its mean shifted from a's.
+# Generate an imbalanced stream where class b makes up 10% of rows.
 rng = np.random.default_rng(19)
 label = (rng.random(n) < 0.1).astype(int)
 xy = rng.standard_normal((n, 2)) + np.outer(label, [1.5, 1.0])
 pl.DataFrame({"x": xy[:, 0], "y": xy[:, 1], "kind": np.array(["a", "b"])[label]}).write_parquet("rare.parquet")
 
-# 1. The shares the rows show, and equal priors.
+# 1. Compare default empirical class shares against fixed equal [0.5, 0.5] priors.
 base = dict(features=["x", "y"], label="kind", classes=["a", "b"], precision_prior=0.1, half_life=float("inf"))
 specs = [rp.spec.ew_class("empirical", **base), rp.spec.ew_class("equal", priors=[0.5, 0.5], **base)]
 out = pl.scan_parquet("rare.parquet").rheon.fit_predict(specs).collect().tail(5_000)
 
-# 2. Each spec's share right, and on the rare class the share found and the share right of those it named.
+# 2. Report overall accuracy alongside rare-class recall (found) and precision (named right).
 for spec in specs:
     named, truth = out[spec["name"]].struct.field("class") == "b", out["kind"] == "b"
     print(f"{spec['name']:>9}: {(out[spec['name']].struct.field('class') == out['kind']).mean():.3f} right; "
@@ -183,31 +149,25 @@ empirical: 0.913 right; b found 0.355, b named right 0.708
     equal: 0.821 right; b found 0.804, b named right 0.358
 ```
 
-Equal priors find more than twice as many of the rare class's rows, and name it
-wrongly more often. Choose by what a missed row costs against a false one.
+Equal priors more than double recall on class `b` (`0.804` vs. `0.355`) while cutting precision roughly in half (`0.358` vs. `0.708`). Balance `priors` according to the trade-off between missed detections and false alarms.
 
 ## Give `window_size` when the classes move
 
-Use a hard window when a class's mean moves. Over a long history two
-regimes average together, and the predicted classes go to chance.
+When class distributions swap or drift abruptly, an unbounded history blends old and new locations together and drives accuracy down. Adding a hard window drops stale class history past a cutoff.
 
-1. **Give `window_size`, in the clock's units.** Each class's moments then
-   cover only the rows inside the [hard
-   window](forget-rows-past-a-window.md), and a row is predicted against
-   them. Without a clock, the units are rows.
-2. **Add both specs to the query with `rheon.fit_predict(specs)`.**
+1. **Set `window_size` in clock units** (or rows when no clock is set) so every class's moments reflect strictly the [hard window](forget-rows-past-a-window.md).
+2. **Pass both specs to `rheon.fit_predict(specs)`.**
 3. **Run the query with `collect()`.**
-4. **Score each stretch of rows after a move.**
+4. **Compare accuracy before, during, and after the shift.**
 
-This code makes two classes that trade places at row 3,000, and scores a
-spec that weighs every row against one that keeps the last 500:
+This example swaps the positions of classes `a` and `b` at row `3,000`, contrasting an unbounded spec against a 500-row hard window:
 
 ```python
 import numpy as np
 import polars as pl
 from rheon import polars as rp
 
-# Two classes on either side of 0 in x, which trade places at row 3,000.
+# Simulate two classes on opposite sides of x = 0 that swap places at row 3,000.
 rng = np.random.default_rng(8)
 n = 6_000
 label = rng.integers(0, 2, n)
@@ -215,12 +175,12 @@ side = np.where(label == 0, -1.0, 1.0) * np.where(np.arange(n) < 3_000, 1.0, -1.
 xy = np.column_stack([side, np.zeros(n)]) + rng.standard_normal((n, 2))
 pl.DataFrame({"x": xy[:, 0], "y": xy[:, 1], "kind": np.array(["a", "b"])[label]}).write_parquet("swapped.parquet")
 
-# 1. One spec over every row, and one over the last 500.
+# 1. Compare full-history ew_class against a 500-row hard window.
 common = dict(features=["x", "y"], label="kind", classes=["a", "b"], precision_prior=0.1, half_life=float("inf"))
 specs = [rp.spec.ew_class("whole", **common), rp.spec.ew_class("window", **common, window_size=500.0)]
-# 2 and 3. Add both specs, and run.
+# 2 and 3. Stream swapped.parquet through both specs.
 out = pl.scan_parquet("swapped.parquet").rheon.fit_predict(specs).collect()
-# 4. The share of rows each classifies right, before the move, just after it, and from then on.
+# 4. Evaluate accuracy before the swap, during window turnover, and once the window clears.
 for lo, hi in ((2_000, 3_000), (3_000, 3_500), (3_500, 6_000)):
     rows = out.slice(lo, hi - lo)
     right = {k: (rows[k].struct.field("class") == rows["kind"]).mean() for k in ("whole", "window")}
@@ -233,33 +193,23 @@ rows 3000-3499: whole 0.136, window 0.486
 rows 3500-5999: whole 0.182, window 0.829
 ```
 
-The spec over every row keeps the old places, and classifies most rows
-wrong. The windowed spec has learned the new places by the time its
-window holds only rows after the move.
+The unbounded spec stays anchored to the pre-swap means (`0.182`), whereas the 500-row hard window recovers to `0.829` as soon as pre-swap rows leave the window.
 
 ## Give `embargo` when the classes arrive late
 
-Use an embargo when a row's class is known only some time after its
-features. [Learn targets known
-late](learn-targets-known-late.md#give-every-row-the-same-delay) shows the
-parameter on a regression.
+When a row's true class becomes known only after a fixed delay, set `embargo` on `ew_class` just as on a regression spec ([Learn targets known late](learn-targets-known-late.md#give-every-row-the-same-delay)).
 
-1. **Give `embargo=` the delay, in the clock's units,** such as `"5m"` on
-   a temporal clock. Without a clock, the units are rows.
-2. **Add the spec to the query with `rheon.fit_predict([late])`.**
-3. **Run the query with `collect()`.** Each row is predicted when it
-   arrives, and its class is learned once that much clock has passed, so
-   `class` stays null until the first classes have been learned.
+1. **Set `embargo=` in clock units** (such as `"5m"` on a timestamp clock, or a row count without a clock).
+2. **Pass the spec to `rheon.fit_predict([late])`.**
+3. **Run the query with `collect()`.** Every row is predicted on arrival, while its class is learned only after the embargo elapses, keeping `class` null until enough delayed rows mature.
 
-This code reads `swapped.parquet`, which the recipe in [Give `window_size`
-when the classes move](#give-window_size-when-the-classes-move) wrote, with
-that recipe's imports, and learns each row's class 50 rows after the row:
+Reusing `swapped.parquet` from [Give `window_size` when the classes move](#give-window_size-when-the-classes-move), this snippet holds every row's class for 50 rows before learning it:
 
 ```python
-# 1. Each class learned 50 rows after its row.
+# 1. Delay learning each row's class by 50 rows.
 late = rp.spec.ew_class("late", features=["x", "y"], label="kind", classes=["a", "b"],
                         precision_prior=0.1, half_life=float("inf"), embargo=50)
-# 2 and 3. Add the spec, run, and find the first row with a class.
+# 2 and 3. Stream the data and find the first row that receives a predicted class.
 out = pl.scan_parquet("swapped.parquet").rheon.fit_predict([late]).collect().unnest("late").with_row_index("row")
 print(f"first row with a class: {out.filter(pl.col('class').is_not_null())['row'][0]}")
 ```
@@ -268,25 +218,41 @@ print(f"first row with a class: {out.filter(pl.col('class').is_not_null())['row'
 first row with a class: 52
 ```
 
-The first class is learned at row 50, and `class` is withheld until
-`weight_sum`, which counts only the rows learned, reaches `min_weight`,
-two rows later.
+Row 0's class is learned at row 50, and `class` remains withheld until `weight_sum` (counting learned rows with non-null `label`) meets `min_weight` two rows onward at row `52`.
+
+## Key parameters
+
+Configure class covariance structure, shrinkage, priors, and sliding memory with these core `ew_class` parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `covariance_type` | `"full"` | Covariance shape per class: `"full"` (QDA), `"tied"` (shared LDA), or `"diag"` (Gaussian naive Bayes). |
+| `precision_prior` | required unless `reg_param` or `var_smoothing` is set | Positive ridge added to each class covariance in squared feature units so single-row classes stay invertible. |
+| `shrinkage` | `None` | Spherical shrinkage (`"oas"`, `"ledoit_wolf"`, or a float in `[0, 1]`) for `"full"` or `"tied"` when rows per class are sparse. |
+| `reg_param` / `var_smoothing` | `None` | Mutually exclusive alternatives to `shrinkage`: identity regularization (`reg_param`) or diagonal variance floor (`var_smoothing`). |
+| `priors` | `None` | Fixed class probabilities replacing empirical frequencies to trade precision for recall on rare classes. |
+| `window_size` | `None` | Hard window span (clock units or rows) that drops stale class observations when class locations shift. |
 
 ## Check that it worked
 
-Score each spec's `class` against the class column (`label=`) on rows after the warm-up, as
-the recipes do. To see how sure the model is, read each class's
-probability, `p_<class>`.
+Score each spec's predicted `class` against the `label=` column after warm-up, and inspect per-class probabilities `p_<class>` to gauge confidence.
 
 | what you see | what it means | what to do |
 |---|---|---|
-| `"tied"` or `"diag"` far below `"full"` | the classes differ in their spread or their correlation, which those shapes do not keep | keep `"full"` |
-| `"full"` far below `"tied"` or `"diag"` | the rows are few for the features, so each class's covariance is noisy | give `shrinkage="oas"` |
-| `class` near a coin's rate on rows long after a change | the class means moved, and the history averages the old places with the new | give `window_size` |
-| `class` and every `p_<class>` null on the first rows | `weight_sum` is below `min_weight`, or no class has been seen | read the rows after the warm-up |
-| `class` null for longer than the warm-up | under an `embargo`, no class is learned until that much clock has passed | read the rows after the embargo and the warm-up |
-| a `ValueError` naming a row | its `label` column holds a value `classes` does not list | list in `classes` every value the column can hold |
+| `"tied"` or `"diag"` trails `"full"` sharply | classes differ in variance or feature correlation | keep `"full"` |
+| `"full"` trails `"tied"` or `"diag"` | sample weight per class is small relative to feature count, causing noisy covariance inverses | add `shrinkage="oas"` or `shrinkage="ledoit_wolf"` |
+| `class` drops near chance after a regime shift | class means moved and unbounded history averages old and new locations | set `window_size` (or shorten `half_life`) |
+| `class` and `p_<class>` null on initial rows | learned weight (`weight_sum`) over rows with non-null `label` is below `min_weight`, or no class has arrived yet | evaluate rows after warm-up |
+| `class` stays null past normal warm-up | `embargo` delays learning until the embargo window elapses | read rows past both embargo and warm-up |
+| `ValueError` naming a row | the `label` column contains a value missing from `classes` | list every valid class name in `classes` |
 
-The fields are defined in [OUTPUTS.md](../OUTPUTS.md#ew_class), and every
-parameter, with the work each shape takes a row, in `ew_class`'s
-[docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ew_class).
+For nonlinear decision boundaries without Gaussian class assumptions, switch to `hoeffding_tree_classifier` in [Grow a decision tree on the stream](grow-a-decision-tree-on-the-stream.md); when class labels are absent, switch to `gmm` in [Cluster rows with a Gaussian mixture](cluster-with-a-gaussian-mixture.md).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [`ew_class` in MODELS.md](../models/clustering.md#ew_class--gaussian-classification-on-ew_cov-moments) — covariance equations, shrinkage details, and per-row complexity.
+- [`ew_class` in OUTPUTS.md](../OUTPUTS.md#ew_class) — exact output field names, types, and null conditions.
+- [Forget rows past a window](forget-rows-past-a-window.md) — configure hard windows and snapshot memory budgets.
+- [Learn targets known late](learn-targets-known-late.md) — delay learning with `embargo` or `label_clock` when true labels arrive later.

@@ -1,101 +1,66 @@
 <!-- kind: how-to -->
 # Check the scale of a model's predictions
 
-This how-to is for anyone who fits a linear model on a stream and wants to
-know whether its predictions are the right size. It turns on the model's
-calibration, reads it, and rescales or refits a model whose predictions are
-too small or too large.
+Use this guide when fitting a linear or logistic model on a stream and you want to verify that its predictions are scaled accurately. You will turn on online calibration, read its slope or Spiegelhalter z-score, and rescale or refit a miscalibrated model.
 
 ## Prerequisites
 
-These steps need the library and a linear model:
+Before running these steps, make sure you have:
 
-- rheon installed with Polars, and numpy to make the example's data.
-- A [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) of one of the
-  linear models, such as `ewridge`, `rls` or `kalman`, which take
-  `emit_calibration`. [What each costs, and which models
-  take it](../DIAGNOSTICS.md#what-each-costs-and-which-models-take-it)
-  lists them. For a probability, a logistic model, `ftrl`,
-  `sgd(loss="logistic")` or `glm(family="binomial")`, which take
-  `emit_spiegelhalter`.
-- For a [target](../GLOSSARY.md#the-model-bank-and-what-it-reads) that
-  looks ahead, the spec's `horizon_rows=` (with a clock) or `embargo=`
-  (without one), so the calibration's test allows for residuals that
-  overlap. [Can its t be trusted?](../DIAGNOSTICS.md#can-its-t-be-trusted)
-  says how the horizon is read.
+- rheon installed with Polars, plus NumPy for generating the example streams.
+- A [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) for a linear model that supports `emit_calibration` (such as `ewridge`, `rls`, or `kalman`). See [What each costs, and which models take it](../DIAGNOSTICS.md#what-each-costs-and-which-models-take-it) for the full list. For predicted probabilities, use a logistic model (`ftrl`, `sgd(loss="logistic")`, or `glm(family="binomial")`), which takes `emit_spiegelhalter`.
+- For a forward-looking [target](../GLOSSARY.md#the-model-bank-and-what-it-reads), pass `horizon_rows=` on a clocked spec or `embargo=` on an unclocked spec so calibration tests account for overlapping residuals ([Can its t be trusted?](../DIAGNOSTICS.md#can-its-t-be-trusted)). On a clocked spec with `embargo` and no `horizon_rows`, `emit_calibration` infers a clock-duration Newey-West bandwidth automatically.
 
 ## Read the calibration
 
-A prediction can follow the target and still be the wrong size, as when a
-ridge shrinks every coefficient. The calibration regresses the target on
-the prediction as the stream runs, so a slope of 1 and an intercept of 0
-mean the predictions are the right size. [Is it scaled
-right?](../DIAGNOSTICS.md#is-it-scaled-right) defines its fields and the
-threshold of its test.
+A model can rank rows accurately while producing predictions that are systematically too small or too large — for example, when heavy ridge regularization shrinks every coefficient. Online calibration regresses the target on the prediction as rows arrive, so a slope of 1 and an intercept of 0 indicate well-scaled predictions. See [Is it scaled right?](../DIAGNOSTICS.md#is-it-scaled-right) for exact field definitions and test thresholds.
 
-1. **Turn on `emit_calibration=True` in the spec.** Each row of the
-   model's output gains `calibration_slope_<t>`,
-   `calibration_intercept_<t>` and `calibration_wald_<t>` for each target
-   `<t>`. Each is read before the row, so it is
-   [out-of-sample](../explanation/out-of-sample.md). On a `quantile` fit,
-   or `sgd` under `loss="quantile"`, the row gains
-   `calibration_coverage_<t>` and `calibration_wald_<t>` instead: the
-   share of rows below the prediction, which should read the quantile `q`,
-   and its test. A quantile fit has no slope, so steps 3 and 4 do not apply
-   to it. Read its coverage against `q`, with the test that [Is it scaled
-   right?](../DIAGNOSTICS.md#is-it-scaled-right) gives.
-2. **Run the query, and read the rows from where the calibration
-   starts.** Its fields are null until the stream has come 95% of the way
-   to its steady state.
-3. **Read the slope's median, and the share of rows where
-   `calibration_wald_<t>` passes 5.99.** A slope above 1 says the
-   predictions are too small, and a slope below 1 says they are too large.
-   5.99 is the test's 5% value, which a calibrated fit passes on few rows.
-4. **Rescale each prediction by the calibration read on its row:**
-   `calibration_intercept_<t> + calibration_slope_<t> · pred_<t>`. It is
-   still out-of-sample, so it can serve the row.
+1. **Enable `emit_calibration=True` in the spec.** Each row adds `calibration_slope_<t>`, `calibration_intercept_<t>`, and `calibration_wald_<t>` per target `<t>`, evaluated before the row is learned so every field stays [out-of-sample](../explanation/out-of-sample.md). On `quantile`, or `sgd` with `loss="quantile"`, calibration emits `calibration_coverage_<t>` (empirical share below the prediction, targeting quantile `q`) and `calibration_wald_<t>` instead of a slope. Steps 3 and 4 apply only to mean models. For quantile fits, compare coverage against `q` as described in [Is it scaled right?](../DIAGNOSTICS.md#is-it-scaled-right).
+2. **Run the query and slice past the calibration start.** Calibration fields remain null until the fit reaches 95% of steady state (about 4.3 of the fit's half-lives).
+3. **Check the median slope and how often `calibration_wald_<t>` exceeds 5.99.** A slope above 1 means predictions are too small. A slope below 1 means predictions are too large. Under a calibrated fit, the Wald statistic rarely crosses its 5% critical value of 5.99.
+4. **Rescale predictions online using each row's own calibration:** `calibration_intercept_<t> + calibration_slope_<t> · pred_<t>`. Because both calibration terms come from strictly prior rows, the rescaled prediction remains out-of-sample and ready to serve.
 
-A diagnostic starts about 4.3 of the fit's half-lives into the stream
-(not of the calibration's own memory): at row 8,647 for a half-life of
-2,000 rows. The recipe reads from row 9,000, so every error it prints is
-over the same rows.
+At a half-life of 2,000 rows (`half_life=2_000.0`), 4.3 half-lives puts the first non-null calibration row at 8,647 (governed by the fit's half-life, not `calibration_half_life`). The script below slices from row 9,000 so all three fits are evaluated over identical rows: one over-regularized (`ridge=1.0`), one overfit (`half_life=30.0` for 21 coefficients), and one well-configured (`steady`):
 
-This code fits one stream three ways: with a ridge as large as the
-features' variance, with a half-life too short for 21 coefficients (twenty
-features and the intercept), and with neither fault. It prints each fit's
-slope, the share of rows its test flags, and its error before and after
-rescaling:
+<details>
+<summary>Generate synthetic input data (<code>wide.parquet</code>)</summary>
 
 ```python
 import numpy as np
 import polars as pl
 
-from rheon import polars as rp
-
-# Twenty features, of which two matter: y = 1.0 x0 + 0.5 x1 + noise.
+# Generate 20,000 rows with 20 features where only x0 (1.0) and x1 (0.5) drive y.
 rng = np.random.default_rng(1)
 n, k = 20_000, 20
 x = rng.standard_normal((n, k))
 y = 1.0 * x[:, 0] + 0.5 * x[:, 1] + rng.standard_normal(n)
 features = [f"x{j}" for j in range(k)]
 pl.DataFrame({"t": np.arange(n, dtype=float), "y": y} | {f: x[:, j] for j, f in enumerate(features)}).write_parquet("wide.parquet")
+```
+
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
+
 wide = pl.scan_parquet("wide.parquet")
 
-# 1. The three fits, each with its calibration: too much ridge, too short a memory, and neither fault.
+# 1. Fit three ridge specs with calibration: over-shrunk, overfit, and well-scaled.
 common = dict(targets=["y"], features=features, clock="t", gap_cap=5.0, emit_calibration=True)
 specs = [
-    rp.spec.ewridge("shrunk", half_life=2_000.0, ridge=1.0, **common),  # a ridge the size of each feature's variance
-    rp.spec.ewridge("overfit", half_life=30.0, **common),  # 21 coefficients on about 87 rows' worth
+    rp.spec.ewridge("shrunk", half_life=2_000.0, ridge=1.0, **common),  # ridge matches feature variance
+    rp.spec.ewridge("overfit", half_life=30.0, **common),  # 21 coefficients on ~87 effective rows
     rp.spec.ewridge("steady", half_life=2_000.0, **common),
 ]
-# 2. Run the query, from row 9,000: every calibration has started there.
+# 2. Stream through the bank and slice from row 9,000 where all calibrations are active.
 out = wide.rheon.fit_predict(specs).slice(9_000).collect()
 
-# 3 and 4. Each fit's calibration, and its error before and after rescaling.
+# 3 and 4. Compare calibration slope, Wald flag rate, and MSE before vs. after rescaling.
 print(f"{'spec':8} {'slope':>6} {'wald > 5.99':>12} {'mse':>6} {'mse rescaled':>13}")
 for spec in specs:
     rows = out.select("y", pl.col(spec["name"]).struct.unnest())
-    # Rescale each prediction by the calibration read before its row: still out-of-sample.
+    # Apply each row's prior calibration slope and intercept out-of-sample.
     rescaled = pl.col("calibration_intercept_y") + pl.col("calibration_slope_y") * pl.col("pred_y")
     slope, flagged, mse, mse_rescaled = rows.select(
         slope=pl.col("calibration_slope_y").median(),
@@ -113,49 +78,27 @@ overfit    0.82          99%  1.277         1.239
 steady     1.00           0%  1.017         1.017
 ```
 
-The shrunk fit's median slope is 2.00: its ridge halved every
-coefficient, so every prediction is half the size it should be. The test
-flags every row, and rescaling takes its error from 1.326 to 1.020, the
-steady fit's level. The overfit fit's slope is 0.82, flagged on 99% of
-rows: its predictions are about 22% too large. 21 coefficients
-estimated on about 87 rows' worth of data add their estimation noise to
-every prediction. Rescaling recovers only a little, from 1.277 to 1.239,
-since most of that noise varies from row to row, and no single multiplier
-removes it. The steady fit's slope is 1.00, flagged on no row, and
-rescaling changes nothing.
+`shrunk` produces a median slope of `2.00` because `ridge=1.0` halves every coefficient. Its Wald test flags 100% of rows, and online rescaling drops its MSE from `1.326` to `1.020`, matching `steady`. `overfit` reads a slope of `0.82` (flagged on 99% of rows), meaning its predictions are roughly 22% too large. Estimating 21 coefficients on ~87 rows' worth of weight injects estimation noise into every prediction. Rescaling helps only slightly (`1.277` to `1.239`) because no scalar multiplier can remove row-varying estimation noise. `steady` holds a slope of `1.00`, triggers zero flags, and keeps its `1.017` MSE unchanged under rescaling.
 
 ## Read a probability's calibration
 
-A logistic model's probability is calibrated when the target is 1 on a
-share `p` of the rows it predicts `p` for. A fit that learns too slowly
-keeps its probabilities near 0.5, and one that learns too fast pushes them
-toward 0 and 1. Spiegelhalter's test sums `(y − p)(1 − 2p)` over the rows,
-over its standard deviation, so it reads near 0 for calibrated
-probabilities. It is positive where they are too extreme and negative
-where they are too timid. [Is it scaled
-right?](../DIAGNOSTICS.md#is-it-scaled-right) defines it.
+Predicted probabilities from a logistic model are calibrated when rows predicted at probability `p` realize `1` on a share `p` of rows. Slow learning leaves probabilities clustered near `0.5`, whereas an overly aggressive step pushes them toward `0` and `1`. Spiegelhalter's z-test standardizes the sum of `(y − p)(1 − 2p)`, reading near `0` when calibrated, positive when probabilities are overconfident, and negative when they are underconfident ([Is it scaled right?](../DIAGNOSTICS.md#is-it-scaled-right)).
 
-1. **Turn on `emit_spiegelhalter=True` in the spec.** Each row gains
-   `spiegelhalter_<t>`, the test's z, read before the row at
-   `calibration_half_life`.
-2. **Run the query, and read the rows from where the test starts,** as
-   for the slope.
-3. **Read the z's median, and the share of rows where `|z|` passes
-   1.96,** the test's 5% value.
+1. **Enable `emit_spiegelhalter=True` on the logistic spec.** Each row gains `spiegelhalter_<t>`, evaluated before learning at `calibration_half_life`.
+2. **Run the query and slice past the diagnostic start,** just as for `emit_calibration`.
+3. **Inspect the median z-score and how often `|z|` exceeds `1.96`** (the 5% two-sided threshold).
 
-This code fits a 0/1 target with `ftrl` at three learning-rate scales,
-`alpha`, and prints each fit's z, the share of rows its test flags, and
-its log loss:
+This script fits `ftrl` to a binary target at three `alpha` values (`0.01`, `0.5`, and `5.0`) and compares median Spiegelhalter z-score, flag rate, and log loss:
 
 ```python
-# A 0/1 target, 1 with probability 1 / (1 + exp(-(1.5 x0 - x1))).
+# Generate 20,000 binary outcomes with P(y = 1) = sigmoid(1.5 x0 - x1).
 rng = np.random.default_rng(2)
 n = 20_000
 x0, x1 = rng.standard_normal((2, n))
 p = 1 / (1 + np.exp(-(1.5 * x0 - x1)))
 pl.DataFrame({"x0": x0, "x1": x1, "y": (rng.random(n) < p).astype(float)}).write_parquet("coin.parquet")
 
-# 1 and 2. Three logistic fits, each with Spiegelhalter's test: too slow, steady and too fast.
+# 1 and 2. Fit three logistic FTRL models (timid, steady, jumpy) with Spiegelhalter's test.
 common = dict(targets=["y"], features=["x0", "x1"], half_life=2_000.0, emit_spiegelhalter=True)
 specs = [
     rp.spec.ftrl("timid", alpha=0.01, **common),
@@ -164,7 +107,7 @@ specs = [
 ]
 out = pl.scan_parquet("coin.parquet").rheon.fit_predict(specs).slice(10_000).collect()
 
-# 3. Each fit's z, the share of rows it flags, and its log loss over the same rows.
+# 3. Compare median z-score, 5% flag rate, and log loss over the second half.
 print(f"{'spec':7} {'z':>6} {'|z| > 1.96':>11} {'log loss':>9}")
 for spec in specs:
     rows = out.select("y", pl.col(spec["name"]).struct.unnest())
@@ -183,36 +126,43 @@ steady    +0.7          0%     0.494
 jumpy     +9.5        100%     0.524
 ```
 
-The timid fit's z is −14.7: at `alpha=0.01` its coefficients are still
-short of the truth, so its probabilities sit too near 0.5. The jumpy fit's
-is +9.5: at `alpha=5.0` each row moves the coefficients far, so its
-probabilities overshoot toward 0 and 1. Both are flagged on every row,
-and both have a higher log loss than the steady fit, whose z of +0.7 is
-flagged on no row.
+`timid` (`alpha=0.01`) reads `z = −14.7` because its coefficients stay too small, leaving probabilities clustered near `0.5`. `jumpy` (`alpha=5.0`) reads `z = +9.5` because large steps push probabilities toward `0` and `1`. Both flag 100% of rows and suffer worse log loss than `steady` (`z = +0.7`, 0% flagged, log loss `0.494`).
 
 ## Fix a fit that is the wrong size
 
-Choose the fix by what the calibration shows over many half-lives:
+Pick the remedy that matches what calibration reports over several half-lives:
 
 | what you see | what it means | what to do |
 |---|---|---|
-| a slope above 1 | the predictions are too small: a ridge shrank them, or a learning rate is too small | rescale by the calibration, as step 4 does, or lower the `ridge`, or increase a gradient fit's step size, such as `sgd`'s `learning_rate` or `ftrl`'s `alpha` |
-| a slope below 1 | the predictions are too large: a fit with too many coefficients for its memory follows its own noise | lengthen the half-life, or fit fewer features. Rescaling recovers little |
-| a probability's z well above 0 | the probabilities are too extreme: each row moves the coefficients too far | lower the learning rate, such as `ftrl`'s `alpha` or `sgd`'s `learning_rate` |
-| a probability's z well below 0 | the probabilities are too timid: the coefficients have not reached the truth | increase the learning rate |
-| a slope of 1, and a high error | the model is calibrated but missing information, which no rescaling repairs | look for what it misses ([Find what a model misses](find-what-the-model-misses.md)) |
+| slope above 1 | predictions are too small because regularization shrinks coefficients or step sizes are too conservative | rescale online as in step 4, lower `ridge`, or increase step size (`sgd`'s `learning_rate` or `ftrl`'s `alpha`) |
+| slope below 1 | predictions are too large because too many coefficients are fitted on too short a memory | lengthen `half_life` or drop weak features; rescaling recovers little |
+| probability z-score well above 0 | probabilities are overconfident because each row moves coefficients too far | lower the learning rate (`ftrl`'s `alpha` or `sgd`'s `learning_rate`) |
+| probability z-score well below 0 | probabilities are underconfident because coefficients lag behind the true relationship | increase the learning rate |
+| slope near 1, yet high MSE | predictions are properly scaled, but key features or nonlinearities are missing | run residual diagnostic tests ([Find what a model misses](find-what-the-model-misses.md)) |
+
+## Key parameters
+
+Control online calibration tracking, probability z-tests, and forward-horizon overlap corrections with these spec parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `emit_calibration` | `False` | Emit `calibration_slope_<t>`, `calibration_intercept_<t>`, and `calibration_wald_<t>` (or `calibration_coverage_<t>` on quantile specs) before each row is learned. |
+| `emit_spiegelhalter` | `False` | Emit Spiegelhalter's probability calibration z-score `spiegelhalter_<t>` on logistic specs (`ftrl`, logistic `sgd`, binomial `glm`). |
+| `calibration_half_life` | `4 × half_life` | Decay memory for calibration and Spiegelhalter statistics; pass `float("inf")` to accumulate across the full stream. |
+| `horizon_rows` | `None` | Overlap horizon in rows on clocked specs so calibration tests adjust variance for overlapping forward targets. |
+| `embargo` | `None` | Delay before learning in clock units or rows; on clocked specs without `horizon_rows`, `emit_calibration` infers a Newey-West bandwidth from `embargo`. |
 
 ## Check that it worked
 
-For a refitted spec, run steps 1 to 3 again. A fit of the right size
-reads a slope near 1, and its test passes 5.99 on few rows: at the default
-memory, 0% to 0.3% of the rows of calibrated fits. For a rescaled
-prediction, compare its mean squared error with the plain prediction's,
-over the same rows, as step 4's code does. Rescaling a fit of the right
-size leaves its error where it was, as the steady fit's 1.017 against
-1.017. The calibration's memory is four times the fit's by default, and
-`calibration_half_life` sets it ([One memory per diagnostic: run once or
-windowed](../DIAGNOSTICS.md#one-memory-per-diagnostic-run-once-or-windowed)).
-If the slope still sits away from 1 for many of those half-lives, the
-fault remains: choose another row of the table in [Fix a fit that is the
-wrong size](#fix-a-fit-that-is-the-wrong-size).
+After refitting, repeat steps 1 through 3. A well-scaled fit keeps its slope near 1 and crosses `5.99` on few rows (0% to 0.3% of rows at the default calibration memory). If you rescaled predictions online, compare rescaled MSE against raw MSE over identical rows. Rescaling an already calibrated fit leaves MSE unchanged (`1.017` vs. `1.017` for `steady`). By default, `calibration_half_life` equals four times the model's half-life ([One memory per diagnostic: run once or windowed](../DIAGNOSTICS.md#one-memory-per-diagnostic-run-once-or-windowed)). If the slope stays far from 1 across several calibration half-lives, revisit [Fix a fit that is the wrong size](#fix-a-fit-that-is-the-wrong-size).
+
+When a score needs nonlinear monotone recalibration rather than a linear rescaling, add a second-stage `isotonic` model ([Calibrate a score with isotonic regression](calibrate-a-score-with-isotonic-regression.md)); when predictions are scaled accurately yet residuals stay structured, switch to [Find what a model misses](find-what-the-model-misses.md).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Calibrate a score with isotonic regression](calibrate-a-score-with-isotonic-regression.md) — map uncalibrated scores to monotone probabilities in a second stage.
+- [Find what a model misses](find-what-the-model-misses.md) — diagnose omitted lags, curvature, and heteroskedasticity once scale looks healthy.
+- [Put an interval on a prediction](put-an-interval-on-a-prediction.md) — pair calibrated predictions with adaptive conformal intervals.
+- [Is it scaled right?](../DIAGNOSTICS.md#is-it-scaled-right) — exact calibration formulas, quantile coverage tests, and Spiegelhalter thresholds.

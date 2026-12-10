@@ -3,8 +3,11 @@
 //! byte cap.
 //!
 //! Each leaf maintains class weights `n_c` and, while active, a Gaussian
-//! observer `(W, mean, S, min, max)` per `(feature, class)` pair (Welford
-//! weighted variance `S / (W - 1)`). Every `grace_period` of learned weight
+//! observer `(W, mean, S, min, max)` per `(feature, class)` pair and each
+//! class's squared-weight sum `W2_c = sum w^2` (one per class: a row of
+//! class `c` updates every feature's class-`c` observer at one weight).
+//! Under `merit_preprune` an observer's variance is the reliability-weights
+//! form `S / (W - W2_c / W)`; without it, river's `S / (W - 1)`. Every `grace_period` of learned weight
 //! the leaf scores `n_splits` equally spaced thresholds strictly between each
 //! feature's observed min and max using the Gaussian CDF to partition each
 //! class's weight left and right, skips candidates leaving either branch at or
@@ -13,9 +16,17 @@
 //!
 //! ```text
 //! G(best) - G(second) > eps   or   eps < tau
-//! eps = sqrt(R^2 * ln(1 / delta) / (2 * n)),   n = sum_c n_c
+//! eps = sqrt(R^2 * ln(1 / delta) / (2 * n)),   n = W^2 / W2
 //! R   = log2(max(observed_classes, 2))   (info_gain, hellinger);  1   (gini)
 //! ```
+//!
+//! with `W = sum_c W_c` and `W2 = sum_c W2_c` the observed rows' weight and
+//! squared weight: Kish's effective sample size. Hoeffding's inequality for
+//! a weighted mean of bounded terms, `sum a_i Z_i / sum a_i`, has exponent
+//! `2 eps^2 (sum a_i)^2 / (R^2 sum a_i^2)`, which is `2 n eps^2 / R^2` at
+//! exactly that `n`; so multiplying every weight by a constant moves no
+//! bound, and at unit weights `n` is the row count to the bit. Without
+//! `merit_preprune` the bound reads river's frequency weights, `n = sum_c n_c`.
 //!
 //! With `merit_preprune = true`, the null split ("do not split") enters the
 //! candidate list at merit `0.0` (Domingos and Hulten's `X_0`), preventing a
@@ -33,13 +44,13 @@
 //!   always predict `majority`.
 //!
 //! **Per-group memory cap (`max_state_bytes`).** Default 256 KB, ceiling
-//! 64 MiB. Packed state bytes are `40 + 8C + 20B + (8C + 27)L + 40 k C A`
+//! 64 MiB. Packed state bytes are `40 + 8C + 20B + (8C + 27)L + (40 k C + 8C) A`
 //! (`L` leaves, `B = L - 1` branches, `A` active leaves with observers, `k`
 //! features, `C` classes). Splits stop once `struct_bytes(L + 1, B + 1)`
 //! would pass the cap; after every split and, while any leaf is capped,
 //! every `ceil(grace_period) * max(1, active_leaves)` learned rows,
 //! eligible leaves are ranked by promise (`sum n_c - max n_c`) and at most
-//! `(cap - struct_bytes) / (40 k C)` remain active (reserving observers at
+//! `(cap - struct_bytes) / (40 k C + 8C)` remain active (reserving observers at
 //! full size so packed bytes never pass the cap). Cap-deactivated leaves keep
 //! updating their class counts and predicting `mc`, and reactivate with fresh
 //! observers if their promise ranks back in.
@@ -47,8 +58,10 @@
 //! **Portability and contracts.** All transcendentals (`erf`, `log`, `log2`,
 //! `exp`) call the pure-Rust `libm` crate, so trees, split thresholds,
 //! probabilities and saved states are bit-identical across macOS, Linux and
-//! Windows. Weights are frequency weights (`grace_period`, the Hoeffding bound
-//! and `W - 1` are in weight units). A zero-weight row predicts out-of-sample
+//! Windows. `grace_period`, `nb_threshold` and `min_branch_fraction` read
+//! weights as weight; the Hoeffding bound and the variances read them as
+//! importances (Kish's `n`, above) under `merit_preprune`, and as frequency
+//! weights without it. A zero-weight row predicts out-of-sample
 //! and touches no state, observer or counter. No decay and no rolling window.
 
 use serde::{Deserialize, Serialize};
@@ -67,6 +80,8 @@ const CLF_HEADER_BYTES: u64 = 40;
 const CLF_BRANCH_BYTES: u64 = 20;
 /// Packed fixed leaf bytes (`last`, `mc`, `nb` = 24, `depth: u16` = 2, `flags: u8` = 1).
 const CLF_LEAF_FIXED_BYTES: u64 = 27;
+/// Packed bytes of one class's squared-weight sum at an active leaf.
+const CLF_W2_BYTES: u64 = 8;
 /// Default effective depth ceiling when `max_depth` is `None`.
 const DEFAULT_MAX_DEPTH: usize = u16::MAX as usize;
 
@@ -213,11 +228,13 @@ pub fn clf_struct_bytes(n_classes: usize, n_leaves: usize, n_branches: usize) ->
         .saturating_add(leaf_bytes.saturating_mul(l))
 }
 
-/// Packed observer reserve for one active classifier leaf (`40 * k * C`).
+/// Packed observer reserve for one active classifier leaf (`40 * k * C +
+/// 8 * C`): its Gaussian observers and each class's squared-weight sum.
 pub fn clf_obs_reserve(n_features: usize, n_classes: usize) -> u64 {
     GAUSSIAN_OBS_BYTES
         .saturating_mul(n_features as u64)
         .saturating_mul(n_classes as u64)
+        .saturating_add(CLF_W2_BYTES.saturating_mul(n_classes as u64))
 }
 
 impl HoeffdingTreeClassifierCfg {
@@ -379,6 +396,14 @@ struct ClfLeaf {
     active: bool,
     /// Whether this leaf was deactivated by the memory cap (and may reactivate).
     capped: bool,
+    /// Per-class sum of the squared weights the observers saw (Kish's `W2`;
+    /// `len == n_classes` while `obs` lives, empty and unwritten otherwise).
+    /// One per class serves every feature: a row of class `c` updates every
+    /// feature's class-`c` observer at the same weight. A state saved before
+    /// it (schema 72) loads with `w2 = W`, exact at unit weights. Last, so a
+    /// leaf without it is the old form in either encoding.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    w2: Vec<f64>,
 }
 
 impl ClfLeaf {
@@ -393,12 +418,29 @@ impl ClfLeaf {
             nb_correct: 0.0,
             active: true,
             capped: false,
+            w2: Vec::new(),
         }
     }
 
     #[inline]
     fn total(&self) -> f64 {
         sum_slice(&self.counts)
+    }
+
+    /// The squared-weight sum that observer `o` of class `c` is read with:
+    /// the class's `W2` under the pre-prune (weights as importances), or the
+    /// observer's own weight under river's rule (weights as counts), which
+    /// makes [`GaussianObs::var_w2`] river's `s / (n - 1)` to the bit.
+    #[inline]
+    fn w2_of(&self, kish: bool, c: usize, o: &GaussianObs) -> f64 {
+        if kish { self.w2[c] } else { o.n }
+    }
+
+    /// Drop the observers and their squared weights together.
+    #[inline]
+    fn drop_obs(&mut self) {
+        self.obs = None;
+        self.w2 = Vec::new();
     }
 
     /// Promise metric: weight the majority class gets wrong (`total - max(counts)`).
@@ -413,6 +455,20 @@ impl ClfLeaf {
             }
         }
         tot - mx
+    }
+}
+
+/// The weight and squared-weight sum of `k` rows at weight `weight`: `(k w,
+/// k w^2)`, or one row's `(w, w^2)` where `k w` is not finite.
+#[inline]
+pub(crate) fn repeated_weights(weight: f64, k: u64) -> (f64, f64) {
+    let kf = k as f64;
+    let w = weight * kf;
+    if w.is_finite() {
+        let w2 = kf * (weight * weight);
+        (w, if w2.is_finite() { w2 } else { f64::MAX })
+    } else {
+        (weight, weight * weight)
     }
 }
 
@@ -446,6 +502,13 @@ pub struct HoeffdingTreeClassifier {
     labeled_weight: f64,
     /// Count of labeled positive-weight rows learned (drives deterministic cap rechecks).
     rows_learned: u64,
+    /// The next row's squared-weight sum where it stands for `k` rows of one
+    /// weight `w` (an ensemble's resampling count: `k w^2` beside its weight
+    /// `k w`), taken by that row's step; `None` for one row, `w^2`. Never
+    /// saved: it lives only between [`Self::step_repeated_into`] and the
+    /// step it makes.
+    #[serde(skip)]
+    pending_w2: Option<f64>,
 }
 
 impl HoeffdingTreeClassifier {
@@ -460,6 +523,7 @@ impl HoeffdingTreeClassifier {
             w_sum: 0.0,
             labeled_weight: 0.0,
             rows_learned: 0,
+            pending_w2: None,
         })
     }
 
@@ -504,6 +568,25 @@ impl HoeffdingTreeClassifier {
         let active = self.n_active_leaves() as u64;
         clf_struct_bytes(self.cfg.n_classes, self.leaves.len(), self.branches.len())
             + active * clf_obs_reserve(self.cfg.n_features, self.cfg.n_classes)
+    }
+
+    /// One step for `k` copies of a row at weight `weight` (an ensemble's
+    /// resampling count): its weight `k w`, a frequency weight, and its
+    /// squared-weight sum `k w^2`, so Kish's `n` counts the `k` rows, where
+    /// one row at weight `k w` would count one.
+    pub(crate) fn step_repeated_into(
+        &mut self,
+        x: &[f64],
+        y: &[Option<f64>],
+        d_clock: f64,
+        weight: f64,
+        k: u64,
+        out: &mut Step,
+    ) {
+        let (w, w2) = repeated_weights(weight, k);
+        self.pending_w2 = Some(w2);
+        OnlineModel::step_into(self, x, y, d_clock, w, out);
+        self.pending_w2 = None;
     }
 
     pub(crate) fn shrink_to_cap(&mut self, cap: Option<u64>) {
@@ -655,7 +738,7 @@ impl HoeffdingTreeClassifier {
                     None => Self::nb_scores_feature(leaf, obs, nc, f),
                 };
                 if takes {
-                    v += obs[f * nc + c].log_pdf(xf);
+                    v += obs[f * nc + c].log_pdf_w2(xf, leaf.w2[c]);
                 }
             }
         }
@@ -685,10 +768,12 @@ impl HoeffdingTreeClassifier {
                     None => Self::nb_scores_feature(leaf, obs, nc, f),
                 };
                 if takes
-                    && (0..nc)
-                        .any(|cc| leaf.counts[cc] > 0.0 && obs[f * nc + cc].log_pdf(xf).is_finite())
+                    && (0..nc).any(|cc| {
+                        leaf.counts[cc] > 0.0
+                            && obs[f * nc + cc].log_pdf_w2(xf, leaf.w2[cc]).is_finite()
+                    })
                 {
-                    v += obs[f * nc + c].log_pdf(xf);
+                    v += obs[f * nc + c].log_pdf_w2(xf, leaf.w2[c]);
                 }
             }
         }
@@ -770,7 +855,7 @@ impl HoeffdingTreeClassifier {
     /// weight has a positive variance on it ([`Self::nb_log_score`]).
     #[inline]
     fn nb_scores_feature(leaf: &ClfLeaf, obs: &[GaussianObs], nc: usize, f: usize) -> bool {
-        (0..nc).all(|cc| leaf.counts[cc] <= 0.0 || obs[f * nc + cc].var() > 0.0)
+        (0..nc).all(|cc| leaf.counts[cc] <= 0.0 || obs[f * nc + cc].var_w2(leaf.w2[cc]) > 0.0)
     }
 
     /// The features naive Bayes scores in `leaf` ([`Self::nb_scores_feature`])
@@ -876,6 +961,7 @@ impl HoeffdingTreeClassifier {
         if !lo.is_finite() || !hi.is_finite() || hi <= lo {
             return None;
         }
+        let kish = self.cfg.merit_preprune;
         let denom = (self.cfg.n_splits + 1) as f64;
         let bin_size = (hi - lo) / denom;
         let mut best: Option<SplitCand> = None;
@@ -903,7 +989,7 @@ impl HoeffdingTreeClassifier {
                 } else if t >= o.max {
                     left[ci] = wt;
                 } else {
-                    let lw_c = o.cdf(t) * wt;
+                    let lw_c = o.cdf_w2(t, leaf.w2_of(kish, ci, o)) * wt;
                     left[ci] = lw_c;
                     right[ci] = wt - lw_c;
                 }
@@ -975,7 +1061,7 @@ impl HoeffdingTreeClassifier {
             if lf.active {
                 lf.active = false;
                 lf.capped = true;
-                lf.obs = None;
+                lf.drop_obs();
             }
         }
         for &i in &elig[cutoff..] {
@@ -983,7 +1069,7 @@ impl HoeffdingTreeClassifier {
             if lf.capped {
                 lf.active = true;
                 lf.capped = false;
-                lf.obs = None;
+                lf.drop_obs();
                 // A reactivated leaf has no evidence yet: it gathers a grace
                 // period before it is tested (review 584 M20-1: tested on
                 // its first row, with observers of one row, it was killed).
@@ -1030,7 +1116,17 @@ impl HoeffdingTreeClassifier {
             Some(obs) => (0..nc).map(|c| obs[c].n).collect(),
             None => return false,
         };
-        let n_obs = if river { tot } else { sum_slice(&observed) };
+        // Under the pre-prune the bound's `n` is Kish's `W^2 / W2` of the
+        // observed rows (PLAN 606): Hoeffding's bound for a weighted mean of
+        // bounded terms has exponent `2 n eps^2 / R^2` at exactly that `n`,
+        // so the scale of the weights is no evidence. Formed as `W (W / W2)`,
+        // it is `W` to the bit at unit weights.
+        let n_obs = if river {
+            tot
+        } else {
+            let w = sum_slice(&observed);
+            crate::hoeffding_tree_regressor::qo::kish_n(w, sum_slice(&self.leaves[li].w2))
+        };
         let classes = observed.iter().filter(|&&v| v > 0.0).count();
         if n_obs <= 0.0 || classes < 2 {
             return false;
@@ -1171,8 +1267,17 @@ impl HoeffdingTreeClassifier {
                 return false;
             }
             if let Some(obs) = &lf.obs
-                && (obs.len() != k * nc || !obs.iter().all(GaussianObs::is_valid))
+                && (obs.len() != k * nc
+                    || !obs.iter().all(GaussianObs::is_valid)
+                    || lf.w2.len() != nc
+                    || !(0..nc).all(|c| {
+                        let (w, w2) = (obs[c].n, lf.w2[c]);
+                        w2.is_finite() && if w > 0.0 { w2 > 0.0 } else { w2 == 0.0 }
+                    }))
             {
+                return false;
+            }
+            if lf.obs.is_none() && !lf.w2.is_empty() {
                 return false;
             }
         }
@@ -1200,6 +1305,7 @@ impl OnlineModel for HoeffdingTreeClassifier {
         weight: f64,
         out: &mut Step,
     ) {
+        let w2_row = self.pending_w2.take().unwrap_or(weight * weight);
         if let Some(refused) = crate::model::refused_step(self, x, y, d_clock, weight) {
             *out = refused;
             return;
@@ -1275,12 +1381,16 @@ impl OnlineModel for HoeffdingTreeClassifier {
         let leaf = &mut self.leaves[li];
         leaf.counts[c] += weight;
         if leaf.active {
-            let obs = leaf
-                .obs
-                .get_or_insert_with(|| vec![GaussianObs::default(); k * nc]);
+            if leaf.obs.is_none() {
+                leaf.obs = Some(vec![GaussianObs::default(); k * nc]);
+                leaf.w2 = vec![0.0; nc];
+            }
+            let obs = leaf.obs.as_mut().expect("allocated above");
             for (f, &xf) in x.iter().enumerate().take(k) {
                 obs[f * nc + c].update(xf, weight);
             }
+            let w2 = leaf.w2[c] + w2_row;
+            leaf.w2[c] = if w2.is_finite() { w2 } else { f64::MAX };
         }
         let max_d = self.cfg.effective_max_depth();
         if self.leaves[li].active
@@ -1341,8 +1451,23 @@ impl OnlineModel for HoeffdingTreeClassifier {
         check_schema(s)?;
         match &s.model {
             ModelState::HoeffdingTreeClassifier(m) => {
-                let m = (**m).clone();
+                let mut m = (**m).clone();
                 crate::model::check_cfg("hoeffding_tree_classifier", m.cfg.validate())?;
+                // Schema 72's loader (PLAN 606): a leaf's observers kept no
+                // squared weights, and load with `w2 = W` for each class,
+                // each row's weight taken as one count, which is exact for a
+                // stream of unit weights.
+                let nc = m.cfg.n_classes;
+                if s.schema_version < 73 {
+                    for lf in &mut m.leaves {
+                        if let Some(obs) = &lf.obs
+                            && lf.w2.is_empty()
+                            && obs.len() >= nc
+                        {
+                            lf.w2 = obs[..nc].iter().map(|o| o.n).collect();
+                        }
+                    }
+                }
                 if !m.has_shape() {
                     return Err(crate::model::damaged(
                         "hoeffding_tree_classifier",

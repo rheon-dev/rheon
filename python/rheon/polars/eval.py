@@ -2138,7 +2138,7 @@ def compare_specs(
     every row instead, exponentially weighted.
 
     :func:`seqtest`, and the `seqtest
-    <https://github.com/rheon-dev/rheon/blob/main/docs/MODELS.md#seqtest--a-sequential-test-of-a-sign-by-betting>`_
+    <https://github.com/rheon-dev/rheon/blob/main/docs/models/regimes.md#seqtest--a-sequential-test-of-a-sign-by-betting>`_
     model a bank runs, give evidence
     that one spec predicts closer on more rows, by betting on the sign of
     ``|resid_b| − |resid_a|``. That is not the question the two tests

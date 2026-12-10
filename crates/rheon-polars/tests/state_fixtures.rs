@@ -4996,6 +4996,16 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                         == encode(&theirs),
                     "{what}: converted, but for {keys:?}"
                 );
+            } else if w2_seeded::kept(schema, f.name) {
+                assert!(
+                    again != unhex(current.state),
+                    "{what}: now converts exactly"
+                );
+                let ours = rmpv::decode::read_value(&mut &again[..]).unwrap();
+                assert!(w2_seeded::seeded(&ours, &what) > 0, "{what}: no w2 seeded");
+                let (resaved, _) = (kind.run)(&again, &from_ipc(f.input))
+                    .unwrap_or_else(|e| panic!("{what}: {e}"));
+                assert!(resaved == again, "{what}: saved, loaded, saved");
             } else if robust_cover::seeded(schema, f.name) {
                 robust_cover::rule(&kind, &again, current, f, &what);
             } else if !windowed {
@@ -5052,6 +5062,9 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                     &centred[..]
                 } else if moments_seeded::kept(schema, f.name) {
                     centred = [CONTINUES_WITHIN, moments_seeded::WITHIN].concat();
+                    &centred[..]
+                } else if w2_seeded::kept(schema, f.name) {
+                    centred = [CONTINUES_WITHIN, w2_seeded::WITHIN].concat();
                     &centred[..]
                 } else {
                     CONTINUES_WITHIN
@@ -5838,6 +5851,8 @@ mod moments_seeded;
 mod robust_cover;
 #[path = "state_fixtures_extra/step_back.rs"]
 mod step_back_fixtures;
+#[path = "state_fixtures_extra/w2_seeded.rs"]
+mod w2_seeded;
 use extra::dir;
 
 /// The `with_windows_profile_units` fixture freezes the harmonic form's

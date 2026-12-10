@@ -1,10 +1,10 @@
 <!-- kind: reference -->
 # Repository settings
 
-This page is the reference, for a contributor who maintains the GitHub
-repository `rheon-dev/rheon`, on every repository setting that the
-release workflow and the project's security rely on: what it is set to,
-and why.
+This page is the reference for contributors maintaining the GitHub
+repository `rheon-dev/rheon`. It documents every repository setting that
+the release workflow and project security rely on, along with its value
+and rationale.
 
 **Settings are not files, so nothing in the repository restores them.**
 A repository recreated under the same name gets back its workflows,
@@ -14,6 +14,9 @@ REST API, with `gh api repos/rheon-dev/rheon` and the endpoints the
 table names. The table gives each as it stood then.
 
 ## The settings
+
+Each row lists a GitHub repository setting, its configured value, and the
+release or security requirement behind it:
 
 | setting | its value | why |
 |---|---|---|

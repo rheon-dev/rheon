@@ -1,217 +1,104 @@
 <!-- kind: how-to -->
 # Bound a run's memory
 
-This how-to is for anyone whose run of a model bank holds more memory than
-the machine can spare, and who wants it to hold less.
+Keep a [model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads) within a strict RAM budget by limiting Polars read-ahead, capping bank-wide and per-group state bytes, bounding robust-regression refit buffers, and closing growing group keys.
 
-A [model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads) works a
-[chunk](../GLOSSARY.md#the-model-bank-and-what-it-reads) at a time, so its
-memory never grows with the number of rows that have passed. [Why memory
-stays
-bounded](../explanation/chunk-invariance-and-streaming.md#why-memory-stays-bounded)
-explains why, and [Peak memory of each way of running a
-bank](../PERFORMANCE.md#peak-memory-of-each-way-of-running-a-bank)
-measures a whole run. What a run holds has four parts: the
-[state](../GLOSSARY.md#saving-and-serving) the models keep, the chunks in
-flight, the rows a delay or a window holds, and what Polars reads ahead of
-the bank. A step moved from before the bank to after it, and Polars' own
-settings, cut the last part. `refit_budget` cuts the rows a robust
-regression holds in its state for its refit.
+Because a model bank streams one [chunk](../GLOSSARY.md#the-model-bank-and-what-it-reads) at a time, memory never grows with total rows processed ([Why memory stays bounded](../explanation/chunk-invariance-and-streaming.md#why-memory-stays-bounded); [Peak memory of each way of running a bank](../PERFORMANCE.md#peak-memory-of-each-way-of-running-a-bank)). Total RAM breaks down into four parts: model [state](../GLOSSARY.md#saving-and-serving) across active groups, chunks in flight, rows buffered by delays or windows, and Parquet blocks Polars reads ahead of the bank.
 
 ## Prerequisites
 
-These steps need the library and a run that reads a file:
+Prepare rheon and a lazy Parquet pipeline:
 
-- rheon installed with Polars, and
-  [Example data](../EXAMPLE-DATA.md) built. The examples read
-  `ticks.parquet`, 400 rows that Example data writes.
-- A run that reads a parquet file with `pl.scan_parquet`, which reads the
-  file as a [query](../GLOSSARY.md#the-model-bank-and-what-it-reads): a
-  query's `rheon.fit_predict`, `bank.fit_predict_batches`, or a loop of
-  your own over its chunks.
+- rheon installed with Polars, and [Example data](../EXAMPLE-DATA.md) built. The examples read `ticks.parquet` (400 rows).
+- A streaming workflow scanning Parquet with `pl.scan_parquet` — through `.rheon.fit_predict`, `bank.fit_predict_batches`, or a custom chunk loop.
 
 ## Put filters and computed columns after the bank
 
-**Put a `filter` or a `with_columns` after the bank, not between the file
-and the bank.** Polars passes rows from one step to the next in blocks. In
-front of a slow bank, a step that runs on every thread lets Polars hold
-several blocks of the file per thread. A run over 12M rows peaked at
-2.53 GB with a `filter` before the bank, against 0.78 GB with the same
-filter after it, measured on 2026-09-02. A bank behind a `with_columns`
-held 848 MB at 4M rows, against 279 MB with the column computed in a
-Python loop over the file's query alone. [Why memory stays
-bounded](../explanation/chunk-invariance-and-streaming.md#why-memory-stays-bounded)
-explains why.
+**Place `filter` and `with_columns` steps after `.rheon.fit_predict` rather than between `pl.scan_parquet` and the bank.** Polars passes blocks between operators across all its threads. Placing a multi-threaded step upstream of a slower model bank lets Polars buffer several Parquet blocks per thread. On a 12M-row benchmark measured on 2026-09-02, peak resident memory reached `2.53 GB` with a `filter` before the bank versus `0.78 GB` after it. Similarly, a bank behind `with_columns` peaked at `848 MB` over 4M rows versus `279 MB` when adding the column inside a Python chunk loop ([Why memory stays bounded](../explanation/chunk-invariance-and-streaming.md#why-memory-stays-bounded)).
 
-1. **Move a `filter` to after `.rheon.fit_predict(...)`,** where it
-   changes only which rows come out. To keep the bank from learning some
-   rows, give them weight `0` in place of a filter ([Hold a row
-   back](hold-a-row-back.md#keep-a-model-from-learning-rows-in-a-query)).
-   They are still predicted, but they take no clock step: the next row the
-   model learns decays as if they were not there.
-2. **Move a `with_columns` whose columns the bank does not read to after
-   the bank.**
-3. **For a column the bank reads, run the bank in a Python loop over the
-   file's query alone.** Loop over `pl.scan_parquet(...).collect_batches()`,
-   add the column to each chunk with `chunk.with_columns(...)`, and pass
-   the chunk to `bank.fit_predict` ([Run a bank in a Python
-   loop](run-a-bank-in-a-python-loop.md)).
+1. **Move every `filter` after `.rheon.fit_predict(...)`** so it filters only emitted rows. To skip learning on selected rows while still predicting them, pass weight `0` instead ([Hold a row back](hold-a-row-back.md#keep-a-model-from-learning-rows-in-a-query)). Zero-weight rows leave the clock untouched, so the next learned row decays as if they were absent.
+2. **Move any `with_columns` unused by the bank to after `.rheon.fit_predict`.**
+3. **Compute input features per chunk in a Python loop** when the bank needs a derived column: iterate `pl.scan_parquet(...).collect_batches()`, apply `chunk.with_columns(...)`, and feed each chunk to `bank.fit_predict` ([Run a bank in a Python loop](run-a-bank-in-a-python-loop.md)).
 
 ## Cut what Polars reads ahead
 
-Polars, when it runs a query, reads blocks of a parquet file ahead of
-whatever consumes them, sized from its thread count. While a bank is the
-slowest step, a local disk needs none of that read-ahead, so it is the
-part of memory you can cut. Three of Polars' environment variables set it,
-in the shell or with `os.environ` in Python.
+Polars decodes Parquet blocks ahead of downstream consumers, scaling buffer count with its thread pool. When the model bank is the bottleneck on local storage, that read-ahead adds RAM without speeding up the run. Set Polars' prefetch environment variable before executing the query:
 
-1. **Set `POLARS_ROW_GROUP_PREFETCH_SIZE` to `1`, the number of blocks
-   Polars reads ahead.** It saves the most. Polars reads it each time a
-   query that reads the file starts to run. So set it at any point before
-   the call that runs the query, such as the one that writes its result to
-   a file or `bank.fit_predict_batches(lf)`.
-2. **Run the query as before.** Nothing else in it changes.
+1. **Set `POLARS_ROW_GROUP_PREFETCH_SIZE` to `1`** in the shell or via `os.environ` in Python. Polars reads it whenever a Parquet scan starts, so setting it anytime before `sink_parquet`, `collect`, or `bank.fit_predict_batches` takes effect.
+2. **Run your query unchanged.**
 
 ```python
 import os
 
-os.environ["POLARS_ROW_GROUP_PREFETCH_SIZE"] = "1"   # blocks of the parquet file read ahead: read when a query starts to run
+os.environ["POLARS_ROW_GROUP_PREFETCH_SIZE"] = "1"   # decode one Parquet block ahead; read when a scan starts
 ```
 
-The byte cap, `POLARS_ROW_GROUP_PREFETCH_KBYTES_BUDGET`, rarely binds,
-because it counts *compressed* bytes, which take almost no memory for a
-memory-mapped local file. The third variable, `POLARS_MAX_THREADS`, is the
-next section's.
+Polars' byte-budget variable (`POLARS_ROW_GROUP_PREFETCH_KBYTES_BUDGET`) rarely binds on memory-mapped local files because it counts *compressed* bytes. For thread-level control, see [Give Polars fewer threads and the bank every core](#give-polars-fewer-threads-and-the-bank-every-core).
 
-Measured as peak resident memory on 8M rows of 12 columns in 80 blocks,
-with the memory allocator set to hand freed memory back at once, so the
-figure counts only memory in use:
+Peak resident memory on 8M rows (12 columns across 80 blocks, allocator configured to return freed pages immediately):
 
-| what runs | Polars' default read-ahead | `POLARS_ROW_GROUP_PREFETCH_SIZE=1` |
+| execution mode | default read-ahead | `POLARS_ROW_GROUP_PREFETCH_SIZE=1` |
 |---|---:|---:|
 | `lf.rheon.fit_predict(...).sink_parquet(...)` | 1.63 GB | 1.12 GB |
 | `bank.fit_predict_batches(lf)` | 1.41 GB | 1.07 GB |
 
-**The saving depends on how much data a block holds, so compare a run at
-the default with one at `1` on your own files.** On a file whose blocks
-hold 262,000 rows, the setting took a query from 1.86 GB to 0.51 GB,
-measured on 2026-09-02.
+**Savings scale with Parquet block size, so benchmark on your own files.** On files with 262,000-row blocks, setting `POLARS_ROW_GROUP_PREFETCH_SIZE=1` cut peak RAM from `1.86 GB` to `0.51 GB` (measured on 2026-09-02).
 
 ## Give Polars fewer threads and the bank every core
 
-**To fit a run in less memory, give Polars fewer threads and the bank
-every core.** Polars sizes its read-ahead from `POLARS_MAX_THREADS`, while
-the bank's `threads` changes only the bank's speed.
+**Cap `POLARS_MAX_THREADS` to shrink Polars' read-ahead buffers while leaving the model bank on every CPU core.** Polars scales read-ahead with its own thread count, whereas the bank's `threads` affects model throughput only.
 
-1. **Set `POLARS_MAX_THREADS` before `import polars`,** since Polars reads
-   it when it is first imported: in the shell, as
-   `POLARS_MAX_THREADS=4 python fit.py`, or with `os.environ` at the top of
-   the script.
-2. **Leave the bank's `threads` unset,** which gives the bank one thread
-   per core whatever `POLARS_MAX_THREADS` says, unless
-   `RHEON_MAX_THREADS` sets another count. [Use more
-   cores](use-more-cores.md) lists the calls that take `threads=`, to give
-   a count of your own.
+1. **Set `POLARS_MAX_THREADS` before importing Polars** — either in the shell (`POLARS_MAX_THREADS=4 python fit.py`) or via `os.environ` at the top of the script.
+2. **Leave the bank's `threads=` unset** so the bank still uses one thread per core (unless `RHEON_MAX_THREADS` overrides it; see [Use more cores](use-more-cores.md)).
 
-This code is a script of its own, run in a new process, since Polars reads
-`POLARS_MAX_THREADS` when it is first imported. It uses the file
-`ticks.parquet` from [Example data](../EXAMPLE-DATA.md):
+Run this snippet in a fresh Python process so `POLARS_MAX_THREADS` takes effect at import time (uses `ticks.parquet` from [Example data](../EXAMPLE-DATA.md)):
 
 ```python
 import os
-os.environ["POLARS_MAX_THREADS"] = "4"           # before import polars: sizes the reader's read-ahead
+os.environ["POLARS_MAX_THREADS"] = "4"           # set before importing Polars to cap read-ahead
 
 import polars as pl
 from rheon import polars as rp
 
-# The run itself does not change.
+# Run the query as usual; leaving threads unset keeps the bank on all cores.
 spec = rp.spec.ewridge("ridge", targets=["y"], features=["x0", "x1", "x2"], clock="t",
                        half_life=600.0, gap_cap=300.0, group="stock_id")
-(pl.scan_parquet("ticks.parquet")                     # written in Example data
-   .rheon.fit_predict([spec], chunk_size=200_000)   # threads unset: the bank keeps every core
+(pl.scan_parquet("ticks.parquet")                     # scan input lazily
+   .rheon.fit_predict([spec], chunk_size=200_000)   # bank keeps every CPU core
    .sink_parquet("fit.parquet"))
 ```
 
-On 12M rows over 64 groups, with one spec of four features and two
-half-lives, measured on 2026-09-29 on 0.13.0's build at a load average of
-1.9 to 2.1 by `scripts/parallel_bench.py`:
+Measured on 2026-09-29 with `scripts/parallel_bench.py` (12M rows, 64 groups, one 4-feature / 2-half-life spec, 0.13.0 build, load average 1.9–2.1):
 
-| Polars threads | bank threads | time | peak memory |
+| Polars threads | bank threads | wall time | peak memory |
 |---:|---:|---:|---:|
 | 14 | 14 | 1.63 s | 0.86 GB |
 | 4 | 14 | 1.87 s | 0.58 GB |
 
-Keeping Polars at four threads holds 33% less memory, for 15% more time.
+Dropping Polars to four threads cut peak RAM by 33% at a 15% wall-time trade-off.
 
 ## Bound the rows a refit holds
 
-`huber`, a robust regression, refits each target's first rows to
-convergence once it has learned them: 500 rows by default, 10 a feature
-past 50 features, and off above 100, set by `huber_refit_rows`. Until
-then each target holds those rows, in each
-[group](../GLOSSARY.md#the-model-bank-and-what-it-reads), so a spec over
-many groups can hold many rows at once. `sgd(loss="huber")`, `quantile`
-and `marginal`'s Huber bins refit the same way and take the same bound,
-each with a count of its own.
-[The refit of the first
-rows](../explanation/robust-scale.md#the-refit-of-the-first-rows) explains
-what the refit is for.
+Robust models (`huber`, `sgd(loss="huber")`, `quantile`, and `marginal`'s Huber bins) buffer each target's initial rows per [group](../GLOSSARY.md#the-model-bank-and-what-it-reads) and run one full refit when that buffer fills. For `huber`, `huber_refit_rows` defaults to `500` rows (`10` per feature past 50 features, off above 100 features). With thousands of short groups active at once, those pending refit buffers can consume gigabytes ([The refit of the first rows](../explanation/robust-scale.md#the-refit-of-the-first-rows)).
 
-1. **Give `refit_budget` the most memory, in MiB, the refit buffers of
-   all the spec's groups may reserve together.** It is 320 MiB by default,
-   or `inf` for no bound.
-2. **Or, to hold no refit rows at all, give the model's count `0`,** which
-   turns the refit off and leaves the fit made in one pass:
-   `huber_refit_rows=0` for `huber` and `sgd(loss="huber")`,
-   `quantile_refit_rows=0` for `quantile`, and `bin_refit_rows=0` for
-   `marginal`'s Huber bins.
-3. **Read `bank.summary()`'s `refit_given_up`** after the run, which counts
-   each group's targets that gave the refit up.
+1. **Set `refit_budget` (in MiB)** to cap total memory reserved across all active refit buffers in a spec. The default is `320` MiB (`float("inf")` removes the cap).
+2. **Disable refits completely when RAM is critical** by setting the refit count to `0`: `huber_refit_rows=0` (`huber` and `sgd(loss="huber")`), `quantile_refit_rows=0` (`quantile`), or `bin_refit_rows=0` (`marginal`). Each group then keeps its one-pass fit.
+3. **Check `bank.summary()["refit_given_up"]`** after fitting to count targets that skipped refitting due to the budget.
 
-**A learned row takes `(features + 10) · 8` bytes under the MAD scale, the
-default, and `(features + 4) · 8` under `huber_scale="rms"`.** Under the
-MAD, those bytes hold its features, target, weight and two decay factors,
-and what the scale reads. So one feature and 500 rows take about 44 KB a target under the
-MAD, and 20 KB under `"rms"`. A group shorter than `huber_refit_rows`
-never refits, and holds its rows to its end.
+**Buffer footprint depends on the scale estimator.** Under the default MAD scale, each buffered row takes `(features + 10) · 8` bytes (features, target, weight, two decay factors, and scale data). Under `huber_scale="rms"`, it takes `(features + 4) · 8` bytes — roughly `44 KB` vs. `20 KB` per target for 1 feature over 500 rows. Any group shorter than `huber_refit_rows` never triggers its refit and keeps those buffered rows until the stream ends.
 
-**Each group reserves the most its buffers can hold when it first appears,
-until its refit runs, and a new group that would take the reservations
-held at once past the bound gives its refit up.** Under the MAD, a group reserves `(features + 26) · 8`
-bytes for each target and each row of the count. Under `"rms"` it reserves
-`(features + 20) · 8`. The [`huber`
-docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.huber)'s
-Notes give both. A group that gives its refit up keeps its one-pass fit, and a
-[readiness warning](../GLOSSARY.md#warm-up-and-readiness) says so once.
+**Each group reserves its worst-case refit footprint on arrival, and new groups past `refit_budget` keep their one-pass fit.** Reservations are `(features + 26) · 8` bytes per target per refit row under MAD and `(features + 20) · 8` under `"rms"` (see [`huber`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.huber)). A single [readiness warning](../GLOSSARY.md#warm-up-and-readiness) fires when the budget binds. Once a group completes its refit, it frees its buffer and returns its reservation for newer groups. Under specs that can reset models (`restart_after_step_back`, `session_gap="reset"`, `group_close="session"`, `drift_action="reset"`), reservations stay held for the bank's lifetime. Because reservations are granted strictly in row order, the decision is invariant to chunking, execution order, and save/load boundaries.
 
-A refit that has run holds no row, so its group returns the reservation
-on the row the refit runs, and a group that arrives after it can take the
-room. Which groups refit is decided on the rows: a new group refits when,
-at its first row, the reservations of the groups whose refits have not run
-leave room for its own. So it depends neither on the chunking, nor on the
-order the groups run in, nor on a save and load between them, which keeps
-the reservations held. A spec under `restart_after_step_back`,
-`session_gap="reset"`, `group_close="session"` or `drift_action="reset"`
-can start a group's model over, and the rebuilt model refits again, so
-there each reservation is kept for the bank's life. The groups below are
-shorter than the refit's 500 rows, so none returns its reservation.
-These figures are for `huber` over groups of 150 rows, with two targets
-and 20 features, fed from parquet. They give the peak resident memory
-after the fit, and the saved state's size, each the median of three runs,
-which spread by up to 120 MiB:
+Peak resident memory and saved state sizes for `huber` over 150-row groups (2 targets, 20 features, median of three Parquet runs with up to `120 MiB` spread). Because 150 rows is shorter than 500, no group releases its reservation:
 
-| groups | `huber_refit_rows=0`: peak; state | the default, 320 MiB: peak; state; targets given up | `refit_budget=inf`: peak; state |
+| groups | `huber_refit_rows=0`: peak; state | default `320 MiB`: peak; state; targets given up | `refit_budget=inf`: peak; state |
 |---|---|---|---|
 | 5,000 | 572 MiB; 128 MiB | 691 MiB; 177 MiB; 8,178 of 10,000 | 1,199 MiB; 391 MiB |
 | 20,000 | 1,195 MiB; 512 MiB | 1,390 MiB; 563 MiB; 38,178 of 40,000 | 3,915 MiB; 1,565 MiB |
 
-A reservation is the most a buffer can hold, and these groups' buffers
-held less.
+Actual buffers held less than the full 500-row reservation because each group stopped at 150 rows.
 
-This code fits `huber` on one feature over 20 groups of 150 rows, under a
-bound of 1 MiB. Each group reserves `(1 + 26) · 8` bytes for each of the
-500 rows of the count, so the bound holds 9 groups' refits. It builds its
-own rows:
+This example fits `huber` over 20 groups of 150 rows under a `1 MiB` refit budget (`(1 + 26) · 8` bytes per row across 500 rows, leaving room for 9 groups):
 
 ```python
 import textwrap
@@ -221,21 +108,21 @@ import numpy as np
 import polars as pl
 from rheon import polars as rp
 
-# 20 groups of 150 rows, y = 2x plus noise, saved.
+# Generate 20 groups of 150 rows each (y = 2x + noise) and write to Parquet.
 rng = np.random.default_rng(4)
 x = rng.standard_normal(3_000)
 pl.DataFrame({"g": np.tile(np.arange(20), 150), "x": x, "y": 2 * x + rng.standard_normal(3_000)}).write_parquet("many.parquet")
 
-# Step 1: a bound of 1 MiB on the refit buffers of all 20 groups together.
+# Cap total refit reservations across all 20 groups at 1 MiB.
 robust = rp.spec.huber("robust", targets=["y"], features=["x"], half_life=float("inf"), group="g",
                        refit_budget=1.0)
 bank = rp.ModelBank([robust])
 with warnings.catch_warnings(record=True) as caught:
     warnings.simplefilter("always")
-    bank.fit(pl.scan_parquet("many.parquet"))                      # learn, and keep no output
-print(textwrap.fill(str(caught[0].message).split(". ")[0] + ".", 100))   # the readiness warning's first sentence
-# Step 3: the groups that refit, against the bound's share of each group's reservation.
-reserved = (1 + 26) * 8 * 500                                      # bytes a group reserves
+    bank.fit(pl.scan_parquet("many.parquet"))                      # fit without materializing outputs
+print(textwrap.fill(str(caught[0].message).split(". ")[0] + ".", 100))   # first sentence of readiness warning
+# Compare groups that refit against the budget's theoretical capacity.
+reserved = (1 + 26) * 8 * 500                                      # bytes reserved per group under MAD scale
 given_up = bank.summary()["refit_given_up"].sum()
 print(f"groups that refit: {20 - given_up} of 20; the bound holds {2**20 // reserved}")
 ```
@@ -247,33 +134,107 @@ fit made in one pass, as does each new group that arrives while the reservations
 groups that refit: 9 of 20; the bound holds 9
 ```
 
+## Cap total bank and per-group state
+
+Enforce hard byte limits at two levels: `max_total_bytes` bounds the whole bank across every group, while `max_state_bytes` and `max_held_rows` bound each individual group's state.
+
+1. **Set `max_total_bytes=` on the bank or query call** (`rp.ModelBank(specs, max_total_bytes=...)`, `rp.ModelBank.load(path, max_total_bytes=...)`, or `lf.rheon.fit_predict(specs, max_total_bytes=...)`; in Rust, `bank.set_max_total_bytes(Some(cap))`). Left as `None` (the default), a soft `1 GiB` threshold warns once at `512 MiB` and once at `1 GiB` without refusing; `float("inf")` turns the bound off. When set explicitly, any chunk that would open groups past the cap — or arrive after a chunk that crossed it — is refused whole, leaving the bank unchanged. Because `max_total_bytes` is a run setting not stored in state files, pass it again on `ModelBank.load`.
+2. **Monitor live footprint with `bank.total_bytes()`.** It reports the exact byte count enforced by `max_total_bytes`: every group's fixed settings-sized state, unread closed groups, and pending readiness warnings. It also includes row-grown state such as held rows, windows, formula-target windows, tree leaves, forest points, sketch centroids, live runs, and start or refit buffers.
+3. **Set `max_state_bytes=` (up to the `64 MiB` per-group ceiling; `256 KiB` default where enforced)** on bounded-state specs, diagnostics (`robust_se_types`, lag/grid diagnostics), and `rp.ops` window operators to cap any single group's state.
+4. **Set `max_held_rows=` under `embargo` or `label_clock`** to cap delayed rows buffered per group. Alongside `max_state_bytes`, `max_held_rows` carves out its own dedicated slice of `max_state_bytes` (sized by the worst-case byte size per held row) so the model keeps the rest for itself instead of sharing it with the held rows as they come. Under `embargo`, exceeding `max_held_rows` refuses the chunk whole (`held_overflow="drop_oldest"` works only with `label_clock`, not `embargo`). On `ModelBank.load(..., specs=...)`, the bank immediately enforces your `max_held_rows` and `max_state_bytes` against rows already held in the state file.
+
+Match every memory growth source in a streaming pipeline to its exact cap, overflow behavior, and inspection API:
+
+| growth source | what grows it | knob or cap | behavior at cap | how to inspect |
+|---|---|---|---|---|
+| Polars Parquet read-ahead | Parquet blocks decoded ahead across Polars threads | `POLARS_ROW_GROUP_PREFETCH_SIZE=1`, `POLARS_MAX_THREADS`, `chunk_size` | decodes fewer blocks ahead without changing model outputs | OS peak RSS (`/usr/bin/time -v` or `-l`) |
+| Upstream `filter`/`with_columns` | multi-threaded Polars operators queuing blocks before the bank | move `filter`/`with_columns` after `.rheon.fit_predict`, or compute per chunk in `collect_batches()` | eliminates upstream block buildup | OS peak RSS (`/usr/bin/time -v` or `-l`) |
+| Unbounded group keys | distinct `group=` values such as dates or order IDs | `group_close` (`"monotone"` or `"session"`), `bank.drop_groups(...)`, `max_total_bytes` | closes or drops completed groups; explicit `max_total_bytes` refuses chunks past the cap | `bank.groups()`, `bank.closed_groups()`, `bank.total_bytes()` |
+| Fixed state across many groups | active group count times per-spec fixed arrays (features, lags, grids, states) | `max_total_bytes` (`1 GiB` soft default; explicit cap refuses; `float("inf")` unbounded) | warns at half and `1 GiB` under default; refuses whole chunk when set explicitly | `bank.total_bytes()`, `len(bank.save_bytes())` |
+| Held `embargo`/`label_clock` rows | delayed rows buffered per group awaiting target release | `max_held_rows`, `held_overflow` (`"drop_oldest"` on `label_clock` only), `max_state_bytes` | refuses whole chunk (`embargo` or default); drops oldest held rows under `label_clock` + `"drop_oldest"` | `bank.summary()`, `bank.total_bytes()` |
+| Hard window, formula-target, sketch, or tree state | snapshots, clock-window rows, tree leaves, forest points, centroids, or buckets | `max_state_bytes` (`256 KiB` default, `64 MiB` ceiling), `window_budget` (`256 MiB`), `max_run` (`bocpd`) | warns once past half; window buffers refuse whole chunk while sketches and trees merge, thin, or stop splitting | `bank.total_bytes()`, `bank.check()` |
+| Robust model refit buffers | initial rows buffered per group and target in `huber`, `quantile`, `sgd(loss="huber")`, `glm`, `expectile`, `marginal` | `refit_budget` (`320 MiB` default), or `huber_refit_rows=0` / `quantile_refit_rows=0` / `bin_refit_rows=0` | warns once; newer groups skip refitting and keep their one-pass fit | `bank.summary()["refit_given_up"]` |
+| Stream operators: `with_windows`, `bars`, `refresh_time`, `merge` | active group queues, open bars, cross-section stamps, and bounded window rows | `max_total_bytes` (`1 GiB` soft default), `max_state_bytes` (per operator or bar), `group_close="monotone"` (`bars`, `refresh_time`) | warns at half; refuses chunk or offending row when an explicit cap binds | `RheonWarning` logs and OS peak RSS |
+
+This example caps bank-wide memory at `1 MiB`, bounds per-group embargo state to `20` held rows inside `1 MiB`, inspects `bank.total_bytes()`, and applies `max_total_bytes` and `group_close="monotone"` on stream operators (using `ticks.parquet` from [Example data](../EXAMPLE-DATA.md)):
+
+```python
+# Cap per-group embargo state (20 held rows inside 1 MiB) and total bank memory (1 MiB).
+capped = rp.spec.ewridge(
+    "capped", targets=["y"], features=["x0", "x1"], clock="t",
+    half_life=600.0, gap_cap=300.0, group="stock_id",
+    embargo=10.0, max_held_rows=20, max_state_bytes=1 << 20,
+)
+capped_bank = rp.ModelBank([capped], max_total_bytes=1 << 20)
+capped_bank.fit(pl.scan_parquet("ticks.parquet"))
+print(f"live state within 1 MiB cap: {capped_bank.total_bytes() < (1 << 20)}")
+
+# Apply the same bank-wide cap in a query, and bound stream operators across growing day keys.
+fitted_capped = pl.scan_parquet("ticks.parquet").rheon.fit_predict([capped], max_total_bytes=1 << 20).collect()
+days = pl.DataFrame({"day": [1, 1, 2, 2], "s": ["a", "b", "a", "b"], "t": [1.0, 2.0, 3.0, 4.0], "v": [1.0, 2.0, 3.0, 4.0]})
+aligned = rp.stream.refresh_time(days, series="s", names=["a", "b"], clock="t", value="v",
+                                 group="day", group_close="monotone", max_total_bytes=1 << 20)
+merged = rp.stream.merge(days.filter(pl.col("s") == "a"), days.filter(pl.col("s") == "b"),
+                         clock="t", group="day", max_total_bytes=1 << 20)
+```
+
+```text
+live state within 1 MiB cap: True
+```
+
 ## Bound the other parts
 
-**The groups, a window's snapshots, the rows a delay holds and the chunks
-in flight have bounds of their own.**
+**Every remaining memory consumer — active groups, hard-window snapshots, chunks in flight, and stream operators — has its own control:**
 
-| what grows | the setting that bounds it | where it is set |
+| what grows | setting that bounds it | where to read more |
 |---|---|---|
-| the groups a bank keeps | `group_close`, or `bank.drop_groups(...)` | [Bound the memory of many groups](fit-one-model-per-group.md#bound-the-memory-of-many-groups) |
-| a hard window's snapshots | `window_budget` | [Cap the snapshots' memory](forget-rows-past-a-window.md#cap-the-snapshots-memory) |
-| the rows a delay holds | the `embargo` or the `label_clock` delay, times the rows' rate; `max_held_rows` caps the rows held in each group, and beside `max_state_bytes` gives them a part of the cap of their own, so the model keeps the rest | [Learn targets known late](learn-targets-known-late.md) |
-| the chunks in flight | `chunk_size` | [Set the chunk size](set-the-chunk-size.md) |
-| the open bars of `rp.stream.bars` | `max_state_bytes` (one group's open bar, refused when the call is built or when a group's key takes it past), `max_total_bytes` (the groups together, 1 GiB by default, with a warning at half), and `group_close="monotone"` for a key that only grows, such as a day | the docstring of `rp.stream.bars` |
-| the groups of `rp.stream.refresh_time` and `rp.stream.merge` | no setting yet: each keeps a small state for every group it has seen, a few hundred bytes for a few series, so a `group` that only grows, such as a trading day, grows the state with the stream; group by a key with a bounded number of values, or run each day as its own query | the docstrings of `rp.stream.refresh_time` and `rp.stream.merge` |
+| total bank state across all groups | `max_total_bytes` on `ModelBank`, `ModelBank.load`, or `fit_predict` (`1 GiB` soft warning by default; explicit cap refuses; `float("inf")` unbounded) | [Cap total bank and per-group state](#cap-total-bank-and-per-group-state) |
+| active groups kept by a bank | `group_close` (`"monotone"` or `"session"`), or `bank.drop_groups(...)` | [Bound the memory of many groups](fit-one-model-per-group.md#bound-the-memory-of-many-groups) |
+| hard-window snapshots | `window_budget` | [Cap the snapshots' memory](forget-rows-past-a-window.md#cap-the-snapshots-memory) |
+| rows buffered by `embargo` or `label_clock` | `max_held_rows` (carves out its own share of `max_state_bytes` so the model keeps the rest) and `held_overflow` (`"drop_oldest"` on `label_clock` only) | [Learn targets known late](learn-targets-known-late.md) |
+| chunks in flight | `chunk_size` | [Set the chunk size](set-the-chunk-size.md) |
+| `rp.stream.with_windows` groups and queues | `max_total_bytes` across groups (`1 GiB` soft warning by default; explicit cap refuses) and per-operator `max_state_bytes` (up to `64 MiB`) on `rp.ops` expressions | docstring of `rp.stream.with_windows` |
+| open bars in `rp.stream.bars` | `max_state_bytes` (`256 KiB` default per open bar), `max_total_bytes` (`1 GiB` default across groups, warns at half), and `group_close="monotone"` for ascending keys like trading days | docstring of `rp.stream.bars` |
+| groups in `rp.stream.refresh_time` | `max_total_bytes` (`1 GiB` soft warning by default; explicit cap refuses; `float("inf")` unbounded) and `group_close="monotone"` to drop completed ascending keys (such as trading days) automatically | docstring of `rp.stream.refresh_time` |
+| groups in `rp.stream.merge` | `max_total_bytes` (`1 GiB` soft warning by default; explicit cap refuses; `float("inf")` unbounded) | docstring of `rp.stream.merge` |
+
+## Key parameters
+
+Seven runtime and spec settings bound Polars read-ahead, bank state, per-group buffers, and group lifetime:
+
+| parameter | default | effect |
+|---|---|---|
+| `max_total_bytes` | `None` (`1 GiB` soft warning) | caps total logical state bytes across every spec and group in a bank or stream operator (`float("inf")` turns it off) |
+| `max_state_bytes` | `None` (`256 KiB` per bounded part, `64 MiB` max) | caps one group's combined state within a spec, diagnostic, or `rp.ops` window operator |
+| `max_held_rows` | `None` | caps rows held per group under `embargo` or `label_clock` and reserves their share of `max_state_bytes` |
+| `refit_budget` | `320` MiB (`float("inf")` unbounded) | bounds total memory reserved across initial refit buffers on robust specs |
+| `window_budget` | `256` MiB per instance | bounds stored snapshot copies on subtraction-based hard windows (`{"thin": ...}` or `{"refuse": ...}`) |
+| `group_close` | `None` | closes completed ascending (`"monotone"`) or session (`"session"`) group keys to bound active groups |
+| `POLARS_ROW_GROUP_PREFETCH_SIZE`, `POLARS_MAX_THREADS` | Polars thread-scaled defaults | bounds Parquet blocks decoded ahead of the bank without changing model results |
 
 ## Check the result
 
-**Compare the run's peak memory at the default and at your settings, each
-in a new process,** since `POLARS_MAX_THREADS` is read when Polars is
-first imported. Measure the peak resident memory with the operating
-system's own tool, such as `/usr/bin/time -l python fit.py` on macOS or
-`/usr/bin/time -v python fit.py` on Linux. Polars' settings and the
-bank's `threads` leave the output as it was, so write both runs' output
-to files and check that `pl.read_parquet(a).equals(pl.read_parquet(b))`
-is `True`.
-`refit_budget` and `huber_refit_rows=0` change the fit of each group that
-gives the refit up, so check `refit_given_up` instead.
+**Compare peak resident memory at default settings versus your tuned settings, running each in a fresh Python process** so `POLARS_MAX_THREADS` is read cleanly at import time. Measure OS peak RSS with `/usr/bin/time -l python fit.py` on macOS or `/usr/bin/time -v python fit.py` on Linux. Because Polars prefetch settings and bank `threads` never change model outputs, write both runs to Parquet and confirm `pl.read_parquet(a).equals(pl.read_parquet(b))` is `True`. When tuning `refit_budget` or setting `huber_refit_rows=0`, fits change for groups that skip refitting, so inspect `refit_given_up` in `bank.summary()` instead.
 
-**Measure the state's share by saving it.** `len(bank.save_bytes())` is
-the size of what the models keep, which grows with the models' settings
-and the groups, never with the rows that have passed.
+**Measure model-state footprint directly with `bank.total_bytes()` and `len(bank.save_bytes())`.** `bank.total_bytes()` reports the live byte count enforced by `max_total_bytes` (excluding OS allocator slack), while `len(bank.save_bytes())` measures the serialized state file. Both grow only with model settings and active groups, never with total rows processed.
+
+Diagnose persistent RAM spikes or cap refusals with these checks:
+
+| what you see | what it means | what to do |
+|---|---|---|
+| OS peak RSS stays high while `bank.total_bytes()` is tiny | Polars read-ahead or an upstream `filter`/`with_columns` is buffering Parquet blocks | set `POLARS_ROW_GROUP_PREFETCH_SIZE=1`, cap `POLARS_MAX_THREADS`, and move `filter`/`with_columns` after `.rheon.fit_predict` |
+| chunk refused with `max_total_bytes` exceeded | active groups (or unread closed groups) crossed the explicit bank-wide cap | enable `group_close="monotone"` / `"session"`, call `bank.drop_groups(...)`, or increase `max_total_bytes` |
+| chunk refused with `max_state_bytes` or `max_held_rows` exceeded | a burst of rows inside a clock window or `embargo` filled one group's per-group budget | increase `max_state_bytes` (up to `64 MiB`), set `max_held_rows`, or use `held_overflow="drop_oldest"` with `label_clock` |
+| `refit_given_up` is nonzero in `bank.summary()` | simultaneous short groups exhausted `refit_budget` and kept their one-pass fit | increase `refit_budget`, close completed groups earlier, or set `huber_refit_rows=0` if one-pass fits suffice |
+| `ModelBank.load` refuses immediately on a saved state | loaded state exceeds the caller's `max_total_bytes`, `max_state_bytes`, or `max_held_rows` | pass higher caps on `ModelBank.load(...)` matching the saved state's peak footprint |
+
+If memory is already well inside budget and you want faster wall-clock throughput instead, switch to tuning `chunk_size` and worker threads in [Set the chunk size](set-the-chunk-size.md) and [Use more cores](use-more-cores.md).
+
+## Next steps
+
+Extend this memory-tuning workflow with these related guides:
+
+- [Set the chunk size](set-the-chunk-size.md) — balance chunks in flight against streaming throughput.
+- [Use more cores](use-more-cores.md) — size `POLARS_MAX_THREADS` and bank `threads` for parallel runs.
+- [Close groups and read each one's row](close-groups.md) — close completed group keys automatically with `group_close`.
+- [Where the time and memory go](../explanation/where-the-time-and-memory-go.md) — inspect how banks and stream operators allocate RAM and CPU time.

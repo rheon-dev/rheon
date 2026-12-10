@@ -360,6 +360,22 @@ impl EnsembleMember for HoeffdingTreeClassifier {
         OnlineModel::step_into(self, x, y, d_clock, weight, out);
     }
 
+    /// `k` rows at weight `weight`: weight `k w` and squared-weight sum
+    /// `k w^2`, so the tree's Kish `n` counts the `k` rows (a resampling
+    /// count is a frequency), where one row at `k w` would count one.
+    #[inline]
+    fn member_step_repeated_into(
+        &mut self,
+        x: &[f64],
+        y: &[Option<f64>],
+        d_clock: f64,
+        weight: f64,
+        k: u64,
+        out: &mut Step,
+    ) {
+        self.step_repeated_into(x, y, d_clock, weight, k, out);
+    }
+
     #[inline]
     fn member_set_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
         let mut next = self.clone();
@@ -424,6 +440,22 @@ impl EnsembleMember for HoeffdingTreeRegressor {
         out: &mut Step,
     ) {
         OnlineModel::step_into(self, x, y, d_clock, weight, out);
+    }
+
+    /// `k` rows at weight `weight`: weight `k w` and squared-weight sum
+    /// `k w^2`, so the tree's Kish `n` counts the `k` rows (a resampling
+    /// count is a frequency), where one row at `k w` would count one.
+    #[inline]
+    fn member_step_repeated_into(
+        &mut self,
+        x: &[f64],
+        y: &[Option<f64>],
+        d_clock: f64,
+        weight: f64,
+        k: u64,
+        out: &mut Step,
+    ) {
+        self.step_repeated_into(x, y, d_clock, weight, k, out);
     }
 
     #[inline]

@@ -1366,3 +1366,27 @@ keeps its 21845-byte allotment). Both were regenerated; every other
 fixture saves its bytes unchanged, and each v72 copy loads, takes the
 counter's cap at the load as every saved cap is set again, and converts
 to the current bytes. No output moves and no layout changed.
+
+A fifty-sixth, the user's (granted 2026-12-09; PLAN 606, DECISIONS A6
+option A): under `merit_preprune` both Hoeffding trees read a row weight
+as an importance, not a count. The split's Hoeffding bound, the
+regressor's two-sample t test and `min_child_weight` read Kish's effective
+size `n = W^2 / sum w^2`, and the variances (the classifier's naive Bayes
+and split observers, the regressor's split merit) read the reliability
+form `S / (W - sum w^2 / W)`, so uneven weights count as fewer effective
+rows. A state of schema 72 keeps no `sum w^2` and its rows are gone: the
+loader seeds each class's (classifier) and each slot's (regressor) `w2`
+with its weight `W`, every row read as one count, exact for a stream of
+unit weights. The kept `v72/` sets of the trees, whose rows weigh other
+than 1, were split and scored under the frequency reading, so they load,
+re-save bytes that load back the same, hold every `w2` seeded to its `W`,
+and are not the current fixtures' states. Their continuations: the
+regressor's predictions and the classifier's predicted class continue to
+the bit; the classifier's class probabilities `p_*` continue within 8e-4
+of `1+|p|` in the bank (`bank_hoeffding_tree`, `rheon-polars`; measured
+2.95e-4, `p_b`, macOS arm64; `state_fixtures_extra/w2_seeded.rs`), and
+within 3e-4 in `rheon-core`'s `hoeffding_tree_classifier` and
+`hoeffding_tree_classifier_capped` (measured 2.1e-6 and 1.09e-4;
+`W2_SEEDED`, `crates/rheon-core/tests/state_fixtures.rs`). The current
+fixtures were regenerated, and a form with `w2` other than `W` is frozen in
+each.

@@ -1,6 +1,6 @@
 """Every citation of the plan resolves, though the plan's finished work moved.
 
-``docs/PLAN.md`` keeps the design, the open tasks, one line per finished task
+``docs/records/PLAN.md`` keeps the design, the open tasks, one line per finished task
 and every section's heading; the text of the finished tasks and the closed
 sections lives in ``docs/records/PLAN-ARCHIVE-N.md``. Citations all over the
 repository name a task by number ("task 143") or a section ("PLAN §18 D1"), so
@@ -24,7 +24,7 @@ from pathlib import Path
 TIER = "essential"
 
 REPO = Path(__file__).resolve().parent.parent
-PLAN = REPO / "docs" / "PLAN.md"
+PLAN = REPO / "docs" / "records" / "PLAN.md"
 RECORDS = REPO / "docs" / "records"
 
 #: The most an archive file may hold, under the 250,000-byte source cap.
@@ -34,7 +34,7 @@ TEXT = re.compile(r"\.(rs|py|md|toml|sh|yml|yaml|txt)$")
 TASK_LINE = re.compile(r"^- \[[ x]\] (\d+)[a-z]?[. ]", re.M)
 POINTER = re.compile(
     r"^- \[x\] (?P<id>\S+(?: follows \S+)?)\. \*\*.+\*\* -- "
-    r"\[part \d+\]\((?P<link>records/PLAN-ARCHIVE-\d+\.md)#(?P<anchor>task-[0-9a-z-]+)\)$",
+    r"\[part \d+\]\((?P<link>PLAN-ARCHIVE-\d+\.md)#(?P<anchor>task-[0-9a-z-]+)\)$",
     re.M,
 )
 CITED_TASK = re.compile(r"\b[Tt]asks? (\d+[a-z]?(?:(?:,? and |\s*[–-]\s*)\d+[a-z]?)*)")
@@ -53,7 +53,7 @@ def cited_files() -> list[tuple[str, str]]:
     ).stdout.splitlines()
     files = []
     for name in tracked:
-        if not TEXT.search(name) or name == "docs/PLAN.md" or "PLAN-ARCHIVE-" in name:
+        if not TEXT.search(name) or name == "docs/records/PLAN.md" or "PLAN-ARCHIVE-" in name:
             continue
         path = REPO / name
         if path.is_file():
@@ -70,7 +70,9 @@ def test_every_cited_task_has_a_line_in_the_plan():
             for n in re.findall(r"\d+", m.group(1)):
                 if n not in tasks:
                     missing.setdefault(n, name)
-    assert not missing, f"tasks cited but absent from docs/PLAN.md (number: first file): {missing}"
+    assert not missing, (
+        f"tasks cited but absent from docs/records/PLAN.md (number: first file): {missing}"
+    )
 
 
 def test_every_cited_plan_section_has_a_heading():
@@ -82,7 +84,7 @@ def test_every_cited_plan_section_has_a_heading():
             if m.group(1) not in headings:
                 missing.setdefault(m.group(1), name)
     assert not missing, (
-        f"sections cited but absent from docs/PLAN.md (section: first file): {missing}"
+        f"sections cited but absent from docs/records/PLAN.md (section: first file): {missing}"
     )
 
 
@@ -98,7 +100,7 @@ def test_every_pointer_reaches_its_anchor_and_every_archived_task_has_a_pointer(
     plan = PLAN.read_text(encoding="utf-8")
     anchored: dict[str, set[str]] = {}
     for part in archives():
-        anchored[f"records/{part.name}"] = set(
+        anchored[part.name] = set(
             re.findall(r'^<a id="([^"]+)"></a>$', part.read_text(encoding="utf-8"), re.M)
         )
     pointed = set()
@@ -108,7 +110,7 @@ def test_every_pointer_reaches_its_anchor_and_every_archived_task_has_a_pointer(
     archived = {(f, a) for f, anchors in anchored.items() for a in anchors if a.startswith("task-")}
     assert archived == pointed, sorted(archived ^ pointed)[:5]
     # A section pointer's anchor exists too, and each archived section's heading stays in the plan.
-    for link, section in re.findall(r"\]\((records/PLAN-ARCHIVE-\d+\.md)#s([0-9a-z]+)\)", plan):
+    for link, section in re.findall(r"\]\((PLAN-ARCHIVE-\d+\.md)#s([0-9a-z]+)\)", plan):
         assert f"s{section}" in anchored[link], (link, section)
     headings = set(HEADING.findall(plan))
     for anchors in anchored.values():

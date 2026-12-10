@@ -1,72 +1,51 @@
 <!-- kind: explanation -->
 # A bank's state and resuming it
 
-This page is for anyone who saves a [model
-bank](../GLOSSARY.md#the-model-bank-and-what-it-reads) and loads it again
-to go on, and wants to know what they can rely on when they do. A model
-bank fits a set of models over the same rows, one for each
-[spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) (the description
-of a model) and each [group](../GLOSSARY.md#the-model-bank-and-what-it-reads)
-(the rows that share one value of the column `group=` names).
+Saving a [model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads) and reloading it later lets you carry state across days, worker hand-offs, or machines. A model bank fits one model for each [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) and [group](../GLOSSARY.md#the-model-bank-and-what-it-reads) (`group=`). This guide explains what a saved state contains, why resumed runs match uninterrupted passes bit for bit, how cross-OS and cross-version loading behave, and how to avoid the one failure gap in Polars queries.
 
-**A model bank's [state](../GLOSSARY.md#saving-and-serving) is everything
-it has learned, and everything it still holds: the rows it cannot learn
-yet, and the rows of [closed groups](../GLOSSARY.md#saving-and-serving)
-not yet read.** A resumed bank goes on exactly as one run would have, on
-the build and operating system that saved it. The state can be saved to a
-state file and loaded back to resume or serve, or exported as JSON to read
-elsewhere:
+**A bank's [state](../GLOSSARY.md#saving-and-serving) stores everything it has learned plus everything still in flight — unreleased delayed rows and unread [closed groups](../GLOSSARY.md#saving-and-serving).** Resuming on the same build and OS continues bit for bit as if the run never stopped. You can save and reload state for three distinct workflows:
 
-| use | the call | what the bank guarantees |
+| workflow | API call | guarantee |
 |---|---|---|
-| [resume](../GLOSSARY.md#saving-and-serving) | `rp.ModelBank.load(path)`, or `load_state=` on a [query](../GLOSSARY.md#the-model-bank-and-what-it-reads) (a Polars `LazyFrame`, a chain of steps that runs only when you ask for its result) | the next row is learned as one run would learn it |
-| [serve](../GLOSSARY.md#saving-and-serving) | `bank.predict(frame)`, or a query's `rheon.predict(path)` | each row is predicted from the state as it stands, and the state never moves ([How each kind of row is served](../how-to/serve-from-a-saved-state.md#how-each-kind-of-row-is-served) gives how that compares with `fit_predict`) |
-| read elsewhere | `bank.write_json()` | everything `save` writes, as JSON |
+| [resume](../GLOSSARY.md#saving-and-serving) | `rp.ModelBank.load(path)`, or `load_state=` on a Polars [query](../GLOSSARY.md#the-model-bank-and-what-it-reads) (`LazyFrame`) | next row learns identically to an uninterrupted pass |
+| [serve](../GLOSSARY.md#saving-and-serving) | `bank.predict(frame)`, or a query's `rheon.predict(path)` | predicts strictly from frozen state without mutating it ([How each kind of row is served](../how-to/serve-from-a-saved-state.md#how-each-kind-of-row-is-served)) |
+| inspect elsewhere | `bank.write_json()` | exports everything `save` writes as human-readable JSON |
 
-[Resume from a saved state](../how-to/resume-from-a-saved-state.md) gives
-the steps, from Python and from the [command
-line](../GLOSSARY.md#saving-and-serving) (the `rheon` program), and
-[Saved states](../STATE-WORKFLOW.md) says what each step guarantees.
+For step-by-step commands in Python and on the [command line](../GLOSSARY.md#saving-and-serving) (`rheon`), see [Resume from a saved state](../how-to/resume-from-a-saved-state.md) and [Saved states](../STATE-WORKFLOW.md).
 
 ## A save is a chunk's end
 
-**Saving and loading a state is the same, to the models, as reaching the
-end of a chunk, because the state holds exactly what the bank carries from
-one chunk to the next.** A bank
-takes its stream in [chunks](../GLOSSARY.md#the-model-bank-and-what-it-reads),
-the rows it takes in at once, and no model can tell where one chunk ends
-([Chunk invariance and streaming](chunk-invariance-and-streaming.md)). The
-state is everything the bank carries from one chunk to the next, and
-nothing it can rebuild:
+**To the models, saving and reloading state is indistinguishable from crossing a chunk boundary.** A bank consumes streams in [chunks](../GLOSSARY.md#the-model-bank-and-what-it-reads) and never lets chunk edges alter math ([Chunk invariance and streaming](chunk-invariance-and-streaming.md)). A state file serializes the exact boundary payload carried between chunks — nothing less, and nothing that can be recomputed:
 
-| it holds | so the next run |
+```text
+  Process 1:  chunk 1 ──► chunk 2 ──► save("bank.state")   [atomic temp-file + rename]
+                                            │
+         payload: model sums/params + clocks + diagnostics + embargo/window buffers + closed groups
+                                            │
+  Process 2:  load("bank.state") ──► skip_learned ──► chunk 3 ──► chunk 4   (bit-identical to 1 pass)
+```
+
+| stored component | why it is saved |
 |---|---|
-| each model's state (its [running sums](../GLOSSARY.md#fitting-a-model) in most models, with a hard window's snapshots and the rows a refit holds) and each group's clock, for every spec and group, and the memory of each [diagnostic](../GLOSSARY.md#fitting-a-model) | goes on at the next row as one run would |
-| the rows still waiting out an [`embargo`](../GLOSSARY.md#time) (a delay before a row is learned) or a `label_clock` (each row's own time its target is known) | learns each one when its target is known |
-| a [formula target](../GLOSSARY.md#fitting-a-model)'s open windows, and the rows they hold | learns each row once its window closes and its embargo has passed |
-| the rows of [closed groups](../GLOSSARY.md#saving-and-serving) not yet read | still returns them from `closed_groups()` |
+| per-spec, per-group model state ([running sums](../GLOSSARY.md#fitting-a-model), hard-window snapshots, opening refit buffers), group clocks, and [diagnostic](../GLOSSARY.md#fitting-a-model) memories | resumes seamlessly on the very next row |
+| rows buffered under [`embargo`](../GLOSSARY.md#time) or `label_clock` (per-row target arrival time) | releases and learns each row once its target is known |
+| open [formula target](../GLOSSARY.md#fitting-a-model) windows and their buffered rows | resolves targets once windows and embargoes close |
+| unread [closed groups](../GLOSSARY.md#saving-and-serving) | preserves completed group rows until `closed_groups()` drains them |
 
-So a run resumed from a saved state gives the predictions of one run over
-the whole stream, to the bit: every number is the same 64-bit value.
-This code feeds `df` to a bank in four
-chunks, and saves the bank after each chunk and loads it back before the
-next. An `embargo` holds the last five rows of each chunk across the
-save. It compares the predictions, and the state at the end,
-with one run over every row. It reads `df` from [Example
-data](../EXAMPLE-DATA.md):
+Consequently, pausing and resuming mid-stream reproduces every 64-bit prediction and final state byte of a single uninterrupted run. The snippet below streams `df` ([Example data](../EXAMPLE-DATA.md)) across four 100-row chunks with `embargo=5.0` (holding five rows across every save boundary), reloading from bytes on every chunk:
 
 ```python
 spec = rp.spec.ewridge("ridge", targets=["y"], features=["x0", "x1"], clock="t", half_life=600.0, gap_cap=300.0,
-                       embargo=5.0)   # each row learned 5 units of t after it is predicted
+                       embargo=5.0)   # hold each row 5 clock units before learning
 whole = rp.ModelBank([spec])
 one_run = whole.fit_predict(df)["ridge"].struct.field("pred_y")
 
-# The same rows in four chunks, with the bank saved and loaded back after each.
+# Stream the same 400 rows in four 100-row chunks, serializing and reloading between chunks.
 state, parts = None, []
 for chunk in df.iter_slices(100):
     bank = rp.ModelBank([spec]) if state is None else rp.ModelBank.load_bytes(state, specs=[spec])
     parts.append(bank.fit_predict(chunk)["ridge"].struct.field("pred_y"))
-    state = bank.save_bytes()   # the state as bytes, the same bytes bank.save would write to a file
+    state = bank.save_bytes()   # exact same binary bytes that bank.save writes to disk
 print(f"largest difference from one run: {(one_run - pl.concat(parts)).abs().max()}")
 print(f"the same state as one run's: {state == whole.save_bytes()}")
 ```
@@ -78,35 +57,29 @@ the same state as one run's: True
 
 ## One state file, however the bank is run
 
-**Each way of running a bank saves and loads the same state file, written
-whole or not at all.** A bank object, a query and the command line write the
-same bytes for the same rows. Each writes the file to a temporary file
-beside its destination and then renames it over the destination, so an
-interrupted save leaves the old file whole. Each writes at its own moment:
+**Every execution mode reads and writes the exact same state format, and every file save is atomic.** `ModelBank`, lazy Polars queries, and the command-line tool emit identical bytes for identical streams. Each writes to a temporary file beside the destination and renames it atomically, so a crash mid-write never corrupts an existing state file. Only the save trigger differs:
 
-| run by | saves with | loads with | the file is written |
+| execution mode | save | load | when the file is written |
 |---|---|---|---|
-| a bank object | `bank.save(path)` | `rp.ModelBank.load` | when `bank.save` is called |
-| a query | `save_state=` | `load_state=` | when the bank has been fed its last row: the input's end, or the last of the rows a `head(n)` asked for |
-| the command line | `--save-state` | `--load-state` | only after it has finished writing its output file |
+| Python `ModelBank` | `bank.save(path)` | `rp.ModelBank.load` | immediately when `bank.save` is called |
+| lazy Polars query | `save_state=` | `load_state=` | once the bank receives its last row (end of input or `head(n)` limit) |
+| command line (`rheon`) | `--save-state` | `--load-state` | only after the output file finishes writing |
 
-This code saves the same state from a bank object and from a query, and
-compares their bytes. It uses `df` and `ticks.parquet` from
-[Example data](../EXAMPLE-DATA.md):
+The snippet below verifies byte-for-byte identity across `bank.save`, a lazy query's `save_state=`, and `bank.save_bytes()` using `df` and `ticks.parquet` from [Example data](../EXAMPLE-DATA.md):
 
 ```python
 from pathlib import Path
 
-# The same state, saved from a bank and from a query.
+# Compare saved state bytes produced by ModelBank.save, a lazy query, and save_bytes.
 spec = rp.spec.ewridge("ridge", targets=["y"], features=["x0", "x1"], clock="t", half_life=600.0, gap_cap=300.0)
 bank = rp.ModelBank([spec])
 bank.fit_predict(df)
-bank.save("from_bank.state")                             # from a bank object
-(pl.scan_parquet("ticks.parquet")                        # the same rows, from a query
+bank.save("from_bank.state")                             # save from a ModelBank instance
+(pl.scan_parquet("ticks.parquet")                        # stream the exact same rows via a lazy query
    .rheon.fit_predict([spec], save_state="from_query.state")
    .sink_parquet("fitted.parquet"))
 print(f"the same bytes: {Path('from_bank.state').read_bytes() == Path('from_query.state').read_bytes()}")
-blob = bank.save_bytes()                                 # the same file as bytes, for a store that is not a file
+blob = bank.save_bytes()                                 # serialize to in-memory bytes (for databases or object stores)
 print(f"as bytes too: {blob == Path('from_bank.state').read_bytes()}")
 ```
 
@@ -117,99 +90,28 @@ as bytes too: True
 
 ## How large a state grows
 
-**A state keeps running sums in place of the rows it has learned, so its
-size does not grow with the stream's length, apart from closed groups'
-rows that are never read.** It grows with the specs, their settings and
-the number of groups, and with the rows it holds until they can be
-learned. It also holds the rows of each closed group until
-`closed_groups()` reads them, so read them as the stream runs to keep the
-state bounded. A few models keep some rows by design, such as the
-first rows a [refit](../GLOSSARY.md#fitting-a-model) holds until it runs.
-[Where the memory
-goes](where-the-time-and-memory-go.md#where-the-memory-goes) measures it
-at 10,000 rows and at 1,000,000.
+**State size stays independent of stream length as long as closed groups are drained.** Because models keep running sums rather than raw observations, state size scales with specs, settings, active groups, and rows currently held for delays or opening [refits](../GLOSSARY.md#fitting-a-model). Completed group rows remain inside the state until `closed_groups()` reads them, so drain `closed_groups()` periodically on long streams. See [Where the memory goes](where-the-time-and-memory-go.md#where-the-memory-goes) for state measurements at 10,000 and 1,000,000 rows.
 
 ## Why a state loads on every operating system
 
-**The file stores each floating-point number as the 64-bit float the
-model held, bit for bit, in MessagePack, a binary format with one byte order on every
-machine.** So a state saved on macOS reads back on Windows or Linux as the
-same numbers, and a state loaded and saved again is the same bytes on any
-of them.
+**State files store IEEE-754 64-bit floats bit for bit in endian-neutral MessagePack.** A file saved on macOS loads back with identical floating-point bits on Windows or Linux, and reloading and re-saving produces the exact same byte stream on any OS.
 
-**A state goes on to the bit on the operating system that saved it, and
-on another within `1e-12 × (1 + |value|)`.** A model computes its
-decay, and in some models a likelihood or a link function, with the
-platform's math library, whose last bit can differ between macOS, Windows
-and Linux. The state carries the same numbers across, so a run saved on
-macOS and continued on Linux gives rows macOS computed before the save and
-rows Linux computed after it. Each release checks the hand-off: it saves a
-bank holding every kind of model on macOS, and loads it on Windows and on
-Linux. Each feeds the rest of the stream, and its output is held to a run
-of the whole stream on that machine that was never saved. Each number
-may differ by at most `1e-12 × (1 + |value|)`.
+**Resuming matches bit for bit on the same OS, and stays within `1e-12 × (1 + |value|)` across operating systems.** Exponential decay, likelihoods, and link functions call platform math libraries (`libm`), whose last ULP can round differently across macOS, Windows, and Linux. Carrying state from macOS to Linux therefore yields macOS bits before the save and Linux bits afterward. Every release verifies cross-OS hand-off by saving a bank containing every model kind on macOS, then resuming it on Windows and Linux. Every resumed output must stay within `1e-12 × (1 + |value|)` of an uninterrupted native run on that OS.
 
 ## Why a state loads in later versions
 
-**A state file names its kind and the version of its format, and a build
-loads every version from 1.0's to its own.** So from 1.0, a state a 1.x
-build saved loads in every later build. That holds for a bank's state, a
-formula target (its expression, a column computation such as
-`pl.col("x") + 1`) inside it included. It holds for a
-[window run](../GLOSSARY.md#fitting-a-model)'s state ([Resume a window
-run](../how-to/resume-a-window-run.md)) and a `rp.stream.refresh_time`
-state too, and for a pipeline checkpoint, which holds several of them as
-one file ([Saved states](../STATE-WORKFLOW.md#a-pipeline-checkpoint)). A state
-saved by 0.13.0 or an earlier release does not load: refit the bank from
-its input. A build refuses a state whose version it cannot read, such as
-one saved in a newer format, before it reads a row.
+**Every state file carries an explicit kind and format version, and every release loads all 1.x formats up to its own.** That backward compatibility covers bank states (including embedded formula-target expressions like `pl.col("x") + 1`), [window run](../GLOSSARY.md#fitting-a-model) states ([Resume a window run](../how-to/resume-a-window-run.md)), `rp.stream.refresh_time` states, and multi-stage pipeline checkpoints ([Saved states](../STATE-WORKFLOW.md#a-pipeline-checkpoint)). Pre-1.0 states (0.13.0 and earlier) are rejected cleanly and require refitting. Any build also refuses files written by a newer format version upfront before reading a row.
 
-**A state of an earlier version loads, and goes on under the rules the
-[CHANGELOG](../../CHANGELOG.md) gives for it.** Where a release corrected
-how a model computes, a state saved before it goes on as the CHANGELOG's
-entry for that change says. Most keep the old rule and go on to the bit,
-and others take the new rule or change behavior from a stated row. Each
-entry says which, and by how much the numbers may move.
+**Older 1.x states follow the migration rules documented in [CHANGELOG](../../CHANGELOG.md).** Whenever a release fixes a model's math, its changelog entry explains how older loaded states continue. It states whether they keep the previous rule bit for bit or switch to the new behavior, along with the maximum expected numerical shift.
 
 ## The one gap: a failure after the bank
 
-**A query writes its state only once the bank has been fed its last row,
-and a failure after the bank may not stop that write.** A run you abandon
-partway, such as one whose chunks you stop reading, leaves the
-`save_state` file as it was, and so does a run that fails inside the
-bank. Polars does not end a run you abandon: it leaves it suspended, so
-only the bank's last row (the input's end, or the last row a `head(n)`
-asked for) can trigger the write. But Polars 1.x runs the bank to the
-end of its input before it reports an error from a step after it, so the
-bank reaches its last row and writes. A full disk while `sink_parquet`
-writes the query's result to a file, or a bad cast, then leaves
-`save_state` written with the whole stream's state, while the query's own
-output is incomplete or missing.
+**In a Polars query, `save_state=` writes as soon as the bank finishes its last input row — which can happen before a downstream step fails.** Abandoning a stream early or hitting an error inside the bank leaves the state file untouched (Polars simply suspends abandoned queries without feeding the final row). However, Polars 1.x drains the upstream bank completely before surfacing downstream errors like a full disk during `sink_parquet` or a failing cast after the bank. That can overwrite `save_state` with the updated end-of-stream state even though the output file failed or wrote partially.
 
-**A rerun from that state cannot recover the lost output.** With
-`load_state=p, save_state=p`, a rerun of the same input begins with rows
-the state has already learned. For a spec with a clock column, every
-group with rows before its last clock [steps
-back](../GLOSSARY.md#time), and the bank refuses the
-rerun. Only a `restart_after_step_back` set below the step makes it a
-reset, which loses what each group's model learned. `bank.skip_learned`,
-which drops the rows a state has learned, keeps such a rerun from
-learning them twice, but it also drops the rows whose output was lost, so
-that output is never written. A spec without a clock learns every row of
-the rerun a second time.
+**Rerunning the same input from that overwritten state cannot replay the lost output.** Re-executing `load_state=p, save_state=p` on the same input feeds rows the saved state already learned. On a clocked spec, every group's clock [steps back](../GLOSSARY.md#time) and triggers a step-back error (unless `restart_after_step_back` resets the model and discards history, or `on_step_back="skip"` drops the rows). Calling `bank.skip_learned` prevents double-learning, but also skips emitting output for those already-learned rows. Without a clock, the rerun silently learns every row twice.
 
-**On Polars 2.0 the gap was measured narrower, on its release candidate,
-and neither outcome is promised.** Polars 2.0.0rc1 stopped a long enough
-stream before its end, and the state was not written. It was measured
-with chunks of 500 rows and a cast that fails after the bank: Polars
-1.44.1 wrote the state at 4,000 rows and at 40,000, and 2.0.0rc1 at 4,000
-only. How Polars stops a failing query is Polars' to change.
+**Polars 2.0 narrows this window, though neither behavior is guaranteed.** Tested with 500-row chunks and a failing downstream cast, Polars 1.44.1 still wrote the state on both 4,000-row and 40,000-row streams. Under the same test, `2.0.0rc1` aborted early enough to skip writing at 40,000 rows, though it still wrote at 4,000 rows. Downstream cancellation timing remains an internal Polars implementation detail.
 
-**Where the state must land only with the output, use the command line.**
-It saves the state only after it has finished writing its output file.
+**Use the command line whenever state and output must commit strictly together.** The `rheon` binary writes `--save-state` only after its output file finishes cleanly.
 
-**Otherwise, write a dated `save_state` file for each day's input**, such
-as `ridge-2026-01-02.state`. Then a failed run does not overwrite the state
-its rerun must load, and the files keep an audit trail. [Resume from a saved
-state](../how-to/resume-from-a-saved-state.md#resume-in-a-query) shows the
-steps.
+**In Polars queries, write dated state files (such as `ridge-2026-01-02.state`) instead of overwriting in place.** Dating each day's state file preserves the previous day's input state for clean retries and leaves an auditable trail ([Resume from a saved state](../how-to/resume-from-a-saved-state.md#resume-in-a-query)).

@@ -1,33 +1,20 @@
 <!-- kind: tutorial -->
 # Fit a model bank over parquet files in a query
 
-This tutorial is for anyone new to rheon who has parquet files too
-large to hold in memory and wants to fit a model over them. You fit a
-regression over two million rows in eight parquet files, in a Polars
-[query](../GLOSSARY.md#the-model-bank-and-what-it-reads) (a chain of steps
-that runs only when you ask for its result). The query writes its
-predictions to a new parquet file, and in that file you find the
-coefficients you planted in the rows.
+Stream an online ridge regression over two million rows spread across eight Parquet files without loading the dataset into memory. You will build a lazy Polars [query](../GLOSSARY.md#the-model-bank-and-what-it-reads) that streams rows through rheon, writes out-of-sample predictions directly to disk, and recovers the exact coefficients planted in the data.
 
-To run the code, install the library and numpy with
-`pip install "rheon[polars,numpy]"`. Run each step's code in the same
-Python process, in a directory where it may write files.
+To run the code, install rheon with Polars and NumPy via `pip install "rheon[polars,numpy]"`. Run all four steps in the same Python process inside a writable directory.
 
-A [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) describes one
-model: which model it is and which columns it reads. A [model
-bank](../GLOSSARY.md#the-model-bank-and-what-it-reads) fits a model for
-each spec, all in one pass over the rows. Its
-[stream](../GLOSSARY.md#the-model-bank-and-what-it-reads) is the rows it
-reads, in the order it reads them. In a query, it takes them in
-[chunks](../GLOSSARY.md#the-model-bank-and-what-it-reads), 100,000 rows at
-a time by default.
+Four core terms appear throughout the steps:
+
+- A **[spec](../GLOSSARY.md#the-model-bank-and-what-it-reads)** defines one model: its model family, input columns, and decay behavior.
+- A **[model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads)** fits one model per spec together in a single pass over the rows.
+- A **[stream](../GLOSSARY.md#the-model-bank-and-what-it-reads)** is the sequence of input rows in the order the bank reads them.
+- A **[chunk](../GLOSSARY.md#the-model-bank-and-what-it-reads)** is one slice of the stream processed at a time (100,000 rows by default inside a query).
 
 ## 1. Write the stream to parquet files
 
-Make up a stream with a known answer, and write it to eight parquet files,
-one file at a time. Its target `y` is `1 + 2·x0 − x1` plus noise with
-standard deviation 0.5, so the coefficients the fit should find are an
-intercept of 1, 2 on `x0` and −1 on `x1`:
+Generate a synthetic stream with known ground truth and write it to eight Parquet files, one file at a time. The target `y` follows `1 + 2·x0 − x1` plus standard-normal noise scaled by 0.5, so the true coefficients are an intercept of 1, 2 on `x0`, and −1 on `x1`:
 
 ```python
 from pathlib import Path
@@ -37,7 +24,7 @@ import polars as pl
 
 from rheon import polars as rp
 
-# Eight files of 250,000 rows each, made and written one at a time.
+# Write eight Parquet files of 250,000 rows each (2 million rows total).
 Path("stream").mkdir(exist_ok=True)
 rng = np.random.default_rng(0)
 for part in range(8):
@@ -45,7 +32,7 @@ for part in range(8):
     pl.DataFrame({
         "x0": x0,
         "x1": x1,
-        "y": 1.0 + 2.0 * x0 - 1.0 * x1 + 0.5 * noise,   # the planted answer: 1, 2 and -1, noise of standard deviation 0.5
+        "y": 1.0 + 2.0 * x0 - 1.0 * x1 + 0.5 * noise,   # true coefficients: 1, 2, -1; noise std 0.5
     }).write_parquet(f"stream/part-{part}.parquet")
 print(sorted(p.name for p in Path("stream").glob("*.parquet")))
 ```
@@ -56,24 +43,18 @@ print(sorted(p.name for p in Path("stream").glob("*.parquet")))
 
 ## 2. Build the query
 
-Build a query that reads the files and runs a bank over them.
-`rheon.spec.ewridge` builds the spec of a ridge regression whose rows can be
-weighted by their age, and `half_life=float("inf")` weighs every row the
-same, however old. `pl.scan_parquet` reads the files as a query,
-`.rheon.fit_predict` adds the bank to it, and `.rheon.unnest` turns the
-bank's output into plain columns. Building the query reads no rows, but
-its schema already names the columns it will write:
+Define a lazy Polars query that scans all eight files and streams them through a model bank. `rheon.spec.ewridge` configures an exponentially weighted ridge regression, and `half_life=float("inf")` disables decay so every row carries equal weight. Chain `pl.scan_parquet`, `.rheon.fit_predict`, and `.rheon.unnest` to declare the pipeline. Building the query reads zero rows, yet its schema already lists every output column it will produce:
 
 ```python
 spec = rp.spec.ewridge(
-    "ridge",                                  # the spec's name
+    "ridge",                                  # spec name (becomes the output column name)
     targets=["y"], features=["x0", "x1"],
-    half_life=float("inf"),                   # every row counts the same
+    half_life=float("inf"),                   # equal weight on every row (no decay)
 )
 query = (
-    pl.scan_parquet("stream/*.parquet")       # a query over the eight files: nothing is read yet
-    .rheon.fit_predict([spec])               # a bank that starts with nothing learned, fed 100,000 rows at a time
-    .rheon.unnest([spec])                    # the column "ridge" the bank adds, as plain columns: one per field, one per coefficient
+    pl.scan_parquet("stream/*.parquet")       # scan all eight files lazily without reading yet
+    .rheon.fit_predict([spec])               # fit a new model bank in 100,000-row chunks
+    .rheon.unnest([spec])                    # expand the "ridge" output into regular columns
 )
 print(query.collect_schema().names())
 ```
@@ -82,34 +63,26 @@ print(query.collect_schema().names())
 ['x0', 'x1', 'y', 'pred_y', 'resid_y', 'weight_sum', 'settled_frac', 'withheld_reason', 'coef_y_intercept', 'coef_y_x0', 'coef_y_x1', 'support_coef_y_intercept', 'support_coef_y_x0', 'support_coef_y_x1']
 ```
 
-The query keeps the stream's three columns. The bank adds one [output
-column](../GLOSSARY.md#what-a-bank-writes), `ridge`, which holds a
-[field](../GLOSSARY.md#what-a-bank-writes) for each named value the spec
-writes, and `.rheon.unnest` turns each field into a column of its own.
-The fields `coef` and `support_coef` hold lists, so each becomes a column
-for each coefficient. `pred_y` is each row's prediction of `y`, made from
-the rows before it, and `resid_y` is `y` less `pred_y`. `weight_sum` is
-the weight of the rows the prediction was made from: here, with every row
-weighted 1, their count. The `coef_y_*` columns are the regression's
-coefficients, written on the last row of each chunk and null on the
-others. The `support_coef_y_*` columns, on the same rows, give the share
-of each slope that comes from the data, not from the ridge penalty
-(`ridge=`), and are null for the intercept. `settled_frac` is null here because no row's weight
-decays. [OUTPUTS.md](../OUTPUTS.md#ewridge) lists every field this spec
-writes.
+The query preserves the input columns (`x0`, `x1`, `y`) and appends one [output column](../GLOSSARY.md#what-a-bank-writes) named `ridge`. That column holds a Polars record of named [fields](../GLOSSARY.md#what-a-bank-writes), which `.rheon.unnest` unpacks into regular columns (expanding list fields `coef` and `support_coef` into one column per term):
+
+| column | meaning |
+|---|---|
+| `pred_y` | prediction of `y` made strictly from prior rows |
+| `resid_y` | residual `y` minus `pred_y` |
+| `weight_sum` | total weight of prior rows backing the prediction (here, the prior row count) |
+| `settled_frac` | null here because decay is disabled |
+| `withheld_reason` | reason `pred_y` is null during warm-up, or null once ready |
+| `coef_y_*` | fitted coefficients, emitted on the last row of each chunk and null elsewhere |
+| `support_coef_y_*` | data share vs. ridge penalty (`ridge=`) for each slope on those same rows; null for the intercept |
+
+See [OUTPUTS.md](../OUTPUTS.md#ewridge) for the full list of fields emitted by `ewridge`.
 
 ## 3. Run the query to a file
 
-Run the query with `sink_parquet`, which writes its result to a file
-without holding it all in memory. The bank takes the stream one chunk at a
-time, predicts each row, learns from it, and passes the chunk on to be
-written. Between chunks, the bank keeps only its model's
-[Gram](../GLOSSARY.md#fitting-a-model) (the weight of the rows, and the
-columns' means and co-moments), a few numbers however many rows have
-passed:
+Execute the pipeline with `sink_parquet` to stream results directly to disk without holding two million rows in RAM. The bank reads one chunk at a time, predicts each row before learning from it, and passes the output chunk straight to the writer. Between chunks, the model keeps only its [Gram](../GLOSSARY.md#fitting-a-model) (the weight sum, column means, and centered co-moments), which stays fixed in size regardless of stream length:
 
 ```python
-query.sink_parquet("fitted.parquet")           # runs the query: reads, fits and writes a chunk at a time
+query.sink_parquet("fitted.parquet")           # execute lazily: scan, fit, and write chunk by chunk
 print(pl.scan_parquet("fitted.parquet").select(pl.len()).collect().item(), "rows written")
 ```
 
@@ -119,25 +92,23 @@ print(pl.scan_parquet("fitted.parquet").select(pl.len()).collect().item(), "rows
 
 ## 4. Read what it wrote
 
-Read the output file back as a query. Look at its first rows, then check
-the coefficients on its last row and the spread of its residuals against
-the planted answer:
+Scan the output file lazily to inspect the warm-up rows, verify the final coefficients, and check the residual spread against the planted noise:
 
 ```python
-fitted = pl.scan_parquet("fitted.parquet")     # a query over the output file
+fitted = pl.scan_parquet("fitted.parquet")     # scan the output file lazily
 
-# The first five rows: each row's prediction from the rows before it, or null where it is withheld.
+# Inspect the first five rows: early predictions are null until the warm-up gate opens.
 first = fitted.head(5).select("y", "pred_y", "weight_sum", "withheld_reason").collect()
 for y, pred, weight, reason in first.iter_rows():
     pred_text = "null" if pred is None else f"{pred:.2f}"
     print(f"y {y:5.2f}   pred_y {pred_text:>5}   weight_sum {weight:.0f}   withheld_reason {reason or 'null'}")
 
-# The coefficients on the last row, beside the planted ones.
+# Compare the final fitted coefficients against the planted values (1, 2, -1).
 last = fitted.tail(1).collect().row(0, named=True)
 print(f"intercept {last['coef_y_intercept']:.3f} (planted 1), x0 {last['coef_y_x0']:.3f} (planted 2), "
       f"x1 {last['coef_y_x1']:.3f} (planted -1)")
 
-# The residuals' root mean square, beside the planted noise's standard deviation.
+# Check the root mean square of out-of-sample residuals against the 0.5 noise std.
 spread = fitted.select(pl.col("resid_y").pow(2).mean().sqrt()).collect().item()
 print(f"residuals' root mean square {spread:.3f} (planted noise 0.5)")
 ```
@@ -152,27 +123,19 @@ intercept 1.000 (planted 1), x0 2.000 (planted 2), x1 -1.000 (planted -1)
 residuals' root mean square 0.500 (planted noise 0.5)
 ```
 
-The first three rows have no prediction, since the model has learned too
-few rows to predict from. `withheld_reason` says why: here the
-[gate](../GLOSSARY.md#warm-up-and-readiness) `max_error_inflation` (a
-parameter that withholds a prediction until a condition holds) is not yet
-met. From the fourth row on, each row has a prediction, made before the
-model learned the row, so `resid_y` is an
-[out-of-sample](../GLOSSARY.md#fitting-a-model) residual. The coefficients
-on the last row match the planted 1, 2 and −1 to three decimals, and the
-residuals' spread matches the planted noise.
+On the first three rows, the model has not learned enough rows to determine all three coefficients reliably. The `max_error_inflation` [gate](../GLOSSARY.md#warm-up-and-readiness) withholds `pred_y` and records `above_max_error_inflation` in `withheld_reason`. Starting on row 4, every row receives an [out-of-sample](../GLOSSARY.md#fitting-a-model) prediction made before the model learns that row. By the end of the stream, the estimated coefficients match the planted `1`, `2`, and `−1` to three decimal places, and the root-mean-square residual matches the 0.5 noise standard deviation.
 
 ## Where to go next
 
-To take the query to your own data, start from the task that matches it:
+Apply this streaming pattern to your own workflow using the guide that matches your next task:
 
-| to | read |
+| goal | guide |
 |---|---|
-| fit a separate model for each value of a column, such as one per stock | [Fit one model per group](../how-to/fit-one-model-per-group.md) |
-| fit a model that follows the recent rows, along a clock | [Follow a local fit through a day](local-fit-with-a-clock.md) |
-| save what the bank learned and predict new rows from it | [Fit, save and serve a model bank](fit-save-and-serve.md) |
-| change the chunk size, filter the output or write a wide spec's fields | [Run a bank in a query](../how-to/run-a-bank-in-a-query.md) |
-| keep a large run's memory within a limit | [Bound a run's memory](../how-to/bound-memory.md) |
-| know why the chunking never changes the numbers | [Chunk invariance and streaming](../explanation/chunk-invariance-and-streaming.md) |
-| know why each row is predicted before it is learned | [Why every prediction is out-of-sample](../explanation/out-of-sample.md) |
-| know why the first rows are withheld | [Warm-up and readiness](../explanation/warm-up-and-readiness.md) |
+| fit an independent model per key (such as one per stock) | [Fit one model per group](../how-to/fit-one-model-per-group.md) |
+| track drifting relationships along a timestamp clock | [Follow a local fit through a day](local-fit-with-a-clock.md) |
+| save learned state and serve new rows in another process | [Fit, save and serve a model bank](fit-save-and-serve.md) |
+| tune chunk size, filter outputs, or handle wide specs | [Run a bank in a query](../how-to/run-a-bank-in-a-query.md) |
+| bound memory usage on large Parquet runs | [Bound a run's memory](../how-to/bound-memory.md) |
+| understand why chunk boundaries never change numerical outputs | [Chunk invariance and streaming](../explanation/chunk-invariance-and-streaming.md) |
+| learn why predictions and diagnostics stay out-of-sample | [Why every prediction is out-of-sample](../explanation/out-of-sample.md) |
+| understand warm-up gates and withheld predictions | [Warm-up and readiness](../explanation/warm-up-and-readiness.md) |

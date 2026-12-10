@@ -2,9 +2,18 @@
 # Contributing
 
 This how-to is for anyone who wants to change rheon: it sets up a
-checkout, runs the tests, and makes a change that matches the conventions
-the library already has. This is a small, opinionated library, and the
-fastest way to get a change merged is to match those conventions.
+checkout, runs the tests, and walks through the conventions the library
+follows. Because this is a small, opinionated library, matching those
+conventions is the fastest path to a merge.
+
+| goal | command |
+|---|---|
+| Put `cargo` and `uv` on `PATH` (each new shell) | `source scripts/env.sh` (`. .\scripts\env.ps1` on Windows) |
+| Create or sync the Python environment | `uv sync` |
+| Run tests mapped to your branch changes | `./scripts/quick.sh` |
+| Run the pre-commit essentials gate | `./scripts/gate.sh` |
+| Run the full pre-push gate | `./scripts/gate.sh --extended` |
+| Rebuild the compiled extension into `.venv` | `uv run maturin develop --release -m crates/rheon-py/Cargo.toml` |
 
 ## Getting set up
 
@@ -92,12 +101,12 @@ as CI and a release do. `uv run pytest -m soak` runs the soak tests, and
 push to `main`. Both tiers run these steps, in this order:
 
 1. `cargo fmt --all -- --check`
-2. `cargo clippy --workspace --all-targets --locked -- -D warnings`, which
-   lints the tests too
-3. the Rust tests of the workspace without rheon-py, since rheon-py has
-   no Rust tests and would link libpython into every test binary. They run
+2. `cargo clippy --workspace --all-targets --locked -- -D warnings`, covering
+   the test targets beside the library
+3. the Rust tests of the workspace without `rheon-py`, since `rheon-py` has
+   no Rust tests and would link `libpython` into every test binary. They run
    under `cargo nextest run`, with `cargo test --doc` for the doctests,
-   which nextest does not run. Where nextest is not installed, they run
+   which nextest skips. Where nextest is not installed, they run
    under `cargo test --workspace --exclude rheon-py`. `--extended` adds the tests
    marked `#[ignore = "extended: ..."]` (`--run-ignored all`, or
    `-- --include-ignored` for `cargo test`)
@@ -108,14 +117,14 @@ push to `main`. Both tiers run these steps, in this order:
 8. a `maturin develop` rebuild. `uv run pytest` does **not** reliably
    rebuild the extension after a Rust change, so without this step the
    Python suite can silently test a stale binary.
-9. `pytest`, which also runs every README code block, every docstring
-   example and the structure check of every Markdown file. The essentials
+9. `pytest`, including every README code block, every docstring example,
+   and the structure check on every Markdown file. The essentials
    leave out the tests marked `extended`, and draw fewer examples in the
    property tests. It runs in several processes (pytest-xdist), and the
    tests marked `serial`, which read their own process's memory, run after
    the rest in one process
-10. a `sphinx-build -W` of the API reference, so a docstring that is not
-    valid RST fails the test gate, not the docs deploy.
+10. a `sphinx-build -W` of the API reference, so invalid RST in a docstring
+    fails locally at the test gate before any docs deploy.
 
 **The tests run in parallel, in as many processes as the machine has
 cores free.** That is its core count less the last minute's load average,
@@ -145,9 +154,8 @@ a stream gives the same numbers in one chunk or a thousand, with or
 without a save and resume in the middle. [Why every prediction is
 out-of-sample](docs/explanation/out-of-sample.md) and [Chunk invariance and
 streaming](docs/explanation/chunk-invariance-and-streaming.md) explain
-each, and the second says which rows carry `coef`, and `support_coef` and
-the standard errors beside it, the only fields whose rows move with the
-chunking.
+both guarantees. The second guide names the only chunk-dependent output
+positions: `coef`, `support_coef`, and the standard errors beside them.
 
 **If a change moves a golden number, that is the finding, so understand
 why before regenerating it.** `crates/rheon-core/tests/golden.rs` and
@@ -181,23 +189,23 @@ Models live in `crates/rheon-core/src/`, behind the `OnlineModel` trait, and
 know nothing about Polars, Python, or clocks-as-columns. Plumbing lives in
 `rheon-polars` and `rheon-py`. A new model needs:
 
-- the recursion, with the update equations in the docstring;
-- unit tests with an **oracle**, not just a golden number. That is another
-  library that computes the same quantity wherever one does; otherwise the
-  recursion written out longhand, an equivalent model configured a different
-  way, or the optimality conditions of the problem;
+- the recursion, with the update equations in the docstring.
+- unit tests with an **oracle** beside any golden number. Use another
+  library that computes the same quantity where one exists. Otherwise write
+  the recursion longhand, compare against an equivalent model configuration,
+  or assert the problem's optimality conditions.
 - an entry in `crates/rheon-core/tests/model_contract.rs`, which checks the
   shared contract (`weight_sum` semantics, slot counts, state round-tripping) for
-  every model at once;
+  every model at once.
 - wiring in `crates/rheon-polars/src/spec.rs` and a `rheon.spec.<name>()`
   constructor.
 
 That is the shape of it. [`docs/EXTENDING.md`](docs/EXTENDING.md) is the full
 list of places a model touches, in order, with the test that fails when one is
-skipped. `tests/test_model_registry.py` holds the per-model test lists to
-the Rust registry (`ModelKind::KINDS`), so a half-wired model fails the test
-gate rather than going unswept. It holds the release comparison's workload and
-`_spec.UNSUPERVISED` as well.
+skipped. `tests/test_model_registry.py` holds the per-model test lists,
+the release comparison workload, and `_spec.UNSUPERVISED` to the Rust
+registry (`ModelKind::KINDS`), so a half-wired model fails the test gate
+rather than going unswept.
 
 ## Performance changes
 
@@ -214,7 +222,7 @@ tighten"](docs/TESTING.md#budgets-that-only-tighten)). A budget failure
 says which of two things happened:
 
 - *over its budget*: the change made a case slower or larger. Find out why.
-  If the cost buys something worth having, increase the budget in the same
+  If the trade-off is worth taking, increase the budget in the same
   change, with a `[[raised]]` entry that gives the reason and quotes a
   CHANGELOG *Performance* entry.
 - *tighten the budget to N*: the change made a case faster or smaller. Run

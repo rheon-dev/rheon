@@ -25,14 +25,13 @@ The steps need a test that already compares the model with its oracle:
 
 The steps turn that test into a registered grid:
 
-1. **Call `ledger.guard` at module level.** It names the group, the
-   libraries whose answer it takes as given (distribution names, as
-   `uv.lock` spells them) in `oracles=`, the group's `dataset=`, and a
-   callable that returns this library's outputs on the group's inputs, with
-   no oracle in it.
-2. **Call `ledger.record` in the test** for each quantity the grid bounds,
-   one value a seed, with its `ideal`: 0 for an error, 1 for a score such
-   as an ARI, a share or an F1. Pass `exact=True` for a count.
+1. **Call `ledger.guard` at module level.** Pass the group name, the
+   oracle libraries in `oracles=` (using distribution names as spelled in
+   `uv.lock`), and the group's `dataset=`. Provide a callable that returns
+   this library's outputs on the group's inputs without calling the oracle.
+2. **Call `ledger.record` in the test** for each bounded quantity, passing
+   one value per seed and its `ideal`. Set `ideal` to `0` for an error or
+   `1` for a score (ARI, share, or F1), and pass `exact=True` for a count.
 3. **Mark the test `@pytest.mark.oracle_grid(reason="...")`.** `rerun` and
    CI run nothing else.
 4. **Run `uv run python scripts/oracles.py rerun <group>`,** where
@@ -65,9 +64,9 @@ ledger.record("kmeans_blobs", "raw_ari", aris, ideal=1.0)
 
 To check the result, run `uv run pytest tests/test_oracle_ledger.py`. Its
 rules test fails when a module with a grid is neither registered nor listed
-in `tests/ledger.py`'s `PENDING`. Its guard fails when the group's hash is
-missing, on the development Mac where the hashes were written; elsewhere
-it reports.
+in `tests/ledger.py`'s `PENDING`. Its guard fails on a missing group hash
+on the development Mac where the hashes were written, and reports it
+elsewhere.
 
 **`record` writes only when asked.** With `RHEON_ORACLES_OUT` naming a
 directory, `record` appends what it measured there as JSON lines, one file

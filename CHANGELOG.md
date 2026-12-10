@@ -66,6 +66,37 @@ functions or window operators, outside the `Moves:` grammar.
   `bank_conformal_scores` and `bank_calibration_clock_embargo` re-save with
   them, nothing else moved); every earlier state loads and goes on.
 
+- **The Hoeffding trees read a row weight as an importance under
+  `merit_preprune`** (PLAN 606): the split's Hoeffding bound, the
+  regressor's two-sample t test and `min_child_weight` count a side by
+  Kish's effective size `n = W^2 / sum w^2`, and every variance they read
+  (the classifier's naive Bayes leaf and split observers, the regressor's
+  variance reduction) is the reliability-weights form `S / (W - sum w^2 /
+  W)`, numpy's `cov(aweights=...)`. A weight's scale no longer moves a
+  split: the same stream at 64 times its weights, with the grace period
+  scaled, grows the same tree. Uneven weights count as fewer effective
+  rows, so a tree on heavy-tailed weights splits on less noise: on a stream
+  with no signal and lognormal weights it now keeps one leaf where the
+  frequency reading split on 4 seeds of 5. At unit weights every number is
+  as before to the bit (`W^2 / W` is `W`, `W - W / W` is `W - 1`).
+  `merit_preprune=False`, river's rule, keeps reading a weight as a count,
+  as do `hat`, `arf` and `amrules`. `grace_period` and the classifier's
+  `nb_threshold` still count weight. In `rheon-core`'s online bagging and
+  boosting, a member's resampling count `k` is a frequency: it adds `k w` and `k w^2`. A state
+  saved before this loads with each `sum w^2` seeded to its weight, which is
+  exact for unit weights. Under other weights its tree goes on from the
+  splits and leaves the old reading made, and reads its rows from then on
+  the new way: the classifier's probabilities move at once through the
+  variances (by up to 3e-4 on the frozen test states), and a later split can
+  come at another row or another cut than the old build's, which moves the
+  predictions after it. A tree loaded from 2.1.0 so goes on under the Kish
+  reading, not as 2.1.0 itself goes on from the same file: on the release
+  probe's weighted stream, the classifier's `class` differed on 1 row of the
+  continuation, its `p_*` by up to 2.3e-2, and the regressor's `pred_y` by
+  up to 3.1e-1, of `1 + |v|`. Its weights, clocks and withheld reasons go on
+  as 2.1.0's. Moves: `hoeffding_tree_classifier.p_*`,
+  `hoeffding_tree_classifier.class`, `hoeffding_tree_regressor.pred_*`.
+
 - **A feature that only jitters within a few rounding steps of one value has
   no spread** (PLAN 602): a deviation within `8ε` of the larger of the value
   and its mean is read as none in that feature's own variance, in every
@@ -1689,6 +1720,17 @@ functions or window operators, outside the `Moves:` grammar.
   refit).
 
 ### Performance
+
+- **The Hoeffding trees keep a squared-weight sum for Kish's effective
+  size** (PLAN 606): 8 bytes per class per active classifier leaf
+  (`(40 k + 8) C` where it was `40 k C`; 2.5% at 8 features), and 8 bytes
+  per regressor slot (48 where it was 40, so a fixed `max_state_bytes`
+  holds about a sixth fewer active leaves' observers). Per row, measured
+  natively on an Apple M4 Pro over 200,000 rows of 8 features (one thread,
+  the least of 5 runs, before and after interleaved twice, load 9-11 from
+  other builds): the regressor 118 to 121 ns at unit weights and 135 to 140
+  ns at lognormal weights, the classifier (3 classes) 124 to 131 ns and 124
+  to 132 ns, part of the weighted change being the different tree.
 
 - **The resolution check costs a standardizing update up to about 5%**
   (PLAN 602): one comparison a feature a row in `EwCov`'s update and in

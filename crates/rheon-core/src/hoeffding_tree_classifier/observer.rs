@@ -81,10 +81,40 @@ impl GaussianObs {
         }
     }
 
+    /// The reliability-weights variance `s / (n - w2 / n)`, with `w2` the
+    /// squared weights of the observer's rows (Kish's `W2`, kept once per
+    /// leaf and class: every observer of a class sees that class's rows at
+    /// the same weights), or `0.0` unless `n^2 > w2`. At unit weights `w2 / n`
+    /// is exactly 1, so it is [`Self::var`] to the bit, as it is at any
+    /// weight with `w2 = n` (weights read as counts).
+    #[inline]
+    pub fn var_w2(&self, w2: f64) -> f64 {
+        if self.n > 0.0 && w2 > 0.0 {
+            let d = self.n - w2 / self.n;
+            if d > 0.0 {
+                let v = self.s / d;
+                if v.is_finite() && v > 0.0 {
+                    return v;
+                }
+            }
+        }
+        0.0
+    }
+
     /// Log Gaussian PDF at `x`, or `-inf` when variance is zero.
     #[inline]
     pub fn log_pdf(&self, x: f64) -> f64 {
-        let v = self.var();
+        self.log_pdf_at_var(x, self.var())
+    }
+
+    /// [`Self::log_pdf`] at the variance [`Self::var_w2`] of `w2`.
+    #[inline]
+    pub fn log_pdf_w2(&self, x: f64, w2: f64) -> f64 {
+        self.log_pdf_at_var(x, self.var_w2(w2))
+    }
+
+    #[inline]
+    fn log_pdf_at_var(&self, x: f64, v: f64) -> f64 {
         if v > 0.0 {
             let d = x - self.mean;
             let q = d * d / (-2.0 * v);
@@ -102,7 +132,18 @@ impl GaussianObs {
     /// deviation is zero.
     #[inline]
     pub fn cdf(&self, x: f64) -> f64 {
-        let sd = self.var().sqrt();
+        self.cdf_at_var(x, self.var())
+    }
+
+    /// [`Self::cdf`] at the variance [`Self::var_w2`] of `w2`.
+    #[inline]
+    pub fn cdf_w2(&self, x: f64, w2: f64) -> f64 {
+        self.cdf_at_var(x, self.var_w2(w2))
+    }
+
+    #[inline]
+    fn cdf_at_var(&self, x: f64, v: f64) -> f64 {
+        let sd = v.sqrt();
         if sd > 0.0 {
             0.5 * (1.0 + libm::erf((x - self.mean) / sd / SQRT_2))
         } else {

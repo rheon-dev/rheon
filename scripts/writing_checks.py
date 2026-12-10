@@ -87,6 +87,7 @@ import importlib.util
 import inspect
 import json
 import pkgutil
+import posixpath
 import re
 import sys
 import tomllib
@@ -145,11 +146,25 @@ KIND_DIRS = ("docs/tutorials", "docs/how-to", "docs/explanation", "docs/contribu
 
 def guides(repo: Path = REPO) -> list[str]:
     """Every guide: the README, ``CONTRIBUTING.md``, the index of documents,
-    each page of ``docs/README.md``'s *Guides* table, and every page under
-    the directories new pages go in. The records are not guides."""
+    each page of ``docs/README.md``'s *Guides* table (and
+    ``docs/contributing/README.md``'s table when present), and every page
+    under the directories new pages go in. The records are not guides."""
     index = (repo / "docs" / "README.md").read_text(encoding="utf-8")
     table = index.split("\n## Guides\n", 1)[1].split("\n## ", 1)[0]
-    listed = [f"docs/{n}" for n in re.findall(r"^\| \[[^\]]+\]\(([^)#]+)\)", table, re.M)]
+    listed = [
+        posixpath.normpath(f"docs/{n}")
+        for n in re.findall(r"^\| \[[^\]]+\]\(([^)#]+)\)", table, re.M)
+        if not n.startswith(("http://", "https://"))
+    ]
+    contrib_index = repo / "docs" / "contributing" / "README.md"
+    if contrib_index.exists():
+        listed.append("docs/contributing/README.md")
+        contrib_text = contrib_index.read_text(encoding="utf-8")
+        listed.extend(
+            posixpath.normpath(f"docs/contributing/{n}")
+            for n in re.findall(r"^\| \[[^\]]+\]\(([^)#]+)\)", contrib_text, re.M)
+            if not n.startswith(("http://", "https://"))
+        )
     new = [
         p.relative_to(repo).as_posix() for d in KIND_DIRS for p in sorted((repo / d).rglob("*.md"))
     ]
@@ -378,8 +393,8 @@ NOT_SCANNED: dict[str, str] = {
 
 def _vocabulary(text: str) -> str:
     """Text as the vocabulary is read from it: code spans, links' targets,
-    HTML comments and quotations blanked (a quotation keeps its source's
-    words), lengths kept so a line stays a line."""
+    HTML comments, quotations and LaTeX math blanked (a quotation keeps its
+    source's words), lengths kept so a line stays a line."""
 
     def blank(m: re.Match[str]) -> str:
         return re.sub(r"[^\n]", " ", m.group(0))
@@ -388,7 +403,7 @@ def _vocabulary(text: str) -> str:
     text = re.sub(r"\]\([^)\s]*\)", blank, text)
     text = re.sub(r"https?://\S+", blank, text)
     text = re.sub(r"“[^”\n]{0,300}”|\"[^\"\n]{0,300}\"", blank, text)
-    return text
+    return doc_review._mask_math(text, inline_placeholder=None)
 
 
 def _markdown_prose(text: str) -> str:

@@ -66,11 +66,12 @@ EXCEPTIONS = {
     "krls": "sum-scale ridge penalty r (matching sklearn KernelRidge(alpha=ridge)), "
     "which a heavier stream outweighs sooner",
     "hoeffding_tree_classifier": (
-        "frequency weights: w counts as w observations toward grace_period and the Hoeffding bound"
+        "grace_period and nb_threshold count weight; the Hoeffding bound and the variances "
+        "read Kish's W^2 / sum w^2, which a weight's scale does not move"
     ),
     "hoeffding_tree_regressor": (
-        "frequency weights: w counts as w observations toward grace_period, min_child_weight "
-        "and the Hoeffding bound"
+        "grace_period counts weight; the Hoeffding bound, the t test, min_child_weight and "
+        "the variances read Kish's W^2 / sum w^2, which a weight's scale does not move"
     ),
     "bandit": "each arm's R_a' R_a <- lam A_a + w z z' starts from ridge * I: a sum-scale prior "
     "a heavier stream outweighs sooner (like rls)",

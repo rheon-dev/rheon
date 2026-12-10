@@ -337,82 +337,82 @@ Test classes:
 
 ## 11. Task list
 
-*Moved, text unchanged: the finished tasks' full entries and the notes between them (the parked and dropped decisions stay here), from [part 1](records/PLAN-ARCHIVE-1.md#s11) through [part 4](records/PLAN-ARCHIVE-4.md) of the plan archive.*
+*Moved, text unchanged: the finished tasks' full entries and the notes between them (the parked and dropped decisions stay here), from [part 1](PLAN-ARCHIVE-1.md#s11) through [part 4](PLAN-ARCHIVE-4.md) of the plan archive.*
 
 Each task ends with green `cargo test` + `pytest`, a commit, and a tick here.
 
-- [x] 1. **Scaffold: workspace, four crates, `pyproject.toml`, `uv`, `maturin develop` builds an empty plugin, CI…** -- [part 1](records/PLAN-ARCHIVE-1.md#task-1)
-- [x] 2. **`tests/data.py`: synthetic generator + public download + caching + offline skip** -- [part 1](records/PLAN-ARCHIVE-1.md#task-2)
-- [x] 3. **`online-core`: `OnlineModel` trait, `Step`, clock/decay helper (`halflife`/`lam`, `max_dclock`…** -- [part 1](records/PLAN-ARCHIVE-1.md#task-3)
-- [x] 4. **EW-ridge (§4.1) single target, no grids; Cholesky via `faer`; solve schedule** -- [part 1](records/PLAN-ARCHIVE-1.md#task-4)
-- [x] 5. **Multi-target + `feature_sets` + `ridge` grid + standardization at solve time** -- [part 1](records/PLAN-ARCHIVE-1.md#task-5)
-- [x] 6. **`online-polars` model bank: column extraction, per-group state, rayon fan-out, chunk monotonicity check…** -- [part 1](records/PLAN-ARCHIVE-1.md#task-6)
-- [x] 7. **`online-py`: `ModelBank` class + `fit_predict`; pytest oracle, chunk-invariance, null, warmup, clock tests…** -- [part 1](records/PLAN-ARCHIVE-1.md#task-7)
-- [x] 8. **Expression plugin (`online.ewridge`) + expression≡bank test** -- [part 1](records/PLAN-ARCHIVE-1.md#task-8)
-- [x] 9. **RLS (§4.2) + agreement test with EW-ridge at `solve_every`=1 row** -- [part 1](records/PLAN-ARCHIVE-1.md#task-9)
-- [x] 10. **Lasso path + online λ selection (§4.3)** -- [part 1](records/PLAN-ARCHIVE-1.md#task-10)
-- [x] 11. **Kalman (§4.4) with halflife-derived q; per-factor halflife; `inf` pinning** -- [part 1](records/PLAN-ARCHIVE-1.md#task-11)
-- [x] 12. **Evaluation harness (§8); run the solve-schedule experiment and every [validate] item on public data…** -- [part 1](records/PLAN-ARCHIVE-1.md#task-12)
-- [x] 13. **Robust models (§4.5)** -- [part 1](records/PLAN-ARCHIVE-1.md#task-13)
-- [x] 14. **Logistic / FTRL (§4.6)** -- [part 1](records/PLAN-ARCHIVE-1.md#task-14)
-- [x] 15. **`online-cli`: TOML specs, streaming in/out (parquet, ipc, csv, ndjson — ENHANCEMENTS E32), progress…** -- [part 1](records/PLAN-ARCHIVE-1.md#task-15)
-- [x] 16. **CI: wheels + CLI binaries for macOS/Windows, cross-platform state test, Polars-latest canary job** -- [part 1](records/PLAN-ARCHIVE-1.md#task-16)
-- [x] 17. **README with the three usage modes and the math per model** -- [part 1](records/PLAN-ARCHIVE-1.md#task-17)
-- [x] 18. **Weekly native leak check in CI — after the repo is public** -- [part 1](records/PLAN-ARCHIVE-1.md#task-18)
-- [x] 19. **The expression plugin (task 8) is the in-memory form and says so: every `pl.col(..).online.<model>` call…** -- [part 1](records/PLAN-ARCHIVE-1.md#task-19)
-- [x] 20. **State out of a streamed plan — researched and implemented 2026-09-03** -- [part 1](records/PLAN-ARCHIVE-1.md#task-20)
-- [x] 21. **Gradient-boosted trees, as online as possible — investigated 2026-09-03** -- [part 1](records/PLAN-ARCHIVE-1.md#task-21)
-- [x] 22. **Online clustering, every family that can be made to fit — investigated 2026-09-04, on the branch…** -- [part 1](records/PLAN-ARCHIVE-1.md#task-22)
-- [x] 23. **`kmeans` — online k-means in the crates** -- [part 1](records/PLAN-ARCHIVE-1.md#task-23)
-- [x] 24. **`micro` — DenStream-style micro-clusters with a linkage macro step** -- [part 1](records/PLAN-ARCHIVE-1.md#task-24)
-- [x] 25. **E36: adaptive conformal intervals** -- [part 1](records/PLAN-ARCHIVE-1.md#task-25)
-- [x] 26. **E37 + E38 on `ew_cov`** -- [part 1](records/PLAN-ARCHIVE-1.md#task-26)
-- [x] 27. **E39: class-conditional `ew_cov`** -- [part 1](records/PLAN-ARCHIVE-1.md#task-27)
-- [x] 28. **E40: constrained coefficients** -- [part 1](records/PLAN-ARCHIVE-1.md#task-28)
-- [x] 29. **E41: diagonal transition `φ^d`** -- [part 1](records/PLAN-ARCHIVE-1.md#task-29)
-- [x] 30. **E42: a sequential e-process test** -- [part 1](records/PLAN-ARCHIVE-1.md#task-30)
-- [x] 31. **Performance and parallel-performance deep dive** -- [part 1](records/PLAN-ARCHIVE-1.md#task-31)
-- [x] 32. **Prepare 0.2.0** -- [part 1](records/PLAN-ARCHIVE-1.md#task-32)
-- [x] 33. **Diagonal standardizer for `kalman` and `sgd`** -- [part 1](records/PLAN-ARCHIVE-1.md#task-33)
-- [x] 34. **Last-row diagnostics in the bank file** -- [part 1](records/PLAN-ARCHIVE-1.md#task-34)
-- [x] 35. **The training data in the bank file** -- [part 1](records/PLAN-ARCHIVE-1.md#task-35)
-- [x] 36. **`ew_cov` with no per-row output** -- [part 1](records/PLAN-ARCHIVE-1.md#task-36)
-- [x] 37. **`marginal` model** -- [part 1](records/PLAN-ARCHIVE-1.md#task-37)
-- [x] 38. **Complete the Gram export** -- [part 1](records/PLAN-ARCHIVE-1.md#task-38)
-- [x] 39. **`po.gram`** -- [part 1](records/PLAN-ARCHIVE-1.md#task-39)
-- [x] 40. **`label_delay`** -- [part 1](records/PLAN-ARCHIVE-1.md#task-40)
-- [x] 41. **The Gram update, measured** -- [part 1](records/PLAN-ARCHIVE-1.md#task-41)
-- [x] 42. **Mergeable evaluation sums** -- [part 1](records/PLAN-ARCHIVE-1.md#task-42)
-- [x] 43. **A run with no per-row output** -- [part 1](records/PLAN-ARCHIVE-1.md#task-43)
-- [x] 44. **Freeze a schema-4 fixture** -- [part 1](records/PLAN-ARCHIVE-1.md#task-44)
-- [x] 45. **Closed-group emission** -- [part 1](records/PLAN-ARCHIVE-1.md#task-45)
-- [x] 46. **`deco`** -- [part 1](records/PLAN-ARCHIVE-1.md#task-46)
-- [x] 47. **The ring-clearing signal** -- [part 1](records/PLAN-ARCHIVE-1.md#task-47)
-- [x] 48. **Lagged co-moments on `ew_cov`** -- [part 1](records/PLAN-ARCHIVE-1.md#task-48)
-- [x] 49. **`po.prep.refresh_time`** -- [part 1](records/PLAN-ARCHIVE-1.md#task-49)
-- [x] 50. **`rcov`** -- [part 1](records/PLAN-ARCHIVE-1.md#task-50)
-- [x] 51. **`po.corr`** -- [part 1](records/PLAN-ARCHIVE-1.md#task-51)
-- [x] 52. **`po.sim.regimes`** -- [part 1](records/PLAN-ARCHIVE-1.md#task-52)
-- [x] 53. **`hmm`** -- [part 1](records/PLAN-ARCHIVE-1.md#task-53)
-- [x] 54. **`corrchange`** -- [part 1](records/PLAN-ARCHIVE-1.md#task-54)
-- [x] 55. **`bocpd`** -- [part 1](records/PLAN-ARCHIVE-1.md#task-55)
-- [x] 56. **Freeze a schema-5 fixture and close the batch** -- [part 1](records/PLAN-ARCHIVE-1.md#task-56)
-- [x] 57. **Fix what the review of 45–56 found** -- [part 1](records/PLAN-ARCHIVE-1.md#task-57)
-- [x] 58. **Documentation pass, 2026-09-06** -- [part 1](records/PLAN-ARCHIVE-1.md#task-58)
-- [x] 59. **`llms.txt`, 2026-09-06** -- [part 1](records/PLAN-ARCHIVE-1.md#task-59)
-- [x] 60. **The README links into the API reference, 2026-09-06** -- [part 1](records/PLAN-ARCHIVE-1.md#task-60)
-- [x] 63. **`window`: an EW accumulator with a hard cutoff** -- [part 1](records/PLAN-ARCHIVE-1.md#task-63)
-- [x] 64. **Document the output struct of every model** -- [part 1](records/PLAN-ARCHIVE-1.md#task-64)
-- [x] 65. **`marginal(lags=)` and `n_serial`, 2026-09-07** -- [part 1](records/PLAN-ARCHIVE-1.md#task-65)
-- [x] 66. **`marginal(bins=)` and `split_gain`, 2026-09-07** -- [part 1](records/PLAN-ARCHIVE-1.md#task-66)
-- [x] 67. **Review of tasks 65 and 66, 2026-09-07** -- [part 1](records/PLAN-ARCHIVE-1.md#task-67)
-- [x] 69. **The bank's read surface, 2026-09-07** -- [part 1](records/PLAN-ARCHIVE-1.md#task-69)
-- [x] 70. **The leak test measured the ramp, not the plateau, 2026-09-08** -- [part 1](records/PLAN-ARCHIVE-1.md#task-70)
-- [x] 73. **The clock does not have to be a time, and the headline docs did not say so, 2026-09-08** -- [part 1](records/PLAN-ARCHIVE-1.md#task-73)
-- [x] 74. **`sgd`'s scaler standardises a row against moments that exclude it, and is wrong wherever there are few…** -- [part 1](records/PLAN-ARCHIVE-1.md#task-74)
-- [x] 72. **Against `sklearn.linear_model.SGDRegressor` — analysis done 2026-09-08, measured and written up the same day** -- [part 1](records/PLAN-ARCHIVE-1.md#task-72)
-- [x] 75. **`sgd`'s per-feature cost, 2026-09-08: 13–14 ns per feature per row to 2.2 at `k = 10,000`, 45,000…** -- [part 1](records/PLAN-ARCHIVE-1.md#task-75)
-- [x] 76. **`hit_rate` reads 1.0 for every binary fit, and classification has no metric of its own — found 2026-09-08…** -- [part 1](records/PLAN-ARCHIVE-1.md#task-76)
+- [x] 1. **Scaffold: workspace, four crates, `pyproject.toml`, `uv`, `maturin develop` builds an empty plugin, CI…** -- [part 1](PLAN-ARCHIVE-1.md#task-1)
+- [x] 2. **`tests/data.py`: synthetic generator + public download + caching + offline skip** -- [part 1](PLAN-ARCHIVE-1.md#task-2)
+- [x] 3. **`online-core`: `OnlineModel` trait, `Step`, clock/decay helper (`halflife`/`lam`, `max_dclock`…** -- [part 1](PLAN-ARCHIVE-1.md#task-3)
+- [x] 4. **EW-ridge (§4.1) single target, no grids; Cholesky via `faer`; solve schedule** -- [part 1](PLAN-ARCHIVE-1.md#task-4)
+- [x] 5. **Multi-target + `feature_sets` + `ridge` grid + standardization at solve time** -- [part 1](PLAN-ARCHIVE-1.md#task-5)
+- [x] 6. **`online-polars` model bank: column extraction, per-group state, rayon fan-out, chunk monotonicity check…** -- [part 1](PLAN-ARCHIVE-1.md#task-6)
+- [x] 7. **`online-py`: `ModelBank` class + `fit_predict`; pytest oracle, chunk-invariance, null, warmup, clock tests…** -- [part 1](PLAN-ARCHIVE-1.md#task-7)
+- [x] 8. **Expression plugin (`online.ewridge`) + expression≡bank test** -- [part 1](PLAN-ARCHIVE-1.md#task-8)
+- [x] 9. **RLS (§4.2) + agreement test with EW-ridge at `solve_every`=1 row** -- [part 1](PLAN-ARCHIVE-1.md#task-9)
+- [x] 10. **Lasso path + online λ selection (§4.3)** -- [part 1](PLAN-ARCHIVE-1.md#task-10)
+- [x] 11. **Kalman (§4.4) with halflife-derived q; per-factor halflife; `inf` pinning** -- [part 1](PLAN-ARCHIVE-1.md#task-11)
+- [x] 12. **Evaluation harness (§8); run the solve-schedule experiment and every [validate] item on public data…** -- [part 1](PLAN-ARCHIVE-1.md#task-12)
+- [x] 13. **Robust models (§4.5)** -- [part 1](PLAN-ARCHIVE-1.md#task-13)
+- [x] 14. **Logistic / FTRL (§4.6)** -- [part 1](PLAN-ARCHIVE-1.md#task-14)
+- [x] 15. **`online-cli`: TOML specs, streaming in/out (parquet, ipc, csv, ndjson — ENHANCEMENTS E32), progress…** -- [part 1](PLAN-ARCHIVE-1.md#task-15)
+- [x] 16. **CI: wheels + CLI binaries for macOS/Windows, cross-platform state test, Polars-latest canary job** -- [part 1](PLAN-ARCHIVE-1.md#task-16)
+- [x] 17. **README with the three usage modes and the math per model** -- [part 1](PLAN-ARCHIVE-1.md#task-17)
+- [x] 18. **Weekly native leak check in CI — after the repo is public** -- [part 1](PLAN-ARCHIVE-1.md#task-18)
+- [x] 19. **The expression plugin (task 8) is the in-memory form and says so: every `pl.col(..).online.<model>` call…** -- [part 1](PLAN-ARCHIVE-1.md#task-19)
+- [x] 20. **State out of a streamed plan — researched and implemented 2026-09-03** -- [part 1](PLAN-ARCHIVE-1.md#task-20)
+- [x] 21. **Gradient-boosted trees, as online as possible — investigated 2026-09-03** -- [part 1](PLAN-ARCHIVE-1.md#task-21)
+- [x] 22. **Online clustering, every family that can be made to fit — investigated 2026-09-04, on the branch…** -- [part 1](PLAN-ARCHIVE-1.md#task-22)
+- [x] 23. **`kmeans` — online k-means in the crates** -- [part 1](PLAN-ARCHIVE-1.md#task-23)
+- [x] 24. **`micro` — DenStream-style micro-clusters with a linkage macro step** -- [part 1](PLAN-ARCHIVE-1.md#task-24)
+- [x] 25. **E36: adaptive conformal intervals** -- [part 1](PLAN-ARCHIVE-1.md#task-25)
+- [x] 26. **E37 + E38 on `ew_cov`** -- [part 1](PLAN-ARCHIVE-1.md#task-26)
+- [x] 27. **E39: class-conditional `ew_cov`** -- [part 1](PLAN-ARCHIVE-1.md#task-27)
+- [x] 28. **E40: constrained coefficients** -- [part 1](PLAN-ARCHIVE-1.md#task-28)
+- [x] 29. **E41: diagonal transition `φ^d`** -- [part 1](PLAN-ARCHIVE-1.md#task-29)
+- [x] 30. **E42: a sequential e-process test** -- [part 1](PLAN-ARCHIVE-1.md#task-30)
+- [x] 31. **Performance and parallel-performance deep dive** -- [part 1](PLAN-ARCHIVE-1.md#task-31)
+- [x] 32. **Prepare 0.2.0** -- [part 1](PLAN-ARCHIVE-1.md#task-32)
+- [x] 33. **Diagonal standardizer for `kalman` and `sgd`** -- [part 1](PLAN-ARCHIVE-1.md#task-33)
+- [x] 34. **Last-row diagnostics in the bank file** -- [part 1](PLAN-ARCHIVE-1.md#task-34)
+- [x] 35. **The training data in the bank file** -- [part 1](PLAN-ARCHIVE-1.md#task-35)
+- [x] 36. **`ew_cov` with no per-row output** -- [part 1](PLAN-ARCHIVE-1.md#task-36)
+- [x] 37. **`marginal` model** -- [part 1](PLAN-ARCHIVE-1.md#task-37)
+- [x] 38. **Complete the Gram export** -- [part 1](PLAN-ARCHIVE-1.md#task-38)
+- [x] 39. **`po.gram`** -- [part 1](PLAN-ARCHIVE-1.md#task-39)
+- [x] 40. **`label_delay`** -- [part 1](PLAN-ARCHIVE-1.md#task-40)
+- [x] 41. **The Gram update, measured** -- [part 1](PLAN-ARCHIVE-1.md#task-41)
+- [x] 42. **Mergeable evaluation sums** -- [part 1](PLAN-ARCHIVE-1.md#task-42)
+- [x] 43. **A run with no per-row output** -- [part 1](PLAN-ARCHIVE-1.md#task-43)
+- [x] 44. **Freeze a schema-4 fixture** -- [part 1](PLAN-ARCHIVE-1.md#task-44)
+- [x] 45. **Closed-group emission** -- [part 1](PLAN-ARCHIVE-1.md#task-45)
+- [x] 46. **`deco`** -- [part 1](PLAN-ARCHIVE-1.md#task-46)
+- [x] 47. **The ring-clearing signal** -- [part 1](PLAN-ARCHIVE-1.md#task-47)
+- [x] 48. **Lagged co-moments on `ew_cov`** -- [part 1](PLAN-ARCHIVE-1.md#task-48)
+- [x] 49. **`po.prep.refresh_time`** -- [part 1](PLAN-ARCHIVE-1.md#task-49)
+- [x] 50. **`rcov`** -- [part 1](PLAN-ARCHIVE-1.md#task-50)
+- [x] 51. **`po.corr`** -- [part 1](PLAN-ARCHIVE-1.md#task-51)
+- [x] 52. **`po.sim.regimes`** -- [part 1](PLAN-ARCHIVE-1.md#task-52)
+- [x] 53. **`hmm`** -- [part 1](PLAN-ARCHIVE-1.md#task-53)
+- [x] 54. **`corrchange`** -- [part 1](PLAN-ARCHIVE-1.md#task-54)
+- [x] 55. **`bocpd`** -- [part 1](PLAN-ARCHIVE-1.md#task-55)
+- [x] 56. **Freeze a schema-5 fixture and close the batch** -- [part 1](PLAN-ARCHIVE-1.md#task-56)
+- [x] 57. **Fix what the review of 45–56 found** -- [part 1](PLAN-ARCHIVE-1.md#task-57)
+- [x] 58. **Documentation pass, 2026-09-06** -- [part 1](PLAN-ARCHIVE-1.md#task-58)
+- [x] 59. **`llms.txt`, 2026-09-06** -- [part 1](PLAN-ARCHIVE-1.md#task-59)
+- [x] 60. **The README links into the API reference, 2026-09-06** -- [part 1](PLAN-ARCHIVE-1.md#task-60)
+- [x] 63. **`window`: an EW accumulator with a hard cutoff** -- [part 1](PLAN-ARCHIVE-1.md#task-63)
+- [x] 64. **Document the output struct of every model** -- [part 1](PLAN-ARCHIVE-1.md#task-64)
+- [x] 65. **`marginal(lags=)` and `n_serial`, 2026-09-07** -- [part 1](PLAN-ARCHIVE-1.md#task-65)
+- [x] 66. **`marginal(bins=)` and `split_gain`, 2026-09-07** -- [part 1](PLAN-ARCHIVE-1.md#task-66)
+- [x] 67. **Review of tasks 65 and 66, 2026-09-07** -- [part 1](PLAN-ARCHIVE-1.md#task-67)
+- [x] 69. **The bank's read surface, 2026-09-07** -- [part 1](PLAN-ARCHIVE-1.md#task-69)
+- [x] 70. **The leak test measured the ramp, not the plateau, 2026-09-08** -- [part 1](PLAN-ARCHIVE-1.md#task-70)
+- [x] 73. **The clock does not have to be a time, and the headline docs did not say so, 2026-09-08** -- [part 1](PLAN-ARCHIVE-1.md#task-73)
+- [x] 74. **`sgd`'s scaler standardises a row against moments that exclude it, and is wrong wherever there are few…** -- [part 1](PLAN-ARCHIVE-1.md#task-74)
+- [x] 72. **Against `sklearn.linear_model.SGDRegressor` — analysis done 2026-09-08, measured and written up the same day** -- [part 1](PLAN-ARCHIVE-1.md#task-72)
+- [x] 75. **`sgd`'s per-feature cost, 2026-09-08: 13–14 ns per feature per row to 2.2 at `k = 10,000`, 45,000…** -- [part 1](PLAN-ARCHIVE-1.md#task-75)
+- [x] 76. **`hit_rate` reads 1.0 for every binary fit, and classification has no metric of its own — found 2026-09-08…** -- [part 1](PLAN-ARCHIVE-1.md#task-76)
 - [ ] 86. **The bank on Arrow, with Polars as an adapter -- the bank is done,
       two pieces deliberately are not, 2026-09-17. Parked by the user on
       2026-09-25** with everything that integrates Arrow or a new library
@@ -540,49 +540,49 @@ Each task ends with green `cargo test` + `pytest`, a commit, and a tick here.
         since ten modules import it at module scope including `__init__.py`;
         and one Polars in the process instead of two for the bank path.
 
-- [x] 85. **The expression plugin removed, 2026-09-17** -- [part 1](records/PLAN-ARCHIVE-1.md#task-85)
-- [x] 84. **The bank takes a plan, and learns without keeping the output, 2026-09-17** -- [part 1](records/PLAN-ARCHIVE-1.md#task-84)
-- [x] 83. **The runner leaves Python; the `online` command line keeps it, 2026-09-17** -- [part 1](records/PLAN-ARCHIVE-1.md#task-83)
-- [x] 82. **N9: `quantile` did not settle on the quantile regression -- found 2026-09-15 writing the code review's…** -- [part 1](records/PLAN-ARCHIVE-1.md#task-82)
-- [x] 81. **`target_gaps`: which rows a target's fit is read from -- the code review's N3, decided 2026-09-14** -- [part 1](records/PLAN-ARCHIVE-1.md#task-81)
-- [x] 80. **The code review of 2026-09-12, worked through, begun 2026-09-13** -- [part 1](records/PLAN-ARCHIVE-1.md#task-80)
-- [x] 79. **`label_delay` ignores a clock event on a skipped row — found 2026-09-11, checking task 78's parity; in…** -- [part 1](records/PLAN-ARCHIVE-1.md#task-79)
-- [x] 78. **Windowed EWMAs in both directions, as columns -- built 2026-09-30 (`34af36f`)** -- [part 1](records/PLAN-ARCHIVE-1.md#task-78)
-- [x] 77. **A plan with nothing to write runs once where a query uses it twice, 2026-09-10** -- [part 1](records/PLAN-ARCHIVE-1.md#task-77)
-- [x] 71. **E51, the blocked rank-B Gram update — design settled 2026-09-08, `EwCov` half built and reviewed the same…** -- [part 1](records/PLAN-ARCHIVE-1.md#task-71)
-- [x] 68. **README clarity pass, begun 2026-09-07, done 2026-09-09** -- [part 1](records/PLAN-ARCHIVE-1.md#task-68)
-- [x] 61. **The leak test's statistic, 2026-09-06** -- [part 1](records/PLAN-ARCHIVE-1.md#task-61)
-- [x] 62. **The release gate, 2026-09-06** -- [part 1](records/PLAN-ARCHIVE-1.md#task-62)
-- [x] 87. **Not using a model before it is ready, 2026-09-21 (`docs/WARMUP-AND-CONVERGENCE.md`)** -- [part 1](records/PLAN-ARCHIVE-1.md#task-87)
-- [x] 88. **Durations for a time clock: `timedelta` half-lives on a `Datetime` clock, requested 2026-09-23** -- [part 1](records/PLAN-ARCHIVE-1.md#task-88)
-- [x] 89. **README rewrite: ten sections in a hierarchy, requested 2026-09-23** -- [part 1](records/PLAN-ARCHIVE-1.md#task-89)
-- [x] 90. **Every user document rewritten to `docs/WRITING.md`, requested 2026-09-23** -- [part 1](records/PLAN-ARCHIVE-1.md#task-90)
-- [x] 91. **Every significant Python, to the newest, requested 2026-09-24** -- [part 1](records/PLAN-ARCHIVE-1.md#task-91)
-- [x] 92. **Mutation testing in CI, a release comparison, property tests and oracles, requested 2026-09-24** -- [part 1](records/PLAN-ARCHIVE-1.md#task-92)
-- [x] 93. **The PyPI page's links to other files, reported 2026-09-24** -- [part 1](records/PLAN-ARCHIVE-1.md#task-93)
-- [x] 94. **A windowed Gram's zero variance comes back as rounding noise** -- [part 1](records/PLAN-ARCHIVE-1.md#task-94)
-- [x] 95. **The lasso's `lam_selected` under a `window` departs from its documentation** -- [part 1](records/PLAN-ARCHIVE-1.md#task-95)
-- [x] 96. **`lam_selected` under a `min_periods` list** -- [part 1](records/PLAN-ARCHIVE-1.md#task-96)
-- [x] 97. **Two conventions to settle** -- [part 1](records/PLAN-ARCHIVE-1.md#task-97)
-- [x] 98. **The Rust tests link no Python, 2026-09-24** -- [part 1](records/PLAN-ARCHIVE-1.md#task-98)
-- [x] 99. **pyarrow, tested as a reader and as a source, 2026-09-24** -- [part 1](records/PLAN-ARCHIVE-1.md#task-99)
-- [x] 100. **Libraries the package does not depend on, allowed in tests, 2026-09-24** -- [part 1](records/PLAN-ARCHIVE-1.md#task-100)
-- [x] 101. **A feature that stops moving leaves a rounding artifact outside a window, and the standardizing models read it** -- [part 1](records/PLAN-ARCHIVE-1.md#task-101)
-- [x] 102. **A stopped feature in the clusters' metric** -- [part 1](records/PLAN-ARCHIVE-1.md#task-102)
-- [x] 103. **`corrchange` takes a span's variance as `E[x²] − E[x]²`** -- [part 1](records/PLAN-ARCHIVE-1.md#task-103)
-- [x] 104. **Window expressions as model targets, under an embargo -- built 2026-10-03** -- [part 2](records/PLAN-ARCHIVE-2.md#task-104)
-- [x] 105. **`po.prep` renamed `po.stream`, and the rules every function in it follows — split from task 78 on…** -- [part 2](records/PLAN-ARCHIVE-2.md#task-105)
-- [x] 106. **Discarded by the user on 2026-09-25: a backward clock is not a session change** -- [part 2](records/PLAN-ARCHIVE-2.md#task-106)
-- [x] 107. **Relative targets -- built 2026-09-25 for plain columns; windows take it as arithmetic in task 143** -- [part 2](records/PLAN-ARCHIVE-2.md#task-107)
-- [x] 108. **The docs say what the code does** -- [part 2](records/PLAN-ARCHIVE-2.md#task-108)
-- [x] 109. **Release 0.11.1** -- [part 2](records/PLAN-ARCHIVE-2.md#task-109)
-- [x] 110. **This week's review leftovers, as tests** -- [part 2](records/PLAN-ARCHIVE-2.md#task-110)
-- [x] 111. **The model contract, checked where it is only listed** -- [part 2](records/PLAN-ARCHIVE-2.md#task-111)
-- [x] 112. **Older review items that need no decision** -- [part 2](records/PLAN-ARCHIVE-2.md#task-112)
-- [x] 113. **CI and tooling** -- [part 2](records/PLAN-ARCHIVE-2.md#task-113)
-- [x] 114. **Four formulas checked against their papers** -- [part 2](records/PLAN-ARCHIVE-2.md#task-114)
-- [x] 115. **Decisions on behaviour that is built** -- [part 2](records/PLAN-ARCHIVE-2.md#task-115)
-- [x] 116. **Readiness beyond `ewridge`** -- [part 2](records/PLAN-ARCHIVE-2.md#task-116)
+- [x] 85. **The expression plugin removed, 2026-09-17** -- [part 1](PLAN-ARCHIVE-1.md#task-85)
+- [x] 84. **The bank takes a plan, and learns without keeping the output, 2026-09-17** -- [part 1](PLAN-ARCHIVE-1.md#task-84)
+- [x] 83. **The runner leaves Python; the `online` command line keeps it, 2026-09-17** -- [part 1](PLAN-ARCHIVE-1.md#task-83)
+- [x] 82. **N9: `quantile` did not settle on the quantile regression -- found 2026-09-15 writing the code review's…** -- [part 1](PLAN-ARCHIVE-1.md#task-82)
+- [x] 81. **`target_gaps`: which rows a target's fit is read from -- the code review's N3, decided 2026-09-14** -- [part 1](PLAN-ARCHIVE-1.md#task-81)
+- [x] 80. **The code review of 2026-09-12, worked through, begun 2026-09-13** -- [part 1](PLAN-ARCHIVE-1.md#task-80)
+- [x] 79. **`label_delay` ignores a clock event on a skipped row — found 2026-09-11, checking task 78's parity; in…** -- [part 1](PLAN-ARCHIVE-1.md#task-79)
+- [x] 78. **Windowed EWMAs in both directions, as columns -- built 2026-09-30 (`34af36f`)** -- [part 1](PLAN-ARCHIVE-1.md#task-78)
+- [x] 77. **A plan with nothing to write runs once where a query uses it twice, 2026-09-10** -- [part 1](PLAN-ARCHIVE-1.md#task-77)
+- [x] 71. **E51, the blocked rank-B Gram update — design settled 2026-09-08, `EwCov` half built and reviewed the same…** -- [part 1](PLAN-ARCHIVE-1.md#task-71)
+- [x] 68. **README clarity pass, begun 2026-09-07, done 2026-09-09** -- [part 1](PLAN-ARCHIVE-1.md#task-68)
+- [x] 61. **The leak test's statistic, 2026-09-06** -- [part 1](PLAN-ARCHIVE-1.md#task-61)
+- [x] 62. **The release gate, 2026-09-06** -- [part 1](PLAN-ARCHIVE-1.md#task-62)
+- [x] 87. **Not using a model before it is ready, 2026-09-21 (`docs/WARMUP-AND-CONVERGENCE.md`)** -- [part 1](PLAN-ARCHIVE-1.md#task-87)
+- [x] 88. **Durations for a time clock: `timedelta` half-lives on a `Datetime` clock, requested 2026-09-23** -- [part 1](PLAN-ARCHIVE-1.md#task-88)
+- [x] 89. **README rewrite: ten sections in a hierarchy, requested 2026-09-23** -- [part 1](PLAN-ARCHIVE-1.md#task-89)
+- [x] 90. **Every user document rewritten to `docs/WRITING.md`, requested 2026-09-23** -- [part 1](PLAN-ARCHIVE-1.md#task-90)
+- [x] 91. **Every significant Python, to the newest, requested 2026-09-24** -- [part 1](PLAN-ARCHIVE-1.md#task-91)
+- [x] 92. **Mutation testing in CI, a release comparison, property tests and oracles, requested 2026-09-24** -- [part 1](PLAN-ARCHIVE-1.md#task-92)
+- [x] 93. **The PyPI page's links to other files, reported 2026-09-24** -- [part 1](PLAN-ARCHIVE-1.md#task-93)
+- [x] 94. **A windowed Gram's zero variance comes back as rounding noise** -- [part 1](PLAN-ARCHIVE-1.md#task-94)
+- [x] 95. **The lasso's `lam_selected` under a `window` departs from its documentation** -- [part 1](PLAN-ARCHIVE-1.md#task-95)
+- [x] 96. **`lam_selected` under a `min_periods` list** -- [part 1](PLAN-ARCHIVE-1.md#task-96)
+- [x] 97. **Two conventions to settle** -- [part 1](PLAN-ARCHIVE-1.md#task-97)
+- [x] 98. **The Rust tests link no Python, 2026-09-24** -- [part 1](PLAN-ARCHIVE-1.md#task-98)
+- [x] 99. **pyarrow, tested as a reader and as a source, 2026-09-24** -- [part 1](PLAN-ARCHIVE-1.md#task-99)
+- [x] 100. **Libraries the package does not depend on, allowed in tests, 2026-09-24** -- [part 1](PLAN-ARCHIVE-1.md#task-100)
+- [x] 101. **A feature that stops moving leaves a rounding artifact outside a window, and the standardizing models read it** -- [part 1](PLAN-ARCHIVE-1.md#task-101)
+- [x] 102. **A stopped feature in the clusters' metric** -- [part 1](PLAN-ARCHIVE-1.md#task-102)
+- [x] 103. **`corrchange` takes a span's variance as `E[x²] − E[x]²`** -- [part 1](PLAN-ARCHIVE-1.md#task-103)
+- [x] 104. **Window expressions as model targets, under an embargo -- built 2026-10-03** -- [part 2](PLAN-ARCHIVE-2.md#task-104)
+- [x] 105. **`po.prep` renamed `po.stream`, and the rules every function in it follows — split from task 78 on…** -- [part 2](PLAN-ARCHIVE-2.md#task-105)
+- [x] 106. **Discarded by the user on 2026-09-25: a backward clock is not a session change** -- [part 2](PLAN-ARCHIVE-2.md#task-106)
+- [x] 107. **Relative targets -- built 2026-09-25 for plain columns; windows take it as arithmetic in task 143** -- [part 2](PLAN-ARCHIVE-2.md#task-107)
+- [x] 108. **The docs say what the code does** -- [part 2](PLAN-ARCHIVE-2.md#task-108)
+- [x] 109. **Release 0.11.1** -- [part 2](PLAN-ARCHIVE-2.md#task-109)
+- [x] 110. **This week's review leftovers, as tests** -- [part 2](PLAN-ARCHIVE-2.md#task-110)
+- [x] 111. **The model contract, checked where it is only listed** -- [part 2](PLAN-ARCHIVE-2.md#task-111)
+- [x] 112. **Older review items that need no decision** -- [part 2](PLAN-ARCHIVE-2.md#task-112)
+- [x] 113. **CI and tooling** -- [part 2](PLAN-ARCHIVE-2.md#task-113)
+- [x] 114. **Four formulas checked against their papers** -- [part 2](PLAN-ARCHIVE-2.md#task-114)
+- [x] 115. **Decisions on behaviour that is built** -- [part 2](PLAN-ARCHIVE-2.md#task-115)
+- [x] 116. **Readiness beyond `ewridge`** -- [part 2](PLAN-ARCHIVE-2.md#task-116)
 - [ ] 117. **Python versions.** S–L. A 3.15 CI leg when it ships (October;
       recommended); free-threaded builds (non-`abi3` wheels; not yet); a
       floor below 3.12 (no). **Measured 2026-09-29 on 3.15.0rc2** (the user
@@ -633,117 +633,117 @@ Each task ends with green `cargo test` + `pytest`, a commit, and a tick here.
       (`label_delay`'s buffer bound moved to task 104; the docstring pass to
       task 148.)
 
-- [x] 119. **Housekeeping** -- [part 2](records/PLAN-ARCHIVE-2.md#task-119)
-- [x] 120. **Rows out of order and clocks that go back: what an audit of 2026-09-25 found. Needs extra review before…** -- [part 2](records/PLAN-ARCHIVE-2.md#task-120)
-- [x] 121. **Test libraries under an open-source licence** -- [part 2](records/PLAN-ARCHIVE-2.md#task-121)
-- [x] 122. **E71: bin each feature once per row** -- [part 2](records/PLAN-ARCHIVE-2.md#task-122)
-- [x] 123. **E70: `marginal(cross_lags=...)`** -- [part 2](records/PLAN-ARCHIVE-2.md#task-123)
-- [x] 124. **The stream's fixed cost per feature per row at width** -- [part 2](records/PLAN-ARCHIVE-2.md#task-124)
-- [x] 125. **E72: `feature_moments="shared"` — a decision first** -- [part 2](records/PLAN-ARCHIVE-2.md#task-125)
-- [x] 126. **E73: a wide `marginal` sharded across the pool (`shards`)** -- [part 2](records/PLAN-ARCHIVE-2.md#task-126)
-- [x] 127. **E74: a chunk run pair-major — not as specified** -- [part 2](records/PLAN-ARCHIVE-2.md#task-127)
-- [x] 128. **`EwCov` keeps its runs without a window** -- [part 2](records/PLAN-ARCHIVE-2.md#task-128)
-- [x] 129. **`marginal`'s bins budget counts three values a cell where there are four** -- [part 2](records/PLAN-ARCHIVE-2.md#task-129)
-- [x] 130. **Two window snapshots undercount what they hold** -- [part 2](records/PLAN-ARCHIVE-2.md#task-130)
-- [x] 131. **`marginal(bin_budget=...)`: the bins' memory limit, set per spec** -- [part 2](records/PLAN-ARCHIVE-2.md#task-131)
-- [x] 132. **Review 2026-09-26 of the unpushed changes** -- [part 2](records/PLAN-ARCHIVE-2.md#task-132)
-- [x] 133. **The release workflow tags what it published, after everything ran** -- [part 2](records/PLAN-ARCHIVE-2.md#task-133)
-- [x] 134. **E75: `marginal`'s lead/follow reading does not hold against a forward-looking target — correct the docs…** -- [part 2](records/PLAN-ARCHIVE-2.md#task-134)
-- [x] 135. **S18: Bartlett weights for `marginal`'s serial rule** -- [part 2](records/PLAN-ARCHIVE-2.md#task-135)
-- [x] 136. **S19: the Gram's target moments under a `window`** -- [part 2](records/PLAN-ARCHIVE-2.md#task-136)
-- [x] 137. **C18: a lag ring under a `window` in `marginal`** -- [part 2](records/PLAN-ARCHIVE-2.md#task-137)
-- [x] 138. **README rewrite against the current API, requested 2026-09-29** -- [part 2](records/PLAN-ARCHIVE-2.md#task-138)
-- [x] 139. **`ModelBank.fit`'s order exemption, narrowed to `ewridge` and `rls`** -- [part 2](records/PLAN-ARCHIVE-2.md#task-139)
-- [x] 140. **Task 87's inverse diagonal, on every solve** -- [part 2](records/PLAN-ARCHIVE-2.md#task-140)
-- [x] 141. **Solve-every-row speed** -- [part 2](records/PLAN-ARCHIVE-2.md#task-141)
-- [x] 142. **NumPy's newest and next versions, tested as Polars's are** -- [part 2](records/PLAN-ARCHIVE-2.md#task-142)
-- [x] 143. **Window expressions: factors and targets as Polars formulas over exponentially weighted operators -- the…** -- [part 2](records/PLAN-ARCHIVE-2.md#task-143)
-- [x] 144. **Window expressions take Polars' names and semantics -- the names built 2026-10-02 (the two tables below…** -- [part 2](records/PLAN-ARCHIVE-2.md#task-144)
-- [x] 145. **`session_shrink` mixes data, not weight -- built 2026-10-02** -- [part 2](records/PLAN-ARCHIVE-2.md#task-145)
-- [x] 146. **A clock parameter acts on the clock -- built 2026-10-02, but for `kalman`'s `coef_halflife`, which is task 150** -- [part 2](records/PLAN-ARCHIVE-2.md#task-146)
-- [x] 150. **`kalman`'s `coef_half_life` on the clock -- built 2026-10-03, the recommended option** -- [part 2](records/PLAN-ARCHIVE-2.md#task-150)
-- [x] 147. **A row weight scales evidence, not counts -- built 2026-10-02, but for `ftrl` and the density half of…** -- [part 2](records/PLAN-ARCHIVE-2.md#task-147)
-- [x] 151. **`ftrl` and `micro` keep their units: a sum-scale prior and a point density -- decided and the docs written…** -- [part 2](records/PLAN-ARCHIVE-2.md#task-151)
-- [x] 152. **The clock a row was scored at, and the clock of the last row learned -- built 2026-10-02** -- [part 2](records/PLAN-ARCHIVE-2.md#task-152)
-- [x] 153. **`label_delay` learned labels early at a break -- built 2026-10-02** -- [part 2](records/PLAN-ARCHIVE-2.md#task-153)
-- [x] 148. **The docs say what the code does: the 2026-10-01 findings -- built 2026-10-02** -- [part 2](records/PLAN-ARCHIVE-2.md#task-148)
-- [x] 149. **A docstring pass under `docs/WRITING.md` -- done (2026-10-03)** -- [part 2](records/PLAN-ARCHIVE-2.md#task-149)
-- [x] 154. **The reader-facing documents rewritten after tasks 139 to 153, 104 and the review rounds -- requested…** -- [part 2](records/PLAN-ARCHIVE-2.md#task-154)
-- [x] 155. **The weekly mutation pass sized to finish -- requested 2026-10-03** -- [part 3](records/PLAN-ARCHIVE-3.md#task-155)
-- [x] 156. **The README rewritten by the ideas of two reviews -- requested 2026-10-04** -- [part 3](records/PLAN-ARCHIVE-3.md#task-156)
-- [x] 157. **The README rewritten as a test of every rule -- requested 2026-10-04** -- [part 3](records/PLAN-ARCHIVE-3.md#task-157)
-- [x] 158. **The mutation survivors worked through, and the bug behind the scheduled pass's failure fixed -- requested…** -- [part 3](records/PLAN-ARCHIVE-3.md#task-158)
-- [x] 159. **The code review of everything since `v0.13.0`, every finding fixed -- requested 2026-10-05** -- [part 3](records/PLAN-ARCHIVE-3.md#task-159)
-- [x] 160. **The whole-project review, every finding with a clear fix fixed -- requested 2026-10-05** -- [part 3](records/PLAN-ARCHIVE-3.md#task-160)
-- [x] 161. **`ew_cov`'s PCA refreshes on the clock, as the regressions' solves do -- requested 2026-10-06** -- [part 3](records/PLAN-ARCHIVE-3.md#task-161)
-- [x] 162. **A model window's snapshots are spaced on the clock, as the regressions' solves are scheduled -- requested…** -- [part 3](records/PLAN-ARCHIVE-3.md#task-162)
-- [x] 163. **`micro` prunes on the clock, as the regressions' solves are scheduled -- requested 2026-10-06** -- [part 3](records/PLAN-ARCHIVE-3.md#task-163)
-- [x] 164. **The parameters that count rows where a clock would fit, reviewed -- requested 2026-10-06** -- [part 3](records/PLAN-ARCHIVE-3.md#task-164)
-- [x] 165. **The user's decisions on §17** -- [part 3](records/PLAN-ARCHIVE-3.md#task-165)
-- [x] 166. **The mutation and canary failures examined -- requested 2026-10-06** -- [part 3](records/PLAN-ARCHIVE-3.md#task-166)
-- [x] 167. **No `.lazy()` in the examples: each query reads a file -- requested 2026-10-06** -- [part 3](records/PLAN-ARCHIVE-3.md#task-167)
-- [x] 168. **`drift_threshold` is a clock parameter, required with a clock -- requested 2026-10-06** -- [part 3](records/PLAN-ARCHIVE-3.md#task-168)
-- [x] 171. **`rcov`'s pre-averaged estimate carries CKP's finite-sample rescaling -- requested 2026-10-06** -- [part 3](records/PLAN-ARCHIVE-3.md#task-171)
-- [x] 169. **The Rust test oracles in one place, independent of `solve.rs` -- requested 2026-10-06** -- [part 3](records/PLAN-ARCHIVE-3.md#task-169)
-- [x] 173. **Forward windows: a silent group needs a clock (PC1), and a reset keeps a complete window whole (PC2) --…** -- [part 3](records/PLAN-ARCHIVE-3.md#task-173)
-- [x] 174. **`lasso` counts each target's selection errors from its own `min_weight` -- requested 2026-10-06** -- [part 3](records/PLAN-ARCHIVE-3.md#task-174)
-- [x] 175. **A model window's edge on the decayed clock, held exactly -- requested 2026-10-06** -- [part 3](records/PLAN-ARCHIVE-3.md#task-175)
-- [x] 172. **`kalman`'s warm-up is unit-free: the noise from the first innovation, the prior `p0` times it -- requested…** -- [part 3](records/PLAN-ARCHIVE-3.md#task-172)
-- [x] 170. **Cholesky factors move in place, in `solve.rs`; `quantile` takes back a sixth of TC1b's cost, bit for bit…** -- [part 3](records/PLAN-ARCHIVE-3.md#task-170)
-- [x] 176. **`embargo` counts down in doubles, so an embargo of exactly k steps can release a row a row late -- found…** -- [part 3](records/PLAN-ARCHIVE-3.md#task-176)
-- [x] 178. **`coef_every` counts the clock, as `solve_every` does -- requested 2026-10-06** -- [part 3](records/PLAN-ARCHIVE-3.md#task-178)
-- [x] 180. **`solve_every`, `pca_every` and `prune_every` sum their clock in doubles -- found 2026-10-06 by task 178** -- [part 3](records/PLAN-ARCHIVE-3.md#task-180)
-- [x] 177. **`huber` and `quantile` down-weight nothing until a residual scale exists -- requested 2026-10-06** -- [part 3](records/PLAN-ARCHIVE-3.md#task-177)
-- [x] 179. **`bocpd`'s hazard takes a duration, applied before the row it leads into -- requested 2026-10-06** -- [part 3](records/PLAN-ARCHIVE-3.md#task-179)
-- [x] 181. **A quadratic form of a NaN is NaN, and every caller refuses the row -- requested 2026-10-06** -- [part 3](records/PLAN-ARCHIVE-3.md#task-181)
-- [x] 182. **Four older NaN gaps, outside the core's stated contract (every input finite) -- found 2026-10-06 by task 181** -- [part 3](records/PLAN-ARCHIVE-3.md#task-182)
-- [x] 183. **`ew_cov`, `sgd`, `ewridge` and `lasso` still learn a row with a non-finite feature -- found 2026-10-06 by…** -- [part 3](records/PLAN-ARCHIVE-3.md#task-183)
-- [x] 184. **The survivors of the mutation run over `f49058d..8e28c1f`** -- [part 3](records/PLAN-ARCHIVE-3.md#task-184)
-- [x] 185. **A loader refuses a damaged state by name** -- [part 3](records/PLAN-ARCHIVE-3.md#task-185)
-- [x] 186. **Round-4 model defects** -- [part 3](records/PLAN-ARCHIVE-3.md#task-186)
-- [x] 187. **Round-4 defects in the bank, the stream and the surfaces** -- [part 3](records/PLAN-ARCHIVE-3.md#task-187)
-- [x] 188. **Round-4 defects in the helper modules and the window operators** -- [part 3](records/PLAN-ARCHIVE-3.md#task-188)
-- [x] 189. **Round-4 test findings** -- [part 3](records/PLAN-ARCHIVE-3.md#task-189)
-- [x] 190. **The API snapshot pins what the policy calls stable** -- [part 3](records/PLAN-ARCHIVE-3.md#task-190)
-- [x] 191. **Round-4 fixes to the reader-facing documents and the release workflow** -- [part 3](records/PLAN-ARCHIVE-3.md#task-191)
-- [x] 192. **The dated records name their dated spellings** -- [part 3](records/PLAN-ARCHIVE-3.md#task-192)
-- [x] 193. **Round-4 input validation and the words of a refusal** -- [part 3](records/PLAN-ARCHIVE-3.md#task-193)
-- [x] 194. **The bank's and the stream's state and frames** -- [part 3](records/PLAN-ARCHIVE-3.md#task-194)
-- [x] 195. **The models' defaults and semantics** -- [part 3](records/PLAN-ARCHIVE-3.md#task-195)
-- [x] 196. **Names in the specs, the models and the command line** -- [part 3](records/PLAN-ARCHIVE-3.md#task-196)
-- [x] 197. **Names in the helper modules** -- [part 3](records/PLAN-ARCHIVE-3.md#task-197)
-- [x] 198. **The mechanisms of the 1.0 promise** -- [part 3](records/PLAN-ARCHIVE-3.md#task-198)
-- [x] 199. **The 1.0 policy text and the process** -- [part 3](records/PLAN-ARCHIVE-3.md#task-199)
-- [x] 200. **An integer clock column is held as an integer** -- [part 3](records/PLAN-ARCHIVE-3.md#task-200)
-- [x] 201. **Relative targets are removed** -- [part 3](records/PLAN-ARCHIVE-3.md#task-201)
-- [x] 202. **An insensitivity band in units of the target's own spread** -- [part 3](records/PLAN-ARCHIVE-3.md#task-202)
-- [x] 203. **An insensitivity band defaults to 1% of the target's spread** -- [part 3](records/PLAN-ARCHIVE-3.md#task-203)
-- [x] 204. **`kalman`'s `share_p` takes each row once** -- [part 3](records/PLAN-ARCHIVE-3.md#task-204)
-- [x] 205. **Review round 5: the changes since round 4** -- [part 3](records/PLAN-ARCHIVE-3.md#task-205)
-- [x] 206. **A standardized fit is held in the caller's units after a warm-up; the scaler shapes the step** -- [part 3](records/PLAN-ARCHIVE-3.md#task-206)
-- [x] 207. **The insensitivity band and `c` in noise units, measured** -- [part 3](records/PLAN-ARCHIVE-3.md#task-207)
-- [x] 208. **The smaller round-5 decisions** -- [part 3](records/PLAN-ARCHIVE-3.md#task-208)
-- [x] 209. **Every model is tested on positive, negative and mixed values, and on a level that crosses zero** -- [part 3](records/PLAN-ARCHIVE-3.md#task-209)
-- [x] 210. **Two tiers of tests: essentials on every commit's gate, the rest before every push, in CI and before a release** -- [part 3](records/PLAN-ARCHIVE-3.md#task-210)
-- [x] 211. **Kalman, from its review of 2026-10-08** -- [part 3](records/PLAN-ARCHIVE-3.md#task-211)
-- [x] 212. **The validation run, the per-standard-deviation recipe, and `po.ewm_std`** -- [part 3](records/PLAN-ARCHIVE-3.md#task-212)
-- [x] 213. **A relative `c` for PA-I, with its two costs fixed -- measured, not built** -- [part 3](records/PLAN-ARCHIVE-3.md#task-213)
-- [x] 214. **Hard rule 9 in `ftrl`, `hmm` and `ewridge`'s clock cadence, and kalman's two edge cases** -- [part 3](records/PLAN-ARCHIVE-3.md#task-214)
-- [x] 215. **The obvious fixes from tasks 209 and 214** -- [part 3](records/PLAN-ARCHIVE-3.md#task-215)
-- [x] 216. **The measured fixes from task 209** -- [part 3](records/PLAN-ARCHIVE-3.md#task-216)
-- [x] 217. **The level-aware truncation bound (D4), a sparse target's subnormal history, `rls` windup documented, and…** -- [part 3](records/PLAN-ARCHIVE-3.md#task-217)
-- [x] 218. **The 105 mutants that survived the push of `103d721`** -- [part 3](records/PLAN-ARCHIVE-3.md#task-218)
-- [x] 219. **The changed-lines mutation pass sized to the push** -- [part 3](records/PLAN-ARCHIVE-3.md#task-219)
-- [x] 220. **The 698 mutants the push of `103d721` left untested** -- [part 3](records/PLAN-ARCHIVE-3.md#task-220)
-- [x] 221. **Online diagnostics: the questions today's set does not answer** -- [part 3](records/PLAN-ARCHIVE-3.md#task-221)
-- [x] 222. **A diagnostics section in the docs** -- [part 3](records/PLAN-ARCHIVE-3.md#task-222)
-- [x] 223. **Telling a user their data has a problem, after one pass** -- [part 3](records/PLAN-ARCHIVE-3.md#task-223)
-- [x] 224. **A section in the docs on detecting data issues** -- [part 3](records/PLAN-ARCHIVE-3.md#task-224)
-- [x] 225. **A multithreaded product for one wide Gram** -- [part 3](records/PLAN-ARCHIVE-3.md#task-225)
-- [x] 226. **The lasso path from a Gram, in Rust** -- [part 3](records/PLAN-ARCHIVE-3.md#task-226)
-- [x] 227. **Merge and solve many subsets of Grams in one call** -- [part 3](records/PLAN-ARCHIVE-3.md#task-227)
-- [x] 228. **Missing values per column in a Gram** -- [part 3](records/PLAN-ARCHIVE-3.md#task-228)
-- [x] 229. **A compact Gram** -- [part 3](records/PLAN-ARCHIVE-3.md#task-229)
+- [x] 119. **Housekeeping** -- [part 2](PLAN-ARCHIVE-2.md#task-119)
+- [x] 120. **Rows out of order and clocks that go back: what an audit of 2026-09-25 found. Needs extra review before…** -- [part 2](PLAN-ARCHIVE-2.md#task-120)
+- [x] 121. **Test libraries under an open-source licence** -- [part 2](PLAN-ARCHIVE-2.md#task-121)
+- [x] 122. **E71: bin each feature once per row** -- [part 2](PLAN-ARCHIVE-2.md#task-122)
+- [x] 123. **E70: `marginal(cross_lags=...)`** -- [part 2](PLAN-ARCHIVE-2.md#task-123)
+- [x] 124. **The stream's fixed cost per feature per row at width** -- [part 2](PLAN-ARCHIVE-2.md#task-124)
+- [x] 125. **E72: `feature_moments="shared"` — a decision first** -- [part 2](PLAN-ARCHIVE-2.md#task-125)
+- [x] 126. **E73: a wide `marginal` sharded across the pool (`shards`)** -- [part 2](PLAN-ARCHIVE-2.md#task-126)
+- [x] 127. **E74: a chunk run pair-major — not as specified** -- [part 2](PLAN-ARCHIVE-2.md#task-127)
+- [x] 128. **`EwCov` keeps its runs without a window** -- [part 2](PLAN-ARCHIVE-2.md#task-128)
+- [x] 129. **`marginal`'s bins budget counts three values a cell where there are four** -- [part 2](PLAN-ARCHIVE-2.md#task-129)
+- [x] 130. **Two window snapshots undercount what they hold** -- [part 2](PLAN-ARCHIVE-2.md#task-130)
+- [x] 131. **`marginal(bin_budget=...)`: the bins' memory limit, set per spec** -- [part 2](PLAN-ARCHIVE-2.md#task-131)
+- [x] 132. **Review 2026-09-26 of the unpushed changes** -- [part 2](PLAN-ARCHIVE-2.md#task-132)
+- [x] 133. **The release workflow tags what it published, after everything ran** -- [part 2](PLAN-ARCHIVE-2.md#task-133)
+- [x] 134. **E75: `marginal`'s lead/follow reading does not hold against a forward-looking target — correct the docs…** -- [part 2](PLAN-ARCHIVE-2.md#task-134)
+- [x] 135. **S18: Bartlett weights for `marginal`'s serial rule** -- [part 2](PLAN-ARCHIVE-2.md#task-135)
+- [x] 136. **S19: the Gram's target moments under a `window`** -- [part 2](PLAN-ARCHIVE-2.md#task-136)
+- [x] 137. **C18: a lag ring under a `window` in `marginal`** -- [part 2](PLAN-ARCHIVE-2.md#task-137)
+- [x] 138. **README rewrite against the current API, requested 2026-09-29** -- [part 2](PLAN-ARCHIVE-2.md#task-138)
+- [x] 139. **`ModelBank.fit`'s order exemption, narrowed to `ewridge` and `rls`** -- [part 2](PLAN-ARCHIVE-2.md#task-139)
+- [x] 140. **Task 87's inverse diagonal, on every solve** -- [part 2](PLAN-ARCHIVE-2.md#task-140)
+- [x] 141. **Solve-every-row speed** -- [part 2](PLAN-ARCHIVE-2.md#task-141)
+- [x] 142. **NumPy's newest and next versions, tested as Polars's are** -- [part 2](PLAN-ARCHIVE-2.md#task-142)
+- [x] 143. **Window expressions: factors and targets as Polars formulas over exponentially weighted operators -- the…** -- [part 2](PLAN-ARCHIVE-2.md#task-143)
+- [x] 144. **Window expressions take Polars' names and semantics -- the names built 2026-10-02 (the two tables below…** -- [part 2](PLAN-ARCHIVE-2.md#task-144)
+- [x] 145. **`session_shrink` mixes data, not weight -- built 2026-10-02** -- [part 2](PLAN-ARCHIVE-2.md#task-145)
+- [x] 146. **A clock parameter acts on the clock -- built 2026-10-02, but for `kalman`'s `coef_halflife`, which is task 150** -- [part 2](PLAN-ARCHIVE-2.md#task-146)
+- [x] 150. **`kalman`'s `coef_half_life` on the clock -- built 2026-10-03, the recommended option** -- [part 2](PLAN-ARCHIVE-2.md#task-150)
+- [x] 147. **A row weight scales evidence, not counts -- built 2026-10-02, but for `ftrl` and the density half of…** -- [part 2](PLAN-ARCHIVE-2.md#task-147)
+- [x] 151. **`ftrl` and `micro` keep their units: a sum-scale prior and a point density -- decided and the docs written…** -- [part 2](PLAN-ARCHIVE-2.md#task-151)
+- [x] 152. **The clock a row was scored at, and the clock of the last row learned -- built 2026-10-02** -- [part 2](PLAN-ARCHIVE-2.md#task-152)
+- [x] 153. **`label_delay` learned labels early at a break -- built 2026-10-02** -- [part 2](PLAN-ARCHIVE-2.md#task-153)
+- [x] 148. **The docs say what the code does: the 2026-10-01 findings -- built 2026-10-02** -- [part 2](PLAN-ARCHIVE-2.md#task-148)
+- [x] 149. **A docstring pass under `docs/WRITING.md` -- done (2026-10-03)** -- [part 2](PLAN-ARCHIVE-2.md#task-149)
+- [x] 154. **The reader-facing documents rewritten after tasks 139 to 153, 104 and the review rounds -- requested…** -- [part 2](PLAN-ARCHIVE-2.md#task-154)
+- [x] 155. **The weekly mutation pass sized to finish -- requested 2026-10-03** -- [part 3](PLAN-ARCHIVE-3.md#task-155)
+- [x] 156. **The README rewritten by the ideas of two reviews -- requested 2026-10-04** -- [part 3](PLAN-ARCHIVE-3.md#task-156)
+- [x] 157. **The README rewritten as a test of every rule -- requested 2026-10-04** -- [part 3](PLAN-ARCHIVE-3.md#task-157)
+- [x] 158. **The mutation survivors worked through, and the bug behind the scheduled pass's failure fixed -- requested…** -- [part 3](PLAN-ARCHIVE-3.md#task-158)
+- [x] 159. **The code review of everything since `v0.13.0`, every finding fixed -- requested 2026-10-05** -- [part 3](PLAN-ARCHIVE-3.md#task-159)
+- [x] 160. **The whole-project review, every finding with a clear fix fixed -- requested 2026-10-05** -- [part 3](PLAN-ARCHIVE-3.md#task-160)
+- [x] 161. **`ew_cov`'s PCA refreshes on the clock, as the regressions' solves do -- requested 2026-10-06** -- [part 3](PLAN-ARCHIVE-3.md#task-161)
+- [x] 162. **A model window's snapshots are spaced on the clock, as the regressions' solves are scheduled -- requested…** -- [part 3](PLAN-ARCHIVE-3.md#task-162)
+- [x] 163. **`micro` prunes on the clock, as the regressions' solves are scheduled -- requested 2026-10-06** -- [part 3](PLAN-ARCHIVE-3.md#task-163)
+- [x] 164. **The parameters that count rows where a clock would fit, reviewed -- requested 2026-10-06** -- [part 3](PLAN-ARCHIVE-3.md#task-164)
+- [x] 165. **The user's decisions on §17** -- [part 3](PLAN-ARCHIVE-3.md#task-165)
+- [x] 166. **The mutation and canary failures examined -- requested 2026-10-06** -- [part 3](PLAN-ARCHIVE-3.md#task-166)
+- [x] 167. **No `.lazy()` in the examples: each query reads a file -- requested 2026-10-06** -- [part 3](PLAN-ARCHIVE-3.md#task-167)
+- [x] 168. **`drift_threshold` is a clock parameter, required with a clock -- requested 2026-10-06** -- [part 3](PLAN-ARCHIVE-3.md#task-168)
+- [x] 171. **`rcov`'s pre-averaged estimate carries CKP's finite-sample rescaling -- requested 2026-10-06** -- [part 3](PLAN-ARCHIVE-3.md#task-171)
+- [x] 169. **The Rust test oracles in one place, independent of `solve.rs` -- requested 2026-10-06** -- [part 3](PLAN-ARCHIVE-3.md#task-169)
+- [x] 173. **Forward windows: a silent group needs a clock (PC1), and a reset keeps a complete window whole (PC2) --…** -- [part 3](PLAN-ARCHIVE-3.md#task-173)
+- [x] 174. **`lasso` counts each target's selection errors from its own `min_weight` -- requested 2026-10-06** -- [part 3](PLAN-ARCHIVE-3.md#task-174)
+- [x] 175. **A model window's edge on the decayed clock, held exactly -- requested 2026-10-06** -- [part 3](PLAN-ARCHIVE-3.md#task-175)
+- [x] 172. **`kalman`'s warm-up is unit-free: the noise from the first innovation, the prior `p0` times it -- requested…** -- [part 3](PLAN-ARCHIVE-3.md#task-172)
+- [x] 170. **Cholesky factors move in place, in `solve.rs`; `quantile` takes back a sixth of TC1b's cost, bit for bit…** -- [part 3](PLAN-ARCHIVE-3.md#task-170)
+- [x] 176. **`embargo` counts down in doubles, so an embargo of exactly k steps can release a row a row late -- found…** -- [part 3](PLAN-ARCHIVE-3.md#task-176)
+- [x] 178. **`coef_every` counts the clock, as `solve_every` does -- requested 2026-10-06** -- [part 3](PLAN-ARCHIVE-3.md#task-178)
+- [x] 180. **`solve_every`, `pca_every` and `prune_every` sum their clock in doubles -- found 2026-10-06 by task 178** -- [part 3](PLAN-ARCHIVE-3.md#task-180)
+- [x] 177. **`huber` and `quantile` down-weight nothing until a residual scale exists -- requested 2026-10-06** -- [part 3](PLAN-ARCHIVE-3.md#task-177)
+- [x] 179. **`bocpd`'s hazard takes a duration, applied before the row it leads into -- requested 2026-10-06** -- [part 3](PLAN-ARCHIVE-3.md#task-179)
+- [x] 181. **A quadratic form of a NaN is NaN, and every caller refuses the row -- requested 2026-10-06** -- [part 3](PLAN-ARCHIVE-3.md#task-181)
+- [x] 182. **Four older NaN gaps, outside the core's stated contract (every input finite) -- found 2026-10-06 by task 181** -- [part 3](PLAN-ARCHIVE-3.md#task-182)
+- [x] 183. **`ew_cov`, `sgd`, `ewridge` and `lasso` still learn a row with a non-finite feature -- found 2026-10-06 by…** -- [part 3](PLAN-ARCHIVE-3.md#task-183)
+- [x] 184. **The survivors of the mutation run over `f49058d..8e28c1f`** -- [part 3](PLAN-ARCHIVE-3.md#task-184)
+- [x] 185. **A loader refuses a damaged state by name** -- [part 3](PLAN-ARCHIVE-3.md#task-185)
+- [x] 186. **Round-4 model defects** -- [part 3](PLAN-ARCHIVE-3.md#task-186)
+- [x] 187. **Round-4 defects in the bank, the stream and the surfaces** -- [part 3](PLAN-ARCHIVE-3.md#task-187)
+- [x] 188. **Round-4 defects in the helper modules and the window operators** -- [part 3](PLAN-ARCHIVE-3.md#task-188)
+- [x] 189. **Round-4 test findings** -- [part 3](PLAN-ARCHIVE-3.md#task-189)
+- [x] 190. **The API snapshot pins what the policy calls stable** -- [part 3](PLAN-ARCHIVE-3.md#task-190)
+- [x] 191. **Round-4 fixes to the reader-facing documents and the release workflow** -- [part 3](PLAN-ARCHIVE-3.md#task-191)
+- [x] 192. **The dated records name their dated spellings** -- [part 3](PLAN-ARCHIVE-3.md#task-192)
+- [x] 193. **Round-4 input validation and the words of a refusal** -- [part 3](PLAN-ARCHIVE-3.md#task-193)
+- [x] 194. **The bank's and the stream's state and frames** -- [part 3](PLAN-ARCHIVE-3.md#task-194)
+- [x] 195. **The models' defaults and semantics** -- [part 3](PLAN-ARCHIVE-3.md#task-195)
+- [x] 196. **Names in the specs, the models and the command line** -- [part 3](PLAN-ARCHIVE-3.md#task-196)
+- [x] 197. **Names in the helper modules** -- [part 3](PLAN-ARCHIVE-3.md#task-197)
+- [x] 198. **The mechanisms of the 1.0 promise** -- [part 3](PLAN-ARCHIVE-3.md#task-198)
+- [x] 199. **The 1.0 policy text and the process** -- [part 3](PLAN-ARCHIVE-3.md#task-199)
+- [x] 200. **An integer clock column is held as an integer** -- [part 3](PLAN-ARCHIVE-3.md#task-200)
+- [x] 201. **Relative targets are removed** -- [part 3](PLAN-ARCHIVE-3.md#task-201)
+- [x] 202. **An insensitivity band in units of the target's own spread** -- [part 3](PLAN-ARCHIVE-3.md#task-202)
+- [x] 203. **An insensitivity band defaults to 1% of the target's spread** -- [part 3](PLAN-ARCHIVE-3.md#task-203)
+- [x] 204. **`kalman`'s `share_p` takes each row once** -- [part 3](PLAN-ARCHIVE-3.md#task-204)
+- [x] 205. **Review round 5: the changes since round 4** -- [part 3](PLAN-ARCHIVE-3.md#task-205)
+- [x] 206. **A standardized fit is held in the caller's units after a warm-up; the scaler shapes the step** -- [part 3](PLAN-ARCHIVE-3.md#task-206)
+- [x] 207. **The insensitivity band and `c` in noise units, measured** -- [part 3](PLAN-ARCHIVE-3.md#task-207)
+- [x] 208. **The smaller round-5 decisions** -- [part 3](PLAN-ARCHIVE-3.md#task-208)
+- [x] 209. **Every model is tested on positive, negative and mixed values, and on a level that crosses zero** -- [part 3](PLAN-ARCHIVE-3.md#task-209)
+- [x] 210. **Two tiers of tests: essentials on every commit's gate, the rest before every push, in CI and before a release** -- [part 3](PLAN-ARCHIVE-3.md#task-210)
+- [x] 211. **Kalman, from its review of 2026-10-08** -- [part 3](PLAN-ARCHIVE-3.md#task-211)
+- [x] 212. **The validation run, the per-standard-deviation recipe, and `po.ewm_std`** -- [part 3](PLAN-ARCHIVE-3.md#task-212)
+- [x] 213. **A relative `c` for PA-I, with its two costs fixed -- measured, not built** -- [part 3](PLAN-ARCHIVE-3.md#task-213)
+- [x] 214. **Hard rule 9 in `ftrl`, `hmm` and `ewridge`'s clock cadence, and kalman's two edge cases** -- [part 3](PLAN-ARCHIVE-3.md#task-214)
+- [x] 215. **The obvious fixes from tasks 209 and 214** -- [part 3](PLAN-ARCHIVE-3.md#task-215)
+- [x] 216. **The measured fixes from task 209** -- [part 3](PLAN-ARCHIVE-3.md#task-216)
+- [x] 217. **The level-aware truncation bound (D4), a sparse target's subnormal history, `rls` windup documented, and…** -- [part 3](PLAN-ARCHIVE-3.md#task-217)
+- [x] 218. **The 105 mutants that survived the push of `103d721`** -- [part 3](PLAN-ARCHIVE-3.md#task-218)
+- [x] 219. **The changed-lines mutation pass sized to the push** -- [part 3](PLAN-ARCHIVE-3.md#task-219)
+- [x] 220. **The 698 mutants the push of `103d721` left untested** -- [part 3](PLAN-ARCHIVE-3.md#task-220)
+- [x] 221. **Online diagnostics: the questions today's set does not answer** -- [part 3](PLAN-ARCHIVE-3.md#task-221)
+- [x] 222. **A diagnostics section in the docs** -- [part 3](PLAN-ARCHIVE-3.md#task-222)
+- [x] 223. **Telling a user their data has a problem, after one pass** -- [part 3](PLAN-ARCHIVE-3.md#task-223)
+- [x] 224. **A section in the docs on detecting data issues** -- [part 3](PLAN-ARCHIVE-3.md#task-224)
+- [x] 225. **A multithreaded product for one wide Gram** -- [part 3](PLAN-ARCHIVE-3.md#task-225)
+- [x] 226. **The lasso path from a Gram, in Rust** -- [part 3](PLAN-ARCHIVE-3.md#task-226)
+- [x] 227. **Merge and solve many subsets of Grams in one call** -- [part 3](PLAN-ARCHIVE-3.md#task-227)
+- [x] 228. **Missing values per column in a Gram** -- [part 3](PLAN-ARCHIVE-3.md#task-228)
+- [x] 229. **A compact Gram** -- [part 3](PLAN-ARCHIVE-3.md#task-229)
 - [ ] 230. **Online-EM imputation for missing features -- an idea, the
       user's call** (from task 228's research, 2026-10-08). Impute
       `E[x_M | x_O] = μ_M − Λ_MM⁻¹ Λ_MO (x_O − μ_O)` from the Gram's own
@@ -755,24 +755,24 @@ Each task ends with green `cargo test` + `pytest`, a commit, and a tick here.
       refresh a cadence to choose. Next step if wanted: a measured Rust
       replica (warm-up bias, cadence, cost at k 1,000-2,000) before any
       design.
-- [x] 231. **A wide fit's bits whatever the thread count** -- [part 3](records/PLAN-ARCHIVE-3.md#task-231)
-- [x] 234. **The mutants that survived the push of `5cb8f7e`** -- [part 3](records/PLAN-ARCHIVE-3.md#task-234)
-- [x] 235. **Research: an adapter for faster LightGBM and XGBoost training from Polars/Arrow chunks** -- [part 3](records/PLAN-ARCHIVE-3.md#task-235)
-- [x] 236. **LARS on exact ties -- the user's call** -- [part 3](records/PLAN-ARCHIVE-3.md#task-236)
-- [x] 237. **`docs/GRAM.md`: wide fits from Grams** -- [part 3](records/PLAN-ARCHIVE-3.md#task-237)
-- [x] 238. **A rewrite of the docs** -- [part 3](records/PLAN-ARCHIVE-3.md#task-238)
-- [x] 239. **A review of every API doc** -- [part 3](records/PLAN-ARCHIVE-3.md#task-239)
-- [x] 240. **Pooling Grams within parts: block fixed effects** -- [part 3](records/PLAN-ARCHIVE-3.md#task-240)
-- [x] 241. **A sign per part on the target, under within-pooling** -- [part 3](records/PLAN-ARCHIVE-3.md#task-241)
-- [x] 242. **The GBDT input component** -- [part 3](records/PLAN-ARCHIVE-3.md#task-242)
-- [x] 243. **`bocpd`'s fold under heavy pruning** -- [part 3](records/PLAN-ARCHIVE-3.md#task-243)
-- [x] 244. **The API standardized before 1.0** -- [part 3](records/PLAN-ARCHIVE-3.md#task-244)
-- [x] 245. **Faster dev iterations** -- [part 3](records/PLAN-ARCHIVE-3.md#task-245)
-- [x] 246. **The mutants run's headroom** -- [part 3](records/PLAN-ARCHIVE-3.md#task-246)
-- [x] 247. **Release 1.0** -- [part 3](records/PLAN-ARCHIVE-3.md#task-247)
-- [x] 249. **Step comments in the examples (before 1.0)** -- [part 3](records/PLAN-ARCHIVE-3.md#task-249)
-- [x] 250. **Performance before 1.0** -- [part 3](records/PLAN-ARCHIVE-3.md#task-250)
-- [x] 251. **Performance and memory budgets that only tighten** -- [part 4](records/PLAN-ARCHIVE-4.md#task-251)
+- [x] 231. **A wide fit's bits whatever the thread count** -- [part 3](PLAN-ARCHIVE-3.md#task-231)
+- [x] 234. **The mutants that survived the push of `5cb8f7e`** -- [part 3](PLAN-ARCHIVE-3.md#task-234)
+- [x] 235. **Research: an adapter for faster LightGBM and XGBoost training from Polars/Arrow chunks** -- [part 3](PLAN-ARCHIVE-3.md#task-235)
+- [x] 236. **LARS on exact ties -- the user's call** -- [part 3](PLAN-ARCHIVE-3.md#task-236)
+- [x] 237. **`docs/GRAM.md`: wide fits from Grams** -- [part 3](PLAN-ARCHIVE-3.md#task-237)
+- [x] 238. **A rewrite of the docs** -- [part 3](PLAN-ARCHIVE-3.md#task-238)
+- [x] 239. **A review of every API doc** -- [part 3](PLAN-ARCHIVE-3.md#task-239)
+- [x] 240. **Pooling Grams within parts: block fixed effects** -- [part 3](PLAN-ARCHIVE-3.md#task-240)
+- [x] 241. **A sign per part on the target, under within-pooling** -- [part 3](PLAN-ARCHIVE-3.md#task-241)
+- [x] 242. **The GBDT input component** -- [part 3](PLAN-ARCHIVE-3.md#task-242)
+- [x] 243. **`bocpd`'s fold under heavy pruning** -- [part 3](PLAN-ARCHIVE-3.md#task-243)
+- [x] 244. **The API standardized before 1.0** -- [part 3](PLAN-ARCHIVE-3.md#task-244)
+- [x] 245. **Faster dev iterations** -- [part 3](PLAN-ARCHIVE-3.md#task-245)
+- [x] 246. **The mutants run's headroom** -- [part 3](PLAN-ARCHIVE-3.md#task-246)
+- [x] 247. **Release 1.0** -- [part 3](PLAN-ARCHIVE-3.md#task-247)
+- [x] 249. **Step comments in the examples (before 1.0)** -- [part 3](PLAN-ARCHIVE-3.md#task-249)
+- [x] 250. **Performance before 1.0** -- [part 3](PLAN-ARCHIVE-3.md#task-250)
+- [x] 251. **Performance and memory budgets that only tighten** -- [part 4](PLAN-ARCHIVE-4.md#task-251)
 - [ ] 252. **No number changes without a test noticing** -- the user, **Order (the user, 2026-11-20): (a) is built before the Fable code review, in the simpler form**: CI runs `scripts/compare_release.py`'s bit-level comparison on every push, on each OS, against the last release's wheel from PyPI (both sides on one OS, so libm cannot differ), over a workload extended to reach the risky paths (the fold, a compensation with a non-zero low part, a clock crossing a session, a temporal clock at a decade's age, a state saved and loaded mid-stream, zero-weight and null first rows); the job fails when a field moves without a CHANGELOG entry declaring it. (c) is task 527.
       2026-10-11: "If we know of areas where numbers can change without a
       test noticing we should add to the plan to improve that", then "Add
@@ -876,21 +876,21 @@ Each task ends with green `cargo test` + `pytest`, a commit, and a tick here.
       golden pipeline, the fixtures, `compare_release.py` and
       `release_probe.py`'s columns and states, plus an activation test for
       each path a fix touches.
-- [x] 253. **Thread count through the API (before 1.0; the user: "Go" on the design below, 2026-10-12)** -- [part 4](records/PLAN-ARCHIVE-4.md#task-253)
-- [x] 259. **Release 1.0.1** -- [part 4](records/PLAN-ARCHIVE-4.md#task-259)
-- [x] 258. **On x86, faer's matrix product commits about twice the L3 cache per thread** -- [part 4](records/PLAN-ARCHIVE-4.md#task-258)
-- [x] 260. **faer's x86 kernel back on Linux and Intel macOS, off Windows only** -- [part 4](records/PLAN-ARCHIVE-4.md#task-260)
-- [x] 263. **Why the bounded product costs twice as much on Windows** -- [part 4](records/PLAN-ARCHIVE-4.md#task-263)
-- [x] 264. **The kernel on every x86 build** -- [part 4](records/PLAN-ARCHIVE-4.md#task-264)
-- [x] 265. **A wide `ewridge` at 0.56 of 1.0.1's speed, from one settle a run** -- [part 4](records/PLAN-ARCHIVE-4.md#task-265)
-- [x] 266. **Windows back on the `gemm` crate: the kernel's products were wrong there on a processor that reports no L3** -- [part 4](records/PLAN-ARCHIVE-4.md#task-266)
-- [x] 267. **The kernel on Windows after all, the wrong products a known issue** -- [part 4](records/PLAN-ARCHIVE-4.md#task-267)
-- [x] 268. **`private-gemm-x86` 0.1.22: the kernel's wrong products fixed upstream** -- [part 4](records/PLAN-ARCHIVE-4.md#task-268)
-- [x] 256. **Per-job feature lists in `po.gram.solve_subsets` and `lars_paths`** -- [part 4](records/PLAN-ARCHIVE-4.md#task-256)
-- [x] 257. **The targets inside the blocked Gram product** -- [part 4](records/PLAN-ARCHIVE-4.md#task-257)
-- [x] 255. **The memory findings of the 1.0 budgets** -- [part 4](records/PLAN-ARCHIVE-4.md#task-255)
-- [x] 254. **The FFI leak check on Linux (after 1.0)** -- [part 4](records/PLAN-ARCHIVE-4.md#task-254)
-- [x] 248. **A task worktree rebuilds only what it changes (after 1.0)** -- [part 4](records/PLAN-ARCHIVE-4.md#task-248)
+- [x] 253. **Thread count through the API (before 1.0; the user: "Go" on the design below, 2026-10-12)** -- [part 4](PLAN-ARCHIVE-4.md#task-253)
+- [x] 259. **Release 1.0.1** -- [part 4](PLAN-ARCHIVE-4.md#task-259)
+- [x] 258. **On x86, faer's matrix product commits about twice the L3 cache per thread** -- [part 4](PLAN-ARCHIVE-4.md#task-258)
+- [x] 260. **faer's x86 kernel back on Linux and Intel macOS, off Windows only** -- [part 4](PLAN-ARCHIVE-4.md#task-260)
+- [x] 263. **Why the bounded product costs twice as much on Windows** -- [part 4](PLAN-ARCHIVE-4.md#task-263)
+- [x] 264. **The kernel on every x86 build** -- [part 4](PLAN-ARCHIVE-4.md#task-264)
+- [x] 265. **A wide `ewridge` at 0.56 of 1.0.1's speed, from one settle a run** -- [part 4](PLAN-ARCHIVE-4.md#task-265)
+- [x] 266. **Windows back on the `gemm` crate: the kernel's products were wrong there on a processor that reports no L3** -- [part 4](PLAN-ARCHIVE-4.md#task-266)
+- [x] 267. **The kernel on Windows after all, the wrong products a known issue** -- [part 4](PLAN-ARCHIVE-4.md#task-267)
+- [x] 268. **`private-gemm-x86` 0.1.22: the kernel's wrong products fixed upstream** -- [part 4](PLAN-ARCHIVE-4.md#task-268)
+- [x] 256. **Per-job feature lists in `po.gram.solve_subsets` and `lars_paths`** -- [part 4](PLAN-ARCHIVE-4.md#task-256)
+- [x] 257. **The targets inside the blocked Gram product** -- [part 4](PLAN-ARCHIVE-4.md#task-257)
+- [x] 255. **The memory findings of the 1.0 budgets** -- [part 4](PLAN-ARCHIVE-4.md#task-255)
+- [x] 254. **The FFI leak check on Linux (after 1.0)** -- [part 4](PLAN-ARCHIVE-4.md#task-254)
+- [x] 248. **A task worktree rebuilds only what it changes (after 1.0)** -- [part 4](PLAN-ARCHIVE-4.md#task-248)
 - [ ] 261. **Fit and predict in one bank** -- requested by the user
       2026-10-14 ("Add a plan item to allow fit and predict in one bank").
       Today a bank serves `predict` or learns, never both at once:
@@ -948,11 +948,11 @@ polars' own behaviour, which no patch changed.
 
 ## 11a. Decisions made while implementing
 
-*Moved, text unchanged: the text of this section, from [part 4](records/PLAN-ARCHIVE-4.md#s11a) through [part 5](records/PLAN-ARCHIVE-5.md) of the plan archive.*
+*Moved, text unchanged: the text of this section, from [part 4](PLAN-ARCHIVE-4.md#s11a) through [part 5](PLAN-ARCHIVE-5.md) of the plan archive.*
 
 ## 11b. Performance plan
 
-**Done — P1 through P11.** See [`docs/PERFORMANCE.md`](PERFORMANCE.md): the
+**Done — P1 through P11.** See [`docs/PERFORMANCE.md`](../PERFORMANCE.md): the
 integration layer cost 3–5× the model arithmetic and capped thread scaling at
 3.2× on ten cores. Removing per-row allocation, flattening the rayon fan-out to
 (spec × group × instance), extracting columns as `f64`-with-NaN instead of
@@ -975,7 +975,7 @@ deferred and four approaches as rejected.
 
 ## 11d. Release readiness and API stability
 
-[`docs/RELEASE-READINESS.md`](RELEASE-READINESS.md): what is left before the
+[`docs/RELEASE-READINESS.md`](../RELEASE-READINESS.md): what is left before the
 repo goes public (workflow permissions, SHA-pinned actions, whether the Rust
 crates are published, branch protection, a history scan), and how to keep the
 API promisable. The finding worth acting on is that **the output field names
@@ -987,7 +987,7 @@ change becomes a reviewable diff. Proposed, not implemented.
 
 ## 11e. Beyond O(state)
 
-[`docs/BEYOND-O-STATE.md`](records/BEYOND-O-STATE.md): what a relaxed memory bound would
+[`docs/BEYOND-O-STATE.md`](BEYOND-O-STATE.md): what a relaxed memory bound would
 unlock, checked against crates.io so "nobody has built this" is evidence rather than
 assumption. Three strong candidates (adaptive conformal prediction, frequent-directions
 sketching, rolling-window regression), three weak, and Hoeffding trees left to MOA on
@@ -1125,11 +1125,11 @@ online contract (E36–E42).
   and `model_contract.rs` holds every model to it.
 ## 13. `window`: an EW accumulator with a hard cutoff (2026-09-06)
 
-*Moved, text unchanged: the text of this section, from [part 5](records/PLAN-ARCHIVE-5.md#s13) of the plan archive.*
+*Moved, text unchanged: the text of this section, from [part 5](PLAN-ARCHIVE-5.md#s13) of the plan archive.*
 
 ## 14. Review round R1 (2026-10-03), after tasks 143, 144, 104 and 150
 
-*Moved, text unchanged: the text of this section, from [part 5](records/PLAN-ARCHIVE-5.md#s14) of the plan archive.*
+*Moved, text unchanged: the text of this section, from [part 5](PLAN-ARCHIVE-5.md#s14) of the plan archive.*
 
 ## Follow-on documents
 
@@ -1154,53 +1154,53 @@ became of it. Four more carry no section of their own:
 
 ## 15. Review of `v0.13.0..a7a8f3c` (2026-10-05): the 53 commits since the tag
 
-*Moved, text unchanged: the text of this section, from [part 5](records/PLAN-ARCHIVE-5.md#s15) of the plan archive.*
+*Moved, text unchanged: the text of this section, from [part 5](PLAN-ARCHIVE-5.md#s15) of the plan archive.*
 
 ## 16. Whole-project review at `e6b70a2` (2026-10-05): every file but Markdown
 
-*Moved, text unchanged: the text of this section, from [part 5](records/PLAN-ARCHIVE-5.md#s16) of the plan archive.*
+*Moved, text unchanged: the text of this section, from [part 5](PLAN-ARCHIVE-5.md#s16) of the plan archive.*
 
 ## 17. Parameters counted in rows, where a clock would fit (2026-10-06)
 
-*Moved, text unchanged: the text of this section, from [part 5](records/PLAN-ARCHIVE-5.md#s17) of the plan archive.*
+*Moved, text unchanged: the text of this section, from [part 5](PLAN-ARCHIVE-5.md#s17) of the plan archive.*
 
 ## 18. Whole-project review before 1.0 (2026-10-06): everything, with a 1.0 lens
 
-*Moved, text unchanged: the text of this section, from [part 5](records/PLAN-ARCHIVE-5.md#s18) of the plan archive.*
+*Moved, text unchanged: the text of this section, from [part 5](PLAN-ARCHIVE-5.md#s18) of the plan archive.*
 
 ## 19. Review round 5 (2026-10-08): tasks 183-204, code and theory
 
-*Moved, text unchanged: the text of this section, from [part 5](records/PLAN-ARCHIVE-5.md#s19) of the plan archive.*
+*Moved, text unchanged: the text of this section, from [part 5](PLAN-ARCHIVE-5.md#s19) of the plan archive.*
 
 ## 20. Review round 6 (2026-10-09): tasks 221-231, code and concepts
 
-*Moved, text unchanged: the text of this section, from [part 5](records/PLAN-ARCHIVE-5.md#s20) of the plan archive.*
+*Moved, text unchanged: the text of this section, from [part 5](PLAN-ARCHIVE-5.md#s20) of the plan archive.*
 
-- [x] 232. **Review 6's diagnostic decisions** -- [part 5](records/PLAN-ARCHIVE-5.md#task-232)
-- [x] 233. **Review 6's data-check decisions** -- [part 5](records/PLAN-ARCHIVE-5.md#task-233)
+- [x] 232. **Review 6's diagnostic decisions** -- [part 5](PLAN-ARCHIVE-5.md#task-232)
+- [x] 233. **Review 6's data-check decisions** -- [part 5](PLAN-ARCHIVE-5.md#task-233)
 ## 21. Review round 7 (2026-10-11): everything since round 6, code and concepts
 
-*Moved, text unchanged: the text of this section, from [part 5](records/PLAN-ARCHIVE-5.md#s21) of the plan archive.*
+*Moved, text unchanged: the text of this section, from [part 5](PLAN-ARCHIVE-5.md#s21) of the plan archive.*
 
 ## 22. Review round 8 (2026-10-16): everything since round 7, code and concepts
 
-*Moved, text unchanged: the text of this section, from [part 5](records/PLAN-ARCHIVE-5.md#s22) of the plan archive.*
+*Moved, text unchanged: the text of this section, from [part 5](PLAN-ARCHIVE-5.md#s22) of the plan archive.*
 
-- [x] 269. **Review round 8's fixes** -- [part 5](records/PLAN-ARCHIVE-5.md#task-269)
+- [x] 269. **Review round 8's fixes** -- [part 5](PLAN-ARCHIVE-5.md#task-269)
 ## 23. Review round 9 (2026-10-23): the whole repository, code, theory, performance and memory
 
-*Moved, text unchanged: the text of this section, from [part 5](records/PLAN-ARCHIVE-5.md#s23) of the plan archive.*
+*Moved, text unchanged: the text of this section, from [part 5](PLAN-ARCHIVE-5.md#s23) of the plan archive.*
 
-- [x] 270. **Review round 9's fixes** -- [part 5](records/PLAN-ARCHIVE-5.md#task-270)
+- [x] 270. **Review round 9's fixes** -- [part 5](PLAN-ARCHIVE-5.md#task-270)
 ## 24. Huber regression, from first principles (2026-10-23)
 
-*Moved, text unchanged: the text of this section, from [part 5](records/PLAN-ARCHIVE-5.md#s24) of the plan archive.*
+*Moved, text unchanged: the text of this section, from [part 5](PLAN-ARCHIVE-5.md#s24) of the plan archive.*
 
-- [x] 271. **`huber_scale` and the Huber documents** -- [part 5](records/PLAN-ARCHIVE-5.md#task-271)
-- [x] 272. **Huber through the bank, `po.eval`, `po.gram`, `marginal` and the window operators** -- [part 5](records/PLAN-ARCHIVE-5.md#task-272)
+- [x] 271. **`huber_scale` and the Huber documents** -- [part 5](PLAN-ARCHIVE-5.md#task-271)
+- [x] 272. **Huber through the bank, `po.eval`, `po.gram`, `marginal` and the window operators** -- [part 5](PLAN-ARCHIVE-5.md#task-272)
 ## 25. Windows' math library and hardware in the tests (2026-10-24)
 
-*Moved, text unchanged: the finished tasks' full entries (the open tasks and the notes still in force stay here), from [part 5](records/PLAN-ARCHIVE-5.md#s25) through [part 6](records/PLAN-ARCHIVE-6.md) of the plan archive.*
+*Moved, text unchanged: the finished tasks' full entries (the open tasks and the notes still in force stay here), from [part 5](PLAN-ARCHIVE-5.md#s25) through [part 6](PLAN-ARCHIVE-6.md) of the plan archive.*
 
 The user, 2026-10-24: "Some windows versions produce small test errors on
 the python suite but never rust can you think of a reason". The CI logs
@@ -1283,8 +1283,8 @@ model), with ulp comparisons in Python (`np.testing.assert_array_max_ulp`).
       *Decided by the user, 2026-10-24*: "no libm" -- online-core keeps the
       platform's `exp`/`ln`/`exp2`/`powf`; the 126 Python replay tests stay
       as they are.
-- [x] 274. **Linear-algebra oracle bounds derived** -- [part 5](records/PLAN-ARCHIVE-5.md#task-274)
-- [x] 275. **A window's boundary factor from the product of the per-row factors** -- [part 5](records/PLAN-ARCHIVE-5.md#task-275)
+- [x] 274. **Linear-algebra oracle bounds derived** -- [part 5](PLAN-ARCHIVE-5.md#task-274)
+- [x] 275. **A window's boundary factor from the product of the per-row factors** -- [part 5](PLAN-ARCHIVE-5.md#task-275)
 - [x] 276. **The command line's memory on Windows and on wide machines** --
       from task 270 (o) (2026-10-24): jemalloc's default of four arenas a
       core let the CLI's peak grow with the rows (0.94 / 1.36 / 1.48 GB at
@@ -1311,8 +1311,8 @@ line's bounded memory (task 270 (o)), and the release preparation (steps
 Recorded after it: the run's budgets (`--release 1.3.0`), `RELEASES` gains
 1.3.0 and `UNRELEASED` empties, the README's install size from PyPI's
 wheels (24.5-29.8 MB, 70.9-98.4 MB installed).
-- [x] 277. **Huber's converged warm-up, on by default, for `huber` and `sgd(loss="huber")`** -- [part 5](records/PLAN-ARCHIVE-5.md#task-277)
-- [x] 278. **Convergence tests of every kind, before 1.4.0** -- [part 5](records/PLAN-ARCHIVE-5.md#task-278)
+- [x] 277. **Huber's converged warm-up, on by default, for `huber` and `sgd(loss="huber")`** -- [part 5](PLAN-ARCHIVE-5.md#task-277)
+- [x] 278. **Convergence tests of every kind, before 1.4.0** -- [part 5](PLAN-ARCHIVE-5.md#task-278)
 - [x] 279. **Smaller build caches: no debug info for dependencies** -- the *Brought into the performance work* (the user, 2026-11-16, "Let's include 279 smaller build caches and 273 windows coverage in the performance work").
       user, 2026-10-25 ("Why do agents take so much disk I though we shared
       caches", then "Yes"). Each worktree slot keeps its own `target/` (a
@@ -1362,7 +1362,7 @@ wheels (24.5-29.8 MB, 70.9-98.4 MB installed).
   test binaries (each integration-test file is one 211 MB binary: moving
   them into fewer targets would cut the 21 GB again, at the cost of the
   per-file link parallelism).
-- [x] 280. **An oracle ledger: no drift from the oracles and datasets, no longer gate** -- [part 5](records/PLAN-ARCHIVE-5.md#task-280)
+- [x] 280. **An oracle ledger: no drift from the oracles and datasets, no longer gate** -- [part 5](PLAN-ARCHIVE-5.md#task-280)
 - [ ] 281. **Task 278's follow-ups, after 1.4.0** -- recorded 2026-10-26. **Order (the user, 2026-11-20): item (3), `kalman`'s square-root or Joseph form, is done before the Fable code review**; the case registries (item 4's remainder) are dropped: branches conflict there only when two append at one spot.
       (1) The stream's own anchored MAD sketch is anchored at its first
       residual, so with the refit off a tiny first residual carries the
@@ -1405,13 +1405,13 @@ wheels (24.5-29.8 MB, 70.9-98.4 MB installed).
       -- more than a tidy refactor, so left for the user. CLAUDE.md rule 5
       named `previous![..]`; corrected to the `build.rs` discovery 2026-11-04.
 
-- [x] 282. **Review round 10's fixes, before 1.4.0** -- [part 5](records/PLAN-ARCHIVE-5.md#task-282)
-- [x] 283. **One refit buffer a group, shared by its targets** -- [part 6](records/PLAN-ARCHIVE-6.md#task-283)
-- [x] 284. **Pay less for the per-row drift since 1.3.0** -- [part 6](records/PLAN-ARCHIVE-6.md#task-284)
-- [x] 285. **No per-row allocation: every model writes into the bank's kept `Step`** -- [part 6](records/PLAN-ARCHIVE-6.md#task-285)
+- [x] 282. **Review round 10's fixes, before 1.4.0** -- [part 5](PLAN-ARCHIVE-5.md#task-282)
+- [x] 283. **One refit buffer a group, shared by its targets** -- [part 6](PLAN-ARCHIVE-6.md#task-283)
+- [x] 284. **Pay less for the per-row drift since 1.3.0** -- [part 6](PLAN-ARCHIVE-6.md#task-284)
+- [x] 285. **No per-row allocation: every model writes into the bank's kept `Step`** -- [part 6](PLAN-ARCHIVE-6.md#task-285)
 ## 26. Performance plan, from the VM analyses (2026-10-31)
 
-*Moved, text unchanged: the finished tasks' full entries (the open tasks and the notes still in force stay here), from [part 6](records/PLAN-ARCHIVE-6.md#s26) through [part 8](records/PLAN-ARCHIVE-8.md) of the plan archive.*
+*Moved, text unchanged: the finished tasks' full entries (the open tasks and the notes still in force stay here), from [part 6](PLAN-ARCHIVE-6.md#s26) through [part 8](PLAN-ARCHIVE-8.md) of the plan archive.*
 
 Evidence: the user's three Linux VM reports.
 - **The refit bisect** (artifact Sbc47fyMNLqjkNRcAuJXZz).
@@ -1434,9 +1434,9 @@ Ordering below: bit-identical first (no fixture moves, no user decision), then w
 
 **Phase A: bit-identical, build now (each held to the digests, fixtures, contract, chunk invariance)**
 
-- [x] 286. **holt's row-to-row chain** -- [part 6](records/PLAN-ARCHIVE-6.md#task-286)
-- [x] 287. **The refit's Gram, half of it** -- [part 6](records/PLAN-ARCHIVE-6.md#task-287)
-- [x] 288. **sgd after task 284: the spills, and the Huber scale** -- [part 6](records/PLAN-ARCHIVE-6.md#task-288)
+- [x] 286. **holt's row-to-row chain** -- [part 6](PLAN-ARCHIVE-6.md#task-286)
+- [x] 287. **The refit's Gram, half of it** -- [part 6](PLAN-ARCHIVE-6.md#task-287)
+- [x] 288. **sgd after task 284: the spills, and the Huber scale** -- [part 6](PLAN-ARCHIVE-6.md#task-288)
 **Phase B: breakdowns before building (one VM run)**
 
   *Built 2026-11-01:* task 287 (W12): the Gram by 4x4 register blocks over its lower triangle; the median by selection with the sort as fallback inside a proven margin; band_system, solve_sum and bocpd's full Σ lower-triangle only. Task 288 (W11): EwQuantile's bucket from the float bits and the representative from a table (no floor, no division); `add`'s guard tested once; step_mapped out of line. Both are bit for bit over 38 to 48 digests.
@@ -1452,7 +1452,7 @@ Ordering below: bit-identical first (no fixture moves, no user decision), then w
 
 **Phase C: wider vectors with runtime dispatch (bit-identical by construction, measure first)**
 
-- [x] 290. **SIMD past SSE2 for the per-feature loops** -- [part 6](records/PLAN-ARCHIVE-6.md#task-290)
+- [x] 290. **SIMD past SSE2 for the per-feature loops** -- [part 6](PLAN-ARCHIVE-6.md#task-290)
 **Phase D: moves numbers within rounding (the user's decision, before any build)**
 
 - [x] 291. Measured candidates that change last bits, each with its size, for the user to choose:
@@ -1471,110 +1471,110 @@ Ordering below: bit-identical first (no fixture moves, no user decision), then w
   - The coordinator reads it every 20 minutes, or sooner when the user sends a comment on it to Claude.
   - The VM profiles the whole suite (V3, which widens task 289), prototypes the AVX2 path (V4, task 290), and proposes optimizations with evidence. Accepted proposals become PLAN tasks that workers build, under the usual bit-identity and fixture rules.
 - **Task 283, the shared refit store, resumes after Phase A,** rebased: its single-target sgd_huber time anomaly (+18.8% at +0.96% instructions) gets the same VM timing method before anything merges.
-- [x] 291a. **holt: kept reciprocals with the branch-free `take_line` (R+S)** -- [part 6](records/PLAN-ARCHIVE-6.md#task-291a)
-- [x] 292. **VM proposals P1, P4, P7, P8 (bit-identical)** -- [part 6](records/PLAN-ARCHIVE-6.md#task-292)
-- [x] 293. **VM proposals P3, P5, P6 (bit-identical)** -- [part 6](records/PLAN-ARCHIVE-6.md#task-293)
-- [x] 290 follows 291a. **port the VM's AVX2 `standardize_row` patch (artifact H91pgCKWPzWcxge1JBehgM, local commit…** -- [part 6](records/PLAN-ARCHIVE-6.md#task-290-2)
-- [x] 294. **P6: every EwCov's co-moment matrix as one symmetric lower triangle** -- [part 6](records/PLAN-ARCHIVE-6.md#task-294)
-- [x] 295. **ew_cov's per-row zero-fill, an arm64 regression from task 294** -- [part 6](records/PLAN-ARCHIVE-6.md#task-295)
-- [x] 296. **The VM's two AVX2 kernels: the scaler's `EwDiag::update` and the refit's Gram blocks (V8)** -- [part 6](records/PLAN-ARCHIVE-6.md#task-296)
+- [x] 291a. **holt: kept reciprocals with the branch-free `take_line` (R+S)** -- [part 6](PLAN-ARCHIVE-6.md#task-291a)
+- [x] 292. **VM proposals P1, P4, P7, P8 (bit-identical)** -- [part 6](PLAN-ARCHIVE-6.md#task-292)
+- [x] 293. **VM proposals P3, P5, P6 (bit-identical)** -- [part 6](PLAN-ARCHIVE-6.md#task-293)
+- [x] 290 follows 291a. **port the VM's AVX2 `standardize_row` patch (artifact H91pgCKWPzWcxge1JBehgM, local commit…** -- [part 6](PLAN-ARCHIVE-6.md#task-290-2)
+- [x] 294. **P6: every EwCov's co-moment matrix as one symmetric lower triangle** -- [part 6](PLAN-ARCHIVE-6.md#task-294)
+- [x] 295. **ew_cov's per-row zero-fill, an arm64 regression from task 294** -- [part 6](PLAN-ARCHIVE-6.md#task-295)
+- [x] 296. **The VM's two AVX2 kernels: the scaler's `EwDiag::update` and the refit's Gram blocks (V8)** -- [part 6](PLAN-ARCHIVE-6.md#task-296)
 - **Decided 2026-11-01 (the user, "Adopt"; the VM's V11): how "worse on one platform" is judged.** Code layout alone moves untouched cases: a function grown by 4 instructions shifted about 48,700 later ones by 16 bytes and moved `pa` and `huber_k20` by 1-3.6% with byte-identical code (task 296); entries moved within their 64-byte line moved kalman and quantile by 1.5-2.4% (task 295). So a case whose instruction count does not move and whose time moves by less than about 3% is read as layout, and a slowdown counts as a regression only when it persists across two layouts: the build, and the same build with an unrelated, harmless change (`-C llvm-args=-align-all-functions=6` against the default). Pinning the layout was measured and refused: aligning every function narrows some spreads and widens others (the largest still 2.3%), shifts unchanged cases by -4.4% to +5.1%, and costs 2.65% more text; per-function `#[align]` is nightly-only (`fn_align`, E0554 on stable 1.99).
-- [x] 297. **Robust's per-row allocations as kept scratch (the VM's P11)** -- [part 6](records/PLAN-ARCHIVE-6.md#task-297)
-- [x] 298. **hmm, deco, ew_class and bocpd_full keep their factorizations' working space (the VM's P13)** -- [part 6](records/PLAN-ARCHIVE-6.md#task-298)
-- [x] 299. **Rust 1.99.1** -- [part 6](records/PLAN-ARCHIVE-6.md#task-299)
-- [x] 300. **Test P2 before 1.4.0** -- [part 6](records/PLAN-ARCHIVE-6.md#task-300)
-- [x] 301. **ewridge keeps its factorization's working space (the VM's P14)** -- [part 6](records/PLAN-ARCHIVE-6.md#task-301)
-- [x] 302. **Oracle coverage, first batch** -- [part 6](records/PLAN-ARCHIVE-6.md#task-302)
+- [x] 297. **Robust's per-row allocations as kept scratch (the VM's P11)** -- [part 6](PLAN-ARCHIVE-6.md#task-297)
+- [x] 298. **hmm, deco, ew_class and bocpd_full keep their factorizations' working space (the VM's P13)** -- [part 6](PLAN-ARCHIVE-6.md#task-298)
+- [x] 299. **Rust 1.99.1** -- [part 6](PLAN-ARCHIVE-6.md#task-299)
+- [x] 300. **Test P2 before 1.4.0** -- [part 6](PLAN-ARCHIVE-6.md#task-300)
+- [x] 301. **ewridge keeps its factorization's working space (the VM's P14)** -- [part 6](PLAN-ARCHIVE-6.md#task-301)
+- [x] 302. **Oracle coverage, first batch** -- [part 6](PLAN-ARCHIVE-6.md#task-302)
 - [x] 303. **Xcode's tools in quiet periods** -- the user, 2026-11-01 ("Yes"). Each times native code, so each waits until no worker is timing. (a) An Allocations sweep of every budget case: per-row allocations and their callers, ranked, as the next keep-the-scratch tasks. (b) Processor Trace (M4 Pro, Xcode 26.3) on the hard cases: huber_k20_refit after P2, corrchange_window_w100, one bank case. It may need a permission switch only the user can flip. (c) A profile-guided optimization measurement on arm64 and on the VM, using rustup's `llvm-tools`, not Xcode's `llvm-profdata` (its LLVM may not match rustc's). It comes to the user as a proposal with numbers, since it changes how the wheel and CLI are built; nothing in the build changes before that.
   - *Tasks 299-301 done 2026-11-01.* 299: the VM's V16, 34 of 46 counts identical and the rest within two runs' spread, the pin moved alone. 300 (W21, `c9be455f`, `4f1c4ea9`): P2 proved bit-identical. `ewcov/held.rs` holds 64 rows of a pass's steps and applies them tile by tile, each entry taking each row's step in row order; arm64 refit block huber_k20_refit −12 to −16%, quantile_refit −3.5 to −5% in both layouts. A rounding variant (a weighted Gram over each hold, about 25% more on that loop, entries within 4.3e-15) was timed in a micro-benchmark only and not built. 301 (W23, `eccb672d`): `Factors` keeps a boxed `FactorWork`, the closure-taking `ladder` became the iterator `rungs`; arm64 ewridge_k5 −5.6% / −6.8%, ewridge_k20 −3.1% / −2.6%, 49 digests match. W23 counted 69 solves in the ewridge_k5 block where the VM reported 412 per 1,000 rows, a difference unexplained. Watched on x86 (V18): bank_ewridge_k5_groups (about +1% at p25, inseparable from noise on arm64) and ewridge_gram_t10.
   - *303(a) done 2026-11-01 (W24; `.claude/coord/W24-303a-scratch/ALLOCATIONS.md`):* every budget case's allocations a row, callers and allocator share of time. Instruments' Allocations stopped at a password window (`com.apple.dt.instruments.process.analysis`), so a counting allocator with stacks did the sweep; its totals equal the counters in all 46 cases. 19 cases allocate nothing in the block. Allocator share of block time, jemalloc / system: hmm 15.9% / 49.3%, deco 10.8% / 56.6%, corrchange_monitor 11.3% / 25.5%, ewridge_k5 7.8% / 33.2%, bank_seqtest_groups 6.9% / 20.7%. Mimalloc on Windows and Callgrind's glibc were not measured.
   - *263 re-measured 2026-11-02 (W22; `.claude/coord/W22-263-scratch/`, CI runs 41378364798, 41384272408, 41384747574, 41388021276, 41392414142):* still live, and only on Intel. `private-gemm-x86` 0.1.22's `MEM` (`src/lib.rs:1286-1298`) is a thread-local of 2 × L3 made on a thread's first `gemm` and freed at thread exit; nothing outside the kernel bounds it except fewer threads running products. Commit above baseline at a 260 MiB L3, threads 1/2/4: about 594/1,120/2,172 MiB (main and 1.3.0 alike, on the real leaf-4 path under SDE and natively with the kernel told the L3); 3,933 MiB at 480 MiB and 4 threads. **Correction to this task's 2026-10-15 reading:** AMD's L3 of 0 on Windows is not the hypervisor. raw-cpuid 11.6.0 maps associativity field 0x9 to `Unknown`, and the kernel turns that into 0 bytes, so EPYC 7763, 9V74 and 9V45 floor at 2-4 MiB (a 4-8 MiB buffer); 26 of 26 Windows draws were AMD with no issue. Options: a buffer sized to the product (`kernel/bounded-kernel.patch`, 30 lines) gives about 120 MiB at 4 threads, the same speed (median 1.01 over 72 pairs) and the same bits, and 2,034 of 2,034 `online-core` tests pass. `gram_threads=1` bounds nothing; lanes hold k × 2 × L3 but are roughly `threads=k` with more code, so W22 advises against them and against a Windows-only cap. An upstream ask is drafted in W22's report and not filed: filing is the user's. Whichever is picked, the Known issue should say Intel, and the "960 MiB on the Windows runners" comments in `ci.yml` and `product_memory.rs` hold only on an Intel draw.
-- [x] 305. **Wide `ewridge` fits against 1.3.0** -- [part 6](records/PLAN-ARCHIVE-6.md#task-305)
-- [x] 306. **Wide `ewridge` back to 1.3.0's speed, bit-identically** -- [part 6](records/PLAN-ARCHIVE-6.md#task-306)
-- [x] 307. **Mutants survivors of 7b9f9df7 and db5e559b** -- [part 6](records/PLAN-ARCHIVE-6.md#task-307)
-- [x] 308. **The condition check on blocked Grams** -- [part 6](records/PLAN-ARCHIVE-6.md#task-308)
-- [x] 304. **The rows' remaining allocations, first batch (from 303(a))** -- [part 6](records/PLAN-ARCHIVE-6.md#task-304)
-- [x] 309. **The bank's per-row plumbing, bit-identically (the VM's P18 and P19)** -- [part 6](records/PLAN-ARCHIVE-6.md#task-309)
-- [x] 310. **Mutants survivors of 946deee7 (task 306's ridge shortcut)** -- [part 6](records/PLAN-ARCHIVE-6.md#task-310)
-- [x] 311. **A due solve no row can read is not run (option C; the user's approval of 2026-11-02, knowing it is not…** -- [part 6](records/PLAN-ARCHIVE-6.md#task-311)
-- [x] 312. **Mutants survivors of 5f890340 (task 308's merge bound), and the CLI's wall-clock flake** -- [part 6](records/PLAN-ARCHIVE-6.md#task-312)
-- [x] 313. **The review of 5f890340..0ab3bac1 (tasks 311 and 312), and the push's mutants survivors** -- [part 6](records/PLAN-ARCHIVE-6.md#task-313)
-- [x] 314. **The arm64 slowdowns against 1.3.0 that held release 1.4.0** -- [part 6](records/PLAN-ARCHIVE-6.md#task-314)
-- [x] 315. **The mutants survivors of 255ae009 (task 314) that held release 1.4.0** -- [part 6](records/PLAN-ARCHIVE-6.md#task-315)
-- [x] 316. **Review round 11's thirteen lows, a clock corner and the audit's restart** -- [part 6](records/PLAN-ARCHIVE-6.md#task-316)
-- [x] 317. **A release needs no commit after it** -- [part 6](records/PLAN-ARCHIVE-6.md#task-317)
-- [x] 318. **The mutants of 7aa1240e (tasks 316 and 317): two `hmm` survivors and an `sgd` timeout** -- [part 6](records/PLAN-ARCHIVE-6.md#task-318)
-- [x] 319. **Oracle coverage, second batch** -- [part 6](records/PLAN-ARCHIVE-6.md#task-319)
-- [x] 320. **Oracle coverage, third batch** -- [part 6](records/PLAN-ARCHIVE-6.md#task-320)
-- [x] 321. **A resumed `refresh_time(pairs=True)` keeps the rest of a tick** -- [part 6](records/PLAN-ARCHIVE-6.md#task-321)
-- [x] 322. **The online-EM rebuild's tolerance, derived from the conditioning rather than measured on one platform** -- [part 6](records/PLAN-ARCHIVE-6.md#task-322)
-- [x] 323. **No MAD sketch takes an anchor chosen from the residuals one pass sees** -- [part 6](records/PLAN-ARCHIVE-6.md#task-323)
-- [x] 324. **What this library adds to XGBoost and LightGBM, designed and measured before any build** -- [part 6](records/PLAN-ARCHIVE-6.md#task-324)
-- [x] 325. **`with_windows(group=...)` walked every group on every row** -- [part 6](records/PLAN-ARCHIVE-6.md#task-325)
-- [x] 326. **Test how cost scales, not only what it is** -- [part 6](records/PLAN-ARCHIVE-6.md#task-326)
-- [x] 327. **A diagonal covariance keeps O(k) state** -- [part 6](records/PLAN-ARCHIVE-6.md#task-327)
-- [x] 328. **`corrchange(kind="window")` in O(1) of the window, by mergeable moments** -- [part 6](records/PLAN-ARCHIVE-6.md#task-328)
-- [x] 329. **The mutants survivors of 31ee42bd (task 323)** -- [part 6](records/PLAN-ARCHIVE-6.md#task-329)
-- [x] 330. **a9ee94fe's follow-ups: its mutants survivors, a jittering scaling count, and fixture freshness** -- [part 6](records/PLAN-ARCHIVE-6.md#task-330)
-- [x] 331. **The default `refit_budget` raised from 256 to 320 MiB** -- [part 6](records/PLAN-ARCHIVE-6.md#task-331)
-- [x] 332. **A bank call walks only the groups in its chunk** -- [part 6](records/PLAN-ARCHIVE-6.md#task-332)
-- [x] 333. **A readiness notice raised in the call that closes its group or span is said** -- [part 6](records/PLAN-ARCHIVE-6.md#task-333)
-- [x] 334. **A readiness notice raised under sessions names its session span** -- [part 6](records/PLAN-ARCHIVE-6.md#task-334)
-- [x] 336. **Calibrating a model: a guide, and `po.eval.grid_search`** -- [part 6](records/PLAN-ARCHIVE-6.md#task-336)
-- [x] 335. **The release review's findings F1-F10, each verified before it was fixed** -- [part 6](records/PLAN-ARCHIVE-6.md#task-335)
-- [x] 337. **`po.eval.grid_search` after the user's review: a column for what each row is, and refusals that name their…** -- [part 6](records/PLAN-ARCHIVE-6.md#task-337)
-- [x] 338. **The documentation rewrite: every guide, docstring, printed message and exception text, in stages** -- [part 7](records/PLAN-ARCHIVE-7.md#task-338)
-- [x] 339. **The downloaded test data survive an outage at their source, without entering git** -- [part 7](records/PLAN-ARCHIVE-7.md#task-339)
-- [x] 340. **Schema 67: a failed call's pending notices are saved, and `marginal`'s pre-65 mark is cleared at the freeze** -- [part 7](records/PLAN-ARCHIVE-7.md#task-340)
-- [x] 341. **`label_clock=`: each row's label time as a column, scored where it sits and learned at its label time** -- [part 7](records/PLAN-ARCHIVE-7.md#task-341)
-- [x] 342. **The conformal step under a label delay, from first principles** -- [part 7](records/PLAN-ARCHIVE-7.md#task-342)
-- [x] 343. **A base margin through `po.gbdt`: `base_margin=` on `xgboost_matrix`, `init_score=` on `lightgbm_dataset`** -- [part 7](records/PLAN-ARCHIVE-7.md#task-343)
-- [x] 344. **Factor ridges feeding a windowed forward-target ridge: the benchmark, and two refusals that name their remedy** -- [part 7](records/PLAN-ARCHIVE-7.md#task-344)
-- [x] 345. **The two instruction-budget overs since task 335: `sgd` and `corrchange_monitor_w2500`** -- [part 7](records/PLAN-ARCHIVE-7.md#task-345)
-- [x] 346. **The instruction bench under a frozen clock, and three CI follow-ups** -- [part 7](records/PLAN-ARCHIVE-7.md#task-346)
-- [x] 347. **`sgd`'s resting gate without its per-row copy** -- [part 7](records/PLAN-ARCHIVE-7.md#task-347)
-- [x] 348. **Two `fit_predict` calls in series stay in bounded memory** -- [part 7](records/PLAN-ARCHIVE-7.md#task-348)
-- [x] 349. **A window's snapshots laid out flat, so a ring holds about what `window_budget` counts** -- [part 7](records/PLAN-ARCHIVE-7.md#task-349)
-- [x] 350. **The `min_weight` warning gives no ceiling to a target whose weight is falling** -- [part 7](records/PLAN-ARCHIVE-7.md#task-350)
-- [x] 351. **The scaling harness's allocation check counts the measured work alone** -- [part 7](records/PLAN-ARCHIVE-7.md#task-351)
-- [x] 352. **Eight defects the message rewrite found** -- [part 7](records/PLAN-ARCHIVE-7.md#task-352)
-- [x] 353a. **The two bank cases over their instruction budgets, and a Windows-only noise-gate test** -- [part 7](records/PLAN-ARCHIVE-7.md#task-353a)
-- [x] 353b. **The memory tightenings of 89a61454 and its 28 mutants survivors** -- [part 7](records/PLAN-ARCHIVE-7.md#task-353b)
-- [x] 354. **Exception classes with the old class and the rule's as parents** -- [part 7](records/PLAN-ARCHIVE-7.md#task-354)
-- [x] 355. **The Rust side's refusals of a column of the wrong type raise `po.WrongTypeError`** -- [part 7](records/PLAN-ARCHIVE-7.md#task-355)
-- [x] 356. **An unbounded `threads`, and four smaller defects** -- [part 7](records/PLAN-ARCHIVE-7.md#task-356)
-- [x] 357. **The scaling tests judge a block's time by the process's CPU time, so a loaded machine does not fail them** -- [part 7](records/PLAN-ARCHIVE-7.md#task-357)
-- [x] 358. **The 81 mutants survivors of f90e0a37 and ddd639ef** -- [part 7](records/PLAN-ARCHIVE-7.md#task-358)
-- [x] 359. **Behavior defects found by the docs pass, stage 3b** -- [part 7](records/PLAN-ARCHIVE-7.md#task-359)
-- [x] 360. **Four docstring facts and three doubtful figures, from task 338's stage 4a** -- [part 7](records/PLAN-ARCHIVE-7.md#task-360)
-- [x] 362. **Online-core's unit tests ran a Windows runner out of commit: test pools held faer's x86 packing buffer on…** -- [part 7](records/PLAN-ARCHIVE-7.md#task-362)
-- [x] 361. **Four figures the docs stated without a measurement behind them** -- [part 7](records/PLAN-ARCHIVE-7.md#task-361)
-- [x] 363. **`ewridge` solves on the default schedule while wider than its rows, beside a row cadence** -- [part 7](records/PLAN-ARCHIVE-7.md#task-363)
-- [x] 364. **`ewridge`'s row cap skips the solves nothing reads below the floor, under a weight share** -- [part 7](records/PLAN-ARCHIVE-7.md#task-364)
-- [x] 365. **The highlights page, `docs/HIGHLIGHTS.md`, and its README section** -- [part 7](records/PLAN-ARCHIVE-7.md#task-365)
-- [x] 365b. **The highlights page shows the Python API alone** -- [part 7](records/PLAN-ARCHIVE-7.md#task-365b)
-- [x] 365c. **An index at the top of the highlights page, and the README's line to the feature list** -- [part 7](records/PLAN-ARCHIVE-7.md#task-365c)
-- [x] 365d. **The highlights page regrouped: the factor residuals move to the signal task** -- [part 7](records/PLAN-ARCHIVE-7.md#task-365d)
-- [x] 365e. **The highlights page: no "deploy", many factors and targets, and streaming queries in place of hand-written…** -- [part 7](records/PLAN-ARCHIVE-7.md#task-365e)
-- [x] 367. **Could `ewridge`'s unread-solve floor be `min_weight` alone above `k + 1`? No: the fit is read there** -- [part 8](records/PLAN-ARCHIVE-8.md#task-367)
-- [x] 366. **A windowed snapshot's fixed parts packed a block at a time, and the co-moment triangle's side read without…** -- [part 8](records/PLAN-ARCHIVE-8.md#task-366)
-- [x] 368. **`conformal_rate="auto"` started too wide under spread label delays: the tracker now keeps a multiplier of…** -- [part 8](records/PLAN-ARCHIVE-8.md#task-368)
-- [x] 369. **`want_readers` built only when a cast fails, not on every call (P28)** -- [part 8](records/PLAN-ARCHIVE-8.md#task-369)
-- [x] 371. **A windowed model's ring as contiguous runs of doubles, the co-moment triangle packed in the model, and the…** -- [part 8](records/PLAN-ARCHIVE-8.md#task-371)
-- [x] 372. **Task 368 put `bank_seqtest` over its instruction budget; and the conformal grid's ledger tightened** -- [part 8](records/PLAN-ARCHIVE-8.md#task-372)
-- [x] 373. **The 7 mutants survivors of aa2e0b17 (task 368's conformal multiplier)** -- [part 8](records/PLAN-ARCHIVE-8.md#task-373)
-- [x] 374. **P30 on task 371: a windowed model's view of its window kept between rows and written over, and the…** -- [part 8](records/PLAN-ARCHIVE-8.md#task-374)
-- [x] 375. **The conformal code out of `run_instance`'s row loop (P31), and the label run only under `label_clock` (P32)** -- [part 8](records/PLAN-ARCHIVE-8.md#task-375)
-- [x] 376. **The suite on the floor of the Polars range, py-polars 1.37.0: 8 failures found before release 1.5.0** -- [part 8](records/PLAN-ARCHIVE-8.md#task-376)
-- [x] 377. **A blocked Gram's merge lays each piece out on the thread that multiplies it, `ew_cov`'s `mahal` factorizes…** -- [part 8](records/PLAN-ARCHIVE-8.md#task-377)
-- [x] 378. **The mutants survivors of 66481237 (tasks 371, 374 and 375: the contiguous ring, kept windows, packed triangle)** -- [part 8](records/PLAN-ARCHIVE-8.md#task-378)
+- [x] 305. **Wide `ewridge` fits against 1.3.0** -- [part 6](PLAN-ARCHIVE-6.md#task-305)
+- [x] 306. **Wide `ewridge` back to 1.3.0's speed, bit-identically** -- [part 6](PLAN-ARCHIVE-6.md#task-306)
+- [x] 307. **Mutants survivors of 7b9f9df7 and db5e559b** -- [part 6](PLAN-ARCHIVE-6.md#task-307)
+- [x] 308. **The condition check on blocked Grams** -- [part 6](PLAN-ARCHIVE-6.md#task-308)
+- [x] 304. **The rows' remaining allocations, first batch (from 303(a))** -- [part 6](PLAN-ARCHIVE-6.md#task-304)
+- [x] 309. **The bank's per-row plumbing, bit-identically (the VM's P18 and P19)** -- [part 6](PLAN-ARCHIVE-6.md#task-309)
+- [x] 310. **Mutants survivors of 946deee7 (task 306's ridge shortcut)** -- [part 6](PLAN-ARCHIVE-6.md#task-310)
+- [x] 311. **A due solve no row can read is not run (option C; the user's approval of 2026-11-02, knowing it is not…** -- [part 6](PLAN-ARCHIVE-6.md#task-311)
+- [x] 312. **Mutants survivors of 5f890340 (task 308's merge bound), and the CLI's wall-clock flake** -- [part 6](PLAN-ARCHIVE-6.md#task-312)
+- [x] 313. **The review of 5f890340..0ab3bac1 (tasks 311 and 312), and the push's mutants survivors** -- [part 6](PLAN-ARCHIVE-6.md#task-313)
+- [x] 314. **The arm64 slowdowns against 1.3.0 that held release 1.4.0** -- [part 6](PLAN-ARCHIVE-6.md#task-314)
+- [x] 315. **The mutants survivors of 255ae009 (task 314) that held release 1.4.0** -- [part 6](PLAN-ARCHIVE-6.md#task-315)
+- [x] 316. **Review round 11's thirteen lows, a clock corner and the audit's restart** -- [part 6](PLAN-ARCHIVE-6.md#task-316)
+- [x] 317. **A release needs no commit after it** -- [part 6](PLAN-ARCHIVE-6.md#task-317)
+- [x] 318. **The mutants of 7aa1240e (tasks 316 and 317): two `hmm` survivors and an `sgd` timeout** -- [part 6](PLAN-ARCHIVE-6.md#task-318)
+- [x] 319. **Oracle coverage, second batch** -- [part 6](PLAN-ARCHIVE-6.md#task-319)
+- [x] 320. **Oracle coverage, third batch** -- [part 6](PLAN-ARCHIVE-6.md#task-320)
+- [x] 321. **A resumed `refresh_time(pairs=True)` keeps the rest of a tick** -- [part 6](PLAN-ARCHIVE-6.md#task-321)
+- [x] 322. **The online-EM rebuild's tolerance, derived from the conditioning rather than measured on one platform** -- [part 6](PLAN-ARCHIVE-6.md#task-322)
+- [x] 323. **No MAD sketch takes an anchor chosen from the residuals one pass sees** -- [part 6](PLAN-ARCHIVE-6.md#task-323)
+- [x] 324. **What this library adds to XGBoost and LightGBM, designed and measured before any build** -- [part 6](PLAN-ARCHIVE-6.md#task-324)
+- [x] 325. **`with_windows(group=...)` walked every group on every row** -- [part 6](PLAN-ARCHIVE-6.md#task-325)
+- [x] 326. **Test how cost scales, not only what it is** -- [part 6](PLAN-ARCHIVE-6.md#task-326)
+- [x] 327. **A diagonal covariance keeps O(k) state** -- [part 6](PLAN-ARCHIVE-6.md#task-327)
+- [x] 328. **`corrchange(kind="window")` in O(1) of the window, by mergeable moments** -- [part 6](PLAN-ARCHIVE-6.md#task-328)
+- [x] 329. **The mutants survivors of 31ee42bd (task 323)** -- [part 6](PLAN-ARCHIVE-6.md#task-329)
+- [x] 330. **a9ee94fe's follow-ups: its mutants survivors, a jittering scaling count, and fixture freshness** -- [part 6](PLAN-ARCHIVE-6.md#task-330)
+- [x] 331. **The default `refit_budget` raised from 256 to 320 MiB** -- [part 6](PLAN-ARCHIVE-6.md#task-331)
+- [x] 332. **A bank call walks only the groups in its chunk** -- [part 6](PLAN-ARCHIVE-6.md#task-332)
+- [x] 333. **A readiness notice raised in the call that closes its group or span is said** -- [part 6](PLAN-ARCHIVE-6.md#task-333)
+- [x] 334. **A readiness notice raised under sessions names its session span** -- [part 6](PLAN-ARCHIVE-6.md#task-334)
+- [x] 336. **Calibrating a model: a guide, and `po.eval.grid_search`** -- [part 6](PLAN-ARCHIVE-6.md#task-336)
+- [x] 335. **The release review's findings F1-F10, each verified before it was fixed** -- [part 6](PLAN-ARCHIVE-6.md#task-335)
+- [x] 337. **`po.eval.grid_search` after the user's review: a column for what each row is, and refusals that name their…** -- [part 6](PLAN-ARCHIVE-6.md#task-337)
+- [x] 338. **The documentation rewrite: every guide, docstring, printed message and exception text, in stages** -- [part 7](PLAN-ARCHIVE-7.md#task-338)
+- [x] 339. **The downloaded test data survive an outage at their source, without entering git** -- [part 7](PLAN-ARCHIVE-7.md#task-339)
+- [x] 340. **Schema 67: a failed call's pending notices are saved, and `marginal`'s pre-65 mark is cleared at the freeze** -- [part 7](PLAN-ARCHIVE-7.md#task-340)
+- [x] 341. **`label_clock=`: each row's label time as a column, scored where it sits and learned at its label time** -- [part 7](PLAN-ARCHIVE-7.md#task-341)
+- [x] 342. **The conformal step under a label delay, from first principles** -- [part 7](PLAN-ARCHIVE-7.md#task-342)
+- [x] 343. **A base margin through `po.gbdt`: `base_margin=` on `xgboost_matrix`, `init_score=` on `lightgbm_dataset`** -- [part 7](PLAN-ARCHIVE-7.md#task-343)
+- [x] 344. **Factor ridges feeding a windowed forward-target ridge: the benchmark, and two refusals that name their remedy** -- [part 7](PLAN-ARCHIVE-7.md#task-344)
+- [x] 345. **The two instruction-budget overs since task 335: `sgd` and `corrchange_monitor_w2500`** -- [part 7](PLAN-ARCHIVE-7.md#task-345)
+- [x] 346. **The instruction bench under a frozen clock, and three CI follow-ups** -- [part 7](PLAN-ARCHIVE-7.md#task-346)
+- [x] 347. **`sgd`'s resting gate without its per-row copy** -- [part 7](PLAN-ARCHIVE-7.md#task-347)
+- [x] 348. **Two `fit_predict` calls in series stay in bounded memory** -- [part 7](PLAN-ARCHIVE-7.md#task-348)
+- [x] 349. **A window's snapshots laid out flat, so a ring holds about what `window_budget` counts** -- [part 7](PLAN-ARCHIVE-7.md#task-349)
+- [x] 350. **The `min_weight` warning gives no ceiling to a target whose weight is falling** -- [part 7](PLAN-ARCHIVE-7.md#task-350)
+- [x] 351. **The scaling harness's allocation check counts the measured work alone** -- [part 7](PLAN-ARCHIVE-7.md#task-351)
+- [x] 352. **Eight defects the message rewrite found** -- [part 7](PLAN-ARCHIVE-7.md#task-352)
+- [x] 353a. **The two bank cases over their instruction budgets, and a Windows-only noise-gate test** -- [part 7](PLAN-ARCHIVE-7.md#task-353a)
+- [x] 353b. **The memory tightenings of 89a61454 and its 28 mutants survivors** -- [part 7](PLAN-ARCHIVE-7.md#task-353b)
+- [x] 354. **Exception classes with the old class and the rule's as parents** -- [part 7](PLAN-ARCHIVE-7.md#task-354)
+- [x] 355. **The Rust side's refusals of a column of the wrong type raise `po.WrongTypeError`** -- [part 7](PLAN-ARCHIVE-7.md#task-355)
+- [x] 356. **An unbounded `threads`, and four smaller defects** -- [part 7](PLAN-ARCHIVE-7.md#task-356)
+- [x] 357. **The scaling tests judge a block's time by the process's CPU time, so a loaded machine does not fail them** -- [part 7](PLAN-ARCHIVE-7.md#task-357)
+- [x] 358. **The 81 mutants survivors of f90e0a37 and ddd639ef** -- [part 7](PLAN-ARCHIVE-7.md#task-358)
+- [x] 359. **Behavior defects found by the docs pass, stage 3b** -- [part 7](PLAN-ARCHIVE-7.md#task-359)
+- [x] 360. **Four docstring facts and three doubtful figures, from task 338's stage 4a** -- [part 7](PLAN-ARCHIVE-7.md#task-360)
+- [x] 362. **Online-core's unit tests ran a Windows runner out of commit: test pools held faer's x86 packing buffer on…** -- [part 7](PLAN-ARCHIVE-7.md#task-362)
+- [x] 361. **Four figures the docs stated without a measurement behind them** -- [part 7](PLAN-ARCHIVE-7.md#task-361)
+- [x] 363. **`ewridge` solves on the default schedule while wider than its rows, beside a row cadence** -- [part 7](PLAN-ARCHIVE-7.md#task-363)
+- [x] 364. **`ewridge`'s row cap skips the solves nothing reads below the floor, under a weight share** -- [part 7](PLAN-ARCHIVE-7.md#task-364)
+- [x] 365. **The highlights page, `docs/HIGHLIGHTS.md`, and its README section** -- [part 7](PLAN-ARCHIVE-7.md#task-365)
+- [x] 365b. **The highlights page shows the Python API alone** -- [part 7](PLAN-ARCHIVE-7.md#task-365b)
+- [x] 365c. **An index at the top of the highlights page, and the README's line to the feature list** -- [part 7](PLAN-ARCHIVE-7.md#task-365c)
+- [x] 365d. **The highlights page regrouped: the factor residuals move to the signal task** -- [part 7](PLAN-ARCHIVE-7.md#task-365d)
+- [x] 365e. **The highlights page: no "deploy", many factors and targets, and streaming queries in place of hand-written…** -- [part 7](PLAN-ARCHIVE-7.md#task-365e)
+- [x] 367. **Could `ewridge`'s unread-solve floor be `min_weight` alone above `k + 1`? No: the fit is read there** -- [part 8](PLAN-ARCHIVE-8.md#task-367)
+- [x] 366. **A windowed snapshot's fixed parts packed a block at a time, and the co-moment triangle's side read without…** -- [part 8](PLAN-ARCHIVE-8.md#task-366)
+- [x] 368. **`conformal_rate="auto"` started too wide under spread label delays: the tracker now keeps a multiplier of…** -- [part 8](PLAN-ARCHIVE-8.md#task-368)
+- [x] 369. **`want_readers` built only when a cast fails, not on every call (P28)** -- [part 8](PLAN-ARCHIVE-8.md#task-369)
+- [x] 371. **A windowed model's ring as contiguous runs of doubles, the co-moment triangle packed in the model, and the…** -- [part 8](PLAN-ARCHIVE-8.md#task-371)
+- [x] 372. **Task 368 put `bank_seqtest` over its instruction budget; and the conformal grid's ledger tightened** -- [part 8](PLAN-ARCHIVE-8.md#task-372)
+- [x] 373. **The 7 mutants survivors of aa2e0b17 (task 368's conformal multiplier)** -- [part 8](PLAN-ARCHIVE-8.md#task-373)
+- [x] 374. **P30 on task 371: a windowed model's view of its window kept between rows and written over, and the…** -- [part 8](PLAN-ARCHIVE-8.md#task-374)
+- [x] 375. **The conformal code out of `run_instance`'s row loop (P31), and the label run only under `label_clock` (P32)** -- [part 8](PLAN-ARCHIVE-8.md#task-375)
+- [x] 376. **The suite on the floor of the Polars range, py-polars 1.37.0: 8 failures found before release 1.5.0** -- [part 8](PLAN-ARCHIVE-8.md#task-376)
+- [x] 377. **A blocked Gram's merge lays each piece out on the thread that multiplies it, `ew_cov`'s `mahal` factorizes…** -- [part 8](PLAN-ARCHIVE-8.md#task-377)
+- [x] 378. **The mutants survivors of 66481237 (tasks 371, 374 and 375: the contiguous ring, kept windows, packed triangle)** -- [part 8](PLAN-ARCHIVE-8.md#task-378)
 - [ ] 379. **Fewer reads of the files for `po.gbdt.xgboost_matrix`: replay XGBoost's passes from a cache of bins** -- the user, 2026-11-09 ("Yes"), after 1.5.0. *On hold (the user, 2026-11-16): boosting is picked up after the raw performance work is done.* Measured on 3.4.1 with the native engine's `_LAST_STATS`: XGBoost's `XGQuantileDMatrixCreateFromCallback` iterates the callback three times with a `ref` (counting, indexing, the column matrix) and four without; `sample_rows` (the default) replaces XGBoost's sketch pass with our own sample pass, so the files are read 4 times either way, 3 with a given `ref`. The three passes are XGBoost's and fixed; what each pass reads is ours. (1) **Bin cache:** once the cuts are known (after the sample pass), the iterator bins each value on XGBoost's first pass into one byte a value (`max_bin` <= 256; a wider index above it), keeping label, weight and margin exact, and hands the later passes each value's bin as a float inside that bin (the bin's lower cut; the first bin a value below the first cut; missing stays missing), so XGBoost re-bins it to the same index. Files read twice (sample, bin) instead of four times; peak grows by about a byte a value during the build (about XGBoost's own matrix). **Prove before keeping:** XGBoost's bin rule (upper_bound over the cuts, the last bin clamped) read from its source at the pinned versions 2.1-3.x, and trees, predictions and `save_raw` bytes identical to the bit with and without the cache over weights, margins (one and several a row), missing values, `max_bin` 2/16/256/1024, categoricals refused as now, several chunkings; reads, time (Arrow IPC and parquet, 1e7 x 50) and peak memory measured; the explanation guide's pass counts and the highlights page's "four for XGBoost" corrected. (2) **The ridge's pass draws the sample:** a way to take the cut sample (the same SplitMix64 priority sample, so the same cuts) in the pass that writes the predictions -- e.g. a `po.gbdt` sampler a query sinks through, returning the `ref` -- so the files are read once after it. (3) **When the data fits** (the LightGBM rule: features as float32 at most a quarter of available memory): cache float32 instead, one read. **Then the highlights page gets the trees task back** (the user, 2026-11-09: highlight trees only if the library builds them in one pass; taken off in d4ca0719), as a one-pass recipe: data that fits, with the ridge's query fed straight to `po.gbdt` (LightGBM's in-memory route; XGBoost by (3)), or cuts from an earlier matrix's `ref` (XGBoost by (1)). LightGBM keeps its own sample unless the user decides otherwise (an open question: bins from our sample would let LightGBM's two passes become one after the ridge's, but would change every LightGBM model's bins).
-- [x] 380. **`po.eval` reads a query, streaming, so no example loops over chunks in Python** -- [part 8](records/PLAN-ARCHIVE-8.md#task-380)
-- [x] 381. **The per-row `diebold_mariano` / `clark_west` (`half_life=`) read null where `S` is zero but for rounding…** -- [part 8](records/PLAN-ARCHIVE-8.md#task-381)
-- [x] 382. **The `po.eval` review's fixes** -- [part 8](records/PLAN-ARCHIVE-8.md#task-382)
-- [x] 383. **The example data moves from the README to its own page** -- [part 8](records/PLAN-ARCHIVE-8.md#task-383)
-- [x] 384. **The mutants survivors of 27086fda (task 377's blocked Gram merge and `mahal`'s ridged solve)** -- [part 8](records/PLAN-ARCHIVE-8.md#task-384)
-- [x] 385. **`emit_breaks` costs many times the fit it tests** -- [part 8](records/PLAN-ARCHIVE-8.md#task-385)
+- [x] 380. **`po.eval` reads a query, streaming, so no example loops over chunks in Python** -- [part 8](PLAN-ARCHIVE-8.md#task-380)
+- [x] 381. **The per-row `diebold_mariano` / `clark_west` (`half_life=`) read null where `S` is zero but for rounding…** -- [part 8](PLAN-ARCHIVE-8.md#task-381)
+- [x] 382. **The `po.eval` review's fixes** -- [part 8](PLAN-ARCHIVE-8.md#task-382)
+- [x] 383. **The example data moves from the README to its own page** -- [part 8](PLAN-ARCHIVE-8.md#task-383)
+- [x] 384. **The mutants survivors of 27086fda (task 377's blocked Gram merge and `mahal`'s ridged solve)** -- [part 8](PLAN-ARCHIVE-8.md#task-384)
+- [x] 385. **`emit_breaks` costs many times the fit it tests** -- [part 8](PLAN-ARCHIVE-8.md#task-385)
 - [x] 386. **A study of the performance of every component and feature, with profiling tools and Valgrind** (after 1.5.0; the user, 2026-11-10: "Following 1.5 I want to do a large study of performance of every component and feature both using profiling tools and valgrind. Add this to the plan but do not plan the study until after 1.5"). *Measured 2026-11-10..13* (the performance week, measure only: Mac batches M1-AB7, VM batches V1-V12 and the VM's R-N2 of 2026-11-14; the index `.claude/coord/perf-week/results/INDEX.md`, the published findings page). *Planned 2026-11-14* (the user: "keep working on the performance items"; "use the lowest cost model for each task that will not compromise quality"). Rules for every sub-task: outputs and state bytes unchanged to the bit unless the user decides otherwise (the digests on both platforms, `scripts/compare_release.py`); timed on arm64 (the Mac) and x86-64 (the VM, both layouts), a case slower on either beyond noise is a defect; instruction counts from the VM; a budget that moves down is tightened (`scripts/budgets.py apply`). Each sub-task names its worker model: Sonnet for a bit-identical change with a clear target or a measurement, Haiku only to re-run a fixed harness, Opus only where a numerical argument decides correctness. The sub-tasks, by the size of what they buy:
   - 385 `emit_breaks` (the largest cost: 16-86x the fit), bit-identical first; then a faster form that moves the statistic's last bits, for the user to decide with its measured error.
   - 387 `hmm` k=20's 2% (the per-row triangle unpack).
@@ -1586,18 +1586,18 @@ Ordering below: bit-identical first (no fixture moves, no user decision), then w
   - 393 A formula target's window pass, serial in `resolve_targets` (90% of a formula target's 1.59x).
   - 394 `lasso` with several penalties (17x one penalty at k=500): warm starts along the path move the iterates within the stopping rule, so the user's decision, with the measured movement.
   - Not pursued: `ewridge`'s rank-one update in place of a refactor (moves bits; on x86 slower than a refactor at k <= 8, R-N2); the layout differences (noise over 10 pads, V5); the Mac's F_FULLFSYNC on save (a durability guarantee, not a defect).
-- [x] 387. **`hmm` at 20 features is about 2% slower than 1.4.0** -- [part 8](records/PLAN-ARCHIVE-8.md#task-387)
-- [x] 388. **P34 and the save and load peaks** -- [part 8](records/PLAN-ARCHIVE-8.md#task-388)
-- [x] 389. **`bocpd`'s per-run constants and gamma cache** -- [part 8](records/PLAN-ARCHIVE-8.md#task-389)
+- [x] 387. **`hmm` at 20 features is about 2% slower than 1.4.0** -- [part 8](PLAN-ARCHIVE-8.md#task-387)
+- [x] 388. **P34 and the save and load peaks** -- [part 8](PLAN-ARCHIVE-8.md#task-388)
+- [x] 389. **`bocpd`'s per-run constants and gamma cache** -- [part 8](PLAN-ARCHIVE-8.md#task-389)
 - [x] 390. **P36: `audit`'s digest fold sorts only the new values** (task 386; worker Sonnet, high). Bit-identical, ties included. *Built* (2026-11-15, W176; the VM's three commits `a9928d80`, `39edb051`, `6b7f3cce` merged, then reshaped): `Digest::fold` sorts only the buffered values and merges them into the sorted centroids (a tie keeps the centroid first, as the stable sort did; unsorted centroids from a merge or a damaged file are stable-sorted first). On top of the VM's: the buffered values are sorted unstably as `f64` in place (two values that tie under `total_cmp` are the same bits and both weigh 1, so no sort can show its stability) and the merge picks its side with a select, not a branch. *Bit-identical*: a digest of the `audit` frames (columns, pairs, clock; pooled and not) and the saved bank by `to_bits` over k = 1, 4, 9 columns (continuous, ~300 distinct with `-0.0`, few values with ties, ~1,200 distinct), 1 and 100 groups, chunks of 20,000, 777 and 1,000 rows and a save and load at row 10,000, equal on main's build and this; the VM's tie test (`the_fold_keeps_the_stable_sort_order_on_ties`) holds the fold to the old stable-sort fold. *Time, arm64* (release, ABBA, 6 rounds, load 3-4; `fit_predict`, 20 continuous columns, 256 counters, ns a row, min): main 1,069 -> the VM's merge 1,035 (-3.2%) -> this 1,010 (-5.5%); counters (CPU Counters, whole process, per row): cycles 5,409 -> 5,038 (-6.9%), instructions 18,558 -> 17,568, mispredicts 61 -> 54 (the VM's merge alone: 70, its merge branch is as unpredictable as the sort's). The survey's 28% for the sort was not there on arm64: the loop is branch-bound (IPC 3.5, 16% of cycles in mispredicts) and what remains is the Misra-Gries decrement pass and the moments, not the fold. *The map sized once*: declined, measured: `reserve(cap)` on a column's first value is no faster (1,013 vs 1,013 ns a row, 5 ABBA rounds): the map grows only while it fills, and past the cap it is the decrement-and-retain pass, not growth, that costs; pre-sizing would also cost every low-cardinality column a table for `cap` values.
 - [x] 391. **The fixed cost of a call across the Python boundary** (task 386; worker Sonnet, medium). Find and cache each per-call import or lookup; bit-identical. *Built* (2026-11-14, W153): the `builtins._import` in a profile of the native call is not a module import but pyo3-polars' `Series._import` (Arrow import of each output field, ~5.5 µs a call, in the dependency); no `py.import` runs per call (the `PySeries`/`PyDataFrame` statics are cached by pyo3-polars, ours run only on error paths). What was per-call and need not be, all in `python/polars_online/_bank.py`: the output frame built by `with_columns` of `pl.Series(s)` copies (a one-node lazy query planned, optimized and collected, ~25 µs) now `df.hstack(outs)` (the extension already refuses an input column named as a spec, and spec names are unique); `_check_frame` built a `pl.Schema` and a clock set every call, now scans `df.dtypes` and builds both only for a `UInt128` refusal; `_warn_notices` imported `_frame` every call, now only when a notice is waiting. Mac, one row ewridge k=5: min 50.6 -> 39.1 µs, p25 54.9 -> 42.8; 3 specs: p25 222 -> 150; 1,000 rows: 387 -> 375 (no slower). Digests of fit_predict/predict outputs over two banks and 1/10/1,000 rows equal to main's. Left: the per-column Python round trip in pyo3-polars' `PyDataFrame` extract and `Series._import` (~20 µs), and the pool hand-off (~13 µs), which are not ours to change small.
 - [x] 392. **`emit_specification` and `emit_robust_se` past the readiness gate** (W154, slot 2, branch `task-392-spec-robust-se`, at main c7483274; scratch `.claude/coord/W154-392-scratch/`). *Found* by the performance week: past `diag_ready` (4.32 half-lives) `emit_specification` cost 6-7x the base row and `emit_robust_se` +6.9k instructions a row on x86. *Re-measured* at main (release probe, ewridge k=20, half-life 1,000, rows 6,000-20,000, ns a row, base 345-396): specification +2,700-2,850, robust +300-380; k=4 +1,165; under a horizon of 5 rows (`horizon_rows`) specification +26,700 and robust +3,500. *Where it went* (Time Profiler `sample` on a symbol build): the three statistics each formed a matrix, right-hand side, factor and scratch anew on every row (`Specification::{r2,slopes,ljung_box}`: `Mat::from_fn` copies, a `MemBuffer`, the `cov(i, j)` entries pushed one by one into a growing `Vec`); `Sandwich::update` aged every sum in one pass and added the row's term in another and allocated `z`, `u` and the ring's new score each row; under a horizon `Sandwich::covariance` (Breusch-Pagan's and RESET's Wald statistics, every row) picked each of the lag sums into a matrix, factorized the bread with `SpdFactor::of` and solved twice into fresh vectors. What remains at k=20 without a horizon is faer's Cholesky of the 20x20 (Breusch-Pagan's `R²`), which no bit-identical form removes. *Built* (every output and state byte unchanged): the reads write the lower triangle of each system into buffers a thread keeps (`ReadScratch`, `CovScratch`) and solve in a kept `SolveWork` (`solve::{solve_in, kept_work, factorize_kept, solve_kept}`; `solve_in` moved from `breaks.rs`); `Sandwich::update` folds each sum's decay and term in one pass (`S ← λS + term`, the same two roundings), forms `z` and `u` in thread buffers and recycles the ring's oldest buffer; the lag sums are read where they lie and added to the meat once for the pair `(i, j)`, `(j, i)` (`b (g_ij + g_ji)` is the same number either way round); one factor serves both solves. Tests: each form against a copy of the old one, to the bit (`a_row_in_one_pass_is_the_row_aged_then_added_to_the_bit`, `the_covariance_in_kept_buffers_is_the_allocating_one_to_the_bit`, `the_reads_in_kept_buffers_are_the_allocating_reads_to_the_bit`). *Bit-identical:* a digest of every output column by `to_bits` and of the saved bank, with a save and load at row 10,000, over 72 cases (k = 1, 4, 20; horizon 0, 3, 5, 12; specification, robust, both) equal on main's build and this. *Time, arm64* (release, ABBA, 5 rounds of two runs each, load 6-7; ns a row, minimum / p25, main / this): specification k=20 3,056 / 3,075 -> 1,639 / 1,644; robust k=20 677 / 679 -> 529 / 543; both 3,367 / 3,376 -> 1,813 / 1,821; specification k=4 1,514 / 1,530 -> 520 / 522; specification k=20 horizon 5 27,024 / 27,074 -> 12,940 / 12,997; robust k=20 horizon 5 3,845 / 3,872 -> 1,319 / 1,328; both k=4 horizon 5 10,734 / 10,814 -> 3,136 / 3,154; no diagnostics 345 / 356 -> 347 / 356. x86 is the VM's.
-- [x] 393. **A formula target's window pass in parallel** -- [part 8](records/PLAN-ARCHIVE-8.md#task-393)
+- [x] 393. **A formula target's window pass in parallel** -- [part 8](PLAN-ARCHIVE-8.md#task-393)
 - [x] 394. **`lasso` along several penalties** (task 386; measurement first, Sonnet medium; any change that moves outputs is the user's). *Decided 2026-11-15 (the user: "Decline both"):* the warm start from each penalty's own last fit and the strong rules are declined; the sparse sweep (bit-identical) is the task's result.
   - *Measured and partly built 2026-11-14 (W155, slot 3, branch `task-394-lasso-path`).* The solve already warm-starts along the path (each penalty from the next larger one's fit, the first from the last solve's largest-penalty fit), so the cost is sweeps times the sweep's width: at k=500 and ten penalties a solve runs 620 sweeps, the middle penalties 80-88 each (about 40% of those descents stop at `max_iter` 100) with 300 of 500 coefficients nonzero, and a solve falls due every 16-20 rows under the default share. Built, bit-identical (`cd_sweep_sparse`): from 64 features, while at most three quarters of the coefficients are nonzero, a sweep sums only the nonzero ones, in index order (the left-out terms subtract exactly 0 while every correlation is finite; otherwise the dense sweep runs); Mac ABBA, min of 5 rounds, 1 / 3 / 10 penalties: k=100 1.77 / 1.19 / 1.18x, k=200 3.2 / 1.40 / 1.42x, k=500 5.45 / 1.77 / 1.82x, k=20 unchanged. Measured and not built (they move outputs within the stopping rule, the user's call): each penalty restarted from its own last-solve fit is no faster (denser starts turn the sparse sweep off) and moves predictions by up to 4e-10 relative past warm-up; a working-set rule with the sequential strong rule's KKT check is vacuous at the usual grids (ratio of 2 or more between penalties: bit-equal to the dense descent) and slower when forced.
 - [x] 395. **The rename to `rheon`** (the user, 2026-11-14, planned with the VM session; recorded on the VM exchange as R-N1; not started: "we will work on moving the package name later"). The package becomes `rheon` (held on PyPI by a forwarding 1.5.0 that depends on `polars-online==1.5.0`, published from `github.com/rheon-dev/Rheon-shim`; the GitHub organisation `rheon-dev`); the Polars interface `rheon.polars` (database adapters later as `rheon.duckdb` and so on). One task, one branch, nothing else in flight: crates `online-*` to `rheon-*`, the native library `_rheon`, the CLI binary `rheon`, `python/rheon` with `rheon/polars/`, docs, CI, scripts and CLAUDE.md. Every example (README, guides, docstrings, `examples/`, the tests that read them) writes `from rheon import polars as rp` and calls `rp.`, where it now writes `import polars_online as po` and `po.` (the user, 2026-11-14). Kept: `BANK_MAGIC` and `ModelState`'s variant names, so every 1.x state loads without a schema bump. Environment variables `RHEON_*`, the public `POLARS_ONLINE_*` read with a warning until the next major. Outputs bit-identical to 1.5.0 on both platforms; counts re-baselined only with their cause. At release (2.0.0): the repository moves to `rheon-dev/rheon`, a second trusted publisher on PyPI's `rheon`, then a last `polars-online` forwarding to `rheon`. *Done 2026-11-20: rheon 2.0.0 released from rheon-dev/rheon (tag v2.0.0 on 5122b435; rheon and rheon-compat on PyPI); the forwarders polars-online and polars-online-compat 2.0.0 released from hgilde/polars-online (tag v2.0.0 on 445468ee), which was then archived (the user).*
-- [x] 396. **Every exception type the library raises is tested** -- [part 8](records/PLAN-ARCHIVE-8.md#task-396)
-- [x] 397. **`ew_class` factorizes each class from the packed triangle, with no square laid out** -- [part 8](records/PLAN-ARCHIVE-8.md#task-397)
+- [x] 396. **Every exception type the library raises is tested** -- [part 8](PLAN-ARCHIVE-8.md#task-396)
+- [x] 397. **`ew_class` factorizes each class from the packed triangle, with no square laid out** -- [part 8](PLAN-ARCHIVE-8.md#task-397)
 - [x] 398. **The plan split: finished work to an archive under `docs/records/`** (the user, 2026-11-14: "Queue it", on the coordinator's measurement: PLAN.md 1.73 MB and 17,052 lines against `test_repo_hygiene`'s 2 MB `MAX_DOC_BYTES`, about 700 KB grown since 2026-10-09; 375 of 401 tasks done; no reader can hold the file whole). Kept in PLAN.md: the design (§1-10), the open tasks, the decisions still in force, and one line a finished task (number, title, archive link). Moved, text unchanged, to `docs/records/PLAN-ARCHIVE-*.md` (split so each file is under the source cap): each finished task's full entry and the closed review and design sections (§11a onward), each leaving its heading and a link so a citation by number (CLAUDE.md's "PLAN §18 D1", code comments, the CHANGELOG, records) still resolves. Checks: every `PLAN §N` and `PLAN task N` reference in the repository resolves (a test that holds it); `test_no_plan_references`' file lists still hold; the archive is filed in `docs/README.md` among the records; `MAX_DOC_BYTES` lowered to fit the new PLAN with room. Run alone, after the wave in flight merges (every worker branch ticks PLAN). Worker: Sonnet, medium (mechanical; the coordinator checks the references).
   - *Built 2026-11-14 (W152, slot 1, branch `task-398-plan-split`).* `docs/PLAN.md` fell from 1,755,734 bytes (17,055 lines) to about 143 KB (about 1,570 lines):
     the header, §1-§10, §11b-§11h, §12 and the "Follow-on documents" section as they were; the 21 tasks then open in full; one line for each of the 383 finished tasks
@@ -1610,7 +1610,7 @@ Ordering below: bit-identical first (no fixture moves, no user decision), then w
     line and a section number through its kept heading. `tests/test_plan_references.py` (essential) holds that every `task N` cited in the repository's text files has a line in the plan,
     every `PLAN §N` a heading, each pointer reaches its anchor, no archived task lacks a pointer, and each archive is under the cap. `docs/README.md` files the archive;
     `MAX_DOC_BYTES` fell from 2,000,000 to 650,000 (CHANGELOG.md, 579 KB, is now the largest prose file; the plan's size plus 300 KB, 450,000, would refuse it). Not moved, by choice: §25's and §26's notes, which sit beside open tasks. The next split moves a task's entry the tick after it is built.
-- [x] 399. **Every `OSError` the Rust side builds carries `errno`, `strerror` and `filename`, as Python's `open` gives them** -- [part 8](records/PLAN-ARCHIVE-8.md#task-399)
+- [x] 399. **Every `OSError` the Rust side builds carries `errno`, `strerror` and `filename`, as Python's `open` gives them** -- [part 8](PLAN-ARCHIVE-8.md#task-399)
 - [x] 400. **`lasso`'s descents stop at `max_iter` at default settings past 200 features** (found by task 394's measurement, 2026-11-14, W155). On `wide_benchmark.make` with `half_life=1000` and 10 penalties, 40-70% of the middle penalties' coordinate descents at k=200 and 500 reach `max_iter`=100 before the stopping rule's `tol`=1e-10, so those solves count as `solve_failures` and their coefficients depend on where each descent started (the warm-up's first ~50 rows move 0.2-0.5 between starts). Find whether this is the data (near-collinear features, a long path), the defaults (`max_iter`, `tol` relative to the target's spread), or the descent (cyclic order, no active-set phase); what a user sees (`solve_failures`, a readiness gate); and whether a default should change. Any change that moves outputs is the user's. Worker: Sonnet, medium (measurement and reading first). *Measured 2026-11-15 (W160; `.claude/coord/W160-400-scratch/`): the cap hits are the warm-up, not the defaults or the descent.* Every one falls in the first rows, while the weighted Gram is near-singular (k=200: cond 611 at 230 rows, 18 at 500; k=500: 8,900 at 520 rows, 7 at 3,000); past about 400 rows at k=200 and 1,000 at k=500 none hit the cap, and a steady-state solve takes 17-25 sweeps (4x margin). The converged fit matches scikit-learn's `lasso_path` on the same Gram to 1e-9 of the spread; ours takes 0.5-0.6x its sweeps. Stopping at 100 moves predictions by up to 0.26 of the spread in rows 200-300 only (k=200), 3e-6 by rows 300-400, nothing after; out-of-sample MSE equal either way, and the warm-up fit is poor converged or not. Options measured: `max_iter` 1,000 / 10,000 costs 4x / 26x in the warm-up and still counts failures; a looser `tol` moves steady-state outputs; an active-set phase and other coordinate orders are no faster (the fits are dense). Recommendation: keep the numbers; the open question is the user's: whether a cap hit while the target's Kish n is below a few thousand stops counting as a `solve_failure` (today every wide `lasso` warns from its warm-up), or the warning is documented as expected there. *Decided 2026-11-15 (the user):* "Don't count warmup but be sure that the row count for warmup is not based on test data but on an independent measure": a cap hit stops counting as a `solve_failure` while the fit is in its warm-up, where the warm-up is defined by a property of the solve itself (the Gram's conditioning, or the effective rows against the features by a stated argument), not by a row count tuned on the benchmark; built as task 405. *Closed* (2026-11-16): decided by the user on 2026-11-15 and built as task 405.
 - [x] 401. **CI red on d6537159: a pool thread's stack overflow in a formula target's window pass, and a new clippy lint** (the coordinator, 2026-11-15; W156, slot 1, branch `fix-ci-stack`, at main 46a8aa78; brief `.claude/coord/W156-ci-stack-and-lint.md`, scratch `.claude/coord/W156-fix-scratch/`). The debug-build `cargo test --workspace --exclude online-py -- --include-ignored` aborted in `tests/formula_targets.rs` on all three OSes ("thread 'polars-online-N' has overflowed its stack"), and the lint job's stable moved to rustc 1.100.0 (the pin is 1.99.1), whose clippy flags `needless_range_loop` where 1.99's did not.
 - [x] 402. **The mutants survivors of d6537159 (task 392's code)** (W157, 2026-11-15; CI Mutants run 43674717710: 305 mutants, 289 caught, 14 survived). 13 killed, 1 equivalent, 0 open. `sandwich.rs` `update`'s four `*` survivors (the finiteness check of `λS + t`, lines 213-214): `a_row_is_judged_by_the_sums_as_the_decay_leaves_them`, a second row at `λ = 0.5` whose sums fit only once decayed (1e308 sums, each under `f64::MAX` as `λS + t`, over it as `S + λ + t` or `S/λ + t`). The kept-buffer guards (`with_cov` `>=`, `covariance`'s `+` in the order, `solve_in`'s `>` three ways, `kept_work`'s `Box::leak`, `==` and `>=`, `with_scratch`'s `>=`) were equivalent for outputs, not for memory: tests read the thread's scratch after a read of order 63, 64 and 65 (`the_covariance_scratch_is_kept_below_the_order_and_released_at_it`, `the_read_scratch_is_kept_below_the_order_and_released_at_it`, `the_kept_spaces_are_bounded_by_order_and_count`, which also checks a space is found again by address and that a seventeenth shape clears the sixteen). The equivalent: `ljung_box_in`'s `+` to `-` in Bartlett's `gamma`, already argued in `scripts/mutants_equivalent.toml`, under the function's name before `ljung_box_in` was split off; the entry's `function` is renamed (the count of 380 stands). Tests only; no `src/` change outside `#[cfg(test)]`.
@@ -2130,7 +2130,7 @@ Each task: a new option defaults off, so no existing output moves (if one would,
 - [x] 603. **`conformal_rate`'s default under a delay** (2026-12-04, after the release; field report). 0.05, 2.0.0's default, adapts slowly when labels come late. A `check()` finding first (cheap, no output moves); a default change needs a Moves line. *Part (delegate/2026-12-06):* `ModelBank.check()` now emits `warning` `conformal_delay` when a spec combines `conformal` with a fixed numeric `conformal_rate` and a label delay whose loop gain `rate * g(alpha) * n >= 1.0` (symmetric `g(alpha) = 2 * phi(Phi^{-1}(1 - alpha/2))`, half for asymmetric; `n = max(pending.len(), embargo_rows)`, exposed via internal `Bank::held_counts`, zero extra state bytes, zero output moves, `SCHEMA_VERSION = 72`), documented in `ModelBank.check` and `docs/DATA-QUALITY.md#conformal_delay`. Left unticked: changing the default `0.05` to `"auto"` (under delay or globally) is the user's decision per DELEGATION §4 and is proposed with `CONFORMAL-STEP.md` numbers and `Moves:` clause in `docs/records/DELEGATION-2026-12-06.md` §6. *Done* (2026-12-09, `trials-core`): `"auto"` is the default for new specs, written by the builders only under `embargo`, `label_clock` or a formula target, where it differs; a spec or saved state without the key keeps 0.05, so states saved by an earlier release continue as saved and no fixture moves (the rule the user approved for `glm`'s `standardize`). Re-measured at 90% on 96 delayed streams: 0.05 holds 72, `"auto"` 96. `scripts/conformal_step/fold.py` corrected to the bank's arrival-clock dating (it predated review 584 P4a-11) and equals the bank to the bit on 134 cached streams.
 - [x] 604. **`quantile`'s refit cap in `solve_failures`** (2026-12-04, after the release; field report). A refit that takes every pass is counted, a stated contract; review the two convergence points (the stop test on the undamped step; the band recomputed each pass) against an oracle, with the M9 and M10 follow-ups. *Done (delegate/2026-12-06):* both convergence points reviewed against scipy's `linprog` and statsmodels' `QuantReg`; cap hits 332 of 3,456 streams to 0, no output moves; arm64 timing owed at the merge; record: `docs/records/DELEGATION-2026-12-06.md` §6.
 - [x] 605. **`isotonic` on continuous `x`** (2026-12-04, after the release; field report). Distinct values keep the refusal (X3-7), resumable under a larger cap; binning is a feature. Check now that `rp.spec.isotonic`'s docstring says at its top that a continuous `x` needs a window or rounding. *Done (delegate/2026-12-06):* the docstring's opening paragraph, MODELS.md and a resumable-refusal test; no output moves; record: `docs/records/DELEGATION-2026-12-06.md` §6.
-- [ ] 606. **Hoeffding trees under weights and decay** (2026-12-04, after the release; field report). A design: river's trees read weights as frequencies too; decide what a decayed weight means to a split's bound, with river as the oracle where it computes the quantity. *Part (delegate/2026-12-06):* completed the empirical `river 0.26.1` oracle study and exact Kish/lazy-decay design in `docs/records/TREES-AND-ENSEMBLES-DESIGN.md` §3 (exact weighted Hoeffding exponent $n_{\text{kish}} = W^2 / W_2$, reliability variance $S/(W - W_2/W)$, Kish two-sample $t$-test, $O(1)$ per-slot lazy decay, `0/20` pure-noise false splits vs `20/20` under `w=100` frequency weights, abrupt drift recovery `5.6% -> 99.6%` clf / `1.96 -> 0.26` reg MAE, and `<= 4.4e-16` scale invariance across 5 decades), added frequency-weight parity and extreme-scale finiteness tests plus `docs/MODELS.md` scaling/Hellinger clarifications under `SCHEMA_VERSION = 72`. Left unticked pending user decision on undecayed weight semantics (Option A unified Kish vs Option B decay-only Kish) and the coordinator's single `SCHEMA_VERSION` `72 -> 73` `macos-aarch64` fixture freeze (`DELEGATION-2026-12-06.md` §6). *Trial (2026-12-09, `trials-trees`, Fable's question under A6):* the classifier needs `w2` once per active leaf and class, not per observer: a row of class `c` updates `obs[f*nc+c]` for every `f` with one weight and the observers are allocated and dropped as one, so every observer of a class holds one weight to the bit (`each_class_has_one_observed_weight_across_its_observers`, weights 0.05-5 under a cap that deactivates leaves); the leaf's `counts` cannot stand in (a child inherits counts it never observed, a reactivated leaf restarts its observers). So `GaussianObs` stays 40 B and the leaf gains `8 C` B while its observers live. The regressor's `QoSlot` does need its own `w2`: a candidate child is a union of slots, and a per-leaf ratio `W_L W2/W` in its place is exact only at one weight (`py/w2_regressor.py` in `.claude/coord/post-release/trials-trees/`: decay with a trending feature, left child Kish `n` 192 exact against 28.7, `t` 4.80 against 2.09; `exp(3x)` importance weights, 817 against 211).
+- [x] 606. **Hoeffding trees under weights and decay** (2026-12-04, after the release; field report). A design: river's trees read weights as frequencies too; decide what a decayed weight means to a split's bound, with river as the oracle where it computes the quantity. *Part (delegate/2026-12-06):* completed the empirical `river 0.26.1` oracle study and exact Kish/lazy-decay design in `docs/records/TREES-AND-ENSEMBLES-DESIGN.md` §3 (exact weighted Hoeffding exponent $n_{\text{kish}} = W^2 / W_2$, reliability variance $S/(W - W_2/W)$, Kish two-sample $t$-test, $O(1)$ per-slot lazy decay, `0/20` pure-noise false splits vs `20/20` under `w=100` frequency weights, abrupt drift recovery `5.6% -> 99.6%` clf / `1.96 -> 0.26` reg MAE, and `<= 4.4e-16` scale invariance across 5 decades), added frequency-weight parity and extreme-scale finiteness tests plus `docs/MODELS.md` scaling/Hellinger clarifications under `SCHEMA_VERSION = 72`. Left unticked pending user decision on undecayed weight semantics (Option A unified Kish vs Option B decay-only Kish) and the coordinator's single `SCHEMA_VERSION` `72 -> 73` `macos-aarch64` fixture freeze (`DELEGATION-2026-12-06.md` §6). *Trial (2026-12-09, `trials-trees`, Fable's question under A6):* the classifier needs `w2` once per active leaf and class, not per observer: a row of class `c` updates `obs[f*nc+c]` for every `f` with one weight and the observers are allocated and dropped as one, so every observer of a class holds one weight to the bit (`each_class_has_one_observed_weight_across_its_observers`, weights 0.05-5 under a cap that deactivates leaves); the leaf's `counts` cannot stand in (a child inherits counts it never observed, a reactivated leaf restarts its observers). So `GaussianObs` stays 40 B and the leaf gains `8 C` B while its observers live. The regressor's `QoSlot` does need its own `w2`: a candidate child is a union of slots, and a per-leaf ratio `W_L W2/W` in its place is exact only at one weight (`py/w2_regressor.py` in `.claude/coord/post-release/trials-trees/`: decay with a trending feature, left child Kish `n` 192 exact against 28.7, `t` 4.80 against 2.09; `exp(3x)` importance weights, 817 against 211). *Done (2026-12-09, `post-606`, option A, the user's under A6):* unified Kish under `merit_preprune` for both trees: the Hoeffding bound's `n`, the regressor's t test (`kish_t2`: `n_l = W_l^2/W2_l`, pooled `(S_l n_l/W_l + S_r n_r/W_r)/(n_l+n_r-2)`) and `min_child_weight` read `W^2/W2`; the variances (classifier NB and split observers via `var_w2`/`cdf_w2`, regressor merit via `variance_reduction_kish`) read `S/(W - W2/W)`. Unit weights give the old numbers to the bit (`kish_reads_unit_weights_as_counts_to_the_bit`, both trees). `merit_preprune=false` (river's rule), `hat`, `arf` and `amrules` keep frequency reads (they pass `w2 = n`). Layout: `ClfLeaf.w2` (one per class, while the observers live, last field, skipped when empty), `QoSlot.w2` (40 -> 48 B); both counted by `max_state_bytes` (`the_cap_charges_each_classes_w2`, `the_cap_charges_each_slots_w2`). Ensemble resampling `k` is a frequency (`step_repeated_into`: `k w`, `k w^2`), which the ensemble oracle's tier 3 caught. Tests first: the trial's two cases against hand definitions (`a_cuts_kish_n_and_t_are_its_rows_own_where_weights_move_with_x`, within 1e-12/1e-9), scale invariance at 64x, heavy-weight noise (Kish 1 leaf on 5 seeds, frequency splits on 4+), rule 9 edges; Python `TestHoeffdingTreeClassifierReadsWeightsAsImportances` (numpy `cov(aweights)` + scipy at lognormal weights; river's NB leaf at unit weights); the longhand regressor reference in `test_hoeffding_tree_regressor.py` reads Kish. A v72 state loads with `w2 = W` (`< 73`); rule 5's fifty-sixth exception (the user, 2026-12-09): the tree fixtures' classifier `p_*` continue within 3e-4 (core) / 8e-4 (bank), measured 1.09e-4 / 2.95e-4, class and regressor to the bit. 73 core + bank fixtures regenerated, with a `w2 != W` form frozen; core goldens regenerated. Cost (M4 Pro, 200k rows, 8 features, load 9-11): regressor 118 -> 121 ns/row unit, 135 -> 140 weighted; classifier 124 -> 131 and 124 -> 132; memory `+8 C` B per active classifier leaf, `+8` B per regressor slot. Not done (follow-ups): `grace_period` and `nb_threshold` still count weight; `predict_scales` still `S/(W-1)`; `hat`/`arf`/`amrules` carry the 8 B slot w2 unused. *Released files (the user's "B", 2026-12-09):* a tree file of 2.1.0 switches to the Kish reading on load (not option (a), keeping the frequency reading for old states). On the probe's weighted rows its later splits differ from the release's own continuation (classifier `class` on 1 row, `p_*` 2.3e-2; regressor `pred_y` 3.1e-1 of `1+|v|`, macOS arm64), so both trees are in `DECLARED` since 2.1.0 under `KISH_FROM_LOAD` with no bound on their predictions: weights, clocks and withheld reasons held to the bit, every number a number where the release's is. Exception 56 is unchanged; it covers the frozen v72 fixtures.
 - [x] 607. **`expectile` and `glm`: `solve_every` and `standardize`** (2026-12-04, after the release; field report). Speed and a feature; with glm's rank-one update, already queued after the release. *Built in part* (2026-12-09, branch `post-607`; scratch and the design `.claude/coord/post-release/607/STATE.md`). **`expectile`'s `solve_every` and `max_rows_between_solves`**, with `huber`'s meaning (clock since the last solve on the stamps, a row cap on rows with weight, the first period by the weight's share for a given cadence in (0, 1e18), a row of weight 0 never solves and is no row of the cap); left out, every row solves, so every output and state is bit-identical (ewridge's default is by weight; here every row, stated). A due solve solves the targets that learned since their last; a target with no fit solves on each row; the refit runs when due and marks its target fresh; a window refits on the cadence alone, its fit the window's as of the last solve. State: cfg `solve_every`/`max_rows_between_solves` and `schedule` {since, rows, weight, first_period, stale}, each absent when unused, so no fixture moved; new cases `expectile_cadence` (mid-period, a target waiting) and `expectile_first_period`, held by `the_cadence_forms_are_written`. Tests: `expectile/schedule_tests.rs` (a longhand recursion solved by `crate::oracle`'s LU every k rows, to 1e-9, k 2-9, decay and ridge; the row cap and rows of weight 0; the first period's rows; the window's solves against the LU's exact fit; mid-period saves to the bit; refusals; the refit); `model_contract` `expectile_cadence`; `tests/test_expectile_solve_every.py` (statsmodels `RLM`/`MQuantileNorm` for a window at each solve and the first rows' refit, `WLS` at one half, the batch fit's sampling error under decay at a solve every 25 rows, bit-identity when absent, chunks and saves, rows of weight 0, refusals). Speed (arm64, load 11-17): k=20 one pass 1,814 -> 283 ns/row at a solve every 25 clock units, window of 500 at k=5 25,843 -> 5,270 at 10 (CHANGELOG *Performance*). **The rest built** (2026-12-09, the user: "Make the principled choices", Fable's OPINION-607-611): Q1 `expectile` `standardize: bool = True` (True today to the bit; False the raw-unit ridge, no moments kept; at tau=0.5 `expectile(ridge=r)` is `ewridge(ridge=2r)`, held both ways). Q2 `glm` `standardize: bool | None`, the builder's default True (the spread about the mean), False raw, None the 2.1.0 mean square, which a spec without the key means (2.1.0 banks load with their specs or `standardize=None` and continue to the bit); held to scikit-learn's Poisson/Gamma/Tweedie regressors (StandardScaler mapped back, raw, root-mean-square) at the refit; a constant feature's spread in a refit buffer is exactly 0; batch fit shift-free to 5e-14, the one pass to 3e-5 (the re-solve's intercept hold). Moves: `glm.*`. Q3 `glm` `solve_every` option A (held coefficients, a decayed block of guarded steps from the last factor, one Fisher pass a solve; inverse/power refused; starts after the level and the refit), plus the block's information line (a solve once the block holds k/16 of leverage, about n_eff/16 rows), which the burst test asked for (0.4 overshoot without it, 0.009 with); definition against an LU longhand, statsmodels within 0.017 SE of the per-row gap at 10k and 0.004 at 100k, 0 runaways in 100 seeds a family. Timing: glm k=20 3,674 -> 1,491 / 832 / 749 ns at solve_every 5 / 25 / 100. Fixtures expectile_raw_ridge, glm_standardized, glm_raw_ridge, glm_cadence, glm_cadence_first_period. Open: `canonical_links.covariate_order` past its ledger under the new default (0.515 / 0.325 against 0.459 / 0.232), its hash not rerun.
 - [ ] 608. **The Hoeffding classifier's adaptive leaf on sparse, unbalanced data** (2026-12-04, after the release; field report). Model quality of a new kind; river's behaviour on the same stream is the oracle, taken first. *Part (delegate/2026-12-06):* completed the empirical `river 0.26.1` oracle study across 40+ sparse/unbalanced regimes and 4 real datasets in `docs/records/TREES-AND-ENSEMBLES-DESIGN.md` §3.5, and landed the `SCHEMA_VERSION = 72` cold `-inf` overflow fallback in `hoeffding_tree_classifier` (`nb_log_score_finite_terms` / `score_nb_overflow_fallback` so tiny-variance sparse feature spikes match `river` or fall back to majority shares instead of withholding `not_identified`/`NaN`, zero extra state, zero moves on normal streams). Left unticked pending user decisions on the `SCHEMA_VERSION 72 -> 73` Zero-Inflated Hurdle NB (`+24` B/observer exact Welford nonzero stats, fixing the $O(1/p_0)$ variance-ratio explosion shared with `river`: `+18–43` pp balanced accuracy, `2–14x` lower log-loss, bit-identical on dense non-zero streams) and `acc_ge` vs `brier` adaptive switching (`DELEGATION-2026-12-06.md` §6). *Trial (2026-12-09, `trials-trees`, Fable's oracle under A6):* a single-leaf oracle from scikit-learn (`BernoulliNB` on `x != 0` times `GaussianNB` on each feature's nonzero values) agrees with a longhand of the hurdle design to 1.4e-15 at `m = 0, nu_0 = 0` and to 1.6e-15 at `m = 2` centred at 1/2 (that is `alpha = 1`); `py/hurdle_oracle.py` in `.claude/coord/post-release/trials-trees/`. The oracle supports `m = 2` only as Laplace's strength: its prior is centred at 1/2, not at the leaf's pooled rate, and it has no variance shrinkage (`var_smoothing` is a floor), so `nu_0 = 5` is not the oracle's. On held-out log loss (6 sparse streams, leaves of 60/200/1000 rows, 20 seeds) any hurdle with `m > 0` beats 2.1.0's leaf 2-20x; `m = 0` and `nu_0 = 0` each fail somewhere (sparse_bin at 60 rows 1.48 against 0.30; sparse_burst at 200, 0.51 against 0.16); the loss is flat over `m` 2-8 and `nu_0` 5-20, and the Laplace centre ties or beats the pooled one in 15 of 18 cells (the pooled one has the higher balanced accuracy). The record leaves out 0/1 indicators: their nonzero part has no spread, so the Gaussian factor must be dropped where every nonzero value is one constant. The reserve can be charged only to features that have shown both kinds of value: until then a class's nonzero statistics are its full ones (all nonzero) or empty (all zero), so allocating them at the first mixed row is exact (eager and lazy agree to the bit, non-unit weights); the leaf's bytes then grow at most `k` times, so the cap check runs at that event.
 - [x] 609. **`Bank::drain_to(clock)`** (2026-12-04, after the release; field report). A checkpoint carries rows whose wait has run out, and a sentinel row is the only way to release them; a call that advances the clock to a time, releases what has matured and learns nothing else. *Done (delegate/2026-12-06):* `Bank::drain_to` / `ModelBank.drain_to`, no state change; record: `docs/records/DELEGATION-2026-12-06.md` §6.

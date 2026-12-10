@@ -854,6 +854,7 @@ fn each_class_has_one_observed_weight_across_its_observers() {
             let Some(obs) = leaf.obs.as_deref() else {
                 continue;
             };
+            assert_eq!(leaf.w2.len(), nc, "row {i}: one w2 per class");
             for cc in 0..nc {
                 let w0 = obs[cc].n;
                 for f in 1..k {
@@ -871,4 +872,293 @@ fn each_class_has_one_observed_weight_across_its_observers() {
         "every leaf's observers saw all its counts"
     );
     assert!(checked > 100);
+}
+
+// ---------------------------------------------------------------------------
+// PLAN 606: Kish's effective sample size in the split, and the
+// reliability-weights variance.
+
+/// The rows of each class at a root that never splits, with weights from
+/// 0.05 to 5: the leaf's `w2` per class is the rows' `sum w^2`, each
+/// observer's variance is the reliability-weights form `sum w (x - m)^2 /
+/// (W - W2 / W)` computed in two passes from the rows (numpy's
+/// `cov(aweights=...)`), and naive Bayes's probabilities are those of the
+/// definition, `softmax(ln(W_c / W) + sum_f ln N(x_f; m_cf, v_cf))`.
+#[test]
+fn a_leafs_w2_and_variances_are_its_rows_own() {
+    let (k, nc) = (2, 3);
+    let cfg = HoeffdingTreeClassifierCfg {
+        n_features: k,
+        n_classes: nc,
+        grace_period: 1e12,
+        leaf_prediction: LeafPrediction::NaiveBayes,
+        ..Default::default()
+    };
+    let mut m = HoeffdingTreeClassifier::new(cfg).unwrap();
+    let mut s = 606u64;
+    let mut rows: Vec<Vec<(Vec<f64>, f64)>> = vec![Vec::new(); nc];
+    for _ in 0..900 {
+        let c = ((lcg(&mut s) + 1.0) * 1.5).min(2.0) as usize;
+        let x: Vec<f64> = (0..k)
+            .map(|f| lcg(&mut s) + (c * (f + 1)) as f64 * 0.3)
+            .collect();
+        let w = 0.05 + 4.95 * (lcg(&mut s) + 1.0) / 2.0;
+        m.step(&x, &[Some(c as f64)], 1.0, w);
+        rows[c].push((x, w));
+    }
+    let leaf = &m.leaves[0];
+    let obs = leaf.obs.as_deref().unwrap();
+    let rel = |a: f64, b: f64| (a - b).abs() / b.abs();
+    let mut def = vec![(0.0, vec![(0.0, 0.0); k]); nc];
+    for c in 0..nc {
+        let w: f64 = rows[c].iter().map(|r| r.1).sum();
+        let w2: f64 = rows[c].iter().map(|r| r.1 * r.1).sum();
+        assert!(rel(leaf.w2[c], w2) < 1e-12, "class {c}");
+        def[c].0 = w;
+        for f in 0..k {
+            let mean = rows[c].iter().map(|r| r.1 * r.0[f]).sum::<f64>() / w;
+            let ss: f64 = rows[c].iter().map(|r| r.1 * (r.0[f] - mean).powi(2)).sum();
+            let var = ss / (w - w2 / w);
+            let o = &obs[f * nc + c];
+            assert!(
+                rel(o.var_w2(leaf.w2[c]), var) < 1e-10,
+                "class {c} feature {f}"
+            );
+            // River's frequency form is another number here.
+            assert!(rel(o.var(), var) > 1e-4, "class {c} feature {f}");
+            def[c].1[f] = (mean, var);
+        }
+    }
+    let probe = [0.4, 0.9];
+    let tot: f64 = def.iter().map(|d| d.0).sum();
+    let log: Vec<f64> = def
+        .iter()
+        .map(|(w, fs)| {
+            (w / tot).ln()
+                + fs.iter()
+                    .zip(probe)
+                    .map(|(&(mu, v), x)| {
+                        -0.5 * (2.0 * std::f64::consts::PI * v).ln() - (x - mu).powi(2) / (2.0 * v)
+                    })
+                    .sum::<f64>()
+        })
+        .collect();
+    let mx = log.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+    let norm: f64 = log.iter().map(|l| (l - mx).exp()).sum();
+    let got = m.predict(&probe, 1.0);
+    for (c, l) in log.iter().enumerate() {
+        let want = (l - mx).exp() / norm;
+        assert!(
+            (got.pred[1 + c] - want).abs() < 1e-12,
+            "p_{c}: {} against {want}",
+            got.pred[1 + c]
+        );
+    }
+}
+
+/// At unit weights each class's `w2` is its weight to the bit, and so every
+/// Kish form is its frequency form: `n = W (W / W2) = W`, `s / (n - w2 / n)
+/// = s / (n - 1)`.
+#[test]
+fn kish_reads_unit_weights_as_counts_to_the_bit() {
+    let mut m = HoeffdingTreeClassifier::new(HoeffdingTreeClassifierCfg {
+        grace_period: 1e12,
+        ..default_cfg(3, 2)
+    })
+    .unwrap();
+    let mut s = 3u64;
+    for _ in 0..777 {
+        let x: Vec<f64> = (0..3).map(|_| lcg(&mut s)).collect();
+        let c = f64::from(u8::from(x[0] + 0.3 * lcg(&mut s) > 0.0));
+        m.step(&x, &[Some(c)], 1.0, 1.0);
+    }
+    let leaf = &m.leaves[0];
+    let obs = leaf.obs.as_deref().unwrap();
+    for c in 0..2 {
+        assert_eq!(leaf.w2[c].to_bits(), obs[c].n.to_bits());
+        let w = obs[c].n;
+        assert_eq!(
+            crate::hoeffding_tree_regressor::qo::kish_n(w, leaf.w2[c]).to_bits(),
+            w.to_bits()
+        );
+        for f in 0..3 {
+            let o = &obs[f * 2 + c];
+            assert_eq!(o.var_w2(leaf.w2[c]).to_bits(), o.var().to_bits());
+            assert_eq!(o.cdf_w2(0.1, leaf.w2[c]).to_bits(), o.cdf(0.1).to_bits());
+            assert_eq!(
+                o.log_pdf_w2(0.1, leaf.w2[c]).to_bits(),
+                o.log_pdf(0.1).to_bits()
+            );
+        }
+    }
+}
+
+/// Pure noise at weight 100 with an attempt every row (`grace_period` 50),
+/// the record's case: river's frequency weights (`merit_preprune = false`)
+/// read each row as 100 and split; Kish's `n` splits none. And a weight's
+/// scale is no evidence: weights and `grace_period` times 64 grow the same
+/// tree as at 1 under the pre-prune.
+#[test]
+fn heavy_weights_split_no_noise_under_kish() {
+    let grow = |seed: u64, w: f64, gp: f64, preprune: bool, signal: bool| {
+        let cfg = HoeffdingTreeClassifierCfg {
+            grace_period: gp,
+            delta: 1e-4,
+            merit_preprune: preprune,
+            ..default_cfg(4, 2)
+        };
+        let mut m = HoeffdingTreeClassifier::new(cfg).unwrap();
+        let mut s = seed;
+        let mut classes = Vec::new();
+        for _ in 0..1500 {
+            let x: Vec<f64> = (0..4).map(|_| lcg(&mut s)).collect();
+            let noise = lcg(&mut s);
+            let c = if signal {
+                x[0] + 0.5 * noise > 0.0
+            } else {
+                noise > 0.0
+            };
+            let out = m.step(&x, &[Some(f64::from(u8::from(c)))], 1.0, w);
+            classes.push(out.pred[0].to_bits());
+        }
+        (m.n_leaves(), classes)
+    };
+    let mut river_split = 0;
+    for seed in 1..=5 {
+        assert_eq!(grow(seed, 100.0, 50.0, true, false).0, 1, "seed {seed}");
+        river_split += usize::from(grow(seed, 100.0, 50.0, false, false).0 > 1);
+    }
+    assert!(
+        river_split >= 4,
+        "frequency weights split noise: {river_split} of 5"
+    );
+    let (l1, c1) = grow(9, 1.0, 50.0, true, true);
+    let (l64, c64) = grow(9, 64.0, 50.0 * 64.0, true, true);
+    assert!(l1 > 1, "the signal splits");
+    assert_eq!(l1, l64);
+    assert_eq!(c1, c64);
+}
+
+/// A state of schema 72 keeps no squared weights: each leaf with observers
+/// loads with `w2 = W` for each class, a leaf without them is unchanged,
+/// and a state of 73 without them is refused.
+#[test]
+fn a_schema_72_state_loads_with_its_w2_seeded() {
+    let (k, nc) = (3, 2);
+    let mut m = HoeffdingTreeClassifier::new(HoeffdingTreeClassifierCfg {
+        grace_period: 40.0,
+        ..default_cfg(k, nc)
+    })
+    .unwrap();
+    let mut s = 11u64;
+    for _ in 0..2000 {
+        let x: Vec<f64> = (0..k).map(|_| lcg(&mut s)).collect();
+        let c = f64::from(u8::from(x[0] > 0.1));
+        m.step(&x, &[Some(c)], 1.0, 2.5);
+    }
+    assert!(m.leaves.len() > 1);
+    let mut old = m.clone();
+    for lf in &mut old.leaves {
+        lf.w2 = Vec::new();
+    }
+    let as_73 = old.state();
+    assert!(
+        HoeffdingTreeClassifier::restore(&as_73).is_err(),
+        "73 without w2"
+    );
+    let as_72 = State {
+        schema_version: 72,
+        model: as_73.model,
+    };
+    let back = HoeffdingTreeClassifier::restore(&as_72).unwrap();
+    let mut seen = 0;
+    for lf in &back.leaves {
+        match lf.obs.as_deref() {
+            Some(obs) => {
+                let want: Vec<u64> = obs[..nc].iter().map(|o| o.n.to_bits()).collect();
+                assert_eq!(lf.w2.iter().map(|v| v.to_bits()).collect::<Vec<_>>(), want);
+                seen += 1;
+            }
+            None => assert!(lf.w2.is_empty()),
+        }
+    }
+    assert!(seen > 0);
+    // A leaf without observers writes no `w2`: the old form.
+    let bytes = rmp_serde::to_vec_named(
+        &HoeffdingTreeClassifier::new(default_cfg(k, nc))
+            .unwrap()
+            .state(),
+    )
+    .unwrap();
+    assert!(
+        !bytes.windows(3).any(|w| w == b"\xa2w2"),
+        "an unlearned root writes no w2"
+    );
+}
+
+/// Each class's `w2` is 8 bytes of an active leaf's reserve, `40 k C + 8 C`:
+/// a cap that held one leaf's observers without them holds none now, and
+/// one that holds them is never passed.
+#[test]
+fn the_cap_charges_each_classes_w2() {
+    let (k, nc) = (4, 3);
+    assert_eq!(clf_obs_reserve(k, nc), (40 * k * nc + 8 * nc) as u64);
+    let without = clf_struct_bytes(nc, 1, 0) + (40 * k * nc) as u64;
+    assert!(
+        HoeffdingTreeClassifier::new(HoeffdingTreeClassifierCfg {
+            max_state_bytes: Some(without),
+            ..default_cfg(k, nc)
+        })
+        .is_err()
+    );
+    let cfg = HoeffdingTreeClassifierCfg {
+        max_state_bytes: Some(without + (8 * nc) as u64),
+        ..default_cfg(k, nc)
+    };
+    assert_eq!(cfg.min_state_bytes(), without + (8 * nc) as u64);
+    assert!(HoeffdingTreeClassifier::new(cfg).is_ok());
+}
+
+/// An ensemble's resampling count `k` is a frequency: `k` copies of a row
+/// at weight `w` add `k w` and `k w^2` (Kish's `n` counts `k` rows), the
+/// state `k` single steps make, where one row at weight `k w` adds `(k
+/// w)^2` and counts one.
+#[test]
+fn a_resampling_count_is_k_rows_to_kish() {
+    let cfg = HoeffdingTreeClassifierCfg {
+        grace_period: 1e12,
+        ..default_cfg(2, 2)
+    };
+    let (mut once, mut each, mut heavy) = (
+        HoeffdingTreeClassifier::new(cfg.clone()).unwrap(),
+        HoeffdingTreeClassifier::new(cfg.clone()).unwrap(),
+        HoeffdingTreeClassifier::new(cfg).unwrap(),
+    );
+    let mut s = 1u64;
+    let mut out = Step::default();
+    for _ in 0..200 {
+        let x = [lcg(&mut s), lcg(&mut s)];
+        let y = [Some(f64::from(u8::from(x[0] > 0.0)))];
+        once.step_repeated_into(&x, &y, 1.0, 1.0, 3, &mut out);
+        for _ in 0..3 {
+            each.step(&x, &y, 1.0, 1.0);
+        }
+        heavy.step(&x, &y, 1.0, 3.0);
+    }
+    assert_eq!(once.leaves[0].w2, each.leaves[0].w2);
+    assert_eq!(once.leaves[0].counts, each.leaves[0].counts);
+    let w2_heavy: Vec<f64> = heavy.leaves[0].w2.clone();
+    assert_eq!(
+        w2_heavy
+            .iter()
+            .zip(&once.leaves[0].w2)
+            .map(|(a, b)| a / b)
+            .collect::<Vec<_>>(),
+        vec![3.0, 3.0]
+    );
+    assert!(once.pending_w2.is_none());
+    assert_eq!(repeated_weights(2.0, 5), (10.0, 20.0));
+    // The bound's weight at a boosting rate's largest count stays finite.
+    let (w, w2) = repeated_weights(1e100, 10_000);
+    assert!(w == 1e104 && w2.is_finite() && w2 > 0.0);
 }
