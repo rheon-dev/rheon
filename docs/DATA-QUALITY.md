@@ -370,16 +370,16 @@ The audit catches `x1` repeating on 86% of rows (`7.79` standard errors above it
 <a id="scales_apart"></a>
 <a id="ridge_shrinks"></a>
 
-**Models that do not center features lose accuracy when a feature's mean dwarfs its spread, and unstandardized ridge penalties over-shrink tiny-unit features.** A price near 5,000 moving by ~1 per row has a level 5,000 times its spread; a fractional return with standard deviation 0.001 has variance `1e-6`. Four models never center features internally: `rls`, `ftrl`, `glm`, and `expectile`. Three others (`kalman`, `sgd`, `pa`) skip centering when `standardize=False` or `fit_intercept=False`. Once a feature's offset or scale ratio exceeds a model's tolerance, accuracy degrades sharply.
+**Models that do not center features lose accuracy when a feature's mean dwarfs its spread, and unstandardized ridge penalties over-shrink tiny-unit features.** A price near 5,000 moving by ~1 per row has a level 5,000 times its spread; a fractional return with standard deviation 0.001 has variance `1e-6`. Two models never center features internally (`rls` and `ftrl`). `glm` keeps an uncentered Gram matrix even under its default `standardize=True`, which centers only its slope penalty. `kalman`, `sgd`, and `pa` skip centering when `standardize=False` or `fit_intercept=False`, and `expectile` skips centering when `fit_intercept=False`. Once a feature's offset or scale ratio exceeds a model's tolerance, accuracy degrades sharply.
 
 | code | severity | fires when |
 |---|---|---|
 | `level_over_spread` | warning | a feature's `abs(mean) / std` exceeds the threshold for an uncentered model (see per-model limits) |
 | `level_over_spread` | info | `abs(mean) / std` exceeds `1e6` on a model that centers features (the model itself loses nothing, though upstream arithmetic on raw values may lose precision) |
-| `scales_apart` | warning | the ratio of the widest to narrowest feature spread exceeds the threshold for a model sharing one step size across columns (see per-model limits) |
-| `ridge_shrinks` | warning | on `ewridge`, `huber`, `quantile`, or `expectile` without `standardize`, the smallest ridge penalty is at least 25% of a feature's variance, shrinking that coefficient by a fifth or more |
+| `scales_apart` | warning | the ratio of the widest to narrowest feature spread exceeds the threshold for a model whose fit is not scale-free (see per-model limits) |
+| `ridge_shrinks` | warning | on `ewridge`, `huber`, `quantile`, or `expectile` without `standardize` (on the default mean scale), the smallest ridge penalty is at least 25% of a feature's variance, shrinking that coefficient by a fifth or more; `expectile` defaults to `standardize=True`, and `glm` is excluded because its ridge sits on the sum scale |
 
-Each per-model limit is the highest ratio at which out-of-sample R² dropped by no more than `0.05` across half-lives of 20, 200, and infinite. Because `rls`'s prior decays alongside its sums, its level threshold scales dynamically as `0.9·sqrt(W/delta_left)`, where `W` is the fit's accumulated weight and `delta_left` is the remaining undecayed prior. To prevent false alarms on small groups, `level_over_spread` and `scales_apart` fire only when the observed ratio lies at least 5 standard errors beyond chance variation for that group size. For `ridge_shrinks`, a ridge equal to one quarter of feature variance cost `0.02` to `0.03` in R², while a ridge equal to the full variance cost `0.14`:
+Each per-model limit is the highest ratio at which out-of-sample R² (or expectile skill) dropped by no more than `0.05` across half-lives of 20, 200, and infinite. Because `rls`'s prior decays alongside its sums, its level threshold scales dynamically as `0.9·sqrt(W/delta_left)`, where `W` is the fit's accumulated weight and `delta_left` is the remaining undecayed prior. To prevent false alarms on small groups, `level_over_spread` and `scales_apart` fire only when the observed ratio lies at least 5 standard errors beyond chance variation for that group size. For `ridge_shrinks`, a ridge equal to one quarter of feature variance cost `0.02` to `0.03` in R², while a ridge equal to the full variance cost `0.14`:
 
 | model | level limit | spread-ratio limit |
 |---|---|---|
@@ -390,11 +390,15 @@ Each per-model limit is the highest ratio at which out-of-sample R² dropped by 
 | `kalman`, `fit_intercept=False` | 15 | — |
 | `sgd`, `fit_intercept=False` | 2 | — |
 | `pa`, `fit_intercept=False` | 15 | — |
-| `glm` | 10 | 15 |
+| `glm` (default `standardize=True`) | `1e6` | — |
+| `glm`, `standardize=False` | `1e6` | 15 |
+| `glm`, `standardize=None` | 10 | — |
+| `glm`, `fit_intercept=False` (`standardize=True` or `None`) | 8 | — |
 | `rls` | `0.9·sqrt(W/delta_left)` | 30 |
-| `expectile` | `1e5` | `1e6` |
+| `expectile`, `fit_intercept=False` (default `standardize=True`) | 250 | `1e6` |
+| `expectile`, `fit_intercept=False` (`standardize=False` or `ridge=0`) | `1e6` | `1e6` |
 
-Models that center features internally (`ewridge`, `lasso`, `huber`, `quantile`, plus default `standardize=True` on `kalman`, `sgd`, and `pa`) lost zero accuracy up to level-to-spread ratios of `1e14` and scale ratios of `1e8`. The only caveat is unstandardized ridge shrinkage, which `ridge_shrinks` catches.
+Models that center features internally (`ewridge`, `lasso`, `huber`, `quantile`, `expectile` with an intercept, plus default `standardize=True` on `kalman`, `sgd`, and `pa`) lost zero accuracy up to level-to-spread ratios of `1e12` to `1e14` and scale ratios of `1e8`. The only caveat is unstandardized ridge shrinkage, which `ridge_shrinks` catches. Under its default `standardize=True` with an intercept, `glm` centers its slope penalty and stays scale-free to `1e8`, while its uncentered Gram matrix holds precision through `1e6` before losing accuracy past `3e6`. Without an intercept, `expectile` solves an uncentered system whose Cholesky pivot floor fails past `1e6`, and its default standardized ridge penalizes raw mean squares past `250`.
 
 See [A level far above its spread](explanation/how-data-quality-checks-work.md#a-level-far-above-its-spread) for why large offsets erode precision, distort `rls`'s prior, and stall step-size optimizers.
 
@@ -477,7 +481,7 @@ ewridge  R² 0.578
 
 On raw inputs, `rls` achieves R² `0.005` and `sgd` drops to `−0.12`. Although per-step rate capping prevents `sgd` from diverging (uncapped R² was `−2e9`), every gradient step gets consumed by the 5,000 offset instead of learning slopes. For `rls`, its prior (`delta = 1`) pins both slopes near zero: `price`'s variation is swamped by its offset from the intercept, and `ret`'s total information `n·s²` is only `0.02` against `delta = 1`. A direct NumPy ridge solve with the exact same prior produces the identical `0.00487`, confirming that the prior — rather than floating-point error — caused the collapse. Fixing only `price` yields R² `0.435` and fixing only `ret` yields `0.149`; both fixes are needed. Meanwhile `ewridge` drops from the `0.576` ceiling to `0.541` because its unstandardized ridge shrinks half of `ret`'s slope. After subtracting the initial price and scaling returns into thousandths, `check()` returns zero findings and all three models reach R² `0.57` to `0.58`.
 
-**What to do.** Subtract a reference level before the bank (such as `pl.col("price") - pl.col("price").first()` or a fixed benchmark), or take first differences with `diff()` when changes are what matter ([Random walks](#random-walks)). Rescale features to comparable spreads manually or with streaming standardization ([Scale a feature by its spread](how-to/scale-a-feature-by-its-spread.md)), or enable `standardize=True` (already the default on `kalman`, `sgd`, and `pa`, and optional on `ewridge`, `huber`, and `quantile`).
+**What to do.** Subtract a reference level before the bank (such as `pl.col("price") - pl.col("price").first()` or a fixed benchmark), or take first differences with `diff()` when changes are what matter ([Random walks](#random-walks)). Rescale features to comparable spreads manually or with streaming standardization ([Scale a feature by its spread](how-to/scale-a-feature-by-its-spread.md)), or enable `standardize=True` (already the default on `kalman`, `sgd`, `pa`, `glm`, and `expectile`, and optional on `ewridge`, `huber`, and `quantile`).
 
 ## Duplicated and collinear features
 

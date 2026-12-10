@@ -334,51 +334,301 @@ class TestValues:
         assert "set standardize=True, or rescale" in message
 
     def test_glm_is_told_of_an_uncentred_level_and_scales_apart(self):
-        """Review 2026-11-23, PY-13 (1): ``glm`` fits on uncentred ``[1, x]``
-        with its intercept penalized, so a level far above its spread (such as
-        ``x = 50,000 +- 0.3``) collapses predictions to near a constant, and
-        spreads far apart shrink the narrow feature's slope. ``check()`` now
-        reports both past the measured limits (10 and 15) and stays silent on
-        well-scaled features."""
+        """PLAN 692 (updating review 2026-11-23, PY-13 (1)): ``glm`` now
+        defaults to ``standardize=True`` (centring its slope penalty while
+        leaving its Gram ``[1, x]`` uncentred). Across all ``standardize`` and
+        ``fit_intercept`` modes:
+
+        - ``standardize=True, fit_intercept=True`` (default): scale-free
+          (no ``scales_apart``), silent through ``L = 1e6`` (e.g. ``50,000 ± 0.3``),
+          warns ``level_over_spread`` past ``1e6`` without suggesting
+          ``standardize=True``.
+        - ``standardize=False`` (with or without intercept): warns
+          ``level_over_spread`` past ``1e6`` (without suggesting
+          ``standardize=True``) and ``scales_apart`` past ``15`` (suggesting
+          ``standardize=True``); stays out of ``ridge_shrinks`` because its
+          ridge sits on the sum scale.
+        - ``standardize=True, fit_intercept=False``: penalizes raw mean squares,
+          so silent on spreads apart and below ``L = 8``, warns
+          ``level_over_spread`` past ``8`` without suggesting ``standardize=True``.
+        - Legacy ``standardize=None``: penalizes raw mean squares (scale-free);
+          warns past ``10`` with an intercept (suggesting ``standardize=True``)
+          and past ``8`` without an intercept."""
         rng = np.random.default_rng(13)
         n = 1000
         z = rng.normal(0.0, 0.3, size=n)
-        x = 50_000.0 + z
-        y = rng.poisson(np.exp(1.0 + 0.8 * (z / 0.3))).astype(float)
-        spec = rp.spec.glm("g", targets=["y"], features=["x"], family="poisson", half_life=200.0)
-        bank = rp.ModelBank([spec])
-        bank.fit_predict(pl.DataFrame({"x": x, "y": y}))
-        f = bank.check().filter(code="level_over_spread")
-        assert f.height == 1, f
-        row = f.row(0, named=True)
+        y_one = rng.poisson(np.exp(1.0 + 0.8 * (z / 0.3))).astype(float)
+
+        # Default standardize=True: silent at L ~ 1.67e5 (50,000 +- 0.3), warns past 1e6.
+        spec_def = rp.spec.glm(
+            "g", targets=["y"], features=["x"], family="poisson", half_life=200.0
+        )
+        f_mid = cs.findings(pl.DataFrame({"x": 50_000.0 + z, "y": y_one}), [spec_def])
+        assert f_mid.filter(code="level_over_spread").is_empty(), f_mid
+
+        x_far = 5e6 * 0.3 + z
+        f_far = cs.findings(pl.DataFrame({"x": x_far, "y": y_one}), [spec_def]).filter(
+            code="level_over_spread"
+        )
+        assert f_far.height == 1, f_far
+        row = f_far.row(0, named=True)
         assert row["severity"] == "warning"
         assert row["column"] == "x"
         assert row["threshold"] == _check._UNCENTRED_LIMITS["glm"][0]
         assert row["value"] == pytest.approx(
-            abs(float(np.mean(x))) / float(np.std(x, ddof=1)), rel=1e-6
+            abs(float(np.mean(x_far))) / float(np.std(x_far, ddof=1)), rel=1e-6
         )
+        assert "uncentred Gram" in row["message"]
         assert "standardize=True" not in row["message"]
 
-        # Well-scaled features stay silent on level and spread checks.
+        # Two features: default standardize=True is scale-free even at 50x and 1e5x apart,
+        # and stays silent on ridge_shrinks.
         z0, z1 = rng.normal(size=n), rng.normal(size=n)
         y_clean = rng.poisson(np.exp(0.2 + 0.5 * z0 - 0.3 * z1)).astype(float)
-        spec2 = rp.spec.glm(
+        spec2_def = rp.spec.glm(
             "g", targets=["y"], features=["x0", "x1"], family="poisson", half_life=200.0
         )
-        clean_f = cs.findings(pl.DataFrame({"x0": z0, "x1": z1, "y": y_clean}), [spec2])
+        clean_f = cs.findings(pl.DataFrame({"x0": z0, "x1": z1, "y": y_clean}), [spec2_def])
         assert clean_f.filter(pl.col("severity") != "info").is_empty(), clean_f
+        wide_def = cs.findings(pl.DataFrame({"x0": z0, "x1": z1 / 50.0, "y": y_clean}), [spec2_def])
+        assert wide_def.filter(
+            pl.col("code").is_in(["scales_apart", "ridge_shrinks"])
+        ).is_empty(), wide_def
 
-        # Spreads 50x apart fire scales_apart; 5x apart stay silent.
-        wide_f = cs.findings(pl.DataFrame({"x0": z0, "x1": z1 / 50.0, "y": y_clean}), [spec2])
-        sa = wide_f.filter(code="scales_apart")
-        assert sa.height == 1, wide_f
-        assert sa["severity"][0] == "warning"
-        assert sa["column"][0] == "x1"
-        assert sa["threshold"][0] == _check._UNCENTRED_LIMITS["glm"][1]
-        assert "standardize=True" not in sa["message"][0]
+        # standardize=False (with and without intercept): silent at L ~ 1.67e5 and 5x spreads,
+        # warns past 1e6 level (no standardize=True) and past 15x spread (with standardize=True),
+        # and never fires ridge_shrinks (sum-scale ridge).
+        for fit_int in (True, False):
+            spec2_raw = rp.spec.glm(
+                "g",
+                targets=["y"],
+                features=["x0", "x1"],
+                family="poisson",
+                half_life=200.0,
+                standardize=False,
+                fit_intercept=fit_int,
+            )
+            ok_raw = cs.findings(
+                pl.DataFrame({"x0": z0, "x1": z1 / 5.0, "y": y_clean}), [spec2_raw]
+            )
+            assert ok_raw.filter(
+                pl.col("code").is_in(["scales_apart", "ridge_shrinks"])
+            ).is_empty(), (fit_int, ok_raw)
 
-        ok_f = cs.findings(pl.DataFrame({"x0": z0, "x1": z1 / 5.0, "y": y_clean}), [spec2])
-        assert ok_f.filter(code="scales_apart").is_empty(), ok_f
+            wide_raw = cs.findings(
+                pl.DataFrame({"x0": z0, "x1": z1 / 50.0, "y": y_clean}), [spec2_raw]
+            )
+            sa = wide_raw.filter(code="scales_apart")
+            assert sa.height == 1, (fit_int, wide_raw)
+            assert sa["severity"][0] == "warning"
+            assert sa["column"][0] == "x1"
+            assert sa["threshold"][0] == _check._UNCENTRED_LIMITS["glm"][1]
+            assert "standardize=True" in sa["message"][0]
+            assert wide_raw.filter(code="ridge_shrinks").is_empty(), wide_raw
+
+            mid_raw = cs.findings(
+                pl.DataFrame({"x0": z0 + 50_000.0, "x1": z1 + 50_000.0, "y": y_clean}), [spec2_raw]
+            )
+            assert mid_raw.filter(code="level_over_spread").is_empty(), (fit_int, mid_raw)
+
+            far_raw = cs.findings(
+                pl.DataFrame({"x0": z0 + 5e6, "x1": z1 + 5e6, "y": y_clean}), [spec2_raw]
+            ).filter(code="level_over_spread")
+            assert far_raw.height >= 1, (fit_int, far_raw)
+            assert far_raw["severity"][0] == "warning"
+            assert far_raw["threshold"][0] == _check._UNCENTRED_LIMITS["glm"][0]
+            assert "standardize=True" not in far_raw["message"][0]
+
+        # standardize=True, fit_intercept=False: silent below L = 8 and at 50x spreads,
+        # warns past L = 8 without suggesting standardize=True.
+        y_noint = rng.poisson(np.exp(0.4 * (z0 - z1))).astype(float)
+        spec_noint = rp.spec.glm(
+            "g",
+            targets=["y"],
+            features=["x0", "x1"],
+            family="poisson",
+            half_life=200.0,
+            fit_intercept=False,
+        )
+        assert (
+            cs.findings(pl.DataFrame({"x0": z0 + 4.0, "x1": z1 + 4.0, "y": y_noint}), [spec_noint])
+            .filter(code="level_over_spread")
+            .is_empty()
+        )
+        f_noint = cs.findings(
+            pl.DataFrame({"x0": z0 + 20.0, "x1": z1 + 20.0, "y": y_noint}), [spec_noint]
+        ).filter(code="level_over_spread")
+        assert f_noint.height == 2, f_noint
+        assert set(f_noint["severity"]) == {"warning"}
+        assert set(f_noint["threshold"]) == {_check._NO_INTERCEPT_STANDARDIZED_LEVEL["glm"]}
+        assert all("standardize=True" not in m for m in f_noint["message"])
+        assert (
+            cs.findings(pl.DataFrame({"x0": z0, "x1": z1 / 50.0, "y": y_noint}), [spec_noint])
+            .filter(code="scales_apart")
+            .is_empty()
+        )
+
+        # Legacy standardize=None (key omitted): raw mean-square penalty.
+        # Scale-free; warns past L = 10 with intercept (suggesting standardize=True)
+        # and past L = 8 without intercept (without suggesting standardize=True).
+        spec_leg = rp.spec.glm(
+            "g",
+            targets=["y"],
+            features=["x0", "x1"],
+            family="poisson",
+            half_life=200.0,
+            standardize=None,
+        )
+        assert "standardize" not in spec_leg["model"]
+        assert (
+            cs.findings(pl.DataFrame({"x0": z0 + 5.0, "x1": z1, "y": y_clean}), [spec_leg])
+            .filter(code="level_over_spread")
+            .is_empty()
+        )
+        assert (
+            cs.findings(pl.DataFrame({"x0": z0, "x1": z1 / 50.0, "y": y_clean}), [spec_leg])
+            .filter(code="scales_apart")
+            .is_empty()
+        )
+        f_leg = cs.findings(
+            pl.DataFrame({"x0": z0 + 30.0, "x1": z1, "y": y_clean}), [spec_leg]
+        ).filter(code="level_over_spread")
+        assert f_leg.height == 1, f_leg
+        assert f_leg["severity"][0] == "warning"
+        assert f_leg["threshold"][0] == _check._GLM_LEGACY_LEVEL
+        assert "standardize=True" in f_leg["message"][0]
+
+        spec_leg_noint = rp.spec.glm(
+            "g",
+            targets=["y"],
+            features=["x0", "x1"],
+            family="poisson",
+            half_life=200.0,
+            standardize=None,
+            fit_intercept=False,
+        )
+        f_leg_noint = cs.findings(
+            pl.DataFrame({"x0": z0 + 20.0, "x1": z1 + 20.0, "y": y_noint}), [spec_leg_noint]
+        ).filter(code="level_over_spread")
+        assert f_leg_noint.height == 2, f_leg_noint
+        assert set(f_leg_noint["threshold"]) == {_check._NO_INTERCEPT_STANDARDIZED_LEVEL["glm"]}
+        assert all("standardize=True" not in m for m in f_leg_noint["message"])
+
+    def test_expectile_centres_with_an_intercept_and_holds_no_intercept_limits(self):
+        """PLAN 692: with ``fit_intercept=True`` (default), ``expectile``
+        centres its moments via Welford's recursion (and ``centred_wls`` in
+        refits/windows) for both ``standardize=True`` and ``standardize=False``:
+        it emits no ``level_over_spread`` warning (only ``info`` past ``1e6``)
+        and no ``scales_apart`` warning (raw-unit ridge shrinkage under
+        ``standardize=False`` is caught by ``ridge_shrinks``). Without an
+        intercept, it solves uncentred ``G = E[x x']`` with a ``1e-12`` pivot
+        floor: ``standardize=True`` with nonzero ridge warns past ``L = 250``
+        and ``S = 1e6``, while ``standardize=False`` or ``ridge=0`` warns past
+        ``L = 1e6`` and ``S = 1e6``."""
+        rng = np.random.default_rng(15)
+        n = 1000
+        z0, z1 = rng.normal(size=n), rng.normal(size=n)
+        y = 0.5 + z0 + 0.5 * z1 + 0.5 * rng.normal(size=n)
+        y_noint = z0 - z1 + 0.5 * rng.normal(size=n)
+
+        # fit_intercept=True: both standardize=True (default) and standardize=False
+        # stay silent at L = 1e5 and emit info (not warning) past 1e6.
+        c = dict(targets=["y"], features=["x0", "x1"], expectile=0.9, half_life=200.0)
+        specs_int = [
+            rp.spec.expectile("std", **c),
+            rp.spec.expectile("raw", standardize=False, **c),
+        ]
+        f_mid = cs.findings(pl.DataFrame({"x0": z0 + 1e5, "x1": z1, "y": y}), specs_int)
+        assert f_mid.filter(code="level_over_spread").is_empty(), f_mid
+
+        f_far = cs.findings(pl.DataFrame({"x0": z0 + 5e6, "x1": z1, "y": y}), specs_int).filter(
+            code="level_over_spread"
+        )
+        assert set(f_far["spec"]) == {"std", "raw"}, f_far
+        assert set(f_far["severity"]) == {"info"}
+        assert set(f_far["threshold"]) == {_check.LEVEL_INFO}
+        assert all("centres it and loses nothing" in m for m in f_far["message"])
+
+        # Spreads 1e7x apart with fit_intercept=True: standardize=True stays quiet
+        # on scales_apart and ridge_shrinks; standardize=False with ridge=0 stays quiet
+        # on scales_apart too, while default ridge=1e-6 triggers ridge_shrinks (not scales_apart).
+        f_sp_std = cs.findings(
+            pl.DataFrame({"x0": z0, "x1": z1 / 1e7, "y": y}),
+            [
+                rp.spec.expectile("std", **c),
+                rp.spec.expectile("raw_r0", standardize=False, ridge=0.0, **c),
+            ],
+        )
+        assert f_sp_std.filter(
+            pl.col("code").is_in(["scales_apart", "ridge_shrinks"])
+        ).is_empty(), f_sp_std
+
+        f_sp_raw = cs.findings(
+            pl.DataFrame({"x0": z0, "x1": z1 / 1e3, "y": y}),
+            [rp.spec.expectile("raw", standardize=False, **c)],
+        )
+        assert f_sp_raw.filter(code="scales_apart").is_empty(), f_sp_raw
+        assert f_sp_raw.filter(code="ridge_shrinks").height == 1, f_sp_raw
+
+        # fit_intercept=False, standardize=True (default, ridge=1e-6):
+        # silent at L = 100 and S = 1e5; warns at L = 500 (limit 250) and S = 5e6 (limit 1e6).
+        cn = dict(c, fit_intercept=False)
+        spec_n_std = rp.spec.expectile("n_std", **cn)
+        assert (
+            cs.findings(
+                pl.DataFrame({"x0": z0 + 100.0, "x1": z1 + 100.0, "y": y_noint}), [spec_n_std]
+            )
+            .filter(code="level_over_spread")
+            .is_empty()
+        )
+        f_n_lvl = cs.findings(
+            pl.DataFrame({"x0": z0 + 500.0, "x1": z1 + 500.0, "y": y_noint}), [spec_n_std]
+        ).filter(code="level_over_spread")
+        assert f_n_lvl.height == 2, f_n_lvl
+        assert set(f_n_lvl["severity"]) == {"warning"}
+        assert set(f_n_lvl["threshold"]) == {_check._NO_INTERCEPT_STANDARDIZED_LEVEL["expectile"]}
+        assert all("standardize=True" not in m for m in f_n_lvl["message"])
+
+        assert (
+            cs.findings(pl.DataFrame({"x0": z0, "x1": z1 / 1e5, "y": y_noint}), [spec_n_std])
+            .filter(code="scales_apart")
+            .is_empty()
+        )
+        f_n_sp = cs.findings(
+            pl.DataFrame({"x0": z0, "x1": z1 / 5e6, "y": y_noint}), [spec_n_std]
+        ).filter(code="scales_apart")
+        assert f_n_sp.height == 1, f_n_sp
+        assert f_n_sp["severity"][0] == "warning"
+        assert f_n_sp["threshold"][0] == _check._UNCENTRED_LIMITS["expectile"][1]
+        assert "standardize=True" not in f_n_sp["message"][0]
+
+        # fit_intercept=False with standardize=False or ridge=0:
+        # silent at L = 500; warns at L = 5e6 (limit 1e6) and S = 5e6 (limit 1e6).
+        specs_n_raw = [
+            rp.spec.expectile("n_raw", standardize=False, **cn),
+            rp.spec.expectile("n_r0", ridge=0.0, **cn),
+        ]
+        assert (
+            cs.findings(
+                pl.DataFrame({"x0": z0 + 500.0, "x1": z1 + 500.0, "y": y_noint}), specs_n_raw
+            )
+            .filter(code="level_over_spread")
+            .is_empty()
+        )
+        f_nr_lvl = cs.findings(
+            pl.DataFrame({"x0": z0 + 5e6, "x1": z1 + 5e6, "y": y_noint}), specs_n_raw
+        ).filter(code="level_over_spread")
+        assert set(f_nr_lvl["spec"]) == {"n_raw", "n_r0"}, f_nr_lvl
+        assert set(f_nr_lvl["severity"]) == {"warning"}
+        assert set(f_nr_lvl["threshold"]) == {_check._UNCENTRED_LIMITS["expectile"][0]}
+        assert all("standardize=True" not in m for m in f_nr_lvl["message"])
+
+        f_nr_sp = cs.findings(
+            pl.DataFrame({"x0": z0, "x1": z1 / 5e6, "y": y_noint}), specs_n_raw
+        ).filter(code="scales_apart")
+        assert set(f_nr_sp["spec"]) == {"n_raw", "n_r0"}, f_nr_sp
+        assert set(f_nr_sp["threshold"]) == {_check._UNCENTRED_LIMITS["expectile"][1]}
+        assert all("standardize=True" not in m for m in f_nr_sp["message"])
 
     def test_no_intercept_standardized_models_are_told_of_a_level_and_not_spreads(self):
         """With ``fit_intercept=False`` and ``standardize=True``, ``kalman``,

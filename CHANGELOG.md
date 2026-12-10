@@ -34,6 +34,28 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **`ModelBank.check()` re-measures its uncentred limits for `glm` and
+  `expectile` under `standardize=True` and `fit_intercept`** (PLAN 692).
+  `expectile` with an intercept centres its moments via Welford's recursion
+  (and `centred_wls` in exact refits and windows), losing no accuracy through
+  level ratios of `1e12` and spread ratios of `1e8`, so it now leaves the
+  uncentred warning table when `fit_intercept=True` (emitting only `info`
+  `level_over_spread` past `1e6`, and `ridge_shrinks` under `standardize=False`
+  as before). Without an intercept (`fit_intercept=False`), `expectile` solves
+  an uncentred system with a `1e-12` pivot floor and warns past `L = 250` under
+  its default standardized ridge (`1e6` under `standardize=False` or `ridge=0`)
+  and past `S = 1e6`. `glm` centres its slope penalty under default
+  `standardize=True` beside an intercept (scale-free to `1e8`) while keeping an
+  uncentred Gram matrix that holds precision through `L = 1e6` before losing
+  accuracy past `3e6`: `check()` now warns past `L = 1e6` (no `scales_apart`)
+  under default `standardize=True`, past `L = 1e6` and `S = 15` (suggesting
+  `standardize=True`) under `standardize=False`, past `L = 8` (scale-free)
+  under `fit_intercept=False` with `standardize=True` or legacy `None`, and
+  past `L = 10` (scale-free, suggesting `standardize=True`) under legacy
+  `standardize=None` with an intercept; `glm` stays out of `ridge_shrinks`
+  because its ridge sits on the sum scale rather than the mean scale. No model
+  output or saved state changes.
+
 - **A window cut from a model's running sums is cut at the row predicted**
   (PLAN 688). `ewridge`, `lasso`, `ar`, `vector_ar`, `ew_cov`, `ew_class`,
   `marginal` and `spectral` keep snapshots of their sums and read a window
