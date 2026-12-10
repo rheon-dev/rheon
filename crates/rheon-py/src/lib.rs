@@ -819,6 +819,18 @@ impl PyModelBank {
             .collect())
     }
 
+    /// Per spec, `(group_key_or_None, held_rows)` waiting for delayed labels.
+    #[allow(clippy::type_complexity)]
+    fn held_counts(slf: &Bound<'_, Self>) -> PyResult<Vec<Vec<(Option<String>, u64)>>> {
+        let this = slf.try_borrow().map_err(|_| busy("held_counts"))?;
+        Ok(this
+            .inner
+            .held_counts()
+            .into_iter()
+            .map(|per_spec| per_spec.into_iter().map(|(k, n)| (k.0, n)).collect())
+            .collect())
+    }
+
     /// Per spec, `{group_key_or_None: count}` of jittered/failed solves.
     #[allow(clippy::type_complexity)]
     fn solve_failures(slf: &Bound<'_, Self>) -> PyResult<Vec<Vec<(Option<String>, u64)>>> {
@@ -1170,6 +1182,69 @@ impl PyModelBank {
             .map_err(PyValueError::new_err)
     }
 
+    /// Per spec: `(clock_dtype_kind, tz, has_clock, has_duration)` so Python
+    /// can validate and convert temporal / integer / float clock arguments
+    /// cleanly for [`Self::drain_to`].
+    #[allow(clippy::type_complexity)]
+    fn clock_dtypes(
+        slf: &Bound<'_, Self>,
+    ) -> PyResult<Vec<(Option<String>, Option<String>, bool, bool)>> {
+        let this = slf.try_borrow().map_err(|_| busy("clock_dtypes"))?;
+        let dtypes = this.inner.clock_dtypes();
+        Ok(this
+            .inner
+            .specs()
+            .iter()
+            .enumerate()
+            .map(|(si, spec)| {
+                let has_clock = spec.clock.is_some();
+                let has_duration = spec.clock_spans().iter().any(|(_, sp)| sp.is_duration());
+                let (kind, tz) = match dtypes.get(si).and_then(Option::as_ref) {
+                    None => (None, None),
+                    Some(rheon_polars::ClockDtype::Rows) => (Some("rows".to_string()), None),
+                    Some(rheon_polars::ClockDtype::Numeric) => (Some("numeric".to_string()), None),
+                    Some(rheon_polars::ClockDtype::Int(_)) => (Some("int".to_string()), None),
+                    Some(rheon_polars::ClockDtype::Date) => (Some("date".to_string()), None),
+                    Some(rheon_polars::ClockDtype::Datetime { tz, .. }) => {
+                        (Some("datetime".to_string()), tz.clone())
+                    }
+                    Some(rheon_polars::ClockDtype::Duration { .. }) => {
+                        (Some("duration".to_string()), None)
+                    }
+                };
+                (kind, tz, has_clock, has_duration)
+            })
+            .collect())
+    }
+
+    /// Advance the clock to a time without feeding a row, releasing and
+    /// learning every held row whose wait has matured (`Bank::drain_to`).
+    #[pyo3(signature = (kind, f64_val, i64_val, spec=None, keys=None))]
+    fn drain_to(
+        slf: &Bound<'_, Self>,
+        kind: &str,
+        f64_val: f64,
+        i64_val: i64,
+        spec: Option<usize>,
+        keys: Option<Vec<Option<String>>>,
+    ) -> PyResult<u64> {
+        let cv = match kind {
+            "f64" => ClockValue::F64(f64_val),
+            "i64" => ClockValue::I64(i64_val),
+            "ns" => ClockValue::Ns(i64_val),
+            other => {
+                return Err(PyValueError::new_err(format!(
+                    "drain_to: unknown clock kind {other:?}. Pass one of \"f64\", \"i64\", or \"ns\"."
+                )));
+            }
+        };
+        let mut this = slf.try_borrow_mut().map_err(|_| busy("drain_to"))?;
+        let key_vec = keys.map(|ks| ks.into_iter().map(GroupKey).collect::<Vec<_>>());
+        this.inner
+            .drain_to_selected(cv, spec, key_vec.as_deref())
+            .map_err(|e| bank_err(&e))
+    }
+
     fn rows_fed(slf: &Bound<'_, Self>) -> PyResult<u64> {
         let this = slf.try_borrow().map_err(|_| busy("rows_fed"))?;
         Ok(this.inner.rows_fed())
@@ -1368,6 +1443,7 @@ fn merge_parts(
     restart_text: Option<String>,
     carry: Option<Vec<String>>,
     skip_step_back: bool,
+    monotone: bool,
 ) -> (Vec<polars::prelude::Schema>, rheon_polars::MergeConfig) {
     let schemas = frames
         .into_iter()
@@ -1381,6 +1457,7 @@ fn merge_parts(
         restart_text,
         carry: carry.unwrap_or_default(),
         skip_step_back,
+        monotone,
     };
     (schemas, cfg)
 }
@@ -1388,7 +1465,7 @@ fn merge_parts(
 #[pymethods]
 impl PyMerge {
     #[new]
-    #[pyo3(signature = (names, frames, clock, source, group=None, restart=None, restart_text=None, carry=None, skip_step_back=false, max_total_bytes=None))]
+    #[pyo3(signature = (names, frames, clock, source, group=None, restart=None, restart_text=None, carry=None, skip_step_back=false, max_total_bytes=None, monotone=false))]
     #[allow(clippy::too_many_arguments)]
     fn new(
         names: Vec<String>,
@@ -1401,6 +1478,7 @@ impl PyMerge {
         carry: Option<Vec<String>>,
         skip_step_back: bool,
         max_total_bytes: Option<f64>,
+        monotone: bool,
     ) -> PyResult<Self> {
         let (schemas, cfg) = merge_parts(
             frames,
@@ -1411,6 +1489,7 @@ impl PyMerge {
             restart_text,
             carry,
             skip_step_back,
+            monotone,
         );
         Ok(Self {
             inner: rheon_polars::Merge::new(names, schemas, cfg)
@@ -1422,7 +1501,7 @@ impl PyMerge {
 
     /// A merge that goes on from a saved state (`Merge::load_bytes`).
     #[staticmethod]
-    #[pyo3(signature = (state, names, frames, clock, source, group=None, restart=None, restart_text=None, carry=None, skip_step_back=false, max_total_bytes=None))]
+    #[pyo3(signature = (state, names, frames, clock, source, group=None, restart=None, restart_text=None, carry=None, skip_step_back=false, max_total_bytes=None, monotone=false))]
     #[allow(clippy::too_many_arguments)]
     fn load_bytes(
         state: &[u8],
@@ -1436,6 +1515,7 @@ impl PyMerge {
         carry: Option<Vec<String>>,
         skip_step_back: bool,
         max_total_bytes: Option<f64>,
+        monotone: bool,
     ) -> PyResult<Self> {
         let (schemas, cfg) = merge_parts(
             frames,
@@ -1446,6 +1526,7 @@ impl PyMerge {
             restart_text,
             carry,
             skip_step_back,
+            monotone,
         );
         Ok(Self {
             inner: rheon_polars::Merge::load_bytes(state, names, schemas, cfg)

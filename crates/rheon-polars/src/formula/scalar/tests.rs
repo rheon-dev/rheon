@@ -559,3 +559,56 @@ fn a_power_of_exactly_zero_is_exactly_one() {
     let one = binary(Op::Pow, Bounded::new(5.0, 7.0), Bounded::exact(0.0));
     assert_eq!((one.value, one.error), (1.0, 0.0));
 }
+
+/// `exp`'s bound by its definition, `(|v| + 4 η) expm1(e)` plus the
+/// operation's own rounding, and a bound that holds the whole interval of
+/// the operand and is no looser than it need be: at least the true spread,
+/// and not far over it where the error is small.
+#[test]
+fn the_exp_bound_is_its_definition_and_holds_the_interval() {
+    for (x, e) in [(1.0, 1e-3), (-2.5, 2e-6), (0.0, 1e-9), (7.0, 0.0)] {
+        let got = unary(Op::Exp, Bounded::new(x, e));
+        let v = f64::exp(x);
+        let want = rounded(v, (v.abs() + 4.0 * ETA) * e.exp_m1(), true);
+        assert_eq!((got.value, got.error), (want.value, want.error), "{x} {e}");
+        // The interval's true spread, from either end.
+        let spread = ((x + e).exp() - v).max(v - (x - e).exp());
+        assert!(got.error >= spread, "{x} {e}: {} {spread}", got.error);
+        assert!(got.error <= spread * (1.0 + 1e-2) + 1e-12 * v, "{x} {e}");
+    }
+}
+
+/// `x ** y`'s bound: `(|v| + 4 η) expm1(|y| l + |ln |x|| e_y + l e_y)` with `l`
+/// the operand's logarithmic spread, plus the operation's rounding; at both
+/// signs of the exponent and of the log of the base, the corners of the box
+/// of the operands all inside it.
+#[test]
+fn the_pow_bound_is_its_definition_and_holds_the_box() {
+    for (x, ex, y, ey) in [
+        (2.0, 1e-3, 3.0, 2e-3),
+        (0.5, 1e-3, -2.5, 1e-3),
+        (3.0, 2e-3, -1.5, 3e-3),
+        (0.25, 5e-4, 4.0, 1e-3),
+        (1.5, 0.0, 2.0, 1e-3),
+        (1.5, 1e-3, 2.0, 0.0),
+    ] {
+        let got = binary(Op::Pow, Bounded::new(x, ex), Bounded::new(y, ey));
+        let v = f64::powf(x, y);
+        let l = ln_spread(x.abs(), ex);
+        let delta = y.abs() * l + x.abs().ln().abs() * ey + l * ey;
+        let want = rounded(v, (v.abs() + 4.0 * ETA) * delta.exp_m1(), true);
+        assert_eq!((got.value, got.error), (want.value, want.error), "{x} {y}");
+        let mut spread = 0.0f64;
+        for dx in [-ex, 0.0, ex] {
+            for dy in [-ey, 0.0, ey] {
+                spread = spread.max(((x + dx).powf(y + dy) - v).abs());
+            }
+        }
+        assert!(got.error >= spread, "{x} {y}: {} {spread}", got.error);
+        assert!(
+            got.error <= spread * 1.05 + 1e-12 * v,
+            "{x} {y}: {}",
+            got.error
+        );
+    }
+}

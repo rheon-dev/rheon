@@ -222,3 +222,196 @@ fn the_gram_leverage_at_weight_zero_is_the_priors() {
         m.step(&x, &[Some(1.0)], 1.0, 0.0);
     }
 }
+
+fn close(a: f64, b: f64) -> bool {
+    (a - b).abs() <= 1e-12 * b.abs().max(1.0) || (a.is_nan() && b.is_nan())
+}
+
+/// The row against the prior alone, in every form it takes, by its closed
+/// form (`G = τ I`, so `h = z'z / τ`, `G⁻¹ x = z / τ`, `diag G⁻¹ = 1/τ`): the
+/// row `[1, x]` or `x`; under `standardize` the level alone, 0 and NaN for
+/// the slopes, whose prior is on a scale not yet seen; and under a
+/// constraint `C β = r` the projected inverse `I/τ − Cᵀ C / (τ |C|²)`.
+#[test]
+fn the_cold_read_is_the_priors_closed_form_in_every_form() {
+    let tau = 10.0;
+    let x = [4.5, 0.8];
+    let nan = f64::NAN;
+    for fit_intercept in [true, false] {
+        let off = usize::from(fit_intercept);
+        let k = 2 + off;
+        let z: Vec<f64> = if fit_intercept {
+            vec![1.0, x[0], x[1]]
+        } else {
+            vec![x[0], x[1]]
+        };
+        let zz: f64 = z.iter().map(|v| v * v).sum();
+        for standardize in [false, true] {
+            let mut c = cfg(fit_intercept, standardize, false, true);
+            c.prior_weight = Some(tau);
+            let m = EwRidge::new(c).unwrap();
+            let read = m.prior_cold_read(&x, tau, true).unwrap();
+            let (gx, dg) = read.vecs.unwrap();
+            if standardize {
+                let level = if fit_intercept { 1.0 / tau } else { 0.0 };
+                assert_eq!(read.h, level);
+                let mut want = vec![nan; k];
+                if fit_intercept {
+                    want[0] = 1.0 / tau;
+                }
+                for (got, want) in gx.iter().zip(&want).chain(dg.iter().zip(&want)) {
+                    assert!(close(*got, *want), "{gx:?} {dg:?} {want:?}");
+                }
+            } else {
+                assert_eq!(read.h, zz / tau);
+                assert_eq!(gx, z.iter().map(|v| v / tau).collect::<Vec<_>>());
+                assert_eq!(dg, vec![1.0 / tau; k]);
+            }
+            let bare = m.prior_cold_read(&x, tau, false).unwrap();
+            assert_eq!(bare.h, read.h);
+            assert!(bare.vecs.is_none());
+            assert!(m.prior_cold_read(&[x[0], f64::NAN], tau, true).is_none());
+        }
+        // `β_1 + β_2 = 0.3` on the slopes.
+        let mut c = cfg(fit_intercept, false, false, true);
+        c.prior_weight = Some(tau);
+        c.constraints = Some(crate::lincon::LinearConstraints {
+            matrix: vec![vec![1.0, 1.0]],
+            rhs: vec![0.3],
+        });
+        let m = EwRidge::new(c).unwrap();
+        let cr: Vec<f64> = (0..k).map(|i| if i < off { 0.0 } else { 1.0 }).collect();
+        let cc: f64 = cr.iter().map(|v| v * v).sum();
+        let inv = |i: usize, j: usize| f64::from(i == j) / tau - cr[i] * cr[j] / (tau * cc);
+        let read = m.prior_cold_read(&x, tau, true).unwrap();
+        let (gx, dg) = read.vecs.unwrap();
+        let h: f64 = (0..k)
+            .map(|i| z[i] * (0..k).map(|j| inv(i, j) * z[j]).sum::<f64>())
+            .sum();
+        assert!(close(read.h, h), "{} {h}", read.h);
+        for i in 0..k {
+            let g: f64 = (0..k).map(|j| inv(i, j) * z[j]).sum();
+            assert!(close(gx[i], g), "{gx:?} at {i}");
+            assert!(close(dg[i], inv(i, i)), "{dg:?} at {i}");
+        }
+    }
+}
+
+/// Two targets and two ridges, the second target with no row: its slots
+/// (2 and 3, `target · combos + combo`) read the prior alone and the first
+/// target's, kept nowhere, stay NaN, with the vectors in their own `k`-wide
+/// places. A decay that has run to 0, or a minimum weight not met, or a row
+/// that is not a number, leaves every slot NaN.
+#[test]
+fn a_target_with_no_weight_reads_the_prior_in_its_own_slots() {
+    let tau = 10.0;
+    let x = [4.5, 0.8];
+    let k = 3;
+    let mut c = cfg(true, false, false, true);
+    c.n_targets = 2;
+    c.ridge = vec![0.1, 1.0];
+    c.prior_weight = Some(tau);
+    let mut m = EwRidge::new(c.clone()).unwrap();
+    m.set_dynamic_prior(Some(vec![vec![0.2; k], vec![0.3; k]]))
+        .unwrap();
+    let mut s = 11u64;
+    for _ in 0..30 {
+        let r = [3.0 + 2.0 * lcg(&mut s), 2.0 * lcg(&mut s) - 1.0];
+        m.step(&r, &[Some(0.5 + r[0] - r[1] + lcg(&mut s)), None], 1.0, 1.0);
+    }
+    let zz = 1.0 + x[0] * x[0] + x[1] * x[1];
+    let (mut h, mut g, mut dg) = (Vec::new(), Vec::new(), Vec::new());
+    assert!(m.row_gram_leverage_into(&x, 1.0, true, &mut h, &mut g, &mut dg));
+    assert_eq!((h.len(), g.len(), dg.len()), (4, 4 * k, 4 * k));
+    for slot in 0..2 {
+        assert!(h[slot].is_nan(), "{h:?}");
+        assert!(g[slot * k..(slot + 1) * k].iter().all(|v| v.is_nan()));
+    }
+    for slot in 2..4 {
+        assert_eq!(h[slot], zz / tau, "{h:?}");
+        assert_eq!(
+            g[slot * k..(slot + 1) * k],
+            [1.0 / tau, x[0] / tau, x[1] / tau]
+        );
+        assert_eq!(dg[slot * k..(slot + 1) * k], [1.0 / tau; 3]);
+    }
+    assert!(g[..2 * k].iter().chain(&dg[..2 * k]).all(|v| v.is_nan()));
+    // Without the vectors only `h` is written.
+    assert!(m.row_gram_leverage_into(&x, 1.0, false, &mut h, &mut g, &mut dg));
+    assert!(h[..2].iter().all(|v| v.is_nan()));
+    assert_eq!(h[2..], [zz / tau; 2]);
+    // The decay run to nothing, a weight under `min_weight`, a row that is
+    // not a number: nothing read.
+    assert!(m.row_gram_leverage_into(&x, 1e6, true, &mut h, &mut g, &mut dg));
+    assert!(h.iter().all(|v| v.is_nan()), "{h:?}");
+    assert!(m.row_gram_leverage_into(&[x[0], f64::NAN], 1.0, true, &mut h, &mut g, &mut dg));
+    assert!(h[2..].iter().all(|v| v.is_nan()), "{h:?}");
+    let mut late = m.clone();
+    late.cfg.min_weight = 1e9;
+    assert!(late.row_gram_leverage_into(&x, 1.0, true, &mut h, &mut g, &mut dg));
+    assert!(h.iter().all(|v| v.is_nan()), "{h:?}");
+}
+
+/// The prior read refuses a system it cannot read, one at a time: a scale or
+/// a decayed weight that is 0, negative, infinite or NaN, and a pooled
+/// intercept whose weight is not positive; and reads the one it can.
+#[test]
+fn the_prior_gram_read_refuses_what_it_cannot_form() {
+    let tau = 10.0;
+    let c = cfg(true, false, false, true);
+    let mut m = EwRidge::new(c).unwrap();
+    m.set_keep_factor(true);
+    m.set_dynamic_prior(Some(vec![vec![0.2; 3]])).unwrap();
+    let mut s = 3u64;
+    for _ in 0..40 {
+        let x = [3.0 + 2.0 * lcg(&mut s), 2.0 * lcg(&mut s) - 1.0];
+        m.step(&x, &[Some(0.5 + x[0] - x[1] + lcg(&mut s))], 1.0, 1.0);
+    }
+    let (sys, _, _) = m.kept_system(0).unwrap();
+    let sys = sys.clone();
+    assert!(sys.centred && sys.intercept_weight.is_some());
+    let x = [4.5, 0.8];
+    let w = sys.scale;
+    assert!(
+        m.prior_gram_read(&sys, &x, None, 0.9 * w, tau, true)
+            .is_some()
+    );
+    for bad in [0.0, -1.0, f64::INFINITY, f64::NAN] {
+        let mut bent = sys.clone();
+        bent.scale = bad;
+        assert!(
+            m.prior_gram_read(&bent, &x, None, 0.9 * w, tau, true)
+                .is_none(),
+            "scale {bad}"
+        );
+        assert!(
+            m.prior_gram_read(&sys, &x, None, bad, tau, true).is_none(),
+            "decayed weight {bad}"
+        );
+    }
+    // A system that kept no column reads the intercept alone, and still
+    // refuses a scale that is not above 0.
+    let mut empty = sys.clone();
+    empty.z.clear();
+    empty.s.clear();
+    empty.mean.clear();
+    empty.a = Default::default();
+    assert!(
+        m.prior_gram_read(&empty, &x, None, 0.9 * w, tau, true)
+            .is_some()
+    );
+    empty.scale = 0.0;
+    assert!(
+        m.prior_gram_read(&empty, &x, None, 0.9 * w, tau, true)
+            .is_none()
+    );
+    for bad in [0.0, -1.0, f64::NAN] {
+        let mut bent = sys.clone();
+        bent.intercept_weight = Some(bad);
+        assert!(
+            m.prior_gram_read(&bent, &x, None, 0.9 * w, tau, true)
+                .is_none(),
+            "intercept weight {bad}"
+        );
+    }
+}

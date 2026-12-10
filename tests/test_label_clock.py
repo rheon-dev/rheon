@@ -211,8 +211,10 @@ def field(out, name):
 
 class TestTheServedResidualsInReleaseOrder:
     def test_sigma_the_interval_and_the_coverage_are_the_fold(self):
+        """The fold's fixed step: the spec says 0.05, the default being
+        `"auto"`, whose fold is below."""
         df = frame()
-        out = rp.ModelBank([spec()]).fit_predict(df)
+        out = rp.ModelBank([spec(conformal_rate=0.05)]).fit_predict(df)
         pred = field(out, "pred_y")
         want = fold(df, pred)
         for key, exp in want.items():
@@ -278,6 +280,43 @@ class TestTheAutoStep:
             alpha = 1.0 - coverage
             want = 2.0 * norm.pdf(norm.ppf(1.0 - alpha / 2.0))
             assert gain(alpha) == pytest.approx(want, rel=1e-8), coverage
+
+    def test_the_builder_writes_it_and_a_spec_without_the_key_keeps_the_fixed_step(self):
+        """The builders write `"auto"` beside `conformal` (it is their default),
+        and a spec without the key -- the form a bank saved before has --
+        is the fixed 0.05: each side to the bit, and the two apart under the
+        delay."""
+        assert spec()["conformal_rate"] == "auto"
+        # Without a delay "auto" is 0.05 to the bit, and the key stays out,
+        # so a spec a bank of an earlier release saved still matches.
+        rebuilt = rp.spec.ewridge("m", targets=["y"], features=["x"], half_life=10.0, conformal=0.9)
+        assert rebuilt["conformal_rate"] is None, rebuilt
+        assert (
+            rp.spec.ewridge(
+                "m", targets=["y"], features=["x"], half_life=10.0, conformal=0.9, embargo=3.0
+            )["conformal_rate"]
+            == "auto"
+        )
+        assert (
+            rp.spec.ewridge("n", targets=["y"], features=["x"], half_life=10.0)["conformal_rate"]
+            is None
+        )
+        df = frame()
+        bare = {k: v for k, v in spec().items() if k != "conformal_rate"}
+        lo = {
+            label: field(rp.ModelBank([s]).fit_predict(df), "lo_y")
+            for label, s in (
+                ("default", spec()),
+                ("auto", spec(conformal_rate="auto")),
+                ("bare", bare),
+                ("fixed", spec(conformal_rate=0.05)),
+            )
+        }
+        np.testing.assert_array_equal(lo["default"], lo["auto"])
+        np.testing.assert_array_equal(lo["bare"], lo["fixed"])
+        fin = np.isfinite(lo["auto"]) & np.isfinite(lo["fixed"])
+        assert fin.sum() > 300
+        assert not np.array_equal(lo["auto"][fin], lo["fixed"][fin])
 
     def test_the_spec_writes_it_and_refuses_another_word(self):
         assert spec(conformal_rate="auto")["conformal_rate"] == "auto"
@@ -395,6 +434,8 @@ weight = "w"
 min_weight = 0.0
 max_error_inflation = inf
 conformal = 0.9
+# The builder's default; a file without the key is the fixed 0.05.
+conformal_rate = "auto"
 emit_sigma = true
 emit_metrics = true
 label_clock = "avail"

@@ -1,0 +1,240 @@
+//! Aggregated Mondrian Forest (`AmfClassifier` and `AmfRegressor`,
+//! Lakshminarayanan, Roy and Teh 2014; Mourtada, Gaïffas and Scornet 2021):
+//! online Mondrian trees with exact Bayesian averaging over all tree prunings
+//! via Context Tree Weighting (CTW), deterministic Philox split-time and cut
+//! draws (`LANE_AMF_CUT`), and an exact closed-form node cap derived from
+//! `max_state_bytes`.
+//!
+//! ## Algorithm overview
+//!
+//! Each tree maintains a recursive Mondrian partition whose nodes hold exact
+//! feature bounding boxes `[l_j, u_j]`, Dirichlet-smoothed class counts
+//! `(n_c + alpha) / (W + alpha * C)` (classification) or running weighted
+//! means (regression), cumulative negative weighted loss `log_weight`, and
+//! CTW subtree log-weight `log_weight_tree`.
+//!
+//! When row `x` arrives at node `v` with bounding-box extension
+//! `eta(x) = sum_j (max(0, x_j - u_j) + max(0, l_j - x_j)) > 0`, a split time
+//! increment `E ~ Exp(eta(x))` is drawn from Philox `LANE_AMF_CUT`. If
+//! `tau_v + E` precedes `v`'s existing split time (always true at a non-pure
+//! leaf within the node budget), a new split is inserted above `v` along a
+//! feature chosen proportionally to its extension with a threshold drawn
+//! uniformly inside the extension gap.
+//!
+//! Context Tree Weighting updates `log_weight_tree` bottom-up along the
+//! traversed path:
+//! ```text
+//! log_weight_tree(v) = log_weight(v)                                           (leaf)
+//! log_weight_tree(v) = ln(0.5 * exp(log_weight(v))
+//!                         + 0.5 * exp(log_weight_tree(L) + log_weight_tree(R))) (branch)
+//! ```
+//! Prediction performs a single allocation-free top-down pass using the exact
+//! stopping weights `alpha_v = 0.5 * exp(log_weight(v) - log_weight_tree(v))`,
+//! averaging over all prunings of every tree in closed form.
+//!
+//! **Feature scaling.** Because the split rate `eta(x)` sums raw coordinate
+//! extensions across features, feature scales directly govern split frequency;
+//! pair with standardized or `[0, 1]`-scaled inputs when features differ by
+//! orders of magnitude.
+//!
+//! **Portability.** Context Tree Weighting log-weight updates and stopping
+//! probabilities (`exp`, `log1p`) accumulate recursively across rows and use
+//! pure-Rust `libm` so tree weights, probabilities, predictions, and saved
+//! states are bit-identical across macOS, Linux, and Windows.
+
+use crate::clock_span::check_max_state_bytes;
+use crate::model::check_min_weight;
+use crate::philox::LaneReader;
+
+pub mod classifier;
+pub mod regressor;
+
+pub use classifier::{AmfClassifier, AmfClassifierCfg, amf_clf_node_bytes, amf_clf_tree_bytes};
+pub use regressor::{
+    AmfRegressor, AmfRegressorCfg, AmfStepScale, amf_reg_node_bytes, amf_reg_tree_bytes,
+};
+
+/// Packed forest-level header bytes (`w_sum`, `labeled_weight`/`rows_learned`,
+/// plus settings metadata).
+pub(crate) const AMF_FOREST_HEADER_BYTES: u64 = 64;
+
+/// Packed per-tree fixed header bytes (`nodes` vector header and metadata).
+pub(crate) const AMF_TREE_HEADER_BYTES: u64 = 16;
+
+/// Packed fixed per-node bytes shared by classifier and regressor nodes
+/// (`parent`, `left`, `right`, `feature` = 16 B; `time`, `threshold`, `w_sum`,
+/// `log_weight`, `log_weight_tree` = 40 B; `is_leaf` packed into node header).
+pub(crate) const AMF_NODE_FIXED_BYTES: u64 = 56;
+
+/// Sentinel index for a missing parent (root) or missing child (leaf).
+pub(crate) const NO_NODE: u32 = u32::MAX;
+
+/// Safety floor for cumulative `log_weight` so extreme losses never overflow to
+/// `-inf` and break `log_avg_exp` subtraction.
+pub(crate) const LOG_WEIGHT_FLOOR: f64 = -1e290;
+
+/// Numerically stable `ln(0.5 * exp(a) + 0.5 * exp(b))` via pure-Rust `libm`.
+///
+/// Reduces to exact `0.0` when `a == b == 0.0` and never overflows or emits
+/// `NaN` for finite inputs.
+#[inline]
+pub(crate) fn log_avg_exp(a: f64, b: f64) -> f64 {
+    let (hi, lo) = if a >= b { (a, b) } else { (b, a) };
+    if !hi.is_finite() {
+        return hi;
+    }
+    if !lo.is_finite() {
+        return (hi - std::f64::consts::LN_2).max(LOG_WEIGHT_FLOOR);
+    }
+    let diff = lo - hi;
+    let raw = if diff < -745.0 {
+        hi - std::f64::consts::LN_2
+    } else {
+        hi + libm::log1p(libm::exp(diff)) - std::f64::consts::LN_2
+    };
+    raw.max(LOG_WEIGHT_FLOOR)
+}
+
+/// Exact CTW stopping probability `0.5 * exp(log_weight - log_weight_tree)` in
+/// `[0, 1]` for an internal branch during top-down prediction.
+#[inline]
+pub(crate) fn ctw_stop_prob(log_weight: f64, log_weight_tree: f64) -> f64 {
+    let arg = (log_weight - std::f64::consts::LN_2) - log_weight_tree;
+    if !arg.is_finite() {
+        return if arg.is_sign_negative() { 0.0 } else { 1.0 };
+    }
+    if arg >= 0.0 {
+        1.0
+    } else if arg < -745.0 {
+        0.0
+    } else {
+        libm::exp(arg).clamp(0.0, 1.0)
+    }
+}
+
+/// Total L1 extension of a point `x` outside bounding box `[box_min, box_max]`.
+#[inline]
+pub(crate) fn range_extension(box_min: &[f64], box_max: &[f64], x: &[f64]) -> f64 {
+    let mut eta = 0.0;
+    for ((&lo, &hi), &xj) in box_min.iter().zip(box_max).zip(x) {
+        if xj > hi {
+            eta += xj - hi;
+        } else if xj < lo {
+            eta += lo - xj;
+        }
+    }
+    eta
+}
+
+/// Expand bounding box `[box_min, box_max]` to enclose `x`.
+#[inline]
+pub(crate) fn extend_box(box_min: &mut [f64], box_max: &mut [f64], x: &[f64], empty: bool) {
+    if empty {
+        box_min.copy_from_slice(x);
+        box_max.copy_from_slice(x);
+    } else {
+        for ((lo, hi), &xj) in box_min.iter_mut().zip(box_max.iter_mut()).zip(x) {
+            if xj < *lo {
+                *lo = xj;
+            }
+            if xj > *hi {
+                *hi = xj;
+            }
+        }
+    }
+}
+
+/// Sample a split feature proportional to its bounding-box extension and a
+/// uniform threshold inside the extension gap. Returns `(feature, threshold,
+/// is_right_extension)`.
+pub(crate) fn sample_cut_feature(
+    box_min: &[f64],
+    box_max: &[f64],
+    x: &[f64],
+    eta: f64,
+    reader: &mut LaneReader,
+) -> Option<(usize, f64, bool)> {
+    let target = reader.next_u01() * eta;
+    let mut cum = 0.0;
+    let mut chosen: Option<(usize, bool)> = None;
+    for (j, ((&lo, &hi), &xj)) in box_min.iter().zip(box_max).zip(x).enumerate() {
+        let (ext, is_right) = if xj > hi {
+            (xj - hi, true)
+        } else if xj < lo {
+            (lo - xj, false)
+        } else {
+            continue;
+        };
+        chosen = Some((j, is_right));
+        cum += ext;
+        if cum >= target {
+            break;
+        }
+    }
+    let (f, is_right) = chosen?;
+    let u = reader.next_u01();
+    let (lo, hi) = if is_right {
+        (box_max[f], x[f])
+    } else {
+        (x[f], box_min[f])
+    };
+    let diff = hi - lo;
+    let thr = if diff.is_finite() {
+        (lo + u * diff).clamp(lo, hi)
+    } else {
+        (lo * (1.0 - u) + hi * u).clamp(lo, hi)
+    };
+    thr.is_finite().then_some((f, thr, is_right))
+}
+
+/// Validate settings shared between [`AmfClassifierCfg`] and
+/// [`AmfRegressorCfg`].
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn validate_amf_common(
+    k_name: &str,
+    n_features: usize,
+    n_estimators: usize,
+    step: f64,
+    max_nodes: Option<usize>,
+    min_weight: f64,
+    max_state_bytes: Option<u64>,
+    min_state_bytes: u64,
+    cap: u64,
+    no: &mut crate::Refusals,
+) {
+    if n_features == 0 {
+        no.refuse(format!(
+            "{k_name}: the model needs at least one feature, but it has none. Name at least one \
+             column in features."
+        ));
+    }
+    if n_estimators == 0 {
+        no.refuse(format!(
+            "{k_name}: n_estimators must be at least 1, but it is 0. Set n_estimators to the \
+             number of trees in the forest, such as 10."
+        ));
+    }
+    if !(step.is_finite() && step > 0.0) {
+        no.refuse(format!(
+            "{k_name}: step must be finite and above 0, but it is {step}. Set step to a positive \
+             aggregation step size, such as 1.0."
+        ));
+    }
+    if let Some(m) = max_nodes
+        && m == 0
+    {
+        no.refuse(format!(
+            "{k_name}: max_nodes must be at least 1, but it is 0. Set max_nodes to a positive \
+             node limit or leave it unset."
+        ));
+    }
+    no.take(check_min_weight(k_name, min_weight));
+    no.take(check_max_state_bytes(k_name, max_state_bytes));
+    if n_features > 0 && n_estimators > 0 && min_state_bytes > cap {
+        no.refuse(format!(
+            "{k_name}: max_state_bytes ({cap} B) is below the {min_state_bytes} B minimum needed \
+             for one root node per tree. Raise max_state_bytes to at least {min_state_bytes} or \
+             reduce n_estimators."
+        ));
+    }
+}

@@ -499,3 +499,81 @@ def test_merge_refuses_unreadable_group_dtype_at_build():
         df = pl.DataFrame({"t": [1.0, 2.0]}).with_columns(s)
         with pytest.raises(TypeError, match='group column "g"'):
             rp.stream.merge(df.lazy(), df.lazy(), clock="t", group="g")
+
+
+def _days(n_days: int) -> dict[str, pl.DataFrame]:
+    """Two streams over ``n_days`` days of an integer key, so day 9 comes
+    before day 10, a carried column with gaps."""
+    out = {}
+    for tag, offset in (("a", 0.0), ("b", 0.5)):
+        t, day, x = [], [], []
+        for d in range(n_days):
+            for k in range(3):
+                t.append(d * 100.0 + k + offset)
+                day.append(d)
+                x.append(None if k == 1 else d * 10 + k + (1000 if tag == "b" else 0))
+        out[tag] = pl.DataFrame({"t": t, "day": day, "x": x})
+    return out
+
+
+def test_a_monotone_close_moves_no_row_and_keeps_one_day(tmp_path):
+    """``group_close="monotone"`` closes each day as the merged rows pass
+    it: the rows are the rows without it, at any chunk size, and the state
+    a run saves holds one day's group however many days it read."""
+    frames = _days(12)
+    whole = rp.stream.merge(frames, clock="t", group="day", carry="x")
+    sizes = []
+    for chunk_size in (1, 4, 100):
+        out = rp.stream.merge(
+            frames,
+            clock="t",
+            group="day",
+            carry="x",
+            group_close="monotone",
+            chunk_size=chunk_size,
+        )
+        assert_frame_equal(out, whole)
+    for n_days in (3, 12):
+        state = tmp_path / f"days{n_days}.state"
+        rp.stream.merge(
+            _days(n_days),
+            clock="t",
+            group="day",
+            carry="x",
+            group_close="monotone",
+            save_state=state,
+        )
+        sizes.append(state.stat().st_size)
+        open_state = tmp_path / f"open{n_days}.state"
+        rp.stream.merge(_days(n_days), clock="t", group="day", carry="x", save_state=open_state)
+        sizes.append(open_state.stat().st_size)
+    closed3, open3, closed12, open12 = sizes
+    assert closed12 - closed3 < 16, sizes
+    assert open12 > open3 + 9 * 20, sizes
+
+
+def test_a_monotone_close_refuses_a_lesser_key_and_a_state_of_another_close(tmp_path):
+    frames = {
+        "a": pl.DataFrame({"t": [1.0, 2.0, 5.0], "day": [1, 1, 2]}),
+        "b": pl.DataFrame({"t": [1.5, 4.0], "day": [1, 3]}),
+    }
+    with pytest.raises(
+        _REFUSAL, match=r"""input "a"'s row 2 \(counting from 0\) has day = "2" after day = "3\""""
+    ):
+        rp.stream.merge(frames, clock="t", group="day", group_close="monotone")
+    with pytest.raises(ValueError, match="no group is given"):
+        rp.stream.merge(frames, clock="t", group_close="monotone")
+    with pytest.raises(ValueError, match='group_close must be "monotone" or None'):
+        rp.stream.merge(frames, clock="t", group="day", group_close="session")  # type: ignore[call-overload]
+    good = {
+        "a": pl.DataFrame({"t": [1.0, 2.0, 5.0, 6.0], "day": [1, 1, 2, 2]}),
+        "b": frames["b"].head(1),
+    }
+    state = tmp_path / "m.state"
+    rp.stream.merge(good, clock="t", group="day", group_close="monotone", save_state=state)
+    with pytest.raises(ValueError, match='saved with group_close="monotone"'):
+        rp.stream.merge(good, clock="t", group="day", load_state=state)
+    open_state = tmp_path / "o.state"
+    rp.stream.merge(good, clock="t", group="day", save_state=open_state)
+    with pytest.raises(ValueError, match="the state holds 2 groups"):
+        rp.stream.merge(good, clock="t", group="day", group_close="monotone", load_state=open_state)

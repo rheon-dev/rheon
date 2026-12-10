@@ -605,6 +605,24 @@ impl LassoMoments {
 }
 
 impl Lasso {
+    /// The most bytes the first solve adds to a state that has not solved
+    /// yet, as the compact encoding counts them at most (9 a number, 5 a
+    /// header): the coefficients, `k_total` a target and point of the path.
+    /// 0 once a solve has run and they are in the state.
+    pub(crate) fn unsolved_fit_bytes(&self) -> u64 {
+        if self.beta.is_some() {
+            return 0;
+        }
+        let m = self.cfg.n_targets as u64;
+        let np = self.cfg.lasso_path.len() as u64;
+        let k = self.cfg.k_total() as u64;
+        let fits = m.saturating_mul(np);
+        fits.saturating_mul(k.saturating_mul(9))
+            .saturating_add(fits.saturating_add(m).saturating_add(2).saturating_mul(5))
+    }
+}
+
+impl Lasso {
     /// The snapshot the window's ring would take of the model as it
     /// stands, undecayed: what its shadow sizes the next snapshot by.
     fn next_snapshot(&self) -> LassoMoments {
@@ -650,6 +668,32 @@ impl Lasso {
 
     pub fn cfg(&self) -> &LassoCfg {
         &self.cfg
+    }
+
+    /// Borrow the underlying accumulators for an exact shard merge, refusing
+    /// decayed or windowed states.
+    pub(crate) fn merge_acc(&self) -> Result<std::borrow::Cow<'_, Acc>, String> {
+        if !crate::shard_merge::is_undecayed(self.cfg.decay) {
+            return Err(
+                "lasso: cannot shard-merge states with decay. Set half_life to inf, or age Grams \
+                 to a common clock first."
+                    .into(),
+            );
+        }
+        if self.cfg.window.is_some() || self.win.is_some() {
+            return Err("lasso: cannot shard-merge windowed states. Leave out window_size.".into());
+        }
+        Ok(self.acc.flushed())
+    }
+
+    /// Reconstruct a post-merge [`Lasso`] from a template and merged [`Acc`],
+    /// solving the full penalty path cleanly from the merged Grams.
+    pub(crate) fn from_merged_acc(template: &Self, acc: Acc) -> Self {
+        let mut out = Self::new(template.cfg.clone()).expect("template cfg is valid");
+        out.acc = acc;
+        out.first_period_by_share = template.first_period_by_share;
+        out.solve();
+        out
     }
 
     /// Coefficients per (target, path point), in original units.
@@ -1557,6 +1601,10 @@ fn cd_sweep<const POSITIVE: bool>(
 }
 
 impl OnlineModel for Lasso {
+    fn unsolved_fit_bytes(&self) -> u64 {
+        Lasso::unsolved_fit_bytes(self)
+    }
+
     fn set_solve_share(&mut self, share: Option<f64>) {
         self.cfg.solve_share = share;
     }

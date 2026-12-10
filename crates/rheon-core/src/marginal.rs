@@ -1187,6 +1187,136 @@ impl Marginal {
         &self.cfg
     }
 
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn merge_parts(
+        &self,
+    ) -> Result<
+        (
+            f64,
+            &[f64],
+            &[f64],
+            &[f64],
+            &[f64],
+            &[f64],
+            &[f64],
+            &[f64],
+            &[f64],
+            &[f64],
+            &[u64],
+            Option<&crate::MarginalBins>,
+        ),
+        String,
+    > {
+        if !crate::shard_merge::is_undecayed(self.cfg.decay) {
+            return Err(
+                "marginal: cannot shard-merge states with decay. Set half_life to inf.".into(),
+            );
+        }
+        if self.cfg.window.is_some() || self.win.is_some() {
+            return Err(
+                "marginal: cannot shard-merge windowed states. Leave out window_size.".into(),
+            );
+        }
+        if self.lag.is_some()
+            || !self.cfg.lags.is_empty()
+            || self.cfg.cross_lags.as_ref().is_some_and(|v| !v.is_empty())
+        {
+            return Err(
+                "marginal: cannot shard-merge states with lagged cross-moments. Leave out lags \
+                 and cross_lags."
+                    .into(),
+            );
+        }
+        if self.defer.n > 0 {
+            return Err(
+                "marginal: deferred sharded rows have not been flushed. Call flush before merging \
+                 shards."
+                    .into(),
+            );
+        }
+        let hist = match self.bins.as_deref() {
+            None => None,
+            Some(b) => {
+                if !b.held.is_empty() {
+                    return Err(
+                        "marginal: cannot shard-merge while bin warm-up or refit rows are still \
+                         held. Give fixed bin_edges."
+                            .into(),
+                    );
+                }
+                match b.hist.as_ref() {
+                    Some(h) => {
+                        h.merge_parts()?;
+                        Some(h)
+                    }
+                    None => {
+                        return Err(
+                            "marginal: cannot shard-merge before bin edges are fixed. Give fixed \
+                             bin_edges."
+                                .into(),
+                        );
+                    }
+                }
+            }
+        };
+        Ok((
+            self.w_sum,
+            &self.wt,
+            &self.qt,
+            &self.my,
+            &self.my_lo,
+            &self.syy,
+            &self.mx,
+            &self.mx_lo,
+            &self.sxx,
+            &self.sxy,
+            &self.rows_t,
+            hist,
+        ))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn from_merged(
+        template: &Self,
+        w_sum: f64,
+        wt: Vec<f64>,
+        qt: Vec<f64>,
+        my: Vec<f64>,
+        my_lo: Vec<f64>,
+        syy: Vec<f64>,
+        mx: Vec<f64>,
+        mx_lo: Vec<f64>,
+        sxx: Vec<f64>,
+        sxy: Vec<f64>,
+        rows_t: Vec<u64>,
+        hist: Option<crate::MarginalBins>,
+    ) -> Self {
+        let mut out = Self::new(template.cfg.clone()).expect("template cfg is valid");
+        out.w_sum = w_sum;
+        out.wt = wt;
+        out.qt = qt;
+        out.my = my;
+        out.my_lo = my_lo;
+        out.syy = syy;
+        out.mx = mx;
+        out.mx_lo = mx_lo;
+        out.sxx = sxx;
+        out.sxy = sxy;
+        out.rows_t = rows_t;
+        out.x_runs.forget();
+        out.y_runs.forget();
+        if let Some(h) = hist {
+            out.bins = Some(Box::new(Binned {
+                hist: Some(h),
+                held: Vec::new(),
+                pending_lam: 1.0,
+                refit: BinRefit::default(),
+                before_65: false,
+            }));
+        }
+        out
+    }
+
     /// The boundary snapshot and the factor that decays it forward, when a
     /// `window` is set and something has aged out of it.
     fn boundary(&self) -> Option<(&MarginalMoments, f64)> {

@@ -85,6 +85,7 @@ fn with_column(df: &DataFrame, like: &Spec) -> DataFrame {
         like: Some(Like {
             spec: like.name.clone(),
             accept: like.features.clone(),
+            weight: like.weight.clone(),
         }),
         ..config
     };
@@ -894,6 +895,7 @@ fn with_column_of(df: &DataFrame, like: &Spec, tree: &str) -> DataFrame {
         like: Some(Like {
             spec: like.name.clone(),
             accept: like.features.clone(),
+            weight: like.weight.clone(),
         }),
         ..config
     };

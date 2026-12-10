@@ -504,3 +504,17 @@ fn the_far_levels_at_a_compression_that_resolves_them() {
         );
     }
 }
+
+/// The bytes the most a digest can hold, in every state of it
+/// ([`OnlineModel::grown_bytes`]): the settings', not none and not a byte.
+#[test]
+fn grown_bytes_is_the_most_the_settings_allow() {
+    let c = cfg(2, &[0.1, 0.9]);
+    let mut m = TDigestModel::new(c.clone()).unwrap();
+    assert_eq!(m.grown_bytes(), Some(c.max_bytes()));
+    for i in 0..50 {
+        m.step(&[], &[Some(i as f64), Some(1.0)], 1.0, 1.0);
+    }
+    assert_eq!(m.grown_bytes(), Some(c.max_bytes()));
+    assert!(c.max_bytes() > 1);
+}

@@ -1,6 +1,9 @@
 //! The summaries `ewm_moments` keeps over a group of legs, and Pébay's
 //! merge of a summary with a row (the online update) and with another
 //! summary (a window's blocks). See the parent module's docs.
+//!
+//! **Math library.** Calls `libm::scalbn`, which has no platform counterpart
+//! on Rust's `f64`.
 
 use serde::{Deserialize, Serialize};
 
@@ -540,8 +543,10 @@ impl Summary {
                 z.iter()
                     .zip(&self.m)
                     .zip(&self.m_lo)
-                    .map(|((&x, &m), &lo)| crate::comp::dev(x, m, lo)),
+                    .map(|((&x, &m), &lo)| crate::comp::resolved(crate::comp::dev(x, m, lo), x, m)),
             );
+            // The central sums take each deviation as a second moment does
+            // (`crate::comp::resolved`); the means below take it whole.
             self.row_at_scale(g, a, b, d, p);
             let (a2, b2) = (a * a, b * b);
             for (r, &k) in self.r.iter_mut().zip(&g.powers) {
@@ -553,8 +558,8 @@ impl Summary {
             }
             // `EwDiag::update`'s step, from the row back where the history
             // keeps less than `comp::FORGOTTEN` (review 2026-11-23, REG-7).
-            for (((m, lo), &dx), &x) in self.m.iter_mut().zip(self.m_lo.iter_mut()).zip(&*d).zip(z)
-            {
+            for ((m, lo), &x) in self.m.iter_mut().zip(self.m_lo.iter_mut()).zip(z) {
+                let dx = crate::comp::dev(x, *m, *lo);
                 crate::comp::step_toward(m, lo, x, dx, a, b);
             }
         }

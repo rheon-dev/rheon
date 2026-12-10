@@ -1457,6 +1457,18 @@ pub trait OnlineModel: Sized {
         None
     }
 
+    /// For a model whose settings fix its state, the bytes its first solve
+    /// adds, at most, while it has not solved yet, as the compact encoding
+    /// counts them (9 a number, 5 a header): a fit of several slots, the
+    /// statistics a solve leaves, a `k x k` posterior. A caller that sizes
+    /// a fresh model against a cap adds them to the state it holds, so the
+    /// count is what the model will hold once it has learned. 0 for a model
+    /// whose state holds at its first row all it will, and once a solve has
+    /// run.
+    fn unsolved_fit_bytes(&self) -> u64 {
+        0
+    }
+
     /// The most one learned row can add to [`Self::held_state`]'s bytes, so
     /// a caller knows before it runs `n` rows whether they could take the
     /// state past its cap: if so it runs them on a copy first and refuses

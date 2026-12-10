@@ -1702,6 +1702,24 @@ pub enum ModelKind {
         /// absent is [`REFIT_BUDGET_MIB`], `inf` no bound.
         #[serde(default)]
         refit_budget: Option<Num>,
+        /// What each slope's penalty is measured in: `true` the feature's
+        /// spread about its mean, `false` the raw units, as `ewridge`'s
+        /// `standardize`; absent the first release's form, the feature's
+        /// mean square about 0 (a spec written then, and so a bank file of
+        /// then, has none). The Python builder writes `true` unless told
+        /// otherwise. Skipped when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        standardize: Option<bool>,
+        /// The solve cadence, as `expectile`'s `solve_every`: the
+        /// coefficients held between solves. Refused under the inverse and
+        /// power links. Absent steps the fit on every row. Skipped when
+        /// absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        solve_every: Option<Span>,
+        /// The most rows with weight between two solves, at least 1.
+        /// Skipped when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_rows_between_solves: Option<u32>,
     },
     /// A self-exciting point process (Hawkes) fitted online by least
     /// squares, exactly: each target is a node, and a value above 0 on a row
@@ -1796,6 +1814,21 @@ pub enum ModelKind {
         /// absent.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         refit_budget: Option<Num>,
+        /// The solve cadence, as `huber`'s `solve_every`: a number of the
+        /// clock column's units (rows when the spec has no clock), or a
+        /// duration on a temporal clock; `0` solves every row, `inf` never
+        /// on the clock. Absent solves every row. Skipped when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        solve_every: Option<Span>,
+        /// The most rows with weight between two solves, at least 1.
+        /// Skipped when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_rows_between_solves: Option<u32>,
+        /// The ridge in each feature's own spread (`true`, the default) or
+        /// in the features' raw squared units (`false`), as `ewridge`'s
+        /// `standardize`. Skipped when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        standardize: Option<bool>,
     },
     /// The GARCH family: a conditional variance for each target, a
     /// zero-mean return series, its parameters estimated online by recursive
@@ -2742,7 +2775,12 @@ pub struct Spec {
     /// `true` so existing specs serialize identically.
     #[serde(default = "default_true", skip_serializing_if = "is_true")]
     pub conformal_symmetric: bool,
-    /// Step of the conformal multiplier `m` (`0.05` or `"auto"`).
+    /// Step of the conformal multiplier `m`: a number, or `"auto"`, 0.05
+    /// divided by the rows waiting for their labels. Absent, the fixed 0.05:
+    /// the form a spec written before `"auto"` was the default has, and so
+    /// a bank file of then, which goes on as it was saved. The Python
+    /// builders write `"auto"` beside `conformal` under `embargo`,
+    /// `label_clock` or a formula target unless told otherwise.
     #[serde(default)]
     pub conformal_rate: Option<ConformalRate>,
     /// Emit `conformal_p_<slot>`: standalone out-of-sample unsmoothed
@@ -3615,7 +3653,9 @@ impl Spec {
     }
 
     /// Whether the conformal step reads the rows waiting for their labels
-    /// (`conformal_rate = "auto"`).
+    /// (`conformal_rate = "auto"`). Absent is the fixed 0.05, which a spec
+    /// saved before the builders wrote `"auto"` has (docs/PLAN.md task 603):
+    /// with nothing waiting the two are the same to the bit.
     pub fn conformal_rate_auto(&self) -> bool {
         self.conformal_rate.is_some_and(|r| r.is_auto())
     }

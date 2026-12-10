@@ -282,6 +282,35 @@ impl<'c> Groups<'c> {
     }
 }
 
+/// Each spec's partition of the chunk, made once for each distinct group
+/// column and shared by every spec that groups by it: the partitions, and
+/// each spec's place among them. A bank of several specs on one group
+/// column hashed and partitioned its rows once a spec (review 2026-12-05,
+/// PERF-08 (2)). A spec's partition is a function of its group column
+/// alone ([`group_indices`]), so the shared one is the one each made.
+pub(crate) fn shared_group_indices<'c>(
+    chunk: &'c ArrowChunk,
+    specs: &[Spec],
+) -> PolarsResult<(Vec<Groups<'c>>, Vec<usize>)> {
+    let mut makers: Vec<usize> = Vec::new();
+    let mut of_spec = Vec::with_capacity(specs.len());
+    for spec in specs {
+        match makers.iter().position(|&m| specs[m].group == spec.group) {
+            Some(u) => of_spec.push(u),
+            None => {
+                of_spec.push(makers.len());
+                makers.push(of_spec.len() - 1);
+            }
+        }
+    }
+    let parts = super::inline::map_maybe_par::<_, _, PolarsResult<_>>(
+        &makers,
+        super::inline::par(),
+        |&si| group_indices(chunk, &specs[si]),
+    )?;
+    Ok((parts, of_spec))
+}
+
 /// Row-index partition by group key, in row order.
 ///
 /// Keyed on a 64-bit hash of the string value rather than on the string
@@ -333,6 +362,7 @@ pub(crate) fn group_indices<'c>(chunk: &'c ArrowChunk, spec: &Spec) -> PolarsRes
                 // a boolean, or a list.
                 ArrowCol::F64(_)
                 | ArrowCol::Num(_)
+                | ArrowCol::Parts(_)
                 | ArrowCol::Nanos(_)
                 | ArrowCol::Bool(_)
                 | ArrowCol::ListF64(_) => {

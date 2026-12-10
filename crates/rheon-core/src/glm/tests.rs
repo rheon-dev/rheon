@@ -64,6 +64,9 @@ fn cfg(family: GlmFamily, nf: usize, refit_rows: u32) -> GlmCfg {
         max_step: f64::INFINITY,
         max_state_bytes: None,
         adaptive_refit: false,
+        standardize: None,
+        solve_every: None,
+        max_rows_between_solves: None,
     }
 }
 

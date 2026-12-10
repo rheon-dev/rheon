@@ -33,7 +33,7 @@ use crate::stream::usable;
 use crate::windows::{ChunkKeys, session_hashes};
 use crate::windows::{
     Closed, CrossClosed, CrossDef, Direction, KernelDef, MomentsDef, OpDef, OpKind, Partial, Peek,
-    PhaseSpan, PlainRows, ProfileDef, Refusal, RowIn, StateOf, StlDef, Windows,
+    PhaseSpan, PlainRows, ProfileDef, Refusal, RowIn, StateOf, StlDef, Windows, ZeroRowIn,
 };
 use crate::wrong_type::{Refused, wrong_type};
 
@@ -45,14 +45,17 @@ use defs::{list_keys, moments_def, neighbor_list, profile_def, stl_def};
 mod rows;
 use rows::{IncrPolicy, RowOp, RowState, step_increments};
 
-/// The spec behind `like=`: its name, for messages, and the columns whose
+/// The spec behind `like=`: its name, for messages, the columns whose
 /// values must all be usable for it to learn from a row -- its features and
-/// its weight, the rule `stream.rs` applies.
+/// its weight, the rule `stream.rs` applies -- and its weight column when set
+/// (a row where it is 0 reads the windows at its own place without counting).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Like {
     pub spec: String,
     pub accept: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weight: Option<String>,
 }
 
 /// One `rp.stream.with_windows` call: its formulas and its clock policy, in
@@ -1377,6 +1380,9 @@ struct Constants {
     increments: Vec<RowOp>,
     slots: Vec<(Node, bool)>,
     accept: Vec<String>,
+    /// The `like=` spec's weight column, when set: a row whose value is 0
+    /// queries windows read-only without counting in any clock or state.
+    weight: Option<String>,
     /// [`Plan::lists`].
     lists: Vec<String>,
     /// The input's schema, as the call was built against it.
@@ -1593,7 +1599,8 @@ impl WindowsRun {
             .like
             .as_ref()
             .map_or_else(Vec::new, |l| l.accept.clone());
-        for c in &accept {
+        let weight = config.like.as_ref().and_then(|l| l.weight.clone());
+        for c in accept.iter().chain(weight.iter()) {
             if !input.contains(c) {
                 return Err(format!(
                     "{WHO}: the spec {:?} given as like= reads column {c:?}, which is not in \
@@ -1689,6 +1696,7 @@ impl WindowsRun {
                 increments: p.increments,
                 slots: p.slots,
                 accept,
+                weight,
                 lists,
                 input: input.clone(),
                 key_dtypes,
@@ -1846,6 +1854,9 @@ impl WindowsRun {
             f.tree.columns().iter().for_each(&mut put);
         }
         self.k.accept.iter().for_each(&mut put);
+        if let Some(w) = &self.k.weight {
+            put(w);
+        }
         out
     }
 
@@ -2023,6 +2034,15 @@ impl WindowsRun {
         // The clock of the whole chunk first: the row numbers an error
         // names count the rows skipped below.
         let mut clock = self.clock_values(df)?;
+        let mut weight_col: Option<Vec<f64>> = self
+            .k
+            .weight
+            .as_ref()
+            .map(|c| {
+                let s = df.column(c.as_str())?.cast(&DataType::Float64)?;
+                Ok::<_, PolarsError>(s.f64()?.iter().map(|v| v.unwrap_or(f64::NAN)).collect())
+            })
+            .transpose()?;
         // A state saved under a slice recorded the rows of its input the
         // run consumed; a run resumed on that input skips them (review R2,
         // W4; R4, B1). The input's first clock says whether this is that
@@ -2035,10 +2055,29 @@ impl WindowsRun {
             // verdict took the same chunk whole on the next call (task 159,
             // F1).
             let first_clock = clock.as_ref().map(|c| c[0]);
-            let (key, session) = self.first_key_session(df)?;
+            let (key, session) = self.key_session_at(df, 0)?;
+            // A zero-weight row counts in no clock, so resume-boundary clock
+            // checks inspect the first positive-weight row (when any exists).
+            let first_pos = weight_col
+                .as_ref()
+                .map_or(Some(0), |ws| ws.iter().position(|&w| w != 0.0));
             if self.resume_skip > 0
                 && (first_clock != self.resume_first || session != self.resume_first_session)
             {
+                let Some(pos) = first_pos else {
+                    self.resume_skip = 0;
+                    self.started = true;
+                    self.first_clock = first_clock;
+                    self.first_session = session;
+                    // Fall through to feed zero-weight rows without skipping.
+                    return self.feed_inner(df, limit, resolving, given, defer);
+                };
+                let (pos_key, pos_session, pos_clock) = if pos == 0 {
+                    (key.clone(), session, first_clock)
+                } else {
+                    let (pk, ps) = self.key_session_at(df, pos)?;
+                    (pk, ps, clock.as_ref().map(|c| c[pos]))
+                };
                 // Not the same input from its start: its first row's clock or
                 // session is not the saved input's (review R7, E2: a clock
                 // that starts over at the same stamp each day gives the next
@@ -2051,7 +2090,7 @@ impl WindowsRun {
                 // inside it, which cannot be told apart; a step back the
                 // policy refuses is the same input sliced by hand or an
                 // overlapping file (review R5, C4; R6, D3 and D4).
-                match self.core.peek(key.as_deref(), first_clock, session) {
+                match self.core.peek(pos_key.as_deref(), pos_clock, pos_session) {
                     Ok(Peek::NewStart) => self.resume_skip = 0,
                     Ok(Peek::Forward) if self.k.config.clock.is_some() => self.resume_skip = 0,
                     // A row-count clock steps forward at every row, so a step
@@ -2117,15 +2156,25 @@ impl WindowsRun {
                 // checked, so a chunk boundary inside a tied stamp is that
                 // stream going on, and the same words refused every bank
                 // with a window target saved there (task 159, B1).
-                if let Ok(Peek::SameStamp) = self.core.peek(key.as_deref(), first_clock, session) {
-                    polars_bail!(ComputeError:
-                        "{WHO}: this input starts at the last clock value the state read, so it \
-                         may be an input that repeats rows the state read, which would come out \
-                         twice. A file that begins inside a run of tied clock values cannot be \
-                         told from one. Resume on the next file, which starts after the last \
-                         clock value the state read, and cut files between clock values rather \
-                         than inside a run of tied ones."
-                    );
+                if let Some(pos) = first_pos {
+                    let (pos_key, pos_session, pos_clock) = if pos == 0 {
+                        (key.clone(), session, first_clock)
+                    } else {
+                        let (pk, ps) = self.key_session_at(df, pos)?;
+                        (pk, ps, clock.as_ref().map(|c| c[pos]))
+                    };
+                    if let Ok(Peek::SameStamp) =
+                        self.core.peek(pos_key.as_deref(), pos_clock, pos_session)
+                    {
+                        polars_bail!(ComputeError:
+                            "{WHO}: this input starts at the last clock value the state read, so it \
+                             may be an input that repeats rows the state read, which would come out \
+                             twice. A file that begins inside a run of tied clock values cannot be \
+                             told from one. Resume on the next file, which starts after the last \
+                             clock value the state read, and cut files between clock values rather \
+                             than inside a run of tied ones."
+                        );
+                    }
                 }
             }
             self.started = true;
@@ -2172,11 +2221,18 @@ impl WindowsRun {
             if let Some(c) = &mut clock {
                 c.drain(..skip);
             }
+            if let Some(w) = &mut weight_col {
+                w.drain(..skip);
+            }
             if self.resume_skip == 0 {
                 self.check_resumed_input()?;
             }
         }
         let n = df.height();
+        let zero_weight: Option<Vec<bool>> = weight_col
+            .as_ref()
+            .filter(|ws| ws.contains(&0.0))
+            .map(|ws| ws.iter().map(|&w| w == 0.0).collect());
         let session: Option<Vec<u64>> = self.session_hashes(df)?;
         // The groups' keys as codes from the column's own values: a group is
         // made at the first row that reaches it, below. The increments (a
@@ -2191,7 +2247,7 @@ impl WindowsRun {
         };
         // The groups the chunk opens, admitted against the run's total
         // before any row is learned (review 584, P2-9).
-        let (fresh, first_fresh) = codes.fresh_keys();
+        let (fresh, first_fresh) = codes.fresh_keys_for(zero_weight.as_deref());
         if !fresh.is_empty() {
             let bytes = fresh
                 .iter()
@@ -2235,8 +2291,15 @@ impl WindowsRun {
         // a refusal stops short of the chunk's end (review R1, B1).
         self.incr_undo
             .begin(self.incr_state.len(), self.incr_null, self.stream_clock);
-        let chunk =
-            self.with_increments(df, &keys, &clock, session.as_deref(), given_incr, true)?;
+        let chunk = self.with_increments(
+            df,
+            &keys,
+            &clock,
+            session.as_deref(),
+            zero_weight.as_deref(),
+            given_incr,
+            true,
+        )?;
 
         // Pass two: Polars evaluates every operator's input -- but an input
         // that is a column of doubles, as a price is, is its values already:
@@ -2297,6 +2360,7 @@ impl WindowsRun {
             at.resize(self.core.ready(), rows.first().copied().unwrap_or(0));
         }
         let plain_rows = limit.is_none() && resolving.is_none();
+        let zw_slice = zero_weight.as_deref();
         let mut i = 0;
         while i < n {
             if let Some(l) = limit
@@ -2304,6 +2368,26 @@ impl WindowsRun {
             {
                 consumed = i;
                 break;
+            }
+            if let Some(zw) = zw_slice
+                && zw[i]
+            {
+                push_zero_row(
+                    &mut self.core,
+                    &codes,
+                    i,
+                    clock.as_deref(),
+                    session.as_deref(),
+                    &slices,
+                    &lists,
+                    &mut row_values,
+                    &mut row_lists,
+                );
+                if let Some(rows) = resolving {
+                    at.resize(self.core.ready(), rows[i]);
+                }
+                i += 1;
+                continue;
             }
             // The row's group: its code names it, or makes it where this is
             // the first row of a key the core had no group for.
@@ -2313,11 +2397,15 @@ impl WindowsRun {
             // of a feed that stops at a row count or names the row that
             // resolved each, are `push`'s one at a time.
             if plain_rows && self.core.plain_may_run() {
+                let plain_end = match &zero_weight {
+                    None => n,
+                    Some(zw) => i + zw[i..n].iter().position(|&z| z).unwrap_or(n - i),
+                };
                 let taken = self.core.push_plain(&PlainRows {
                     group,
                     start: i,
                     clock: clock.as_deref(),
-                    len: n,
+                    len: plain_end,
                     session: session.as_deref(),
                     values: &slices,
                     accepts: &accepts,
@@ -2352,7 +2440,14 @@ impl WindowsRun {
                         at: i - 1,
                     });
                 }
-                self.rewind_increments(df, &keys, &clock, session.as_deref(), i)?;
+                self.rewind_increments(
+                    df,
+                    &keys,
+                    &clock,
+                    session.as_deref(),
+                    zero_weight.as_deref(),
+                    i,
+                )?;
                 self.count_made(&codes);
                 return Err(self.refusal(r, chunk_base));
             }
@@ -2376,7 +2471,14 @@ impl WindowsRun {
             self.held.push_back(Arc::new(kept));
         }
         if consumed < n {
-            self.rewind_increments(df, &keys, &clock, session.as_deref(), consumed)?;
+            self.rewind_increments(
+                df,
+                &keys,
+                &clock,
+                session.as_deref(),
+                zero_weight.as_deref(),
+                consumed,
+            )?;
         }
         let e = match limit {
             None => self.core.drain(),
@@ -2470,9 +2572,13 @@ impl WindowsRun {
         usize::try_from(self.skipped).expect("rows fit") + self.resume_skip + fed
     }
 
-    /// The first row's group key and session hash, as the core reads them.
-    fn first_key_session(&self, df: &DataFrame) -> PolarsResult<(Option<String>, Option<u64>)> {
-        let head = df.slice(0, 1);
+    /// Row `row`'s group key and session hash, as the core reads them.
+    fn key_session_at(
+        &self,
+        df: &DataFrame,
+        row: usize,
+    ) -> PolarsResult<(Option<String>, Option<u64>)> {
+        let head = df.slice(row as i64, 1);
         let key = match &self.k.config.group {
             None => Some(String::new()),
             Some(c) => key_text(head.column(c.as_str())?.as_materialized_series())?
@@ -2569,13 +2675,14 @@ impl WindowsRun {
     /// `rows` rows of `df` through it again, so it ends where the core
     /// stopped: the values the held rows carry are the same, since an
     /// increment reads only the rows before it.
-    #[allow(clippy::type_complexity)]
+    #[allow(clippy::type_complexity, clippy::too_many_arguments)]
     fn rewind_increments(
         &mut self,
         df: &DataFrame,
         keys: &[Option<&str>],
         clock: &Option<Vec<ClockValue>>,
         session: Option<&[u64]>,
+        zero_weight: Option<&[bool]>,
         rows: usize,
     ) -> PolarsResult<()> {
         self.incr_undo.restore(
@@ -2591,6 +2698,7 @@ impl WindowsRun {
                 keys.get(..rows).unwrap_or(&[]),
                 &clock,
                 session.map(|s| &s[..rows]),
+                zero_weight.map(|z| &z[..rows]),
                 None,
                 false,
             )?;
@@ -2604,12 +2712,14 @@ impl WindowsRun {
     /// input. `given` is the increments' inputs where a caller has
     /// evaluated them (see [`Self::share`]); the lazy engine does it here
     /// otherwise.
+    #[allow(clippy::too_many_arguments)]
     fn with_increments(
         &mut self,
         df: &DataFrame,
         keys: &[Option<&str>],
         clock: &Option<Vec<ClockValue>>,
         session: Option<&[u64]>,
+        zero_weight: Option<&[bool]>,
         given: Option<IncrInputs>,
         undoable: bool,
     ) -> PolarsResult<DataFrame> {
@@ -2635,6 +2745,7 @@ impl WindowsRun {
             keys,
             clock,
             session,
+            zero_weight,
         );
         let cols = self.increment_columns(out);
         let mut chunk = df.clone();
@@ -2860,6 +2971,7 @@ impl WindowsRun {
             keys,
             clock,
             session,
+            None,
         )
     }
 
@@ -3871,5 +3983,39 @@ impl WindowsRun {
     }
 }
 
+/// Out-of-line cold helper for feeding one zero-weight row in `feed_inner`,
+/// keeping the positive-weight row loop free of zero-weight setup code.
+#[cold]
+#[inline(never)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+fn push_zero_row<'a>(
+    core: &mut Windows,
+    codes: &ChunkKeys,
+    i: usize,
+    clock: Option<&[ClockValue]>,
+    session: Option<&[u64]>,
+    slices: &[&[f64]],
+    lists: &'a [(Vec<Option<String>>, Vec<Option<(usize, usize)>>)],
+    row_values: &mut [f64],
+    row_lists: &mut [Option<&'a [Option<String>]>],
+) {
+    for (k, col) in slices.iter().enumerate() {
+        row_values[k] = col[i];
+    }
+    for (l, (flat, ranges)) in lists.iter().enumerate() {
+        row_lists[l] = ranges[i].map(|(a, b)| &flat[a..b]);
+    }
+    let zrow = ZeroRowIn {
+        clock: clock.map(|c| c[i]),
+        session: session.map(|s| s[i]),
+        values: row_values,
+        lists: row_lists,
+    };
+    let existing = codes.existing(core, i);
+    core.push_zero_weight(existing, &zrow);
+}
+
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod undo_tests;

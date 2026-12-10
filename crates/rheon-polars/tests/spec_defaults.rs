@@ -194,6 +194,8 @@ fn the_stream_settings_resolve_as_documented() {
     assert_eq!(s["drift_action"], "flag");
     assert_eq!(s["drift_delta"], 0.5);
     assert_eq!(s["drift_threshold"], 20.0);
+    // Absent is the fixed step a spec saved before `"auto"` has; the Python
+    // builders write `"auto"` (tests/test_label_clock.py holds both sides).
     assert_eq!(s["conformal_rate"], 0.05);
     assert_eq!(s["resid_autocorr_lag"], 1);
     assert_eq!(s["average_eta"], 1.0);
@@ -445,4 +447,61 @@ fn the_conformal_p_values_default_window_fits_any_grid() {
             .unwrap_err()
             .contains("conformal_p_window_rows")
     );
+}
+
+/// Core `*Cfg::default()` values agree with what `resolved_defaults` builds
+/// from minimal specs (review 584, X5-7), with the few bank-level defaults
+/// (`holt`'s `min_weight = 1.0`, `dependence`'s `bins` shrunk under finite
+/// decay) pinned explicitly.
+#[test]
+fn core_default_configs_align_with_resolved_spec_defaults() {
+    use rheon_core::{
+        DependenceCfg, EvidenceCfg, HoeffdingTreeClassifierCfg, HoeffdingTreeRegressorCfg, HoltCfg,
+    };
+
+    // Dependence at half_life = inf matches DependenceCfg::default() field for field.
+    let dep = resolved(
+        "name = \"m\"\ntargets = [\"y\"]\nfeatures = [\"x0\"]\nhalf_life = \"inf\"\n\
+         [model]\ntype = \"dependence\"\n",
+    );
+    let dep_cfg: DependenceCfg = serde_json::from_value(dep["model"].clone()).unwrap();
+    assert_eq!(dep_cfg, DependenceCfg::default());
+
+    // HoeffdingTreeClassifier matches HoeffdingTreeClassifierCfg::default().
+    let htc = resolved(
+        "name = \"m\"\ntargets = [\"y\"]\nfeatures = [\"x0\"]\n\
+         [model]\ntype = \"hoeffding_tree_classifier\"\nclasses = [\"a\", \"b\"]\n",
+    );
+    let htc_cfg: HoeffdingTreeClassifierCfg = serde_json::from_value(htc["model"].clone()).unwrap();
+    assert_eq!(htc_cfg, HoeffdingTreeClassifierCfg::default());
+
+    // HoeffdingTreeRegressor matches HoeffdingTreeRegressorCfg::default().
+    let htr = resolved(
+        "name = \"m\"\ntargets = [\"y\"]\nfeatures = [\"x0\"]\n\
+         [model]\ntype = \"hoeffding_tree_regressor\"\n",
+    );
+    let htr_cfg: HoeffdingTreeRegressorCfg = serde_json::from_value(htr["model"].clone()).unwrap();
+    assert_eq!(htr_cfg, HoeffdingTreeRegressorCfg::default());
+
+    // Holt at half_life = inf matches HoltCfg::default() except min_weight = 1.0.
+    let holt = resolved(
+        "name = \"m\"\ntargets = [\"y\"]\nfeatures = []\nhalf_life = \"inf\"\n\
+         [model]\ntype = \"holt\"\n",
+    );
+    let holt_cfg: HoltCfg = serde_json::from_value(holt["model"].clone()).unwrap();
+    assert_eq!(
+        holt_cfg,
+        HoltCfg {
+            min_weight: 1.0,
+            ..HoltCfg::default()
+        }
+    );
+
+    // EwRidge evidence prior resolves to EvidenceCfg::default().
+    let ev = resolved(
+        "name = \"m\"\ntargets = [\"y\"]\nfeatures = [\"x0\"]\nhalf_life = 50.0\n\
+         [model]\ntype = \"ewridge\"\nevidence = true\n",
+    );
+    let ev_cfg: EvidenceCfg = serde_json::from_value(ev["model"]["evidence"].clone()).unwrap();
+    assert_eq!(ev_cfg, EvidenceCfg::default());
 }

@@ -264,3 +264,47 @@ fn the_held_ln_c_is_a_function_of_the_weight_and_not_of_nu() {
         rmp_serde::to_vec(&slow).unwrap()
     );
 }
+
+/// A block's logarithm is the log of its product where every partial
+/// product on the way is a normal number, and the logs one at a time where
+/// one is not, whichever way its smallest value lies against the floor:
+/// four values that bring the running product to the subnormals and back,
+/// and four that do not though their smallest is under the floor.
+#[test]
+fn a_block_below_the_floor_is_read_by_its_partial_products() {
+    let by_logs = |v: &[f64]| v.iter().map(|x| x.ln()).sum::<f64>();
+    let by_product = |v: &[f64]| v.iter().product::<f64>().ln();
+    // Every partial product normal, the smallest value under `2^-127`.
+    // The product is near 1, so the log of the sum differs from the sum of
+    // the logs by 3.6e-11 of it, platform to platform far less.
+    let kept = [
+        5.953497637915549e52,
+        9.022364045806357e33,
+        6.304308429686172e-30,
+        1.5958027335216973e34,
+        1.25657382298153e-38,
+        173011.07562519907,
+        2.7007858806023563e-39,
+        3.149549886004976e-21,
+    ];
+    assert!(kept.iter().fold(f64::INFINITY, |m, x| m.min(*x)) < ln_prod::PARTIAL_FLOOR);
+    assert!((by_logs(&kept) / by_product(&kept) - 1.0).abs() > 1e-12);
+    assert_eq!(ln_sum_prod(&kept).to_bits(), by_product(&kept).to_bits());
+    // The third partial product is subnormal, the whole not.
+    let lost = [
+        3.3613180039109718e-149,
+        2.834654131743155e22,
+        2.597330604107392e-198,
+        2.90942184701563e43,
+    ];
+    assert!((by_logs(&lost) - by_product(&lost)).abs() > 0.5, "0.69 off");
+    assert_eq!(ln_sum_prod(&lost).to_bits(), by_logs(&lost).to_bits());
+    // Every value at the floor or above: the product's log, whatever the
+    // partial products (the `from_floor` form's own case).
+    let high = [7e-39, 3.0, 11.0, 0.9, 1.5, 2.5, 0.3, 4.0];
+    assert_eq!(ln_sum_prod(&high).to_bits(), by_product(&high).to_bits());
+    assert_eq!(
+        ln_prod::ln_sum_prod_from_floor(&high).to_bits(),
+        by_product(&high).to_bits()
+    );
+}

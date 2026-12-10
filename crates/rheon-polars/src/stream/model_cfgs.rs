@@ -149,7 +149,9 @@ pub fn expectile_cfg(
         closed,
         max_state_bytes: _,
         refit_budget,
-        ..
+        solve_every,
+        max_rows_between_solves,
+        standardize,
     } = &spec.model
     else {
         return Err(not_a(spec, "expectile_cfg", "expectile"));
@@ -173,7 +175,12 @@ pub fn expectile_cfg(
             windowed,
             cap,
             *expectile,
-            ridge.unwrap_or(1e-6),
+            // The ridge the features' moments are kept for: none in raw units.
+            if standardize.unwrap_or(true) {
+                ridge.unwrap_or(1e-6)
+            } else {
+                0.0
+            },
         );
     let cfg = rheon_core::ExpectileCfg {
         n_features: spec.k(),
@@ -190,6 +197,9 @@ pub fn expectile_cfg(
         closed: closed.edge(),
         max_state_bytes: eff_cap,
         adaptive_refit,
+        solve_every: solve_every.as_ref().map(solve_every_of),
+        max_rows_between_solves: *max_rows_between_solves,
+        standardize: standardize.unwrap_or(true),
     };
     budget_of_a_refit(
         spec,
@@ -2200,6 +2210,9 @@ pub fn glm_cfg(spec: &Spec) -> Result<rheon_core::GlmCfg, String> {
         max_state_bytes: _,
         max_step,
         refit_budget,
+        standardize,
+        solve_every,
+        max_rows_between_solves,
         ..
     } = &spec.model
     else {
@@ -2262,6 +2275,9 @@ pub fn glm_cfg(spec: &Spec) -> Result<rheon_core::GlmCfg, String> {
             |n| n.0,
         ),
         adaptive_refit,
+        standardize: *standardize,
+        solve_every: solve_every.as_ref().map(solve_every_of),
+        max_rows_between_solves: *max_rows_between_solves,
     })
 }
 

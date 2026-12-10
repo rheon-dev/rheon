@@ -73,7 +73,11 @@
 //! paper's ADWIN2 does, so a change is flagged again as the old rows left in
 //! `W1` are found and dropped.
 //!
-//! The one `libm` call, `ln` in `d`, decides a comparison and enters no state.
+//! The two logarithms in `d` are the pure-Rust `libm` crate's, not the
+//! platform's: `d` decides a cut, a discrete outcome taken at the rounding
+//! (`|u0/n0 − u1/n1| > ε`), and a cut that went one way on one platform and
+//! the other on another changes the window for good (under a forest or an
+//! adaptive tree, which tree stands). Neither enters the state.
 
 use std::collections::VecDeque;
 
@@ -332,6 +336,25 @@ impl Adwin {
             })
     }
 
+    /// Whether the settings this detector holds are `cfg`'s: what a
+    /// restored detector is checked against beside [`Self::sound`], which
+    /// can only hold it to its own. A detector whose `max_width` is past
+    /// its owner's holds more levels than the owner's byte count reserves,
+    /// and one with another `delta` or range flags at another rate.
+    pub fn fits(&self, cfg: &AdwinCfg) -> bool {
+        self.delta == cfg.delta
+            && self.clock == cfg.clock
+            && self.max_buckets == cfg.max_buckets
+            && self.min_window_length == cfg.min_window_length
+            && self.grace_period == cfg.grace_period
+            && self.max_width == cfg.max_width
+            && self.restart == cfg.restart
+            && match cfg.range {
+                AdwinRange::Fixed(r) => !self.windowed_range() && self.range == r,
+                AdwinRange::Window => self.windowed_range(),
+            }
+    }
+
     pub fn reset(&mut self) {
         self.total = 0.0;
         self.var = 0.0;
@@ -348,6 +371,15 @@ impl Adwin {
     /// Feed one value. Returns whether the window was cut on this row; under
     /// `restart` it then starts again empty.
     pub fn update(&mut self, x: f64) -> bool {
+        self.update_estimated(x).0
+    }
+
+    /// [`Self::update`], with the window's mean after this row's cuts and
+    /// before any restart: on a flagged row, the mean of the newer part the
+    /// cuts kept, which against [`Self::estimation`] read before the row
+    /// says which way the values moved (river's `estimation` read on the
+    /// flagged row, MOA's `getEstimation`).
+    pub fn update_estimated(&mut self, x: f64) -> (bool, f64) {
         self.insert(x);
         // Each pass drops a bucket, so no more than the buckets held can be
         // wanted: a bound that holds the loop to a pass count it cannot reach
@@ -358,10 +390,11 @@ impl Adwin {
             held -= 1;
         }
         let change = self.detect();
+        let after = self.estimation();
         if change && self.restart {
             self.reset();
         }
-        change
+        (change, after)
     }
 
     fn insert(&mut self, x: f64) {
@@ -493,7 +526,7 @@ impl Adwin {
             let mut reduce = false;
             let (mut n0, mut n1, mut u0, mut u1) = (0.0, self.width, 0.0, self.total);
             // The width holds until a cut, after which the scan starts over.
-            let d = (2.0 * self.width.ln() / self.delta).ln();
+            let d = libm::log(2.0 * libm::log(self.width) / self.delta);
             let r = self.range_now();
             'scan: for idx in (0..self.levels.len()).rev() {
                 let size = (1u64 << idx) as f64;

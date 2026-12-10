@@ -543,3 +543,138 @@ fn a_queue_is_measured_with_the_row_before_the_row_is_taken() {
     }
     assert_eq!(refused, 2);
 }
+
+/// A kernel that reads its row's own stamp (`ties = "prefix"` under a
+/// right-closed window) has its queue measured after that read, and the
+/// cap is held there: a cap of 10 rows takes ten and refuses the eleventh,
+/// the first row to take the queue past half of it (the sixth) warns once
+/// and the fifth, whose queue is exactly half, does not.
+#[test]
+fn a_queue_read_at_its_row_is_held_to_its_cap_after_the_read() {
+    let k = KernelDef {
+        ties: crate::windows::Ties::Prefix,
+        ..kernel(Some(1e6), Closed::Right, None)
+    };
+    assert!(super::reads_near(&k));
+    let row = extrema::row_bytes(1, false, 1);
+    let rows_cap = 10;
+    let cap = (row * rows_cap) as u64;
+    let mut core = Windows::new(
+        vec![k],
+        vec![op(Stat::Max, Partial::Keep, Some(cap))],
+        cfg(),
+    )
+    .unwrap();
+    for i in 0..=rows_cap {
+        let group = core.group(None);
+        let r = core.push(&RowIn {
+            group,
+            clock: Some(ClockValue::F64(i as f64)),
+            session: None,
+            values: &[1.0],
+            accept: true,
+            lists: &[],
+        });
+        let warned = core.take_state_warning();
+        if i < rows_cap {
+            assert!(r.is_ok(), "row {i}");
+        } else {
+            match r {
+                Err(Refusal::OverCap { rows, cap: c, .. }) => {
+                    assert_eq!((rows, c), (rows_cap + 1, cap));
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+        // The queue holds `i + 1` rows after row `i`.
+        match i {
+            0..=4 => assert!(warned.is_none(), "row {i}: {warned:?}"),
+            5 => assert!(
+                matches!(warned, Some((crate::windows::StateOf::Window, 0, _, c)) if c == cap),
+                "{warned:?}"
+            ),
+            _ => assert!(warned.is_none(), "row {i}: {warned:?}"),
+        }
+    }
+}
+
+/// The bytes the groups hold now, by their parts: each group at what it is
+/// made with, its queues at the bytes the caps count, its waiting rows at
+/// the size of one, and eight bytes for each row whose windows wait for the
+/// stamp. Two groups, a looking-back extremum under tied stamps (its rows
+/// pend) and a looking-ahead mean (its rows wait), each part nonzero and
+/// told apart by a different count in each group.
+#[test]
+fn the_bytes_held_are_each_groups_parts() {
+    let back = kernel(Some(1e6), Closed::Right, None);
+    let ahead = KernelDef {
+        direction: Direction::Forward,
+        ..kernel(Some(1e6), Closed::Left, None)
+    };
+    let mut ops = vec![op(Stat::Max, Partial::Keep, None)];
+    ops.push(OpDef {
+        kernel: 1,
+        stat: Stat::Mean,
+        ..op(Stat::Mean, Partial::Keep, None)
+    });
+    let mut core = Windows::new(vec![back, ahead], ops, cfg()).unwrap();
+    assert_eq!(core.held_bytes(), 0);
+    let push = |core: &mut Windows, key: &str, t: f64| {
+        let group = core.group(Some(key));
+        core.push(&RowIn {
+            group,
+            clock: Some(ClockValue::F64(t)),
+            session: None,
+            values: &[1.0],
+            accept: true,
+            lists: &[],
+        })
+        .unwrap();
+    };
+    // The stream's clock is one for every group: the stamps only rise.
+    for (key, t) in [
+        ("a", 0.0),
+        ("a", 1.0),
+        ("a", 2.0),
+        ("a", 2.0),
+        ("b", 2.0),
+        ("a", 2.0),
+        ("b", 2.0),
+    ] {
+        push(&mut core, key, t);
+    }
+    let made = core.group_bytes();
+    let size = std::mem::size_of::<Wait>() as u64;
+    let want: u64 = core
+        .groups
+        .iter()
+        .map(|g| {
+            let queues: u64 = g
+                .queues
+                .iter()
+                .map(|q| extrema::queue_bytes(q) as u64)
+                .sum();
+            made + queues + g.waiting.len() as u64 * size + 8 * g.pending.len() as u64
+        })
+        .sum();
+    let counts: Vec<(usize, usize, usize)> = core
+        .groups
+        .iter()
+        .map(|g| {
+            (
+                g.queues.iter().map(|q| q.len()).sum(),
+                g.waiting.len(),
+                g.pending.len(),
+            )
+        })
+        .collect();
+    // Every part is held, and the two groups hold different numbers of each.
+    assert!(
+        counts.iter().all(|c| c.0 > 0 && c.1 > 0 && c.2 > 0),
+        "{counts:?}"
+    );
+    assert_ne!(counts[0].0, counts[1].0);
+    assert_ne!(counts[0].1, counts[1].1);
+    assert_ne!(counts[0].2, counts[1].2);
+    assert_eq!(core.held_bytes(), want, "{counts:?}");
+}

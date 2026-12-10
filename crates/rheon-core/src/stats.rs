@@ -2584,4 +2584,32 @@ mod metric_tests {
         assert_eq!(d.n_eff(), 0.0);
         assert_eq!((d.ic(), d.r2(), d.hit_rate()), (None, None, None));
     }
+    /// The bytes a sketch holds are its own and its vectors' lengths': the
+    /// levels, the buckets and the levels' two readings, each at its size.
+    #[test]
+    fn a_sketchs_held_bytes_are_its_fields_and_the_lengths_of_its_vectors() {
+        let word = std::mem::size_of::<f64>();
+        let opt = std::mem::size_of::<Option<i32>>();
+        let mut q = EwQuantile::new(&[0.1, 0.5, 0.9]).unwrap();
+        let fresh = q.held_bytes();
+        assert_eq!(
+            fresh,
+            (std::mem::size_of::<EwQuantile>()
+                + (q.levels.len() + q.buckets.len() + q.below.len()) * word
+                + q.at.len() * opt) as u64
+        );
+        for i in 1..200 {
+            q.age(0.99);
+            q.add(f64::from(i) * 0.37 + 1.0, 1.0);
+        }
+        let (levels, buckets) = (q.levels.len(), q.buckets.len());
+        assert!(buckets > 20 && levels == 3, "{buckets} {levels}");
+        assert_eq!(q.below.len(), levels);
+        assert_eq!(q.at.len(), levels);
+        let want = std::mem::size_of::<EwQuantile>() + (2 * levels + buckets) * word + levels * opt;
+        assert_eq!(q.held_bytes(), want as u64);
+        // Held, not allocated: a vector that has grown and been cleared.
+        q.buckets.reserve(1000);
+        assert_eq!(q.held_bytes(), want as u64);
+    }
 }

@@ -1,0 +1,270 @@
+# P10: the window operators
+
+Part P10 of PLAN 586, 2026-12-05 09:43-11:10, M4 Pro (arm64, 14 cores, 48 GB). Shas: v200 `5122b435e`, pre584
+`3d174eac1`, v210 `143eb1f23`; the six P0 binaries (`bin/MANIFEST.md`) and the four P0 venvs (`venv/v200`, `v210` from
+PyPI; `v200a`, `v210a` the same shas' aligned wheels). **Nothing built, no code changed.** x86: pending I1/I2 (no
+`intel/` rows for the window cases yet); F fills those columns.
+
+Timing lock held 10:16:31-10:50:49 (every ABBA, direct time and recording) and 10:51:01-10:52:25 (the trace exports); `P10.raw/timing.log`. Load (1-minute) at every timed
+block 2.2-5.2, recordings 3.7-6.4 (logged before and after each block in the raw files; the busiest processes were `mediaanalysisd`
+(~0.6-0.8 core) and P9's single-threaded `lldb` count probes beside the first ABBA).
+
+## What P10 could and could not measure without a build
+
+- **winbench is not in the harness.** No binary of `crates/rheon-bench/examples/winbench.rs` exists at any of the three
+  shas (P0 built `perf586` only, and the plan's new winbench opsets `rq`, `rank`, `adjust`, `extrema`, `moments` need a
+  rebuild window). So 443's native B/F/R matrix at 1/100/10,000 keys was run **through the wheels instead**
+  (`df.rheon.with_windows`, one thread), where v200 against v210 is a fair pair (both wheels exist in both layouts) and
+  every new operator is timed beside Polars' nearest operator. There is **no pre584 wheel**, so the operators new since
+  2.0.0 have absolute costs at v210 only, not a 584 ratio (`ewm_profile`'s "harmonic variance faster than pre584" from
+  B4b is therefore not re-checked here).
+- **Native**: the 8 `window_*` budget cases and the 10 `scale_windows_*` cells, v200 / pre584 / v210, both layouts.
+- **Local regression** (task 563's second half) is not a window operator at v210: it is `ewridge` clocked on a feature
+  (`spec.py`, `clock`), a bank path P6/P12a time. Not measured here.
+
+## Commands and raw files (`results/P10.raw/`)
+
+| what | command | raw |
+|---|---|---|
+| proofs, allocations, state | `bin/<sha>.default {proof,allocs,state} <18 ids>` (1 thread) | `counts.txt` |
+| native ABBA, both layouts | `abba.sh`: `tools/ab_583.py --mode bin --a bin/{v200,pre584}.$L --b bin/v210.$L --rounds 6 --reps 5 --suite <ids.txt>`; again 12 rounds x 20 reps (`TAG=abba12`) | `abba-*.txt`, `abba12-*.txt` |
+| best / p25 / native instructions | `time.sh`: `bin/<sha>.<L> time 10 <ids>`, 2 passes x 3 shas x 2 layouts | `time.txt`, `time_summary.py` |
+| decay memo (libm calls a row) | `memo/memo_probe.py` under lldb: breakpoints on `rheon_budget_windows_rows` and on libsystem_m's `exp2`, `expm1`, counted inside the block (`time 1 <case>`) | `memo/summary.txt`, `memo/<sha>.<case>.{txt,log}` |
+| Python ABBA (2.0.0's operators) | `pyabba.sh`: `tools/ab_583.py --mode py --a venv/v200/bin/python --b venv/v210/bin/python --script winpy.py --rounds 6 --extra "--set old --rows 1000000 --reps 3"`; aligned pair `v200a`/`v210a` | `pyabba-{default,aligned}.txt` |
+| Python new operators + Polars | `pynew.sh`: `winpy.py --set new` on v210 and v210a, `--set ref` (Polars 2.2.0), 3 passes alternated; STL/MSTL per emission (`stlsize.py`) 2 passes each layout | `pynew.txt`, `pynew_summary.py` |
+| Python proofs | `winpy.py --set all --rows 20000 --proof` (v210), `--set old` on all four venvs | `proof_old.txt` (+ the v210 all-set run in this file's proofs section) |
+| windows state bytes | `statebytes.py 100000` (`save_state` file size) on v200 and v210 | `state.txt` |
+| CPU Counters | `record-batch.sh` / `record.sh` (`loop <case> 8`, xctrace `polars-cpu-counters`), 25 recordings; `post.sh` exports each to `.xml.gz` and reads it with `P5.raw/sample_counters.py ... rheon_budget` (block frames only), then deletes the bundle | `traces/*.sample.txt`, `traces/*.xml.gz`, `record.log` |
+
+`winpy.py` data: a datetime clock with exponential gaps (mean 0.5 s), a random walk `x` (and `y`), integer keys
+(1, 100 or 10,000 groups), half-life 5 s, window 60 s (about 120 rows a key at 1 key), gap cap 100,000 s; cross
+operators on a panel of 100 keys at every 1 s stamp; STL on a row series with periods 24 and 168. 1M rows a case.
+
+## Proofs (each case reached its path)
+
+- Native budget cases: `proof` gives each case's 1,000-row block; digests agree across layouts and runs (ab_583's
+  control asserts it). Digests v200 -> pre584 -> v210: `window_ewm_mean_w10k` **moves at pre584** (WIN-1's exact
+  mass, before 584) and is equal pre584 -> v210; every other window case and every scale cell is **bit-identical
+  across all three shas** (`same` in every ABBA line).
+- Python (`proof_old.txt`): every old case gives the same digest in both layouts of a sha. v200 -> v210: the windowed
+  means/var/ops4 move (WIN-1), the running ones (`R_*`) and every quantile are bit-identical. Non-null counts at 20k
+  rows: every backward and running case 100% (`ewm_var`, central-2/std-4 moments: all but the first row); forward
+  windows are null where a window holds no later row (F_mean_g1 99.5%, g100 69%, **g10k 0.7%**: at 10,000 keys a key's
+  next row is ~5,000 s later, so a 60 s forward window is nearly always empty; the F g10k case therefore times mostly
+  empty windows, as 443's did).
+- New operators at v210 (20k rows): every case non-null on 89-100% of rows (harmonic profiles 70-95% while their
+  phases fill; `stl_p168` 50% and `mstl` 0 at 2,000 rows, its window being 2,353 rows: timed past it). Bit-identical
+  to Polars where the operator is the same: `rolling_max`, `rolling_min` (B), `rolling_rank`, `rolling_quantile` (B),
+  running max (`cum_max`), `run_length` (rle), `cross_rank`, `cross_quantile`.
+- STL/MSTL: 1,855 of 2,000 rows (p24), 991 of 2,000 (p168), 47 of 2,400 (MSTL) emitted; time per emission = run time
+  / emissions (the warm-up rows before the first emission are cheap: 0.9 ms x 855 = the run).
+
+## Native results table (arm64; x86 pending I1/I2)
+
+Base per PLAN 0.5: the five cases 2.0.0 has, v200 -> v210; the three it lacks (`window_ewm_mean_running`,
+`window_invert_cubic`, `window_clock_step_running`), pre584 -> v210 (pre584 -> v210 shown for all, it is 584's own
+cost). Ratio: B/A median of `ab_583` at **12 rounds x 20 reps** (`abba12-*`; the 6 x 5 run, `abba-*`, agrees and has
+wider controls), control A'/A median and range in brackets. ns/row: minimum of 2 passes x `time 10` (default /
+aligned); instr/row: the binary's native count (`proc_pid_rusage`, minimum, identical in both layouts to 0.1%). IPC,
+mispredicts and L1D: from the CPU Counters recording, **samples with `WindowsRun::feed_inner` on the stack** (the
+`loop` of a window case re-runs its setup each block, and the 1,000-row block is ~0.05 ms against 1 ms samples, so
+no sample falls inside `rheon_budget_windows_rows`; the setup's warm-up feed runs the same operator path, so these
+are the path's ratios, setup's group creation included); per row = (per kilo-instruction) x native instr/row.
+
+| rank | case | what the row does | ns/row v210 (d / a) | ns/row base (d / a) | ratio default (control) | ratio aligned (control) | counts? | instr/row base -> v210 | IPC base -> v210 | cycles/row v210 | mispred/row (% cyc @14) | L1D miss/row | allocs/row (B/row) | state | top (v210, % cycles, inclusive of `feed_inner`) | verdict | cause, from the counters and the code |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | window_ewm_mean_running (pre584) | running EW mean, 1 key, gap cap 100 | 20.2 / 20.0 | 19.3 / 18.8 | **1.076** (1.001, 0.898-1.099) | **1.060** (0.998, 0.981-1.101) | no (control's range covers it in both layouts; instructions +8.2%) | 556 -> 602 (**+8.3%**; Linux Ir +8.0%) | 5.52 -> 6.24 | 96 | 0.19 (2.8%) | 3.1 | 0.065 (50) = output columns, per block | — | fold_op 12.1 (pre584 8.1), push 7.7 (3.3), exp2 10.3, expm1 4.2, discount 6.9, malloc+free 13.3 (the output frame) | i | WIN-8's per-operator anchor (a42aeac32 in the 584 bisect: +5.2% of the +6.2% Linux Ir): `fold_op` now carries `before`, the `seen` closure's two compares, `!own.is_empty()` and the anchor store a row; the queue's `push` reads `total_at_op.get(j)` per operator. libm calls unchanged (0.744 exp2 + 0.743 expm1 a row at both shas) |
+| 2 | window_ewm_sum_groups10k (v200) | running EW sum, 10,000 keys | 101.9 / 105.2 | 104.1 / 99.7 (v200); 96.2 / 98.5 (pre584) | 1.041 (1.008, 0.941-1.053) vs v200; **1.067** (0.978, 0.933-1.054) vs pre584 | 1.051 (1.016) vs v200; 1.056 (0.997, 0.965-1.058) vs pre584 | no (one layout beyond its control) | 2,071 -> 2,162 (+4.4%; pre584 2,074) | 4.42 -> 4.62 | 468 | 0.27 (0.8%) | 12.6 (v200 13.8) | 0.074 (56) | — | push 19.7 (pre584 12.2), run_group 8.2, malloc 27 + free 19 (the setup's 10,000 groups, not the block) | i/l (near mem) | the anchor's per-push `total_at_op` handling; the group's `bufs.anchor` fill (`q.n` entries a group a block) |
+| 3 | window_ewm_quantile_running (v200) | running EW median of abs(x), 1 key | 84.8 / 80.5 | 82.0 / 79.1 | 1.028 (0.992, 0.912-1.022) | 1.016 (1.001) | no | 2,485 -> 2,559 (+3.0%) | 6.91 -> 7.13 | 359 | 0.53 (2.1%) | 4.1 | 0.280 (122) | — | Walk::arm 24.0, quantile 51.1, read_backward 7.2, push 11.0 (pre584 8.5) | i | the same anchor bookkeeping in `push`; the quantile walk itself unchanged (24.2 -> 24.0%) |
+| 4 | window_ewm_quantile_w10k (v200) | windowed (12,500) EW median, 1 key | 136.5 / 140.5 | 134.6 / 136.5 | **1.035** (0.993, 0.887-1.010) SLOWER | 1.032 (0.994, 0.798-1.047) level | no (default only) | 3,808 -> 3,906 (+2.6%) | 6.00 -> 6.10 | 640 | 1.74 (3.8%) | 10.3 | 0.072 (509) | — | (as row 3; queue + walk) | i | +98 instr: per-operator anchor in the queue and the window read |
+| 5 | scale_windows_by_rows_held_large / _small (pre584) | 1,000 keys a stamp, each row held to the next stamp | 83.7 / 86.2; 74.0 / 75.7 | 80.7 / 78.6; 71.0 / 70.9 | 1.064 (1.001) SLOWER; 1.073 (1.029) level | 1.073 (1.001) level; 1.055 (1.017) level | no (one layout each) | 1,610 -> 1,684 (+4.6%); 1,662 -> 1,733 (+4.3%) | — | — | — | — | 0.005; 0.036 | — | — | — | the anchor fill a group a block, at 1,000 groups |
+| 6 | scale_windows_by_kernels_large / history_* (v200) | 8 running kernels / one running sum | 63.1 / 62.2; 17.6-17.7 | 61.6 / 59.9; 17.1-18.8 | 1.011 / 1.031; 0.99-1.05 | level | no | 1,657 -> 1,904 (**+14.9%**); 460-466 -> 523-527 (**+13%**); pre584 -> v210 +9-10% | — | — | — | — | 0.146 / 0.054 | — | — | — | per-kernel anchor reads (`total_at_op.get(j).unwrap_or`) and the stack's anchors; +31 instr a kernel a row at 8 kernels; time level within noise |
+| 7 | window_invert_cubic (pre584) | guarded root of x³+x+e^(x/2) = x0, a row | 763.5 / 762.2 | 764.7 / 768.0 | 1.007 (0.996) | 1.006 (1.010) | no | 14,314 -> 14,464 (+1.0%) | (335 samples, 46% unnamed: not read) | — | — | — | **0.358 (8,568 B)**, equal at pre584 | — | 15.3 expm1 a row (the evaluations of `exp`) | (alloc) | unchanged; the 8.5 KB a row is ~24 KB a call, 358 calls a block: buffers the invert's evaluation allocates per block, not new |
+| 8 | window_clock_step_running (pre584) | EW mean of the clock's step | 62.8 / 58.8 | 59.9 / 59.7 | 0.986 (0.986) | 1.026 (1.016) | no | 1,759 -> 1,794 (+2.0%) | 6.30 -> 6.39 | 281 | 0.05 | 3.9 | 0.191 (137) | — | — | i | level |
+| win | window_ewm_mean_w10k (v200) | windowed EW mean, 1 key | 52.6 / 52.2 | 62.0 / 62.0 | **0.838** (1.001) | **0.831** (0.996) FASTER | yes, faster | 1,899 -> 1,571 (**-17.3%**; pre584 1,538, so 584 added +2.1%) | 6.79 -> 6.52 | 241 | 0.30 (1.7%) | 7.4 | 0.115 (555) | — | — | i | the output moves at pre584 (WIN-1's exact mass); 2.744 exp2 + 1.744 expm1 a row (v200) -> 3.744 + 0.744 (pre584, v210): the same 4.49 libm calls |
+| win | window_ewm_sum_w10k (v200) | windowed EW sum, 1 key | 32.8 / 32.7 | 43.4 / 45.1 | **0.740** (1.001) FASTER | **0.721** (1.003) FASTER | yes, faster | 1,363 -> 997 (**-26.9%**; pre584 960, 584 +3.8%) | 6.94 -> 6.20 | 161 | 0.07 | 7.1 | 0.072 (509) | — | — | i | bit-identical output; the gain came before pre584 (2.0 exp2 a row at all three shas) |
+| win | scale_windows_by_window_mean_* (v200) | windowed mean, 1,250 / 10,000 window | 53.7-62.1 | 67.2-76.6 | **0.80-0.83** FASTER both | 0.79-0.83 FASTER | yes, faster | 1,722 -> 1,393 (-19%); 2,035 -> 1,741 (-14%) | — | — | — | — | 0.054 | — | — | — | as window_ewm_mean_w10k |
+| — | scale_windows_by_groups_seen_* (v200) | 1,000 groups seen, one row resolving them | 26.0-26.7 | 25.1-26.9 | level | level | no | 710 -> 752-754 (+6%) | — | — | — | — | 0.074 | — | — | — | anchor fill a group |
+
+Native instructions since 2.0.0 (v200 -> v210, this harness, arm64): every running window case +3.0 to +4.4%, the
+running scaling cells +6 to +15%; every windowed mean/sum case -14 to -27%. Since pre584 (584's own cost): +1.0 to
++10.2% instructions on every case, none faster: running mean +8.2%, kernels +9.2 / +10.2%, history +9.1%, rows held
++4.3 / +4.6%, groups 10k +4.3%, sum windowed +3.8%, quantile running +3.6%, quantile windowed +2.7%, mean windowed
++2.1%, clock_step +2.0%, invert +1.0%. The Linux Ir figures (ci-table) agree in sign and size: running mean +8.0%,
+sum_w10k +5.1%, groups10k +4.9%, quantile_running +4.6%, mean_w10k +4.4%, quantile_w10k +2.5% (against v200 there).
+
+**Native time does not count anywhere** at 1,000-row blocks: every regression is inside the identical-binary control
+in at least one layout (the blocks are 20-140 µs, the controls 0.80-1.10). The Python surface, with 1M-row runs and
+controls of +-1-3%, is where these instruction moves show as time (next table).
+
+## Python: 2.0.0's operators through `with_windows`, v200 -> v210 (1M rows, one thread)
+
+`ab_583 --mode py`, 6 rounds, min of 3 runs a process; ns/row is the minimum over rounds (v200 -> v210). Control is
+the same interpreter run twice. Polars: Polars 2.2.0's nearest operator in the v210 venv (`rolling_*_by`,
+`ewm_mean_by`, `.over("g")`, the forward form on the frame reversed with its clock negated), min of 3 passes.
+
+| case | what | ns/row v200 -> v210 (default; aligned) | ratio default (control) | ratio aligned (control) | counts? | Polars ns/row | v210 / Polars |
+|---|---|---|---|---|---|---|---|
+| B_ops4_g1 | windowed mean, sum, rate, std, 1 key | 168.2 -> 199.4; 168.2 -> 196.1 | **1.171** (1.006, 0.997-1.012) | **1.164** (0.998, 0.996-1.005) | **yes** | — | — |
+| R_mean_g10k | running mean, 10,000 keys | 69.1 -> 80.8; 70.6 -> 76.3 | **1.109** (1.016, 0.988-1.072) | **1.082** (0.993, 0.967-1.033) | **yes** | 24.1 | 3.2x |
+| R_ops4_g1 | running mean, sum, rate, std | 29.6 -> 33.6; 29.6 -> 31.5 | **1.112** (1.009) | **1.084** (0.991) | **yes** | — | — |
+| R_mean_g1 | running mean | 17.5 -> 19.5; 17.1 -> 18.8 | **1.105** (1.014, 0.975-1.022) | **1.093** (0.988, 0.974-1.007) | **yes** | 5.8 | 3.2x |
+| B_var_g1 | windowed var | 111.2 -> 124.1; 111.0 -> 122.5 | **1.101** (1.002) | **1.104** (1.001) | **yes** | 21.6 | 5.7x |
+| B_ops4_g100 | windowed 4 ops, 100 keys (WIN-8 at 4 operators) | 153.6 -> 170.5; 153.4 -> 167.8 | **1.085** (1.002) | **1.100** (1.002) | **yes** | — | — |
+| R_ops4_g100 | running 4 ops, 100 keys | 37.9 -> 41.5; 37.1 -> 40.9 | **1.077** (1.020) | **1.093** (1.005) | **yes** | 39.1 (4 `ewm_mean_by`) | 1.05x |
+| R_mean_g100 | running mean, 100 keys | 25.3 -> 26.4; 24.8 -> 26.8 | **1.050** (1.009) | **1.083** (0.995) | **yes** | 14.0 | 1.9x |
+| F_quantile_g1 | forward EW median | 113.1 -> 122.3; 112.3 -> 119.8 | **1.074** (1.001) | **1.071** (1.000) | **yes** | — | — |
+| F_ops3_g100 | forward mean, sum, rate, 100 keys | 120.3 -> 128.2; 120.1 -> 125.9 | **1.044** (0.999) | **1.050** (0.998) | **yes** | — | — |
+| B_quantile_g1 | windowed EW median | 107.6 -> 113.4; 108.3 -> 112.3 | **1.044** (1.003) | **1.039** (1.003) | **yes** | 182.7 (`rolling_quantile_by`) | 0.61x |
+| R_quantile_g1 | running EW median | 53.1 -> 55.3; 52.4 -> 53.9 | 1.035 (0.999) SLOWER | 1.023 (0.993) level | no | — | — |
+| B_mean_g10k | windowed mean, 10,000 keys | 143.3 -> 156.2; 142.5 -> 143.3 | 1.023 level | 1.021 level | no | 20.8 | 6.9x |
+| F_mean_g10k | forward mean, 10,000 keys (99% empty windows) | 139.3 -> 140.1; 141.3 -> 128.9 | 0.935 FASTER | 0.912 FASTER | yes, faster | 36.2 | 3.6x |
+| F_mean_g1 | forward mean | 90.2 -> 77.8; 89.4 -> 76.7 | **0.851** FASTER | **0.866** FASTER | yes, faster | 19.4 | 3.9x |
+| F_mean_g100 | forward mean, 100 keys | 91.7 -> 78.1; 91.4 -> 77.6 | **0.832** | **0.849** | yes, faster | 26.4 | 2.9x |
+| B_mean_g100 | **WIN-1 at 100 groups** | 83.8 -> 72.1; 83.5 -> 72.4 | **0.844** (1.001, 0.997-1.026) FASTER | **0.864** (0.999, 0.989-1.010) FASTER | yes, faster | 19.7 | 3.7x |
+| B_mean_g1 | windowed mean | 88.6 -> 73.4; 88.6 -> 71.9 | **0.818** FASTER | **0.821** FASTER | yes, faster | 16.4 | 4.4x |
+
+Against 443 (2026-11-16, winbench, 2M rows): the windowed mean was 5.8x Polars' `rolling_mean_by` and the running
+mean 3.4x `ewm_mean_by`; through the wheel now 4.4x and 3.2x.
+
+## Python: the operators new since 2.0.0 (v210 only; 1M rows; min of 3 passes)
+
+No pre584 wheel exists, so these are absolute. "spread" is the default layout's max/min over the 3 passes.
+
+| case | what | ns/row v210 (default / aligned) | spread | Polars nearest (ns/row) | v210 / Polars | note |
+|---|---|---|---|---|---|---|
+| prof_harm16_var | `ewm_profile` harmonic, 16 harmonics, var | **40,748 / 40,563** | 1.004 | — | — | **40.7 µs a row**: the read is O(p³), p = 2K+1 = 33 terms (factor, `inverse`, `share_b`'s two p x p products, two `quadratic`s) on every row (`profile/harm.rs` `Gram::read`) |
+| prof_harm4_var | harmonic, 4 harmonics, var | 2,488 / 2,465 | 1.021 | — | — | p = 9: 16x cheaper than K = 16 (p³ ratio 49x, p² 13x) |
+| prof_harm4_mean | harmonic, 4, mean | 572 / 577 | 1.049 | — | — | the mean skips `inverse` and `share_b` |
+| prof_bins24_{mean,var,q50} | binned, 24 bins | 83.6 / 84.2 / 111.0 | 1.02-1.06 | — | — | — |
+| mstl_24_168 | MSTL, periods 24 and 168 (W = 2,353) | **198.6 ms an emission** (both layouts, 2 passes each, 198.6-198.8) | — | — | — | PLAN recorded 427 ms; 2.15x less here (the P1a-13 shared fit, or the recording's machine/load) |
+| stl_p168 | STL, period 168 | 39.2-39.4 ms an emission | — | — | — | — |
+| stl_p24 | STL, period 24 | 0.86-0.87 ms an emission | — | — | — | — |
+| invert_cubic | `invert` of x³ + 0.01·y·x = x−100 on [−50, 50] | 1,908 / 1,881 | 1.022 | — | — | the native budget case (a narrower bracket, an `exp`) is 763 ns |
+| mom_central3_w60_g1 | `ewm_moments` {x: 3}, 60 s window | 1,236 / 1,274 | 1.026 | — | — | 6.2x the running form |
+| mom_{std4,raw3,cum4,cross21,central3,acov1,central2}_g1 | running moments | 332, 318, 306, 243, 200, 192, 130 (default); aligned +6-14% | 1.02-1.04 | — | — | the aligned wheel is 6-14% slower on every moments case (layout; both are v210) |
+| Frq_g1 | `rolling_quantile` forward | 271 / 269 | 1.028 | 398.6 (reversed frame) | 0.67x | — |
+| Brank_g1 | `rolling_rank` | 244 / 247 | 1.041 | 189.9 (`rolling_rank_by`) | 1.29x | bit-identical to Polars |
+| Brq_g1 | `rolling_quantile` | 235 / 233 | 1.041 | 182.9 (`rolling_quantile_by`) | 1.28x | bit-identical to Polars |
+| Fmax_g1 | `rolling_max` forward | 123 / 123 | 1.008 | 23.1 | 5.3x | — |
+| Bmax_g100 | `rolling_max`, 100 keys | 121 / 119 | 1.005 | 24.1 | 5.0x | bit-identical to Polars |
+| Bmax_g1, Bmin_g1 | `rolling_max`, `rolling_min` | 110.5, 110.3 | 1.02 | 20.0, 20.2 | 5.5x | bit-identical to Polars |
+| Badjust_g1 | `ewm_mean(adjust=True)` windowed | 106 / 105 | 1.029 | — | — | — |
+| cross_rank_100g | `cross_rank`, 100 keys a stamp | 77.8 / 75.3 | 1.011 | 24.1 (`rank().over("t")`) | 3.1x | bit-identical |
+| clock_step_mean | `clock_step` | 67.5 / 60.2 | 1.035 | 5.8 (diff + `ewm_mean_by`) | 10.3x | — |
+| Radjust_g1 | `ewm_mean(adjust=True)` running | 66.8 / 65.9 | 1.036 | 5.5 (`ewm_mean_by`) | 12.0x | 3.4x the plain running mean (19.5) |
+| cross_quantile_100g | `cross_quantile` 0.5 | 66.4 / 64.5 | 1.008 | 6.5 | 9.9x | bit-identical |
+| cross_std_100g, cross_mean_100g | `cross_std`, `cross_mean` | 54.1, 53.9 | 1.00-1.02 | 6.1, 6.9 | 8.5x, 7.6x | — |
+| clock_drift, clock_lag | | 38.8, 36.8 | 1.03 | — | — | — |
+| Rmax_g1 | running max | 30.8 / 30.6 | 1.056 | 2.7 (`cum_max`) | 11.3x | bit-identical |
+| run_length | `run_length` | 29.3 / 29.8 | 1.033 | 28.6 (`rle_id` + `int_range().over`) | **1.02x** | bit-identical |
+
+The floor: the cheapest operator (`run_length`, `Rmax`) costs 29-31 ns a row through `with_windows`, the frame's
+per-row cost (input evaluation, clock, group, output); Polars' fused `cum_max` is 2.7 ns.
+
+## The decay memo (libm calls a row; `memo/summary.txt`)
+
+Counted with lldb on libsystem_m's `exp2` and `expm1` inside the measured block (1,000 rows; the case's clock steps
+are 0.5, 1, 1.5 or 2 at random, so the single-slot memo hits when a step repeats the previous one: 1 in 4):
+
+| case | v200 exp2 / expm1 a row | pre584 | v210 |
+|---|---|---|---|
+| window_ewm_mean_running | — | 0.744 / 0.743 | 0.744 / 0.743 |
+| window_ewm_mean_w10k | 2.744 / 1.744 | 3.744 / 0.744 | 3.744 / 0.744 |
+| window_ewm_sum_w10k | 2.000 / 0 | 2.000 / 0 | 2.000 / 0 |
+| window_ewm_quantile_w10k | 4.000 / 0 | 4.000 / 0 | 4.000 / 0 |
+| window_ewm_quantile_running | 1.744 / 0 | 1.744 / 0 | 1.744 / 0 |
+| window_ewm_sum_groups10k | 0.976 / 0 | 0.976 / 0 | 0.976 / 0 |
+| window_invert_cubic | — | 0.744 / 15.306 | 0.744 / 15.306 |
+| window_clock_step_running | — | 0 / 0 | 0 / 0 |
+
+- **Hit rate on these cases: the running discount misses 0.744 a row = 25.6% hits**, which is the 1-in-4 chance that
+  a step repeats (the memo keeps one distance). WIN-8's anchors added **no** libm call on any case: v210's counts
+  equal pre584's to the call. WIN-1 (v200 -> pre584) traded an `expm1` for an `exp2` on the windowed mean (4.49 calls
+  either way).
+- `DecayMemo` and its call sites are byte-identical pre584 -> v210 (struct hash and 49 call sites at both), so 443's
+  hit rates (fixed 1 s step: running discount and mass 100% hits, windowed backward 1 + 2.9 misses a row; Exp(1)
+  clock: running 0% hits) stand for v210. A fixed-step wheel probe (lldb on the Python process) was tried and dropped:
+  lldb's symbol loading of the 100 MB polars module took over 4 minutes a run and pushed the load past 8 while P9 held
+  the lock; it was killed.
+- Libm's share of the row: exp2 + expm1 10.3 + 4.2% of `window_ewm_mean_running`'s cycles (v210), 4.9% of
+  `quantile_running`.
+
+## Allocations, state
+
+- Native block allocations (`counts.txt`): every window case 0.05-0.28 calls a row, which is the block's output
+  columns (50-140 B a row) and the same at all three shas, except **`window_invert_cubic`: 0.358 calls and 8,568 B a
+  row at pre584 and v210** (~358 allocations of ~24 KB a 1,000-row block: per-block evaluation buffers). Setup costs
+  grew with the groups: `window_ewm_sum_groups10k` setup 180,503 -> 210,512 -> 230,537 allocations (v200 -> pre584 ->
+  v210; 39.6 -> 43.3 -> 44.8 MB) for 10,000 groups' first rows: +5 allocations a new group since 2.0.0.
+- Windows state bytes after 100k rows (`state.txt`, `save_state` file): 4 windowed operators +4.1% (73,420 ->
+  76,437 B at 1 key; 186,272 -> 189,974 at 100 keys), forward 3 ops +2.0%; one operator or the running form -0.1 to
+  -2.4%. The added bytes are the per-row per-operator anchors the stack now holds for each held row of a kernel with
+  more than one operator.
+- No window case has a `max_state_bytes` to reach in these cases (the harness's `state` reads no Window case).
+
+## Findings, ranked
+
+1. **WIN-8's per-operator anchor costs every running window and every multi-operator window 5-17% through the wheel,
+   counted in both layouts; native instructions +2-10% on every window case since pre584, with no libm call added.**
+   Running mean 1.105 / 1.093 (1 key), 1.050 / 1.083 (100), 1.109 / 1.082 (10,000); running 4 ops 1.112 / 1.084;
+   windowed 4 ops 1.171 / 1.164 at 1 key, 1.085 / 1.100 at 100 keys (B4c's +6% at three operators was a native
+   figure; the wheel's per-extra-operator cost went from 26.5 to 42 ns at 1 key); windowed var 1.101 / 1.104;
+   quantiles 1.04-1.07. Native: running mean 556 -> 602 instructions (+8.3%, Linux +8.0%), `fold_op`'s share of the
+   cycles 8.1 -> 12.1%, `push`'s 3.3 -> 7.7%. The cause is in the diff pre584 -> v210 of `windows/plain.rs`
+   (`fold_op`: `before` from `tau[r-1]`, the `seen` closure's `weighs || anchor == t` / `anchor == before` tests on
+   every read, the `!own.is_empty()` branch and the anchor store a row; `run_group`: `bufs.anchor` refilled from
+   `total_at_op` a kernel a group a block) and of `windows.rs` (`Queue::push`: `total_at_op.get(j).unwrap_or` per
+   operator per row; `Stack::push_anchored`: `n` anchors stored per held row). In every case measured the anchors
+   all equal the kernel's (no input with nulls), so the extra work never changes a value.
+2. **The windowed mean and sum got 14-27% faster since 2.0.0** (native mean_w10k 0.838 / 0.831, sum_w10k 0.740 /
+   0.721; wheel B_mean 0.82, F_mean 0.85, **WIN-1 at 100 groups 0.844 / 0.864**): the arm64 side of WIN-1's x86
+   +10% is a gain, not a loss. All of it is before pre584; 584 added +2.1% / +3.8% instructions back.
+3. **The harmonic profile's variance costs 2.5 µs a row at 4 harmonics and 40.7 µs at 16**, an O(p³) read
+   (Cholesky, full inverse, two p x p products) on every row; the mean form is 0.57 µs, the binned form 84 ns.
+4. **MSTL: 198.6 ms an emission at W = 2,353** (periods 24, 168), 2.15x below the PLAN's recorded 427 ms; STL
+   period 168: 39.3 ms; period 24: 0.87 ms.
+5. The new operators' cost against Polars: rank and rolling quantile 1.28-1.29x (bit-identical), the forward rolling
+   quantile 0.67x, extrema 5-5.5x, cross_mean/std/quantile 7.6-9.9x `.over(clock)`, running max 11x `cum_max`,
+   `ewm_mean(adjust=True)` running 12x `ewm_mean_by` (3.4x our own plain running mean), `clock_step` 10x;
+   `run_length` at parity. The with_windows floor is ~29 ns a row.
+6. `window_invert_cubic` allocates 8.5 KB a row (0.358 calls), unchanged since pre584.
+7. Native 1,000-row window blocks cannot resolve 3-8%: every native regression here is inside its control in one
+   layout or both, though the instructions moved; the wheel at 1M rows resolves them at +-1-3%.
+
+## Candidate fixes (none made), expected gains
+
+| # | fix | bits | expected gain (arm64) | meets |
+|---|---|---|---|---|
+| W1 | Keep WIN-8's per-operator anchors implicit while they equal the kernel's: one "anchors differ" flag per kernel (the queue already keeps `total_at_op` empty in that case); while it is clear, `fold_op` and `push` take today's pre-WIN-8 arithmetic (`acc.scaled(f)` then `plus(own)`, `read(acc)`), `run_group` skips the `bufs.anchor` fill and `Stack` stores no per-row anchors. A null row (the only thing that splits anchors in these paths) sets the flag | identical: while every anchor equals the kernel's, `seen` returns `acc` or `acc.scaled(f)` and the push factor is `f`, exactly the arithmetic the fast path would do | the +2-10% native instructions and the wheel's 5-17% on null-free inputs (running mean ~46 instr a row = 8%; 4 windowed operators the largest); -2.4% to -4% state bytes on multi-operator kernels. Time both layouts and x86 | 586 |
+| W2 | `window_invert_cubic`: keep the invert's per-block evaluation buffers in the core | identical | 0.358 allocations and 8.5 KB a row to ~0; malloc+free share not readable from its recording (46% unnamed samples); small against 763 ns | — |
+| W3 | Harmonic profile variance: skip `inverse` + `share_b` (2 of ~4 p³ passes) where `bias=True` and use `c_B` only as the guard it is there | moves nothing where `bias=False`; where `bias=True` the guard still needs `c_B`, so this needs a cheaper guard: not identical | up to ~50% of the var read at bias=True; needs the user's word on the guard | — |
+| W3' | Harmonic variance: form `G⁻¹G₂G⁻¹` from the Cholesky factor (`L⁻¹G₂L⁻ᵀ`, two triangular solves on p columns) instead of the explicit inverse and two full products | moves bits (oracle first: statsmodels WLS of the harmonic design) | ~2x on the var read (p³/3 + p³ against ~2.3 p³); at K = 16, ~20 µs a row | — |
+| W4 | `ewm_mean(adjust=True)` running: 66.8 ns against 19.5 for the plain running mean; read why adjust costs 3.4x before deciding (no native case) | — | up to ~45 ns a row | — |
+
+## Observations (facts only)
+
+- The three costliest per-row paths measured: harmonic var at K = 16 (40.7 µs), MSTL (198.6 ms an emission), STL
+  period 168 (39.3 ms an emission).
+- 2x off their neighbours: the windowed moments (1,236 ns) are 6.2x the running (200 ns); `ewm_mean(adjust=True)`
+  running is 3.4x plain; the 10,000-key windowed mean is 2x the 100-key one (143 against 72 ns).
+- Spread over 5%: the aligned wheel is 6-14% slower than the PyPI wheel on every `ewm_moments` case (both v210:
+  layout), and `prof_bins24_*` and `Rmax` had 5-6% pass-to-pass spreads.
+- The forward 10,000-key case returns a value on 0.7% of rows at this density (a key's next row is ~5,000 s away
+  against a 60 s window); it times empty windows.
+
+## Open questions
+
+- 584's time on the windows at pre584 -> v210 through the wheel: no pre584 wheel exists; the native instructions say
+  +2-10%, so the 5-17% since 2.0.0 is mostly 584's (the windowed mean/sum gains are all before pre584).
+- winbench's 443 matrix natively (B/F/R x 1/100/10,000 keys, the new opsets) at all three shas needs the rebuild
+  window the plan names; this part used the wheels for it.
+- The fixed-step memo hit rate at v210 (taken as 443's, the memo code being unchanged since pre584).
+- `ewm_profile` harmonic var "faster than pre584" (B4b): not re-checkable without a pre584 build of the operator.
+
+## Contradictions with earlier numbers
+
+- MSTL 427 ms an emission (PLAN-586 brief, §1c) against 198.6 ms here, same W = 2,353 by the default windows.
+- B4c's "+6% at three operators" (native) against the wheel's +16-17% at four windowed operators on one key (+8.5-10%
+  at 100 keys).
+- 443's windowed mean at 5.8x Polars (winbench, 2M rows) against 4.4x here (wheel, v210): WIN-1's gain since.

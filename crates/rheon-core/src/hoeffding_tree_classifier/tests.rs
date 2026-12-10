@@ -608,3 +608,267 @@ fn a_class_without_variance_does_not_win_on_its_prior_alone() {
     let p = m.predict(&vec![0.0; k], 1.0);
     assert_eq!(p.pred[0], 1.0, "{:?}", p.pred);
 }
+
+/// The bytes the model's state holds now, as its own accountant counts them
+/// ([`OnlineModel::grown_bytes`]): the whole of it, not none, and not a byte.
+#[test]
+fn grown_bytes_is_the_trees_reserve() {
+    use crate::OnlineModel;
+    let m = HoeffdingTreeClassifier::new(default_cfg(2, 2)).unwrap();
+    let b = m.grown_bytes().expect("held");
+    assert!(b > 1);
+    assert_eq!(b, m.reserved_bytes());
+}
+
+/// A sparse feature whose variance is tiny enough that a spike overflows
+/// `log_pdf` to `-inf` for every class must not wipe out the remaining
+/// informative features or emit `NaN`, while a one-sided `-inf` overflow
+/// keeps the finite class winning and cross-feature `-inf` falls back to
+/// the leaf's majority shares (testing every side of the overflow cut).
+#[test]
+fn nb_overflow_skips_all_inf_features_and_never_emits_nan() {
+    // 1. All-class `-inf` on sparse feature `x1` while `x0` is informative:
+    //    probabilities must match an identical tree trained on `x0` alone.
+    let cfg2 = HoeffdingTreeClassifierCfg {
+        n_features: 2,
+        n_classes: 2,
+        grace_period: 500.0,
+        ..default_cfg(2, 2)
+    };
+    let cfg1 = HoeffdingTreeClassifierCfg {
+        n_features: 1,
+        n_classes: 2,
+        grace_period: 500.0,
+        ..default_cfg(1, 2)
+    };
+    let mut m2 = HoeffdingTreeClassifier::new(cfg2).unwrap();
+    let mut m1 = HoeffdingTreeClassifier::new(cfg1).unwrap();
+    let mut seed = 608u64;
+    let mut saw_c0 = 0usize;
+    let mut saw_c1 = 0usize;
+    for _ in 0..120 {
+        let x0 = lcg(&mut seed) * 2.0;
+        let c = if x0 > 0.3 { 1.0 } else { 0.0 };
+        let x1 = if c == 0.0 {
+            saw_c0 += 1;
+            if saw_c0 == 2 { 1e-145 } else { 0.0 }
+        } else {
+            saw_c1 += 1;
+            if saw_c1 == 2 { 1e-145 } else { 0.0 }
+        };
+        m2.step(&[x0, x1], &[Some(c)], 1.0, 1.0);
+        m1.step(&[x0], &[Some(c)], 1.0, 1.0);
+    }
+    // Below overflow: tiny spike `1e-145` keeps `log_pdf` finite on `x1`.
+    let below = m2.predict(&[1.2, 1e-145], 1.0);
+    assert!(below.pred.iter().all(|v| v.is_finite()), "{:?}", below.pred);
+    // Past overflow on all classes for `x1` (`(1e10)^2 / (2 * ~1e-291) = inf`):
+    // must skip `x1` and match `m1` (`x0` alone), with `predict == step` to the bit.
+    let want = m1.predict(&[1.2], 1.0);
+    let got_p = m2.predict(&[1.2, 1e10], 1.0);
+    assert!(
+        got_p.pred.iter().all(|v| v.is_finite()),
+        "got NaN on all-class -inf feature: {:?}",
+        got_p.pred
+    );
+    assert_eq!(got_p.pred[0], want.pred[0]);
+    for i in 1..=2 {
+        assert!(
+            (got_p.pred[i] - want.pred[i]).abs() < 1e-12,
+            "class {}: got {} want {}",
+            i - 1,
+            got_p.pred[i],
+            want.pred[i]
+        );
+    }
+    let got_s = m2.step(&[1.2, 1e10], &[Some(1.0)], 1.0, 1.0);
+    assert_eq!(
+        got_p.pred.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+        got_s.pred.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
+    );
+
+    // 2. One-sided `-inf` (`c0` overflows on `x1`, `c1` has variance ~1 on `x1`):
+    //    `x1` is NOT skipped; finite class `c1` wins with probability 1.0.
+    let mut one_sided = HoeffdingTreeClassifier::new(HoeffdingTreeClassifierCfg {
+        n_features: 2,
+        n_classes: 2,
+        grace_period: 500.0,
+        leaf_prediction: LeafPrediction::NaiveBayes,
+        ..default_cfg(2, 2)
+    })
+    .unwrap();
+    let mut s2 = 6081u64;
+    for i in 0..80 {
+        let x0 = lcg(&mut s2);
+        let c = if i % 2 == 0 { 0.0 } else { 1.0 };
+        let x1 = if c == 0.0 {
+            if i == 2 { 1e-145 } else { 0.0 }
+        } else {
+            lcg(&mut s2) * 2.0
+        };
+        one_sided.step(&[x0, x1], &[Some(c)], 1.0, 1.0);
+    }
+    let p_one = one_sided.predict(&[0.0, 1e10], 1.0);
+    assert!(p_one.pred.iter().all(|v| v.is_finite()), "{:?}", p_one.pred);
+    assert_eq!(p_one.pred[0], 1.0);
+    assert_eq!(p_one.pred[1], 0.0);
+    assert_eq!(p_one.pred[2], 1.0);
+
+    // 3. Cross-feature `-inf` (`c0` overflows on `x1` while `c1` is finite;
+    //    `c1` overflows on `x2` while `c0` is finite): neither feature is
+    //    all-`-inf`, yet every class totals `-inf`. Must fall back to majority
+    //    class shares with zero NaNs and not credit `nb_correct`.
+    let mut cross = HoeffdingTreeClassifier::new(HoeffdingTreeClassifierCfg {
+        n_features: 3,
+        n_classes: 2,
+        grace_period: 500.0,
+        leaf_prediction: LeafPrediction::NaiveBayesAdaptive,
+        ..default_cfg(3, 2)
+    })
+    .unwrap();
+    let mut s3 = 6082u64;
+    for i in 0..100 {
+        let c = if i % 4 == 0 { 1.0 } else { 0.0 };
+        let x0 = if c == 1.0 {
+            2.0 + 0.3 * lcg(&mut s3)
+        } else {
+            -2.0 + 0.3 * lcg(&mut s3)
+        };
+        let x1 = if c == 0.0 {
+            if i == 1 { 1e-145 } else { 0.0 }
+        } else {
+            lcg(&mut s3)
+        };
+        let x2 = if c == 1.0 {
+            if i == 4 { 1e-145 } else { 0.0 }
+        } else {
+            lcg(&mut s3)
+        };
+        cross.step(&[x0, x1, x2], &[Some(c)], 1.0, 1.0);
+    }
+    assert!(cross.leaves[0].nb_correct >= cross.leaves[0].mc_correct);
+    let nb_before = cross.leaves[0].nb_correct;
+    let mc_before = cross.leaves[0].mc_correct;
+    let p_cross = cross.predict(&[0.0, 1e10, 1e10], 1.0);
+    assert!(
+        p_cross.pred.iter().all(|v| v.is_finite()),
+        "cross-feature -inf emitted NaN: {:?}",
+        p_cross.pred
+    );
+    assert_eq!(p_cross.pred[0], 0.0);
+    assert!((p_cross.pred[1] - 0.75).abs() < 1e-12, "{:?}", p_cross.pred);
+    assert!((p_cross.pred[2] - 0.25).abs() < 1e-12, "{:?}", p_cross.pred);
+    let s_cross = cross.step(&[0.0, 1e10, 1e10], &[Some(0.0)], 1.0, 1.0);
+    assert_eq!(
+        p_cross.pred.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+        s_cross.pred.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
+    );
+    assert_eq!(cross.leaves[0].mc_correct, mc_before + 1.0);
+    assert_eq!(cross.leaves[0].nb_correct, nb_before);
+
+    // 4. `use_nb == false` path (`nb_class` cold fallback) and `k = 70 > 64`
+    //    (`nb_scored == None`): when `mc_correct > nb_correct`, `step` still
+    //    credits `nb_correct` via `nb_class_finite_terms` identically to `nb`.
+    let k_wide = 70usize;
+    let mut wide = HoeffdingTreeClassifier::new(HoeffdingTreeClassifierCfg {
+        n_features: k_wide,
+        n_classes: 2,
+        grace_period: 500.0,
+        leaf_prediction: LeafPrediction::NaiveBayesAdaptive,
+        ..default_cfg(k_wide, 2)
+    })
+    .unwrap();
+    let mut s4 = 6083u64;
+    let mut c0_seen = 0usize;
+    let mut c1_seen = 0usize;
+    for _ in 0..80 {
+        let mut x = vec![0.0; k_wide];
+        x[0] = lcg(&mut s4) * 2.0;
+        let c = if x[0] > 0.6 { 1.0 } else { 0.0 };
+        if c == 0.0 {
+            c0_seen += 1;
+            if c0_seen == 2 {
+                x[69] = 1e-145;
+            }
+        } else {
+            c1_seen += 1;
+            if c1_seen == 2 {
+                x[69] = 1e-145;
+            }
+        }
+        wide.step(&x, &[Some(c)], 1.0, 1.0);
+    }
+    // Force `mc_correct > nb_correct` so `score_into` uses majority while
+    // `step_row_into` invokes `nb_class` directly on the overflow row.
+    wide.leaves[0].mc_correct = 100.0;
+    wide.leaves[0].nb_correct = 50.0;
+    let mut x_spike = vec![0.0; k_wide];
+    x_spike[0] = 1.5; // clearly class 1
+    x_spike[69] = 1e10; // overflows `-inf` on all classes
+    assert_eq!(wide.nb_class(&wide.leaves[0], &x_spike), Some(1));
+    let nb_before_wide = wide.leaves[0].nb_correct;
+    let st_wide = wide.step(&x_spike, &[Some(1.0)], 1.0, 1.0);
+    assert!(st_wide.pred.iter().all(|v| v.is_finite()));
+    assert_eq!(wide.leaves[0].nb_correct, nb_before_wide + 1.0);
+}
+
+/// Every observer of one class at a leaf holds the same weight, to the bit:
+/// a row of class `c` updates `obs[f * nc + c]` for every feature `f` with
+/// the same weight, and a leaf's observers are allocated and dropped as one.
+/// So a squared-weight sum for Kish's `W² / W2` is one number per leaf and
+/// class, not one per observer. It is not the leaf's `counts` either: a
+/// child inherits counts it never observed, and a capped leaf that comes
+/// back starts its observers afresh.
+#[test]
+fn each_class_has_one_observed_weight_across_its_observers() {
+    let (k, nc) = (4, 3);
+    let cfg = HoeffdingTreeClassifierCfg {
+        n_features: k,
+        n_classes: nc,
+        grace_period: 30.0,
+        tau: 0.1,
+        // Tight: leaves are deactivated and come back.
+        max_state_bytes: Some(3_000),
+        ..Default::default()
+    };
+    let mut m = HoeffdingTreeClassifier::new(cfg).unwrap();
+    let mut seed = 606u64;
+    let (mut checked, mut differs_from_counts, mut saw_capped) = (0usize, false, false);
+    for i in 0..6000 {
+        let x: Vec<f64> = (0..k).map(|_| lcg(&mut seed)).collect();
+        let c = if x[0] > 0.3 {
+            2.0
+        } else if (x[1] > 0.0) ^ (x[2] > 0.0) {
+            1.0
+        } else {
+            0.0
+        };
+        // Weights from 0.05 to 5, so no weight sum is a row count.
+        let w = 0.05 + 4.95 * (lcg(&mut seed) + 1.0) / 2.0;
+        m.step(&x, &[Some(c)], 1.0, w);
+        saw_capped |= m.leaves.iter().any(|l| l.capped);
+        if i % 50 != 0 {
+            continue;
+        }
+        for leaf in &m.leaves {
+            let Some(obs) = leaf.obs.as_deref() else {
+                continue;
+            };
+            for cc in 0..nc {
+                let w0 = obs[cc].n;
+                for f in 1..k {
+                    assert_eq!(obs[f * nc + cc].n.to_bits(), w0.to_bits(), "row {i}");
+                }
+                differs_from_counts |= w0 != leaf.counts[cc];
+                checked += 1;
+            }
+        }
+    }
+    assert!(saw_capped, "the cap should have deactivated a leaf");
+    assert!(m.leaves.len() > 3, "the tree should have split");
+    assert!(
+        differs_from_counts,
+        "every leaf's observers saw all its counts"
+    );
+    assert!(checked > 100);
+}

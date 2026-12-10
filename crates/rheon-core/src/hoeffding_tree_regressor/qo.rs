@@ -15,15 +15,15 @@ use serde::{Deserialize, Serialize};
 
 /// Packed byte size of one QO slot: `idx: i64` (8) + `x_mean: f64` (8) +
 /// `TargetVar { n, mean, s }` (24) = 40 bytes.
-pub(super) const QO_SLOT_BYTES: u64 = 40;
+pub(crate) const QO_SLOT_BYTES: u64 = 40;
 
 /// Packed header bytes per feature observer (slot count `u16`).
-pub(super) const QO_HEADER_BYTES: u64 = 2;
+pub(crate) const QO_HEADER_BYTES: u64 = 2;
 
 /// Weighted running target statistics (`n`, `mean`, `s` = sum of squared
 /// deviations; variance `s / (n - 1)` when `n > 1`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
-pub(super) struct TargetVar {
+pub(crate) struct TargetVar {
     /// Accumulated positive weight.
     pub n: f64,
     /// Weighted mean of target values.
@@ -112,7 +112,7 @@ impl TargetVar {
 /// `var(pre) - (W_l / W) var(left) - (W_r / W) var(right)`, or `0.0` when
 /// either side holds less than `min_child_weight` weight.
 #[inline]
-pub(super) fn variance_reduction(
+pub(crate) fn variance_reduction(
     pre: TargetVar,
     left: TargetVar,
     right: TargetVar,
@@ -130,7 +130,7 @@ pub(super) fn variance_reduction(
 
 /// One quantization bucket for a single feature.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub(super) struct QoSlot {
+pub(crate) struct QoSlot {
     /// Bucket index `floor(x / radius)`, saturated to `i64`.
     pub idx: i64,
     /// Weighted mean of the feature values assigned to this bucket.
@@ -157,7 +157,7 @@ impl QoSlot {
 
 /// Best candidate binary split returned by a single feature's [`QoObserver`].
 #[derive(Debug, Clone, Copy)]
-pub(super) struct QoSplitCandidate {
+pub(crate) struct QoSplitCandidate {
     pub merit: f64,
     pub threshold: f64,
     pub left: TargetVar,
@@ -170,7 +170,7 @@ pub(super) struct QoSplitCandidate {
 /// and split-candidate walks are all deterministic, cache-friendly and
 /// allocation-free.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub(super) struct QoObserver {
+pub(crate) struct QoObserver {
     pub slots: Vec<QoSlot>,
 }
 

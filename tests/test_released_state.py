@@ -146,6 +146,20 @@ PARAMETER_INTRODUCED = {
 }
 
 
+def _built(version: str) -> dict[str, dict]:
+    """Every spec of the workload in this build's names, as a file of
+    ``version`` is loaded with: a ``glm`` of a release that measured its
+    penalty in each feature's mean square, 2.1.0's only form, takes
+    ``standardize=None``, the form that goes on as it was fitted; the
+    builder's default since is the spread about the mean, a fit of its own
+    that the load refuses to put in its place (PLAN 607)."""
+    old_glm = version != THIS_BUILD and _version(version) <= _version("2.1.0")
+    return {
+        name: probe.build(b, name, {**kw, "standardize": None} if old_glm and b == "glm" else kw)
+        for name, b, kw, _ in probe.WORKLOAD
+    }
+
+
 def _parameter_newer(name: str, version: str) -> bool:
     """Whether the spec `name` needs a parameter `version` does not take."""
     return _version(version) < _version(PARAMETER_INTRODUCED.get(name, "0.0.0"))
@@ -676,7 +690,7 @@ def test_every_spec_was_saved_by_the_release_at_an_older_schema(refused):
 
 def test_a_pre_1_0_state_is_refused_by_its_version(refused):
     version, manifest, states = refused
-    built = {name: probe.build(b, name, kw) for name, b, kw, _ in probe.WORKLOAD}
+    built = _built(version)
     for name, _, _, reads in probe.WORKLOAD:
         if name not in manifest["saved"]:
             continue
@@ -747,7 +761,7 @@ def test_a_released_state_loads_and_goes_on_as_this_builds_own(loaded):
     assert set(manifest["refused"]) == {n for n, *_ in probe.WORKLOAD} - set(manifest["saved"])
     df = probe.stream()
     first, second = df.head(probe.HALF), df.slice(probe.HALF)
-    built = {name: probe.build(b, name, kw) for name, b, kw, _ in probe.WORKLOAD}
+    built = _built(version)
     # Every file goes on to the bit, as the release comparison holds the
     # outputs (review round 9, J-5: a bound of 1e-12 was described as the
     # comparison's, which allows nothing). A spec a CHANGELOG entry moved
@@ -1147,7 +1161,7 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
     has not."""
     version, names, states, out = resumed
     assert names, f"{version}: no spec of its moved since"
-    built = {name: probe.build(b, name, kw) for name, b, kw, _ in probe.WORKLOAD}
+    built = _built(version)
     work = {name: reads for name, _, _, reads in probe.WORKLOAD}
     second = probe.stream().slice(probe.HALF)
     wrong: dict[str, list[str]] = {}

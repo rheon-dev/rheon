@@ -2528,39 +2528,150 @@ fn a_clocked_conformal_ring_s_fixed_bytes_are_held_to_the_share() {
     assert!(said(fixed - 1), "a share below them is refused");
 }
 
-/// A `compare` (`seqtest`) spec is not replayed on the pre-pass: its
-/// inputs are the compared specs' residuals, assembled in the run, so a
-/// copy of it alone has none to read. Its held rows past its cap are
-/// refused by the run's own check, the bank stopped after learning part of
-/// the chunk, as the spec's docs say (CI mutants of 143eb1f23,
-/// `cap_prepass::runs`).
-#[test]
-fn a_compare_spec_s_held_rows_are_refused_by_the_run() {
-    let ridge = |name: &str| -> Spec {
+/// The rows of a comparison bank: a clock `t`, two features, a target, a
+/// group `h` that takes three rows of every four (`"big"`) and the fourth
+/// (`"small"`), and a session column `s` that changes every `sessions`
+/// rows.
+fn compare_frame(start: usize, n: usize, sessions: usize) -> DataFrame {
+    let mut df = kinds_frame(start, n);
+    let h: Vec<&str> = (start..start + n)
+        .map(|i| if i % 4 == 3 { "small" } else { "big" })
+        .collect();
+    let s: Vec<i64> = (start..start + n).map(|i| (i / sessions) as i64).collect();
+    df.with_column(Column::new("h".into(), h)).unwrap();
+    df.with_column(Column::new("s".into(), s)).unwrap();
+    df
+}
+
+/// Two ridges `a` and `b` grouped by `h`, and a comparison `c` of them
+/// grouped by `h` too, which holds its rows under an embargo and alone is
+/// given `max_state_bytes`. Its inputs are the two sides' residuals, which
+/// the run makes only as the sides learn. Where `session_close` is set, the
+/// sides close their groups on a session change; a group that closes holds
+/// no rows for an embargo, so there the sides learn each row as it comes,
+/// and a fresh side predicts nothing until it has learned enough, so the
+/// rows `c` holds follow where the sides' spans start.
+fn compare_specs(cap: u64, session_close: bool) -> Vec<Spec> {
+    let close = if session_close {
+        r#", "session": "s", "group_close": "session", "min_weight": 3"#
+    } else {
+        r#", "embargo": 40.0"#
+    };
+    let side = |name: &str| -> Spec {
         serde_json::from_str(&format!(
             r#"{{"name": "{name}", "model": {{"type": "ewridge", "ridge": 1e-6}},
-                "targets": ["y"], "features": ["x0", "x1"], "clock": "t", "gap_cap": 1e9,
-                "half_life": 50.0, "embargo": 40.0}}"#
+                "targets": ["y"], "features": ["x0", "x1"], "group": "h", "clock": "t",
+                "gap_cap": 1e9, "half_life": 50.0{close}}}"#
         ))
         .unwrap()
     };
-    let cmp: Spec = serde_json::from_str(
-        r#"{"name": "c", "model": {"type": "seqtest", "a": "a", "b": "b"}, "targets": ["y"],
-            "features": [], "clock": "t", "gap_cap": 1e9, "embargo": 40.0,
-            "max_state_bytes": 2048, "min_weight": 0}"#,
-    )
+    let cmp: Spec = serde_json::from_str(&format!(
+        r#"{{"name": "c", "model": {{"type": "seqtest", "a": "a", "b": "b"}},
+            "targets": ["y"], "features": [], "group": "h", "clock": "t", "gap_cap": 1e9,
+            "embargo": 40.0, "max_state_bytes": {cap}, "min_weight": 0}}"#
+    ))
     .unwrap();
-    let mut bank = Bank::new(vec![ridge("a"), ridge("b"), cmp]).unwrap();
-    let e = bank
-        .fit_predict(&kinds_frame(0, 120))
-        .unwrap_err()
-        .to_string();
+    vec![side("a"), side("b"), cmp]
+}
+
+/// A bank of [`compare_specs`] under `cap` on a pool of `threads`, the
+/// pre-pass on or off, that has taken `first`.
+fn compare_bank(
+    cap: u64,
+    session_close: bool,
+    prepass: bool,
+    threads: usize,
+    first: &DataFrame,
+) -> Bank {
+    let mut bank = Bank::new(compare_specs(cap, session_close)).unwrap();
+    bank.set_threads(Some(threads)).unwrap();
+    bank.set_window_prepass(prepass);
+    bank.fit_predict(first).unwrap();
+    bank
+}
+
+/// Both sides of a comparison's held-row threshold, located by the run
+/// itself, the sides' residuals made on copies by the pre-pass. At the
+/// least cap the chunk is taken, the pre-pass on and off give the same
+/// outputs and saved bytes; one byte below, the pre-pass refuses the chunk
+/// with nothing learned and the bank as it was, while without it the run's
+/// own check refuses it after the sides learned, and the bank is broken.
+fn compare_threshold(session_close: bool, threads: usize, first: &DataFrame, second: &DataFrame) {
+    let taken = |cap: u64| {
+        compare_bank(cap, session_close, true, threads, first)
+            .fit_predict(second)
+            .is_ok()
+    };
+    let (mut lo, mut hi) = (2_048_u64, 1_u64 << 20);
+    assert!(!taken(lo) && taken(hi), "the bracket holds the threshold");
+    while hi - lo > 1 {
+        let mid = lo + (hi - lo) / 2;
+        if taken(mid) {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    eprintln!(
+        "compare (session close {session_close}, {threads} threads, {} rows): taken from a cap \
+         of {hi}",
+        second.height()
+    );
+    let mut on = compare_bank(hi, session_close, true, threads, first);
+    let mut off = compare_bank(hi, session_close, false, threads, first);
+    let (out_on, out_off) = (
+        on.fit_predict(second).unwrap(),
+        off.fit_predict(second).unwrap(),
+    );
+    assert!(outputs_equal(&out_on, &out_off), "cap {hi}");
+    assert_eq!(on.save_bytes().unwrap(), off.save_bytes().unwrap());
+
+    let mut on = compare_bank(lo, session_close, true, threads, first);
+    let before = on.save_bytes().unwrap();
+    let e = on.fit_predict(second).unwrap_err().to_string();
     assert!(e.contains(r#"spec "c""#), "{e}");
+    assert!(e.contains("learned none of it"), "cap {lo}: {e}");
+    assert!(!on.is_broken());
+    assert_eq!(on.save_bytes().unwrap(), before);
+
+    let mut off = compare_bank(lo, session_close, false, threads, first);
+    let e = off.fit_predict(second).unwrap_err().to_string();
     assert!(
         e.contains("stopped after learning part of the chunk"),
         "{e}"
     );
-    assert!(bank.is_broken());
+    assert!(off.is_broken());
+}
+
+/// A `compare` (`seqtest`) spec is held to its cap on the pre-pass: its
+/// inputs, the compared specs' residuals, are made on copies of the sides,
+/// replayed by the run's own steps over the groups the comparison reads.
+/// Both sides of the located threshold, on a pool of four threads with a
+/// chunk the bank hands to it, and on the calling thread with one small
+/// enough to run inline (the bank's work cut, `INLINE_MAX_WORK`: about 19
+/// units a row here, so 80 rows go to the pool and 60 do not).
+#[test]
+fn a_compare_spec_s_cap_is_held_on_both_sides_of_its_threshold() {
+    let first = compare_frame(0, 6, 1_000_000);
+    for (rows, threads) in [(80, 4), (60, 1)] {
+        compare_threshold(false, threads, &first, &compare_frame(6, rows, 1_000_000));
+    }
+}
+
+/// The sides' replay splits a side's copy at a session close inside the
+/// chunk as the run splits the side: the comparison's threshold is the
+/// same with the pre-pass on and off, and below it the pre-pass refuses
+/// with the bank as it was.
+#[test]
+fn a_compared_side_s_session_close_inside_the_chunk_replays_as_the_run() {
+    let (first, second) = (compare_frame(0, 8, 50), compare_frame(8, 160, 50));
+    compare_threshold(true, 4, &first, &second);
+    let mut bank = compare_bank(1 << 20, true, true, 4, &first);
+    bank.fit_predict(&second).unwrap();
+    assert!(
+        bank.closed_groups(Some(1), false).unwrap().height() > 0,
+        "a side closed a group inside the chunk"
+    );
 }
 
 /// `Spec::held_row_bytes_bound` is exact where a held row keeps every part

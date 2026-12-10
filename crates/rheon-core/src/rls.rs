@@ -649,6 +649,38 @@ impl Rls {
         &self.cfg
     }
 
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn merge_info(
+        &self,
+    ) -> Result<(&[f64], &[Vec<f64>], f64, &[f64], f64, bool), String> {
+        if !crate::shard_merge::is_undecayed(self.cfg.decay) {
+            return Err("rls: cannot shard-merge states with decay. Set half_life to inf.".into());
+        }
+        let s2 = crate::sqsum::value(self.s2, self.s2_scale);
+        Ok((&self.r, &self.u, self.w_sum, &self.w_target, s2, self.seen))
+    }
+
+    pub(crate) fn from_merged_info(
+        template: &Self,
+        r: Vec<f64>,
+        u: Vec<Vec<f64>>,
+        w_sum: f64,
+        w_target: Vec<f64>,
+        s2: f64,
+        seen: bool,
+    ) -> Self {
+        let mut out = Self::new(template.cfg.clone()).expect("template cfg is valid");
+        out.r = r;
+        out.u = u;
+        out.w_sum = w_sum;
+        out.w_target = w_target;
+        out.s2 = s2;
+        out.s2_scale = 0;
+        out.seen = seen;
+        out.solve();
+        out
+    }
+
     pub fn coefficients(&self) -> &[Vec<f64>] {
         &self.beta
     }
@@ -3022,4 +3054,27 @@ mod tests {
         }
         assert!(saw_fresh && saw_stale, "both states were read");
     }
+    /// A model whose state its settings fix at the first row reports no
+    /// grown bytes ([`crate::OnlineModel::grown_bytes`]): none, not 0 or 1.
+    #[test]
+    fn a_model_whose_settings_fix_its_state_has_no_grown_bytes() {
+        use crate::OnlineModel;
+        let mut m = Rls::new(RlsCfg {
+            n_features: 1,
+            n_targets: 1,
+            fit_intercept: true,
+            decay: Decay::Halflife(20.0),
+            delta: 1e-3,
+            coef_prior: None,
+            min_weight: 0.0,
+            constraints: None,
+        })
+        .unwrap();
+        assert_eq!(m.grown_bytes(), None);
+        m.step(&[1.0], &[Some(2.0)], 1.0, 1.0);
+        assert_eq!(m.grown_bytes(), None);
+    }
 }
+
+#[cfg(test)]
+mod leverage_tests;

@@ -79,6 +79,10 @@
 //! less than the sum's rounding. The shortfall at a level so solved is the same integral
 //! of `sinh t`. A quantile whose solve does not meet its tolerance within
 //! its steps is not reported ([`Levels`]).
+//!
+//! **Math library.** Calls `libm` alongside [`super`] because the start
+//! optimizer stops on rounding comparisons and the recursive Fisher steps
+//! accumulate across rows.
 
 use std::sync::OnceLock;
 

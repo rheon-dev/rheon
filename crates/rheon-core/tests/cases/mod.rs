@@ -1127,6 +1127,9 @@ fn glm_cfg(refit_rows: u32) -> GlmCfg {
         max_step: f64::INFINITY,
         max_state_bytes: None,
         adaptive_refit: false,
+        standardize: None,
+        solve_every: None,
+        max_rows_between_solves: None,
     }
 }
 
@@ -2913,6 +2916,75 @@ pub fn all() -> Vec<Case> {
         // Poisson and binomial fits under decay, saved after each target's
         // refit ran: the rows after it take the second-order term, which
         // reads the decayed squared weights `w_target_d2` (review 584).
+        // `standardize` (docs/PLAN.md task 607): the spread about the mean,
+        // which keeps each feature's mean, and the raw-unit ridge.
+        case!(
+            "glm_standardized",
+            "Glm",
+            Glm,
+            Glm::new(GlmCfg {
+                family: GlmFamily::Poisson,
+                standardize: Some(true),
+                ..glm_cfg(15)
+            })
+            .unwrap(),
+            K,
+            Targets::Positive(2),
+            40
+        ),
+        // A solve cadence (docs/PLAN.md task 607): each target past its
+        // refit on the cadence, saved mid-period with a block of rows held;
+        // and inside the first period.
+        case!(
+            "glm_cadence",
+            "Glm",
+            Glm,
+            Glm::new(GlmCfg {
+                family: GlmFamily::Poisson,
+                // No decay: under the cases' half-life of 10 rows every
+                // row holds a sixteenth of the fit and solves.
+                decay: Decay::Halflife(f64::INFINITY),
+                solve_every: Some(23.0),
+                max_rows_between_solves: Some(13),
+                ..glm_cfg(15)
+            })
+            .unwrap(),
+            K,
+            Targets::Positive(2),
+            303
+        ),
+        case!(
+            "glm_cadence_first_period",
+            "Glm",
+            Glm,
+            {
+                let mut m = Glm::new(GlmCfg {
+                    family: GlmFamily::Poisson,
+                    solve_every: Some(FIRST_PERIOD_EVERY),
+                    ..glm_cfg(15)
+                })
+                .unwrap();
+                m.set_first_period_by_share(true);
+                m
+            },
+            K,
+            Targets::Positive(2),
+            40
+        ),
+        case!(
+            "glm_raw_ridge",
+            "Glm",
+            Glm,
+            Glm::new(GlmCfg {
+                family: GlmFamily::Poisson,
+                standardize: Some(false),
+                ..glm_cfg(15)
+            })
+            .unwrap(),
+            K,
+            Targets::Positive(2),
+            40
+        ),
         case!(
             "glm_poisson",
             "Glm",
@@ -4507,6 +4579,56 @@ pub fn all() -> Vec<Case> {
             K,
             Targets::Linear(2),
             41
+        ),
+        // A solve cadence's forms (docs/PLAN.md task 607): saved mid-period,
+        // a target waiting for the next solve and the rows and weight since
+        // the last; and inside the first period, which also solves by the
+        // weight's share (`ewridge_first_period`'s comment).
+        case!(
+            "expectile_cadence",
+            "Expectile",
+            Expectile,
+            Expectile::new(ExpectileCfg {
+                solve_every: Some(7.0),
+                max_rows_between_solves: Some(5),
+                ..expectile_cfg(0)
+            })
+            .unwrap(),
+            K,
+            Targets::Linear(2),
+            40
+        ),
+        // The ridge in raw units: no feature moments kept (docs/PLAN.md
+        // task 607).
+        case!(
+            "expectile_raw_ridge",
+            "Expectile",
+            Expectile,
+            Expectile::new(ExpectileCfg {
+                standardize: false,
+                ..expectile_cfg(0)
+            })
+            .unwrap(),
+            K,
+            Targets::Linear(2),
+            40
+        ),
+        case!(
+            "expectile_first_period",
+            "Expectile",
+            Expectile,
+            {
+                let mut m = Expectile::new(ExpectileCfg {
+                    solve_every: Some(FIRST_PERIOD_EVERY),
+                    ..expectile_cfg(0)
+                })
+                .unwrap();
+                m.set_first_period_by_share(true);
+                m
+            },
+            K,
+            Targets::Linear(2),
+            40
         ),
         // Saved with each target's refit buffer part full.
         case!(
@@ -6146,6 +6268,32 @@ pub fn all() -> Vec<Case> {
             Targets::Linear(2),
             200
         ),
+        // Linear leaves under the adaptive selector and each leaf's residual
+        // quantile sketch: the config's three leaf settings and each leaf's
+        // linear model and sketch are written (none of them by a mean-leaf
+        // tree).
+        case!(
+            "hoeffding_tree_regressor_linear",
+            "HoeffdingTreeRegressor",
+            HoeffdingTreeRegressor,
+            HoeffdingTreeRegressor::new(HoeffdingTreeRegressorCfg {
+                leaf_prediction: rheon_core::RegLeafPrediction::Adaptive,
+                leaf_model: rheon_core::LeafLinearCfg {
+                    kind: rheon_core::LeafLinearKind::Ridge,
+                    ridge: 0.5,
+                    ..Default::default()
+                },
+                leaf_quantiles: Some(rheon_core::LeafQuantileCfg {
+                    relative_accuracy: 0.02,
+                    max_bins: 32,
+                }),
+                ..hoeffding_tree_regressor_cfg(None)
+            })
+            .unwrap(),
+            K,
+            Targets::Linear(2),
+            200
+        ),
         // Contextual bandit (LinUCB, LinTS, eps-greedy): per-arm decayed data
         // information, its decay since the last pull, and the draw counter
         // `n_scored`.
@@ -6738,6 +6886,7 @@ fn hoeffding_tree_regressor_cfg(max_state_bytes: Option<u64>) -> HoeffdingTreeRe
         max_depth: None,
         min_weight: 2.0,
         max_state_bytes,
+        ..Default::default()
     }
 }
 
@@ -7063,6 +7212,9 @@ fn expectile_cfg(refit_rows: u32) -> ExpectileCfg {
         closed: WindowClosed::Right,
         max_state_bytes: None,
         adaptive_refit: false,
+        solve_every: None,
+        max_rows_between_solves: None,
+        standardize: true,
     }
 }
 

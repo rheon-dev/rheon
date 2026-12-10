@@ -175,6 +175,58 @@ impl ChunkKeys {
         }
     }
 
+    /// The group of row `i` if the core has made it, without creating a new
+    /// group (used for zero-weight rows, which never open a group).
+    #[inline]
+    pub(crate) fn existing(&self, core: &Windows, i: usize) -> Option<usize> {
+        if self.ungrouped {
+            self.one.or_else(|| core.find_ungrouped())
+        } else {
+            self.known(i)
+        }
+    }
+
+    /// The text lengths of the keys the chunk adds that appear on at least
+    /// one row where `zero_weight` is not true; the first such key's text
+    /// for a message.
+    pub(crate) fn fresh_keys_for(
+        &self,
+        zero_weight: Option<&[bool]>,
+    ) -> (Vec<(usize, bool)>, Option<String>) {
+        let Some(zw) = zero_weight else {
+            return self.fresh_keys();
+        };
+        if self.ungrouped || self.fresh.is_empty() {
+            return (Vec::new(), None);
+        }
+        let mut active = vec![false; self.fresh.len()];
+        for (&c, &is_zero) in self.codes.iter().zip(zw) {
+            if !is_zero && c >= NEW {
+                active[(c - NEW) as usize] = true;
+            }
+        }
+        let text = |k: &Key| match k {
+            Key::Null => None,
+            Key::Int(v) => Some(v.to_string()),
+            Key::Text(t) => Some(t.clone()),
+        };
+        let mut lens = Vec::new();
+        let mut first = None;
+        for (f, &used) in self.fresh.iter().zip(&active) {
+            if !used {
+                continue;
+            }
+            if first.is_none() {
+                first = Some(
+                    text(&f.key)
+                        .map_or_else(|| "the null group".to_string(), |t| format!("group {t:?}")),
+                );
+            }
+            lens.push((text(&f.key).map_or(0, |t| t.len()), f.group.is_some()));
+        }
+        (lens, first)
+    }
+
     /// The text lengths of the keys the chunk adds, each with whether a
     /// row has made its group yet; the first one's text for a message.
     pub(crate) fn fresh_keys(&self) -> (Vec<(usize, bool)>, Option<String>) {

@@ -49,6 +49,12 @@ pub enum ArrowCol {
     /// ([`NumArray`]): widened to `f64` as each run of rows is copied, so
     /// the chunk is never cast whole. Any other role reads [`Self::F64`].
     Num(NumArray),
+    /// A number in several arrays, the source column's chunks one after the
+    /// other, read only as a feature: [`FeatureCols`](crate::FeatureCols)
+    /// reads across them as if they were one, so the column is not joined
+    /// into a copy of itself. Two arrays or more, none empty; any other role
+    /// reads [`Self::F64`].
+    Parts(Vec<NumArray>),
     /// A key or a label, as text.
     Str(Utf8ViewArray),
     /// A signed integer: a group key, kept as an integer so the bank can
@@ -80,6 +86,7 @@ impl ArrowCol {
         match self {
             Self::F64(a) => a.len(),
             Self::Num(a) => a.len(),
+            Self::Parts(p) => p.iter().map(NumArray::len).sum(),
             Self::Str(a) => a.len(),
             Self::I64(a) => a.len(),
             Self::U64(a) => a.len(),
@@ -99,6 +106,7 @@ impl ArrowCol {
         match self {
             Self::F64(a) => a.null_count(),
             Self::Num(a) => a.boxed().null_count(),
+            Self::Parts(p) => p.iter().map(|a| a.boxed().null_count()).sum(),
             Self::Str(a) => a.null_count(),
             Self::I64(a) => a.null_count(),
             Self::U64(a) => a.null_count(),
@@ -118,7 +126,7 @@ impl ArrowCol {
     pub fn is(&self, form: Form) -> bool {
         matches!(
             (self, form),
-            (Self::F64(_) | Self::Num(_), Form::Number)
+            (Self::F64(_) | Self::Num(_) | Self::Parts(_), Form::Number)
                 | (Self::Str(_), Form::Text)
                 | (Self::I64(_) | Self::U64(_), Form::Key)
                 | (Self::Nanos(_), Form::Clock)
@@ -130,7 +138,7 @@ impl ArrowCol {
     /// The form, for a message: what a caller gave, against what a role reads.
     pub fn form(&self) -> &'static str {
         match self {
-            Self::F64(_) | Self::Num(_) => "a number",
+            Self::F64(_) | Self::Num(_) | Self::Parts(_) => "a number",
             Self::Str(_) => "text",
             Self::I64(_) | Self::U64(_) => "an integer key",
             Self::Nanos(_) => "a temporal clock",
@@ -150,6 +158,8 @@ impl ArrowCol {
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub enum NumArray {
+    /// A `Float64` column, as one of the arrays of an [`ArrowCol::Parts`].
+    F64(Float64Array),
     F32(Float32Array),
     I8(Int8Array),
     I16(Int16Array),
@@ -165,6 +175,7 @@ impl NumArray {
     /// The array, as the trait object polars builds a `Series` from.
     fn boxed(&self) -> Box<dyn polars_arrow::array::Array> {
         match self {
+            Self::F64(a) => a.clone().boxed(),
             Self::F32(a) => a.clone().boxed(),
             Self::I8(a) => a.clone().boxed(),
             Self::I16(a) => a.clone().boxed(),
@@ -179,6 +190,7 @@ impl NumArray {
 
     pub fn len(&self) -> usize {
         match self {
+            Self::F64(a) => a.len(),
             Self::F32(a) => a.len(),
             Self::I8(a) => a.len(),
             Self::I16(a) => a.len(),
@@ -198,6 +210,7 @@ impl NumArray {
     /// The type, as polars names it, for a message.
     pub fn dtype_name(&self) -> &'static str {
         match self {
+            Self::F64(_) => "Float64",
             Self::F32(_) => "Float32",
             Self::I8(_) => "Int8",
             Self::I16(_) => "Int16",
@@ -252,6 +265,41 @@ impl NumArray {
             DataType::UInt64 => Self::U64(one(r.u64()?)),
             _ => unreachable!("a dtype kept as is"),
         }))
+    }
+
+    /// `s` as its chunks, one array each, with none joined: for a column of
+    /// two chunks or more whose dtype is `Float64` or one of these, `None`
+    /// for any other, which is cast. Empty chunks are left out, and a column
+    /// that leaves one array or none is `None` too, for [`Self::of`] and
+    /// the cast to read as the one array it is.
+    pub(crate) fn parts(s: &Series) -> PolarsResult<Option<Vec<Self>>> {
+        fn each<T: PolarsNumericType>(
+            ca: &ChunkedArray<T>,
+            wrap: fn(polars_arrow::array::PrimitiveArray<T::Native>) -> NumArray,
+        ) -> Vec<NumArray> {
+            ca.downcast_iter()
+                .filter(|a| !a.is_empty())
+                .cloned()
+                .map(wrap)
+                .collect()
+        }
+        if s.n_chunks() < 2 {
+            return Ok(None);
+        }
+        let parts = match s.dtype() {
+            DataType::Float64 => each(s.f64()?, Self::F64),
+            DataType::Float32 => each(s.f32()?, Self::F32),
+            DataType::Int8 => each(s.i8()?, Self::I8),
+            DataType::Int16 => each(s.i16()?, Self::I16),
+            DataType::Int32 => each(s.i32()?, Self::I32),
+            DataType::Int64 => each(s.i64()?, Self::I64),
+            DataType::UInt8 => each(s.u8()?, Self::U8),
+            DataType::UInt16 => each(s.u16()?, Self::U16),
+            DataType::UInt32 => each(s.u32()?, Self::U32),
+            DataType::UInt64 => each(s.u64()?, Self::U64),
+            _ => return Ok(None),
+        };
+        Ok((parts.len() > 1).then_some(parts))
     }
 }
 
@@ -627,6 +675,9 @@ impl ArrowChunk {
         let series = match col {
             ArrowCol::F64(a) => Series::from_arrow(name, Box::new(a.clone())),
             ArrowCol::Num(a) => Series::from_arrow(name, a.boxed()),
+            ArrowCol::Parts(p) => {
+                Series::try_from((name, p.iter().map(NumArray::boxed).collect::<Vec<_>>()))
+            }
             ArrowCol::Str(a) => Series::from_arrow(name, Box::new(a.clone())),
             ArrowCol::I64(a) => Series::from_arrow(name, Box::new(a.clone())),
             ArrowCol::U64(a) => Series::from_arrow(name, Box::new(a.clone())),
@@ -663,9 +714,12 @@ impl ArrowChunk {
     /// the chunk holds it in, `Float64` or one of [`NumArray`]'s, or the
     /// error naming the spec.
     pub fn feature(&self, spec: &Spec, name: &str) -> PolarsResult<FeatureCol> {
-        match self.find(name, |c| matches!(c, ArrowCol::F64(_) | ArrowCol::Num(_))) {
+        match self.find(name, |c| {
+            matches!(c, ArrowCol::F64(_) | ArrowCol::Num(_) | ArrowCol::Parts(_))
+        }) {
             Some(ArrowCol::F64(a)) => Ok(FeatureCol::f64(a)),
             Some(ArrowCol::Num(a)) => Ok(FeatureCol::num(a)),
+            Some(ArrowCol::Parts(p)) => Ok(FeatureCol::parts(p)),
             _ => Err(self.missing(spec, "feature", name, "a number")),
         }
     }
@@ -742,7 +796,12 @@ impl ArrowChunk {
         if let Some((_, c)) = self.cols.iter().find(|(n, _)| n == name) {
             // A number in its own type is read only as a feature; every
             // other role reads a number as `Float64`.
-            if let ArrowCol::Num(a) = c {
+            let own = match c {
+                ArrowCol::Num(a) => Some(a),
+                ArrowCol::Parts(p) => p.first(),
+                _ => None,
+            };
+            if let Some(a) = own {
                 return polars_err!(InvalidOperation:
                     "spec {:?}: {} column {:?} is given as {} numbers, which only a feature \
                      reads in their own type. Give a {} column as {}.",
@@ -803,12 +862,81 @@ pub fn f64_values(a: &Float64Array) -> std::borrow::Cow<'_, [f64]> {
 /// library, and it is the same mechanism the pyo3-polars boundary uses -- the
 /// difference being that this interface is public and versioned and that one
 /// is not.
+///
+/// **Its strings leave as large strings** (`large_utf8`), each one in a
+/// string dictionary's values among them: the form polars' own export of a
+/// categorical column takes (`Series.to_arrow()`, a dictionary of
+/// `large_string` values over `uint32` keys). The bank builds its strings
+/// as views (`string_view`), polars' working form, which a reader of the C
+/// interface need not know: pyarrow 25 cannot cast a dictionary over views
+/// to a string (it has no `take` of a view array by `uint32` keys), and
+/// ClickHouse 24.8 refuses the view type outright. The keys, the field
+/// metadata that makes polars read a dictionary as an `Enum`, and every
+/// other column are as built; only the few names of each dictionary, and
+/// any string column, are copied.
 pub fn export_struct_to_c(name: &str, st: StructArray) -> (ArrowSchema, ArrowArray) {
+    let st = portable_struct(st);
     let field = ArrowField::new(name.into(), st.dtype().clone(), true);
     (
         export_field_to_c(&field),
         export_array_to_c(Box::new(st) as Box<dyn polars_arrow::array::Array>),
     )
+}
+
+/// `st` with each child [`portable`]: the fields keep their names,
+/// nullability and metadata, and take their children's new types.
+fn portable_struct(st: StructArray) -> StructArray {
+    let (fields, len, values, validity) = st.into_data();
+    let values: Vec<Box<dyn polars_arrow::array::Array>> =
+        values.into_iter().map(portable).collect();
+    let fields: Vec<ArrowField> = fields
+        .into_iter()
+        .zip(&values)
+        .map(|(mut f, v)| {
+            f.dtype = v.dtype().clone();
+            f
+        })
+        .collect();
+    StructArray::new(ArrowDataType::Struct(fields), len, values, validity)
+}
+
+/// `a` with its string views as large strings ([`export_struct_to_c`]
+/// says why): a string column, a dictionary over strings, and the children
+/// of a struct. Any other array is returned as it is.
+fn portable(a: Box<dyn polars_arrow::array::Array>) -> Box<dyn polars_arrow::array::Array> {
+    use polars_arrow::array::{DictionaryArray, Utf8Array};
+    use polars_arrow::datatypes::IntegerType;
+    match a.dtype() {
+        ArrowDataType::Utf8View => match a.as_any().downcast_ref::<Utf8ViewArray>() {
+            Some(v) => Box::new(v.iter().collect::<Utf8Array<i64>>()),
+            None => a,
+        },
+        ArrowDataType::Dictionary(IntegerType::UInt32, values, sorted)
+            if **values == ArrowDataType::Utf8View =>
+        {
+            let sorted = *sorted;
+            let Some(d) = a.as_any().downcast_ref::<DictionaryArray<u32>>() else {
+                return a;
+            };
+            let (_, keys, values) = d.clone().take();
+            let values = portable(values);
+            let dtype = ArrowDataType::Dictionary(
+                IntegerType::UInt32,
+                Box::new(values.dtype().clone()),
+                sorted,
+            );
+            match DictionaryArray::try_new(dtype, keys, values) {
+                Ok(d) => Box::new(d),
+                // The keys were valid over the same names as views.
+                Err(_) => a,
+            }
+        }
+        ArrowDataType::Struct(_) => match a.as_any().downcast_ref::<StructArray>() {
+            Some(st) => Box::new(portable_struct(st.clone())),
+            None => a,
+        },
+        _ => a,
+    }
 }
 
 /// What role a spec reads a column in, which decides the form it is cast to.
@@ -1035,9 +1163,15 @@ fn cast_to(s: &Series, want: Want, reader: Reader<'_>, name: &str) -> PolarsResu
                 .unwrap_or_else(|| Float64Array::new_empty(ArrowDataType::Float64));
             Ok(ArrowCol::F64(arr))
         }
-        Want::Feature => match NumArray::of(s)? {
-            Some(a) => Ok(ArrowCol::Num(a)),
-            None => cast_to(s, Want::Number, reader, name),
+        // A column of several chunks is kept as they are, each an array of
+        // its own, read across as if joined: joining them was a copy of
+        // every feature column the source did not hold whole.
+        Want::Feature => match NumArray::parts(s)? {
+            Some(parts) => Ok(ArrowCol::Parts(parts)),
+            None => match NumArray::of(s)? {
+                Some(a) => Ok(ArrowCol::Num(a)),
+                None => cast_to(s, Want::Number, reader, name),
+            },
         },
         Want::Text => Ok(ArrowCol::Str(text_array(s, reader, name)?)),
         // A temporal clock is read in nanoseconds before a cast is asked
@@ -1910,6 +2044,95 @@ mod tests {
 
     fn spec(json: &str) -> Spec {
         serde_json::from_str(json).unwrap()
+    }
+
+    /// A feature column of several chunks is kept as them, each array the
+    /// source's own buffer and none joined; a column of one chunk, or of
+    /// one that is not empty, is the one array; any other role, and a dtype
+    /// that is cast, is joined as it was.
+    #[test]
+    fn a_feature_in_several_chunks_is_kept_in_them() {
+        fn stacked(parts: &[Series]) -> Series {
+            let mut s = parts[0].clone();
+            for p in &parts[1..] {
+                s.append(p).unwrap();
+            }
+            assert!(s.n_chunks() > 1);
+            s
+        }
+        let reader = || Reader {
+            specs: &[],
+            column: "x",
+            want: Want::Feature,
+        };
+        let f = |v: &[f64]| Series::new("x".into(), v);
+        // Built from its arrays, an empty one among them, which an append
+        // would drop.
+        let from = |chunks: &[&[f64]]| {
+            Float64Chunked::from_chunk_iter(
+                "x".into(),
+                chunks.iter().copied().map(Float64Array::from_slice),
+            )
+            .into_series()
+        };
+        let s = from(&[&[1.0, 2.0], &[], &[3.0], &[4.0, 5.0, 6.0]]);
+        assert_eq!(s.n_chunks(), 4);
+        let ArrowCol::Parts(parts) = cast_to(&s, Want::Feature, reader(), "x").unwrap() else {
+            panic!("a column of three arrays and an empty one is kept in the three");
+        };
+        assert_eq!(
+            parts.iter().map(NumArray::len).collect::<Vec<_>>(),
+            [2, 1, 3]
+        );
+        let chunks: Vec<&Float64Array> = s
+            .f64()
+            .unwrap()
+            .downcast_iter()
+            .filter(|a| !a.is_empty())
+            .collect();
+        for (p, c) in parts.iter().zip(chunks) {
+            let NumArray::F64(p) = p else {
+                panic!("a Float64 column's arrays are Float64")
+            };
+            assert_eq!(p.values().as_ptr(), c.values().as_ptr(), "no copy");
+        }
+        // Every kept dtype, and the number of its arrays.
+        let ints = stacked(&[
+            Series::new("x".into(), [1i32, 2]),
+            Series::new("x".into(), [3i32]),
+        ]);
+        let col = cast_to(&ints, Want::Feature, reader(), "x").unwrap();
+        assert!(matches!(&col, ArrowCol::Parts(p) if p.len() == 2 && p[0].dtype_name() == "Int32"));
+        assert_eq!(
+            (col.len(), col.form(), col.is(Form::Number)),
+            (3, "a number", true)
+        );
+        // One array left after the empty ones: that array, as a column of
+        // one chunk is.
+        let lone = from(&[&[], &[1.0, 2.0], &[]]);
+        assert_eq!(lone.n_chunks(), 3);
+        assert!(matches!(
+            cast_to(&lone, Want::Feature, reader(), "x").unwrap(),
+            ArrowCol::F64(a) if a.len() == 2
+        ));
+        assert!(matches!(
+            cast_to(&f(&[1.0]), Want::Feature, reader(), "x").unwrap(),
+            ArrowCol::F64(_)
+        ));
+        // A number read for any other role is one array, as before.
+        assert!(matches!(
+            cast_to(&s, Want::Number, reader(), "x").unwrap(),
+            ArrowCol::F64(a) if a.len() == 6
+        ));
+        // A dtype that is cast to Float64 is joined after it.
+        let flags = stacked(&[
+            Series::new("x".into(), [true, false]),
+            Series::new("x".into(), [true]),
+        ]);
+        assert!(matches!(
+            cast_to(&flags, Want::Feature, reader(), "x").unwrap(),
+            ArrowCol::F64(a) if a.len() == 3
+        ));
     }
 
     /// Task 160, PA4b: a zoned Datetime is keyed by its instant, as the UTC

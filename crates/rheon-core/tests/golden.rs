@@ -559,6 +559,9 @@ fn glm_golden() {
         max_step: f64::INFINITY,
         max_state_bytes: None,
         adaptive_refit: false,
+        standardize: None,
+        solve_every: None,
+        max_rows_between_solves: None,
     })
     .unwrap();
     check("glm", &glm_signature(&mut m), GOLDEN_GLM);
@@ -586,6 +589,9 @@ fn glm_cap_golden() {
         max_step: 0.5,
         max_state_bytes: None,
         adaptive_refit: false,
+        standardize: None,
+        solve_every: None,
+        max_rows_between_solves: None,
     })
     .unwrap();
     glm_signature(&mut m);
@@ -611,6 +617,9 @@ fn glm_adaptive_golden() {
         max_step: f64::INFINITY,
         max_state_bytes: None,
         adaptive_refit: true,
+        standardize: None,
+        solve_every: None,
+        max_rows_between_solves: None,
     })
     .unwrap();
     check("glm_adaptive", &glm_signature(&mut m), GOLDEN_GLM_ADAPTIVE);
@@ -1354,6 +1363,9 @@ fn expectile_golden() {
         closed: WindowClosed::Right,
         max_state_bytes: None,
         adaptive_refit: false,
+        solve_every: None,
+        max_rows_between_solves: None,
+        standardize: true,
     };
     let mut m = Expectile::new(cfg).unwrap();
     let mut got = signature(&mut m, 0);
@@ -1380,6 +1392,9 @@ fn expectile_adaptive_golden() {
         closed: WindowClosed::Right,
         max_state_bytes: None,
         adaptive_refit: true,
+        solve_every: None,
+        max_rows_between_solves: None,
+        standardize: true,
     };
     let mut m = Expectile::new(cfg).unwrap();
     let mut got = signature(&mut m, 0);
@@ -1405,6 +1420,9 @@ fn expectile_window_golden() {
         refit_clock: None,
         window_rows: Some(12),
         adaptive_refit: false,
+        solve_every: None,
+        max_rows_between_solves: None,
+        standardize: true,
     })
     .unwrap();
     let mut got = signature(&mut m, 0);
@@ -1630,6 +1648,7 @@ fn hoeffding_tree_regressor_golden() {
         max_depth: None,
         min_weight: 0.0,
         max_state_bytes: None,
+        ..Default::default()
     })
     .unwrap();
     let mut got = Vec::new();

@@ -145,7 +145,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::model::{ModelState, OnlineModel, State, StateError, Step, check_schema};
-use crate::sgd::{standardized, unscaled};
+use crate::sgd::{standardized, unscale_in_place, unscaled};
 use crate::{Decay, EwDiag, Warmup};
 
 /// Which loss the FTRL updates follow.
@@ -364,6 +364,25 @@ impl Ftrl {
             Some(sc) => unscaled(&beta, sc, self.cfg.fit_intercept),
             None => beta,
         }
+    }
+
+    /// Row `j` of [`Self::coefficients`] written into `dst`, with nothing
+    /// allocated: `false`, and `dst` untouched, where there is no row `j`
+    /// or it is not `dst`'s length. The same numbers, to the bit.
+    pub fn coefficient_row_into(&self, j: usize, dst: &mut [f64]) -> bool {
+        let k = self.cfg.k_total();
+        let width = self.scaler.as_ref().map_or(k, EwDiag::k);
+        if j >= self.cfg.n_targets || width != dst.len() || k < width {
+            return false;
+        }
+        let pen = self.penalties();
+        for (i, d) in dst.iter_mut().enumerate() {
+            *d = self.weight(pen, j, i);
+        }
+        if let Some(sc) = &self.scaler {
+            unscale_in_place(dst, sc, self.cfg.fit_intercept);
+        }
+        true
     }
 
     #[inline]

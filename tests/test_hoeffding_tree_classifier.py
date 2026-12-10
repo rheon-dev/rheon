@@ -593,3 +593,134 @@ def test_classifier_refusals() -> None:
         rp.spec.hoeffding_tree_classifier("m", **base, n_splits=0)
     with pytest.raises(ValueError, match="classes"):
         rp.spec.hoeffding_tree_classifier("m", features=["x0"], label="lab", classes=["only_one"])
+
+
+@pytest.mark.parametrize("scale", [0.05, 10.0])
+def test_frequency_weights_match_river_across_scales(scale: float) -> None:
+    """Under frequency weights (merit_preprune=False), rheon matches river 0.26.1
+    row by row for both fractional (w < 1) and heavy (w > 1) weight scales."""
+    df, x, y_idx, w = _tree_stream(29, n=400, k=4, n_classes=2, noise=0.08, weighted=True)
+    w_scaled = w * scale
+    df_scaled = df.with_columns(pl.Series("w", w_scaled))
+    classes = ["c0", "c1"]
+    got_p, got_c = _rheon_clf_probs(
+        df_scaled,
+        4,
+        classes,
+        weight="w",
+        grace_period=40.0,
+        delta=1e-3,
+        leaf_prediction="adaptive",
+        merit_preprune=False,
+        max_share_to_split=1.0,
+    )
+    want_p, want_c = _run_river_clf(
+        x,
+        y_idx,
+        w_scaled,
+        classes,
+        grace_period=40,
+        delta=1e-3,
+        leaf_prediction="adaptive",
+        merit_preprune=False,
+        max_share_to_split=1.0,
+    )
+    assert np.isnan(got_p[0]).all() and np.isnan(want_p[0]).all()
+    assert float(np.nanmax(np.abs(got_p[1:] - want_p[1:]))) < 1e-11
+    assert got_c[1:] == want_c[1:]
+
+
+@pytest.mark.parametrize("scale", [1e-10, 1e-3, 1e4, 1e100])
+def test_extreme_weight_scales_stay_finite(scale: float) -> None:
+    """Tiny and huge constant weights produce finite probabilities with zero NaNs."""
+    df, _, _, _ = _tree_stream(37, n=300, k=4, n_classes=2, noise=0.05)
+    df_w = df.with_columns(pl.lit(scale).alias("w"))
+    got_p, got_c = _rheon_clf_probs(
+        df_w, 4, ["c0", "c1"], weight="w", grace_period=20.0, delta=1e-3
+    )
+    assert np.isfinite(got_p[1:]).all()
+    assert all(c is not None for c in got_c[1:])
+    np.testing.assert_allclose(got_p[1:].sum(axis=1), 1.0, atol=1e-12)
+
+
+def test_adaptive_leaf_survives_sparse_tiny_variance_overflow_matching_river() -> None:
+    """Under merit_preprune=True, a sparse feature whose tiny positive variance
+    causes Gaussian log_pdf to overflow to -inf for every class on a spike must
+    be omitted for all classes (preserving shared terms and remaining features),
+    matching river 0.26.1 with zero NaNs instead of withholding not_identified."""
+    rng = np.random.default_rng(1)
+    n = 140
+    x0 = rng.standard_normal(n)
+    y_idx = (x0 > 0.5).astype(np.int64)
+    x1 = np.zeros(n, dtype=np.float64)
+    x1[int(np.where(y_idx == 0)[0][1])] = 1e-145
+    x1[int(np.where(y_idx == 1)[0][1])] = 1e-145
+    # Row 95: below overflow (tiny finite log_pdf); Row 100: past overflow (-inf for both classes).
+    x1[95] = 1e-145
+    x1[100] = 1e10
+    classes = ["c0", "c1"]
+    df = pl.DataFrame({"x0": x0, "x1": x1, "label": [classes[i] for i in y_idx]})
+    spec = rp.spec.hoeffding_tree_classifier(
+        "m",
+        features=["x0", "x1"],
+        label="label",
+        classes=classes,
+        grace_period=500.0,
+        leaf_prediction="adaptive",
+        merit_preprune=True,
+    )
+    out = rp.ModelBank([spec]).fit_predict(df)["m"]
+    probs = np.column_stack(
+        [out.struct.field(f"p_{c}").fill_null(np.nan).to_numpy() for c in classes]
+    )
+    assert out.struct.field("class").slice(1).null_count() == 0
+    assert out.struct.field("withheld_reason").slice(1).drop_nulls().is_empty()
+    assert np.isfinite(probs[1:]).all()
+    np.testing.assert_allclose(probs[1:].sum(axis=1), 1.0, atol=1e-12)
+
+    # Oracle parity against river 0.26.1 on the exact overflow row (row 100)
+    # and the normal row just before it (row 95).
+    x = np.column_stack([x0, x1])
+    w = np.ones(n, dtype=np.float64)
+    want_p, want_c = _run_river_clf(
+        x, y_idx, w, classes, grace_period=500, leaf_prediction="adaptive", merit_preprune=True
+    )
+    assert out.struct.field("class")[100] == want_c[100]
+    np.testing.assert_allclose(probs[100], want_p[100], atol=1e-11)
+    assert out.struct.field("class")[95] == want_c[95]
+
+
+def test_adaptive_leaf_cross_feature_overflow_falls_back_to_majority() -> None:
+    """When different features overflow Gaussian log_pdf to -inf on different
+    classes so every class totals -inf, the adaptive leaf falls back cleanly
+    to finite majority-class shares with zero NaNs."""
+    rng = np.random.default_rng(608)
+    n = 110
+    y_idx = np.array([1 if i % 4 == 0 else 0 for i in range(n)], dtype=np.int64)
+    x0 = np.where(
+        y_idx == 1, 2.0 + 0.3 * rng.standard_normal(n), -2.0 + 0.3 * rng.standard_normal(n)
+    )
+    x1 = np.where(y_idx == 1, rng.standard_normal(n), 0.0)
+    x2 = np.where(y_idx == 0, rng.standard_normal(n), 0.0)
+    x1[1] = 1e-145  # c0 tiny positive variance on x1
+    x2[4] = 1e-145  # c1 tiny positive variance on x2
+    # Row 100: x1 overflows c0 (finite c1) and x2 overflows c1 (finite c0).
+    x1[100] = 1e10
+    x2[100] = 1e10
+    classes = ["c0", "c1"]
+    df = pl.DataFrame({"x0": x0, "x1": x1, "x2": x2, "label": [classes[i] for i in y_idx]})
+    spec = rp.spec.hoeffding_tree_classifier(
+        "m",
+        features=["x0", "x1", "x2"],
+        label="label",
+        classes=classes,
+        grace_period=500.0,
+        leaf_prediction="adaptive",
+        merit_preprune=True,
+    )
+    out = rp.ModelBank([spec]).fit_predict(df)["m"]
+    assert out.struct.field("class").slice(1).null_count() == 0
+    assert out.struct.field("withheld_reason").slice(1).drop_nulls().is_empty()
+    assert out.struct.field("class")[100] == "c0"
+    assert abs(float(out.struct.field("p_c0")[100]) - 0.75) < 1e-12
+    assert abs(float(out.struct.field("p_c1")[100]) - 0.25) < 1e-12

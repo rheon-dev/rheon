@@ -882,10 +882,10 @@ impl Holt {
         }
         // The most phases a start on `n` values reads: `start_rows_of` is
         // at least `5v` and increasing, so it is at most `n/5`.
-        let mut v = (n / 5).min(m - 1);
-        while v > 0 && start_rows_of(v) > n {
-            v -= 1;
-        }
+        let v = (1..=(n / 5).min(m - 1))
+            .rev()
+            .find(|&v| start_rows_of(v) <= n)
+            .unwrap_or(0);
         if v == 0 || start_rows_of(v) != n {
             return false;
         }
@@ -1130,3 +1130,6 @@ pub(crate) fn heuristic(
     let slope = sxy / sxx;
     (ybar - slope * xbar, slope / step, seasonal)
 }
+
+#[cfg(test)]
+mod held_tests;

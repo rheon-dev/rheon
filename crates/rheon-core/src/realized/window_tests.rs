@@ -560,3 +560,84 @@ fn the_flag_holds_its_level_from_the_first_rows() {
     let per_row = flags as f64 / rows as f64;
     assert!(per_row < 3e-4, "per-row rate {per_row} over {rows} rows");
 }
+
+/// A cap the settings pass with no window row at all: no window that fits
+/// is to be named (the base is past the cap, a window of any size more
+/// so), and the refusal names the targets and `lm_window_rows`; with the
+/// cap at the base exactly, the window that fits is 0 rows.
+#[test]
+fn a_cap_the_window_less_state_passes_names_no_window_that_fits() {
+    let mut c = cfg(2);
+    c.lm_window_rows = Some(500);
+    c.window_rows = Some(10);
+    let base = Realized::state_bytes(2, Some(500), Some(0), false);
+    c.max_state_bytes = Some(base - 1);
+    let e = Realized::new(c.clone()).unwrap_err();
+    assert!(
+        !e.contains("largest window_rows"),
+        "no window row makes it fit: {e}"
+    );
+    assert!(
+        e.contains("Give fewer targets a spec, lower lm_window_rows, or raise"),
+        "{e}"
+    );
+    assert!(e.contains("lm_window_rows's products included"), "{e}");
+    // At the base itself the state fits with no window row.
+    c.max_state_bytes = Some(base);
+    let e = Realized::new(c.clone()).unwrap_err();
+    assert!(e.contains("The largest window_rows that fits is 0."), "{e}");
+    // Where a window row fits, the refusal names how many.
+    let row = Realized::window_row_bytes(2, false);
+    c.max_state_bytes = Some(base + 3 * row + row / 2);
+    let e = Realized::new(c).unwrap_err();
+    assert!(e.contains("The largest window_rows that fits is 3."), "{e}");
+}
+
+/// An in-step target in a window reports the shared weight to the bit even
+/// after a huge weight leaves (triggering compensated rebuild) or a missed
+/// row ages out of the window; a target missing a row still inside the window
+/// keeps its own weight.
+#[test]
+fn a_windowed_in_step_target_reports_the_shared_weight_exactly() {
+    let mut c = cfg(2);
+    c.window_rows = Some(4);
+    let mut m = Realized::new(c).unwrap();
+    let rows = [
+        ([None, Some(0.1)], 1e20),
+        ([Some(0.2), Some(0.2)], 0.1),
+        ([Some(0.3), None], 0.2),
+        ([Some(0.4), Some(0.4)], 0.3),
+        ([Some(0.5), Some(0.5)], 0.4),
+        ([Some(0.6), Some(0.6)], 0.5),
+        ([Some(0.7), Some(0.7)], 0.6),
+    ];
+    for (i, (y, w)) in rows.iter().enumerate() {
+        let step = m.step(&[], y, 1.0, *w);
+        if i == 5 {
+            assert!(
+                (step.n_eff - 1.0).abs() <= 1e-12,
+                "huge weight rebuilt cleanly: {}",
+                step.n_eff
+            );
+            assert_eq!(step.target_weight(0).to_bits(), step.n_eff.to_bits());
+            assert!(step.target_weight(1) < step.n_eff - 0.1);
+        }
+        if i == 6 {
+            assert_eq!(step.target_weight(0).to_bits(), step.n_eff.to_bits());
+        }
+    }
+    let mut tw = Vec::new();
+    assert!(m.target_n_eff_into(&mut tw));
+    assert_eq!(tw[0].to_bits(), m.n_eff().to_bits());
+    assert_eq!(tw[1].to_bits(), m.n_eff().to_bits());
+    let final_step = m.step(&[], &[Some(0.8), Some(0.8)], 1.0, 0.7);
+    assert!(final_step.target_n_eff.is_empty());
+    assert_eq!(
+        final_step.target_weight(0).to_bits(),
+        final_step.n_eff.to_bits()
+    );
+    assert_eq!(
+        final_step.target_weight(1).to_bits(),
+        final_step.n_eff.to_bits()
+    );
+}

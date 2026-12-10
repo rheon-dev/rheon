@@ -841,7 +841,7 @@ fn refit_ridge(rows: &Rows<'_>, nf: usize, intercept: bool) -> Vec<f64> {
     let mut var = vec![0.0; nf];
     for (i, &w) in wt.iter().enumerate() {
         for ((v, &m), &x) in var.iter_mut().zip(&mean).zip(rows.x(i)) {
-            let d = x - m;
+            let d = crate::comp::resolved(x - m, x, m);
             *v += w * d * d;
         }
     }
@@ -1600,6 +1600,36 @@ impl Sgd {
         &self.cfg
     }
 
+    /// Row `j` of [`Self::coefficients`] written into `dst`, with nothing
+    /// allocated: `false`, and `dst` untouched, where there is no row `j`
+    /// or it is not `dst`'s length. The same numbers, to the bit.
+    pub fn coefficient_row_into(&self, j: usize, dst: &mut [f64]) -> bool {
+        let coef = self
+            .extras
+            .as_ref()
+            .and_then(|e| e.avg.as_ref())
+            .map_or(&self.beta, |a| &a.beta);
+        let Some(row) = coef.get(j) else {
+            return false;
+        };
+        match &self.scaler {
+            Some(sc) if !self.warmup.switched() => {
+                if sc.k() != dst.len() || row.len() < dst.len() {
+                    return false;
+                }
+                dst.copy_from_slice(&row[..dst.len()]);
+                unscale_in_place(dst, sc, self.cfg.fit_intercept);
+            }
+            _ => {
+                if row.len() != dst.len() {
+                    return false;
+                }
+                dst.copy_from_slice(row);
+            }
+        }
+        true
+    }
+
     /// Coefficients in the caller's units. While a scaler warms up the
     /// model fits on standardized inputs, so they are unscaled here with
     /// the moments as they stand and the intercept absorbs the shift; once
@@ -2350,25 +2380,26 @@ thread_local! {
 /// the raw second moment, the scale the step standardizes with (C13).
 /// `pa` reads it too (docs/PLAN.md task 195, U2).
 pub(crate) fn scales_of(sc: &EwDiag, off: usize) -> Vec<f64> {
-    (0..sc.k())
-        .map(|i| {
-            if i < off {
-                return 1.0;
-            }
-            if off == 0 {
-                // No intercept: the raw second moment's scale, the
-                // one the step standardizes with (C13).
-                let raw = sc.raw(i);
-                return if raw > 0.0 { raw.sqrt() } else { 1.0 };
-            }
-            let v = sc.var(i);
-            if crate::variance_is_usable(v, sc.raw(i)) {
-                v.sqrt()
-            } else {
-                1.0
-            }
-        })
-        .collect()
+    (0..sc.k()).map(|i| scale_of(sc, off, i)).collect()
+}
+
+/// Slot `i`'s scale in [`scales_of`].
+fn scale_of(sc: &EwDiag, off: usize, i: usize) -> f64 {
+    if i < off {
+        return 1.0;
+    }
+    if off == 0 {
+        // No intercept: the raw second moment's scale, the
+        // one the step standardizes with (C13).
+        let raw = sc.raw(i);
+        return if raw > 0.0 { raw.sqrt() } else { 1.0 };
+    }
+    let v = sc.var(i);
+    if crate::variance_is_usable(v, sc.raw(i)) {
+        v.sqrt()
+    } else {
+        1.0
+    }
 }
 
 /// Coefficients learned in the coordinates `sc` standardizes into, read
@@ -2376,25 +2407,35 @@ pub(crate) fn scales_of(sc: &EwDiag, off: usize) -> Vec<f64> {
 /// over its feature's scale, and the intercept absorbing the shift of the
 /// means. `pa` reads them out the same way (docs/PLAN.md task 195, U2).
 pub(crate) fn unscaled(beta: &[Vec<f64>], sc: &EwDiag, fit_intercept: bool) -> Vec<Vec<f64>> {
-    let off = usize::from(fit_intercept);
-    let scales = scales_of(sc, off);
-    let k = scales.len();
+    let k = sc.k();
     beta.iter()
         .map(|b| {
             let mut c = vec![0.0; k];
-            for i in off..k {
-                c[i] = b[i] / scales[i];
+            for (ci, &bi) in c.iter_mut().zip(b) {
+                *ci = bi;
             }
-            if fit_intercept {
-                let mut b0 = b[0];
-                for (i, ci) in c.iter().enumerate().skip(off) {
-                    b0 -= ci * sc.mean(i);
-                }
-                c[0] = b0;
-            }
+            unscale_in_place(&mut c, sc, fit_intercept);
             c
         })
         .collect()
+}
+
+/// One row of [`unscaled`] in place: `c` holds the row learned in the
+/// standardized coordinates (`sc.k()` slots) and is left holding it in the
+/// caller's units, by the same operations in the same order, so a parent's
+/// coefficients are read out a row at a time with nothing allocated.
+pub(crate) fn unscale_in_place(c: &mut [f64], sc: &EwDiag, fit_intercept: bool) {
+    let off = usize::from(fit_intercept);
+    for (i, ci) in c.iter_mut().enumerate().skip(off) {
+        *ci /= scale_of(sc, off, i);
+    }
+    if fit_intercept {
+        let mut b0 = c[0];
+        for (i, ci) in c.iter().enumerate().skip(off) {
+            b0 -= ci * sc.mean(i);
+        }
+        c[0] = b0;
+    }
 }
 
 /// Whether every slope's gradient `g_i = clip(d·z_i·w + l2·β_i)` is a
@@ -2545,12 +2586,11 @@ pub(crate) fn standardized<'a>(
             let raw = v + mean * mean;
             return if raw > 0.0 { xi / raw.sqrt() } else { xi };
         }
-        let scale = if crate::variance_is_usable(v, v + mean * mean) {
-            v.sqrt()
-        } else {
-            1.0
-        };
-        dev / scale
+        if !crate::variance_is_usable(v, v + mean * mean) {
+            // A feature with no spread carries no information: z is 0.
+            return 0.0;
+        }
+        dev / v.sqrt()
     })
 }
 
@@ -2653,7 +2693,8 @@ pub(crate) fn standardize_row_learning(
     // The intercept's slot, its row's 1, as `update` steps it.
     if off == 1 {
         let d = crate::comp::dev(1.0, hi[0], lo[0]);
-        c[0] = a * c[0] + a * b * d * d;
+        let r = crate::comp::resolved(d, 1.0, hi[0]);
+        c[0] = a * c[0] + a * b * r * r;
         crate::comp::add(&mut hi[0], &mut lo[0], b * d);
     }
     let lanes = LearnLanes {
@@ -2733,9 +2774,10 @@ impl pulp::WithSimd for LearnLanes<'_> {
         for i in 0..xv.len() {
             let (xi, h, l) = (xv[i], hv[i], lv[i]);
             let d = simd.sub_f64s(simd.sub_f64s(xi, h), l);
+            let r = crate::ewdiag::resolved_lanes(simd, d, xi, h);
             let c2 = simd.add_f64s(
                 simd.mul_f64s(va, cv[i]),
-                simd.mul_f64s(simd.mul_f64s(vab, d), d),
+                simd.mul_f64s(simd.mul_f64s(vab, r), r),
             );
             let y = simd.add_f64s(simd.mul_f64s(vb, d), l);
             let t = simd.add_f64s(h, y);
@@ -2760,7 +2802,8 @@ impl pulp::WithSimd for LearnLanes<'_> {
                     simd.less_than_f64s(simd.abs_f64s(v), inf),
                 );
                 let s = simd.select_f64s(usable, simd.sqrt_f64s(v), one);
-                zv[i] = simd.div_f64s(dev, s);
+                // A feature with no spread carries no information: z is 0.
+                zv[i] = simd.select_f64s(usable, simd.div_f64s(dev, s), zero);
                 mv[i] = t;
                 sv[i] = s;
             }
@@ -2768,7 +2811,8 @@ impl pulp::WithSimd for LearnLanes<'_> {
         for i in 0..xt.len() {
             let xi = xt[i];
             let d = crate::comp::dev(xi, ht[i], lt[i]);
-            let c2 = a * ct[i] + ab * d * d;
+            let r = crate::comp::resolved(d, xi, ht[i]);
+            let c2 = a * ct[i] + ab * r * r;
             crate::comp::add(&mut ht[i], &mut lt[i], b * d);
             ct[i] = c2;
             let (h2, l2) = (ht[i], lt[i]);
@@ -2784,12 +2828,10 @@ impl pulp::WithSimd for LearnLanes<'_> {
                 mt[i] = 0.0;
                 st[i] = if raw > 0.0 { raw.sqrt() } else { 1.0 };
             } else {
-                let s = if crate::variance_is_usable(v, v + h2 * h2) {
-                    v.sqrt()
-                } else {
-                    1.0
-                };
-                zt[i] = dev / s;
+                let usable = crate::variance_is_usable(v, v + h2 * h2);
+                let s = if usable { v.sqrt() } else { 1.0 };
+                // A feature with no spread carries no information: z is 0.
+                zt[i] = if usable { dev / s } else { 0.0 };
                 mt[i] = h2;
                 st[i] = s;
             }
@@ -2825,12 +2867,10 @@ pub(crate) fn standardize_scalar(
             scale[i] = if raw > 0.0 { raw.sqrt() } else { 1.0 };
             continue;
         }
-        let s = if crate::variance_is_usable(v, v + m * m) {
-            v.sqrt()
-        } else {
-            1.0
-        };
-        z[i] = dev / s;
+        let usable = crate::variance_is_usable(v, v + m * m);
+        let s = if usable { v.sqrt() } else { 1.0 };
+        // A feature with no spread carries no information: z is 0.
+        z[i] = if usable { dev / s } else { 0.0 };
         mean[i] = m;
         scale[i] = s;
     }
@@ -2904,9 +2944,10 @@ impl pulp::WithSimd for StandardizeLanes<'_> {
             let xi = xv[i];
             // `moments_of`: d, the centred moment, Kahan's step of the mean.
             let d = simd.sub_f64s(simd.sub_f64s(xi, hv[i]), lv[i]);
+            let r = crate::ewdiag::resolved_lanes(simd, d, xi, hv[i]);
             let c2 = simd.add_f64s(
                 simd.mul_f64s(va, cv[i]),
-                simd.mul_f64s(simd.mul_f64s(vab, d), d),
+                simd.mul_f64s(simd.mul_f64s(vab, r), r),
             );
             let y = simd.add_f64s(simd.mul_f64s(vb, d), lv[i]);
             let t = simd.add_f64s(hv[i], y);
@@ -2933,7 +2974,8 @@ impl pulp::WithSimd for StandardizeLanes<'_> {
                     simd.less_than_f64s(simd.abs_f64s(v), inf),
                 );
                 let s = simd.select_f64s(usable, simd.sqrt_f64s(v), one);
-                zv[i] = simd.div_f64s(dev, s);
+                // A feature with no spread carries no information: z is 0.
+                zv[i] = simd.select_f64s(usable, simd.div_f64s(dev, s), zero);
                 mv[i] = m;
                 sv[i] = s;
             }
@@ -2942,7 +2984,8 @@ impl pulp::WithSimd for StandardizeLanes<'_> {
         for i in 0..xt.len() {
             let xi = xt[i];
             let d = crate::comp::dev(xi, ht[i], lt[i]);
-            let c2 = a * ct[i] + a * b * d * d;
+            let r = crate::comp::resolved(d, xi, ht[i]);
+            let c2 = a * ct[i] + a * b * r * r;
             let (mut h2, mut l2) = (ht[i], lt[i]);
             crate::comp::add(&mut h2, &mut l2, b * d);
             let v = crate::solve::clamp_rounding(c2);
@@ -2957,12 +3000,10 @@ impl pulp::WithSimd for StandardizeLanes<'_> {
                 mt[i] = 0.0;
                 st[i] = if raw > 0.0 { raw.sqrt() } else { 1.0 };
             } else {
-                let s = if crate::variance_is_usable(v, v + h2 * h2) {
-                    v.sqrt()
-                } else {
-                    1.0
-                };
-                zt[i] = dev / s;
+                let usable = crate::variance_is_usable(v, v + h2 * h2);
+                let s = if usable { v.sqrt() } else { 1.0 };
+                // A feature with no spread carries no information: z is 0.
+                zt[i] = if usable { dev / s } else { 0.0 };
                 mt[i] = h2;
                 st[i] = s;
             }

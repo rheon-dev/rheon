@@ -3874,4 +3874,14 @@ mod tests {
         }
         assert!(clipped > 0, "a hint clipped the bandwidth");
     }
+    /// The bytes the rings and sums its settings size
+    /// ([`crate::OnlineModel::grown_bytes`]): the whole, not none and not a byte.
+    #[test]
+    fn grown_bytes_is_what_its_settings_size() {
+        use crate::OnlineModel;
+        let m = Rcov::new(cfg(2, RcovKind::Kernel)).unwrap();
+        let b = m.grown_bytes().expect("held");
+        assert!(b > 1);
+        assert_eq!(b, m.cfg().settings_bytes());
+    }
 }

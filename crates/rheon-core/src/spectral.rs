@@ -1592,3 +1592,6 @@ mod tests;
 
 #[cfg(test)]
 mod level_tests;
+
+#[cfg(test)]
+mod anchor_tests;

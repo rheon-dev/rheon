@@ -784,6 +784,43 @@ impl AnyModel {
         dispatch!(self, m => m.n_eff())
     }
 
+    /// Row `j` of [`Self::coefficients`] written into `dst`, where the
+    /// model has that row and it is `dst`'s length: `true` then, and
+    /// `false`, with `dst` untouched, otherwise. A `prior_from` parent's
+    /// coefficients are read twice a row, so the kinds that can be one
+    /// (`ModelKind::has_linear_feature_coef`) read the row in place, with
+    /// nothing allocated; the rest go through [`Self::coefficients`].
+    pub fn coefficient_row_into(&self, j: usize, dst: &mut [f64]) -> bool {
+        let copy = |row: Option<&Vec<f64>>, dst: &mut [f64]| match row {
+            Some(r) if r.len() == dst.len() => {
+                dst.copy_from_slice(r);
+                true
+            }
+            _ => false,
+        };
+        match self {
+            AnyModel::EwRidge(m) => copy(m.coefficients().and_then(|b| b.get(j)), dst),
+            AnyModel::Rls(m) => copy(m.coefficients().get(j), dst),
+            AnyModel::Robust(m) => copy(m.coefficients().and_then(|b| b.get(j)), dst),
+            // Flattened to (target x path point) rows, as `coefficients`.
+            AnyModel::Lasso(m) => copy(
+                m.coefficients()
+                    .and_then(|b| b.iter().flat_map(|per_t| per_t.iter()).nth(j)),
+                dst,
+            ),
+            AnyModel::Kalman(m) => m.coefficient_row_into(j, dst),
+            AnyModel::Ftrl(m) => m.coefficient_row_into(j, dst),
+            AnyModel::Sgd(m) => m.coefficient_row_into(j, dst),
+            AnyModel::Pa(m) => m.coefficient_row_into(j, dst),
+            AnyModel::Glm(m) => m.coefficient_row_into(j, dst),
+            AnyModel::Expectile(m) => m.coefficient_row_into(j, dst),
+            _ => copy(
+                self.coefficients().as_ref().and_then(|rows| rows.get(j)),
+                dst,
+            ),
+        }
+    }
+
     pub fn coefficients(&self) -> Option<Vec<Vec<f64>>> {
         match self {
             AnyModel::EwRidge(m) => m.coefficients().map(|b| b.to_vec()),
@@ -896,6 +933,53 @@ impl AnyModel {
             o.entry("standardize")
                 .or_insert(serde_json::Value::Bool(m.cfg().standardize));
         }
+        // `expectile`'s writes it only when off, its default on (PLAN 607).
+        if let (AnyModel::Expectile(m), Some(o)) = (self, v.as_object_mut()) {
+            o.entry("standardize")
+                .or_insert(serde_json::Value::Bool(m.cfg().standardize));
+        }
         Ok(v)
+    }
+}
+
+#[cfg(test)]
+mod counted_tests {
+    use super::*;
+
+    fn built(model: &str) -> AnyModel {
+        let spec: Spec = serde_json::from_str(&format!(
+            r#"{{"name": "m", "targets": ["y"], "features": ["a", "b"],
+                "half_life": 20.0, "model": {model}}}"#
+        ))
+        .unwrap();
+        crate::stream::build::build_one_for(&spec, Decay::Halflife(20.0), 0).unwrap()
+    }
+
+    /// A model whose refit buffers rows is counted at the most the buffer
+    /// holds while the refit waits, and at nothing once it has run or been
+    /// given up (`glm` and `expectile`, which keep no grown state); a model
+    /// with no refit is counted at its held state, none here.
+    #[test]
+    fn a_waiting_refits_buffer_is_counted_until_it_is_done() {
+        for model in [
+            r#"{"type": "glm"}"#,
+            r#"{"type": "expectile", "expectile": 0.9}"#,
+        ] {
+            let mut m = built(model);
+            let reserved = m.refit_reservation() as u64;
+            assert!(reserved > 0, "{model}");
+            assert!(m.refit_status().iter().any(|s| !s.done), "{model}");
+            assert_eq!(m.counted_bytes(), reserved, "{model}");
+            m.refit_give_up();
+            assert!(m.refit_status().iter().all(|s| s.done), "{model}");
+            assert!(m.refit_reservation() > 0, "{model}");
+            assert_eq!(m.counted_bytes(), 0, "{model}");
+        }
+        for model in [
+            r#"{"type": "marginal"}"#,
+            r#"{"type": "ewridge", "ridge": 1.0}"#,
+        ] {
+            assert_eq!(built(model).counted_bytes(), 0, "{model}");
+        }
     }
 }

@@ -27,6 +27,9 @@ def glm(
     refit_span: float | Duration | None = None,
     max_step: float | None = None,
     refit_budget: float | None = None,
+    standardize: bool | None = True,
+    solve_every: float | Duration | None = None,
+    max_rows_between_solves: int | None = None,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
     """A generalized linear model, fitted one row at a time by reweighted least squares.
@@ -80,17 +83,17 @@ def glm(
         Refused for another family.
     ``ridge``
         ``R``, the penalty ``Σ R s_i β_i²/2`` on the slopes beside the sum of
-        the rows' half deviances, ``s_i`` each feature's weighted mean
-        square over the rows that carry the target, decayed as
-        ``weight_sum`` is, each target its own: above 0. So ``R``
-        is ``R`` pseudo-rows of each feature's own size, and the fit of
-        ``x`` and of ``1000 * x`` predict the same. Default 1: one
+        the rows' half deviances, ``s_i`` each feature's weighted spread
+        about its mean over the rows that carry the target (``standardize``
+        says which measure), decayed as ``weight_sum`` is, each target its
+        own: above 0. So ``R`` is ``R`` pseudo-rows of each feature's own
+        size, and the fit of ``x``, of ``1000 * x`` and of ``x + 10_000``
+        predict the same. Default 1: one
         pseudo-row, beside a few hundred rows a small share of a standard
         error; it keeps every solve defined before the coefficients are
         determined. The intercept is not penalized, as in glum and
         scikit-learn: a penalty on it pulls a rare event's rate toward 1/2.
-        A feature's mean square counts its level as well as its spread, so
-        center a feature far from 0 against its spread. Under the inverse
+        Under the inverse
         and power links the penalty is
         not free of the target's units: ``β`` is on the scale of ``1/μ`` (or
         ``μ^(1 - p)``), so a target in units a hundredth as large has
@@ -99,6 +102,49 @@ def glm(
         3,000 rows of a Gamma, 0.06 standard errors from the unpenalized
         fit with ``η`` near 0.5, 1.1 near 5 and 36 near 50. Scale such a
         target so that ``η`` is of order 1, or lower ``ridge``.
+    ``standardize``
+        What each slope's penalty is measured in, as :func:`ewridge`'s
+        ``standardize``: ``True`` (the default) the feature's weighted
+        spread about its mean (its mean square without an intercept), so
+        neither a feature's scale nor its level moves the fit; ``False``
+        the raw units, ``R`` on every slope, scikit-learn's and
+        statsmodels' penalty, which a feature's scale moves. ``None`` is
+        this model's first release's penalty, kept so a fit made then
+        goes on the same: each feature's mean square about 0, free of its
+        scale but not of its level (a feature at ``10_000 ± 1`` is held
+        ``10⁸`` times too hard, so center such a feature); a spec written
+        as a dict, JSON or TOML without the key, and a bank saved by that
+        release, have this form. A feature constant over the rows so far
+        has no spread, and its slope takes the unit penalty ``R``, as in
+        raw units, until it varies. Under ``True`` the refit's batch fit of
+        ``x`` and of ``x + c`` agreed to 5e-14 of a coefficient at shifts up
+        to ``10⁴`` spreads (Poisson, 400 rows). The one pass after it moved
+        a coefficient by up to 3e-5 of itself at shifts of 100 to ``10⁴``
+        spreads over 3,000 rows, a few thousandths of its standard error:
+        each row solves the fit again at the penalty its features moved,
+        and that solve holds the intercept toward where it stands, which a
+        shift moves. Under ``False`` the penalty does not move, and the one
+        pass agreed to 4e-8 at ``10⁴`` spreads.
+    ``solve_every``, ``max_rows_between_solves``
+        How often the fit is solved, as :func:`ewridge`'s: ``solve_every``
+        in clock units, or a duration on a temporal clock, at least 0,
+        where ``0`` steps the fit on every row and ``inf`` never solves on
+        the clock; ``max_rows_between_solves`` the most rows with weight
+        between two solves, at least 1. Default: every row, the update
+        below. On a schedule the coefficients are held between solves:
+        each row is predicted and scored at the last solve's fit, adds its
+        curvature to ``G`` and its step, held by ``max_step`` and the log
+        link's exact step as on every row but read from the last solve's
+        system, to the next solve's. A solve solves the fit again at the
+        penalty the features have moved it to and takes the rows' summed
+        step: one Fisher-scoring pass over the rows since the last (*The
+        solve schedule* in Notes). The schedule starts for a target once
+        its level is identified and its refit has run or been given up;
+        before that each row steps the fit, as without it. A given
+        ``solve_every`` above 0 and below ``1e18`` starts with a first
+        period that also solves by weight, as :func:`ewridge`'s does.
+        Refused under the inverse and power links, whose row step keeps the
+        fit where it gives a mean.
     ``refit_rows``
         The learned rows (each of positive weight, with its target in the
         family's range) after which each target's first rows are fitted to
@@ -228,6 +274,8 @@ def glm(
     - a ``max_state_bytes`` of 0 or above 64 MiB, and a ``refit_span``
       whose rows pass it, as the rows go in;
     - a ``refit_budget`` not above 0;
+    - a ``solve_every`` below 0, a ``max_rows_between_solves`` below 1, and
+      a ``solve_every`` above 0 under the inverse or power link;
     - a target value outside the family's range, as the chunk is read.
 
     .. rubric:: The update
@@ -279,8 +327,15 @@ def glm(
 
     .. code-block:: text
 
-        β = β + ((u - η)/q) P x̃
-        G = λ G + w min(W(η), W(u)) x̃x̃'      W(u) alone where η ≤ 0
+        β₁ = β + ((u - η)/q) P x̃
+        γ  = (β' (λ G) β / β₁' (λ G) β₁)^(p / (2 (p - 1)))   where w/(w + n) ≤ 1/16, else 1
+        G  = γ (λ G) + w min(W(η), W(u)) x̃x̃'                 W(u) alone where η ≤ 0
+
+    Rescaling ``λ G`` by ``γ`` on pooled steps (where the fit knows the
+    row's mean, ``w/(w + n) ≤ 1/16``) re-reads the past rows' curvature
+    ``W(η) ∝ η^(-p/(p - 1))`` at the new fit ``β₁`` -- preserving the
+    Gamma identity ``β' G(β) β = Σ v_i`` -- so a level shift or a diluting
+    early outlier after the refit does not lag behind the batch fit.
 
     The root lies between ``η`` and the link at ``y``, so the step never
     passes the target, and it is above 0 from any ``η``: a target far from
@@ -486,7 +541,41 @@ def glm(
     ``GLM`` on the window's rows would check it. It is left out for that
     cost.
 
-    **The spans.** ``half_life``, ``gap_cap`` and ``refit_span`` take a
+    **The solve schedule.** Without ``solve_every`` each row is a Newton
+    step: two factorizations of the ``k × k`` system a row, the fit solved
+    again at the penalty the row's features move and the row's own step. On a
+    schedule a row costs two triangular solves against the last solve's
+    factor and the update of ``G``, and a solve the two factorizations:
+
+    .. code-block:: text
+
+        e = λ e + κ s x̃              each row, s its score at the held fit, κ its guards' scale
+        (G + P + H) β' = (G + P_last + H) β       at a solve: the moved penalty
+        β = β' + (G + P)⁻¹ e,  e = 0              and the rows' summed step
+
+    ``H`` holds the intercept, as on every row. Each row's guards read ``q =
+    x̃'(G_last + P_last)⁻¹x̃`` from the last solve's factor, the variance of
+    the fit that scored it, so the second-order term reads the right one and
+    the step caps hold each row as if it stepped alone. The rows' leverages
+    there, ``Σ c q``, count the fit's information the rows since the last
+    solve hold, in units of which the whole fit holds about ``k``; once they
+    reach ``k/16``, a sixteenth of the fit (the adaptive refit's line for a
+    determined fit), a solve comes due whatever the clock, as the first
+    period's solves by weight do. Without it a burst of 3,000 rows at ``e``
+    times the stream's mean inside one period of 50 clock units carried a
+    Poisson intercept 0.4 past the truth in one step; with it the intercept
+    stood within 0.009 of the per-row path's. Measured against statsmodels'
+    batch fit (Poisson, Gamma, and Tweedie at 1.5, 2.5 and 3), a solve every
+    5, 25 or 100 rows stood within 0.02 standard errors of the per-row path's
+    own gap at 10,000 rows and within 0.004 at 100,000, and on streams with
+    a target 1000 times its draw no coefficient passed 10 in 100 seeds a
+    family at any cadence, as on every row. The line also bounds the
+    rows between solves: at 20 features and a half-life of 1,000 rows it
+    falls about every 90 rows. There, at 20 features and a solve every
+    25 clock units (about 20 rows), a row took 832 ns where every row took
+    3,674 (an M4 Pro, two threads).
+
+    **The spans.** ``half_life``, ``gap_cap``, ``solve_every`` and ``refit_span`` take a
     number (rows, with no clock) or a clock duration, as every spec's do.
     ``refit_rows`` counts rows of positive weight. A count's buffer has a
     size known when the spec is built, and is held to its cap there; a
@@ -506,4 +595,12 @@ def glm(
     # Written only when given, as the Rust spec leaves them out when absent.
     if refit_span is not None:
         model["refit_span"] = refit_span
+    # `None`, the first release's penalty, is the key left out, as a spec
+    # written then has it.
+    if standardize is not None:
+        model["standardize"] = standardize
+    if solve_every is not None:
+        model["solve_every"] = solve_every
+    if max_rows_between_solves is not None:
+        model["max_rows_between_solves"] = max_rows_between_solves
     return _common(name, model, targets=targets, features=features, **common)

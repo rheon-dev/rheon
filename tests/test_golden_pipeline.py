@@ -1004,6 +1004,11 @@ def switched_signature() -> dict[str, float | str | None]:
 #: own weights, as the refit does, which
 #: ``tests/test_second_opinion_expectile.py`` holds to scipy one row after a
 #: refit.
+#: PLAN 607 moved ``glm``'s six numbers (row 25's prediction from 10.53 to
+#: 10.90): its builder's ``standardize`` is ``True`` by default, each slope's
+#: penalty in its feature's spread about its mean where it was the mean
+#: square, which ``tests/test_glm_standardize.py`` holds to scikit-learn on
+#: ``StandardScaler``'s columns.
 GOLDEN: dict[str, float | str | None] = {
     "ridge.pred_y0__r0.000001@25": -4.684371132566456,
     "ridge.pred_y0__r0.000001@60": -0.25563207972202284,
@@ -1170,12 +1175,12 @@ GOLDEN: dict[str, float | str | None] = {
     "pa.withheld_reason@25": None,
     "pa.withheld_reason@60": None,
     "pa.withheld_reason@119": None,
-    "glm.pred_y0_sq@25": 10.532352869895709,
-    "glm.pred_y0_sq@60": 1.8511288412197453,
-    "glm.pred_y0_sq@119": 3.9604637323069793,
-    "glm.resid_y0_sq@25": 13.105726203852514,
-    "glm.resid_y0_sq@60": -1.528306013924844,
-    "glm.resid_y0_sq@119": -3.8578933669303046,
+    "glm.pred_y0_sq@25": 10.904059269478804,
+    "glm.pred_y0_sq@60": 1.7344837044256682,
+    "glm.pred_y0_sq@119": 3.9416207776224037,
+    "glm.resid_y0_sq@25": 12.734019804269419,
+    "glm.resid_y0_sq@60": -1.411660877130767,
+    "glm.resid_y0_sq@119": -3.839050412245729,
     "glm.weight_sum@25": 7.999488060097996,
     "glm.weight_sum@60": 12.473100285951407,
     "glm.weight_sum@119": 15.110060335371337,

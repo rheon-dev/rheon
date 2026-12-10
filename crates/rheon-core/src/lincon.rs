@@ -1167,3 +1167,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod orthonormalize_tests;

@@ -844,3 +844,30 @@ fn the_window_s_refusal_names_a_raise_only_within_the_ceiling() {
         "{e}"
     );
 }
+
+#[test]
+fn a_line_that_is_not_finite_falls_back_as_numpys_interp_does() {
+    use super::fit::line;
+    let inf = f64::INFINITY;
+    // The ordinary line.
+    assert_eq!(line(0.5, 0.0, 1.0, 1.0, 3.0), 2.0);
+    // A point at minus infinity on the left: the slope is +inf, the first
+    // try is `inf * 0.5 + -inf`, NaN, and the second, from the right end,
+    // is `inf * -0.5 + y1`.
+    assert_eq!(line(0.5, 0.0, -inf, 1.0, -5.0), -inf);
+    assert_eq!(line(0.5, 0.0, -inf, 1.0, 5.0), -inf);
+    // Plus infinity on the left: slope -inf, again NaN first.
+    assert_eq!(line(0.5, 0.0, inf, 1.0, 5.0), inf);
+    // The ends at either infinity: NaN both ways, and the ends differ.
+    assert!(line(0.5, 0.0, -inf, 1.0, inf).is_nan());
+    // Both ends the same infinity: the slope is NaN, both tries NaN, and
+    // the equal ends are the answer.
+    assert_eq!(line(0.5, 0.0, inf, 1.0, inf), inf);
+    assert_eq!(line(0.5, 0.0, -inf, 1.0, -inf), -inf);
+    // A span whose width overflows: the slope is 0, the first try is
+    // `0 * inf`, NaN, and the second is `0 * (x - x1) + y1`.
+    assert_eq!(line(9e307, -1e308, 1.0, 1e308, 3.0), 3.0);
+    // The same with the ends' values the same finite value: no fallback
+    // needed past the second.
+    assert_eq!(line(9e307, -1e308, 2.0, 1e308, 2.0), 2.0);
+}

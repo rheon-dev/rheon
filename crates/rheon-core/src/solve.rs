@@ -2634,20 +2634,43 @@ pub fn quad_forms_logdet(a: &[f64], d: &[f64], k: usize, m: usize) -> Option<(Ve
     Some((f.quad_forms(d, k, m), f.log_det(), f.attempts))
 }
 
-/// `beta · [1, x]` when `fit_intercept`, else `beta · x`, summed left to
-/// right from zero -- the order every model's `step` uses on its augmented
-/// row buffer, so a `predict` built on this is bit-for-bit the step's own
-/// prediction.
+/// `beta · [1, x]` when `fit_intercept`, else `beta · x`.
+///
+/// For `n < 4` slopes this sums left to right (identical to `v2.1.0`); for
+/// `n >= 4` slopes it uses four independent accumulators over `as_chunks::<4>()`
+/// folded pairwise (`rem + ((s0 + s1) + (s2 + s3))`), breaking the serial
+/// floating-point dependency chain while keeping one fixed IEEE-754 order on
+/// every platform. Both `step` and `predict` call this so they match to the
+/// bit.
 pub(crate) fn dot_aug(beta: &[f64], x: &[f64], fit_intercept: bool) -> f64 {
-    let (mut acc, slopes) = if fit_intercept {
+    let (acc0, slopes) = if fit_intercept {
         (beta[0], &beta[1..])
     } else {
         (0.0, beta)
     };
-    for (b, xi) in slopes.iter().zip(x) {
-        acc += xi * b;
+    let n = slopes.len().min(x.len());
+    let (slopes, x) = (&slopes[..n], &x[..n]);
+    if n < 4 {
+        let mut acc = acc0;
+        for (&b, &xi) in slopes.iter().zip(x) {
+            acc += xi * b;
+        }
+        return acc;
     }
-    acc
+    let (mut s0, mut s1, mut s2, mut s3) = (0.0, 0.0, 0.0, 0.0);
+    let (b_chunks, b_rem) = slopes.as_chunks::<4>();
+    let (x_chunks, x_rem) = x.as_chunks::<4>();
+    for (bc, xc) in b_chunks.iter().zip(x_chunks) {
+        s0 += xc[0] * bc[0];
+        s1 += xc[1] * bc[1];
+        s2 += xc[2] * bc[2];
+        s3 += xc[3] * bc[3];
+    }
+    let mut rem = acc0;
+    for (&b, &xi) in b_rem.iter().zip(x_rem) {
+        rem += xi * b;
+    }
+    rem + ((s0 + s1) + (s2 + s3))
 }
 
 mod condition;
@@ -3215,6 +3238,86 @@ mod tests {
         let by_hand: f64 = z.iter().zip(&beta).map(|(z, b)| z * b).sum();
         assert_eq!(dot_aug(&beta, &x, true), by_hand);
         assert_eq!(dot_aug(&beta[1..], &x, false), 2.0 * 3.0 - 4.0);
+    }
+
+    #[test]
+    fn dot_aug_multi_acc_holds_exact_oracle_and_threshold_sides() {
+        let mut s = 666u64;
+        let mut lcg = || -> f64 {
+            s = s
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            ((s >> 11) as f64 / (1u64 << 53) as f64) * 2.0 - 1.0
+        };
+        let serial = |beta: &[f64], x: &[f64], intercept: bool| -> f64 {
+            let (mut acc, slopes) = if intercept {
+                (beta[0], &beta[1..])
+            } else {
+                (0.0, beta)
+            };
+            for (&b, &xi) in slopes.iter().zip(x) {
+                acc += xi * b;
+            }
+            acc
+        };
+        for &intercept in &[false, true] {
+            for k in [
+                0usize, 1, 2, 3, 4, 5, 6, 7, 8, 15, 16, 17, 20, 64, 100, 200, 256,
+            ] {
+                let beta: Vec<f64> = (0..k + usize::from(intercept))
+                    .map(|_| lcg() * 3.0)
+                    .collect();
+                let x: Vec<f64> = (0..k).map(|_| lcg() * 2.0).collect();
+                let got = dot_aug(&beta, &x, intercept);
+                let ser = serial(&beta, &x, intercept);
+                if k < 4 {
+                    assert_eq!(
+                        got.to_bits(),
+                        ser.to_bits(),
+                        "k={k} intercept={intercept} must stay bit-identical below 4"
+                    );
+                }
+                let exact = crate::oracle::exact::dot_aug(&beta, &x, intercept);
+                let (b0, slopes) = if intercept {
+                    (beta[0].abs(), &beta[1..])
+                } else {
+                    (0.0, beta.as_slice())
+                };
+                let cond: f64 = b0
+                    + slopes
+                        .iter()
+                        .zip(&x)
+                        .map(|(b, xi)| (b * xi).abs())
+                        .sum::<f64>();
+                let bound = ((k / 4 + 4) as f64) * f64::EPSILON * cond;
+                assert!(
+                    (got - exact).abs() <= bound,
+                    "k={k} intercept={intercept}: |{got} - {exact}| = {} > {bound}",
+                    (got - exact).abs()
+                );
+            }
+            // NaN in every lane (0..4) and remainder propagates cleanly.
+            for pos in 0..7 {
+                let mut beta = vec![1.0; 7 + usize::from(intercept)];
+                let x = vec![1.5; 7];
+                beta[pos + usize::from(intercept)] = f64::NAN;
+                assert!(dot_aug(&beta, &x, intercept).is_nan());
+            }
+        }
+        // Large positive terms: 4 accumulators beat or match serial error vs exact oracle at k=200.
+        let mut err_new = 0.0_f64;
+        let mut err_ser = 0.0_f64;
+        for _ in 0..200 {
+            let beta: Vec<f64> = (0..201).map(|_| 0.5 + lcg().abs()).collect();
+            let x: Vec<f64> = (0..200).map(|_| 0.5 + lcg().abs()).collect();
+            let exact = crate::oracle::exact::dot_aug(&beta, &x, true);
+            err_new += (dot_aug(&beta, &x, true) - exact).abs();
+            err_ser += (serial(&beta, &x, true) - exact).abs();
+        }
+        assert!(
+            err_new <= err_ser,
+            "4-acc mean error ({err_new}) should not exceed serial ({err_ser}) on positive sums"
+        );
     }
 
     /// `FactorWork::factor_ridged` of a packed triangle is `SpdFactor::of` of

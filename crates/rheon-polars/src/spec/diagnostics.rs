@@ -1959,3 +1959,7 @@ mod tests {
         assert_eq!(s.robust_se_lags_or_default(), 0);
     }
 }
+
+#[cfg(test)]
+#[path = "cap_words_tests.rs"]
+mod cap_words_tests;

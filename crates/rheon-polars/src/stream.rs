@@ -264,7 +264,7 @@ pub fn combos(spec: &Spec) -> Vec<Combo> {
 }
 
 mod clock_dtype;
-pub use clock_dtype::{ClockDtype, ClockUnit};
+pub use clock_dtype::{ClockDtype, ClockUnit, IntWidth};
 
 /// A break's events while they wait in the `embargo` buffer: a session
 /// change, the long-run blend it asks for, and a gap past `gap_cap`
@@ -285,6 +285,7 @@ impl HeldBreak {
 
 mod held_rows;
 pub use held_rows::{HeldPreds, HeldRows};
+mod drain;
 mod label_delay;
 pub use label_delay::{HELD_PRIOR_FROM_SCHEMA, PendingRow, give_old_held_rows_no_prior};
 use label_delay::{LabelRun, held_kind, held_peak};
@@ -4893,34 +4894,38 @@ fn run_instance(
         }
         if learn && has_smoother {
             let at = if emit { ri } else { plan.drift_ri };
-            if !is_list_sm {
-                if is_kalman_sm || (reason == 0 && !step.pred.last().is_some_and(|v| v.is_nan())) {
-                    let outs = SmoothedOut {
-                        coef: inst.o_smoothed.as_deref_mut(),
-                        se: inst.o_smoothed_se.as_deref_mut(),
-                        labels: &mut *inst.o_smoothed_for,
+            if at < inst.n_rows {
+                if !is_list_sm {
+                    if is_kalman_sm
+                        || (reason == 0 && !step.pred.last().is_some_and(|v| v.is_nan()))
+                    {
+                        let outs = SmoothedOut {
+                            coef: inst.o_smoothed.as_deref_mut(),
+                            se: inst.o_smoothed_se.as_deref_mut(),
+                            labels: &mut *inst.o_smoothed_for,
+                            n_rows: inst.n_rows,
+                        };
+                        write_smoothed(inst.model.get(), &mut sc.smoothed, outs, at);
+                    }
+                } else if is_kalman_sm {
+                    let outs = run_parts::SmoothedListOut {
+                        coef: inst.o_smoothed_list.as_deref_mut(),
+                        se: inst.o_smoothed_se_list.as_deref_mut(),
+                        labels: &mut *inst.o_smoothed_for_list,
                         n_rows: inst.n_rows,
                     };
-                    write_smoothed(inst.model.get(), &mut sc.smoothed, outs, at);
+                    run_parts::write_smoothed_list(inst.model.get(), &mut sc.smoothed, outs, at);
+                } else if reason == 0 && !step.pred.last().is_some_and(|v| v.is_nan()) {
+                    run_parts::write_hmm_smoothed_list(
+                        inst.model.get(),
+                        &mut sc.smoothed,
+                        &step.pred,
+                        inst.o_smoothed_state_list,
+                        inst.o_smoothed_for_list,
+                        at,
+                        inst.n_rows,
+                    );
                 }
-            } else if is_kalman_sm {
-                let outs = run_parts::SmoothedListOut {
-                    coef: inst.o_smoothed_list.as_deref_mut(),
-                    se: inst.o_smoothed_se_list.as_deref_mut(),
-                    labels: &mut *inst.o_smoothed_for_list,
-                    n_rows: inst.n_rows,
-                };
-                run_parts::write_smoothed_list(inst.model.get(), &mut sc.smoothed, outs, at);
-            } else if reason == 0 && !step.pred.last().is_some_and(|v| v.is_nan()) {
-                run_parts::write_hmm_smoothed_list(
-                    inst.model.get(),
-                    &mut sc.smoothed,
-                    &step.pred,
-                    inst.o_smoothed_state_list,
-                    inst.o_smoothed_for_list,
-                    at,
-                    inst.n_rows,
-                );
             }
         }
         // At or above the ratio: at equality the estimation variance is the

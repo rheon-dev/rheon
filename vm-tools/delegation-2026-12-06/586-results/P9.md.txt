@@ -1,0 +1,173 @@
+# P9: volatility and events (garch family, dcc, realized, power_variation, hawkes)
+
+Part P9 of PLAN 586, 2026-12-05 09:39-10:40, M4 Pro (arm64, 14 cores, 48 GB). Shas: v200 `5122b435e`, pre584
+`3d174eac1`, v210 `143eb1f23`; the six P0 binaries (`bin/MANIFEST.md`), nothing built, no code changed.
+x86: pending I1/I2 (no `intel/` yet); F fills those columns. **v200: every P9 model is new since 2.0.0** (v200 lists
+none of the 19 ids), so the base is pre584 throughout (PLAN 0.5) and v200's columns are n/a.
+
+**Timing lock** held 09:41:05-10:16:11 (P8 had released it; no other benchmark or xctrace ran in the window, checked
+with `pgrep` before each leg). Load (1-minute) at the ABBA legs 4.2-6.7, `time` passes 4.1-4.4, the 38 CPU Counters
+recordings 3.4-7.5 (the batch waited out one reading of 8.29 at 10:00:56, `record.log`).
+
+Cases as P0 built them: `garch_aparch` does not exist (garch's `vol` has no APARCH; P0 dropped it);
+`realized_kernel` and `realized_tsrv` are `power_variation` terms (a flat-top Parzen kernel of 20; the 1- and 10-step
+squares), not `realized` options.
+
+## Commands and raw files (`P9.raw/`)
+
+| what | command | raw |
+|---|---|---|
+| proofs, allocations, state | `bin/<sha>.default {proof,allocs,state} P9` (1 thread) | `proof.txt`, `counts.txt` |
+| ABBA, both layouts | `abba.sh 6 5 abba`, then `abba.sh 12 20 abba12` (`ab_583.py --mode bin --suite P9`, pre584 -> v210; waits for load < 8 and no xctrace) | `abba-*.txt`, `abba12-*.txt`, `abba*.summary.txt` |
+| best / p25 / instructions | `time.sh` (`bin/<sha>.<L> time 10 P9`, 2 passes x 2 shas x 2 layouts) | `time.txt`, `time.summary.txt`, `ins.txt` (pass 1) |
+| CPU Counters, `loop` | `record-batch.sh` (`record.sh <bin> <case> 5 <tag>`): v210 and pre584 of the 14 model cases, a second recording of garch, realized, hawkes, power_variation | `traces/*.xml.gz`, `traces/*.sample.txt`, `record.log` |
+| CPU Counters, `time` mode | `record_time.sh <bin> realized 30000 t1` (fresh setups, the ABBA's path; see the method note) | `traces/realized.*.t1.*` |
+| loop rates | `bin/<sha>.default loop <case> 2` | `loop_rates.txt` |
+| per-function read | P5's `sample_counters.py` (per sample, block frames only), `diff_leaves.py`; new `shares.py` (allocator / mem / libm share of block cycles by leaf) | `*.diff_leaves.txt`, `shares.txt`, `totals.txt` |
+| call counts in one block | lldb `lldb_count.sh` (P7's) | `count_realized.txt`, `count_garch.txt` |
+| allocation sites | lldb `lldb_malloc.sh` + `sites.py` (P7's) | `malloc_sites.v210.txt` |
+
+Method notes: instructions a row are the binary's native `ins` (minimum over reps; equal across layouts). cycles/row =
+instructions / the trace's IPC; mispredicts and L1D a row = per-kilo-instruction x instructions, per sample.
+**`loop` misreads `realized`**: a budget model case's `loop` replays one block on one warmed state, and for `realized`
+that path differs from the ABBA's fresh-setup block: `loop` runs at 94.3 / 95.3 ns/row (pre584 / v210, level) with
+IPC 6.50 -> 7.27, where `time` runs at 89.8 / 102.5 ns/row with IPC 7.41 -> 7.09. Its counters are read from `time
+30000 realized` recordings (block frames only, 30-31% of samples). The other budget cases' `loop` and `time` ratios
+agree (`loop_rates.txt` against `time.summary.txt`).
+
+## Proofs (each case reached its path)
+
+- Every case predicted 1000/1000 at pre584 and v210, `garch_start` 500/1000 (v210: withheld `WarmRows` 500, `None`
+  500: the block holds the start's 500 rows, its fit and 500 learned rows; warm-up 0). v210 withheld `None` on every
+  other P0 case. Budget cases: checksums equal at both shas for garch, garch_figarch, dcc_margins, realized,
+  power_variation, hawkes; dcc moved (2.497120152460299e6 -> 2.4971205124935936e6, review 584's M4). ABBA digests: same
+  for every garch case but `garch_skewt` (moved), and for realized/power_variation/their terms; moved for dcc and both
+  hawkes cases (M16-3's struck nodes, the `(θᵀφ)₊` clamp).
+- lldb over one block (v210): garch and garch_figarch run `Filter::predict` 1000, `Series::learn` 1000,
+  `Garch::report` 1000 and `cholesky_into` 1000 times (one step a row; FIGARCH's O(M) weight pass once a row, inside
+  `predict`, with derivatives). realized: `lm_jump` 2000 (one a target a row) at both shas, `libm::log` **8000 at
+  both** (4 a call), `cbrt` 2000; `student_t_sf` and `erfc` **0**: no row of the block passes the normal threshold,
+  so M4-1's t-tail read never runs on this case.
+- Scale cells: `scale_garch_by_history_{small,large}` and `scale_hawkes_by_history_*` hold their cost at 1,000 and
+  8,000 rows (growth 1 at both shas).
+
+## Results table (arm64; x86 pending I1/I2)
+
+Base pre584 (all new since 2.0.0). Ratio: B/A median from ab_583, control A'/A median (range); 6 rounds x 5 setups /
+12 x 20. ns/row: minimum of 2 `time 10` passes (default / aligned; p25 in `time.summary.txt`). Malloc% = share of
+block cycles in libsystem_malloc leaves (`shares.txt`).
+
+| rank | case | what the row does | ns/row v210 (d / a) | ns/row pre584 (d / a) | ratio default (control) 6r / 12r | ratio aligned (control) 6r / 12r | counts? | instr/row pre584 -> v210 | IPC | cycles/row | mispred/row (% cyc @14) | L1D miss/row | allocs/row (B/row) | state B pre584 -> v210 | top (v210, % of block cycles) | verdict | cause |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | realized (2 series, decay, LM window 100) | 8 compensated sums + LM ring a series; BNS z, Lee-Mykland L and flag | 102.5 / 101.7 | 89.8 / 89.7 | **1.180** (1.002, 0.914-1.095) SLOWER / 1.189 (1.015, 0.943-1.225) | **1.169** (1.011, 0.903-1.046) SLOWER / 1.195 (1.008, 0.898-1.219) | **yes** (6r both; 12r medians agree, inside a wide control) | 2,807 -> 3,189 (**+13.6%**) | 7.41 -> 7.09 (time mode) | 379 -> 450 (+18.7%) | 0.05 (0.1%) | 1.6 | 0 (0) | 4,442 -> 4,538 | **log 28**, read_here 14, lm_jump 8, decay 7, exp2 5.5, cbrt 5, step_row_into 5 | i (libm 38%) | M4-1 (ec5a1fe4c: `PW2` and the ring's `w2` compensated sums, Kish's `m`; arm64 bisect +6.9%) and CC1/CC5 (25ae53c52: read after the trim, `at()`/`peek()`, target weights written by the wrapper and again by `read_here`; bisect +6.6%). `log` calls unchanged (8 a row), t tail never reached; IPC fell 7.41 -> 7.09 |
+| 2 | realized_tsrv (power_variation: 1- and 10-step squares, 2 series) | 4 compensated sums, a ring of 10 | 63.0 / 67.6 | 62.2 / 61.6 | **1.145** (1.004) SLOWER / 1.148 (1.004, 0.935-1.175) level | **1.131** (1.000) SLOWER / **1.113** (0.996) SLOWER | **yes** (6r both) | 2,205 -> 2,456 (**+11.4%**) | 8.43 -> 8.45 | 262 -> 291 | 0.09 | 0.4 | 0 | 713 -> 713 | abs 11, learn 10, read_here 9.5, add 8.6, decay 7.5, **Series::weight 6.2** | i | CC5/CC1's fixed wrapper on a 262-cycle row: `Series::weight` extend +17.9 cycles (target weights a row, twice), `at()` +2.9, AnyModel +4.0, `targets_usable` +2.8, decay +4.5 |
+| 3 | realized_kernel (power_variation: flat-top Parzen 20) | kernel sums over a ring of 21 | 112.9 / 116.5 | 111.5 / 113.8 | **1.075** SLOWER / **1.074** SLOWER | 1.037 / 1.032 level | no (one layout, both runs) | 4,036 -> 4,329 (+7.3%) | 8.71 -> 8.78 | 463 -> 493 | 0.04 | 0.5 | 0 | 816 -> 816 | Sink::add 26, learn 16, VecDeque 11, Window 7, abs 7, Series::weight 3.5 | i | as tsrv: `Series::weight` +17.0, `learn` +20 (M4-1's products' squared weights), `at()` +3.8 |
+| 4 | hawkes (1 node, 3 kernels, decay) | intensities from a 4x4 solve, Gram update | 100.1 / 102.8 | 98.7 / 98.0 | 1.030 level / 1.044 level | **1.057** SLOWER / 1.046 level | no (one layout, 6r only) | 2,750 -> 2,906 (+5.7%) | 6.96 -> 7.14 | 396 -> 408 (+2.9%) | 0.48 (1.6%) | 0.01 | 0.009 | 301 -> 309 | gram_into 9.4, intensities 7.9, factorize 6.7, step_row_into 6.6, small_solve 5, exp 4.5 | i | M16-3/M16-8: `excitation()` and the `fired: Vec<u8>` states (`is_some<EventWindow>` +12.4, `memchr_naive` +3.2 from `fired.contains`, `as_mut_slice<u8>` +2.9 the aging and marking loops), `solve_definite_in` +5.6; CC5 AnyModel +3.6 |
+| 5 | power_variation (5 terms, 2 series) | 11 compensated sums, rings of 10 and 201 | 395.2 / 415.9 | 404.6 / 395.3 | 1.037 / 1.034 level | 1.017 / 1.030 level | no | 12,731 -> 13,144 (+3.2%) | 7.87 -> 7.90 | 1,618 -> 1,664 (+2.9%) | 4.9 (4.1%) | 0.07 | 0 | 1,560 -> 1,560 | Sink::add 33, VecDeque 14, abs 11, learn 9, read_here 4 | i | M4-1 `learn` +27, Sink::add +28, `Series::weight` +19 (CC5), centered term in double-double (`centered`, inlined); VecDeque −31 |
+| 6 | garch (1 series, GARCH(1,1)) | filter read, 3x3 Newton step, projection | 312.5 / 302.6 | 316.4 / 313.7 | 1.018 / 1.043 level | 0.967 / 1.026 level | no | 9,168 -> 9,360 (+2.1%) | 6.99 -> 7.28 | 1,312 -> 1,286 | 1.0 (1.1%) | 0.06 | **8.227 (478 B)** both | 546 -> 552 | **malloc/free 67.5** (tiny_malloc_from_free_list 12.5, tiny_free_no_lock 11.2, tiny_free_list_add_ptr 9.1, free_tiny 9.0), memset/memmove 8.0, learn 3.6, cholesky 1.7 | **alloc** | unchanged path; +192 instructions a row: CC5's `own_reason` (3 walks of the series) and wrapper, X5-6's power-of-two `factors()` in `learn`/`report`, M3-4's ring check in `push` (diff_leaves) |
+| 7 | garch_figarch (M = 1,000 lags) | O(M) weight pass with derivatives, once a row | 2,762.6 / 2,767.3 | 2,735.6 / 2,673.2 | 1.007 / 1.010 level | 1.005 / 1.008 level | no | 50,982 -> 50,947 (−0.1%) | 4.60 -> 4.58 | 11,124 -> 11,214 | 2.1 | 0.5 | 8.000 (664 B) both | 9,570 -> 9,576 | **predict's closure 38, figarch_weights 35, `back` (ring index `%`) 8.8, overflowing_add 4.2**, malloc 8.4 | i/l | level. The pass is 86% of the row: ~9,600 cycles for 1,000 lags, 9.6 cycles a lag at IPC 4.6 (loop-carried products/FMAs, two divisions a lag) |
+| 8 | garch_egarch | EGARCH filter, guard's Lyapunov cut | 510.2 / 528.2 | 482.0 / 512.5 | 1.005 / 1.043 level | 1.003 / 1.019 level | no | 12,921 -> 13,256 (+2.6%) | 6.08 -> 6.18 | 2,125 -> 2,148 | 1.3 | 0.4 | 9.000 (616 -> **656** B) | 1,179 -> 1,185 | log 11.4, **malloc 44.8**, guard `mean_log_mu` 3.9 | alloc | M3-5's set (`|γ| ≤ 1`): the guard's iteration `next<Iter<f64>>` +67, `log_mu` +14 |
+| 9 | garch_h5 (forecast_rows 1-5) | garch + 5 horizons | 381.8 / 362.1 | 367.0 / 405.6 | 1.014 / 1.023 level | 1.035 / 1.037 level | no | 9,958 -> 10,381 (+4.2%) | 6.99 -> 6.93 | 1,425 -> 1,498 | 1.0 | 0.3 | 8.000 (368 B) both | 551 -> 557 | malloc 62.2, learn 4.5, sort `insert_tail` 3.2 | alloc | as garch, and the horizons scaled back by `back` (X5-6) |
+| 10 | garch_gjr / garch_skewt | GJR filter / skewed-t shape step | 372.8 / 348.0; 485.2 / 496.9 | 379.2 / 363.8; 521.0 / 531.0 | 0.976-1.009 level | 0.989-1.048 level | no | 10,166 -> 10,433 (+2.6%); 12,428 -> 12,441 (+0.1%) | 6.8; 6.1-6.2 | 1,559; 2,087 | 1.4; 1.1 | 0.3; 0.4 | 8.000 (584 B); 9.000 (688 B) both | 604; 650 | malloc 65.0; 62.3 (skewt `rack_get_thread_index` 10) | alloc | as garch |
+| 11 | garch_start (warm 0: 500 buffered rows, the fit, 500 learned) | the start, one-off | 626.1 / 590.2 | 616.5 / 626.8 | 0.984 / 1.014 level | 0.936 / 0.980 level | no | 19,988 -> 20,284 (+1.5%) | — | — | — | — | 4.398 (224 B); warm-up 0 | 552 | — | — | see "the start's cost" |
+| — | dcc (3 series, ADCC, no margins) | R's 3x3 factor and inverse, score and information | 367.4 / 370.5 | 417.0 / 445.8 | **0.858** FASTER / **0.885** FASTER | **0.846** FASTER / **0.841** FASTER | **win, both layouts** | 12,992 -> 11,183 (**−13.9%**) | 7.13 -> 7.23 | 1,822 -> 1,547 (−15%) | 0.1 | 0.3 | 0.012 | 979 -> 979 | **score_info 26**, unchecked_add 13, spec_next 11.5, cholesky 5.3, eliminate 5.3, chol_solve 5.2 | i | b488f6ff3 (M4-6/M4-11, "a learned row factors R once"): `cholesky` −89, `chol_solve` −85, `read` −18, `chol_inverse` −15, memmove/memset −46; `score_info` +55 |
+| — | dcc_margins (3 GARCH margins + ADCC) | 3 garch steps + the correlation's | 1,363.9 / 1,329.7 | 1,484.2 / 1,486.7 | 0.970 / 0.968 level | 0.976 level / **0.935** FASTER | no (one layout, 12r) | 40,181 -> 38,681 (−3.7%) | 6.92 -> 7.05 | 5,808 -> 5,485 | 4.5 (1.2%) | 0.6 | **24.0 (1,104 B)** both | 2,327 -> 2,427 | **malloc 48.6**, score_info 7.6, memset 3.6 | alloc | dcc's factor-once win (−170 cycles) plus less memmove; the 3 margins' 24 allocations a row unchanged |
+| — | hawkes_window_events10 | hawkes over an event window of 10 | 129.8 / 129.8 | 126.1 / 127.9 | 1.025 / 1.022 level | 1.025 / 1.019 level | no | 3,541 -> 3,668 (+3.6%) | 6.94 -> 7.10 | 510 -> 517 | 0.7 | 0.2 | 0 | 967 -> 975 | exp 12.8, gram_into 7, intensities 6.2 | i | as hawkes: `is_some<EventWindow>` +5.9, `solve_definite_in` +6.4 |
+| — | scale_garch_by_history_{small,large}; scale_hawkes_by_history_{small,large} | a row after 1,000 / 8,000 rows | 328.7 / 305.9; 182.7 / 189.6 | 323.5 / 320.6; 190.4 / 190.5 | 0.985-1.084 level | 0.938-1.050 level (hawkes one layout 6r) | no | +4.2% / +5.8%; +4.2% / +4.2% | — | — | — | — | garch 8.0 (368 B), hawkes 0 | — | — | — | growth 1 at both shas (no history term) |
+
+Absolute cost beside 2.0.0 analogues (v210): `realized` 0.10 us and `hawkes` 0.10 us are in `ewridge_k5`'s range (~74
+ns, P7); `garch` 0.31 us is ~4x `ewridge_k5` for a 3-parameter model, two-thirds of it the allocator; `dcc` 0.37 us;
+`power_variation` (5 terms, 2 series) 0.40 us; `dcc_margins` 1.36 us (3 garch rows + dcc's); `garch_figarch` 2.76 us
+(the O(M) pass, 1,000 lags).
+
+## Findings, ranked
+
+1. **The garch family's row is mostly the macOS allocator: 8 allocations a row (478 B), malloc/free 62-67% of the
+   cycles of garch, gjr, skewt and h5, 45% of egarch, 49% of dcc_margins (24 a row, its three margins), 8% of
+   FIGARCH. Pre-existing: the same calls and bytes at pre584.** Sites (lldb, `malloc_sites.v210.txt`), all in
+   `Series::step` (series.rs:578-620), once a learned row: `unpack(&self.h)` (`vec!`, through calloc), `chol_solve`'s
+   `b.to_vec()` and its `&mut Vec::new()` factor (linalg.rs:101, :44), `mv` (series.rs:587), `prop` (:596),
+   `project`'s `head.to_vec()` (:642), `set_of` -> `garch_set`'s two Vecs (fit.rs:63, :69).
+2. **garch's "+4.6% Linux, partly unexplained, allocator suspected": not the allocator.** Allocation calls and bytes
+   are equal at both shas (8.226 / 8.227 a row, 478.2 / 478.5 B). In this harness arm64 adds **+192 instructions a
+   row** (9,168 -> 9,360, +2.1%), Linux **+195** (4,255 -> 4,450 Ir, +4.6%): the same added work. The percentage
+   differs because the macOS row carries ~6,300 instructions of libsystem_malloc (67.5% of its cycles) against an
+   estimated ~1,400 of glibc's (Linux Ir 4,450 less the ~3,050 non-allocator instructions read here), a base 2.1x
+   larger. The +192 (by leaf, ~+30 cycles at IPC 7): CC5's `own_reason` (`starting`, `no_effect`, `not_converged`:
+   three walks of the series) and wrapper, X5-6's `factors()` (the power-of-two unit) in `learn` and `report`, M3-4's
+   ring check in `Filter::push`, `span_cap_check`, `inputs_of`. Time is level (1.02-1.04 inside the control, both
+   layouts); the bisect's arm64 +0.2% at 14b9f6c7c is another binary's inlining (no garch commit lies between it and
+   v210). Outputs bit-identical at both shas.
+3. **realized: 1.17-1.20x since pre584, counted (6r both layouts; 12r medians 1.19 / 1.20); +13.6% instructions,
+   +18.7% cycles.** M4-1 (squared weights of the products, Kish's `m`, the t read) and CC1/CC5 (read after the trim,
+   `at()`/`peek()`, target weights twice). The t tail itself costs nothing here: `student_t_sf` 0 calls a block. The
+   row is libm-bound: `log` 28% of cycles (124 cycles, **8 calls a row: 4 a target in `lm_jump`, 2 of them on the
+   row-invariant `β`**: `-ln(-ln β)`), `exp2` 5.5% (the decay factor), `cbrt` 5% (the tripower terms).
+4. **dcc: 0.84-0.89x, counted in both layouts (6r and 12r); −13.9% instructions.** b488f6ff3 factors R once a learned
+   row (`cholesky` and `chol_solve` halved: −174 cycles). dcc_margins −3.7% instructions (faster in one layout).
+   Tighten both budgets (F).
+5. **realized_tsrv 1.13-1.15x (6r both layouts; 12r one), +11.4% instructions; realized_kernel +7.3% (one layout):
+   CC5/CC1's per-row wrapper on rows of 260-490 cycles.** Each row writes the target weights twice (the wrapper's
+   `target_n_eff_into`, then `read_here`'s clear-and-extend, +17-19 cycles of `Series::weight` closure), and both pass
+   through `at(handed())`/`peek()` though the cases have no clock window. power_variation itself +3.2% (level).
+6. **hawkes +5.7% instructions, +2.9% cycles, not counted** (6r aligned only): M16-3's `fired: Vec<u8>` states, read
+   by `contains` (memchr) twice and walked twice a row, and `excitation()`'s window check.
+7. **FIGARCH's O(M) pass: 86% of a 2.76 us row, ~9.6 cycles a lag** (M = 1,000, IPC 4.6), once a row (with
+   derivatives, in `predict`); `Filter::back`'s `(head + j − 1) % m` is 8.8% + 4.2% (`overflowing_add`) of the row.
+   Level since pre584.
+8. **The start's cost (`garch_start`): ~420-470 us once**, i.e. 1,350-1,500 learned rows' worth (block 626 us less 500
+   learned rows at 312 ns, less the 500 buffered rows, bounded by 0 and a learned row each); ~15.6M instructions of
+   the block's 20.3M; ~285 allocations. +1.5% instructions since pre584 (M3's one-level gates), time level.
+9. Level: garch, gjr, skewt, egarch (+2.6% instructions: M3-5's guard), h5, garch_start, figarch, power_variation,
+   hawkes_window_events10, the scale cells.
+
+## Allocations
+
+- Zero in the block: realized, power_variation (and its two term cases), hawkes_window_events10; dcc 0.012, hawkes
+  0.009 (setup remainder).
+- Every garch row (pre-existing, equal at pre584): 8.0-8.2 a row (garch 478 B, gjr 584 B, h5 368 B, figarch 664 B),
+  9.0 (egarch 616 -> 656 B, skewt 688 B); dcc_margins 24.0 (1,104 B). Sites under finding 1.
+- Warm-up (P0 cases, 2,000 rows): garch_* 6.2-10.9 a row (skewt 10.87 -> 9.56: fewer tries' allocations at v210);
+  the budget cases' setup: `scale_garch_by_history_small` 51,047 -> 21,373 calls, large 107,050 -> 77,376 (the
+  start's tries allocate less at v210; not traced to a commit).
+
+## Memory at the fullest state
+
+No P9 case reports an accountant figure (`held_state None`): the accountant reads garch only under `warm_span` and
+realized/power_variation/hawkes only under `window_clock`, which no case sets. The states are full at the block
+(LM ring of 100 products, FIGARCH's ring of 1,000 lags, hawkes' window of 10 events, power_variation's rings of 10
+and 201): garch 552 B (+6, `unit`), figarch 9,576 (cap 40,000 in the case), dcc 979, dcc_margins 2,427 (+100), realized
+4,538 (+96: `PW2` and the ring's `w2` sums), power_variation 1,560, hawkes 309 (+8, `fired`), hawkes_window 975;
+default cap 256 KiB (`DEFAULT_STATE_BYTES`, T = 1 GiB / 4096), ceiling 64 MiB. Not reached by any case: garch's
+start buffer under `warm_span` at its bound, a clock window at its cap (a rebuild window would add them, with P11a).
+
+## Candidate fixes (none made), expected gains
+
+| # | fix | bits | expected gain (arm64, from these counters) | meets |
+|---|---|---|---|---|
+| G1 | garch `Series::step`: scratch in place of its 8 Vecs a row (`hm` and the factor in a kept buffer or `[f64; 36]`, `chol_solve_in` with a kept `l`, `mv`/`prop`/`new` as fixed arrays of `n_free ≤ 6`, `set_of`'s half-spaces built into a kept buffer, `project`'s `head` as a slice copy) | identical (same operations, same order) | 8 -> 0 allocations a row: **up to ~60-65% of garch, gjr, h5, skewt on macOS** (malloc/free 62-67%, the calloc's memset part of 8%), ~40% of egarch, **~45% of dcc_margins**, ~8% of FIGARCH; Linux ~30% (glibc's ~1,400 of 4,450 Ir, estimated) | 586 |
+| R1 | realized `lm_jump`: `-ln(-ln β)` (and `ln π` if not folded) computed once per model, not per call | identical (the same `libm::log` of the same input) | 4 of 8 `log` calls a row: **~60 of 450 cycles (~13%)**, most of the regression | 586 |
+| C1 | the step wrapper writes `target_n_eff` before the row and `read_here` writes it again (realized, power_variation): let a model whose read writes the weights skip the wrapper's write | identical (the read's write is what the row reports) | ~18 cycles a row: **~6% of realized_tsrv**, ~4% of realized_kernel and realized, ~1% of power_variation | 586 |
+| C2 | realized / power_variation `at()`, `peek()`, `handed()`: return before the window lookups when `window_clock` is None | identical | ~3-5 cycles a row (1-2% of the small rows) | 586 |
+| H1 | hawkes `fired`: counts of nodes per state (or a bitmask for n ≤ 64) in place of `contains` scans and the per-row aging walk | identical | ~15-20 of 408 cycles (~4%) | 586 |
+| F1 | FIGARCH `Filter::back`: walk the ring as its two contiguous slices (or a running index with one compare-and-reset) instead of `(head + j − 1) % m` per lag | identical | **~10-12% of the FIGARCH row** (`back` 8.8% + `overflowing_add` 4.2%) | 586 |
+| P1 | realized `LmRing::push`: `held.contains(&true)` over `[bool; 3]` goes to `memchr_naive` (+1.8 cycles); `held[0] \|\| held[1] \|\| held[2]` | identical | <1% | — |
+| — | power_variation non-integer powers (499's follow-up: `libm::pow` per factor, so a tripower recomputes each return's `|r|^p` in 3 products) | identical if `|r|^p` is kept per return in the ring | not measured: every P9 case uses powers 1 and 2 (`pow` never runs); needs a case in a rebuild window | 499 |
+
+## Open questions
+
+- I1/I2's x86 counts: G1's gain on Linux/glibc and macos-intel; HAWKES-7's x86 timing (owed since 27.5) is
+  `hawkes_window_events10`'s and `scale_hawkes_*`'s Intel rows (no `intel/` yet).
+- No case runs power_variation with a non-integer power (the `pow` follow-up), garch's start under `warm_span` at its
+  buffer bound, or a clock window at its cap.
+- garch_start's one-off cost is bounded, not split: a probe of the buffered row needs a rebuild window.
+
+## Contradictions
+
+- realized: `loop` (block replayed on a warmed state) reads level (94.3 / 95.3 ns/row, IPC 6.50 -> 7.27); the ABBA's
+  fresh-setup block reads +14-19% (IPC 7.41 -> 7.09 in `time`-mode recordings). Instruction growth is the same
+  (+13%) in both. For F: a budget model case's `loop` counters can hide a regression; check against `time`.
+- garch: CI's Linux +4.6% against the arm64 bisect's +0.2% (budgettime) and this harness's +2.1%: the absolute
+  added instructions agree (+195 / +192 a row) between Linux and this harness; the percentages differ by the
+  allocator's base (finding 2).
+- The brief's "dcc 14.5% under budget" (Linux) agrees: native −13.9% instructions, 0.84-0.89x time.

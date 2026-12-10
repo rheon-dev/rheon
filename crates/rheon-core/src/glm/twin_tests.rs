@@ -106,6 +106,9 @@ fn base(family: GlmFamily, link: GlmLink) -> GlmCfg {
         max_step: f64::INFINITY,
         max_state_bytes: None,
         adaptive_refit: false,
+        standardize: None,
+        solve_every: None,
+        max_rows_between_solves: None,
     }
 }
 
@@ -345,4 +348,58 @@ fn a_shared_scale_of_schema_72_is_each_targets() {
     };
     let weight = field(&field(&field(&v, "model"), "Glm"), "x_weight");
     assert!(weight.is_f64(), "{weight:?}");
+}
+
+/// A row that takes no step into a target's mean squares (no weight) still
+/// ages the weight they are held at, by the row's decay.
+#[test]
+fn a_row_without_weight_ages_the_weight_of_the_mean_squares() {
+    let c = base(GlmFamily::Poisson, GlmLink::Log);
+    let mut m = Glm::new(c.clone()).unwrap();
+    for (x, y, d, w) in stream(c.family, 20, 7) {
+        m.step(&x, &y, d, w);
+    }
+    let j = (0..m.x_weight.len())
+        .find(|&j| m.x_weight[j] > 0.0)
+        .expect("a target that learned");
+    let (before, squares) = (m.x_weight[j], m.x_square.clone());
+    m.learn_scales(j, &[1.0, 2.0], 0.25, 0.0);
+    assert_eq!(m.x_weight[j], before * 0.25);
+    assert_eq!(m.x_square, squares, "no mean square moves");
+    m.learn_scales(j, &[f64::NAN, 2.0], 0.5, 3.0);
+    assert_eq!(
+        m.x_weight[j],
+        before * 0.125,
+        "a feature that is not finite is no row"
+    );
+}
+
+/// A weight that is neither a number nor a list is refused in the words of
+/// what a state file holds there.
+#[test]
+fn a_saved_weight_that_is_neither_a_number_nor_a_list_is_refused_by_name() {
+    let c = base(GlmFamily::Poisson, GlmLink::Log);
+    let m = Glm::new(GlmCfg { n_targets: 1, ..c }).unwrap();
+    let bytes = rmp_serde::to_vec_named(&m.state()).unwrap();
+    let mut v = rmpv::decode::read_value(&mut bytes.as_slice()).unwrap();
+    fn set(v: &mut rmpv::Value, key: &str, to: &rmpv::Value) -> bool {
+        match v {
+            rmpv::Value::Map(entries) => entries.iter_mut().any(|(k, val)| {
+                if k.as_str() == Some(key) {
+                    *val = to.clone();
+                    true
+                } else {
+                    set(val, key, to)
+                }
+            }),
+            _ => false,
+        }
+    }
+    assert!(set(&mut v, "x_weight", &rmpv::Value::from("seven")));
+    let mut out = Vec::new();
+    rmpv::encode::write_value(&mut out, &v).unwrap();
+    let err = rmp_serde::from_slice::<crate::State>(&out)
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("a weight, or a list of one a target"), "{err}");
 }

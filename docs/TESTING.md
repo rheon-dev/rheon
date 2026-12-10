@@ -1200,9 +1200,10 @@ the bit on every platform, and `no_platform_math_library_is_called` finds
 a platform call in its code. Bit identity across platforms is not a case
 by itself. A module that calls the copy names its case in its module docs;
 without one, it calls the platform's function, unless a timing shows the
-copy costs nothing there. Some modules added since 2.0.0 call the copy
-and name no case yet, so `git grep -l 'libm::' crates/rheon-core/src`
-lists more modules than the cases account for.
+copy costs nothing there. `crates/rheon-core/tests/libm_audit.rs` scans
+every production source file in `rheon-core` and `rheon-polars`, checks
+each file's `libm::` function list against its audit table, and checks
+that every kept module states its case in its module docs.
 
 So a test is one of three kinds:
 
@@ -1616,9 +1617,16 @@ fails the comparison, since a path no longer reached is no longer compared:
 | a reset after a step back | the summary's `resets` |
 | zero-weight first rows, and null first rows | the specs whose `weight_sum` is exactly 0 on each group's next row and ends finite and positive |
 | a state saved mid-stream, loaded and continued | the loaded banks that report the rows fed before the save |
+| `garch` predicts a variance | the `garch` rows whose variance forecast is finite |
+| `dcc` predicts a correlation | the `dcc` rows whose correlation forecast is finite |
 
 `tests/test_release_compare.py` runs each counter on a stream that does
-not take its path, where it counts 0.
+not take its path, where it counts 0. The comparison covers each model's
+`fit_predict` output fields and `closed_groups()`, and does not run the
+helper modules (`rheon.gram`, `rheon.corr`, `rp.eval`, `rp.ops`,
+`rp.stream`, `rp.sim`), non-`fit_predict` bank methods, `threads=`, or
+`rheon-cli` and `rheon-bank`; moves in helpers are declared under
+`Helpers move:` in the CHANGELOG.
 
 **A move is declared in the CHANGELOG entry that makes it.** The entry ends
 with `Moves:` and the fields, each backticked as `model.field`, the model
@@ -1681,8 +1689,8 @@ integration tests through `run_config`. `rheon-core/src/robust.rs` is at 98%.
 2026-09-24.** `mutants.yml` runs `cargo mutants` over the changed lines of
 `rheon-core` and `rheon-polars/src/span.rs`, on every push to `main` and
 every pull request. It fails on a survivor that
-`scripts/mutants_equivalent.toml` does not list. That file holds 433
-entries (2026-12-06), each an equivalent mutant -- a few
+`scripts/mutants_equivalent.toml` does not list. That file holds 503
+entries (2026-12-09), each an equivalent mutant -- a few
 name two that share a line -- with the reason no input can tell it from
 the original. The weekly pass over all of `rheon-core`, 11,138 mutants on
 2026-10-03, reports its survivors without failing on them: the selection
@@ -1698,7 +1706,7 @@ tenfold on it, which the reason for listing survivors apart does not cover.
 
 **A survivor a test could tell apart only by a difference no caller can act
 on is tolerated, and listed apart** (2026-10-05).
-`scripts/mutants_tolerated.toml` names 73, in 68 entries, each with its kind
+`scripts/mutants_tolerated.toml` names 108, in 103 entries, each with its kind
 and the measured size of the difference, or the loop it makes endless. The report shows them by kind and
 fails on none of them, in either job. The kinds:
 

@@ -20,8 +20,8 @@
 //! of a leading block is the leading block of the factor, so one factor and
 //! one forward solve give every order's fit and residuals on the same rows.
 //! Every quantity here is arithmetic and square roots alone except the
-//! logarithms of the order choice, which are the `libm` crate's, the same
-//! bits on every platform.
+//! logarithms of the order choice (`libm::log`), because rounding comparisons
+//! among information criteria decide a discrete lag order.
 
 /// The smallest share of a regressor's spread that the regressors before
 /// it may leave unexplained for the system to count as identified: an

@@ -231,3 +231,74 @@ duration) and, where noted, a row-count sibling.
    default, at most 64 MiB, warned of at half and refused at the cap),
    replacing the fixed span cap; `glm`'s count is held to it too, its
    default count unchanged at the default cap.
+
+---
+
+## Part 3 — Complete `v2.1.0` (`143eb1f23`) + Wave 3 (`615–621`) Audit (2026-12-09)
+
+Re-audited every `Spec` field, every `CLOCK_FIELDS` / `CLOCK_RATES` entry (`crates/rheon-polars/src/spec/clock.rs`), all 47 `ModelKind` variants in `v2.1.0`, all window/stream operators, and all Wave 3 core models (`621`, `615`, `616`, `617`, `619`, `620`, `618`).
+
+### Closed since Part 2
+
+- **`corrchange` (`window_rows`/`window_size`, `monitor_rows`/`monitor_span`):** verified closed in `crates/rheon-core/src/corrchange.rs` and `spec/clock.rs` (task 553).
+- **`bocpd` (`hazard_rows`/`hazard`):** verified closed in `crates/rheon-core/src/bocpd.rs` and `spec/clock.rs` (task 547).
+- **`hmm` `warm_rows` cap:** the Part 2 note on line 102 ("the count has no limit of its own") was closed by review 584 (`M2-5`) in `crates/rheon-core/src/hmm.rs:492-514`, which enforces `KMeans::WARM_BUDGET_MIB` (`256 MiB`) at validation for `warm_rows` and at runtime for `warm_span`.
+
+### Models, diagnostics, and operators added after 2026-11-22
+
+| Surface / kind | Parameter(s) | Takes | Holds data-sized rows | Status |
+|---|---|---|---|---|
+| Spec diagnostics | `conformal_p_window_rows` / `conformal_p_window_size` | rows / number, duration | ring, capped by `max_state_bytes` | **both** (in `CLOCK_FIELDS`) |
+| Spec diagnostics | `arch_lm_lags` | rows | ring of squared-residual lags | rows (same family as `ljung_box_lags`; task 536 if clock-lagged) |
+| Spec diagnostics | `feature_ks_window_rows`, `feature_ks_recent_rows` | rows | ring of feature samples, capped by `max_state_bytes` | **open (small):** no `feature_ks_window_size` / `feature_ks_recent_span` clock form yet; clock form would use `clock_span::HeldCap` under `max_state_bytes` |
+| `holt` | `period`, `seasonal_half_life`, `damping_half_life`, `forecast_spans` / `horizons`, `seasonal_periods` | number, duration / rows | seasonal buffer capped by `max_state_bytes` | **both** (`CLOCK_FIELDS` + `SpanHorizon`) |
+| `kalman` | `forecast_spans` / `horizons` | number, duration / rows | no | **both** (`smooth_lag` remains **open**, §5-owned; do not edit `kalman`) |
+| `hmm` | `smooth_lag` | rows (observations) | ring of `smooth_lag` slots, checked at call against `max_state_bytes` | **open** (same fixed-lag RTS output-shape question as `kalman.smooth_lag`: one `smoothed_*` emission per row vs zero-or-many under a clock span) |
+| `audit` | `distinct_window_rows` / `distinct_window_size` | rows / number, duration | sliding HLL registers, capped by `max_state_bytes` | **both** |
+| `garch` | `warm_rows` / `warm_span` | rows / number, duration | warm-up rows, capped by `max_state_bytes` | **both** (`truncation`, `horizons` are per-obs recursion steps) |
+| `dcc` | `warm_rows` / `warm_span`, `margin_warm_rows` / `margin_warm_span` | rows / number, duration | warm-up rows, capped by `max_state_bytes` | **both** (`truncation`, `alpha`/`beta`/`gamma` are per-obs) |
+| `realized` | `window_rows` / `window_size` | rows / number, duration | ring, capped by `max_state_bytes` | **both** |
+| `realized` | `lm_window_rows` | rows | local bipower volatility ring | rows (Lee-Mykland defines $K = \lfloor c \sqrt{n} \rfloor$ in return counts; optional clock form low-priority) |
+| `power_variation` | `window_rows` / `window_size` | rows / number, duration | ring, capped by `max_state_bytes` | **both** ($K$-step return stride is a count of ticks) |
+| `pca` | spec `half_life` | number, duration | no | **both** (`learning_rate` for Oja is per-step) |
+| `tdigest` | none (`compression` is a cap) | — | no | none by design (refuses decay & windows) |
+| `ddsketch` | `window_rows` / `window_size` | rows / number, duration | ring, capped by `max_state_bytes` | **both** |
+| `ewm_moments` | `window_rows` / `window_size`, `lag_tolerance` | rows / number, duration | ring, capped by `max_state_bytes` | **both** (`lags` in `MomentTerms` are row lags or clock lags within `lag_tolerance`) |
+| `ar` | `window_size`, `snapshot_every` / `max_rows_between_snapshots`, `spacing` | number, duration / rows | snapshots, under `window_budget` | **both** (`lags` are discrete steps at `spacing`) |
+| `vector_ar` | `solve_every` / `max_rows_between_solves`, `window_size`, `snapshot_every` / `max_rows_between_snapshots` | number, duration / rows | snapshots, under `window_budget` | **both** (`lags` are discrete steps) |
+| `spectral` | `periods`, `spacing`, `window_size`, `snapshot_every` / `max_rows_between_snapshots` | number, duration / rows | snapshots, under `window_budget` | **both** (§5-owned, verified read-only) |
+| `isotonic` | `window_rows` / `window_size` | rows / number, duration | ring + sorted `(x, w, v)`, capped by `max_state_bytes` | **both** |
+| `krls` | `window_rows` / `window_size` | rows / number, duration | ring + Cholesky, capped by `max_state_bytes` | **both** (`max_atoms` is a state bound; §5-owned) |
+| `dependence` | `window_rows` / `window_size`, `bin_warm_rows` / `bin_warm_span`, `rank_every_rows` / `rank_every` | rows / number, duration | ring / warm-up rows, capped by `max_state_bytes` | **both** (reference pattern for `marginal`) |
+| `dist_fit` | spec `half_life` | number, duration | no | **both** |
+| `sarima` | `spacing` | number, duration | state-space ring sized by `order`/`seasonal_order` | **both** (`order`/`seasonal_order` are discrete steps at `spacing`) |
+| `gmm` | spec `half_life` | number, duration | no (`max_iter` is EM sweeps) | **both** (§5-owned, verified read-only) |
+| `bandit` | spec `half_life` | number, duration | no | **both** |
+| `half_space_trees` | `window_rows` | rows | no (fixed $O(T \cdot 2^H)$ mass counters) | **open (small):** no `window_size` clock swap period yet; swapping working/reference profiles on `Since` adds `0` data-sized state |
+| `random_cut_forest` | `tree_size`, `shingle_size` | counts | reservoir cap / lag vector width | counts by definition (reservoir cap & discrete shingle lag) |
+| `hoeffding_tree_classifier`, `hoeffding_tree_regressor` (+ Wave 3 `621` linear/quantile leaves) | `grace_period`, `nb_threshold`, `min_child_weight` | observation/weight counts | no (trees capped by `max_state_bytes`) | counts by definition: Hoeffding's bound $\varepsilon = \sqrt{R^2 \ln(1/\delta)/(2n)}$ requires sample weight $n$, not elapsed time |
+| Wave 3 trees & ensembles (`615` `arf_*`, `616` `hat_*`, `617` `amf_*`, `619` `sgt_*`, `620` `amrules`, `618` `online_bagging_*`, `online_boosting_classifier`) | `grace_period`, `n_min`, `min_samples_split`, `m_min`, `drift_window_threshold`, `adwin_max_width` | observation/weight counts | ADWIN buckets / tree nodes / rules bounded by `max_state_bytes` & `adwin_max_width` | counts by definition (Hoeffding / ADWIN / Cantelli bounds are sample-count tests; `half_life` maps to Kish decay or ADWIN drift replacement per `TREES-AND-ENSEMBLES-DESIGN.md` §3) |
+| Stream & window ops (`bars`, `stl`/`mstl`, `periodic_profile`, `rolling_max`/`min`, `rolling_quantile`/`rank`, `clock_health`) | `window_size`, `period`, `half_life`, `since` | number, duration | rings capped by `max_state_bytes` | **both** (`stl`/`mstl` periods are discrete seasonal lags; `bars` thresholds are count/volume/imbalance triggers) |
+
+### Reconciled design for `marginal`'s `bin_warm_span` and `bin_refit_span` (open §4 / `v73`)
+
+`marginal` is the single remaining Part-2 item from `PLAN 538`. Its obstacle is reconciling three caps: `bin_budget` (`256 MiB` default, `inf` allowed, sized for wide $p = 10{,}000 \times m = 50$ histograms), `refit_budget` (`320 MiB` bank-wide across concurrent groups), and `max_state_bytes` (`256 KiB` default, `64 MiB` ceiling, PLAN 537).
+
+**Proposed design (matching `dependence.bin_warm_span`, `huber_refit_span`, `glm.refit_span`, and `bank/refit_release.rs`):**
+
+1. **Parameters:** Add `bin_warm_span: Option<Span>` (mutually exclusive with `bin_warm_rows` and explicit `bin_edges`) and `bin_refit_span: Option<Span>` (mutually exclusive with `bin_refit_rows`; requires `bin_stat = "huber"`), plus optional `max_state_bytes: Option<u64>` on `Marginal`. Register both spans in `CLOCK_FIELDS` under `"marginal"`.
+2. **Cap rule (`HeldCap`):** Keep row-count `bin_warm_rows` / `bin_refit_rows` on `bin_budget` unchanged (zero breaking changes for existing wide `2.x` specs). Under `bin_warm_span` or `bin_refit_span`, bound the data-sized hold (`held_bytes(n, p, m) + held_devs_bytes(n, m)`) at runtime via `clock_span::HeldCap` against `effective_cap = min(max_state_bytes.unwrap_or(256 KiB), bin_budget_bytes)`: warn once at half, refuse the chunk atomically at the cap naming group, spec, and bytes. Wide specs ($p = 10{,}000$, ~`79 KiB`/row) explicitly raise `max_state_bytes` up to `64 MiB` (or use `bin_warm_rows` / fixed `bin_edges`).
+3. **`refit_reservation()` reconciliation:** Under `bin_refit_span`, `Marginal::refit_reservation()` returns `effective_cap` (`256 KiB` default, identical to `sgd.rs:1716`, `glm.rs:1370`, and `expectile.rs:1467`). The default bank-wide `refit_budget = 320 MiB` therefore admits `1,280` concurrent groups (not `1` group at `256 MiB`), and `bank/refit_release.rs` returns each reservation as soon as the span refit completes. When both `bin_warm_span` and `bin_refit_span` are set, the shared `held` buffer stays open until `max(warm_due, refit_due)` under the single `effective_cap` reservation.
+4. **Span completion & sharded path:** Follow `clock_span::start_due` (`D` on a unit clock equals `D + 1` rows, requiring at least 2 finite rows for edge learning). On the deferred sharded path (`Marginal::defer`), stamp each deferred row (or flush before span-end checks) so chunk invariance holds bit-for-bit.
+5. **Persisted layout (`SCHEMA_VERSION` `72 -> 73`, `macos-aarch64` fixture freeze):**
+   ```rust
+   // crates/rheon-core/src/margbins.rs (BinCfg)
+   #[serde(default, skip_serializing_if = "Option::is_none")]
+   pub warm_clock: Option<f64>,
+   #[serde(default, skip_serializing_if = "Option::is_none")]
+   pub refit_clock: Option<f64>,
+   #[serde(default, skip_serializing_if = "Option::is_none")]
+   pub max_state_bytes: Option<u64>,
+   ```
+   plus `#[serde(default, skip_serializing_if = "Option::is_none")] first_stamp: Option<Stamp>` and `#[serde(default)] cap: HeldCap` on `Binned` in `marginal.rs`. Existing `v72` states keep identical bytes; new `marginal_bin_span` fixtures freeze under `v73` on `macos-aarch64` after §5 `stream.rs`/`bank.rs` merge.
+

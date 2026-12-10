@@ -89,7 +89,7 @@ edges:**
 | exactly at the delay | the row is learned. The time that passed is held exactly: in integer nanoseconds on a temporal clock, and by one subtraction of the two rows' values on a number clock, in integers on an integer clock. Rows 1 ms apart under `embargo="2s"` are each learned 2,000 rows on |
 | with no clock column | one unit is one row of the group, a skipped row included: `embargo=20` is twenty rows |
 | at a clock break | nothing is released early. A clock break's own effect, such as a lag ring's clearing or `session_shrink`'s blend, waits with the row after it, and runs when that row is learned. A reset drops the rows still waiting |
-| at the end of the stream | the rows still waiting are not learned, unless the state is saved and another run resumes from it |
+| at the end of the stream | the rows still waiting are not learned until another run resumes from the saved state, or `bank.drain_to(clock)` advances the clock past their wait |
 | in the state | the waiting rows are saved with it: one row's values for each row inside the delay, in each group |
 | how many rows wait | as many as arrive inside the delay. Under `max_state_bytes` they split what is left of the cap with the model, half each beside one model. `max_held_rows` bounds them per group and gives them a part of the cap of their own, that many rows at the most bytes a held row takes, so the model keeps the rest: give it when the rows inside the delay need more than half the cap, or the model does. Past it the chunk is refused, the bank as it was. `held_overflow="drop_oldest"` is refused here, since every row waits the same delay and the row that arrived first is the next to be learned |
 | row by row | `emit_clocks=True`, on any model, writes `scored_clock` and `learned_clock` |
@@ -153,7 +153,7 @@ print(f"{given.height} intervals given, {covered:.3f} of them held the delay tha
 ```
 
 ```text
-19975 intervals given, 0.900 of them held the delay that landed, half-width 23.7 minutes
+19957 intervals given, 0.900 of them held the delay that landed, half-width 23.7 minutes
 ```
 
 **How `label_clock` orders the rows it holds, and what it refuses:**
@@ -166,13 +166,13 @@ print(f"{given.height} intervals given, {covered:.3f} of them held the delay tha
 | a null `label_clock` time | the row is predicted and never held: a target that never arrives, which `bank.summary()` counts in `labels_missing`. To keep a row that is only to be predicted out of the waiting rows, give it a null `label_clock` time |
 | a `label_clock` time before its row's clock | refused, naming the row: the column does not hold the times the targets are known |
 | how many rows wait | `max_held_rows` bounds them per group. Past it the chunk is refused, or with `held_overflow="drop_oldest"` the row that arrived first is dropped, counted in `labels_dropped` |
-| at a reset, and at the end of the stream | a reset drops the rows still waiting, counted in `labels_dropped`. Rows waiting at the end are not learned, unless the state is saved and another run resumes from it |
+| at a reset, and at the end of the stream | a reset drops the rows still waiting, counted in `labels_dropped`. Rows waiting at the end are not learned until another run resumes from the saved state, or `bank.drain_to(clock)` advances the clock past their label times |
 | what it refuses | `embargo` beside it, a [formula target](../GLOSSARY.md#fitting-a-model), `group_close`, a `session` column and `drift_action="reset"` (resetting the model when it flags [drift](detect-a-break.md#act-on-a-break)); and `holt`, `kalman`, `hmm` and `micro`, whose prediction reaches from the newest row learned, which `label_clock` moves to a `label_clock` time |
 | cost | each held row goes into the waiting rows in `label_clock` order: 0.006 microseconds a row with about 100 waiting, 0.38 with about 800 (Apple M4 Pro) |
 
-**With hundreds of targets in flight, set `conformal_rate="auto"`.** Each
-row is compared with the interval it was shown, so misses arrive in bursts
-and the default step of 0.05 overshoots. `"auto"` shrinks the step as more
+**With hundreds of targets in flight, keep `conformal_rate` at `"auto"`, its
+default.** Each row is compared with the interval it was shown, so misses
+arrive in bursts and a fixed step of 0.05 overshoots. `"auto"` shrinks the step as more
 rows wait for their targets, counting the rows waiting as the stream runs,
 and is 0.05 when nothing waits. On New York's 2013 flights under an 8-hour `embargo`,
 with 338 rows waiting, 0.05 held 90% of delays at a half-width of 203
@@ -180,6 +180,33 @@ minutes, and `"auto"` held 90% at 48. To set the rate by hand for a 90%
 interval with `n` rows waiting, use `0.05 / (1 + n / 48)`.
 [DIAGNOSTICS.md](../DIAGNOSTICS.md#conformal-intervals) has the
 measurement.
+
+## Release held rows at the end of a stream
+
+**Call `bank.drain_to(clock)` when the stream stops or before scoring a checkpoint, and rows still waiting have already matured.** It moves each selected stream's clock forward to `clock`, learns every held row whose `embargo` or `label_clock` has elapsed, and learns nothing else. No dummy row is buffered, and `rows_fed` does not change.
+
+```python
+from datetime import timedelta
+
+# 1. Fit df under a five-minute embargo; the last five rows remain held.
+held = rp.spec.ewridge(
+    "held", targets=["y"], features=["x0", "x1"],
+    clock="ts", gap_cap="1h", half_life="30m", embargo="5m",
+)
+bank = rp.ModelBank([held])
+bank.fit_predict(df)
+
+# 2. Advance the clock five minutes past the last row to learn those held rows.
+end = df["ts"][-1] + timedelta(minutes=5)
+released = bank.drain_to(end)
+print(f"released {released} held rows; rows_fed is still {bank.rows_fed}")
+```
+
+```text
+released 5 held rows; rows_fed is still 400
+```
+
+Pass `spec=` or `group=` to drain one spec or a subset of groups. Any refusal -- a clock before a stream's last clock, a mismatched clock type or time zone, or a state cap exceeded while learning -- leaves the bank unchanged.
 
 ## Write the delay out as rows
 

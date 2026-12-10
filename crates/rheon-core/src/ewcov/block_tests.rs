@@ -643,21 +643,37 @@ fn a_read_through_flushed_leaves_the_block_where_it_was() {
     assert!(matches!(seq.flushed(), Cow::Borrowed(_)));
 }
 
-/// A block whose own mean rounds: `1` and `1 + 3ε` at equal weight have
-/// the mean `1 + 1.5ε`, which rounds to `1 + 2ε`, so the scatter about
-/// it is `5ε²` where the scatter about the true mean is `4.5ε²`. The
-/// residue `δ = −ε/2` takes the difference back out, and the block's
-/// variance is the definition's `(1.5ε)²` to the bit, as the per-row
-/// recursion's is (task 158).
+/// A block whose own mean rounds: `1` and `1 + 33ε` at equal weight have
+/// the mean `1 + 16.5ε`, which rounds to `1 + 16ε`, so the scatter about
+/// it is not the scatter about the true mean. The residue `δ = ε/2` takes
+/// the difference back out, and the block's variance is the definition's
+/// `(16.5ε)²` to the bit, as the per-row recursion's is (task 158).
+///
+/// The test once used `1` and `1 + 3ε`. Those two are now one value: a
+/// deviation within `8ε` of the values it is taken between is below their
+/// resolution and is read as none in a variance (`crate::comp::resolved`,
+/// docs/PLAN.md task 602), so that block's variance is 0, by the block and
+/// by the rows alike, and the residue is shown on values `33ε` apart.
 #[test]
 fn a_block_whose_mean_rounds_takes_the_residue_back_out() {
     let e = f64::EPSILON;
-    let rows = [(vec![1.0], 1.0, 1.0), (vec![1.0 + 3.0 * e], 1.0, 1.0)];
+    let rows = [(vec![1.0], 1.0, 1.0), (vec![1.0 + 33.0 * e], 1.0, 1.0)];
     let blk = run(&rows, 1, 2);
     let seq = run(&rows, 1, 0);
-    assert_eq!(1.0 + 1.5 * e, 1.0 + 2.0 * e, "the block's mean rounds");
-    assert_eq!(blk.c.to_full()[0], (1.5 * e) * (1.5 * e));
+    assert_eq!(1.0 + 16.5 * e, 1.0 + 16.0 * e, "the block's mean rounds");
+    assert_eq!(blk.c.to_full()[0], (16.5 * e) * (16.5 * e));
     assert_eq!(seq.c.to_full()[0], blk.c.to_full()[0]);
+    let below = [(vec![1.0], 1.0, 1.0), (vec![1.0 + 3.0 * e], 1.0, 1.0)];
+    assert_eq!(
+        run(&below, 1, 2).c.to_full()[0],
+        0.0,
+        "3ε is below the resolution"
+    );
+    assert_eq!(
+        run(&below, 1, 0).c.to_full()[0],
+        0.0,
+        "3ε is below the resolution"
+    );
 }
 
 /// A row of weight 0 opening a block, at `1e100` against rows at `1e7`,

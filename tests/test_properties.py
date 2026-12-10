@@ -841,6 +841,19 @@ SWITCHES |= {
     "isotonic window rows": {"window_rows": 12},
 }
 
+#: What a switch needs beside it on one model: `glm`'s solve cadence starts
+#: once a target's refit has run, which its adaptive refit does not within
+#: these streams' 120 rows of 0/1 counts, so the cadence there runs after a
+#: refit of the first 16 rows (docs/PLAN.md task 607).
+SWITCH_NEEDS: dict[tuple[str, str], dict] = {
+    ("glm", "clock cadence"): {"refit_rows": 16},
+}
+
+
+def _switch(model: str, name: str) -> dict:
+    return {**SWITCHES[name], **SWITCH_NEEDS.get((model, name), {})}
+
+
 #: The second target a switch may name (`share_p`): the first target's
 #: values in reverse, so its nulls, zeros and values past the bound fall on
 #: other rows.
@@ -887,7 +900,7 @@ def _holds_under(model: str, extra: dict, switch: str, df, chunk: int, split: in
     same numbers, a save and load at row ``split`` is transparent, every
     number is finite or null, and a skipped row reports nothing."""
     df = binarize(df, model)
-    spec = build(model, extra, **SWITCHES[switch])
+    spec = build(model, extra, **_switch(model, switch))
     df = _switched(df, spec)
     one = rp.ModelBank([spec]).fit_predict(df)
     bank = rp.ModelBank([spec])
@@ -1069,7 +1082,7 @@ def test_every_switch_moves_an_output(model, extra):
     for name in SWITCHES_FOR[model]:
         if name == "plain":
             continue
-        spec = build(model, extra, **SWITCHES[name])
+        spec = build(model, extra, **_switch(model, name))
         got = unnested(rp.ModelBank([spec]).fit_predict(_switched(df, spec)))
         moved = _moved(shared, got)
         values = [c for c in moved if c in got.columns and _new_value(c, shared, got)]

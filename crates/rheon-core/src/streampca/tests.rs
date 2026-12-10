@@ -1052,3 +1052,347 @@ fn the_fourth_moments_scale_is_saved_and_checked() {
     bad.fourth_scale = -1;
     assert!(StreamPca::restore(&bad.state()).is_err());
 }
+
+/// `|v|` at `v`'s largest entry: exact where it is not lost, 0 for zeros,
+/// not a number where `v` has one that is not finite, and finite past the
+/// range of `√(v · v)` either way.
+#[test]
+fn the_scaled_norm_holds_where_the_plain_one_does_not() {
+    assert_eq!(scaled_norm(&[3.0, -4.0]), 5.0);
+    assert_eq!(scaled_norm(&[0.0, 0.0, 0.0]), 0.0);
+    assert!(scaled_norm(&[1.0, f64::INFINITY]).is_nan());
+    assert!(scaled_norm(&[f64::INFINITY, 0.0]).is_nan());
+    assert!(scaled_norm(&[1.0, f64::NAN]).is_nan());
+    let big = scaled_norm(&[1e200, 1e200]);
+    assert!((big / (1e200 * std::f64::consts::SQRT_2) - 1.0).abs() < 1e-15);
+    let small = scaled_norm(&[1e-200, -1e-200]);
+    assert!((small / (1e-200 * std::f64::consts::SQRT_2) - 1.0).abs() < 1e-15);
+}
+
+/// The kurtosis scale reads only the directions that have a variance, at
+/// the power of two the fourth moments are kept at, and the plain ratio
+/// where they are not: to the bit, even where the plain one is subnormal.
+#[test]
+fn the_kurtosis_scale_is_the_pooled_ratio_of_the_directions_with_a_variance() {
+    let mut m = StreamPca::new(cfg(3, 2, PcaMethod::Svd, Decay::Lam(0.9))).unwrap();
+    m.vals = vec![2.0, 1.0];
+    m.fourth = vec![24.0, 6.0];
+    m.fourth_scale = 0;
+    // `30 / (3 × 5)` = 2.
+    assert_eq!(m.kurtosis_scale(), 2.0);
+    m.fourth = vec![3.0, 6.0];
+    assert_eq!(m.kurtosis_scale(), 1.0, "never below 1");
+    // A direction without a variance is not in the pool, whatever its
+    // fourth moment holds.
+    m.vals = vec![2.0, 0.0];
+    m.fourth = vec![24.0, 100.0];
+    assert_eq!(m.kurtosis_scale(), 24.0 / 12.0);
+    // The same pool at a power of two: `m4 · 16^s` over `3 l²`, `s = 1`,
+    // is 16 times it.
+    m.fourth_scale = 1;
+    assert_eq!(m.kurtosis_scale(), 32.0);
+    m.vals = vec![2.0, 0.0];
+    m.fourth = vec![24.0, 100.0];
+    assert_eq!(m.kurtosis_scale(), 32.0, "the same without the zero's");
+    // Variances whose squares are subnormal: the plain ratio, rounded as it
+    // is there, not the scaled one's.
+    m.fourth_scale = 0;
+    m.vals = vec![1.3e-160, 0.7e-160];
+    m.fourth = vec![3.3 * 1.3e-160 * 1.3e-160, 3.3 * 0.7e-160 * 0.7e-160];
+    let (m4, l2) = (
+        m.fourth[0] + m.fourth[1],
+        1.3e-160f64 * 1.3e-160 + 0.7e-160 * 0.7e-160,
+    );
+    let plain = m4 / (3.0 * l2);
+    assert!(plain > 1.0 && l2 < f64::MIN_POSITIVE, "{plain} {l2}");
+    assert_eq!(m.kurtosis_scale().to_bits(), plain.to_bits());
+    assert_ne!(
+        m.kurtosis_scale_scaled().to_bits(),
+        plain.to_bits(),
+        "the scaled ratio is the other"
+    );
+}
+
+/// A saved state whose fourth moments' power of two is not one a stream
+/// writes (below 0, or past what the doubles hold) is refused.
+#[test]
+fn a_state_with_a_fourth_scale_no_stream_writes_is_refused() {
+    let mut m = StreamPca::new(cfg(3, 2, PcaMethod::Svd, Decay::Lam(0.9))).unwrap();
+    for i in 0..10 {
+        let x = f64::from(i);
+        m.step(&[x, x * x % 7.0, 1.0], &[], 1.0, 1.0);
+    }
+    assert!(StreamPca::restore(&m.state()).is_ok());
+    for (what, s) in [("negative", -1), ("past the doubles", 1_000_000)] {
+        let mut bad = m.clone();
+        bad.fourth_scale = s;
+        assert!(StreamPca::restore(&bad.state()).is_err(), "{what}");
+    }
+}
+
+/// A direction whose variance has decayed to the least doubles and below has
+/// none: its row is 0 and its variance 0, never a NaN (the norm of a vector
+/// that underflowed to 0 is 0, not a quotient by it).
+#[test]
+fn a_direction_decayed_past_the_doubles_is_zero_not_not_a_number() {
+    for method in [PcaMethod::Ccipca] {
+        let mut m = StreamPca::new(cfg(3, 2, method, Decay::Lam(0.5))).unwrap();
+        let mut s = 5u64;
+        for i in 0..40 {
+            let x = [uniform(&mut s), 2.0 * uniform(&mut s), uniform(&mut s)];
+            m.step(&x, &[], if i == 0 { 0.0 } else { 1.0 }, 1.0);
+        }
+        for i in 0..1500 {
+            m.step(&[1.0, 2.0, 3.0], &[], 1.0, 1.0);
+            assert!(
+                m.vals.iter().chain(&m.rows).all(|v| v.is_finite()),
+                "row {i}: {:?} {:?}",
+                m.vals,
+                m.rows
+            );
+        }
+    }
+}
+
+fn reset_svd_counters() {
+    SVD_SWEEPS.with(|c| c.set(0));
+    SVD_MAX_SWEEPS.with(|c| c.set(0));
+    SVD_SUBNORMALS.with(|c| c.set(0));
+}
+
+fn read_svd_counters() -> (usize, usize, u64) {
+    (
+        SVD_SWEEPS.with(std::cell::Cell::get),
+        SVD_MAX_SWEEPS.with(std::cell::Cell::get),
+        SVD_SUBNORMALS.with(std::cell::Cell::get),
+    )
+}
+
+/// When the stacked matrix `S` has more rows than its rank (`n_components + 1 >= k`,
+/// such as `k = 3, n_components = 2`, or any stream of rank `< q + 1`), at least
+/// one singular value is zero. Its residual row must be retired at the matrix's
+/// rounding floor rather than spinning to `MAX_SWEEPS` through subnormals, while
+/// keeping exact oracle agreement on every live direction.
+#[test]
+fn svd_converges_without_sweep_cap_or_subnormals_when_rank_deficient() {
+    type RankCase<'a> = (&'a str, &'a [f64], usize, f64, usize, usize);
+    let cases: &[RankCase<'_>] = &[
+        ("k3_r2_full", &[9.0, 2.25, 0.16], 2, 0.999, 400, 3),
+        ("k3_r2_rank2", &[9.0, 2.25, 0.0], 2, 0.97, 400, 2),
+        // More components than the stream's rank: the third is null, an
+        // exact 0, where the sweeps before stopped on rounding noise.
+        ("k4_r3_rank2", &[9.0, 2.25, 0.0, 0.0], 3, 0.97, 400, 2),
+        (
+            "k5_r4_full",
+            &[16.0, 4.0, 1.0, 0.25, 0.04],
+            4,
+            0.999,
+            300,
+            5,
+        ),
+        (
+            "k10_r2_rank2",
+            &[9.0, 2.25, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            2,
+            0.97,
+            300,
+            2,
+        ),
+    ];
+    for (idx, &(label, spectrum, r, lam, n_rows, live)) in cases.iter().enumerate() {
+        let k = spectrum.len();
+        let mut m = StreamPca::new(cfg(k, r, PcaMethod::Svd, Decay::Lam(lam))).unwrap();
+        let mut stream = Stream::new(spectrum, 6810 + idx as u64);
+        let mut history = Vec::with_capacity(n_rows);
+        reset_svd_counters();
+        for _ in 0..n_rows {
+            let x = stream.row();
+            m.step(&x, &[], 1.0, 1.0);
+            history.push((x, 1.0));
+        }
+        let (total_sweeps, max_sweeps, subnormals) = read_svd_counters();
+        assert!(
+            max_sweeps <= 12,
+            "{label}: max_sweeps={max_sweeps} (total={total_sweeps}, subnormals={subnormals})"
+        );
+        assert_eq!(
+            subnormals, 0,
+            "{label}: saw {subnormals} subnormals (max_sweeps={max_sweeps})"
+        );
+
+        let (c, _) = covariance(&history, lam);
+        let (values, vectors) = crate::oracle::sym_eigen(&c);
+        let (dirs, vals) = m.directions();
+        for j in 0..live {
+            let want = values[k - 1 - j];
+            assert!(
+                (vals[j] - want).abs() <= 1e-12 * values[k - 1],
+                "{label}: component {j} variance {} against {want}",
+                vals[j]
+            );
+        }
+        let worst = worst_alignment(dirs, k, live, &vectors);
+        assert!(worst <= 1e-12, "{label}: 1 - |cos| {worst:e}");
+        // A dead component holds no variance past the rows' own rounding
+        // (the trace's, the separation test's floor): exact 0 where its
+        // row was cancelled, the data's rounding where the rows hold some.
+        let tr: f64 = vals.iter().sum();
+        for (j, &v) in vals.iter().enumerate().skip(live) {
+            assert!(
+                v <= tr * f64::EPSILON * k as f64,
+                "{label}: dead component {j} kept variance {v:e}"
+            );
+        }
+    }
+
+    // A direction that starts full-rank and then becomes constant under fast
+    // decay keeps its decaying variance (about `1e-118` after 400 half-lives,
+    // `EwDiag`'s compensated residual `d[2]` beside it), below the separation
+    // test's floor, and is retired before its row's square would leave the
+    // normal doubles: no sweep cap, no subnormal.
+    let mut m = StreamPca::new(cfg(3, 2, PcaMethod::Svd, Decay::Halflife(1.5))).unwrap();
+    let mut s = 6819u64;
+    reset_svd_counters();
+    for i in 0..600 {
+        let z0 = 3.0 * normal(&mut s);
+        let z1 = 1.5 * normal(&mut s);
+        let z2 = if i < 20 {
+            1.0 + 0.4 * normal(&mut s)
+        } else {
+            1.0
+        };
+        m.step(&[z0, z1, z2], &[], 1.0, 1.0);
+    }
+    let (_, max_sweeps, subnormals) = read_svd_counters();
+    assert!(
+        max_sweeps <= 12,
+        "decaying_dead: max_sweeps={max_sweeps}, subnormals={subnormals}"
+    );
+    assert_eq!(subnormals, 0, "decaying_dead: saw {subnormals} subnormals");
+    let vals = m.directions().1;
+    let tr: f64 = vals.iter().sum();
+    assert!(vals[2] <= tr * f64::EPSILON * 3.0, "{vals:?}");
+    assert!(!m.separated(2));
+}
+
+/// Both sides of `orthogonalize_rows`'s rounding floor `tol^2 * scale`:
+/// a dependent row below the floor is retired cleanly without spinning or forming
+/// subnormals, a live row above the floor is kept and orthogonalized, and tiny
+/// overall scales near `f64::MIN_POSITIVE` neither underflow the floor into a
+/// subnormal nor spin on an underflowed squared norm.
+#[test]
+fn orthogonalize_rows_zero_floor_both_sides_of_threshold() {
+    let k = 3;
+    let tol = f64::EPSILON * k as f64;
+    let tol2 = tol * tol;
+
+    // 1. Below floor: 3 orthogonal rows of lengths (3.0, 1.5, 0.4) plus a 4th
+    //    row in their span with squared length `0.25 * floor`. Must retire to
+    //    exact zero in 1 sweep with 0 subnormals, leaving the live rows untouched.
+    let base_scale = 9.0 + 2.25 + 0.16;
+    let floor = base_scale * tol2;
+    let below_len = (0.25 * floor).sqrt();
+    let mut s_below = vec![
+        3.0,
+        0.0,
+        0.0,
+        0.0,
+        1.5,
+        0.0,
+        0.0,
+        0.0,
+        0.4,
+        below_len / 3.0f64.sqrt(),
+        below_len / 3.0f64.sqrt(),
+        below_len / 3.0f64.sqrt(),
+    ];
+    reset_svd_counters();
+    orthogonalize_rows(&mut s_below, 4, k);
+    let (_, max_sweeps, subnormals) = read_svd_counters();
+    assert!(max_sweeps <= 2, "below floor took {max_sweeps} sweeps");
+    assert_eq!(subnormals, 0, "below floor saw {subnormals} subnormals");
+    // The live rows move by the dependent row's rounding alone.
+    for (a, b) in s_below[0..9]
+        .iter()
+        .zip([3.0, 0.0, 0.0, 0.0, 1.5, 0.0, 0.0, 0.0, 0.4])
+    {
+        assert!((a - b).abs() <= 1e-30, "{:?}", &s_below[0..9]);
+    }
+    assert_eq!(&s_below[9..12], &[0.0, 0.0, 0.0]);
+
+    // 2. Above floor: 3 orthogonal directions rotated by a random orthogonal
+    //    matrix where the smallest genuine direction has squared length
+    //    `1e4 * floor` (length `100 * tol * sqrt(scale)`, ~2.2e-13 beside 3.0).
+    //    Must NOT be flushed; its singular value must survive accurately.
+    let mut seed = 68123u64;
+    let q = basis(k, &mut seed);
+    let small_len = (1e4 * floor).sqrt();
+    let lens = [3.0, 1.5, small_len];
+    // Mix the three orthogonal rows with a known non-trivial left rotation so
+    // Jacobi genuinely rotates them back to the true singular values.
+    let mix = [[0.8, 0.6, 0.0], [-0.6, 0.8, 0.0], [0.0, 0.0, 1.0]];
+    let mut s_above = vec![0.0; 3 * k];
+    for i in 0..3 {
+        for j in 0..3 {
+            let coef = mix[i][j] * lens[j];
+            for c in 0..k {
+                s_above[i * k + c] += coef * q[j][c];
+            }
+        }
+    }
+    reset_svd_counters();
+    orthogonalize_rows(&mut s_above, 3, k);
+    let (_, max_sweeps, subnormals) = read_svd_counters();
+    assert!(max_sweeps <= 10, "above floor took {max_sweeps} sweeps");
+    assert_eq!(subnormals, 0, "above floor saw {subnormals} subnormals");
+    let mut norms: Vec<f64> = (0..3)
+        .map(|i| dot(row(&s_above, i, k), row(&s_above, i, k)))
+        .collect();
+    norms.sort_by(|a, b| b.total_cmp(a));
+    assert!((norms[0] - 9.0).abs() <= 1e-12 * 9.0, "{norms:?}");
+    assert!((norms[1] - 2.25).abs() <= 1e-12 * 2.25, "{norms:?}");
+    assert!(
+        (norms[2] - small_len * small_len).abs() <= 1e-2 * (small_len * small_len),
+        "small genuine direction was lost: got {:e}, want {:e}",
+        norms[2],
+        small_len * small_len
+    );
+
+    // 3. Tiny overall scale below `f64::MIN_POSITIVE / tol^2` (~5e-278):
+    //    `scale * tol^2` would underflow to a subnormal if unguarded.
+    let tiny = 1e-145;
+    let mut s_tiny = vec![
+        3.0 * tiny,
+        0.5 * tiny,
+        -0.2 * tiny,
+        -0.4 * tiny,
+        1.5 * tiny,
+        0.3 * tiny,
+        0.1 * tiny,
+        -0.2 * tiny,
+        0.4 * tiny,
+        1.2 * tiny,
+        -0.7 * tiny,
+        0.5 * tiny,
+    ];
+    let before_tiny: f64 = s_tiny.iter().map(|v| v * v).sum();
+    reset_svd_counters();
+    orthogonalize_rows(&mut s_tiny, 4, k);
+    let (_, max_sweeps, subnormals) = read_svd_counters();
+    let after_tiny: f64 = s_tiny.iter().map(|v| v * v).sum();
+    assert!(max_sweeps <= 12, "tiny scale took {max_sweeps} sweeps");
+    assert_eq!(subnormals, 0, "tiny scale saw {subnormals} subnormals");
+    assert!(
+        (before_tiny - after_tiny).abs() <= 1e-12 * before_tiny,
+        "tiny scale Frobenius drift: {before_tiny:e} -> {after_tiny:e}"
+    );
+
+    // 4. Underflowed row whose entries are nonzero (~1e-200) so `dot(rr, rr) == 0.0`
+    //    while `dot(rp, rr) != 0.0`: must flush to exact zero without spinning.
+    let mut s_under = vec![3.0, 0.0, 0.0, 0.0, 1.5, 0.0, 1e-200, 1e-200, 1e-200];
+    reset_svd_counters();
+    orthogonalize_rows(&mut s_under, 3, k);
+    let (_, max_sweeps, _) = read_svd_counters();
+    assert!(max_sweeps <= 2, "underflowed row took {max_sweeps} sweeps");
+    assert_eq!(&s_under[6..9], &[0.0, 0.0, 0.0]);
+}

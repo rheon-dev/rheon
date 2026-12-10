@@ -608,12 +608,12 @@ the stream, its rows counted one each \
 [[tolerated]]
 file = "crates/rheon-core/src/robust/quantile_refit.rs"
 function = "Robust::refit_quantile"
-mutation = "replace match guard !done with true"
-line_has = "(Pass::Newton(h), Some(b)) if !done => {"
+mutation = "replace match guard !done && (accel_maj || matches!(pass, Pass::Newton(_))) with true"
+line_has = "if !done && (accel_maj || matches!(pass, Pass::Newton(_))) =>"
 kind = "below-error"
 why = """on the pass the stop accepts, the mutant also damps the step: a \
 step that moves no fitted value by more than `1e-10` of the scale, which \
-lowers `F` or raises it within `F`'s rounding, so `damped` returns it \
+lowers `F` or raises it within `F`'s rounding, so `damped_step` returns it \
 whole. Measured over 120 streams (seeds 200-239 at `τ` 0.5, 0.9 and 0.25, \
 400 rows, refit at 300): 0 of 48,000 predictions moved"""
 
@@ -640,7 +640,9 @@ why = """at `|r| = h` both arms are `τh` (or `(τ − 1)h` at `r = −h`) in re
 file = "crates/rheon-core/src/robust/quantile_refit.rs"
 function = "stream_row"
 mutation = "replace < with <="
-line_has = "    if r[i].abs() < h {"
+line_has = """fn stream_row(rows: &Rows<'_>, r: &[f64], i: usize, h: f64, tau: f64) -> RowUpdate {
+    if r[i].abs() < h {"""
+columns = [19]
 kind = "tie"
 why = """a row at `|r| = h` exactly, a residual against the scale times the width, is a band row or a nudge; the two part nowhere else."""
 
@@ -778,3 +780,370 @@ series of `|s| = 0.17157`. At every such `x`, `2^e·fl(√2)` for each \
 exponent, the two differ by at most 3 ulps, the original within 2 ulps of \
 the platform's `ln` and the mutant within 1, both inside the 4 that \
 `ln_basic_is_the_logarithm` allows (task 373)"""
+
+# Survivors of the same run, kept on purpose (worker A, 1207 round).
+
+[[tolerated]]
+file = "crates/rheon-core/src/bocpd/ln_prod.rs"
+function = "every_partial_normal"
+mutation = "replace *= with /="
+line_has = "q *= x;"
+columns = [11]
+kind = "rounding"
+why = """the partial-product test with a quotient for a product: where the two \
+disagree the block's log is `ln Π` or `Σ ln`, which differ by at most \
+1.7e-13 (the largest of 600,000 random blocks searched); the tests \
+hold the product form on one block and the sum on another to the bit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/clock_drift.rs"
+function = "ClockDrift::step"
+mutation = "replace < with <="
+line_has = "if kept < crate::comp::FORGOTTEN * total {"
+columns = [21]
+kind = "tie"
+why = """`kept == FORGOTTEN · total` exactly: the two arms are the same mean in \
+exact arithmetic"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/cluster/gmm.rs"
+function = "Gmm::read_after"
+mutation = "replace < with <="
+line_has = "if lam * self.n < f64::MIN_POSITIVE {"
+columns = [25]
+kind = "tie"
+why = """`λ n == f64::MIN_POSITIVE` exactly"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/cluster/gmm.rs"
+function = "Gmm::learn_read"
+mutation = "replace > with >="
+line_has = "if held && w > 0.0 && lam * self.n <= w * f64::MIN_POSITIVE {"
+columns = [22]
+kind = "tie"
+why = """`λ n == w · f64::MIN_POSITIVE` exactly"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit.rs"
+function = "DistFit::read_into"
+mutation = "replace match guard usable with false"
+line_has = "None | Some(DistWithheld::LevelNotConverged) if usable => per,"
+kind = "test-build"
+why = """the guard only lowers which slots are checked as numbers (`computed`): \
+a NaN in a slot it then skips is the defect `debug_assert!` stops on, \
+which no test build gets past"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit.rs"
+function = "DistFit::read_into"
+mutation = "replace - with /"
+line_has = "None | Some(DistWithheld::LevelNotConverged) => per - 2,"
+columns = [69]
+kind = "test-build"
+why = """as the guard: `per / 2` for `per − 2` only skips slots the \
+`debug_assert!` checks"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "gauss_legendre"
+mutation = "replace < with <="
+line_has = "if dz.abs() < 1e-16 {"
+columns = [25]
+kind = "tie"
+why = """`|dz| == 1e-16` exactly, the Newton step on a Legendre root: one step \
+more or fewer moves the node by under 1e-32"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "Grid::far"
+mutation = "replace * with +"
+line_has = "let width = (2.0 * (v + dist)).min(20.0);"
+columns = [30]
+kind = "below-error"
+why = """the far tail's panel width, `2 (v + dist)` against `2 + (v + dist)`: a \
+different partition of a smooth integrand under 20-point rules, the \
+same `ln P`, slope and mean in the tests to 1e-12 \
+(`the_far_tail_is_the_tail_on_the_panels`)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "ppf_tau"
+mutation = "replace < with <="
+line_has = "let mut step = if far.is_some() && ln_tail < 0.0 {"
+columns = [52]
+kind = "tie"
+why = """`ln_tail > ln_target` against equal doubles: the step is 0 whichever \
+sign the clamp takes"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "ppf_tau"
+mutation = "replace > with >="
+line_has = "let inc = if step > 0.0 {"
+columns = [31]
+kind = "tie"
+why = """a step of exactly 0: the integral over an empty interval is 0 either \
+way"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "ppf_tau"
+mutation = "replace > with >="
+line_has = "if far.is_none() && carried > 1e-14 * tau.abs().max(1.0) * w {"
+columns = [41]
+kind = "tie"
+why = """`carried == 1e-14 |τ| w` exactly"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "Levels::lower_es"
+mutation = "replace * with /"
+line_has = "return self.loc + self.scale * mean * libm::exp(ln_p - libm::log(alpha));"
+columns = [53]
+kind = "below-error"
+why = """`exp(ln_p − ln α)` is 1 within the solve's tolerance (the tail is read \
+at the `τ` that makes it `α`): `mean · 1` against `mean / 1` differ by \
+under 1e-13 of the shortfall"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/skew_t.rs"
+function = "Shape::lower_es"
+mutation = "replace < with <="
+line_has = "let below = if x < 0.0 {"
+columns = [26]
+kind = "tie"
+why = """`x == 0` exactly, where `g_partial` of either side is the same value \
+(the density's kink)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/skew_t.rs"
+function = "Shape::lower_es"
+mutation = "replace < with <="
+line_has = "if f < f64::MIN_POSITIVE {"
+columns = [18]
+kind = "tie"
+why = """`f == f64::MIN_POSITIVE` exactly, where the density is a normal double \
+and the deep arm's quotient equals it"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "EwCov::unbiased_factor"
+mutation = "replace > with >="
+line_has = "Some(n) if n - 1.0 > MARGIN * n && n.is_finite() => n / (n - 1.0),"
+columns = [36]
+kind = "tie"
+why = """`n − 1 == 64 ε n` exactly, a margin on a rounding"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "EwCov::unbiased_factor"
+mutation = "replace > with >="
+line_has = "Some(q) if q > 0.0 && w2 - q > MARGIN * w2 && w2.is_finite() => w2 / (w2 - q),"
+columns = [42]
+kind = "tie"
+why = """`W² − Q == 64 ε W²` exactly, a margin on a rounding"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/holt/ets.rs"
+function = "Held::join"
+mutation = "replace < with <="
+line_has = "&& s < half"
+columns = [18]
+kind = "tie"
+why = """a row exactly half a season after the bucket's last: its bucket and \
+the next hold it alike in exact arithmetic"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "eval_ukf"
+mutation = "replace < with <="
+line_has = "if (zbar.is_finite() && !obs.holds_mean(zbar)) || v < 0.0 {"
+columns = [65]
+kind = "tie"
+why = """`v == 0` exactly, a variance"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "ln_prefix"
+mutation = "replace < with <="
+line_has = "let d = if t.abs() < 0.5 {"
+columns = [28]
+kind = "tie"
+why = """`|x − a| / a == 0.5` exactly, where `ln(1 + t) − t` is `log1pmx`'s own \
+`log1p(t) − t` and the other arm `ln(x/a) − (x/a − 1)`: the same \
+number in exact arithmetic, differing by the arms' rounding"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "log1pmx"
+mutation = "replace * with /"
+line_has = "if d <= acc * EPS * 0.5 {"
+columns = [27]
+kind = "rounding"
+why = """the stopping test of `log1pmx`'s series, `d <= acc ε/2` against `acc ε \
+· 2`: it stops a term earlier and the result moves by under a last \
+place (the 24 values of the table: at most 1 ulp, both forms)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "temme_pq"
+mutation = "replace > with >="
+line_has = "if last.is_nan() || last.abs() > sum.abs() * EPS * 0.5 {"
+columns = [36]
+kind = "tie"
+why = """`|last| == ε/2 |sum|` exactly, the last term of the expansion against \
+a rounding"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/spectral.rs"
+function = "Spectral::left_a_residue"
+mutation = "replace > with >="
+line_has = "let rest = if yy > Self::SPREAD * ss { yy } else { ss };"
+columns = [30]
+kind = "tie"
+why = """`yy == SPREAD · Σ a x²` exactly"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/spectral.rs"
+function = "shift_due"
+mutation = "replace > with >="
+line_has = "(yy > Spectral::SPREAD * s && s > LEVEL * yy && m != 0.0).then_some(m)"
+columns = [9]
+kind = "tie"
+why = """equality of `yy` and `SPREAD · s`, `SPREAD = 1e-10` not a dyadic \
+number: `s − m b` is a multiple of the last place of `s`, and \
+`fl(1e-10 · s)` is one only by a chance of about 2^-33; none was found \
+in the search over the doubles"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/spectral.rs"
+function = "anchor_move"
+mutation = "replace > with >="
+line_has = "let has_spread = yy > Spectral::SPREAD * s;"
+columns = [25]
+kind = "tie"
+why = """as `shift_due`'s: `yy == SPREAD · s` exactly"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/spectral.rs"
+function = "anchor_move"
+mutation = "replace > with >="
+line_has = "if d.abs() > rounding && raw > LEVEL * brought && m != 0.0 {"
+columns = [38]
+kind = "tie"
+why = """`raw == LEVEL · brought` exactly, two sums of the row's products, not \
+reached by the constructions tried (a dyadic search over `a, λ, w, m, \
+d`)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/streampca.rs"
+function = "StreamPca::learn_ccipca"
+mutation = "replace > with <"
+line_has = "let n = if n2 > 0.0 && n2.is_finite() {"
+columns = [27]
+kind = "rounding"
+why = """the norm of `v` from `√(v · v)` against the entry-scaled form: the \
+same number to 2 ulps, and the same decision (`n > 0`) wherever `v · \
+v` is a normal double"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/streampca.rs"
+function = "StreamPca::learn_ccipca"
+mutation = "replace > with =="
+line_has = "let n = if n2 > 0.0 && n2.is_finite() {"
+columns = [27]
+kind = "rounding"
+why = """the norm of `v` from `√(v · v)` against the entry-scaled form: the \
+same number to 2 ulps, and the same decision (`n > 0`) wherever `v · \
+v` is a normal double"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/streampca.rs"
+function = "StreamPca::learn_ccipca"
+mutation = "replace > with >="
+line_has = "let n = if n2 > 0.0 && n2.is_finite() {"
+columns = [27]
+kind = "rounding"
+why = """the norm of `v` from `√(v · v)` against the entry-scaled form: the \
+same number to 2 ulps, and the same decision (`n > 0`) wherever `v · \
+v` is a normal double"""
+[[tolerated]]
+file = "crates/rheon-core/src/lincon.rs"
+function = "orthonormalize_whitened_into"
+mutation = "replace > with >="
+line_has = """l_m.clear();
+    l_m.resize(q * q, 0.0);
+    for j in 0..q {
+        let mut s = m_hat[j * q + j];
+        for t in 0..j {
+            let ljt = l_m[j * q + t];
+            s -= ljt * ljt;
+        }
+        // Unit-diagonal correlation matrix: a pivot `s = L_jj²` below `1e-12`
+        // implies condition > 1e12 (near-singular `R H⁻¹ Rᵀ`).
+        if !(s > 1e-12 && s.is_finite()) {"""
+kind = "tie"
+why = """the two part only where a computed pivot is the double `1e-12` \
+exactly, and the pivot of the second column is `1 − fl(d²)` for the dot \
+`d` of two unit columns, a multiple of `2⁻⁵³` that `1e-12` is not (`1e-12 · \
+2⁵³` is 9007.2): no pair of columns reaches it, and for a later column it \
+is the difference of computed numbers of the input's making, an exact \
+equality of two continuous quantities. A pivot that close to the floor has a \
+condition number of 4e12, which the neighbouring pivots on either side \
+(the tests' 9e-14 and 3e-5 columns) refuse and accept alike in both"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "<impl OnlineModel for Kalman>::row_gram_leverage_into"
+mutation = "replace + with -"
+line_has = "let ma = self.anchor_hi[l] + self.anchor_lo[l];"
+kind = "rounding"
+why = """`anchor_hi + anchor_lo` is a mean's pair, `lo` Kahan's residual: the \
+mutant forms `hi − lo`, which moves the mean by `2·lo`. Measured over 2,000 \
+rows of features whose mean crosses 0 (the worst case, `lo` kept beside a \
+small `hi`), `|lo|` is at most 3.4e-17 of the feature's spread, so the \
+coordinate it enters moves by 7e-17, under one rounding of it"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "<impl OnlineModel for Kalman>::row_gram_leverage_into"
+mutation = "replace + with -"
+line_has = """v_a -= (ma / s_a[l]) * u_a[l];
+                                let mc = m_cur[l] + m_cur_lo[l];"""
+kind = "rounding"
+why = "as the anchor's pair above: the current mean's `lo` is at most 3.4e-17 of the spread, and `hi − lo` moves the coordinate by under one rounding"
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "<impl OnlineModel for Kalman>::row_gram_leverage_into"
+mutation = "replace + with -"
+line_has = """for l in 1..k {
+                            let mc = m_cur[l] + m_cur_lo[l];"""
+kind = "rounding"
+why = "as the anchor's pair above: the current mean's `lo` is at most 3.4e-17 of the spread, and `hi − lo` moves the ratio by under one rounding"
+
+# Survivors of CI run 47943112821 (the dispatch at 1de764ef4, PLAN 546, worker B, 2026-12-08): each no test can catch.
+
+[[tolerated]]
+file = "crates/rheon-core/src/krls/digits.rs"
+function = "carries_no_digit"
+mutation = "replace < with <="
+line_has = "if bound < limit {"
+kind = "tie"
+why = """the two part only where the comparison bound equals the limit exactly, in which case the long way goes on to Hager's estimate, a lower bound on the same `||H^-1||_1` that the bound is an upper bound of, so it is below the limit whenever the bound is not above it: the answer is the same unless the estimate also equals the limit to the bit, an exact equality of two continuous statistics no matrix can be built to reach"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/krls/digits.rs"
+function = "carries_no_digit"
+mutation = "replace < with =="
+line_has = "if bound < limit {"
+kind = "below-error"
+why = """the mutant sends every bound under the limit to Hager's estimate, a lower bound on the same norm that the bound is an upper bound of (a few roundings apart), which decides `false` too wherever the norm is under the limit by more than its own rounding, `m u` relative; it differs only for a norm within that of the limit, below the computation's own error"""
+
+[[tolerated]]
+file = "crates/rheon-polars/src/atomic.rs"
+function = "clear_stale"
+mutation = "replace > with >="
+line_has = ".is_some_and(|age| age > STALE_AFTER);"
+kind = "tie"
+why = """the two part only for a file whose age is exactly a week, read against `now` taken inside the call: no file can be made exactly that old to the nanosecond at the moment of the read"""

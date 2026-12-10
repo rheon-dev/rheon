@@ -28,6 +28,9 @@ fn expectile(min_weight: f64) -> Expectile {
         closed: WindowClosed::Right,
         max_state_bytes: None,
         adaptive_refit: false,
+        solve_every: None,
+        max_rows_between_solves: None,
+        standardize: true,
     })
     .unwrap()
 }

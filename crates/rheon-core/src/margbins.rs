@@ -857,6 +857,57 @@ impl MarginalBins {
         self.scales.as_ref().is_some_and(|s| s.anchored())
     }
 
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn merge_parts(
+        &self,
+    ) -> Result<(&[Vec<f64>], &[f64], &[f64], &[f64], &[f64], f64), String> {
+        if self.scales.is_some() || !self.om.is_empty() {
+            return Err(
+                "marginal: cannot shard-merge Huber bin histograms because only fixed-edge mean \
+                 bins merge exactly. Use bin_stat=\"mean\"."
+                    .into(),
+            );
+        }
+        if self.scale != 1.0 && !self.empty {
+            return Err(
+                "marginal: cannot shard-merge decayed bin histograms. Set half_life to inf.".into(),
+            );
+        }
+        Ok((
+            &self.edges,
+            &self.w,
+            &self.mean,
+            &self.mean_lo,
+            &self.m2,
+            self.scale,
+        ))
+    }
+
+    pub(crate) fn from_merged(
+        template: &Self,
+        w: Vec<f64>,
+        mean: Vec<f64>,
+        mean_lo: Vec<f64>,
+        m2: Vec<f64>,
+    ) -> Self {
+        let empty = w.iter().all(|&v| v == 0.0);
+        Self {
+            p: template.p,
+            n_targets: template.n_targets,
+            edges: template.edges.clone(),
+            off: template.off.clone(),
+            w,
+            mean,
+            m2,
+            scale: 1.0,
+            empty,
+            mean_lo,
+            om: Vec::new(),
+            scales: None,
+            row: RowBins::default(),
+        }
+    }
+
     /// Mark each target's anchored MAD sketch, in a histogram restored from
     /// a state of schema 64 or earlier, to keep anchoring at its first
     /// deviation, as that build did ([`EwQuantile::keep_first_value_anchor`]).

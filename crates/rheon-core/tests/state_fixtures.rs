@@ -430,6 +430,17 @@ fn previous_sets() -> Vec<(u32, &'static [&'static Fixture])> {
 ///   kept state's `w_mean` holds the old step's last bits. On these rows it
 ///   moved by one ulp (2.2e-16 relative), measured 2026-11-23 on every kept
 ///   set; the bound is 45 times that.
+/// - `ar`, `ar_filling`, `ar_select`, `ar_spacing`, `ar_window`,
+///   `vector_ar`, `vector_ar_filling`, `vector_ar_origin`,
+///   `vector_ar_window`: the shared linear dot product sums four
+///   features or more in four accumulators (PLAN 666), so a kept state's
+///   fitted sums, which the rows before its save formed, part from this
+///   build's in their last bits, and so does each prediction after the load
+///   (rule 5's fifty-fourth exception, the user's, 2026-12-09). On these rows
+///   the converted state moved by at most 5.9e-16 and the continuation by at
+///   most 3.9e-16 of `1 + |value|` (`vector_ar_window`; the `ar` cases at
+///   most 2.7e-16), measured 2026-12-09 on macOS arm64 on the kept set of 72;
+///   the bound is 2e-15, 3.4 times the larger.
 const MOVED: &[(&str, f64)] = &[
     ("lasso", 1e-9),
     ("lasso_window", 1e-9),
@@ -438,6 +449,15 @@ const MOVED: &[(&str, f64)] = &[
     ("bocpd_warming", 1e-13),
     ("corrchange_window", 0.25),
     ("micro", 1e-14),
+    ("ar", 2e-15),
+    ("ar_filling", 2e-15),
+    ("ar_select", 2e-15),
+    ("ar_spacing", 2e-15),
+    ("ar_window", 2e-15),
+    ("vector_ar", 2e-15),
+    ("vector_ar_filling", 2e-15),
+    ("vector_ar_origin", 2e-15),
+    ("vector_ar_window", 2e-15),
 ];
 
 /// The [`MOVED`] cases whose bound covers only some numbers, each with the
@@ -2872,6 +2892,52 @@ fn the_target_spread_forms_are_written() {
         let mut m = load(&case_of(f), &f.bytes()).unwrap();
         let preds: Vec<f64> = f.rows().iter().flat_map(|r| m.step(r).pred).collect();
         assert!(preds.iter().all(|p| p.is_finite()), "{name}: {preds:?}");
+    }
+}
+
+/// The tree regressor's leaf forms: `hoeffding_tree_regressor_linear`
+/// writes the config's `leaf_prediction`, `leaf_model` and
+/// `leaf_quantiles`, and each tree's `leaf_models` and `leaf_quantiles`,
+/// non-empty; the mean-leaf case writes none of them, the bytes it wrote
+/// before they existed.
+#[test]
+fn the_tree_regressors_leaf_forms_are_written() {
+    if regenerating() {
+        return;
+    }
+    let model = |name: &str| -> rmpv::Value {
+        let f = frozen::ALL.iter().find(|f| f.name == name).unwrap();
+        let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+        at(&v, &["model", f.variant])
+            .cloned()
+            .unwrap_or_else(|| panic!("{name}: no model"))
+    };
+    let linear = model("hoeffding_tree_regressor_linear");
+    for key in ["leaf_prediction", "leaf_model", "leaf_quantiles"] {
+        assert!(
+            at(&linear, &["cfg", key]).is_some(),
+            "no cfg.{key}: {linear}"
+        );
+    }
+    let trees = at(&linear, &["trees"])
+        .and_then(rmpv::Value::as_array)
+        .expect("trees");
+    for t in trees {
+        for key in ["leaf_models", "leaf_quantiles"] {
+            let n = at(t, &[key]).and_then(|a| a.as_array().map(Vec::len));
+            assert!(n.is_some_and(|n| n > 1), "{key}: {n:?}");
+        }
+    }
+    let mean = model("hoeffding_tree_regressor");
+    for key in ["leaf_prediction", "leaf_model", "leaf_quantiles"] {
+        assert!(at(&mean, &["cfg", key]).is_none(), "cfg.{key}: {mean}");
+    }
+    for t in at(&mean, &["trees"])
+        .and_then(rmpv::Value::as_array)
+        .unwrap()
+    {
+        assert!(at(t, &["leaf_models"]).is_none());
+        assert!(at(t, &["leaf_quantiles"]).is_none());
     }
 }
 
@@ -5501,4 +5567,161 @@ fn the_per_node_information_states_hold_their_bound() {
             assert!(named(&m.state()) != f.bytes(), "{name}: written to the bit");
         }
     }
+}
+
+/// The solve cadence's forms on `expectile`, and its raw-unit ridge's
+/// (docs/PLAN.md task 607): a
+/// state with `solve_every` writes it and its row cap in the settings and
+/// a schedule beside them -- mid-period, the rows and the weight since the
+/// last solve and a target waiting for the next; inside the first period,
+/// its mark. A state without a cadence writes none of them, so no fixture
+/// before the setting moved.
+#[test]
+fn the_cadence_forms_are_written() {
+    if regenerating() {
+        return;
+    }
+    let decoded = |name: &str| -> rmpv::Value {
+        let f = frozen::ALL.iter().find(|f| f.name == name).unwrap();
+        rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap()
+    };
+    let d = decoded("expectile_cadence");
+    let m = at(&d, &["model", "Expectile"]).unwrap();
+    assert!(at(m, &["cfg", "solve_every"]).is_some());
+    assert!(at(m, &["cfg", "max_rows_between_solves"]).is_some());
+    let sc = at(m, &["schedule"]).expect("the schedule");
+    assert!(
+        at(sc, &["rows"])
+            .and_then(rmpv::Value::as_u64)
+            .is_some_and(|n| n > 0)
+    );
+    assert!(
+        at(sc, &["weight"])
+            .and_then(rmpv::Value::as_f64)
+            .is_some_and(|w| w > 0.0)
+    );
+    let stale = at(sc, &["stale"]).and_then(rmpv::Value::as_array).unwrap();
+    assert!(
+        stale.iter().any(|v| v.as_bool() == Some(true)),
+        "no target waits"
+    );
+    assert!(at(sc, &["first_period"]).is_none());
+    let d = decoded("expectile_first_period");
+    let sc = at(&d, &["model", "Expectile", "schedule"]).expect("the schedule");
+    assert_eq!(
+        at(sc, &["first_period"]).and_then(rmpv::Value::as_bool),
+        Some(true)
+    );
+    let d = decoded("expectile_raw_ridge");
+    let m = at(&d, &["model", "Expectile"]).unwrap();
+    assert_eq!(
+        at(m, &["cfg", "standardize"]).and_then(rmpv::Value::as_bool),
+        Some(false)
+    );
+    assert!(
+        at(m, &["raw_moments"]).is_none(),
+        "moments kept for a raw ridge"
+    );
+    let d = decoded("expectile");
+    let m = at(&d, &["model", "Expectile"]).unwrap();
+    assert!(at(m, &["raw_moments"]).is_some());
+    for path in [
+        &["schedule"][..],
+        &["cfg", "solve_every"],
+        &["cfg", "max_rows_between_solves"],
+        &["cfg", "standardize"],
+    ] {
+        assert!(
+            at(m, path).is_none(),
+            "{path:?} in a state without a cadence"
+        );
+    }
+}
+
+/// `glm`'s `standardize` forms (docs/PLAN.md task 607): `True` writes the
+/// setting and each feature's mean beside its spread; `False` the setting
+/// and no means; a state without the setting, the first release's form,
+/// writes neither, so no fixture before it moved.
+#[test]
+fn the_glm_penalty_forms_are_written() {
+    if regenerating() {
+        return;
+    }
+    let decoded = |name: &str| -> rmpv::Value {
+        let f = frozen::ALL.iter().find(|f| f.name == name).unwrap();
+        rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap()
+    };
+    let d = decoded("glm_standardized");
+    let m = at(&d, &["model", "Glm"]).unwrap();
+    assert_eq!(
+        at(m, &["cfg", "standardize"]).and_then(rmpv::Value::as_bool),
+        Some(true)
+    );
+    let means = at(m, &["x_mean"]).and_then(rmpv::Value::as_array).unwrap();
+    assert!(means.iter().any(|v| v.as_f64().is_some_and(|f| f != 0.0)));
+    let d = decoded("glm_raw_ridge");
+    let m = at(&d, &["model", "Glm"]).unwrap();
+    assert_eq!(
+        at(m, &["cfg", "standardize"]).and_then(rmpv::Value::as_bool),
+        Some(false)
+    );
+    assert!(at(m, &["x_mean"]).is_none());
+    let d = decoded("glm_poisson");
+    let m = at(&d, &["model", "Glm"]).unwrap();
+    assert!(at(m, &["cfg", "standardize"]).is_none());
+    assert!(at(m, &["x_mean"]).is_none());
+}
+
+/// `glm`'s solve cadence forms (docs/PLAN.md task 607): the settings and a
+/// schedule whose targets each hold a block mid-period, its steps, its
+/// information share, the last solve's factor and penalty; inside the first
+/// period, its mark. A state without a cadence writes none of them.
+#[test]
+fn the_glm_cadence_forms_are_written() {
+    if regenerating() {
+        return;
+    }
+    let decoded = |name: &str| -> rmpv::Value {
+        let f = frozen::ALL.iter().find(|f| f.name == name).unwrap();
+        rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap()
+    };
+    let d = decoded("glm_cadence");
+    let m = at(&d, &["model", "Glm"]).unwrap();
+    assert!(at(m, &["cfg", "solve_every"]).is_some());
+    assert!(at(m, &["cfg", "max_rows_between_solves"]).is_some());
+    let blocks = at(m, &["schedule", "held"])
+        .and_then(rmpv::Value::as_array)
+        .unwrap();
+    assert_eq!(blocks.len(), 2);
+    for h in blocks {
+        assert!(held_layout(h), "a target off the cadence: {h:?}");
+        assert!(at(h, &["factor"]).is_some_and(|v| held(v) > 0));
+        assert!(at(h, &["pen"]).is_some_and(|v| held(v) > 0));
+    }
+    assert!(
+        blocks
+            .iter()
+            .any(|h| at(h, &["score"]).is_some_and(|v| held(v) > 0)
+                && at(h, &["info"]).is_some()
+                && at(h, &["stale"]).and_then(rmpv::Value::as_bool) == Some(true))
+    );
+    let d = decoded("glm_cadence_first_period");
+    assert_eq!(
+        at(&d, &["model", "Glm", "schedule", "first_period"]).and_then(rmpv::Value::as_bool),
+        Some(true)
+    );
+    let d = decoded("glm_poisson");
+    let m = at(&d, &["model", "Glm"]).unwrap();
+    for path in [
+        &["schedule"][..],
+        &["cfg", "solve_every"],
+        &["cfg", "max_rows_between_solves"],
+    ] {
+        assert!(at(m, path).is_none(), "{path:?}");
+    }
+}
+
+/// Whether a schedule's entry for a target is a block (a map), not `nil`.
+fn held_layout(v: &rmpv::Value) -> bool {
+    v.is_map()
 }

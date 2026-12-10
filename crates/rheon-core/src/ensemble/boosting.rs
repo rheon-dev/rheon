@@ -1,0 +1,1022 @@
+//! Online boosting wrappers for classification: Oza–Russell online AdaBoost
+//! (Oza and Russell 2001; Oza 2005), ADWIN Boosting (Bifet et al. 2009), and
+//! BOLE error-ordered boosting (Barros et al. 2016).
+//!
+//! Calls `libm::log` for cross-platform bit-identical vote weights on discrete
+//! class outcomes (`ln((1 - eps) / eps) + ln(C - 1)`), giving identical discrete
+//! argmax predictions and probability weights across platforms.
+
+use serde::{Deserialize, Serialize};
+
+use crate::clock_span::DEFAULT_STATE_BYTES;
+use crate::drift::Adwin;
+use crate::ensemble::{
+    BoostingMethod, DEFAULT_ENSEMBLE_ADWIN_MAX_BUCKETS, DEFAULT_ENSEMBLE_ADWIN_MAX_WIDTH,
+    DEFAULT_ENSEMBLE_N_MODELS, ENSEMBLE_BOOST_MEMBER_META_BYTES, ENSEMBLE_HEADER_BYTES,
+    EnsembleMember, MAX_POISSON_LAMBDA, MIN_BOOST_LAMBDA, MemberRow, carry_d_clock,
+    ensemble_adwin_bytes, extract_clf_probs, new_clf_adwin, parse_class_label, step_member_k,
+    validate_clf_template, validate_shared_ensemble_cfg, worst_adwin_idx,
+};
+use crate::model::{Reason, Step, all_usable, usable};
+use crate::philox::{DrawStream, LANE_ENSEMBLE_DRAW};
+
+/// Clamp floor for empirical error `eps` in `ln((1 - eps) / eps)` so a member
+/// with zero observed errors receives a finite high vote weight rather than
+/// infinity.
+const MIN_VOTE_EPS: f64 = 1e-12;
+
+/// Configuration for [`OnlineBoostingClassifier`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OnlineBoostingClassifierCfg {
+    /// Number of discrete classes (`>= 2`; default `2`).
+    pub n_classes: usize,
+    /// Number of boosted base learners (`1..=256`; default `10`).
+    pub n_models: usize,
+    /// Online boosting variant (default `BoostingMethod::Oza`).
+    pub method: BoostingMethod,
+    /// Maximum weighted error rate permitted for a member to vote
+    /// (`0 < error_bound <= 1 - 1 / n_classes`; default `0.5`). Members with
+    /// weighted error at or above `error_bound` receive vote weight `0.0`.
+    pub error_bound: f64,
+    /// Optional ADWIN confidence `delta` in `(0, 1)` (default `Some(0.002)`;
+    /// required for `BoostingMethod::Adwin`, optional for `BoostingMethod::Bole`,
+    /// unused for `BoostingMethod::Oza`).
+    pub drift_delta: Option<f64>,
+    /// Bounded ADWIN window width per member (`>= 32`; default `2048`).
+    pub adwin_max_width: u64,
+    /// ADWIN bucket cap per exponential-histogram level (`>= 2`; default `5`).
+    pub adwin_max_buckets: usize,
+    /// Deterministic Philox RNG seed (default `0`).
+    pub seed: u64,
+    /// Deterministic Philox group identifier (default `0`).
+    pub group_id: u64,
+    /// Deterministic Philox bank-slot identifier (default `0`).
+    pub slot_id: u64,
+    /// Minimum labelled weight a target (the class label, or each regression
+    /// target) has accumulated before its prediction is emitted (default
+    /// `0.0`); a row without the target's label adds nothing to it.
+    pub min_weight: f64,
+    /// Per-group packed state byte cap (`None` uses the crate default of 256 KiB).
+    pub max_state_bytes: Option<u64>,
+}
+
+impl Default for OnlineBoostingClassifierCfg {
+    fn default() -> Self {
+        Self {
+            n_classes: 2,
+            n_models: DEFAULT_ENSEMBLE_N_MODELS,
+            method: BoostingMethod::Oza,
+            error_bound: 0.5,
+            drift_delta: Some(0.002),
+            adwin_max_width: DEFAULT_ENSEMBLE_ADWIN_MAX_WIDTH,
+            adwin_max_buckets: DEFAULT_ENSEMBLE_ADWIN_MAX_BUCKETS,
+            seed: 0,
+            group_id: 0,
+            slot_id: 0,
+            min_weight: 0.0,
+            max_state_bytes: None,
+        }
+    }
+}
+
+impl OnlineBoostingClassifierCfg {
+    /// Convenience preset for ADWIN Boosting (Bifet et al. 2009).
+    pub fn adwin(n_classes: usize) -> Self {
+        Self {
+            n_classes,
+            method: BoostingMethod::Adwin,
+            drift_delta: Some(0.002),
+            ..Default::default()
+        }
+    }
+
+    /// Convenience preset for BOLE (Barros et al. 2016).
+    pub fn bole(n_classes: usize) -> Self {
+        Self {
+            n_classes,
+            method: BoostingMethod::Bole,
+            drift_delta: None,
+            ..Default::default()
+        }
+    }
+
+    /// Whether this configuration allocates per-member ADWIN drift detectors.
+    #[inline]
+    pub fn uses_adwin(&self) -> bool {
+        match self.method {
+            BoostingMethod::Oza => false,
+            BoostingMethod::Adwin => true,
+            BoostingMethod::Bole => self.drift_delta.is_some(),
+        }
+    }
+
+    /// Effective packed state cap in bytes.
+    #[inline]
+    pub fn cap(&self) -> u64 {
+        self.max_state_bytes.unwrap_or(DEFAULT_STATE_BYTES)
+    }
+
+    /// Per-member ADWIN byte footprint (`0` when drift detection is disabled).
+    #[inline]
+    pub fn member_adwin_bytes(&self) -> u64 {
+        if self.uses_adwin() {
+            ensemble_adwin_bytes(self.adwin_max_width, self.adwin_max_buckets, false)
+        } else {
+            0
+        }
+    }
+
+    /// Validate all configuration parameters.
+    pub fn validate(&self) -> Result<(), String> {
+        const OWNER: &str = "online_boosting_classifier";
+        let mut no = crate::Refusals::new();
+        if self.n_classes < 2 {
+            no.refuse(format!(
+                "{OWNER}: n_classes must be at least 2, but it is {}. Set n_classes to 2 or more.",
+                self.n_classes
+            ));
+        }
+        let max_eb = if self.n_classes >= 2 {
+            1.0 - 1.0 / (self.n_classes as f64)
+        } else {
+            0.5
+        };
+        if !(self.error_bound.is_finite()
+            && self.error_bound > 0.0
+            && self.error_bound <= max_eb + 1e-12)
+        {
+            no.refuse(format!(
+                "{OWNER}: error_bound must be finite, above 0 and at most {max_eb:.2}, but it is \
+                 {}. Set error_bound to 0.5 or lower.",
+                self.error_bound
+            ));
+        }
+        match self.drift_delta {
+            Some(d) if !(d.is_finite() && d > 0.0 && d < 1.0) => {
+                no.refuse(format!(
+                    "{OWNER}: drift_delta must be finite, above 0 and below 1, but it is {d}. Set \
+                     drift_delta to a confidence level such as 0.002."
+                ));
+            }
+            None if matches!(self.method, BoostingMethod::Adwin) => {
+                no.refuse(format!(
+                    "{OWNER}: drift_delta must be set when method is adwin. Set drift_delta to a \
+                     confidence level such as 0.002."
+                ));
+            }
+            _ => {}
+        }
+        validate_shared_ensemble_cfg(
+            OWNER,
+            self.n_models,
+            self.adwin_max_width,
+            self.adwin_max_buckets,
+            self.min_weight,
+            self.max_state_bytes,
+            &mut no,
+        );
+        no.finish()
+    }
+}
+
+/// Online boosting classifier over any [`EnsembleMember`] base learner.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OnlineBoostingClassifier<M> {
+    cfg: OnlineBoostingClassifierCfg,
+    template: M,
+    members: Vec<M>,
+    pending_d_clock: Vec<f64>,
+    correct_weight: Vec<f64>,
+    wrong_weight: Vec<f64>,
+    order_position: Vec<usize>,
+    detectors: Vec<Adwin>,
+    w_sum: f64,
+    labeled_weight: f64,
+    draw_row: u64,
+    n_drifts: u64,
+}
+
+impl<M: EnsembleMember> OnlineBoostingClassifier<M> {
+    /// Build a new online boosting classifier by cloning `template` `n_models`
+    /// times and partitioning `max_state_bytes` across all members.
+    pub fn new(cfg: OnlineBoostingClassifierCfg, mut template: M) -> Result<Self, String> {
+        const OWNER: &str = "online_boosting_classifier";
+        cfg.validate()?;
+        validate_clf_template(OWNER, &template, cfg.n_classes)?;
+
+        let n_m = cfg.n_models as u64;
+        let adwin_b = cfg.member_adwin_bytes();
+        let meta_per_member = ENSEMBLE_BOOST_MEMBER_META_BYTES.saturating_add(adwin_b);
+        let template_b = template.member_state_bytes();
+        let init_member_res = template.member_reserved_bytes();
+        let overhead = ENSEMBLE_HEADER_BYTES
+            .saturating_add(template_b)
+            .saturating_add(n_m.saturating_mul(meta_per_member));
+        let min_needed = overhead.saturating_add(n_m.saturating_mul(init_member_res));
+        let cap = cfg.cap();
+        if cap < min_needed {
+            return Err(format!(
+                "{OWNER}: max_state_bytes must be at least {min_needed} to hold {} members, \
+                 but it is {cap}. Raise max_state_bytes to at least {min_needed} or reduce \
+                 n_models.",
+                cfg.n_models
+            ));
+        }
+
+        let member_cap = (cap.saturating_sub(overhead)) / n_m;
+        template.member_set_state_cap(Some(member_cap))?;
+        let members = (0..cfg.n_models).map(|_| template.clone()).collect();
+        let detectors = if cfg.uses_adwin() {
+            let delta = cfg.drift_delta.unwrap_or(0.002);
+            (0..cfg.n_models)
+                .map(|_| new_clf_adwin(delta, cfg.adwin_max_width, cfg.adwin_max_buckets))
+                .collect()
+        } else {
+            Vec::new()
+        };
+
+        Ok(Self {
+            pending_d_clock: vec![0.0; cfg.n_models],
+            correct_weight: vec![0.0; cfg.n_models],
+            wrong_weight: vec![0.0; cfg.n_models],
+            order_position: (0..cfg.n_models).collect(),
+            cfg,
+            template,
+            members,
+            detectors,
+            w_sum: 0.0,
+            labeled_weight: 0.0,
+            draw_row: 0,
+            n_drifts: 0,
+        })
+    }
+
+    /// Ensemble configuration.
+    #[inline]
+    pub fn cfg(&self) -> &OnlineBoostingClassifierCfg {
+        &self.cfg
+    }
+
+    /// Feature count of the wrapped base learner.
+    #[inline]
+    pub fn n_features(&self) -> usize {
+        self.template.member_n_features()
+    }
+
+    /// Number of discrete classes.
+    #[inline]
+    pub fn n_classes(&self) -> usize {
+        self.cfg.n_classes
+    }
+
+    /// Target count (`1`, the class label).
+    #[inline]
+    pub fn n_targets(&self) -> usize {
+        1
+    }
+
+    /// Output count (`1 + n_classes`: predicted class followed by class probabilities).
+    #[inline]
+    pub fn n_outputs(&self) -> usize {
+        1 + self.cfg.n_classes
+    }
+
+    /// Number of ensemble members.
+    #[inline]
+    pub fn n_models(&self) -> usize {
+        self.members.len()
+    }
+
+    /// Accumulated total observation weight.
+    #[inline]
+    pub fn n_eff(&self) -> f64 {
+        self.w_sum
+    }
+
+    /// Write labeled weight into `out` (length 1).
+    pub fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {
+        out.clear();
+        out.push(self.labeled_weight);
+        true
+    }
+
+    /// Total concept-drift member replacements performed so far.
+    #[inline]
+    pub fn n_drifts_detected(&self) -> u64 {
+        self.n_drifts
+    }
+
+    /// Borrow all active ensemble members.
+    #[inline]
+    pub fn members(&self) -> &[M] {
+        &self.members
+    }
+
+    /// Per-member accumulated correct weights (`lambda_sc`).
+    #[inline]
+    pub fn correct_weights(&self) -> &[f64] {
+        &self.correct_weight
+    }
+
+    /// Per-member accumulated wrong weights (`lambda_sw`).
+    #[inline]
+    pub fn wrong_weights(&self) -> &[f64] {
+        &self.wrong_weight
+    }
+
+    /// Current vote weight of member `idx` (`0.0` when untrained or when
+    /// empirical weighted error `eps >= error_bound`).
+    pub fn member_vote_weight(&self, idx: usize) -> f64 {
+        let Some(&cw) = self.correct_weight.get(idx) else {
+            return 0.0;
+        };
+        let ww = self.wrong_weight[idx];
+        let tot = cw + ww;
+        if !(tot > 0.0 && tot.is_finite()) {
+            return 0.0;
+        }
+        let eps = ww / tot;
+        if !eps.is_finite() || eps >= self.cfg.error_bound {
+            return 0.0;
+        }
+        let eps_c = eps.max(MIN_VOTE_EPS);
+        let mut w = libm::log((1.0 - eps_c) / eps_c);
+        if self.cfg.n_classes > 2 {
+            w += libm::log((self.cfg.n_classes - 1) as f64);
+        }
+        if w.is_finite() && w > 0.0 { w } else { 0.0 }
+    }
+
+    /// Current packed state bytes across header, template, metadata, ADWINs,
+    /// and all ensemble members.
+    pub fn state_bytes(&self) -> u64 {
+        let adwin_b = self.cfg.member_adwin_bytes();
+        let meta = (self.members.len() as u64)
+            .saturating_mul(ENSEMBLE_BOOST_MEMBER_META_BYTES.saturating_add(adwin_b));
+        let members_b = self
+            .members
+            .iter()
+            .fold(0u64, |acc, m| acc.saturating_add(m.member_state_bytes()));
+        ENSEMBLE_HEADER_BYTES
+            .saturating_add(self.template.member_state_bytes())
+            .saturating_add(meta)
+            .saturating_add(members_b)
+    }
+
+    /// Worst-case packed bytes reserved across the wrapper and every member
+    /// (`<= cfg.cap()`).
+    pub fn reserved_bytes(&self) -> u64 {
+        let adwin_b = self.cfg.member_adwin_bytes();
+        let meta = (self.members.len() as u64)
+            .saturating_mul(ENSEMBLE_BOOST_MEMBER_META_BYTES.saturating_add(adwin_b));
+        let members_b = self
+            .members
+            .iter()
+            .fold(0u64, |acc, m| acc.saturating_add(m.member_reserved_bytes()));
+        ENSEMBLE_HEADER_BYTES
+            .saturating_add(self.template.member_state_bytes())
+            .saturating_add(meta)
+            .saturating_add(members_b)
+    }
+
+    fn member_cap_for(&self, cap: u64) -> u64 {
+        let n_m = self.cfg.n_models.max(1) as u64;
+        let adwin_b = self.cfg.member_adwin_bytes();
+        let overhead = ENSEMBLE_HEADER_BYTES
+            .saturating_add(self.template.member_state_bytes())
+            .saturating_add(
+                n_m.saturating_mul(ENSEMBLE_BOOST_MEMBER_META_BYTES.saturating_add(adwin_b)),
+            );
+        cap.saturating_sub(overhead) / n_m
+    }
+
+    /// Set the per-group packed state cap, giving up what the state can
+    /// (observers, splitters, rules, subtrees) to hold it.
+    ///
+    /// # Errors
+    ///
+    /// A cap below what the state's structure needs ([`Self::min_cap_now`]):
+    /// the state and its cap are left as they were.
+    pub fn set_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
+        let mut next = self.clone();
+        if next.apply_state_cap(cap).is_ok() && next.sound() {
+            *self = next;
+            Ok(())
+        } else {
+            Err(crate::cap_shrink::cap_refusal(
+                "online_boosting_classifier",
+                cap.unwrap_or(crate::clock_span::DEFAULT_STATE_BYTES),
+                self.min_cap_now(),
+            ))
+        }
+    }
+
+    /// The smallest cap [`Self::set_state_cap`] takes now: what the state's
+    /// structure needs once it has given up every part it can.
+    pub fn min_cap_now(&self) -> u64 {
+        crate::cap_shrink::least_cap(self.reserved_bytes(), |c| {
+            let mut next = self.clone();
+            next.apply_state_cap(Some(c)).is_ok() && next.sound()
+        })
+    }
+
+    /// Update the per-group packed state cap and propagate the partitioned
+    /// per-member cap immediately to the template and all live members.
+    fn apply_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
+        self.cfg.max_state_bytes = cap;
+        let m_cap = self.member_cap_for(self.cfg.cap());
+        self.template.member_set_state_cap(Some(m_cap))?;
+        for member in &mut self.members {
+            member.member_set_state_cap(Some(m_cap))?;
+        }
+        Ok(())
+    }
+
+    /// Structural and numeric integrity check for restored states.
+    pub fn sound(&self) -> bool {
+        if self.cfg.validate().is_err() {
+            return false;
+        }
+        if validate_clf_template(
+            "online_boosting_classifier",
+            &self.template,
+            self.cfg.n_classes,
+        )
+        .is_err()
+        {
+            return false;
+        }
+        let nm = self.cfg.n_models;
+        if !(self.w_sum.is_finite()
+            && self.w_sum >= 0.0
+            && self.labeled_weight.is_finite()
+            && self.labeled_weight >= 0.0)
+        {
+            return false;
+        }
+        if self.members.len() != nm
+            || self.pending_d_clock.len() != nm
+            || self.correct_weight.len() != nm
+            || self.wrong_weight.len() != nm
+            || self.order_position.len() != nm
+        {
+            return false;
+        }
+        if !self
+            .pending_d_clock
+            .iter()
+            .all(|d| d.is_finite() && *d >= 0.0)
+            || !self
+                .correct_weight
+                .iter()
+                .all(|w| w.is_finite() && *w >= 0.0)
+            || !self.wrong_weight.iter().all(|w| w.is_finite() && *w >= 0.0)
+        {
+            return false;
+        }
+        let mut seen = vec![false; nm];
+        for &pos in &self.order_position {
+            if pos >= nm || seen[pos] {
+                return false;
+            }
+            seen[pos] = true;
+        }
+        let expected_det = if self.cfg.uses_adwin() { nm } else { 0 };
+        if self.detectors.len() != expected_det || !self.detectors.iter().all(Adwin::sound) {
+            return false;
+        }
+        if !self.template.member_sound() || !self.members.iter().all(EnsembleMember::member_sound) {
+            return false;
+        }
+        self.reserved_bytes() <= self.cfg.cap()
+    }
+
+    /// Validate a deserialized wrapper before use.
+    pub fn validate_restored(self) -> Result<Self, String> {
+        if self.sound() {
+            Ok(self)
+        } else {
+            Err(
+                "online_boosting_classifier: it is damaged, since its saved ensemble state has \
+                 invalid structure or exceeds its memory cap. Load an undamaged copy of the state \
+                 file, or rebuild it from its input."
+                    .into(),
+            )
+        }
+    }
+
+    fn score_into(
+        &self,
+        x: &[f64],
+        d_clock: f64,
+        out: &mut Step,
+        mut oos_preds: Option<&mut Vec<Option<usize>>>,
+    ) {
+        let nc = self.cfg.n_classes;
+        out.pred.clear();
+        out.extra = None;
+        out.n_eff = self.w_sum;
+        out.withheld = Reason::None;
+        // The weight the class's members learned from: what `min_weight`
+        // gates on, as each model gates a target on its own weight.
+        out.target_n_eff.clear();
+        out.target_n_eff.push(self.labeled_weight);
+        out.share_weights();
+
+        if let Some(ref mut v) = oos_preds {
+            v.clear();
+            v.resize(self.members.len(), None);
+        }
+
+        if x.len() != self.n_features()
+            || !all_usable(x)
+            || !(d_clock.is_finite() && d_clock >= 0.0)
+        {
+            out.pred.resize(1 + nc, f64::NAN);
+            return;
+        }
+
+        let mut weighted_sum = vec![0.0; nc];
+        let mut uniform_sum = vec![0.0; nc];
+        let mut member_probs = vec![0.0; nc];
+        let mut member_step = Step::default();
+        let mut total_w = 0.0;
+        let mut valid_members = 0usize;
+
+        for (i, member) in self.members.iter().enumerate() {
+            let eff_d = self.pending_d_clock[i] + d_clock;
+            let eff_d = if eff_d.is_finite() { eff_d } else { d_clock };
+            member.member_predict_into(x, eff_d, &mut member_step);
+            if let Some(cls) = extract_clf_probs(&member_step, nc, &mut member_probs) {
+                if let Some(ref mut v) = oos_preds {
+                    v[i] = Some(cls);
+                }
+                let mw = self.member_vote_weight(i);
+                if mw > 0.0 {
+                    for c in 0..nc {
+                        weighted_sum[c] += mw * member_probs[c];
+                    }
+                    total_w += mw;
+                }
+                for c in 0..nc {
+                    uniform_sum[c] += member_probs[c];
+                }
+                valid_members += 1;
+            }
+        }
+
+        if valid_members == 0 {
+            // No member reads yet: the ensemble's own wait.
+            out.pred.resize(1 + nc, f64::NAN);
+            out.withhold(Reason::WarmRows);
+            return;
+        }
+        if self.labeled_weight < self.cfg.min_weight {
+            out.pred.resize(1 + nc, f64::NAN);
+            return;
+        }
+
+        let (src, denom) = if total_w > 0.0 && total_w.is_finite() {
+            (&weighted_sum, total_w)
+        } else {
+            (&uniform_sum, valid_members as f64)
+        };
+        let mut best_c = 0usize;
+        let mut best_p = -1.0;
+        out.pred.push(0.0);
+        for (c, &v) in src.iter().enumerate() {
+            let p = v / denom;
+            if p > best_p {
+                best_p = p;
+                best_c = c;
+            }
+            out.pred.push(p);
+        }
+        out.pred[0] = best_c as f64;
+    }
+
+    /// Out-of-sample prediction into `out` without mutating state.
+    pub fn predict_into(&self, x: &[f64], d_clock: f64, out: &mut Step) {
+        self.score_into(x, d_clock, out, None);
+    }
+
+    /// Out-of-sample prediction without mutating state.
+    pub fn predict(&self, x: &[f64], d_clock: f64) -> Step {
+        let mut out = Step::default();
+        self.predict_into(x, d_clock, &mut out);
+        out
+    }
+
+    /// Sort `order_position` descending by `correct_weight / (correct_weight + wrong_weight)`
+    /// (Barros et al. 2016, stable insertion sort preserving prior relative order on ties).
+    fn sort_bole_order(&mut self) {
+        let nm = self.order_position.len();
+        let mut rates = vec![0.0; nm];
+        for (i, &pos) in self.order_position.iter().enumerate() {
+            let tot = self.correct_weight[pos] + self.wrong_weight[pos];
+            rates[i] = if tot > 0.0 && tot.is_finite() {
+                self.correct_weight[pos] / tot
+            } else {
+                0.0
+            };
+        }
+        for i in 1..nm {
+            let key_pos = self.order_position[i];
+            let key_rate = rates[i];
+            let mut j = i;
+            while j > 0 && rates[j - 1] < key_rate {
+                self.order_position[j] = self.order_position[j - 1];
+                rates[j] = rates[j - 1];
+                j -= 1;
+            }
+            self.order_position[j] = key_pos;
+            rates[j] = key_rate;
+        }
+    }
+
+    /// Prequential step: writes exact out-of-sample prediction into `out`,
+    /// updates optional per-member ADWIN detectors on out-of-sample 0/1 error,
+    /// performs sequential `Poisson(lambda)` boosting updates, and replaces the
+    /// highest-error member (resetting its boosting weights) on error-increase
+    /// drift.
+    pub fn step_into(
+        &mut self,
+        x: &[f64],
+        y: &[Option<f64>],
+        d_clock: f64,
+        weight: f64,
+        out: &mut Step,
+    ) {
+        let need_oos = self.cfg.uses_adwin();
+        let mut oos_preds = Vec::new();
+        if need_oos {
+            self.score_into(x, d_clock, out, Some(&mut oos_preds));
+        } else {
+            self.score_into(x, d_clock, out, None);
+        }
+
+        if !(d_clock.is_finite() && d_clock >= 0.0) {
+            return;
+        }
+        // A row no member learns from -- a weight of 0, or a value refused --
+        // ages the members by its clock step all the same, at their next
+        // update, and touches no counter.
+        if x.len() != self.n_features()
+            || !all_usable(x)
+            || !(usable(weight) && weight >= f64::MIN_POSITIVE)
+        {
+            carry_d_clock(&mut self.pending_d_clock, d_clock);
+            return;
+        }
+
+        self.w_sum += weight;
+        let Some(c) = parse_class_label(y, self.cfg.n_classes) else {
+            carry_d_clock(&mut self.pending_d_clock, d_clock);
+            return;
+        };
+        self.labeled_weight += weight;
+
+        // Feed out-of-sample 0/1 error into ADWIN before updating members.
+        let mut change_detected = false;
+        if need_oos {
+            for (i, &oos) in oos_preds.iter().enumerate() {
+                if let Some(pred_c) = oos {
+                    let err = if pred_c == c { 0.0 } else { 1.0 };
+                    let prev_est = self.detectors[i].estimation();
+                    if self.detectors[i].update(err) && self.detectors[i].estimation() > prev_est {
+                        change_detected = true;
+                    }
+                }
+            }
+        }
+
+        let is_bole = matches!(self.cfg.method, BoostingMethod::Bole);
+        if is_bole {
+            self.sort_bole_order();
+        }
+
+        let stream = DrawStream::new(self.cfg.seed, self.cfg.group_id, self.cfg.slot_id);
+        let mut reader = stream.reader(LANE_ENSEMBLE_DRAW, self.draw_row, 0);
+        self.draw_row = self.draw_row.wrapping_add(1);
+
+        let nm = self.members.len();
+        let nc = self.cfg.n_classes;
+        let mut lambda = 1.0_f64;
+        let mut bole_correct = false;
+        let mut bole_max_idx = 0usize;
+        let mut bole_min_idx = nm.saturating_sub(1);
+        let mut scratch = Step::default();
+        let mut member_probs = vec![0.0; nc];
+        let y_one = [Some(c as f64)];
+
+        for step_idx in 0..nm {
+            let pos = if is_bole {
+                if bole_correct {
+                    let p = self.order_position[bole_max_idx];
+                    bole_max_idx += 1;
+                    p
+                } else {
+                    let p = self.order_position[bole_min_idx];
+                    bole_min_idx = bole_min_idx.saturating_sub(1);
+                    p
+                }
+            } else {
+                step_idx
+            };
+
+            let k =
+                reader.next_poisson(lambda.clamp(MIN_BOOST_LAMBDA, MAX_POISSON_LAMBDA)) as usize;
+            step_member_k(
+                &mut self.members[pos],
+                &mut self.pending_d_clock[pos],
+                k,
+                MemberRow {
+                    x,
+                    y: &y_one,
+                    d_clock,
+                    weight,
+                },
+                &mut scratch,
+            );
+
+            self.members[pos].member_predict_into(x, self.pending_d_clock[pos], &mut scratch);
+            let pred_after = extract_clf_probs(&scratch, nc, &mut member_probs);
+            let correct = pred_after == Some(c);
+
+            let inc = lambda * weight;
+            if correct {
+                let ncw = self.correct_weight[pos] + inc;
+                if ncw.is_finite() {
+                    self.correct_weight[pos] = ncw;
+                }
+                let tot = self.correct_weight[pos] + self.wrong_weight[pos];
+                if self.correct_weight[pos] > 0.0 && tot.is_finite() {
+                    lambda *= tot / (2.0 * self.correct_weight[pos]);
+                }
+            } else {
+                let nww = self.wrong_weight[pos] + inc;
+                if nww.is_finite() {
+                    self.wrong_weight[pos] = nww;
+                }
+                let tot = self.correct_weight[pos] + self.wrong_weight[pos];
+                if self.wrong_weight[pos] > 0.0 && tot.is_finite() {
+                    lambda *= tot / (2.0 * self.wrong_weight[pos]);
+                }
+            }
+            lambda = if lambda.is_finite() {
+                lambda.clamp(MIN_BOOST_LAMBDA, MAX_POISSON_LAMBDA)
+            } else {
+                MAX_POISSON_LAMBDA
+            };
+            bole_correct = correct;
+        }
+
+        if change_detected {
+            let worst = worst_adwin_idx(&self.detectors);
+            self.members[worst] = self.template.clone();
+            self.detectors[worst].reset();
+            self.correct_weight[worst] = 0.0;
+            self.wrong_weight[worst] = 0.0;
+            self.pending_d_clock[worst] = 0.0;
+            self.n_drifts = self.n_drifts.saturating_add(1);
+        }
+    }
+
+    /// Prequential step returning the out-of-sample [`Step`].
+    pub fn step(&mut self, x: &[f64], y: &[Option<f64>], d_clock: f64, weight: f64) -> Step {
+        let mut out = Step::default();
+        self.step_into(x, y, d_clock, weight, &mut out);
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::INPUT_BOUND;
+    use crate::{
+        Covariance, Decay, EwClass, EwClassCfg, Ftrl, FtrlCfg, FtrlLoss, HoeffdingTreeClassifier,
+        HoeffdingTreeClassifierCfg,
+    };
+
+    #[test]
+    fn boosting_predict_matches_step_zero_weight_and_roundtrip() {
+        let base = HoeffdingTreeClassifier::new(HoeffdingTreeClassifierCfg {
+            n_features: 3,
+            n_classes: 2,
+            grace_period: 25.0,
+            delta: 0.01,
+            ..Default::default()
+        })
+        .unwrap();
+        let cfg = OnlineBoostingClassifierCfg {
+            n_classes: 2,
+            n_models: 5,
+            method: BoostingMethod::Adwin,
+            seed: 99,
+            ..Default::default()
+        };
+        let mut a = OnlineBoostingClassifier::new(cfg.clone(), base.clone()).unwrap();
+        let mut b = OnlineBoostingClassifier::new(cfg, base).unwrap();
+
+        let mut s = 0x618_B005_u64;
+        let mut next_u = || {
+            s = s.wrapping_mul(6364136223846793005).wrapping_add(1);
+            ((s >> 11) as f64) / ((1u64 << 53) as f64)
+        };
+        for i in 0..300 {
+            let x = [
+                next_u() * 2.0 - 1.0,
+                next_u() * 2.0 - 1.0,
+                next_u() * 2.0 - 1.0,
+            ];
+            let y = if i % 9 == 0 {
+                None
+            } else {
+                Some(if x[0] * x[1] > 0.0 { 1.0 } else { 0.0 })
+            };
+            let pa = a.predict(&x, 1.0);
+            let sa = a.step(&x, &[y], 1.0, 1.0);
+            assert_eq!(pa.n_eff.to_bits(), sa.n_eff.to_bits());
+            for (p, q) in pa.pred.iter().zip(&sa.pred) {
+                assert_eq!(p.to_bits(), q.to_bits(), "row {i}: predict != step");
+            }
+            if i % 4 == 0 {
+                // A clock step of 0: a zero-weight row's step carries into
+                // the next row's, which `ensemble_weights.rs` holds.
+                let z = b.step(&x, &[y], 0.0, 0.0);
+                assert_eq!(z.n_eff.to_bits(), pa.n_eff.to_bits());
+            }
+            let sb = b.step(&x, &[y], 1.0, 1.0);
+            for (p, q) in sa.pred.iter().zip(&sb.pred) {
+                assert_eq!(p.to_bits(), q.to_bits(), "row {i}: zero-weight drift");
+            }
+            assert!(a.state_bytes() <= a.reserved_bytes());
+            assert!(a.reserved_bytes() <= a.cfg().cap());
+        }
+        assert_eq!(a, b);
+        assert!(a.sound());
+
+        let bytes = rmp_serde::to_vec_named(&a).unwrap();
+        let mut restored =
+            rmp_serde::from_slice::<OnlineBoostingClassifier<HoeffdingTreeClassifier>>(&bytes)
+                .unwrap()
+                .validate_restored()
+                .unwrap();
+        assert_eq!(a, restored);
+        assert_eq!(
+            a.step(&[0.5, 0.5, 0.0], &[Some(1.0)], 1.0, 1.0),
+            restored.step(&[0.5, 0.5, 0.0], &[Some(1.0)], 1.0, 1.0)
+        );
+
+        let before = restored.clone();
+        let bad = restored.step(&[f64::NAN, 0.0, 0.0], &[Some(1.0)], 0.0, 1.0);
+        assert!(bad.pred.iter().all(|v| v.is_nan()));
+        let huge = restored.step(&[INPUT_BOUND * 2.0, 0.0, 0.0], &[Some(1.0)], 0.0, 1.0);
+        assert!(huge.pred.iter().all(|v| v.is_nan()));
+        assert_eq!(restored, before);
+    }
+
+    #[test]
+    fn vote_weight_zeroes_worse_than_random_and_wraps_binary_ftrl_and_ewclass() {
+        let ew = EwClass::new(EwClassCfg {
+            n_features: 2,
+            n_classes: 2,
+            decay: Decay::Halflife(20.0),
+            min_weight: 0.0,
+            covariance: Covariance::Diagonal,
+            precision_prior: 1e-2,
+            window: None,
+            window_every: None,
+            max_rows_between_snapshots: None,
+            shrinkage: None,
+        })
+        .unwrap();
+        let mut m = OnlineBoostingClassifier::new(
+            OnlineBoostingClassifierCfg {
+                n_classes: 2,
+                n_models: 3,
+                method: BoostingMethod::Oza,
+                ..Default::default()
+            },
+            ew,
+        )
+        .unwrap();
+        // Member 0: eps = 0.25 -> ln(3)
+        m.correct_weight[0] = 3.0;
+        m.wrong_weight[0] = 1.0;
+        assert!((m.member_vote_weight(0) - 3.0_f64.ln()).abs() < 1e-13);
+        // Member 1: eps = 0.5 -> 0.0 (fixes river bug #4!)
+        m.correct_weight[1] = 2.0;
+        m.wrong_weight[1] = 2.0;
+        assert_eq!(m.member_vote_weight(1), 0.0);
+        // Member 2: eps = 0.75 (worse than random) -> 0.0 (NOT 1.0!)
+        m.correct_weight[2] = 1.0;
+        m.wrong_weight[2] = 3.0;
+        assert_eq!(m.member_vote_weight(2), 0.0);
+
+        // Also wrap 1-output binary logistic Ftrl directly.
+        let ftrl = Ftrl::new(FtrlCfg {
+            n_features: 2,
+            n_targets: 1,
+            fit_intercept: true,
+            decay: Decay::Halflife(30.0),
+            alpha: 0.2,
+            beta: 1.0,
+            l1: 0.0,
+            l2: 1e-3,
+            min_weight: 0.0,
+            strict_binary: false,
+            loss: FtrlLoss::Logistic,
+            standardize: false,
+        })
+        .unwrap();
+        let mut boosted_ftrl = OnlineBoostingClassifier::new(
+            OnlineBoostingClassifierCfg {
+                n_classes: 2,
+                n_models: 4,
+                method: BoostingMethod::Bole,
+                seed: 12,
+                ..Default::default()
+            },
+            ftrl,
+        )
+        .unwrap();
+        for i in 0..80 {
+            let x = [(i as f64 * 0.2).sin(), (i as f64 * 0.35).cos()];
+            let y = if x[0] > 0.0 { 1.0 } else { 0.0 };
+            let p = boosted_ftrl.predict(&x, 1.0);
+            let s = boosted_ftrl.step(&x, &[Some(y)], 1.0, 1.0);
+            for (a, b) in p.pred.iter().zip(&s.pred) {
+                assert_eq!(a.to_bits(), b.to_bits(), "ftrl row {i}");
+            }
+        }
+        assert!(boosted_ftrl.sound());
+    }
+
+    #[test]
+    fn tight_memory_cap_holds_for_boosting_trees() {
+        let base = HoeffdingTreeClassifier::new(HoeffdingTreeClassifierCfg {
+            n_features: 3,
+            n_classes: 2,
+            grace_period: 15.0,
+            delta: 0.05,
+            ..Default::default()
+        })
+        .unwrap();
+        let too_small = OnlineBoostingClassifier::new(
+            OnlineBoostingClassifierCfg {
+                n_classes: 2,
+                n_models: 4,
+                method: BoostingMethod::Bole,
+                max_state_bytes: Some(512),
+                ..Default::default()
+            },
+            base.clone(),
+        );
+        assert!(too_small.is_err());
+
+        let cap = 32_768;
+        let mut m = OnlineBoostingClassifier::new(
+            OnlineBoostingClassifierCfg {
+                n_classes: 2,
+                n_models: 4,
+                method: BoostingMethod::Bole,
+                drift_delta: Some(0.02),
+                max_state_bytes: Some(cap),
+                seed: 537,
+                ..Default::default()
+            },
+            base,
+        )
+        .unwrap();
+
+        let mut s = 0x5370_B005_u64;
+        let mut next_u = || {
+            s = s.wrapping_mul(6364136223846793005).wrapping_add(1);
+            ((s >> 11) as f64) / ((1u64 << 53) as f64)
+        };
+        for i in 0..600 {
+            let x = [
+                next_u() * 2.0 - 1.0,
+                next_u() * 2.0 - 1.0,
+                next_u() * 2.0 - 1.0,
+            ];
+            let flip = if i < 300 { 1.0 } else { -1.0 };
+            let y = if flip * (x[0] * x[1] + 0.4 * x[2]) > 0.0 {
+                1.0
+            } else {
+                0.0
+            };
+            m.step(&x, &[Some(y)], 1.0, 1.0);
+            assert!(m.state_bytes() <= m.reserved_bytes());
+            assert!(m.reserved_bytes() <= cap);
+        }
+        assert!(m.sound());
+
+        m.set_state_cap(Some(24_576)).unwrap();
+        assert!(m.state_bytes() <= m.reserved_bytes());
+        assert!(m.reserved_bytes() <= 24_576);
+        assert!(m.sound());
+    }
+}

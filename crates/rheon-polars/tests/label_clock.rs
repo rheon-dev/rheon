@@ -1019,7 +1019,9 @@ fn the_auto_step_reads_an_embargo_and_a_label_clock_alike_and_nothing_without_a_
                 &format!("reset {reset:?}, chunks of {size}"),
             );
             let fixed = run(
-                &varied_spec(&format!(r#"{base}, "label_clock": "avail""#)),
+                &varied_spec(&format!(
+                    r#"{base}, "conformal_rate": 0.05, "label_clock": "avail""#
+                )),
                 &df,
                 size,
             );

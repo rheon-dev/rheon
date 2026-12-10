@@ -536,7 +536,7 @@ limit.
 | `level_over_spread` | warning | a feature's `abs(mean) / std` passes the limit of a model that does not center it (the table of limits after this one) |
 | `level_over_spread` | info | the same ratio passes `1e6` for a model that centers its features, which loses nothing; arithmetic on the raw values elsewhere may |
 | `scales_apart` | warning | the widest feature's spread over the narrowest's passes the limit of a model that uses one step size for every column (the table of limits after this one) |
-| `ridge_shrinks` | warning | `ewridge`, `huber` or `quantile` without `standardize`: the smallest ridge is a quarter of a feature's variance or more, so it takes a fifth of that coefficient or more |
+| `ridge_shrinks` | warning | `ewridge`, `huber`, `quantile` or `expectile` without `standardize`: the smallest ridge is a quarter of a feature's variance or more, so it takes a fifth of that coefficient or more |
 
 Each limit is the largest value at which the model's out-of-sample R² fell
 by no more than 0.05, at half-lives of 20, 200 and infinite. `rls`'s level
@@ -1457,6 +1457,91 @@ before the bank as the recipe does, or fit them with fewer features. Pick
 a half-life that gathers `min_weight` at the stream's row rate, or lower
 `min_weight`. When a stream is shorter than its half-life, feed more
 history, or shorten the half-life.
+
+## Delayed conformal feedback
+
+<a id="conformal_delay"></a>
+
+**A fixed `conformal_rate` swings and widens conformal intervals when many rows
+wait for their labels.** Under `embargo` or `label_clock`, each row is scored
+against the interval it was shown, so the conformal multiplier learns of a miss
+only `n` rows later. Let `g(alpha)` be the Gaussian density of `|Z|` at the
+requested coverage level, halved for asymmetric intervals. Once the delayed
+loop gain `rate * g(alpha) * n` passes 1.0 (approaching the linear stability
+edge near 1.57), the multiplier overshoots, then undershoots, and the mean
+interval width grows.
+
+| code | severity | fires when |
+|---|---|---|
+| `conformal_delay` | warning | a spec with `conformal` and a fixed numeric `conformal_rate` has enough rows waiting under `embargo` or `label_clock` that `rate * g(alpha) * n >= 1.0` |
+
+[Under a long delay](DIAGNOSTICS.md#how-wide-is-its-error) derives the loop
+gain and the delay-aware step.
+
+```python
+import numpy as np
+import polars as pl
+
+from rheon import polars as rp
+
+# A stream whose labels arrive 300 rows late, with 90% conformal intervals.
+rng = np.random.default_rng(19)
+n = 12_000
+x0 = rng.standard_normal(n)
+y = 1.0 * x0 + rng.standard_normal(n)
+pl.DataFrame({"t": np.arange(n, dtype=float), "x0": x0, "y": y}).write_parquet("delayed.parquet")
+lf = pl.scan_parquet("delayed.parquet")
+
+
+def run(label, rate):
+    """Fit a delayed ridge with conformal intervals; print check() findings, coverage and width."""
+    # Configure the delayed spec and fit in streaming batches.
+    spec = rp.spec.ewridge(
+        "ridge",
+        targets=["y"],
+        features=["x0"],
+        clock="t",
+        gap_cap=10.0,
+        half_life=500.0,
+        embargo=300.0,
+        conformal=0.9,
+        conformal_rate=rate,
+    )
+    bank = rp.ModelBank([spec])
+    out = pl.concat(bank.fit_predict_batches(lf, chunk_size=4_000)).unnest("ridge").tail(8_000)
+
+    # Report check() findings and empirical interval width.
+    shown = bank.check().select(
+        "severity", "code", "spec", "column", pl.col("value").round_sig_figs(3)
+    )
+    for row in shown.iter_rows():
+        print(*row)
+    cov = ((out["y"] >= out["lo_y"]) & (out["y"] <= out["hi_y"])).mean()
+    half_width = ((out["hi_y"] - out["lo_y"]) / 2).mean()
+    print(f"{label:12} covered {cov:.1%}, mean half-width {half_width:.2f}")
+
+
+# Compare the fixed default rate against the delay-aware rate.
+run("default 0.05", 0.05)
+run("auto", "auto")
+```
+
+```text
+warning conformal_delay ridge t 3.09
+default 0.05 covered 89.4%, mean half-width 3.19
+auto         covered 89.7%, mean half-width 1.62
+```
+
+With 300 rows waiting, the default rate of `0.05` gives a loop gain of `3.09`,
+past the stability edge: `check()` warns, and the mean half-width doubles to
+`3.19` against the true Gaussian half-width of `1.64`. Setting
+`conformal_rate="auto"` scales the step by the waiting count, clears the
+warning, and holds `89.7%` coverage at a half-width of `1.62`.
+
+**What to do.** Set `conformal_rate="auto"` on any spec that combines
+`conformal` with `embargo` or `label_clock`, or lower `conformal_rate` to about
+`0.05 / (1 + 0.1 * g(alpha) * n)` (about `0.05 / (1 + n / 48)` at 90%
+coverage).
 
 ## Sources
 

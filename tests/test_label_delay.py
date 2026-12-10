@@ -2077,3 +2077,400 @@ def test_the_doubled_stream_takes_an_input_holding_its_helper_columns_names():
     out = stream.embargo(df, clock="t", delay=1.0)
     assert out.columns == [*df.columns, stream.ROLE + "_weight", stream.ROLE]
     assert out.filter(pl.col(stream.ROLE) == "predict").select(df.columns).equals(df)
+
+
+class TestDrainTo:
+    """``ModelBank.drain_to(clock)`` advances the clock without feeding a
+    sentinel row, releasing and learning every held row whose wait has matured
+    and learning nothing else."""
+
+    def test_embargo_float_matches_uninterrupted_stream_and_sentinel_oracle(self):
+        df = frame(n=40, seed=11)
+        first = df.head(30)
+        rest = df.slice(30)
+        s = spec(embargo=5.0, emit_clocks=True, emit_sigma=True, conformal=0.9)
+
+        # Uninterrupted reference stream.
+        ref_bank = rp.ModelBank([s])
+        ref_bank.fit_predict(first)
+        ref_rest = ref_bank.fit_predict(rest)
+
+        # Drain to t=30.0 (first row of `rest`) before feeding `rest`: every
+        # row of `rest` must match the uninterrupted stream to the bit.
+        bank = rp.ModelBank([s])
+        bank.fit_predict(first)
+        assert bank.rows_fed == 30
+        # Held rows at t=25,26,27,28,29; draining to 30.0 releases t=25 (arrived=25 <= 30-5).
+        assert bank.drain_to(30.0) == 1
+        assert bank.rows_fed == 30
+        got_rest = bank.fit_predict(rest)
+        assert got_rest.equals(ref_rest)
+        assert bank.save_bytes() == ref_bank.save_bytes()
+
+        # Full drain past embargo releases all remaining held rows and matches
+        # a sentinel-row oracle on coef/gram to the bit without changing rows_fed.
+        d_bank = rp.ModelBank([s])
+        d_bank.fit_predict(first)
+        assert d_bank.drain_to(34.0) == 5
+        assert d_bank.rows_fed == 30
+        assert d_bank.drain_to(34.0) == 0  # idempotent at same clock
+
+        sentinel = pl.DataFrame({"t": [34.0], "x": [0.0], "noise": [0.0], "y": [None]}).cast(
+            {"y": pl.Float64}
+        )
+        o_bank = rp.ModelBank([s])
+        o_bank.fit_predict(first)
+        o_bank.fit_predict(sentinel)
+        assert d_bank.coef("m").equals(o_bank.coef("m"))
+        # Predict at a future time agrees to the bit with the sentinel oracle on
+        # predictions, intervals, sigma, weight_sum, coef, and clocks — while
+        # avoiding the sentinel row's spurious pending_clock bump to settled_frac
+        # (matching a clean bank that learned rows 0..29 with no embargo).
+        probe = pl.DataFrame({"t": [36.0], "x": [1.5], "noise": [0.0], "y": [0.0]})
+        d_pred = d_bank.predict(probe)["m"].struct.unnest()
+        o_pred = o_bank.predict(probe)["m"].struct.unnest()
+        for col in d_pred.columns:
+            if col == "settled_frac":
+                continue
+            assert d_pred[col].equals(o_pred[col]), col
+        clean = rp.ModelBank([spec(emit_clocks=True, emit_sigma=True, conformal=0.9)])
+        clean.fit_predict(first)
+        c_pred = clean.predict(probe)["m"].struct.unnest()
+        for col in (
+            "pred_y",
+            "weight_sum",
+            "settled_frac",
+            "coef",
+            "scored_clock",
+            "learned_clock",
+        ):
+            assert d_pred[col].equals(c_pred[col]), col
+
+    def test_partial_drain_matches_single_drain_to_the_bit(self):
+        df = frame(n=30, seed=19)
+        s = spec(embargo=5.0, gap_cap=10.0, emit_clocks=True)
+        one = rp.ModelBank([s])
+        one.fit_predict(df)
+        assert one.drain_to(34.0) == 5
+
+        two = rp.ModelBank([s])
+        two.fit_predict(df)
+        assert two.drain_to(31.0) == 2  # releases t=25, 26
+        assert two.drain_to(34.0) == 3  # releases t=27, 28, 29
+        assert two.coef("m").equals(one.coef("m"))
+        # Next real row at t=36.0 matches to the bit (including gap_cap).
+        nxt = pl.DataFrame({"t": [36.0], "x": [0.7], "noise": [0.0], "y": [1.2]})
+        assert two.fit_predict(nxt).equals(one.fit_predict(nxt))
+
+    def test_label_clock_drain_matches_uninterrupted_and_partial(self):
+        df = pl.DataFrame(
+            {
+                "t": [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 12.0],
+                "label_t": [2.0, 4.0, 3.0, 9.0, 7.0, 11.0, 15.0],
+                "x": [1.0, -1.0, 2.0, -2.0, 1.5, -0.5, 0.8],
+                "y": [2.1, -1.9, 4.2, -3.8, 3.0, -1.1, 1.7],
+            }
+        )
+        s = rp.spec.ewridge(
+            "m",
+            targets=["y"],
+            features=["x"],
+            clock="t",
+            label_clock="label_t",
+            half_life=20.0,
+            gap_cap=100.0,
+            min_weight=1.0,
+            standardize=False,
+        )
+        first, last = df.head(6), df.tail(1)
+        ref = rp.ModelBank([s])
+        ref.fit_predict(first)
+        ref_out = ref.fit_predict(last)
+
+        bank = rp.ModelBank([s])
+        bank.fit_predict(first)
+        # At t=5.0, labels 2,3,4 already released; labels 7,9,11 still held.
+        assert bank.drain_to(8.0) == 1  # releases label_t=7.0
+        assert bank.drain_to(12.0) == 2  # releases label_t=9.0, 11.0
+        assert bank.rows_fed == 6
+        got_out = bank.fit_predict(last)
+        assert got_out.equals(ref_out)
+        assert bank.save_bytes() == ref.save_bytes()
+
+    def test_temporal_clocks_datetime_naive_tz_date_and_duration(self):
+        import datetime as dt
+
+        # 1. Naive Datetime
+        base = dt.datetime(2024, 1, 1, 9, 30)
+        df_dt = pl.DataFrame(
+            {
+                "ts": [base + dt.timedelta(minutes=i) for i in range(10)],
+                "x": [float(i % 4) for i in range(10)],
+                "y": [2.0 * float(i % 4) + 1.0 for i in range(10)],
+            }
+        )
+        s_dt = rp.spec.ewridge(
+            "m",
+            targets=["y"],
+            features=["x"],
+            clock="ts",
+            half_life="30m",
+            gap_cap="1h",
+            embargo="3m",
+            min_weight=1.0,
+        )
+        b_dt = rp.ModelBank([s_dt])
+        b_dt.fit_predict(df_dt)
+        # Wrong tz-aware datetime refused atomically.
+        saved = b_dt.save_bytes()
+        with pytest.raises(rp.WrongTypeError, match="time zone"):
+            b_dt.drain_to(base.replace(tzinfo=dt.UTC) + dt.timedelta(minutes=15))
+        assert b_dt.save_bytes() == saved
+        assert b_dt.drain_to(base + dt.timedelta(minutes=12)) == 3
+        assert b_dt.rows_fed == 10
+
+        # 2. Timezone-aware Datetime
+        df_tz = df_dt.with_columns(pl.col("ts").dt.replace_time_zone("UTC"))
+        b_tz = rp.ModelBank([s_dt])
+        b_tz.fit_predict(df_tz)
+        saved_tz = b_tz.save_bytes()
+        with pytest.raises(rp.WrongTypeError, match="naive"):
+            b_tz.drain_to(base + dt.timedelta(minutes=15))
+        assert b_tz.save_bytes() == saved_tz
+        assert b_tz.drain_to(base.replace(tzinfo=dt.UTC) + dt.timedelta(minutes=12)) == 3
+        assert b_tz.coef("m").equals(b_dt.coef("m"))
+
+        # 3. Date clock
+        d0 = dt.date(2024, 1, 1)
+        df_d = pl.DataFrame(
+            {
+                "d": [d0 + dt.timedelta(days=i) for i in range(8)],
+                "x": [float(i % 3) for i in range(8)],
+                "y": [float(i % 3) * 3.0 for i in range(8)],
+            }
+        )
+        s_d = rp.spec.ewridge(
+            "m",
+            targets=["y"],
+            features=["x"],
+            clock="d",
+            half_life="10d",
+            gap_cap="30d",
+            embargo="2d",
+            min_weight=1.0,
+        )
+        b_d = rp.ModelBank([s_d])
+        b_d.fit_predict(df_d)
+        assert b_d.drain_to(d0 + dt.timedelta(days=9)) == 2
+        with pytest.raises(rp.WrongTypeError):
+            b_d.drain_to(dt.datetime(2024, 2, 1))
+
+        # 4. Duration clock
+        df_dur = pl.DataFrame(
+            {
+                "dur": [dt.timedelta(seconds=i * 10) for i in range(8)],
+                "x": [float(i % 3) for i in range(8)],
+                "y": [float(i % 3) * 2.0 for i in range(8)],
+            }
+        )
+        s_dur = rp.spec.ewridge(
+            "m",
+            targets=["y"],
+            features=["x"],
+            clock="dur",
+            half_life="60s",
+            gap_cap="1h",
+            embargo="20s",
+            min_weight=1.0,
+        )
+        b_dur = rp.ModelBank([s_dur])
+        b_dur.fit_predict(df_dur)
+        assert b_dur.drain_to(dt.timedelta(seconds=90)) == 2
+        with pytest.raises(rp.WrongTypeError):
+            b_dur.drain_to(100.0)
+
+    def test_integer_and_row_count_clocks(self):
+        # Integer clock (Int32 with width range check)
+        df_i = pl.DataFrame(
+            {
+                "t": pl.Series("t", list(range(10)), dtype=pl.Int32),
+                "x": [float(i % 4) for i in range(10)],
+                "y": [1.0 + 2.0 * float(i % 4) for i in range(10)],
+            }
+        )
+        s_i = spec(embargo=3.0)
+        b_i = rp.ModelBank([s_i])
+        b_i.fit_predict(df_i)
+        with pytest.raises(rp.WrongTypeError):
+            b_i.drain_to(12.0)  # float refused on integer clock
+        with pytest.raises(ValueError, match="Int32"):
+            b_i.drain_to(1 << 40)  # outside Int32
+        assert b_i.drain_to(12) == 3
+
+        # Row-count clock (clock=None)
+        df_r = df_i.drop("t")
+        s_r = rp.spec.ewridge(
+            "m", targets=["y"], features=["x"], half_life=20.0, embargo=3.0, min_weight=1.0
+        )
+        b_r = rp.ModelBank([s_r])
+        b_r.fit_predict(df_r)
+        # Rows 0..9 fed -> last row index is 9; embargo=3 holds rows 7,8,9.
+        with pytest.raises(ValueError, match="before"):
+            b_r.drain_to(8)
+        assert b_r.drain_to(12) == 3
+        assert b_r.rows_fed == 10
+
+    def test_groups_spec_filter_atomic_refusals_and_save_load(self):
+        df = pl.DataFrame(
+            {
+                "t": [0.0, 1.0, 2.0, 3.0, 10.0, 11.0, 12.0, 13.0],
+                "g": ["a", "a", "a", "a", "b", "b", "b", "b"],
+                "x": [1.0, 2.0, 3.0, 4.0, 1.0, 2.0, 3.0, 4.0],
+                "y": [2.0, 4.0, 6.0, 8.0, 3.0, 6.0, 9.0, 12.0],
+            }
+        )
+        s1 = spec("m1", group="g", embargo=2.0)
+        s2 = spec("m2", group="g", embargo=2.0)
+        bank = rp.ModelBank([s1, s2])
+        bank.fit_predict(df)
+
+        # Step-back on group "b" (last_clock=13.0) makes bank.drain_to(6.0)
+        # atomic: group "a" (last_clock=3.0) MUST NOT be mutated!
+        before = bank.save_bytes()
+        with pytest.raises(ValueError, match="before"):
+            bank.drain_to(6.0)
+        assert bank.save_bytes() == before
+
+        # Non-finite and bool refusals are atomic.
+        for bad in (float("nan"), float("inf"), True, None):
+            with pytest.raises((ValueError, rp.WrongTypeError)):
+                bank.drain_to(bad)  # type: ignore[arg-type]
+        assert bank.save_bytes() == before
+
+        # Narrow to group="a" and spec="m1".
+        assert bank.drain_to(5.0, spec="m1", group="a") == 2
+        # Save/load round-trip preserves exact drained state and remaining held rows.
+        reloaded = rp.ModelBank.load_bytes(bank.save_bytes())
+        assert reloaded.drain_to(15.0) == 6  # m1:b (2) + m2:a (2) + m2:b (2)
+        assert reloaded.drain_to(15.0) == 0
+
+    def test_prior_from_kalman_smooth_lag_and_state_cap_atomicity(self):
+        # 1. prior_from hierarchy under embargo: drain_to matches uninterrupted stream.
+        df = frame(n=30, seed=23)
+        first, rest = df.head(22), df.tail(8)
+        p = rp.spec.ewridge(
+            "parent",
+            targets=["y"],
+            features=["x"],
+            clock="t",
+            half_life=20.0,
+            gap_cap=100.0,
+            embargo=4.0,
+            min_weight=1.0,
+            standardize=False,
+        )
+        c = rp.spec.ewridge(
+            "child",
+            targets=["y"],
+            features=["x"],
+            clock="t",
+            half_life=10.0,
+            gap_cap=100.0,
+            embargo=4.0,
+            min_weight=1.0,
+            standardize=False,
+            prior_from="parent",
+            prior_weight=3.0,
+        )
+        ref = rp.ModelBank([p, c])
+        ref.fit_predict(first)
+        ref_rest = ref.fit_predict(rest)
+
+        drained = rp.ModelBank([p, c])
+        drained.fit_predict(first)
+        assert drained.drain_to(22.0) == 2  # 1 parent + 1 child row released at t=22
+        assert drained.fit_predict(rest).equals(ref_rest)
+        assert drained.save_bytes() == ref.save_bytes()
+
+        # 2. kalman with smooth_lag under embargo + drain_to updates smoothed_tail.
+        k = rp.spec.kalman(
+            "k",
+            targets=["y"],
+            features=["x"],
+            clock="t",
+            half_life=20.0,
+            coef_half_life=50.0,
+            gap_cap=100.0,
+            embargo=3.0,
+            smooth_lag=3,
+            min_weight=1.0,
+        )
+        kb = rp.ModelBank([k])
+        kb.fit_predict(first)
+        tail_before = kb.smoothed_tail("k")
+        assert kb.drain_to(25.0) == 3
+        tail_after = kb.smoothed_tail("k")
+        assert tail_after["smoothed_for"].max() > tail_before["smoothed_for"].max()
+
+        # 3. max_state_bytes exceeded while draining held rows is refused atomically.
+        # Build an isotonic spec with embargo whose held rows have distinct x
+        # that would push isotonic's pool over its model share of max_state_bytes on release.
+        df_iso = pl.DataFrame(
+            {
+                "t": [float(i) for i in range(40)],
+                "x": [float(i) * 0.1 for i in range(40)],
+                "y": [float(i) * 0.1 for i in range(40)],
+            }
+        )
+        iso = rp.spec.isotonic(
+            "iso",
+            targets=["y"],
+            features=["x"],
+            clock="t",
+            half_life=50.0,
+            gap_cap=100.0,
+            embargo=50.0,
+            max_held_rows=40,
+            max_state_bytes=11_000,
+        )
+        ib = rp.ModelBank([iso])
+        ib.fit_predict(df_iso)
+        saved_iso = ib.save_bytes()
+        with pytest.raises(ValueError, match="max_state_bytes"):
+            ib.drain_to(100.0)
+        assert ib.save_bytes() == saved_iso
+        # Reloading under a larger cap lets drain_to succeed.
+        iso_big = rp.spec.isotonic(
+            "iso",
+            targets=["y"],
+            features=["x"],
+            clock="t",
+            half_life=50.0,
+            gap_cap=100.0,
+            embargo=50.0,
+            max_held_rows=40,
+            max_state_bytes=1_000_000,
+        )
+        ib_big = rp.ModelBank.load_bytes(saved_iso, specs=[iso_big])
+        assert ib_big.drain_to(100.0) == 40
+
+        # 4. Mixed bank: clocked delayed spec + unclocked non-delayed spec skips
+        # the unclocked spec cleanly; mixed clocked + unclocked delayed refuses
+        # without spec=.
+        s_clk = spec("clk", embargo=2.0)
+        s_plain = rp.spec.ewridge("plain", targets=["y"], features=["x"], half_life=20.0)
+        mix_ok = rp.ModelBank([s_clk, s_plain])
+        mix_ok.fit_predict(first)
+        assert mix_ok.drain_to(25.0) == 2
+
+        s_u_emb = rp.spec.ewridge(
+            "u_emb", targets=["y"], features=["x"], half_life=20.0, embargo=2.0
+        )
+        mix_ambig = rp.ModelBank([s_clk, s_u_emb])
+        mix_ambig.fit_predict(first)
+        saved_ambig = mix_ambig.save_bytes()
+        with pytest.raises(ValueError, match="spec="):
+            mix_ambig.drain_to(25.0)
+        assert mix_ambig.save_bytes() == saved_ambig
+        assert mix_ambig.drain_to(25.0, spec="clk") == 2
+        assert mix_ambig.drain_to(25, spec="u_emb") == 2

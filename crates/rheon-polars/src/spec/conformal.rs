@@ -3,6 +3,10 @@
 //! (`emit_conformal_p`, `conformal_p_window_rows`, `conformal_p_window_size`),
 //! and top-level `max_state_bytes` budget wiring. Split from `spec.rs` to keep
 //! it under the repository's file-size cap.
+//!
+//! **Math library.** Default `conformal_p_window_rows` converts `Decay::Lam`
+//! via `libm::log2` before `ceil()` so a last-bit difference cannot shift the
+//! discrete integer ring length on construction.
 
 use rheon_core::{
     CONFORMAL_P_FIXED_BYTES, ConformalPRing, ConformalPWindow, DEFAULT_CONFORMAL_P_WINDOW_ROWS,
@@ -336,7 +340,8 @@ impl Spec {
         {
             no.refuse(format!(
                 "spec {name:?}: conformal_rate must be finite and above 0, but it is {r}. Set \
-                 conformal_rate to how fast the interval's width adapts, such as the default 0.05."
+                 conformal_rate to how fast the interval's width adapts, such as 0.05, or to \
+                 \"auto\", the default."
             ));
         }
         if self.conformal_rate.is_some() && self.conformal.is_none() {

@@ -607,3 +607,30 @@ def test_the_new_withheld_reason_category_is_declared_by_this_changelog():
     for kind in ("ewridge", "kmeans", "pca", "garch"):
         assert ours[0].covers(kind, "withheld_reason"), kind
         assert not ours[0].covers(kind, "settled_frac"), kind
+
+
+def test_the_comparison_scope_docs_match_the_probe_and_helper_modules():
+    """Review 584, X4-3: ``docs/TESTING.md`` lists every activation path in
+    ``release_probe.PATHS``, and ``docs/RELEASE-READINESS.md`` names every
+    non-``spec`` public helper module as outside ``compare_release.py``."""
+    import test_api_surface
+
+    testing = (REPO / "docs" / "TESTING.md").read_text(encoding="utf-8")
+    sec = testing.split("### Outputs against the last release, bit for bit", 1)[1].split(
+        "## Where it is thin", 1
+    )[0]
+    for path in probe.PATHS:
+        # Check key identifying token(s) of each path in the table.
+        token = path.split()[0]
+        assert token in sec, (path, "missing from docs/TESTING.md PATHS table")
+    assert "garch` predicts a variance" in sec
+    assert "dcc` predicts a correlation" in sec
+
+    readiness = (REPO / "docs" / "RELEASE-READINESS.md").read_text(encoding="utf-8")
+    scope = readiness.split("## Compare with the last release, bit for bit", 1)[1].split(
+        "**CI runs the same comparison", 1
+    )[0]
+    for mod in test_api_surface.helper_modules():
+        assert re.search(rf"\b{re.escape(mod)}\b", scope), (
+            f"helper module `{mod}` not named in docs/RELEASE-READINESS.md comparison scope"
+        )

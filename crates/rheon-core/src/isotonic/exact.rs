@@ -91,4 +91,82 @@ mod tests {
         assert_eq!(order(&[3.0], &[2.0], &[1.5], &[1.0]), 0);
         assert_eq!(order(&[-3.0], &[2.0], &[-1.0], &[1.0]), -1);
     }
+
+    /// The sign of an exact sum of products, by integer arithmetic: each
+    /// term an integer below 2^50, so each product below 2^100 is exact in
+    /// an `i128` where a double rounds it.
+    #[test]
+    fn the_order_is_the_sign_of_the_exact_cross_products() {
+        let mut s = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = move |m: i64| -> i64 {
+            s = s
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            ((s >> 11) as i64 % (2 * m + 1)) - m
+        };
+        let (mut zero, mut pos, mut neg) = (0, 0, 0);
+        for round in 0..2000 {
+            // Expansions of one to three integer terms; `w` positive.
+            let terms = |next: &mut dyn FnMut(i64) -> i64, positive: bool, m: i64| {
+                let n = 1 + next(1).unsigned_abs() as usize + usize::from(round % 3 == 0);
+                (0..n)
+                    .map(|_| if positive { next(m).abs() + 1 } else { next(m) })
+                    .collect::<Vec<i64>>()
+            };
+            let m = 1i64 << 49;
+            let (sl, wl) = (terms(&mut next, false, m), terms(&mut next, true, m));
+            let (sr, wr) = (terms(&mut next, false, m), terms(&mut next, true, m));
+            let total = |t: &[i64]| t.iter().map(|&v| i128::from(v)).sum::<i128>();
+            let mut cross = total(&sl) * total(&wr) - total(&sr) * total(&wl);
+            // Every tenth round, make the means exactly equal: the right
+            // side's sum and weight the left's scaled.
+            let (sr, wr) = if round % 10 == 0 {
+                cross = 0;
+                (
+                    sl.iter().map(|v| v * 3).collect::<Vec<_>>(),
+                    wl.iter().map(|v| v * 3).collect::<Vec<_>>(),
+                )
+            } else {
+                (sr, wr)
+            };
+            let ex = |t: &[i64]| sum(t.iter().map(|&v| v as f64));
+            let want = cross.signum() as i32;
+            let got = order(&ex(&sl), &ex(&wl), &ex(&sr), &ex(&wr));
+            assert_eq!(
+                got, want,
+                "round {round}: {sl:?} / {wl:?} against {sr:?} / {wr:?}"
+            );
+            match want {
+                0 => zero += 1,
+                1 => pos += 1,
+                _ => neg += 1,
+            }
+        }
+        assert!(zero > 100 && pos > 100 && neg > 100, "{zero} {pos} {neg}");
+    }
+
+    #[test]
+    fn a_product_a_double_rounds_is_formed_exactly() {
+        // (1 + 2^-30)^2 = 1 + 2^-29 + 2^-60: the double product drops the
+        // last term, which decides the order against 1 + 2^-29.
+        let a = 1.0 + 2f64.powi(-30);
+        let b = 1.0 + 2f64.powi(-29);
+        assert_eq!(a * a, b, "the double product rounds the 2^-60 away");
+        // `s_l w_r - s_r w_l` is `a a - b`, `2^-60` above 0.
+        assert_eq!(order(&[a], &[1.0], &[b], &[a]), 1);
+        assert_eq!(order(&[b], &[a], &[a], &[1.0]), -1);
+        let exact = sum([b, 2f64.powi(-60)]);
+        assert_eq!(order(&[a], &[1.0], &exact, &[a]), 0);
+    }
+
+    #[test]
+    fn a_product_that_overflows_is_no_order() {
+        // Weights and sums of 1e200 have cross products past the largest
+        // double: the sum is not a number, and a number that is not one
+        // orders nothing, as a tie of the means.
+        let big = 1e200_f64;
+        assert!((big * big).is_infinite());
+        assert_eq!(order(&[big], &[big], &[big], &[big]), 0);
+        assert_eq!(order(&[big], &[big], &[-big], &[big]), 0);
+    }
 }

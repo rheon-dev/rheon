@@ -11,6 +11,9 @@
 //!
 //! taken in the lower tail (`p ≤ ½`, negated for the upper one, `1 − p`
 //! being exact there), where `Φ(x)` has its digits.
+//!
+//! **Math library.** Calls `libm::erfc` (no platform counterpart on Rust's
+//! `f64`) and `libm::exp` for the Halley step of [`ndtri`].
 
 /// `ln x` for a finite `x > 0` in basic arithmetic, the same bits on every
 /// platform: `x = 2^k · f` with `f` in `[√½, √2)` read from the bits (a

@@ -24,6 +24,10 @@
 //! The inverse starts from the normal-approximation guess (both arguments
 //! at least 1) or the two tails' power laws, and takes Halley steps on `I`,
 //! each with the density `x^(a−1) (1−x)^(b−1)/B(a, b)`.
+//!
+//! **Math library.** Implements special functions (`ln B`, `I_x`, and
+//! `libm::tgamma`) with no platform counterpart on Rust's `f64`, using `libm`
+//! so callers' discrete tail tests agree across platforms.
 
 use super::LN_SQRT_2PI;
 use super::gamma::{bisect, ln_gamma, ln_gamma_1p, stirling_tail};

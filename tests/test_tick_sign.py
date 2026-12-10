@@ -258,12 +258,12 @@ def test_a_step_of_zero_across_a_resume_carries_the_sign(tmp_path: Path) -> None
     assert signed(df[2:], load_state=state).to_list() == [-1.0, -1.0]
 
 
-def test_a_row_of_weight_zero_moves_the_sign_as_any_row() -> None:
+def test_a_row_of_weight_zero_leaves_the_sign_state_unchanged() -> None:
     """Under a weighted spec's clock policy (``like=``), a row of weight 0
-    advances the clock and learns nothing in a model; its price is still the
-    stream's last price. The sign looks back only, so no weight touches it:
-    the signs are the call's without the weight, rows of weight 0 included,
-    the first row among them."""
+    counts in no clock and updates neither the previous price nor the carried
+    sign: every positive-weight row matches the sign over the stream with
+    zero-weight rows removed, while each zero-weight row reads the sign of its
+    price against the last positive-weight row."""
     df = ticks(21, n=200).with_columns(
         w=pl.Series([0.0 if i % 7 in (0, 3) else 1.0 for i in range(200)])
     )
@@ -279,5 +279,9 @@ def test_a_row_of_weight_zero_moves_the_sign_as_any_row() -> None:
     lent = rp.stream.with_windows(df, s=rp.ops.tick_sign("price"), like=spec)
     assert isinstance(lent, pl.DataFrame)
     assert df["w"][0] == 0.0
-    assert_series_equal(lent["s"], signed(df))
-    assert_series_equal(lent["s"], df.select(s=polars_tick_sign(pl.col("price")))["s"])
+    assert lent["s"][0] is None
+    assert lent["s"][1] is None  # first positive-weight row starts the series
+    pos = df.filter(pl.col("w") != 0.0)
+    lent_pos = lent.filter(pl.col("w") != 0.0)
+    assert_series_equal(lent_pos["s"], signed(pos))
+    assert_series_equal(lent_pos["s"], pos.select(s=polars_tick_sign(pl.col("price")))["s"])

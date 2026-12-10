@@ -46,7 +46,11 @@ functions or window operators, outside the `Moves:` grammar.
   the pre-pass or without: a group whose rows could pass the line reads the
   sum after each row, the bank's copy refusing the chunk whole at the row
   that passes it, and a group no copy ran first goes a row at a time
-  through its instances. A refusal names the parts and their sum at that
+  through its instances. A child that reads its parent's coefficients is
+  read the same way, its parent's rows replayed first. `drain_to` is held to
+  the count too: each row it releases leaves the held rows and enters the
+  instances, so a copy runs the drain first wherever it could pass the line,
+  and a drain that would is refused whole. A refusal names the parts and their sum at that
   row and the least `max_state_bytes` that takes it; the notice is said once
   a group, at half of what the cap leaves. Each instance's settings-sized
   part is checked at the call against what is left over the instances
@@ -61,6 +65,81 @@ functions or window operators, outside the `Moves:` grammar.
   holds those values (rule 5's fifty-fifth exception: the frozen
   `bank_conformal_scores` and `bank_calibration_clock_embargo` re-save with
   them, nothing else moved); every earlier state loads and goes on.
+
+- **A feature that only jitters within a few rounding steps of one value has
+  no spread** (PLAN 602): a deviation within `8ε` of the larger of the value
+  and its mean is read as none in that feature's own variance, in every
+  model that standardizes a feature (`ewridge`, `lasso`, `huber`,
+  `quantile`, `sgd`, `pa`, `ftrl`, `kalman`, `deco`, `kmeans`, `micro`),
+  `ew_cov`'s variances, a target's own spread and `ewm_moments`' central
+  moments. Such a feature, `1 ± 1e-15` say, kept a variance of about `1e-31`
+  of its level squared, and when it then moved by 1 a standardizing model
+  read a move of `1e15` standard deviations: its prediction at the move
+  reached `1e11` to `1e30`. It now has a variance of exactly 0, and every
+  model predicts on it what it does on a feature held at one value. A
+  co-moment between two features or with a target, and a mean, take the
+  whole deviation, so a feature that moved and then holds keeps the slope it
+  learned at every level. `sgd` and `pa` read a feature with no spread as
+  no information (`z = 0`), as `expectile` gives a constant feature a
+  slope of 0: they learn nothing from it until it varies, and their
+  coefficient on it stays where it was. A spread of a few hundred rounding
+  steps or more is read as before. The release comparison moves no bit. A
+  saved state goes on from the variances it holds, which new jitter no
+  longer adds to.
+
+- **The spec builders give a conformal interval whose targets arrive late
+  `conformal_rate="auto"` by default** (PLAN 603): under `embargo`,
+  `label_clock` or a formula target, the interval's step shrinks with the
+  rows waiting for their targets, `0.05 / (1 + 0.1 · g · n̄)`, where a fixed 0.05 overshoots
+  once more than about 50 rows wait at 90%. Measured from the bank's own
+  intervals on the generated grid of 96 streams at 90%, 0.05 holds its
+  coverage at a width within 10% of the best fixed step on 72, losing every
+  long delay, and `"auto"` on all 96. With no row waiting `"auto"` is 0.05 to
+  the bit, so a spec without a delay is written without the key, as before,
+  and moves no bit. A bank saved by an earlier release keeps 0.05: its specs have no `conformal_rate`, and a spec without
+  the key, written by hand or in a TOML file, is the fixed 0.05 as before.
+  To load such a bank against specs built today, pass `conformal_rate=0.05`
+  to the builder. Moves: `*.lo_*`, `*.hi_*`, `*.coverage_*` (a builder's
+  delayed spec that left `conformal_rate` out).
+
+- **The Arrow export's strings leave as `large_string`** (PLAN 483/484, the
+  export trap): `fit_predict_arrow` and `predict_arrow` hand `withheld_reason`
+  and `ew_class`'s labels out as a dictionary of `large_string` names over
+  `uint32` keys, as polars' own `Series.to_arrow()` gives a categorical, and
+  any string column as `large_string`. They were `string_view`, which
+  pyarrow 25 could not cast to a string (it has no `take` of a view array by
+  `uint32` keys) and ClickHouse 24.8 refused. The keys, the field metadata
+  that makes polars read an `Enum`, and every value are as before.
+
+- **`glm` measures each slope's penalty in its feature's spread about its
+  mean, by default** (PLAN 607): `standardize`, with `ewridge`'s meaning,
+  `True` for a spec the Python builder makes unless told otherwise. The
+  first release's penalty, each feature's mean square about 0, was free of a
+  feature's scale but not of its level: a feature at `10_000 ± 1` was held
+  `10⁸` times too hard, which the docstring asked the user to cure by
+  centring it. `True` is free of both: the refit's batch fit of `x` and of
+  `x + c` agreed to 5e-14 of a coefficient at shifts up to `10⁴` spreads, and
+  is scikit-learn's `PoissonRegressor`, `GammaRegressor` and
+  `TweedieRegressor` on `StandardScaler`'s columns, mapped back (to 1e-7 at
+  the refit's commit). A feature constant over its rows so far has no spread
+  and takes the unit penalty `R` until it varies. `False` is the raw-unit
+  ridge, those libraries' own penalty; `None` is the first release's form,
+  and is what a spec written as a dict, JSON or TOML without the key means,
+  so a bank saved by 2.1.0 loads with the specs it was saved with, or with
+  `standardize=None` in its `glm` specs, and continues to the bit, its new
+  groups too. Loaded with a `glm` spec the builder now makes, it is refused,
+  naming `model.standardize`: the two are different fits. Its cost is a
+  weak penalty early on a feature that arrives sorted: until it has ranged
+  its spread is small, and so is its penalty. The gap of the online fit to
+  statsmodels' unpenalized batch fit under the inverse link on a sorted
+  covariate grew from 0.46 to 0.47 standard errors at worst over 20 seeds,
+  and from 0.25 to 0.34 at the 95th percentile, beside the curvature rescale
+  of the inverse and power links (the oracle ledger's
+  `canonical_links.covariate_order`). Under `True` each target keeps each feature's
+  mean beside its spread, `8 · features` bytes a target; under `False` the
+  penalty does not move, so no row re-solves the fit for it. Outputs move
+  for a feature whose mean is not 0 against its spread (on a centred
+  feature the two measures are nearly the same). Moves: `glm.*`.
 
 - **A weight is exactly 0 or between `1e-100` and `1e100` in magnitude, and
   a float clock at most `1e100`** (PLAN 657): the range is stated once, in
@@ -106,6 +185,76 @@ functions or window operators, outside the `Moves:` grammar.
   the type's zero under a masked value, as a Polars frame built from
   options does: a window run saves the rows it holds as they lie, so the
   value a caller left under a null changed its state's bytes.
+
+- **`rp.stream.merge(group_close="monotone")`** (PLAN 595; review 584,
+  P6-10): where the `group` key only grows in the merged rows, such as a
+  day, a row of a greater key closes every group below it, its last clock,
+  carried values and bytes dropped and its stale-row count kept in the
+  state's total, so the state holds one key's group however many keys the
+  streams run through (a day's group is about a hundred bytes, which
+  without the close accrued a group a day). Keys must come in ascending
+  order across the merged rows, as numbers for an integer column and as
+  text otherwise; a lesser or null key is refused, naming the stream and
+  its row, the same at any chunking. The rows are the rows without the
+  close, to the bit. The state keeps the greatest key and the closed
+  groups' stale rows, two fields written only under the close, so a merge
+  without it writes the bytes it did; a state is loaded only under the
+  close it was saved with, as `refresh_time`'s is. Its frozen fixture is
+  `merge_monotone`. Moves no output.
+
+- **`solve_every` and `max_rows_between_solves` on `glm`** (PLAN 607):
+  the coefficients held between solves, as in `ewridge` and `expectile`.
+  Each row is predicted and scored at the last solve's fit; `G` takes its
+  curvature as on every row, and its step, held by `max_step` and the log
+  link's exact step read from the last solve's factor (two triangular
+  solves in place of two factorizations), joins the next solve's. A solve
+  re-solves the fit at the penalty the features have moved it to and takes
+  the rows' summed step: one Fisher-scoring pass over the rows since the
+  last. A target joins the schedule once its level is identified and its
+  refit has run or been given up. A block of rows that holds a sixteenth of
+  the fit's information brings a solve whatever the clock: without it a
+  burst of 3,000 rows at `e` times the stream's mean inside one period
+  carried a Poisson intercept 0.4 past the truth in one step. Held to a
+  longhand of the definition by an independent LU (with and without decay,
+  the penalty fixed and moving), to statsmodels' batch fit (within 0.02
+  standard errors of the per-row path's own gap at 10,000 rows, 0.004 at
+  100,000; Poisson, Gamma, Tweedie at 1.5, 2.5 and 3), with no coefficient
+  past 10 on a target 1000 times its draw in 100 seeds a family at a solve
+  every 5, 25 or 100 rows. Refused under the inverse and power links, whose
+  exact row step keeps the fit where it gives a mean. Left out, every row
+  steps the fit as before; a state without the setting writes none of it.
+
+- **`standardize` on `expectile`** (PLAN 607), with `ewridge`'s meaning:
+  `True`, the default, measures each slope's ridge in its feature's own
+  spread, the fit the model has always made (to the bit); `False` measures
+  it in the features' raw squared units, so a feature's scale moves its fit,
+  as `ewridge(standardize=False)` does, and keeps no feature moments. The
+  default differs from `ewridge`'s, as `kalman`'s, `sgd`'s and `pa`'s do. At
+  `expectile=0.5` every row's squared error is halved and the penalty is
+  not, so `expectile(ridge=r)` is `ewridge(ridge=2r)` with the same
+  `standardize`, held by a test on both values, with and without an
+  intercept. `False` is scikit-learn's `Ridge(alpha=ridge * V)` on a
+  window's rows at their sides' weights.
+
+- **`solve_every` and `max_rows_between_solves` on `expectile`** (PLAN 607),
+  with `ewridge`'s, `huber`'s and `quantile`'s meaning: the clock units, or
+  the rows with weight, between two solves of each target's fit from its
+  sums, a duration on a temporal clock, `0` every row and `inf` never on the
+  clock; a given `solve_every` starts with a first period that also solves
+  by the weight's share. Left out, every row solves, as before, so every
+  output and saved state of a spec without them is the same to the bit (where
+  `ewridge` defaults to a schedule by weight). Between solves each row is
+  predicted and judged above or below the fit at the last solve's
+  coefficients; a target with no fit yet is solved on each of its rows; the
+  first rows' refit runs when it comes due. Under a window the exact refit
+  runs on the schedule's rows alone. Held to statsmodels' `RLM` with
+  `MQuantileNorm` (a window's fit at each solve, the first rows' refit) and
+  `WLS` (each solve at one half), to the batch fit's sampling error under
+  decay with a solve every 25 rows, and to a longhand recursion solved by an
+  independent LU every `k` rows. A state with the schedule writes it (two
+  settings and the schedule's place); one without writes none, so no saved
+  state changes.
+
 - **`ties="instant"|"prefix"` on every window operator** (PLAN 675):
   `ewm_mean`, `ewm_sum`, `ewm_rate`, `ewm_quantile`, `ewm_var`, `ewm_std`,
   `ewm_moments`, `ewm_profile`, `rolling_max`, `rolling_min`,
@@ -148,8 +297,62 @@ functions or window operators, outside the `Moves:` grammar.
   period on a DST day counts the real time it holds. Held minute by minute
   to `exchange_calendars`' sessions of the NYSE, Hong Kong and the CME over
   2005-2024, which is a new test-only dependency.
+- **`Bank::drain_to(clock)` / `ModelBank.drain_to(clock, *, spec=None, group=None)`**
+  (PLAN 609). Advances each selected stream's clock to `clock` without feeding
+  a sentinel row, releasing and learning every held row whose `embargo` or
+  `label_clock` wait has matured while leaving `rows_fed` unchanged and
+  learning nothing else. Supports floating-point, integer, `Date`, `Datetime`
+  (naive and timezone-aware), `Duration`, and row-count clocks; runs in
+  topological order for `prior_from` hierarchies; preserves bit-for-bit
+  parity with uninterrupted continuation streams when real rows later arrive
+  at or past `clock`; and validates clock types, monotonicity, and state caps
+  atomically before mutating any stream. Zero output moves, zero extra state
+  bytes (`SCHEMA_VERSION = 72`).
+- **`ModelBank.check()` warns on delayed conformal feedback (`conformal_delay`)**
+  (PLAN 603). When a spec sets `conformal` with a fixed numeric `conformal_rate`
+  under `embargo` or `label_clock` and the delayed loop gain `rate * g(alpha) * n`
+  reaches `1.0` (where intervals begin to overshoot and widen), `check()` emits a
+  `conformal_delay` warning recommending `conformal_rate="auto"` or the damped
+  fixed rate `rate / (1 + rate * g(alpha) * n / 0.5)`. Zero output moves, zero
+  extra state bytes.
 
 ### Fixed
+
+- **The tree, ensemble and shard-merge models in `rheon-core`: review fixes**
+  (PLAN 615-621, 528; review 2026-12-09). These models are not yet in the
+  bank, so no bank output and no state fixture moves; only `rheon-core`'s
+  Rust interface changes. The Hoeffding Adaptive Tree judges a change's
+  direction by ADWIN's estimate before the row against the newer part's mean
+  after the cut, as MOA and river do (it missed a rise from 0.1 to 0.3 on 12
+  of 20 seeds). AMRules averages its anomaly score over the features beyond one
+  standard deviation only, so its threshold means the same at every feature
+  count; its default `anomaly_threshold` is now `-ln(1 + e^0.75)`, river's
+  -0.75 on log-odds read on `ln p`, and skipped rows stay out of the fallback
+  mean. The ensembles count a member's whole state against `max_state_bytes`
+  (a `ewridge` member's Gram was left out), gate `min_weight` on the labelled
+  weight per target, carry a weight-0 row's clock step, and train a member
+  once at weight `w*k` instead of `k` times (bagging and boosting alike, so a
+  row's cost no longer depends on the stream's history). `set_state_cap`
+  returns a `Result` and refuses a cap below `min_cap_now()` rather than leave
+  a state that will not reload. Restored ADWIN detectors are checked against
+  the configuration. The shard merge centres its covariance exactly (at an
+  offset of 1e8 it read 2.0 where the answer is 1.015) and keeps the pooled
+  residual variance. ADWIN's cut test reads `ln` from the `libm` crate, so
+  every platform cuts at the same row; no output or fixture moved.
+
+- **`expectile`'s exact fits give a constant feature no slope** (PLAN 607):
+  the first rows' refit and a window's refit read each feature's spread by
+  two passes over the rows they hold, and of a feature constant over them
+  the rounding of its weighted mean left about `1e-33` (at a level of 0.1),
+  a penalty of next to nothing on a slope the rows cannot tell from the
+  intercept: it took −37 where the docstring promises 0, the intercept
+  making up the difference, so predictions on those rows stood and a row
+  where the feature then varied was predicted from the wild slope. Such a
+  spread is now exactly 0, as the one pass's running recursion already
+  gave it, and the slope takes the unit penalty. Held on both sides of the
+  row where the feature first varies against the penalized fit of the rows
+  by an independent LU. Moves: `expectile.*` on streams with a feature
+  constant over a refit's rows.
 
 - **`expectile`'s one pass reads its penalty at the rows' own weights**
   (PLAN 678). Under a ridge, each slope's penalty is `ridge` times the
@@ -848,6 +1051,19 @@ functions or window operators, outside the `Moves:` grammar.
   tie, as the clock's checks do; a copy that passes within a run of rows is
   run again a row at a time to find the row, a cost paid only on a refusal.
   The chunk refused is the same, and no output moves.
+- **A `seqtest` that compares two specs is held to its `max_state_bytes`
+  before the chunk is learned** (PLAN 595): a chunk whose rows would take
+  its held rows past the cap was refused only after the specs it compares
+  had learned the chunk, so the bank stopped (`is_broken`) and had to be
+  loaded from its last save. Its inputs are the compared specs' residuals,
+  which the bank makes as those specs learn; the pre-pass now makes them on
+  copies of the two specs, by the run's own steps, before its copy runs, as
+  it already made a `prior_from` child's priors from copies of its
+  ancestors. The chunk is refused whole, nothing learned and the bank as it
+  was, and loads under a larger cap. Only the groups whose rows an at-risk
+  spec reads are replayed, for a comparison's sides and a child's ancestors
+  alike (it was every group of each ancestor). The run's own check stays
+  behind it. No output moves.
 - **`refresh_time` refuses a state saved under another `group_close`**
   (PLAN 654, IMP-23 (2)): the file does not say whether the monotone close
   was on, and a state saved under it and loaded without it never closed a
@@ -1328,9 +1544,234 @@ functions or window operators, outside the `Moves:` grammar.
   moments made the pool NaN. Helpers move: `rheon.gram.merge`, beside a part
   of weight 0, by a rounding (the other parts' moments are kept as they
   are, not multiplied by their weight and divided again).
-
+- **`hoeffding_tree_classifier` no longer withholds `not_identified` (`NaN`)
+  when Gaussian naive Bayes log-densities overflow to `-inf` on sparse or
+  tiny-variance features** (PLAN 608, schema-72 part). Under
+  `merit_preprune = True`, when a feature's `log_pdf` overflows to `-inf` for
+  every seen class on a row, a cold fallback omits that feature from every
+  class's sum (preserving shared terms and matching `river` on the remaining
+  features), and if cross-feature `-inf` still leaves no finite score the leaf
+  falls back to its majority class shares without crediting `nb_correct`.
+  Ordinary streams where log-densities stay finite are bit-identical, with zero
+  extra state bytes (`SCHEMA_VERSION = 72`). Speed on x86-64 (`AMD EPYC 9B14`,
+  release, `7x` ABBA with identical-binary control, default and 64-byte-aligned
+  layouts, load `3.34 -> 3.36`): `htc_dense_k5_c3` `1.0025x / 1.0010x`,
+  `htc_dense_k20_c2` `1.0099x / 1.0017x`, `htc_dense_k70_c2` `0.9989x / 1.0030x`,
+  `htc_sparse_k20_c2` `1.0122x / 1.0129x` (`SAME_BITS`, `0` extra bytes; arm64
+  timing owed at merge). Moves: `hoeffding_tree_classifier.*` only on rows
+  where every seen class's naive Bayes log score previously overflowed to
+  `-inf` under `merit_preprune = True`.
+- **Windowed `ddsketch`, `power_variation`, and `realized` report the shared
+  weight to the bit for targets present on every row in the window** (PLAN 599,
+  schema-72 part). In windowed `ddsketch` (`target_n[j] == ring.w.len()`) and
+  windowed `power_variation` / `realized` (`s.held_len() == w.rows.len()`), an
+  in-step target now reports the window's shared `w_sum` / `w.weight()` directly
+  in `target_n_eff_into` and `Step::target_n_eff` (and gates `min_weight` on it
+  in `power_variation` / `realized`), so `weight_sum_<target>` matches
+  `weight_sum` to the bit and `Step::share_weights()` avoids carrying a
+  duplicate vector even after a `sum_again` cancellation resum or an aged-out
+  missed row; `Window::drop_oldest` in `power_variation` and `realized` also
+  re-sums `(w_hi, w_lo)` on `lost` / `f64::MAX` eviction, matching `Series::take`.
+  Zero extra state bytes (`SCHEMA_VERSION = 72`), zero moves on
+  `scripts/compare_release.py --against 2.1.0`, and all `49/49` core and `28/28`
+  polars `state_fixtures` pass unchanged. Speed on x86-64 (`AMD EPYC 9B14`,
+  release, 5x ABBA with identical-binary control, default and 64-byte-aligned
+  layouts, load `1.75 -> 1.63`): windowed `ddsketch` `1.036x / 1.024x`,
+  windowed `power_variation` `1.036x / 1.037x`, windowed `realized`
+  `1.011x / 1.014x` (`SAME_BITS`, `0` extra bytes). Arm64 timing owed at merge.
+  (`holt`, unwindowed `power_variation`/`realized`, and `ew_class` require
+  persisted `in_step` flags under `SCHEMA_VERSION` `72 -> 73`.)
+- **`dist_fit` start handles half-tied lattice / zero-inflated data without stalling at `MAD == 0` or going quadratic**
+  (PLAN 610, part 1). In `dist_fit::start::Start::fit`, when at least half of
+  buffered weight sits at one value (`MAD == 0`) and Kish sample size exceeds
+  4 (`kappa < 0.25`, provably unreachable on distinct continuous values), the
+  initial scale now falls back to `sqrt(pi/2) * E[|y - loc|]` so families with
+  a finite continuous MLE (such as `skewt` and `ged` on 60% zero-inflated or
+  coarse-tick streams) start cleanly instead of stalling forever, while
+  degenerate or constant multi-row buffers back off geometrically and waiting
+  rows with no warm candidate return before `make_contiguous()` and weight
+  scans (`O(1)` amortized instead of `O(N^2 log N)`). Continuous streams and
+  all `49/49` core and `28/28` polars `state_fixtures` are bit-for-bit
+  identical to 2.1.0 with `0` extra state bytes (`SCHEMA_VERSION = 72`). Speed
+  on x86-64 (`AMD EPYC 9B14`, release, 5x ABBA with identical-binary control,
+  default and 64-byte-aligned layouts, load `1.78 -> 1.52`): continuous `t`
+  `0.996x / 1.004x` (`SAME_BITS`), continuous `skewt` `0.996x / 1.002x`
+  (`SAME_BITS`), 60% zero-inflated `t` (`n = 4,000`) `0.737x / 0.729x` (`1.37x`
+  faster; `2.29 us/row` flat through `n = 16,000`), constant `t` (`n = 4,000`)
+  `0.005x / 0.005x` (`218x` faster, `66.9 -> 0.31 ms`). Arm64 timing owed at
+  merge.
+- **`quantile` refit converges on sparse tail bands, oscillating bands, and
+  zero-inflated or binary targets** (PLAN 604). The stated contract that a
+  refit running to `REFIT_PASSES` increments `solve_failures` stands, while the
+  four mechanisms that caused false cap hits are resolved: (1) sparse bands
+  (`inside < k`) staying in `Pass::Majorize` for 16 consecutive passes switch
+  to a Levenberg-Marquardt blended Newton step with exact `F_h` gradient and
+  line search; (2) consecutive halved line-search steps stalled at
+  `tol + REFIT_ROUNDING * size` stop instead of spinning on an undamped
+  proposal; (3) the recomputed band half-width `h = width * MAD(|r|)` freezes
+  to minimize fixed-`h` convex `F_h` on non-contracting 2-cycles (`8`
+  consecutive reversals with `|dh| >= 0.99 |prev_dh|`), geometric scale
+  collapse onto a point-mass face (`s <= REFIT_TOL * s0` with
+  `s > 0.01 * prev_s`), exact zero MAD mid-refit (with RMS start fallback when
+  initial MAD is 0), or `REFIT_PASSES / 2`; and (4) the final sums rebuild
+  retains the frozen/last band rather than resetting to OLS on zero MAD
+  (eliminating up to `178x` excess check loss on binary tail quantiles). Over
+  `3,456` streams (8 data families, `p = 1..15`, `tau = 0.01..0.99`,
+  `half_life in {50, 200, inf}`, `standardize in {False, True}`), cap hits drop
+  from `332 / 3,456` (`9.6%`) to `0 / 3,456` (`0.0%`). Ordinary converging
+  streams and all `49/49` core and `28/28` polars `state_fixtures` remain
+  bit-for-bit identical to 2.1.0 with `0` extra state bytes (`SCHEMA_VERSION =
+  72`). Speed on x86-64 (`AMD EPYC 9B14`, release, 5x ABBA with
+  identical-binary control, default and 64-byte-aligned layouts, load
+  `2.01 -> 1.21`): ordinary `k = 3` `0.968x / 0.963x` (`465 -> 450 us`,
+  reusing `absr`), ordinary `k = 15` `1.006x / 1.005x` (level, same bits),
+  sparse tail `k = 15, tau = 0.01, hl = 50` `0.496x / 0.495x` (`2.0x` faster,
+  `fails 5 -> 0`), zero-inflated `k = 3` `0.149x / 0.152x` (`6.7x` faster,
+  `fails 20 -> 0`). Arm64 timing owed at merge.
+- **`rp.stream.with_windows(..., like=spec)` counts no zero-weight row** (PLAN
+  594). When `like=` names a spec with a `weight` column, a row whose weight is
+  `0.0` (including `-0.0`, excluding every nonzero positive weight down to the
+  smallest normal/subnormal) now reads every backward window family (plain,
+  moments, extrema, exact order, cross-group, profiles, STL/MSTL seasonals) and
+  every row operator (`increment`, `tick_sign`, `run_length`, `clock_lag`,
+  `clock_drift`, `clock_step`) through a read-only query path at its own clock
+  and phase without entering any window, advancing any clock, creating unseen
+  groups, tripping `max_state_bytes` / `max_total_bytes`, or emitting state
+  warnings; forward windows remain null (`accept = false`). Positive-weight
+  rows match the zero-weight-removed stream to the bit across chunkings and
+  `save_state` / `load_state`. Streams without `like=weighted_spec` (and chunks
+  with no zero-weight rows) are bit-for-bit identical to 2.1.0 with `0` extra
+  state bytes (`SCHEMA_VERSION = 72`, `WINDOWS_VERSION = 15`). Speed on x86-64
+  (`AMD EPYC 9B14`, release, 7x5 ABBA with identical-binary control, default
+  and 64-byte-aligned layouts, load 1.8-2.4): ungrouped plain `0.997x / 0.994x`,
+  grouped plain `1.013x / 0.988x`, weighted `like=` all-positive
+  `1.001x / 1.014x`, grouped cross `1.027x / 1.036x` (level under two-layout
+  rule), grouped profile `0.995x / 1.028x`; weighted `like=` with 20%
+  zero-weight rows `1.668x / 1.687x` (`265 -> 443 ns/row`) for exact read-only
+  queries. Arm64 timing owed at merge. Helpers move: `rp.stream.with_windows`
+  (only on zero-weight rows under `like=` a weighted spec).
+- **`glm` under the inverse and power links re-reads the past rows' curvature
+  after each pooled step** (PLAN 593). After the refit commits, a fit that
+  moves far (a diluting early outlier past the refit cap, or a level shift
+  without decay) kept past rows' curvature `W(η) = η^(−p/(p − 1))/(p − 1)²`
+  frozen at the fit that scored them, lagging the batch fit by about
+  `½ ln(N/n₀)` in `ln μ`. On each pooled deviance step (`w/(w + n) ≤ 1/16`),
+  the decayed Gram `λ G` is now rescaled by
+  `(β₀' (λ G) β₀ / β₁' (λ G) β₁)^(p / (2 (p − 1)))` before adding the row
+  (`0` extra state, exact for Gamma's identity `β' G(β) β = Σ vᵢ` and any
+  uniform scale move `β → c β`), while extrapolated rows (`w/(w + n) > 1/16`)
+  and out-of-domain steps stay on the unrescaled quadratic step. Over the
+  20-seed canonical grid against statsmodels (`first_y_huge` past a 512-row
+  cap), median prediction drift drops from `0.92` to `0.19` (near the
+  `ln(3000/2500) = 0.18` batch floor), worst drift from `5.26` to `1.89`,
+  median SE gap from `0.57` to `0.026`; on a 10x level shift past 512 rows,
+  worst SE drops from `13.4` to `1.18`; `outlier_at_row_1500` (50 seeds) and
+  `rare_category_near_0` (100 seeds) both tighten; log and logit links are
+  bit-identical. Over the whole canonical grid (20 seeds a case, on arm64,
+  against the build before it) the coefficient gap to statsmodels falls on
+  13 to 19 seeds of 20 in every case it was read on, its median and its sum
+  with it. The cost the grid measures: the grid's 95th percentile of
+  `covariate_order` (0.232 to 0.253 standard errors) and `eta_to_the_edge`
+  (0.273 to 0.319), whose worst seeds fall (0.459 to 0.452, 0.412 to 0.355)
+  and whose order among the seeds the rescale reshuffles; the worst seed's
+  prediction drift under zero weights (0.0137 to 0.0148, its median level);
+  and one more null row on one seed of `outlier_at_row_1500` (67 to 68),
+  the row after a target 1,000 times its mean, where the rescaled curvature
+  holds the fit at the domain's edge a row longer. The rescale is first-order
+  exact on a level move and leaves only the non-uniform part of a move, where
+  frozen curvature left all of it. Speed on x86-64 (`AMD EPYC 9B14`, release, 7x5 ABBA with
+  identical-binary control, default and 64-byte-aligned layouts, load
+  1.6-2.0): Gamma inverse `k = 2` `1.100-1.113x` (`191-194 -> 213 ns/row`),
+  `k = 20` `1.067-1.074x` (`2.73-2.74 -> 2.92-2.93 us/row`), Tweedie power
+  `p = 1.5` `k = 2` `1.120-1.124x`, `k = 20` `1.063-1.068x`, `p = 3` `k = 2`
+  `1.077-1.079x`, Poisson log `k = 2` `0.990-1.000x` (bit-identical). Arm64
+  timing owed at merge. Moves: `glm.*` (inverse and power links after the
+  refit).
 
 ### Performance
+
+- **The resolution check costs a standardizing update up to about 5%**
+  (PLAN 602): one comparison a feature a row in `EwCov`'s update and in
+  `sgd`'s standardizing. Measured on an Apple M4 Pro, interleaved: `ewridge`
+  at 20 features without a solve 1.055x, at 5 features with a solve each
+  row 1.003x; `sgd` at 5 and 20 features 1.028x and 1.002x; `kalman` at 5
+  0.992x.
+
+- **A `prior_from` parent's coefficients are read in place, and its priors
+  serve every child as they are** (PLAN 662); every output and saved state
+  is the same to the bit. Each of a parent's rows read its whole fit twice
+  through a copy of it (`2 × (targets + 1)` allocations a row); the row is
+  now read into the capture directly, for every kind that can be a parent.
+  The priors a parent hands down were copied once more into each child's
+  row order; each child now reads them through its own rows. A bank of
+  several specs on one group column partitions the chunk once for the
+  column, not once a spec, and gathers the clock, session and weight
+  columns they share once. Measured natively (arm64, one thread, 200,000
+  rows in one chunk, the least of 3 runs, before and after interleaved
+  twice, load 12-14 from other builds): a parent over the stream and a
+  child grouped by 100 keys taking its prior from it, 883 to 842 ns a row
+  (0.95), 6.84 to 2.84 allocations a row, 1,362 to 1,122 bytes asked a
+  row; with two children 1,389 to 1,350 ns (0.97), 9.68 to 5.68
+  allocations, 1,859 to 1,498 bytes; four specs on one group column of
+  1,000 keys level in time (1,917 to 1,932 ns, within the runs' spread),
+  1,818 to 1,744 bytes asked a row. The child's own cost, a solve each row
+  toward a prior that moves each row, is unchanged: the pair is still 1.6
+  times the two specs unlinked (534 ns a row).
+- **A feature column the source holds in several chunks is no longer joined
+  into a copy of itself** (PLAN 663); every output and saved state is the
+  same to the bit. A frame reaches the bank in several chunks per column
+  whenever the source's pieces are smaller than the chunk the bank is fed: a
+  Parquet file written with Polars' default row groups (262,144 rows) read
+  in 100,000-row chunks (60% of the chunks, two arrays each), row groups of
+  65,536 rows or fewer (every chunk), and the second bank of a chain (91% of
+  its chunks, 8 or 9 arrays: the first bank's output in 1 MiB slices). The
+  bank joined each such column into one array before reading it, a copy of
+  every feature, target and clock column of the chunk. The features, the
+  bulk of the bytes, are now read across the arrays where they lie, and only
+  the target, weight, clock and keys are still joined. Measured (arm64, Python,
+  `sgd` without decay, 100,000-row chunks of two arrays each, the same
+  chunks joined first as the control; one million rows, best of 7, load 10):
+  the cost of the chunks was 0.9% at 2 features, 2.5% at 8, 4.8% at 50, and
+  `ewridge` at 8 1.4%; it is 0.0-1.2% now. A Parquet file at Polars' default
+  row groups, 2,000,000 rows, 8 `sgd` features, best of 4, 4 interleaved
+  rounds: 307-329 ms before, 302-315 after, peak resident memory 746-1,044 MB
+  before, 690-732 after; the chain of two such banks 379-405 ms before, 376-407
+  after (no change), 818-844 MB before, 743-768 after. A column of one chunk
+  is level within its noise of 1-2%, 6 interleaved rounds, the best of each
+  (`sgd` at 2, 8 and 50 features: 136.8 / 140.0 / 293.7 ms before, 138.0 /
+  140.4 / 291.9 after). Not timed on x86. For Rust callers, `ArrowCol` gains
+  `Parts` (a feature in several arrays) and `NumArray` gains `F64`, both in
+  enums that were already `non_exhaustive`. `rp.stream.with_windows`,
+  `bars`, `refresh_time` and `merge`, given frames and so returning a frame,
+  no longer cut each chunk's output into the 1 MiB slices that bound a lazy
+  query's frames in flight (they bound nothing when the result is held
+  whole): the result comes back in the chunks the stream made.
+
+- **`glm` with `solve_every`** (PLAN 607): on the per-row path a row
+  factors the `k × k` system twice (the re-solve at the moved penalty and
+  the row's step); on a schedule it takes two triangular solves against the
+  last solve's factor and the update of `G`, and a solve the two
+  factorizations. Measured as the `expectile` entry below (arm64, load
+  13-16, two threads, best of five; Poisson, log link, the default adaptive
+  refit, half-life 1,000), in ns a row against every row, at `solve_every`
+  5 / 25 / 100 clock units: 5 features 401 -> 348 / 249 / 232; 20 features
+  3,674 -> 1,491 / 832 / 749; 50 features 25,493 -> 8,141 / 3,721 / 3,146.
+  The block's information line brings a solve about every `n_eff/16` rows
+  whatever the clock (90 rows here), which bounds the gain at long
+  cadences. `standardize=True` costs nothing beside `None` on every row
+  (3,674 against 3,727 ns at 20 features).
+
+- **`expectile` with `solve_every`** (PLAN 607): a row's update of the sums
+  takes O(k²) and a solve O(k³), so spacing the solves cuts the row's cost
+  to about the update's. Measured on arm64 (an M4 Pro shared with other
+  builds, load 11-17, two threads, best of five), the model stepped as the
+  bank steps it, `expectile=0.9`, half-life 1,000 on a clock of 0.5 to 2
+  units a row, in ns a row against a solve on every row: 5 features 154 ->
+  78 / 53 / 48 at `solve_every` 5 / 25 / 100 clock units (about every 4 /
+  20 / 80 rows); 20 features 1,814 -> 582 / 283 / 221; 50 features 14,181
+  -> 3,914 / 1,538 / 1,092. A window of 500 rows at 5 features, refit
+  exactly at each solve: 25,843 -> 14,901 / 5,270 / 2,336 at `solve_every`
+  2 / 10 / 50. Without `solve_every` the model runs the code it ran before.
 
 - **The stream operators stop copying per row and per chunk** (PLAN 661); every
   output and saved state is the same to the bit. `bars` kept each row's group
@@ -1464,6 +1905,79 @@ functions or window operators, outside the `Moves:` grammar.
   The pool of reused vectors holds at most the held rows' own vectors
   again (up to ~64 bytes a held row at four features and one target). No
   output, saved byte or refusal moves.
+- **Audited every production `libm::` call across `rheon-core` and `rheon-polars`
+  and moved `vector_ar.rs` and `vector_ar/reads.rs` to platform math** (PLAN
+  597). Added `crates/rheon-core/tests/libm_audit.rs` to inventory all
+  production `libm::` calls, lock each file's exact `libm` function set, and
+  require every kept module's `//!` docs to state its case under the four-case
+  rule (`docs/TESTING.md#the-math-librarys-last-bits`). Migrated the Granger LR
+  `ln_1p` and the read-only `Fpe` `exp` to platform `f64` methods (within 1 ulp
+  across platforms; `0` moves on `scripts/compare_release.py --against 2.1.0`,
+  no state change). `huber`'s `"andrews"` and `"ramsay"` weights keep `libm`:
+  they drive the redescending refit, whose convergence stop compares at the
+  rounding, and feed the Gram the state keeps.
+- **`pca(method="svd")` retires a Jacobi row cancelled to its rounding and
+  tracks row norms in place** (PLAN 681). Whenever the
+  stacked `(q + 1) x k` SVD matrix has more rows than its rank — always true
+  when `n_components + 1 >= k` (including `k = 3, n_components = 2`) and on
+  any rank-deficient stream — Hestenes' scale-invariant orthogonality test
+  could never stop on the dependent rounding residual, spinning to
+  `MAX_SWEEPS = 64` and driving the residual through hundreds of subnormal
+  operations on every row. `orthogonalize_rows_with_norms` now retires a row
+  the rotations cancel to within `k` roundings of its own length at the
+  start, `(k ε)² |r|²`, as exact zero, and any row whose square is below the
+  least normal double, and keeps the squared norms in place (`0` extra
+  state). The test is each row's own, not the matrix's scale, so a direction
+  small beside a far row keeps its digits through the rotation, as one-sided
+  Jacobi's relative accuracy gives them. Where the old sweeps already reached
+  exactly 0 the outputs are 2.1.0's to the bit; where they stopped on the
+  rounding residual, a cancelled row now holds an exact 0 where it held
+  rounding noise, and the components beside it move by rounding (1-2 ulps
+  in the frozen far-row state, whose components below the far one's
+  rounding, withheld as not separated, take other values). Speed (timed
+  with a floor at the matrix's scale, which the merge replaced by the row's
+  own; the sweeps a row are the same, 4.0 at `k = 3`, 2 components, over
+  4,000 rows, and 3.8 against 3.6 on rank-2 rows) on x86-64
+  (`AMD EPYC 9B14`, release, 7x5 ABBA with identical-binary control, both
+  default and 64-byte-aligned layouts, load 1.2-2.0): `k = 3, 2 components`
+  `0.053-0.055x` (`11.0-11.4 -> 0.60 us/row`, `18-19x` faster; Callgrind
+  `67,579 -> 6,170 Ir/row`), `k = 3, 2 components` rank-2 `0.046-0.047x`
+  (`21-22x` faster), `k = 3, 3 components` `0.058-0.059x` (`17x` faster),
+  `k = 5, 4 components` `0.087x` (`11.5x` faster), `k = 10, 2 components`
+  rank-2 `0.044-0.045x` (`22x` faster), full-rank `k = 3, 1 component` and
+  `k = 10, 2 components` level (`-5%` to `-9%` `Ir`), and `k = 20, 2
+  components` `0.916-0.917x`. Arm64 timing owed at merge. Moves: `pca.*`
+  under `method="svd"` on a stacked matrix of deficient rank, by rounding,
+  and its null components from rounding noise to 0.
+- **Shared linear dot product (`dot_aug`) uses four accumulators from four
+  features up** (PLAN 666). The inner dot product shared by `ewridge`, `ar`,
+  `rls`, `glm`, `lasso`, `huber`, `quantile`, `expectile` and `pa` summed
+  with one serial accumulator; from four features it now folds four
+  independent accumulators pairwise in one fixed IEEE-754 order on every
+  platform (both `step` and `predict` use it, including `pa`'s unstandardized
+  path). Below four features it keeps the exact left-to-right order of 2.1.0,
+  so every frozen state fixture loads, continues to the bit and re-saves
+  identically with zero extra memory. Against the 1,024-bit exact oracle
+  (`crate::oracle::exact::dot_aug`), errors stay within Higham's
+  `((k/4) + 4) ε (|b₀| + Σ |bᵢ xᵢ|)` bound (tighter than serial summation)
+  and within 1-2 ulps on ordinary streams (`compare_release.py --against
+  2.1.0`: 16 fields of `ar` moved by 1-2 ulps out of 8,306 fields). Speed on
+  x86-64 (`AMD EPYC 9B14`, release, 7x7 ABBA with identical-binary control,
+  both default and 64-byte-aligned layouts, load 1.5-3.2): `EwRidge::predict`
+  `0.78x` at `k = 20`, `0.51x` at `k = 100`, `0.43-0.44x` at `k = 200`,
+  `0.42x` at `k = 256`; end-to-end `pa` `0.75-0.77x` at `k = 200` and
+  `0.70-0.74x` at `k = 256`, 20-slot `ewridge` grid `0.89-0.94x` at `k = 100`
+  and `0.92-0.94x` at `k = 200`, 10-penalty `lasso` `0.93-0.95x` at `k = 100`
+  and `k = 200`, with no slowdown at any `k`. Arm64 timing owed at merge.
+  Moves: `ar.pred_*`, `ar.resid_*`, `ewridge.pred_*`, `ewridge.resid_*`,
+  `rls.pred_*`, `rls.resid_*`, `lasso.pred_*`, `lasso.resid_*`, `glm.*`,
+  `huber.*`, `quantile.*`, `expectile.*`, `pa.*`, `vector_ar.*` at four or
+  more features, by rounding (1-2 ulps on ordinary streams; `vector_ar`'s
+  frozen state to 17 ulps on a prediction near 0.1). A state saved by 2.1.0
+  holds sums its rows formed in one accumulator: it loads and goes on within
+  2e-15 of `1 + |value|` of 2.1.0's own continuation (measured at most
+  5.9e-16 on the kept `ar` and `vector_ar` states), not to the bit.
+
 ### Tests and documents
 
 - **The oracle ledger's wait-grid share takes the spread of two cases.**

@@ -502,7 +502,8 @@ impl FeatureMoments {
             .zip(x)
         {
             let d = crate::comp::dev(xi, *m, *l);
-            *v = a * *v + a * b * d * d;
+            let r = crate::comp::resolved(d, xi, *m);
+            *v = a * *v + a * b * r * r;
             if b > 0.0 {
                 crate::comp::add(m, l, b * d);
             }
@@ -540,7 +541,10 @@ impl FeatureMoments {
             }
             let mut col = self.start[i * s..(i + 1) * s].to_vec();
             let m = median(&mut col);
-            let mut sq: Vec<f64> = col.iter().map(|v| (v - m) * (v - m)).collect();
+            let mut sq: Vec<f64> = col
+                .iter()
+                .map(|&v| crate::comp::resolved(v - m, v, m).powi(2))
+                .collect();
             let mut ws = self.start_w[i * s..(i + 1) * s].to_vec();
             self.mean_long[i] = m;
             self.mean_long_lo[i] = 0.0;
@@ -549,7 +553,11 @@ impl FeatureMoments {
             return;
         }
         let d = crate::comp::dev(xi, self.mean_long[i], self.mean_long_lo[i]);
-        if self.var_long[i] == 0.0 && d != 0.0 {
+        // A deviation within a rounding of the two values is no move
+        // (`crate::comp::resolved`): it neither starts the reference over
+        // nor enters its variance.
+        let r = crate::comp::resolved(d, xi, self.mean_long[i]);
+        if self.var_long[i] == 0.0 && r != 0.0 {
             self.n_start[i] = 0;
             self.w_long[i] = 0.0;
             self.step_long(i, xi, w);
@@ -560,12 +568,15 @@ impl FeatureMoments {
         let wl_new = wl + w;
         let (a, b) = (wl / wl_new, w / wl_new);
         let cap = CLIP * self.var_long[i];
-        let d = if cap > 0.0 && d * d > cap {
-            cap.sqrt().copysign(d)
-        } else {
-            d
+        let clip = |d: f64| {
+            if cap > 0.0 && d * d > cap {
+                cap.sqrt().copysign(d)
+            } else {
+                d
+            }
         };
-        self.var_long[i] = a * self.var_long[i] + a * b * d * d;
+        let (d, r) = (clip(d), clip(r));
+        self.var_long[i] = a * self.var_long[i] + a * b * r * r;
         crate::comp::add(&mut self.mean_long[i], &mut self.mean_long_lo[i], b * d);
         self.w_long[i] = wl_new;
     }
@@ -662,6 +673,36 @@ impl SplitMix64 {
 mod tests {
     use super::*;
     use crate::clock::Decay;
+
+    /// A feature's reference without spread (five rows of exactly 1) takes
+    /// a row within the resolution of it (`1 + 2ε`) as no move: it is not
+    /// started over and its variance stays 0, while its mean takes the
+    /// whole deviation, unclipped, as every mean does. A row past the
+    /// resolution starts it over (docs/PLAN.md task 602).
+    #[test]
+    fn a_reference_without_spread_takes_jitter_in_its_mean_and_not_its_variance() {
+        let e = f64::EPSILON;
+        let mut m = FeatureMoments::new(1);
+        for _ in 0..START_ROWS {
+            m.absorb(&[1.0], 1.0);
+        }
+        assert_eq!((m.var_long[0], m.n_start[0]), (0.0, START_ROWS as u32));
+        m.absorb(&[1.0 + 2.0 * e], 1.0);
+        assert_eq!(m.var_long[0], 0.0, "jitter is no spread");
+        assert_eq!(
+            m.n_start[0], START_ROWS as u32,
+            "nor a move that starts over"
+        );
+        // The step `2ε/6` is under a rounding of 1: the pair keeps it.
+        assert!(
+            m.mean_long[0] == 1.0 && m.mean_long_lo[0] > 0.0,
+            "the mean took the deviation: {} {:e}",
+            m.mean_long[0],
+            m.mean_long_lo[0]
+        );
+        m.absorb(&[1.5], 1.0);
+        assert_eq!(m.n_start[0], 1, "a real move starts the reference over");
+    }
 
     /// The kept pair is the pair the two calls return, to the bit, whether
     /// kept or taken afresh (task 250): under a half-life, none, `lam < 1`

@@ -1361,6 +1361,27 @@ mod generated {
             contract(|| Glm::new(glm_cfg()).unwrap(), &rows, split)?;
         }
 
+        /// On a solve cadence after its refit, standardized, its first
+        /// period marked as a spec marks it (docs/PLAN.md task 607).
+        #[test]
+        fn glm_cadence(rows in stream(2, false), split in 0usize..60) {
+            contract(
+                || {
+                    let mut m = Glm::new(GlmCfg {
+                        solve_every: Some(3.0),
+                        max_rows_between_solves: Some(4),
+                        standardize: Some(true),
+                        ..glm_cfg()
+                    })
+                    .unwrap();
+                    m.set_first_period_by_share(true);
+                    m
+                },
+                &rows,
+                split,
+            )?;
+        }
+
         #[test]
         fn hawkes(rows in stream(2, false), split in 0usize..60) {
             contract(|| Hawkes::new(hawkes_cfg()).unwrap(), &rows, split)?;
@@ -1379,6 +1400,21 @@ mod generated {
         #[test]
         fn expectile(rows in stream(2, false), split in 0usize..60) {
             contract(|| Expectile::new(expectile_cfg()).unwrap(), &rows, split)?;
+        }
+
+        /// On a solve cadence, its first period by the weight's share
+        /// marked as a spec marks it.
+        #[test]
+        fn expectile_cadence(rows in stream(2, false), split in 0usize..60) {
+            contract(
+                || {
+                    let mut m = Expectile::new(expectile_cadence_cfg()).unwrap();
+                    m.set_first_period_by_share(true);
+                    m
+                },
+                &rows,
+                split,
+            )?;
         }
 
         #[test]
@@ -3085,6 +3121,7 @@ fn hoeffding_tree_regressor_cfg() -> HoeffdingTreeRegressorCfg {
         max_depth: None,
         min_weight: 0.0,
         max_state_bytes: None,
+        ..Default::default()
     }
 }
 

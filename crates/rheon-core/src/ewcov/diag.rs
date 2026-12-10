@@ -310,8 +310,9 @@ impl EwCovDiag {
             .zip(self.m_lo.iter_mut().zip(x))
         {
             let d = crate::comp::dev(xi, *mi, *lo);
-            let ab_di = a * b * d;
-            *vi = a * *vi + ab_di * d;
+            let r = crate::comp::resolved(d, xi, *mi);
+            let ab_di = a * b * r;
+            *vi = a * *vi + ab_di * r;
             if b > 0.0 {
                 crate::comp::step_toward(mi, lo, xi, d, a, b);
             }
@@ -397,7 +398,7 @@ impl EwCovDiag {
             .zip(self.m.iter())
             .zip(self.m_lo.iter().zip(x))
         {
-            let d = crate::comp::dev(xi, mi, lo);
+            let d = crate::comp::resolved(crate::comp::dev(xi, mi, lo), xi, mi);
             *vi = a * *vi + (b * d) * d;
         }
         self.precision_scale = if a <= 0.0 {

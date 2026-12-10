@@ -2661,6 +2661,7 @@ fn merge_cfg(by: bool) -> MergeConfig {
         restart: by.then_some(rheon_polars::Restart::Int(600_000_000_000)),
         restart_text: by.then(|| "10m".into()),
         skip_step_back: false,
+        monotone: false,
         carry: Vec::new(),
     }
 }
@@ -3413,6 +3414,11 @@ fn kinds() -> Vec<Kind> {
             run: windows_cross_run,
         },
         Kind {
+            name: "with_windows_like_weight",
+            first: like_weight::windows_like_weight_first,
+            run: like_weight::windows_like_weight_run,
+        },
+        Kind {
             name: "with_windows_exact_order",
             first: windows_exact_order_first,
             run: windows_exact_order_run,
@@ -3611,6 +3617,11 @@ fn kinds() -> Vec<Kind> {
             name: "merge_step_back_skip",
             first: step_back_fixtures::merge_step_back_skip_first,
             run: step_back_fixtures::merge_step_back_skip_run,
+        },
+        Kind {
+            name: "merge_monotone",
+            first: step_back_fixtures::merge_monotone_first,
+            run: step_back_fixtures::merge_monotone_run,
         },
         Kind {
             name: "refresh_time_step_back_skip",
@@ -5809,6 +5820,8 @@ fn leaves(v: &rmpv::Value, path: &str, out: &mut Vec<(String, rmpv::Value)>) {
     }
 }
 
+#[path = "state_fixtures_extra/conformal_rate_kept.rs"]
+mod conformal_rate_kept;
 #[path = "state_fixtures_extra/envelope.rs"]
 mod envelope;
 #[path = "state_fixtures_extra/mod.rs"]
@@ -5817,6 +5830,8 @@ mod extra;
 mod held_prior;
 #[path = "state_fixtures_extra/kept_as_stored.rs"]
 mod kept_as_stored;
+#[path = "state_fixtures_extra/like_weight.rs"]
+mod like_weight;
 #[path = "state_fixtures_extra/moments_seeded.rs"]
 mod moments_seeded;
 #[path = "state_fixtures_extra/robust_cover.rs"]

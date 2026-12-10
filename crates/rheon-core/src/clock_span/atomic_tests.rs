@@ -216,6 +216,9 @@ fn glm_refit_span_is_atomic() {
         max_step: f64::INFINITY,
         max_state_bytes: Some(cap),
         adaptive_refit: false,
+        standardize: None,
+        solve_every: None,
+        max_rows_between_solves: None,
     };
     let mut m = Glm::new(cfg).unwrap();
     for i in 0..2 {
@@ -267,6 +270,9 @@ fn expectile_refit_span_is_atomic() {
         closed: WindowClosed::Right,
         max_state_bytes: None,
         adaptive_refit: false,
+        solve_every: None,
+        max_rows_between_solves: None,
+        standardize: true,
     };
     // The sums, the features' raw moments under the ridge among them.
     let fixed = base_cfg.sums_bytes() + (2 * std::mem::size_of::<Option<Stamp>>()) as u64;
@@ -328,6 +334,9 @@ fn expectile_window_clock_is_atomic() {
         closed: WindowClosed::Right,
         max_state_bytes: Some(cap),
         adaptive_refit: false,
+        solve_every: None,
+        max_rows_between_solves: None,
+        standardize: true,
     };
     // Case A: burst breach (no row expires).
     let mut m = Expectile::new(cfg.clone()).unwrap();

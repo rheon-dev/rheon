@@ -324,6 +324,10 @@ fn equilibrated_solve(l: &[f64], d: &[f64], x: &mut [f64]) {
 }
 
 #[cfg(test)]
+#[path = "digits_tests.rs"]
+mod tests;
+
+#[cfg(test)]
 pub(super) use switches::{CERTIFICATE_OFF, CERTIFIED, FLOORED, LONG_WAY};
 
 #[cfg(test)]

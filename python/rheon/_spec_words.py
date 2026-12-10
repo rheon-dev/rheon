@@ -385,6 +385,9 @@ _SKIPPED_WHEN_ABSENT: dict[str, frozenset[str]] = {
             "closed",
             "max_state_bytes",
             "refit_budget",
+            "solve_every",
+            "max_rows_between_solves",
+            "standardize",
         }
     ),
     "huber": frozenset(
@@ -470,7 +473,15 @@ _SKIPPED_WHEN_ABSENT: dict[str, frozenset[str]] = {
             "emit_mahal",
         }
     ),
-    "glm": frozenset({"refit_span", "max_state_bytes"}),
+    "glm": frozenset(
+        {
+            "refit_span",
+            "max_state_bytes",
+            "standardize",
+            "solve_every",
+            "max_rows_between_solves",
+        }
+    ),
     "kmeans": frozenset(
         {
             "warm_span",

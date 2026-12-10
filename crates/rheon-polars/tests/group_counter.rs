@@ -434,3 +434,143 @@ fn a_grid_beside_rings_builds_within_what_is_left_over_its_instances() {
         "{e}"
     );
 }
+
+/// A child that reads its parent's coefficients (`prior_from`) over the
+/// grid of [`grid`], at `cap`, beside its plain parent.
+fn reader(cap: Option<u64>) -> Vec<Spec> {
+    let cap = cap.map_or_else(String::new, |c| format!(r#""max_state_bytes": {c}, "#));
+    vec![
+        serde_json::from_str(
+            r#"{"name": "p", "model": {"type": "ewridge", "ridge": 0.1},
+                "targets": ["y"], "features": ["x"], "clock": "t", "gap_cap": 1e9,
+                "half_life": 50.0}"#,
+        )
+        .unwrap(),
+        serde_json::from_str(&format!(
+            r#"{{"name": "c", "model": {{"type": "ewridge", "ridge": 0.1,
+                "prior_from": "p", "prior_weight": 5.0}},
+                "targets": ["y"], "features": ["x"], "clock": "t", "gap_cap": 1e9,
+                "half_life": [1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 64.0, 128.0],
+                "emit_conformal_p": true, {cap}"min_weight": 2.0}}"#
+        ))
+        .unwrap(),
+    ]
+}
+
+/// A reader at risk on its counter: the pre-pass replays its parent's
+/// rows on copies to make the chunk's priors, then runs its own copy, which
+/// stops at the row its group's parts pass the line. The row is the one the
+/// run's own guard stops at without the pre-pass, at every chunking.
+#[test]
+fn a_reader_on_its_counter_is_refused_at_the_same_row_with_its_parent_replayed() {
+    let df = stream(900, (0, 0), usize::MAX, 0.0);
+    let mut bank = Bank::new(reader(Some(64 << 20))).unwrap();
+    let s: Vec<u64> = (0..df.height())
+        .map(|i| {
+            bank.fit_predict(&df.slice(i as i64, 1)).unwrap();
+            bank.counter_bytes_by_group(1)[0]
+        })
+        .collect();
+    let (top, at) = peak(&s);
+    let run = |cap: u64, chunk: usize, prepass: bool, threads: usize| {
+        let mut bank = Bank::new(reader(Some(cap))).unwrap();
+        bank.set_window_prepass(prepass);
+        bank.set_threads(Some(threads)).unwrap();
+        let mut from = 0;
+        while from < df.height() {
+            let n = chunk.min(df.height() - from);
+            if let Err(e) = bank.fit_predict(&df.slice(from as i64, n)) {
+                assert_eq!(bank.is_broken(), !prepass, "{e}");
+                return Some((from, e.to_string()));
+            }
+            from += n;
+        }
+        None
+    };
+    for chunk in [1, 11, 900] {
+        for prepass in [true, false] {
+            for threads in [1, 4] {
+                assert_eq!(run(top, chunk, prepass, threads), None);
+                let (from, e) = run(top - 1, chunk, prepass, threads)
+                    .unwrap_or_else(|| panic!("chunk {chunk}: never refused"));
+                assert!(
+                    from <= at && at < from + chunk,
+                    "chunk {chunk}, prepass {prepass}, threads {threads}: refused from \
+                     {from}, the peak at {at}: {e}"
+                );
+                assert!(e.contains("parts that refuse at the cap"), "{e}");
+                assert!(e.contains(r#"spec "c""#), "{e}");
+            }
+        }
+    }
+}
+
+/// `drain_to` learns the rows whose wait has run out outside a chunk: each
+/// released row leaves the rows held for their labels and enters every
+/// instance's window, so where the instances take more than a held row
+/// gives back the group's parts pass the line with no row fed. The drain
+/// is held to the counter as a chunk is: refused whole, the bank as it was,
+/// one byte below the sum it reaches, and taken at that sum.
+#[test]
+fn a_drain_that_takes_the_group_past_its_line_is_refused_whole() {
+    // Sixteen isotonic instances over a window longer than the stream,
+    // each keeping every distinct `x` a released row brings.
+    let spec = |cap: u64| -> Spec {
+        let hl: Vec<String> = (0..16).map(|i| format!("{}.0", 100 + 20 * i)).collect();
+        serde_json::from_str(&format!(
+            r#"{{"name": "d", "model": {{"type": "isotonic", "window_size": 1000.0}},
+                "targets": ["y"], "features": ["x"], "clock": "t", "gap_cap": 1e9,
+                "half_life": [{}], "embargo": 400.0, "max_state_bytes": {cap}}}"#,
+            hl.join(", ")
+        ))
+        .unwrap()
+    };
+    let df = stream(600, (0, 0), usize::MAX, 0.0);
+    let end = df.column("t").unwrap().f64().unwrap().max().unwrap();
+    let to = rheon_core::ClockValue::F64(end + 401.0);
+    // The sum the stream reaches as fed, and after the drain.
+    let mut bank = Bank::new(vec![spec(64 << 20)]).unwrap();
+    let mut fed = 0;
+    for i in 0..df.height() {
+        bank.fit_predict(&df.slice(i as i64, 1)).unwrap();
+        fed = fed.max(bank.counter_bytes_by_group(0)[0]);
+    }
+    assert!(bank.drain_to(to).unwrap() > 0, "rows were held");
+    let drained = bank.counter_bytes_by_group(0)[0];
+    assert!(
+        drained > fed,
+        "the drain reaches past the stream's own peak: {drained} against {fed}"
+    );
+    for chunk in [1, 600] {
+        let feed = |cap: u64| {
+            let mut bank = Bank::new(vec![spec(cap)]).unwrap();
+            let mut from = 0;
+            while from < df.height() {
+                let n = chunk.min(df.height() - from);
+                bank.fit_predict(&df.slice(from as i64, n)).unwrap();
+                from += n;
+            }
+            bank
+        };
+        let mut at = feed(drained);
+        assert!(at.drain_to(to).unwrap() > 0, "chunk {chunk}");
+        assert_eq!(at.counter_bytes_by_group(0)[0], drained, "chunk {chunk}");
+        let mut below = feed(drained - 1);
+        let saved = below.save_bytes().unwrap();
+        let e = below.drain_to(to).unwrap_err().to_string();
+        assert!(
+            e.contains("parts that refuse at the cap"),
+            "chunk {chunk}: {e}"
+        );
+        assert!(
+            e.contains(&format!("{drained} bytes together")),
+            "chunk {chunk}: {e}"
+        );
+        assert!(!below.is_broken(), "chunk {chunk}");
+        assert_eq!(
+            below.save_bytes().unwrap(),
+            saved,
+            "chunk {chunk}: untouched"
+        );
+    }
+}

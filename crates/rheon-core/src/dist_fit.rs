@@ -1228,6 +1228,8 @@ mod nig;
 mod skew_t;
 mod skewt_fit;
 mod start;
+#[cfg(test)]
+mod state_tests;
 mod student_t;
 mod t_fit;
 #[cfg(test)]

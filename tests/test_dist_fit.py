@@ -459,3 +459,59 @@ def test_skewt_names_match_the_realized_struct():
     # A `Categorical`, as every reason column is: one dtype whatever names
     # a family's list holds.
     assert out.schema["m"].to_schema()["withheld_reason_y"] == pl.Categorical
+
+
+def test_lattice_and_half_tied_streams_start_without_mad_zero_stall_or_quadratic_cost():
+    """Half-tied lattice and zero-inflated streams (MAD == 0 with positive
+    variance) fall back to scaled mean absolute deviation once Kish size
+    exceeds 4, so families with a finite MLE start cleanly, constant buffers
+    stay withheld with O(1) amortized cost, and chunking + save/load stay
+    bit-identical."""
+    rng = np.random.default_rng(42)
+    n = 1000
+    y_zi = np.where(rng.random(n) < 0.60, 0.0, rng.standard_t(4, n))
+    # sigma=1.3 rounded to 2.0 puts ~58% at 0.0 (MAD == 0, inside skewt's p < 2/3 regime).
+    y_tick = np.round(np.random.default_rng(7).normal(0.0, 1.3, n) / 2.0) * 2.0
+    df_zi = pl.DataFrame({"y": y_zi})
+    df_tick = pl.DataFrame({"y": y_tick})
+
+    # skewt and ged have a finite MLE on 60% zero-inflated / coarse-tick data
+    # and now converge cleanly instead of stalling permanently at MAD == 0.
+    for fam in ("skewt", "ged"):
+        s = rp.spec.dist_fit("m", targets=["y"], family=fam, half_life=200.0)
+        out_zi = rp.ModelBank([s]).fit_predict(df_zi)["m"].struct.unnest()
+        out_tick = rp.ModelBank([s]).fit_predict(df_tick)["m"].struct.unnest()
+        assert out_zi["withheld_reason_y"].is_null().sum() > 300, fam
+        assert out_tick["withheld_reason_y"].is_null().sum() > 500, fam
+
+    # When point mass exceeds skewt's 2/3 singularity (e.g. N(0, 1) rounded to 2.0, ~68% at 0),
+    # skewt stays safely withheld as not_converged rather than reporting a collapsed fit.
+    y_heavy_mass = np.round(np.random.default_rng(7).normal(0.0, 1.0, n) / 2.0) * 2.0
+    out_hm = (
+        rp.ModelBank([rp.spec.dist_fit("m", targets=["y"], family="skewt", half_life=200.0)])
+        .fit_predict(pl.DataFrame({"y": y_heavy_mass}))["m"]
+        .struct.unnest()
+    )
+    assert out_hm["loc_y"].is_null().all()
+    assert (out_hm["withheld_reason_y"].slice(10) == "not_converged").all()
+
+    # Chunk invariance and save/load bit-identity on half-tied lattice data.
+    s_sk = rp.spec.dist_fit("m", targets=["y"], family="skewt", half_life=200.0)
+    whole = rp.ModelBank([s_sk]).fit_predict(df_zi)["m"]
+    b = rp.ModelBank([s_sk])
+    p1 = b.fit_predict(df_zi.head(333))["m"]
+    b2 = rp.ModelBank.load_bytes(b.save_bytes())
+    p2 = b2.fit_predict(df_zi.slice(333))["m"]
+    assert pl.concat([p1, p2]).equals(whole)
+
+    # Student's t on 60% point mass at 0 has an unbounded continuous likelihood
+    # (scale -> 0 at df = 1) and stays safely withheld as not_converged once
+    # the point mass dominates; constant data stays degenerate_variance.
+    s_t = rp.spec.dist_fit("m", targets=["y"], family="t", half_life=200.0)
+    out_t = rp.ModelBank([s_t]).fit_predict(df_zi)["m"].struct.unnest()
+    assert out_t["loc_y"].tail(500).is_null().all()
+    assert (out_t["withheld_reason_y"].tail(500) == "not_converged").all()
+
+    df_const = pl.DataFrame({"y": np.zeros(500)})
+    out_c = rp.ModelBank([s_t]).fit_predict(df_const)["m"].struct.unnest()
+    assert (out_c["withheld_reason_y"].slice(1) == "degenerate_variance").all()

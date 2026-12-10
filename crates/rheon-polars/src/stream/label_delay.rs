@@ -686,6 +686,12 @@ impl Stream {
 }
 
 impl Stream {
+    /// Rows currently held waiting for their labels (`embargo`, `label_clock`,
+    /// or unresolved formula targets).
+    pub fn held_count(&self) -> u64 {
+        self.persisted.pending.len() as u64
+    }
+
     /// The part of the clock of the rows held under `embargo` that a fresh
     /// bank fed the rows after a drift reset's row never sees: the first
     /// held row's `d_clock`, its step from the row that fired, less its
@@ -806,6 +812,26 @@ impl Stream {
         (released, out): (&mut Vec<PendingRow>, &mut Vec<RowPlan>),
     ) {
         let now = plan.clock.expect("a label_clock spec reads a clock column");
+        Self::release_labels_at(
+            now, plan.ri, &lr.cfg, &lr.caps, lr.learned, lr.newest, pending, released, out,
+        );
+    }
+
+    /// Release every held `label_clock` row whose label time `<= now`, in
+    /// label-time then arrival order, advancing `learned` and `newest`.
+    /// Shared by [`Self::hold_for_label`] and [`Self::drain_to`].
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn release_labels_at(
+        now: ClockValue,
+        drift_ri: usize,
+        cfg: &rheon_core::ClockCfg,
+        caps: &ExactCaps,
+        learned: &mut ClockState,
+        newest: &mut Option<(Stamp, f64)>,
+        pending: &mut HeldRows,
+        released: &mut Vec<PendingRow>,
+        out: &mut Vec<RowPlan>,
+    ) {
         while pending
             .front()
             .and_then(|r| r.label)
@@ -816,17 +842,14 @@ impl Stream {
             // is before a skipped first row's label time alone
             // ([`Self::seed_labels`]): the clock starts over at it, a
             // step of 0, not a step back.
-            if lr
-                .learned
+            if learned
                 .last_clock()
                 .zip(row.label)
                 .is_some_and(|(last, l)| l.is_before(last))
             {
-                *lr.learned = ClockState::new();
+                *learned = ClockState::new();
             }
-            let adv = lr
-                .learned
-                .advance_stamped(&lr.cfg, &lr.caps, row.label, None, true);
+            let adv = learned.advance_stamped(cfg, caps, row.label, None, true);
             // Dated by its arrival, not its label (review 584, P4a-11, as X1-3
             // revised it): a row newer than the newest learned steps the
             // models by the capped clock of arrivals between the two, which
@@ -835,11 +858,11 @@ impl Stream {
             // older it is, so only the differences in delay discount, and
             // the delay every row shares does not shrink the weight the
             // models report and gate on.
-            let (d_clock, age) = match (*lr.newest, row.stamp) {
+            let (d_clock, age) = match (*newest, row.stamp) {
                 (Some((n, before)), Some(at)) => {
                     let ahead = at.since(n) + before;
                     if ahead >= 0.0 {
-                        *lr.newest = Some((at, 0.0));
+                        *newest = Some((at, 0.0));
                         (ahead, 0.0)
                     } else {
                         (0.0, -ahead)
@@ -847,7 +870,7 @@ impl Stream {
                 }
                 (_, at) => {
                     if let Some(at) = at {
-                        *lr.newest = Some((at, 0.0));
+                        *newest = Some((at, 0.0));
                     }
                     (row.d_clock, 0.0)
                 }
@@ -873,7 +896,7 @@ impl Stream {
                 accept: true,
                 want_coef: false,
                 emit: false,
-                drift_ri: plan.ri,
+                drift_ri,
                 learn: true,
                 buffered: false,
                 parks: false,
@@ -1070,4 +1093,81 @@ pub(super) fn held_kind(spec: &Spec, p: &mut Persisted) -> Result<(), String> {
         p.label_learned = Some(ClockState::new());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod prior_tests {
+    use super::*;
+
+    /// A held row keeps its features, then its own prior from the row's place
+    /// in the chunk's column where there is one of the width the spec keeps,
+    /// else NaNs of that width; one allocation of exactly their length.
+    #[test]
+    fn a_held_row_keeps_its_features_then_its_own_prior_or_nans() {
+        let x0 = [1.0, 2.0, 3.0];
+        let x1 = [10.0, 20.0, 30.0];
+        let features = FeatureRows::from_columns(&[&x0, &x1], 3, None, false);
+        let post: Vec<f64> = (0..12).map(|v| 100.0 + f64::from(v)).collect();
+        let mut pending = HeldRows::default();
+        // Run-local row 1 of a run starting at 1: the third row of the
+        // column, at floats 6 to 9.
+        // The run's rows in the chunk: run-local row `ri` is chunk row
+        // `ri + 1`.
+        let view = PriorView {
+            width: 3,
+            rows: &[1, 2, 3],
+            pre: &[],
+            post: &post,
+        };
+        let prior = Some(HeldPrior {
+            view: Some(view),
+            width: 3,
+        });
+        let xs = held_xs(&mut pending, &features, 2, prior, 1);
+        assert_eq!(xs, vec![3.0, 30.0, 106.0, 107.0, 108.0]);
+        assert_eq!(xs.capacity(), 5);
+        // A column of another width than the spec keeps: NaNs.
+        let narrow = PriorView { width: 2, ..view };
+        let prior = Some(HeldPrior {
+            view: Some(narrow),
+            width: 3,
+        });
+        let xs = held_xs(&mut pending, &features, 2, prior, 1);
+        assert_eq!(xs.len(), 5);
+        assert_eq!(xs[..2], [3.0, 30.0]);
+        assert!(xs[2..].iter().all(|v| v.is_nan()), "{xs:?}");
+        // No column in the chunk, or a row past it: NaNs.
+        for view in [None, Some(view)] {
+            let prior = Some(HeldPrior { view, width: 3 });
+            let ri = if view.is_some() { 40 } else { 1 };
+            let xs = held_xs(&mut pending, &features, 0, prior, ri);
+            assert_eq!(xs.len(), 5);
+            assert_eq!(xs[..2], [1.0, 10.0]);
+            assert!(xs[2..].iter().all(|v| v.is_nan()), "{xs:?}");
+        }
+        // No prior kept: the features alone.
+        assert_eq!(
+            held_xs(&mut pending, &features, 1, None, 0),
+            vec![2.0, 20.0]
+        );
+    }
+
+    /// The held prior exists where the spec keeps one and not otherwise.
+    #[test]
+    fn a_spec_keeps_a_held_prior_only_with_a_column_prior() {
+        let make = |model: &str| -> Spec {
+            serde_json::from_str(&format!(
+                r#"{{"name": "s", "model": {model}, "targets": ["y"],
+                    "features": ["x0", "x1"], "clock": "t", "half_life": 20.0,
+                    "gap_cap": 50.0, "embargo": 3.0}}"#
+            ))
+            .unwrap()
+        };
+        let plain = make(r#"{"type": "ewridge"}"#);
+        assert!(HeldPrior::of(&plain, None).is_none());
+        let prior = make(r#"{"type": "ewridge", "coef_prior": "pc", "prior_weight": 3.0}"#);
+        let held = HeldPrior::of(&prior, None).unwrap();
+        assert_eq!(held.width, 3);
+        assert!(held.view.is_none());
+    }
 }

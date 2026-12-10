@@ -277,7 +277,8 @@ impl EwDiag {
         if b > 0.0 {
             for (((ci, mi), lo), &xi) in slots.zip(x) {
                 let d = crate::comp::dev(xi, *mi, *lo);
-                *ci = a * *ci + a * b * d * d;
+                let r = crate::comp::resolved(d, xi, *mi);
+                *ci = a * *ci + a * b * r * r;
                 crate::comp::add(mi, lo, b * d);
             }
         }
@@ -298,7 +299,8 @@ impl EwDiag {
             .zip(x)
         {
             let d = crate::comp::dev(xi, *mi, *lo);
-            *ci = a * *ci + a * b * d * d;
+            let r = crate::comp::resolved(d, xi, *mi);
+            *ci = a * *ci + a * b * r * r;
             crate::comp::from_row(mi, lo, xi, d, a);
         }
     }
@@ -340,7 +342,8 @@ impl EwDiag {
             .zip(x)
         {
             let d = crate::comp::dev(xi, *mi, *lo);
-            *ci = a * *ci + a * b * d * d;
+            let r = crate::comp::resolved(d, xi, *mi);
+            *ci = a * *ci + a * b * r * r;
             crate::comp::step_toward(mi, lo, xi, d, a, b);
         }
         self.w_sum = carried + w;
@@ -388,7 +391,8 @@ impl EwDiag {
                 .zip(x)
             {
                 let d = crate::comp::dev(xi, *mi, *lo);
-                *ci = a * *ci + a * b * d * d;
+                let r = crate::comp::resolved(d, xi, *mi);
+                *ci = a * *ci + a * b * r * r;
                 crate::comp::step_toward(mi, lo, xi, d, a, b);
             }
         }
@@ -424,7 +428,8 @@ impl EwDiag {
             )
         {
             let d = crate::comp::dev(x, *mi, *lo);
-            *ci = a * *ci + a * b * d * d;
+            let r = crate::comp::resolved(d, x, *mi);
+            *ci = a * *ci + a * b * r * r;
             crate::comp::step_toward(mi, lo, x, d, a, b);
         }
         self.w_sum = w_new;
@@ -448,6 +453,25 @@ const UPDATE_LANES_FROM: usize = 8;
 #[inline(always)]
 fn update_takes_lanes(b: f64, n: usize) -> bool {
     b > 0.0 && n >= UPDATE_LANES_FROM
+}
+
+/// [`crate::comp::resolved`] across vector lanes: the same comparison of the
+/// same numbers, so the lanes and the loop agree to the bit (a deviation
+/// that is not a number fails the comparison either way and is kept).
+#[inline(always)]
+pub(crate) fn resolved_lanes<S: pulp::Simd>(
+    simd: S,
+    d: S::f64s,
+    x: S::f64s,
+    m: S::f64s,
+) -> S::f64s {
+    let top = simd.min_f64s(
+        simd.max_f64s(simd.abs_f64s(x), simd.abs_f64s(m)),
+        simd.splat_f64s(f64::MAX),
+    );
+    let thr = simd.mul_f64s(simd.splat_f64s(crate::comp::RESOLUTION), top);
+    let none = simd.less_than_or_equal_f64s(simd.abs_f64s(d), thr);
+    simd.select_f64s(none, simd.splat_f64s(0.0), d)
 }
 
 /// [`EwDiag::update`]'s loop across vector lanes, a lane a slot.
@@ -480,10 +504,12 @@ impl pulp::WithSimd for UpdateLanes<'_> {
             let (hi, l) = (mv[i], lv[i]);
             // `comp::dev`: (x - hi) - lo.
             let d = simd.sub_f64s(simd.sub_f64s(xv[i], hi), l);
-            // a * c + ((a * b) * d) * d
+            // `comp::resolved`: 0 where |d| <= RES * min(max(|x|, |hi|), MAX).
+            let r = resolved_lanes(simd, d, xv[i], hi);
+            // a * c + ((a * b) * r) * r
             cv[i] = simd.add_f64s(
                 simd.mul_f64s(va, cv[i]),
-                simd.mul_f64s(simd.mul_f64s(vab, d), d),
+                simd.mul_f64s(simd.mul_f64s(vab, r), r),
             );
             // `comp::add(hi, lo, b * d)`: Kahan's step of the mean.
             let y = simd.add_f64s(simd.mul_f64s(vb, d), l);
@@ -493,7 +519,8 @@ impl pulp::WithSimd for UpdateLanes<'_> {
         }
         for (((ci, mi), l), &xi) in ct.iter_mut().zip(mt.iter_mut()).zip(lt.iter_mut()).zip(xt) {
             let d = crate::comp::dev(xi, *mi, *l);
-            *ci = a * *ci + ab * d * d;
+            let r = crate::comp::resolved(d, xi, *mi);
+            *ci = a * *ci + ab * r * r;
             crate::comp::add(mi, l, b * d);
         }
     }
@@ -539,14 +566,12 @@ impl Including<'_> {
     #[inline]
     pub(crate) fn moments_of(&self, hi: f64, lo: f64, c: f64, x: f64) -> (f64, f64, f64) {
         let d = crate::comp::dev(x, hi, lo);
-        let c = self.a * c + self.a * self.b * d * d;
+        let r = crate::comp::resolved(d, x, hi);
+        let c = self.a * c + self.a * self.b * r * r;
         let (mut hi, mut lo) = (hi, lo);
         crate::comp::step_toward(&mut hi, &mut lo, x, d, self.a, self.b);
-        (
-            hi,
-            crate::solve::clamp_rounding(c),
-            self.deviation_of(x, d, hi, lo),
-        )
+        let dev = self.deviation_of(x, d, hi, lo);
+        (hi, crate::solve::clamp_rounding(c), dev)
     }
 
     /// `x`'s deviation from the mean the admitted row leaves, `(hi, lo)`,

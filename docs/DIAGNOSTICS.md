@@ -1468,9 +1468,14 @@ of rows 1,000 to 2,000.
 the mean weight**, so a heavy row's miss counts for more. The share of
 rows covered can then sit on either side of the number asked for. The step is
 taken once per predicted row, so the interval moves faster in clock time where
-rows are denser. `conformal_rate` is 0.05 by default.
+rows are denser. The spec builders set `conformal_rate` to `"auto"` by
+default under `embargo`, `label_clock` or a formula target; it is a step of
+0.05 while no row waits for its target, which is every row of a spec
+without them. A spec
+written without the key, as a bank saved by an earlier release holds it,
+keeps the fixed 0.05.
 
-**Under a long delay, set `conformal_rate="auto"`.** Under
+**Under a long delay, `"auto"`, the default, shrinks the step.** Under
 `embargo` or `label_clock` a row's target becomes known after the row was
 shown its interval, and the row is checked against the interval it was
 shown. So the multiplier learns of a miss only when the target becomes known,
@@ -1508,14 +1513,14 @@ On New York's 2013 flights (327,346 departures, the residual of a tree
 model's arrival delay, scored on October to December), `"auto"` held 90%
 intervals 4% to 11% wider than with no delay, as the formula did:
 
-| labels | rows waiting | default 0.05: covered, half-width | the formula's rate | the formula: covered, half-width | `"auto"`: covered, half-width |
+| labels | rows waiting | a fixed 0.05: covered, half-width | the formula's rate | the formula: covered, half-width | `"auto"`: covered, half-width |
 |---|---:|---:|---:|---:|---:|
 | at once | 0 | 90.0%, 44.9 minutes | 0.05 | 90.0%, 44.9 minutes | 90.0%, 44.9 minutes |
 | an `embargo` of 1 hour | 54 | 90.0%, 48.0 | 0.024 | 90.0%, 46.7 | 90.0%, 46.7 |
 | at landing (`label_clock`) | 152 | 90.0%, 65.8 | 0.012 | 90.0%, 50.0 | 90.0%, 50.0 |
 | an `embargo` of 8 hours | 338 | 90.2%, 203 | 0.0063 | 90.0%, 48.1 | 90.0%, 48.0 |
 
-At 50% the default's swing pins the multiplier at zero for long stretches,
+At 50% a fixed 0.05's swing pins the multiplier at zero for long stretches,
 so under the 8-hour delay it covered 71% of rows at a half-width of 134
 minutes. The formula's 0.0022 covered 50.1% at 15.5.
 
@@ -1528,7 +1533,7 @@ delay, choose the rate on earlier months, as
 [Put an interval on a
 prediction](how-to/put-an-interval-on-a-prediction.md) compares the
 Gaussian, quantile and conformal intervals on Gaussian and heavy-tailed
-noise, and sets `conformal_rate="auto"` under a delay.
+noise, and compares `conformal_rate="auto"` with a fixed step under a delay.
 
 **Multi-level and asymmetric conformal intervals.** Passing a sorted list of
 levels such as `conformal=[0.8, 0.9, 0.95]` tracks an independent interval per

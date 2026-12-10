@@ -364,6 +364,8 @@ impl Cross {
         row: &super::RowIn<'_>,
         seq: u64,
         n_outputs: usize,
+        stale: &std::collections::VecDeque<u64>,
+        zero_weight: &std::collections::VecDeque<u64>,
     ) -> Result<HeldBytes, super::Refusal> {
         let now = row.clock;
         let open_first = match self.open {
@@ -371,7 +373,17 @@ impl Cross {
             _ => None,
         };
         let same = open_first.is_some();
-        let rows = open_first.map_or(1, |first| seq - first + 1);
+        let rows = match open_first {
+            None => 1,
+            Some(first) => {
+                if stale.is_empty() && zero_weight.is_empty() {
+                    seq - first + 1
+                } else {
+                    let excluded = count_excluded(stale, zero_weight, first);
+                    (seq - first).saturating_sub(excluded) + 1
+                }
+            }
+        };
         let per_row = 8 * n_outputs as u64 + std::mem::size_of::<Meta>() as u64;
         let mut held = Vec::with_capacity(self.defs.len());
         for (op, def) in self.defs.iter().enumerate() {
@@ -502,7 +514,8 @@ impl Cross {
     }
 
     /// That each ordering operator keeps a value and a weight for every row
-    /// of the open stamp, `[first, next_seq)` excluding skipped stale rows,
+    /// of the open stamp, `[first, next_seq)` excluding skipped stale rows
+    /// and zero-weight rows under `like=spec`,
     /// and its stamp before as a table of distinct values ascending, each
     /// counting more rows than the last.
     ///
@@ -516,14 +529,20 @@ impl Cross {
         next_seq: u64,
         held_first: u64,
         stale: &std::collections::VecDeque<u64>,
+        zero_weight: &std::collections::VecDeque<u64>,
     ) -> Result<(), String> {
-        let is_stale = |s: u64| !stale.is_empty() && stale.binary_search(&s).is_ok();
+        // A stale row (skipped) and a zero-weight row under `like=spec`
+        // (resolved at once) are in no stamp.
+        let is_excluded = |s: u64| {
+            (!stale.is_empty() && stale.binary_search(&s).is_ok())
+                || (!zero_weight.is_empty() && zero_weight.binary_search(&s).is_ok())
+        };
         let first = self.open.map_or(next_seq, |(_, f)| f);
         // The rows from `seen` on are known; the `unsure` before them are
         // out, each a row of the stamp or a stale one.
         let seen = first.max(held_first).min(next_seq);
         let unsure = seen.saturating_sub(first) as usize;
-        let tail: Vec<u64> = (seen..next_seq).filter(|&s| !is_stale(s)).collect();
+        let tail: Vec<u64> = (seen..next_seq).filter(|&s| !is_excluded(s)).collect();
         for (j, def) in self.defs.iter().enumerate() {
             let kept = if def.neighbors.is_some() {
                 Some(self.nb_open[j].len())
@@ -552,7 +571,7 @@ impl Cross {
                 && nb[lead..].iter().zip(&tail).all(|(r, &s)| r.seq == s)
                 && nb[..lead].iter().all(|r| r.seq >= first && r.seq < seen)
                 && nb[..lead].windows(2).all(|p| p[0].seq < p[1].seq)
-                && self.refs[j].is_none_or(|(s, _)| s >= first && s < next_seq && !is_stale(s))
+                && self.refs[j].is_none_or(|(s, _)| s >= first && s < next_seq && !is_excluded(s))
                 && self.nb_prev[j]
                     .windows(2)
                     .all(|p| (p[0].0, p[0].1) < (p[1].0, p[1].1));
@@ -568,6 +587,7 @@ impl Cross {
     /// A row at `now`, before its slots are pushed: close the open stamp
     /// where `now` is a later one, or discard it on a reset; a clock break
     /// ends the stamp before.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn before_row(
         &mut self,
         now: Option<ClockValue>,
@@ -576,9 +596,10 @@ impl Cross {
         rows: &mut Rows<'_>,
         seq: u64,
         stale: &std::collections::VecDeque<u64>,
+        zero_weight: &std::collections::VecDeque<u64>,
     ) {
         if reset {
-            self.end(rows, seq, false, stale);
+            self.end(rows, seq, false, stale, zero_weight);
             self.forget_prev();
             return;
         }
@@ -587,7 +608,7 @@ impl Cross {
             None => true,
         };
         if new_stamp {
-            self.end(rows, seq, true, stale);
+            self.end(rows, seq, true, stale, zero_weight);
             if broke {
                 self.forget_prev();
             }
@@ -663,40 +684,175 @@ impl Cross {
         }
     }
 
+    /// Read-only query of every cross-group operator for a zero-weight row:
+    /// reads the open or previous stamp at the row's clock without closing,
+    /// opening, or mutating any stamp, accumulator, buffer, or warning.
+    ///
+    /// The row is read as it arrives and waits for no stamp to close: under
+    /// `closed="right"` at the open stamp it reads the positive-weight rows
+    /// of that stamp already in, so its value depends on where it sits in
+    /// the stamp (the stamp's rows so far, `ties="prefix"`'s reading), where
+    /// the stamp's own rows read the whole stamp, as Polars' `rolling_*_by`
+    /// reads a stamp. Reading the closed stamp would hold the row until the
+    /// stamp closes, as a positive row waits.
+    #[inline(never)]
+    pub(super) fn query_zero_weight(
+        &self,
+        row: &super::ZeroRowIn<'_>,
+        broke: bool,
+        find: &dyn Fn(&str) -> Option<usize>,
+        out_slice: &mut [f64],
+    ) {
+        let Some((Some(open_t), _)) = self.open else {
+            for j in 0..self.defs.len() {
+                out_slice[self.first_out + j] = f64::NAN;
+            }
+            return;
+        };
+        if broke {
+            for j in 0..self.defs.len() {
+                out_slice[self.first_out + j] = f64::NAN;
+            }
+            return;
+        }
+        let after_open = row.clock.is_some_and(|now| super::is_after(now, open_t));
+        for (j, def) in self.defs.iter().enumerate() {
+            let x = row.values[def.input];
+            let x = if usable(x) { x } else { f64::NAN };
+            let val = match (def.closed, after_open) {
+                // At a strictly later stamp with no positive-weight rows,
+                // closed="right" sees an empty stamp.
+                (CrossClosed::Right, true) => f64::NAN,
+                // At the open stamp (or stepped back behind it), closed="right"
+                // reads the positive-weight rows currently in the open stamp.
+                (CrossClosed::Right, false) => {
+                    if def.pick.is_some() {
+                        self.refs[j].map_or(f64::NAN, |r| r.1)
+                    } else if let Some(l) = def.neighbors {
+                        let keys = nb::dedup(row.lists[l]);
+                        let groups = nb::resolve(&keys, find);
+                        let members = nb::members_of(&self.nb_open[j]);
+                        nb::value(&nb::gather(&members, &groups), x, None, def)
+                    } else if def.stat.orders() {
+                        let members = order::members(&self.open_rows[j]);
+                        match def.stat {
+                            CrossStat::Rank => order::rank_of(&order::table(&members), x, def),
+                            _ => order::quantile_of(&members, def),
+                        }
+                    } else {
+                        self.acc[j].value(def)
+                    }
+                }
+                // At a strictly later stamp, closed="left" reads the open stamp
+                // if it had at least one weighted member, else falls back to prev.
+                (CrossClosed::Left, true) => {
+                    if def.pick.is_some() {
+                        let open_v = self.refs[j].map_or(f64::NAN, |r| r.1);
+                        if !open_v.is_nan() {
+                            open_v
+                        } else {
+                            self.prev[j]
+                        }
+                    } else if let Some(l) = def.neighbors {
+                        let keys = nb::dedup(row.lists[l]);
+                        let groups = nb::resolve(&keys, find);
+                        let open_m = nb::members_of(&self.nb_open[j]);
+                        let members = if !open_m.is_empty() {
+                            open_m.as_slice()
+                        } else {
+                            self.nb_prev[j].as_slice()
+                        };
+                        nb::value(&nb::gather(members, &groups), x, None, def)
+                    } else if def.stat.orders() {
+                        let open_m = order::members(&self.open_rows[j]);
+                        match def.stat {
+                            CrossStat::Rank => {
+                                if !open_m.is_empty() {
+                                    order::rank_of(&order::table(&open_m), x, def)
+                                } else {
+                                    order::rank_of(&self.prev_rows[j], x, def)
+                                }
+                            }
+                            _ => {
+                                if !open_m.is_empty() {
+                                    order::quantile_of(&open_m, def)
+                                } else {
+                                    self.prev[j]
+                                }
+                            }
+                        }
+                    } else if self.acc[j].n > 0 {
+                        self.acc[j].value(def)
+                    } else {
+                        self.prev[j]
+                    }
+                }
+                // At the open stamp (or stepped back behind it), closed="left"
+                // reads the stamp before.
+                (CrossClosed::Left, false) => {
+                    if def.pick.is_some() {
+                        self.prev[j]
+                    } else if let Some(l) = def.neighbors {
+                        let keys = nb::dedup(row.lists[l]);
+                        let groups = nb::resolve(&keys, find);
+                        nb::value(&nb::gather(&self.nb_prev[j], &groups), x, None, def)
+                    } else if def.stat == CrossStat::Rank {
+                        order::rank_of(&self.prev_rows[j], x, def)
+                    } else {
+                        self.prev[j]
+                    }
+                }
+            };
+            out_slice[self.first_out + j] = val;
+        }
+    }
+
     /// The end of the input: the open stamp closes.
     pub(super) fn finish(
         &mut self,
         rows: &mut Rows<'_>,
         next_seq: u64,
         stale: &std::collections::VecDeque<u64>,
+        zero_weight: &std::collections::VecDeque<u64>,
     ) {
-        self.end(rows, next_seq, true, stale);
+        self.end(rows, next_seq, true, stale, zero_weight);
     }
 
     /// End the open stamp, whose rows are `[first, until)` excluding skipped
-    /// stale rows: with `close`, its values go to its rows under `"right"` and
-    /// become the stamp before under `"left"` (where it had a weighted row);
-    /// without, its rows read null. Either way its rows stop waiting.
+    /// stale and zero-weight rows: with `close`, its values go to its rows
+    /// under `"right"` and become the stamp before under `"left"` (where it
+    /// had a weighted row); without, its rows read null. Either way its rows
+    /// stop waiting.
     fn end(
         &mut self,
         rows: &mut Rows<'_>,
         until: u64,
         close: bool,
         stale: &std::collections::VecDeque<u64>,
+        zero_weight: &std::collections::VecDeque<u64>,
     ) {
         let Some((_, first)) = self.open.take() else {
             return;
         };
-        let is_stale = |seq: u64| !stale.is_empty() && stale.binary_search(&seq).is_ok();
+        let no_excluded = stale.is_empty() && zero_weight.is_empty();
         let waits = self.waits();
         for (j, def) in self.defs.iter().enumerate() {
             let out = self.first_out + j;
             if def.pick.is_some() {
                 let read = self.refs[j].take().map_or(f64::NAN, |r| r.1);
                 if def.closed == CrossClosed::Right {
-                    for seq in (first..until).filter(|&s| !is_stale(s)) {
-                        let at = rows.slot(seq, out);
-                        rows.values[at] = if close { read } else { f64::NAN };
+                    let v = if close { read } else { f64::NAN };
+                    if no_excluded {
+                        for seq in first..until {
+                            let at = rows.slot(seq, out);
+                            rows.values[at] = v;
+                        }
+                    } else {
+                        for seq in (first..until).filter(|&s| !seq_excluded(stale, zero_weight, s))
+                        {
+                            let at = rows.slot(seq, out);
+                            rows.values[at] = v;
+                        }
                     }
                 } else if close && !read.is_nan() {
                     self.prev[j] = read;
@@ -713,9 +869,19 @@ impl Cross {
                     } else {
                         vec![f64::NAN; stamp.len()]
                     };
-                    for (k, seq) in (first..until).filter(|&s| !is_stale(s)).enumerate() {
-                        let at = rows.slot(seq, out);
-                        rows.values[at] = read[k];
+                    if no_excluded {
+                        for (k, seq) in (first..until).enumerate() {
+                            let at = rows.slot(seq, out);
+                            rows.values[at] = read[k];
+                        }
+                    } else {
+                        for (k, seq) in (first..until)
+                            .filter(|&s| !seq_excluded(stale, zero_weight, s))
+                            .enumerate()
+                        {
+                            let at = rows.slot(seq, out);
+                            rows.values[at] = read[k];
+                        }
                     }
                 } else if close && !members.is_empty() {
                     self.nb_prev[j] = members;
@@ -727,10 +893,21 @@ impl Cross {
                 let members = order::members(&stamp);
                 if def.closed == CrossClosed::Right {
                     let read = order::read(&stamp, &members, def);
-                    for (k, seq) in (first..until).filter(|&s| !is_stale(s)).enumerate() {
-                        let r = (seq - rows.first) as usize;
-                        rows.values[r * rows.n_outputs + self.first_out + j] =
-                            if close { read[k] } else { f64::NAN };
+                    if no_excluded {
+                        for (k, seq) in (first..until).enumerate() {
+                            let r = (seq - rows.first) as usize;
+                            rows.values[r * rows.n_outputs + self.first_out + j] =
+                                if close { read[k] } else { f64::NAN };
+                        }
+                    } else {
+                        for (k, seq) in (first..until)
+                            .filter(|&s| !seq_excluded(stale, zero_weight, s))
+                            .enumerate()
+                        {
+                            let r = (seq - rows.first) as usize;
+                            rows.values[r * rows.n_outputs + self.first_out + j] =
+                                if close { read[k] } else { f64::NAN };
+                        }
                     }
                 } else if close && !members.is_empty() {
                     if def.stat == CrossStat::Rank {
@@ -744,21 +921,62 @@ impl Cross {
             let acc = self.acc[j];
             let v = if close { acc.value(def) } else { f64::NAN };
             if def.closed == CrossClosed::Right {
-                for seq in (first..until).filter(|&s| !is_stale(s)) {
-                    let r = (seq - rows.first) as usize;
-                    rows.values[r * rows.n_outputs + self.first_out + j] = v;
+                if no_excluded {
+                    for seq in first..until {
+                        let r = (seq - rows.first) as usize;
+                        rows.values[r * rows.n_outputs + self.first_out + j] = v;
+                    }
+                } else {
+                    for seq in (first..until).filter(|&s| !seq_excluded(stale, zero_weight, s)) {
+                        let r = (seq - rows.first) as usize;
+                        rows.values[r * rows.n_outputs + self.first_out + j] = v;
+                    }
                 }
             } else if close && acc.n > 0 {
                 self.prev[j] = v;
             }
         }
         if waits {
-            for seq in (first..until).filter(|&s| !is_stale(s)) {
-                rows.meta[(seq - rows.first) as usize].open -= 1;
+            if no_excluded {
+                for seq in first..until {
+                    rows.meta[(seq - rows.first) as usize].open -= 1;
+                }
+            } else {
+                for seq in (first..until).filter(|&s| !seq_excluded(stale, zero_weight, s)) {
+                    rows.meta[(seq - rows.first) as usize].open -= 1;
+                }
             }
         }
         self.acc.fill(Acc::default());
     }
+}
+
+#[cold]
+#[inline(never)]
+fn count_excluded(
+    stale: &std::collections::VecDeque<u64>,
+    zero_weight: &std::collections::VecDeque<u64>,
+    first: u64,
+) -> u64 {
+    let from = |d: &std::collections::VecDeque<u64>| -> u64 {
+        if d.is_empty() {
+            0
+        } else {
+            (d.len() - d.partition_point(|&s| s < first)) as u64
+        }
+    };
+    from(stale) + from(zero_weight)
+}
+
+#[cold]
+#[inline(never)]
+fn seq_excluded(
+    stale: &std::collections::VecDeque<u64>,
+    zero_weight: &std::collections::VecDeque<u64>,
+    seq: u64,
+) -> bool {
+    (!stale.is_empty() && stale.binary_search(&seq).is_ok())
+        || (!zero_weight.is_empty() && zero_weight.binary_search(&seq).is_ok())
 }
 
 #[cfg(test)]
@@ -1214,6 +1432,168 @@ mod tests {
             }
             let e = bad.check().unwrap_err();
             assert!(e.contains("keeps 5 rows of a stamp of 0 to 4"), "{at}: {e}");
+        }
+    }
+    /// The core with a `"left"` mean over neighbors and rank, and a
+    /// `"right"` mean over neighbors and rank, fed `n` rows of one stamp
+    /// (`t = 10`) from four groups, drained after each, and the stamp
+    /// before it (`t = 5`), which its `"left"` operators read.
+    fn open_stamp_core(n: usize, stale_inside: bool, with_right: bool) -> Windows {
+        let base = CrossDef {
+            weight: None,
+            ..def(CrossStat::Rank, false)
+        };
+        let left = |d: CrossDef| CrossDef {
+            closed: CrossClosed::Left,
+            ..d
+        };
+        let nbr = |d: CrossDef| CrossDef {
+            stat: CrossStat::Mean,
+            neighbors: Some(0),
+            ..d
+        };
+        let mut defs = vec![left(base.clone()), left(nbr(base.clone()))];
+        if with_right {
+            defs.extend([base.clone(), nbr(base)]);
+        }
+        let cfg = ClockCfg {
+            gap_cap: 1e9,
+            on_clock_reset: rheon_core::OnClockReset::Skip,
+            ..ClockCfg::default()
+        };
+        let names = ["a", "b", "c", "d", "e", "f"];
+        let list: Vec<Option<String>> = names.iter().map(|n| Some((*n).to_string())).collect();
+        let mut core = Windows::with_cross(Vec::new(), Vec::new(), defs, cfg).unwrap();
+        core.set_grouped(true);
+        let mut rows: Vec<(f64, &str)> = vec![(5.0, "a"), (5.0, "b")];
+        rows.extend((0..n).map(|i| (10.0, names[i % names.len()])));
+        if stale_inside {
+            rows.insert(rows.len() - 1, (7.0, "f"));
+        }
+        for (i, (clock, g)) in rows.into_iter().enumerate() {
+            let gi = core.group(Some(g));
+            let lists = [Some(list.as_slice())];
+            core.push(&super::super::RowIn {
+                group: gi,
+                clock: Some(ClockValue::F64(clock)),
+                session: None,
+                values: &[(i * 3 % 5) as f64, 1.0],
+                accept: true,
+                lists: &lists,
+            })
+            .unwrap();
+            let _ = core.drain();
+            core.check().unwrap_or_else(|e| panic!("row {i}: {e}"));
+        }
+        core
+    }
+
+    /// A state that is not the open stamp's rows in order is refused at its
+    /// check, each part of it by itself: the rows a neighbor operator keeps
+    /// from the stamp's own rows still waiting and from the ones already out,
+    /// in order, inside the stamp; the rank table before the stamp, with the
+    /// counts from 1 and each above the last. A stale row inside the stamp
+    /// is not one of its rows.
+    #[test]
+    fn a_state_that_is_not_the_open_stamps_rows_in_order_is_refused() {
+        let core = open_stamp_core(4, false, true);
+        let c = core.cross.as_ref().unwrap();
+        // The "right" operator's rows wait (a tail).
+        assert_eq!(c.nb_open[1].len(), 4);
+        assert_eq!(c.nb_open[3].len(), 4);
+        let refused = |mutate: &dyn Fn(&mut Cross), what: &str| {
+            let mut bad = core.clone();
+            mutate(bad.cross.as_mut().unwrap());
+            let e = bad.check().expect_err(what);
+            assert!(e.contains("not the stamps' rows in order"), "{what}: {e}");
+        };
+        // The stamp before's table of the rank: counts from 1 and rising.
+        assert!(!c.prev_rows[0].is_empty());
+        refused(&|c| c.prev_rows[0][0].1 = 0.5, "a first count under 1");
+        // A right operator's tail: the waiting rows' own `seq`.
+        refused(&|c| c.nb_open[3][3].seq += 1, "a tail row of another");
+        refused(
+            &|c| c.nb_open[3][0].seq += 1,
+            "a tail row of another, first",
+        );
+    }
+
+    /// With only `"left"` operators the stamp's rows go out as they come, so
+    /// all of its neighbor rows are a lead, which must lie inside `[first,
+    /// seen)`, `seen` the rows known, and rise strictly.
+    #[test]
+    fn a_lead_of_rows_already_out_is_inside_the_stamp_and_rising() {
+        let core = open_stamp_core(4, false, false);
+        let c = core.cross.as_ref().unwrap();
+        let first = c.open.unwrap().1;
+        let seen = first.max(core.held_first).min(core.next_seq);
+        assert_eq!(c.nb_open[1].len(), 4);
+        assert_eq!(seen, first + 4, "every row of the stamp is out");
+        let refused = |mutate: &dyn Fn(&mut Cross), what: &str| {
+            let mut bad = core.clone();
+            mutate(bad.cross.as_mut().unwrap());
+            let e = bad.check().expect_err(what);
+            assert!(e.contains("not the stamps' rows in order"), "{what}: {e}");
+        };
+        refused(&|c| c.nb_open[1][0].seq = first - 1, "before the stamp");
+        refused(&|c| c.nb_open[1][3].seq = seen, "at the rows known");
+        refused(&|c| c.nb_open[1][3].seq = seen + 40, "past the rows known");
+        refused(&|c| c.nb_open[1][1].seq = first, "no rise");
+        refused(&|c| c.nb_open[1][2].seq = first + 1, "no rise, the middle");
+        refused(&|c| c.nb_open[1][2].seq = first + 3, "a fall at the end");
+    }
+
+    /// The same under a stale row inside the stamp (`on_step_back = "skip"`):
+    /// not counted among the stamp's rows, so a `"right"` operator, whose
+    /// rows still wait, and the open stamp's rank rows agree, and the state
+    /// checks at every row.
+    #[test]
+    fn a_stale_row_inside_a_right_stamp_is_not_one_of_its_rows() {
+        let core = open_stamp_core(4, true, true);
+        assert_eq!(core.total_skipped_step_back(), 1);
+        let c = core.cross.as_ref().unwrap();
+        assert_eq!(c.nb_open[3].len(), 4);
+        core.check().unwrap();
+    }
+
+    /// A weight that is not above 0, or not a finite number, is a weight of
+    /// 0: the row is no part of the weighted mean.
+    #[test]
+    fn a_weight_that_is_not_a_positive_number_weighs_nothing() {
+        let d = CrossDef {
+            weight: Some(1),
+            ..def(CrossStat::Mean, false)
+        };
+        let cfg = ClockCfg {
+            gap_cap: 1e9,
+            ..ClockCfg::default()
+        };
+        let mut core = Windows::with_cross(Vec::new(), Vec::new(), vec![d], cfg).unwrap();
+        let rows = [
+            (1.0, 2.0),
+            (10.0, -1.0),
+            (100.0, f64::INFINITY),
+            (1000.0, f64::NAN),
+            (10_000.0, 0.0),
+            (5.0, 3.0),
+            (7.0, -1e-300),
+        ];
+        let gi = core.group(None);
+        for (x, w) in rows {
+            core.push(&super::super::RowIn {
+                group: gi,
+                clock: Some(ClockValue::F64(1.0)),
+                session: None,
+                values: &[x, w],
+                accept: true,
+                lists: &[],
+            })
+            .unwrap();
+        }
+        let out = core.finish().values;
+        let want = (1.0 * 2.0 + 5.0 * 3.0) / (2.0 + 3.0);
+        for (i, v) in out[0].iter().enumerate() {
+            assert!((v - want).abs() <= 1e-12, "row {i}: {v} {want}");
         }
     }
 }

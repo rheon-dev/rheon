@@ -39,12 +39,13 @@ fires, and the zero standard deviation makes `ρ̂` and every `ξ` NaN"""
 file = "crates/rheon-core/src/cluster/summary.rs"
 function = "FeatureMoments::step_long"
 mutation = "replace > with >="
-line_has = "let d = if cap > 0.0 && d * d > cap {"
-why = """the first `>`: `cap` is 0 only where the reference's variance is 0, \
-and a deviation from a reference without spread starts it over before this \
-line, so here `cap = 0` comes with `d = 0`, which no clip changes; the \
-second: at `d² = cap` exactly both branches give `±√(d²)`, and `√(fl(d²)) = \
-|d|` for every double that neither overflows nor underflows"""
+line_has = "if cap > 0.0 && d * d > cap {"
+why = """the second `>`: at `d² = cap` exactly both branches give `±√(d²)`, \
+and `√(fl(d²)) = |d|` for every double that neither overflows nor \
+underflows. (The first is no longer equivalent: a reference without spread \
+takes a deviation below the resolution unclipped into its mean, which \
+`a_reference_without_spread_takes_jitter_in_its_mean_and_not_its_variance` \
+holds.)"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/cluster/summary.rs"
@@ -1104,7 +1105,7 @@ tests, since task 201 removed `update_about`'s centre)"""
 file = "crates/rheon-core/src/sgd.rs"
 function = "standardized"
 mutation = "replace + with -"
-line_has = "let scale = if crate::variance_is_usable(v, v + mean * mean) {"
+line_has = "if !crate::variance_is_usable(v, v + mean * mean) {"
 why = """the mutant is inside the second argument, which `variance_is_usable` \
 ignores (it tests the variance alone)"""
 
@@ -1112,21 +1113,21 @@ ignores (it tests the variance alone)"""
 file = "crates/rheon-core/src/sgd.rs"
 function = "standardized"
 mutation = "replace + with *"
-line_has = "let scale = if crate::variance_is_usable(v, v + mean * mean) {"
+line_has = "if !crate::variance_is_usable(v, v + mean * mean) {"
 why = "as above: the second argument of `variance_is_usable` is ignored"
 
 [[equivalent]]
 file = "crates/rheon-core/src/sgd.rs"
 function = "standardized"
 mutation = "replace * with +"
-line_has = "let scale = if crate::variance_is_usable(v, v + mean * mean) {"
+line_has = "if !crate::variance_is_usable(v, v + mean * mean) {"
 why = "as above: the second argument of `variance_is_usable` is ignored"
 
 [[equivalent]]
 file = "crates/rheon-core/src/sgd.rs"
 function = "standardized"
 mutation = "replace * with /"
-line_has = "let scale = if crate::variance_is_usable(v, v + mean * mean) {"
+line_has = "if !crate::variance_is_usable(v, v + mean * mean) {"
 why = "as above: the second argument of `variance_is_usable` is ignored"
 
 [[equivalent]]
@@ -1451,7 +1452,7 @@ rows to the build before task 206); the mean and scale it writes beside \
 file = "crates/rheon-core/src/sgd.rs"
 function = "standardize_row"
 mutation = "replace + with -"
-line_has = "let s = if crate::variance_is_usable(v, v + m * m) {"
+line_has = "let usable = crate::variance_is_usable(v, v + m * m);"
 why = """the mutant is inside the second argument, which `variance_is_usable` \
 ignores (it tests the variance alone), as in `standardized`"""
 
@@ -1459,21 +1460,21 @@ ignores (it tests the variance alone), as in `standardized`"""
 file = "crates/rheon-core/src/sgd.rs"
 function = "standardize_row"
 mutation = "replace + with *"
-line_has = "let s = if crate::variance_is_usable(v, v + m * m) {"
+line_has = "let usable = crate::variance_is_usable(v, v + m * m);"
 why = "as above: the second argument of `variance_is_usable` is ignored"
 
 [[equivalent]]
 file = "crates/rheon-core/src/sgd.rs"
 function = "standardize_row"
 mutation = "replace * with +"
-line_has = "let s = if crate::variance_is_usable(v, v + m * m) {"
+line_has = "let usable = crate::variance_is_usable(v, v + m * m);"
 why = "as above: the second argument of `variance_is_usable` is ignored"
 
 [[equivalent]]
 file = "crates/rheon-core/src/sgd.rs"
 function = "standardize_row"
 mutation = "replace * with /"
-line_has = "let s = if crate::variance_is_usable(v, v + m * m) {"
+line_has = "let usable = crate::variance_is_usable(v, v + m * m);"
 why = "as above: the second argument of `variance_is_usable` is ignored"
 
 [[equivalent]]
@@ -2765,6 +2766,115 @@ mutation = "replace <impl Clone for FactorWork>::clone -> Self with Default::def
 line_has = "Self::default()"
 why = "the body is `Self::default()` already: a copy of the working space keeps none of it by design"
 
+# PLAN 586 C4's block repair (isotonic/blocks.rs, exact.rs, fit.rs) and the
+# polars survivors of CI run 48089451704 no test can catch (worker I,
+# mutants 919).
+
+[[equivalent]]
+file = "crates/rheon-core/src/isotonic/exact.rs"
+function = "order"
+mutation = "replace > with >="
+line_has = "Some(&v) if v > 0.0 => 1,"
+why = """`grow` drops every zero component (`err != 0.0`, `q != 0.0`), so \
+`d.last()` is `None`, the exact sum being 0, or a component that is not 0: \
+`v > 0.0` and `v >= 0.0` agree on each (a NaN fails both alike)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/isotonic/exact.rs"
+function = "order"
+mutation = "replace < with <="
+line_has = "Some(&v) if v < 0.0 => -1,"
+why = "as above: `d.last()` is never 0, so `v < 0.0` and `v <= 0.0` agree (a NaN fails both alike)"
+
+[[equivalent]]
+file = "crates/rheon-core/src/isotonic/blocks.rs"
+function = "Blocks::inserted"
+mutation = "replace - with +"
+line_has = "let (a, b) = (self.of(lo).min(k), self.of(hi - 1).max(k) + 1);"
+columns = [54]
+why = """`hi - 1` only bounds how many blocks beside the point are formed \
+again; each block's sums are taken from its points whenever it is formed, \
+and the blocks past the edit are blocks of the exact fit, which \
+pool-adjacent-violators over their points forms as themselves, so forming \
+one more block again leaves every start, weight and sum the same to the \
+bit, and costs only the work (`the_repaired_fit_is_the_fit_formed_in_full_after_every_row` \
+and `a_repaired_fit_is_the_exact_fit_after_every_edit` hold either way)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/isotonic/blocks.rs"
+function = "Blocks::inserted"
+mutation = "replace - with /"
+line_has = "let (a, b) = (self.of(lo).min(k), self.of(hi - 1).max(k) + 1);"
+columns = [54]
+why = "as above: `hi / 1` is `hi`, one row past the point, so at most one more block is formed again, as itself"
+
+[[equivalent]]
+file = "crates/rheon-core/src/isotonic/blocks.rs"
+function = "Blocks::read"
+mutation = "replace - with +"
+line_has = "return at(n - 1);"
+columns = [25]
+why = """`at(i)` reads the block holding row `i`, and no block begins past row \
+`n - 1`, so every `i` from `n - 1` on is in the last block: `n + 1` reads \
+the block `n - 1` does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/isotonic/blocks.rs"
+function = "Blocks::read"
+mutation = "replace - with /"
+line_has = "return at(n - 1);"
+columns = [25]
+why = "as above: `n / 1` is `n`, past the last row, in the last block"
+
+[[equivalent]]
+file = "crates/rheon-core/src/isotonic/fit.rs"
+function = "line"
+mutation = "replace * with /"
+line_has = "r = slope * (x - x1) + y1;"
+columns = [19]
+why = """this second try runs only where the first, `slope * (x - x0) + y0`, \
+is NaN, which with `x - x0` above 0 takes a slope that is 0 (a width that \
+overflowed to infinity, so `x - x0` is infinity too, and `x - x1` is then \
+finite) or infinite (an infinite end or a rise that overflowed, over a \
+finite width, so `x - x1` is finite); `x - x1` is below 0 and not 0, so \
+`0 * d` and `0 / d` are both a zero and `inf * d` and `inf / d` the same \
+infinity (the slope NaN gives NaN either way)"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/spec/diagnostics.rs"
+function = "Spec::cap_share"
+mutation = "replace || with &&"
+line_has = "if cap == 0 || cap > rheon_core::STATE_BYTES_CEILING {"
+why = """`part_cap` hands a cap outside its range on whole, `Some(cap)`, for \
+exactly these two (0, and past the ceiling), so with the guard gone the \
+next check, `part >= cap`, returns `None` for the same caps; within the \
+range neither side is true"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/windows_frame.rs"
+function = "<impl Clone for IncrUndo>::clone"
+mutation = "replace <impl Clone for IncrUndo>::clone -> Self with Default::default()"
+line_has = "Self::default()"
+why = "the body is `Self::default()` already: a copy of a run starts with an empty log"
+
+[[equivalent]]
+file = "crates/rheon-polars/src/windows_frame.rs"
+function = "IncrUndo::save"
+mutation = "replace < with <="
+line_has = "if self.seen.len() < self.len {"
+why = "at `seen.len() == len` the `resize(len, false)` it adds leaves the vector as it is"
+
+[[equivalent]]
+file = "crates/rheon-polars/src/windows_frame.rs"
+function = "WindowsRun::feed_inner"
+mutation = "replace < with <="
+line_has = "if consumed < n {"
+why = """at `consumed == n` the chunk was read whole, and `rewind_increments` \
+puts the log's state back and steps the increments over the same `n` rows \
+from it: `step_increments` is a function of the state and the rows, so the \
+state it ends in is the one the chunk's own pass reached; the output is the \
+same, and the cost a second pass of the chunk"""
+
 [[equivalent]]
 file = "crates/rheon-core/src/hmm.rs"
 function = "Hmm::read_into"
@@ -3765,7 +3875,7 @@ infinite pivot)"""
 file = "crates/rheon-core/src/sgd.rs"
 function = "<impl pulp::WithSimd for StandardizeLanes<'_>>::with_simd"
 mutation = "replace + with -"
-line_has = "let s = if crate::variance_is_usable(v, v + h2 * h2) {"
+line_has = "let usable = crate::variance_is_usable(v, v + h2 * h2);"
 why = """`variance_is_usable(var, _raw_second_moment)` reads only its first \
 argument (`var > 0.0 && var.is_finite()`), so no change to the second \
 argument's arithmetic can move the result"""
@@ -3774,7 +3884,7 @@ argument's arithmetic can move the result"""
 file = "crates/rheon-core/src/sgd.rs"
 function = "<impl pulp::WithSimd for StandardizeLanes<'_>>::with_simd"
 mutation = "replace + with *"
-line_has = "let s = if crate::variance_is_usable(v, v + h2 * h2) {"
+line_has = "let usable = crate::variance_is_usable(v, v + h2 * h2);"
 why = """`variance_is_usable(var, _raw_second_moment)` reads only its first \
 argument (`var > 0.0 && var.is_finite()`), so no change to the second \
 argument's arithmetic can move the result"""
@@ -3783,7 +3893,7 @@ argument's arithmetic can move the result"""
 file = "crates/rheon-core/src/sgd.rs"
 function = "<impl pulp::WithSimd for StandardizeLanes<'_>>::with_simd"
 mutation = "replace * with +"
-line_has = "let s = if crate::variance_is_usable(v, v + h2 * h2) {"
+line_has = "let usable = crate::variance_is_usable(v, v + h2 * h2);"
 why = """`variance_is_usable(var, _raw_second_moment)` reads only its first \
 argument (`var > 0.0 && var.is_finite()`), so no change to the second \
 argument's arithmetic can move the result"""
@@ -3792,7 +3902,7 @@ argument's arithmetic can move the result"""
 file = "crates/rheon-core/src/sgd.rs"
 function = "<impl pulp::WithSimd for StandardizeLanes<'_>>::with_simd"
 mutation = "replace * with /"
-line_has = "let s = if crate::variance_is_usable(v, v + h2 * h2) {"
+line_has = "let usable = crate::variance_is_usable(v, v + h2 * h2);"
 why = """`variance_is_usable(var, _raw_second_moment)` reads only its first \
 argument (`var > 0.0 && var.is_finite()`), so no change to the second \
 argument's arithmetic can move the result"""
@@ -4140,28 +4250,6 @@ shrinks buckets (`bytes <= pre_bytes`), so at `pre_bytes == cap` both \
 `HeldCap::admit` calls see `<= cap` and return `true` with no side effect"""
 
 [[equivalent]]
-file = "crates/rheon-polars/src/bank/cap_prepass.rs"
-function = "replay_parent_copy"
-mutation = "replace replay_parent_copy -> Option<ParentCapture> with None"
-line_has = ") -> Option<ParentCapture> {"
-why = """the parent's capture gives a `prior_from` child the prior its copy is \
-replayed with in the cap pre-pass; a prior moves the child's coefficients, \
-never the bytes it holds (a held row keeps `held_prior_width` numbers \
-whatever their values), so the row at which a copy passes its cap, and the \
-refusal, are the same with no capture (fix-caps' report, 2026-12-05)"""
-
-[[equivalent]]
-file = "crates/rheon-polars/src/bank/cap_prepass.rs"
-function = "replay_parent_copy"
-mutation = "delete match arm (true, Some(sess))"
-line_has = "(true, Some(sess)) => {"
-why = """without the session bounds the parent's copy is replayed across a \
-session close without starting again, which moves only the coefficients \
-it captures for the child's prior; as above, a prior moves no byte the \
-child holds, so the pre-pass's verdict is the same (fix-caps' report, \
-2026-12-05)"""
-
-[[equivalent]]
 file = "crates/rheon-polars/src/stream/state_cap.rs"
 function = "Stream::held_bytes_could_pass"
 mutation = "replace && with ||"
@@ -4184,3 +4272,525 @@ walk's sum, so the walk would find none past it either; under \
 (`held_rows_past_bound`, read before this in the run and the pre-pass), and \
 the cap is that count times `held_row_bytes_for`, the most a row of the spec \
 takes, so the walk finds none past it (fix-caps' report, 2026-12-05)"""
+
+# Survivors of CI run 47943112821 (dispatch at 1de764ef4), worker A of the
+# 1207 round: each is a mutant no input tells from the original.
+
+[[equivalent]]
+file = "crates/rheon-core/src/cluster/gmm.rs"
+function = "pool"
+mutation = "replace > with >="
+line_has = "if !(after > 0.0) {"
+columns = [16]
+why = """`after = 0` needs every `v(j) = 0` and no weight held, so the loop \
+below takes no component (`vj > 0` fails for each): `a`, NaN here, is \
+never read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit.rs"
+function = "DistFit::read_into"
+mutation = "replace + with *"
+line_has = "let levels = if withheld == Some(DistWithheld::LevelNotConverged) {\n                let first = 2 + self.cfg.shape_slots();"
+columns = [31]
+why = """`levels` is read only under `LevelNotConverged`, which only the normal \
+inverse Gaussian reports, with two shape slots: `2 + 2 == 2 * 2`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "EwClass::shrink_pooled"
+mutation = "replace > with >="
+line_has = "let n = (q_sum > 0.0).then(|| w_sum * w_sum / q_sum);"
+columns = [24]
+why = """`q_sum == 0` only with no class of weight, where `seen` is empty and \
+the matrix is not shrunk (the caller has total weight)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/exact.rs"
+function = "Expansion::checked_canonicalize"
+mutation = "replace || with &&"
+line_has = "if n == MAX_PARTS || !h.is_finite() {"
+columns = [31]
+why = """a finite sum of at most `MAX_PARTS` doubles has at most `⌈2098 / 53⌉ = \
+40` rounded tops, so `n == MAX_PARTS` is not reached with `left` \
+non-empty and a finite `h`; with `h` not finite both forms return \
+false"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/expectile.rs"
+function = "Expectile::learn_moments"
+mutation = "replace > with >="
+line_has = "if !(w > 0.0 && total > 0.0) {"
+columns = [16]
+why = """`total` holds the row's own weight, so `w > 0` implies `total > 0`: \
+the guard's two halves agree wherever either is true, and `w = 0` \
+leaves `f = 0` and the moments as they were"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/expectile.rs"
+function = "Expectile::learn_moments"
+mutation = "replace && with ||"
+line_has = "if !(w > 0.0 && total > 0.0) {"
+columns = [22]
+why = """as the first: with `w > 0` implying `total > 0`, and `w = 0` taking a \
+step of `f = 0` that moves nothing, `&&` and `||` leave the moments \
+the same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/expectile.rs"
+function = "Expectile::learn_moments"
+mutation = "replace > with >="
+line_has = "if !(w > 0.0 && total > 0.0) {"
+columns = [31]
+why = """as the first: `total >= 0` beside `w > 0`, which makes `total > 0`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/expectile.rs"
+function = "Expectile::solve"
+mutation = "replace > with >="
+line_has = "a.extend_from_slice(g);\n            if pen > 0.0 {"
+columns = [20]
+why = """`penalty_scale` is finite (a spread or 1), so at `pen == 0` the added \
+term `pen · penalty_scale(..)` is `+0.0`: the diagonal is unchanged"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "<impl OnlineModel for Glm>::restore"
+mutation = "replace > with >="
+line_has = "if s.schema_version < 73 && n > 1 {"
+columns = [47]
+why = """at one target `repeat(1)` is the identity"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "<impl OnlineModel for Glm>::restore"
+mutation = "replace && with ||"
+line_has = "if m.x_square.len() == nf && m.x_weight.len() == 1 {"
+columns = [47]
+why = """a schema-72 state with the mean squares shared but the weight not, or \
+the reverse, has the wrong width after the repeat, and the shape check \
+that follows refuses it as it does the unrepeated one"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/lars.rs"
+function = "lars_lasso_weighted"
+mutation = "replace > with >="
+line_has = "if let Some(j) = (0..k).find(|&j| live[j] && !(weights[j].is_normal() && weights[j] > 0.0)) {"
+columns = [89]
+why = """`is_normal()` is false at 0, so `weights[j] > 0.0` and `>= 0.0` agree \
+beside it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/holt/ets.rs"
+function = "Holt::holds_enough"
+mutation = "replace || with &&"
+line_has = "if self.cfg.season == HoltSeason::None || m < 2 {"
+columns = [48]
+why = """`season == None` with `m >= 2`: the start of a season of none is 10 \
+rows, and below 10 `v = 0` (`start_rows_of(1) = 10 > n`), which \
+returns false as the early return does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/holt/ets.rs"
+function = "Held::joined"
+mutation = "replace - with /"
+line_has = "(1..self.y.len()).any(|i| self.phase[i] == self.phase[i - 1] && self.step[i] < h);"
+columns = [69]
+why = """`joined` only decides whether the rows are rebuilt through `join`, \
+which applies the same test row by row: a rebuild of rows with nothing \
+to join is the same hold (`==` ignores capacity)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/holt/ets.rs"
+function = "Held::joined"
+mutation = "replace && with ||"
+line_has = "(1..self.y.len()).any(|i| self.phase[i] == self.phase[i - 1] && self.step[i] < h);"
+columns = [74]
+why = """as above: a test that is true more often only rebuilds a hold through \
+`join`, which joins where it should"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/holt/ets.rs"
+function = "Held::joined"
+mutation = "replace < with <="
+line_has = "(1..self.y.len()).any(|i| self.phase[i] == self.phase[i - 1] && self.step[i] < h);"
+columns = [90]
+why = """as above: `<=` rebuilds where `<` would not, and `join`'s own `<` \
+keeps the rows apart"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "Kalman::readout_weight"
+mutation = "replace > with >="
+line_has = "if n > 0.0 && v > 0.0 && v.is_finite() {"
+columns = [14]
+why = """`n >= 0` beside `v > 0 && v.is_finite()`: at `n = 0`, `v = w / n` is \
+NaN or infinite, so the later conjuncts fail and 1 is returned"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/model.rs"
+function = "OnlineModel::step"
+mutation = "delete field target_n_eff from struct Step expression"
+line_has = "target_n_eff: STEP_WEIGHTS.take(),"
+why = """`target_n_eff` starts as the thread's kept buffer, for an allocation \
+saved a row; an empty vector is read as the buffer would be, since \
+`step_into` clears it first"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/model.rs"
+function = "usable_weight"
+mutation = "replace | with ^"
+line_has = "(a <= INPUT_BOUND) & ((a >= WEIGHT_FLOOR) | (a == 0.0))"
+columns = [47]
+why = """the two operands are exclusive (`a >= WEIGHT_FLOOR` and `a == 0.0`, \
+floor above 0), so `|` and `^` agree"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust.rs"
+function = "Robust::kish_rows"
+mutation = "replace > with >="
+line_has = "if !(squares > 0.0 && squares.is_finite()) {"
+columns = [22]
+why = """at `squares = 0` the else arm reads `present · (present / 0)` as \
+infinite or NaN, which `n < rows` rejects: `rows` either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust.rs"
+function = "Robust::kish_rows"
+mutation = "replace < with <="
+line_has = "if n < rows { n } else { rows }"
+columns = [14]
+why = """at `n == rows` both arms are the same double"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "bisect"
+mutation = "replace > with >="
+line_has = "if g > lo && g < hi {"
+columns = [14]
+why = """`g = √(lo hi)` with `hi > 2 lo > 0` is at least `√2 lo` before \
+rounding, never `lo`: `g > lo` and `g >= lo` agree on every value `g` \
+takes (an underflow to 0 fails both, as `lo > 0`)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "bisect"
+mutation = "replace < with <="
+line_has = "if g > lo && g < hi {"
+columns = [24]
+why = """`g = √(lo hi)` is under `hi` (`lo < hi`), so `g < hi` and `g <= hi` \
+agree; an overflow to ∞ fails both as `hi` is finite where the line \
+runs"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/spectral.rs"
+function = "shift_due"
+mutation = "replace || with &&"
+line_has = "fn shift_due(a: f64, b: f64, s: f64) -> Option<f64> {\n    if a.is_nan() || a <= 0.0 {"
+columns = [19]
+why = """`a` is a sum of non-negative weights, so below 0 never, and a NaN or a \
+0 makes every other conjunct fail: `m = b / a` is infinite or not a \
+number, so `m != 0` holds but `yy = s − m b` is not above `SPREAD s` \
+(infinite below, NaN) or `s > LEVEL yy` fails; at `a < 0`, `yy = s + \
+b²/|a| >= s`, so `s > LEVEL yy` fails for `s >= 0` and `yy > SPREAD s` \
+fails for `s < 0` past the level. The early return changes no answer"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/spectral.rs"
+function = "anchor_move"
+mutation = "replace || with &&"
+line_has = "fn anchor_move([a, b, s, q]: [f64; 4], dev: f64, lam: f64, w: f64, shift: bool) -> Anchor {\n    if a.is_nan() || a <= 0.0 {"
+columns = [19]
+why = """`a <= 0` or NaN with the guard gone: `m = b / a` is infinite or NaN \
+and `d = dev − m` too, so `rounding = 8 ε (a²/q) |m|` is NaN (`0 · ∞`) \
+or `d.abs() > rounding` is false: `Keep` either way; a negative `a` is \
+no sum of weights"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/streampca.rs"
+function = "StreamPca::kurtosis_scale"
+mutation = "replace && with ||"
+line_has = "if self.fourth_scale != 0 || !(l2.is_finite() && m4.is_finite()) {"
+columns = [55]
+why = """the pooled ratio is under 1 whenever `l2` is infinite (`m4` is finite \
+and under `3 l2`) and infinite whenever `m4` is, in the plain and the \
+scaled arm alike, so reading the scaled one for `l2` or for `m4` alone \
+gives the same 1 or ∞"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/streampca.rs"
+function = "StreamPca::kurtosis_scale_scaled"
+mutation = "replace > with >="
+line_has = "let r = num / (3.0 * l2);\n        if r > 1.0 { r } else { 1.0 }"
+columns = [14]
+why = """at `r == 1` both arms are 1"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dcc.rs"
+function = "Dcc::hold_one_way"
+mutation = "replace || with &&"
+line_has = "if self.margins.is_none() || self.nulled.is_empty() {"
+columns = [35]
+why = """`margins` is `None` exactly where `nulled` is empty (`Dcc::new` builds \
+`nulled` with the margins, and a state that holds one without the other is \
+refused at load), so `||` and `&&` agree on every state a model holds"""
+# PLAN 546, mutants of 919dd7486 (worker K): lincon's orthonormalisation,
+# rls's projection cache.
+
+[[equivalent]]
+file = "crates/rheon-core/src/rls.rs"
+function = "<impl Clone for ProjCache>::clone"
+mutation = "replace <impl Clone for ProjCache>::clone -> Self with Default::default()"
+line_has = "Self::default()"
+why = "the body is `Self::default()` already: a copy starts with no projection by design, and `Default::default()` at the return type `Self` is that call"
+
+[[equivalent]]
+file = "crates/rheon-core/src/lincon.rs"
+function = "orthonormalize_whitened_into"
+mutation = "replace > with >="
+line_has = "if !(norm > 0.0 && norm.is_finite()) {"
+why = """the two differ only for a column of norm exactly 0, which the mutant \
+lets through with `inv = ∞`: `0 · ∞` is NaN in `v_hat`, and that NaN reaches \
+the last check whichever way the column sits -- through `m_hat`'s dot \
+products into a pivot `s` that is NaN, which `s > 1e-12` refuses, or, for \
+one column, straight into `w`, whose entries are then not all finite -- so \
+the function returns `false` as the guard does (the lists are half-written \
+on `false`, by its doc)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/lincon.rs"
+function = "orthonormalize_whitened_into"
+mutation = "replace > with >="
+line_has = "    if q > 1 {"
+why = """the two differ only at `q = 1`, where `M̂` is the one entry 1 and its \
+factor needs no jitter and carries every digit (`‖M̂⁻¹‖₁ = 1`, far under the \
+limit), so the check the mutant adds passes; a `q` of 0 is refused by both \
+callers before the call"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "<impl OnlineModel for Kalman>::row_gram_leverage_into"
+mutation = "replace * with /"
+line_has = "let mut v_q = q_eff[0] * z_cur[0];"
+why = """the line runs for the intercept's slot (`i < off`), whose current \
+coordinate `z_cur[0]` is the intercept's 1 -- `standardized_into` passes a \
+slot under `off` through as given -- so `q_eff[0] / 1` is `q_eff[0] · 1`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "<impl OnlineModel for Kalman>::predict"
+mutation = "replace || with &&"
+line_has = "if self.cfg.coef_prior.is_none() || !self.cfg.standardize {"
+why = """the mutant calls `prior_offset` where the original returns none: with \
+no `coef_prior`, or unstandardized, it returns 0.0 (it filters on both), and \
+`v += 0.0` is `v` but for the sign of a zero, which `==` and the output \
+cannot tell (`-0.0 + 0.0` is `+0.0`)"""
+
+# Survivors of CI run 47943112821 (the dispatch at 1de764ef4, PLAN 546, worker B, 2026-12-08): each no test can catch.
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/digits.rs"
+function = "floored_pivot"
+mutation = "replace > with >="
+line_has = "if zz > room {"
+why = """at `zz == room` the scale is `sqrt(room / zz) = sqrt(1) = 1`, and `v * 1` is `v` for every double: the row is left as it is whichever side takes the tie"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/digits.rs"
+function = "ridge_certifies"
+mutation = "replace > with >="
+line_has = "if m == 0 || (3.0 * order + 1.0) * U > 0.01 || c_k * U > 0.01 || c_k.is_nan() {"
+columns = [42]
+why = """the first `>`, on the order: `(3m + 1) u` is `(3m + 1) 2^-53` exactly for every order a machine reaches, and `0.01` is the double `0x3F847AE147AE147B = 0x147AE147AE147B * 2^-59`, whose odd mantissa is not `(3m + 1) * 64` for any integer: the two never meet, so `>` and `>=` agree on every order"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/digits.rs"
+function = "ridge_certifies"
+mutation = "replace || with &&"
+line_has = "if m == 0 || (3.0 * order + 1.0) * U > 0.01 || c_k * U > 0.01 || c_k.is_nan() {"
+columns = [67]
+why = """the last `||`: `c_k` NaN makes `c_k * U > 0.01` false, so with `&&` the guard no longer refuses it, and the NaN reaches `beta` and `slack`, whose NaN fails `2.5 * slack <= rho`: the result is `false` as the guard gave"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/digits.rs"
+function = "ridge_certifies"
+mutation = "replace * with +"
+line_has = "2.5 * slack <= rho && 2.0 * order.sqrt() < rho * digit_limit(m)"
+columns = [31, 52]
+why = """the second clause is implied by the first for every `c_k >= 0` (what `kernel_rounding` gives, at least 4): `2.5 * slack <= rho` puts `rho` at `2.75 m beta >= 44 m^3 u`, and `digit_limit(m) >= 0.99 / (12 m^2 u)` inside the order guard, so `rho * digit_limit(m) >= 3.6 m`, which clears `2 sqrt(m)`, `2 + sqrt(m)` and, by `rho + limit >= 2 sqrt(rho * limit) >= 3.8 sqrt(m)`, the sum form too (a margin of at least 2.2 over every order up to the guard's, 3e13, checked on a log grid against `digit_limit`'s own formula); a tie needs `rho * limit = 2 sqrt(m)` exactly, which the margin excludes"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/digits.rs"
+function = "ridge_certifies"
+mutation = "replace * with /"
+line_has = "2.5 * slack <= rho && 2.0 * order.sqrt() < rho * digit_limit(m)"
+columns = [31]
+why = """as `* with +` on this line: the second clause is implied by the first with a margin over 2, and `2 / sqrt(m)` is only a weaker bound"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/digits.rs"
+function = "ridge_certifies"
+mutation = "replace < with <="
+line_has = "2.5 * slack <= rho && 2.0 * order.sqrt() < rho * digit_limit(m)"
+columns = [46]
+why = """as `* with +` on this line: the second clause holds with a margin of 2.2 or more wherever the first does, so no `rho` meets it exactly"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/digits.rs"
+function = "comparison_bound"
+mutation = "replace > with >="
+line_has = "let largest = |m: f64, v: f64| if v > m || v.is_nan() { v } else { m };"
+why = """at `v == m` both branches give the same double (`-0.0 == 0.0` is the one pair that differs in sign, and the bound is read only by `<` and `>=` against a limit, which cannot tell them apart)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/ald.rs"
+function = "AldState::learn"
+mutation = "replace > with >="
+line_has = "&& knn > 0.0"
+why = """`knn == 0` makes `delta = 0 - z_norm2 <= 0`, and the next condition `delta > thresh * knn` is `delta > 0`, false: the row is not admitted whichever side takes `knn == 0`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge.rs"
+function = "<impl OnlineModel for EwRidge>::row_gram_leverage_into"
+mutation = "replace || with &&"
+line_has = "if self.beta.is_none() || self.ready.system_of.len() != n_slots {"
+why = """a state has `beta` exactly where it has one `system_of` entry a slot (`beta` unset with `system_of` empty, which `has_shape` checks at a load and a solve keeps), and `n_slots = m * nc >= 1`, so the two operands are true together or false together"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/windows/acc.rs"
+function = "Acc::plus_point"
+mutation = "delete field n from struct Acc expression"
+line_has = "if self.n == 0.0 {\n            return Acc { n, ..o };"
+why = """`n` here is `self.n + o.n` with `self.n == 0`, which is `o.n`, the field `..o` supplies"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/bank/cap_prepass.rs"
+function = "refusal"
+mutation = "replace < with <="
+line_has = "let first = |a: Refused, b: Refused| if (b.0, b.1) < (a.0, a.1) { b } else { a };"
+why = """`first` is given the refusals of two different groups, whose rows are two different rows of the chunk, so `(row, spec)` never ties"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/checks.rs"
+function = "Checks::learn"
+mutation = "replace > with >="
+line_has = "let ready = ready && w > 0.0;"
+why = """a weight of 0 is no row to the sandwich either way: `fold`'s own guard `w > 0.0` ages the sums of a row of weight 0 whether or not `ready` is true, so the meat is not folded on it under either form"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/stream/any_model.rs"
+function = "AnyModel::counted_bytes"
+mutation = "replace > with >="
+line_has = "let refit = if reserved > 0 && self.refit_status().iter().any(|s| !s.done) {"
+why = """at `reserved == 0` the branch's value is `reserved`, 0, and the other branch's is 0 too"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/stream.rs"
+function = "run_instance"
+mutation = "replace && with ||"
+line_has = "let age = if plan.learn && plan.label > 0.0 {"
+why = """`plan.label` is NaN on every row the stream's own plan makes, and a number only on a row released from the held rows, which learns; with `||` a learning row takes the NaN as its age, which `age > 0.0` reads as no age: the same weight"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/stream.rs"
+function = "run_instance"
+mutation = "replace > with >="
+line_has = "let age = if plan.learn && plan.label > 0.0 {"
+why = """at `plan.label == 0.0` the age is the label, 0.0, and the other branch gives 0.0"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/stream.rs"
+function = "run_instance"
+mutation = "replace > with >="
+line_has = "let w = if age > 0.0 {"
+why = """`decay.factor(0.0)` is 1 exactly for every decay (`exp2(-0.0)`, `lam^0`, 1 for no decay), so `w_own * 1` is `w_own`"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/bank.rs"
+function = "Bank::load_bytes"
+mutation = "replace < with <="
+line_has = "if found < crate::checks::COVER_FROM_SCHEMA {"
+why = """a file saved at schema `COVER_FROM_SCHEMA` itself has its coverage sums (that is what the schema is), and `seed_cover` leaves a sandwich that has them as it is"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/merge.rs"
+function = "Merge::assemble"
+mutation = "replace + with *"
+line_has = ".all(|(n, &(p, r))| base[p as usize] + r == n as IdxSize);"
+why = """`in_order` only says whether the gather can be skipped: where it is false the gather by the picks' own positions is taken, which for picks that are in order is the identity, so the rows are the same bits either way; and the mutant is false for any two picks or more (the second pick is row 0 of a part with a base above 0, or row 1 of part 0, whose base is 0, and `0 * r != 1`), so it only ever takes that gather"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/atomic.rs"
+function = "still_ours"
+mutation = "replace still_ours -> io::Result<bool> with Ok(false)"
+line_has = "fn still_ours(_handle: &File, _path: &Path) -> io::Result<bool> {\n    Ok(true)"
+why = """the function is `#[cfg(not(unix))]`'s: it is not compiled where the tests and the mutation pass run (Linux, macOS), so no test there can run it"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/windows/cross.rs"
+function = "Cross::row"
+mutation = "replace > with >="
+line_has = "if usable_weight(w) && w > 0.0 { w } else { 0.0 },"
+why = """at `w == 0` the arm's value is `w`, 0.0, and the other arm's is 0.0"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/checks.rs"
+function = "RowView<'_>::weight_at"
+mutation = "replace > with >="
+line_has = "if self.age > 0.0 {\n            self.w * decay.factor(self.age)"
+why = """at an age of 0 the first arm's value is `w * factor(0)`, and `factor(0)` is exactly 1 for every decay (`exp2(-0.0)`, `lam^0`, 1 for no decay), the second arm's `w`"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/checks.rs"
+function = "RowView<'_>::weights_at"
+mutation = "replace > with >="
+line_has = "if self.age > 0.0 {\n            let f = decay.factor(self.age);"
+why = """at an age of 0 the first arm gives `(w * 1, w * slow_factor(1))`, and `slow_factor(1) = sqrt(sqrt(1))` is exactly 1: the second arm's `(w, w)`"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/windows.rs"
+function = "Windows::push"
+mutation = "replace || with &&"
+line_has = "|| r.1.session_changed\n"
+why = """the stream's clock reports a session change only where the group's own clock does (an ungrouped stream feeds both the one session, and a grouped one feeds the stream's clock none), and a reset only with a step back, which cannot meet a span past the doubles (a step that long is refused as a step back first): the term `r.1.reset && r.1.session_changed` is never the only true one, and `r.3.session_changed` carries every case"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/windows.rs"
+function = "Windows::push"
+mutation = "replace || with &&"
+line_has = "|| r.1.capped\n"
+why = """the stream's clock is capped only where the group's own is (the group's last row is no later than the stream's, so its gap is no shorter), so `r.3.capped` is true wherever `r.1.capped` is, and the term `r.1.session_changed && r.1.capped` is never the only true one"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/windows.rs"
+function = "Windows::push"
+mutation = "replace || with &&"
+line_has = "|| r.3.reset\n"
+why = """the term `r.1.capped && r.3.reset` loses only a reset of the group's own clock, which needs a step back that no span past the doubles meets (refused as a step back first); and a capped row is carried by `r.3.capped`"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/merge.rs"
+function = "Merge::assemble"
+mutation = "replace == with !="
+line_has = ".all(|(n, &(p, r))| base[p as usize] + r == n as IdxSize);"
+why = """the parts are made in the order the picks first use them, so the first pick is row 0 of part 0 and `base[0] + 0 == 0`: `all(!=)` is never true, `in_order` is false, and the gather by the identity is taken, the rows the stacked parts are"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/bank/closed_rows.rs"
+function = "close_rows"
+mutation = "replace match guard !t.is_empty() && per > 0 with true"
+line_has = "Some(t) if !t.is_empty() && per > 0 => t"
+why = """a Gram whose model has coefficients has targets (`ew_cov`, whose Gram has none, has no coefficients), so `t.is_empty()` never holds with `coefs`; and `per == 0` only where the list of coefficients is empty, whose slices and whose flattening are both empty"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/bank/closed_rows.rs"
+function = "close_rows"
+mutation = "replace && with ||"
+line_has = "Some(t) if !t.is_empty() && per > 0 => t"
+why = """as the guard replaced by `true`: with targets and coefficients both present the two operands agree, and `per == 0` gives the empty list by either arm"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/bank/closed_rows.rs"
+function = "close_rows"
+mutation = "replace > with >="
+line_has = "Some(t) if !t.is_empty() && per > 0 => t"
+why = """`per == 0` only where the list of coefficients is empty, whose slices `c[0..0]` and whose flattening are both empty"""

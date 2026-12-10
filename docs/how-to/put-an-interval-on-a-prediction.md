@@ -264,18 +264,18 @@ spread, and assumes no shape for it.
 Under `embargo` or `label_clock`, a row's target arrives after the row was
 shown its interval. So the conformal interval learns of a miss only when
 the target arrives. Once more than about 50 rows wait for their targets,
-for a 90% interval, the default `conformal_rate` of 0.05 no longer holds
+for a 90% interval, a fixed `conformal_rate` of 0.05 no longer holds
 the interval steady. Past about 150, the interval overshoots and
 undershoots, and it is wider on average.
-`"auto"` takes smaller steps the more rows wait for their targets,
+`"auto"`, the default, takes smaller steps the more rows wait for their targets,
 counted at each target's arrival and averaged over the model's
 half-life, and waits for its first interval until the targets it has seen
 outnumber the rows waiting. [Conformal intervals](../DIAGNOSTICS.md#conformal-intervals)
 derives the step and measures it on New York's 2013 flights.
 
-1. **Set `conformal_rate="auto"` in the spec,** beside `conformal` and the
-   `embargo` or `label_clock` that delays the targets. With no rows
-   waiting, `"auto"` is 0.05.
+1. **Leave `conformal_rate` at `"auto"`, its default,** beside `conformal`
+   and the `embargo` or `label_clock` that delays the targets. A number
+   fixes the step. With no rows waiting, `"auto"` is 0.05.
 2. **Run the query.**
 3. **Read the covered share and the mean half-width,** as step 5 of [Put an interval on each
    prediction](#put-an-interval-on-each-prediction) does.
@@ -317,7 +317,7 @@ at once           auto    0.900       1.377
 ```
 
 With the targets at once, the two rates are the same. With each target 300
-rows late, both cover 90% of the rows, but the default rate's swings make
+rows late, both cover 90% of the rows, but the fixed rate's swings make
 its half-width 2.38 on average, against 1.36 for `"auto"`, about the
 half-width with no delay.
 
@@ -329,6 +329,6 @@ Read the covered share and the half-width over many half-lives:
 |---|---|---|
 | a Gaussian interval that covers more than asked, and is wider than the quantile's | the residuals have heavy tails, which inflate `sigma` | serve `conformal`'s `lo` and `hi`, or the `resid_quantiles` interval |
 | a conformal interval whose misses fall mostly on one side | the residuals are skewed | set `conformal_symmetric=False` |
-| a conformal interval at the coverage asked, but much wider under a delay than without one | the interval overshoots, since it learns of each miss only when the target arrives | set `conformal_rate="auto"` |
+| a conformal interval at the coverage asked, but much wider under a delay than without one | the interval overshoots, since it learns of each miss only when the target arrives | leave `conformal_rate` at `"auto"`, the default, rather than a number |
 | a conformal interval slow to recover after the shape of the noise changes | a small rate recovers slowly, and no rate corrects the interval faster than the targets arrive |  choose the rate on an earlier stretch of the stream, as [Choose a model's settings from the stream's own errors](../CALIBRATION.md) chooses any setting |
 | a conformal interval whose share of rows covered sits off the coverage asked, under a `weight` column | each step is scaled by the row's weight over the mean weight, so a heavy row's miss counts for more, and the share of rows covered can sit on either side of the coverage asked | nothing, where the heavy rows are the ones whose coverage matters; otherwise, fit a second spec without `weight` for the interval |

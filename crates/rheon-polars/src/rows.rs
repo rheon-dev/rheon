@@ -104,11 +104,10 @@ macro_rules! each_type {
     };
 }
 
-/// One feature column as the chunk holds it, read as `f64` with null as
-/// [`NULL`]: its buffer and its validity shared with the chunk, nothing
-/// copied. The validity is kept only where it has a null to mark.
+/// One array of a feature column: its values in the type the source holds
+/// them in, and the validity, kept only where it has a null to mark.
 #[derive(Debug, Clone)]
-pub struct FeatureCol {
+struct Part {
     values: Values,
     nulls: Option<Bitmap>,
 }
@@ -118,18 +117,17 @@ fn nulls_of(validity: Option<&Bitmap>) -> Option<Bitmap> {
     validity.filter(|v| v.unset_bits() > 0).cloned()
 }
 
-impl FeatureCol {
-    /// A `Float64` column.
-    pub fn f64(a: &Float64Array) -> Self {
+impl Part {
+    fn f64(a: &Float64Array) -> Self {
         Self {
             values: Values::F64(a.clone()),
             nulls: nulls_of(a.validity()),
         }
     }
 
-    /// A column in the type its source holds it in ([`NumArray`]).
-    pub fn num(a: &NumArray) -> Self {
+    fn num(a: &NumArray) -> Self {
         let (values, validity) = match a {
+            NumArray::F64(a) => (Values::F64(a.clone()), a.validity()),
             NumArray::F32(a) => (Values::F32(a.clone()), a.validity()),
             NumArray::I8(a) => (Values::I8(a.clone()), a.validity()),
             NumArray::I16(a) => (Values::I16(a.clone()), a.validity()),
@@ -146,9 +144,96 @@ impl FeatureCol {
         }
     }
 
+    fn len(&self) -> usize {
+        each_type!(&self.values, v => v.len())
+    }
+
+    #[inline]
+    #[allow(
+        clippy::unnecessary_cast,
+        reason = "one arm of `each_type!` is f64 already"
+    )]
+    fn at(&self, i: usize) -> f64 {
+        if let Some(b) = &self.nulls
+            && !b.get_bit(i)
+        {
+            return NULL;
+        }
+        each_type!(&self.values, v => v[i] as f64)
+    }
+}
+
+/// How a feature column is held: in one array, as nearly every column is, or
+/// in several, one to a chunk of the source column, none joined into another.
+#[derive(Debug, Clone)]
+enum Cells {
+    One(Part),
+    /// Two or more arrays, none empty, and the row each begins at: row `i`
+    /// is row `i - starts[p]` of the last part `p` with `starts[p] <= i`.
+    Many {
+        parts: Vec<Part>,
+        starts: Vec<usize>,
+    },
+}
+
+/// One feature column as the chunk holds it, read as `f64` with null as
+/// [`NULL`]: its buffers and its validity shared with the chunk, nothing
+/// copied. A column the source holds in several chunks is read across them
+/// as if they were one, where joining them was a copy of the whole column.
+#[derive(Debug, Clone)]
+pub struct FeatureCol {
+    cells: Cells,
+}
+
+impl FeatureCol {
+    /// A `Float64` column.
+    pub fn f64(a: &Float64Array) -> Self {
+        Self {
+            cells: Cells::One(Part::f64(a)),
+        }
+    }
+
+    /// A column in the type its source holds it in ([`NumArray`]).
+    pub fn num(a: &NumArray) -> Self {
+        Self {
+            cells: Cells::One(Part::num(a)),
+        }
+    }
+
+    /// A column held in these arrays, in order, one after the other, of one
+    /// type or of several (the source's chunks of one column are of one).
+    /// Empty arrays are left out.
+    pub fn parts(arrays: &[NumArray]) -> Self {
+        let mut parts: Vec<Part> = arrays
+            .iter()
+            .filter(|a| !a.is_empty())
+            .map(Part::num)
+            .collect();
+        match parts.len() {
+            0 => Self::from(Vec::new()),
+            1 => Self {
+                cells: Cells::One(parts.remove(0)),
+            },
+            _ => {
+                let mut starts = Vec::with_capacity(parts.len());
+                let mut at = 0;
+                for p in &parts {
+                    starts.push(at);
+                    at += p.len();
+                }
+                Self {
+                    cells: Cells::Many { parts, starts },
+                }
+            }
+        }
+    }
+
     /// Values in the column.
     pub fn len(&self) -> usize {
-        each_type!(&self.values, v => v.len())
+        match &self.cells {
+            Cells::One(p) => p.len(),
+            Cells::Many { parts, .. } => parts.iter().map(Part::len).sum(),
+        }
     }
 
     /// Whether the column has no values.
@@ -158,18 +243,22 @@ impl FeatureCol {
 
     /// The value at source row `i`, as `f64`, null as [`NULL`].
     #[inline]
-    #[allow(
-        clippy::unnecessary_cast,
-        reason = "one arm of `each_type!` is f64 already"
-    )]
     pub fn at(&self, i: usize) -> f64 {
-        if let Some(b) = &self.nulls
-            && !b.get_bit(i)
-        {
-            return NULL;
+        match &self.cells {
+            Cells::One(p) => p.at(i),
+            Cells::Many { parts, starts } => {
+                let (p, local) = locate(starts, i);
+                parts[p].at(local)
+            }
         }
-        each_type!(&self.values, v => v[i] as f64)
     }
+}
+
+/// The part that holds row `i`, and the row's place in it.
+#[inline]
+fn locate(starts: &[usize], i: usize) -> (usize, usize) {
+    let p = starts.partition_point(|&s| s <= i) - 1;
+    (p, i - starts[p])
 }
 
 impl From<Vec<f64>> for FeatureCol {
@@ -271,13 +360,45 @@ fn put_values<T: Copy>(
 
 impl Source for FeatureCol {
     fn plain(&self) -> Plain<'_> {
-        match (&self.values, &self.nulls) {
-            (Values::F64(a), None) => Plain::F64(a.values()),
-            (Values::F32(a), None) => Plain::F32(a.values()),
-            _ => Plain::Other,
+        match &self.cells {
+            Cells::One(p) => match (&p.values, &p.nulls) {
+                (Values::F64(a), None) => Plain::F64(a.values()),
+                (Values::F32(a), None) => Plain::F32(a.values()),
+                _ => Plain::Other,
+            },
+            // No one slice holds the column.
+            Cells::Many { .. } => Plain::Other,
         }
     }
 
+    fn put(&self, out: &mut [[f64; GROUP]], g: usize, j0: usize, layout: Option<&[usize]>) {
+        match &self.cells {
+            Cells::One(p) => p.put(out, g, j0, layout),
+            Cells::Many { parts, starts } => match layout {
+                // The run of rows, part by part: each part's stretch of it
+                // is a run of its own.
+                None => {
+                    let mut done = 0;
+                    while done < out.len() {
+                        let (p, local) = locate(starts, j0 + done);
+                        let take = (out.len() - done).min(parts[p].len() - local);
+                        parts[p].put(&mut out[done..done + take], g, local, None);
+                        done += take;
+                    }
+                }
+                Some(order) => {
+                    let n = out.len();
+                    for (d, &s) in out.iter_mut().zip(&order[j0..j0 + n]) {
+                        let (p, local) = locate(starts, s);
+                        d[g] = parts[p].at(local);
+                    }
+                }
+            },
+        }
+    }
+}
+
+impl Part {
     #[allow(
         clippy::unnecessary_cast,
         reason = "one arm of `each_type!` is f64 already"
@@ -904,6 +1025,113 @@ mod tests {
     /// copy of a whole tile of eight columns of one stream, then a run of
     /// one row and of a few rows of another, with nulls and through a
     /// layout, reads none of what the first left there.
+    /// A column of several arrays reads, value by value and through the
+    /// copy into rows -- in order and through a layout, one thread or the
+    /// pool, at offsets either side of every boundary -- the bits the same
+    /// column in one array reads. Every type, nulls and the values a widening
+    /// can get wrong included; cuts of one row, of none (an empty array in
+    /// the middle, at each end), uneven ones and one at every tile edge.
+    #[test]
+    fn a_column_in_several_arrays_reads_as_the_column_in_one() {
+        use crate::arrow::NumArray;
+        use polars::prelude::*;
+        let n = 301;
+        let mut series = typed_series(n);
+        series.push(Series::new(
+            "f64".into(),
+            (0..n)
+                .map(|i| (i % 5 != 1).then_some(i as f64 * 0.25 - 7.0))
+                .collect::<Vec<Option<f64>>>(),
+        ));
+        let whole = |s: &Series| match NumArray::of(s).unwrap() {
+            Some(a) => FeatureCol::num(&a),
+            None => FeatureCol::f64(s.f64().unwrap().downcast_iter().next().unwrap()),
+        };
+        let pieces = |s: &Series, cuts: &[usize]| -> Vec<NumArray> {
+            let mut at = 0;
+            let mut arrays = Vec::new();
+            for &c in cuts.iter().chain(std::iter::once(&n)) {
+                let piece = s.slice(at as i64, c - at);
+                arrays.push(match NumArray::of(&piece).unwrap() {
+                    Some(a) => a,
+                    None => {
+                        NumArray::F64(piece.f64().unwrap().downcast_iter().next().unwrap().clone())
+                    }
+                });
+                at = c;
+            }
+            arrays
+        };
+        let perm: Vec<usize> = (0..n).map(|j| (j * 13) % n).collect();
+        for cuts in [
+            vec![1],
+            vec![150],
+            vec![0, 128, 128, 256],
+            vec![1, 2, 3, 299, 300],
+            vec![127, 128, 129, 255, 257],
+            vec![7, 7, 7, 100, 100, 250],
+        ] {
+            let one: Vec<FeatureCol> = series.iter().map(&whole).collect();
+            let many: Vec<FeatureCol> = series
+                .iter()
+                .map(|s| FeatureCol::parts(&pieces(s, &cuts)))
+                .collect();
+            for (c, (a, b)) in one.iter().zip(&many).enumerate() {
+                assert_eq!(a.len(), b.len());
+                for i in 0..n {
+                    assert_eq!(
+                        a.at(i).to_bits(),
+                        b.at(i).to_bits(),
+                        "column {c} row {i}, cuts {cuts:?}"
+                    );
+                }
+            }
+            for layout in [None, Some(perm.clone())] {
+                for par in [false, true] {
+                    // Wider than a group of eight, and past `WIDE`.
+                    for k in [one.len(), 3 * one.len() + 1, WIDE + 20] {
+                        let pick = |cols: &[FeatureCol]| -> Vec<FeatureCol> {
+                            (0..k).map(|c| cols[c % cols.len()].clone()).collect()
+                        };
+                        let want = FeatureCols::new(pick(&one), n, layout.clone(), par);
+                        let got = FeatureCols::new(pick(&many), n, layout.clone(), par);
+                        for i in 0..n {
+                            assert_eq!(want.usable_at(i), got.usable_at(i), "row {i}");
+                        }
+                        let mut rows = FeatureRows::default();
+                        for (start, len) in [(0, n), (0, 129), (127, 3), (129, 1), (130, 171)] {
+                            got.rows_into(&mut rows, start, len);
+                            let reference = want.rows(start, len);
+                            for i in start..start + len {
+                                let a: Vec<u64> = rows.row(i).iter().map(|x| x.to_bits()).collect();
+                                let b: Vec<u64> =
+                                    reference.row(i).iter().map(|x| x.to_bits()).collect();
+                                assert_eq!(a, b, "row {i}, k {k}, cuts {cuts:?}");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Arrays that are all empty but one are that one; none at all, an empty
+    /// column.
+    #[test]
+    fn empty_arrays_are_left_out_of_a_column() {
+        use crate::arrow::NumArray;
+        use polars_arrow::array::Float64Array;
+        let a = |v: &[f64]| NumArray::F64(Float64Array::from_slice(v));
+        let col = FeatureCol::parts(&[a(&[]), a(&[1.0, 2.0]), a(&[])]);
+        assert_eq!((col.len(), col.at(1)), (2, 2.0));
+        assert!(FeatureCol::parts(&[a(&[]), a(&[])]).is_empty());
+        let col = FeatureCol::parts(&[a(&[1.0]), a(&[]), a(&[2.0, 3.0])]);
+        assert_eq!(
+            (0..3).map(|i| col.at(i)).collect::<Vec<_>>(),
+            [1.0, 2.0, 3.0]
+        );
+    }
+
     #[test]
     fn a_copy_reads_nothing_the_last_left_in_the_scratch() {
         let n = ROW_TILE;

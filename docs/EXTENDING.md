@@ -134,6 +134,50 @@ These rules hold for every model:
 **Check:** the trait. A missing method is a compile error. The shared
 contract is step 4.
 
+#### Bounded state
+
+**Name every part of the state whose size depends on the data rather than
+the settings, and bound it before the model merges.** Examples are rows
+held inside a clock span, events in a time window, warm-up or refit
+buffers, tree or forest nodes, rules, dictionary atoms, sketch buckets,
+drift-detector buckets and rows awaiting late labels. A model that cannot
+bound such a part does not ship without an explicit cap design.
+
+- **Fixed-size parts sized by the settings** (lags, clusters, sketch
+  compression, forest sizes, fixed rings, penalty paths): check the exact
+  or conservative packed byte total in `<Model>Cfg::validate()` against
+  `max_state_bytes` (default `256 KiB` = `DEFAULT_STATE_BYTES`, ceiling
+  `64 MiB` = `STATE_BYTES_CEILING`). Refuse configurations that exceed
+  the cap at the call, naming the bytes and the setting to lower.
+- **Data-sized parts whose row or event count is unknown at the call**
+  (clock-span windows, event queues, warm-up or refit spans): bound them
+  as the model runs through `clock_span::HeldCap`. Warn once at half of
+  `max_state_bytes`, and refuse the row that would pass the cap without
+  mutating state.
+- **Self-capping dynamic structures** (trees, forests, rule sets,
+  sketches, dictionaries, fixed-capacity start rings): keep exact
+  `state_bytes()` and worst-case `reserved_bytes() <= max_state_bytes` on
+  every step, deactivating observers or pruning at the cap. Implement
+  `set_state_cap` so a state loaded under a smaller cap shrinks at once
+  or refuses cleanly.
+- **Wiring and total accounting:** add the `ModelKind` to
+  `ModelKind::takes_model_max_state_bytes()` (`spec/diagnostics.rs`),
+  and read the partitioned share via `spec.model_state_cap()` rather than
+  raw `spec.max_state_bytes`. Expose dynamic bytes through `held_state()`
+  (or `window_bytes()` for `Snapshots`) so the bank-wide
+  `max_total_bytes` accountant sees growth across groups.
+
+**Check:** a per-model unit test drives the model under a tight
+`max_state_bytes` just above its minimum, verifying
+`state_bytes() <= reserved_bytes() <= cap` on every row. It also checks
+that a cap below the minimum is refused at `new` and that `set_state_cap`
+shrinks the state mid-stream. On the Polars side,
+`crates/rheon-polars/tests/state_cap_contract.rs` holds every kind in
+`ModelKind::KINDS` (`every_kind_takes_the_cap_exactly_where_its_spec_says`
+and `every_kind_s_refusal_under_a_shared_cap_prescribes_a_total`) and
+every data-sized clock form in `DATA_SIZED`
+(`every_data_sized_state_is_held_to_the_spec_s_cap`).
+
 #### When the model holds more than a recursion
 
 Some models keep state or read inputs that the trait's defaults do not

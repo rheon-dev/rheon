@@ -447,15 +447,19 @@ and to each path in its `PATHS`, by the keyword that takes it:
 | closing a group | `group_close="session"` |
 | the gradient models | `ftrl`'s squared loss; `pa`'s modes `pa1` and `pa2`; `sgd`'s `adagrad` schedule and its losses `huber`, `quantile`, `epsilon_insensitive`, `poisson` and `logistic` |
 
-**The script compares each spec's output fields, and the frame
-`closed_groups` drains, bit by bit.** What it does not run is outside the
-comparison. That is the window operators (`rp.ops.ewm_mean` and the rest,
-`with_windows`), `rheon.gram`, an internal helper for gradient-boosted trees, `refresh_time`, a bank's
-`threads=`, and every combination of settings beyond the ones named. It
-prints each field that differs, with the first row where it does, and
-exits 1 unless the CHANGELOG declares the move: an entry above the
-release's section that ends with `Moves:` and the field as `model.field`
-([the test suite's
+**The script compares each spec's `fit_predict` output fields, and the frame
+`closed_groups` drains, bit by bit.** What it does not run sits outside the
+comparison. That leaves out the six helper modules (`rheon.gram`, `rheon.corr`,
+`rp.eval`, `rp.ops`, `rp.stream` including `with_windows` and `refresh_time`,
+and `rp.sim`) and the internal gradient-boosted tree helpers. It also leaves
+out non-`fit_predict` `ModelBank` methods (`predict`, `coef`, `marginal`,
+`gram`, `audit`, `describe`, `summary`, `check`, `last_row`, `smoothed_tail`,
+`vector_ar`, `drain_to`), `threads=`, `rheon-cli`, `rheon-bank`, and setting
+combinations beyond the ones named. Moves in helpers are declared under
+`Helpers move:` in `CHANGELOG.md` rather than `Moves:`. The script prints each
+field that differs, with the first row where it does, and exits 1 unless the
+CHANGELOG declares the move. A declaration is an entry above the release's
+section ending with `Moves:` and the field as `model.field` ([the test suite's
 account](TESTING.md#outputs-against-the-last-release-bit-for-bit) has the
 format). Each run reports which package it imported, so the comparison
 cannot compare a build with itself. A spec the old release refuses is

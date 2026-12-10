@@ -9,7 +9,7 @@ use crate::arrow::ArrowChunk;
 use crate::spec::Spec;
 use crate::stream::{ParentCapture, PriorRows, write_ready_coefs};
 
-use super::{Groups, Layout, SpecDerived, Streams, place_of};
+use super::{Groups, SpecDerived, Streams, place_of};
 
 #[cfg(test)]
 mod compare_causality_tests;
@@ -328,13 +328,13 @@ fn check_compare_causality(test: &Spec, role: &str, name: &str, side: &Spec) -> 
     Ok(())
 }
 
-/// Extract a dynamic `coef_prior` `List(Float64)` column into layout-ordered
-/// `PriorRows` (`pre` empty for strict zero lookahead, `post` populated).
+/// Extract a dynamic `coef_prior` `List(Float64)` column into `PriorRows` in
+/// the chunk's row order (`pre` empty for strict zero lookahead, `post`
+/// populated), which each stream reads through its runs' rows.
 pub(super) fn extract_prior_column(
     chunk: &ArrowChunk,
     spec: &Spec,
     scoring: bool,
-    layout: Layout<'_>,
 ) -> PolarsResult<Option<PriorRows>> {
     let Some(col_name) = spec.model.coef_prior_column() else {
         return Ok(None);
@@ -409,31 +409,21 @@ pub(super) fn extract_prior_column(
             );
         }
     }
-    let post = match layout {
-        None => post_chunk,
-        Some(perm) => {
-            let mut out = vec![f64::NAN; n * width];
-            for (pos, &r) in perm.iter().enumerate() {
-                out[pos * width..(pos + 1) * width]
-                    .copy_from_slice(&post_chunk[r * width..(r + 1) * width]);
-            }
-            out
-        }
-    };
     Ok(Some(PriorRows {
         width,
         pre: Vec::new(),
-        post,
+        post: post_chunk,
     }))
 }
 
-/// Scatter a parent spec's per-task [`ParentCapture`] buffers into chunk-order
-/// `(pre, post)` buffers (`n * width`).
+/// Scatter a parent spec's per-task [`ParentCapture`] buffers into its
+/// priors in the chunk's row order (`n * width` each), which every child
+/// reads as they are.
 pub(super) fn scatter_parent_captures(
     captures: &[ParentCapture],
     n: usize,
     width: usize,
-) -> (Vec<f64>, Vec<f64>) {
+) -> PriorRows {
     let mut pre = vec![f64::NAN; n * width];
     let mut post = vec![f64::NAN; n * width];
     for cap in captures {
@@ -445,41 +435,7 @@ pub(super) fn scatter_parent_captures(
             post[dst_off..dst_off + width].copy_from_slice(&cap.post[src_off..src_off + width]);
         }
     }
-    (pre, post)
-}
-
-/// Gather chunk-order `(pre, post)` into a child spec's layout order.
-pub(super) fn gather_prior_rows(
-    pre_chunk: &[f64],
-    post_chunk: &[f64],
-    width: usize,
-    layout: Layout<'_>,
-) -> PriorRows {
-    let n = pre_chunk.len() / width.max(1);
-    match layout {
-        None => PriorRows {
-            width,
-            pre: pre_chunk.to_vec(),
-            post: post_chunk.to_vec(),
-        },
-        Some(perm) => {
-            let mut pre = vec![f64::NAN; n * width];
-            let mut post = if post_chunk.is_empty() {
-                Vec::new()
-            } else {
-                vec![f64::NAN; n * width]
-            };
-            for (pos, &r) in perm.iter().enumerate() {
-                let d = pos * width;
-                let s = r * width;
-                pre[d..d + width].copy_from_slice(&pre_chunk[s..s + width]);
-                if !post.is_empty() {
-                    post[d..d + width].copy_from_slice(&post_chunk[s..s + width]);
-                }
-            }
-            PriorRows { width, pre, post }
-        }
-    }
+    PriorRows { width, pre, post }
 }
 
 /// For `&self` scoring (`Bank::predict`), collect a parent spec's live ready
@@ -490,7 +446,7 @@ pub(super) fn collect_live_parent_prior(
     parent_groups: &Groups<'_>,
     upstream_pre: Option<&PriorRows>,
     n: usize,
-) -> Vec<f64> {
+) -> PriorRows {
     let m = parent_spec.m();
     let k_total = parent_spec.k() + usize::from(parent_spec.fit_intercept);
     let width = m * k_total;
@@ -498,7 +454,6 @@ pub(super) fn collect_live_parent_prior(
     let min_settled = parent_spec.min_settled_frac_or_default();
     let mut tn = Vec::new();
     let mut coef_buf = vec![f64::NAN; width];
-    let mut base = 0usize;
     for (key, rows) in parent_groups.iter() {
         if let Some(at) = place_of(parent_states, key) {
             let stream = &parent_states[at];
@@ -511,8 +466,8 @@ pub(super) fn collect_live_parent_prior(
                 // parent's group gives its rows different priors (review
                 // 584, P5-12). Without one, every row reads the same.
                 if let Some(u) = upstream {
-                    for (ri, &r) in rows.iter().enumerate() {
-                        let up = u.pre.get((base + ri) * width..(base + ri + 1) * width);
+                    for &r in rows {
+                        let up = u.pre.get(r * width..(r + 1) * width);
                         write_ready_coefs(
                             model,
                             m,
@@ -550,12 +505,15 @@ pub(super) fn collect_live_parent_prior(
         {
             // Unseen intermediate parent in a 3-level hierarchy forwards its
             // own upstream parent's live coefficients.
-            for (ri, &r) in rows.iter().enumerate() {
-                let s = (base + ri) * width;
+            for &r in rows {
+                let s = r * width;
                 pre[r * width..(r + 1) * width].copy_from_slice(&up_rows.pre[s..s + width]);
             }
         }
-        base += rows.len();
     }
-    pre
+    PriorRows {
+        width,
+        pre,
+        post: Vec::new(),
+    }
 }

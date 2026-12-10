@@ -184,6 +184,12 @@ fn rank_one_fixed<const K: usize>(c: &mut [f64], d: &[f64], a: f64, b: f64) {
 /// nothing about it per row.
 pub(crate) trait CoStep {
     fn rank_one(&mut self, c: &mut [f64], k: usize, d: &[f64], a: f64, b: f64, threads: Threads);
+    /// Take every step held into `c`; `true` where any was. Before a row
+    /// whose variances take a deviation other than its co-moments do
+    /// ([`EwCov::update_by`]), which is then taken at once.
+    fn settle(&mut self, _c: &mut [f64], _k: usize) -> bool {
+        false
+    }
 }
 
 /// The rank-one step taken as the row arrives: on one thread by
@@ -1148,15 +1154,35 @@ impl EwCov {
 
         // Pass two, in place: each row becomes sqrt(u) * (x - m_B), so that
         // D^T D is S. A zero-weight row becomes a zero row (finite * 0). The
-        // residue is taken before the scaling.
+        // residue is taken before the scaling. The rows keep their whole
+        // deviations, which the co-moments between features and the means
+        // take. Each variance takes its own as `crate::comp::resolved` reads
+        // them, 0 within a rounding of the values they are taken between:
+        // tallied beside the rows (`ssq`, and `delta_c` their residue), and
+        // a feature any of them was resolved on (`touched`) has its variance
+        // written from them after the merge.
         let mut delta = vec![0.0f64; k];
-        let centre = |row: &mut [f64], delta: &mut [f64], ui: f64| {
-            for (xi, &mb) in row.iter_mut().zip(&m_b) {
-                *xi -= mb;
-            }
-            if ui > 0.0 {
-                for (di, &xi) in delta.iter_mut().zip(row.iter()) {
-                    *di += ui * xi;
+        let mut delta_c = vec![0.0f64; k];
+        let mut ssq = vec![0.0f64; k];
+        let mut touched = vec![false; k];
+        let centre = |row: &mut [f64],
+                      delta: &mut [f64],
+                      delta_c: &mut [f64],
+                      ssq: &mut [f64],
+                      touched: &mut [bool],
+                      ui: f64| {
+            for (f, (xi, &mb)) in row.iter_mut().zip(&m_b).enumerate() {
+                let v = *xi;
+                let e = v - mb;
+                let r = crate::comp::resolved(e, v, mb);
+                *xi = e;
+                if r.to_bits() != e.to_bits() {
+                    touched[f] = true;
+                }
+                if ui > 0.0 {
+                    delta[f] += ui * e;
+                    delta_c[f] += ui * r;
+                    ssq[f] += ui * r * r;
                 }
             }
         };
@@ -1181,9 +1207,16 @@ impl EwCov {
         };
         if R::RIDES {
             for (i, &ui) in u.iter().enumerate() {
-                centre(&mut x[i * k..(i + 1) * k], &mut delta, ui);
+                centre(
+                    &mut x[i * k..(i + 1) * k],
+                    &mut delta,
+                    &mut delta_c,
+                    &mut ssq,
+                    &mut touched,
+                    ui,
+                );
             }
-            for d in delta.iter_mut() {
+            for d in delta.iter_mut().chain(delta_c.iter_mut()) {
                 *d /= u_sum;
             }
             rider.fold(Some(&Block {
@@ -1201,10 +1234,10 @@ impl EwCov {
         } else {
             for (i, &ui) in u.iter().enumerate() {
                 let row = &mut x[i * k..(i + 1) * k];
-                centre(row, &mut delta, ui);
+                centre(row, &mut delta, &mut delta_c, &mut ssq, &mut touched, ui);
                 scale(row, ui);
             }
-            for d in delta.iter_mut() {
+            for d in delta.iter_mut().chain(delta_c.iter_mut()) {
                 *d /= u_sum;
             }
         }
@@ -1217,6 +1250,12 @@ impl EwCov {
             .map(|i| crate::comp::dev(m_b[i], self.m[i], self.m_lo[i]))
             .collect();
         let big: Vec<f64> = d_hi.iter().zip(&delta).map(|(h, d)| h + d).collect();
+        // The two means' difference as a variance takes it: 0 within a
+        // rounding of the two means (`crate::comp::resolved`), and the
+        // residue of the deviations it took.
+        let big_c: Vec<f64> = (0..k)
+            .map(|i| crate::comp::resolved(d_hi[i], m_b[i], self.m[i]) + delta_c[i])
+            .collect();
 
         // C' on the lower triangle, which is all that is kept
         // ([`LowerTriangle`]): scale the history, add the product, then the
@@ -1226,6 +1265,13 @@ impl EwCov {
         let between = between_share(w_a, u_sum, w_new);
         let wi: Vec<f64> = delta.iter().map(|&di| within * di).collect();
         let bi: Vec<f64> = big.iter().map(|&gi| between * gi).collect();
+        let fix: Vec<usize> = (0..k)
+            .filter(|&i| touched[i] || big_c[i].to_bits() != big[i].to_bits())
+            .collect();
+        let old: Vec<f64> = {
+            let packed = self.c.packed();
+            fix.iter().map(|&i| packed[row_at(i) + i]).collect()
+        };
         // The bound, rebuilt from the matrix where it is not known, before
         // the merge moves it.
         self.merged.open(&self.c, k);
@@ -1261,6 +1307,26 @@ impl EwCov {
                 shares,
             },
         );
+        // A variance a resolved deviation reached, written from its own
+        // terms: the merge's expression for the entry with the resolved
+        // scatter, residue and means' difference. Rare: a row within a
+        // rounding of the block's mean, or a block within a rounding of the
+        // history's.
+        if !fix.is_empty() {
+            let packed = self.c.packed_mut();
+            for (&i, &o) in fix.iter().zip(&old) {
+                let s = if shares {
+                    ssq[i] / w_new
+                } else {
+                    inv_w * ssq[i]
+                };
+                let v = merge.scale * o
+                    + s
+                    + (between * big_c[i] * big_c[i] - within * delta_c[i] * delta_c[i]);
+                packed[row_at(i) + i] = v;
+            }
+            self.merged.forget();
+        }
         let share = u_sum / w_new;
         // The history's share: below `comp::FORGOTTEN` each mean is taken
         // from the block's back, `m_B − a·Δ` (`crate::comp::step_toward`;
@@ -1372,9 +1438,13 @@ impl EwCov {
         for i in 0..k {
             let at = row_at(i);
             let b_di = b * d[i];
-            for j in 0..=i {
+            for j in 0..i {
                 packed[at + j] = a * packed[at + j] + b_di * d[j];
             }
+            // The variance takes the deviation as `crate::comp::resolved`
+            // reads it; the co-moments above take it whole.
+            let r = crate::comp::resolved(d[i], x[i], self.m[i]);
+            packed[at + i] = a * packed[at + i] + (b * r) * r;
         }
         self.merged.forget();
         self.commit_scalars(lam, w, a, w_new);
@@ -1471,15 +1541,42 @@ impl EwCov {
         // the loop from vectorising. Same operations in the same order, so
         // every golden value is unchanged; 14% off at `k = 4`, 65% at
         // `k = 16`, 45% at `k = 64` and 24% from there up.
+        //
+        // Each variance takes its deviation as `crate::comp::resolved` reads
+        // it, 0 within a rounding of the values it is taken between; the
+        // co-moments between two features and the means take it whole. The
+        // loop notes only whether some deviation is resolved (one not 0 and
+        // within the resolution, where `resolved` gives another number): a
+        // rare row, whose variances are then written apart.
         let k = self.k;
         let d = &mut self.dev.0;
         if d.len() != k {
             d.resize(k, 0.0);
         }
+        let mut any = false;
         for (((di, &xi), &mi), &li) in d.iter_mut().zip(x).zip(&self.m).zip(&self.m_lo) {
             *di = crate::comp::dev(xi, mi, li);
+            any |= *di != 0.0 && crate::comp::resolved(*di, xi, mi) == 0.0;
         }
-        step.rank_one(self.c.packed_mut(), k, d, a, b, self.threads);
+        if any {
+            // Any held steps first, then this row's step at once, each
+            // resolved variance written from the one before it.
+            if step.settle(self.c.packed_mut(), k) {
+                self.merged.forget();
+            }
+            let packed = self.c.packed_mut();
+            let old: Vec<f64> = (0..k).map(|i| packed[row_at(i) + i]).collect();
+            EachRow.rank_one(packed, k, d, a, b, self.threads);
+            for i in 0..k {
+                let r = crate::comp::resolved(d[i], x[i], self.m[i]);
+                if r.to_bits() != d[i].to_bits() {
+                    packed[row_at(i) + i] = a * old[i] + a * b * r * r;
+                }
+            }
+        } else {
+            step.rank_one(self.c.packed_mut(), k, d, a, b, self.threads);
+        }
+        let d = &*d;
         // The precision prior decays with the co-moments. `a == 0` only on
         // the very first observation, when the whole history is discarded and
         // the centered co-moments are exactly zero: the prior starts over.
@@ -1890,7 +1987,8 @@ impl TargetMoments {
     #[inline(always)]
     pub fn learn(&mut self, t: usize, y: f64, a: f64, b: f64, lam: f64, w: f64) {
         let d = crate::comp::dev(y, self.mean[t], self.mean_lo[t]);
-        self.var[t] = a * self.var[t] + a * b * d * d;
+        let r = crate::comp::resolved(d, y, self.mean[t]);
+        self.var[t] = a * self.var[t] + a * b * r * r;
         // A row of weight 0 takes no step (`crate::comp::add` says why).
         if b > 0.0 {
             crate::comp::step_toward(&mut self.mean[t], &mut self.mean_lo[t], y, d, a, b);

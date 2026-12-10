@@ -2762,3 +2762,6 @@ mod tests {
         assert_eq!(kept.origin, vec![1e9, -1e9]);
     }
 }
+
+#[cfg(test)]
+mod cover_tests;

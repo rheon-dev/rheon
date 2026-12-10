@@ -21,8 +21,15 @@
 //! one Fisher-scoring step a row, each past row's curvature frozen at the
 //! fit that scored it.
 //!
+//! **A solve schedule** (`solve_every`; docs/PLAN.md task 607) holds the
+//! coefficients between solves once a target's level is identified and its
+//! refit has run: each row scored at the held fit, its guarded step summed,
+//! one Fisher pass a solve (the `cadence` module has the equations).
+//!
 //! **The penalty** `P_t` is diagonal: 0 on the intercept and `R s_i` on
-//! slope `i`, `s_i` the feature's mean square over the rows that teach the
+//! slope `i`, `s_i` (under `standardize`, the default for a new spec, the
+//! feature's spread about its mean; in raw units 1; in a state without the
+//! setting, the first release's form below) the feature's mean square over the rows that teach the
 //! target (of positive weight, the target in the family's support),
 //! decayed on the clock (`s' = s + f (x² − s)`, `f = w/(λ W + w)`, `W`
 //! those rows' weight), each target its own: the rows its fit is of, so a
@@ -409,7 +416,16 @@
 //! half-life holds the commit too, its ordinary rows owning a fit of so few
 //! effective rows: at 10 rows two of four streams had not committed in
 //! 3,000 rows, their buffers growing toward the cap (at 20 rows all four
-//! committed by 1,024).
+//! committed by 1,024). Once the pooled deviance step is active (`w/(w + n)
+//! ≤ 1/16`), the stored curvature `G` is also re-read at the stepped fit `β₁`
+//! before adding the row: under these links `W(η) = η^(−p/(p − 1))/(p − 1)²`,
+//! so `β'Gβ = Σ v_i W_i η_i²` scales as `c²` under a uniform scale shift
+//! `β → c β` (and for Gamma `p = 2`, `β'G(β)β ≡ Σ v_i` identically at every
+//! `β`). Multiplying the decayed `G` by `(β₀'Gβ₀ / β₁'Gβ₁)^(p / (2 (p − 1)))`
+//! moves the past rows' curvature with the fit (`0` extra state, exact on a
+//! uniform level shift), curing the `½ ln(N/n₀)` stale-curvature lag past a
+//! refit cap while leaving extrapolated rows (`w/(w + n) > 1/16`) and
+//! out-of-domain steps untouched.
 //!
 //! A refit given up or failed leaves `G` the
 //! rows' curvature at fits scored from the start, which stand for no rows
@@ -476,8 +492,13 @@ use crate::solve::dot_aug;
 use crate::{Decay, RefitStatus, Stamp};
 use level::Level;
 
+mod cadence;
+#[cfg(test)]
+mod cadence_tests;
 #[cfg(test)]
 mod collapse_tests;
+#[cfg(test)]
+mod curvature_tests;
 #[cfg(test)]
 mod guard_tests;
 mod level;
@@ -495,6 +516,8 @@ mod refit_clock_tests;
 mod review_tests;
 #[cfg(test)]
 mod second_order_tests;
+#[cfg(test)]
+mod standardize_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -698,9 +721,46 @@ pub struct GlmCfg {
     /// by `max_state_bytes` (the module docs).
     #[serde(default, skip_serializing_if = "is_false")]
     pub adaptive_refit: bool,
+    /// What each slope's penalty is measured in (docs/PLAN.md task 607):
+    /// `None`, the form of every state written before the setting, the
+    /// feature's mean square about 0, `R s_i` (free of the feature's scale,
+    /// not of its level); `Some(true)` its spread about its mean beside an
+    /// intercept (its mean square without one), `ewridge`'s
+    /// `standardize=True`, free of both; `Some(false)` the raw units, `R` on
+    /// every slope, `ewridge`'s `standardize=False`. Absent when `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub standardize: Option<bool>,
+    /// The solve cadence in clock units, as `expectile`'s (the `cadence`
+    /// module): `None`, or at most 0, steps the fit on every row; above 0
+    /// the coefficients are held between solves, which come once that much
+    /// clock has passed since the last, `inf` never on the clock. Refused
+    /// under the inverse and power links. Absent when not given.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "crate::humanfloat::opt_f64_or_tag"
+    )]
+    pub solve_every: Option<f64>,
+    /// The most rows with weight between two solves under a cadence, at
+    /// least 1; `None` is no cap.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_rows_between_solves: Option<u32>,
 }
 
 impl GlmCfg {
+    /// Whether the fit is solved on a cadence ([`Self::solve_every`] above
+    /// 0) rather than stepped on every row.
+    pub fn scheduled(&self) -> bool {
+        self.solve_every.is_some_and(|e| e > 0.0)
+    }
+
+    /// Whether each target keeps its features' means: the spread about
+    /// them is the penalty's scale ([`Self::standardize`] true, beside an
+    /// intercept).
+    pub fn keeps_means(&self) -> bool {
+        self.standardize == Some(true) && self.fit_intercept
+    }
+
     pub fn k_total(&self) -> usize {
         self.n_features + usize::from(self.fit_intercept)
     }
@@ -840,6 +900,23 @@ impl GlmCfg {
                 }
             ));
         }
+        if let Some(e) = self.solve_every {
+            no.take(crate::model::check_solve_every("glm", e));
+        }
+        if self.max_rows_between_solves == Some(0) {
+            no.refuse(
+                "glm: max_rows_between_solves must be at least 1, but it is 0. Set it to the most \
+                 rows between two solves, 1 for every row, or leave it out for no cap.",
+            );
+        }
+        if self.scheduled() && !self.link.defined_at_zero() {
+            no.refuse(
+                "glm: solve_every holds the coefficients between solves, but the inverse and \
+                 power links step each row exactly to keep the fit where it gives a mean, and \
+                 a fit held past that edge gives none for a whole period. Leave solve_every \
+                 out, or use the log link.",
+            );
+        }
         no.finish()
     }
 }
@@ -975,6 +1052,12 @@ pub struct Glm {
     /// target, as before there was one a target.
     #[serde(with = "per_target_weight")]
     x_weight: Vec<f64>,
+    /// Per target, per feature, laid out as [`Self::x_square`]: the
+    /// feature's weighted mean over the same rows, under `standardize`
+    /// beside an intercept ([`GlmCfg::keeps_means`]), where `x_square` holds
+    /// the spread about it. Empty otherwise, so such a state writes none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    x_mean: Vec<f64>,
     /// Under a refit over a span of the clock: the clock summed from the
     /// rows' steps, a row's place where no stamp is handed.
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -991,6 +1074,10 @@ pub struct Glm {
     /// `None` once they have, and empty once every target's has.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     level: Vec<Option<Level>>,
+    /// The solve cadence's place, under a `solve_every` above 0 (the
+    /// `cadence` module); `None` where every row steps the fit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    schedule: Option<cadence::Schedule>,
     /// The next row's stamp, and a warning raised and not yet taken. Never
     /// state.
     #[serde(skip)]
@@ -1075,6 +1162,11 @@ struct Work {
     /// it, to the bit, so the tests that hold the term can fail.
     #[cfg(test)]
     first_order: bool,
+    /// The cadence's solve by the block's information share switched off
+    /// (the `cadence` module), for the test that holds the cadence alone to
+    /// its definition.
+    #[cfg(test)]
+    no_share_solve: bool,
     /// The exact step's pull to the fit before taken whole as the
     /// quadratic in `η`, the step before the rows' share of it took the
     /// family's own deviance ([`Glm::prox_learn`]), so the tests that hold
@@ -1091,6 +1183,11 @@ struct Work {
     /// the ownership condition can fail.
     #[cfg(test)]
     unowned_commit: bool,
+    /// Post-step curvature rescaling switched off ([`Glm::prox_learn`]), so
+    /// the tests that hold the cure for the stale-curvature lag can compare
+    /// directly against frozen curvature on the same seeds.
+    #[cfg(test)]
+    stale_curvature: bool,
     /// Every adaptive check's commit before the ownership condition, and
     /// the deletion's move it read ([`Glm::run_refit`]).
     #[cfg(test)]
@@ -1124,6 +1221,36 @@ impl PartialEq for Work {
 #[inline]
 fn at(i: usize, j: usize) -> usize {
     i * (i + 1) / 2 + j
+}
+
+/// `(u' A u, v' A v)` for `A` symmetric, its lower triangle packed row by
+/// row in `a`, computed in a single pass over `a`.
+#[inline]
+fn quad_packed_pair(a: &[f64], u: &[f64], v: &[f64]) -> (f64, f64) {
+    let mut su = 0.0;
+    let mut sv = 0.0;
+    for i in 0..u.len() {
+        let row = i * (i + 1) / 2;
+        let a_row = &a[row..row + i + 1];
+        let (mut ou, mut ov) = (0.0, 0.0);
+        for j in 0..i {
+            let aij = a_row[j];
+            ou += aij * u[j];
+            ov += aij * v[j];
+        }
+        let aii = a_row[i];
+        let ui = u[i];
+        let vi = v[i];
+        su += ui * (aii * ui + 2.0 * ou);
+        sv += vi * (aii * vi + 2.0 * ov);
+    }
+    (su, sv)
+}
+
+#[cfg(test)]
+#[inline]
+fn quad_packed(a: &[f64], v: &[f64]) -> f64 {
+    quad_packed_pair(a, v, v).0
 }
 
 /// Factor `(A + P) = L Lᵀ` into `l`, `P` the diagonal penalty in `pen`;
@@ -1248,7 +1375,12 @@ fn penalties_into(cfg: &GlmCfg, mean_square: &[f64], pen: &mut Vec<f64>) {
     if cfg.fit_intercept {
         pen.push(0.0);
     }
-    pen.extend(mean_square.iter().map(|&v| penalty_of(cfg.ridge, v)));
+    // In raw units every slope takes `R` alone (`standardize = false`).
+    if cfg.standardize == Some(false) {
+        pen.extend(mean_square.iter().map(|_| cfg.ridge));
+    } else {
+        pen.extend(mean_square.iter().map(|&v| penalty_of(cfg.ridge, v)));
+    }
 }
 
 /// [`penalties_into`] with the mean squares of a refit buffer's own rows at
@@ -1257,10 +1389,34 @@ fn buffer_penalties(cfg: &GlmCfg, rows: &[f64], nf: usize) -> Vec<f64> {
     let mut msq = vec![0.0; nf];
     let sv: f64 = rows.chunks_exact(nf + 2).map(|r| r[nf + 1]).sum();
     if sv > 0.0 && sv.is_finite() {
+        // Under `standardize` beside an intercept, the spread about the
+        // rows' weighted mean: two passes, the mean first.
+        let mut mean = vec![0.0; nf];
+        if cfg.keeps_means() {
+            for row in rows.chunks_exact(nf + 2) {
+                let v = row[nf + 1] / sv;
+                for (m, x) in mean.iter_mut().zip(&row[..nf]) {
+                    *m += v * x;
+                }
+            }
+        }
         for row in rows.chunks_exact(nf + 2) {
             let v = row[nf + 1] / sv;
-            for (s, x) in msq.iter_mut().zip(&row[..nf]) {
-                *s += v * x * x;
+            for ((s, x), m) in msq.iter_mut().zip(&row[..nf]).zip(&mean) {
+                let d = x - m;
+                *s += v * d * d;
+            }
+        }
+        // A feature constant over the rows has no spread, whatever the
+        // rounding of its weighted mean leaves (`1e-32` at a level of 3,
+        // which would all but unpenalize a slope the rows cannot tell from
+        // the intercept): 0, as the running recursion gives it exactly.
+        if cfg.keeps_means() {
+            for (i, s) in msq.iter_mut().enumerate() {
+                let first = rows[i];
+                if rows.chunks_exact(nf + 2).all(|r| r[i] == first) {
+                    *s = 0.0;
+                }
             }
         }
     }
@@ -1315,6 +1471,11 @@ impl Glm {
             solve_failures: 0,
             x_square: vec![0.0; m * cfg.n_features],
             x_weight: vec![0.0; m],
+            x_mean: if cfg.keeps_means() {
+                vec![0.0; m * cfg.n_features]
+            } else {
+                Vec::new()
+            },
             own: 0.0,
             over: None,
             warned: false,
@@ -1323,6 +1484,7 @@ impl Glm {
             } else {
                 vec![Some(Level::new(k)); m]
             },
+            schedule: cfg.scheduled().then(|| cadence::Schedule::new(m)),
             next: None,
             warning: None,
             work: Work::default(),
@@ -1337,6 +1499,19 @@ impl Glm {
     /// Per target, `[intercept, slopes…]` on the link's scale.
     pub fn coefficients(&self) -> Vec<Vec<f64>> {
         self.beta.clone()
+    }
+
+    /// Row `j` of [`Self::coefficients`] written into `dst`, with nothing
+    /// allocated: `false`, and `dst` untouched, where there is no row `j`
+    /// or it is not `dst`'s length. The same numbers, to the bit.
+    pub fn coefficient_row_into(&self, j: usize, dst: &mut [f64]) -> bool {
+        match self.beta.get(j) {
+            Some(b) if b.len() == dst.len() => {
+                dst.copy_from_slice(b);
+                true
+            }
+            _ => false,
+        }
     }
 
     pub fn n_eff(&self) -> f64 {
@@ -1848,25 +2023,63 @@ impl Glm {
                 None => return false,
             }
         };
-        let cw = weight * (mu / (eta_w * p1 * p1));
-        work.g.clear();
-        work.g.extend_from_slice(&gram[j]);
-        let x = &work.x;
-        for i in 0..k {
-            let cx = cw * x[i];
-            for (m, xm) in x.iter().enumerate().take(i + 1) {
-                work.g[at(i, m)] += cx * xm;
-            }
-        }
         let moved = (u - eta).clamp(-cfg.max_step, cfg.max_step);
         let scale = moved / q;
-        if !(work.g.iter().all(|v| v.is_finite()) && scale.is_finite()) {
+        if !scale.is_finite() {
+            return false;
+        }
+        work.s.clear();
+        work.s
+            .extend(beta[j].iter().zip(&work.d).map(|(&b, &d)| b + scale * d));
+        if !work.s.iter().all(|v| v.is_finite()) {
+            return false;
+        }
+        // Re-read the past rows' curvature at the new fit when this step
+        // was gated on the pooled deviance form (`w/(w + n) ≤ 1/16`): under
+        // the inverse and power links `W(η) = η^(-p/(p - 1)) / (p - 1)²`,
+        // so `β' G β = ∑ v_i W_i η_i²` scales as `c²` when every row's `η`
+        // moves by a factor `c` (and for Gamma `p = 2`, `β' G(β) β ≡ ∑ v_i`
+        // identically at every `β`). Scaling the decayed `G` by
+        // `(β₀' G β₀ / β₁' G β₁)^(p / (2 (p - 1)))` keeps `G` tracking the
+        // current curvature without distorting extrapolated or out-of-domain
+        // rows where `pooled_rows` is `None`.
+        let mut curv_scale = 1.0;
+        #[cfg(test)]
+        let rescale_curv = !work.stale_curvature;
+        #[cfg(not(test))]
+        let rescale_curv = true;
+        if rescale_curv && pooled_rows.is_some() && moved != 0.0 {
+            let (q0, q1) = quad_packed_pair(&gram[j], &beta[j], &work.s);
+            if q0 > 0.0 && q1 > 0.0 && q0.is_finite() && q1.is_finite() {
+                let ratio = q0 / q1;
+                let gamma = if p1 == 1.0 {
+                    ratio
+                } else {
+                    ratio.powf(0.5 * (p1 + 1.0) / p1)
+                };
+                if gamma > 0.0 && gamma.is_finite() {
+                    curv_scale = gamma;
+                }
+            }
+        }
+        let cw = weight * (mu / (eta_w * p1 * p1));
+        let g_old = &gram[j];
+        work.g.resize(g_old.len(), 0.0);
+        let x = &work.x;
+        for i in 0..k {
+            let row = i * (i + 1) / 2;
+            let cx = cw * x[i];
+            let dst = &mut work.g[row..row + i + 1];
+            let src = &g_old[row..row + i + 1];
+            for m in 0..=i {
+                dst[m] = src[m] * curv_scale + cx * x[m];
+            }
+        }
+        if !work.g.iter().all(|v| v.is_finite()) {
             return false;
         }
         std::mem::swap(&mut gram[j], &mut work.g);
-        for (b, d) in beta[j].iter_mut().zip(&work.d) {
-            *b += scale * d;
-        }
+        std::mem::swap(&mut beta[j], &mut work.s);
         true
     }
 
@@ -1886,8 +2099,21 @@ impl Glm {
         let total = lam * *w + weight;
         if weight > 0.0 && total > 0.0 && x.iter().all(|v| v.is_finite()) {
             let f = weight / total;
-            for (v, &xi) in square.iter_mut().zip(x) {
-                *v += f * (xi * xi - *v);
+            match self.x_mean.get_mut(j * nf..(j + 1) * nf) {
+                // The spread about the mean, by Welford's recursion at `f`:
+                // `d = x − m`, `s' = (1 − f)(s + f d²)`, `m' = m + f d`.
+                Some(mean) => {
+                    for ((v, m), &xi) in square.iter_mut().zip(mean.iter_mut()).zip(x) {
+                        let d = xi - *m;
+                        *v = (1.0 - f) * (*v + f * d * d);
+                        *m += f * d;
+                    }
+                }
+                None => {
+                    for (v, &xi) in square.iter_mut().zip(x) {
+                        *v += f * (xi * xi - *v);
+                    }
+                }
             }
             *w = total;
         } else {
@@ -2849,6 +3075,9 @@ impl OnlineModel for Glm {
                 !self.held_cap().admit(with, cap)
             });
         if rejected {
+            if let Some(sc) = self.schedule.as_mut() {
+                sc.since.discard_next();
+            }
             for (j, p) in out.pred.iter_mut().enumerate() {
                 if self.w_target[j] >= self.cfg.min_weight {
                     *p = self.mean_of(j, x);
@@ -2862,6 +3091,15 @@ impl OnlineModel for Glm {
         let lam = self.cfg.decay.factor(d_clock);
         let off = usize::from(self.cfg.fit_intercept);
         self.work.x[off..].copy_from_slice(x);
+        // The cadence's clock moves on every row; a row of weight 0 is no
+        // row of its cap and never solves.
+        if let Some(sc) = self.schedule.as_mut() {
+            sc.since.step(d_clock);
+            if weight > 0.0 {
+                sc.rows = sc.rows.saturating_add(1);
+                sc.weight += weight;
+            }
+        }
         let now = self.cfg.refit_clock.map(|_| {
             self.own += d_clock;
             handed.unwrap_or(Stamp::from(self.own))
@@ -2895,6 +3133,12 @@ impl OnlineModel for Glm {
             if self.waits(j) {
                 out.pred[j] = f64::NAN;
                 self.wait_row(j, lam, weight, teaching);
+                continue;
+            }
+            // On a solve cadence the row is scored at the held fit and its
+            // step joins the block (the `cadence` module).
+            if self.on_cadence(j) {
+                self.cadence_row(j, eta, teaching, weight, lam);
                 continue;
             }
             // Under the inverse and power links, once the refit has run or
@@ -3005,6 +3249,9 @@ impl OnlineModel for Glm {
             lam * lam,
             weight,
         );
+        if weight > 0.0 {
+            self.run_cadence();
+        }
         out.n_eff = n_eff;
         out.extra = None;
         if now.is_some() {
@@ -3019,6 +3266,29 @@ impl OnlineModel for Glm {
     fn stamp_next(&mut self, stamp: Stamp) {
         if self.cfg.refit_clock.is_some() {
             self.next = Some(stamp);
+        }
+        if let Some(sc) = self.schedule.as_mut() {
+            sc.since.stamp_next(stamp);
+        }
+    }
+
+    /// On the row clock the solve cadence counts from a row before the
+    /// first, as `max_rows_between_solves` does.
+    fn stamp_next_on_rows(&mut self, stamp: Stamp) {
+        if self.cfg.refit_clock.is_some() {
+            self.next = Some(stamp);
+        }
+        if let Some(sc) = self.schedule.as_mut() {
+            sc.since.stamp_next_on_rows(stamp);
+        }
+    }
+
+    /// An explicit `solve_every`'s first period also solves by the
+    /// weight's share ([`crate::since::FirstPeriod`]).
+    fn set_first_period_by_share(&mut self, on: bool) {
+        let every = self.cfg.solve_every.unwrap_or(0.0);
+        if let Some(sc) = self.schedule.as_mut() {
+            sc.first_period = on && crate::since::explicit_cadence(None, every);
         }
     }
 
@@ -3122,6 +3392,12 @@ impl OnlineModel for Glm {
                     && m.beta.iter().all(|b| b.len() == k)
                     && m.x_square.len() == n * m.cfg.n_features
                     && m.x_weight.len() == n
+                    && m.x_mean.len()
+                        == if m.cfg.keeps_means() {
+                            n * m.cfg.n_features
+                        } else {
+                            0
+                        }
                     && m.refit.len() == if m.cfg.refits() { n } else { 0 }
                     && m.refit.iter().all(|r| r.fits(width, &m.cfg))
                     // Only a span's buffers can be stopped at the cap.
@@ -3151,6 +3427,11 @@ impl OnlineModel for Glm {
                     && m.w_target_d2.iter().copied().all(non_neg)
                     && m.x_square.iter().copied().all(non_neg)
                     && m.x_weight.iter().copied().all(non_neg)
+                    && m.x_mean.iter().all(|v| v.is_finite())
+                    && match &m.schedule {
+                        None => !m.cfg.scheduled(),
+                        Some(sc) => m.cfg.scheduled() && sc.sound(n, k),
+                    }
                     && m.refit.iter().all(|r| {
                         r.rows
                             .chunks_exact(width)

@@ -37,6 +37,10 @@
 //!
 //! where `ω_i = w_i · decay.factor(age_i)` over the active window of past
 //! positive-weight scores. Zero-weight rows never enter the ring (hard rule 9).
+//!
+//! **Math library.** Default window sizing converts `Decay::Lam` via
+//! `libm::log2` before `ceil()` so a last-bit difference cannot shift the
+//! discrete integer ring length on construction.
 
 use std::cmp::Ordering;
 use std::collections::VecDeque;

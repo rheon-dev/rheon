@@ -322,6 +322,12 @@ fn lanes_tile<S: pulp::Simd, const R: usize, const V: usize>(
 }
 
 impl CoStep for HeldSteps {
+    fn settle(&mut self, c: &mut [f64], k: usize) -> bool {
+        let open = self.open;
+        self.merge_into(c, k);
+        open
+    }
+
     #[inline]
     fn rank_one(&mut self, c: &mut [f64], k: usize, d: &[f64], a: f64, b: f64, _: Threads) {
         if !self.open {

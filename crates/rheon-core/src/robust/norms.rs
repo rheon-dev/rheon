@@ -13,8 +13,10 @@
 //! | `Hampel` | `2.0` | `1` on `[0, a]`, `a / u` on `(a, b]`, `a(c - u) / (u(c - b))` on `(b, c]`, else `0`, with `(a, b, c) = (d, 2d, 4d)` |
 //! | `Ramsay` | `0.3` | `exp(-c * u)` |
 //!
-//! Transcendentals (`sin`, `exp`) come from `libm` so every platform writes
-//! the same bits.
+//! **Math library.** `Andrews` and `Ramsay` call `libm`'s `sin` and `exp`:
+//! their weights drive the redescending IRLS refit, whose convergence stop
+//! is a comparison at the rounding (a discrete outcome), and feed the Gram
+//! the state keeps.
 
 use serde::{Deserialize, Serialize};
 

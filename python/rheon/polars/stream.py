@@ -968,6 +968,9 @@ def refresh_time(
     # built, as polars reports its own schema errors.
     schema = build().feed(pl.DataFrame(schema=in_schema)).schema
 
+    # A frame in is a frame out: collected whole, so slices bound nothing.
+    eager = not isinstance(lf, pl.LazyFrame)
+
     def source(
         with_columns: list[str] | None,
         predicate: pl.Expr | None,
@@ -1009,7 +1012,7 @@ def refresh_time(
             # past them are held, in the state too, for the next feed.
             out = rt.feed(chunk, None if n_rows is None else n_rows - seen)
             seen += out.height
-            yield from _in_morsels(emit(out))
+            yield from _in_morsels(emit(out), eager=eager)
             if n_rows is not None and seen >= n_rows:
                 break
         else:
@@ -1018,7 +1021,7 @@ def refresh_time(
             # takes them.
             out = rt.feed(pl.DataFrame(schema=in_schema), None if n_rows is None else n_rows - seen)
             if out.height:
-                yield from _in_morsels(emit(out))
+                yield from _in_morsels(emit(out), eager=eager)
         # Reached once the input is fed, or the slice is: not on a run the
         # caller abandons, nor one the sampler ended with an error.
         for notice in rt.take_notices():
@@ -1784,6 +1787,9 @@ def bars(
 
     schema = finish(build().feed(empty)).schema
 
+    # A frame in is a frame out: collected whole, so slices bound nothing.
+    eager = not isinstance(lf, pl.LazyFrame)
+
     def source(
         with_columns: list[str] | None,
         predicate: pl.Expr | None,
@@ -1813,7 +1819,7 @@ def bars(
             read += chunk.height
             out = b.feed(chunk, None if n_rows is None else n_rows - seen)
             seen += out.height
-            yield from _in_morsels(emit(out))
+            yield from _in_morsels(emit(out), eager=eager)
             if n_rows is not None and seen >= n_rows:
                 sliced = True
                 break
@@ -1822,7 +1828,7 @@ def bars(
             # stay open, in the state too, so the state is the state after
             # the last bar returned.
             out = b.finish(None if n_rows is None else n_rows - seen)
-            yield from _in_morsels(emit(out))
+            yield from _in_morsels(emit(out), eager=eager)
         for notice in b.take_step_back_notices():
             warnings.warn(ReadinessWarning(notice), stacklevel=_user_stacklevel())
         if save_path is not None:
@@ -1858,6 +1864,7 @@ def merge(
     load_state: State | bytes | None = None,
     save_state: State | None = None,
     max_total_bytes: float | None = None,
+    group_close: Literal["monotone"] | None = None,
 ) -> pl.DataFrame: ...
 
 
@@ -1874,6 +1881,7 @@ def merge(
     load_state: State | bytes | None = None,
     save_state: State | None = None,
     max_total_bytes: float | None = None,
+    group_close: Literal["monotone"] | None = None,
 ) -> pl.LazyFrame: ...
 
 
@@ -1892,6 +1900,7 @@ def merge(
     load_state: State | bytes | None = None,
     save_state: State | None = None,
     max_total_bytes: float | None = None,
+    group_close: Literal["monotone"] | None = None,
 ) -> pl.DataFrame: ...
 
 
@@ -1910,6 +1919,7 @@ def merge(
     load_state: State | bytes | None = None,
     save_state: State | None = None,
     max_total_bytes: float | None = None,
+    group_close: Literal["monotone"] | None = None,
 ) -> pl.LazyFrame: ...
 
 
@@ -1926,6 +1936,7 @@ def merge(
     load_state: State | bytes | None = None,
     save_state: State | None = None,
     max_total_bytes: float | None = None,
+    group_close: Literal["monotone"] | None = None,
 ) -> pl.LazyFrame | pl.DataFrame: ...
 
 
@@ -1941,6 +1952,7 @@ def merge(
     load_state: State | bytes | None = None,
     save_state: State | None = None,
     max_total_bytes: float | None = None,
+    group_close: Literal["monotone"] | None = None,
 ) -> pl.LazyFrame | pl.DataFrame:
     """Merge streams that each run in clock order into one stream in clock
     order, every row kept.
@@ -2014,6 +2026,16 @@ def merge(
         ``None``, the default, is 1 GiB, said in a warning at half of it and
         at it, and not refused. Set, the chunk that would open a group past
         it is refused, naming the group. Not saved with the state.
+    ``group_close``
+        ``"monotone"``: the merged rows' ``group`` keys only grow, and a row
+        of a greater key closes every group below it, its last clock,
+        carried values and stale-row count dropped (the count kept in the
+        state's total), which holds a key that only grows, such as a day, to
+        one group at a time. Keys must then come in ascending order in the
+        merged rows, as numbers for an integer column and as text otherwise,
+        and none may be null: a row of a lesser key is refused, naming the
+        stream and its row. A state saved under it is loaded under it alone.
+        Default ``None``.
 
     .. rubric:: Returns
 
@@ -2050,12 +2072,15 @@ def merge(
         ``<c>_age`` is already a stream's column or ``source``;
         ``chunk_size`` is below 1; ``restart_after_step_back`` is below 0, or
         a duration on a numeric clock, or a number on a temporal one;
-        ``load_state`` is not such a state, or was saved with other streams,
-        ``clock``, ``group``, ``carry`` or clock dtype. And when the query
-        runs: a clock that is null, NaN or infinite, or one that steps back
-        where the rule above refuses it, each naming the stream and its row,
-        counted from 0 in that stream; or a step back in the merged rows of
-        a group (Notes). Under py-polars
+        ``group_close`` is neither ``"monotone"`` nor ``None``, or given
+        without ``group``; ``load_state`` is not such a state, or was saved
+        with other streams, ``clock``, ``group``, ``carry``, clock dtype or
+        ``group_close``. And when the query runs: a clock that is null, NaN
+        or infinite, or one that steps back where the rule above refuses
+        it, each naming the stream and its row, counted from 0 in that
+        stream; a step back in the merged rows of a group (Notes); or, under
+        ``group_close``, a key below the greatest of the merged rows before
+        it, or a null one. Under py-polars
         1.x these arrive inside Polars' ``ComputeError``, since the merge
         runs as a Polars source, for a ``DataFrame`` too. Under 2.0 each is
         the ``ValueError`` itself.
@@ -2207,6 +2232,18 @@ def merge(
                 f"{type(c).__name__}. Name each column to carry as text, as in carry=['bid']."
             )
     skip_step_back = _check_on_step_back(on_step_back, who) == "skip"
+    if group_close not in (None, "monotone"):
+        msg = (
+            f'{who}: group_close must be "monotone" or None, but it is {group_close!r}. Set it '
+            "to one of those, or leave it out."
+        )
+        raise ValueError(msg)
+    if group_close is not None and group is None:
+        msg = (
+            f'{who}: group_close="monotone" closes each group when a greater key arrives, but no '
+            "group is given. Give group, or leave out group_close."
+        )
+        raise ValueError(msg)
     settings = (
         clock,
         source,
@@ -2216,6 +2253,7 @@ def merge(
         carried,
         skip_step_back,
         max_total_bytes,
+        group_close == "monotone",
     )
 
     def build() -> _native.Merge:
@@ -2241,6 +2279,9 @@ def merge(
             before="the merge",
         )
         python_scans.append(_is_python_scan(lz, text))
+
+    # Frames only in is a frame out: collected whole, so slices bound nothing.
+    eager = all(isinstance(f, pl.DataFrame) for _, f in named)
 
     def source_fn(
         with_columns: list[str] | None,
@@ -2299,7 +2340,7 @@ def merge(
             out, want = m.pull(cap, hold)
             seen += out.height
             if out.height:
-                yield from _in_morsels(emit(out))
+                yield from _in_morsels(emit(out), eager=eager)
             # A slice met reads no further: the stream the merge asks for
             # next may hold a row past it, which the slice must not read
             # (review 2026-11-23, MERGE-1).
@@ -2337,8 +2378,7 @@ def merge(
         is_pure=save_path is None,
         **_explain_named(f"merge: {len(names)} stream(s)"),
     )
-    every_frame = all(isinstance(f, pl.DataFrame) for _, f in named)
-    return plan.collect() if every_frame else plan
+    return plan.collect() if eager else plan
 
 
 def _merge_inputs(frames: tuple[Any, ...], who: str) -> list[tuple[str, _Frame]]:
@@ -2849,7 +2889,18 @@ def with_windows(
     Under ``like=spec``, a window looking ahead over a row the spec would skip
     is null, as the model never learns its target. The spec skips a row whose
     feature or weight it cannot use: null, NaN, infinite or past ``1e100`` in
-    magnitude, each of which counts as null.
+    magnitude, each of which counts as null. When the spec names a ``weight``
+    column, a row whose weight is ``0`` reads each backward, cross-group,
+    profile, seasonal, and row operator at its own place without counting in
+    any clock, window, cross-section, profile, seasonal ring, or row state,
+    leaving every positive-weight row bit-identical to the stream with
+    zero-weight rows removed; its forward windows are null. It is read as it
+    arrives and holds nothing back, so at a stamp it shares with other rows
+    it reads the rows of that stamp before it, as ``ties="prefix"`` reads a
+    stamp, whatever ``ties`` says: under ``closed="right"`` or ``"both"`` a
+    backward window and a cross-group operator give it the stamp's rows so
+    far, where the stamp's other rows read the whole stamp under the default
+    ``ties="instant"``, as Polars' ``rolling_*_by`` does.
 
     **The rows' order and memory.** A backward window under ``closed="right"``
     or ``"both"`` waits for the next distinct stamp (a clock value), and a
@@ -2981,10 +3032,13 @@ def with_windows(
             )
         policy = {k: like.get(k) for k in _CLOCK_KEYS}
         weight = like.get("weight")
-        config["like"] = {
+        like_cfg: dict[str, Any] = {
             "spec": str(like.get("name")),
             "accept": [*like["features"], *([weight] if weight is not None else [])],
         }
+        if weight is not None:
+            like_cfg["weight"] = weight
+        config["like"] = like_cfg
     else:
         policy = given
     for key, value in policy.items():
@@ -3027,6 +3081,9 @@ def with_windows(
     schema = first.feed(empty).schema
     needed = set(first.needed())
 
+    # A frame in is a frame out: collected whole, so slices bound nothing.
+    eager = not isinstance(lf, pl.LazyFrame)
+
     def source(
         with_columns: list[str] | None,
         predicate: pl.Expr | None,
@@ -3062,7 +3119,7 @@ def with_windows(
             out = w.feed(chunk, None if n_rows is None else n_rows - seen)
             _warn_state(w)
             seen += out.height
-            yield from _in_morsels(done(out))
+            yield from _in_morsels(done(out), eager=eager)
             if n_rows is not None and seen >= n_rows:
                 sliced = True
                 break
@@ -3071,7 +3128,7 @@ def with_windows(
             out = w.finish()
             if n_rows is not None:
                 out = out.head(n_rows - seen)
-            yield from _in_morsels(done(out))
+            yield from _in_morsels(done(out), eager=eager)
         elif not sliced and n_rows is None:
             # The input's end under a saved state: a run resumed on this
             # state is refused an input that starts at the last stamp, so no
@@ -3080,7 +3137,7 @@ def with_windows(
             # leave now, not with a later call.
             out = w.settle()
             seen += out.height
-            yield from _in_morsels(done(out))
+            yield from _in_morsels(done(out), eager=eager)
         # Reached once the input is fed, or the slice is: not on a run the
         # caller abandons, nor one the windows ended with an error. Under a
         # slice -- asked for, satisfied or not (review R5, C2) -- the state

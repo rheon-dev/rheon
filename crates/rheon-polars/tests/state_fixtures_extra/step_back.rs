@@ -132,6 +132,7 @@ fn merge_step_back_cfg() -> MergeConfig {
         restart: Some(rheon_polars::Restart::Float(10.0)),
         restart_text: Some("10".into()),
         skip_step_back: true,
+        monotone: false,
         carry: vec!["x".into()],
     }
 }
@@ -190,6 +191,88 @@ pub(super) fn merge_step_back_skip_first() -> (Vec<u8>, DataFrame) {
 pub(super) fn merge_step_back_skip_run(bytes: &[u8], input: &DataFrame) -> Ran {
     let streams = merge_step_back_streams();
     let mut m = merge_step_back_of(&streams, Some(bytes))?;
+    let again = m.save_bytes()?;
+    let parts = merge_split(&streams, input)?;
+    let out = merge_drive(&mut m, &parts, None, false)?;
+    let notices = df!("notice" => m.take_notices()).map_err(|e| e.to_string())?;
+    Ok((
+        again,
+        vec![("merged".into(), out), ("notices".into(), notices)],
+    ))
+}
+
+/// `merge_monotone` (PLAN 595): `group_close = "monotone"` over an integer
+/// day key, with a stale row in a day the close then closes, so the state
+/// keeps the closed days' stale rows (`skipped_closed`) and the greatest key
+/// (`high_water`) beside the one day's group it holds.
+fn merge_monotone_cfg() -> MergeConfig {
+    MergeConfig {
+        clock: "t".into(),
+        source: "source".into(),
+        group: Some("day".into()),
+        restart: None,
+        restart_text: None,
+        skip_step_back: true,
+        monotone: true,
+        carry: vec!["x".into()],
+    }
+}
+
+fn merge_monotone_streams() -> Vec<(&'static str, DataFrame)> {
+    let a = df!(
+        "t" => [1.0, 3.0, 2.0, 11.0, 13.0, 21.0, 23.0, 25.0, 24.0, 27.0],
+        "day" => [1i64, 1, 1, 2, 2, 3, 3, 3, 3, 3],
+        "x" => [10.0, 20.0, 99.0, 30.0, 40.0, 50.0, 60.0, 70.0, 88.0, 80.0],
+    )
+    .unwrap();
+    let b = df!(
+        "t" => [2.0, 12.0, 11.5, 14.0, 22.0, 24.0, 26.0],
+        "day" => [1i64, 2, 2, 2, 3, 3, 3],
+        "x" => [100.0, 200.0, 999.0, 300.0, 400.0, 500.0, 600.0],
+    )
+    .unwrap();
+    vec![("a", a), ("b", b)]
+}
+
+fn merge_monotone_of(
+    streams: &[(&'static str, DataFrame)],
+    state: Option<&[u8]>,
+) -> Result<Merge, String> {
+    let names = streams.iter().map(|(n, _)| (*n).to_owned()).collect();
+    let schemas = streams
+        .iter()
+        .map(|(_, d)| d.schema().as_ref().clone())
+        .collect();
+    let cfg = merge_monotone_cfg();
+    match state {
+        None => Merge::new(names, schemas, cfg).map_err(|e| e.to_string()),
+        Some(bytes) => Merge::load_bytes(bytes, names, schemas, cfg).map_err(|e| e.to_string()),
+    }
+}
+
+pub(super) fn merge_monotone_first() -> (Vec<u8>, DataFrame) {
+    let streams = merge_monotone_streams();
+    // Into day 3, a's at a tie the run holds.
+    let cut = [6usize, 5];
+    let mut m = merge_monotone_of(&streams, None).unwrap();
+    let first: Vec<DataFrame> = streams
+        .iter()
+        .zip(cut)
+        .map(|((_, d), k)| d.head(Some(k)))
+        .collect();
+    merge_drive(&mut m, &first, None, true).unwrap();
+    assert!(m.total_skipped_step_back() >= 2);
+    let rest: Vec<DataFrame> = streams
+        .iter()
+        .zip(cut)
+        .map(|((_, d), k)| d.slice(k as i64, d.height() - k))
+        .collect();
+    (m.save_bytes().unwrap(), merge_join(&rest))
+}
+
+pub(super) fn merge_monotone_run(bytes: &[u8], input: &DataFrame) -> Ran {
+    let streams = merge_monotone_streams();
+    let mut m = merge_monotone_of(&streams, Some(bytes))?;
     let again = m.save_bytes()?;
     let parts = merge_split(&streams, input)?;
     let out = merge_drive(&mut m, &parts, None, false)?;
@@ -379,6 +462,27 @@ fn the_step_back_skip_fixtures_freeze_their_forms() {
             p.starts_with(".skipped_step_back.") && v.as_u64().is_some_and(|n| n > 0)
         }),
         "merge_step_back_skip missing non-empty skipped_step_back"
+    );
+
+    // PLAN 595: a monotone merge's greatest key, and the closed days'
+    // stale rows, beside the one day's group it holds.
+    let mono = check_leaves("merge_monotone");
+    assert!(
+        mono.iter()
+            .any(|(p, v)| p == ".high_water" && v.as_str() == Some("3")),
+        "merge_monotone missing high_water"
+    );
+    assert!(
+        mono.iter()
+            .any(|(p, v)| p == ".skipped_closed" && v.as_u64().is_some_and(|n| n > 0)),
+        "merge_monotone missing non-zero skipped_closed"
+    );
+    assert_eq!(
+        mono.iter()
+            .filter(|(p, _)| p.starts_with(".groups.") && p.ends_with(".0"))
+            .count(),
+        1,
+        "merge_monotone holds one day's group"
     );
 
     let rt = check_leaves("refresh_time_step_back_skip");

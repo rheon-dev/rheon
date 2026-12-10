@@ -17,11 +17,11 @@ const SQRT_2: f64 = std::f64::consts::SQRT_2;
 
 /// Packed byte size of one [`GaussianObs`]: five `f64` values (`n`, `mean`,
 /// `s`, `min`, `max`).
-pub(super) const GAUSSIAN_OBS_BYTES: u64 = 40;
+pub(crate) const GAUSSIAN_OBS_BYTES: u64 = 40;
 
 /// Per-feature, per-class Gaussian sufficient statistics at an active leaf.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
-pub(super) struct GaussianObs {
+pub(crate) struct GaussianObs {
     /// Total positive weight seen by this observer.
     pub n: f64,
     /// Weighted mean of the feature values.
@@ -126,7 +126,7 @@ impl GaussianObs {
 /// Shannon entropy in base-2 bits, matching `river`'s Rust order of operations:
 /// `(-sum_c n_c log2(n_c) + N log2(N)) / N`.
 #[inline]
-pub(super) fn entropy(counts: &[f64]) -> f64 {
+pub(crate) fn entropy(counts: &[f64]) -> f64 {
     let mut e = 0.0;
     let mut t = 0.0;
     for &c in counts {
@@ -162,7 +162,7 @@ fn gini_impurity(counts: &[f64]) -> f64 {
 
 /// Merit of a binary split `(left, right)` from parent `counts`.
 #[inline]
-pub(super) fn split_merit(
+pub(crate) fn split_merit(
     counts: &[f64],
     left: &[f64],
     right: &[f64],

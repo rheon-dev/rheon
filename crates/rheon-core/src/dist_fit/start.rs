@@ -115,6 +115,9 @@
 //! which a decay alone leaves where it was. A weight's square underflows
 //! below `10⁻¹⁵⁴`, where every verdict read from `Σω²` would read 0; the
 //! ratio is scale-free, so scaling every weight changes nothing.
+//!
+//! **Math library.** Calls `libm::ceil` alongside [`super`] for the start
+//! buffer's discrete cap and optimizer verdicts.
 
 use std::collections::VecDeque;
 
@@ -138,6 +141,10 @@ const NEGLIGIBLE: f64 = 1.0 / 9_007_199_254_740_992.0;
 /// The normal's standard deviation per unit of its median absolute
 /// deviation, `1/Φ⁻¹(¾)`.
 pub(super) const SD_PER_MAD: f64 = 1.482_602_218_505_602;
+/// The normal's standard deviation per unit of its mean absolute deviation
+/// about the centre, `√(π/2)`, used only when `MAD == 0` (at least half the
+/// buffer tied at one value, such as on lattice or zero-inflated data).
+const SD_PER_MEAN_AD: f64 = 1.253_314_137_315_500_1;
 /// The bytes a buffered row holds: its value and its weight.
 pub(crate) const ROW_BYTES: u64 = 16;
 
@@ -330,6 +337,12 @@ impl Start {
         lik: &impl Likelihood<N, P>,
         floc: Option<f64>,
     ) -> Option<([f64; N], [f64; P])> {
+        let warm = self.cand.len() == N;
+        // Skip O(N) weight scans and ring compaction while backing off after a
+        // failed try with no warm candidate to test against `self.need`.
+        if self.wait > 0 && !warm {
+            return None;
+        }
         // One slice for the likelihood's passes; the total afresh from the
         // rows, so a try reads exactly the sums it did.
         self.rows.make_contiguous();
@@ -339,6 +352,9 @@ impl Start {
             return None;
         }
         let kappa = w2;
+        if self.wait > 0 && !(kappa <= self.need) {
+            return None;
+        }
         let (mut lo, mut hi) = lik.shape_box();
         let (l0, h0) = floc.map_or((f64::NEG_INFINITY, f64::INFINITY), |f| (f, f));
         lo[0] = l0;
@@ -350,16 +366,42 @@ impl Start {
                 th[k] = th[k].clamp(lo[k], hi[k]);
             }
         };
-        let warm = self.cand.len() == N;
-        if self.wait > 0 && !(warm && kappa <= self.need) {
-            return None;
-        }
         let mut theta: [f64; N] = if warm {
             std::array::from_fn(|k| self.cand[k])
         } else {
             let loc = floc.or_else(|| self.median(None))?;
-            let sd = SD_PER_MAD * self.median(Some(loc))?;
-            lik.guess(loc, sd)?
+            let mad = self.median(Some(loc))?;
+            // On distinct (continuous) values, `kappa < 0.25` implies every
+            // row's weight share is `< 0.5`, so `mad == 0` occurs if and only
+            // if the buffer has genuine ties (lattice, zero-inflated, or
+            // constant data) with enough effective weight to fit `N` params.
+            let sd = if mad > 0.0 {
+                SD_PER_MAD * mad
+            } else if kappa < 0.25 {
+                // Fall back to the weighted mean absolute deviation scaled to
+                // the normal SD (`√(π/2) E|y − loc|`), robust to heavy tails
+                // and strictly positive iff the buffer is not constant.
+                let mean_ad: f64 = self
+                    .rows
+                    .iter()
+                    .map(|r| (r[1] / w) * (r[0] - loc).abs())
+                    .sum();
+                SD_PER_MEAN_AD * mean_ad
+            } else {
+                0.0
+            };
+            match lik.guess(loc, sd) {
+                Some(th) => th,
+                None => {
+                    // Back off on a constant or degenerate buffer with
+                    // `kappa < 0.25` instead of sorting the buffer twice on
+                    // every subsequent row (`O(N^2 log N)`).
+                    if kappa < 0.25 {
+                        self.wait = libm::ceil(1.0 / kappa) as u64;
+                    }
+                    return None;
+                }
+            }
         };
         clamp(&mut theta, &lo, &hi);
         // A try that ends short of its maximum leaves no fit to go on from:

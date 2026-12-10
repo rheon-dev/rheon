@@ -1688,3 +1688,19 @@ fn adaptive_start_and_fisher_se_gate_hold_across_forms() {
         );
     }
 }
+
+/// The bytes the model's state holds now, as its own accountant counts them
+/// ([`OnlineModel::grown_bytes`]): the whole of it, not none, and not a byte.
+#[test]
+fn grown_bytes_is_the_state_with_its_start_buffer() {
+    use crate::OnlineModel;
+    let mut m = Garch::new(cfg(GarchVol::Garch, GarchDist::Normal)).unwrap();
+    let fresh = m.grown_bytes().unwrap();
+    assert!(fresh > 1);
+    assert_eq!(fresh, m.bytes());
+    for i in 0..20 {
+        m.step(&[], &[Some((i as f64).sin())], 1.0, 1.0);
+    }
+    assert_eq!(m.grown_bytes(), Some(m.bytes()));
+    assert!(m.bytes() > fresh, "the start buffer holds the rows");
+}

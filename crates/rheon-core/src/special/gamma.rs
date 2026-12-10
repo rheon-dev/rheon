@@ -45,6 +45,10 @@
 //! The inverses start from the Wilson–Hilferty or the small-`a` power-law
 //! guess and take Halley steps on `P` (or on `Q` in the upper tail), each
 //! with the density `xᵃ⁻¹ e⁻ˣ/Γ(a)` from the same prefix.
+//!
+//! **Math library.** Implements special functions (`ln Γ`, `ψ`, `ψ′`, `P`,
+//! `Q`, and `libm::tgamma`) with no platform counterpart on Rust's `f64`,
+//! using `libm` so callers' discrete tail tests agree across platforms.
 
 use super::LN_SQRT_2PI;
 
@@ -357,7 +361,10 @@ pub(super) fn log1pmx(t: f64) -> f64 {
     let s = t / (2.0 + t);
     let s2 = s * s;
     let (mut pow, mut k, mut acc) = (s2, 3.0, 0.0f64);
-    loop {
+    // `s² <= 1/9`, so each term falls by a ninth and the sum is met in 17
+    // of them; the bound is never reached, and holds a wrong `s2` to an
+    // answer instead of an endless loop.
+    for _ in 0..64 {
         let d = pow / k;
         acc += d;
         if d <= acc * EPS * 0.5 {
@@ -670,3 +677,6 @@ pub fn gamma_p_inv(a: f64, p: f64) -> f64 {
 pub fn gamma_q_inv(a: f64, q: f64) -> f64 {
     gamma_inv(a, q, true)
 }
+
+#[cfg(test)]
+mod temme_tests;
