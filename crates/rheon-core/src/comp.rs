@@ -75,13 +75,27 @@ pub const RESOLUTION: f64 = 8.0 * f64::EPSILON;
 /// the row added, whatever was decided for it then. A threshold that is
 /// not a number -- an infinite value -- resolves nothing: the deviation is
 /// kept.
+///
+/// The larger magnitude is a comparison, one instruction on x86
+/// (`maxsd`), where `f64::max` also carries IEEE `maxNum`'s handling of a
+/// NaN, four more; this runs once a feature a row on every standardizing
+/// path. The two
+/// agree wherever `x` and `m` are numbers. Where either is NaN, so is the
+/// deviation taken between them, which no comparison resolves: kept by
+/// either form, whatever the threshold.
 #[inline(always)]
 pub fn resolved(d: f64, x: f64, m: f64) -> f64 {
-    if d.abs() <= RESOLUTION * x.abs().max(m.abs()).min(f64::MAX) {
-        0.0
-    } else {
-        d
-    }
+    if d.abs() <= threshold(x, m) { 0.0 } else { d }
+}
+
+/// [`resolved`]'s edge: [`RESOLUTION`] of the larger of `|x|` and `|m|`,
+/// that capped at `f64::MAX` so an infinite value resolves nothing.
+#[inline(always)]
+pub(crate) fn threshold(x: f64, m: f64) -> f64 {
+    let (ax, am) = (x.abs(), m.abs());
+    let top = if ax > am { ax } else { am };
+    let top = if top > f64::MAX { f64::MAX } else { top };
+    RESOLUTION * top
 }
 
 /// `hi + lo += s`, Kahan's compensated step: the part of `s` that `hi`
@@ -195,6 +209,12 @@ mod tests {
         assert!(resolved(f64::NAN, 1.0, 1.0).is_nan());
         assert_eq!(resolved(f64::INFINITY, f64::INFINITY, 1.0), f64::INFINITY);
         assert_eq!(resolved(1.0, 1.0, f64::NAN), 1.0);
+        // Where either value is NaN, the deviation taken between them is,
+        // and is kept, as `f64::max`'s threshold kept it.
+        for (x, m) in [(f64::NAN, 1.0), (1.0, f64::NAN), (f64::NAN, f64::NAN)] {
+            let d = dev(x, m, 0.0);
+            assert!(resolved(d, x, m).is_nan(), "{x} {m}");
+        }
     }
 
     /// The pair is exact where the sum is representable, and keeps what a

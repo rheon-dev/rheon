@@ -1217,27 +1217,49 @@ impl EwCov {
         let (delta_c, rest) = rest.split_at_mut(k);
         let (ssq, rest) = rest.split_at_mut(k);
         let (touched, big_c) = rest.split_at_mut(k);
-        let centre = |row: &mut [f64],
-                      delta: &mut [f64],
-                      delta_c: &mut [f64],
-                      ssq: &mut [f64],
-                      touched: &mut [f64],
-                      ui: f64| {
-            for (f, (xi, &mb)) in row.iter_mut().zip(&m_b).enumerate() {
-                let v = *xi;
+        // Which features a row resolves on, read before any row is
+        // touched: a block where none does -- every block but a rare one --
+        // takes the centring it took before the rule, its variances' own
+        // tallies being the co-moments' (`delta_c` is `delta`, and `ssq` is
+        // read only for a feature `fix` names, from the centred rows).
+        for row in x.chunks_exact(k).take(n) {
+            for ((t, &v), &mb) in touched.iter_mut().zip(row).zip(&m_b) {
                 let e = v - mb;
                 let r = crate::comp::resolved(e, v, mb);
-                *xi = e;
-                if r.to_bits() != e.to_bits() {
-                    touched[f] = 1.0;
-                }
-                if ui > 0.0 {
-                    delta[f] += ui * e;
-                    delta_c[f] += ui * r;
-                    ssq[f] += ui * r * r;
-                }
+                *t = if r.to_bits() != e.to_bits() { 1.0 } else { *t };
             }
-        };
+        }
+        let resolves = touched.iter().any(|&t| t != 0.0);
+        let centre =
+            |row: &mut [f64], delta: &mut [f64], delta_c: &mut [f64], ssq: &mut [f64], ui: f64| {
+                // The weight's test made once a row: the loops vectorize.
+                if ui <= 0.0 || ui.is_nan() {
+                    for (xi, &mb) in row.iter_mut().zip(&m_b) {
+                        *xi -= mb;
+                    }
+                } else if !resolves {
+                    for ((xi, &mb), dl) in row.iter_mut().zip(&m_b).zip(delta.iter_mut()) {
+                        *xi -= mb;
+                        *dl += ui * *xi;
+                    }
+                } else {
+                    for ((((xi, &mb), dl), dc), sq) in row
+                        .iter_mut()
+                        .zip(&m_b)
+                        .zip(delta.iter_mut())
+                        .zip(delta_c.iter_mut())
+                        .zip(ssq.iter_mut())
+                    {
+                        let v = *xi;
+                        let e = v - mb;
+                        let r = crate::comp::resolved(e, v, mb);
+                        *xi = e;
+                        *dl += ui * e;
+                        *dc += ui * r;
+                        *sq += ui * r * r;
+                    }
+                }
+            };
         // `sqrt` is one of the operations IEEE 754 rounds exactly, so this
         // is the same on every platform (unlike `powi` or `exp`, which never
         // reach the state). Where `1/W'` is not a double -- a `W'` below
@@ -1257,13 +1279,54 @@ impl EwCov {
                 *xi *= root;
             }
         };
-        if R::RIDES {
-            for (i, &ui) in u.iter().enumerate() {
-                centre(&mut x[i * k..(i + 1) * k], delta, delta_c, ssq, touched, ui);
-            }
-            for d in delta.iter_mut().chain(delta_c.iter_mut()) {
+        // Every row centred, then each scaled: the same expression for each
+        // entry as centring and scaling a row at a time, and the centred
+        // rows are there for the rider and for `ssq`.
+        for (i, &ui) in u.iter().enumerate() {
+            centre(&mut x[i * k..(i + 1) * k], delta, delta_c, ssq, ui);
+        }
+        for d in delta.iter_mut() {
+            *d /= u_sum;
+        }
+        if resolves {
+            for d in delta_c.iter_mut() {
                 *d /= u_sum;
             }
+        } else {
+            // No deviation resolved: each `ui * r` summed was `ui * e`.
+            delta_c.copy_from_slice(delta);
+        }
+        // Δ = m_B − m_A, with the residue folded in; m_A is the pair. The
+        // covariance takes Δ as one double. The mean takes its two pieces
+        // in turn: for a first block, or one far from the accumulator's
+        // level, `(m_B − m_A) + δ` rounds δ away, and the pair would start
+        // a rounding step off the block's mean.
+        let d_hi: Vec<f64> = (0..k)
+            .map(|i| crate::comp::dev(m_b[i], self.m[i], self.m_lo[i]))
+            .collect();
+        let big: Vec<f64> = d_hi.iter().zip(&*delta).map(|(h, d)| h + d).collect();
+        // The two means' difference as a variance takes it: 0 within a
+        // rounding of the two means (`crate::comp::resolved`), and the
+        // residue of the deviations it took.
+        for (i, bc) in big_c.iter_mut().enumerate() {
+            *bc = crate::comp::resolved(d_hi[i], m_b[i], self.m[i]) + delta_c[i];
+        }
+        if !resolves {
+            // A feature `fix` names with no deviation resolved -- a block
+            // within a rounding of the history's mean -- reads its scatter,
+            // `Σ uᵢ eᵢ²`, from the centred rows, in the rows' order.
+            for f in 0..k {
+                if big_c[f].to_bits() != big[f].to_bits() {
+                    for (i, &ui) in u.iter().enumerate() {
+                        if ui > 0.0 {
+                            let e = x[i * k + f];
+                            ssq[f] += ui * e * e;
+                        }
+                    }
+                }
+            }
+        }
+        if R::RIDES {
             rider.fold(Some(&Block {
                 a: x.as_slice(),
                 n,
@@ -1273,35 +1336,11 @@ impl EwCov {
                 delta,
                 threads: self.threads.workers(),
             }));
-            for (i, &ui) in u.iter().enumerate() {
-                scale(&mut x[i * k..(i + 1) * k], ui);
-            }
-        } else {
-            for (i, &ui) in u.iter().enumerate() {
-                let row = &mut x[i * k..(i + 1) * k];
-                centre(row, delta, delta_c, ssq, touched, ui);
-                scale(row, ui);
-            }
-            for d in delta.iter_mut().chain(delta_c.iter_mut()) {
-                *d /= u_sum;
-            }
+        }
+        for (i, &ui) in u.iter().enumerate() {
+            scale(&mut x[i * k..(i + 1) * k], ui);
         }
         let (delta, delta_c, ssq, touched) = (&*delta, &*delta_c, &*ssq, &*touched);
-        // Δ = m_B − m_A, with the residue folded in; m_A is the pair. The
-        // covariance takes Δ as one double. The mean takes its two pieces
-        // in turn: for a first block, or one far from the accumulator's
-        // level, `(m_B − m_A) + δ` rounds δ away, and the pair would start
-        // a rounding step off the block's mean.
-        let d_hi: Vec<f64> = (0..k)
-            .map(|i| crate::comp::dev(m_b[i], self.m[i], self.m_lo[i]))
-            .collect();
-        let big: Vec<f64> = d_hi.iter().zip(delta).map(|(h, d)| h + d).collect();
-        // The two means' difference as a variance takes it: 0 within a
-        // rounding of the two means (`crate::comp::resolved`), and the
-        // residue of the deviations it took.
-        for (i, bc) in big_c.iter_mut().enumerate() {
-            *bc = crate::comp::resolved(d_hi[i], m_b[i], self.m[i]) + delta_c[i];
-        }
         let big_c = &*big_c;
 
         // C' on the lower triangle, which is all that is kept
@@ -1600,30 +1639,21 @@ impl EwCov {
         if d.len() != k {
             d.resize(k, 0.0);
         }
+        // `0 < |d| <= threshold`, as `resolved(d) == 0` with `d != 0` reads
+        // it, without a branch: the loop vectorizes, and the rare row's
+        // path is a call of its own, kept off this one.
         let mut any = false;
         for (((di, &xi), &mi), &li) in d.iter_mut().zip(x).zip(&self.m).zip(&self.m_lo) {
             *di = crate::comp::dev(xi, mi, li);
-            any |= *di != 0.0 && crate::comp::resolved(*di, xi, mi) == 0.0;
+            let ad = di.abs();
+            any |= (ad > 0.0) & (ad <= crate::comp::threshold(xi, mi));
         }
         if any {
-            // Any held steps first, then this row's step at once, each
-            // resolved variance written from the one before it.
-            if step.settle(self.c.packed_mut(), k) {
-                self.merged.forget();
-            }
-            let packed = self.c.packed_mut();
-            let old: Vec<f64> = (0..k).map(|i| packed[row_at(i) + i]).collect();
-            EachRow.rank_one(packed, k, d, a, b, self.threads);
-            for i in 0..k {
-                let r = crate::comp::resolved(d[i], x[i], self.m[i]);
-                if r.to_bits() != d[i].to_bits() {
-                    packed[row_at(i) + i] = a * old[i] + a * b * r * r;
-                }
-            }
+            self.rank_one_resolved(x, a, b, step);
         } else {
             step.rank_one(self.c.packed_mut(), k, d, a, b, self.threads);
         }
-        let d = &*d;
+        let d = &self.dev.0[..];
         // The precision prior decays with the co-moments. `a == 0` only on
         // the very first observation, when the whole history is discarded and
         // the centered co-moments are exactly zero: the prior starts over.
@@ -1640,6 +1670,30 @@ impl EwCov {
             }
         }
         self.commit_scalars(lam, w, a, w_new);
+    }
+
+    /// [`Self::update_by`]'s co-moment step on a row with a resolved
+    /// deviation (`crate::comp::resolved`), a rare row: any held steps
+    /// first, then this row's step at once, each resolved variance written
+    /// from the one before it. Out of line, so the common row's path stays
+    /// as small as it was.
+    #[cold]
+    #[inline(never)]
+    fn rank_one_resolved<S: CoStep>(&mut self, x: &[f64], a: f64, b: f64, step: &mut S) {
+        let k = self.k;
+        if step.settle(self.c.packed_mut(), k) {
+            self.merged.forget();
+        }
+        let d = &self.dev.0;
+        let packed = self.c.packed_mut();
+        let old: Vec<f64> = (0..k).map(|i| packed[row_at(i) + i]).collect();
+        EachRow.rank_one(packed, k, d, a, b, self.threads);
+        for i in 0..k {
+            let r = crate::comp::resolved(d[i], x[i], self.m[i]);
+            if r.to_bits() != d[i].to_bits() {
+                packed[row_at(i) + i] = a * old[i] + a * b * r * r;
+            }
+        }
     }
 
     /// Overwrite the moments directly. Used when two accumulators are mixed
