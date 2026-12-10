@@ -694,6 +694,16 @@ impl VectorAr {
     /// under `select`, each test's statistic and the coefficients'
     /// variances. The moments are read in place, a window's into the kept
     /// working space.
+    ///
+    /// Where the model is not defined, the solve's coefficients are set to
+    /// NaN ([`EwRidge::forget_coefficients`]). Nothing reads them there --
+    /// the model withholds its predictions, coefficients and their
+    /// variances, and its residual variance learns from none -- and at
+    /// `ridge = 0` they are the rounding of a singular system's solve, which
+    /// the triangular solves' vector kernels round differently on arm64 and
+    /// x86-64, so a state saved there held numbers a part in 10^4 apart from
+    /// one platform to the other (the `vector_ar_window` fixture, written on
+    /// arm64, failed on Linux and Windows).
     fn refresh(&mut self) {
         let sh = self.cfg.shape();
         let (d, k) = (self.cfg.n_regressors(), self.cfg.n_targets);
@@ -715,6 +725,9 @@ impl VectorAr {
                 self.defined = false;
             }
             *last = LastRead::default();
+            if !self.defined {
+                self.fit.forget_coefficients();
+            }
             return;
         }
         work.factor.of(&work.mom, self.cfg.ridge);
@@ -724,6 +737,9 @@ impl VectorAr {
             Some(_) => top.is_some_and(|t| t >= 1),
         };
         self.defined = if windowed { now } else { self.defined || now };
+        if !self.defined {
+            self.fit.forget_coefficients();
+        }
         let order = match (self.cfg.select, top) {
             _ if !self.defined => None,
             (None, Some(t)) if t == sh.p => Some(sh.p),

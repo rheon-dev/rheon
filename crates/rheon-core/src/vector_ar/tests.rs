@@ -575,6 +575,57 @@ fn the_early_rows_are_guarded_by_identification() {
     assert!(collinear.fit_now().unwrap_err().contains("do not identify"));
 }
 
+/// A state keeps no coefficients while the fit is not identified: at
+/// `ridge = 0` they are the rounding of a singular system's solve, which the
+/// triangular solves' vector kernels round differently on arm64 and x86-64
+/// (the `vector_ar_window` fixture, written on arm64, held a coefficient
+/// 1.1651915 that Linux and Windows wrote as 1.1651930). Nothing reads them
+/// there, so they are NaN, on every platform the same bits. Here, under a
+/// window that clock gaps empty to fewer rows than the design has columns,
+/// and before the first identification without one, every solve that leaves
+/// the model undefined leaves its coefficients NaN, and every one that
+/// defines it leaves them finite; each kind of solve is met.
+#[test]
+fn an_unidentified_fit_keeps_no_coefficients() {
+    let (x, y) = series(120, 59);
+    let gap = |t: usize| if t % 17 == 0 { 9.0 } else { 1.0 };
+    for window in [Some(15.0), None] {
+        let mut m = VectorAr::new(VectorArCfg {
+            window,
+            ..cfg(2, 2, 1, Decay::Halflife(10.0))
+        })
+        .unwrap();
+        let (mut undefined, mut defined) = (0, 0);
+        for t in 0..y.len() {
+            let before = m.fit.solves();
+            m.step(&x[t..=t], &row(&y[t], 2), gap(t), 1.0);
+            if m.fit.solves() == before {
+                continue;
+            }
+            let Some(beta) = m.fit.coefficients() else {
+                continue;
+            };
+            if m.defined {
+                defined += 1;
+                assert!(
+                    beta.iter().flatten().all(|v| v.is_finite()),
+                    "row {t}, window {window:?}: a defined fit's coefficients"
+                );
+            } else {
+                undefined += 1;
+                assert!(
+                    beta.iter().flatten().all(|v| v.is_nan()),
+                    "row {t}, window {window:?}: an undefined fit kept {beta:?}"
+                );
+            }
+        }
+        assert!(
+            undefined > 0 && defined > 0,
+            "{window:?}: {undefined} / {defined}"
+        );
+    }
+}
+
 /// The fit's residual variance reads only the predictions the model
 /// reports from it: nothing before the fit is identified, whose solves at
 /// `ridge = 0` are a singular system's rounding (their residuals once

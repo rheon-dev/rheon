@@ -482,6 +482,19 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **`vector_ar` saves no coefficients while its fit is not identified.** At
+  `ridge = 0` an unidentified fit's system is singular, and its solve is the
+  rounding of the triangular solves, which the vector kernels of arm64 and
+  x86-64 round differently and the singular system magnifies: under a
+  `window_size` that leaves fewer rows inside than the design has columns, a
+  state saved there held coefficients a part in 10^4 to 10^6 apart between
+  macOS and Linux or Windows. Nothing read them (the model withholds its
+  predictions, coefficients and their variances, and its residual variance
+  learns from none), so they are now NaN while the model is undefined, the
+  same bits on every platform; the next solve that identifies the fit
+  writes them afresh. No output moves; a state saved while undefined loads
+  and continues as before.
+
 - **The tree, ensemble and shard-merge models in `rheon-core`: review fixes**
   (PLAN 615-621, 528; review 2026-12-09). These models are not yet in the
   bank, so no bank output and no state fixture moves; only `rheon-core`'s
