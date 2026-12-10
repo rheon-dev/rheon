@@ -89,8 +89,10 @@ bit-for-bit on the same state files from `rheon.spec.to_json(specs)` (`cargo doc
 - [Every feature](https://github.com/rheon-dev/rheon/blob/main/docs/FEATURES.md): every model, function, method, shared parameter, flag, and environment variable on one line
 - [README](https://github.com/rheon-dev/rheon#readme): overview, install, [a first fit](https://github.com/rheon-dev/rheon#a-first-fit), and [task map](https://github.com/rheon-dev/rheon#where-to-go-next)
 - [Four use cases](https://github.com/rheon-dev/rheon/blob/main/docs/HIGHLIGHTS.md): model selection, forward targets and resume, conformal intervals, tick correlations
+- [Cheatsheet](https://github.com/rheon-dev/rheon/blob/main/docs/CHEATSHEET.md): 15 copy-paste streaming patterns and top-10 gotchas
+- [Troubleshooting](https://github.com/rheon-dev/rheon/blob/main/docs/TROUBLESHOOTING.md): verbatim error lookup, memory caps, `withheld_reason` codes, and silent traps
 - [What every spec takes](https://github.com/rheon-dev/rheon/blob/main/docs/MODELS.md#what-every-spec-takes): shared columns, clock policy, hard windows, warm-up gates, and refusals
-- [Models](https://github.com/rheon-dev/rheon/blob/main/docs/MODELS.md): all 47 ([linear](https://github.com/rheon-dev/rheon/blob/main/docs/models/linear.md), [moments](https://github.com/rheon-dev/rheon/blob/main/docs/models/moments.md), [clustering](https://github.com/rheon-dev/rheon/blob/main/docs/models/clustering.md), [regimes](https://github.com/rheon-dev/rheon/blob/main/docs/models/regimes.md), [bandits and anomalies](https://github.com/rheon-dev/rheon/blob/main/docs/models/bandits-anomalies.md)); [choose a model](https://github.com/rheon-dev/rheon/blob/main/docs/how-to/choose-a-model.md)
+- [Models](https://github.com/rheon-dev/rheon/blob/main/docs/MODELS.md): all 47 ([regression](https://github.com/rheon-dev/rheon/blob/main/docs/models/regression.md), [forecasting and trees](https://github.com/rheon-dev/rheon/blob/main/docs/models/forecasting-and-trees.md), [covariance and moments](https://github.com/rheon-dev/rheon/blob/main/docs/models/covariance-and-moments.md), [volatility and distributions](https://github.com/rheon-dev/rheon/blob/main/docs/models/volatility-and-distributions.md), [clustering](https://github.com/rheon-dev/rheon/blob/main/docs/models/clustering.md), [regimes](https://github.com/rheon-dev/rheon/blob/main/docs/models/regimes.md), [bandits and anomalies](https://github.com/rheon-dev/rheon/blob/main/docs/models/bandits-anomalies.md)); [choose a model](https://github.com/rheon-dev/rheon/blob/main/docs/how-to/choose-a-model.md)
 - [Every document](https://github.com/rheon-dev/rheon/blob/main/docs/README.md): every guide grouped by kind and task
 
 ## API reference
@@ -144,6 +146,7 @@ bit-for-bit on the same state files from `rheon.spec.to_json(specs)` (`cargo doc
 - [How a window weighs its rows](https://github.com/rheon-dev/rheon/blob/main/docs/WINDOWS.md)
 - [How a Gram stands in for the rows](https://github.com/rheon-dev/rheon/blob/main/docs/GRAM.md)
 - [Against scikit-learn](https://github.com/rheon-dev/rheon/blob/main/docs/explanation/against-scikit-learn.md)
+- [Coming from other libraries](https://github.com/rheon-dev/rheon/blob/main/docs/explanation/coming-from-other-libraries.md): migration tables from scikit-learn, statsmodels, arch, river, and Polars windows
 
 ## Optional
 
