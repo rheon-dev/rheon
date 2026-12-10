@@ -68,6 +68,38 @@ impl<'de> Deserialize<'de> for LabelClock {
 pub const HELD_OVERFLOW: [&str; 2] = ["refuse", "drop_oldest"];
 
 impl Spec {
+    /// A window under an `embargo` must outlast it (PLAN 687; TIME-RULES
+    /// rule 4). A row is learned once it is `embargo` old and leaves the
+    /// window at `window_size` old, so a window no longer than the embargo
+    /// holds no learned row on any prediction: the equal case too, since a
+    /// window that holds only rows exactly its own length old is empty on
+    /// any clock whose steps do not land on it. Refused for every windowed
+    /// kind, the running sums and the kinds that keep their rows alike.
+    pub(super) fn check_window_outlasts_embargo(&self) -> Result<(), String> {
+        let Some(embargo) = self.embargo.as_ref() else {
+            return Ok(());
+        };
+        let (param, window, shown) = match (self.model.fit_window_size(), &self.model) {
+            (Some(w), _) => ("window_size", w.value(), w.to_string()),
+            (None, ModelKind::Expectile { .. } | ModelKind::Isotonic { .. })
+            | (None, ModelKind::Krls(_)) => match self.memory_window() {
+                Some(w) => ("window_rows", w, crate::spec::num_label(w)),
+                None => return Ok(()),
+            },
+            _ => return Ok(()),
+        };
+        let delay = embargo.value();
+        if window.is_nan() || delay.is_nan() || window > delay {
+            return Ok(());
+        }
+        Err(format!(
+            "spec {:?}: {param} is {}, no longer than embargo {}, so the window would never \
+             hold a row the model has learned: a row is learned once it is embargo old, and has \
+             left the window by {param} old. Set {param} longer than embargo, or shorten embargo.",
+            self.name, shown, embargo,
+        ))
+    }
+
     /// Whether a full buffer drops its oldest row rather than refusing the
     /// chunk.
     pub fn drops_oldest_held(&self) -> bool {

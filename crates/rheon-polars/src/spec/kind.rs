@@ -356,6 +356,36 @@ impl ModelKind {
         }
     }
 
+    /// The `window_size` a fit is read over, for every kind that takes one:
+    /// the running-sum kinds of [`Self::window_parts`] and the kinds that
+    /// keep their window's rows. `None` for a kind without one, and while it
+    /// is not given.
+    pub fn fit_window_size(&self) -> Option<&Span> {
+        match self {
+            ModelKind::CorrChange { window_size, .. }
+            | ModelKind::Hawkes { window_size, .. }
+            | ModelKind::Expectile { window_size, .. }
+            | ModelKind::Realized { window_size, .. }
+            | ModelKind::PowerVariation { window_size, .. }
+            | ModelKind::DdSketch { window_size, .. }
+            | ModelKind::EwmMoments { window_size, .. }
+            | ModelKind::Isotonic { window_size, .. }
+            | ModelKind::EwRidge { window_size, .. }
+            | ModelKind::Lasso { window_size, .. }
+            | ModelKind::EwCov { window_size, .. }
+            | ModelKind::EwClass { window_size, .. }
+            | ModelKind::Marginal { window_size, .. }
+            | ModelKind::Ar { window_size, .. }
+            | ModelKind::Spectral(SpectralSpec { window_size, .. })
+            | ModelKind::VectorAr(VectorArSpec { window_size, .. })
+            | ModelKind::Krls(super::KrlsSpec { window_size, .. })
+            | ModelKind::Dependence(super::DependenceSpec { window_size, .. }) => {
+                window_size.as_ref()
+            }
+            _ => None,
+        }
+    }
+
     /// A windowed kind's `window_size` and `window_budget`; `None` for a kind with
     /// no window to bound.
     pub fn window_parts(&self) -> Option<(Option<f64>, Option<WindowBudgetSpec>)> {

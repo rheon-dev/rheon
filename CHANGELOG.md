@@ -34,6 +34,18 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **A `window_size` no longer than `embargo` is refused when the bank is
+  built** (PLAN 687), for every model that takes a window, with a message
+  that says to lengthen the window past the embargo. A row is learned once
+  it is `embargo` old and has left the window by `window_size` old, so such
+  a window never held a learned row: the models that keep their window's
+  rows withheld every prediction, and the ones that cut their window from
+  snapshots of their sums served a fit of rows already older than the
+  window at the row predicted. The equal case is refused too, under
+  `closed="both"` as well, and `window_rows` beside an `embargo` in rows
+  on a spec with no clock. A spec with a longer window builds and runs as
+  before.
+
 - **A group's parts that refuse at its `max_state_bytes` share one count**
   (PLAN 611): a model instance's window or refit buffer over a span of the
   clock, the conformal p-value rings over a span, the calibration's clock

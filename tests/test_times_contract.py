@@ -614,6 +614,22 @@ def test_t2_embargo_is_a_label_clock_of_one_delay(kind, window):
     assert same_fields(unnest(fit([by_embargo], df)), unnest(fit([by_label], df))) == []
 
 
+@pytest.mark.parametrize("kind", sorted(WINDOWED - NO_DELAY))
+def test_a_window_no_longer_than_the_embargo_is_refused(kind):
+    """PLAN 687 (rule 4): a row is learned once it is ``embargo`` old and has
+    left the window by ``window_size`` old, so a window no longer than the
+    embargo never holds a learned row. Refused when the bank is built, the
+    equal case included; a window a half unit longer builds and runs."""
+    for window in (D - 0.5, D):
+        spec = {**windowed(kind, window), "gap_cap": GAP_CAP, "embargo": D}
+        with pytest.raises(ValueError, match="no longer than embargo") as e:
+            rp.ModelBank([spec], threads=1)
+        assert "Set window_size longer than embargo" in str(e.value)
+    spec = {**windowed(kind, D + 0.5), "gap_cap": GAP_CAP, "embargo": D}
+    out = unnest(fit([spec], frame(kind)))
+    assert out.height == N
+
+
 TEMPORAL_KINDS = [
     pytest.param("ewridge", False, id="ewridge-decay"),
     pytest.param("krls", False, id="krls-decay"),
