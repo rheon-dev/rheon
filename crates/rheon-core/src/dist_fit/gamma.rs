@@ -63,19 +63,11 @@ pub(super) fn ln_minus_digamma(mut a: f64) -> (f64, f64) {
     let mut gp_shift = 0.0;
     while a < 16.0 {
         let r = 1.0 / a;
-        let term = if a >= 8.0 {
-            // `r − ln(1 + r) = r² (½ − r/3 + r²/4 − …)` avoids subtraction loss.
-            let r2 = r * r;
-            r2 * (0.5
-                + r * (-1.0 / 3.0
-                    + r * (0.25
-                        + r * (-0.2
-                            + r * (1.0 / 6.0
-                                + r * (-1.0 / 7.0
-                                    + r * (0.125
-                                        + r * (-1.0 / 9.0
-                                            + r * (0.1 + r * (-1.0 / 11.0 + r / 12.0))))))))))
-        } else if a >= 1e-6 {
+        // `r − ln(1 + r)` through `log1p`: the subtraction loses at most
+        // `log2(2/r)` bits, 5 at `a < 16`, and `g` stays within 3e-16 of
+        // mpmath's; a series cut at `r¹²` had left `r¹³/13` behind (2.6e-12
+        // of `g(8)`).
+        let term = if a >= 1e-6 {
             r - libm::log1p(r)
         } else {
             // For tiny `a`, `ln(1 + 1/a) = ln(1 + a) − ln(a)` avoids overflow in `1/a`.
@@ -513,6 +505,29 @@ impl Family2 for GammaLattice {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `ln a − ψ(a)` to the last bits, against 40-digit values from mpmath
+    /// (`mpmath.log(a) - mpmath.digamma(a)`). The shift's term
+    /// `1/a − ln(1 + 1/a)` once read a series cut at `r¹²` from `a = 8`, which
+    /// left `r¹³/13` behind: 2.6e-12 of `g(8)`.
+    #[test]
+    fn ln_minus_digamma_is_exact_to_the_rounding() {
+        for &(a, want) in &[
+            (2.0, 0.270_362_845_461_478_17),
+            (5.0, 0.103_320_244_002_299_90),
+            (8.0, 0.063_800_063_724_225_932),
+            (8.5, 0.059_975_345_916_850_650),
+            (9.0, 0.056_583_099_380_609_386),
+            (12.0, 0.042_244_969_812_188_293),
+        ] {
+            let (g, _) = ln_minus_digamma(a);
+            assert!(
+                (g - want).abs() <= 1e-15 * want,
+                "a={a}: g={g:e}, rel={:e}",
+                (g - want).abs() / want
+            );
+        }
+    }
 
     #[test]
     fn solve_shape_matches_equation_across_twenty_five_decades() {
