@@ -1316,7 +1316,8 @@ and the conformal p ring read their window one delay behind. The frozen
 `bank_conformal_scores` (`rheon-polars`), whose `p_clock` case is `rls`
 with `embargo` 2, `emit_conformal_p` and `conformal_p_window_size` 15,
 continues under that read, a p ring of 15 clock units where it held 13,
-not to its old continuation's bits. Nothing changes until 669 lands.
+not to its old continuation's bits. Nothing changes until 669 lands. Lapsed (the user, 2026-12-09): 669 will not be built, so
+nothing it covers changes; the number is kept.
 
 A fifty-third, the user's (granted 2026-12-08; PLAN 586 C4): `isotonic`'s
 fit is kept as pool-adjacent-violators blocks updated where a row enters

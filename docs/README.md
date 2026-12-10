@@ -198,7 +198,7 @@ Maintainer and contributor documentation lives in [docs/contributing/README.md](
 
 ## Records
 
-Historical design notes, measurement logs, plans, and code reviews are archived in [docs/records/README.md](records/README.md) (91 frozen records). Records are kept for provenance and are not rewritten as the code evolves.
+Historical design notes, measurement logs, plans, and code reviews are archived in [docs/records/README.md](records/README.md) (92 frozen records). Records are kept for provenance and are not rewritten as the code evolves.
 
 ## At the top of the repository
 
