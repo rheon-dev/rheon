@@ -4066,6 +4066,7 @@ fn run_instance(
     .then(|| inst.spec.model.window_parts().and_then(|(w, _)| w))
     .flatten();
     let empties_edge = inst.spec.model.window_edge();
+    let row_keyed = inst.spec.label_clock.is_some() && inst.spec.reads_at_stamp();
     for (pi, plan) in plans.iter().enumerate() {
         // The parts after the plan before, and the last after the loop.
         if pi > 0 {
@@ -4077,6 +4078,11 @@ fn run_instance(
         // session step and a reset leave its window on the clock's values.
         let stamp = if is_audit {
             plan.stamp.and(raw_stamp(plan.clock))
+        } else if row_keyed && plan.ri == usize::MAX && plan.pending != usize::MAX {
+            // A row released under `label_clock` enters the model's window
+            // at its own time (PLAN 670); `plan.stamp`, the time it is
+            // learned, keys the diagnostics' rings, which take rows in order.
+            released[plan.pending].stamp
         } else {
             plan.stamp
         };
@@ -4249,7 +4255,7 @@ fn run_instance(
         // The spread's window cut where the model's is (S1, PLAN 688).
         let resid_cut = cuts::resid_at(
             cuts,
-            stamp,
+            plan.stamp,
             inst.resid_win.as_ref(),
             inst.resid_w,
             inst.resid_var,

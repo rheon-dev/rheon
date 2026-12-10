@@ -975,10 +975,14 @@ impl Stream {
                 d_clock,
                 d_fresh: 0.0,
                 elapsed_step: d_clock,
-                // Keyed by its own time under a model that keys rows by a
-                // stamp (PLAN 670), by its label time's elsewhere.
+                // Under a model that keys rows by a stamp (PLAN 670), the
+                // stamp of the row it is learned before: the diagnostics'
+                // rings take its residual then, in learn order, as every
+                // read is stamped on the stream's clock; the model takes the
+                // row at its own stamp (`run_instance`). Its label time's
+                // elsewhere.
                 stamp: if by_row.is_some() {
-                    row.stamp
+                    read_at.or(row.stamp)
                 } else {
                     adv.stamp
                 },
