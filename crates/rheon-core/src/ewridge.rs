@@ -1283,6 +1283,23 @@ impl EwRidge {
         self.residual_held.0 = held;
     }
 
+    /// The last solve's coefficients set to NaN, every slot: for a model
+    /// built on this fit that has found the solve's system not identified
+    /// ([`crate::VectorAr`]). At `ridge = 0` such a system is singular, and
+    /// its solve is the rounding of the factor's triangular solves, which
+    /// differ in their last bits from one CPU's vector kernels to another's
+    /// and which the singular system magnifies past any tolerance (a part in
+    /// 10^4 between arm64 and x86-64), so a saved state kept a number no
+    /// platform agreed on and no read used. The fit's sums, its schedule and
+    /// what it has read of its rows are left as they are.
+    pub(crate) fn forget_coefficients(&mut self) {
+        if let Some(beta) = self.beta.as_mut() {
+            for slot in beta.0.iter_mut() {
+                slot.fill(f64::NAN);
+            }
+        }
+    }
+
     pub fn cfg(&self) -> &EwRidgeCfg {
         &self.cfg
     }

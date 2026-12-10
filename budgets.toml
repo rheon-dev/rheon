@@ -219,7 +219,7 @@ budget = 218029
 
 [instructions.bank_seqtest]
 what = "Bank::fit_predict of one frame, seqtest: every per-row step of the bank around the cheapest model"
-budget = 2309846
+budget = 2366033
 
 [instructions.bank_ewridge_k5]
 what = "Bank::fit_predict of one frame, ewridge with 5 features"
@@ -227,7 +227,7 @@ budget = 5719784
 
 [instructions.bank_seqtest_groups]
 what = "Bank::fit_predict of one frame of 1,000 groups, one row each, seqtest, on a pool of one thread: what a (spec, group) task costs whatever its rows"
-budget = 11517781
+budget = 11748858
 
 [instructions.bank_ewridge_k5_groups]
 what = "Bank::fit_predict of one frame of 1,000 groups, one row each, ewridge with 5 features and a solve every 4 rows, on a pool of one thread"
@@ -235,18 +235,18 @@ budget = 17035502
 
 [instructions.bank_ew_cov_wide_t1]
 what = "Bank::fit_predict of one frame of 8,192 rows, ew_cov's 230 statistics, on a pool of one thread: each run copied into the output as it ends, after the next is learned"
-budget = 92607338
+budget = 94922862
 
 # Added with PLAN 591: no budget until CI's first count, which
 # `scripts/budgets.py apply` writes. The two count the same polls into banks
 # in the same state, so their difference is what the plain columns add.
 [instructions.poll_plain_12]
 what = "rheon-bank: two polls of 12 banks (ewridge or rls, 2 to 5 features, trips as groups, a Datetime clock, an embargo), 50 to 200 rows a bank a poll, on a pool of one thread: each call a Batch built from the runner's Vecs, fit_predict, the output as plain vectors"
-budget = 58818783
+budget = 60570152
 
 [instructions.poll_arrow_12]
 what = "rheon-bank: poll_plain_12's polls into banks in the same state, each call a fit_predict_arrow of Arrow arrays built before the count, the struct arrays as they come"
-budget = 55795691
+budget = 57486230
 
 # Added with the review of 2026-10-23 (task 270 (e)): no budget until CI's
 # first count, which `scripts/budgets.py apply` writes.
@@ -342,7 +342,7 @@ what = "ddsketch, one column at the default relative_accuracy, three levels: Any
 budget = 16966959
 [instructions.ar]
 what = "ar, an AR(5) with no features: AnyModel::step_into, into one kept Step, the ring, a rank-one update of a 6 x 6 Gram and its Cholesky a row; its budget is CI's first count"
-budget = 12263026
+budget = 12665026
 
 [instructions.vector_ar]
 what = "vector_ar, a VAR(2) of three series with a Granger test, solving every row: AnyModel::step_into, into one kept Step, the ring, a rank-one update of a 10 x 10 Gram, the fit's solve and one Cholesky factor read for the test a row; its budget is CI's first count"
@@ -1585,7 +1585,7 @@ linux = { budget = 161.3399 }
 [rss.ewridge_window]
 windows = { budget = 141.629 }
 darwin = { budget = 127.3907 }
-linux = { budget = 198.3633 }
+linux = { budget = 179.6329 }
 
 [rss.bocpd_runs]
 windows = { budget = 17.043 }
@@ -2274,6 +2274,9 @@ weight_sum = { budget = 8.0 }
 withheld_reason = { budget = 4.125 }
 withheld_reason_y = { budget = 4.125 }
 withheld_reason_z = { budget = 4.125 }
+
+[rss.bars_5m]
+linux = { budget = 139.9766 }
 
 # --- raises and sign-offs -------------------------------------------------------
 
@@ -4003,3 +4006,46 @@ to = 2216582
 date = 2026-12-10
 reason = "PLAN 621 (51559cc99), the linear and quantile leaves: the default mean leaf asks each row whether it keeps either and learns through the path that serves them, +1.47% in CI's Linux count (2,065,934 to 2,096,355 on the delegated branch); PLAN 618 (b393e54b7) +0.39% more, layout alone (it adds two methods the ensembles call, nothing per row)"
 changelog = "The Hoeffding tree regressor's linear and quantile leaves cost its default leaf about 1.5% a row"
+
+[[raised]]
+key = "instructions.ar"
+from = 12263026
+to = 12665026
+date = 2026-12-10
+reason = "PLAN 688, a window cut from running sums is cut at the row predicted, a correctness change the user accepted with its cost: CI's Linux count 12,396,026 at a7c3eaf8a (run 48509690887), 12,693,026 at 688's merge 2575d503c (run 48590002055), +2.40%; the merges after it (6cf11aed5, run 48590013114; 84dd77df6, run 48590027678; b64ac4f90, run 48543512150) move it by layout alone, 12,665,026 at b64ac4f90. Before 688, at a7c3eaf8a (run 48509690887), it read 12,396,026, +1.08% over the budget: PLAN 602's resolution check and the 2026-12-09 wave's bank path, whose raises (9cb27372f) left this cell within its tolerance then; the bank's share is the per-row test for a model that cuts at its reads and the read-copy slot every model access checks, nothing removable without restructuring the instance's model reference"
+changelog = "A window cut at the row predicted costs the bank's per-row path about 1% to 2.5%"
+[[raised]]
+key = "instructions.bank_ew_cov_wide_t1"
+from = 92607338
+to = 94922862
+date = 2026-12-10
+reason = "PLAN 688, a window cut from running sums is cut at the row predicted, a correctness change the user accepted with its cost: CI's Linux count 94,536,484 at a7c3eaf8a (run 48509690887), 95,086,760 at 688's merge 2575d503c (run 48590002055), +0.58%; the merges after it (6cf11aed5, run 48590013114; 84dd77df6, run 48590027678; b64ac4f90, run 48543512150) move it by layout alone, 94,922,862 at b64ac4f90. Before 688, at a7c3eaf8a (run 48509690887), it read 94,536,484, +2.08% over the budget: PLAN 602's resolution check and the 2026-12-09 wave's bank path, whose raises (9cb27372f) left this cell within its tolerance then; the bank's share is the per-row test for a model that cuts at its reads and the read-copy slot every model access checks, nothing removable without restructuring the instance's model reference"
+changelog = "A window cut at the row predicted costs the bank's per-row path about 1% to 2.5%"
+[[raised]]
+key = "instructions.bank_seqtest"
+from = 2309846
+to = 2366033
+date = 2026-12-10
+reason = "PLAN 688, a window cut from running sums is cut at the row predicted, a correctness change the user accepted with its cost: CI's Linux count 2,309,846 at a7c3eaf8a (run 48509690887), 2,366,021 at 688's merge 2575d503c (run 48590002055), +2.43%; the merges after it (6cf11aed5, run 48590013114; 84dd77df6, run 48590027678; b64ac4f90, run 48543512150) move it by layout alone, 2,366,033 at b64ac4f90. the bank's share is the per-row test for a model that cuts at its reads and the read-copy slot every model access checks, nothing removable without restructuring the instance's model reference"
+changelog = "A window cut at the row predicted costs the bank's per-row path about 1% to 2.5%"
+[[raised]]
+key = "instructions.bank_seqtest_groups"
+from = 11517781
+to = 11748858
+date = 2026-12-10
+reason = "PLAN 688, a window cut from running sums is cut at the row predicted, a correctness change the user accepted with its cost: CI's Linux count 11,517,781 at a7c3eaf8a (run 48509690887), 11,748,882 at 688's merge 2575d503c (run 48590002055), +2.01%; the merges after it (6cf11aed5, run 48590013114; 84dd77df6, run 48590027678; b64ac4f90, run 48543512150) move it by layout alone, 11,748,858 at b64ac4f90. the bank's share is the per-row test for a model that cuts at its reads and the read-copy slot every model access checks, nothing removable without restructuring the instance's model reference"
+changelog = "A window cut at the row predicted costs the bank's per-row path about 1% to 2.5%"
+[[raised]]
+key = "instructions.poll_arrow_12"
+from = 55795691
+to = 57486230
+date = 2026-12-10
+reason = "PLAN 688, a window cut from running sums is cut at the row predicted, a correctness change the user accepted with its cost: CI's Linux count 56,897,128 at a7c3eaf8a (run 48509690887), 57,639,451 at 688's merge 2575d503c (run 48590002055), +1.30%; the merges after it (6cf11aed5, run 48590013114; 84dd77df6, run 48590027678; b64ac4f90, run 48543512150) move it by layout alone, 57,486,230 at b64ac4f90. Before 688, at a7c3eaf8a (run 48509690887), it read 56,897,128, +1.97% over the budget: PLAN 602's resolution check and the 2026-12-09 wave's bank path, whose raises (9cb27372f) left this cell within its tolerance then; the bank's share is the per-row test for a model that cuts at its reads and the read-copy slot every model access checks, nothing removable without restructuring the instance's model reference"
+changelog = "A window cut at the row predicted costs the bank's per-row path about 1% to 2.5%"
+[[raised]]
+key = "instructions.poll_plain_12"
+from = 58818783
+to = 60570152
+date = 2026-12-10
+reason = "PLAN 688, a window cut from running sums is cut at the row predicted, a correctness change the user accepted with its cost: CI's Linux count 60,088,178 at a7c3eaf8a (run 48509690887), 60,674,786 at 688's merge 2575d503c (run 48590002055), +0.98%; the merges after it (6cf11aed5, run 48590013114; 84dd77df6, run 48590027678; b64ac4f90, run 48543512150) move it by layout alone, 60,570,152 at b64ac4f90. Before 688, at a7c3eaf8a (run 48509690887), it read 60,088,178, +2.16% over the budget: PLAN 602's resolution check and the 2026-12-09 wave's bank path, whose raises (9cb27372f) left this cell within its tolerance then; the bank's share is the per-row test for a model that cuts at its reads and the read-copy slot every model access checks, nothing removable without restructuring the instance's model reference"
+changelog = "A window cut at the row predicted costs the bank's per-row path about 1% to 2.5%"

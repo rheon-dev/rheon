@@ -482,6 +482,19 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **`vector_ar` saves no coefficients while its fit is not identified.** At
+  `ridge = 0` an unidentified fit's system is singular, and its solve is the
+  rounding of the triangular solves, which the vector kernels of arm64 and
+  x86-64 round differently and the singular system magnifies: under a
+  `window_size` that leaves fewer rows inside than the design has columns, a
+  state saved there held coefficients a part in 10^4 to 10^6 apart between
+  macOS and Linux or Windows. Nothing read them (the model withholds its
+  predictions, coefficients and their variances, and its residual variance
+  learns from none), so they are now NaN while the model is undefined, the
+  same bits on every platform; the next solve that identifies the fit
+  writes them afresh. No output moves; a state saved while undefined loads
+  and continues as before.
+
 - **The tree, ensemble and shard-merge models in `rheon-core`: review fixes**
   (PLAN 615-621, 528; review 2026-12-09). These models are not yet in the
   bank, so no bank output and no state fixture moves; only `rheon-core`'s
@@ -1841,7 +1854,15 @@ functions or window operators, outside the `Moves:` grammar.
   prediction drift under zero weights (0.0137 to 0.0148, its median level);
   and one more null row on one seed of `outlier_at_row_1500` (67 to 68),
   the row after a target 1,000 times its mean, where the rescaled curvature
-  holds the fit at the domain's edge a row longer. The rescale is first-order
+  holds the fit at the domain's edge a row longer. Nine more numbers the
+  rescale moves past the oracle ledger, the same on Linux and arm64 and
+  traced to it by building the commit before it: the worst seed's
+  prediction drift in `base`, `first_y_tiny`, `rare_category_near_0`,
+  `target_in_other_units` and `twenty_features` (by 4 to 5%, e.g. 0.0107 to
+  0.0111), its 95th percentile in `eta_to_the_edge` and `log_linear_truth`
+  (by 3 to 5%), and the worst seed's coefficient gap in `first_y_huge`
+  (0.477 to 0.495) and `rare_category_near_0` (0.432 to 0.446), whose 95th
+  percentiles fall (0.141 to 0.103, 0.295 to 0.259). The rescale is first-order
   exact on a level move and leaves only the non-uniform part of a move, where
   frozen curvature left all of it. Speed on x86-64 (`AMD EPYC 9B14`, release, 7x5 ABBA with
   identical-binary control, default and 64-byte-aligned layouts, load
@@ -1853,6 +1874,17 @@ functions or window operators, outside the `Moves:` grammar.
   refit).
 
 ### Performance
+
+- **A window cut at the row predicted costs the bank's per-row path about 1% to 2.5%**
+  (PLAN 688). Every row now asks whether its spec's model cuts a window at
+  its reads, and every read of the instance's model goes through a reference
+  that may hold a copy cut at the row's stamp; `ar` without a window pays
+  for the settle test on each step and its fit's check moved out of line.
+  Counted on CI's x86 under Valgrind at the change's merge against the build
+  before it: `ar` +2.4%, the bank's `seqtest` +2.4% and over groups +2.0%,
+  polling 12 specs +1.0% (plain) and +1.3% (Arrow), `ew_cov` over a wide
+  frame +0.6%; every output the same to the bit. The user accepted the
+  cost with the change, 2026-12-10.
 
 - **The Hoeffding trees keep a squared-weight sum for Kish's effective
   size** (PLAN 606): 8 bytes per class per active classifier leaf
