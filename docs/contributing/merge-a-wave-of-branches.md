@@ -7,12 +7,11 @@ This how-to is for the contributor who merges finished branches onto
 **Several finished branches share one essentials test gate.** A wave is
 the set of finished branches merged together for that test gate. Each
 test gate builds and links the release extension with every core. Five at
-once take 500 to 2,000 s each, against about 300 s for one alone, with its
-release build. Merging each branch on its own would cost two things: one
-test gate per branch, and a re-merge of `main` into every branch in flight
-that touches the same files. So each branch ends with `scripts/quick.sh
---extended` and the lints ([Iterate on a change](iterate-on-a-change.md)),
-and does not merge `main`.
+once take 500 to 2,000 s each, against about 300 s for one alone with its
+release build. Merging each branch separately requires one test gate per
+branch plus a re-merge of `main` into every overlapping branch in flight.
+Each branch therefore ends with `scripts/quick.sh --extended` and the lints
+([Iterate on a change](iterate-on-a-change.md)), leaving `main` unmerged.
 
 **A wave of one branch skips `integration` and the essentials test gate.**
 It has no merges to conflict, so it merges onto `main`, a fast-forward
@@ -36,10 +35,10 @@ The steps run in the main checkout:
 1. **Cut an `integration` branch from `main`,** with `git switch -c
    integration main`.
 2. **Merge the finished branches onto it in turn,** with `git merge
-   <branch>` for each. Where a merge stops at a conflict confined to
-   generated files, take either side with `git checkout --theirs
-   <files>` (or `--ours`), then `git add <files>` and `git commit` to finish that
-   merge before the next.
+   <branch>` for each. If a conflict affects only generated files, take
+   either side with `git checkout --theirs <files>` (or `--ours`). Run
+   `git add <files>` and `git commit` to finish that merge before starting
+   the next one.
 3. **After the last merge, regenerate the conflicted generated files
    once.** The state fixtures regenerate with
    `PRINT_STATE_FIXTURES=1` ([What each change does to a saved

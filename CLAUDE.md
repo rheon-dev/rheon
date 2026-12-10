@@ -7,7 +7,7 @@ deployment. Runs on data that does not fit in memory. Every surface streams:
 the expression plugin was removed in task 85 because polars hands a stateful
 user expression its whole column, which is the opposite of the point.
 
-**Read `docs/PLAN.md` before doing anything.** It is the source of truth for the
+**Read `docs/records/PLAN.md` before doing anything.** It is the source of truth for the
 design and the task list. Tick tasks off there as they are completed; add
 decisions there, not in chat.
 
@@ -30,7 +30,7 @@ crates/rheon-cli/     binary: parquet in -> parquet out, config from TOML
 crates/rheon-py/      pyo3 + pyo3-polars: the Python ModelBank class
 python/rheon/  Python package (thin wrappers, frame namespaces)
 tests/                 pytest (Python) — integration, invariance, oracle tests
-docs/PLAN.md           design + task list
+docs/records/PLAN.md   design + task list
 docs/reference/        Sphinx API reference over the docstrings (RST dialect); -W in gate and CI
 docs/EXTENDING.md      every place a new model touches, with the test that catches each omission
 ```
@@ -128,7 +128,7 @@ runs both tiers, but a plain `cargo test` skips the extended Rust tests
    `docs/records/STATE-CONTINUATION.md` ("rule 5's Nth exception" means its Nth).
    Fifty-four exceptions are there; a new one is added there and counted here.
 6. No `unsafe` in `rheon-core`. f64 everywhere.
-7. Commit after each completed task in `docs/PLAN.md`, with the task number in the message.
+7. Commit after each completed task in `docs/records/PLAN.md`, with the task number in the message.
 8. **`n_eff` -- the models' accessor, emitted as `weight_sum` -- means the same thing in
    every model**: the accumulated weight *before* this
    row's update and *before* its own decay. That is what makes `min_weight` portable
@@ -286,7 +286,7 @@ extension, and the `#[global_allocator] static ALLOC: PolarsAllocator` line in
   should reference the plan, everything should be explained from first
   principals"). The README, every guide in `docs/README.md`'s Guides table,
   CONTRIBUTING, `llms.txt`, every public docstring and every error message
-  cite no `docs/PLAN.md` section, task number, review or record (REVIEW-*,
+  cite no `docs/records/PLAN.md` section, task number, review or record (REVIEW-*,
   ENHANCEMENTS, the records under `docs/records/`, and the rest that
   `docs/README.md` files as records). State the reason itself: the mechanism,
   the measurement and how it was made, the trade-off. A link to another guide

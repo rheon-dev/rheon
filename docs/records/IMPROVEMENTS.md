@@ -11,7 +11,7 @@ are cited from the code by their letters.
 plugin in task 85. C1, C7, C8, P1, U4 and X1 name them as they stood when
 each was done. Items written before task 144 (2026-10-02) use the names of
 their day, and
-[VERSIONS.md's table of names that changed](VERSIONS.md#names-that-changed)
+[VERSIONS.md's table of names that changed](../VERSIONS.md#names-that-changed)
 gives today's for each, such as `half_life` for `halflife`. Where an
 item's `n_eff` names a field a model writes, it is `weight_sum` today; a
 model's accessor keeps the name `n_eff` (CLAUDE.md rule 8).

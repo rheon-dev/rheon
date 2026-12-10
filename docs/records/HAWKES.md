@@ -2,7 +2,7 @@
 
 The model, its alternatives and the measurements behind its settings. The
 update equations are in `crates/rheon-core/src/hawkes.rs` and in
-[MODELS.md](../MODELS.md#hawkes--how-much-does-each-event-excite-the-next);
+[MODELS.md](../models/regimes.md#hawkes--how-much-does-each-event-excite-the-next);
 the study that derived them is `docs/records/STUDY-498-HAWKES.md` on the
 branch `vm/study-498` (numpy, tick and scipy; 2026-11-20).
 

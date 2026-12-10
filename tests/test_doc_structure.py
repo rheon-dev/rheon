@@ -10,6 +10,7 @@ made a table, a paragraph or code.
 from __future__ import annotations
 
 import importlib.util
+import posixpath
 import re
 import sys
 from pathlib import Path
@@ -45,26 +46,70 @@ def test_every_tracked_document_keeps_its_structure():
 
 
 def test_every_document_under_docs_has_a_row_in_the_index():
-    """`docs/README.md` is the map of `docs/`: each document a guide or a
-    record, with what it is for. Nothing held it to the files, and two logs,
-    PHRASING and README-ITERATIONS, sat under Guides (review 2026-10-06,
-    DB14). Every Markdown file in `docs/` and `docs/records/` has a row that
-    links it, every row links a file that exists, and the two logs are
-    records."""
-    import re
-
+    """The three portals index `docs/`: `docs/README.md` indexes user-facing
+    guides, `docs/contributing/README.md` indexes contributor and internal
+    guides, and `docs/records/README.md` indexes frozen historical records.
+    Every Markdown file under `docs/` has a row in its portal, every row
+    links a file that exists, and the two documentation logs (PHRASING and
+    README-ITERATIONS) live in `docs/records/README.md` (review 2026-10-06,
+    DB14)."""
     docs = REPO / "docs"
-    index = (docs / "README.md").read_text(encoding="utf-8")
-    rows = re.findall(r"^\| \[[^\]]+\]\(([^)#]+)\)", index, re.M)
-    files = {
-        p.relative_to(docs).as_posix() for d in (docs, docs / "records") for p in d.glob("*.md")
-    } - {"README.md"}
-    assert len(files) > 30, files
-    assert sorted(files - set(rows)) == [], "documents with no row in docs/README.md"
-    assert [r for r in rows if not (docs / r).exists()] == [], "rows that link no file"
-    records = index.split("\n## Records\n", 1)[1].split("\n## ", 1)[0]
+    user_index = (docs / "README.md").read_text(encoding="utf-8")
+    contrib_index = (docs / "contributing" / "README.md").read_text(encoding="utf-8")
+    record_index = (docs / "records" / "README.md").read_text(encoding="utf-8")
+
+    user_rows = re.findall(r"^\| \[[^\]]+\]\(([^)#]+)\)", user_index, re.M)
+    user_guides_section = user_index.split("\n## Guides\n", 1)[1].split("\n## ", 1)[0]
+    user_guide_rows = set(re.findall(r"^\| \[[^\]]+\]\(([^)#]+)\)", user_guides_section, re.M))
+
+    contrib_rows = re.findall(r"^\| \[[^\]]+\]\(([^)#]+)\)", contrib_index, re.M)
+    contrib_docs_rel = {posixpath.normpath(f"contributing/{r}") for r in contrib_rows}
+
+    record_rows = re.findall(r"^\| \[[^\]]+\]\(([^)#]+)\)", record_index, re.M)
+    record_docs_rel = {posixpath.normpath(f"records/{r}") for r in record_rows}
+
+    assert [r for r in user_rows if not (docs / r).exists()] == [], "docs/README.md bad rows"
+    assert [r for r in contrib_rows if not (docs / "contributing" / r).exists()] == [], (
+        "docs/contributing/README.md bad rows"
+    )
+    assert [r for r in record_rows if not (docs / "records" / r).exists()] == [], (
+        "docs/records/README.md bad rows"
+    )
+
+    top_files = {p.relative_to(docs).as_posix() for p in docs.glob("*.md")} - {"README.md"}
+    user_sub_files = {
+        p.relative_to(docs).as_posix()
+        for sub in ("models", "tutorials", "how-to", "explanation")
+        for p in (docs / sub).glob("*.md")
+    }
+    contrib_files = {
+        p.relative_to(docs).as_posix()
+        for p in (docs / "contributing").glob("*.md")
+        if p.name != "README.md"
+    }
+    record_files = {
+        p.relative_to(docs).as_posix()
+        for p in (docs / "records").glob("*.md")
+        if p.name != "README.md"
+    }
+
+    assert len(top_files) > 15 and len(contrib_files) > 5 and len(record_files) > 30
+    assert sorted(top_files - (user_guide_rows | contrib_docs_rel)) == [], (
+        "top-level docs/*.md missing from docs/README.md and docs/contributing/README.md"
+    )
+    assert sorted(user_sub_files - user_guide_rows) == [], (
+        "user subdirectory docs missing from docs/README.md"
+    )
+    assert sorted(contrib_files - contrib_docs_rel) == [], (
+        "docs/contributing/*.md missing from docs/contributing/README.md"
+    )
+    assert sorted(record_files - record_docs_rel) == [], (
+        "docs/records/*.md missing from docs/records/README.md"
+    )
+
     for log in ("PHRASING.md", "README-ITERATIONS.md"):
-        assert re.search(rf"^\| \[{log}\]\(([\w/]*){log}\)", records, re.M), log
+        assert re.search(rf"^\| \[{re.escape(log)}\]\({re.escape(log)}\)", record_index, re.M), log
+        assert log not in user_guides_section, log
 
 
 def test_the_pages_the_readme_moved_out_are_guides_to_using_it():
@@ -75,13 +120,13 @@ def test_the_pages_the_readme_moved_out_are_guides_to_using_it():
     trees' helper is kept out of the public names (rheon's `_gbdt`), so its
     page is a record, filed under docs/records/ and listed among them."""
     index = (REPO / "docs" / "README.md").read_text(encoding="utf-8")
-    guides = index.split("\n## Guides\n", 1)[1].split("\n## Records\n", 1)[0]
-    records = index.split("\n## Records\n", 1)[1]
+    guides = index.split("\n## Guides\n", 1)[1].split("\n## ", 1)[0]
+    records = (REPO / "docs" / "records" / "README.md").read_text(encoding="utf-8")
     readme = (REPO / "README.md").read_text(encoding="utf-8")
     for page in ("MODELS.md", "WINDOWS.md"):
         assert f"| [{page}]({page}) |" in guides, page
         assert f"](docs/{page}" in readme, page
-    assert "| [GBDT.md](records/GBDT.md) |" in records
+    assert "| [GBDT.md](GBDT.md) |" in records
     assert "GBDT.md" not in guides
 
 

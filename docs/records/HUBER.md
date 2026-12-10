@@ -320,7 +320,7 @@ streams of 2,000 rows at 12% spikes had a bin more than 0.1 of the scale
 from statsmodels' M-location (7 more than 0.5), and 18 of 40 streams of
 20,000 rows at 20%. It has its own refit, `bin_refit_rows`: the target's
 location and scale jointly, then each bin's location solved exactly at the
-rebuilt cut, over the rows held to the count ([the guide](MODELS.md)).
+rebuilt cut, over the rows held to the count ([the guide](../MODELS.md)).
 
 **The user's decisions on the review (2026-10-25).** The default count is
 500, scaling as `max(500, 10·k)` up to 100 features and off above 100; a

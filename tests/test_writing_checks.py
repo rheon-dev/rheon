@@ -275,6 +275,64 @@ def test_clean_vocabulary_passes():
     assert [f.rule for f in in_comment] == ["british: centred -> centered"]
 
 
+def test_latex_math_produces_zero_vocabulary_findings_while_prose_is_checked():
+    text = (
+        "The decay $\\lambda = 2^{-\\Delta t / H}$ scales $\\beta_0$ and $n_{\\text{eff}}$.\n\n"
+        "$$\n"
+        "W' = \\lambda W + w \\; , \\quad n_{\\text{eff}} = \\frac{W^2}{W_2} \\; ,"
+        " \\quad \\beta_1\n"
+        "$$\n\n"
+        "$$ \\lambda = \\beta_0 + n_eff $$\n"
+    )
+    assert wc.vocabulary_findings(wc._markdown_prose(text), "x.md") == []
+
+    mixed = (
+        "Line 1 uses $\\lambda$ and $\\beta_0$ cleanly.\n"
+        "$$\n"
+        "\\lambda + \\beta_0 + n_eff\n"
+        "$$\n"
+        "Line 5 mentions halflife, `n_eff`, and lambda outside math.\n"
+    )
+    found = wc.vocabulary_findings(wc._markdown_prose(mixed), "x.md")
+    assert {(f.line, f.rule, f.held) for f in found} == {
+        (5, "retired: halflife", True),
+        (5, "retired: n_eff", True),
+        (5, "retired: lambda", False),
+    }
+
+
+def test_guides_reads_contributing_index_when_present(tmp_path):
+    (tmp_path / "README.md").write_text("# Root\n", encoding="utf-8")
+    (tmp_path / "CONTRIBUTING.md").write_text("# Contributing\n", encoding="utf-8")
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "MODELS.md").write_text("# Models\n", encoding="utf-8")
+    (tmp_path / "docs" / "EXTENDING.md").write_text("# Extending\n", encoding="utf-8")
+    (tmp_path / "docs" / "README.md").write_text(
+        "# Docs\n\n## Guides\n\n| page | what |\n|---|---|\n| [MODELS.md](MODELS.md) | models |\n",
+        encoding="utf-8",
+    )
+    contrib = tmp_path / "docs" / "contributing"
+    contrib.mkdir()
+    (contrib / "cut-a-release.md").write_text("# Release\n", encoding="utf-8")
+    (contrib / "README.md").write_text(
+        "# Contributing docs\n\n"
+        "| page | what |\n|---|---|\n"
+        "| [EXTENDING.md](../EXTENDING.md) | extending |\n"
+        "| [cut-a-release.md](cut-a-release.md) | release |\n",
+        encoding="utf-8",
+    )
+    found = wc.guides(tmp_path)
+    assert found == [
+        "CONTRIBUTING.md",
+        "README.md",
+        "docs/EXTENDING.md",
+        "docs/MODELS.md",
+        "docs/README.md",
+        "docs/contributing/README.md",
+        "docs/contributing/cut-a-release.md",
+    ]
+
+
 def test_the_spelling_table_is_read():
     british = wc.glossary_british()
     assert len(british) >= 25, british

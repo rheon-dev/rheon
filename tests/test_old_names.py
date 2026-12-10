@@ -32,21 +32,6 @@ REPO = Path(__file__).resolve().parent.parent
 #: what is not text.
 HISTORY = (
     "docs/records/*",
-    # The records filed beside the guides (docs/README.md, *Records*), kept as
-    # they were written.
-    "docs/ARROW-SOURCES.md",
-    "docs/BOOSTED-TREES.md",
-    "docs/CLUSTERING.md",
-    "docs/ENHANCEMENTS.md",
-    "docs/GBDT-ADAPTER.md",
-    "docs/HUBER.md",
-    "docs/IMPROVEMENTS.md",
-    "docs/MARGINAL-LAGS-AND-BINS.md",
-    "docs/PLAN.md",
-    "docs/README-ITERATIONS.md",
-    "docs/REVIEW-*.md",
-    "docs/SIMPLIFICATION.md",
-    "docs/WARMUP-AND-CONVERGENCE.md",
     ".claude/*",
     "uv.lock",
     "Cargo.lock",
@@ -66,6 +51,7 @@ DEFERRED = (
 #: The guides, held to every rule but the one of `po.` in messages.
 GUIDES = (
     "docs/*.md",
+    "docs/models/*",
     "docs/how-to/*",
     "docs/tutorials/*",
     "docs/explanation/*",
@@ -227,9 +213,8 @@ RULES = (
         "there is no public `gbdt` module: the helper for gradient-boosted trees is internal",
         re.compile(r"\b(?:rp|po)\.gbdt"),
         PROSE + GUIDES,
-        # The version guide lists the old name beside what became of it, and
-        # the records' table names the guides it files.
-        allowed=("tests/test_old_names.py", *NAMES_THE_OLD, "docs/README.md"),
+        # The version guide lists the old name beside what became of it.
+        allowed=("tests/test_old_names.py", *NAMES_THE_OLD),
     ),
     Rule(
         "the environment variables are RHEON_*; only the fallback reads the old names",
@@ -255,8 +240,6 @@ RULES = (
         allowed=(
             *NAMES_THE_OLD,
             *PAST,
-            # The records' table names each record's subject by the name it had.
-            "docs/README.md",
             "crates/rheon-core/src/sgd/tests.rs",  # a local variable called `po`
             "tests/test_old_names.py",
             # Child interpreters that import the package as `po` (code in a

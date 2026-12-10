@@ -176,6 +176,34 @@ def main() -> None:
     print(f"- Rows: {df.height}, features: {feats}, targets: {targets}")
     print(f"- Polars {pl.__version__}, rheon {rp.__version__}")
     section(
+        "How to read these tables",
+        "Each table reports strictly out-of-sample scores (`n`, `r2`, `ic`, `hit_rate`, `mse`) "
+        "from `rp.eval.compare_specs` under matched memory and embargoes. Lower `mse` is better; "
+        "a negative `r2` on noisy intraday returns means only that a streaming fit did not beat "
+        "the hindsight mean of the scored stretch. Compare settings within each table to verify "
+        "the default or recipe it governs:\n\n"
+        "| section | setting or recipe | what the table compares |\n"
+        "|---|---|---|\n"
+        "| [1. Solve schedule]"
+        "(#1-solve-schedule-solve_every-default--by-weight-half_life50-in-steady-state) "
+        "| `ewridge` `solve_every` "
+        "| default weight cadence (`ln 2 / 50`) against fixed clock divisors |\n"
+        "| [2. `standardize` default](#2-ewridges-standardize-default-false) "
+        "| `ewridge` `standardize=False` | plain features against online `standardize=True` |\n"
+        "| [3. Elastic net `l1_ratio`](#3-elastic-net-l1_ratio) "
+        "| `lasso` `l1_ratio=1` "
+        "| pure lasso (`1.0`) against mixed L1/L2 penalties (`0.5`, `0.1`) |\n"
+        "| [4. Kalman `share_p`](#4-kalman-share_p-approximation) "
+        "| `kalman` `share_p=False` "
+        "| per-target covariance `P` against shared `P` across two targets |\n"
+        "| [5. Matched models](#5-models-at-matched-settings) "
+        "| `ewridge`, `rls`, `kalman`, `lasso` "
+        "| four linear families at matched `half_life` and `embargo` |\n"
+        "| [6. Z-scored features](#6-features-as-z-scores-the-per-standard-deviation-recipe) "
+        "| streaming z-scores "
+        "| raw features against `(x - ewm_mean) / ewm_std` per model and target |",
+    )
+    section(
         "How the runs are set",
         "The clock is the row count: a row is a minute, and every number in clock units "
         "on this page is a count of rows.\n\n"

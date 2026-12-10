@@ -27,9 +27,9 @@ from doc_recipes import differences, run, shown_outputs
 TIER = "essential"
 
 REPO = Path(__file__).resolve().parents[1]
-PAGE = REPO / "docs" / "MODELS.md"
+PAGES = [REPO / "docs" / "MODELS.md", *sorted((REPO / "docs" / "models").glob("*.md"))]
 
-RECIPES = shown_outputs(PAGE)
+RECIPES = [(page, line, code, shown) for page in PAGES for line, code, shown in shown_outputs(page)]
 
 #: The linear models, each with a recipe in its entry.
 LINEAR = ["ewridge", "rls", "lasso", "kalman", "huber", "quantile", "sgd", "pa", "ftrl", "holt"]
@@ -46,27 +46,29 @@ def _example_data(here: Path) -> dict[str, object]:
     return ns
 
 
-def _entry(line: int) -> str | None:
+def _entry(page: Path, line: int) -> str | None:
     """The model heading a page line sits under: its first backticked name,
     or None for a line under *What every spec takes*, whose ``###``
     subsections are no model's."""
-    lines = PAGE.read_text(encoding="utf-8").splitlines()[:line]
-    heading = next(h for h in reversed(lines) if h.startswith(("### ", "## ")))
+    lines = page.read_text(encoding="utf-8").splitlines()[:line]
+    heading = next((h for h in reversed(lines) if h.startswith(("### ", "## ", "# "))), "")
     return heading.split("`")[1] if heading.startswith("### `") else None
 
 
 def test_every_linear_model_has_a_recipe():
     """One recipe in each linear model's entry."""
-    have = {_entry(line) for line, _, _ in RECIPES}
+    have = {_entry(page, line) for page, line, _, _ in RECIPES}
     missing = [m for m in LINEAR if m not in have]
     assert not missing, missing
 
 
 @pytest.mark.parametrize(
-    ("line", "code", "shown"), RECIPES, ids=[f"MODELS.md:L{line}" for line, _, _ in RECIPES]
+    ("page", "line", "code", "shown"),
+    RECIPES,
+    ids=[f"{page.relative_to(REPO / 'docs').as_posix()}:L{line}" for page, line, _, _ in RECIPES],
 )
-def test_a_recipe_prints_what_the_page_shows(line, code, shown, tmp_path, monkeypatch):
+def test_a_recipe_prints_what_the_page_shows(page, line, code, shown, tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)  # a recipe writes its parquet files where it runs
-    printed = run(code, PAGE, _example_data(tmp_path))
+    printed = run(code, page, _example_data(tmp_path))
     problems = differences(shown, printed)
-    assert not problems, f"MODELS.md:{line}:\n" + "\n".join(problems)
+    assert not problems, f"{page.relative_to(REPO).as_posix()}:{line}:\n" + "\n".join(problems)

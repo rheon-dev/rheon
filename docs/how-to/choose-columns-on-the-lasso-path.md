@@ -1,78 +1,51 @@
 <!-- kind: how-to -->
 # Choose columns on the lasso path
 
-This how-to is for anyone who chooses columns with the lasso, the sparse
-regression that gives some features a coefficient of exactly zero, either
-as the stream runs or afterwards from the Grams one pass leaves. On the
-stream, the `lasso` model picks its penalty as it runs: you set the
-`penalties` to try, how the penalty in force is ranked
-(`select_half_life`), and how many sweeps each descent may take
-(`max_iter`). You can also hold every slope at or above 0 (`positive`).
-From a [Gram](../GLOSSARY.md#fitting-a-model), you walk the
-path knot by knot with `rheon.gram.lars_path`, and choose a penalty by its
-error on weeks held out with `rheon.gram.lasso_path`. A knot is a penalty at
-which the set of columns with a coefficient other than 0 changes.
+Select sparse feature subsets either online with `lasso` or offline from saved Grams with `rheon.gram`. On the stream, configure `penalties`, online penalty ranking (`select_half_life`), iteration limits (`max_iter`), and non-negative slopes (`positive`). Offline on a [Gram](../GLOSSARY.md#fitting-a-model), trace exact entry knots (penalties where the active column set changes) with `rheon.gram.lars_path`, and pick a penalty by held-out error with `rheon.gram.lasso_path`.
 
 ## Prerequisites
 
-These steps need the library:
+Prepare the following before running sparse selection:
 
-- rheon installed with Polars and numpy, an optional extra, which
-  `pip install "rheon[polars,numpy]"` adds. Each recipe builds its own
-  data and saves it to a parquet file.
-- For the model, the parameters of
-  [`rheon.spec.lasso`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.lasso),
-  which its docstring defines. Its entry in
-  [MODELS.md](../MODELS.md#lasso--lasso-path-its-penalty-chosen-as-it-runs)
-  gives its update equation.
-- For a Gram, a Gram per block from one pass, as [Keep a Gram per block
-  in one pass](fit-weekly-grams-in-one-pass.md) makes them. [Choosing
-  columns on the lasso
-  path](../GRAM.md#choosing-columns-on-the-lasso-path) explains the
-  problem both paths solve, their knots, and how each stops.
+- rheon installed with Polars and NumPy (`pip install "rheon[polars,numpy]"`), as each script writes its own synthetic Parquet file.
+- For streaming selection, the parameters in [`rheon.spec.lasso`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.lasso) and the update equation in [MODELS.md](../models/regression.md#lasso--lasso-path-its-penalty-chosen-as-it-runs).
+- For Gram-based paths, one Gram per block from a single streaming pass ([Keep a Gram per block in one pass](fit-weekly-grams-in-one-pass.md)). See [Choosing columns on the lasso path](../GRAM.md#choosing-columns-on-the-lasso-path) for path theory, knot behavior, and stopping rules.
 
 ## Scale the penalties with the target
 
-`lasso` keeps the same [Gram](../GLOSSARY.md#fitting-a-model) as
-`ewridge` and solves it, on a schedule, by coordinate descent at each
-penalty of `penalties`. Each penalty is a [grid
-point](../GLOSSARY.md#grids) with a prediction of its own, and
-`penalty_selected_<t>` names the one with the lowest exponentially
-weighted [out-of-sample](../GLOSSARY.md#fitting-a-model) squared error so
-far, as it stood before the row.
+`lasso` maintains the same [Gram](../GLOSSARY.md#fitting-a-model) as `ewridge` and solves coordinate descent along `penalties` on a schedule. Each penalty defines a [grid point](../GLOSSARY.md#grids) with its own prediction, and `penalty_selected_<t>` records whichever penalty held the lowest exponentially weighted [out-of-sample](../GLOSSARY.md#fitting-a-model) squared error before that row.
 
-**Scale `penalties` with the target.** Each penalty `l` of `penalties`,
-times `l1_ratio`, the share of it that is L1 (1 by default), is an L1
-threshold in the target's units. So for a pure lasso, a target ten times
-larger needs penalties ten times larger to zero the same coefficients.
+**Scale `penalties` proportionally with target units.** For each penalty `l`, `l` times `l1_ratio` (`1` by default) acts as an L1 threshold measured in target units. Multiplying a target by 10 therefore requires multiplying every pure-lasso penalty by 10 to select the exact same columns.
 
-1. **Choose the penalties in the target's units,** strictly decreasing,
-   each finite and at least 0. Each solve runs one descent for each
-   penalty, so keep the path to the few penalties worth comparing.
-2. **Multiply them by the same factor as the target.** A target in cents
-   rather than dollars needs penalties a hundred times larger.
-3. **Read `penalty_selected_<t>` on each row** for the penalty in force,
-   and `bank.coef()` for the coefficients at each penalty.
+1. **List `penalties` in strictly decreasing order**, finite and non-negative, in the target's units. Keep the list concise because every solve runs one coordinate descent per penalty.
+2. **Rescale penalties whenever target units change.** Measuring a target in cents instead of dollars requires penalties 100 times larger.
+3. **Read `penalty_selected_<t>` per row** for the active penalty and `bank.coef()` for coefficients across the full path.
 
-The recipe plants 3 of 10 features in a target `y`, and fits `y` and
-`10·y` with the same penalties and with penalties ten times larger. It
-prints the features each fit keeps at each penalty. This code builds its
-own data:
+Simulate 10 features (only `x0`, `x1`, and `x2` active) and compare identical versus 10×-scaled penalties on `y` and `10·y`:
+
+<details>
+<summary>Generate synthetic input data (<code>sparse.parquet</code>)</summary>
 
 ```python
 import numpy as np
 import polars as pl
-from rheon import polars as rp
 
-# 10 features, of which only x0, x1 and x2 carry weight in y; y10 is ten times y.
+# Simulate 10 features where only x0, x1, and x2 drive y; y10 equals 10 * y.
 rng = np.random.default_rng(3)
 n, k = 5_000, 10
 x = rng.standard_normal((n, k))
 y = 2.0 * x[:, 0] - 1.5 * x[:, 1] + 1.0 * x[:, 2] + rng.standard_normal(n)
 names = [f"x{i}" for i in range(k)]
 pl.DataFrame(x, schema=names).with_columns(y=y, y10=10 * y).write_parquet("sparse.parquet")
+```
 
-# The same penalties on y and on y10, and the penalties ten times larger on y10.
+</details>
+
+```python
+import polars as pl
+from rheon import polars as rp
+
+# Fit y and y10 with identical penalties, plus y10 with 10x-scaled penalties.
 penalties = [0.3, 0.1, 0.03]
 common = dict(features=names, half_life=float("inf"))
 specs = [
@@ -83,7 +56,7 @@ specs = [
 bank = rp.ModelBank(specs)
 bank.fit(pl.scan_parquet("sparse.parquet"))
 
-# The features each fit keeps at each penalty.
+# List the nonzero features retained by each spec at every penalty.
 kept = (bank.coef().filter(pl.col("term") != "intercept", pl.col("coef") != 0.0)
         .group_by("spec", "penalty", maintain_order=True).agg(pl.col("term")))
 print("planted: x0, x1, x2")
@@ -104,22 +77,14 @@ scaled_on_y10 at 1   : keeps x0, x1, x2
 scaled_on_y10 at 0.3 : keeps x0, x1, x2
 ```
 
-On `10·y`, the penalties that kept exactly the planted three on `y` let
-noise features in at 0.1 and 0.03. Penalties ten times larger keep the
-same three at every point of the path.
+Unscaled penalties admit noise columns on `10·y` at `0.1` and `0.03`, whereas 10×-scaled penalties recover the exact three planted columns across every grid point.
 
 ## Rank the penalties on every error so far
 
-**To rank the penalties on the weighted mean of every out-of-sample
-squared error so far, give `select_half_life=float("inf")`.** Under a hard
-window the mean covers the hard window's rows. By default the error forgets at
-the model's half-life.
+**Set `select_half_life=float("inf")` to rank penalties by the cumulative weighted mean of every out-of-sample squared error so far.** Under a hard window, that mean spans only rows inside the hard window. By default, penalty scores decay at the model's `half_life`.
 
-1. **Keep the default where the best penalty may change,** so the choice
-   forgets at the pace the fit does.
-2. **Give `select_half_life=float("inf")` where it should not,** so every
-   error the stream has made counts toward the choice. This line reuses
-   the first recipe's `penalties` and `common`:
+1. **Keep the default when the optimal sparsity level shifts over time**, letting penalty selection adapt at the fit's own decay pace.
+2. **Set `select_half_life=float("inf")` when sparsity is stationary** so every historical error counts toward selection (reusing `penalties` and `common` from the snippet just before):
 
 ```python
 steady = rp.spec.lasso("steady", targets=["y"], penalties=penalties, select_half_life=float("inf"), **common)
@@ -127,42 +92,22 @@ steady = rp.spec.lasso("steady", targets=["y"], penalties=penalties, select_half
 
 ## Give a larger `max_iter` when a descent runs out
 
-Within a solve, the descent stops after `max_iter` sweeps, 100 by default,
-or after a sweep that moved no coefficient by more than `tol` (1e-10 by
-default) relative to the target's spread. Where the largest covariance
-of a standardized feature with the target is larger than that spread,
-`tol` is relative to it instead. A descent that runs out of sweeps first leaves that penalty's fit
-short of the lasso's solution.
+Each solve stops after `max_iter` coordinate-descent passes (`100` by default) or once every coefficient moves by less than `tol` (`1e-10` by default) times the target's spread. If the largest standardized feature-target covariance exceeds that spread, `tol` scales against that covariance instead. Hitting the iteration cap leaves that penalty short of the true lasso optimum.
 
-**If `bank.solve_failures()` counts a descent that ran out of its
-`max_iter` sweeps, give a larger `max_iter`.** Columns that nearly repeat
-each other slow the descent most. The Notes of `rheon.spec.lasso`'s
-docstring, under *The descent*, measure how many sweeps they take.
+**Increase `max_iter` whenever `bank.solve_failures()` reports non-convergent descents.** Strongly correlated features slow coordinate descent most. See *The descent* in `rheon.spec.lasso`'s Notes for pass counts under collinearity.
 
-1. **Read `bank.solve_failures()` after a fit.** For `lasso` it counts each
-   descent that ran out of `max_iter` sweeps, one per target and penalty.
-   It leaves out the descents of a fit's first rows, where too few rows
-   stand behind the features for any data to settle in `max_iter` sweeps:
-   about 2.3 rows a feature at the default, a rule the docstring of
-   `ModelBank.solve_failures` gives. It leaves them out only while the
-   stream is still growing toward that many. Under a decay that stays below
-   it, or a `window_size` whose window holds fewer rows than it once rows
-   have aged out, every one is counted.
-2. **If it is above 0, give the spec a larger `max_iter`,** and fit again
-   until the count is 0.
+1. **Check `bank.solve_failures()` after fitting.** For `lasso`, it counts every per-target, per-penalty descent that hit `max_iter`. It skips initial warm-up descents while the fit's Kish effective row count grows toward roughly `2.3` rows per feature at the default `max_iter` (see `ModelBank.solve_failures`). Under short decay or a `window_size` whose effective rows stay below that floor after aging, every hit is counted.
+2. **Increase `max_iter` and refit** until `bank.solve_failures()` returns `0`.
 
-The recipe makes `x1` nearly repeat `x0`, and counts the descents that ran
-out of sweeps at three values of `max_iter`. This code continues from the
-first recipe, whose `x`, `rng`, `n`, `names`, `penalties` and `common` it
-reuses:
+Make `x1` nearly collinear with `x0` and check failure counts across three `max_iter` settings, reusing `x`, `rng`, `n`, `names`, `penalties`, and `common`:
 
 ```python
-# The same target, with x1 now x0 plus a little noise, so the two nearly repeat each other.
+# Make x1 nearly collinear with x0 to slow coordinate descent.
 x[:, 1] = x[:, 0] + 0.3 * rng.standard_normal(n)
 y = 2.0 * x[:, 0] - 1.5 * x[:, 2] + 1.0 * x[:, 3] + rng.standard_normal(n)
 pl.DataFrame(x, schema=names).with_columns(y=y).write_parquet("repeats.parquet")
 
-# The same lasso at three caps on its sweeps.
+# Compare solve failure counts across three max_iter limits.
 specs = [rp.spec.lasso(f"max_iter_{m}", targets=["y"], penalties=penalties, max_iter=m, **common)
          for m in (100, 1_000, 10_000)]
 bank = rp.ModelBank(specs)
@@ -177,28 +122,19 @@ for spec, failures in bank.solve_failures().select("spec", "solve_failures").ite
 max_iter_10000: 0 descents ran out of sweeps
 ```
 
-At the default of 100 sweeps, thousands of descents stop short. At
-1,000 and at 10,000, every descent reaches its tolerance.
+Thousands of descents stop early at `max_iter=100`, while `1,000` and `10,000` let every solve reach tolerance cleanly.
 
 ## Keep every slope at or above 0
 
-**Where a negative coefficient has no meaning, as a fund's weight in an
-index has none, give `positive=True`.** Each step of the descent then
-holds every slope at or above 0, and the intercept stays free. It
-matches scikit-learn's `Lasso(positive=True)`. At a small penalty an
-unconstrained lasso can give a noise feature a small negative weight,
-which the constraint keeps at 0.
+**Set `positive=True` whenever negative slopes are invalid, such as long-only portfolio weights.** Coordinate descent constrains every slope to be non-negative while keeping the intercept free, matching scikit-learn's `Lasso(positive=True)`. At small penalties, this prevents noise features from taking tiny negative weights.
 
-1. **Give `positive=True` beside the `penalties`.** Nothing else
-   changes: the penalty in force is still ranked as before.
-2. **Read `bank.coef()`** for the slopes at each penalty, each at least 0.
+1. **Add `positive=True` alongside `penalties`.** Online penalty selection continues identically.
+2. **Inspect `bank.coef()`** to confirm every slope at every penalty is non-negative.
 
-The recipe tracks an index that holds 0.6 of one fund and 0.4 of another,
-from five funds, one nearly a copy of the first. This code builds its own
-data:
+Track a long-only index (`0.6·f0 + 0.4·f1`) using five funds where `f2` closely tracks `f0`:
 
 ```python
-# Five funds' returns; the index holds 0.6 of f0 and 0.4 of f1, and f2 is nearly f0.
+# Simulate five funds where the index equals 0.6 * f0 + 0.4 * f1 and f2 closely tracks f0.
 rng = np.random.default_rng(13)
 n = 2_000
 f = rng.standard_normal((n, 5))
@@ -207,12 +143,12 @@ index = 0.6 * f[:, 0] + 0.4 * f[:, 1] + 0.5 * rng.standard_normal(n)
 funds = [f"f{i}" for i in range(5)]
 pl.DataFrame(f, schema=funds).with_columns(index=index).write_parquet("funds.parquet")
 
-# 1. The same lasso, with signed slopes and with every slope at least 0.
+# 1. Fit unconstrained vs. non-negative lasso across three penalties.
 common = dict(targets=["index"], features=funds, half_life=500.0, penalties=[0.03, 0.01, 0.003])
 bank = rp.ModelBank([rp.spec.lasso("signed", **common), rp.spec.lasso("positive", positive=True, **common)])
 bank.fit(pl.scan_parquet("funds.parquet"))
 
-# 2. Each fit's weights at each penalty, and the funds it holds short.
+# 2. Print nonzero fund weights at each penalty.
 weights = bank.coef().filter(pl.col("term") != "intercept")
 for (spec, penalty), rows in weights.group_by("spec", "penalty", maintain_order=True):
     held = ", ".join(f"{t} {c:.3f}" for t, c in rows.select("term", "coef").iter_rows() if c != 0.0)
@@ -228,44 +164,33 @@ positive at 0.01 : f0 0.601, f1 0.370
 positive at 0.003: f0 0.608, f1 0.377
 ```
 
-At the smallest penalty, the signed fit holds the two noise funds short.
-Under `positive=True` it keeps the planted pair alone.
+At `0.003`, unconstrained lasso shorts noise funds `f3` and `f4`, whereas `positive=True` keeps only `f0` and `f1`.
 
 ## Choose columns on a Gram's lasso path
 
-Use this to choose columns after the pass, from the Grams it left, on any
-set of weeks. A knot is a penalty at which the set of active columns,
-those whose coefficient is not 0, changes. `rheon.gram` follows the lasso
-path two ways, and each suits a different question:
+Offline from saved block Grams, `rheon.gram` offers two complementary path solvers for choosing columns across arbitrary week splits:
 
-| | `rheon.gram.lars_path`, and `rheon.gram.lars_paths` for many Grams | `rheon.gram.lasso_path` |
+| aspect | `rheon.gram.lars_path` (and `rheon.gram.lars_paths` for many Grams) | `rheon.gram.lasso_path` |
 |---|---|---|
-| computes | each knot exactly, from the largest penalty down, by least angle regression | the solution at each penalty given, each started from the one before, by coordinate descent |
-| stops | after `max_iter` knots past its first, or at the first knot with at least `max_active` columns active | at the last penalty |
-| time | 4 ms for the whole path, 201 knots, at 200 columns. [`rheon.gram.lars_path`'s docstring](https://rheon-dev.github.io/rheon/gram.html#rheon.gram.lars_path) gives 0.2 ms for 40 knots at 200 columns, and 3 ms at 2,000 | 3 to 8 ms for 25 penalties at 200 columns |
-| takes | `penalty_weights=`, a scale above 0 on each column's penalty | `penalty_weights=`, where a weight of 0 keeps a column in the fit at every penalty, and an elastic net (`l1_ratio` below 1) |
-| use it for | the first columns to enter: a selection, and [stability selection](select-columns-stably-over-weeks.md) | a penalty chosen by held-out error, an elastic net, a column that must stay in |
+| algorithm | exact knot-by-knot least angle regression from the largest penalty down | warm-started coordinate descent on a user-supplied penalty grid |
+| stopping rule | stops after `max_iter` knots past the first, or at the first knot with at least `max_active` active columns | finishes the last penalty in the grid |
+| runtime | 4 ms for all 201 knots at 200 columns; [`rheon.gram.lars_path`](https://rheon-dev.github.io/rheon/gram.html#rheon.gram.lars_path) reports 0.2 ms for 40 knots at 200 columns and 3 ms at 2,000 | 3 to 8 ms for 25 penalties at 200 columns |
+| options | positive `penalty_weights=` scaling each column's penalty | `penalty_weights=` (weight `0` pins a column in) and elastic net (`l1_ratio < 1`) |
+| best for | entry order and [stability selection](select-columns-stably-over-weeks.md) | tuning by held-out error, elastic nets, or pinned unpenalized columns |
 
-The times were measured on 14 cores at a load average near 12, the number
-of processes running or waiting to run, averaged over a minute.
+Timings were measured on 14 cores at a 1-minute load average near 12.
 
-1. **Pool the weeks to fit on, and the weeks held out, with
-   `rheon.gram.merge`.**
-2. **Walk the path from its start with `rheon.gram.lars_path(train,
-   max_active=8)`.** It returns the `penalties` at each knot, the `active`
-   columns there, and the `coef` at each knot, the intercept first.
-3. **Read the order in which the columns enter.** The first to enter are
-   the ones the lasso chooses.
-4. **Run `rheon.gram.lasso_path(train, grid)` on a grid of penalties,** from
-   the first knot's down a thousandfold.
-5. **Score each row of the grid on the held-out Gram.**
-6. **Keep the penalty with the lowest held-out error.**
+1. **Pool fitting and held-out block Grams with `rheon.gram.merge`.**
+2. **Trace exact entry knots with `rheon.gram.lars_path(train, max_active=8)`.** It returns `penalties`, `active` column lists, and `coef` (intercept leading) at every knot.
+3. **Inspect entry order.** The earliest columns to enter carry the strongest association with the target.
+4. **Fit a penalty grid via `rheon.gram.lasso_path(train, grid)`**, spanning downward from the first knot by a factor of 1,000.
+5. **Evaluate every grid solution on the held-out Gram** from its stored moments alone.
+6. **Keep the penalty minimizing held-out MSE.**
 
-The recipe walks the path on weeks 1 to 4 to its eighth active column,
-and checks coordinate descent at its knots. Then it chooses a penalty
-from a grid of 25 by the error on the other 36 weeks. This code builds
-its own data, 40 weeks of 200 features in families of five, of which six
-matter:
+Simulate 40 weeks of 200 correlated features (40 five-feature families, 6 active columns). Trace the first 8 active columns on weeks 1–4, verify coordinate descent against LARS at every knot, and tune a 25-point grid on the remaining 36 weeks:
+
+<details>
+<summary>Generate synthetic input data (<code>weeks.parquet</code>)</summary>
 
 ```python
 from datetime import datetime, timedelta
@@ -273,11 +198,7 @@ from datetime import datetime, timedelta
 import numpy as np
 import polars as pl
 
-from rheon import polars as rp
-
-# 40 weeks, a row every 20 minutes. 200 features in 40 families of five that share a factor, so
-# two features of one family correlate at 0.5. y depends on six of them, and x25's coefficient is
-# drawn again each week, 0.15 on average.
+# Simulate 40 weeks (20-minute spacing) of 200 features in 40 correlated families; 6 drive y (x25 varies weekly).
 rng = np.random.default_rng(7)
 n_weeks, per_week, k = 40, 504, 200
 n = n_weeks * per_week
@@ -286,23 +207,31 @@ b25 = 0.15 + 0.3 * rng.standard_normal(n_weeks)
 y = x[:, [0, 5, 10, 15, 20]] @ [0.5, 0.4, 0.3, 0.2, 0.1] + b25.repeat(per_week) * x[:, 25]
 y += rng.standard_normal(n)
 features = [f"x{j}" for j in range(k)]
-# Stamp each row, from a Monday, and save the table for `pl.scan_parquet` to read.
-start = datetime(2025, 1, 6)  # a Monday
+# Add timestamps starting on a Monday and write the dataset to Parquet.
+start = datetime(2025, 1, 6)  # Monday start
 ts = pl.datetime_range(start, start + timedelta(minutes=20 * (n - 1)), "20m", eager=True)
 pl.DataFrame({"ts": ts, **dict(zip(features, x.T)), "y": y}).write_parquet("weeks.parquet")
+```
 
-# One pass over the file leaves a Gram per week. The week is a column made in the query.
+</details>
+
+```python
+import numpy as np
+import polars as pl
+from rheon import polars as rp
+
+# Accumulate one weekly Gram per block in a single streaming pass without solving online.
 lf = pl.scan_parquet("weeks.parquet").with_columns(week=pl.col("ts").dt.truncate("1w"))
 spec = rp.spec.ewridge(
     "blocks", targets=["y"], features=features, group="week",
     half_life=float("inf"), solve_every=float("inf"), target_gaps="pairwise", gram_block_rows=256,
 )
 bank = rp.ModelBank([spec])
-bank.fit(lf)  # learns from every row, and keeps only the state
-blocks = bank.gram("blocks")  # one dict per week, oldest first
+bank.fit(lf)  # stream all rows and keep only weekly Gram state
+blocks = bank.gram("blocks")  # one Gram dict per week, chronological
 
 
-# The score of step 5: a fit's mean squared error on any set of weeks, without reading their rows.
+# Score any coefficient vector on a Gram without re-reading raw rows (step 5).
 def mean_squared_error(g, coef):
     """A fit's mean squared error over the rows behind g, from g's arrays alone."""
     b0, b = coef[0], coef[1:]
@@ -311,21 +240,21 @@ def mean_squared_error(g, coef):
     return spread + gap**2
 
 
-# 1. Fit on four weeks, judge on the other 36.
+# 1. Pool weeks 1-4 for fitting and weeks 5-40 for held-out evaluation.
 train, held_out = rp.gram.merge(blocks[:4]), rp.gram.merge(blocks[4:])
 print(f"x25's coefficient: {b25[:4].mean():.2f} on average over these four weeks, {b25.mean():.3f} over all forty")
 
-# 2 and 3. LARS: the path from its start, knot by knot, to the first knot with at least eight columns active.
+# 2 and 3. Walk exact LARS knots until 8 columns are active, then cross-check with coordinate descent.
 path = rp.gram.lars_path(train, max_active=8)
 active = []
 for penalty, now in zip(path["penalties"], path["active"]):
     change = [f"+{c}" for c in now if c not in active] + [f"-{c}" for c in active if c not in now]
     print(f"knot at penalty {penalty:.4f}: {' '.join(change)}")
     active = now
-cd = rp.gram.lasso_path(train, path["penalties"], tol=1e-12)  # coordinate descent at the knots
+cd = rp.gram.lasso_path(train, path["penalties"], tol=1e-12)  # verify coordinate descent at exact knots
 print(f"coordinate descent at the knots, against LARS: within 1e-9: {np.abs(cd - path['coef']).max() < 1e-9}")
 
-# 4 to 6. Coordinate descent on 25 penalties, from the first knot's down a thousandfold, scored on the 36 weeks.
+# 4 to 6. Solve a 25-point geometric penalty grid and score every point on the 36 held-out weeks.
 grid = np.geomspace(path["penalties"][0], path["penalties"][0] / 1_000, 25)
 fits = rp.gram.lasso_path(train, grid)
 errors = [mean_squared_error(held_out, coef) for coef in fits]
@@ -349,32 +278,43 @@ the best penalty, 0.0369: 18 columns, held-out error 1.1328
 least squares on the same four weeks: held-out error 1.2265
 ```
 
-The six planted columns enter first. `x25` is third, since its
-coefficient averages 0.32 over these four weeks, where it averages 0.186
-over all forty. Then come `x117`, a column with no effect, and `x4`,
-which shares `x0`'s family factor. Coordinate descent at each knot gives
-LARS's coefficients within 1e-9. On the grid, a penalty of 0.0369 keeps
-18 columns and has a held-out error of 1.1328, where least squares on the
-same four weeks has 1.2265.
+All six true features enter first (`x25` enters third because its mean slope over weeks 1–4 is `0.32`, versus `0.186` across all 40 weeks). Only after them do `x117` (noise) and `x4` (correlated sibling of `x0`) enter. Coordinate descent matches LARS to within `1e-9` at every knot. Selecting `0.0369` keeps 18 columns and cuts held-out MSE from `1.2265` (unpenalized least squares) down to `1.1328`.
+
+## Key parameters
+
+Control sparsity, penalty selection memory, convergence, and sign constraints with these core `lasso` parameters:
+
+| parameter | default | effect |
+|---|---|---|
+| `penalties` | required | Strictly decreasing non-negative penalties in target units solved along the coordinate-descent path. |
+| `l1_ratio` | `1.0` | Share of L1 penalty in `[0, 1]`; `1.0` fits pure lasso and values below `1.0` fit an elastic net. |
+| `select_half_life` | model's `half_life` | Decay half-life for ranking penalties by out-of-sample squared error; set `float("inf")` for stationary sparsity. |
+| `max_iter` | `100` (`1,000` in `rheon.gram.lasso_path`) | Maximum coordinate-descent sweeps per solve; increase when collinear features cause non-convergence. |
+| `tol` | `1e-10` | Relative stopping tolerance scaled by target spread (or largest standardized feature-target covariance). |
+| `positive` | `False` | Constrains every slope to be non-negative while keeping the intercept free. |
 
 ## Check the result
 
-**Read `bank.solve_failures()`:** a count of 0 for the spec says every
-descent reached its tolerance.
+**Verify `bank.solve_failures()` is `0`** for your streaming `lasso` spec so every coordinate descent reaches tolerance.
 
-**Read the coefficients at the penalty in force.** Fit with
-`bank.fit_predict`, and read the last row's `penalty_selected_<t>` from
-the spec's output column. Filter `bank.coef()` by that `penalty`, and
-check that the features it keeps are the ones you expect to matter.
-[MODELS.md's
-example](../MODELS.md#lasso--lasso-path-its-penalty-chosen-as-it-runs)
-reads them that way.
+**Inspect the selected support.** Run `bank.fit_predict`, check the final row's `penalty_selected_<t>`, and filter `bank.coef()` to that `penalty` to confirm the retained features match domain expectations ([`lasso` example in MODELS.md](../models/regression.md#lasso--lasso-path-its-penalty-chosen-as-it-runs)).
 
-**On a Gram, check coordinate descent against `rheon.gram.lars_path` at the
-knots,** as the recipe of [Choose columns on a Gram's lasso
-path](#choose-columns-on-a-grams-lasso-path) does: at a knot, least angle
-regression gives the lasso's coefficients exactly, and coordinate descent
-reaches them to its tolerance. If a `ReadinessWarning` names a penalty
-whose descent ran out of sweeps, that penalty's row is where the descent
-stopped: give `rheon.gram.lasso_path` a larger `max_iter`, or take the knots
-from `rheon.gram.lars_path`.
+**Cross-check Gram paths with `rheon.gram.lars_path` at the knots**, as shown in [Choose columns on a Gram's lasso path](#choose-columns-on-a-grams-lasso-path). LARS yields exact knot solutions that coordinate descent should match to tolerance. If a `ReadinessWarning` reports an unconverged penalty in `rheon.gram.lasso_path`, increase `max_iter` or use `rheon.gram.lars_path` directly.
+
+| what you see | what it means | what to do |
+|---|---|---|
+| `bank.solve_failures()` returns a positive count | correlated features slowed coordinate descent past `max_iter` sweeps | increase `max_iter` (such as `1_000`) and refit until failures reach `0` |
+| noise features enter after rescaling the target | L1 penalties scale linearly with target units | rescale `penalties` by the same multiplier applied to the target |
+| small negative weights on noise features in long-only models | unconstrained coordinate descent allows negative slopes at low penalties | set `positive=True` to keep all slopes non-negative |
+| `ReadinessWarning` from `rheon.gram.lasso_path` | coordinate descent stopped before `tol` at a penalty point | increase `max_iter` or trace exact knots with `rheon.gram.lars_path` |
+
+For single-pass sparse updates on very wide streams where maintaining a Gram is costly, switch to `ftrl` in [Choose `ftrl`'s penalties](choose-ftrl-penalties.md); for dense shrinkage that retains every feature, use `ewridge` in [Choose a ridge and a half-life](choose-a-ridge-and-half-life.md).
+
+## Next steps
+
+Extend this workflow with related guides and references:
+
+- [Select columns that hold across the weeks](select-columns-stably-over-weeks.md) — score feature stability across block splits with `rheon.gram.lars_paths`.
+- [Fit a ridge from a Gram](fit-a-ridge-from-a-gram.md) — solve ridge grids, inspect collinearity, and fit Huber regressions on saved Grams.
+- [`lasso` in MODELS.md](../models/regression.md#lasso--lasso-path-its-penalty-chosen-as-it-runs) — coordinate-descent formulation and update rules.
+- [Choosing columns on the lasso path](../GRAM.md#choosing-columns-on-the-lasso-path) — exact LARS knot behavior and Gram path reference.

@@ -9,9 +9,9 @@ to the batch tree libraries without rewriting them, choosing ideas that
 will not be rethought later. Each candidate was prototyped in Python
 (numpy, Polars, the bank as it is, XGBoost 3.4.1, LightGBM 4.7.0) on
 public data and on data that plants the effect. The prototypes are kept as
-`scripts/tree_features/` (§15 runs them). [BOOSTED-TREES.md](../BOOSTED-TREES.md)
+`scripts/tree_features/` (§15 runs them). [BOOSTED-TREES.md](BOOSTED-TREES.md)
 is the earlier question, an online tree model inside the library, and
-[GBDT-ADAPTER.md](../GBDT-ADAPTER.md) the one that built `po.gbdt`.
+[GBDT-ADAPTER.md](GBDT-ADAPTER.md) the one that built `po.gbdt`.
 
 ---
 

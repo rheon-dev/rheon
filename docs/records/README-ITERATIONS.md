@@ -4,8 +4,8 @@ This record tracks each pass over the README: the prompt that started it,
 word for word, the ideas it applied, the counts before and after, and the
 verdict on the result. Read it to see which prompts produced a better
 document, and to choose the next ideas to apply. The rules the ideas became
-are in [WRITING.md](WRITING.md), and the reports behind them in
-[PHRASING.md](records/PHRASING.md).
+are in [WRITING.md](../WRITING.md), and the reports behind them in
+[PHRASING.md](PHRASING.md).
 
 | section | what it holds |
 |---|---|

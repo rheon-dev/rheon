@@ -1,10 +1,10 @@
 <!-- kind: how-to -->
 # Move the Polars range
 
-This how-to is for a contributor who must change the range of py-polars
-that rheon declares, `polars>=1.37.0,<3` in `pyproject.toml`: cap
-it when a new Polars breaks the library, move its floor up, or move its
-ceiling up to a new major.
+This how-to is for a contributor updating the py-polars range declared in
+`pyproject.toml` (`polars>=1.37.0,<3`). It covers three moves: capping
+below a broken Polars release, moving the floor up, and moving the ceiling
+to a new major.
 
 **When a new Polars breaks this library, a patch release caps the range at
 the last Polars that passed, so that no resolver hands anyone the broken
@@ -19,30 +19,29 @@ says which runs find a break, and what each withholds.
 
 Each of the three moves needs these:
 
-- The run that found the break, read to its failing test; or the reason
-  to move the floor; or, for the ceiling, the canary's run on the new
-  major.
+- The failing run (read to its failing test) for a cap, the reason to move
+  the floor, or the canary's run on the new major for a ceiling bump.
 - A checkout of `main`, and the steps of [Cut a release](cut-a-release.md)
   for shipping the change.
 
 ## Cap the range below a broken Polars
 
-**A cap ships first, and the fix follows it.** If the red run's Polars
-is outside the range already, such as a 3.0 prerelease under `<3`, no cap
-is needed: the range keeps it from every user, and the work is [moving
-the ceiling up](#move-the-ceiling-up-to-a-new-major) when the code is
-fixed.
+**Ship a cap ahead of the code fix.** If the failing Polars version is
+already outside the declared range (such as a 3.0 prerelease under `<3`),
+no cap is needed. The range already shields users from it, so the task
+becomes [moving the ceiling up](#move-the-ceiling-up-to-a-new-major) once
+the code is fixed.
 
 1. **Read the red run's Polars version** in its install step. In the
    canary and the release's Polars legs only Polars moves, so that version
    is the one that broke the library.
-2. **If the cap is not a major, widen the two readers of the range
-   first.** `scripts/polars_floor.py` reads only the form
-   `polars>=X.Y.Z,<N`, a floor and a major ceiling, and refuses any other.
+2. **If the cap is not a major, widen the two range readers before editing
+   `pyproject.toml`.** Both `scripts/polars_floor.py` and
    `test_the_declared_range_brackets_what_we_build_against`
-   (`tests/test_scaffold.py`) reads the ceiling as `<N` too. Widen its
-   `RANGE` and that test's parse to take a ceiling such as `<2.3`, and add
-   the new form as a case of `test_the_floor_script_reads_the_range_it_is_given`
+   (`tests/test_scaffold.py`) currently parse only a floor and a major
+   ceiling (`polars>=X.Y.Z,<N`), refusing any other form. Widen `RANGE` and
+   that test's parser to accept a minor ceiling such as `<2.3`, and add
+   the new form to `test_the_floor_script_reads_the_range_it_is_given`
    (`tests/test_release_workflow.py`).
 3. **Cap the range in `pyproject.toml`** below that version, and run
    `uv lock`.
@@ -91,10 +90,9 @@ it.
 these five steps are done for it.
 
 1. **Read the last run of the canary and of the release's advisory leg.**
-   Both unpin, and both allow prereleases, so a release candidate of the
-   next major is exercised the week it appears. Moving the ceiling up
-   is also what moves that major under the *blocking* leg, since that leg
-   tests the range as declared.
+   Both unpin Polars and allow prereleases, so a release candidate of the
+   next major runs the week it appears. Moving the ceiling up places that
+   major under the *blocking* leg, since that leg tests the declared range.
 2. **Check the Rust side separately.** py-polars' major and the `polars`
    crate's version are independent. On 2026-10-08, with py-polars at
    2.0.0, the newest crate was 0.55.2, the one `Cargo.toml` pins. A Python
@@ -116,9 +114,9 @@ these five steps are done for it.
    holds. The page's header records the Polars version it was generated
    with, which is why its test is marked `pins`. If the environment stays,
    `BUILT_AGAINST` and `docs/VALIDATION.md` stay as they are.
-5. **Ship it as a minor**, not a patch. Widening the Polars range is a
-   minor release by this package's own rule ([The Polars
-   range](../VERSIONS.md#the-polars-range)).
+5. **Ship it as a minor release.** Widening the Polars range requires a
+   minor release rather than a patch under [The Polars
+   range](../VERSIONS.md#the-polars-range).
 
 ## Check the result
 

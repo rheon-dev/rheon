@@ -1,68 +1,44 @@
 <!-- kind: how-to -->
 # Run a bank from Rust
 
-This how-to is for anyone who wants to run a bank inside a Rust program,
-such as a service that predicts rows as they arrive, with no Python. It
-uses the `rheon-bank` crate, which runs the bank the Python package runs,
-on plain Rust columns. It fits a bank in Rust, serves a bank fitted in
-Python, and recovers from a refused batch.
+Embed a rheon model bank directly in a Rust service with the `rheon-bank` crate — no Python runtime required. It executes the same Rust engine as the Python package on plain Rust slices, fits or serves Python-saved states byte for byte, and recovers cleanly from refused batches.
 
 ## Prerequisites
 
-These steps need a Rust program and, to serve a bank fitted in Python,
-the library:
+Prepare your Rust project and, when serving models fitted in Python, your exported specs and state:
 
-- A Rust compiler at least as new as the workspace's `rust-version`, and
-  a Cargo project.
-- For the Python part, rheon installed with Polars.
-- The specs as JSON, which `rp.spec.to_json` writes, and the [state
-  file](../GLOSSARY.md#saving-and-serving) that `ModelBank.save` writes.
-  The crate reads both, and writes a state file Python reads.
+- A Rust compiler meeting the workspace's `rust-version`, and a Cargo project.
+- For the Python hand-off, rheon installed with Polars.
+- Spec JSON written by `rp.spec.to_json` and a [state file](../GLOSSARY.md#saving-and-serving) saved by `ModelBank.save`. Python and Rust read and write each other's state files byte for byte.
 
 ## Add the crate
 
-The crate is not on crates.io. A program depends on it from the
-repository, at the tag of a release, or by `path` from a checkout:
+`rheon-bank` is not published on crates.io; depend on it from the GitHub repository at a release tag (or via `path` from a local checkout):
 
 ```toml
 [dependencies]
 rheon-bank = { git = "https://github.com/rheon-dev/rheon", tag = "<release tag>" }
 ```
 
-Cargo builds it as a Rust library and links it, with the Polars version it
-pins, into the program. Its columns and outputs are plain Rust types, so a
-program that uses another Polars, or none, builds against it unchanged.
-`cargo doc -p rheon-bank --open` in a checkout shows every call.
+Cargo builds `rheon-bank` as a normal Rust library and links its pinned Polars core internally. Because the plain-column API exposes no Polars or Arrow types, your crate can use a different Polars version — or none at all — without conflict. Run `cargo doc -p rheon-bank --open` in a checkout to inspect every method, including `set_threads`, `set_max_total_bytes`, `total_bytes`, `groups`, `drop_groups`, and `take_notices`.
 
 ## Fit and serve a bank in Rust
 
-The bank is fed a `Batch` of named columns and returns one `Output` for
-each spec, a field for each quantity, as the Python bank returns a struct
-column. A row's prediction comes from the state before its own target is
-learned.
+Feed the bank a `Batch` of named columns and read back one `Output` per spec, each holding named `Field` vectors matching Python's output fields. Every prediction uses only rows learned prior to it.
 
-1. **Read a spec with `Spec::from_json`, or a list with
-   `Spec::list_from_json`,** and build the bank with `Bank::new`.
-2. **Make a `Batch` of `Column`s,** each borrowing a slice: `Column::f64`,
-   `Column::str`, and the integer, `bool` and temporal types.
-3. **Call `fit_predict` to predict each row, then learn it,** `fit` to
-   learn alone, or `predict` to serve rows without learning. `predict` needs no
-   target column.
-4. **Read a field with `out[i].field("pred_y")` and its values with
-   `f64_at(row)`,** which is `None` on a row with no value.
-5. **Save the state with `save_bytes` or `save`, and load it with
-   `Bank::load_bytes` or `Bank::load`.**
+1. **Parse specs with `Spec::from_json` or `Spec::list_from_json`** and construct the bank with `Bank::new`.
+2. **Build a `Batch` of `Column` slices** using `Column::f64`, `Column::str`, integer, `bool`, or temporal constructors.
+3. **Call `fit_predict`, `fit`, or `predict`.** `fit_predict` predicts each row then learns it, `fit` learns without returning outputs, and `predict` serves rows without learning or requiring target columns.
+4. **Extract output values with `out[i].field("pred_y")` and `f64_at(row)`,** which returns `None` when a row is withheld or null.
+5. **Persist and reload state with `save` / `save_bytes` and `Bank::load` / `Bank::load_bytes`.**
 
-This code is the crate's own documentation example, which `cargo test -p
-rheon-bank --doc` compiles and runs. It fits `y = 1 + 2x` on 20 rows,
-resumes from the saved bytes, and serves a row:
+This example (verified by `cargo test -p rheon-bank --doc`) fits `y = 1 + 2x` on 20 rows, reloads from saved bytes, verifies identical continuation, and scores a new row:
 
 ```rust
 use rheon_bank::{Bank, Batch, Column, Spec};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // 1. The JSON of a spec. No `clock` column means a row-count clock,
-    // so `half_life` is in rows.
+    // 1. Parse a spec from JSON (omitting `clock` counts rows, so `half_life` is in rows).
     let spec = Spec::from_json(r#"{
         "name": "ridge",
         "model": {"type": "ewridge", "ridge": 1e-6},
@@ -73,24 +49,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }"#)?;
     let mut bank = Bank::new(vec![spec])?;
 
-    // 2. Two batches of columns.
+    // 2. Build input columns for the first 20 rows.
     let x: Vec<f64> = (0..40).map(|i| (i % 5) as f64).collect();
     let y: Vec<f64> = x.iter().map(|x| 1.0 + 2.0 * x).collect();
     let first = Batch::new(&[Column::f64("x", &x[..20]), Column::f64("y", &y[..20])])?;
 
-    // 3 and 4. `pred_y` is missing until `min_weight` rows are in.
+    // 3 and 4. Predict and learn; `pred_y` is None until `min_weight` rows are learned.
     let out = bank.fit_predict(&first)?;
     let pred = out[0].field("pred_y").unwrap();
     assert_eq!(pred.f64_at(0), None);
     assert!((pred.f64_at(19).unwrap() - 9.0).abs() < 1e-4, "x = 4, so y = 9");
 
-    // 5. A bank loaded from the saved bytes goes on with the same output.
+    // 5. Save and reload state; continuation matches the original bank bit for bit.
     let bytes = bank.save_bytes()?;
     let mut resumed = Bank::load_bytes(&bytes, None)?;
     let rest = Batch::new(&[Column::f64("x", &x[20..]), Column::f64("y", &y[20..])])?;
     assert_eq!(bank.fit_predict(&rest)?, resumed.fit_predict(&rest)?);
 
-    // 3. Scoring alone learns nothing, and needs no target.
+    // 3. Score a single row without learning (no target column required).
     let score = Batch::new(&[Column::f64("x", &[2.0])])?;
     let pred = resumed.predict(&score)?;
     assert!((pred[0].field("pred_y").unwrap().f64_at(0).unwrap() - 5.0).abs() < 1e-4);
@@ -100,34 +76,29 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Serve a bank fitted in Python
 
-A state file holds its specs, so a bank fitted in Python loads in Rust
-with nothing else. Each column is read as the Polars type of the same name
-would be, so give each column in the type the Python bank was given it:
-an integer clock in its own width, a `Datetime` clock in its unit and zone.
+Because every state file embeds its specs, a bank fitted in Python loads in Rust with a single call. Match the exact column types used during Python fitting: keep an integer clock at its original width and a `Datetime` clock in its original unit and time zone.
 
 1. **Fit and save the bank in Python** with `bank.save(path)`.
-2. **Load it in Rust with `Bank::load(path, None)`.** Pass the specs in
-   place of `None` to refuse a state whose specs differ from them.
-3. **Serve new rows with `predict`, or go on learning with
-   `fit_predict`.**
+2. **Load it in Rust with `Bank::load(path, None)`.** Pass `Some(specs.as_slice())` instead of `None` to reject any state whose specs differ.
+3. **Score new rows with `predict`** or continue learning with `fit_predict`.
 
-This code fits the same relation in Python and saves the bank:
+Fit `y = 1 + 2x` in Python and print its reference prediction at `x = 2`:
 
 ```python
 import polars as pl
 from rheon import polars as rp
 
-# y = 1 + 2x on 40 rows, saved to a parquet file.
+# Generate 40 rows of y = 1 + 2x and write to Parquet.
 x = [float(i % 5) for i in range(40)]
 pl.DataFrame({"x": x, "y": [1.0 + 2.0 * v for v in x]}).write_parquet("line.parquet")
 
-# 1. Fit the bank and save it.
+# Fit the bank lazily and save state for Rust.
 spec = rp.spec.ewridge("ridge", targets=["y"], features=["x"], half_life=20.0, min_weight=3.0)
 bank = rp.ModelBank([spec])
 bank.fit(pl.scan_parquet("line.parquet"))
 bank.save("ridge.state")
 
-# The prediction at x = 2, which the Rust program below gives too.
+# Print Python's prediction at x = 2 to compare against Rust.
 print(f"{bank.predict(pl.DataFrame({'x': [2.0]}))['ridge'].struct.field('pred_y')[0]:.6f}")
 ```
 
@@ -135,7 +106,7 @@ print(f"{bank.predict(pl.DataFrame({'x': [2.0]}))['ridge'].struct.field('pred_y'
 5.000000
 ```
 
-and the Rust program loads it and serves the same row (2. and 3.):
+Load `ridge.state` in Rust and score `x = 2.0`:
 
 ```rust
 use std::path::Path;
@@ -145,45 +116,55 @@ use rheon_bank::{Bank, Batch, Column};
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let bank = Bank::load(Path::new("ridge.state"), None)?;
     let row = Batch::new(&[Column::f64("x", &[2.0])])?;
-    let out = bank.predict(&row)?;                          // learns nothing, needs no target
+    let out = bank.predict(&row)?;                          // score without learning; no target needed
     println!("{:?}", out[0].field("pred_y").and_then(|f| f.f64_at(0)));
     Ok(())
 }
 ```
 
-The crate's numbers are the Python package's to the bit, and the two read
-and write each other's state files byte for byte.
+Rust and Python produce bit-for-bit identical predictions and byte-for-byte identical state files.
 
 ## Recover from a refused batch
 
-A batch the bank refuses, such as one whose clock steps back, returns
-an `Error` whose `kind()` says why, and leaves the bank as it was. One
-refusal is found only after the bank has learned part of the batch: a
-window past its budget under `drift_action = "reset"`. The bank is then
-broken.
+Most refusals — such as a backward clock step — return an `Error` with a descriptive `kind()` before modifying any model, leaving the bank intact. However, a refusal encountered partway through learning (such as exceeding a window budget under `drift_action = "reset"`), or a panic after learning begins, leaves the bank broken.
 
-1. **On an `Err`, call `bank.is_broken()`.**
-2. **If it is false, correct the batch and feed it again.**
-3. **If it is true, load the last saved state or build a new bank.** A
-   broken bank refuses every further `fit`, `predict`, `fit_predict` and
-   `save_bytes` call.
+1. **Inspect `bank.is_broken()` whenever a call returns `Err`.**
+2. **If `is_broken()` is `false`,** fix the batch and submit it again.
+3. **If `is_broken()` is `true`,** reload the last saved state or construct a new bank. A broken bank refuses every further `fit`, `predict`, `fit_predict`, `save`, `save_bytes`, and `drop_groups` call with `ErrorKind::Refused`.
+
+## Key parameters
+
+Control spec loading, execution modes, resource caps, group pruning, and recovery in `rheon-bank` with these methods:
+
+| option | when to set it | effect |
+|---|---|---|
+| `Spec::from_json` / `Spec::list_from_json` | building a bank in Rust | Parses spec JSON exported by `rp.spec.to_json` (or written directly) into validated `Spec` values for `Bank::new`. |
+| `Bank::load(path, expected)` / `load_bytes` | resuming or serving saved state | Loads specs and group state byte for byte from Python or Rust; pass `Some(&specs)` to reject mismatched specs. |
+| `fit_predict` / `fit` / `predict` | processing each `Batch` | Predict-then-learn (`fit_predict`), learn-only (`fit`), or frozen serving without targets (`predict`). |
+| `set_threads` / `set_max_total_bytes` | tuning throughput and RAM | Caps the bank's thread pool (`Option<usize>`) and total state bytes across all groups (`Option<f64>`). |
+| `groups` / `drop_groups` / `take_notices` | operating long-lived services | Lists active group keys, evicts closed groups to reclaim memory, and drains pending runtime notices. |
+| `is_broken()` & `checkpoint::{save, load}` | handling refusals or multi-stage runs | Checks whether a failed batch left the bank unusable, or exchanges multi-stage checkpoints with `rp.stream.save_checkpoint`. |
 
 ## Check the result
 
-**Serve a few rows in both languages from the same state file, and
-compare the predictions**, as the example above does at `x = 2`.
+**Score identical rows in Python and Rust from the same saved state and verify that their outputs match**, as shown for `x = 2` above.
 
 | what you see | what it means | what to do |
 |---|---|---|
-| an error of kind `ColumnNotFound` | a column a spec reads is not in the batch; the message lists those it has | add the column, named as the spec names it |
-| an error of kind `WrongType` | a column's type is not one its role reads, such as text for a feature | build the column as the Python bank was given it |
-| an error of kind `State` | not a bank's state, a state a newer build wrote, or specs other than the ones passed | load a state this build wrote, or pass the state's own specs |
-| an error of kind `Refused` | the bank refused a row, such as a clock that steps back in a group | correct the batch; if `is_broken()` is true, reload the last state |
-| a `pred_y` of `None` | the row is withheld, as in Python, such as before `min_weight` rows are in | read the output's `withheld_reason` field |
-| two different Polars versions in the program's build | the program uses a Polars other than the one the crate pins | nothing: Cargo keeps the two apart, and the plain columns pass no Polars value between them |
+| `ErrorKind::ColumnNotFound` | batch omits a column required by a spec (message lists present columns) | add the missing column with the exact spec name |
+| `ErrorKind::WrongType` | column dtype does not match its role, such as text for a feature | pass the same column type used during Python fitting |
+| `ErrorKind::State` | file is not a bank state, was saved by a newer release, or mismatches `expected` specs | load a compatible state file or pass matching expected specs |
+| `ErrorKind::Refused` | bank refused a row (for example, a backward clock step) or is already broken | fix the batch; if `is_broken()` is `true`, reload the last saved state |
+| `pred_y` is `None` | row is withheld, such as before reaching `min_weight` | inspect the `withheld_reason` output field |
+| two Polars versions in Cargo's build | your binary depends on a different Polars version than `rheon-bank` pins | no action needed; Cargo isolates both crates and plain columns pass no Polars types |
 
-A checkpoint that `rp.stream.save_checkpoint` writes loads with the
-crate's `checkpoint::load`, as [Checkpoint a pipeline of
-stages](checkpoint-a-pipeline-of-stages.md) shows. The crate's
-documentation, `cargo doc -p rheon-bank --open`, gives every call and the
-`arrow` module, the same bank over Arrow arrays.
+For zero-Python batch runs over Parquet files without writing Rust, use the `rheon` binary in [Run a bank from the command line](run-a-bank-from-the-command-line.md). If your Rust service already holds zero-copy Arrow arrays, use `rheon_bank::arrow` (`cargo doc -p rheon-bank --open`).
+
+## Next steps
+
+Extend this workflow with these related guides and references:
+
+- [Save a state](save-a-state.md) — persist Python bank states and raw bytes that `Bank::load` reads byte for byte.
+- [Checkpoint a pipeline of stages](checkpoint-a-pipeline-of-stages.md) — exchange multi-stage window and bank checkpoints between Python and Rust.
+- [Run a bank from the command line](run-a-bank-from-the-command-line.md) — run standalone Parquet jobs using TOML specs without writing Rust.
+- [Read a state without this library](read-a-state-without-this-library.md) — export bank state as standard JSON for inspection in any language.

@@ -583,7 +583,16 @@ MOVED_PAGES = {
     # where it points to each of these (task 338 stage 8).
     "docs/WINDOWS.md": "## Where to go next",
     "docs/MODELS.md": "## Where to go next",
+    "docs/models/regression.md": "## Where to go next",
+    "docs/models/forecasting-and-trees.md": "## Where to go next",
+    "docs/models/covariance-and-moments.md": "## Where to go next",
+    "docs/models/volatility-and-distributions.md": "## Where to go next",
+    "docs/models/clustering.md": "## Where to go next",
+    "docs/models/regimes.md": "## Where to go next",
+    "docs/models/bandits-anomalies.md": "## Where to go next",
 }
+
+_MOVED_ORDER = {path: idx for idx, path in enumerate(MOVED_PAGES, 1)}
 
 # The README, the pages its sections moved to, and the runner guide its
 # file-to-file examples live in (docs/PLAN.md task 68): the fixture below
@@ -595,13 +604,13 @@ README_BLOCKS = (
 )
 
 
-def _reading_position(path: str, line: int) -> tuple[int, int]:
+def _reading_position(path: str, line: int) -> tuple[int, int, int]:
     """Where a reader of the README meets a block: its README line, or for a
-    moved page the line of the README heading that points to it, then the
-    block's line on the page."""
+    moved page the line of the README heading that points to it, its page
+    order in ``MOVED_PAGES``, then the block's line on the page."""
     if path == "README.md":
-        return (line, 0)
-    return (_pointer_line(MOVED_PAGES[path]), line)
+        return (line, 0, 0)
+    return (_pointer_line(MOVED_PAGES[path]), _MOVED_ORDER[path], line)
 
 
 @functools.cache

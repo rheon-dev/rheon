@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Please check **`docs/ENHANCEMENTS.md` §4** first — it lists what this
+        Please check **`docs/records/ENHANCEMENTS.md` §4** first — it lists what this
         project deliberately does *not* do and why (trees, neighbours,
         windowing, distributed execution, momentum optimizers, and more). If
         your request is there, the interesting discussion is whether the reason
