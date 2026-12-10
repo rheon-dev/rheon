@@ -30,10 +30,15 @@ pub const NORMAL_WITHHELD: [&str; 4] =
     ["no_weight", "min_weight", "degenerate_variance", "infinite"];
 
 /// The reasons a family's `withheld_reason_<t>` takes, in the order of
-/// their codes: [`NORMAL_WITHHELD`] under the normal, [`DIST_WITHHELD`]
-/// under the families fitted by likelihood.
-pub fn dist_withheld(family: rheon_core::DistFamily) -> &'static [&'static str] {
-    if family.fitted_by_likelihood() {
+/// their codes: [`NORMAL_WITHHELD`] for exact one-pass families without
+/// `resolution` (`normal`, `lognormal`, `gamma`), and [`DIST_WITHHELD`]
+/// whenever the fit runs by likelihood (`weibull`, the tail/skew families,
+/// or any family with `resolution` set).
+pub fn dist_withheld(
+    family: rheon_core::DistFamily,
+    has_resolution: bool,
+) -> &'static [&'static str] {
+    if family.fitted_by_likelihood() || has_resolution {
         &DIST_WITHHELD
     } else {
         &NORMAL_WITHHELD
@@ -133,7 +138,8 @@ impl OnlineModel for DistFitRows {
     ) {
         self.model
             .step_reasons_into(x, y, d_clock, weight, out, &mut self.reasons);
-        let names = dist_withheld(self.model.cfg().family);
+        let cfg = self.model.cfg();
+        let names = dist_withheld(cfg.family, cfg.resolution.is_some());
         Self::interleave(&mut out.pred, &self.reasons, names);
     }
 
@@ -144,7 +150,8 @@ impl OnlineModel for DistFitRows {
     fn predict_with(&self, _x: &[f64], y: &[Option<f64>], _d_clock: f64) -> Step {
         let mut reasons = Vec::with_capacity(self.model.cfg().n_targets);
         let mut out = self.model.predict_reasons(y, &mut reasons);
-        let names = dist_withheld(self.model.cfg().family);
+        let cfg = self.model.cfg();
+        let names = dist_withheld(cfg.family, cfg.resolution.is_some());
         Self::interleave(&mut out.pred, &reasons, names);
         out
     }
@@ -211,14 +218,15 @@ mod tests {
                 i as f64
             );
         }
-        // Each family's list is the one `dist_withheld` gives it.
+        // Each family's list is the one `dist_withheld` gives it, with and without resolution.
         for f in rheon_core::DistFamily::ALL {
-            let want: &[&str] = if f.fitted_by_likelihood() {
+            let want_cont: &[&str] = if f.fitted_by_likelihood() {
                 &DIST_WITHHELD
             } else {
                 &NORMAL_WITHHELD
             };
-            assert_eq!(dist_withheld(f), want, "{f:?}");
+            assert_eq!(dist_withheld(f, false), want_cont, "{f:?} cont");
+            assert_eq!(dist_withheld(f, true), &DIST_WITHHELD, "{f:?} res");
         }
     }
 

@@ -94,7 +94,8 @@ MEANING: dict[str, str] = {
     "scale_<t>": (
         "the scale of that fit: the normal's standard deviation, the t's scale as "
         "`scipy.stats.t` has it, the skewed t's standard deviation, or scipy's scale "
-        "for the generalized error distribution, Johnson's SU and the normal inverse Gaussian"
+        "for the generalized error distribution, Johnson's SU, the normal inverse Gaussian, "
+        "lognormal (`exp(μ)`), gamma (`mean / a`) and Weibull"
     ),
     "df_<t>": (
         'the degrees of freedom of the t or skewed t fitted to `<t>` (`family="t"` or '
@@ -106,21 +107,38 @@ MEANING: dict[str, str] = {
     ),
     "gamma_<t>": 'the skew of Johnson\'s SU fitted to `<t>` (`family="johnsonsu"` only)',
     "delta_<t>": 'the tail of Johnson\'s SU fitted to `<t>` (`family="johnsonsu"` only)',
-    "a_<t>": 'the tail of the normal inverse Gaussian fitted to `<t>` (`family="nig"` only)',
+    "a_<t>": (
+        'the tail of the normal inverse Gaussian (`family="nig"`) or the gamma shape '
+        '(`family="gamma"`) fitted to `<t>`'
+    ),
     "b_<t>": 'the skew of the normal inverse Gaussian fitted to `<t>` (`family="nig"` only)',
-    "pit_<t>": "the fit's distribution function at the row's own `<t>`",
-    "log_score_<t>": "the log of the fit's density at the row's own `<t>`",
+    "s_<t>": (
+        "the shape `s` (standard deviation of `ln(y - floc)`) of the lognormal fitted to `<t>` "
+        '(`family="lognormal"` only)'
+    ),
+    "c_<t>": 'the shape `c` of the Weibull distribution fitted to `<t>` (`family="weibull"` only)',
+    "pit_<t>": (
+        "the fit's distribution function at the row's own `<t>`, or mid-PIT "
+        "`½(F(y - h/2) + F(y + h/2))` when `resolution` is set"
+    ),
+    "log_score_<t>": (
+        "the log of the fit's density at the row's own `<t>`, or the interval "
+        "log-probability `ln(F(y + h/2) - F(y - h/2))` when `resolution` is set "
+        "(not comparable with continuous density `log_score_<t>`)"
+    ),
     "withheld_reason_<t>": (
         "why `<t>`'s fit reports nothing on this row: `no_weight`, `min_weight` or "
-        "`degenerate_variance` (a scale of 0); under every family but the normal, "
-        "`not_converged`, or `shape_unidentified`, which leaves `loc_<t>` and `scale_<t>`, "
-        "then the normal's fit (the mean and standard deviation); "
-        "and `infinite` where the fit reports but a value of it is past the float range "
-        "(the t's shortfall at `df_<t>` 1, where its tail has no mean; a quantile at a level so "
-        "near 0 or 1 that it overflows; a log score so far out on a thin tail that it is below "
-        "the most negative double), which nulls that value alone; "
-        'and under `family="nig"`, `level_not_converged` where a quantile level\'s solve did not '
-        "meet its tolerance, which nulls that level's quantile and shortfall alone"
+        "`degenerate_variance` (a scale of 0); under every likelihood-fitted configuration "
+        '(`"t"`, `"skewt"`, `"ged"`, `"johnsonsu"`, `"nig"`, `"weibull"`, or any family with '
+        "`resolution`), `not_converged`, and under the tail/skew families `shape_unidentified`, "
+        "which leaves `loc_<t>` and `scale_<t>`, then the normal's fit (the mean and standard "
+        "deviation); and `infinite` where the fit reports but a value of it is past the float "
+        "range (the t's shortfall at `df_<t>` 1, where its tail has no mean; a quantile at a "
+        "level so near 0 or 1 that it overflows; a log score so far out on a thin tail or "
+        "zero-weight score outside positive support that it is below the most negative double), "
+        'which nulls that value alone; and under `family="nig"`, `level_not_converged` where a '
+        "quantile level's solve did not meet its tolerance, which nulls that level's quantile "
+        "and shortfall alone"
     ),
     "smoothed_coef": (
         "on the row that completes `smooth_lag` observations of a target after an earlier one, "
@@ -411,6 +429,8 @@ ALSO_NULL: dict[str, str] = {
     "delta_<t>": DIST_SHAPE_NULL,
     "a_<t>": DIST_SHAPE_NULL,
     "b_<t>": DIST_SHAPE_NULL,
+    "s_<t>": DIST_SHAPE_NULL,
+    "c_<t>": DIST_SHAPE_NULL,
     "pit_<t>": f"{DIST_SHAPE_NULL}, and where `<t>` is",
     "log_score_<t>": (
         "where `pit_<t>` is, and where it is past the float range "
@@ -1294,6 +1314,8 @@ def stem(
             "delta",
             "a",
             "b",
+            "s",
+            "c",
             "pit",
             "log_score",
             "withheld_reason",

@@ -10,6 +10,7 @@ fn cfg() -> DistFitCfg {
         es_levels: vec![0.05],
         floc: None,
         max_state_bytes: None,
+        resolution: None,
     }
 }
 
@@ -306,6 +307,7 @@ fn the_ged_family_recovers_its_fit_and_reports_its_shape() {
         es_levels: vec![0.05],
         floc: None,
         max_state_bytes: None,
+        resolution: None,
     };
     let mut m = DistFit::new(cfg).unwrap();
     let n = 4_000usize;
@@ -344,6 +346,7 @@ fn the_ged_shortfall_reports_above_the_median() {
         es_levels: levels.clone(),
         floc: None,
         max_state_bytes: None,
+        resolution: None,
     };
     let mut m = DistFit::new(cfg).unwrap();
     let mut reasons = Vec::new();
@@ -393,6 +396,7 @@ fn jsu_cfg(decay: Decay) -> DistFitCfg {
         es_levels: vec![0.05],
         floc: None,
         max_state_bytes: None,
+        resolution: None,
     }
 }
 
@@ -625,6 +629,7 @@ fn a_zero_weight_row_leaves_the_nig_fit_as_it_was() {
 }
 
 mod infinite;
+mod positive;
 
 /// Scaling every weight changes nothing but the weights, down to weights
 /// whose squares are 0 in a double: every family's report under weights
@@ -711,10 +716,14 @@ fn one_far_value_holds_the_nig_until_its_pull_is_within_the_noise() {
 fn no_platform_math_library_is_called() {
     let files = [
         ("dist_fit.rs", include_str!("../dist_fit.rs")),
+        ("fit2.rs", include_str!("fit2.rs")),
         ("fit4.rs", include_str!("fit4.rs")),
+        ("gamma.rs", include_str!("gamma.rs")),
         ("ged.rs", include_str!("ged.rs")),
         ("ged/fit.rs", include_str!("ged/fit.rs")),
         ("johnson_su.rs", include_str!("johnson_su.rs")),
+        ("lattice.rs", include_str!("lattice.rs")),
+        ("lognormal.rs", include_str!("lognormal.rs")),
         ("nig.rs", include_str!("nig.rs")),
         ("skew_t.rs", include_str!("skew_t.rs")),
         ("skewt_fit.rs", include_str!("skewt_fit.rs")),
@@ -722,6 +731,7 @@ fn no_platform_math_library_is_called() {
         ("student_t.rs", include_str!("student_t.rs")),
         ("t_fit.rs", include_str!("t_fit.rs")),
         ("trusted.rs", include_str!("trusted.rs")),
+        ("weibull.rs", include_str!("weibull.rs")),
         ("special.rs", include_str!("../special.rs")),
         ("special/gamma.rs", include_str!("../special/gamma.rs")),
         ("special/normal.rs", include_str!("../special/normal.rs")),

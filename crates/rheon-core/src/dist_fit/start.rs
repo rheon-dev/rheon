@@ -165,10 +165,58 @@ pub(super) trait Likelihood<const N: usize, const P: usize> {
     /// where it is not finite.
     fn info(&self, theta: &[f64; N]) -> Option<[f64; P]>;
     /// The parameter box of the shape's coordinates, `(lo, hi)`; the
-    /// location's and the scale's entries are not read.
+    /// location's and the scale's entries are not read by the default
+    /// [`Likelihood::param_box`].
     fn shape_box(&self) -> ([f64; N], [f64; N]);
+    /// The full parameter box `(lo, hi)` of all `N` stepped coordinates,
+    /// with `floc` fixing coordinate 0 where given. Families without a free
+    /// location coordinate (such as two-parameter positive families) override
+    /// this directly.
+    fn param_box(&self, floc: Option<f64>) -> ([f64; N], [f64; N]) {
+        let (mut lo, mut hi) = self.shape_box();
+        let (l0, h0) = floc.map_or((f64::NEG_INFINITY, f64::INFINITY), |f| (f, f));
+        lo[0] = l0;
+        hi[0] = h0;
+        lo[1] = f64::NEG_INFINITY;
+        hi[1] = f64::INFINITY;
+        (lo, hi)
+    }
     /// The first guess at a location and a standard deviation.
     fn guess(&self, loc: f64, sd: f64) -> Option<[f64; N]>;
+    /// The first guess from the contiguous start buffer of weight `w` and
+    /// Kish ratio `kappa`. The default reads the weighted median and median
+    /// absolute deviation (with mean-AD fallback when `MAD == 0` and
+    /// `kappa < 0.25`) and hands them to [`Likelihood::guess`].
+    fn initial_guess(
+        &self,
+        start: &Start,
+        w: f64,
+        kappa: f64,
+        floc: Option<f64>,
+    ) -> Option<[f64; N]> {
+        let loc = floc.or_else(|| start.median(None))?;
+        let mad = start.median(Some(loc))?;
+        // On distinct (continuous) values, `kappa < 0.25` implies every
+        // row's weight share is `< 0.5`, so `mad == 0` occurs if and only
+        // if the buffer has genuine ties (lattice, zero-inflated, or
+        // constant data) with enough effective weight to fit `N` params.
+        let sd = if mad > 0.0 {
+            SD_PER_MAD * mad
+        } else if kappa < 0.25 {
+            // Fall back to the weighted mean absolute deviation scaled to
+            // the normal SD (`√(π/2) E|y − loc|`), robust to heavy tails
+            // and strictly positive iff the buffer is not constant.
+            let mean_ad: f64 = start
+                .rows
+                .iter()
+                .map(|r| (r[1] / w) * (r[0] - loc).abs())
+                .sum();
+            SD_PER_MEAN_AD * mean_ad
+        } else {
+            0.0
+        };
+        self.guess(loc, sd)
+    }
     /// The gradients, in the stepped coordinates at `θ`, of the quantities
     /// whose standard errors the start holds to [`START_SE`].
     fn pinned(&self, theta: &[f64; N]) -> Vec<[f64; N]>;
@@ -318,6 +366,12 @@ impl Start {
         v.last().map(|r| r[0])
     }
 
+    /// The buffered rows as a contiguous slice (`make_contiguous` called in
+    /// `fit` before `initial_guess`).
+    pub(super) fn rows_slice(&self) -> &[[f64; 2]] {
+        self.rows.as_slices().0
+    }
+
     /// The buffer's weighted log likelihood and score at `θ`.
     fn total<const N: usize, const P: usize>(
         &self,
@@ -355,12 +409,7 @@ impl Start {
         if self.wait > 0 && !(kappa <= self.need) {
             return None;
         }
-        let (mut lo, mut hi) = lik.shape_box();
-        let (l0, h0) = floc.map_or((f64::NEG_INFINITY, f64::INFINITY), |f| (f, f));
-        lo[0] = l0;
-        hi[0] = h0;
-        lo[1] = f64::NEG_INFINITY;
-        hi[1] = f64::INFINITY;
+        let (mut lo, mut hi) = lik.param_box(floc);
         let clamp = |th: &mut [f64; N], lo: &[f64; N], hi: &[f64; N]| {
             for k in 0..N {
                 th[k] = th[k].clamp(lo[k], hi[k]);
@@ -369,28 +418,7 @@ impl Start {
         let mut theta: [f64; N] = if warm {
             std::array::from_fn(|k| self.cand[k])
         } else {
-            let loc = floc.or_else(|| self.median(None))?;
-            let mad = self.median(Some(loc))?;
-            // On distinct (continuous) values, `kappa < 0.25` implies every
-            // row's weight share is `< 0.5`, so `mad == 0` occurs if and only
-            // if the buffer has genuine ties (lattice, zero-inflated, or
-            // constant data) with enough effective weight to fit `N` params.
-            let sd = if mad > 0.0 {
-                SD_PER_MAD * mad
-            } else if kappa < 0.25 {
-                // Fall back to the weighted mean absolute deviation scaled to
-                // the normal SD (`√(π/2) E|y − loc|`), robust to heavy tails
-                // and strictly positive iff the buffer is not constant.
-                let mean_ad: f64 = self
-                    .rows
-                    .iter()
-                    .map(|r| (r[1] / w) * (r[0] - loc).abs())
-                    .sum();
-                SD_PER_MEAN_AD * mean_ad
-            } else {
-                0.0
-            };
-            match lik.guess(loc, sd) {
+            match lik.initial_guess(self, w, kappa, floc) {
                 Some(th) => th,
                 None => {
                     // Back off on a constant or degenerate buffer with

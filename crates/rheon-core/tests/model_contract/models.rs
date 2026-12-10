@@ -606,6 +606,7 @@ fn dist_fit_cfg() -> DistFitCfg {
         es_levels: vec![0.05],
         floc: None,
         max_state_bytes: None,
+        resolution: None,
     }
 }
 

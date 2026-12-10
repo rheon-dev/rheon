@@ -698,14 +698,18 @@ fn extract(
         || join_maybe_par(par, clock, || join_maybe_par(par, session, weight)),
     );
     let (session, session_str) = session?;
+    let (targets, weight) = (targets?, weight?);
+    if !scoring {
+        refusals::check_dist_fit_support(spec, &targets, weight.as_deref(), chunk, layout)?;
+    }
     let prior = prior::extract_prior_column(chunk, spec, scoring)?.map(Arc::new);
     Ok(SpecColumns {
         features: features?,
-        targets: targets?,
+        targets,
         clock: clock?,
         label: label()?,
         session,
-        weight: weight?,
+        weight,
         session_str,
         prior,
     })
@@ -1523,11 +1527,11 @@ use closed_rows::{
     check_closed_row, close_rows, closed_frame, gram_of, spec_bins, spec_cross_lags, spec_lags,
 };
 use inline::{join_maybe_par, map_maybe_par, map_range_maybe_par, map_vec_maybe_par, par};
-pub(crate) use refusals::outside_support;
 #[cfg(test)]
 use refusals::over_budget_message;
 pub(crate) use refusals::{CLOCK_ORDER_HOW_TO, clock_amount};
 use refusals::{backwards_clock, non_finite_step, over_budget, over_state_cap};
+pub(crate) use refusals::{check_dist_fit_formula_support, outside_support};
 
 /// A group leaving the bank, dropped or closed: the bytes it holds reserved
 /// come back. Under a spec that returns each reservation as the refit runs,

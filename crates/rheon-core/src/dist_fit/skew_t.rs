@@ -275,13 +275,20 @@ impl Shape {
 
     /// `P(Z ≤ z)`.
     pub(crate) fn cdf(&self, z: f64) -> f64 {
+        self.cdf_sf(z).0
+    }
+
+    /// `(P(Z ≤ z), P(Z > z))`, exact in both tails.
+    pub(crate) fn cdf_sf(&self, z: f64) -> (f64, f64) {
         let x = self.b * z + self.a;
         if x < 0.0 {
             let q = 1.0 - self.lam;
-            q * self.g_cdf(x / q)
+            let f = q * self.g_cdf(x / q);
+            (f, 1.0 - f)
         } else {
             let q = 1.0 + self.lam;
-            1.0 - q * self.g_cdf(-x / q)
+            let s = q * self.g_cdf(-x / q);
+            (1.0 - s, s)
         }
     }
 

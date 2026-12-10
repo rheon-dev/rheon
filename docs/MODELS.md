@@ -66,7 +66,7 @@ to start with for which question.
 | [`audit`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.audit) · [entry](#audit--what-a-streams-columns-hold) | accumulate | what each column holds, counted in one pass: nulls, NaNs and infinities apart, repeated values, runs, persistence, tails and duplicated columns, and the clock's duplicate stamps and gaps, read back as a table and by `bank.check()` |
 | [`spectral`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.spectral) · [entry](#spectral--how-strong-is-each-cycle) | accumulate | the power of each target at chosen periods, from an exponentially weighted Fourier transform on the clock, read as scipy's periodogram |
 | [`garch`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.garch) · [entry](#garch--how-large-will-the-next-return-be) | step | the GARCH family, a conditional variance for each return series: GARCH(1,1), GJR, EGARCH and FIGARCH, with normal, Student-t or skewed-t innovations, its parameters learned a row at a time after a start fitted by likelihood |
-| [`dist_fit`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.dist_fit) · [entry](#dist_fit--what-values-will-the-target-take) | accumulate | a normal, Student's t, Hansen's skewed t, generalized error, Johnson's SU or normal inverse Gaussian distribution fitted to each target, exponentially weighted, and what it gives each row before the row is learned: quantiles, the lower-tail expected shortfall, the probability integral transform and the log score |
+| [`dist_fit`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.dist_fit) · [entry](#dist_fit--what-values-will-the-target-take) | accumulate | a normal, Student's t, Hansen's skewed t, generalized error, Johnson's SU, normal inverse Gaussian, lognormal, gamma or Weibull distribution fitted to each target, exponentially weighted (continuous density or lattice interval likelihood via `resolution`), and what it gives each row before the row is learned: quantiles, the lower-tail expected shortfall, the probability integral transform and the log score |
 | [`dcc`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.dcc) · [entry](#dcc--how-do-the-correlations-move-from-row-to-row) | step | dynamic conditional correlation and its asymmetric form: the full correlation matrix of a few return series, each standardized by its own GARCH, moving every row, its two or three parameters given or learned a row at a time after a start fitted by quasi-likelihood |
 | [`realized`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.realized) · [entry](#realized--how-much-did-it-move-and-did-it-jump) | accumulate | realized volatility and the jump tests on it, for each return series: realized variance, bipower and tripower variation, tripower quarticity, Barndorff-Nielsen and Shephard's ratio test, and Lee and Mykland's statistic of each return with its flag |
 | [`power_variation`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.power_variation) · [entry](#power_variation--power-variation-and-kernel-weighted-autocovariance) | accumulate | power variation and kernel-weighted autocovariance sums, for each return series: named multipower terms, kernel sums (Bartlett, Parzen, Tukey-Hanning, rectangular; flat-top or centered) and subsampled scales, with their count of returns |
@@ -4881,8 +4881,11 @@ for a t.
 A distribution fitted to each target by weighted maximum likelihood, the
 older rows weighing less by the decay, and what the fit says of each row
 before the row is learned. The family is the normal, Student's t, Hansen's
-skewed t, the generalized error distribution (GED), Johnson's SU or the
-normal inverse Gaussian (NIG).
+skewed t, the generalized error distribution (GED), Johnson's SU, the
+normal inverse Gaussian (NIG), or one of the three positive-support
+families: lognormal, gamma or Weibull. When `resolution` is set, every
+family fits the interval-censored likelihood over bins of width
+`resolution` instead of the continuous density.
 
 Use `dist_fit` when the question is what values a series is likely to take,
 not what its mean will be. It gives a band to hold a reading to, a value at
@@ -5125,16 +5128,82 @@ and its start's rows until it starts, at most its share of
 `max_state_bytes`: on a stream the normal fits, which never rejects the
 normal, that share.
 
-#### Tied and lattice values
+#### Positive families (`lognormal`, `gamma`, `weibull`)
 
-Every family above fits a continuous density to the target values. When at
-least half the buffered rows share one value, as on coarse tick grids or
-zero-inflated series, the median absolute deviation is zero and the start
-falls back to the scaled mean absolute deviation once the Kish sample size
-passes four. On a point mass large enough that a continuous density's
-likelihood grows without bound as the scale approaches zero (such as
-Student's t with more than half the weight at one point), the fit stays
-withheld as `not_converged` rather than collapsing.
+`family="lognormal"`, `family="gamma"` and `family="weibull"` fit
+positive-support distributions with fixed lower bound `loc = floc`, which
+defaults to `0.0` when `floc` is omitted. Each matches scipy's
+parameterization (`scipy.stats.lognorm`, `scipy.stats.gamma`,
+`scipy.stats.weibull_min` with `floc=...`):
+
+- **`lognormal`** writes `loc_<t>` (`floc`), `scale_<t>` (`exp(μ)`) and
+  `s_<t>` (the standard deviation of `ln(y − floc)`). Without `resolution`,
+  the fit is an exact one-pass Welford recursion on `ln(y − floc)` with no
+  start buffer (32 bytes per target). Quantiles are
+  `floc + exp(μ + s Φ⁻¹(p))`, and lower expected shortfall is
+  `floc + exp(μ + ½ s²) Φ(Φ⁻¹(α) − s) / α` (switched to the normal Mills
+  ratio in the deep left tail to avoid underflow).
+- **`gamma`** writes `loc_<t>` (`floc`), `scale_<t>` (`mean(y − floc) / a`)
+  and `a_<t>` (shape). Without `resolution`, the fit keeps two exact
+  one-pass Welford states on `x = y − floc` and `ln x` (64 bytes per
+  target, no start buffer). It solves the strictly concave 1D
+  maximum-likelihood equation `ln a − ψ(a) = ln(mean(x)) − mean(ln x)` to
+  machine precision in `1/a`. Quantiles use the inverse regularized
+  incomplete gamma function and lower expected shortfall is
+  `floc + a · scale · P(a + 1, q_α / scale) / α`.
+- **`weibull`** writes `loc_<t>` (`floc`), `scale_<t>` and `c_<t>` (shape).
+  It fits `θ = (ln scale, ln c)` by 2D weighted maximum likelihood using the
+  shared start buffer and recursive Newton steps. The expected Fisher
+  information is closed (`c²`, `−c(1 − γ_E)`, `π²/6 + (1 − γ_E)²`), and
+  convergence uses the trusted-share check (112 bytes steady-state beyond
+  the 32-byte moments, plus the start buffer before the start). Quantiles
+  and `pit` are closed (`floc + scale (−ln(1 − p))^(1/c)` and
+  `1 − exp(−((y − floc)/scale)^c)`), and lower expected shortfall uses the
+  regularized incomplete gamma function.
+
+**Support refusal.** On learning calls (`fit_predict` / `update`), any row
+with positive weight whose target satisfies `y <= floc` (or `y < floc` when
+`resolution` is set) is refused before any stream steps, leaving the bank
+unmutated. The error names the offending row and both remedies: set `floc`
+below the data, or give the row weight 0 (to score it without learning).
+Rows with weight 0 and `ModelBank.predict` calls are never refused; out of
+support they score `pit = 0.0` and `log_score = null` with
+`withheld_reason_<t> = "infinite"`.
+
+#### Tied values and lattice `resolution`
+
+Without `resolution`, every family fits a continuous density to the target
+values. When at least half the buffered rows share one value, as on coarse
+tick grids or zero-inflated series, the median absolute deviation is zero
+and the start falls back to the scaled mean absolute deviation once the
+Kish sample size passes four. On a point mass large enough that a
+continuous density's likelihood grows without bound as the scale approaches
+zero (such as Student's t with more than half the weight at one point), the
+fit stays withheld as `not_converged` rather than collapsing.
+
+When `resolution` (`h > 0`, finite) is given, every family — including
+`normal`, `lognormal` and `gamma` — maximizes the weighted interval-censored
+log-likelihood over bins of width `h`:
+
+```
+Σ ω_i ln(F(y_i + h/2) − F(y_i − h/2))
+```
+
+clamping the lower endpoint at `floc` for positive families, so `y == floc`
+is legal and carries the boundary-bin probability `F(floc + h/2)` (upper
+tail differences use the survival function `S(y − h/2) − S(y + h/2)` to
+avoid cancellation). Under `resolution`:
+
+- `pit_<t>` reports the mid-PIT `½(F(y − h/2) + F(y + h/2))`.
+- `log_score_<t>` reports the discrete interval log-probability
+  `ln(F(y + h/2) − F(y − h/2))`. **Interval `log_score_<t>` is not
+  comparable with continuous log-density `log_score_<t>` from a fit without
+  `resolution`** — compare `log_score` only among models using the same
+  `resolution` (or all continuous).
+- `quantiles` and `es_levels` remain on the latent continuous scale.
+- Because interval MLE has no closed form, `normal`, `lognormal` and `gamma`
+  under `resolution` use the same 2D likelihood start buffer and
+  trusted-share convergence check as `weibull`.
 
 #### Example
 

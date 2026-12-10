@@ -13,15 +13,17 @@ fn fam_cfg(family: DistFamily, cap: Option<u64>) -> DistFitCfg {
         es_levels: vec![0.05],
         floc: None,
         max_state_bytes: cap,
+        resolution: None,
     }
 }
 
-const FITTED: [DistFamily; 5] = [
+const FITTED: [DistFamily; 6] = [
     DistFamily::StudentT,
     DistFamily::SkewT,
     DistFamily::Ged,
     DistFamily::JohnsonSu,
     DistFamily::Nig,
+    DistFamily::Weibull,
 ];
 
 /// A start's rows, one a row a target, before it has found a fit: what the
@@ -46,9 +48,17 @@ fn the_held_state_is_the_fixed_bytes_and_the_buffered_rows() {
             );
         }
     }
-    // The normal's state is its settings'.
-    let m = DistFit::new(fam_cfg(DistFamily::Normal, None)).unwrap();
-    assert_eq!(m.held_state(), None);
+    // Exact one-pass families (normal, lognormal, gamma without resolution) hold no start buffer.
+    for family in [DistFamily::Normal, DistFamily::Lognormal, DistFamily::Gamma] {
+        let m = DistFit::new(fam_cfg(family, None)).unwrap();
+        assert_eq!(m.held_state(), None, "{family:?}");
+        // Adding lattice `resolution` turns them into likelihood-fitted models.
+        let mut rcfg = fam_cfg(family, None);
+        rcfg.resolution = Some(0.1);
+        let fixed = 3 * rcfg.target_bytes() + 16;
+        let rm = DistFit::new(rcfg.clone()).unwrap();
+        assert_eq!(rm.held_state(), Some((fixed, rcfg.cap())), "{family:?}+res");
+    }
 }
 
 /// The start's rows are counted by family and by target: each target's own
@@ -93,6 +103,7 @@ fn a_cap_set_on_a_running_group_trims_every_start_buffer() {
         kept.extend(m.ged.iter_mut().map(|f| f.start_mut().total));
         kept.extend(m.jsu.iter_mut().map(|f| f.start_mut().total));
         kept.extend(m.nig.iter_mut().map(|f| f.start_mut().total));
+        kept.extend(m.fit2.iter_mut().map(|f| f.start_mut().total));
         assert_eq!(kept, vec![Some(5.0); 3], "{family:?}");
     }
 }

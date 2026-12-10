@@ -2353,15 +2353,16 @@ pub fn gmm_cfg(spec: &Spec, decay: Decay) -> Result<rheon_core::GmmCfg, String> 
 
 /// A `dist_fit` spec's [`rheon_core::DistFitCfg`] at one decay: one fit a
 /// target, the normal family unless the spec names another (Student's t,
-/// Hansen's skewed t, the GED, Johnson's SU or the normal inverse Gaussian).
-/// The levels,
-/// `floc` and `min_weight` are the model's own to check.
+/// Hansen's skewed t, the GED, Johnson's SU, the normal inverse Gaussian,
+/// lognormal, gamma or Weibull). The levels, `floc`, `resolution` and
+/// `min_weight` are the model's own to check.
 pub fn dist_fit_cfg(spec: &Spec, decay: Decay) -> Result<rheon_core::DistFitCfg, String> {
     let ModelKind::DistFit {
         family,
         quantiles,
         es_levels,
         floc,
+        resolution,
     } = &spec.model
     else {
         return Err(not_a(spec, "dist_fit_cfg", "dist_fit"));
@@ -2369,8 +2370,9 @@ pub fn dist_fit_cfg(spec: &Spec, decay: Decay) -> Result<rheon_core::DistFitCfg,
     let name = family.as_deref().unwrap_or("normal");
     let Some(family) = rheon_core::DistFamily::from_name(name) else {
         return Err(format!(
-            "dist_fit: family must be \"normal\", \"t\", \"skewt\", \"ged\", \"johnsonsu\" or \
-             \"nig\", but it is {name:?}. Use one of those words."
+            "dist_fit: family must be \"normal\", \"t\", \"skewt\", \"ged\", \"johnsonsu\", \
+             \"nig\", \"lognormal\", \"gamma\" or \"weibull\", but it is {name:?}. Use one of \
+             those words."
         ));
     };
     let cfg = rheon_core::DistFitCfg {
@@ -2385,6 +2387,7 @@ pub fn dist_fit_cfg(spec: &Spec, decay: Decay) -> Result<rheon_core::DistFitCfg,
         // (review 2026-12-05, IMP-06: each half-life of a grid read the
         // whole cap beside the held rows).
         max_state_bytes: spec.model_state_cap(),
+        resolution: *resolution,
     };
     cfg.validate()?;
     Ok(cfg)

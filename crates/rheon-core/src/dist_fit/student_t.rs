@@ -334,6 +334,17 @@ pub(crate) fn cdf(z: f64, eta: f64) -> f64 {
     if z < 0.0 { tail } else { 1.0 - tail }
 }
 
+/// `(P(Z ≤ z), P(Z > z))`, exact in both tails.
+pub(crate) fn cdf_sf(z: f64, eta: f64) -> (f64, f64) {
+    if z < 0.0 {
+        let f = cdf(z, eta);
+        (f, 1.0 - f)
+    } else {
+        let s = cdf(-z, eta);
+        (1.0 - s, s)
+    }
+}
+
 /// The quantile `t` with `P(Z ≤ t) = p`, `p` in `(0, 1)`.
 pub(crate) fn ppf(p: f64, eta: f64) -> f64 {
     if eta == 0.0 {

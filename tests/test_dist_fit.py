@@ -515,3 +515,141 @@ def test_lattice_and_half_tied_streams_start_without_mad_zero_stall_or_quadratic
     df_const = pl.DataFrame({"y": np.zeros(500)})
     out_c = rp.ModelBank([s_t]).fit_predict(df_const)["m"].struct.unnest()
     assert (out_c["withheld_reason_y"].slice(1) == "degenerate_variance").all()
+
+
+@pytest.mark.parametrize("family", ["lognormal", "gamma", "weibull"])
+def test_positive_family_support_refusal_remedies_and_zero_weight_exemption(
+    family: str,
+) -> None:
+    # Continuous positive family refuses positive-weight y <= floc (including y == floc),
+    # names the row and BOTH remedies (set floc, or give the row weight 0), and leaves
+    # the bank completely unmutated.
+    spec = rp.spec.dist_fit("m", targets=["y"], family=family, half_life=100.0)  # type: ignore[arg-type]
+    bank = rp.ModelBank([spec])
+    good = pl.DataFrame({"y": [1.0, 2.0, 3.0, 4.0]})
+    bank.fit_predict(good)
+    snap = bank.save_bytes()
+
+    for bad_val in (0.0, -1.5):
+        bad_chunk = pl.DataFrame({"y": [1.5, 2.5, bad_val, 3.5]})
+        with pytest.raises(ValueError) as exc:
+            bank.fit_predict(bad_chunk)
+        msg = str(exc.value)
+        assert "row 2" in msg, msg
+        assert "floc" in msg, msg
+        assert "weight 0" in msg, msg
+        assert bank.save_bytes() == snap
+
+    # Explicit floc shifts the boundary cleanly.
+    spec_shifted = rp.spec.dist_fit("m", targets=["y"], family=family, floc=-2.0, half_life=100.0)  # type: ignore[arg-type]
+    out_sh = rp.ModelBank([spec_shifted]).fit_predict(pl.DataFrame({"y": [-1.5, 0.0, 1.5, 3.0]}))
+    assert out_sh["m"].struct.field("loc_y").drop_nulls().to_list() or family == "weibull"
+
+    # Weight == 0 row with y <= floc (including row 0!) is NEVER refused and does not mutate fit.
+    spec_w = rp.spec.dist_fit(
+        "m",
+        targets=["y"],
+        family=family,
+        weight="w",
+        half_life=float("inf"),  # type: ignore[arg-type]
+    )
+    rng = np.random.default_rng(19)
+    pos = np.exp(0.3 + 0.5 * rng.standard_normal(200))
+    df_w = pl.DataFrame(
+        {
+            "y": np.concatenate([[0.0], pos, [0.0, -2.0]]),
+            "w": np.concatenate([[0.0], np.ones(len(pos)), [0.0, 0.0]]),
+        }
+    )
+    out_w = rp.ModelBank([spec_w]).fit_predict(df_w)["m"].struct.unnest()
+    # Last two zero-weight out-of-support rows score pit=0, log_score=null, reason="infinite".
+    for idx in (-2, -1):
+        assert out_w["pit_y"][idx] == 0.0
+        assert out_w["log_score_y"][idx] is None
+        assert out_w["withheld_reason_y"][idx] == "infinite"
+
+    # ModelBank.predict on y <= floc is NEVER refused.
+    bank2 = rp.ModelBank([spec])
+    bank2.fit_predict(pl.DataFrame({"y": pos}))
+    pred_out = bank2.predict(pl.DataFrame({"y": [0.0, -5.0, 1.5]}))["m"].struct.unnest()
+    assert pred_out["pit_y"][0] == 0.0
+    assert pred_out["log_score_y"][0] is None
+    assert pred_out["withheld_reason_y"][0] == "infinite"
+    assert pred_out["pit_y"][1] == 0.0
+
+
+@pytest.mark.parametrize("family", ["lognormal", "gamma", "weibull"])
+def test_positive_family_with_resolution_accepts_floc_and_refuses_below(family: str) -> None:
+    spec = rp.spec.dist_fit(
+        "m",
+        targets=["y"],
+        family=family,  # type: ignore[arg-type]
+        floc=1.0,
+        resolution=0.5,
+        half_life=float("inf"),
+    )
+    # y == floc is legal under resolution and learns cleanly.
+    ok_df = pl.DataFrame({"y": [1.0, 1.5, 2.0, 1.0, 2.5, 3.0] * 40})
+    out = rp.ModelBank([spec]).fit_predict(ok_df)["m"].struct.unnest()
+    assert out["loc_y"].drop_nulls().to_list()[-1] == 1.0
+
+    # y < floc on positive-weight row is refused naming row and both remedies.
+    bank = rp.ModelBank([spec])
+    with pytest.raises(ValueError) as exc:
+        bank.fit_predict(pl.DataFrame({"y": [1.0, 1.5, 0.99]}))
+    msg = str(exc.value)
+    assert "row 2" in msg, msg
+    assert "floc" in msg, msg
+    assert "weight 0" in msg, msg
+
+    # Formula target resolving <= floc is refused with both remedies.
+    fwd_expr = (rp.ops.ewm_mean("y", half_life=5.0, window_size=2.0, reverse=True) - 10.0).alias(
+        "fwd"
+    )
+    spec_f = rp.spec.dist_fit(
+        "m",
+        targets=[fwd_expr],
+        family=family,  # type: ignore[arg-type]
+        embargo=2.0,
+        half_life=float("inf"),
+    )
+    with pytest.raises(ValueError) as exc_f:
+        rp.ModelBank([spec_f]).fit_predict(pl.DataFrame({"y": [5.0, 6.0, 7.0, 8.0, 9.0, 10.0]}))
+    msg_f = str(exc_f.value)
+    assert "floc" in msg_f and "weight 0" in msg_f, msg_f
+
+
+def test_resolution_validation_spec_roundtrip_and_withheld_categories() -> None:
+    for bad in (0.0, -0.25, float("nan"), float("inf"), float("-inf")):
+        with pytest.raises(ValueError, match="resolution"):
+            rp.ModelBank([rp.spec.dist_fit("m", targets=["y"], resolution=bad, half_life=50.0)])
+
+    # Spec round-trip omits resolution when None, preserves when set.
+    s_plain = rp.spec.dist_fit("m", targets=["y"], family="gamma", half_life=50.0)
+    assert "resolution" not in s_plain["model"]
+    assert rp.ModelBank([s_plain]).specs[0] == s_plain
+
+    s_res = rp.spec.dist_fit("m", targets=["y"], family="gamma", resolution=0.5, half_life=50.0)
+    assert s_res["model"]["resolution"] == 0.5
+    assert rp.ModelBank([s_res]).specs[0] == s_res
+
+    # Chunks + save/load bit-identity for positive families and resolution.
+    rng = np.random.default_rng(77)
+    y_pos = np.maximum(0.0, np.round(np.exp(0.4 + 0.6 * rng.standard_normal(400)) / 0.5) * 0.5)
+    df_pos = pl.DataFrame({"y": y_pos + 0.1})
+    df_lat = pl.DataFrame({"y": y_pos})
+    for fam, res, frame in [
+        ("lognormal", None, df_pos),
+        ("gamma", None, df_pos),
+        ("weibull", None, df_pos),
+        ("normal", 0.5, df_lat),
+        ("gamma", 0.5, df_lat),
+        ("weibull", 0.5, df_lat),
+    ]:
+        spec = rp.spec.dist_fit("m", targets=["y"], family=fam, resolution=res, half_life=200.0)  # type: ignore[arg-type]
+        whole = rp.ModelBank([spec]).fit_predict(frame)["m"]
+        b = rp.ModelBank([spec])
+        p1 = b.fit_predict(frame.head(173))["m"]
+        b2 = rp.ModelBank.load_bytes(b.save_bytes())
+        p2 = b2.fit_predict(frame.slice(173))["m"]
+        assert pl.concat([p1, p2]).equals(whole), (fam, res)

@@ -6081,6 +6081,7 @@ fn dist_fit_model() -> DistFit {
             es_levels: vec![0.05],
             floc: None,
             max_state_bytes: None,
+            resolution: None,
         })
         .unwrap()
     }

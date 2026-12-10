@@ -31,23 +31,36 @@ read from the fit before the row is learned, so each is a forecast of
 that row.
 
 1. **Name the column in `targets`.**
-2. **Choose the family by the tails.** Keep the default `"normal"` where
-   the tails are a normal's. Give `"t"`, Student's t, where they are
-   heavier, as a return's are: its learned degrees of freedom, `df_<t>`,
-   say how heavy, the lower the heavier. Give `"skewt"`, `"johnsonsu"` or
-   `"nig"` where one tail is longer than the other, and `"ged"` where the
-   tails may be lighter than a normal's.
+2. **Choose the family by the support and tails.** Keep the default
+   `"normal"` where the tails are a normal's. Give `"t"`, Student's t, where
+   they are heavier, as a return's are: its learned degrees of freedom,
+   `df_<t>`, say how heavy, the lower the heavier. Give `"skewt"`,
+   `"johnsonsu"` or `"nig"` where one tail is longer than the other, and
+   `"ged"` where the tails may be lighter than a normal's. For positive
+   series such as durations, volumes or spreads, give `"lognormal"`,
+   `"gamma"` or `"weibull"`, whose lower bound is `floc` (`0.0` by default).
 3. **List the levels in `quantiles` and `es_levels`.** `quantiles=[0.01]`
    writes `q0.01_<t>`, the 1% quantile, and `es_levels=[0.01]` writes
    `es0.01_<t>`, the mean of the values below it, the expected shortfall.
-4. **Give `floc=0.0` for a series whose mean is taken to be 0,** such as a
-   daily return. The fit then reads the size of the values alone.
-5. **Give `half_life`** in rows, or in the clock's units, so the fit
+4. **Set `floc` when the location or lower bound is known.** Give `floc=0.0`
+   for a return series whose mean is taken to be 0. On `"lognormal"`,
+   `"gamma"` and `"weibull"`, `floc` defaults to `0.0` and fixes the lower
+   bound of the support; positive-weight rows at or below `floc` are refused
+   unless `resolution` is set (which allows `y == floc`).
+5. **Give `resolution` for quantized or tick-grid targets.** Setting
+   `resolution=tick` fits the interval likelihood `F(y + tick/2) − F(y − tick/2)`
+   instead of a continuous density, reports mid-PIT in `pit_<t>` and
+   interval log-probability in `log_score_<t>` (not comparable with
+   continuous density `log_score_<t>`), and keeps `quantiles` and
+   `es_levels` on the latent continuous scale.
+6. **Give `half_life`** in rows, or in the clock's units, so the fit
    follows a series whose spread changes.
-6. **Run the query, and read the fields for each target.** Under every
-   family but the normal, a row is withheld as `not_converged` until the
-   fit's start, about 30 to 50 rows of equal weight. Its shape is withheld
-   as `shape_unidentified` while the tails cannot be told from a normal's.
+7. **Run the query, and read the fields for each target.** Under iterative
+   likelihood configurations (`"t"`, `"skewt"`, `"ged"`, `"johnsonsu"`,
+   `"nig"`, `"weibull"`, or any family with `resolution`), a row is withheld
+   as `not_converged` until the fit's start, about 30 to 50 rows of equal
+   weight. On tail/skew families, the shape is withheld as
+   `shape_unidentified` while the tails cannot be told from a normal's.
 
 This code draws 20,000 returns from Student's t with 4 degrees of freedom,
 whose scale doubles halfway, and fits a normal and a t to them:
@@ -145,6 +158,7 @@ mean log score says the same of the whole distribution.
 | `not_converged` scattered over every stretch | a `half_life` so short that sampling noise moves the fit | lengthen `half_life`; at about 20 rows the t withheld about a tenth of its rows, at 200 almost none |
 | `es<level>_<t>` null with `withheld_reason_<t>` `infinite` | under the t at `df_<t>` 1 the tail has no mean | read the quantile, or fit a lighter-tailed family |
 | `degenerate_variance` | every value learned was the same, or equal to `floc` | check the column, or leave `floc` out |
+| error saying a value is outside a positive family's support | a positive-weight row has `y <= floc` (or `y < floc` with `resolution`) | set `floc` below the data, give the row weight 0 to score without learning, or set `resolution` if values rounded to `floc` |
 
 Every parameter is in `dist_fit`'s
 [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.dist_fit),

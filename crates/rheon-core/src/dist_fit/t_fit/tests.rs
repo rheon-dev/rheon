@@ -14,6 +14,7 @@ fn cfg(half_life: f64) -> DistFitCfg {
         es_levels: vec![0.05],
         floc: None,
         max_state_bytes: None,
+        resolution: None,
     }
 }
 

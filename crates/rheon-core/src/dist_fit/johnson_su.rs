@@ -87,6 +87,12 @@ pub(super) fn cdf(x: f64, theta: &Theta) -> f64 {
     norm_cdf(u)
 }
 
+/// `(F(x), S(x))`, exact in both tails.
+pub(super) fn cdf_sf(x: f64, theta: &Theta) -> (f64, f64) {
+    let (_, _, u, _, _, _) = transform(x, theta);
+    (norm_cdf(u), norm_cdf(-u))
+}
+
 /// The quantile at `p`, `ξ + λ sinh((Φ⁻¹(p) − γ)/δ)`.
 pub(super) fn ppf(p: f64, theta: &Theta) -> f64 {
     let lam = libm::exp(theta[1]);
@@ -289,6 +295,10 @@ impl<const MEAN: bool> Family4 for JsuFamily<MEAN> {
 
     fn eval_natural(y: f64, natural: &Theta) -> (f64, [f64; 4]) {
         (log_density(y, natural), scores(y, natural))
+    }
+
+    fn cdf_sf_natural(x: f64, natural: &Theta) -> (f64, f64) {
+        cdf_sf(x, natural)
     }
 
     fn jacobian_at(phi: &Theta) -> [[f64; 4]; 4] {

@@ -138,6 +138,29 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Added
 
+- **Positive families (`"lognormal"`, `"gamma"`, `"weibull"`) and lattice
+  `resolution` on `dist_fit`** (PLAN 610): `dist_fit` adds three
+  positive-support families with fixed lower bound `loc = floc` (default
+  `0.0`), matching `scipy.stats.lognorm` (`s_<t>`, `scale = exp(μ)`),
+  `scipy.stats.gamma` (`a_<t>`, `scale = mean / a`) and
+  `scipy.stats.weibull_min` (`c_<t>`, `scale`). Without `resolution`,
+  `"lognormal"` (32 bytes/target) and `"gamma"` (64 bytes/target) are exact
+  one-pass weighted MLEs with no start buffer; `"weibull"` fits `(ln scale,
+  ln c)` recursively with closed-form expected Fisher information and the
+  shared start buffer and trusted-share convergence check (160 bytes/target
+  steady-state). Positive-weight learning rows with `y <= floc` (or
+  `y < floc` with `resolution`) are refused before any stream steps, naming
+  the row and both remedies (`set floc`, or `give the row weight 0`); rows
+  of weight 0 and `ModelBank.predict` are never refused. Setting a positive
+  finite `resolution` (`h > 0`) fits the interval-censored likelihood
+  `Σ ω_i ln(F(y_i + h/2) - F(y_i - h/2))` across all nine families (clamping
+  the lower endpoint at `floc` on positive families so `y == floc` is legal
+  and carries mass `F(floc + h/2)`), reporting mid-PIT in `pit_<t>` and
+  interval log-probability in `log_score_<t>` (not comparable with continuous
+  density `log_score_<t>`) while keeping `quantiles` and `es_levels` on the
+  latent continuous scale. Every existing `v73` state fixture keeps its exact
+  bytes (`SCHEMA_VERSION` remains `73`). Moves no existing output.
+
 - **`rp.stream.merge(group_close="monotone")`** (PLAN 595; review 584,
   P6-10): where the `group` key only grows in the merged rows, such as a
   day, a row of a greater key closes every group below it, its last clock,

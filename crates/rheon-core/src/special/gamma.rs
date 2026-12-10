@@ -413,7 +413,7 @@ pub(super) fn temme_pq(a: f64, x: f64) -> (f64, f64) {
 }
 
 /// `(P(a, x), Q(a, x))`.
-pub(super) fn gamma_pq(a: f64, x: f64) -> (f64, f64) {
+pub(crate) fn gamma_pq(a: f64, x: f64) -> (f64, f64) {
     if a.is_nan() || x.is_nan() || a < 0.0 || x < 0.0 {
         return (f64::NAN, f64::NAN);
     }

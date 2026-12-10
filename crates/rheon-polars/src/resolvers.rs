@@ -465,6 +465,7 @@ fn outside_support_of_formulas(
                     spec.name, names[j], row[j], r.seqs[i]
                 );
             }
+            crate::bank::check_dist_fit_formula_support(spec, row, names, r.seqs[i])?;
         }
     }
     Ok(())

@@ -177,3 +177,51 @@ shard merge. If your task needs one of them, say so in section 6.
 
 ## 6. Questions and results (the agent writes here)
 
+### Section 3.1 — PLAN 610: Positive families (`lognormal`, `gamma`, `weibull`) and lattice `resolution` in `dist_fit`
+
+- **Status:** `done` (two separate commits on `delegate/2026-12-09`: feature commit + separate `v73` state-fixture freeze commit). `SCHEMA_VERSION` stays `73`; every pre-existing `v73` state fixture keeps its exact bytes (`59/59` `state_fixtures` pass untouched).
+- **Implemented per §3.1 settled decisions:**
+  - Families in exact order: `lognormal` (`s_<t>`, `loc=floc`, `scale=exp(μ)`, exact one-pass `O(1)` weighted MLE on `ln(y - floc)`), `gamma` (`a_<t>`, `loc=floc`, `scale=mean/a`, exact one-pass `O(1)` weighted MLE via two `EwDiag`s + safeguarded Newton in `1/a`), `weibull` (`c_<t>`, `loc=floc`, `scale=scale`, 2D `(ln scale, ln c)` recursive Newton/Fisher with closed-form expected Fisher information `c²`, `−c(1 − γ_E)`, `π²/6 + (1 − γ_E)²`). Left out `exponential` and `invgauss`. Default `floc = 0.0` on positive families.
+  - Positive-weight support refusal (`y <= floc` continuous, `y < floc` with `resolution`) wired in `crates/rheon-polars/src/bank/refusals.rs`, `bank.rs`, `resolvers.rs`; names offending row and both remedies (`set floc`, or `give the row weight 0`) and leaves the bank unmutated. `weight == 0` rows and `ModelBank.predict` are never refused (out-of-support rows score `pit = 0.0`, `log_score = null`, `withheld_reason_<t> = "infinite"`).
+  - Lattice `resolution: float | None = None` across all nine families: validates finite `> 0.0`, maximizes interval likelihood `Σ ω_i ln(F(y_i + h/2) - F(y_i - h/2))` (clamped at `floc` for positive families so `y == floc` is legal and carries mass `F(floc + h/2)`), emits mid-PIT in `pit_<t>` and interval log-probability in `log_score_<t>` (documented as not comparable with continuous density `log_score_<t>`), and keeps `quantiles` and `es_levels` on the latent continuous scale.
+  - Cross-platform `libm` math audited (`libm_audit.rs` + `no_platform_math_library_is_called`).
+- **Oracles & verification:**
+  - Rust unit tests (`dist_fit`, `positive_tests`, `state_tests`, `libm_audit`, `golden`, `state_fixtures`, `model_contract dist_fit`): all passing, including `crate::oracle::solve`, `Fit2::exact_decrement`, `2^-664` weight-scaling bit-identity, chunk + msgpack save/restore bit-identity, and damaged-state restore checks.
+  - Python `scipy` second-opinion tests (`tests/test_second_opinion_dist.py`):
+    - `lognormal` (`floc=None` and `-2.5`): matches `scipy.stats.lognorm.fit` to `< 1e-12`, `ppf` to `< 1e-11`, numerical `quad` ES to `< 1e-9`, `cdf`/`logpdf` to `< 1e-12`.
+    - `gamma` (`a = 0.45, 1.0, 6.0`, `floc = None, 1.25, -2.0`): matches `scipy.stats.gamma.fit` to `< 1e-7`, `ppf` to `< 1e-9`, numerical `quad` ES to `< 1e-8`, `cdf`/`logpdf` to `< 1e-11`.
+    - `weibull` (`c = 0.75, 2.2`, `floc = None, -1.5`): matches `scipy.stats.weibull_min.fit` within `< 1.5%` (batch LL gap `< 0.5` nats on 2,500 rows), `ppf` to `< 1e-11`, numerical `quad` ES to `< 1e-8`, `cdf`/`logpdf` to `< 1e-12`.
+    - `resolution` (`normal` `h=1.0`, coarse `t(4)` `h=2.0`, `lognormal` `h=0.5`, `gamma` `h=0.5`/`floc=1.0`, `weibull` `h=0.5`, all positive cases with >30 boundary zeros at `floc`): matches `scipy.optimize.minimize` on exact scipy CDF/SF interval likelihood (`LL` gap `< 1.5` nats on 2,500 rows), mid-PIT to `< 1e-10`, interval `log_score` to `< 1e-10`, continuous `ppf` to `< 1e-9`, numerical `quad` ES to `< 1e-7`.
+- **Measured x86-64 cost (release build, `rheon-core` 1 target, `quantiles=[0.05, 0.95]`, `es_levels=[0.05]`, `half_life=200`, `taskset -c 0 nice -n 10`, 6 interleaved ABBA rounds):**
+  - **Host:** `AMD EPYC 9B14` (x86-64, 4 vCPUs, 15 GiB RAM); `uptime` load `1.21, 1.83, 2.82` -> `4.04, 3.73, 3.21`. **Note:** arm64 timing is owed by the coordinator.
+  - **Existing families (`648b6ec56` vs PLAN 610 — zero slowdown in both layouts):**
+
+| Family | Identical-binary control (`base/base`) | Default ratio (`head/base`) | Aligned-64 ratio (`head/base`) | Base -> Head median (default, ns/row) | Msgpack / `target_bytes` (1 target) |
+|---|---:|---:|---:|---:|---:|
+| `normal` | 1.0118 | 0.9735 | 0.9789 | 469.8 -> 457.4 | 241 B / 32 B (`held_state=None`) |
+| `t` | 0.9935 | 0.9935 | 1.0094 | 12,610.7 -> 12,528.5 | 479 B / 192 B (`held=208 B`) |
+| `skewt` | 1.0372 | 0.9654 | 0.9436 | 21,016.0 -> 20,289.5 | 546 B / 256 B (`held=272 B`) |
+| `ged` | 1.0210 | 0.9860 | 1.0046 | 20,493.5 -> 20,207.6 | 486 B / 192 B (`held=208 B`) |
+| `johnsonsu` | 0.9865 | 1.0064 | 0.9910 | 7,199.6 -> 7,245.5 | 680 B / 368 B (`held=384 B`) |
+| `nig` | 1.0059 | 0.9939 | 1.0216 | 157,150.9 -> 156,190.4 | 679 B / 368 B (`held=384 B`) |
+
+  - **New families & lattice `resolution` (steady state after 2,000 warmup rows, 1 target):**
+
+| Case | Default median (ns/row) | Aligned-64 median (ns/row) | Msgpack bytes | `target_bytes` / `held_state` |
+|---|---:|---:|---:|---|
+| `lognormal` | 619.5 | 585.2 | 244 B | 32 B / `None` (no start buffer) |
+| `gamma` | 9,205.6 | 8,660.6 | 309 B | 64 B / `None` (no start buffer) |
+| `weibull` | 1,151.7 | 1,049.6 | 460 B | 160 B / `Some((176, 262144))` |
+| `weibull` (`resolution=0.5`) | 6,817.2 | 6,872.1 | 480 B | 160 B / `Some((176, 262144))` |
+| `normal` (`resolution=1.0`) | 11,747.7 | 11,041.8 | 479 B | 160 B / `Some((176, 262144))` |
+| `lognormal` (`resolution=0.5`) | 20,041.6 | 22,740.7 | 482 B | 160 B / `Some((176, 262144))` |
+| `gamma` (`resolution=0.5`) | 56,014.0 | 54,019.2 | 478 B | 160 B / `Some((176, 262144))` |
+| `t` (`resolution=2.0`, coarse) | 1,683,683.7 | 1,616,925.4 | 499 B | 192 B / `Some((208, 262144))` |
+
+  - Note on `t` (`resolution=2.0`): `t_fit::State` keeps its existing `v73` layout without a cached lattice Fisher matrix, so coarse grids (`h >= 0.15 * scale`) recompute `phase_avg_info` on `status_lattice` and `learn_lattice`; fine grids (`h < 0.15 * scale`) short-circuit immediately to the closed-form continuous Fisher information.
+- **Note for coordinator:**
+  - Fixed a pre-existing `writing_checks.py` retired-vocabulary hit on `docs/README.md:292` (`the CLI's` -> `the command line's`, introduced in `648b6ec56`) so `scripts/writing_checks.py check` and `tests/test_writing_checks.py` pass with zero failures.
+  - Pre-existing `clippy::needless_range_loop` under `rustc 1.100.1` in `crates/rheon-core/src/ewclass/shrink_tests.rs:298` (left untouched outside PLAN 610).
+  - Pre-existing `tests/test_check.py` failures on `conformal_delay` (3 tests for `ewridge`/`sgd` under PLAN 603's `conformal_rate="auto"` default on base `2bab3ed55`, left untouched outside PLAN 610); all other `15,916` tests in `scripts/quick.sh --base 2bab3ed55 --extended` (including every Rust `rheon-core` + `rheon-polars` test with `--include-ignored`, all 120 oracle hash guards, and `test_cli_every_kind.py`) pass.
+
+

@@ -6809,6 +6809,7 @@ fn dist_fit_cfg(floc: Option<f64>) -> DistFitCfg {
         es_levels: vec![0.05],
         floc,
         max_state_bytes: None,
+        resolution: None,
     }
 }
 

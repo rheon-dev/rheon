@@ -17,10 +17,21 @@ def dist_fit(
     name: str,
     *,
     targets: TargetList,
-    family: Literal["normal", "t", "skewt", "ged", "johnsonsu", "nig"] = "normal",
+    family: Literal[
+        "normal",
+        "t",
+        "skewt",
+        "ged",
+        "johnsonsu",
+        "nig",
+        "lognormal",
+        "gamma",
+        "weibull",
+    ] = "normal",
     quantiles: list[float] | None = None,
     es_levels: list[float] | None = None,
     floc: float | None = None,
+    resolution: float | None = None,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
     """A distribution fitted to each target, exponentially weighted on the
@@ -30,13 +41,16 @@ def dist_fit(
     not what its mean will be: a band to hold a reading to, a value at risk
     and the expected shortfall past it, or a score of how surprising each
     row was. Each target is fitted on its own, by weighted maximum
-    likelihood over its rows, the older rows weighing less by the decay:
+    likelihood over its rows (or interval likelihood over grid bins when
+    ``resolution`` is set), the older rows weighing less by the decay:
     the normal; Student's t where the tails are heavier than the normal's;
     Hansen's skewed t, Johnson's SU or the normal inverse Gaussian where
-    they are heavier and unequal too; or the generalized error
-    distribution, whose tails may be lighter. Every value a row reports is
-    read from the fit before the row is learned, so each is a forecast of
-    that row.
+    they are heavier and unequal too; the generalized error distribution,
+    whose tails may be lighter; or the positive-support families
+    ``"lognormal"``, ``"gamma"`` and ``"weibull"`` for durations, sizes,
+    spreads and other values bounded below by ``floc`` (0 by default).
+    Every value a row reports is read from the fit before the row is
+    learned, so each is a forecast of that row.
 
     .. rubric:: Parameters
 
@@ -77,7 +91,13 @@ def dist_fit(
         normal inverse Gaussian as ``scipy.stats.norminvgauss`` has it, with
         ``loc`` and ``scale`` scipy's, ``a_<t>`` its tail (the larger, the
         nearer the normal) and ``b_<t>`` its skew (``|b| < a``; above 0 a
-        longer right tail).
+        longer right tail); or the three positive-support families with fixed
+        lower bound ``loc = floc`` (default 0): ``"lognormal"`` as
+        ``scipy.stats.lognorm`` has it (``scale = exp(μ)``, shape ``s_<t>`` the
+        standard deviation of ``ln(y - floc)``), ``"gamma"`` as
+        ``scipy.stats.gamma`` has it (``scale = mean(y - floc) / a``, shape
+        ``a_<t>``), or ``"weibull"`` as ``scipy.stats.weibull_min`` has it
+        (``scale`` and shape ``c_<t>``).
     ``quantiles``
         The levels of the quantiles to report, each above 0 and below 1,
         such as ``[0.05, 0.95]`` for a 90% band. Default none.
@@ -87,10 +107,27 @@ def dist_fit(
         ``α`` quantile. ``0.05`` is the mean of the worst 5%. Default none.
     ``floc``
         A fixed location in place of a fitted one, as ``scipy.stats``'
-        ``fit(floc=...)``: ``loc`` is then ``floc``, and ``scale`` is the
-        root of the weighted mean square about it. ``0.0`` fits the size of
-        a return series whose mean is taken to be 0. Finite. Default none,
-        which fits ``loc``.
+        ``fit(floc=...)``: under ``"normal"``, ``loc`` is then ``floc`` and
+        ``scale`` is the root of the weighted mean square about it. Under
+        ``"lognormal"``, ``"gamma"`` and ``"weibull"``, ``floc`` is the fixed
+        lower bound of the support and defaults to ``0.0`` when omitted; a
+        positive-weight learning row with ``y <= floc`` (or ``y < floc`` when
+        ``resolution`` is set) is refused naming the row — set ``floc`` below
+        the data, or give the row weight 0 to score it without learning.
+        Finite. Default none (fits ``loc`` on real-line families; ``0.0`` on
+        positive families).
+    ``resolution``
+        Positive finite lattice step ``h`` for quantized or rounded targets
+        (such as prices on a tick grid or rounded durations). Fits the
+        interval log-likelihood ``Σ ω_i ln(F(y_i + h/2) - F(y_i - h/2))``
+        (clamping the lower endpoint at ``floc`` for positive families, so
+        ``y == floc`` is legal and carries mass ``F(floc + h/2)``). Reports
+        mid-PIT ``½(F(y - h/2) + F(y + h/2))`` in ``pit_<t>`` and interval
+        log-probability ``ln(F(y + h/2) - F(y - h/2))`` in ``log_score_<t>``;
+        ``quantiles`` and ``es_levels`` remain on the latent continuous scale.
+        Interval ``log_score_<t>`` is a discrete log-probability and is not
+        comparable with continuous log-density ``log_score_<t>`` from a fit
+        without ``resolution``. Default none (continuous density).
 
     .. rubric:: Output
 
@@ -119,26 +156,41 @@ def dist_fit(
     ``a_<t>``, ``b_<t>``
         Under ``family="nig"`` only, per target: the fit's tail and skew, as
         scipy's ``a`` and ``b``; null while the shape cannot be told from
-        the normal's.
+        the normal's. Under ``family="gamma"``, ``a_<t>`` alone is the gamma
+        shape parameter (``scipy.stats.gamma``'s ``a``).
+    ``s_<t>``
+        Under ``family="lognormal"`` only, per target: the standard deviation
+        of ``ln(y - floc)``, as ``scipy.stats.lognorm``'s ``s``.
+    ``c_<t>``
+        Under ``family="weibull"`` only, per target: the Weibull shape
+        parameter, as ``scipy.stats.weibull_min``'s ``c``.
     ``q<level>_<t>``
         Per target and level of ``quantiles``, the quantile at that level,
-        as ``q0.05_y``.
+        as ``q0.05_y``. Always on the latent continuous scale, even when
+        ``resolution`` is set.
     ``es<level>_<t>``
         Per target and level of ``es_levels``, the lower-tail expected
-        shortfall at that level, as ``es0.05_y``.
+        shortfall at that level, as ``es0.05_y``. Always on the latent
+        continuous scale, even when ``resolution`` is set.
     ``pit_<t>``, ``log_score_<t>``
-        Per target: the fit's distribution function at the row's own value,
-        and the log of its density there. Null where the target is.
+        Per target: the fit's distribution function at the row's own value
+        and the log of its density there, or, when ``resolution`` is set, the
+        mid-PIT ``½(F(y - h/2) + F(y + h/2))`` and the interval
+        log-probability ``ln(F(y + h/2) - F(y - h/2))`` (which is not
+        comparable with continuous density ``log_score_<t>``). Null where the
+        target is.
     ``withheld_reason_<t>``
         Per target, why the target's fields above are null, a ``Categorical``:
         ``no_weight`` (nothing learned yet, or a weight the decay has aged
         to nothing), ``min_weight`` (under the floor) or
         ``degenerate_variance`` (every value learned was the same, or equal
         to ``floc``, so the scale is 0), each of which nulls every field.
-        Under every family but the normal, two more: ``not_converged``
+        Under every iterative likelihood family (``"t"``, ``"skewt"``,
+        ``"ged"``, ``"johnsonsu"``, ``"nig"``, ``"weibull"``, or any family
+        with ``resolution`` set), ``not_converged``
         (the fit has not started, or is further from the maximum of its
         likelihood than noise alone would put it), which nulls every field,
-        and ``shape_unidentified`` (the tail, and under ``"skewt"``,
+        and under the tail/skew families ``shape_unidentified`` (the tail, and under ``"skewt"``,
         ``"johnsonsu"`` and ``"nig"`` the skew with it, cannot yet be told
         from the normal's), which nulls every field but ``loc_<t>`` and
         ``scale_<t>``, and those two are then the normal's fit, the weighted
@@ -167,9 +219,14 @@ def dist_fit(
     As every builder does (:mod:`rheon.spec`); ``TypeError`` for
     ``features``, which this model does not take; and ``ValueError`` naming
     the problem for a ``family`` other than ``"normal"``, ``"t"``, ``"skewt"``,
-    ``"ged"``, ``"johnsonsu"`` or ``"nig"``, a level of
-    ``quantiles`` or ``es_levels`` not above 0 and below 1, and a ``floc``
-    that is not finite.
+    ``"ged"``, ``"johnsonsu"``, ``"nig"``, ``"lognormal"``, ``"gamma"`` or
+    ``"weibull"``, a level of ``quantiles`` or ``es_levels`` not above 0 and
+    below 1, a ``floc`` that is not finite, or a ``resolution`` that is not
+    finite and above 0. On learning calls, positive-weight rows outside a
+    positive family's support (``y <= floc`` continuously, ``y < floc`` with
+    ``resolution``) raise ``ValueError`` (``ComputeError`` in Polars lazy
+    queries) naming the offending row and both remedies (set ``floc``, or
+    give the row weight 0).
 
     .. rubric:: The update
 
@@ -409,6 +466,40 @@ def dist_fit(
     log of the tail's integral, solved once a row for a level both a
     quantile and a shortfall ask. Its checks are Johnson's SU's.
 
+    Under ``family="lognormal"`` (without ``resolution``), ``x = y - floc``
+    is transformed to ``ln x`` and stepped by exact one-pass Welford moments:
+    ``loc = floc``, ``scale = exp(μ)`` and ``s = √c`` (matching
+    ``scipy.stats.lognorm(s, loc=floc, scale=exp(μ))``), with closed-form
+    quantiles ``floc + exp(μ + s Φ⁻¹(p))`` and lower shortfall
+    ``floc + exp(μ + ½ s²) Φ(Φ⁻¹(α) - s) / α`` (evaluated via the normal
+    Mills ratio in the deep left tail to avoid underflow).
+
+    Under ``family="gamma"`` (without ``resolution``), two exact one-pass
+    Welford states track ``x = y - floc`` and ``ln x``. The strictly
+    concave 1D maximum-likelihood equation ``ln a - ψ(a) = ln(mean(x)) -
+    mean(ln x)`` is solved to machine precision via safeguarded Newton steps
+    in ``1/a``, giving ``loc = floc``, ``a`` and ``scale = mean(x) / a``
+    (matching ``scipy.stats.gamma(a, loc=floc, scale=scale)``), with
+    quantiles via the inverse regularized incomplete gamma function and
+    lower shortfall ``floc + a · scale · P(a + 1, q_α / scale) / α``.
+
+    Under ``family="weibull"``, the fit maximizes the weighted Weibull
+    minimum likelihood in ``θ = (ln scale, ln c)`` (matching
+    ``scipy.stats.weibull_min(c, loc=floc, scale=scale)``) using the shared
+    start buffer and recursive Newton updates with closed-form expected
+    Fisher information ``[c², -c(1 - γ_E), π²/6 + (1 - γ_E)²]`` and the
+    trusted-share convergence check.
+
+    When ``resolution`` (``h > 0``) is set, every family maximizes the
+    weighted interval log-likelihood ``Σ ω_i ln(F(y_i + h/2) - F(y_i - h/2))``
+    (clamping the lower endpoint at ``floc`` for positive families) using
+    the shared start buffer, recursive Fisher/Newton updates and the
+    trusted-share convergence check. ``pit_<t>`` is mid-PIT
+    ``½(F(y - h/2) + F(y + h/2))`` and ``log_score_<t>`` is the interval
+    log-probability ``ln(F(y + h/2) - F(y - h/2))`` (not comparable with
+    continuous density ``log_score_<t>``); ``quantiles`` and ``es_levels``
+    stay on the latent continuous scale.
+
     .. rubric:: Example
 
     This code fits a normal to a series of mean 5 and standard deviation 2,
@@ -456,8 +547,17 @@ def dist_fit(
 
     **The state** is four numbers a target, its weight, its mean, the part
     of the mean that rounding leaves out and its second moment, and the
-    shared weight and clock: 32 bytes a target, whatever the stream's
-    length or the levels asked for. Under ``family="t"`` each target keeps
+    shared weight and clock: 32 bytes a target under ``"normal"`` and
+    ``"lognormal"`` (without ``resolution``), whatever the stream's
+    length or the levels asked for; 64 bytes a target under ``"gamma"``
+    (without ``resolution``, adding the second moment state on
+    ``ln(y - floc)``), with no start buffer for either. Under
+    ``family="weibull"`` or any two-parameter family (``"normal"``,
+    ``"lognormal"``, ``"gamma"``) with ``resolution`` set, each target keeps
+    14 more numbers (the weights' ratio, ``θ`` (2), the expected information
+    at it (3), and the convergence check's anchor (2), trusted gradient (2),
+    curvature (3) and weight), 112 bytes steady-state (128 bytes cap
+    accounting with the start's 2-number last try). Under ``family="t"`` each target keeps
     17 more: the ratio ``Σω²/W²`` of its weights, ``θ`` (3), and the
     convergence check's anchor (3), trusted gradient (3), curvature (6) and
     weight, another 136 bytes; ``family="ged"`` the same 136. Under
@@ -561,6 +661,7 @@ def dist_fit(
         "quantiles": quantiles,
         "es_levels": es_levels,
         "floc": floc,
+        "resolution": resolution,
     }
     # Each absent when not given, as the Rust spec leaves it out, so a bank
     # reports the dict this made (`ModelBank.specs`).

@@ -649,3 +649,140 @@ pub(crate) fn outside_support(spec: &Spec, v: &[f64]) -> Option<(usize, String, 
         _ => None,
     }
 }
+
+/// Positive-family support check for `dist_fit` column targets on learning
+/// rows (`!scoring`): refuses usable `y <= floc` without `resolution`, or
+/// usable `y < floc` with `resolution`, on rows with positive usable weight.
+/// A row of weight 0 (or unusable weight) is scored without learning and is
+/// never refused. Checked before any stream steps so the bank stays untouched.
+pub(super) fn check_dist_fit_support(
+    spec: &Spec,
+    targets: &[Vec<f64>],
+    weight: Option<&[f64]>,
+    chunk: &ArrowChunk,
+    layout: Layout<'_>,
+) -> PolarsResult<()> {
+    let ModelKind::DistFit {
+        family,
+        floc,
+        resolution,
+        ..
+    } = &spec.model
+    else {
+        return Ok(());
+    };
+    let name = family.as_deref().unwrap_or("normal");
+    let Some(fam) = rheon_core::DistFamily::from_name(name) else {
+        return Ok(());
+    };
+    if !fam.is_positive() {
+        return Ok(());
+    }
+    let lo = floc.unwrap_or(0.0);
+    let res = *resolution;
+    let outside = |y: f64| match res {
+        Some(_) => y < lo,
+        None => y <= lo,
+    };
+    let mut first: Option<(usize, &str, f64)> = None;
+    for (def, col) in spec.targets.defs().iter().zip(targets) {
+        if def.is_formula() {
+            continue;
+        }
+        for (j, &y) in col.iter().enumerate() {
+            if !usable(y) || !outside(y) {
+                continue;
+            }
+            if let Some(ws) = weight
+                && !(usable_weight(ws[j]) && ws[j] > 0.0)
+            {
+                continue;
+            }
+            let src = source_row(layout, j);
+            if first.is_none_or(|(best, _, _)| src < best) {
+                first = Some((src, def.column.as_str(), y));
+            }
+        }
+    }
+    if let Some((src, col, val)) = first {
+        let row = chunk.rows().at(src);
+        let lo_s = crate::spec::num_label(lo);
+        match res {
+            None => polars_bail!(ComputeError:
+                "spec {:?}: target column {:?} has the value {} at row {} (counting from 0), \
+                 but family={:?} with floc={} takes values above {}. Set floc below the data, \
+                 give the row weight 0 (or set the target to null) so the model scores without \
+                 learning, or choose another family.",
+                spec.name, col, val, row, fam.name(), lo_s, lo_s
+            ),
+            Some(h) => {
+                let h_s = crate::spec::num_label(h);
+                polars_bail!(ComputeError:
+                    "spec {:?}: target column {:?} has the value {} at row {} (counting from 0), \
+                     but family={:?} with floc={} and resolution={} takes values at least {}. \
+                     Set floc at or below the data, give the row weight 0 (or set the target to \
+                     null) so the model scores without learning, or choose another family.",
+                    spec.name, col, val, row, fam.name(), lo_s, h_s, lo_s
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Positive-family support check for `dist_fit` formula targets on resolved
+/// positive-weight rows (zero-weight rows are excluded before formula
+/// resolution).
+pub(crate) fn check_dist_fit_formula_support(
+    spec: &Spec,
+    row: &[f64],
+    names: &[&str],
+    seq: u64,
+) -> PolarsResult<()> {
+    let ModelKind::DistFit {
+        family,
+        floc,
+        resolution,
+        ..
+    } = &spec.model
+    else {
+        return Ok(());
+    };
+    let name = family.as_deref().unwrap_or("normal");
+    let Some(fam) = rheon_core::DistFamily::from_name(name) else {
+        return Ok(());
+    };
+    if !fam.is_positive() {
+        return Ok(());
+    }
+    let lo = floc.unwrap_or(0.0);
+    let res = *resolution;
+    let outside = |y: f64| match res {
+        Some(_) => y < lo,
+        None => y <= lo,
+    };
+    if let Some(j) = row.iter().position(|&y| usable(y) && outside(y)) {
+        let lo_s = crate::spec::num_label(lo);
+        match res {
+            None => polars_bail!(ComputeError:
+                "spec {:?}: formula target {:?} resolved to {} for row {} of the stream \
+                 (counting from 0), but family={:?} with floc={} takes values above {}. Set floc \
+                 below the data, give the row weight 0, write the formula so that it stays in \
+                 the family's support, or choose another family.",
+                spec.name, names[j], row[j], seq, fam.name(), lo_s, lo_s
+            ),
+            Some(h) => {
+                let h_s = crate::spec::num_label(h);
+                polars_bail!(ComputeError:
+                    "spec {:?}: formula target {:?} resolved to {} for row {} of the stream \
+                     (counting from 0), but family={:?} with floc={} and resolution={} takes \
+                     values at least {}. Set floc at or below the data, give the row weight 0, \
+                     write the formula so that it stays in the family's support, or choose \
+                     another family.",
+                    spec.name, names[j], row[j], seq, fam.name(), lo_s, h_s, lo_s
+                );
+            }
+        }
+    }
+    Ok(())
+}
