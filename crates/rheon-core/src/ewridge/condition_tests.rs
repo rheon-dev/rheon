@@ -345,7 +345,9 @@ fn the_ridge_settles_a_live_grams_solves_to_the_same_bits() {
                 ..base.clone()
             },
             1.0,
-            (50, 61),
+            // Each solve runs twice: once in `predict`'s copy, cut at the
+            // row's stamp, and once at the step's settle (PLAN 688).
+            (100, 122),
         ),
         (
             "blocked",

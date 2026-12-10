@@ -349,6 +349,10 @@ pub struct Ar {
     /// selection, likewise: not state.
     #[serde(skip)]
     work: Work,
+    /// The next step neither settles nor reads a settled fit
+    /// ([`OnlineModel::hold_settle`]). Not state.
+    #[serde(skip)]
+    settle_held: bool,
 }
 
 fn is_zero(v: &f64) -> bool {
@@ -407,6 +411,7 @@ impl Ar {
             chosen: vec![Vec::new(); cfg.n_targets],
             orders: vec![None; cfg.n_targets],
             pos: 0.0,
+            settle_held: false,
             cfg,
         })
     }
@@ -867,7 +872,53 @@ impl Ar {
 
     /// The row's report, the state untouched: target `j`'s prediction from
     /// its fit, or NaN while its ring is short, gated at `floor`.
+    /// Target `j`'s fit checked for definiteness, and under `select` its
+    /// order chosen, from its system as it stands: after a learned row, or
+    /// under a window at each read.
+    fn recheck(&mut self, j: usize) {
+        let choose = self.cfg.select.is_some();
+        // The fit's system read in place, the window's view in the kept
+        // working space: no copy of the Gram a row.
+        let work = &mut self.work;
+        let sys = self.fits[j].system(0, &mut work.kept);
+        self.defined[j] = sys.as_ref().is_some_and(|sys| {
+            Self::definite(
+                sys,
+                self.cfg.fit_intercept,
+                self.cfg.n_regressors(),
+                self.cfg.ridge,
+                &mut work.l,
+            )
+        });
+        if let (Some(ic), true) = (self.cfg.select, choose && self.defined[j]) {
+            let chosen = &mut self.chosen[j];
+            let order = sys
+                .as_ref()
+                .and_then(|sys| Self::select_order(sys, &self.cfg, ic, &mut work.scratch, chosen));
+            if order.is_none() {
+                chosen.clear();
+            }
+            self.orders[j] = order;
+        } else if choose {
+            self.chosen[j].clear();
+            self.orders[j] = None;
+        }
+    }
+
     fn read(&self, x: &[f64], d_clock: f64, floor: f64, out: &mut Step) {
+        if let Some(copy) = self
+            .fits
+            .first()
+            .and_then(|f| f.next_stamp(d_clock))
+            .and_then(|now| self.copy_read_at(now))
+        {
+            return copy.read_settled(x, d_clock, floor, out);
+        }
+        self.read_settled(x, d_clock, floor, out);
+    }
+
+    /// [`Self::read`] of a model settled at the row's stamp.
+    fn read_settled(&self, x: &[f64], d_clock: f64, floor: f64, out: &mut Step) {
         let depth = self.cfg.max_lag();
         let mut z = Vec::with_capacity(self.cfg.n_regressors());
         out.pred.clear();
@@ -936,6 +987,11 @@ impl OnlineModel for Ar {
         }
         out.extra = None;
         let learns = weight > 0.0;
+        // The window cut at the row's stamp before the row is read (PLAN
+        // 688), unless the caller settled it.
+        if !std::mem::take(&mut self.settle_held) {
+            self.settle_for_step(d_clock);
+        }
         // Under `spacing`, the slots the clock skipped are holes in every
         // ring, before the row takes its own.
         let spaced = self.cfg.spacing.is_some();
@@ -958,6 +1014,8 @@ impl OnlineModel for Ar {
             // Every fit takes every row, so its weight and its clock are the
             // stream's; only a row with its lags and its target teaches it.
             let taught = if full { yj } else { None };
+            // Settled with the model, above (PLAN 688).
+            self.fits[j].hold_settle();
             self.fits[j].step_into(&self.z, &[taught], d_clock, weight, &mut self.one);
             if j == 0 {
                 out.n_eff = self.one.n_eff;
@@ -971,40 +1029,10 @@ impl OnlineModel for Ar {
             // The fit a learned row taught, checked after every learned
             // row: decay can take a definite Gram back past the check's
             // relative floor where the new rows are collinear. Under a
-            // window, on every row, the ring's refill after a break
-            // included, as rows leave it whether or not this one teaches.
-            let moved = taught.is_some() || self.cfg.window.is_some();
-            let check = moved;
-            let choose = self.cfg.select.is_some() && moved;
-            if check || choose {
-                // The fit's system read in place, the window's view in the
-                // kept working space: no copy of the Gram a row.
-                let work = &mut self.work;
-                let sys = self.fits[j].system(0, &mut work.kept);
-                if check {
-                    self.defined[j] = sys.as_ref().is_some_and(|sys| {
-                        Self::definite(
-                            sys,
-                            self.cfg.fit_intercept,
-                            self.cfg.n_regressors(),
-                            self.cfg.ridge,
-                            &mut work.l,
-                        )
-                    });
-                }
-                if let (Some(ic), true) = (self.cfg.select, choose && self.defined[j]) {
-                    let chosen = &mut self.chosen[j];
-                    let order = sys.as_ref().and_then(|sys| {
-                        Self::select_order(sys, &self.cfg, ic, &mut work.scratch, chosen)
-                    });
-                    if order.is_none() {
-                        chosen.clear();
-                    }
-                    self.orders[j] = order;
-                } else if choose {
-                    self.chosen[j].clear();
-                    self.orders[j] = None;
-                }
+            // window, at each read whose cut moved too (`Self::settle_at`;
+            // PLAN 688), as rows leave it whether or not a row teaches.
+            if taught.is_some() {
+                self.recheck(j);
             }
             // The row's own value; under `spacing` its slot is kept as a hole
             // where it has none (a null target, a row of weight 0).
@@ -1041,6 +1069,21 @@ impl OnlineModel for Ar {
         }
         let mut out = Step::default();
         self.read(x, d_clock, floor, &mut out);
+        out
+    }
+
+    fn predict_settled_with_floor(
+        &mut self,
+        x: &[f64],
+        _y: &[Option<f64>],
+        d_clock: f64,
+        floor: f64,
+    ) -> Step {
+        if let Some(refused) = crate::model::refused_predict(self, x, d_clock) {
+            return refused;
+        }
+        let mut out = Step::default();
+        self.read_settled(x, d_clock, floor, &mut out);
         out
     }
 
@@ -1129,8 +1172,63 @@ impl OnlineModel for Ar {
 
     fn stamp_next(&mut self, stamp: crate::Stamp) {
         for fit in &mut self.fits {
-            fit.stamp_next(stamp);
+            fit.stamp_only(stamp);
         }
+        // The row about to be read: the window is cut at its stamp (PLAN
+        // 688), so what is read of the model from here is the row's read.
+        self.settle_at(stamp);
+    }
+
+    fn settle(&mut self, stamp: crate::Stamp) {
+        self.settle_at(stamp);
+    }
+
+    fn settle_step(&mut self, d_clock: f64) {
+        self.settle_for_step(d_clock);
+    }
+
+    fn hold_settle(&mut self) {
+        self.settle_held = self.cfg.window.is_some();
+    }
+
+    fn read_copy_at(&self, stamp: crate::Stamp) -> Option<Self> {
+        self.copy_read_at(stamp)
+    }
+
+    fn solved_copy(&self) -> Option<Self> {
+        self.copy_solved()
+    }
+
+    fn window_emptied(&self) -> bool {
+        self.fits.first().is_some_and(EwRidge::emptied)
+    }
+
+    fn read_key_at(&self, stamp: crate::Stamp) -> Option<crate::CutKey> {
+        if !self.fits.iter().any(|f| f.read_differs_at(stamp)) {
+            return None;
+        }
+        self.fits
+            .first()
+            .and_then(|f| f.read_key_at(stamp))
+            .or(Some(crate::CutKey::UNMOVED))
+    }
+
+    fn read_key_holds(&self, stamp: crate::Stamp, key: &crate::CutKey) -> bool {
+        if !self.fits.iter().any(|f| f.read_differs_at(stamp)) {
+            return false;
+        }
+        match self.fits.first() {
+            Some(f) if f.read_differs_at(stamp) => f.read_key_holds(stamp, key),
+            _ => key.same(&crate::CutKey::UNMOVED),
+        }
+    }
+
+    fn predict_settled_into(&self, x: &[f64], _y: &[Option<f64>], d_clock: f64, out: &mut Step) {
+        if let Some(refused) = crate::model::refused_predict(self, x, d_clock) {
+            *out = refused;
+            return;
+        }
+        self.read_settled(x, d_clock, self.cfg.min_weight, out);
     }
 
     fn stamp_next_on_rows(&mut self, stamp: crate::Stamp) {
@@ -1247,5 +1345,6 @@ impl OnlineModel for Ar {
     }
 }
 
+mod settle;
 #[cfg(test)]
 mod tests;

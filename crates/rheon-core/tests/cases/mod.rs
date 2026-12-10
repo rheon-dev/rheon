@@ -44,24 +44,28 @@ pub trait Run {
 
 struct Model<M>(M);
 
+/// What a step reports, as the harness reads it.
+fn out_of(s: Step) -> Out {
+    let extra = match s.extra {
+        Some(Extra::Lasso { lam_selected }) => lam_selected,
+        Some(Extra::Huber { scale }) => scale,
+        Some(Extra::VectorAr { values }) => values,
+        Some(Extra::Kalman { values }) => values,
+        Some(Extra::Krls { n_atoms }) => vec![n_atoms],
+        Some(Extra::EwRidge { pred_std }) => pred_std,
+        Some(other) => panic!("an extra the harness does not know: {other:?}"),
+        None => Vec::new(),
+    };
+    Out {
+        pred: s.pred,
+        n_eff: s.n_eff,
+        extra,
+    }
+}
+
 impl<M: OnlineModel> Run for Model<M> {
     fn step(&mut self, r: &Row) -> Out {
-        let s = self.0.step(&r.x, &r.y, r.d, r.w);
-        let extra = match s.extra {
-            Some(Extra::Lasso { lam_selected }) => lam_selected,
-            Some(Extra::Huber { scale }) => scale,
-            Some(Extra::VectorAr { values }) => values,
-            Some(Extra::Kalman { values }) => values,
-            Some(Extra::Krls { n_atoms }) => vec![n_atoms],
-            Some(Extra::EwRidge { pred_std }) => pred_std,
-            Some(other) => panic!("an extra the harness does not know: {other:?}"),
-            None => Vec::new(),
-        };
-        Out {
-            pred: s.pred,
-            n_eff: s.n_eff,
-            extra,
-        }
+        out_of(self.0.step(&r.x, &r.y, r.d, r.w))
     }
 
     fn state(&self) -> State {
@@ -101,6 +105,55 @@ fn restore_stamped_hawkes(s: &State) -> Result<Box<dyn Run>, String> {
         other => return Err(format!("expected a temporal stamp, found {other:?}")),
     };
     Ok(Box::new(StampedHawkes { model, ns }))
+}
+
+/// An `ewridge` under a window read after each row at `ahead` clock units
+/// past it, as a stream reads a row of weight 0 or a held one there (PLAN
+/// 688): at 0, a solve the row brought due runs at the read, so the state
+/// holds a current fit; past the window, every snapshot has left at the
+/// read, so it holds the emptied ring.
+struct ReadAhead {
+    model: EwRidge,
+    ahead: f64,
+}
+
+impl Run for ReadAhead {
+    fn step(&mut self, r: &Row) -> Out {
+        let out = out_of(self.model.step(&r.x, &r.y, r.d, r.w));
+        self.model.settle_step(self.ahead);
+        out
+    }
+
+    fn state(&self) -> State {
+        self.model.state()
+    }
+}
+
+/// [`ReadAhead`]'s read past the window: every snapshot has left there.
+const PAST_THE_WINDOW: f64 = 1e3;
+
+fn restore_read_current(s: &State) -> Result<Box<dyn Run>, String> {
+    let model = EwRidge::restore(s).map_err(|e| e.to_string())?;
+    Ok(Box::new(ReadAhead { model, ahead: 0.0 }))
+}
+
+fn restore_read_emptied(s: &State) -> Result<Box<dyn Run>, String> {
+    let model = EwRidge::restore(s).map_err(|e| e.to_string())?;
+    Ok(Box::new(ReadAhead {
+        model,
+        ahead: PAST_THE_WINDOW,
+    }))
+}
+
+fn window_ewridge() -> EwRidge {
+    EwRidge::new(EwRidgeCfg {
+        target_gaps: TargetGaps::OwnRows,
+        window: WINDOW.0,
+        window_every: WINDOW.1,
+        max_rows_between_snapshots: WINDOW.2,
+        ..ewridge_cfg()
+    })
+    .unwrap()
 }
 
 /// A `realized` over a window of clock units, each row handed its stamp in
@@ -1290,6 +1343,36 @@ pub fn all() -> Vec<Case> {
             Targets::Linear(2),
             40
         ),
+        // Read after each row (PLAN 688): a current fit, and an emptied
+        // window, the forms `fit_age` and the ring's flag take.
+        Case {
+            name: "ewridge_window_current",
+            variant: "EwRidge",
+            build: || {
+                Box::new(ReadAhead {
+                    model: window_ewridge(),
+                    ahead: 0.0,
+                })
+            },
+            restore: restore_read_current,
+            n_features: K,
+            targets: Targets::Linear(2),
+            before: 40,
+        },
+        Case {
+            name: "ewridge_window_emptied",
+            variant: "EwRidge",
+            build: || {
+                Box::new(ReadAhead {
+                    model: window_ewridge(),
+                    ahead: PAST_THE_WINDOW,
+                })
+            },
+            restore: restore_read_emptied,
+            n_features: K,
+            targets: Targets::Linear(2),
+            before: 40,
+        },
         // Keeping each solve's system for the per-row leverage
         // (`emit_error_inflation`): the `systems` of schema 38, empty in
         // every other ewridge state.

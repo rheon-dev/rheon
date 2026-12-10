@@ -56,7 +56,7 @@ def run(df, window_size=None, chunks=1, **kw):
 
 
 def inside(age, window, closed="right"):
-    """The rows a window holds, by their age at the last learned row:
+    """The rows a window holds, by their age at the row read (PLAN 688):
     Polars' ``closed="right"`` keeps an age less than ``window`` (a row
     exactly ``window`` old has left, as in ``rolling_*_by``), ``"both"``
     keeps it too (docs/PLAN.md task 196, N17)."""
@@ -65,8 +65,9 @@ def inside(age, window, closed="right"):
 
 def oracle(df, window, closed="right"):
     """The same statistic in numpy: exponential weights over the rows inside
-    the window, read at the previous row's clock, which is where every
-    statistic in this library is referenced."""
+    the window. Membership is decided at the row read, ``t[i]`` (PLAN 688);
+    the weights are referenced at the previous row's clock, which is where
+    every statistic in this library is referenced."""
     lam = 0.5 ** (1 / HALFLIFE)
     t, x = df["t"].to_numpy(), df["x"].to_numpy()
     out = []
@@ -75,7 +76,7 @@ def oracle(df, window, closed="right"):
             out.append(None)
             continue
         ref = t[i - 1]
-        keep = inside(ref - t[:i], window, closed) if window is not None else np.ones(i, bool)
+        keep = inside(t[i] - t[:i], window, closed) if window is not None else np.ones(i, bool)
         if not keep.any():
             out.append(None)
             continue
@@ -406,13 +407,14 @@ def test_a_row_exactly_one_window_old_on_a_temporal_clock(unit, closed):
     """Task 175 (review CB1): every windowed model decides its edge on the
     decayed clock held exactly, integer nanoseconds on a temporal clock.
     Rows 1 ms apart under ``window_size="1s"`` and no decay, so
-    ``weight_sum`` counts the rows inside: under ``closed="both"`` 1001 from
-    row 1001 on, the row exactly a second old included, and under
-    ``"right"`` 1000, as ``rolling_sum_by("1s")`` counts (task 196, N17).
-    The oracle counts the rows less than (or at most) 10⁹ ns behind the
-    last learned row. The windows summed their own clock from the steps, a
-    thousand of 1 ms came to 1.0000000000000007 s, and they dropped that row
-    on rows 1001 to 1007."""
+    ``weight_sum`` counts the learned rows inside: under ``closed="both"``
+    1000 from row 1000 on, the row exactly a second old included, and under
+    ``"right"`` 999, one fewer than ``rolling_sum_by("1s")`` counts because
+    the row read is not yet learned (task 196, N17). The oracle counts the
+    rows less than (or at most) 10⁹ ns behind the row read (PLAN 688). The
+    windows summed their own clock from the steps, a thousand of 1 ms came
+    to 1.0000000000000007 s, and they dropped that row on rows 1001 to
+    1007."""
     n = 1_100
     rng = np.random.default_rng(11)
     ts = pl.datetime_range(
@@ -431,14 +433,13 @@ def test_a_row_exactly_one_window_old_on_a_temporal_clock(unit, closed):
     )
     ns = ts.dt.cast_time_unit("ns").cast(pl.Int64).to_numpy()
     side = "right" if closed == "right" else "left"
-    want = np.array(
-        [i - np.searchsorted(ns[:i], ns[i - 1] - 10**9, side=side) for i in range(1, n)]
-    )
-    assert want[1000] == (1000 if closed == "right" else 1001), "a row sits one window back"
+    want = np.array([i - np.searchsorted(ns[:i], ns[i] - 10**9, side=side) for i in range(1, n)])
+    assert want[1000] == (999 if closed == "right" else 1000), "a row sits one window back"
     if closed == "right":
-        # Polars' own count of the rows less than a second behind each row.
+        # Polars' own count of the rows less than a second behind each row,
+        # less the row itself, which the window has not learned when it reads.
         polars = df.select(pl.repeat(1.0, pl.len()).rolling_sum_by("t", window_size="1s"))
-        np.testing.assert_array_equal(want, polars.to_series().to_numpy()[:-1])
+        np.testing.assert_array_equal(want, polars.to_series().to_numpy()[1:] - 1)
     common = dict(clock="t", gap_cap="1d", half_life=float("inf"), min_weight=0.0)
     window = dict(window_size="1s", closed=closed)
     specs = [

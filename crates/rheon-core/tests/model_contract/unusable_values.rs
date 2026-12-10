@@ -270,9 +270,14 @@ fn refuses_unusable_values<M: OnlineModel + Clone>(
                 zero.n_eff
             );
             if let Some(n_eff) = n_eff_of {
+                // The accessor of the model brought to the row's read: a
+                // window is cut at the row's stamp (PLAN 688), where between
+                // rows the accessor reads the window as stored.
+                let mut at = m.clone();
+                at.settle_step(d);
                 assert_eq!(
                     s.n_eff,
-                    n_eff(m),
+                    n_eff(&at),
                     "{kind}: {what}: n_eff against the accessor"
                 );
             }

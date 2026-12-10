@@ -16,9 +16,11 @@
 //! clock held exactly ([`rheon_core::Stamp`], task 175), beside a clock
 //! summed from the deltas the model was stepped with, which decays a
 //! snapshot forward; and read before the row, where the model reads its
-//! window -- so its boundary is the fit's. A thinning budget can move the
-//! two boundaries apart, each still inside the window, which is the
-//! promise.
+//! window, at the row's own stamp ([`ResidWindow::read_at`], PLAN 688) --
+//! so its boundary is the fit's. A thinning budget, or a coarse cadence
+//! that leaves the model's window empty and so snapshots its next row where
+//! this ring's cadence does not, can move the two boundaries apart, each
+//! still inside the window, which is the promise.
 
 use rheon_core::{
     Cadence, Decay, Footprint, Offer, Packer, Snapshots, Stamp, WindowBudget, WindowClosed,
@@ -140,6 +142,32 @@ impl ResidWindow {
             return None;
         }
         truncated_scalar(w, var, old.w[slot], old.var[slot], f).map(|(_, v)| v)
+    }
+
+    /// The ring a read at `now` reads, where its boundary has left the
+    /// window there (PLAN 688: the window is cut at the row read, as the
+    /// model's is): a copy holding the oldest snapshot inside the window at
+    /// `now`, or, where none is, the spread as it stands (`w`, `var`, before
+    /// the row), which leaves nothing inside. `None` where the ring's own
+    /// boundary is still inside, the copy then being the ring. A copy, so a
+    /// read keeps nothing (hard rule 9): the ring itself is trimmed as the
+    /// rows are learned.
+    pub fn read_at(&self, now: Stamp, (w, var): (&[f64], &[f64])) -> Option<Self> {
+        if !self.snaps.moves_at(now) {
+            return None;
+        }
+        let rows = &self.rows;
+        let snaps = self.snaps.cut_copy_at(now, self.clock, || SpreadOf {
+            w,
+            var,
+            n: rows,
+            lam: 1.0,
+        });
+        Some(Self {
+            clock: self.clock,
+            snaps,
+            rows: self.rows.clone(),
+        })
     }
 
     /// A learned row: offer the spread as it stands before the row's

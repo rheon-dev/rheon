@@ -462,6 +462,10 @@ pub struct Marginal {
     /// ones the unsplit row reads.
     #[serde(skip)]
     defer: Box<Deferred>,
+    /// The next step reads the model as it stands
+    /// ([`OnlineModel::hold_settle`]): not state.
+    #[serde(skip)]
+    settle_held: bool,
 }
 /// The window's clock and the snapshots it subtracts.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1052,6 +1056,7 @@ impl Marginal {
             rows_t: vec![0; t],
             win,
             defer: Box::default(),
+            settle_held: false,
         })
     }
 
@@ -1964,6 +1969,9 @@ impl Marginal {
         if shards.count <= 1 {
             self.flush(shards);
             return OnlineModel::step(self, x, y, d_clock, weight);
+        }
+        if !std::mem::take(&mut self.settle_held) {
+            self.settle_for_step(d_clock);
         }
         let out = self.predict(x, d_clock);
         let lam = self.cfg.decay.factor(d_clock);
@@ -3036,10 +3044,56 @@ fn deal<'a, E>(
 }
 
 impl OnlineModel for Marginal {
+    fn settle(&mut self, stamp: crate::Stamp) {
+        self.settle_at(stamp);
+    }
+
+    fn settle_step(&mut self, d_clock: f64) {
+        self.settle_for_step(d_clock);
+    }
+
+    fn hold_settle(&mut self) {
+        self.settle_held = true;
+    }
+
+    fn read_copy_at(&self, stamp: crate::Stamp) -> Option<Self> {
+        self.copy_read_at(stamp)
+    }
+
+    fn window_emptied(&self) -> bool {
+        self.win.as_ref().is_some_and(|w| w.snaps.is_emptied())
+    }
+
+    fn read_key_at(&self, stamp: crate::Stamp) -> Option<crate::CutKey> {
+        let win = self.win.as_ref()?;
+        win.snaps
+            .moves_at(stamp)
+            .then(|| win.snaps.cut_key_at(stamp))
+    }
+
+    fn read_key_holds(&self, stamp: crate::Stamp, key: &crate::CutKey) -> bool {
+        self.win
+            .as_ref()
+            .is_some_and(|win| win.snaps.moves_at(stamp) && win.snaps.cut_holds(stamp, key))
+    }
+
+    fn predict_settled_into(&self, _x: &[f64], _y: &[Option<f64>], _d: f64, out: &mut Step) {
+        *out = Step {
+            withheld: crate::Reason::None,
+            target_n_eff: Vec::new(),
+            pred: Vec::new(),
+            n_eff: self.n_eff(),
+            extra: None,
+        };
+    }
+
     fn stamp_next(&mut self, stamp: crate::Stamp) {
         if let Some(win) = self.win.as_mut() {
             win.snaps.stamp_next(stamp);
         }
+        // The row about to be read: the window is cut at its stamp (PLAN
+        // 688), so what is read of the model from here is the row's read.
+        self.settle_at(stamp);
     }
 
     fn set_window_budget(&mut self, budget: Option<crate::WindowBudget>) {
@@ -3100,6 +3154,11 @@ impl OnlineModel for Marginal {
             *out = refused;
             return;
         }
+        // The window cut at this row's stamp (PLAN 688), unless the stream
+        // has brought it there.
+        if !std::mem::take(&mut self.settle_held) {
+            self.settle_for_step(d_clock);
+        }
         // `predict`'s answer, read before the row: no slots, and the weight.
         out.pred.clear();
         out.n_eff = self.n_eff();
@@ -3134,12 +3193,17 @@ impl OnlineModel for Marginal {
     /// gated on. This reported `w_sum`, the whole history, so a windowed
     /// `marginal` emitted a count that rose for the life of the stream beside
     /// pairs read from the window (review 2026-09-12, S17).
-    fn predict(&self, _x: &[f64], _d_clock: f64) -> Step {
+    fn predict(&self, _x: &[f64], d_clock: f64) -> Step {
+        // The weight inside the window at the row's stamp (PLAN 688).
+        let n_eff = match self.next_stamp(d_clock) {
+            Some(now) => self.n_eff_at(now),
+            None => self.n_eff(),
+        };
         Step {
             withheld: crate::Reason::None,
             target_n_eff: Vec::new(),
             pred: Vec::new(),
-            n_eff: self.n_eff(),
+            n_eff,
             extra: None,
         }
     }
@@ -3323,6 +3387,8 @@ impl OnlineModel for Marginal {
 
 #[cfg(test)]
 mod tests;
+
+mod settle;
 
 #[cfg(test)]
 mod refit_tests;

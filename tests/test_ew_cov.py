@@ -783,10 +783,12 @@ def test_a_large_offset_and_a_tiny_scale_leave_the_centred_moments():
 @pytest.mark.parametrize("bias", [False, True])
 def test_a_window_is_polars_rolling_with_an_exponential_weight(bias):
     """The docstring's agreement with Polars: under a ``window_size``, each
-    field is ``df.rolling(clock, period=window_size)`` over the rows each row
-    weighted ``2 ** (-age / half_life)`` from the window's last row, the
-    second moments times ``W**2 / (W**2 - sum(w**2))`` unless ``bias``,
-    shifted one row, since a row's moments are read before the row. 20,000
+    field is ``df.rolling(clock, period=window_size, closed="none")`` over
+    the rows each row weighted ``2 ** (-age / half_life)`` from the window's
+    last row, the second moments times ``W**2 / (W**2 - sum(w**2))`` unless
+    ``bias``. The window is cut at the row read (PLAN 688): the rows less
+    than ``window_size`` before it, the row itself left out, since a row's
+    moments are read before the row; so ``closed="none"`` and no shift. 20,000
     rows about a minute apart, a three-hour window and a half-life of 30
     minutes, a column near 100 that wanders: measured 8.5e-14 for its mean,
     6.3e-14 for its variance (6.4e-14 corrected) and 4.3e-14 for the
@@ -826,17 +828,13 @@ def test_a_window_is_polars_rolling_with_an_exponential_weight(bias):
     v0 = c * (w * (pl.col("x0") - m0) ** 2).sum() / w.sum()
     v1 = c * (w * (pl.col("x1") - m1) ** 2).sum() / w.sum()
     c01 = c * (w * (pl.col("x0") - m0) * (pl.col("x1") - m1)).sum() / w.sum()
-    want = (
-        df.rolling("t", period="3h", closed="right")
-        .agg(
-            m0.alias("mean_x0"),
-            m1.alias("mean_x1"),
-            v0.alias("var_x0"),
-            v1.alias("var_x1"),
-            c01.alias("cov_x0_x1"),
-            (c01 / (v0 * v1).sqrt()).alias("corr_x0_x1"),
-        )
-        .with_columns(pl.exclude("t").shift(1))
+    want = df.rolling("t", period="3h", closed="none").agg(
+        m0.alias("mean_x0"),
+        m1.alias("mean_x1"),
+        v0.alias("var_x0"),
+        v1.alias("var_x1"),
+        c01.alias("cov_x0_x1"),
+        (c01 / (v0 * v1).sqrt()).alias("corr_x0_x1"),
     )
     worst = {}
     for col in ["mean_x0", "mean_x1", "var_x0", "var_x1", "cov_x0_x1", "corr_x0_x1"]:

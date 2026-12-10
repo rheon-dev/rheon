@@ -13,7 +13,7 @@ use rheon_core::{
     RcovCfg, RcovKind, Rls, RlsCfg, Robust, RobustCfg, RobustLoss, SeedRule, SeqTest, SeqTestCfg,
     Sgd, SgdCfg, SgdLoss, SlotIntervalScores, SlotMetrics, SlotScores, State, WindowShadow,
 };
-use rheon_core::{ClockValue, CoefVariance, ExactCaps, Stamp};
+use rheon_core::{ClockValue, CoefVariance, CutKey, ExactCaps, Stamp};
 use serde::{Deserialize, Serialize};
 
 use crate::arrow::{ClockCol, LabelTimes};
@@ -1556,6 +1556,7 @@ mod score_rows;
 mod stack_line;
 mod state_cap;
 pub use counter::{CounterOver, CounterRun};
+mod cuts;
 mod instance;
 mod unmet_floor;
 mod weightless;
@@ -2915,7 +2916,7 @@ impl Stream {
         // `min_weight` is read by every instance; move it out so the split
         // below can borrow the rest of `self` mutably.
         let min_weight = std::mem::take(&mut self.min_weight);
-        let models = self.models.iter_mut().map(|(_, m)| ModelRef::Learn(m));
+        let models = self.models.iter_mut().map(|(_, m)| ModelRef::learn(m));
         let rings = self
             .persisted
             .resid_win
@@ -3478,7 +3479,7 @@ impl Stream {
         } else {
             Vec::new()
         };
-        let models = models.iter().map(|(_, m)| ModelRef::Score(m));
+        let models = models.iter().map(|(_, m)| ModelRef::score(m));
         let rings = self
             .persisted
             .resid_win
@@ -3732,6 +3733,10 @@ impl RowPlan {
 /// concurrently without sharing buffers.
 #[derive(Default)]
 pub struct Scratch {
+    /// A copy of the model cut at a row's stamp, kept under its key for the
+    /// next row that reads the same window (`cuts`). Once the model learns
+    /// it is kept under no key, for its buffers alone.
+    read_copy: Option<(Option<CutKey>, Box<AnyModel>)>,
     ys: Vec<Option<f64>>,
     r: Vec<f64>,
     sig: Vec<f64>,
@@ -3995,6 +4000,10 @@ fn run_instance(
     // A read that decides a window's edge at the row's stamp: its weights
     // before the row are not the ones it reads ([`ModelKind::reads_at_stamp`]).
     let reads_at_stamp = inst.spec.model.reads_at_stamp();
+    // A model that cuts its window at each read is brought to each row's
+    // read before it (`cuts`), so its weights there are the read's.
+    let cuts = inst.spec.model.cuts_at_reads();
+    inst.scratch.read_copy = None;
     let hit_test = if poisson {
         HitTest::Undefined
     } else if binary_loss {
@@ -4056,6 +4065,7 @@ fn run_instance(
             plan.stamp
         };
         if plan.reset {
+            inst.scratch.read_copy = None;
             inst.reset();
             // The stream dropped its waiting rows at this row, skipped or
             // not (C5); the record of what they were scored with goes too,
@@ -4207,6 +4217,30 @@ fn run_instance(
                 None => (plan.d_clock, held_raw),
             },
         };
+        // A window cut at the row read (PLAN 688): the model brought there,
+        // or a copy cut there read in its place.
+        let row_cut = if cuts {
+            cuts::begin_row(
+                &mut inst.model,
+                &mut inst.scratch.read_copy,
+                plan,
+                stamp,
+                row_clock,
+            )
+        } else {
+            cuts::RowCut::default()
+        };
+        // The spread's window cut where the model's is (S1, PLAN 688).
+        let resid_cut = cuts::resid_at(
+            cuts,
+            stamp,
+            inst.resid_win.as_ref(),
+            inst.resid_w,
+            inst.resid_var,
+        );
+        let resid_ring = resid_cut
+            .as_ref()
+            .or(inst.resid_win.as_ref().map(SpreadRef::get));
         let sc = &mut *inst.scratch;
         sc.ys.clear();
         // The features go to the model as the chunk holds them: one
@@ -4408,7 +4442,7 @@ fn run_instance(
                 // weights before it say, so it is read below its floor on
                 // every row: which rows have left by the stamp is the
                 // model's read to decide, not a second reading of it here.
-                let short = reads_at_stamp
+                let short = (reads_at_stamp && !cuts)
                     || if inst.model.get().target_n_eff_into(&mut sc.tn) {
                         sc.tn.iter().any(|&w| w < top)
                     } else {
@@ -4496,9 +4530,10 @@ fn run_instance(
                 // an `embargo`'s or a label clock's, one kept score each --
                 // and, in a `predict` call, past the call's earlier rows. A
                 // zero-weight row draws with the next row of weight.
-                let ahead = match inst.model {
-                    ModelRef::Score(_) => inst.held_rows + ri,
-                    ModelRef::Learn(_) => inst.score_pred.len(),
+                let ahead = if inst.model.is_learn() {
+                    inst.score_pred.len()
+                } else {
+                    inst.held_rows + ri
                 };
                 *step = b.predict_ahead(xs, score_d, ahead as u64);
             } else if raw_clock.is_some() {
@@ -4521,10 +4556,14 @@ fn run_instance(
                 step.pred[start..].fill(f64::NAN);
             }
         }
-        if let Some(window) = empties
-            && window_emptied(empties_edge, if learn { d_clock } else { score_d }, window)
+        if empties.is_some_and(|window| {
+            window_emptied(empties_edge, if learn { d_clock } else { score_d }, window)
+        }) || row_cut.emptied
         {
             withhold_emptied(step, &mut sc.ungated, kept);
+            // An emptied read has no fit to inflate: the gate below names
+            // the row's empty window, not a ratio read off nothing.
+            sc.infl.fill(f64::NAN);
         }
         if prior_in.is_some()
             && let Some(m) = inst.model.learning()
@@ -4833,7 +4872,7 @@ fn run_instance(
                     inst.conformal.as_deref().map(Vec::as_slice),
                     inst.conformal_multi.as_deref().map(Vec::as_slice),
                     inst.conformal_p.is_some(),
-                    inst.resid_win.as_ref().map(SpreadRef::get),
+                    resid_ring,
                     inst.decay,
                     inst.residuals
                         .then_some((&inst.resid_w[..], &inst.resid_var[..])),
@@ -4916,7 +4955,7 @@ fn run_instance(
                 sc.sig.resize(n_slots, f64::NAN);
                 sc.zs.resize(n_slots, f64::NAN);
                 // `sigma` as the row finds it, beside each residual.
-                let ring = inst.resid_win.as_ref().map(SpreadRef::get);
+                let ring = resid_ring;
                 for (slot, &rv) in sc.r.iter().enumerate() {
                     if inst.resid_w[slot] <= 0.0 {
                         continue;
@@ -5330,7 +5369,16 @@ fn run_instance(
             // an empty list, so `coef.list.get(i)` -- the documented way to
             // read one coefficient -- raised "index out of bounds" on the
             // warmup rows instead of returning null (IMPROVEMENTS U7).
-            inst.o_coef[ri] = inst.model.get().coefficients().map(joined);
+            // Post-target: under a window cut at each read, a solve the
+            // learned row brought due, run in a copy at the cut of the last
+            // read (PLAN 688).
+            let solved = if cuts {
+                inst.model.get().solved_copy()
+            } else {
+                None
+            };
+            let fit = solved.as_ref().unwrap_or(inst.model.get());
+            inst.o_coef[ri] = fit.coefficients().map(joined);
             // Each coefficient's data share rides on the same cadence
             // (§2.2), and a coefficient more ridge than data is named once
             // per instance, here, where the shares are read anyway -- but
@@ -5351,7 +5399,7 @@ fn run_instance(
             // G). Below `ewridge`'s own floor no gate names a row, and its
             // fit is the last solved, not the latest due (task 311).
             let mut support = Vec::new();
-            let has_support = inst.model.get().support_coef_into(&mut support);
+            let has_support = fit.support_coef_into(&mut support);
             if let (true, false, false, 0, true, true) = (
                 has_support,
                 inst.notified.support,
@@ -5437,7 +5485,7 @@ fn run_instance(
                 }
             }
             if inst.spec.emit_se_coef {
-                inst.o_se_coef[ri] = inst.model.get().coef_variance().map(|v| {
+                inst.o_se_coef[ri] = fit.coef_variance().map(|v| {
                     let (per, over_noise) = match v {
                         CoefVariance::PerNoise(per) => (per, true),
                         CoefVariance::Absolute(per) => (per, false),
@@ -5462,12 +5510,16 @@ fn run_instance(
                 });
             }
         }
+        if cuts {
+            cuts::end_row(&mut inst.model, &mut inst.scratch.read_copy, row_cut.key);
+        }
         match kept_model.map(|k| *k) {
             Some(Kept::Model(model)) => *inst.model.get_mut() = model,
             Some(Kept::Fresh(kept)) => inst.restore_fresh(*kept),
             None => {}
         }
         if reset_on_drift && row_drift {
+            inst.scratch.read_copy = None;
             inst.reset();
             if let Some(f) = fired.as_deref_mut() {
                 f.push(pi);
@@ -5500,7 +5552,7 @@ fn run_instance(
     }
     // Rows a sharded `marginal` held are learned before the run ends:
     // nothing outside a run reads a model with rows held.
-    if matches!(inst.model, ModelRef::Learn(_)) {
+    if inst.model.is_learn() {
         inst.model.get_mut().flush(inst.shards);
     }
     if !plans.is_empty() {

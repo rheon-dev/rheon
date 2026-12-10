@@ -66,6 +66,7 @@ pub(crate) fn window_precision_scale(s: f64, f: Option<f64>, w_window: f64) -> f
 #[cfg(test)]
 pub(crate) use merge_bound::SUBNORMALS as MERGE_SUBNORMALS;
 mod par;
+mod settle;
 
 pub(crate) use held::HeldSteps;
 pub use lower::LowerTriangle;
@@ -221,8 +222,19 @@ impl CoStep for EachRow {
 /// A reusable row buffer that is not state: two accumulators with the same
 /// moments are the same accumulator whatever is left in their scratch, and a
 /// state file carries none of it.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Default)]
 pub(crate) struct Scratch(pub(crate) Vec<f64>);
+
+/// Its buffer cloned into the destination's ([`crate::clone_fields`]).
+impl Clone for Scratch {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
+    }
+
+    fn clone_from(&mut self, source: &Self) {
+        self.0.clone_from(&source.0);
+    }
+}
 
 impl PartialEq for Scratch {
     fn eq(&self, _: &Self) -> bool {
@@ -266,7 +278,7 @@ impl PartialEq for Threads {
 /// matrix. `w_open` is `w_sum` at the moment the block opened; the scalars
 /// advance per row, so by flush time `w_sum` is already the post-block weight
 /// and the pre-block one has to have been kept.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Pending {
     /// `0` means blocking is off, which is every model but `ewridge`.
     block_rows: usize,
@@ -275,6 +287,14 @@ pub(crate) struct Pending {
     w: Vec<f64>,
     w_open: f64,
 }
+
+crate::clone_fields!(Pending {
+    block_rows,
+    x,
+    lam,
+    w,
+    w_open
+});
 
 impl Pending {
     fn is_off(&self) -> bool {
@@ -359,7 +379,7 @@ impl Rider for NoRider {
     fn fold(&mut self, _: Option<&Block<'_>>) {}
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
 pub struct EwCov {
     k: usize,
     /// EW sum of weights (the `n_eff` count).
@@ -477,6 +497,26 @@ pub struct EwCov {
     #[serde(default, skip_serializing_if = "Pending::is_off")]
     pending: Pending,
 }
+
+crate::clone_fields!(EwCov {
+    k,
+    w_sum,
+    q_sum,
+    prior_scale,
+    m,
+    c,
+    precision_prior,
+    dev,
+    square,
+    cols,
+    merged,
+    precision_scale,
+    threads,
+    runs,
+    rows_learned,
+    m_lo,
+    pending
+});
 
 impl EwCov {
     pub fn new(k: usize) -> Self {
@@ -1848,7 +1888,7 @@ impl EwCov {
 /// over that column would report, to the bit.
 ///
 /// The moments are weighted *means*, `q` is a sum. Every field is per target.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
 pub struct TargetMoments {
     /// EW mean of `y_t`.
     mean: Vec<f64>,
@@ -1868,6 +1908,14 @@ pub struct TargetMoments {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     q_scale: Vec<i32>,
 }
+
+crate::clone_fields!(TargetMoments {
+    mean,
+    var,
+    q,
+    mean_lo,
+    q_scale
+});
 
 /// A window's snapshot keeps each `Q_t` as a double ([`TargetMoments::decayed`]),
 /// so the packed words are the four lists alone, as before the powers were kept.
@@ -2829,6 +2877,10 @@ pub struct EwCovModel {
     /// from row to row, and the fourth moments' scratch. Not state.
     #[serde(skip)]
     shrunk: crate::window::Kept<ShrunkWork>,
+    /// The next step reads the model as it stands
+    /// ([`crate::OnlineModel::hold_settle`]): not state.
+    #[serde(skip)]
+    settle_held: bool,
 }
 
 /// [`EwCovModel`]'s working space for shrinkage: the shrunk copy of the
@@ -2875,6 +2927,7 @@ impl Serialize for EwCovModel {
             view: _,
             stats_mask: _,
             shrunk: _,
+            settle_held: _,
         } = self;
         Out {
             cfg,
@@ -2960,6 +3013,12 @@ struct Windowed {
     /// saved under (rule 5's forty-third exception).
     #[serde(default)]
     firsts: Option<crate::window::FirstRows>,
+    /// Where the components stand against the window a read cuts (PLAN
+    /// 688; [`crate::FitAge`]): `None` where they are served as they are.
+    /// Absent then, so a state that never refreshed under a cut writes the
+    /// bytes it did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    fit_age: Option<crate::FitAge>,
 }
 
 impl Windowed {
@@ -3034,6 +3093,7 @@ impl EwCovModel {
                     clock: 0.0,
                     snaps: crate::Snapshots::with_cadence(w, cadence)?,
                     firsts: Some(crate::window::FirstRows::default()),
+                    fit_age: None,
                 }),
                 None => None,
             },
@@ -3042,6 +3102,7 @@ impl EwCovModel {
             view: crate::window::Kept::default(),
             stats_mask,
             shrunk: crate::window::Kept::default(),
+            settle_held: false,
         })
     }
 
@@ -3379,6 +3440,13 @@ impl EwCovModel {
     /// Recompute the components from the current co-moments. A failed
     /// decomposition keeps the previous ones.
     fn refresh_pca(&mut self) {
+        self.refresh_components();
+        self.rows_since_pca = 0;
+        self.since_pca.restart();
+    }
+
+    /// [`Self::refresh_pca`]'s arithmetic, the cadence left where it is.
+    fn refresh_components(&mut self) {
         // From the moments the scores are read against: under a `window`, the
         // window's. This read the live co-moments, so `pc<j>_var`, the share
         // and the loadings were the whole history's while `pc<j>_score` was
@@ -3403,8 +3471,6 @@ impl EwCovModel {
         if let Some(p) = fresh {
             self.pca = Some(p);
         }
-        self.rows_since_pca = 0;
-        self.since_pca.restart();
     }
 
     /// The accumulator itself, for callers that want the whole matrix rather
@@ -3908,6 +3974,51 @@ impl crate::OnlineModel for EwCovModel {
         if self.cfg.pca > 0 {
             self.since_pca.stamp_next(stamp);
         }
+        // The row about to be read: the window is cut at its stamp (PLAN
+        // 688), so what is read of the model from here is the row's read.
+        self.settle_at(stamp);
+    }
+
+    fn settle(&mut self, stamp: crate::Stamp) {
+        self.settle_at(stamp);
+    }
+
+    fn settle_step(&mut self, d_clock: f64) {
+        self.settle_for_step(d_clock);
+    }
+
+    fn hold_settle(&mut self) {
+        self.settle_held = true;
+    }
+
+    fn read_copy_at(&self, stamp: crate::Stamp) -> Option<Self> {
+        self.copy_read_at(stamp)
+    }
+
+    fn solved_copy(&self) -> Option<Self> {
+        self.copy_solved()
+    }
+
+    fn window_emptied(&self) -> bool {
+        self.emptied()
+    }
+
+    fn read_key_at(&self, stamp: crate::Stamp) -> Option<crate::CutKey> {
+        self.cut_key(stamp)
+    }
+
+    fn read_key_holds(&self, stamp: crate::Stamp, key: &crate::CutKey) -> bool {
+        self.cut_key_holds(stamp, key)
+    }
+
+    fn predict_settled_into(
+        &self,
+        x: &[f64],
+        _y: &[Option<f64>],
+        d_clock: f64,
+        out: &mut crate::Step,
+    ) {
+        self.read_settled_into(x, d_clock, out);
     }
 
     fn set_window_budget(&mut self, budget: Option<crate::WindowBudget>) {
@@ -3970,6 +4081,11 @@ impl crate::OnlineModel for EwCovModel {
         if let Some(refused) = crate::model::refused_step(self, x, y, d_clock, weight) {
             *out = refused;
             return;
+        }
+        // The window cut at this row's stamp (PLAN 688), unless the stream
+        // has brought it there.
+        if !std::mem::take(&mut self.settle_held) {
+            self.settle_for_step(d_clock);
         }
         // Statistics are read before this row is folded in, so an `ew_cov`
         // column is usable as a feature for the same row without leaking it.
@@ -4078,13 +4194,22 @@ impl crate::OnlineModel for EwCovModel {
             // emptied it (review 2026-11-23, COV-1).
             let undefined = self.pca.as_ref().is_none_or(|p| p.trace.is_nan());
             if self.n_eff() >= self.cfg.min_weight && (undefined || by_clock || by_rows) {
-                self.refresh_pca();
+                self.refresh_or_mark();
+            } else {
+                self.learned_without_refresh();
             }
         }
     }
 
     fn predict(&self, x: &[f64], d_clock: f64) -> crate::Step {
         let mut out = crate::Step::default();
+        if let Some(copy) = self
+            .next_stamp(d_clock)
+            .and_then(|now| self.copy_read_at(now))
+        {
+            copy.read_settled_into(x, d_clock, &mut out);
+            return out;
+        }
         self.predict_into(
             x,
             d_clock,
@@ -4163,6 +4288,9 @@ impl crate::OnlineModel for EwCovModel {
                     || !lag_ok
                     || !pca_ok
                     || m.win.is_some() != m.cfg.window.is_some()
+                    || m.win
+                        .as_ref()
+                        .is_some_and(|w| w.fit_age.is_some() && m.cfg.pca == 0)
                     || !shrink_ok
                 {
                     return Err(crate::StateError::Invalid(

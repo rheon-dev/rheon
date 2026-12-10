@@ -12,8 +12,8 @@
 //!
 //! Every oracle here is the definition, computed in the test from the raw
 //! integer nanoseconds or the raw numbers, never from `ClockState`: at each
-//! row the window holds the learned rows whose decayed age at the last
-//! learned row is less than `window_size` under `closed = "right"`, the
+//! row the window holds the learned rows whose decayed age at the row
+//! scored is less than `window_size` under `closed = "right"`, the
 //! default, or at most it under `"both"` (docs/PLAN.md task 196, N17). A
 //! row's age adds up each step after `gap_cap` and `session_gap` (README, *A
 //! hard window*). Every test runs both edges.
@@ -159,7 +159,8 @@ fn field(out: &DataFrame, name: &str) -> Vec<Option<f64>> {
 
 /// Per row, how many learned rows the window holds when the row is scored:
 /// the rows `j` since the last restart, learned before the row, whose
-/// decayed clock is at most `window` behind the last learned row's. `None`
+/// decayed clock is inside the window at the row's own (PLAN 688: the
+/// window is cut at the row read). `None`
 /// for a row that is not learned (`decayed[i]` is `None`) and for one with
 /// nothing learned before it since the restart.
 fn counts_inside<T: Copy>(
@@ -174,7 +175,7 @@ fn counts_inside<T: Copy>(
             learned.clear();
         }
         out.push(match (d, learned.last()) {
-            (Some(_), Some(&last)) => Some(learned.iter().filter(|&&j| inside(last, j)).count()),
+            (Some(now), Some(_)) => Some(learned.iter().filter(|&&j| inside(*now, j)).count()),
             _ => None,
         });
         if let Some(d) = d {
@@ -259,7 +260,9 @@ fn a_row_exactly_one_window_old_is_decided_by_the_edge_for_every_model_and_unit(
         let want = counts_inside(&decayed, &vec![false; n], |last, j| {
             inside_by(closed, last - j, 1_000_000_000)
         });
-        let edge = if closed == "right" { 1_000 } else { 1_001 };
+        // The row read is not yet learned: 999 rows under a second old at
+        // its own time, and the one exactly a second old under "both".
+        let edge = if closed == "right" { 999 } else { 1_000 };
         assert_eq!(want[1_001], Some(edge), "the oracle's own edge");
         for (kind, _, _) in MODELS {
             let s = spec(
@@ -295,7 +298,7 @@ fn the_default_edge_is_right() {
             0,
         );
         assert_same_floats(&plain, &right, kind);
-        assert_eq!(field(&plain, "weight_sum")[1_001], Some(1_000.0), "{kind}");
+        assert_eq!(field(&plain, "weight_sum")[1_001], Some(999.0), "{kind}");
     }
 }
 
@@ -331,10 +334,12 @@ fn decayed_windowed_mean_is_the_mean_of_the_rows_inside(closed: &str) {
     let (mean, wsum) = (field(&out, "mean_x"), field(&out, "weight_sum"));
     let mut bad = Vec::new();
     for i in 1..n {
-        let now = ns[i - 1];
+        // Inside at the row itself (PLAN 688); weighted from the newest
+        // learned row, `weight_sum` leaving out the shared age.
+        let (now, last) = (ns[i], ns[i - 1]);
         let (mut sw, mut swx) = (0.0, 0.0);
         for j in (0..i).filter(|&j| inside_by(closed, now - ns[j], 1_000_000_000)) {
-            let age = (now - ns[j]) as f64 / 1e9;
+            let age = (last - ns[j]) as f64 / 1e9;
             let w = 0.5f64.powf(age / 3600.0);
             sw += w;
             swx += w * x[j];
@@ -384,7 +389,7 @@ fn a_number_clocks_edge_is_one_subtraction_of_the_raw_values() {
         let want = counts_inside(&decayed, &vec![false; n], |last, j| {
             inside_by(closed, last - j, 0.3)
         });
-        assert_eq!(want[9], Some(3), "0.8 − 0.5 is outside");
+        assert_eq!(want[8], Some(2), "0.8 − 0.5 is outside");
         for (kind, _, _) in MODELS {
             let s = spec(
                 kind,
@@ -619,9 +624,9 @@ fn snapshot_rows<T: Copy>(stamps: &[T], due: impl Fn(T, T) -> bool) -> Vec<usize
 }
 
 /// Under a clock spacing the window at each row holds the rows from its
-/// boundary on: the oldest snapshot no more than `window` behind the last
-/// learned row. The count of rows from that snapshot's row to the last
-/// learned one.
+/// boundary on: the oldest snapshot inside the window at the row itself
+/// (PLAN 688: the window is cut at the row read). The count of rows from
+/// that snapshot's row to the last learned one.
 fn counts_from_boundary<T: Copy>(
     stamps: &[T],
     snaps: &[usize],
@@ -633,7 +638,7 @@ fn counts_from_boundary<T: Copy>(
                 let b = snaps
                     .iter()
                     .copied()
-                    .find(|&j| j < i && within(stamps[i - 1], stamps[j]))
+                    .find(|&j| j < i && within(stamps[i], stamps[j]))
                     .expect("the newest snapshot is inside the window");
                 i - b
             })
@@ -776,7 +781,7 @@ fn residual_windows_boundary_is_the_models(closed: &str) {
     );
     let mut bad = Vec::new();
     for i in 1..n {
-        let now = ns[i - 1];
+        let now = ns[i]; // PLAN 688: the window is cut at the row read
         let inside: Vec<usize> = (0..i)
             .filter(|&j| inside_by(closed, now - ns[j], 1_000_000_000))
             .collect();
@@ -844,19 +849,23 @@ fn an_embargoed_row_is_learned_at_its_own_stamp() {
             .iter()
             .collect();
         // The rows learned by each row's turn are those up to the newest
-        // learned one, in order; the window holds the last second of them.
+        // learned one, in order; the window holds those under a second old
+        // at the row itself (PLAN 688: the window is cut at the row read).
         let want: Vec<Option<usize>> = learned
             .iter()
-            .map(|l| {
+            .enumerate()
+            .map(|(i, l)| {
                 l.map(|l| {
                     let last = ns.binary_search(&l).expect("a row's clock");
                     (0..=last)
-                        .filter(|&j| inside_by(closed, ns[last] - ns[j], 1_000_000_000))
+                        .filter(|&j| inside_by(closed, ns[i] - ns[j], 1_000_000_000))
                         .count()
                 })
             })
             .collect();
-        let edge = if closed == "right" { 1_000 } else { 1_001 };
+        // Learned to 5 ms back, cut at the row: the row exactly a second
+        // back is in under "both" alone.
+        let edge = if closed == "right" { 995 } else { 996 };
         assert!(
             want.iter().filter(|w| **w == Some(edge)).count() > 200,
             "{kind}, {closed}: the window reaches a row exactly a second back"

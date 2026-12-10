@@ -126,7 +126,7 @@ runs both tiers, but a plain `cargo test` skips the extended Rust tests
    whether or not a frozen fixture reaches the change. Each relaxation of the frozen
    fixtures' checks is the user's, numbered and stated in full in
    `docs/records/STATE-CONTINUATION.md` ("rule 5's Nth exception" means its Nth).
-   Fifty-six exceptions are there; a new one is added there and counted here.
+   Fifty-seven exceptions are there; a new one is added there and counted here.
 6. No `unsafe` in `rheon-core`. f64 everywhere.
 7. Commit after each completed task in `docs/records/PLAN.md`, with the task number in the message.
 8. **`n_eff` -- the models' accessor, emitted as `weight_sum` -- means the same thing in
@@ -179,8 +179,7 @@ runs both tiers, but a plain `cargo test` skips the extended Rust tests
   another (`prior_from`, `seqtest`) has a known time at or after its source's. Every
   output field is pre-target or post-target (`docs/OUTPUTS.md`).
   `tests/test_times_contract.py` holds T1-T3; its strict xfails name the departures
-  still open (688: running-sum windows cut at the newest learned row; 670: windows
-  under `label_clock` keep a row by its label time).
+  still open (670: windows under `label_clock` keep a row by its label time).
 - **State stays bounded, of reasonable size, and the fit stays one pass** (the user,
   2026-11-20). New state is fine, log results included, while its size is bounded by
   the model's shape or a window, never by the stream's length, and stays reasonable.

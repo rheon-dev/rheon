@@ -421,6 +421,10 @@ pub struct VectorAr {
     /// The working space, kept so a row allocates nothing: not state.
     #[serde(skip)]
     work: Work,
+    /// The next step neither settles nor reads a settled fit
+    /// ([`OnlineModel::hold_settle`]). Not state.
+    #[serde(skip)]
+    settle_held: bool,
 }
 
 /// The working space a solve's read and a row's report use, kept between
@@ -461,6 +465,7 @@ impl VectorAr {
             last: LastRead::default(),
             keep_factor: false,
             work: Work::default(),
+            settle_held: false,
             cfg,
         })
     }
@@ -650,6 +655,18 @@ impl VectorAr {
 
     /// The row's report, the state untouched.
     fn read(&self, x: &[f64], d_clock: f64, floor: f64, out: &mut Step) {
+        if let Some(copy) = self
+            .fit
+            .next_stamp(d_clock)
+            .and_then(|now| self.copy_read_at(now))
+        {
+            return copy.read_settled(x, d_clock, floor, out);
+        }
+        self.read_settled(x, d_clock, floor, out);
+    }
+
+    /// [`Self::read`] of a model settled at the row's stamp.
+    fn read_settled(&self, x: &[f64], d_clock: f64, floor: f64, out: &mut Step) {
         let k = self.cfg.n_targets;
         let mut z = Vec::with_capacity(self.cfg.n_regressors() + k);
         self.design_into(x, None, &mut z);
@@ -828,6 +845,11 @@ impl OnlineModel for VectorAr {
             *out = refused;
             return;
         }
+        // The window cut at the row's stamp before the row is read (PLAN
+        // 688), unless the caller settled it.
+        if !std::mem::take(&mut self.settle_held) {
+            self.settle_for_step(d_clock);
+        }
         let k = self.cfg.n_targets;
         let full = self.full();
         let learns = weight > 0.0 && y.iter().all(Option::is_some);
@@ -865,6 +887,7 @@ impl OnlineModel for VectorAr {
         // half-lives.
         let from_fit = predicts && self.cfg.select.is_none();
         self.fit.hold_residual(!from_fit);
+        self.fit.hold_settle();
         self.fit.step_into(&z, &taught, d_clock, weight, &mut one);
         out.n_eff = one.n_eff;
         if from_fit {
@@ -909,6 +932,21 @@ impl OnlineModel for VectorAr {
         }
         let mut out = Step::default();
         self.read(x, d_clock, floor, &mut out);
+        out
+    }
+
+    fn predict_settled_with_floor(
+        &mut self,
+        x: &[f64],
+        _y: &[Option<f64>],
+        d_clock: f64,
+        floor: f64,
+    ) -> Step {
+        if let Some(refused) = crate::model::refused_predict(self, x, d_clock) {
+            return refused;
+        }
+        let mut out = Step::default();
+        self.read_settled(x, d_clock, floor, &mut out);
         out
     }
 
@@ -983,12 +1021,56 @@ impl OnlineModel for VectorAr {
         self.cfg.solve_share
     }
 
+    fn settle(&mut self, stamp: crate::Stamp) {
+        self.settle_at(stamp);
+    }
+
+    fn settle_step(&mut self, d_clock: f64) {
+        self.settle_for_step(d_clock);
+    }
+
+    fn hold_settle(&mut self) {
+        self.settle_held = self.cfg.window.is_some();
+    }
+
+    fn read_copy_at(&self, stamp: crate::Stamp) -> Option<Self> {
+        self.copy_read_at(stamp)
+    }
+
+    fn solved_copy(&self) -> Option<Self> {
+        self.copy_solved()
+    }
+
+    fn window_emptied(&self) -> bool {
+        self.fit.emptied()
+    }
+
+    fn read_key_at(&self, stamp: crate::Stamp) -> Option<crate::CutKey> {
+        self.fit.read_key_at(stamp)
+    }
+
+    fn read_key_holds(&self, stamp: crate::Stamp, key: &crate::CutKey) -> bool {
+        self.fit.read_key_holds(stamp, key)
+    }
+
+    fn predict_settled_into(&self, x: &[f64], _y: &[Option<f64>], d_clock: f64, out: &mut Step) {
+        if let Some(refused) = crate::model::refused_predict(self, x, d_clock) {
+            *out = refused;
+            return;
+        }
+        self.read_settled(x, d_clock, self.cfg.min_weight, out);
+    }
+
     fn stamp_next(&mut self, stamp: crate::Stamp) {
-        self.fit.stamp_next(stamp);
+        self.fit.stamp_only(stamp);
+        // The row about to be read: the window is cut at its stamp (PLAN
+        // 688), so what is read of the model from here is the row's read.
+        self.settle_at(stamp);
     }
 
     fn stamp_next_on_rows(&mut self, stamp: crate::Stamp) {
-        self.fit.stamp_next_on_rows(stamp);
+        self.fit.stamp_only_on_rows(stamp);
+        self.settle_at(stamp);
     }
 
     fn set_window_budget(&mut self, budget: Option<crate::WindowBudget>) {
@@ -1063,5 +1145,6 @@ impl OnlineModel for VectorAr {
     }
 }
 
+mod settle;
 #[cfg(test)]
 mod tests;

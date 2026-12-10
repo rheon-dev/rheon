@@ -1,0 +1,172 @@
+//! `lasso`'s window cut at the row predicted (PLAN 688; `ewridge`'s
+//! `settle` module has the account): the snapshots that have left are
+//! dropped at the read, a path the cadence brought due on a learned row is
+//! solved there, and under a moved cut the penalty is chosen again on the
+//! selection errors inside the window the read reads.
+
+use super::*;
+use crate::FitAge;
+
+/// [`Lasso::hold_settle`]'s flag for the next step: not state.
+#[derive(Debug, Default, Clone, Copy)]
+pub(super) struct SettleHeld(pub(super) bool);
+
+impl PartialEq for SettleHeld {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Lasso {
+    /// The solve a learned row brings due: run now without a window; under
+    /// one, the schedule restarts here and the path waits for the next read.
+    pub(super) fn solve_or_mark(&mut self) {
+        if self.win.is_some() {
+            self.restart_schedule();
+            self.fit_age = Some(FitAge::Due);
+        } else {
+            self.solve();
+        }
+    }
+
+    /// The stamp the next step takes.
+    pub(super) fn next_stamp(&self, d_clock: f64) -> Option<crate::Stamp> {
+        let win = self.win.as_ref()?;
+        Some(win.snaps.next_at(win.clock, d_clock).stamp)
+    }
+
+    /// Bring the window to a read at `now` ([`crate::Snapshots::settle`])
+    /// and the path to it ([`Self::settle_fit`]).
+    pub(super) fn settle_at(&mut self, now: crate::Stamp) {
+        let Some(win) = self.win.as_mut() else {
+            return;
+        };
+        let moved = win.snaps.settle(now, win.clock, || LassoOf {
+            acc: crate::gaps::AccSnapOf {
+                acc: &self.acc,
+                lam: 1.0,
+            },
+            sel_w: &self.sel_w,
+            sel_lam: 1.0,
+            sel_err: &self.sel_err,
+        });
+        self.settle_fit(moved);
+    }
+
+    pub(super) fn settle_for_step(&mut self, d_clock: f64) {
+        if let Some(now) = self.next_stamp(d_clock) {
+            self.settle_at(now);
+        }
+    }
+
+    /// The path at a read: as `ewridge`'s fit ([`crate::EwRidge`]'s
+    /// `settle_fit`), and where the cut moved, each target's penalty chosen
+    /// again on the errors inside the window, as a learned row chooses it.
+    fn settle_fit(&mut self, moved: bool) {
+        if self.win.as_ref().is_some_and(|w| w.snaps.is_emptied()) {
+            if moved {
+                self.fit_age = Some(FitAge::Due);
+            }
+            return;
+        }
+        match self.fit_age {
+            Some(FitAge::Due) => self.solve_arithmetic(),
+            Some(FitAge::Current) if moved => self.solve_arithmetic(),
+            _ => {}
+        }
+        if moved {
+            self.rechoose();
+        }
+    }
+
+    fn solve_arithmetic(&mut self) {
+        self.solve_fit();
+        self.fit_age = Some(FitAge::Current);
+    }
+
+    /// Each target's penalty, the least windowed error on the path.
+    fn rechoose(&mut self) {
+        for j in 0..self.cfg.n_targets {
+            let Some(err) = self.window_sel_err(j, false) else {
+                continue;
+            };
+            let mut best: Option<usize> = None;
+            for li in 0..err.len() {
+                if best.is_none_or(|b| err[li] < err[b]) {
+                    best = Some(li);
+                }
+            }
+            if let Some(best) = best {
+                self.sel_idx[j] = best;
+            }
+        }
+    }
+
+    /// The model, its ring replaced by `snaps`.
+    fn with_ring(&self, snaps: crate::Snapshots<LassoMoments>) -> Self {
+        let clock = self.win.as_ref().map_or(0.0, |w| w.clock);
+        Self {
+            cfg: self.cfg.clone(),
+            acc: self.acc.clone(),
+            beta: self.beta.clone(),
+            sel_err: self.sel_err.clone(),
+            sel_w: self.sel_w.clone(),
+            sel_idx: self.sel_idx.clone(),
+            since_solve: self.since_solve.clone(),
+            rows_since_solve: self.rows_since_solve,
+            weight_since_solve: self.weight_since_solve,
+            solve_failures: self.solve_failures,
+            solve_attempts: self.solve_attempts,
+            first_period_by_share: self.first_period_by_share,
+            win: Some(Windowed { clock, snaps }),
+            fit_age: self.fit_age,
+            zbuf: self.zbuf.clone(),
+            view: crate::window::Kept::default(),
+            sweep: crate::window::Kept::default(),
+            kish: crate::window::Kept::default(),
+            settle_held: SettleHeld::default(),
+        }
+    }
+
+    /// The copy a read at `now` reads, cut and settled.
+    fn cut_copy(&self, now: crate::Stamp) -> Option<Self> {
+        let moved = self.win.as_ref()?.snaps.moves_at(now);
+        let mut copy = self.cut_unsettled(now)?;
+        copy.settle_fit(moved);
+        Some(copy)
+    }
+
+    /// The copy with its ring cut at `now`, the fit as it stands.
+    fn cut_unsettled(&self, now: crate::Stamp) -> Option<Self> {
+        let win = self.win.as_ref()?;
+        let snaps = win.snaps.cut_copy_at(now, win.clock, || LassoOf {
+            acc: crate::gaps::AccSnapOf {
+                acc: &self.acc,
+                lam: 1.0,
+            },
+            sel_w: &self.sel_w,
+            sel_lam: 1.0,
+            sel_err: &self.sel_err,
+        });
+        Some(self.with_ring(snaps))
+    }
+
+    pub(super) fn copy_read_at(&self, now: crate::Stamp) -> Option<Self> {
+        let win = self.win.as_ref()?;
+        if self.fit_age != Some(FitAge::Due) && !win.snaps.moves_at(now) {
+            return None;
+        }
+        self.cut_copy(now)
+    }
+
+    /// A due path solved at the cut of the last read, in a copy.
+    pub(super) fn copy_solved(&self) -> Option<Self> {
+        if self.fit_age != Some(FitAge::Due) {
+            return None;
+        }
+        let front = self.win.as_ref()?.snaps.boundary_stamp()?;
+        let mut copy = self.cut_unsettled(front)?;
+        copy.solve_arithmetic();
+        Some(copy)
+    }
+}

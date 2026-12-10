@@ -547,6 +547,10 @@ pub struct Spectral {
     /// its bytes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     anchors: Vec<f64>,
+    /// The next step reads the model as it stands
+    /// ([`crate::OnlineModel::hold_settle`]): not state.
+    #[serde(skip)]
+    settle_held: bool,
 }
 
 /// A [`Spectral`]'s window: its rows in blocks, each block's sums
@@ -660,6 +664,7 @@ impl Spectral {
             rot: None,
             win,
             view: ViewKept::default(),
+            settle_held: false,
             anchors: Vec::new(),
             cfg,
         })
@@ -946,6 +951,15 @@ impl Spectral {
             out.clone_from(t);
         }
         *w = win.total_w;
+        *on = true;
+        if win.ring.is_emptied() {
+            // A read found no row inside the window (PLAN 688).
+            *w = 0.0;
+            for s in sums.iter_mut() {
+                s.zero();
+            }
+            return;
+        }
         if let Some(open) = win.blocks.back() {
             add_turned(sums, open, &self.cfg, open.origin - win.reference, 1.0, 1.0);
             *w += open.w;
@@ -1410,6 +1424,11 @@ impl OnlineModel for Spectral {
             *out = refused;
             return;
         }
+        // The window cut at this row's stamp (PLAN 688), unless the stream
+        // has brought it there.
+        if !std::mem::take(&mut self.settle_held) {
+            self.settle_for_step(d_clock);
+        }
         // The power before the row (out of sample, hard rule 2).
         if self.win.is_some() {
             let mut view = std::mem::take(&mut self.view);
@@ -1435,14 +1454,45 @@ impl OnlineModel for Spectral {
     }
 
     fn predict(&self, x: &[f64], d_clock: f64) -> Step {
-        if let Some(refused) = crate::model::refused_predict(self, x, d_clock) {
-            return refused;
+        if let Some(copy) = self
+            .next_stamp(d_clock)
+            .and_then(|now| self.copy_read_at(now))
+        {
+            return copy.predict_settled(x, d_clock);
         }
-        let mut out = Step::default();
-        let mut view = ViewKept::default();
-        self.view_into(&mut view);
-        self.read(&view, &mut out);
-        out
+        self.predict_settled(x, d_clock)
+    }
+
+    fn settle(&mut self, stamp: crate::Stamp) {
+        self.settle_at(stamp);
+    }
+
+    fn settle_step(&mut self, d_clock: f64) {
+        self.settle_for_step(d_clock);
+    }
+
+    fn hold_settle(&mut self) {
+        self.settle_held = true;
+    }
+
+    fn read_copy_at(&self, stamp: crate::Stamp) -> Option<Self> {
+        self.copy_read_at(stamp)
+    }
+
+    fn window_emptied(&self) -> bool {
+        self.emptied()
+    }
+
+    fn read_key_at(&self, stamp: crate::Stamp) -> Option<crate::CutKey> {
+        self.cut_key(stamp)
+    }
+
+    fn read_key_holds(&self, stamp: crate::Stamp, key: &crate::CutKey) -> bool {
+        self.cut_key_holds(stamp, key)
+    }
+
+    fn predict_settled_into(&self, x: &[f64], _y: &[Option<f64>], d_clock: f64, out: &mut Step) {
+        *out = self.predict_settled(x, d_clock);
     }
 
     /// A break: the phase across it is unknown, so each target's sums go;
@@ -1490,6 +1540,9 @@ impl OnlineModel for Spectral {
         if let Some(win) = self.win.as_mut() {
             win.ring.stamp_next(stamp);
         }
+        // The row about to be read: the window is cut at its stamp (PLAN
+        // 688), so what is read of the model from here is the row's read.
+        self.settle_at(stamp);
     }
 
     fn window_over_budget(&self) -> Option<(usize, crate::Cadence)> {
@@ -1595,3 +1648,5 @@ mod level_tests;
 
 #[cfg(test)]
 mod anchor_tests;
+
+mod settle;

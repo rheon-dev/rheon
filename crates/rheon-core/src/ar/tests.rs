@@ -747,7 +747,9 @@ fn under_a_window_select_reads_the_window_alone() {
             let best = (0..=6)
                 .min_by(|&a, &b| crit[a].total_cmp(&crit[b]))
                 .unwrap();
-            let got = &m.coefficients().unwrap()[0];
+            // The fit after the row (PLAN 688).
+            let solved = m.solved_copy().unwrap();
+            let got = &solved.coefficients().unwrap()[0];
             let chosen = (1..=6).rev().find(|&l| got[l] != 0.0).unwrap_or(0);
             assert_eq!(chosen, best, "{ic:?} at row {t}: {crit:?}");
             assert!(
@@ -820,7 +822,10 @@ fn a_window_is_least_squares_on_its_rows() {
             let from = (t + 1 - w as usize).max(2);
             let (a, b) = wls_rows(&[1, 2], &xs, &y, (from - 2)..(t + 1));
             let want = oracle::solve(&a, &b);
-            let got = &m.coefficients().unwrap()[0];
+            // The fit after the row (PLAN 688: its solve waits for the next
+            // read, and a field read after the row reads it in a copy).
+            let solved = m.solved_copy().unwrap();
+            let got = &solved.coefficients().unwrap()[0];
             assert!(rel_gap(got, &want) < 1e-9, "row {t}: {got:?} vs {want:?}");
         }
     }
@@ -853,10 +858,13 @@ fn under_a_window_definiteness_is_checked_on_every_row() {
         !windowed[150],
         "withheld once the window holds one value of it"
     );
+    // The window is cut at the row predicted (PLAN 688): row 128 reads the
+    // rows from 99, the last that varies, and row 129 reads none of them.
     assert!(
-        windowed[160 - 31],
+        windowed[128],
         "and not before the window has lost the spread"
     );
+    assert!(!windowed[129], "and from the row whose window lost it");
     assert!(
         windowed[260],
         "predicts again once it varies inside the window"
@@ -1031,6 +1039,31 @@ fn under_a_window_the_check_runs_through_a_refill() {
     let s = m.step(&[x[102]], &[Some(y[102])], 1.0, 1.0);
     assert!(!m.filling());
     assert!(s.pred[0].is_nan(), "the first full row is withheld");
+}
+
+/// PLAN 688: under a window no row leaves, no read moves the cut, and the
+/// definiteness check still runs on each learned row: a windowed `ar`
+/// predicts as the same model without a window does, to the bit. The
+/// check had moved to the reads whose cut moved alone, and a window wider
+/// than the stream never predicted.
+#[test]
+fn under_a_window_no_row_leaves_the_fit_predicts_as_without_one() {
+    let (x, y) = series(200, 19);
+    let flat = Decay::Halflife(f64::INFINITY);
+    let mut wide = Ar::new(ArCfg {
+        window: Some(1e6),
+        ..cfg(vec![1, 2], 1, flat)
+    })
+    .unwrap();
+    let mut none = Ar::new(cfg(vec![1, 2], 1, flat)).unwrap();
+    let mut seen = 0;
+    for t in 0..200 {
+        let a = wide.step(&[x[t]], &[Some(y[t])], 1.0, 1.0);
+        let b = none.step(&[x[t]], &[Some(y[t])], 1.0, 1.0);
+        assert_eq!(a.pred[0].to_bits(), b.pred[0].to_bits(), "row {t}");
+        seen += usize::from(a.pred[0].is_finite());
+    }
+    assert!(seen > 150, "predicted on {seen} rows");
 }
 
 /// PLAN 584 M12-18: with `spacing` a lag is slots of the clock. On a clock

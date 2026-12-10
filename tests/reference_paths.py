@@ -51,18 +51,22 @@ class WindowRing:
     docstrings), holding each snapshot as the row it precedes: the window
     is the rows from the ring's front snapshot on.
 
+    - **The read** (PLAN 688). A window is cut at the row read, at that
+      row's own clock, before it is learned: :meth:`read` drops every
+      snapshot that has left the window there, so the front is the oldest
+      snapshot inside it. Where none is inside, the window reads as empty.
     - **Cadence.** A learned row takes a snapshot when it is the first, when
       its clock is ``every`` past the newest snapshot's, when it is ``cap``
       rows past it (every learned row counts, weight 0 included), or, whatever
-      the cadence, when the newest snapshot has left the window. With neither
-      ``every`` nor ``cap`` -- or ``every == 0`` or ``cap == 1`` -- every row.
+      the cadence, when the newest snapshot has left the window (the read
+      before it then found the window empty). With neither ``every`` nor
+      ``cap`` -- or ``every == 0`` or ``cap == 1`` -- every row.
     - **The edge.** A snapshot has left once it is more than ``window`` old,
-      or exactly that old under ``closed="right"``. After a row is learned the
-      ring drops every snapshot that has left, but always keeps the newest.
+      or exactly that old under ``closed="right"``.
     - **Thinning.** Past ``capacity`` snapshots (a thinning budget over a
       snapshot's bytes) the ring keeps the newest and every second one before
       it, and doubles both cadences (none stays none), until it fits. It
-      thins as it takes a snapshot, before it drops what has left.
+      thins as it takes a snapshot, after the read has dropped what has left.
     """
 
     def __init__(
@@ -83,15 +87,24 @@ class WindowRing:
         self.ring: list[tuple[int, float]] = []
         self.since = np.inf
         self.thinned = 0
+        self.learned = 0
 
     def _left(self, now: float, then: float) -> bool:
         age = now - then
         return age > self.window or (self.closed == "right" and age == self.window)
 
-    def learn(self, row: int, clock: float) -> int:
-        """Learn ``row`` at the model's ``clock``; the row the front snapshot
-        precedes, the first row of the window as it stands after it."""
+    def read(self, clock: float) -> int:
+        """Read the window at the model's ``clock``, the row read's own:
+        the first row of the window there, the number of rows learned (an
+        empty window) where no snapshot is inside it."""
+        self.ring = [e for e in self.ring if not self._left(clock, e[1])]
+        return self.front
+
+    def learn(self, row: int, clock: float) -> None:
+        """Learn ``row`` at the model's ``clock``, which :meth:`read` has
+        read the window at."""
         self.since += 1
+        self.learned = row + 1
         newest = self.ring[-1][1] if self.ring else None
         if (
             newest is None
@@ -107,21 +120,30 @@ class WindowRing:
                 self.rows *= 2
                 self.spacing *= 2
                 self.thinned += 1
-        while len(self.ring) > 1 and self._left(clock, self.ring[0][1]):
-            self.ring.pop(0)
-        return self.ring[0][0]
+
+    def step(self, row: int, clock: float) -> int:
+        """Read the window at row ``row``'s ``clock``, then learn the row:
+        the first row of the window the row read."""
+        start = self.read(clock)
+        self.learn(row, clock)
+        return start
 
     @property
     def front(self) -> int:
-        return self.ring[0][0]
+        """The first row of the window as the last read cut it, and any row
+        learned since: the number of rows learned where it holds none."""
+        return self.ring[0][0] if self.ring else self.learned
 
 
 def window_starts(clock: np.ndarray, window: float, **ring: object) -> np.ndarray:
     """:class:`WindowRing` run over every row of ``clock`` (the model's own
-    clock, each row learned): entry ``i`` is the first row of the window after
-    row ``i`` is learned, so row ``i + 1`` reads rows ``starts[i]`` to ``i``."""
+    clock, each row learned): entry ``i`` is the first row of the window row
+    ``i`` reads, cut at its own clock before it is learned (PLAN 688), so row
+    ``i`` reads rows ``starts[i]`` to ``i - 1`` -- none where ``starts[i]`` is
+    ``i``. The ring as the last row left it, which a field read after the
+    stream reads, is rows ``starts[n - 1]`` to ``n - 1``."""
     r = WindowRing(window, **ring)  # type: ignore[arg-type]
-    return np.array([r.learn(i, float(c)) for i, c in enumerate(clock)], dtype=int)
+    return np.array([r.step(i, float(c)) for i, c in enumerate(clock)], dtype=int)
 
 
 def _weighted_mean(v: np.ndarray, om: np.ndarray) -> np.ndarray:
@@ -182,11 +204,14 @@ def lasso_paths_ref(
       target's rows, centred at the target's own means (pandas'
       pairwise-complete covariance). The intercept reads the target's own
       means either way;
-    - ``window_size``: of those, only the rows whose age is less than
-      ``window_size``, or at most it under ``closed="both"``; under a
+    - ``window_size``: of those, only the rows whose age *at the row read*
+      is less than ``window_size``, or at most it under ``closed="both"``
+      (PLAN 688: the window is cut at the row about to be predicted, while
+      every weight is still aged from the newest learned row); under a
       snapshot cadence (``snapshot_every``, ``max_rows_between_snapshots``),
-      the rows from the front snapshot of :class:`WindowRing` on, which the
-      selection errors are cut at too.
+      the rows from the front snapshot of :class:`WindowRing` on, as its
+      :meth:`WindowRing.read` cuts it there. The selection errors are cut
+      there too.
 
     With an intercept, ``C`` is the correlation matrix of the centred
     features, ``c_i = cov(x_i, y) / s_i``, ``coef_i = b_i / s_i`` and the
@@ -213,6 +238,15 @@ def lasso_paths_ref(
     ``j`` only once its own weight -- the rows it is present on, at their raw
     weights, decayed, inside the window -- reaches its ``min_weight``
     (scalar or one per target). ``weight_sum`` is the weight of every row.
+
+    **Under a window** (PLAN 688) a solve the schedule brings due on a
+    learned row is decided there, by the same tests, and the schedule
+    restarts there; its arithmetic runs at the next read, from the window
+    cut at that row's clock. A fit solved at a read stays current until a
+    row is learned that brings no solve due, and a read while it is current
+    solves it again at its own cut; a read that finds the window empty
+    withholds, and the next read with rows inside solves. ``coef`` after a
+    row that brought a solve due is that solve run at the row's own cut.
 
     **The schedule** is ``lasso_ref``'s: after the row is learned a solve
     runs when the clock since the last one reaches ``solve_every`` (left out:
@@ -282,11 +316,12 @@ def lasso_paths_ref(
         else None
     )
 
-    def keep(times: np.ndarray, rows: np.ndarray, t_ref: float) -> np.ndarray:
-        """The rows inside the window as the newest learned row, at
-        ``t_ref``, sees it: by age, or from the ring's front snapshot on."""
+    def keep(times: np.ndarray, rows: np.ndarray, t_cut: float) -> np.ndarray:
+        """The rows inside the window cut at ``t_cut``, the clock of the row
+        read (PLAN 688): by age, or from the ring's front snapshot on, which
+        :meth:`WindowRing.read` has cut there."""
         if ring is None:
-            return within(t_ref - times)
+            return within(t_cut - times)
         return rows >= ring.front
 
     pred = np.full((n, m, npath), np.nan)
@@ -301,9 +336,10 @@ def lasso_paths_ref(
 
     def kish(upto: int, j: int, t_ref: float) -> float:
         """Kish's size ``(sum w)**2 / sum w**2`` of target ``j``'s Gram over
-        the first ``upto`` rows learned, inside the window at ``t_ref``, at
-        their decayed weights: the target's own rows, or every row under
-        ``pairwise``. The model's floor reads it (review 584, M7-6)."""
+        the first ``upto`` rows learned, inside the window cut at ``t_ref``,
+        at their decayed weights: the target's own rows, or every row under
+        ``pairwise``. The model's floor reads it (review 584, M7-6). The
+        size is a ratio, the same whichever row the weights are aged from."""
         if upto == 0:
             return 0.0
         tt, ww = np.asarray(T[:upto]), np.asarray(Wr[:upto])
@@ -368,19 +404,27 @@ def lasso_paths_ref(
             sel[p] = fit[p]
         return fit, sel
 
-    def solve(t_now: float) -> np.ndarray:
+    def solve(t_cut: float, t_ref: float) -> tuple[np.ndarray, np.ndarray]:
+        """Every target's path over the rows learned, inside the window cut
+        at ``t_cut``, each aged from ``t_ref``: the fit and the selection's."""
         ta, wa, xa, ya = (np.asarray(v) for v in (T, Wr, Xr, Yr))
-        ages = t_now - ta
-        inside = keep(ta, np.arange(len(ta)), t_now)
+        ages = t_ref - ta
+        inside = keep(ta, np.arange(len(ta)), t_cut)
         om = wa * decay(ages, half_life)
         fit = np.full((m, npath, kt), np.nan)
+        sel = np.full((m, npath, kt), np.nan)
         for j in range(m):
             own = inside & ~np.isnan(ya[:, j])
             gram = own if target_gaps == "own_rows" else inside
-            fit[j], fit_sel[j] = solve_one(xa[gram], om[gram], xa[own], ya[own, j], om[own])
-        return fit
+            fit[j], sel[j] = solve_one(xa[gram], om[gram], xa[own], ya[own, j], om[own])
+        return fit, sel
 
     fit_sel = np.full((m, npath, kt), np.nan)
+    # Where the fit stands under a window (PLAN 688): "due", a learned row
+    # brought a solve due and no read has run it; "current", solved at the
+    # last read and no row learned since; "behind", a row learned since
+    # that brought none due. Without a window a solve runs on its row.
+    state = "behind"
 
     # The rows learned so far, and the errors each target has been scored by.
     T: list[float] = []
@@ -403,10 +447,25 @@ def lasso_paths_ref(
         z = np.concatenate(([1.0], X[i])) if fit_intercept else X[i]
         own_pred[:] = np.nan
 
+        # ---- the read: the window cut at this row's clock (PLAN 688) ----
+        if ring is not None:
+            ring.read(t_now)
+        read_fit, read_sel = fit, fit_sel
+        if window_size is not None and T:
+            if not keep(np.asarray(T), np.arange(len(T)), t_now).any():
+                # Every row learned has left: the read withholds, and the
+                # first read with rows inside solves.
+                state = "due"
+            elif state != "behind":
+                read_fit, read_sel = solve(t_now, t_last)
+                if w[i] > 0.0:
+                    # A row of weight 0 reads a copy, and moves nothing.
+                    fit, fit_sel, state = read_fit, read_sel, "current"
+
         # ---- before the row: every weight is seen from the last accepted row ----
         if T:
             ages = t_last - np.asarray(T)
-            inside = keep(np.asarray(T), np.arange(len(T)), t_last)
+            inside = keep(np.asarray(T), np.arange(len(T)), t_now)
             om = np.where(inside, np.asarray(Wr) * decay(ages, half_life), 0.0)
             present = ~np.isnan(np.asarray(Yr))
             weight_sum[i] = om.sum()
@@ -418,9 +477,11 @@ def lasso_paths_ref(
             # The model predicts the target once ``weight_sum`` reaches the
             # smallest threshold and the target has weight; the output shows
             # it once its own weight reaches its own.
-            model = fit is not None and w_target[i, j] > 0.0 and weight_sum[i] >= float(np.min(mp))
+            model = (
+                read_fit is not None and w_target[i, j] > 0.0 and weight_sum[i] >= float(np.min(mp))
+            )
             if model and w_target[i, j] >= mp[j]:
-                p = fit[j] @ z
+                p = read_fit[j] @ z
                 if np.isnan(p).any():
                     raise ValueError(
                         f"row {i}, target {j} is scored with a fit the reference does not hold"
@@ -429,8 +490,10 @@ def lasso_paths_ref(
             if not min_weight_holds_learning:
                 # The model's own prediction, which the selection scores
                 # from the floor's row whatever `min_weight` withholds.
-                scored = fit is not None and w_target[i, j] > 0.0 and kish(len(T), j, t_last) >= kt
-                own_pred[j] = fit_sel[j] @ z if scored else np.nan
+                scored = (
+                    read_fit is not None and w_target[i, j] > 0.0 and kish(len(T), j, t_now) >= kt
+                )
+                own_pred[j] = read_sel[j] @ z if scored else np.nan
                 if scored and np.isnan(own_pred[j]).any() and not np.isnan(Y[i, j]):
                     raise ValueError(
                         f"row {i}, target {j}: the selection scores a fit the reference "
@@ -439,7 +502,7 @@ def lasso_paths_ref(
             if errs[j]:
                 te, we, ee, re = (np.asarray(v) for v in zip(*errs[j], strict=True))
                 ages_e = t_last - te
-                wt = np.where(keep(te, re, t_last), we * decay(ages_e, select_half_life), 0.0)
+                wt = np.where(keep(te, re, t_now), we * decay(ages_e, select_half_life), 0.0)
                 if wt.sum() > 0.0:
                     score = wt @ (ee**2)
                     lo, second = np.sort(score)[:2]
@@ -497,7 +560,7 @@ def lasso_paths_ref(
             )
         if not min_weight_holds_learning:
             cadence = cadence or reached
-        elif teaches and not cadence and fit is None:
+        elif teaches and not cadence and fit is None and state != "due":
             ages = t_now - np.asarray(T)
             inside = keep(np.asarray(T), np.arange(len(T)), t_now)
             weight = (np.asarray(Wr) * decay(ages, half_life))[inside].sum()
@@ -509,14 +572,23 @@ def lasso_paths_ref(
                     )
                 cadence = True
         if cadence:
-            fit = solve(t_now)
+            if window_size is None:
+                fit, fit_sel = solve(t_now, t_now)
+            else:
+                state = "due"
             solved[i] = True
             if in_first and not explicit:
                 since_w = 0.0
             else:
                 since_clock, since_rows, since_w = 0.0, 0, 0.0
                 in_first = False
-        if fit is not None:
+        elif teaches and state == "current":
+            state = "behind"
+        if state == "due":
+            # `coef` reads the due solve run at the cut of the last read,
+            # with this row learned: this row's own clock.
+            coef[i] = solve(t_now, t_now)[0]
+        elif fit is not None:
             coef[i] = fit
 
     return {
@@ -595,13 +667,14 @@ def _ridge_fit(xg, omg, xo, yo, omo, ridge, standardize, fit_intercept):
     return (ybar - mo @ b if fit_intercept else 0.0), b
 
 
-def _paths_score(i, z, fast, fast_t, T, Yr, t_last, within, fit, mp, floor, pred) -> float:
-    """``ewridge_paths_ref``'s score of row ``i`` before it is learned, seen
-    from the last accepted row: each target's prediction into ``pred`` where
-    its gates let it through, and ``weight_sum``, returned."""
+def _paths_score(i, z, fast, fast_t, T, Yr, t_cut, within, fit, mp, floor, pred) -> float:
+    """``ewridge_paths_ref``'s score of row ``i`` before it is learned, its
+    weights seen from the last accepted row and its window cut at ``t_cut``,
+    the row's own clock (PLAN 688): each target's prediction into ``pred``
+    where its gates let it through, and ``weight_sum``, returned."""
     m = pred.shape[1]
     if fast:
-        inside = within(t_last - np.asarray(T))
+        inside = within(t_cut - np.asarray(T))
         om = np.where(inside, np.asarray(fast), 0.0)
         total = float(om.sum())
         wt = np.where(inside[:, None], np.asarray(fast_t), 0.0)
@@ -669,7 +742,13 @@ def ewridge_paths_ref(
     ``weight_sum``, and no floor of a target's own beyond a weight above 0
     (``stream.rs::build_one``; ``spec.rs::default_min_periods`` is 0 for
     ``ewridge``). ``weight_sum`` is the weight of every row. Both are seen
-    from the last accepted row, before the row's own decay (hard rule 8).
+    from the last accepted row, before the row's own decay (hard rule 8);
+    under a window, inside the window cut at the row's own clock (PLAN 688).
+
+    **Under a window** a solve the schedule brings due is decided on the
+    learned row and runs at the next read, from the window cut there, as
+    :func:`lasso_paths_ref` states; a row of weight 0 reads a copy that runs
+    it, and moves nothing.
 
     **The schedule** is ``lasso_paths_ref``'s: after the row is learned a
     solve runs when the clock since the last one reaches ``solve_every``
@@ -729,10 +808,12 @@ def ewridge_paths_ref(
     def factor(d: float, h: float) -> float:
         return 1.0 if np.isinf(h) else 0.5 ** (d / h)
 
-    def solve() -> np.ndarray:
+    def solve(t_cut: float) -> np.ndarray:
+        """Every problem over the rows inside the window cut at ``t_cut``,
+        each at its weight as it stands (aged to the newest learned row)."""
         wa, xa, ya, ta = np.asarray(fast), np.asarray(Xr), np.asarray(Yr), np.asarray(T)
         wt = np.asarray(fast_t)
-        inside = within(t_last - ta)
+        inside = within(t_cut - ta)
         fit = np.full((m, len(combos), kt), np.nan)
         for j in range(m):
             own = inside & ~np.isnan(ya[:, j])
@@ -761,6 +842,28 @@ def ewridge_paths_ref(
         return [], [], [], [], [], None, 0.0, 0
 
     fast, slow, T, Xr, Yr, fit, since_clock, since_rows = restart()
+    # Where the fit stands under a window (PLAN 688; ``lasso_paths_ref``):
+    # "due", "current" or "behind".
+    state = "behind"
+
+    def read(t_cut: float, moves: bool) -> np.ndarray | None:
+        """The fit a read at ``t_cut`` scores with: a due or current fit is
+        solved at the read's cut. ``moves``: the read is a row's with
+        weight, which keeps what it solved; a row of weight 0 reads a copy."""
+        nonlocal fit, state
+        if window_size is None or not T:
+            return fit
+        if not within(t_cut - np.asarray(T)).any():
+            if moves:
+                state = "due"
+            return fit
+        if state == "behind":
+            return fit
+        got = solve(t_cut)
+        if moves:
+            fit, state = got, "current"
+        return got
+
     # An explicit cadence's first period (task 278, "Default cadence first"):
     # until its clock or row count from the start comes due, the default
     # weight rule solves too, and its solves leave that clock and count. A
@@ -784,8 +887,10 @@ def ewridge_paths_ref(
         if not w[i] > 0.0:
             if not (changed and session_gap == "reset"):
                 z = np.concatenate(([1.0], X[i])) if fit_intercept else X[i]
+                d0 = min(max(dclock[i], 0.0) + pending, gap_cap) if started else 0.0
+                t_read = (t_last + d0) if T else 0.0
                 weight_sum[i] = _paths_score(
-                    i, z, fast, fast_t, T, Yr, t_last, within, fit, mp, floor, pred
+                    i, z, fast, fast_t, T, Yr, t_read, within, read(t_read, False), mp, floor, pred
                 )
             else:
                 weight_sum[i] = 0.0
@@ -794,6 +899,7 @@ def ewridge_paths_ref(
         prev_session = None if session is None else session[i]
         if changed and session_gap == "reset":
             fast, slow, T, Xr, Yr, fit, since_clock, since_rows = restart()
+            state = "behind"
             fast_t = []
             since_w = 0.0
             in_first = explicit_cadence
@@ -817,9 +923,11 @@ def ewridge_paths_ref(
             # until the next scheduled solve, which reads them (task 278).
         z = np.concatenate(([1.0], X[i])) if fit_intercept else X[i]
 
-        # ---- before the row, seen from the last accepted row ----
+        # ---- before the row, seen from the last accepted row, the window
+        # cut at the row's own clock (PLAN 688) ----
+        t_read = (t_last + d) if T else 0.0
         weight_sum[i] = _paths_score(
-            i, z, fast, fast_t, T, Yr, t_last, within, fit, mp, floor, pred
+            i, z, fast, fast_t, T, Yr, t_read, within, read(t_read, True), mp, floor, pred
         )
 
         # ---- learn: age every row by this row's step, then take it ----
@@ -852,7 +960,7 @@ def ewridge_paths_ref(
         else:
             by_cadence = explicit or (in_first and since_w >= np.log(2.0) / 50.0 * held)
         due = teaches and (by_cadence or since_rows >= max_rows)
-        if teaches and not due and fit is None:
+        if teaches and not due and fit is None and state != "due":
             due = held >= floor
         # A solve a share of the weight runs, due by the weight or the row
         # cap, while the weight is below ``1 - share`` of the least floor a
@@ -867,15 +975,25 @@ def ewridge_paths_ref(
             and held < min(float(kt), floor) * (1.0 - by_share) * (1.0 - 2.0**-16)
         )
         if due:
-            if not unread:
-                fit = solve()
+            if window_size is not None:
+                state = "due"
+                solved[i] = True
+            elif not unread:
+                fit = solve(t_last)
                 solved[i] = True
             if in_first and not explicit:
                 since_w = 0.0
             else:
                 since_clock, since_rows, since_w = 0.0, 0, 0.0
                 in_first = False
-        if fit is not None:
+        elif teaches and state == "current":
+            state = "behind"
+        if state == "due":
+            # `coef` reads the due solve run at the cut of the last read,
+            # with this row learned: this row's own clock.
+            coef[i] = solve(t_last)
+            has_fit[i] = True
+        elif fit is not None:
             coef[i] = fit
             has_fit[i] = True
 

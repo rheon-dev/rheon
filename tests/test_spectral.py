@@ -129,8 +129,9 @@ def test_lomb_scargle_at_a_level_is_scipys(level, h, window):
     noise of 1 on it) reads the power of its spread: scipy's
     ``lombscargle(τ, x - x̄, 2π/period, normalize=True, weights=a,
     floating_mean=True)`` of the rows before each read (inside the window
-    under one), centred first as ``precenter=True`` did, which the floating
-    mean does not see. It was withheld on every row from ``1e5``."""
+    under one, cut at the row read's own clock), centred first as
+    ``precenter=True`` did, which the floating mean does not see. It was
+    withheld on every row from ``1e5``."""
     n = 1200
     rng = np.random.default_rng(13)
     t = np.cumsum(rng.uniform(0.2, 1.8, n))
@@ -145,7 +146,8 @@ def test_lomb_scargle_at_a_level_is_scipys(level, h, window):
     out = _out(spec, df)
     reads = 0
     for end in (60, 700, n - 1):
-        keep = np.arange(end) if window is None else np.flatnonzero(t[end - 1] - t[:end] < window)
+        # The window is cut at the row read, `t[end]` (PLAN 688).
+        keep = np.arange(end) if window is None else np.flatnonzero(t[end] - t[:end] < window)
         tau, x = t[keep], y[keep]
         a = w[keep] * 0.5 ** ((tau[-1] - tau) / h)
         want = lombscargle(
@@ -198,11 +200,14 @@ def test_lomb_scargle_takes_a_period_past_the_even_clocks_limit():
 def test_a_window_is_scipys_over_its_rows(method, h):
     """Under ``window_size`` the power before row ``end`` is scipy's
     ``periodogram`` (or ``lombscargle``) of the rows before it that are
-    less than ``window_size`` old, the decay's amplitudes as the window
-    (or the weights), many windows into the stream."""
+    less than ``window_size`` old at row ``end``'s own clock (PLAN 688: the
+    window is cut at the row read), the decay's amplitudes as the window
+    (or the weights), many windows into the stream. On the even clock that
+    is ``window_size / step - 1`` rows: the row read is one step past the
+    newest learned row."""
     n, step, size = 1500, 0.5, 60.0
     df = _signal(n, 9, step)
-    rows = int(size / step)
+    rows = int(size / step) - 1
     grid = np.fft.rfftfreq(rows, d=step)
     ks = [7, 30, 51]
     periods = [1.0 / grid[k] for k in ks]

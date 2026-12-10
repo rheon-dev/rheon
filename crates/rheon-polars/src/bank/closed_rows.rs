@@ -955,7 +955,12 @@ pub(super) fn close_rows(
                 }
                 _ => None,
             };
-            let coefs = model.coefficients();
+            // A solve the last row brought due under a window cut at each
+            // read, run in a copy (PLAN 688).
+            let coefs = match model.solved_copy() {
+                Some(fit) => fit.coefficients(),
+                None => model.coefficients(),
+            };
             // One row per Gram, with its targets' coefficients (task 81).
             let row = |gram: Option<Gram>| {
                 let coef = coefs.as_ref().map(|c| {

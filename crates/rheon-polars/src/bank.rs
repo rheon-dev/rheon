@@ -3041,11 +3041,16 @@ impl Bank {
         let mut out = Vec::new();
         for key in keys {
             for (label, model) in &states[key].models {
+                // A fit read after the last row: a solve the row brought
+                // due under a window cut at each read, run in a copy
+                // (PLAN 688).
+                let solved = model.solved_copy();
+                let fit = solved.as_ref().unwrap_or(model);
                 out.push(Coef {
                     group: key.clone(),
                     instance: label.clone(),
                     n_eff: model.n_eff(),
-                    coef: model
+                    coef: fit
                         .coefficients()
                         .map(|c| c.into_iter().flatten().collect()),
                 });

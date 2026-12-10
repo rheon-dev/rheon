@@ -819,6 +819,33 @@ const WINDOW_AT_STAMP: &[&str] = &[
     "power_variation_clock_window",
 ];
 
+/// The cases under a window cut from snapshots of a model's running sums
+/// (PLAN 688; rule 5's fifty-seventh exception, the user's, 2026-12-09):
+/// the window is now cut at the row read, not at the newest row learned, and
+/// under a window a solve a learned row brings due runs at the next read.
+/// No layout changed for a kept state: it loads with its fit served as it
+/// stands (no `fit_age`, read as behind), saves bytes that load back the
+/// same, and goes on under the new cut. Its frozen continuation, read at
+/// the old cut, is not what it is held to, nor is the current fixture's
+/// state, whose solves ran at the reads: each row's weight is the current
+/// fixture's continuation's (the same rows in the window at each read), and
+/// its predictions are read from the fit it kept until its next solve.
+const CUT_AT_READ: &[&str] = &[
+    "ar_window",
+    "ew_class_fixed_window",
+    "ew_class_window",
+    "ew_cov_fixed_window",
+    "ew_cov_oas_window",
+    "ew_cov_window",
+    "ewridge_window",
+    "lasso_window",
+    "marginal_window",
+    "marginal_window_lags",
+    "marginal_window_lags_joining",
+    "spectral_window",
+    "vector_ar_window",
+];
+
 /// The `dist_fit` cases of the normal inverse Gaussian whose saved fit now
 /// reads its expected information as each quadrature node's scores taken to
 /// the fit's coordinates before their outer product (positive semi-definite
@@ -1677,6 +1704,44 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 .map(|&(_, b)| b);
             let kept = rmpv::decode::read_value(&mut &f.bytes()[..]).unwrap();
             let fresh = started_fresh(f.name, schema);
+            if CUT_AT_READ.contains(&f.name) {
+                // Rule 5's fifty-seventh exception ([`CUT_AT_READ`]).
+                let saved = named(&m.state());
+                let again = load(&case, &saved).unwrap_or_else(|e| panic!("{what}: {e}"));
+                assert!(
+                    named(&again.state()) == saved,
+                    "{what}: saved, loaded, saved"
+                );
+                let tol = if current.writer == writer() && schema >= 65 {
+                    0.0
+                } else {
+                    TOL
+                };
+                let mut moved = 0.0f64;
+                for (i, ((row, frozen), now)) in f
+                    .rows()
+                    .iter()
+                    .zip(f.outs())
+                    .zip(current.outs())
+                    .enumerate()
+                {
+                    let got = m.step(row);
+                    assert!(
+                        agree(got.n_eff, now.n_eff, tol),
+                        "{what}, row {i} after the save: weight_sum {} against the current \
+                         fixture's {}",
+                        got.n_eff,
+                        now.n_eff
+                    );
+                    for (g, w) in got.pred.iter().zip(&frozen.pred) {
+                        if g.is_finite() && w.is_finite() {
+                            moved = moved.max((g - w).abs() / (1.0 + w.abs()));
+                        }
+                    }
+                }
+                eprintln!("{what}: moved from its frozen continuation by at most {moved:e}");
+                continue;
+            }
             // A `holt` of 61-63 keeps no line fit (the doc above `previous`).
             if fresh {
                 let saved = named(&m.state());

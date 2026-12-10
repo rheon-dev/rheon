@@ -106,10 +106,10 @@ for row in fitted.group_by("g", maintain_order=True).last().iter_rows(named=True
 ```
 
 ```text
-a, resid_d0: planted +0.500, estimated +0.499 (se_coef_hac 0.032)
+a, resid_d0: planted +0.500, estimated +0.503 (se_coef_hac 0.031)
 a, resid_d1: planted -0.300, estimated -0.296 (se_coef_hac 0.023)
-b, resid_d0: planted +0.500, estimated +0.501 (se_coef_hac 0.032)
-b, resid_d1: planted -0.300, estimated -0.282 (se_coef_hac 0.020)
+b, resid_d0: planted +0.500, estimated +0.504 (se_coef_hac 0.030)
+b, resid_d1: planted -0.300, estimated -0.285 (se_coef_hac 0.019)
 ```
 
 **Expect `se_coef_hac` to remain null during warm-up.** Diagnostics fold residuals only once the model is [ready](../GLOSSARY.md#warm-up-and-readiness) and the stream has reached 95% of steady state on the model's longest memory. Under a hard window with `half_life=float("inf")`, that equivalent half-life is roughly `window_size / 2.885`, so 95% takes about 1.5 hard windows (`t` around 1,500 here).

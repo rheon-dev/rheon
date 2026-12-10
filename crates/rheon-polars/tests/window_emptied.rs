@@ -367,3 +367,65 @@ fn predict_withholds_past_the_window() {
         }
     }
 }
+
+/// PLAN 671's delayed cases, with 688: under an `embargo` each read cuts the
+/// window at its own row, so after a halt longer than the window the rows
+/// read before the first row after it is learned find the window empty and
+/// are withheld, and the first read with that row inside is served, from
+/// it alone (as a fresh bank fed the rows after the halt serves it), under a
+/// `solve_every` longer than the window too: the emptied read brings the
+/// solve due, so no fit from before the halt is read on the second row
+/// after it (671's open case).
+#[test]
+fn under_an_embargo_a_halt_past_the_window_is_withheld_until_a_row_enters() {
+    let mut failures = Vec::new();
+    for (kind, _, _) in MODELS
+        .iter()
+        .filter(|(k, _, _)| *k != "ar" && *k != "vector_ar")
+    {
+        let rest = r#""gap_cap": 100.0, "min_weight": 0.0, "embargo": 2.0,"#;
+        for every in [false, true] {
+            if every && *kind != "ewridge" {
+                continue;
+            }
+            let mut s = spec(kind, "right", rest);
+            if every {
+                let mut v = serde_json::to_value(&s).unwrap();
+                v["model"]["solve_every"] = serde_json::json!(50.0);
+                s = serde_json::from_value(v).unwrap();
+            }
+            let rest = if every { "solve_every 50" } else { "" };
+            let (t, w, after) = halted(40.0, false);
+            let df = frame(&t, &w, 23);
+            let whole = run(&s, &df, 0);
+            let ws = field(&whole, "weight_sum");
+            let preds = pred_fields(&whole);
+            for row in [after, after + 1] {
+                let null = preds.iter().all(|p| field(&whole, p)[row].is_none());
+                if ws[row] != Some(0.0) || !null || !names_emptied(reason(&whole, row).as_deref()) {
+                    failures.push(format!(
+                        "{kind} {rest}: row {row} not withheld: weight_sum {:?}, reason {:?}",
+                        ws[row],
+                        reason(&whole, row)
+                    ));
+                }
+            }
+            if ws[after + 2].is_none_or(|v| v <= 0.0) {
+                failures.push(format!("{kind} {rest}: row {} withheld", after + 2));
+            }
+            let fresh = run(&s, &df.slice(after as i64, 3), 0);
+            for p in &preds {
+                let (a, b) = (field(&whole, p)[after + 2], field(&fresh, p)[2]);
+                let close = match (a, b) {
+                    (Some(a), Some(b)) => (a - b).abs() <= 1e-9 * (1.0 + b.abs()),
+                    (None, None) => true,
+                    _ => false,
+                };
+                if !close {
+                    failures.push(format!("{kind} {rest}: {p} {a:?}, a fresh bank's {b:?}"));
+                }
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
