@@ -577,7 +577,9 @@ class ModelBank:
         - *learned*: just before the first row of weight above 0 at or past
           that time is predicted.
         - *age*: the clock from a learned row to the row predicted, a step
-          longer than ``gap_cap`` counted as ``gap_cap``.
+          longer than ``gap_cap`` counted as ``gap_cap``. A step past
+          ``gap_cap`` or a session change is a break: a fit keeps what it
+          learned across it, and lags and window operators start over.
         - *decay* and *window_size*: the weight and the window each read the
           age, and nothing else. The block says where a model departs from
           this in this version.
@@ -3537,7 +3539,8 @@ class ModelBank:
             How many steps are 0.
         ``gaps``
             How many steps are at or past ``gap_cap`` (a clock requires
-            ``gap_cap``).
+            ``gap_cap``). A step past ``gap_cap`` is a break: the fit keeps what it learned
+            across it and ages by ``gap_cap``, and lags start over.
         ``regular``
             How many steps are neither.
         ``step_mean``, ``step_std``, ``step_cv``

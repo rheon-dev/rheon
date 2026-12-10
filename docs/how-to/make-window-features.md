@@ -16,7 +16,7 @@ Compute streaming backward-looking features—such as time-weighted moving avera
 Prepare the library and a globally clock-ordered stream:
 
 - rheon installed with Polars, and [Example data](../EXAMPLE-DATA.md) built. The recipes read `trades` (quotes interleaved with trades, saved as `trades.parquet`, where `mid` is present on every row and `side`, `quantity`, and `price` are null on quotes).
-- A [clock](../GLOSSARY.md#time) column (`ts` here) and a required [`gap_cap`](../GLOSSARY.md#time). Any clock step exceeding `gap_cap` (such as a weekend) closes every window open across it.
+- A [clock](../GLOSSARY.md#time) column (`ts` here) and a required [`gap_cap`](../GLOSSARY.md#time). Any clock step exceeding `gap_cap` (such as a weekend) closes every window open across it, because a window describes the last few rows and a halt interrupts them. A spec's fit keeps what it learned across the same break and ages by `gap_cap`.
 - Rows sorted in clock order across all [groups](../GLOSSARY.md#the-model-bank-and-what-it-reads) as one stream ([Put rows in clock order](put-rows-in-clock-order.md)).
 
 ## Add the features as columns before the bank

@@ -288,7 +288,11 @@ shares them: ``clock``, ``gap_cap``, ``restart_after_step_back``, ``session``,
 session needs no ``session_gap``, since no window measures the clock's step
 across a session change. A number given for it changes nothing, and only
 ``"reset"`` acts. A gap past ``gap_cap`` or a session change ends every
-window open across it, and ``partial`` says what such a window gives. A
+window open across it, since a window describes the last few rows or the
+last few minutes, which a halt interrupts. A spec's fit, which describes a
+relation that outlasts a halt, keeps what it learned across the same break
+and ages by ``gap_cap``. ``partial`` says what a window ended by a break
+gives. A
 backward window whose span reaches before its stretch's first row is
 partial too, the stream's own start included. So ``partial`` also says what
 every stream's first ``window_size`` gives:
