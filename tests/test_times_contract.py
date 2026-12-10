@@ -624,7 +624,7 @@ def test_a_window_no_longer_than_the_embargo_is_refused(kind):
         spec = {**windowed(kind, window), "gap_cap": GAP_CAP, "embargo": D}
         with pytest.raises(ValueError, match="no longer than embargo") as e:
             rp.ModelBank([spec], threads=1)
-        assert "Lengthen window_size past embargo" in str(e.value)
+        assert "Set window_size longer than embargo" in str(e.value)
     spec = {**windowed(kind, D + 0.5), "gap_cap": GAP_CAP, "embargo": D}
     out = unnest(fit([spec], frame(kind)))
     assert out.height == N

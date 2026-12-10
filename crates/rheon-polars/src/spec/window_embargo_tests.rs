@@ -39,7 +39,7 @@ fn windowed() -> Vec<(&'static str, &'static str)> {
 fn refusal(err: &str, key: &str) -> bool {
     err.contains(&format!("{key} is"))
         && err.contains("no longer than embargo")
-        && err.contains(&format!("Lengthen {key} past embargo"))
+        && err.contains(&format!("Set {key} longer than embargo"))
 }
 
 #[test]

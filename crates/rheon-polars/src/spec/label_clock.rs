@@ -95,7 +95,7 @@ impl Spec {
         Err(format!(
             "spec {:?}: {param} is {}, no longer than embargo {}, so the window would never \
              hold a row the model has learned: a row is learned once it is embargo old, and has \
-             left the window by {param} old. Lengthen {param} past embargo, or shorten embargo.",
+             left the window by {param} old. Set {param} longer than embargo, or shorten embargo.",
             self.name, shown, embargo,
         ))
     }
