@@ -732,8 +732,9 @@ pub struct SummaryRow<'a> {
     /// Under `label_clock`, the rows accepted with a null label time, and
     /// the held rows dropped unlearned (task 341); 0 elsewhere.
     pub labels: (u64, u64),
-    /// Under a delay, the largest age at which a held row was learned, in
-    /// clock units (task 672); `None` before the first such row.
+    /// Under a delay, the largest age at which a held row was learned since
+    /// the bank was built or loaded, in clock units (task 672); `None`
+    /// before the first such row.
     pub label_max_age: Option<f64>,
     /// Where the stream stands on the readiness statistics
     /// (docs/WARMUP-AND-CONVERGENCE.md §3); `None` where a caller has no

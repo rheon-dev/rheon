@@ -697,14 +697,6 @@ pub struct Persisted {
     /// Not written while 0.
     #[serde(default, skip_serializing_if = "is_zero_u64")]
     pub labels_dropped: u64,
-    /// Under a delay (`embargo`, `label_clock`, a formula target), the
-    /// largest age at which a held row was learned, in clock units on the
-    /// capped clock: from the row's own stamp to that of the row whose
-    /// prediction it was learned before (task 672, schema 73). What
-    /// `summary()` reports as `label_max_age`. Not written while `None`, so
-    /// no state without a delay, or before its first release, moves.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub label_max_age: Option<f64>,
 }
 
 fn is_zero_u64(v: &u64) -> bool {
@@ -1043,6 +1035,14 @@ pub struct Stream {
     /// under `embargo` is held to on the pre-pass's copy, whatever the run's
     /// length (review 584, task H). Not state.
     pub(crate) held_peak: usize,
+    /// Under a delay (`embargo`, `label_clock`, a formula target), the
+    /// largest age at which a held row was learned since this stream was
+    /// built or loaded, in clock units on the capped clock: from the row's
+    /// own stamp to that of the row whose prediction it was learned before
+    /// (task 672). What `summary()` reports as `label_max_age`. Not state:
+    /// a state file cannot rebuild a maximum over rows it no longer holds,
+    /// so a loaded stream counts from its load, and says so.
+    pub(crate) label_max_age: Option<f64>,
 }
 
 /// How the bank follows a group's refit reservation through one chunk, for
@@ -1697,7 +1697,6 @@ impl Stream {
                 label_newest: None,
                 labels_missing: 0,
                 labels_dropped: 0,
-                label_max_age: None,
             },
             min_weight: gate_floors(spec),
             models,
@@ -1712,6 +1711,7 @@ impl Stream {
             refit_watch: RefitWatch::default(),
             held_noted: 0,
             held_peak: 0,
+            label_max_age: None,
         })
         .inspect(|stream| {
             // The bank replays only the rings of a spec that says it keeps
@@ -2902,7 +2902,7 @@ impl Stream {
             keep_cuts.then_some(&mut front_cuts),
             labels.as_mut(),
             label_delay::HeldPrior::of(spec, prior_in),
-            &mut self.persisted.label_max_age,
+            &mut self.label_max_age,
         );
         if self.embargo.is_some() {
             self.held_peak = held_peak(held_before, &plans);

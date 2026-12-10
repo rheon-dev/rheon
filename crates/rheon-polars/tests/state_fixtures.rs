@@ -4557,11 +4557,26 @@ fn same_series(what: &str, got: &Series, want: &Series, tol: f64) {
     // A struct by its fields' names, each field then by its own dtype, so
     // that an enum inside one is read by the rule above.
     if let (DataType::Struct(gf), DataType::Struct(wf)) = (got.dtype(), want.dtype()) {
-        let names = |f: &[Field]| f.iter().map(|f| f.name().clone()).collect::<Vec<_>>();
+        // `emit_clocks`' `known_clock` (task 672) is new since a kept
+        // schema: a frozen output written without it is compared on the
+        // fields it has.
+        let added =
+            |f: &PlSmallStr| f.as_str() == "known_clock" && !wf.iter().any(|w| w.name() == f);
+        let names = |f: &[Field]| {
+            f.iter()
+                .map(|f| f.name().clone())
+                .filter(|n| !added(n))
+                .collect::<Vec<_>>()
+        };
         assert_eq!(names(gf), names(wf), "{what}: fields");
         assert_eq!(got.len(), want.len(), "{what}: length");
         let (g, w) = (got.struct_().unwrap(), want.struct_().unwrap());
-        for (gf, wf) in g.fields_as_series().iter().zip(w.fields_as_series()) {
+        let kept: Vec<Series> = g
+            .fields_as_series()
+            .into_iter()
+            .filter(|f| !added(f.name()))
+            .collect();
+        for (gf, wf) in kept.iter().zip(w.fields_as_series()) {
             same_series(&format!("{what}.{}", wf.name()), gf, &wf, tol);
         }
         return;
@@ -5583,7 +5598,7 @@ const COV_FIELDS: &[&str] = &["corr_", "cov_"];
 
 /// The columns a frozen frame has gained since a kept schema: `summary()`'s
 /// counts of labels missing and dropped (schema 67, task 341) and its
-/// `label_max_age` (schema 73, task 672), which a kept
+/// `label_max_age` (task 672: a column, not state), which a kept
 /// fixture's frame was written without. A kept frame takes each from the
 /// current fixture's frame of the same name, where that has it.
 const ADDED_SINCE: &[&str] = &["labels_missing", "labels_dropped", "label_max_age"];

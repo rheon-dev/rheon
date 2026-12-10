@@ -722,7 +722,8 @@ def test_t3_ewridge_is_weighted_least_squares_over_the_rows_learned(delay, windo
 def test_known_clock_and_label_max_age():
     """``known_clock`` is the clock plus the embargo, or the label time;
     ``summary()``'s ``label_max_age`` is the largest age at which a row was
-    learned, which a ``label_clock`` stream's slowest label reaches."""
+    learned since the bank was built or loaded, which a ``label_clock``
+    stream's slowest label reaches."""
     df = base()
     by_embargo = {**delayed(fullest("ewridge"), "embargo"), "name": "e"}
     by_label = {**delayed(fullest("ewridge"), "label_clock"), "name": "l"}
@@ -741,8 +742,9 @@ def test_known_clock_and_label_max_age():
     assert D <= ages["e"] <= D + 7.0
     slowest = float((df["lt"] - df["t"]).max())
     assert slowest <= ages["l"] <= slowest + 7.0
+    # Not state: a loaded bank counts from its load.
     again = rp.ModelBank.load_bytes(bank.save_bytes())
-    assert again.summary()["label_max_age"].to_list() == bank.summary()["label_max_age"].to_list()
+    assert again.summary()["label_max_age"].null_count() == 3
 
 
 def test_explain_states_each_time():

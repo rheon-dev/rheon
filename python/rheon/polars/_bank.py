@@ -2472,7 +2472,8 @@ class ModelBank:
             that reset the model. 0 on every other spec.
         ``label_max_age``
             Under ``embargo``, ``label_clock`` or a formula target, the
-            largest age at which a held row was learned: the clock from the
+            largest age at which a held row was learned since the bank was
+            built or loaded: the clock from the
             row to the row whose prediction it was learned before, a step
             longer than ``gap_cap`` counted as ``gap_cap``, in clock units
             (seconds on a temporal clock), as a ``Float64``. Under one
@@ -2480,8 +2481,10 @@ class ModelBank:
             it says how old the slowest target was when it arrived, against
             the spec's ``window_size`` and ``half_life``. Rows released at
             the end of a stream by advancing the clock past them are not
-            counted. Null with no delay, and before the first held row is
-            learned.
+            counted. It is not saved with the state, since a file cannot
+            rebuild a maximum over rows it no longer holds: a loaded bank
+            counts from its load. Null with no delay, and before the first
+            held row is learned since then.
         ``settled_frac``
             How far the first instance (the part of the model that fits the
             spec's first half-life) has come toward its steady state under
