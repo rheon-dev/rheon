@@ -2132,6 +2132,20 @@ impl Stream {
                 HeldPreds::from(q)
             })
             .collect();
+        // A last row saved before `known_clock` was carried (schema 73, task
+        // 672) gets it from its scored clock, which with the spec's delay is
+        // all it is made of; under `label_clock` the row's label time is not
+        // kept, so its `known_clock` stays null.
+        if let Some(last) = p.last_row.as_mut()
+            && last.known_clock.is_empty()
+            && spec.label_clock.is_none()
+        {
+            last.known_clock = last
+                .scored_clock
+                .iter()
+                .map(|&at| stream.known_clock(spec, at, None))
+                .collect();
+        }
         // Checked here, where a file that is not its spec's is refused with
         // the models, rather than at the first read.
         if let Some(last) = &p.last_row {

@@ -191,6 +191,16 @@ fn every_form_a_schema_moved_is_written_by_a_fixture() {
         ("bank_label_clock", "a count of labels dropped", |p, v| {
             p.ends_with(".labels_dropped") && v.as_u64().is_some_and(|n| n > 0)
         }),
+        // Schema 73 (task 672): the oldest age at which a held row was
+        // learned, and the known clock of the last row under `emit_clocks`.
+        (
+            "bank_label_clock",
+            "the largest age a label was learned at",
+            |p, v| p.ends_with(".label_max_age") && v.as_f64().is_some_and(|f| f > 0.0),
+        ),
+        ("bank_reset_held", "a last row's known clock", |p, v| {
+            p.contains(".known_clock.") && !v.is_nil()
+        }),
         // Schema 67 (task 342b): a conformal tracker's mean of the rows
         // waiting at each release, under `conformal_rate = "auto"`.
         (

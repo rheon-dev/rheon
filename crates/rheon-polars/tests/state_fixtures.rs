@@ -5582,10 +5582,11 @@ const CONTINUES_WITHIN: &[Within] = &[
 const COV_FIELDS: &[&str] = &["corr_", "cov_"];
 
 /// The columns a frozen frame has gained since a kept schema: `summary()`'s
-/// counts of labels missing and dropped (schema 67, task 341), which a kept
+/// counts of labels missing and dropped (schema 67, task 341) and its
+/// `label_max_age` (schema 73, task 672), which a kept
 /// fixture's frame was written without. A kept frame takes each from the
 /// current fixture's frame of the same name, where that has it.
-const ADDED_SINCE: &[&str] = &["labels_missing", "labels_dropped"];
+const ADDED_SINCE: &[&str] = &["labels_missing", "labels_dropped", "label_max_age"];
 
 /// `want` with a `corrchange` spec's `flag` (and `n_flagged`) null on every
 /// row where `got`'s `stat` or `crit` is: no verdict where nothing was

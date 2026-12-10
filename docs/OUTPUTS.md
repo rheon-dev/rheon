@@ -34,7 +34,7 @@ Across model families, output fields fall into four operational roles:
 |---|---|---|
 | **Predictions and estimates** | `pred_<t>`, `resid_<t>`, `coef`, `forecast_<h>_<t>`, `class`, `p_<label>`, `cluster`, `arm`, `score` | [Fields most models write](#fields-most-models-write) and each model's table |
 | **Uncertainty and intervals** | `pred_std_<t>`, `se_coef`, `lo_c<level>_<t>`, `hi_c<level>_<t>`, `conformal_p_<t>`, `q<level>_<t>`, `es<level>_<t>`, `var_<h>_<t>` | [`kalman`](#kalman), [`dist_fit`](#dist_fit), [`garch`](#garch), and [DIAGNOSTICS.md](DIAGNOSTICS.md#conformal-intervals) |
-| **Readiness and withholding** | `weight_sum`, `settled_frac`, `withheld_reason`, `support_coef`, `weight_sum_<t>`, `scored_clock`, `learned_clock` | [Fields most models write](#fields-most-models-write) and [What is not listed](#what-is-not-listed) |
+| **Readiness and withholding** | `weight_sum`, `settled_frac`, `withheld_reason`, `support_coef`, `weight_sum_<t>`, `scored_clock`, `learned_clock`, `known_clock` | [Fields most models write](#fields-most-models-write) and [What is not listed](#what-is-not-listed) |
 | **Diagnostics, scale, and breaks** | `sigma_<t>`, `zscore_<t>`, `huber_scale_<t>`, `mahal`, `p_change`, `run_length`, `flag`, `log_e_pos_<t>`, `lm_jump_<t>` | [What is not listed](#what-is-not-listed), [DIAGNOSTICS.md](DIAGNOSTICS.md), and [`bocpd`](#bocpd) / [`corrchange`](#corrchange) / [`seqtest`](#seqtest) |
 
 ## The fields of your own spec
@@ -144,16 +144,31 @@ whose outputs a gate held back, or whose fit cannot be trusted there.
 table's last column, *also null*, says where a field is null besides a
 skipped row, and *withheld* there means such a row.
 
+## When a field is known
+
+**Each table's last column, *known at*, says from when a field may be
+used.** A field known at *its row* uses nothing from the row's own target:
+a prediction, an interval, `weight_sum`, a diagnostic of the fit as it
+stood. It may be read on the row, as an input to a decision made there. A
+field known at *the row's known time* reads the row's target: a residual
+and what is formed from it (`zscore`, `pit`, a log score), or a fit written
+after the row is learned (`coef`, `se_coef`). Its value on a row is not
+available until the target is, which is the row's clock with no delay, its
+clock plus the `embargo`, or its `label_clock` value; a model fed it as a
+feature of the same row would read the future. `emit_clocks` writes that
+time as `known_clock`. A model with no target writes only fields known at
+its row.
+
 ## Fields most models write
 
 Four fields appear in nearly every model's table, and are defined here once:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `weight_sum` | `f64` | the accumulated weight before the model learns this row, and before the row's own decay | never |
-| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row: `1 - 2^(-T/half_life)`, with `T` the decay time seen so far, so 0.5 at one half-life and 0.75 at two. `min_settled_frac` gates on it | where nothing decays |
-| `withheld_reason` | `cat` | why the row's predictions are null: `below_min_settled_frac`, `below_min_weight`, `above_max_error_inflation`, `below_warm_rows`, `ill_conditioned`, `unstable_rate`, `not_identified`, `scale_ratio_moved`, `not_separated`, `level_beyond_sample`, `feature_negative`, `target_not_positive`, `not_converged`, `above_max_state_bytes`, `outside_link_range`, `on_bound` or `level_collapsed`. The first three are the bank's own gates, in their precedence, and the first that applies is named; the rest are the model's own reason for its null, named where no gate withheld the row. `below_warm_rows` is the model's own warm-up, the rows `kmeans`, `hmm` and `bocpd` hold to seed themselves from, the rows `garch` buffers for a target's start before its first try, the rows a `holt` heuristic start holds, in a `kalman` fit standardized with no intercept, the rows before any of a target's coefficients is sized, and the rows before `deco`'s standardizer holds more than five effective rows, while it has no level. `ill_conditioned` is an `ewridge` fit whose normal equations are too nearly singular for a solve to keep a digit, or a `krls` prediction whose kernel system is past the same limit: kernel values that dwarf the ridge over nearly dependent rows, as a linear or polynomial kernel on unscaled features gives. It is also a `gmm` whose covariance with `reg_covar` no longer factorizes, so no row can be scored: it starts over from that row. `unstable_rate` is an `sgd` target whose learning rate is past its stability bound: its recent steps' gains have a mean square above twice their mean, so each step grows its own row's residual and the fit diverges. `not_identified` is a `garch` start whose rows do not yet tell its variance process from a constant variance, or do not yet localize its parameters inside their ranges, so it buffers more, a `hawkes` fit its events do not identify, a `kalman` under the `inverse` or `power` link whose fit gives no mean at the row's features, its index there 0 or below (the row still teaches it), or a `glm` with no refit whose target's level its rows do not yet identify: the targets' mean, on the log scale (the log-odds for the binomial), has a standard error above 1/4, as while every target so far is 0. `scale_ratio_moved` is a `corrchange` span past its critical value whose two columns' scale ratio moved inside it, so its `flag` is null. `not_separated` is a `pca` component the data does not yet tell apart from a neighbor: the test of the equality of their two eigenvalues does not pass. `level_beyond_sample` is a `tdigest` or `ddsketch` level past what the rows before it identify, `1/(n + 1)` or `n/(n + 1)` of `n` rows. `feature_negative` is a `garch` row under GARCH or GJR with an input below 0, which its variance equation cannot read: the row reports nothing and is learned as a row of weight 0. `target_not_positive` alone names a row whose prediction stands: a multiplicative `holt` season's row whose target, or the level or seasonal factor its update would make, is 0 or below, which is predicted and not learned. `outside_link_range` is a `glm` fit whose link gives no mean at the row, the inverse and power links at `η ≤ 0` and the log link past its clip of `±30`, where its mean would read `e^±30` whatever the fit says (divide the target by a power of ten). `not_converged` is a start (`gmm`, `garch`, `dcc`, `sarima`) whose fit is not yet at its optimum, so it buffers more rows; `above_max_state_bytes` a start's buffer at its `max_state_bytes` with no start; `on_bound` a `sarima` start on a stationarity or invertibility bound (difference the series, or add a constant feature for its mean); `level_collapsed` a `ddsketch` level read from the bucket its sketch merged its smallest magnitudes into at `max_state_bytes`, or whose tail takes in its weight | where nothing was withheld |
-| `coef` | `list[f64]` | the numbers behind the fit, as one flat list written after the row is learned: a regression's coefficients, or what a model that is not a regression keeps in their place, such as its centers or state means. Its builder's docstring lays the list out. A model that solves on a schedule (`solve_every`) shows its latest solve. The entries of a target or class with no fit yet are null: a target no solve has fit, a `holt` target not yet observed, an `ew_class` class not yet seen. `hmm` writes zeros, not nulls, on its seeding rows before the last. `ewridge` does not run a solve that comes due while its weight is too far below the floor for any row to read it before the next one, so there it shows the last fit solved. Under an `embargo`, learning the row waits for the delay, so `coef` is written after the rows this row releases, and is the fit the next row is predicted with only when the next row releases none | on every row but those `coef_every` or `max_rows_between_coefs` fills, which with neither are each group's last row not skipped in each chunk; on an `ill_conditioned` row; and before the model has anything to report, such as a first solve |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `weight_sum` | `f64` | the accumulated weight before the model learns this row, and before the row's own decay | never | its row |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row: `1 - 2^(-T/half_life)`, with `T` the decay time seen so far, so 0.5 at one half-life and 0.75 at two. `min_settled_frac` gates on it | where nothing decays | its row |
+| `withheld_reason` | `cat` | why the row's predictions are null: `below_min_settled_frac`, `below_min_weight`, `above_max_error_inflation`, `below_warm_rows`, `ill_conditioned`, `unstable_rate`, `not_identified`, `scale_ratio_moved`, `not_separated`, `level_beyond_sample`, `feature_negative`, `target_not_positive`, `not_converged`, `above_max_state_bytes`, `outside_link_range`, `on_bound` or `level_collapsed`. The first three are the bank's own gates, in their precedence, and the first that applies is named; the rest are the model's own reason for its null, named where no gate withheld the row. `below_warm_rows` is the model's own warm-up, the rows `kmeans`, `hmm` and `bocpd` hold to seed themselves from, the rows `garch` buffers for a target's start before its first try, the rows a `holt` heuristic start holds, in a `kalman` fit standardized with no intercept, the rows before any of a target's coefficients is sized, and the rows before `deco`'s standardizer holds more than five effective rows, while it has no level. `ill_conditioned` is an `ewridge` fit whose normal equations are too nearly singular for a solve to keep a digit, or a `krls` prediction whose kernel system is past the same limit: kernel values that dwarf the ridge over nearly dependent rows, as a linear or polynomial kernel on unscaled features gives. It is also a `gmm` whose covariance with `reg_covar` no longer factorizes, so no row can be scored: it starts over from that row. `unstable_rate` is an `sgd` target whose learning rate is past its stability bound: its recent steps' gains have a mean square above twice their mean, so each step grows its own row's residual and the fit diverges. `not_identified` is a `garch` start whose rows do not yet tell its variance process from a constant variance, or do not yet localize its parameters inside their ranges, so it buffers more, a `hawkes` fit its events do not identify, a `kalman` under the `inverse` or `power` link whose fit gives no mean at the row's features, its index there 0 or below (the row still teaches it), or a `glm` with no refit whose target's level its rows do not yet identify: the targets' mean, on the log scale (the log-odds for the binomial), has a standard error above 1/4, as while every target so far is 0. `scale_ratio_moved` is a `corrchange` span past its critical value whose two columns' scale ratio moved inside it, so its `flag` is null. `not_separated` is a `pca` component the data does not yet tell apart from a neighbor: the test of the equality of their two eigenvalues does not pass. `level_beyond_sample` is a `tdigest` or `ddsketch` level past what the rows before it identify, `1/(n + 1)` or `n/(n + 1)` of `n` rows. `feature_negative` is a `garch` row under GARCH or GJR with an input below 0, which its variance equation cannot read: the row reports nothing and is learned as a row of weight 0. `target_not_positive` alone names a row whose prediction stands: a multiplicative `holt` season's row whose target, or the level or seasonal factor its update would make, is 0 or below, which is predicted and not learned. `outside_link_range` is a `glm` fit whose link gives no mean at the row, the inverse and power links at `η ≤ 0` and the log link past its clip of `±30`, where its mean would read `e^±30` whatever the fit says (divide the target by a power of ten). `not_converged` is a start (`gmm`, `garch`, `dcc`, `sarima`) whose fit is not yet at its optimum, so it buffers more rows; `above_max_state_bytes` a start's buffer at its `max_state_bytes` with no start; `on_bound` a `sarima` start on a stationarity or invertibility bound (difference the series, or add a constant feature for its mean); `level_collapsed` a `ddsketch` level read from the bucket its sketch merged its smallest magnitudes into at `max_state_bytes`, or whose tail takes in its weight | where nothing was withheld | its row |
+| `coef` | `list[f64]` | the numbers behind the fit, as one flat list written after the row is learned: a regression's coefficients, or what a model that is not a regression keeps in their place, such as its centers or state means. Its builder's docstring lays the list out. A model that solves on a schedule (`solve_every`) shows its latest solve. The entries of a target or class with no fit yet are null: a target no solve has fit, a `holt` target not yet observed, an `ew_class` class not yet seen. `hmm` writes zeros, not nulls, on its seeding rows before the last. `ewridge` does not run a solve that comes due while its weight is too far below the floor for any row to read it before the next one, so there it shows the last fit solved. Under an `embargo`, learning the row waits for the delay, so `coef` is written after the rows this row releases, and is the fit the next row is predicted with only when the next row releases none | on every row but those `coef_every` or `max_rows_between_coefs` fills, which with neither are each group's last row not skipped in each chunk; on an `ill_conditioned` row; and before the model has anything to report, such as a first solve | the row's known time |
 
 ## What is not listed
 
@@ -177,338 +192,339 @@ the docs set it:
 | `seqtest`'s `a` and `b`, which replace its four fields with `log_e_a_<t>`, `log_e_b_<t>`, `wins_a_<t>` and `wins_b_<t>` | its own [section](models/regimes.md#seqtest--a-sequential-test-of-a-sign-by-betting) and its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.seqtest) |
 | `deco`'s named blocks, which turn `u` and `rho` into one field per block and pair of blocks | its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.deco) |
 
-`emit_clocks` is the one switch every model takes, and it adds two fields:
+`emit_clocks` is the one switch every model takes, and it adds three fields:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `scored_clock` | `clock` | the clock the row was predicted at, in the clock column's own type; with no clock, the row's index in its group | never |
-| `learned_clock` | `clock` | the clock of the newest row the model had learned from at a positive weight when this row was predicted, in the same type: under an `embargo`, at least the delay behind `scored_clock` | before the first row learned, and after a reset |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `scored_clock` | `clock` | the clock the row was predicted at, in the clock column's own type; with no clock, the row's index in its group | never | its row |
+| `learned_clock` | `clock` | the clock of the newest row the model had learned from at a positive weight when this row was predicted, in the same type: under an `embargo`, at least the delay behind `scored_clock` | before the first row learned, and after a reset | its row |
+| `known_clock` | `clock` | the clock from which the row's target may be used, in the same type: `scored_clock` with no delay, plus the `embargo` under one, or the row's `label_clock` value; on a temporal clock, rounded up to the column's unit | on a formula target, which is known from rows after its own, and on `predict` | its row |
 
 
 ## `ewridge`
 
 The fields of `rp.spec.ewridge("m", targets=["y"], features=["x0"], half_life=50.0)`:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld |
-| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row |
-| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
-| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays |
-| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld |
-| `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), on an `ill_conditioned` row, and before the model has anything to report |
-| `support_coef` | `list[f64]` | on `coef`'s rows, each coefficient's data share `1 - ridge * (S^-1)_jj`, with `S` the system the solve inverts, laid out like `coef` (omitted on bounded or fixed-sum `ewridge`) | where `coef` is, and in the intercept's place, which is not a share |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld | its row |
+| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row | the row's known time |
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
+| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
+| `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), on an `ill_conditioned` row, and before the model has anything to report | the row's known time |
+| `support_coef` | `list[f64]` | on `coef`'s rows, each coefficient's data share `1 - ridge * (S^-1)_jj`, with `S` the system the solve inverts, laid out like `coef` (omitted on bounded or fixed-sum `ewridge`) | where `coef` is, and in the intercept's place, which is not a share | the row's known time |
 
 Under `evidence=True`, it also writes:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `pred_std_y` | `f64` | the predictive standard deviation for `<t>` from empirical-Bayes evidence maximization, computed from the state **before** this row | where `pred_<t>` is |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `pred_std_y` | `f64` | the predictive standard deviation for `<t>` from empirical-Bayes evidence maximization, computed from the state **before** this row | where `pred_<t>` is | its row |
 
 ## `rls`
 
 The fields of `rp.spec.rls("m", targets=["y"], features=["x0"], half_life=50.0)`:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld |
-| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row |
-| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
-| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays |
-| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld |
-| `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld | its row |
+| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row | the row's known time |
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
+| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
+| `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report | the row's known time |
 
 ## `lasso`
 
 The fields of `rp.spec.lasso("m", targets=["y"], features=["x0"], half_life=50.0, penalties=[0.1, 0.0])`:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `pred_y__p0.1` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld |
-| `resid_y__p0.1` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row |
-| `pred_y__p0` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld |
-| `resid_y__p0` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row |
-| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
-| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays |
-| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld |
-| `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report |
-| `penalty_selected_y` | `f64` | the penalty of the grid point in force for `<t>` before this row, the one with the lowest EW out-of-sample error | never: it is written while the predictions are withheld too |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `pred_y__p0.1` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld | its row |
+| `resid_y__p0.1` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row | the row's known time |
+| `pred_y__p0` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld | its row |
+| `resid_y__p0` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row | the row's known time |
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
+| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
+| `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report | the row's known time |
+| `penalty_selected_y` | `f64` | the penalty of the grid point in force for `<t>` before this row, the one with the lowest EW out-of-sample error | never: it is written while the predictions are withheld too | its row |
 
 ## `kalman`
 
 The fields of `rp.spec.kalman("m", targets=["y"], features=["x0"], half_life=50.0, coef_half_life=50.0)`:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row (on the target's scale under EKF or UKF) | while withheld, on a target's first row (which has nothing to predict from), and under `"inverse"` or `"power"` link where the prior index is not positive |
-| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row |
-| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
-| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays |
-| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld |
-| `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row (on the target's scale under EKF or UKF) | while withheld, on a target's first row (which has nothing to predict from), and under `"inverse"` or `"power"` link where the prior index is not positive | its row |
+| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row | the row's known time |
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
+| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
+| `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report | the row's known time |
 
 Under `smooth_lag=5, emit_smoothed_se=True, emit_loglik=True, emit_mahal=True`, it also writes:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `smoothed_coef` | `list[f64]` | on the row that completes `smooth_lag` observations of a target after an earlier one, the coefficients at that earlier observation estimated from every row up to this one, laid out like `coef`; NaN in a target's place where the row completed no lag of it, where `min_weight` withheld the described row, and for a coefficient not yet sized; `list[list[f64]]` under `embargo` or a formula target, one inner list per emitting release | on every row that completes no target's lag |
-| `smoothed_se_coef` | `list[f64]` | the standard errors of `smoothed_coef`, laid out like it (`list[list[f64]]` under `embargo` or a formula target) | where `smoothed_coef` is |
-| `smoothed_for_y` | `clock` | the clock of the row `<t>`'s smoothed value describes, in the clock column's own type; with no clock, the row's index in its group; `list[clock]` parallel to `smoothed_coef` under `embargo` or a formula target | on every row that completes no lag of `<t>` |
-| `loglik_y` | `f64` | out-of-sample Gaussian innovation log-likelihood of `<t>`, read before this row's update | while withheld; on a zero-weight row; where `<t>` is null or a formula target; on a diffuse intercept's first observation; while `P` is unsized; and before `<t>` has a positive pre-row noise variance (without `obs_var`) |
-| `mahal_y` | `f64` | out-of-sample innovation Mahalanobis distance `abs(nu) / sqrt(S)` of `<t>`, read before this row's update | where `loglik_<t>` is |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `smoothed_coef` | `list[f64]` | on the row that completes `smooth_lag` observations of a target after an earlier one, the coefficients at that earlier observation estimated from every row up to this one, laid out like `coef`; NaN in a target's place where the row completed no lag of it, where `min_weight` withheld the described row, and for a coefficient not yet sized; `list[list[f64]]` under `embargo` or a formula target, one inner list per emitting release | on every row that completes no target's lag | the row's known time |
+| `smoothed_se_coef` | `list[f64]` | the standard errors of `smoothed_coef`, laid out like it (`list[list[f64]]` under `embargo` or a formula target) | where `smoothed_coef` is | the row's known time |
+| `smoothed_for_y` | `clock` | the clock of the row `<t>`'s smoothed value describes, in the clock column's own type; with no clock, the row's index in its group; `list[clock]` parallel to `smoothed_coef` under `embargo` or a formula target | on every row that completes no lag of `<t>` | the row's known time |
+| `loglik_y` | `f64` | out-of-sample Gaussian innovation log-likelihood of `<t>`, read before this row's update | while withheld; on a zero-weight row; where `<t>` is null or a formula target; on a diffuse intercept's first observation; while `P` is unsized; and before `<t>` has a positive pre-row noise variance (without `obs_var`) | the row's known time |
+| `mahal_y` | `f64` | out-of-sample innovation Mahalanobis distance `abs(nu) / sqrt(S)` of `<t>`, read before this row's update | where `loglik_<t>` is | the row's known time |
 
 ## `huber`
 
 The fields of `rp.spec.huber("m", targets=["y"], features=["x0"], half_life=50.0)`:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld |
-| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row |
-| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
-| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays |
-| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld |
-| `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report |
-| `support_coef` | `list[f64]` | on `coef`'s rows, each coefficient's data share `1 - ridge * (S^-1)_jj`, with `S` the system the solve inverts, laid out like `coef` (omitted on bounded or fixed-sum `ewridge`) | where `coef` is, and in the intercept's place, which is not a share |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld | its row |
+| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row | the row's known time |
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
+| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
+| `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report | the row's known time |
+| `support_coef` | `list[f64]` | on `coef`'s rows, each coefficient's data share `1 - ridge * (S^-1)_jj`, with `S` the system the solve inverts, laid out like `coef` (omitted on bounded or fixed-sum `ewridge`) | where `coef` is, and in the intercept's place, which is not a share | the row's known time |
 
 Under `emit_huber_scale=True`, it also writes:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `huber_scale_y` | `f64` | the scale the row's cut for `<t>` is drawn in | until the target has a scale above 0 |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `huber_scale_y` | `f64` | the scale the row's cut for `<t>` is drawn in | until the target has a scale above 0 | its row |
 
 ## `quantile`
 
 The fields of `rp.spec.quantile("m", targets=["y"], features=["x0"], half_life=50.0, quantile=0.5)`:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld |
-| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row |
-| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
-| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays |
-| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld |
-| `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report |
-| `support_coef` | `list[f64]` | on `coef`'s rows, each coefficient's data share `1 - ridge * (S^-1)_jj`, with `S` the system the solve inverts, laid out like `coef` (omitted on bounded or fixed-sum `ewridge`) | where `coef` is, and in the intercept's place, which is not a share |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld | its row |
+| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row | the row's known time |
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
+| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
+| `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report | the row's known time |
+| `support_coef` | `list[f64]` | on `coef`'s rows, each coefficient's data share `1 - ridge * (S^-1)_jj`, with `S` the system the solve inverts, laid out like `coef` (omitted on bounded or fixed-sum `ewridge`) | where `coef` is, and in the intercept's place, which is not a share | the row's known time |
 
 ## `expectile`
 
 The fields of `rp.spec.expectile("m", targets=["y"], features=["x0"], half_life=50.0, expectile=0.8)`:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld |
-| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row |
-| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
-| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays |
-| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld |
-| `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld | its row |
+| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row | the row's known time |
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
+| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
+| `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report | the row's known time |
 
 ## `sgd`
 
 The fields of `rp.spec.sgd("m", targets=["y"], features=["x0"], half_life=50.0, learning_rate=0.01)`:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld |
-| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row |
-| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
-| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays |
-| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld |
-| `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld | its row |
+| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row | the row's known time |
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
+| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
+| `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report | the row's known time |
 
 ## `pa`
 
 The fields of `rp.spec.pa("m", targets=["y"], features=["x0"], half_life=50.0)`:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld |
-| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row |
-| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
-| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays |
-| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld |
-| `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld | its row |
+| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row | the row's known time |
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
+| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
+| `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report | the row's known time |
 
 ## `ftrl`
 
 The fields of `rp.spec.ftrl("m", targets=["y"], features=["x0"], half_life=50.0)`:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld |
-| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row |
-| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
-| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays |
-| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld |
-| `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld | its row |
+| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row | the row's known time |
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
+| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
+| `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report | the row's known time |
 
 ## `glm`
 
 The fields of `rp.spec.glm("m", targets=["y"], features=["x0"], half_life=50.0)`:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld |
-| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row |
-| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
-| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays |
-| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld |
-| `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld | its row |
+| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row | the row's known time |
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
+| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
+| `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report | the row's known time |
 
 ## `isotonic`
 
 The fields of `rp.spec.isotonic("m", targets=["y"], features=["x0"], half_life=50.0)`:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld |
-| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row |
-| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
-| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays |
-| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld | its row |
+| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row | the row's known time |
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
+| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
 
 ## `holt`
 
 The fields of `rp.spec.holt("m", targets=["y"], half_life=50.0)`:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld, and on a target's first observation, which has nothing to predict from |
-| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row |
-| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
-| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays |
-| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld |
-| `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld, and on a target's first observation, which has nothing to predict from | its row |
+| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row | the row's known time |
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
+| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
+| `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report | the row's known time |
 
 Under `forecast_spans=[5.0]`, it also writes:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `forecast_h5_y` | `f64` | the prediction of `<t>` a span `Δ` of the clock past this row, horizon `<h>` of `forecast_spans`, from the rows before it, a regression's at this row's features held; at `Δ = 0` it is `pred_<t>` | where `pred_<t>` is |
-| `forecast_sum_h5_y` | `f64` | the integral of that prediction over the span from this row | where `pred_<t>` is |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `forecast_h5_y` | `f64` | the prediction of `<t>` a span `Δ` of the clock past this row, horizon `<h>` of `forecast_spans`, from the rows before it, a regression's at this row's features held; at `Δ = 0` it is `pred_<t>` | where `pred_<t>` is | its row |
+| `forecast_sum_h5_y` | `f64` | the integral of that prediction over the span from this row | where `pred_<t>` is | its row |
 
 ## `ar`
 
 The fields of `rp.spec.ar("m", targets=["y"], features=["x0"], half_life=50.0, lags=2)`:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld |
-| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row |
-| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
-| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays |
-| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld |
-| `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld | its row |
+| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row | the row's known time |
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
+| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
+| `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report | the row's known time |
 
 ## `sarima`
 
 The fields of `rp.spec.sarima("m", targets=["y"], features=["x0"], order=(1, 0, 0))`:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld |
-| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row |
-| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
-| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays |
-| `withheld_reason` | `cat` | why the row's predictions are null, as for every model; a `sarima` start's own: `not_converged` (a start whose fit did not reach its optimum), `above_max_state_bytes` (a buffer at its share of `max_state_bytes` below the count a start needs) and `on_bound` (a start on a stationarity or invertibility bound, or a factor of one coefficient within two standard errors of it, a unit root: difference the series, or add a constant feature for its mean). `below_warm_rows` while buffering or with a lag not in hand, `not_identified` for a standard error past `max_se` or a factor pair the rows do not support | where nothing was withheld |
-| `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld | its row |
+| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row | the row's known time |
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
+| `withheld_reason` | `cat` | why the row's predictions are null, as for every model; a `sarima` start's own: `not_converged` (a start whose fit did not reach its optimum), `above_max_state_bytes` (a buffer at its share of `max_state_bytes` below the count a start needs) and `on_bound` (a start on a stationarity or invertibility bound, or a factor of one coefficient within two standard errors of it, a unit root: difference the series, or add a constant feature for its mean). `below_warm_rows` while buffering or with a lag not in hand, `not_identified` for a standard error past `max_se` or a factor pair the rows do not support | where nothing was withheld | its row |
+| `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report | the row's known time |
 
 ## `vector_ar`
 
 The fields of `rp.spec.vector_ar("m", targets=["y"], features=["x0"], half_life=50.0, lags=1)`:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld |
-| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row |
-| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
-| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays |
-| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld |
-| `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld | its row |
+| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row | the row's known time |
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
+| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
+| `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report | the row's known time |
 
 Under `lags=2, select="bic"`, it also writes:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `order` | `i64` | the lag order `select` chose at the last solve before this row | while withheld, and while the fit is not identified (`not_identified`) |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `order` | `i64` | the lag order `select` chose at the last solve before this row | while withheld, and while the fit is not identified (`not_identified`) | its row |
 
 ## `krls`
 
 The fields of `rp.spec.krls("m", targets=["y"], features=["x0"], half_life=50.0)`:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld, before the first learned row, and under `window_size` when every learned row has aged out of the window (`not_identified`), and where the solve keeps no digit (`ill_conditioned`) |
-| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row |
-| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
-| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays |
-| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld, before the first learned row, and under `window_size` when every learned row has aged out of the window (`not_identified`), and where the solve keeps no digit (`ill_conditioned`) | its row |
+| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row | the row's known time |
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
+| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
 
 Under `emit_n_atoms=True`, it also writes:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `n_atoms` | `i64` | number of dictionary atoms (or window rows, under a window) in the fit before this row | never |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `n_atoms` | `i64` | number of dictionary atoms (or window rows, under a window) in the fit before this row | never | its row |
 
 ## `hoeffding_tree_regressor`
 
 The fields of `rp.spec.hoeffding_tree_regressor("m", targets=["y"], features=["x0"])`:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld |
-| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row |
-| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
-| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays |
-| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld | its row |
+| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row | the row's known time |
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
+| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
 
 ## `ew_cov`
 
 The fields of `rp.spec.ew_cov("m", features=["x0", "x1"], half_life=50.0)`:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `mean_x0` | `f64` | EW mean of `<f>` | while withheld |
-| `mean_x1` | `f64` | EW mean of `<f>` | while withheld |
-| `std_x0` | `f64` | EW standard deviation of `<f>`, the square root of its EW variance | while withheld |
-| `std_x1` | `f64` | EW standard deviation of `<f>`, the square root of its EW variance | while withheld |
-| `corr_x0_x1` | `f64` | EW correlation of the pair | while withheld, and where either column's EW variance is 0 |
-| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
-| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays |
-| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `mean_x0` | `f64` | EW mean of `<f>` | while withheld | its row |
+| `mean_x1` | `f64` | EW mean of `<f>` | while withheld | its row |
+| `std_x0` | `f64` | EW standard deviation of `<f>`, the square root of its EW variance | while withheld | its row |
+| `std_x1` | `f64` | EW standard deviation of `<f>`, the square root of its EW variance | while withheld | its row |
+| `corr_x0_x1` | `f64` | EW correlation of the pair | while withheld, and where either column's EW variance is 0 | its row |
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
+| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
 
 ## `pca`
 
 The fields of `rp.spec.pca("m", features=["x0", "y"], half_life=50.0, n_components=1)`:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `pc0_var` | `f64` | the variance along component `<j>`, from 0: its eigenvalue, times Bessel's correction at Kish's effective size | while withheld, and while the component is not told apart from the one above it or below it (`not_separated`) |
-| `pc0_share` | `f64` | component `<j>`'s share of the total variance, the sum of the columns' variances | while withheld, and while the component is not told apart from the one above it or below it (`not_separated`) |
-| `pc0_loading_x0` | `f64` | component `<j>`'s unit loading on feature `<f>` | while withheld, and while the component is not told apart from the one above it or below it (`not_separated`) |
-| `pc0_loading_y` | `f64` | component `<j>`'s unit loading on feature `<f>` | while withheld, and while the component is not told apart from the one above it or below it (`not_separated`) |
-| `pc0_score` | `f64` | the row's coordinate along component `<j>`, `e_j . (x - m)`, on the mean and the component before this row | while withheld, and while the component is not told apart from the one above it or below it (`not_separated`) |
-| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
-| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays |
-| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `pc0_var` | `f64` | the variance along component `<j>`, from 0: its eigenvalue, times Bessel's correction at Kish's effective size | while withheld, and while the component is not told apart from the one above it or below it (`not_separated`) | its row |
+| `pc0_share` | `f64` | component `<j>`'s share of the total variance, the sum of the columns' variances | while withheld, and while the component is not told apart from the one above it or below it (`not_separated`) | its row |
+| `pc0_loading_x0` | `f64` | component `<j>`'s unit loading on feature `<f>` | while withheld, and while the component is not told apart from the one above it or below it (`not_separated`) | its row |
+| `pc0_loading_y` | `f64` | component `<j>`'s unit loading on feature `<f>` | while withheld, and while the component is not told apart from the one above it or below it (`not_separated`) | its row |
+| `pc0_score` | `f64` | the row's coordinate along component `<j>`, `e_j . (x - m)`, on the mean and the component before this row | while withheld, and while the component is not told apart from the one above it or below it (`not_separated`) | its row |
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
+| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
 
 ## `ewm_moments`
 
 The fields of `rp.spec.ewm_moments("m", features=["x0"], half_life=50.0, terms={"var": {"x0": 2}})`:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `var` | `f64` | a term of `terms`, under the name it is given there, in the order `terms` gives them: the central, raw or standardized moment or the cumulant `kind` names, of the rows before this one | while withheld; where the term is not defined: no weight or no lagged pair yet, a standardized term of a leg with no spread, an unbiased form whose denominator keeps no digit (one row carrying all the weight), or a value past a double's range |
-| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
-| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays |
-| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `var` | `f64` | a term of `terms`, under the name it is given there, in the order `terms` gives them: the central, raw or standardized moment or the cumulant `kind` names, of the rows before this one | while withheld; where the term is not defined: no weight or no lagged pair yet, a standardized term of a leg with no spread, an unbiased form whose denominator keeps no digit (one row carrying all the weight), or a value past a double's range | its row |
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
+| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
 
 Under `emit_se=True`, it also writes:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `se_var` | `f64` | the term's delta-method standard error at Kish's effective number of rows, for rows drawn independently (on a serially dependent stream it is too small: by `sqrt((1 + φ)/(1 − φ))` for an AR(1)'s mean), after every term and in the same order | where its term is null, and where the error keeps no digit |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `se_var` | `f64` | the term's delta-method standard error at Kish's effective number of rows, for rows drawn independently (on a serially dependent stream it is too small: by `sqrt((1 + φ)/(1 − φ))` for an AR(1)'s mean), after every term and in the same order | where its term is null, and where the error keeps no digit | its row |
 
 ## `marginal`
 
@@ -516,23 +532,23 @@ Under `emit_se=True`, it also writes:
 
 The fields of `rp.spec.marginal("m", targets=["y"], features=["x0"], half_life=50.0)`:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
 
 ## `deco`
 
 The fields of `rp.spec.deco("m", features=["x0", "x1"], half_life=50.0)`:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `u` | `f64` | the equicorrelation this row alone implies (Engle and Kelly's eq. 20, from the standardized row; biased toward 0) | while withheld, where fewer than two of the block's columns have a positive variance before the row, and where every standardized value is 0 |
-| `rho` | `f64` | the block's equicorrelation level: the ratio of the weighted means of `u`'s numerator and denominator | while withheld, and until the row after the first one the standardizer is warm for |
-| `loglik` | `f64` | log predictive density of the row, under the model as it stood before the row | while withheld, where any column has no positive variance before the row, and where the levels hold no correlation matrix the density can be solved for |
-| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
-| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays |
-| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld |
-| `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `u` | `f64` | the equicorrelation this row alone implies (Engle and Kelly's eq. 20, from the standardized row; biased toward 0) | while withheld, where fewer than two of the block's columns have a positive variance before the row, and where every standardized value is 0 | its row |
+| `rho` | `f64` | the block's equicorrelation level: the ratio of the weighted means of `u`'s numerator and denominator | while withheld, and until the row after the first one the standardizer is warm for | its row |
+| `loglik` | `f64` | log predictive density of the row, under the model as it stood before the row | while withheld, where any column has no positive variance before the row, and where the levels hold no correlation matrix the density can be solved for | its row |
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
+| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
+| `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report | its row |
 
 ## `rcov`
 
@@ -540,9 +556,9 @@ The fields of `rp.spec.deco("m", features=["x0", "x1"], half_life=50.0)`:
 
 The fields of `rp.spec.rcov("m", features=["x0", "x1"], group="g", group_close="monotone", block_rows=100)`:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
 
 ## `audit`
 
@@ -550,370 +566,370 @@ The fields of `rp.spec.rcov("m", features=["x0", "x1"], group="g", group_close="
 
 The fields of `rp.spec.audit("m", columns=["x0", "x1"])`:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
 
 Under `distinct_precision=12`, it also writes:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `approx_n_unique_x0` | `i64` | estimated number of distinct usable values of `<f>` before this row, rounded (over the `W` rows before it under `distinct_window_rows = W`, or the rows less than `W` clock units before it on the clock column's own values under `distinct_window_size = W`), from its HyperLogLog++ sketch | never: 0 before the first usable value |
-| `approx_n_unique_x1` | `i64` | estimated number of distinct usable values of `<f>` before this row, rounded (over the `W` rows before it under `distinct_window_rows = W`, or the rows less than `W` clock units before it on the clock column's own values under `distinct_window_size = W`), from its HyperLogLog++ sketch | never: 0 before the first usable value |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `approx_n_unique_x0` | `i64` | estimated number of distinct usable values of `<f>` before this row, rounded (over the `W` rows before it under `distinct_window_rows = W`, or the rows less than `W` clock units before it on the clock column's own values under `distinct_window_size = W`), from its HyperLogLog++ sketch | never: 0 before the first usable value | its row |
+| `approx_n_unique_x1` | `i64` | estimated number of distinct usable values of `<f>` before this row, rounded (over the `W` rows before it under `distinct_window_rows = W`, or the rows less than `W` clock units before it on the clock column's own values under `distinct_window_size = W`), from its HyperLogLog++ sketch | never: 0 before the first usable value | its row |
 
 ## `spectral`
 
 The fields of `rp.spec.spectral("m", targets=["y"], half_life=50.0, periods=[8.0, 3.0])`:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `power_p0_y` | `f64` | the power of `<t>` at the `k`-th period, scipy's periodogram of the rows before this one with the decay's amplitudes as the window | while withheld, and before the target's first row |
-| `power_p1_y` | `f64` | the power of `<t>` at the `k`-th period, scipy's periodogram of the rows before this one with the decay's amplitudes as the window | while withheld, and before the target's first row |
-| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
-| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays |
-| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `power_p0_y` | `f64` | the power of `<t>` at the `k`-th period, scipy's periodogram of the rows before this one with the decay's amplitudes as the window | while withheld, and before the target's first row | its row |
+| `power_p1_y` | `f64` | the power of `<t>` at the `k`-th period, scipy's periodogram of the rows before this one with the decay's amplitudes as the window | while withheld, and before the target's first row | its row |
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
+| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
 
 ## `dependence`
 
 The fields of `rp.spec.dependence("m", targets=["y"], features=["x0"], half_life=50.0, bins=6, bin_warm_rows=12)`:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `mi_x0_y` | `f64` | plug-in binned mutual information in nats between `<f>` and `<t>`, read before this row | while withheld (which includes the rows held to learn bin edges under `bin_warm_rows` or `bin_warm_span`), before `<t>` has any positive-weight row, and while either column's weight in the table sits in one bin, where MI is 0 by construction |
-| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
-| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays |
-| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `mi_x0_y` | `f64` | plug-in binned mutual information in nats between `<f>` and `<t>`, read before this row | while withheld (which includes the rows held to learn bin edges under `bin_warm_rows` or `bin_warm_span`), before `<t>` has any positive-weight row, and while either column's weight in the table sits in one bin, where MI is 0 by construction | its row |
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
+| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
 
 Under `measures=["mi", "mi_mm", "spearman", "kendall", "xi"], window_rows=50`, it also writes:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `mi_mm_x0_y` | `f64` | Miller-Madow bias-corrected mutual information in nats between `<f>` and `<t>`, read before this row | where `mi_<f>_<t>` is |
-| `spearman_x0_y` | `f64` | Spearman rank correlation between `<f>` and `<t>` over the active window before this row | while withheld, while the window holds fewer than 2 rows of `<t>`, and when `<f>` or `<t>` is constant inside the window |
-| `kendall_x0_y` | `f64` | Kendall's tau-b rank correlation between `<f>` and `<t>` over the active window before this row | while withheld, while the window holds fewer than 2 rows of `<t>`, and when `<f>` or `<t>` is constant inside the window |
-| `xi_x0_y` | `f64` | Chatterjee's xi dependence coefficient of `<t>` on `<f>` over the active window before this row | while withheld, while the window holds fewer than 2 rows of `<t>`, and when `<t>` is constant inside the window |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `mi_mm_x0_y` | `f64` | Miller-Madow bias-corrected mutual information in nats between `<f>` and `<t>`, read before this row | where `mi_<f>_<t>` is | its row |
+| `spearman_x0_y` | `f64` | Spearman rank correlation between `<f>` and `<t>` over the active window before this row | while withheld, while the window holds fewer than 2 rows of `<t>`, and when `<f>` or `<t>` is constant inside the window | its row |
+| `kendall_x0_y` | `f64` | Kendall's tau-b rank correlation between `<f>` and `<t>` over the active window before this row | while withheld, while the window holds fewer than 2 rows of `<t>`, and when `<f>` or `<t>` is constant inside the window | its row |
+| `xi_x0_y` | `f64` | Chatterjee's xi dependence coefficient of `<t>` on `<f>` over the active window before this row | while withheld, while the window holds fewer than 2 rows of `<t>`, and when `<t>` is constant inside the window | its row |
 
 ## `garch`
 
 The fields of `rp.spec.garch("m", targets=["y"], warm_rows=50, forecast_rows=[5])`:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `var_y` | `f64` | the variance of `<t>` on this row given the rows before it, read before the row is learned | while withheld, and before the target's start is fitted |
-| `zscore_y` | `f64` | `<t>` over the square root of its variance on this row | where the variance is null, and where `<t>` is |
-| `var_h5_y` | `f64` | the variance of `<t>` `h - 1` rows past this one, horizon `h` of `forecast_rows`, from the same rows, each input past the row held at its weighted mean over the rows learned; horizon 1 is `var_<t>` | where the variance is null |
-| `var_sum_h5_y` | `f64` | the sum of the variances of `<t>` over the `h` rows from this one, this row's included: the variance of the `h`-row return | where the variance is null |
-| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
-| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays |
-| `withheld_reason` | `cat` | why the row's predictions are null, as for every model; a start's own: `not_converged`, a start whose fit is not at its optimum by its Newton decrement, so it buffers more rows | where nothing was withheld |
-| `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `var_y` | `f64` | the variance of `<t>` on this row given the rows before it, read before the row is learned | while withheld, and before the target's start is fitted | its row |
+| `zscore_y` | `f64` | `<t>` over the square root of its variance on this row | where the variance is null, and where `<t>` is | the row's known time |
+| `var_h5_y` | `f64` | the variance of `<t>` `h - 1` rows past this one, horizon `h` of `forecast_rows`, from the same rows, each input past the row held at its weighted mean over the rows learned; horizon 1 is `var_<t>` | where the variance is null | its row |
+| `var_sum_h5_y` | `f64` | the sum of the variances of `<t>` over the `h` rows from this one, this row's included: the variance of the `h`-row return | where the variance is null | its row |
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
+| `withheld_reason` | `cat` | why the row's predictions are null, as for every model; a start's own: `not_converged`, a start whose fit is not at its optimum by its Newton decrement, so it buffers more rows | where nothing was withheld | its row |
+| `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report | the row's known time |
 
 ## `dcc`
 
 The fields of `rp.spec.dcc("m", targets=["y", "x0"], half_life=50.0, margins="none", alpha=0.05, beta=0.9, warm_rows=50)`:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `corr_y_x0` | `f64` | the pair's correlation given the rows before this one, from the DCC recursion, read before the row is learned | while withheld, before the correlation's start is fitted, and while a learned start's rows do not identify its recursion (`not_identified`) |
-| `loglik` | `f64` | the Gaussian log-density of the row's standardized residuals under that correlation | while withheld, before the correlation's start is fitted, and where any target is |
-| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
-| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays |
-| `withheld_reason` | `cat` | why the row's predictions are null, as for every model; a margin's start's own: `not_converged`, a margin's start whose fit is not at its optimum by its Newton decrement, so it buffers more rows | where nothing was withheld |
-| `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `corr_y_x0` | `f64` | the pair's correlation given the rows before this one, from the DCC recursion, read before the row is learned | while withheld, before the correlation's start is fitted, and while a learned start's rows do not identify its recursion (`not_identified`) | its row |
+| `loglik` | `f64` | the Gaussian log-density of the row's standardized residuals under that correlation | while withheld, before the correlation's start is fitted, and where any target is | the row's known time |
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
+| `withheld_reason` | `cat` | why the row's predictions are null, as for every model; a margin's start's own: `not_converged`, a margin's start whose fit is not at its optimum by its Newton decrement, so it buffers more rows | where nothing was withheld | its row |
+| `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report | the row's known time |
 
 Under `margins="garch"`, it also writes:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `var_y` | `f64` | the variance of `<t>` on this row given the rows before it, read before the row is learned | while withheld, and before the target's start is fitted |
-| `var_x0` | `f64` | the variance of `<t>` on this row given the rows before it, read before the row is learned | while withheld, and before the target's start is fitted |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `var_y` | `f64` | the variance of `<t>` on this row given the rows before it, read before the row is learned | while withheld, and before the target's start is fitted | its row |
+| `var_x0` | `f64` | the variance of `<t>` on this row given the rows before it, read before the row is learned | while withheld, and before the target's start is fitted | its row |
 
 ## `realized`
 
 The fields of `rp.spec.realized("m", targets=["y"], half_life=50.0, lm_window_rows=30)`:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `rv_y` | `f64` | the realized variance of `<t>`'s returns before this row, the sum of their squares | while withheld |
-| `bv_y` | `f64` | the bipower variation of `<t>`'s returns before this row, which leaves jumps out | while withheld |
-| `tv_y` | `f64` | the tripower variation of `<t>`'s returns before this row, which leaves jumps out | while withheld |
-| `tq_y` | `f64` | the tripower quarticity of `<t>`'s returns before this row | while withheld |
-| `bns_y` | `f64` | Barndorff-Nielsen and Shephard's adjusted ratio test of `<t>`'s returns before this row: a standard normal without jumps, large and positive with them | while withheld, and where `rv_<t>` or `bv_<t>` is 0 |
-| `lm_y` | `f64` | Lee and Mykland's statistic of this row's `<t>`: the return over the volatility of the returns before it; `sqrt(2/π)` times it is a standard normal without a jump | while withheld, where the row has no `<t>`, and where the volatility of the returns before it is 0 |
-| `lm_jump_y` | `bool` | whether `lm_<t>` is a jump at significance `lm_alpha`, by Lee and Mykland's test, read against Student's t of the products behind the volatility | where `lm_<t>` is, and where the count of returns is 1 or less |
-| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
-| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays |
-| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `rv_y` | `f64` | the realized variance of `<t>`'s returns before this row, the sum of their squares | while withheld | its row |
+| `bv_y` | `f64` | the bipower variation of `<t>`'s returns before this row, which leaves jumps out | while withheld | its row |
+| `tv_y` | `f64` | the tripower variation of `<t>`'s returns before this row, which leaves jumps out | while withheld | its row |
+| `tq_y` | `f64` | the tripower quarticity of `<t>`'s returns before this row | while withheld | its row |
+| `bns_y` | `f64` | Barndorff-Nielsen and Shephard's adjusted ratio test of `<t>`'s returns before this row: a standard normal without jumps, large and positive with them | while withheld, and where `rv_<t>` or `bv_<t>` is 0 | its row |
+| `lm_y` | `f64` | Lee and Mykland's statistic of this row's `<t>`: the return over the volatility of the returns before it; `sqrt(2/π)` times it is a standard normal without a jump | while withheld, where the row has no `<t>`, and where the volatility of the returns before it is 0 | the row's known time |
+| `lm_jump_y` | `bool` | whether `lm_<t>` is a jump at significance `lm_alpha`, by Lee and Mykland's test, read against Student's t of the products behind the volatility | where `lm_<t>` is, and where the count of returns is 1 or less | the row's known time |
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
+| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
 
 ## `power_variation`
 
 The fields of `rp.spec.power_variation("m", targets=["y"], half_life=50.0, terms={"rv": {"powers": [2]}, "lrv": {"kernel": "parzen", "bandwidth": 3}})`:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `rv_y` | `f64` | the realized variance of `<t>`'s returns before this row, the sum of their squares | while withheld |
-| `lrv_y` | `f64` | a term named `lrv`, here a Parzen kernel sum of `<t>`'s returns before this row at a bandwidth of 3: each term's field is named `<term>_<t>` | while withheld |
-| `n_kish_y` | `f64` | the count of `<t>`'s returns the terms are of: the returns a window holds, or Kish's effective count of their decayed weights | while withheld |
-| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
-| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays |
-| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `rv_y` | `f64` | the realized variance of `<t>`'s returns before this row, the sum of their squares | while withheld | its row |
+| `lrv_y` | `f64` | a term named `lrv`, here a Parzen kernel sum of `<t>`'s returns before this row at a bandwidth of 3: each term's field is named `<term>_<t>` | while withheld | its row |
+| `n_kish_y` | `f64` | the count of `<t>`'s returns the terms are of: the returns a window holds, or Kish's effective count of their decayed weights | while withheld | its row |
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
+| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
 
 ## `dist_fit`
 
 The fields of `rp.spec.dist_fit("m", targets=["y"], half_life=50.0)`:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `loc_y` | `f64` | the location of the distribution fitted to `<t>`, from the rows before this one | while withheld, and where `withheld_reason_<t>` names a reason other than `shape_unidentified` or `infinite` |
-| `scale_y` | `f64` | the scale of that fit: the normal's standard deviation, the t's scale as `scipy.stats.t` has it, the skewed t's standard deviation, or scipy's scale for the generalized error distribution, Johnson's SU and the normal inverse Gaussian | where `loc_<t>` is |
-| `pit_y` | `f64` | the fit's distribution function at the row's own `<t>` | while withheld, and where `withheld_reason_<t>` names a reason other than `infinite`, and where `<t>` is |
-| `log_score_y` | `f64` | the log of the fit's density at the row's own `<t>` | where `pit_<t>` is, and where it is past the float range (`withheld_reason_<t>` is `infinite`) |
-| `withheld_reason_y` | `cat` | why `<t>`'s fit reports nothing on this row: `no_weight`, `min_weight` or `degenerate_variance` (a scale of 0); under every family but the normal, `not_converged`, or `shape_unidentified`, which leaves `loc_<t>` and `scale_<t>`, then the normal's fit (the mean and standard deviation); and `infinite` where the fit reports but a value of it is past the float range (the t's shortfall at `df_<t>` 1, where its tail has no mean; a quantile at a level so near 0 or 1 that it overflows; a log score so far out on a thin tail that it is below the most negative double), which nulls that value alone; and under `family="nig"`, `level_not_converged` where a quantile level's solve did not meet its tolerance, which nulls that level's quantile and shortfall alone | where `<t>`'s fit reports every value, and while withheld |
-| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
-| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays |
-| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `loc_y` | `f64` | the location of the distribution fitted to `<t>`, from the rows before this one | while withheld, and where `withheld_reason_<t>` names a reason other than `shape_unidentified` or `infinite` | its row |
+| `scale_y` | `f64` | the scale of that fit: the normal's standard deviation, the t's scale as `scipy.stats.t` has it, the skewed t's standard deviation, or scipy's scale for the generalized error distribution, Johnson's SU and the normal inverse Gaussian | where `loc_<t>` is | its row |
+| `pit_y` | `f64` | the fit's distribution function at the row's own `<t>` | while withheld, and where `withheld_reason_<t>` names a reason other than `infinite`, and where `<t>` is | the row's known time |
+| `log_score_y` | `f64` | the log of the fit's density at the row's own `<t>` | where `pit_<t>` is, and where it is past the float range (`withheld_reason_<t>` is `infinite`) | the row's known time |
+| `withheld_reason_y` | `cat` | why `<t>`'s fit reports nothing on this row: `no_weight`, `min_weight` or `degenerate_variance` (a scale of 0); under every family but the normal, `not_converged`, or `shape_unidentified`, which leaves `loc_<t>` and `scale_<t>`, then the normal's fit (the mean and standard deviation); and `infinite` where the fit reports but a value of it is past the float range (the t's shortfall at `df_<t>` 1, where its tail has no mean; a quantile at a level so near 0 or 1 that it overflows; a log score so far out on a thin tail that it is below the most negative double), which nulls that value alone; and under `family="nig"`, `level_not_converged` where a quantile level's solve did not meet its tolerance, which nulls that level's quantile and shortfall alone | where `<t>`'s fit reports every value, and while withheld | its row |
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
+| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
 
 ## `tdigest`
 
 The fields of `rp.spec.tdigest("m", targets=["y"], quantiles=[0.05, 0.25, 0.95])`:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `q0.05_y` | `f64` | the quantile of `<t>` at `<level>` over the rows before this one, read from its digest before the row is added | while withheld, while the rows before it do not identify the level (`level_beyond_sample`), and in a `ddsketch` while it is read from the bucket the sketch collapsed at `max_state_bytes` (`level_collapsed`) |
-| `q0.25_y` | `f64` | the quantile of `<t>` at `<level>` over the rows before this one, read from its digest before the row is added | while withheld, while the rows before it do not identify the level (`level_beyond_sample`), and in a `ddsketch` while it is read from the bucket the sketch collapsed at `max_state_bytes` (`level_collapsed`) |
-| `q0.95_y` | `f64` | the quantile of `<t>` at `<level>` over the rows before this one, read from its digest before the row is added | while withheld, while the rows before it do not identify the level (`level_beyond_sample`), and in a `ddsketch` while it is read from the bucket the sketch collapsed at `max_state_bytes` (`level_collapsed`) |
-| `es0.05_y` | `f64` | the mean of `<t>` past `q<level>_<t>` (expected shortfall) over the same rows, from the same sketch: the lower tail at a level below 0.5, the upper at or above it (the median's, by that convention) | while withheld, while the rows before it do not identify the level (`level_beyond_sample`), and in a `ddsketch` while it is read from the bucket the sketch collapsed at `max_state_bytes` (`level_collapsed`) |
-| `es0.25_y` | `f64` | the mean of `<t>` past `q<level>_<t>` (expected shortfall) over the same rows, from the same sketch: the lower tail at a level below 0.5, the upper at or above it (the median's, by that convention) | while withheld, while the rows before it do not identify the level (`level_beyond_sample`), and in a `ddsketch` while it is read from the bucket the sketch collapsed at `max_state_bytes` (`level_collapsed`) |
-| `es0.95_y` | `f64` | the mean of `<t>` past `q<level>_<t>` (expected shortfall) over the same rows, from the same sketch: the lower tail at a level below 0.5, the upper at or above it (the median's, by that convention) | while withheld, while the rows before it do not identify the level (`level_beyond_sample`), and in a `ddsketch` while it is read from the bucket the sketch collapsed at `max_state_bytes` (`level_collapsed`) |
-| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
-| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays |
-| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `q0.05_y` | `f64` | the quantile of `<t>` at `<level>` over the rows before this one, read from its digest before the row is added | while withheld, while the rows before it do not identify the level (`level_beyond_sample`), and in a `ddsketch` while it is read from the bucket the sketch collapsed at `max_state_bytes` (`level_collapsed`) | its row |
+| `q0.25_y` | `f64` | the quantile of `<t>` at `<level>` over the rows before this one, read from its digest before the row is added | while withheld, while the rows before it do not identify the level (`level_beyond_sample`), and in a `ddsketch` while it is read from the bucket the sketch collapsed at `max_state_bytes` (`level_collapsed`) | its row |
+| `q0.95_y` | `f64` | the quantile of `<t>` at `<level>` over the rows before this one, read from its digest before the row is added | while withheld, while the rows before it do not identify the level (`level_beyond_sample`), and in a `ddsketch` while it is read from the bucket the sketch collapsed at `max_state_bytes` (`level_collapsed`) | its row |
+| `es0.05_y` | `f64` | the mean of `<t>` past `q<level>_<t>` (expected shortfall) over the same rows, from the same sketch: the lower tail at a level below 0.5, the upper at or above it (the median's, by that convention) | while withheld, while the rows before it do not identify the level (`level_beyond_sample`), and in a `ddsketch` while it is read from the bucket the sketch collapsed at `max_state_bytes` (`level_collapsed`) | its row |
+| `es0.25_y` | `f64` | the mean of `<t>` past `q<level>_<t>` (expected shortfall) over the same rows, from the same sketch: the lower tail at a level below 0.5, the upper at or above it (the median's, by that convention) | while withheld, while the rows before it do not identify the level (`level_beyond_sample`), and in a `ddsketch` while it is read from the bucket the sketch collapsed at `max_state_bytes` (`level_collapsed`) | its row |
+| `es0.95_y` | `f64` | the mean of `<t>` past `q<level>_<t>` (expected shortfall) over the same rows, from the same sketch: the lower tail at a level below 0.5, the upper at or above it (the median's, by that convention) | while withheld, while the rows before it do not identify the level (`level_beyond_sample`), and in a `ddsketch` while it is read from the bucket the sketch collapsed at `max_state_bytes` (`level_collapsed`) | its row |
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
+| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
 
 ## `ddsketch`
 
 The fields of `rp.spec.ddsketch("m", targets=["y"], half_life=50.0, quantiles=[0.05, 0.25, 0.95])`:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `q0.05_y` | `f64` | the quantile of `<t>` at `<level>` over the rows before this one (a window's, under a window), read from its sketch before the row is added | while withheld, while the rows before it do not identify the level (`level_beyond_sample`), and in a `ddsketch` while it is read from the bucket the sketch collapsed at `max_state_bytes` (`level_collapsed`) |
-| `q0.25_y` | `f64` | the quantile of `<t>` at `<level>` over the rows before this one (a window's, under a window), read from its sketch before the row is added | while withheld, while the rows before it do not identify the level (`level_beyond_sample`), and in a `ddsketch` while it is read from the bucket the sketch collapsed at `max_state_bytes` (`level_collapsed`) |
-| `q0.95_y` | `f64` | the quantile of `<t>` at `<level>` over the rows before this one (a window's, under a window), read from its sketch before the row is added | while withheld, while the rows before it do not identify the level (`level_beyond_sample`), and in a `ddsketch` while it is read from the bucket the sketch collapsed at `max_state_bytes` (`level_collapsed`) |
-| `es0.05_y` | `f64` | the mean of `<t>` past `q<level>_<t>` (expected shortfall) over the same rows, from the same sketch: the lower tail at a level below 0.5, the upper at or above it (the median's, by that convention) | while withheld, while the rows before it do not identify the level (`level_beyond_sample`), and in a `ddsketch` while it is read from the bucket the sketch collapsed at `max_state_bytes` (`level_collapsed`) |
-| `es0.25_y` | `f64` | the mean of `<t>` past `q<level>_<t>` (expected shortfall) over the same rows, from the same sketch: the lower tail at a level below 0.5, the upper at or above it (the median's, by that convention) | while withheld, while the rows before it do not identify the level (`level_beyond_sample`), and in a `ddsketch` while it is read from the bucket the sketch collapsed at `max_state_bytes` (`level_collapsed`) |
-| `es0.95_y` | `f64` | the mean of `<t>` past `q<level>_<t>` (expected shortfall) over the same rows, from the same sketch: the lower tail at a level below 0.5, the upper at or above it (the median's, by that convention) | while withheld, while the rows before it do not identify the level (`level_beyond_sample`), and in a `ddsketch` while it is read from the bucket the sketch collapsed at `max_state_bytes` (`level_collapsed`) |
-| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
-| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays |
-| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `q0.05_y` | `f64` | the quantile of `<t>` at `<level>` over the rows before this one (a window's, under a window), read from its sketch before the row is added | while withheld, while the rows before it do not identify the level (`level_beyond_sample`), and in a `ddsketch` while it is read from the bucket the sketch collapsed at `max_state_bytes` (`level_collapsed`) | its row |
+| `q0.25_y` | `f64` | the quantile of `<t>` at `<level>` over the rows before this one (a window's, under a window), read from its sketch before the row is added | while withheld, while the rows before it do not identify the level (`level_beyond_sample`), and in a `ddsketch` while it is read from the bucket the sketch collapsed at `max_state_bytes` (`level_collapsed`) | its row |
+| `q0.95_y` | `f64` | the quantile of `<t>` at `<level>` over the rows before this one (a window's, under a window), read from its sketch before the row is added | while withheld, while the rows before it do not identify the level (`level_beyond_sample`), and in a `ddsketch` while it is read from the bucket the sketch collapsed at `max_state_bytes` (`level_collapsed`) | its row |
+| `es0.05_y` | `f64` | the mean of `<t>` past `q<level>_<t>` (expected shortfall) over the same rows, from the same sketch: the lower tail at a level below 0.5, the upper at or above it (the median's, by that convention) | while withheld, while the rows before it do not identify the level (`level_beyond_sample`), and in a `ddsketch` while it is read from the bucket the sketch collapsed at `max_state_bytes` (`level_collapsed`) | its row |
+| `es0.25_y` | `f64` | the mean of `<t>` past `q<level>_<t>` (expected shortfall) over the same rows, from the same sketch: the lower tail at a level below 0.5, the upper at or above it (the median's, by that convention) | while withheld, while the rows before it do not identify the level (`level_beyond_sample`), and in a `ddsketch` while it is read from the bucket the sketch collapsed at `max_state_bytes` (`level_collapsed`) | its row |
+| `es0.95_y` | `f64` | the mean of `<t>` past `q<level>_<t>` (expected shortfall) over the same rows, from the same sketch: the lower tail at a level below 0.5, the upper at or above it (the median's, by that convention) | while withheld, while the rows before it do not identify the level (`level_beyond_sample`), and in a `ddsketch` while it is read from the bucket the sketch collapsed at `max_state_bytes` (`level_collapsed`) | its row |
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
+| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
 
 ## `kmeans`
 
 The fields of `rp.spec.kmeans("m", features=["x0", "x1"], half_life=50.0, n_clusters=2)`:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `cluster` | `i64` | the nearest cluster's label, read before the row is learned from | while withheld, which includes the rows before seeding: seeding waits for `warm_rows` learned rows (at least `n_clusters`; by default 500, or `n_clusters` where that is more), and under `init="first"` past them until `n_clusters` distinct rows have come, holding at most `max(warm_rows, 1000)` rows |
-| `dist` | `f64` | distance from the row to the center `cluster` was read from, in EW standard deviations under `standardize` and in the features' own units otherwise | where `cluster` is |
-| `dist_second` | `f64` | distance to the second-nearest center, so `dist_second - dist` is the margin | where `cluster` is, and throughout when `n_clusters` is 1 |
-| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
-| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays |
-| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld |
-| `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `cluster` | `i64` | the nearest cluster's label, read before the row is learned from | while withheld, which includes the rows before seeding: seeding waits for `warm_rows` learned rows (at least `n_clusters`; by default 500, or `n_clusters` where that is more), and under `init="first"` past them until `n_clusters` distinct rows have come, holding at most `max(warm_rows, 1000)` rows | its row |
+| `dist` | `f64` | distance from the row to the center `cluster` was read from, in EW standard deviations under `standardize` and in the features' own units otherwise | where `cluster` is | its row |
+| `dist_second` | `f64` | distance to the second-nearest center, so `dist_second - dist` is the margin | where `cluster` is, and throughout when `n_clusters` is 1 | its row |
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
+| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
+| `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report | its row |
 
 Under `emit_distances=True, emit_inertia=True`, it also writes:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `dist_0` | `f64` | distance from the row to center `<j>`, in EW standard deviations under `standardize` and in the features' own units otherwise | where `cluster` is |
-| `dist_1` | `f64` | distance from the row to center `<j>`, in EW standard deviations under `standardize` and in the features' own units otherwise | where `cluster` is |
-| `inertia` | `f64` | exponentially weighted sum of squared distances to the nearest center accumulated before this row | where `cluster` is |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `dist_0` | `f64` | distance from the row to center `<j>`, in EW standard deviations under `standardize` and in the features' own units otherwise | where `cluster` is | its row |
+| `dist_1` | `f64` | distance from the row to center `<j>`, in EW standard deviations under `standardize` and in the features' own units otherwise | where `cluster` is | its row |
+| `inertia` | `f64` | exponentially weighted sum of squared distances to the nearest center accumulated before this row | where `cluster` is | its row |
 
 ## `gmm`
 
 The fields of `rp.spec.gmm("m", features=["x0", "x1"], half_life=50.0, n_components=2)`:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `cluster` | `i64` | the most responsible component, from 0, read before the row is learned from | while withheld, which includes every row before the start: the start waits until its buffer identifies its components, tells them from one fewer and stops moving |
-| `loglik` | `f64` | the row's log-density under the mixture, `log f(x)` | while withheld, which includes every row before the start: the start waits until its buffer identifies its components, tells them from one fewer and stops moving |
-| `dist` | `f64` | the row's Mahalanobis distance to `cluster`'s component | while withheld, which includes every row before the start: the start waits until its buffer identifies its components, tells them from one fewer and stops moving |
-| `p_0` | `f64` | component `<j>`'s responsibility for the row, from 0; they sum to 1 | while withheld, which includes every row before the start: the start waits until its buffer identifies its components, tells them from one fewer and stops moving |
-| `p_1` | `f64` | component `<j>`'s responsibility for the row, from 0; they sum to 1 | while withheld, which includes every row before the start: the start waits until its buffer identifies its components, tells them from one fewer and stops moving |
-| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
-| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays |
-| `withheld_reason` | `cat` | why the row's fields are null, as for every model; two of a `gmm` start's own: `not_converged`, a start whose fit still moves between tries of its buffer, and `above_max_state_bytes`, a buffer at its `max_state_bytes` with no start, which is never forced. Before the start, `below_warm_rows` until the start is first tried, then `not_identified` or `not_separated` for the condition that failed | where nothing was withheld |
-| `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `cluster` | `i64` | the most responsible component, from 0, read before the row is learned from | while withheld, which includes every row before the start: the start waits until its buffer identifies its components, tells them from one fewer and stops moving | its row |
+| `loglik` | `f64` | the row's log-density under the mixture, `log f(x)` | while withheld, which includes every row before the start: the start waits until its buffer identifies its components, tells them from one fewer and stops moving | its row |
+| `dist` | `f64` | the row's Mahalanobis distance to `cluster`'s component | while withheld, which includes every row before the start: the start waits until its buffer identifies its components, tells them from one fewer and stops moving | its row |
+| `p_0` | `f64` | component `<j>`'s responsibility for the row, from 0; they sum to 1 | while withheld, which includes every row before the start: the start waits until its buffer identifies its components, tells them from one fewer and stops moving | its row |
+| `p_1` | `f64` | component `<j>`'s responsibility for the row, from 0; they sum to 1 | while withheld, which includes every row before the start: the start waits until its buffer identifies its components, tells them from one fewer and stops moving | its row |
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
+| `withheld_reason` | `cat` | why the row's fields are null, as for every model; two of a `gmm` start's own: `not_converged`, a start whose fit still moves between tries of its buffer, and `above_max_state_bytes`, a buffer at its `max_state_bytes` with no start, which is never forced. Before the start, `below_warm_rows` until the start is first tried, then `not_identified` or `not_separated` for the condition that failed | where nothing was withheld | its row |
+| `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report | its row |
 
 ## `micro`
 
 The fields of `rp.spec.micro("m", features=["x0", "x1"], half_life=50.0, eps=0.3)`:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `cluster` | `i64` | the nearest cluster's label, read before the row is learned from | while withheld, and while no summary is established |
-| `dist` | `f64` | distance from the row to the center `cluster` was read from, in EW standard deviations under `standardize` and in the features' own units otherwise | where `cluster` is |
-| `micro_id` | `i64` | id of the summary the row joins, or the one it opens when none can take it | while withheld |
-| `outlier` | `bool` | true when no established summary takes the row | while withheld |
-| `n_clusters` | `i64` | clusters currently linked | while withheld |
-| `n_micro` | `i64` | live summaries | while withheld |
-| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
-| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays |
-| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld |
-| `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `cluster` | `i64` | the nearest cluster's label, read before the row is learned from | while withheld, and while no summary is established | its row |
+| `dist` | `f64` | distance from the row to the center `cluster` was read from, in EW standard deviations under `standardize` and in the features' own units otherwise | where `cluster` is | its row |
+| `micro_id` | `i64` | id of the summary the row joins, or the one it opens when none can take it | while withheld | its row |
+| `outlier` | `bool` | true when no established summary takes the row | while withheld | its row |
+| `n_clusters` | `i64` | clusters currently linked | while withheld | its row |
+| `n_micro` | `i64` | live summaries | while withheld | its row |
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
+| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
+| `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report | its row |
 
 ## `ew_class`
 
 The fields of `rp.spec.ew_class("m", features=["x0"], half_life=50.0, label="y", classes=["a", "b"], precision_prior=1.0)`:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `class` | `enum` | the most likely class label | while withheld, before any row has carried a class, and on a row whose class covariance cannot be factorized |
-| `p_a` | `f64` | posterior probability of class `<label>` | while withheld, before any row has carried a class, and on a row whose class covariance cannot be factorized |
-| `p_b` | `f64` | posterior probability of class `<label>` | while withheld, before any row has carried a class, and on a row whose class covariance cannot be factorized |
-| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
-| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays |
-| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld |
-| `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `class` | `enum` | the most likely class label | while withheld, before any row has carried a class, and on a row whose class covariance cannot be factorized | its row |
+| `p_a` | `f64` | posterior probability of class `<label>` | while withheld, before any row has carried a class, and on a row whose class covariance cannot be factorized | its row |
+| `p_b` | `f64` | posterior probability of class `<label>` | while withheld, before any row has carried a class, and on a row whose class covariance cannot be factorized | its row |
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
+| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
+| `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report | the row's known time |
 
 ## `hoeffding_tree_classifier`
 
 The fields of `rp.spec.hoeffding_tree_classifier("m", features=["x0"], label="y", classes=["a", "b"])`:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `class` | `enum` | the most likely class label | while withheld, before any row has carried a class, and on a row whose leaf holds no weight or whose naive Bayes scores cannot be normalized |
-| `p_a` | `f64` | posterior probability of class `<label>` | while withheld, before any row has carried a class, and on a row whose leaf holds no weight or whose naive Bayes scores cannot be normalized |
-| `p_b` | `f64` | posterior probability of class `<label>` | while withheld, before any row has carried a class, and on a row whose leaf holds no weight or whose naive Bayes scores cannot be normalized |
-| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
-| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays |
-| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `class` | `enum` | the most likely class label | while withheld, before any row has carried a class, and on a row whose leaf holds no weight or whose naive Bayes scores cannot be normalized | its row |
+| `p_a` | `f64` | posterior probability of class `<label>` | while withheld, before any row has carried a class, and on a row whose leaf holds no weight or whose naive Bayes scores cannot be normalized | its row |
+| `p_b` | `f64` | posterior probability of class `<label>` | while withheld, before any row has carried a class, and on a row whose leaf holds no weight or whose naive Bayes scores cannot be normalized | its row |
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
+| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
 
 ## `seqtest`
 
 The fields of `rp.spec.seqtest("m", targets=["y"])`:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `log_e_pos_y` | `f64` | log of the e-process betting the sign of `<t>` is positive: 0 is no evidence, and `log(20)`, about 3.0, is evidence at level 0.05 | while withheld |
-| `log_e_neg_y` | `f64` | log of the e-process betting it is negative | while withheld |
-| `n_pos_y` | `i64` | learned rows whose `<t>` was positive | while withheld |
-| `n_neg_y` | `i64` | learned rows whose `<t>` was negative | while withheld |
-| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
-| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays |
-| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `log_e_pos_y` | `f64` | log of the e-process betting the sign of `<t>` is positive: 0 is no evidence, and `log(20)`, about 3.0, is evidence at level 0.05 | while withheld | its row |
+| `log_e_neg_y` | `f64` | log of the e-process betting it is negative | while withheld | its row |
+| `n_pos_y` | `i64` | learned rows whose `<t>` was positive | while withheld | its row |
+| `n_neg_y` | `i64` | learned rows whose `<t>` was negative | while withheld | its row |
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
+| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
 
 ## `corrchange`
 
 The fields of `rp.spec.corrchange("m", features=["x0", "x1"], window_rows=20)`:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `stat` | `f64` | the test statistic, this row included, for the span, the pair of windows or the monitored row | while withheld, and on every row but those a test is due on |
-| `crit` | `f64` | the critical value `stat` is compared against | where `stat` is |
-| `flag` | `bool` | true on the row where `stat` crossed `crit` | where `stat` is; and on a `"monitor"` span past `crit` whose two columns' scale ratio moved inside it (`withheld_reason` `scale_ratio_moved`) |
-| `since_flag` | `i64` | learned rows since the last flag | where `stat` is |
-| `since_change` | `i64` | on a flag, the rows since the change it dates, through the flag's row from the first changed one | on every row but a flag's; and on a `"sequential"` flag of the test between pairs (without `scalar`) where either column of the flagged pair is constant over the monitored rows before it |
-| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
-| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays |
-| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `stat` | `f64` | the test statistic, this row included, for the span, the pair of windows or the monitored row | while withheld, and on every row but those a test is due on | its row |
+| `crit` | `f64` | the critical value `stat` is compared against | where `stat` is | its row |
+| `flag` | `bool` | true on the row where `stat` crossed `crit` | where `stat` is; and on a `"monitor"` span past `crit` whose two columns' scale ratio moved inside it (`withheld_reason` `scale_ratio_moved`) | its row |
+| `since_flag` | `i64` | learned rows since the last flag | where `stat` is | its row |
+| `since_change` | `i64` | on a flag, the rows since the change it dates, through the flag's row from the first changed one | on every row but a flag's; and on a `"sequential"` flag of the test between pairs (without `scalar`) where either column of the flagged pair is constant over the monitored rows before it | its row |
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
+| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
 
 Under `emit_n_flagged=True`, it also writes:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `n_flagged` | `i64` | count of pairs flagged at the adjusted level on the report | where `flag` is |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `n_flagged` | `i64` | count of pairs flagged at the adjusted level on the report | where `flag` is | its row |
 
 ## `bocpd`
 
 The fields of `rp.spec.bocpd("m", features=["x0", "x1"])`:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `p_change` | `f64` | `P(run length <= 1)` once this row's evidence is in: the mass sitting on a change at or just before this row, the one `bocpd` field read after the row | while withheld, which includes the learned rows held to set a prior that `mean_prior` or `covariance_prior` leaves out: by default until Kish's effective size of their weights reaches 9 (and, under `covariance_type="full"`, more rows than the feature count plus 1), or the feature count plus 2 rows where they set only the mean; and on a row whose predictive cannot be evaluated (counted by `ModelBank.solve_failures()`) |
-| `run_mode` | `i64` | most likely run length *before* this row, so the current run began `run_mode` rows before this one | while withheld, which includes the learned rows held to set a prior that `mean_prior` or `covariance_prior` leaves out: by default until Kish's effective size of their weights reaches 9 (and, under `covariance_type="full"`, more rows than the feature count plus 1), or the feature count plus 2 rows where they set only the mean; and on a row whose predictive cannot be evaluated (counted by `ModelBank.solve_failures()`) |
-| `run_mean` | `f64` | posterior mean run length | while withheld, which includes the learned rows held to set a prior that `mean_prior` or `covariance_prior` leaves out: by default until Kish's effective size of their weights reaches 9 (and, under `covariance_type="full"`, more rows than the feature count plus 1), or the feature count plus 2 rows where they set only the mean; and on a row whose predictive cannot be evaluated (counted by `ModelBank.solve_failures()`) |
-| `pred_x0` | `f64` | the predictive mean for feature `<f>` under the fitted model | while withheld, which includes the learned rows held to set a prior that `mean_prior` or `covariance_prior` leaves out: by default until Kish's effective size of their weights reaches 9 (and, under `covariance_type="full"`, more rows than the feature count plus 1), or the feature count plus 2 rows where they set only the mean; and on a row whose predictive cannot be evaluated (counted by `ModelBank.solve_failures()`) |
-| `pred_x1` | `f64` | the predictive mean for feature `<f>` under the fitted model | while withheld, which includes the learned rows held to set a prior that `mean_prior` or `covariance_prior` leaves out: by default until Kish's effective size of their weights reaches 9 (and, under `covariance_type="full"`, more rows than the feature count plus 1), or the feature count plus 2 rows where they set only the mean; and on a row whose predictive cannot be evaluated (counted by `ModelBank.solve_failures()`) |
-| `loglik` | `f64` | log predictive density of the row, under the model as it stood before the row | while withheld, which includes the learned rows held to set a prior that `mean_prior` or `covariance_prior` leaves out: by default until Kish's effective size of their weights reaches 9 (and, under `covariance_type="full"`, more rows than the feature count plus 1), or the feature count plus 2 rows where they set only the mean; and on a row whose predictive cannot be evaluated (counted by `ModelBank.solve_failures()`) |
-| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
-| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays |
-| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `p_change` | `f64` | `P(run length <= 1)` once this row's evidence is in: the mass sitting on a change at or just before this row, the one `bocpd` field read after the row | while withheld, which includes the learned rows held to set a prior that `mean_prior` or `covariance_prior` leaves out: by default until Kish's effective size of their weights reaches 9 (and, under `covariance_type="full"`, more rows than the feature count plus 1), or the feature count plus 2 rows where they set only the mean; and on a row whose predictive cannot be evaluated (counted by `ModelBank.solve_failures()`) | its row |
+| `run_mode` | `i64` | most likely run length *before* this row, so the current run began `run_mode` rows before this one | while withheld, which includes the learned rows held to set a prior that `mean_prior` or `covariance_prior` leaves out: by default until Kish's effective size of their weights reaches 9 (and, under `covariance_type="full"`, more rows than the feature count plus 1), or the feature count plus 2 rows where they set only the mean; and on a row whose predictive cannot be evaluated (counted by `ModelBank.solve_failures()`) | its row |
+| `run_mean` | `f64` | posterior mean run length | while withheld, which includes the learned rows held to set a prior that `mean_prior` or `covariance_prior` leaves out: by default until Kish's effective size of their weights reaches 9 (and, under `covariance_type="full"`, more rows than the feature count plus 1), or the feature count plus 2 rows where they set only the mean; and on a row whose predictive cannot be evaluated (counted by `ModelBank.solve_failures()`) | its row |
+| `pred_x0` | `f64` | the predictive mean for feature `<f>` under the fitted model | while withheld, which includes the learned rows held to set a prior that `mean_prior` or `covariance_prior` leaves out: by default until Kish's effective size of their weights reaches 9 (and, under `covariance_type="full"`, more rows than the feature count plus 1), or the feature count plus 2 rows where they set only the mean; and on a row whose predictive cannot be evaluated (counted by `ModelBank.solve_failures()`) | its row |
+| `pred_x1` | `f64` | the predictive mean for feature `<f>` under the fitted model | while withheld, which includes the learned rows held to set a prior that `mean_prior` or `covariance_prior` leaves out: by default until Kish's effective size of their weights reaches 9 (and, under `covariance_type="full"`, more rows than the feature count plus 1), or the feature count plus 2 rows where they set only the mean; and on a row whose predictive cannot be evaluated (counted by `ModelBank.solve_failures()`) | its row |
+| `loglik` | `f64` | log predictive density of the row, under the model as it stood before the row | while withheld, which includes the learned rows held to set a prior that `mean_prior` or `covariance_prior` leaves out: by default until Kish's effective size of their weights reaches 9 (and, under `covariance_type="full"`, more rows than the feature count plus 1), or the feature count plus 2 rows where they set only the mean; and on a row whose predictive cannot be evaluated (counted by `ModelBank.solve_failures()`) | its row |
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
+| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
 
 ## `hmm`
 
 The fields of `rp.spec.hmm("m", features=["x0", "x1"], half_life=50.0, n_components=2, precision_prior=0.1)`:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `filtered_state0` | `f64` | posterior probability of state `<j>` before this row | while withheld, which includes the `warm_rows` learned rows (by default 1,000, or `n_components` where that is more) that seed the states |
-| `filtered_state1` | `f64` | posterior probability of state `<j>` before this row | while withheld, which includes the `warm_rows` learned rows (by default 1,000, or `n_components` where that is more) that seed the states |
-| `predicted_state0` | `f64` | one-step-ahead probability of state `<j>` | while withheld, which includes the `warm_rows` learned rows (by default 1,000, or `n_components` where that is more) that seed the states |
-| `predicted_state1` | `f64` | one-step-ahead probability of state `<j>` | while withheld, which includes the `warm_rows` learned rows (by default 1,000, or `n_components` where that is more) that seed the states |
-| `state` | `i64` | the most likely state for this row: the one with the largest `predicted_state<j>` | while withheld, which includes the `warm_rows` learned rows (by default 1,000, or `n_components` where that is more) that seed the states |
-| `loglik` | `f64` | log predictive density of the row, under the model as it stood before the row | while withheld, which includes the `warm_rows` learned rows (by default 1,000, or `n_components` where that is more) that seed the states |
-| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
-| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays |
-| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld |
-| `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `filtered_state0` | `f64` | posterior probability of state `<j>` before this row | while withheld, which includes the `warm_rows` learned rows (by default 1,000, or `n_components` where that is more) that seed the states | its row |
+| `filtered_state1` | `f64` | posterior probability of state `<j>` before this row | while withheld, which includes the `warm_rows` learned rows (by default 1,000, or `n_components` where that is more) that seed the states | its row |
+| `predicted_state0` | `f64` | one-step-ahead probability of state `<j>` | while withheld, which includes the `warm_rows` learned rows (by default 1,000, or `n_components` where that is more) that seed the states | its row |
+| `predicted_state1` | `f64` | one-step-ahead probability of state `<j>` | while withheld, which includes the `warm_rows` learned rows (by default 1,000, or `n_components` where that is more) that seed the states | its row |
+| `state` | `i64` | the most likely state for this row: the one with the largest `predicted_state<j>` | while withheld, which includes the `warm_rows` learned rows (by default 1,000, or `n_components` where that is more) that seed the states | its row |
+| `loglik` | `f64` | log predictive density of the row, under the model as it stood before the row | while withheld, which includes the `warm_rows` learned rows (by default 1,000, or `n_components` where that is more) that seed the states | its row |
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
+| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
+| `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report | its row |
 
 Under `smooth_lag=5`, it also writes:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `smoothed_state0` | `f64` | fixed-lag smoothed probability of state `<j>` at `smooth_lag` learned rows earlier, conditioned on every observation up to this row; `list[f64]` under `embargo`, one element per emitting release | while withheld, before `smooth_lag` learned rows have arrived after seeding, on rows of weight 0, and during `predict` |
-| `smoothed_state1` | `f64` | fixed-lag smoothed probability of state `<j>` at `smooth_lag` learned rows earlier, conditioned on every observation up to this row; `list[f64]` under `embargo`, one element per emitting release | while withheld, before `smooth_lag` learned rows have arrived after seeding, on rows of weight 0, and during `predict` |
-| `smoothed_for` | `clock` | the clock of the row `smoothed_state<j>` describes, in the clock column's own type; with no clock, the row's index in its group; `list[clock]` parallel to `smoothed_state<j>` under `embargo` | where `smoothed_state<j>` is |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `smoothed_state0` | `f64` | fixed-lag smoothed probability of state `<j>` at `smooth_lag` learned rows earlier, conditioned on every observation up to this row; `list[f64]` under `embargo`, one element per emitting release | while withheld, before `smooth_lag` learned rows have arrived after seeding, on rows of weight 0, and during `predict` | its row |
+| `smoothed_state1` | `f64` | fixed-lag smoothed probability of state `<j>` at `smooth_lag` learned rows earlier, conditioned on every observation up to this row; `list[f64]` under `embargo`, one element per emitting release | while withheld, before `smooth_lag` learned rows have arrived after seeding, on rows of weight 0, and during `predict` | its row |
+| `smoothed_for` | `clock` | the clock of the row `smoothed_state<j>` describes, in the clock column's own type; with no clock, the row's index in its group; `list[clock]` parallel to `smoothed_state<j>` under `embargo` | where `smoothed_state<j>` is | its row |
 
 ## `hawkes`
 
 The fields of `rp.spec.hawkes("m", targets=["y"], half_life=50.0, kernel_decays=[1.0, 5.0])`:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `intensity_y` | `f64` | node `<t>`'s intensity, its expected events per unit of the clock, just before this row's events, from the fit on the rows before | while withheld, and while the events do not identify the fit (`not_identified`): before every node has had an event, under a window while it holds no event of a node before the row, and while two of its terms cannot be told apart |
-| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
-| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays |
-| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld |
-| `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `intensity_y` | `f64` | node `<t>`'s intensity, its expected events per unit of the clock, just before this row's events, from the fit on the rows before | while withheld, and while the events do not identify the fit (`not_identified`): before every node has had an event, under a window while it holds no event of a node before the row, and while two of its terms cannot be told apart | its row |
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
+| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
+| `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report | the row's known time |
 
 ## `bandit`
 
 The fields of `rp.spec.bandit("m", features=["x0"], half_life=50.0, arm="arm", arms=["a", "b"], reward="y")`:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `arm` | `enum` | the recommended arm, read before this row is learned | while withheld |
-| `score` | `f64` | the score of the recommended arm under the active policy | while withheld |
-| `score_a` | `f64` | arm `<arm>`'s score under the active policy (UCB, Thompson sample, or greedy mean reward) | while withheld |
-| `score_b` | `f64` | arm `<arm>`'s score under the active policy (UCB, Thompson sample, or greedy mean reward) | while withheld |
-| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
-| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays |
-| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld |
-| `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `arm` | `enum` | the recommended arm, read before this row is learned | while withheld | its row |
+| `score` | `f64` | the score of the recommended arm under the active policy | while withheld | its row |
+| `score_a` | `f64` | arm `<arm>`'s score under the active policy (UCB, Thompson sample, or greedy mean reward) | while withheld | its row |
+| `score_b` | `f64` | arm `<arm>`'s score under the active policy (UCB, Thompson sample, or greedy mean reward) | while withheld | its row |
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
+| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
+| `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report | the row's known time |
 
 Under `policy="epsilon_greedy"`, it also writes:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `p_arm` | `f64` | the probability this row's own draw gave the recommended arm under `policy="epsilon_greedy"`: `1 - epsilon + epsilon / K` for the greedy arm, `epsilon / K` for a non-greedy arm; every row of positive weight draws afresh, and a zero-weight row shares the next row's draw | while withheld |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `p_arm` | `f64` | the probability this row's own draw gave the recommended arm under `policy="epsilon_greedy"`: `1 - epsilon + epsilon / K` for the greedy arm, `epsilon / K` for a non-greedy arm; every row of positive weight draws afresh, and a zero-weight row shares the next row's draw | while withheld | its row |
 
 ## `half_space_trees`
 
 The fields of `rp.spec.half_space_trees("m", features=["x0"])`:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `score` | `f64` | normalized anomaly score in `[0, 1]` from the previous tumbling reference window: values near 1 denote sparse (anomalous) regions, values near 0 dense regions | while withheld, including the first tumbling window of `window_rows` learned rows (`below_warm_rows`) |
-| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
-| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays |
-| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `score` | `f64` | normalized anomaly score in `[0, 1]` from the previous tumbling reference window: values near 1 denote sparse (anomalous) regions, values near 0 dense regions | while withheld, including the first tumbling window of `window_rows` learned rows (`below_warm_rows`) | its row |
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
+| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
 
 ## `random_cut_forest`
 
 The fields of `rp.spec.random_cut_forest("m", features=["x0"])`:
 
-| field | dtype | what it holds | also null |
-|---|---|---|---|
-| `score` | `f64` | mean collusive displacement (CoDisp) across the forest, non-negative and at most `tree_size` (larger values denote stronger anomalies; 0 before any point is inserted) | while withheld, including the rows before `shingle_size` consecutive rows fill the shingle buffer (`below_warm_rows`) |
-| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
-| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays |
-| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld |
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `score` | `f64` | mean collusive displacement (CoDisp) across the forest, non-negative and at most `tree_size` (larger values denote stronger anomalies; 0 before any point is inserted) | while withheld, including the rows before `shingle_size` consecutive rows fill the shingle buffer (`below_warm_rows`) | its row |
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
+| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |

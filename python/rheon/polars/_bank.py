@@ -589,11 +589,11 @@ class ModelBank:
 
             spec = rp.spec.ewridge("m", targets=["y"], features=["x"], clock="t",
                                    gap_cap=60.0, half_life=30.0, embargo=5.0)
-            print(rp.ModelBank([spec]).explain().splitlines()[2])
+            print(rp.ModelBank([spec]).explain().splitlines()[2].strip())
 
         .. code-block:: text
 
-              target known at  t + 5   (embargo)
+            target known at  t + 5   (embargo)
 
         .. rubric:: See also
 
@@ -656,18 +656,6 @@ class ModelBank:
             Whether nothing moved before ``known_clock``, and no field of
             the changed row that is known at its own clock moved.
 
-        .. rubric:: Notes
-
-        It changes the target columns named by the specs: numeric ones, by
-        adding ``1 + |y|``. A formula target, which the bank derives from
-        rows after the one it sits on, is not changed, and its spec is not
-        listed. What it cannot see is a target known later than its spec
-        says: a column of forward returns given as a target with no
-        ``embargo`` reads as known at its row. Build a forward target as a
-        formula target, which carries its own known time, or compare
-        ``known_clock - scored_clock`` with the horizon the target was built
-        over.
-
         .. rubric:: Examples
 
         .. code-block:: python
@@ -682,6 +670,18 @@ class ModelBank:
         .. code-block:: text
 
             True
+
+        .. rubric:: Notes
+
+        It changes the target columns named by the specs: numeric ones, by
+        adding ``1 + |y|``. A formula target, which the bank derives from
+        rows after the one it sits on, is not changed, and its spec is not
+        listed. What it cannot see is a target known later than its spec
+        says: a column of forward returns given as a target with no
+        ``embargo`` reads as known at its row. Build a forward target as a
+        formula target, which carries its own known time, or compare
+        ``known_clock - scored_clock`` with the horizon the target was built
+        over.
         """
         from rheon._times import check_lookahead
 

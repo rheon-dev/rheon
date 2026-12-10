@@ -166,3 +166,32 @@ print(f"inside the hard window: weight_sum {last['cut'].struct.field('weight_sum
 no hard window: weight_sum 72.35, the ceiling 72.64
 inside the hard window: weight_sum 63.43, between 62.21 and 63.56
 ```
+
+## When a row is known, learned and aged
+
+A row carries three times. Its **predict time** is its own clock value: the model predicts the row there, from the rows it has learned. Its **[known time](../GLOSSARY.md#time)** is when its target may be used: the predict time when nothing delays it, the predict time plus [`embargo`](../GLOSSARY.md#time), or the row's `label_clock` value. Its **learn time** is when the bank folds it into the model: just before the first row of weight above 0 at or after the known time is predicted. With no delay a row is learned right after its own prediction. A row's **[age](../GLOSSARY.md#time)**, when another row is predicted, is the clock between the two, where a step longer than `gap_cap` counts as `gap_cap`. The known time and the learn time are never part of an age.
+
+**A delay decides when a row is learned, and nothing else.** Every spec follows eight rules:
+
+1. **Known.** A prediction uses a row's target only if that row has been learned, and no row is learned before its known time. A known time equal to the predicted row's clock counts as known. A row's own target never counts.
+2. **Order.** Rows are learned in order of their known times, and rows with equal known times in the order they arrived. With no delay, each row of one instant is learned before the next row of that instant is predicted.
+3. **Decay.** A learned row counts `weight * 0.5 ** (age / half_life)`. `weight_sum` leaves out the part of the age every learned row shares, because that part changes no fit.
+4. **Window.** A [hard window](../GLOSSARY.md#fitting-a-model) holds the learned rows whose age is under `window_size` (or equal to it under `closed="both"`), and `weight_sum` is their weight. When it holds no row, the prediction is withheld with a reason.
+5. **Weight 0.** A row of weight 0 is predicted by the decay and the window at its own clock. It teaches nothing, releases no held row, and moves no clock.
+6. **Reach.** A model that forecasts ahead, such as `holt` or `kalman`, forecasts from the newest learned row's clock to the predicted row's clock.
+7. **Breaks.** A step longer than `gap_cap`, or a session change, is a [clock break](../GLOSSARY.md#time). Across it a fit keeps what it learned and ages by `gap_cap`. Lags and [window operators](../GLOSSARY.md#fitting-a-model), which describe the last few rows, start over.
+8. **Floats.** A delay is checked as a difference of two clock values, never by adding the delay to a clock. On a float clock a sum such as `t + 0.1` rounds, and the rounded value could come before the true instant, so the bank never forms it. A `label_clock` column you build as `clock + delay` on a float clock has already rounded: print `label - clock` and check it is the delay, or give one shared delay as `embargo`.
+
+For a model that is a sum over rows, the rules fit in one sentence: the fit under any delay is the fit with no delay, less the rows not yet learned.
+
+**Under an embargo, a hard window holds the rows aged from the embargo to `window_size`.** The newest rows are not yet learned, and the oldest have aged out. A `window_size` no longer than the embargo would hold nothing. Each row keeps its own age, so a row whose label time comes late enters the window already old, and a label that arrives after its row is `window_size` old never enters. Where how late a label arrives depends on the target, the fit leans toward the targets that arrive fast, as it does under a `half_life`.
+
+**Hard windows depart from rule 4 in two ways in this version.** `ewridge`, `lasso`, `ar`, `vector_ar`, `ew_cov`, `ew_class`, `marginal` and `spectral` cut a window from snapshots of their running sums, and they cut it at the newest row learned rather than at the row predicted. With no delay that keeps one row more than the rule on an even clock, and under an embargo it keeps the rows up to `window_size` older than the newest learned row. And under `label_clock`, a hard window keeps a row for `window_size` after its label time rather than after its own clock. With one shared delay, `embargo` and a `label_clock` of `clock + delay` give the same outputs to the bit without a window; with a window, the models that keep their window's rows differ by the delay. `bank.explain()` names each spec that departs.
+
+**A spec that reads another reads a target no earlier than both specs know it.** A `prior_from` parent hands its coefficients to its child as it learns, so the parent's known time must be at or after the child's: the same `embargo` or longer, on the same clock, or the same `label_clock` column. A `seqtest` counts a side's residual when it learns the row itself, so the test's known time must be at or after each side's. The bank compares the two delays directly, never two sums, and refuses a pair that breaks the rule when it is built.
+
+**Each output field is known at its row or at the row's known time.** A pre-target field, such as `pred`, an interval or `weight_sum`, uses nothing from the row's target and may be read on the same row. A post-target field, such as `resid`, `zscore` or the `coef` written after the row is learned, reads the row's target and may be used only from its known time. [What each model writes](../OUTPUTS.md) classes every field.
+
+**Three tools show the times.** `emit_clocks=True` writes each row's `scored_clock`, `learned_clock` and `known_clock`. `bank.explain()` states, for each spec, when a row is predicted, known, learned and aged, in the spec's own columns and units. `bank.check_lookahead(frame)` changes the targets of a sample of rows, one at a time, and reports whether any output moved before that row's known time. `bank.summary()`'s `label_max_age` is the largest age at which a row was learned, which tells you how old the slowest targets are against `window_size`.
+
+A target known later than its spec says is a leak none of these can see: a column of forward returns given as a target with no `embargo` reads as known at its row. Build a forward target as a [formula target](../GLOSSARY.md#fitting-a-model), which carries its own known time, or give the embargo its horizon ([Learn targets known late](../how-to/learn-targets-known-late.md)).

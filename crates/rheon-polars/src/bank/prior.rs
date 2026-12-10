@@ -240,7 +240,7 @@ fn check_delay_causality(child: &Spec, parent: &Spec) -> Result<(), String> {
             "spec {c:?}: child uses label_clock={:?} (clock={:?}), but prior_from={p:?} uses \
              label_clock={:?} (clock={:?}), which would leak future targets into the child. \
              Give both specs the same clock and label_clock.",
-            child.label_clock.as_ref().map(|l| l.column()),
+            child.label_clock.as_ref().map_or("", |l| l.column()),
             child.clock,
             parent.label_clock.as_ref().map(|l| l.column()),
             parent.clock
@@ -328,7 +328,7 @@ fn check_compare_causality(test: &Spec, role: &str, name: &str, side: &Spec) -> 
     let te = shown_span(&test.embargo);
     Err(match why {
         Earlier::LabelClock => {
-            let sl = side.label_clock.as_ref().map(|l| l.column());
+            let sl = side.label_clock.as_ref().map_or("", |l| l.column());
             format!(
                 "spec {t:?}: seqtest {role} = {name:?} uses label_clock={sl:?} (clock={:?}), so \
                  its residual on a row needs a label that arrives only at that label time, but \

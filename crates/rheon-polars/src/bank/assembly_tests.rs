@@ -706,10 +706,13 @@ fn hold_to_references(
     // Except `break_wald` across a grid: the distance between two
     // least-squares fits of the target on the features, which no grid
     // point enters.
+    // And `known_clock` beside `scored_clock` with no delay, where a row is
+    // known at its own clock (task 672).
     let twins = |f: &crate::FieldMeta, g: &crate::FieldMeta| {
-        f.kind == "break_wald"
+        (f.kind == "break_wald"
             && g.kind == f.kind
-            && (&f.target, &f.instance) == (&g.target, &g.instance)
+            && (&f.target, &f.instance) == (&g.target, &g.instance))
+            || (f.field == "scored_clock" && g.field == "known_clock")
     };
     // And two `coverage` columns whose slots' intervals differ: the share
     // of rows each interval held is the same where the two slots hit and

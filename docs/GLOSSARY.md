@@ -79,6 +79,8 @@ Time-based parameters are expressed in clock units, while row-based parameters (
 | **reset** | clearing a model back to an empty state. Triggered at session boundaries under `session_gap="reset"`, on steps back exceeding `restart_after_step_back` (counted in `resets` of `bank.summary()`), or by built-in drift detectors under `drift_action="reset"` | *restart* (50), kept only in the name `restart_after_step_back` | yes |
 | **clock break** | a row where `gap_cap` clipped the clock step or a session boundary occurred. Lag-based models clear positional buffers here because the prior row is no longer immediately adjacent | *break* alone for this, since the API's `emit_breaks` and `break_wald` give *break* to a change in the process a model fits | yes |
 | **embargo** | fixed clock delay between predicting a row and learning its target. Under `embargo="5m"`, rows wait five minutes after prediction before learning. When arrival times vary per row, use `label_clock` instead | *label delay* | yes |
+| **known time** | the clock value from which a row's target may be used: the row's own clock, that clock plus `embargo`, or its `label_clock` value. A row is learned just before the first row of weight above 0 at or after its known time is predicted, and `emit_clocks=True` writes it as `known_clock` | | yes |
+| **age** | the clock between a learned row and the row being predicted, each step counted at most `gap_cap`. Decay and a hard window read a row's age; its known time is no part of it | | yes |
 
 ## Fitting a model
 
@@ -141,6 +143,8 @@ Each spec appends one output column to incoming rows, and `rp.eval` scores the p
 |---|---|---|---|
 | **output column** | the single column added per spec to the stream (named after the spec), holding a record of named fields on each row | *struct column* (43), except where it names Polars' `Struct` type | yes |
 | **field** | one named entry inside a spec's output column (such as `pred_y` or `weight_sum`), listed by `rheon.spec.output_fields(spec)` and [OUTPUTS.md](OUTPUTS.md) | | yes |
+| **pre-target field** | a field that uses nothing from its row's target, such as `pred`, an interval or `weight_sum`, so it may be read on its own row. [OUTPUTS.md](OUTPUTS.md) classes each field | | yes |
+| **post-target field** | a field that reads its row's target, such as `resid`, `zscore` or a `coef` written after the row is learned, so it may be used only from the row's [known time](#time) | | yes |
 | **score** | an evaluation metric comparing predictions against targets (such as MSE), computed by `rp.eval` and chosen via `scoring=` in `rp.eval.grid_search` (matching scikit-learn). Never use *score* to mean a prediction or serving ([serve](#saving-and-serving)) | | yes |
 
 ## Saving and serving

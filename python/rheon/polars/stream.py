@@ -367,6 +367,15 @@ def embargo(
     of the delays it was shown while reporting 90.0%. ``label_clock`` scores
     each target against the prediction and interval its row was served.
 
+    The learn copy is dated at the row's known time, ``clock + delay``, not at
+    the row's own clock, so a model fed the doubled stream ages each row from
+    the time it was learned. A ``half_life`` decays the same either way, since
+    every learned row is shifted by the same ``delay``. But a ``window_size``
+    of ``w`` keeps the rows whose own clock is within ``w + delay`` of the
+    predicted row, one ``delay`` more than a spec's ``embargo`` keeps, which
+    ages a row from its own clock. Under the spec's ``embargo`` the same rows
+    take ``window_size = w + delay``.
+
     The function reads its input twice, once for each copy, merging the two as
     they stream. A source that can be read once only, such as what
     ``pl.scan_arrow_c_stream`` builds over a DuckDB relation or a pyarrow
