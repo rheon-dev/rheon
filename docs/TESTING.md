@@ -7,25 +7,36 @@ tested](explanation/how-the-library-is-tested.md) explains the same
 guarantees for a user deciding whether to trust the numbers.
 
 **The suite has 2,653 Rust tests and 7,211 pytest cases, counted on
-2026-10-24.** The Rust count is the lines ending in `: test` that
-`cargo test --workspace --exclude rheon-py -- --list` prints, the
-extended tests and the doctests included; the pytest count is what
-`pytest --collect-only -q` reports collected, the soak tests aside. Each
-model is held to a reference it cannot share a bug with. The bank is held
-to the invariants it promises: the same numbers whether a stream arrives in
-one chunk or many, runs on one thread or eight, or is saved and resumed
-part-way. The suite runs on three
-operating systems at every push to `main` and every pull request
-([Where the suite runs](#where-the-suite-runs)). The coverage figures are
-from 2026-09-27 ([Measured coverage](#measured-coverage)).
+2026-10-24.** The Rust count is the lines ending in `: test` from
+`cargo test --workspace --exclude rheon-py -- --list`, including extended
+tests and doctests. The pytest count is what `pytest --collect-only -q`
+collects outside the soak tests. Each model is held to a reference it
+cannot share a bug with. The bank is held to its core invariants: identical
+numbers across one chunk or many, one thread or eight, and mid-stream save
+and resume. The suite runs on three operating systems at every push to
+`main` and every pull request ([Where the suite runs](#where-the-suite-runs)).
+The coverage figures are from 2026-09-27 ([Measured
+coverage](#measured-coverage)).
 
-**The 45 opt-in soak tests are outside every count.** They are the 10M-row soak's two, and eight long-run stability cases at
-1e8 rows each (`tests/test_long_run_soak.py`, about ten minutes). Beside
-them sit the nine cells of the robust models' contamination sweep
-(`tests/test_convergence_soak.py`), and the 26 worst-seed grids of the clustering and changepoint models' own
-parameters (`tests/test_family_f_grids.py`, about 15 seconds, beside five
-cheap cases in the essentials). They run with `pytest -m soak`, and the
-weekly leak-check workflow runs them.
+**The 45 opt-in soak tests are outside every count.** They include two
+10M-row soak cases and eight 1e8-row long-run stability cases
+(`tests/test_long_run_soak.py`, about ten minutes). They include nine
+robust-model contamination sweeps (`tests/test_convergence_soak.py`) and
+26 worst-seed grids for clustering and changepoint parameters
+(`tests/test_family_f_grids.py`, about 15 seconds, alongside five cheap
+cases in the essentials). Run them with `pytest -m soak`, and the weekly
+leak-check workflow runs them automatically.
+
+Common local test commands:
+
+| goal | command |
+|---|---|
+| Run mapped tests for files changed on your branch | `./scripts/quick.sh` |
+| Run the pre-commit essentials gate | `./scripts/gate.sh` |
+| Run the full pre-push gate (everything except soak and oracle grids) | `./scripts/gate.sh --extended` |
+| Run the opt-in soak suite (10M / 1e8 rows and sweeps) | `uv run pytest -m soak` |
+| Run the CI oracle grids locally | `uv run pytest -m oracle_grid` |
+| Mutate only lines changed against `main` | `./scripts/mutants.sh --in-diff <(git diff main...)` |
 
 | section | what it holds |
 |---|---|
@@ -434,16 +445,18 @@ at the command line:
 
 **Generated streams.** In the Rust tests, `proptest` drives generated
 streams through every model against the same contract. Hypothesis
-generates adversarial streams, with mixed nulls, duplicate and long-gap
-clocks, values at ±1e8, zero weights and tiny groups. It asserts the
-strongest invariant: **changing a row's own target never changes that
-row's own prediction.** An information coefficient (IC) of about 0 on
-pure-noise targets checks the same thing from the other side
-([class 3](#the-eight-test-classes)). The Hypothesis properties are in
+generates adversarial streams with mixed nulls, duplicate and long-gap
+clocks, values at ±1e8, zero weights, and tiny groups. It asserts the
+strongest invariant: changing a row's own target never changes that row's
+own prediction. An information coefficient (IC) near 0 on pure-noise
+targets checks the same rule from the opposite side ([class
+3](#the-eight-test-classes)). The Hypothesis properties live in
 `tests/test_properties.py`.
 
 **Fixed numbers.** Each model has one golden stream in the Rust core
-(`crates/rheon-core/tests/golden.rs`; the models that look for structure also have one on a stream that has it, `golden_structured.rs`). The whole pipeline, from reading the columns through the models and
+(`crates/rheon-core/tests/golden.rs`). Models that look for structure have
+a second golden stream containing that structure in `golden_structured.rs`.
+The whole pipeline, from reading the columns through the models and
 the diagnostics to assembling each spec's output, is pinned to fixed output
 and compared on every operating system (`tests/test_golden_pipeline.py`). So a divergence in Polars'
 vectorized paths on another CPU would show.
@@ -480,11 +493,11 @@ the boundary with Polars, `tests/test_ffi_memory.py` and
 
 Each of these failed a run once, on a platform the author had not tested.
 
-- **A skip must be true.** Generate only valid cases rather than skipping
-  invalid ones. A Hypothesis `assume` is a skip too: enough of them fail
+- **A skip must be true.** Generate only valid cases instead of skipping
+  invalid ones. A Hypothesis `assume` acts as a skip, and too many fail
   the run on `filter_too_much`. Skip only as a platform guard, with the
   reason in the marker.
-- **Docstrings on Python 3.13 and later lose their common indentation when
+- **Docstrings on Python 3.13+ lose their common indentation when
   compiled**, and CI's newest-Python legs run 3.14. A test that parses a
   docstring calls `inspect.cleandoc` first.
 - **Opening a directory as a file raises `PermissionError` on Windows** and
@@ -496,38 +509,35 @@ Each of these failed a run once, on a platform the author had not tested.
   forces it here, and its results are checked finite.
 - **`cargo mutants` cannot see the Python tests.** A Rust line that only
   pytest exercises survives mutation, so it needs a Rust test of its own.
-  Restore a hand-mutated file by copying the original back, not with
-  `sed`, where `*` is a pattern.
+  Restore a hand-mutated file by copying the original back rather than
+  editing with `sed`, where `*` is a pattern.
 - **A replay to the bit calls the math library as the model does.** From
-  opt-level 1, LLVM rewrites a `powf` whose exponent it sees as a constant:
-  `powf(x, 0.5)` becomes `sqrt(x)`, correctly rounded, which Apple's `pow`
-  is not always. A test that replays a model's formula with the exponent
-  built from its own constants got `sqrt` where the model, reading its
-  config, called `pow`, and the two differed by a last bit at opt-level 1
-  and in release, never at opt-level 0. From opt-level 1 LLVM also folds a
-  call on constants, such as `Decay::Halflife(5.0).factor(1.0)`, to the
-  correctly rounded `exp2(-0.2)` at compile time, where the model calls
-  the platform's `exp2` at run time. Windows Server 2022's `ucrtbase.dll`
-  is an ulp away there, so five such tests failed on Windows alone. Such a
-  test passes its constants through `std::hint::black_box`, so the
-  optimizer sees what the model's code sees.
+  opt-level 1, LLVM rewrites a `powf` whose exponent is a compile-time
+  constant: `powf(x, 0.5)` becomes correctly rounded `sqrt(x)`, whereas
+  Apple's `pow` is not always correctly rounded. A test replaying a formula
+  with constant exponents got `sqrt` while the model read its config and
+  called `pow`. The two differed by one ULP at opt-level 1 and in release,
+  never at opt-level 0. At opt-level 1, LLVM folds constant calls like
+  `Decay::Halflife(5.0).factor(1.0)` to correctly rounded `exp2(-0.2)` at
+  compile time, while the model calls platform `exp2` at run time. Windows
+  Server 2022's `ucrtbase.dll` differs by one ULP there, failing five tests
+  on Windows alone. Pass replay constants through `std::hint::black_box` so
+  the optimizer sees what the model sees.
 - **Chunk invariance is about the numbers.** Compare every float field
   across chunkings. `coef` on each group's last row of each chunk differs
   by design.
 
 ## How the suite runs
 
-**The essentials gate each commit while a task is in progress, the whole
-suite runs before every push, and CI runs it on Linux and Windows at every
-push to `main` and every pull request.** CI adds macOS in its weekly run
-and when dispatched. The test gate is
-`scripts/gate.sh`, which runs the lints and the tests of one tier. With
-several branches in flight, each task works in a worktree slot (a git
-worktree kept between tasks, with its own builds) and runs only the tests
-its change touches, and the build caches the runs leave are cleared after
-each push. The suite's data comes from
-the network, which CI keeps copies of, and its last bits depend on the
-machine it runs on.
+**The essentials gate every commit, the full suite runs before every push,
+and CI runs on Linux and Windows for every push to `main` and pull
+request.** CI adds macOS in its weekly run and on manual dispatch. The
+test gate is `scripts/gate.sh`, which runs the lints and tests for one
+tier. When several branches are in flight, each task works in a worktree
+slot (a git worktree kept between tasks with its own builds) and runs only
+the mapped tests for its diff. Build caches are cleared after each push
+wave. The suite fetches its test data from the network (cached in CI), and
+its last bits depend on the host CPU and math library.
 
 ### Two tiers
 
@@ -554,49 +564,49 @@ never rides on the essentials, whatever they said.
 | before a release | `release.yml`, which runs `ci.yml`, `budgets.yml` and `oracles.yml` | as those three, and the oracle ledger's sign-off on its drift since the last release |
 | on their schedules | `polars-canary.yml`; `mutants.yml`'s weekly pass | every test but the soak tests, the oracle grids and the `pins` tests; the mutants selection against each mutant of all of `rheon-core`, weekly, and every Rust test, the ignored ones included, monthly and on a dispatch that asks for it |
 
-**A test is in the essentials unless it is slow, reaches the network or
-sweeps.** The essentials
-hold a test of every hard rule, every golden and the contract tests. They
-hold the refusals and renames, the API snapshot and the document-structure
-tests too, and each module's own unit tests, each in its fastest form that
-can still fail. A test moves to the extended tier when it takes a second or
-more or needs the network or downloaded data. It moves too when it re-runs
-a document's experiments ([REGIMES.md](REGIMES.md),
-[VALIDATION.md](VALIDATION.md)), measures memory or threads,
-sweeps a grid, or runs a third-party oracle over a long stream. The only
-test of a hard rule never moves whole: a reduced form, with fewer rows or
-cases, stays in the essentials, and the full form moves. A golden stays
-whole however slow, since fewer rows are other numbers. The `soak` tests
+**A test is in the essentials unless it is slow, reaches the network, or
+sweeps.** The essentials cover every hard rule, every golden, the contract
+tests, refusals and renames, the API snapshot, document-structure checks,
+and each module's unit tests in their fastest failing form. A test moves
+to the extended tier when it takes a second or more or needs network data.
+Tests that re-run document experiments ([REGIMES.md](REGIMES.md),
+[VALIDATION.md](VALIDATION.md)), measure memory or threads, sweep a grid,
+or run a third-party oracle over a long stream move there as well. The
+sole test of a hard rule never leaves the essentials whole: a smaller form
+stays in the essentials while the full version moves. A golden stays whole
+however slow, since fewer rows produce different numbers. The `soak` tests
 stay opt-in.
 
-**A statistical test runs in the extended tier or the oracle grids, with
-every seed and draw it was written with** (decided 2026-12-07). A test
-whose answer is a rate or a spread over simulated streams gets its power
-from its count: 2,000 simulated streams of a standard-normal statistic,
-50 seeds of a bound, the size of a gate over 1,500 draws. So it moves out
-of the essentials whole, and is not run on fewer seeds. In Rust it is
-`#[ignore = "extended: a statistical test, ..."]`, and the mutants
-selection leaves it out. In Python the one stream shape the essentials need
-runs there, and the other seeds are `oracle_grid`, which `oracles.yml` runs
-on every push (`test_common_parameters.py`'s 50-seed bounds,
-`test_tdigest.py`'s seeds 1 to 19 against the `tdigest` package,
-`test_windows.py`'s seeds 2 and 3). A deterministic list of cases whose
-dropped cases a test reaches no region by, as coverage shows, is a
-duplicate and is removed instead.
+**A statistical test runs in the extended tier or the oracle grids with
+all of its original seeds and draws** (decided 2026-12-07). A test
+checking a rate or spread across simulated streams depends on sample size
+for power. Examples include 2,000 simulated standard-normal streams, 50
+seeds for a bound, or 1,500 draws for a gate size. Each moves out of the
+essentials whole rather than shrinking its seed count. In Rust it carries
+`#[ignore = "extended: a statistical test, ..."]`, which the mutants
+selection skips. In Python the essentials keep one representative stream
+shape while the remaining seeds run as `oracle_grid` on every push in
+`oracles.yml`. That split covers `test_common_parameters.py`'s 50-seed
+bounds, `test_tdigest.py`'s seeds 1 to 19 against `tdigest`, and
+`test_windows.py`'s seeds 2 and 3. A deterministic case list whose dropped
+cases add no new coverage region is a duplicate and is deleted instead.
 
-**The oracle grids run on CI, not in the test gate.** A grid that holds a model
-to a third-party oracle over 50 seeds or orders, with batch fits over long
-streams or downloaded datasets, is marked
-`@pytest.mark.oracle_grid(reason="...")`, so that the test gate, already
-long, grows no longer. The convergence grids took 22 minutes in four processes, more
-than the rest of `gate.sh --extended` together. No local run takes them: `addopts` and both tiers of `gate.sh` leave them
-out. `.github/workflows/oracles.yml` runs them on every push to `main`, in
-twelve shards in parallel, each taking every twelfth test in order (CI's minutes are free; its limits are 20
-jobs at once and six hours a job). Read its conclusion after each push with
-the other workflows'. `uv run pytest -m oracle_grid` runs them here, and
-`pytest -m oracle_grid tests/test_convergence.py -k quantile` one model's.
-Each such module keeps one cheap representative cell per class in the
-essentials, so the code paths stay covered locally.
+**The oracle grids run on CI instead of in the local test gate.** Any grid
+comparing a model against a third-party oracle over 50 seeds or orders,
+using batch fits on long streams or downloaded datasets, is marked
+`@pytest.mark.oracle_grid(reason="...")`. Keeping them out prevents the
+local test gate from growing even longer. The convergence grids alone took
+22 minutes in four processes, exceeding the rest of `gate.sh --extended`
+combined. Both `addopts` and both tiers of `gate.sh` omit them locally.
+`.github/workflows/oracles.yml` runs them on every push to `main` across
+twelve parallel shards, each taking every twelfth test in order. CI
+minutes are free on a public repository, subject to limits of 20
+concurrent jobs and six hours per job. Read its conclusion after each push
+beside the other workflows. Run them locally with `uv run pytest -m
+oracle_grid`, or narrow to one model with `pytest -m oracle_grid
+tests/test_convergence.py -k quantile`. Each module keeps one cheap
+representative cell per class in the essentials so local runs preserve
+code-path coverage.
 
 **How a test says its tier:**
 
@@ -608,19 +618,19 @@ essentials, so the code paths stay covered locally.
 | a Hypothesis property | the `extended` profile: the count its file names, 30 by default | the `essential` profile: at most 10 examples, or the smaller count its file names |
 | a proptest property | proptest's own 256 scaled by each property: 128 to 2,048 | `PROPTEST_CASES=32`, an eighth: 16 to 256 |
 
-**A plain `pytest` runs both tiers; a plain `cargo test` runs the
-essentials.** `uv run pytest` is the full local run. Its `addopts` leave
-out the soak and the oracle grids, and the Hypothesis profile is `extended` unless
-`HYPOTHESIS_PROFILE=essential` is set (`tests/tiers.py`). cargo skips an
-ignored test, so `cargo test` alone runs the Rust essentials, and
-`cargo test -- --include-ignored` is the full Rust run. `gate.sh
---extended`, CI, the release, the canary and `scripts/coverage.sh` all pass
-it. The mutation runs in CI test each mutant under cargo-nextest and pass
-`--cargo-test-arg=--run-ignored=all`, nextest's form, and
-`scripts/mutants.sh` passes `-- -- --include-ignored` to `cargo test`, so a
-mutant only an extended test catches is not counted a survivor. The essentials test gate
-runs pytest with `-m "not extended and not soak and not oracle_grid"`, the
-`essential` profile and `PROPTEST_CASES=32`.
+**A plain `pytest` runs both tiers, whereas a plain `cargo test` runs only
+the essentials.** `uv run pytest` is the full local run. Its `addopts`
+exclude soak tests and oracle grids, and Hypothesis uses the `extended`
+profile unless `HYPOTHESIS_PROFILE=essential` is set (`tests/tiers.py`).
+Cargo skips ignored tests by default, so `cargo test` runs the Rust
+essentials and `cargo test -- --include-ignored` runs the full Rust suite.
+`gate.sh --extended`, CI, the release workflow, the canary, and
+`scripts/coverage.sh` all pass `--include-ignored`. CI mutation runs test
+each mutant under `cargo-nextest` with `--cargo-test-arg=--run-ignored=all`.
+`scripts/mutants.sh` passes `-- -- --include-ignored` to `cargo test`, so
+a mutant caught only by an extended test never counts as a survivor. The
+essentials test gate runs pytest with `-m "not extended and not soak and
+not oracle_grid"`, the `essential` profile, and `PROPTEST_CASES=32`.
 
 **Every hard rule a test can hold has tests in the essentials.**
 `tests/test_tiers.py` reads this table and fails if a test it names is
@@ -651,73 +661,76 @@ that moved gives its reason in its mark.
 
 #### Mutation runs test a selection
 
-**A mutant's run tests the selection, not every test** (decided 2026-12-07).
-A mutant is caught by the first test that fails, and a survivor, 29% of
-the mutants, runs every test, so a pass costs about what its survivors do.
-In the baseline run of rheon-core and rheon-polars on CI, the 20 slowest of
-6,034 tests took 59% of the per-test time and the 50 slowest 74%. The
-nextest profile `mutants` in `.config/nextest.toml` leaves out two groups:
+**A mutant's run tests the selection rather than every test** (decided
+2026-12-07). A mutant stops at the first failing test, while every
+survivor (29% of mutants) runs the whole test set, so pass runtime is
+dominated by survivors. In the baseline run of `rheon-core` and
+`rheon-polars` on CI, the 20 slowest of 6,034 tests took 59% of total
+per-test time and the 50 slowest took 74%. The nextest profile `mutants`
+in `.config/nextest.toml` excludes three groups:
 
-- Grids and studies a faster test's code reaches too. Each of 45 tests,
-  instrumented with `cargo-llvm-cov` over the whole of its package, reaches
-  no code region that the package's other tests miss. Five of them are left
-  out once their one region is moved into a test that stays. Of the 1,257
-  mutants caught in seven CI runs, none was caught by these tests alone.
-  A mutant that shifts a number inside a small test's tolerance, but past a
-  grid's, could still survive the selection; the full set finds it.
-- The 20 statistical tests above, which are in the extended tier whole.
-- The one-spec corruption sweep `truncated_and_bit_flipped_files_are_refused_or_loaded_never_panic`
-  (every prefix and a third of the bytes of one file), which alone reaches
-  six regions (two lines of a visitor's message, a length tag's `None` arm)
-  and is no mutation site.
+- Grids and studies whose code faster tests already cover. Instrumented
+  with `cargo-llvm-cov` across their package, 45 tests cover no unique
+  code region (five after moving their sole unique region into a retained
+  test). None of the 1,257 mutants caught across seven CI runs was caught
+  by those tests alone. A mutant that stays within a small test's
+  tolerance while exceeding a grid's can survive the selection, and the
+  full monthly set catches it.
+- The 20 statistical tests placed whole in the extended tier.
+- The single-spec corruption sweep
+  `truncated_and_bit_flipped_files_are_refused_or_loaded_never_panic`
+  (every prefix and a third of the bytes of one file). Its six unique
+  regions (two lines of a visitor message and a length tag's `None` arm)
+  are not mutation sites.
 
-The selection also ends a mutant's run at its first failing test and kills
-the tests then running (nextest's `max-fail = 1`, `terminate =
-"immediate"`; its default waits for them). It runs proptest at 32 cases
-(`PROPTEST_CASES=32`), since a mutant needs one failing case, not the input
-space. Every test still runs in the gate, in CI and in the full pass.
-`tests/test_tiers.py` holds every name in the profile to a `fn` of its
-binary, so a renamed test cannot drop back into the selection silently. It
-also holds the profile clear of the tests that the hard-rule table names.
+The selection stops each mutant at its first failure and terminates
+in-flight tests immediately (nextest's `max-fail = 1` and `terminate =
+"immediate"`, overriding its default wait). It runs proptest at 32 cases
+(`PROPTEST_CASES=32`), because killing a mutant needs one failing case
+rather than the full input space. Every excluded test still runs in the
+gate, in CI, and in the full pass. `tests/test_tiers.py` verifies every
+name in the profile matches a `fn` in its binary so a rename cannot
+silently re-enable a test, and keeps the profile clear of every test in
+the hard-rule table.
 
-**Mutants build at opt-level 1, with incremental compilation** (the cargo
+**Mutants build at opt-level 1 with incremental compilation** (the cargo
 profile `mutants` in `Cargo.toml`). On the development Mac, the selection
-took 37 s wall for rheon-core at opt-level 1 against 214 s at opt-level 0,
-and the rebuild after a one-operator edit 23 s incremental at opt-level 1
-against 45 s at opt-level 0 (16 s incremental). Estimated for CI's runners,
-a core survivor falls from about 55 minutes (3,060 s of test time and a
-200 to 300 s build, measured on run 47731520965) to about 4.5 minutes.
-`mutants.yml` sets `CARGO_INCREMENTAL=1`, since the cache action's 0
-would override the profile.
+ran `rheon-core` in 37 s wall time at opt-level 1 versus 214 s at
+opt-level 0. Rebuilding after a one-operator edit took 23 s incremental at
+opt-level 1 versus 45 s at opt-level 0 (16 s incremental). On CI runners,
+a core survivor drops from roughly 55 minutes (3,060 s of test time plus
+a 200 to 300 s build, measured on run 47731520965) to roughly 4.5 minutes.
+`mutants.yml` sets `CARGO_INCREMENTAL=1`, because the cache action's 0
+would otherwise override the profile.
 
-**The weekly pass runs the selection over all of `rheon-core` in 96 shards.
-The full set runs monthly and on a dispatch that asks for it
-(`-f tests=full`), in 192**: at opt-level 1 the full set is about 5.5 hours
-of runner a shard at 96 shards, estimated, at the 325-minute stop.
+**The weekly pass runs the selection over all of `rheon-core` in 96
+shards.** The full set runs monthly and on manual dispatch (`-f
+tests=full`) in 192 shards. At opt-level 1 the full set takes roughly 5.5
+runner hours per shard at 96 shards, right against the 325-minute stop.
 
-**The Rust tests of the gate and CI build at opt-level 1 too.** The cargo
-profile `test-opt` is `dev` with this workspace's crates at opt-level 1 (the
-dependencies are at 1 under `dev` already), and `scripts/gate.sh`, `ci.yml`
-and `polars-canary.yml` select it with `--profile test-opt`.
-`scripts/quick.sh`, the loop inside a task, stays on `dev`: its time is a
-rebuild after an edit, 45 s on `dev` and 205 s at opt-level 1 not
-incremental. Measured on the Mac, every rheon-core test takes 178 s of
-wall time at four threads on `test-opt`, against a per-test sum of 2,529 s
-on `dev`, and rheon-polars 222 s against 1,022 s. The cold build of
-rheon-core's tests rises from 47 s to 241 s. Overflow checks and debug assertions stay on, and
-Rust neither reorders nor fuses floating-point operations, so a test's
-numbers are `dev`'s, up to the last bit where a math-library call is folded
-or lowered differently once inlined.
+**Gate and CI Rust tests build at opt-level 1 as well.** The cargo profile
+`test-opt` is `dev` with workspace crates at opt-level 1 (dependencies are
+already at 1 under `dev`), selected by `scripts/gate.sh`, `ci.yml`, and
+`polars-canary.yml` via `--profile test-opt`. `scripts/quick.sh` stays on
+`dev` because inner-loop time is dominated by rebuilds: 45 s on `dev`
+versus 205 s non-incremental at opt-level 1. Measured on the Mac at four
+threads, all `rheon-core` tests take 178 s wall time on `test-opt` (versus
+a 2,529 s per-test sum on `dev`), and `rheon-polars` takes 222 s (versus
+1,022 s). The cold build of `rheon-core`'s tests rises from 47 s to 241 s.
+Overflow checks and debug assertions stay enabled, and Rust neither
+reorders nor fuses floating-point operations. Test outputs therefore match
+`dev`, differing at most by a final bit when inlining folds or lowers a
+math-library call differently.
 
 ### Iterating
 
 **[Iterate on a change](contributing/iterate-on-a-change.md) is the
-how-to.** Working alone, a contributor runs the essentials test gate,
-`scripts/gate.sh`, on each commit. With several branches in flight, each
-task runs `scripts/quick.sh` after each change and `scripts/quick.sh
---extended` and the lints at its end, and one essentials test gate runs on
-each wave of two or more merged branches ([Merge a wave of
-branches](contributing/merge-a-wave-of-branches.md)).
+how-to.** Working alone, a contributor runs the essentials test gate
+(`scripts/gate.sh`) on each commit. With several branches in flight, each
+task runs `scripts/quick.sh` after every edit, followed by
+`scripts/quick.sh --extended` and the lints before committing. One
+essentials test gate then runs on each wave of two or more merged branches
+([Merge a wave of branches](contributing/merge-a-wave-of-branches.md)).
 `scripts/gate.sh --extended` runs before every push. The development Mac
 these figures come from has 14 cores, shared with another user's jobs.
 
@@ -806,23 +819,27 @@ same results (measured on 2026-10-11):
 | every Python test | 302 to 318 s | 134 s: 59 s in 8 processes, then 75 s for the 20 `serial` tests of that day alone |
 
 The two Rust rows are from 2026-10-11, at `dev`'s opt-level 0. On
-2026-12-07, at opt-level 0 and 6,034 tests, the per-test times summed to 967 s for rheon-core's essentials and 206 s for
-rheon-polars', and 1,263 s of wall time at four threads for every Rust test
-(`scripts/gate.sh --extended`'s Rust part). The gate's tests now build with
-the `test-opt` profile ([Mutation runs test a
-selection](#mutation-runs-test-a-selection)): rheon-core's essentials sum to
-206 s at opt-level 1, measured. On the merged tree, at load 5 to 8, the whole Rust selection under the `mutants` profile took 64 s of test time at six threads on `test-opt`: 6,095 tests ran and 66 were left out, the ignored ones and the glm tests included. With the build from the slot's cache it took 10 min 15 s. The slowest test was `model_contract::dist_fit_recovers_from_bounded_extremes`, at 53 s.
+2026-12-07, at opt-level 0 across 6,034 tests, per-test times summed to
+967 s for `rheon-core`'s essentials and 206 s for `rheon-polars`. Running
+every Rust test in `scripts/gate.sh --extended` took 1,263 s wall time at
+four threads. The gate's tests now build with `test-opt` ([Mutation runs
+test a selection](#mutation-runs-test-a-selection)), cutting `rheon-core`'s
+essentials sum to 206 s at opt-level 1. On the merged tree at load 5 to 8,
+the `mutants` profile ran 6,095 Rust tests (omitting 66) in 64 s across
+six threads on `test-opt`, including ignored and `glm` tests. Including
+the cached build from the slot, the full run took 10 min 15 s, with
+`model_contract::dist_fit_recovers_from_bounded_extremes` slowest at 53 s.
 
 **The test gate starts as many processes as the machine has cores free,
 from 2 to 8.** It reads that as the core count less the last minute's load
 average (`scripts/workers.py`), so it does not crowd out another user's
 jobs, and `GATE_WORKERS=4` overrides it. Past 8, more processes add little
 speed and crowd the machine: 12 took the Python essentials from 30 s to
-27 s and the load average from 23 to 51. The load average counts the test
-gate's own last run too, so a test gate started right after another runs
-in fewer processes. The test gate runs `cargo test --doc` beside nextest,
-which runs no doctests. Where nextest is not installed, it runs `cargo
-test`. `scripts/gate.sh --serial` runs every test in one process.
+27 s and the load average from 23 to 51. Because the load average reflects
+a recently finished test gate, starting one gate immediately after another
+runs with fewer workers. The test gate runs `cargo test --doc` beside
+nextest, which runs no doctests. Where nextest is not installed, it runs
+`cargo test`. `scripts/gate.sh --serial` runs every test in one process.
 
 **A test that reads its process's memory runs alone, after the rest.** The
 memory tests of `tests/test_ffi_memory.py`, `tests/test_gbdt.py` and
@@ -830,11 +847,11 @@ memory tests of `tests/test_ffi_memory.py`, `tests/test_gbdt.py` and
 2026-11-08). Memory that other processes take can make macOS compress or
 swap pages, which moves the resident size these tests read. The test
 gate's parallel run leaves them out, and a second run takes them in one
-process. Run that way, each leak check still fails a planted leak: keeping
-a bank's every output read 155 KB a call, and keeping every tree-model
-build 1,505 KB a build, while the loop without the leak passed. The leak
-checks run before the tests that read a 2 GB source. Those leave the
-allocator so much freed memory that a planted leak of the tree-model
+process. Run that way, every leak check still catches planted leaks.
+Retaining every bank output leaked 155 KB per call and retaining every
+tree-model build leaked 1,505 KB per build, while the clean loop passed.
+The leak checks run before the tests that read a 2 GB source. Those leave
+the allocator so much freed memory that a planted leak of the tree-model
 builds goes unseen after them.
 
 **A test that writes outside its own temporary directory must write a whole
@@ -908,13 +925,13 @@ next build.
 ### Where the suite runs
 
 **Every push to `main` and every pull request runs the suite on Linux and
-Windows, and the weekly run and a dispatch add macOS.** macOS is left out
-of a push because its runners are scarce, so jobs queue for hours, and bill
-at ten times the list price; the whole suite has already passed on macOS
-arm64 on the exact commit before any push. Locally, the test gate runs the essentials while a
-task is in progress and every test before every push ([Two
-tiers](#two-tiers)). Each workflow under `.github/workflows/` runs on its
-own schedule:
+Windows, and the weekly run and a dispatch add macOS.** macOS is omitted
+from push runs because its runners are scarce, queue for hours, and bill
+at ten times Linux's rate. Every push has already passed the full suite on
+macOS arm64 locally before landing. Locally, the test gate runs the
+essentials while a task is in progress and every test before every push
+([Two tiers](#two-tiers)). Each workflow under `.github/workflows/` runs
+on its own schedule:
 
 | when | where | what runs |
 |---|---|---|
@@ -971,14 +988,14 @@ data (`tests/data.py::public_intraday`), the released wheels, the day of
 quotes and trades, and the public benchmark sets. Three copies stand
 between a CI run and a server that is down.
 
-1. **The Actions cache**, keyed on the list of sets alone:
+1. **The Actions cache**, keyed on the dataset list alone.
    `uv run python scripts/oracles.py datasets [--suite] --digest` hashes
-   the sets the ledger's groups name (and with `--suite`, the sets the rest
-   of the suite reads, `tests/public_benchmarks.py`'s `SUITE`). The key does
-   not hash `oracles.toml`, which every ledger `apply` rewrites, so a
-   measured number moving leaves the key as it was. A loader that changes what it writes to
-   `.cache/` must change its file name too, as it must for a developer's
-   own `.cache/`, which nothing clears either.
+   the sets named by ledger groups (plus `tests/public_benchmarks.py`'s
+   `SUITE` when `--suite` is passed). The key does not hash `oracles.toml`,
+   which every ledger `apply` rewrites, so a measured number moving leaves
+   the key unchanged. Any loader that changes what it writes under
+   `.cache/` must rename its file because neither CI nor a local checkout
+   clears existing cache entries.
 2. **The `oracle-datasets` artifact**, on a cache miss. The repository's
    caches sit at GitHub's 10 GB limit, most of it Rust's build caches, and
    GitHub then evicts the least recently used entry, which can be the
@@ -1013,19 +1030,18 @@ the test runs and keeps no copy.
 
 **Where the datasets were restored, a test skipped as offline fails.** A
 test whose set cannot be downloaded skips, so a desk with no network still
-runs the suite. In `ci.yml`'s `test` job and in each oracle grid's shard
-the sets are in place before the tests start, so there such a skip means all three copies, the cache, the artifact
-and `fetch`, failed. Among hundreds of tests a skip is easy to miss, and the run
-would pass without its check.
-The two steps set `RHEON_DATASETS_RESTORED=1`, and
-`tests/offline_skips.py` then turns a skip whose reason begins with the
-loaders' `offline: could not download ` into a failure that names the set
-(a skip in a fixture shows as an error). `CI` alone does not turn it on:
-the canary, the release's Polars and NumPy legs and the CPU-path runs also
-run the suite under `CI` and restore nothing, so there an outage at a
-source is a skip, as on a desk. A released wheel or PyPI's list of
-releases, of which no job keeps a copy, skips everywhere. An oracle grid
-fails here only on a set its ledger group does not name, which the
+runs the suite. In `ci.yml`'s `test` job and each oracle-grid shard, the
+datasets are restored ahead of pytest, so an offline skip means the cache,
+artifact, and `fetch` all failed. Among hundreds of tests a skip is easy
+to miss, and the run would pass without its check. Both jobs set
+`RHEON_DATASETS_RESTORED=1`. `tests/offline_skips.py` then converts any
+skip starting with `offline: could not download ` into a failure naming
+the dataset (or an error when raised inside a fixture). `CI` alone does
+not enable that check. The canary, release dependency legs, and CPU-path
+runs execute under `CI` without restoring datasets, so an upstream outage
+skips cleanly there just as on a laptop. A released wheel or PyPI's list
+of releases, of which no job keeps a copy, skips everywhere. An oracle
+grid fails here only on a set its ledger group does not name, which the
 `datasets` job never fetched. Naming the set in the group's `dataset`
 mends it.
 
@@ -1041,12 +1057,11 @@ Two things a CI leg does not choose decide the last bits of a numeric test.
   Windows Server 2025.
 - **The CPU.** A runner label is a pool of machines: `windows-latest` has
   handed out AMD EPYC 7763s without AVX-512 and Intel Xeons with it, each
-  with its own L3. The product kernels of faer on x86-64
-  (`private-gemm-x86`),
-  OpenBLAS and NumPy each choose their code from the CPU's instruction sets
-  when they start, and the product kernels choose their blocking from its
-  cache sizes too. `private-gemm-x86` 0.1.20 gave wrong products at widths
-  that depended on the L3, so only the runners with that L3 failed.
+  with its own L3. At startup, faer's x86-64 kernels (`private-gemm-x86`),
+  OpenBLAS, and NumPy select code paths from the CPU's instruction sets.
+  The product kernels choose cache blocking from the CPU's cache sizes as
+  well. `private-gemm-x86` 0.1.20 gave wrong products at widths that
+  depended on the L3, so only runners with that L3 failed.
 
 So CI does three things about them.
 
@@ -1119,10 +1134,10 @@ the bank rather than with an oracle. Each leg runs
 `OPENBLAS_CORETYPE` picks the kernels in NumPy's copy of OpenBLAS and in
 SciPy's. `NPY_DISABLE_CPU_FEATURES` takes NumPy's dispatch targets away.
 NumPy 2.5 dispatches X86_V3, X86_V4, AVX512_ICL and AVX512_SPR above its
-X86_V2 baseline. It refuses to disable a baseline feature, with an error,
-and only warns of a name it does not dispatch, so `scripts/cpu_paths.py`
-reads the wheel's own dispatch list and disables every target above the
-leg's. `scripts/cpu_paths.py check` then fails unless threadpoolctl reports
+X86_V2 baseline. Because NumPy errors when disabling a baseline feature
+and warns on unknown names, `scripts/cpu_paths.py` reads the wheel's
+dispatch list and disables every target above the leg's level.
+`scripts/cpu_paths.py check` then fails unless threadpoolctl reports
 the named core in both copies of OpenBLAS and NumPy reports each disabled
 target off, with that warning made an error.
 
@@ -1135,24 +1150,25 @@ Haswell or SkylakeX, so the check still fails if the forced core did not
 take effect.
 
 The Haswell leg runs under Intel SDE posing as an Intel Haswell. OpenBLAS
-0.3.34, NumPy's copy, ends its parameter setup with a block for Zen 4 and 5. On a CPU whose CPUID names AMD, with AVX-512, a 1 MiB L2 and an L3
-a multiple of 32 MiB, it increases the `k` step of a double-precision product to
-512, in whatever table is set up, a forced one included. The Haswell kernel
-copies its panel into a stack buffer sized for a `k` of 128 under the Windows ABI. So on such a host a forced Haswell table overruns
-it, and the process dies of an access violation, as `np.cov` of 2,000 rows did twice on
-an AMD EPYC 9V74. That is a defect in OpenBLAS 0.3.34, reported upstream as
-OpenMathLib/OpenBLAS#6013 and #6021 and unfixed in a release as of
-2026-10-25. The block reads an L2 size from `OPENBLAS_L2_SIZE` first, but
-not on Windows: there OpenBLAS's `readenv_atoi` returns 0 for any variable
-that is set, since `GetEnvironmentVariable` returns the value's length and
-the code reads a nonzero result as failure. Under SDE the CPUID names Intel
-on any host, so the block cannot fire and the forced table keeps its own
-blocking everywhere. SDE follows the processes the interpreter starts,
-pytest's workers among them, and the leg's check fails unless NumPy reports
-AVX2 present and AVX-512 absent, which on a host with AVX-512 shows the
-interpreter itself ran under SDE. Without a forced core OpenBLAS picks
-Cooperlake or SkylakeX on those hosts, kernels the block suits, so the
-package's users and the suite's other runs are not affected.
+0.3.34 (NumPy's copy) ends its parameter setup with a Zen 4 and 5 block.
+On an AMD CPU with AVX-512, a 1 MiB L2, and an L3 multiple of 32 MiB,
+that block increases the double-precision `k` step to 512 in any table,
+including a forced one. The Haswell kernel copies its panel into a stack
+buffer sized for `k = 128` under the Windows ABI. On such a host, a forced
+Haswell table overruns the stack and dies with an access violation, as
+`np.cov` of 2,000 rows did twice on an AMD EPYC 9V74. That defect in
+OpenBLAS 0.3.34 is filed as OpenMathLib/OpenBLAS#6013 and #6021, unfixed
+in a release as of 2026-10-25. The block attempts to read
+`OPENBLAS_L2_SIZE` before overriding, but fails on Windows. There,
+OpenBLAS's `readenv_atoi` returns 0 for every set variable because it
+treats `GetEnvironmentVariable`'s nonzero length return as an error. Under
+SDE the CPUID reports Intel on any host, so the Zen block never runs and
+the forced table keeps its blocking everywhere. SDE traces child processes
+including pytest workers. The leg's check verifies that NumPy sees AVX2
+present and AVX-512 absent, proving the interpreter ran under SDE on an
+AVX-512 host. Without a forced core OpenBLAS picks Cooperlake or SkylakeX
+on those hosts, matching the block, so normal users and other suite runs
+are unaffected.
 
 No leg forces AVX-512 kernels. OpenBLAS runs a forced core type without
 checking the CPU (`force_coretype` in its `driver/others/dynamic.c`), so
@@ -1169,19 +1185,18 @@ treats the math library's last bits its own way.** `exp`, `ln`, `exp2` and
 `powf` differ in their last bits between Apple's library, glibc and each
 Windows build's `ucrtbase.dll`. A pure-Rust copy, the `libm` crate, gives
 the same bits everywhere, but measured 1.4 times as slow for `exp` and
-`exp2` and 3.5 to 4.5 times for `powf`. On Windows `powi` is one of
-them: LLVM has no `__powidf2` there, so a `powi` whose exponent it cannot
-see as a constant, which is every call in a debug build, is the C
-library's `pow`. Elsewhere it is an exact chain of products. A square or a
-fourth power that must be the same bits everywhere, in a module or in a
-test's stream, is written as a product.
+`exp2` and 3.5 to 4.5 times for `powf`. On Windows, `powi` behaves the
+same way when LLVM cannot see the exponent as a constant (including every
+debug call). Because LLVM lacks `__powidf2` on Windows, it calls the C
+library's `pow` instead of an exact multiplication chain. Write any square
+or fourth power that must match bit-for-bit across platforms as an
+explicit product.
 
-**rheon-core calls the platform's library, and the copy only where one of
-four cases needs it** (the user, 2026-11-29: a precise match between
-platforms is usually not worth a slowdown, unless other factors are
-involved or the difference is very large). A last-bit difference is
-harmless where the output is a continuous function of it. It matters
-where:
+**`rheon-core` calls the platform math library and falls back to `libm`
+only in four narrow cases.** As decided on 2026-11-29, exact cross-platform
+bit equality is rarely worth a slowdown unless the difference grows large
+or triggers discrete forks. A last-bit difference is harmless when the
+output varies continuously with it. It matters where:
 
 | case | an example |
 |---|---|
@@ -1197,12 +1212,12 @@ gave another fit, up to 28% away, and its steps after the start carry a
 difference through a nearly singular information matrix. It calls the
 copy's `ln`, `exp` and `ln_1p`, its goldens and state fixtures are held to
 the bit on every platform, and `no_platform_math_library_is_called` finds
-a platform call in its code. Bit identity across platforms is not a case
-by itself. A module that calls the copy names its case in its module docs;
-without one, it calls the platform's function, unless a timing shows the
-copy costs nothing there. Some modules added since 2.0.0 call the copy
-and name no case yet, so `git grep -l 'libm::' crates/rheon-core/src`
-lists more modules than the cases account for.
+a platform call in its code. Bit identity across platforms is not a case by itself. A module that calls
+`libm` names its case in its module docs. Without one, it calls the
+platform function unless a timing shows `libm` adds zero overhead there.
+Some modules added since 2.0.0 call `libm` without stating a case yet, so
+`git grep -l 'libm::' crates/rheon-core/src` lists more modules than the
+cases account for.
 
 So a test is one of three kinds:
 
@@ -1238,8 +1253,8 @@ still passes. The helpers are the standard results from Higham's
 **Each helper rounds its bound up, so it holds as computed.** The rounding is by
 `up(m) = 1 + γ_{m+4}` for a bound evaluated in `m` roundings, so it is no
 smaller than the exact bound. On a CPU without FMA, a 3 × 3 Hilbert solve
-made an error equal to its bound in exact arithmetic, and the bound
-evaluated in floating point came out 14 units of `u` below it.
+reached its exact-arithmetic error bound while the floating-point bound
+evaluated 14 units of `u` below it.
 
 Each test states which helpers it uses and how it counts its terms, with
 the headroom it measured in a comment. About 32 comparisons sit at 0.01 to
@@ -1253,10 +1268,10 @@ the same kind, derived in a comment beside it.
 
 ## Numbers that only tighten
 
-**Two files hold measured numbers that a change may lower but not increase
-without a stated reason:** `oracles.toml` holds each oracle grid's error
-against its oracle, and `budgets.toml` holds each hot path's instruction
-count and each output's memory. Each number is compared with the file,
+**Two files hold measured numbers that a change may lower but never
+increase without a stated reason.** `oracles.toml` holds each oracle
+grid's error against its oracle, and `budgets.toml` holds each hot path's
+instruction count and output memory. Each number is compared with the file,
 never with the previous run, so a run of small drifts adds up against one
 number instead of each passing against the last. A third check holds
 every output to the last release's bits, and moves only with a declaration
@@ -1298,17 +1313,17 @@ such as `marks=_GRID`.
 **A test that records carries the `oracle_grid` mark.** `rerun` and CI run
 nothing else, and a case of the ledger that CI's complete run did not
 measure fails its check. So a single deterministic case whose bound has
-room to drift in joins the grids' tier to be held. NIST's certified regressions are such
-cases, whose bounds are the theory's and sit up to six hundred times
-above the error each solve reaches, and TCPD's annotated series are too, whose F1
-bounds sit 0.05 under the measured. The test gate holds their outputs by the
-hash instead. A single-seed second opinion in the essentials whose bound
-has room, and that no grid covers, keeps its cheap check and gains a twin
-in `tests/test_second_opinion_grids.py`: the same design over 50 seeds,
-against the same oracle, recorded. Of the five
-single-seed bounds, two were narrower than the seeds' spread, and their
-twins hold the measured spread. A third twin holds `marginal`'s windowed
-lag correlations to their definition, to rounding.
+room to drift in joins the grids' tier to be held. NIST's certified
+regressions sit in that tier because their theoretical bounds lie up to
+600 times above each solve's error. TCPD's annotated series sit there for
+the same reason, with F1 bounds 0.05 below measured values. The test gate
+holds their outputs by hash instead. Any single-seed second opinion in the
+essentials with loose bounds and no covering grid keeps its cheap check
+while gaining a recorded 50-seed twin in
+`tests/test_second_opinion_grids.py`. Of the five single-seed bounds, two
+were narrower than the seeds' spread, and their twins hold the measured
+spread. A third twin holds `marginal`'s windowed lag correlations to their
+definition, to rounding.
 
 **A case is judged by its gap from its ideal.** The gap is `|value -
 ideal|`: the ideal is 0 for an error and 1 for a score such as an ARI, a
@@ -1320,34 +1335,33 @@ case measured over fewer values than the ledger's `n`. [Update the oracle
 ledger](contributing/update-the-oracle-ledger.md#act-on-each-verdict) gives
 each with its remedy.
 
-A case is also past the ledger, whole, when the test's `ideal` is not the
-ledger's or its `floor=` is wider than the ledger's: the ledger's floor
-alone judges, and a wider one is an increase. `apply` writes nothing of such
-a case, nor of one with fewer values; it writes the test's floor only for
-a case new to the ledger.
+A case fails as past the ledger when the test's `ideal` disagrees with the
+ledger or when its `floor=` is wider than the ledger's. Only the ledger's
+floor governs, so widening it counts as an increase. `apply` skips any
+such case or any case with fewer values, writing a test's floor only when
+adding a new case.
 
 A case new to the ledger is reported and fails nothing. The grids are
 deterministic, so one platform reads the same numbers on every run. A count
 is held exactly: one row more of delay on the worst seed is a regression.
-Two per cent of a count under 50 is less than one, but of a delay of 333
-rows it is six, so a grid records a count with `exact=True`, and the case
-carries a `tolerance` of 0. A case whose oracle agrees to round-off carries
-a `floor`, the gap below which a difference counts as round-off; a gap
-under it is judged as the floor. Each floor is about four times the
-largest error measured on macOS arm64 and on two of CI's Linux x86-64
-runs. Two runs are needed because GitHub's runners vary in CPU and faer
-picks its SIMD kernel by the CPU at run time: the same code read some
-round-off cases up to 7 times apart on two Linux runs (2026-10-26 and
-2026-10-27). `check` and `apply` refuse a floor more than eight times the
-largest gap measured on the ledger's platform, unless the test names the
-rounding bound it is (`ledger.record(..., floor_derived="...")`): a round
-decimal floor far above the error lets that error grow a thousandfold
-unseen. The largest gap is the larger of the run's and the worst the
-ledger records from an earlier run, so a runner that reads a round-off
-case several times under another fails no floor that the other's
-measurement justifies. The
-cases past it when the rule came in are listed in `oracles.py`'s
-`LOOSE_FLOORS_PENDING`, which only shrinks.
+Two percent of a count under 50 is less than one, whereas two percent of a
+333-row delay is six. Grids therefore record counts with `exact=True`,
+giving the case a `tolerance` of 0. A case whose oracle agrees to
+round-off carries a `floor`, the threshold below which differences count
+as round-off. Gaps below the floor are judged at the floor itself. Each
+floor is about four times the largest error measured on macOS arm64 and on
+two CI Linux x86-64 runs. Two Linux runs are needed because GitHub runners
+vary in CPU and faer selects its SIMD kernel at run time. On 2026-10-26
+and 2026-10-27, the same code read several round-off cases up to 7 times
+apart across two Linux runs. `check` and `apply` refuse any floor more
+than eight times the largest gap measured on the ledger's platform, unless
+the test declares a derived rounding bound (`ledger.record(...,
+floor_derived="...")`). A loose decimal floor far above actual error lets
+error grow a thousandfold unseen. The largest gap takes the maximum of the
+current run and the worst previously recorded value in the ledger. A
+runner reading a lower round-off value therefore never rejects a floor
+justified by another runner's measurement. Legacy cases exceeding that cap
+sit in `oracles.py`'s `LOOSE_FLOORS_PENDING`, which only shrinks.
 
 **The numbers are CI's, measured on Linux x86-64.** `[meta] platform`
 names the platform, and `check` judges every push there, so the whole 2%
@@ -1358,30 +1372,29 @@ within 1.8%. That one, a quantile regression's distance from
 statsmodels' `QuantReg` in its standard errors, agreed within 2.9%. The round-off
 cases parted by up to 3.7 times: the regularized prior's fits, the NIST
 Grams and Wampler's polynomials. So every number is CI's, and every floor
-covers both platforms. A run on
-another platform than the ledger's, such as `rerun` on a Mac, is held to
-`tolerance_elsewhere` (5%) past the ledger. It writes none of its numbers,
-since they are not the ones the ledger holds: a gain it sees is reported,
-not applied, and a case new to the ledger gets its table without numbers,
-which `apply` on CI's next `measured.json` fills. A version of the file
-that moves `platform` may move each number by up to the tolerance under a
-`[[rebased]]` entry, which gives the reason and a CHANGELOG line. A larger
-move, or a wider floor, still needs its own `[[raised]]` entry.
+covers both platforms. A run on another platform (such as `rerun` on a
+Mac) is checked against `tolerance_elsewhere` (5%) past the ledger. It
+writes no numbers because the ledger stores only CI's Linux results. Any
+local gain is reported instead of applied, and a new case gets an empty
+table that `apply` fills from CI's next `measured.json`. A version of the
+file that moves `platform` may move each number by up to the tolerance
+under a `[[rebased]]` entry, which gives the reason and a CHANGELOG line.
+A larger move, or a wider floor, still needs its own `[[raised]]` entry.
 
 **An increase needs its reason and a CHANGELOG line.** `scripts/oracles.py
-raises` reads every committed version of `oracles.toml` on `main`'s first
-parents (a merge's result is one version, so the dates of a branch's
-commits cannot reorder them) and fails on any number that moved away from
-its ideal without a `[[raised]]` entry. A wider `tolerance` or `floor`
-counts too: a case with no `floor` has 0 and one with no `tolerance` the
-file's, so adding either is an increase. So does a case's `ideal` moved either
-way, since moving it to the measured value would read as a tightening, and
-a smaller `n`. The entry names the key, the old and new value, the date,
-the reason, and a `changelog` text the CHANGELOG contains. A worse error
-against an oracle is a *Changed* or *Fixed* matter, so any section serves.
-A number the history holds and the file no longer has -- a case or group
-dropped or renamed -- fails until a `[[retired]]` entry names it (a case's
-key or a group's), with the date and the reason. `apply` never writes a higher number.
+raises` walks every committed version of `oracles.toml` along `main`'s
+first parents (making each merge commit one atomic version) and fails on
+any number moving away from its ideal without a `[[raised]]` entry. A
+wider `tolerance` or `floor` counts as an increase, because an omitted
+`floor` defaults to 0 and an omitted `tolerance` defaults to the file's.
+Moving a case's `ideal` or shrinking `n` counts as an increase too, since
+moving the ideal toward the measurement would mask a regression. The entry
+names the key, the old and new value, the date, the reason, and a
+`changelog` text the CHANGELOG contains. A worse error against an oracle
+is a *Changed* or *Fixed* matter, so any section serves. If a previously
+recorded case or group is dropped or renamed, `raises` fails until a
+`[[retired]]` entry names its key with the date and reason. `apply` never
+writes a higher number.
 
 **CI runs the grids and the check.** Each of `oracles.yml`'s twelve shards
 records its cases and marks itself finished only when every test passed.
@@ -1426,42 +1439,41 @@ source. When either moves, the test fails naming the groups and the
 `scripts/oracles.py rerun` command that reruns them, which [Update the
 oracle ledger](contributing/update-the-oracle-ledger.md) walks through. A
 hash changes only after a passing run of its oracles. Sixty-seven groups in nineteen modules hold 777 cases (counted
-2026-11-08). A
-`rerun` of 38 of them, the convergence grids among them, took 10.6 minutes
-here (2026-10-26, eight processes, at a load of 5 to 35 on 14 cores); the
-first 21 groups' grids took two. A group whose callable is cheap hashes
-every seed of its grid. One that is not hashes the first seeds' or
-streams' every output field, which any change to the model's arithmetic
-moves as it moves the rest. The convergence groups, one a registration,
-run the first seed of each scenario its grids run, at 2,000 rows.
+2026-11-08). Rerunning 38 of them (including the convergence grids) took
+10.6 minutes on 2026-10-26 across eight processes at load 5 to 35 on 14
+cores. The original 21 groups took two minutes. A group whose callable is
+cheap hashes every seed of its grid. One that is not hashes the first
+seeds' or streams' every output field, which any change to the model's
+arithmetic moves as it moves the rest. The convergence groups, one a
+registration, run the first seed of each scenario its grids run, at 2,000
+rows.
 
-**The guard costs seconds.** Measured 2026-10-26 on this machine, at a
-load of about 6 on 14 cores: the 54 groups' callables took 5.8 s in one
-process, the slowest 0.69 s, and the guard's tests 8.6 s run serially,
-imports included. The first 21 groups' took 4.7 s and 6.0 s. The five
-second-opinion twins added 0.37 s of callables and 0.9 s of imports. The
-test gate spreads them over its workers.
+**The guard runs in seconds.** On 2026-10-26 at load 6 on 14 cores, all 54
+group callables finished in 5.8 s serially (slowest 0.69 s), and the full
+guard suite took 8.6 s including imports. The original 21 groups took
+4.7 s and 6.0 s. The five second-opinion twins added 0.37 s of callables
+and 0.9 s of imports. The test gate spreads them over its workers.
 
 **The hash survives the last bits and catches a real change.** Each float
 is rounded to 24 significant bits, a float32's mantissa, about 6e-8
-relative. Values under 2^-40 of their array's largest are set to 0 first,
-since round-off about zero has no stable sign or exponent. Swapping the
-platform's math library for the pure-Rust `libm` crate moved 102 of the
-release comparison's 1,299 output fields, by at most 1.7e-11 relative
-(measured 2026-10-24; [The math library's last
-bits](#the-math-librarys-last-bits)). So a value lands on the other side
-of a rounding boundary with a chance of about 3e-4 at that worst, and of
-about 2e-8 for the usual 1e-15: across a group's hundred thousand values,
-about one hash in five hundred. Rounding to bits rather than
-to decimal places puts the boundaries at odd multiples of 2^-25 relative,
-never at 1.0, 0.5 or a power of ten, where exact values sit. A statistical
-case's gap moves by its 2% only when the outputs move by far more than the
-quantum. A group whose oracle agrees to round-off cannot be hashed at a
-precision another platform shares, since its errors are the last bits. It
-keeps every bit (`bits=52`), so a change the ledger would see moves its
-hash. Measured 2026-10-26 by changing `hmm`'s ridge and rebuilding: 1e-6
-larger moved the one `bits=52` group that fits `hmm` and no other hash,
-since the 24-bit group's states and means moved by less than its quantum. A ridge 1e-3 larger moved both `hmm` groups and none of the other nineteen of the 21 groups then.
+relative. Values below 2^-40 of their array's maximum are zeroed ahead of
+rounding because round-off near zero has no stable sign or exponent.
+Swapping the platform math library for pure-Rust `libm` moved 102 of the
+release comparison's 1,299 output fields by at most 1.7e-11 relative
+(measured 2026-10-24, see [The math library's last
+bits](#the-math-librarys-last-bits)). The probability of crossing a 24-bit
+boundary is roughly 3e-4 at that worst case and 2e-8 at a typical 1e-15
+shift. Across a hundred thousand values in a group, that triggers roughly
+one hash mismatch in five hundred. Rounding in binary places boundaries at
+odd multiples of 2^-25 relative, never at exact decimals like 1.0, 0.5, or
+powers of ten. A statistical case's gap moves by its 2% only when the
+outputs move by far more than the quantum. A group whose oracle agrees to
+round-off cannot be hashed at a precision another platform shares, since
+its errors are the last bits. It keeps every bit (`bits=52`), so a change
+the ledger would see moves its hash. Increasing `hmm`'s ridge by 1e-6 on
+2026-10-26 moved only the `bits=52` `hmm` group, because the 24-bit group's
+states and means moved by less than its quantum. A ridge 1e-3 larger moved
+both `hmm` groups and none of the other nineteen of the 21 groups then.
 
 **The guard enforces where its hashes were written, off CI.** That is the
 system and the processor, such as `darwin-arm64`. Python's version is not
@@ -1470,18 +1482,20 @@ group the same hash. CI runs the grids themselves on every push, so there,
 and on any other platform, a moved hash is a warning in the job summary.
 
 **One set of hashes serves every platform for the 24-bit groups, and none
-for the whole ones.** On the first push with the guard (2026-10-26), every
-one of the 42 groups hashed at 24 bits held on Linux x86-64, Windows
-Server 2022 and 2025 and GitHub's arm64 Macs, under each Python, but one. That one was `online_diagnostics.cusum_size`
-on Windows Server 2022, a value on a rounding boundary. The 17 groups hashed whole (`bits=52`) moved where the
-processor differs: 12 on Linux, 8 on Windows Server 2025 and 15 on 2022,
-and 3 on GitHub's arm64 Macs against the M4 Pro the hashes were written
-on. Those 3 are the groups that solve a Gram through `rheon.gram`. A per-platform set could not keep the guard's promise, that a hash
-moves only after a passing run of its oracles on that platform, since only
-Linux runs the grids, and only on CI. A coarser rounding would hide what a
-whole hash is for, a change in the last bits a round-off case's ledger
-sees. So a whole hash is compared only where the guard enforces, and
-elsewhere only the 24-bit hashes are reported.
+for the whole ones.** On the first push with the guard (2026-10-26), 41 of
+the 42 groups hashed at 24 bits matched across Linux x86-64, Windows
+Server 2022 and 2025, and GitHub's arm64 Macs across every Python version.
+The sole mismatch was `online_diagnostics.cusum_size` on Windows Server
+2022, where one value landed on a rounding boundary. The 17 full-precision
+(`bits=52`) groups shifted across processors: 12 on Linux, 8 on Windows
+Server 2025, 15 on Windows Server 2022, and 3 on GitHub's arm64 Macs
+compared with the M4 Pro. Those 3 are the groups that solve a Gram through
+`rheon.gram`. A per-platform set could not keep the guard's promise, that
+a hash moves only after a passing run of its oracles on that platform,
+since only Linux runs the grids, and only on CI. A coarser rounding would
+hide what a whole hash is for, a change in the last bits a round-off
+case's ledger sees. So a whole hash is compared only where the guard
+enforces, and elsewhere only the 24-bit hashes are reported.
 
 **`scripts/quick.sh` runs the guard for what a branch changed.** A model's
 source moves the groups whose id names the module, or one of its aliases,
@@ -1512,56 +1526,55 @@ the tolerance. What the 2% absorbs is the inlining an unrelated change
 moves. They count the same only under a stopped wall clock, which the
 counting step alone runs under (libfaketime, preloaded). Polars' hash maps draw their seed once a
 process from the time since the epoch and a few addresses. The seed decides where each key lands, and so the order in which
-a table grows and frees and how far the allocator searches for a block. At
-the machine's clock two runs counted a bank case up to 2% apart, and turning
-address randomization off did not help; with the clock stopped they agree
-within 0.001%. The library keeps its seeds, since a fixed one would let
-keys chosen to collide slow a bank down; only the counted process sees the
-stopped clock. The stopped clock is a seed like any other, so the counts it
-gives differ from the machine clock's once, and the budgets were re-applied
-from its first run. A count does not see a cache miss, so `scripts/benchmark.py` still
-measures throughput. A count also belongs to the compiler that built it,
-the image it ran on and the harness that counted it, so `budgets.toml`
-names all three in `[meta]`. Changing one re-measures every case.
+a table grows and frees and how far the allocator searches for a block. At the machine's clock, two runs counted a bank case up to 2% apart, and
+disabling address randomization did not help. With the clock stopped, they
+agree within 0.001%. The library keeps randomized seeds so chosen keys
+cannot trigger hash collisions and slow a bank down. Only the Callgrind
+counting process runs under the stopped clock. The stopped clock is a seed
+like any other, so the counts it gives differ from the machine clock's
+once, and the budgets were re-applied from its first run. A count does not
+see a cache miss, so `scripts/benchmark.py` still measures throughput.
+Each count depends on the compiler, runner image, and counting harness, so
+`budgets.toml` records all three under `[meta]`. Changing one re-measures
+every case.
 
 **The rules, as `scripts/budgets.py` applies them:**
 
 - A measurement over its budget by more than the tolerance fails. Find what
-  made it slower or larger. If the change is worth having at that speed
-  or size, record the higher budget in the same change, with a `[[raised]]` entry that gives
-  the key, the old and new number, the date and the reason, and quotes a
-  CHANGELOG *Performance* entry. `scripts/budgets.py raises` holds every
-  increase in the file's git history to such an entry, and a wider
-  tolerance counts as an increase.
-- A measurement under its budget by more than the tolerance fails too, and
-  names the number to tighten the budget to. The change that made a gain
-  then keeps it. `scripts/budgets.py apply measured.json` writes the
-  tightened budgets from a run's measurements. A resident-memory budget is
-  tightened past a quarter of its tolerance, 7.5% under. Tightened only
-  past the whole 30%, a budget could settle 43% above the run that set it,
-  and a later run could pass 86% above that run; at 7.5% the most a later
-  run passes by is 41%.
-- `scripts/budgets.py raises` holds each number to the last one the file's
-  history gave its key, so a budget deleted in one commit and written back
-  higher in a later one is an increase like any other.
+  made it slower or larger. If the trade-off is worth taking, record the
+  higher budget in the same commit with a `[[raised]]` entry. Include the
+  key, old and new numbers, date, reason, and a quoted CHANGELOG
+  *Performance* entry. `scripts/budgets.py raises` holds every increase in
+  the file's git history to such an entry, and a wider tolerance counts as
+  an increase.
+- A measurement under its budget by more than the tolerance fails and
+  names the tightened value, keeping the gain in the commit that produced
+  it. `scripts/budgets.py apply measured.json` writes the tightened
+  budgets from a run's measurements. A resident-memory budget tightens at
+  a quarter of its tolerance (7.5% under). Tightening only past the full
+  30% could leave a budget 43% above its setting run and let a subsequent
+  run pass at 86% above. Tightening at 7.5% caps that headroom at 41%.
+- `scripts/budgets.py raises` checks every number against its last value
+  in git history. Deleting a budget in one commit and restoring it higher
+  in a subsequent commit still fails as an unrecorded increase.
 - A case with no budget is reported with its measurement and fails nothing,
   which is how a new case gets its first budget. A measuring run, a dispatch
   of the workflow with `measure` or `RHEON_BUDGETS=measure` for the
   tests, reports everything and fails nothing.
 - The last release's own measurements are the baseline every run's drift
-  is read from. A release merges its run's instruction counts and each
-  OS's memory into one file, `budgets-baseline.json`, and attaches it to
-  its GitHub release as an asset, so nothing is committed after a release
-  to record them. Every run then reads the newest release's copy, by a URL
-  that names no version (`https://github.com/rheon-dev/rheon/releases/latest/download/budgets-baseline.json`),
+  is read from. Each release merges its instruction counts and per-OS
+  memory into `budgets-baseline.json` and attaches it as a GitHub release
+  asset, avoiding post-release commits. Every run then reads the newest
+  release's copy, by a URL that names no version
+  (`https://github.com/rheon-dev/rheon/releases/latest/download/budgets-baseline.json`),
   and reports each case's drift since. A release fails on a case that
   moved more than 10% either way unless `budgets.toml` holds a
   `[[signoff]]` for it at that version. A push only warns of it, and only
   a sign-off for a release after the baseline's silences the warning. CI
-  fails when it cannot read the baseline, since a lost asset would
-  otherwise switch the drift off without a word; run elsewhere,
-  `scripts/budgets.py check` says it read none and holds the budgets as
-  ever. `--baseline` names a local copy: the asset, or the directory
+  fails when it cannot fetch the baseline so a missing asset cannot
+  silently disable drift checks. Outside CI, `scripts/budgets.py check`
+  reports that no baseline was loaded and enforces the static budgets as
+  usual. `--baseline` names a local copy: the asset, or the directory
   `gh release download --pattern budgets-baseline.json` left it in.
 
 **Valgrind does not run on macOS on Apple silicon, so the counts come from
@@ -1620,18 +1633,18 @@ fails the comparison, since a path no longer reached is no longer compared:
 `tests/test_release_compare.py` runs each counter on a stream that does
 not take its path, where it counts 0.
 
-**A move is declared in the CHANGELOG entry that makes it.** The entry ends
-with `Moves:` and the fields, each backticked as `model.field`, the model
-by its builder's name, with `*` and `?` as wildcards, such as
-`ewridge.pred_*` or `*.weight_sum` (the CHANGELOG's header has an
-example). The rest of the entry is its reason, and an entry with none fails, as does a pattern that
-is not `model.field` or names no model the workload runs. The comparison
-reads the entries above the section of the release it compares against:
+**A move is declared in the CHANGELOG entry that makes it.** End the entry
+with `Moves:` followed by backticked `model.field` patterns using builder
+names and `*` or `?` wildcards, such as `ewridge.pred_*` or `*.weight_sum`
+(see the CHANGELOG header for an example). The rest of the entry is its
+reason, and an entry with none fails, as does a pattern that is not
+`model.field` or names no model the workload runs. The comparison reads
+the entries above the section of the release it compares against:
 `[Unreleased]`, and while a release is cut, the new version's section. A
-field that moved, went from the output, or whose spec the new build
-refuses fails unless a declaration names it; a declared move passes and is
-listed in the job's summary with its entry. A field or a spec only the new
-build has is an addition: listed, and passed.
+field that moved, vanished from output, or belongs to a refused spec fails
+unless declared. Every declared move passes and appears in the job summary
+beside its CHANGELOG entry. A field or a spec only the new build has is an
+addition: listed, and passed.
 
 ## Where it is thin, and what is left
 
@@ -1689,12 +1702,12 @@ the original. The weekly pass over all of `rheon-core`, 11,138 mutants on
 weekly, every test monthly ([Mutation runs test a
 selection](#mutation-runs-test-a-selection)).
 
-The rest of `rheon-polars/src/` is in the changed lines' scope too, with its
-survivors listed apart and failing nothing, since much of that crate is held
-by the pytest suite alone, which cargo-mutants cannot run. A mutant there
-that times out still fails the report, as anywhere (decided 2026-12-05):
-a timeout means a Rust test reached the mutated line and hung or slowed
-tenfold on it, which the reason for listing survivors apart does not cover.
+The rest of `rheon-polars/src/` sits in the changed-lines scope as well,
+with survivors reported separately without failing the job. Much of that
+crate is exercised only by pytest, which `cargo-mutants` cannot run. A
+timeout there still fails the report as everywhere else (decided
+2026-12-05). A timeout proves a Rust test reached the mutated line and
+hung or slowed tenfold, so the pytest-only rationale does not apply.
 
 **A survivor a test could tell apart only by a difference no caller can act
 on is tolerated, and listed apart** (2026-10-05).
@@ -1716,30 +1729,30 @@ An entry matches as an equivalent does. It may name the `columns` it covers
 or take in the line before, so it cannot cover a twin that a test catches,
 on the same line or in the same function.
 
-**A tie or a difference below the computation's own error is tolerated, not
-equivalent.** An equivalent mutant computes what the original does on every
-input. A tie mutant does not: at `|r| = h` exactly, `<` and `<=` send the row
-to different arms. But the two arms agree there in exact arithmetic, because
-the function is continuous at its own breakpoint, so the original's choice
-of arm is a convention, not a fact about the answer. A test that told the two
-apart would hold the code to one side of a boundary the specification leaves
-open, and an implementation that took the other side would be just as
-correct and fail it. And the input that reaches the tie is an exact equality
-of two continuous statistics, a residual against a scale times a width,
-which no stream of real data can be built to hit. A below-error mutant is the
-same argument in size rather than position. The original is only correct to within its
-own rounding or stopping bound, so any test must allow that bound,
-and a mutant that lands inside it passes every test the original passes. A
-test tight enough to fail the mutant would fail a correct implementation that
+**A tie or a difference below the computation's own error is tolerated,
+never equivalent.** An equivalent mutant computes what the original does
+on every input. A tie mutant does not: at `|r| = h` exactly, `<` and `<=`
+send the row to different arms. Both arms agree in exact arithmetic
+because the function is continuous at its breakpoint, making the arm
+choice a convention instead of a mathematical property. Any test
+separating them would lock the code to one side of an open specification
+boundary. An equally valid implementation taking the other side would
+fail that test. Moreover, the tie input requires exact equality of two
+continuous statistics (a residual against a scaled width), which real
+streams never hit. A below-error mutant is the same argument in size
+rather than position. The original is only correct to within its own
+rounding or stopping bound, so any test must allow that bound, and a
+mutant that lands inside it passes every test the original passes. A test
+tight enough to fail the mutant would fail a correct implementation that
 rounded differently, such as the same code on another CPU's kernels. Each
-such entry gives its `kind`, the reason, and for `below-error` the measured
-size of the difference against the bound, so the claim can be checked, and
-the report lists them by kind rather than hiding them.
+entry records its `kind` and reason (plus measured difference against the
+bound for `below-error`) so claims stay verifiable. The report lists
+tolerated mutants by kind rather than hiding them.
 
 **Equivalent mutants are left alone deliberately: no test can kill them.**
-Flipping `Ftrl::weight_of`'s `zz < 0.0` sign test to `<=` changes it only at
-`zz == 0`, which the `|zz| <= l1` guard before it has already returned on,
-so `scripts/mutants_equivalent.toml` records it with that reason.
+Flipping `Ftrl::weight_of`'s `zz < 0.0` sign test to `<=` matters only at
+`zz == 0`. Because the preceding `|zz| <= l1` guard has already returned
+there, `scripts/mutants_equivalent.toml` records it as equivalent.
 `SlotMetrics::update_with`'s `denom > 0` against `>=` is another: a predicted
 row's `w > 0` keeps `denom` positive.
 
@@ -1747,8 +1760,8 @@ row's `w > 0` keeps `denom` positive.
 survivors, have every mutant caught or recorded with its reason.** The
 tests that close them lean on third-party oracles where there is one. Every
 `ewridge` solve is held to its closed form, solved by `faer` (already a
-dependency, and not the model's own Cholesky). It is held to scikit-learn's
-`Ridge` too, in `tests/test_second_opinion.py`, 20 cases to 1e-8. `lasso`
+dependency, and not the model's own Cholesky). `tests/test_second_opinion.py`
+checks 20 cases against scikit-learn's `Ridge` to 1e-8. `lasso`
 without an intercept and no penalty is held to least squares through the
 origin, again by `faer`. The rest hold a definition written out:
 

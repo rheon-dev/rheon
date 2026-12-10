@@ -11,9 +11,9 @@ measured, and every run is held to those fixed numbers.** An oracle grid
 is a test that holds a model to a third-party oracle over many seeds,
 orders or datasets, and carries the `oracle_grid` mark. No local test
 gate runs the grids. The test gate runs a cheap guard instead, which
-hashes this library's outputs on each grid's inputs. It fails when a hash
-or an oracle library's version moves, on the development Mac where the
-hashes were written; elsewhere it reports. [The oracle ledger](../TESTING.md#the-oracle-ledger)
+hashes this library's outputs on each grid's inputs. When a hash or an
+oracle library version moves, the guard fails on the development Mac where
+the hashes were written and reports elsewhere. [The oracle ledger](../TESTING.md#the-oracle-ledger)
 describes the files, how a case is judged and why the numbers are CI's.
 
 ## Prerequisites
@@ -83,17 +83,16 @@ uv run python scripts/oracles.py rerun            # every group whose hash or ve
 uv run python scripts/oracles.py rerun <group>    # those named
 ```
 
-**A `rerun` on another platform than the ledger's writes none of its
-numbers.** The ledger holds CI's numbers, so a run on a Mac is held to
-`tolerance_elsewhere` (5%) past the ledger. A gain it sees is reported,
-not applied. A case new to the ledger gets its table without numbers,
-which `apply` on CI's next `measured.json` fills. The hash file holds one
-platform's hashes, and a `rerun` on a platform other than the one the
-hashes were written on (the hash file's `[meta] platform`, the development
-Mac's `darwin-arm64`) rewrites that platform. So there it refuses unless
-every group is re-run, since the hashes it
-kept would be the other platform's, and the guard, where they were
-written, would report a moved hash instead of failing on it.
+**A `rerun` off the ledger's platform writes no numbers.** Because the
+ledger holds CI's Linux x86-64 measurements, a Mac run is checked against
+`tolerance_elsewhere` (5%) past the ledger. Any improvement is reported
+instead of applied. A new case gets an empty table whose numbers `apply`
+fills from CI's next `measured.json`. The hash file stores one platform's
+hashes (`[meta] platform`, currently `darwin-arm64`), and running `rerun`
+on any other platform rewrites that platform field. Off the hash platform,
+`rerun` refuses partial runs unless every group runs together. Keeping
+mixed-platform hashes would cause the guard on the original platform to
+report a moved hash instead of failing on it.
 
 ## Act on each verdict
 
@@ -108,9 +107,8 @@ written, would report a moved hash instead of failing on it.
 | fewer values | a case measured over fewer values than the ledger's `n`: its worst seed over fewer seeds is no gain, so a grid cut short cannot read as a tightening | restore the seeds; cutting them is a `[[raised]]` entry for the case's `n` |
 
 A case new to the ledger is reported and fails nothing. `scripts/oracles.py
-raises` holds the file's history. A number the history holds and the file
-no longer has, from a case or group dropped or renamed, fails it until a
-`[[retired]]` entry names it (a case's key or a group's), with the date
-and the reason.
+raises` validates the file's history. If a previously recorded case or
+group is dropped or renamed, `raises` fails until a `[[retired]]` entry
+names its key with the date and reason.
 
 To add a grid of your own, see [Register an oracle grid](register-an-oracle-grid.md).

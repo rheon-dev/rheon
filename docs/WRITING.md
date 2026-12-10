@@ -9,12 +9,12 @@ be checked against it. Where two rules pull against each other, the one
 in the lower-numbered section wins, and the principles below stand above
 every section.
 
-Every rule serves one test: **can this sentence be understood by a reader
-who has not yet been told what it is about?** The writer already has the
-frame, so the failure is invisible from the inside. It shows up in four
-forms: a term used before it is named, a cost that does not say what is
-spent, a mechanism alluded to rather than stated, and a document that
-assumes the reader has the author's map of it.
+**Every rule serves one test: can a reader understand this sentence without
+already knowing what it is about?** Because the writer already holds the
+mental frame, this failure is invisible from the inside. It shows up in
+four forms: a term used before it is named, a cost that omits what is
+spent, and a mechanism alluded to instead of stated. The fourth form is a
+document that assumes the reader shares the author's map of it.
 
 Fourteen principles sit above the numbered rules. The first ten generalize
 the user's verdicts on the README's rewrites, and were written down at the
@@ -152,8 +152,8 @@ ten top-level sections suit a document the size of the README, which had
 seventeen. Group them by what the reader is doing: learning the idea,
 running a bank, reading what it produced, choosing a model, tuning it, and
 deciding whether to trust it. A catalog goes one level down, under
-families, rather than flat. The forty-six models sit under five families, and
-each family opens with one line on what its members share.
+families, rather than flat. The forty-seven models sit under seven
+families, and each family opens with one line on what its members share.
 
 **Draw the contents as a table.** One row per section, with its subsections
 linked beside it, shows the hierarchy at a glance. The README's old
@@ -172,9 +172,9 @@ opens the section when it explains a lot about them or adds information.
 *How a bank sees a stream* opens with the question each of its subsections
 answers and the parameters that answer it. Otherwise the opener is one to three
 sentences that say what the section offers: *here is a first model fit, and
-an introduction to the library*. What every subsection obeys is stated here
-too, before the first subsection rather than inside one: the rules both of
-the windows section's subsections follow once sat inside the first of them. A
+an introduction to the library*. Any rule shared across subsections goes
+here before the first subheading rather than buried inside one. The rules
+for both windows subsections once sat inside the first of them. A
 heading followed directly by a subheading, a table, a list or a code block
 is a section with no opener. On 2026-10-04 sixteen of the README's headings
 were. Four were top-level sections that went straight to a subheading:
@@ -221,8 +221,8 @@ export can be read only once, and with the second call it documents,
 
 **Treat a heading's text as its anchor.** A heading may move to any level
 without breaking a link to it. Change its wording only after finding every
-link to it; `llms.txt` and `docs/RUNNER.md` both link into the README. The
-model sections may not move freely.
+link to it, because `llms.txt` and `docs/RUNNER.md` both link into the
+README. The model sections may not move freely.
 `tests/test_api_links.py` and `tests/test_model_registry.py` find them by
 their level, as `docs/EXTENDING.md` step 15 says.
 
@@ -248,22 +248,25 @@ carry the rest.
 
 **Every feature has a line in the feature index, which the README's map
 links first.** A reader discovers a feature by scanning one list, and a
-landing page is too short to hold it (the user, 2026-11-06: "The goal is
-to have one place to discover the full list of features"). So
+landing page is too short to hold it. As the user put it on 2026-11-06:
+"The goal is to have one place to discover the full list of features". So
 [FEATURES.md](FEATURES.md) lists every model, every public function and
 method, the parameters every spec takes, the command line's flags and
-keys and the environment variables the library reads. Each line says in a
+keys, and the environment variables the library reads. Each line says in a
 few words what the feature does, and links the page that shows it. The
 README's map, *Where to go next*, links the index before anything else,
 and then gives a row for each reader task, linking that task's pages of
 each kind. `tests/test_feature_index.py` holds the index to the public
 API, read from the API snapshot (`tests/api_surface.txt`) and from
 `rheon.spec`'s builders. A public name added without a line in the index
-fails it, and so does a line with no link. Every new page also joins
-`docs/README.md`'s index of documents, under its kind. This rule replaced
-the user's rule of 2026-10-10 that every guide has a README section with a
-recipe, which could not hold once the README became a landing page over
-some seventy how-tos.
+fails it, and so does a line with no link. Every new page joins the
+matching index under its kind: user guides in `docs/README.md`,
+contributor and internal guides in `docs/contributing/README.md`, and
+historical notes in the archive index linked from
+[docs/README.md](README.md#records). This rule replaced the user's rule of
+2026-10-10 that every guide has a README section with a recipe, which
+could not hold once the README became a landing page over some seventy
+how-tos.
 
 ## 3. Code with comments, not prose that narrates code
 
@@ -273,12 +276,11 @@ something, it becomes a code example with comments. One paragraph once
 explained that `repr(bank)` shows its specs and groups, that
 `bank.groups()` lists every group with its row count, and that
 `bank.drop_groups(...)` forgets the quiet ones. It is now a code block
-with comments.
-So is a paragraph that walks through a call's forms: *`rheon.target("price_5m",
-relative_to="mid")` is the target `price_5m − mid` … In the CLI's TOML it
-is a table* became three targets in one spec, a comment on each scale.
-`relative_to` was later removed, and the example became the same targets
-made with `with_columns`.
+with comments. The same applies to a paragraph walking through call forms.
+Prose describing `rheon.target("price_5m", relative_to="mid")` and its
+TOML table form became three targets in one spec with a comment per scale.
+Once `relative_to` was removed, the example became the same targets built
+with `with_columns`.
 
 | the prose was | it becomes |
 |---|---|
@@ -308,17 +310,16 @@ code a reader runs on the README itself, and points to the page from
 frame an example reads* with a paragraph that listed `df`'s columns. It sat at the end of a section
 about parameters for four rewrites, until the user found it "out of
 context" and "very hard to understand". No test could see it, because the
-README test's namespace hands every block `df` ready-made. So
-`test_every_name_a_readme_example_reads_was_built_by_an_earlier_one` parses
-the README's blocks in order, with *Example data*'s where *Install* points
-to it and each moved page's where the README's map points to it, and fails
-on a name that no block before it builds.
+README test's namespace hands every block `df` ready-made. `test_every_name_a_readme_example_reads_was_built_by_an_earlier_one`
+parses the README's blocks in order, splicing *Example data* at *Install*
+and each moved page at its map link. It fails if any block reads a name
+that no earlier block defines.
 
 **An example that reads the example data says so in the line just above it,
-with a link.** The last sentence above such a block names what it reads, as
-*This code uses `df` from [Example data](EXAMPLE-DATA.md):*, so a
-reader who opens a page at any section can tell where `df` comes from,
-and build it (the user, 2026-10-05).
+with a link.** The last sentence above such a block names its source, such
+as *This code uses `df` from [Example data](EXAMPLE-DATA.md):*. A reader
+who lands mid-page can immediately trace where `df` comes from and build
+it (the user, 2026-10-05).
 `test_an_example_on_the_example_data_says_so_just_above_it` holds every
 block to it.
 
@@ -350,16 +351,16 @@ high detail since the section has good detail". So each step opens with a
 one-line comment that says what it does, and a line's own comment says what
 it gives. The rewrites that followed lost them, and the user found that
 "some of the example code is missing the few one-line comments to explain
-large code blocks in sections" (2026-10-11). So
-`tests/test_example_steps.py` holds the README, CONTRIBUTING and every
-guide to it: a python block of ten statements or more has no run of more
-than eight without a comment on a line of its own. It counts statements,
-not lines, so a spec written one parameter to a line is one step.
+large code blocks in sections" (2026-10-11). `tests/test_example_steps.py` enforces this rule across the README,
+CONTRIBUTING, and every guide. Any Python block with ten or more
+statements cannot run past eight statements without a full-line comment.
+It counts statements rather than lines, so a multi-line spec with one
+parameter per line counts as one step.
 The highlights page asks more of its code, since a reader skims it for
 what the library can do: "The highlights code should have more comments to
-describe what's happening" (the user, 2026-11-10). There a comment also
-says what a dense line computes, what a column or field holds, and why a
-setting has its value, so the code reads without the prose beside it.
+describe what's happening" (the user, 2026-11-10). On that page, comments
+explain what dense lines compute, what columns hold, and why each setting
+has its value, so the code reads on its own.
 
 **An example builds a thing in Polars' own terms when the library takes
 them.** Where a spec takes a Polars expression, the example writes one, and
@@ -379,37 +380,59 @@ not. The test for what remains:
 would its comment be longer than the code it sits beside? Then it is a
 concept, and it stays as text, above the code and not repeated inside it.
 
-**A capability is shown by a recipe.** A recipe is an example a reader can
-run as it stands and check: it generates its data, or reads the files
-*Example data* writes, saves what it reads to parquet and scans it back,
-and prints its result. A ```` ```text ```` block right under it shows what
-it prints. A test holds the two together with `tests/doc_recipes.py`'s
-`differences`: the same lines and the same words, each integer exactly,
-and each other number within two units of its last printed digit. An
-integer is a count, so a count one off is wrong. A line that
-starts with `time` reports what the machine decides, so it is held to its
-words alone. The result printed shows the capability working, so a recipe
-plants an answer and prints it beside what the library found: a planted
-coefficient beside its estimate, a break's row beside the row it was
-flagged. A block whose output is not shown only runs, so a section that
-claims a capability shows it with a recipe instead. Each page with recipes
-has a test that runs them, as `tests/test_kind_pages.py` runs the how-tos', and
-the README's run in what the block on *Example data* builds.
+**A capability is shown by a recipe.** A recipe is a runnable,
+self-contained example that readers can execute and verify. It generates
+its input or reads the files *Example data* writes, saves to parquet,
+scans lazily back, and prints the result. A ```` ```text ```` block right
+under it shows what it prints. A test holds the two together with
+`tests/doc_recipes.py`'s `differences`: the same lines and the same words,
+each integer exactly, and each other number within two units of its last
+printed digit. An integer is a count, so a count one off is wrong. A line
+that starts with `time` reports what the machine decides, so it is held to
+its words alone. To prove the capability works, each recipe plants a known
+answer and prints it beside the library's output. For example, it prints a
+planted slope beside the estimate, or a break's true row beside the
+flagged row. A block whose output is not shown only runs, so a section
+that claims a capability shows it with a recipe instead. Each page with
+recipes has a test that runs them, as `tests/test_kind_pages.py` runs the
+how-tos', and the README's run in what the block on *Example data* builds.
+
+**Collapse synthetic data setup in how-tos with `<details>`.** When a
+how-to recipe opens with twelve or more lines of synthetic data generation
+before its first `rheon` call, move that pure data setup into a
+`<details>` block right above the visible recipe. Use the summary label
+`<summary>Generate synthetic input data (...)</summary>`. Repeat
+`import polars as pl` and `from rheon import polars as rp` in the visible
+block so copying it stays valid. Never split a setup block that prints
+output checked against a following ```` ```text ```` block, and keep step
+comments inside any collapsed block of ten or more statements.
+`tests/test_kind_pages.py` executes fenced blocks inside `<details>` in
+the same shared namespace, so generated parquet files and ground-truth
+constants remain available to the visible recipe.
+
+**Write mathematical equations in GitHub-native LaTeX.** Use `$$...$$`
+blocks (surrounded by blank lines and preceded by a prose opener sentence)
+for multi-line model updates and derivations, and `$...$` for inline
+formulas. Inside Markdown table cells, write `\lvert x \rvert` rather than
+bare `|`, which splits table columns, and escape literal currency `$` in
+prose as `\$`. Both `scripts/writing_checks.py` and `scripts/doc_review.py`
+strip display `$$...$$` blocks and mask inline `$...$` spans so LaTeX
+commands never trigger vocabulary or sentence-length findings.
 
 **Every code block runs.** A code example is a claim the reader trusts. The
-test suite runs the README's python blocks and the docstrings' examples, so
-a converted passage is also a test of what it describes. Run a section's
-blocks while drafting it, not only at the end. `_readme_namespace` in
-`tests/test_production_hardening.py` builds the namespace each README block
-runs in, so a draft's blocks can run there before they reach the README:
-`uv run python scripts/doc_review.py run DRAFT.md` runs each the way the
-README test does. It holds what the README's examples have built, so a
-block that runs there has not shown that a reader could run it: the rule
-above checks that.
+test suite runs the README's python blocks and the docstrings' examples,
+turning every converted passage into a live test of what it describes. Run
+a section's blocks while drafting it, not only at the end.
+`_readme_namespace` in `tests/test_production_hardening.py` builds the
+namespace each README block runs in. Before moving a draft into the
+README, run `uv run python scripts/doc_review.py run DRAFT.md` to execute
+its blocks under that same namespace. It holds what the README's examples
+have built, so a block that runs there has not shown that a reader could
+run it: the rule above checks that.
 
 **An example may name a model. A survey may not.** A runnable example
-needs a real spec, so it names one; that is what the library does. A
-sentence that lists three models to make one general point is compressed
+needs a real spec, so it names one because that is what the library does.
+A sentence that lists three models to make one general point is compressed
 to the point itself, or cut. *Clocked on a feature, `ew_cov` reports
 moments local in it, and `marginal` does the same pair by pair* was one.
 
@@ -474,18 +497,19 @@ itself.** A reader has none of the project's plan, a task's number, a
 review's finding or a record. A citation of one tells them only that a
 reason exists somewhere else (the user, 2026-10-10: "No doc should
 reference the plan, everything should be explained from first
-principals"). The README, every guide in `docs/README.md`'s *Guides*
-table, `CONTRIBUTING.md`, `llms.txt`, every public docstring and every
-error or warning message cite no section of the plan, no task by its
-number, no review and none of the documents `docs/README.md` lists under
-*Records*. State the mechanism, the measurement and how it was made, or
-the trade-off. A link to another guide that explains the point is fine,
-and a link to a record is not. Code comments, tests, the CHANGELOG and the
+principals"). This ban covers the README, every user and contributor guide
+(`docs/README.md` and `docs/contributing/README.md`), `CONTRIBUTING.md`,
+and `llms.txt`, plus every public docstring and shipped error or warning
+message. None of them may cite the plan, a task number, a review, or any
+archived record listed through [docs/README.md](README.md#records). State
+the mechanism, the measurement and how it was made, or the trade-off. A
+link to another guide that explains the point is fine, while a link to an
+archived record is not. Code comments, tests, the CHANGELOG and the
 records themselves may keep task numbers.
 `tests/test_no_plan_references.py` holds the files, the docstrings and
 every string literal the package ships, and `test_every_guide_is_held`
-fails when a guide listed in `docs/README.md` is not among the files it
-reads.
+fails when any listed user or contributor guide is missing from its checked
+files.
 
 **An effect is attributed to its own cause.** *That order is what makes
 every prediction honest … and it is what lets the whole thing run on far
@@ -567,8 +591,8 @@ other. Its semicolon joins the two halves of one idea, as §5 allows.
 target that needs no window is a column made first* does both: it names a
 thing by what it lacks, and states the procedure as an identity. Say what
 to do instead. *A transition is one row, so a weekend is one step* and *The
-speed difference is a difference in semantics* are the same form; the
-README of 2026-10-04 led eight paragraphs with it.
+speed difference is a difference in semantics* follow the same form. On
+2026-10-04 the README led eight paragraphs with it.
 
 **A relative word says what it is relative to.** *First*, *later*,
 *earlier*, *upstream* and *downstream* need their reference: first before
@@ -632,10 +656,11 @@ saving the final state may be of limited value* says it, after its reason.
 
 **Lead with the setting and what it produces, and call the result by its
 short name.** *Using `coef_every=0` produces a time series of the betas at
-every row* names the setting, a plain verb and the result. *The thing to
-read is the path the coefficients took, which coef_every=1 writes on every
-row, rather than the state they ended on* put a placeholder subject first,
-the setting in a relative clause, and a contrast last.
+every row* names the setting, a plain verb, and the result. Contrast that
+with *The thing to read is the path the coefficients took, which
+coef_every=1 writes on every row, rather than the state they ended on*.
+That draft opened with a placeholder subject, buried the setting in a
+relative clause, and saved the contrast for the end.
 
 **Rules the large style guides share.** Six rules come from the
 public style guides most technical documentation follows: Google's
@@ -712,9 +737,9 @@ A flattering count is easy to produce, so measure honestly:
 | rendering with `mode=gfm` | used GitHub's comment rendering, which turns every line break into `<br>` | `mode=markdown`, which is how GitHub renders a README file |
 
 **A docstring pass runs the same steps, with four differences**
-(2026-10-03). A docstring is a deep doc, reached from the API reference or
-`help()` by a reader who already has the README's words, so it carries the
-mechanism, the equations, the units, the defaults and the refusals:
+(2026-10-03). Readers reach a docstring from the API reference or `help()`
+after already learning the README's terms. It therefore carries the
+mechanism, equations, units, defaults, and refusals:
 
 | step | in a docstring pass |
 |---|---|
@@ -754,16 +779,15 @@ use one whenever the items share dimensions:
 
 **The header names the dimensions.** Only a column of row labels may go
 unnamed. A header left wholly empty is for a list of labels and values,
-as in *What you can rely on*. A cell may stay empty; a cell filled only to
-complete the grid may not (§4).
+as in *What you can rely on*. A cell may stay empty, whereas a cell filled
+solely to complete the grid may not (§4).
 
 **A list stays a list when there is nothing to compare,** such as a
-single point, or steps that are only an order. A reason, a warning or a
-trade-off stays prose: it is an argument, and a table cell cuts an
-argument into fragments. A table of choices may still give each choice
-its reason in a cell, in a sentence or two, as the glossary's table of
-contested words does; a reason that needs more goes in prose beside the
-table.
+single point, or steps that are only an order. A reason, a warning, or a
+trade-off stays prose, because it is an argument that a table cell would
+cut into fragments. A table of choices may still include a brief reason in
+each cell (as the glossary's table of contested words does). Any reason
+needing more space goes in prose beside the table.
 
 ## 8. Rewrites, as examples
 
@@ -859,11 +883,12 @@ read all four. The split, and what belongs in each kind:
 | **reference** | knows what they want to look up | describe one thing completely | the same sections in the same order for every entry (§10) | a narrative, advice that belongs in a how-to |
 | **explanation** | wants to understand | give the reasons and the mechanism | prose with diagrams and derivations, led by the point | steps to follow, parameter lists |
 
-**Keep each page to one kind.** Where a page needs another kind's content, it
-links to the page that holds it. Three kinds of document sit outside the
-four: the README's landing page, the maps of the documents (`llms.txt`
-and `docs/README.md`), and the records, which are not rewritten beyond their spelling. A few
-pages hold a second kind on purpose:
+**Keep each page to one kind.** Where a page needs another kind's content,
+it links to the page that holds it. Three document roles sit outside the
+four kinds: the README landing page, the index maps (`llms.txt`,
+`docs/README.md`, and `docs/contributing/README.md`), and the historical
+records (indexed from [docs/README.md](README.md#records) and left frozen
+beyond spelling fixes). A few pages hold a second kind on purpose:
 
 | page | its second kind | why |
 |---|---|---|
@@ -965,10 +990,10 @@ both `half_life` and `gap_cap` reported only the first. The reader fixed
 it, ran again, and met the second. A validator that collects every
 problem, then raises one error with all of them, saves that loop.
 
-**The error's class follows the problem.** `TypeError` for a value of
-the wrong kind, `ValueError` for a value out of range or a combination
-refused, and Polars' own exceptions for a column problem, such as
-`ColumnNotFoundError`, so a caller's existing handlers catch them.
+**The error's class follows the problem.** Raise `TypeError` for a value
+of the wrong kind, and `ValueError` for an out-of-range value or refused
+combination. Use Polars' own exceptions (such as `ColumnNotFoundError`)
+for column problems so existing caller handlers catch them.
 
 **A warning says what it does to the output.** *Predictions stay withheld
 until …* tells the reader whether to act. A warning with no consequence
@@ -1049,14 +1074,20 @@ another, such as *source*. Only held findings are counted.
 **A file's count of held findings may only fall.** `writing_ratchet.toml`
 records each check's held findings by file and rule, and
 `tests/test_writing_checks.py` holds every count to it. A count above its
-record fails, since the file got worse. A count below it fails too, naming
-the number to record, so the change that made the gain is the one that
-keeps it. `uv run python scripts/writing_checks.py apply` writes that
-number, and never increases a count. A new file fails until `apply` records
-it, so its counts show in the change that adds it. Once a file's rewrite is
-complete, it goes under `[finished]` for that check. There any held finding
-fails, apart from those listed under `[[accepted]]` with the reason a
-reader accepted them.
+record fails, since the file got worse. A count below its record fails as
+well, naming the new lower count so the change that earned the gain keeps
+it. `uv run python scripts/writing_checks.py apply` writes that number,
+and never increases a count. A new file fails until `apply` records it, so
+its counts show in the change that adds it. Once a file's rewrite is
+complete, it goes under `[finished]` for that check. There any held
+finding fails, apart from those listed under `[[accepted]]` with the
+reason a reader accepted them. Both `scripts/writing_checks.py` and
+`scripts/doc_review.py` mask GitHub-native LaTeX math (`$$...$$` display
+blocks and `$...$` inline spans) before running vocabulary and sentence
+checks, while still requiring a prose opener before any display math
+block. They collect guides from both `docs/README.md` and
+`docs/contributing/README.md`, leaving archived records outside the prose
+ratchet.
 
 **A page declares its kind in an HTML comment on its first line**, as
 `<!-- kind: how-to -->`. GitHub does not show the comment, so the
