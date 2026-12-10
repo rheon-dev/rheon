@@ -489,13 +489,17 @@ fn hmm_with_a_shared_covariance_allocates_nothing_a_row() {
 /// certificate's sums (1.518 a row) -- is kept between solves and written
 /// over now (task 415), nothing a row at five and twenty features. What
 /// `ewridge_gram_t10` still allocates is its blocked Gram's merges, not its
-/// solves.
+/// solves. A merge's per-feature columns -- the residue, and the residue,
+/// scatter and means' difference as a feature's own variance takes them --
+/// were four lists a merge when task 602 added the last three (1.190 a
+/// row); they are kept between merges now, the residue's with them (1.105
+/// on arm64, the bound a step above it as before).
 #[test]
 fn ewridge_keeps_its_solves_working_space() {
     for (id, bound, before) in [
         ("ewridge_k5", 0.0, 1.518),
         ("ewridge_k20", 0.0, 1.518),
-        ("ewridge_gram_t10", 1.123, 1.241),
+        ("ewridge_gram_t10", 1.106, 1.241),
     ] {
         let mut run = rheon_bench::model_setup(id);
         let start = calls();
