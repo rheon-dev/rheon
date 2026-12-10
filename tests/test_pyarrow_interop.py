@@ -319,3 +319,109 @@ def test_a_requested_schema_is_taken_when_it_fits_and_never_silently_cast() -> N
     assert out["own"] == 200
     assert out["narrow"][0] == "raised", out
     assert out["int"][0] == "raised", out
+
+
+def test_rheon_cli_stdio_ipc_stream_interop_with_pyarrow(rheon_cli: Path, tmp_path: Path) -> None:
+    """pyarrow writing a multi-batch Arrow IPC stream to `rheon --input -` and
+    reading `rheon --output -`: bit-identical to `ModelBank`, identical saved
+    state bytes, and zero `string_view`/`binary_view` columns in the schema."""
+    cfg = tmp_path / "job.toml"
+    state = tmp_path / "cli.state"
+    cfg.write_text(
+        "input = '-'\n"
+        "output = '-'\n"
+        "input_format = 'ipc_stream'\n"
+        "output_format = 'ipc_stream'\n"
+        "output_layout = 'flat'\n\n"
+        "[[specs]]\n"
+        "name = 'm'\n"
+        "targets = ['y']\n"
+        "features = ['x0', 'x1']\n"
+        "group = 'g'\n"
+        "clock = 't'\n"
+        "half_life = 40.0\n"
+        "gap_cap = 10.0\n"
+        "min_weight = 5.0\n"
+        "max_rows_between_coefs = 10\n"
+        "[specs.model]\n"
+        "type = 'ewridge'\n",
+        encoding="utf-8",
+    )
+    out = _child(
+        f"""
+        import io, subprocess
+        import pyarrow.ipc as pa_ipc
+
+        spec = po.spec.ewridge(
+            "m", targets=["y"], features=["x0", "x1"], group="g", clock="t",
+            half_life=40.0, gap_cap=10.0, min_weight=5.0, max_rows_between_coefs=10,
+        )
+        bank = po.ModelBank([spec])
+        expected = bank.fit_predict(df)["m"].struct.unnest()
+        expected_state = bank.save_bytes()
+
+        tbl = df.to_arrow()
+        buf = io.BytesIO()
+        with pa_ipc.new_stream(buf, tbl.schema) as writer:
+            for start in range(0, tbl.num_rows, 53):
+                writer.write_table(tbl.slice(start, 53))
+
+        proc = subprocess.run(
+            [
+                {str(rheon_cli)!r},
+                "--config", {str(cfg)!r},
+                "--save-state", {str(state)!r},
+                "--quiet",
+            ],
+            input=buf.getvalue(),
+            capture_output=True,
+            check=False,
+        )
+        assert proc.returncode == 0, proc.stderr.decode("utf-8", errors="replace")
+        assert proc.stderr == b"", proc.stderr
+
+        reader = pa_ipc.open_stream(io.BytesIO(proc.stdout))
+        def has_view(dt):
+            if pa.types.is_string_view(dt) or pa.types.is_binary_view(dt):
+                return True
+            if pa.types.is_dictionary(dt):
+                return has_view(dt.value_type)
+            if (
+                pa.types.is_list(dt)
+                or pa.types.is_large_list(dt)
+                or pa.types.is_fixed_size_list(dt)
+            ):
+                return has_view(dt.value_type)
+            if pa.types.is_struct(dt):
+                return any(has_view(dt.field(i).type) for i in range(dt.num_fields))
+            return False
+
+        view_fields = [f.name for f in reader.schema if has_view(f.type)]
+        out_tbl = reader.read_all()
+        out_tbl.validate(full=True)
+        got = pl.from_arrow(out_tbl)
+        assert isinstance(got, pl.DataFrame)
+
+        wr_type = str(reader.schema.field("m.withheld_reason").type)
+        wr_cast = out_tbl["m.withheld_reason"].cast(pa.string())
+        wr_ok = pl.Series(wr_cast).equals(
+            expected["withheld_reason"].cast(pl.String), null_equal=True
+        )
+        floats_ok = all(
+            got[f"m.{{c}}"].equals(expected[c], null_equal=True)
+            for c in ("pred_y", "resid_y", "weight_sum", "settled_frac", "coef", "support_coef")
+        )
+        state_ok = open({str(state)!r}, "rb").read() == expected_state
+
+        result["rows"] = out_tbl.num_rows
+        result["view_fields"] = view_fields
+        result["wr_type"] = wr_type
+        result["wr_ok"] = wr_ok
+        result["floats_ok"] = floats_ok
+        result["state_ok"] = state_ok
+        """
+    )
+    assert out["rows"] == 200
+    assert out["view_fields"] == []
+    assert out["wr_type"] == "large_string"
+    assert out["wr_ok"] and out["floats_ok"] and out["state_ok"], out

@@ -116,6 +116,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::lattice;
 use super::start::{Likelihood, Start, kappa_after};
 use super::t_fit::TStatus;
 #[cfg(test)]
@@ -164,6 +165,8 @@ pub(super) trait Family4 {
     /// coordinates `natural(θ)`, and `∂ natural/∂θ` at `θ`: [`Family4::eval`]
     /// in two parts, so a sum over many rows maps the coordinates once.
     fn eval_natural(y: f64, natural: &Theta) -> (f64, [f64; 4]);
+    /// `(F(x), S(x))` in natural coordinates, exact in both tails.
+    fn cdf_sf_natural(x: f64, natural: &Theta) -> (f64, f64);
     fn jacobian_at(theta: &Theta) -> [[f64; 4]; 4];
     /// The expected information per unit weight at `θ`, packed; `None` where
     /// it is not finite.
@@ -354,6 +357,139 @@ impl<F: Family4> Likelihood<4, 10> for Likelihood4<F> {
             }
         }
         let g: [f64; 4] = std::array::from_fn(|c| (0..4).map(|r| j[r][c] * g[r]).sum());
+        (ll.is_finite() && g.iter().all(|v| v.is_finite())).then_some((ll, g))
+    }
+
+    fn limit_edges(&self) -> Vec<(usize, bool, bool)> {
+        vec![(2, true, true), (3, F::LO_IS_LIMIT, true)]
+    }
+}
+
+/// Interval log-probability and score in `φ` for a four-parameter family at
+/// lattice step `h`, mapping to natural coordinates once.
+fn eval_lattice_4<F: Family4>(y: f64, phi: &Theta, h: f64) -> Option<(f64, [f64; 4])> {
+    let nat = F::natural(phi);
+    if !nat.iter().all(|v| v.is_finite()) {
+        return None;
+    }
+    let scale_hint = libm::exp(phi[1]);
+    if !(scale_hint > 0.0 && scale_hint.is_finite()) {
+        return None;
+    }
+    let half = 0.5 * h;
+    let (ll, g_nat) = lattice::interval_eval(
+        y - half,
+        y + half,
+        &[],
+        scale_hint,
+        |x| F::cdf_sf_natural(x, &nat),
+        |x| Some(F::eval_natural(x, &nat)),
+    )?;
+    let j = F::jacobian_at(phi);
+    let g: [f64; 4] = std::array::from_fn(|c| (0..4).map(|r| j[r][c] * g_nat[r]).sum());
+    (ll.is_finite() && g.iter().all(|v| v.is_finite())).then_some((ll, g))
+}
+
+/// Phase-averaged lattice expected Fisher information in `φ` for a
+/// four-parameter family at lattice step `h`.
+fn info_lattice_4<F: Family4>(phi: &Theta, h: f64) -> Option<Packed> {
+    let nat = F::natural(phi);
+    if !nat.iter().all(|v| v.is_finite()) {
+        return None;
+    }
+    let scale_hint = libm::exp(phi[1]);
+    if !(scale_hint > 0.0 && scale_hint.is_finite()) {
+        return None;
+    }
+    if h < lattice::FINE_RATIO * scale_hint {
+        return F::info(phi);
+    }
+    let j = F::jacobian_at(phi);
+    lattice::phase_avg_info(
+        phi[0],
+        scale_hint,
+        h,
+        [0.0; 10],
+        |y| {
+            let half = 0.5 * h;
+            let (ll, g_nat) = lattice::interval_eval(
+                y - half,
+                y + half,
+                &[],
+                scale_hint,
+                |x| F::cdf_sf_natural(x, &nat),
+                |x| Some(F::eval_natural(x, &nat)),
+            )?;
+            let g: [f64; 4] = std::array::from_fn(|c| (0..4).map(|r| j[r][c] * g_nat[r]).sum());
+            (ll.is_finite() && g.iter().all(|v| v.is_finite())).then_some((ll, g))
+        },
+        |x| F::cdf_sf_natural(x, &nat),
+        |x| {
+            let (_, g_nat) = F::eval_natural(x, &nat);
+            let g: [f64; 4] = std::array::from_fn(|c| (0..4).map(|r| j[r][c] * g_nat[r]).sum());
+            g.iter().all(|v| v.is_finite()).then_some(g)
+        },
+    )
+}
+
+struct Likelihood4Lattice<F> {
+    h: f64,
+    _marker: std::marker::PhantomData<F>,
+}
+
+impl<F: Family4> Likelihood<4, 10> for Likelihood4Lattice<F> {
+    fn ll_score(&self, y: f64, theta: &Theta) -> Option<(f64, [f64; 4])> {
+        eval_lattice_4::<F>(y, theta, self.h)
+    }
+
+    fn info(&self, theta: &Theta) -> Option<Packed> {
+        info_lattice_4::<F>(theta, self.h)
+    }
+
+    fn shape_box(&self) -> (Theta, Theta) {
+        ([0.0, 0.0, -F::SKEW, F::LO], [0.0, 0.0, F::SKEW, F::HI])
+    }
+
+    fn guess(&self, loc: f64, sd: f64) -> Option<Theta> {
+        if !(sd > 0.0 && sd.is_finite()) {
+            return None;
+        }
+        let s = sd.max(0.25 * self.h);
+        F::start(loc, s * s)
+    }
+
+    fn pinned(&self, _theta: &Theta) -> Vec<[f64; 4]> {
+        vec![[0.0, 1.0, 0.0, 0.0]]
+    }
+
+    fn total(&self, rows: &[[f64; 2]], theta: &Theta) -> Option<(f64, [f64; 4])> {
+        let nat = F::natural(theta);
+        if !nat.iter().all(|v| v.is_finite()) {
+            return None;
+        }
+        let scale_hint = libm::exp(theta[1]);
+        if !(scale_hint > 0.0 && scale_hint.is_finite()) {
+            return None;
+        }
+        let j = F::jacobian_at(theta);
+        let half = 0.5 * self.h;
+        let mut ll = 0.0;
+        let mut g_nat = [0.0; 4];
+        for r in rows {
+            let (l, s) = lattice::interval_eval(
+                r[0] - half,
+                r[0] + half,
+                &[],
+                scale_hint,
+                |x| F::cdf_sf_natural(x, &nat),
+                |x| Some(F::eval_natural(x, &nat)),
+            )?;
+            ll += r[1] * l;
+            for (gk, sk) in g_nat.iter_mut().zip(&s) {
+                *gk += r[1] * sk;
+            }
+        }
+        let g: [f64; 4] = std::array::from_fn(|c| (0..4).map(|r| j[r][c] * g_nat[r]).sum());
         (ll.is_finite() && g.iter().all(|v| v.is_finite())).then_some((ll, g))
     }
 
@@ -560,6 +696,128 @@ impl Fit4 {
         // (`trusted` has the scheme). The row's own curvature is the
         // expected information: in the stepped coordinates the observed
         // would take the map's second derivatives as well.
+        let moved = (info.map(|v| v * st.w_t), st.info.map(|v| v * st.w_t));
+        let row = Row {
+            step: delta(&cur),
+            w,
+            score: e.1,
+            curvature: info,
+            moved: Some(moved),
+        };
+        st.theta = cur;
+        st.info = info;
+        st.trusted().take(&row, &cur, &info);
+    }
+
+    /// The start under lattice `resolution = h`.
+    #[allow(clippy::neg_cmp_op_on_partial_ord)]
+    pub(super) fn try_start_lattice<F: Family4>(
+        &mut self,
+        y: f64,
+        w: f64,
+        bound: usize,
+        m: &EwDiag,
+        floc: Option<f64>,
+        h: f64,
+    ) -> bool {
+        self.start.push(y, w, bound);
+        if !(lm_statistic(m, self.s3, self.s4, self.kappa, floc.is_some()) > LM_95) {
+            return false;
+        }
+        let lik = Likelihood4Lattice::<F> {
+            h,
+            _marker: std::marker::PhantomData,
+        };
+        let Some((theta, info)) = self.start.fit(&lik, floc) else {
+            return false;
+        };
+        self.fit = Some(State4 {
+            theta,
+            info,
+            anchor: theta,
+            g_t: [0.0; 4],
+            c_t: [0.0; 10],
+            w_t: 0.0,
+        });
+        self.start = Start::default();
+        true
+    }
+
+    /// Learn `y` under lattice `resolution = h` by Fisher scoring.
+    #[allow(clippy::neg_cmp_op_on_partial_ord)]
+    pub(super) fn learn_lattice<F: Family4>(
+        &mut self,
+        y: f64,
+        w: f64,
+        w_before: f64,
+        fixed_loc: bool,
+        h: f64,
+    ) {
+        let Some(st) = &mut self.fit else { return };
+        let Some((ll0, sc0)) = eval_lattice_4::<F>(y, &st.theta, h) else {
+            return;
+        };
+        let theta = st.theta;
+        let i_prev = full(&st.info);
+        let prior = scaled(&i_prev, w_before);
+        let metric = scaled(&i_prev, w_before + w);
+        let delta = |c: &Theta| [0, 1, 2, 3].map(|k| c[k] - theta[k]);
+        let value = |ll: f64, c: &Theta| {
+            let d = delta(c);
+            w * ll - 0.5 * dot(&d, &mat_vec(&prior, &d))
+        };
+        let mut cur = theta;
+        let mut e = (ll0, sc0);
+        let mut val = value(e.0, &cur);
+        for _ in 0..MAX_NEWTON {
+            let hd = mat_vec(&prior, &delta(&cur));
+            let gr = [0, 1, 2, 3].map(|k| w * e.1[k] - hd[k]);
+            let free = free_at::<F>(&cur, &gr, fixed_loc);
+            let (lo, hi) = (
+                [f64::NEG_INFINITY, f64::NEG_INFINITY, -F::SKEW, F::LO],
+                [f64::INFINITY, f64::INFINITY, F::SKEW, F::HI],
+            );
+            let Some((step, _)) =
+                trusted::step_in_box(&cur, &lo, &hi, free, |f| solve(&metric, &gr, f))
+            else {
+                break;
+            };
+            let dec = dot(&step, &gr);
+            if dec.is_nan() || 0.5 * dec <= 1e-15 * w {
+                break;
+            }
+            let mut t = 1.0;
+            let mut moved = false;
+            while t >= MIN_STEP {
+                let mut c = [0, 1, 2, 3].map(|k| cur[k] + t * step[k]);
+                c[2] = c[2].clamp(-F::SKEW, F::SKEW);
+                c[3] = c[3].clamp(F::LO, F::HI);
+                if let Some(ec) = eval_lattice_4::<F>(y, &c, h) {
+                    let v = value(ec.0, &c);
+                    if v > val {
+                        cur = c;
+                        val = v;
+                        e = ec;
+                        moved = true;
+                        break;
+                    }
+                }
+                t *= 0.5;
+            }
+            if !moved {
+                break;
+            }
+        }
+        let (cur, info) = match info_lattice_4::<F>(&cur, h) {
+            Some(i) => (cur, i),
+            None => match eval_lattice_4::<F>(y, &theta, h) {
+                Some(e0) => {
+                    e = e0;
+                    (theta, st.info)
+                }
+                None => return,
+            },
+        };
         let moved = (info.map(|v| v * st.w_t), st.info.map(|v| v * st.w_t));
         let row = Row {
             step: delta(&cur),

@@ -64,6 +64,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::super::lattice;
 use super::super::start::{Likelihood, Start, kappa_after};
 use super::super::trusted::{
     self, Row, Trusted, dot, first_order_location, mat_vec, solve, step_in_box,
@@ -269,6 +270,80 @@ impl Likelihood<3, 6> for GedLikelihood {
     }
 }
 
+/// GED interval log-probability and score at `y` under lattice step `h`,
+/// splitting at `loc` (where `ν ≤ 1` has a cusp in the continuous density).
+fn eval_lattice(y: f64, theta: &[f64; 3], h: f64) -> Option<(f64, [f64; 3])> {
+    let [loc, ln_s, nu] = *theta;
+    let s = libm::exp(ln_s);
+    if !(s > 0.0 && s.is_finite()) {
+        return None;
+    }
+    let half = 0.5 * h;
+    lattice::interval_eval(
+        y - half,
+        y + half,
+        &[loc],
+        s,
+        |x| super::cdf_sf((x - loc) / s, nu),
+        |x| eval(x, theta),
+    )
+}
+
+/// Phase-averaged lattice expected Fisher information of GED at `theta` and
+/// step `h`, per unit weight.
+fn info_lattice(theta: &[f64; 3], h: f64) -> Option<[f64; 6]> {
+    let [loc, ln_s, nu] = *theta;
+    let s = libm::exp(ln_s);
+    if !(s > 0.0 && s.is_finite()) {
+        return None;
+    }
+    let cont = info_at(1.0, theta);
+    lattice::phase_avg_info(
+        loc,
+        s,
+        h,
+        cont,
+        |y| eval_lattice(y, theta, h),
+        |x| super::cdf_sf((x - loc) / s, nu),
+        |x| eval(x, theta).map(|(_, g)| g),
+    )
+}
+
+struct GedLatticeLikelihood {
+    h: f64,
+}
+
+impl Likelihood<3, 6> for GedLatticeLikelihood {
+    fn ll_score(&self, y: f64, theta: &[f64; 3]) -> Option<(f64, [f64; 3])> {
+        eval_lattice(y, theta, self.h)
+    }
+
+    fn info(&self, theta: &[f64; 3]) -> Option<[f64; 6]> {
+        info_lattice(theta, self.h)
+    }
+
+    fn shape_box(&self) -> ([f64; 3], [f64; 3]) {
+        ([0.0, 0.0, NU_MIN], [0.0, 0.0, NU_MAX])
+    }
+
+    fn guess(&self, loc: f64, sd: f64) -> Option<[f64; 3]> {
+        if !(sd > 0.0 && sd.is_finite()) {
+            return None;
+        }
+        let s = sd.max(0.25 * self.h);
+        let th = [loc, libm::log(s) + ln_scale_per_sigma(NU_START), NU_START];
+        th.iter().all(|v| v.is_finite()).then_some(th)
+    }
+
+    fn pinned(&self, _theta: &[f64; 3]) -> Vec<[f64; 3]> {
+        vec![[0.0, 1.0, 0.0]]
+    }
+
+    fn limit_edges(&self) -> Vec<(usize, bool, bool)> {
+        vec![(2, false, true)]
+    }
+}
+
 impl GedFit {
     /// The start's buffer, whose rows the group's cap bounds
     /// ([`super::DistFitCfg::start_rows`]).
@@ -460,6 +535,158 @@ impl GedFit {
         };
         st.theta = cur;
         st.trusted().take(&row, &cur, &info_at(1.0, &cur));
+    }
+
+    /// The start under lattice `resolution = h`.
+    pub(in crate::dist_fit) fn try_start_lattice(
+        &mut self,
+        y: f64,
+        w: f64,
+        bound: usize,
+        floc: Option<f64>,
+        h: f64,
+    ) -> bool {
+        self.start.push(y, w, bound);
+        let lik = GedLatticeLikelihood { h };
+        let Some((theta, _)) = self.start.fit(&lik, floc) else {
+            return false;
+        };
+        self.fit = Some(GedState {
+            theta,
+            anchor: theta,
+            g_t: [0.0; 3],
+            c_t: [0.0; 6],
+            w_t: 0.0,
+        });
+        self.start = Start::default();
+        true
+    }
+
+    /// Learn `y` under lattice `resolution = h` by Fisher scoring.
+    pub(in crate::dist_fit) fn learn_lattice(
+        &mut self,
+        y: f64,
+        w: f64,
+        w_before: f64,
+        fixed_loc: bool,
+        h: f64,
+    ) {
+        let Some(st) = &mut self.fit else { return };
+        let Some(mut e) = eval_lattice(y, &st.theta, h) else {
+            return;
+        };
+        let Some(i_old) = info_lattice(&st.theta, h) else {
+            return;
+        };
+        let i_old_m = full(&i_old);
+        let prior = i_old_m.map(|r| r.map(|v| v * w_before));
+        let metric = i_old_m.map(|r| r.map(|v| v * (w_before + w)));
+        let theta = st.theta;
+        let mut cur = theta;
+        let delta = |c: &[f64; 3]| [0, 1, 2].map(|k| c[k] - theta[k]);
+        let value = |ll: f64, c: &[f64; 3]| {
+            let d = delta(c);
+            let hd = mat_vec(&prior, &d);
+            w * ll - 0.5 * dot(&d, &hd)
+        };
+        let mut val = value(e.0, &cur);
+        for _ in 0..MAX_NEWTON {
+            let hd = mat_vec(&prior, &delta(&cur));
+            let gr = [0, 1, 2].map(|k| w * e.1[k] - hd[k]);
+            let mut free = [!fixed_loc, true, true];
+            if (cur[2] <= NU_MIN && gr[2] <= 0.0) || (cur[2] >= NU_MAX && gr[2] >= 0.0) {
+                free[2] = false;
+            }
+            let (lo, hi) = (
+                [f64::NEG_INFINITY, f64::NEG_INFINITY, NU_MIN],
+                [f64::INFINITY, f64::INFINITY, NU_MAX],
+            );
+            let Some((step, _)) = step_in_box(&cur, &lo, &hi, free, |f| solve(&metric, &gr, f))
+            else {
+                break;
+            };
+            let dec = dot(&step, &gr);
+            if dec.is_nan() || 0.5 * dec <= 1e-15 * w {
+                break;
+            }
+            let mut t = 1.0;
+            let mut moved = false;
+            while t >= MIN_STEP {
+                let mut c = [0, 1, 2].map(|k| cur[k] + t * step[k]);
+                c[2] = c[2].clamp(NU_MIN, NU_MAX);
+                if let Some(ec) = eval_lattice(y, &c, h) {
+                    let v = value(ec.0, &c);
+                    if v > val {
+                        cur = c;
+                        val = v;
+                        e = ec;
+                        moved = true;
+                        break;
+                    }
+                }
+                t *= 0.5;
+            }
+            if !moved {
+                break;
+            }
+        }
+        let (cur, i_new) = match info_lattice(&cur, h) {
+            Some(i) => (cur, i),
+            None => match eval_lattice(y, &theta, h) {
+                Some(e0) => {
+                    e = e0;
+                    (theta, i_old)
+                }
+                None => return,
+            },
+        };
+        let row = Row {
+            step: delta(&cur),
+            w,
+            score: e.1,
+            curvature: i_new,
+            moved: Some((i_new.map(|v| v * st.w_t), i_old.map(|v| v * st.w_t))),
+        };
+        st.theta = cur;
+        st.trusted().take(&row, &cur, &i_new);
+    }
+
+    /// Standing under lattice `resolution = h`.
+    pub(in crate::dist_fit) fn status_lattice(
+        &self,
+        w_sum: f64,
+        fixed_loc: bool,
+        h: f64,
+    ) -> GedStatus {
+        let Some(st) = &self.fit else {
+            return GedStatus::NotConverged;
+        };
+        let Some(info) = info_lattice(&st.theta, h) else {
+            return GedStatus::NotConverged;
+        };
+        let nu = st.theta[2];
+        let (l0, h0) = if fixed_loc {
+            (st.theta[0], st.theta[0])
+        } else {
+            (f64::NEG_INFINITY, f64::INFINITY)
+        };
+        let bounds = ([l0, f64::NEG_INFINITY, NU_MIN], [h0, f64::INFINITY, NU_MAX]);
+        if !trusted::converged_in(
+            &st.g_t, st.w_t, &info, w_sum, self.kappa, &st.theta, &bounds,
+        ) {
+            return GedStatus::NotConverged;
+        }
+        let m = full(&info);
+        let all = [!fixed_loc, true, true];
+        let Some(col) = solve(&m, &[0.0, 0.0, 1.0], all) else {
+            return GedStatus::ShapeUnidentified;
+        };
+        let var = col[2] * self.kappa;
+        if var > 0.0 && (nu - 2.0) * (nu - 2.0) > WALD_95 * var {
+            GedStatus::Identified
+        } else {
+            GedStatus::ShapeUnidentified
+        }
     }
 
     /// The fit's standing, read against the target's weight `w_sum`: the

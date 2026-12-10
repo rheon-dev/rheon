@@ -323,11 +323,16 @@ impl Grid {
 
 /// The distribution function at `x`.
 pub(super) fn cdf(x: f64, theta: &Theta) -> f64 {
+    cdf_sf(x, theta).0
+}
+
+/// `(F(x), S(x))`, exact in both tails.
+pub(super) fn cdf_sf(x: f64, theta: &Theta) -> (f64, f64) {
     let g = Grid::of(theta);
     let tau = libm::asinh((x - theta[0]) / libm::exp(theta[1]));
     match g.tail(tau) {
-        (p, true) => p,
-        (p, false) => 1.0 - p,
+        (p, true) => (p, 1.0 - p),
+        (p, false) => (1.0 - p, p),
     }
 }
 
@@ -718,6 +723,10 @@ impl<const MEAN: bool> Family4 for NigFamily<MEAN> {
 
     fn eval_natural(y: f64, natural: &Theta) -> (f64, [f64; 4]) {
         (log_density(y, natural), scores(y, natural))
+    }
+
+    fn cdf_sf_natural(x: f64, natural: &Theta) -> (f64, f64) {
+        cdf_sf(x, natural)
     }
 
     fn jacobian_at(phi: &Theta) -> [[f64; 4]; 4] {

@@ -258,6 +258,7 @@
     quantiles = None
     es_levels = None
     floc = None
+    resolution = None
     common
   ew_class:
     name
@@ -4166,7 +4167,7 @@
   holt.seasonal: add, mul
   holt.start: heuristic, known, warm
   garch.dist: normal, skewt, t
-  dist_fit.family: ged, johnsonsu, nig, normal, skewt, t
+  dist_fit.family: gamma, ged, johnsonsu, lognormal, nig, normal, skewt, t, weibull
   dcc.margins: garch, none
   dcc.vol: egarch, figarch, garch, gjr
   dcc.dist: normal, skewt, t
@@ -4251,11 +4252,11 @@
   rp.ops.ewm_sum(reverse=True).closed: both, left, none, right
   rp.ops.ewm_sum(reverse=True).partial: drop, keep, null
   withheld_reason: Categorical
-  toml.input_format: csv, ipc, ndjson, parquet
-  toml.output_format: csv, ipc, ndjson, parquet
+  toml.input_format: csv, ipc, ipc_stream, ndjson, parquet
+  toml.output_format: csv, ipc, ipc_stream, ndjson, parquet
   toml.output_layout: flat, struct
-  cli --input-format: csv, ipc, ndjson, parquet
-  cli --output-format: csv, ipc, ndjson, parquet
+  cli --input-format: csv, ipc, ipc_stream, ndjson, parquet
+  cli --output-format: csv, ipc, ipc_stream, ndjson, parquet
   cli --output-layout: flat, struct
 
 [toml keys]  # read from the refusal of a key the table has not got: a key added, renamed or removed is a diff here; the run config's keys need the CLI
@@ -4373,7 +4374,7 @@
     ddsketch: closed, max_state_bytes, quantiles, relative_accuracy, window_rows, window_size
     deco: alpha, beta, blocks, dynamics, level
     dependence: bin_edges, bin_rule, bin_warm_rows, bin_warm_span, bins, closed, max_state_bytes, measures, rank_every, rank_every_rows, target_bin_edges, target_bins, window_rows, window_size
-    dist_fit: es_levels, family, floc, quantiles
+    dist_fit: es_levels, family, floc, quantiles, resolution
     ew_class: classes, closed, covariance_type, max_rows_between_snapshots, precision_prior, priors, reg_param, shrinkage, shrinkage_target, snapshot_every, var_smoothing, window_budget, window_size
     ew_cov: bias, closed, gram_threads, lags, mahal_quantiles, max_rows_between_pcas, max_rows_between_snapshots, pca, pca_every, precision_prior, shrinkage, shrinkage_target, snapshot_every, stats, window_budget, window_size
     ewm_moments: bias, emit_se, kind, lag_tolerance, max_state_bytes, terms, window_rows, window_size

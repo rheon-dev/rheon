@@ -207,8 +207,14 @@ const AUDIT: &[Entry] = &[
     Entry {
         path: "rheon-core/src/dist_fit/fit4.rs",
         case: Case::DiscreteOutcome,
-        fns: &["sqrt"],
+        fns: &["exp", "sqrt"],
         note: "four-parameter start optimizer stop (Case 1) + recursive Fisher state (Case 2)",
+    },
+    Entry {
+        path: "rheon-core/src/dist_fit/gamma.rs",
+        case: Case::DiscreteOutcome,
+        fns: &["ceil", "exp", "log", "log1p", "sqrt"],
+        note: "Gamma MLE shape solver, density, and lattice start/Fisher steps (Case 1 + Case 2)",
     },
     Entry {
         path: "rheon-core/src/dist_fit/ged.rs",
@@ -229,6 +235,18 @@ const AUDIT: &[Entry] = &[
             "asinh", "ceil", "cosh", "exp", "expm1", "log", "log1p", "sinh", "sqrt",
         ],
         note: "Johnson SU density/scores for start optimizer (Case 1) + recursive Fisher state (Case 2)",
+    },
+    Entry {
+        path: "rheon-core/src/dist_fit/lattice.rs",
+        case: Case::DiscreteOutcome,
+        fns: &["ceil", "exp", "log", "sqrt"],
+        note: "lattice interval likelihood start optimizer (Case 1) + recursive Fisher state (Case 2)",
+    },
+    Entry {
+        path: "rheon-core/src/dist_fit/lognormal.rs",
+        case: Case::DiscreteOutcome,
+        fns: &["exp", "log", "sqrt"],
+        note: "lognormal density/scores and lattice start optimizer (Case 1) + recursive Fisher state (Case 2)",
     },
     Entry {
         path: "rheon-core/src/dist_fit/nig.rs",
@@ -267,6 +285,12 @@ const AUDIT: &[Entry] = &[
         case: Case::DiscreteOutcome,
         fns: &["exp", "log"],
         note: "Student-t fit start optimizer (Case 1) + recursive Fisher state (Case 2)",
+    },
+    Entry {
+        path: "rheon-core/src/dist_fit/weibull.rs",
+        case: Case::DiscreteOutcome,
+        fns: &["exp", "expm1", "log", "log1p", "sqrt"],
+        note: "Weibull density/scores and start optimizer (Case 1) + recursive Fisher state (Case 2)",
     },
     Entry {
         path: "rheon-core/src/drift/adwin.rs",

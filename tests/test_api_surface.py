@@ -1414,6 +1414,7 @@ def _cli_refusal(cli: Path, config: str, args: list[str] | None = None) -> str:
 _WRITERS: dict[str, Callable[[pl.DataFrame, Path], None]] = {
     "parquet": lambda df, p: df.write_parquet(p),
     "ipc": lambda df, p: df.write_ipc(p),
+    "ipc_stream": lambda df, p: df.write_ipc_stream(p),
     "csv": lambda df, p: df.write_csv(p),
     "ndjson": lambda df, p: df.write_ndjson(p),
 }

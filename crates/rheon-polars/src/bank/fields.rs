@@ -2024,6 +2024,7 @@ fn output_index_base(spec: &Spec) -> Vec<FieldMeta> {
         family,
         quantiles,
         es_levels,
+        resolution,
         ..
     } = &spec.model
     {
@@ -2037,7 +2038,7 @@ fn output_index_base(spec: &Spec) -> Vec<FieldMeta> {
         // own fields here.
         let core_family = rheon_core::DistFamily::from_name(family.as_deref().unwrap_or("normal"))
             .expect("dist_fit_cfg refuses a family name no family has");
-        let reasons: Vec<String> = crate::stream::dist_withheld(core_family)
+        let reasons: Vec<String> = crate::stream::dist_withheld(core_family, resolution.is_some())
             .iter()
             .map(|r| r.to_string())
             .collect();

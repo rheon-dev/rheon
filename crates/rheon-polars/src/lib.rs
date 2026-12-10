@@ -83,6 +83,8 @@ pub use arrow::{
 #[doc(hidden)]
 pub use bars::{AggKind, AggSpec, Bars, BarsConfig, Threshold as BarThreshold};
 pub use checksum::reseal;
+#[doc(hidden)]
+pub use polars_arrow;
 // The Arrow types an `ArrowChunk` is built from and a `fit_predict_arrow`
 // result is read as, plus the C Data Interface export a binding layer hands
 // to a consumer. Re-exported so that feeding the bank as Arrow needs no
@@ -119,7 +121,7 @@ pub use rheon_core;
 pub use rows::{FeatureCol, FeatureCols, FeatureRows};
 pub use runner::{
     DEFAULT_CHUNK_SIZE, Format, Input, Output, OutputLayout, RENAMED_RUN_KEYS, RunConfig,
-    RunOptions, RunStats, csv_flat, name_renamed_run_key, run, run_config, run_config_on,
+    RunOptions, RunStats, csv_flat, is_stdio, name_renamed_run_key, run, run_config, run_config_on,
     run_config_on_reported, run_config_reported, url_scheme, write_frame,
 };
 pub use span::{Span, SpanList, format_duration, parse_duration, seconds_of};

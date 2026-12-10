@@ -16,11 +16,12 @@ Before you start, make sure you have:
 `dist_fit` fits each target independently by exponentially weighted maximum likelihood so recent observations carry more weight under decay. Every output field on a row is evaluated from the prior fit before learning that row.
 
 1. **List target columns in `targets`.**
-2. **Choose `family` to match the tail shape.** Keep `"normal"` for Gaussian tails. Use `"t"` (Student's t) for symmetric heavy tails—its learned degrees of freedom `df_<t>` shrink as tails thicken. Use `"skewt"`, `"johnsonsu"`, or `"nig"` for skewed heavy tails, and `"ged"` when tails may be lighter than normal.
+2. **Choose `family` to match the support and the tail shape.** Keep `"normal"` for Gaussian tails. Use `"t"` (Student's t) for symmetric heavy tails—its learned degrees of freedom `df_<t>` shrink as tails thicken. Use `"skewt"`, `"johnsonsu"`, or `"nig"` for skewed heavy tails, and `"ged"` when tails may be lighter than normal. For positive series such as durations, volumes, or spreads, use `"lognormal"`, `"gamma"`, or `"weibull"`, whose lower bound is `floc` (`0.0` by default).
 3. **Request tail levels with `quantiles` and `es_levels`.** Passing `quantiles=[0.01]` writes the 1% quantile `q0.01_<t>`, and `es_levels=[0.01]` writes the lower-tail expected shortfall `es0.01_<t>` (mean of values below that quantile).
-4. **Fix location with `floc=0.0` when the true mean is known to be `0`** (such as daily asset returns), focusing estimation on scale and tail shape.
-5. **Set `half_life` in rows or clock units** so the fitted distribution adapts when volatility or tail shape shifts.
-6. **Run the query and inspect per-target fields.** Non-normal families buffer startup rows (roughly `30` to `50` equal-weight rows, bounded by `max_state_bytes`) and withhold outputs as `not_converged` until the start converges. While the data cannot separate the tails from Gaussian, shape fields stay withheld as `shape_unidentified` and `loc_<t>`/`scale_<t>` report the exact normal fit.
+4. **Fix location with `floc=0.0` when the true mean is known to be `0`** (such as daily asset returns), focusing estimation on scale and tail shape. On `"lognormal"`, `"gamma"`, and `"weibull"`, `floc` is the lower bound of the support: a row of positive weight at or below it is refused, except that `y == floc` is legal under `resolution`.
+5. **Give `resolution` for targets on a tick grid.** `resolution=tick` fits the interval likelihood `F(y + tick/2) − F(y − tick/2)` instead of a continuous density, writes the mid-PIT to `pit_<t>` and the interval's log probability to `log_score_<t>` (not comparable with a continuous fit's log density), and keeps `quantiles` and `es_levels` on the continuous scale.
+6. **Set `half_life` in rows or clock units** so the fitted distribution adapts when volatility or tail shape shifts.
+7. **Run the query and inspect per-target fields.** Every family fitted by iterated likelihood (`"t"`, `"skewt"`, `"ged"`, `"johnsonsu"`, `"nig"`, `"weibull"`, or any family under `resolution`) buffers startup rows (roughly `30` to `50` equal-weight rows, bounded by `max_state_bytes`) and withholds outputs as `not_converged` until the start converges. While the data cannot separate the tails from Gaussian, shape fields stay withheld as `shape_unidentified` and `loc_<t>`/`scale_<t>` report the exact normal fit.
 
 This recipe simulates `20,000` returns from Student's t with `4` degrees of freedom whose scale doubles at row `10,000`, comparing `family="normal"` against `family="t"` at a `1,000`-row half-life:
 
@@ -132,6 +133,7 @@ t: share below its 1% quantile 0.0121, mean log score 2.645
 | `not_converged` flickers intermittently across calm stretches | `half_life` is too short, so sampling noise keeps tripping the convergence guard | increase `half_life` (at `20` rows `t` withholds roughly a tenth of rows; at `200`, almost none) |
 | `es<level>_<t>` is null with `withheld_reason_<t>` `infinite` | under `t` at `df_<t> = 1`, the tail expectation diverges | read the quantile instead, or choose a lighter-tailed family |
 | `degenerate_variance` | every learned value was identical (or equal to `floc`), giving zero scale | inspect the input column for constant stretches, or omit `floc` |
+| an error saying a value is outside a positive family's support | a row of positive weight has `y <= floc` (or `y < floc` under `resolution`) | set `floc` below the data, give the row weight `0` to score it without learning it, or set `resolution` when values are rounded to `floc` |
 
 When you want distribution-free quantiles without assuming a parametric family or waiting through `not_converged` recovery, switch to `tdigest` or `ddsketch` in [Track a column's quantiles](track-a-columns-quantiles.md), or use [`ewm_moments`](../models/covariance-and-moments.md#ewm_moments--moments-to-any-order-lagged-or-not) for raw streaming skewness and kurtosis.
 

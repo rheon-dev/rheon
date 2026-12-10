@@ -11,7 +11,7 @@ Prepare the binary, input file, and working directory before creating the TOML c
 
 - The standalone `rheon` binary from the matching GitHub release.
 - [Example data](../EXAMPLE-DATA.md) built in the directory where you run the commands. These examples read `ticks.parquet`, 400 rows ordered by clock `t`.
-- An input file in Parquet, Arrow IPC, CSV, or NDJSON containing every column your specs read, including targets.
+- An input file in Parquet, Arrow IPC (`ipc` or `ipc_stream`), CSV, or NDJSON containing every column your specs read, including targets. You can also pipe an Arrow IPC stream on standard input with `--input - --input-format ipc_stream`, and write to standard output with `--output - --output-format ipc_stream`.
 
 ## Run a bank over a file
 
@@ -97,6 +97,33 @@ rheon --config job.toml --no-output --save-state gram.state
 processed 400 rows (1 chunk), no output
 saved state to gram.state
 ```
+
+## Stream over standard input and standard output
+
+**Pass `--input - --input-format ipc_stream` and `--output - --output-format ipc_stream`
+to pipe an Arrow IPC stream through `rheon` with no files on disk.** Each
+incoming record batch is learned and flushed to standard output immediately, so
+memory stays flat regardless of stream length. Under `--output -`, the summary
+moves to standard error, and `--quiet` omits it so standard output holds only
+Arrow IPC bytes.
+
+```sh
+rheon --config job.toml --input ticks.parquet --output - --output-format ipc_stream --output-layout flat > stream.arrows
+rheon --config job.toml --input - --input-format ipc_stream --output piped.parquet < stream.arrows
+```
+
+```text
+wrote 400 rows (1 chunk) to -
+wrote 400 rows (1 chunk) to piped.parquet
+```
+
+The first command writes an Arrow IPC stream (`ipc_stream`) to standard output
+(its summary line goes to standard error, and `--output-layout flat` avoids a
+column name clash with the downstream `ridge` struct), and the second reads
+that stream back from standard input (`--input -`). Pass `--quiet` when a
+downstream consumer should receive no summary lines on standard error either.
+See [Stream from ClickHouse](stream-from-clickhouse.md) and [Stream from
+kdb+](stream-from-kdb.md) for database pipes.
 
 ## Key parameters
 

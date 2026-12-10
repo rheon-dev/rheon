@@ -103,13 +103,17 @@ pub(crate) fn expected_info(nu: f64) -> [f64; 6] {
 
 /// The standardized GED's distribution function at `z`.
 pub(crate) fn cdf(z: f64, nu: f64) -> f64 {
+    cdf_sf(z, nu).0
+}
+
+/// `(P(Z ≤ z), P(Z > z))` for the standardized GED, exact in both tails.
+pub(crate) fn cdf_sf(z: f64, nu: f64) -> (f64, f64) {
     let g = 1.0 / nu;
-    // The lower tail is ½Q directly: ½ − ½P would cancel to nothing there.
-    let t = power(z, nu);
+    let half_q = 0.5 * gammaincc(g, power(z, nu));
     if z < 0.0 {
-        0.5 * gammaincc(g, t)
+        (half_q, 1.0 - half_q)
     } else {
-        1.0 - 0.5 * gammaincc(g, t)
+        (1.0 - half_q, half_q)
     }
 }
 

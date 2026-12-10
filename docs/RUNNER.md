@@ -68,7 +68,7 @@ Scripts should inspect the exit code to detect success or failure:
 | 1 | run was refused or failed (invalid config, unreadable state, rejected input value, or I/O error). Standard error prints the diagnostic message prefixed with `rheon:` |
 | 2 | command-line parsing failed (unknown flag or missing argument). Standard error prints the usage error |
 
-**Summary lines go to standard output; diagnostics, warnings, timings, and progress go to standard error.** On completion, standard output prints summary lines such as `wrote 400 rows (1 chunk) to fitted.parquet` and `saved state to run.state`. If any spec ends with unready active groups, an additional line lists withheld groups by `withheld_reason` alongside groups dominated by regularization (`support_coef_min < 0.5`). For example, `rheon` prints `spec "ridge": 2 groups whose last row was withheld (below_min_weight 2); 1 group with support_coef_min < 0.5`. Under `group_close`, already-closed groups are excluded because their rows were flushed to `closed_groups` or state and freed from memory. Specs with no unready groups print no extra line.
+**Summary lines go to standard output; diagnostics, warnings, timings, and progress go to standard error.** The exception is `--output -`, which writes the data to standard output: standard output then carries the data stream's bytes alone, and the summary and readiness lines go to standard error, or are left out under `--quiet`. On completion, standard output prints summary lines such as `wrote 400 rows (1 chunk) to fitted.parquet` and `saved state to run.state`. If any spec ends with unready active groups, an additional line lists withheld groups by `withheld_reason` alongside groups dominated by regularization (`support_coef_min < 0.5`). For example, `rheon` prints `spec "ridge": 2 groups whose last row was withheld (below_min_weight 2); 1 group with support_coef_min < 0.5`. Under `group_close`, already-closed groups are excluded because their rows were flushed to `closed_groups` or state and freed from memory. Specs with no unready groups print no extra line.
 
 Standard error carries the interactive progress line on terminals, timing breakdowns requested via `RHEON_TIMING=1`, errors, and [readiness warnings](GLOSSARY.md#warm-up-and-readiness) (which also start with `rheon:`). Always check the exit status rather than assuming non-empty standard error indicates failure.
 
@@ -101,11 +101,11 @@ Command-line flags always take precedence over matching keys in the TOML file:
 | flag | TOML key | description |
 |---|---|---|
 | `--config` | | path to the TOML configuration file (required). Relative paths inside the TOML resolve against the TOML file's directory |
-| `--input` | `input` | input file, glob pattern, or directory to stream |
-| `--output` | `output` | output file to write; cannot be combined with `--no-output` |
+| `--input` | `input` | input file, glob pattern, or directory to stream, or `-` for an Arrow IPC stream on standard input (needs `input_format = "ipc_stream"`) |
+| `--output` | `output` | output file to write, or `-` for standard output (needs `output_format` of `ipc_stream`, `csv`, or `ndjson`); cannot be combined with `--no-output` |
 | `--no-output` | omit `output` | skip per-row output; requires `save_state` or `closed_groups`, and cannot be combined with `--predict` |
-| `--input-format` | `input_format` | input format: `parquet`, `ipc`, `csv`, or `ndjson` (inferred from extension when omitted) |
-| `--output-format` | `output_format` | output format: `parquet`, `ipc`, `csv`, or `ndjson` (inferred from extension when omitted) |
+| `--input-format` | `input_format` | input format: `parquet`, `ipc`, `ipc_stream`, `csv`, or `ndjson` (inferred from extension when omitted) |
+| `--output-format` | `output_format` | output format: `parquet`, `ipc`, `ipc_stream`, `csv`, or `ndjson` (inferred from extension when omitted) |
 | `--output-layout` | `output_layout` | `struct` (default) writes one column per spec; `flat` expands fields into `<spec>.<field>` columns (always used for CSV). Under `flat`, `--dry-run` labels the output `(parquet, flat)` |
 | `--chunk-size` | `chunk_size` | rows processed per chunk (default 100,000) |
 | `--threads` | `threads` | worker threads for the bank (integer from 1 to 1,024, or up to host core count if larger). When omitted, uses `RHEON_MAX_THREADS` or host core count. Output is identical at any count |
@@ -129,7 +129,7 @@ Command-line flags always take precedence over matching keys in the TOML file:
 
 **All paths must point to local files.** Remote URLs such as `https://host/x.parquet` or `s3://bucket/x.parquet` are rejected immediately, including under `--dry-run`. Without that check, Polars' cloud client would retry an unreachable host for up to three minutes. Download remote files beforehand or read them from Python through py-polars. Local `file://` URIs are converted to filesystem paths (`file:///data/x.parquet` becomes `/data/x.parquet`), and Windows drive paths such as `C:\data\x.parquet` are treated as local paths rather than URLs.
 
-The command line reads and writes Parquet, Arrow IPC, CSV, and NDJSON. Formats are inferred from file extensions unless overridden by `--input-format` or `--output-format`, which are required when an extension is ambiguous:
+The command line reads and writes Parquet, Arrow IPC files, Arrow IPC streams, CSV, and NDJSON. Formats are inferred from file extensions (`.parquet`/`.pq`, `.ipc`/`.arrow`/`.feather`, `.arrows` for `ipc_stream`, `.csv`, `.ndjson`/`.jsonl`) unless overridden by `--input-format` or `--output-format`, which are required when an extension is ambiguous:
 
 ```sh
 rheon --config job.toml --input today.csv --output scored.ndjson
@@ -140,6 +140,8 @@ rheon --config job.toml --input feed.dat --input-format ipc --output out.parquet
 wrote 400 rows (1 chunk) to scored.ndjson
 wrote 400 rows (1 chunk) to out.parquet
 ```
+
+**Pass `-` to stream over standard input and standard output.** `--input -` with `--input-format ipc_stream` reads an Arrow IPC stream message by message, and `--output -` with `--output-format` set to `ipc_stream`, `csv`, or `ndjson` writes each chunk to standard output and flushes it at once. The formats that need to seek (`parquet` and `ipc`) are refused on `-`, as are `--save-state`, `--load-state`, and `--closed-groups`; `input = "-"` and `output = "-"` in a TOML file stay `-` rather than resolving against the file's directory. Under `ipc_stream`, strings and `withheld_reason` are written as Arrow `large_string` (never `string_view`), which ClickHouse, pyarrow, and kdb+ bridges read directly. [Stream from ClickHouse](how-to/stream-from-clickhouse.md) and [Stream from kdb+](how-to/stream-from-kdb.md) show piped runs end to end.
 
 **Glob patterns and directories stream files in lexicographical path order.** Setting `input = "parts/*.parquet"` reads every matching file in alphabetical order. Passing a directory reads every file inside it and requires `input_format` because directories have no file extension. Because lexicographical sorting places `part-10` ahead of `part-2`, zero-pad numeric filenames (`part-02`). With a clock column, an out-of-order file triggers a backward-step error; without a clock column, rows are silently learned in the wrong order.
 

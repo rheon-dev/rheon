@@ -47,6 +47,21 @@ fn write(path: &Path, format: Format, df: &DataFrame) {
     match format {
         Format::Parquet => ParquetWriter::new(file).finish(&mut df).map(|_| ()),
         Format::Ipc => IpcWriter::new(file).finish(&mut df),
+        Format::IpcStream => {
+            df.align_chunks_par();
+            let arrow_schema = df.schema().to_arrow(CompatLevel::oldest());
+            let mut w = polars_arrow::io::ipc::write::StreamWriter::new(
+                file,
+                polars_arrow::io::ipc::write::WriteOptions { compression: None },
+            );
+            w.start(&arrow_schema, None).unwrap();
+            if df.height() > 0 {
+                for batch in df.iter_chunks(CompatLevel::oldest(), true) {
+                    w.write(&batch, None).unwrap();
+                }
+            }
+            w.finish()
+        }
         Format::Csv => CsvWriter::new(file).finish(&mut df),
         Format::Ndjson => JsonWriter::new(file)
             .with_json_format(JsonFormat::JsonLines)
@@ -55,9 +70,34 @@ fn write(path: &Path, format: Format, df: &DataFrame) {
     .unwrap();
 }
 
-/// `path` read back with the runner's own scan.
+/// `path` read back with the runner's own scan (or `polars_arrow`'s
+/// `StreamReader` for Arrow IPC streams, which have no lazy scan).
 fn read(path: &Path, format: Format) -> DataFrame {
-    format.scan(path).unwrap().collect().unwrap()
+    if format == Format::IpcStream {
+        let mut file = std::fs::File::open(path).unwrap();
+        let meta = polars_arrow::io::ipc::read::read_stream_metadata(&mut file).unwrap();
+        let schema = Schema::from_arrow_schema(&meta.schema);
+        let reader = polars_arrow::io::ipc::read::StreamReader::new(file, meta, None);
+        let mut out: Option<DataFrame> = None;
+        for state in reader {
+            match state.unwrap() {
+                polars_arrow::io::ipc::read::StreamState::Some(rb) => {
+                    let df = DataFrame::from(rb);
+                    out = Some(match out {
+                        Some(mut acc) => {
+                            acc.vstack_mut(&df).unwrap();
+                            acc
+                        }
+                        None => df,
+                    });
+                }
+                polars_arrow::io::ipc::read::StreamState::Waiting => break,
+            }
+        }
+        out.unwrap_or_else(|| DataFrame::empty_with_schema(&schema))
+    } else {
+        format.scan(path).unwrap().collect().unwrap()
+    }
 }
 
 fn names(df: &DataFrame) -> Vec<&str> {
@@ -72,6 +112,7 @@ fn ext(format: Format) -> &'static str {
     match format {
         Format::Parquet => "parquet",
         Format::Ipc => "arrow",
+        Format::IpcStream => "arrows",
         Format::Csv => "csv",
         Format::Ndjson => "jsonl",
     }

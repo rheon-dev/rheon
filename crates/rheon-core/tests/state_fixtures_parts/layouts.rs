@@ -53,7 +53,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     if regenerating() {
         return;
     }
-    const FORMS: [(&str, &[&str]); 385] = [
+    const FORMS: [(&str, &[&str]); 397] = [
         // `pca`'s fourth moments along its directions, the kurtosis its gap
         // test is scaled by (PLAN 584 M19-6).
         ("pca", &["model", "StreamPca", "fourth"]),
@@ -1170,6 +1170,54 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         (
             "dist_fit_nig_floc",
             &["model", "DistFit", "nig", "0", "start", "wait"],
+        ),
+        // PLAN 610: positive families (`lognormal`, `gamma`, `weibull`) and
+        // lattice `resolution` (`gamma_log`, `fit2` started and buffering,
+        // `cfg.resolution`).
+        ("dist_fit_lognormal", &["model", "DistFit", "fit", "0", "m"]),
+        (
+            "dist_fit_gamma",
+            &["model", "DistFit", "gamma_log", "0", "m"],
+        ),
+        (
+            "dist_fit_gamma",
+            &["model", "DistFit", "gamma_log", "1", "c"],
+        ),
+        (
+            "dist_fit_weibull",
+            &["model", "DistFit", "fit2", "0", "fit", "theta"],
+        ),
+        (
+            "dist_fit_weibull",
+            &["model", "DistFit", "fit2", "0", "fit", "info"],
+        ),
+        (
+            "dist_fit_weibull",
+            &["model", "DistFit", "fit2", "0", "fit", "c_t"],
+        ),
+        (
+            "dist_fit_weibull",
+            &["model", "DistFit", "fit2", "0", "fit", "w_t"],
+        ),
+        (
+            "dist_fit_weibull_buffering",
+            &["model", "DistFit", "fit2", "0", "start", "rows"],
+        ),
+        (
+            "dist_fit_resolution",
+            &["model", "DistFit", "cfg", "resolution"],
+        ),
+        (
+            "dist_fit_resolution",
+            &["model", "DistFit", "fit2", "0", "fit", "theta"],
+        ),
+        (
+            "dist_fit_gamma_resolution",
+            &["model", "DistFit", "cfg", "resolution"],
+        ),
+        (
+            "dist_fit_gamma_resolution",
+            &["model", "DistFit", "fit2", "0", "fit", "theta"],
         ),
     ];
     // Capped Hoeffding tree fixtures hold at least one cap-deactivated leaf.

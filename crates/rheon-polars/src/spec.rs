@@ -2263,12 +2263,8 @@ pub enum ModelKind {
     /// `withheld_reason_<t>`. No features.
     #[serde(rename = "dist_fit")]
     DistFit {
-        /// The family: `"normal"`, the default; `"t"`, Student's t, which
-        /// adds `df_<t>` after `scale_<t>`; `"skewt"`, Hansen's skewed t,
-        /// which adds `df_<t>` and `lambda_<t>`; `"ged"`, the generalized
-        /// error distribution, which adds `nu_<t>`; `"johnsonsu"`, Johnson's
-        /// SU, which adds `gamma_<t>` and `delta_<t>`; or `"nig"`, the normal
-        /// inverse Gaussian, which adds `a_<t>` and `b_<t>`.
+        /// The family: `"normal"`, `"t"`, `"skewt"`, `"ged"`, `"johnsonsu"`,
+        /// `"nig"`, `"lognormal"`, `"gamma"`, or `"weibull"`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         family: Option<String>,
         /// The levels of the reported quantiles, each in `(0, 1)`. Absent is
@@ -2279,9 +2275,16 @@ pub enum ModelKind {
         /// `(0, 1)`. Absent is none.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         es_levels: Option<Vec<f64>>,
-        /// A fixed location, in place of fitting it. Absent fits it.
+        /// A fixed location (`0.0` by default on positive families). Absent
+        /// fits location on real-line families.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         floc: Option<f64>,
+        /// Positive lattice step `h` for quantized targets (`y` rounded to
+        /// step `h`): fits interval likelihood `ln(F(y + h/2) - F(y - h/2))`,
+        /// reporting mid-PIT and interval `log_score`. Absent fits the
+        /// continuous density.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        resolution: Option<f64>,
     },
     /// A seasonal ARIMA model with exogenous regressors per target,
     /// SARIMAX, its parameters estimated online (`rheon_core::Sarima` with

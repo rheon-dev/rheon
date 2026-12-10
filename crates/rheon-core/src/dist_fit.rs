@@ -122,9 +122,11 @@ use serde::{Deserialize, Serialize};
 use crate::model::{OnlineModel, State, StateError, Step, check_schema};
 use crate::{Decay, EwDiag, ModelState};
 
+use fit2::Fit2;
 use fit4::Fit4;
 use ged::fit::{GedFit, GedStatus};
 use johnson_su::{JsuAtLoc, JsuFree};
+use lattice::NormalLattice;
 use nig::{NigAtLoc, NigFree};
 use skewt_fit::SkewTFit;
 use t_fit::{TFit, TStatus};
@@ -156,17 +158,32 @@ pub enum DistFamily {
     /// `|b| < a`), the normal its limit at `a → ∞`, fitted as Johnson's SU
     /// is (`fit4`).
     Nig,
+    /// The lognormal (scipy's `lognorm`): fixed lower bound `loc = floc`
+    /// (default `0.0`), `scale = exp(μ)` and shape `s` (the standard deviation
+    /// of `ln(y − floc)`). Exact one-pass O(1) weighted MLE without `resolution`.
+    Lognormal,
+    /// The gamma distribution (scipy's `gamma`): fixed lower bound `loc = floc`
+    /// (default `0.0`), `scale = mean(y − floc) / a` and shape `a`. Exact
+    /// one-pass O(1) weighted MLE without `resolution`.
+    Gamma,
+    /// The Weibull minimum distribution (scipy's `weibull_min`): fixed lower
+    /// bound `loc = floc` (default `0.0`), `scale` and shape `c`, fitted by
+    /// 2D weighted maximum likelihood in `(ln scale, ln c)`.
+    Weibull,
 }
 
 impl DistFamily {
     /// Every family, in the order of the enum.
-    pub const ALL: [DistFamily; 6] = [
+    pub const ALL: [DistFamily; 9] = [
         DistFamily::Normal,
         DistFamily::StudentT,
         DistFamily::SkewT,
         DistFamily::Ged,
         DistFamily::JohnsonSu,
         DistFamily::Nig,
+        DistFamily::Lognormal,
+        DistFamily::Gamma,
+        DistFamily::Weibull,
     ];
 
     /// The family's name as a spec gives it.
@@ -178,6 +195,9 @@ impl DistFamily {
             DistFamily::Ged => "ged",
             DistFamily::JohnsonSu => "johnsonsu",
             DistFamily::Nig => "nig",
+            DistFamily::Lognormal => "lognormal",
+            DistFamily::Gamma => "gamma",
+            DistFamily::Weibull => "weibull",
         }
     }
 
@@ -189,7 +209,7 @@ impl DistFamily {
     /// The names of the family's shape slots, after `scale`, in order: the
     /// t's `df`, the skewed t's `df` and `lambda`, the GED's `nu`, Johnson's
     /// SU's `gamma` and `delta`, the normal inverse Gaussian's `a` and `b`,
-    /// none for the normal.
+    /// lognormal's `s`, gamma's `a`, Weibull's `c`, none for the normal.
     pub fn shape_names(self) -> &'static [&'static str] {
         match self {
             DistFamily::Normal => &[],
@@ -198,19 +218,32 @@ impl DistFamily {
             DistFamily::Ged => &["nu"],
             DistFamily::JohnsonSu => &["gamma", "delta"],
             DistFamily::Nig => &["a", "b"],
+            DistFamily::Lognormal => &["s"],
+            DistFamily::Gamma => &["a"],
+            DistFamily::Weibull => &["c"],
         }
     }
 
-    /// Whether the family is fitted by likelihood, and so can withhold as
-    /// `not_converged` or `shape_unidentified`: every family but the normal.
+    /// Whether the family is supported on `(floc, +∞)` (with `floc` defaulting
+    /// to `0.0`), or `[floc, +∞)` when `resolution` is set.
+    pub fn is_positive(self) -> bool {
+        matches!(
+            self,
+            DistFamily::Lognormal | DistFamily::Gamma | DistFamily::Weibull
+        )
+    }
+
+    /// Whether the family is fitted by iterative likelihood in continuous mode
+    /// (every family except the exact one-pass `normal`, `lognormal` and `gamma`).
     pub fn fitted_by_likelihood(self) -> bool {
         match self {
-            DistFamily::Normal => false,
+            DistFamily::Normal | DistFamily::Lognormal | DistFamily::Gamma => false,
             DistFamily::StudentT
             | DistFamily::SkewT
             | DistFamily::Ged
             | DistFamily::JohnsonSu
-            | DistFamily::Nig => true,
+            | DistFamily::Nig
+            | DistFamily::Weibull => true,
         }
     }
 }
@@ -283,15 +316,50 @@ pub struct DistFitCfg {
     pub quantiles: Vec<f64>,
     /// The levels of the lower-tail expected shortfalls, each in `(0, 1)`.
     pub es_levels: Vec<f64>,
-    /// A fixed location (scipy's `floc`); `None` fits it.
+    /// A fixed location (scipy's `floc`); `None` fits it (or defaults to `0.0`
+    /// for positive families `lognormal`, `gamma`, `weibull`).
     pub floc: Option<f64>,
     /// The bytes a group's state may hold, [`crate::DEFAULT_STATE_BYTES`]
     /// where `None`: it bounds the rows a target's start buffers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_state_bytes: Option<u64>,
+    /// Lattice step `h > 0` for rounded or discrete values; `None` fits the
+    /// continuous density. When set, fits interval likelihood
+    /// `F(y + h/2) − F(y − h/2)`, emits interval log-probability in `log_score`
+    /// and mid-PIT in `pit`, and admits `y == floc` for positive families.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolution: Option<f64>,
 }
 
 impl DistFitCfg {
+    /// Whether this configuration uses iterative likelihood fitting with a
+    /// start buffer and convergence guard (`weibull`, the 3- and 4-parameter
+    /// families, or any family with `resolution` set).
+    pub fn uses_likelihood(&self) -> bool {
+        self.family.fitted_by_likelihood() || self.resolution.is_some()
+    }
+
+    /// Effective fixed lower bound `floc` for positive families (`0.0` when
+    /// `floc` is `None`).
+    pub fn positive_floc(&self) -> f64 {
+        self.floc.unwrap_or(0.0)
+    }
+
+    /// Whether `y` lies inside the family's support (`y > floc` continuously,
+    /// `y >= floc` with `resolution` set for positive families; all finite
+    /// values for real-line families).
+    pub fn takes(&self, y: f64) -> bool {
+        if !self.family.is_positive() {
+            return true;
+        }
+        let floc = self.positive_floc();
+        if self.resolution.is_some() {
+            y >= floc
+        } else {
+            y > floc
+        }
+    }
+
     /// The output slots per target: `loc`, `scale`, the family's shape
     /// slots, the quantiles, the shortfalls, `pit`, `log_score`.
     pub fn slots(&self) -> usize {
@@ -300,7 +368,8 @@ impl DistFitCfg {
 
     /// The family's shape slots after `scale`: the t's `df`, the skewed t's
     /// `df` and `lambda`, the GED's `ν`, Johnson's SU's `γ` and `δ`, the
-    /// normal inverse Gaussian's `a` and `b`, none for the normal.
+    /// normal inverse Gaussian's `a` and `b`, lognormal's `s`, gamma's `a`,
+    /// Weibull's `c`, none for the normal.
     pub fn shape_slots(&self) -> usize {
         self.family.shape_names().len()
     }
@@ -313,14 +382,21 @@ impl DistFitCfg {
     /// The bytes one target's state holds outside its start's buffer, at
     /// most: its moments (32), and its family's fit, the Kish ratio and the
     /// fit's coordinates, information, anchor and trusted sums, with the
-    /// start's last try (the t's and the GED's 160, the skewed t's 224,
-    /// Johnson's SU's and the normal inverse Gaussian's 336).
+    /// start's last try.
     pub fn target_bytes(&self) -> u64 {
-        let fit = match self.family {
-            DistFamily::Normal => 0,
-            DistFamily::StudentT | DistFamily::Ged => 8 * (1 + 16 + 3),
-            DistFamily::SkewT => 8 * (1 + 23 + 4),
-            DistFamily::JohnsonSu | DistFamily::Nig => 8 * (3 + 34 + 5),
+        let fit = match (self.family, self.resolution.is_some()) {
+            (DistFamily::Normal | DistFamily::Lognormal, false) => 0,
+            (DistFamily::Gamma, false) => 32,
+            (
+                DistFamily::Weibull
+                | DistFamily::Normal
+                | DistFamily::Lognormal
+                | DistFamily::Gamma,
+                _,
+            ) => 8 * (1 + 13 + 2),
+            (DistFamily::StudentT | DistFamily::Ged, _) => 8 * (1 + 16 + 3),
+            (DistFamily::SkewT, _) => 8 * (1 + 23 + 4),
+            (DistFamily::JohnsonSu | DistFamily::Nig, _) => 8 * (3 + 34 + 5),
         };
         32 + fit
     }
@@ -391,8 +467,7 @@ impl DistFitCfg {
         }
         if let Err(e) = crate::check_max_state_bytes("dist_fit", self.max_state_bytes) {
             no.refuse(e);
-        } else if self.family.fitted_by_likelihood() && self.n_targets > 0 && self.start_rows() == 0
-        {
+        } else if self.uses_likelihood() && self.n_targets > 0 && self.start_rows() == 0 {
             no.refuse(format!(
                 "dist_fit: {} holds no row of a start's buffer beside the \
                  fits of {} targets, {} bytes each. Raise max_state_bytes, or fit fewer targets \
@@ -408,6 +483,14 @@ impl DistFitCfg {
             no.refuse(format!(
                 "dist_fit: floc must be a finite number, but it is {f}. Give the fixed \
                  location, or leave floc out to fit it."
+            ));
+        }
+        if let Some(h) = self.resolution
+            && !(crate::model::usable(h) && h > 0.0)
+        {
+            no.refuse(format!(
+                "dist_fit: resolution must be a finite positive number, but it is {h}. Give \
+                 the lattice step (such as 0.01), or leave resolution out for continuous data."
             ));
         }
         no.finish()
@@ -451,6 +534,15 @@ pub struct DistFit {
     /// and not written, under the others.
     #[serde(default)]
     nig: Vec<Fit4>,
+    /// Each target's weighted moments of `ln(y − floc)` under continuous
+    /// `gamma`; empty, and not written, under every other configuration.
+    #[serde(default)]
+    gamma_log: Vec<EwDiag>,
+    /// Each target's two-parameter recursive fit (`weibull`, or `normal`,
+    /// `lognormal`, `gamma` with `resolution` set); empty, and not written,
+    /// under every other configuration.
+    #[serde(default)]
+    fit2: Vec<Fit2>,
 }
 
 impl Serialize for DistFit {
@@ -459,17 +551,23 @@ impl Serialize for DistFit {
         // Each optional field is written where it or a later one is not
         // empty, an empty one standing in for each before it: the layout
         // saved states hold (the type's docs say why it is kept).
+        // `gamma_log` and `fit2` are written only when non-empty so every
+        // existing state keeps its exact bytes.
         let with_nig = !self.nig.is_empty();
         let with_jsu = with_nig || !self.jsu.is_empty();
         let with_ged = with_jsu || !self.ged.is_empty();
         let with_skewt = with_ged || !self.skewt.is_empty();
         let with_t = with_skewt || !self.t.is_empty();
+        let with_gamma_log = !self.gamma_log.is_empty();
+        let with_fit2 = !self.fit2.is_empty();
         let n = 3
             + usize::from(with_t)
             + usize::from(with_skewt)
             + usize::from(with_ged)
             + usize::from(with_jsu)
-            + usize::from(with_nig);
+            + usize::from(with_nig)
+            + usize::from(with_gamma_log)
+            + usize::from(with_fit2);
         let mut st = s.serialize_struct("DistFit", n)?;
         st.serialize_field("cfg", &self.cfg)?;
         st.serialize_field("w_sum", &self.w_sum)?;
@@ -498,6 +596,16 @@ impl Serialize for DistFit {
             st.serialize_field("nig", &self.nig)?;
         } else {
             st.skip_field("nig")?;
+        }
+        if with_gamma_log {
+            st.serialize_field("gamma_log", &self.gamma_log)?;
+        } else {
+            st.skip_field("gamma_log")?;
+        }
+        if with_fit2 {
+            st.serialize_field("fit2", &self.fit2)?;
+        } else {
+            st.skip_field("fit2")?;
         }
         st.end()
     }
@@ -532,6 +640,17 @@ impl DistFit {
             DistFamily::Nig => (0..cfg.n_targets).map(|_| Fit4::new()).collect(),
             _ => Vec::new(),
         };
+        let gamma_log = match (cfg.family, cfg.resolution.is_some()) {
+            (DistFamily::Gamma, false) => (0..cfg.n_targets).map(|_| EwDiag::new(1)).collect(),
+            _ => Vec::new(),
+        };
+        let fit2 = match (cfg.family, cfg.resolution.is_some()) {
+            (DistFamily::Weibull, _)
+            | (DistFamily::Normal | DistFamily::Lognormal | DistFamily::Gamma, true) => {
+                (0..cfg.n_targets).map(|_| Fit2::new()).collect()
+            }
+            _ => Vec::new(),
+        };
         Ok(Self {
             fit: (0..cfg.n_targets).map(|_| EwDiag::new(1)).collect(),
             w_sum: 0.0,
@@ -540,6 +659,8 @@ impl DistFit {
             ged,
             jsu,
             nig,
+            gamma_log,
+            fit2,
             cfg,
         })
     }
@@ -557,27 +678,58 @@ impl DistFit {
     /// would be withheld; the t's or the skewed t's before its start is the
     /// normal's.
     pub fn params(&self, j: usize) -> (f64, f64) {
-        if let Some((loc, scale, _)) = self.t.get(j).and_then(TFit::params) {
-            return (loc, scale);
+        match self.cfg.family {
+            DistFamily::Lognormal => {
+                if let Some((floc, mu, _)) = self.lognormal_params(j) {
+                    return (floc, libm::exp(mu));
+                }
+                return (self.cfg.positive_floc(), f64::NAN);
+            }
+            DistFamily::Gamma => {
+                if let Some((floc, scale, _)) = self.gamma_params(j) {
+                    return (floc, scale);
+                }
+                return (self.cfg.positive_floc(), f64::NAN);
+            }
+            DistFamily::Weibull => {
+                if let Some((floc, ln_s, _)) = self.weibull_params(j) {
+                    return (floc, libm::exp(ln_s));
+                }
+                return (self.cfg.positive_floc(), f64::NAN);
+            }
+            DistFamily::Normal => {
+                if let Some(th) = self.fit2.get(j).and_then(Fit2::theta) {
+                    return (th[0], libm::exp(th[1]));
+                }
+                return self.normal_params(j);
+            }
+            DistFamily::StudentT => {
+                if let Some((loc, scale, _)) = self.t.get(j).and_then(TFit::params) {
+                    return (loc, scale);
+                }
+            }
+            DistFamily::SkewT => {
+                if let Some((loc, scale, _, _)) = self.skewt.get(j).and_then(SkewTFit::params) {
+                    return (loc, scale);
+                }
+            }
+            DistFamily::Ged => {
+                if let Some((loc, scale, _)) = self.ged.get(j).and_then(GedFit::params) {
+                    return (loc, scale);
+                }
+            }
+            DistFamily::JohnsonSu => {
+                if let Some(th) = self.jsu_natural(j) {
+                    return (th[0], libm::exp(th[1]));
+                }
+            }
+            DistFamily::Nig => {
+                if let Some(th) = self.nig_natural(j) {
+                    return (th[0], libm::exp(th[1]));
+                }
+            }
         }
-        if let Some((loc, scale, _, _)) = self.skewt.get(j).and_then(SkewTFit::params) {
-            return (loc, scale);
-        }
-        if let Some((loc, scale, _)) = self.ged.get(j).and_then(GedFit::params) {
-            return (loc, scale);
-        }
-        if let Some(th) = self.jsu_natural(j) {
-            return (th[0], libm::exp(th[1]));
-        }
-        if let Some(th) = self.nig_natural(j) {
-            return (th[0], libm::exp(th[1]));
-        }
-        let f = &self.fit[j];
-        let (hi, lo) = f.mean_pair(0);
-        match self.cfg.floc {
-            Some(floc) => (floc, crate::solve::clamp_rounding(f.raw(0)).sqrt()),
-            None => (hi + lo, f.var(0).sqrt()),
-        }
+        self.normal_params(j)
     }
 
     /// Why target `j` would report nothing on the next row, or `None` when
@@ -592,41 +744,166 @@ impl DistFit {
         if w < self.cfg.min_weight {
             return Some(DistWithheld::MinWeight);
         }
-        let (_, scale) = self.normal_params(j);
-        if scale.is_nan() || scale <= 0.0 {
-            return Some(DistWithheld::DegenerateVariance);
+        if self.cfg.family.is_positive() {
+            let var = self.fit[j].var(0);
+            if !(var > 0.0 && var.is_finite()) {
+                return Some(DistWithheld::DegenerateVariance);
+            }
+            if self.cfg.family == DistFamily::Gamma
+                && self.cfg.resolution.is_none()
+                && self.gamma_params(j).is_none()
+            {
+                return Some(DistWithheld::DegenerateVariance);
+            }
+        } else {
+            let (_, scale) = self.normal_params(j);
+            if scale.is_nan() || scale <= 0.0 {
+                return Some(DistWithheld::DegenerateVariance);
+            }
         }
         let fixed = self.cfg.floc.is_some();
-        let status = if let Some(t) = self.t.get(j) {
-            Some(t.status(w, fixed))
-        } else if let Some(s) = self.skewt.get(j) {
-            Some(s.status(w, fixed))
-        } else if let Some(g) = self.ged.get(j) {
-            Some(match g.status(w, fixed) {
-                GedStatus::NotConverged => TStatus::NotConverged,
-                GedStatus::ShapeUnidentified => TStatus::ShapeUnidentified,
-                GedStatus::Identified => TStatus::Identified,
-            })
-        } else if let Some(f) = self.jsu.get(j) {
-            Some(if fixed {
-                f.status::<JsuAtLoc>(w, &self.fit[j], fixed)
-            } else {
-                f.status::<JsuFree>(w, &self.fit[j], fixed)
-            })
-        } else {
-            self.nig.get(j).map(|f| {
+        let res = self.cfg.resolution;
+        let status = match self.cfg.family {
+            DistFamily::Normal => match res {
+                Some(h) => self
+                    .fit2
+                    .get(j)
+                    .map(|f| f.status(&NormalLattice { h }, w, self.cfg.floc)),
+                None => None,
+            },
+            DistFamily::Lognormal => match res {
+                Some(h) => {
+                    let floc = self.cfg.positive_floc();
+                    self.fit2
+                        .get(j)
+                        .map(|f| f.status(&lognormal::LognormalLattice { floc, h }, w, None))
+                }
+                None => None,
+            },
+            DistFamily::Gamma => match res {
+                Some(h) => {
+                    let floc = self.cfg.positive_floc();
+                    self.fit2
+                        .get(j)
+                        .map(|f| f.status(&gamma::GammaLattice { floc, h }, w, None))
+                }
+                None => None,
+            },
+            DistFamily::Weibull => {
+                let floc = self.cfg.positive_floc();
+                self.fit2.get(j).map(|f| match res {
+                    Some(h) => f.status(&weibull::WeibullLattice { floc, h }, w, None),
+                    None => f.status(&weibull::WeibullCont { floc }, w, None),
+                })
+            }
+            DistFamily::StudentT => self.t.get(j).map(|t| match res {
+                Some(h) => t.status_lattice(w, fixed, h),
+                None => t.status(w, fixed),
+            }),
+            DistFamily::SkewT => self.skewt.get(j).map(|s| match res {
+                Some(h) => s.status_lattice(w, fixed, h),
+                None => s.status(w, fixed),
+            }),
+            DistFamily::Ged => self.ged.get(j).map(|g| {
+                let gs = match res {
+                    Some(h) => g.status_lattice(w, fixed, h),
+                    None => g.status(w, fixed),
+                };
+                match gs {
+                    GedStatus::NotConverged => TStatus::NotConverged,
+                    GedStatus::ShapeUnidentified => TStatus::ShapeUnidentified,
+                    GedStatus::Identified => TStatus::Identified,
+                }
+            }),
+            DistFamily::JohnsonSu => self.jsu.get(j).map(|f| {
+                if fixed {
+                    f.status::<JsuAtLoc>(w, &self.fit[j], fixed)
+                } else {
+                    f.status::<JsuFree>(w, &self.fit[j], fixed)
+                }
+            }),
+            DistFamily::Nig => self.nig.get(j).map(|f| {
                 if fixed {
                     f.status::<NigAtLoc>(w, &self.fit[j], fixed)
                 } else {
                     f.status::<NigFree>(w, &self.fit[j], fixed)
                 }
-            })
+            }),
         };
         match status {
             None | Some(TStatus::Identified) => None,
             Some(TStatus::NotConverged) => Some(DistWithheld::NotConverged),
             Some(TStatus::ShapeUnidentified) => Some(DistWithheld::ShapeUnidentified),
         }
+    }
+
+    /// Target `j`'s lognormal `(floc, μ, s)` as it stands; `None` under other
+    /// families or before a lattice fit has started.
+    fn lognormal_params(&self, j: usize) -> Option<(f64, f64, f64)> {
+        if self.cfg.family != DistFamily::Lognormal {
+            return None;
+        }
+        let floc = self.cfg.positive_floc();
+        if self.cfg.resolution.is_some() {
+            let th = self.fit2.get(j)?.theta()?;
+            return Some((floc, th[0], libm::exp(th[1])));
+        }
+        let f = &self.fit[j];
+        let (hi, lo) = f.mean_pair(0);
+        let mu = hi + lo;
+        let s = f.var(0).sqrt();
+        (mu.is_finite() && s > 0.0 && s.is_finite()).then_some((floc, mu, s))
+    }
+
+    /// Target `j`'s gamma `(floc, scale, a)` as it stands; `None` under other
+    /// families, when degenerate, or before a lattice fit has started.
+    fn gamma_params(&self, j: usize) -> Option<(f64, f64, f64)> {
+        if self.cfg.family != DistFamily::Gamma {
+            return None;
+        }
+        let floc = self.cfg.positive_floc();
+        if self.cfg.resolution.is_some() {
+            let th = self.fit2.get(j)?.theta()?;
+            return Some((floc, libm::exp(th[0]), libm::exp(th[1])));
+        }
+        let f = &self.fit[j];
+        let fl = self.gamma_log.get(j)?;
+        let (mhi, mlo) = f.mean_pair(0);
+        let mean_x = mhi + mlo;
+        let (lhi, llo) = fl.mean_pair(0);
+        let mean_ln_x = lhi + llo;
+        if !(mean_x > 0.0 && mean_x.is_finite() && mean_ln_x.is_finite()) {
+            return None;
+        }
+        let s = libm::log(mean_x) - mean_ln_x;
+        let a = gamma::solve_shape(s)?;
+        let scale = mean_x / a;
+        (scale > 0.0 && scale.is_finite()).then_some((floc, scale, a))
+    }
+
+    /// Target `j`'s Weibull `(floc, ln_scale, ln_c)` once started; `None`
+    /// under other families or before the start.
+    fn weibull_params(&self, j: usize) -> Option<(f64, f64, f64)> {
+        if self.cfg.family != DistFamily::Weibull {
+            return None;
+        }
+        let th = self.fit2.get(j)?.theta()?;
+        Some((self.cfg.positive_floc(), th[0], th[1]))
+    }
+
+    /// Target `j`'s lognormal shape `s` as it stands; `None` under other families.
+    pub fn lognormal_s(&self, j: usize) -> Option<f64> {
+        self.lognormal_params(j).map(|(_, _, s)| s)
+    }
+
+    /// Target `j`'s gamma shape `a` as it stands; `None` under other families.
+    pub fn gamma_a(&self, j: usize) -> Option<f64> {
+        self.gamma_params(j).map(|(_, _, a)| a)
+    }
+
+    /// Target `j`'s Weibull shape `c` as it stands; `None` under other families.
+    pub fn weibull_c(&self, j: usize) -> Option<f64> {
+        self.weibull_params(j).map(|(_, _, ln_c)| libm::exp(ln_c))
     }
 
     /// Target `j`'s t or skewed-t tail `df = 1/η` as it stands, once its
@@ -806,75 +1083,266 @@ impl DistFit {
             .filter(|v| crate::model::usable(*v));
         let (qs, rest) = slots[first..].split_at_mut(nq);
         let es = &mut rest[..self.cfg.es_levels.len()];
-        if let Some((_, _, eta, lam)) = self.skewt.get(j).and_then(SkewTFit::params) {
-            let sh = skew_t::Shape::new(eta, lam);
-            for (s, &p) in qs.iter_mut().zip(&self.cfg.quantiles) {
-                *s = loc + scale * sh.ppf(p);
-            }
-            for (s, &a) in es.iter_mut().zip(&self.cfg.es_levels) {
-                *s = loc + scale * sh.lower_es(a);
-            }
-            slots[2] = 1.0 / eta;
-            slots[3] = lam;
-            if let Some(v) = v {
-                let z = (v - loc) / scale;
-                slots[per - 2] = sh.cdf(z);
-                slots[per - 1] = sh.log_density(z) - libm::log(scale);
-            }
-            return None;
-        }
-        if let Some(th) = self.jsu_natural(j) {
-            for (s, &p) in qs.iter_mut().zip(&self.cfg.quantiles) {
-                *s = johnson_su::ppf(p, &th);
-            }
-            for (s, &a) in es.iter_mut().zip(&self.cfg.es_levels) {
-                *s = johnson_su::lower_es(a, &th);
-            }
-            slots[2] = th[2];
-            slots[3] = libm::exp(th[3]);
-            if let Some(v) = v {
-                slots[per - 2] = johnson_su::cdf(v, &th);
-                slots[per - 1] = johnson_su::log_density(v, &th);
-            }
-            return None;
-        }
-        if let Some(th) = self.nig_natural(j) {
-            let mut unsolved = false;
-            if !(qs.is_empty() && es.is_empty()) {
-                let mut levels = nig::Levels::of(&th);
-                for (s, &p) in qs.iter_mut().zip(&self.cfg.quantiles) {
-                    *s = levels.ppf(p);
+        let res = self.cfg.resolution;
+        match self.cfg.family {
+            DistFamily::Lognormal => {
+                let Some((floc, mu, s)) = self.lognormal_params(j) else {
+                    return Some(DistWithheld::DegenerateVariance);
+                };
+                for (slot, &p) in qs.iter_mut().zip(&self.cfg.quantiles) {
+                    *slot = floc + lognormal::ppf_offset(p, mu, s);
                 }
-                for (s, &a) in es.iter_mut().zip(&self.cfg.es_levels) {
-                    *s = levels.lower_es(a);
+                for (slot, &a) in es.iter_mut().zip(&self.cfg.es_levels) {
+                    *slot = floc + lognormal::lower_es_offset(a, mu, s);
                 }
-                unsolved = levels.withheld();
+                slots[2] = s;
+                if let Some(v) = v {
+                    let (pit, ls) = match res {
+                        Some(h) => lognormal::lattice_scores(v, floc, mu, s, h),
+                        None => {
+                            let x = v - floc;
+                            (
+                                lognormal::cdf_sf(x, mu, s).0,
+                                lognormal::log_density(x, mu, s),
+                            )
+                        }
+                    };
+                    slots[per - 2] = pit;
+                    slots[per - 1] = ls;
+                }
+                None
             }
-            slots[2] = libm::hypot(libm::exp(th[3]), th[2]);
-            slots[3] = th[2];
-            if let Some(v) = v {
-                slots[per - 2] = nig::cdf(v, &th);
-                slots[per - 1] = nig::log_density(v, &th);
+            DistFamily::Gamma => {
+                let Some((floc, sc, a)) = self.gamma_params(j) else {
+                    return Some(DistWithheld::DegenerateVariance);
+                };
+                for (slot, &p) in qs.iter_mut().zip(&self.cfg.quantiles) {
+                    *slot = floc + gamma::ppf_offset(p, sc, a);
+                }
+                for (slot, &alpha) in es.iter_mut().zip(&self.cfg.es_levels) {
+                    *slot = floc + gamma::lower_es_offset(alpha, sc, a);
+                }
+                slots[2] = a;
+                if let Some(v) = v {
+                    let (pit, ls) = match res {
+                        Some(h) => gamma::lattice_scores(v, floc, sc, a, h),
+                        None => {
+                            let x = v - floc;
+                            (gamma::cdf_sf(x, sc, a).0, gamma::log_density(x, sc, a))
+                        }
+                    };
+                    slots[per - 2] = pit;
+                    slots[per - 1] = ls;
+                }
+                None
             }
-            return unsolved.then_some(DistWithheld::LevelNotConverged);
-        }
-        if let Some((_, _, nu)) = self.ged.get(j).and_then(GedFit::params) {
-            for (s, &p) in qs.iter_mut().zip(&self.cfg.quantiles) {
-                *s = loc + scale * ged::ppf(p, nu);
+            DistFamily::Weibull => {
+                let Some((floc, ln_s, ln_c)) = self.weibull_params(j) else {
+                    return Some(DistWithheld::NotConverged);
+                };
+                for (slot, &p) in qs.iter_mut().zip(&self.cfg.quantiles) {
+                    *slot = floc + weibull::ppf_offset(p, ln_s, ln_c);
+                }
+                for (slot, &alpha) in es.iter_mut().zip(&self.cfg.es_levels) {
+                    *slot = floc + weibull::lower_es_offset(alpha, ln_s, ln_c);
+                }
+                slots[2] = libm::exp(ln_c);
+                if let Some(v) = v {
+                    let (pit, ls) = match res {
+                        Some(h) => weibull::lattice_scores(v, floc, ln_s, ln_c, h),
+                        None => {
+                            let x = v - floc;
+                            (
+                                weibull::cdf_sf(x, ln_s, ln_c).0,
+                                weibull::log_density(x, ln_s, ln_c),
+                            )
+                        }
+                    };
+                    slots[per - 2] = pit;
+                    slots[per - 1] = ls;
+                }
+                None
             }
-            for (s, &a) in es.iter_mut().zip(&self.cfg.es_levels) {
-                *s = loc + scale * ged::lower_es(a, nu);
+            DistFamily::SkewT => {
+                if let Some((_, _, eta, lam)) = self.skewt.get(j).and_then(SkewTFit::params) {
+                    let sh = skew_t::Shape::new(eta, lam);
+                    for (s, &p) in qs.iter_mut().zip(&self.cfg.quantiles) {
+                        *s = loc + scale * sh.ppf(p);
+                    }
+                    for (s, &a) in es.iter_mut().zip(&self.cfg.es_levels) {
+                        *s = loc + scale * sh.lower_es(a);
+                    }
+                    slots[2] = 1.0 / eta;
+                    slots[3] = lam;
+                    if let Some(v) = v {
+                        match res {
+                            Some(h) => {
+                                let half = 0.5 * h;
+                                let (fa, _) = sh.cdf_sf((v - half - loc) / scale);
+                                let (fb, _) = sh.cdf_sf((v + half - loc) / scale);
+                                slots[per - 2] = lattice::mid_pit(fa, fb);
+                                slots[per - 1] = lattice::interval_log_prob(
+                                    v - half,
+                                    v + half,
+                                    |x| sh.cdf_sf((x - loc) / scale),
+                                    |x| sh.log_density((x - loc) / scale) - libm::log(scale),
+                                );
+                            }
+                            None => {
+                                let z = (v - loc) / scale;
+                                slots[per - 2] = sh.cdf(z);
+                                slots[per - 1] = sh.log_density(z) - libm::log(scale);
+                            }
+                        }
+                    }
+                }
+                None
             }
-            slots[2] = nu;
-            if let Some(v) = v {
-                let z = (v - loc) / scale;
-                slots[per - 2] = ged::cdf(z, nu);
-                slots[per - 1] = ged::log_density(z, nu) - libm::log(scale);
+            DistFamily::JohnsonSu => {
+                if let Some(th) = self.jsu_natural(j) {
+                    for (s, &p) in qs.iter_mut().zip(&self.cfg.quantiles) {
+                        *s = johnson_su::ppf(p, &th);
+                    }
+                    for (s, &a) in es.iter_mut().zip(&self.cfg.es_levels) {
+                        *s = johnson_su::lower_es(a, &th);
+                    }
+                    slots[2] = th[2];
+                    slots[3] = libm::exp(th[3]);
+                    if let Some(v) = v {
+                        match res {
+                            Some(h) => {
+                                let half = 0.5 * h;
+                                let (fa, _) = johnson_su::cdf_sf(v - half, &th);
+                                let (fb, _) = johnson_su::cdf_sf(v + half, &th);
+                                slots[per - 2] = lattice::mid_pit(fa, fb);
+                                slots[per - 1] = lattice::interval_log_prob(
+                                    v - half,
+                                    v + half,
+                                    |x| johnson_su::cdf_sf(x, &th),
+                                    |x| johnson_su::log_density(x, &th),
+                                );
+                            }
+                            None => {
+                                slots[per - 2] = johnson_su::cdf(v, &th);
+                                slots[per - 1] = johnson_su::log_density(v, &th);
+                            }
+                        }
+                    }
+                }
+                None
             }
-            return None;
-        }
-        match self.t.get(j).and_then(TFit::params) {
-            None => {
+            DistFamily::Nig => {
+                if let Some(th) = self.nig_natural(j) {
+                    let mut unsolved = false;
+                    if !(qs.is_empty() && es.is_empty()) {
+                        let mut levels = nig::Levels::of(&th);
+                        for (s, &p) in qs.iter_mut().zip(&self.cfg.quantiles) {
+                            *s = levels.ppf(p);
+                        }
+                        for (s, &a) in es.iter_mut().zip(&self.cfg.es_levels) {
+                            *s = levels.lower_es(a);
+                        }
+                        unsolved = levels.withheld();
+                    }
+                    slots[2] = libm::hypot(libm::exp(th[3]), th[2]);
+                    slots[3] = th[2];
+                    if let Some(v) = v {
+                        match res {
+                            Some(h) => {
+                                let half = 0.5 * h;
+                                let (fa, _) = nig::cdf_sf(v - half, &th);
+                                let (fb, _) = nig::cdf_sf(v + half, &th);
+                                slots[per - 2] = lattice::mid_pit(fa, fb);
+                                slots[per - 1] = lattice::interval_log_prob(
+                                    v - half,
+                                    v + half,
+                                    |x| nig::cdf_sf(x, &th),
+                                    |x| nig::log_density(x, &th),
+                                );
+                            }
+                            None => {
+                                slots[per - 2] = nig::cdf(v, &th);
+                                slots[per - 1] = nig::log_density(v, &th);
+                            }
+                        }
+                    }
+                    return unsolved.then_some(DistWithheld::LevelNotConverged);
+                }
+                None
+            }
+            DistFamily::Ged => {
+                if let Some((_, _, nu)) = self.ged.get(j).and_then(GedFit::params) {
+                    for (s, &p) in qs.iter_mut().zip(&self.cfg.quantiles) {
+                        *s = loc + scale * ged::ppf(p, nu);
+                    }
+                    for (s, &a) in es.iter_mut().zip(&self.cfg.es_levels) {
+                        *s = loc + scale * ged::lower_es(a, nu);
+                    }
+                    slots[2] = nu;
+                    if let Some(v) = v {
+                        match res {
+                            Some(h) => {
+                                let half = 0.5 * h;
+                                let (fa, _) = ged::cdf_sf((v - half - loc) / scale, nu);
+                                let (fb, _) = ged::cdf_sf((v + half - loc) / scale, nu);
+                                slots[per - 2] = lattice::mid_pit(fa, fb);
+                                slots[per - 1] = lattice::interval_log_prob(
+                                    v - half,
+                                    v + half,
+                                    |x| ged::cdf_sf((x - loc) / scale, nu),
+                                    |x| ged::log_density((x - loc) / scale, nu) - libm::log(scale),
+                                );
+                            }
+                            None => {
+                                let z = (v - loc) / scale;
+                                slots[per - 2] = ged::cdf(z, nu);
+                                slots[per - 1] = ged::log_density(z, nu) - libm::log(scale);
+                            }
+                        }
+                    }
+                }
+                None
+            }
+            DistFamily::StudentT => {
+                if let Some((_, _, eta)) = self.t.get(j).and_then(TFit::params) {
+                    for (s, &p) in qs.iter_mut().zip(&self.cfg.quantiles) {
+                        *s = loc + scale * student_t::ppf(p, eta);
+                    }
+                    // A shortfall needs a mean: where the tail has none
+                    // (`df ≤ 1`) it is −∞, which the caller writes as not a
+                    // number and names.
+                    for (s, &a) in es.iter_mut().zip(&self.cfg.es_levels) {
+                        *s = loc + scale * student_t::lower_es(a, eta);
+                    }
+                    slots[2] = 1.0 / eta;
+                    if let Some(v) = v {
+                        match res {
+                            Some(h) => {
+                                let half = 0.5 * h;
+                                let (fa, _) = student_t::cdf_sf((v - half - loc) / scale, eta);
+                                let (fb, _) = student_t::cdf_sf((v + half - loc) / scale, eta);
+                                slots[per - 2] = lattice::mid_pit(fa, fb);
+                                slots[per - 1] = lattice::interval_log_prob(
+                                    v - half,
+                                    v + half,
+                                    |x| student_t::cdf_sf((x - loc) / scale, eta),
+                                    |x| {
+                                        student_t::log_density((x - loc) / scale, eta)
+                                            - libm::log(scale)
+                                    },
+                                );
+                            }
+                            None => {
+                                let z = (v - loc) / scale;
+                                slots[per - 2] = student_t::cdf(z, eta);
+                                slots[per - 1] = student_t::log_density(z, eta) - libm::log(scale);
+                            }
+                        }
+                    }
+                }
+                None
+            }
+            DistFamily::Normal => {
                 for (s, &p) in qs.iter_mut().zip(&self.cfg.quantiles) {
                     *s = loc + scale * crate::special::ndtri(p);
                 }
@@ -883,30 +1351,28 @@ impl DistFit {
                     *s = loc - scale * INV_SQRT_TAU * libm::exp(-0.5 * z * z) / a;
                 }
                 if let Some(v) = v {
-                    let z = (v - loc) / scale;
-                    slots[per - 2] = crate::special::norm_cdf(z);
-                    slots[per - 1] = -libm::log(scale) - HALF_LN_TAU - 0.5 * z * z;
+                    match res {
+                        Some(h) => {
+                            let half = 0.5 * h;
+                            let za = (v - half - loc) / scale;
+                            let zb = (v + half - loc) / scale;
+                            let fa = crate::special::norm_cdf(za);
+                            let fb = crate::special::norm_cdf(zb);
+                            slots[per - 2] = lattice::mid_pit(fa, fb);
+                            slots[per - 1] = lattice::normal_interval_ll_score(za, zb)
+                                .map(|(l, _, _)| l)
+                                .unwrap_or(f64::NEG_INFINITY);
+                        }
+                        None => {
+                            let z = (v - loc) / scale;
+                            slots[per - 2] = crate::special::norm_cdf(z);
+                            slots[per - 1] = -libm::log(scale) - HALF_LN_TAU - 0.5 * z * z;
+                        }
+                    }
                 }
-            }
-            Some((_, _, eta)) => {
-                for (s, &p) in qs.iter_mut().zip(&self.cfg.quantiles) {
-                    *s = loc + scale * student_t::ppf(p, eta);
-                }
-                // A shortfall needs a mean: where the tail has none
-                // (`df ≤ 1`) it is −∞, which the caller writes as not a
-                // number and names.
-                for (s, &a) in es.iter_mut().zip(&self.cfg.es_levels) {
-                    *s = loc + scale * student_t::lower_es(a, eta);
-                }
-                slots[2] = 1.0 / eta;
-                if let Some(v) = v {
-                    let z = (v - loc) / scale;
-                    slots[per - 2] = student_t::cdf(z, eta);
-                    slots[per - 1] = student_t::log_density(z, eta) - libm::log(scale);
-                }
+                None
             }
         }
-        None
     }
 
     /// [`OnlineModel::step_into`], with each target's reason for the row
@@ -969,121 +1435,313 @@ impl DistFit {
         let shift = self.cfg.floc.unwrap_or(0.0);
         let fixed_loc = self.cfg.floc.is_some();
         let bound = self.cfg.start_rows();
-        for (j, f) in self.fit.iter_mut().enumerate() {
-            let mut t = self.t.get_mut(j);
-            let mut sk = self.skewt.get_mut(j);
-            let mut ge = self.ged.get_mut(j);
-            let mut js = self.jsu.get_mut(j);
-            let mut ni = self.nig.get_mut(j);
-            // A history the decay ages into the subnormal range is
-            // forgotten, as one it ages to exactly 0 is: what is left of it
-            // is below a double's resolution beside any row it meets.
-            if f.n_eff() != 0.0 && lam * f.n_eff() < f64::MIN_POSITIVE {
-                *f = EwDiag::new(1);
-                if let Some(t) = t.as_deref_mut() {
-                    *t = TFit::new();
-                }
-                if let Some(s) = sk.as_deref_mut() {
-                    *s = SkewTFit::new();
-                }
-                if let Some(g) = ge.as_deref_mut() {
-                    *g = GedFit::new();
-                }
-                if let Some(g) = js.as_deref_mut() {
-                    *g = Fit4::new();
-                }
-                if let Some(g) = ni.as_deref_mut() {
-                    *g = Fit4::new();
-                }
-            }
-            if let Some(t) = t.as_deref_mut() {
-                t.decay(lam);
-            }
-            if let Some(s) = sk.as_deref_mut() {
-                s.decay(lam);
-            }
-            if let Some(g) = ge.as_deref_mut() {
-                g.decay(lam);
-            }
-            if let Some(g) = js.as_deref_mut() {
-                g.decay(lam);
-            }
-            if let Some(g) = ni.as_deref_mut() {
-                g.decay(lam);
-            }
-            match y.get(j).copied().flatten() {
-                Some(v) if weight > 0.0 => {
-                    let w_before = lam * f.n_eff();
-                    if let Some(t) = t.as_deref_mut() {
-                        t.count(w_before, weight);
+        let res = self.cfg.resolution;
+        let floc_opt = self.cfg.floc;
+        let pos_floc = self.cfg.positive_floc();
+        match self.cfg.family {
+            DistFamily::Normal if res.is_none() => {
+                for (j, f) in self.fit.iter_mut().enumerate() {
+                    if f.n_eff() != 0.0 && lam * f.n_eff() < f64::MIN_POSITIVE {
+                        *f = EwDiag::new(1);
                     }
-                    if let Some(s) = sk.as_deref_mut() {
-                        s.count(w_before, weight);
-                    }
-                    if let Some(g) = ge.as_deref_mut() {
-                        g.count(w_before, weight);
-                    }
-                    if let Some(g) = js.as_deref_mut() {
-                        g.learn_moments(f, v - shift, lam, weight);
-                    }
-                    if let Some(g) = ni.as_deref_mut() {
-                        g.learn_moments(f, v - shift, lam, weight);
-                    }
-                    f.update_one(v - shift, lam, weight);
-                    let floc = self.cfg.floc;
-                    if let Some(t) = t {
-                        if t.started() {
-                            t.learn(v, weight, w_before, fixed_loc);
-                        } else {
-                            t.try_start(v, weight, bound, floc);
-                        }
-                    }
-                    if let Some(s) = sk {
-                        if s.started() {
-                            s.learn(v, weight, w_before, fixed_loc);
-                        } else {
-                            s.try_start(v, weight, bound, floc);
-                        }
-                    }
-                    if let Some(g) = ge {
-                        if g.started() {
-                            g.learn(v, weight, w_before, fixed_loc);
-                        } else {
-                            g.try_start(v, weight, bound, floc);
-                        }
-                    }
-                    match js {
-                        Some(g) if fixed_loc && g.started() => {
-                            g.learn::<JsuAtLoc>(v, weight, w_before, fixed_loc);
-                        }
-                        Some(g) if fixed_loc => {
-                            g.try_start::<JsuAtLoc>(v, weight, bound, f, floc);
-                        }
-                        Some(g) if g.started() => {
-                            g.learn::<JsuFree>(v, weight, w_before, fixed_loc);
-                        }
-                        Some(g) => {
-                            g.try_start::<JsuFree>(v, weight, bound, f, floc);
-                        }
-                        None => {}
-                    }
-                    match ni {
-                        Some(g) if fixed_loc && g.started() => {
-                            g.learn::<NigAtLoc>(v, weight, w_before, fixed_loc);
-                        }
-                        Some(g) if fixed_loc => {
-                            g.try_start::<NigAtLoc>(v, weight, bound, f, floc);
-                        }
-                        Some(g) if g.started() => {
-                            g.learn::<NigFree>(v, weight, w_before, fixed_loc);
-                        }
-                        Some(g) => {
-                            g.try_start::<NigFree>(v, weight, bound, f, floc);
-                        }
-                        None => {}
+                    match y.get(j).copied().flatten() {
+                        Some(v) if weight > 0.0 => f.update_one(v - shift, lam, weight),
+                        _ => f.update_one(0.0, lam, 0.0),
                     }
                 }
-                _ => f.update_one(0.0, lam, 0.0),
+            }
+            DistFamily::Lognormal if res.is_none() => {
+                for (j, f) in self.fit.iter_mut().enumerate() {
+                    if f.n_eff() != 0.0 && lam * f.n_eff() < f64::MIN_POSITIVE {
+                        *f = EwDiag::new(1);
+                    }
+                    match y.get(j).copied().flatten() {
+                        Some(v) if weight > 0.0 && v > pos_floc => {
+                            f.update_one(libm::log(v - pos_floc), lam, weight);
+                        }
+                        _ => f.update_one(0.0, lam, 0.0),
+                    }
+                }
+            }
+            DistFamily::Gamma if res.is_none() => {
+                for (j, (f, fl)) in self
+                    .fit
+                    .iter_mut()
+                    .zip(self.gamma_log.iter_mut())
+                    .enumerate()
+                {
+                    if f.n_eff() != 0.0 && lam * f.n_eff() < f64::MIN_POSITIVE {
+                        *f = EwDiag::new(1);
+                        *fl = EwDiag::new(1);
+                    }
+                    match y.get(j).copied().flatten() {
+                        Some(v) if weight > 0.0 && v > pos_floc => {
+                            let x = v - pos_floc;
+                            f.update_one(x, lam, weight);
+                            fl.update_one(libm::log(x), lam, weight);
+                        }
+                        _ => {
+                            f.update_one(0.0, lam, 0.0);
+                            fl.update_one(0.0, lam, 0.0);
+                        }
+                    }
+                }
+            }
+            DistFamily::Normal
+            | DistFamily::Lognormal
+            | DistFamily::Gamma
+            | DistFamily::Weibull => {
+                for (j, (f, f2)) in self.fit.iter_mut().zip(self.fit2.iter_mut()).enumerate() {
+                    if f.n_eff() != 0.0 && lam * f.n_eff() < f64::MIN_POSITIVE {
+                        *f = EwDiag::new(1);
+                        *f2 = Fit2::new();
+                    }
+                    f2.decay(lam);
+                    match y.get(j).copied().flatten() {
+                        Some(v) if weight > 0.0 && self.cfg.takes(v) => {
+                            let w_before = lam * f.n_eff();
+                            f2.count(w_before, weight);
+                            f.update_one(v - shift, lam, weight);
+                            match (self.cfg.family, res) {
+                                (DistFamily::Normal, Some(h)) => {
+                                    let fam = NormalLattice { h };
+                                    if f2.started() {
+                                        f2.learn(&fam, v, weight, w_before, floc_opt);
+                                    } else {
+                                        f2.try_start(&fam, v, weight, bound, floc_opt);
+                                    }
+                                }
+                                (DistFamily::Lognormal, Some(h)) => {
+                                    let fam = lognormal::LognormalLattice { floc: pos_floc, h };
+                                    if f2.started() {
+                                        f2.learn(&fam, v, weight, w_before, None);
+                                    } else {
+                                        f2.try_start(&fam, v, weight, bound, None);
+                                    }
+                                }
+                                (DistFamily::Gamma, Some(h)) => {
+                                    let fam = gamma::GammaLattice { floc: pos_floc, h };
+                                    if f2.started() {
+                                        f2.learn(&fam, v, weight, w_before, None);
+                                    } else {
+                                        f2.try_start(&fam, v, weight, bound, None);
+                                    }
+                                }
+                                (DistFamily::Weibull, None) => {
+                                    let fam = weibull::WeibullCont { floc: pos_floc };
+                                    if f2.started() {
+                                        f2.learn(&fam, v, weight, w_before, None);
+                                    } else {
+                                        f2.try_start(&fam, v, weight, bound, None);
+                                    }
+                                }
+                                (DistFamily::Weibull, Some(h)) => {
+                                    let fam = weibull::WeibullLattice { floc: pos_floc, h };
+                                    if f2.started() {
+                                        f2.learn(&fam, v, weight, w_before, None);
+                                    } else {
+                                        f2.try_start(&fam, v, weight, bound, None);
+                                    }
+                                }
+                                _ => {}
+                            }
+                        }
+                        _ => f.update_one(0.0, lam, 0.0),
+                    }
+                }
+            }
+            DistFamily::StudentT => {
+                for (j, (f, t)) in self.fit.iter_mut().zip(self.t.iter_mut()).enumerate() {
+                    if f.n_eff() != 0.0 && lam * f.n_eff() < f64::MIN_POSITIVE {
+                        *f = EwDiag::new(1);
+                        *t = TFit::new();
+                    }
+                    t.decay(lam);
+                    match y.get(j).copied().flatten() {
+                        Some(v) if weight > 0.0 => {
+                            let w_before = lam * f.n_eff();
+                            t.count(w_before, weight);
+                            f.update_one(v - shift, lam, weight);
+                            match res {
+                                Some(h) => {
+                                    if t.started() {
+                                        t.learn_lattice(v, weight, w_before, fixed_loc, h);
+                                    } else {
+                                        t.try_start_lattice(v, weight, bound, floc_opt, h);
+                                    }
+                                }
+                                None => {
+                                    if t.started() {
+                                        t.learn(v, weight, w_before, fixed_loc);
+                                    } else {
+                                        t.try_start(v, weight, bound, floc_opt);
+                                    }
+                                }
+                            }
+                        }
+                        _ => f.update_one(0.0, lam, 0.0),
+                    }
+                }
+            }
+            DistFamily::SkewT => {
+                for (j, (f, s)) in self.fit.iter_mut().zip(self.skewt.iter_mut()).enumerate() {
+                    if f.n_eff() != 0.0 && lam * f.n_eff() < f64::MIN_POSITIVE {
+                        *f = EwDiag::new(1);
+                        *s = SkewTFit::new();
+                    }
+                    s.decay(lam);
+                    match y.get(j).copied().flatten() {
+                        Some(v) if weight > 0.0 => {
+                            let w_before = lam * f.n_eff();
+                            s.count(w_before, weight);
+                            f.update_one(v - shift, lam, weight);
+                            match res {
+                                Some(h) => {
+                                    if s.started() {
+                                        s.learn_lattice(v, weight, w_before, fixed_loc, h);
+                                    } else {
+                                        s.try_start_lattice(v, weight, bound, floc_opt, h);
+                                    }
+                                }
+                                None => {
+                                    if s.started() {
+                                        s.learn(v, weight, w_before, fixed_loc);
+                                    } else {
+                                        s.try_start(v, weight, bound, floc_opt);
+                                    }
+                                }
+                            }
+                        }
+                        _ => f.update_one(0.0, lam, 0.0),
+                    }
+                }
+            }
+            DistFamily::Ged => {
+                for (j, (f, g)) in self.fit.iter_mut().zip(self.ged.iter_mut()).enumerate() {
+                    if f.n_eff() != 0.0 && lam * f.n_eff() < f64::MIN_POSITIVE {
+                        *f = EwDiag::new(1);
+                        *g = GedFit::new();
+                    }
+                    g.decay(lam);
+                    match y.get(j).copied().flatten() {
+                        Some(v) if weight > 0.0 => {
+                            let w_before = lam * f.n_eff();
+                            g.count(w_before, weight);
+                            f.update_one(v - shift, lam, weight);
+                            match res {
+                                Some(h) => {
+                                    if g.started() {
+                                        g.learn_lattice(v, weight, w_before, fixed_loc, h);
+                                    } else {
+                                        g.try_start_lattice(v, weight, bound, floc_opt, h);
+                                    }
+                                }
+                                None => {
+                                    if g.started() {
+                                        g.learn(v, weight, w_before, fixed_loc);
+                                    } else {
+                                        g.try_start(v, weight, bound, floc_opt);
+                                    }
+                                }
+                            }
+                        }
+                        _ => f.update_one(0.0, lam, 0.0),
+                    }
+                }
+            }
+            DistFamily::JohnsonSu => {
+                for (j, (f, g)) in self.fit.iter_mut().zip(self.jsu.iter_mut()).enumerate() {
+                    if f.n_eff() != 0.0 && lam * f.n_eff() < f64::MIN_POSITIVE {
+                        *f = EwDiag::new(1);
+                        *g = Fit4::new();
+                    }
+                    g.decay(lam);
+                    match y.get(j).copied().flatten() {
+                        Some(v) if weight > 0.0 => {
+                            let w_before = lam * f.n_eff();
+                            g.learn_moments(f, v - shift, lam, weight);
+                            f.update_one(v - shift, lam, weight);
+                            match (fixed_loc, g.started(), res) {
+                                (true, true, Some(h)) => {
+                                    g.learn_lattice::<JsuAtLoc>(v, weight, w_before, true, h);
+                                }
+                                (true, false, Some(h)) => {
+                                    g.try_start_lattice::<JsuAtLoc>(
+                                        v, weight, bound, f, floc_opt, h,
+                                    );
+                                }
+                                (false, true, Some(h)) => {
+                                    g.learn_lattice::<JsuFree>(v, weight, w_before, false, h);
+                                }
+                                (false, false, Some(h)) => {
+                                    g.try_start_lattice::<JsuFree>(
+                                        v, weight, bound, f, floc_opt, h,
+                                    );
+                                }
+                                (true, true, None) => {
+                                    g.learn::<JsuAtLoc>(v, weight, w_before, true);
+                                }
+                                (true, false, None) => {
+                                    g.try_start::<JsuAtLoc>(v, weight, bound, f, floc_opt);
+                                }
+                                (false, true, None) => {
+                                    g.learn::<JsuFree>(v, weight, w_before, false);
+                                }
+                                (false, false, None) => {
+                                    g.try_start::<JsuFree>(v, weight, bound, f, floc_opt);
+                                }
+                            }
+                        }
+                        _ => f.update_one(0.0, lam, 0.0),
+                    }
+                }
+            }
+            DistFamily::Nig => {
+                for (j, (f, g)) in self.fit.iter_mut().zip(self.nig.iter_mut()).enumerate() {
+                    if f.n_eff() != 0.0 && lam * f.n_eff() < f64::MIN_POSITIVE {
+                        *f = EwDiag::new(1);
+                        *g = Fit4::new();
+                    }
+                    g.decay(lam);
+                    match y.get(j).copied().flatten() {
+                        Some(v) if weight > 0.0 => {
+                            let w_before = lam * f.n_eff();
+                            g.learn_moments(f, v - shift, lam, weight);
+                            f.update_one(v - shift, lam, weight);
+                            match (fixed_loc, g.started(), res) {
+                                (true, true, Some(h)) => {
+                                    g.learn_lattice::<NigAtLoc>(v, weight, w_before, true, h);
+                                }
+                                (true, false, Some(h)) => {
+                                    g.try_start_lattice::<NigAtLoc>(
+                                        v, weight, bound, f, floc_opt, h,
+                                    );
+                                }
+                                (false, true, Some(h)) => {
+                                    g.learn_lattice::<NigFree>(v, weight, w_before, false, h);
+                                }
+                                (false, false, Some(h)) => {
+                                    g.try_start_lattice::<NigFree>(
+                                        v, weight, bound, f, floc_opt, h,
+                                    );
+                                }
+                                (true, true, None) => {
+                                    g.learn::<NigAtLoc>(v, weight, w_before, true);
+                                }
+                                (true, false, None) => {
+                                    g.try_start::<NigAtLoc>(v, weight, bound, f, floc_opt);
+                                }
+                                (false, true, None) => {
+                                    g.learn::<NigFree>(v, weight, w_before, false);
+                                }
+                                (false, false, None) => {
+                                    g.try_start::<NigFree>(v, weight, bound, f, floc_opt);
+                                }
+                            }
+                        }
+                        _ => f.update_one(0.0, lam, 0.0),
+                    }
+                }
             }
         }
     }
@@ -1097,6 +1755,7 @@ impl DistFit {
             + self.ged.iter().map(GedFit::start_len).sum::<usize>()
             + self.jsu.iter().map(Fit4::start_len).sum::<usize>()
             + self.nig.iter().map(Fit4::start_len).sum::<usize>()
+            + self.fit2.iter().map(Fit2::start_len).sum::<usize>()
     }
 }
 
@@ -1116,15 +1775,17 @@ impl OnlineModel for DistFit {
         self.ged.iter_mut().for_each(|f| f.start_mut().trim(bound));
         self.jsu.iter_mut().for_each(|f| f.start_mut().trim(bound));
         self.nig.iter_mut().for_each(|f| f.start_mut().trim(bound));
+        self.fit2.iter_mut().for_each(|f| f.start_mut().trim(bound));
     }
 
     /// A family fitted by likelihood: the fits and the starts' buffered
     /// rows, against the group's cap. The buffers are held under it by
     /// their own bound, the oldest row leaving as a new one comes, so a row
-    /// never takes the state past it. `None` for the normal family, whose
-    /// state its settings fix.
+    /// never takes the state past it. `None` for exact one-pass families
+    /// (`normal`, `lognormal`, `gamma` without `resolution`), whose state
+    /// their settings fix.
     fn held_state(&self) -> Option<(u64, u64)> {
-        self.cfg.family.fitted_by_likelihood().then(|| {
+        self.cfg.uses_likelihood().then(|| {
             let fixed = self.cfg.n_targets as u64 * self.cfg.target_bytes() + 16;
             let rows = self.start_rows_held() as u64 * start::ROW_BYTES;
             (fixed.saturating_add(rows), self.cfg.cap())
@@ -1171,13 +1832,58 @@ impl OnlineModel for DistFit {
                 let m = (**m).clone();
                 crate::model::check_cfg("dist_fit", m.cfg.validate())?;
                 let n = m.cfg.n_targets;
-                let (n_t, n_skewt, n_ged, n_jsu, n_nig) = match m.cfg.family {
-                    DistFamily::Normal => (0, 0, 0, 0, 0),
-                    DistFamily::StudentT => (n, 0, 0, 0, 0),
-                    DistFamily::SkewT => (0, n, 0, 0, 0),
-                    DistFamily::Ged => (0, 0, n, 0, 0),
-                    DistFamily::JohnsonSu => (0, 0, 0, n, 0),
-                    DistFamily::Nig => (0, 0, 0, 0, n),
+                let has_res = m.cfg.resolution.is_some();
+                let (n_t, n_skewt, n_ged, n_jsu, n_nig, n_gamma_log, n_fit2) =
+                    match (m.cfg.family, has_res) {
+                        (DistFamily::Normal, false) => (0, 0, 0, 0, 0, 0, 0),
+                        (DistFamily::Lognormal, false) => (0, 0, 0, 0, 0, 0, 0),
+                        (DistFamily::Gamma, false) => (0, 0, 0, 0, 0, n, 0),
+                        (
+                            DistFamily::Normal
+                            | DistFamily::Lognormal
+                            | DistFamily::Gamma
+                            | DistFamily::Weibull,
+                            _,
+                        ) => (0, 0, 0, 0, 0, 0, n),
+                        (DistFamily::StudentT, _) => (n, 0, 0, 0, 0, 0, 0),
+                        (DistFamily::SkewT, _) => (0, n, 0, 0, 0, 0, 0),
+                        (DistFamily::Ged, _) => (0, 0, n, 0, 0, 0, 0),
+                        (DistFamily::JohnsonSu, _) => (0, 0, 0, n, 0, 0, 0),
+                        (DistFamily::Nig, _) => (0, 0, 0, 0, n, 0, 0),
+                    };
+                let fit2_ok = match (m.cfg.family, m.cfg.resolution) {
+                    (DistFamily::Normal, Some(h)) => {
+                        let fam = NormalLattice { h };
+                        m.fit2.iter().all(|f| f.sound(&fam, m.cfg.floc))
+                    }
+                    (DistFamily::Lognormal, Some(h)) => {
+                        let fam = lognormal::LognormalLattice {
+                            floc: m.cfg.positive_floc(),
+                            h,
+                        };
+                        m.fit2.iter().all(|f| f.sound(&fam, None))
+                    }
+                    (DistFamily::Gamma, Some(h)) => {
+                        let fam = gamma::GammaLattice {
+                            floc: m.cfg.positive_floc(),
+                            h,
+                        };
+                        m.fit2.iter().all(|f| f.sound(&fam, None))
+                    }
+                    (DistFamily::Weibull, None) => {
+                        let fam = weibull::WeibullCont {
+                            floc: m.cfg.positive_floc(),
+                        };
+                        m.fit2.iter().all(|f| f.sound(&fam, None))
+                    }
+                    (DistFamily::Weibull, Some(h)) => {
+                        let fam = weibull::WeibullLattice {
+                            floc: m.cfg.positive_floc(),
+                            h,
+                        };
+                        m.fit2.iter().all(|f| f.sound(&fam, None))
+                    }
+                    _ => true,
                 };
                 if m.fit.len() != m.cfg.n_targets
                     || !(m.w_sum.is_finite() && m.w_sum >= 0.0)
@@ -1192,6 +1898,10 @@ impl OnlineModel for DistFit {
                     || !m.jsu.iter().all(Fit4::sound::<JsuFree>)
                     || m.nig.len() != n_nig
                     || !m.nig.iter().all(Fit4::sound::<NigFree>)
+                    || m.gamma_log.len() != n_gamma_log
+                    || m.gamma_log.iter().any(|f| f.k() != 1)
+                    || m.fit2.len() != n_fit2
+                    || !fit2_ok
                 {
                     return Err(crate::model::damaged(
                         "dist_fit",
@@ -1221,9 +1931,13 @@ impl OnlineModel for DistFit {
     }
 }
 
+mod fit2;
 mod fit4;
+mod gamma;
 mod ged;
 mod johnson_su;
+mod lattice;
+mod lognormal;
 mod nig;
 mod skew_t;
 mod skewt_fit;
@@ -1235,3 +1949,4 @@ mod t_fit;
 #[cfg(test)]
 mod tests;
 mod trusted;
+mod weibull;

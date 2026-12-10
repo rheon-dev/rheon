@@ -75,6 +75,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::lattice;
 use super::skew_t::{ETA_MAX, LAM_MAX, Shape};
 use super::start::{Likelihood, Start, kappa_after};
 use super::t_fit::TStatus;
@@ -384,6 +385,95 @@ impl Likelihood<4, 10> for SkewTLikelihood {
     }
 }
 
+/// Skewed-t interval log-probability and score at `y` under lattice step `h`,
+/// splitting at the density's piece boundary `x = b z + a = 0`.
+fn eval_lattice(y: f64, theta: &[f64; 4], h: f64) -> Option<(f64, [f64; 4])> {
+    let [loc, _, eta, lam] = *theta;
+    let ln_s = ln_sd(theta);
+    let v = 1.0 - 2.0 * eta;
+    let s = libm::exp(ln_s);
+    if !(s > 0.0 && s.is_finite()) {
+        return None;
+    }
+    let sh = Shape::new(eta, lam);
+    let d = sh.derivs();
+    let kink = loc - s * sh.a / sh.b;
+    let half = 0.5 * h;
+    lattice::interval_eval(
+        y - half,
+        y + half,
+        &[kink],
+        s,
+        |x| sh.cdf_sf((x - loc) / s),
+        |x| {
+            let z = (x - loc) / s;
+            let (g, _) = sh.row(z, &d);
+            let ll = sh.log_density(z) - ln_s;
+            Some((ll, [g[0] / s, g[1], g[2] + g[1] / v, g[3]]))
+        },
+    )
+}
+
+/// Phase-averaged lattice expected Fisher information of the skewed t at
+/// `theta` and step `h`, per unit weight.
+fn info_lattice(theta: &[f64; 4], h: f64) -> Option<[f64; 10]> {
+    let [loc, _, eta, lam] = *theta;
+    let ln_s = ln_sd(theta);
+    let v = 1.0 - 2.0 * eta;
+    let s = libm::exp(ln_s);
+    if !(s > 0.0 && s.is_finite()) {
+        return None;
+    }
+    let sh = Shape::new(eta, lam);
+    let d = sh.derivs();
+    let cont = info_at(1.0, theta);
+    lattice::phase_avg_info(
+        loc,
+        s,
+        h,
+        cont,
+        |y| eval_lattice(y, theta, h),
+        |x| sh.cdf_sf((x - loc) / s),
+        |x| {
+            let z = (x - loc) / s;
+            let (g, _) = sh.row(z, &d);
+            Some([g[0] / s, g[1], g[2] + g[1] / v, g[3]])
+        },
+    )
+}
+
+struct SkewTLatticeLikelihood {
+    h: f64,
+}
+
+impl Likelihood<4, 10> for SkewTLatticeLikelihood {
+    fn ll_score(&self, y: f64, theta: &[f64; 4]) -> Option<(f64, [f64; 4])> {
+        eval_lattice(y, theta, self.h)
+    }
+
+    fn info(&self, theta: &[f64; 4]) -> Option<[f64; 10]> {
+        info_lattice(theta, self.h)
+    }
+
+    fn shape_box(&self) -> ([f64; 4], [f64; 4]) {
+        ([0.0, 0.0, 0.0, -LAM_MAX], [0.0, 0.0, ETA_MAX, LAM_MAX])
+    }
+
+    fn guess(&self, loc: f64, sd: f64) -> Option<[f64; 4]> {
+        if !(sd > 0.0 && sd.is_finite()) {
+            return None;
+        }
+        let s = sd.max(0.25 * self.h);
+        let th = [loc, libm::log(s), 0.0, 0.0];
+        th.iter().all(|v| v.is_finite()).then_some(th)
+    }
+
+    fn pinned(&self, theta: &[f64; 4]) -> Vec<[f64; 4]> {
+        let v = 1.0 - 2.0 * theta[2];
+        vec![[0.0, 1.0, 1.0 / v, 0.0], [0.0, 0.0, 0.0, 1.0]]
+    }
+}
+
 impl SkewTFit {
     /// The start's buffer, whose rows the group's cap bounds
     /// ([`super::DistFitCfg::start_rows`]).
@@ -536,6 +626,144 @@ impl SkewTFit {
         };
         st.theta = cur;
         st.trusted().take(&row, &cur, &info_at(1.0, &cur));
+    }
+
+    /// The start under lattice `resolution = h`.
+    pub(super) fn try_start_lattice(
+        &mut self,
+        y: f64,
+        w: f64,
+        bound: usize,
+        floc: Option<f64>,
+        h: f64,
+    ) -> bool {
+        self.start.push(y, w, bound);
+        let lik = SkewTLatticeLikelihood { h };
+        let Some((theta, _)) = self.start.fit(&lik, floc) else {
+            return false;
+        };
+        self.fit = Some(SkewTState {
+            theta,
+            anchor: theta,
+            g_t: [0.0; 4],
+            c_t: [0.0; 10],
+            w_t: 0.0,
+        });
+        self.start = Start::default();
+        true
+    }
+
+    /// Learn `y` under lattice `resolution = h` by Fisher scoring.
+    pub(super) fn learn_lattice(&mut self, y: f64, w: f64, w_before: f64, fixed_loc: bool, h: f64) {
+        let Some(st) = &mut self.fit else { return };
+        let Some(mut e) = eval_lattice(y, &st.theta, h) else {
+            return;
+        };
+        let Some(i_old) = info_lattice(&st.theta, h) else {
+            return;
+        };
+        let i_old_m = full(&i_old);
+        let prior = i_old_m.map(|r| r.map(|v| v * w_before));
+        let metric = i_old_m.map(|r| r.map(|v| v * (w_before + w)));
+        let theta = st.theta;
+        let mut cur = theta;
+        let delta = |c: &[f64; 4]| [0, 1, 2, 3].map(|k| c[k] - theta[k]);
+        let value = |ll: f64, c: &[f64; 4]| {
+            let d = delta(c);
+            w * ll - 0.5 * dot(&d, &mat_vec(&prior, &d))
+        };
+        let mut val = value(e.0, &cur);
+        for _ in 0..MAX_STEPS {
+            let hd = mat_vec(&prior, &delta(&cur));
+            let gr = [0, 1, 2, 3].map(|k| w * e.1[k] - hd[k]);
+            let free = free_at(&cur, &gr, fixed_loc);
+            let (lo, hi) = (
+                [f64::NEG_INFINITY, f64::NEG_INFINITY, 0.0, -LAM_MAX],
+                [f64::INFINITY, f64::INFINITY, ETA_MAX, LAM_MAX],
+            );
+            let Some((step, _)) =
+                step_in_box(&cur, &lo, &hi, free, |f| trusted::solve(&metric, &gr, f))
+            else {
+                break;
+            };
+            let dec = dot(&step, &gr);
+            if dec.is_nan() || 0.5 * dec <= 1e-15 * w {
+                break;
+            }
+            let mut t = 1.0;
+            let mut moved = false;
+            while t >= MIN_STEP {
+                let mut c = [0, 1, 2, 3].map(|k| cur[k] + t * step[k]);
+                clamp_shape(&mut c);
+                if let Some(ec) = eval_lattice(y, &c, h) {
+                    let v = value(ec.0, &c);
+                    if v > val {
+                        cur = c;
+                        val = v;
+                        e = ec;
+                        moved = true;
+                        break;
+                    }
+                }
+                t *= 0.5;
+            }
+            if !moved {
+                break;
+            }
+        }
+        let (cur, i_new) = match info_lattice(&cur, h) {
+            Some(i) => (cur, i),
+            None => match eval_lattice(y, &theta, h) {
+                Some(e0) => {
+                    e = e0;
+                    (theta, i_old)
+                }
+                None => return,
+            },
+        };
+        let row = Row {
+            step: delta(&cur),
+            w,
+            score: e.1,
+            curvature: i_new,
+            moved: Some((i_new.map(|v| v * st.w_t), i_old.map(|v| v * st.w_t))),
+        };
+        st.theta = cur;
+        st.trusted().take(&row, &cur, &i_new);
+    }
+
+    /// Standing under lattice `resolution = h`.
+    pub(super) fn status_lattice(&self, w_sum: f64, fixed_loc: bool, h: f64) -> TStatus {
+        let Some(st) = &self.fit else {
+            return TStatus::NotConverged;
+        };
+        let Some(unit) = info_lattice(&st.theta, h) else {
+            return TStatus::NotConverged;
+        };
+        let bounds = bounds(&st.theta, fixed_loc);
+        if !trusted::converged_in(
+            &st.g_t, st.w_t, &unit, w_sum, self.kappa, &st.theta, &bounds,
+        ) {
+            return TStatus::NotConverged;
+        }
+        let kish = self.kappa;
+        let m = full(&unit);
+        let all = [!fixed_loc, true, true, true];
+        let (Some(ce), Some(cl)) = (
+            trusted::solve(&m, &[0.0, 0.0, 1.0, 0.0], all),
+            trusted::solve(&m, &[0.0, 0.0, 0.0, 1.0], all),
+        ) else {
+            return TStatus::NotConverged;
+        };
+        let (vee, vel, vll) = (ce[2] * kish, 0.5 * (ce[3] + cl[2]) * kish, cl[3] * kish);
+        let det = vee * vll - vel * vel;
+        let (eta, lam) = (st.theta[2], st.theta[3]);
+        let wald = (vll * eta * eta - 2.0 * vel * eta * lam + vee * lam * lam) / det;
+        if det > 0.0 && wald > WALD2_95 {
+            TStatus::Identified
+        } else {
+            TStatus::ShapeUnidentified
+        }
     }
 
     /// The fit's standing, read against the target's weight `w_sum`: the

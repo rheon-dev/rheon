@@ -2330,6 +2330,20 @@ CASES += [
             "floc": 0.0,
         },
     ),
+    # Lattice resolution: interval likelihood over bins of width 0.5.
+    Case(
+        "dist_fit_resolution",
+        "dist_fit",
+        {
+            **{
+                k: v
+                for k, v in STREAM.items()
+                if k not in ("features", "min_settled_frac", "max_rows_between_coefs", "coef_every")
+            },
+            "targets": ["y"],
+            "resolution": 0.5,
+        },
+    ),
 ]
 
 CASES += [
