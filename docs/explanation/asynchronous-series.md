@@ -25,17 +25,29 @@ refresh-time intervals (close once BOTH series have ticked):
   Δx_1, Δx_2:            both include +m          (move aligns inside [0, 2])
 ```
 
-**Return variances stay intact while lag-0 covariance leaks into lagged cross-terms.** Every move of each series still appears in some return, so each series' variance stays unbiased in expectation (independent increments have zero cross-products). However, the same-row product `Δx_1 · Δx_2` captures a shared move only when both series tick in the same interval. All remaining shared variation migrates into lagged cross-covariances between one series' return and the other's later return. Dividing that shrunken lag-0 covariance by the full variances pulls measured correlation toward zero.
+**Return variances stay intact while lag-0 covariance leaks into lagged cross-terms.** Every move of each series still appears in some return, so each series' variance stays unbiased in expectation (independent increments have zero cross-products). However, the same-row product $\Delta x_1 \cdot \Delta x_2$ captures a shared move only when both series tick in the same interval. All remaining shared variation migrates into lagged cross-covariances between one series' return and the other's later return. Dividing that shrunken lag-0 covariance by the full variances pulls measured correlation toward zero.
 
-**Coarser intervals reduce bias at the expense of sample size.** Over a wider interval spanning `k` rows, most shared moves occur inside the same bin for both series, leaving only edge effects near bin boundaries. Correlation therefore climbs toward the true value as `k` grows, but `k` times fewer returns remain, increasing estimation variance.
+**Coarser intervals reduce bias at the expense of sample size.** Over a wider interval spanning $k$ rows, most shared moves occur inside the same bin for both series, leaving only edge effects near bin boundaries. Correlation therefore climbs toward the true value as $k$ grows, but $k$ times fewer returns remain, increasing estimation variance.
 
 ## The two ways out
 
-**Refresh-time sampling waits until every tracked series has ticked at least once.** `rp.stream.refresh_time` implements the refresh-time rule of Barndorff-Nielsen, Hansen, Lunde, and Shephard (2011), placing each refresh time at the earliest instant by which every series has observed a new tick since the prior refresh time. Because no series ever sits silent across an entire refresh interval, most shared moves land in the same interval for both series.
+**Refresh-time sampling waits until every tracked series has ticked at least once.** `rp.stream.refresh_time` implements the refresh-time rule of Barndorff-Nielsen, Hansen, Lunde, and Shephard (2011), placing each refresh time $t_k$ at the earliest instant by which every series $j$ has observed a new tick since $t_{k-1}$:
+
+$$
+t_k = \max_j \min\bigl\{\tau > t_{k-1} : \text{series } j \text{ ticks at } \tau\bigr\}
+$$
+
+Because no series ever sits silent across an entire refresh interval, most shared moves land in the same interval for both series.
 
 Some attenuation still remains. Each series' value at a refresh time is its latest tick, which can lag the refresh instant by up to one of its own inter-tick intervals. A shared move occurring right before a refresh time can therefore show up in the current interval for one series and the next interval for the other. Refresh-time sampling also runs at the pace of the slowest series and discards intermediate ticks from faster series. See [Align series that tick at their own times](../how-to/align-series-that-tick-at-their-own-times.md) to build refresh grids and fit models on them.
 
-**Lag inversion keeps every one-row return and sums back the displaced covariance across lags.** Because asynchronous sampling shifts covariance from lag 0 into nonzero lags, `ew_cov(lags=...)` tracks those lagged cross-covariances online. Calling `rheon.corr.epps_invert` sums them up to lag `L − 1` using the triangular weights of Tóth and Kertész (2009), matching a scale of `L` rows. Those weights effectively average overlapping `L`-row return covariances (and variances) over every possible starting row rather than sampling on a coarse grid. Choosing `L` trades bias against variance: too small an `L` misses moves separated by more than `L − 1` rows, while too large an `L` accumulates estimation noise across many lags. See the [API docstring](https://rheon-dev.github.io/rheon/corr.html#rheon.corr.epps_invert) for the exact formula.
+**Lag inversion keeps every one-row return and sums back the displaced covariance across lags.** Because asynchronous sampling shifts covariance from lag 0 into nonzero lags, `ew_cov(lags=...)` tracks those lagged cross-covariances $C_\ell$ online (with $C_{-\ell}[a, b] = C_\ell[b, a]$). Calling `rheon.corr.epps_invert` sums them up to lag $L - 1$ using the triangular weights of Tóth and Kertész (2009), matching a scale of $L$ rows:
+
+$$
+\rho_L(a, b) = \frac{\displaystyle\sum_{\ell = -(L-1)}^{L-1} (L - \lvert \ell \rvert)\, C_\ell[a, b]}{\sqrt{\left(\displaystyle\sum_{\ell = -(L-1)}^{L-1} (L - \lvert \ell \rvert)\, C_\ell[a, a]\right)\left(\displaystyle\sum_{\ell = -(L-1)}^{L-1} (L - \lvert \ell \rvert)\, C_\ell[b, b]\right)}}
+$$
+
+Those weights effectively average overlapping $L$-row return covariances (and variances) over every possible starting row rather than sampling on a coarse grid. Choosing $L$ trades bias against variance: too small an $L$ misses moves separated by more than $L - 1$ rows, while too large an $L$ accumulates estimation noise across many lags. See the [API docstring](https://rheon-dev.github.io/rheon/corr.html#rheon.corr.epps_invert) for full implementation details.
 
 ## The effect and both ways out on one stream
 

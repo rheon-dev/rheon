@@ -11,24 +11,33 @@ For hands-on recipes, see [Make features that look back over the stream](how-to/
 
 ## A row's weight on an uneven clock
 
-**Exponential weights depend on elapsed clock distance from the current row, never on row count.** A row `half_life` units away carries half the weight, while `half_life=float("inf")` weights every row in the window equally. Both `half_life` and `window_size` use the clock's native units: plain numbers on numeric clocks, and Polars duration strings like `"10s"` on temporal clocks. Each operator aggregates weighted rows in its own way:
+**Exponential weights depend on elapsed clock distance from the current row, never on row count.** A row at clock age $\Delta t$ carries decay weight $2^{-\Delta t / H}$ (where $H$ is `half_life`), halving every $H$ clock units, while `half_life=float("inf")` weights every row in the window equally. Both `half_life` and `window_size` use the clock's native units: plain numbers on numeric clocks, and Polars duration strings like `"10s"` on temporal clocks. Each operator aggregates weighted rows in its own way:
 
 | operator | how it weights rows in the window | reference benchmark |
 |---|---|---|
-| `rp.ops.ewm_mean` | under default `adjust=None`, each value holds over the interval ending at its row and weighs by that interval's decayed duration, preventing bursts from outweighing quiet periods and preventing repeated stamps from shifting the mean. Looking ahead (`reverse=True`), each value holds until the next row. With `adjust=True`, each row is a point mass weighted `0.5 ** (age / half_life)` | `ewm_mean_by` (`adjust=None`); Polars' `ewm_mean(adjust=True)` on a row clock (`adjust=True`) |
-| `rp.ops.ewm_sum` | point-mass sum `Σ 0.5 ** (age / half_life) · x`, counting each row once at its clock value. Every row at a tied stamp receives the stamp's total (unless `ties="prefix"`). Empty windows return 0.0 under default `min_samples=0`, or null when `min_samples` is 1 or more | `ewm_sum_by` on distinct stamps (Polars runs row by row on ties); `rolling_sum_by`, including empty windows |
-| `rp.ops.ewm_rate` | `ewm_sum` divided by the window's decayed clock duration (quantity per clock unit). Because each row is a point mass, it is unbiased on Poisson arrivals under `closed="left"`, and reads roughly `1 ± ln 2 · Δ / (2 · half_life)` times the true rate on a regular grid of step `Δ` (high under `"right"`, low under `"left"`). When values represent interval totals since the prior row, use `rp.ops.ewm_mean(x / rp.ops.increment(clock))` (unbiased on grids, ~28% high on Poisson arrivals) | `ewm_sum` divided by exact decayed duration |
+| `rp.ops.ewm_mean` | under default `adjust=None`, each value holds over the interval ending at its row and weighs by that interval's decayed duration, preventing bursts from outweighing quiet periods and preventing repeated stamps from shifting the mean. Looking ahead (`reverse=True`), each value holds until the next row. With `adjust=True`, each row is a point mass weighted $2^{-\Delta t / H}$ | `ewm_mean_by` (`adjust=None`); Polars' `ewm_mean(adjust=True)` on a row clock (`adjust=True`) |
+| `rp.ops.ewm_sum` | point-mass sum $\sum_i 2^{-\Delta t_i / H} x_i$, counting each row once at its clock value. Every row at a tied stamp receives the stamp's total (unless `ties="prefix"`). Empty windows return 0.0 under default `min_samples=0`, or null when `min_samples` is 1 or more | `ewm_sum_by` on distinct stamps (Polars runs row by row on ties); `rolling_sum_by`, including empty windows |
+| `rp.ops.ewm_rate` | `ewm_sum` divided by the window's decayed clock duration (quantity per clock unit). Because each row is a point mass, it is unbiased on Poisson arrivals under `closed="left"`, and reads roughly $1 \pm \frac{\Delta \ln 2}{2 H}$ times the true rate on a regular grid of step $\Delta$ (high under `"right"`, low under `"left"`). When values represent interval totals since the prior row, use `rp.ops.ewm_mean(x / rp.ops.increment(clock))` (unbiased on grids, ~28% high on Poisson arrivals) | `ewm_sum` divided by exact decayed duration |
 | `rp.ops.ewm_quantile` | point-mass weights matching `rp.ops.ewm_sum` ([Quantiles and a robust scale](#quantiles-and-a-robust-scale)) | NumPy weighted quantile (`inverted_cdf`), within 0.78% |
 | `rp.ops.rolling_quantile` | exact unweighted quantile over a required `window_size`, backed by an order-statistic tree supporting all six Polars `interpolation` rules (`"nearest"`, `"higher"`, `"lower"`, `"midpoint"`, `"linear"`, `"equiprobable"`) | Polars' `rolling_quantile_by`, bit for bit (treating NaN/infinity as missing) |
 | `rp.ops.rolling_rank` | exact unweighted rank of the current row within a required `window_size` (`closed="right"` or `"both"`, method `"average"`, `"min"`, `"max"`, or `"dense"`) | Polars' `rolling_rank_by`, bit for bit (treating NaN/infinity as missing) |
 | `rp.ops.rolling_max`, `rp.ops.rolling_min` | unweighted extremum (no `half_life`); without `window_size`, tracks every row since stretch start or the latest `since` event ([The largest and smallest value, and since an event](#the-largest-and-smallest-value-and-since-an-event)) | `rolling_max_by` and `rolling_min_by`, bit for bit (rheon treats NaN/infinity as missing whereas Polars propagates NaN and keeps infinity) |
 | `rp.ops.ewm_var`, `rp.ops.ewm_std` | weighted variance or standard deviation around `rp.ops.ewm_mean` (backward only). Default `bias=False` applies frequency-weight correction so a single-row window returns null, while constant multi-row windows return exact 0 | `ewm_var` and `ewm_std` (`adjust=False`) on unit-step clocks with no nulls (rheon holds the last value across null rows, unlike Polars' `ignore_nulls`; Polars before 1.44 returned 0.0 on row 1 under `bias=False`, now null as in rheon) |
-| `rp.ops.ewm_moments` | single multivariate or lagged central moment term (`{"x": 3}`, `{"x": 1, "x@1": 1}`), weighted by held-interval decayed duration like `rp.ops.ewm_var` (backward only). Merged via Pébay's online rule to preserve digits far from zero. Under `window_size`, each included row contributes its full held interval (unlike `ewm_var`, which clips the oldest row at the window edge). Lags pair each row with the latest row at or before `t - k` within `lag_tolerance` | NumPy weighted deviation products; scipy `moment`, `skew`, `kurtosis`, and `kstat` under equal weights; `rp.spec.ewm_moments` bit for bit |
+| `rp.ops.ewm_moments` | single multivariate or lagged central moment term (`{"x": 3}`, `{"x": 1, "x@1": 1}`), weighted by held-interval decayed duration like `rp.ops.ewm_var` (backward only). Merged via Pébay's online rule to preserve digits far from zero. Under `window_size`, each included row contributes its full held interval (unlike `ewm_var`, which clips the oldest row at the window edge). Lags pair each row with the latest row at or before $t - k$ within `lag_tolerance` | NumPy weighted deviation products; scipy `moment`, `skew`, `kurtosis`, and `kstat` under equal weights; `rp.spec.ewm_moments` bit for bit |
 
 Two stateless-window helpers prepare inputs for window operators inside `with_windows`:
 
-- **`rp.ops.increment`** computes `x_t − x_{t−1}` back to the previous present value in the same group and session (in seconds for temporal columns). It returns null on the first row of each group or session, on null inputs, and immediately after a reset.
+- **`rp.ops.increment`** computes $x_t - x_{t-1}$ back to the previous present value in the same group and session (in seconds for temporal columns). It returns null on the first row of each group or session, on null inputs, and immediately after a reset.
 - **`rp.ops.tick_sign`** applies the tick rule to price steps: `+1` when price rises, `-1` when it falls, and carries the last nonzero direction across zero-change steps (covering most trades on a discrete price grid). It is null whenever the step is null and on initial flat prices until the first move (chain `.fill_null(1.0)` to sign the opening trade `+1`). Multiplied by trade size, it produces signed order flow or imbalance-bar inputs.
+
+For a row $j$ at timestamp $t_j$ evaluated at clock time $t$ with half-life $H$, point-mass operators and held-interval operators weight that row as:
+
+$$
+w_j^{\text{point}}(t) = 2^{-(t - t_j)/H}, \qquad
+w_j^{\text{held}}(t) \propto \int_{t_{j-1}}^{t_j} 2^{-(t - u)/H}\,du
+$$
+
+Under a forward window (`reverse=True`), each value holds forward over $[t_j, t_{j+1})$ instead of backward over $(t_{j-1}, t_j]$, with the decay exponent mirrored to $2^{-(u - t)/H}$.
 
 See [Check the result](how-to/make-window-features.md#check-the-result) for a direct comparison of `rp.ops.ewm_mean` and `rp.ops.ewm_sum` against Polars' `ewm_mean_by` and `rolling_sum_by`.
 
@@ -79,14 +88,14 @@ tied timestamps at t = 1.0: [row A (t=1.0), row B (t=1.0)] (backward, closed="ri
   ties="prefix":            row A sees {A};    row B sees {A, B} (strictly causal)
 ```
 
-With window span `w = window_size`, `closed` controls which interval endpoints enter the window and therefore when a backward window becomes known:
+With window span $W =$ `window_size`, `closed` controls which interval endpoints enter the window and therefore when a backward window becomes known:
 
-| `closed` | backward window for row *t* | when backward value is known | forward window (`reverse=True`) |
+| `closed` | backward window for row $t$ | when backward value is known | forward window (`reverse=True`) |
 |---|---|---|---|
-| `"right"` (default) | `(t − w, t]`: includes rows at stamp *t* | at the next distinct stamp (immediately under `ties="prefix"`) | `(t, t + w]`: includes rows exactly `w` after *t* |
-| `"left"` | `[t − w, t)` | immediately as stamp *t* arrives | `[t, t + w)`: includes stamp *t* (and row *t* itself) |
-| `"both"` | `[t − w, t]` (both endpoints) | at the next distinct stamp (immediately under `ties="prefix"`) | `[t, t + w]` (both endpoints) |
-| `"none"` | `(t − w, t)` (neither endpoint) | immediately as stamp *t* arrives | `(t, t + w)` (neither endpoint) |
+| `"right"` (default) | $(t - W, t]$: includes rows at stamp $t$ | at the next distinct stamp (immediately under `ties="prefix"`) | $(t, t + W]$: includes rows exactly $W$ after $t$ |
+| `"left"` | $[t - W, t)$ | immediately as stamp $t$ arrives | $[t, t + W)$: includes stamp $t$ (and row $t$ itself) |
+| `"both"` | $[t - W, t]$ (both endpoints) | at the next distinct stamp (immediately under `ties="prefix"`) | $[t, t + W]$ (both endpoints) |
+| `"none"` | $(t - W, t)$ (neither endpoint) | immediately as stamp $t$ arrives | $(t, t + W)$ (neither endpoint) |
 
 Summing a column of ones with infinite half-life counts rows in every window directly. On five rows — two sharing stamp `1.0` — with `window_size=2.0`:
 
@@ -215,9 +224,15 @@ partial="drop": 2898 rows, 0 null
 
 ## Quantiles and a robust scale
 
-**`rp.ops.ewm_quantile` computes weighted quantiles using the same point-mass decay weights as `rp.ops.ewm_sum`.** Each row *j* carries weight `0.5 ** (age / half_life)` measured from the current row. At `quantile=q`, the operator returns the smallest value whose cumulative weight share reaches `q` — matching `np.quantile(x, q, weights=w, method="inverted_cdf")`. With `half_life=float("inf")`, every row weighs equally and it reduces to the unweighted window quantile.
+**`rp.ops.ewm_quantile` computes weighted quantiles using the same point-mass decay weights as `rp.ops.ewm_sum`.** Each row $j$ at clock age $\Delta t_j$ carries weight $w_j = 2^{-\Delta t_j / H}$ measured from the current row. At `quantile=q`, the operator returns the smallest value whose cumulative weight share reaches $q$ — matching `np.quantile(x, q, weights=w, method="inverted_cdf")`. With `half_life=float("inf")`, every row weighs equally and it reduces to the unweighted window quantile.
 
-**Logarithmic DDSketch bucketing keeps every quantile within 0.78% relative error at any scale.** A positive value `m · 2^e` (`m` in `[1, 2)`) maps to bucket `⌊64 (e + m − 1)⌋`, with negative values mirrored below zero — 64 buckets per power-of-two octave. Each bucket spans a ratio of at most `e^(1/64)`, bounding relative error within `tanh(1/128)` (about `0.0078`) across arbitrary magnitudes and signs. Magnitudes below the smallest normal float64 (`~2.2e-308`) map to `0`. This is the DDSketch layout (Masson, Rim, and Lee, 2019), also used for `rheon.spec.huber`'s MAD scale.
+**Logarithmic DDSketch bucketing keeps every quantile within 0.78% relative error at any scale.** A positive value $x = m \cdot 2^{e}$ with $m \in [1, 2)$ maps to an integer bucket index (64 buckets per power-of-two octave), with negative values mirrored below zero:
+
+$$
+b(x) = \lfloor 64 (e + m - 1) \rfloor, \qquad \text{relative error} \le \tanh\!\left(\frac{1}{128}\right) \approx 0.0078
+$$
+
+Each bucket spans a ratio of at most $e^{1/64}$, bounding relative error across arbitrary magnitudes and signs. Magnitudes below the smallest normal float64 (`~2.2e-308`) map to `0`. This is the DDSketch layout (Masson, Rim, and Lee, 2019), also used for `rheon.spec.huber`'s MAD scale.
 
 **Bounded `ewm_quantile` evicts expired rows without floating-point subtraction.** All bounded window operators maintain a two-stack queue: incoming rows push onto the front stack, and whenever the back stack empties, the front stack reverses into it. Subtracting an expired row's weight from a bucket would accumulate rounding residue over long streams. Instead, during reversal each row records three prefix weights (newest first): its bucket, its octave, and total sketch weight over newer rows. Popping an expired row restores those exact three weights in 24 bytes per row (versus ~11 KB per row for storing full textbook sketches in a 1,000-row window). Queries walk occupied octaves and then scan one 64-bucket octave, scaling only with the value range's octave span.
 
@@ -368,7 +383,7 @@ At `06:00`, the baseline is roughly `9`, so a delay of `9` shows near-zero exces
 
 **Each phase emits once it has seen `min_samples` rows (default 1), and profiles persist across gaps and session changes.** Because a phase's weighted average is a ratio, uniform aging cancels out — an unvisited bin retains its last estimate until new rows arrive or a `window_size` expires old rows. Gaps past `gap_cap` and overnight session boundaries preserve the profile because phases anchor to the absolute clock; only an explicit reset clears it. Under `window_size`, each phase evicts old rows through a two-stack queue without floating-point subtraction, matching `rp.ops.ewm_mean`.
 
-Harmonic profiles (`harmonics=`) emit null whenever fewer than `2 · harmonics + 1` distinct phases have been observed or when predicting outside observed phases where extrapolation blows up variance. Their variance estimate smooths squared residuals divided by local leverage (matching binned variance correction), returning null whenever the curve interpolates a single weighted point exactly.
+Harmonic profiles (`harmonics=`) emit null whenever fewer than $2K + 1$ distinct phases (for $K =$ `harmonics`) have been observed or when predicting outside observed phases where extrapolation blows up variance. Their variance estimate smooths squared residuals divided by local leverage (matching binned variance correction), returning null whenever the curve interpolates a single weighted point exactly.
 
 **Per-group profile memory is fixed by cycle structure and window bounds, enforced against `max_state_bytes`.** Binned profiles use 56 bytes per bin plus active rows under `window_size` (see the docstring for exact figures). Configurations whose fixed bins exceed `max_state_bytes` are refused upfront, while data-dependent buffers (window rows or quantile sketches) warn once at half capacity and refuse any row exceeding the cap.
 
@@ -376,7 +391,7 @@ Harmonic profiles (`harmonics=`) emit null whenever fewer than `2 · harmonics +
 
 **`rp.ops.fourier` and `rp.ops.calendar_fourier` generate stateless sine and cosine phase features directly in Polars.** Fixed periods (`"1d"`, `"1w"`) and calendar periods (`"1mo"`, `"1y"`) require no `with_windows` and feed straight into linear models. Both evaluate on wall-clock time for zoned columns. They match statsmodels' `Fourier` and `CalendarFourier` bit for bit at the same reduced phase, avoiding the phase drift statsmodels accumulates over long runs (`1.8e-12` after 400 daily periods of hourly rows).
 
-**`rp.ops.stl` and `rp.ops.mstl` run exact statsmodels-equivalent `STL` and `MSTL` decompositions over a trailing ring of `W` rows, emitted `lag` rows late.** Because seasonal-trend smoothers revise their newest estimates as future rows arrive, rheon emits row `t - lag`'s finalized decomposition at row `t` once it stops moving. By default `W = 2h + 1` and the lag is `h + 1`, with `h = max p (s - 1) / 2` as the seasonal smoother's reach. That gives 145 rows and a lag of 73 for hourly daily seasonality, or 2,353 rows and a lag of 1,177 for hourly daily-plus-weekly MSTL:
+**`rp.ops.stl` and `rp.ops.mstl` run exact statsmodels-equivalent `STL` and `MSTL` decompositions over a trailing ring of $W$ rows, emitted `lag` rows late.** Because seasonal-trend smoothers revise their newest estimates as future rows arrive, rheon emits row $t - \text{lag}$'s finalized decomposition at row $t$ once it stops moving. By default $W = 2h + 1$ and the lag is $h + 1$, with $h = \max_p p(s - 1)/2$ as the seasonal smoother's reach. That gives 145 rows and a lag of 73 for hourly daily seasonality, or 2,353 rows and a lag of 1,177 for hourly daily-plus-weekly MSTL:
 
 ```python
 # Simulate three weeks of hourly load with a daily cycle, linear trend, and one +25 shock at t = 300.
@@ -410,7 +425,7 @@ shape: (3, 3)
 
 **Default `closed="left"` excludes the current row from its own decomposition.** Switching to `closed="right"` includes the current row, which leaks the target if you decompose a series and immediately use the result to predict itself. Treat `resid` as a retrospective diagnostic after `lag` rows, not as a live feature for the next tick.
 
-**Null inputs are skipped without advancing the lag counter, while gaps, session boundaries, and resets clear the ring buffer.** Because STL indexes phases purely by row position, a missing gap shifts every subsequent seasonal phase. Each group's ring requires `8 W + 24` bytes, checked against `max_state_bytes` (default 256 KB) when building the query. For example, daily-plus-weekly minute-level MSTL needs 1,128,992 bytes and is refused unless you increase `max_state_bytes`.
+**Null inputs are skipped without advancing the lag counter, while gaps, session boundaries, and resets clear the ring buffer.** Because STL indexes phases purely by row position, a missing gap shifts every subsequent seasonal phase. Each group's ring requires $8W + 24$ bytes, checked against `max_state_bytes` (default 256 KB) when building the query. For example, daily-plus-weekly minute-level MSTL needs 1,128,992 bytes and is refused unless you increase `max_state_bytes`.
 
 Choose among the three seasonal tools by how you plan to use the output:
 
@@ -424,9 +439,9 @@ Choose among the three seasonal tools by how you plan to use the output:
 
 **`rp.ops.bspline`, `rp.ops.natural_spline`, `rp.ops.hinge`, and `rp.ops.interactions` build smooth nonlinear and interaction features as stateless Polars expressions.** Because they hold no state and never read across rows, they require no `with_windows`, stream lazily in any `LazyFrame` query, and stay chunk-invariant.
 
-- **`rp.ops.bspline(input, knots, *, degree=3, include_bias=False, extrapolation="constant")`** constructs clamped B-spline basis columns over strictly increasing knots `[k_0, ..., k_{K-1}]` (repeating boundary knots `degree + 1` times), matching `scipy.interpolate.BSpline.design_matrix` and R's `splines::bs`. Omitting the first column under default `include_bias=False` avoids collinearity with an intercept.
-- **`rp.ops.natural_spline(input, knots, *, include_bias=False)`** projects the clamped cubic B-spline basis onto the orthonormal nullspace of its boundary second-derivative constraints via Householder QR, matching R's `splines::ns`. Basis functions have zero second derivative at `k_0` and `k_{K-1}` and extrapolate linearly outside them. Paired with `rheon.spec.sgd(loss="logistic")`, it yields an online spline probability calibrator.
-- **`rp.ops.hinge(input, knots)`** emits piecewise-linear hinge columns `max(0, x - k)` at each knot `k` (pass `input` itself in `features` if you also want a baseline slope).
+- **`rp.ops.bspline(input, knots, *, degree=3, include_bias=False, extrapolation="constant")`** constructs clamped B-spline basis columns over strictly increasing knots $[k_0, \dots, k_{K-1}]$ (repeating boundary knots `degree + 1` times), matching `scipy.interpolate.BSpline.design_matrix` and R's `splines::bs`. Omitting the first column under default `include_bias=False` avoids collinearity with an intercept.
+- **`rp.ops.natural_spline(input, knots, *, include_bias=False)`** projects the clamped cubic B-spline basis onto the orthonormal nullspace of its boundary second-derivative constraints via Householder QR, matching R's `splines::ns`. Basis functions have zero second derivative at $k_0$ and $k_{K-1}$ and extrapolate linearly outside them. Paired with `rheon.spec.sgd(loss="logistic")`, it yields an online spline probability calibrator.
+- **`rp.ops.hinge(input, knots)`** emits piecewise-linear hinge columns $\max(0, x - k)$ at each knot $k$ (pass `input` itself in `features` if you also want a baseline slope).
 - **`rp.ops.interactions(inputs, *, degree=2, include_self=False, separator="_x_")`** emits all polynomial interaction products of degree `2` through `degree` in lexicographic order, matching the nonlinear terms of scikit-learn's `PolynomialFeatures`.
 
 Null inputs produce null outputs and NaN inputs produce NaN outputs across all four builders.
@@ -469,7 +484,7 @@ To compute running maximum drawdown, pass the materialized `drawdown` column to 
 
 **`rp.ops.run_length` counts consecutive rows holding the same value, surfacing frozen feeds or stuck sensors.** Each row emits its 1-based index inside the current run — a streaming form of Polars' `rle`. Consecutive nulls form one run, a null next to a number breaks the run on both sides, and `0.0` equals `-0.0`. NaN, infinity, and magnitudes above `1e100` count as missing and join null runs. Setting `abs_tol` treats adjacent values within `abs_tol` as continuing the run (allowing gradual creep). Runs reset on session boundaries and resets (matching `rp.ops.increment`) while persisting across clock gaps because a value held across silence is still frozen.
 
-**`rp.ops.clock_lag` and `rp.ops.clock_drift` monitor feed freshness whenever rows carry both an event timestamp and an arrival timestamp.** Defining lag as `d = arrival − event`, `rp.ops.clock_lag` computes its exponentially weighted mean with weights `2 ** (-(t − t_i) / half_life)` along the stream clock. `rp.ops.clock_drift` computes the weighted least-squares slope of lag against arrival time: `0` for constant latency, or `0.001` for a feed slipping one millisecond per second. Drift is null until at least two distinct arrival times appear. Both operators reset at clock breaks and resets.
+**`rp.ops.clock_lag` and `rp.ops.clock_drift` monitor feed freshness whenever rows carry both an event timestamp and an arrival timestamp.** Defining lag as $d_i = t_{\text{arrival}, i} - t_{\text{event}, i}$, `rp.ops.clock_lag` computes its exponentially weighted mean with weights $w_i = 2^{-(t - t_i)/H}$ along the stream clock. `rp.ops.clock_drift` computes the weighted least-squares slope of lag against arrival time: `0` for constant latency, or `0.001` for a feed slipping one millisecond per second. Drift is null until at least two distinct arrival times appear. Both operators reset at clock breaks and resets.
 
 Neither operator buffers a window — `run_length` stores three numbers per group and `clock_drift` stores six — keeping state constant for streams of any length:
 
@@ -508,7 +523,7 @@ shape: (6, 3)
 
 The freeze on `2.0` climbs to `4.0` before `3.0` ends it. Drift is null on row 0 (a single arrival time defines no slope) and then tracks the rising latency equally across rows under `half_life=float("inf")`.
 
-**`rp.ops.clock_step` summarizes inter-arrival spacing, duplicate stamps, and out-of-order events.** On each row, it computes the step from the group's prior timestamp and applies decay weights `2 ** (-(t − t_i) / half_life)` along the stream clock. Supported statistics are `stat="mean"` (default), `"var"`, and `"std"` (corrected for weight inequality like Polars' `ewm_var` unless `bias=True`), plus `"zeros"` (decayed weight of zero-step ties) and `"backs"` (decayed weight of negative steps). Applied to the stream clock, it tracks cadence regularity; applied to an event timestamp on an arrival-clocked stream, `"backs"` counts out-of-order arrivals. Centered moment updates (matching `rp.ops.ewm_moments`) preserve full precision even on 16-digit epoch timestamps. Missing timestamps emit null without bridging across the gap, and state clears at clock breaks and resets while storing only a handful of numbers per group:
+**`rp.ops.clock_step` summarizes inter-arrival spacing, duplicate stamps, and out-of-order events.** On each row, it computes the step from the group's prior timestamp and applies decay weights $w_i = 2^{-(t - t_i)/H}$ along the stream clock. Supported statistics are `stat="mean"` (default), `"var"`, and `"std"` (corrected for weight inequality like Polars' `ewm_var` unless `bias=True`), plus `"zeros"` (decayed weight of zero-step ties) and `"backs"` (decayed weight of negative steps). Applied to the stream clock, it tracks cadence regularity; applied to an event timestamp on an arrival-clocked stream, `"backs"` counts out-of-order arrivals. Centered moment updates (matching `rp.ops.ewm_moments`) preserve full precision even on 16-digit epoch timestamps. Missing timestamps emit null without bridging across the gap, and state clears at clock breaks and resets while storing only a handful of numbers per group:
 
 ```python
 feed = pl.DataFrame({"t": [0.0, 1.0, 1.0, 2.0, 2.0, 2.0, 5.0]})

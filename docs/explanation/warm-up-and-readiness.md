@@ -35,11 +35,11 @@ Models that initialize starting values from opening rows add a fourth gate, `war
 
 ## `weight_sum`: the weight behind a prediction
 
-**`weight_sum` measures the exact prior row weight backing the current row's prediction.** It is read *before* applying the current row's [decay](../GLOSSARY.md#time) and before learning that row, so it starts at 0 on row 1 and after every [reset](../GLOSSARY.md#time). With unit weights and no decay, `weight_sum` trails the row count by 1. Under exponential decay, prior weights shrink by half every [half-life](../GLOSSARY.md#time) along the [clock](../GLOSSARY.md#time), so `weight_sum` plateaus at a ceiling where each new row replaces what decay removes. For unit-weight rows spaced `d` clock units apart under half-life `h`, each step scales weight by `q = 2^(−d/h)`, giving ceiling `1 / (1 − q)`. At `h = 50`, that ceiling is 72.6 when `d = 1` and 14.9 when `d = 5`; at `h = 600` and `d = 0.1`, it reaches ~8,657.
+**`weight_sum` measures the exact prior row weight backing the current row's prediction.** It is read *before* applying the current row's [decay](../GLOSSARY.md#time) and before learning that row, so it starts at 0 on row 1 and after every [reset](../GLOSSARY.md#time). With unit weights and no decay, `weight_sum` trails the row count by 1. Under exponential decay, prior weights shrink by half every [half-life](../GLOSSARY.md#time) along the [clock](../GLOSSARY.md#time), so `weight_sum` plateaus at a ceiling where each new row replaces what decay removes. For unit-weight rows spaced $d$ clock units apart under half-life $H$, each step scales weight by $q = 2^{-d/H}$, giving ceiling $W_\infty = 1 / (1 - q)$. At $H = 50$, that ceiling is 72.6 when $d = 1$ and 14.9 when $d = 5$; at $H = 600$ and $d = 0.1$, it reaches ~8,657.
 
 **`weight_sum` shares one uniform definition across every model, so one `min_weight` behaves consistently across a [model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads).** Every model records it pre-decay and pre-update, counting only active weight inside any hard window (`window_size`). Multi-target regressions check `min_weight` per target using rows where that target is non-null, so sparse targets warm up later than dense ones. By contrast, `rls` learns only when all targets are present and checks its shared learned weight.
 
-**`weight_sum` is total weight, not effective sample size.** A row weighted 10 adds ten times as much to `weight_sum` as a row weighted 1, and exponential decay concentrates weight on the newest rows. Kish's effective sample size, `n_kish = (Σw)² / Σw²`, measures how many equally weighted observations carry equivalent variance. Under steady unit-weight decay, `n_kish` stabilizes near twice `weight_sum`, whereas one huge-weight row collapses `n_kish` toward 1. Models storing a [Gram](../GLOSSARY.md#fitting-a-model) (such as `ewridge`) expose `n_kish` alongside `weight_sum` in `bank.gram()`, and `quantile`'s warm-up reads Kish's size of raw weights directly.
+**`weight_sum` is total weight, not effective sample size.** A row weighted 10 adds ten times as much to `weight_sum` as a row weighted 1, and exponential decay concentrates weight on the newest rows. Kish's effective sample size, $n_{\text{kish}} = (\sum_i w_i)^2 / \sum_i w_i^2$, measures how many equally weighted observations carry equivalent variance. Under steady unit-weight decay, `n_kish` stabilizes near twice `weight_sum`, whereas one huge-weight row collapses `n_kish` toward 1. Models storing a [Gram](../GLOSSARY.md#fitting-a-model) (such as `ewridge`) expose `n_kish` alongside `weight_sum` in `bank.gram()`, and `quantile`'s warm-up reads Kish's size of raw weights directly.
 
 **Default `min_weight` matches the minimum rows needed to identify each model.** Every linear model except `ewridge` and `holt` defaults `min_weight` to one row per parameter (features plus intercept if enabled). Covariance and clustering models (`ew_cov`, `ew_class`, `kmeans`, `micro`) default to feature count plus one, and feature-free `holt` defaults to 1. `ewridge` leaves `min_weight=0` because its noise gate (`max_error_inflation`, enabled by default) already withholds under-determined rows ([The noise gate](#the-noise-gate-estimation-error-against-the-noise); [Warm-up gates](../MODELS.md#warm-up-gates)).
 
@@ -96,13 +96,19 @@ a row every 5, weighted: never predicts
   warning: Lower min_weight below 14.9, or increase half_life above 103, as https://github.com/rheon-dev/rheon/blob/main/docs/DIAGNOSTICS.md#is-it-ready explains.
 ```
 
-At `d = 5`, `weight_sum` plateaus near 14.9, so `min_weight=30` withholds the entire stream forever. Meanwhile, `min_settled_frac=0.5` opens right after `t = 50` at both spacings (because `settled_frac`, like `weight_sum`, is evaluated pre-step, reaching 0.5 at `t = 51` when `d = 1`). The [readiness warning](../GLOSSARY.md#warm-up-and-readiness) (`ReadinessWarning`) computes the empirical ceiling and solves `h > −d / log2(1 − 1/N)` (rounded up) to report the minimum `half_life` needed to reach `N = 30`.
+At $d = 5$, `weight_sum` plateaus near 14.9, so `min_weight=30` withholds the entire stream forever. Meanwhile, `min_settled_frac=0.5` opens right after `t = 50` at both spacings (because `settled_frac`, like `weight_sum`, is evaluated pre-step, reaching 0.5 at `t = 51` when $d = 1$). The [readiness warning](../GLOSSARY.md#warm-up-and-readiness) (`ReadinessWarning`) computes the empirical ceiling and solves $H > -d / \log_2(1 - 1/N)$ (rounded up) to report the minimum `half_life` needed to reach $N = 30$.
 
 **Readiness warnings wait until the model has had enough clock time to prove the gate is stuck.** A warning fires only after `settled_frac` reaches 0.95 (within 5% of steady state) and the gate still withholds every row for an extra half-life. Before that point, low `weight_sum` simply indicates a young stream. Each warning names the gate, spec, and target based on the rate seen so far — faster future rows or higher weights could still push weight past the ceiling ([Is it ready?](../DIAGNOSTICS.md#is-it-ready)).
 
 ## `settled_frac`: how near the steady state
 
-**`settled_frac` tracks how close a decaying model is to steady state purely from elapsed clock time.** Over total decayed clock span `T` since initialization or the latest reset (each step capped by `gap_cap`), `settled_frac` equals `1 − 2^(−T / half_life)`. It equals 0.5 after one half-life, 0.75 after two, and 0.875 after three at *any* row rate. At `half_life=50`, arrival spacings of 0.5, 1, and 5 yield ceilings of 144.8, 72.6, and 14.9 — yet identical `settled_frac` at every timestamp. Without decay, no steady state exists and `settled_frac` is null.
+**`settled_frac` tracks how close a decaying model is to steady state purely from elapsed clock time.** Over total decayed clock span $T$ since initialization or the latest reset (each step capped by `gap_cap`), `settled_frac` equals:
+
+$$
+\text{settled\_frac}(T) = 1 - 2^{-T / H}
+$$
+
+It reaches 0.5 after one half-life $H$, 0.75 after two, and 0.875 after three at *any* row rate. At `half_life=50`, arrival spacings of 0.5, 1, and 5 yield ceilings of 144.8, 72.6, and 14.9 — yet identical `settled_frac` at every timestamp. Without decay, no steady state exists and `settled_frac` is null.
 
 **`min_settled_frac` defaults to off because representativeness depends on the domain, not internal statistics.** Forty rows sampled inside a single market regime can fit that regime cleanly yet miss the broader mixture a longer half-life was meant to average over. Enable `min_settled_frac` (for example `0.5` to require one full half-life of history) whenever your process cycles across regimes or seasons.
 
@@ -112,30 +118,37 @@ At `d = 5`, `weight_sum` plateaus near 14.9, so `min_weight=30` withholds the en
 
 ## The noise gate: estimation error against the noise
 
-**`error_inflation` measures how much parameter-estimation uncertainty widens a prediction's error relative to pure noise, and `max_error_inflation` withholds rows while that ratio is too high.** Under constant-variance independent noise `σ²`, any linear estimator's prediction variance at features `x` has an exact closed form (with row decay `q` and row weight `w`):
+**`error_inflation` measures how much parameter-estimation uncertainty widens a prediction's error relative to pure noise, and `max_error_inflation` withholds rows while that ratio is too high.** Under constant-variance independent noise $\sigma^2$, any linear estimator's prediction variance at features $x$ has an exact closed form (with row decay $q_i$, row weight $w_i$, and ridge matrix $\Lambda$):
 
-```
-Var(ŷ(x)) = σ² · h(x),    h(x) = x' G⁻¹ G₂ G⁻¹ x
-G  = Σ qᵢ wᵢ xᵢxᵢ' (+ the ridge)     the Gram the model keeps, written here as sums
-G₂ = Σ qᵢ² wᵢ² xᵢxᵢ'                 the same sum, with decay and weight squared
-error_inflation = √(1 + h(x))
-```
+$$
+\begin{aligned}
+\operatorname{Var}(\hat{y}(x)) &= \sigma^2 h(x), & h(x) &= x^\top G^{-1} G_2 G^{-1} x \\
+G &= \sum_i q_i w_i x_i x_i^\top + \Lambda, & G_2 &= \sum_i q_i^2 w_i^2 x_i x_i^\top \\
+\text{error\_inflation}(x) &= \sqrt{1 + h(x)}
+\end{aligned}
+$$
 
-Notice that `σ²` cancels completely from `error_inflation`, so no noise estimate is needed. When feature spread stays stationary across the decay window, `G₂` scales proportionally with `G`. That simplifies leverage to `h(x) = x' Σ̂⁻¹ x / n_kish`, where `Σ̂` is the ridged mean-form Gram. Averaged across new draws from the same feature distribution, `h` simplifies further to `edf / n_kish` — effective degrees of freedom divided by Kish's effective sample size. With a tiny ridge, `edf` equals the parameter count (intercept included), so the gate automatically demands enough effective rows per coefficient.
+Notice that $\sigma^2$ cancels completely from `error_inflation`, so no noise estimate is needed. Here $G$ is the model's sum-form Gram and $G_2$ is the same sum with squared decay and row weights. When feature spread stays stationary across the decay window, $G_2$ scales proportionally with $G$. That simplifies leverage to $h(x) = x^\top \hat{\Sigma}^{-1} x / n_{\text{kish}}$, where $\hat{\Sigma}$ is the ridged mean-form Gram. Averaged across new draws from the same feature distribution, $h$ simplifies further to $\text{edf} / n_{\text{kish}}$ — effective degrees of freedom divided by Kish's effective sample size. With a tiny ridge, $\text{edf}$ equals the parameter count (intercept included), so the gate automatically demands enough effective rows per coefficient.
 
-**The default gate checks the average inflation `√(1 + edf / n_kish)`, adding zero per-row solve work.** Because `edf` comes directly from each solve's factorization, checking `√(1 + edf / n_kish) < max_error_inflation` is nearly instantaneous.
+**The default gate checks the average inflation $\sqrt{1 + \text{edf} / n_{\text{kish}}}$, adding zero per-row solve work.** Because $\text{edf}$ comes directly from each solve's factorization, checking $\sqrt{1 + \text{edf} / n_{\text{kish}}} < \text{max\_error\_inflation}$ is nearly instantaneous.
 
-**Enable `emit_error_inflation` to compute each individual row's exact leverage inflation.** Evaluating per-row `h(x)` requires a triangular solve (~`k²/2` multiply-adds for `k` coefficients), so rheon computes it only on request. Per-row inflation spikes sharply on out-of-distribution rows — for example, a row breaking a collinearity that held across all learned rows.
+**Enable `emit_error_inflation` to compute each individual row's exact leverage inflation.** Evaluating per-row $h(x)$ requires a triangular solve ($\approx k^2 / 2$ multiply-adds for $k$ coefficients), so rheon computes it only on request. Per-row inflation spikes sharply on out-of-distribution rows — for example, a row breaking a collinearity that held across all learned rows.
 
-**Average inflation tracks realized error closely, while per-row inflation errs conservatively.** On a stationary stream with `n_kish` near 2.3× the parameter count, realized out-of-sample error stood at 1.214× pure noise while the gate's average read 1.197 (within 2%) and the mean per-row factor read 1.315. On short memories, per-row `h(x)` overstates exact estimation variance by 10% at 12 effective rows per coefficient and 54% at 2.3. That happens because the recent rows dominating `G₂` are the same rows the fit has already adapted to.
+**Average inflation tracks realized error closely, while per-row inflation errs conservatively.** On a stationary stream with `n_kish` near 2.3× the parameter count, realized out-of-sample error stood at 1.214× pure noise while the gate's average read 1.197 (within 2%) and the mean per-row factor read 1.315. On short memories, per-row $h(x)$ overstates exact estimation variance by 10% at 12 effective rows per coefficient and 54% at 2.3. That happens because the recent rows dominating $G_2$ are the same rows the fit has already adapted to.
 
-**Using Kish's effective sample size automatically adapts to unequal weights and feature count.** A single giant-weight row leaves `n_kish` near 1 regardless of how large `weight_sum` looks. Adding features increases `edf`, automatically holding predictions back longer without manual retuning.
+**Using Kish's effective sample size automatically adapts to unequal weights and feature count.** A single giant-weight row leaves `n_kish` near 1 regardless of how large `weight_sum` looks. Adding features increases $\text{edf}$, automatically holding predictions back longer without manual retuning.
 
-**`ewridge`'s default `max_error_inflation = √2` withholds predictions whenever estimation variance equals or exceeds noise variance.** Under unit weights before heavy decay, `edf / n_kish ≈ 1` (giving `√2`) right when `weight_sum` equals the parameter count — matching the one-row-per-parameter rule used by other linear models. `rls`, `kalman`, and `lasso` also support `max_error_inflation` (off by default). Specifically, `kalman` checks exact per-row prior variance `z' P z / R` (coefficient covariance `P` over noise `R`), while `lasso` sets `edf` to its active coefficient count. Nonlinear models (`huber`, `quantile`) and gradient models (`sgd`) reject `max_error_inflation` and rely on `min_weight` and `min_settled_frac` instead.
+**`ewridge`'s default `max_error_inflation` ($\sqrt{2}$) withholds predictions whenever estimation variance equals or exceeds noise variance.** Under unit weights before heavy decay, $\text{edf} / n_{\text{kish}} \approx 1$ (giving $\sqrt{2}$) right when `weight_sum` equals the parameter count — matching the one-row-per-parameter rule used by other linear models. `rls`, `kalman`, and `lasso` also support `max_error_inflation` (off by default). Specifically, `kalman` checks exact per-row prior variance $z^\top P z / R$ (coefficient covariance $P$ over noise $R$), while `lasso` sets $\text{edf}$ to its active coefficient count. Nonlinear models (`huber`, `quantile`) and gradient models (`sgd`) reject `max_error_inflation` and rely on `min_weight` and `min_settled_frac` instead.
 
 ## Identification: a report with no gate
 
-**`support_coef` reports how much of each slope comes from data versus the ridge penalty.** Emitted alongside `coef` by `ewridge`, `huber`, and `quantile`, it solves `S + ridge·I` (where `S` is the unpenalized mean-form Gram) and reads the diagonal of `S (S + ridge·I)⁻¹`. Values lie in `[0, 1]`: two identical features score `0.5` each, and a frozen feature decays smoothly toward `0` as its spread fades. The intercept has no data share, and summing all slope shares (plus 1 for an intercept) equals `edf` — breaking the noise gate down parameter by parameter.
+**`support_coef` reports how much of each slope comes from data versus the ridge penalty.** Emitted alongside `coef` by `ewridge`, `huber`, and `quantile`, it reads the diagonal of the ridge smoother matrix formed from the unpenalized mean-form Gram $S$ and ridge penalty $\lambda$:
+
+$$
+\text{support\_coef}_j = \bigl[S (S + \lambda I)^{-1}\bigr]_{jj} \in [0, 1], \qquad \text{edf} = 1 + \sum_j \text{support\_coef}_j
+$$
+
+Two identical features score `0.5` each, and a frozen feature decays smoothly toward `0` as its spread fades. The intercept has no data share, and summing all slope shares (plus 1 when an intercept is present) equals $\text{edf}$ — breaking the noise gate down parameter by parameter.
 
 **Low identification triggers a one-time warning rather than withholding predictions.** Collinear models still predict accurately whenever the collinearity persists. On a stream with 0.100 noise spread, duplicating one feature left ordinary prediction error at 0.104 (matching a clean fit) even though true slopes `(1, 3)` split as `(2, 2)`. Error spiked to 1.022 only on rows where the duplicate diverged from its twin — exactly what per-row `error_inflation` catches. A one-time warning therefore fires (without gating) if the ridge outweighs data on any slope. That warning waits until all gates open and the stream reaches 95% of steady state (`settled_frac >= 0.95`), avoiding false alarms from noisy early spreads.
 

@@ -64,15 +64,9 @@ Predict-before-learn governs only how the bank processes rows once they arrive. 
 
 ## A target that looks ahead
 
-Forward-looking targets — such as the mean return over the next ten minutes — depend on rows arriving *after* the current row. Because the target is unknown when row `t` arrives, the bank predicts row `t` immediately and holds it in an embargo buffer until its lookahead window closes:
+Forward-looking targets — such as the mean return over the next ten clock units — depend on rows arriving *after* the current row. Because the target is unknown when row $t$ arrives, the bank predicts row $t$ immediately and holds it in an embargo buffer until its lookahead window closes:
 
-```text
-  clock:    t                  t + window_size (<= t + embargo)
-            │                                 │
-            ▼                                 ▼
-  row t:  PREDICT now                  WINDOW CLOSES ──► compute target & LEARN row t
-          (resid_<target> = null)      (buffered in memory while in flight)
-```
+![Causal predict-before-learn timeline with embargo holding buffer](../assets/causal-embargo-timeline.svg)
 
 **Formula targets wait until both their lookahead window and `embargo` clear.** A [formula target](../GLOSSARY.md#fitting-a-model) passes a Polars expression (such as `pl.col("x") + 1`) containing a forward window operator (`reverse=True`) directly in `targets`. The bank holds each row until its lookahead window closes and the spec's `embargo` elapses on the clock, then resolves the target value and learns the row.
 

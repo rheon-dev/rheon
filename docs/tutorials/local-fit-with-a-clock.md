@@ -151,6 +151,10 @@ for ts, true, carried, reset, weight in zip(second_open["ts"], second_open["true
 
 At 09:30, the reset drops `weight_sum` to `0` and leaves the coefficient null on that single initial row. From 09:31 onward, every sampled estimate stays within `0.1` of the true `−0.4`, whereas the step 2 carryover fit is still positive ten minutes into the session. The trade-off is higher early-session variance because fewer rows back the estimate: `weight_sum` is `58` at 09:31 versus `630` for the step 2 fit in step 3.
 
+Decayed `ewridge` is one way to track a moving slope. On a stream combining a smooth ramp, a brief outlier burst, and an abrupt regime jump, comparing undecayed `ewridge` (`half_life=inf`), finite-memory `ewridge`, `kalman`, and `huber` highlights each model's lag and robustness trade-off:
+
+![Online slope tracking comparison across ewridge, kalman, and huber](../assets/drift-tracking-comparison.svg)
+
 ## Where to go next
 
 Adapt this time-decayed workflow to your own stream using the guide that matches your goal:
