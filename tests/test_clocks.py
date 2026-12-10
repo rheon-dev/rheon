@@ -84,11 +84,14 @@ class TestWithoutADelay:
     def test_the_fields_are_last_and_typed_clock(self):
         s = spec()
         names = rp.spec.output_fields(s)
-        assert names[-2:] == ["scored_clock", "learned_clock"]
+        clocks = ["scored_clock", "learned_clock", "known_clock"]
+        assert names[-3:] == clocks
         idx = rp.spec.output_index(s)
-        assert idx.filter(pl.col("field").is_in(["scored_clock", "learned_clock"]))[
-            "dtype"
-        ].to_list() == ["clock", "clock"]
+        assert idx.filter(pl.col("field").is_in(clocks))["dtype"].to_list() == [
+            "clock",
+            "clock",
+            "clock",
+        ]
         assert "scored_clock" not in rp.spec.output_fields(spec(emit_clocks=False))
 
 
