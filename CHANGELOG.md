@@ -1862,6 +1862,17 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Performance
 
+- **A window cut at the row predicted costs the bank's per-row path about 1% to 2.5%**
+  (PLAN 688). Every row now asks whether its spec's model cuts a window at
+  its reads, and every read of the instance's model goes through a reference
+  that may hold a copy cut at the row's stamp; `ar` without a window pays
+  for the settle test on each step and its fit's check moved out of line.
+  Counted on CI's x86 under Valgrind at the change's merge against the build
+  before it: `ar` +2.4%, the bank's `seqtest` +2.4% and over groups +2.0%,
+  polling 12 specs +1.0% (plain) and +1.3% (Arrow), `ew_cov` over a wide
+  frame +0.6%; every output the same to the bit. The user accepted the
+  cost with the change, 2026-12-10.
+
 - **The Hoeffding trees keep a squared-weight sum for Kish's effective
   size** (PLAN 606): 8 bytes per class per active classifier leaf
   (`(40 k + 8) C` where it was `40 k C`; 2.5% at 8 features), and 8 bytes
