@@ -60,6 +60,73 @@ REPO = Path(__file__).resolve().parent.parent
 PARSER = MarkdownIt("commonmark", {"html": True}).enable("table")
 SENTENCE = re.compile(r"(?<=[.!?])\s+(?=[A-Z`*(\[])")
 
+# --- LaTeX math masking -------------------------------------------------------
+
+_FENCE_OPEN = re.compile(r"^\s*(`{3,}|~{3,})")
+_CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`)(?:(?!\1)[^\n])+?\1(?!`)")
+_DISPLAY_LINE = re.compile(r"^\s*\$\$\s*$")
+_DISPLAY_START = re.compile(r"^\s*\$\$")
+_DISPLAY_END = re.compile(r"(?<!\\)\$\$\s*$")
+_DISPLAY_INLINE = re.compile(r"(?<!\\)\$\$(.+?)(?<!\\)\$\$")
+_INLINE_MATH = re.compile(r"(?<!\\)\$(?!\$)(?!\s)([^$\n]+?)(?<!\s)(?<!\\)\$(?!\$)")
+
+
+def _mask_math_segment(seg: str, inline_placeholder: str | None) -> str:
+    if inline_placeholder is None:
+        seg = _DISPLAY_INLINE.sub(lambda m: " " * len(m.group(0)), seg)
+        return _INLINE_MATH.sub(lambda m: " " * len(m.group(0)), seg)
+    seg = _DISPLAY_INLINE.sub("", seg)
+    return _INLINE_MATH.sub(inline_placeholder, seg)
+
+
+def _mask_math(text: str, *, inline_placeholder: str | None = "x") -> str:
+    """Mask GitHub LaTeX display (``$$...$$``) and inline (``$...$``) math
+    while preserving line count and leaving fenced code blocks and inline code
+    spans untouched.
+
+    When ``inline_placeholder`` is ``None``, every masked character is replaced
+    with a space so line numbers and character offsets stay unchanged.
+    """
+    out: list[str] = []
+    fence_char = ""
+    fence_len = 0
+    in_display = False
+    for raw_line in text.splitlines(keepends=True):
+        line = raw_line.rstrip("\r\n")
+        eol = raw_line[len(line) :]
+        if fence_char:
+            if re.match(rf"^\s*{re.escape(fence_char)}{{{fence_len},}}\s*$", line):
+                fence_char = ""
+                fence_len = 0
+            out.append(raw_line)
+            continue
+        if in_display:
+            if _DISPLAY_LINE.match(line) or _DISPLAY_END.search(line):
+                in_display = False
+            out.append((" " * len(line) if inline_placeholder is None else "") + eol)
+            continue
+        if (m := _FENCE_OPEN.match(line)) and not (m.group(1)[0] == "`" and "`" in line[m.end() :]):
+            fence_char = m.group(1)[0]
+            fence_len = len(m.group(1))
+            out.append(raw_line)
+            continue
+        if _DISPLAY_LINE.match(line) or (
+            _DISPLAY_START.match(line) and not _DISPLAY_INLINE.search(line)
+        ):
+            in_display = True
+            out.append((" " * len(line) if inline_placeholder is None else "") + eol)
+            continue
+        parts: list[str] = []
+        pos = 0
+        for span in _CODE_SPAN.finditer(line):
+            parts.append(_mask_math_segment(line[pos : span.start()], inline_placeholder))
+            parts.append(span.group(0))
+            pos = span.end()
+        parts.append(_mask_math_segment(line[pos:], inline_placeholder))
+        out.append("".join(parts) + eol)
+    return "".join(out)
+
+
 # --- measure ------------------------------------------------------------------
 
 # A code span inside the lead may hold a `*` (`rolling_*_by`): the lead runs
@@ -89,7 +156,7 @@ def measure(text: str) -> tuple[dict[str, float], list[tuple[int, int, str]]]:
     tables = code = python = bullets = sections = 0
     in_table = 0
     in_heading = False
-    for tok in PARSER.parse(text):
+    for tok in PARSER.parse(_mask_math(text, inline_placeholder="x")):
         if tok.type == "table_open":
             tables += 1
             in_table += 1
@@ -362,20 +429,23 @@ def counts(text: str) -> list[tuple[str, list[tuple[int, str]]]]:
             j += 1
             while j < len(lines) and not lines[j].strip():
                 j += 1
-        if j >= len(lines) or re.match(r"^(#|```|[-*+] |\d+\. )", lines[j]):
+        if j >= len(lines) or re.match(r"^(#|```|\s*\$\$|[-*+] |\d+\. )", lines[j]):
             no_opener.append((h + 1, f"{lines[h]}  [a heading, a list or code]"))
         elif lines[j].startswith("|"):
             no_opener.append(
                 (h + 1, f"{lines[h]}  [a table: keep it only if it explains the subsections]")
             )
         para = []
-        while j < len(lines) and lines[j].strip() and not lines[j].startswith(("```", "|", "#")):
+        while (
+            j < len(lines) and lines[j].strip() and not lines[j].startswith(("```", "|", "#", "$$"))
+        ):
             para.append(lines[j])
             j += 1
         m = OPENER_MAPS.search(" ".join(para))
         if m:
             maps.append((h + 1, f"{lines[h]}  [{m.group(0)}]"))
-    tokens = PARSER.parse(text)
+    masked = _mask_math(text, inline_placeholder="")
+    tokens = PARSER.parse(masked)
     paras, cells, in_table, row = [], [], 0, 0
     for i, tok in enumerate(tokens):
         in_table += (tok.type == "table_open") - (tok.type == "table_close")
@@ -426,7 +496,7 @@ def counts(text: str) -> list[tuple[str, list[tuple[int, str]]]]:
         ("9. relative words: does each say relative to what?", hits["rel"]),
         (
             "10. the library's names described where no code under the heading shows them",
-            described_not_shown(lines),
+            described_not_shown(masked.splitlines()),
         ),
         ("11. exception or raise outside their Python sense", hits["py"]),
     ]
@@ -443,8 +513,9 @@ def account(old: str, new: str) -> list[tuple[str, int, int, list[str], int]]:
     """What OLD holds that NEW lost: per kind, (kind, before, after, lost, added)."""
 
     def facts(text: str) -> tuple[set[str], set[str], set[str]]:
-        numbers = {n.replace(",", "") for n in NUMBER.findall(text)}
-        return set(TICKED.findall(text)), numbers, {a or b for a, b in LINK.findall(text)}
+        masked = _mask_math(text, inline_placeholder="")
+        numbers = {n.replace(",", "") for n in NUMBER.findall(masked)}
+        return set(TICKED.findall(masked)), numbers, {a or b for a, b in LINK.findall(masked)}
 
     new_code = "\n".join(re.findall(r"```[a-z]*\n(.*?)```", new, re.S))
     out = []
