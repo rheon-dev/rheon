@@ -699,6 +699,13 @@ pub struct Persisted {
     /// Not written while 0.
     #[serde(default, skip_serializing_if = "is_zero_u64")]
     pub labels_dropped: u64,
+    /// Under `label_clock` and a window, the rows whose label arrived once
+    /// the row was already `window_size` old at the prediction it would be
+    /// learned before: the window, cut at each row's own time, would never
+    /// hold it, so the fit never takes it (PLAN 670). Its served prediction
+    /// is still scored by the residual diagnostics. Not written while 0.
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    pub labels_outside_window: u64,
 }
 
 fn is_zero_u64(v: &u64) -> bool {
@@ -1664,6 +1671,7 @@ impl Stream {
                 label_newest: None,
                 labels_missing: 0,
                 labels_dropped: 0,
+                labels_outside_window: 0,
             },
             min_weight: gate_floors(spec),
             models,
@@ -2435,6 +2443,7 @@ impl Stream {
                     parks: false,
                     w: w.unwrap_or(1.0),
                     zero: Weightless::No,
+                    outside: false,
                     label: f64::NAN,
                 });
                 if keep_elapsed {
@@ -2505,6 +2514,7 @@ impl Stream {
                 parks: false,
                 w: w.unwrap_or(1.0),
                 zero: Weightless::No,
+                outside: false,
                 label: f64::NAN,
             });
             if keep_elapsed {
@@ -2583,7 +2593,7 @@ impl Stream {
         let mut pending = self.persisted.pending.clone();
         let mut held_break = self.persisted.held_break;
         let mut learned = self.persisted.label_learned.clone();
-        let (mut missing, mut dropped) = (0, 0);
+        let (mut missing, mut dropped, mut outside) = (0, 0, 0);
         let mut newest = self.persisted.label_newest;
         let mut places = Vec::new();
         let mut labels = LabelRun::of(
@@ -2593,7 +2603,7 @@ impl Stream {
             label,
             (&mut learned, &mut newest),
             &mut missing,
-            &mut dropped,
+            (&mut dropped, &mut outside),
             &mut places,
         );
         Self::apply_label_delay(
@@ -2858,7 +2868,10 @@ impl Stream {
                 &mut self.persisted.label_newest,
             ),
             &mut self.persisted.labels_missing,
-            &mut self.persisted.labels_dropped,
+            (
+                &mut self.persisted.labels_dropped,
+                &mut self.persisted.labels_outside_window,
+            ),
             &mut places,
         );
         let held_before = self.persisted.pending.len();
@@ -3246,17 +3259,14 @@ impl Stream {
                 elapsed_step: adv.d_clock,
                 // Scored, never learned: no window moves, no row is held. A
                 // model whose read decides a window's edge reads it at the
-                // row's stamp, on a copy of the clock.
+                // row's stamp, on a copy of the clock: the stream's own,
+                // under `label_clock` too, where the rows learned are keyed
+                // by their own time (PLAN 670).
                 stamp: spec
                     .reads_at_stamp()
                     .then(|| {
-                        let base = self
-                            .persisted
-                            .label_learned
-                            .as_ref()
-                            .unwrap_or(&self.persisted.clock);
                         weightless::read_stamp(
-                            base,
+                            &self.persisted.clock,
                             cfg,
                             &self.exact_caps,
                             clock.map(|c| c.at(i)),
@@ -3292,6 +3302,7 @@ impl Stream {
                 parks: false,
                 w: 1.0,
                 zero: Weightless::No,
+                outside: false,
                 // Under `label_clock`, its distance from the newest row
                 // learned on the capped clock of arrivals, as a row the
                 // stream scores reads it (review 584, P4a-2).
@@ -3712,6 +3723,11 @@ struct RowPlan {
     /// step give the scored step, and a learned row weighs its own weight.
     /// One word, so the plan the schedule keeps a row grows by eight bytes.
     label: f64,
+    /// Under `label_clock`, a released row already `window_size` old at the
+    /// prediction it is learned before (PLAN 670): the models take no step
+    /// for it, and the residual diagnostics still score the prediction it
+    /// was served.
+    outside: bool,
 }
 
 impl RowPlan {
@@ -4050,6 +4066,7 @@ fn run_instance(
     .then(|| inst.spec.model.window_parts().and_then(|(w, _)| w))
     .flatten();
     let empties_edge = inst.spec.model.window_edge();
+    let row_keyed = inst.spec.label_clock.is_some() && inst.spec.reads_at_stamp();
     for (pi, plan) in plans.iter().enumerate() {
         // The parts after the plan before, and the last after the loop.
         if pi > 0 {
@@ -4061,6 +4078,11 @@ fn run_instance(
         // session step and a reset leave its window on the clock's values.
         let stamp = if is_audit {
             plan.stamp.and(raw_stamp(plan.clock))
+        } else if row_keyed && plan.ri == usize::MAX && plan.pending != usize::MAX {
+            // A row released under `label_clock` enters the model's window
+            // at its own time (PLAN 670); `plan.stamp`, the time it is
+            // learned, keys the diagnostics' rings, which take rows in order.
+            released[plan.pending].stamp
         } else {
             plan.stamp
         };
@@ -4233,7 +4255,7 @@ fn run_instance(
         // The spread's window cut where the model's is (S1, PLAN 688).
         let resid_cut = cuts::resid_at(
             cuts,
-            stamp,
+            plan.stamp,
             inst.resid_win.as_ref(),
             inst.resid_w,
             inst.resid_var,
@@ -4495,9 +4517,16 @@ fn run_instance(
             // An audit counts the step as it elapsed, which no decay reads
             // (review 6, C-5: its largest step read `gap_cap`).
             let step_d = if is_audit { plan.elapsed_step } else { d_clock };
-            inst.model
-                .get_mut()
-                .step_sharded_into(xs, &sc.ys, step_d, w, inst.shards, step);
+            if plan.outside {
+                // Too old for the window when its label came (PLAN 670):
+                // the fit never takes it. The prediction it was served is
+                // put in place below, for the diagnostics.
+                step.pred.fill(f64::NAN);
+            } else {
+                inst.model
+                    .get_mut()
+                    .step_sharded_into(xs, &sc.ys, step_d, w, inst.shards, step);
+            }
             // A state the data sizes passed half of its cap on this row:
             // said once, with the group, by the bank.
             // On the group's counter the group says it, at half the line.

@@ -134,16 +134,44 @@ impl WindowState {
         self.w.iter().copied().sum()
     }
 
-    /// Count how many leading rows have left the clock window at `now`
-    /// (read-only, used to check `HeldCap` atomically before any mutation).
+    /// Count how many rows have left the clock window at `now` (read-only,
+    /// used to check `HeldCap` atomically before any mutation). Every row,
+    /// not the leading ones alone: under a label clock a row learned late
+    /// sits behind rows younger than it (PLAN 670), and leaves by its own
+    /// time.
     pub fn expired_count(&self, cfg: &KrlsCfg, now: Stamp) -> usize {
         let Some(span) = cfg.window_clock else {
             return 0;
         };
         self.stamp
             .iter()
-            .take_while(|&&s| cfg.closed.has_left(now, s, span))
+            .filter(|&&s| cfg.closed.has_left(now, s, span))
             .count()
+    }
+
+    /// Drop every row that has left the clock window at `now`
+    /// ([`Self::expired_count`]), each by [`Self::drop_at`].
+    pub fn drop_expired(
+        &mut self,
+        cfg: &KrlsCfg,
+        now: Stamp,
+        k: usize,
+        n_targets: usize,
+        drop_v: &mut Vec<f64>,
+    ) {
+        let Some(span) = cfg.window_clock else {
+            return;
+        };
+        // Oldest first, as the rows came: a stream in order drops its
+        // leading rows by the rotations it always took.
+        let mut i = 0;
+        while i < self.stamp.len() {
+            if cfg.closed.has_left(now, self.stamp[i], span) {
+                self.drop_at(i, k, n_targets, drop_v);
+            } else {
+                i += 1;
+            }
+        }
     }
 
     /// Predict all targets into `pred` (length `T`) at feature vector `x`.
@@ -184,18 +212,24 @@ impl WindowState {
         }
     }
 
-    /// Drop the oldest row from the ring and update `L_W` by orthogonal Givens
-    /// rotations (`L_11 L_11^T + l_10 l_10^T`).
+    /// Drop the oldest row from the ring ([`Self::drop_at`] at 0).
     pub fn drop_oldest(&mut self, k: usize, n_targets: usize, drop_v: &mut Vec<f64>) {
+        self.drop_at(0, k, n_targets, drop_v);
+    }
+
+    /// Drop row `at` and update `L_W` by orthogonal Givens rotations: the
+    /// rows before it keep theirs; the rows after it lose their column `at`,
+    /// `l`, and their block takes it back, `L_22 L_22^T + l l^T`.
+    pub fn drop_at(&mut self, at: usize, k: usize, n_targets: usize, drop_v: &mut Vec<f64>) {
         let m = self.len();
-        if m == 0 {
+        if at >= m {
             return;
         }
-        self.x.drain(..k);
-        self.y.drain(..n_targets);
-        self.w.pop_front();
-        if !self.stamp.is_empty() {
-            self.stamp.pop_front();
+        self.x.drain(at * k..(at + 1) * k);
+        self.y.drain(at * n_targets..(at + 1) * n_targets);
+        self.w.remove(at);
+        if at < self.stamp.len() {
+            self.stamp.remove(at);
         }
         let nm = m - 1;
         if nm == 0 {
@@ -203,21 +237,24 @@ impl WindowState {
             self.ratio = RatioBound(f64::INFINITY);
             return;
         }
-        // Extract column 0 of rows `1..m` into `drop_v`, and compact `L[1..m, 1..m]`
-        // in place into the leading `tri_len(nm)` entries of `self.l_w`.
+        // Extract column `at` of rows `at+1..m` into `drop_v`, and compact
+        // each of those rows in place, without it, one row up.
         drop_v.clear();
-        drop_v.reserve(nm);
-        for i in 0..nm {
+        drop_v.reserve(nm - at);
+        for i in at..nm {
             let old_row = tri_row(i + 1);
-            drop_v.push(self.l_w[old_row]);
+            drop_v.push(self.l_w[old_row + at]);
             let dst = tri_row(i);
-            self.l_w.copy_within(old_row + 1..old_row + 1 + i + 1, dst);
+            self.l_w.copy_within(old_row..old_row + at, dst);
+            self.l_w
+                .copy_within(old_row + at + 1..old_row + i + 2, dst + at);
         }
         self.l_w.truncate(tri_len(nm));
 
-        // Positive rank-1 Cholesky update: `L <- chol(L L^T + drop_v drop_v^T)`.
-        for i in 0..nm {
-            let vi = drop_v[i];
+        // Positive rank-1 Cholesky update of the trailing block:
+        // `L_22 <- chol(L_22 L_22^T + drop_v drop_v^T)`.
+        for i in at..nm {
+            let vi = drop_v[i - at];
             if vi == 0.0 {
                 continue;
             }
@@ -234,12 +271,12 @@ impl WindowState {
             let c = lii / rho;
             let s = vi / rho;
             self.l_w[diag_idx] = rho;
-            for (j, vj) in drop_v.iter_mut().enumerate().take(nm).skip(i + 1) {
+            for j in i + 1..nm {
                 let idx = tri_row(j) + i;
                 let a = self.l_w[idx];
-                let b = *vj;
+                let b = drop_v[j - at];
                 self.l_w[idx] = c * a + s * b;
-                *vj = c * b - s * a;
+                drop_v[j - at] = c * b - s * a;
             }
         }
     }

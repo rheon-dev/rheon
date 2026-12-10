@@ -978,6 +978,66 @@ impl<S: Pack + Footprint + Clone> Ring<S> {
         Some(footprint)
     }
 
+    /// Take the newest snapshot out, decoded (PLAN 670: a late row's
+    /// snapshots are rewritten from the newest back): the ring's other
+    /// snapshots stay as they were, and the one before it is the newest.
+    pub(super) fn pop_back(&mut self) -> Option<Entry<S>> {
+        if self.later == 0 {
+            let e = self.front.take()?;
+            self.newest = None;
+            self.shaped = false;
+            return Some(e);
+        }
+        while self.blocks.back().is_some_and(Vec::is_empty) && self.blocks.len() > 1 {
+            self.blocks.pop_back();
+        }
+        let run = self.runs.back_mut().expect("a later snapshot has a run");
+        let n = run.shape.words;
+        let block = self
+            .blocks
+            .back_mut()
+            .expect("a later snapshot has a block");
+        let start = block.len() - n;
+        let e: Entry<S> = unpack_entry(&mut Unpacker {
+            words: &block[start..],
+            dims: &run.shape.dims,
+        });
+        block.truncate(start);
+        run.count -= 1;
+        if run.count == 0 {
+            self.runs.pop_back();
+        }
+        self.later -= 1;
+        self.words -= n;
+        if self.later == 0 {
+            while self.blocks.len() > 1 {
+                self.blocks.pop_front();
+            }
+            if let Some(b) = self.blocks.front_mut() {
+                b.clear();
+            }
+            self.head = 0;
+            self.shaped = false;
+            self.newest = self.front.as_ref().map(|f| (f.clock, f.stamp));
+        } else {
+            if self.runs.is_empty() {
+                self.shaped = false;
+            }
+            while self.blocks.back().is_some_and(Vec::is_empty) && self.blocks.len() > 1 {
+                self.blocks.pop_back();
+            }
+            let run = self.runs.back().expect("a later snapshot has a run");
+            let block = self.blocks.back().expect("a later snapshot has a block");
+            let mut from = Unpacker {
+                words: &block[block.len() - run.shape.words..],
+                dims: &run.shape.dims,
+            };
+            let clock = from.f64();
+            self.newest = Some((clock, Stamp::unpack(&mut from)));
+        }
+        Some(e)
+    }
+
     /// The newest snapshot's clock and stamp.
     #[inline]
     pub(super) fn back_place(&self) -> Option<(f64, Stamp)> {
@@ -1292,12 +1352,23 @@ mod tests {
                     ring.push_back(e.clone());
                     want.push_back(e);
                 }
-                9..=13 => {
+                9..=11 => {
                     let popped = ring.pop_front();
                     assert_eq!(
                         popped,
                         want.pop_front().map(|e| e.snap.footprint()),
                         "{at}: the bytes popped"
+                    );
+                }
+                // The newest taken off, as a late row's absorb does (PLAN
+                // 670), and handed back whole.
+                12..=13 => {
+                    let popped = ring.pop_back();
+                    let wanted = want.pop_back();
+                    assert_eq!(
+                        popped.as_ref().map(entry_bits),
+                        wanted.as_ref().map(entry_bits),
+                        "{at}: the snapshot popped from the back"
                     );
                 }
                 14 if want.len() > 1 => {

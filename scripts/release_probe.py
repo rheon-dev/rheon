@@ -114,6 +114,15 @@ def stream(n: int = 400, seed: int = 7) -> pl.DataFrame:
             # parameters, on the same steps.
             ts=pl.datetime(2024, 1, 2, 9, 30) + pl.duration(milliseconds=(pl.col("t") * 1000)),
             x1b=pl.col("x1") + pl.when(pl.int_range(pl.len()) >= BREAK_AT).then(4.0).otherwise(0.0),
+            # Each row's label time for `label_clock`: unequal delays, from
+            # none to 12, and every 23rd row's past the probe's window of
+            # 40, so labels come out of row order and some come too late to
+            # enter it. Derived from the row number alone, so no other
+            # column's draws move.
+            t_label=pl.col("t")
+            + pl.when(pl.int_range(pl.len()) % 23 == 5)
+            .then(45.0)
+            .otherwise((pl.int_range(pl.len()) * 7 % 5).cast(pl.Float64) * 3.0),
             # A positive amount for `glm`'s gamma and Tweedie families.
             amount=(0.3 * pl.col("x1") - 0.2 * pl.col("x2")).exp(),
             **{f"r{c}": pl.Series(v) for c, v in zip("abc", _returns(n).T, strict=True)},
@@ -335,6 +344,14 @@ WORKLOAD: list[tuple[str, str, dict, list[str]]] = [
         [],
     ),
     ("ridge_window", "ewridge", dict(FIT, window_size=40.0), []),
+    # A window under `label_clock` with unequal delays: rows learned out of
+    # their own order, kept by their own clock, some never learned.
+    (
+        "ridge_label_window",
+        "ewridge",
+        dict(FIT, window_size=40.0, label_clock="t_label"),
+        [],
+    ),
     ("ridge_origin", "ewridge", dict(FIT, fit_intercept=False, standardize=False), []),
     (
         "ridge_session",

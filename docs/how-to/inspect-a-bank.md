@@ -141,6 +141,7 @@ Each column of `summary()` (all integer counts are `Int64`):
 | `solve_failures` | solves that needed jitter or kept the previous fit (returned alone by `bank.solve_failures()`) |
 | `refit_given_up` | targets that skipped their initial refit because of `refit_budget` or buffer age (0 on non-refitting specs) |
 | `labels_missing`, `labels_dropped` | under `label_clock`, rows whose target was never learned because `label_clock` was null or the held row was dropped (0 on other specs) |
+| `labels_outside_window` | under `label_clock` with a `window_size`, rows whose label came when the row was already `window_size` old, so never learned (0 on other specs) |
 | `settled_frac`, `weight_sum_settled`, `error_inflation`, `support_coef_min` and its feature, `n_coef` | warm-up readings after the last row; `weight_sum_settled` is the steady-state ceiling of `weight_sum`, showing whether `min_weight` is reachable |
 
 ## Check memory usage and broken-bank state

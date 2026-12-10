@@ -581,8 +581,8 @@ class ModelBank:
           ``gap_cap`` or a session change is a break: a fit keeps what it
           learned across it, and lags and window operators start over.
         - *decay* and *window_size*: the weight and the window each read the
-          age, and nothing else. The block says where a model departs from
-          this in this version.
+          age, and nothing else. Under ``label_clock`` a row whose label
+          comes once it is ``window_size`` old is never learned.
         - *diagnostics*, *prior_from* and a ``seqtest``'s sides, where set.
 
         .. rubric:: Examples
@@ -2472,6 +2472,13 @@ class ModelBank:
             ``labels_dropped`` counts the rows held for their ``label_clock``
             time and dropped, by ``held_overflow="drop_oldest"`` or by a clock
             that reset the model. 0 on every other spec.
+        ``labels_outside_window``
+            Under ``label_clock`` with a ``window_size``, the rows whose label
+            came when the row was already ``window_size`` old, by its own
+            clock, at the row it would be learned before: never learned, since
+            the window holds rows by their own clock, not their label time.
+            Each still has its served prediction scored by the residual
+            diagnostics. 0 on every other spec.
         ``label_max_age``
             Under ``embargo``, ``label_clock`` or a formula target, the
             largest age at which a held row was learned since the bank was

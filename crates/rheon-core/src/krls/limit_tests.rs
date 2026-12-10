@@ -735,3 +735,54 @@ fn a_system_that_does_not_factor_is_ill_only_where_it_is_finite() {
     assert_eq!(solve(1.0, f64::INFINITY), (true, false));
     assert_eq!(solve(1.0, 0.1), (false, false));
 }
+
+/// A row learned late (PLAN 670) sits behind rows younger than it in the
+/// window, and leaves by its own time, from the middle of the factor
+/// (`WindowState::drop_at`): every read of a row in order is the oracle's
+/// kernel ridge over the rows learned before it and under the window's
+/// width old at it, whatever order they came in.
+#[test]
+fn a_late_row_leaves_the_window_by_its_own_time() {
+    let cfg = KrlsCfg {
+        window_rows: None,
+        window_clock: Some(5.0),
+        ..window_cfg(KernelKind::Rbf, 2, 0.5, 1, true)
+    };
+    let mut m = Krls::new(cfg.clone()).unwrap();
+    let mut s = 670u64;
+    let n = 24usize;
+    let xs: Vec<Vec<f64>> = (0..n)
+        .map(|_| (0..2).map(|_| 2.0 * lcg(&mut s)).collect())
+        .collect();
+    let ys: Vec<f64> = xs.iter().map(|x| x[0].sin() + x[1]).collect();
+    // Rows 6, 7 and 15 come three rows late.
+    let order: Vec<usize> = vec![
+        0, 1, 2, 3, 4, 5, 8, 9, 6, 10, 7, 11, 12, 13, 14, 16, 17, 18, 15, 19, 20, 21, 22, 23,
+    ];
+    let (mut newest, mut learned) = (0usize, Vec::new());
+    let mut checked = 0;
+    for &i in &order {
+        m.stamp_next(crate::Stamp::from(i as f64));
+        let d = i.saturating_sub(newest) as f64;
+        let got = m.step(&xs[i], &[Some(ys[i])], d, 1.0);
+        if i >= newest {
+            let inside: Vec<usize> = learned
+                .iter()
+                .copied()
+                .filter(|&j: &usize| (i - j) < 5)
+                .collect();
+            if inside.len() >= 2 {
+                let sx: Vec<Vec<f64>> = inside.iter().map(|&j| xs[j].clone()).collect();
+                let sy: Vec<f64> = inside.iter().map(|&j| ys[j]).collect();
+                let want = oracle_at(&cfg, &sx, &sy, &vec![1.0; sx.len()], &xs[i]);
+                let near = (got.pred[0] - want).abs() <= 1e-9 * (1.0 + want.abs());
+                assert!(near, "row {i}: {} against {want}", got.pred[0]);
+                assert_eq!(got.n_eff, inside.len() as f64, "row {i}");
+                checked += 1;
+            }
+            newest = i;
+        }
+        learned.push(i);
+    }
+    assert!(checked > 12, "{checked}");
+}

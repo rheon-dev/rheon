@@ -102,6 +102,7 @@ impl Stream {
             parks: false,
             w: 0.0,
             zero,
+            outside: false,
             label: f64::NAN,
         }
     }

@@ -959,6 +959,35 @@ struct RidgeMoments {
 
 crate::clone_fields!(RidgeMoments { acc, wsig, sig2 });
 
+impl RidgeMoments {
+    /// Take a row learned late (PLAN 670): its accumulators
+    /// ([`crate::gaps::AccSnap::absorb`]) and, per target with a residual,
+    /// its squared residual into the residual variance at weight `w`, as
+    /// the step takes it: `σ²' = (W σ² + w r²)/(W + w)`.
+    fn absorb(
+        &mut self,
+        z: &[f64],
+        y: &[Option<f64>],
+        resid: &[Option<f64>],
+        w: f64,
+        gaps: crate::gaps::TargetGaps,
+    ) {
+        if w <= 0.0 || w.is_nan() {
+            return;
+        }
+        self.acc.absorb(z, y, w, gaps);
+        for ((ws, s2), r) in self.wsig.iter_mut().zip(self.sig2.iter_mut()).zip(resid) {
+            let Some(r) = *r else { continue };
+            let ws_new = *ws + w;
+            let next = (*ws * *s2 + w * r * r) / ws_new;
+            if next.is_finite() {
+                *s2 = next;
+                *ws = ws_new;
+            }
+        }
+    }
+}
+
 crate::pack_fields!(RidgeMoments { acc, wsig, sig2 });
 
 /// The window's snapshot as a view: [`RidgeMoments`]' words, written
@@ -5363,7 +5392,11 @@ impl OnlineModel for EwRidge {
         // row and everything after. Keyed by the row's stamp (task 175)
         // beside a clock the model accumulates itself, so the boundary cannot
         // depend on the chunking.
-        if let Some(win) = self.win.as_mut() {
+        // A row older than the newest snapshot, learned when its label came
+        // (PLAN 670): taken into the snapshots below, once its residual is
+        // known.
+        let late = self.win.as_ref().is_some_and(|w| w.snaps.next_is_late());
+        if let Some(win) = self.win.as_mut().filter(|_| !late) {
             // Built inside the closure, so the O(k²) snapshot is only formed
             // on the rows `offer` actually keeps -- the cadence's --
             // rather than on every row and then dropped (review 2026-09-18,
@@ -5388,11 +5421,16 @@ impl OnlineModel for EwRidge {
         // such rows than the clock says (N6). So does a row whose caller
         // holds the residual ([`Self::hold_residual`]).
         let held = std::mem::take(&mut self.residual_held.0);
+        let mut late_resid: Vec<Option<f64>> = Vec::new();
         for j in 0..m {
             let aged = lam * self.wsig[j];
             match y[j] {
                 Some(yj) if !held && weight > 0.0 && pred[j * nc].is_finite() => {
                     let resid = yj - pred[j * nc];
+                    if late {
+                        late_resid.resize(j, None);
+                        late_resid.push(Some(resid));
+                    }
                     let ws_new = aged + weight;
                     let next = (aged * self.sig2[j] + weight * resid * resid) / ws_new;
                     // `w·r²` or `W·σ²` past the largest double, where the
@@ -5416,9 +5454,19 @@ impl OnlineModel for EwRidge {
                 _ => self.wsig[j] = aged,
             }
         }
+        if late && let Some(win) = self.win.as_mut() {
+            late_resid.resize(m, None);
+            let z = &self.zbuf;
+            win.snaps.absorb_late(&[lam], |snap, f| {
+                snap.absorb(z, y, &late_resid, weight / f[0], gaps);
+            });
+        }
         // Read before the row moves the target weights.
         let own_first = self.own_first_solve(y, lam, weight);
         self.acc.learn(&self.zbuf, y, lam, weight, gaps);
+        if late {
+            self.acc.forget_runs();
+        }
 
         // ---- solve schedule ----
         // The clock since the last solve, on the row's stamp (task 180).

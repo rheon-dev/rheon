@@ -1430,6 +1430,86 @@ impl<S: Pack + Footprint + Clone> Snapshots<S> {
         self.trim(at.stamp);
     }
 
+    /// Whether the row about to be learned is late (PLAN 670): the stamp
+    /// handed for it ([`Self::stamp_next`]) is older than the newest
+    /// snapshot's, as a row learned when a slow label arrives is under
+    /// `label_clock`. Such a row is learned by [`Self::absorb_late`], not
+    /// [`Self::learn_decayed`]: a snapshot holds every row strictly older
+    /// than its stamp, so the row belongs in every snapshot after it.
+    /// Never in a ring a read emptied, whose next row is snapshotted
+    /// whatever its stamp.
+    #[inline]
+    pub fn next_is_late(&self) -> bool {
+        !self.emptied
+            && matches!(
+                (self.next, self.ring.back_place()),
+                (Some(t), Some((_, newest))) if t.cmp_span(newest, 0.0) == Ordering::Less
+            )
+    }
+
+    /// Learn a late row ([`Self::next_is_late`]) into the snapshots (PLAN
+    /// 670): it takes no step, so the running products take `lams`, the
+    /// factors of no step, and the sums the model keeps take the row as
+    /// usual. `absorb` adds the row to each snapshot whose stamp is past
+    /// the row's, handed per decay the factor the snapshot is decayed
+    /// forward by ([`Self::cut`]): the row's weight in the snapshot's own
+    /// frame is its weight now over that factor. So every cut holds the
+    /// row exactly when the row is younger than the cut, as if it had been
+    /// learned in its place, to the rounding of the order the sums took it
+    /// in. On a ring that snapshots every row the row also gets a snapshot
+    /// of its own, the next one's before it took the row: it holds every
+    /// row older than the late one, in the next one's frame, so a cut
+    /// between the two keeps it. A coarser cadence takes none, and the row
+    /// leaves with the next snapshot's boundary, early by under one
+    /// spacing: the direction the ring promises.
+    pub fn absorb_late(&mut self, lams: &[f64], mut absorb: impl FnMut(&mut S, &[f64])) -> bool {
+        let Some(t) = self.next.take() else {
+            return false;
+        };
+        if self.decay.len() != lams.len() {
+            self.decay = Products::ones(lams.len());
+        }
+        self.decay.take(lams);
+        self.since = self.since.saturating_add(1);
+        let stamps: Vec<Stamp> = self.ring.places().map(|(_, st, _)| st).collect();
+        let keep = stamps.partition_point(|st| st.cmp_span(t, 0.0) != Ordering::Greater);
+        let tie = keep > 0 && stamps[keep - 1].cmp_span(t, 0.0) == Ordering::Equal;
+        let mut tail: Vec<Entry<S>> = Vec::with_capacity(stamps.len() - keep);
+        for _ in keep..stamps.len() {
+            tail.extend(self.ring.pop_back());
+        }
+        tail.reverse();
+        let own = (self.every == 1 && !tie && self.limit.over.is_none())
+            .then(|| tail.first().cloned())
+            .flatten()
+            .map(|mut e| {
+                e.stamp = t;
+                e
+            });
+        let mut fs = vec![1.0; lams.len()];
+        for e in &mut tail {
+            for (i, f) in fs.iter_mut().enumerate() {
+                *f = match (e.decay.get(i), self.decay.get(i)) {
+                    (Some(then), Some(now)) => now.since(then),
+                    _ => 1.0,
+                };
+            }
+            absorb(&mut e.snap, &fs);
+        }
+        let grew = own.is_some();
+        if let Some(e) = own {
+            self.limit.held += e.snap.footprint();
+            self.ring.push_back(e);
+        }
+        for e in tail {
+            self.ring.push_back(e);
+        }
+        if grew {
+            self.enforce();
+        }
+        grew
+    }
+
     /// Bound the ring ([`WindowBudget`]), `None` for no bound. A ring already
     /// past the new budget thins, or records its overrun, at once.
     pub fn set_budget(&mut self, budget: Option<WindowBudget>) {
@@ -1546,6 +1626,29 @@ impl Moments {
             c: cov.comoments().clone(),
             rows: Some(cov.rows_learned()),
         }
+    }
+
+    /// Take a row learned late into this snapshot (PLAN 670;
+    /// [`Snapshots::absorb_late`]): `x` at weight `w` in the snapshot's own
+    /// frame, with no step of decay, as [`EwCov::update`] takes a row --
+    /// the co-moments `C' = a C + a b d dᵀ` from the deviation `d = x - m`
+    /// against the old mean, the mean `m' = m + b d`, with `a = W/(W + w)`,
+    /// `b = w/(W + w)` -- and the row counted, and its weight squared in
+    /// the Kish sum. A row of weight 0 changes nothing.
+    pub fn absorb(&mut self, x: &[f64], w: f64) {
+        if w <= 0.0 || w.is_nan() || x.len() != self.m.len() {
+            return;
+        }
+        let w_new = self.w + w;
+        let (a, b) = (self.w / w_new, w / w_new);
+        let d: Vec<f64> = x.iter().zip(&self.m).map(|(xi, mi)| xi - mi).collect();
+        absorb_rank_one(self.c.packed_mut(), &d, a, b);
+        for (mi, di) in self.m.iter_mut().zip(&d) {
+            *mi += b * di;
+        }
+        self.w = w_new;
+        self.rows = self.rows.map(|r| r + 1);
+        self.q = self.q.map(|q| q + w * w);
     }
 
     /// Whether `cov` has learned a row of positive weight since this
@@ -1939,6 +2042,50 @@ fn truncated_parts(
     Some((w, q))
 }
 
+/// Where a row stamped `key` goes among a window's rows kept oldest first
+/// by `stamps`: after every row not younger than it. The back, but for a
+/// row learned after rows younger than it (PLAN 670), which the window
+/// keeps and lets go by its own time.
+pub(crate) fn stamp_slot(stamps: &std::collections::VecDeque<Stamp>, key: Stamp) -> usize {
+    match stamps.back() {
+        Some(&last) if key.cmp_span(last, 0.0) == Ordering::Less => {
+            stamps.partition_point(|&s| s.cmp_span(key, 0.0) != Ordering::Greater)
+        }
+        _ => stamps.len(),
+    }
+}
+
+/// `vals` into `dq` from position `at` on, in order: a pushed run at the
+/// back, an inserted one elsewhere ([`stamp_slot`]).
+pub(crate) fn insert_run<T>(
+    dq: &mut std::collections::VecDeque<T>,
+    at: usize,
+    vals: impl IntoIterator<Item = T>,
+) {
+    if at >= dq.len() {
+        dq.extend(vals);
+    } else {
+        for (i, v) in vals.into_iter().enumerate() {
+            dq.insert(at + i, v);
+        }
+    }
+}
+
+/// `C' = a C + a b d dᵀ` on a packed lower triangle over `d.len()`
+/// features: a late row's step into a snapshot ([`Moments::absorb`]).
+pub(crate) fn absorb_rank_one(c: &mut [f64], d: &[f64], a: f64, b: f64) {
+    let ab = a * b;
+    let mut at = 0;
+    for (i, &di) in d.iter().enumerate() {
+        for &dj in &d[..=i] {
+            if let Some(cij) = c.get_mut(at) {
+                *cij = a * *cij + ab * di * dj;
+            }
+            at += 1;
+        }
+    }
+}
+
 /// Feature `i`'s row and column of the packed lower triangle `c`, over `k`
 /// features, set to 0: no spread, and no co-moment with any other.
 fn no_spread(c: &mut [f64], k: usize, i: usize) {
@@ -1988,6 +2135,34 @@ impl FirstRows {
         {
             e.w = w;
             e.at = at;
+        }
+    }
+
+    /// A late row taken into every snapshot whose count was `from` or more
+    /// (PLAN 670; [`Snapshots::absorb_late`]): those counts move up by one,
+    /// so each record still names its snapshot, and where the ring gave the
+    /// row a snapshot of its own, counted `from`, that snapshot's first row
+    /// is the late row, of weight `w` at the decay product `at`.
+    pub(crate) fn absorb_late(&mut self, from: Option<u64>, own: Option<(f64, Product)>) {
+        let Some(from) = from else {
+            return;
+        };
+        let mut at = self.0.len();
+        while at > 0 && self.0[at - 1].rows >= from {
+            at -= 1;
+            self.0[at].rows += 1;
+        }
+        if let Some((w, p)) = own
+            && (at == 0 || self.0[at - 1].rows != from)
+        {
+            self.0.insert(
+                at,
+                FirstRow {
+                    rows: from,
+                    w,
+                    at: p,
+                },
+            );
         }
     }
 
@@ -2047,6 +2222,23 @@ impl DiagMoments {
             v: cov.comoments().to_vec(),
             rows: Some(cov.rows_learned()),
         }
+    }
+
+    /// [`Moments::absorb`] on the diagonal alone (PLAN 670).
+    pub fn absorb(&mut self, x: &[f64], w: f64) {
+        if w <= 0.0 || w.is_nan() || x.len() != self.m.len() {
+            return;
+        }
+        let w_new = self.w + w;
+        let (a, b) = (self.w / w_new, w / w_new);
+        for ((mi, vi), &xi) in self.m.iter_mut().zip(self.v.iter_mut()).zip(x) {
+            let d = xi - *mi;
+            *vi = a * *vi + a * b * d * d;
+            *mi += b * d;
+        }
+        self.w = w_new;
+        self.rows = self.rows.map(|r| r + 1);
+        self.q = self.q.map(|q| q + w * w);
     }
 
     /// `old`'s diagonal: a snapshot taken when a diagonal owner kept whole
@@ -2752,6 +2944,120 @@ mod tests {
             "and its value: {}",
             kept.mean(0)
         );
+    }
+
+    /// A row learned late (PLAN 670) is taken into every snapshot younger
+    /// than it, at its weight in each one's frame, and gets one of its own:
+    /// every snapshot of the ring, its stamp, weight, mean, co-moments, row
+    /// count and Kish sum, is the one a ring fed the same rows in their own
+    /// order holds, to the rounding of the order the sums took them in. The
+    /// window's moments at the end are the in-order ring's too. Under a
+    /// coarser cadence no snapshot of its own is taken. The rows at 3 and 7
+    /// come two rows late, after their clock has passed; the decay is the
+    /// one between their own time and the time they are learned at.
+    #[test]
+    fn a_late_row_is_taken_into_every_snapshot_younger_than_it() {
+        let (window, lam) = (6.0, 0.8f64);
+        let xs: Vec<[f64; 2]> = (0..12)
+            .map(|i| {
+                let v = f64::from(i);
+                [v.sin() * 3.0 + 10.0, (v * 0.7).cos() - 2.0]
+            })
+            .collect();
+        let feed = |order: &[usize]| {
+            let mut cov = EwCov::new(2);
+            let mut snaps = Snapshots::new(window, 1).unwrap();
+            let mut clock = 0.0;
+            let mut newest = 0usize;
+            let mut owns = 0;
+            for &i in order {
+                let st = Stamp::from(i as f64);
+                snaps.stamp_next(st);
+                if i < newest {
+                    assert!(snaps.next_is_late(), "row {i} is late");
+                    let w = lam.powf((newest - i) as f64);
+                    let x = xs[i];
+                    owns += usize::from(
+                        snaps.absorb_late(&[1.0], |m: &mut Moments, f| m.absorb(&x, w / f[0])),
+                    );
+                    cov.update(&x, 1.0, w);
+                } else {
+                    assert!(!snaps.next_is_late(), "row {i} is in order");
+                    let d = (i - newest) as f64;
+                    let l = lam.powf(d);
+                    snaps.learn_decayed(&mut clock, d, &[l], || MomentsOf { cov: &cov, lam: l });
+                    cov.update(&xs[i], l, 1.0);
+                    newest = i;
+                }
+            }
+            (cov, snaps, owns)
+        };
+        let (live, ordered, _) = feed(&(0..12).collect::<Vec<_>>());
+        let (late, absorbed, owns) = feed(&[0, 1, 2, 4, 5, 3, 6, 8, 9, 7, 10, 11]);
+        assert_eq!(owns, 2, "a snapshot of its own for each late row");
+        let stamps = |s: &Snapshots<Moments>| -> Vec<u64> {
+            s.ring
+                .places()
+                .map(|(_, st, _)| st.since(Stamp::from(0.0)).to_bits())
+                .collect()
+        };
+        assert_eq!(stamps(&absorbed), stamps(&ordered), "the same snapshots");
+        let near = |a: f64, b: f64| (a - b).abs() <= 1e-12 * (1.0 + b.abs());
+        // Each snapshot's weights as they stand now: a snapshot of its own
+        // is in the frame of the one it was copied from.
+        let now = |s: &Snapshots<Moments>| -> Vec<(Moments, f64)> {
+            let at = s.product(0).unwrap();
+            s.ring
+                .entries()
+                .map(|e| {
+                    let f = e.decay.get(0).map_or(1.0, |then| at.since(then));
+                    (e.snap.clone(), f)
+                })
+                .collect()
+        };
+        for (i, ((a, fa), (b, fb))) in now(&absorbed).into_iter().zip(now(&ordered)).enumerate() {
+            assert!(
+                near(a.w * fa, b.w * fb),
+                "snapshot {i}: weight {} {}",
+                a.w * fa,
+                b.w * fb
+            );
+            assert_eq!(a.rows, b.rows, "snapshot {i}: rows");
+            let (qa, qb) = (a.q.unwrap() * fa * fa, b.q.unwrap() * fb * fb);
+            assert!(near(qa, qb), "snapshot {i}: Kish sum");
+            for k in 0..2 {
+                assert!(near(a.m[k], b.m[k]), "snapshot {i}: mean {k}");
+            }
+            for (ca, cb) in a.c.packed().iter().zip(b.c.packed()) {
+                assert!(near(*ca, *cb), "snapshot {i}: co-moment {ca} {cb}");
+            }
+        }
+        let (_, old_a) = absorbed.boundary().unwrap();
+        let (_, old_b) = ordered.boundary().unwrap();
+        let f = lam.powf(11.0 - absorbed.boundary_stamp().unwrap().since(Stamp::from(0.0)));
+        let (a, b) = (
+            truncated(&late, old_a, f).unwrap(),
+            truncated(&live, old_b, f).unwrap(),
+        );
+        assert!(near(a.n_eff(), b.n_eff()));
+        for k in 0..2 {
+            assert!(near(a.mean(k), b.mean(k)), "the window's mean {k}");
+        }
+
+        // Every other row: a late row overtakes snapshots but gets none.
+        let mut snaps: Snapshots<usize> = Snapshots::new(window, 2).unwrap();
+        let mut clock = 0.0;
+        for i in [0u32, 1, 2, 3, 4] {
+            snaps.stamp_next(Stamp::from(f64::from(i)));
+            snaps.learn_decayed(&mut clock, 1.0, &[], || i as usize);
+        }
+        let before = snaps.len();
+        snaps.stamp_next(Stamp::from(1.5));
+        assert!(snaps.next_is_late());
+        let mut amended = Vec::new();
+        assert!(!snaps.absorb_late(&[], |n, _| amended.push(*n)));
+        assert_eq!(snaps.len(), before, "no snapshot of its own");
+        assert_eq!(amended, [2, 4], "the snapshots after it, oldest first");
     }
 
     /// **`truncated`'s bound held at its edge** (docs/PLAN.md task 217; the

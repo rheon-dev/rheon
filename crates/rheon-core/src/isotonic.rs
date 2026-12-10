@@ -1021,12 +1021,19 @@ impl OnlineModel for Isotonic {
         }
         self.w_sum += weight;
         if let Some(ring) = self.ring.as_mut() {
-            ring.x.push_back(x0);
-            ring.w.push_back(kept);
-            ring.y
-                .extend((0..m).map(|j| y.get(j).copied().flatten().unwrap_or(f64::NAN)));
+            // In stamp order: a row learned after younger ones (PLAN 670)
+            // goes among them, and leaves the window by its own time.
+            let at = if self.cfg.window_clock.is_some() {
+                crate::window::stamp_slot(&ring.stamp, key)
+            } else {
+                ring.x.len()
+            };
+            crate::window::insert_run(&mut ring.x, at, [x0]);
+            crate::window::insert_run(&mut ring.w, at, [kept]);
+            let ys = (0..m).map(|j| y.get(j).copied().flatten().unwrap_or(f64::NAN));
+            crate::window::insert_run(&mut ring.y, at * m, ys);
             if self.cfg.window_clock.is_some() {
-                ring.stamp.push_back(key);
+                crate::window::insert_run(&mut ring.stamp, at, [key]);
             }
             if self.cfg.window_rows.is_some_and(|cap| ring.x.len() > cap) {
                 self.pop_oldest();

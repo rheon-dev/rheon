@@ -240,6 +240,7 @@ the shortest time from the newest row learned to the row predicted: 0:05:00
 | chunk refused at `max_held_rows` or `max_state_bytes` | waiting rows exceeded the per-group buffer limit | increase `max_held_rows` or `max_state_bytes`, or set `held_overflow="drop_oldest"` under `label_clock` |
 | conformal intervals grow far wider than expected | a fixed `conformal_rate`, such as `0.05` or a spec loaded without the key, overshoots when delayed misses arrive in bursts | set `conformal_rate="auto"` |
 | `labels_missing` is non-zero in `bank.summary()` | rows had null, NaN, or out-of-range `label_clock` values and were predicted without buffering | verify whether those rows intentionally lack targets or repair null timestamps |
+| `labels_outside_window` is non-zero in `bank.summary()` | under a `window_size`, those labels came when their row had already left the window, so the rows were never learned | lengthen `window_size` past the delays you expect, or accept that the slowest labels never enter the fit |
 
 To construct forward-looking returns or window targets directly in the stream before applying `embargo`, see [Make a target that looks ahead](make-a-target-that-looks-ahead.md); to score selected rows without ever learning them, pass weight `0` ([Hold a row back](hold-a-row-back.md)).
 

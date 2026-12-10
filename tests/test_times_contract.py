@@ -23,10 +23,9 @@ predicted. Three tests hold the library to the rules:
   over the rows learned and under ``window_size`` old, at weights
   ``0.5 ** (age / half_life)``.
 
-Where a case fails today only because a later task changes the models (670:
-row-time windows under ``label_clock``), it is ``xfail(strict=True)`` naming
-the task, so it flips when that task lands. Everything else is a plain test.
-(688, the running-sum windows cut at the row predicted, has landed.)
+Under ``label_clock`` a window keeps a row by its own time, as ``embargo``
+does, whatever order the labels arrive in (PLAN 670), and the running-sum
+windows are cut at the row predicted (688).
 
 The clock is integer-valued (floats holding whole numbers), so every sum
 the tests form is exact.
@@ -82,9 +81,14 @@ NO_TARGET = frozenset(
 #: ``dcc``), one with nothing to wait for (``audit``), one whose group
 #: closes (``rcov``, which needs ``group_close``).
 NO_DELAY = frozenset({"ar", "vector_ar", "sarima", "garch", "dcc", "audit", "rcov"})
-#: The kinds that refuse ``label_clock`` besides, since they read the clock
-#: of the newest row learned forward to the row predicted.
-NO_LABEL_CLOCK = NO_DELAY | {"hawkes", "hmm", "holt", "kalman", "micro"}
+#: The kinds that refuse ``label_clock`` besides: those that read the clock
+#: of the newest row learned forward to the row predicted, and those that
+#: multiply each row with the one before it (``realized``,
+#: ``power_variation``), which under ``label_clock`` is the row whose label
+#: came before, not the row before it in time (PLAN 670).
+NO_LABEL_CLOCK = NO_DELAY | {
+    "hawkes", "hmm", "holt", "kalman", "micro", "realized", "power_variation",
+}  # fmt: skip
 
 KINDS = sorted(MINIMAL)
 #: Model keys that make a kind's fullest spec say something within ``N``
@@ -538,30 +542,16 @@ def test_check_lookahead_finds_nothing_on_a_sound_bank():
 
 #: The kinds that take both delays.
 BOTH = [k for k in KINDS if k not in NO_LABEL_CLOCK and k != "seqtest"]
-#: The kinds that take a window: under it, ``label_clock`` keeps a row by its
-#: label time and ``embargo`` by its own clock, a delay apart, until task 670.
+#: The kinds that take a window.
 WINDOWED = {
     "ewridge", "lasso", "ew_cov", "expectile", "ew_class", "marginal", "corrchange",
     "realized", "power_variation", "ddsketch", "ewm_moments", "spectral", "isotonic",
     "krls", "dependence",
 }  # fmt: skip
-#: The windowed kinds whose window today reads the same either way: none.
-#: The running-sum models cut theirs at the newest row learned, a delay
-#: behind the row predicted under both delays, until PLAN 688 cut them at
-#: the row read, where ``label_clock`` keeps a row by its label time as
-#: every other window does (670).
-SAME_EITHER_WAY: frozenset[str] = frozenset()
 
 
 def _t2_param(kind: str, window: bool):
     marks = [] if kind in ESSENTIAL else [pytest.mark.extended(reason="T2 beyond three kinds")]
-    if window and kind not in SAME_EITHER_WAY:
-        marks.append(
-            pytest.mark.xfail(
-                strict=True,
-                reason="PLAN 670: under label_clock a window keeps a row by its label time",
-            )
-        )
     return pytest.param(kind, window, marks=marks, id=f"{kind}-{'window' if window else 'decay'}")
 
 
@@ -635,22 +625,8 @@ TEMPORAL_KINDS = [
     pytest.param("ewridge", False, id="ewridge-decay"),
     pytest.param("krls", False, id="krls-decay"),
     pytest.param("ddsketch", False, id="ddsketch-decay"),
-    pytest.param(
-        "krls",
-        True,
-        id="krls-window",
-        marks=pytest.mark.xfail(
-            strict=True, reason="PLAN 670: under label_clock a window keeps a row by its label time"
-        ),
-    ),
-    pytest.param(
-        "ewridge",
-        True,
-        id="ewridge-window",
-        marks=pytest.mark.xfail(
-            strict=True, reason="PLAN 670: under label_clock a window keeps a row by its label time"
-        ),
-    ),
+    pytest.param("krls", True, id="krls-window"),
+    pytest.param("ewridge", True, id="ewridge-window"),
 ]
 
 
@@ -706,18 +682,9 @@ def wls_preds(
     return np.array(rows), np.array(out)
 
 
-def _t3_param(delay: str, window: bool):
-    if window and delay == "label_clock":
-        mark = pytest.mark.xfail(
-            strict=True, reason="PLAN 670: under label_clock a window keeps a row by its label time"
-        )
-        return pytest.param(delay, window, marks=mark)
-    return pytest.param(delay, window)
-
-
 @pytest.mark.parametrize(
     ("delay", "window"),
-    [_t3_param(d, w) for d in ("none", "embargo", "label_clock") for w in (False, True)],
+    [(d, w) for d in ("none", "embargo", "label_clock") for w in (False, True)],
 )
 def test_t3_ewridge_is_weighted_least_squares_over_the_rows_learned(delay, window):
     df = base()
@@ -752,7 +719,7 @@ def _wls_at(df: pl.DataFrame, k: np.ndarray, hl: float, window: float, r: int):
     return sm.WLS(y[inside], X[inside], weights=0.5 ** (age[inside] / hl)).fit().params
 
 
-@pytest.mark.parametrize("delay", ["none", "embargo"])
+@pytest.mark.parametrize("delay", ["none", "embargo", "label_clock"])
 def test_a_cadence_solve_under_a_window_reads_the_window_at_a_read(delay):
     """PLAN 688: under a window a solve the cadence brings due runs at the
     next read, from the window cut there, so every prediction is
@@ -788,7 +755,7 @@ def test_a_cadence_solve_under_a_window_reads_the_window_at_a_read(delay):
     assert checked > 150
 
 
-@pytest.mark.parametrize("delay", ["none", "embargo"])
+@pytest.mark.parametrize("delay", ["none", "embargo", "label_clock"])
 def test_ew_cov_windowed_mean_is_the_mean_of_the_rows_inside_at_the_read(delay):
     """PLAN 688: ``ew_cov``'s windowed mean at each row is the weighted mean
     of the rows learned before it (known by its clock) under ``window_size``
@@ -857,7 +824,8 @@ def test_explain_states_each_time():
     assert "target known at  t + 5   (embargo)" in blocks[0]
     assert "newest row learned" not in blocks[0]
     assert "the row's lt   (label_clock)" in blocks[1]
-    assert "after its label time" in blocks[1]
+    assert "never learned (summary's labels_outside_window)" in blocks[1]
+    assert "label time" not in blocks[1]
     assert "newest row learned" not in blocks[1]
     assert "the row's place in its group" in blocks[2]
     assert "right after its own prediction" in blocks[2]
@@ -875,3 +843,148 @@ def test_the_rules_are_stated_where_users_read_them():
         assert word in glossary, word
     claude = (root / "CLAUDE.md").read_text(encoding="utf-8")
     assert "Rules for time" in claude
+
+
+# ---------------------------------------------------------------------------
+# T4: under label_clock a window is cut by row time (PLAN 670), whatever
+# order the labels come in: each row's read is a fresh model's, fed the rows
+# learned before it in their own order
+
+
+#: The windowed kinds under ``label_clock``, but ``spectral``, whose window
+#: lets go of a block of rows at once, at block bounds a refit draws apart.
+#: ``corrchange`` as its two windows (``kind="window"``): its monitor tests
+#: each span of rows in the order they are learned, as a sequential test
+#: does.
+REFIT_KINDS = sorted(WINDOWED - NO_LABEL_CLOCK - {"spectral"})
+#: What a row reports of the rows before it in the order they were learned,
+#: not of the window: how settled its reads have been, the rows since a
+#: flag, and the penalty ``lasso`` selects, which scores each row by the
+#: prediction of the step that learns it.
+HISTORY = frozenset({"settled_frac", "penalty_selected_y", "since_flag", "since_change"})
+
+
+def _outside(df: pl.DataFrame, window: float) -> np.ndarray:
+    """The rows whose label comes when the row is ``window`` old or more: a
+    row is learned at the first row at or after its label time, so its age
+    then is that row's clock less its own. Never learned."""
+    t, lt = df["t"].to_numpy(), df["lt"].to_numpy()
+    at = np.minimum(np.searchsorted(t, lt, side="left"), len(t) - 1)
+    return t[at] - t >= window
+
+
+#: How many windows back a kind reads: ``corrchange``'s ``"window"`` kind
+#: compares two, back to back.
+REACH = {"corrchange": 2.0}
+
+
+def _refit_read(spec: dict, df: pl.DataFrame, s: int, window: float) -> dict[str, Any]:
+    """Row ``s``'s read by a fresh model with no delay fed the rows learned
+    by ``t[s]`` (``lt <= t[s]``, and not past the window when their label
+    came), in their own order, each learned right after its own read, then
+    row ``s``: the window at ``t[s]`` over the rows learned by then, none of
+    them late."""
+    t = df["t"][s]
+    learned = pl.Series(~_outside(df, window))
+    rows = df.with_row_index("_i").filter((pl.col("lt") <= t) & (pl.col("_i") != s) & learned)
+    one = pl.concat([rows.drop("_i"), df.slice(s, 1)])
+    return unnest(fit([spec], one)).row(-1, named=True)
+
+
+@pytest.mark.parametrize(
+    ("kind", "window"),
+    [
+        pytest.param(
+            k,
+            w,
+            marks=[] if k in ESSENTIAL else [pytest.mark.extended(reason="T4 beyond three kinds")],
+        )
+        for k in REFIT_KINDS
+        # A window longer than every delay, and one some labels come after.
+        for w in (30.0, 7.0)
+    ],
+)
+def test_t4_a_label_clock_window_reads_the_rows_learned_in_their_own_order(kind, window):
+    """The labels come 5 to 8 after their rows, so rows are learned out of
+    their own order all through the stream; under the shorter window some
+    come when their row has left it already, and are never learned."""
+    df = frame(kind)
+    spec = windowed(kind, window)
+    if kind == "corrchange":
+        spec["model"].update(kind="window", crit=1.0)
+    got = unnest(fit([delayed(spec, "label_clock")], df))
+    plain = delayed(spec, "none")
+    checked = 0
+    for s in range(40, N, 9):
+        want = _refit_read(plain, df, s, REACH.get(kind, 1.0) * window)
+        for f, w in want.items():
+            g = got[f][s]
+            if f in HISTORY or isinstance(w, list) or isinstance(g, list):
+                # The coefficients are emitted on the rows a cadence picks.
+                continue
+            if isinstance(w, float) and isinstance(g, float):
+                if np.isnan(w) and np.isnan(g):
+                    continue
+                assert g == pytest.approx(w, rel=1e-7, abs=1e-9), (kind, s, f)
+            else:
+                assert g == w, (kind, s, f)
+        checked += 1
+    assert checked > 20
+
+
+def test_the_summary_counts_the_labels_that_came_after_their_row_left_the_window():
+    """A row whose label comes when the row is ``window_size`` old or more
+    is never learned (PLAN 670): counted in ``labels_outside_window``. A
+    row is learned at the first row read at or after its label time, so its
+    age then is that row's clock less its own."""
+    df = base()
+    window = 7.0
+    spec = delayed(windowed("ewridge", window), "label_clock")
+    bank = rp.ModelBank([spec], threads=1)
+    bank.fit_predict(df)
+    released = np.searchsorted(df["t"].to_numpy(), df["lt"].to_numpy()) < len(df)
+    want = int((released & _outside(df, window)).sum())
+    assert want > 0
+    row = bank.summary().row(0, named=True)
+    assert row["labels_outside_window"] == want
+    # None under a window longer than every delay, nor without a window.
+    for s in (windowed("ewridge", 30.0), full("ewridge")):
+        bank = rp.ModelBank([delayed(s, "label_clock")], threads=1)
+        bank.fit_predict(df)
+        assert bank.summary()["labels_outside_window"][0] == 0
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [
+        pytest.param(
+            k,
+            marks=[]
+            if k in ESSENTIAL
+            else [pytest.mark.extended(reason="chunk invariance beyond three kinds")],
+        )
+        for k in sorted(WINDOWED - NO_LABEL_CLOCK)
+    ],
+)
+@pytest.mark.parametrize("size", [1, 7, 64])
+def test_a_label_clock_window_is_the_same_whatever_the_chunks(kind, size):
+    """Hard rule 3 with the rows learned out of their own order, and some
+    labels after their row has left the window: one chunk or many, and a
+    save and a load between two of them, every field to the bit."""
+    df = frame(kind)
+    spec = delayed(windowed(kind, 7.0), "label_clock")
+    if kind == "corrchange":
+        spec["model"].update(kind="window", crit=1.0)
+    one = unnest(fit([spec], df))
+    bank = rp.ModelBank([spec], threads=1)
+    parts = []
+    for i in range(0, df.height, size):
+        if i == size * 3:
+            bank = rp.ModelBank.load_bytes(bank.save_bytes())
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            parts.append(bank.fit_predict(df.slice(i, size)))
+    many = unnest(pl.concat(parts))
+    drop = [c for c in ("coef", "support_coef") if c in one.columns]
+    assert many.drop(drop).equals(one.drop(drop), null_equal=True)
+    assert bank.summary()["labels_outside_window"][0] > 0

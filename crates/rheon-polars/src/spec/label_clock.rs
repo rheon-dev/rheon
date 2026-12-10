@@ -216,6 +216,37 @@ impl Spec {
             }
             _ => None,
         };
+        // The kinds that pair each row with the one before it (PLAN 670,
+        // the user, 2026-12-10): under `label_clock` rows are learned in
+        // the order their labels arrive, which differs from the order of
+        // their own times wherever the delays differ, so the pairs would
+        // not be neighbours in time.
+        let pairs = match &self.model {
+            ModelKind::Realized { .. } => {
+                Some("realized's bipower and tripower sums multiply consecutive returns")
+            }
+            ModelKind::PowerVariation { .. } => {
+                Some("power_variation's sums multiply consecutive returns")
+            }
+            ModelKind::Marginal {
+                window_lags: Some(true),
+                ..
+            } => Some("marginal's window_lags pair each row with the rows before it"),
+            _ => None,
+        };
+        if let Some(what) = pairs {
+            no.refuse(format!(
+                "spec {name:?}: label_clock does not work with {}, since {what}, and under \
+                 label_clock rows are learned in the order their labels arrive, which is not \
+                 the order of their own times when the delays differ. Give embargo in place of \
+                 label_clock for a delay that is the same for every row.",
+                if matches!(self.model, ModelKind::Marginal { .. }) {
+                    "marginal and window_lags=True"
+                } else {
+                    self.model.kind_name()
+                }
+            ));
+        }
         if let Some(what) = reads_step {
             no.refuse(format!(
                 "spec {name:?}: label_clock does not work with {}, since {what} from the clock \

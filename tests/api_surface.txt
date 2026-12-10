@@ -2268,6 +2268,7 @@
     refit_given_up: Int64
     labels_missing: Int64
     labels_dropped: Int64
+    labels_outside_window: Int64
     label_max_age: Float64
     settled_frac: Float64
     weight_sum_settled: Float64

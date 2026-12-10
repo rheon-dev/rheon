@@ -386,6 +386,23 @@ impl ModelKind {
         }
     }
 
+    /// How old a row may be and still be read by the fit, in clock units:
+    /// the `window_size` of [`Self::fit_window_size`], but `corrchange`'s,
+    /// whose `"window"` kind keeps two windows back to back, so `2 ·
+    /// window_size`, and whose `"monitor"` and `"sequential"` kinds test
+    /// spans of the rows in the order they are learned, which no row's age
+    /// leaves (PLAN 670: a label that comes after its row has left is not
+    /// learned).
+    pub fn fit_window_reach(&self) -> Option<f64> {
+        match self {
+            ModelKind::CorrChange { kind, .. } => match kind.as_deref() {
+                Some("window") => self.fit_window_size().map(|w| 2.0 * w.value()),
+                _ => None,
+            },
+            _ => self.fit_window_size().map(Span::value),
+        }
+    }
+
     /// A windowed kind's `window_size` and `window_budget`; `None` for a kind with
     /// no window to bound.
     pub fn window_parts(&self) -> Option<(Option<f64>, Option<WindowBudgetSpec>)> {
@@ -527,6 +544,23 @@ impl ModelKind {
             | ModelKind::Spectral(SpectralSpec { closed, .. })
             | ModelKind::VectorAr(VectorArSpec { closed, .. }) => Some(*closed),
             _ => None,
+        }
+    }
+
+    /// The edge of the fit's `window_size` ([`Self::fit_window_size`]),
+    /// for every kind that takes one: its `closed`, `Right` where it has
+    /// none (PLAN 670, where a row too old for the window is told apart).
+    pub fn fit_window_edge(&self) -> rheon_core::WindowClosed {
+        match self {
+            ModelKind::Expectile { closed, .. }
+            | ModelKind::Realized { closed, .. }
+            | ModelKind::PowerVariation { closed, .. }
+            | ModelKind::DdSketch { closed, .. }
+            | ModelKind::Isotonic { closed, .. }
+            | ModelKind::Hawkes { closed, .. }
+            | ModelKind::Dependence(super::DependenceSpec { closed, .. })
+            | ModelKind::Krls(super::KrlsSpec { closed, .. }) => model_edge(*closed),
+            _ => self.window_edge(),
         }
     }
 

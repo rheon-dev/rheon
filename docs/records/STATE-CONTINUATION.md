@@ -1441,3 +1441,35 @@ cases, `ewridge_window_current` (a read run after a due learned row) and
 `ewridge_window_emptied` (a read past the window), freeze the forms
 `fit_age = current` and an emptied ring; `ewridge_window` freezes `due`
 (`state_fixtures_parts/layouts.rs` holds each non-empty).
+
+A fifty-eighth, the user's (granted 2026-12-10; PLAN 670, its U3, the
+proposed text adopted): a state saved by 2.1.0 or earlier of a windowed spec
+under `label_clock` keeps the snapshots or rows it holds, keyed by label
+time, and trims them as if those stamps were row times. A row's label time
+is at or after its row time, so each holds the rows it held a little
+longer, by at most that row's delay and by any capped gap between the two
+clocks, and never drops a row the new rule keeps. Rows learned after
+loading are keyed by row time. Once every inherited stamp has left the
+window, the state is this build's own. Until then, fields that read the
+window (the fit, `weight_sum`) differ from a fresh build's within a bound
+measured on the released-state probe (`tests/test_released_state.py`,
+`LABEL_WINDOW`). Unwindowed `label_clock` states and `embargo` states are
+unaffected. No layout changed (a snapshot holds sums, not the row times of
+the rows in it, so it cannot be re-keyed). Measured on macOS arm64,
+2026-12-10, on the probe's `ridge_label_window` (`ewridge`, a window of 40
+under a `label_clock` of delays from 0 to 12 and 45 on every 23rd row), a
+file of each release from 1.5.0, the first with `label_clock`, to 2.1.0
+loaded and run on the second half against this build's own continuation
+from both halves: `pred_y` 0.38, `resid_y` 0.24 and `weight_sum` 0.31 of
+`1 + |v|`, all on rows 1 to 40 of the 200 (the inherited stamps leaving the
+window), and 1.5e-14 at most after; every other field within 1e-12. The
+test holds the window's fields within 0.40 on a leading run under a
+quarter of the stream and within 1e-12 after, and the rest within 1e-12.
+A release's own continuation keeps its label-time window for good (0.88 in
+`pred_y` at the stream's end), so it is no reference: an older release's
+file is held to this build's own continuation as 2.1.0's is, which is the
+stricter reading of the granted text's "its own continuation within that
+bound". The bank's own fixtures are schema 73's, unreleased, and were
+regenerated (`PRINT_STATE_FIXTURES=1`); a new case, `bank_label_window`
+(`ewridge` with a window of 10 and `krls` with a window of 16 under a
+`label_clock` of unequal delays), freezes `labels_outside_window` non-zero.

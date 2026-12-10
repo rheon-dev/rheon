@@ -499,6 +499,45 @@ struct MarginalMoments {
     lag: Option<crate::LagMoments>,
 }
 
+impl MarginalMoments {
+    /// Take a row learned late (PLAN 670; [`crate::Snapshots::absorb_late`])
+    /// at weight `w` in the snapshot's frame, with no step of decay, by the
+    /// steps [`Marginal::advance_target`] and [`pair_kernel`] take it: per
+    /// present target `a = W_t/(W_t + w)`, `b = w/(W_t + w)`, its variance
+    /// and each pair's from the deviations against the means before the row,
+    /// then the means. The all-row weight takes it whatever the targets. A
+    /// window is kept per target alone, with no lags and no bins (the model's
+    /// own refusals), so a snapshot holding either is left as it is.
+    fn absorb(&mut self, x: &[f64], y: &[Option<f64>], w: f64) {
+        let p = x.len();
+        if w <= 0.0 || w.is_nan() || self.lag.is_some() || self.mx.len() != p * y.len() {
+            return;
+        }
+        self.w_sum += w;
+        for (t, yt) in y.iter().enumerate() {
+            let Some(yt) = *yt else { continue };
+            let w_new = self.wt[t] + w;
+            let (a, b) = (self.wt[t] / w_new, w / w_new);
+            let dy = yt - self.my[t];
+            self.syy[t] = a * self.syy[t] + a * b * dy * dy;
+            self.my[t] += b * dy;
+            self.wt[t] = w_new;
+            self.qt[t] += w * w;
+            if let Some(n) = self.rows.as_mut().and_then(|r| r.get_mut(t)) {
+                *n += 1;
+            }
+            let r = t * p..(t + 1) * p;
+            let moments = self.sxx[r.clone()].iter_mut().zip(&mut self.sxy[r.clone()]);
+            for ((m, (s, c)), &xi) in self.mx[r].iter_mut().zip(moments).zip(x) {
+                let dx = xi - *m;
+                *s = a * *s + a * b * dx * dx;
+                *c = a * *c + a * b * dx * dy;
+                *m += b * dx;
+            }
+        }
+    }
+}
+
 /// The window's snapshot, decayed by `lam`, as a view that writes its words
 /// straight from the model's accumulators ([`crate::Offer`]): the fields
 /// [`MarginalMoments`] holds, in its order, before they are decayed.
@@ -1909,6 +1948,9 @@ impl Marginal {
     /// after. Keyed by the row's stamp (task 175) beside a clock the model
     /// accumulates itself, so the boundary cannot depend on the chunking.
     fn offer_snapshot(&mut self, d_clock: f64, lam: f64) {
+        if self.win.as_ref().is_some_and(|w| w.snaps.next_is_late()) {
+            return;
+        }
         if let Some(win) = self.win.as_mut() {
             // Built inside the closure so the snapshot is only formed on the
             // rows `offer` keeps, not on every row (review 2026-09-18, P1).
@@ -1923,6 +1965,18 @@ impl Marginal {
                     lam,
                 });
         }
+    }
+
+    /// A row older than the window's newest snapshot, learned when its label
+    /// came (PLAN 670): taken into every snapshot younger than it. Whether it
+    /// was.
+    fn absorb_late(&mut self, x: &[f64], y: &[Option<f64>], lam: f64, w: f64) -> bool {
+        let Some(win) = self.win.as_mut().filter(|w| w.snaps.next_is_late()) else {
+            return false;
+        };
+        win.snaps
+            .absorb_late(&[lam], |snap, f| snap.absorb(x, y, w / f[0]));
+        true
     }
 
     /// [`OnlineModel::step`], with the row's pair work held back and done
@@ -1966,7 +2020,10 @@ impl Marginal {
         if let Some(refused) = crate::model::refused_by(self, x, y, d_clock, weight, sharded) {
             return refused;
         }
-        if shards.count <= 1 {
+        // A row learned late (PLAN 670) is taken on this thread: the runs
+        // it ends are tracked as the pairs are, and the held rows go first.
+        let late = self.win.as_ref().is_some_and(|w| w.snaps.next_is_late());
+        if shards.count <= 1 || late {
             self.flush(shards);
             return OnlineModel::step(self, x, y, d_clock, weight);
         }
@@ -3165,6 +3222,7 @@ impl OnlineModel for Marginal {
         out.extra = None;
         let lam = self.cfg.decay.factor(d_clock);
         self.offer_snapshot(d_clock, lam);
+        let late = self.absorb_late(x, y, lam, weight);
         if self.lag.is_some() {
             self.learn_lags(x, y, lam, weight);
         }
@@ -3172,6 +3230,12 @@ impl OnlineModel for Marginal {
             self.feed_bins(x, y, lam, weight);
         }
         self.learn(x, y, lam, weight);
+        if late {
+            // The runs count the rows learned, which a window no longer
+            // holds in order ([`crate::EwCov`]'s `forget_runs` says why).
+            self.x_runs.forget();
+            self.y_runs.forget();
+        }
         // The ring holds rows that *taught* something, so a later row can be
         // `l` of them back. A zero-weight row aged the moments above and is
         // deliberately not pushed.

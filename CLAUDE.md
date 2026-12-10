@@ -126,7 +126,7 @@ runs both tiers, but a plain `cargo test` skips the extended Rust tests
    whether or not a frozen fixture reaches the change. Each relaxation of the frozen
    fixtures' checks is the user's, numbered and stated in full in
    `docs/records/STATE-CONTINUATION.md` ("rule 5's Nth exception" means its Nth).
-   Fifty-seven exceptions are there; a new one is added there and counted here.
+   Fifty-eight exceptions are there; a new one is added there and counted here.
 6. No `unsafe` in `rheon-core`. f64 everywhere.
 7. Commit after each completed task in `docs/records/PLAN.md`, with the task number in the message.
 8. **`n_eff` -- the models' accessor, emitted as `weight_sum` -- means the same thing in
@@ -178,8 +178,9 @@ runs both tiers, but a plain `cargo test` skips the extended Rust tests
   (8) Floats: a delay is checked as a difference, never `p + delay`. A spec that reads
   another (`prior_from`, `seqtest`) has a known time at or after its source's. Every
   output field is pre-target or post-target (`docs/OUTPUTS.md`).
-  `tests/test_times_contract.py` holds T1-T3; its strict xfails name the departures
-  still open (670: windows under `label_clock` keep a row by its label time).
+  `tests/test_times_contract.py` holds T1-T4. Under `label_clock` a window holds a row by
+  its own `p` whatever order the labels come in (670); a label that comes once its row is
+  `window_size` old is never learned, counted in `summary()`'s `labels_outside_window`.
 - **State stays bounded, of reasonable size, and the fit stays one pass** (the user,
   2026-11-20). New state is fine, log results included, while its size is bounded by
   the model's shape or a window, never by the stream's length, and stays reasonable.

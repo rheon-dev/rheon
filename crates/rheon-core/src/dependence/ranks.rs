@@ -74,11 +74,17 @@ impl ValueRing {
     }
 
     pub(crate) fn push(&mut self, x: &[f64], y: &[f64], w: f64, stamp: Option<Stamp>) {
-        self.xs.extend(x.iter().copied());
-        self.ys.extend(y.iter().copied());
-        self.ws.push_back(w);
+        // In stamp order: a row learned after younger ones (PLAN 670) goes
+        // among them, and leaves the window by its own time.
+        let at = match stamp {
+            Some(s) => crate::window::stamp_slot(&self.stamps, s),
+            None => self.len,
+        };
+        crate::window::insert_run(&mut self.xs, at * x.len(), x.iter().copied());
+        crate::window::insert_run(&mut self.ys, at * y.len(), y.iter().copied());
+        crate::window::insert_run(&mut self.ws, at, [w]);
         if let Some(s) = stamp {
-            self.stamps.push_back(s);
+            crate::window::insert_run(&mut self.stamps, at, [s]);
         }
         self.len += 1;
     }

@@ -199,6 +199,14 @@ pub(super) struct LabelRun<'a> {
     drop_oldest: bool,
     missing: &'a mut u64,
     dropped: &'a mut u64,
+    /// The rows learned too late for the window (PLAN 670).
+    outside: &'a mut u64,
+    /// The rows' own time rules the window, as it does every other
+    /// window (PLAN 670): a released row is keyed by its own stamp and a
+    /// read cut at the predicted row's, and a row already outside the
+    /// window when its label arrives never enters the fit. `None` for a
+    /// spec whose model keys nothing by a stamp.
+    by_row: Option<RowTime>,
     /// For each row held, by its `ri`: where it went into the buffer, and
     /// the row a full buffer dropped after it ([`u32::MAX`] for none),
     /// which `run_instance` keeps each instance's records in step with.
@@ -220,7 +228,7 @@ impl<'a> LabelRun<'a> {
         times: Option<&'a LabelTimes>,
         (learned, newest): (&'a mut Option<ClockState>, &'a mut Option<(Stamp, f64)>),
         missing: &'a mut u64,
-        dropped: &'a mut u64,
+        (dropped, outside): (&'a mut u64, &'a mut u64),
         places: &'a mut Vec<(u32, u32)>,
     ) -> Option<Self> {
         spec.label_clock.as_ref()?;
@@ -234,9 +242,42 @@ impl<'a> LabelRun<'a> {
             drop_oldest: spec.drops_oldest_held(),
             missing,
             dropped,
+            outside,
+            by_row: RowTime::of(spec),
             places,
             reads_at_stamp: spec.reads_at_stamp(),
         })
+    }
+}
+
+/// Under `label_clock`, how a model that keys its rows by a stamp reads
+/// them (PLAN 670; TIME-RULES rule 4): each learned row by its own stamp,
+/// each read at the predicted row's, and the window, if the fit has one,
+/// that a row too old at its learning never enters.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct RowTime {
+    /// The fit's `window_size` in clock units and its edge.
+    pub(super) window: Option<(f64, rheon_core::WindowClosed)>,
+}
+
+impl RowTime {
+    /// `None` for a spec whose model reads nothing at a stamp.
+    pub(super) fn of(spec: &Spec) -> Option<Self> {
+        spec.reads_at_stamp().then(|| RowTime {
+            window: spec
+                .model
+                .fit_window_reach()
+                .map(|w| (w, spec.model.fit_window_edge())),
+        })
+    }
+
+    /// Whether a row stamped `row` is outside the window at the read
+    /// stamped `now`, the prediction it would be learned before.
+    pub(super) fn outside(&self, now: Option<Stamp>, row: Option<Stamp>) -> bool {
+        match (self.window, now, row) {
+            (Some((w, edge)), Some(now), Some(row)) => edge.has_left(now, row, w),
+            _ => false,
+        }
     }
 }
 
@@ -527,6 +568,7 @@ impl Stream {
             parks: false,
             w: row.w,
             zero: Weightless::No,
+            outside: false,
             label: f64::NAN,
         };
         // The events of rows skipped since the last accepted one fall before
@@ -606,7 +648,7 @@ impl Stream {
                     // Counted in no clock (hard rule 9): its place is the
                     // one its step would take, read on a copy.
                     plan.label = scored_step(*lr.newest, plan.stamp, plan.d_clock, &lr.cfg);
-                    if lr.reads_at_stamp {
+                    if lr.reads_at_stamp && lr.by_row.is_none() {
                         plan.stamp =
                             weightless::read_stamp(lr.learned, &lr.cfg, &lr.caps, plan.clock, None);
                     }
@@ -795,7 +837,7 @@ impl Stream {
             *lr.newest = Some((at, plan.d_clock));
         }
         quiet.label = scored_step(*lr.newest, plan.stamp, plan.d_clock, &lr.cfg);
-        if lr.reads_at_stamp {
+        if lr.reads_at_stamp && lr.by_row.is_none() {
             quiet.stamp = weightless::read_stamp(lr.learned, &lr.cfg, &lr.caps, plan.clock, None);
         }
         *held_break = HeldBreak::default();
@@ -837,7 +879,16 @@ impl Stream {
     ) {
         let now = plan.clock.expect("a label_clock spec reads a clock column");
         Self::release_labels_at(
-            now, plan.ri, &lr.cfg, &lr.caps, lr.learned, lr.newest, pending, released, out,
+            now,
+            plan.ri,
+            &lr.cfg,
+            &lr.caps,
+            lr.learned,
+            lr.newest,
+            (lr.by_row, plan.stamp, lr.outside),
+            pending,
+            released,
+            out,
         );
     }
 
@@ -852,6 +903,10 @@ impl Stream {
         caps: &ExactCaps,
         learned: &mut ClockState,
         newest: &mut Option<(Stamp, f64)>,
+        // Under a model keyed by stamps, the row time rule (PLAN 670), the
+        // stamp of the row whose prediction the released rows are learned
+        // before, and the count of rows too old to enter its window.
+        (by_row, read_at, outside): (Option<RowTime>, Option<Stamp>, &mut u64),
         pending: &mut HeldRows,
         released: &mut Vec<PendingRow>,
         out: &mut Vec<RowPlan>,
@@ -874,6 +929,15 @@ impl Stream {
                 *learned = ClockState::new();
             }
             let adv = learned.advance_stamped(cfg, caps, row.label, None, true);
+            // A row already `window_size` old at the read it would be
+            // learned before: the window cut at each row's own time never
+            // holds it, so the fit never takes it (PLAN 670). Its served
+            // prediction is still scored, at its own weight and age; the
+            // models take no step for it, and the newest row learned stays.
+            let late = by_row.is_some_and(|r| r.outside(read_at, row.stamp));
+            if late {
+                *outside = outside.saturating_add(1);
+            }
             // Dated by its arrival, not its label (review 584, P4a-11, as X1-3
             // revised it): a row newer than the newest learned steps the
             // models by the capped clock of arrivals between the two, which
@@ -885,13 +949,16 @@ impl Stream {
             let (d_clock, age) = match (*newest, row.stamp) {
                 (Some((n, before)), Some(at)) => {
                     let ahead = at.since(n) + before;
-                    if ahead >= 0.0 {
+                    if late {
+                        (0.0, (-ahead).max(0.0))
+                    } else if ahead >= 0.0 {
                         *newest = Some((at, 0.0));
                         (ahead, 0.0)
                     } else {
                         (0.0, -ahead)
                     }
                 }
+                (_, _) if late => (0.0, 0.0),
                 (_, at) => {
                     if let Some(at) = at {
                         *newest = Some((at, 0.0));
@@ -908,7 +975,17 @@ impl Stream {
                 d_clock,
                 d_fresh: 0.0,
                 elapsed_step: d_clock,
-                stamp: adv.stamp,
+                // Under a model that keys rows by a stamp (PLAN 670), the
+                // stamp of the row it is learned before: the diagnostics'
+                // rings take its residual then, in learn order, as every
+                // read is stamped on the stream's clock; the model takes the
+                // row at its own stamp (`run_instance`). Its label time's
+                // elsewhere.
+                stamp: if by_row.is_some() {
+                    read_at.or(row.stamp)
+                } else {
+                    adv.stamp
+                },
                 clock: row.clock,
                 reset: false,
                 blend: false,
@@ -927,6 +1004,7 @@ impl Stream {
                 w: row.w,
                 zero: Weightless::No,
                 label: age,
+                outside: late,
             });
         }
     }
