@@ -1360,8 +1360,11 @@ def _kish_from_load(got: pl.DataFrame, want: pl.DataFrame, rows: bool) -> list[s
             continue
         u, v = got[c], want[c]
         field = c.split(".", 1)[-1]
-        if u.dtype.is_float() and v.dtype.is_float() and field != "weight_sum" and not (
-            field.endswith("_clock")
+        if (
+            u.dtype.is_float()
+            and v.dtype.is_float()
+            and field != "weight_sum"
+            and not (field.endswith("_clock"))
         ):
             a, b = u.to_numpy(), v.to_numpy()
             bad = np.isnan(a) != np.isnan(b)
