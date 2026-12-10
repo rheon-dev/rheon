@@ -253,22 +253,6 @@ fn assert_same(a: &DataFrame, b: &DataFrame, what: &str) {
     assert!(ipc(a) == ipc(b), "{what}: {}", first_difference(a, b));
 }
 
-/// [`assert_same`] for an embargo against a label clock, but for a kind
-/// under a window, which differs until PLAN 670: its window is cut at the
-/// row read (PLAN 688), and keeps a row under `label_clock` by its label
-/// time, under `embargo` by its own clock, a delay apart. It must differ,
-/// so this flips when 670 lands.
-fn assert_same_but_670(name: &str, embargo: &DataFrame, label: &DataFrame, what: &str) {
-    if name.ends_with("_windowed") {
-        assert!(
-            ipc(embargo) != ipc(label),
-            "{what}: the same either way: has PLAN 670 landed?"
-        );
-    } else {
-        assert_same(embargo, label, what);
-    }
-}
-
 #[test]
 fn an_embargo_is_a_label_time_of_the_clock_plus_the_delay_for_every_kind() {
     for reset in [None, Some(260)] {
@@ -276,8 +260,7 @@ fn an_embargo_is_a_label_time_of_the_clock_plus_the_delay_for_every_kind() {
         for (name, model, rest) in KINDS {
             let embargo = run(&kind_spec(model, rest, r#""embargo": 6.0"#), &df, 0);
             let label = kind_spec(model, rest, r#""label_clock": "avail""#);
-            assert_same_but_670(
-                name,
+            assert_same(
                 &embargo,
                 &run(&label, &df, 0),
                 &format!("{name}, reset {reset:?}"),
@@ -286,8 +269,7 @@ fn an_embargo_is_a_label_time_of_the_clock_plus_the_delay_for_every_kind() {
             // their releases (the same chunking for both: without a cadence,
             // `coef` is each chunk's last row's).
             let embargo = run(&kind_spec(model, rest, r#""embargo": 6.0"#), &df, 13);
-            assert_same_but_670(
-                name,
+            assert_same(
                 &embargo,
                 &run(&label, &df, 13),
                 &format!("{name} in chunks of 13"),
@@ -372,8 +354,7 @@ fn a_zero_weight_row_and_a_skipped_first_row_step_the_clock_as_under_an_embargo(
                 let embargo = kind_spec(model, &rest, r#""embargo": 6.0"#);
                 let label = kind_spec(model, &rest, r#""label_clock": "avail""#);
                 for size in [0, 13] {
-                    assert_same_but_670(
-                        name,
+                    assert_same(
                         &run(&embargo, &df, size),
                         &run(&label, &df, size),
                         &format!("{name}, {what}, reset {reset:?}, chunks of {size}"),
