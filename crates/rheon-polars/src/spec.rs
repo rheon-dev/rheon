@@ -3901,6 +3901,7 @@ impl Spec {
                  for no delay."
             ));
         }
+        no.take(self.check_window_outlasts_embargo());
         // Holt has no features by construction, and neither has seqtest;
         // every other model needs at least one to regress on. Both
         // directions are errors: silently ignoring features passed to Holt
@@ -4901,3 +4902,5 @@ mod pa_tests;
 
 #[cfg(test)]
 mod drift_tests;
+#[cfg(test)]
+mod window_embargo_tests;
