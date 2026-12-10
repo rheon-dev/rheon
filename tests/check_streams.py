@@ -267,14 +267,14 @@ def planted_resets(seed: int):
 
 
 def planted_conformal_delay(seed: int):
-    """Conformal intervals under a 200-row embargo: default fixed rate 0.05 has
+    """Conformal intervals under a 200-row embargo: a fixed rate 0.05 has
     loop gain 0.05 * 0.206 * 200 = 2.06, past the delay bound; ``auto`` and
     no-conformal specs stay silent."""
     x, y = _base(seed)
     c = dict(targets=["y"], features=FEATURES, half_life=200.0, embargo=200.0, conformal=0.9)
     specs = [
-        rp.spec.ewridge("ewridge", **c),
-        rp.spec.sgd("sgd", **c),
+        rp.spec.ewridge("ewridge", conformal_rate=0.05, **c),
+        rp.spec.sgd("sgd", conformal_rate=0.05, **c),
         rp.spec.ewridge("ewridge_auto", conformal_rate="auto", **c),
         rp.spec.ewridge("ewridge_low", conformal_rate=0.01, **c),
     ]

@@ -841,7 +841,8 @@ def test_few_values_waits_for_the_set_to_be_complete_not_a_count(values):
 
 
 def test_conformal_delay_fires_past_loop_gain_threshold_and_not_below(tmp_path):
-    """A fixed conformal_rate under a label delay warns once the delayed loop
+    """A fixed conformal_rate (set explicitly: a delayed spec now defaults to
+    ``"auto"``) under a label delay warns once the delayed loop
     gain ``rate * g(alpha) * n_held`` reaches ``CONFORMAL_DELAY_GAIN`` (1.0),
     stays silent below it, under ``conformal_rate="auto"``, and without a delay,
     and matches across chunking, save/load, and ``predict``."""
@@ -858,7 +859,13 @@ def test_conformal_delay_fires_past_loop_gain_threshold_and_not_below(tmp_path):
     # threshold k * n = 1.0 falls between n = 96 (0.990) and n = 97 (1.0004).
     for embargo, should_fire in [(96.0, False), (97.0, True)]:
         spec = rp.spec.ewridge(
-            "m", targets=["y"], features=["x0"], half_life=200.0, conformal=0.9, embargo=embargo
+            "m",
+            targets=["y"],
+            features=["x0"],
+            half_life=200.0,
+            conformal=0.9,
+            conformal_rate=0.05,
+            embargo=embargo,
         )
         bank = rp.ModelBank([spec])
         bank.fit(df)
@@ -881,6 +888,7 @@ def test_conformal_delay_fires_past_loop_gain_threshold_and_not_below(tmp_path):
             features=["x0"],
             half_life=200.0,
             conformal=0.9,
+            conformal_rate=0.05,
             conformal_symmetric=False,
             embargo=embargo,
         )
@@ -898,6 +906,7 @@ def test_conformal_delay_fires_past_loop_gain_threshold_and_not_below(tmp_path):
             features=["x0"],
             half_life=200.0,
             conformal=[0.5, 0.9],
+            conformal_rate=0.05,
             embargo=embargo,
         )
         bank = rp.ModelBank([spec])
@@ -905,7 +914,7 @@ def test_conformal_delay_fires_past_loop_gain_threshold_and_not_below(tmp_path):
         f = bank.check().filter(code="conformal_delay")
         assert (f.height == 1) is should_fire, (embargo, f)
 
-    # label_clock (variable delay, mean ~150 rows) warns on default 0.05, stays
+    # label_clock (variable delay, mean ~150 rows) warns on a fixed 0.05, stays
     # silent on conformal_rate="auto" and on lowered fixed rate.
     label_t = t + 150.0
     df_lc = df.with_columns(pl.Series("lt", label_t))
@@ -919,6 +928,7 @@ def test_conformal_delay_fires_past_loop_gain_threshold_and_not_below(tmp_path):
             half_life=200.0,
             label_clock="lt",
             conformal=0.9,
+            conformal_rate=0.05,
         ),
         rp.spec.ewridge(
             "auto",
@@ -976,6 +986,7 @@ def test_conformal_delay_fires_past_loop_gain_threshold_and_not_below(tmp_path):
         half_life="200m",
         embargo="2h",
         conformal=0.9,
+        conformal_rate=0.05,
     )
     bank_dt = rp.ModelBank([spec_dt])
     bank_dt.fit(df_dt)
