@@ -1841,7 +1841,15 @@ functions or window operators, outside the `Moves:` grammar.
   prediction drift under zero weights (0.0137 to 0.0148, its median level);
   and one more null row on one seed of `outlier_at_row_1500` (67 to 68),
   the row after a target 1,000 times its mean, where the rescaled curvature
-  holds the fit at the domain's edge a row longer. The rescale is first-order
+  holds the fit at the domain's edge a row longer. Nine more numbers the
+  rescale moves past the oracle ledger, the same on Linux and arm64 and
+  traced to it by building the commit before it: the worst seed's
+  prediction drift in `base`, `first_y_tiny`, `rare_category_near_0`,
+  `target_in_other_units` and `twenty_features` (by 4 to 5%, e.g. 0.0107 to
+  0.0111), its 95th percentile in `eta_to_the_edge` and `log_linear_truth`
+  (by 3 to 5%), and the worst seed's coefficient gap in `first_y_huge`
+  (0.477 to 0.495) and `rare_category_near_0` (0.432 to 0.446), whose 95th
+  percentiles fall (0.141 to 0.103, 0.295 to 0.259). The rescale is first-order
   exact on a level move and leaves only the non-uniform part of a move, where
   frozen curvature left all of it. Speed on x86-64 (`AMD EPYC 9B14`, release, 7x5 ABBA with
   identical-binary control, default and 64-byte-aligned layouts, load

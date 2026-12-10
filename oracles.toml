@@ -6763,7 +6763,7 @@ p95 = 64.0
 [case."second_opinion_glm_canonical.canonical_links.first_y_huge"]
 ideal = 0.0
 n = 20
-worst = 0.476595
+worst = 0.495406
 p95 = 0.103188
 
 [case."second_opinion_glm_canonical.canonical_links.first_y_huge_unpredicted"]
@@ -6854,7 +6854,7 @@ p95 = 72.0
 [case."second_opinion_glm_canonical.canonical_links.rare_category_near_0"]
 ideal = 0.0
 n = 20
-worst = 0.431705
+worst = 0.445841
 p95 = 0.25913
 
 [case."second_opinion_glm_canonical.canonical_links.rare_category_near_0_unpredicted"]
@@ -8686,7 +8686,7 @@ p95 = 0.0118416
 [case."second_opinion_glm_canonical.canonical_links.base_prediction_drift"]
 ideal = 0.0
 n = 20
-worst = 0.0107359
+worst = 0.0111412
 p95 = 0.00932776
 
 [case."second_opinion_glm_canonical.canonical_links.covariate_order_prediction_drift"]
@@ -8699,7 +8699,7 @@ p95 = 0.0187242
 ideal = 0.0
 n = 20
 worst = 0.0105372
-p95 = 0.00843709
+p95 = 0.00868805
 
 [case."second_opinion_glm_canonical.canonical_links.first_y_huge_prediction_drift"]
 ideal = 0.0
@@ -8710,7 +8710,7 @@ p95 = 0.182174
 [case."second_opinion_glm_canonical.canonical_links.first_y_tiny_prediction_drift"]
 ideal = 0.0
 n = 20
-worst = 0.0106218
+worst = 0.011126
 p95 = 0.00956438
 
 [case."second_opinion_glm_canonical.canonical_links.half_life_300_prediction_drift"]
@@ -8729,7 +8729,7 @@ p95 = 0.0142562
 ideal = 0.0
 n = 20
 worst = 0.0100566
-p95 = 0.009567
+p95 = 0.010036
 
 [case."second_opinion_glm_canonical.canonical_links.outlier_at_row_1500_prediction_drift"]
 ideal = 0.0
@@ -8746,13 +8746,13 @@ p95 = 0.0353866
 [case."second_opinion_glm_canonical.canonical_links.rare_category_near_0_prediction_drift"]
 ideal = 0.0
 n = 20
-worst = 0.00814223
+worst = 0.00848489
 p95 = 0.00523827
 
 [case."second_opinion_glm_canonical.canonical_links.target_in_other_units_prediction_drift"]
 ideal = 0.0
 n = 20
-worst = 0.010716
+worst = 0.0111611
 p95 = 0.00934026
 
 [case."second_opinion_glm_canonical.canonical_links.tweedie_1_5_zeros_prediction_drift"]
@@ -8770,7 +8770,7 @@ p95 = 0.00492008
 [case."second_opinion_glm_canonical.canonical_links.twenty_features_prediction_drift"]
 ideal = 0.0
 n = 20
-worst = 0.00545951
+worst = 0.00567012
 p95 = 0.00274292
 
 [case."second_opinion_glm_canonical.canonical_links.weights_with_zeros_prediction_drift"]
@@ -12294,3 +12294,75 @@ to = 0.344817
 date = 2026-12-10
 reason = "the merged step of the two raises above (0.231567 -> 0.252683 by 593's rescale, 0.252683 -> 0.344817 by 607's standardize default), which the merge of integration into post-611 (47c174451) made as one change to the file against its first parent; no number moved beyond them. Measured on darwin-arm64 on the build that holds both (integration 1cd8acb37): the 95th percentile of 20 seeds read 0.344817, the sum of the two moves (0.0211 + 0.0929), as the entry for 607 states, with its cause: the oracle is statsmodels' unpenalized batch fit, and a covariate that arrives sorted has a small spread until it has ranged, so glm's penalty on its slope, now measured in that spread, is weak early and the inverse link's exact steps are held less"
 changelog = "The gap of the online fit to statsmodels' unpenalized batch fit under the inverse link on a sorted covariate grew from 0.46 to 0.47 standard"
+
+[[raised]]
+key = "second_opinion_glm_canonical.canonical_links.base_prediction_drift.worst"
+from = 0.0107359
+to = 0.0111412
+date = 2026-12-10
+reason = "593's rescale of the past rows' curvature after each pooled step under the inverse and power links (23c47a048): traced on darwin-arm64 by building the commit before it (9dd5c9563), which reads the ledger's number to the digit, against 23c47a048, which reads this one; 607's standardize default (df165b74e against c765e61ba) moves it by under 0.01%. Linux (Oracles run 48543512299) reads the same number as arm64. The rescale lowers the coefficient gap on most seeds of every case; this is a worst seed or a 95th percentile the rescale moves the other way, as its CHANGELOG entry states"
+changelog = "Nine more numbers the rescale moves past the oracle ledger"
+
+[[raised]]
+key = "second_opinion_glm_canonical.canonical_links.eta_to_the_edge_prediction_drift.p95"
+from = 0.00843709
+to = 0.00868805
+date = 2026-12-10
+reason = "593's rescale of the past rows' curvature after each pooled step under the inverse and power links (23c47a048): traced on darwin-arm64 by building the commit before it (9dd5c9563), which reads the ledger's number to the digit, against 23c47a048, which reads this one; 607's standardize default (df165b74e against c765e61ba) moves it by under 0.01%. Linux (Oracles run 48543512299) reads the same number as arm64. The rescale lowers the coefficient gap on most seeds of every case; this is a worst seed or a 95th percentile the rescale moves the other way, as its CHANGELOG entry states"
+changelog = "Nine more numbers the rescale moves past the oracle ledger"
+
+[[raised]]
+key = "second_opinion_glm_canonical.canonical_links.first_y_huge.worst"
+from = 0.476595
+to = 0.495406
+date = 2026-12-10
+reason = "593's rescale of the past rows' curvature after each pooled step under the inverse and power links (23c47a048): traced on darwin-arm64 by building the commit before it (9dd5c9563), which reads the ledger's number to the digit, against 23c47a048, which reads this one; 607's standardize default (df165b74e against c765e61ba) moves it by under 0.01%. Linux (Oracles run 48543512299) reads the same number as arm64. The rescale lowers the coefficient gap on most seeds of every case; this is a worst seed or a 95th percentile the rescale moves the other way, as its CHANGELOG entry states"
+changelog = "Nine more numbers the rescale moves past the oracle ledger"
+
+[[raised]]
+key = "second_opinion_glm_canonical.canonical_links.first_y_tiny_prediction_drift.worst"
+from = 0.0106218
+to = 0.011126
+date = 2026-12-10
+reason = "593's rescale of the past rows' curvature after each pooled step under the inverse and power links (23c47a048): traced on darwin-arm64 by building the commit before it (9dd5c9563), which reads the ledger's number to the digit, against 23c47a048, which reads this one; 607's standardize default (df165b74e against c765e61ba) moves it by under 0.01%. Linux (Oracles run 48543512299) reads the same number as arm64. The rescale lowers the coefficient gap on most seeds of every case; this is a worst seed or a 95th percentile the rescale moves the other way, as its CHANGELOG entry states"
+changelog = "Nine more numbers the rescale moves past the oracle ledger"
+
+[[raised]]
+key = "second_opinion_glm_canonical.canonical_links.log_linear_truth_prediction_drift.p95"
+from = 0.009567
+to = 0.010036
+date = 2026-12-10
+reason = "593's rescale of the past rows' curvature after each pooled step under the inverse and power links (23c47a048): traced on darwin-arm64 by building the commit before it (9dd5c9563), which reads the ledger's number to the digit, against 23c47a048, which reads this one; 607's standardize default (df165b74e against c765e61ba) moves it by under 0.01%. Linux (Oracles run 48543512299) reads the same number as arm64. The rescale lowers the coefficient gap on most seeds of every case; this is a worst seed or a 95th percentile the rescale moves the other way, as its CHANGELOG entry states"
+changelog = "Nine more numbers the rescale moves past the oracle ledger"
+
+[[raised]]
+key = "second_opinion_glm_canonical.canonical_links.rare_category_near_0.worst"
+from = 0.431705
+to = 0.445841
+date = 2026-12-10
+reason = "593's rescale of the past rows' curvature after each pooled step under the inverse and power links (23c47a048): traced on darwin-arm64 by building the commit before it (9dd5c9563), which reads the ledger's number to the digit, against 23c47a048, which reads this one; 607's standardize default (df165b74e against c765e61ba) moves it by under 0.01%. Linux (Oracles run 48543512299) reads the same number as arm64. The rescale lowers the coefficient gap on most seeds of every case; this is a worst seed or a 95th percentile the rescale moves the other way, as its CHANGELOG entry states"
+changelog = "Nine more numbers the rescale moves past the oracle ledger"
+
+[[raised]]
+key = "second_opinion_glm_canonical.canonical_links.rare_category_near_0_prediction_drift.worst"
+from = 0.00814223
+to = 0.00848489
+date = 2026-12-10
+reason = "593's rescale of the past rows' curvature after each pooled step under the inverse and power links (23c47a048): traced on darwin-arm64 by building the commit before it (9dd5c9563), which reads the ledger's number to the digit, against 23c47a048, which reads this one; 607's standardize default (df165b74e against c765e61ba) moves it by under 0.01%. Linux (Oracles run 48543512299) reads the same number as arm64. The rescale lowers the coefficient gap on most seeds of every case; this is a worst seed or a 95th percentile the rescale moves the other way, as its CHANGELOG entry states"
+changelog = "Nine more numbers the rescale moves past the oracle ledger"
+
+[[raised]]
+key = "second_opinion_glm_canonical.canonical_links.target_in_other_units_prediction_drift.worst"
+from = 0.010716
+to = 0.0111611
+date = 2026-12-10
+reason = "593's rescale of the past rows' curvature after each pooled step under the inverse and power links (23c47a048): traced on darwin-arm64 by building the commit before it (9dd5c9563), which reads the ledger's number to the digit, against 23c47a048, which reads this one; 607's standardize default (df165b74e against c765e61ba) moves it by under 0.01%. Linux (Oracles run 48543512299) reads the same number as arm64. The rescale lowers the coefficient gap on most seeds of every case; this is a worst seed or a 95th percentile the rescale moves the other way, as its CHANGELOG entry states"
+changelog = "Nine more numbers the rescale moves past the oracle ledger"
+
+[[raised]]
+key = "second_opinion_glm_canonical.canonical_links.twenty_features_prediction_drift.worst"
+from = 0.00545951
+to = 0.00567012
+date = 2026-12-10
+reason = "593's rescale of the past rows' curvature after each pooled step under the inverse and power links (23c47a048): traced on darwin-arm64 by building the commit before it (9dd5c9563), which reads the ledger's number to the digit, against 23c47a048, which reads this one; 607's standardize default (df165b74e against c765e61ba) moves it by under 0.01%. Linux (Oracles run 48543512299) reads the same number as arm64. The rescale lowers the coefficient gap on most seeds of every case; this is a worst seed or a 95th percentile the rescale moves the other way, as its CHANGELOG entry states"
+changelog = "Nine more numbers the rescale moves past the oracle ledger"
