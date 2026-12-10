@@ -1,0 +1,76 @@
+//! The kept bank fixture whose Hoeffding trees load with each `w2` seeded
+//! from its weight (PLAN 606; DECISIONS A6, the user's option A, "Kish,
+//! loader seeds w2 = w", 2026-12-09; rule 5's fifty-sixth exception, the
+//! user's, 2026-12-09).
+
+use super::Within;
+
+/// The kept bank fixture of schema 72 with both Hoeffding trees (PLAN 606):
+/// from schema 73 the trees read a weight as an importance under the
+/// pre-prune, the split's bound at Kish's `n = W^2 / W2` and the variances
+/// at `S / (W - W2 / W)`, which needs each class's (classifier) and each
+/// slot's (regressor) squared-weight sum. A kept state has none and its
+/// rows are gone: it loads with `w2 = W`, every row's weight read as one
+/// count, exact for a stream of unit weights, and saves bytes that load back
+/// the same. Its rows weigh other than 1, so it was split and scored under
+/// the frequency reading, and it is not the current fixture's state.
+pub(crate) fn kept(schema: u32, name: &str) -> bool {
+    schema == 72 && name == "bank_hoeffding_tree"
+}
+
+/// How far a [`kept`] bank's continuation may part from its frozen one:
+/// the classifier's probabilities, which naive Bayes reads at each class's
+/// variance `S / (W - W2 / W)`, moved off `S / (W - 1)` by the rows after
+/// the load. On these rows the largest gap was 2.95e-4 of `1 + |p|`
+/// (`p_b`; 2.30e-4 `p_a`, 1.79e-4 `p_c`), measured 2026-12-09 on macOS
+/// arm64; the bound is 2.7 times that. Its classes, and the regressor's
+/// predictions (leaf means no split moved within these rows), continue to
+/// the bit.
+pub(crate) const WITHIN: &[Within] = &[("clf", &["p_"], 8e-4)];
+
+/// The value under `k` in the map `m`.
+fn key<'a>(m: &'a [(rmpv::Value, rmpv::Value)], k: &str) -> Option<&'a rmpv::Value> {
+    m.iter().find(|(n, _)| n.as_str() == Some(k)).map(|e| &e.1)
+}
+
+/// Every `w2` the trees in `v` keep is its `W`: a classifier leaf's per
+/// class, its observers' weight of that class; a regressor slot's, its
+/// `y_var.n`. Returns how many it checked.
+pub(crate) fn seeded(v: &rmpv::Value, what: &str) -> usize {
+    let n_of = |v: &rmpv::Value| {
+        v.as_map()
+            .and_then(|m| key(m, "n"))
+            .and_then(rmpv::Value::as_f64)
+            .unwrap()
+    };
+    let mut seen = 0;
+    match v {
+        rmpv::Value::Map(m) => {
+            if let Some(w2) = key(m, "w2") {
+                if let Some(y) = key(m, "y_var") {
+                    assert_eq!(w2.as_f64().unwrap().to_bits(), n_of(y).to_bits(), "{what}");
+                    seen += 1;
+                } else if let Some(obs) = key(m, "obs").and_then(rmpv::Value::as_array) {
+                    for (c, w) in w2.as_array().unwrap().iter().enumerate() {
+                        assert_eq!(
+                            w.as_f64().unwrap().to_bits(),
+                            n_of(&obs[c]).to_bits(),
+                            "{what}"
+                        );
+                        seen += 1;
+                    }
+                }
+            }
+            for (_, x) in m {
+                seen += seeded(x, what);
+            }
+        }
+        rmpv::Value::Array(a) => {
+            for x in a {
+                seen += seeded(x, what);
+            }
+        }
+        _ => {}
+    }
+    seen
+}

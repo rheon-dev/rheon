@@ -44,9 +44,11 @@ GRID_SEEDS = tuple(range(50))
 
 
 def _var_update(s: list[float], y: float, w: float) -> None:
+    """Welford's weighted step on ``[W, mean, S]``, and ``W2 = sum w^2`` where
+    the list keeps a fourth entry."""
     if w <= 0.0:
         return
-    n_old, m_old, s_old = s
+    n_old, m_old, s_old = s[0], s[1], s[2]
     n_new = n_old + w
     d1 = y - m_old
     m_new = m_old + (w / n_new) * d1
@@ -54,6 +56,8 @@ def _var_update(s: list[float], y: float, w: float) -> None:
     s[0] = n_new
     s[1] = m_new
     s[2] = s_old + w * d1 * d2
+    if len(s) > 3:
+        s[3] += w * w
 
 
 def _var_merge(a: list[float], b: list[float]) -> list[float]:
@@ -65,18 +69,37 @@ def _var_merge(a: list[float], b: list[float]) -> list[float]:
     delta = b[1] - a[1]
     mean = a[1] + delta * (b[0] / n)
     ss = a[2] + b[2] + delta * delta * (a[0] * b[0] / n)
-    return [n, mean, ss]
+    return [n, mean, ss, _w2(a) + _w2(b)]
 
 
-def _var_val(s: list[float]) -> float:
-    return s[2] / (s[0] - 1.0) if s[0] > 1.0 else 0.0
+def _w2(s: list[float]) -> float:
+    """``sum w^2`` of ``s``'s rows, its weight where it keeps none (counts)."""
+    return s[3] if len(s) > 3 else s[0]
 
 
-def _vr(parent: list[float], left: list[float], right: list[float]) -> float:
+def _kish(s: list[float]) -> float:
+    """Kish's effective sample size ``W^2 / sum w^2``."""
+    return s[0] * s[0] / _w2(s) if s[0] > 0.0 else 0.0
+
+
+def _var_val(s: list[float], kish: bool = False) -> float:
+    """``S / (W - 1)``, or the reliability-weights ``S / (W - sum w^2 / W)``
+    (numpy's ``cov(aweights=...)``) under ``kish``."""
+    if not kish:
+        return s[2] / (s[0] - 1.0) if s[0] > 1.0 else 0.0
+    d = s[0] - _w2(s) / s[0] if s[0] > 0.0 else 0.0
+    return s[2] / d if d > 0.0 else 0.0
+
+
+def _vr(parent: list[float], left: list[float], right: list[float], kish: bool = False) -> float:
     n = left[0] + right[0]
     if n <= 0.0:
         return 0.0
-    return _var_val(parent) - (left[0] / n) * _var_val(left) - (right[0] / n) * _var_val(right)
+    return (
+        _var_val(parent, kish)
+        - (left[0] / n) * _var_val(left, kish)
+        - (right[0] / n) * _var_val(right, kish)
+    )
 
 
 class _RefQO:
@@ -94,7 +117,7 @@ class _RefQO:
             slot[0] = n_new
             _var_update(slot[2], y, w)
         elif len(self.slots) < self.max_slots:
-            self.slots[idx] = [w, x, [w, y, 0.0]]
+            self.slots[idx] = [w, x, [w, y, 0.0, w * w]]
         else:
             nearest = min(self.slots, key=lambda k: (abs(k - idx), k))
             slot = self.slots[nearest]
@@ -103,24 +126,25 @@ class _RefQO:
             slot[0] = n_new
             _var_update(slot[2], y, w)
 
-    def best_split(self, min_samples_split: float):
+    def best_split(self, min_samples_split: float, kish: bool = False):
         if len(self.slots) < 2:
             return None
         keys = sorted(self.slots)
         suffix = [None] * len(keys)
-        acc = [0.0, 0.0, 0.0]
+        acc = [0.0, 0.0, 0.0, 0.0]
         for i in range(len(keys) - 1, -1, -1):
             acc = _var_merge(self.slots[keys[i]][2], acc)
             suffix[i] = list(acc)
         pre = suffix[0]
-        left = [0.0, 0.0, 0.0]
+        left = [0.0, 0.0, 0.0, 0.0]
         best = None
+        size = _kish if kish else (lambda s: s[0])
         for i in range(1, len(keys)):
             left = _var_merge(left, self.slots[keys[i - 1]][2])
             right = suffix[i]
             merit = (
-                _vr(pre, left, right)
-                if (left[0] >= min_samples_split and right[0] >= min_samples_split)
+                _vr(pre, left, right, kish)
+                if (size(left) >= min_samples_split and size(right) >= min_samples_split)
                 else 0.0
             )
             thr = 0.5 * (self.slots[keys[i - 1]][1] + self.slots[keys[i]][1])
@@ -130,17 +154,20 @@ class _RefQO:
 
 
 def _means_differ(ls: list, rs: list, delta: float, tried: int) -> bool:
-    """The two-sample t at the pooled spread, against Student's t on W - 2."""
+    """The two-sample t at the pooled spread, against Student's t on n - 2,
+    each side counted by Kish's ``n = W^2 / sum w^2`` and its spread ``S n /
+    W`` (at unit weights, ``W`` and ``S``)."""
     from scipy import stats
 
-    w = ls[0] + rs[0]
-    if not (w > 2.0 and ls[0] > 0.0 and rs[0] > 0.0):
+    nl, nr = _kish(ls), _kish(rs)
+    w = nl + nr
+    if not (w > 2.0 and nl > 0.0 and nr > 0.0):
         return False
-    pooled = (ls[2] + rs[2]) / (w - 2.0)
+    pooled = (ls[2] * nl / ls[0] + rs[2] * nr / rs[0]) / (w - 2.0)
     d = ls[1] - rs[1]
     if not (pooled > 0.0 and math.isfinite(pooled)):
         return d != 0.0 and math.isfinite(d)
-    t2 = (ls[0] * rs[0] / w) * d * d / pooled
+    t2 = (nl * nr / w) * d * d / pooled
     if not math.isfinite(t2):
         return True
     p = 2.0 * float(stats.t.sf(math.sqrt(t2), w - 2.0))
@@ -174,7 +201,7 @@ class _RefHTRegressor:
         self.preprune = merit_preprune
         self.leaves: list[dict] = [
             {
-                "stats": [0.0, 0.0, 0.0],
+                "stats": [0.0, 0.0, 0.0, 0.0],
                 "last": 0.0,
                 "depth": 0,
                 "active": max_depth > 0,
@@ -221,12 +248,12 @@ class _RefHTRegressor:
 
     def _attempt_split(self, li: int, parent: int, right: bool) -> bool:
         leaf = self.leaves[li]
-        if _var_val(leaf["stats"]) <= 0.0:
+        if _var_val(leaf["stats"], self.preprune) <= 0.0:
             return False
         cands = []
         tried = 0
         for f in range(self.k):
-            c = leaf["obs"][f].best_split(self.min_samples_split)
+            c = leaf["obs"][f].best_split(self.min_samples_split, self.preprune)
             if c is not None:
                 tried += len(leaf["obs"][f].slots) - 1
                 cands.append((c[0], f, c[1], c[2], c[3]))
@@ -234,9 +261,12 @@ class _RefHTRegressor:
             return False
         cands.sort(key=lambda item: item[0])
         best = cands[-1]
-        # The bound's n: the weight the observers saw (review 584 M20-7).
+        # The bound's n: the weight the observers saw (review 584 M20-7),
+        # Kish's n of it under the pre-prune (PLAN 606).
         ls_b, rs_b = best[3], best[4]
-        eps = math.sqrt(math.log(1.0 / self.delta) / (2.0 * (ls_b[0] + rs_b[0])))
+        both = _var_merge(ls_b, rs_b)
+        n_obs = _kish(both) if self.preprune else both[0]
+        eps = math.sqrt(math.log(1.0 / self.delta) / (2.0 * n_obs))
         if len(cands) == 1:
             should = best[0] > 0.0
         else:
@@ -538,15 +568,15 @@ def test_formula_target_matches_column_form() -> None:
 
 def test_wide_regressor_readiness_warning() -> None:
     """The warning reads how many leaves the cap holds the observers of at
-    once, `cap / targets / (k (2 + 40 max_slots))`, and fires under four,
+    once, `cap / targets / (k (2 + 48 max_slots))`, and fires under four,
     naming the number (review 584 M20-17: a fixed count of 20 features
     missed ten features at 128 slots and five targets, and warned at 20
     features under eight slots where its own remedy did not silence it)."""
     feats_10 = [f"x{i}" for i in range(10)]
-    # 262,144 / (10 * (2 + 40 * 128)) = 5 leaves; over five targets, 1.
+    # 262,144 / (10 * (2 + 48 * 128)) = 4 leaves; over four targets, 1.
     with pytest.warns(ReadinessWarning, match="observers of 1 leaves"):
         rp.spec.hoeffding_tree_regressor(
-            "m", targets=["a", "b", "c", "d", "e"], features=feats_10, max_slots=128
+            "m", targets=["a", "b", "c", "d"], features=feats_10, max_slots=128
         )
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
@@ -559,7 +589,7 @@ def test_wide_regressor_readiness_warning() -> None:
 
 def test_zero_weight_invariance_and_cap_save_resume(tmp_path) -> None:
     df, _, _, _ = _reg_stream(41, n=2400, k=4, noise=0.2)
-    # 1 active leaf reserve = 4 * (2 + 36 * 16) = 2312 bytes; cap at 6,000 bytes
+    # 1 active leaf reserve = 4 * (2 + 48 * 16) = 3080 bytes; cap at 6,000 bytes
     # allows ~2 active leaves at once and crosses the 1,000-row recheck twice.
     spec = rp.spec.hoeffding_tree_regressor(
         "m",
@@ -632,9 +662,9 @@ def test_regressor_refusals() -> None:
     with pytest.raises(ValueError, match="max_state_bytes"):
         rp.spec.hoeffding_tree_regressor("m", **base, max_state_bytes=64 * 1024 * 1024 + 1)
     # Multi-target splits the group cap equally across targets: cap that fits
-    # 1 target (40 header + 35 leaf + 2 * (2 + 40 * 32) QO reserve = 2,639 B)
+    # 1 target (40 header + 35 leaf + 2 * (2 + 48 * 32) QO reserve = 3,151 B)
     # is too small for 2 targets.
-    one_leaf_1t = 40 + 35 + 2 * (2 + 40 * 32)
+    one_leaf_1t = 40 + 35 + 2 * (2 + 48 * 32)
     rp.spec.hoeffding_tree_regressor("m", **base, max_state_bytes=one_leaf_1t)
     with pytest.raises(ValueError, match="max_state_bytes"):
         rp.spec.hoeffding_tree_regressor(

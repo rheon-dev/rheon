@@ -166,7 +166,7 @@ pub fn arf_reg_struct_bytes(
 }
 
 /// Worst-case packed observer reserve for one active ARF regression leaf
-/// (`m * (2 + 40 * max_slots)`).
+/// (`m * (2 + 48 * max_slots)`).
 pub fn arf_reg_obs_reserve(subspace_len: usize, max_slots: usize) -> u64 {
     let per_feat = QO_HEADER_BYTES.saturating_add(QO_SLOT_BYTES.saturating_mul(max_slots as u64));
     per_feat.saturating_mul(subspace_len as u64)
@@ -571,7 +571,7 @@ impl ArfRegTree {
         let mut tried = 0usize;
         if let Some(obs) = self.leaves[li].obs.as_deref() {
             for (si, ob) in obs.iter().enumerate() {
-                if let Some(c) = ob.best_split(cfg.min_child_weight) {
+                if let Some(c) = ob.best_split(cfg.min_child_weight, false) {
                     tried += ob.slots.len().saturating_sub(1);
                     sugg.push((
                         c.merit,
@@ -598,8 +598,15 @@ impl ArfRegTree {
             let second_m = sugg[sugg.len() - 2].0;
             *best_m > 0.0 && (second_m / best_m < 1.0 - eps || eps < cfg.tau)
         };
-        let differs =
-            !cfg.merit_preprune || means_differ(&best.left, &best.right, cfg.delta, tried);
+        let differs = !cfg.merit_preprune
+            || means_differ(
+                &best.left,
+                best.left.n,
+                &best.right,
+                best.right.n,
+                cfg.delta,
+                tried,
+            );
         if !(chosen && differs) || !self.may_grow(cfg, tree_cap) {
             return false;
         }

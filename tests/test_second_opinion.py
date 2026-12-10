@@ -5433,3 +5433,89 @@ class TestEwridgePairwiseStandardErrors:
         # The Gram's covariance of every row stands for the rows' own, a
         # sampling gap of about `1 / sqrt(n_j)`, 2% at 2,000 rows.
         assert got == pytest.approx(want, rel=0.06), (got, want)
+
+
+class TestHoeffdingTreeClassifierReadsWeightsAsImportances:
+    """The tree's naive Bayes leaf under ``merit_preprune`` (PLAN 606): each
+    class's Gaussian variance is the reliability-weights form ``S / (W - Σw²
+    / W)``, which numpy computes as ``cov(aweights=...)``, its mean
+    numpy's weighted average, its prior the class's share of the weight, and
+    its density scipy's. A root that never splits (a grace period past the
+    stream) keeps every row in one leaf, so each row's probabilities are the
+    rows before it, read by those libraries. At unit weights the variance is
+    ``S / (W - 1)``, river's, and river's naive Bayes leaf gives the same
+    probabilities (river computes the quantity only there: it reads a
+    weight as a count)."""
+
+    N, K, CLASSES = 400, 2, ("a", "b", "c")
+
+    def _stream(self, weighted: bool) -> tuple[pl.DataFrame, np.ndarray, np.ndarray, np.ndarray]:
+        rng = np.random.default_rng(606)
+        y = rng.integers(0, 3, self.N)
+        # The first rows hold every class twice, so each has a variance.
+        y[:6] = [0, 1, 2, 0, 1, 2]
+        x = rng.normal(size=(self.N, self.K)) * (1.0 + 0.5 * y[:, None]) + 0.8 * y[:, None]
+        w = rng.lognormal(0.0, 1.0, self.N) if weighted else np.ones(self.N)
+        frame = pl.DataFrame(
+            {
+                "x0": x[:, 0],
+                "x1": x[:, 1],
+                "lab": [self.CLASSES[c] for c in y],
+                "w": w,
+            }
+        )
+        return frame, x, y, w
+
+    def _bank(self, frame: pl.DataFrame) -> np.ndarray:
+        spec = rp.spec.hoeffding_tree_classifier(
+            "m",
+            features=["x0", "x1"],
+            label="lab",
+            classes=list(self.CLASSES),
+            weight="w",
+            grace_period=1e12,
+            leaf_prediction="naive_bayes",
+        )
+        out = rp.ModelBank([spec]).fit_predict(frame)["m"]
+        return np.column_stack([out.struct.field(f"p_{c}").to_numpy() for c in self.CLASSES])
+
+    @staticmethod
+    def _oracle(x: np.ndarray, y: np.ndarray, w: np.ndarray, at: np.ndarray) -> np.ndarray:
+        from scipy import stats
+
+        logp = []
+        for c in range(3):
+            xc, wc = x[y == c], w[y == c]
+            mean = np.average(xc, axis=0, weights=wc)
+            var = np.array([np.cov(xc[:, f], aweights=wc) for f in range(x.shape[1])])
+            logp.append(
+                np.log(wc.sum() / w.sum()) + stats.norm.logpdf(at, mean, np.sqrt(var)).sum()
+            )
+        logp_arr = np.array(logp)
+        p = np.exp(logp_arr - logp_arr.max())
+        return p / p.sum()
+
+    def test_its_naive_bayes_is_numpys_reliability_variance(self):
+        frame, x, y, w = self._stream(weighted=True)
+        got = self._bank(frame)
+        for i in range(self.N - 40, self.N):
+            want = self._oracle(x[:i], y[:i], w[:i], x[i])
+            np.testing.assert_allclose(got[i], want, rtol=1e-10, atol=1e-13, err_msg=f"row {i}")
+
+    def test_at_unit_weights_it_is_rivers_naive_bayes_leaf(self):
+        from river.tree import HoeffdingTreeClassifier
+
+        frame, x, y, w = self._stream(weighted=False)
+        got = self._bank(frame)
+        tree = HoeffdingTreeClassifier(grace_period=10**9, leaf_prediction="nb")
+        for i in range(self.N):
+            xi = {f"x{f}": float(x[i, f]) for f in range(self.K)}
+            if i >= self.N - 40:
+                p = tree.predict_proba_one(xi)
+                want = [p.get(c, 0.0) for c in self.CLASSES]
+                np.testing.assert_allclose(got[i], want, rtol=1e-10, atol=1e-13, err_msg=f"row {i}")
+                # numpy's reliability variance is river's here too.
+                np.testing.assert_allclose(
+                    got[i], self._oracle(x[:i], y[:i], w[:i], x[i]), rtol=1e-10, atol=1e-13
+                )
+            tree.learn_one(xi, self.CLASSES[y[i]])

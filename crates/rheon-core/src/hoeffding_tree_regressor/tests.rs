@@ -407,6 +407,7 @@ fn a_state_of_the_wrong_shape_is_refused() {
                     mean: 0.0,
                     s: 0.0,
                 },
+                w2: 1.0,
             });
             next_idx += 1;
         }
@@ -883,4 +884,327 @@ fn leaf_quantiles_and_heteroscedastic_local_conformal_intervals() {
     let mut bad = m.clone();
     bad.trees[0].leaf_quantiles.pop();
     assert!(HoeffdingTreeRegressor::restore(&bad.state()).is_err());
+}
+
+// ---------------------------------------------------------------------------
+// PLAN 606: Kish's effective sample size in the split.
+
+/// A standard normal draw from two `lcg` draws (Box and Muller).
+fn normal(s: &mut u64) -> f64 {
+    let u1 = ((lcg(s) + 1.0) / 2.0).max(1e-300);
+    let u2 = (lcg(s) + 1.0) / 2.0;
+    (-2.0 * u1.ln()).sqrt() * (2.0 * std::f64::consts::PI * u2).cos()
+}
+
+/// The definition, from the rows themselves: Kish's `n = (sum w)^2 / sum w^2`.
+fn kish_def(w: &[f64]) -> f64 {
+    let s: f64 = w.iter().sum();
+    s * s / w.iter().map(|v| v * v).sum::<f64>()
+}
+
+/// The two-sample `t` of the record's definition (PLAN 606, the trial's
+/// `w2_regressor.py`), from the rows: each side's weighted mean and
+/// spread `sum w (y - m)^2 / sum w`, counted by its Kish `n`.
+fn t2_def(yl: &[f64], wl: &[f64], yr: &[f64], wr: &[f64]) -> f64 {
+    let mean = |y: &[f64], w: &[f64]| {
+        y.iter().zip(w).map(|(a, b)| a * b).sum::<f64>() / w.iter().sum::<f64>()
+    };
+    let spread = |y: &[f64], w: &[f64], m: f64| {
+        y.iter()
+            .zip(w)
+            .map(|(a, b)| b * (a - m) * (a - m))
+            .sum::<f64>()
+            / w.iter().sum::<f64>()
+    };
+    let (ml, mr) = (mean(yl, wl), mean(yr, wr));
+    let (nl, nr) = (kish_def(wl), kish_def(wr));
+    let pooled = (spread(yl, wl, ml) * nl + spread(yr, wr, mr) * nr) / (nl + nr - 2.0);
+    (nl * nr / (nl + nr)) * (ml - mr) * (ml - mr) / pooled
+}
+
+/// The trial's two weightings where a weight moves with the feature (PLAN
+/// 606, 2026-12-09): a decayed stream whose feature trends with time
+/// (`w = 2^(-(n-1-t)/200)`, the weights of a half-life of 200 rows read at
+/// the last row), and importance weights `w = exp(3x)`. A cut's side is a
+/// union of slots, so its Kish `n` needs each slot's own `W2`: the
+/// observer's is the rows' own, as is the Kish `t`, while the per-leaf
+/// stand-in `W_l W2 / W` the slots would otherwise need is off by a factor
+/// (the trial: left `n` 192 exact against 28.7, and 817 against 211).
+#[test]
+fn a_cuts_kish_n_and_t_are_its_rows_own_where_weights_move_with_x() {
+    let n = 2000;
+    for case in ["decay, x trends with time", "importance w = exp(3x)"] {
+        let mut s = 606u64;
+        let mut ob = QoObserver::default();
+        let (mut yl, mut wl, mut yr, mut wr) = (vec![], vec![], vec![], vec![]);
+        for t in 0..n {
+            let (x, w) = if case.starts_with("decay") {
+                let x = (t as f64 / n as f64 + 0.15 * normal(&mut s)).clamp(0.0, 0.999);
+                (x, 2f64.powf(-((n - 1 - t) as f64) / 200.0))
+            } else {
+                let x = ((lcg(&mut s) + 1.0) / 2.0).min(0.999);
+                (x, (3.0 * x).exp())
+            };
+            let y = 0.3 * f64::from(u8::from(x >= 0.5)) + normal(&mut s);
+            // Radius 0.5: two slots, `x < 0.5` and `x >= 0.5`, one cut.
+            ob.update(x, y, w, 0.5, 32);
+            if x < 0.5 {
+                yl.push(y);
+                wl.push(w);
+            } else {
+                yr.push(y);
+                wr.push(w);
+            }
+        }
+        assert_eq!(ob.slots.len(), 2, "{case}");
+        let c = ob.best_split(1.0, true).expect("one cut");
+        let (nl, nr) = (
+            qo::kish_n(c.left.n, c.left_w2),
+            qo::kish_n(c.right.n, c.right_w2),
+        );
+        let rel = |a: f64, b: f64| (a - b).abs() / b.abs();
+        assert!(
+            rel(nl, kish_def(&wl)) < 1e-12,
+            "{case}: n_l {nl} against {}",
+            kish_def(&wl)
+        );
+        assert!(
+            rel(nr, kish_def(&wr)) < 1e-12,
+            "{case}: n_r {nr} against {}",
+            kish_def(&wr)
+        );
+        let (t2, df) = kish_t2(&c.left, c.left_w2, &c.right, c.right_w2).unwrap();
+        let want = t2_def(&yl, &wl, &yr, &wr);
+        assert!(rel(t2, want) < 1e-9, "{case}: t^2 {t2} against {want}");
+        assert!(rel(df, nl + nr - 2.0) < 1e-15, "{case}");
+        // The per-leaf stand-in, `W_l (W2 / W)` for `W2_l`, is off by more
+        // than twice here: the reason each slot keeps its own.
+        let (w, w2) = (c.left.n + c.right.n, c.left_w2 + c.right_w2);
+        let stand_in = c.left.n * c.left.n / (c.left.n * w2 / w);
+        assert!(
+            stand_in < nl / 2.0 || stand_in > 2.0 * nl,
+            "{case}: the stand-in {stand_in} is near the exact {nl}"
+        );
+    }
+}
+
+/// At unit weights every Kish form is its frequency form to the bit: `W2 =
+/// W`, so `n = W (W / W2) = W`, `S / (W - W2 / W) = S / (W - 1)`, and the
+/// `t` test is the one at the sides' weights.
+#[test]
+fn kish_reads_unit_weights_as_counts_to_the_bit() {
+    let mut s = 7u64;
+    let mut ob = QoObserver::default();
+    for _ in 0..3000 {
+        let x = lcg(&mut s);
+        let y = 0.2 * x + lcg(&mut s);
+        ob.update(x, y, 1.0, 0.25, 32);
+    }
+    let pre = ob
+        .slots
+        .iter()
+        .fold(TargetVar::default(), |a, sl| a.add(sl.y_var));
+    let mut left = TargetVar::default();
+    for cut in 1..ob.slots.len() {
+        left = left.add(ob.slots[cut - 1].y_var);
+        let right = ob.slots[cut..]
+            .iter()
+            .fold(TargetVar::default(), |a, sl| a.add(sl.y_var));
+        let lw2: f64 = ob.slots[..cut].iter().map(|sl| sl.w2).sum();
+        let rw2: f64 = ob.slots[cut..].iter().map(|sl| sl.w2).sum();
+        assert_eq!(lw2, left.n);
+        assert_eq!(qo::kish_n(left.n, lw2).to_bits(), left.n.to_bits());
+        assert_eq!(
+            qo::reliability_var(&left, lw2).to_bits(),
+            left.var().to_bits()
+        );
+        assert_eq!(
+            qo::variance_reduction_kish((pre, pre.n), (left, lw2), (right, rw2), 5.0).to_bits(),
+            qo::variance_reduction(pre, left, right, 5.0).to_bits()
+        );
+        for delta in [1e-7, 0.05] {
+            assert_eq!(
+                means_differ(&left, lw2, &right, rw2, delta, 3),
+                means_differ(&left, left.n, &right, right.n, delta, 3)
+            );
+        }
+        assert_eq!(
+            kish_t2(&left, lw2, &right, rw2),
+            kish_t2(&left, left.n, &right, right.n)
+        );
+    }
+    let a = ob.best_split(5.0, true).unwrap();
+    let b = ob.best_split(5.0, false).unwrap();
+    assert_eq!(a.merit.to_bits(), b.merit.to_bits());
+    assert_eq!(a.threshold.to_bits(), b.threshold.to_bits());
+}
+
+/// A weight's scale is no evidence: every weight times 64 (a power of two,
+/// so every sum scales exactly) and `grace_period` times 64 (so the
+/// attempts fall on the same rows) give the same tree and predictions to
+/// the bit under `merit_preprune`, where frequency weights (`false`) split
+/// differently. Rule 9 at the edge: Kish's forms of rows without weight are
+/// 0, never a NaN.
+#[test]
+fn a_weights_scale_moves_no_split_under_kish() {
+    let run = |scale: f64, preprune: bool| {
+        let cfg = HoeffdingTreeRegressorCfg {
+            n_features: 3,
+            grace_period: 50.0 * scale,
+            delta: 1e-4,
+            merit_preprune: preprune,
+            ..Default::default()
+        };
+        let mut m = HoeffdingTreeRegressor::new(cfg).unwrap();
+        let mut s = 21u64;
+        let mut preds = Vec::new();
+        for i in 0..4000 {
+            let x: Vec<f64> = (0..3).map(|_| lcg(&mut s)).collect();
+            let w = scale * (0.25 + 1.75 * (lcg(&mut s) + 1.0) / 2.0);
+            let y = if i < 2000 {
+                normal(&mut s)
+            } else {
+                f64::from(u8::from(x[1] > 0.2)) + normal(&mut s)
+            };
+            preds.push(m.step(&x, &[Some(y)], 1.0, w).pred[0].to_bits());
+        }
+        (m.n_leaves(0), preds)
+    };
+    let (l1, p1) = run(1.0, true);
+    let (l64, p64) = run(64.0, true);
+    assert!(l1 > 1, "the signal half splits");
+    assert_eq!(l1, l64);
+    assert_eq!(p1, p64, "predictions are means of y: they do not scale");
+    // Frequency weights at the larger scale: 64 times the evidence.
+    let (lf1, _) = run(1.0, false);
+    let (lf64, _) = run(64.0, false);
+    assert!(
+        lf64 > lf1,
+        "frequency weights: {lf64} leaves at 64x against {lf1}"
+    );
+    // Rule 9: no weight, no evidence, and no NaN.
+    let zero = TargetVar::default();
+    assert_eq!(qo::kish_n(0.0, 0.0), 0.0);
+    assert_eq!(qo::reliability_var(&zero, 0.0), 0.0);
+    assert!(kish_t2(&zero, 0.0, &zero, 0.0).is_none());
+    // One row of weight 100: `n = 1`, and no variance from one row.
+    let mut one = TargetVar::default();
+    one.update(3.0, 100.0);
+    assert_eq!(qo::kish_n(one.n, 1e4), 1.0);
+    assert_eq!(qo::reliability_var(&one, 1e4), 0.0);
+}
+
+/// Pure noise at weight 100 (`grace_period` 50, so an attempt every row),
+/// the record's case: frequency weights read each row as 100 and the
+/// bound collapses; Kish's `n` does not split (river split 20 seeds of 20
+/// there, Kish none).
+#[test]
+fn heavy_weights_split_no_noise_under_kish() {
+    for seed in 1..=5 {
+        let cfg = HoeffdingTreeRegressorCfg {
+            n_features: 4,
+            grace_period: 50.0,
+            delta: 1e-4,
+            ..Default::default()
+        };
+        let mut m = HoeffdingTreeRegressor::new(cfg).unwrap();
+        let mut s = seed;
+        for _ in 0..1500 {
+            let x: Vec<f64> = (0..4).map(|_| lcg(&mut s)).collect();
+            m.step(&x, &[Some(normal(&mut s))], 1.0, 100.0);
+        }
+        assert_eq!(m.n_leaves(0), 1, "seed {seed}");
+    }
+}
+
+/// A state of schema 72 keeps no squared weights in its slots: it loads with
+/// `w2 = W` for each slot, and a state of 73 without them is refused.
+#[test]
+fn a_schema_72_state_loads_with_its_slots_w2_seeded() {
+    let mut m = grow_reg(default_cfg(2, 1), 300, true, 3);
+    // Weights other than 1, so `w2 = W` is a seed, not the truth.
+    let mut s = 5u64;
+    for _ in 0..50 {
+        let x = [lcg(&mut s), lcg(&mut s)];
+        m.step(&x, &[Some(lcg(&mut s))], 1.0, 2.5);
+    }
+    let mut old = m.clone();
+    for lf in old.trees.iter_mut().flat_map(|t| t.leaves.iter_mut()) {
+        for ob in lf.obs.iter_mut().flatten() {
+            for sl in &mut ob.slots {
+                sl.w2 = 0.0;
+            }
+        }
+    }
+    let as_73 = old.state();
+    assert!(
+        HoeffdingTreeRegressor::restore(&as_73).is_err(),
+        "73 without w2"
+    );
+    let as_72 = State {
+        schema_version: 72,
+        model: as_73.model,
+    };
+    let back = HoeffdingTreeRegressor::restore(&as_72).unwrap();
+    let mut seen = 0;
+    for lf in back.trees.iter().flat_map(|t| t.leaves.iter()) {
+        for ob in lf.obs.iter().flatten() {
+            for sl in &ob.slots {
+                assert_eq!(sl.w2.to_bits(), sl.y_var.n.to_bits());
+                seen += 1;
+            }
+        }
+    }
+    assert!(seen > 0);
+}
+
+/// Each slot's `w2` is 8 bytes of the 48 the cap charges: a cap that held
+/// a leaf's observers at 40 bytes a slot, and not at 48, holds none.
+#[test]
+fn the_cap_charges_each_slots_w2() {
+    assert_eq!(qo::QO_SLOT_BYTES, 48);
+    let (k, slots) = (2usize, 32usize);
+    assert_eq!(reg_obs_reserve(k, slots), (k * (2 + 48 * slots)) as u64);
+    let at_40 = reg_struct_bytes(1, 0) + (k * (2 + 40 * slots)) as u64;
+    let cfg = HoeffdingTreeRegressorCfg {
+        max_state_bytes: Some(at_40),
+        ..default_cfg(k, 1)
+    };
+    assert!(
+        HoeffdingTreeRegressor::new(cfg).is_err(),
+        "one active root's observers need 48 bytes a slot"
+    );
+}
+
+/// The regressor's resampling count, as the classifier's: `k` copies of a
+/// row add `k w^2` to its slots, the sum `k` single steps make.
+#[test]
+fn a_resampling_count_is_k_rows_to_kish() {
+    let cfg = HoeffdingTreeRegressorCfg {
+        grace_period: 1e12,
+        ..default_cfg(2, 1)
+    };
+    let (mut once, mut each) = (
+        HoeffdingTreeRegressor::new(cfg.clone()).unwrap(),
+        HoeffdingTreeRegressor::new(cfg).unwrap(),
+    );
+    let mut s = 1u64;
+    let mut out = Step::default();
+    for _ in 0..200 {
+        let x = [lcg(&mut s), lcg(&mut s)];
+        let y = [Some(lcg(&mut s))];
+        once.step_repeated_into(&x, &y, 1.0, 1.0, 4, &mut out);
+        for _ in 0..4 {
+            each.step(&x, &y, 1.0, 1.0);
+        }
+    }
+    let w2 = |m: &HoeffdingTreeRegressor| -> Vec<u64> {
+        m.trees[0].leaves[0].obs.as_ref().unwrap()[0]
+            .slots
+            .iter()
+            .map(|sl| sl.w2.to_bits())
+            .collect()
+    };
+    assert_eq!(w2(&once), w2(&each));
+    assert!(once.pending_w2.is_none());
 }

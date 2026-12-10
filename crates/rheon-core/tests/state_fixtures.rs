@@ -1068,6 +1068,95 @@ const MOMENTS_SEEDED: &[&str] = &[
 /// bound is 2.7 times the largest. `weight_sum` goes on to the bit.
 const MOMENTS_SEEDED_BOUND: f64 = 1e-5;
 
+/// The Hoeffding trees' cases of schema 72 (PLAN 606, DECISIONS A6; the
+/// user adopted option A, "Kish, loader seeds w2 = w", 2026-12-09; rule 5's
+/// fifty-sixth exception, the user's, 2026-12-09): from
+/// schema 73 the trees read a weight as an importance under the pre-prune,
+/// the split's bound at Kish's `n = W^2 / W2` and the variances at `S / (W -
+/// W2 / W)`, which needs each class's (classifier) and each slot's
+/// (regressor) squared-weight sum. A kept state has none and its rows are
+/// gone: it loads with `w2 = W`, every row's weight read as one count,
+/// exact for a stream of unit weights. These cases' rows weigh 2.5, 1, 0.5
+/// and 0, so the rows before the save were split and scored under the
+/// frequency reading, and the current fixture's state, under Kish's from
+/// the first row, is another: a kept state is held to loading, to each
+/// `w2` being its `W`, to saving bytes that load back the same, to
+/// `weight_sum` to the bit, and to its continuation within the bound
+/// beside it, by [`agree`]'s measure (relative to `1 + |pred|`).
+///
+/// The classifiers' naive Bayes reads each class's variance at `S / (W -
+/// W2 / W)`, which the rows after the load move off `S / (W - 1)`: on these
+/// rows the largest gap was 2.1e-6 (`hoeffding_tree_classifier`, 21 of 64
+/// numbers) and 1.09e-4 (`_capped`, 3 of 64), no class flipped, measured
+/// 2026-12-09 on macOS arm64; the bound is 2.8 times the larger. The
+/// regressors predict leaf means, which no split moved within these rows:
+/// they continue to the bit.
+const W2_SEEDED: &[(&str, f64)] = &[
+    ("hoeffding_tree_classifier", 3e-4),
+    ("hoeffding_tree_classifier_capped", 3e-4),
+    ("hoeffding_tree_regressor", 0.0),
+    ("hoeffding_tree_regressor_capped", 0.0),
+];
+
+/// The [`W2_SEEDED`] case `name`'s bound, if it is one.
+fn w2_seeded_bound(name: &str) -> Option<f64> {
+    W2_SEEDED.iter().find(|(n, _)| *n == name).map(|&(_, b)| b)
+}
+
+/// Every `w2` a tree's state keeps is its `W` ([`W2_SEEDED`]): a leaf's per
+/// class, its observers' weight of that class; a slot's, its `y_var.n`.
+/// Returns how many it checked.
+fn w2_seeded_rule(v: &rmpv::Value, what: &str) -> usize {
+    let mut seen = 0;
+    match v {
+        rmpv::Value::Map(m) => {
+            let get = |k: &str| {
+                m.iter()
+                    .find(|(key, _)| key.as_str() == Some(k))
+                    .map(|e| &e.1)
+            };
+            if let Some(w2) = get("w2") {
+                if let Some(y) = get("y_var") {
+                    let n = at(y, &["n"]).and_then(rmpv::Value::as_f64).unwrap();
+                    assert_eq!(
+                        w2.as_f64().unwrap().to_bits(),
+                        n.to_bits(),
+                        "{what}: a slot"
+                    );
+                    seen += 1;
+                } else if let Some(obs) = get("obs").and_then(rmpv::Value::as_array) {
+                    for (c, w) in w2.as_array().unwrap().iter().enumerate() {
+                        let n = at(&obs[c], &["n"]).and_then(rmpv::Value::as_f64).unwrap();
+                        assert_eq!(w.as_f64().unwrap().to_bits(), n.to_bits(), "{what}: a leaf");
+                        seen += 1;
+                    }
+                }
+            }
+            for (_, x) in m {
+                seen += w2_seeded_rule(x, what);
+            }
+        }
+        rmpv::Value::Array(a) => {
+            for x in a {
+                seen += w2_seeded_rule(x, what);
+            }
+        }
+        _ => {}
+    }
+    seen
+}
+
+/// Whether any map in `v` keeps observers (a non-null `obs`).
+fn holds_observers(v: &rmpv::Value) -> bool {
+    match v {
+        rmpv::Value::Map(m) => m
+            .iter()
+            .any(|(k, x)| (k.as_str() == Some("obs") && !x.is_nil()) || holds_observers(x)),
+        rmpv::Value::Array(a) => a.iter().any(holds_observers),
+        _ => false,
+    }
+}
+
 /// `v` with the count of coordinate descents taken out of every map
 /// ([`ATTEMPTS_FROM_LOAD`]).
 fn without_attempts(v: &rmpv::Value) -> rmpv::Value {
@@ -1828,6 +1917,22 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                     without_firsts(&decode(&current.bytes())),
                     "{what}: converted, but for the record of the first rows"
                 );
+            } else if schema == 72 && w2_seeded_bound(f.name).is_some() {
+                let saved = named(&m.state());
+                let again = load(&case, &saved).unwrap_or_else(|e| panic!("{what}: {e}"));
+                assert!(
+                    named(&again.state()) == saved,
+                    "{what}: saved, loaded, saved"
+                );
+                let ours = rmpv::decode::read_value(&mut &saved[..]).unwrap();
+                // A state whose leaves hold no observers at the save (the
+                // capped regressor's) has no `w2` to seed.
+                assert_eq!(
+                    w2_seeded_rule(&ours, &what) > 0,
+                    holds_observers(&ours),
+                    "{what}: a w2 seeded wherever observers are kept"
+                );
+                assert!(saved != current.bytes(), "{what}: now converts exactly");
             } else if renumbered.is_some() {
                 assert_eq!(schema, 65, "{what}: RENUMBERED is for schema 65's windows");
                 renumbered_rule(&case, &named(&m.state()), &current.bytes(), &|_| 0.0, &what);
@@ -1941,6 +2046,7 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 // Seeded moments ([`MOMENTS_SEEDED`]): the predictions within
                 // the bound, `weight_sum` (the last number) to the bit.
                 let seeded = schema == 72 && MOMENTS_SEEDED.contains(&f.name);
+                let w2_seeded = w2_seeded_bound(f.name).filter(|_| schema == 72);
                 let tol = moved.map_or(base, |b| base.max(b));
                 let got = m.step(row);
                 // A `garch` of before the horizons reported one forecast
@@ -2018,6 +2124,8 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                         let tol = moved.map_or(tol, |b| moved_slot_bound(f.name, b, base, n));
                         let tol = if seeded && n < got.pred.len() {
                             tol.max(MOMENTS_SEEDED_BOUND)
+                        } else if let Some(b) = w2_seeded.filter(|_| n < got.pred.len()) {
+                            tol.max(b)
                         } else {
                             tol
                         };

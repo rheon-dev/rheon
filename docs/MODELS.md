@@ -3253,35 +3253,58 @@ Its parameters, their defaults and what each refuses are in its
 [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.hoeffding_tree_regressor),
 and the fields it writes in [OUTPUTS.md](OUTPUTS.md#hoeffding_tree_regressor).
 It takes no exponential decay (`half_life`, `lam`, `min_settled_frac`) and no
-hard window, and reads weights as frequency weights: scaling every weight also
-scales `grace_period`, `min_child_weight`, and the split bound, so normalize
-importance weights near mean 1.
+hard window.
+
+**What a weight means to a split.** Under the default `merit_preprune = True`
+a weight is an importance, not a count. The evidence a cut's rows give is
+Kish's effective sample size `n = W² / Σw²`, with `W = Σw`. Hoeffding's
+inequality for a weighted mean of bounded terms, `Σ w_i Z_i / Σ w_i`, has
+exponent `2 n eps² / R²` at exactly that `n`. So a row of weight 100 is one row
+of evidence, not a hundred, and multiplying every weight by a constant moves
+no split. On pure noise at weight 100, river's frequency reading splits every
+seed of twenty and this one none. At unit weights `n` is the row count, and the
+tree is the one frequency weights grow, to the bit. Each slot keeps its rows'
+`Σw²` beside its weight, because a cut's side is a union of slots and its `n`
+needs the slots' own sums. Where weights move with a feature, a decayed stream
+whose feature trends with time, or importance weights `exp(3x)`, one ratio per
+leaf put in their place is off by a factor of 4 to 7. `grace_period` still
+counts weight, so it scales with the weights. Under `merit_preprune = False`
+the tree reads weights as river's counts (`n = W`, variance `S / (W - 1)`), for
+parity with river.
 
 #### The update
 
 Each target keeps its own tree. On a row, each tree walks from the root
 (`x[f] <= threshold` goes left) to a leaf and predicts that leaf's weighted
 target mean before learning the row. On a row with positive weight and a
-non-null target, the leaf updates its running target statistics `(W, mean, S)`
-(sample variance `S / (W - 1)`). While active, it also updates one bounded
-quantization observer per feature: bucket index `floor(x / radius)`, up to
-`max_slots` buckets per feature, folding any new bucket past the cap into the
-nearest existing bucket. Every `grace_period` of learned weight at the leaf, each
+non-null target, the leaf updates its running target statistics `(W, mean, S)`.
+While active, it also updates one bounded quantization observer per feature:
+bucket index `floor(x / radius)`, up to `max_slots` buckets per feature, each
+keeping `(W, mean, S)` of its targets and `W2 = Σw²`, folding any new bucket
+past the cap into the nearest existing bucket. Every `grace_period` of learned weight at the leaf, each
 feature's observer evaluates the midpoint between consecutive sorted buckets by
 variance reduction over the exact symmetric partition `{slots <= i - 1} |
 {slots >= i}`:
 
 ```text
 VR   = var(S_obs) - (W_l / W_obs) var(S_l) - (W_r / W_obs) var(S_r)
-       (0 when W_l < min_child_weight or W_r < min_child_weight)
-eps  = sqrt(ln(1 / delta) / (2 W))
+       (0 when n_l < min_child_weight or n_r < min_child_weight)
+var  = S / (W - W2 / W)       n = W^2 / W2
+eps  = sqrt(ln(1 / delta) / (2 n_obs))
 split when  VR(best) > 0  and  (VR(second) / VR(best) < 1 - eps  or  eps < tau)
 ```
 
-With `merit_preprune = True` (the default), a split must also beat not
+`S / (W - W2 / W)` is the variance unbiased for importance weights, numpy's
+`cov(aweights=...)`; at unit weights it is `S / (W - 1)`. With
+`merit_preprune = True` (the default), a split must also beat not
 splitting: the best cut's two sides' means differ by the two-sample `t` at
-their pooled spread, at level `delta` over the cuts scored (Bonferroni), so
-pure noise does not split. The ratio test alone, `merit_preprune = False`, is
+their pooled spread, each side counted by its `n`, at level `delta` over the
+cuts scored (Bonferroni), so pure noise does not split:
+
+```text
+t^2 = (n_l n_r / (n_l + n_r)) (mean_l - mean_r)^2 / pooled
+pooled = (S_l n_l / W_l + S_r n_r / W_r) / (n_l + n_r - 2),   df = n_l + n_r - 2
+``` The ratio test alone, `merit_preprune = False`, is
 FIMT-DD's rule (Ikonomovska, Gama and Dzeroski 2011) and river's: it has no
 null split, and its tie-break `eps < tau` splits pure noise once enough rows
 have come. Every such one-step test reads only a cut's own two sides. So the
@@ -3332,7 +3355,7 @@ ridge tail MAE: 1.059
 
 **The state and its byte cap.** `max_state_bytes` defaults to 256 KB (ceiling
 64 MiB), split equally across targets when a spec names more than one. A
-leaf's observers take `features × (2 + 40 × max_slots)` bytes; when a target's
+leaf's observers take `features × (2 + 48 × max_slots)` bytes; when a target's
 cap holds fewer than four leaves' observers at once, the builder issues a
 `ReadinessWarning` naming the cap and the `max_slots` that would hold four.
 When a tree approaches its cap, it never refuses
@@ -6520,17 +6543,29 @@ classes are well described by Gaussian moments or need exponential forgetting.
 Its parameters, their defaults and what each refuses are in its
 [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.hoeffding_tree_classifier),
 and the fields it writes in [OUTPUTS.md](OUTPUTS.md#hoeffding_tree_classifier).
-It takes `label` in place of `targets`, takes no exponential decay or hard
-window, and reads weights as frequency weights: scaling every weight also
-scales `grace_period`, `nb_threshold`, and the split bound, so normalize
-importance weights near mean 1.
+It takes `label` in place of `targets` and takes no exponential decay or hard
+window.
+
+**What a weight means to a split.** Under the default `merit_preprune = True`
+a weight is an importance, as in
+[`hoeffding_tree_regressor`](#hoeffding_tree_regressor--incremental-regression-tree):
+the bound's `n` is Kish's effective sample size `W² / Σw²` of the rows the
+leaf's observers saw, so multiplying every weight by a constant moves no
+split, and at unit weights `n` is the row count. A row of class `c` updates
+every feature's class-`c` observer at one weight, so one `Σw²` per class
+serves them all. `grace_period` and `nb_threshold` still count weight. Under
+`merit_preprune = False` the tree reads weights as river's counts, for parity
+with river.
 
 #### The update
 
 Each row walks from the root (`x[f] <= threshold` goes left) to a leaf and is
 scored before it is learned, writing `class` and `p_<label>` per declared class.
 Each leaf keeps class weights `n_c` and, while active, one Gaussian observer
-`(W, mean, S, min, max)` per feature and class. Under `"majority"`, the leaf
+`(W, mean, S, min, max)` per feature and class, and each class's `W2 = Σw²`.
+An observer's variance is `S / (W - W2 / W)`, numpy's `cov(aweights=...)`
+(`S / (W - 1)` under `merit_preprune = False`, and at unit weights either
+way). Under `"majority"`, the leaf
 predicts class shares `n_c / Σ n`; under `"naive_bayes"`, Gaussian naive Bayes once the
 leaf's weight reaches `nb_threshold`; under `"adaptive"` (the default), whichever of
 the two has predicted more of the leaf's learned weight right. With
@@ -6543,7 +6578,8 @@ thresholds between its observed min and max via Gaussian CDF splits under
 `"info_gain"`, `"gini"` or `"hellinger"` (two classes only):
 
 ```text
-eps = sqrt(R^2 ln(1 / delta) / (2 W))        R = 1 ("gini"), sqrt(2) ("hellinger"), log2(max(classes seen, 2)) ("info_gain")
+eps = sqrt(R^2 ln(1 / delta) / (2 n))        R = 1 ("gini"), sqrt(2) ("hellinger"), log2(max(classes seen, 2)) ("info_gain")
+n   = W^2 / W2                               the observed rows' weight and squared weight
 split when  G(best) - G(second) > eps   or   eps < tau
 ```
 

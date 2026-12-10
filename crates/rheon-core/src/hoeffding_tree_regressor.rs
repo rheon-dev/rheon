@@ -11,14 +11,26 @@
 //!
 //! ```text
 //! VR = var(S) - (W_l / W) * var(S_l) - (W_r / W) * var(S_r)
-//!      (0 when W_l < min_child_weight or W_r < min_child_weight)
+//!      (0 when n_l < min_child_weight or n_r < min_child_weight)
 //! split when  VR(second) / VR(best) < 1 - eps   or   eps < tau,   with VR(best) > 0
-//! eps = sqrt(ln(1 / delta) / (2 * W))
+//! eps = sqrt(ln(1 / delta) / (2 * n)),   n = W^2 / W2
+//! var(S) = S / (W - W2 / W)
 //! ```
+//!
+//! Each slot also keeps its rows' squared-weight sum `W2`, and a side of a
+//! cut, a union of slots, sums its slots'. Under `merit_preprune` a weight
+//! is an importance: `n = W^2 / W2` is Kish's effective sample size, at
+//! which Hoeffding's inequality for a weighted mean of bounded terms has
+//! exponent `2 n eps^2` exactly, and `S / (W - W2 / W)` is the
+//! reliability-weights variance (numpy's `cov(aweights=...)`); multiplying
+//! every weight by a constant moves neither, and at unit weights they are
+//! `W` and `S / (W - 1)` to the bit. Without the pre-prune both read
+//! river's frequency weights (`n = W`, `S / (W - 1)`).
 //!
 //! Each leaf predicts its weighted target mean (`mean`). With
 //! `merit_preprune = true`, the best cut must also pass the two-sample `t`
-//! test of its sides' means at `delta` over the cuts scored (`means_differ`).
+//! test of its sides' means at `delta` over the cuts scored (`means_differ`),
+//! each side counted by its Kish `n`.
 //! FIMT-DD itself has no null split: its tie-break `eps < tau` splits pure
 //! noise, and that rule is `merit_preprune = false`. No test of a cut's own
 //! two sides tells the first cut of an XOR-like target (every single cut's
@@ -30,12 +42,12 @@
 //! **Per-group memory cap (`max_state_bytes`).** Default 256 KB, ceiling
 //! 64 MiB (1 MB recommended for `n_features >= 20`). Multi-target specs split
 //! the group cap equally across targets (`cap / n_targets` per tree). Packed
-//! bytes per tree are `40 + 20B + 35L + sum(2 + 40 * slots)` (`<= struct +
-//! k * (2 + 40 * max_slots) * A`). Splits stop once `struct_bytes(L + 1,
+//! bytes per tree are `40 + 20B + 35L + sum(2 + 48 * slots)` (`<= struct +
+//! k * (2 + 48 * max_slots) * A`). Splits stop once `struct_bytes(L + 1,
 //! B + 1)` would pass the tree's cap; after every split and, while any leaf
 //! is capped, every `ceil(grace_period) * max(1, active_leaves)` learned rows,
 //! eligible leaves are ranked by SSE promise (`S`) and at most
-//! `(tree_cap - struct_bytes) / (k * (2 + 40 * max_slots))` stay active.
+//! `(tree_cap - struct_bytes) / (k * (2 + 48 * max_slots))` stay active.
 //! Cap-deactivated leaves keep updating their target statistics and predicting
 //! their mean, and reactivate with fresh observers if their promise ranks back
 //! in. At `max_depth`, a leaf drops its observers immediately (zero effect on
@@ -43,7 +55,8 @@
 //!
 //! **Portability and contracts.** All transcendentals (`log`) go through the
 //! pure-Rust `libm` crate, so trees and saved states are bit-identical across
-//! macOS, Linux and Windows. Weights are frequency weights. Zero-weight rows
+//! macOS, Linux and Windows. `grace_period` reads weights as weight; the
+//! split's bound, variances and `min_child_weight` as above. Zero-weight rows
 //! predict out-of-sample and touch no state, observer or counter. No decay
 //! and no rolling window.
 
@@ -59,7 +72,7 @@ use crate::model::{
 };
 
 pub(crate) mod qo;
-use qo::{QO_HEADER_BYTES, QO_SLOT_BYTES, QoObserver, TargetVar};
+use qo::{QO_HEADER_BYTES, QO_SLOT_BYTES, QoObserver, TargetVar, kish_n};
 
 /// Packed tree header bytes.
 const REG_HEADER_BYTES: u64 = 40;
@@ -312,25 +325,66 @@ impl RegLeaf {
 }
 
 /// Whether the two sides' means differ at level `delta` over `tried` cuts:
-/// the two-sample `t` at the pooled spread against Student's `t` on `W − 2`
-/// degrees of freedom, `W` the sides' weight.
-pub(crate) fn means_differ(l: &TargetVar, r: &TargetVar, delta: f64, tried: usize) -> bool {
-    let w = l.n + r.n;
-    if !(w > 2.0 && l.n > 0.0 && r.n > 0.0) {
-        return false;
+/// the two-sample `t` at the pooled spread against Student's `t`, each side
+/// counted by Kish's `n = W^2 / W2` (`lw2`, `rw2` the sides' squared-weight
+/// sums):
+///
+/// ```text
+/// t^2 = (n_l n_r / (n_l + n_r)) (mean_l - mean_r)^2 / pooled
+/// pooled = (S_l n_l / W_l + S_r n_r / W_r) / (n_l + n_r - 2),   df = n_l + n_r - 2
+/// ```
+///
+/// `S / W` is a side's weighted spread, and `n` its effective count of
+/// independent rows. `w2 = W` on both sides reads weights as counts (`n =
+/// W`), the frequency-weight test; at unit weights the two are one test to
+/// the bit, as `n` is formed as `W (W / W2)` and `S n / W` as `S (W / W2)`.
+pub(crate) fn means_differ(
+    l: &TargetVar,
+    lw2: f64,
+    r: &TargetVar,
+    rw2: f64,
+    delta: f64,
+    tried: usize,
+) -> bool {
+    match kish_t2(l, lw2, r, rw2) {
+        None => false,
+        Some((t2, df)) => {
+            if t2.is_infinite() {
+                return true;
+            }
+            let p = 2.0 * crate::special::student_t_sf(libm::sqrt(t2), df);
+            p * (tried.max(1) as f64) < delta
+        }
     }
-    let pooled = (l.s + r.s) / (w - 2.0);
+}
+
+/// [`means_differ`]'s statistic: `Some((t^2, df))`, with `t^2` infinite
+/// where the sides' means differ and neither side has spread (and `0.0`
+/// where they do not), or `None` where the sides cannot be compared
+/// (`n_l + n_r <= 2` or a side without weight).
+pub(crate) fn kish_t2(l: &TargetVar, lw2: f64, r: &TargetVar, rw2: f64) -> Option<(f64, f64)> {
+    if !(l.n > 0.0 && r.n > 0.0 && lw2 > 0.0 && rw2 > 0.0) {
+        return None;
+    }
+    let (rl, rr) = (l.n / lw2, r.n / rw2);
+    let (nl, nr) = (l.n * rl, r.n * rr);
+    let w = nl + nr;
+    if !(w > 2.0 && nl > 0.0 && nr > 0.0) {
+        return None;
+    }
+    let pooled = (l.s * rl + r.s * rr) / (w - 2.0);
     let d = l.mean - r.mean;
     if !(pooled > 0.0 && pooled.is_finite()) {
         // No spread within the sides: the means differ where they differ.
-        return d != 0.0 && d.is_finite();
+        let t2 = if d != 0.0 && d.is_finite() {
+            f64::INFINITY
+        } else {
+            0.0
+        };
+        return Some((t2, w - 2.0));
     }
-    let t2 = (l.n * r.n / w) * d * d / pooled;
-    if !t2.is_finite() {
-        return true;
-    }
-    let p = 2.0 * crate::special::student_t_sf(libm::sqrt(t2), w - 2.0);
-    p * (tried.max(1) as f64) < delta
+    let t2 = (nl * nr / w) * d * d / pooled;
+    Some((if t2.is_finite() { t2 } else { f64::INFINITY }, w - 2.0))
 }
 
 struct RegSplitCand {
@@ -338,6 +392,8 @@ struct RegSplitCand {
     threshold: f64,
     left: TargetVar,
     right: TargetVar,
+    left_w2: f64,
+    right_w2: f64,
 }
 
 /// `ceil(x)` as a row count, at least 1 and at most `u64::MAX` (a NaN is 1).
@@ -526,11 +582,13 @@ impl RegTree {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn learn(
         &mut self,
         x: &[f64],
         y: f64,
         w: f64,
+        w2_row: f64,
         cfg: &HoeffdingTreeRegressorCfg,
         q_map: Option<&DdSketchMapping>,
         tree_cap: u64,
@@ -604,7 +662,7 @@ impl RegTree {
             .obs
             .get_or_insert_with(|| vec![QoObserver::default(); k]);
         for (f, &xf) in x.iter().enumerate().take(k) {
-            obs[f].update(xf, y, w, cfg.radius, cfg.max_slots);
+            obs[f].update_w2(xf, y, w, w2_row, cfg.radius, cfg.max_slots);
         }
         if (leaf.stats.n - leaf.last_split_attempt) >= cfg.grace_period
             && !self.attempt_split(li, parent, went_right, cfg, tree_cap)
@@ -631,7 +689,7 @@ impl RegTree {
         let mut tried = 0usize;
         if let Some(obs) = self.leaves[li].obs.as_deref() {
             for (f, ob) in obs.iter().enumerate() {
-                if let Some(c) = ob.best_split(cfg.min_child_weight) {
+                if let Some(c) = ob.best_split(cfg.min_child_weight, cfg.merit_preprune) {
                     tried += ob.slots.len().saturating_sub(1);
                     sugg.push((
                         c.merit,
@@ -640,6 +698,8 @@ impl RegTree {
                             threshold: c.threshold,
                             left: c.left,
                             right: c.right,
+                            left_w2: c.left_w2,
+                            right_w2: c.right_w2,
                         },
                     ));
                 }
@@ -652,8 +712,16 @@ impl RegTree {
         let (best_m, best) = &sugg[sugg.len() - 1];
         // The bound's `n` is the weight the observers saw, which the merits
         // are of: a child's inherited weight is not evidence of its split
-        // (review 584 M20-7).
-        let n_obs = best.left.n + best.right.n;
+        // (review 584 M20-7). Under the pre-prune it is Kish's `n = W^2 /
+        // W2` of those rows (PLAN 606): Hoeffding's bound for a weighted mean
+        // of bounded terms has exponent `2 n eps^2 / R^2` at exactly that
+        // `n`, so a weight's scale is no evidence; at unit weights it is `W`
+        // to the bit. Without it, river's frequency weights.
+        let n_obs = if cfg.merit_preprune {
+            kish_n(best.left.n + best.right.n, best.left_w2 + best.right_w2)
+        } else {
+            best.left.n + best.right.n
+        };
         let eps = (libm::log(1.0 / cfg.delta) / (2.0 * n_obs)).sqrt();
         // FIMT-DD's ratio test chooses between features.
         let chosen = if sugg.len() < 2 {
@@ -667,8 +735,15 @@ impl RegTree {
         // (W_l W_r / W)(ȳ_l − ȳ_r)² / ((S_l + S_r) / (W − 2))`, exact at a
         // fixed threshold, held to `delta` over the cuts scored (Bonferroni).
         // The ratio alone split pure noise at its first attempt.
-        let differs =
-            !cfg.merit_preprune || means_differ(&best.left, &best.right, cfg.delta, tried);
+        let differs = !cfg.merit_preprune
+            || means_differ(
+                &best.left,
+                best.left_w2,
+                &best.right,
+                best.right_w2,
+                cfg.delta,
+                tried,
+            );
         if !(chosen && differs) {
             return false;
         }
@@ -802,6 +877,11 @@ pub struct HoeffdingTreeRegressor {
     trees: Vec<RegTree>,
     /// Accumulated positive weight over all accepted rows: `n_eff`.
     w_sum: f64,
+    /// The next row's squared-weight sum where it stands for `k` rows (as the
+    /// classifier's: `k w^2` beside `k w`), taken by that row's step; `None`
+    /// for one row. Never saved.
+    #[serde(skip)]
+    pending_w2: Option<f64>,
 }
 
 impl HoeffdingTreeRegressor {
@@ -812,7 +892,26 @@ impl HoeffdingTreeRegressor {
             cfg,
             trees,
             w_sum: 0.0,
+            pending_w2: None,
         })
+    }
+
+    /// One step for `k` copies of a row at weight `weight` (an ensemble's
+    /// resampling count): weight `k w` and squared-weight sum `k w^2`, so
+    /// Kish's `n` counts the `k` rows.
+    pub(crate) fn step_repeated_into(
+        &mut self,
+        x: &[f64],
+        y: &[Option<f64>],
+        d_clock: f64,
+        weight: f64,
+        k: u64,
+        out: &mut Step,
+    ) {
+        let (w, w2) = crate::hoeffding_tree_classifier::repeated_weights(weight, k);
+        self.pending_w2 = Some(w2);
+        OnlineModel::step_into(self, x, y, d_clock, w, out);
+        self.pending_w2 = None;
     }
 
     pub fn cfg(&self) -> &HoeffdingTreeRegressorCfg {
@@ -972,6 +1071,7 @@ impl OnlineModel for HoeffdingTreeRegressor {
         weight: f64,
         out: &mut Step,
     ) {
+        let w2_row = self.pending_w2.take().unwrap_or(weight * weight);
         if let Some(refused) = crate::model::refused_step(self, x, y, d_clock, weight) {
             *out = refused;
             return;
@@ -990,7 +1090,7 @@ impl OnlineModel for HoeffdingTreeRegressor {
             .and_then(|qcfg| DdSketchMapping::new(qcfg.relative_accuracy).ok());
         for (tree, yj) in self.trees.iter_mut().zip(y.iter()) {
             let Some(yv) = *yj else { continue };
-            tree.learn(x, yv, weight, &self.cfg, q_map.as_ref(), tree_cap);
+            tree.learn(x, yv, weight, w2_row, &self.cfg, q_map.as_ref(), tree_cap);
         }
     }
 
@@ -1044,6 +1144,16 @@ impl OnlineModel for HoeffdingTreeRegressor {
             ModelState::HoeffdingTreeRegressor(m) => {
                 let mut m = (**m).clone();
                 crate::model::check_cfg("hoeffding_tree_regressor", m.cfg.validate())?;
+                // Schema 72's loader (PLAN 606): its slots keep no squared
+                // weights, and load with `w2 = W`, each row's weight taken as
+                // one count, which is exact for a stream of unit weights.
+                if s.schema_version < 73 {
+                    for lf in m.trees.iter_mut().flat_map(|t| t.leaves.iter_mut()) {
+                        for ob in lf.obs.iter_mut().flatten() {
+                            ob.seed_w2();
+                        }
+                    }
+                }
                 if !m.has_shape() {
                     return Err(crate::model::damaged(
                         "hoeffding_tree_regressor",
