@@ -506,19 +506,19 @@ impl Family2 for GammaLattice {
 mod tests {
     use super::*;
 
-    /// `ln a − ψ(a)` to the last bits, against 40-digit values from mpmath
+    /// `ln a − ψ(a)` to the last bits, against mpmath's 40-digit values, each rounded to the nearest double
     /// (`mpmath.log(a) - mpmath.digamma(a)`). The shift's term
     /// `1/a − ln(1 + 1/a)` once read a series cut at `r¹²` from `a = 8`, which
     /// left `r¹³/13` behind: 2.6e-12 of `g(8)`.
     #[test]
     fn ln_minus_digamma_is_exact_to_the_rounding() {
         for &(a, want) in &[
-            (2.0, 0.270_362_845_461_478_17),
-            (5.0, 0.103_320_244_002_299_90),
-            (8.0, 0.063_800_063_724_225_932),
-            (8.5, 0.059_975_345_916_850_650),
-            (9.0, 0.056_583_099_380_609_386),
-            (12.0, 0.042_244_969_812_188_293),
+            (2.0, 0.270_362_845_461_478_15),
+            (5.0, 0.103_320_244_002_299_9),
+            (8.0, 0.063_800_063_724_225_93),
+            (8.5, 0.059_975_345_916_850_65),
+            (9.0, 0.056_583_099_380_609_39),
+            (12.0, 0.042_244_969_812_188_296),
         ] {
             let (g, _) = ln_minus_digamma(a);
             assert!(
