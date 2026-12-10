@@ -894,7 +894,11 @@ def _refit_read(spec: dict, df: pl.DataFrame, s: int, window: float) -> dict[str
 @pytest.mark.parametrize(
     ("kind", "window"),
     [
-        pytest.param(k, w, marks=[] if k in ESSENTIAL else [pytest.mark.extended(reason="T4")])
+        pytest.param(
+            k,
+            w,
+            marks=[] if k in ESSENTIAL else [pytest.mark.extended(reason="T4 beyond three kinds")],
+        )
         for k in REFIT_KINDS
         # A window longer than every delay, and one some labels come after.
         for w in (30.0, 7.0)
@@ -953,7 +957,12 @@ def test_the_summary_counts_the_labels_that_came_after_their_row_left_the_window
 @pytest.mark.parametrize(
     "kind",
     [
-        pytest.param(k, marks=[] if k in ESSENTIAL else [pytest.mark.extended(reason="T4")])
+        pytest.param(
+            k,
+            marks=[]
+            if k in ESSENTIAL
+            else [pytest.mark.extended(reason="chunk invariance beyond three kinds")],
+        )
         for k in sorted(WINDOWED - NO_LABEL_CLOCK)
     ],
 )
