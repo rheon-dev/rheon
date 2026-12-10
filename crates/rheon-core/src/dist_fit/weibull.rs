@@ -173,7 +173,9 @@ pub(super) fn eval_interval(ax: f64, bx: f64, theta: &Theta2) -> Option<(f64, Th
     let cwb = c * (libm::log(bx) - ln_s);
     let ub = libm::exp(cwb);
     let du = ub - ua;
-    if ua.is_finite() && ub.is_finite() && du > 1e-6 * ub.max(1.0) {
+    // `du = ub − ua` cancels only against a lower edge: the boundary bin
+    // (`ax = 0`, `ua = 0`) takes the closed form at any `ub`, however small.
+    if ua.is_finite() && ub.is_finite() && (ax <= 0.0 || du > 1e-6 * ub.max(1.0)) {
         let d = -libm::expm1(-du);
         if !(d > 0.0 && d.is_finite()) {
             return None;
@@ -463,6 +465,44 @@ mod tests {
                     .unwrap();
             assert!((got[0] - oracle_x[0]).abs() < 1e-13);
             assert!((got[1] - oracle_x[1]).abs() < 1e-13);
+        }
+    }
+
+    /// The boundary bin `[floc, floc + h/2]` has probability
+    /// `1 − exp(−u_b)` however small `u_b` is: with no lower edge there is no
+    /// difference to cancel, so a bin far below the scale is scored and
+    /// learned, not dropped as if it had no probability.
+    #[test]
+    fn a_boundary_bin_far_below_the_scale_has_its_probability() {
+        let fam = WeibullLattice { floc: 0.0, h: 1.0 };
+        let eps = 1e-6;
+        for &(scale, c) in &[(100.0, 3.0), (1000.0, 2.0), (50.0, 6.0)] {
+            let th = [libm::log(scale), libm::log(c)];
+            let ub: f64 = (0.5_f64 / scale).powf(c);
+            assert!(ub < 1e-6, "the case must sit below the narrow-bin guard");
+            let (ll, g) = fam
+                .eval(0.0, &th)
+                .expect("the boundary bin has a probability");
+            let want = (-(-ub).exp_m1()).ln();
+            assert!(
+                (ll - want).abs() <= 1e-12 * want.abs(),
+                "ll={ll} want={want}"
+            );
+            for k in 0..2 {
+                let mut tp = th;
+                let mut tm = th;
+                tp[k] += eps;
+                tm[k] -= eps;
+                let fd =
+                    (fam.eval(0.0, &tp).unwrap().0 - fam.eval(0.0, &tm).unwrap().0) / (2.0 * eps);
+                assert!(
+                    (g[k] - fd).abs() <= 1e-6 * (1.0 + fd.abs()),
+                    "k={k}: {} vs {fd}",
+                    g[k]
+                );
+            }
+            let (_, score) = lattice_scores(0.0, 0.0, th[0], th[1], 1.0);
+            assert!((score - want).abs() <= 1e-12 * want.abs());
         }
     }
 
