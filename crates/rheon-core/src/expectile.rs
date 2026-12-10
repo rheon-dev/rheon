@@ -2483,14 +2483,20 @@ impl Expectile {
             self.read_into(x, floor, n_eff, &weights, out);
             self.work.weights = weights;
             let w = self.window.as_mut().expect("windowed");
-            w.x.extend(x.iter().copied());
-            for t in y.iter().take(m) {
-                w.y.push_back(t.unwrap_or(0.0));
-                w.present.push_back(t.is_some());
-            }
-            w.w.push_back(weight);
+            // In stamp order: a row learned after younger ones (PLAN 670)
+            // goes among them, and leaves the window by its own time.
+            let at = if self.cfg.window_clock.is_some() {
+                crate::window::stamp_slot(&w.stamp, key)
+            } else {
+                w.rows()
+            };
+            crate::window::insert_run(&mut w.x, at * nf, x.iter().copied());
+            let ys = y.iter().take(m);
+            crate::window::insert_run(&mut w.y, at * m, ys.clone().map(|t| t.unwrap_or(0.0)));
+            crate::window::insert_run(&mut w.present, at * m, ys.map(Option::is_some));
+            crate::window::insert_run(&mut w.w, at, [weight]);
             if self.cfg.window_clock.is_some() {
-                w.stamp.push_back(key);
+                crate::window::insert_run(&mut w.stamp, at, [key]);
             } else if let Some(cap) = self.cfg.window_rows
                 && w.rows() > cap
             {

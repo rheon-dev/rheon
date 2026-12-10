@@ -128,20 +128,22 @@ impl Stream {
         // folding the gap into `pending` so the next real row and `predict()`
         // see the exact true gap from the last accepted row while stepping
         // `last_clock` forward to `clock`.
-        let now_elapsed = if spec.clock.is_none() {
+        // The place drained to, on the elapsed clock and, with a clock
+        // column, on the decayed clock a window is cut on (PLAN 670).
+        let (now_elapsed, now_read) = if spec.clock.is_none() {
             let target = row_target(spec, clock).expect("validated by check_drain_clock");
             let last_idx = self.persisted.clock.row_count().saturating_sub(1);
             let steps = target.saturating_sub(last_idx);
             let (capped, stamp) = self.persisted.clock.advance_rows_skipped(cfg, steps);
             self.persisted.held_break.capped |= capped;
-            stamp
+            (stamp, None)
         } else {
             let (adv, stamp) =
                 self.persisted
                     .clock
                     .advance_clock_skipped(cfg, &self.exact_caps, clock);
             self.persisted.held_break.capped |= adv.capped;
-            stamp
+            (stamp, adv.stamp)
         };
 
         if self.persisted.pending.is_empty() {
@@ -163,6 +165,11 @@ impl Stream {
                 &self.exact_caps,
                 learned,
                 &mut self.persisted.label_newest,
+                (
+                    label_delay::RowTime::of(spec),
+                    now_read,
+                    &mut self.persisted.labels_outside_window,
+                ),
                 &mut self.persisted.pending,
                 &mut released,
                 &mut plans,
@@ -200,6 +207,7 @@ impl Stream {
                     parks: false,
                     w: row.w,
                     zero: Weightless::No,
+                    outside: false,
                     label: f64::NAN,
                 };
                 released.push(row);

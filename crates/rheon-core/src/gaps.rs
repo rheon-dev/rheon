@@ -915,6 +915,14 @@ impl Acc {
         }
     }
 
+    /// Every Gram's runs forgotten, after a row learned late (PLAN 670;
+    /// [`EwCov::forget_runs`]).
+    pub(crate) fn forget_runs(&mut self) {
+        for g in &mut self.grams.grams {
+            g.forget_runs();
+        }
+    }
+
     /// Bring every held block into its matrix, and each target's held
     /// values into its cross-moments and feature means.
     pub(crate) fn flush(&mut self) {
@@ -1983,6 +1991,80 @@ crate::clone_fields!(AccSnap {
 });
 
 impl AccSnap {
+    /// Take a row learned late into this snapshot (PLAN 670;
+    /// [`crate::Snapshots::absorb_late`]): `z`, `y` at weight `w` in the
+    /// snapshot's own frame, with no step of decay, by the steps
+    /// [`Acc::learn`] takes a row in -- each Gram that its targets read by
+    /// [`Moments::absorb`], a Gram whose targets part on the row split as
+    /// the live one splits, each present target's weight, cross-moments and
+    /// moments, and the all-row weight and mean. The means' low parts a
+    /// snapshot does not keep are read as 0, so the snapshot differs from
+    /// one taken in order by the rounding of the order its rows came in.
+    pub(crate) fn absorb(&mut self, z: &[f64], y: &[Option<f64>], w: f64, gaps: TargetGaps) {
+        if w <= 0.0 || w.is_nan() || y.len() != self.wj.len() {
+            return;
+        }
+        // The Grams, as `Grams::update_with` takes the row at no decay.
+        let GramsSnap { grams, of } = &mut self.grams;
+        if gaps == TargetGaps::Pairwise {
+            for g in grams.iter_mut() {
+                g.absorb(z, w);
+            }
+        } else {
+            let n = grams.len();
+            let mut flags = vec![0u8; n];
+            for (&o, yj) in of.iter().zip(y) {
+                if let Some(f) = flags.get_mut(o) {
+                    *f |= if yj.is_some() { PRESENT } else { ABSENT };
+                }
+            }
+            for (g, &flag) in flags.iter().enumerate() {
+                match flag {
+                    PRESENT => grams[g].absorb(z, w),
+                    f if f == PRESENT | ABSENT => {
+                        let id = grams.len();
+                        let own = grams[g].clone();
+                        grams[g].absorb(z, w);
+                        grams.push(own);
+                        for (o, yj) in of.iter_mut().zip(y) {
+                            if *o == g && yj.is_none() {
+                                *o = id;
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        // The cross-moments read the means' low parts, which a snapshot
+        // keeps none of: 0 for the row, dropped after it.
+        let cross = &mut self.cross;
+        let k = cross.m.len();
+        let t = cross.my.len();
+        cross.m_lo = vec![0.0; k];
+        cross.my_lo = vec![0.0; t];
+        cross.mj_lo = vec![vec![0.0; k]; t];
+        let b_all = cross.share(1.0, w);
+        for (j, yj) in y.iter().enumerate() {
+            let Some(yj) = *yj else { continue };
+            let wj = self.wj[j];
+            let wj_new = wj + w;
+            let (a, b) = (wj / wj_new, w / wj_new);
+            if let Some(n) = cross.nj.get_mut(j) {
+                *n += 1;
+            }
+            cross.learn(j, z, yj, a, b);
+            if let Some(tm) = self.tm.as_mut() {
+                tm.learn(j, yj, a, b, 1.0, w);
+            }
+            self.wj[j] = wj_new;
+        }
+        cross.advance(z, 1.0, w, b_all);
+        cross.m_lo = Vec::new();
+        cross.my_lo = Vec::new();
+        cross.mj_lo = Vec::new();
+    }
+
     /// Per target, the rows of positive weight it was present on before the
     /// snapshot's row ([`Cross`]'s count): a window holds the live count
     /// less this, exactly (docs/PLAN.md task 217).

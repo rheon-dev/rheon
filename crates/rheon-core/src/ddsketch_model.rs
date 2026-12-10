@@ -896,11 +896,19 @@ impl OnlineModel for DdSketchModel {
         }
         self.w_sum += weight;
         if let Some(ring) = self.ring.as_mut() {
-            ring.w.push_back(weight);
-            ring.codes
-                .extend(slots.iter().map(|s| s.map_or(Slot::ABSENT, Slot::code)));
+            // In stamp order: a row learned after younger ones (PLAN 670)
+            // goes among them, and leaves the window by its own time.
+            let at = if self.cfg.window_clock.is_some() {
+                crate::window::stamp_slot(&ring.stamp, key)
+            } else {
+                ring.w.len()
+            };
+            let m = slots.len();
+            crate::window::insert_run(&mut ring.w, at, [weight]);
+            let codes = slots.iter().map(|s| s.map_or(Slot::ABSENT, Slot::code));
+            crate::window::insert_run(&mut ring.codes, at * m, codes);
             if self.cfg.window_clock.is_some() {
-                ring.stamp.push_back(key);
+                crate::window::insert_run(&mut ring.stamp, at, [key]);
             }
             if self.cfg.window_rows.is_some_and(|cap| ring.w.len() > cap) {
                 self.pop_oldest();

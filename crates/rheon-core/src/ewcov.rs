@@ -1724,6 +1724,17 @@ impl EwCov {
         self.runs.forget();
     }
 
+    /// No run stands any more, each starting again from the next learned
+    /// row: after a row learned late (PLAN 670), which every snapshot
+    /// younger than it holds already, so that the rows a window holds are no
+    /// longer the last ones learned, and a run's count of them says nothing
+    /// of the window's. A window then reads a held feature from its
+    /// subtraction until a run starts after the late row, never the
+    /// reverse.
+    pub(crate) fn forget_runs(&mut self) {
+        self.runs.forget();
+    }
+
     /// [`Self::set_moments`] with the co-moments given as their lower
     /// triangle, packed ([`LowerTriangle::packed`]).
     pub(crate) fn set_moments_packed(
@@ -4190,7 +4201,23 @@ impl crate::OnlineModel for EwCovModel {
         // (task 175) beside the clock the model accumulates itself, so the
         // cadence is counted in the stream and the boundary cannot depend on
         // how the data was chunked (hard rule 3).
-        if let Some(win) = self.win.as_mut() {
+        let late = self.win.as_ref().is_some_and(|w| w.snaps.next_is_late());
+        if let Some(win) = self.win.as_mut().filter(|_| late) {
+            // A row older than the newest snapshot, learned when its label
+            // came (PLAN 670): taken into every snapshot younger than it,
+            // with no step.
+            let mut from = None;
+            let own = win.snaps.absorb_late(&[lam], |snap, f| {
+                if from.is_none() {
+                    from = Some(snap.rows);
+                }
+                snap.absorb(x, weight / f[0]);
+            });
+            if let Some(first) = win.firsts.as_mut() {
+                let at = win.snaps.product(0).unwrap_or(crate::window::Product::ONE);
+                first.absorb_late(from.flatten(), own.then_some((weight, at)));
+            }
+        } else if let Some(win) = self.win.as_mut() {
             // Built inside the closure so the O(k²) snapshot is only formed on
             // the rows `offer` keeps, not on every row (review 2026-09-18, P1).
             win.snaps
@@ -4213,6 +4240,9 @@ impl crate::OnlineModel for EwCovModel {
             self.learn_fourth(x, lam, weight);
         }
         self.cov.update(x, lam, weight);
+        if late {
+            self.cov.forget_runs();
+        }
         if weight > 0.0
             && let Some(win) = self.win.as_mut()
             && let (Some(first), Some(at)) = (win.firsts.as_mut(), win.snaps.product(0))

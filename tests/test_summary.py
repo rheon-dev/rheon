@@ -47,6 +47,10 @@ SUMMARY_SCHEMA = {
     # dropped unlearned (task 341); 0 elsewhere.
     "labels_missing": pl.Int64,
     "labels_dropped": pl.Int64,
+    # Under `label_clock` with a window, the rows whose label came when the
+    # row was already `window_size` old, never learned (PLAN 670); 0
+    # elsewhere.
+    "labels_outside_window": pl.Int64,
     # Under a delay, the largest age a held row was learned at since the
     # bank was built or loaded (task 672).
     "label_max_age": pl.Float64,

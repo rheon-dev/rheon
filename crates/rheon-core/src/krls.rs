@@ -562,9 +562,13 @@ impl Krls {
         }
         let mut aw = w.clone();
         let mut drop_v = Vec::new();
-        for _ in 0..expired {
-            aw.drop_oldest(self.cfg.n_features, self.cfg.n_targets, &mut drop_v);
-        }
+        aw.drop_expired(
+            &self.cfg,
+            key,
+            self.cfg.n_features,
+            self.cfg.n_targets,
+            &mut drop_v,
+        );
         Some(aw.weight_sum())
     }
 
@@ -668,9 +672,13 @@ impl Krls {
                 let mut at = self.clone();
                 if let Mode::Window(aw) = &mut at.mode {
                     let mut sc = WinScratch::default();
-                    for _ in 0..expired {
-                        aw.drop_oldest(at.cfg.n_features, at.cfg.n_targets, &mut sc.drop_v);
-                    }
+                    aw.drop_expired(
+                        &at.cfg,
+                        key,
+                        at.cfg.n_features,
+                        at.cfg.n_targets,
+                        &mut sc.drop_v,
+                    );
                     aw.solve(&at.cfg, &mut sc);
                     at.w_sum = aw.weight_sum();
                     at.w_target.fill(at.w_sum);
@@ -895,9 +903,7 @@ impl OnlineModel for Krls {
                 if expired > 0
                     && let Mode::Window(w) = &mut self.mode
                 {
-                    for _ in 0..expired {
-                        w.drop_oldest(k, t_cnt, &mut scratch.win.drop_v);
-                    }
+                    w.drop_expired(&self.cfg, key, k, t_cnt, &mut scratch.win.drop_v);
                     w.solve(&self.cfg, &mut scratch.win);
                     self.w_sum = w.weight_sum();
                     self.w_target.fill(self.w_sum);

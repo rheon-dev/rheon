@@ -475,6 +475,41 @@ class TestRefusals:
                 "m", targets=["y"], clock="t", gap_cap=5.0, half_life=5.0, label_clock="avail"
             )
 
+    @pytest.mark.parametrize(
+        ("builder", "kw", "what"),
+        [
+            ("realized", {"window_size": 20.0, "half_life": math.inf}, "realized"),
+            (
+                "power_variation",
+                {"window_size": 20.0, "half_life": math.inf, "terms": {"rv": {"powers": [2]}}},
+                "power_variation",
+            ),
+            (
+                "marginal",
+                {
+                    "features": ["x"],
+                    "window_size": 20.0,
+                    "lags": [1],
+                    "window_lags": True,
+                    "half_life": math.inf,
+                },
+                "marginal and window_lags=True",
+            ),
+        ],
+    )
+    def test_a_kind_that_pairs_a_row_with_the_one_before_it(self, builder, kw, what):
+        # Under `label_clock` rows are learned in the order their labels
+        # come, so consecutive rows learned need not be consecutive in time
+        # (PLAN 670, the user's U1); `embargo` keeps their order.
+        common = dict(targets=["y"], clock="t", gap_cap=5.0)
+        with pytest.raises(
+            ValueError,
+            match=rf"label_clock does not work with {what}, since .*Give embargo in place of "
+            "label_clock",
+        ):
+            rp.ModelBank([getattr(rp.spec, builder)("m", **common, **kw, label_clock="avail")])
+        rp.ModelBank([getattr(rp.spec, builder)("m", **common, **kw, embargo=3.0)])
+
     def test_a_label_before_its_row(self):
         df = frame(n=50, seed=5).with_columns(avail=pl.col("t") - 1)
         bank = rp.ModelBank([spec()])

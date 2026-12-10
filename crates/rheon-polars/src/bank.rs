@@ -3210,6 +3210,7 @@ impl Bank {
                     labels: (
                         stream.persisted.labels_missing,
                         stream.persisted.labels_dropped,
+                        stream.persisted.labels_outside_window,
                     ),
                     label_max_age: stream.label_max_age,
                     readiness: Some(stream.readiness(&self.specs[spec])),

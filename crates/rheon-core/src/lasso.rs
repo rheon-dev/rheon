@@ -533,6 +533,39 @@ struct LassoMoments {
     sel_err: Vec<Vec<f64>>,
 }
 
+impl LassoMoments {
+    /// Take a row learned late (PLAN 670): its accumulators at weight `w`
+    /// ([`AccSnap::absorb`]), and, per target the selection scored it on,
+    /// its squared errors at the selection's weight `w_sel`, as the step
+    /// folds them: `e' = (W e + w e²)/(W + w)` for each path point whose
+    /// error is a number.
+    fn absorb(
+        &mut self,
+        z: &[f64],
+        y: &[Option<f64>],
+        err: &[Option<Vec<f64>>],
+        w: f64,
+        w_sel: f64,
+        gaps: crate::gaps::TargetGaps,
+    ) {
+        if w <= 0.0 || w.is_nan() {
+            return;
+        }
+        self.acc.absorb(z, y, w, gaps);
+        for ((sw, se), e) in self.sel_w.iter_mut().zip(self.sel_err.iter_mut()).zip(err) {
+            let Some(e) = e else { continue };
+            let w_new = *sw + w_sel;
+            let (a, b) = (*sw / w_new, w_sel / w_new);
+            for (s, &e2) in se.iter_mut().zip(e) {
+                if e2.is_finite() {
+                    *s = a * *s + b * e2;
+                }
+            }
+            *sw = w_new;
+        }
+    }
+}
+
 crate::pack_fields!(LassoMoments {
     acc,
     sel_w,
@@ -1828,7 +1861,12 @@ impl OnlineModel for Lasso {
         // It was taken after, with the weight aged twice, and the choice
         // below read the window as it stood a row earlier (PLAN task 95).
         let sel_lam = self.select_decay().factor(d_clock);
-        if let Some(win) = self.win.as_mut() {
+        // A row older than the newest snapshot, learned when its label came
+        // (PLAN 670): taken into the snapshots below, once its selection
+        // errors are known.
+        let late = self.win.as_ref().is_some_and(|w| w.snaps.next_is_late());
+        let mut late_err: Vec<Option<Vec<f64>>> = Vec::new();
+        if let Some(win) = self.win.as_mut().filter(|_| !late) {
             // Built inside the closure so the snapshot is only formed on the
             // rows `offer` keeps, not on every row (review 2026-09-18, P1).
             // Two products: the moments' decay and the selection's
@@ -1878,6 +1916,21 @@ impl OnlineModel for Lasso {
                 y[j].filter(|&yj| shown && weight > 0.0 && row.iter().any(|&p| fine(yj, p)));
             match scored {
                 Some(yj) => {
+                    if late {
+                        late_err.resize(j, None);
+                        late_err.push(Some(
+                            (0..np)
+                                .map(|li| {
+                                    let e = yj - pred[j * np + li];
+                                    if fine(yj, pred[j * np + li]) {
+                                        e * e
+                                    } else {
+                                        f64::NAN
+                                    }
+                                })
+                                .collect(),
+                        ));
+                    }
                     let w_new = aged + weight;
                     let (a, b) = (aged / w_new, weight / w_new);
                     for li in 0..np {
@@ -1933,8 +1986,18 @@ impl OnlineModel for Lasso {
         } else {
             self.gram_kish_into(&mut sizes.pre);
         }
+        if late && let Some(win) = self.win.as_mut() {
+            late_err.resize(m, None);
+            let (z, gaps) = (&self.zbuf, self.cfg.target_gaps);
+            win.snaps.absorb_late(&[lam_decay, sel_lam], |snap, f| {
+                snap.absorb(z, y, &late_err, weight / f[0], weight / f[1], gaps);
+            });
+        }
         self.acc
             .learn(&self.zbuf, y, lam_decay, weight, self.cfg.target_gaps);
+        if late {
+            self.acc.forget_runs();
+        }
         own_first =
             own_first || (!holds && self.reaches_floor(y, weight, &sizes.pre, &mut sizes.now));
         self.kish.put(kish);

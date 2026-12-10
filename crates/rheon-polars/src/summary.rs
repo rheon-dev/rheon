@@ -731,7 +731,7 @@ pub struct SummaryRow<'a> {
     pub refit_given_up: u64,
     /// Under `label_clock`, the rows accepted with a null label time, and
     /// the held rows dropped unlearned (task 341); 0 elsewhere.
-    pub labels: (u64, u64),
+    pub labels: (u64, u64, u64),
     /// Under a delay, the largest age at which a held row was learned since
     /// the bank was built or loaded, in clock units (task 672); `None`
     /// before the first such row.
@@ -770,7 +770,7 @@ pub fn counts(name: &str, values: impl IntoIterator<Item = Option<u64>>) -> Colu
 /// `rows_processed`, `rows_skipped`, `rows_learned`, `rows_zero_weight`,
 /// `weight_sum`, `clock_min`, `clock_max`, `clock_last`, `session_changes`,
 /// `clock_backwards`, `resets`, `solve_failures`, `refit_given_up`,
-/// `labels_missing`, `labels_dropped`, `label_max_age`, and the readiness
+/// `labels_missing`, `labels_dropped`, `labels_outside_window`, `label_max_age`, and the readiness
 /// statistics (docs/WARMUP-AND-CONVERGENCE.md §3): `settled_frac`,
 /// `weight_sum_settled`, `error_inflation`, `support_coef_min`,
 /// `support_coef_min_feature` and `n_coef`. Every count is an `Int64`
@@ -829,6 +829,10 @@ pub fn summary_frame(
         ),
         counts("labels_missing", rows.iter().map(|r| Some(r.labels.0))),
         counts("labels_dropped", rows.iter().map(|r| Some(r.labels.1))),
+        counts(
+            "labels_outside_window",
+            rows.iter().map(|r| Some(r.labels.2)),
+        ),
         Column::new(
             "label_max_age".into(),
             rows.iter()

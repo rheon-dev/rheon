@@ -74,6 +74,41 @@ functions or window operators, outside the `Moves:` grammar.
   `ewridge.*`, `lasso.*`, `ar.*`, `vector_ar.*`, `ew_cov.*`, `ew_class.*`,
   `marginal.weight_sum`, `marginal.withheld_reason`, `spectral.*`.
 
+- **Under `label_clock`, a window holds a row by its own clock** (PLAN
+  670). Rows are learned in the order their labels come, and where delays
+  differ a row can be learned after rows younger than it. A window took
+  such a row in at its label time and kept it for `window_size` after that,
+  so a row predicted could read rows older than the window by their delay.
+  Now every model that takes a window takes a late row in at its own age,
+  as if it had been learned in its place: the models that keep their
+  window's rows insert it by its clock, and the ones that cut their window
+  from snapshots of their sums add it to each snapshot younger than it. It
+  leaves the window when its own age reaches `window_size`. With one shared
+  delay, `embargo` and a `label_clock` of `clock + delay` give the same
+  outputs to the bit again, window or not. A row whose label comes when the
+  row is already `window_size` old never enters the fit: it is scored as
+  served, its residual still reaches the residual diagnostics, and
+  `summary()` counts it in a new column, `labels_outside_window`. Where how
+  late a label comes depends on the target, the fit leans toward the
+  targets that come fast, as it does under a `half_life`. A state saved
+  before this release keeps the window it holds, keyed by label time, until
+  those rows leave it, and is this build's own from there (measured on the
+  release probe's window of 40: predictions within 0.38 of `1 + |v|` for
+  its first 40 rows, within 1.5e-14 after). `explain()` no longer lists the
+  window under `label_clock` as a departure. Moves: `ewridge.*`,
+  `lasso.*`, `ar.*`, `vector_ar.*`, `ew_cov.*`, `ew_class.*`,
+  `marginal.*`, `spectral.*`, `krls.*`, `expectile.*`, `isotonic.*`,
+  `ddsketch.*`, `corrchange.*`.
+
+- **`realized`, `power_variation` and a `marginal` with `window_lags=True`
+  refuse `label_clock`** (PLAN 670), naming `embargo` as the way to delay
+  them. Each pairs a row with the rows next to it in the order they are
+  learned (a return with the one before it, a lag with its predecessor), so
+  under labels that come out of row order the pairs would be of rows that
+  were never next to each other. Under one shared delay, `embargo` learns
+  rows in their own order and gives what the spec meant. A spec of 2.1.0
+  with one of these under `label_clock` no longer builds.
+
 - **A `window_size` no longer than `embargo` is refused when the bank is
   built** (PLAN 687), for every model that takes a window, with a message
   that says to lengthen the window past the embargo. A row is learned once
@@ -1853,6 +1888,18 @@ functions or window operators, outside the `Moves:` grammar.
   refit).
 
 ### Performance
+
+- **A row learned out of its own order costs a little more under a window**
+  (PLAN 670): under `label_clock` with a `window_size`, a row whose label
+  comes after those of younger rows is added to each snapshot of the
+  window's sums younger than it, or inserted by its clock among the
+  window's kept rows. A row learned in its own order costs nothing more.
+  Measured on an Apple M4 Pro (one thread, the least of 3 runs, load about
+  2): `ewridge` at 10 features, a snapshot each row, over 200,000 rows, 5.8
+  to 6.4 us a row with delays drawn from 0 to 39 rows against 1.2 to 1.5 us
+  under one shared delay of 20, about 0.35 us for each snapshot a late row
+  passes. No cadence is added by default: a coarser `snapshot_every` passes
+  fewer snapshots.
 
 - **The Hoeffding trees keep a squared-weight sum for Kish's effective
   size** (PLAN 606): 8 bytes per class per active classifier leaf

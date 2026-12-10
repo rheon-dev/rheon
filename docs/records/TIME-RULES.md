@@ -65,8 +65,9 @@ row 1 (10) and row 2 (100). Labels are known at `t + 0.5`, except row 1's at 3.5
 | 7 | 0 to 6 | 4, 5, 6 | 3, 0.0 | 6, 18.33 |
 
 Row 1 is learned late, at 3 old: it is in the fit at row 4 and gone at row 5. Row 2 is learned at
-5 old and never enters. Today a window keeps a row by its label time, so row 7 is predicted from
-six rows in a 4-unit window, three of them 4, 5 and 6 old.
+5 old and never enters. Until PLAN 670 a window kept a row by its label time, so row 7 was
+predicted from six rows in a 4-unit window, three of them 4, 5 and 6 old; since 670 it is
+predicted from the rows the table names.
 
 With `embargo=2` in place of the label times, row 7 has learned rows 0 to 5, and the fit holds
 rows 4 and 5. Today `krls` holds those 2 and `ewridge` holds 4 (rows 2 to 5). With no delay the fit

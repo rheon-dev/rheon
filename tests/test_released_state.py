@@ -143,6 +143,7 @@ PARAMETER_INTRODUCED = {
     "kalman_square_root": "2.1.0",
     "hmm_factor": "2.1.0",
     "huber_refit_span": "2.1.0",
+    "ridge_label_window": "1.5.0",
 }
 
 
@@ -657,6 +658,70 @@ DECLARED.update(
         for name in ("ridge_window", "ridge_both", "lasso_window")
     }
 )
+
+
+#: Rule 5's fifty-eighth exception (the user's, 2026-12-10; PLAN 670): under
+#: `label_clock` a window holds a row by its own clock, not its label time.
+#: A file of 2.1.0 or older keyed its window by label time and cannot be
+#: re-keyed (a snapshot holds sums, not its rows' times), so it keeps what it
+#: holds, trimmed as if those stamps were row times, and is this build's own
+#: once every inherited stamp has left the window. Held to this build's own
+#: continuation from both halves: the fields that read the window
+#: (`LABEL_WINDOW_FIT`) within the bound here, relative to ``1 + |v|``, on a
+#: leading run of rows and within `GOLDEN` after it; every other field to
+#: `GOLDEN` (`settled_frac` of 2.0.0 and older within `ZERO_WEIGHT_WITHIN`,
+#: that exception's). Measured on macOS arm64, 2026-12-10, over 1.5.0 (the
+#: first with `label_clock`) to 2.1.0: 0.38 in `pred_y`, 0.24 in `resid_y`,
+#: 0.31 in `weight_sum`, all on rows 1 to 40 of the 200; 1.5e-14 after. A
+#: release's own continuation keeps its label-time window for good, so it
+#: is no reference here (0.88 in `pred_y` at the stream's end).
+LABEL_WINDOW: dict[str, float] = {"ridge_label_window": 0.40}
+#: The fields of a `LABEL_WINDOW` spec that read its window, by prefix.
+LABEL_WINDOW_FIT = ("pred_", "resid_", "weight_sum")
+DECLARED.update(
+    {
+        (name, "2.1.0"): "the next release, Changed: under `label_clock` a window holds "
+        "a row by its own clock"
+        for name in LABEL_WINDOW
+    }
+)
+
+
+def _label_window(mine: pl.DataFrame, ours: pl.DataFrame, name: str, version: str) -> list[str]:
+    """A released `label_clock` file's rows against this build's own
+    continuation (`LABEL_WINDOW`): the window's fields within the bound on a
+    leading run of rows and within `GOLDEN` after it, every other field
+    within `GOLDEN`."""
+    mine, ours = _plain(mine), _plain(ours)
+    out = []
+    bound = LABEL_WINDOW[name]
+    run = 0
+    for c in ours.columns:
+        field = c.split(".", 1)[-1]
+        if not (ours[c].dtype.is_float() or isinstance(ours[c].dtype, pl.List)):
+            if not mine[c].equals(ours[c]):
+                out.append(f"{c} parts from this build's own")
+            continue
+        gap, _ = _gaps(mine[c], ours[c])
+        if field == "settled_frac" and _version(version) <= _version("2.0.0"):
+            if gap.max() > ZERO_WEIGHT_WITHIN:
+                out.append(f"{c} parts by {gap.max():.1e}")
+            continue
+        if not field.startswith(LABEL_WINDOW_FIT):
+            if gap.max() > GOLDEN:
+                out.append(f"{c} parts by {gap.max():.1e}, a field that reads no window")
+            continue
+        if gap.max() > bound:
+            out.append(f"{c} parts by {gap.max():.1e}, over {bound}")
+        past = np.flatnonzero(gap > GOLDEN)
+        run = max(run, int(past[-1]) + 1 if past.size else 0)
+    # The inherited stamps leave the window within its 40 clock units: a
+    # run at the stream's start, well short of the stream.
+    if run == 0:
+        out.append(f"{name}: no row parts, so nothing was inherited")
+    elif run >= mine.height // 4:
+        out.append(f"{name}: the window parts from this build's own up to row {run}")
+    return out
 
 
 def _cut_at_read(mine: pl.DataFrame, ours: pl.DataFrame, name: str) -> list[str]:
@@ -1272,6 +1337,7 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
         "row_weight": 0,
         "kish": 0,
         "cut_at_read": 0,
+        "label_window": 0,
     }
     for name in names:
         specs = [built[r] for r in work[name]] + [built[name]]
@@ -1324,6 +1390,25 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
             if kish:
                 used["kish"] += 1
                 wrong[f"{name}.{table}"] = _kish_from_load(mine, want, table == "rows")
+                continue
+            if name in LABEL_WINDOW and _version(version) <= _version("2.1.0"):
+                # Under the row-time window (`LABEL_WINDOW`): as this build
+                # goes on from both halves, the window's first rows aside.
+                if own_rows is None:
+                    used["label_window"] += 1
+                    own = rp.ModelBank(specs)
+                    own.fit_predict(probe.stream().head(probe.HALF))
+                    own_rows = {
+                        "rows": own.fit_predict(second).select(name),
+                        **probe.tables(own, name),
+                    }
+                wrong[f"{name}.{table}"] = (
+                    _label_window(mine, own_rows["rows"], name, version)
+                    if table == "rows"
+                    else _differences(
+                        mine, own_rows[table], against="this build's own", within=GOLDEN
+                    )
+                )
                 continue
             if name in CUT_AT_READ and _version(version) == _version("2.1.0"):
                 # Under the new cut (`CUT_AT_READ`): as this build goes on
@@ -1441,6 +1526,8 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
     assert bool(used["restart"]) == bool(restarted), used
     cut = [n for n in names if n in CUT_AT_READ and _version(version) <= _version("2.1.0")]
     assert used["cut_at_read"] == len(cut), used
+    keyed = [n for n in names if n in LABEL_WINDOW and _version(version) <= _version("2.1.0")]
+    assert used["label_window"] == len(keyed), used
     reread = [n for n in names if _read_at_the_row(n, version)]
     assert used["row_weight"] == len(reread), used
     wrong = {k: v for k, v in wrong.items() if v}

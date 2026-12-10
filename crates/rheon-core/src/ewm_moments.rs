@@ -1469,8 +1469,12 @@ impl EwmMoments {
                 }
             }
             Some(now) => {
-                self.bufs[i].vals.push_back(v);
-                self.bufs[i].stamps.push_back(now);
+                // In stamp order: a row learned after younger ones (PLAN
+                // 670) goes among them.
+                let b = &mut self.bufs[i];
+                let at = crate::window::stamp_slot(&b.stamps, now);
+                crate::window::insert_run(&mut b.vals, at, [v]);
+                crate::window::insert_run(&mut b.stamps, at, [now]);
                 let drop = self.lag_drops(i, now);
                 let b = &mut self.bufs[i];
                 b.vals.drain(..drop);
@@ -1508,6 +1512,31 @@ impl EwmMoments {
         let span = self.cfg.window_clock;
         let rows = self.cfg.window_rows;
         let r = self.ring.as_mut().expect("a window keeps a ring");
+        if let (Some(_), Some(now)) = (span, now)
+            && crate::window::stamp_slot(&r.stamps, now) < r.stamps.len()
+        {
+            // A row learned after rows younger than it (PLAN 670): kept
+            // among them, in stamp order, so it leaves by its own time. It
+            // takes no decay from the row before it, and its weight is
+            // stored as the one the decays of the rows after it, and those
+            // pending, bring to `w` now; those rows' own are as they were.
+            // The rows after it are numbered one on, so the stacks are begun
+            // again from the window's first row.
+            let at = crate::window::stamp_slot(&r.stamps, now);
+            let after: f64 = (at..r.stamps.len())
+                .map(|n| r.vals[n * stride])
+                .product::<f64>()
+                * r.pending;
+            let kept = w / after;
+            if after > 0.0 && kept.is_finite() {
+                let row = [1.0, kept].into_iter().chain(z.iter().copied());
+                crate::window::insert_run(&mut r.vals, at * stride, row);
+                crate::window::insert_run(&mut r.stamps, at, [now]);
+                r.flip = r.first;
+                self.stacks = Stacks::default();
+            }
+            return;
+        }
         r.vals.push_back(r.pending * lam);
         r.vals.push_back(w);
         r.vals.extend(z.iter().copied());

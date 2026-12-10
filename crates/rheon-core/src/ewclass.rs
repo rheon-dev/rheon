@@ -1673,7 +1673,32 @@ impl OnlineModel for EwClass {
         // The snapshot is every class's moments as they stand *before* this
         // row, decayed to this row's clock, so subtracting it later retains
         // this row and everything after; keyed by the row's stamp (task 175).
-        if let Some(win) = self.win.as_mut() {
+        let late = self.win.as_ref().is_some_and(|w| w.snaps.next_is_late());
+        if let Some(win) = self.win.as_mut().filter(|_| late) {
+            // A row older than the newest snapshot, learned when its label
+            // came (PLAN 670): its class takes it in every snapshot younger
+            // than it, with no step.
+            let mut from = None;
+            let own = win.snaps.absorb_late(&[lam], |snap, f| {
+                let Some(c) = label else { return };
+                let w = weight / f[0];
+                if let Some(m) = snap.classes.get_mut(c) {
+                    from.get_or_insert(m.rows);
+                    m.absorb(x, w);
+                } else if let Some(m) = snap.diag_classes.get_mut(c) {
+                    from.get_or_insert(m.rows);
+                    m.absorb(x, w);
+                }
+                snap.n_eff += w;
+            });
+            self.factors.invalidate_all();
+            if let (Some(c), Some(firsts)) = (label, win.firsts.as_mut())
+                && let Some(first) = firsts.get_mut(c)
+            {
+                let at = win.snaps.product(0).unwrap_or(crate::window::Product::ONE);
+                first.absorb_late(from.flatten(), own.then_some((weight, at)));
+            }
+        } else if let Some(win) = self.win.as_mut() {
             // Built inside the closure so the per-class snapshot is only
             // formed on the rows `offer` keeps, not on every row (review
             // 2026-09-18, P1).
@@ -1727,6 +1752,9 @@ impl OnlineModel for EwClass {
                     st.kish = cov.n_kish();
                 } else {
                     cov.update(x, lam, weight);
+                }
+                if late {
+                    cov.forget_runs();
                 }
                 // The one matrix this row moved.
                 self.factors.invalidate(c);

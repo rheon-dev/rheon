@@ -160,8 +160,8 @@ def explain_spec(spec: dict[str, Any]) -> str:
         line = f"  window_size {_span(window)}   the learned rows of age {edge} {_span(window)}"
         if source == "label_clock":
             line += (
-                "; in this version a row stays in the window for window_size after its "
-                f"label time, not after its {t}"
+                "; a row whose label comes once it is that old is never learned "
+                "(summary's labels_outside_window)"
             )
         lines.append(line)
     if delayed:

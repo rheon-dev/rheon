@@ -2034,6 +2034,78 @@ fn label_run(bytes: &[u8], input: &DataFrame) -> Ran {
     ))
 }
 
+/// The specs of `bank_label_window` (schema 73, PLAN 670): windows under
+/// `label_clock` on the rows of `bank_label_clock`, whose labels come 0 to
+/// 20 after their rows, so rows are learned out of their own order all
+/// through the stream. A running-sum window (`ewridge`) takes each late row
+/// into the snapshots younger than it, and a row-keeping one (`krls`) keeps
+/// it among them; under a window of 10 some labels come after their row
+/// has left it, never learned, and counted (`labels_outside_window`, a
+/// count the state keeps only above 0).
+fn label_window_specs() -> Vec<Spec> {
+    [
+        r#"{"name": "sums", "model": {"type": "ewridge", "window_size": 10.0}, "targets": ["y"], "features": ["x0", "x1"], "clock": "t", "half_life": 30.0, "gap_cap": 50.0, "weight": "w", "label_clock": "avail", "emit_sigma": true}"#,
+        r#"{"name": "rows", "model": {"type": "krls", "window_size": 16.0}, "targets": ["y"], "features": ["x0", "x1"], "clock": "t", "gap_cap": 50.0, "label_clock": "avail"}"#,
+    ]
+    .iter()
+    .map(|text| serde_json::from_str(text).unwrap_or_else(|e| panic!("{text}: {e}")))
+    .collect()
+}
+
+fn label_window_first() -> (Vec<u8>, DataFrame) {
+    let df = label_frame();
+    let mut bank = Bank::new(label_window_specs()).unwrap();
+    bank.fit_predict(&df.slice(0, LABEL_SPLIT)).unwrap();
+    let summary = bank.summary(0, None).unwrap();
+    let outside = summary
+        .column("labels_outside_window")
+        .unwrap()
+        .i64()
+        .unwrap();
+    assert!(
+        outside.get(0).unwrap() > 0,
+        "a label after its row left at the save"
+    );
+    (
+        bank.save_bytes().unwrap(),
+        df.slice(LABEL_SPLIT as i64, LABEL_N - LABEL_SPLIT),
+    )
+}
+
+fn label_window_run(bytes: &[u8], input: &DataFrame) -> Ran {
+    let mut bank = Bank::load_bytes(bytes, Some(&label_window_specs()))?;
+    let again = bank.save_bytes()?;
+    let cols = bank.fit_predict(input).map_err(|e| e.to_string())?;
+    let out = DataFrame::new(input.height(), cols).map_err(|e| e.to_string())?;
+    let summary = bank.summary(0, None)?;
+    Ok((
+        again,
+        vec![("fit_predict".into(), out), ("summary".into(), summary)],
+    ))
+}
+
+/// Hard rule 5: the count of labels that came after their row left the
+/// window, kept only above 0, is frozen above 0 in `bank_label_window`.
+#[test]
+fn the_label_window_fixture_freezes_its_count() {
+    if regenerating() {
+        return;
+    }
+    let f = frozen::ALL
+        .iter()
+        .find(|f| f.name == "bank_label_window")
+        .expect("the fixture");
+    let v = rmpv::decode::read_value(&mut unhex(f.state).as_slice()).unwrap();
+    let mut all = Vec::new();
+    leaves(&v, "", &mut all);
+    assert!(
+        all.iter().any(
+            |(p, v)| p.ends_with(".labels_outside_window") && v.as_u64().is_some_and(|n| n > 0)
+        ),
+        "bank_label_window holds no count above 0"
+    );
+}
+
 /// The specs of the twelfth bank file, `bank_conformal_auto` (schema 67,
 /// task 342b): a conformal interval under `conformal_rate = "auto"` on rows
 /// held for their label times, past its warm start at the save, so its
@@ -3312,6 +3384,11 @@ fn kinds() -> Vec<Kind> {
             name: "bank_conformal_auto",
             first: auto_first,
             run: auto_run,
+        },
+        Kind {
+            name: "bank_label_window",
+            first: label_window_first,
+            run: label_window_run,
         },
         Kind {
             name: "bank_drift_kinds",
@@ -5506,11 +5583,17 @@ const CONTINUES_WITHIN: &[Within] = &[
 const COV_FIELDS: &[&str] = &["corr_", "cov_"];
 
 /// The columns a frozen frame has gained since a kept schema: `summary()`'s
-/// counts of labels missing and dropped (schema 67, task 341) and
+/// counts of labels missing and dropped (schema 67, task 341), of labels
+/// that came after their row left the window (PLAN 670), and
 /// `label_max_age` (task 672), which a kept
 /// fixture's frame was written without. A kept frame takes each from the
 /// current fixture's frame of the same name, where that has it.
-const ADDED_SINCE: &[&str] = &["labels_missing", "labels_dropped", "label_max_age"];
+const ADDED_SINCE: &[&str] = &[
+    "labels_missing",
+    "labels_dropped",
+    "labels_outside_window",
+    "label_max_age",
+];
 
 /// `want` with a `corrchange` spec's `flag` (and `n_flagged`) null on every
 /// row where `got`'s `stat` or `crit` is: no verdict where nothing was

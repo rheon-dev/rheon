@@ -3194,9 +3194,28 @@ impl crate::OnlineModel for CorrChange {
                 if self.ring.is_empty() {
                     self.first = key;
                 }
-                self.ring.push_back(row);
-                if let Some(now) = key {
-                    self.keys.push_back(now);
+                // In stamp order: a row learned after younger ones (PLAN
+                // 670) goes among them, and leaves the windows by its own
+                // time.
+                match key {
+                    Some(now) if self.keys.len() == self.ring.len() => {
+                        let at = crate::window::stamp_slot(&self.keys, now);
+                        // The windows run from their oldest row.
+                        if self
+                            .first
+                            .is_none_or(|f| now.cmp_span(f, 0.0) == std::cmp::Ordering::Less)
+                        {
+                            self.first = Some(now);
+                        }
+                        crate::window::insert_run(&mut self.ring, at, [row]);
+                        crate::window::insert_run(&mut self.keys, at, [now]);
+                    }
+                    _ => {
+                        self.ring.push_back(row);
+                        if let Some(now) = key {
+                            self.keys.push_back(now);
+                        }
+                    }
                 }
                 self.ring_rows += 1;
                 if key.is_none() {
