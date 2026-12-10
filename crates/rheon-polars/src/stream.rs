@@ -284,6 +284,7 @@ impl HeldBreak {
 mod held_rows;
 pub use held_rows::{HeldPreds, HeldRows};
 mod drain;
+mod known_clock;
 mod label_delay;
 pub use label_delay::{HELD_PRIOR_FROM_SCHEMA, PendingRow, give_old_held_rows_no_prior};
 use label_delay::{LabelRun, held_kind, held_peak};
@@ -696,6 +697,14 @@ pub struct Persisted {
     /// Not written while 0.
     #[serde(default, skip_serializing_if = "is_zero_u64")]
     pub labels_dropped: u64,
+    /// Under a delay (`embargo`, `label_clock`, a formula target), the
+    /// largest age at which a held row was learned, in clock units on the
+    /// capped clock: from the row's own stamp to that of the row whose
+    /// prediction it was learned before (task 672, schema 73). What
+    /// `summary()` reports as `label_max_age`. Not written while `None`, so
+    /// no state without a delay, or before its first release, moves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label_max_age: Option<f64>,
 }
 
 fn is_zero_u64(v: &u64) -> bool {
@@ -1688,6 +1697,7 @@ impl Stream {
                 label_newest: None,
                 labels_missing: 0,
                 labels_dropped: 0,
+                label_max_age: None,
             },
             min_weight: gate_floors(spec),
             models,
@@ -2613,6 +2623,7 @@ impl Stream {
             labels.as_mut(),
             // The copy's held rows are read for their clock alone.
             None,
+            &mut None,
         );
         // A reset rebuilds each instance's model and its residual ring, as
         // `Instance::reset` does, so their shadows start empty.
@@ -2877,6 +2888,7 @@ impl Stream {
             keep_cuts.then_some(&mut front_cuts),
             labels.as_mut(),
             label_delay::HeldPrior::of(spec, prior_in),
+            &mut self.persisted.label_max_age,
         );
         if self.embargo.is_some() {
             self.held_peak = held_peak(held_before, &plans);
@@ -3056,6 +3068,8 @@ impl Stream {
             }
             if spec.emit_clocks && plan.emit && plan.accept {
                 out.scored_clock[plan.ri] = plan.clock;
+                out.known_clock[plan.ri] =
+                    self.known_clock(spec, plan.clock, label.and_then(|l| l.at(plan.i)));
                 // A row a fresh stream scores reads a fresh stream's clock
                 // of rows learned: none (review 2026-11-23, STRM-2).
                 out.learned_clock[plan.ri] = if plan.zero == Weightless::Fresh {
@@ -3295,6 +3309,9 @@ impl Stream {
             // scores reads that stream's, none (review 2026-11-23, STRM-2).
             if spec.emit_clocks && accept {
                 out.scored_clock[ri] = plan.clock;
+                // `predict` reads no label time, so a `label_clock` row's is
+                // not shown.
+                out.known_clock[ri] = self.known_clock(spec, plan.clock, None);
                 out.learned_clock[ri] = if class == fresh {
                     None
                 } else {

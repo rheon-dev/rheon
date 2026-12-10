@@ -264,6 +264,20 @@ pub(super) fn scored_step(
 
 /// A place in the buffer as a plan carries it: four bytes, which a group's
 /// held rows never outgrow -- each is a row of features held in memory.
+/// Raise `max_age` to the age of a row stamped `then` learned before the
+/// row stamped `now` is predicted: the capped clock between the two
+/// ([`Stamp::since`]). A stamp missing on either side, which only a skipped
+/// row has, counts nothing.
+#[inline]
+fn note_age(max_age: &mut Option<f64>, now: Option<Stamp>, then: Option<Stamp>) {
+    if let (Some(now), Some(then)) = (now, then) {
+        let age = now.since(then);
+        if max_age.is_none_or(|m| age > m) {
+            *max_age = Some(age);
+        }
+    }
+}
+
 fn held_index(at: usize) -> u32 {
     u32::try_from(at).expect("fewer than 2^32 rows held in one group")
 }
@@ -460,6 +474,10 @@ impl Stream {
         // Under a column `coef_prior`, each row's own value, kept with the
         // row it is held with (task 626); `None` elsewhere.
         prior: Option<HeldPrior<'_>>,
+        // The largest age at which a held row has been learned, on the
+        // capped clock, from its own stamp to the stamp of the row whose
+        // prediction it is learned before (task 672, `label_max_age`).
+        max_age: &mut Option<f64>,
     ) -> Vec<PendingRow> {
         if embargo.is_none() && formulas.is_none() && labels.is_none() {
             return Vec::new();
@@ -616,6 +634,8 @@ impl Stream {
                 continue;
             }
             if let Some(lr) = labels.as_deref_mut() {
+                let before = released.len();
+                let now = plan.stamp;
                 Self::hold_for_label(
                     lr,
                     pending,
@@ -626,6 +646,9 @@ impl Stream {
                     targets,
                     (&mut released, &mut out),
                 );
+                for row in &released[before..] {
+                    note_age(max_age, now, row.stamp);
+                }
                 continue;
             }
             if !plan.reset {
@@ -635,6 +658,7 @@ impl Stream {
                     r.resolved && embargo.is_none_or(|e| e.passed(now, r.arrived))
                 }) {
                     resolved = resolved.saturating_sub(1);
+                    note_age(max_age, plan.stamp, row.stamp);
                     released.push(row);
                     out.push(replay(
                         released.len() - 1,

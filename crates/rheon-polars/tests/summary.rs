@@ -398,6 +398,8 @@ fn summary_and_describe_are_the_frame_s_numbers() {
                 // Under `label_clock` (task 341); 0 elsewhere.
                 "labels_missing",
                 "labels_dropped",
+                // Under a delay (task 672); null elsewhere.
+                "label_max_age",
                 // The readiness statistics (docs/WARMUP-AND-CONVERGENCE.md §3).
                 "settled_frac",
                 "weight_sum_settled",

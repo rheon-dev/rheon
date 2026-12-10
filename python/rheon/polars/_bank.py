@@ -557,6 +557,136 @@ class ModelBank:
         """
         return bool(self._native.is_broken)
 
+    def explain(self) -> str:
+        """Say, for each spec, when a row is predicted, known, learned and aged.
+
+        Use it to check the times a spec will read before a run, in the
+        spec's own column names and units. It reads the specs alone, no data.
+
+        .. rubric:: Returns
+
+        A string with one block per spec, in spec order. Each block names
+        the spec's model, clock and group, then gives one line for each of
+        these:
+
+        - *predicted at*: the row's own clock value. A prediction reads only
+          rows learned before it.
+        - *target known at*: when the row's target may be used, its clock
+          plus the ``embargo``, its ``label_clock`` value, or its clock with
+          no delay.
+        - *learned*: just before the first row of weight above 0 at or past
+          that time is predicted.
+        - *age*: the clock from a learned row to the row predicted, a step
+          longer than ``gap_cap`` counted as ``gap_cap``.
+        - *decay* and *window_size*: the weight and the window each read the
+          age, and nothing else. The block says where a model departs from
+          this in this version.
+        - *diagnostics*, *prior_from* and a ``seqtest``'s sides, where set.
+
+        .. rubric:: Examples
+
+        .. code-block:: python
+
+            spec = rp.spec.ewridge("m", targets=["y"], features=["x"], clock="t",
+                                   gap_cap=60.0, half_life=30.0, embargo=5.0)
+            print(rp.ModelBank([spec]).explain().splitlines()[2])
+
+        .. code-block:: text
+
+              target known at  t + 5   (embargo)
+
+        .. rubric:: See also
+
+        - :meth:`check_lookahead`, which checks the same times on your data.
+        - `Time and decay
+          <https://github.com/rheon-dev/rheon/blob/main/docs/explanation/time-and-decay.md>`_,
+          the rules for time that every spec follows.
+        """
+        from rheon._times import explain
+
+        return explain(self._specs)
+
+    def check_lookahead(
+        self,
+        frame: pl.DataFrame | pl.LazyFrame,
+        *,
+        n: int = 20,
+        seed: int | None = 0,
+    ) -> pl.DataFrame:
+        """Check on your own data that no prediction uses a target before it is known.
+
+        Use it once on a sample of a stream, to check the whole wiring of a
+        bank: every spec, its groups, its delays, and the specs that read
+        another. It builds a model bank that starts with nothing learned from
+        this bank's specs, runs ``frame`` through it, then, for each of ``n``
+        rows drawn from ``frame``, changes that row's targets and runs it
+        again. A change to a target may move no output on a row before the
+        target's known time, and no field of the row itself but the ones
+        formed from its target (its residual, and the fit after it learns
+        the row). This bank is not changed.
+
+        It costs ``n + 1`` runs over ``frame``, so give it a sample of the
+        stream, a few thousand rows.
+
+        .. rubric:: Parameters
+
+        ``frame``
+            The rows, a ``DataFrame`` or a ``LazyFrame``, as this bank would
+            be fed them.
+        ``n``
+            How many rows to change, one at a time, drawn among the rows
+            with a usable numeric target. Default 20.
+        ``seed``
+            The seed of the draw, as Polars' ``sample`` takes it. Default 0.
+
+        .. rubric:: Returns
+
+        A ``DataFrame`` with one row per spec and row changed:
+
+        ``spec``
+            The spec's name.
+        ``row``
+            The changed row's index in ``frame``.
+        ``known_clock``
+            When that row's target is known, as ``emit_clocks`` writes it.
+        ``first_moved_clock``
+            The clock of the first other row whose output moved, or null
+            where none did.
+        ``ok``
+            Whether nothing moved before ``known_clock``, and no field of
+            the changed row that is known at its own clock moved.
+
+        .. rubric:: Notes
+
+        It changes the target columns named by the specs: numeric ones, by
+        adding ``1 + |y|``. A formula target, which the bank derives from
+        rows after the one it sits on, is not changed, and its spec is not
+        listed. What it cannot see is a target known later than its spec
+        says: a column of forward returns given as a target with no
+        ``embargo`` reads as known at its row. Build a forward target as a
+        formula target, which carries its own known time, or compare
+        ``known_clock - scored_clock`` with the horizon the target was built
+        over.
+
+        .. rubric:: Examples
+
+        .. code-block:: python
+
+            spec = rp.spec.ewridge("m", targets=["y"], features=["x"], clock="t",
+                                   gap_cap=60.0, half_life=30.0, embargo=5.0)
+            rows = pl.DataFrame({"t": [float(i) for i in range(200)],
+                                 "x": [float(i % 7) for i in range(200)],
+                                 "y": [float(i % 5) for i in range(200)]})
+            print(rp.ModelBank([spec]).check_lookahead(rows, n=5)["ok"].all())
+
+        .. code-block:: text
+
+            True
+        """
+        from rheon._times import check_lookahead
+
+        return check_lookahead(self._specs, frame, n=n, seed=seed, threads=self.threads)
+
     def __repr__(self) -> str:
         names = ", ".join(repr(s["name"]) for s in self._specs)
         n_groups = max(self._native.group_counts(), default=0)
@@ -2340,6 +2470,18 @@ class ModelBank:
             ``labels_dropped`` counts the rows held for their ``label_clock``
             time and dropped, by ``held_overflow="drop_oldest"`` or by a clock
             that reset the model. 0 on every other spec.
+        ``label_max_age``
+            Under ``embargo``, ``label_clock`` or a formula target, the
+            largest age at which a held row was learned: the clock from the
+            row to the row whose prediction it was learned before, a step
+            longer than ``gap_cap`` counted as ``gap_cap``, in clock units
+            (seconds on a temporal clock), as a ``Float64``. Under one
+            ``embargo`` it is the delay or a step more; under ``label_clock``
+            it says how old the slowest target was when it arrived, against
+            the spec's ``window_size`` and ``half_life``. Rows released at
+            the end of a stream by advancing the clock past them are not
+            counted. Null with no delay, and before the first held row is
+            learned.
         ``settled_frac``
             How far the first instance (the part of the model that fits the
             spec's first half-life) has come toward its steady state under

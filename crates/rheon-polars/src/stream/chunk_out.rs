@@ -97,9 +97,11 @@ pub struct ChunkOut {
     /// written on every scored row (empty when `emit_dfbetas` is false).
     pub dfbetas: Vec<Vec<Option<Vec<f64>>>>,
     /// `n_rows` each under `emit_clocks`, else empty: the row's own clock,
-    /// and the newest learned row's when it was scored (task 152).
+    /// and the newest learned row's when it was scored (task 152), and when
+    /// its target is known (task 672).
     pub scored_clock: Vec<Option<ClockValue>>,
     pub learned_clock: Vec<Option<ClockValue>>,
+    pub known_clock: Vec<Option<ClockValue>>,
     /// `kalman`'s fixed-lag smoother under `smooth_lag` without delayed
     /// learning, else empty: the smoothed coefficients and (under
     /// `emit_smoothed_se`) their standard errors, `[model][row]` on the rows
@@ -253,6 +255,7 @@ impl ChunkOut {
             dfbetas: Vec::new(),
             scored_clock: Vec::new(),
             learned_clock: Vec::new(),
+            known_clock: Vec::new(),
             smoothed_coef: Vec::new(),
             smoothed_se: Vec::new(),
             smoothed_for: Vec::new(),
@@ -438,6 +441,7 @@ impl ChunkOut {
         let clocks = if spec.emit_clocks { n_rows } else { 0 };
         fill(&mut self.scored_clock, clocks, None);
         fill(&mut self.learned_clock, clocks, None);
+        fill(&mut self.known_clock, clocks, None);
         if spec.smooth_lag().is_some() {
             let sm_list = spec.smoothed_is_list();
             let kalman_sm = if spec.is_kalman_smoother() {
@@ -560,6 +564,7 @@ impl ChunkOut {
             + cap(&self.reason)
             + cap(&self.scored_clock)
             + cap(&self.learned_clock)
+            + cap(&self.known_clock)
             + cap(&self.smoothed_for)
     }
 

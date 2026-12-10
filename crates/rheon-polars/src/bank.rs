@@ -3189,6 +3189,7 @@ impl Bank {
                         stream.persisted.labels_missing,
                         stream.persisted.labels_dropped,
                     ),
+                    label_max_age: stream.persisted.label_max_age,
                     readiness: Some(stream.readiness(&self.specs[spec])),
                     fits: !self.specs[spec].model.reads_every_row(),
                 }

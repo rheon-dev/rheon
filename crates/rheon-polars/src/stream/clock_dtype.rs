@@ -94,6 +94,21 @@ impl ClockDtype {
         }
     }
 
+    /// `v` rounded up to a whole unit of the column (task 672): a temporal
+    /// value's nanoseconds to the next millisecond, microsecond or day where
+    /// the column holds those, so a known time shown in the column's unit is
+    /// never before the instant it stands for. Any other value as it is.
+    pub fn ceil_to_unit(&self, v: ClockValue) -> ClockValue {
+        match v {
+            ClockValue::Ns(n) if self.is_temporal() => {
+                let per = self.ns_per_unit();
+                let up = n.div_euclid(per) + i64::from(n.rem_euclid(per) != 0);
+                up.checked_mul(per).map_or(v, ClockValue::Ns)
+            }
+            _ => v,
+        }
+    }
+
     /// Whether a chunk whose clock column is `now` reads its steps another
     /// way than this dtype, which the bank kept from its first chunk (task
     /// 200): an integer clock's steps are taken in integers and a float
