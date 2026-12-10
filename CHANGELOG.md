@@ -138,6 +138,26 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Added
 
+- **Arrow IPC streaming on `rheon` standard input and standard output (`ipc_stream`),
+  plus ClickHouse and kdb+ guides** (PLAN 483, PLAN 484): the `rheon` command
+  line adds `Format::IpcStream` (`ipc_stream`, `.arrows` extension) and
+  cross-platform `--input -` / `--output -` streaming over standard input and
+  standard output with zero new crates. Incoming Arrow IPC record batches are
+  decoded one message at a time (supporting uncompressed, LZ4, ZSTD, and
+  streams without a trailing EOS marker) and output batches are flushed
+  immediately with `LargeUtf8` strings (never `Utf8View`), keeping peak RSS
+  flat (`88.5` to `99.8 MiB` across `200k` to `4M` rows at `1.00M–1.09M rows/s`)
+  and bit-identical to the Parquet path. Under `--output -`, the summary and
+  readiness lines move to standard error (and are omitted under `--quiet`),
+  while seek-required formats (`parquet`, `ipc`) and missing formats on `-` are
+  refused cleanly. Added reader-facing guides
+  `docs/how-to/stream-from-clickhouse.md` (HTTP `ArrowStream`, `executable()` /
+  `ExecutablePool`, ordered Parquet with
+  `output_format_parquet_use_custom_encoder = 0`, and all four measured
+  ClickHouse 24.8 traps) and `docs/how-to/stream-from-kdb.md` (date-partitioned
+  HDB Parquet streaming with `save`/`load`, piped Arrow IPC, and ordering,
+  `2000-01-01` epoch, null-sentinel and CSV traps). Moves no output.
+
 - **Positive families (`"lognormal"`, `"gamma"`, `"weibull"`) and lattice
   `resolution` on `dist_fit`** (PLAN 610): `dist_fit` adds three
   positive-support families with fixed lower bound `loc = floc` (default

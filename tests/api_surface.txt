@@ -4248,11 +4248,11 @@
   rp.ops.ewm_sum(reverse=True).closed: both, left, none, right
   rp.ops.ewm_sum(reverse=True).partial: drop, keep, null
   withheld_reason: Categorical
-  toml.input_format: csv, ipc, ndjson, parquet
-  toml.output_format: csv, ipc, ndjson, parquet
+  toml.input_format: csv, ipc, ipc_stream, ndjson, parquet
+  toml.output_format: csv, ipc, ipc_stream, ndjson, parquet
   toml.output_layout: flat, struct
-  cli --input-format: csv, ipc, ndjson, parquet
-  cli --output-format: csv, ipc, ndjson, parquet
+  cli --input-format: csv, ipc, ipc_stream, ndjson, parquet
+  cli --output-format: csv, ipc, ipc_stream, ndjson, parquet
   cli --output-layout: flat, struct
 
 [toml keys]  # read from the refusal of a key the table has not got: a key added, renamed or removed is a diff here; the run config's keys need the CLI

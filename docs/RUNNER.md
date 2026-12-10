@@ -115,7 +115,10 @@ A script can tell how a run ended from its exit status:
 | 2 | could not parse its command line, such as a flag it does not know or a flag with its value missing. Standard error says what is wrong |
 
 **The summary goes to standard output, and everything else to standard
-error.** The summary is the lines a run prints when it ends, such as `wrote
+error, unless `--output -` writes data to standard output.** Under `--output -`,
+standard output carries pure data stream bytes; the summary and readiness lines
+go to standard error, or are omitted under `--quiet`. The summary is the lines
+a run prints when it ends, such as `wrote
 400 rows (1 chunk) to fitted.parquet` and `saved state to run.state`.
 After `wrote`, a spec whose groups ended the run not ready has a line of
 its own. It counts the groups whose last row was withheld, by
@@ -171,11 +174,11 @@ A flag given on the command line wins over its key in the TOML file:
 | flag | TOML key | what it does |
 |---|---|---|
 | `--config` | | the TOML file to read; required. A relative path inside it is read from its directory |
-| `--input` | `input` | the file to read |
-| `--output` | `output` | the file to write; refused together with `--no-output` |
+| `--input` | `input` | the file to read, or `-` for an Arrow IPC stream on standard input (needs `input_format = "ipc_stream"`) |
+| `--output` | `output` | the file to write, or `-` for standard output (needs `output_format` of `ipc_stream`, `csv` or `ndjson`); refused together with `--no-output` |
 | `--no-output` | `output` left out | write no per-row output; needs `save_state` or `closed_groups`, and is refused with `--predict` |
-| `--input-format` | `input_format` | how to read the input: `parquet`, `ipc`, `csv` or `ndjson`. The extension decides when it is not given |
-| `--output-format` | `output_format` | how to write the output, from the same four |
+| `--input-format` | `input_format` | how to read the input: `parquet`, `ipc`, `ipc_stream`, `csv` or `ndjson`. The extension decides when it is not given |
+| `--output-format` | `output_format` | how to write the output, from the same five |
 | `--output-layout` | `output_layout` | `struct` (the default) writes each spec as one output column; `flat` writes each of its fields as a `<spec>.<field>` column, as a CSV always is. Under `flat`, `--dry-run` names the output as `(parquet, flat)` |
 | `--chunk-size` | `chunk_size` | rows per chunk; 100,000 by default |
 | `--threads` | `threads` | the threads the bank runs on, a whole number from 1 to 1,024, or to the machine's core count where that is larger; left out, the bank's default number of threads, which `RHEON_MAX_THREADS` sets. The output is the same at any count |
@@ -211,9 +214,10 @@ from Python, where py-polars' reader takes the URL. A `file://` URL is read as
 the local path it names: `file:///data/x.parquet` is `/data/x.parquet`. A
 Windows path such as `C:\data\x.parquet` is a path, not a URL.
 
-Read and write any of the four formats. The extension decides, unless
-`--input-format` or `--output-format` names the format, and a file whose
-extension does not say needs one:
+Read and write any of the five formats. The extension decides
+(`.parquet`/`.pq`, `.ipc`/`.arrow`/`.feather`, `.arrows` for `ipc_stream`,
+`.csv`, `.ndjson`/`.jsonl`), unless `--input-format` or `--output-format` names
+the format, and a file whose extension does not say needs one:
 
 ```sh
 rheon --config job.toml --input today.csv --output scored.ndjson
@@ -224,6 +228,20 @@ rheon --config job.toml --input feed.dat --input-format ipc --output out.parquet
 wrote 400 rows (1 chunk) to scored.ndjson
 wrote 400 rows (1 chunk) to out.parquet
 ```
+
+**Pass `-` to stream over standard input and standard output.** Use `--input -`
+with `--input-format ipc_stream` to read an Arrow IPC stream batch by batch, and
+`--output -` with `--output-format` set to `ipc_stream`, `csv` or `ndjson` to
+write each chunk directly to standard output and flush it immediately. Seekable
+file formats (`parquet` and `ipc`) are refused on `-`, and `input = "-"` /
+`output = "-"` in a TOML file stay `-` rather than resolving against the file's
+directory. Under `ipc_stream`, strings and `withheld_reason` leave as standard
+Arrow `large_string` (never `string_view`), so ClickHouse, pyarrow and kdb+
+bridges read the output directly. When `--output -` is set, the summary and
+readiness lines move to standard error, and `--quiet` omits them so standard
+error stays empty on success. [Stream from
+ClickHouse](how-to/stream-from-clickhouse.md) and [Stream from
+kdb+](how-to/stream-from-kdb.md) show end-to-end piped runs.
 
 **A glob or a directory is read file by file, in the order of the paths as
 text.** `input = "parts/*.parquet"` reads every file the pattern matches,

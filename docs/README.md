@@ -39,6 +39,8 @@ mechanism.
 | [how-to/run-a-bank-from-the-command-line.md](how-to/run-a-bank-from-the-command-line.md) | you want to run a bank as a scheduled job with the `rheon` program and a TOML file, with no Python |
 | [how-to/hand-the-output-to-arrow.md](how-to/hand-the-output-to-arrow.md) | you want a bank's output in a library that is not Polars, such as pyarrow or DuckDB — how to export it with `fit_predict_arrow` and read each export once |
 | [how-to/feed-a-bank-from-a-database.md](how-to/feed-a-bank-from-a-database.md) | your rows live in DuckDB or behind an ADBC driver — how to fit a bank on a query's result, and the cursor traps to avoid |
+| [how-to/stream-from-clickhouse.md](how-to/stream-from-clickhouse.md) | your rows live in ClickHouse — how to stream `ArrowStream` over HTTP, run `rheon` inside `executable()`, export ordered Parquet safely, and avoid ClickHouse's ordering and wire-type traps |
+| [how-to/stream-from-kdb.md](how-to/stream-from-kdb.md) | your rows live in a kdb+ HDB or tick plant — how to stream date-partitioned Parquet or pipe Arrow IPC into `rheon`, and avoid kdb+'s ordering, epoch, null-sentinel and CSV traps |
 | [how-to/run-a-bank-in-pathway.md](how-to/run-a-bank-in-pathway.md) | you run a Pathway pipeline — how to wrap a bank in an operator of your own, feed it chunks, and save and restore it as bytes for your pipeline's persistence |
 | [how-to/set-the-chunk-size.md](how-to/set-the-chunk-size.md) | you want a run faster or holding less memory — how to set how many rows a bank takes at a time, and check that the predictions did not move |
 | [how-to/use-more-cores.md](how-to/use-more-cores.md) | your bank runs on fewer cores than the machine has, and you want to give it more work it can run at once |

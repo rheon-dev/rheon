@@ -468,6 +468,7 @@ fn each_format_names_itself_as_its_config_key() {
     for (f, name, path) in [
         (Format::Parquet, "parquet", "a.pq"),
         (Format::Ipc, "ipc", "a.feather"),
+        (Format::IpcStream, "ipc_stream", "a.arrows"),
         (Format::Csv, "csv", "a.CSV"),
         (Format::Ndjson, "ndjson", "a.jsonl"),
     ] {

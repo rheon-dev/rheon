@@ -194,6 +194,8 @@ FILES: list[str] = [
     "docs/how-to/measure-dependence-a-correlation-misses.md",
     "docs/how-to/close-groups.md",
     "docs/how-to/feed-a-bank-from-a-database.md",
+    "docs/how-to/stream-from-clickhouse.md",
+    "docs/how-to/stream-from-kdb.md",
     "docs/how-to/find-an-output-field.md",
     "docs/how-to/fit-locally-along-a-feature.md",
     "docs/how-to/fit-weekly-grams-in-one-pass.md",

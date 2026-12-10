@@ -19,11 +19,12 @@
 //! class 2); it only trades memory for overhead.
 
 use std::fs::File;
-use std::io::{BufWriter, Write};
+use std::io::{BufReader, BufWriter, Cursor, Read as IoRead, Write};
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::rc::Rc;
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use polars::prelude::*;
@@ -34,6 +35,11 @@ use crate::arrow::InputRows;
 use crate::atomic::AtomicFile;
 use crate::bank::{Bank, GroupKey, Learned};
 use crate::spec::Spec;
+
+/// Whether `path` names standard input or standard output (`-`).
+pub fn is_stdio(path: &Path) -> bool {
+    path == Path::new("-")
+}
 
 /// Writing the output through a temporary is filesystem work, and polars'
 /// error type is what the runner returns: its `IO` variant, kind intact, so
@@ -136,27 +142,37 @@ fn file_identity(path: &Path) -> PathBuf {
 pub enum Format {
     Parquet,
     Ipc,
+    #[serde(rename = "ipc_stream")]
+    IpcStream,
     Csv,
     Ndjson,
 }
 
 impl Format {
     /// Every format, in the order the docs list them.
-    pub const ALL: [Format; 4] = [Format::Parquet, Format::Ipc, Format::Csv, Format::Ndjson];
+    pub const ALL: [Format; 5] = [
+        Format::Parquet,
+        Format::Ipc,
+        Format::IpcStream,
+        Format::Csv,
+        Format::Ndjson,
+    ];
 
-    /// The spec / TOML name: `parquet`, `ipc`, `csv`, `ndjson`.
+    /// The spec / TOML name: `parquet`, `ipc`, `ipc_stream`, `csv`, `ndjson`.
     pub fn name(self) -> &'static str {
         match self {
             Format::Parquet => "parquet",
             Format::Ipc => "ipc",
+            Format::IpcStream => "ipc_stream",
             Format::Csv => "csv",
             Format::Ndjson => "ndjson",
         }
     }
 
     /// The format a path's extension names: `parquet`/`pq`, `ipc`/`arrow`/
-    /// `feather`, `csv`, `ndjson`/`jsonl`. Case-insensitive. The refusal
-    /// names the path as a file; [`Self::from_path_named`] names its role.
+    /// `feather`, `arrows`, `csv`, `ndjson`/`jsonl`. Case-insensitive. The
+    /// refusal names the path as a file; [`Self::from_path_named`] names its
+    /// role.
     pub fn from_path(path: &Path) -> Result<Format, String> {
         Self::from_path_named(path, "file", "")
     }
@@ -174,6 +190,7 @@ impl Format {
         match ext.as_str() {
             "parquet" | "pq" => Ok(Format::Parquet),
             "ipc" | "arrow" | "feather" => Ok(Format::Ipc),
+            "arrows" => Ok(Format::IpcStream),
             "csv" => Ok(Format::Csv),
             "ndjson" | "jsonl" => Ok(Format::Ndjson),
             _ => {
@@ -184,8 +201,8 @@ impl Format {
                 };
                 Err(format!(
                     "{who} \"{}\": rheon cannot tell its format, since {why}. Name the \
-                     file with one of the extensions parquet, pq, ipc, arrow, feather, csv, \
-                     ndjson or jsonl{or}.",
+                     file with one of the extensions parquet, pq, ipc, arrow, feather, arrows, \
+                     csv, ndjson or jsonl{or}.",
                     path.display()
                 ))
             }
@@ -193,13 +210,26 @@ impl Format {
     }
 
     /// A lazy scan of `path` in this format, with polars' defaults.
+    ///
+    /// Arrow IPC streams (`ipc_stream`) carry no footer and have no lazy scan:
+    /// run them through [`run_config`] or [`run_config_reported`], which stream
+    /// them batch by batch.
     pub fn scan(self, path: &Path) -> PolarsResult<LazyFrame> {
+        if self == Format::IpcStream {
+            polars_bail!(
+                ComputeError: "input \"{}\": ipc_stream cannot be opened as a lazy query, since \
+                 an Arrow IPC stream carries no footer. Run it through run_config or the command \
+                 line instead.",
+                path.display()
+            );
+        }
         let path = PlRefPath::try_from_pathbuf(path.to_path_buf())?;
         match self {
             Format::Parquet => LazyFrame::scan_parquet(path, ScanArgsParquet::default()),
             Format::Ipc => {
                 LazyFrame::scan_ipc(path, IpcScanOptions::default(), UnifiedScanArgs::default())
             }
+            Format::IpcStream => unreachable!(),
             Format::Csv => LazyCsvReader::new(path).finish(),
             Format::Ndjson => LazyJsonLineReader::new(path).finish(),
         }
@@ -518,7 +548,28 @@ impl RunConfig {
                     .into(),
             );
         }
+        if self.load_state.as_deref().is_some_and(is_stdio) {
+            return Err(
+                "config: load_state cannot be \"-\", since a saved state is read from a file. \
+                 Give a file path for load_state."
+                    .into(),
+            );
+        }
+        if self.save_state.as_deref().is_some_and(is_stdio) {
+            return Err(
+                "config: save_state cannot be \"-\", since a saved state is written to a file. \
+                 Give a file path for save_state."
+                    .into(),
+            );
+        }
         if let Some(p) = &self.closed_groups {
+            if is_stdio(p) {
+                return Err(
+                    "config: closed_groups cannot be \"-\", since closed groups are written to a \
+                     file of their own. Give a file path for closed_groups."
+                        .into(),
+                );
+            }
             if self.predict {
                 return Err(
                     "config: predict = true learns nothing, so no group ever closes, but \
@@ -615,7 +666,12 @@ impl RunConfig {
             ("closed_groups", self.closed_groups.as_deref()),
         ]
         .into_iter()
-        .filter_map(|(what, p)| p.filter(|p| !p.as_os_str().is_empty()).map(|p| (what, p)))
+        .filter_map(|(what, p)| {
+            p.filter(|p| {
+                !p.as_os_str().is_empty() && !(matches!(what, "input" | "output") && is_stdio(p))
+            })
+            .map(|p| (what, p))
+        })
         .collect();
         let ids: Vec<PathBuf> = named.iter().map(|(_, p)| file_identity(p)).collect();
         for i in 0..named.len() {
@@ -656,6 +712,27 @@ impl RunConfig {
         if url_scheme(&self.input).is_some() {
             return Err(url_refusal("input", &self.input));
         }
+        if is_stdio(&self.input) {
+            return match self.input_format {
+                Some(Format::IpcStream) => Ok(Format::IpcStream),
+                Some(f @ (Format::Parquet | Format::Ipc)) => Err(format!(
+                    "config: input \"-\" cannot read {}, since {} needs a seekable file. Set \
+                     input_format (--input-format) to \"ipc_stream\", or read from a file.",
+                    f.name(),
+                    f.name()
+                )),
+                Some(f) => Err(format!(
+                    "config: input \"-\" cannot stream {} from standard input. Set input_format \
+                     (--input-format) to \"ipc_stream\", or read from a file.",
+                    f.name()
+                )),
+                None => Err(
+                    "config: input \"-\" reads standard input, which has no extension to name \
+                     its format. Set input_format (--input-format) to \"ipc_stream\"."
+                        .into(),
+                ),
+            };
+        }
         self.input_format.map_or_else(
             || Format::from_path_named(&self.input, "config: input", ", or set input_format"),
             Ok,
@@ -664,6 +741,24 @@ impl RunConfig {
 
     /// `output_format`, or what the output path's extension says.
     pub fn output_format(&self) -> Result<Format, String> {
+        if is_stdio(&self.output) {
+            return match self.output_format {
+                Some(f @ (Format::IpcStream | Format::Csv | Format::Ndjson)) => Ok(f),
+                Some(f @ (Format::Parquet | Format::Ipc)) => Err(format!(
+                    "config: output \"-\" cannot write {}, since {} needs a seekable file rather \
+                     than a stream. Set output_format (--output-format) to \"ipc_stream\", \
+                     \"csv\" or \"ndjson\", or write to a file.",
+                    f.name(),
+                    f.name()
+                )),
+                None => Err(
+                    "config: output \"-\" writes standard output, which has no extension to name \
+                     its format. Set output_format (--output-format) to \"ipc_stream\", \"csv\" \
+                     or \"ndjson\"."
+                        .into(),
+                ),
+            };
+        }
         self.output_format.map_or_else(
             || Format::from_path_named(&self.output, "config: output", ", or set output_format"),
             Ok,
@@ -716,10 +811,46 @@ impl RunConfig {
     /// [`Self::open_bank`]'s; then [`Bank::fit_predict`]'s, or
     /// [`Bank::predict`]'s for a scoring run.
     pub fn dry_run(&self) -> PolarsResult<()> {
-        let schema = self
-            .scan()
-            .and_then(|mut lf| lf.collect_schema())
-            .map_err(|e| e.wrap_msg(|m| format!("input {}: {m}", self.input.display())))?;
+        let input_format = self
+            .input_format()
+            .map_err(|e| polars_err!(ComputeError: "{}", e))?;
+        if is_stdio(&self.input) {
+            let bank = self.open_bank()?;
+            if self.skip_learned {
+                bank.learned(self.clock_runs_on)
+                    .map_err(|e| polars_err!(ComputeError: "{}", e))?;
+            }
+            if let Some(p) = &self.save_state {
+                check_writable("saving state", p)?;
+            }
+            if !self.no_output() && !is_stdio(&self.output) {
+                check_writable("writing output", &self.output)?;
+            }
+            if let Some(p) = &self.closed_groups {
+                check_writable("writing closed groups", p)?;
+            }
+            return Ok(());
+        }
+        let schema = match input_format {
+            Format::IpcStream => {
+                let raw = read_ipc_stream_file_schema(&self.input)?;
+                if self.keep_columns.is_empty() {
+                    Arc::new(raw)
+                } else {
+                    DataFrame::empty_with_schema(&raw)
+                        .select(self.keep_columns.iter().map(String::as_str))
+                        .map_err(|e| {
+                            e.wrap_msg(|m| format!("input {}: {m}", self.input.display()))
+                        })?
+                        .schema()
+                        .clone()
+                }
+            }
+            _ => self
+                .scan()
+                .and_then(|mut lf| lf.collect_schema())
+                .map_err(|e| e.wrap_msg(|m| format!("input {}: {m}", self.input.display())))?,
+        };
         let mut bank = self.open_bank()?;
         let empty = DataFrame::empty_with_schema(&schema);
         if self.skip_learned {
@@ -736,7 +867,7 @@ impl RunConfig {
         if let Some(p) = &self.save_state {
             check_writable("saving state", p)?;
         }
-        if !self.no_output() {
+        if !self.no_output() && !is_stdio(&self.output) {
             check_writable("writing output", &self.output)?;
         }
         if let Some(p) = &self.closed_groups {
@@ -904,8 +1035,14 @@ pub fn run_config_reported(
     let format = cfg
         .input_format()
         .map_err(|e| polars_err!(ComputeError: "{}", e))?;
-    // `keep_columns` is applied once, by `run_config_on`.
-    run_config_on_reported(cfg, Input::Lazy(format.scan(&cfg.input)?), progress)
+    run_config_inner(
+        cfg,
+        || match format {
+            Format::IpcStream => open_ipc_stream(&cfg.input, cfg.chunk_size),
+            _ => Ok(Input::Lazy(format.scan(&cfg.input)?)),
+        },
+        progress,
+    )
 }
 
 /// [`run_config`] over a source of the caller's choosing instead of the
@@ -935,6 +1072,17 @@ pub fn run_config_on_reported(
     input: Input<'_>,
     progress: impl FnMut(RunStats) -> PolarsResult<()>,
 ) -> PolarsResult<(RunStats, Vec<String>)> {
+    run_config_inner(cfg, || Ok(input), progress)
+}
+
+/// Shared body of [`run_config_reported`] and [`run_config_on_reported`]:
+/// validates paths and opens the bank before calling `open_input` so a bad
+/// state or output path is refused before reading standard input.
+fn run_config_inner<'a>(
+    cfg: &RunConfig,
+    open_input: impl FnOnce() -> PolarsResult<Input<'a>>,
+    progress: impl FnMut(RunStats) -> PolarsResult<()>,
+) -> PolarsResult<(RunStats, Vec<String>)> {
     cfg.validate()
         .map_err(|e| polars_err!(ComputeError: "{}", e))?;
     // A run with no output has no format to work out (E50).
@@ -944,33 +1092,13 @@ pub fn run_config_on_reported(
         cfg.output_format()
             .map_err(|e| polars_err!(ComputeError: "{}", e))?
     };
-    let input = match input {
-        Input::Lazy(lf) => Input::Lazy(cfg.keep(lf)),
-        Input::Batches { frames, schema } if cfg.keep_columns.is_empty() => {
-            Input::Batches { frames, schema }
-        }
-        Input::Batches { frames, schema } => {
-            let cols = cfg.keep_columns.clone();
-            let schema = DataFrame::empty_with_schema(&schema)
-                .select(cols.iter().map(String::as_str))?
-                .schema()
-                .as_ref()
-                .clone();
-            let frames =
-                frames.map(move |r| r.and_then(|df| df.select(cols.iter().map(String::as_str))));
-            Input::Batches {
-                frames: Box::new(frames),
-                schema,
-            }
-        }
-    };
     if let Some(p) = &cfg.save_state {
         check_writable("saving state", p)?;
     }
     // The output directory too, so an unwritable one is refused before the
     // bank learns a chunk rather than by the writer thread mid-run (review
-    // 2026-09-18, minor). Skipped under `--no-output`, where the path is empty.
-    if !cfg.no_output() {
+    // 2026-09-18, minor). Skipped under `--no-output` and standard output.
+    if !cfg.no_output() && !is_stdio(&cfg.output) {
         check_parent("writing output", &cfg.output)?;
     }
     let closed_target = cfg
@@ -989,6 +1117,26 @@ pub fn run_config_on_reported(
         )
     } else {
         None
+    };
+    let input = match open_input()? {
+        Input::Lazy(lf) => Input::Lazy(cfg.keep(lf)),
+        Input::Batches { frames, schema } if cfg.keep_columns.is_empty() => {
+            Input::Batches { frames, schema }
+        }
+        Input::Batches { frames, schema } => {
+            let cols = cfg.keep_columns.clone();
+            let schema = DataFrame::empty_with_schema(&schema)
+                .select(cols.iter().map(String::as_str))?
+                .schema()
+                .as_ref()
+                .clone();
+            let frames =
+                frames.map(move |r| r.and_then(|df| df.select(cols.iter().map(String::as_str))));
+            Input::Batches {
+                frames: Box::new(frames),
+                schema,
+            }
+        }
     };
     let opts = RunOptions {
         chunk_size: cfg.chunk_size,
@@ -1667,10 +1815,401 @@ fn threads_count<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<usize>
     d.deserialize_any(Count)
 }
 
-/// Stage 3: write the frames to `path` in `format`, through a temporary
-/// that is renamed into place on `End`. A sender that goes away without
-/// `End` is a failed run, and the temporary is removed instead. Returns the
-/// time spent writing, for the timing line.
+/// Arrow IPC continuation marker preceding each encapsulated message.
+const IPC_CONTINUATION: [u8; 4] = [0xff; 4];
+
+/// Maximum bytes reserved per incremental step when reading an IPC message
+/// from a stream, so a corrupt length prefix never forces a gigabyte
+/// allocation before EOF is detected.
+const IPC_READ_STEP: usize = 1024 * 1024;
+
+/// Buffer capacity for streaming reads and writes (standard input, standard
+/// output, and IPC stream files).
+const STREAM_BUF_CAP: usize = 64 * 1024;
+
+/// Read `len` bytes into `buf` from `reader` in bounded reservation steps.
+fn read_ipc_bytes(
+    reader: &mut impl IoRead,
+    len: usize,
+    buf: &mut Vec<u8>,
+    who: &str,
+) -> PolarsResult<()> {
+    buf.clear();
+    while buf.len() < len {
+        let want = (len - buf.len()).min(IPC_READ_STEP);
+        let start = buf.len();
+        buf.try_reserve(want).map_err(|_| {
+            polars_err!(
+                ComputeError: "{who}: Arrow IPC stream message length ({len} bytes) could not be \
+                 allocated. Check that the input is a valid Arrow IPC stream."
+            )
+        })?;
+        buf.resize(start + want, 0);
+        let mut filled = 0;
+        while filled < want {
+            match reader.read(&mut buf[start + filled..start + want]) {
+                Ok(0) => {
+                    buf.truncate(start + filled);
+                    polars_bail!(
+                        ComputeError: "{who}: Arrow IPC stream ended early after {} of {len} \
+                         bytes. Send a complete Arrow IPC stream.",
+                        buf.len()
+                    );
+                }
+                Ok(n) => filled += n,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(PolarsError::from(e)),
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Read up to 4 bytes at a message boundary: `Ok(None)` on clean EOF at byte
+/// 0, `Ok(Some(bytes))` on 4 bytes, or a truncation error on 1..=3 bytes.
+fn read_optional_four_bytes(reader: &mut impl IoRead, who: &str) -> PolarsResult<Option<[u8; 4]>> {
+    let mut out = [0u8; 4];
+    let mut got = 0;
+    while got < 4 {
+        match reader.read(&mut out[got..]) {
+            Ok(0) if got == 0 => return Ok(None),
+            Ok(0) => polars_bail!(
+                ComputeError: "{who}: Arrow IPC stream ended inside a message header ({got} of 4 \
+                 bytes). Send a complete Arrow IPC stream."
+            ),
+            Ok(n) => got += n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(PolarsError::from(e)),
+        }
+    }
+    Ok(Some(out))
+}
+
+/// Read exactly 4 bytes, refusing EOF with an actionable message.
+fn read_four_bytes(reader: &mut impl IoRead, who: &str) -> PolarsResult<[u8; 4]> {
+    match read_optional_four_bytes(reader, who)? {
+        Some(b) => Ok(b),
+        None => polars_bail!(
+            ComputeError: "{who}: Arrow IPC stream ended before its message length. Send a \
+             complete Arrow IPC stream."
+        ),
+    }
+}
+
+/// Read the leading schema message of an Arrow IPC stream without requiring
+/// `Seek` or trusting an arbitrary length prefix to allocate gigabytes.
+fn read_ipc_stream_metadata(
+    reader: &mut impl IoRead,
+    who: &str,
+) -> PolarsResult<polars_arrow::io::ipc::read::StreamMetadata> {
+    let prefix = match read_optional_four_bytes(reader, who)? {
+        Some(b) => b,
+        None => polars_bail!(
+            ComputeError: "{who}: Arrow IPC stream is empty and holds no schema. Write an Arrow \
+             IPC stream beginning with a schema message."
+        ),
+    };
+    if prefix == *b"PAR1" {
+        polars_bail!(
+            ComputeError: "{who}: input starts with Parquet magic bytes, not an Arrow IPC stream. \
+             Send an Arrow IPC stream, or read the Parquet file by path."
+        );
+    }
+    if prefix == *b"ARRO" {
+        polars_bail!(
+            ComputeError: "{who}: input starts with Arrow IPC file magic bytes, not an Arrow IPC \
+             stream. Write it in Arrow IPC stream format, or read the file with --input-format \
+             ipc."
+        );
+    }
+    let len_bytes = if prefix == IPC_CONTINUATION {
+        read_four_bytes(reader, who)?
+    } else {
+        prefix
+    };
+    let meta_len = i32::from_le_bytes(len_bytes);
+    if meta_len <= 0 {
+        polars_bail!(
+            ComputeError: "{who}: Arrow IPC stream schema length is {meta_len}, which is not \
+             positive. Send a valid Arrow IPC stream."
+        );
+    }
+    let mut meta_buf = Vec::new();
+    read_ipc_bytes(reader, meta_len as usize, &mut meta_buf, who)?;
+    let mut framed = Vec::with_capacity(8 + meta_buf.len());
+    framed.extend_from_slice(&IPC_CONTINUATION);
+    framed.extend_from_slice(&len_bytes);
+    framed.extend_from_slice(&meta_buf);
+    polars_arrow::io::ipc::read::read_stream_metadata(&mut Cursor::new(&framed)).map_err(|e| {
+        polars_err!(
+            ComputeError: "{who}: invalid Arrow IPC stream schema ({e}). Send a valid Arrow IPC \
+             stream."
+        )
+    })
+}
+
+/// Read only the schema message of an Arrow IPC stream file (for `--dry-run`).
+fn read_ipc_stream_file_schema(path: &Path) -> PolarsResult<Schema> {
+    let file = File::open(path).map_err(|e| io_err("reading", path, e))?;
+    let mut reader = BufReader::with_capacity(STREAM_BUF_CAP, file);
+    let who = format!("input \"{}\"", path.display());
+    let meta = read_ipc_stream_metadata(&mut reader, &who)?;
+    Ok(Schema::from_arrow_schema(&meta.schema))
+}
+
+/// Convert a decoded Arrow record batch into a Polars `DataFrame`.
+fn record_batch_to_df(rb: polars_arrow::record_batch::RecordBatch) -> PolarsResult<DataFrame> {
+    let height = rb.height();
+    let (schema, arrays) = rb.into_schema_and_arrays();
+    let columns: Vec<Column> = arrays
+        .into_iter()
+        .zip(schema.iter())
+        .map(|(arr, (name, field))| {
+            // SAFETY: `read_record_batch` built each array to match `field.dtype()`.
+            let s = unsafe {
+                Series::_try_from_arrow_unchecked_with_md(
+                    name.clone(),
+                    vec![arr],
+                    field.dtype(),
+                    field.metadata.as_deref(),
+                )
+            }?;
+            Ok(s.into_column())
+        })
+        .collect::<PolarsResult<_>>()?;
+    DataFrame::new(height, columns)
+}
+
+/// Streaming Arrow IPC batch iterator over any `Read` (including non-seekable
+/// standard input): buffers one IPC message at a time, slices any batch larger
+/// than `chunk_size` zero-copy, and forwards smaller batches immediately with
+/// no cross-batch buffering.
+struct IpcStreamBatchIter<R: IoRead> {
+    reader: R,
+    metadata: polars_arrow::io::ipc::read::StreamMetadata,
+    dictionaries: polars_arrow::io::ipc::read::Dictionaries,
+    message_buf: Vec<u8>,
+    body_buf: Vec<u8>,
+    scratch: Vec<u8>,
+    pending: Option<(DataFrame, usize)>,
+    chunk_size: usize,
+    who: String,
+    finished: bool,
+}
+
+impl<R: IoRead> IpcStreamBatchIter<R> {
+    fn open(mut reader: R, chunk_size: usize, who: String) -> PolarsResult<(Self, Schema)> {
+        let metadata = read_ipc_stream_metadata(&mut reader, &who)?;
+        let schema = Schema::from_arrow_schema(&metadata.schema);
+        let iter = Self {
+            reader,
+            metadata,
+            dictionaries: Default::default(),
+            message_buf: Vec::new(),
+            body_buf: Vec::new(),
+            scratch: Vec::new(),
+            pending: None,
+            chunk_size: chunk_size.max(1),
+            who,
+            finished: false,
+        };
+        Ok((iter, schema))
+    }
+
+    fn next_batch(&mut self) -> PolarsResult<Option<DataFrame>> {
+        use polars_arrow::io::ipc::format::ipc::{
+            MessageHeaderRef, MessageRef, planus::ReadAsRoot,
+        };
+        use polars_arrow::io::ipc::read::common::{read_dictionary, read_record_batch};
+
+        if let Some((df, offset)) = &mut self.pending {
+            let take = (df.height() - *offset).min(self.chunk_size);
+            let slice = df.slice(*offset as i64, take);
+            *offset += take;
+            if *offset >= df.height() {
+                self.pending = None;
+            }
+            return Ok(Some(slice));
+        }
+        if self.finished {
+            return Ok(None);
+        }
+        let who = &self.who;
+        loop {
+            let Some(prefix) = read_optional_four_bytes(&mut self.reader, who)? else {
+                self.finished = true;
+                return Ok(None);
+            };
+            let len_bytes = if prefix == IPC_CONTINUATION {
+                read_four_bytes(&mut self.reader, who)?
+            } else {
+                prefix
+            };
+            let meta_len = i32::from_le_bytes(len_bytes);
+            if meta_len < 0 {
+                polars_bail!(
+                    ComputeError: "{who}: Arrow IPC stream message length is {meta_len}, which is \
+                     negative. Send a valid Arrow IPC stream."
+                );
+            }
+            if meta_len == 0 {
+                self.finished = true;
+                return Ok(None);
+            }
+            read_ipc_bytes(
+                &mut self.reader,
+                meta_len as usize,
+                &mut self.message_buf,
+                who,
+            )?;
+            let message = MessageRef::read_as_root(&self.message_buf).map_err(|e| {
+                polars_err!(
+                    ComputeError: "{who}: invalid Arrow IPC message ({e}). Send a valid Arrow IPC \
+                     stream."
+                )
+            })?;
+            let header = message
+                .header()
+                .map_err(|e| {
+                    polars_err!(
+                        ComputeError: "{who}: invalid Arrow IPC header ({e}). Send a valid Arrow \
+                         IPC stream."
+                    )
+                })?
+                .ok_or_else(|| {
+                    polars_err!(
+                        ComputeError: "{who}: Arrow IPC message is missing its header. Send a \
+                         valid Arrow IPC stream."
+                    )
+                })?;
+            let body_len: usize = message
+                .body_length()
+                .map_err(|e| {
+                    polars_err!(
+                        ComputeError: "{who}: invalid Arrow IPC body length ({e}). Send a valid \
+                         Arrow IPC stream."
+                    )
+                })?
+                .try_into()
+                .map_err(|_| {
+                    polars_err!(
+                        ComputeError: "{who}: Arrow IPC body length is negative. Send a valid \
+                         Arrow IPC stream."
+                    )
+                })?;
+            read_ipc_bytes(&mut self.reader, body_len, &mut self.body_buf, who)?;
+            let mut body = Cursor::new(&self.body_buf[..]);
+            let checked = polars_utils::bool::UnsafeBool::default();
+            match header {
+                MessageHeaderRef::DictionaryBatch(batch) => {
+                    read_dictionary(
+                        batch,
+                        &self.metadata.schema,
+                        &self.metadata.ipc_schema,
+                        &mut self.dictionaries,
+                        &mut body,
+                        0,
+                        &mut self.scratch,
+                        checked,
+                    )
+                    .map_err(|e| {
+                        polars_err!(
+                            ComputeError: "{who}: invalid Arrow IPC dictionary batch ({e}). Send \
+                             a valid Arrow IPC stream."
+                        )
+                    })?;
+                }
+                MessageHeaderRef::RecordBatch(batch) => {
+                    let rb = read_record_batch(
+                        batch,
+                        &self.metadata.schema,
+                        &self.metadata.ipc_schema,
+                        None,
+                        None,
+                        &self.dictionaries,
+                        self.metadata.version,
+                        &mut body,
+                        0,
+                        &mut self.scratch,
+                        checked,
+                    )
+                    .map_err(|e| {
+                        polars_err!(
+                            ComputeError: "{who}: invalid Arrow IPC record batch ({e}). Send a \
+                             valid Arrow IPC stream."
+                        )
+                    })?;
+                    if rb.is_empty() {
+                        continue;
+                    }
+                    let df = record_batch_to_df(rb)?;
+                    if df.height() > self.chunk_size {
+                        let first = df.slice(0, self.chunk_size);
+                        self.pending = Some((df, self.chunk_size));
+                        return Ok(Some(first));
+                    }
+                    return Ok(Some(df));
+                }
+                _ => polars_bail!(
+                    ComputeError: "{who}: Arrow IPC stream carries an unexpected message kind. \
+                     Send a valid Arrow IPC stream."
+                ),
+            }
+        }
+    }
+}
+
+impl<R: IoRead> Iterator for IpcStreamBatchIter<R> {
+    type Item = PolarsResult<DataFrame>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        self.next_batch().transpose()
+    }
+}
+
+/// Open an Arrow IPC stream from standard input (`-`) or a local file as a
+/// streaming [`Input::Batches`].
+fn open_ipc_stream(path: &Path, chunk_size: usize) -> PolarsResult<Input<'static>> {
+    let who = format!("input \"{}\"", path.display());
+    if is_stdio(path) {
+        let reader = BufReader::with_capacity(STREAM_BUF_CAP, std::io::stdin());
+        let (iter, schema) = IpcStreamBatchIter::open(reader, chunk_size, who)?;
+        Ok(Input::Batches {
+            frames: Box::new(iter),
+            schema,
+        })
+    } else {
+        let file = File::open(path).map_err(|e| io_err("reading", path, e))?;
+        let reader = BufReader::with_capacity(STREAM_BUF_CAP, file);
+        let (iter, schema) = IpcStreamBatchIter::open(reader, chunk_size, who)?;
+        Ok(Input::Batches {
+            frames: Box::new(iter),
+            schema,
+        })
+    }
+}
+
+/// Shared handle to a single-thread `BufWriter<W>`, so streaming writers
+/// (`StreamWriter`, CSV, NDJSON) can flush after each chunk without breaking
+/// ownership of the writer.
+struct SharedWriter<W: Write>(Rc<Mutex<BufWriter<W>>>);
+
+impl<W: Write> Write for SharedWriter<W> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).write(buf)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).flush()
+    }
+}
+
+/// Stage 3: write the frames to `path` (or standard output when `path` is `-`)
+/// in `format`. For a file, writes through a temporary that is renamed into
+/// place on `End`; a sender that goes away without `End` is a failed run, and
+/// the temporary is removed instead. For standard output, flushes after every
+/// chunk so downstream consumers receive batches immediately. Returns the time
+/// spent writing, for the timing line.
 fn write_file(
     path: &Path,
     format: Format,
@@ -1678,7 +2217,13 @@ fn write_file(
     rx: Receiver<Write_>,
     who: &str,
 ) -> PolarsResult<Duration> {
-    write_frames(path, format, layout, rx, who).map_err(|e| match e {
+    let res = if is_stdio(path) {
+        let stdout = std::io::stdout().lock();
+        write_frames_to(stdout, format, layout, rx, who, true).map(|(busy, _)| busy)
+    } else {
+        write_frames_file(path, format, layout, rx, who)
+    };
+    res.map_err(|e| match e {
         // Polars' writers report the filesystem without the file; name it.
         PolarsError::IO { error, msg } => {
             let inner = msg.map_or_else(|| error.to_string(), |m| m.to_string());
@@ -1691,18 +2236,38 @@ fn write_file(
     })
 }
 
-fn write_frames(
+fn write_frames_file(
     path: &Path,
     format: Format,
     layout: OutputLayout,
     rx: Receiver<Write_>,
     who: &str,
 ) -> PolarsResult<Duration> {
+    let (file, pending) = AtomicFile::create(path)?;
+    let (mut busy, complete) = write_frames_to(file, format, layout, rx, who, false)?;
+    if complete {
+        let t = Instant::now();
+        // The output is complete, footer and all, and its handle is closed;
+        // publish it under its own name.
+        pending.commit()?;
+        busy += t.elapsed();
+    }
+    Ok(busy)
+}
+
+fn write_frames_to<W: Write>(
+    raw: W,
+    format: Format,
+    layout: OutputLayout,
+    rx: Receiver<Write_>,
+    who: &str,
+    flush_each: bool,
+) -> PolarsResult<(Duration, bool)> {
     // Each frame as the layout and the format have it, before the writer
     // sees it.
     let laid_out = |df: DataFrame| lay_out(df, format, layout, who);
-    let (file, pending) = AtomicFile::create(path)?;
-    let mut buf = BufWriter::new(file);
+    let buf = Rc::new(Mutex::new(BufWriter::with_capacity(STREAM_BUF_CAP, raw)));
+    let flush_buf = || buf.lock().unwrap_or_else(|e| e.into_inner()).flush();
     let mut busy = Duration::ZERO;
     // The run always sends a frame before `End` -- an empty one for an empty
     // source -- so the first message is what the writer is opened on.
@@ -1712,11 +2277,14 @@ fn write_frames(
             ComputeError: "internal: a run with no frames, which is a defect in rheon. \
              Open an issue at {ISSUES} with this message."
         ),
-        Err(_) => return Ok(busy),
+        Err(_) => return Ok((busy, false)),
     };
     let t = Instant::now();
-    let mut writer = FormatWriter::open(format, &mut buf, &first)?;
+    let mut writer = FormatWriter::open(format, SharedWriter(Rc::clone(&buf)), &first)?;
     writer.write(&first)?;
+    if flush_each {
+        flush_buf()?;
+    }
     busy += t.elapsed();
     let mut complete = false;
     for msg in rx {
@@ -1724,6 +2292,9 @@ fn write_frames(
             Write_::Chunk(df) => {
                 let t = Instant::now();
                 writer.write(&laid_out(df)?)?;
+                if flush_each {
+                    flush_buf()?;
+                }
                 busy += t.elapsed();
             }
             Write_::End => {
@@ -1733,34 +2304,32 @@ fn write_frames(
         }
     }
     if !complete {
-        return Ok(busy);
+        return Ok((busy, false));
     }
     let t = Instant::now();
     writer.finish()?;
-    buf.flush()?;
-    drop(buf);
-    // The output is complete, footer and all; publish it under its own name.
-    pending.commit()?;
+    flush_buf()?;
     busy += t.elapsed();
-    Ok(busy)
+    Ok((busy, true))
 }
 
-type Sink<'a> = &'a mut BufWriter<File>;
-
-/// One of polars' batched writers, over the runner's file.
-enum FormatWriter<'a> {
-    Parquet(Box<ParquetSink<'a>>),
-    Ipc(polars::io::ipc::BatchedWriter<Sink<'a>>),
+/// One of polars' batched writers, over the runner's sink.
+enum FormatWriter<W: Write> {
+    Parquet(Box<ParquetSink<W>>),
+    Ipc(polars::io::ipc::BatchedWriter<W>),
+    /// Streaming Arrow IPC (`CompatLevel::oldest()`, so strings and enum
+    /// dictionaries emit `LargeUtf8` rather than `Utf8View`).
+    IpcStream(Box<polars_arrow::io::ipc::write::StreamWriter<W>>),
     /// Over frames [`csv_flat`] has laid out ([`lay_out`]).
-    Csv(polars::io::csv::write::BatchedWriter<Sink<'a>>),
-    /// The file itself: NDJSON has no header or footer (`ndjson_write`).
-    Ndjson(Sink<'a>),
+    Csv(polars::io::csv::write::BatchedWriter<W>),
+    /// The writer itself: NDJSON has no header or footer (`ndjson_write`).
+    Ndjson(W),
 }
 
-impl<'a> FormatWriter<'a> {
+impl<W: Write> FormatWriter<W> {
     /// Open a writer for frames shaped like `first`, which [`lay_out`] has
     /// laid out for `format`.
-    fn open(format: Format, sink: Sink<'a>, first: &DataFrame) -> PolarsResult<Self> {
+    fn open(format: Format, sink: W, first: &DataFrame) -> PolarsResult<Self> {
         Ok(match format {
             Format::Parquet => FormatWriter::Parquet(Box::new(ParquetSink::open(sink, first)?)),
             Format::Ipc => {
@@ -1768,6 +2337,15 @@ impl<'a> FormatWriter<'a> {
                 let arrow = schema.to_arrow(CompatLevel::newest());
                 let fields = polars_arrow::io::ipc::write::default_ipc_fields(arrow.iter_values());
                 FormatWriter::Ipc(IpcWriter::new(sink).batched(schema, fields)?)
+            }
+            Format::IpcStream => {
+                let arrow = first.schema().to_arrow(CompatLevel::oldest());
+                let mut w = polars_arrow::io::ipc::write::StreamWriter::new(
+                    sink,
+                    polars_arrow::io::ipc::write::WriteOptions { compression: None },
+                );
+                w.start(&arrow, None)?;
+                FormatWriter::IpcStream(Box::new(w))
             }
             Format::Csv => FormatWriter::Csv(CsvWriter::new(sink).batched(first.schema())?),
             Format::Ndjson => FormatWriter::Ndjson(sink),
@@ -1782,6 +2360,12 @@ impl<'a> FormatWriter<'a> {
         match self {
             FormatWriter::Parquet(w) => w.write(df),
             FormatWriter::Ipc(w) => w.write_batch(df),
+            FormatWriter::IpcStream(w) => {
+                for batch in df.iter_chunks(CompatLevel::oldest(), true) {
+                    w.write(&batch, None)?;
+                }
+                Ok(())
+            }
             FormatWriter::Csv(w) => w.write_batch(df),
             FormatWriter::Ndjson(sink) => ndjson_write(sink, df),
         }
@@ -1791,6 +2375,7 @@ impl<'a> FormatWriter<'a> {
         match self {
             FormatWriter::Parquet(w) => w.writer.finish().map(|_| ()),
             FormatWriter::Ipc(mut w) => w.finish(),
+            FormatWriter::IpcStream(mut w) => w.finish(),
             FormatWriter::Csv(mut w) => w.finish(),
             FormatWriter::Ndjson(_) => Ok(()),
         }
@@ -1807,7 +2392,7 @@ impl<'a> FormatWriter<'a> {
 /// again on 2026-09-28, the three-spec example bank over 3M rows: this
 /// writer 4.65-4.78 s wall and 1.1-1.2 s system time against the slices'
 /// 4.98-5.50 s and 2.1 s, where parquet takes 4.65-4.73 s.
-fn ndjson_write(sink: &mut BufWriter<File>, df: &DataFrame) -> PolarsResult<()> {
+fn ndjson_write<W: Write>(sink: &mut W, df: &DataFrame) -> PolarsResult<()> {
     polars::io::json::BatchedWriter::new(sink).write_batch(df)
 }
 
@@ -1823,15 +2408,15 @@ fn ndjson_write(sink: &mut BufWriter<File>, df: &DataFrame) -> PolarsResult<()> 
 /// its readers; the bank's pool is separate), then hand the finished row
 /// group to the writer. Same pages, same file; measured in
 /// docs/records/PERFORMANCE-LOG.md §10.
-struct ParquetSink<'a> {
-    writer: polars::io::parquet::write::BatchedWriter<Sink<'a>>,
+struct ParquetSink<W: Write> {
+    writer: polars::io::parquet::write::BatchedWriter<W>,
     fields: Vec<polars_parquet::write::ParquetType>,
     encodings: Vec<Vec<polars_parquet::write::Encoding>>,
     options: polars_parquet::write::WriteOptions,
 }
 
-impl<'a> ParquetSink<'a> {
-    fn open(sink: Sink<'a>, first: &DataFrame) -> PolarsResult<Self> {
+impl<W: Write> ParquetSink<W> {
+    fn open(sink: W, first: &DataFrame) -> PolarsResult<Self> {
         use polars::io::parquet::write::{ParquetCompression, get_encodings};
         use polars_parquet::write::{StatisticsOptions, Version, WriteOptions};
         let mut writer = ParquetWriter::new(sink).batched(first.schema())?;
@@ -1977,7 +2562,7 @@ fn lay_out(
     };
     let convert = |s: &Series| -> PolarsResult<Option<Series>> {
         match format {
-            Format::Ipc => {
+            Format::Ipc | Format::IpcStream => {
                 let want = without_categorical(s.dtype());
                 Ok((&want != s.dtype()).then(|| s.cast(&want)).transpose()?)
             }

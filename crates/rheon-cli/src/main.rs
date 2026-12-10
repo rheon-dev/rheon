@@ -1,7 +1,8 @@
 //! `rheon` — run a model bank over a stream of rows, config from TOML
-//! (docs/PLAN.md §11 task 15). Reads and writes parquet, ipc, csv and ndjson,
-//! each told from its extension or named with `--input-format` /
-//! `--output-format`.
+//! (docs/PLAN.md §11 task 15). Reads and writes parquet, ipc, ipc_stream, csv
+//! and ndjson, each told from its extension or named with `--input-format` /
+//! `--output-format`, and streams Arrow IPC over standard input and standard
+//! output with `--input -` and `--output -`.
 //!
 //! ```sh
 //! rheon --config examples/bank.toml
@@ -195,11 +196,14 @@ struct Cli {
     #[arg(long)]
     config: PathBuf,
 
-    /// Override the config's `input`.
+    /// Override the config's `input`. Pass `-` to read an Arrow IPC stream
+    /// from standard input (requires `--input-format ipc_stream`).
     #[arg(long)]
     input: Option<PathBuf>,
 
-    /// Override the config's `output`.
+    /// Override the config's `output`. Pass `-` to write to standard output
+    /// (requires `--output-format` of `ipc_stream`, `csv` or `ndjson`; sends
+    /// the summary to standard error, or omits it under `--quiet`).
     #[arg(long, conflicts_with = "no_output")]
     output: Option<PathBuf>,
 
@@ -210,13 +214,13 @@ struct Cli {
     #[arg(long)]
     no_output: bool,
 
-    /// How to read the input (parquet, ipc, csv, ndjson); its extension
-    /// decides when unset. Overrides the config's `input_format`.
+    /// How to read the input (parquet, ipc, ipc_stream, csv, ndjson); its
+    /// extension decides when unset. Overrides the config's `input_format`.
     #[arg(long, value_parser = parse_format)]
     input_format: Option<Format>,
 
-    /// How to write the output (parquet, ipc, csv, ndjson); its extension
-    /// decides when unset. Overrides the config's `output_format`.
+    /// How to write the output (parquet, ipc, ipc_stream, csv, ndjson); its
+    /// extension decides when unset. Overrides the config's `output_format`.
     #[arg(long, value_parser = parse_format)]
     output_format: Option<Format>,
 
@@ -367,7 +371,11 @@ fn read_config(text: &str) -> Read {
 /// `conf/s3://...` (review 9, H-2).
 fn relative_to(cfg: &mut RunConfig, dir: &Path) {
     let from_dir = |p: &mut PathBuf| {
-        if !p.as_os_str().is_empty() && p.is_relative() && rheon_polars::url_scheme(p).is_none() {
+        if !p.as_os_str().is_empty()
+            && !rheon_polars::is_stdio(p)
+            && p.is_relative()
+            && rheon_polars::url_scheme(p).is_none()
+        {
             *p = dir.join(&*p);
         }
     };
@@ -587,26 +595,42 @@ fn run() -> Result<(), String> {
     .map_err(|e| e.to_string())?;
     progress.finish(stats, &mut std::io::stderr());
     let (rows, chunks) = (counted(stats.rows, "row"), counted(stats.chunks, "chunk"));
+    let output_is_stdout = rheon_polars::is_stdio(&cfg.output);
+    // When writing data to standard output (`--output -`), stdout must hold
+    // pure stream bytes: divert the summary and readiness lines to standard
+    // error, or omit them under `--quiet`.
+    let report = |line: &str| {
+        if output_is_stdout {
+            if !cli.quiet {
+                eprintln!("{line}");
+            }
+        } else {
+            println!("{line}");
+        }
+    };
     if cfg.no_output() {
         // Under `--no-output` the path is empty, so name the outcome rather
         // than print a trailing "to " with nothing after it (review
         // 2026-09-18, minor).
-        println!("processed {rows} ({chunks}), no output");
+        report(&format!("processed {rows} ({chunks}), no output"));
     } else {
-        println!("wrote {rows} ({chunks}) to {}", cfg.output.display());
+        report(&format!(
+            "wrote {rows} ({chunks}) to {}",
+            cfg.output.display()
+        ));
     }
     // Where each spec's groups stand on readiness after their last row
     // (docs/WARMUP-AND-CONVERGENCE.md §7.9): the groups whose last row was
     // withheld, by reason, and those with a coefficient more ridge than
     // data; nothing for a spec with neither.
     for line in readiness {
-        println!("{line}");
+        report(&line);
     }
     if let Some(p) = &cfg.closed_groups {
-        println!("wrote closed groups to {}", p.display());
+        report(&format!("wrote closed groups to {}", p.display()));
     }
     if let Some(p) = &cfg.save_state {
-        println!("saved state to {}", p.display());
+        report(&format!("saved state to {}", p.display()));
     }
     Ok(())
 }
@@ -730,6 +754,15 @@ mod tests {
         assert_eq!(cfg.save_state, Some(dir.join("s.state")));
         assert_eq!(cfg.closed_groups, Some(abs));
         assert!(cfg.output.as_os_str().is_empty() && cfg.load_state.is_none());
+
+        // Standard input and standard output (`-`) stay `-`, never `conf/-`.
+        let stdio = "input = '-'\noutput = '-'\ninput_format = 'ipc_stream'\n\
+                     output_format = 'ipc_stream'\n[[specs]]\nname = 'm'\ntargets = ['y']\n\
+                     features = ['x']\nhalf_life = 1.0\n[specs.model]\ntype = 'ewridge'\n";
+        let mut cfg: rheon_polars::RunConfig = toml::from_str(stdio).unwrap();
+        super::relative_to(&mut cfg, dir);
+        assert_eq!(cfg.input, std::path::Path::new("-"));
+        assert_eq!(cfg.output, std::path::Path::new("-"));
     }
 
     /// The progress line is drawn on a terminal without `--quiet`, and
