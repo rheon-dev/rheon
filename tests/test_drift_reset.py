@@ -127,6 +127,9 @@ STATE_FIELDS = (
     "support_coef",
     "se_coef",
     "scored_clock",
+    # When the row's target is known: a fact of the row, as its clock is,
+    # not of the model (task 672).
+    "known_clock",
     "error_inflation",
 )
 

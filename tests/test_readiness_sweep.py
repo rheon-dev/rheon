@@ -1108,7 +1108,7 @@ def _switch_params() -> list[Any]:
 #: Each switch's own fields, by their stem.
 OWN_FIELDS = {
     "emit_error_inflation": ("error_inflation",),
-    "emit_clocks": ("scored_clock", "learned_clock"),
+    "emit_clocks": ("scored_clock", "learned_clock", "known_clock"),
 }
 
 
