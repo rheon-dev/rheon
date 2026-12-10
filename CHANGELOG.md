@@ -60,7 +60,14 @@ functions or window operators, outside the `Moves:` grammar.
   means by at most 0.08 and its variances by a median of 1.3%; an `ew_cov`
   component, signed for continuity with its previous refresh, can take the
   other sign for the rest of the stream, which flips its loadings and
-  scores as a whole. A state saved before this release loads with its fit
+  scores as a whole. The cost per row, measured on macOS arm64 against the
+  build before it (`ewridge` with 10 features and a window of 500 clock
+  units, one thread, interleaved with a copy of the old build as a
+  control): an ordinary windowed stream 2 to 4% slower (`lasso` 9%), one
+  where nine rows in ten have weight 0 1.5 times as long, since a row of
+  weight 0 after a solve came due solves once more in a copy, made over
+  the last copy so it keeps its allocations; `predict` after a solve came
+  due 1.2 times as long. A state saved before this release loads with its fit
   served as it stands until its next solve, then goes on under the new cut
   (no layout changed). A row's withholding reason once its window has
   emptied is `not_identified`, whatever the model's own read said. Moves:
