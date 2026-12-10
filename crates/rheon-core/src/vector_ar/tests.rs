@@ -588,7 +588,7 @@ fn the_early_rows_are_guarded_by_identification() {
 #[test]
 fn an_unidentified_fit_keeps_no_coefficients() {
     let (x, y) = series(120, 59);
-    let gap = |t: usize| if t % 17 == 0 { 9.0 } else { 1.0 };
+    let gap = |t: usize| if t.is_multiple_of(17) { 9.0 } else { 1.0 };
     for window in [Some(15.0), None] {
         let mut m = VectorAr::new(VectorArCfg {
             window,
