@@ -253,4 +253,74 @@ shard merge. If your task needs one of them, say so in section 6.
   - Added `docs/how-to/stream-from-kdb.md` (date-partitioned HDB Parquet streaming runnable demo with day-by-day `save`/`load` and lazy glob parity, piped Arrow IPC into `rheon`, and all four kdb+ traps: `` `sym`time xasc `` vs `select ... by sym`, `2000-01-01` epoch offset, `0Np`/`0Nj`/`0n` null sentinels, and CSV limits).
   - Registered both guides in `docs/README.md` (`## Guides`), `tests/test_no_plan_references.py` (`FILES`), and `writing_ratchet.toml` (`[finished]`); updated `docs/RUNNER.md` and `docs/how-to/run-a-bank-from-the-command-line.md`.
 
+### Section 3.3 — x86-64 Release ABBA Timing (PLAN 602, 593, 594, 604, 666, 681)
+
+- **Status:** `done` (benchmarks & docs only — zero product code changed per §3.3; all six entries in `docs/PLAN.md` updated with complete x86-64 numbers).
+- **Host & toolchain:** `AMD EPYC 9B14` (`x86_64`, 4 vCPUs / 2 cores x 2 SMT threads, KVM), `rustc 1.100.1 (20ddd0171 2026-11-25)`. All release builds used thin LTO + `codegen-units = 1`, `CARGO_PROFILE_RELEASE_STRIP=none` (for `nm` alignment verification; zero instruction change), default (`RUSTFLAGS=""`) and 64-byte-aligned (`RUSTFLAGS="-C llvm-args=-align-all-functions=6"`). All ABBA runs pinned to `taskset -c 0 nice -n 10` (`RHEON_MAX_THREADS=1 POLARS_MAX_THREADS=1 RAYON_NUM_THREADS=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1`) with balanced interleaved rounds (`A, B, A'` / `B, A', A`) and an identical-binary control (`A'/A`) on every case.
+
+#### PLAN `602` (`2bdb71063` vs parent `38dcc5c4a`) — Fresh x86-64 Release ABBA (2026-12-10)
+
+- **Alignment (`nm`):** `base.aligned` `0/925` misaligned `rheon_core` functions, `head.aligned` `0/925` misaligned (vs `679/925` misaligned in both `default` binaries).
+- **Protocol & load (`uptime`):** `8 rounds x 7 reps` main sweep (default load `1.03, 1.21, 1.16 -> 1.18, 1.22, 1.16`, `47.1 s`; aligned load `1.18, 1.22, 1.16 -> 1.31, 1.25, 1.18`, `47.4 s`), plus `12 rounds x 9 reps` focused tie-breaker on the four borderline cases `sgd_k5`, `sgd_k20`, `pa_k20`, `kalman_k5` (default load `0.84, 1.15, 1.15 -> 1.04, 1.16, 1.15`, `29.9 s`; aligned load `1.04, 1.16, 1.15 -> 1.21, 1.20, 1.16`, `30.1 s`). All `10/10` cases are `SAME_BITS` (`base` vs `head` 64-bit output digest exact match over 2,000 warmup + 12k–200k timed rows).
+
+| Case (`step_into`, `standardize=true`) | Default `base -> head` (ns/row) | Default `B/A` (ctl range) | Aligned-64 `base -> head` (ns/row) | Aligned-64 `B/A` (ctl range) | Verdict (2-layout rule) |
+|---|---:|---|---:|---|---|
+| `ewridge_k20_update` (update-only) | `210.49 -> 239.78` | **`1.139x`** (ctl `1.002x`, `0.994–1.026`) | `211.89 -> 226.73` | **`1.071x`** (ctl `1.000x`, `0.995–1.012`) | **SLOWER both** (`+7.1%` aln / `+13.9%` def; arm64 `+5.5%`) |
+| `ewridge_k20_block16_update` (`gram_block_rows=16`) | `426.06 -> 551.00` | **`1.297x`** (ctl `0.999x`, `0.963–1.004`) | `424.36 -> 550.41` | **`1.296x`** (ctl `1.000x`, `0.995–1.003`) | **SLOWER both** (`+29.6%` / `+29.7%`, `+125 ns/row`) |
+| `ew_cov_k20_update` (accumulate-only) | `119.88 -> 137.39` | **`1.146x`** (ctl `1.001x`, `0.999–1.004`) | `119.51 -> 137.69` | **`1.153x`** (ctl `1.000x`, `0.975–1.005`) | **SLOWER both** (`+14.6%` / `+15.3%`, `+18 ns/row`) |
+| `ewridge_k5_solve` (solve every row) | `835.39 -> 826.92` | `0.991x` (ctl `0.984x`, `0.958–0.995`) | `836.43 -> 849.48` | `1.016x` (ctl `1.008x`, `0.994–1.012`) | **Level** (agrees with arm64 `1.003x`) |
+| `ewridge_k20_solve` (solve every row) | `2,751.61 -> 2,730.09` | `0.992x` (ctl `0.993x`, `0.983–0.999`) | `2,875.53 -> 2,886.20` | `1.005x` (ctl `1.007x`, `0.988–1.015`) | **Level** (solve dominates update) |
+| `sgd_k5` (12x9 tie-breaker; 8x7 `1.041 / 1.047`) | `104.79 -> 109.38` | **`1.043x`** (ctl `1.001x`, `0.993–1.028`) | `104.68 -> 108.60` | **`1.038x`** (ctl `1.000x`, `0.982–1.507`) | **SLOWER both** (`+3.8%–4.3%`; arm64 `1.028x`) |
+| `sgd_k20` (12x9 tie-breaker; 8x7 `1.019 / 1.027`) | `149.65 -> 152.77` | `1.021x` (ctl `1.010x`, `0.989–1.021`) | `151.40 -> 153.34` | `1.017x` (ctl `0.996x`, `0.971–1.087`) | **Small / level** (`+1.7%–2.1%`, AVX2 `resolved_lanes`; arm64 `1.002x`) |
+| `pa_k20` (12x9 tie-breaker; 8x7 `1.029 / 1.044`) | `148.02 -> 152.38` | **`1.029x`** (ctl `0.994x`, `0.961–1.012`) | `147.15 -> 152.94` | **`1.041x`** (ctl `1.004x`, `0.797–1.036`) | **SLOWER both** (`+2.9%–4.1%`) |
+| `kalman_k5` (12x9 tie-breaker; 8x7 `1.054 / 1.018`) | `251.48 -> 264.82` | **`1.054x`** (ctl `1.002x`, `0.994–1.051`) | `249.47 -> 253.68` | `1.016x` (ctl `1.001x`, `0.986–1.131`) | **SLOWER both (small)** (`+1.6%` aln / `+5.4%` def; `+3.8 pp` layout; arm64 `0.992x`) |
+| `kmeans_k20` (`k_clusters=5`) | `408.92 -> 444.43` | **`1.083x`** (ctl `1.005x`, `0.998–1.014`) | `409.27 -> 442.14` | **`1.081x`** (ctl `0.999x`, `0.989–1.006`) | **SLOWER both** (`+8.1%–8.3%`, `+33–36 ns/row`) |
+
+- **Interpretation & reported slowdowns (no code changed):**
+  - `ewridge_k20_update` holds a genuine both-layout slowdown of `+7.1%` aligned (`+15 ns/row`, `~0.75 ns/feature`) and `+13.9%` default (`+29 ns/row`, including `+6.8 pp` code-layout sensitivity), slightly larger than arm64's `+5.5%`; `ew_cov_k20_update` mirrors the exact same `+18 ns/row` (`1.146x / 1.153x`) from `comp::resolved` inside `EwCov::update_by`'s deviation loop.
+  - `ewridge_k20_block16_update` shows the largest regression (`1.297x / 1.296x`, `+125 ns/row` in both layouts): `EwCov::merge_block` (`crates/rheon-core/src/ewcov.rs`) allocates three fresh per-block `Vec`s (`delta_c`, `ssq`, `touched`) on every 16-row flush and accumulates them unconditionally in pass two even when `touched` stays all-false.
+  - `kmeans_k20` slows `+8.1%–8.3%` (`+33–36 ns/row`) in both layouts because `FeatureMoments` runs `comp::resolved` on both short-run and long-run scalers per feature.
+  - `sgd_k20` amortizes `resolved_lanes` across 4-wide AVX2 (`+1.7%–2.1%`), whereas `sgd_k5` (`+3.8%–4.3%`) and `pa_k20` (`+2.9%–4.1%`) show modest both-layout slowdowns; `ewridge_k5_solve` and `ewridge_k20_solve` remain level.
+
+#### PLAN `593`, `594`, `604`, `666`, and `681` — Verified Same-Host / Same-SHA / Same-`rustc` x86-64 ABBA + Fresh `681` Merge-Fix (`3f8dc226f`) Verification
+
+All five commit SHAs named in §3.3 (`23c47a048`, `2fcc63fcd`, `b40c4453a`, `0cef25c7f`, `9dd5c9563`) were previously measured on this exact `AMD EPYC 9B14` host with the exact same `rustc 1.100.1 (20ddd0171 2026-11-25)` toolchain, balanced ABBA, both default and 64-byte-aligned layouts, identical-binary controls, and logged host load in `docs/records/DELEGATION-2026-12-06.md` §6 (`vm-tools/delegation-2026-12-06/intel/TASK-{666,681}.md`). Their complete figures are transcribed below and into `docs/PLAN.md`, alongside a fresh x86-64 ABBA check of `3f8dc226f` (the 2026-12-09 merge-time rewrite of `681`'s Jacobi retirement floor):
+
+- **PLAN `593` (`23c47a048`, `DELEGATION-2026-12-06.md` §6, `7x5` ABBA, load `1.98 -> 1.70` def / `1.70 -> 1.62` aln, `0/64` misaligned, `0` extra bytes):**
+  - `gamma_inv_k2`: `193.6 -> 213.0 ns` (`1.100x`, ctl `0.992–1.010`) / `191.0 -> 212.6 ns` (`1.113x`, ctl `0.997–1.046`)
+  - `gamma_inv_k20`: `2,738.2 -> 2,921.2 ns` (`1.067x`, ctl `0.996–1.003`) / `2,726.8 -> 2,929.3 ns` (`1.074x`, ctl `0.996–1.007`)
+  - `tweedie_pow15_k2`: `359.9 -> 403.3 ns` (`1.120x`, ctl `0.999–1.008`) / `359.8 -> 404.5 ns` (`1.124x`, ctl `0.990–1.007`)
+  - `tweedie_pow15_k20`: `2,941.2 -> 3,141.3 ns` (`1.068x`, ctl `0.988–1.036`) / `2,945.9 -> 3,131.5 ns` (`1.063x`, ctl `0.990–1.028`)
+  - `tweedie_pow3_k2`: `543.6 -> 585.5 ns` (`1.077x`, ctl `0.995–1.002`) / `542.6 -> 585.7 ns` (`1.079x`, ctl `0.996–1.005`)
+  - `poisson_log_k2` (control): `384.4 -> 380.7 ns` (`0.990x`) / `377.5 -> 377.6 ns` (`1.000x`), bit-identical.
+- **PLAN `594` (`2fcc63fcd`, `DELEGATION-2026-12-06.md` §6, `7x5` ABBA, load `2.43 -> 2.02` def / `2.02 -> 1.80` aln, `0/1,430` and `0/1,456` misaligned, `0` extra bytes):**
+  - `plain_ungrouped_100k`: `217.8 -> 217.1 ns` (`0.997x`, ctl `0.874–1.056`) / `215.7 -> 214.4 ns` (`0.994x`, ctl `0.978–1.047`), bit-identical
+  - `plain_grouped_100k`: `375.9 -> 380.7 ns` (`1.013x`, ctl `0.987–1.062`) / `380.9 -> 376.4 ns` (`0.988x`, ctl `0.985–1.046`), bit-identical
+  - `like_weighted_all_pos_100k`: `266.2 -> 266.4 ns` (`1.001x`, ctl `0.907–1.000`) / `262.9 -> 266.7 ns` (`1.014x`, ctl `0.981–1.021`), bit-identical
+  - `cross_grouped_50k`: `120.4 -> 123.7 ns` (`1.027x`, ctl `0.966–1.029`) / `119.2 -> 123.5 ns` (`1.036x`, ctl `0.970–1.023`), bit-identical (level under 2-layout rule)
+  - `profile_grouped_50k`: `645.5 -> 642.1 ns` (`0.995x`, ctl `0.988–1.009`) / `651.4 -> 669.7 ns` (`1.028x`, ctl `0.974–1.010`), bit-identical
+  - `like_weighted_z20_100k` (20% zero-weight rows, new read-only query path): `265.3 -> 442.6 ns` (`1.668x`) / `262.1 -> 442.0 ns` (`1.687x`).
+- **PLAN `604` (`b40c4453a`, `DELEGATION-2026-12-06.md` §6, `5x` ABBA, load `2.01 -> 1.21`, `0` extra bytes):**
+  - `q_ord_k3_n500`: `465.1 -> 450.4 us` (`0.968x`, ctl `1.006x`) / `472.0 -> 454.4 us` (`0.963x`, ctl `0.979x`), `SAME_BITS` (`fails 0 -> 0`)
+  - `q_ord_k15_n500`: `1,507.9 -> 1,517.0 us` (`1.006x`, ctl `1.010x`) / `1,518.2 -> 1,526.1 us` (`1.005x`, ctl `0.964x`), `SAME_BITS` (`fails 0 -> 0`)
+  - `q_tail_k15_hl50`: `12,058.7 -> 5,977.1 us` (`0.496x`, ctl `0.995x`) / `12,087.0 -> 5,984.9 us` (`0.495x`, ctl `0.999x`), **`2.0x` faster** (`fails 5 -> 0`)
+  - `q_zi_k3_n500`: `7,732.1 -> 1,152.4 us` (`0.149x`, ctl `0.995x`) / `7,640.6 -> 1,163.1 us` (`0.152x`, ctl `1.000x`), **`6.7x` faster** (`fails 20 -> 0`).
+- **PLAN `666` (`0cef25c7f`, `DELEGATION-2026-12-06.md` §6 & `vm-tools/delegation-2026-12-06/intel/TASK-666.md`, `7x7` ABBA, load `3.16 -> 2.76` def / `2.76 -> 1.52` aln, `0/791` and `0/792` misaligned, `0` extra bytes):**
+  - Direct `EwRidge::predict` (`def / aln`): `k=1` `1.033 [best 0.958] / 0.932` (`SAME_BITS`), `k=4` `0.973 / 0.990`, `k=8` `0.959 / 0.952`, `k=20` **`0.784 / 0.778`**, `k=64` **`0.542 / 0.534`**, **`k=100` `0.509 / 0.508`** (`127.19 -> 65.07` / `128.33 -> 65.47 ns`, ctl `0.92–1.14 / 0.99–1.02`), **`k=200` `0.440 / 0.431`** (`236.57 -> 103.27` / `230.21 -> 99.78 ns`, ctl `0.85–1.02 / 0.86–1.01`), `k=256` **`0.417 / 0.417`** (`287.44 -> 121.61` / `287.50 -> 120.40 ns`).
+  - End-to-end `step_into` at `k=100` & `k=200` (`def / aln`): `pa_k100` `0.888 [best 0.865] / 1.038 [best 0.841]`, `pa_k200` **`0.745 / 0.770`** (`441.06 -> 322.32` / `424.03 -> 325.83 ns`), `pa_k256` **`0.701 / 0.741`**, `ewridge_grid20_k100` **`0.888 / 0.937`**, `ewridge_grid20_k200` **`0.920 / 0.944`**, `lasso_p10_k100` **`0.927 / 0.949`**, `lasso_p10_k200` **`0.948 / 0.943`**, `ewridge_k100` `0.942 / 0.978`, `ewridge_k200` `0.944 / 0.995`, `rls`/`glm`/`huber`/`expectile` all level or faster (`0.956–1.012x`). Zero regressions across all 28 cases.
+- **PLAN `681` (`9dd5c9563`, `DELEGATION-2026-12-06.md` §6 & `vm-tools/delegation-2026-12-06/intel/TASK-681.md`, `7x5` ABBA, load `1.34 -> 1.22` def / `1.22 -> 1.33` aln, `0/29` misaligned, `0` extra bytes):**
+  - `9dd5c9563` vs `0cef25c7f` (`def / aln`): `pca_svd_k3_r2` **`0.053x / 0.055x`** (`11,381.9 -> 606.3` / `10,986.7 -> 604.3 ns`, `18–19x` faster, ctl `0.985–1.006 / 0.984–1.006`), `pca_svd_k3_r2_rank2` **`0.046x / 0.047x`** (`9,685.1 -> 442.9` / `9,388.3 -> 440.9 ns`, `21–22x` faster), `pca_svd_k3_r3` **`0.059x / 0.058x`** (`11,352.8 -> 662.2` / `11,152.6 -> 649.1 ns`, `17x` faster), `pca_svd_k5_r4` **`0.087x / 0.087x`** (`20,882.2 -> 1,818.1` / `20,841.0 -> 1,813.0 ns`, `11.5x` faster), `pca_svd_k10_r2_rank2` **`0.044x / 0.045x`** (`12,423.7 -> 549.2` / `12,260.7 -> 549.4 ns`, `22x` faster), `pca_svd_k3_r1` `0.994x / 0.987x` (level), `pca_svd_k10_r2` `1.020x / 1.018x` (level), `pca_svd_k20_r2` **`0.917x / 0.916x`** (faster).
+  - **Fresh x86-64 ABBA on merge-time `3f8dc226f` vs `3f8dc226f^` (2026-12-10, `6x5` ABBA, load `1.30 -> 1.29` def / `1.29 -> 1.25` aln, `0/41` misaligned in both aligned builds, all `SAME_BITS`):**
+
+| Case (`StreamPca::step_into`, `Svd`, `hl=1000`) | Default `3f8dc226f^ -> 3f8dc226f` (ns/row) | Default `B/A` (ctl) | Aligned-64 `3f8dc226f^ -> 3f8dc226f` (ns/row) | Aligned-64 `B/A` (ctl) | Verdict vs `9dd5c9563` |
+|---|---:|---|---:|---|---|
+| `pca_svd_k3_r2` | `648.24 -> 649.95` | `1.002x` (ctl `0.999x`, `0.994–1.002`) | `654.13 -> 651.52` | `0.995x` (ctl `1.001x`, `0.993–1.004`) | **Level** (`~17x` faster than pre-681) |
+| `pca_svd_k3_r2_rank2` | `410.33 -> 586.51` | `1.425x` (ctl `1.003x`, `0.993–1.041`) | `413.28 -> 583.18` | `1.412x` (ctl `1.001x`, `1.000–1.002`) | ~1 extra sweep (still `~16x` faster than pre-681) |
+| `pca_svd_k3_r1` | `403.58 -> 407.05` | `1.008x` (ctl `1.001x`, `0.996–1.013`) | `404.75 -> 406.56` | `1.005x` (ctl `1.001x`, `1.000–1.008`) | **Level** |
+| `pca_svd_k3_r3` | `677.50 -> 680.07` | `1.004x` (ctl `1.002x`, `0.950–1.007`) | `684.32 -> 681.15` | `0.996x` (ctl `1.001x`, `0.999–1.004`) | **Level** |
+| `pca_svd_k5_r4` | `1,923.54 -> 1,944.62` | `1.011x` (ctl `1.000x`, `0.999–1.021`) | `1,926.38 -> 1,940.48` | `1.007x` (ctl `1.000x`, `0.997–1.002`) | **Level** |
+| `pca_svd_k10_r2` | `960.63 -> 950.03` | `0.988x` (ctl `0.999x`, `0.996–1.012`) | `963.35 -> 950.13` | `0.988x` (ctl `1.001x`, `0.995–1.006`) | **Level** |
+| `pca_svd_k10_r2_rank2` | `567.11 -> 958.85` | `1.688x` (ctl `1.004x`, `0.998–1.006`) | `570.59 -> 957.76` | `1.679x` (ctl `1.001x`, `0.996–1.004`) | ~1 extra sweep (still `~13x` faster than pre-681) |
+| `pca_svd_k20_r2` | `1,354.32 -> 1,361.96` | `1.004x` (ctl `1.001x`, `0.979–1.051`) | `1,355.05 -> 1,361.64` | `1.003x` (ctl `1.006x`, `0.990–1.011`) | **Level** |
+
 
