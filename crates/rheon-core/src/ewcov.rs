@@ -1183,18 +1183,33 @@ impl EwCov {
                       ssq: &mut [f64],
                       touched: &mut [f64],
                       ui: f64| {
-            for (f, (xi, &mb)) in row.iter_mut().zip(&m_b).enumerate() {
-                let v = *xi;
-                let e = v - mb;
-                let r = crate::comp::resolved(e, v, mb);
-                *xi = e;
-                if r.to_bits() != e.to_bits() {
-                    touched[f] = 1.0;
+            // The weight's test made once a row, and `touched` written by a
+            // select, not a branch: both loops vectorize.
+            if ui > 0.0 {
+                for (((((xi, &mb), dl), dc), sq), t) in row
+                    .iter_mut()
+                    .zip(&m_b)
+                    .zip(delta.iter_mut())
+                    .zip(delta_c.iter_mut())
+                    .zip(ssq.iter_mut())
+                    .zip(touched.iter_mut())
+                {
+                    let v = *xi;
+                    let e = v - mb;
+                    let r = crate::comp::resolved(e, v, mb);
+                    *xi = e;
+                    *t = if r.to_bits() != e.to_bits() { 1.0 } else { *t };
+                    *dl += ui * e;
+                    *dc += ui * r;
+                    *sq += ui * r * r;
                 }
-                if ui > 0.0 {
-                    delta[f] += ui * e;
-                    delta_c[f] += ui * r;
-                    ssq[f] += ui * r * r;
+            } else {
+                for ((xi, &mb), t) in row.iter_mut().zip(&m_b).zip(touched.iter_mut()) {
+                    let v = *xi;
+                    let e = v - mb;
+                    let r = crate::comp::resolved(e, v, mb);
+                    *xi = e;
+                    *t = if r.to_bits() != e.to_bits() { 1.0 } else { *t };
                 }
             }
         };
