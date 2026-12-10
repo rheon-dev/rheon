@@ -1150,6 +1150,14 @@ struct Work {
     /// The penalty's diagonal before the row's features moved the mean
     /// squares: what the fit before the row was solved at ([`Glm::rescale`]).
     pen_before: Vec<f64>,
+    /// Per-target cached Cholesky factor of `gram[j] + pen` from the last
+    /// [`Glm::learn`] under `keeps_means() && link.defined_at_zero()`, avoiding
+    /// a second factorization per row for the prediction variance-inflation
+    /// check ([`Glm::identified_at_mut`]). Never state; recomputed on demand
+    /// after restore, refit or a non-teaching decay step.
+    l_cache: Vec<Vec<f64>>,
+    l_held: Vec<bool>,
+    l_valid: Vec<bool>,
     /// The rows whose step the target guard scaled since the model was
     /// made or restored ([`Glm::guarded_rows`]).
     guarded: u64,
@@ -1324,6 +1332,94 @@ fn solve_ridged(
 #[inline]
 fn intercept_hold(ridge: f64, g00: f64) -> f64 {
     ridge * ridge / (ridge + g00.max(0.0))
+}
+
+/// Minimum `G₀₀` for an unheld intercept re-solve under `standardize = true`
+/// beside an intercept: `f64::MIN_POSITIVE / f64::EPSILON` (~1e-292), so `G₀₀`
+/// and `√G₀₀` retain full normal precision. Below it `G` has decayed to
+/// subnormal or zero and the intercept is held by `R` toward where it stands.
+pub(super) const RESCALE_MIN_G00: f64 = f64::MIN_POSITIVE / f64::EPSILON;
+
+/// Mean-curvature prediction variance inflation ceiling (`W̄ · x̃' A G A x̃ ≤ 4`,
+/// with `W̄ = G₀₀ / w_target` and `A = (G + P)⁻¹`), equivalently a linear-
+/// predictor standard error of at most twice one average observation's noise
+/// (`SE(η̂(x)) ≤ 2 σ_obs`, prediction error inflation `√(1 + h̄(x)) ≤ √5`).
+/// Under `standardize = true` beside an intercept, a small early feature spread
+/// leaves a tiny slope penalty `R s_i` and a wild extrapolation at a query row
+/// far outside the spread seen so far (`h̄(x)` in the hundreds to hundreds of
+/// thousands, even in the exact penalized batch fit), where well-conditioned
+/// rows sit near `k / w_target`. Rows past the ceiling are withheld as
+/// `not_identified` and still learned.
+const PRED_VAR_INFLATION_CUT: f64 = 4.0;
+
+/// Factor `A + P` with `P₀ = 0` when `a[0] >= RESCALE_MIN_G00`, falling back to
+/// holding the intercept by `held` (`R`) when `a[0]` is below normal precision
+/// or the unheld factor fails. Returns `Some(was_held)` on success, leaving
+/// `pen` restored to its entry values.
+fn factor_held(a: &[f64], pen: &mut [f64], held: f64, k: usize, l: &mut Vec<f64>) -> Option<bool> {
+    if a[0] >= RESCALE_MIN_G00 && factor_ridged(a, pen, k, l) {
+        return Some(false);
+    }
+    if held > 0.0 && pen.first() == Some(&0.0) {
+        pen[0] = held;
+        let ok = factor_ridged(a, pen, k, l);
+        pen[0] = 0.0;
+        return ok.then_some(true);
+    }
+    None
+}
+
+/// Whether `W̄ · x̃' A G A x̃ ≤ PRED_VAR_INFLATION_CUT` from the Cholesky factor
+/// `l` of `G + P` (`p0` the diagonal entry used on index 0 when factoring,
+/// `0` unheld or `R` held), `g00` the unpenalized intercept curvature `G₀₀`,
+/// `w_target` the target's decayed weight, and `x_aug` the row's `[1, x]`.
+/// `u` is scratch of length `k`.
+fn var_inflation_ok(
+    l: &[f64],
+    pen: &[f64],
+    p0: f64,
+    g00: f64,
+    w_target: f64,
+    x_aug: &[f64],
+    u: &mut [f64],
+) -> bool {
+    let k = x_aug.len();
+    let wbar = g00 / w_target;
+    if !(wbar > 0.0 && wbar.is_finite()) {
+        return true;
+    }
+    for i in 0..k {
+        let mut s = x_aug[i];
+        for m in 0..i {
+            s -= l[at(i, m)] * u[m];
+        }
+        u[i] = s / l[at(i, i)];
+    }
+    let q: f64 = u.iter().map(|t| t * t).sum();
+    if !q.is_finite() {
+        return false;
+    }
+    // `v = x̃' A G A x̃ = q − Σ P_i a_i² ≤ q`, so a row inside the cut under `q`
+    // is guaranteed inside it under `v` without the backward substitution.
+    if wbar * q <= PRED_VAR_INFLATION_CUT {
+        return true;
+    }
+    for i in (0..k).rev() {
+        let mut s = u[i];
+        for m in i + 1..k {
+            s -= l[at(m, i)] * u[m];
+        }
+        u[i] = s / l[at(i, i)];
+    }
+    let pen_part: f64 = u
+        .iter()
+        .zip(pen)
+        .enumerate()
+        .map(|(i, (a, p))| if i == 0 { p0 } else { *p } * a * a)
+        .sum();
+    let v = (q - pen_part).max(0.0);
+    let hbar = wbar * v;
+    hbar.is_finite() && hbar <= PRED_VAR_INFLATION_CUT
 }
 
 /// The mean a fit at `η` predicts, `None` where the link gives none: the
@@ -1774,6 +1870,127 @@ impl Glm {
                 self.work.x[0] = 1.0;
             }
         }
+        if self.uses_var_inflation_gate() && self.work.l_valid.len() != self.cfg.n_targets {
+            let m = self.cfg.n_targets;
+            let tri = k * (k + 1) / 2;
+            self.work.l_cache = (0..m).map(|_| Vec::with_capacity(tri)).collect();
+            self.work.l_held = vec![false; m];
+            self.work.l_valid = vec![false; m];
+        }
+    }
+
+    /// Whether predictions are checked against [`PRED_VAR_INFLATION_CUT`]:
+    /// `standardize = true` beside an intercept under a link defined at 0
+    /// (`log` or `logit`), where an early tiny feature spread produces a small
+    /// slope penalty `R s_i` and can extrapolate wildly at a query row far
+    /// outside the spread seen so far.
+    #[inline]
+    fn uses_var_inflation_gate(&self) -> bool {
+        self.cfg.keeps_means() && self.cfg.link.defined_at_zero()
+    }
+
+    /// Mutable-scratch version of [`Self::identified_at_ref`] for
+    /// [`Self::step_row_into`] (assumes `self.work.x` holds `[1, x]` and
+    /// `ensure_work` has run): reuses the cached Cholesky factor from the
+    /// previous row's `learn` or cadence's `Held::factor` with zero heap
+    /// allocations.
+    fn identified_at_mut(&mut self, j: usize) -> bool {
+        if !self.uses_var_inflation_gate() || self.waits(j) {
+            return true;
+        }
+        let w_t = self.w_target[j];
+        let g00 = self.gram[j][0];
+        if !(w_t > 0.0 && g00 > 0.0) {
+            return true;
+        }
+        let k = self.cfg.k_total();
+        self.work.d.resize(k, 0.0);
+        if self.on_cadence(j)
+            && let Some(Some(h)) = self.schedule.as_ref().and_then(|s| s.held.get(j))
+        {
+            return var_inflation_ok(
+                &h.factor,
+                &h.pen,
+                h.pen[0],
+                g00,
+                w_t,
+                &self.work.x,
+                &mut self.work.d,
+            );
+        }
+        let nf = self.cfg.n_features;
+        penalties_into(
+            &self.cfg,
+            &self.x_square[j * nf..(j + 1) * nf],
+            &mut self.work.pen,
+        );
+        if !self.work.l_valid[j] {
+            let Some(was_held) = factor_held(
+                &self.gram[j],
+                &mut self.work.pen,
+                self.cfg.ridge,
+                k,
+                &mut self.work.l_cache[j],
+            ) else {
+                return false;
+            };
+            self.work.l_held[j] = was_held;
+            self.work.l_valid[j] = true;
+        }
+        let p0 = if self.work.l_held[j] {
+            self.cfg.ridge
+        } else {
+            0.0
+        };
+        var_inflation_ok(
+            &self.work.l_cache[j],
+            &self.work.pen,
+            p0,
+            g00,
+            w_t,
+            &self.work.x,
+            &mut self.work.d,
+        )
+    }
+
+    /// Immutable version of [`Self::identified_at_mut`] for [`Self::predict`]
+    /// and cap-rejected reads: bit-identical to [`Self::identified_at_mut`].
+    fn identified_at_ref(&self, j: usize, x: &[f64]) -> bool {
+        if !self.uses_var_inflation_gate() || self.waits(j) {
+            return true;
+        }
+        let w_t = self.w_target[j];
+        let g00 = self.gram[j][0];
+        if !(w_t > 0.0 && g00 > 0.0) {
+            return true;
+        }
+        let k = self.cfg.k_total();
+        let mut x_aug = Vec::with_capacity(k);
+        x_aug.push(1.0);
+        x_aug.extend_from_slice(x);
+        let mut u = vec![0.0; k];
+        if self.on_cadence(j)
+            && let Some(Some(h)) = self.schedule.as_ref().and_then(|s| s.held.get(j))
+        {
+            return var_inflation_ok(&h.factor, &h.pen, h.pen[0], g00, w_t, &x_aug, &mut u);
+        }
+        let nf = self.cfg.n_features;
+        let mut pen = Vec::with_capacity(k);
+        penalties_into(&self.cfg, &self.x_square[j * nf..(j + 1) * nf], &mut pen);
+        if self.work.l_valid.get(j).copied().unwrap_or(false) {
+            let p0 = if self.work.l_held[j] {
+                self.cfg.ridge
+            } else {
+                0.0
+            };
+            return var_inflation_ok(&self.work.l_cache[j], &pen, p0, g00, w_t, &x_aug, &mut u);
+        }
+        let mut l = Vec::new();
+        let Some(was_held) = factor_held(&self.gram[j], &mut pen, self.cfg.ridge, k, &mut l) else {
+            return false;
+        };
+        let p0 = if was_held { self.cfg.ridge } else { 0.0 };
+        var_inflation_ok(&l, &pen, p0, g00, w_t, &x_aug, &mut u)
     }
 
     /// Target `j`'s learned row: `G += c x̃x̃'` if the result and the score
@@ -1893,6 +2110,18 @@ impl Glm {
         let scale = scale * mult;
         for (b, d) in beta[j].iter_mut().zip(&work.d) {
             *b += scale * d;
+        }
+        // Cache `work.l` for the next row's variance-inflation check when the
+        // factor matches `factor_held`'s unheld/held rule (`G₀₀ ≥ RESCALE_MIN_G00`
+        // or already held), avoiding a second factorization per row.
+        if cfg.keeps_means()
+            && cfg.link.defined_at_zero()
+            && (was_held || gram[j][0] >= RESCALE_MIN_G00)
+        {
+            work.l_cache[j].clear();
+            work.l_cache[j].extend_from_slice(&work.l);
+            work.l_held[j] = was_held;
+            work.l_valid[j] = true;
         }
         true
     }
@@ -2155,13 +2384,42 @@ impl Glm {
         if work.s.iter().all(|&v| v == 0.0) {
             return false;
         }
-        if cfg.fit_intercept {
-            work.pen[0] = intercept_hold(cfg.ridge, gram[j][0]);
-        }
-        let solved = solve_ridged(&gram[j], &work.pen, &work.s, k, &mut work.l, &mut work.d);
-        if cfg.fit_intercept {
-            work.pen[0] = 0.0;
-        }
+        let solved = if cfg.keeps_means() {
+            // Under `standardize = true` beside an intercept, the penalty is
+            // shift-invariant (`P₀ = 0`) and `β₀` carries `-Σ β_i m_i`. Holding
+            // `β₀` toward its pre-rescale value by `R²/(R + G₀₀)` breaks shift
+            // invariance and traps a large early-row intercept from a small
+            // feature spread, preventing the slope from shrinking back when the
+            // spread grows and poisoning `G` with huge Fisher weights. Solve
+            // unheld whenever `G₀₀` carries normal precision; hold by `R` only
+            // when `G` has no usable intercept curvature.
+            if gram[j][0] >= RESCALE_MIN_G00 {
+                solve_held(
+                    &gram[j],
+                    &mut work.pen,
+                    cfg.ridge,
+                    &work.s,
+                    k,
+                    &mut work.l,
+                    &mut work.d,
+                )
+                .is_some()
+            } else {
+                work.pen[0] = cfg.ridge;
+                let ok = solve_ridged(&gram[j], &work.pen, &work.s, k, &mut work.l, &mut work.d);
+                work.pen[0] = 0.0;
+                ok
+            }
+        } else {
+            if cfg.fit_intercept {
+                work.pen[0] = intercept_hold(cfg.ridge, gram[j][0]);
+            }
+            let ok = solve_ridged(&gram[j], &work.pen, &work.s, k, &mut work.l, &mut work.d);
+            if cfg.fit_intercept {
+                work.pen[0] = 0.0;
+            }
+            ok
+        };
         if !solved {
             *solve_failures += 1;
             return false;
@@ -2367,6 +2625,9 @@ impl Glm {
             if installed {
                 self.gram[j] = g;
                 self.beta[j] = b;
+                if let Some(valid) = self.work.l_valid.get_mut(j) {
+                    *valid = false;
+                }
             }
             if commit {
                 let r = &mut self.refit[j];
@@ -2412,6 +2673,9 @@ impl Glm {
                     }
                 }
                 self.beta[j] = b;
+                if let Some(valid) = self.work.l_valid.get_mut(j) {
+                    *valid = false;
+                }
             }
             None => {
                 r.failed = true;
@@ -3078,10 +3342,19 @@ impl OnlineModel for Glm {
             if let Some(sc) = self.schedule.as_mut() {
                 sc.since.discard_next();
             }
+            let mut not_id = false;
             for (j, p) in out.pred.iter_mut().enumerate() {
                 if self.w_target[j] >= self.cfg.min_weight {
-                    *p = self.mean_of(j, x);
+                    if !self.identified_at_ref(j, x) {
+                        *p = f64::NAN;
+                        not_id = true;
+                    } else {
+                        *p = self.mean_of(j, x);
+                    }
                 }
+            }
+            if not_id {
+                out.withhold(crate::Reason::NotIdentified);
             }
             out.n_eff = n_eff;
             out.extra = None;
@@ -3111,7 +3384,12 @@ impl OnlineModel for Glm {
             let eta = dot_aug(&self.beta[j], x, self.cfg.fit_intercept);
             let mean = fam.mean(eta).map(|(_, mu)| mu);
             if self.w_target[j] >= self.cfg.min_weight {
-                out.pred[j] = predicted_mean(&fam, eta).unwrap_or(f64::NAN);
+                if !self.waits(j) && !self.identified_at_mut(j) {
+                    out.pred[j] = f64::NAN;
+                    out.withhold(crate::Reason::NotIdentified);
+                } else {
+                    out.pred[j] = predicted_mean(&fam, eta).unwrap_or(f64::NAN);
+                }
             }
             // The clock first: `G` decays on every row.
             let decayed = lam != 1.0;
@@ -3119,6 +3397,11 @@ impl OnlineModel for Glm {
                 self.gram[j].iter_mut().for_each(|v| *v *= lam);
             }
             let teaching = yj.filter(|&t| weight > 0.0 && fam.takes(t));
+            if (decayed || teaching.is_some())
+                && let Some(valid) = self.work.l_valid.get_mut(j)
+            {
+                *valid = false;
+            }
             // The penalty's scales are the target's own rows': a row with
             // the target null, outside the family's support or of weight 0
             // teaches it nothing, and only ages their weight, whatever the
@@ -3343,17 +3626,23 @@ impl OnlineModel for Glm {
         if let Some(refused) = crate::model::refused_predict(self, x, d_clock) {
             return refused;
         }
+        let mut withheld = crate::Reason::None;
         let pred = (0..self.cfg.n_targets)
             .map(|j| {
                 if self.w_target[j] >= self.cfg.min_weight {
-                    self.mean_of(j, x)
+                    if !self.waits(j) && !self.identified_at_ref(j, x) {
+                        withheld = crate::Reason::NotIdentified;
+                        f64::NAN
+                    } else {
+                        self.mean_of(j, x)
+                    }
                 } else {
                     f64::NAN
                 }
             })
             .collect();
         Step {
-            withheld: crate::Reason::None,
+            withheld,
             target_n_eff: Vec::new(),
             pred,
             n_eff: self.w_sum,

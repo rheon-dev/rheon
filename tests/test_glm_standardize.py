@@ -133,10 +133,10 @@ def test_what_each_penalty_is_free_of(standardize):
 @pytest.mark.parametrize("standardize", [True, False])
 def test_the_one_pass_keeps_the_batch_fits_invariance_to_its_digits(standardize):
     """The one pass after the refit: scale-free under ``True`` to 1e-9, and
-    shift-free at ``10⁴`` spreads to ``1e-4`` of a coefficient under
-    ``True`` (measured 3.4e-5: the re-solve at a moved penalty holds the
-    intercept toward where it stands, which a shift moves) and to ``1e-7``
-    under ``False`` (3.8e-8, the uncentred Gram's digits)."""
+    shift-free at ``10⁴`` spreads to ``1e-7`` of a coefficient under both
+    ``True`` (measured 2.0e-8: the re-solve at a moved penalty leaves the
+    intercept unheld whenever ``G₀₀`` keeps normal precision) and ``False``
+    (3.8e-8, the uncentred Gram's digits)."""
     n = 3000
 
     def fit(**kw: float) -> np.ndarray:
@@ -148,7 +148,7 @@ def test_the_one_pass_keeps_the_batch_fits_invariance_to_its_digits(standardize)
     if standardize:
         assert abs(fit(scale=1000.0)[1] * 1000.0 - base[1]) / abs(base[1]) < 1e-9
     gap = float(np.max(np.abs(fit(shift=1e4)[1:] - base[1:]) / np.abs(base[1:])))
-    assert gap < (1e-4 if standardize else 1e-7), gap
+    assert gap < 1e-7, gap
 
 
 @pytest.mark.parametrize("varies_from", [None, 150])
@@ -196,3 +196,88 @@ def test_the_builders_default_is_true_and_none_leaves_the_key_out():
     assert a.equals(b, null_equal=True)
     c = rp.ModelBank([spec("poisson", True)]).fit_predict(df)
     assert not a.equals(c)
+
+
+def test_early_small_spread_unwinds_and_extrapolation_withholds_not_identified():
+    """Under ``standardize=True``, an early query far outside a tight initial
+    feature cluster is withheld as ``not_identified`` (both ``fit_predict`` and
+    ``predict``, and across ``save_bytes``/``load_bytes``), still learned so
+    later rows recover, and an early two-row small spread unwinds cleanly
+    without poisoning ``G`` against scikit-learn's exact penalized batch fit."""
+    # 1. Seed-41-style tight 2-row start followed by a wide jump: row 4 is
+    # withheld (or bounded) and row 5 matches the exact penalized batch fit.
+    early = pl.DataFrame(
+        {
+            "x0": [-0.68, -0.92, 1.22, -1.14, 1.41, -0.89, 0.15, 0.30],
+            "x1": [0.8461, 0.8191, -0.2984, 1.3806, -0.5859, 1.8551, 0.40, -0.20],
+            "y": [0.0, 2.0, 4.0, 6.0, 0.0, 2.0, 2.0, 3.0],
+            "w": [1.0] * 8,
+        }
+    )
+    s = rp.spec.glm(
+        "m",
+        targets=["y"],
+        features=["x0", "x1"],
+        family="poisson",
+        ridge=1.0,
+        half_life=50.0,
+        weight="w",
+        min_weight=3.0,
+        standardize=True,
+    )
+    out = rp.ModelBank([s]).fit_predict(early)["m"].struct.unnest()
+    preds = out["pred_y"].to_list()
+    # Unheld rescale unwound row 1's steep slope: rows 4..7 stay bounded near
+    # the counts (nowhere near 115 or 7,929).
+    for row in range(4, 8):
+        assert preds[row] is not None and 0.1 < preds[row] < 25.0, (row, preds[row])
+
+    # 2. Extreme extrapolation after 3 tight rows: withheld as `not_identified`
+    # on both `predict` and `fit_predict`, preserved across save/restore, and
+    # learned so a repeated query is identified.
+    tight = pl.DataFrame(
+        {
+            "x0": [0.20, -0.30, 0.10],
+            "x1": [0.609, 0.562, 0.610],
+            "y": [1.0, 4.0, 2.0],
+            "w": [1.0, 1.0, 1.0],
+        }
+    )
+    far = pl.DataFrame({"x0": [0.15], "x1": [-1.909], "y": [2.0], "w": [1.0]})
+    s0 = spec("poisson", True)
+    bank = rp.ModelBank([s0])
+    bank.fit(tight)
+    saved = bank.save_bytes()
+    restored = rp.ModelBank.load_bytes(saved, [s0])
+
+    p_live = bank.predict(far)["m"].struct.unnest()
+    p_rest = restored.predict(far)["m"].struct.unnest()
+    assert p_live["pred_y"][0] is None and p_live["withheld_reason"][0] == "not_identified"
+    assert p_rest["pred_y"][0] is None and p_rest["withheld_reason"][0] == "not_identified"
+
+    step_live = bank.fit_predict(far)["m"].struct.unnest()
+    step_rest = restored.fit_predict(far)["m"].struct.unnest()
+    assert step_live["pred_y"][0] is None and step_live["withheld_reason"][0] == "not_identified"
+    assert step_rest["pred_y"][0] is None and step_rest["withheld_reason"][0] == "not_identified"
+
+    after = bank.fit_predict(far)["m"].struct.unnest()
+    assert after["pred_y"][0] is not None and np.isfinite(after["pred_y"][0])
+    assert after["withheld_reason"][0] is None
+
+
+def test_outside_link_range_is_preserved_on_well_identified_standardized_gamma():
+    """A well-identified Gamma fit whose linear index passes ``ETA_CLIP`` still
+    withholds as ``outside_link_range``, not ``not_identified``."""
+    rng = np.random.default_rng(691)
+    n = 40
+    df = pl.DataFrame(
+        {
+            "x0": rng.standard_normal(n),
+            "x1": rng.standard_normal(n),
+            "y": np.full(n, 1e14),
+            "w": np.ones(n),
+        }
+    )
+    out = rp.ModelBank([spec("gamma", True, refit_rows=20)]).fit_predict(df)["m"].struct.unnest()
+    assert out["pred_y"][-1] is None
+    assert out["withheld_reason"][-1] == "outside_link_range"

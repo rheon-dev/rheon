@@ -118,13 +118,19 @@ def glm(
         has no spread, and its slope takes the unit penalty ``R``, as in
         raw units, until it varies. Under ``True`` the refit's batch fit of
         ``x`` and of ``x + c`` agreed to 5e-14 of a coefficient at shifts up
-        to ``10⁴`` spreads (Poisson, 400 rows). The one pass after it moved
-        a coefficient by up to 3e-5 of itself at shifts of 100 to ``10⁴``
-        spreads over 3,000 rows, a few thousandths of its standard error:
-        each row solves the fit again at the penalty its features moved,
-        and that solve holds the intercept toward where it stands, which a
-        shift moves. Under ``False`` the penalty does not move, and the one
-        pass agreed to 4e-8 at ``10⁴`` spreads.
+        to ``10⁴`` spreads (Poisson, 400 rows). The one pass after it
+        agreed to 2e-8 of a coefficient at shifts up to ``10⁴`` spreads
+        over 3,000 rows, matching ``False`` (4e-8, the uncentered Gram's
+        digits): each row solves the fit again at the penalty its features
+        moved, leaving the intercept unheld whenever the Gram's intercept
+        curvature keeps normal precision. Under ``True`` beside an
+        intercept with the log or logit link, a prediction whose
+        mean-curvature variance inflation
+        ``W̄ · x̃'(G + P)⁻¹ G (G + P)⁻¹ x̃`` (``W̄ = G₀₀ / weight_sum``)
+        exceeds 4 -- such as an early query row far outside a tight initial
+        feature cluster, where ``R s_i`` is tiny -- is withheld with
+        ``withheld_reason`` ``not_identified`` while the row is still
+        learned.
     ``solve_every``, ``max_rows_between_solves``
         How often the fit is solved, as :func:`ewridge`'s: ``solve_every``
         in clock units, or a duration on a temporal clock, at least 0,
@@ -553,7 +559,9 @@ def glm(
         (G + P + H) β' = (G + P_last + H) β       at a solve: the moved penalty
         β = β' + (G + P)⁻¹ e,  e = 0              and the rows' summed step
 
-    ``H`` holds the intercept, as on every row. Each row's guards read ``q =
+    ``H`` holds the intercept where ``standardize`` is not ``True`` (or
+    where the Gram's intercept curvature has decayed below normal
+    precision), and is 0 otherwise, as on every row. Each row's guards read ``q =
     x̃'(G_last + P_last)⁻¹x̃`` from the last solve's factor, the variance of
     the fit that scored it, so the second-order term reads the right one and
     the step caps hold each row as if it stepped alone. The rows' leverages

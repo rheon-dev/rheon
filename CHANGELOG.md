@@ -482,6 +482,44 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **`glm` under `standardize=True` no longer anchors its intercept on a moved
+  penalty or emits wild early extrapolations** (PLAN 691). Under
+  `standardize=True` beside an intercept, each slope's penalty is `ridge` times
+  its feature's running spread `s_i`. When a feature's first two rows sit close
+  together (`s_i` tiny), the initial slope can grow large; on the next wider
+  row `rescale` re-solves `(λG + P') β' = (λG + P) β`, which previously added
+  an intercept hold `H = R²/(R + G₀₀)` that anchored `β₀` to the two-row value
+  and poisoned `G` for dozens of rows (seed 41 of `test_common_parameters`:
+  predictions of `115`, `7,929` and `351,400` on rows 4, 5 and 42 against
+  `statsmodels.GLM` / exact penalized batch values of `0.14`, `6.91` and
+  `3.22`, with `2.6e-11` feature-order drift; worst of 200 seeds `7.44e12` and
+  `5.25e-5` drift). Under `standardize=True` beside an intercept, `rescale`
+  (and `cadence_solve`) now solve with `H = 0` whenever `G₀₀` keeps normal
+  precision (`G₀₀ >= f64::MIN_POSITIVE / f64::EPSILON`), falling back to
+  holding the intercept by `R` only below normal precision or if the unheld
+  factor fails; this unwinds small-spread early slopes cleanly and cuts one-pass
+  shift drift at `10⁴` spreads over 3,000 rows from `3.4e-5` to `2.0e-8`.
+  Second, because an early query row far outside a tight initial cluster
+  produces an extreme prediction even in the exact penalized batch GLM (e.g.
+  `1.07e13` on seed 41 row 2 and seed 20 row 3), predictions under
+  `standardize=True` beside an intercept on the `log` or `logit` links now
+  check the dimensionless mean-curvature prediction variance inflation
+  `h̄(x) = (G₀₀ / weight_sum) · x̃' (G + P)⁻¹ G (G + P)⁻¹ x̃ <= 4` (reusing the
+  previous step's cached Cholesky factor with zero per-row heap allocations and
+  zero wire-state changes; `SCHEMA_VERSION` remains `73`), withholding rows
+  past `4` with `withheld_reason = "not_identified"` while still learning them.
+  Across 200 seeds of `test_common_parameters`, worst `glm` prediction falls
+  from `7.44e12` to `26.1` and worst feature-order drift from `5.25e-5` to
+  `1.1e-14` (seed 41 `1.3e-15`), returning `glm` to the `1e-12` order bound;
+  across 100 seeds × 4 families (`poisson`, `gamma`, `tweedie` at `p = 1.5, 2.5`,
+  `binomial`, `k = 2, 5`), `0/1,000` streams exceed `100×` the target mean.
+  `standardize=False` and `standardize=None` (all `v72` released states) are
+  bit-identical; unreleased `v73` `glm_standardized` and `test_golden_pipeline`
+  (`glm` rows 25, 60 and 119: `10.904 -> 10.728`, `1.734 -> 1.807`,
+  `3.94162 -> 3.94165`, rows 60 and 119 closer to both `statsmodels.GLM` and
+  exact penalized Gamma) are updated. Moves: `glm.pred_*`, `glm.resid_*`,
+  `glm.withheld_reason`, `glm.coef`.
+
 - **The tree, ensemble and shard-merge models in `rheon-core`: review fixes**
   (PLAN 615-621, 528; review 2026-12-09). These models are not yet in the
   bank, so no bank output and no state fixture moves; only `rheon-core`'s

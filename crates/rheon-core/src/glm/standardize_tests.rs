@@ -108,3 +108,288 @@ fn each_form_continues_to_the_bit() {
         assert!(Glm::restore(&bad.state()).is_err(), "{standardize:?}");
     }
 }
+
+/// Under `standardize = true` beside an intercept, `rescale` re-solves
+/// `(λG + P') β' = (λG + P) β` with the intercept unheld whenever `G₀₀` keeps
+/// normal precision: a tiny early two-row spread unwinds cleanly once a wider
+/// row arrives, keeping the one-pass recursion shift-invariant across `10⁴`
+/// spreads and falling back to holding the intercept by `R` once `G₀₀` decays
+/// below `RESCALE_MIN_G00`.
+#[test]
+fn unheld_rescale_unwinds_early_small_spread_and_is_shift_invariant() {
+    let base_cfg = GlmCfg {
+        decay: Decay::Halflife(50.0),
+        ridge: 1.0,
+        min_weight: 0.0,
+        standardize: Some(true),
+        adaptive_refit: true,
+        ..cfg_of(GlmFamily::Poisson, 2, 0)
+    };
+    let mut m = Glm::new(base_cfg.clone()).unwrap();
+    // Two rows with tiny spread in `x1` (`Δ = 0.027`, variance `1.8e-4`), then
+    // a wide row (`x1 = -0.30`) and calm rows: without an unheld intercept in
+    // `rescale`, row 2's jump anchored `β₀` near `+13` and poisoned `G` for
+    // dozens of rows (`pred > 7,000`).
+    let early: &[([f64; 2], f64)] = &[
+        ([-0.68, 0.8461], 0.0),
+        ([-0.92, 0.8191], 2.0),
+        ([1.22, -0.2984], 4.0),
+        ([-1.14, 1.3806], 6.0),
+        ([1.41, -0.5859], 0.0),
+        ([-0.89, 1.8551], 2.0),
+        ([0.15, 0.40], 2.0),
+        ([0.30, -0.20], 3.0),
+        ([-0.40, 0.60], 1.0),
+        ([0.80, -0.10], 4.0),
+    ];
+    for (t, (x, y)) in early.iter().enumerate() {
+        let s = m.step(x, &[Some(*y)], if t == 0 { 0.0 } else { 1.0 }, 1.0);
+        if t >= 5 {
+            assert!(
+                s.pred[0].is_finite() && s.pred[0] < 50.0,
+                "row {t}: early small spread poisoned fit: pred={}",
+                s.pred[0]
+            );
+        }
+    }
+
+    // Shift invariance of the one-pass recursion under `standardize = true`:
+    // shifting a feature by `10⁴` spreads leaves predictions invariant.
+    let data = stream_of(GlmFamily::Poisson, 3, 400, 19);
+    let mut a = Glm::new(GlmCfg {
+        decay: Decay::Halflife(f64::INFINITY),
+        ridge: 2.0,
+        min_weight: 0.0,
+        standardize: Some(true),
+        ..cfg_of(GlmFamily::Poisson, 2, 100)
+    })
+    .unwrap();
+    let mut b = a.clone();
+    for (t, (x, y)) in data.iter().enumerate() {
+        let d = if t == 0 { 0.0 } else { 1.0 };
+        let pa = a.step(&x[..2], &[Some(*y)], d, 1.0);
+        let pb = b.step(&[x[0] + 1e4, x[1]], &[Some(*y)], d, 1.0);
+        if t >= 120 {
+            let rel = (pa.pred[0] - pb.pred[0]).abs() / pa.pred[0].abs().max(1.0);
+            assert!(
+                rel < 1e-7,
+                "row {t}: shift drift {rel} ({} vs {})",
+                pa.pred[0],
+                pb.pred[0]
+            );
+        }
+    }
+
+    // Subnormal `G₀₀` fallback: after extreme decay takes `G₀₀` below
+    // `RESCALE_MIN_G00`, a teaching row that moves the spread still solves
+    // cleanly by holding the intercept with `R`.
+    let mut decayed = Glm::new(GlmCfg {
+        decay: Decay::Halflife(1.0),
+        ridge: 1.0,
+        min_weight: 0.0,
+        standardize: Some(true),
+        ..cfg_of(GlmFamily::Poisson, 2, 0)
+    })
+    .unwrap()
+    .unlevelled();
+    decayed.step(&[0.1, 0.2], &[Some(2.0)], 0.0, 1.0);
+    decayed.step(&[0.2, 0.21], &[Some(3.0)], 1.0, 1.0);
+    // 1,000 half-lives decays `G₀₀` to ~1e-301 < `RESCALE_MIN_G00` (~1e-292).
+    let s = decayed.step(&[5.0, -3.0], &[Some(4.0)], 1000.0, 1.0);
+    assert_eq!(decayed.solve_failures, 0);
+    assert!(decayed.beta[0].iter().all(|v| v.is_finite()));
+    assert!(s.pred[0].is_nan() || s.pred[0].is_finite());
+}
+
+/// The prediction variance-inflation gate (`W̄ · x̃' A G A x̃ ≤ 4`):
+/// - withholds an early query row far outside the observed feature spread as
+///   `Reason::NotIdentified`, matching `predict_reported` and a saved/restored
+///   copy to the bit, while still learning the row so the next query recovers;
+/// - does NOT falsely withhold a constant-then-varying feature (the penalty
+///   holds the unseen slope at 0, so `v = q − Σ P a²` stays near `1/n`);
+/// - preserves `Reason::OutsideLinkRange` when a well-identified fit exceeds
+///   `ETA_CLIP`;
+/// - gates each target independently when one target is identified and another
+///   is extrapolated.
+#[test]
+fn variance_inflation_gate_withholds_extrapolation_and_preserves_valid_rows() {
+    // 1. Extrapolated early query: withheld as `NotIdentified`, matches
+    // `predict_reported` and saved/restored copy, then learned.
+    let mut m = Glm::new(GlmCfg {
+        decay: Decay::Halflife(f64::INFINITY),
+        ridge: 1.0,
+        min_weight: 0.0,
+        standardize: Some(true),
+        adaptive_refit: true,
+        ..cfg_of(GlmFamily::Poisson, 2, 0)
+    })
+    .unwrap();
+    for (t, (x, y)) in [
+        ([0.20, 0.609], 1.0),
+        ([-0.30, 0.562], 4.0),
+        ([0.10, 0.610], 2.0),
+    ]
+    .iter()
+    .enumerate()
+    {
+        m.step(x, &[Some(*y)], if t == 0 { 0.0 } else { 1.0 }, 1.0);
+    }
+    let far_x = [0.15, -1.909];
+    let saved = rmp_serde::to_vec_named(&m.state()).unwrap();
+    let mut restored = Glm::restore(&rmp_serde::from_slice(&saved).unwrap()).unwrap();
+    let pred_live = m.predict_reported(&far_x, &[Some(2.0)], 1.0);
+    let pred_restored = restored.predict_reported(&far_x, &[Some(2.0)], 1.0);
+    assert!(pred_live.pred[0].is_nan());
+    assert_eq!(pred_live.withheld, crate::Reason::NotIdentified);
+    assert_eq!(pred_restored.withheld, crate::Reason::NotIdentified);
+    assert!(pred_restored.pred[0].is_nan());
+
+    let step_live = m.step(&far_x, &[Some(2.0)], 1.0, 1.0);
+    let step_restored = restored.step(&far_x, &[Some(2.0)], 1.0, 1.0);
+    assert!(step_live.pred[0].is_nan());
+    assert_eq!(step_live.withheld, crate::Reason::NotIdentified);
+    assert!(step_restored.pred[0].is_nan());
+    assert_eq!(step_restored.withheld, crate::Reason::NotIdentified);
+
+    // Having learned the far row, querying the same location is now identified.
+    let after_live = m.step(&far_x, &[Some(2.0)], 1.0, 1.0);
+    let after_restored = restored.step(&far_x, &[Some(2.0)], 1.0, 1.0);
+    assert!(after_live.pred[0].is_finite());
+    assert_eq!(after_live.withheld, crate::Reason::None);
+    assert_eq!(
+        after_live.pred[0].to_bits(),
+        after_restored.pred[0].to_bits()
+    );
+
+    // 2. Constant-then-varying feature: after 20 rows with `x1 == 3.0`,
+    // querying `x1 = 100.0` has `wbar * q > 4` but `wbar * v <= 4`, so it must
+    // NOT be withheld.
+    let mut flat = Glm::new(GlmCfg {
+        decay: Decay::Halflife(f64::INFINITY),
+        ridge: 1.0,
+        min_weight: 0.0,
+        standardize: Some(true),
+        ..cfg_of(GlmFamily::Poisson, 2, 0)
+    })
+    .unwrap()
+    .unlevelled();
+    for (t, (x, y)) in stream_of(GlmFamily::Poisson, 3, 25, 11).iter().enumerate() {
+        flat.step(
+            &[x[0], 3.0],
+            &[Some(*y)],
+            if t == 0 { 0.0 } else { 1.0 },
+            1.0,
+        );
+    }
+    let jump = flat.step(&[0.0, 100.0], &[Some(2.0)], 1.0, 1.0);
+    assert!(
+        jump.pred[0].is_finite(),
+        "constant feature falsely withheld: {jump:?}"
+    );
+    assert_eq!(jump.withheld, crate::Reason::None);
+
+    // 3. Well-identified fit past `ETA_CLIP` preserves `OutsideLinkRange`.
+    let mut big = Glm::new(GlmCfg {
+        decay: Decay::Halflife(f64::INFINITY),
+        ridge: 1.0,
+        min_weight: 0.0,
+        standardize: Some(true),
+        ..cfg_of(GlmFamily::Gamma, 2, 20)
+    })
+    .unwrap();
+    for (t, (x, _)) in stream_of(GlmFamily::Gamma, 3, 25, 13).iter().enumerate() {
+        big.step(&x[..2], &[Some(1e14)], if t == 0 { 0.0 } else { 1.0 }, 1.0);
+    }
+    let clipped = big.step(&[0.0, 0.0], &[Some(1e14)], 1.0, 1.0);
+    assert!(clipped.pred[0].is_nan());
+    assert_eq!(clipped.withheld, crate::Reason::OutsideLinkRange);
+
+    // 4. Multi-target independence: target 0 sees wide spread (identified),
+    // target 1 sees only two tight rows (withheld on far query).
+    let mut multi = Glm::new(GlmCfg {
+        n_targets: 2,
+        decay: Decay::Halflife(f64::INFINITY),
+        ridge: 1.0,
+        min_weight: 0.0,
+        standardize: Some(true),
+        adaptive_refit: true,
+        ..cfg_of(GlmFamily::Poisson, 2, 0)
+    })
+    .unwrap();
+    for (t, (x, y)) in stream_of(GlmFamily::Poisson, 3, 15, 7).iter().enumerate() {
+        multi.step(
+            &x[..2],
+            &[Some(*y), None],
+            if t == 0 { 0.0 } else { 1.0 },
+            1.0,
+        );
+    }
+    multi.step(&[0.1, 0.609], &[Some(2.0), Some(1.0)], 1.0, 1.0);
+    multi.step(&[-0.1, 0.591], &[Some(2.0), Some(4.0)], 1.0, 1.0);
+    let mt = multi.step(&[0.0, -5.0], &[Some(2.0), Some(2.0)], 1.0, 1.0);
+    assert!(mt.pred[0].is_finite(), "target 0 should stay finite");
+    assert!(mt.pred[1].is_nan(), "target 1 should be withheld");
+    assert_eq!(mt.withheld, crate::Reason::NotIdentified);
+}
+
+/// On a solve schedule under decay and `standardize = true`, the variance-
+/// inflation gate uses the co-decayed ratio `G₀₀ / w_target` against the held
+/// factor: heavy decay across zero-weight rows does not falsely withhold an
+/// in-distribution query, while an extrapolated query is still withheld, and
+/// `cadence_solve` keeps shift invariance.
+#[test]
+fn cadence_under_decay_gates_and_rescales_cleanly() {
+    let mut m = Glm::new(GlmCfg {
+        decay: Decay::Halflife(10.0),
+        ridge: 1.0,
+        min_weight: 0.0,
+        standardize: Some(true),
+        solve_every: Some(100.0),
+        max_rows_between_solves: Some(100),
+        ..cfg_of(GlmFamily::Poisson, 2, 16)
+    })
+    .unwrap();
+    let data = stream_of(GlmFamily::Poisson, 3, 40, 23);
+    for (t, (x, y)) in data.iter().enumerate() {
+        m.step(&x[..2], &[Some(*y)], if t == 0 { 0.0 } else { 1.0 }, 1.0);
+    }
+    // 80 zero-weight rows decay `G₀₀` and `w_target` together by `2^-8`:
+    // an in-distribution point must remain identified (not inflated by `2^8`).
+    for _ in 0..80 {
+        let s = m.step(&[0.1, -0.1], &[None], 1.0, 0.0);
+        assert!(
+            s.pred[0].is_finite(),
+            "falsely withheld under cadence decay: {s:?}"
+        );
+        assert_eq!(s.withheld, crate::Reason::None);
+    }
+    let far = m.predict_reported(&[100.0, 100.0], &[None], 1.0);
+    let far_step = m.step(&[100.0, 100.0], &[None], 1.0, 0.0);
+    assert!(far.pred[0].is_nan() && far_step.pred[0].is_nan());
+    assert_eq!(far.withheld, crate::Reason::NotIdentified);
+    assert_eq!(far_step.withheld, crate::Reason::NotIdentified);
+
+    // Shift invariance of `cadence_solve` under `standardize = true`.
+    let make = || {
+        Glm::new(GlmCfg {
+            decay: Decay::Halflife(f64::INFINITY),
+            ridge: 2.0,
+            min_weight: 0.0,
+            standardize: Some(true),
+            solve_every: Some(15.0),
+            max_rows_between_solves: Some(15),
+            ..cfg_of(GlmFamily::Poisson, 2, 20)
+        })
+        .unwrap()
+    };
+    let (mut a, mut b) = (make(), make());
+    for (t, (x, y)) in stream_of(GlmFamily::Poisson, 3, 120, 29).iter().enumerate() {
+        let d = if t == 0 { 0.0 } else { 1.0 };
+        let pa = a.step(&x[..2], &[Some(*y)], d, 1.0);
+        let pb = b.step(&[x[0] + 1e3, x[1]], &[Some(*y)], d, 1.0);
+        if t >= 40 {
+            let rel = (pa.pred[0] - pb.pred[0]).abs() / pa.pred[0].abs().max(1.0);
+            assert!(rel < 1e-8, "cadence row {t}: shift drift {rel}");
+        }
+    }
+}

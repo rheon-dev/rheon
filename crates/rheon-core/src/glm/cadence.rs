@@ -45,8 +45,8 @@
 use serde::{Deserialize, Serialize};
 
 use super::{
-    GlmLink, Target, WAITING_CAP, at, factor_ridged, intercept_hold, penalties_into, row_variance,
-    solve_ridged,
+    GlmLink, RESCALE_MIN_G00, Target, WAITING_CAP, at, factor_ridged, intercept_hold,
+    penalties_into, row_variance, solve_held, solve_ridged,
 };
 use crate::since::Since;
 
@@ -326,11 +326,32 @@ impl super::Glm {
             .collect();
         let mut beta = self.beta[j].clone();
         if moved.iter().any(|&v| v != 0.0) {
-            let mut with_hold = pen.clone();
-            if self.cfg.fit_intercept {
-                with_hold[0] = hold;
-            }
-            if solve_ridged(&self.gram[j], &with_hold, &moved, k, &mut l, &mut d) {
+            let solved = if self.cfg.keeps_means() {
+                if self.gram[j][0] >= RESCALE_MIN_G00 {
+                    solve_held(
+                        &self.gram[j],
+                        &mut pen,
+                        self.cfg.ridge,
+                        &moved,
+                        k,
+                        &mut l,
+                        &mut d,
+                    )
+                    .is_some()
+                } else {
+                    pen[0] = self.cfg.ridge;
+                    let ok = solve_ridged(&self.gram[j], &pen, &moved, k, &mut l, &mut d);
+                    pen[0] = 0.0;
+                    ok
+                }
+            } else {
+                let mut with_hold = pen.clone();
+                if self.cfg.fit_intercept {
+                    with_hold[0] = hold;
+                }
+                solve_ridged(&self.gram[j], &with_hold, &moved, k, &mut l, &mut d)
+            };
+            if solved {
                 for (b, v) in beta.iter_mut().zip(&d) {
                     *b -= v;
                 }
