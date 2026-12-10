@@ -6747,6 +6747,96 @@ pub fn all() -> Vec<Case> {
             Targets::HeavyTailed(2),
             40
         ),
+        // PLAN 610: positive families (`lognormal`, `gamma`, `weibull`) and
+        // lattice `resolution` (`gamma_log`, `fit2` started and buffering,
+        // `cfg.resolution`), leaving all pre-existing v73 fixtures untouched.
+        case!(
+            "dist_fit_lognormal",
+            "DistFit",
+            DistFit,
+            DistFit::new(DistFitCfg {
+                family: DistFamily::Lognormal,
+                decay: Decay::Halflife(200.0),
+                ..dist_fit_cfg(None)
+            })
+            .unwrap(),
+            0,
+            Targets::Positive(2),
+            60
+        ),
+        case!(
+            "dist_fit_gamma",
+            "DistFit",
+            DistFit,
+            DistFit::new(DistFitCfg {
+                family: DistFamily::Gamma,
+                decay: Decay::Halflife(200.0),
+                ..dist_fit_cfg(None)
+            })
+            .unwrap(),
+            0,
+            Targets::GammaDraw(2),
+            60
+        ),
+        case!(
+            "dist_fit_weibull",
+            "DistFit",
+            DistFit,
+            DistFit::new(DistFitCfg {
+                family: DistFamily::Weibull,
+                decay: Decay::Halflife(200.0),
+                ..dist_fit_cfg(None)
+            })
+            .unwrap(),
+            0,
+            Targets::GammaDraw(2),
+            300
+        ),
+        case!(
+            "dist_fit_weibull_buffering",
+            "DistFit",
+            DistFit,
+            DistFit::new(DistFitCfg {
+                family: DistFamily::Weibull,
+                decay: Decay::Halflife(200.0),
+                ..dist_fit_cfg(None)
+            })
+            .unwrap(),
+            0,
+            Targets::GammaDraw(2),
+            15
+        ),
+        case!(
+            "dist_fit_resolution",
+            "DistFit",
+            DistFit,
+            DistFit::new(DistFitCfg {
+                family: DistFamily::Normal,
+                decay: Decay::Halflife(200.0),
+                resolution: Some(0.5),
+                ..dist_fit_cfg(None)
+            })
+            .unwrap(),
+            0,
+            Targets::HeavyTailed(2),
+            300
+        ),
+        case!(
+            "dist_fit_gamma_resolution",
+            "DistFit",
+            DistFit,
+            DistFit::new(DistFitCfg {
+                family: DistFamily::Gamma,
+                decay: Decay::Halflife(200.0),
+                floc: Some(0.0),
+                resolution: Some(0.5),
+                ..dist_fit_cfg(None)
+            })
+            .unwrap(),
+            0,
+            Targets::GammaDraw(2),
+            300
+        ),
         // A SARIMA(X) at fixed parameters over two targets: each target's
         // ring past its differencing's fill, with slots not observed (nulls,
         // zero weights, the clock's steps of 9) predicted through, and its
