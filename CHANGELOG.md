@@ -52,11 +52,12 @@ functions or window operators, outside the `Moves:` grammar.
   `nb_threshold` still count weight. In `rheon-core`'s online bagging and
   boosting, a member's resampling count `k` is a frequency: it adds `k w` and `k w^2`. A state
   saved before this loads with each `sum w^2` seeded to its weight, which is
-  exact for unit weights; under other weights its tree goes on from splits
-  and leaves the old reading made, and the classifier's probabilities part
-  from what the old build would give by a few parts in 10,000 (measured
-  3e-4), its class and the regressor's predictions to the bit, on the
-  frozen states. Moves: `hoeffding_tree_classifier.p_*`,
+  exact for unit weights. Under other weights its tree goes on from the
+  splits and leaves the old reading made, and reads its rows from then on
+  the new way: the classifier's probabilities move at once through the
+  variances (by up to 3e-4 on the frozen test states), and a later split can
+  come at another row or another cut than the old build's, which moves the
+  predictions after it. Moves: `hoeffding_tree_classifier.p_*`,
   `hoeffding_tree_classifier.class`, `hoeffding_tree_regressor.pred_*`.
 
 - **A feature that only jitters within a few rounding steps of one value has

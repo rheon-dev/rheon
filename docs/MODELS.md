@@ -3279,9 +3279,9 @@ Each target keeps its own tree. On a row, each tree walks from the root
 target mean before learning the row. On a row with positive weight and a
 non-null target, the leaf updates its running target statistics `(W, mean, S)`.
 While active, it also updates one bounded quantization observer per feature:
-bucket index `floor(x / radius)`, up to `max_slots` buckets per feature, each
-keeping `(W, mean, S)` of its targets and `W2 = Σw²`, folding any new bucket
-past the cap into the nearest existing bucket. Every `grace_period` of learned weight at the leaf, each
+bucket index `floor(x / radius)`, up to `max_slots` buckets per feature. Each
+bucket keeps `(W, mean, S)` of its targets and `W2 = Σw²`, and a new bucket
+past the cap folds into the nearest existing one. Every `grace_period` of learned weight at the leaf, each
 feature's observer evaluates the midpoint between consecutive sorted buckets by
 variance reduction over the exact symmetric partition `{slots <= i - 1} |
 {slots >= i}`:
@@ -3297,9 +3297,9 @@ split when  VR(best) > 0  and  (VR(second) / VR(best) < 1 - eps  or  eps < tau)
 `S / (W - W2 / W)` is the variance unbiased for importance weights, numpy's
 `cov(aweights=...)`; at unit weights it is `S / (W - 1)`. With
 `merit_preprune = True` (the default), a split must also beat not
-splitting: the best cut's two sides' means differ by the two-sample `t` at
-their pooled spread, each side counted by its `n`, at level `delta` over the
-cuts scored (Bonferroni), so pure noise does not split:
+splitting, so pure noise does not split. The best cut's two sides' means
+must differ by the two-sample `t` at their pooled spread, each side counted
+by its `n`, at level `delta` over the cuts scored (Bonferroni):
 
 ```text
 t^2 = (n_l n_r / (n_l + n_r)) (mean_l - mean_r)^2 / pooled
@@ -6548,9 +6548,9 @@ window.
 
 **What a weight means to a split.** Under the default `merit_preprune = True`
 a weight is an importance, as in
-[`hoeffding_tree_regressor`](#hoeffding_tree_regressor--incremental-regression-tree):
-the bound's `n` is Kish's effective sample size `W² / Σw²` of the rows the
-leaf's observers saw, so multiplying every weight by a constant moves no
+[`hoeffding_tree_regressor`](#hoeffding_tree_regressor--incremental-regression-tree).
+The bound's `n` is Kish's effective sample size `W² / Σw²` of the rows the
+leaf's observers saw. Multiplying every weight by a constant moves no
 split, and at unit weights `n` is the row count. A row of class `c` updates
 every feature's class-`c` observer at one weight, so one `Σw²` per class
 serves them all. `grace_period` and `nb_threshold` still count weight. Under
