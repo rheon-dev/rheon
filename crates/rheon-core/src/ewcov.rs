@@ -415,6 +415,14 @@ pub struct EwCov {
     /// threads' own buffers and leave it empty. Not state, as `dev`.
     #[serde(skip)]
     square: Scratch,
+    /// A block's merge's per-feature columns, five of `k` each: the
+    /// residue `delta`, the residue and scatter of the deviations as a
+    /// variance takes them (`delta_c`, `ssq`), which features had one
+    /// resolved (`touched`, 0 or 1), and the means' difference as a
+    /// variance takes it (`big_c`). Kept, so a merge allocates none of
+    /// them (docs/PLAN.md task 602 at merge). Not state, as `dev`.
+    #[serde(skip)]
+    cols: Scratch,
     /// A blocked Gram's merges' rounding, bounded as they happen
     /// ([`merge_bound::MergeBound`]; docs/PLAN.md task 308): what lets the
     /// ridge's shortcut read a blocked Gram's system. Not state: serde skips
@@ -481,6 +489,7 @@ impl EwCov {
             c: LowerTriangle::zeros(k),
             dev: Scratch(Vec::with_capacity(k)),
             square: Scratch::default(),
+            cols: Scratch::default(),
             merged: merge_bound::MergeBound::default(),
             precision_prior: 0.0,
             precision_scale: 1.0,
@@ -1161,15 +1170,18 @@ impl EwCov {
         // tallied beside the rows (`ssq`, and `delta_c` their residue), and
         // a feature any of them was resolved on (`touched`) has its variance
         // written from them after the merge.
-        let mut delta = vec![0.0f64; k];
-        let mut delta_c = vec![0.0f64; k];
-        let mut ssq = vec![0.0f64; k];
-        let mut touched = vec![false; k];
+        let cols = &mut self.cols.0;
+        cols.clear();
+        cols.resize(5 * k, 0.0);
+        let (delta, rest) = cols.split_at_mut(k);
+        let (delta_c, rest) = rest.split_at_mut(k);
+        let (ssq, rest) = rest.split_at_mut(k);
+        let (touched, big_c) = rest.split_at_mut(k);
         let centre = |row: &mut [f64],
                       delta: &mut [f64],
                       delta_c: &mut [f64],
                       ssq: &mut [f64],
-                      touched: &mut [bool],
+                      touched: &mut [f64],
                       ui: f64| {
             for (f, (xi, &mb)) in row.iter_mut().zip(&m_b).enumerate() {
                 let v = *xi;
@@ -1177,7 +1189,7 @@ impl EwCov {
                 let r = crate::comp::resolved(e, v, mb);
                 *xi = e;
                 if r.to_bits() != e.to_bits() {
-                    touched[f] = true;
+                    touched[f] = 1.0;
                 }
                 if ui > 0.0 {
                     delta[f] += ui * e;
@@ -1207,14 +1219,7 @@ impl EwCov {
         };
         if R::RIDES {
             for (i, &ui) in u.iter().enumerate() {
-                centre(
-                    &mut x[i * k..(i + 1) * k],
-                    &mut delta,
-                    &mut delta_c,
-                    &mut ssq,
-                    &mut touched,
-                    ui,
-                );
+                centre(&mut x[i * k..(i + 1) * k], delta, delta_c, ssq, touched, ui);
             }
             for d in delta.iter_mut().chain(delta_c.iter_mut()) {
                 *d /= u_sum;
@@ -1225,7 +1230,7 @@ impl EwCov {
                 k,
                 u: &u,
                 m_b: &m_b,
-                delta: &delta,
+                delta,
                 threads: self.threads.workers(),
             }));
             for (i, &ui) in u.iter().enumerate() {
@@ -1234,13 +1239,14 @@ impl EwCov {
         } else {
             for (i, &ui) in u.iter().enumerate() {
                 let row = &mut x[i * k..(i + 1) * k];
-                centre(row, &mut delta, &mut delta_c, &mut ssq, &mut touched, ui);
+                centre(row, delta, delta_c, ssq, touched, ui);
                 scale(row, ui);
             }
             for d in delta.iter_mut().chain(delta_c.iter_mut()) {
                 *d /= u_sum;
             }
         }
+        let (delta, delta_c, ssq, touched) = (&*delta, &*delta_c, &*ssq, &*touched);
         // Δ = m_B − m_A, with the residue folded in; m_A is the pair. The
         // covariance takes Δ as one double. The mean takes its two pieces
         // in turn: for a first block, or one far from the accumulator's
@@ -1249,13 +1255,14 @@ impl EwCov {
         let d_hi: Vec<f64> = (0..k)
             .map(|i| crate::comp::dev(m_b[i], self.m[i], self.m_lo[i]))
             .collect();
-        let big: Vec<f64> = d_hi.iter().zip(&delta).map(|(h, d)| h + d).collect();
+        let big: Vec<f64> = d_hi.iter().zip(delta).map(|(h, d)| h + d).collect();
         // The two means' difference as a variance takes it: 0 within a
         // rounding of the two means (`crate::comp::resolved`), and the
         // residue of the deviations it took.
-        let big_c: Vec<f64> = (0..k)
-            .map(|i| crate::comp::resolved(d_hi[i], m_b[i], self.m[i]) + delta_c[i])
-            .collect();
+        for (i, bc) in big_c.iter_mut().enumerate() {
+            *bc = crate::comp::resolved(d_hi[i], m_b[i], self.m[i]) + delta_c[i];
+        }
+        let big_c = &*big_c;
 
         // C' on the lower triangle, which is all that is kept
         // ([`LowerTriangle`]): scale the history, add the product, then the
@@ -1266,7 +1273,7 @@ impl EwCov {
         let wi: Vec<f64> = delta.iter().map(|&di| within * di).collect();
         let bi: Vec<f64> = big.iter().map(|&gi| between * gi).collect();
         let fix: Vec<usize> = (0..k)
-            .filter(|&i| touched[i] || big_c[i].to_bits() != big[i].to_bits())
+            .filter(|&i| touched[i] != 0.0 || big_c[i].to_bits() != big[i].to_bits())
             .collect();
         let old: Vec<f64> = {
             let packed = self.c.packed();
@@ -1281,7 +1288,7 @@ impl EwCov {
             bi: &bi,
             wi: &wi,
             big: &big,
-            delta: &delta,
+            delta,
         };
         par::merge_lower(
             self.c.packed_mut(),
@@ -1303,7 +1310,7 @@ impl EwCov {
                 within,
                 u_sum,
                 big: &big,
-                delta: &delta,
+                delta,
                 shares,
             },
         );
@@ -1699,6 +1706,7 @@ impl EwCov {
             precision_prior,
             dev: _,
             square: _,
+            cols: _,
             merged: _,
             precision_scale,
             threads,
@@ -1758,6 +1766,7 @@ impl EwCov {
                     precision_prior,
                     dev: _,
                     square: _,
+                    cols: _,
                     merged: _,
                     precision_scale,
                     threads,
