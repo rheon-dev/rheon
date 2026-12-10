@@ -12286,3 +12286,11 @@ to = 0.344817
 date = 2026-12-09
 reason = "glm's builder now measures each slope's penalty in its feature's spread about its mean (standardize=True, the user's choice of 2026-12-09, PLAN 607), where it was the mean square; this case's oracle is statsmodels' unpenalized batch fit, so the gap is the online fit's own: a covariate that arrives sorted has a small spread until it has ranged, so its early penalty is weak and the inverse link's exact steps are held less. Measured on darwin-arm64 on the build that holds 593's rescale too (integration 1cd8acb37): 607 alone read 0.514506 / 0.324514 against 0.459046 / 0.231567, 593 alone 0.459046 / 0.252683 (its own entry, before this one), and the two together 0.468249 / 0.344817, the 95th percentile the sum of the two moves (0.0211 + 0.0929) and the worst seed nearer 593's; the ledger's Linux numbers follow from CI's next apply"
 changelog = "The gap of the online fit to statsmodels' unpenalized batch fit under the inverse link on a sorted covariate grew from 0.46 to 0.47 standard"
+
+[[raised]]
+key = "second_opinion_glm_canonical.canonical_links.covariate_order.p95"
+from = 0.231567
+to = 0.344817
+date = 2026-12-10
+reason = "the merged step of the two raises above (0.231567 -> 0.252683 by 593's rescale, 0.252683 -> 0.344817 by 607's standardize default), which the merge of integration into post-611 (47c174451) made as one change to the file against its first parent; no number moved beyond them. Measured on darwin-arm64 on the build that holds both (integration 1cd8acb37): the 95th percentile of 20 seeds read 0.344817, the sum of the two moves (0.0211 + 0.0929), as the entry for 607 states, with its cause: the oracle is statsmodels' unpenalized batch fit, and a covariate that arrives sorted has a small spread until it has ranged, so glm's penalty on its slope, now measured in that spread, is weak early and the inverse link's exact steps are held less"
+changelog = "The gap of the online fit to statsmodels' unpenalized batch fit under the inverse link on a sorted covariate grew from 0.46 to 0.47 standard"
