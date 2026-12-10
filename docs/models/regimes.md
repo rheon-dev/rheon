@@ -3,11 +3,27 @@
 
 Five models monitor structural properties of a stream without fitting a regression target: testing a target's sign anytime, detecting correlation breaks, dating changepoints, inferring hidden regimes, and estimating self-exciting event intensities. Shared notation, stream parameters, warm-up gates, and memory caps live in [Models](../MODELS.md).
 
+| model | learns by | state / per-row cost | decay (`half_life`) | hard window (`window_size`) | start here when |
+|---|---|---|---|---|---|
+| [`seqtest`](#seqtest--a-sequential-test-of-a-sign-by-betting) | test | $O(1)$ per target | refused (exact e-process) | refused | anytime-valid sign test or live two-spec comparison |
+| [`corrchange`](#corrchange--has-the-correlation-structure-changed) | test | $O(k^2)$ sums (+ window rings) | only when `scalar=True` | exact row or clock window | formal tests for breaks in pairwise feature correlations |
+| [`bocpd`](#bocpd--how-long-has-this-regime-lasted) | filter | $O(R d)$ diag or $O(R d^2)$ full | refused (forgets via `hazard` / `hazard_rows`) | refused | posterior over regime run length and break dating |
+| [`hmm`](#hmm--which-regime-are-we-in) | filter | $O(K^2 + K d^2)$ state, $O(K d^2)$ | decays state moments & transitions | refused | recurring latent Gaussian regimes with sticky transitions |
+| [`hawkes`](#hawkes--how-much-does-each-event-excite-the-next) | solve | $O(p^2)$ state, $O(p^3)$ per row | decays least-squares contrast | exact event or clock window | bursty self- and cross-exciting event streams |
+
 ### `seqtest` — a sequential test of a sign, by betting
 
 *API:* [`rheon.spec.seqtest`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.seqtest) — *Rust:* [`seqtest.rs`](../../crates/rheon-core/src/seqtest.rs) — *Outputs:* [fields](../OUTPUTS.md#seqtest)
 
 Anytime-valid sequential sign test by betting, accumulating evidence that remains calibrated whenever you stop and inspect it.
+
+| property | specification |
+|---|---|
+| **Use when** | You monitor anytime-valid evidence for a column's sign or compare two bank specs (`a`, `b`) live on every row without inflating false positives. |
+| **Inputs & outputs** | `targets` (or `a`, `b`; refuses `features`) → `log_e_pos_<t>`, `log_e_neg_<t>`, `n_pos_<t>`, `n_neg_<t>` (or `log_e_a_<t>`, `log_e_b_<t>`, `wins_a_<t>`, `wins_b_<t>`). |
+| **Cost & state** | $O(1)$ scalar betting update per target; constant state per target. |
+| **Decay & window** | Refuses `half_life`, `lam`, `weight`, and `window_size` (every non-zero row is one exact trial). |
+| **Warm-up & gates** | Default `min_weight=0`; log-wealth starts at `0` and crosses `ln(1/alpha)` (3.0 for 5%) once evidence accumulates. |
 
 Use `seqtest` to monitor evidence continuously—for example, whether a column leans positive or whether one model beats another—and act the first time it crosses a threshold. Repeatedly peeking at a p-value inflates false positives, whereas the *e-process* maintained by `seqtest` stays valid at every row. Use [`rp.eval.seqtest`](https://rheon-dev.github.io/rheon/eval.html#rheon.polars.eval.seqtest) for the same test on an in-memory frame, and [`rp.eval.compare_specs`](https://rheon-dev.github.io/rheon/eval.html#rheon.polars.eval.compare_specs) to compare several specs in one table.
 
@@ -17,11 +33,13 @@ Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-
 
 Each target tracks the log-wealth of two gamblers betting on positive and negative signs respectively, staking the Krichevsky-Trofimov fraction implied by prior counts (and staking `0` whenever prior counts do not favor that side). Zero or null targets place no bet and increment no count:
 
-```
-s = sign(y)                    n⁺, n⁻: the signs counted before this row,  n = n⁺ + n⁻
-b⁺ = max(0, (n⁺ − n⁻) / (n + 1))          b⁻ = max(0, (n⁻ − n⁺) / (n + 1))     the stakes
-ln E⁺ ← ln E⁺ + ln(1 + b⁺ s)              ln E⁻ ← ln E⁻ + ln(1 − b⁻ s)
-```
+$$
+\begin{aligned}
+s &= \operatorname{sign}(y) && (n^+, n^- \text{ counted before this row},\; n = n^+ + n^-) \\
+b^+ &= \max\!\left(0,\; \frac{n^+ - n^-}{n + 1}\right), & b^- &= \max\!\left(0,\; \frac{n^- - n^+}{n + 1}\right) && \text{(stakes)} \\
+\ln E^+ &\leftarrow \ln E^+ + \ln(1 + b^+ s), & \ln E^- &\leftarrow \ln E^- + \ln(1 - b^- s)
+\end{aligned}
+$$
 
 #### Example
 
@@ -75,7 +93,15 @@ Guides and related tools:
 
 Structural-break tests for changes in pairwise feature correlations across three test designs (`"monitor"`, `"sequential"`, `"window"`).
 
-Use `corrchange` to test whether correlations among feature columns shifted, selecting the test regime with `kind`. Use [`bocpd`](#bocpd--how-long-has-this-regime-lasted) to estimate regime run length for levels and spreads, and [`deco`](moments.md#deco--one-correlation-for-the-whole-matrix) to track a smoothly varying average equicorrelation.
+| property | specification |
+|---|---|
+| **Use when** | You run formal hypothesis tests (`"monitor"`, `"sequential"`, `"window"`) for structural breaks in pairwise feature correlations; use [`deco`](covariance-and-moments.md#deco--one-correlation-for-the-whole-matrix) to track smooth average correlation. |
+| **Inputs & outputs** | `features` (no `targets`), `kind` → `stat`, `crit`, `flag`, `since_flag`, `since_change`, optional `n_flagged`. |
+| **Cost & state** | $O(k^2)$ per row (`"monitor"`/`"sequential"`) or $O(k^3)$ block merge + periodic permutations (`"window"`); $O(k^2 + W k)$ state. |
+| **Decay & window** | `half_life` accepted only when `scalar=True`; supports exact `window_rows` and `window_size` (+ `monitor_span`). |
+| **Warm-up & gates** | Default `min_weight=0`; `"monitor"` withholds `scale_ratio_moved` when variance ratios shift rather than correlation. |
+
+Use `corrchange` to test whether correlations among feature columns shifted, selecting the test regime with `kind`. Use [`bocpd`](#bocpd--how-long-has-this-regime-lasted) to estimate regime run length for levels and spreads, and [`deco`](covariance-and-moments.md#deco--one-correlation-for-the-whole-matrix) to track a smoothly varying average equicorrelation.
 
 Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.corrchange), and output fields in [OUTPUTS.md](../OUTPUTS.md#corrchange). Shared spec settings live in [What every spec takes](../MODELS.md#what-every-spec-takes), except `half_life` and `lam` (accepted only when `scalar=True`).
 
@@ -93,21 +119,25 @@ Under `"monitor"` and `"sequential"`, the test statistic is the maximum over all
 
 `kind="monitor"` implements the linearized closed-sample constancy test of Wied, Krämer, and Dehling (2012) over spans of `T = window_rows` rows. Standardizing each span to `x̃`, `ỹ` with correlation `ρ̂` and Bartlett long-run standard deviation `D̂` of `ξ`, each span's final row reports per pair:
 
-```
-ξ_t  = x̃_t ỹ_t − (ρ̂/2)(x̃_t² + ỹ_t²)
-Q    = max_{1≤j≤T} |Σ_{t≤j} ξ_t| / (√T·D̂)
-crit = the 1 − α quantile of Q's own law at T rows and bandwidth L
-```
+$$
+\begin{aligned}
+\xi_t &= \tilde{x}_t \tilde{y}_t - \frac{\hat{\rho}}{2}(\tilde{x}_t^2 + \tilde{y}_t^2) \\
+Q &= \frac{\max_{1 \le j \le T} \bigl\lvert \sum_{t \le j} \xi_t \bigr\rvert}{\sqrt{T}\,\hat{D}} \\
+\text{crit} &= (1 - \alpha) \text{ quantile of } Q\text{'s finite-sample law at } T \text{ rows and bandwidth } L
+\end{aligned}
+$$
 
 `crit` reads a pre-simulated Gaussian finite-sample table (correlation-invariant): the asymptotic Kolmogorov quantile minus `0.5826/√T` failed at `T ≤ 200` (flagging `20%` of stable spans when bandwidth reached half the span). Linearized partial sums of `ξ` share the same limit without the paper's raw `max_j (j/√T)·|ρ̂_j − ρ̂_T| / D̂`. That raw form fluctuates near `±1` at two rows and flagged `26%` of stable `100`-row spans at `ρ = 0.9`. A pair flags only if the matching CUSUM of `x̃² − ỹ²` (scale-ratio stability) stays below `crit`. Otherwise the flag is withheld as `scale_ratio_moved`.
 
 `kind="sequential"` implements Wied and Galeano (2013). Each cycle treats `window_rows` rows as stable history (estimating `ρ̂_h` and `D̂`), then monitors up to `monitor_rows` subsequent rows before beginning a new history on a flag or cycle completion. On monitored row `k`, Fisher-transformed deviations use exact finite-sample variances:
 
-```
-V_k  = ((k−3)/√(m−3))·|atanh ρ̂_k − atanh ρ̂_h|·(1 − ρ̂_h²) / D̂     m = window_rows
-stat = max over pairs of V_k / w((k−3)/(m−3))
-w(b) = (1 + b)·(b/(1 + b))^γ               γ = boundary_gamma, 0 ≤ γ ≤ 0.49
-```
+$$
+\begin{aligned}
+V_k &= \frac{k - 3}{\sqrt{m - 3}} \cdot \frac{\lvert \operatorname{atanh} \hat{\rho}_k - \operatorname{atanh} \hat{\rho}_h \rvert \cdot (1 - \hat{\rho}_h^2)}{\hat{D}}, \qquad m = \text{window\_rows} \\
+\text{stat} &= \max_{\text{pairs}} \frac{V_k}{w\!\bigl((k - 3)/(m - 3)\bigr)} \\
+w(b) &= (1 + b)\left(\frac{b}{1 + b}\right)^\gamma, \qquad \gamma = \text{boundary\_gamma},\quad 0 \le \gamma \le 0.49
+\end{aligned}
+$$
 
 Rows flag when `stat` exceeds `crit`. Whereas the paper's raw detector `(k/√m)·|ρ̂_k − ρ̂_h| / D̂` flagged `25%`–`33%` of null cycles immediately at `γ = 0.45`, this Fisher-scaled form holds empirical size at `0.05`–`0.07` across every `γ`.
 
@@ -157,7 +187,7 @@ Guides and related models:
 
 - Tune `boundary_gamma` (`γ` in `w(b)`) and group consecutive window flags in [Detect a break](../how-to/detect-a-break.md#watch-the-features-correlations-with-corrchange).
 - [`bocpd`](#bocpd--how-long-has-this-regime-lasted): posterior over regime run length.
-- [`deco`](moments.md#deco--one-correlation-for-the-whole-matrix): continuously tracked matrix equicorrelation.
+- [`deco`](covariance-and-moments.md#deco--one-correlation-for-the-whole-matrix): continuously tracked matrix equicorrelation.
 - [REGIMES.md](../REGIMES.md): size and power benchmarks against the original papers.
 
 #### Notes
@@ -174,6 +204,14 @@ Guides and related models:
 
 Bayesian online changepoint detection maintaining a full posterior distribution over current regime run length.
 
+| property | specification |
+|---|---|
+| **Use when** | You track the full posterior over current regime age (`run_mode`) and date abrupt level or spread breaks without fixing a finite set of states; use [`hmm`](#hmm--which-regime-are-we-in) for recurring regimes. |
+| **Inputs & outputs** | `features` (no `targets`) → `p_change`, `run_mode`, `run_mean`, `pred_<f>`, `loglik`. |
+| **Cost & state** | $O(R d)$ (`"diag"`) or $O(R d^3)$ (`"full"`) across $R$ live runs; $R$ bounded by `prune_below`, `max_run`, and `max_state_bytes`. |
+| **Decay & window** | Refuses `half_life`, `lam`, and `window_size` (forgetting is governed by `hazard_rows`, clock `hazard`, or `neg_binomial`). |
+| **Warm-up & gates** | Default `min_weight=1`; omits priors → withholds `below_warm_rows` until Kish count hits 9 (or 2 with known `obs_var`). |
+
 Use `bocpd` (Adams and MacKay 2007) to estimate how many rows have elapsed since the last structural break—answering "we are 40 rows into a new regime" rather than just firing a binary alert. Use [`corrchange`](#corrchange--has-the-correlation-structure-changed) for formal correlation-break tests, and a regression model's `emit_breaks` for breaks in linear coefficients.
 
 Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.bocpd), and output fields in [OUTPUTS.md](../OUTPUTS.md#bocpd). Shared spec settings live in [What every spec takes](../MODELS.md#what-every-spec-takes), except `half_life` and `lam` (refused because the run-length posterior handles forgetting, controlled by expected run length `hazard_rows` or clock-time `hazard`).
@@ -182,10 +220,12 @@ Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-
 
 With constant per-row break hazard `H = 1/hazard_rows` and posterior predictive density `π_r` for run length `r`, `bocpd` runs Adams and MacKay's Algorithm 1:
 
-```
-growth:      P(r_t = r+1, x_{1:t}) = P(r_{t−1} = r, x_{1:t−1})·π_r·(1 − H)
-changepoint: P(r_t = 0,   x_{1:t}) = Σ_r P(r_{t−1} = r, x_{1:t−1})·π_r·H
-```
+$$
+\begin{aligned}
+\text{growth:}\quad & P(r_t = r + 1,\; x_{1:t}) = P(r_{t-1} = r,\; x_{1:t-1})\, \pi_r\, (1 - H) \\
+\text{changepoint:}\quad & P(r_t = 0,\; x_{1:t}) = \sum_r P(r_{t-1} = r,\; x_{1:t-1})\, \pi_r\, H
+\end{aligned}
+$$
 
 With clock-based `hazard` (`τ` in clock units, rows without a clock, or a duration like `"1h"` on temporal clocks), elapsed gap `d` introduces pre-row break probability `h = 1 − exp(−d/τ)`. Before reading the row, fraction `h` of every run's mass shifts to run length `0`, and Algorithm 1 then steps with `H = 0`. Thus `hazard_rows` assumes breaks occur per observation regardless of gap size, whereas `hazard` models breaks in continuous clock time. Under `hazard`, long gaps make breaks near certain and duplicate timestamps cannot start a run. On unit-spaced steps, the two match at `hazard_rows = 1/(1 − e^{−1/τ})` on every field except `p_change`, related by `p_rows = H + (1 − H)·p_clock`.
 
@@ -255,6 +295,14 @@ Guides and related models:
 
 Online Gaussian hidden Markov model filtering latent regime probabilities and stepping state moments and transitions one row at a time.
 
+| property | specification |
+|---|---|
+| **Use when** | A stream cycles among a known number of recurring latent Gaussian regimes with sticky state transitions; use [`ew_class`](clustering.md#ew_class--gaussian-classification-on-ew_cov-moments) when labels are observed or [`bocpd`](#bocpd--how-long-has-this-regime-lasted) for open-ended breaks. |
+| **Inputs & outputs** | `features` (no `targets`), `n_components` → `filtered_state<j>`, `predicted_state<j>`, `state`, `loglik`, `coef`, optional `smoothed_state<j>` and `smoothed_for`. |
+| **Cost & state** | $O(K^2 + K d^2)$ (`d >= 13` Cholesky fast path) or $O(K d^3)$ (`d < 13`, `"full"`); $O(K^2 + K d^2)$ state (+ smoother ring). |
+| **Decay & window** | `half_life` decays transition counts and state moments toward stabilized prior `Psi`; refuses `window_size`. |
+| **Warm-up & gates** | Default `min_weight=0`; withholds `below_warm_rows` during seeding (`warm_rows=1000` default or `warm_span`). |
+
 Use `hmm` to infer recurring latent regimes whose sequence persists across time via a learned transition matrix. Use [`ew_class`](clustering.md#ew_class--gaussian-classification-on-ew_cov-moments) when a column provides explicit class values. `hmm` runs the same Gaussian emission arithmetic unsupervised over hidden states.
 
 Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.hmm), and output fields in [OUTPUTS.md](../OUTPUTS.md#hmm). Shared spec settings live in [What every spec takes](../MODELS.md#what-every-spec-takes).
@@ -263,26 +311,30 @@ Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-
 
 Here *hidden state* means one of `n_components` regimes (distinct from bank state). `hmm` runs Hamilton's forward filter row by row from prior filtered probabilities `p`, emitting all fields except `coef` before learning the row. With state means `μ_l`, covariances `Σ_l`, and transition matrix `Π`:
 
-```
-p1_l   = Σ_k p_k·Π_kl                      the predicted state
-f_l    = N(x | μ_l, Σ_l)                   the state's density
-loglik = ln Σ_l p1_l·f_l                   the row's log-likelihood
-p_l   ← p1_l·f_l / Σ                       the filtered state
-```
+$$
+\begin{aligned}
+p_{1,l} &= \sum_k p_k \Pi_{kl} && \text{(predicted state)} \\
+f_l &= \mathcal{N}(x \mid \mu_l, \Sigma_l) && \text{(state density)} \\
+\text{loglik} &= \ln \sum_l p_{1,l} f_l && \text{(row log-likelihood)} \\
+p_l &\leftarrow \frac{p_{1,l} f_l}{\sum_j p_{1,j} f_j} && \text{(filtered state)}
+\end{aligned}
+$$
 
 Each row distributes weight `w·p_l` across states (summing to `w`). Transitions learn from decayed pairwise counts `N_kl` smoothed by Dirichlet pseudo-counts `τ_kl` (`transition_prior`, or `transition_prior · n_components · transition_kl` when `transition` is supplied so the prior centers on it):
 
-```
-N_kl ← λ N_kl                                    before the row reads Π
-Π_kl = (N_kl + τ_kl) / Σ_l (N_kl + τ_kl)
-ξ_kl = p_k(t−1)·Π_kl·f_l / Σ                     N_kl ← N_kl + w·ξ_kl
-```
+$$
+\begin{aligned}
+N_{kl} &\leftarrow \lambda N_{kl} && \text{(before the row reads } \Pi\text{)} \\
+\Pi_{kl} &= \frac{N_{kl} + \tau_{kl}}{\sum_j (N_{kj} + \tau_{kj})} \\
+\xi_{kl} &= \frac{p_k(t - 1)\,\Pi_{kl} f_l}{\sum_{a,b} p_a(t - 1)\,\Pi_{ab} f_b}, & N_{kl} &\leftarrow N_{kl} + w \xi_{kl}
+\end{aligned}
+$$
 
 Each state tracks weight `W_l`, mean `μ_l`, and mean-form co-moments `M_l` using `ew_cov`'s Welford step (`δ = x − μ_l`, `a = W_l / (W_l + w·p_l)`, `b = w·p_l / (W_l + w·p_l)`):
 
-```
-M_l ← a·M_l + a·b·δδᵀ                            W_l ← W_l + w·p_l
-```
+$$
+M_l \leftarrow a M_l + a b\, \delta \delta^\top, \qquad W_l \leftarrow W_l + w p_l
+$$
 
 Under `"tied"` or `learn = False`, `Σ_l = M_l + ω_l·I` using fading ridge `ω_l` from `precision_prior`. Under `"spherical"`, each state keeps a single isotropic variance `s_l` forgetting toward a scalar pooled prior via `prior_rows`.
 
@@ -292,24 +344,28 @@ Under `"tied"` or `learn = False`, `Σ_l = M_l + ω_l·I` using fading ridge `ω
 
 **Stabilized covariance forgetting (`"full"`, `"diag"`, `"spherical"` with `learn = True`).** Plain exponential forgetting lets an unvisited state's covariance collapse onto its next single observation, preventing returning regimes from being recognized. Instead, `hmm` uses stabilized forgetting (Kulhavý and Zarrop, "On a general concept of forgetting", Int. J. Control 58(4), 1993) toward a prior target `Ψ` worth `P₀ = prior_rows` rows (default equal to feature count):
 
-```
-W_l ← λ·W_l                                      the row's decay, before the read
-Σ_l = (W_l·M_l + P₀·Ψ) / (W_l + P₀)
-```
+$$
+\begin{aligned}
+W_l &\leftarrow \lambda W_l && \text{(row decay, before the read)} \\
+\Sigma_l &= \frac{W_l M_l + P_0 \Psi}{W_l + P_0}
+\end{aligned}
+$$
 
 As `W_l → 0`, the state smoothly reverts to broad prior `Ψ` (matching scikit-learn QDA's `reg_param = P₀ / (W_l + P₀)` without decay). Under `"full"`, `Ψ = diag(√ψ)·R·diag(√ψ)` is the pooled within-state covariance (Friedman's 1989 regularized discriminant analysis, matching `"tied"` and `BayesianGaussianMixture`'s `covariance_prior`), preserving shared cross-feature correlations that a diagonal target shrinks away. Under `"diag"` the target is `diag(ψ)`, and under `"spherical"` it is `ψ·I`.
 
 The shared scale `ψ` and pooled correlation `R` track Huber-winsorized deviations (clipped at `√(c·ψ_i)`) at `10×` the model half-life from the seeded pooled covariances:
 
-```
-e_i  = Σ_l p_l·(x_i − μ_li)²,   E_ij = Σ_l p_l·(x_i − μ_li)·(x_j − μ_lj)
-r_i  = min(1, √(c·ψ_i / e_i))                     c = 5.646
-V   ← λ^(1/10)·V + w
-s_i ← s_i + (w/V)·(r_i²·e_i / κ − s_i)            κ = 0.96862
-S_ij ← S_ij + (w/V)·(r_i·r_j·E_ij / κ − S_ij)     under "full"
-ψ_i  = max(s_i, 2⁻¹⁰⁰·max_j s_j)                 precision_prior where every s_i is 0
-R_ij = V/(V + P₀)·S_ij / √(ψ_i·ψ_j)
-```
+$$
+\begin{aligned}
+e_i &= \sum_l p_l (x_i - \mu_{li})^2, & E_{ij} &= \sum_l p_l (x_i - \mu_{li})(x_j - \mu_{lj}) \\
+r_i &= \min\!\left(1,\; \sqrt{\frac{c \psi_i}{e_i}}\right), & c &= 5.646 \\
+V &\leftarrow \lambda^{1/10} V + w \\
+s_i &\leftarrow s_i + \frac{w}{V}\!\left(\frac{r_i^2 e_i}{\kappa} - s_i\right), & \kappa &= 0.96862 \\
+S_{ij} &\leftarrow S_{ij} + \frac{w}{V}\!\left(\frac{r_i r_j E_{ij}}{\kappa} - S_{ij}\right) && \text{(under } \texttt{"full"}\text{)} \\
+\psi_i &= \max\!\bigl(s_i,\; 2^{-100} \max_j s_j\bigr) && \text{(}\texttt{precision\_prior} \text{ if every } s_i = 0\text{)} \\
+R_{ij} &= \frac{V}{V + P_0} \cdot \frac{S_{ij}}{\sqrt{\psi_i \psi_j}}
+\end{aligned}
+$$
 
 With clip `c = a²` (`a = 2.3761`, retaining `95%` Gaussian efficiency) and consistency factor `κ = E[min(Z², c)]`, `rᵢ·(xᵢ − μᵢ)` limits single-row influence to `c·ψ` per feature. Winsorized correlation stays within `0.0015` of normal, slowing genuine scale shifts to at most `1 + (c/κ − 1)·w/V` per row. Factor `V/(V + P₀)` keeps `R` strictly positive definite (minimum eigenvalue at least `P₀/(V + P₀)`) even after gaps empty `V`. Reading `V` from the last learned row keeps zero-weight rows from distorting `R`.
 
@@ -326,22 +382,26 @@ On steady streams (`h = 400`), all three agree within `0.004`. For a regime retu
 
 **Supplied `means` and `covs` as per-state priors.** When covariances `G_l` are provided, each state forgets toward its own rescaled matrix:
 
-```
-Σ_l  = (W_l·M_l + P₀·diag(√ψ)·G_l·diag(√ψ)) / (W_l + P₀)
-e_i  = Σ_l p_l·(x_i − μ_li)² / G_l,ii             in units of the given variances
-```
+$$
+\begin{aligned}
+\Sigma_l &= \frac{W_l M_l + P_0 \operatorname{diag}(\sqrt{\psi})\, G_l \operatorname{diag}(\sqrt{\psi})}{W_l + P_0} \\
+e_i &= \sum_l p_l \frac{(x_i - \mu_{li})^2}{G_{l,ii}} && \text{(in units of the given variances)}
+\end{aligned}
+$$
 
 Starting `s` at `1` reads `G_l` verbatim on row `1` while letting `ψ` adapt to global variance drift. On zero-mean regimes differing only in correlation (`0.1` vs `0.8`), learning accuracy rose from `0.79` under `diag(ψ)` to `0.98` with per-state `G_l` ([REGIMES.md](../REGIMES.md#1-does-hmm-recover-the-stream-that-made-it)). Because `G_l` carries weight `prior_rows` permanently, swapped wrong-shape priors hurt recovery (`14/24` vs `24/24` returns, `9%` worse steady-state posteriors). Identical scalar-multiple identity matrices fall back to the pooled target, while distinct diagonal variances keep their shape. Measuring in given-variance units protects tiny variances where a plain `2^-100` `psi` floor would lift entries `2^100` below the largest. Across `144` returning-regime runs (`20`–`500` half-lives absent, checked against hmmlearn's oracle forward filter), stabilized priors recovered `136/144` under `"full"` (vs `60/144` for decaying ridge) and `136/144` under `"diag"` (vs `108/144`).
 
 **Cholesky-factor fast path (`d ≥ 13`, `covariance_type = "full"`).** Below `13` features, each state stores co-moments and re-factors in `d³` time. At `13` or more features, each state stores its Cholesky factor `s·L·Lᵀ` (`s ∈ [1/4, 1]`), stepping via `O(d²)` plane rotations against cached prior `F = diag(√f)·R_f·diag(√f)`. Here `R_f` equals `I` for `diag(ψ)` or `G_l`'s shape when given. States refactor whenever any `f_i` drifts past `1/16` from its target or cumulative `w/V` moves reach `1/64`:
 
-```
-Σ_l    = s·L·Lᵀ = (W_l·M_l + F) / (W_l + P₀)
-f_i   ← λ·f_i                                     every row, with W_l
-f_i   ← (1 + 1/32)·P₀·ψ_i, R_f ← R                when any f_i leaves [15/16, 17/16]·P₀·ψ_i
-s'     = s·(W_l + P₀) / (W' + P₀)                 the row learned
-L'L'ᵀ  = L·Lᵀ + (a·w·p_l) / ((W' + P₀)·s')·δδᵀ    by plane rotations
-```
+$$
+\begin{aligned}
+\Sigma_l &= s L L^\top = \frac{W_l M_l + F}{W_l + P_0} \\
+f_i &\leftarrow \lambda f_i && \text{(every row, with } W_l\text{)} \\
+f_i &\leftarrow \left(1 + \tfrac{1}{32}\right) P_0 \psi_i, \quad R_f \leftarrow R && \text{(when any } f_i \notin [\tfrac{15}{16}, \tfrac{17}{16}] P_0 \psi_i\text{)} \\
+s' &= s \frac{W_l + P_0}{W' + P_0} && \text{(on learned row)} \\
+L' L'^\top &= L L^\top + \frac{a w p_l}{(W' + P_0) s'}\, \delta \delta^\top && \text{(by plane rotations)}
+\end{aligned}
+$$
 
 Under `diag(ψ)`, quadratic forms stay within factor `16/15` of the exact recursion. Under the pooled target, feature scales stay within `√(1 ± 1/16)`. On `a·aᵀ + 0.3·I` correlated states (`13`–`20` features, `h = 30`), posteriors differed up to `0.27` over `200` rows (`0.33` nats log-density, vs `0.050` under `diag(ψ)`), shrinking to `0.009` by `2,000` rows. Refactors fire roughly every `1.5·(1/16)·h / ln 2` rows (`7` at `h = 50`, `68` at `h = 500`). On arm64 (`2` states, `13`–`32` features), the factor form runs at `1.12`–`1.26×` exact-form time at `h = 20`, `0.84`–`0.97×` at `h = 50`, and `0.57`–`0.83×` at `h = 500`–`1,000`. Relative to the older decaying ridge, stabilized priors take `0.95`–`1.2×` runtime, and pooled targets plus winsorized scale add `1.11×` (`d = 4`), `1.15×` (`d = 12`), and `1.12`–`1.19×` in factor form (`h = 1,000`).
 
@@ -399,6 +459,14 @@ Guides and related models:
 
 Multivariate self-exciting Hawkes point process estimating each node's base rate and cross-excitation kernel weights in closed form.
 
+| property | specification |
+|---|---|
+| **Use when** | Bursty event streams (trades, alerts, failures) self- and cross-excite subsequent arrival intensities across one or more nodes; use [`bocpd`](#bocpd--how-long-has-this-regime-lasted) for regime shifts in continuous features. |
+| **Inputs & outputs** | `targets` (event marks, refuses `features`), `kernel_decays` or `kernel_half_lives` → `intensity_<t>`, `coef`. |
+| **Cost & state** | $O(p^3)$ solve per row ($p = 1 + D U$ terms); $O(p^2)$ compact Gram reconstruction (+ optional event/clock window ring). |
+| **Decay & window** | `half_life` decays the least-squares contrast; supports exact `window_events` and `window_size` within `max_state_bytes`. |
+| **Warm-up & gates** | Default `min_weight=0` with `max_error_inflation=sqrt(2)` active; withholds `not_identified` until every node excites linearly independent terms. |
+
 Use `hawkes` on bursty event streams—trades, messages, failures—where arrivals temporarily boost subsequent arrival rates. Each target column represents a node, and positive values mark events of that magnitude (`1` for a single event, or a count/mark). Every row emits each node's expected intensity (events per clock unit) evaluated immediately before the row's events from prior history.
 
 Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.hawkes), and output fields in [OUTPUTS.md](../OUTPUTS.md#hawkes). Shared spec settings live in [What every spec takes](../MODELS.md#what-every-spec-takes), except `features` (refused). Row weight acts strictly as an inclusion indicator (`> 0` learns, `0` skips): zero-weight rows do not advance clocks, enter windows, or add to `weight_sum`, while still reading pre-row intensity.
@@ -407,14 +475,16 @@ Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-
 
 Let `R_ju` be node `j`'s decayed excitation at kernel decay `β_u`, `φ = (1, R)`, and `λ_i = θ_iᵀ φ`. Over clock step `d`, `f = λ` is the decay factor (`γ = ln 2 / half_life`):
 
-```
-R_ju ← e^(−β_u d) R_ju      b ← f b      Q ← f Q      G₀₀ ← f G₀₀ + (1 − f) / γ
-each node j with an event of mark m_j, from R before the row's events:
-b_j ← b_j + m_j φ           Q_jl ← Q_jl + m_j m_l       R_ju ← R_ju + m_j β_u
-G₀ₐ = (β_a b_j(a)[0] − R_a) / (β_a − γ)
-Gₐᵦ = (β_a b_j(a)[b] + β_b b_j(b)[a] + β_a β_b Q_j(a)j(b) − R_a R_b) / (β_a + β_b − γ)
-θ_i = G⁻¹ b_i
-```
+$$
+\begin{aligned}
+R_{ju} &\leftarrow e^{-\beta_u d} R_{ju}, & b &\leftarrow f b, & Q &\leftarrow f Q, & G_{00} &\leftarrow f G_{00} + \frac{1 - f}{\gamma} \\
+\text{for each } & \text{node } j \text{ with event mark } m_j \text{ (from } R \text{ before the row's events):} \\
+b_j &\leftarrow b_j + m_j \phi, & Q_{jl} &\leftarrow Q_{jl} + m_j m_l, & R_{ju} &\leftarrow R_{ju} + m_j \beta_u \\
+G_{0a} &= \frac{\beta_a b_{j(a)}[0] - R_a}{\beta_a - \gamma} \\
+G_{ab} &= \frac{\beta_a b_{j(a)}[b] + \beta_b b_{j(b)}[a] + \beta_a \beta_b Q_{j(a)j(b)} - R_a R_b}{\beta_a + \beta_b - \gamma} \\
+\theta_i &= G^{-1} b_i
+\end{aligned}
+$$
 
 `θ_i` solves the exponentially weighted least-squares contrast `Σ_i ∫ λ_i² dt − 2 ∫ λ_i dN_i`. Because `G` reconstructs from `b` and `Q`, state stores `8 (k + D (1 + k) + D (D + 1) / 2 + 2)` bytes for `D` nodes and `k = D U` kernels. That totals `64` bytes for `1` node and `2` decays, or `200` bytes for `2` nodes and `3` decays.
 
@@ -489,7 +559,9 @@ Related event and regime models:
 
 Return to [Models](../MODELS.md) for shared spec parameters, notation, and warm-up gates, or check [OUTPUTS.md](../OUTPUTS.md) for every field each model writes.
 
-- [Linear models](linear.md) — regression, robust fits, splines, autoregression, kernel ridge, and trees.
-- [Moments and correlation](moments.md) — running covariances, volatility, distributions, quantiles, and dependence.
+- [Regression models](regression.md) — ridge, RLS, lasso, Kalman filters, Huber, quantile, expectile, SGD, PA, FTRL, GLMs, and isotonic calibration.
+- [Forecasting, kernels, and trees](forecasting-and-trees.md) — Holt-Winters, AR, SARIMA, VAR with Granger tests, kernel ridge, and incremental regression trees.
+- [Covariance, moments, and dependence](covariance-and-moments.md) — EW covariance, streaming PCA, higher-order moments, wide screening, equicorrelation, realized covariance, audits, spectra, and nonlinear dependence.
+- [Volatility, distributions, and sketches](volatility-and-distributions.md) — GARCH, DCC, realized jump tests, power variation, parametric densities, t-digest, and DDSketch.
 - [Clustering and classification](clustering.md) — online clusters and supervised Gaussian or tree classifiers.
 - [Bandits and anomaly detection](bandits-anomalies.md) — contextual bandits and streaming anomaly detectors.

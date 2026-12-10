@@ -1,7 +1,17 @@
 <!-- kind: reference -->
 # Bandits and anomaly detection
 
-Three models recommend contextual actions or evaluate how anomalous each incoming row looks relative to recent history. Randomized policies and tree ensembles draw from a counter-based Philox4x64-10 PRNG keyed by `(seed, group)`, guaranteeing identical draws across chunking boundaries, save and resume, and operating systems. Shared notation, stream parameters, warm-up gates, and memory caps live in [Models](../MODELS.md).
+Three models recommend contextual actions or score how anomalous each incoming row looks relative to recent history. Randomized policies and tree ensembles draw from a counter-based Philox4x64-10 PRNG keyed by `(seed, group)`, guaranteeing identical draws across chunk boundaries, save and resume, and operating systems. Shared notation, stream parameters, warm-up gates, and memory caps live in [Models](../MODELS.md).
+
+| model | learns by | state / per-row cost | decay (`half_life`) | hard window (`window_size`) | start here when |
+|---|---|---|---|---|---|
+| [`bandit`](#bandit--linear-contextual-bandits) | solve | $O(K d^2)$ per arm, $O(d^2)$–$O(d^3)$ | decays arm data (prior stays fixed) | refused | contextual action selection (LinUCB, LinTS, epsilon-greedy) |
+| [`half_space_trees`](#half_space_trees--streaming-half-space-trees-anomaly-detection) | accumulate | $O(T \cdot 2^h)$ mass arrays, $O(T h)$ | refused (tumbling `window_rows`) | tumbling `window_rows` only | multimodal anomaly scoring with known bounds and arbitrary weights |
+| [`random_cut_forest`](#random_cut_forest--robust-random-cut-forest-anomaly-detection) | step | $O(T \cdot N d)$ FIFO trees, $O(T \log N)$ | refused (FIFO `tree_size` ring) | FIFO `tree_size` only | unbounded multimodal or shingled sequence anomalies (`0`/`1` weights) |
+
+Tree anomaly detectors catch anomalies that elliptical Mahalanobis distances miss, such as points inside a concentric ring:
+
+![Ring stream anomaly detection comparing ew_cov Mahalanobis distance with random_cut_forest](../assets/ring-anomalies.svg)
 
 ### `bandit` — linear contextual bandits
 
@@ -9,24 +19,38 @@ Three models recommend contextual actions or evaluate how anomalous each incomin
 
 Disjoint linear contextual bandit over a logged `(arm, reward)` stream supporting LinUCB (`policy="linucb"`), linear Thompson sampling (`policy="lints"`), and linear epsilon-greedy (`policy="epsilon_greedy"`). Every row is predicted strictly before learning its logged `(arm, reward)`. Rows with null `arm`, null `reward`, or weight `0` still emit recommendations without modifying any arm's fit.
 
+| property | specification |
+|---|---|
+| **Use when** | You select discrete actions from context features on logged `(arm, reward)` streams via LinUCB, linear Thompson sampling, or epsilon-greedy. |
+| **Inputs & outputs** | `features`, `arm`, `reward`, `arms` → `arm`, `score`, `score_<arm>`, optional `p_arm` (`epsilon_greedy`), `coef`. |
+| **Cost & state** | $O(d^2)$ per row without decay or $O(d^3)$ per decayed arm refactor; $O(K d^2)$ state validated upfront against `max_state_bytes`. |
+| **Decay & window** | `half_life` decays each arm's data separately from its fixed `ridge * I` prior; refuses `window_size`. |
+| **Warm-up & gates** | Default `min_weight=0` (checked on observed-reward weight); null `arm`/`reward` or weight `0` still recommends without learning. |
+
 #### Update rule
 
 Each arm `a` maintains exponentially decayed Gram moments beside a non-decaying ridge prior (discounted LinUCB, Russac, Vernade, and Cappé 2019). With context `z = [1, x]` (or `x` when `fit_intercept=False`), decay `λ`, and `g_a` the accumulated decay since arm `a` was last logged:
 
-```text
-A_a = ridge · I + g_a · D_a,     theta_a = A_a⁻¹ (g_a · d_a)
-width_a = √(zᵀ A_a⁻¹ z)                      at most ‖z‖ / √ridge
-LinUCB:          score_a = zᵀ theta_a + alpha · width_a
-LinTS:           score_a = zᵀ theta~_a,   theta~_a ~ N(theta_a, alpha² · A_a⁻¹)
-epsilon_greedy:  score_a = zᵀ theta_a
-```
+$$
+\begin{aligned}
+A_a &= \text{ridge} \cdot I + g_a D_a, & \theta_a &= A_a^{-1}(g_a d_a) \\
+\text{width}_a &= \sqrt{z^\top A_a^{-1} z} \le \frac{\lVert z \rVert}{\sqrt{\text{ridge}}} \\
+\text{LinUCB:} \quad \text{score}_a &= z^\top \theta_a + \alpha \cdot \text{width}_a \\
+\text{LinTS:} \quad \text{score}_a &= z^\top \tilde{\theta}_a, & \tilde{\theta}_a &\sim \mathcal{N}(\theta_a,\; \alpha^2 A_a^{-1}) \\
+\text{epsilon\_greedy:} \quad \text{score}_a &= z^\top \theta_a
+\end{aligned}
+$$
 
 Each row reads `g_a` decayed across the incoming step so clock gaps widen exploration before choosing an arm. Afterward, every arm decays `g_a ← λ · g_a`, and any positive-weight row with logged `(arm, reward) = (a*, r)` updates its arm:
 
-```text
-D_a* ← g_a* · D_a* + w · z zᵀ,   d_a* ← g_a* · d_a* + w · r · z,   g_a* ← 1
-weight_sum ← λ · weight_sum + w
-```
+$$
+\begin{aligned}
+D_{a^*} &\leftarrow g_{a^*} D_{a^*} + w\, z z^\top, &
+d_{a^*} &\leftarrow g_{a^*} d_{a^*} + w\, r\, z, &
+g_{a^*} &\leftarrow 1 \\
+\text{weight\_sum} &\leftarrow \lambda \cdot \text{weight\_sum} + w
+\end{aligned}
+$$
 
 #### Notes
 
@@ -48,13 +72,21 @@ weight_sum ← λ · weight_sum + w
 
 Unsupervised streaming Half-Space Trees anomaly detector (Tan, Ting, and Liu 2011) over bounded numeric features. An ensemble of `n_trees` full binary trees of depth `height` is drawn once from Philox over feature `limits` (defaulting unspecified features to `(0.0, 1.0)`).
 
+| property | specification |
+|---|---|
+| **Use when** | Normal rows form multimodal or non-convex shapes inside known feature `limits` and you need weight-scale-invariant `[0, 1]` anomaly scores; use [`random_cut_forest`](#random_cut_forest--robust-random-cut-forest-anomaly-detection) when feature bounds are unknown. |
+| **Inputs & outputs** | `features` (no `targets`), optional `limits` → `score` in `[0, 1]` (values near 1 are sparse anomalies). |
+| **Cost & state** | $O(T h)$ descent per row; compact $O(T \cdot 2^h)$ mass arrays (81.8 KB at default 10 trees, height 8) within `max_state_bytes`. |
+| **Decay & window** | Refuses `half_life`, `lam`, and `window_size`; forgets via tumbling `window_rows` mass-profile swaps. |
+| **Warm-up & gates** | Default `min_weight=0`; first tumbling window of `window_rows` learned rows withholds `below_warm_rows`. |
+
 #### Update rule
 
 Each node tracks reference-window mass `r` and latest-window mass `l`. On row `x`, every tree `t` descends to the first node with `r < 0.1 · r_root` or depth `height`, contributing `r · 2^depth` to the raw mass score:
 
-```text
-score(x) = 1 - (sum_t r_t(x) · 2^{depth_t(x)}) / (n_trees · r_root · (2^{height+1} - 1))
-```
+$$
+\text{score}(x) = 1 - \frac{\sum_t r_t(x) \cdot 2^{\text{depth}_t(x)}}{n_{\text{trees}} \cdot r_{\text{root}} \cdot (2^{\text{height}+1} - 1)}
+$$
 
 Positive-weight rows add `w` to `l` along every root-to-leaf path. Every `window_rows` positive-weight rows, the latest mass profile replaces the reference profile (`r ← l`, `l ← 0`).
 
@@ -72,7 +104,7 @@ Related guides and anomaly detectors:
 
 - [Detect streaming anomalies](../how-to/detect-streaming-anomalies.md): compare `half_space_trees` and `random_cut_forest` on multi-modal streams, tune `limits` and `window_rows`, and inspect withholding behavior.
 - [`random_cut_forest`](#random_cut_forest--robust-random-cut-forest-anomaly-detection): unbounded streaming tree ensemble with optional sequence shingling.
-- [Flag joint outliers](../how-to/flag-joint-outliers.md): parametric Mahalanobis distance with [`ew_cov`](moments.md#ew_cov--exponentially-weighted-moments) for unimodal streams.
+- [Flag joint outliers](../how-to/flag-joint-outliers.md): parametric Mahalanobis distance with [`ew_cov`](covariance-and-moments.md#ew_cov--exponentially-weighted-moments) for unimodal streams.
 
 ### `random_cut_forest` — Robust Random Cut Forest anomaly detection
 
@@ -80,14 +112,24 @@ Related guides and anomaly detectors:
 
 Unsupervised streaming Robust Random Cut Forest anomaly detector (Guha et al. 2016) with optional shingling (`shingle_size >= 1`). Unlike Half-Space Trees, it needs no prior feature bounds: each tree keeps a FIFO ring of up to `tree_size` points partitioned by bounding-box-proportional random cuts.
 
+| property | specification |
+|---|---|
+| **Use when** | Normal data is multimodal or unbounded without known `limits`, or anomalies span multi-row sequences (`shingle_size > 1`); use [`half_space_trees`](#half_space_trees--streaming-half-space-trees-anomaly-detection) when continuous row weights are needed. |
+| **Inputs & outputs** | `features` (no `targets`) → `score` (mean CoDisp in `[0, tree_size]`, larger values are stronger anomalies). |
+| **Cost & state** | $O(T \log N)$ tree insert/evict per row; $O(T N d)$ FIFO cut trees within `max_state_bytes`. |
+| **Decay & window** | Refuses `half_life`, `lam`, and `window_size`; forgets via per-tree FIFO eviction past `tree_size` (`0`/`1` weights only). |
+| **Warm-up & gates** | Default `min_weight=0`; withholds `below_warm_rows` until `shingle_size` consecutive rows fill the shingle buffer. |
+
 #### Update rule
 
 Every internal node enforces strict cut separation (`left <= cut < right`). Before mutating the forest, each query `x` computes the collusive displacement (CoDisp) that inserting `x` would induce:
 
-```text
-CoDisp_t(x) = max_{u on path from x to root}  mass(sibling(u)) / mass(u)
-score(x)    = (1 / n_trees) · sum_t CoDisp_t(x)
-```
+$$
+\begin{aligned}
+\operatorname{CoDisp}_t(x) &= \max_{u \text{ on path from } x \text{ to root}} \frac{\operatorname{mass}(\operatorname{sibling}(u))}{\operatorname{mass}(u)} \\
+\text{score}(x) &= \frac{1}{n_{\text{trees}}} \sum_t \operatorname{CoDisp}_t(x)
+\end{aligned}
+$$
 
 On rows of weight `1`, each tree then inserts `x` via counter-based Philox cuts and evicts its oldest point once size exceeds `tree_size`.
 
@@ -103,13 +145,15 @@ Related guides and anomaly detectors:
 
 - [Detect streaming anomalies](../how-to/detect-streaming-anomalies.md): compare `random_cut_forest` and `half_space_trees`, configure `shingle_size` for sequence anomalies, and inspect `0`/`1` weight handling.
 - [`half_space_trees`](#half_space_trees--streaming-half-space-trees-anomaly-detection): bounded-range mass-profile trees supporting arbitrary positive row weights.
-- [Flag joint outliers](../how-to/flag-joint-outliers.md): parametric Mahalanobis distance with [`ew_cov`](moments.md#ew_cov--exponentially-weighted-moments) for unimodal streams.
+- [Flag joint outliers](../how-to/flag-joint-outliers.md): parametric Mahalanobis distance with [`ew_cov`](covariance-and-moments.md#ew_cov--exponentially-weighted-moments) for unimodal streams.
 
 ## Where to go next
 
 Return to [Models](../MODELS.md) for shared spec parameters, notation, and warm-up gates, or check [OUTPUTS.md](../OUTPUTS.md) for every field each model writes.
 
-- [Linear models](linear.md) — regression, robust fits, splines, autoregression, kernel ridge, and trees.
-- [Moments and correlation](moments.md) — running covariances, volatility, distributions, quantiles, and dependence.
+- [Regression models](regression.md) — ridge, RLS, lasso, Kalman filters, Huber, quantile, expectile, SGD, PA, FTRL, GLMs, and isotonic calibration.
+- [Forecasting, kernels, and trees](forecasting-and-trees.md) — Holt-Winters, AR, SARIMA, VAR with Granger tests, kernel ridge, and incremental regression trees.
+- [Covariance, moments, and dependence](covariance-and-moments.md) — EW covariance, streaming PCA, higher-order moments, wide screening, equicorrelation, realized covariance, audits, spectra, and nonlinear dependence.
+- [Volatility, distributions, and sketches](volatility-and-distributions.md) — GARCH, DCC, realized jump tests, power variation, parametric densities, t-digest, and DDSketch.
 - [Clustering and classification](clustering.md) — online clusters and supervised Gaussian or tree classifiers.
 - [Sequential tests and regimes](regimes.md) — changepoints, hidden Markov regimes, sequential tests, and Hawkes processes.

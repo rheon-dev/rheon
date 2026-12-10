@@ -75,7 +75,7 @@ Core terms used throughout this reference:
 | out-of-sample | predicted strictly before the model learns the row, so `resid = y − pred` reflects unseen data |
 | `half_life` | clock distance (or row count without a clock) over which a row's weight halves; `inf` disables decay |
 | memory | a diagnostic's own half-life (`*_half_life`); `inf` accumulates once across the entire stream |
-| Kish size | `n_kish = (Σw)² / Σw²`: effective count of equal-weight rows represented by decayed weights (`2.885 × half_life` rows in steady state) |
+| Kish size | $n_{\text{kish}} = (\sum w)^2 / \sum w^2$: effective count of equal-weight rows represented by decayed weights ($2.885 \times \text{half\_life}$ rows in steady state) |
 | `weight_sum` | accumulated decayed weight before learning the current row (equals a row count only without decay) |
 
 Use this decision table to jump straight to the right diagnostic for your question:
@@ -104,13 +104,13 @@ Every online diagnostic runs inside the bank's single forward pass using strictl
 
 **Every residual fed to a diagnostic comes from a prediction made before the model learns that row.** The bank predicts row `t`, records the residual, and only then learns row `t`. Every diagnostic therefore evaluates real production predictions in arrival order without holding out data or refitting, matching Dawid's (1984) sequential evaluation framework.
 
-**Without decay (`inf`), standardized out-of-sample residuals are exact Brown, Durbin, and Evans (1975) recursive residuals, so classical tests apply with zero refitting.** For least squares fitted on rows before `t` with coefficients `b_{t−1}` and Gram `X'X`:
+**Without decay (`inf`), standardized out-of-sample residuals are exact Brown, Durbin, and Evans (1975) recursive residuals, so classical tests apply with zero refitting.** For least squares fitted on rows before $t$ with coefficients $b_{t-1}$ and Gram $X^\top X$:
 
-```text
-v_t = (y_t − x_t' b_{t−1}) / sqrt(1 + x_t' (X'X)⁻¹ x_t)
-```
+$$
+v_t = \frac{y_t - x_t^\top b_{t-1}}{\sqrt{1 + x_t^\top (X^\top X)^{-1} x_t}}
+$$
 
-Under a constant linear model with independent Gaussian noise of variance `σ²`, the recursive residuals `v_t` are independent `N(0, σ²)` — unlike in-sample residuals, which are correlated and shrunk toward zero. The denominator is the model's `error_inflation`, so `resid / error_inflation` equals `v_t` on `ewridge`, `rls`, and `kalman` (and defaults to 1 on models that do not track leverage). CUSUM, CUSUM of squares, Ljung-Box, Breusch-Pagan, RESET, and Jarque-Bera all consume `v_t`; run without decay or ridge, every test matches statsmodels on the exact same rows (`tests/test_second_opinion_diagnostics.py`).
+Under a constant linear model with independent Gaussian noise of variance $\sigma^2$, the recursive residuals $v_t$ are independent $\mathcal{N}(0, \sigma^2)$ — unlike in-sample residuals, which are correlated and shrunk toward zero. The denominator is the model's `error_inflation`, so `resid / error_inflation` equals $v_t$ on `ewridge`, `rls`, and `kalman` (and defaults to 1 on models that do not track leverage). CUSUM, CUSUM of squares, Ljung-Box, Breusch-Pagan, RESET, and Jarque-Bera all consume $v_t$; run without decay or ridge, every test matches statsmodels on the exact same rows (`tests/test_second_opinion_diagnostics.py`).
 
 ### One memory per diagnostic: run once or windowed
 
@@ -230,7 +230,7 @@ se_coef_hac_y_intercept se_coef_hac_y_x0 se_coef_hac_y_x1 scored_clock learned_c
 | `emit_specification` | 737 ns | 1,898 ns | `k²` plus lags | all linear models |
 | `emit_breaks` | 903 ns | 4,567 ns | `k²` (twin fits + Wald distance) | all linear models |
 
-The linear models are the family listed in [Models](models/linear.md): `ewridge`, `rls`, `lasso`, `kalman`, `huber`, `quantile`, `sgd`, `pa`, `ftrl`, `glm`, `expectile`, `holt`, and `ar`, along with `vector_ar`, `isotonic`, `krls`, `sarima`, and `hoeffding_tree_regressor`, all of which accept the residual switches. Every model in that group except `holt` (and `ar` when given no features) accepts `emit_feature_health`. Unsupported models refuse any disallowed switch by name and list the models that accept it.
+The linear models are the models listed in [Regression models](models/regression.md) and [Forecasting, kernels, and trees](models/forecasting-and-trees.md): `ewridge`, `rls`, `lasso`, `kalman`, `huber`, `quantile`, `sgd`, `pa`, `ftrl`, `glm`, `expectile`, `holt`, and `ar`, along with `vector_ar`, `isotonic`, `krls`, `sarima`, and `hoeffding_tree_regressor`, all of which accept the residual switches. Every model in that group except `holt` (and `ar` when given no features) accepts `emit_feature_health`. Unsupported models refuse any disallowed switch by name and list the models that accept it.
 
 **`glm` and `expectile` refuse switches whose statistical null is violated by design.** A `glm`'s residual variance scales with its mean and follows a non-Gaussian family distribution. Even on an exact Poisson fit, Breusch-Pagan and Jarque-Bera reject on every row and constant-variance RESET rejects on 25% of rows, so `glm` refuses `emit_specification` and `emit_tails`. Likewise, an `expectile` at any level other than `0.5` does not target the conditional mean, leaving nonzero mean residuals. Tested at `0.9` on unit Gaussian noise, Mincer-Zarnowitz Wald and CUSUM reject on every row, so `expectile` off `0.5` refuses `emit_calibration` and `emit_breaks`.
 
@@ -241,8 +241,8 @@ The linear models are the family listed in [Models](models/linear.md): `ewridge`
 | property | `emit_calibration` |
 |---|---|
 | fields | `calibration_slope_<t>`, `calibration_intercept_<t>`, `calibration_wald_<t>` (computed before learning each row) |
-| tracking | EW means of `pred`, `y`, `pred²`, and `pred · y` at `calibration_half_life`; `b = cov(pred, y) / var(pred)`, `a = ȳ − b · p̄` |
-| statistic | `wald = (n_kish − 2) · ((ȳ − p̄)² + (b − 1)² · var(pred)) / s²`, where `s²` is the regression residual mean square (`chi2(2)` under `a = 0` and `b = 1`) |
+| tracking | EW means of `pred`, `y`, $\text{pred}^2$, and $\text{pred} \cdot y$ at `calibration_half_life`; $b = \operatorname{cov}(\text{pred}, y) / \operatorname{var}(\text{pred})$, $a = \bar{y} - b \bar{p}$ |
+| statistic | $\text{wald} = (n_{\text{kish}} - 2)\bigl((\bar{y} - \bar{p})^2 + (b - 1)^2 \operatorname{var}(\text{pred})\bigr) / s^2$, where $s^2$ is the regression residual mean square ($\chi^2(2)$ under $a = 0$ and $b = 1$) |
 | memory | four times the fit's memory by default; `inf` runs once over the full stream, where `wald / 2` equals the OLS `F(2, n − 2)` statistic |
 | threshold | `wald > 5.99` (`chi2(2)` 5% level); run once on calibrated fits it exceeded 5.99 on 5.0% to 7.0% of 400 streams, and at default finite memory on 0% to 0.3% of rows |
 | cost & models | 20 ns per row; all linear models |
@@ -256,11 +256,11 @@ See [Check the scale of a model's predictions](how-to/check-the-scale.md) to rea
 | field | meaning |
 |---|---|
 | `calibration_coverage_<t>` | EW share of rows where `y < pred` |
-| `calibration_wald_<t>` | binomial Wald test at Kish size, `(Σω d)² / (q (1 − q) Σω²)` with `d = 1{y < pred} − q` (`chi2(1)` when calibrated, with Newey-West lag products under a horizon) |
+| `calibration_wald_<t>` | binomial Wald test at Kish size, $(\sum \omega d)^2 / \bigl(q(1 - q)\sum \omega^2\bigr)$ with $d = \mathbf{1}\{y < \text{pred}\} - q$ ($\chi^2(1)$ when calibrated, with Newey-West lag products under a horizon) |
 
-Across 30 clean streams, median coverage sat between `0.499` and `0.500` at `q = 0.5` and between `0.895` and `0.900` at `q = 0.9`. At default memory, `calibration_wald` exceeded the `chi2(1)` 5% threshold (`3.84`) on 0% to 1.7% of rows — conservative because the fit absorbs part of any drift. On these quantile models, `cusum` sums `d / sqrt(q (1 − q))` instead of studentized residuals. Raw quantile residuals do not have mean zero and would flag every row at `q = 0.9`.
+Across 30 clean streams, median coverage sat between `0.499` and `0.500` at `q = 0.5` and between `0.895` and `0.900` at `q = 0.9`. At default memory, `calibration_wald` exceeded the `chi2(1)` 5% threshold (`3.84`) on 0% to 1.7% of rows — conservative because the fit absorbs part of any drift. On these quantile models, `cusum` sums $d / \sqrt{q(1 - q)}$ instead of studentized residuals. Raw quantile residuals do not have mean zero and would flag every row at `q = 0.9`.
 
-**For binary probability models, `emit_spiegelhalter` adds Spiegelhalter's (1986) calibration z-statistic (`spiegelhalter_<t>`).** Sharing `calibration_half_life`, it divides the weighted sum of `(y − p)(1 − 2p)` by its null standard deviation `sqrt(Σ (1 − 2p)² p (1 − p))`, which follows `N(0, 1)` under calibrated probabilities. Run once (`inf`), it matches MAPIE's `spiegelhalter_statistic`. Only logistic probability models (`ftrl`, `sgd(loss="logistic")`, and `glm(family="binomial")`) accept `emit_spiegelhalter`; all other models refuse it.
+**For binary probability models, `emit_spiegelhalter` adds Spiegelhalter's (1986) calibration z-statistic (`spiegelhalter_<t>`).** Sharing `calibration_half_life`, it divides the weighted sum of $(y - p)(1 - 2p)$ by its null standard deviation $\sqrt{\sum (1 - 2p)^2 p(1 - p)}$, which follows $\mathcal{N}(0, 1)$ under calibrated probabilities. Run once (`inf`), it matches MAPIE's `spiegelhalter_statistic`. Only logistic probability models (`ftrl`, `sgd(loss="logistic")`, and `glm(family="binomial")`) accept `emit_spiegelhalter`; all other models refuse it.
 
 **Calibration cannot detect missing features.** A model omitting important features still predicts `E[y | its features]`, which has calibration slope `1`. Low R² paired with slope `1` indicates missing information rather than mis-scaling, and rescaling will not improve accuracy.
 
@@ -270,9 +270,9 @@ Across 30 clean streams, median coverage sat between `0.499` and `0.500` at `q =
 
 | field | definition | detects | null distribution |
 |---|---|---|---|
-| `studentized_<t>` | recursive residual divided by prior scale, `z = (resid / error_inflation) / s` (emitted once prior scale reaches 10 Kish rows) | per-row surprise | ~`N(0, 1)` |
-| `cusum_<t>` | standardized weighted sum of prior studentized residuals: `Σωz / sqrt(r Σω²)` | nonzero residual mean (intercept shifts) | `N(0, 1)` |
-| `cusum_sq_<t>` | standardized weighted sum of `z² − 1`: `Σω(z² − 1) / sqrt(r₂ (m₄ − 1) Σω²)`, with `m₄` the fourth moment of `z⁴` at 4× memory | changes in residual spread (volatility breaks) | `N(0, 1)`, even under heavy tails |
+| `studentized_<t>` | recursive residual divided by prior scale, $z = (\text{resid} / \text{error\_inflation}) / s$ (emitted once prior scale reaches 10 Kish rows) | per-row surprise | $\sim \mathcal{N}(0, 1)$ |
+| `cusum_<t>` | standardized weighted sum of prior studentized residuals: $\sum \omega z / \sqrt{r \sum \omega^2}$ | nonzero residual mean (intercept shifts) | $\mathcal{N}(0, 1)$ |
+| `cusum_sq_<t>` | standardized weighted sum of $z^2 - 1$: $\sum \omega (z^2 - 1) / \sqrt{r_2 (m_4 - 1)\sum \omega^2}$, with $m_4$ the fourth moment of $z^4$ at 4× memory | changes in residual spread (volatility breaks) | $\mathcal{N}(0, 1)$, even under heavy tails |
 | `break_wald_<t>` | Wald distance between two internal regressions at `breaks_half_life` and 4× `breaks_half_life`, using the exact variance of their difference (null when run once) | any shifted coefficient (slopes or intercept) | `chi2(k)` for `k` coefficients |
 | `drift_<t>` | `True` when Page-Hinkley (Page 1954; Hinkley 1971) on `\|resid\| / sigma` rises `drift_threshold` above its running minimum; or, via `drift_kind` and `drift_options`, two-sided CUSUM on `resid / sigma`, ADWIN (Bifet and Gavaldà 2007) or KSWIN (Raab et al. 2020) on `\|resid\|`, or DDM (Gama et al. 2004) / EDDM (Baena-García et al. 2006) on error rates above `error_above` | sustained rise in error magnitude past `drift_delta` sigmas (or two-sided shift, mean/distribution shift, or error-rate jump depending on `drift_kind`) | `False` |
 
@@ -298,17 +298,17 @@ Here `ω` is each row's weight decayed at `breaks_half_life` (defaulting to the 
 
 The widest `cusum_sq` readings (`1.26`) occur right after activation while `m₄` still rests on only a handful of rows.
 
-**Early in a diagnostic's life, its variance share starts near 1 and decays smoothly toward its steady-state limit.** When diagnostics start at 95% of steady state, the fit's residuals are already stationary, but a fresh sum of just a few residuals experiences little cancellation yet. After elapsed time `T` (`x = T ln 2 / h`), the exact finite-time variance share for `cusum` next to an exponential fit is:
+**Early in a diagnostic's life, its variance share starts near 1 and decays smoothly toward its steady-state limit.** When diagnostics start at 95% of steady state, the fit's residuals are already stationary, but a fresh sum of just a few residuals experiences little cancellation yet. After elapsed time $T$ ($x = T \ln 2 / h$), the exact finite-time variance share for `cusum` next to an exponential fit is:
 
-```text
-r(x) = h_fit / (h_fit + h) + (2h / (h_fit + h)) x e^(−(1 + min(1, β)) x) F(|1 − β| x) / (1 − e^(−2x))
-```
+$$
+r(x) = \frac{h_{\text{fit}}}{h_{\text{fit}} + h} + \frac{2 h}{h_{\text{fit}} + h} \cdot \frac{x\, e^{-(1 + \min(1, \beta)) x}\, F(\lvert 1 - \beta \rvert x)}{1 - e^{-2x}}
+$$
 
-where `β = h / h_fit` and `F(a) = (1 − e^(−a)) / a`. It moves smoothly from `1` on row 1 to `h_fit / (h_fit + h)` in the limit (using the matching integral under a hard window). For `cusum_sq`, whose scale starts once it reaches 10 Kish rows, the share transitions from `1` to `1/2` as:
+where $\beta = h / h_{\text{fit}}$ and $F(a) = (1 - e^{-a}) / a$. It moves smoothly from `1` on row 1 to $h_{\text{fit}} / (h_{\text{fit}} + h)$ in the limit (using the matching integral under a hard window). For `cusum_sq`, whose scale starts once it reaches 10 Kish rows, the share transitions from `1` to `1/2` as:
 
-```text
-r₂ = 1/2 + (q − D) / (1 + q) + D² ln(N / D) / (1 − q²)
-```
+$$
+r_2 = \frac{1}{2} + \frac{q - D}{1 + q} + \frac{D^2 \ln(N / D)}{1 - q^2}
+$$
 
 where `q = e^(−x)`, `D` is the scale's lead ahead of the sum, and `N = D + 1 − q`. The ratio of the sum's `Σω` to the fourth moment's `Σω` (decayed at 4× memory) runs from `1` to `1/4` as `(1 + p)(1 + p²) / 4` (`p = e^(−x/4)`). That ratio tracks fill fraction regardless of arrival rate or weight scale. Applying the steady-state denominator from row 1 inflated early false alarms dramatically (especially at long memories and on `sgd`, where `cusum_sq` hit 15% early). Comparing shares past `1.96` on `ewridge` (`half_life=200`, memories 50 to 800; 3 sets of 100 streams for steady-state denominator vs. 300 streams for fill-adjusted denominator):
 
@@ -321,13 +321,13 @@ where `q = e^(−x)`, `D` is the scale's lead ahead of the sum, and `N = D + 1 �
 
 The slight residual excess above 5% during the first 150 rows reflects sampling noise in the young studentizing scale. `quantile` with an intercept absorbs coverage identically and applies the same adjustment. Across 30 clean streams at `q = 0.5`, its `cusum` spread was `1.03`, `1.05`, and `1.09` at memories 50, 200, and 800 (reaching up to `1.25` at `q = 0.9`, memory 800). Because `huber`, `holt`, and gradient models (`sgd`, `pa`, `ftrl`) absorb levels at model-specific paces, they use the unadjusted sum.
 
-**Under a hard window (`window_size`), `cusum` uses the exact window-absorption formula.** A hard-window fit cancels less residual variance than an exponential fit of the same Kish size. For fit weights `g(y)` over past lags and `κ = ln 2 / h`:
+**Under a hard window (`window_size`), `cusum` uses the exact window-absorption formula.** A hard-window fit cancels less residual variance than an exponential fit of the same Kish size. For fit weights $g(y)$ over past lags and $\kappa = \ln 2 / h$:
 
-```text
-r = 1 − 2 ∫ g(y) e^(−κ y) dy + ∫∫ g(y) g(y') e^(−κ |y − y'|) dy dy'
-```
+$$
+r = 1 - 2 \int g(y)\, e^{-\kappa y}\, dy + \iint g(y)\, g(y')\, e^{-\kappa \lvert y - y' \rvert}\, dy\, dy'
+$$
 
-With an unweighted window of width `W` and `u = W ln 2 / h`, this simplifies to `r = 1 + 2 e^(−u) / u − 2 (1 − e^(−u)) / u²`. At default memory that equals `0.703`, compared with `0.5` for an exponential fit. When combined with exponential decay, `r` interpolates smoothly between the window formula (`W ≪ half_life`) and `h_fit / (h_fit + h)` (`W ≫ half_life`). Measured over rows 3,000 onward across 20 sets of 20 clean 6,000-row streams on `ewridge`:
+With an unweighted window of width $W$ and $u = W \ln 2 / h$, this simplifies to $r = 1 + 2 e^{-u} / u - 2(1 - e^{-u}) / u^2$. At default memory that equals `0.703`, compared with `0.5` for an exponential fit. When combined with exponential decay, $r$ interpolates smoothly between the window formula ($W \ll \text{half\_life}$) and $h_{\text{fit}} / (h_{\text{fit}} + h)$ ($W \gg \text{half\_life}$). Measured over rows 3,000 onward across 20 sets of 20 clean 6,000-row streams on `ewridge`:
 
 | window, half-life | `cusum` spread (exact window share) | `cusum` spread (exponential Kish approximation) |
 |---|---:|---:|
@@ -361,13 +361,13 @@ Because `break_wald` fits directly on raw features and targets (or level alone o
 
 A standard normal exceeds `3` on `0.27%` of draws. Without the null-share adjustment, `cusum` and `cusum_sq` fired on only `0.002%` and `0.011%` of clean rows, delaying intercept detection to 96 rows (while variance stayed at 20 rows).
 
-**`break_wald` computes the exact covariance of the difference between its fast and slow regressions.** Writing each regression as `β = G⁻¹ Σ ω z y` over `z = (1, x)` under noise variance `σ²`, the exact covariance of `β_f − β_s` is:
+**`break_wald` computes the exact covariance of the difference between its fast and slow regressions.** Writing each regression as $\beta = G^{-1} \sum \omega z y$ over $z = (1, x)$ under noise variance $\sigma^2$, the exact covariance of $\beta_f - \beta_s$ is:
 
-```text
-σ² (A_f H_ff A_f + A_s H_ss A_s − A_f H_fs A_s − A_s H_fs A_f)
-```
+$$
+\sigma^2 \bigl(A_f H_{ff} A_f + A_s H_{ss} A_s - A_f H_{fs} A_s - A_s H_{fs} A_f\bigr)
+$$
 
-where `A = G⁻¹` and `H` tracks the squared and cross-decayed design sums (`ω_f² z z'`, `ω_s² z z'`, and `ω_f ω_s z z'`). Right after warm-up, those four terms can be 500× larger than their sum and suffer catastrophic cancellation. To prevent cancellation, rheon rewrites the sum as `D H_ff D + A_s E₂ A_s + C + C'` so every term sits at the final scale. Here `D = A_f − A_s`, `E₂ = H_ff + H_ss − H_fs − H_fs'`, and `C = D (H_ff − H_fs) A_s`.
+where $A = G^{-1}$ and $H$ tracks the squared and cross-decayed design sums ($\omega_f^2 z z^\top$, $\omega_s^2 z z^\top$, and $\omega_f \omega_s z z^\top$). Right after warm-up, those four terms can be 500× larger than their sum and suffer catastrophic cancellation. To prevent cancellation, rheon rewrites the sum as $D H_{ff} D + A_s E_2 A_s + C + C^\top$ so every term sits at the final scale. Here $D = A_f - A_s$, $E_2 = H_{ff} + H_{ss} - H_{fs} - H_{fs}^\top$, and $C = D(H_{ff} - H_{fs}) A_s$.
 
 The variance sums outer products of `(A_f ω_f − A_s ω_s) z`, which sum against `z'` to `A_f G_f − A_s G_s` (zero). Over `n` rows its rank is therefore at most `n − k` for `k` coefficients, so `break_wald` waits for `2k` rows (regardless of weight magnitude) to prevent rounding from breaking scale invariance. A gap that pushes past history's squared weight share below `2^-53` — about `26.5 + log₂ W` half-lives for weight `W` before a unit-weight row — resets that `2k`-row wait. Without resetting the wait, uniform weight rescaling shifted `break_wald` by `8.6e-4` relatively after a `2^-60` gap, by over 100% after `2^-80`, and toggled output availability after a history-zeroing gap.
 
@@ -404,11 +404,11 @@ DDM and EDDM require `error_above` (the `|resid|` cutoff defining an error, in t
 
 | field | estimator | robust to |
 |---|---|---|
-| `se_coef` (`emit_se_coef`) | `sigma · sqrt(diag(M))` (`M` = inverse Gram over `n_kish`); posterior SE on `kalman` | homoskedastic, independent residuals only |
-| `se_coef_hc0` (`emit_robust_se`) | sandwich `B⁻¹ M B⁻¹` (`B` = weighted Gram of `(1, x)`, `M` from raw out-of-sample residual `e²`, matching `e_in / (1 − h)` — White's 1980 sandwich with HC3 meat) | heteroskedasticity (spread varying with features) |
-| `se_coef_hc2` (`robust_se_types` holding `"hc2"`) | sandwich dividing each residual by its row's `error_inflation`, `M = Σ w² (e / ε)² z z'` (`ewridge`, `rls` only) | heteroskedasticity without out-of-sample estimation-error inflation |
-| `se_coef_hac` (`emit_robust_se`) | primary sandwich plus Newey-West lag products up to `robust_se_lags` weighted by `1 − l / (L + 1)` | heteroskedasticity and serial correlation up to `L` rows |
-| `se_coef_cluster` (`robust_se_types` holding `"cluster"`) | session-clustered sandwich `M = Σ_g s_g s_g'`, where `s_g` sums scores `w e z` within each session | arbitrary within-session error correlation (independent across sessions) |
+| `se_coef` (`emit_se_coef`) | $\sigma \sqrt{\operatorname{diag}(M)}$ ($M$ = inverse Gram over $n_{\text{kish}}$); posterior SE on `kalman` | homoskedastic, independent residuals only |
+| `se_coef_hc0` (`emit_robust_se`) | sandwich $B^{-1} M B^{-1}$ ($B$ = weighted Gram of $(1, x)$, $M$ from raw out-of-sample residual $e^2$, matching $e_{\text{in}} / (1 - h)$ — White's 1980 sandwich with HC3 meat) | heteroskedasticity (spread varying with features) |
+| `se_coef_hc2` (`robust_se_types` holding `"hc2"`) | sandwich dividing each residual by its row's `error_inflation`, $M = \sum w^2 (e / \varepsilon)^2 z z^\top$ (`ewridge`, `rls` only) | heteroskedasticity without out-of-sample estimation-error inflation |
+| `se_coef_hac` (`emit_robust_se`) | primary sandwich plus Newey-West lag products up to `robust_se_lags` weighted by $1 - l / (L + 1)$ | heteroskedasticity and serial correlation up to $L$ rows |
+| `se_coef_cluster` (`robust_se_types` holding `"cluster"`) | session-clustered sandwich $M = \sum_g s_g s_g^\top$, where $s_g$ sums scores $w e z$ within each session | arbitrary within-session error correlation (independent across sessions) |
 
 All standard-error fields appear on `coef` rows in the same layout (intercept first). `se_coef_hc0` always keeps its 2.0.0 definition regardless of `robust_se_types`, while `se_coef_hac` appears whenever `robust_se_lags` or a horizon sets a positive lag count.
 
@@ -460,7 +460,7 @@ Run once (`inf`), plain forms rejected on 5% to 68% versus 2.1% to 13.2% with ho
 
 On an `h`-row forward target against a persistent feature, true coefficient spread reached `2.1` to `2.3×` naive `se_coef` at `h = 5` and `3.1` to `4.2×` at `h = 20`. `se_coef_hac` captured `83%` to `97%` of true spread at `L = h` and `90%` to `104%` at the default `L = 2h`. See [Check a coefficient's standard error](how-to/check-standard-errors.md) for a side-by-side benchmark across 100 null streams.
 
-**Offline Gram and `marginal` t-statistics.** `rheon.gram.coef_stats` and `marginal`'s `t_stat` both scale by Kish size (`n = target_n_kish` on Grams; [A ridge and its t](GRAM.md#a-ridge-and-its-t)) without adjusting for forward-target overlap, so treat raw t-statistics as relative scales. On `marginal`, use `t_stat_serial` (with `lags=` and `serial_rule=`) for Bartlett's (1935) autocorrelation correction: across 1,000 independent AR(1) pairs, raw `|t|` exceeded `1.96` on `45%` of pairs, whereas `|t_stat_serial|` dropped to `5.4%` ([`marginal`](models/moments.md#marginal--every-pairs-moments-kept-in-the-state)).
+**Offline Gram and `marginal` t-statistics.** `rheon.gram.coef_stats` and `marginal`'s `t_stat` both scale by Kish size (`n = target_n_kish` on Grams; [A ridge and its t](GRAM.md#a-ridge-and-its-t)) without adjusting for forward-target overlap, so treat raw t-statistics as relative scales. On `marginal`, use `t_stat_serial` (with `lags=` and `serial_rule=`) for Bartlett's (1935) autocorrelation correction: across 1,000 independent AR(1) pairs, raw `|t|` exceeded `1.96` on `45%` of pairs, whereas `|t_stat_serial|` dropped to `5.4%` ([`marginal`](models/covariance-and-moments.md#marginal--every-pairs-moments-kept-in-the-state)).
 
 ## What is it missing?
 
@@ -468,7 +468,7 @@ On an `h`-row forward target against a persistent feature, true coefficient spre
 
 | field | statistic | null distribution | detects |
 |---|---|---|---|
-| `ljung_box_<t>` | Box-Pierce (1970) `Q = n Σ_{l=1..L} ρ̂_l²` over `ljung_box_lags` lags (default 10) at Kish `n`; run once, Ljung-Box (1978) `n(n + 2) Σ ρ̂_l² / (n − l)` | `chi2(L)` (`18.3` at 5% for 10 lags) | missing lags or overly long `half_life` |
+| `ljung_box_<t>` | Box-Pierce (1970) $Q = n \sum_{l=1}^{L} \hat{\rho}_l^2$ over `ljung_box_lags` lags (default 10) at Kish $n$; run once, Ljung-Box (1978) $n(n + 2)\sum_{l=1}^{L} \hat{\rho}_l^2 / (n - l)$ | $\chi^2(L)$ (`18.3` at 5% for 10 lags) | missing lags or overly long `half_life` |
 | `breusch_pagan_<t>` | Koenker's (1981) Breusch-Pagan (1979) LM test: `n R²` of `resid²` on slot features | `chi2(k)` for `k` features | variance varying linearly with features |
 | `ramsey_reset_<t>` | Ramsey (1969) RESET LM test: `n R²` of `resid` on `pred²` and `pred³` alongside `pred` | `chi2(2)` (`5.99` at 5%) | unmodeled nonlinearity along `pred` |
 | `arch_lm_<t>` (`emit_arch_lm`) | Engle (1982) ARCH LM test: `n R²` of `resid²` on `arch_lm_lags` lags (default 10), sharing `specification_half_life`; capped at 256 KB per group across slots | `chi2(L)` (`18.3` at 5% for 10 lags) | volatility clustering in residuals |
@@ -491,7 +491,7 @@ On an `h`-row forward target against a persistent feature, true coefficient spre
 |---|---|
 | fields | `skew_<t>`, `kurtosis_<t>` (excess: `0` for Gaussian), `jarque_bera_<t>` |
 | input | recursive residuals `resid / error_inflation` (or `resid` where leverage is unavailable) |
-| statistic | Jarque-Bera (1980) `n / 6 · (skew² + kurtosis² / 4)` at Kish `n` (`chi2(2)` under Gaussian residuals) |
+| statistic | Jarque-Bera (1980) $\frac{n}{6}\bigl(\text{skew}^2 + \text{kurtosis}^2 / 4\bigr)$ at Kish $n$ ($\chi^2(2)$ under Gaussian residuals) |
 | memory | `tails_half_life` (defaults to the model's `half_life`); run once (`inf`), matches `scipy.stats`' `skew` and `kurtosis` and statsmodels' `jarque_bera` |
 | threshold | `jarque_bera > 5.99` (triggered on `4.7%` to `5.0%` of Gaussian rows across 200 streams, and 100% of Student-t(5) rows) |
 | cost & models | 157 ns per row at 5 features; all linear models |
@@ -522,15 +522,15 @@ On those same streams, `|cusum| > 3` stayed between `0.28%` and `0.70%`, and `br
 
 **A single extreme observation can shift regression coefficients more than a thousand normal rows — `influence` isolates it.** Influence combines residual surprise with feature leverage, implementing an online version of Belsley, Kuh, and Welsch's (1980) DFFITS relative to the pre-row fit:
 
-```text
-influence = (v / s) · sqrt(h),     h = error_inflation² − 1
-```
+$$
+\text{influence} = \frac{v}{s}\sqrt{h}, \qquad h = \text{error\_inflation}^2 - 1
+$$
 
-Here `h` is leverage against the prior fit, `v` is the recursive residual, and `s` is the prior scale at `influence_half_life`. Squaring `influence` equals the scaled coefficient shift `Δb' A Δb / s²` times `1 + h`. Run once without ridge, it matches statsmodels' `OLSInfluence.dffits` on the final row of each prefix to `7e-11` (unlike retrospective in-sample DFFITS, which peeks at future rows). It adds 145 ns per row at 5 features and is supported by `ewridge`, `rls`, and `kalman`. Under `embargo`, a row folds upon release using its original prediction residual and error inflation, measuring its impact on the fit that predicted it. See [Find an influential row](how-to/find-an-influential-row.md) for a complete detection and cleanup workflow.
+Here $h$ is leverage against the prior fit, $v$ is the recursive residual, and $s$ is the prior scale at `influence_half_life`. Squaring `influence` equals the scaled coefficient shift $\Delta b^\top A \Delta b / s^2$ times $1 + h$. Run once without ridge, it matches statsmodels' `OLSInfluence.dffits` on the final row of each prefix to `7e-11` (unlike retrospective in-sample DFFITS, which peeks at future rows). It adds 145 ns per row at 5 features and is supported by `ewridge`, `rls`, and `kalman`. Under `embargo`, a row folds upon release using its original prediction residual and error inflation, measuring its impact on the fit that predicted it. See [Find an influential row](how-to/find-an-influential-row.md) for a complete detection and cleanup workflow.
 
 **Two opt-in companions share `influence_half_life` on `ewridge`, `rls`, and `kalman`:**
 
-- **`emit_cooks_distance` (`cooks_distance_<t>`):** online Cook's (1977) distance `w e² h / ((1 + h) · p · s²)`. Written in recursive residual `v = e / sqrt(1 + h)` and free parameter count `p` (reduced by one per equality constraint), this equals `v² h / (p s²)`. Here `s²` equals `Σ ω v² / Σ ω` — the unit-weight error variance under importance weights (differing from statsmodels WLS's `n − k` divisor by mean weight and decay). It adds 16 bytes (two floats) per slot, evaluates zero-weight rows as unit-weight predictions without learning them, and matches statsmodels' `OLSInfluence.cooks_distance` at each prefix's final row when run once without ridge.
+- **`emit_cooks_distance` (`cooks_distance_<t>`):** online Cook's (1977) distance $w e^2 h / \bigl((1 + h)\, p\, s^2\bigr)$. Written in recursive residual $v = e / \sqrt{1 + h}$ and free parameter count $p$ (reduced by one per equality constraint), this equals $v^2 h / (p s^2)$. Here $s^2 = \sum \omega v^2 / \sum \omega$ — the unit-weight error variance under importance weights (differing from statsmodels WLS's $n - k$ divisor by mean weight and decay). It adds 16 bytes (two floats) per slot, evaluates zero-weight rows as unit-weight predictions without learning them, and matches statsmodels' `OLSInfluence.cooks_distance` at each prefix's final row when run once without ridge.
 - **`emit_dfbetas` (`dfbetas`):** a `List(Float64)` matching `coef`'s layout (unnested as `dfbetas_<t>_<term>`) showing each coefficient's standardized shift caused by that row, always reported in original feature units even under `standardize=True`. Run once without ridge, it matches statsmodels' `OLSInfluence.dfbetas` at each prefix's final row.
 
 **Use the adaptive cutoff `4 · sqrt((k + 1) / weight_sum)` for `k` features rather than a fixed number.** Because average leverage scales as `(k + 1) / weight_sum`, fits with more features or shorter memories produce larger baseline influence. Across half-lives 20 to 1,000 and 2 to 10 features, the 99.9th percentile of clean `|influence|` sat at `2.5` to `3.2` times `sqrt((k + 1) / weight_sum)`. Using `4×` flagged only `0.001%` to `0.014%` of clean rows while catching 100% of planted 6-sigma outliers (1 in 200 rows; cutoff `0.41` at `half_life=200`, `k=2`). By contrast, a fixed `0.5` cutoff falsely flagged `7.3%` of clean rows at `half_life=20`, `k=3`.
@@ -591,12 +591,14 @@ On binary probability models (`sgd`/`ftrl` with `loss="logistic"`, or `glm(famil
 
 **Diebold-Mariano (1995) tests whether two models have equal average loss.** `rp.eval.diebold_mariano(out, a=, b=)` divides the mean loss differential `d = resid_b² − resid_a²` by its Newey-West standard error, yielding an `N(0, 1)` statistic under equal accuracy. Its default `lags=0` is valid only when differentials are serially uncorrelated. If both models omit a persistent factor, differentials become autocorrelated even when accuracy is identical — at `lags=0`, equally accurate models falsely rejected at 5% on `24%` to `32%` of 200-row and 2,000-row streams. For an `h`-row forward target, pass `lags ≈ 2 h` (since Bartlett weight `1 − l / (lags + 1)` under-weights long lags if you stop at `h − 1`). Even at `2 h` lags, finite-sample rejection on 5-step and 20-step horizons ran `9%` to `15%` at 200 rows, `7%` at 2,000 rows, and `6%` at 20,000 rows. Keys with at most `4 (lags + 1)` rows return null to avoid variance collapse.
 
-**For nested models, use Clark-West (2007) to remove small-model bias.** When a larger model's extra features have zero true weight, estimating their noisy slopes adds `(pred_small − pred_big)²` to its expected squared error, biasing standard Diebold-Mariano toward the smaller model (Clark and McCracken 2001). `rp.eval.clark_west(out, big=, small=)` restores that term:
+**For nested models, use Clark-West (2007) to remove small-model bias.** When a larger model's extra features have zero true weight, estimating their noisy slopes adds $(\text{pred}_{\text{small}} - \text{pred}_{\text{big}})^2$ to its expected squared error, biasing standard Diebold-Mariano toward the smaller model (Clark and McCracken 2001). `rp.eval.clark_west(out, big=, small=)` restores that term:
 
-```text
-f  = resid_small² − resid_big² + (resid_big − resid_small)²
-cw = f̄ · n / sqrt(S)            one-sided: cw > 1.645 rejects at 5%
-```
+$$
+\begin{aligned}
+f &= \text{resid}_{\text{small}}^2 - \text{resid}_{\text{big}}^2 + (\text{resid}_{\text{big}} - \text{resid}_{\text{small}})^2 \\
+\text{cw} &= \frac{\bar{f}\, n}{\sqrt{S}} \qquad \text{(one-sided: } \text{cw} > 1.645 \text{ rejects at 5\%)}
+\end{aligned}
+$$
 
 Here `n` counts rows where both models carry residuals, `f̄` is the mean of `f`, and `S` is the Newey-West long-run sum of squares of `f` around `f̄` at `lags`.
 
@@ -629,12 +631,12 @@ For anytime-valid monitoring you can inspect on every row, use `rp.eval.seqtest`
 | `min_weight` | `below_min_weight` |
 | `max_error_inflation` | `above_max_error_inflation` |
 | `warm_rows` (`kmeans`, `hmm`, `bocpd` seeding rows; `kalman` initial target prior sizing; `garch` `warm_rows`/`warm_span` and `dcc` margin/correlation buffers; `deco` standardizer before exceeding 5 effective rows; `holt` heuristic start) | `below_warm_rows` |
-| numerical conditioning (`ewridge` normal equations past conditioning limit, see [`ewridge`](models/linear.md#ewridge--exponentially-weighted-ridge-regression); `krls` kernel system; `gmm` covariance failing Cholesky even with `reg_covar`, which resets from that row) | `ill_conditioned` |
+| numerical conditioning (`ewridge` normal equations past conditioning limit, see [`ewridge`](models/regression.md#ewridge--exponentially-weighted-ridge-regression); `krls` kernel system; `gmm` covariance failing Cholesky even with `reg_covar`, which resets from that row) | `ill_conditioned` |
 | legacy learning-rate divergence (`sgd` states saved before per-step rate capping, where mean squared step gain exceeded twice mean gain) | `unstable_rate` |
-| unidentifiable fit (`garch` or `dcc` likelihood ratio against constant variance/correlation below 0.999 χ², see [`garch`](models/moments.md#garch--how-large-will-the-next-return-be) and [`dcc`](models/moments.md#dcc--how-do-the-correlations-move-from-row-to-row); `vector_ar` non-PD moments; `isotonic` out-of-bounds with `"nan"`; `krls` before first row or empty window; `hawkes` unexcited/indistinguishable terms; `gmm` start) | `not_identified` |
+| unidentifiable fit (`garch` or `dcc` likelihood ratio against constant variance/correlation below 0.999 χ², see [`garch`](models/volatility-and-distributions.md#garch--how-large-will-the-next-return-be) and [`dcc`](models/volatility-and-distributions.md#dcc--how-do-the-correlations-move-from-row-to-row); `vector_ar` non-PD moments; `isotonic` out-of-bounds with `"nan"`; `krls` before first row or empty window; `hawkes` unexcited/indistinguishable terms; `gmm` start) | `not_identified` |
 | scale-ratio shift (`corrchange`, `kind="monitor"` span where both the correlation statistic and `x̃² − ỹ²` CUSUM crossed critical value, leaving `flag` null) | `scale_ratio_moved` |
 | insufficient component separation (`pca` eigenvalue gap below separation test; `gmm` BIC below separation threshold) | `not_separated` |
-| extreme tail query (`tdigest` or `ddsketch` quantile outside expected sample range `1/(n + 1)` to `n/(n + 1)`, see [`tdigest`](models/moments.md#tdigest--where-do-this-columns-quantiles-stand)) | `level_beyond_sample` |
+| extreme tail query (`tdigest` or `ddsketch` quantile outside expected sample range `1/(n + 1)` to `n/(n + 1)`, see [`tdigest`](models/volatility-and-distributions.md#tdigest--where-do-this-columns-quantiles-stand)) | `level_beyond_sample` |
 | negative input under variance positivity (`garch` with GARCH/GJR and input below `0`, where `π'x` could turn variance negative; row is treated as weight `0`) | `feature_negative` |
 | non-positive multiplicative target (`holt` with multiplicative seasonality when target, level, or seasonal factor falls to `0` or below — prediction stands, row is not learned) | `target_not_positive` |
 | unconverged initialization (`gmm` buffer refit shifting log-likelihood by more than `3 p / n` for `p` parameters and effective size `n`; `garch`/`dcc` start above Newton-decrement tolerance) | `not_converged` |
@@ -696,7 +698,7 @@ At 50% coverage under an 8-hour delay, fixed `0.05` oscillated into zero-clamp (
 
 **Multi-level and asymmetric intervals.** Passing a sorted list such as `conformal=[0.8, 0.9, 0.95]` tracks independent multipliers per level and outputs `lo_c<lvl>_<t>`, `hi_c<lvl>_<t>`, and `coverage_c<lvl>_<t>` (with `coverage` populated in `output_index`). Offsets are sorted at read time so lower bounds stay non-increasing and upper bounds stay non-decreasing across levels. Setting `conformal_symmetric=False` replaces the single radius multiplier with separate signed trackers: `m_lo` on `−resid / sigma` and `m_hi` on `+resid / sigma`. Each targets tail `alpha / 2` with no zero floor, allowing asymmetric intervals on skewed residuals. If `m_lo + m_hi` falls below `0`, bounds are ordered before output so `lo <= y <= hi` always matches `coverage_<t>`. Both options compose freely with `conformal_rate="auto"`, `embargo`, and `label_clock`.
 
-**Standalone conformal p-values (`emit_conformal_p=True`).** Independent of `conformal`, `emit_conformal_p=True` emits `conformal_p_<t>` against a ring buffer (Tibshirani et al. 2019). It equals the weighted conformal p-value `(Σ ω_i 1{a_i ≥ a_t} + w_t) / (Σ ω_i + w_t)` for `a = |resid| / sigma`. Including test weight `w_t` preserves invariance under uniform weight rescaling, reducing to `(count + 1) / (n + 1)` at unit weights. Zero-weight rows evaluate at the ring's mean weight without entering the ring.
+**Standalone conformal p-values (`emit_conformal_p=True`).** Independent of `conformal`, `emit_conformal_p=True` emits `conformal_p_<t>` against a ring buffer (Tibshirani et al. 2019). It equals the weighted conformal p-value $\bigl(\sum \omega_i \mathbf{1}\{a_i \ge a_t\} + w_t\bigr) / \bigl(\sum \omega_i + w_t\bigr)$ for $a = \lvert \text{resid} \rvert / \sigma$. Including test weight $w_t$ preserves invariance under uniform weight rescaling, reducing to $(\text{count} + 1) / (n + 1)$ at unit weights. Zero-weight rows evaluate at the ring's mean weight without entering the ring.
 
 Default ring sizes adapt automatically to the clock and decay:
 

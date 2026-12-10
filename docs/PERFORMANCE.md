@@ -88,7 +88,7 @@ Throughput in rows per second for each of the twenty-two models shipped in 2.0.0
 | half-life | 1,000, in every row unless stated otherwise |
 | `k`, `K` | `k`: number of features; `K`: number of clusters or hidden states |
 
-[Linear models](models/linear.md):
+[Regression models](models/regression.md) and [Forecasting, kernels, and trees](models/forecasting-and-trees.md):
 
 | model | settings | rows/sec | what sets its speed |
 |---|---|---:|---|
@@ -114,7 +114,7 @@ Throughput in rows per second for each of the twenty-two models shipped in 2.0.0
 
 **A half-life grid maintains one set of sums per half-life and runs them in parallel.** Five half-lives from 500 to 2,500 take 1.45× as long as the shortest half-life alone (`500`, which runs at 2,832,856 rows/s). That single-model baseline is slower than the 1,000 half-life in the table because shorter half-lives trigger solves more frequently.
 
-[Moments and correlation](models/moments.md):
+[Covariance, moments, and dependence](models/covariance-and-moments.md):
 
 | model | settings | rows/sec | what sets its speed |
 |---|---|---:|---|

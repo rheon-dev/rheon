@@ -1,0 +1,517 @@
+<!-- kind: reference -->
+# Forecasting, kernels, and trees
+
+Six models forecast time series from their own past or fit nonlinear relationships with kernels and incremental decision trees. Shared notation, stream parameters, warm-up gates, and memory caps live in [Models](../MODELS.md).
+
+| model | learns by | state / per-row cost | decay (`half_life`) | hard window (`window_size`) | start here when |
+|---|---|---|---|---|---|
+| [`holt`](#holt--holts-linear-trend) | step | $O(1)$ per target (+ seasonal phases) | decays level (`trend_half_life` decays trend) | refused | fast feature-free level, trend, or Holt-Winters baseline |
+| [`ar`](#ar--an-autoregression-on-the-targets-own-past) | solve | $O(d^2)$ per target, $O(d^3)$ solve | decays per-target running sums | snapshot subtraction | per-target AR(p) on internal lags plus optional features |
+| [`sarima`](#sarima--seasonal-arima-estimated-online) | step | $O(n^2 + L k)$ per target, $O(n^3)$ step | refused (equal-weight RPE) | refused | seasonal differencing and moving-average terms (SARIMAX) |
+| [`vector_ar`](#vector_ar--a-vector-autoregression-with-granger-tests) | solve | $O((d + k)^2)$ shared, scheduled solve | decays joint running sums | snapshot subtraction | coupled series needing VAR(p), Granger tests, or IRFs |
+| [`krls`](#krls--online-kernel-regression) | solve | $O(m^2)$ factor, $O(m^2)$ or $O(m^3)$ | decays ALD sums (refused under windows) | exact row or clock window | smooth nonlinear curves or interactions in a few features |
+| [`hoeffding_tree_regressor`](#hoeffding_tree_regressor--incremental-regression-tree) | step | leaf observers capped by `max_state_bytes` | refused (equal-weight frequency counts) | refused | piecewise threshold splits and feature interactions |
+
+### `holt` — Holt's linear trend
+
+*API:* [`rheon.spec.holt`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.holt) — *Rust:* [`holt.rs`](../../crates/rheon-core/src/holt.rs) — *Outputs:* [fields](../OUTPUTS.md#holt)
+
+Holt's linear trend and seasonal Holt-Winters smoothing, extrapolating each target's own level, slope, and optional seasonality.
+
+| property | specification |
+|---|---|
+| **Use when** | You want a fast feature-free level, trend, or Holt-Winters seasonal baseline to benchmark feature regressions against; use [`ar`](#ar--an-autoregression-on-the-targets-own-past) or [`sarima`](#sarima--seasonal-arima-estimated-online) for autoregressive lags. |
+| **Inputs & outputs** | `targets` (refuses `features`) → `pred_<t>`, `resid_<t>`, `coef`, optional `forecast_<h>_<t>` and `forecast_sum_<h>_<t>`. |
+| **Cost & state** | $O(1)$ per row per target; constant state (+ 16 B per seasonal phase). |
+| **Decay & window** | `half_life` decays level while `trend_half_life` (default 4x) decays trend; refuses `window_size`. |
+| **Warm-up & gates** | Default `min_weight=1`; heuristic starts withhold `below_warm_rows`; multiplicative seasons flag `target_not_positive`. |
+
+Use `holt` as a feature-free baseline that feature-based regressions should beat. Run it beside a regression with `emit_sigma=True` to compare residual spread ([How wide is its error?](../DIAGNOSTICS.md#how-wide-is-its-error)), or compare both specs via [`seqtest`](regimes.md#seqtest--a-sequential-test-of-a-sign-by-betting) (`a` and `b`).
+
+Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.holt), and output fields in [OUTPUTS.md](../OUTPUTS.md#holt). Shared spec settings live in [What every spec takes](../MODELS.md#what-every-spec-takes), except `features`, which `holt` does not accept.
+
+**Multi-horizon extrapolations (`forecast_spans`).** On plain level/trend fits, `forecast_spans` projects `forecast_<h>_<t> = l + b (s + Δ)` a clock span `Δ` ahead from pre-row state (`Δ = 0` equals `pred_<t>`). Its integral `forecast_sum_<h>_<t> = Δ (l + b (s + Δ/2))` accumulates that line over `[0, Δ]`. Each span is expressed in clock units (rows without a clock, or a duration like `"30d"`). `holt` does not emit horizon variances because analytical exponential-smoothing variance (`statsmodels`' `ETSModel`) assumes evenly spaced, equal-weight rows under fixed gains. Where those assumptions hold, analytical variance matches empirical error variance within `0.7%` at 1–10 steps across `195,000` simulated rows. Arbitrary clocks carry unknown future arrival counts, and `holt` keeps no noise variance state.
+
+#### The update
+
+Each observation updates level `l` and trend `b` using residual `e = y − pred` across elapsed clock `s` since the target's previous observation (accumulating steps capped at `gap_cap` or replaced by `session_gap`). Zero-weight rows and null targets leave `l` and `b` unchanged and carry their elapsed time forward into `s`. Let `W` and `V` be accumulated level and trend weights, and `S0`, `ā`, and `Q` be the weighted line-fit sums (weight, mean age, and age variance). Each row selects the larger of the textbook and line-fit gains:
+
+$$
+\begin{aligned}
+\lambda_l &= 0.5^{s / \text{half\_life}}, & \lambda_b &= 0.5^{s / \text{trend\_half\_life}} \\
+\text{pred} &= l + b\, s, & e &= y - \text{pred} \\
+\text{textbook:} \quad g_t &= \frac{w}{\lambda_l W + w}, & W' &= \lambda_l W + w \\
+h_t &= \frac{w}{\lambda_b V + w} \cdot \frac{g}{s}, & V' &= \lambda_b V + w \quad (s > 0) \\
+\text{line fit:} \quad S'_0 &= S_0 + w, & \bar{a}' &= \frac{S_0(\bar{a} + s)}{S'_0}, \qquad Q' = Q + \frac{S_0 w (\bar{a} + s)^2}{S'_0} \\
+g_f &= w\!\left(\frac{1}{S'_0} + \frac{\bar{a}'^2}{Q'}\right), & h_f &= \frac{w\, \bar{a}'}{Q'} \\
+l' &= \text{pred} + g\, e, & g &= \begin{cases} g_f, & \texttt{half\_life=inf} \\ \max(g_f, g_t), & \text{otherwise} \end{cases} \\
+b' &= b + h\, e, & h &= \begin{cases} h_f, & \texttt{trend\_half\_life=inf} \text{ or } s = 0 \\ \max(h_f, h_t), & \text{otherwise} \end{cases}
+\end{aligned}
+$$
+
+With `trend=False`, the line fit is inactive: `g = g_t` at every half-life and `b = 0`. A target's first observation sets `l = y` and `b = 0` with no prediction. See *The textbook gains*, *The line fit*, and *Which gain a row takes* in the docstring's Notes.
+
+#### Seasons, damping and the starts
+
+Setting `seasonal="add"` or `"mul"` adds a cycle of `seasonal_periods` factors `S` spanning `period` clock units, and `damping_half_life` damps trend extrapolation. `start` selects initialization. `"warm"` uses the adaptive warm-start equations, and `"known"` starts from user-supplied initial states (supporting `forecast_spans` on non-seasonal, undamped fits). `"heuristic"` estimates initial states from the target's first rows (`10` rows, or `5` seasons) matching statsmodels' heuristic, then learns those rows while withholding them as `below_warm_rows` (or `below_min_weight` when `min_weight > 0`). Heuristic initialization aggregates rows in the same bucket by weighted mean. When a clock skips phases (such as Monday–Friday on a 7-day cycle), unvisited phases default to `0` (`"add"`) or `1` (`"mul"`). Any seasonal or damped fit requires `"known"` or `"heuristic"`. Under those modes, gains are fixed (`α = 1 − λ_l` at unit weight) and steps follow Holt-Winters with phase `p` and carried level `L`:
+
+$$
+\begin{aligned}
+\phi_s &= \phi \frac{1 - \phi^s}{1 - \phi} \;\; (s \text{ undamped}), & \phi &= 0.5^{1 / \text{damping\_half\_life}} \\
+L &= l + \phi_s b, & \text{pred} &= L + S[p] \;\text{ or }\; L \cdot S[p] \\
+l' &= \alpha(y - S[p]) + (1 - \alpha) L \;\;(\text{add}), & l' &= \alpha \frac{y}{S[p]} + (1 - \alpha) L \;\;(\text{mul}) \\
+b' &= \beta \frac{l' - l}{s} + (1 - \beta)\phi^s b \\
+S'[p] &= \gamma(y - L) + (1 - \gamma) S[p] \;\;(\text{add}), & S'[p] &= \gamma \frac{y}{L} + (1 - \gamma) S[p] \;\;(\text{mul})
+\end{aligned}
+$$
+
+Here `β = 1 − λ_b` and `γ = 1 − 0.5^(Δ/seasonal_half_life)`, where `Δ` is elapsed clock since phase `p` was last learned (one full period on evenly spaced rows). Weighted rows replace each gain `α` with `w·α/(λ + w·α)`. On unit-weighted row clocks, this recursion reproduces statsmodels' `ExponentialSmoothing` operation for operation, bit-identically on Linux x86-64.
+
+Phase index `⌊m·(c − c₀)/P⌋ mod m` reads raw clock values `c` relative to first clock `c₀` (exact integer arithmetic on temporal/integer clocks, unaffected by `gap_cap` or `session_gap`). Null targets preserve phase position, and without a clock column, zero-weight rows do not advance phase. Under `"mul"`, any row whose target, new level, or new seasonal factor would be non-positive is predicted without learning and tagged `withheld_reason = "target_not_positive"`. Seasonal factors add `16` bytes per phase per target, and heuristic startup buckets reserve `36` bytes each, checked upfront against `max_state_bytes` (`256 KB` default).
+
+#### Example
+
+**Verify that a feature-based model beats the feature-free `holt` baseline.** Here a drifting trend rides under `2·x`. `ewridge` halves residual spread compared to `holt`, and `seqtest` confirms the improvement at the 5% level by row 15:
+
+```python
+import math
+
+import numpy as np
+import polars as pl
+from rheon import polars as rp
+
+# Simulate a wandering trending level plus 2*x and noise (1 row per clock unit).
+rng = np.random.default_rng(9)
+n = 2_000
+t = np.arange(n, dtype=float)
+x = rng.standard_normal(n)
+level = 0.02 * t + np.cumsum(0.1 * rng.standard_normal(n))
+y = level + 2.0 * x + 0.5 * rng.standard_normal(n)
+pl.DataFrame({"t": t, "x": x, "y": y}).write_parquet("trend.parquet")
+
+# Run ewridge alongside feature-free holt and test which predicts closer with seqtest.
+common = dict(targets=["y"], clock="t", gap_cap=10.0, half_life=20.0, emit_sigma=True)   # emit running residual spread
+specs = [
+    rp.spec.ewridge("with_x", features=["x"], **common),    # feature slope plus adaptive intercept
+    rp.spec.holt("naive", **common),                         # feature-free level-and-trend baseline
+    rp.spec.seqtest("gain", targets=["y"], a="with_x", b="naive"),   # anytime-valid comparison test
+]
+out = pl.scan_parquet("trend.parquet").rheon.fit_predict(specs).collect()
+# Report final error spreads and the first row crossing the 5% sequential threshold.
+for name in ("with_x", "naive"):
+    print(f"{name}: sigma_y at the last row {out[name].struct.field('sigma_y')[-1]:.2f}")
+passed = out["gain"].struct.field("log_e_a_y") >= math.log(20)   # 5% anytime-valid evidence threshold
+print(f"with_x predicts closer at the 5% level from row {passed.arg_true()[0]}")
+```
+
+```text
+with_x: sigma_y at the last row 1.14
+naive: sigma_y at the last row 2.21
+with_x predicts closer at the 5% level from row 15
+```
+
+Adding `x` cuts residual spread roughly in half (`1.14` vs `2.21`), and `seqtest` confirms the gain by row `15`.
+
+#### See also
+
+Related models and guides:
+
+- [`seqtest`](regimes.md#seqtest--a-sequential-test-of-a-sign-by-betting): sequential significance testing comparing a regression against `holt`.
+- [`ewridge`](regression.md#ewridge--exponentially-weighted-ridge-regression): feature-based regression to benchmark against `holt`.
+- [How wide is its error?](../DIAGNOSTICS.md#how-wide-is-its-error): interpreting `sigma` across competing specs.
+- [Choose Holt's smoothing](../how-to/choose-holts-smoothing.md): tuning level/trend half-lives and flat baselines.
+- [Group on a column made in the query](../how-to/fit-one-model-per-group.md#group-on-a-column-made-in-the-query): fitting independent per-phase baselines by grouping.
+
+#### Notes
+
+**Line-fit gains prevent early-row anchoring.** Plain `1/n` gains pin the trend to row `1`, letting initial noise accumulate as `ln n`. Across 50 seeds (noise `0.5`), drift reached `11` on a flat `40,000`-row stream without decay and `6.3` over `10,000` rows at `half_life=10000`. Line-fit gains held worst-case error to `0.010` and `0.026`, matching exact weighted least squares.
+
+**Reference parity.** With decay off, `holt` equals statsmodels' `WLS` on `(1, t)` to `1e-15` under any clock and weights. With finite half-lives, gains converge to statsmodels' fixed `Holt` gains within a few half-lives (from row `745` at half-lives `6` and `25`), matching statsmodels' `Holt` to `1e-12` from row `1,000` onward.
+
+### `ar` — an autoregression on the target's own past
+
+*API:* [`rheon.spec.ar`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ar) — *Rust:* [`ar.rs`](../../crates/rheon-core/src/ar.rs) — *Outputs:* [fields](../OUTPUTS.md#ar)
+
+Per-target autoregression (`AR(p)`) regressing each target on its own recent values and optional exogenous features via exponentially weighted least squares.
+
+| property | specification |
+|---|---|
+| **Use when** | Each target depends on its own recent lags plus optional exogenous features without materializing lag columns; use [`vector_ar`](#vector_ar--a-vector-autoregression-with-granger-tests) for coupled cross-series lags. |
+| **Inputs & outputs** | `targets`, optional `features`, `lags` → `pred_<t>`, `resid_<t>`, `coef`, optional `order` (`select`). |
+| **Cost & state** | $O(d^2)$ update + $O(d^3)$ solve per target ($d = \text{lags} + e$); $O(d^2)$ sums + lag ring per target. |
+| **Decay & window** | `half_life` decays per-target sums (lags count learned rows); supports snapshot-based `window_size`. |
+| **Warm-up & gates** | Default `min_weight=0` with `max_error_inflation=sqrt(2)` active; waits until `max(lags)` rows fill and system is PD. |
+
+Use `ar` to predict a series one step ahead from its recent history without materializing lag columns in your query—the model maintains each target's lag buffer internally. With decay off, coefficients match statsmodels' `AutoReg` on identical rows. With finite `half_life`, coefficients adapt as dynamics drift. Every target runs an independent series with its own lag buffer and regression fit.
+
+Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ar), and output fields in [OUTPUTS.md](../OUTPUTS.md#ar). Shared spec settings live in [What every spec takes](../MODELS.md#what-every-spec-takes), with `features` optional.
+
+#### The update
+
+For lags `ℓ_1 < … < ℓ_q`, row `t` builds design vector `z_t = (y_{t−ℓ_1}, …, y_{t−ℓ_q}, x_t)` from the target's most recent learned values. Letting `W_y` be the target's learned weight and `S`, `r` its centered running means of `z zᵀ` and `z·y`:
+
+$$
+\begin{aligned}
+\text{pred}_t &= c + \beta^\top z_t && \text{(from the pre-row fit)} \\
+W'_y &= \lambda W_y + w && \text{(learned row of the target only)} \\
+S' &= \frac{\lambda W_y S + w\, z z^\top}{W'_y}, & r' &= \frac{\lambda W_y r + w\, z\, y}{W'_y} \\
+\beta &= (S + \text{ridge} \cdot I)^{-1} r, & c &= \bar{y} - \beta^\top \bar{z} && \text{(after every learned row)}
+\end{aligned}
+$$
+
+A row counts as learned for a target only when `w > 0` and that target is non-null. Each learned row enters the lag buffer and updates `S` and `r` once `max(lags)` prior learned values exist. Zero-weight rows and null targets do not enter the lag buffer. Lags count learned rows (not clock units), and any session change or gap exceeding `gap_cap` clears the lag buffer while preserving fitted coefficients. Predictions start once `S + ridge·I` is positive definite with every Cholesky pivot above `1e-10` of its diagonal, so `min_weight` defaults to `0`.
+
+#### Example
+
+**Recover an `AR(2)` process directly from the raw series.** Here `y` follows `2 + 0.6·y₋₁ − 0.3·y₋₂` plus unit normal noise:
+
+```python
+import numpy as np
+import polars as pl
+from rheon import polars as rp
+
+# Simulate AR(2): y_t = 2 + 0.6*y_{t-1} - 0.3*y_{t-2} + noise (1 row per clock unit).
+rng = np.random.default_rng(3)
+y = [5.0, 5.0]
+for e in rng.standard_normal(20_000):
+    y.append(2.0 + 0.6 * y[-1] - 0.3 * y[-2] + e)
+pl.DataFrame({"y": y}).write_parquet("series.parquet")
+
+# Fit two internal lags plus an intercept with no decay.
+bank = rp.ModelBank([rp.spec.ar("a", targets=["y"], lags=2, half_life=float("inf"))])
+bank.fit(pl.scan_parquet("series.parquet"))
+for row in bank.coef().iter_rows(named=True):
+    print(f"{row['term']}: {row['coef']:.3f}")
+```
+
+```text
+intercept: 2.022
+lag1: 0.603
+lag2: -0.309
+```
+
+After 20,000 rows, the estimates sit within sampling error of `(2, 0.6, −0.3)`.
+
+**Supply trends and seasonal cycles as exogenous `features`.** `ar` intentionally omits built-in `trend` and `seasonal` flags because `gap_cap` shortens long gaps inside the model, which would drift an internal phase counter. Compute trend and cyclical features directly from the raw clock column in your query and pass them in `features`:
+
+```python
+import numpy as np
+import polars as pl
+from rheon import polars as rp
+
+# Simulate hourly series: 10 + 0.001*t + 2*sin(2*pi*t/24) + AR(1) noise (phi = 0.6).
+rng = np.random.default_rng(5)
+n = 24 * 400
+t = np.arange(n, dtype=float)
+e = np.zeros(n)
+for i in range(1, n):
+    e[i] = 0.6 * e[i - 1] + rng.standard_normal()
+y = 10.0 + 0.001 * t + 2.0 * np.sin(2 * np.pi * t / 24) + e
+pl.DataFrame({"t": t, "y": y}).write_parquet("hourly.parquet")
+
+# Build trend and daily Fourier harmonics from the raw clock column.
+phase = 2 * np.pi * pl.col("t") / 24
+lf = pl.scan_parquet("hourly.parquet").with_columns(
+    trend=pl.col("t"), day_sin=phase.sin(), day_cos=phase.cos()
+)
+spec = rp.spec.ar(
+    "a", targets=["y"], lags=1, features=["trend", "day_sin", "day_cos"],
+    clock="t", gap_cap=24.0, half_life=float("inf"),
+)
+bank = rp.ModelBank([spec])
+bank.fit(lf)
+for row in bank.coef().iter_rows(named=True):
+    print(f"{row['term']}: {row['coef']:.4g}")
+```
+
+```text
+intercept: 3.983
+lag1: 0.6042
+trend: 0.0003951
+day_sin: 0.8368
+day_cos: 0.3044
+```
+
+Because `y_{t-1}` absorbs part of the trend and cycle, exogenous slopes reflect filtered effects: `0.001 · (1 − 0.6)` for `trend`, `2 (1 − 0.6 cos(2π/24))` (~`0.84`) for sine, and `2 · 0.6 sin(2π/24)` (~`0.31`) for cosine.
+
+#### See also
+
+Related models:
+
+- [`ewridge`](regression.md#ewridge--exponentially-weighted-ridge-regression): least squares over custom cross-column lags built in a query.
+- [`holt`](#holt--holts-linear-trend): exponential smoothing of level, trend, and seasonality without autoregressive lags.
+- [`garch`](volatility-and-distributions.md#garch--how-large-will-the-next-return-be): conditional variance dynamics rather than conditional mean.
+
+#### Notes
+
+**Reference parity.** With decay off, `ar` matches `AutoReg(y, lags, trend="c", exog=x).fit()` within `1e-9` relative error across `5,000` rows (tested for orders 2 to 5 and sparse lags `[1, 2, 12]`), handling null targets like `AutoReg(missing="drop")`. Under finite `half_life`, coefficients match statsmodels' `WLS` weighted by `w·0.5^(age/half_life)` within `1e-9`.
+
+**Online order selection (`select`).** Ordering features before lags makes every smaller order a leading principal submatrix of the maximum-order Gram, so one Cholesky factor yields residuals for every tested order. AIC and BIC use Kish's effective count (exact row count without decay). With decay off, `select` matched `ar_select_order` on all twelve test series (true orders 1 to 4, AIC and BIC, with and without features). Under decay, it matched the minimum-criterion order from per-order `WLS` on all six test series.
+
+### `sarima` — seasonal ARIMA, estimated online
+
+*API:* [`rheon.spec.sarima`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.sarima) — *Rust:* [`sarima.rs`](../../crates/rheon-core/src/sarima.rs) — *Outputs:* [fields](../OUTPUTS.md#sarima)
+
+Online seasonal ARIMA with optional exogenous features (`SARIMAX(order, seasonal_order, trend="n")`), estimating parameters directly on the stream.
+
+| property | specification |
+|---|---|
+| **Use when** | A series needs exact non-seasonal or seasonal differencing and moving-average error terms (`SARIMAX`); use [`ar`](#ar--an-autoregression-on-the-targets-own-past) for decaying pure autoregression. |
+| **Inputs & outputs** | `targets`, optional `features`, `order`, `seasonal_order` → `pred_<t>`, `resid_<t>`, `coef`. |
+| **Cost & state** | $O(n^3)$ RPE step per row per target ($n = k + p + q + P + Q$); $O(n^2 + L k)$ state (+ startup buffer). |
+| **Decay & window** | Refuses `half_life`, `lam`, and `window_size` (weights every learned row equally). |
+| **Warm-up & gates** | Default `min_weight=0`; buffers startup until MLE clears `max_se`, emitting `below_warm_rows`, `not_identified`, `not_converged`, `on_bound`, or `above_max_state_bytes`. |
+
+Use `sarima` to predict a series one step ahead when moving-average terms or seasonal differencing are essential—such as hourly load with a daily cycle or weekly counts. The model performs exact differencing and maintains its own lag buffers. All learned rows receive equal weight (exponential decay is not supported).
+
+Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.sarima), and output fields in [OUTPUTS.md](../OUTPUTS.md#sarima). Shared spec settings live in [What every spec takes](../MODELS.md#what-every-spec-takes). `features` is optional, and `half_life` and `lam` are refused.
+
+#### The update
+
+Let `B` be the backshift operator, `w_t = (1 − B)^d (1 − B^s)^D y_t` the differenced target, and `xw` the differenced features in `φ(B) Φ(B^s) (w_t − xw_tᵀβ) = θ(B) Θ(B^s) e_t`. Each target buffers incoming rows until Kish's count `(Σw)²/Σw²` exceeds the parameter count plus `d + sD`, then maximizes concentrated conditional log-likelihood in `SARIMAX`'s unconstrained parameterization `x`. An initial fit is accepted only when it converges strictly inside stationarity and invertibility bounds and every standard error stays at or below `max_se` (`0.1`). That bound checks raw standard errors for ARMA parameters, standardized standard errors (multiplied by feature spread over innovation spread) for feature slopes, and relative standard errors for `σ²`. The feature check catches collinear inputs that leave ARMA polynomials identified while leaving individual slopes indeterminate. With two features correlated `0.99995`, polynomial standard error hit `0.044` while standardized feature standard error stayed at `3.7` (still `2.1` at `1,233` rows), whereas a `0.5`-correlated pair passed at `366` rows. Rejected initial fits keep buffering and retry whenever Kish's count grows by 50%. Once accepted, each learned row of weight `w` steps via recursive prediction error (`ψ = −∂e/∂x`):
+
+$$
+\begin{aligned}
+\text{pred}_t &= xw_t^\top \beta - \sum_i A_i z_{t-i} + \sum_j C_j e_{t-j}, & z &= w - xw^\top \beta \\
+V' &= V + w, & a &= \frac{w}{V'} \\
+R' &= R + a(\psi \psi^\top - R) \\
+x' &= x + a\, (R')^{-1} \psi e_t \\
+\sigma'^2 &= \sigma^2 + a(e_t^2 - \sigma^2)
+\end{aligned}
+$$
+
+Here `A` and `C` hold the non-leading coefficients of `φ(B)Φ(B^s)` and `θ(B)Θ(B^s)`, and `pred` inverts differencing back to the original level. Zero-weight rows and null targets preserve seasonal lag alignment without changing parameters and predict through cleanly. Before startup acceptance, rows emit `withheld_reason = "below_warm_rows"` while buffering or `"not_identified"` while trial fits remain above `max_se`.
+
+#### Notes
+
+**Reference parity.** Across fifty `3,000`-row seeds of `(1,0,0)(0,0,1,4)`, `(1,0,1)`, and `(0,1,1)`, startup opened between `162` and `366` rows. Final online parameters landed within `0.0071` of statsmodels' `SARIMAX.fit` on every ARMA term and `0.0042` relative on `σ²` (`≤ 0.35` standard errors).
+
+**State footprint.** After startup, each target uses `9 (n + 2 + n² + L (6 + 2k))` bytes, with `n = k + p + q + P + Q` and `L = max(p + sP, q + sQ, 1)`. That comes to `1,548` bytes for `(1,1,1)(1,1,1,24)` and `9,324` bytes at `s = 168`. During startup buffering, each buffered row takes `9 (2 + k)` bytes under `max_state_bytes`.
+
+### `vector_ar` — a vector autoregression with Granger tests
+
+*API:* [`rheon.spec.vector_ar`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.vector_ar) — *Rust:* [`vector_ar.rs`](../../crates/rheon-core/src/vector_ar.rs) — *Outputs:* [fields](../OUTPUTS.md#vector_ar)
+
+Joint vector autoregression (`VAR(p)`) regressing multiple targets on all targets' recent lags and optional exogenous features, with per-row Granger causality tests.
+
+| property | specification |
+|---|---|
+| **Use when** | Multiple series lead one another and you need joint VAR(p) predictions, online Granger causality tests, or impulse responses; use [`ar`](#ar--an-autoregression-on-the-targets-own-past) when targets evolve independently or have staggered nulls. |
+| **Inputs & outputs** | `targets`, optional `features`, `lags`, optional `causality` → `pred_<t>`, `resid_<t>`, `causality<i>_stat`, `causality<i>_p`, `coef`, plus `bank.vector_ar()`. |
+| **Cost & state** | $O((kp + e + k)^2)$ shared update + scheduled Cholesky solve; $O((kp + e + k)^2)$ state capped upfront by `max_state_bytes`. |
+| **Decay & window** | `half_life` decays joint running sums (lags count learned rows); supports snapshot-based `window_size`. |
+| **Warm-up & gates** | Default `min_weight=0` with `max_error_inflation=sqrt(2)` active; waits for `p` lags and PD moments (`not_identified` otherwise). |
+
+Use `vector_ar` when past values of one series help predict another, or to test Granger causality online. Every row emits the declared causality test statistics and p-values, while [`ModelBank.vector_ar`](https://rheon-dev.github.io/rheon/rheon.html#rheon.polars.ModelBank.vector_ar) exposes impulse responses (with standard errors), variance decompositions (`fevd`), characteristic roots, long-run means, and order-selection criteria. With decay off, coefficients, standard errors, and tests match statsmodels' `VAR(y, exog).fit(p)`.
+
+Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.vector_ar), and output fields in [OUTPUTS.md](../OUTPUTS.md#vector_ar). Shared spec settings live in [What every spec takes](../MODELS.md#what-every-spec-takes), with `features` optional.
+
+#### The update
+
+Row `t` forms design vector `z_t = (x_t, y_{t−1}, …, y_{t−p})` of length `d = e + kp` (`e` features, `k` targets) using the targets' most recent learned values. Because every target equation shares the same inputs, least squares solves all equations from shared centered means `S_zz`, `S_zy`, and `S_yy` (of `z zᵀ`, `z yᵀ`, and `y yᵀ`):
+
+$$
+\begin{aligned}
+\text{pred}_t &= c + B^\top z_t && \text{(from the pre-row fit)} \\
+W'_y &= \lambda W_y + w && \text{(learned row only)} \\
+M' &= \frac{\lambda W_y M + w\, v v^\top}{W'_y}, & v &= (z_t, y_t) && (M \text{ holds } S_{zz}, S_{zy}, S_{yy}) \\
+B &= (S_{zz} + \text{ridge} \cdot I)^{-1} S_{zy}, & c &= \bar{y} - B^\top \bar{z} && \text{(at each solve)} \\
+\text{SSE} &= S_{yy} - S_{zy}^\top B &&&& \text{(residual co-moments)}
+\end{aligned}
+$$
+
+A row counts as learned only when `w > 0` and every target is non-null, entering the lag buffer and advancing `M` once `p` prior learned rows exist. Zero-weight rows and rows with any null target skip lag steps (though rows with null targets still emit predictions for all targets). Lags count learned rows rather than clock units, and session changes or gaps beyond `gap_cap` empty the lag buffer while keeping fitted sums. Predictions begin once `S_zz + ridge·I` is positive definite with every Cholesky pivot above `1e-10` of its diagonal (otherwise withheld as `not_identified`). Solves follow `ewridge`'s schedule, reusing one Cholesky factor `S_zz = L Lᵀ` for coefficients, standard errors, and causality tests. With Kish count `n = W_y² / Σw²`, `df = n − (d+1)`, and `Σ_u = SSE·n/df`, testing lag columns `R` of series `J` in equations `E` computes the Wald statistic without a restricted fit:
+
+$$
+\lambda_{\text{Wald}} = \text{df} \cdot \operatorname{tr}\!\bigl(\text{SSE}_E^{-1}\, \beta^\top G^{-1} \beta\bigr), \qquad G = \bigl(S_{zz}^{-1}\bigr)_{RR}, \quad \beta = B[R, E]
+$$
+
+#### Example
+
+**Detect directed lead-lag structure with online Granger causality and impulse responses.** Here `a` drives `b` at lag 1 while `b` has no effect on `a`:
+
+```python
+import numpy as np
+import polars as pl
+from rheon import polars as rp
+
+# Simulate coupled series: a_t = 0.5*a_{t-1} + e, b_t = 0.3*b_{t-1} + 0.4*a_{t-1} + e.
+rng = np.random.default_rng(4)
+a, b = [0.0], [0.0]
+for _ in range(5_000):
+    a.append(0.5 * a[-1] + rng.standard_normal())
+    b.append(0.3 * b[-1] + 0.4 * a[-2] + rng.standard_normal())
+df = pl.DataFrame({"a": a, "b": b})
+
+# Fit VAR(2) with Granger causality tests in both directions and no decay.
+spec = rp.spec.vector_ar(
+    "v", targets=["a", "b"], lags=2, half_life=float("inf"),
+    causality=[{"caused": "b", "causing": "a"}, {"caused": "a", "causing": "b"}],
+)
+bank = rp.ModelBank([spec])
+
+# Inspect final Granger p-values and b's 2-step impulse response to a unit shock in a.
+last = bank.fit_predict(df)["v"][-1]
+print(f"a -> b: p = {last['causality0_p']:.0e}")
+print(f"b -> a: p = {last['causality1_p']:.2f}")
+irf = bank.vector_ar(table="irf", steps=2).filter(response="b", impulse="a")
+print([(p, round(v, 2)) for p, v in irf.select("period", "value").rows()])
+```
+
+```text
+a -> b: p = 1e-190
+b -> a: p = 0.98
+[(0, 0.0), (1, 0.38), (2, 0.32)]
+```
+
+The test of `a -> b` rejects decisively (`p = 1e-190`) while `b -> a` does not (`p = 0.98`). A unit shock to `a` moves `b` by `~0.4` at step 1 and `0.4 (0.5 + 0.3)` (`0.32`) at step 2.
+
+#### See also
+
+Related models:
+
+- [`ar`](#ar--an-autoregression-on-the-targets-own-past): independent per-target autoregressions.
+- [`ewridge`](regression.md#ewridge--exponentially-weighted-ridge-regression): least squares on custom lag columns built in a query.
+
+#### Notes
+
+**Choosing between `ar` and `vector_ar`.** Use `ar` when targets evolve independently, go null on different rows (each target keeps its own lag buffer), or number in the dozens: per-row work is `k (p + e)²`. Use `vector_ar` for cross-series lead-lag effects, Granger tests, impulse responses, or variance decompositions when targets arrive together. Its per-row work is `(kp + e + k)²` on shared running means, and any missing target skips learning. With one target and no features, both produce identical fits to rounding.
+
+**Reference parity.** With decay off, `vector_ar` matches statsmodels' `VAR(y, exog).fit(p).params` within `1e-12`, standard errors (`bse`) within `1e-11`, and `select_order` criteria within `1e-13`. Both `test_causality` and `grangercausalitytests` match within `1e-11` (p-values `1e-10`), and impulse responses, their standard errors, and `fevd` match within `1e-10`. Under finite `half_life`, coefficients match per-equation statsmodels `WLS` weighted by `w·0.5^(age/half_life)` within `1e-11`.
+
+**Test calibration under decay.** Covariance uses Kish's effective count in `(S_zz⁻¹/n) ⊗ Σ_u` (matching statsmodels without decay). Across `1,000` independent 2-series `VAR(1)` null streams (`2,000` rows), the 5% F test rejected `4.4%` at `λ = 0.99` (~`199` effective rows) and `3.6%` at `λ = 0.95` (~`39`). The test holds its nominal size once memory covers a few hundred rows, and stays slightly conservative below that.
+
+**Fixed state bounds.** State holds lag buffers (`8kp` bytes), running means across `d + k + 1` dimensions, and the latest solve, validated upfront against `max_state_bytes`. The default `256 KB` fits up to `41` lags of `2` targets, `15` of `5`, or `7` of `10`.
+
+### `krls` — online kernel regression
+
+*API:* [`rheon.spec.krls`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.krls) — *Rust:* [`krls.rs`](../../crates/rheon-core/src/krls.rs) — *Outputs:* [fields](../OUTPUTS.md#krls)
+
+Online kernel ridge regression (KRLS) fitting smooth nonlinear functions of multiple features in a reproducing kernel Hilbert space.
+
+| property | specification |
+|---|---|
+| **Use when** | Targets follow smooth nonlinear functions or interactions across several features suited to RBF, Laplacian, or polynomial kernels; use [`hoeffding_tree_regressor`](#hoeffding_tree_regressor--incremental-regression-tree) for sharp threshold splits. |
+| **Inputs & outputs** | `targets`, `features` → `pred_<t>`, `resid_<t>`, optional `n_atoms` (`emit_n_atoms=True`; no `coef`). |
+| **Cost & state** | $O(m^2)$ Givens update without decay or sliding window ($O(m^3)$ decayed ALD); $O(m^2 + m(k + T))$ state capped by `max_state_bytes`. |
+| **Decay & window** | `half_life` decays ALD dictionary sums (refused under windows); supports exact `window_rows` and `window_size`. |
+| **Warm-up & gates** | Default `min_weight=0`; withholds `not_identified` before first row or on empty window and `ill_conditioned` past conditioning limit. |
+
+Use `krls` when targets depend smoothly and nonlinearly on feature combinations (curves, radial effects, or interactions) that linear regressions leave in residuals. Supported kernels are `"rbf"` (default, `exp(-gamma * ||x - y||²)`), `"laplacian"` (`exp(-gamma * ||x - y||_1)`), `"poly"` (`(gamma * x'y + coef0) ** degree`), and `"linear"` (`x'y`). All targets share one dictionary and kernel factor, so any row with a null target is predicted without learning. `ridge` acts on the sum scale, matching scikit-learn's `KernelRidge(alpha=ridge)`.
+
+Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.krls), and output fields in [OUTPUTS.md](../OUTPUTS.md#krls). Shared spec settings live in [What every spec takes](../MODELS.md#what-every-spec-takes).
+
+#### The update
+
+`krls` supports two operating modes:
+
+**ALD dictionary mode** (default without `window_rows` or `window_size`) keeps a dictionary `D = {d_1, ..., d_m}` of up to `max_atoms` rows (`100` default) and Cholesky factor `L_D L_Dᵀ = K_DD`. Each row `x` maps to whitened Nyström coordinates `z = L_D⁻¹ k(D, x)` with squared RKHS projection residual `δ = k(x, x) − ||z||²`. After prediction, if `m < max_atoms` and `δ > max(ald_threshold, 1e-12) · k(x, x)`, `x` joins `D` by extending `L_D` with `[zᵀ, √δ]` (no division by `δ`) and setting `ψ = [z; √δ]`. Otherwise `ψ = z`:
+
+$$
+\begin{aligned}
+\text{pred} &= b + z^\top \theta && \text{(before learning the row)} \\
+S' &= \lambda S + w\, \psi \psi^\top, & c' &= \lambda c + w\, \psi y^\top && \text{(centered when } \texttt{fit\_intercept=True}\text{)} \\
+(S' + \text{ridge} \cdot I)\,\theta' &= c', & b' &= \bar{y}' - \theta'^\top \bar{\psi}'
+\end{aligned}
+$$
+
+With decay off (`half_life=inf`, default), the Cholesky factor of `S + ridge·I` (and its centered form under `fit_intercept=True`) advances in `O(m²)` per row via orthogonal Givens rotations. With finite decay (`half_life` or `lam < 1`), `S` and `c` decay multiplicatively and refactor in `O(m³/3)`.
+
+**Sliding-window mode** (`window_rows` or `window_size`, decay off) retains active positive-weight rows and maintains `L_W L_Wᵀ = K_WW + ridge · diag(1 / w)` in `O(W²)` per row. Evicting the oldest row applies a drift-free positive rank-1 Givens step, and appending extends `L_W` by one row. When `fit_intercept=True`, an unpenalized intercept is eliminated exactly via Schur complement on the ones vector (`b = (1ᵀ v_y) / (1ᵀ v_1)`, `α = v_y − v_1 bᵀ`). Under `window_size`, rows expire by clock age according to `closed` (`"right"` or `"both"`), and `predict` checks each query's clock against window expiration without mutating state.
+
+**Conditioning safeguard.** Every solve checks that the diagonally scaled matrix `H` (window system, or `S + ridge·I` under decay) satisfies `3 m γ_{3m+1} ‖H⁻¹‖₁ < 1`. This matches `ewridge`'s digit-loss ceiling (`3.8e12` at `16` rows, `1.0e11` at `100`), withholding predictions as `ill_conditioned` past it. Dual weights `(y − fit)/ridge` cancel into rounding noise when kernel entries dwarf `ridge`. For example, a linear kernel on features near `1e10` with `ridge=1` drifted `1e4` standard deviations, where scikit-learn's least-squares fallback succeeds on some streams and misses by a standard deviation on numerically indistinguishable ones. Unscaled features under `"linear"` or `"poly"` kernels are the usual cause: standardize features, increase `ridge`, or use `rls` or `ewridge` for linear fits. Small `ridge` values on well-conditioned matrices pass freely. Most windows certify in `m` operations via `ridge`, while borderline cases estimate `‖H⁻¹‖₁` from the factor via Hager's method. In ALD mode, admission residuals must clear floating-point roundoff (unaffected at default `ald_threshold`).
+
+**State footprint and throughput.** ALD stores `m(m + 1) + m·k + 2m·T` floats (plus `2m + 3T` with `fit_intercept=True`), and `window_rows` stores `W(W + 1)/2 + W·(k + 2T + 1) + 2T` floats. Both validate upfront against `max_state_bytes` (`256 KB` default, `64 MiB` ceiling). `window_size` adds `32` bytes per row for exact timestamps and checks the cap on arrival, warning once past half capacity and refusing chunks before exceeding it. Measured on an Apple M4 Pro (arm64 release build, one target, load average `6`–`7`, 2026-11-27):
+
+| mode | settings | µs a row | state |
+|---|---|---:|---:|
+| ALD, no decay | `k=5`, `max_atoms=50` | 2.12 | 24.3 KB |
+| ALD, no decay | `k=5`, `max_atoms=100` | 6.67 | 86.8 KB |
+| ALD, no decay | `k=20`, `max_atoms=100` | 6.91 | 98.5 KB |
+| ALD, decayed (`λ=0.99`) | `k=5`, `max_atoms=50` | 12.0 | 24.3 KB |
+| ALD, decayed (`λ=0.99`) | `k=5`, `max_atoms=100` | 83.3 | 86.8 KB |
+| `window_rows=50` | `k=5` | 3.94 | 13.9 KB |
+| `window_rows=100` | `k=5` | 12.6 | 46.6 KB |
+
+**Reference parity.** Across a 50-seed grid spanning all four kernels, varying weights, and both intercept settings, uncapped ALD matches `KernelRidge(alpha=ridge)` to `1.3e-15` and decayed ALD matches arrival-whitened `Ridge` to `8.7e-16`. Well-conditioned sliding windows match `KernelRidge` to `6.4e-16` (`fit_intercept=False`) and Nyström + `Ridge` to `2.3e-14` (`fit_intercept=True`). Capped ALD (`max_atoms=50`) stays within `1.7%` of offline `KernelRidge` held-out MSE at worst.
+
+### `hoeffding_tree_regressor` — incremental regression tree
+
+*API:* [`rheon.spec.hoeffding_tree_regressor`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.hoeffding_tree_regressor) — *Rust:* [`hoeffding_tree_regressor.rs`](../../crates/rheon-core/src/hoeffding_tree_regressor.rs) — *Outputs:* [fields](../OUTPUTS.md#hoeffding_tree_regressor)
+
+Incremental FIMT regression tree with mean leaves—one independent tree per target—growing splits via bounded quantization observers inside a fixed per-group byte cap.
+
+| property | specification |
+|---|---|
+| **Use when** | Targets have piecewise threshold splits and feature interactions missed by linear fits; use [`ewridge`](regression.md#ewridge--exponentially-weighted-ridge-regression) for linear trends or [`krls`](#krls--online-kernel-regression) for smooth curves. |
+| **Inputs & outputs** | `targets`, `features` → `pred_<t>`, `resid_<t>` (one independent tree per target; no `coef`). |
+| **Cost & state** | $O(\text{depth} + k)$ routing and observer update; active leaf observers bounded by `max_state_bytes` (default 256 KB). |
+| **Decay & window** | Refuses `half_life`, `lam`, and `window_size` (weights act as frequency counts). |
+| **Warm-up & gates** | Default `min_weight=0`; splits every `grace_period` weight under Hoeffding bound and Bonferroni `merit_preprune`. |
+
+Use `hoeffding_tree_regressor` when targets depend nonlinearly on features or feature interactions missed by linear fits. Each tree routes rows through axis-aligned splits and predicts the weighted target mean of the reached leaf. Prefer [`ewridge`](regression.md#ewridge--exponentially-weighted-ridge-regression) for linear relationships and [`isotonic`](regression.md#isotonic--a-monotone-function-of-one-feature) for monotone curves in one feature.
+
+Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.hoeffding_tree_regressor), and output fields in [OUTPUTS.md](../OUTPUTS.md#hoeffding_tree_regressor). It refuses exponential decay (`half_life`, `lam`, `min_settled_frac`) and hard windows, treating row weights as frequency weights.
+
+#### The update
+
+Each target maintains its own tree. On arrival, each tree routes the row from the root (`x[f] <= threshold` goes left) to a leaf and emits that leaf's pre-row weighted target mean. When `w > 0` and the target is non-null, the leaf updates target statistics `(W, mean, S)` (sample variance `S / (W - 1)`). If active, the leaf updates one bounded quantization observer per feature: bucket index `floor(x / radius)`, up to `max_slots` buckets per feature, folding overflow buckets into the nearest existing bucket. Every `grace_period` of learned weight at a leaf, each observer tests midpoints between adjacent sorted buckets by variance reduction over `{slots <= i - 1} | {slots >= i}`:
+
+$$
+\begin{aligned}
+\text{VR} &= \operatorname{var}(S_{\text{obs}}) - \frac{W_l}{W_{\text{obs}}}\operatorname{var}(S_l) - \frac{W_r}{W_{\text{obs}}}\operatorname{var}(S_r) && \bigl(0 \text{ if } W_l < \text{min\_child\_weight} \text{ or } W_r < \text{min\_child\_weight}\bigr) \\
+\varepsilon &= \sqrt{\frac{\ln(1 / \delta)}{2 W}} \\
+\text{split when} &\quad \text{VR}(\text{best}) > 0 \;\text{ and }\; \left(\frac{\text{VR}(\text{second})}{\text{VR}(\text{best})} < 1 - \varepsilon \;\text{ or }\; \varepsilon < \tau\right)
+\end{aligned}
+$$
+
+Under the default `merit_preprune = True`, proposed splits must clear a Bonferroni-adjusted two-sample `t` test at level `delta` across evaluated cuts so pure noise never triggers splits. Setting `merit_preprune = False` reproduces classic FIMT-DD (Ikonomovska, Gama, and Dzeroski 2011) and river, where the tie-break `eps < tau` eventually splits pure noise. Because any greedy one-step test examines single-feature cuts, pure parity interactions like `y = sign(x0) sign(x1)` look identical to noise at the root and will not split under `merit_preprune = True`. Set `merit_preprune = False` if the root must force an initial tie-break split so children can uncover the interaction. All transcendentals run through pure-Rust `libm` so splits and saved states match across platforms.
+
+#### Example
+
+**Capture piecewise nonlinearities and feature interactions that ridge regression misses.** Here `y` jumps across quadrants of `(x0, x1)` and interacts with `x2`:
+
+```python
+import numpy as np
+import polars as pl
+from rheon import polars as rp
+
+# Simulate a piecewise nonlinear target with a quadrant-and-sign interaction.
+rng = np.random.default_rng(7)
+n = 4_000
+x0, x1, x2 = rng.standard_normal((3, n))
+y = 2.5 * (x0 > 0) - 2.0 * (x1 > 0.25) + 1.5 * ((x0 > 0) & (x2 < 0)) + 0.3 * rng.standard_normal(n)
+df = pl.DataFrame({"x0": x0, "x1": x1, "x2": x2, "y": y})
+
+# Compare an incremental Hoeffding tree against non-decaying ridge regression.
+tree = rp.spec.hoeffding_tree_regressor(
+    "tree", targets=["y"], features=["x0", "x1", "x2"], grace_period=50.0, delta=1e-4,
+)
+ridge = rp.spec.ewridge(
+    "ridge", targets=["y"], features=["x0", "x1", "x2"], half_life=float("inf"),
+)
+out = rp.ModelBank([tree, ridge]).fit_predict(df).tail(1_000)
+for name in ("tree", "ridge"):
+    mae = out[name].struct.field("resid_y").abs().mean()
+    print(f"{name:5} tail MAE: {mae:.3f}")
+```
+
+```text
+tree  tail MAE: 0.269
+ridge tail MAE: 1.059
+```
+
+#### Notes
+
+**Per-group memory cap and dynamic leaf deactivation.** `max_state_bytes` defaults to `256 KB` (up to `64 MiB`), divided equally across targets. Each active leaf's observers occupy `features × (2 + 40 × max_slots)` bytes. If a target's share fits fewer than four active leaves, spec construction emits a `ReadinessWarning` suggesting a smaller `max_slots`. Trees never refuse chunks at the cap: splitting pauses once tree structure alone would exceed the budget. After every split—and every `ceil(grace_period) * max(1, active_leaves)` learned rows while capped—leaves are ranked by squared target deviation `S` so only top-ranked leaves keep observers within remaining bytes. Deactivated leaves continue stepping their target means and reactivate with empty observers if their `S` rises back into range.
+
+## Where to go next
+
+Return to [Models](../MODELS.md) for shared spec parameters, notation, and warm-up gates, or check [OUTPUTS.md](../OUTPUTS.md) for every field each model writes.
+
+- [Regression models](regression.md) — ridge, RLS, lasso, Kalman filters, Huber, quantile, expectile, SGD, PA, FTRL, GLMs, and isotonic calibration.
+- [Covariance, moments, and dependence](covariance-and-moments.md) — EW covariance, streaming PCA, higher-order moments, wide screening, equicorrelation, realized covariance, audits, spectra, and nonlinear dependence.
+- [Volatility, distributions, and sketches](volatility-and-distributions.md) — GARCH, DCC, realized jump tests, power variation, parametric densities, t-digest, and DDSketch.
+- [Clustering and classification](clustering.md) — online clusters and supervised Gaussian or tree classifiers.
+- [Sequential tests and regimes](regimes.md) — changepoints, hidden Markov regimes, sequential tests, and Hawkes processes.
+- [Bandits and anomaly detection](bandits-anomalies.md) — contextual bandits and streaming anomaly detectors.

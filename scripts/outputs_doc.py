@@ -35,43 +35,47 @@ BASE_KWARGS: dict[str, object] = {"targets": ["y"], "features": ["x0"], "half_li
 #: The README's model table, family by family and in its order. The family's
 #: name is also its heading in `docs/MODELS.md`, so the anchor is derived from it.
 FAMILIES: dict[str, tuple[str, ...]] = {
-    "Linear models": (
+    "Regression models": (
         "ewridge",
         "rls",
         "lasso",
         "kalman",
         "huber",
         "quantile",
+        "expectile",
         "sgd",
         "pa",
         "ftrl",
         "glm",
-        "expectile",
+        "isotonic",
+    ),
+    "Forecasting, kernels, and trees": (
         "holt",
         "ar",
-        "isotonic",
-        "krls",
-        "vector_ar",
-        "hoeffding_tree_regressor",
         "sarima",
+        "vector_ar",
+        "krls",
+        "hoeffding_tree_regressor",
     ),
-    "Moments and correlation": (
+    "Covariance, moments, and dependence": (
         "ew_cov",
-        "ewm_moments",
         "pca",
+        "ewm_moments",
         "marginal",
-        "dist_fit",
-        "dependence",
         "deco",
         "rcov",
         "audit",
+        "spectral",
+        "dependence",
+    ),
+    "Volatility, distributions, and sketches": (
         "garch",
         "dcc",
         "realized",
         "power_variation",
+        "dist_fit",
         "tdigest",
         "ddsketch",
-        "spectral",
     ),
     "Clustering and classification": (
         "kmeans",
@@ -86,8 +90,10 @@ FAMILIES: dict[str, tuple[str, ...]] = {
 
 #: Family page filename stem under `docs/models/` for each family in `FAMILIES`.
 FAMILY_SLUGS: dict[str, str] = {
-    "Linear models": "linear",
-    "Moments and correlation": "moments",
+    "Regression models": "regression",
+    "Forecasting, kernels, and trees": "forecasting-and-trees",
+    "Covariance, moments, and dependence": "covariance-and-moments",
+    "Volatility, distributions, and sketches": "volatility-and-distributions",
     "Clustering and classification": "clustering",
     "Sequential tests and regimes": "regimes",
     "Bandits and anomaly detection": "bandits-anomalies",
@@ -947,23 +953,25 @@ OPTIONAL: list[tuple[str, str]] = [
     ),
     (
         "`emit_huber_scale`, `huber`'s: `huber_scale_<t>`, the scale each row's cut is drawn in",
-        "[`huber`'s table](#huber), and its [entry](models/linear.md#huber--robust-regression)",
+        "[`huber`'s table](#huber), and its [entry](models/regression.md#huber--robust-regression)",
     ),
     (
         "`emit_loglik` and `emit_mahal`, `kalman`'s: `loglik_<t>` and `mahal_<t>`, each target's "
         "out-of-sample Gaussian innovation log-likelihood and Mahalanobis distance",
         "[`kalman`'s table](#kalman), and its "
-        "[entry](models/linear.md#kalman--random-walk-β-dynamic-linear-model)",
+        "[entry](models/regression.md#kalman--random-walk-β-dynamic-linear-model)",
     ),
     (
         "`emit_n_atoms`, `krls`'s: `n_atoms`, the dictionary or window size before the row",
-        "[`krls`'s table](#krls), and its [entry](models/linear.md#krls--online-kernel-regression)",
+        "[`krls`'s table](#krls), and its "
+        "[entry](models/forecasting-and-trees.md#krls--online-kernel-regression)",
     ),
     (
         "`ew_cov`'s extra `stats`, its `lags` (`lag_corr_l<l>_<a>_<b>`), `pca` (`pc<j>_*`) and "
         "`mahal_quantiles` (`mahal_q<p>`)",
-        "its own [section](models/moments.md#ew_cov--exponentially-weighted-moments) and its "
-        "[docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ew_cov)",
+        "its own "
+        "[section](models/covariance-and-moments.md#ew_cov--exponentially-weighted-moments) and "
+        "its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ew_cov)",
     ),
     (
         "`seqtest`'s `a` and `b`, which replace its four fields with `log_e_a_<t>`, "
