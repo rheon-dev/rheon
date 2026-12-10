@@ -208,7 +208,7 @@ ramsey_reset_y skew_y kurtosis_y jarque_bera_y influence_y spread_ratio_x0
 spread_ratio_x1 mean_shift_x0 mean_shift_x1 weight_sum settled_frac withheld_reason
 coef_y_intercept coef_y_x0 coef_y_x1 support_coef_y_intercept support_coef_y_x0 support_coef_y_x1
 se_coef_y_intercept se_coef_y_x0 se_coef_y_x1 se_coef_hc0_y_intercept se_coef_hc0_y_x0 se_coef_hc0_y_x1
-se_coef_hac_y_intercept se_coef_hac_y_x0 se_coef_hac_y_x1 scored_clock learned_clock
+se_coef_hac_y_intercept se_coef_hac_y_x0 se_coef_hac_y_x1 scored_clock learned_clock known_clock
 ```
 
 ### What each costs, and which models take it

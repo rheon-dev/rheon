@@ -333,9 +333,10 @@ impl<'a> Sink<'a> {
                     Acc::NestedLists(Vec::new())
                 }
                 Source::SmoothedForList(_) => Acc::ClockLists(Vec::new()),
-                Source::ScoredClock | Source::LearnedClock | Source::SmoothedFor(_) => {
-                    Acc::Clocks(vec![None; n])
-                }
+                Source::ScoredClock
+                | Source::LearnedClock
+                | Source::KnownClock
+                | Source::SmoothedFor(_) => Acc::Clocks(vec![None; n]),
                 Source::SelPred(_) | Source::SelName(_) | Source::AvgPred(_) => Acc::Derived,
                 Source::Unset => unreachable!("every field is given a source in output_index"),
                 _ if prefill => Acc::Flat(F64Column::appending(n)),
@@ -599,6 +600,16 @@ impl<'a> Sink<'a> {
                 }
                 clock_list_array(self.clock_dtype.unwrap_or(&numeric), &rows)
             }
+            (Acc::Clocks(mut values), Source::KnownClock) => {
+                // The first instant of the column's own unit at or past the
+                // known time, where every other clock field floors (task 672).
+                let numeric = crate::stream::ClockDtype::Numeric;
+                let dtype = self.clock_dtype.unwrap_or(&numeric);
+                for v in values.iter_mut().flatten() {
+                    *v = dtype.ceil_to_unit(*v);
+                }
+                dtype.array(&values)
+            }
             (Acc::Clocks(values), _) => {
                 let numeric = crate::stream::ClockDtype::Numeric;
                 self.clock_dtype.unwrap_or(&numeric).array(&values)
@@ -696,6 +707,7 @@ fn absorb_field(
             let nr = ch.rows.len();
             let v = match *src {
                 Source::ScoredClock => &ch.scored_clock[..],
+                Source::KnownClock => &ch.known_clock[..],
                 Source::SmoothedFor(i) => &ch.smoothed_for[i * nr..(i + 1) * nr],
                 _ => &ch.learned_clock[..],
             };

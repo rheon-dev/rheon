@@ -479,7 +479,7 @@ clock quantity reaches an output, it is in seconds: ``holt``'s trend is per
 second. :meth:`rheon.polars.ModelBank.summary`,
 :meth:`rheon.polars.ModelBank.groups` and
 :meth:`rheon.polars.ModelBank.closed_groups` give clock values in the clock
-column's own type, as ``emit_clocks``' two fields do. A ``Time`` column is
+column's own type, as ``emit_clocks``' fields do. A ``Time`` column is
 refused, because a time of day starts again at midnight.
 
 .. rubric:: What a spec writes
@@ -779,16 +779,26 @@ The diagnostics add, per slot:
        ``rls``, the least-squares fits, ``huber`` and ``quantile``; the ridge is left
        out, as ``se_coef`` leaves it out.
    * - ``emit_clocks``
-     - ``scored_clock``, ``learned_clock``
-     - The row's own clock, and the clock of the newest row the models had
-       learned from, at a positive weight, when the row was scored. Without
-       a delay that is the previous learned row; under ``embargo``, the
-       newest row whose delay had passed. Both in the clock column's own
-       type, a ``Datetime`` exact to the nanosecond; with no clock column,
-       the row's index in its group, every row counted. Null on a skipped
-       row; ``learned_clock`` null before the first learned row and after a
-       reset. One pair per spec, last in the struct. ``scored_clock`` less
-       ``learned_clock`` is at least the delay on every row.
+     - ``scored_clock``, ``learned_clock``, ``known_clock``
+     - The row's own clock; the clock of the newest row the models had
+       learned from, at a positive weight, when the row was scored; and
+       when the row's target is known, its clock plus the ``embargo``, its
+       ``label_clock`` value, or its own clock with no delay. Without a
+       delay the newest learned row is the previous learned row; under
+       ``embargo``, the newest row whose delay had passed. All three in the
+       clock column's own type, a ``Datetime`` exact to the nanosecond;
+       with no clock column, the row's index in its group, every row
+       counted. ``known_clock`` is rounded up to the column's unit, and on
+       a float clock it is one rounded addition, shown for reading: the
+       bank decides a release by the difference of two clock values, never
+       by this sum. Null on a skipped row; ``learned_clock`` null before
+       the first learned row and after a reset; ``known_clock`` null for a
+       null label time, for a formula target, whose window closes after
+       the row is written, and from ``predict`` under ``label_clock``,
+       which reads no label times. The three fields come last in the
+       struct. ``scored_clock`` less ``learned_clock`` is at least the
+       delay on every row, and a field formed from the row's target, such
+       as ``resid``, may be used from ``known_clock`` on.
    * - ``emit_selected``
      - ``selected_<t>``, ``pred_<t>__selected``
      - The grid slot with the lowest EW out-of-sample squared error so

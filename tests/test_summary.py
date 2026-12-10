@@ -47,6 +47,9 @@ SUMMARY_SCHEMA = {
     # dropped unlearned (task 341); 0 elsewhere.
     "labels_missing": pl.Int64,
     "labels_dropped": pl.Int64,
+    # Under a delay, the largest age a held row was learned at since the
+    # bank was built or loaded (task 672).
+    "label_max_age": pl.Float64,
     # The readiness statistics (docs/WARMUP-AND-CONVERGENCE.md §3).
     "settled_frac": pl.Float64,
     "weight_sum_settled": pl.Float64,

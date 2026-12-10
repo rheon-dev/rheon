@@ -174,6 +174,8 @@ Pass `spec=` or `group=` to drain one spec or a subset of groups. Any refusal --
 
 **When every `t + delay` lands on another row's clock (such as evenly spaced steps), `rp.stream.embargo` matches spec `embargo` bit-for-bit on `pred`, `resid`, and `weight_sum`.** On irregular clocks they differ slightly because the doubled stream decays targets from `t + delay` whereas spec `embargo` releases at the next arriving row. Horizon-dependent models (`holt`, `hmm`, `micro`, `kalman`'s `error_inflation`, and warming `sgd`/`pa` scalers) always differ because the doubled stream dates its last learned row `delay` clock units ahead of the original row.
 
+**A hard window holds one delay more under `rp.stream.embargo`.** The doubled stream dates each learn row at its known time, `t + delay`, so a `window_size` of `w` keeps rows whose own clock is within `w + delay` of the predicted row. Spec `embargo` ages a row from its own clock, so give it `window_size = w + delay` for the same rows ([When a row is known, learned and aged](../explanation/time-and-decay.md#when-a-row-is-known-learned-and-aged)).
+
 **Residual diagnostics always differ between the two forms.** Spec `embargo` scores each residual against the prediction originally served on that row, whereas the doubled stream re-predicts the `"learn"` copy at `t + delay` using a newer fit.
 
 This recipe compares `rp.stream.embargo` against spec `embargo=5.0` on `lf` (from [Example data](../EXAMPLE-DATA.md)), where unit clock spacing makes both match bit-for-bit:

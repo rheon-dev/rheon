@@ -142,10 +142,11 @@ pub(super) enum Source {
     SeCoefCluster(usize),
     /// `dfbetas`, per instance, laid out like `Coef` on every scored row.
     Dfbetas(usize),
-    /// `scored_clock` and `learned_clock`, one pair per spec, in the clock
-    /// column's own type (docs/PLAN.md task 152).
+    /// `scored_clock`, `learned_clock` and `known_clock`, one of each per
+    /// spec, in the clock column's own type (docs/PLAN.md tasks 152, 672).
     ScoredClock,
     LearnedClock,
+    KnownClock,
     /// `kalman`'s fixed-lag smoother, per instance: `smoothed_coef` and
     /// `smoothed_se_coef`, laid out like `Coef`, and `smoothed_for_<t>`,
     /// per instance and target (`instance * m + target`), in the clock
@@ -221,9 +222,10 @@ impl FieldMeta {
         // when a chunk arrives (task 152).
         self.src = src;
         self.dtype = match self.src {
-            Source::ScoredClock | Source::LearnedClock | Source::SmoothedFor(_) => {
-                "clock".to_string()
-            }
+            Source::ScoredClock
+            | Source::LearnedClock
+            | Source::KnownClock
+            | Source::SmoothedFor(_) => "clock".to_string(),
             Source::SmoothedForList(_) => "list[clock]".to_string(),
             _ => self.dtype().to_string(),
         };
@@ -1003,6 +1005,9 @@ fn with_clocks(spec: &Spec, mut fields: Vec<FieldMeta>) -> Vec<FieldMeta> {
         fields.push(
             FieldMeta::new("learned_clock".into(), "learned_clock").src(Source::LearnedClock),
         );
+        // When the row's target is known (task 672): last, so no field
+        // before it moves.
+        fields.push(FieldMeta::new("known_clock".into(), "known_clock").src(Source::KnownClock));
     }
     fields
 }

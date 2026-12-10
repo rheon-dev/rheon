@@ -83,6 +83,11 @@ pub struct LastRow {
     pub scored_clock: Vec<Option<ClockValue>>,
     #[serde(default)]
     pub learned_clock: Vec<Option<ClockValue>>,
+    /// When the row's target is known, under `emit_clocks` (task 672,
+    /// schema 73): not written while empty, so no state without
+    /// `emit_clocks` moves.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub known_clock: Vec<Option<ClockValue>>,
     #[serde(with = "rheon_core::humanfloat::vec_f64_or_tag")]
     pub n_eff: Vec<f64>,
     #[serde(with = "rheon_core::humanfloat::vec_f64_or_tag")]
@@ -250,6 +255,7 @@ impl LastRow {
         take_row(&mut self.n_eff, &out.n_eff, n, ri);
         take_row(&mut self.scored_clock, &out.scored_clock, n, ri);
         take_row(&mut self.learned_clock, &out.learned_clock, n, ri);
+        take_row(&mut self.known_clock, &out.known_clock, n, ri);
         take_row(&mut self.lam_selected, &out.lam_selected, n, ri);
         take_row(&mut self.target_weight, &out.target_weight, n, ri);
         take_opt_row(&mut self.coef, &out.coef, ri);
@@ -318,6 +324,9 @@ impl LastRow {
             out.se_coef_cluster.len() == self.se_coef_cluster.len(),
             out.scored_clock.len() == self.scored_clock.len(),
             out.learned_clock.len() == self.learned_clock.len(),
+            // A last row saved before `known_clock` was carried has none,
+            // and shows it null.
+            out.known_clock.len() == self.known_clock.len() || self.known_clock.is_empty(),
             out.smoothed_coef.len() == self.smoothed_coef.len(),
             out.smoothed_se.len() == self.smoothed_se.len(),
             out.smoothed_for.len() == self.smoothed_for.len(),
@@ -355,6 +364,9 @@ impl LastRow {
         out.target_weight.clone_from(&self.target_weight);
         out.scored_clock.clone_from(&self.scored_clock);
         out.learned_clock.clone_from(&self.learned_clock);
+        if !self.known_clock.is_empty() {
+            out.known_clock.clone_from(&self.known_clock);
+        }
         for (dst, src) in out.coef.iter_mut().zip(&self.coef) {
             dst[0].clone_from(src);
         }

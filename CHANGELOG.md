@@ -216,6 +216,18 @@ functions or window operators, outside the `Moves:` grammar.
   the type's zero under a masked value, as a Polars frame built from
   options does: a window run saves the rows it holds as they lie, so the
   value a caller left under a null changed its state's bytes.
+- **The times contract** (PLAN 672): `emit_clocks` writes a third field,
+  `known_clock`, the clock from which the row's target may be used (its
+  clock, plus the `embargo`, or its `label_clock` value).
+  `ModelBank.explain()` says, for each spec, when a row is predicted,
+  known, learned and aged; `ModelBank.check_lookahead(frame)` changes a
+  sample of targets one at a time and reports whether any output moved
+  before that row's known time; `summary()` gains `label_max_age`, the
+  largest age a held row was learned at since the bank was built or
+  loaded. `prior_from` and `seqtest` are refused by one rule, that a
+  reader's known time is at or after its source's. OUTPUTS.md classes
+  every field as known at its row or at the row's known time, and the
+  rules for time are stated in the time and decay guide.
 
 - **`rp.stream.merge(group_close="monotone")`** (PLAN 595; review 584,
   P6-10): where the `group` key only grows in the merged rows, such as a

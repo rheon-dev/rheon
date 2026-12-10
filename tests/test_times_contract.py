@@ -1,0 +1,783 @@
+"""The times contract (docs/records/PLAN.md task 672; docs/records/TIME-RULES.md).
+
+A row has three times: its predict time ``p`` (its clock), its known time
+``k`` (``p``, ``p + embargo``, or its ``label_clock`` value) and its learn
+time, just before the first row of positive weight at or past ``k`` is
+predicted. Three tests hold the library to the rules:
+
+- **T1, an unknown target cannot matter.** Change every target whose ``k``
+  is past a cut ``c`` and run both frames: on every row with ``p <= c``
+  every field is equal to the bit, except a post-target field
+  (``rheon._times.POST_TARGET_KINDS``) on a row whose own target changed.
+  For a model without a target its learned columns are changed, and a row
+  whose own columns changed is exempt. Every kind, under no delay,
+  ``embargo`` and ``label_clock`` (a kind that refuses a delay is held to
+  its refusal), then the surfaces: chunks of 7 rows and of 1, a save and
+  load at the cut, the IO plugin, the command line, a formula target,
+  ``rp.stream.embargo``, ``prior_from`` and ``seqtest``. Its positive
+  control: a target built by looking ahead with no ``embargo`` fails it,
+  and passes once the ``embargo`` covers the look-ahead.
+- **T2**: ``embargo=d`` equals ``label_clock = clock + d`` to the bit,
+  windows included.
+- **T3**: ``ewridge``'s prediction is statsmodels' weighted least squares
+  over the rows learned and under ``window_size`` old, at weights
+  ``0.5 ** (age / half_life)``.
+
+Where a case fails today only because a later task changes the models (688:
+running-sum windows cut at the row predicted; 670: row-time windows under
+``label_clock``), it is ``xfail(strict=True)`` naming the task, so it flips
+when that task lands. Everything else is a plain test.
+
+The clock is integer-valued (floats holding whole numbers), so every sum
+the tests form is exact.
+"""
+
+from __future__ import annotations
+
+import warnings
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import polars as pl
+import pytest
+import statsmodels.api as sm
+
+from conftest import run_online
+from rheon import polars as rp
+from rheon._times import POST_TARGET_KINDS, RUNNING_SUM_WINDOWS, post_target
+from rheon.polars import stream
+from test_model_registry import MINIMAL, fullest
+
+TIER = "mixed"
+
+N = 240
+#: The cut: targets known after it are changed; rows at or before it compared.
+CUT = 120.0
+#: The embargo, and the least delay of the label times.
+D = 5.0
+GAP_CAP = 50.0
+ESSENTIAL = ("ewridge", "krls", "ew_cov")
+#: The kinds without a target: their learned columns are their features.
+NO_TARGET = frozenset(
+    {
+        "ew_cov",
+        "kmeans",
+        "gmm",
+        "micro",
+        "deco",
+        "corrchange",
+        "bocpd",
+        "hmm",
+        "rcov",
+        "audit",
+        "pca",
+        "ewm_moments",
+        "half_space_trees",
+        "random_cut_forest",
+    }
+)
+#: The kinds a delay does not apply to, by the message's reason: a model
+#: that reads its own lags (``ar``, ``vector_ar``, ``sarima``, ``garch``,
+#: ``dcc``), one with nothing to wait for (``audit``), one whose group
+#: closes (``rcov``, which needs ``group_close``).
+NO_DELAY = frozenset({"ar", "vector_ar", "sarima", "garch", "dcc", "audit", "rcov"})
+#: The kinds that refuse ``label_clock`` besides, since they read the clock
+#: of the newest row learned forward to the row predicted.
+NO_LABEL_CLOCK = NO_DELAY | {"hawkes", "hmm", "holt", "kalman", "micro"}
+
+KINDS = sorted(MINIMAL)
+#: Model keys that make a kind's fullest spec say something within ``N``
+#: rows: seeded inside the stream, or a shorter window.
+SOONER: dict[str, dict[str, Any]] = {
+    "kmeans": {"warm_rows": 20},
+    "hmm": {"warm_rows": 20},
+    "half_space_trees": {"window_rows": 40},
+}
+#: The kinds whose rows the change cannot move on this frame, so T1 holds
+#: them only to moving nothing early: ``audit``, ``marginal`` and ``rcov``
+#: write little but ``weight_sum`` on a row (their estimate is read from
+#: the state or a closed group), and ``garch`` withholds its forecasts on
+#: these rows, which hold no variance process for its start to identify, as
+#: ``gmm`` withholds its mixture, which one Gaussian cloud does not split.
+THIN = frozenset({"audit", "marginal", "rcov", "garch", "gmm"})
+
+
+def full(kind: str) -> dict:
+    """``fullest(kind)``, with ``SOONER``'s keys."""
+    spec = fullest(kind)
+    return {**spec, "model": {**spec["model"], **SOONER.get(kind, {})}}
+
+
+def _param(kind: str):
+    if kind in ESSENTIAL:
+        return kind
+    return pytest.param(kind, marks=pytest.mark.extended(reason="T1 beyond three kinds"))
+
+
+def base(n: int = N, seed: int = 5) -> pl.DataFrame:
+    r = np.random.default_rng(seed)
+    t = np.cumsum(np.where(r.random(n) < 0.05, 7.0, 1.0))
+    t[0] = 0.0
+    x0, x1 = r.normal(size=n), r.normal(size=n)
+    y = 1.0 + 2.0 * x0 - x1 + 0.3 * r.normal(size=n)
+    z = 0.5 * y + r.normal(size=n)
+    return pl.DataFrame(
+        {
+            "t": t,
+            "x0": x0,
+            "x1": x1,
+            "y": y,
+            "z": z,
+            # Unequal delays, each at least D, whole numbers.
+            "lt": t + D + np.floor(r.random(n) * 4.0),
+            "g": np.where(np.arange(n) % 3 == 0, "a", "b"),
+        }
+    )
+
+
+def frame(kind: str, n: int = N) -> pl.DataFrame:
+    df = base(n)
+    if kind == "ftrl":
+        df = df.with_columns(
+            y=(pl.col("y") > 1).cast(pl.Float64), z=(pl.col("z") > 0).cast(pl.Float64)
+        )
+    if kind == "glm":
+        df = df.with_columns(y=pl.col("y").abs().round(), z=pl.col("z").abs().round())
+    if kind in ("ew_class", "hoeffding_tree_classifier"):
+        df = df.with_columns(y=pl.when(pl.col("y") > 1).then(pl.lit("a")).otherwise(pl.lit("b")))
+    if kind == "rcov":
+        # Its block is a group, closed as the keys rise.
+        df = df.with_columns(g=pl.Series([f"k{i // 60}" for i in range(n)]))
+    if kind == "bandit":
+        df = df.with_columns(arm=pl.when(pl.col("x1") > 0).then(pl.lit("a")).otherwise(pl.lit("b")))
+    return df
+
+
+def delayed(spec: dict, delay: str) -> dict:
+    """``spec`` on the clock ``t``, under ``delay``: ``"none"``,
+    ``"embargo"`` or ``"label_clock"``."""
+    s = {**spec, "clock": "t", "gap_cap": GAP_CAP}
+    if s.get("emit_drift"):
+        # A clock needs the drift detector's threshold in its units.
+        s["drift_threshold"] = 20.0
+    if delay == "embargo":
+        s["embargo"] = D
+    if delay == "label_clock":
+        s["label_clock"] = "lt"
+    return s
+
+
+def learned_columns(spec: dict, df: pl.DataFrame) -> list[str]:
+    """The columns that hold what ``spec`` learns and does not read before:
+    its targets, label or reward; a model without a target, its features."""
+    model = spec["model"]
+    feats = set(spec.get("features") or [])
+    cols = [t for t in spec.get("targets") or [] if isinstance(t, str) and t not in feats]
+    cols += [model[k] for k in ("label", "reward") if isinstance(model.get(k), str)]
+    if not cols:
+        cols = [f for f in feats if f in df.columns]
+    return [c for c in cols if c in df.columns]
+
+
+def known(df: pl.DataFrame, delay: str) -> np.ndarray:
+    if delay == "embargo":
+        return (df["t"] + D).to_numpy()
+    if delay == "label_clock":
+        return df["lt"].to_numpy()
+    return df["t"].to_numpy()
+
+
+def change(df: pl.DataFrame, cols: list[str], mask: np.ndarray) -> pl.DataFrame:
+    """``df`` with ``cols`` changed on the rows of ``mask``: a number to
+    ``3 y + 1``, a label to the other label."""
+    m = pl.Series(mask)
+    out = []
+    for c in cols:
+        if df.schema[c] == pl.String:
+            other = pl.when(pl.col(c) == "a").then(pl.lit("b")).otherwise(pl.lit("a"))
+            out.append(pl.when(m).then(other).otherwise(pl.col(c)).alias(c))
+        else:
+            out.append(pl.when(m).then(pl.col(c) * 3.0 + 1.0).otherwise(pl.col(c)).alias(c))
+    return df.with_columns(out)
+
+
+def unnest(out: pl.DataFrame, name: str = "m") -> pl.DataFrame:
+    return out.select(name).unnest(name)
+
+
+def fit(specs: list[dict], df: pl.DataFrame, **kw: Any) -> pl.DataFrame:
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return rp.ModelBank(specs, threads=1, **kw).fit_predict(df)
+
+
+def violations(
+    spec: dict,
+    a: pl.DataFrame,
+    b: pl.DataFrame,
+    p: np.ndarray,
+    own: np.ndarray,
+    cut: float = CUT,
+    exempt_own: bool = False,
+) -> dict[str, list[int]]:
+    """The fields, and their rows, where ``a`` and ``b`` part on a row at or
+    before ``cut``, other than a post-target field on a row whose own target
+    changed (``own``), or any field there under ``exempt_own``."""
+    index = rp.spec.output_index(spec)
+    kinds = dict(zip(index["field"], index["kind"], strict=True))
+    early = p <= cut
+    bad: dict[str, list[int]] = {}
+    for f in a.columns:
+        same = a[f].eq_missing(b[f]) if a[f].dtype != pl.Object else None
+        if same is None:  # pragma: no cover - no output field is an Object
+            continue
+        moved = ~same.fill_null(False).to_numpy() & early
+        allowed = own if (exempt_own or post_target(spec, kinds[f])) else np.zeros_like(own)
+        rows = np.nonzero(moved & ~allowed)[0]
+        if rows.size:
+            bad[f] = rows[:5].tolist()
+    return bad
+
+
+def t1(spec: dict, df: pl.DataFrame, delay: str, run=None) -> dict[str, list[int]]:
+    """T1's cut form on ``spec`` over ``df``, run by ``run`` (one chunk by
+    default)."""
+    run = run or (lambda s, d: unnest(fit([s], d), s["name"]))
+    cols = learned_columns(spec, df)
+    k = known(df, delay)
+    p = df["t"].to_numpy()
+    changed = k > CUT
+    a, b = run(spec, df), run(spec, change(df, cols, changed))
+    no_target = not set(cols) - set(spec.get("features") or [])
+    # Rows past the cut whose target changed are the only ones the change
+    # reaches beyond the cut; one must exist, or the test proves nothing.
+    assert (changed & (p <= CUT)).any() or delay == "none"
+    if spec["model"]["type"] not in THIN:
+        assert not a.equals(b), f"{spec['model']['type']}: the change moved nothing at all"
+    return violations(spec, a, b, p, changed & (p <= CUT), exempt_own=no_target)
+
+
+# ---------------------------------------------------------------------------
+# T1 on every kind, ModelBank, one chunk
+
+
+@pytest.mark.parametrize("delay", ["none", "embargo", "label_clock"])
+@pytest.mark.parametrize("kind", [_param(k) for k in KINDS])
+def test_t1_an_unknown_target_moves_nothing(kind, delay):
+    refused = NO_LABEL_CLOCK if delay == "label_clock" else NO_DELAY
+    if delay != "none" and kind in refused:
+        with pytest.raises(ValueError, match=r"label_clock|embargo"):
+            rp.ModelBank([delayed(full(kind), delay)])
+        return
+    spec = delayed(full(kind), delay)
+    assert t1(spec, frame(kind), delay) == {}
+
+
+def test_t1_classes_exactly_the_fields_that_read_the_rows_own_target():
+    """``POST_TARGET_KINDS`` is measured: with no delay, a change to one
+    row's target moves, on that row, a field of every kind it lists that
+    the fullest regressions write, and no field of another kind."""
+    seen: set[str] = set()
+    for kind in ("ewridge", "kalman", "dist_fit", "realized", "huber"):
+        spec = (
+            {**fullest(kind), "coef_every": 0} if kind in ("ewridge", "kalman") else fullest(kind)
+        )
+        df = frame(kind)
+        cols = learned_columns(spec, df)
+        index = rp.spec.output_index(spec)
+        kinds = dict(zip(index["field"], index["kind"], strict=True))
+        a = unnest(fit([spec], df))
+        for row in (150, 151, 200):
+            mask = np.arange(N) == row
+            b = unnest(fit([spec], change(df, cols, mask)))
+            for f in a.columns:
+                if not a[f].slice(row, 1).equals(b[f].slice(row, 1), null_equal=True):
+                    assert kinds[f] in POST_TARGET_KINDS, (kind, f)
+                    seen.add(kinds[f])
+    assert {"resid", "zscore", "coef", "se_coef", "pit", "log_score", "lm"} <= seen
+
+
+# ---------------------------------------------------------------------------
+# T1's positive control
+
+
+def lookahead_frame(n: int = N, h: int = 3) -> pl.DataFrame:
+    """``y`` is the sum of the next ``h`` innovations: known ``h`` rows
+    after its row, on a clock of one unit a row."""
+    r = np.random.default_rng(11)
+    u = r.normal(size=n + h + 1)
+    # A feature that leaks the future only to a model that learns y early.
+    x = np.array([u[i + 1 : i + 1 + h].sum() for i in range(n)]) * 0.0 + r.normal(size=n)
+    y = np.array([u[i + 1 : i + 1 + h].sum() for i in range(n)])
+    return pl.DataFrame({"t": np.arange(n, dtype=float), "x0": x, "u": u[:n], "y": y})
+
+
+@pytest.mark.parametrize("embargo", [None, 3.0])
+def test_t1_catches_a_target_that_looks_ahead(embargo):
+    """The leak T1 is for. ``y`` on row ``i`` sums the innovations of rows
+    ``i + 1`` to ``i + 3``, so it is truly known 3 rows late. Change every
+    innovation past the cut: ``y`` changes on the 3 rows at or before the
+    cut. With no ``embargo`` the spec declares them known at their row,
+    learns them there, and the rows after them, still before the cut,
+    move: T1 fails. With ``embargo=3`` nothing at or before the cut moves."""
+    df = lookahead_frame()
+    p = df["t"].to_numpy()
+    true_known = p + 3.0
+    changed_u = df.with_columns(
+        u=pl.when(pl.col("t") > CUT).then(pl.col("u") * 3.0 + 1.0).otherwise(pl.col("u"))
+    )
+    u = changed_u["u"].to_numpy()
+    y2 = np.array([u[i + 1 : i + 4].sum() if i + 4 <= N else df["y"][i] for i in range(N)])
+    df2 = df.with_columns(y=pl.Series(y2))
+    own = true_known > CUT
+    assert (own & (p <= CUT)).sum() == 3
+    spec = rp.spec.ewridge(
+        "m",
+        targets=["y"],
+        features=["x0"],
+        clock="t",
+        gap_cap=GAP_CAP,
+        half_life=20.0,
+        max_rows_between_solves=1,
+        **({"embargo": embargo} if embargo else {}),
+    )
+    a, b = unnest(fit([spec], df)), unnest(fit([spec], df2))
+    bad = violations(spec, a, b, p, own & (p <= CUT))
+    if embargo is None:
+        assert "pred_y" in bad, "the control did not leak: T1 proves nothing"
+    else:
+        assert bad == {}
+
+
+# ---------------------------------------------------------------------------
+# T1 across the surfaces
+
+SURFACE_KINDS = [
+    "ewridge",
+    pytest.param("krls", marks=pytest.mark.extended(reason="a second surface kind")),
+    pytest.param("ew_cov", marks=pytest.mark.extended(reason="a third surface kind")),
+    pytest.param("isotonic", marks=pytest.mark.extended(reason="a fourth surface kind")),
+]
+
+
+def _chunked(size: int):
+    def run(spec: dict, df: pl.DataFrame) -> pl.DataFrame:
+        bank = rp.ModelBank([spec], threads=1)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            parts = [bank.fit_predict(df.slice(i, size)) for i in range(0, df.height, size)]
+        return unnest(pl.concat(parts), spec["name"])
+
+    return run
+
+
+def _saved_at_cut(spec: dict, df: pl.DataFrame) -> pl.DataFrame:
+    at = int((df["t"] <= CUT).sum())
+    bank = rp.ModelBank([spec], threads=1)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        first = bank.fit_predict(df.head(at))
+        again = rp.ModelBank.load_bytes(bank.save_bytes())
+        second = again.fit_predict(df.slice(at))
+    return unnest(pl.concat([first, second]), spec["name"])
+
+
+def _io_plugin(spec: dict, df: pl.DataFrame) -> pl.DataFrame:
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        out = df.lazy().rheon.fit_predict([spec], chunk_size=13).collect()
+    return unnest(out, spec["name"])
+
+
+@pytest.mark.parametrize("delay", ["embargo", "label_clock"])
+@pytest.mark.parametrize("kind", SURFACE_KINDS)
+@pytest.mark.parametrize(
+    "surface", ["chunks_of_7", "chunks_of_1", "save_and_load_at_the_cut", "io_plugin"]
+)
+def test_t1_holds_on_every_surface(kind, delay, surface):
+    run = {
+        "chunks_of_7": _chunked(7),
+        "chunks_of_1": _chunked(1),
+        "save_and_load_at_the_cut": _saved_at_cut,
+        "io_plugin": _io_plugin,
+    }[surface]
+    spec = delayed(fullest(kind), delay)
+    df = frame(kind)
+    assert t1(spec, df, delay, run) == {}
+    # And the surface writes what one chunk does, to the bit: every field
+    # but the fit, which is written where each chunk ends.
+    index = rp.spec.output_index(spec)
+    fits = {
+        f
+        for f, k in zip(index["field"], index["kind"], strict=True)
+        if k in POST_TARGET_KINDS and k.startswith(("coef", "support", "se_coef"))
+    }
+    got, one = run(spec, df).drop(fits), unnest(fit([spec], df)).drop(fits)
+    assert got.equals(one, null_equal=True)
+
+
+@pytest.mark.extended(reason="the command line builds the binary")
+@pytest.mark.parametrize("delay", ["embargo", "label_clock"])
+def test_t1_holds_on_the_command_line(rheon_cli, tmp_path, delay):
+    spec = delayed(fullest("ewridge"), delay)
+    spec = {k: v for k, v in spec.items() if k != "conformal"}
+
+    def run(s: dict, df: pl.DataFrame) -> pl.DataFrame:
+        sub = tmp_path / str(abs(hash(df["y"].sum())))
+        sub.mkdir(exist_ok=True)
+        df.write_parquet(sub / "in.parquet")
+        run_online(
+            rheon_cli,
+            sub,
+            [s],
+            input=sub / "in.parquet",
+            output=sub / "out.parquet",
+            chunk_size=11,
+        )
+        return unnest(pl.read_parquet(sub / "out.parquet"), s["name"])
+
+    df = frame("ewridge")
+    assert t1(spec, df, delay, run) == {}
+
+
+def test_t1_holds_for_a_formula_target():
+    """A formula target looks ahead 4 clock units; its known time is the
+    later of its window's close and ``p + embargo``. Change every source
+    value past the cut: the targets of the rows within 4 of the cut change,
+    and nothing at or before the cut that is known at its row moves."""
+    df = frame("ewridge")
+    fwd = rp.ops.ewm_mean("y", half_life=2.0, window_size=4.0, reverse=True).alias("fy")
+    spec = rp.spec.ewridge(
+        "m",
+        targets=[fwd],
+        features=["x0", "x1"],
+        clock="t",
+        gap_cap=GAP_CAP,
+        half_life=30.0,
+        embargo=D,
+        emit_clocks=True,
+        max_rows_between_solves=1,
+    )
+    p = df["t"].to_numpy()
+    a = unnest(fit([spec], df))
+    b = unnest(fit([spec], change(df, ["y"], p > CUT)))
+    own = (p <= CUT) & (p > CUT - 4.0)
+    assert violations(spec, a, b, p, own) == {}
+    assert not a.equals(b)
+    assert a["known_clock"].null_count() == N
+
+
+def test_t1_holds_for_the_doubled_stream():
+    """``rp.stream.embargo``'s predict copies: a row's learn copy sits at
+    its known time, ``p + delay``."""
+    df = frame("ewridge")
+    spec = rp.spec.ewridge(
+        "m",
+        targets=["y"],
+        features=["x0", "x1"],
+        clock="t",
+        gap_cap=GAP_CAP,
+        half_life=30.0,
+        weight=stream.ROLE + "_weight",
+        max_rows_between_solves=1,
+    )
+
+    def run(d: pl.DataFrame) -> pl.DataFrame:
+        doubled = stream.embargo(d, clock="t", delay=D)
+        out = fit([spec], doubled).filter(pl.col(stream.ROLE) == "predict")
+        return unnest(out)
+
+    p = df["t"].to_numpy()
+    changed = p + D > CUT
+    a, b = run(df), run(change(df, ["y"], changed))
+    assert violations(spec, a, b, p, changed & (p <= CUT)) == {}
+
+
+@pytest.mark.parametrize("delay", ["embargo", "label_clock"])
+def test_t1_holds_across_prior_from_and_seqtest(delay):
+    """Specs that read another: a ``prior_from`` child and a ``seqtest`` of
+    two sides, each under the delay its source has."""
+    df = frame("ewridge")
+    common = dict(features=["x0", "x1"], half_life=30.0, max_rows_between_solves=1)
+    parent = delayed(rp.spec.ewridge("parent", targets=["y"], **common), delay)
+    child = delayed(
+        rp.spec.ewridge(
+            "child", targets=["y"], prior_from="parent", prior_weight=5.0, group="g", **common
+        ),
+        delay,
+    )
+    side = delayed(rp.spec.ewridge("side", targets=["y"], features=["x1"], half_life=30.0), delay)
+    test = delayed(rp.spec.seqtest("test", targets=["y"], a="parent", b="side"), delay)
+    specs = [parent, child, side, test]
+    p = df["t"].to_numpy()
+    changed = known(df, delay) > CUT
+    a, b = fit(specs, df), fit(specs, change(df, ["y"], changed))
+    for s in specs:
+        assert (
+            violations(s, unnest(a, s["name"]), unnest(b, s["name"]), p, changed & (p <= CUT)) == {}
+        ), s["name"]
+
+
+def test_check_lookahead_finds_nothing_on_a_sound_bank():
+    df = frame("ewridge")
+    specs = [
+        delayed(rp.spec.ewridge("e", targets=["y"], features=["x0"], half_life=30.0), "embargo"),
+        delayed(rp.spec.krls("k", targets=["y"], features=["x0"], half_life=30.0), "label_clock"),
+        delayed(rp.spec.ewridge("n", targets=["z"], features=["x1"], half_life=30.0), "none"),
+    ]
+    got = rp.ModelBank(specs).check_lookahead(df, n=6, seed=1)
+    assert got.height == 18
+    assert got["ok"].all(), got.filter(~pl.col("ok"))
+    e = got.filter(spec="e")
+    assert (e["first_moved_clock"] >= e["known_clock"]).all()
+
+
+# ---------------------------------------------------------------------------
+# T2: embargo = d is label_clock = clock + d, to the bit
+
+#: The kinds that take both delays.
+BOTH = [k for k in KINDS if k not in NO_LABEL_CLOCK and k != "seqtest"]
+#: The kinds that take a window: under it, ``label_clock`` keeps a row by its
+#: label time and ``embargo`` by its own clock, a delay apart, until task 670.
+WINDOWED = {
+    "ewridge", "lasso", "ew_cov", "expectile", "ew_class", "marginal", "corrchange",
+    "realized", "power_variation", "ddsketch", "ewm_moments", "spectral", "isotonic",
+    "krls", "dependence",
+}  # fmt: skip
+#: The windowed kinds whose window today reads the same either way: the
+#: running-sum models, which cut both at the newest row learned, a delay
+#: behind the row predicted under both delays (TIME-RULES' option A moves
+#: both alike).
+SAME_EITHER_WAY = RUNNING_SUM_WINDOWS
+
+
+def _t2_param(kind: str, window: bool):
+    marks = [] if kind in ESSENTIAL else [pytest.mark.extended(reason="T2 beyond three kinds")]
+    if window and kind not in SAME_EITHER_WAY:
+        marks.append(
+            pytest.mark.xfail(
+                strict=True,
+                reason="PLAN 670: under label_clock a window keeps a row by its label time",
+            )
+        )
+    return pytest.param(kind, window, marks=marks, id=f"{kind}-{'window' if window else 'decay'}")
+
+
+T2_CASES = [_t2_param(k, False) for k in BOTH] + [_t2_param(k, True) for k in BOTH if k in WINDOWED]
+
+
+def windowed(kind: str, window: Any) -> dict:
+    """``kind``'s plainest spec, two features where it reads any, on the
+    clock ``t`` under a window: with a half-life where the window takes one,
+    else an infinite one, else none."""
+    kw: dict[str, Any] = {"targets": ["y"], "features": ["x0", "x1"]}
+    kw.update(MINIMAL[kind])
+    kw = {k: v for k, v in kw.items() if v is not None and k not in ("half_life", "window_rows")}
+    kw.update(clock="t", gap_cap=GAP_CAP, window_size=window)
+    last: ValueError | None = None
+    for decay in ({"half_life": 50.0}, {"half_life": float("inf")}, {}):
+        try:
+            return getattr(rp.spec, kind)("m", **kw, **decay)
+        except ValueError as e:
+            last = e
+    raise AssertionError(f"{kind} takes no window: {last}")
+
+
+def both_delays(spec: dict, embargo: Any, gap: Any) -> tuple[dict, dict]:
+    common = {**spec, "clock": "t", "gap_cap": gap}
+    if common.get("emit_drift"):
+        common["drift_threshold"] = 20.0
+    return {**common, "embargo": embargo}, {**common, "label_clock": "lt"}
+
+
+def same_fields(a: pl.DataFrame, b: pl.DataFrame) -> list[str]:
+    """The fields on which ``a`` and ``b`` part, but ``calibration_wald``:
+    under an ``embargo`` with no ``horizon_rows`` the calibration test reads
+    the embargo as the target's horizon and widens its variance over the
+    residuals within twice it, where a label time tells it no horizon. That
+    is what each says about the target, not when a row is known."""
+    return [
+        f
+        for f in a.columns
+        if not f.startswith("calibration_wald") and not a[f].equals(b[f], null_equal=True)
+    ]
+
+
+@pytest.mark.parametrize(("kind", "window"), T2_CASES)
+def test_t2_embargo_is_a_label_clock_of_one_delay(kind, window):
+    """On a clock of whole numbers, at every kind's fullest (its plainest
+    under a window), every field."""
+    df = frame(kind).with_columns(lt=pl.col("t") + D)
+    spec = windowed(kind, 30.0) if window else full(kind)
+    by_embargo, by_label = both_delays(spec, D, GAP_CAP)
+    assert same_fields(unnest(fit([by_embargo], df)), unnest(fit([by_label], df))) == []
+
+
+TEMPORAL_KINDS = [
+    pytest.param("ewridge", False, id="ewridge-decay"),
+    pytest.param("krls", False, id="krls-decay"),
+    pytest.param("ddsketch", False, id="ddsketch-decay"),
+    pytest.param(
+        "krls",
+        True,
+        id="krls-window",
+        marks=pytest.mark.xfail(
+            strict=True, reason="PLAN 670: under label_clock a window keeps a row by its label time"
+        ),
+    ),
+    pytest.param("ewridge", True, id="ewridge-window"),
+]
+
+
+@pytest.mark.extended(reason="T2 on a temporal clock")
+@pytest.mark.parametrize(("kind", "window"), TEMPORAL_KINDS)
+def test_t2_holds_on_a_temporal_clock(kind, window):
+    start = pl.datetime(2026, 1, 1, time_unit="ns")
+    df = frame(kind).with_columns(
+        t=start + pl.duration(seconds=pl.col("t")),
+        lt=start + pl.duration(seconds=pl.col("t") + D),
+    )
+    kw: dict[str, Any] = {"targets": ["y"], "features": ["x0", "x1"]}
+    kw.update(MINIMAL[kind])
+    kw = {k: v for k, v in kw.items() if v is not None}
+    kw["half_life"] = "50s"
+    if window:
+        kw["window_size"] = "30s"
+        if kind == "krls":  # its window takes no decay beside it
+            kw.pop("half_life")
+    spec = getattr(rp.spec, kind)("m", clock="t", gap_cap="50s", **kw)
+    by_embargo, by_label = both_delays(spec, "5s", "50s")
+    assert same_fields(unnest(fit([by_embargo], df)), unnest(fit([by_label], df))) == []
+
+
+# ---------------------------------------------------------------------------
+# T3: statsmodels' weighted least squares over the rows learned and under
+# window_size old
+
+
+def wls_preds(
+    df: pl.DataFrame, k: np.ndarray, half_life: float, window: float | None, start: int = 40
+) -> tuple[np.ndarray, np.ndarray]:
+    """statsmodels' WLS prediction on each row from ``start``: the rows
+    learned before it (``k <= p``, never itself), under ``window`` old,
+    weighted ``0.5 ** (age / half_life)``, age the clock to the row
+    predicted."""
+    p = df["t"].to_numpy()
+    X = sm.add_constant(df.select("x0", "x1").to_numpy())
+    y = df["y"].to_numpy()
+    rows, out = [], []
+    for s in range(start, len(p)):
+        age = p[s] - p
+        inside = (k <= p[s]) & (np.arange(len(p)) != s) & (np.arange(len(p)) < s + 1)
+        inside &= k <= p[s]
+        if window is not None:
+            inside &= age < window
+        if inside.sum() < 5:
+            continue
+        w = 0.5 ** (age[inside] / half_life)
+        fit_ = sm.WLS(y[inside], X[inside], weights=w).fit()
+        rows.append(s)
+        out.append(float(X[s] @ fit_.params))
+    return np.array(rows), np.array(out)
+
+
+def _t3_param(delay: str, window: bool):
+    if window and delay == "label_clock":
+        mark = pytest.mark.xfail(
+            strict=True, reason="PLAN 670: under label_clock a window keeps a row by its label time"
+        )
+        return pytest.param(delay, window, marks=mark)
+    if window:
+        mark = pytest.mark.xfail(
+            strict=True, reason="PLAN 688: ewridge cuts its window at the newest row learned"
+        )
+        return pytest.param(delay, window, marks=mark)
+    return pytest.param(delay, window)
+
+
+@pytest.mark.parametrize(
+    ("delay", "window"),
+    [_t3_param(d, w) for d in ("none", "embargo", "label_clock") for w in (False, True)],
+)
+def test_t3_ewridge_is_weighted_least_squares_over_the_rows_learned(delay, window):
+    df = base()
+    hl = 25.0
+    spec = rp.spec.ewridge(
+        "m",
+        targets=["y"],
+        features=["x0", "x1"],
+        half_life=hl,
+        ridge=1e-12,
+        max_rows_between_solves=1,
+        **({"window_size": 30.0} if window else {}),
+    )
+    spec = delayed(spec, delay)
+    spec["gap_cap"] = 1e6
+    got = unnest(fit([spec], df))["pred_y"].to_numpy()
+    rows, want = wls_preds(df, known(df, delay), hl, 30.0 if window else None)
+    np.testing.assert_allclose(got[rows], want, rtol=1e-7, atol=1e-9)
+
+
+def test_known_clock_and_label_max_age():
+    """``known_clock`` is the clock plus the embargo, or the label time;
+    ``summary()``'s ``label_max_age`` is the largest age at which a row was
+    learned since the bank was built or loaded, which a ``label_clock``
+    stream's slowest label reaches."""
+    df = base()
+    by_embargo = {**delayed(fullest("ewridge"), "embargo"), "name": "e"}
+    by_label = {**delayed(fullest("ewridge"), "label_clock"), "name": "l"}
+    plain = {**delayed(fullest("ewridge"), "none"), "name": "n"}
+    bank = rp.ModelBank([by_embargo, by_label, plain])
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        out = bank.fit_predict(df)
+    assert (unnest(out, "e")["known_clock"] == df["t"] + D).all()
+    assert (unnest(out, "l")["known_clock"] == df["lt"]).all()
+    assert (unnest(out, "n")["known_clock"] == df["t"]).all()
+    ages = dict(zip(*bank.summary().select("spec", "label_max_age"), strict=True))
+    assert ages["n"] is None
+    # Learned at the first row at or past its known time: at least the
+    # delay, and on this clock (steps of 1 and 7) at most a step more.
+    assert D <= ages["e"] <= D + 7.0
+    slowest = float((df["lt"] - df["t"]).max())
+    assert slowest <= ages["l"] <= slowest + 7.0
+    # Not state: a loaded bank counts from its load.
+    again = rp.ModelBank.load_bytes(bank.save_bytes())
+    assert again.summary()["label_max_age"].null_count() == 3
+
+
+def test_explain_states_each_time():
+    specs = [
+        delayed(
+            rp.spec.ewridge("e", targets=["y"], features=["x0"], half_life=30.0, window_size=60.0),
+            "embargo",
+        ),
+        delayed(rp.spec.krls("k", targets=["y"], features=["x0"], window_size=60.0), "label_clock"),
+        rp.spec.ewridge("n", targets=["y"], features=["x0"], half_life=30.0),
+    ]
+    text = rp.ModelBank(specs).explain()
+    blocks = text.split("\n\n")
+    assert len(blocks) == 3
+    assert 'spec "e" (ewridge), clock "t"' in blocks[0]
+    assert "target known at  t + 5   (embargo)" in blocks[0]
+    assert "cut at the newest row learned" in blocks[0]
+    assert "the row's lt   (label_clock)" in blocks[1]
+    assert "after its label time" in blocks[1]
+    assert "newest row learned" not in blocks[1]
+    assert "the row's place in its group" in blocks[2]
+    assert "right after its own prediction" in blocks[2]
+
+
+def test_the_rules_are_stated_where_users_read_them():
+    """The eight rules for time: in the explanation users read, in the
+    glossary, and in CLAUDE.md."""
+    root = Path(__file__).resolve().parent.parent
+    guide = (root / "docs" / "explanation" / "time-and-decay.md").read_text(encoding="utf-8")
+    for rule in ("Known", "Order", "Decay", "Window", "Weight 0", "Reach", "Breaks", "Floats"):
+        assert f"**{rule}.**" in guide, rule
+    glossary = (root / "docs" / "GLOSSARY.md").read_text(encoding="utf-8")
+    for word in ("**known time**", "**age**", "**pre-target field**", "**post-target field**"):
+        assert word in glossary, word
+    claude = (root / "CLAUDE.md").read_text(encoding="utf-8")
+    assert "Rules for time" in claude

@@ -85,6 +85,7 @@ def test_every_field_gives_its_dtype_and_where_else_it_is_null():
     every field, so no reader has to find out where a field is null by
     running it."""
     from rheon import polars as rp
+    from rheon._times import post_target
 
     sys.path.insert(0, str(REPO / "tests"))
     from test_model_registry import MINIMAL, _build
@@ -98,13 +99,20 @@ def test_every_field_gives_its_dtype_and_where_else_it_is_null():
     sections["the shared fields"] = (shared, _build("ewridge"))
     for name, (section, spec) in sections.items():
         header, rows = _table(section)
-        assert header == "| field | dtype | what it holds | also null |", (name, header)
+        assert header == "| field | dtype | what it holds | also null | known at |", (name, header)
         declared = rp.spec.output_index(spec)
         dtypes = dict(zip(declared["field"], declared["dtype"], strict=True))
+        # PLAN 672: each field is pre-target (known at its row) or
+        # post-target (known at the row's known time), as rheon._times
+        # classes it; tests/test_times_contract.py holds that class to what
+        # a one-row target change moves.
+        kinds = dict(zip(declared["field"], declared["kind"], strict=True))
         for row in rows:
-            assert len(row) == 4 and all(row), (name, row)
+            assert len(row) == 5 and all(row), (name, row)
             field, dtype = row[0].strip("`"), row[1].strip("`")
             assert dtypes[field] == dtype, (name, field, dtype, dtypes[field])
+            known = "the row's known time" if post_target(spec, kinds[field]) else "its row"
+            assert row[4] == known, (name, field, row[4])
 
 
 def test_the_page_names_every_withheld_reason_the_bank_declares():

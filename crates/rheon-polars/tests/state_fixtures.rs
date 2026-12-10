@@ -4557,12 +4557,20 @@ fn same_series(what: &str, got: &Series, want: &Series, tol: f64) {
     // A struct by its fields' names, each field then by its own dtype, so
     // that an enum inside one is read by the rule above.
     if let (DataType::Struct(gf), DataType::Struct(wf)) = (got.dtype(), want.dtype()) {
-        let names = |f: &[Field]| f.iter().map(|f| f.name().clone()).collect::<Vec<_>>();
+        // A kept output has no `known_clock` (task 672).
+        let new = |f: &PlSmallStr| f == "known_clock" && !wf.iter().any(|w| w.name() == f);
+        let names = |f: &[Field]| -> Vec<PlSmallStr> {
+            f.iter()
+                .map(|f| f.name().clone())
+                .filter(|n| !new(n))
+                .collect()
+        };
         assert_eq!(names(gf), names(wf), "{what}: fields");
         assert_eq!(got.len(), want.len(), "{what}: length");
         let (g, w) = (got.struct_().unwrap(), want.struct_().unwrap());
-        for (gf, wf) in g.fields_as_series().iter().zip(w.fields_as_series()) {
-            same_series(&format!("{what}.{}", wf.name()), gf, &wf, tol);
+        let kept = g.fields_as_series().into_iter().filter(|f| !new(f.name()));
+        for (gf, wf) in kept.zip(w.fields_as_series()) {
+            same_series(&format!("{what}.{}", wf.name()), &gf, &wf, tol);
         }
         return;
     }
@@ -5582,10 +5590,11 @@ const CONTINUES_WITHIN: &[Within] = &[
 const COV_FIELDS: &[&str] = &["corr_", "cov_"];
 
 /// The columns a frozen frame has gained since a kept schema: `summary()`'s
-/// counts of labels missing and dropped (schema 67, task 341), which a kept
+/// counts of labels missing and dropped (schema 67, task 341) and
+/// `label_max_age` (task 672), which a kept
 /// fixture's frame was written without. A kept frame takes each from the
 /// current fixture's frame of the same name, where that has it.
-const ADDED_SINCE: &[&str] = &["labels_missing", "labels_dropped"];
+const ADDED_SINCE: &[&str] = &["labels_missing", "labels_dropped", "label_max_age"];
 
 /// `want` with a `corrchange` spec's `flag` (and `n_flagged`) null on every
 /// row where `got`'s `stat` or `crit` is: no verdict where nothing was

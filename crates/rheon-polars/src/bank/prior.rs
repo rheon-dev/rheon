@@ -6,6 +6,7 @@ use polars::prelude::*;
 use polars_arrow::array::Float64Array;
 
 use crate::arrow::ArrowChunk;
+use crate::span::Span;
 use crate::spec::Spec;
 use crate::stream::{ParentCapture, PriorRows, write_ready_coefs};
 
@@ -153,82 +154,143 @@ pub(super) fn resolve_dag(
     Ok(layers)
 }
 
-/// Enforce that `parent` cannot leak future targets into `child` when `child`
-/// delays target availability via `embargo` or `label_clock`: the parent's
-/// delay must be at least the child's, in the same units on the same clock,
-/// and without a clock, where an embargo counts the rows of its spec's group,
-/// a parent pooled over a grouped child's groups (or grouped by another key)
-/// would count rows that pass sooner ([`row_embargo_passes_sooner`]), the
-/// rule [`check_compare_causality`] applies to a `seqtest`'s sides.
-fn check_delay_causality(child: &Spec, parent: &Spec) -> Result<(), String> {
-    if let Some(cl) = &child.label_clock {
-        let same_label = parent
+/// Where one spec's known time could fall before another's, the first
+/// thing found ([`known_no_earlier`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Earlier {
+    /// `earlier` reads a `label_clock` that `later` does not share, on the
+    /// same clock.
+    LabelClock,
+    /// `earlier` has an `embargo` and `later` none.
+    NoEmbargo,
+    /// Both have an `embargo`, on different clocks.
+    Clock,
+    /// One `embargo` is a duration and the other a number.
+    Units,
+    /// `later`'s `embargo` is the shorter.
+    Shorter,
+    /// Both count an `embargo` in rows, and `later`'s rows pass sooner
+    /// ([`row_embargo_passes_sooner`]).
+    RowsPassSooner,
+}
+
+/// The one rule for a spec that reads another (task 672; TIME-RULES rules 1
+/// and 8): a number built from a target reaches its reader no earlier than
+/// every spec involved says the target is known. Each reading takes it at
+/// one spec's known time, so that spec, `later`, must know every row's
+/// target at or after `earlier` does: a `prior_from` parent hands its
+/// coefficients over as it learns, so it is `later` and the child
+/// `earlier`; a `seqtest` counts a side's residual when it learns it
+/// itself, so the test is `later` and the side `earlier`.
+///
+/// Known times are compared through their delays, as differences of clock
+/// values, never as sums: an `embargo` against an `embargo` on the same
+/// clock, a duration's integer nanoseconds against the other's, and a
+/// `label_clock` only against the same column, since two columns of label
+/// times cannot be compared before the rows arrive.
+fn known_no_earlier(later: &Spec, earlier: &Spec) -> Result<(), Earlier> {
+    if let Some(el) = &earlier.label_clock {
+        let same = later
             .label_clock
             .as_ref()
-            .is_some_and(|pl| pl.column() == cl.column());
-        if !same_label || parent.clock != child.clock {
-            return Err(format!(
-                "spec {:?}: child uses label_clock={:?} (clock={:?}), but prior_from={:?} uses \
-                 label_clock={:?} (clock={:?}), which would leak future targets into the child. \
-                 Give both specs the same clock and label_clock.",
-                child.name,
-                cl.column(),
-                child.clock,
-                parent.name,
-                parent.label_clock.as_ref().map(|l| l.column()),
-                parent.clock
-            ));
+            .is_some_and(|ll| ll.column() == el.column());
+        if !same || later.clock != earlier.clock {
+            return Err(Earlier::LabelClock);
         }
     }
-    if let Some(ce) = &child.embargo {
-        let Some(pe) = &parent.embargo else {
-            return Err(format!(
-                "spec {:?}: child sets embargo={ce}, but prior_from={:?} has no embargo, which \
-                 would leak future targets into the child. Give {:?} embargo >= {ce} on the same \
-                 clock.",
-                child.name, parent.name, parent.name
-            ));
-        };
-        if parent.clock != child.clock {
-            return Err(format!(
-                "spec {:?}: child sets embargo={ce} on clock={:?}, but prior_from={:?} uses \
-                 clock={:?}. Give parent and child the same clock column so their embargoes can \
-                 be compared.",
-                child.name, child.clock, parent.name, parent.clock
-            ));
-        }
-        if pe.is_duration() != ce.is_duration() {
-            return Err(format!(
-                "spec {:?}: child embargo={ce} and prior_from={:?} embargo={pe} use incompatible \
-                 units. Give both embargoes in the same units.",
-                child.name, parent.name
-            ));
-        }
-        if pe.value() < ce.value() {
-            return Err(format!(
-                "spec {:?}: child sets embargo={ce}, but prior_from={:?} has shorter \
-                 embargo={pe}, which would leak future targets into the child. Increase {:?}'s \
-                 embargo to at least {ce}.",
-                child.name, parent.name, parent.name
-            ));
-        }
-        if row_embargo_passes_sooner(child, parent) {
-            return Err(format!(
-                "spec {:?}: child sets embargo={ce} in rows of its group {:?}, but \
-                 prior_from={:?} counts its embargo in rows of {}, which pass sooner, so the \
-                 parent would learn a target before the child may and pass it on in its \
-                 coefficients. Give {:?} group={:?}, or give both specs a clock and the \
-                 embargo in its units.",
-                child.name,
-                child.group.as_deref().unwrap_or_default(),
-                parent.name,
-                rows_counted_by(parent),
-                parent.name,
-                child.group.as_deref().unwrap_or_default()
-            ));
-        }
+    let Some(ee) = &earlier.embargo else {
+        return Ok(());
+    };
+    let Some(le) = &later.embargo else {
+        return Err(Earlier::NoEmbargo);
+    };
+    if later.clock != earlier.clock {
+        return Err(Earlier::Clock);
+    }
+    if le.is_duration() != ee.is_duration() {
+        return Err(Earlier::Units);
+    }
+    if shorter_delay(le, ee) {
+        return Err(Earlier::Shorter);
+    }
+    if row_embargo_passes_sooner(earlier, later) {
+        return Err(Earlier::RowsPassSooner);
     }
     Ok(())
+}
+
+/// Whether delay `a` is shorter than delay `b`, two of one kind: two
+/// durations by their integer nanoseconds, two numbers as numbers.
+fn shorter_delay(a: &Span, b: &Span) -> bool {
+    match (a, b) {
+        (Span::Duration(a), Span::Duration(b)) => a.nanos < b.nanos,
+        _ => a.value() < b.value(),
+    }
+}
+
+/// [`known_no_earlier`] for a `prior_from` edge: the parent learns each
+/// target no earlier than the child may use it.
+fn check_delay_causality(child: &Spec, parent: &Spec) -> Result<(), String> {
+    let Err(why) = known_no_earlier(parent, child) else {
+        return Ok(());
+    };
+    let (c, p) = (&child.name, &parent.name);
+    Err(match why {
+        Earlier::LabelClock => format!(
+            "spec {c:?}: child uses label_clock={:?} (clock={:?}), but prior_from={p:?} uses \
+             label_clock={:?} (clock={:?}), which would leak future targets into the child. \
+             Give both specs the same clock and label_clock.",
+            child.label_clock.as_ref().map_or("", |l| l.column()),
+            child.clock,
+            parent.label_clock.as_ref().map(|l| l.column()),
+            parent.clock
+        ),
+        Earlier::NoEmbargo => format!(
+            "spec {c:?}: child sets embargo={}, but prior_from={p:?} has no embargo, which \
+             would leak future targets into the child. Give {p:?} embargo >= {} on the same \
+             clock.",
+            shown_span(&child.embargo),
+            shown_span(&child.embargo)
+        ),
+        Earlier::Clock => format!(
+            "spec {c:?}: child sets embargo={} on clock={:?}, but prior_from={p:?} uses \
+             clock={:?}. Give parent and child the same clock column so their embargoes can \
+             be compared.",
+            shown_span(&child.embargo),
+            child.clock,
+            parent.clock
+        ),
+        Earlier::Units => format!(
+            "spec {c:?}: child embargo={} and prior_from={p:?} embargo={} use \
+             incompatible units. Give both embargoes in the same units.",
+            shown_span(&child.embargo),
+            shown_span(&parent.embargo)
+        ),
+        Earlier::Shorter => format!(
+            "spec {c:?}: child sets embargo={}, but prior_from={p:?} has shorter \
+             embargo={}, which would leak future targets into the child. Increase {p:?}'s \
+             embargo to at least {}.",
+            shown_span(&child.embargo),
+            shown_span(&parent.embargo),
+            shown_span(&child.embargo)
+        ),
+        Earlier::RowsPassSooner => format!(
+            "spec {c:?}: child sets embargo={} in rows of its group {:?}, but \
+             prior_from={p:?} counts its embargo in rows of {}, which pass sooner, so the \
+             parent would learn a target before the child may and pass it on in its \
+             coefficients. Give {p:?} group={:?}, or give both specs a clock and the \
+             embargo in its units.",
+            shown_span(&child.embargo),
+            child.group.as_deref().unwrap_or_default(),
+            rows_counted_by(parent),
+            child.group.as_deref().unwrap_or_default()
+        ),
+    })
+}
+
+/// A spec's `embargo` as a message shows it.
+fn shown_span(span: &Option<Span>) -> String {
+    span.as_ref().map(Span::to_string).unwrap_or_default()
 }
 
 /// Whether `counting`'s row embargo can pass before `waiting`'s does when
@@ -255,77 +317,63 @@ fn rows_counted_by(spec: &Spec) -> String {
 /// `label_clock` that residual needs a label nobody running live has yet:
 /// counting it at the row lets the test cross earlier than a live run could
 /// act on. The test's own `embargo` / `label_clock` holds each trial until
-/// its release, so it must delay at least as long as the side does -- the
-/// `prior_from` rule ([`check_delay_causality`]) with the reader and the
-/// upstream exchanged, since there the reader learns and here it counts.
+/// its release, so it must delay at least as long as the side does:
+/// [`known_no_earlier`] with the test as the later spec.
 fn check_compare_causality(test: &Spec, role: &str, name: &str, side: &Spec) -> Result<(), String> {
+    let Err(why) = known_no_earlier(test, side) else {
+        return Ok(());
+    };
     let t = &test.name;
-    if let Some(sl) = &side.label_clock {
-        let same_label = test
-            .label_clock
-            .as_ref()
-            .is_some_and(|tl| tl.column() == sl.column());
-        if !same_label || side.clock != test.clock {
-            return Err(format!(
-                "spec {t:?}: seqtest {role} = {name:?} uses label_clock={:?} (clock={:?}), so its \
-                 residual on a row needs a label that arrives only at that label time, but {t:?} \
-                 uses label_clock={:?} (clock={:?}) and would count the trial before then, \
-                 earlier than a live run could act on it. Give {t:?} label_clock={:?} and \
-                 clock={:?}, as {name:?} has.",
-                sl.column(),
+    let se = shown_span(&side.embargo);
+    let te = shown_span(&test.embargo);
+    Err(match why {
+        Earlier::LabelClock => {
+            let sl = side.label_clock.as_ref().map_or("", |l| l.column());
+            format!(
+                "spec {t:?}: seqtest {role} = {name:?} uses label_clock={sl:?} (clock={:?}), so \
+                 its residual on a row needs a label that arrives only at that label time, but \
+                 {t:?} uses label_clock={:?} (clock={:?}) and would count the trial before \
+                 then, earlier than a live run could act on it. Give {t:?} label_clock={sl:?} \
+                 and clock={:?}, as {name:?} has.",
                 side.clock,
                 test.label_clock.as_ref().map(|l| l.column()),
                 test.clock,
-                sl.column(),
                 side.clock
-            ));
+            )
         }
-    }
-    if let Some(se) = &side.embargo {
-        let Some(te) = &test.embargo else {
-            return Err(format!(
-                "spec {t:?}: seqtest {role} = {name:?} sets embargo={se}, so its residual on a \
-                 row needs a label released only {se} later, but {t:?} has no embargo and would \
-                 count the trial at the row, earlier than a live run could act on it. Set \
-                 {t:?}'s embargo to at least {se}, on the same clock as {name:?}."
-            ));
-        };
-        if side.clock != test.clock {
-            return Err(format!(
-                "spec {t:?}: seqtest {role} = {name:?} sets embargo={se} on clock={:?}, but \
-                 {t:?} uses clock={:?}, so the two delays cannot be compared. Give {t:?} the \
-                 clock of {name:?} and an embargo of at least {se}.",
-                side.clock, test.clock
-            ));
-        }
-        if te.is_duration() != se.is_duration() {
-            return Err(format!(
-                "spec {t:?}: embargo={te} and seqtest {role} = {name:?}'s embargo={se} use \
-                 incompatible units. Give {t:?} an embargo of at least {se}, in the same units."
-            ));
-        }
-        if te.value() < se.value() {
-            return Err(format!(
-                "spec {t:?}: seqtest {role} = {name:?} sets embargo={se}, but {t:?} has the \
-                 shorter embargo={te} and would count each trial before its label is released, \
-                 earlier than a live run could act on it. Set {t:?}'s embargo to at least {se}."
-            ));
-        }
+        Earlier::NoEmbargo => format!(
+            "spec {t:?}: seqtest {role} = {name:?} sets embargo={se}, so its residual on a \
+             row needs a label released only {se} later, but {t:?} has no embargo and would \
+             count the trial at the row, earlier than a live run could act on it. Set \
+             {t:?}'s embargo to at least {se}, on the same clock as {name:?}."
+        ),
+        Earlier::Clock => format!(
+            "spec {t:?}: seqtest {role} = {name:?} sets embargo={se} on clock={:?}, but \
+             {t:?} uses clock={:?}, so the two delays cannot be compared. Give {t:?} the \
+             clock of {name:?} and an embargo of at least {se}.",
+            side.clock, test.clock
+        ),
+        Earlier::Units => format!(
+            "spec {t:?}: embargo={te} and seqtest {role} = {name:?}'s embargo={se} use \
+             incompatible units. Give {t:?} an embargo of at least {se}, in the same units."
+        ),
+        Earlier::Shorter => format!(
+            "spec {t:?}: seqtest {role} = {name:?} sets embargo={se}, but {t:?} has the \
+             shorter embargo={te} and would count each trial before its label is released, \
+             earlier than a live run could act on it. Set {t:?}'s embargo to at least {se}."
+        ),
         // Without a clock an embargo counts the group's rows: a test pooled
         // over a side's groups would count bank rows and release early.
-        if row_embargo_passes_sooner(side, test) {
-            return Err(format!(
-                "spec {t:?}: seqtest {role} = {name:?} sets embargo={se} in rows of its group \
-                 {:?}, but {t:?} counts its embargo in rows of {}, which pass sooner, so it \
-                 would count a trial before its label is released. Give {t:?} group={:?}, or \
-                 give both specs a clock and the embargo in its units.",
-                side.group.as_deref().unwrap_or_default(),
-                rows_counted_by(test),
-                side.group.as_deref().unwrap_or_default()
-            ));
-        }
-    }
-    Ok(())
+        Earlier::RowsPassSooner => format!(
+            "spec {t:?}: seqtest {role} = {name:?} sets embargo={se} in rows of its group \
+             {:?}, but {t:?} counts its embargo in rows of {}, which pass sooner, so it \
+             would count a trial before its label is released. Give {t:?} group={:?}, or \
+             give both specs a clock and the embargo in its units.",
+            side.group.as_deref().unwrap_or_default(),
+            rows_counted_by(test),
+            side.group.as_deref().unwrap_or_default()
+        ),
+    })
 }
 
 /// Extract a dynamic `coef_prior` `List(Float64)` column into `PriorRows` in

@@ -163,6 +163,24 @@ runs both tiers, but a plain `cargo test` skips the extended Rust tests
    `a` and `b` are both 0/0. Guard every such division; an unguarded one poisons the state
    with a NaN that never washes out.
 
+- **Rules for time** (PLAN 672; `docs/records/TIME-RULES.md`; stated for users in
+  `docs/explanation/time-and-decay.md`). A row has a predict time `p` (its clock), a known
+  time `k` (`p`, `p + embargo`, or its `label_clock` value) and a learn time (just before
+  the first row of weight above 0 at or after `k` is predicted). Age is `p(s) - p(r)`,
+  each step at most `gap_cap`. (1) Known: a prediction uses only learned rows, none
+  learned before its `k`, a `k` equal to the predicted `p` counts, a row's own target
+  never. (2) Order: learned by `k`, ties in arrival order. (3) Decay:
+  `weight * 0.5 ** (age / half_life)`; `weight_sum` leaves out the shared age. (4) Window:
+  learned rows of age under `window_size` (`<=` under `closed="both"`); empty withholds
+  with a reason. (5) Weight 0: predicted, teaches nothing, releases no held row, moves no
+  clock. (6) Reach: `holt`/`kalman` forecast from the newest learned row's `p`.
+  (7) Breaks: a fit keeps what it learned; lags and window operators start over.
+  (8) Floats: a delay is checked as a difference, never `p + delay`. A spec that reads
+  another (`prior_from`, `seqtest`) has a known time at or after its source's. Every
+  output field is pre-target or post-target (`docs/OUTPUTS.md`).
+  `tests/test_times_contract.py` holds T1-T3; its strict xfails name the departures
+  still open (688: running-sum windows cut at the newest learned row; 670: windows
+  under `label_clock` keep a row by its label time).
 - **State stays bounded, of reasonable size, and the fit stays one pass** (the user,
   2026-11-20). New state is fine, log results included, while its size is bounded by
   the model's shape or a window, never by the stream's length, and stays reasonable.

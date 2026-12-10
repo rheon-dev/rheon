@@ -2197,12 +2197,14 @@
   __reduce__(self, /)
   audit(self, spec: 'str | int | None' = None, group: 'str | Iterable[str | None] | None' = None, *, table: "Literal['columns', 'pairs', 'clock']" = 'columns', pooled: 'bool' = False) -> 'pl.DataFrame'
   check(self, spec: 'str | int | None' = None, group: 'str | Iterable[str | None] | None' = None) -> 'pl.DataFrame'
+  check_lookahead(self, frame: 'pl.DataFrame | pl.LazyFrame', *, n: 'int' = 20, seed: 'int | None' = 0) -> 'pl.DataFrame'
   closed_groups(self, spec: 'str | int | None' = None, *, drop: 'bool' = True) -> 'pl.DataFrame'
   coef(self, spec: 'str | int | None' = None, group: 'str | Iterable[str | None] | None' = None) -> 'pl.DataFrame'
   dependence(self, spec: 'str | int', group: 'str | Iterable[str | None] | None' = None) -> 'pl.DataFrame'
   describe(self, spec: 'str | int | None' = None, group: 'str | Iterable[str | None] | None' = None) -> 'pl.DataFrame'
   drain_to(self, clock: 'float | int | datetime.datetime | datetime.date | datetime.timedelta', *, spec: 'str | int | None' = None, group: 'str | Iterable[str | None] | None' = None) -> 'int'
   drop_groups(self, keys: 'str | Iterable[str | None]', spec: 'str | int | None' = None) -> 'int'
+  explain(self) -> 'str'
   fit(self, batches: 'pl.LazyFrame | pl.DataFrame | Iterable[pl.DataFrame]', *, closed_groups: 'str | os.PathLike[str] | None' = None, chunk_size: 'int | None' = None) -> 'None'
   fit_predict(self, df: 'pl.DataFrame') -> 'pl.DataFrame'
   fit_predict_arrow(self, df: 'pl.DataFrame') -> 'list[ArrowStruct]'  # unstable
@@ -2265,6 +2267,7 @@
     refit_given_up: Int64
     labels_missing: Int64
     labels_dropped: Int64
+    label_max_age: Float64
     settled_frac: Float64
     weight_sum_settled: Float64
     error_inflation: Float64
@@ -3204,6 +3207,7 @@
     pred_z__averaged: f64
     scored_clock: clock
     learned_clock: clock
+    known_clock: clock
   float rendering at the extremes:
     pred_y__r1e-300@h100: f64
     resid_y__r1e-300@h100: f64

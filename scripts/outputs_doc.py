@@ -27,6 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tests"))
 
 
 from rheon import polars as rp  # noqa: E402
+from rheon._times import post_target  # noqa: E402
 from test_model_registry import MINIMAL, _build  # noqa: E402
 
 #: The keywords `_build` gives every model before `MINIMAL`'s own.
@@ -999,10 +1000,20 @@ CLOCK_FIELDS: list[tuple[str, str, str]] = [
         "the same type: under an `embargo`, at least the delay behind `scored_clock`",
         "before the first row learned, and after a reset",
     ),
+    (
+        "known_clock",
+        "the clock from which the row's target may be used, in the same type: `scored_clock` "
+        "with no delay, plus the `embargo` under one, or the row's `label_clock` value; on a "
+        "temporal clock, rounded up to the column's unit",
+        "on a formula target, which is known from rows after its own, and on `predict`",
+    ),
 ]
 
 #: The header of every field table on the page.
-FIELD_HEAD = ("field", "dtype", "what it holds", "also null")
+FIELD_HEAD = ("field", "dtype", "what it holds", "also null", "known at")
+
+#: The *known at* cell of a pre-target and a post-target field.
+PRE_TARGET, POST_TARGET = "its row", "the row's known time"
 
 
 def dtypes(spec: dict) -> dict[str, str]:
@@ -1011,10 +1022,20 @@ def dtypes(spec: dict) -> dict[str, str]:
     return dict(zip(index["field"], index["dtype"], strict=True))
 
 
+def known_at(spec: dict) -> dict[str, str]:
+    """Each field's *known at* cell: whether it reads its row's target."""
+    index = rp.spec.output_index(spec)
+    return {
+        f: POST_TARGET if post_target(spec, k) else PRE_TARGET
+        for f, k in zip(index["field"], index["kind"], strict=True)
+    }
+
+
 def field_rows(rows: list[tuple[str, str, str]], spec: dict) -> list[tuple[str, ...]]:
-    """`(field, holds, also null)` rows with the dtype `spec` declares for each."""
-    declared = dtypes(spec)
-    return [(f"`{f}`", f"`{declared[f]}`", holds, null) for f, holds, null in rows]
+    """`(field, holds, also null)` rows with the dtype `spec` declares for
+    each, and when it is known."""
+    declared, known = dtypes(spec), known_at(spec)
+    return [(f"`{f}`", f"`{declared[f]}`", holds, null, known[f]) for f, holds, null in rows]
 
 
 #: The specs the two tables of fields that are not one model's take their
@@ -1181,7 +1202,7 @@ ROLE_INDEX: list[tuple[str, str, str]] = [
     (
         "**Readiness and withholding**",
         "`weight_sum`, `settled_frac`, `withheld_reason`, `support_coef`, "
-        "`weight_sum_<t>`, `scored_clock`, `learned_clock`",
+        "`weight_sum_<t>`, `scored_clock`, `learned_clock`, `known_clock`",
         "[Fields most models write](#fields-most-models-write) and "
         "[What is not listed](#what-is-not-listed)",
     ),
@@ -1273,6 +1294,21 @@ whose outputs a gate held back, or whose fit cannot be trusted there.
 table's last column, *also null*, says where a field is null besides a
 skipped row, and *withheld* there means such a row.
 
+## When a field is known
+
+**Each table's last column, *known at*, says from when a field may be
+used.** A field known at *its row* uses nothing from the row's own target:
+a prediction, an interval, `weight_sum`, a diagnostic of the fit as it
+stood. It may be read on the row, as an input to a decision made there. A
+field known at *the row's known time* reads the row's target: a residual
+and what is formed from it (`zscore`, `pit`, a log score), or a fit written
+after the row is learned (`coef`, `se_coef`). Its value on a row is not
+available until the target is, which is the row's clock with no delay, its
+clock plus the `embargo`, or its `label_clock` value; a model fed it as a
+feature of the same row would read the future. `emit_clocks` writes that
+time as `known_clock`. A model with no target writes only fields known at
+its row.
+
 ## Fields most models write
 
 Four fields appear in nearly every model's table, and are defined here once:
@@ -1289,7 +1325,7 @@ the docs set it:
 
 {table(("the switch", "where the docs show it"), OPTIONAL)}
 
-`emit_clocks` is the one switch every model takes, and it adds two fields:
+`emit_clocks` is the one switch every model takes, and it adds three fields:
 
 {table(FIELD_HEAD, field_rows(CLOCK_FIELDS, CLOCK_SPEC))}
 """
@@ -1448,25 +1484,28 @@ def main() -> None:
                 print(f"{STATE_ONLY[name]}\n")
             print(f"The fields of `{call(name)}`:\n")
             rows = []
+            known = known_at(spec)
             for f, dtype in declared.items():
                 s = stem(f, targets, features, terms)
                 null = ALSO_NULL_BY_MODEL.get((name, s), ALSO_NULL.get(s, "**undocumented**"))
                 meaning = MEANING_BY_MODEL.get((name, s), MEANING.get(s, "**undocumented**"))
-                rows.append((f"`{f}`", f"`{dtype}`", meaning, null))
+                rows.append((f"`{f}`", f"`{dtype}`", meaning, null, known[f]))
             print(table(FIELD_HEAD, rows))
             if name in SWITCHED:
                 switch, extra = SWITCHED[name]
                 kw = {**BASE_KWARGS, **MINIMAL[name], **extra}
-                more = dtypes(
-                    getattr(rp.spec, name)("m", **{k: v for k, v in kw.items() if v is not None})
+                switched = getattr(rp.spec, name)(
+                    "m", **{k: v for k, v in kw.items() if v is not None}
                 )
+                more, known = dtypes(switched), known_at(switched)
                 rows = []
                 for f, dtype in more.items():
                     if f in declared:
                         continue
                     s = stem(f, targets, features, terms)
                     null = ALSO_NULL.get(s, "**undocumented**")
-                    rows.append((f"`{f}`", f"`{dtype}`", MEANING.get(s, "**undocumented**"), null))
+                    meaning = MEANING.get(s, "**undocumented**")
+                    rows.append((f"`{f}`", f"`{dtype}`", meaning, null, known[f]))
                 print(f"\nUnder `{switch}`, it also writes:\n")
                 print(table(FIELD_HEAD, rows))
 
