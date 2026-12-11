@@ -446,7 +446,7 @@ impl Stream {
         pi: usize,
     ) -> Vec<(String, u64)> {
         let mut out: Vec<(String, u64)> = Vec::new();
-        let labels = self.decays.len() > 1;
+        let labels = self.shared.decays.len() > 1;
         for (i, t) in traces.iter().enumerate() {
             let Some(p) = t.get(pi) else { continue };
             let which = if labels {

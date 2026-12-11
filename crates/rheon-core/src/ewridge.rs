@@ -787,7 +787,7 @@ pub struct EwRidge {
     /// keys). The positional form, `rmp_serde::to_vec`, is not supported
     /// (`crate::State`).
     #[serde(default)]
-    win: Option<Windowed>,
+    win: Option<Box<Windowed>>,
     /// Posterior precision and covariance kept from the last evidence solve
     /// when `cfg.evidence.is_some()`; `None` otherwise (zero bytes serialized
     /// when off). Boxed so plain fits pay one pointer (8 B).
@@ -1237,10 +1237,10 @@ impl EwRidge {
         let slow = cfg.session_shrink.map(|_| Box::new(acc()));
         let cadence = crate::Cadence::of(cfg.window_every, cfg.max_rows_between_snapshots);
         let win = match cfg.window {
-            Some(w) => Some(Windowed {
+            Some(w) => Some(Box::new(Windowed {
                 clock: 0.0,
                 snaps: crate::Snapshots::with_cadence(w, cadence)?,
-            }),
+            })),
             None => None,
         };
         let evidence = cfg
@@ -1404,6 +1404,22 @@ impl EwRidge {
 
     pub fn cfg(&self) -> &EwRidgeCfg {
         &self.cfg
+    }
+
+    /// The configuration as this model holds it, shared with every model
+    /// built on it ([`Self::new_shared`]).
+    pub fn cfg_shared(&self) -> &Arc<EwRidgeCfg> {
+        &self.cfg
+    }
+
+    /// Hold `cfg` in place of this model's own configuration, which the
+    /// caller has found equal to it to the bit: the models of one spec's
+    /// groups then hold one copy where each held its own, about 400 bytes
+    /// a group (PLAN 665). A setter that changes the configuration later
+    /// copies it first (`Arc::make_mut`), so no other model sees the change.
+    pub fn adopt_cfg(&mut self, cfg: Arc<EwRidgeCfg>) {
+        debug_assert!(*self.cfg == *cfg, "an equal configuration");
+        self.cfg = cfg;
     }
 
     /// Borrow the underlying accumulators for an exact shard merge, refusing

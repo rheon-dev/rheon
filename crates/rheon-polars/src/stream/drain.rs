@@ -141,7 +141,7 @@ impl Stream {
             let (adv, stamp) =
                 self.persisted
                     .clock
-                    .advance_clock_skipped(cfg, &self.exact_caps, clock);
+                    .advance_clock_skipped(cfg, &self.shared.exact_caps, clock);
             self.persisted.held_break.capped |= adv.capped;
             (stamp, adv.stamp)
         };
@@ -157,12 +157,12 @@ impl Stream {
             let learned = self
                 .persisted
                 .label_learned
-                .get_or_insert_with(ClockState::new);
+                .get_or_insert_with(Box::default);
             Self::release_labels_at(
                 clock,
                 usize::MAX,
                 cfg,
-                &self.exact_caps,
+                &self.shared.exact_caps,
                 learned,
                 &mut self.persisted.label_newest,
                 (
@@ -178,6 +178,7 @@ impl Stream {
             while let Some(row) = self.persisted.pending.pop_front_if(|r| {
                 r.resolved
                     && self
+                        .shared
                         .embargo
                         .is_none_or(|e| e.passed(now_elapsed, r.arrived))
             }) {
@@ -252,7 +253,8 @@ impl Stream {
         // `process_chunk`, with zero output rows (`ChunkOut::empty()`).
         let drift_resets = spec.drift_action.as_deref() == Some("reset");
         let coupled = !self.persisted.drift.is_empty() && drift_resets;
-        let min_weight = std::mem::take(&mut self.min_weight);
+        let shared = Arc::clone(&self.shared);
+        let min_weight = shared.min_weight.as_slice();
         let mut out = ChunkOut::new(spec, self.n_models(), self.n_slots(), 0);
         let features = FeatureRows::pooled();
         let targets: [Vec<f64>; 0] = [];
@@ -271,12 +273,14 @@ impl Stream {
         });
 
         let inherited = self.inherited(spec);
+        let mut lease = scratch_pool::Lease::take(self.models.len(), &mut self.read_copies);
         let models = self.models.iter_mut().map(|(_, m)| ModelRef::learn(m));
         let rings = self
             .persisted
             .resid_win
             .iter_mut()
-            .map(|r| r.as_mut().map(SpreadRef::Learn));
+            .map(|r| r.as_mut().map(SpreadRef::Learn))
+            .chain(std::iter::repeat_with(|| None));
         let diag = Diagnostics {
             resid_var: &mut self.persisted.resid_var,
             resid_w: &mut self.persisted.resid_w,
@@ -290,7 +294,7 @@ impl Stream {
             conformal_multi: &mut self.persisted.conformal_multi,
             conformal_p: &mut self.persisted.conformal_p,
             checks: &mut self.persisted.checks,
-            scratch: &mut self.scratch,
+            scratch: lease.sets(),
             score_pred: &mut self.persisted.score_pred,
             decay_time: &mut self.persisted.decay_time,
             restarted: &mut self.persisted.restarted,
@@ -308,8 +312,8 @@ impl Stream {
             spec,
             models,
             rings,
-            &self.decays,
-            &self.check_cfgs,
+            &shared.decays,
+            &shared.check_cfgs,
             diag,
             &mut out,
             0,
@@ -335,7 +339,7 @@ impl Stream {
                         &features,
                         &targets,
                         &released,
-                        &min_weight,
+                        min_weight,
                         single_reset,
                         None,
                         &front_cuts,
@@ -364,7 +368,7 @@ impl Stream {
                         &features,
                         &targets,
                         &released,
-                        &min_weight,
+                        min_weight,
                         false,
                         None,
                         &front_cuts,
@@ -387,7 +391,7 @@ impl Stream {
                     &features,
                     &targets,
                     &released,
-                    &min_weight,
+                    min_weight,
                     false,
                     None,
                     &front_cuts,
@@ -408,7 +412,7 @@ impl Stream {
                 &features,
                 &targets,
                 &released,
-                &min_weight,
+                min_weight,
                 drift_resets,
                 Some(&mut fired),
                 &front_cuts,
@@ -423,7 +427,7 @@ impl Stream {
             Vec::new()
         };
         drop(built);
-        self.min_weight = min_weight;
+        lease.give_back(&mut self.read_copies);
         if follow.trace {
             self.read_counter(spec, &traces, &follow.held, &plans);
         }

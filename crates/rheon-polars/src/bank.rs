@@ -1152,7 +1152,8 @@ fn process<'s>(
                     let held = stream.take_notices(spec);
                     let held_skipped = stream.take_skipped_step_back();
                     let noted = stream.held_noted;
-                    *stream = Stream::new_for(spec, crate::stream::draw_group_hash(spec, key))
+                    let gh = crate::stream::draw_group_hash(spec, key);
+                    *stream = Stream::new_shared(spec, gh, &derived[si].shared)
                         .expect("the spec built this stream once");
                     stream.held_noted = noted;
                     stream.carry_notices(held);
@@ -2266,6 +2267,8 @@ pub struct SpecDerived {
     /// Whether the spec's refit reservations are returned as each group's
     /// refit runs ([`refit_release::returns_reservations`]).
     returns_reservations: bool,
+    /// What every stream of the spec reads alike, built once (PLAN 665).
+    shared: std::sync::Arc<crate::stream::StreamShared>,
 }
 
 impl SpecDerived {
@@ -2304,6 +2307,7 @@ impl SpecDerived {
             prior_parent: None,
             is_prior_parent: false,
             returns_reservations: false,
+            shared: crate::stream::StreamShared::of(spec).expect("validated"),
         }
     }
 }
@@ -3821,9 +3825,9 @@ impl Bank {
                     Some(at) => at,
                     None => {
                         let key = raw.to_key();
-                        let mut stream =
-                            Stream::new_for(spec, crate::stream::draw_group_hash(spec, &key))
-                                .map_err(|e| polars_err!(ComputeError: "{}", e))?;
+                        let gh = crate::stream::draw_group_hash(spec, &key);
+                        let mut stream = Stream::new_shared(spec, gh, &self.derived[si].shared)
+                            .map_err(|e| polars_err!(ComputeError: "{}", e))?;
                         if stream.refit_reservation() == 0 {
                             refit_off_by_default(
                                 spec,
@@ -5373,7 +5377,9 @@ impl Bank {
                     let prefix = format!("state file: spec {:?}{group}", spec.name);
                     format!("{prefix}: {e}")
                 };
-                let mut stream = Stream::restore_owned_for(&bank.specs[si], gh, st).map_err(at)?;
+                let shared = &bank.derived[si].shared;
+                let mut stream =
+                    Stream::restore_owned_shared(&bank.specs[si], gh, st, shared).map_err(at)?;
                 // Before 73 a window under `label_clock` was keyed by label
                 // time: its outputs are withheld until those entries have
                 // left it (PLAN 670's transition; rule 5's fifty-eighth

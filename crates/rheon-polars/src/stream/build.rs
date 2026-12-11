@@ -243,6 +243,21 @@ pub(super) fn build_one_for(
     Ok(m)
 }
 
+/// Each model instance's spread ring ([`resid_window`]), or no list at all
+/// where the spec keeps none: a list of `None` held 528 bytes an instance,
+/// in room for four, in every group of a spec without a window (PLAN 665).
+/// The runs read a missing entry as `None`.
+pub(super) fn resid_windows(spec: &Spec, n: usize) -> Result<Vec<Option<ResidWindow>>, String> {
+    if resid_window(spec)?.is_none() {
+        return Ok(Vec::new());
+    }
+    let mut rings = Vec::with_capacity(n);
+    for _ in 0..n {
+        rings.push(resid_window(spec)?);
+    }
+    Ok(rings)
+}
+
 /// The ring a windowed spread is cut from (review 2026-09-12, S1), for a
 /// windowed model that predicts a target, when anything reads the spread:
 /// the output fields, the ranking of `emit_selected` and `emit_averaged`,

@@ -135,7 +135,7 @@ impl EwRidge {
             target_min_weight: self.target_min_weight.clone(),
             min_weight_output_only: self.min_weight_output_only,
             first_period_by_share: self.first_period_by_share,
-            win: Some(Windowed { clock, snaps }),
+            win: Some(Box::new(Windowed { clock, snaps })),
             evidence: self.evidence.clone(),
             dynamic_prior: self.dynamic_prior.clone(),
             fit_age: self.fit_age,

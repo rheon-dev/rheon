@@ -263,6 +263,24 @@ functions or window operators, outside the `Moves:` grammar.
   `19.9%` faster) while leaving every output bit and every serialized
   state file unchanged (`SCHEMA_VERSION` remains `73`).
 
+- **A group of a grouped bank holds about 45% less memory** (PLAN 665,
+  the bank's part). Five changes, none of which moves an output bit or a
+  state file's byte: a spec without a spread ring keeps no list of empty
+  rings, which held 2,112 bytes a group; the row scratch a run reads (688
+  bytes an instance and the buffers it grew) is lent by the thread that runs
+  the group, not kept by every group, with a read's window copy handed back
+  to its group; the two clocks only a drift reset or `label_clock` uses are
+  boxed; `ewridge`'s window ring is boxed (`size_of::<EwRidge>()` 1,792 to
+  912 bytes); and the decays, the output gate's floors, the diagnostics'
+  configuration, the embargo, the exact caps and each instance's `ewridge`
+  configuration are built once a spec and shared by its groups, where each
+  group built its own. A stream is 2,368 bytes where it was 3,008. At
+  100,000 groups of an `ewridge` with five features, twenty rows each, the
+  live heap a group holds goes from 11,923 to 6,477 bytes and from 75 to 59
+  allocations, and on arm64 macOS the resident memory from 1,566-1,581 to
+  1,007-1,020 MiB under `ModelBank` and from 1,571-1,573 to 1,024-1,027 MiB
+  under the command line (about 35%).
+
 - **`ModelBank.check()` re-measures its uncentred limits for `glm` and
   `expectile` under `standardize=True` and `fit_intercept`** (PLAN 692).
   `expectile` with an intercept centres its moments via Welford's recursion
