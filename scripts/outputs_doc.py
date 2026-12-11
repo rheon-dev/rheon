@@ -896,8 +896,9 @@ SHARED_FIELDS: list[tuple[str, str, str]] = [
         "`glm` with no refit whose target's level its rows do not yet identify: the targets' "
         "mean, on the log scale (the log-odds for the binomial), has a standard error above "
         "1/4, as while every target so far is 0; or a standardized `glm` under the log or logit "
-        "link at a row whose mean-curvature prediction variance inflation exceeds 4 (such as an "
-        "early row far outside the feature spread seen so far; the row still teaches it). "
+        "link at a row whose linear-index variance `ρ · x̃'(G + P)⁻¹ x̃` exceeds 1 (such as an "
+        "early row far outside the feature spread seen so far or a first move of a constant "
+        "feature; the row still teaches it). "
         "`scale_ratio_moved` is a `corrchange` span past its critical value whose two columns' "
         "scale ratio moved inside it, so its `flag` is null. `not_separated` is a `pca` component "
         "the data does not yet tell apart from a neighbor: the test of the equality of their two "
@@ -982,7 +983,8 @@ OPTIONAL: list[tuple[str, str]] = [
         "one of them is 0",
     ),
     (
-        "`emit_error_inflation` and `emit_se_coef`, `ewridge`'s, `rls`'s and `kalman`'s",
+        "`emit_error_inflation` (`ewridge`'s, `rls`'s, `kalman`'s and `glm`'s) and "
+        "`emit_se_coef` (`ewridge`'s, `rls`'s and `kalman`'s)",
         "[Warm-up gates](MODELS.md#warm-up-gates)",
     ),
     (

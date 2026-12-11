@@ -111,10 +111,11 @@ impl Spec {
     /// Whether this spec's model reads the noise gate's statistic
     /// ([`rheon_core::OnlineModel::error_inflation_into`]): the fits
     /// linear in the past targets whose estimation variance is known --
-    /// `ewridge`, `rls` and linear-Gaussian `kalman` -- and `lasso`, from its
-    /// active count (docs/PLAN.md task 116). The others are left to
-    /// `min_weight`, and `max_error_inflation` is refused for them, with the
-    /// reason [`Self::no_noise_statistic`] gives.
+    /// `ewridge`, `rls` and linear-Gaussian `kalman` -- plus `glm` (from its
+    /// Fisher information), `lasso` (from its active count), `ar`,
+    /// `vector_ar`, and `hawkes` (docs/PLAN.md task 116). The others are left
+    /// to `min_weight`, and `max_error_inflation` is refused for them, with
+    /// the reason [`Self::no_noise_statistic`] gives.
     pub fn has_error_inflation(&self) -> bool {
         match self.model {
             // A bounded fit reads the unbounded fit's, which bounds its own
@@ -124,6 +125,7 @@ impl Spec {
             // at the chosen order under `select`.
             ModelKind::Rls { .. }
             | ModelKind::Lasso { .. }
+            | ModelKind::Glm { .. }
             | ModelKind::Ar { .. }
             | ModelKind::VectorAr(_)
             // `hawkes`: its parameters a node over the count of the node's
@@ -136,10 +138,23 @@ impl Spec {
 
     /// Whether this spec's model reads the statistic for one row's
     /// features ([`rheon_core::OnlineModel::row_error_inflation_into`]),
-    /// the field `emit_error_inflation` writes: `ewridge` and `rls` from
-    /// the factor their fit keeps, linear-Gaussian `kalman` from its `P`. Not
-    /// `lasso`, which keeps no factor.
+    /// the field `emit_error_inflation` writes: `ewridge`, `rls`, and `glm`
+    /// from the factor their fit keeps, and linear-Gaussian `kalman` from its
+    /// `P`. Not `lasso`, which keeps no factor.
     pub fn has_row_error_inflation(&self) -> bool {
+        match self.model {
+            ModelKind::EwRidge { .. } => !self.ewridge_has_bounds(),
+            ModelKind::Rls { .. } | ModelKind::Glm { .. } => true,
+            ModelKind::Kalman { .. } => self.kalman_is_gaussian_identity(),
+            _ => false,
+        }
+    }
+
+    /// Whether this spec's model reads a linear least-squares leverage on its
+    /// target (`emit_influence`, `emit_cooks_distance`, `emit_dfbetas`):
+    /// unbounded `ewridge`, `rls`, and linear-Gaussian `kalman`. Not `glm`,
+    /// whose leverage is on its working response rather than its target.
+    pub fn has_linear_leverage(&self) -> bool {
         match self.model {
             ModelKind::EwRidge { .. } => !self.ewridge_has_bounds(),
             ModelKind::Rls { .. } => true,
@@ -164,7 +179,7 @@ impl Spec {
                 "a robust fit is not linear in its targets, so a least-squares fit's \
                  uncertainty does not hold for it"
             }
-            ModelKind::Glm { .. } | ModelKind::Kalman { .. } => {
+            ModelKind::Kalman { .. } => {
                 "its prediction is a mean whose spread is its family's variance, not a \
                  least-squares fit's"
             }

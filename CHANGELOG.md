@@ -34,6 +34,23 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **`glm` gates on linear-predictor standard error and wires `max_error_inflation` / `emit_error_inflation`**
+  (PLAN 693; Appendix A Q8). Replaces the prior dimensionless mean-curvature gate
+  (`W̄ · x̃'(G + P)⁻¹ G (G + P)⁻¹ x̃ ≤ 4`, which passed `s² = 80` on rare-event Poisson and
+  `s² = 16` on balanced binomial) under `standardize=True` beside an intercept with the
+  log or logit link by the linear-predictor variance ceiling
+  `s²(x) = ρ · x̃'(G + P)⁻¹ x̃ ≤ 1` (`A` form, one forward triangular substitution on the
+  cached or cadence-held Cholesky factor, with Kish decay variance share `ρ`; withheld rows
+  are still learned and named `not_identified`). Also enables opt-in `max_error_inflation`
+  (default `inf`) and `emit_error_inflation` on `glm` via
+  `√(1 + W(η̂(x)) ρ q(x))` per row and `√(1 + edf / n_kish)` in `summary()`, while keeping
+  `emit_influence`, `emit_cooks_distance`, and `emit_dfbetas` refused. Zero state or schema
+  changes (`v72` released states, `standardize=False`, `standardize=None`, and all
+  `test_golden_pipeline` rows are bit-identical). Under `standardize=True`, rare-event and
+  early extrapolated rows with `s² > 1` (including seed 41's rows 4 and 5, exact penalized
+  IRLS `s² = 4.98` and `2.15`, and the first jump of a previously constant feature) are now
+  withheld as `not_identified`. Moves: `glm.pred_*`, `glm.resid_*`, `glm.withheld_reason`.
+
 - **`ewridge` under `window_size` serves a row only where its rows identify
   it** (Fable's answer of 2026-12-11, Q6; PLAN 538). The model's own floor,
   a weight of one per coefficient, let a row through whose prediction its

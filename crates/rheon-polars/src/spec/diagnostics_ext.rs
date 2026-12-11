@@ -20,7 +20,7 @@ impl Spec {
             (self.emit_cooks_distance, "emit_cooks_distance"),
             (self.emit_dfbetas, "emit_dfbetas"),
         ] {
-            if on && predicts && !self.has_row_error_inflation() {
+            if on && predicts && !self.has_linear_leverage() {
                 no.refuse(format!(
                     "spec {name:?}: {key} needs a model that reads one row's leverage, as \
                      ewridge, rls and kalman do, but {} does not: {}. Leave out {key}, or \
@@ -223,7 +223,7 @@ impl Spec {
         if self.emit_error_inflation && !self.has_row_error_inflation() {
             no.refuse(format!(
                 "spec {name:?}: emit_error_inflation needs a model that reads one row's \
-                 leverage, as ewridge, rls and kalman do, but {} does not: {}. Leave out \
+                 leverage, as ewridge, rls, kalman and glm do, but {} does not: {}. Leave out \
                  emit_error_inflation, or use one of those models.",
                 self.model.kind_name(),
                 self.no_leverage()

@@ -186,7 +186,7 @@ every = rp.spec.ewridge(
     emit_tails=True,              # skew_y, kurtosis_y, jarque_bera_y
     emit_influence=True,          # influence_y (ewridge, rls, kalman)
     emit_feature_health=True,     # spread_ratio_<f>, mean_shift_<f> for x0 and x1
-    emit_error_inflation=True,    # error_inflation_y (ewridge, rls, kalman)
+    emit_error_inflation=True,    # error_inflation_y (ewridge, rls, kalman, glm)
     emit_se_coef=True,            # se_coef alongside coef (ewridge, rls, kalman)
     emit_robust_se=True,          # se_coef_hc0, se_coef_hac alongside coef
     robust_se_lags=10,            #   Newey-West lags (default: twice horizon)
@@ -223,7 +223,7 @@ se_coef_hac_y_intercept se_coef_hac_y_x0 se_coef_hac_y_x1 scored_clock learned_c
 | `emit_se_coef` | 10 ns | 19 ns | `k²` (on `coef` rows only) | `ewridge`, `rls`, `kalman` |
 | `emit_calibration` | 20 ns | 26 ns | constant | all linear models |
 | `emit_feature_health` | 31 ns | 75 ns | `k` | linear models with features |
-| `emit_error_inflation` | 125 ns | 334 ns | `k²` (triangular solve) | `ewridge`, `rls`, `kalman` |
+| `emit_error_inflation` | 125 ns | 334 ns | `k²` (triangular solve) | `ewridge`, `rls`, `kalman`, `glm` |
 | `emit_influence` | 145 ns | 349 ns | `k²` (same triangular solve) | `ewridge`, `rls`, `kalman` |
 | `emit_tails` | 157 ns | 355 ns | `k²` (same triangular solve) | all linear models |
 | `emit_robust_se` (10 lags) | 350 ns | 3,266 ns | `L × k²` for `L` lags | `ewridge`, `rls`, `huber` (Huber norm), `quantile` |

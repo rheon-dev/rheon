@@ -230,6 +230,69 @@ your task needs one of them, say so in section 6.
 
 ## 6. Questions and results (the agent writes here)
 
+### 6.1 Task 3.1 (`PLAN 693`): `glm` gate on linear predictor SE & `max_error_inflation` (Appendix A Q8)
+
+**Implemented (interim defaults pending user decisions below):**
+- Model gate (`not_identified`, scoped to `standardize=True` beside an intercept under `log`/`logit`): replaced 691's `W_bar * v <= 4` with `s^2(x) = rho * q(x) <= 1.0`, where `q(x) = x~'(G + P)^-1 x~` (`A` form, one forward triangular substitution on the cached or cadence-held Cholesky factor) and `rho = d / w_target` is the Kish decay variance share (`decay_share_held` rescales `rho` by `G_last[0] / G_now[0]` across zero-weight decay on a cadence). `phi = 1.0` (no 8 B/target Pearson dispersion field added; zero state/schema changes; all `v72` and `v73` state fixtures and all `test_golden_pipeline.py` Gamma rows remain bit-identical).
+- Bank noise gate (`max_error_inflation` / `emit_error_inflation`): wired `Glm` to `OnlineModel::row_error_inflation_into` and `error_inflation_gate_into` (`sqrt(1 + W(eta^(x)) * rho * q(x))`, `NaN` in `error_inflation_gate_into` when the SE gate already withholds the row so `not_identified` takes precedence over `above_max_error_inflation`), and `error_inflation_into` (`sqrt(1 + edf / n_kish)` for `bank.summary()`, where `edf = tr(G (G + P)^-1)`). Kept `max_error_inflation` default `"inf"` (opt-in) and split `Spec::has_linear_leverage` from `Spec::has_row_error_inflation` so `emit_influence`, `emit_cooks_distance`, and `emit_dfbetas` remain refused for `glm` (`"working response"`).
+
+**Calibration results (2,000 replicates, Poisson, `k = 2` features, `qx = [1.2, -0.9]`):**
+- Fixed `beta = [0.7, 0.3, -0.25]`, `half_life = inf`, `n = 150`: empirical `Var(eta^(qx)) = 0.00736`, mean `s^2 = 0.00721` (ratio `1.020`).
+- Fixed `beta = [0.7, 0.3, -0.25]`, `half_life = 40`, `n = 250`: empirical `Var(eta^(qx)) = 0.00846`, mean `rho * q = 0.00972` (ratio `0.871`; exact Python batch IRLS over 3,000 replicates gives `0.00908 / 0.00972 = 0.935`), whereas unscaled `q` is `0.01902` (`2.25x` too high, confirming `rho` is required).
+- Prior-drawn `beta ~ N(0, P^-1)` (`ridge = 20`, `standardize = False`, `n = 40`, `qx = [0.0, 2.0]`): empirical `MSE(eta^(qx)) = 0.19200`, mean `A` form (`q`) = `0.18758` (**ratio `1.024`**), mean `A G A` form (`v`) = `0.03648` (**`5.264x` too low**, cleanly deciding `A` over `A G A`).
+
+**Seed-41 exact penalized IRLS (`N = 400`, `half_life = 50`, `ridge = 1.0`, `standardize = True`, Poisson):**
+- Row 3 (`w = 2.959 < min_weight = 3`): `s^2 = 1.367` (`SE = 1.17`, withheld by `min_weight`).
+- Row 4 (`x1 = -0.5859`): `s^2 = 4.978` (`SE = 2.23`) -> withheld as `not_identified` (was served by 691).
+- Row 5 (`x1 = 1.8551`): `s^2 = 2.152` (`SE = 1.47`) -> withheld as `not_identified` (was served by 691).
+- Row 6..9: `s^2 = 0.488, 0.186, 0.185, 0.063` (`SE = 0.70..0.25`) -> all served.
+
+**Withholding share by family, mean, `c^2`, and dispersion (`N = 10,000` rows, `k = 5` standard-normal features, `ridge = 1.0`, `min_weight = 0.0`, default adaptive refit, mean rows withheld across 3 seeds; `P:*` = running out-of-sample decayed Pearson `phi_hat`):**
+
+Undecayed streams (`half_life = inf`):
+
+| stream (`N=10,000, k=5`) | `c^2=1/16` (`phi=1`) | `c^2=1/4` (`phi=1`) | `c^2=1` (`phi=1`) | `P: 1/16` | `P: 1/4` | `P: 1` |
+|---|---|---|---|---|---|---|
+| Poisson `mu=0.05` | 1,930.7 (19.3%) | 468.3 (4.7%) | 103.7 (1.0%) | 2,530.7 | 812.3 | 260.7 |
+| Poisson `mu=0.5` | 194.3 (1.9%) | 45.7 (0.5%) | 13.7 (0.1%) | 233.3 | 76.7 | 26.3 |
+| Poisson `mu=3.0` | 39.0 (0.4%) | 14.7 (0.1%) | 7.3 (0.1%) | 84.0 | 33.7 | 17.7 |
+| Binomial `p=0.02` | 4,375.3 (43.8%) | 1,083.0 (10.8%) | 310.3 (3.1%) | 5,189.3 | 1,572.0 | 461.3 |
+| Binomial `p=0.5` | 403.3 (4.0%) | 111.0 (1.1%) | 33.7 (0.3%) | 473.7 | 152.7 | 64.7 |
+| Gamma `CV=0.5` (`phi=0.25`) | 103.0 (1.0%) | 28.7 (0.3%) | 9.7 (0.1%) | 45.7 | 18.7 | 8.7 |
+| Gamma `CV=1.0` (`phi=1.0`) | 103.0 (1.0%) | 28.7 (0.3%) | 9.7 (0.1%) | 233.3 | 101.3 | 45.0 |
+| Tweedie `p=1.5, phi=1.0` | 64.3 (0.6%) | 19.3 (0.2%) | 8.0 (0.1%) | 123.3 | 53.7 | 25.7 |
+
+Decayed streams (`half_life = 200`, steady-state `n_kish ≈ 577`):
+
+| stream (`N=10,000, k=5, hl=200`) | `c^2=1/16` (`phi=1`) | `c^2=1/4` (`phi=1`) | `c^2=1` (`phi=1`) | `P: 1/16` | `P: 1/4` | `P: 1` |
+|---|---|---|---|---|---|---|
+| Poisson `mu=0.05` | 9,669.3 (96.7%) | 2,731.0 (27.3%) | 103.7 (1.0%) | 9,778.0 | 3,597.7 | 255.0 |
+| Poisson `mu=0.5` | 269.7 (2.7%) | 45.7 (0.5%) | 13.7 (0.1%) | 322.0 | 75.3 | 26.0 |
+| Poisson `mu=3.0` | 38.7 (0.4%) | 14.3 (0.1%) | 7.3 (0.1%) | 80.3 | 33.3 | 17.7 |
+| Binomial `p=0.02` | 9,998.0 (100.0%) | 7,750.7 (77.5%) | 591.0 (5.9%) | 9,991.0 | 8,545.7 | 1,477.3 |
+| Binomial `p=0.5` | 2,011.7 (20.1%) | 110.7 (1.1%) | 33.3 (0.3%) | 2,158.3 | 150.7 | 63.0 |
+| Gamma `CV=0.5` (`phi=0.25`) | 104.0 (1.0%) | 28.3 (0.3%) | 9.7 (0.1%) | 45.0 | 18.3 | 8.7 |
+| Gamma `CV=1.0` (`phi=1.0`) | 104.0 (1.0%) | 28.3 (0.3%) | 9.7 (0.1%) | 217.3 | 95.7 | 44.0 |
+| Tweedie `p=1.5, phi=1.0` | 65.0 (0.7%) | 19.3 (0.2%) | 8.0 (0.1%) | 113.0 | 50.3 | 23.3 |
+
+**User-owned decisions & escalations for `PLAN 693`:**
+1. **Final value of `c^2` (`LINEAR_PRED_VAR_CUT`, currently `1.0`):** `c^2 = 1/16` withholds `96.7%` of `Poisson(0.05)` and `100%` of `Binomial(0.02)` at `hl = 200` (and withholds `test_golden_pipeline.py` Gamma rows 25 & 60, `s^2 = 0.585, 0.315`); `c^2 = 1/4` still withholds `27.3%` of `Poisson(0.05)` and `77.5%` of `Binomial(0.02)` at `hl = 200` (and withholds `test_golden_pipeline.py` rows 25 & 60 and `test_glm_standardize.py:174` row 300, `s^2 = 0.503`); `c^2 = 1.0` keeps steady-state withholding at `0.1%–5.9%`, preserves all golden rows, and catches every Q8 failure (`s^2 = 80, 16, 4.98, 9409`). Confirm `1.0` or pick `1/4` / `1/16`.
+2. **Flat-feature first-move conflict (`standardize_tests.rs:265-290`, Q8 item 4):** Calibration proved `A` (`mse/A = 1.024`) over `A G A` (`mse/AGA = 5.264`). Under `A`, a feature constant at `3.0` for 25 rows queried at `100.0` carries prior variance `97^2 / R ≈ 9,409` and is now withheld as `NotIdentified` (still learned so the repeat query at `100.0` is served; querying at `3.0` stays served). Neither `PLAN 607` (`standardize=True`) nor `PLAN 691` is in `v2.1.0` (schema 72), so `standardize=None` (`v2.1.0` states) and `standardize=False` are untouched, but default `rp.spec.glm(...)` (`standardize=True`) changes flat-feature-jump behaviour relative to `v2.1.0` and `691`'s unreleased test. Confirm accepting `A` on flat-feature moves.
+3. **Pearson dispersion sum for Gamma & Tweedie (`+8 B/target`):** Left out (`phi = 1.0`) pending approval of the 8 B/target state field (schema 73 is unreleased). As the table shows, running Pearson `phi_hat` tightens high-dispersion Gamma (`CV = 1`: `9.7 -> 45.0` at `c^2 = 1`) and relaxes low-dispersion Gamma (`CV = 0.5`: `103 -> 45.7` at `c^2 = 1/16`), and would also unlock the second-order term for Gamma/Tweedie.
+4. **Scope past `standardize = True` & `min_weight` default to `0`:** Both kept unchanged (`standardize = True` beside intercept under `log`/`logit`; default `min_weight = k + fit_intercept`) to avoid moving `v2.1.0` (`standardize = None`) or `standardize = False` outputs or defaults without user sign-off.
+5. **Proposed 1-line diff in forbidden `crates/rheon-polars/src/stream.rs:4033` (§5):** `glm`'s `max_error_inflation` gate is per-row (like `kalman`), so `per_row_gate` should suppress the steady-state unmet-gate `ReadinessWarning` projection on `glm`:
+```diff
+--- a/crates/rheon-polars/src/stream.rs
++++ b/crates/rheon-polars/src/stream.rs
+@@ -4030,7 +4030,7 @@
+     let max_infl = inst.spec.max_error_inflation_or_default();
+     let reads_row_infl = inst.spec.reads_row_inflation();
+     let reads_gram_lev = inst.spec.reads_gram_leverage();
+-    let per_row_gate = matches!(inst.spec.model, ModelKind::Kalman { .. });
++    let per_row_gate = matches!(inst.spec.model, ModelKind::Kalman { .. } | ModelKind::Glm { .. });
+     let is_kalman = matches!(inst.model.get(), AnyModel::Kalman(_));
+```
+
 
 ## Appendix A: Fable's first-principles answers Q8 (glm's gate) and Q9 (AMF caps), 2026-12-11
 

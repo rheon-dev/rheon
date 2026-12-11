@@ -976,7 +976,7 @@ pub fn output_index(spec: &Spec) -> Vec<FieldMeta> {
                         ));
                     }
                 }
-                if spec.emit_dfbetas && spec.has_row_error_inflation() {
+                if spec.emit_dfbetas && spec.has_linear_leverage() {
                     fields.push(like(
                         FieldMeta::new(format!("dfbetas{suffix}"), "dfbetas")
                             .src(Source::Dfbetas(mi)),

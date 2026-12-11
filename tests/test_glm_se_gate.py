@@ -1,0 +1,359 @@
+"""`glm`'s linear-predictor SE gate ``s²(x) = φ ρ x̃'(G + P)⁻¹ x̃ ≤ 1`` and
+bank noise-gate statistic ``error_inflation = √(1 + W(η̂(x)) ρ q(x))``
+(PLAN 693).
+
+Second-opinion oracles against ``statsmodels.api.GLM.get_prediction(which="linear").se``
+and numpy ``(X'WX + P)⁻¹`` right after refit commits, end-to-end verification
+of ``max_error_inflation`` and ``emit_error_inflation`` (including refusal of
+``emit_influence``, ``emit_cooks_distance``, ``emit_dfbetas``), ``summary()``
+``error_inflation``, ray-crossing with ungated twin state identity, save/load,
+chunking, and PLAN 691 invariances.
+"""
+
+from __future__ import annotations
+
+import math
+
+import numpy as np
+import polars as pl
+import pytest
+import statsmodels.api as sm
+
+from rheon import polars as rp
+
+TIER = "essential"
+INF = float("inf")
+
+
+def _sm_family(family: str):
+    if family == "poisson":
+        return sm.families.Poisson(link=sm.families.links.Log())
+    if family == "binomial":
+        return sm.families.Binomial(link=sm.families.links.Logit())
+    if family == "gamma":
+        return sm.families.Gamma(link=sm.families.links.Log())
+    raise ValueError(family)
+
+
+def _fisher_weight(family: str, eta: float) -> float:
+    if family == "poisson":
+        return math.exp(eta)
+    if family == "binomial":
+        p = 1.0 / (1.0 + math.exp(-eta))
+        return p * (1.0 - p)
+    if family == "gamma":
+        return 1.0
+    raise ValueError(family)
+
+
+def _make_stream(family: str, n: int, seed: int) -> pl.DataFrame:
+    rng = np.random.default_rng(seed)
+    x0 = rng.standard_normal(n)
+    x1 = 3.0 + 0.5 * rng.standard_normal(n)
+    w = rng.uniform(0.5, 2.0, n)
+    if family == "poisson":
+        y = rng.poisson(np.exp(0.3 + 0.4 * x0 - 0.3 * (x1 - 3.0))).astype(float)
+    elif family == "binomial":
+        eta = 0.2 + 0.6 * x0 - 0.5 * (x1 - 3.0)
+        p = 1.0 / (1.0 + np.exp(-eta))
+        y = (rng.uniform(size=n) < p).astype(float)
+    elif family == "gamma":
+        mu = np.exp(0.4 + 0.3 * x0 - 0.25 * (x1 - 3.0))
+        y = rng.gamma(2.0, mu / 2.0)
+    else:
+        raise ValueError(family)
+    return pl.DataFrame({"x0": x0, "x1": x1, "y": y, "w": w})
+
+
+@pytest.mark.parametrize("family", ["poisson", "binomial", "gamma"])
+def test_row_error_inflation_matches_statsmodels_linear_se_after_refit(family: str):
+    """Right after ``refit_rows`` commits at near-zero ridge, ``G`` is rebuilt
+    at the converged batch fit, so ``(error_inflation² - 1) / W(η̂(x))`` matches
+    ``statsmodels.GLM.fit().get_prediction(x, which="linear").se ** 2`` (with
+    scale=1.0) to rounding, and ``bank.summary()["error_inflation"]`` matches
+    ``sqrt(1 + edf / n_kish)``."""
+    n = 120
+    df = _make_stream(family, n, seed=693)
+    s = rp.spec.glm(
+        "m",
+        targets=["y"],
+        features=["x0", "x1"],
+        family=family,
+        ridge=1e-12,
+        half_life=INF,
+        weight="w",
+        refit_rows=n,
+        min_weight=0.0,
+        standardize=True,
+        emit_error_inflation=True,
+    )
+    bank = rp.ModelBank([s])
+    bank.fit(df)
+
+    # Fit statsmodels GLM on the exact same rows and weights with scale = 1.0.
+    X = np.column_stack([np.ones(n), df["x0"].to_numpy(), df["x1"].to_numpy()])
+    y = df["y"].to_numpy()
+    w = df["w"].to_numpy()
+    res = sm.GLM(y, X, family=_sm_family(family), freq_weights=w).fit(scale=1.0)
+
+    queries = pl.DataFrame(
+        {
+            "x0": [0.0, 1.5, -2.0, 0.4],
+            "x1": [3.0, 2.2, 4.1, 3.8],
+            "y": [1.0, 1.0, 1.0, 1.0],
+            "w": [1.0, 1.0, 1.0, 1.0],
+        }
+    )
+    out = bank.predict(queries)["m"].struct.unnest()
+    infl = out["error_inflation_y"].to_numpy()
+
+    X_q = np.column_stack([np.ones(4), queries["x0"].to_numpy(), queries["x1"].to_numpy()])
+    sm_pred = res.get_prediction(X_q, which="linear")
+    sm_se2 = np.asarray(sm_pred.se, dtype=float) ** 2
+    sm_eta = np.asarray(sm_pred.predicted, dtype=float)
+
+    for i in range(4):
+        wf = _fisher_weight(family, float(sm_eta[i]))
+        want_infl = math.sqrt(1.0 + wf * float(sm_se2[i]))
+        assert infl[i] == pytest.approx(want_infl, rel=1e-6), (family, i, infl[i], want_infl)
+        got_s2 = (float(infl[i]) ** 2 - 1.0) / wf
+        assert got_s2 == pytest.approx(float(sm_se2[i]), rel=1e-5), (family, i, got_s2, sm_se2[i])
+
+    # Summary error_inflation matches sqrt(1 + edf / n_kish) (at ridge ~0, edf = k = 3).
+    summ = bank.summary()
+    row_s = summ.filter(pl.col("spec") == "m")
+    got_summary = float(row_s["error_inflation"][0])
+    want_summary = math.sqrt(1.0 + 3.0 / float(np.sum(w)))
+    assert got_summary == pytest.approx(want_summary, rel=1e-6)
+
+
+@pytest.mark.parametrize("half_life", [INF, 35.0])
+def test_penalized_row_error_inflation_matches_numpy_with_and_without_decay(half_life: float):
+    """With non-trivial ridge ``R = 2.0`` and optional exponential decay,
+    ``error_inflation_y`` after refit matches ``sqrt(1 + W(η̂) ρ x̃'(X'WX + P)⁻¹ x̃)``
+    computed directly from numpy and the converged weights."""
+    n = 100
+    df = _make_stream("poisson", n, seed=694)
+    R = 2.0
+    s = rp.spec.glm(
+        "m",
+        targets=["y"],
+        features=["x0", "x1"],
+        family="poisson",
+        ridge=R,
+        half_life=half_life,
+        weight="w",
+        refit_rows=n,
+        min_weight=0.0,
+        standardize=True,
+        emit_error_inflation=True,
+    )
+    bank = rp.ModelBank([s])
+    fit_out = bank.fit_predict(df)["m"].struct.unnest()
+    coef = np.asarray(fit_out["coef"][-1], dtype=float)
+
+    X = np.column_stack([np.ones(n), df["x0"].to_numpy(), df["x1"].to_numpy()])
+    raw_w = df["w"].to_numpy()
+    lam = 1.0 if math.isinf(half_life) else 0.5 ** (1.0 / half_life)
+    ages = np.arange(n - 1, -1, -1, dtype=float)
+    w_eff = raw_w * (lam**ages)
+    w_d2 = raw_w * (lam ** (2.0 * ages))
+    rho = float(np.sum(w_d2) / np.sum(w_eff))
+
+    # Weighted variance of each feature for standardize=True penalty P = diag(0, R*s0, R*s1).
+    x_raw = X[:, 1:]
+    w_sum = float(np.sum(w_eff))
+    means = (w_eff[:, None] * x_raw).sum(axis=0) / w_sum
+    variances = (w_eff[:, None] * (x_raw - means) ** 2).sum(axis=0) / w_sum
+    P = np.diag([0.0, R * variances[0], R * variances[1]])
+    mu = np.exp(X @ coef)
+    G = (X.T * (w_eff * mu)) @ X
+    A = np.linalg.inv(G + P)
+
+    queries = pl.DataFrame(
+        {"x0": [0.2, -1.3, 2.1], "x1": [3.0, 2.4, 3.9], "y": [1.0, 1.0, 1.0], "w": [1.0, 1.0, 1.0]}
+    )
+    out = bank.predict(queries)["m"].struct.unnest()
+    infl = out["error_inflation_y"].to_numpy()
+    X_q = np.column_stack([np.ones(3), queries["x0"].to_numpy(), queries["x1"].to_numpy()])
+    for i in range(3):
+        eta = float(X_q[i] @ coef)
+        q = float(X_q[i] @ A @ X_q[i])
+        want = math.sqrt(1.0 + math.exp(eta) * rho * q)
+        assert infl[i] == pytest.approx(want, rel=1e-7), (half_life, i, infl[i], want)
+
+    # Check summary error_inflation = sqrt(1 + tr(G A) / n_kish).
+    edf = float(np.trace(G @ A))
+    n_kish = (w_sum * w_sum) / float(np.sum(w_d2))
+    want_summary = math.sqrt(1.0 + edf / n_kish)
+    got_summary = float(bank.summary().filter(pl.col("spec") == "m")["error_inflation"][0])
+    assert got_summary == pytest.approx(want_summary, rel=1e-7)
+
+
+def test_max_error_inflation_and_emit_error_inflation_end_to_end():
+    """``max_error_inflation`` is off by default on ``glm``; when set, it
+    withholds exactly rows with ``error_inflation_y >= limit`` (not already
+    withheld by ``not_identified``), never moves learning, is chunk-invariant,
+    and survives save/load; ``emit_influence``, ``emit_cooks_distance``, and
+    ``emit_dfbetas`` remain refused."""
+    df = _make_stream("poisson", 200, seed=695)
+    base = rp.spec.glm(
+        "m",
+        targets=["y"],
+        features=["x0", "x1"],
+        family="poisson",
+        half_life=40.0,
+        weight="w",
+        min_weight=0.0,
+    )
+    out_base = rp.ModelBank([base]).fit_predict(df)["m"].struct.unnest()
+    assert "above_max_error_inflation" not in set(
+        out_base["withheld_reason"].cast(pl.String).to_list()
+    )
+
+    limit = 1.08
+    gated_spec = rp.spec.glm(
+        "m",
+        targets=["y"],
+        features=["x0", "x1"],
+        family="poisson",
+        half_life=40.0,
+        weight="w",
+        min_weight=0.0,
+        max_error_inflation=limit,
+        emit_error_inflation=True,
+    )
+    out = rp.ModelBank([gated_spec]).fit_predict(df)["m"].struct.unnest()
+    infl = out["error_inflation_y"].fill_null(math.inf).to_numpy()
+    why = out["withheld_reason"].cast(pl.String).to_list()
+    pred = out["pred_y"].to_list()
+    base_pred = out_base["pred_y"].to_list()
+
+    n_gated = 0
+    for i, (r, v, p, bp) in enumerate(zip(why, infl, pred, base_pred, strict=True)):
+        if r == "not_identified":
+            assert p is None
+        elif v >= limit:
+            assert r == "above_max_error_inflation", (i, r, v)
+            assert p is None
+            n_gated += 1
+        else:
+            assert r is None, (i, r, v)
+            assert p == bp, (i, p, bp)
+    assert 0 < n_gated < df.height
+
+    # Never moves learning: final coefficients are bit-identical.
+    assert out["coef"][-1].to_list() == out_base["coef"][-1].to_list()
+
+    # Chunk invariance & save/load round-trip (excluding chunk-end `coef`).
+    b_chunked = rp.ModelBank([gated_spec])
+    parts = [b_chunked.fit_predict(df.slice(0, 73)), b_chunked.fit_predict(df.slice(73))]
+    saved = rp.ModelBank([gated_spec])
+    p0 = saved.fit_predict(df.slice(0, 73))
+    restored = rp.ModelBank.load_bytes(saved.save_bytes(), [gated_spec])
+    p1 = restored.fit_predict(df.slice(73))
+    whole = rp.ModelBank([gated_spec]).fit_predict(df)["m"].struct.unnest().drop("coef")
+    chunked_u = pl.concat(parts)["m"].struct.unnest().drop("coef")
+    restored_u = pl.concat([p0, p1])["m"].struct.unnest().drop("coef")
+    assert chunked_u.equals(whole, null_equal=True)
+    assert restored_u.equals(whole, null_equal=True)
+
+    # Zero-weight rows and null targets stay finite and leave state untouched.
+    extra = pl.DataFrame({"x0": [0.1, -0.2], "x1": [3.0, 3.1], "y": [None, 2.0], "w": [0.0, 0.0]})
+    b_before = restored.save_bytes()
+    p_zero = restored.predict(extra)["m"].struct.unnest()
+    assert p_zero["error_inflation_y"].is_not_null().all()
+    assert restored.save_bytes() == b_before
+
+    # Working-response leverage still refuses linear-target influence switches.
+    for key in ("emit_influence", "emit_cooks_distance", "emit_dfbetas"):
+        with pytest.raises(ValueError, match="working response"):
+            rp.ModelBank([rp.spec.glm("m", targets=["y"], features=["x0"], **{key: True})])
+
+
+def test_se_gate_preserves_691_invariances():
+    """Shift/scale invariance of features, feature-order invariance, and target
+    scale invariance all hold under the SE gate and ``emit_error_inflation``."""
+    df = _make_stream("gamma", 120, seed=696)
+    s = rp.spec.glm(
+        "m",
+        targets=["y"],
+        features=["x0", "x1"],
+        family="gamma",
+        half_life=30.0,
+        weight="w",
+        min_weight=0.0,
+        standardize=True,
+        emit_error_inflation=True,
+    )
+    out0 = rp.ModelBank([s]).fit_predict(df)["m"].struct.unnest()
+
+    # Feature shift & scale invariance: once >=2 rows establish nonzero feature
+    # spreads (rows 2..), both pred_y and error_inflation_y are shift- and
+    # scale-invariant; pure shift is invariant on every row (including row 1).
+    df_shift = df.with_columns(x0=pl.col("x0") + 1e4, x1=pl.col("x1") - 50.0)
+    out_shift = rp.ModelBank([s]).fit_predict(df_shift)["m"].struct.unnest()
+    np.testing.assert_allclose(
+        out_shift["error_inflation_y"].fill_null(np.nan).to_numpy(),
+        out0["error_inflation_y"].fill_null(np.nan).to_numpy(),
+        rtol=1e-6,
+        atol=1e-9,
+        equal_nan=True,
+    )
+    df_ss = df.with_columns(x0=pl.col("x0") * 250.0 + 1e4, x1=pl.col("x1") * 0.01 - 50.0)
+    out_ss = rp.ModelBank([s]).fit_predict(df_ss)["m"].struct.unnest()
+    np.testing.assert_allclose(
+        out_ss["pred_y"].fill_null(np.nan).to_numpy(),
+        out0["pred_y"].fill_null(np.nan).to_numpy(),
+        rtol=1e-7,
+        atol=1e-9,
+        equal_nan=True,
+    )
+    np.testing.assert_allclose(
+        out_ss["error_inflation_y"].fill_null(np.nan).to_numpy()[2:],
+        out0["error_inflation_y"].fill_null(np.nan).to_numpy()[2:],
+        rtol=1e-7,
+        atol=1e-9,
+        equal_nan=True,
+    )
+
+    # Feature order invariance.
+    s_rev = {**s, "features": ["x1", "x0"]}
+    out_rev = rp.ModelBank([s_rev]).fit_predict(df)["m"].struct.unnest()
+    np.testing.assert_allclose(
+        out_rev["pred_y"].fill_null(np.nan).to_numpy(),
+        out0["pred_y"].fill_null(np.nan).to_numpy(),
+        rtol=1e-11,
+        atol=1e-12,
+        equal_nan=True,
+    )
+    np.testing.assert_allclose(
+        out_rev["error_inflation_y"].fill_null(np.nan).to_numpy(),
+        out0["error_inflation_y"].fill_null(np.nan).to_numpy(),
+        rtol=1e-11,
+        atol=1e-12,
+        equal_nan=True,
+    )
+
+    # Target scale invariance for Gamma + log link: error_inflation and
+    # withheld_reason are invariant on every row (W = 1), and once the refit
+    # replaces the eta=0 start, pred scales by exactly 100.
+    s_ref = {**s, "model": {**s["model"], "refit_rows": 20}}
+    out_r0 = rp.ModelBank([s_ref]).fit_predict(df)["m"].struct.unnest()
+    df_y = df.with_columns(y=pl.col("y") * 100.0)
+    out_y = rp.ModelBank([s_ref]).fit_predict(df_y)["m"].struct.unnest()
+    np.testing.assert_allclose(
+        out_y["pred_y"].fill_null(np.nan).to_numpy()[20:],
+        out_r0["pred_y"].fill_null(np.nan).to_numpy()[20:] * 100.0,
+        rtol=1e-10,
+        atol=1e-10,
+        equal_nan=True,
+    )
+    np.testing.assert_allclose(
+        out_y["error_inflation_y"].fill_null(np.nan).to_numpy(),
+        out_r0["error_inflation_y"].fill_null(np.nan).to_numpy(),
+        rtol=1e-10,
+        atol=1e-10,
+        equal_nan=True,
+    )
+    assert out_y["withheld_reason"].to_list() == out_r0["withheld_reason"].to_list()
