@@ -1320,8 +1320,9 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
             "hoeffding_tree_regressor: a slot's w2, other than its W"
         );
     }
-    // The adaptive leaf's Brier sums and the hurdle's nonzero statistics
-    // (PLAN 608): a classifier under the pre-prune writes the sums, not the
+    // The adaptive leaf's lean sums and the hurdle's nonzero statistics
+    // (PLAN 608 and its follow-up): a classifier under the pre-prune writes
+    // the sums, not the
     // correct weights; the sparse case's leaves hold mixed features and
     // their statistics, a class with none among them (all its values zero),
     // and both kinds of nonzero values (the indicator's one constant, and a
@@ -1342,8 +1343,8 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
             assert!(
                 leaves
                     .iter()
-                    .any(|l| at(l, &["nb_brier"]).is_some() && at(l, &["mc_brier"]).is_some()),
-                "{name}: a leaf's Brier sums"
+                    .any(|l| at(l, &["mix_cov"]).is_some() && at(l, &["mix_var"]).is_some()),
+                "{name}: a leaf's lean sums"
             );
             assert!(
                 leaves

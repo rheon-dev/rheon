@@ -39,11 +39,23 @@
 //! - `majority`: class proportions `n_c / sum n`.
 //! - `naive_bayes`: Gaussian naive Bayes `ln(n_c / n) + sum_f ln pdf_c(x_f)` normalized
 //!   by softmax once the leaf weight reaches `nb_threshold`.
-//! - `adaptive` (default): under `merit_preprune`, predicts with `naive_bayes`
-//!   once its prequential Brier score `sum w sum_c (p_c - [c = y])^2` (each
-//!   row's probabilities read before the row is learned) is below
-//!   `majority`'s, else `majority`, so a leaf with no evidence predicts its
-//!   shares; without it, river's rule: `naive_bayes` while its correct
+//! - `adaptive` (default): under `merit_preprune`, the mixture of the two
+//!   with the lean that minimises their prequential Brier score. With `s`
+//!   the leaf's shares, `b` naive Bayes' probabilities and `e_y` the row's
+//!   class as a one-hot vector, each read before the row is learned:
+//!
+//!   ```text
+//!   p = s + a (b - s)        a = clamp(A / B, 0, 1), 0 where B = 0
+//!   A = sum w <b - s, e_y - s>      B = sum w |b - s|^2
+//!   ```
+//!
+//!   the least-squares lean through the origin of `e_y - s` on `b - s`
+//!   over the leaf's rows so far; the class is the argmax of `p`. A leaf
+//!   with no evidence predicts its shares, and the lean grows with the
+//!   evidence. Being the leader on a quadratic loss, its prequential Brier
+//!   score is no worse than the better of the shares' and naive Bayes', at
+//!   most by `4 w_max (1 + ln(B_T / B_1))` (`B_1` the first row's term).
+//!   Without the pre-prune, river's rule: `naive_bayes` while its correct
 //!   weight is at least `majority`'s. Inactive leaves always predict
 //!   `majority`.
 //!
@@ -181,9 +193,10 @@ pub enum LeafPrediction {
     /// Gaussian naive Bayes over the leaf's feature observers (once weight >= `nb_threshold`).
     #[serde(rename = "naive_bayes")]
     NaiveBayes,
-    /// Naive Bayes Adaptive: under `merit_preprune`, `naive_bayes` once its
-    /// prequential Brier score is below `majority`'s; without it, whichever
-    /// has the higher prequential correct weight (river's rule).
+    /// Naive Bayes Adaptive: under `merit_preprune`, the majority shares and
+    /// `naive_bayes` mixed by the lean that minimises their prequential
+    /// Brier score; without it, whichever has the higher prequential
+    /// correct weight (river's rule).
     #[default]
     #[serde(rename = "adaptive")]
     NaiveBayesAdaptive,
@@ -475,14 +488,15 @@ struct ClfLeaf {
     /// leaf without it is the old form in either encoding.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     w2: Vec<f64>,
-    /// Cumulative weighted Brier score `sum w sum_c (p_c - [c = y])^2` of the
-    /// majority-class shares (`adaptive` under `merit_preprune`; 0 and
-    /// unwritten otherwise).
+    /// The adaptive leaf's lean, numerator: `A = sum w <b - s, e_y - s>`
+    /// over the rows it predicted, `s` its shares and `b` naive Bayes'
+    /// probabilities as read before the row (`adaptive` under
+    /// `merit_preprune`; 0 and unwritten otherwise). Of either sign.
     #[serde(default, skip_serializing_if = "is_zero")]
-    mc_brier: f64,
-    /// The same of naive Bayes' probabilities.
+    mix_cov: f64,
+    /// Its denominator: `B = sum w |b - s|^2`, at least 0.
     #[serde(default, skip_serializing_if = "is_zero")]
-    nb_brier: f64,
+    mix_var: f64,
     /// The features this leaf's observers have seen both an exact zero and a
     /// nonzero value on, ascending (the hurdle naive Bayes leaf, under
     /// `merit_preprune` with a naive Bayes leaf prediction). Empty while
@@ -526,8 +540,8 @@ impl ClfLeaf {
             active: true,
             capped: false,
             w2: Vec::new(),
-            mc_brier: 0.0,
-            nb_brier: 0.0,
+            mix_cov: 0.0,
+            mix_var: 0.0,
             mixed: Vec::new(),
             nz: Vec::new(),
             plain_nb: false,
@@ -870,21 +884,31 @@ impl HoeffdingTreeClassifier {
         }
     }
 
+    /// The weight `a` in `[0, 1]` the leaf's read gives naive Bayes against
+    /// its majority shares, `s + a (b - s)`: 0 or 1 except for the adaptive
+    /// leaf under the pre-prune.
     #[inline]
-    fn use_nb(&self, leaf: &ClfLeaf) -> bool {
+    fn nb_lean(&self, leaf: &ClfLeaf) -> f64 {
         if !leaf.active {
-            return false;
+            return 0.0;
         }
+        let on = |b: bool| if b { 1.0 } else { 0.0 };
         match self.cfg.leaf_prediction {
-            LeafPrediction::MajorityClass => false,
-            LeafPrediction::NaiveBayes => leaf.total() >= self.cfg.nb_threshold,
-            // Under the pre-prune the better calibrated: naive Bayes once its
-            // Brier score is below the majority shares'. A leaf with no
-            // evidence predicts its shares.
+            LeafPrediction::MajorityClass => 0.0,
+            LeafPrediction::NaiveBayes => on(leaf.total() >= self.cfg.nb_threshold),
+            // Under the pre-prune the lean that minimises the leaf's
+            // prequential Brier score, clamped to [0, 1]; a leaf with no
+            // evidence (`B == 0`) predicts its shares (hard rule 9: the
+            // ratio is guarded, and a NaN leans nowhere).
             LeafPrediction::NaiveBayesAdaptive if self.cfg.merit_preprune => {
-                leaf.nb_brier < leaf.mc_brier
+                let r = if leaf.mix_var > 0.0 {
+                    leaf.mix_cov / leaf.mix_var
+                } else {
+                    0.0
+                };
+                if r > 0.0 { r.min(1.0) } else { 0.0 }
             }
-            LeafPrediction::NaiveBayesAdaptive => leaf.nb_correct >= leaf.mc_correct,
+            LeafPrediction::NaiveBayesAdaptive => on(leaf.nb_correct >= leaf.mc_correct),
         }
     }
 
@@ -1252,29 +1276,69 @@ impl HoeffdingTreeClassifier {
     ///
     /// Returns the naive Bayes class it read, where it read the leaf's
     /// naive Bayes scores: [`Self::nb_class`] of the same leaf and row,
-    /// which the step that learns the row then need not score again.
-    fn score_into(&self, x: &[f64], out: &mut Step) -> Option<Option<usize>> {
+    /// which the step that learns the row then need not score again. With
+    /// the row's class `y` (the step's read, the adaptive leaf under the
+    /// pre-prune), it also returns the row's terms of the leaf's lean sums
+    /// ([`Self::lean_terms`]) where it read naive Bayes, so the step need
+    /// not keep its probabilities behind the mixture.
+    fn score_into(
+        &self,
+        x: &[f64],
+        out: &mut Step,
+        y: Option<usize>,
+    ) -> (Option<Option<usize>>, Option<(f64, f64)>) {
         let nc = self.cfg.n_classes;
         out.n_eff = self.w_sum;
         out.extra = None;
         out.pred.clear();
         if self.labeled_weight < self.cfg.min_weight || self.labeled_weight <= 0.0 {
             out.pred.resize(1 + nc, f64::NAN);
-            return None;
+            return (None, None);
         }
         let leaf = &self.leaves[self.leaf_of(x)];
         let tot = leaf.total();
         if tot <= 0.0 {
             out.pred.resize(1 + nc, f64::NAN);
-            return None;
+            return (None, None);
         }
         out.pred.resize(1 + nc, 0.0);
-        if self.use_nb(leaf) {
-            Some(self.write_nb_into(leaf, x, tot, out))
-        } else {
+        let a = self.nb_lean(leaf);
+        if a <= 0.0 {
             Self::write_majority_into(leaf, nc, tot, out);
-            None
+            return (None, None);
         }
+        let nb = self.write_nb_into(leaf, x, tot, out);
+        let terms = y.map(|y| Self::lean_terms(leaf, tot, &out.pred[1..1 + nc], y));
+        if a < 1.0 {
+            // `s + a (b - s)`, its class the argmax (the first of a tie).
+            let mut best = 0usize;
+            for c in 0..nc {
+                let s = leaf.counts[c] / tot;
+                let p = s + a * (out.pred[1 + c] - s);
+                out.pred[1 + c] = p;
+                if p > out.pred[1 + best] {
+                    best = c;
+                }
+            }
+            out.pred[0] = best as f64;
+        }
+        (Some(nb), terms)
+    }
+
+    /// A row's terms of a leaf's lean sums: `<b - s, e_y - s>` and
+    /// `|b - s|^2`, `s` the leaf's shares and `b` naive Bayes'
+    /// probabilities, both read before the row.
+    #[inline]
+    fn lean_terms(leaf: &ClfLeaf, tot: f64, b: &[f64], y: usize) -> (f64, f64) {
+        let (mut cov, mut var) = (0.0, 0.0);
+        for (c, &bc) in b.iter().enumerate() {
+            let s = leaf.counts[c] / tot;
+            let d = bc - s;
+            let r = if c == y { 1.0 - s } else { -s };
+            cov += d * r;
+            var += d * d;
+        }
+        (cov, var)
     }
 
     /// Write naive Bayes' `[class, p_0, ..., p_{C-1}]` for `leaf` (of total
@@ -1339,19 +1403,21 @@ impl HoeffdingTreeClassifier {
         }
     }
 
-    /// Add the row's weighted Brier scores to leaf `li`'s majority shares and
-    /// naive Bayes sums (`adaptive` under `merit_preprune`), each read before
-    /// the row is learned: `sum_c (p_c - [c = y])^2`, in `[0, 2]`. Naive
-    /// Bayes' probabilities are the read's where it read them
-    /// (`read_used_nb`); else they are written into `out.pred` and the read
-    /// put back (the majority shares, or the withheld nulls).
-    fn score_brier(
+    /// Add the row to leaf `li`'s lean sums (`adaptive` under
+    /// `merit_preprune`), its shares `s` and naive Bayes' `b` each read
+    /// before the row is learned: `A += w <b - s, e_y - s>`,
+    /// `B += w |b - s|^2`. The terms are the read's where it read naive
+    /// Bayes (`read_terms`); else naive Bayes' probabilities are written
+    /// into `out.pred` and the read put back (the majority shares, or the
+    /// withheld nulls). A row whose terms would carry a sum past `f64`'s
+    /// range adds nothing, so the sums stay finite.
+    fn score_mix(
         &mut self,
         li: usize,
         x: &[f64],
         y: usize,
         weight: f64,
-        read_used_nb: bool,
+        read_terms: Option<(f64, f64)>,
         out: &mut Step,
     ) {
         let nc = self.cfg.n_classes;
@@ -1360,36 +1426,25 @@ impl HoeffdingTreeClassifier {
         if tot <= 0.0 {
             return;
         }
-        let brier = |p: &[f64]| {
-            let mut b = 0.0;
-            for (cc, &pc) in p.iter().enumerate() {
-                let e = if cc == y { pc - 1.0 } else { pc };
-                b += e * e;
-            }
-            b
-        };
-        let mut bm = 0.0;
-        for cc in 0..nc {
-            let pc = leaf.counts[cc] / tot;
-            let e = if cc == y { pc - 1.0 } else { pc };
-            bm += e * e;
-        }
-        let bn = if read_used_nb {
-            brier(&out.pred[1..1 + nc])
+        let (cov, var) = if let Some(t) = read_terms {
+            t
         } else {
             let withheld = out.pred[0].is_nan();
             let _ = self.write_nb_into(leaf, x, tot, out);
-            let bn = brier(&out.pred[1..1 + nc]);
+            let t = Self::lean_terms(leaf, tot, &out.pred[1..1 + nc], y);
             if withheld {
                 out.pred.fill(f64::NAN);
             } else {
                 Self::write_majority_into(leaf, nc, tot, out);
             }
-            bn
+            t
         };
         let leaf = &mut self.leaves[li];
-        leaf.mc_brier += weight * bm;
-        leaf.nb_brier += weight * bn;
+        let (a, b) = (leaf.mix_cov + weight * cov, leaf.mix_var + weight * var);
+        if a.is_finite() && b.is_finite() {
+            leaf.mix_cov = a;
+            leaf.mix_var = b;
+        }
     }
 
     /// Whether `x` (feature `f`, a row of class `c`) is the first row at the
@@ -1718,18 +1773,19 @@ impl HoeffdingTreeClassifier {
         true
     }
 
-    /// The adaptive switch's sums and the nonzero statistics of a leaf: the
-    /// Brier sums under `merit_preprune` and the correct weights without it,
-    /// each finite and at least 0, the other pair 0; mixed features
+    /// The adaptive leaf's sums and the nonzero statistics of a leaf: the
+    /// lean's sums under `merit_preprune` (finite, the denominator at least
+    /// 0) and the correct weights without it (finite and at least 0), the
+    /// other pair 0; mixed features
     /// ascending and in range, held only by a leaf with observers under the
     /// hurdle, each class's nonzero weight at most its observer's.
     fn leaf_hurdle_has_shape(&self, lf: &ClfLeaf) -> bool {
         let (k, nc) = (self.cfg.n_features, self.cfg.n_classes);
         let ok = |v: f64| v.is_finite() && v >= 0.0;
         let sums = if self.cfg.merit_preprune {
-            lf.mc_correct == 0.0 && lf.nb_correct == 0.0 && ok(lf.mc_brier) && ok(lf.nb_brier)
+            lf.mc_correct == 0.0 && lf.nb_correct == 0.0 && lf.mix_cov.is_finite() && ok(lf.mix_var)
         } else {
-            lf.mc_brier == 0.0 && lf.nb_brier == 0.0
+            lf.mix_cov == 0.0 && lf.mix_var == 0.0
         };
         if !sums {
             return false;
@@ -1876,10 +1932,17 @@ impl OnlineModel for HoeffdingTreeClassifier {
             return;
         }
         // Out-of-sample prediction before any update (hard rule 2).
-        let mut read_nb = self.score_into(x, out);
-        // Whether `out.pred` holds naive Bayes' probabilities for this row's
-        // leaf (the cap below drops no observer of a leaf it leaves active).
-        let read_used_nb = read_nb.is_some();
+        // The adaptive leaf under the pre-prune reads its lean's terms for
+        // the row's class with the read (the cap below drops no observer of
+        // a leaf it leaves active).
+        let lean_y = if self.cfg.leaf_prediction == LeafPrediction::NaiveBayesAdaptive
+            && self.cfg.merit_preprune
+        {
+            self.parse_label(y)
+        } else {
+            None
+        };
+        let (mut read_nb, read_terms) = self.score_into(x, out, lean_y);
         // Zero-weight (or subnormal) rows learn nothing and touch no counter (hard rule 9).
         if weight < f64::MIN_POSITIVE {
             return;
@@ -1927,7 +1990,7 @@ impl OnlineModel for HoeffdingTreeClassifier {
             && self.cfg.leaf_prediction == LeafPrediction::NaiveBayesAdaptive
             && self.cfg.merit_preprune
         {
-            self.score_brier(li, x, c, weight, read_used_nb, out);
+            self.score_mix(li, x, c, weight, read_terms, out);
         } else if self.leaves[li].active
             && self.cfg.leaf_prediction == LeafPrediction::NaiveBayesAdaptive
         {
@@ -2018,7 +2081,7 @@ impl OnlineModel for HoeffdingTreeClassifier {
             return refused;
         }
         let mut out = Step::default();
-        let _ = self.score_into(x, &mut out);
+        let _ = self.score_into(x, &mut out, None);
         out
     }
 
@@ -2078,11 +2141,11 @@ impl OnlineModel for HoeffdingTreeClassifier {
                             lf.w2 = obs[..nc].iter().map(|o| o.n).collect();
                         }
                         // PLAN 608 (rule 5's fifty-ninth exception): under
-                        // the pre-prune the adaptive switch reads Brier
-                        // scores, which a kept leaf has none of: its correct
-                        // weights are not read again, and its Brier sums
-                        // start at 0, so it predicts its shares until naive
-                        // Bayes' score is the lower.
+                        // the pre-prune the adaptive leaf leans by sums of
+                        // Brier evidence, which a kept leaf has none of: its
+                        // correct weights are not read again, and its sums
+                        // start at 0, so it predicts its shares (`a = 0`)
+                        // until the evidence after the load leans it.
                         if preprune {
                             lf.mc_correct = 0.0;
                             lf.nb_correct = 0.0;

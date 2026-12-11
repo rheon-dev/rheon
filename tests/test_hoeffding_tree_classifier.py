@@ -21,7 +21,8 @@ What is held, and why:
     bound's ``n`` is the observers' weight and naive Bayes scores shared
     terms, a feature that mixes exact zeros and nonzeros as a hurdle (the
     Bernoulli of ``x != 0`` times the Gaussian of the nonzero values), and
-    the adaptive leaf switches on the Brier score; ``merit_preprune=False``
+    the adaptive leaf mixes its shares and naive Bayes by the lean that
+    minimises their Brier score; ``merit_preprune=False``
     is river's rule, which the parity runs. On a sparse, unbalanced stream
     river is the behavioural reference: its log loss and Brier score are
     held above this tree's.
@@ -753,7 +754,8 @@ def _sparse_unbalanced(seed: int, n: int = 4000) -> tuple[np.ndarray, np.ndarray
 def test_sparse_unbalanced_stream_beats_rivers_calibration(seed: int) -> None:
     """On a sparse, unbalanced stream the leaf's naive Bayes scores a feature
     that mixes exact zeros and nonzeros as a hurdle, and the adaptive leaf
-    switches on the Brier score. river's ``HoeffdingTreeClassifier`` (the
+    mixes its shares and naive Bayes by the lean that minimises their Brier
+    score. river's ``HoeffdingTreeClassifier`` (the
     same defaults, its Gaussian on every value and its switch on correct
     counts) is the behavioural reference: river reads a sparse feature's
     spread as its zeros', and its prequential log loss and Brier score are

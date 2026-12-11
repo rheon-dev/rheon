@@ -750,10 +750,10 @@ fn nb_overflow_skips_all_inf_features_and_never_emits_nan() {
         };
         cross.step(&[x0, x1, x2], &[Some(c)], 1.0, 1.0);
     }
-    // Naive Bayes ahead on the Brier score, so the read is its.
-    assert!(cross.leaves[0].nb_brier < cross.leaves[0].mc_brier);
-    let nb_before = cross.leaves[0].nb_brier;
-    let mc_before = cross.leaves[0].mc_brier;
+    // The evidence leans the leaf toward naive Bayes, so the read is its.
+    assert!(cross.nb_lean(&cross.leaves[0]) > 0.0);
+    let cov_before = cross.leaves[0].mix_cov;
+    let var_before = cross.leaves[0].mix_var;
     let p_cross = cross.predict(&[0.0, 1e10, 1e10], 1.0);
     assert!(
         p_cross.pred.iter().all(|v| v.is_finite()),
@@ -768,13 +768,13 @@ fn nb_overflow_skips_all_inf_features_and_never_emits_nan() {
         p_cross.pred.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
         s_cross.pred.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
     );
-    // Naive Bayes fell back to the shares (0.75, 0.25) on a row of class
-    // 0: both scores take that row's Brier score, 2 * 0.25^2.
-    assert_eq!(cross.leaves[0].mc_brier, mc_before + 0.125);
-    assert_eq!(cross.leaves[0].nb_brier, nb_before + 0.125);
+    // Naive Bayes fell back to the shares (0.75, 0.25): `b - s = 0`, so
+    // the row adds nothing to the lean's sums.
+    assert_eq!(cross.leaves[0].mix_cov, cov_before);
+    assert_eq!(cross.leaves[0].mix_var, var_before);
 
     // 4. `use_nb == false` path and `k = 70 > 64` (`nb_scored == None`):
-    //    when the shares lead on the Brier score, `step` still scores naive
+    //    when the evidence leans the leaf to its shares, `step` still scores naive
     //    Bayes (through `nb_class_finite_terms`'s fallback) and puts the
     //    read, the shares, back.
     let k_wide = 70usize;
@@ -808,13 +808,13 @@ fn nb_overflow_skips_all_inf_features_and_never_emits_nan() {
     }
     // Force `mc_correct > nb_correct` so `score_into` uses majority while
     // `step_row_into` invokes `nb_class` directly on the overflow row.
-    wide.leaves[0].mc_brier = 50.0;
-    wide.leaves[0].nb_brier = 100.0;
+    wide.leaves[0].mix_cov = -50.0;
+    wide.leaves[0].mix_var = 100.0;
     let mut x_spike = vec![TINY; k_wide];
     x_spike[0] = 1.5; // clearly class 1
     x_spike[69] = 1e10; // overflows `-inf` on all classes
     assert_eq!(wide.nb_class(&wide.leaves[0], &x_spike), Some(1));
-    let nb_before_wide = wide.leaves[0].nb_brier;
+    let (cov_before_wide, var_before_wide) = (wide.leaves[0].mix_cov, wide.leaves[0].mix_var);
     let shares = wide.predict(&x_spike, 1.0);
     let st_wide = wide.step(&x_spike, &[Some(1.0)], 1.0, 1.0);
     assert!(st_wide.pred.iter().all(|v| v.is_finite()));
@@ -822,8 +822,17 @@ fn nb_overflow_skips_all_inf_features_and_never_emits_nan() {
         shares.pred.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
         st_wide.pred.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
     );
-    let gained = wide.leaves[0].nb_brier - nb_before_wide;
-    assert!((0.0..0.01).contains(&gained), "{gained}");
+    // Naive Bayes read class 1, the row's, with more weight than the
+    // shares gave it: the row leans the leaf toward it, `<b - s, e_y - s>`
+    // above 0, and `B` gains `|b - s|^2 = 2 (b_1 - s_1)^2`.
+    let s1 = wide.leaves[0].counts[1] / wide.leaves[0].total();
+    let gained_cov = wide.leaves[0].mix_cov - cov_before_wide;
+    let gained_var = wide.leaves[0].mix_var - var_before_wide;
+    assert!(
+        gained_cov > 0.0 && gained_var > 0.0,
+        "{gained_cov} {gained_var}"
+    );
+    assert!(gained_var <= 2.0 * (1.0 - s1) * (1.0 - s1) * (1.0 + 1e-12) + 1e-300);
 }
 
 /// Every observer of one class at a leaf holds the same weight, to the bit:
@@ -1465,64 +1474,113 @@ fn a_mixed_feature_grows_the_leaf_within_the_cap() {
     );
 }
 
-/// The adaptive leaf under the pre-prune (PLAN 608): naive Bayes predicts
-/// once its Brier score is below the majority shares', each read before the
-/// row; a leaf with no evidence predicts its shares. Without the pre-prune
-/// it is river's correct-weight rule.
+/// The adaptive leaf under the pre-prune (PLAN 608 follow-up, Fable's Q5):
+/// it reads `s + a (b - s)`, `s` the shares and `b` naive Bayes, with `a`
+/// the least-squares lean through the origin of `e_y - s` on `b - s` over
+/// the leaf's earlier rows, clamped to `[0, 1]` (0 with no evidence), its
+/// class the argmax. The oracle sums the stacked vectors with the oracle's
+/// compensated dot product, not the leaf's running sums. Without the
+/// pre-prune it is river's correct-weight rule.
 #[test]
-fn the_adaptive_leaf_switches_on_the_brier_score() {
+fn the_adaptive_leaf_mixes_by_the_brier_optimal_lean() {
     let k = 2;
-    let mut m = HoeffdingTreeClassifier::new(HoeffdingTreeClassifierCfg {
-        grace_period: 1e12,
-        ..default_cfg(k, 2)
-    })
-    .unwrap();
-    let mut seed = 5u64;
-    let (mut nb_sum, mut mc_sum) = (0.0, 0.0);
-    for i in 0..300 {
-        let x: Vec<f64> = (0..k).map(|_| lcg(&mut seed)).collect();
-        let y = if x[0] > 0.0 { 1usize } else { 0 };
-        let leaf = &m.leaves[0];
-        let uses_nb = leaf.nb_brier < leaf.mc_brier;
-        let tot = leaf.total();
-        let mut shares = Step::default();
-        let mut nb = Step::default();
-        if tot > 0.0 {
-            shares.pred = vec![0.0; 3];
-            nb.pred = vec![0.0; 3];
-            HoeffdingTreeClassifier::write_majority_into(leaf, 2, tot, &mut shares);
-            let _ = m.write_nb_into(leaf, &x, tot, &mut nb);
-        }
-        let got = m.step(&x, &[Some(y as f64)], 1.0, 1.0);
-        if tot > 0.0 {
-            let want = if uses_nb { &nb.pred } else { &shares.pred };
-            assert_eq!(&got.pred, want, "row {i}");
-            let b = |p: &[f64]| {
-                (0..2)
-                    .map(|c| (p[1 + c] - f64::from(c == y)).powi(2))
-                    .sum::<f64>()
+    for (case, sigma) in [(0, 0.0), (1, 0.6), (2, 3.0)] {
+        let mut m = HoeffdingTreeClassifier::new(HoeffdingTreeClassifierCfg {
+            grace_period: 1e12,
+            ..default_cfg(k, 3)
+        })
+        .unwrap();
+        let mut seed = 5u64 + case;
+        // Each row's `sqrt(w) (b - s)` and `sqrt(w) (e_y - s)`, stacked.
+        let (mut ds, mut rs) = (Vec::new(), Vec::new());
+        let (mut leaned, mut whole, mut none) = (0, 0, 0);
+        for i in 0..400 {
+            let u = lcg(&mut seed);
+            let y = if u > 0.3 {
+                2usize
+            } else if u > -0.4 {
+                1
+            } else {
+                0
             };
-            nb_sum += b(&nb.pred);
-            mc_sum += b(&shares.pred);
-        } else {
-            assert!(got.pred.iter().all(|v| v.is_nan()));
+            // Class means apart by 1, read through noise of `sigma`: naive
+            // Bayes sharp at 0, near the shares at 3.
+            let x: Vec<f64> = (0..k)
+                .map(|f| y as f64 * (1.0 - f as f64) + sigma * lcg(&mut seed))
+                .collect();
+            let w = 0.5 + 1.5 * (lcg(&mut seed) * 0.5 + 0.5);
+            let leaf = &m.leaves[0];
+            let tot = leaf.total();
+            let mut shares = Step::default();
+            let mut nb = Step::default();
+            if tot > 0.0 {
+                shares.pred = vec![0.0; 4];
+                nb.pred = vec![0.0; 4];
+                HoeffdingTreeClassifier::write_majority_into(leaf, 3, tot, &mut shares);
+                let _ = m.write_nb_into(leaf, &x, tot, &mut nb);
+            }
+            let num = crate::oracle::dot(ds.iter().copied().zip(rs.iter().copied()));
+            let den = crate::oracle::dot(ds.iter().map(|&d| (d, d)));
+            let a = if den > 0.0 {
+                (num / den).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let got = m.step(&x, &[Some(y as f64)], 1.0, w);
+            if tot > 0.0 {
+                let want: Vec<f64> = (1..4)
+                    .map(|c| shares.pred[c] + a * (nb.pred[c] - shares.pred[c]))
+                    .collect();
+                for c in 0..3 {
+                    assert!(
+                        (got.pred[1 + c] - want[c]).abs() <= 1e-12,
+                        "case {case} row {i}: {:?} against {want:?} (a {a})",
+                        got.pred
+                    );
+                }
+                if a == 0.0 {
+                    none += 1;
+                    assert_eq!(got.pred, shares.pred, "case {case} row {i}");
+                } else if a == 1.0 {
+                    whole += 1;
+                    assert_eq!(got.pred, nb.pred, "case {case} row {i}");
+                } else {
+                    leaned += 1;
+                }
+                let best = (0..3).fold(0, |b, c| {
+                    if got.pred[1 + c] > got.pred[1 + b] {
+                        c
+                    } else {
+                        b
+                    }
+                });
+                assert_eq!(got.pred[0], best as f64, "case {case} row {i}");
+                for c in 0..3 {
+                    let s = shares.pred[1 + c];
+                    ds.push(w.sqrt() * (nb.pred[1 + c] - s));
+                    rs.push(w.sqrt() * (f64::from(c == y) - s));
+                }
+            } else {
+                assert!(got.pred.iter().all(|v| v.is_nan()));
+            }
+            let leaf = &m.leaves[0];
+            let num = crate::oracle::dot(ds.iter().copied().zip(rs.iter().copied()));
+            let den = crate::oracle::dot(ds.iter().map(|&d| (d, d)));
+            assert!((leaf.mix_cov - num).abs() <= 1e-12 * (1.0 + den), "row {i}");
+            assert!((leaf.mix_var - den).abs() <= 1e-12 * (1.0 + den), "row {i}");
+            assert_eq!((leaf.mc_correct, leaf.nb_correct), (0.0, 0.0));
         }
-        let leaf = &m.leaves[0];
-        assert!(
-            (leaf.nb_brier - nb_sum).abs() <= 1e-12 * (1.0 + nb_sum),
-            "row {i}"
-        );
-        assert!(
-            (leaf.mc_brier - mc_sum).abs() <= 1e-12 * (1.0 + mc_sum),
-            "row {i}"
-        );
-        assert_eq!((leaf.mc_correct, leaf.nb_correct), (0.0, 0.0));
+        // The cases reach every arm: no evidence first, then a sharp naive
+        // Bayes wholly, and a noisy one by a part.
+        assert!(none >= 1, "case {case}: {none} {leaned} {whole}");
+        if case == 0 {
+            assert!(whole >= 1, "case 0 leans wholly to naive Bayes");
+        } else {
+            assert!(leaned >= 1, "case {case} leans by a part");
+        }
     }
-    assert!(
-        m.leaves[0].nb_brier < m.leaves[0].mc_brier,
-        "naive Bayes leads"
-    );
     // River's rule keeps the correct weights.
+    let mut seed = 5u64;
     let mut r = HoeffdingTreeClassifier::new(HoeffdingTreeClassifierCfg {
         merit_preprune: false,
         grace_period: 1e12,
@@ -1535,13 +1593,99 @@ fn the_adaptive_leaf_switches_on_the_brier_score() {
     }
     let leaf = &r.leaves[0];
     assert!(leaf.nb_correct > 0.0 && leaf.mc_correct > 0.0);
-    assert_eq!((leaf.mc_brier, leaf.nb_brier), (0.0, 0.0));
+    assert_eq!((leaf.mix_cov, leaf.mix_var), (0.0, 0.0));
     assert!(leaf.mixed.is_empty());
+}
+
+/// The mixture's prequential Brier score is no worse than the better of
+/// the shares' and naive Bayes', up to the regret of following the leader
+/// on a quadratic loss: with `f_t(a) = w_t |r_t - a d_t|^2` (`d = b - s`,
+/// `r = e_y - s`), `a_{t+1}` the minimiser over `[0, 1]` of `f_1 + .. + f_t`
+/// (curvature `2 B_t`), the be-the-leader lemma gives
+/// `regret <= sum_t f_t'(a_t)^2 / (2 B_t)`, and `|f_t'| <= 2 w_t |d_t|
+/// |r_t - a_t d_t| <= 2 sqrt(2) w_t |d_t|` (two probability vectors are at
+/// most `sqrt 2` apart), so
+/// `regret <= 4 w_max sum_t (w_t |d_t|^2) / B_t <= 4 w_max (1 + ln(B_T / B_1))`.
+/// The two fixed forecasts are `a = 0` and `a = 1`, inside the comparator's
+/// set, so the bound holds against each. One leaf (no split) over streams
+/// where naive Bayes is sharp, miscalibrated, and noise, at unit and
+/// unequal weights.
+#[test]
+fn the_mixture_is_no_worse_than_the_better_forecast_up_to_its_regret() {
+    for (case, sigma, unequal) in [
+        (0u64, 0.3, false),
+        (1, 1.0, true),
+        (2, 4.0, false),
+        (3, 1e3, true),
+    ] {
+        let mut m = HoeffdingTreeClassifier::new(HoeffdingTreeClassifierCfg {
+            grace_period: 1e12,
+            ..default_cfg(3, 2)
+        })
+        .unwrap();
+        let mut seed = 608 + case;
+        let (mut mix, mut sh, mut nbs, mut w_max) = (0.0, 0.0, 0.0, 0.0f64);
+        let mut b_first = 0.0;
+        for _ in 0..3000 {
+            let y = usize::from(lcg(&mut seed) > 0.4);
+            // A checkerboard's sign feature (naive Bayes sees no main effect)
+            // beside a class mean read through noise: naive Bayes' argmax
+            // gains while its probabilities overreach.
+            let (u, v) = (lcg(&mut seed), lcg(&mut seed));
+            let x = [
+                u,
+                if (u > 0.0) ^ (y == 1) {
+                    -v.abs()
+                } else {
+                    v.abs()
+                },
+                y as f64 + sigma * lcg(&mut seed),
+            ];
+            let w = if unequal {
+                0.25 + 1.75 * (0.5 + 0.5 * lcg(&mut seed))
+            } else {
+                1.0
+            };
+            let leaf = &m.leaves[0];
+            let tot = leaf.total();
+            let (mut s, mut nb) = (Step::default(), Step::default());
+            if tot > 0.0 {
+                s.pred = vec![0.0; 3];
+                nb.pred = vec![0.0; 3];
+                HoeffdingTreeClassifier::write_majority_into(leaf, 2, tot, &mut s);
+                let _ = m.write_nb_into(leaf, &x, tot, &mut nb);
+            }
+            let var_before = m.leaves[0].mix_var;
+            let got = m.step(&x, &[Some(y as f64)], 1.0, w);
+            if tot > 0.0 {
+                let brier = |p: &[f64]| {
+                    (0..2)
+                        .map(|c| (p[1 + c] - f64::from(c == y)).powi(2))
+                        .sum::<f64>()
+                };
+                mix += w * brier(&got.pred);
+                sh += w * brier(&s.pred);
+                nbs += w * brier(&nb.pred);
+                w_max = w_max.max(w);
+                if var_before == 0.0 && m.leaves[0].mix_var > 0.0 {
+                    b_first = m.leaves[0].mix_var;
+                }
+            }
+        }
+        let b_t = m.leaves[0].mix_var;
+        assert!(b_first > 0.0 && b_t >= b_first, "case {case}");
+        let regret = 4.0 * w_max * (1.0 + (b_t / b_first).ln());
+        let better = sh.min(nbs);
+        assert!(
+            mix <= better + regret,
+            "case {case}: mixture {mix} against shares {sh}, naive Bayes {nbs}, regret {regret}"
+        );
+    }
 }
 
 /// A state of schema 72 (PLAN 608, rule 5's fifty-ninth exception): under
 /// the pre-prune its leaves' correct weights are not read again and their
-/// Brier sums start at 0; a leaf whose observers cannot say whether a
+/// lean's sums start at 0 (`a = 0`, the shares); a leaf whose observers cannot say whether a
 /// feature's rows mixed zeros and nonzeros keeps the plain Gaussian (until
 /// its observers start again), and one whose every feature was all zero or
 /// all of one sign takes the hurdle.
@@ -1566,11 +1710,11 @@ fn a_schema_72_state_loads_under_the_new_switch() {
     let positive = train(&|u| u + 2.0);
     for (m, plain) in [(signed, true), (positive, false)] {
         let mut old = m.clone();
-        // As schema 72 kept it: correct weights, no Brier sums, no `w2`.
+        // As schema 72 kept it: correct weights, no lean sums, no `w2`.
         old.leaves[0].mc_correct = 120.0;
         old.leaves[0].nb_correct = 150.0;
-        old.leaves[0].mc_brier = 0.0;
-        old.leaves[0].nb_brier = 0.0;
+        old.leaves[0].mix_cov = 0.0;
+        old.leaves[0].mix_var = 0.0;
         old.leaves[0].w2 = Vec::new();
         let mut st = old.state();
         st.schema_version = 72;
@@ -1580,7 +1724,7 @@ fn a_schema_72_state_loads_under_the_new_switch() {
         let leaf = &r.leaves[0];
         assert_eq!(leaf.plain_nb, plain);
         assert_eq!((leaf.mc_correct, leaf.nb_correct), (0.0, 0.0));
-        assert_eq!((leaf.mc_brier, leaf.nb_brier), (0.0, 0.0));
+        assert_eq!((leaf.mix_cov, leaf.mix_var), (0.0, 0.0));
         // No evidence yet: the shares.
         let x = [0.5, 0.0];
         let p = r.predict(&x, 1.0);

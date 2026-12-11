@@ -100,6 +100,51 @@ functions or window operators, outside the `Moves:` grammar.
   again. Without `merit_preprune` (river's rule) nothing changes. Moves:
   `hoeffding_tree_classifier.p_*`, `hoeffding_tree_classifier.class`.
 
+- **`hoeffding_tree_classifier`'s adaptive leaf mixes its shares and naive
+  Bayes by the lean that minimises their Brier score** (PLAN 608 follow-up).
+  Under `merit_preprune` (the default) a leaf predicted naive Bayes once its
+  prequential Brier score was below the majority shares', else the shares.
+  It now predicts `s + a (b - s)`, `s` the shares and `b` naive Bayes, with
+  `a = clamp(A / B, 0, 1)`, `A = Σ w ⟨b - s, e_y - s⟩` and `B = Σ w |b - s|²`
+  over the leaf's earlier rows, each read before the row is learned: the
+  least-squares slope through the origin of the row's one-hot class less
+  the shares on naive Bayes less the shares, which is the lean that
+  minimises the leaf's Brier score so far. A leaf with no evidence (`B = 0`)
+  predicts its shares, the lean grows with the evidence, with no level or
+  row count to choose, and the class is the argmax of the mixture. The old
+  switch was this rule rounded to 0 or 1 at `a = 1/2`: where naive Bayes
+  ranks the classes better and states them overconfidently it had to drop
+  one or the other. Following the leader on a quadratic loss, the
+  mixture's Brier score is no worse than the better of the two forecasts,
+  up to `4 w_max (1 + ln(B_T / B_1))`. numpy's `lstsq` and the oracle's
+  compensated sums agree with each row's lean (`tests/test_second_opinion_trees.py`,
+  the tree's own tests). Measured prequentially over whole trees as
+  accuracy / balanced accuracy / log loss / Brier score, river 0.26.1 ->
+  the switch -> the mixture: Phishing 0.879/0.875/0.454/0.202 ->
+  0.899/0.899/0.319/0.155 -> 0.901/0.901/0.281/0.148; ImageSegments
+  0.778/0.778/2.116/0.398 -> 0.806/0.806/1.379/0.344 ->
+  0.806/0.806/0.810/0.318; Shuttle's first 5,000 rows
+  0.990/0.961/0.138/0.019 -> 0.992/0.964/0.114/0.015 ->
+  0.992/0.965/0.045/0.015; the 96/4 Zipf one-hot (5 seeds)
+  0.962/0.525/0.170/0.073 -> 0.962/0.560/0.126/0.061 ->
+  0.962/0.554/0.124/0.061. On dense streams log loss 0.4754 -> 0.4629 and
+  0.6468 -> 0.6277 on random tree concepts of 2 and 3 classes, 0.4434 ->
+  0.4414 on unbalanced Gaussian classes and 0.6015 -> 0.6041 on three,
+  Brier score equal or lower on each, accuracy within 0.001; Bananas
+  0.635/0.607/0.671/0.460 -> 0.632/0.603/0.674/0.460. Balanced accuracy
+  on the sparse streams is up to 0.005 below the switch's (the Zipf
+  stream's 0.560 -> 0.554), still above river's. The young tree's dip
+  returns in part: on the checkerboard of two features with 10% of labels
+  flipped, accuracy over the first 2,000 rows (30 seeds) was 0.515 before
+  the switch, 0.500 under it and is 0.506 now (0.570, 0.553, 0.563 at
+  `delta = 1e-3`). Per row the mixture costs a pass over the classes
+  where it leans part way; arm64 time within -3% to +4% of the switch on
+  the same streams, and the state the same size (two numbers a leaf in
+  place of two). A state saved by 2.1.0 or earlier (rule 5's fifty-ninth
+  exception) loads with its leaves at `a = 0`, their shares, and the
+  evidence restarts from the load. Moves: `hoeffding_tree_classifier.p_*`,
+  `hoeffding_tree_classifier.class`.
+
 - **A window cut from a model's running sums is cut at the row predicted**
   (PLAN 688). `ewridge`, `lasso`, `ar`, `vector_ar`, `ew_cov`, `ew_class`,
   `marginal` and `spectral` keep snapshots of their sums and read a window

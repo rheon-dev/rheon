@@ -1485,17 +1485,22 @@ with a coarse cadence), freezes `labels_outside_window` non-zero and a
 window's `newest_learned` set.
 
 A fifty-ninth, the user's (2026-12-10; PLAN 608, the adaptive leaf's
-switch): a `hoeffding_tree_classifier` state saved by 2.1.0 or earlier
-under `merit_preprune` (the default) with `leaf_prediction = "adaptive"`
-continues under the new switch, which predicts with naive Bayes once its
-prequential Brier score at the leaf is below the majority shares', where
-2.1.0 compared their correct weights. The user chose to switch, not to keep
-the old rule for old states. A kept leaf holds correct weights and no
-Brier sums, and one cannot be read as the other, so on load each leaf's
-correct weights are dropped (not read again, not written again) and its
-Brier sums start at 0: from the load every active leaf predicts its
-majority shares until naive Bayes' Brier score over the rows after the load
-is the lower, and then naive Bayes. What continues to the bit: the tree,
+switch, and its follow-up of 2026-12-11, the mixture): a
+`hoeffding_tree_classifier` state saved by 2.1.0 or earlier under
+`merit_preprune` (the default) with `leaf_prediction = "adaptive"`
+continues under the new rule, which predicts the majority shares `s` and
+naive Bayes `b` mixed, `s + a (b - s)`, with the lean `a = clamp(A / B, 0,
+1)` that minimises their prequential Brier score at the leaf (`A = sum w
+<b - s, e_y - s>`, `B = sum w |b - s|^2`, `a = 0` while `B = 0`), where
+2.1.0 chose one of the two by their correct weights. (608 first switched
+to naive Bayes once its Brier score was below the shares'; the follow-up
+replaced the switch with the mixture before any release held it.) The
+user chose the new rule, not to keep the old one for old states. A kept
+leaf holds correct weights and no lean sums, and one cannot be read as
+the other, so on load each leaf's correct weights are dropped (not read
+again, not written again) and its lean's sums start at 0: from the load
+every active leaf starts at `a = 0`, its majority shares, and the evidence
+restarts, so the lean grows from the rows after the load. What continues to the bit: the tree,
 every leaf's class weights and observers, `weight_sum` and the withheld
 reasons; naive Bayes itself, where a leaf reads it, is what the kept state
 reads (within PLAN 606's `w2` seeding, the fifty-sixth exception). What
@@ -1507,13 +1512,15 @@ start again (a split, or the cap's deactivation and return); a leaf whose
 every feature was all zero or all of one sign takes the hurdle from its
 next mixed row, exactly. Without `merit_preprune` (river's rule) nothing
 changes and a state continues to the bit. The kept frozen sets are held to
-this, not to the current bytes (`BRIER_RESTARTED`,
-`crates/rheon-core/tests/state_fixtures.rs`): each loads, re-saves bytes
-that load back the same, keeps `weight_sum` to the bit, and each row of
-its continuation reads either its leaf's majority shares, to the bit (the
-same state loaded under `leaf_prediction = "majority"` gives them), or
-naive Bayes within the case's `W2_SEEDED` bound of the frozen
-continuation, never another number; a row reads the shares first. The
+this, not to the current bytes (`brier::RESTARTED` and `brier::Kept`,
+`crates/rheon-core/tests/state_fixtures_parts/brier.rs`): each loads,
+re-saves bytes that load back the same, keeps `weight_sum` to the bit, and
+each row of its continuation reads either its leaf's majority shares, to
+the bit (the same state loaded under `leaf_prediction = "majority"` gives
+them), or `s + a (b - s)` for one `a` in `[0, 1]` to 1e-12, `b` naive
+Bayes as the same state loaded under `leaf_prediction = "naive_bayes"`
+(`nb_threshold = 0`) reads it, its class the argmax, never another number;
+a row reads the shares first. The
 bank's kept set `bank_hoeffding_tree` of schema 72 is held the same way in
 `crates/rheon-polars/tests/state_fixtures.rs` (`w2_seeded::brier_restarted`):
 its classifier's `class` and `p_*` are not compared with the frozen
@@ -1525,7 +1532,8 @@ Schema 73 is unreleased, so the classifier's current fixtures were
 regenerated (`PRINT_STATE_FIXTURES=1`), and a case,
 `hoeffding_tree_classifier_sparse`, freezes the hurdle's statistics
 (`mixed`, `nz`) non-empty, with a class of no nonzero value, a spread and a
-constant among them; the Brier sums are written in place of the correct
+constant among them; the lean's sums (`mix_cov`, `mix_var`, the follow-up's
+rename of 608's Brier sums) are written in place of the correct
 weights in every case under the pre-prune.
 
 A sixtieth, the user's (granted 2026-12-10; the `ar` half of the

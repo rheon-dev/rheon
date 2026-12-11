@@ -140,16 +140,21 @@ def hoeffding_tree_classifier(
         How each active leaf produces class probabilities:
 
         - ``"adaptive"`` (default): Naive Bayes Adaptive. Under
-          ``merit_preprune`` each leaf sums, over the rows it predicts, the
-          Brier score ``Σ_c (p_c − [c = y])²`` of Naive Bayes and of the
-          majority shares, each read before the row is learned, and
-          predicts with Naive Bayes once its sum is the lower; a leaf with no
-          evidence yet predicts its shares. The Brier score rewards
-          calibrated probabilities, not only the right class: an
-          overconfident Naive Bayes that is right as often as the majority
-          class no longer takes the leaf. Without ``merit_preprune``,
-          river's rule: the cumulative correct weight of each, ties to Naive
-          Bayes.
+          ``merit_preprune`` each leaf predicts its majority shares ``s``
+          and Naive Bayes ``b`` mixed, ``s + a (b − s)``, with
+          ``a = clamp(A / B, 0, 1)``, ``A = Σ w ⟨b − s, e_y − s⟩`` and
+          ``B = Σ w |b − s|²`` over the rows it predicted, each read
+          before the row is learned (``e_y`` the row's class as a one-hot
+          vector; ``a = 0`` while ``B = 0``). That ``a`` is the lean that
+          minimises the leaf's prequential Brier score
+          ``Σ w Σ_c (p_c − [c = y])²``: a leaf with no evidence predicts
+          its shares, the lean grows with the evidence, and the class is
+          the argmax of the mixture. The Brier score rewards calibrated
+          probabilities, not only the right class: an overconfident Naive
+          Bayes that is right as often as the majority class takes only
+          the share of the leaf its calibration earns. Without
+          ``merit_preprune``, river's rule: the cumulative correct weight
+          of each, ties to Naive Bayes.
         - ``"naive_bayes"``: Gaussian Naive Bayes once the leaf's total weight
           reaches ``nb_threshold``, majority class before then.
         - ``"majority"``: leaf class proportions.
