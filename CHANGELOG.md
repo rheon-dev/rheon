@@ -49,6 +49,57 @@ functions or window operators, outside the `Moves:` grammar.
   the builder made without `leaf_prediction` moves. Moves:
   `hoeffding_tree_regressor.*`.
 
+- **`hoeffding_tree_classifier` scores a feature that mixes exact zeros and
+  nonzeros as a hurdle, and its adaptive leaf switches on the Brier score**
+  (PLAN 608; the user, 2026-12-10). Under `merit_preprune` (the default)
+  with a naive Bayes leaf prediction, a feature on which a leaf has seen both
+  an exact zero and a nonzero value is scored as the chance it is nonzero,
+  at Laplace's rate `(n₊ + 1) / (n + 2)`, times, for a nonzero value, the
+  Gaussian of the class's nonzero values with 5 rows of the leaf's pooled
+  nonzero variance added (weights counted in rows of the class's mean
+  weight); where every nonzero value is one constant, as a 0/1 indicator's,
+  the rate alone. The plain Gaussian read a sparse feature's spread as its
+  zeros', scored a nonzero value by a variance of the order of its firing
+  rate, and gave a rare class tens of nats on pure noise, so on sparse,
+  unbalanced data the adaptive leaf either fell back to the majority class
+  or was overconfident. scikit-learn's `BernoulliNB(alpha=1)` times
+  `GaussianNB` on the nonzero values agrees with a leaf to 1e-10
+  (`tests/test_second_opinion.py`). A stream with no exact zero keeps the
+  plain Gaussian, to the bit. Under the same setting the default
+  `leaf_prediction = "adaptive"` predicts with naive Bayes once its
+  prequential Brier score at the leaf is below the majority shares', where it
+  compared their correct counts, ties to naive Bayes: a leaf now predicts its
+  shares until naive Bayes has shown the better probabilities, and an
+  overconfident naive Bayes that is right as often as the majority class no
+  longer takes it. Measured prequentially over whole trees against river
+  0.26.1 (the same defaults), as accuracy / balanced accuracy / log loss /
+  Brier score, river -> 2.1.0 -> this: Phishing 0.879/0.875/0.454/0.202 ->
+  0.880/0.877/0.432/0.198 -> 0.899/0.899/0.319/0.155; ImageSegments
+  0.778/0.778/2.116/0.398 -> 0.789/0.789/2.059/0.390 ->
+  0.806/0.806/1.379/0.344; Shuttle's first 5,000 rows
+  0.990/0.961/0.138/0.019 -> 0.991/0.964/0.127/0.017 ->
+  0.992/0.964/0.114/0.015; a 96/4 Zipf one-hot of 30 levels (5 seeds of
+  5,000 rows) 0.962/0.525/0.170/0.073 -> 0.962/0.524/0.171/0.072 ->
+  0.962/0.560/0.126/0.061. The hurdle alone, under the old switch, reaches
+  0.155 log loss on the Zipf stream and 0.326 on Phishing; the Brier switch
+  takes the rest. On dense streams with no exact zero only the switch moves:
+  log loss 0.4818 -> 0.4754 and 0.6504 -> 0.6468 on random tree concepts of
+  2 and 3 classes, 0.6019 -> 0.6015 and 0.4455 -> 0.4434 on Gaussian
+  classes, accuracy within 0.002 either way; Bananas 0.637/0.611/0.669/0.459
+  -> 0.635/0.607/0.671/0.460. A young tree reads its shares longer: on a
+  checkerboard of two features with 10% of labels flipped, accuracy over
+  the first 2,000 rows went 0.517 -> 0.495 at the default `delta` (0.613 ->
+  0.581 at `delta = 1e-3`), and is the same from the 5,000th row on. A
+  state saved before this (rule 5's
+  fifty-ninth exception, the user's choice to switch) keeps its tree,
+  counts and observers; its leaves' correct counts are dropped and their
+  Brier sums start at 0, so each leaf predicts its shares from the load
+  until naive Bayes' score over the later rows is the lower. A kept leaf
+  whose observers cannot say whether a feature mixed zeros and nonzeros (a
+  class's values span 0) keeps the plain Gaussian until its observers start
+  again. Without `merit_preprune` (river's rule) nothing changes. Moves:
+  `hoeffding_tree_classifier.p_*`, `hoeffding_tree_classifier.class`.
+
 - **A window cut from a model's running sums is cut at the row predicted**
   (PLAN 688). `ewridge`, `lasso`, `ar`, `vector_ar`, `ew_cov`, `ew_class`,
   `marginal` and `spectral` keep snapshots of their sums and read a window
@@ -2021,6 +2072,29 @@ functions or window operators, outside the `Moves:` grammar.
   16,274 to 17,071 bytes (+4.9%). Under a tight `max_state_bytes` the leaf
   models take bytes the observers would have had; the accuracy there was
   never worse than 0.4% (20 features at 32 KiB: 0.431 against 0.429).
+
+- **`hoeffding_tree_classifier`'s hurdle and Brier switch cost state and
+  time on sparse data, little on dense** (PLAN 608). A leaf keeps, for each
+  feature its observers saw mix exact zeros and nonzeros, each class's
+  statistics of the nonzero values, `24 C + 4` bytes (`C` classes), so the
+  packed state is `40 + 8C + 20B + (8C + 27)L + (40 k C + 8C) A + (24 C + 4) M`
+  for `M` such features summed over the `A` active leaves, at most `k` a
+  leaf; it was the same less the last term. A stream with no exact zero
+  allocates none. Whole trees over the streams of the Changed entry:
+  Phishing 1,634 -> 2,518 bytes (2 leaves), ImageSegments 5,275 -> 8,027
+  (1 leaf, 7 classes), Shuttle's first 5,000 rows 1,634 -> 2,154, the Zipf
+  one-hot 4,994 -> 6,502, Bananas 753 -> 753. The cap counts the bytes, and
+  is checked when a leaf first sees a feature mix. The time per row, the
+  step loop alone, least of 5 runs, interleaved, on an Apple M4 Pro at load
+  about 5 (arm64 only; x86 not timed): Phishing 225 -> 359 ns, ImageSegments
+  902 -> 1,506, Shuttle 216 -> 316, the Zipf one-hot 435 -> 695, two
+  synthetic sparse streams 203 -> 291 and 153 -> 285. The hurdle scores
+  every mixed feature, where the plain Gaussian skipped one on which a class
+  had no spread, and takes a pooled variance across the classes; its
+  Bernoulli and Gaussian factors share one logarithm. On dense streams only
+  the switch costs, its naive Bayes probabilities at every row, also where
+  the leaf reads its shares: Bananas 110 -> 113 ns, random tree concepts of
+  3 classes 196 -> 213, Gaussian classes 182 -> 188, +2% to +9%.
 
 - **A window cut at the row predicted costs the bank's per-row path about 1% to 2.5%**
   (PLAN 688). Every row now asks whether its spec's model cuts a window at

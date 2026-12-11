@@ -5171,9 +5171,15 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 } else {
                     CONTINUES_WITHIN
                 };
+                // Rule 5's fifty-ninth exception.
+                let (got, want) = if w2_seeded::kept(schema, f.name) {
+                    w2_seeded::brier_restarted(got, &want, &format!("{what}: {name}"))
+                } else {
+                    (got.clone(), want)
+                };
                 // Rule 5's fifty-seventh exception.
                 let (got, want) =
-                    &cut_at_read::split(f.name, got, &want, &format!("{what}: {name}"));
+                    &cut_at_read::split(f.name, &got, &want, &format!("{what}: {name}"));
                 if windowed {
                     same_within(
                         &format!("{what}: {name}, the first row"),

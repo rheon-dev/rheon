@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use super::SplitCriterion;
 
 /// `ln(2 * pi) / 2`, matching `river`'s Gaussian log-density constant.
-const HALF_LOG_TAU: f64 = 0.918_938_533_204_672_7;
+pub(crate) const HALF_LOG_TAU: f64 = 0.918_938_533_204_672_7;
 
 /// `sqrt(2)`, matching `river`'s Gaussian CDF scaling.
 const SQRT_2: f64 = std::f64::consts::SQRT_2;
@@ -18,6 +18,94 @@ const SQRT_2: f64 = std::f64::consts::SQRT_2;
 /// Packed byte size of one [`GaussianObs`]: five `f64` values (`n`, `mean`,
 /// `s`, `min`, `max`).
 pub(crate) const GAUSSIAN_OBS_BYTES: u64 = 40;
+
+/// Log Gaussian density at `x` of mean `mean` and variance `v`, or `-inf`
+/// when `v` is not positive or the quadratic term overflows.
+#[inline]
+pub(crate) fn log_pdf_at(x: f64, mean: f64, v: f64) -> f64 {
+    if v > 0.0 {
+        let d = x - mean;
+        let q = d * d / (-2.0 * v);
+        if q.is_finite() {
+            q - HALF_LOG_TAU - 0.5 * libm::log(v)
+        } else {
+            f64::NEG_INFINITY
+        }
+    } else {
+        f64::NEG_INFINITY
+    }
+}
+
+/// Packed byte size of one [`NzObs`]: three `f64` values (`n`, `mean`, `s`).
+pub(crate) const NZ_OBS_BYTES: u64 = 24;
+
+/// The weighted Welford step both [`GaussianObs`] and [`NzObs`] take, op for
+/// op: so a feature's nonzero statistics, derived from its full observer at
+/// the first row that mixes zeros and nonzeros, are the ones an observer of
+/// its nonzero rows alone would hold, to the bit.
+#[inline(always)]
+fn welford(n_ref: &mut f64, mean: &mut f64, s: &mut f64, x: f64, w: f64) {
+    let m_old = *mean;
+    let n = *n_ref + w;
+    *n_ref = n;
+    let ratio = w / n;
+    let upd = m_old + ratio * (x - m_old);
+    *mean = if upd.is_finite() {
+        upd
+    } else {
+        m_old * (1.0 - ratio) + x * ratio
+    };
+    let c = w * (x - m_old) * (x - *mean);
+    if c.is_finite() {
+        if c > 0.0 {
+            let ns = *s + c;
+            *s = if ns.is_finite() { ns } else { f64::MAX };
+        }
+    } else if x != m_old {
+        *s = f64::MAX;
+    }
+}
+
+/// One class's statistics of a feature's nonzero values at a leaf (the
+/// hurdle naive Bayes leaf): their weight `n`, mean and sum of squared
+/// deviations `s`, by the same Welford step as [`GaussianObs`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub(crate) struct NzObs {
+    /// Weight of the class's rows with a nonzero value.
+    pub n: f64,
+    /// Weighted mean of those values.
+    pub mean: f64,
+    /// Weighted sum of their squared deviations.
+    pub s: f64,
+}
+
+impl NzObs {
+    /// The nonzero statistics of a class whose every row so far was nonzero:
+    /// its full observer's.
+    #[inline]
+    pub fn of_full(o: &GaussianObs) -> Self {
+        Self {
+            n: o.n,
+            mean: o.mean,
+            s: o.s,
+        }
+    }
+
+    /// Update with one nonzero value `x` at positive normal weight `w`.
+    #[inline]
+    pub fn update(&mut self, x: f64, w: f64) {
+        welford(&mut self.n, &mut self.mean, &mut self.s, x, w);
+    }
+
+    /// Structural validity check for restore.
+    pub fn is_valid(&self) -> bool {
+        self.n.is_finite()
+            && self.n >= 0.0
+            && self.mean.is_finite()
+            && self.s.is_finite()
+            && self.s >= 0.0
+    }
+}
 
 /// Per-feature, per-class Gaussian sufficient statistics at an active leaf.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
@@ -49,25 +137,7 @@ impl GaussianObs {
                 self.max = x;
             }
         }
-        let m_old = self.mean;
-        let n = self.n + w;
-        self.n = n;
-        let ratio = w / n;
-        let upd = m_old + ratio * (x - m_old);
-        self.mean = if upd.is_finite() {
-            upd
-        } else {
-            m_old * (1.0 - ratio) + x * ratio
-        };
-        let c = w * (x - m_old) * (x - self.mean);
-        if c.is_finite() {
-            if c > 0.0 {
-                let ns = self.s + c;
-                self.s = if ns.is_finite() { ns } else { f64::MAX };
-            }
-        } else if x != m_old {
-            self.s = f64::MAX;
-        }
+        welford(&mut self.n, &mut self.mean, &mut self.s, x, w);
     }
 
     /// Sample variance with `ddof = 1` on the weight (`s / (n - 1)` when `n > 1`).
@@ -115,17 +185,7 @@ impl GaussianObs {
 
     #[inline]
     fn log_pdf_at_var(&self, x: f64, v: f64) -> f64 {
-        if v > 0.0 {
-            let d = x - self.mean;
-            let q = d * d / (-2.0 * v);
-            if q.is_finite() {
-                q - HALF_LOG_TAU - 0.5 * libm::log(v)
-            } else {
-                f64::NEG_INFINITY
-            }
-        } else {
-            f64::NEG_INFINITY
-        }
+        log_pdf_at(x, self.mean, v)
     }
 
     /// Gaussian CDF at `x` via pure-Rust `libm::erf`, or `0.0` when standard

@@ -488,6 +488,38 @@ fn restore_accumulator(s: &State) -> Result<Box<dyn Run>, String> {
     }
 }
 
+/// A classifier fed rows made sparse (PLAN 608): feature 0 as the stream
+/// gives it, feature 1 an exact zero on about half the rows (by its own
+/// digits), feature 2 a 0/1 indicator of its sign. So the leaves mix zeros
+/// and nonzeros and keep the hurdle's nonzero statistics, one feature a
+/// constant's.
+struct Sparse(HoeffdingTreeClassifier);
+
+fn sparse_x(x: &[f64]) -> Vec<f64> {
+    let mut x = x.to_vec();
+    if (x[1] * 7.0).fract().abs() < 0.5 {
+        x[1] = 0.0;
+    }
+    x[2] = if x[2] > 0.0 { 1.0 } else { 0.0 };
+    x
+}
+
+impl Run for Sparse {
+    fn step(&mut self, r: &Row) -> Out {
+        out_of(self.0.step(&sparse_x(&r.x), &r.y, r.d, r.w))
+    }
+
+    fn state(&self) -> State {
+        self.0.state()
+    }
+}
+
+fn restore_sparse(s: &State) -> Result<Box<dyn Run>, String> {
+    HoeffdingTreeClassifier::restore(s)
+        .map(|m| Box::new(Sparse(m)) as Box<dyn Run>)
+        .map_err(|e| e.to_string())
+}
+
 fn restore<M: OnlineModel + 'static>(s: &State) -> Result<Box<dyn Run>, String> {
     M::restore(s)
         .map(|m| Box::new(Model(m)) as Box<dyn Run>)
@@ -6330,6 +6362,25 @@ pub fn all() -> Vec<Case> {
             Targets::Class(3),
             200
         ),
+        // Sparse rows (PLAN 608): leaves that mix zeros and nonzeros keep
+        // the hurdle's nonzero statistics.
+        Case {
+            name: "hoeffding_tree_classifier_sparse",
+            variant: "HoeffdingTreeClassifier",
+            build: || {
+                Box::new(Sparse(
+                    HoeffdingTreeClassifier::new(HoeffdingTreeClassifierCfg {
+                        n_features: 3,
+                        ..hoeffding_tree_classifier_cfg(None)
+                    })
+                    .unwrap(),
+                ))
+            },
+            restore: restore_sparse,
+            n_features: 3,
+            targets: Targets::Class(3),
+            before: 200,
+        },
         // Hoeffding tree regressor: two targets, split past the root with QO
         // observers.
         case!(

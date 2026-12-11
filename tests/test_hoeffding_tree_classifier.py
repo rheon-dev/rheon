@@ -19,7 +19,12 @@ What is held, and why:
     the attempt and tries again after its next grace period; no leaf dies
     for good (review 584 M20-1 to M20-3). Under ``merit_preprune=True`` the
     bound's ``n`` is the observers' weight and naive Bayes scores shared
-    terms; ``merit_preprune=False`` is river's rule, which the parity runs.
+    terms, a feature that mixes exact zeros and nonzeros as a hurdle (the
+    Bernoulli of ``x != 0`` times the Gaussian of the nonzero values), and
+    the adaptive leaf switches on the Brier score; ``merit_preprune=False``
+    is river's rule, which the parity runs. On a sparse, unbalanced stream
+    river is the behavioural reference: its log loss and Brier score are
+    held above this tree's.
   - ``max_state_bytes`` bounds the packed state per group by deactivating the
     lowest-promise leaves' observers rather than refusing rows; save/load
     preserves the recheck cadence to the bit.
@@ -643,7 +648,14 @@ def test_extreme_weight_scales_stay_finite(scale: float) -> None:
     np.testing.assert_allclose(got_p[1:].sum(axis=1), 1.0, atol=1e-12)
 
 
-def test_adaptive_leaf_survives_sparse_tiny_variance_overflow_matching_river() -> None:
+#: The sparse features' resting value in the overflow tests: tiny and
+#: nonzero, so they never mix an exact zero with a nonzero value (which the
+#: hurdle scores instead) and the plain Gaussian, whose overflow these are,
+#: scores them.
+TINY = 1e-300
+
+
+def test_naive_bayes_leaf_survives_sparse_tiny_variance_overflow_matching_river() -> None:
     """Under merit_preprune=True, a sparse feature whose tiny positive variance
     causes Gaussian log_pdf to overflow to -inf for every class on a spike must
     be omitted for all classes (preserving shared terms and remaining features),
@@ -652,7 +664,7 @@ def test_adaptive_leaf_survives_sparse_tiny_variance_overflow_matching_river() -
     n = 140
     x0 = rng.standard_normal(n)
     y_idx = (x0 > 0.5).astype(np.int64)
-    x1 = np.zeros(n, dtype=np.float64)
+    x1 = np.full(n, TINY, dtype=np.float64)
     x1[int(np.where(y_idx == 0)[0][1])] = 1e-145
     x1[int(np.where(y_idx == 1)[0][1])] = 1e-145
     # Row 95: below overflow (tiny finite log_pdf); Row 100: past overflow (-inf for both classes).
@@ -666,7 +678,7 @@ def test_adaptive_leaf_survives_sparse_tiny_variance_overflow_matching_river() -
         label="label",
         classes=classes,
         grace_period=500.0,
-        leaf_prediction="adaptive",
+        leaf_prediction="naive_bayes",
         merit_preprune=True,
     )
     out = rp.ModelBank([spec]).fit_predict(df)["m"]
@@ -683,7 +695,7 @@ def test_adaptive_leaf_survives_sparse_tiny_variance_overflow_matching_river() -
     x = np.column_stack([x0, x1])
     w = np.ones(n, dtype=np.float64)
     want_p, want_c = _run_river_clf(
-        x, y_idx, w, classes, grace_period=500, leaf_prediction="adaptive", merit_preprune=True
+        x, y_idx, w, classes, grace_period=500, leaf_prediction="naive_bayes", merit_preprune=True
     )
     assert out.struct.field("class")[100] == want_c[100]
     np.testing.assert_allclose(probs[100], want_p[100], atol=1e-11)
@@ -700,8 +712,8 @@ def test_adaptive_leaf_cross_feature_overflow_falls_back_to_majority() -> None:
     x0 = np.where(
         y_idx == 1, 2.0 + 0.3 * rng.standard_normal(n), -2.0 + 0.3 * rng.standard_normal(n)
     )
-    x1 = np.where(y_idx == 1, rng.standard_normal(n), 0.0)
-    x2 = np.where(y_idx == 0, rng.standard_normal(n), 0.0)
+    x1 = np.where(y_idx == 1, rng.standard_normal(n), TINY)
+    x2 = np.where(y_idx == 0, rng.standard_normal(n), TINY)
     x1[1] = 1e-145  # c0 tiny positive variance on x1
     x2[4] = 1e-145  # c1 tiny positive variance on x2
     # Row 100: x1 overflows c0 (finite c1) and x2 overflows c1 (finite c0).
@@ -724,3 +736,60 @@ def test_adaptive_leaf_cross_feature_overflow_falls_back_to_majority() -> None:
     assert out.struct.field("class")[100] == "c0"
     assert abs(float(out.struct.field("p_c0")[100]) - 0.75) < 1e-12
     assert abs(float(out.struct.field("p_c1")[100]) - 0.25) < 1e-12
+
+
+def _sparse_unbalanced(seed: int, n: int = 4000) -> tuple[np.ndarray, np.ndarray]:
+    """95/5 classes over four continuous sparse features: each is 0 or, at a
+    class's own rate, a draw around a class's own mean; two say nothing."""
+    rng = np.random.default_rng(seed)
+    y = (rng.random(n) < 0.05).astype(np.int64)
+    p = np.where(y[:, None] == 1, [0.4, 0.3, 0.1, 0.1], [0.05, 0.05, 0.1, 0.1])
+    mu = np.where(y[:, None] == 1, [5.0, 4.0, 3.0, 3.0], [3.0, 3.0, 3.0, 3.0])
+    x = np.where(rng.random((n, 4)) < p, rng.normal(mu, 1.0), 0.0)
+    return x, y
+
+
+@pytest.mark.parametrize("seed", [0, 1, 2])
+def test_sparse_unbalanced_stream_beats_rivers_calibration(seed: int) -> None:
+    """On a sparse, unbalanced stream the leaf's naive Bayes scores a feature
+    that mixes exact zeros and nonzeros as a hurdle, and the adaptive leaf
+    switches on the Brier score. river's ``HoeffdingTreeClassifier`` (the
+    same defaults, its Gaussian on every value and its switch on correct
+    counts) is the behavioural reference: river reads a sparse feature's
+    spread as its zeros', and its prequential log loss and Brier score are
+    both above this tree's, by a margin each seed clears (measured on five
+    other seeds of this stream at 5,000 rows: log loss 0.207 against 0.155,
+    Brier 0.088 against 0.069), while the balanced accuracy is not below
+    river's."""
+    x, y = _sparse_unbalanced(608 + seed)
+    classes = ["c0", "c1"]
+    df = pl.DataFrame({**{f"x{f}": x[:, f] for f in range(4)}, "label": [classes[i] for i in y]})
+    spec = rp.spec.hoeffding_tree_classifier(
+        "m", features=[f"x{f}" for f in range(4)], label="label", classes=classes
+    )
+    out = rp.ModelBank([spec]).fit_predict(df)["m"]
+    ours = np.column_stack([out.struct.field(f"p_{c}").fill_null(0.5).to_numpy() for c in classes])
+    # river's own defaults, which are this tree's.
+    theirs, _ = _run_river_clf(
+        x,
+        y,
+        np.ones(len(y)),
+        classes,
+        grace_period=200,
+        delta=1e-7,
+        merit_preprune=True,
+        max_share_to_split=0.99,
+    )
+    theirs = np.where(np.isfinite(theirs), theirs, 0.5)
+
+    def scores(p: np.ndarray) -> tuple[float, float, float]:
+        py = np.clip(p[np.arange(len(y)), y], 1e-15, 1.0)
+        brier = float(np.mean(((p - np.eye(2)[y]) ** 2).sum(axis=1)))
+        pred = p.argmax(axis=1)
+        bal = float(np.mean([(pred[y == c] == c).mean() for c in (0, 1)]))
+        return float(-np.mean(np.log(py))), brier, bal
+
+    (ll, br, bal), (ll_r, br_r, bal_r) = scores(ours), scores(theirs)
+    assert ll < 0.9 * ll_r, (ll, ll_r)
+    assert br < 0.9 * br_r, (br, br_r)
+    assert bal >= bal_r, (bal, bal_r)

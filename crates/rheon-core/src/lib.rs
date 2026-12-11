@@ -332,7 +332,7 @@ pub use hmm::{
 };
 pub use hoeffding_tree_classifier::{
     HoeffdingTreeClassifier, HoeffdingTreeClassifierCfg, LeafPrediction, SplitCriterion,
-    clf_obs_reserve, clf_struct_bytes,
+    clf_obs_reserve, clf_struct_bytes, hurdle_feature_bytes,
 };
 pub use hoeffding_tree_regressor::{
     HoeffdingTreeRegressor, HoeffdingTreeRegressorCfg, reg_obs_reserve, reg_struct_bytes,
@@ -1302,6 +1302,20 @@ pub use window::{
 ///   `label_inherited` beside it for a state of 72 or earlier under
 ///   `label_clock` (rheon-polars). The form with it set is the bank case
 ///   `bank_label_window`.
+///   Also at 73 (2026-12-10, PLAN 608; rule 5's fifty-ninth exception):
+///   `hoeffding_tree_classifier` under `merit_preprune` keeps, at each leaf,
+///   the Brier sums its adaptive switch reads (`mc_brier`, `nb_brier`) in
+///   place of the correct weights (`mc_correct`, `nb_correct`, now written
+///   only without the pre-prune), and, under a naive Bayes leaf
+///   prediction, the features its observers saw mix zeros and nonzeros
+///   (`mixed`) with each class's statistics of the nonzero values (`nz`),
+///   each written only when not empty. A 72 state loads with its correct
+///   weights dropped and its Brier sums at 0 under the pre-prune, and a
+///   leaf whose observers cannot say whether a feature mixed the two kinds
+///   of value (a class's values span 0, or one class's are all zero and
+///   another's not) marked `plain_nb`, scored by the plain Gaussian until
+///   its observers start again. The form with nonzero statistics is the
+///   case `hoeffding_tree_classifier_sparse`.
 pub const SCHEMA_VERSION: u32 = 73;
 
 /// The default solve cadence of `ewridge`, `lasso`, `huber` and `quantile`

@@ -139,9 +139,17 @@ def hoeffding_tree_classifier(
     ``leaf_prediction``
         How each active leaf produces class probabilities:
 
-        - ``"adaptive"`` (default): Naive Bayes Adaptive, tracking cumulative
-          prequential accuracy of Naive Bayes versus majority class at the
-          leaf and choosing whichever is ahead (ties go to Naive Bayes).
+        - ``"adaptive"`` (default): Naive Bayes Adaptive. Under
+          ``merit_preprune`` each leaf sums, over the rows it predicts, the
+          Brier score ``Σ_c (p_c − [c = y])²`` of Naive Bayes and of the
+          majority shares, each read before the row is learned, and
+          predicts with Naive Bayes once its sum is the lower; a leaf with no
+          evidence yet predicts its shares. The Brier score rewards
+          calibrated probabilities, not only the right class: an
+          overconfident Naive Bayes that is right as often as the majority
+          class no longer takes the leaf. Without ``merit_preprune``,
+          river's rule: the cumulative correct weight of each, ties to Naive
+          Bayes.
         - ``"naive_bayes"``: Gaussian Naive Bayes once the leaf's total weight
           reaches ``nb_threshold``, majority class before then.
         - ``"majority"``: leaf class proportions.
@@ -181,7 +189,20 @@ def hoeffding_tree_classifier(
         ``cov(aweights=...)``. Naive Bayes then scores a feature only where
         every class with weight has a variance on it, so every class's sum
         is over the same terms (a class of one row otherwise scored at its
-        prior alone, and won on enough features). ``False`` is river's rule,
+        prior alone, and won on enough features). A feature on which a leaf
+        has seen both an exact zero and a nonzero value is scored as a
+        hurdle: the chance it is nonzero, at Laplace's rate ``(n₊ + 1) / (n
+        + 2)`` (scikit-learn's ``BernoulliNB(alpha=1)``), times, for a
+        nonzero value, the Gaussian of the class's nonzero values, with 5
+        rows of the leaf's pooled nonzero variance added to its own (weights
+        counted in rows of the class's mean weight). The plain Gaussian reads
+        a sparse feature's spread as its zeros', so a nonzero value is scored
+        by a variance of the order of its firing rate and a rare class can
+        win by tens of nats on noise. Where every nonzero value is one
+        constant, as a 0/1 indicator's, the rate alone is the factor. These
+        statistics take ``24 C + 4`` bytes for each feature a leaf sees mix
+        the two kinds of value, allocated when it first does; a stream with
+        no exact zero never allocates them. ``False`` is river's rule,
         for parity with river's ``HoeffdingTreeClassifier``: weights as
         counts (the bound's ``n`` the leaf's whole weight, variances ``S /
         (W − 1)``), no null candidate, Hellinger's range 1, and naive Bayes
@@ -197,7 +218,9 @@ def hoeffding_tree_classifier(
         stops growing and deactivates the lowest-promise leaves (dropping
         their Gaussian observers while continuing to update their class
         counts and predict from them), re-ranking leaves while capped every
-        ``ceil(grace_period) * max(1, active_leaves)`` learned rows.
+        ``ceil(grace_period) * max(1, active_leaves)`` learned rows, and when
+        a leaf's first row mixing zeros and nonzeros on a feature grows it
+        past the cap.
 
     .. rubric:: Output
 
@@ -244,6 +267,8 @@ def hoeffding_tree_classifier(
         count[L, c] <- count[L, c] + w
         if L is active:
             update per-(feature, class) Gaussian observer (n, mean, M2, min, max)
+            and, on a feature L has seen mix 0 and nonzero, the class's
+            nonzero-value statistics (n, mean, M2)
             if total_weight(L) - last_attempt(L) >= grace_period:
                 evaluate n_splits thresholds per feature via Gaussian CDF split
                 eps = sqrt(R^2 * ln(1 / delta) / (2 * n))    n = W^2 / sum w^2 of the observed rows
@@ -251,9 +276,11 @@ def hoeffding_tree_classifier(
                 enforce max_state_bytes by ranking leaves on promise = n_L - max_c count[L, c]
 
     Packed state size per group is
-    ``40 + 8 * C + 20 * B + (27 + 8 * C) * L + (40 * k + 8) * C * L_active``
-    bytes for ``k`` features, ``C`` classes, ``B`` branches, ``L`` leaves
-    and ``L_active`` active leaves.
+    ``40 + 8 * C + 20 * B + (27 + 8 * C) * L + (40 * k + 8) * C * L_active
+    + (24 * C + 4) * M`` bytes for ``k`` features, ``C`` classes, ``B``
+    branches, ``L`` leaves, ``L_active`` active leaves and ``M`` features
+    mixing zeros and nonzeros, counted over the active leaves (at most ``k``
+    a leaf, 0 on a stream with no exact zero).
 
     .. rubric:: Example
 
