@@ -506,6 +506,17 @@ CASES: list[Case] = [
             max_state_bytes=500_000,
         ),
     ),
+    # The smoother on the clock: a span longer than the embargo.
+    Case(
+        "kalman_smooth_span",
+        "kalman",
+        full2(
+            coef_half_life=50.0,
+            smooth_span=6.0,
+            emit_smoothed_se=True,
+            max_state_bytes=500_000,
+        ),
+    ),
     Case(
         "lasso",
         "lasso",
@@ -2219,6 +2230,21 @@ CASES: list[Case] = [
             "means": [-1.0, 0.0, 1.0, 0.0],
             "covs": [0.5, 1.0],
             "smooth_lag": 3,
+            "max_state_bytes": 131_072,
+        },
+    ),
+    Case(
+        "hmm_smooth_span",
+        "hmm",
+        {
+            **without(STREAM2, ("fit_intercept",)),
+            "features": ["x1", "x2"],
+            "n_components": 2,
+            "precision_prior": 0.1,
+            "covariance_type": "spherical",
+            "means": [-1.0, 0.0, 1.0, 0.0],
+            "covs": [0.5, 1.0],
+            "smooth_span": 5.0,
             "max_state_bytes": 131_072,
         },
     ),
