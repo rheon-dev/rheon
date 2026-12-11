@@ -248,3 +248,71 @@ class TestHoeffdingTreeRegressorLeaves:
             theirs.append(float(np.mean(np.abs(y[1000:] - np.array(want[1000:])))))
         assert np.median(ours) < np.median(theirs), (ours, theirs)
         assert np.median(ours) < 0.5 * np.median(means), (ours, means)
+
+
+class TestHoeffdingTreeClassifierAdaptiveMixture:
+    """The adaptive leaf under ``merit_preprune``: each row reads its
+    majority shares ``s`` and naive Bayes ``b`` mixed, ``s + a (b - s)``,
+    with ``a`` the weighted least-squares slope through the origin of
+    ``e_y - s`` on ``b - s`` over the leaf's earlier rows (each class a row
+    of the regression), clamped to ``[0, 1]``, and 0 before any evidence.
+    numpy's ``lstsq`` computes the slope; the clamp is the definition: the
+    loss is a convex quadratic in one variable, so its minimiser over an
+    interval is the unconstrained one clipped to it. ``s`` and ``b`` are read
+    from the same stream under ``leaf_prediction="majority"`` and
+    ``"naive_bayes"`` (``nb_threshold=0``), which learn the same leaf. A
+    root that never splits keeps every row in one leaf. The stream mixes
+    zeros into its features (the hurdle) at unequal weights."""
+
+    N, CLASSES = 500, ("a", "b", "c")
+
+    def _frame(self) -> tuple[pl.DataFrame, np.ndarray, np.ndarray]:
+        rng = np.random.default_rng(6080)
+        y = rng.choice(3, self.N, p=[0.5, 0.3, 0.2])
+        mu = np.array([[0.0, 0.5], [0.6, 0.0], [0.3, 0.9]])[y]
+        x = rng.normal(mu, 1.5)
+        x[:, 1] = np.where(rng.random(self.N) < np.array([0.3, 0.6, 0.8])[y], x[:, 1], 0.0)
+        w = rng.lognormal(0.0, 0.7, self.N)
+        frame = pl.DataFrame(
+            {"x0": x[:, 0], "x1": x[:, 1], "lab": [self.CLASSES[c] for c in y], "w": w}
+        )
+        return frame, y, w
+
+    def _probs(self, frame: pl.DataFrame, **kw: object) -> np.ndarray:
+        spec = rp.spec.hoeffding_tree_classifier(
+            "m",
+            features=["x0", "x1"],
+            label="lab",
+            classes=list(self.CLASSES),
+            weight="w",
+            grace_period=1e12,
+            **kw,
+        )
+        out = rp.ModelBank([spec]).fit_predict(frame)["m"]
+        return np.column_stack(
+            [out.struct.field(f"p_{c}").fill_null(np.nan).to_numpy() for c in self.CLASSES]
+        )
+
+    def test_its_lean_is_numpys_clamped_least_squares_slope(self):
+        frame, y, w = self._frame()
+        got = self._probs(frame, leaf_prediction="adaptive")
+        s = self._probs(frame, leaf_prediction="majority")
+        b = self._probs(frame, leaf_prediction="naive_bayes", nb_threshold=0.0)
+        onehot = np.eye(3)[y]
+        root_w = np.sqrt(w)[:, None]
+        d_all, r_all = root_w * (b - s), root_w * (onehot - s)
+        leans = []
+        for i in range(1, self.N):
+            d, r = d_all[1:i].ravel(), r_all[1:i].ravel()
+            if not np.any(d):
+                a = 0.0
+            else:
+                slope = np.linalg.lstsq(d[:, None], r, rcond=None)[0][0]
+                a = float(np.clip(slope, 0.0, 1.0))
+            leans.append(a)
+            want = s[i] + a * (b[i] - s[i])
+            np.testing.assert_allclose(got[i], want, rtol=0, atol=1e-10, err_msg=f"row {i}")
+        leans_arr = np.array(leans)
+        # The stream reaches both arms: no evidence, then a lean by a part.
+        assert leans_arr[0] == 0.0
+        assert np.any((leans_arr > 0.0) & (leans_arr < 1.0)), leans_arr

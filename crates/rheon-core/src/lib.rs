@@ -1302,15 +1302,17 @@ pub use window::{
 ///   `label_inherited` beside it for a state of 72 or earlier under
 ///   `label_clock` (rheon-polars). The form with it set is the bank case
 ///   `bank_label_window`.
-///   Also at 73 (2026-12-10, PLAN 608; rule 5's fifty-ninth exception):
-///   `hoeffding_tree_classifier` under `merit_preprune` keeps, at each leaf,
-///   the Brier sums its adaptive switch reads (`mc_brier`, `nb_brier`) in
+///   Also at 73 (2026-12-10, PLAN 608 and its follow-up; rule 5's
+///   fifty-ninth exception): `hoeffding_tree_classifier` under
+///   `merit_preprune` keeps, at each leaf, the two sums its adaptive
+///   leaf's lean is read from (`mix_cov`, `mix_var`: the lean that
+///   minimises the Brier score of its shares mixed with naive Bayes) in
 ///   place of the correct weights (`mc_correct`, `nb_correct`, now written
 ///   only without the pre-prune), and, under a naive Bayes leaf
 ///   prediction, the features its observers saw mix zeros and nonzeros
 ///   (`mixed`) with each class's statistics of the nonzero values (`nz`),
 ///   each written only when not empty. A 72 state loads with its correct
-///   weights dropped and its Brier sums at 0 under the pre-prune, and a
+///   weights dropped and its lean's sums at 0 under the pre-prune, and a
 ///   leaf whose observers cannot say whether a feature mixed the two kinds
 ///   of value (a class's values span 0, or one class's are all zero and
 ///   another's not) marked `plain_nb`, scored by the plain Gaussian until

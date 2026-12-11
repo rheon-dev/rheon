@@ -76,13 +76,14 @@ pub(crate) fn seeded(v: &rmpv::Value, what: &str) -> usize {
     seen
 }
 
-/// Rule 5's fifty-ninth exception (PLAN 608; the user's, 2026-12-10): a
-/// [`kept`] classifier's leaves load with their correct weights dropped and
-/// their Brier sums at 0, so from the load each leaf predicts its shares
-/// until naive Bayes' Brier score over the later rows is the lower. Its
-/// `class` and `p_*` restart, and are not compared with the frozen
-/// continuation; `rheon-core`'s `BRIER_RESTARTED` holds each such row to its
-/// leaf's shares or naive Bayes, never another number. Here each row's
+/// Rule 5's fifty-ninth exception (PLAN 608 and its follow-up; the user's,
+/// 2026-12-10): a [`kept`] classifier's leaves load with their correct
+/// weights dropped and the sums of their lean at 0, so from the load each
+/// leaf predicts its shares, then its shares and naive Bayes mixed by the
+/// lean that minimises their Brier score over the later rows. Its `class`
+/// and `p_*` restart, and are not compared with the frozen continuation;
+/// `rheon-core`'s `brier::Kept` holds each such row to its leaf's shares or
+/// a point between them and naive Bayes, never another number. Here each row's
 /// probabilities, where given, sum to 1, and every other field of the frame
 /// is returned for the comparison the rest of the case makes. Returns
 /// `(got, want)` without the restarted fields.

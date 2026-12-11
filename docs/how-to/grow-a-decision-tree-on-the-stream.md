@@ -64,8 +64,8 @@ for name in ("linear", "tree", "tree_soon"):
 
 ```text
 linear: rows 0-1,999 0.530, 2,000-4,999 0.503, 5,000 on 0.454
-tree: rows 0-1,999 0.495, 2,000-4,999 0.666, 5,000 on 0.847
-tree_soon: rows 0-1,999 0.581, 2,000-4,999 0.846, 5,000 on 0.880
+tree: rows 0-1,999 0.504, 2,000-4,999 0.669, 5,000 on 0.846
+tree_soon: rows 0-1,999 0.599, 2,000-4,999 0.843, 5,000 on 0.881
 ```
 
 Because 10% of classes are flipped, `0.9` is the theoretical ceiling. `ew_class` stays near chance (`0.5`), whereas `delta=1e-3` reaches ~0.85 (`0.846`) by its 2,000th row while the default `delta` waits past its 5,000th row.
