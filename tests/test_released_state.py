@@ -734,6 +734,59 @@ DECLARED.update(
 )
 
 
+#: Rule 5's sixty-second exception (the user's, 2026-12-11; PLAN 596): the
+#: studentized residual is read through Student's t at its spread's Kish
+#: size, `z = Phi^-1(F_nu(v / s))`, from the first row with a spread, and
+#: `cusum_sq` divides by the shrunk scale-free kurtosis less one. A file of
+#: any release with `emit_breaks` takes the new definition on load: nothing
+#: restarts, its sums keep the old ratio's terms, which fade at the breaks'
+#: memory, and the new slow second moment starts at the fourth moment's
+#: weight. After the load `studentized_*`, `cusum_*` (and so `cusum_sq_*`)
+#: and, under a horizon or a clock ring, `break_wald_*` move with no bound,
+#: and their old nulls (the ten-row gate, a fourth moment at or under 1) may
+#: read as numbers; they are a number wherever the release's is. Every other
+#: field is held as before (measured on macOS arm64, 2026-12-11: up to 0.48
+#: of `1 + |v|` in those fields of the `full_*` specs of every release).
+PIT_SEEDED: frozenset[str] = frozenset(
+    name for name, _, kw, _ in probe.WORKLOAD if kw.get("emit_breaks")
+)
+#: The fields `PIT_SEEDED` moves, by prefix.
+PIT_MOVED = ("studentized_", "cusum_", "break_wald_")
+for _name in PIT_SEEDED:
+    DECLARED.setdefault(
+        (_name, "2.1.0"),
+        "the next release, Changed: `emit_breaks` reads the studentized residual through "
+        "Student's t",
+    )
+
+
+def _pit_seeded(
+    mine: pl.DataFrame, want: pl.DataFrame
+) -> tuple[pl.DataFrame, pl.DataFrame, list[str]]:
+    """``mine`` and ``want`` without the fields `PIT_SEEDED` moves, and what
+    of those fields does not hold: each a number wherever the release's is,
+    and at least one of them parting from the release's somewhere."""
+    mine, want = _plain(mine), _plain(want)
+    moved = [
+        c for c in want.columns if c.split(".", 1)[-1].startswith(PIT_MOVED) and c in mine.columns
+    ]
+    out = []
+    if not moved:
+        out.append("no field of `emit_breaks` to excuse")
+    parted = False
+    for c in moved:
+        u, v = mine[c].to_numpy(), want[c].to_numpy()
+        u = np.asarray(u, dtype=float)
+        v = np.asarray(v, dtype=float)
+        lost = np.isfinite(v) & ~np.isfinite(u)
+        if lost.any():
+            out.append(f"{c}: row {int(np.flatnonzero(lost)[0])} lost the release's number")
+        parted |= bool(np.any(~((u == v) | (np.isnan(u) & np.isnan(v)))))
+    if moved and not parted:
+        out.append("the fields of `emit_breaks` go on as the release's: no move to excuse")
+    return mine.drop(moved), want.drop(moved), out
+
+
 def _identified(
     mine: pl.DataFrame, want: pl.DataFrame, ours: pl.DataFrame, name: str
 ) -> tuple[pl.DataFrame, list[str]]:
@@ -1457,6 +1510,7 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
         "cut_at_read": 0,
         "label_window": 0,
         "identified": 0,
+        "pit": 0,
     }
     for name in names:
         specs = [built[r] for r in work[name]] + [built[name]]
@@ -1621,6 +1675,16 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
                 wrong[f"{name}.rows' class"] = _class_from_probabilities(mine, name)
                 mine = _plain(mine).drop(f"{name}.class")
                 want = _plain(want).drop(f"{name}.class")
+            if (
+                table == "rows"
+                and name in PIT_SEEDED
+                and _version(version) <= _version("2.1.0")
+                and not _read_at_the_row(name, version)
+            ):
+                # Rule 5's sixty-second exception (`PIT_SEEDED`); a file read
+                # at the row's weight holds these fields to nothing already.
+                used["pit"] += 1
+                mine, want, wrong[f"{name}.rows' breaks"] = _pit_seeded(mine, want)
             if table == "rows" and name in IDENTIFIED and _version(version) <= _version("2.1.0"):
                 used["identified"] += 1
                 own = rp.ModelBank(specs)
@@ -1636,7 +1700,11 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
     # The exceptions were used: the comparisons they excuse ran, and moved.
     # The young sums moved after 1.3.0 (task 278, D-B5), so a later
     # release's files read them as this build does and use no exception.
-    young_moved = _version(version) <= _version("1.3.0")
+    # From rule 5's sixty-second exception the young fields are among those
+    # `PIT_SEEDED` excuses, so no file uses the young one.
+    young_moved = _version(version) <= _version("1.3.0") and any(
+        n.startswith("full_") and n not in PIT_SEEDED for n in names
+    )
     assert used["reset"] == len(set(RESETS) & set(names)), used
     restated = {n for n, since in NEW_STATISTICS if _version(version) <= _version(since)}
     assert used["new_statistics"] == len(restated & set(names)), used
@@ -1669,6 +1737,14 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
     # withholds aside.
     judged = [n for n in names if n in IDENTIFIED and _version(version) <= _version("2.0.0")]
     assert used["identified"] == len(judged), used
+    pit = [
+        n
+        for n in names
+        if n in PIT_SEEDED
+        and _version(version) <= _version("2.1.0")
+        and not _read_at_the_row(n, version)
+    ]
+    assert used["pit"] == len(pit), used
     reread = [n for n in names if _read_at_the_row(n, version)]
     assert used["row_weight"] == len(reread), used
     wrong = {k: v for k, v in wrong.items() if v}

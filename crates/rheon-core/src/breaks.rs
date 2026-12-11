@@ -4901,15 +4901,17 @@ mod review_2026_11_23 {
     /// shift's square, and the review read the CUSUM as capped near
     /// `sqrt(n / L)`, under 1.96 at a memory of 20 rows and 20 lags however
     /// large the break (review 2026-11-23, DIAG-1 (2)). With the raw ratio
-    /// `v / s` the break's own row read `z = 1000` and carried every one of
-    /// the 180 rows after it past 1.96. Read through Student's `t` at the
-    /// spread's Kish size (near 58 here) that row is `z ≈ 24`, as far out
-    /// as `t` puts it (PLAN 596), and the cap shows: the break's row reads
-    /// 5.1, the 180 after it 1.26 to 1.93, never below 1. The CUSUM of
-    /// squares carries the break past 1.96 on its first 55 rows after it,
-    /// until the shift is in the scale.
+    /// `v / s` the break's own row read `z = 1000` and its leverage alone
+    /// carried every one of the 180 rows after it past 1.96; shifts of 2 to
+    /// 30 spreads passed on none of them in either form (Fable's check of
+    /// PLAN 596). Read through Student's `t` at the spread's Kish size (near
+    /// 58 here) that row is `z ≈ 24` (PLAN 596), and the cap shows: the
+    /// CUSUM passes 1.96 on the break's row (5.1) and the 180 rows after it
+    /// read 1.26 to 1.93, never below 1. The CUSUM of squares carries the
+    /// break past 1.96 on its first 55 rows after it, until the shift is in
+    /// the scale. The cap itself is the long-run factor's, an open task.
     #[test]
-    fn a_large_break_passes_the_cusums_boundary_under_a_horizon() {
+    fn a_large_break_passes_on_its_row_and_through_the_cusum_of_squares_under_a_horizon() {
         let lam = 0.5f64.powf(1.0 / 20.0);
         let mut b = Breaks::with_lags(20);
         let mut g = crate::SplitMix64::new(7);

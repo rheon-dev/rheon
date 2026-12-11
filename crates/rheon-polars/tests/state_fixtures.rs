@@ -4544,39 +4544,6 @@ fn same(what: &str, got: &DataFrame, want: &DataFrame, tol: f64) {
     same_within(what, got, want, tol, &[]);
 }
 
-/// [`same`], with each column `within` names held to `tol` or that name's
-/// bound, if larger ([`CONTINUES_WITHIN`]): the whole column where the
-/// entry names no field prefix, and otherwise, in a struct column, only
-/// the fields whose names start with one of its prefixes.
-fn same_within(what: &str, got: &DataFrame, want: &DataFrame, tol: f64, within: &[Within]) {
-    assert_eq!(got.shape(), want.shape(), "{what}: shape");
-    for (g, w) in got.columns().iter().zip(want.columns()) {
-        assert_eq!(g.name(), w.name(), "{what}: column names");
-        let (gs, ws) = (g.as_materialized_series(), w.as_materialized_series());
-        let what = format!("{what}.{}", w.name());
-        match within.iter().find(|(n, _, _)| *n == w.name().as_str()) {
-            Some(&(_, prefixes, b)) if !prefixes.is_empty() => {
-                let (DataType::Struct(gf), DataType::Struct(wf)) = (gs.dtype(), ws.dtype()) else {
-                    panic!("{what}: field prefixes name a column that is not a struct");
-                };
-                let names = |f: &[Field]| f.iter().map(|f| f.name().clone()).collect::<Vec<_>>();
-                assert_eq!(names(gf), names(wf), "{what}: fields");
-                assert_eq!(gs.len(), ws.len(), "{what}: length");
-                let (gst, wst) = (gs.struct_().unwrap(), ws.struct_().unwrap());
-                for (gf, wf) in gst.fields_as_series().iter().zip(wst.fields_as_series()) {
-                    let moves = prefixes.iter().any(|p| wf.name().starts_with(p));
-                    let tol = if moves { tol.max(b) } else { tol };
-                    same_series(&format!("{what}.{}", wf.name()), gf, &wf, tol);
-                }
-            }
-            entry => {
-                let tol = entry.map_or(tol, |&(_, _, b)| tol.max(b));
-                same_series(&what, gs, ws, tol);
-            }
-        }
-    }
-}
-
 /// A [`CONTINUES_WITHIN`] entry: the column, the prefixes of the struct
 /// fields that move (none: the whole column), and the bound.
 type Within = (&'static str, &'static [&'static str], f64);
@@ -5108,6 +5075,10 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 assert!(resaved == again, "{what}: saved, loaded, saved");
             } else if robust_cover::seeded(schema, f.name) {
                 robust_cover::rule(&kind, &again, current, f, &what);
+            } else if pit_seeded::kept(schema, f.name) {
+                // Rule 5's sixty-second exception: tier (a) alone for the
+                // bytes.
+                pit_seeded::tier_a(&kind, &again, current, f, &what);
             } else if !windowed {
                 assert!(
                     again == unhex(current.state),
@@ -5165,6 +5136,9 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                     &centred[..]
                 } else if w2_seeded::kept(schema, f.name) {
                     centred = [CONTINUES_WITHIN, w2_seeded::WITHIN].concat();
+                    &centred[..]
+                } else if pit_seeded::kept(schema, f.name) {
+                    centred = [CONTINUES_WITHIN, pit_seeded::WITHIN].concat();
                     &centred[..]
                 } else {
                     CONTINUES_WITHIN
@@ -5877,6 +5851,8 @@ mod label_window_bits;
 mod like_weight;
 #[path = "state_fixtures_extra/moments_seeded.rs"]
 mod moments_seeded;
+#[path = "state_fixtures_extra/pit_seeded.rs"]
+mod pit_seeded;
 #[path = "state_fixtures_extra/robust_cover.rs"]
 mod robust_cover;
 #[path = "state_fixtures_extra/step_back.rs"]
@@ -5887,7 +5863,7 @@ mod tree_leaves;
 mod w2_seeded;
 #[path = "state_fixtures_extra/zero_weight_clock.rs"]
 mod zero_weight_clock;
-use extra::dir;
+use extra::{dir, same_within};
 
 /// The `with_windows_profile_units` fixture freezes the harmonic form's
 /// sums (hard rule 5: each form held non-empty): a windowed variance's `s`,

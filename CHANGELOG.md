@@ -35,40 +35,62 @@ functions or window operators, outside the `Moves:` grammar.
 ### Changed
 
 - **`emit_breaks` reads the studentized residual through Student's t, and
-  `cusum_sq` over a shrunk scale-free kurtosis** (Fable's answer of
-  2026-12-11, ANSWERS-4, candidate H; PLAN 596). `studentized` was `v / s`
-  from 10 rows of the spread's Kish size; it is now
-  `z = Phi^-1(F_nu(v / s))` from the first row with a spread, `nu` that
-  spread's Kish size, so a young spread no longer reads past 1.96 more than
-  5% of the time, and the 10-row wait is gone. `cusum_sq` divided by the raw
-  fourth moment `E[z^4] - 1` at four times the memory, which moved with the
-  scale of `z` and, young, hid a doubled noise inside its own denominator;
-  it now divides by `beta* - 1`: the scale-free `b2 = m4 / m2^2` at that
-  memory, corrected to mean 3 for Gaussian `z` at the slow sums' Kish size
-  `K` (`beta = b2 (K + 2) / K`, variance `V = 24 (K - 1) / ((K + 4)
-  (K + 6))`) and shrunk to 3 by `min(1, V / (beta - 3)^2)`. Measured on
+  `cusum_sq` over a shrunk scale-free kurtosis** (PLAN 596). `studentized`
+  was the ratio `v / s` of the row's recursive residual to the spread before
+  it, read once that spread had 10 rows of Kish's size. Against the spread's
+  own sampling noise the ratio is Student's t, not normal: read against 1.96
+  it passed on 5.5% of null rows at a Kish size of 58, 6.3% at 21 and 10.7%
+  at 5, and the 10-row wait only kept it from the Cauchy rows. It is now
+  the normal score `z = Phi^-1(F_nu(v / s))`, `nu` the spread's Kish size,
+  from the first row with a spread: the one increasing map of the ratio that
+  is `N(0, 1)` under the null, so rows keep their order by surprise and a
+  threshold on `|z|` keeps its size at every age. It is evidence on the
+  normal scale, not a multiple of the spread: up to about 3 it agrees with
+  the ratio to 1.3% at the default memory (`nu` near 577), and further out
+  it reads less, more so at short memories:
+
+  | `v / s` | `nu` = 5 | 21 | 58 | 144 | 577 |
+  |---|---:|---:|---:|---:|---:|
+  | 3 | 2.17 | 2.71 | 2.88 | 2.95 | 2.99 |
+  | 10 | 3.76 | 6.00 | 7.59 | 8.70 | 9.60 |
+  | 1,000 | 7.66 | 15.0 | 23.7 | 35.7 | 65.6 |
+
+  `cusum_sq` divided by the raw fourth moment `E[z^4] - 1` at four times the
+  memory, which moved with the scale of `z` and, while that memory was
+  young, hid a doubled noise inside its own denominator. It now divides by
+  `beta* - 1`: the scale-free `b2 = m4 / m2^2` at that memory, independent
+  of the size of Gaussian `z`, corrected to mean exactly 3 at the slow
+  sums' Kish size `K` (`beta = b2 (K + 2) / K`, variance `V = 24 (K - 1) /
+  ((K + 4) (K + 6))`) and shrunk to 3 by `min(1, V / (beta - 3)^2)`, so a
+  kurtosis within one null standard error of 3 is read as 3. Measured on
   8,000 simulated streams at a half-life of 200 (share past 1.96, the 150
   rows after the first `z` / rows 300-400): Gaussian 4.8% / 5.0% (6.1% /
-  4.7% before, Fable's replica); Student's t(5) 7.9% / 6.2% (6.5% / 4.8%
-  before), so heavy tails now cost about a point more young false alarms.
-  A noise doubled at row 30 reads past +3 twenty rows on in 39% of
-  streams, and at row 250 in 47% (none and 17% before). Long streams: past
-  3 on 0.28% of Gaussian rows and 0.65-1.75% on t(5)-t(3) (0.54-0.99%
-  before). The one costly step, the transform, runs once a scored row and
-  slot, about 200 ns on arm64 (`emit_breaks` on a two-feature `ewridge`
-  went from about 840 to 1,050 ns a row); no budget case covers it.
-  *State*: each slot keeps one more number, `sum(w_slow z^2)`; a saved
-  state (2.1.0's included) loads with it seeded from the fourth moment's
-  weight, so `b2` starts at the saved `m4`, and its sums, scale and
-  fourth moment continue under the new `z` from the next row; nothing
-  restarts. A large break's single row now reads its tail through Student's
-  t (a 1,000-sd row at `nu` near 58 is `z` near 24, where it was 1,000),
-  so the CUSUM it feeds no longer stays past 1.96 for the 180 rows after
-  it at a memory of 20. Fifteen numbers of the oracle ledger's
-  `online_diagnostics` grids move past it: new draws of the same sizes
-  and delays, the young `cusum` beside `rls`, `kalman` and `quantile` now
-  4.4-5.8%. Moves: `*.studentized_*`, `*.cusum_*`,
-  `*.cusum_sq_*`, `*.break_wald_*` (under a horizon or a clock ring).
+  4.7% before, on a replica of the old form); Student's t(5) 7.9% / 6.2%
+  (6.5% / 4.8% before), so heavy tails now cost about a point more young
+  false alarms. A noise doubled at row 30 reads past +3 twenty rows on in
+  39% of streams, and at row 250 in 47% (none and 17% before). Long
+  streams: past 3 on 0.28% of Gaussian rows and 0.65-1.75% on t(5)-t(3)
+  (0.54-0.99% before). The one costly step, the transform, runs once a
+  scored row and slot, about 200 ns on arm64 (`emit_breaks` on a
+  two-feature `ewridge` went from about 840 to 1,050 ns a row); no budget
+  case covers it. *What is lost*: a single row's unbounded weight in the
+  CUSUM. One row at 1,000 spreads (`z` near 24 at `nu` near 58) no longer
+  holds the CUSUM past 1.96 for the 180 rows after it at a memory of 20
+  under 20 lags, as it did before; under those lags sustained shifts of 2
+  to 30 spreads never passed in either form, so what passed was that one
+  row, not the shift. Sustained shifts of realistic size read the same in
+  both forms (within a row and 0.1 point at a memory of 200). *State*:
+  rule 5's sixty-second exception. Each slot keeps one more number,
+  `sum(w_slow z^2)`; a saved state (every release's with `emit_breaks`,
+  2.1.0's included) loads with it seeded at the fourth moment's weight, so
+  `b2` starts at the saved `m4`. Nothing restarts: the sums keep their old
+  terms, which fade at the breaks' memory, and take the new `z` from the
+  next row. Fifteen numbers of the oracle ledger's `online_diagnostics`
+  grids move past it: new draws of the same sizes and delays, the young
+  `cusum` beside `rls`, `kalman` and `quantile` now 4.4-5.8%. Moves:
+  `*.studentized_*`, `*.cusum_*`, `*.cusum_sq_*`, `*.break_wald_*` (under a
+  horizon or a clock ring, through the long-run factor: on a row where
+  that factor's estimate is near 0 it can move by an order of magnitude).
 - **On a clock, the diagnostics read the target's horizon as a span of
   it** (`horizon_span`, default `embargo`; Fable's answer of 2026-12-11,
   Q11; PLAN 538/536). A clocked spec with an `embargo` and no

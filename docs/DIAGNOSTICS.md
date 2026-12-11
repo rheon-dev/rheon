@@ -270,13 +270,23 @@ Across 30 clean streams, median coverage sat between `0.499` and `0.500` at `q =
 
 | field | definition | detects | null distribution |
 |---|---|---|---|
-| `studentized_<t>` | recursive residual divided by prior scale, read as a normal through Student's t at the scale's Kish size $\nu$: $z = \Phi^{-1}(F_\nu(v / s))$, $v = \text{resid} / \text{error\_inflation}$ (emitted from the first row with a prior scale) | per-row surprise | $\mathcal{N}(0, 1)$ |
+| `studentized_<t>` | normal score (quantile residual) of the recursive residual over the prior scale, read through Student's t at the scale's Kish size $\nu$: $z = \Phi^{-1}(F_\nu(v / s))$, $v = \text{resid} / \text{error\_inflation}$ (emitted from the first row with a prior scale) | per-row surprise | $\mathcal{N}(0, 1)$ |
 | `cusum_<t>` | standardized weighted sum of prior studentized residuals: $\sum \omega z / \sqrt{r \sum \omega^2}$ | nonzero residual mean (intercept shifts) | $\mathcal{N}(0, 1)$ |
 | `cusum_sq_<t>` | standardized weighted sum of $z^2 - 1$: $\sum \omega (z^2 - 1) / \sqrt{r_2 (\beta^* - 1)\sum \omega^2}$, with $\beta^*$ the kurtosis of $z$ at 4× memory, shrunk toward 3 | changes in residual spread (volatility breaks) | $\mathcal{N}(0, 1)$ for Gaussian residuals; somewhat wider under heavy tails (below) |
 | `break_wald_<t>` | Wald distance between two internal regressions at `breaks_half_life` and 4× `breaks_half_life`, using the exact variance of their difference (null when run once) | any shifted coefficient (slopes or intercept) | `chi2(k)` for `k` coefficients |
 | `drift_<t>` | `True` when Page-Hinkley (Page 1954; Hinkley 1971) on `\|resid\| / sigma` rises `drift_threshold` above its running minimum; or, via `drift_kind` and `drift_options`, two-sided CUSUM on `resid / sigma`, ADWIN (Bifet and Gavaldà 2007) or KSWIN (Raab et al. 2020) on `\|resid\|`, or DDM (Gama et al. 2004) / EDDM (Baena-García et al. 2006) on error rates above `error_above` | sustained rise in error magnitude past `drift_delta` sigmas (or two-sided shift, mean/distribution shift, or error-rate jump depending on `drift_kind`) | `False` |
 
 Here `ω` is each row's weight decayed at `breaks_half_life` (defaulting to the fit's memory). The null variance factors `r` and `r₂` equal `1` when run once (`inf`) and adjust for fit absorption under finite memory.
+
+**`studentized` is evidence on the normal scale, not a multiple of the spread.** Against a spread estimated from `ν` effective rows, the ratio `v / s` is Student's t, so read against `1.96` it passes too often: on `5.5%` of null rows at `ν = 58`, `6.3%` at `21` and `10.7%` at `5`. Its normal score is the one increasing map of the ratio that is `N(0, 1)` under the null, so rows keep their order by surprise and a threshold on `|z|` keeps its size at every age. Up to about 3 it agrees with the ratio to `1.3%` at the default memory (`ν` near 577); further out it reads less, the more so at short memories:
+
+| `v / s` | `ν = 5` | `21` | `58` | `144` | `577` |
+|---|---:|---:|---:|---:|---:|
+| 3 | 2.17 | 2.71 | 2.88 | 2.95 | 2.99 |
+| 10 | 3.76 | 6.00 | 7.59 | 8.70 | 9.60 |
+| 1,000 | 7.66 | 15.0 | 23.7 | 35.7 | 65.6 |
+
+So one far outlier still reads far out on its own row, but its weight in `cusum` is bounded by how well the spread is known. A single row at 1,000 spreads no longer holds the CUSUM past its boundary for many half-lives, while a sustained shift reads as before.
 
 **Run once (`inf`), `cusum` is the exact Brown-Durbin-Evans recursive CUSUM test.** At unit weights, `Σω²` equals row count `r`, so `cusum · sqrt(r)` matches their CUSUM path against the 5% boundary `±0.948 (sqrt(T) + 2r / sqrt(T))` over a pre-specified monitoring length `T`. Across 1,000 streams of 3,000 rows with a `0.5`-sigma intercept jump at row 1,500, both rheon and statsmodels crossed on 100% of streams (median delay 238 rows for rheon vs. 241 for statsmodels). On 1,000 clean streams, both crossed on 6.0% (`1.3` standard errors of `0.75` points above nominal 5%, measured by `scripts/diagnostics_rates.py run_once`).
 
