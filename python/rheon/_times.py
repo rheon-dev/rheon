@@ -225,6 +225,30 @@ def _has_formula(spec: dict[str, Any]) -> bool:
     return any(not isinstance(t, str) for t in spec.get("targets") or [])
 
 
+def _group_rows(spec: dict[str, Any], frame: Any) -> list[list[int]]:
+    """For each row of ``frame``, the rows of its group under ``spec``, in
+    order: every row for a spec without a ``group``."""
+    group = spec.get("group")
+    cols = [] if group is None else [group] if isinstance(group, str) else list(group)
+    if not cols:
+        every = list(range(frame.height))
+        return [every] * frame.height
+    out: list[list[int]] = [[] for _ in range(frame.height)]
+    rows = frame.select(cols).with_row_index("_row")
+    for members in rows.group_by(cols, maintain_order=True).agg("_row")["_row"].to_list():
+        for r in members:
+            out[r] = members
+    return out
+
+
+def _known_row(members: list[int], scored: list[Any], r: int, known: Any) -> int | None:
+    """The first row of ``r``'s group, ``members``, predicted at or past
+    ``known``: the row from which a spec without a clock may use ``r``'s
+    target, on the stream's own order. ``None`` where no row of the frame
+    is."""
+    return next((m for m in members if m >= r and scored[m] >= known), None)
+
+
 def check_lookahead(
     specs: list[dict[str, Any]],
     frame: Any,
@@ -278,6 +302,16 @@ def check_lookahead(
             for f, k in zip(index["field"], index["kind"], strict=True)
             if not post_target(specs[i], k) and f not in _CLOCK_FIELDS
         ]
+    # A spec without a clock counts each group's rows (``scored_clock`` is a
+    # row's index in its group), so two groups' clocks are on two counts and
+    # do not compare. Its time is the stream's order: a row is compared by
+    # where it sits in the frame, and the target by the first row of its
+    # group predicted at or past its known time.
+    in_order = {
+        i: (_group_rows(specs[i], frame), base[names[i]].struct.field("scored_clock").to_list())
+        for i in checked
+        if specs[i].get("clock") is None
+    }
     records: list[dict[str, Any]] = []
     for r in rows:
         bumped = frame.with_columns(
@@ -308,6 +342,10 @@ def check_lookahead(
                 later = True
             elif known is None:
                 later = False
+            elif i in in_order:
+                members, scored = in_order[i]
+                at = _known_row(members[r], scored, r, known)
+                later = at is not None and first >= at
             else:
                 later = first_clock >= known
             records.append(

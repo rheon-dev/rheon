@@ -547,6 +547,18 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **`check_lookahead` compares a spec without a clock in row order.** Such
+  a spec's clock counts each group's rows, so its `scored_clock` is a row's
+  index in its group, and the check compared a moved row of one group with
+  the changed row of another on their two counts. A child grouped by `g`
+  that reads an ungrouped parent through `prior_from` moves the other
+  group's later rows, and where that group had fewer rows so far the check
+  reported a lookahead that was not there (it could equally pass one that
+  was). The stream's time is the order its rows are fed in, so for a spec
+  without a clock the check now compares where the moved row sits in the
+  frame with the first row of the changed row's group predicted at or past
+  its known time. A spec with a clock is checked as before.
+
 - **`vector_ar` saves no coefficients while its fit is not identified.** At
   `ridge = 0` an unidentified fit's system is singular, and its solve is the
   rounding of the triangular solves, which the vector kernels of arm64 and

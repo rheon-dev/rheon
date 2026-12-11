@@ -545,6 +545,42 @@ def test_check_lookahead_finds_nothing_on_a_sound_bank():
     assert (e["first_moved_clock"] >= e["known_clock"]).all()
 
 
+def test_check_lookahead_reads_a_clockless_group_in_row_order():
+    """A spec with no clock counts each group's rows: its ``scored_clock`` is
+    the row's index in its group, so a row of another group is on another
+    count. The stream's time is the order its rows are fed in, so the check
+    compares where rows sit in it. Here a child grouped by ``g`` reads an
+    ungrouped parent (``prior_from``), so a changed target moves the other
+    group's later rows. Group ``b`` fills the first 30 rows but every
+    seventh and ``a`` the rest, so the first row of ``a`` after ``b``'s last
+    has a smaller index than it: read on the two counts it was a lookahead
+    (the check said ``ok`` false for row 29); in row order it is not. Every
+    row is changed, once each."""
+    n = 45
+    rng = np.random.default_rng(3)
+    x = rng.normal(size=n)
+    y = 2.0 * x + rng.normal(size=n)
+    g = ["b" if i < 30 and i % 7 else "a" for i in range(n)]
+    df = pl.DataFrame({"g": g, "x": x, "y": y})
+    parent = rp.spec.ewridge("parent", targets=["y"], features=["x"], half_life=30.0)
+    child = rp.spec.ewridge(
+        "child",
+        targets=["y"],
+        features=["x"],
+        group="g",
+        half_life=30.0,
+        prior_from="parent",
+        prior_weight=3.0,
+    )
+    got = rp.ModelBank([parent, child]).check_lookahead(df, n=n, seed=2)
+    assert got.height == 2 * n
+    assert got["ok"].all(), got.filter(~pl.col("ok"))
+    last_b = got.filter(spec="child", row=29)
+    # The first row moved is row 30, of group ``a``, whose index in its
+    # group is below row 29's in ``b``.
+    assert last_b["first_moved_clock"][0] < last_b["known_clock"][0], last_b
+
+
 # ---------------------------------------------------------------------------
 # T2: embargo = d is label_clock = clock + d, to the bit
 

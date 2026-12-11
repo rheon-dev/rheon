@@ -669,7 +669,10 @@ class ModelBank:
             where none did.
         ``ok``
             Whether nothing moved before ``known_clock``, and no field of
-            the changed row that is known at its own clock moved.
+            the changed row that is known at its own clock moved. On a spec
+            without a clock, whose clock counts each group's rows, "before"
+            is in the order of ``frame``'s rows: a row of another group is
+            compared by where it sits, not by its own group's count.
 
         .. rubric:: Examples
 
