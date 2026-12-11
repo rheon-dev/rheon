@@ -49,11 +49,18 @@ functions or window operators, outside the `Moves:` grammar.
   there). Most rows are decided by an `O(k)` screen, `|z|^2 tr(A^-1)`, and
   the rest by one triangular solve. Not under bounds or `prior_weight`,
   which keep the floor.
-  *What moved* (windowed `ewridge` only): high-leverage rows that are
-  estimable are now withheld where `h(x)` passes the limit (8-row windows
-  withhold more); a row that breaks a collinearity or a flat feature is
-  withheld where it was served; the first fit is read from the first row,
-  with earlier rows withheld by `h(x)`, so `sigma` moves on early rows. The
+  *What moved* (windowed `ewridge` only): a row that breaks a collinearity
+  or moves a flat feature is withheld where it was served; so is an
+  estimable row whose own leverage reaches the limit, `h(x) >= 1` at the
+  default, its estimation variance at least the noise's, where the average
+  `edf / n_kish` had passed it. Small windows withhold the most: 67 or 68 of
+  200 rows in a probe of a 40-unit window over four coefficients per group,
+  1 to 3 of 200 in a 30-unit window over three. `sigma` folds no residual of
+  a row the model withholds, so it moves on those rows and the early ones;
+  the first fit is read from the first row, with earlier rows withheld by
+  `h(x)`. Each withheld row was checked against numpy and scipy: not
+  estimable (`scipy.linalg.null_space`), or of leverage at least 1 by the
+  definition, and each served row equal to `numpy.linalg.lstsq`. The
   `bank` and `bank_label_window` fixtures are regenerated (schema 73 is
   unreleased). `bank_label_window` at `ridge = 1e-6` and `ridge = 0` no
   longer moves with the math library's last bits: each row is null in both
@@ -65,9 +72,16 @@ functions or window operators, outside the `Moves:` grammar.
   five interleaved runs): 441 to 578 ns a row at k = 5, 784 to 1,259 at
   k = 20, and 2,430 to 4,936 at k = 50. The same rule without a window
   cost 31% to 115%, so it is not on there.
-  *Saved states*: a 2.1.0 state carries no limit and continues exactly as
-  before, under the weight floor; only a model built by this version takes
-  the rule.
+  *Saved states* (a change of definition): a windowed `ewridge` saved by
+  2.1.0 or earlier takes the rule on load, where its spec would take it
+  today. Its sums, its window and its served fit continue as they are, to
+  the bit; the rule judges rows from the first solve after the load (at the
+  first read where the file left a solve pending), and from then on a row
+  its rows do not identify, or of leverage past the limit, is withheld,
+  where the release would have served it. The model's own weight floor
+  gives way to the rule where `min_weight` was left to its default; an
+  explicit `min_weight` stays. Unwindowed and bounded fits, and those under
+  `prior_weight`, continue exactly as before.
 
 - **`lasso` chooses its penalty by the predictions it served** (Fable's
   answer of 2026-12-10, Q2). Under `embargo` or `label_clock` a row's

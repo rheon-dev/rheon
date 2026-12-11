@@ -75,6 +75,27 @@ impl EwRidge {
         });
     }
 
+    /// Take the identification rule from `fresh`, the model the spec builds
+    /// today, where this one -- loaded from a state saved before the rule --
+    /// carries none (PLAN 538 Q6; a tier (c) change of definition). The
+    /// fit, its sums and its served coefficients continue as they are; the
+    /// model's own floor of a weight per coefficient gives way to the rule,
+    /// where the spec left `min_weight` to its default, and the systems are
+    /// kept from the next solve, from which rows are judged.
+    pub fn adopt_identification(&mut self, fresh: &Self) {
+        let Some(limit) = fresh.identify_limit else {
+            return;
+        };
+        if self.identify_limit.is_some() || self.cfg.constraint.is_some() {
+            return;
+        }
+        if !self.min_weight_output_only && !fresh.min_weight_output_only {
+            self.cfg.min_weight = fresh.cfg.min_weight;
+        }
+        self.keep_factor = true;
+        self.identify_limit = Some(limit);
+    }
+
     /// The identification rule's limit ([`Self::set_identify_limit`]).
     pub fn identify_limit(&self) -> Option<f64> {
         self.identify_limit
@@ -98,6 +119,13 @@ impl EwRidge {
             Some((w, _)) => w,
             None => self.acc.cross.w,
         };
+        // A fit solved before the rule was on (a state saved by an earlier
+        // version, `adopt_identification`) kept no system to read: the rule
+        // judges from its next solve on, and serves as before until then.
+        if self.beta.is_some() && self.ready.systems.is_empty() {
+            out.clear();
+            return false;
+        }
         if n_eff < self.cfg.min_weight
             || self.beta.is_none()
             || self.ready.system_of.len() != m * nc

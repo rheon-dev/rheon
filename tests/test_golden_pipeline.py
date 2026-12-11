@@ -2367,10 +2367,13 @@ GOLDEN: dict[str, float | str | None] = {
 #: residual at its row's weight, as ``sigma`` does, where it gave each 1
 #: (``tests/test_autocorr_weights.py`` holds it to its update equations).
 SWITCHED_GOLDEN: dict[str, float | str | None] = {
-    "window.pred_y0@25": -4.685532288016171,
+    # Row 25 is withheld under the window since PLAN 538 Q6: estimable from
+    # the window's rows, but its own leverage h(x) is 1.48, its estimation
+    # variance past the noise (`tests/reference_leverage.py`, 2026-12-11).
+    "window.pred_y0@25": None,
     "window.pred_y0@60": -0.26834997352446543,
     "window.pred_y0@119": -0.15784967395919958,
-    "window.resid_y0@25": -0.16607353621854504,
+    "window.resid_y0@25": None,
     "window.resid_y0@60": -0.2036911552926125,
     "window.resid_y0@119": 0.10715090300097074,
     "window.weight_sum@25": 5.3022703799027635,
@@ -2379,7 +2382,7 @@ SWITCHED_GOLDEN: dict[str, float | str | None] = {
     "window.settled_frac@25": 0.48594308667196673,
     "window.settled_frac@60": 0.8482256394506191,
     "window.settled_frac@119": 0.9756511068856094,
-    "window.withheld_reason@25": None,
+    "window.withheld_reason@25": "above_max_error_inflation",
     "window.withheld_reason@60": None,
     "window.withheld_reason@119": None,
     "embargo.pred_y0@25": -3.436511538442045,

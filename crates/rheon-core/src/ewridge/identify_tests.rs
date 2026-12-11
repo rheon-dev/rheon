@@ -190,3 +190,56 @@ fn the_screen_decides_as_the_exact_read() {
     }
     assert!(screened > 0, "the screen never spared a read");
 }
+
+/// A model saved before the rule takes it on load from the model its spec
+/// builds today: what it serves on the span goes on to the bit, and a row
+/// off the span, which the floor served, is withheld once a solve under the
+/// rule has kept the system it reads (at the first read where the save left
+/// the solve pending, at the next solve otherwise).
+#[test]
+fn a_state_saved_before_the_rule_takes_it_on_load() {
+    let rows = plane(12);
+    let v = open_direction(&rows);
+    let mut old = EwRidge::new(EwRidgeCfg {
+        min_weight: 4.0,
+        ..cfg(1e-6, Some(40.0))
+    })
+    .unwrap();
+    for (i, x) in rows.iter().enumerate() {
+        old.step(x, &[Some(y_of(x, i))], 1.0, 1.0);
+    }
+    let on = [0.5, -1.0, 0.5 - 2.0];
+    let off: Vec<f64> = on.iter().zip(&v).map(|(a, b)| a + 3.0 * b).collect();
+    let served = old.predict(&off, 1.0);
+    assert!(
+        served.pred[0].is_finite(),
+        "the floor served it: {served:?}"
+    );
+    let fresh = model(1e-6, Some(40.0));
+    let mut loaded = EwRidge::restore(&old.state()).unwrap();
+    loaded.adopt_identification(&fresh);
+    assert_eq!(loaded.identify_limit(), Some(std::f64::consts::SQRT_2));
+    assert_eq!(
+        loaded.predict(&on, 1.0).pred[0].to_bits(),
+        old.predict(&on, 1.0).pred[0].to_bits()
+    );
+    // A second adoption, or one from a spec without the rule, changes nothing.
+    let mut again = loaded.clone();
+    again.adopt_identification(&EwRidge::new(cfg(1e-6, None)).unwrap());
+    assert_eq!(again.identify_limit(), loaded.identify_limit());
+    let mut plain = EwRidge::restore(&old.state()).unwrap();
+    plain.adopt_identification(&EwRidge::new(cfg(1e-6, None)).unwrap());
+    assert_eq!(plain.identify_limit(), None);
+    for (i, x) in rows.iter().take(2).enumerate() {
+        old.step(x, &[Some(y_of(x, i))], 1.0, 1.0);
+        loaded.step(x, &[Some(y_of(x, i))], 1.0, 1.0);
+    }
+    let read = loaded.predict(&off, 1.0);
+    assert!(read.pred[0].is_nan(), "{read:?}");
+    assert_eq!(read.withheld, Reason::NotIdentified);
+    assert!(old.predict(&off, 1.0).pred[0].is_finite());
+    assert_eq!(
+        loaded.predict(&on, 1.0).pred[0].to_bits(),
+        old.predict(&on, 1.0).pred[0].to_bits()
+    );
+}

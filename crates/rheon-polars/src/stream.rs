@@ -1768,6 +1768,13 @@ impl Stream {
                 // The cadence is the spec's, as the budget is: a state saved
                 // before the weight-share rule takes it on load (task 115 (b)).
                 m.set_solve_share(fresh.solve_share());
+                // A windowed `ewridge` saved before the identification rule
+                // takes it on load (PLAN 538 Q6, the user, 2026-12-11): its
+                // fit goes on, and rows its rows do not identify are
+                // withheld from its next solve on.
+                if let (AnyModel::EwRidge(a), AnyModel::EwRidge(b)) = (&mut m, &fresh) {
+                    a.adopt_identification(b);
+                }
                 // The state's cfg is the model's, but the stream feeds it the
                 // spec's columns and reads the spec's slots: a state whose
                 // cfg is another width would index past both (review
