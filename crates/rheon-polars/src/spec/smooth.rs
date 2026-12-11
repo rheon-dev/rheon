@@ -10,6 +10,14 @@
 //! covariance, each of `k²` numbers and more, so its size is known from the
 //! settings and is held to `max_state_bytes` before a row is read, as every
 //! model whose settings fix its state is.
+//!
+//! `smooth_span = Δ`, the smoother on the clock, emits each observation's
+//! value once, on the first row of positive weight whose clock is at least
+//! `Δ` past it, read before that row: the whole-prefix smoother over the
+//! rows learned before then. A row may close none or many, so its fields are
+//! lists on every row. Its ring holds the observations of the last `Δ`, a
+//! number the data decides, so it is checked as it runs against
+//! `max_state_bytes`: a warning past half of it, a refusal past it.
 
 use super::{ModelKind, Spec};
 
@@ -35,24 +43,41 @@ impl Spec {
         }
     }
 
-    /// Whether this spec is a `kalman` model with fixed-lag smoothing enabled.
-    pub fn is_kalman_smoother(&self) -> bool {
-        matches!(
-            self.model,
+    /// The smoother on the clock's span in clock units (`kalman` or
+    /// `hmm`); `None` for none.
+    pub fn smooth_span(&self) -> Option<f64> {
+        match &self.model {
             ModelKind::Kalman {
-                smooth_lag: Some(_),
+                smooth_span: Some(s),
                 ..
             }
-        )
+            | ModelKind::Hmm {
+                smooth_span: Some(s),
+                ..
+            } => Some(s.value()),
+            _ => None,
+        }
+    }
+
+    /// Whether the spec has a fixed-lag smoother, of rows or of the clock.
+    pub fn has_smoother(&self) -> bool {
+        self.smooth_lag().is_some() || self.smooth_span().is_some()
+    }
+
+    /// Whether this spec is a `kalman` model with fixed-lag smoothing enabled.
+    pub fn is_kalman_smoother(&self) -> bool {
+        matches!(self.model, ModelKind::Kalman { .. }) && self.has_smoother()
     }
 
     /// Whether this spec's fixed-lag smoothed outputs are list-typed (one
     /// element per emitting released observation on that row, null when none
     /// emitted): true whenever `smooth_lag` is paired with delayed learning
     /// (`embargo`, `label_clock`, or a formula target), where one arriving row
-    /// can release zero, one, or many held rows.
+    /// can release zero, one, or many held rows, and always under
+    /// `smooth_span`, where one row can close zero, one, or many spans.
     pub fn smoothed_is_list(&self) -> bool {
-        self.smooth_lag().is_some() && self.learns_late().is_some()
+        (self.smooth_lag().is_some() && self.learns_late().is_some())
+            || self.smooth_span().is_some()
     }
 
     /// Number of `hmm` smoothed state list slots per model instance (`k` for
@@ -71,14 +96,8 @@ impl Spec {
     /// `kalman`, `1` for `hmm`, `0` otherwise).
     pub fn smoothed_for_slots(&self) -> usize {
         match &self.model {
-            ModelKind::Kalman {
-                smooth_lag: Some(_),
-                ..
-            } => self.m(),
-            ModelKind::Hmm {
-                smooth_lag: Some(_),
-                ..
-            } => 1,
+            ModelKind::Kalman { .. } if self.has_smoother() => self.m(),
+            ModelKind::Hmm { .. } if self.has_smoother() => 1,
             _ => 0,
         }
     }
@@ -129,6 +148,9 @@ impl Spec {
     /// form, and the ring's bytes within `max_state_bytes`.
     pub(super) fn check_smoother(&self) -> Result<(), String> {
         let name = &self.name;
+        if self.smooth_span().is_some() {
+            return self.check_span_smoother();
+        }
         if let ModelKind::Hmm { k, smooth_lag, .. } = &self.model {
             let Some(lag) = smooth_lag.filter(|&l| l > 0) else {
                 return Ok(());
@@ -224,6 +246,99 @@ impl Spec {
                      max_state_bytes (at most 64 MiB)."
                 ));
             }
+        }
+        no.finish()
+    }
+}
+
+impl Spec {
+    /// `smooth_span`'s settings: a positive span, not beside `smooth_lag`,
+    /// a learning delay it can read the clock of and a span longer than
+    /// it, and the covariance form the smoother reads.
+    fn check_span_smoother(&self) -> Result<(), String> {
+        let name = &self.name;
+        let span = self.smooth_span().unwrap_or(f64::NAN);
+        let mut no = rheon_core::Refusals::new();
+        if !(span > 0.0 && span.is_finite()) {
+            no.refuse(format!(
+                "spec {name:?}: smooth_span must be a positive span of the clock, but it is \
+                 {span}. Set it to the span after a row to smooth it with, or leave it out for \
+                 no smoother."
+            ));
+        }
+        if self.smooth_lag().is_some() {
+            no.refuse(format!(
+                "spec {name:?}: smooth_lag and smooth_span are two smoothers, one counted in \
+                 observations and one on the clock. Leave one of them out."
+            ));
+        }
+        if let Some(why) = self.learns_late().filter(|w| *w != "embargo") {
+            no.refuse(format!(
+                "spec {name:?}: smooth_span is not built for {why}, whose labels come at times \
+                 of their own, so a row's span can close before its label is learned. Use an \
+                 embargo, or smooth_lag, or leave out smooth_span."
+            ));
+        }
+        if let Some(e) = &self.embargo
+            && span.is_finite()
+            && span <= e.value()
+        {
+            no.refuse(format!(
+                "spec {name:?}: smooth_span = {span} is no longer than embargo = {e}, so no row \
+                 is learned inside a span before it closes and the smoother would read only \
+                 the filter. Make smooth_span longer than the embargo, or leave it out."
+            ));
+        }
+        let instances = self.decays().map_or(1, |d| d.len()) as u64;
+        let cap = self
+            .model_state_cap()
+            .map_or(SMOOTH_MAX_STATE_BYTES, |share| {
+                share.saturating_mul(instances)
+            });
+        if cap == 0 || cap > SMOOTH_STATE_BYTES_CEILING {
+            no.refuse(format!(
+                "spec {name:?}: max_state_bytes must be above 0 and at most \
+                 {SMOOTH_STATE_BYTES_CEILING} (64 MiB), but it is {cap}. Give the bytes a \
+                 group's smoother may hold, or leave it out for 262144 (256 KB)."
+            ));
+        } else if let ModelKind::Kalman {
+            share_p,
+            standardize,
+            ..
+        } = &self.model
+        {
+            // One observation of every target, in every instance: a cap
+            // below it could hold no span at all.
+            let k = self.k() + usize::from(self.fit_intercept);
+            let one = rheon_core::Kalman::smoother_bytes(
+                k,
+                self.m(),
+                *share_p,
+                *standardize,
+                1,
+                self.emit_smoothed_se(),
+            )
+            .saturating_add(24 * self.m() as u64)
+            .saturating_mul(instances);
+            if one > cap {
+                no.refuse(format!(
+                    "spec {name:?}: one observation of each target under smooth_span holds \
+                     {one} bytes a group, past max_state_bytes of {cap}, so no span could be \
+                     held. Raise max_state_bytes (at most 64 MiB), or leave out smooth_span."
+                ));
+            }
+        }
+        if let ModelKind::Kalman {
+            covariance_form, ..
+        } = &self.model
+            && !covariance_form.is_covariance()
+        {
+            no.refuse(format!(
+                "spec {name:?}: smooth_span needs covariance_form=\"covariance\", but it is \
+                 \"square_root\": the smoother reads the covariance itself, which the square \
+                 root's form does not hold. Leave covariance_form at its default to smooth, or \
+                 leave out smooth_span."
+            ));
         }
         no.finish()
     }

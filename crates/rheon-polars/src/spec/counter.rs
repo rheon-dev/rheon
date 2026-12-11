@@ -54,24 +54,27 @@ impl Spec {
     /// `ddsketch`'s buckets, a tree's growth, `gmm`'s start, an adaptive
     /// refit -- or holds no state the data sizes.
     fn kind_refuses_at_cap(&self) -> bool {
-        matches!(
-            self.model,
-            ModelKind::Isotonic { .. }
-                | ModelKind::Hawkes { .. }
-                | ModelKind::Realized { .. }
-                | ModelKind::PowerVariation { .. }
-                | ModelKind::EwmMoments { .. }
-                | ModelKind::Expectile { .. }
-                | ModelKind::Glm { .. }
-                | ModelKind::Huber { .. }
-                | ModelKind::Quantile { .. }
-                | ModelKind::Sgd { .. }
-                | ModelKind::Krls(_)
-                | ModelKind::CorrChange { .. }
-                | ModelKind::Hmm { .. }
-                | ModelKind::KMeans { .. }
-                | ModelKind::Audit { .. }
-        )
+        // `kalman`'s smoother on the clock: its ring of the last span's
+        // observations.
+        self.smooth_span().is_some() && matches!(self.model, ModelKind::Kalman { .. })
+            || matches!(
+                self.model,
+                ModelKind::Isotonic { .. }
+                    | ModelKind::Hawkes { .. }
+                    | ModelKind::Realized { .. }
+                    | ModelKind::PowerVariation { .. }
+                    | ModelKind::EwmMoments { .. }
+                    | ModelKind::Expectile { .. }
+                    | ModelKind::Glm { .. }
+                    | ModelKind::Huber { .. }
+                    | ModelKind::Quantile { .. }
+                    | ModelKind::Sgd { .. }
+                    | ModelKind::Krls(_)
+                    | ModelKind::CorrChange { .. }
+                    | ModelKind::Hmm { .. }
+                    | ModelKind::KMeans { .. }
+                    | ModelKind::Audit { .. }
+            )
     }
 
     /// Whether the conformal p-value rings hold a span of the clock, whose

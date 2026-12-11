@@ -1802,7 +1802,7 @@ impl Kalman {
             return;
         }
         if self.smoother.is_some() {
-            self.smooth_begin(d_clock);
+            self.smooth_begin(d_clock, weight);
         }
         self.ensure_buffers();
         self.ensure_nl_work();

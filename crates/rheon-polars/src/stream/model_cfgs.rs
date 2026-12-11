@@ -1369,6 +1369,7 @@ pub fn hmm_cfg(spec: &Spec) -> Result<HmmCfg, String> {
         prior_rows,
         warm_span,
         smooth_lag,
+        smooth_span,
         max_state_bytes: _,
         params,
         means_weight,
@@ -1463,6 +1464,7 @@ pub fn hmm_cfg(spec: &Spec) -> Result<HmmCfg, String> {
     no.finish()?;
     let extras = rheon_core::HmmCfgExtras {
         smooth_lag: smooth_lag.map(|l| usize::try_from(l).unwrap_or(usize::MAX)),
+        smooth_span: smooth_span.as_ref().map(Span::value),
         // The group's cap, the smoother's and a warm span's alike (review
         // 584, CC4: without a smoother the spec's cap never reached the
         // warm-up).

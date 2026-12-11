@@ -112,6 +112,8 @@ While the filter's `coef` uses only past rows up to each timestamp, historical a
 2. **Read `smoothed_coef` beside `smoothed_for_<t>`**, which gives the clock value of the smoothed row.
 3. **Call `bank.smoothed_tail(spec)` after the stream ends** to retrieve the final `L` observations still waiting in the smoother buffer.
 
+On an irregular clock, `smooth_span=D` counts the hindsight in clock units instead: each observation's coefficients given every row learned before the clock was `D` past it. The value is written on the first row of weight above 0 at least `D` later and read before that row, so its own target never reaches it. A row that ends a long gap closes several observations at once and a row in a dense stretch may close none, so the smoothed fields are lists on every row (`.list.last()` gives one a row). The ring holds the observations of the last `D`, a number the data decides, so it is held to `max_state_bytes` as the rows go in: a warning past half the cap, the call refused past it. One observation of a target with 3 coefficients takes about 345 bytes, so the default cap holds about 750 observations in a span. The correction a later row still brings shrinks about as `2 ** (-D / coef_half_life)`, so a span of a few half-lives keeps most of what a smoother can give.
+
 Compare filtered versus 50-step smoothed `x0` slopes on `drift.parquet` against the planted trajectory:
 
 ```python
@@ -302,6 +304,7 @@ Control per-coefficient drift, mean reversion, fixed-lag smoothing, priors, and 
 | `half_life` | required (or `lam`) | Decays observation-noise estimation and feature standardization rather than coefficient drift. |
 | `revert_half_life` | `inf` | Exponential reversion half-life pulling intermittent slopes toward zero between active rows (keep intercept at `inf` for non-zero targets). |
 | `smooth_lag` | `None` | Fixed-lag Rauch-Tung-Striebel smoother look-ahead count `L` emitting `smoothed_coef` and `smoothed_for_<t>` without altering online predictions. |
+| `smooth_span` | `None` | The same smoother with its look-ahead a span `D` of the clock: lists of the observations each row closes, read before the row. |
 | `coef_prior` / `p0` | `None` / `1.0` | Initial coefficients per target (in original units) and prior slope variance as a multiple of observation noise; set `covariance_form="square_root"` when `p0 >= 1e8`. |
 
 ## Check the result

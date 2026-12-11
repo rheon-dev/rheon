@@ -712,6 +712,9 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [messages."crates/rheon-core/src/hmm/spherical.rs"]
 
+[messages."crates/rheon-core/src/hmm/tests_smooth_span.rs"]
+"remedy" = 1
+
 [messages."crates/rheon-core/src/hoeffding_tree_classifier.rs"]
 
 [messages."crates/rheon-core/src/hoeffding_tree_regressor.rs"]
@@ -729,6 +732,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 [messages."crates/rheon-core/src/kalman/nonlinear.rs"]
 
 [messages."crates/rheon-core/src/kalman/smooth.rs"]
+
+[messages."crates/rheon-core/src/kalman/smooth/span.rs"]
 
 [messages."crates/rheon-core/src/krls.rs"]
 
@@ -1076,6 +1081,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [vocabulary."crates/rheon-core/src/hmm/spherical.rs#messages"]
 
+[vocabulary."crates/rheon-core/src/hmm/tests_smooth_span.rs#messages"]
+
 [vocabulary."crates/rheon-core/src/hoeffding_tree_classifier.rs#messages"]
 
 [vocabulary."crates/rheon-core/src/hoeffding_tree_regressor.rs#messages"]
@@ -1093,6 +1100,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 [vocabulary."crates/rheon-core/src/kalman/nonlinear.rs#messages"]
 
 [vocabulary."crates/rheon-core/src/kalman/smooth.rs#messages"]
+
+[vocabulary."crates/rheon-core/src/kalman/smooth/span.rs#messages"]
 
 [vocabulary."crates/rheon-core/src/krls.rs#messages"]
 

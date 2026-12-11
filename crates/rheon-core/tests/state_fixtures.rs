@@ -2723,6 +2723,8 @@ mod tree_leaves;
 
 #[path = "state_fixtures_parts/brier.rs"]
 mod brier;
+#[path = "state_fixtures_parts/smooth_span.rs"]
+mod smooth_span;
 
 /// The refit's forms (schema 64, docs/PLAN.md task 277): `huber_refit` and
 /// `sgd_huber_refit` are saved with every target's buffer part full -- rows
@@ -5167,6 +5169,7 @@ fn kalman_calibrated_fixtures_write_their_row_counts() {
         "kalman_smooth_shared",
         "kalman_smooth_early",
         "kalman_smooth_break",
+        "kalman_smooth_span",
         "kalman_horizons",
         "kalman_prior_loglik_mahal",
         "kalman_tied",

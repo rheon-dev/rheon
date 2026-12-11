@@ -821,6 +821,7 @@ impl Spec {
             &self.model,
             ModelKind::Kalman {
                 smooth_lag: None,
+                smooth_span: None,
                 ..
             } | ModelKind::CorrChange {
                 window_size: None,

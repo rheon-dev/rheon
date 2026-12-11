@@ -14,6 +14,11 @@ pub(super) fn kinds() -> Vec<Kind> {
             first: feature_ks_clock_first,
             run: feature_ks_clock_run,
         },
+        Kind {
+            name: "bank_smooth_span",
+            first: smooth_span_first,
+            run: smooth_span_run,
+        },
     ]
 }
 
@@ -66,6 +71,26 @@ fn every_form_a_schema_moved_is_written_by_a_fixture() {
             "bank_smoothed_embargo",
             "last row's smoothed_for_list",
             smoothed_for_list_last,
+        ),
+        // The smoother on the clock (schema 73, PLAN 538): each ring's open
+        // observations with their stamps, and the last row's lists. The
+        // values closed and not yet written are the core fixtures' form:
+        // a stream writes them on the row that closes them.
+        ("bank_smooth_span", "a kalman span ring's stamp", |p, _| {
+            p.contains(".smoother.span.stamps.") && p.contains("Kalman")
+        }),
+        ("bank_smooth_span", "an hmm span ring's stamp", |p, _| {
+            p.contains(".smoother.span.stamps.") && p.contains("Hmm")
+        }),
+        (
+            "bank_smooth_span",
+            "last row's smoothed_coef_list",
+            smoothed_coef_list_last,
+        ),
+        (
+            "bank_smooth_span",
+            "last row's smoothed_state_list",
+            smoothed_state_list_last,
         ),
         // `hmm` spherical / smoother / conjugate priors and `bocpd` NB + known variance.
         ("bank_hmm_bocpd_ext", "hmm spherical states", |p, v| {
@@ -1865,4 +1890,33 @@ pub(super) fn feature_ks_clock_first() -> (Vec<u8>, DataFrame) {
 
 pub(super) fn feature_ks_clock_run(bytes: &[u8], input: &DataFrame) -> Ran {
     bank_run_of(&feature_ks_clock_specs(), bytes, input)
+}
+
+/// The specs of `bank_smooth_span`: two-target `kalman` with `smooth_span`
+/// and its standard errors, the same under an `embargo` shorter than the
+/// span, and `hmm` with `smooth_span`, on `smoothed_embargo_frame`'s uneven
+/// clock, whose jumps close several spans on one row.
+fn smooth_span_specs() -> Vec<Spec> {
+    [
+        r#"{"name": "kalman_span", "model": {"type": "kalman", "coef_half_life": 40.0, "smooth_span": 4.0, "emit_smoothed_se": true}, "targets": ["y", "mid"], "features": ["x0", "x1"], "clock": "t", "gap_cap": 15.0, "half_life": 50.0, "weight": "w", "min_weight": [30.0, 1.0]}"#,
+        r#"{"name": "kalman_span_emb", "model": {"type": "kalman", "coef_half_life": 40.0, "smooth_span": 6.0}, "targets": ["y"], "features": ["x0", "x1"], "clock": "t", "gap_cap": 15.0, "embargo": 3.0, "half_life": 50.0, "weight": "w"}"#,
+        r#"{"name": "hmm_span", "model": {"type": "hmm", "n_components": 2, "covariance_type": "spherical", "precision_prior": 0.1, "warm_rows": 10, "smooth_span": 4.0}, "features": ["x0", "x1"], "clock": "t", "gap_cap": 15.0, "half_life": 20.0, "weight": "w"}"#,
+    ]
+    .iter()
+    .map(|text| serde_json::from_str(text).unwrap_or_else(|e| panic!("{text}: {e}")))
+    .collect()
+}
+
+pub(super) fn smooth_span_first() -> (Vec<u8>, DataFrame) {
+    let df = smoothed_embargo_frame();
+    let mut bank = Bank::new(smooth_span_specs()).unwrap();
+    bank.fit_predict(&df.slice(0, SPLIT)).unwrap();
+    (
+        bank.save_bytes().unwrap(),
+        df.slice(SPLIT as i64, N - SPLIT),
+    )
+}
+
+pub(super) fn smooth_span_run(bytes: &[u8], input: &DataFrame) -> Ran {
+    bank_run_of(&smooth_span_specs(), bytes, input)
 }

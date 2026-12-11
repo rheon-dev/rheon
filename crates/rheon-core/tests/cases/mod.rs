@@ -7222,6 +7222,9 @@ pub fn all() -> Vec<Case> {
             40
         ),
     ]
+    .into_iter()
+    .chain(smooth_span::cases())
+    .collect()
 }
 
 fn dist_fit_cfg(floc: Option<f64>) -> DistFitCfg {
@@ -7918,3 +7921,6 @@ fn pca_cfg(method: PcaMethod) -> StreamPcaCfg {
         max_state_bytes: None,
     }
 }
+
+// After `case!`, which the part uses.
+mod smooth_span;

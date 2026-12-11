@@ -39,6 +39,7 @@ def hmm(
     prior_rows: float | None = None,
     warm_span: float | Duration | None = None,
     smooth_lag: int | None = None,
+    smooth_span: float | Duration | None = None,
     params: str | None = None,
     means_weight: float | None = None,
     covariance_prior: float | list[float] | None = None,
@@ -119,6 +120,23 @@ def hmm(
         2) + 16 * lag``, and ``8 * k**2 * lag`` more under ``tvtp_coef``,
         whose ring keeps each row's matrix. It caps a ``warm_span``'s rows
         as well: one cap for every part of a group's state.
+    ``smooth_span``
+        Fixed-lag smoothing on the clock, a span ``D`` of clock units (a
+        duration on a temporal clock) in place of ``smooth_lag``: each
+        learned row ``n``, at clock ``p(n)``, gets the smoothed state
+        probabilities ``gamma_n`` given every row learned before the clock
+        reached ``p(n) + D``, by one backward pass from the newest of them,
+        ``beta_{s-1} ~ Pi_s (f_s * beta_s)`` and ``gamma_n ~ alpha_n *
+        beta_n``. A value is written once, on the first row of weight above 0
+        at least ``D`` past ``p(n)``, read before that row, so
+        ``smoothed_state<j>`` and ``smoothed_for`` are lists on every row,
+        null where no span closed. On a row clock it gives ``smooth_lag = D -
+        1``'s values one row later. A break that clears the smoother writes
+        the rows still open with the rows learned so far. Under ``embargo``
+        ``D`` must be longer than the embargo. The ring is checked against
+        ``max_state_bytes`` as rows go in, ``16 * k + 40`` bytes a row (and
+        ``8 * k**2`` more under ``tvtp_coef``), a row's stamp included: about
+        2,977 rows of three states under the default cap.
     ``transition_prior``, ``transition``
         The Dirichlet pseudo-count per cell (default 1, finite and at least
         0), and an ``n_components x n_components`` matrix whose rows are
@@ -573,6 +591,7 @@ def hmm(
     for key, val in (
         ("warm_span", warm_span),
         ("smooth_lag", smooth_lag),
+        ("smooth_span", smooth_span),
         ("params", params),
         ("means_weight", means_weight),
         ("covariance_prior", covariance_prior),

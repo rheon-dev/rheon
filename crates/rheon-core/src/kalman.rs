@@ -3561,6 +3561,47 @@ impl OnlineModel for Kalman {
         self.smooth_hold(target);
     }
 
+    fn smooth_close(&mut self, now: crate::Stamp, delay: f64) {
+        self.span_close_at(now, delay);
+    }
+
+    fn take_span_smoothed(&mut self, out: &mut Vec<smooth::SmoothedRow>) -> bool {
+        Kalman::take_span_smoothed(self, out)
+    }
+
+    /// The smoother of the clock places its observations by their stamps.
+    fn stamp_next(&mut self, stamp: crate::Stamp) {
+        self.span_stamp_next(stamp);
+    }
+
+    fn take_state_warning(&mut self) -> Option<(u64, u64)> {
+        self.span_take_warning()
+    }
+
+    fn state_over_cap(&self) -> Option<(u64, u64)> {
+        self.span_over_cap()
+    }
+
+    fn state_warned(&self) -> bool {
+        self.span_warned()
+    }
+
+    fn mark_state_warned(&mut self) {
+        self.span_mark_warned();
+    }
+
+    fn set_state_cap(&mut self, cap: Option<u64>) {
+        self.span_set_cap(cap);
+    }
+
+    fn held_state(&self) -> Option<(u64, u64)> {
+        self.span_held()
+    }
+
+    fn state_row_bytes(&self) -> Option<u64> {
+        self.span_row_bytes()
+    }
+
     fn smoothed_into(&self, out: &mut Smoothed) -> bool {
         self.smoothed().is_some_and(|s| {
             out.clone_from(s);
@@ -3624,7 +3665,7 @@ impl Kalman {
         }
         // Here, not before the refusal, which steps the row again.
         if self.smoother.is_some() {
-            self.smooth_begin(d_clock);
+            self.smooth_begin(d_clock, weight);
         }
         self.ensure_buffers();
         let k = self.cfg.k_total();

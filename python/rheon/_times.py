@@ -73,7 +73,11 @@ def has_target(spec: dict[str, Any]) -> bool:
 
 
 def post_target(spec: dict[str, Any], kind: str) -> bool:
-    """Whether a field of ``kind`` on ``spec`` is post-target."""
+    """Whether a field of ``kind`` on ``spec`` is post-target. The smoother
+    on the clock (``smooth_span``) reads a value before the row that carries
+    it, so its fields are pre-target where the rows form's are not."""
+    if kind.startswith("smoothed") and spec.get("model", {}).get("smooth_span") is not None:
+        return False
     return kind in POST_TARGET_KINDS and has_target(spec)
 
 

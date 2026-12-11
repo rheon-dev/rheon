@@ -821,6 +821,35 @@ impl Hmm {
         }
     }
 
+    /// The smoother on the clock's ring's bytes with `more` rows past those
+    /// it holds; `None` without it.
+    fn span_ring_bytes(&self, more: usize) -> Option<u64> {
+        let rows = self.smoother()?.span_rows()?;
+        Some(HmmSmoother::span_bytes(
+            self.cfg.k,
+            rows + more,
+            self.cfg.tvtp.is_some(),
+        ))
+    }
+
+    /// A learned row into the smoother's ring. Under `smooth_span` the
+    /// ring's bytes are checked as the row goes in: past half of the cap a
+    /// warning, once; past the cap the row is not taken, and the caller
+    /// refuses the run.
+    fn smooth_advance(&mut self, work: &RowWork, emitted_ok: bool) {
+        if let Some(with) = self.span_ring_bytes(1) {
+            let cap = self.warm_cap();
+            if !self.held_cap().admit(with, cap) {
+                return;
+            }
+            self.held_cap().note(with, cap);
+        }
+        let stamp = self.row_stamp;
+        if let Some(sm) = self.smoother_mut() {
+            sm.advance(&work.pi, &work.f_cur, &work.post, emitted_ok, stamp);
+        }
+    }
+
     /// The most hidden states. `k` sizes what is built before the first
     /// row -- the transition matrix and its counts, `k²` cells each, and a
     /// state's accumulators `k` times -- so a `k` past this is a spec's
@@ -950,9 +979,11 @@ impl Hmm {
             }
         }
         let seeded = cfg.means.is_some();
-        let smoother = cfg
-            .smooth_lag()
-            .map(|lag| HmmSmoother::new(lag, cfg.tvtp.is_some()));
+        let smoother = match (cfg.smooth_lag(), cfg.smooth_span()) {
+            (_, Some(span)) => Some(HmmSmoother::new_span(span, cfg.tvtp.is_some())),
+            (Some(lag), None) => Some(HmmSmoother::new(lag, cfg.tvtp.is_some())),
+            (None, None) => None,
+        };
         let data_w = if conjugate { vec![0.0; k] } else { Vec::new() };
         let ex = HmmExtras {
             spherical_states,
@@ -972,7 +1003,7 @@ impl Hmm {
             diag_states,
             factor_states: Vec::new(),
             stabilized: None,
-            place: cfg.warm_clock.map(|_| Place::default()),
+            place: (cfg.warm_clock.is_some() || cfg.smooth_span().is_some()).then(Place::default),
             warm_first: None,
             over: None,
             warned: false,
@@ -1982,9 +2013,7 @@ impl Hmm {
             }
         }
         let emitted_ok = self.smoothed_read(&out.pred);
-        if let Some(sm) = self.smoother_mut() {
-            sm.advance(&work.pi, &work.f_cur, &work.post, emitted_ok);
-        }
+        self.smooth_advance(work, emitted_ok);
         // The posterior is the next row's `p`, and the `p` it replaces the
         // next row's buffer.
         std::mem::swap(&mut self.p, &mut work.post);
@@ -2067,9 +2096,7 @@ impl Hmm {
         }
         self.learn_stabilized(x, weight, d_clock, work);
         let emitted_ok = self.smoothed_read(&out.pred);
-        if let Some(sm) = self.smoother_mut() {
-            sm.advance(&work.pi, &work.f_cur, &work.post, emitted_ok);
-        }
+        self.smooth_advance(work, emitted_ok);
         // The posterior is the next row's `p`, and the `p` it replaces the
         // next row's buffer.
         std::mem::swap(&mut self.p, &mut work.post);
@@ -2726,8 +2753,17 @@ impl crate::OnlineModel for Hmm {
             }
             return;
         }
-        // The row's place, for a warm-up over a span of the clock.
+        // The row's place, for a warm-up over a span of the clock and the
+        // smoother on the clock, whose spans a row of weight closes before
+        // it is read.
         self.row_stamp = self.place.as_mut().map(|p| p.step(d_clock));
+        if weight > 0.0
+            && let Some(now) = self.row_stamp
+            && let Some(sm) = self.smoother_mut()
+            && let Some(span) = sm.span()
+        {
+            sm.close(now, span);
+        }
         let mut work = self.factors.row.take().unwrap_or_default();
         // Stabilized forgetting's own step, out of line, so today's is
         // compiled as it was without it.
@@ -2750,6 +2786,18 @@ impl crate::OnlineModel for Hmm {
         if let Some(sm) = self.smoother_mut() {
             sm.label_next(label);
         }
+    }
+
+    fn smooth_close(&mut self, now: crate::Stamp, delay: f64) {
+        if let Some(sm) = self.smoother_mut()
+            && let Some(span) = sm.span()
+        {
+            sm.close(now, span - delay);
+        }
+    }
+
+    fn take_span_smoothed(&mut self, out: &mut Vec<crate::SmoothedRow>) -> bool {
+        self.smoother_mut().is_some_and(|sm| sm.take_closed(out))
     }
 
     fn smoothed_into(&self, out: &mut crate::Smoothed) -> bool {
@@ -2796,16 +2844,29 @@ impl crate::OnlineModel for Hmm {
     }
 
     fn held_state(&self) -> Option<(u64, u64)> {
-        // A warm-up over a span, while it holds its rows.
-        (self.cfg.warm_clock.is_some() && !self.seeded)
-            .then(|| (self.warm_bytes(self.buffer.len()), self.warm_cap()))
+        // A warm-up over a span, while it holds its rows, and the smoother
+        // on the clock's ring.
+        let warm = (self.cfg.warm_clock.is_some() && !self.seeded)
+            .then(|| self.warm_bytes(self.buffer.len()));
+        let ring = self.span_ring_bytes(0);
+        (warm.is_some() || ring.is_some()).then(|| {
+            (
+                warm.unwrap_or(0).saturating_add(ring.unwrap_or(0)),
+                self.warm_cap(),
+            )
+        })
     }
 
     fn state_row_bytes(&self) -> Option<u64> {
-        (self.cfg.warm_clock.is_some() && !self.seeded).then(|| {
+        let warm = (self.cfg.warm_clock.is_some() && !self.seeded).then(|| {
             self.warm_bytes(self.buffer.len() + 1)
                 .saturating_sub(self.warm_bytes(self.buffer.len()))
-        })
+        });
+        let ring = self
+            .span_ring_bytes(1)
+            .zip(self.span_ring_bytes(0))
+            .map(|(a, b)| a - b);
+        warm.max(ring)
     }
 
     fn predict(&self, x: &[f64], d_clock: f64) -> crate::Step {
@@ -2900,6 +2961,9 @@ impl crate::OnlineModel for Hmm {
                 };
                 let smoother_ok = match (m.cfg.smooth_lag(), m.smoother()) {
                     (Some(lag), Some(sm)) => sm.is_valid(k, lag, m.cfg.tvtp.is_some()),
+                    (None, Some(sm)) if m.cfg.smooth_span().is_some() => {
+                        sm.span() == m.cfg.smooth_span() && sm.is_valid(k, 0, m.cfg.tvtp.is_some())
+                    }
                     (None, None) => true,
                     _ => false,
                 };
@@ -2919,8 +2983,12 @@ impl crate::OnlineModel for Hmm {
                     || m.a.len() != k * k
                     || m.buffer.iter().any(|(x, _)| x.len() != d)
                     || (m.seeded && !m.buffer.is_empty())
-                    || m.place.is_some() != m.cfg.warm_clock.is_some()
-                    || ((m.over.is_some() || m.warm_first.is_some()) && m.cfg.warm_clock.is_none())
+                    || m.place.is_some()
+                        != (m.cfg.warm_clock.is_some() || m.cfg.smooth_span().is_some())
+                    || (m.warm_first.is_some() && m.cfg.warm_clock.is_none())
+                    || (m.over.is_some()
+                        && m.cfg.warm_clock.is_none()
+                        && m.cfg.smooth_span().is_none())
                     || !smoother_ok
                     || !data_w_ok
                 {
@@ -3022,7 +3090,10 @@ impl crate::OnlineModel for Hmm {
     }
 
     fn n_outputs(&self) -> usize {
-        Self::n_outputs_with(self.cfg.k, self.cfg.smooth_lag().is_some())
+        Self::n_outputs_with(
+            self.cfg.k,
+            self.cfg.smooth_lag().is_some() || self.cfg.smooth_span().is_some(),
+        )
     }
 }
 
@@ -3039,6 +3110,9 @@ mod tests_shape;
 
 #[cfg(test)]
 mod tests_span;
+
+#[cfg(test)]
+mod tests_smooth_span;
 
 #[cfg(test)]
 mod review_tests;

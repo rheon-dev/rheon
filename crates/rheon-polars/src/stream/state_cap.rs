@@ -226,6 +226,18 @@ fn window_words(spec: &Spec) -> (String, &'static str, &'static str) {
             "Raise prune_below or lower max_run",
             "live runs",
         ),
+        ModelKind::Kalman {
+            smooth_span: Some(s),
+            ..
+        }
+        | ModelKind::Hmm {
+            smooth_span: Some(s),
+            ..
+        } => (
+            format!("smooth_span = {s}"),
+            "Shorten smooth_span, or give smooth_lag",
+            "observations",
+        ),
         ModelKind::Hmm {
             warm_span: Some(s), ..
         } => (

@@ -65,6 +65,8 @@ sticky: 93% of the rows in their true regime
 2. **Set `smooth_lag` to the lookback lag in learned rows** (for example `50`). Larger lags incorporate more future evidence and use `8·k·(2·lag + 2) + 16·lag` bytes per group for `k` features within `max_state_bytes`.
 3. **Join smoothed probabilities back onto the stream by matching `smoothed_for` to the clock.**
 
+On an irregular clock, `smooth_span=D` in place of `smooth_lag` smooths each row with every row learned before the clock was `D` past it. The value is written on the first row of weight above 0 at least `D` later, read before that row, so `smoothed_state<j>` and `smoothed_for` are lists on every row, one element per row whose span closes there. The ring takes `16·k + 40` bytes a learned row and is held to `max_state_bytes` as it fills: a warning past half the cap, the call refused past it.
+
 This example attaches a 50-row fixed-lag smoother to the sticky filter and compares filtered versus smoothed accuracy:
 
 ```python

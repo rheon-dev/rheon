@@ -41,10 +41,10 @@ impl Bank {
         self.refuse_reading_if_broken()?;
         let keys = self.sorted_keys(spec, group)?;
         let (s, states) = (&self.specs[spec], &self.states[spec]);
-        if !matches!(s.model, ModelKind::Kalman { .. }) || s.smooth_lag().is_none() {
+        if !matches!(s.model, ModelKind::Kalman { .. }) || !s.has_smoother() {
             return Err(format!(
                 "spec {:?}: it has no fixed-lag smoother, which only a kalman spec with \
-                 smooth_lag keeps. Name a kalman spec that sets smooth_lag.",
+                 smooth_lag or smooth_span keeps. Name a kalman spec that sets one.",
                 s.name
             ));
         }

@@ -77,6 +77,8 @@ use serde::{Deserialize, Serialize};
 use super::Kalman;
 use crate::ClockValue;
 
+mod span;
+
 /// The described observation's prediction stood: its smoothed value is
 /// emitted.
 pub const SMOOTH_STOOD: u8 = 0;
@@ -107,7 +109,7 @@ pub struct Smoothed {
 /// [`Kalman::smoothed_tail`] reads it from the state: the target, the
 /// label, whether it stands, the coefficients and (with the variances
 /// asked for) their variances, NaN where there is no value.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SmoothedRow {
     pub target: usize,
     pub label: ClockValue,
@@ -178,6 +180,10 @@ pub(super) struct Smoother {
     clock: f64,
     #[serde(skip)]
     row: Work,
+    /// Under `smooth_span`, the span form's own state (`smooth/span.rs`);
+    /// the lag is then 0. Written only then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    span: Option<Box<span::Span>>,
 }
 
 /// A row's emission and the pass's working space: never saved, so two
@@ -566,6 +572,7 @@ impl Smoother {
             next: None,
             clock: 0.0,
             row: Work::default(),
+            span: None,
         }
     }
 
@@ -578,11 +585,15 @@ impl Smoother {
         let anchor = if anchored { 3 * k } else { 0 };
         let of_ok =
             |d: &Described| d.sized.len() == k && d.held.len() == per && d.anchor.len() == anchor;
-        self.lag >= 1
+        let span_ok = match &self.span {
+            None => self.lag >= 1,
+            Some(sp) => self.lag == 0 && sp.fits(self, k),
+        };
+        span_ok
             && self.clock.is_finite()
             && self.rings.len() == rings
             && self.rings.iter().all(|r| {
-                r.slots.len() < self.lag
+                (self.span.is_some() || r.slots.len() < self.lag)
                     && r.slots.iter().all(|s| {
                         of_ok(&s.of)
                             && s.c.len() == per * k
@@ -845,7 +856,10 @@ impl Kalman {
 
     /// The smoother's lag in observations, if there is one.
     pub fn smooth_lag(&self) -> Option<usize> {
-        self.smoother.as_ref().map(|s| s.lag)
+        self.smoother
+            .as_ref()
+            .filter(|s| s.span.is_none())
+            .map(|s| s.lag)
     }
 
     /// Whether the smoother keeps its variances.
@@ -867,7 +881,9 @@ impl Kalman {
         let s = self.smoother.as_ref()?;
         let k = self.cfg.k_total();
         let mut w = Work::default();
-        let mut out = Vec::new();
+        // Under `smooth_span`, the values closed and not yet emitted come
+        // first: their spans closed before every observation still open.
+        let mut out = self.span_closed().to_vec();
         for (pi, ring) in s.rings.iter().enumerate() {
             let Some(pend) = &ring.pending else {
                 continue;
@@ -911,11 +927,16 @@ impl Kalman {
     /// included).
     #[cold]
     #[inline(never)]
-    pub(super) fn smooth_begin(&mut self, d_clock: f64) {
+    pub(super) fn smooth_begin(&mut self, d_clock: f64, weight: f64) {
         let (m, k) = (self.cfg.n_targets, self.cfg.k_total());
-        if let Some(s) = self.smoother.as_deref_mut() {
-            s.begin(d_clock, m, k);
-        }
+        let Some(mut s) = self.smoother.take() else {
+            return;
+        };
+        s.begin(d_clock, m, k);
+        // Under `smooth_span`, the row's place and the spans it closes,
+        // read before the row is predicted.
+        self.span_begin(&mut s, d_clock, weight);
+        self.smoother = Some(s);
     }
 
     /// Each observed covariance's prior is formed, before the row's
@@ -1000,7 +1021,12 @@ impl Kalman {
         let k = self.cfg.k_total();
         let se = s.se;
         let targets = self.smooth_targets(pi);
-        if s.rings[pi].slots.len() == s.lag {
+        // Under `smooth_span` nothing is emitted here, and an observation the
+        // ring's cap refuses is not taken (the caller refuses the run).
+        if !self.span_admit(s, pi) {
+            return;
+        }
+        if s.span.is_none() && s.rings[pi].slots.len() == s.lag {
             let w = &mut s.row;
             w.m.clear();
             for j in targets.clone() {

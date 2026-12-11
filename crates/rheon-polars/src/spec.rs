@@ -403,6 +403,11 @@ pub enum ModelKind {
         /// as it did.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         smooth_lag: Option<u64>,
+        /// The smoother on the clock (`spec/smooth.rs`): each observation's
+        /// coefficients given the rows learned before the clock was this
+        /// span past it, on the first row of weight past that.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        smooth_span: Option<Span>,
         /// The smoothed coefficients' standard errors beside them.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         emit_smoothed_se: bool,
@@ -1457,6 +1462,9 @@ pub enum ModelKind {
         /// Fixed-lag smoother lag in learned rows (>= 1).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         smooth_lag: Option<u64>,
+        /// The smoother on the clock in place of `smooth_lag`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        smooth_span: Option<Span>,
         /// Per-group byte cap for `smooth_lag` or `warm_span`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         max_state_bytes: Option<u64>,

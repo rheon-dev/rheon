@@ -163,16 +163,21 @@ MEANING: dict[str, str] = {
         "the coefficients at that earlier observation estimated from every row up to this one, "
         "laid out like `coef`; NaN in a target's place where the row completed no lag of it, "
         "where `min_weight` withheld the described row, and for a coefficient not yet sized; "
-        "`list[list[f64]]` under `embargo` or a formula target, one inner list per emitting release"
+        "`list[list[f64]]` under `embargo` or a formula target, one inner list per emitting "
+        "release. Under `smooth_span` instead, `list[list[f64]]` on every row: one inner list per "
+        "observation whose span this row closes, the coefficients at it given every row learned "
+        "before the clock was `smooth_span` past it, read before this row, NaN in the other "
+        "targets' places"
     ),
     "smoothed_se_coef": (
         "the standard errors of `smoothed_coef`, laid out like it "
-        "(`list[list[f64]]` under `embargo` or a formula target)"
+        "(`list[list[f64]]` under `embargo`, a formula target or `smooth_span`)"
     ),
     "smoothed_for_<t>": (
         "the clock of the row `<t>`'s smoothed value describes, in the clock column's own type; "
         "with no clock, the row's index in its group; `list[clock]` parallel to `smoothed_coef` "
-        "under `embargo` or a formula target"
+        "under `embargo`, a formula target or `smooth_span`, null in an element of another "
+        "target's value"
     ),
     "pred_<t>": "the prediction for `<t>`, computed from the state **before** this row",
     "pred_std_<t>": (
@@ -373,12 +378,14 @@ MEANING: dict[str, str] = {
     "smoothed_state<j>": (
         "fixed-lag smoothed probability of state `<j>` at `smooth_lag` learned rows earlier, "
         "conditioned on every observation up to this row; `list[f64]` under `embargo`, one "
-        "element per emitting release"
+        "element per emitting release. Under `smooth_span`, `list[f64]` on every row: one "
+        "element per learned row whose span this row closes, its probability given every row "
+        "learned before the clock was `smooth_span` past it, read before this row"
     ),
     "smoothed_for": (
         "the clock of the row `smoothed_state<j>` describes, in the clock column's own type; "
         "with no clock, the row's index in its group; `list[clock]` parallel to "
-        "`smoothed_state<j>` under `embargo`"
+        "`smoothed_state<j>` under `embargo` or `smooth_span`"
     ),
     "state": "the most likely state for this row: the one with the largest `predicted_state<j>`",
     "huber_scale_<t>": "the scale the row's cut for `<t>` is drawn in",
@@ -456,7 +463,9 @@ ALSO_NULL: dict[str, str] = {
         "(`withheld_reason_<t>` is `infinite`)"
     ),
     "withheld_reason_<t>": "where `<t>`'s fit reports every value, and while withheld",
-    "smoothed_coef": "on every row that completes no target's lag",
+    "smoothed_coef": (
+        "on every row that completes no target's lag, or under `smooth_span` closes no span"
+    ),
     "smoothed_se_coef": "where `smoothed_coef` is",
     "smoothed_for_<t>": "on every row that completes no lag of `<t>`",
     "pred_<t>": WITHHELD,
@@ -581,7 +590,7 @@ ALSO_NULL: dict[str, str] = {
     "predicted_state<j>": UNTIL_SEEDED,
     "smoothed_state<j>": (
         "while withheld, before `smooth_lag` learned rows have arrived after seeding, on rows of "
-        "weight 0, and during `predict`"
+        "weight 0, and during `predict`; under `smooth_span`, on every row that closes no span"
     ),
     "smoothed_for": "where `smoothed_state<j>` is",
     "state": UNTIL_SEEDED,
@@ -1181,7 +1190,8 @@ DTYPES: list[tuple[str, str]] = [
         "`list[list[f64]]`",
         "`List(List(Float64))`: `smoothed_coef` and `smoothed_se_coef` under `embargo` or a "
         "formula target, one inner list per emitting release on that row (null when zero "
-        "releases emitted)",
+        "releases emitted), and under `smooth_span`, one per span the row closes (null when "
+        "none)",
     ),
     (
         "`enum`",
@@ -1203,8 +1213,9 @@ DTYPES: list[tuple[str, str]] = [
     ),
     (
         "`list[clock]`",
-        "`List(<clock>)`: `smoothed_for` and `smoothed_for_<t>` under `embargo` or a formula "
-        "target, parallel to the row's smoothed lists (null when zero releases emitted)",
+        "`List(<clock>)`: `smoothed_for` and `smoothed_for_<t>` under `embargo`, a formula "
+        "target or `smooth_span`, parallel to the row's smoothed lists (null when none was "
+        "emitted)",
     ),
 ]
 

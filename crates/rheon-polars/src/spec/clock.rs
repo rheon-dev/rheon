@@ -59,7 +59,12 @@ pub const CLOCK_FIELDS: &[(&str, &[&str])] = &[
     ),
     (
         "kalman",
-        &["coef_half_life", "revert_half_life", "forecast_spans"],
+        &[
+            "coef_half_life",
+            "revert_half_life",
+            "forecast_spans",
+            "smooth_span",
+        ],
     ),
     (
         "huber",
@@ -83,7 +88,7 @@ pub const CLOCK_FIELDS: &[(&str, &[&str])] = &[
         "kmeans",
         &["warm_span", "update_every", "split_merge_every"],
     ),
-    ("hmm", &["warm_span"]),
+    ("hmm", &["warm_span", "smooth_span"]),
     ("bocpd", &["hazard", "warm_span"]),
     (
         "corrchange",
@@ -471,8 +476,10 @@ impl Spec {
                 coef_half_life,
                 revert_half_life,
                 horizons,
+                smooth_span,
                 ..
             } => {
+                put(&mut out, "smooth_span", smooth_span.as_ref());
                 put_list(&mut out, "coef_half_life", coef_half_life.as_ref());
                 put_list(&mut out, "revert_half_life", revert_half_life.as_ref());
                 for h in horizons.iter().flatten() {
@@ -606,8 +613,13 @@ impl Spec {
                 put(&mut out, "window_size", window_size.as_ref());
                 put(&mut out, "monitor_span", monitor_span.as_ref());
             }
-            ModelKind::Hmm { warm_span, .. } => {
+            ModelKind::Hmm {
+                warm_span,
+                smooth_span,
+                ..
+            } => {
                 put(&mut out, "warm_span", warm_span.as_ref());
+                put(&mut out, "smooth_span", smooth_span.as_ref());
             }
             ModelKind::KMeans {
                 warm_span,

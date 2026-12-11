@@ -573,6 +573,8 @@ class TestEveryClockParameterTakesADuration:
         "split_merge_every": ("1h", {}),
         "permute_every": ("10m", {"kind": "window", "window_rows": 20}),
         "huber_refit_span": ("30m", {}),
+        # A smoother on the clock (`kalman`, `hmm`).
+        "smooth_span": ("30m", {}),
         "quantile_refit_span": ("30m", {}),
         "select_half_life": ("1h", {}),
         "coef_half_life": ("2m", {}),
@@ -649,6 +651,7 @@ class TestEveryClockParameterTakesADuration:
         "split_merge_every": None,
         "permute_every": None,
         "huber_refit_span": None,
+        "smooth_span": None,
         "quantile_refit_span": None,
         "solve_every": None,
         "embargo": None,

@@ -860,3 +860,6 @@ fn the_callers_gate_holds_the_rows_observation() {
     assert_eq!(out.held[0], SMOOTH_MIN_WEIGHT);
     assert!(out.coef.iter().all(|v| v.is_nan()));
 }
+
+// PLAN 538: the smoother on the clock, `smooth_span`.
+mod span;
