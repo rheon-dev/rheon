@@ -594,6 +594,10 @@ class TestEveryClockParameterTakesADuration:
         "snapshot_every": ("1m", {"window_size": "30m"}),
         "drift_threshold": ("20m", {"emit_drift": True}),
         "conformal_p_window_size": ("20m", {"emit_conformal_p": True}),
+        # The clock form of the feature KS check takes both spans; the other
+        # stays a duration, so a plain number beside it is a mixture.
+        "feature_ks_window_size": ("20m", {"feature_ks_recent_span": "5m"}),
+        "feature_ks_recent_span": ("5m", {"feature_ks_window_size": "20m"}),
         "coef_every": ("10m", {}),
         "calibration_half_life": ("20m", {"emit_calibration": True}),
         "breaks_half_life": ("20m", {"emit_breaks": True}),

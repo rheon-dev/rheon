@@ -837,7 +837,7 @@ impl Spec {
         if self.emit_robust_se && self.has_robust_se() {
             parts.push(("emit_robust_se", self.robust_se_bytes()));
         }
-        if let (true, Some(w)) = (self.has_feature_ks(), self.feature_ks_window_rows) {
+        if let Some((w, _)) = self.feature_ks_rows() {
             parts.push(("feature_ks_window_rows", self.feature_ks_bytes(w)));
         }
         let slots = || {
@@ -900,6 +900,9 @@ impl Spec {
         }
         if self.uses_calibration_clock_hac() {
             parts.push(("the calibration's clock rings", 1));
+        }
+        if self.feature_ks_clocked() {
+            parts.push(("the feature KS rings", 1));
         }
         // `max_held_rows` makes the held rows a part the settings size.
         if self.holds_rows() && self.held_rows_part().is_none() {

@@ -273,6 +273,8 @@ _SKIPPED_WHEN_ABSENT: dict[str, frozenset[str]] = {
             "emit_conformal_p",
             "conformal_p_window_rows",
             "conformal_p_window_size",
+            "feature_ks_window_size",
+            "feature_ks_recent_span",
             "max_state_bytes",
         }
     ),

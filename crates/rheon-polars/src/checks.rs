@@ -471,10 +471,16 @@ impl Checks {
                 Influence::new();
                 on(spec.emit_cooks_distance || spec.emit_dfbetas, n_slots)
             ],
-            health_ks: spec
-                .feature_ks_window_rows
-                .zip(spec.feature_ks_recent_rows)
-                .map(|(w, r)| FeatureHealthKs::new(spec.k(), w, r)),
+            health_ks: match (spec.feature_ks_rows(), spec.feature_ks_spans()) {
+                (Some((w, r)), _) => Some(FeatureHealthKs::new(spec.k(), w, r)),
+                (None, Some((w, r))) => Some(FeatureHealthKs::new_clock(
+                    spec.k(),
+                    w,
+                    r,
+                    spec.feature_ks_clock_cap(),
+                )),
+                (None, None) => None,
+            },
         }
     }
 
@@ -536,9 +542,11 @@ impl Checks {
             && self.influence_w.iter().all(Influence::has_shape)
             && self.health_ks.is_some() == fresh.health_ks.is_some()
             && self.health_ks.as_ref().is_none_or(|h| {
-                spec.feature_ks_window_rows
-                    .zip(spec.feature_ks_recent_rows)
-                    .is_some_and(|(w, r)| h.has_shape(k, w, r, spec.state_cap()))
+                match (spec.feature_ks_rows(), spec.feature_ks_spans()) {
+                    (Some((w, r)), _) => h.has_shape(k, w, r, spec.state_cap()),
+                    (None, Some((w, r))) => h.has_shape_clock(k, w, r),
+                    (None, None) => false,
+                }
             })
             && self.specification.iter().all(|s| {
                 s.has_shape(
@@ -864,16 +872,88 @@ impl Checks {
 
     /// Write each feature's two-sample KS statistic and p-value before the row,
     /// under `feature_ks_window_rows` / `feature_ks_recent_rows`: `ks_stat` at `(i·n_rows
-    /// + ri)` of `out`, `ks_p` `k` blocks on.
-    pub fn read_health_ks(&mut self, k: usize, n_rows: usize, ri: usize, out: &mut [f64]) {
+    /// + ri)` of `out`, `ks_p` `k` blocks on. Under the clock form the row is
+    /// read at its `stamp` (else the last moved on by `score_d`), and the two
+    /// samples' sizes follow at blocks `2k` and `2k + 1`.
+    pub fn read_health_ks(
+        &mut self,
+        k: usize,
+        n_rows: usize,
+        ri: usize,
+        (score_d, stamp): (f64, Option<Stamp>),
+        out: &mut [f64],
+    ) {
         let Some(h) = self.health_ks.as_mut() else {
             return;
         };
+        if let Some(b) = h.bounds_at(score_d, stamp) {
+            for i in 0..k {
+                let (stat, p) = h.read_at(i, b).unzip();
+                out[i * n_rows + ri] = stat.unwrap_or(f64::NAN);
+                out[(k + i) * n_rows + ri] = p.unwrap_or(f64::NAN);
+            }
+            let (n_ref, n_recent) = b.counts();
+            out[2 * k * n_rows + ri] = n_ref as f64;
+            out[(2 * k + 1) * n_rows + ri] = n_recent as f64;
+            return;
+        }
         for i in 0..k {
             let (stat, p) = h.read(i).unzip();
             out[i * n_rows + ri] = stat.unwrap_or(f64::NAN);
             out[(k + i) * n_rows + ri] = p.unwrap_or(f64::NAN);
         }
+    }
+
+    /// The clock-form feature KS rings' bytes, 0 without them.
+    pub fn ks_bytes(&self) -> u64 {
+        self.health_ks
+            .as_ref()
+            .map_or(0, FeatureHealthKs::state_bytes)
+    }
+
+    /// The clock-form feature KS rings past their cap: `(bytes, cap)`.
+    pub fn ks_over_cap(&self) -> Option<(u64, u64)> {
+        self.health_ks.as_ref()?.state_over_cap()
+    }
+
+    /// Whether `rows` learned rows could take the clock-form feature KS
+    /// rings past their cap: a row adds at most one row of them.
+    pub fn ks_could_pass(&self, rows: u64) -> bool {
+        self.health_ks.as_ref().is_some_and(|h| {
+            h.cap_bytes().is_some_and(|cap| {
+                h.state_bytes().saturating_add(
+                    rheon_core::feature_ks_clock_row_bytes(h.n_features()).saturating_mul(rows),
+                ) > cap
+            })
+        })
+    }
+
+    /// Whether the clock-form feature KS rings hold the half-cap latch,
+    /// `None` without them.
+    pub fn ks_warned(&self) -> Option<bool> {
+        self.health_ks.as_ref()?.warned()
+    }
+
+    /// Set the clock-form feature KS rings' half-cap latch.
+    pub fn mark_ks_warned(&mut self) {
+        if let Some(h) = self.health_ks.as_mut() {
+            h.mark_warned();
+        }
+    }
+
+    /// Hold the clock-form feature KS rings to the caller's cap, as a load
+    /// does, and `(held, cap)` where they already hold more.
+    pub fn set_ks_cap(&mut self, cap: u64) -> Option<(u64, u64)> {
+        let h = self.health_ks.as_mut()?;
+        h.set_cap(cap);
+        let held = h.state_bytes();
+        (h.is_clocked() && held > cap).then_some((held, cap))
+    }
+
+    /// The half-cap warning the clock-form feature KS rings raised on the
+    /// last row, taken: `(bytes, cap)`.
+    pub fn take_ks_warning(&mut self) -> Option<(u64, u64)> {
+        self.health_ks.as_mut()?.take_state_warning()
     }
 
     /// The first calibration or coverage accumulator whose clock-HAC ring a
@@ -1038,7 +1118,7 @@ impl Checks {
         // A window of rows by count, which no decay discounts: the row's own
         // weight.
         if let Some(h) = self.health_ks.as_mut() {
-            h.update(row.xs, row.w);
+            h.update_at(row.xs, row.w, d_clock, stamp);
         }
         if !self.influence.is_empty() {
             let lam = cfg.influence.factor(d_clock);

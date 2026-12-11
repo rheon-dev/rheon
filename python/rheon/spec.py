@@ -342,7 +342,8 @@ the diagnostics
     ``emit_dfbetas`` with
     ``influence_half_life``, ``emit_feature_health`` with
     ``feature_health_half_life``, ``feature_ks_window_rows`` with
-    ``feature_ks_recent_rows``, and ``emit_clocks``. Each adds fields to the
+    ``feature_ks_recent_rows`` (or ``feature_ks_window_size`` with
+    ``feature_ks_recent_span``), and ``emit_clocks``. Each adds fields to the
     output, listed below. A model with no residual refuses them by name, all
     but ``emit_clocks``. A ``*_half_life`` beside a switch is that diagnostic's
     own memory, in clock units: when left out, four times the fit's memory for
@@ -434,7 +435,8 @@ the word ``"inf"`` (or ``"infinity"``, in any case) is kept as the number.
 
 The clock parameters are ``half_life``, ``gap_cap``, ``restart_after_step_back``,
 ``session_gap``, ``coef_every`` and ``embargo`` above, ``drift_threshold``,
-``conformal_p_window_size`` and each diagnostic's own ``*_half_life`` below, and in the models
+``conformal_p_window_size``, ``feature_ks_window_size``, ``feature_ks_recent_span``
+and each diagnostic's own ``*_half_life`` below, and in the models
 ``window_size``,
 ``snapshot_every``, ``solve_every``, ``ew_cov``'s ``pca_every``, ``micro``'s
 ``prune_every`` and the model half-lives: ``long_half_life``,
@@ -1378,6 +1380,28 @@ The diagnostics add, per slot:
        52% to 62% at 0.9 and 66% to 80% at 0.95, at windows of 60 and 600).
        The rings hold ``8 * feature_ks_window_rows * k`` bytes a group, held
        to ``max_state_bytes`` (256 KiB by default).
+   * - ``feature_ks_window_size``, ``feature_ks_recent_span``
+     - ``ks_stat_<feature>``, ``ks_p_<feature>``, once per instance and
+       feature, and ``ks_n_ref``, ``ks_n_recent`` once per instance
+     - The same test over spans of the clock: a number of clock units, or
+       a duration on a temporal clock, read off each row's exact stamp. The
+       recent sample is the learned rows of age under
+       ``feature_ks_recent_span``, the reference the rest of age under
+       ``feature_ks_window_size``; a row exactly a span old has left it, so
+       on the row clock a span of ``R`` holds the ``R - 1`` rows before this
+       one. There is no fullness guard: the p-value is exact at every pair
+       of sizes from (1, 1) up, and a small pair says so itself, since the
+       smallest p it can reach is ``2 / C(n1 + n2, n1)`` (0.1 at 3 and 3).
+       So the two fields are null only where a sample is empty, and
+       ``ks_n_ref`` and ``ks_n_recent`` give the sizes, without which
+       ``ks_stat`` is not comparable between rows. Every feature's ring
+       takes the same rows. They hold ``8 * k + 32`` bytes a row, checked
+       as each row comes: a warning past half of the instance's share of
+       ``max_state_bytes``, and a refusal of the chunk at it. A p-value read
+       on every row of overlapping windows is not a level-alpha test of the
+       stream: the rows' tests share their rows, so flags come in runs, and
+       the test's null is two i.i.d. samples, which a persistent feature is
+       not.
 
 .. rubric:: Errors
 

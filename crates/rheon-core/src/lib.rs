@@ -324,8 +324,8 @@ pub use hawkes::{
 };
 pub use health::FeatureHealth;
 pub use health_ks::{
-    FEATURE_KS_MAX_STATE_BYTES, FeatureHealthKs, feature_ks_state_bytes, ks_2samp_pvalue_in,
-    ks_2samp_stat_sorted,
+    FEATURE_KS_MAX_STATE_BYTES, FeatureHealthKs, KsBounds, KsSpan, feature_ks_clock_row_bytes,
+    feature_ks_state_bytes, ks_2samp_pvalue_in, ks_2samp_stat_sorted,
 };
 pub use hmm::{
     EwCovSpherical, EwFactor, Hmm, HmmCfg, HmmCfgExtras, HmmCovariance, HmmParams, Stabilized,

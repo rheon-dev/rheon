@@ -1369,6 +1369,8 @@ def _common(
     feature_health_half_life: float | Duration | None = None,
     feature_ks_window_rows: int | None = None,
     feature_ks_recent_rows: int | None = None,
+    feature_ks_window_size: float | Duration | None = None,
+    feature_ks_recent_span: float | Duration | None = None,
     embargo: float | Duration | None = None,
     label_clock: str | Sequence[str] | None = None,
     max_held_rows: int | None = None,
@@ -1505,6 +1507,10 @@ def _common(
         spec["feature_ks_window_rows"] = feature_ks_window_rows
     if feature_ks_recent_rows is not None:
         spec["feature_ks_recent_rows"] = feature_ks_recent_rows
+    if feature_ks_window_size is not None:
+        spec["feature_ks_window_size"] = feature_ks_window_size
+    if feature_ks_recent_span is not None:
+        spec["feature_ks_recent_span"] = feature_ks_recent_span
     validate_spec(_json(spec))
     return spec
 

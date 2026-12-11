@@ -106,6 +106,8 @@
   feature_health_half_life = None
   feature_ks_window_rows = None
   feature_ks_recent_rows = None
+  feature_ks_window_size = None
+  feature_ks_recent_span = None
   embargo = None
   label_clock = None
   max_held_rows = None
@@ -4338,7 +4340,9 @@
     emit_zscore
     feature_health_half_life
     feature_ks_recent_rows
+    feature_ks_recent_span
     feature_ks_window_rows
+    feature_ks_window_size
     features
     fit_intercept
     gap_cap

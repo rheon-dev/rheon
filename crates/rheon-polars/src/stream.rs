@@ -1095,6 +1095,8 @@ pub enum StateCapOwner {
     Model,
     ConformalP,
     CalibrationClock,
+    /// The clock-form feature KS rings (`feature_ks_window_size`).
+    FeatureKs,
     /// The rows held for their labels (`embargo`, a formula target,
     /// `label_clock`) and the predictions they were scored with.
     HeldRows,
@@ -1586,8 +1588,8 @@ pub use notified::{Notice, Notified};
 use pre_row_sigma::pre_row_sigma;
 pub(crate) use prior::write_ready_coefs;
 pub use prior::{ParentCapture, PriorRows, PriorView};
-use state_cap::{calibration_cap_notice, state_cap_notice};
-pub(crate) use state_cap::{cap_words, fixed_span};
+use state_cap::{calibration_cap_notice, feature_ks_cap_notice, state_cap_notice};
+pub(crate) use state_cap::{cap_words, feature_ks_words, fixed_span};
 use state_cap::{hold_checks_to_cap, hold_models_to_cap, hold_rings_to_cap};
 use unmet_floor::{
     Projection, inflation_notice, unmet_floor_notice, unsolved_notice, unstable_rate_notice,
@@ -5353,7 +5355,13 @@ fn run_instance(
                 if let Some(o) = inst.o_dfbetas.as_deref_mut() {
                     o[ri] = c.dfbetas(inst.check_cfg, &row, inst.n_slots);
                 }
-                c.read_health_ks(xs.len(), n_rows, ri, inst.o_health_ks);
+                c.read_health_ks(
+                    xs.len(),
+                    n_rows,
+                    ri,
+                    (score_d, plan.stamp),
+                    inst.o_health_ks,
+                );
             }
             // On the group's counter the group says it, at half the line.
             if learn
@@ -5366,6 +5374,18 @@ fn run_instance(
                 let group_bytes = bytes.saturating_mul(n_slots_total);
                 inst.notified
                     .raise(calibration_cap_notice(inst.spec, group_bytes, group_cap));
+            }
+            // The clock-form feature KS rings' warning, said by the group
+            // for all its instances, or on its counter at half the line.
+            if learn
+                && let Some((bytes, _)) = c.take_ks_warning()
+                && inst.counter.is_none()
+            {
+                inst.notified.raise(feature_ks_cap_notice(
+                    inst.spec,
+                    bytes.saturating_mul(inst.spec.feature_ks_instances()),
+                    inst.spec.feature_ks_clock_group_cap(),
+                ));
             }
         }
 

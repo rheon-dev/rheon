@@ -35,6 +35,8 @@ pub const CLOCK_FIELDS: &[(&str, &[&str])] = &[
             "influence_half_life",
             "feature_health_half_life",
             "conformal_p_window_size",
+            "feature_ks_window_size",
+            "feature_ks_recent_span",
         ],
     ),
     (
@@ -411,6 +413,16 @@ impl Spec {
             &mut out,
             "conformal_p_window_size",
             self.conformal_p_window_size.as_ref(),
+        );
+        put(
+            &mut out,
+            "feature_ks_window_size",
+            self.feature_ks_window_size.as_ref(),
+        );
+        put(
+            &mut out,
+            "feature_ks_recent_span",
+            self.feature_ks_recent_span.as_ref(),
         );
         put(&mut out, "drift_threshold", self.drift_threshold.as_ref());
         put(&mut out, "coef_every", self.coef_every.as_ref());

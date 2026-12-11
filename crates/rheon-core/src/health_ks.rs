@@ -25,13 +25,32 @@
 //! capped by the spec's `max_state_bytes`, [`FEATURE_KS_MAX_STATE_BYTES`]
 //! (256 KiB) by default.
 //!
+//! **On the clock.** The clock form keeps every positive-weight row whose
+//! age is under `window` clock units, each with its exact stamp, in one ring
+//! all features share. A row is read before it is pushed, at its own stamp:
+//! the recent sample is the held rows of age under `recent`, the reference
+//! the rest, of age at least `recent` and under `window`. A row exactly one
+//! span old has left that span ([`Stamp::cmp_span`], every window's rule),
+//! so on the row clock a span of `R` holds the `R - 1` rows before this one.
+//! There is no least count: the p-value is exact at every pair of sizes from
+//! `(1, 1)` up, and an under-powered pair says so itself, since the smallest
+//! p it can reach is `2 / C(n1 + n2, n1)`. The read is null only where a
+//! sample is empty, and the counts are reported beside it. The ring's
+//! bytes, `(8 k + 32)` a row, are checked as each row comes against the
+//! group's `max_state_bytes` ([`crate::clock_span`]'s rule: a warning past
+//! half of the cap, a refusal at it).
+//!
 //! **Math library.** Smirnov's asymptotic two-sample KS survival function has
 //! no platform counterpart and stops its series at a rounding comparison; it
 //! calls `libm::exp` and `libm::sqrt`.
 
+use std::cmp::Ordering;
 use std::collections::VecDeque;
 
 use serde::{Deserialize, Serialize};
+
+use crate::Stamp;
+use crate::clock_span::{HeldCap, Place};
 
 /// The default per-group byte cap for the feature-health KS rings (256
 /// KiB); a spec's `max_state_bytes` sets another.
@@ -66,9 +85,10 @@ struct KsScratch {
     b: Vec<f64>,
     row: Vec<f64>,
     nxt: Vec<f64>,
-    /// Per-feature `(last_h, last_p)` cache: for fixed `(n1, n2)` the p-value
-    /// is a pure function of the integer numerator `h`.
-    cache: Vec<Option<(u64, f64)>>,
+    /// Per-feature `(n1, n2, h, p)` cache of the last p-value: a pure
+    /// function of the sizes and the integer numerator `h`. Keyed on the
+    /// sizes too, since on the clock they change row by row.
+    cache: Vec<Option<(usize, usize, u64, f64)>>,
 }
 
 impl PartialEq for KsScratch {
@@ -85,6 +105,71 @@ pub struct FeatureHealthKs {
     rings: Vec<VecDeque<f64>>,
     #[serde(skip)]
     scratch: KsScratch,
+    /// The clock form: its spans, the rows' stamps and the cap. `None` for
+    /// the rows form, which writes nothing of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    clock: Option<KsClock>,
+}
+
+/// A span of the clock in its units, with its exact nanoseconds where it
+/// was written as a duration.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct KsSpan {
+    #[serde(with = "crate::humanfloat::f64_or_tag")]
+    pub units: f64,
+    pub ns: Option<i128>,
+}
+
+impl KsSpan {
+    /// Whether a row stamped `older` has left a span ending at `now`: its
+    /// age is at least the span.
+    fn left(self, now: Stamp, older: Stamp) -> bool {
+        now.cmp_span_ns(older, self.units, self.ns) != Ordering::Less
+    }
+
+    fn is_valid(self) -> bool {
+        self.units.is_finite() && self.units > 0.0 && self.ns.is_none_or(|n| n > 0)
+    }
+}
+
+/// The clock form's state: the two spans, one stamp a held row (every
+/// feature's ring takes the same rows), the place on the clock and the
+/// cap's three fields ([`HeldCap`]).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct KsClock {
+    window: KsSpan,
+    recent: KsSpan,
+    cap_bytes: u64,
+    stamps: VecDeque<Stamp>,
+    place: Place,
+    over: Option<u64>,
+    warned: bool,
+    #[serde(skip)]
+    warning: Option<u64>,
+}
+
+/// The bytes one held row of the clock form takes: each feature's value and
+/// the row's stamp.
+pub fn feature_ks_clock_row_bytes(k: usize) -> u64 {
+    (k as u64)
+        .saturating_mul(8)
+        .saturating_add(std::mem::size_of::<Stamp>() as u64)
+}
+
+/// Where a clock read's two samples lie in the held rows: the reference is
+/// `lo..mid`, the recent sample `mid..end`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KsBounds {
+    lo: usize,
+    mid: usize,
+    end: usize,
+}
+
+impl KsBounds {
+    /// The reference sample's size and the recent sample's.
+    pub fn counts(self) -> (usize, usize) {
+        (self.mid - self.lo, self.end - self.mid)
+    }
 }
 
 /// Greatest common divisor by Euclid's algorithm.
@@ -303,6 +388,32 @@ impl FeatureHealthKs {
             recent,
             rings,
             scratch,
+            clock: None,
+        }
+    }
+
+    /// Empty rings for `k` features over spans of the clock: the rows of age
+    /// under `window`, the newest of age under `recent` tested against the
+    /// rest (the module docs), held to `cap_bytes` as they come.
+    pub fn new_clock(k: usize, window: KsSpan, recent: KsSpan, cap_bytes: u64) -> Self {
+        Self {
+            window: 0,
+            recent: 0,
+            rings: vec![VecDeque::new(); k],
+            scratch: KsScratch {
+                cache: vec![None; k],
+                ..KsScratch::default()
+            },
+            clock: Some(KsClock {
+                window,
+                recent,
+                cap_bytes,
+                stamps: VecDeque::new(),
+                place: Place::default(),
+                over: None,
+                warned: false,
+                warning: None,
+            }),
         }
     }
 
@@ -318,13 +429,66 @@ impl FeatureHealthKs {
         self.rings.len()
     }
 
+    /// Whether the rings hold spans of the clock, whose rows the data number.
+    pub fn is_clocked(&self) -> bool {
+        self.clock.is_some()
+    }
+
+    /// The bytes the clock form's held rows take; 0 for the rows form, whose
+    /// bytes its settings fix.
+    pub fn state_bytes(&self) -> u64 {
+        self.clock.as_ref().map_or(0, |c| {
+            (c.stamps.len() as u64).saturating_mul(feature_ks_clock_row_bytes(self.rings.len()))
+        })
+    }
+
+    /// The clock form's cap, `None` for the rows form.
+    pub fn cap_bytes(&self) -> Option<u64> {
+        self.clock.as_ref().map(|c| c.cap_bytes)
+    }
+
+    /// Hold the clock form to the caller's cap from here on, as a load does:
+    /// a cap is a setting of the run.
+    pub fn set_cap(&mut self, cap_bytes: u64) {
+        if let Some(c) = self.clock.as_mut() {
+            c.cap_bytes = cap_bytes;
+        }
+    }
+
+    /// If a row would have taken the clock form past its cap: `(bytes, cap)`.
+    pub fn state_over_cap(&self) -> Option<(u64, u64)> {
+        let c = self.clock.as_ref()?;
+        c.over.map(|b| (b, c.cap_bytes))
+    }
+
+    /// The half-cap warning raised by the last row and not yet taken:
+    /// `(bytes, cap)`.
+    pub fn take_state_warning(&mut self) -> Option<(u64, u64)> {
+        let c = self.clock.as_mut()?;
+        c.warning.take().map(|b| (b, c.cap_bytes))
+    }
+
+    /// Whether the half-cap warning was raised, `None` for the rows form.
+    pub fn warned(&self) -> Option<bool> {
+        self.clock.as_ref().map(|c| c.warned)
+    }
+
+    /// Set the half-cap latch with no warning of its own: the caller said it
+    /// for the group.
+    pub fn mark_warned(&mut self) {
+        if let Some(c) = self.clock.as_mut() {
+            c.warned = true;
+        }
+    }
+
     /// Shape check on restore: matches `k`, `window`, `recent`, respects the
     /// byte cap the spec gives (`max_state_bytes`, else
     /// [`FEATURE_KS_MAX_STATE_BYTES`]), and holds only finite values within
     /// capacity. A cap the spec raised is the one the state was written
     /// under, so a state saved under it loads.
     pub fn has_shape(&self, k: usize, window: usize, recent: usize, cap_bytes: u64) -> bool {
-        self.window == window
+        self.clock.is_none()
+            && self.window == window
             && self.recent == recent
             && recent >= 1
             && window > recent
@@ -334,6 +498,35 @@ impl FeatureHealthKs {
                 .rings
                 .iter()
                 .all(|r| r.len() <= window && r.iter().all(|v| v.is_finite()))
+    }
+
+    /// The clock form's shape check on restore: the same spans and `k`, one
+    /// stamp a held row in every ring, the stamps finite and in order,
+    /// within the cap it was saved under (`over` only past it), every value
+    /// finite. The caller's cap is set after ([`Self::set_cap`]).
+    pub fn has_shape_clock(&self, k: usize, window: KsSpan, recent: KsSpan) -> bool {
+        let Some(c) = &self.clock else {
+            return false;
+        };
+        let n = c.stamps.len();
+        self.window == 0
+            && self.recent == 0
+            && c.window == window
+            && c.recent == recent
+            && window.is_valid()
+            && recent.is_valid()
+            && self.rings.len() == k
+            && self
+                .rings
+                .iter()
+                .all(|r| r.len() == n && r.iter().all(|v| v.is_finite()))
+            && c.stamps.iter().all(|s| s.is_finite())
+            && c.stamps
+                .iter()
+                .zip(c.stamps.iter().skip(1))
+                .all(|(a, b)| b.since(*a) >= 0.0)
+            && self.state_bytes() <= c.cap_bytes
+            && c.over.is_none_or(|b| b > c.cap_bytes)
     }
 
     /// Push one row of features if `w > 0` and finite, and every feature is
@@ -354,19 +547,108 @@ impl FeatureHealthKs {
         }
     }
 
+    /// The clock form's update: a row of weight 0 does nothing and leaves
+    /// the clock where it was (hard rule 9); any other row moves the place to
+    /// its stamp (`stamp`, else the last moved on by `d_clock`), and the rows
+    /// a whole window old leave. The row itself is held when every feature
+    /// is finite and the cap admits it: a row that would take the ring past
+    /// its cap is not taken, nor anything after it, and nothing moves.
+    pub fn update_at(&mut self, x: &[f64], w: f64, d_clock: f64, stamp: Option<Stamp>) {
+        let k = self.rings.len();
+        let Some(c) = self.clock.as_mut() else {
+            self.update(x, w);
+            return;
+        };
+        if !(w > 0.0 && w.is_finite()) || c.over.is_some() {
+            return;
+        }
+        let now = stamp.unwrap_or_else(|| c.place.peek(d_clock));
+        let gone = c
+            .stamps
+            .iter()
+            .take_while(|&&s| c.window.left(now, s))
+            .count();
+        let take = x.len() == k && x.iter().all(|v| v.is_finite());
+        let row = feature_ks_clock_row_bytes(k);
+        let with = ((c.stamps.len() - gone + 1) as u64).saturating_mul(row);
+        let mut hc = HeldCap {
+            over: &mut c.over,
+            warned: &mut c.warned,
+            warning: &mut c.warning,
+        };
+        if take && !hc.admit(with, c.cap_bytes) {
+            return;
+        }
+        c.stamps.drain(..gone);
+        for ring in &mut self.rings {
+            ring.drain(..gone);
+        }
+        if let Some(s) = stamp {
+            c.place.hand(s);
+        }
+        let at = c.place.step(d_clock);
+        if take {
+            c.stamps.push_back(at);
+            for (ring, &xi) in self.rings.iter_mut().zip(x) {
+                ring.push_back(xi);
+            }
+            let bytes = (c.stamps.len() as u64).saturating_mul(row);
+            let mut hc = HeldCap {
+                over: &mut c.over,
+                warned: &mut c.warned,
+                warning: &mut c.warning,
+            };
+            hc.note(bytes, c.cap_bytes);
+        }
+    }
+
+    /// The clock form's two samples for a row read at `stamp` (else the last
+    /// place moved on by `d_clock`), before it is pushed: the held rows of
+    /// age under the window, split at age `recent`. `None` for the rows
+    /// form. Nothing moves: a read is the state's, whichever rows are read.
+    pub fn bounds_at(&self, d_clock: f64, stamp: Option<Stamp>) -> Option<KsBounds> {
+        let c = self.clock.as_ref()?;
+        let now = stamp.unwrap_or_else(|| c.place.peek(d_clock));
+        let lo = c.stamps.partition_point(|&s| c.window.left(now, s));
+        let mid = lo
+            + c.stamps
+                .range(lo..)
+                .take_while(|&&s| c.recent.left(now, s))
+                .count();
+        Some(KsBounds {
+            lo,
+            mid,
+            end: c.stamps.len(),
+        })
+    }
+
+    /// The clock form's two-sample KS `(statistic, p_value)` for feature `i`
+    /// at `bounds` ([`Self::bounds_at`]): `None` where either sample is
+    /// empty, the exact p at the sizes in hand otherwise.
+    pub fn read_at(&mut self, i: usize, bounds: KsBounds) -> Option<(f64, f64)> {
+        let ring = self.rings.get(i)?;
+        let (n1, n2) = bounds.counts();
+        if n1 == 0 || n2 == 0 || bounds.end > ring.len() {
+            return None;
+        }
+        let sc = &mut self.scratch;
+        sc.a.clear();
+        sc.b.clear();
+        sc.a.extend(ring.range(bounds.lo..bounds.mid));
+        sc.b.extend(ring.range(bounds.mid..bounds.end));
+        Some(self.test(i))
+    }
+
     /// Out-of-sample two-sample KS `(statistic, p_value)` for feature `i` from
     /// the current ring, before the incoming row is pushed. Returns `None`
     /// until the ring holds `window` values.
     pub fn read(&mut self, i: usize) -> Option<(f64, f64)> {
         let ring = self.rings.get(i)?;
-        if ring.len() < self.window {
+        if self.clock.is_some() || ring.len() < self.window {
             return None;
         }
         let n_ref = self.window - self.recent;
         let sc = &mut self.scratch;
-        if sc.cache.len() != self.rings.len() {
-            sc.cache.resize(self.rings.len(), None);
-        }
         sc.a.clear();
         sc.b.clear();
         let (front, back) = ring.as_slices();
@@ -380,20 +662,35 @@ impl FeatureHealthKs {
             sc.a.extend_from_slice(&back[..split]);
             sc.b.extend_from_slice(&back[split..]);
         }
+        Some(self.test(i))
+    }
+
+    /// The test of the two samples in the scratch, feature `i`'s cache
+    /// keyed on the sizes and the statistic.
+    fn test(&mut self, i: usize) -> (f64, f64) {
+        let n_features = self.rings.len();
+        let sc = &mut self.scratch;
+        if sc.cache.len() != n_features {
+            sc.cache.resize(n_features, None);
+        }
         sc.a.sort_unstable_by(f64::total_cmp);
         sc.b.sort_unstable_by(f64::total_cmp);
+        let (n1, n2) = (sc.a.len(), sc.b.len());
         let (d, h, lcm) = ks_2samp_stat_sorted(&sc.a, &sc.b);
         let p = match sc.cache[i] {
-            Some((ch, cp)) if ch == h => cp,
+            Some((c1, c2, ch, cp)) if (c1, c2, ch) == (n1, n2, h) => cp,
             _ => {
-                let p = ks_2samp_pvalue_in(n_ref, self.recent, h, lcm, &mut sc.row, &mut sc.nxt);
-                sc.cache[i] = Some((h, p));
+                let p = ks_2samp_pvalue_in(n1, n2, h, lcm, &mut sc.row, &mut sc.nxt);
+                sc.cache[i] = Some((n1, n2, h, p));
                 p
             }
         };
-        Some((d, p))
+        (d, p)
     }
 }
+
+#[cfg(test)]
+mod clock_tests;
 
 #[cfg(test)]
 mod tests {

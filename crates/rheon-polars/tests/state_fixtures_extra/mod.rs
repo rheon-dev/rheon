@@ -1,5 +1,22 @@
 use super::*;
 
+/// The kinds whose cases live here, which keeps the root file under the
+/// repository's size cap for a source file.
+pub(super) fn kinds() -> Vec<Kind> {
+    vec![
+        Kind {
+            name: "bank_calibration_clock_embargo",
+            first: calibration_clock_embargo_first,
+            run: calibration_clock_embargo_run,
+        },
+        Kind {
+            name: "bank_feature_ks_clock",
+            first: feature_ks_clock_first,
+            run: feature_ks_clock_run,
+        },
+    ]
+}
+
 /// The forms a schema moved in the bank's states are each written by a
 /// fixture, so a change to their tags or layouts cannot pass the harness
 /// unseen (review round 5, B1). The integer clock's (docs/PLAN.md task
@@ -69,6 +86,32 @@ fn every_form_a_schema_moved_is_written_by_a_fixture() {
         ("bank_hmm_bocpd_ext", "bocpd obs_var", |p, v| {
             p.contains(".obs_var.") && v.as_f64() == Some(0.5)
         }),
+        // The clock form of the feature KS check (schema 73, before any
+        // release): its stamps on each clock and a duration's nanoseconds.
+        (
+            "bank_feature_ks_clock",
+            "feature KS clock stamp Ns",
+            |p, _| p.contains(".health_ks.clock.stamps.") && p.ends_with(".Ns"),
+        ),
+        (
+            "bank_feature_ks_clock",
+            "feature KS clock stamp Raw",
+            |p, v| {
+                p.contains(".health_ks.clock.stamps.")
+                    && p.contains(".Raw.")
+                    && v.as_f64().is_some()
+            },
+        ),
+        (
+            "bank_feature_ks_clock",
+            "feature KS clock span ns",
+            |p, v| p.ends_with(".health_ks.clock.window.ns") && !v.is_nil(),
+        ),
+        (
+            "bank_feature_ks_clock",
+            "feature KS clock ring value",
+            |p, v| p.contains(".health_ks.rings.") && v.as_f64().is_some_and(f64::is_finite),
+        ),
         // Clocked-embargo calibration HAC (schema 72, before any release).
         (
             "bank_calibration_clock_embargo",
@@ -1790,4 +1833,33 @@ pub(super) fn calibration_clock_embargo_first() -> (Vec<u8>, DataFrame) {
 
 pub(super) fn calibration_clock_embargo_run(bytes: &[u8], input: &DataFrame) -> Ran {
     bank_run_of(&calibration_clock_embargo_specs(), bytes, input)
+}
+
+/// Specs of `bank_feature_ks_clock` (PLAN 538): the clock form of the
+/// feature KS check on a number clock, a temporal clock (`Stamp::Ns`, a
+/// span's nanoseconds) and the row clock, each saved with rows in both
+/// samples and rows left behind by the window.
+pub(super) fn feature_ks_clock_specs() -> Vec<Spec> {
+    [
+        r#"{"name": "ks_num", "model": {"type": "ewridge"}, "targets": ["y"], "features": ["x0", "x1"], "clock": "t", "half_life": "inf", "gap_cap": 50.0, "weight": "w", "feature_ks_window_size": 6.0, "feature_ks_recent_span": 2.0}"#,
+        r#"{"name": "ks_ts", "model": {"type": "ewridge"}, "targets": ["y"], "features": ["x0", "x1"], "clock": "ts", "half_life": "inf", "gap_cap": "1m", "weight": "w", "feature_ks_window_size": "6s", "feature_ks_recent_span": "2s"}"#,
+        r#"{"name": "ks_rows", "model": {"type": "ewridge"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": "inf", "weight": "w", "feature_ks_window_size": 9, "feature_ks_recent_span": 3}"#,
+    ]
+    .iter()
+    .map(|text| serde_json::from_str(text).unwrap_or_else(|e| panic!("{text}: {e}")))
+    .collect()
+}
+
+pub(super) fn feature_ks_clock_first() -> (Vec<u8>, DataFrame) {
+    let df = frame();
+    let mut bank = Bank::new(feature_ks_clock_specs()).unwrap();
+    bank.fit_predict(&df.slice(0, SPLIT)).unwrap();
+    (
+        bank.save_bytes().unwrap(),
+        df.slice(SPLIT as i64, N - SPLIT),
+    )
+}
+
+pub(super) fn feature_ks_clock_run(bytes: &[u8], input: &DataFrame) -> Ran {
+    bank_run_of(&feature_ks_clock_specs(), bytes, input)
 }

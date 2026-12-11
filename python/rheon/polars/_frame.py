@@ -897,6 +897,8 @@ _ORDER_FREE_ONLY_WHEN: dict[str, tuple[Any, ...]] = {
     "feature_health_half_life": (None,),
     "feature_ks_window_rows": (None,),
     "feature_ks_recent_rows": (None,),
+    "feature_ks_window_size": (None,),
+    "feature_ks_recent_span": (None,),
 }
 
 #: Keys free to hold any value without touching order-freeness: what the fit

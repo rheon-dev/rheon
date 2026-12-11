@@ -61,6 +61,8 @@ struct Shape {
     n_conf_levels: usize,
     n_scores: usize,
     k: usize,
+    /// The blocks of an instance's feature KS buffer.
+    ks_units: usize,
 }
 
 /// The run buffer a flat field is read from.
@@ -158,7 +160,11 @@ impl FlatLoc {
                 place(Buf::Health, 0, mi * 2 * shape.k + which * shape.k + fi)
             }
             Source::HealthKs(which, mi, fi) => {
-                place(Buf::HealthKs, 0, mi * 2 * shape.k + which * shape.k + fi)
+                place(Buf::HealthKs, 0, mi * shape.ks_units + which * shape.k + fi)
+            }
+            // The two samples' sizes follow the features' blocks.
+            Source::HealthKsCount(which, mi) => {
+                place(Buf::HealthKs, 0, mi * shape.ks_units + 2 * shape.k + which)
             }
             Source::Check(k, i) => Self {
                 k,
@@ -313,6 +319,7 @@ impl<'a> Sink<'a> {
             n_conf_levels: spec.conformal_level_count(),
             n_scores: spec.score_block_count(),
             k: spec.k(),
+            ks_units: spec.feature_ks_units(),
         };
         let fields =
             map_maybe_par::<_, _, Vec<Acc>>(&d.schema, n >= PAR_MIN_ROWS, |f| match f.src {
@@ -551,7 +558,9 @@ impl<'a> Sink<'a> {
             acc => acc,
         };
         match (acc, &f.src) {
-            (Acc::Flat(col), Source::Id(_) | Source::ExtraId(_)) => col.finish_i64_array_boxed(),
+            (Acc::Flat(col), Source::Id(_) | Source::ExtraId(_) | Source::HealthKsCount(..)) => {
+                col.finish_i64_array_boxed()
+            }
             (Acc::Flat(col), Source::Flag(_)) => col.finish_bool_array_boxed(),
             (Acc::Flat(col), Source::Label(_)) => {
                 let classes: &[String] = match &spec.model {
