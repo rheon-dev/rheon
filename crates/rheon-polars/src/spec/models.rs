@@ -1466,6 +1466,8 @@ impl Spec {
                 cross_lags,
                 window_lags,
                 feature_moments,
+                bin_warm_span,
+                bin_refit_span,
                 ..
             } => {
                 /// `a`, `a and b`, `a, b and c`.
@@ -1561,12 +1563,16 @@ impl Spec {
                     _ => {}
                 }
                 if bin_edges.is_some()
-                    && (bins.is_some() || bin_rule.is_some() || bin_warm_rows.is_some())
+                    && (bins.is_some()
+                        || bin_rule.is_some()
+                        || bin_warm_rows.is_some()
+                        || bin_warm_span.is_some())
                 {
                     let learning: Vec<&str> = [
                         ("bins", bins.is_some()),
                         ("bin_rule", bin_rule.is_some()),
                         ("bin_warm_rows", bin_warm_rows.is_some()),
+                        ("bin_warm_span", bin_warm_span.is_some()),
                     ]
                     .into_iter()
                     .filter_map(|(k, given)| given.then_some(k))
@@ -1589,11 +1595,12 @@ impl Spec {
                 // without bins are refused (task 356).
                 if bins.is_none()
                     && bin_edges.is_none()
-                    && (bin_rule.is_some() || bin_warm_rows.is_some())
+                    && (bin_rule.is_some() || bin_warm_rows.is_some() || bin_warm_span.is_some())
                 {
                     let learning: Vec<&str> = [
                         ("bin_rule", bin_rule.is_some()),
                         ("bin_warm_rows", bin_warm_rows.is_some()),
+                        ("bin_warm_span", bin_warm_span.is_some()),
                     ]
                     .into_iter()
                     .filter_map(|(k, given)| given.then_some(k))
@@ -1655,9 +1662,32 @@ impl Spec {
                     &self.name,
                     bin_stat.as_deref(),
                     *bin_huber_delta,
-                    bin_refit_rows.is_some(),
+                    (bin_refit_rows.is_some(), bin_refit_span.is_some()),
                     *refit_budget,
                 ));
+                // A count and a span of the clock both say how long the
+                // first rows are held.
+                for (span, rows, given) in [
+                    (
+                        "bin_warm_span",
+                        "bin_warm_rows",
+                        bin_warm_span.is_some() && bin_warm_rows.is_some(),
+                    ),
+                    (
+                        "bin_refit_span",
+                        "bin_refit_rows",
+                        bin_refit_span.is_some() && bin_refit_rows.is_some(),
+                    ),
+                ] {
+                    if given {
+                        no.refuse(format!(
+                            "spec {:?}: {span} (a span of the clock) and {rows} (a count of \
+                             rows) both say how long the first rows are held. Leave one of \
+                             them out.",
+                            self.name
+                        ));
+                    }
+                }
                 // The lag ring is sized before the first row: `[2^62]`
                 // panicked inside the builder (review 2026-10-06, CD10).
                 if let Some(&l) = lags.as_ref().and_then(|l| l.iter().max()) {

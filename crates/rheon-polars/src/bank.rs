@@ -1710,6 +1710,9 @@ fn give_up_refits(
             } | K::Quantile {
                 quantile_refit_span: Some(_),
                 ..
+            } | K::Marginal {
+                bin_refit_span: Some(_),
+                ..
             } | K::Glm {
                 refit_rows: None,
                 ..

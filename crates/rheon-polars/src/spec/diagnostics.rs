@@ -230,6 +230,16 @@ impl ModelKind {
                 | ModelKind::Gmm(_)
                 | ModelKind::KMeans { .. }
                 | ModelKind::DistFit { .. }
+                // The rows a bin warm-up or refit over a span of the clock
+                // holds, which the data numbers.
+                | ModelKind::Marginal {
+                    bin_warm_span: Some(_),
+                    ..
+                }
+                | ModelKind::Marginal {
+                    bin_refit_span: Some(_),
+                    ..
+                }
         )
     }
 }

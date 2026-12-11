@@ -564,7 +564,9 @@ class TestEveryClockParameterTakesADuration:
         # `spectral`'s periods beside it are `_base`'s; `sarima` has none.
         "spacing": ("1m", {}),
         "refit_span": ("30m", {"refit_rows": None}),
-        "bin_warm_span": ("30m", {"bin_warm_rows": None}),
+        # `marginal`'s bins and their Huber refit; `dependence` takes bins too.
+        "bin_warm_span": ("30m", {"bin_warm_rows": None, "bins": 4}),
+        "bin_refit_span": ("30m", {"bins": 4, "bin_stat": "huber"}),
         "rank_every": ("10m", {"measures": ["mi", "spearman"], "window_rows": 20}),
         "hazard": ("40m", {}),
         "update_every": ("10m", {}),
@@ -636,6 +638,7 @@ class TestEveryClockParameterTakesADuration:
         "margin_warm_span": None,
         "refit_span": None,
         "bin_warm_span": None,
+        "bin_refit_span": None,
         "rank_every": None,
         "hazard": None,
         "update_every": None,

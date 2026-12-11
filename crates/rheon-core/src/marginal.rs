@@ -836,6 +836,31 @@ struct Binned {
     /// and loads without it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     before_65: bool,
+    /// Under a warm-up or a refit over a span of the clock
+    /// ([`crate::BinCfg::warm_clock`], [`crate::BinCfg::refit_clock`]): the
+    /// stamp of the first learned row, from which both spans run
+    /// ([`crate::clock_span::start_due`]). Written only once set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    first: Option<crate::Stamp>,
+    /// Under a span of the clock, the bins' place on it
+    /// ([`crate::clock_span::Place`]); `None` without one, which writes
+    /// nothing of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    place: Option<crate::clock_span::Place>,
+    /// Under a span of the clock, the bytes a row would have taken the held
+    /// rows to, past the cap: from then on no row is learned.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    over: Option<u64>,
+    /// The half-of-the-cap warning has been raised (once a group).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    warned: bool,
+    /// The warning raised and not yet taken. Never state.
+    #[serde(skip)]
+    warning: Option<u64>,
+    /// The group's `max_state_bytes` as the caller sets it
+    /// ([`OnlineModel::set_state_cap`]): a setting of the run, never state.
+    #[serde(skip)]
+    state_cap: Option<u64>,
 }
 
 /// The bins' Huber refit, as it stands ([`Binned::refit`]).
@@ -861,7 +886,65 @@ impl Binned {
 
     /// Whether the refit waits for more rows: asked for, not done.
     fn refit_open(&self, cfg: &crate::BinCfg) -> bool {
-        cfg.refit_rows > 0 && !self.refit.done
+        cfg.refits() && !self.refit.done
+    }
+
+    /// Whether a row of weight `w` would be held: for the edges while they
+    /// are learned, or for a refit still waiting.
+    fn holds(&self, cfg: &crate::BinCfg, w: f64) -> bool {
+        w > 0.0 && w.is_finite() && (self.hist.is_none() || self.refit_open(cfg))
+    }
+
+    /// Under a span of the clock, the first learned row's stamp, from which
+    /// the spans run.
+    fn mark_first(&mut self, cfg: &crate::BinCfg, now: Option<crate::Stamp>) {
+        if cfg.spans()
+            && let Some(now) = now
+        {
+            self.first.get_or_insert(now);
+        }
+    }
+
+    /// The bytes the held rows take with `rows` of them: the rows
+    /// ([`crate::margbins::hold_bytes`]) and, while a Huber histogram holds
+    /// their deviations for its refit, those
+    /// ([`crate::margbins::held_devs_bytes`]). What a span of the clock is
+    /// checked by ([`crate::clock_span::HeldCap`]).
+    fn held_bytes(&self, cfg: &crate::BinCfg, rows: usize, p: usize, t: usize) -> u64 {
+        let devs = if self.hist.is_some()
+            && self.refit_open(cfg)
+            && matches!(cfg.stat, crate::BinStat::Huber { .. })
+        {
+            crate::margbins::held_devs_bytes(rows, t)
+        } else {
+            0
+        };
+        (crate::margbins::hold_bytes(rows, p, t) as u64).saturating_add(devs as u64)
+    }
+
+    /// The cap the rows held under a span of the clock are checked against:
+    /// the group's `max_state_bytes` (256 KiB where none is set), and no
+    /// more than `bin_budget`.
+    fn cap(&self, cfg: &crate::BinCfg) -> u64 {
+        let cap = self
+            .state_cap
+            .unwrap_or(crate::clock_span::DEFAULT_STATE_BYTES);
+        let budget = cfg.budget_mib_or_default() * (1u64 << 20) as f64;
+        if budget.is_finite() && budget >= 0.0 {
+            cap.min(budget.floor() as u64)
+        } else {
+            cap
+        }
+    }
+
+    /// The run-time check of the rows a span of the clock holds, over this
+    /// model's fields.
+    fn held_cap(&mut self) -> crate::clock_span::HeldCap<'_> {
+        crate::clock_span::HeldCap {
+            over: &mut self.over,
+            warned: &mut self.warned,
+            warning: &mut self.warning,
+        }
     }
 
     /// With the edges fixed, a row for the refit to come: held where it
@@ -874,12 +957,19 @@ impl Binned {
         y: &[Option<f64>],
         lam: f64,
         w: f64,
+        now: Option<crate::Stamp>,
     ) {
         if !self.refit_open(cfg) || self.hist.is_none() {
             return;
         }
         if w > 0.0 && w.is_finite() {
-            let cap = cfg.refit_rows as usize;
+            self.mark_first(cfg, now);
+            // A count is the most rows held; under a span the data numbers
+            // them, and the hold grows by doubling, checked against the cap.
+            let cap = match cfg.refit_clock {
+                Some(_) => usize::MAX,
+                None => cfg.refit_rows as usize,
+            };
             if self.held.len() == self.held.capacity() {
                 let want = (2 * self.held.len()).clamp(4, cap.max(4));
                 self.held
@@ -897,9 +987,23 @@ impl Binned {
         }
     }
 
-    /// The refit is due: the edges fixed and the count of held rows reached.
-    fn refit_due(&self, cfg: &crate::BinCfg) -> bool {
-        self.refit_open(cfg) && self.hist.is_some() && self.held.len() >= cfg.refit_rows as usize
+    /// The refit is due: the edges fixed and the count of held rows
+    /// reached, or under a span of the clock, the row stamped `now` at
+    /// least the span after the first learned row, with a row held
+    /// ([`crate::clock_span::span_reached`]). A span is a statement about the
+    /// clock, so it closes at the first row past it, held or not.
+    fn refit_due(&self, cfg: &crate::BinCfg, now: Option<crate::Stamp>) -> bool {
+        if !self.refit_open(cfg) || self.hist.is_none() {
+            return false;
+        }
+        match cfg.refit_clock {
+            Some(span) => {
+                !self.held.is_empty()
+                    && matches!((now, self.first), (Some(n), Some(f))
+                        if crate::clock_span::span_reached(n, f, span))
+            }
+            None => self.held.len() >= cfg.refit_rows as usize,
+        }
     }
 
     /// Run the refit over the held rows and let them go.
@@ -956,7 +1060,13 @@ impl Binned {
     /// Fix the edges from the held rows and replay everything held, in
     /// order, with its decay. Only ever reached for learned edges: given
     /// ones build the histogram in [`Marginal::new`] and nothing is held.
-    fn freeze(&mut self, cfg: &crate::BinCfg, p: usize, n_targets: usize) {
+    fn freeze(
+        &mut self,
+        cfg: &crate::BinCfg,
+        p: usize,
+        n_targets: usize,
+        now: Option<crate::Stamp>,
+    ) {
         debug_assert!(cfg.edges.is_none(), "given edges never hold rows");
         let edges: Vec<Vec<f64>> = (0..p)
             .map(|j| {
@@ -986,7 +1096,7 @@ impl Binned {
         // The refit runs here when its count is reached, over every held
         // row, and the rows wait on for it when it is not; otherwise they
         // are done with.
-        if self.refit_due(cfg) {
+        if self.refit_due(cfg, now) {
             self.run_refit();
         } else if !self.refit_open(cfg) {
             self.held = Vec::new();
@@ -1047,6 +1157,12 @@ impl Marginal {
                     pending_lam: 1.0,
                     refit: BinRefit::default(),
                     before_65: false,
+                    first: None,
+                    place: bc.spans().then(crate::clock_span::Place::default),
+                    over: None,
+                    warned: false,
+                    warning: None,
+                    state_cap: None,
                 };
                 if let Some(e) = &bc.edges {
                     let mut hist = crate::MarginalBins::new_with_anchor(
@@ -1107,7 +1223,14 @@ impl Marginal {
     /// Counting *learned* rows, and holding raw values, is what makes this
     /// chunk-invariant: the edges are fixed at the same row of the stream
     /// however the stream arrives.
-    fn feed_bins(&mut self, x: &[f64], y: &[Option<f64>], lam: f64, weight: f64) {
+    fn feed_bins(
+        &mut self,
+        x: &[f64],
+        y: &[Option<f64>],
+        lam: f64,
+        weight: f64,
+        now: Option<crate::Stamp>,
+    ) {
         let Some(cfg) = self.cfg.bins.as_ref() else {
             return;
         };
@@ -1117,8 +1240,8 @@ impl Marginal {
         if let Some(hist) = b.hist.as_mut() {
             hist.decay(lam);
             hist.update_row(x, y, weight);
-            b.hold_for_refit(cfg, x, y, lam, weight);
-            if b.refit_due(cfg) {
+            b.hold_for_refit(cfg, x, y, lam, weight, now);
+            if b.refit_due(cfg, now) {
                 b.run_refit();
             }
             return;
@@ -1129,10 +1252,17 @@ impl Marginal {
             // count (`margbins::hold_bytes`) stays the most the hold can
             // reach (review 2026-09-26, A2). A hold restored from a state has
             // no spare room and grows from here.
+            // Under a span the data numbers the rows: the hold grows by
+            // doubling, checked against the cap as it comes.
+            let most = match cfg.warm_clock {
+                Some(_) => usize::MAX,
+                None => cfg.warm_rows.max(4),
+            };
             if b.held.len() == b.held.capacity() {
-                let want = (2 * b.held.len()).clamp(4, cfg.warm_rows.max(4));
+                let want = (2 * b.held.len()).clamp(4, most);
                 b.held.reserve_exact(want.saturating_sub(b.held.len()));
             }
+            b.mark_first(cfg, now);
             b.held.push(crate::margbins::HeldRow {
                 x: x.to_vec(),
                 y: y.to_vec(),
@@ -1140,8 +1270,16 @@ impl Marginal {
                 w: weight,
             });
             b.pending_lam = 1.0;
-            if b.held.len() >= cfg.warm_rows {
-                b.freeze(cfg, self.cfg.n_features, self.cfg.n_targets);
+            // A warm-up over a span closes at the first row at least the
+            // span after the first, once it holds a row a bin.
+            let closes = match cfg.warm_clock {
+                Some(span) => now.is_some_and(|now| {
+                    crate::clock_span::start_due(&mut b.first, now, span, b.held.len(), cfg.n_bins)
+                }),
+                None => b.held.len() >= cfg.warm_rows,
+            };
+            if closes {
+                b.freeze(cfg, self.cfg.n_features, self.cfg.n_targets, now);
             }
         } else {
             // Learns nothing, but time still passed.
@@ -1157,7 +1295,7 @@ impl Marginal {
         let (Some(b), Some(c)) = (self.bins.as_ref(), self.cfg.bins.as_ref()) else {
             return Vec::new();
         };
-        if c.refit_rows == 0 {
+        if !c.refits() {
             return Vec::new();
         }
         let held = if b.hist.is_some() && !b.refit.done {
@@ -1201,7 +1339,15 @@ impl Marginal {
         let (Some(b), Some(c)) = (self.bins.as_ref(), self.cfg.bins.as_ref()) else {
             return 0;
         };
-        if !b.refit_open(c) || (c.edges.is_none() && c.refit_rows as usize <= c.warm_rows) {
+        if !b.refit_open(c) {
+            return 0;
+        }
+        // Under a span of the clock the rows held are checked against the
+        // group's cap as they come, so the cap is what the refit can hold.
+        if c.refit_clock.is_some() {
+            return usize::try_from(b.cap(c)).unwrap_or(usize::MAX);
+        }
+        if c.edges.is_none() && c.warm_clock.is_none() && c.refit_rows as usize <= c.warm_rows {
             return 0;
         }
         let devs = if matches!(c.stat, crate::BinStat::Huber { .. }) {
@@ -1215,6 +1361,62 @@ impl Marginal {
             self.cfg.n_targets,
         )
         .saturating_add(devs)
+    }
+
+    /// A row's place under a span of the clock for the bins: `None` where
+    /// the row is not learned -- one before it took the rows held past the
+    /// cap, or this one would ([`crate::clock_span::HeldCap::admit`]) --
+    /// and the state is left as it was; else the row's stamp, `None` inside
+    /// without a span. The place moves only for a row learned.
+    fn span_row(&mut self, d_clock: f64, weight: f64) -> Option<Option<crate::Stamp>> {
+        let (p, t) = (self.cfg.n_features, self.cfg.n_targets);
+        let (Some(b), Some(cfg)) = (self.bins.as_deref_mut(), self.cfg.bins.as_deref()) else {
+            return Some(None);
+        };
+        if !cfg.spans() {
+            return Some(None);
+        }
+        if b.over.is_none() && b.holds(cfg, weight) {
+            let with = b.held_bytes(cfg, b.held.len() + 1, p, t);
+            let cap = b.cap(cfg);
+            b.held_cap().admit(with, cap);
+        }
+        if b.over.is_some() {
+            if let Some(place) = b.place.as_mut() {
+                place.discard_next();
+            }
+            return None;
+        }
+        Some(b.place.as_mut().map(|place| place.step(d_clock)))
+    }
+
+    /// The rows held under a span of the clock, past half of the cap for
+    /// the first time: the warning is raised.
+    fn note_held(&mut self) {
+        let (p, t) = (self.cfg.n_features, self.cfg.n_targets);
+        if let (Some(b), Some(cfg)) = (self.bins.as_deref_mut(), self.cfg.bins.as_deref())
+            && cfg.spans()
+        {
+            let bytes = b.held_bytes(cfg, b.held.len(), p, t);
+            let cap = b.cap(cfg);
+            b.held_cap().note(bytes, cap);
+        }
+    }
+
+    /// What a row not learned past the cap reports: the model's read as it
+    /// stands, as `predict` gives it.
+    fn refused_over_cap(&self, d_clock: f64) -> Step {
+        OnlineModel::predict(self, &[], d_clock)
+    }
+
+    /// Under a span of the clock for the bins, the bytes the rows held take
+    /// with `extra` more, and the cap they are checked against.
+    fn span_held(&self, extra: usize) -> Option<(u64, u64)> {
+        let (b, cfg) = (self.bins.as_deref()?, self.cfg.bins.as_deref()?);
+        cfg.spans().then(|| {
+            let (p, t) = (self.cfg.n_features, self.cfg.n_targets);
+            (b.held_bytes(cfg, b.held.len() + extra, p, t), b.cap(cfg))
+        })
     }
 
     /// The targets whose refit took every pass of its cap
@@ -1356,6 +1558,17 @@ impl Marginal {
                 pending_lam: 1.0,
                 refit: BinRefit::default(),
                 before_65: false,
+                first: None,
+                place: out
+                    .cfg
+                    .bins
+                    .as_deref()
+                    .is_some_and(crate::BinCfg::spans)
+                    .then(crate::clock_span::Place::default),
+                over: None,
+                warned: false,
+                warning: None,
+                state_cap: None,
             }));
         }
         out
@@ -2027,6 +2240,9 @@ impl Marginal {
             self.flush(shards);
             return OnlineModel::step(self, x, y, d_clock, weight);
         }
+        let Some(now) = self.span_row(d_clock, weight) else {
+            return self.refused_over_cap(d_clock);
+        };
         if !std::mem::take(&mut self.settle_held) {
             self.settle_for_step(d_clock);
         }
@@ -2041,7 +2257,8 @@ impl Marginal {
             self.flush_rows(shards, true);
         }
         self.offer_snapshot(d_clock, lam);
-        self.defer_row(x, y, lam, weight, shards);
+        self.defer_row(x, y, (lam, weight), now, shards);
+        self.note_held();
         out
     }
 
@@ -2059,13 +2276,20 @@ impl Marginal {
 
     /// One row into the batch: `learn_lags`, `feed_bins` and `learn` with
     /// every pair's part held back.
-    fn defer_row(&mut self, x: &[f64], y: &[Option<f64>], lam: f64, w: f64, shards: &Shards<'_>) {
+    fn defer_row(
+        &mut self,
+        x: &[f64],
+        y: &[Option<f64>],
+        (lam, w): (f64, f64),
+        now: Option<crate::Stamp>,
+        shards: &Shards<'_>,
+    ) {
         debug_assert_eq!(x.len(), self.cfg.n_features);
         debug_assert_eq!(y.len(), self.cfg.n_targets);
         debug_assert!(w >= 0.0, "marginal requires a non-negative weight, got {w}");
         let (p, n_targets) = (self.cfg.n_features, self.cfg.n_targets);
         // The bins before the pairs, as `step` feeds them.
-        let u = self.defer_bins(x, y, lam, w, shards);
+        let u = self.defer_bins(x, y, (lam, w), now, shards);
         if w < 0.0 {
             return;
         }
@@ -2176,7 +2400,7 @@ impl Marginal {
         // The refit reads every cell as the held rows leave it, so they are
         // learned first; the next row's judges read what it rebuilds.
         if let (Some(b), Some(cfg)) = (self.bins.as_ref(), self.cfg.bins.as_ref())
-            && b.refit_due(cfg)
+            && b.refit_due(cfg, now)
         {
             self.flush_rows(shards, true);
             self.bins.as_mut().expect("checked above").run_refit();
@@ -2193,8 +2417,8 @@ impl Marginal {
         &mut self,
         x: &[f64],
         y: &[Option<f64>],
-        lam: f64,
-        w: f64,
+        (lam, w): (f64, f64),
+        now: Option<crate::Stamp>,
         shards: &Shards<'_>,
     ) -> Option<f64> {
         let hist = self.bins.as_ref().and_then(|b| b.hist.as_ref());
@@ -2203,7 +2427,7 @@ impl Marginal {
             // exist, and the replay that writes the held rows then is the
             // model's own.
             if self.bins.is_some() {
-                self.feed_bins(x, y, lam, w);
+                self.feed_bins(x, y, lam, w, now);
             }
             return None;
         };
@@ -2211,7 +2435,7 @@ impl Marginal {
             self.flush_rows(shards, true);
         }
         if let (Some(b), Some(cfg)) = (self.bins.as_mut(), self.cfg.bins.as_ref()) {
-            b.hold_for_refit(cfg, x, y, lam, w);
+            b.hold_for_refit(cfg, x, y, lam, w, now);
         }
         let hist = self
             .bins
@@ -3148,9 +3372,51 @@ impl OnlineModel for Marginal {
         if let Some(win) = self.win.as_mut() {
             win.snaps.stamp_next(stamp);
         }
+        if let Some(place) = self.bins.as_mut().and_then(|b| b.place.as_mut()) {
+            place.hand(stamp);
+        }
         // The row about to be read: the window is cut at its stamp (PLAN
         // 688), so what is read of the model from here is the row's read.
         self.settle_at(stamp);
+    }
+
+    fn take_state_warning(&mut self) -> Option<(u64, u64)> {
+        let cap = self.span_held(0)?.1;
+        let b = self.bins.as_deref_mut()?;
+        b.warning.take().map(|bytes| (bytes, cap))
+    }
+
+    fn state_over_cap(&self) -> Option<(u64, u64)> {
+        let cap = self.span_held(0)?.1;
+        self.bins.as_deref()?.over.map(|bytes| (bytes, cap))
+    }
+
+    fn state_warned(&self) -> bool {
+        self.bins.as_deref().is_some_and(|b| b.warned)
+    }
+
+    fn mark_state_warned(&mut self) {
+        if self.span_held(0).is_some()
+            && let Some(b) = self.bins.as_deref_mut()
+        {
+            b.warned = true;
+        }
+    }
+
+    fn set_state_cap(&mut self, cap: Option<u64>) {
+        if let Some(b) = self.bins.as_deref_mut() {
+            b.state_cap = cap;
+        }
+    }
+
+    fn held_state(&self) -> Option<(u64, u64)> {
+        self.span_held(0)
+    }
+
+    fn state_row_bytes(&self) -> Option<u64> {
+        let (now, _) = self.span_held(0)?;
+        let (more, _) = self.span_held(1)?;
+        Some(more.saturating_sub(now))
     }
 
     fn set_window_budget(&mut self, budget: Option<crate::WindowBudget>) {
@@ -3211,6 +3477,13 @@ impl OnlineModel for Marginal {
             *out = refused;
             return;
         }
+        // Under a span of the clock for the bins, a row that would take the
+        // rows held past the cap is not learned, nor any after it, and the
+        // state is left as it was.
+        let Some(now) = self.span_row(d_clock, weight) else {
+            *out = self.refused_over_cap(d_clock);
+            return;
+        };
         // The window cut at this row's stamp (PLAN 688), unless the stream
         // has brought it there.
         if !std::mem::take(&mut self.settle_held) {
@@ -3227,7 +3500,8 @@ impl OnlineModel for Marginal {
             self.learn_lags(x, y, lam, weight);
         }
         if self.bins.is_some() {
-            self.feed_bins(x, y, lam, weight);
+            self.feed_bins(x, y, lam, weight, now);
+            self.note_held();
         }
         self.learn(x, y, lam, weight);
         if late {
@@ -3332,7 +3606,13 @@ impl OnlineModel for Marginal {
                             // refit still waiting, and fewer than its count.
                             && (b.hist.is_none()
                                 || b.held.is_empty()
-                                || (b.refit_open(c) && b.held.len() < c.refit_rows as usize))
+                                || (b.refit_open(c)
+                                    && (c.refit_clock.is_some()
+                                        || b.held.len() < c.refit_rows as usize)))
+                            // A place on the clock exactly under a span, and
+                            // a first stamp only beside rows learned.
+                            && b.place.is_some() == c.spans()
+                            && (c.spans() || (b.first.is_none() && b.over.is_none() && !b.warned))
                     }
                     (None, None) => true,
                     _ => false,
@@ -3456,3 +3736,5 @@ mod settle;
 
 #[cfg(test)]
 mod refit_tests;
+#[cfg(test)]
+mod span_tests;

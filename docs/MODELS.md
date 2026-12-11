@@ -176,8 +176,8 @@ Write durations in any of three equivalent forms: `pl.duration(minutes=10)`, `ti
 
 | role | clock-span parameter | row-count counterpart |
 |---|---|---|
-| initial warm-up seeding | `warm_span` | `warm_rows` in `kmeans`, `hmm`, and `bocpd` |
-| initial refit window | `refit_span`, `huber_refit_span`, `quantile_refit_span` | `refit_rows` in `glm` and `expectile`; `huber_refit_rows` and `quantile_refit_rows` in `huber` and `quantile` |
+| initial warm-up seeding | `warm_span`, `bin_warm_span` | `warm_rows` in `kmeans`, `hmm`, and `bocpd`; `bin_warm_rows` in `marginal` and `dependence` |
+| initial refit window | `refit_span`, `huber_refit_span`, `quantile_refit_span`, `bin_refit_span` | `refit_rows` in `glm` and `expectile`; `huber_refit_rows` and `quantile_refit_rows` in `huber` and `quantile`; `bin_refit_rows` in `marginal` |
 | periodic maintenance cadences | `update_every`, `split_merge_every`, `permute_every` | row counts in `kmeans` (`update_every`, `split_merge_every`) and `corrchange` (`permute_every`) |
 
 A warm-up or refit span buffers rows from a target's first learned row through the first row at least that span ahead on the exact clock. A cadence fires whenever the elapsed clock since its previous firing reaches the span. Rows with weight `0` never count toward a span. On a unit-step clock (one unit per row), a span of `D` matches a row count of `D + 1` for initialization and `D` for a cadence to the bit. Because row arrival rate determines how many rows fall inside a span, the buffer enforces its memory cap as rows arrive. Crossing half the cap triggers one warning per group, and exceeding the cap stops the run with an error naming the group and byte count. Row counts that define observation lags, detector sample sizes, or fixed state bounds have no clock-span form, as noted in each docstring.

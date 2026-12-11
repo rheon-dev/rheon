@@ -1841,6 +1841,23 @@ pub struct BinCfg {
     /// so a spec that does not set it keeps its bytes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub budget_mib: Option<f64>,
+    /// The warm-up over a span of the clock in place of `warm_rows`
+    /// (`bin_warm_span`): the edges are fixed at the first learned row at
+    /// least this many clock units after the first, once `n_bins` rows are
+    /// held ([`crate::clock_span::start_due`]), so on the row clock `D` is
+    /// `warm_rows = D + 1` to the bit. `warm_rows` is 0 beside it. The rows
+    /// it holds are the data's to number, so they are checked as they come
+    /// against the group's cap ([`crate::clock_span::HeldCap`]). Written
+    /// only when set, so a spec without it keeps its bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warm_clock: Option<f64>,
+    /// The Huber refit over a span of the clock in place of `refit_rows`
+    /// (`bin_refit_span`): the refit runs at the first row at least this
+    /// many clock units after the first learned row, with the edges fixed.
+    /// `refit_rows` is 0 beside it. Checked as it fills, as `warm_clock`
+    /// is. Written only when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refit_clock: Option<f64>,
 }
 
 /// The most a warm-up hold or a histogram may take before the model refuses
@@ -1932,6 +1949,18 @@ fn huber_delta_refusal(delta: f64) -> String {
 }
 
 impl BinCfg {
+    /// Whether the first rows are refit, after a count or a span of the
+    /// clock.
+    pub fn refits(&self) -> bool {
+        self.refit_rows > 0 || self.refit_clock.is_some()
+    }
+
+    /// Whether the warm-up or the refit runs over a span of the clock: the
+    /// rows then held are checked against the group's cap as they come.
+    pub fn spans(&self) -> bool {
+        self.warm_clock.is_some() || self.refit_clock.is_some()
+    }
+
     /// The budget in force: `budget_mib`, or [`DEFAULT_BUDGET_MIB`] where
     /// the spec names none. The one place the default is read, so the API
     /// snapshot's `[resolved defaults]` reads what the check holds a model to.
@@ -1958,14 +1987,54 @@ impl BinCfg {
         }
         // The refit is of Huber locations: under the mean, or a cut that
         // clips nothing, the one pass is already the batch fit.
-        if self.refit_rows > 0
-            && !matches!(self.stat, BinStat::Huber { delta } if delta.is_finite())
-        {
+        let huber_cut = matches!(self.stat, BinStat::Huber { delta } if delta.is_finite());
+        for (key, given) in [
+            ("bin_refit_rows", self.refit_rows > 0),
+            ("bin_refit_span", self.refit_clock.is_some()),
+        ] {
+            if given && !huber_cut {
+                no.refuse(format!(
+                    "marginal: {key} applies only under bin_stat=\"huber\" with \
+                     bin_huber_delta below inf: under bin_stat=\"mean\", or bin_huber_delta=inf, \
+                     one pass over the rows already gives the refit's result. Leave out {key}, \
+                     or set bin_stat=\"huber\" with bin_huber_delta below inf."
+                ));
+            }
+        }
+        for (key, span, rows_key, rows) in [
+            (
+                "bin_warm_span",
+                self.warm_clock,
+                "bin_warm_rows",
+                self.warm_rows > 0,
+            ),
+            (
+                "bin_refit_span",
+                self.refit_clock,
+                "bin_refit_rows",
+                self.refit_rows > 0,
+            ),
+        ] {
+            let Some(d) = span else { continue };
+            if !(d.is_finite() && d > 0.0) {
+                no.refuse(format!(
+                    "marginal: {key} must be finite and above 0, but it is {d}. Give the clock \
+                     units (a duration on a temporal clock) the rows are held for, or give \
+                     {rows_key}."
+                ));
+            }
+            if rows {
+                no.refuse(format!(
+                    "marginal: {key} and {rows_key} both say how long the first rows are held. \
+                     Leave one of them out."
+                ));
+            }
+        }
+        if self.warm_clock.is_some() && self.edges.is_some() {
             no.refuse(
-                "marginal: bin_refit_rows applies only under bin_stat=\"huber\" with \
-                 bin_huber_delta below inf: under bin_stat=\"mean\", or bin_huber_delta=inf, one \
-                 pass over the rows already gives the refit's result. Leave out bin_refit_rows, \
-                 or set bin_stat=\"huber\" with bin_huber_delta below inf.",
+                "marginal: bin_warm_span learns the bin edges from the first rows, but bin_edges \
+                 fixes them, so there is nothing to learn. Leave out bin_warm_span, or leave out \
+                 bin_edges.",
             );
         }
         let values = self.stat.cell_values();
@@ -1993,7 +2062,9 @@ impl BinCfg {
                         self.n_bins
                     ));
                 }
-                if self.warm_rows < self.n_bins {
+                // Under a span the rows held are the data's to number:
+                // checked as they come against the group's cap, not here.
+                if self.warm_clock.is_none() && self.warm_rows < self.n_bins {
                     no.refuse(format!(
                         "marginal: bin_warm_rows must be at least bins ({}), since the edges are \
                          set from those first rows, but it is {}. Set bin_warm_rows to {} \
@@ -2001,7 +2072,7 @@ impl BinCfg {
                         self.n_bins, self.warm_rows, self.n_bins
                     ));
                 }
-                if budgeted {
+                if budgeted && self.warm_clock.is_none() {
                     no.take(budget_check(
                         "the rows held before the bin edges are set",
                         hold_bytes(self.warm_rows, p, n_targets),
@@ -2535,6 +2606,8 @@ mod tests {
             stat: BinStat::Mean,
             refit_rows: 0,
             budget_mib: None,
+            warm_clock: None,
+            refit_clock: None,
             mad_anchor: false,
         };
         let cfg = learned(16, 1_000);
@@ -2578,6 +2651,8 @@ mod tests {
                 stat: BinStat::Mean,
                 refit_rows: 0,
                 budget_mib: Some(bad),
+                warm_clock: None,
+                refit_clock: None,
                 mad_anchor: false,
             };
             assert_eq!(
@@ -2604,6 +2679,8 @@ mod tests {
             stat: BinStat::Mean,
             refit_rows: 0,
             budget_mib,
+            warm_clock: None,
+            refit_clock: None,
             mad_anchor: false,
         };
         // Sixty targets at 10,000 features pass 256 MiB; 512 holds them.
@@ -2630,6 +2707,8 @@ mod tests {
             stat: BinStat::Mean,
             refit_rows: 0,
             budget_mib: Some(1e-6),
+            warm_clock: None,
+            refit_clock: None,
             mad_anchor: false,
         };
         let err = given.validate(10, 1).unwrap_err();
@@ -2649,6 +2728,8 @@ mod tests {
             stat: BinStat::Mean,
             refit_rows: 0,
             budget_mib: Some(1e-6),
+            warm_clock: None,
+            refit_clock: None,
             mad_anchor: false,
         };
         let err = cfg.validate(1, 1).unwrap_err();
@@ -2676,6 +2757,8 @@ mod tests {
             stat: BinStat::Mean,
             refit_rows: 0,
             budget_mib: None,
+            warm_clock: None,
+            refit_clock: None,
             mad_anchor: false,
         };
         assert!(cfg.validate(1, 1).is_ok());
@@ -2845,6 +2928,8 @@ mod tests {
             stat: BinStat::Mean,
             refit_rows: 0,
             budget_mib: Some(bytes as f64 / (1u64 << 20) as f64),
+            warm_clock: None,
+            refit_clock: None,
             mad_anchor: false,
         };
         assert!(at(bytes).validate(p, t).is_ok());
@@ -3876,6 +3961,8 @@ mod tests {
                 stat: HUBER,
                 refit_rows: 0,
                 budget_mib: Some(budget_mib),
+                warm_clock: None,
+                refit_clock: None,
                 mad_anchor: false,
             };
             let bytes = histogram_bytes(p, t, 3 * p, HUBER_CELL_VALUES) as f64;
@@ -3917,6 +4004,8 @@ mod tests {
                 stat: BinStat::Huber { delta },
                 refit_rows: 0,
                 budget_mib: None,
+                warm_clock: None,
+                refit_clock: None,
                 mad_anchor: false,
             };
             for bad in [0.0, -1.0, f64::NAN] {

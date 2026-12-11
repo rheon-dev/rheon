@@ -151,6 +151,22 @@ fn window_words(spec: &Spec) -> (String, &'static str, &'static str) {
             "Shorten bin_warm_span, or give bin_warm_rows",
             "rows",
         ),
+        ModelKind::Marginal {
+            bin_warm_span: Some(s),
+            ..
+        } => (
+            format!("bin_warm_span = {s}"),
+            "Shorten bin_warm_span, or give bin_warm_rows",
+            "rows",
+        ),
+        ModelKind::Marginal {
+            bin_refit_span: Some(s),
+            ..
+        } => (
+            format!("bin_refit_span = {s}"),
+            "Shorten bin_refit_span, or give bin_refit_rows",
+            "rows",
+        ),
         ModelKind::Expectile {
             refit_span: Some(s),
             ..

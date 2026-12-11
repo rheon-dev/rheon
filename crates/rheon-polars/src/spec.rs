@@ -1294,6 +1294,22 @@ pub enum ModelKind {
         /// `window_lags` is.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         feature_moments: Option<String>,
+        /// The bins' warm-up over a span of the clock in place of
+        /// `bin_warm_rows`: the edges are fixed at the first learned row at
+        /// least this long after the first, once a row a bin is held -- a
+        /// number of the clock's units (rows where the spec has no clock) or
+        /// a duration. The rows held grow with the data, checked against
+        /// `max_state_bytes` (and `bin_budget`) as they come. Refused beside
+        /// `bin_warm_rows` or `bin_edges`. Skipped when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        bin_warm_span: Option<Span>,
+        /// The bins' Huber refit over a span of the clock in place of
+        /// `bin_refit_rows`: it runs at the first row at least this long
+        /// after the first learned row, with the edges fixed. Checked as it
+        /// fills, as `bin_warm_span` is. Refused beside `bin_refit_rows`.
+        /// Skipped when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        bin_refit_span: Option<Span>,
     },
     /// Dynamic equicorrelation (Engle & Kelly, NYU FIN-08-038, 2008;
     /// docs/ENHANCEMENTS.md E55): one number for the whole correlation

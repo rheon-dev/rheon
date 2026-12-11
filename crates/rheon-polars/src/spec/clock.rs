@@ -88,7 +88,15 @@ pub const CLOCK_FIELDS: &[(&str, &[&str])] = &[
         &["permute_every", "window_size", "monitor_span"],
     ),
     ("ew_class", &["window_size", "snapshot_every"]),
-    ("marginal", &["window_size", "snapshot_every"]),
+    (
+        "marginal",
+        &[
+            "window_size",
+            "snapshot_every",
+            "bin_warm_span",
+            "bin_refit_span",
+        ],
+    ),
     ("hawkes", &["window_size", "kernel_half_lives"]),
     ("audit", &["distinct_window_size"]),
     ("expectile", &["window_size", "refit_span", "solve_every"]),
@@ -510,14 +518,21 @@ impl Spec {
                 window_size: window,
                 snapshot_every,
                 ..
+            } => {
+                put(&mut out, "window_size", window.as_ref());
+                put(&mut out, "snapshot_every", snapshot_every.as_ref());
             }
-            | ModelKind::Marginal {
+            ModelKind::Marginal {
                 window_size: window,
                 snapshot_every,
+                bin_warm_span,
+                bin_refit_span,
                 ..
             } => {
                 put(&mut out, "window_size", window.as_ref());
                 put(&mut out, "snapshot_every", snapshot_every.as_ref());
+                put(&mut out, "bin_warm_span", bin_warm_span.as_ref());
+                put(&mut out, "bin_refit_span", bin_refit_span.as_ref());
             }
             ModelKind::Holt {
                 trend_half_life,
