@@ -1483,3 +1483,26 @@ and were regenerated (`PRINT_STATE_FIXTURES=1`); a case,
 window of 16 under a `label_clock` of unequal delays, and an `ewridge`
 with a coarse cadence), freezes `labels_outside_window` non-zero and a
 window's `newest_learned` set.
+
+A sixtieth, the user's (granted 2026-12-10; the `ar` half of the
+unidentified-coefficients fix, branch `fix-ar-unidentified`, after
+`vector_ar`'s in 0119b2551): a target's fit in `ar` keeps no coefficients
+while the fit is not defined. At `ridge = 0` they were the solve of a
+singular system, whose rounding arm64 and x86-64 differ in, kept in the
+state; nothing read them, so they are now NaN there, on every platform the
+same bits. The fit's residual variance, which `ar` reports nowhere, learned
+from the predictions those coefficients made: it now ages on such rows and
+learns from none. A state saved by 2.1.0 (schema 72) that went through such
+rows holds the old residual variance and its weight, so it continues with
+`wsig` and `sig2` alone moved and no reported output moved: the frozen
+`v72/ar_select` converts with `wsig` 9.319626619555839 where this build's
+own run holds 9.22743598537955, and `sig2` 0.01195240743497506 where it
+holds 0.005977193061663165 (macOS arm64, 2026-12-10); every other field
+converts exactly, and every output of its continuation is as before.
+`state_fixtures.rs`'s `MOVED_ONLY` holds `ar_select`'s relaxation to the
+keys `wsig` and `sig2` (bound 1: the change is of a definition, not a
+rounding), and every other number and every output slot to the fifty-fourth
+exception's 2e-15 (`MOVED_ONLY_ELSEWHERE`), as before;
+the other `v72/ar*` sets saved no such rows and convert as before. The
+current `ar_select` fixture, schema 73's, unreleased, was regenerated
+(`wsig` and `sig2` only).
