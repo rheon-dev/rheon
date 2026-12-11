@@ -53,7 +53,12 @@ impl EwRidge {
     /// the identification rule is on: `out` holds the average's
     /// ([`Self::inflation_into`]), and each slot below `limit` takes the
     /// row's `sqrt(1 + h(x))` where that is larger, so the gate withholds a
-    /// row the average passes but its own leverage does not.
+    /// row the average passes but its own leverage does not. Out of line:
+    /// the rule is on under a `window_size` alone, and a fit without one
+    /// pays only the caller's test of `identify_limit`, where the call made
+    /// and returning at once cost the bank's `ewridge` at 5 features about
+    /// 24 instructions a row (arm64).
+    #[inline(never)]
     pub(super) fn fold_row_gate(&self, x: &[f64], out: &mut [f64], limit: f64) {
         if self.identify_limit.is_none() || !limit.is_finite() {
             return;
@@ -144,7 +149,9 @@ impl EwRidge {
 
     /// Withhold, as `not_identified`, each slot of `out`'s prediction that
     /// the identification rule does not serve: read after the prediction,
-    /// before the row is learned.
+    /// before the row is learned. Out of line, as [`Self::fold_row_gate`]
+    /// is, and reached only behind the test of `identify_limit`.
+    #[inline(never)]
     pub(super) fn withhold_unidentified(&self, x: &[f64], limit: f64, out: &mut Step) {
         crate::scratch::lend(&IDENTIFY_BUF, |Ratios(ratio)| {
             if !self.row_identification_into(x, ratio, limit) {

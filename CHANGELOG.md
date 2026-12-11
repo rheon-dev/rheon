@@ -2499,6 +2499,36 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Performance
 
+- **`ewridge`'s smaller per-group state and the identification rule's tests
+  cost an unwindowed row about 1% to 1.5% in instructions** (PLAN 665 and
+  538 Q6). The compaction that cut 100,000 groups' RSS by 18% and made
+  10,000-group stepping 14% to 16% faster on x86 boxes the cold parts of
+  the model and builds a narrow row on the stack, so one model's row reads
+  through a pointer more and zeroes a fixed buffer. Counted on arm64
+  (retired instructions of the budget cases' blocks, the build before the
+  change against it): `ewridge` at 5 features +1.0%, at 20 +0.5%, ten
+  targets over a blocked Gram +1.5%, the bank's `ewridge` +0.5%. The
+  identification rule is on under a `window_size` alone; with its reads
+  moved out of line, a fit without a window pays the tests of whether it
+  is on, about 0.6% at 5 features. On CI's x86 under Valgrind, the two
+  together before that move read against the build before them (73ea0d613):
+  `ewridge` at 5 features +3.0%, at 20 +1.3%, ten targets +4.3%, the bank's
+  +2.2%. Every output the same to the bit.
+
+- **The adaptive leaf's lean costs `hoeffding_tree_classifier` about 2% to
+  3% a row on dense data** (PLAN 608 follow-up). The leaf mixes its shares
+  and naive Bayes by the lean that minimises their prequential Brier
+  score, so it reads naive Bayes' probabilities on every row where the lean
+  is above 0, where the switch read the shares alone once they led.
+  Counted on the budget case (three classes, 8 features): +1.8% on arm64,
+  +2.8% on CI's x86 under Valgrind.
+
+- **`marginal`'s bin spans on the clock cost a row without them about 1%**
+  (PLAN 538): each row asks whether its bins run over a span of the clock.
+  With the span's work out of line, counted on arm64 against the build
+  before the spans: 20 features against one target +1.1%, with four
+  Huber bins a feature +0.5%.
+
 - **`amf_classifier` and `amf_regressor` cost 2.6 to 4.7 us a row at their
   defaults** (PLAN 617; ten trees, 256 KB). A row walks each tree from the
   root to a leaf and back up its path, so the cost is linear in

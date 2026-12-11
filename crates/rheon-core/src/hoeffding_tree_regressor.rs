@@ -1059,6 +1059,30 @@ impl HoeffdingTreeRegressor {
 
     fn read_into(&self, x: &[f64], out: &mut Step) {
         out.pred.clear();
+        // Without `leaf_interval` the read is the leaves' predictions alone,
+        // its loop free of the intervals' tests; the intervals' read is out
+        // of line ([`Self::read_with_intervals`]). One loop for both cost
+        // every row without intervals about 2% of the step.
+        if self.cfg.leaf_interval.is_empty() {
+            for tree in &self.trees {
+                if tree.target_weight < self.cfg.min_weight || tree.target_weight <= 0.0 {
+                    out.pred.push(f64::NAN);
+                } else {
+                    let li = tree.leaf_of(x);
+                    out.pred.push(tree.predict_leaf(li, x, &self.cfg));
+                }
+            }
+            out.n_eff = self.w_sum;
+            out.extra = None;
+            return;
+        }
+        self.read_with_intervals(x, out);
+    }
+
+    /// [`Self::read_into`] under `leaf_interval`: each target's prediction
+    /// and, per coverage, the interval its leaf's sketch of residuals gives.
+    #[inline(never)]
+    fn read_with_intervals(&self, x: &[f64], out: &mut Step) {
         let levels = &self.cfg.leaf_interval;
         let mut bounds =
             (!levels.is_empty()).then(|| Vec::with_capacity(2 * levels.len() * self.trees.len()));
