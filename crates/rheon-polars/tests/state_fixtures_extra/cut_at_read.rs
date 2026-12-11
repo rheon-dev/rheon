@@ -5,6 +5,26 @@
 
 use super::*;
 
+/// Rule 5's sixty-first exception, checked before this one on the same
+/// frames (`spread_window`).
+#[path = "identified.rs"]
+pub(super) mod identified;
+
+/// [`identified::of`], then [`split`]: the frame `name` of a kept fixture,
+/// `now` and `input` its IPC text.
+pub(super) fn split_identified(
+    fixture: &str,
+    name: &str,
+    got: &DataFrame,
+    want: DataFrame,
+    now: &str,
+    input: &str,
+    what: &str,
+) -> (DataFrame, DataFrame) {
+    let want = identified::of(fixture, name, got, want, now, input, what);
+    split(fixture, got, &want, &format!("{what}: {name}"))
+}
+
 /// The specs whose window is cut from a model's running sums, in the bank
 /// fixtures that hold one, whose kept states of schema 72 and before go on
 /// with the window cut at the row read and a due solve run at the next read

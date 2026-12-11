@@ -117,9 +117,10 @@ fn new_shared_shares_cfg_and_matches_new_to_the_bit() {
 #[test]
 fn settled_plain_model_keeps_compact_footprint_and_reuses_thread_scratch() {
     // 1,744 B at PLAN 665; 670's `Snapshots::newest_learned` stamp, the
-    // row-time window's late-row boundary, adds 16 B inline.
+    // row-time window's late-row boundary, adds 16 B inline, and the
+    // estimability rule's `identify_limit` (PLAN 538 Q6) 16 B more.
     assert!(
-        std::mem::size_of::<EwRidge>() <= 1776,
+        std::mem::size_of::<EwRidge>() <= 1792,
         "EwRidge grew past compact cap: {} B",
         std::mem::size_of::<EwRidge>()
     );

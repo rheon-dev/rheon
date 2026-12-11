@@ -32,6 +32,7 @@ import numpy as np
 import polars as pl
 import pytest
 
+from reference_leverage import judge
 from rheon import polars as rp
 
 TIER = "essential"
@@ -356,6 +357,13 @@ class TestWindowedSpread:
             free_spec = self._spec(kind, max_error_inflation=float("inf"))
         own = self._field(rp.ModelBank([free_spec]).fit_predict(df), free_spec, "resid_y")
         ok = np.isfinite(own)
+        if kind == "ewridge":
+            # No residual of a row the model withholds (PLAN 538 Q6).
+            xs = df.select("x0", "x1").to_numpy()
+            for i in range(1, len(own)):
+                ins = i - np.arange(i) < self.W
+                est, h, _ = judge(xs[:i][ins], 0.5 ** ((i - 1 - np.arange(i)[ins]) / self.H), xs[i])
+                ok[i] &= est and h < 1.0
         checked = 0
         for i in range(1, len(resid)):
             # Row i is scored against the rows learned before it, inside the

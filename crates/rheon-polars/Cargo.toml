@@ -68,6 +68,10 @@ serde_json.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+# The identification rule's reference in the fixtures' sixty-first exception
+# (`tests/state_fixtures_extra/identified.rs`): faer's self-adjoint
+# eigensolver. Already linked through rheon-core; a test binary only.
+faer = { workspace = true, features = ["std"] }
 proptest.workspace = true
 rmpv.workspace = true
 toml.workspace = true

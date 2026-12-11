@@ -2046,6 +2046,7 @@
     stream.specification_half_life.lam = 0.99
     stream.tails_half_life.lam = 0.99
   ewridge(features=['x0'], half_life=50.0, targets=['y'], window_size=100.0), the lines that differ from ewridge's:
+    model.min_weight = 0.0
     model.window = 100.0
     stream.breaks_half_life = 29.9991458336
     stream.calibration_half_life = 119.996583335

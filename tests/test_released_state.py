@@ -710,6 +710,60 @@ DECLARED.update(
 )
 
 
+#: A tier (c) change of definition, the user's (2026-12-11; PLAN 538 Q6), with
+#: rule 5's sixty-first exception for the kept fixtures: under `window_size`
+#: `ewridge` withholds a row its fit's rows do not identify, judged by the
+#: row's own leverage `h(x)`, and a windowed `ewridge` file of 2.1.0 or older
+#: takes the rule on load. Its sums and served fit go on; a row the release
+#: served is now withheld (`above_max_error_inflation`) where this build's own
+#: continuation from both halves withholds it too, or on the leading run before
+#: the first solve after the load, where the release's fit is still the one
+#: read (measured on macOS arm64, 2026-12-11: 67 or 68 of the 200 rows of
+#: `ridge_window` and `ridge_both` in every release, a window of 40 clock units
+#: over four coefficients per group; the run is rows 1 to 7). Every other row
+#: is held as before.
+IDENTIFIED: frozenset[str] = frozenset({"ridge_window", "ridge_both"})
+#: The fields of an `IDENTIFIED` spec the rule withholds, by prefix.
+IDENTIFIED_FIT = ("pred_", "resid_", "withheld_reason")
+DECLARED.update(
+    {
+        (name, "2.1.0"): "the next release, Changed: `ewridge` under `window_size` serves a "
+        "row only where its rows identify it"
+        for name in IDENTIFIED
+    }
+)
+
+
+def _identified(
+    mine: pl.DataFrame, want: pl.DataFrame, ours: pl.DataFrame, name: str
+) -> tuple[pl.DataFrame, list[str]]:
+    """``want`` with the rows the identification rule now withholds taken as
+    ``mine`` reports them (`IDENTIFIED`), and what of them does not hold:
+    each such row withheld as `above_max_error_inflation`, and by this
+    build's own continuation ``ours`` too, the leading run aside."""
+    mine, want, ours = _plain(mine), _plain(want), _plain(ours)
+    pred = f"{name}.pred_y"
+    newly = _withheld_float(mine[pred]) & ~_withheld_float(want[pred])
+    out = []
+    if not newly.any():
+        out.append(f"{name}: no row newly withheld, so the rule was not taken on load")
+    reasons = mine[f"{name}.withheld_reason"].to_numpy()[newly]
+    if not (reasons == "above_max_error_inflation").all():
+        out.append(f"{name}: a newly withheld row names {set(reasons)}")
+    lead = np.arange(mine.height) < mine.height // 10
+    stray = newly & ~_withheld_float(ours[pred]) & ~lead
+    if stray.any():
+        out.append(
+            f"{name}: row {int(np.flatnonzero(stray)[0])} withheld, served by this build's own"
+        )
+    fit = [c for c in want.columns if c.split(".", 1)[-1].startswith(IDENTIFIED_FIT)]
+    taken = pl.Series(newly)
+    want = want.with_columns(
+        pl.when(taken).then(mine[c]).otherwise(pl.col(c)).alias(c) for c in fit
+    )
+    return want, out
+
+
 def _withheld_float(series: pl.Series) -> np.ndarray:
     """Each row of a float column or float list: whether it is null or NaN
     throughout."""
@@ -791,10 +845,15 @@ def _cut_at_read(mine: pl.DataFrame, ours: pl.DataFrame, name: str) -> list[str]
     out = []
     parted = np.zeros(mine.height, dtype=bool)
     for c in ours.columns:
-        _, exact = _gaps(mine[c], ours[c])
+        if ours[c].dtype == pl.String:
+            exact = mine[c].eq_missing(ours[c]).to_numpy()
+        else:
+            _, exact = _gaps(mine[c], ours[c])
         if exact.all():
             continue
-        if not c.split(".", 1)[-1].startswith(CUT_AT_READ_FIT):
+        # Which rows the fit withholds reads the fit too (`IDENTIFIED`).
+        fit = CUT_AT_READ_FIT + (("withheld_reason",) if name in IDENTIFIED else ())
+        if not c.split(".", 1)[-1].startswith(fit):
             out.append(f"{c} parts from this build's own on {int((~exact).sum())} rows")
         parted |= ~exact
     if parted.any():
@@ -1397,6 +1456,7 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
         "kish": 0,
         "cut_at_read": 0,
         "label_window": 0,
+        "identified": 0,
     }
     for name in names:
         specs = [built[r] for r in work[name]] + [built[name]]
@@ -1561,6 +1621,14 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
                 wrong[f"{name}.rows' class"] = _class_from_probabilities(mine, name)
                 mine = _plain(mine).drop(f"{name}.class")
                 want = _plain(want).drop(f"{name}.class")
+            if table == "rows" and name in IDENTIFIED and _version(version) <= _version("2.1.0"):
+                used["identified"] += 1
+                own = rp.ModelBank(specs)
+                own.fit_predict(probe.stream().head(probe.HALF))
+                want, wrong[f"{name}.rows' identification"] = _identified(
+                    mine, want, own.fit_predict(second).select(name), name
+                )
+                mine = _plain(mine)
             held = rule if table == "rows" else {k: v for k, v in rule.items() if k != "converted"}
             wrong[f"{name}.{table}"] = _differences(mine, want, counted=used, **held)
         # The rows were compared: the release wrote them, all of them.
@@ -1596,6 +1664,11 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
     assert used["cut_at_read"] == len(cut), used
     keyed = [n for n in names if n in LABEL_WINDOW and _version(version) <= _version("2.1.0")]
     assert used["label_window"] == len(keyed), used
+    # A 2.1.0 file of an `IDENTIFIED` spec is held to this build's own
+    # (`CUT_AT_READ`); an older one to its release's, the rows the rule
+    # withholds aside.
+    judged = [n for n in names if n in IDENTIFIED and _version(version) <= _version("2.0.0")]
+    assert used["identified"] == len(judged), used
     reread = [n for n in names if _read_at_the_row(n, version)]
     assert used["row_weight"] == len(reread), used
     wrong = {k: v for k, v in wrong.items() if v}

@@ -693,6 +693,55 @@ per model:
 | `huber`, `quantile` | none linear in the targets | refused: an M-estimator's variance is a sandwich; `min_weight` gates them, and `support_coef` reads their band Gram (task 116) |
 | `sgd`, `pa`, `ftrl` | none | refused (no second moment); `min_settled_frac` and `min_weight` gate them |
 
+**The floor replaced by the row's own `h(x)` (PLAN 538 Q6, 2026-12-11).**
+The model's own floor, a weight of `k_total`, was a row count in weight
+units, and it let a non-estimable row through: in `bank_label_window` two
+rows of weights 1.5 and 2 reached 3.5 against three coefficients, and the
+third row, off the line through them, was predicted from the ridge's
+`β_v` and folded into `sigma` (7e-9 of `sigma_y` moved with the math
+library's last bits at `ridge = 1e-6`). The average `edf / n_kish` cannot
+see it: `edf` stops at the rank. The rule now reads the row's own leverage,
+`h(x) = (1 + z'(C + ρI)⁻¹z) / n_kish`, which holds `x_⊥² / (ρ n_kish)` off
+the span the rows leave open, so one statistic separates an estimable row
+from one that is not at the numerical ridge, at `ridge = 0` (the jitter for
+`ρ`) and at a ridge the user chose (where the direction is the prior's, and
+judged as any leverage). The model withholds where `sqrt(1 + h) >=
+max(max_error_inflation, √2)` (`not_identified`) and folds no such row into
+`sigma`; the bank's noise gate reads `max(edf / n_kish, h(x))` at
+`max_error_inflation` and names the row first (`above_max_error_inflation`).
+A column the standardiser dropped as constant is a direction no ridge
+reaches: the kept system records its value, and a row off it reads `h = ∞`.
+Checked against numpy's minimum-norm `lstsq` and `scipy.linalg.null_space`
+(a row is estimable where a solution moved along the null space predicts
+the same): every estimable row served and equal to `lstsq`, every other
+withheld (`TestEwRidgeServesTheEstimableRows`).
+
+The cost is the open question. `h(x)` needs the kept system (state:
+`k(k+1)/2 + 3k` floats a system) and a read per row; the screen
+`z'A⁻¹z <= |z|² tr(A⁻¹)` decides most rows in `O(k)` once `tr(A⁻¹)` is
+read for the solve (`k³/6`), the rest by one forward substitution (`k²/2`).
+Measured 2026-12-11 on the M-series Mac (load 3.5 to 4.4), 60,000 rows,
+`half_life = 1000`, best of five interleaved runs, release wheel:
+
+| k  | window | before ns/row | after ns/row | ratio | state before | state after |
+|----|--------|---------------|--------------|-------|--------------|-------------|
+| 5  | none   | 191           | 253          | 1.33  | 4,499 B      | 4,887 B     |
+| 5  | 500    | 441           | 578          | 1.31  | 420,200 B    | 420,586 B   |
+| 20 | none   | 299           | 450          | 1.50  | 10,745 B     | 14,799 B    |
+| 20 | 500    | 784           | 1,259        | 1.61  | 2,523,130 B  | 2,527,182 B |
+| 50 | none   | 738           | 1,588        | 2.15  | 35,345 B     | 58,869 B    |
+| 50 | 500    | 2,430         | 4,936        | 2.03  | 12,808,090 B | 12,831,612 B |
+
+Split at no window (ns/row): keeping the system alone 192/309/775 at
+k = 5/20/50 against 195/304/745 off; the rule without the screen
+311/648/1,602; with it 256/452/1,593. The screen pays at k <= 20; at
+k = 50 on Gaussian features `|z|² tr(A⁻¹)` overshoots the form by about
+`k` and the exact read runs on most rows. The rest of the cost is the
+per-row read, not the kept system. Far over the 2% bar, so the rule is
+the default only under `window_size`, where a window can lose rank at
+any row; without a window the weight floor stays. Whether to pay it on
+every `ewridge` is the user's.
+
 ### 5.9 Memory of the output fields (10M rows, process growth, fresh process each)
 
 | type | bytes/row |

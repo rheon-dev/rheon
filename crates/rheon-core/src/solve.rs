@@ -2346,6 +2346,51 @@ impl SpdFactor {
         clamp_rounding(acc)
     }
 
+    /// `dᵀ A⁻¹ d` as `|L⁻¹ d|²`: one forward substitution, `k²/2`
+    /// multiply-adds where [`Self::quad_form`]'s two solves take `k²`, run by
+    /// columns over contiguous slices of `L`. Not [`Self::quad_form`]'s bits:
+    /// the identification rule reads it and nothing else does (PLAN 538 Q6).
+    /// NaN for a `d` holding one.
+    pub(crate) fn forward_norm2(&self, d: &[f64], work: &mut Vec<f64>) -> f64 {
+        let k = self.l.nrows();
+        debug_assert_eq!(d.len(), k);
+        work.clear();
+        work.extend_from_slice(d);
+        let mut acc = 0.0;
+        for j in 0..k {
+            let col = self.l.col_as_slice(j);
+            let xj = work[j] / col[j];
+            acc += xj * xj;
+            for (w, &l) in work[j + 1..].iter_mut().zip(&col[j + 1..]) {
+                *w -= l * xj;
+            }
+        }
+        acc
+    }
+
+    /// `tr(A⁻¹) = ‖L⁻¹‖_F²`, each column of `L⁻¹` by a forward substitution
+    /// that starts at its diagonal, the zeros above it skipped: `k³/6`
+    /// multiply-adds, where [`Self::inverse_diagonal`] solves the identity
+    /// twice over in `k³`.
+    pub(crate) fn inverse_trace(&self, work: &mut Vec<f64>) -> f64 {
+        let k = self.l.nrows();
+        let mut tr = 0.0;
+        for c in 0..k {
+            work.clear();
+            work.resize(k - c, 0.0);
+            work[0] = 1.0;
+            for j in c..k {
+                let col = self.l.col_as_slice(j);
+                let xj = work[j - c] / col[j];
+                tr += xj * xj;
+                for (w, &l) in work[j - c + 1..].iter_mut().zip(&col[j + 1..]) {
+                    *w -= l * xj;
+                }
+            }
+        }
+        tr
+    }
+
     /// `dᵀ A⁻¹ d` from one solve in `work`'s kept column, summed as an
     /// iterator's `sum` of the products: what [`solve_spd_ridged`]'s solution
     /// dotted with `d` that way gives, to the bit, with nothing allocated

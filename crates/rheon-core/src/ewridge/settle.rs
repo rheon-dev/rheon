@@ -139,6 +139,7 @@ impl EwRidge {
             evidence: self.evidence.clone(),
             dynamic_prior: self.dynamic_prior.clone(),
             fit_age: self.fit_age,
+            identify_limit: self.identify_limit,
             zbuf: self.zbuf.clone(),
             factors: self.factors.clone(),
             view: crate::window::Kept::default(),
@@ -235,6 +236,7 @@ impl EwRidge {
             evidence,
             dynamic_prior,
             fit_age,
+            identify_limit,
             zbuf,
             factors,
             view: _,
@@ -258,6 +260,7 @@ impl EwRidge {
         *keep_factor = self.keep_factor;
         target_min_weight.clone_from(&self.target_min_weight);
         *min_weight_output_only = self.min_weight_output_only;
+        *identify_limit = self.identify_limit;
         *first_period_by_share = self.first_period_by_share;
         evidence.clone_from(&self.evidence);
         dynamic_prior.clone_from(&self.dynamic_prior);

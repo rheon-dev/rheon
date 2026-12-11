@@ -43,6 +43,7 @@ import pytest
 import statsmodels.api as sm
 
 from conftest import run_online
+from reference_leverage import judge
 from rheon import polars as rp
 from rheon._times import POST_TARGET_KINDS, post_target
 from rheon.polars import stream
@@ -702,15 +703,18 @@ def test_t2_holds_on_a_temporal_clock(kind, window):
 
 def wls_preds(
     df: pl.DataFrame, k: np.ndarray, half_life: float, window: float | None, start: int = 40
-) -> tuple[np.ndarray, np.ndarray]:
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """statsmodels' WLS prediction on each row from ``start``: the rows
     learned before it (``k <= p``, never itself), under ``window`` old,
     weighted ``0.5 ** (age / half_life)``, age the clock to the row
-    predicted."""
+    predicted; and per row whether ``ewridge`` at its default
+    ``max_error_inflation`` of ``sqrt 2`` withholds it, by the reference's
+    definition: not estimable from those rows, or ``sqrt(1 + max(h(x),
+    edf / n_kish)) >= sqrt 2`` (``tests/reference_leverage.py``)."""
     p = df["t"].to_numpy()
     X = sm.add_constant(df.select("x0", "x1").to_numpy())
     y = df["y"].to_numpy()
-    rows, out = [], []
+    rows, out, held = [], [], []
     for s in range(start, len(p)):
         age = p[s] - p
         inside = (k <= p[s]) & (np.arange(len(p)) != s) & (np.arange(len(p)) < s + 1)
@@ -723,7 +727,9 @@ def wls_preds(
         fit_ = sm.WLS(y[inside], X[inside], weights=w).fit()
         rows.append(s)
         out.append(float(X[s] @ fit_.params))
-    return np.array(rows), np.array(out)
+        estimable, h, average = judge(X[inside, 1:], w, X[s, 1:])
+        held.append(not estimable or max(h, average) >= 1.0)
+    return np.array(rows), np.array(out), np.array(held)
 
 
 @pytest.mark.parametrize(
@@ -745,7 +751,13 @@ def test_t3_ewridge_is_weighted_least_squares_over_the_rows_learned(delay, windo
     spec = delayed(spec, delay)
     spec["gap_cap"] = 1e6
     got = unnest(fit([spec], df))["pred_y"].to_numpy()
-    rows, want = wls_preds(df, known(df, delay), hl, 30.0 if window else None)
+    rows, want, held = wls_preds(df, known(df, delay), hl, 30.0 if window else None)
+    if window:
+        # Under a window a row is judged by its own leverage (PLAN 538 Q6):
+        # withheld exactly where the reference says, every other row WLS.
+        np.testing.assert_array_equal(np.isnan(got[rows]), held)
+        assert 0 < held.sum() < len(rows) // 10, held.sum()
+        rows, want = rows[~held], want[~held]
     np.testing.assert_allclose(got[rows], want, rtol=1e-7, atol=1e-9)
 
 

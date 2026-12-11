@@ -34,6 +34,55 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **`ewridge` under `window_size` serves a row only where its rows identify
+  it** (Fable's answer of 2026-12-11, Q6; PLAN 538). The model's own floor,
+  a weight of one per coefficient, let a row through whose prediction its
+  rows do not determine: two rows of weights 1.5 and 2 passed a floor of 3,
+  and a third row off the line through them was predicted from the ridge
+  alone and folded into `sigma`. Each row is now judged by its own leverage
+  `h(x) = (1 + z'(C + ridge I)^-1 z) / n_kish`. The model withholds it where
+  `sqrt(1 + h(x)) >= max(max_error_inflation, sqrt(2))` (`not_identified`),
+  and `sigma` learns nothing from it. The bank's noise gate reads
+  `max(edf / n_kish, h(x))` and names such a row `above_max_error_inflation`.
+  A row that moves a feature the window held constant reads `h = inf`. There
+  is no weight floor under a window any more (the `min_weight` default is 0
+  there). Most rows are decided by an `O(k)` screen, `|z|^2 tr(A^-1)`, and
+  the rest by one triangular solve. Not under bounds or `prior_weight`,
+  which keep the floor.
+  *What moved* (windowed `ewridge` only): a row that breaks a collinearity
+  or moves a flat feature is withheld where it was served; so is an
+  estimable row whose own leverage reaches the limit, `h(x) >= 1` at the
+  default, its estimation variance at least the noise's, where the average
+  `edf / n_kish` had passed it. Small windows withhold the most: 67 or 68 of
+  200 rows in a probe of a 40-unit window over four coefficients per group,
+  1 to 3 of 200 in a 30-unit window over three. `sigma` folds no residual of
+  a row the model withholds, so it moves on those rows and the early ones;
+  the first fit is read from the first row, with earlier rows withheld by
+  `h(x)`. Each withheld row was checked against numpy and scipy: not
+  estimable (`scipy.linalg.null_space`), or of leverage at least 1 by the
+  definition, and each served row equal to `numpy.linalg.lstsq`. The
+  `bank` and `bank_label_window` fixtures are regenerated (schema 73 is
+  unreleased). `bank_label_window` at `ridge = 1e-6` and `ridge = 0` no
+  longer moves with the math library's last bits: each row is null in both
+  runs or within 1e-12. Without a window nothing moves.
+  *State*: a windowed `ewridge` keeps each solve's system, `k(k+1)/2 + 3k`
+  floats a fit (k = 20: 10,745 B to 14,799 B without a window's ring; with
+  a 500-row window 2,523,130 B to 2,527,182 B).
+  *Cost* (60,000 rows, `half_life = 1000`, `window_size = 500`, best of
+  five interleaved runs): 441 to 578 ns a row at k = 5, 784 to 1,259 at
+  k = 20, and 2,430 to 4,936 at k = 50. The same rule without a window
+  cost 31% to 115%, so it is not on there.
+  *Saved states* (a change of definition): a windowed `ewridge` saved by
+  2.1.0 or earlier takes the rule on load, where its spec would take it
+  today. Its sums, its window and its served fit continue as they are, to
+  the bit; the rule judges rows from the first solve after the load (at the
+  first read where the file left a solve pending), and from then on a row
+  its rows do not identify, or of leverage past the limit, is withheld,
+  where the release would have served it. The model's own weight floor
+  gives way to the rule where `min_weight` was left to its default; an
+  explicit `min_weight` stays. Unwindowed and bounded fits, and those under
+  `prior_weight`, continue exactly as before.
+
 - **`lasso` chooses its penalty by the predictions it served** (Fable's
   answer of 2026-12-10, Q2). Under `embargo` or `label_clock` a row's
   errors are folded into the selection when its label is learned, and they
