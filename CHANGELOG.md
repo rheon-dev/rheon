@@ -221,8 +221,8 @@ functions or window operators, outside the `Moves:` grammar.
   delay, `embargo` and a `label_clock` of `clock + delay` give the same
   outputs to the bit again, window or not. A row whose label comes when the
   row is already `window_size` old never enters the fit: it is scored as
-  served, its residual still reaches the residual diagnostics, and
-  `summary()` counts it in a new column, `labels_outside_window`. Where how
+  served, its residual still reaches the residual diagnostics that keep no
+  window (but no windowed `sigma`: the entry below), and `summary()` counts it in a new column, `labels_outside_window`. Where how
   late a label comes depends on the target, the fit leans toward the
   targets that come fast, as it does under a `half_life`. Under a coarse
   `snapshot_every` or `max_rows_between_snapshots`, a row learned after
@@ -236,6 +236,43 @@ functions or window operators, outside the `Moves:` grammar.
   `marginal.*`, `spectral.*`, `krls.*`, `expectile.*`, `isotonic.*`,
   `ddsketch.*`, `corrchange.*`.
 
+- **Under `label_clock`, `sigma`'s window and `conformal_p`'s ring hold a
+  row by its own clock too** (Fable's answer of 2026-12-10, Q3; PLAN 670's
+  follow-up). Under a `window_size` the residual spread is cut where the
+  fit is, and under `label_clock` it was keyed by the time each row was
+  learned, not its own: with equal delays `d` the spread held the rows aged
+  `d` to `window_size + d` where the fit held those under `window_size`,
+  and a row learned once it had left the fit's window stayed in `sigma` for
+  a full window after. Now a residual enters the spread's window at its
+  row's own age, as the fit's window takes the row, and a row learned late
+  is added to each snapshot younger than it: `sigma` is the spread of the
+  served residuals of the rows learned and under `window_size` old, and is
+  null wherever the fit's window is empty. `conformal_p`'s ring holds each
+  score at its row's own time and weight, in its place among the scores,
+  and discounts it by the age it reads. A row learned once it is a window
+  old enters no windowed `sigma`; it still reaches the diagnostics that keep
+  no window. The recursions that take rows in the order they are learned
+  (the conformal multiplier, the drift detectors, the break tests) are as
+  before, but read the moved `sigma`. With one shared delay, `embargo` and
+  a `label_clock` of `clock + delay` now give the same `sigma` to the bit
+  too. Without a delay, and under `embargo`, nothing moves: every output of
+  `ewridge` and `lasso` with and without a window, under each, is the same
+  to the bit as before. The cost per row, measured on macOS arm64 against
+  the build before it (`ewridge` with 2 features, a window of 100 clock
+  units and `emit_sigma`, 200,000 rows, one thread, interleaved runs, a
+  second build with every function aligned to 64 bytes as the layout
+  control): with no delay and under `embargo`, about 1% (9 ns of 920 with
+  no delay), the late-row test; under a `label_clock` of one shared delay,
+  1.27 to 1.50 us, as `embargo`'s 1.39 to 1.45, since the spread's window is
+  now cut at the row predicted where it trims at an older row's time, as
+  under `embargo`; under delays from 0 to 19 rows, 3.55 to 4.45 us, a late
+  row's residual taken into each snapshot younger than it, and with
+  `conformal_p` over 200 clock units 10.9 to 12.3 us, its score inserted in
+  its place. Moves, under `label_clock` only: `sigma_*`, `zscore_*`, the
+  conformal interval (`lo_*`, `hi_*`, `coverage_*`), `conformal_p_*`,
+  `se_coef` and `drift_*` of a spec with a window, and `conformal_p_*` of
+  any spec.
+
 - **A bank saved before this release with a window under `label_clock`
   withholds the window's outputs until the rows it kept by label time have
   left** (PLAN 670). Such a file keyed its window by each row's label
@@ -243,8 +280,8 @@ functions or window operators, outside the `Moves:` grammar.
   them, so they cannot be keyed again by row time. The bank loads, keeps
   what it holds and goes on learning every row; while the window still
   holds a row the earlier version kept, the outputs that read it (the
-  predictions, the residuals and what follows from them, `weight_sum`) are
-  null with `withheld_reason` `inherited_label_window`, `summary()`'s new
+  predictions, the residuals and what follows from them, `weight_sum`)
+  are null with `withheld_reason` `inherited_label_window`, `summary()`'s new
   `label_window_inherited` is true, and `explain()` says why. The check is
   the window's own: once the later of the newest label time learned and the
   newest learned row's time at the save is `window_size` old, every row
@@ -253,8 +290,17 @@ functions or window operators, outside the `Moves:` grammar.
   this build (within 1e-12 on the release probe's window of 40, from every
   release from 1.5.0 to 2.1.0; the transition there is the first 22 rows of
   200). It costs one time a stream, about 25 to 40 bytes, written only
-  during the transition. Unwindowed `label_clock` banks and `embargo` banks
-  are unaffected.
+  during the transition. Under a `sigma` the window cuts, the residual
+  spread's window is keyed by label time in such a file too, and holds the
+  errors of the predictions served from the inherited window for a window
+  after they were served: `sigma`, `zscore`, `se_coef`, the conformal
+  interval's bounds, `conformal_p` and the `emit_selected` and
+  `emit_averaged` predictions, which read `sigma`, stay null, with the reason named, until
+  those have left too, up to a window more (the first 49 rows of 200 on the
+  probe's window of 40 with `emit_sigma`, the predictions standing from row
+  23), one more time a stream while it lasts; from then on every field is
+  within 1e-12 of a fresh run's. Unwindowed `label_clock` banks and
+  `embargo` banks are unaffected.
 
 - **`realized`, `power_variation`, a `marginal` with `window_lags=True`,
   `ewm_moments` with a lagged term, `corrchange`'s `"monitor"` and

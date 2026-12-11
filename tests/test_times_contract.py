@@ -1029,6 +1029,99 @@ def test_lassos_selection_scores_the_predictions_it_served(delay):
     assert checked > 200
 
 
+@pytest.mark.parametrize("window", [30.0, 7.0])
+@pytest.mark.parametrize("delay", ["none", "embargo", "label_clock"])
+def test_t4_sigma_is_the_spread_of_the_served_residuals_learned_and_inside_the_window(
+    delay, window
+):
+    """T4's shape for the residual spread (Fable, 2026-12-10, Q3): ``sigma``
+    on each row is the weighted root mean square of the served residuals
+    (``resid_y``) of the rows learned before it (``k <= p``) and under
+    ``window_size`` old at its own ``p``, each weighted
+    ``0.5 ** (age / half_life)``: the window the fit is read from, under
+    every delay. A row whose label comes once it has left the window is in
+    no window at any read, so it drops out by the age alone; a row served no
+    prediction has no residual. Where the window holds no residual, ``sigma``
+    is null, as the fit is where its window is empty. No ``min_weight`` and
+    no inflation gate, so every residual folded is one served."""
+    df = base()
+    hl = 25.0
+    spec = rp.spec.ewridge(
+        "m",
+        targets=["y"],
+        features=["x0"],
+        half_life=hl,
+        ridge=1.0,
+        min_weight=0.0,
+        max_error_inflation=1e300,
+        window_size=window,
+        emit_sigma=True,
+    )
+    out = unnest(fit([delayed(spec, delay)], df))
+    p, k = df["t"].to_numpy(), known(df, delay)
+    r, got = out["resid_y"].to_numpy(), out["sigma_y"].to_numpy()
+    idx = np.arange(len(p))
+    checked = empty = 0
+    for s in range(1, len(p)):
+        inside = (k <= p[s]) & (idx < s) & (p[s] - p < window) & np.isfinite(r)
+        if not inside.any():
+            assert np.isnan(got[s]), (s, got[s])
+            empty += 1
+            continue
+        a = 0.5 ** ((p[s] - p[inside]) / hl)
+        want = np.sqrt(np.sum(a * r[inside] ** 2) / np.sum(a))
+        assert got[s] == pytest.approx(want, rel=1e-9, abs=1e-12), (s, got[s], want)
+        checked += 1
+    # A window under two delays holds few rows: most are learned too late.
+    assert checked > (100 if window > 2 * D else 30), checked
+    if delay != "none" and window < 2 * D:
+        assert empty > 10
+
+
+@pytest.mark.parametrize("window", [30.0, 7.0])
+@pytest.mark.parametrize("delay", ["none", "embargo", "label_clock"])
+def test_t4_conformal_p_ranks_the_scores_learned_and_inside_its_window(delay, window):
+    """T4's shape for ``conformal_p`` (Fable, 2026-12-10, Q3): on each row,
+    ``(sum a_i [s_i >= s_t] + 1) / (sum a_i + 1)`` over the rows learned
+    before it (``k <= p``) and under ``conformal_p_window_size`` old at its
+    own ``p``, each weighted ``0.5 ** (age / half_life)`` by its own time,
+    where ``s = |resid| / sigma`` is each row's served score. A row whose
+    label comes late is held by its own time, not the time it is learned."""
+    df = base()
+    hl = 25.0
+    spec = rp.spec.ewridge(
+        "m",
+        targets=["y"],
+        features=["x0"],
+        half_life=hl,
+        ridge=1.0,
+        min_weight=0.0,
+        max_error_inflation=1e300,
+        emit_sigma=True,
+        emit_conformal_p=True,
+        conformal_p_window_size=window,
+    )
+    out = unnest(fit([delayed(spec, delay)], df))
+    p, k = df["t"].to_numpy(), known(df, delay)
+    r, sig = out["resid_y"].to_numpy(), out["sigma_y"].to_numpy()
+    got = out["conformal_p_y"].to_numpy()
+    score = np.abs(r) / sig
+    idx = np.arange(len(p))
+    checked = 0
+    for s in range(1, len(p)):
+        if not np.isfinite(score[s]):
+            continue
+        inside = (k <= p[s]) & (idx < s) & (p[s] - p < window) & np.isfinite(score)
+        if not inside.any():
+            assert np.isnan(got[s]), (s, got[s])
+            continue
+        a = 0.5 ** ((p[s] - p[inside]) / hl)
+        want = (np.sum(a * (score[inside] >= score[s])) + 1.0) / (np.sum(a) + 1.0)
+        assert got[s] == pytest.approx(want, rel=1e-9, abs=1e-12), (s, got[s], want)
+        checked += 1
+    assert checked > (100 if window > 2 * D else 30), checked
+
+
 def test_the_summary_counts_the_labels_that_came_after_their_row_left_the_window():
     """A row whose label comes when the row is ``window_size`` old or more
     is never learned (PLAN 670): counted in ``labels_outside_window``. A

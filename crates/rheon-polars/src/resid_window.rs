@@ -41,6 +41,36 @@ struct Spread {
 
 rheon_core::pack_fields!(Spread { w, var, n });
 
+impl Spread {
+    /// Take a late row's residuals `resid` at weight `w`, in this snapshot's
+    /// own frame ([`ResidWindow::absorb_late`]): each slot with a residual
+    /// folds it as the stream's spread does, and counts it. A weight of 0
+    /// (hard rule 9), or one not a number, changes nothing.
+    fn absorb(&mut self, resid: &[f64], w: f64) {
+        if w <= 0.0 || w.is_nan() {
+            return;
+        }
+        for (slot, ((ws, var), &r)) in self
+            .w
+            .iter_mut()
+            .zip(self.var.iter_mut())
+            .zip(resid)
+            .enumerate()
+        {
+            if !r.is_finite() {
+                continue;
+            }
+            let w_new = *ws + w;
+            *var = (*ws * *var + w * r * r) / w_new;
+            *ws = w_new;
+            // A snapshot written before the counts holds none.
+            if let Some(n) = self.n.get_mut(slot) {
+                *n += 1;
+            }
+        }
+    }
+}
+
 /// The spread before a learned row, decayed to it by `lam`, as a view that
 /// writes a [`Spread`]'s words straight from the stream's own
 /// ([`rheon_core::Offer`]).
@@ -190,14 +220,18 @@ impl ResidWindow {
         if self.rows.len() != w.len() {
             self.rows = vec![0; w.len()];
         }
-        let rows = &self.rows;
-        self.snaps
-            .learn_decayed(&mut self.clock, d_clock, &[lam], || SpreadOf {
-                w,
-                var,
-                n: rows,
-                lam,
-            });
+        if self.snaps.next_is_late() {
+            self.absorb_late(lam, resid, weight);
+        } else {
+            let rows = &self.rows;
+            self.snaps
+                .learn_decayed(&mut self.clock, d_clock, &[lam], || SpreadOf {
+                    w,
+                    var,
+                    n: rows,
+                    lam,
+                });
+        }
         if weight > 0.0 {
             for (n, r) in self.rows.iter_mut().zip(resid) {
                 if r.is_finite() {
@@ -205,6 +239,24 @@ impl ResidWindow {
                 }
             }
         }
+    }
+
+    /// A late row ([`rheon_core::Snapshots::next_is_late`]): under
+    /// `label_clock` a row whose label came after younger rows were learned
+    /// is keyed by its own time (Fable 2026-12-10, Q3), as the model's
+    /// window keys it (PLAN 670), so the window holds its residual exactly
+    /// while the row is younger than the window. It takes no snapshot of its
+    /// own (but on an every-row ring, as the model's does) and moves no
+    /// clock; each snapshot younger than it takes its residual as the step
+    /// folds it, `w' = W + w/f`, `var' = (W var + (w/f) r²)/w'`, with `f`
+    /// the factor the snapshot is decayed forward by, and counts it. Out of
+    /// [`Self::learn`] and cold, so a row learned in order pays one test.
+    #[cold]
+    #[inline(never)]
+    fn absorb_late(&mut self, lam: f64, resid: &[f64], weight: f64) {
+        self.snaps.absorb_late(&[lam], |snap, f| {
+            snap.absorb(resid, weight / f[0]);
+        });
     }
 
     /// Whether this ring's snapshots and counts are `n_slots` wide: a file
@@ -354,6 +406,76 @@ mod tests {
                 _ => assert_eq!(got, None, "the last row's residual {last:?}"),
             }
         }
+    }
+
+    /// Fable 2026-12-10, Q3: rows learned out of their own order, as under
+    /// `label_clock`, each keyed by its own time, read the spread of the
+    /// residuals learned and younger than the window, by their own times,
+    /// summed directly. A row learned after a younger one is late
+    /// ([`rheon_core::Snapshots::next_is_late`]): no step, its weight
+    /// discounted by how much older it is, as the stream hands it; one
+    /// learned once it is a window old is in no reading.
+    #[test]
+    fn rows_learned_out_of_order_are_held_by_their_own_time() {
+        let (h, window) = (7.0, 10.0);
+        let decay = Decay::Halflife(h);
+        let mut ring =
+            ResidWindow::new(window, Cadence::EVERY_ROW, WindowClosed::Right, None).unwrap();
+        let (mut w, mut var) = (vec![0.0], vec![0.0]);
+        let mut learned: Vec<(f64, f64)> = Vec::new();
+        let mut newest: Option<f64> = None;
+        let mut late_rows = 0;
+        // Each row at `t = i`, learned in the order of its label time
+        // `t + delay`, the delays unequal so rows overtake one another.
+        let mut order: Vec<(f64, f64, f64)> = (0..80u32)
+            .map(|i| {
+                let t = f64::from(i);
+                let delay = [1.0, 6.0, 2.0, 13.0, 3.0][i as usize % 5];
+                (
+                    t + delay,
+                    t,
+                    f64::from(i % 7) - 3.0 + if i == 40 { 25.0 } else { 0.0 },
+                )
+            })
+            .collect();
+        order.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        for (_, t, r) in order {
+            let (d, age) = match newest {
+                Some(n) if t >= n => (t - n, 0.0),
+                Some(n) => (0.0, n - t),
+                None => (0.0, 0.0),
+            };
+            let now = newest.map_or(t, |n| n.max(t));
+            late_rows += usize::from(age > 0.0);
+            let (lam, weight) = (decay.factor(d), decay.factor(age));
+            ring.learn(d, Some(Stamp::from(t)), lam, (&w, &var), (&[r], weight));
+            let w_new = lam * w[0] + weight;
+            var[0] = (lam * w[0] * var[0] + weight * r * r) / w_new;
+            w[0] = w_new;
+            newest = Some(now);
+            learned.push((t, r));
+            let (mut num, mut den) = (0.0, 0.0);
+            for &(ti, ri) in learned.iter().filter(|(ti, _)| now - ti < window) {
+                let a = decay.factor(now - ti);
+                num += a * ri * ri;
+                den += a;
+            }
+            let got = ring.inside(decay, 0, w[0], var[0]);
+            if den == 0.0 {
+                assert_eq!(got, None, "nothing inside at {now}");
+                continue;
+            }
+            let want = num / den;
+            let got = got.unwrap_or_else(|| panic!("a spread at {now}"));
+            assert!(
+                (got - want).abs() <= 1e-10 * want,
+                "at {now}, row {t}: {got} vs {want}"
+            );
+        }
+        assert!(
+            late_rows > 20,
+            "the fixture: rows learned late, {late_rows}"
+        );
     }
 
     /// The ring's reading is the spread of the residuals inside the window,

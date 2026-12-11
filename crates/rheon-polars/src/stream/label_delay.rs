@@ -299,6 +299,10 @@ pub(super) struct Inherited {
     pub(super) newest: Stamp,
     pub(super) window: f64,
     pub(super) edge: rheon_core::WindowClosed,
+    /// [`Persisted::label_inherited_served`]: under a spec whose residual
+    /// spread is cut where the window is, the newest row the earlier
+    /// version served.
+    pub(super) served: Option<Stamp>,
 }
 
 impl Inherited {
@@ -306,6 +310,50 @@ impl Inherited {
     /// the comparison the window trims by.
     pub(super) fn holds_at(&self, now: Option<Stamp>) -> bool {
         now.is_some_and(|now| !self.edge.has_left(now, self.newest, self.window))
+    }
+
+    /// Whether the residual spread's window read at `now` can still hold a
+    /// residual served off an inherited fit (Fable 2026-12-10, Q3; the user,
+    /// 2026-12-11): one the earlier version served, at or before `served`,
+    /// or one served while the fit's window held an inherited entry
+    /// ([`Self::holds_at`] at its own read), less than a window past
+    /// `newest`, so less than two windows before `now`. False under a spec
+    /// with no such spread. The condition itself, never a count of rows.
+    pub(super) fn holds_spread_at(&self, now: Option<Stamp>) -> bool {
+        let (Some(served), Some(now)) = (self.served, now) else {
+            return false;
+        };
+        !self.edge.has_left(now, self.newest, 2.0 * self.window)
+            || !self.edge.has_left(now, served, self.window)
+    }
+}
+
+/// A row whose residual spread's window still holds an inherited entry
+/// ([`Inherited::holds_spread_at`]): its conformal interval
+/// (`pred ± m · sigma`, every level's bounds, `block` rows of slots each,
+/// three blocks a level) and its `conformal_p` (`|resid| / sigma` ranked)
+/// null at row `ri` of `n_rows`, as `sigma` is. Their coverage and scores
+/// are of past intervals and stand. Cold: only a transition reaches it.
+#[cold]
+#[inline(never)]
+pub(super) fn withhold_spread_reads(
+    conformal: &mut [f64],
+    conformal_p: &mut [f64],
+    ri: usize,
+    n_rows: usize,
+    block: usize,
+) {
+    if block > 0 {
+        for level in conformal.chunks_exact_mut(3 * block) {
+            for slot in 0..block / n_rows.max(1) {
+                let at = slot * n_rows + ri;
+                level[at] = f64::NAN;
+                level[block + at] = f64::NAN;
+            }
+        }
+    }
+    for slot in 0..conformal_p.len() / n_rows.max(1) {
+        conformal_p[slot * n_rows + ri] = f64::NAN;
     }
 }
 
@@ -319,6 +367,7 @@ impl Stream {
             newest,
             window,
             edge,
+            served: self.persisted.label_inherited_served,
         })
     }
 
@@ -350,6 +399,17 @@ impl Stream {
             Some((at, _)) => Some(at),
             None => here(&self.persisted.clock),
         };
+        // The residual spread's window keyed residuals by when they were
+        // learned in such a file too, and holds the errors of the
+        // predictions that version served, up to the stream's clock at the
+        // save.
+        let served = self
+            .persisted
+            .resid_win
+            .iter()
+            .any(Option::is_some)
+            .then(|| here(&self.persisted.clock))
+            .flatten();
         self.persisted.label_inherited = match (by_label, by_row) {
             (Some(a), Some(b)) => Some(if a.cmp_span(b, 0.0) == std::cmp::Ordering::Less {
                 b
@@ -358,6 +418,11 @@ impl Stream {
             }),
             (a, b) => a.or(b),
         };
+        self.persisted.label_inherited_served = self
+            .persisted
+            .label_inherited
+            .and_then(|newest| served.or(Some(newest)))
+            .filter(|_| self.persisted.resid_win.iter().any(Option::is_some));
         Ok(())
     }
 
@@ -368,8 +433,10 @@ impl Stream {
         if let Some(i) = self.inherited(spec)
             && last.is_some()
             && !i.holds_at(last)
+            && !i.holds_spread_at(last)
         {
             self.persisted.label_inherited = None;
+            self.persisted.label_inherited_served = None;
         }
     }
 }

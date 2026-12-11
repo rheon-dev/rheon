@@ -58,6 +58,9 @@ EXCEPTIONS = {
     # crosses on its first row instead of its third (task 278, batch 17;
     # the `spec` diagnostics table says so). Its fit does not move.
     "ridge_diag": "sigma reads down to ewridge's own floor of a row per unknown, a weight",
+    # `ridge_diag`'s, on a window under `label_clock`: its `sigma` folds the
+    # predictions `min_weight` withholds the same way.
+    "ridge_label_window_sigma": "ridge_diag's: sigma reads down to ewridge's floor, a weight",
     # Its measures are sums of the returns at their weights, and the tests'
     # count of returns is the returns' weight: a weight counts its return
     # that many times (the builder's docs say so).

@@ -352,6 +352,14 @@ WORKLOAD: list[tuple[str, str, dict, list[str]]] = [
         dict(FIT, window_size=40.0, label_clock="t_label"),
         [],
     ),
+    # The same, with the residual spread, which the window cuts too: under
+    # `label_clock` a residual is held by its row's own clock.
+    (
+        "ridge_label_window_sigma",
+        "ewridge",
+        dict(FIT, window_size=40.0, label_clock="t_label", emit_sigma=True, emit_zscore=True),
+        [],
+    ),
     ("ridge_origin", "ewridge", dict(FIT, fit_intercept=False, standardize=False), []),
     (
         "ridge_session",

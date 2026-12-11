@@ -721,6 +721,12 @@ pub struct Persisted {
     /// bytes, written only during the transition.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label_inherited: Option<Stamp>,
+    /// With [`Self::label_inherited`], under a `sigma` the window cuts: the
+    /// stream's clock at the save, the newest row the earlier version
+    /// served ([`label_delay::Inherited::holds_spread_at`]). One stamp a
+    /// stream, written only during the transition.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label_inherited_served: Option<Stamp>,
 }
 
 fn is_zero_u64(v: &u64) -> bool {
@@ -1690,6 +1696,7 @@ impl Stream {
                 labels_dropped: 0,
                 labels_outside_window: 0,
                 label_inherited: None,
+                label_inherited_served: None,
             },
             min_weight: gate_floors(spec),
             models,
@@ -4105,15 +4112,18 @@ fn run_instance(
         // is keyed by the row's own clock, not the decayed one every model's
         // window ages with (review 584 M17-1), so a gap past `gap_cap`, a
         // session step and a reset leave its window on the clock's values.
-        let stamp = if is_audit {
-            plan.stamp.and(raw_stamp(plan.clock))
-        } else if row_keyed && plan.ri == usize::MAX && plan.pending != usize::MAX {
-            // A row released under `label_clock` enters the model's window
-            // at its own time (PLAN 670); `plan.stamp`, the time it is
-            // learned, keys the diagnostics' rings, which take rows in order.
+        // Under `label_clock` a released row enters the model's window, the
+        // spread's and `conformal_p`'s ring at its own time (PLAN 670; Q3);
+        // `plan.stamp` stamps the reads and the learn-order recursions.
+        let own_stamp = if row_keyed && plan.ri == usize::MAX && plan.pending != usize::MAX {
             released[plan.pending].stamp
         } else {
             plan.stamp
+        };
+        let stamp = if is_audit {
+            plan.stamp.and(raw_stamp(plan.clock))
+        } else {
+            own_stamp
         };
         if plan.reset {
             inst.scratch.read_copy = None;
@@ -4696,6 +4706,12 @@ fn run_instance(
         // and the window's weight with it (below). The model has learned
         // the row as ever.
         let inherited_hold = inst.inherited.is_some_and(|i| i.holds_at(plan.stamp));
+        // The spread holds errors served off such a fit a window longer:
+        // `sigma` and its readers are withheld while it can (2026-12-11).
+        let spread_hold = inherited_hold
+            || inst
+                .inherited
+                .is_some_and(|i| i.holds_spread_at(plan.stamp));
         if inherited_hold {
             keep_ungated(keep, &mut kept, &mut sc.ungated, &step.pred);
             step.pred.fill(f64::NAN);
@@ -5087,7 +5103,7 @@ fn run_instance(
                     // a positive weight (task 217).
                     ring.get_mut().learn(
                         d_clock,
-                        plan.stamp,
+                        own_stamp,
                         lam,
                         (inst.resid_w.as_slice(), inst.resid_var.as_slice()),
                         (spread_r.as_slice(), w),
@@ -5127,8 +5143,14 @@ fn run_instance(
                 }
             }
             if !inst.o_sigma.is_empty() {
+                // Withheld in the spread's transition (exception 58).
                 for (slot, (&s, &z)) in sc.sig.iter().zip(sc.zs.iter()).enumerate() {
                     let at = slot * n_rows + ri;
+                    let (s, z) = if spread_hold {
+                        (f64::NAN, f64::NAN)
+                    } else {
+                        (s, z)
+                    };
                     inst.o_sigma[at] = s;
                     inst.o_resid_z[at] = z;
                 }
@@ -5340,7 +5362,18 @@ fn run_instance(
                     .and_then(|u| u.shown_sigma.as_deref()),
                 (emit, learn),
                 (d_clock, score_d, plan.stamp, w),
+                // Under `label_clock`, at the row's own time and weight.
+                row_keyed.then_some((own_stamp, w_own)),
                 inst.notified,
+            );
+        }
+        if emit && spread_hold {
+            label_delay::withhold_spread_reads(
+                inst.o_conformal,
+                inst.o_conformal_p,
+                ri,
+                n_rows,
+                block,
             );
         }
 
@@ -5432,7 +5465,7 @@ fn run_instance(
                 };
             }
             inst.o_settled[ri] = settled;
-            inst.o_reason[ri] = if inherited_hold {
+            inst.o_reason[ri] = if spread_hold {
                 REASON_INHERITED
             } else {
                 reason
@@ -5611,7 +5644,8 @@ fn run_instance(
                 }
             }
             if inst.spec.emit_se_coef {
-                inst.o_se_coef[ri] = fit.coef_variance().map(|v| {
+                // Scaled by `sigma`: withheld with it.
+                inst.o_se_coef[ri] = fit.coef_variance().filter(|_| !spread_hold).map(|v| {
                     let (per, over_noise) = match v {
                         CoefVariance::PerNoise(per) => (per, true),
                         CoefVariance::Absolute(per) => (per, false),
