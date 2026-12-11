@@ -112,7 +112,7 @@ fn stamped_pass_inner<M: OnlineModel>(name: &str, make: impl Fn() -> M, n_eff_of
             let (stamp, d) = clock.at(i);
             if STAMPED_SAVES.contains(&i) {
                 let bytes = rmp_serde::to_vec_named(&m.state()).unwrap();
-                copies.push(M::restore(&rmp_serde::from_slice(&bytes).unwrap()).unwrap());
+                copies.push(M::restore(&rheon_testkit::decode_state(&bytes).unwrap()).unwrap());
             }
             clock.hand(&mut m, stamp);
             let p = m.predict_reported(x, y, d);

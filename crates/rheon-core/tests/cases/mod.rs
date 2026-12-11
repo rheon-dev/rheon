@@ -1354,7 +1354,7 @@ pub fn restored_from_64<M: OnlineModel>(m: M) -> M {
     old(&mut v);
     let mut out = Vec::new();
     rmpv::encode::write_value(&mut out, &v).unwrap();
-    let s: State = rmp_serde::from_slice(&out).unwrap();
+    let s: State = rheon_testkit::decode_state(&out).unwrap();
     M::restore(&s).expect("a fresh state as 64 wrote it restores")
 }
 
@@ -7795,7 +7795,7 @@ pub fn named(s: &State) -> Vec<u8> {
 
 /// `bytes` decoded and restored as `case`'s model, or why not.
 pub fn load(case: &Case, bytes: &[u8]) -> Result<Box<dyn Run>, String> {
-    let s: State = rmp_serde::from_slice(bytes).map_err(|e| format!("decoding: {e}"))?;
+    let s: State = rheon_testkit::decode_state(bytes).map_err(|e| format!("decoding: {e}"))?;
     (case.restore)(&s)
 }
 

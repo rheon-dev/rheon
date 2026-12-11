@@ -154,6 +154,38 @@ pytest_or_none() {
 
 step "cargo fmt"   cargo fmt --all -- --check
 step "cargo clippy" cargo clippy --workspace --all-targets --locked -- -D warnings
+# Before the first `uv run`, which re-locks by default and would rewrite a
+# stale uv.lock before the check could see it.
+step "uv lock"      uv lock --check
+step "ruff format"  uv run ruff format --check .
+step "ruff check"   uv run ruff check .
+step "mypy"         uv run mypy
+# The extension MUST be rebuilt before pytest. `uv run pytest` re-syncs the
+# project but does not reliably pick up a Rust change, so without this the
+# Python suite can silently test a stale binary -- which once made a working
+# feature look like a no-op, because both branches of the comparison ran the
+# same old code.
+#
+# It builds beside the Rust tests rather than after them. Its build is a
+# chain of three crates each compiled whole, thin LTO and one codegen
+# unit, so it keeps about one core busy for its length: 586 s of wall time
+# for 1,400 s of CPU, cold, where rheon-core, rheon-polars and rheon-py
+# took 55, 291 and 216 s one after another (`--timings`, macOS arm64,
+# 2026-12-11, PLAN 592). Run after the Rust tests it added its whole length
+# to the gate (462 s of 1,919 at 47f024631); beside them it costs a core.
+# The release and test-opt builds lock separate directories of target/:
+# run side by side after an edit to rheon-polars, each waited only on
+# cargo's package cache, for a moment at the start, and the Rust tests'
+# build took 333 s while the extension's took 592 (load 13 to 26).
+# `--serial` keeps the old order.
+maturin=(uv run maturin develop --release -m crates/rheon-py/Cargo.toml)
+maturin_log="target/gate-maturin.log"
+if [ -z "$serial" ]; then
+    mkdir -p target
+    maturin_start=$SECONDS
+    "${maturin[@]}" >"$maturin_log" 2>&1 &
+    maturin_pid=$!
+fi
 # rheon-py is left out: it has no Rust tests, and with it in the build every
 # test binary links libpython (.github/workflows/ci.yml says why that fails).
 # `--locked` on every cargo step, as CI's: without it cargo re-resolves a
@@ -175,18 +207,20 @@ if [ -n "$nextest" ]; then
 else
     step "cargo test"   cargo test --profile "$test_profile" --workspace --exclude rheon-py --locked ${cargo_tier[@]+"${cargo_tier[@]}"}
 fi
-# Before the first `uv run`, which re-locks by default and would rewrite a
-# stale uv.lock before the check could see it.
-step "uv lock"      uv lock --check
-step "ruff format"  uv run ruff format --check .
-step "ruff check"   uv run ruff check .
-step "mypy"         uv run mypy
-# The extension MUST be rebuilt before pytest. `uv run pytest` re-syncs the
-# project but does not reliably pick up a Rust change, so without this the
-# Python suite can silently test a stale binary -- which once made a working
-# feature look like a no-op, because both branches of the comparison ran the
-# same old code.
-step "maturin develop" uv run maturin develop --release -m crates/rheon-py/Cargo.toml
+if [ -n "$serial" ]; then
+    step "maturin develop" "${maturin[@]}"
+else
+    printf '%-22s' "maturin develop"
+    if wait "$maturin_pid"; then
+        echo "OK ($((SECONDS - maturin_start)) s, beside the Rust tests)"
+    else
+        echo "FAILED ($((SECONDS - maturin_start)) s, beside the Rust tests)"
+        failed+=("maturin develop")
+        diagnostics+="
+--- maturin develop ---
+$(tail -25 "$maturin_log" | sed 's/^/    /')"
+    fi
+fi
 if [ -n "$serial" ]; then
     step "pytest"       uv run pytest -q ${pytest_tier[@]+"${pytest_tier[@]}"}
 else

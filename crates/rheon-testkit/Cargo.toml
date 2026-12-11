@@ -1,0 +1,19 @@
+[package]
+name = "rheon-testkit"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Tests only: the decoding of a model's state, compiled once for every test binary of rheon-core."
+
+# Ships in nothing: rheon-core's integration tests are its one user, as a
+# dev-dependency, so nothing in the wheel or the command line links it.
+publish = false
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[dependencies]
+rheon-core.workspace = true
+rmp-serde.workspace = true
