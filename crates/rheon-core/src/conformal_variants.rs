@@ -778,10 +778,25 @@ impl ConformalPRing {
         if self.over.is_some() {
             return;
         }
-        let now = stamp.unwrap_or_else(|| self.place.peek(d_clock));
+        // A row older than the newest place (under `label_clock`, a row
+        // whose label came after younger rows were learned) is held by its
+        // own time, in its place among the entries, and leaves the place
+        // where it stands: the window expires at the newest place, which
+        // every later read is at or past, and a row already outside it
+        // there is stored nowhere.
+        let late = match (stamp, self.place.last()) {
+            (Some(s), Some(last)) => s.cmp_span(last, 0.0) == Ordering::Less,
+            _ => false,
+        };
+        let now = match (late, self.place.last()) {
+            (true, Some(last)) => last,
+            _ => stamp.unwrap_or_else(|| self.place.peek(d_clock)),
+        };
+        let scored =
+            a_t.is_finite() && a_t >= 0.0 && !(late && stamp.is_some_and(|s| self.expired(now, s)));
         let drop_count = match self.window {
             ConformalPWindow::Rows(max_n) => {
-                if a_t.is_finite() && a_t >= 0.0 && self.entries.len() >= max_n {
+                if scored && self.entries.len() >= max_n {
                     self.entries.len() - max_n + 1
                 } else {
                     0
@@ -793,7 +808,7 @@ impl ConformalPRing {
                 .take_while(|e| self.expired(now, e.stamp))
                 .count(),
         };
-        let add_one = usize::from(a_t.is_finite() && a_t >= 0.0);
+        let add_one = usize::from(scored);
         let projected_len = self.entries.len() - drop_count + add_one;
         let with_bytes = Self::bytes_for(projected_len);
         let cap_bytes = self.cap_bytes;
@@ -809,16 +824,21 @@ impl ConformalPRing {
         for _ in 0..drop_count {
             self.entries.pop_front();
         }
-        if let Some(s) = stamp {
+        if let Some(s) = stamp.filter(|_| !late) {
             self.place.hand(s);
         }
         let stepped = self.place.step(d_clock);
         if add_one > 0 {
-            self.entries.push_back(ConformalPEntry {
+            let entry = ConformalPEntry {
                 score: a_t,
-                stamp: stepped,
+                stamp: stamp.filter(|_| late).unwrap_or(stepped),
                 weight: w,
-            });
+            };
+            if late {
+                self.insert_late(entry);
+            } else {
+                self.entries.push_back(entry);
+            }
             let bytes = Self::bytes_for(self.entries.len());
             let mut hc = HeldCap {
                 over: &mut self.over,
@@ -827,6 +847,19 @@ impl ConformalPRing {
             };
             hc.note(bytes, cap_bytes);
         }
+    }
+
+    /// A late row's entry, after every entry at or before its stamp: the
+    /// entries stay in order of their stamps, as expiry reads them from the
+    /// front. Out of [`Self::push`] and cold, so a row pushed in order pays
+    /// one comparison.
+    #[cold]
+    #[inline(never)]
+    fn insert_late(&mut self, entry: ConformalPEntry) {
+        let at = self
+            .entries
+            .partition_point(|e| e.stamp.cmp_span(entry.stamp, 0.0) != Ordering::Greater);
+        self.entries.insert(at, entry);
     }
 
     /// Default ring budget for a single-slot spec.
@@ -1041,6 +1074,69 @@ mod tests {
         }
         let want = (ge + 1.0) / (tot + 1.0);
         assert!((got - want).abs() < 1e-15, "{got} vs {want}");
+    }
+
+    /// Fable 2026-12-10, Q3: a row pushed after younger ones (under
+    /// `label_clock`, a row whose label came late) is held by its own
+    /// stamp, in its place, at its own weight: the p-value at each read is
+    /// the direct sum over the rows pushed, by their own times, younger than
+    /// the window there; the entries stay in order and the place does not
+    /// step back; a row already outside the window at the newest place is
+    /// stored nowhere.
+    #[test]
+    fn a_late_row_is_held_by_its_own_time() {
+        let (span, hl) = (10.0, 6.0);
+        let dec = Decay::Halflife(hl);
+        let window = ConformalPWindow::Clock {
+            span,
+            span_ns: None,
+        };
+        let mut ring = ConformalPRing::new(window, DEFAULT_STATE_BYTES);
+        let mut pushed: Vec<(f64, f64, f64)> = Vec::new();
+        let mut newest: Option<f64> = None;
+        let mut late = 0;
+        // Each row at `t = i`, pushed in the order of `t + delay`.
+        let mut order: Vec<(f64, f64, f64, f64)> = (0..60u32)
+            .map(|i| {
+                let t = f64::from(i);
+                let delay = [1.0, 6.0, 2.0, 13.0, 3.0][i as usize % 5];
+                let score = f64::from((i * 7) % 11) / 4.0;
+                (t + delay, t, score, 0.5 + f64::from(i % 3))
+            })
+            .collect();
+        order.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        for (_, t, score, w) in order {
+            let d = newest.map_or(0.0, |n: f64| (t - n).max(0.0));
+            late += usize::from(newest.is_some_and(|n| t < n));
+            ring.push(score, d, Some(Stamp::from(t)), w);
+            let now = newest.map_or(t, |n| n.max(t));
+            newest = Some(now);
+            if now - t < span {
+                pushed.push((t, score, w));
+            }
+            assert!(ring.matches_shape(&ConformalPRing::new(window, DEFAULT_STATE_BYTES)));
+            assert_eq!(ring.place.last(), Some(Stamp::from(now)));
+            for a_t in [0.3, 1.0, 2.2] {
+                let (mut ge, mut tot) = (0.0, 0.0);
+                for &(ti, si, wi) in pushed.iter().filter(|(ti, ..)| now - ti < span) {
+                    let om = wi * dec.factor(now - ti);
+                    tot += om;
+                    if si >= a_t {
+                        ge += om;
+                    }
+                }
+                let got = ring.p_value_at(a_t, 0.0, Some(Stamp::from(now)), dec, 1.0);
+                let want = (ge + 1.0) / (tot + 1.0);
+                let got = got.unwrap_or_else(|| panic!("a p-value at {now}"));
+                assert!((got - want).abs() < 1e-14, "at {now}: {got} vs {want}");
+            }
+        }
+        assert!(late > 20, "the fixture: rows pushed late, {late}");
+        assert!(
+            ring.len() < 20,
+            "the rows past the window are gone: {}",
+            ring.len()
+        );
     }
 
     /// The test row enters at its own weight, so scaling every weight by

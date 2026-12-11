@@ -1366,7 +1366,10 @@ fn regenerate_when_asked() {
     }
     let dir = dir();
     std::fs::create_dir_all(&dir).unwrap();
-    let all = kinds();
+    // Every kind, the root's: this module's own `kinds` are only the ones
+    // whose cases live here, and named alone they made every other
+    // fixture look gone, so `PRINT_STATE_FIXTURES=1` removed them.
+    let all = super::kinds();
     let named = named_fixtures();
     if let Some(names) = &named {
         let unknown: Vec<&String> = names
@@ -1556,7 +1559,7 @@ fn the_committed_fixtures_are_what_this_build_writes() {
         return;
     }
     let mut stale = Vec::new();
-    for kind in &kinds() {
+    for kind in &super::kinds() {
         let file = format!("{}.rs", kind.name);
         let f = frozen::ALL
             .iter()

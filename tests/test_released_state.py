@@ -147,6 +147,7 @@ PARAMETER_INTRODUCED = {
     "hmm_factor": "2.1.0",
     "huber_refit_span": "2.1.0",
     "ridge_label_window": "1.5.0",
+    "ridge_label_window_sigma": "1.5.0",
 }
 
 
@@ -683,9 +684,21 @@ DECLARED.update(
 #: window's 40 clock units well short of a quarter of the stream. A release's
 #: own continuation keeps its label-time window for good, so it is no
 #: reference here (0.88 in `pred_y` at the stream's end).
-LABEL_WINDOW: frozenset[str] = frozenset({"ridge_label_window"})
-#: The fields of a `LABEL_WINDOW` spec that read its window, by prefix.
-LABEL_WINDOW_FIT = ("pred_", "resid_", "weight_sum")
+LABEL_WINDOW: frozenset[str] = frozenset({"ridge_label_window", "ridge_label_window_sigma"})
+#: The fields of a `LABEL_WINDOW` spec that read its window, by prefix: the
+#: fit's, and the residual spread's (`LABEL_WINDOW_SPREAD`), which is cut
+#: where the fit is and, in such a file, keyed by label time too (the
+#: exception as the user widened it, 2026-12-11; Fable's answer of
+#: 2026-12-10, Q3).
+LABEL_WINDOW_FIT = ("pred_", "resid_", "weight_sum", "sigma_", "zscore_")
+#: The spread's fields. A residual is the error of the prediction served, so
+#: the spread holds the errors of the predictions served off the inherited
+#: fit (by the release before the save, and while the fit's window held an
+#: inherited entry) for a window after they were served: its fields are
+#: withheld on every row withheld as inherited, a run up to a window longer
+#: than the fit's, under half the stream. The fit's own fields stand on the
+#: rows past their own run, this build's own there.
+LABEL_WINDOW_SPREAD = ("sigma_", "zscore_")
 #: The reason a transition's rows are withheld with.
 LABEL_WINDOW_REASON = "inherited_label_window"
 DECLARED.update(
@@ -726,9 +739,10 @@ def _label_window(mine: pl.DataFrame, ours: pl.DataFrame, name: str, version: st
     # rows through the stream's last withheld row (a group's own may end
     # sooner, and match this build's own from there).
     run = int(np.flatnonzero(held)[-1]) + 1 if held.any() else 0
+    spread = any(c.split(".", 1)[-1].startswith(LABEL_WINDOW_SPREAD) for c in ours.columns)
     if run == 0:
         out.append(f"{name}: no row withheld, so nothing was inherited")
-    elif run >= mine.height // 4:
+    elif run >= mine.height // (2 if spread else 4):
         out.append(f"{name}: the transition runs to row {run}")
     for c in ours.columns:
         field = c.split(".", 1)[-1]
@@ -752,9 +766,15 @@ def _label_window(mine: pl.DataFrame, ours: pl.DataFrame, name: str, version: st
             continue
         # A row of the transition is withheld, or its group's transition
         # has ended and it is this build's own.
-        bad = (~_withheld_float(mine[c]) & (gap > GOLDEN))[:run]
-        if held.any() and not _withheld_float(mine[c])[held].all():
-            out.append(f"{c} is not withheld on a row withheld as inherited")
+        withheld = _withheld_float(mine[c])
+        bad = (~withheld & (gap > GOLDEN))[:run]
+        # Under a spread the fit's fields are withheld on a leading run of
+        # its own, and every row withheld as inherited withholds the spread.
+        if field.startswith(LABEL_WINDOW_SPREAD) or not spread:
+            if held.any() and not withheld[held].all():
+                out.append(f"{c} is not withheld on a row withheld as inherited")
+        elif held.any() and not withheld[np.flatnonzero(held)[0]]:
+            out.append(f"{c} is not withheld on the first row withheld as inherited")
         if bad.any():
             out.append(f"{c} parts from this build's own on row {int(np.flatnonzero(bad)[0])}")
         after = gap[run:]

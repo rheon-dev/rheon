@@ -83,7 +83,10 @@ const KINDS: &[(&str, &str, &str)] = &[
     (
         "ewridge_windowed",
         r#"{"type": "ewridge", "window_size": 25.0}"#,
-        r#""targets": ["y"], "features": ["x0"], "half_life": 50.0, "min_weight": 2.0"#,
+        // The residual diagnostics that read the spread's window (`sigma`,
+        // `zscore`, the conformal band): its boundary is the fit's, the rows
+        // learned by their own time (Fable 2026-12-10, Q3).
+        r#""targets": ["y"], "features": ["x0"], "half_life": 50.0, "min_weight": 2.0, "emit_sigma": true, "emit_zscore": true, "conformal": 0.9"#,
     ),
     (
         "ftrl",

@@ -1449,8 +1449,9 @@ or rows it holds, keyed by label time, and trims them as if those stamps
 were row times. A snapshot holds sums, not the row times of the rows in it,
 so it cannot be re-keyed. While the window still holds an inherited entry,
 every field that reads the window (`pred`, `resid`, `weight_sum`, the
-per-target weights, and the fit fields that read it) is withheld as null
-with `withheld_reason` `inherited_label_window`; `summary()`'s
+per-target weights, the fit fields that read it, and, as the user widened
+it on 2026-12-11, the fields that read the residual spread's window, below)
+is withheld as null with `withheld_reason` `inherited_label_window`; `summary()`'s
 `label_window_inherited` is true and `explain()` adds a line saying why.
 Rows go on being learned throughout, keyed by row time. The guard is the
 condition itself, never a row count: on load the bank stores, per stream,
@@ -1483,6 +1484,55 @@ and were regenerated (`PRINT_STATE_FIXTURES=1`); a case,
 window of 16 under a `label_clock` of unequal delays, and an `ewridge`
 with a coarse cadence), freezes `labels_outside_window` non-zero and a
 window's `newest_learned` set.
+
+Widened by the user on 2026-12-11 (Fable's answer of 2026-12-10, Q3; PLAN
+670's follow-up): under `label_clock` the residual spread's window (`sigma`)
+and `conformal_p`'s ring now hold a residual by its row's own time, where
+they took it at the time it was learned, so a file of 2.1.0 or earlier keyed
+the spread's window by learn time too; it holds snapshots of sums and cannot
+be re-keyed either. While the fit's transition lasts, the fields that read
+the spread's window at a row are withheld with the fit's. Found by grepping
+`pre_row_sigma` and the conformal reads: `sigma_*` and `zscore_*`;
+`se_coef` (`sigma` times each coefficient's variance per unit noise); the
+conformal interval's `lo_*` and `hi_*` at every level (`pred ± m · sigma`);
+`conformal_p_*` (`|resid| / sigma` ranked in its ring); and the
+predictions `emit_selected` and `emit_averaged` choose or weigh by the
+emitted `sigma`, null where every slot's is. Measured on the
+probe, holding them to the fit's own transition was not enough: a residual
+is the error of the prediction served, and the predictions the release
+served before the save, and the ones served (withheld, but folded into the
+spread as a gate's are) while the fit's window still held an inherited
+entry, are a fit's a fresh run never had, so `sigma_y` parted from this
+build's own by 0.11 for a window after the fit's transition ended. So the
+spread's transition is its own condition: the fields above stay withheld,
+with the reason named and the prediction standing, while the spread's
+window read at the row can still hold such a residual, one served at or
+before the stream's clock at the save, or less than a window past the
+fit's inherited stamp, so less than two windows before the row. The load
+keeps the stream's clock at the save in `Persisted::label_inherited_served`
+(one stamp a stream, serde default, written only during the transition, and
+only under a spec with a spread's window); the first fitted chunk past both
+conditions clears both fields. Not withheld: the coverage and interval
+scores (states of past intervals) and the recursions that take rows in the
+order they are learned and read `sigma` as they learn (the drift detectors'
+scale, the conformal multipliers), which keep no window to wait out; nor
+`conformal_p`'s ring under a spec with no model window, which a file of
+2.1.0 holds at learn-time stamps and discounted weights and which this
+build reads as 2.1.0 read them until each entry leaves the ring, the new
+entries beside them at their rows' own times. None of those is promised
+within 1e-12 of this build's own, since each carries the first half's
+`sigma`. The probe's `ridge_label_window_sigma` (`ridge_label_window` with
+`emit_sigma` and `emit_zscore`) holds the rest (`tests/test_released_state.py`,
+`LABEL_WINDOW_FIT` and `LABEL_WINDOW_SPREAD`): on a file of each release
+from 1.5.0 to 2.1.0, measured on macOS arm64 on 2026-12-11, the
+withheld run is the first 49 rows of the second half's 200, the fit's
+fields null on its first 22 as before and this build's own from row 23,
+`sigma_y` and `zscore_y` null on all 49 and within 1e-12 of this build's
+own after them, the rest within 1e-12 throughout. No layout changed; the
+unreleased schema 73's `bank_label_window` fixture was regenerated, since
+its saved spread ring and its continuation's `sigma_y` moved with the
+new keys. The new stamp is frozen by no fixture, as `label_inherited` is
+not: only a file of schema 72 or older writes either.
 
 A fifty-ninth, the user's (2026-12-10; PLAN 608, the adaptive leaf's
 switch, and its follow-up of 2026-12-11, the mixture): a

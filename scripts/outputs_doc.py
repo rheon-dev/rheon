@@ -917,7 +917,11 @@ SHARED_FIELDS: list[tuple[str, str, str]] = [
         "`label_clock` spec with a `window_size`, in a bank loaded from a file an earlier "
         "version saved, whose window still holds rows that version kept by their label time; "
         "every field that reads the window is null until they have left it, and from then on "
-        "the window holds what a fresh run's does",
+        "the window holds what a fresh run's does. `sigma`, and what reads it (`zscore`, "
+        "`se_coef`, the conformal interval's bounds, `conformal_p`), stay null, with the reason "
+        "named, for up to a window more, until the errors of the predictions served from such "
+        "a window have left the residual spread's window too; the prediction stands on those "
+        "rows",
         "where nothing was withheld",
     ),
     (

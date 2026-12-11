@@ -548,6 +548,11 @@ releases none. A regression writes, with ``<t>`` a target:
     version saved, whose window still holds rows that version kept by their
     label time. Every field that reads the window is null until they have
     left it, and from then on the window holds what a fresh run's does.
+    ``sigma``, and what reads it (``zscore``, ``se_coef``, the conformal
+    interval's bounds, ``conformal_p``), stay null, with the reason named,
+    for up to a window more, until the errors of the predictions served from
+    such a window have left the residual spread's window too; the
+    prediction stands on those rows.
     ``below_warm_rows`` is the model's own warm-up: the rows ``kmeans``,
     ``hmm`` and ``bocpd`` hold to seed their centres, states or prior from
     (``warm_rows``), a count of rows, where ``min_weight`` is a weight, the

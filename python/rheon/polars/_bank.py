@@ -2494,7 +2494,8 @@ class ModelBank:
             clock, at the row it would be learned before: never learned, since
             the window holds rows by their own clock, not their label time.
             Each still has its served prediction scored by the residual
-            diagnostics. 0 on every other spec.
+            diagnostics that keep no window, though by no windowed
+            ``sigma``. 0 on every other spec.
         ``label_window_inherited``
             Under ``label_clock`` with a ``window_size``, in a bank loaded
             from a file an earlier version saved: whether the group's window
@@ -2502,7 +2503,11 @@ class ModelBank:
             file can key again by their own time. While it does, every field
             that reads the window is withheld, with ``withheld_reason``
             ``inherited_label_window``; once those rows have left the window
-            it holds what a fresh run's does. False on every other spec.
+            it holds what a fresh run's does. Under a ``sigma`` cut by the
+            window, it stays true, and ``sigma`` and what reads it withheld,
+            until the errors of the predictions served from such a window
+            have left the residual spread's window too, up to a window more.
+            False on every other spec.
         ``label_max_age``
             Under ``embargo``, ``label_clock`` or a formula target, the
             largest age at which a held row was learned since the bank was

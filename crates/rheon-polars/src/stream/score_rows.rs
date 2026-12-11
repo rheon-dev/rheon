@@ -451,7 +451,10 @@ pub(super) fn step_scores(
 ///
 /// Reads `p_t` out-of-sample before pushing the row's own score, respects
 /// zero-weight Rule 9 inside `ConformalPRing::push`, and drains any once-per-
-/// group state-cap half-warning into `notified`.
+/// group state-cap half-warning into `notified`. The read is at `stamp`;
+/// the push at `own`'s stamp and weight where given: under `label_clock`,
+/// the row's own time and its own weight, so the ring holds a row by its
+/// own time and discounts it by the age it reads (Fable 2026-12-10, Q3).
 #[allow(clippy::too_many_arguments)]
 #[cold]
 #[inline(never)]
@@ -465,8 +468,10 @@ pub(super) fn step_conformal_p(
     shown_sigma: Option<&[f64]>,
     (emit, learn): (bool, bool),
     (d_clock, score_d, stamp, w): (f64, f64, Option<Stamp>, f64),
+    own: Option<(Option<Stamp>, f64)>,
     notified: &mut Notified,
 ) {
+    let (own_stamp, own_w) = own.unwrap_or((stamp, w));
     let n_slots_u64 = (rings.len() as u64).max(1);
     let n_rings = n_slots_u64 * (spec.decays().map_or(1, |d| d.len()) as u64).max(1);
     for (slot, ring) in rings.iter_mut().enumerate() {
@@ -492,7 +497,7 @@ pub(super) fn step_conformal_p(
             } else {
                 f64::NAN
             };
-            ring.push(a_t, d_clock, stamp, w);
+            ring.push(a_t, d_clock, own_stamp, own_w);
             // On the group's counter the group says it, at half the line.
             if let Some((bytes, _per_cap)) = ring.take_state_warning()
                 && !(ring.is_clocked() && spec.counter().is_some())
