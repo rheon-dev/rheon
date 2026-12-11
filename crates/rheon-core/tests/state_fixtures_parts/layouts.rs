@@ -1320,6 +1320,66 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
             "hoeffding_tree_regressor: a slot's w2, other than its W"
         );
     }
+    // The adaptive leaf's Brier sums and the hurdle's nonzero statistics
+    // (PLAN 608): a classifier under the pre-prune writes the sums, not the
+    // correct weights; the sparse case's leaves hold mixed features and
+    // their statistics, a class with none among them (all its values zero),
+    // and both kinds of nonzero values (the indicator's one constant, and a
+    // spread).
+    {
+        let model = |name: &str| {
+            let f = frozen::ALL.iter().find(|f| f.name == name).expect(name);
+            rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap()
+        };
+        for name in [
+            "hoeffding_tree_classifier",
+            "hoeffding_tree_classifier_sparse",
+        ] {
+            let v = model(name);
+            let leaves = at(&v, &["model", "HoeffdingTreeClassifier", "leaves"])
+                .and_then(rmpv::Value::as_array)
+                .expect("classifier leaves");
+            assert!(
+                leaves
+                    .iter()
+                    .any(|l| at(l, &["nb_brier"]).is_some() && at(l, &["mc_brier"]).is_some()),
+                "{name}: a leaf's Brier sums"
+            );
+            assert!(
+                leaves
+                    .iter()
+                    .all(|l| at(l, &["mc_correct"]).is_none() && at(l, &["nb_correct"]).is_none()),
+                "{name}: no correct weights under the pre-prune"
+            );
+        }
+        let v = model("hoeffding_tree_classifier_sparse");
+        let leaves = at(&v, &["model", "HoeffdingTreeClassifier", "leaves"])
+            .and_then(rmpv::Value::as_array)
+            .expect("classifier leaves");
+        let (mut mixed, mut empty_class, mut spread, mut constant) = (0, false, false, false);
+        for l in leaves {
+            let Some(feats) = at(l, &["mixed"]).and_then(rmpv::Value::as_array) else {
+                continue;
+            };
+            let nz = at(l, &["nz"])
+                .and_then(rmpv::Value::as_array)
+                .expect("nz beside mixed");
+            assert_eq!(nz.len(), feats.len() * 3, "nz per mixed feature and class");
+            mixed += feats.len();
+            for z in nz {
+                let n = at(z, &["n"]).and_then(rmpv::Value::as_f64).unwrap();
+                let s = at(z, &["s"]).and_then(rmpv::Value::as_f64).unwrap();
+                empty_class |= n == 0.0;
+                spread |= s > 0.0;
+                constant |= n > 1.0 && s == 0.0;
+            }
+        }
+        assert!(
+            mixed > 0 && empty_class && spread && constant,
+            "hoeffding_tree_classifier_sparse: mixed {mixed}, a class with no nonzero value \
+             {empty_class}, a spread {spread}, a constant {constant}"
+        );
+    }
     // Each refit's first stamp, written only under a span (task 538): in
     // glm on the summed clock, in expectile an integer stamp.
     for (name, variant) in [

@@ -4,6 +4,7 @@
 //! user's, 2026-12-09).
 
 use super::Within;
+use polars::prelude::*;
 
 /// The kept bank fixture of schema 72 with both Hoeffding trees (PLAN 606):
 /// from schema 73 the trees read a weight as an importance under the
@@ -73,4 +74,62 @@ pub(crate) fn seeded(v: &rmpv::Value, what: &str) -> usize {
         _ => {}
     }
     seen
+}
+
+/// Rule 5's fifty-ninth exception (PLAN 608; the user's, 2026-12-10): a
+/// [`kept`] classifier's leaves load with their correct weights dropped and
+/// their Brier sums at 0, so from the load each leaf predicts its shares
+/// until naive Bayes' Brier score over the later rows is the lower. Its
+/// `class` and `p_*` restart, and are not compared with the frozen
+/// continuation; `rheon-core`'s `BRIER_RESTARTED` holds each such row to its
+/// leaf's shares or naive Bayes, never another number. Here each row's
+/// probabilities, where given, sum to 1, and every other field of the frame
+/// is returned for the comparison the rest of the case makes. Returns
+/// `(got, want)` without the restarted fields.
+pub(crate) fn brier_restarted(
+    got: &DataFrame,
+    want: &DataFrame,
+    what: &str,
+) -> (DataFrame, DataFrame) {
+    let restarted = |f: &str| f.starts_with("p_") || f == "class";
+    let Some(g) = got.column("clf").ok().map(Column::as_materialized_series) else {
+        return (got.clone(), want.clone());
+    };
+    let gs = g.struct_().unwrap();
+    let ps: Vec<Series> = gs
+        .fields_as_series()
+        .into_iter()
+        .filter(|f| f.name().starts_with("p_"))
+        .collect();
+    assert!(
+        !ps.is_empty(),
+        "{what}: the classifier gives no probabilities"
+    );
+    for i in 0..g.len() {
+        let row: Vec<Option<f64>> = ps.iter().map(|p| p.f64().unwrap().get(i)).collect();
+        if row.iter().all(Option::is_some) {
+            let sum: f64 = row.iter().map(|p| p.unwrap()).sum();
+            assert!(
+                (sum - 1.0).abs() < 1e-12,
+                "{what}: clf row {i} sums to {sum}"
+            );
+        }
+    }
+    let drop = |df: &DataFrame| -> DataFrame {
+        let mut out = df.clone();
+        let s = df.column("clf").unwrap().as_materialized_series();
+        let kept: Vec<Series> = s
+            .struct_()
+            .unwrap()
+            .fields_as_series()
+            .into_iter()
+            .filter(|f| !restarted(f.name()))
+            .collect();
+        let st = StructChunked::from_series("clf".into(), s.len(), kept.iter())
+            .unwrap()
+            .into_series();
+        out.with_column(st.into()).unwrap();
+        out
+    };
+    (drop(got), drop(want))
 }

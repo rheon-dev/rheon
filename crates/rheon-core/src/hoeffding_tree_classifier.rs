@@ -39,19 +39,57 @@
 //! - `majority`: class proportions `n_c / sum n`.
 //! - `naive_bayes`: Gaussian naive Bayes `ln(n_c / n) + sum_f ln pdf_c(x_f)` normalized
 //!   by softmax once the leaf weight reaches `nb_threshold`.
-//! - `adaptive` (default): predicts with `naive_bayes` while its prequential
-//!   correct weight is at least `majority`'s, else `majority`. Inactive leaves
-//!   always predict `majority`.
+//! - `adaptive` (default): under `merit_preprune`, predicts with `naive_bayes`
+//!   once its prequential Brier score `sum w sum_c (p_c - [c = y])^2` (each
+//!   row's probabilities read before the row is learned) is below
+//!   `majority`'s, else `majority`, so a leaf with no evidence predicts its
+//!   shares; without it, river's rule: `naive_bayes` while its correct
+//!   weight is at least `majority`'s. Inactive leaves always predict
+//!   `majority`.
+//!
+//! **The hurdle (zero-inflated) naive Bayes factor.** Under `merit_preprune`
+//! with a naive Bayes leaf prediction, a feature on which a leaf has seen
+//! both an exact zero and a nonzero value is scored as a hurdle: whether the
+//! value is zero, then, if it is not, its value among the class's nonzero
+//! values. With `n` the class's observed weight, `d = W2_c / n` its mean
+//! row weight, `(n+, mean+, S+)` the weighted Welford statistics of its
+//! nonzero values, and `vbar = S / (N - W2 / W)` the variance of every
+//! class's nonzero values pooled by Chan's merge:
+//!
+//! ```text
+//! p        = (n+ + m q d) / (n + m d)                          m = 2, q = 1/2
+//! x  = 0:    ln(1 - p)
+//! x != 0:    ln p + ln N(x; mean+, (S+ + nu0 d vbar) / (n+ - d + nu0 d))   nu0 = 5
+//! ```
+//!
+//! At unit weights `p` is Laplace's `(n+ + 1) / (n + 2)` and the variance is
+//! the class's own with `nu0` rows of `vbar` added. A class with no nonzero
+//! value reads the pooled mean; where `vbar` is 0 (the leaf's nonzero values
+//! are one constant, as a 0/1 indicator's, or one row) the Gaussian factor,
+//! the same for every class, is dropped. The plain Gaussian reads a sparse
+//! feature's spread as its zeros' and scores a nonzero value by a variance
+//! of order its firing rate, so a rare class wins tens of nats on noise.
+//! The statistics are allocated at the feature's first row that mixes the
+//! two kinds of value, `24 C + 4` bytes, derived from the observers there (a
+//! class's full statistics where every row was nonzero, none where every
+//! row was zero), which is what statistics kept from the leaf's first row
+//! would hold, to the bit; the cap is checked at that event. A stream with
+//! no exact zero never allocates them and its naive Bayes is the plain
+//! Gaussian, to the bit.
 //!
 //! **Per-group memory cap (`max_state_bytes`).** Default 256 KB, ceiling
-//! 64 MiB. Packed state bytes are `40 + 8C + 20B + (8C + 27)L + (40 k C + 8C) A`
-//! (`L` leaves, `B = L - 1` branches, `A` active leaves with observers, `k`
-//! features, `C` classes). Splits stop once `struct_bytes(L + 1, B + 1)`
-//! would pass the cap; after every split and, while any leaf is capped,
-//! every `ceil(grace_period) * max(1, active_leaves)` learned rows,
-//! eligible leaves are ranked by promise (`sum n_c - max n_c`) and at most
-//! `(cap - struct_bytes) / (40 k C + 8C)` remain active (reserving observers at
-//! full size so packed bytes never pass the cap). Cap-deactivated leaves keep
+//! 64 MiB. Packed state bytes are
+//! `40 + 8C + 20B + (8C + 27)L + (40 k C + 8C) A + (24 C + 4) M`
+//! (`L` leaves, `B = L - 1` branches, `A` active leaves with
+//! observers, `M` mixed features summed over them, `k` features, `C`
+//! classes). Splits stop once `struct_bytes(L + 1, B + 1)` would pass the
+//! cap; after every split, at a feature's first mixed row where the leaf's
+//! growth passes the cap, and, while any leaf is capped, every
+//! `ceil(grace_period) * max(1, active_leaves)` learned rows, eligible
+//! leaves are ranked by promise (`sum n_c - max n_c`) and the most
+//! promising stay active while their observers (`40 k C + 8C` each, reserved
+//! at full size, and the mixed features' statistics they hold) fit in
+//! `cap - struct_bytes`, so packed bytes never pass the cap. Cap-deactivated leaves keep
 //! updating their class counts and predicting `mc`, and reactivate with fresh
 //! observers if their promise ranks back in.
 //!
@@ -72,7 +110,9 @@ use crate::model::{
 };
 
 pub(crate) mod observer;
-use observer::{GAUSSIAN_OBS_BYTES, GaussianObs, split_merit};
+use observer::{
+    GAUSSIAN_OBS_BYTES, GaussianObs, HALF_LOG_TAU, NZ_OBS_BYTES, NzObs, log_pdf_at, split_merit,
+};
 
 /// Packed header bytes (fixed fields excluding per-class metadata).
 const CLF_HEADER_BYTES: u64 = 40;
@@ -82,6 +122,17 @@ const CLF_BRANCH_BYTES: u64 = 20;
 const CLF_LEAF_FIXED_BYTES: u64 = 27;
 /// Packed bytes of one class's squared-weight sum at an active leaf.
 const CLF_W2_BYTES: u64 = 8;
+/// Packed bytes of a mixed feature's index in a leaf's list of them (`u32`).
+const CLF_MIXED_INDEX_BYTES: u64 = 4;
+/// The hurdle's Beta prior on a class's nonzero rate: strength `m`, in rows
+/// of the class's mean weight...
+const HURDLE_M: f64 = 2.0;
+/// ...centred at 1/2 (Laplace's rule: `(n_nz + 1) / (n + 2)` at unit weights,
+/// scikit-learn's `BernoulliNB(alpha=1)`).
+const HURDLE_Q: f64 = 0.5;
+/// The nonzero variance's shrinkage toward the leaf's pooled nonzero
+/// variance, in rows of the class's mean weight.
+const HURDLE_NU0: f64 = 5.0;
 /// Default effective depth ceiling when `max_depth` is `None`.
 const DEFAULT_MAX_DEPTH: usize = u16::MAX as usize;
 
@@ -130,8 +181,9 @@ pub enum LeafPrediction {
     /// Gaussian naive Bayes over the leaf's feature observers (once weight >= `nb_threshold`).
     #[serde(rename = "naive_bayes")]
     NaiveBayes,
-    /// Naive Bayes Adaptive: whichever of `naive_bayes` and `majority` has higher
-    /// prequential correct weight.
+    /// Naive Bayes Adaptive: under `merit_preprune`, `naive_bayes` once its
+    /// prequential Brier score is below `majority`'s; without it, whichever
+    /// has the higher prequential correct weight (river's rule).
     #[default]
     #[serde(rename = "adaptive")]
     NaiveBayesAdaptive,
@@ -237,7 +289,22 @@ pub fn clf_obs_reserve(n_features: usize, n_classes: usize) -> u64 {
         .saturating_add(CLF_W2_BYTES.saturating_mul(n_classes as u64))
 }
 
+/// Packed bytes one mixed feature adds to an active leaf under the hurdle:
+/// its classes' nonzero statistics (`24 C`) and its index (`4`).
+pub fn hurdle_feature_bytes(n_classes: usize) -> u64 {
+    NZ_OBS_BYTES
+        .saturating_mul(n_classes as u64)
+        .saturating_add(CLF_MIXED_INDEX_BYTES)
+}
+
 impl HoeffdingTreeClassifierCfg {
+    /// Whether naive Bayes is the hurdle on a feature that mixes zeros and
+    /// nonzeros: under `merit_preprune` with a naive Bayes leaf prediction.
+    #[inline]
+    fn hurdle(&self) -> bool {
+        self.merit_preprune && self.leaf_prediction != LeafPrediction::MajorityClass
+    }
+
     /// Active per-group cap in bytes (`DEFAULT_STATE_BYTES` when unset).
     pub fn cap(&self) -> u64 {
         self.max_state_bytes.unwrap_or(DEFAULT_STATE_BYTES)
@@ -388,9 +455,13 @@ struct ClfLeaf {
     depth: u16,
     /// Total leaf weight at the last split attempt.
     last_split_attempt: f64,
-    /// Cumulative weight where majority-class predicted correctly (`adaptive`).
+    /// Cumulative weight where majority-class predicted correctly (`adaptive`
+    /// without `merit_preprune`, river's rule; 0 and unwritten under it).
+    #[serde(default, skip_serializing_if = "is_zero")]
     mc_correct: f64,
-    /// Cumulative weight where naive Bayes predicted correctly (`adaptive`).
+    /// Cumulative weight where naive Bayes predicted correctly (`adaptive`
+    /// without `merit_preprune`; 0 and unwritten under it).
+    #[serde(default, skip_serializing_if = "is_zero")]
     nb_correct: f64,
     /// Whether this leaf is currently updating observers and eligible to split.
     active: bool,
@@ -404,6 +475,42 @@ struct ClfLeaf {
     /// leaf without it is the old form in either encoding.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     w2: Vec<f64>,
+    /// Cumulative weighted Brier score `sum w sum_c (p_c - [c = y])^2` of the
+    /// majority-class shares (`adaptive` under `merit_preprune`; 0 and
+    /// unwritten otherwise).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    mc_brier: f64,
+    /// The same of naive Bayes' probabilities.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    nb_brier: f64,
+    /// The features this leaf's observers have seen both an exact zero and a
+    /// nonzero value on, ascending (the hurdle naive Bayes leaf, under
+    /// `merit_preprune` with a naive Bayes leaf prediction). Empty while
+    /// `obs` is `None`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    mixed: Vec<u32>,
+    /// Per mixed feature (in `mixed`'s order) and class, the statistics of
+    /// the class's nonzero values (`len == mixed.len() * n_classes`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    nz: Vec<NzObs>,
+    /// A leaf whose observers learned before the hurdle was kept (schema 72)
+    /// and whose rows may have mixed zeros and nonzeros on a feature that the
+    /// observers cannot tell: its naive Bayes stays the plain Gaussian until
+    /// its observers start again (a split, a cap).
+    #[serde(default, skip_serializing_if = "is_false")]
+    plain_nb: bool,
+}
+
+#[inline]
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0 && v.is_sign_positive()
+}
+
+#[inline]
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 impl ClfLeaf {
@@ -419,7 +526,19 @@ impl ClfLeaf {
             active: true,
             capped: false,
             w2: Vec::new(),
+            mc_brier: 0.0,
+            nb_brier: 0.0,
+            mixed: Vec::new(),
+            nz: Vec::new(),
+            plain_nb: false,
         }
+    }
+
+    /// Packed bytes of the leaf's nonzero statistics: `24 C + 4` a mixed
+    /// feature.
+    #[inline]
+    fn hurdle_bytes(&self, nc: usize) -> u64 {
+        hurdle_feature_bytes(nc).saturating_mul(self.mixed.len() as u64)
     }
 
     #[inline]
@@ -436,11 +555,15 @@ impl ClfLeaf {
         if kish { self.w2[c] } else { o.n }
     }
 
-    /// Drop the observers and their squared weights together.
+    /// Drop the observers, their squared weights and their nonzero
+    /// statistics together.
     #[inline]
     fn drop_obs(&mut self) {
         self.obs = None;
         self.w2 = Vec::new();
+        self.mixed = Vec::new();
+        self.nz = Vec::new();
+        self.plain_nb = false;
     }
 
     /// Promise metric: weight the majority class gets wrong (`total - max(counts)`).
@@ -470,6 +593,110 @@ pub(crate) fn repeated_weights(weight: f64, k: u64) -> (f64, f64) {
     } else {
         (weight, weight * weight)
     }
+}
+
+/// What every class's hurdle factor on one mixed feature shares
+/// ([`HoeffdingTreeClassifier::hurdle_term`]): the leaf's mean row weight,
+/// and, for a nonzero value, the pooled nonzero mean and variance (`vbar`,
+/// 0 where the Gaussian factor is dropped).
+struct HurdlePool {
+    d_leaf: f64,
+    pm: f64,
+    vbar: f64,
+}
+
+impl HurdlePool {
+    #[inline]
+    fn of(leaf: &ClfLeaf, obs: &[GaussianObs], nc: usize, j: usize, f: usize, xf: f64) -> Self {
+        let col = &obs[f * nc..(f + 1) * nc];
+        let (mut w, mut w2) = (0.0, 0.0);
+        for (o, &w2c) in col.iter().zip(&leaf.w2[..nc]) {
+            w += o.n;
+            w2 += w2c;
+        }
+        let d_leaf = if w > 0.0 { w2 / w } else { 1.0 };
+        if xf == 0.0 {
+            return Self {
+                d_leaf,
+                pm: 0.0,
+                vbar: 0.0,
+            };
+        }
+        let (pn, pm, ps) = pooled(&leaf.nz[j * nc..(j + 1) * nc]);
+        let pden = pn - d_leaf;
+        let vbar = if pden > 0.0 && ps > 0.0 {
+            ps / pden
+        } else {
+            0.0
+        };
+        let vbar = if vbar.is_finite() { vbar } else { 0.0 };
+        Self { d_leaf, pm, vbar }
+    }
+
+    #[inline]
+    #[allow(clippy::too_many_arguments)]
+    fn term(
+        &self,
+        leaf: &ClfLeaf,
+        obs: &[GaussianObs],
+        nc: usize,
+        j: usize,
+        f: usize,
+        c: usize,
+        xf: f64,
+    ) -> f64 {
+        let o = &obs[f * nc + c];
+        let d = if o.n > 0.0 {
+            leaf.w2[c] / o.n
+        } else {
+            self.d_leaf
+        };
+        let z = leaf.nz[j * nc + c];
+        let den = o.n + HURDLE_M * d;
+        if xf == 0.0 {
+            return libm::log((o.n - z.n + HURDLE_M * (1.0 - HURDLE_Q) * d) / den);
+        }
+        let p = (z.n + HURDLE_M * HURDLE_Q * d) / den;
+        if self.vbar <= 0.0 {
+            return libm::log(p);
+        }
+        let mean = if z.n > 0.0 { z.mean } else { self.pm };
+        let var = (z.s + HURDLE_NU0 * d * self.vbar) / (z.n - d + HURDLE_NU0 * d);
+        // `ln p + ln N(x; mean, var)` in one logarithm, `ln p - ln sqrt(var)
+        // = -ln(var / p^2) / 2`, where the quotient is finite and positive.
+        let t = var / (p * p);
+        if var > 0.0 && t > 0.0 && t.is_finite() {
+            let dx = xf - mean;
+            let q = dx * dx / (-2.0 * var);
+            return if q.is_finite() {
+                q - HALF_LOG_TAU - 0.5 * libm::log(t)
+            } else {
+                f64::NEG_INFINITY
+            };
+        }
+        libm::log(p) + log_pdf_at(xf, mean, var)
+    }
+}
+
+/// Chan's merge of the classes' nonzero statistics: their pooled weight,
+/// mean and sum of squared deviations.
+fn pooled(nz: &[NzObs]) -> (f64, f64, f64) {
+    let (mut n, mut mean, mut s) = (0.0, 0.0, 0.0);
+    for o in nz {
+        if o.n <= 0.0 {
+            continue;
+        }
+        if n == 0.0 {
+            (n, mean, s) = (o.n, o.mean, o.s);
+            continue;
+        }
+        let tot = n + o.n;
+        let dlt = o.mean - mean;
+        s = s + o.s + dlt * dlt * (n * (o.n / tot));
+        mean += dlt * (o.n / tot);
+        n = tot;
+    }
+    (n, mean, s)
 }
 
 #[inline]
@@ -561,6 +788,15 @@ impl HoeffdingTreeClassifier {
         let with_obs = self.leaves.iter().filter(|l| l.obs.is_some()).count() as u64;
         clf_struct_bytes(self.cfg.n_classes, self.leaves.len(), self.branches.len())
             + with_obs * clf_obs_reserve(self.cfg.n_features, self.cfg.n_classes)
+            + self.hurdle_bytes()
+    }
+
+    /// Packed bytes of every leaf's nonzero statistics.
+    fn hurdle_bytes(&self) -> u64 {
+        let nc = self.cfg.n_classes;
+        self.leaves
+            .iter()
+            .fold(0u64, |a, l| a.saturating_add(l.hurdle_bytes(nc)))
     }
 
     /// Worst-case packed bytes reserved for all currently active leaves.
@@ -568,6 +804,7 @@ impl HoeffdingTreeClassifier {
         let active = self.n_active_leaves() as u64;
         clf_struct_bytes(self.cfg.n_classes, self.leaves.len(), self.branches.len())
             + active * clf_obs_reserve(self.cfg.n_features, self.cfg.n_classes)
+            + self.hurdle_bytes()
     }
 
     /// One step for `k` copies of a row at weight `weight` (an ensemble's
@@ -641,6 +878,12 @@ impl HoeffdingTreeClassifier {
         match self.cfg.leaf_prediction {
             LeafPrediction::MajorityClass => false,
             LeafPrediction::NaiveBayes => leaf.total() >= self.cfg.nb_threshold,
+            // Under the pre-prune the better calibrated: naive Bayes once its
+            // Brier score is below the majority shares'. A leaf with no
+            // evidence predicts its shares.
+            LeafPrediction::NaiveBayesAdaptive if self.cfg.merit_preprune => {
+                leaf.nb_brier < leaf.mc_brier
+            }
             LeafPrediction::NaiveBayesAdaptive => leaf.nb_correct >= leaf.mc_correct,
         }
     }
@@ -723,6 +966,9 @@ impl HoeffdingTreeClassifier {
         let (nc, k) = (cfg.n_classes, cfg.n_features);
         let mut v = libm::log(leaf.counts[c] / tot);
         if let Some(obs) = leaf.obs.as_deref() {
+            if !leaf.mixed.is_empty() {
+                return v + Self::nb_hurdle_sum(leaf, obs, nc, x, c, scored, false);
+            }
             for (f, &xf) in x.iter().enumerate().take(k) {
                 if !cfg.merit_preprune {
                     // river's rule, kept for parity with it: a density that
@@ -762,6 +1008,9 @@ impl HoeffdingTreeClassifier {
         let (nc, k) = (cfg.n_classes, cfg.n_features);
         let mut v = libm::log(leaf.counts[c] / tot);
         if let Some(obs) = leaf.obs.as_deref() {
+            if !leaf.mixed.is_empty() {
+                return v + Self::nb_hurdle_sum(leaf, obs, nc, x, c, scored, true);
+            }
             for (f, &xf) in x.iter().enumerate().take(k) {
                 let takes = match scored {
                     Some(mask) => (mask >> f) & 1 == 1,
@@ -778,6 +1027,132 @@ impl HoeffdingTreeClassifier {
             }
         }
         v
+    }
+
+    /// Class `c`'s sum of log factors over the features of a leaf with mixed
+    /// features (the hurdle): a mixed feature's [`Self::hurdle_term`], every
+    /// other feature's Gaussian density as [`Self::nb_log_score`] takes it.
+    /// With `finite`, a feature whose factor is `-inf` for every class with
+    /// weight is left out, as [`Self::nb_log_score_finite_terms`] does.
+    fn nb_hurdle_sum(
+        leaf: &ClfLeaf,
+        obs: &[GaussianObs],
+        nc: usize,
+        x: &[f64],
+        c: usize,
+        scored: Option<u64>,
+        finite: bool,
+    ) -> f64 {
+        let k = obs.len() / nc;
+        let mut v = 0.0;
+        let mut j = 0usize;
+        for (f, &xf) in x.iter().enumerate().take(k) {
+            if j < leaf.mixed.len() && leaf.mixed[j] as usize == f {
+                if !finite
+                    || (0..nc).any(|cc| {
+                        leaf.counts[cc] > 0.0
+                            && Self::hurdle_term(leaf, obs, nc, j, f, cc, xf).is_finite()
+                    })
+                {
+                    v += Self::hurdle_term(leaf, obs, nc, j, f, c, xf);
+                }
+                j += 1;
+                continue;
+            }
+            let takes = match scored {
+                Some(mask) => (mask >> f) & 1 == 1,
+                None => Self::nb_scores_feature(leaf, obs, nc, f),
+            };
+            if takes
+                && (!finite
+                    || (0..nc).any(|cc| {
+                        leaf.counts[cc] > 0.0
+                            && obs[f * nc + cc].log_pdf_w2(xf, leaf.w2[cc]).is_finite()
+                    }))
+            {
+                v += obs[f * nc + c].log_pdf_w2(xf, leaf.w2[c]);
+            }
+        }
+        v
+    }
+
+    /// Class `c`'s log factor for mixed feature `f` (slot `j` of the leaf's
+    /// `mixed`) at `x`: the hurdle. With `n` the class's observed weight,
+    /// `d = W2_c / n` its mean row weight (the leaf's `W2 / W` while it has
+    /// none), and `(n+, mean+, S+)` the statistics of its nonzero values,
+    ///
+    /// ```text
+    /// p      = (n+ + m q d) / (n + m d)                      m = 2, q = 1/2
+    /// x = 0:   ln(1 - p)
+    /// x != 0:  ln p + ln N(x; mean+, (S+ + nu0 d vbar) / (n+ - d + nu0 d))   nu0 = 5
+    /// ```
+    ///
+    /// with `vbar = S / (N - W2 / W)` the variance of every class's nonzero
+    /// values pooled (Chan's merge, `S` and `N` their pooled sum of squares
+    /// and weight) and `mean+` the pooled mean for a class with none. At
+    /// unit weights `p` is Laplace's `(n+ + 1) / (n + 2)` and the variance
+    /// `nu0` rows of `vbar` added to the class's own. Where `vbar` is 0 (the
+    /// leaf's nonzero values are one constant, a 0/1 indicator, or one row)
+    /// the Gaussian factor is the same for every class and is dropped.
+    fn hurdle_term(
+        leaf: &ClfLeaf,
+        obs: &[GaussianObs],
+        nc: usize,
+        j: usize,
+        f: usize,
+        c: usize,
+        xf: f64,
+    ) -> f64 {
+        HurdlePool::of(leaf, obs, nc, j, f, xf).term(leaf, obs, nc, j, f, c, xf)
+    }
+
+    /// Every class's naive Bayes log score at a leaf with mixed features,
+    /// into `out[c]` (`-inf` for a class without weight): the sums of
+    /// [`Self::nb_log_score`] (the same terms, added in the same order), the
+    /// features taken in the outer loop so a mixed feature's pooled
+    /// statistics are read once a row, not once a class.
+    fn nb_hurdle_all(
+        cfg: &HoeffdingTreeClassifierCfg,
+        leaf: &ClfLeaf,
+        obs: &[GaussianObs],
+        x: &[f64],
+        scored: Option<u64>,
+        out: &mut [f64],
+    ) {
+        let (nc, k) = (cfg.n_classes, cfg.n_features);
+        out[..nc].fill(0.0);
+        let mut j = 0usize;
+        for (f, &xf) in x.iter().enumerate().take(k) {
+            if j < leaf.mixed.len() && leaf.mixed[j] as usize == f {
+                let pool = HurdlePool::of(leaf, obs, nc, j, f, xf);
+                for (c, (o, &n)) in out.iter_mut().zip(&leaf.counts[..nc]).enumerate() {
+                    if n > 0.0 {
+                        *o += pool.term(leaf, obs, nc, j, f, c, xf);
+                    }
+                }
+                j += 1;
+                continue;
+            }
+            let takes = match scored {
+                Some(mask) => (mask >> f) & 1 == 1,
+                None => Self::nb_scores_feature(leaf, obs, nc, f),
+            };
+            if takes {
+                for c in 0..nc {
+                    if leaf.counts[c] > 0.0 {
+                        out[c] += obs[f * nc + c].log_pdf_w2(xf, leaf.w2[c]);
+                    }
+                }
+            }
+        }
+        let tot = leaf.total();
+        for (o, &n) in out.iter_mut().zip(&leaf.counts[..nc]) {
+            *o = if n > 0.0 {
+                libm::log(n / tot) + *o
+            } else {
+                f64::NEG_INFINITY
+            };
+        }
     }
 
     /// Write majority-class `[class, p_0, ..., p_{C-1}]` from `leaf.counts`.
@@ -895,23 +1270,50 @@ impl HoeffdingTreeClassifier {
         }
         out.pred.resize(1 + nc, 0.0);
         if self.use_nb(leaf) {
+            Some(self.write_nb_into(leaf, x, tot, out))
+        } else {
+            Self::write_majority_into(leaf, nc, tot, out);
+            None
+        }
+    }
+
+    /// Write naive Bayes' `[class, p_0, ..., p_{C-1}]` for `leaf` (of total
+    /// weight `tot > 0`) into `out.pred` (of length `1 + C`), returning its
+    /// class, or `None` where it fell back to the leaf's majority shares.
+    fn write_nb_into(&self, leaf: &ClfLeaf, x: &[f64], tot: f64, out: &mut Step) -> Option<usize> {
+        let nc = self.cfg.n_classes;
+        {
             let scored = Self::nb_scored(&self.cfg, leaf);
             let mut best = 0usize;
             let mut mx = f64::NEG_INFINITY;
-            for c in 0..nc {
-                if leaf.counts[c] <= 0.0 {
-                    out.pred[1 + c] = f64::NEG_INFINITY;
-                    continue;
+            match leaf.obs.as_deref() {
+                Some(obs) if !leaf.mixed.is_empty() => {
+                    Self::nb_hurdle_all(&self.cfg, leaf, obs, x, scored, &mut out.pred[1..]);
+                    for c in 0..nc {
+                        let v = out.pred[1 + c];
+                        if v > mx {
+                            mx = v;
+                            best = c;
+                        }
+                    }
                 }
-                let v = Self::nb_log_score(&self.cfg, leaf, x, c, tot, scored);
-                out.pred[1 + c] = v;
-                if v > mx {
-                    mx = v;
-                    best = c;
+                _ => {
+                    for c in 0..nc {
+                        if leaf.counts[c] <= 0.0 {
+                            out.pred[1 + c] = f64::NEG_INFINITY;
+                            continue;
+                        }
+                        let v = Self::nb_log_score(&self.cfg, leaf, x, c, tot, scored);
+                        out.pred[1 + c] = v;
+                        if v > mx {
+                            mx = v;
+                            best = c;
+                        }
+                    }
                 }
             }
             if !mx.is_finite() {
-                return Some(self.score_nb_overflow_fallback(leaf, x, tot, scored, out));
+                return self.score_nb_overflow_fallback(leaf, x, tot, scored, out);
             }
             let mut norm = 0.0;
             for c in 0..nc {
@@ -922,7 +1324,7 @@ impl HoeffdingTreeClassifier {
             }
             if !(norm.is_finite() && norm > 0.0) {
                 Self::write_majority_into(leaf, nc, tot, out);
-                return Some(None);
+                return None;
             }
             out.pred[0] = best as f64;
             for c in 0..nc {
@@ -933,11 +1335,115 @@ impl HoeffdingTreeClassifier {
                     0.0
                 };
             }
-            Some(Some(best))
-        } else {
-            Self::write_majority_into(leaf, nc, tot, out);
-            None
+            Some(best)
         }
+    }
+
+    /// Add the row's weighted Brier scores to leaf `li`'s majority shares and
+    /// naive Bayes sums (`adaptive` under `merit_preprune`), each read before
+    /// the row is learned: `sum_c (p_c - [c = y])^2`, in `[0, 2]`. Naive
+    /// Bayes' probabilities are the read's where it read them
+    /// (`read_used_nb`); else they are written into `out.pred` and the read
+    /// put back (the majority shares, or the withheld nulls).
+    fn score_brier(
+        &mut self,
+        li: usize,
+        x: &[f64],
+        y: usize,
+        weight: f64,
+        read_used_nb: bool,
+        out: &mut Step,
+    ) {
+        let nc = self.cfg.n_classes;
+        let leaf = &self.leaves[li];
+        let tot = leaf.total();
+        if tot <= 0.0 {
+            return;
+        }
+        let brier = |p: &[f64]| {
+            let mut b = 0.0;
+            for (cc, &pc) in p.iter().enumerate() {
+                let e = if cc == y { pc - 1.0 } else { pc };
+                b += e * e;
+            }
+            b
+        };
+        let mut bm = 0.0;
+        for cc in 0..nc {
+            let pc = leaf.counts[cc] / tot;
+            let e = if cc == y { pc - 1.0 } else { pc };
+            bm += e * e;
+        }
+        let bn = if read_used_nb {
+            brier(&out.pred[1..1 + nc])
+        } else {
+            let withheld = out.pred[0].is_nan();
+            let _ = self.write_nb_into(leaf, x, tot, out);
+            let bn = brier(&out.pred[1..1 + nc]);
+            if withheld {
+                out.pred.fill(f64::NAN);
+            } else {
+                Self::write_majority_into(leaf, nc, tot, out);
+            }
+            bn
+        };
+        let leaf = &mut self.leaves[li];
+        leaf.mc_brier += weight * bm;
+        leaf.nb_brier += weight * bn;
+    }
+
+    /// Whether `x` (feature `f`, a row of class `c`) is the first row at the
+    /// leaf to mix an exact zero with a nonzero value on `f`. Until then the
+    /// feature's rows are all zero or all nonzero, so any class's observer
+    /// that has a row tells which: its `min` and `max` are both 0 exactly
+    /// when its values are.
+    #[inline]
+    fn first_mix(obs: &[GaussianObs], nc: usize, f: usize, c: usize, xf: f64) -> bool {
+        let o = &obs[f * nc + c];
+        let o = if o.n > 0.0 {
+            o
+        } else {
+            match obs[f * nc..(f + 1) * nc].iter().find(|o| o.n > 0.0) {
+                Some(o) => o,
+                None => return false,
+            }
+        };
+        let zero_so_far = o.min == 0.0 && o.max == 0.0;
+        zero_so_far != (xf == 0.0)
+    }
+
+    /// Start feature `f`'s nonzero statistics at slot `j` of the leaf's
+    /// mixed features, from what its observers hold before the first mixed
+    /// row: a class's full statistics where the feature's rows were all
+    /// nonzero, none where they were all zero. So they are what statistics
+    /// kept from the leaf's first row would hold, to the bit.
+    #[cold]
+    #[inline(never)]
+    fn mix(
+        obs: &[GaussianObs],
+        mixed: &mut Vec<u32>,
+        nz: &mut Vec<NzObs>,
+        nc: usize,
+        j: usize,
+        f: usize,
+    ) {
+        let col = &obs[f * nc..(f + 1) * nc];
+        let zero_so_far = col
+            .iter()
+            .find(|o| o.n > 0.0)
+            .is_some_and(|o| o.min == 0.0 && o.max == 0.0);
+        mixed.insert(j, f as u32);
+        let at = j * nc;
+        nz.splice(
+            at..at,
+            col.iter().map(|o| {
+                if zero_so_far {
+                    NzObs::default()
+                } else {
+                    NzObs::of_full(o)
+                }
+            }),
+        );
     }
 
     /// Feature `f`'s best cut by the criterion, its parent's class weights
@@ -1042,7 +1548,7 @@ impl HoeffdingTreeClassifier {
         let sb = clf_struct_bytes(self.cfg.n_classes, self.leaves.len(), self.branches.len());
         let reserve = clf_obs_reserve(self.cfg.n_features, self.cfg.n_classes);
         let budget = cap.saturating_sub(sb);
-        let max_active = (budget / reserve) as usize;
+        let nc = self.cfg.n_classes;
         let mut elig: Vec<usize> = self
             .leaves
             .iter()
@@ -1055,7 +1561,22 @@ impl HoeffdingTreeClassifier {
                 .promise()
                 .total_cmp(&self.leaves[b].promise())
         });
-        let cutoff = elig.len().saturating_sub(max_active);
+        // The most promising leaves stay active while their observers fit:
+        // each costs its reserve and, if active, the nonzero statistics it
+        // holds (a reactivated leaf starts with none). At equal costs this
+        // keeps the `budget / reserve` most promising.
+        let mut used = 0u64;
+        let mut cutoff = elig.len();
+        for (pos, &i) in elig.iter().enumerate().rev() {
+            let lf = &self.leaves[i];
+            let cost = reserve.saturating_add(if lf.active { lf.hurdle_bytes(nc) } else { 0 });
+            let next = used.saturating_add(cost);
+            if next > budget {
+                break;
+            }
+            used = next;
+            cutoff = pos;
+        }
         for &i in &elig[..cutoff] {
             let lf = &mut self.leaves[i];
             if lf.active {
@@ -1197,6 +1718,47 @@ impl HoeffdingTreeClassifier {
         true
     }
 
+    /// The adaptive switch's sums and the nonzero statistics of a leaf: the
+    /// Brier sums under `merit_preprune` and the correct weights without it,
+    /// each finite and at least 0, the other pair 0; mixed features
+    /// ascending and in range, held only by a leaf with observers under the
+    /// hurdle, each class's nonzero weight at most its observer's.
+    fn leaf_hurdle_has_shape(&self, lf: &ClfLeaf) -> bool {
+        let (k, nc) = (self.cfg.n_features, self.cfg.n_classes);
+        let ok = |v: f64| v.is_finite() && v >= 0.0;
+        let sums = if self.cfg.merit_preprune {
+            lf.mc_correct == 0.0 && lf.nb_correct == 0.0 && ok(lf.mc_brier) && ok(lf.nb_brier)
+        } else {
+            lf.mc_brier == 0.0 && lf.nb_brier == 0.0
+        };
+        if !sums {
+            return false;
+        }
+        if lf.plain_nb && (lf.obs.is_none() || !self.cfg.hurdle()) {
+            return false;
+        }
+        if lf.mixed.is_empty() {
+            return lf.nz.is_empty();
+        }
+        let Some(obs) = lf.obs.as_deref() else {
+            return false;
+        };
+        if !self.cfg.hurdle()
+            || lf.plain_nb
+            || lf.nz.len() != lf.mixed.len() * nc
+            || !lf.mixed.windows(2).all(|p| p[0] < p[1])
+            || lf.mixed[lf.mixed.len() - 1] as usize >= k
+        {
+            return false;
+        }
+        lf.mixed.iter().enumerate().all(|(j, &f)| {
+            (0..nc).all(|c| {
+                let z = &lf.nz[j * nc + c];
+                z.is_valid() && z.n <= obs[f as usize * nc + c].n
+            })
+        })
+    }
+
     /// `STATE-3` structural invariant verification for restored states.
     fn has_shape(&self) -> bool {
         if !(self.w_sum.is_finite()
@@ -1280,6 +1842,9 @@ impl HoeffdingTreeClassifier {
             if lf.obs.is_none() && !lf.w2.is_empty() {
                 return false;
             }
+            if !self.leaf_hurdle_has_shape(lf) {
+                return false;
+            }
         }
         self.reserved_bytes() <= self.cfg.cap()
     }
@@ -1312,6 +1877,9 @@ impl OnlineModel for HoeffdingTreeClassifier {
         }
         // Out-of-sample prediction before any update (hard rule 2).
         let mut read_nb = self.score_into(x, out);
+        // Whether `out.pred` holds naive Bayes' probabilities for this row's
+        // leaf (the cap below drops no observer of a leaf it leaves active).
+        let read_used_nb = read_nb.is_some();
         // Zero-weight (or subnormal) rows learn nothing and touch no counter (hard rule 9).
         if weight < f64::MIN_POSITIVE {
             return;
@@ -1355,7 +1923,13 @@ impl OnlineModel for HoeffdingTreeClassifier {
         };
         let nc = self.cfg.n_classes;
         let k = self.cfg.n_features;
-        if self.leaves[li].active && self.cfg.leaf_prediction == LeafPrediction::NaiveBayesAdaptive
+        if self.leaves[li].active
+            && self.cfg.leaf_prediction == LeafPrediction::NaiveBayesAdaptive
+            && self.cfg.merit_preprune
+        {
+            self.score_brier(li, x, c, weight, read_used_nb, out);
+        } else if self.leaves[li].active
+            && self.cfg.leaf_prediction == LeafPrediction::NaiveBayesAdaptive
         {
             let tot = self.leaves[li].total();
             let mut maj = 0usize;
@@ -1378,6 +1952,8 @@ impl OnlineModel for HoeffdingTreeClassifier {
                 leaf.nb_correct += weight;
             }
         }
+        let hurdle = self.cfg.hurdle();
+        let mut grew = false;
         let leaf = &mut self.leaves[li];
         leaf.counts[c] += weight;
         if leaf.active {
@@ -1385,12 +1961,46 @@ impl OnlineModel for HoeffdingTreeClassifier {
                 leaf.obs = Some(vec![GaussianObs::default(); k * nc]);
                 leaf.w2 = vec![0.0; nc];
             }
-            let obs = leaf.obs.as_mut().expect("allocated above");
-            for (f, &xf) in x.iter().enumerate().take(k) {
-                obs[f * nc + c].update(xf, weight);
+            let ClfLeaf {
+                obs,
+                mixed,
+                nz,
+                plain_nb,
+                w2,
+                ..
+            } = leaf;
+            let obs = obs.as_mut().expect("allocated above");
+            if hurdle && !*plain_nb {
+                let mut j = 0usize;
+                for (f, &xf) in x.iter().enumerate().take(k) {
+                    if j < mixed.len() && mixed[j] as usize == f {
+                        if xf != 0.0 {
+                            nz[j * nc + c].update(xf, weight);
+                        }
+                        j += 1;
+                    } else if Self::first_mix(obs, nc, f, c, xf) {
+                        Self::mix(obs, mixed, nz, nc, j, f);
+                        if xf != 0.0 {
+                            nz[j * nc + c].update(xf, weight);
+                        }
+                        j += 1;
+                        grew = true;
+                    }
+                    obs[f * nc + c].update(xf, weight);
+                }
+            } else {
+                for (f, &xf) in x.iter().enumerate().take(k) {
+                    obs[f * nc + c].update(xf, weight);
+                }
             }
-            let w2 = leaf.w2[c] + w2_row;
-            leaf.w2[c] = if w2.is_finite() { w2 } else { f64::MAX };
+            let nw2 = w2[c] + w2_row;
+            w2[c] = if nw2.is_finite() { nw2 } else { f64::MAX };
+        }
+        // A feature's first mixed row grew the leaf by its nonzero
+        // statistics: the cap is checked at that event, so the packed bytes
+        // never pass it.
+        if grew && self.reserved_bytes() > self.cfg.cap() {
+            self.enforce_cap();
         }
         let max_d = self.cfg.effective_max_depth();
         if self.leaves[li].active
@@ -1459,12 +2069,44 @@ impl OnlineModel for HoeffdingTreeClassifier {
                 // stream of unit weights.
                 let nc = m.cfg.n_classes;
                 if s.schema_version < 73 {
+                    let (preprune, hurdle) = (m.cfg.merit_preprune, m.cfg.hurdle());
                     for lf in &mut m.leaves {
                         if let Some(obs) = &lf.obs
                             && lf.w2.is_empty()
                             && obs.len() >= nc
                         {
                             lf.w2 = obs[..nc].iter().map(|o| o.n).collect();
+                        }
+                        // PLAN 608 (rule 5's fifty-ninth exception): under
+                        // the pre-prune the adaptive switch reads Brier
+                        // scores, which a kept leaf has none of: its correct
+                        // weights are not read again, and its Brier sums
+                        // start at 0, so it predicts its shares until naive
+                        // Bayes' score is the lower.
+                        if preprune {
+                            lf.mc_correct = 0.0;
+                            lf.nb_correct = 0.0;
+                        }
+                        // A kept leaf's observers did not record where a
+                        // feature's rows mixed zeros and nonzeros. Where each
+                        // feature's rows were all zero or all of one sign,
+                        // they did not; where a class's values span 0, or
+                        // one class's are all zero and another's not, they
+                        // may have, and the leaf keeps the plain Gaussian.
+                        if hurdle && let Some(obs) = &lf.obs {
+                            lf.plain_nb = obs.chunks(nc).any(|col| {
+                                let (mut zero, mut nonzero) = (false, false);
+                                for o in col.iter().filter(|o| o.n > 0.0) {
+                                    if o.min == 0.0 && o.max == 0.0 {
+                                        zero = true;
+                                    } else if o.min > 0.0 || o.max < 0.0 {
+                                        nonzero = true;
+                                    } else {
+                                        return true;
+                                    }
+                                }
+                                zero && nonzero
+                            });
                         }
                     }
                 }

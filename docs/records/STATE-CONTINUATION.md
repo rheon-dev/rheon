@@ -1483,3 +1483,47 @@ and were regenerated (`PRINT_STATE_FIXTURES=1`); a case,
 window of 16 under a `label_clock` of unequal delays, and an `ewridge`
 with a coarse cadence), freezes `labels_outside_window` non-zero and a
 window's `newest_learned` set.
+
+A fifty-ninth, the user's (2026-12-10; PLAN 608, the adaptive leaf's
+switch): a `hoeffding_tree_classifier` state saved by 2.1.0 or earlier
+under `merit_preprune` (the default) with `leaf_prediction = "adaptive"`
+continues under the new switch, which predicts with naive Bayes once its
+prequential Brier score at the leaf is below the majority shares', where
+2.1.0 compared their correct weights. The user chose to switch, not to keep
+the old rule for old states. A kept leaf holds correct weights and no
+Brier sums, and one cannot be read as the other, so on load each leaf's
+correct weights are dropped (not read again, not written again) and its
+Brier sums start at 0: from the load every active leaf predicts its
+majority shares until naive Bayes' Brier score over the rows after the load
+is the lower, and then naive Bayes. What continues to the bit: the tree,
+every leaf's class weights and observers, `weight_sum` and the withheld
+reasons; naive Bayes itself, where a leaf reads it, is what the kept state
+reads (within PLAN 606's `w2` seeding, the fifty-sixth exception). What
+restarts: the switch's evidence. A kept leaf whose observers cannot say
+whether a feature's rows mixed exact zeros and nonzeros (a class's values
+span 0, or one class's are all zero and another's not) keeps the plain
+Gaussian naive Bayes, marked `plain_nb` in its bytes, until its observers
+start again (a split, or the cap's deactivation and return); a leaf whose
+every feature was all zero or all of one sign takes the hurdle from its
+next mixed row, exactly. Without `merit_preprune` (river's rule) nothing
+changes and a state continues to the bit. The kept frozen sets are held to
+this, not to the current bytes (`BRIER_RESTARTED`,
+`crates/rheon-core/tests/state_fixtures.rs`): each loads, re-saves bytes
+that load back the same, keeps `weight_sum` to the bit, and each row of
+its continuation reads either its leaf's majority shares, to the bit (the
+same state loaded under `leaf_prediction = "majority"` gives them), or
+naive Bayes within the case's `W2_SEEDED` bound of the frozen
+continuation, never another number; a row reads the shares first. The
+bank's kept set `bank_hoeffding_tree` of schema 72 is held the same way in
+`crates/rheon-polars/tests/state_fixtures.rs` (`w2_seeded::brier_restarted`):
+its classifier's `class` and `p_*` are not compared with the frozen
+continuation, each row's probabilities sum to 1, and every other field
+keeps its rule. A release's file is held by `tests/test_released_state.py`'s
+`KISH_FROM_LOAD`, which already holds the classifier's predictions to no
+bound and its weights, clocks and withheld reasons to the release's.
+Schema 73 is unreleased, so the classifier's current fixtures were
+regenerated (`PRINT_STATE_FIXTURES=1`), and a case,
+`hoeffding_tree_classifier_sparse`, freezes the hurdle's statistics
+(`mixed`, `nz`) non-empty, with a class of no nonzero value, a spread and a
+constant among them; the Brier sums are written in place of the correct
+weights in every case under the pre-prune.

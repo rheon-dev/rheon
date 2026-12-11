@@ -2040,7 +2040,12 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
             } else {
                 current.outs()
             };
+            let mut brier = brier::Kept::of(schema, f, &case, &what);
             for (i, (row, want)) in f.rows().iter().zip(f.outs()).enumerate() {
+                if let Some(b) = brier.as_mut() {
+                    b.row(&m.step(row), row, &want, &format!("{what}, row {i}"));
+                    continue;
+                }
                 if window_ridge {
                     let got = m.step(row);
                     let tol = if current.writer == writer() { 0.0 } else { TOL };
@@ -2200,6 +2205,9 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                         }
                     },
                 );
+            }
+            if let Some(b) = brier {
+                b.done(&what);
             }
             // A restarted level is gated on its own weight (584, M14-11):
             // over a continuation shorter than `min_weight`'s worth of its
@@ -2675,6 +2683,9 @@ fn held(v: &rmpv::Value) -> usize {
 
 #[path = "state_fixtures_parts/layouts.rs"]
 mod layouts;
+
+#[path = "state_fixtures_parts/brier.rs"]
+mod brier;
 
 /// The refit's forms (schema 64, docs/PLAN.md task 277): `huber_refit` and
 /// `sgd_huber_refit` are saved with every target's buffer part full -- rows
