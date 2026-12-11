@@ -445,6 +445,10 @@ pub(crate) fn over_state_cap_message(
                 "the rows its lags on the clock hold".to_string(),
                 "Shorten the lags or lag_tolerance",
             ),
+            ModelKind::AmfClassifier(_) | ModelKind::AmfRegressor(_) => (
+                "its forest".to_string(),
+                "Reduce n_estimators or set max_nodes",
+            ),
             _ => ("its window".to_string(), "Shorten the window"),
         }
     };

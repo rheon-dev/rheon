@@ -293,6 +293,106 @@ Decayed streams (`half_life = 200`, steady-state `n_kish ≈ 577`):
      let is_kalman = matches!(inst.model.get(), AnyModel::Kalman(_));
 ```
 
+### 6.2 Task 3.2 (`PLAN 694`): AMF forests refuse load past cap, cap notice & error-vs-cap curve (Appendix A Q9)
+
+**Implemented (interim defaults pending user decisions below):**
+- **Refuse load past cap (no silent pruning on load):** `OnlineModel::set_state_cap` on `AmfRegressor` and `AmfClassifier` now updates `cfg.max_state_bytes` without pruning existing nodes, and `OnlineModel::held_state` returns `Some((self.state_bytes(), self.cfg.cap()))`, so `stream/state_cap.rs:472`'s `hold_models_to_cap` refuses any load where `state_bytes() > cap` cleanly in the cap's words (`"above max_state_bytes of"` / `"above the default max_state_bytes of 262144"`, never `"damaged"`), with zero edits to forbidden `stream/`! Added `"its forest"` arm to `crates/rheon-polars/src/bank/refusals.rs:448` (`over_state_cap_message`). Relaxed `has_shape` per-tree check from `effective_max_nodes()` to user `max_nodes` while keeping `sound()`'s `reserved_bytes() <= cfg.cap()` check and adding a `forest_bytes + 2 * node_b <= cap` split guard in `learn_into`, so an uneven forest loaded at exact `state_bytes()` stays `sound()`, never exceeds `cap`, and re-saves/re-loads cleanly.
+- **Time-ordered `prune_to` (shared `time_prune_order` in `amf.rs`):** Replaced breadth-first pruning in `AmfRegTree::prune_to` and `AmfClfTree::prune_to` (used by explicit `try_set_state_cap`) with a split-time min-heap expanding retained branches in ascending child `time` order, preserving parent-before-child topological order so reverse iteration recomputes exact CTW `log_weight_tree` values. Verified in `crates/rheon-core/src/amf/cap_tests.rs` on hand-built 9-node **right-side-earlier** trees (where BFS and split-time order disagree at targets 5 and 7), on grown forests, and against a brute-force enumeration of every tree pruning (`|lwt - brute| < 1e-13`, `|pred - brute| < 1e-13`).
+- **One-time cap notice (`take_state_warning`):** Added `#[serde(default, skip_serializing_if = "std::ops::Not::not")] cap_warned: bool` and transient `#[serde(skip)] cap_warning: CapNotice` (excluded from `PartialEq`) on both `AmfRegressor` and `AmfClassifier`, firing once on the exact row where any learned tree first reaches `nodes.len() + 2 > budget_max_nodes` or `forest_bytes + 2 * node_b > cap` (never firing for explicit user `max_nodes` below the byte cap), and remaining silent across every subsequent row and save/reload under the same cap (resetting only if `set_state_cap` raises the cap with room to grow). Regenerated only the 3 unreleased `v73` fixtures that hit their byte cap (`amf_classifier`, `amf_regressor`, `amf_regressor_target`) and pinned `cap_warned` presence/omission in `layouts.rs`; zero `v72` changes, `SCHEMA_VERSION` stays `73`.
+- **Docs & docstrings:** Updated `python/rheon/_spec_amf.py`, `docs/models/forecasting-and-trees.md`, and `docs/models/clustering.md` to withdraw silent-pruning-on-load claims, document load refusal and the one-time cap notice, and state exact node counts and deepening rows at the default 256 KB cap (`k = 2, 10, 50`, multi-target, multi-class, 100 trees).
+
+**Error-vs-cap curve (Linux x86-64, single-core pinned `taskset -c 2 nice -n 10`, tail scored on last `500` / `5,000` / `50,000` rows; `rheon` `3` seeds at `1.5k`/`20k` and `2` seeds at `200k`, `river 0.26.1` uncapped `3`/`2`/`1` seeds in isolated subprocesses with a `5,000 MiB` RSS guard):**
+
+Streams:
+- Regressor: `k=2` `sin(4 x0) + cos(3 x1)` standardized + `0.1 N(0,1)` on `[0,1]^2`; `k=10` `sin(3 x0) + cos(3 x1) + 0.8 x2 x3 - 0.6 x4` standardized + `0.1 N(0,1)` (5 active + 5 noise features). `rheon` uses default `step_scale="residual"`; `abs` column shows `step_scale="absolute"` (river's exact loss) at `T=10` (`256K / 4M`).
+- Classifier: `k=2` disc `(x0-0.5)^2 + (x1-0.5)^2 < 0.16`, `k=10` ball in first 3 features `r^2 < 0.25` + 7 noise features, both with 5% label flip noise (`dirichlet=0.5`, `step=1.0`, `split_pure=False`).
+
+`amf_regressor` tail RMSE (`rheon` default `step_scale="residual"`, plus `abs` `256K/4M` and uncapped `river` with node count & peak RSS):
+
+| `k`, `N`, trees | `64 KB` | `256 KB` | `1 MB` | `4 MB` | `river` uncapped (nodes, peak RSS) |
+|---|---:|---:|---:|---:|---|
+| `k=2`, 1.5k, `T=10` | 0.2308 | 0.1341 | 0.1152 | 0.1155 | 0.1325 (29,990; 265 MiB; abs 0.1477 / 0.1342) |
+| `k=2`, 1.5k, `T=5` | 0.1942 | 0.1318 | 0.1218 | 0.1217 | 0.1400 (14,995; 252 MiB) |
+| `k=2`, 20k, `T=10` | 0.2287 | 0.1341 | 0.1072 | 0.1032 | 0.1060 (399,990; 587 MiB; abs 0.1343 / 0.1061) |
+| `k=2`, 20k, `T=5` | 0.1936 | 0.1243 | 0.1070 | 0.1048 | 0.1095 (199,995; 415 MiB) |
+| `k=2`, 200k, `T=10` | 0.2349 | 0.1362 | 0.1076 | 0.1017 | 0.1017 (3,999,990; 3,716 MiB; abs 0.1361 / 0.1020) |
+| `k=2`, 200k, `T=5` | 0.1961 | 0.1247 | 0.1061 | 0.1019 | 0.1031 (1,999,995; 1,998 MiB) |
+| `k=10`, 1.5k, `T=10` | 0.7529 | 0.6897 | 0.6316 | 0.5702 | 0.5923 (29,990; 275 MiB; abs 0.6931 / 0.5919) |
+| `k=10`, 1.5k, `T=5` | 0.7098 | 0.6525 | 0.6152 | 0.5959 | 0.6167 (14,995; 258 MiB) |
+| `k=10`, 20k, `T=10` | 0.7663 | 0.6911 | 0.6124 | 0.5422 | 0.4615 (399,990; 723 MiB; abs 0.6913 / 0.5474) |
+| `k=10`, 20k, `T=5` | 0.7158 | 0.6464 | 0.5838 | 0.5244 | 0.4877 (199,995; 489 MiB) |
+| `k=10`, 200k, `T=10` | 0.7535 | 0.6817 | 0.6083 | 0.5305 | aborted at 200k (3,999,990; >5,074 MiB RSS guard) |
+| `k=10`, 200k, `T=5` | 0.7156 | 0.6442 | 0.5742 | 0.5068 | 0.3985 (1,999,995; 2,743 MiB) |
+
+`amf_classifier` tail log-loss (accuracy in parentheses) vs uncapped `river`:
+
+| `k`, `N`, trees | `64 KB` | `256 KB` | `1 MB` | `4 MB` | `river` uncapped (nodes, peak RSS) |
+|---|---:|---:|---:|---:|---|
+| `k=2`, 1.5k, `T=10` | 0.3189 (91.7%) | 0.2753 (92.3%) | 0.2684 (92.9%) | 0.2684 (92.9%) | 0.2684 (92.5%; 4,586; 243 MiB) |
+| `k=2`, 1.5k, `T=5` | 0.2922 (91.7%) | 0.2706 (92.1%) | 0.2707 (92.1%) | 0.2707 (92.1%) | 0.2719 (91.9%; 2,360; 241 MiB) |
+| `k=2`, 20k, `T=10` | 0.3180 (91.0%) | 0.2657 (92.5%) | 0.2458 (93.4%) | 0.2427 (93.6%) | 0.2419 (93.7%; 26,620; 264 MiB) |
+| `k=2`, 20k, `T=5` | 0.2914 (91.4%) | 0.2572 (92.8%) | 0.2458 (93.4%) | 0.2459 (93.4%) | 0.2519 (93.1%; 12,833; 251 MiB) |
+| `k=2`, 200k, `T=10` | 0.3560 (89.6%) | 0.3017 (91.2%) | 0.2760 (92.2%) | 0.2681 (92.6%) | 0.2224 (94.6%; 138,760; 369 MiB) |
+| `k=2`, 200k, `T=5` | 0.3239 (90.4%) | 0.2865 (91.7%) | 0.2722 (92.4%) | 0.2679 (92.6%) | 0.2319 (94.6%; 68,411; 308 MiB) |
+| `k=10`, 1.5k, `T=10` | 0.6415 (69.2%) | 0.6103 (74.5%) | 0.5780 (76.5%) | 0.5641 (75.3%) | 0.5625 (74.7%; 16,545; 259 MiB) |
+| `k=10`, 1.5k, `T=5` | 0.6192 (70.7%) | 0.5879 (75.2%) | 0.5695 (72.6%) | 0.5726 (70.5%) | 0.5877 (70.1%; 8,291; 250 MiB) |
+| `k=10`, 20k, `T=10` | 0.6429 (69.8%) | 0.6068 (76.7%) | 0.5762 (79.3%) | 0.5493 (81.4%) | 0.5211 (79.9%; 204,597; 495 MiB) |
+| `k=10`, 20k, `T=5` | 0.6184 (70.6%) | 0.5918 (73.9%) | 0.5614 (77.0%) | 0.5388 (78.3%) | 0.5361 (75.7%; 102,848; 373 MiB) |
+| `k=10`, 200k, `T=10` | 0.6570 (69.0%) | 0.6234 (75.8%) | 0.5865 (79.7%) | 0.5515 (82.1%) | 0.4774 (83.4%; 1,885,464; 2,568 MiB) |
+| `k=10`, 200k, `T=5` | 0.6382 (70.2%) | 0.5985 (75.2%) | 0.5664 (78.0%) | 0.5355 (79.8%) | 0.4890 (79.5%; 938,869; 1,476 MiB) |
+
+**Key empirical takeaways from the curve:**
+- **1,500 rows hides the long-stream cap penalty (confirming Q9):** At default `256 KB` (`T=10`), `k=2` regressor RMSE is `+1.2%` vs uncapped `river` at `1.5k` (in `absolute` form `+11.5%`), `+26.5%` at `20k`, and `+33.9%` at `200k`; at `k=10`, it is `+16.4%` at `1.5k`, `+49.8%` at `20k`, and `+71.1%` above 5-tree `river` at `200k` (while `10`-tree `river` hits `>5.0 GiB` RSS at `200k`!). At `k=2`, `1 MB` closes most of the gap (`0.1076`, `+5.8%`) and `4 MB` ties `3.7 GiB` uncapped `river` (`0.1017` vs `0.1017`). Notice also that on `k=2` classification at `200k`, capped log-loss worsens from `20k` (`0.2657 -> 0.3017` at `256 KB`) because unbounded cumulative CTW evidence over 200k rows collapses posterior mass onto fixed coarse leaves.
+- **5 trees vs 10 trees at equal bytes:** Once capped, `5 trees` beats `10 trees` on regressor RMSE in `20/24` cells (by `2–9%` at `256 KB`, and at `k=10` even at `4 MB`: `0.5068` vs `0.5305` at `200k`) and on classifier log-loss in `21/24` cells, at `~1.6–1.8×` faster runtime (`200k` dev-wheel wall time `4–10 s` vs `7–16 s`); `10 trees` retains `+1.4–3.1 pp` higher classification accuracy at `k=10` (`82.1%` vs `79.8%` at `4 MB, 200k`).
+
+**User-owned decisions & escalations for `PLAN 694`:**
+1. **Default `max_state_bytes` (currently `256 KB`, unchanged) and default `n_estimators` (`10`, unchanged):** At `256 KB`, a 10-tree forest deepens for only `136` rows (`k=2`) or `58` rows (`k=10`), leaving a `+34%` (`k=2`) to `+71%` (`k=10`) long-stream RMSE gap vs uncapped `river`. Raising the AMF default to `1 MB` or `4 MB` would exceed `DEFAULT_STATE_BYTES` (`256 KB`), and changing `n_estimators` from `10` to `5` would depart from `river`'s default (trading `+2–9%` better capped RMSE and `1.7×` speed for `-1.4–3.1 pp` `k=10` classification accuracy). Confirm keeping `256 KB` / `10` trees or pick new defaults.
+2. **Opt-in runtime trimming (lifetime collapse at cap for drift):** Kept as "Extend Node" (stop cutting at cap, continue updating node stats and CTW weights). Adding an opt-in runtime time-ordered collapse strategy (finding and collapsing the latest split time whenever a new cut arrives earlier) is left for user sign-off; note that if adopted later, load-under-smaller-cap would naturally align with the same trimming rule.
+3. **Finite lifetime setting:** Not added (no `river` oracle; would require a standalone batch Mondrian sampler oracle). Confirm whether to schedule a `lifetime` parameter.
+4. **Public explicit prune API:** Kept internal (`AmfRegTree::prune_to` / `AmfClfTree::prune_to` and `rheon-core`'s existing `try_set_state_cap`, now split-time ordered). No new public Python or `ModelBank` prune method was added; confirm whether an explicit user-requested prune surface is wanted and its name.
+5. **Proposed arm diff in forbidden `crates/rheon-polars/src/stream/state_cap.rs:265` (§5):** Today `take_state_warning()` triggers `state_cap_notice`, whose fallback arm emits generic `"the state holds {bytes} bytes, past half of max_state_bytes ({cap}), and it grows with the events inside its window. At {cap} bytes the bank stops and refuses the run..."`. Apply the following AMF arm (mirroring `DdSketch` right above line 265; optionally also threading the stream's row count from `stream.rs:4547` if the row index is desired in the notice):
+```diff
+--- a/crates/rheon-polars/src/stream/state_cap.rs
++++ b/crates/rheon-polars/src/stream/state_cap.rs
+@@ -262,6 +262,32 @@ pub(super) fn state_cap_notice(spec: &Spec, bytes: u64, cap: u64) -> String {
+              {shorten}{raise}, to keep every level."
+         );
+     }
++    if matches!(
++        spec.model,
++        ModelKind::AmfClassifier(_) | ModelKind::AmfRegressor(_)
++    ) {
++        let max_nodes = match &spec.model {
++            ModelKind::AmfClassifier(_) => crate::spec::amf_classifier_cfg(spec, 0, 0)
++                .ok()
++                .map(|mut c| {
++                    c.max_state_bytes = Some(cap);
++                    c.effective_max_nodes()
++                }),
++            ModelKind::AmfRegressor(_) => crate::spec::amf_regressor_cfg(spec, 0, 0)
++                .ok()
++                .map(|mut c| {
++                    c.max_state_bytes = Some(cap);
++                    c.effective_max_nodes()
++                }),
++            _ => None,
++        };
++        let nodes_word = max_nodes.map_or_else(
++            || "its node budget".to_string(),
++            |n| format!("its budget of {n} nodes a tree"),
++        );
++        return format!(
++            "a tree in the forest reached {nodes_word} ({bytes} of {cap} bytes under {called}) \
++             and stops cutting, going on learning in the nodes it has. Raise {called} (up to \
++             64 MiB) or reduce n_estimators so the forest keeps deepening."
++        );
++    }
+     format!(
+         "the state holds {bytes} bytes, past half of {called} ({cap}), and it grows with the \
+          {what} inside {window}. At {cap} bytes the bank stops and refuses the run. \
+```
+6. **Pre-existing Linux x86-64 `amf_regressor_golden` 1-ULP mismatch (`crates/rheon-core/tests/golden.rs:1748`, base `c9c190be0`):** `amf_regressor_golden` generates target `y0 = (2.0 * x[0]).sin() - x[1] + 0.1 * lcg(&mut s)` via platform `f64::sin` (the only `.sin()` in `golden.rs`) while asserting `check_bits` against macOS-generated `GOLDEN_AMF_REGRESSOR`. On Linux x86-64 glibc `sin`, row `109` (`2 * x[0] = 0.5274889713882667`) sits `0.4974` ULP from a midpoint, shifting `amf_regressor[8]` (`Target`, row `120`, target `0`) by 1 ULP (`4594865005625030524` vs `4594865005625030525`); all other `116/117` golden tests (including `amf_classifier_golden`) pass to the bit. Left untouched per §1/Rule 5; switching `golden.rs:1748` to `libm::sin(2.0 * x[0])` (or `check`) will make Linux CI green on `617`.
+
 
 ## Appendix A: Fable's first-principles answers Q8 (glm's gate) and Q9 (AMF caps), 2026-12-11
 

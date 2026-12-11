@@ -494,7 +494,7 @@ log-loss: 0.262
 
 #### Notes
 
-**The cap.** A tree at its node budget stops cutting and goes on learning in the nodes it has; a bank loaded under a smaller cap prunes each tree to the nodes nearest its root that fit. At the 64 MiB ceiling, over 30 seeds of 1,500 rows, its accuracy and log-loss were river's `AMFClassifier`'s to 0.001 (0.824 against 0.823, 0.410 against 0.409). The cuts' rate is the features' raw extent, so give features of comparable spread.
+**The cap.** Each cut adds two nodes, so a tree reaches its node budget `N` after `(N - 1) / 2` cuts (roughly `N / 2` impure rows; pure nodes are not cut unless `split_pure=True`). At the default 256 KB with 10 trees and 2 classes, each tree holds 251 nodes at 2 features (125 cuts), 112 at 10 features (55 cuts), and 30 at 50 features (14 cuts). With 10 classes at 10 features, each tree holds 88 nodes (43 cuts). When a tree first reaches its budget, the bank emits a one-time notice, stops cutting, and goes on learning in the nodes it has. Loading a saved forest under a smaller `max_state_bytes` than its held bytes is refused in the cap's words; pass `max_state_bytes` at least as large as the saved forest to resume. At the 64 MiB ceiling, over 30 seeds of 1,500 rows, its accuracy and log-loss were river's `AMFClassifier`'s to 0.001 (0.824 against 0.823, 0.410 against 0.409). Give a larger `max_state_bytes` on a long stream where the forest should keep deepening. The cuts' rate is the features' raw extent, so give features of comparable spread.
 
 ## Where to go next
 

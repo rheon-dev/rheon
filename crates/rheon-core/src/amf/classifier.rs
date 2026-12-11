@@ -15,14 +15,12 @@
 //! A zero-weight row predicts out-of-sample and leaves every tree and Philox
 //! counter untouched.
 
-use std::collections::VecDeque;
-
 use serde::{Deserialize, Serialize};
 
 use crate::amf::{
-    AMF_FOREST_HEADER_BYTES, AMF_NODE_FIXED_BYTES, AMF_TREE_HEADER_BYTES, LOG_WEIGHT_FLOOR,
-    NO_NODE, ctw_stop_prob, extend_box, log_avg_exp, range_extension, sample_cut_feature,
-    validate_amf_common,
+    AMF_FOREST_HEADER_BYTES, AMF_NODE_FIXED_BYTES, AMF_TREE_HEADER_BYTES, CapNotice,
+    LOG_WEIGHT_FLOOR, NO_NODE, ctw_stop_prob, extend_box, log_avg_exp, range_extension,
+    sample_cut_feature, time_prune_order, validate_amf_common,
 };
 use crate::clock_span::DEFAULT_STATE_BYTES;
 use crate::model::{
@@ -110,8 +108,9 @@ impl AmfClassifierCfg {
         )
     }
 
-    /// Closed-form maximum nodes per tree allowed by `max_nodes` and `cap()`.
-    pub fn effective_max_nodes(&self) -> usize {
+    /// Closed-form maximum nodes per tree allowed by `cap()` alone (ignoring
+    /// `max_nodes`).
+    pub(crate) fn budget_max_nodes(&self) -> usize {
         if self.n_features == 0 || self.n_classes < 2 || self.n_estimators == 0 {
             return 0;
         }
@@ -119,7 +118,12 @@ impl AmfClassifierCfg {
             .saturating_add(AMF_TREE_HEADER_BYTES.saturating_mul(self.n_estimators as u64));
         let per_tree = self.cap().saturating_sub(overhead) / (self.n_estimators as u64);
         let node_b = amf_clf_node_bytes(self.n_features, self.n_classes);
-        let budget_nodes = (per_tree / node_b).min(usize::MAX as u64) as usize;
+        (per_tree / node_b).min(usize::MAX as u64) as usize
+    }
+
+    /// Closed-form maximum nodes per tree allowed by `max_nodes` and `cap()`.
+    pub fn effective_max_nodes(&self) -> usize {
+        let budget_nodes = self.budget_max_nodes();
         match self.max_nodes {
             Some(user) => user.min(budget_nodes),
             None => budget_nodes,
@@ -170,20 +174,20 @@ impl AmfClassifierCfg {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-struct AmfClfNode {
-    parent: u32,
-    left: u32,
-    right: u32,
-    feature: u32,
-    is_leaf: bool,
-    time: f64,
-    threshold: f64,
-    w_sum: f64,
-    log_weight: f64,
-    log_weight_tree: f64,
-    box_min: Vec<f64>,
-    box_max: Vec<f64>,
-    counts: Vec<f64>,
+pub(crate) struct AmfClfNode {
+    pub(crate) parent: u32,
+    pub(crate) left: u32,
+    pub(crate) right: u32,
+    pub(crate) feature: u32,
+    pub(crate) is_leaf: bool,
+    pub(crate) time: f64,
+    pub(crate) threshold: f64,
+    pub(crate) w_sum: f64,
+    pub(crate) log_weight: f64,
+    pub(crate) log_weight_tree: f64,
+    pub(crate) box_min: Vec<f64>,
+    pub(crate) box_max: Vec<f64>,
+    pub(crate) counts: Vec<f64>,
 }
 
 impl AmfClfNode {
@@ -247,8 +251,8 @@ impl AmfClfNode {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-struct AmfClfTree {
-    nodes: Vec<AmfClfNode>,
+pub(crate) struct AmfClfTree {
+    pub(crate) nodes: Vec<AmfClfNode>,
 }
 
 impl AmfClfTree {
@@ -385,35 +389,24 @@ impl AmfClfTree {
         }
     }
 
-    /// Prune deepest branches in BFS order so `self.nodes.len() <= max_nodes`,
-    /// preserving each retained branch's exact sufficient statistics and
-    /// recomputing CTW `log_weight_tree` bottom-up.
-    fn prune_to(&mut self, max_nodes: usize, use_aggregation: bool) {
+    /// Prune branches with the latest split times first so
+    /// `self.nodes.len() <= max_nodes`, preserving each retained node's
+    /// statistics and recomputing exact CTW `log_weight_tree` bottom-up.
+    pub(crate) fn prune_to(&mut self, max_nodes: usize, use_aggregation: bool) {
         let target = max_nodes.max(1);
         if self.nodes.len() <= target {
             return;
         }
-        let n = self.nodes.len();
-        let mut new_idx = vec![NO_NODE; n];
-        let mut order = Vec::with_capacity(target);
-        let mut queue = VecDeque::with_capacity(target);
-
-        new_idx[0] = 0;
-        order.push(0usize);
-        queue.push_back(0usize);
-
-        while let Some(u) = queue.pop_front() {
-            if !self.nodes[u].is_leaf && order.len() + 2 <= target {
-                let l = self.nodes[u].left as usize;
-                let r = self.nodes[u].right as usize;
-                new_idx[l] = order.len() as u32;
-                order.push(l);
-                queue.push_back(l);
-                new_idx[r] = order.len() as u32;
-                order.push(r);
-                queue.push_back(r);
+        let (order, new_idx) = time_prune_order(self.nodes.len(), target, |u| {
+            let node = &self.nodes[u];
+            if node.is_leaf {
+                None
+            } else {
+                let l = node.left as usize;
+                let r = node.right as usize;
+                Some((l, r, self.nodes[l].time))
             }
-        }
+        });
 
         let mut compacted = Vec::with_capacity(order.len());
         for &old_u in &order {
@@ -458,7 +451,12 @@ impl AmfClfTree {
 
     /// Predict class probabilities into `out` via single-pass top-down CTW.
     /// Returns `false` if the tree has not observed any labeled weight yet.
-    fn predict_proba_into(&self, cfg: &AmfClassifierCfg, x: &[f64], out: &mut [f64]) -> bool {
+    pub(crate) fn predict_proba_into(
+        &self,
+        cfg: &AmfClassifierCfg,
+        x: &[f64],
+        out: &mut [f64],
+    ) -> bool {
         let nc = cfg.n_classes;
         if self.nodes.is_empty() || self.nodes[0].w_sum <= 0.0 {
             return false;
@@ -528,9 +526,9 @@ impl AmfClfTree {
         true
     }
 
-    fn has_shape(&self, cfg: &AmfClassifierCfg) -> bool {
+    pub(crate) fn has_shape(&self, cfg: &AmfClassifierCfg) -> bool {
         let n = self.nodes.len();
-        if n == 0 || n > cfg.effective_max_nodes().max(1) {
+        if n == 0 || cfg.max_nodes.is_some_and(|m| n > m) {
             return false;
         }
         let k = cfg.n_features;
@@ -604,7 +602,13 @@ pub struct AmfClassifier {
     w_sum: f64,
     labeled_weight: f64,
     rows_learned: u64,
-    trees: Vec<AmfClfTree>,
+    pub(crate) trees: Vec<AmfClfTree>,
+    /// Whether the byte-cap notice has been raised once for this forest.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    cap_warned: bool,
+    /// Pending byte-cap notice not yet taken by the caller; never state.
+    #[serde(skip)]
+    cap_warning: CapNotice,
 }
 
 impl AmfClassifier {
@@ -619,6 +623,8 @@ impl AmfClassifier {
             labeled_weight: 0.0,
             rows_learned: 0,
             trees,
+            cap_warned: false,
+            cap_warning: CapNotice::default(),
         })
     }
 
@@ -714,13 +720,31 @@ impl AmfClassifier {
         })
     }
 
+    /// Whether any tree has reached the byte-cap node budget (or the forest
+    /// has no room within `cfg.cap()` for another two-node split).
+    fn any_tree_at_cap(&self) -> bool {
+        let budget_nodes = self.cfg.budget_max_nodes().max(1);
+        let node_b = amf_clf_node_bytes(self.cfg.n_features, self.cfg.n_classes);
+        let cap = self.cfg.cap();
+        if self.state_bytes().saturating_add(2 * node_b) > cap {
+            return true;
+        }
+        self.trees
+            .iter()
+            .any(|tr| tr.nodes.len() + 2 > budget_nodes)
+    }
+
     /// Update the per-group packed state cap and prune any tree exceeding the
-    /// newly derived node budget.
+    /// newly derived node budget by split time.
     fn apply_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
         self.cfg.max_state_bytes = cap;
         let max_nodes = self.cfg.effective_max_nodes().max(1);
         for tree in &mut self.trees {
             tree.prune_to(max_nodes, self.cfg.use_aggregation);
+        }
+        if !self.any_tree_at_cap() {
+            self.cap_warned = false;
+            self.cap_warning = CapNotice::default();
         }
         Ok(())
     }
@@ -883,10 +907,33 @@ impl AmfClassifier {
         self.rows_learned += 1;
 
         let stream = self.cfg.draw_stream();
+        let budget_nodes = self.cfg.budget_max_nodes().max(1);
         let max_nodes = self.cfg.effective_max_nodes().max(1);
+        let node_b = amf_clf_node_bytes(self.cfg.n_features, self.cfg.n_classes);
+        let cap = self.cfg.cap();
+        let mut forest_bytes = self.state_bytes();
+        let mut hit_cap = false;
         for (ti, tree) in self.trees.iter_mut().enumerate() {
             let mut reader = stream.reader(LANE_AMF_CUT, row_n, (ti as u64) << 32);
-            tree.learn(x, c, weight, &self.cfg, max_nodes, &mut reader);
+            let before_nodes = tree.nodes.len();
+            let tree_limit = if forest_bytes.saturating_add(2 * node_b) <= cap {
+                max_nodes
+            } else {
+                before_nodes
+            };
+            tree.learn(x, c, weight, &self.cfg, tree_limit, &mut reader);
+            let added = tree.nodes.len() - before_nodes;
+            if added > 0 {
+                forest_bytes = forest_bytes.saturating_add((added as u64) * node_b);
+            }
+            if tree.nodes.len() + 2 > budget_nodes || forest_bytes.saturating_add(2 * node_b) > cap
+            {
+                hit_cap = true;
+            }
+        }
+        if hit_cap && !self.cap_warned {
+            self.cap_warned = true;
+            self.cap_warning = CapNotice(Some(forest_bytes));
         }
     }
 }
@@ -948,13 +995,40 @@ impl OnlineModel for AmfClassifier {
         true
     }
 
-    /// A forest whose node budget the cap sets: a smaller cap prunes each
-    /// tree to the nodes nearest its root that fit
-    /// ([`AmfClassifier::try_set_state_cap`]), and a larger one lets the trees grow
-    /// on. A cap below one root a tree is refused when the model is built,
-    /// so a cap the forest cannot take leaves it as it was.
+    /// Set the run's `max_state_bytes` cap without altering existing trees:
+    /// a load under a smaller cap than [`Self::state_bytes`] is refused by
+    /// the caller via [`Self::held_state`], and a larger cap lets the trees
+    /// keep deepening.
     fn set_state_cap(&mut self, cap: Option<u64>) {
-        let _ = self.try_set_state_cap(cap);
+        let old_cap = self.cfg.cap();
+        self.cfg.max_state_bytes = cap;
+        if self.cfg.cap() > old_cap && !self.any_tree_at_cap() {
+            self.cap_warned = false;
+            self.cap_warning = CapNotice::default();
+        }
+    }
+
+    fn take_state_warning(&mut self) -> Option<(u64, u64)> {
+        self.cap_warning
+            .0
+            .take()
+            .map(|bytes| (bytes, self.cfg.cap()))
+    }
+
+    fn state_warned(&self) -> bool {
+        self.cap_warned
+    }
+
+    fn mark_state_warned(&mut self) {
+        self.cap_warned = true;
+        self.cap_warning = CapNotice::default();
+    }
+
+    /// Packed bytes currently held by this forest and its active cap: a load
+    /// under a cap below `self.state_bytes()` is refused in the cap's words
+    /// rather than pruning nodes silently.
+    fn held_state(&self) -> Option<(u64, u64)> {
+        Some((self.state_bytes(), self.cfg.cap()))
     }
 
     /// The forest's packed bytes: a fixed size a node, so its node count.

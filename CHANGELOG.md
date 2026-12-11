@@ -34,6 +34,19 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **`amf_regressor` and `amf_classifier` refuse loads past `max_state_bytes`, emit a one-time notice at the cap, and order explicit pruning by split time**
+  (PLAN 694; Appendix A Q9). Loading a saved AMF forest under a smaller `max_state_bytes`
+  than its held bytes previously pruned every tree breadth-first and silently. Both kinds now
+  implement `OnlineModel::held_state` and keep existing trees untouched in
+  `OnlineModel::set_state_cap`, so loads past the active cap (including a forest grown under
+  16 MiB loaded without `max_state_bytes`) are refused cleanly in the cap's words, while
+  loads at or above `state_bytes()` continue to the bit. Both kinds also emit a one-time
+  state-cap notice on the exact row a tree first reaches its byte-cap node budget (persisted
+  as an optional `cap_warned` latch in unreleased schema `73` so resumed runs do not warn
+  twice), and explicit `try_set_state_cap` pruning now drops cuts in reverse split-time order
+  rather than breadth-first while recomputing exact CTW subtree weights. Normal runtime
+  predictions and weights are bit-identical.
+
 - **`glm` gates on linear-predictor standard error and wires `max_error_inflation` / `emit_error_inflation`**
   (PLAN 693; Appendix A Q8). Replaces the prior dimensionless mean-curvature gate
   (`W̄ · x̃'(G + P)⁻¹ G (G + P)⁻¹ x̃ ≤ 4`, which passed `s² = 80` on rare-event Poisson and

@@ -1677,6 +1677,20 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
             at(&v, &["model", "AmfRegressor", "cfg", "step_scale"]).and_then(rmpv::Value::as_str);
         assert_eq!(got, Some(scale), "{name}: its step scale");
     }
+    // AMF byte-cap latch: persisted (`true`) once a tree hits `max_state_bytes`,
+    // omitted (`None`) when `max_nodes` stops growth below the byte cap.
+    for (name, variant, want) in [
+        ("amf_classifier", "AmfClassifier", Some(true)),
+        ("amf_classifier_plain", "AmfClassifier", None),
+        ("amf_regressor", "AmfRegressor", Some(true)),
+        ("amf_regressor_target", "AmfRegressor", Some(true)),
+        ("amf_regressor_absolute", "AmfRegressor", None),
+    ] {
+        let f = frozen::ALL.iter().find(|f| f.name == name).expect(name);
+        let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+        let got = at(&v, &["model", variant, "cap_warned"]).and_then(rmpv::Value::as_bool);
+        assert_eq!(got, want, "{name}: its cap_warned latch");
+    }
     for (name, path) in FORMS {
         let f = frozen::ALL
             .iter()
