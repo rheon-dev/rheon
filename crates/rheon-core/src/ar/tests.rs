@@ -1242,3 +1242,69 @@ fn an_order_with_one_degree_of_freedom_left_is_a_candidate() {
     }
     assert!(sixth > 10, "the sixth order was best in {sixth} of 80");
 }
+
+/// A state keeps no coefficients while a target's fit is not identified:
+/// at `ridge = 0` they are the rounding of a singular system's solve, which
+/// the triangular solves' vector kernels round differently on arm64 and
+/// x86-64, so a saved state held numbers no two platforms agreed on (as
+/// `vector_ar`'s did). Nothing reads them there -- the prediction, the
+/// coefficients and their variances are withheld while the fit is not
+/// defined -- so they are NaN, the same bits everywhere. Here, under a
+/// window that clock gaps empty and a feature that goes flat inside it,
+/// under decay that takes the definiteness away, and before the first
+/// identification: after every row, a target not defined keeps NaN
+/// coefficients, and each kind of row is met. The outputs are the same
+/// either way (every test and golden holds them to the bit).
+#[test]
+fn an_unidentified_fit_keeps_no_coefficients() {
+    let (x0, y) = series(400, 59);
+    let gap = |t: usize| if t.is_multiple_of(37) { 40.0 } else { 1.0 };
+    let flat = |t: usize| (150..260).contains(&t);
+    let cases: [(Option<f64>, Decay, bool); 4] = [
+        (Some(25.0), Decay::Halflife(f64::INFINITY), true),
+        (Some(25.0), Decay::Halflife(10.0), false),
+        (None, Decay::Halflife(f64::INFINITY), false),
+        (None, Decay::Halflife(5.0), false),
+    ];
+    for (window, decay, gaps) in cases {
+        let mut m = Ar::new(ArCfg {
+            window,
+            n_targets: 2,
+            ..cfg(vec![1, 2], 1, decay)
+        })
+        .unwrap();
+        let (mut undefined, mut defined) = (0, 0);
+        let mut last = 0.0;
+        for t in 0..y.len() {
+            // Under decay the feature becomes the lag itself; under a window
+            // it is constant for a while.
+            let f = if flat(t) {
+                if window.is_some() { 1.0 } else { last }
+            } else {
+                x0[t]
+            };
+            let d = if gaps { gap(t) } else { 1.0 };
+            // The second target misses every third row.
+            let y2 = (!t.is_multiple_of(3)).then_some(y[t] * 0.5 + x0[t]);
+            m.step(&[f], &[Some(y[t]), y2], d, 1.0);
+            last = y[t];
+            for j in 0..2 {
+                let beta = m.fits[j].coefficients();
+                if m.defined[j] {
+                    defined += 1;
+                } else if let Some(beta) = beta {
+                    undefined += 1;
+                    assert!(
+                        beta.iter().flatten().all(|v| v.is_nan()),
+                        "row {t}, target {j}, window {window:?}, {decay:?}: \
+                         an undefined fit kept {beta:?}"
+                    );
+                }
+            }
+        }
+        assert!(
+            undefined > 0 && defined > 0,
+            "{window:?} {decay:?}: {undefined} / {defined}"
+        );
+    }
+}

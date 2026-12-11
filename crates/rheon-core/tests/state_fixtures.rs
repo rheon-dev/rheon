@@ -440,7 +440,9 @@ fn previous_sets() -> Vec<(u32, &'static [&'static Fixture])> {
 ///   the converted state moved by at most 5.9e-16 and the continuation by at
 ///   most 3.9e-16 of `1 + |value|` (`vector_ar_window`; the `ar` cases at
 ///   most 2.7e-16), measured 2026-12-09 on macOS arm64 on the kept set of 72;
-///   the bound is 2e-15, 3.4 times the larger.
+///   the bound is 2e-15, 3.4 times the larger. `ar_select`'s is 1 on its
+///   residual variance alone, by the sixtieth exception ([`MOVED_ONLY`]),
+///   and this 2e-15 on every other number ([`MOVED_ONLY_ELSEWHERE`]).
 const MOVED: &[(&str, f64)] = &[
     ("lasso", 1e-9),
     ("lasso_window", 1e-9),
@@ -451,7 +453,7 @@ const MOVED: &[(&str, f64)] = &[
     ("micro", 1e-14),
     ("ar", 2e-15),
     ("ar_filling", 2e-15),
-    ("ar_select", 2e-15),
+    ("ar_select", 1.0),
     ("ar_spacing", 2e-15),
     ("ar_window", 2e-15),
     ("vector_ar", 2e-15),
@@ -471,27 +473,58 @@ const MOVED: &[(&str, f64)] = &[
 ///   `since_flag`, `since_change`, and the state's `perm_crit`, both the
 ///   draws'; the statistic, the flag, the counts, the weight and the rest
 ///   of the state continue as an unmoved case's do.
-const MOVED_ONLY: &[(&str, std::ops::Range<usize>, &[&str])] =
-    &[("corrchange_window", 1..2, &["perm_crit"])];
+/// - `ar_select`: the state's `wsig` and `sig2`, the fits' residual
+///   variance, which a 2.1.0 state learned from an unidentified fit's
+///   coefficients and this build does not (rule 5's sixtieth exception, the
+///   user's, 2026-12-10): `v72/ar_select` converts with `wsig` 9.3196 where
+///   this build holds 9.2274 and `sig2` 0.01195 where it holds 0.00598
+///   (macOS arm64, 2026-12-10), so the bound on them is 1. `ar` reports
+///   neither, so no output slot is covered; every other number keeps the
+///   fifty-fourth exception's 2e-15 ([`MOVED_ONLY_ELSEWHERE`]).
+const MOVED_ONLY: &[(&str, std::ops::Range<usize>, &[&str])] = &[
+    ("corrchange_window", 1..2, &["perm_crit"]),
+    ("ar_select", 0..0, &["wsig", "sig2"]),
+];
+
+/// A [`MOVED_ONLY`] case's bound on the numbers its keys and slots do not
+/// cover, where an earlier exception bounds every number of the case: 0,
+/// an unmoved case's, where none is listed.
+const MOVED_ONLY_ELSEWHERE: &[(&str, f64)] = &[("ar_select", 2e-15)];
+
+/// [`MOVED_ONLY_ELSEWHERE`]'s bound for `name`.
+fn moved_elsewhere(name: &str) -> f64 {
+    MOVED_ONLY_ELSEWHERE
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map_or(0.0, |(_, b)| *b)
+}
 
 /// A [`MOVED`] case's bound at the state's field `path` (as
 /// [`same_but_floats`] names it): the whole bound, or under
-/// [`MOVED_ONLY`] the bound on its keys and 0 elsewhere.
+/// [`MOVED_ONLY`] the bound on its keys and [`moved_elsewhere`]'s
+/// elsewhere. A key is matched by the last segment of the path, its index
+/// dropped (`"wsig"[0]` is `wsig`).
 fn moved_bound_at(name: &str, bound: f64, path: &str) -> f64 {
     match MOVED_ONLY.iter().find(|(n, _, _)| *n == name) {
         None => bound,
         Some((_, _, keys)) => {
-            let last = path.rsplit('.').next().unwrap_or(path).trim_matches('"');
-            if keys.contains(&last) { bound } else { 0.0 }
+            let last = path.rsplit('.').next().unwrap_or(path);
+            let last = last.split('[').next().unwrap_or(last).trim_matches('"');
+            if keys.contains(&last) {
+                bound
+            } else {
+                moved_elsewhere(name)
+            }
         }
     }
 }
 
 /// A [`MOVED`] case's bound at output slot `n`: the whole bound, or under
-/// [`MOVED_ONLY`] the bound on its slots and `base` elsewhere.
+/// [`MOVED_ONLY`] the bound on its slots and `base` (or
+/// [`moved_elsewhere`]'s, the larger) elsewhere.
 fn moved_slot_bound(name: &str, bound: f64, base: f64, n: usize) -> f64 {
     match MOVED_ONLY.iter().find(|(c, _, _)| *c == name) {
-        Some((_, slots, _)) if !slots.contains(&n) => base,
+        Some((_, slots, _)) if !slots.contains(&n) => base.max(moved_elsewhere(name)),
         _ => base.max(bound),
     }
 }

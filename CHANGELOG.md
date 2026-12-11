@@ -599,6 +599,24 @@ functions or window operators, outside the `Moves:` grammar.
   frame with the first row of the changed row's group predicted at or past
   its known time. A spec with a clock is checked as before.
 
+- **`ar` saves no coefficients while a target's fit is not identified.** The
+  same defect as `vector_ar`'s below: at `ridge = 0` a target's fit kept the
+  solve of a singular system, rounding that arm64 and x86-64 round
+  differently, in the state, before its rows identified it, under a
+  `window_size` as rows left it, and under decay once collinear rows took
+  the definiteness away. Nothing read them (the prediction, the
+  coefficients and their variances are withheld while the fit is not
+  defined), so a target's coefficients are now NaN whenever its fit is not
+  defined, after every check and every step, a solve on a row that teaches
+  the fit nothing included. Where a window's check finds the fit defined
+  again on a learned row, before its solve, the solve runs at the next read
+  as it did, before anything reads the coefficients. No output moves: every
+  test and golden holds to the bit. The fit's residual variance, which `ar`
+  reports nowhere, no longer learns from those coefficients' predictions,
+  so a state saved by 2.1.0 after such rows holds another residual variance
+  (and its weight) than this build forms over the same rows; it loads and
+  continues, every output to the bit.
+
 - **`vector_ar` saves no coefficients while its fit is not identified.** At
   `ridge = 0` an unidentified fit's system is singular, and its solve is the
   rounding of the triangular solves, which the vector kernels of arm64 and
