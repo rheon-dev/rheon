@@ -439,7 +439,7 @@ With decay off (`half_life=inf`, default), the Cholesky factor of `S + ridge·I`
 
 *API:* [`rheon.spec.hoeffding_tree_regressor`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.hoeffding_tree_regressor) — *Rust:* [`hoeffding_tree_regressor.rs`](../../crates/rheon-core/src/hoeffding_tree_regressor.rs) — *Outputs:* [fields](../OUTPUTS.md#hoeffding_tree_regressor)
 
-Incremental FIMT regression tree—one independent tree per target—growing splits via bounded quantization observers inside a fixed per-group byte cap. Its leaves predict their mean (the default), a linear model, or whichever of the two has erred less, and can give each row an interval from the leaf's own residuals.
+Incremental FIMT regression tree—one independent tree per target—growing splits via bounded quantization observers inside a fixed per-group byte cap. Its leaves predict their mean, a linear model, or whichever of the two has erred less (the default), and can give each row an interval from the leaf's own residuals.
 
 | property | specification |
 |---|---|
@@ -449,7 +449,7 @@ Incremental FIMT regression tree—one independent tree per target—growing spl
 | **Decay & window** | Refuses `half_life`, `lam`, and `window_size` (a weight is an importance: Kish's $W^2/\sum w^2$ is a split's evidence). |
 | **Warm-up & gates** | Default `min_weight=0`; splits every `grace_period` weight under Hoeffding bound and Bonferroni `merit_preprune`. |
 
-Use `hoeffding_tree_regressor` when targets depend nonlinearly on features or feature interactions missed by linear fits. Each tree routes rows through axis-aligned splits and predicts from the reached leaf: by default its weighted target mean, and with `leaf_prediction="model"` or `"adaptive"` a linear model fitted on that leaf's rows. A target that is linear within each region then needs one leaf a region rather than a staircase of them. Prefer [`ewridge`](regression.md#ewridge--exponentially-weighted-ridge-regression) for linear relationships and [`isotonic`](regression.md#isotonic--a-monotone-function-of-one-feature) for monotone curves in one feature.
+Use `hoeffding_tree_regressor` when targets depend nonlinearly on features or feature interactions missed by linear fits. Each tree routes rows through axis-aligned splits and predicts from the reached leaf: its weighted target mean, a linear model fitted on that leaf's rows, or by default whichever of the two has erred less on them. A target that is linear within each region then needs one leaf a region rather than a staircase of them. Prefer [`ewridge`](regression.md#ewridge--exponentially-weighted-ridge-regression) for linear relationships and [`isotonic`](regression.md#isotonic--a-monotone-function-of-one-feature) for monotone curves in one feature.
 
 Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.hoeffding_tree_regressor), and output fields in [OUTPUTS.md](../OUTPUTS.md#hoeffding_tree_regressor). It refuses exponential decay (`half_life`, `lam`, `min_settled_frac`) and hard windows.
 
@@ -478,7 +478,7 @@ $$
 
 #### Leaf models
 
-`leaf_prediction` takes river's three words. `"mean"` serves the leaf's weighted target mean $\mu_L$. `"model"` serves the leaf's linear model $\hat y$ (the mean until the model has learned a row). `"adaptive"` keeps the faded squared errors of the mean and of the model on the leaf's rows, each scored before the row is learned, and serves the one that has erred less:
+`leaf_prediction` takes river's three words, and river's default, `"adaptive"`. `"mean"` serves the leaf's weighted target mean $\mu_L$. `"model"` serves the leaf's linear model $\hat y$ (the mean until the model has learned a row). `"adaptive"` keeps the faded squared errors of the mean and of the model on the leaf's rows, each scored before the row is learned, and serves the one that has erred less:
 
 $$
 e_{\text{mean}} \leftarrow \rho\, e_{\text{mean}} + w (y - \mu_L)^2, \qquad e_{\text{model}} \leftarrow \rho\, e_{\text{model}} + w (y - \hat y)^2, \qquad \rho = \texttt{model\_selector\_decay}
@@ -522,7 +522,7 @@ for name in ("tree", "ridge"):
 ```
 
 ```text
-tree  tail MAE: 0.269
+tree  tail MAE: 0.265
 ridge tail MAE: 1.059
 ```
 

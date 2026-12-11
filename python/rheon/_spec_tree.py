@@ -324,7 +324,7 @@ def hoeffding_tree_regressor(
     min_child_weight: float = 5.0,
     merit_preprune: bool = True,
     max_depth: int | None = None,
-    leaf_prediction: Literal["mean", "model", "adaptive"] = "mean",
+    leaf_prediction: Literal["mean", "model", "adaptive"] = "adaptive",
     leaf_model: Literal["perceptron", "ridge"] = "perceptron",
     leaf_learning_rate: float = 0.01,
     leaf_l2: float = 0.0,
@@ -428,11 +428,14 @@ def hoeffding_tree_regressor(
         8 k`` unstandardized, ``64 + 32 k + 4 k (k + 1)`` for ridge, and up to
         ``64 + 20 leaf_max_bins`` for its sketch.
     ``leaf_prediction``
-        What a leaf predicts, river's names: ``"mean"`` (default), the
-        weighted mean of the leaf's targets; ``"model"``, its linear model
-        (the mean until the model has learned a row); ``"adaptive"``,
+        What a leaf predicts, river's names: ``"mean"``, the weighted mean
+        of the leaf's targets; ``"model"``, its linear model (the mean until
+        the model has learned a row); ``"adaptive"`` (default, river's),
         whichever of the two has the lower faded squared error on the
-        leaf's rows, each scored before it learns the row.
+        leaf's rows, each scored before it learns the row. A spec written as
+        a dict, JSON or TOML without the key means ``"mean"``, the first
+        release's leaves, so a bank saved by 2.1.0 loads with the specs it
+        was saved with and continues to the bit.
     ``leaf_model``
         The leaves' linear model under ``"model"`` or ``"adaptive"``:
         ``"perceptron"`` (default), a step of stochastic gradient descent a
@@ -592,7 +595,7 @@ def hoeffding_tree_regressor(
 
     .. code-block:: text
 
-        tail MAE: 0.23
+        tail MAE: 0.22
 
     .. rubric:: See also
 

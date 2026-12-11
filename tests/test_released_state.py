@@ -153,10 +153,14 @@ def _built(version: str) -> dict[str, dict]:
     penalty in each feature's mean square, 2.1.0's only form, takes
     ``standardize=None``, the form that goes on as it was fitted; the
     builder's default since is the spread about the mean, a fit of its own
-    that the load refuses to put in its place (PLAN 607)."""
-    old_glm = version != THIS_BUILD and _version(version) <= _version("2.1.0")
+    that the load refuses to put in its place (PLAN 607). A
+    ``hoeffding_tree_regressor`` of 2.1.0, whose leaves were means only,
+    takes ``leaf_prediction="mean"``: the builder's default since is
+    ``"adaptive"`` (PLAN 621)."""
+    old = version != THIS_BUILD and _version(version) <= _version("2.1.0")
+    pinned = {"glm": {"standardize": None}, "hoeffding_tree_regressor": {"leaf_prediction": "mean"}}
     return {
-        name: probe.build(b, name, {**kw, "standardize": None} if old_glm and b == "glm" else kw)
+        name: probe.build(b, name, {**kw, **pinned[b]} if old and b in pinned else kw)
         for name, b, kw, _ in probe.WORKLOAD
     }
 

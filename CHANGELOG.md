@@ -34,6 +34,21 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **`hoeffding_tree_regressor`'s Python builder defaults to
+  `leaf_prediction="adaptive"`, river's default** (PLAN 621). Each leaf
+  serves whichever of its mean and its linear model has the lower faded
+  squared error on its rows, each scored before it learns the row. On
+  targets linear within regions it cuts the tail MAE of a 10-seed
+  piecewise grid from 0.547 to 0.209 (river's adaptive tree: 0.340); where
+  the target is constant between splits it is within 0.6% of the mean
+  leaf, either side (the staircase 0.807 against 0.802, eight regions 0.828
+  against 0.832). The builder now writes the key; a spec written as a dict,
+  JSON or TOML without it still means `"mean"`, so a bank saved by 2.1.0
+  loads with its specs and continues to the bit, and the CLI's TOML specs
+  are unchanged. Pass `leaf_prediction="mean"` for the old leaves. A spec
+  the builder made without `leaf_prediction` moves. Moves:
+  `hoeffding_tree_regressor.*`.
+
 - **A window cut from a model's running sums is cut at the row predicted**
   (PLAN 688). `ewridge`, `lasso`, `ar`, `vector_ar`, `ew_cov`, `ew_class`,
   `marginal` and `spectral` keep snapshots of their sums and read a window
@@ -1976,6 +1991,18 @@ functions or window operators, outside the `Moves:` grammar.
   refit).
 
 ### Performance
+
+- **`hoeffding_tree_regressor`'s default adaptive leaves cost 1.1x to 1.5x
+  the mean leaf's time a row and 5% to 7% more state** (PLAN 621). Each
+  leaf keeps a standardized perceptron ($72 + 24k$ bytes) and two faded
+  errors, and each row takes one $O(k)$ step in the leaf it reaches.
+  Measured through the Python bank on arm64 (20,000 rows, 5 alternating
+  repetitions, the machine's load 15 to 21): $k = 5$ 459 to 498 ns a row
+  (1.09x), state 5,818 to 6,204 bytes (+6.6%); $k = 10$ 423 to 475 ns
+  (1.12x), 9,298 to 9,819 bytes (+5.6%); $k = 20$ 400 to 606 ns (1.51x),
+  16,274 to 17,071 bytes (+4.9%). Under a tight `max_state_bytes` the leaf
+  models take bytes the observers would have had; the accuracy there was
+  never worse than 0.4% (20 features at 32 KiB: 0.431 against 0.429).
 
 - **A window cut at the row predicted costs the bank's per-row path about 1% to 2.5%**
   (PLAN 688). Every row now asks whether its spec's model cuts a window at

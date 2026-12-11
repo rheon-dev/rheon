@@ -139,7 +139,11 @@ class TestHoeffdingTreeRegressorLeaves:
         frame = self._stream(624, weighted=True)
         acc = 0.01
         out = self._bank(
-            frame, leaf_interval=[0.5, 0.9], leaf_relative_accuracy=acc, leaf_max_bins=2048
+            frame,
+            leaf_prediction="mean",
+            leaf_interval=[0.5, 0.9],
+            leaf_relative_accuracy=acc,
+            leaf_max_bins=2048,
         )
         y, w = frame["y"].to_numpy(), frame["w"].to_numpy()
         # The leaf mean before each row, and its out-of-sample residual.

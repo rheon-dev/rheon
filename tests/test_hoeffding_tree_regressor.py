@@ -340,6 +340,8 @@ def _reg_stream(
 
 
 def _rheon_reg_preds(df: pl.DataFrame, k: int, **kw: object) -> np.ndarray:
+    # The reference and river's tree here predict leaf means.
+    kw.setdefault("leaf_prediction", "mean")
     spec = rp.spec.hoeffding_tree_regressor(
         "m",
         targets=["y"],
@@ -640,7 +642,7 @@ def test_chunk_invariance() -> None:
 
 
 def test_regressor_refusals() -> None:
-    base = dict(targets=["y"], features=["x0", "x1"])
+    base = dict(targets=["y"], features=["x0", "x1"], leaf_prediction="mean")
     with pytest.raises(ValueError, match="half_life"):
         rp.spec.hoeffding_tree_regressor("m", **base, half_life=50.0)  # type: ignore[call-arg]
     with pytest.raises(ValueError, match="lam"):
@@ -810,8 +812,13 @@ class TestLeafModelsAndIntervals:
         ),
     ]
 
-    def test_defaults_write_no_leaf_keys(self) -> None:
+    def test_defaults_write_only_the_adaptive_leaf(self) -> None:
+        # The builder's default is written: a spec without the key means
+        # "mean", the first release's leaves.
         model = self._spec()["model"]
+        leaf = {k: model[k] for k in model if k.startswith("leaf_") or k == "model_selector_decay"}
+        assert leaf == {"leaf_prediction": "adaptive"}
+        model = self._spec(leaf_prediction="mean")["model"]
         assert not {k for k in model if k.startswith("leaf_") or k == "model_selector_decay"}
 
     def test_fields(self) -> None:

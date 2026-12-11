@@ -72,7 +72,7 @@ Because 10% of classes are flipped, `0.9` is the theoretical ceiling. `ew_class`
 
 ## Predict a number with a tree
 
-`hoeffding_tree_regressor` grows one tree per target, predicting each leaf's sample mean. Each leaf tracks numeric features in buckets of width `radius` in raw feature units, so feature scale directly governs split resolution.
+`hoeffding_tree_regressor` grows one tree per target. Each leaf predicts its sample mean or a linear model of its rows, whichever has erred less on them. Each leaf tracks numeric features in buckets of width `radius` in raw feature units, so feature scale directly governs split resolution.
 
 1. **Pass the targets in `targets` and features in `features`.**
 2. **Scale features to roughly unit spread, or set `radius` to about one-tenth of their spread.** The default `radius=0.25` works well for features near unit scale. An unscaled return around `±0.02` falls into only two buckets, preventing fine splits.
@@ -109,11 +109,11 @@ for s in ("linear", "tree_raw", "tree_scaled"):
 
 ```text
 linear: 0.597
-tree_raw: 0.639
-tree_scaled: 0.186
+tree_raw: 0.450
+tree_scaled: 0.159
 ```
 
-With unscaled `ret`, `tree_raw` cannot isolate the `0.005` threshold and lags linear ridge (`0.639` vs. `0.597`). Scaling `ret` cuts RMSE to `0.186`.
+With unscaled `ret`, `tree_raw` cannot isolate the `0.005` threshold and stays at `0.450`, its leaves' linear models standing in for the split it cannot make. Scaling `ret` cuts RMSE to `0.159`.
 
 ## Key parameters
 
