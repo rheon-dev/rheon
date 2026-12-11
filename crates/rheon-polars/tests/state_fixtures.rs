@@ -27,14 +27,9 @@
 //! PRINT_STATE_FIXTURES=1 cargo test -p rheon-polars --test state_fixtures
 //! ```
 //!
-//! before 1.0, whenever the bank's schema, the windows state's version or
-//! the `refresh_time` state's moves, or a number does; the bank's minimum
-//! schema moves with the schema until 1.0 and stays at 1.0's after, as
-//! `rheon-core`'s does. The windows state and the formula tree were
-//! labelled unstable (docs/PLAN.md task 198, D5) until PLAN 542 wrote every
-//! state file in one envelope: since then a window run's state, the
-//! formula tree inside it and a pipeline checkpoint are kept with a loader
-//! like the rest.
+//! whenever a layout or a number moves. The minimum schema stays at 1.0's,
+//! as `rheon-core`'s does; since PLAN 542 a window run's state and a
+//! pipeline checkpoint are kept with a loader like the rest.
 //!
 //! **From 1.0** a layout change keeps the fixtures of the schema before it
 //! (docs/PLAN.md §18 D1; review round 5, D1 and D2), as `rheon-core`'s
@@ -2043,11 +2038,7 @@ fn label_run(bytes: &[u8], input: &DataFrame) -> Ran {
 /// learns rows older than the newest learned but newer than the newest
 /// snapshot, and keeps that stamp (`newest_learned`, PLAN 670's
 /// follow-up), written only while it is past the newest snapshot's.
-/// The two `ewridge` windows hold as few as two rows for three
-/// coefficients, so a ridge of 1 decides the direction the rows leave
-/// open: at the default `1e-6` that direction was the window's rounding
-/// over the ridge, and Windows' `exp2` moved `sigma_y` by 5e-9
-/// ([`the_label_window_fixture_does_not_hang_on_the_math_librarys_last_bits`]).
+/// The `ewridge` windows take a ridge of 1 (see `label_window_bits`).
 fn label_window_specs() -> Vec<Spec> {
     label_window_specs_at(30.0)
 }
@@ -2121,37 +2112,6 @@ fn the_label_window_fixture_freezes_its_count() {
         all.iter().any(|(p, _)| p.contains(".newest_learned")),
         "bank_label_window holds no newest_learned stamp"
     );
-}
-
-/// The outputs of `bank_label_window` do not hang on the math library's
-/// last bits: a fixture saved on one OS is continued on another within
-/// `TOL`, so its stream must be no more sensitive than that. A half-life
-/// moved by `2⁻⁴⁹` of itself moves each decay factor `exp2(−d/h)` of this
-/// frame's steps of 2 to 8 by 1 to 3 ulps, what one platform's `exp2` may
-/// be off another's (Windows' `ucrtbase.dll` against Apple's and glibc's;
-/// `oracle::LIBM`), so the stream run at both is held within `TOL`. A window holding fewer
-/// rows than the fit has coefficients, its last direction pinned only by a
-/// ridge of `1e-6`, magnified those bits about `10⁸` times (`sigma_y` 5e-9
-/// apart on Windows, 2026-12-11).
-#[test]
-fn the_label_window_fixture_does_not_hang_on_the_math_librarys_last_bits() {
-    let h = 30.0_f64;
-    let moved = h * (1.0 + 8.0 * f64::EPSILON);
-    assert!(
-        (-(2.0 / h)).exp2() != (-(2.0 / moved)).exp2(),
-        "the moved half-life moves no factor"
-    );
-    let run = |h: f64| {
-        let df = label_frame();
-        let mut bank = Bank::new(label_window_specs_at(h)).unwrap();
-        let cols = bank.fit_predict(&df).unwrap();
-        let out = DataFrame::new(df.height(), cols).unwrap();
-        (out, bank.summary(0, None).unwrap())
-    };
-    let (out, summary) = run(h);
-    let (out_moved, summary_moved) = run(moved);
-    same("fit_predict", &out_moved, &out, TOL);
-    same("summary", &summary_moved, &summary, TOL);
 }
 
 /// The specs of the twelfth bank file, `bank_conformal_auto` (schema 67,
@@ -5913,6 +5873,8 @@ mod extra;
 mod held_prior;
 #[path = "state_fixtures_extra/kept_as_stored.rs"]
 mod kept_as_stored;
+#[path = "state_fixtures_extra/label_window_bits.rs"]
+mod label_window_bits;
 #[path = "state_fixtures_extra/like_weight.rs"]
 mod like_weight;
 #[path = "state_fixtures_extra/moments_seeded.rs"]
