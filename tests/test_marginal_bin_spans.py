@@ -115,7 +115,7 @@ def pairs(spec: dict, df: pl.DataFrame, cuts: tuple[int, ...] = CUTS) -> list[pl
 
 
 def same(a: list[pl.DataFrame], b: list[pl.DataFrame]) -> bool:
-    return len(a) == len(b) and all(x.equals(y, null_equal=True) for x, y in zip(a, b))
+    return len(a) == len(b) and all(x.equals(y, null_equal=True) for x, y in zip(a, b, strict=True))
 
 
 @pytest.mark.parametrize("name", sorted(ITEMS))
@@ -240,9 +240,7 @@ def test_each_span_is_refused_beside_what_leaves_it_nothing_to_do():
     with pytest.raises(Exception, match="bin_warm_span sets how to learn the bins"):
         rp.ModelBank([rp.spec.marginal("m", bin_warm_span=10.0, **common)]).fit_predict(df)
     with pytest.raises(Exception, match='bin_refit_span applies only under bin_stat="huber"'):
-        rp.ModelBank([rp.spec.marginal("m", bins=4, bin_refit_span=10.0, **common)]).fit_predict(
-            df
-        )
+        rp.ModelBank([rp.spec.marginal("m", bins=4, bin_refit_span=10.0, **common)]).fit_predict(df)
 
 
 def test_each_span_is_written_only_when_given():

@@ -864,6 +864,20 @@ CASES: list[Case] = [
             "bin_refit_rows": 60,
         },
     ),
+    # The bins' warm-up and refit over spans of the clock (task 538).
+    Case(
+        "marginal_spans",
+        "marginal",
+        {
+            **XY,
+            **NOCOEF2,
+            "bins": 4,
+            "bin_stat": "huber",
+            "bin_warm_span": 20.0,
+            "bin_refit_span": 50.0,
+            "max_state_bytes": 200_000,
+        },
+    ),
     Case(
         "marginal_window",
         "marginal",

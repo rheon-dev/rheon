@@ -454,7 +454,8 @@ The clock parameters are ``half_life``, ``gap_cap``, ``restart_after_step_back``
 ``corrchange``'s ``permute_every`` and ``monitor_span``, ``audit``'s
 ``distinct_window_size``, ``huber``'s and ``sgd``'s
 ``huber_refit_span``, ``quantile``'s ``quantile_refit_span``,
-``dependence``'s ``bin_warm_span`` and ``rank_every``, and
+``dependence``'s ``bin_warm_span`` and ``rank_every``, ``marginal``'s
+``bin_warm_span`` and ``bin_refit_span``, and
 ``holt``'s and ``kalman``'s ``forecast_spans``, a list of spans. Each that
 counts rows where the quantity has a meaning on the clock has its count
 beside it, such as ``warm_rows`` beside ``warm_span`` and ``bocpd``'s
