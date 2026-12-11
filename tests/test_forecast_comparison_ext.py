@@ -573,3 +573,104 @@ def test_a_nan_group_key_is_one_key_across_batches():
     assert res["giacomini_white"].struct.field("gw_y").drop_nulls().len() > 0
     summary = rp.eval.giacomini_white(df.lazy(), a="a", b="b", group="g")
     assert summary.height == 1, summary
+
+
+def test_giacomini_white_grouped_streaming_chunk_invariance_and_edge_cases(monkeypatch):
+    """Multi-group streaming ``giacomini_white`` is bit-exact across arbitrary chunk
+    sizes in both per-row and summary modes, handles late-arriving groups, null/NaN
+    residuals and instruments, singular constant groups, multiple targets, and
+    composite/null/Categorical/Enum keys."""
+    rng = np.random.default_rng(664)
+    n = 360
+    ra_y = 0.8 * rng.standard_normal(n)
+    rb_y = 1.1 * rng.standard_normal(n) + 0.1
+    ra_z = np.full(n, np.nan)
+    rb_z = rng.standard_normal(n)
+    z0 = rng.standard_normal(n)
+    z1 = rng.standard_normal(n)
+    # Groups: g0 and None throughout, g_late only in second half, const zero diff, all_nan group
+    g = np.array(["g0"] * n, dtype=object)
+    g[1::3] = None
+    g[n // 2 :: 4] = "g_late"
+    g[:45:5] = "all_nan"
+    g[-60::2] = "const"
+
+    # Inject NaNs in residuals & instruments, all-NaN for "all_nan", constant 0 diff for "const"
+    ra_y[g == "all_nan"] = np.nan
+    ra_y[g == "const"] = 1.0
+    rb_y[g == "const"] = 1.0
+    z0[7::29] = np.nan
+    z1[11::37] = np.inf
+
+    df = pl.DataFrame(
+        {
+            "g": pl.Series("g", g.tolist(), dtype=pl.String),
+            "g2": pl.Series("g2", [i % 2 for i in range(n)], dtype=pl.Int64),
+            "z0": z0,
+            "z1": z1,
+            "a": pl.DataFrame({"resid_y": ra_y, "resid_z": ra_z}).to_struct("a"),
+            "b": pl.DataFrame({"resid_y": rb_y, "resid_z": rb_z}).to_struct("b"),
+        }
+    )
+
+    kw = dict(
+        a="a",
+        b="b",
+        lags=3,
+        instrument_lags=2,
+        horizon=2,
+        instruments=["z0", "z1"],
+        group=["g", "g2"],
+        min_samples=8,
+    )
+    whole_pr = rp.eval.giacomini_white(df, half_life=60.0, **kw)
+    whole_sum = rp.eval.giacomini_white(df, **kw)
+
+    # all_nan group must not appear in summary; const group appears with gw=None; resid_z absent
+    assert "all_nan" not in whole_sum["g"].to_list()
+    assert set(whole_sum["target"].to_list()) == {"y"}
+    const_rows = whole_sum.filter(pl.col("g") == "const")
+    assert const_rows.height > 0 and const_rows["gw"].null_count() == const_rows.height
+
+    # Exact bit-identity across chunk sizes 1, 7, 37, 1000
+    for chunk_sz in (1, 7, 37, 1000):
+        monkeypatch.setattr(rp.eval, "_chunk_rows", lambda cs=chunk_sz: cs)
+        got_pr = rp.eval.giacomini_white(df.lazy(), half_life=60.0, **kw).collect()
+        got_sum = rp.eval.giacomini_white(df.lazy(), **kw)
+        assert got_pr.equals(whole_pr), f"per-row chunk_sz={chunk_sz}"
+        assert got_sum.equals(whole_sum), f"summary chunk_sz={chunk_sz}"
+
+    # Verify Categorical, Enum, and Float64 (-0.0 / +0.0 / NaN) group keys across chunks
+    monkeypatch.setattr(rp.eval, "_chunk_rows", lambda: 23)
+    for dt in (pl.Categorical, pl.Enum(["g0", "g_late", "all_nan", "const"])):
+        df_dt = df.with_columns(pl.col("g").cast(dt))
+        pr_df = rp.eval.giacomini_white(
+            df_dt, a="a", b="b", group="g", half_life=50.0, min_samples=8
+        )
+        pr_lf = rp.eval.giacomini_white(
+            df_dt.lazy(), a="a", b="b", group="g", half_life=50.0, min_samples=8
+        ).collect()
+        assert pr_df.equals(pr_lf), dt
+        sm_df = rp.eval.giacomini_white(df_dt, a="a", b="b", group="g", min_samples=8)
+        sm_lf = rp.eval.giacomini_white(df_dt.lazy(), a="a", b="b", group="g", min_samples=8)
+        assert sm_df.schema["g"] == dt and sm_df.equals(sm_lf), dt
+
+    # -0.0 and +0.0 float keys coalesce across chunks into a single group
+    df_zero = pl.DataFrame(
+        {
+            "g": pl.Series([-0.0] * 60 + [0.0] * 60, dtype=pl.Float64),
+            "a": pl.DataFrame({"resid_y": rng.standard_normal(120)}).to_struct("a"),
+            "b": pl.DataFrame({"resid_y": rng.standard_normal(120)}).to_struct("b"),
+        }
+    )
+    z_sum = rp.eval.giacomini_white(df_zero.lazy(), a="a", b="b", group="g", min_samples=5)
+    assert z_sum.height == 1 and z_sum["n"][0] == 119
+
+    # Empty DataFrame and LazyFrame preserve schema cleanly in both modes
+    empty = df.head(0)
+    assert rp.eval.giacomini_white(empty, half_life=50.0, **kw).height == 0
+    assert rp.eval.giacomini_white(empty.lazy(), half_life=50.0, **kw).collect().height == 0
+    assert rp.eval.giacomini_white(empty, **kw).height == 0
+    assert rp.eval.giacomini_white(empty.lazy(), **kw).height == 0
+    empty_nogrp = rp.eval.giacomini_white(empty, a="a", b="b")
+    assert empty_nogrp["n"].to_list() == [0, 0] and empty_nogrp["gw"].null_count() == 2

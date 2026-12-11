@@ -1006,3 +1006,170 @@ def test_ssc_keeps_equal_widths_in_one_stratum():
         )
         got = rp.eval.interval_metrics(df, "m", coverage=0.9, ssc_bins=3).row(0, named=True)
         assert got["ssc"] == pytest.approx(got["coverage"], abs=1e-15), got
+
+
+def test_interval_metrics_polars_edge_cases_boundaries_groups_ties_and_empty():
+    """Polars-expression ``interval_metrics`` handles empty frames, all-zero weights,
+    boundary hits ``y == lo`` / ``y == hi``, crossed bounds, ``ssc_bins=1``,
+    mixed group sizes straddling ``min_samples`` / ``ssc_bins``, ``null``/``NaN``/
+    ``Categorical``/``Enum`` keys, and heavy width ties matched against ``_ssc_tied``."""
+    # 1. Exact boundary hits (y == lo and y == hi count as hits with 0 penalty)
+    bnd = pl.DataFrame(
+        {
+            "y": [0.0, 2.0, -1.0, 3.0],
+            "m": pl.DataFrame(
+                {
+                    "pred_y": [1.0, 1.0, 1.0, 1.0],
+                    "lo_y": [0.0, 0.0, 2.0, 0.0],  # row 2 crossed: (2.0, 0.0) -> (0.0, 2.0)
+                    "hi_y": [2.0, 2.0, 0.0, 2.0],
+                }
+            ).to_struct("m"),
+        }
+    )
+    got_b = rp.eval.interval_metrics(bnd, "m", coverage=0.9, min_samples=1, ssc_bins=1).row(
+        0, named=True
+    )
+    assert got_b["n"] == 4
+    assert got_b["coverage"] == pytest.approx(0.5, abs=1e-15)
+    assert got_b["ssc"] == pytest.approx(got_b["coverage"], abs=1e-15)
+    assert got_b["mean_width"] == pytest.approx(2.0, abs=1e-15)
+    # Rows 0, 1: width=2, pen=0; rows 2, 3: width=2, pen=1 each -> 2 + (2/0.1)*0.5 = 12.0
+    assert got_b["winkler"] == pytest.approx(12.0, abs=1e-12)
+
+    # 2. Empty and all-zero-weight frames preserve exact schema
+    empty_df = bnd.head(0).with_columns(
+        pl.Series("g", [], dtype=pl.Categorical), pl.Series("w", [], dtype=pl.Float64)
+    )
+    em = rp.eval.interval_metrics(empty_df, "m", coverage=0.9, group="g", weight="w", window_rows=5)
+    assert em.height == 0
+    assert em.schema["g"] == pl.Categorical and em.schema["window_start"] == pl.Int64
+    zero_w = bnd.with_columns(pl.lit(0.0).alias("w"))
+    assert rp.eval.interval_metrics(zero_w, "m", coverage=0.9, weight="w").height == 0
+
+    # 3. Mixed group sizes (null key + Categorical + NaN float key), partial ties, vs _ssc_tied
+    rng = np.random.default_rng(6640)
+    # 3 groups: "small" (n=2 < min_samples=4), "mid" (n=4 < ssc_bins=5), None (n=60 with ties)
+    g_vals = ["small"] * 2 + ["mid"] * 4 + [None] * 60
+    n_tot = len(g_vals)
+    y = rng.normal(size=n_tot)
+    widths = np.r_[np.linspace(0.5, 1.5, 6), rng.choice([0.5, 1.0, 1.0, 2.0, 3.0], size=60)]
+    lo = -0.5 * widths
+    hi = 0.5 * widths
+    df_mix = pl.DataFrame(
+        {
+            "g": pl.Series("g", g_vals, dtype=pl.Categorical),
+            "y": y,
+            "m": pl.DataFrame({"pred_y": np.zeros(n_tot), "lo_y": lo, "hi_y": hi}).to_struct("m"),
+        }
+    )
+    res = rp.eval.interval_metrics(df_mix, "m", coverage=0.9, group="g", min_samples=4, ssc_bins=5)
+    assert res.schema["g"] == pl.Categorical and res.height == 3
+    r_small = res.filter(pl.col("g") == "small").row(0, named=True)
+    assert r_small["n"] == 2 and r_small["coverage"] is None and r_small["ssc"] is None
+    r_mid = res.filter(pl.col("g") == "mid").row(0, named=True)
+    assert r_mid["n"] == 4 and r_mid["coverage"] is not None and r_mid["ssc"] is None
+    r_null = res.filter(pl.col("g").is_null()).row(0, named=True)
+    y_pis_null = np.stack([lo[6:], hi[6:]], axis=1)[:, :, None]
+    assert r_null["n"] == 60
+    assert r_null["ssc"] == pytest.approx(_ssc_tied(y[6:], y_pis_null, 5), abs=1e-14)
+    assert r_null["winkler"] == pytest.approx(
+        float(mapie_reg.regression_mwi_score(y[6:], y_pis_null, 0.9)), rel=1e-13
+    )
+
+
+def test_pinball_and_d2_polars_weighted_groups_scales_and_edge_cases():
+    """Polars-expression ``pinball_and_d2_frame`` matches scikit-learn and
+    scale-invariant ``_weighted_percentile_avg`` across single/multi-group,
+    null/Categorical keys, zero-weight-only groups, single-row groups, and
+    extreme weight scales."""
+    from rheon.polars import eval as _eval
+    from rheon.polars._eval_intervals import pinball_and_d2_frame
+
+    rng = np.random.default_rng(6641)
+    # Groups: "z0" (all weight 0), "one" (1 pos row), "few" (2 pos rows < min_samples=5),
+    # "const" (constant y -> d2 None), None (40 weighted rows)
+    g = ["z0"] * 6 + ["one"] * 3 + ["few"] * 4 + ["const"] * 12 + [None] * 40
+    n = len(g)
+    y = rng.normal(size=n)
+    y[13:25] = 3.5
+    pred = y + 0.4 * rng.normal(size=n)
+    w = rng.uniform(0.3, 2.5, size=n)
+    w[:6] = 0.0
+    w[6:8] = 0.0
+    w[9:11] = 0.0
+
+    df = pl.DataFrame(
+        {
+            "g": pl.Series("g", g, dtype=pl.Categorical),
+            "w": w,
+            "y": y,
+            "m": pl.DataFrame({"pred_y": pred}).to_struct("m"),
+        }
+    )
+    slots = [("pred_y", "y", pl.col("y"))]
+    got = pinball_and_d2_frame(
+        df,
+        "m",
+        slots,
+        ["g", "w"],
+        ["slot", "target", "g"],
+        [0.1, 0.5, 0.9],
+        min_samples=5,
+        weight="w",
+        scored_fn=_eval._scored,
+        weighed_fn=_eval._weighed,
+    )
+    assert got.schema["g"] == pl.Categorical and got.height == 5
+    for grp in ("z0", "one", "few"):
+        row = got.filter(pl.col("g") == grp).row(0, named=True)
+        assert row["pinball_q0.5"] is None and row["d2_pinball_q0.5"] is None, grp
+    r_const = got.filter(pl.col("g") == "const").row(0, named=True)
+    assert r_const["pinball_q0.5"] is not None and r_const["d2_pinball_q0.5"] is None
+
+    r_null = got.filter(pl.col("g").is_null()).row(0, named=True)
+    y_n, p_n, w_n = y[25:], pred[25:], w[25:]
+    for tau in (0.1, 0.5, 0.9):
+        tag = f"{tau:g}"
+        want_pb = sk_metrics.mean_pinball_loss(y_n, p_n, sample_weight=w_n, alpha=tau)
+        want_d2 = sk_metrics.d2_pinball_score(y_n, p_n, sample_weight=w_n, alpha=tau)
+        assert r_null[f"pinball_q{tag}"] == pytest.approx(want_pb, rel=1e-13)
+        assert r_null[f"d2_pinball_q{tag}"] == pytest.approx(want_d2, rel=1e-13)
+
+    # Weight scale invariance across 1e-20 .. 1e15 on tied integer y = 0..99
+    y_int = np.arange(100, dtype=np.float64)
+    p_int = y_int + 0.5
+    base_df = pl.DataFrame(
+        {
+            "g": ["a"] * 100,
+            "w": np.ones(100),
+            "y": y_int,
+            "m": pl.DataFrame({"pred_y": p_int}).to_struct("m"),
+        }
+    )
+    ref_u = pinball_and_d2_frame(
+        base_df,
+        "m",
+        slots,
+        ["g", "w"],
+        ["slot", "target", "g"],
+        [0.1, 0.5, 0.9],
+        min_samples=5,
+        weight="w",
+        scored_fn=_eval._scored,
+        weighed_fn=_eval._weighed,
+    )
+    for scale in (1e-20, 1e-3, 1e15):
+        scaled = pinball_and_d2_frame(
+            base_df.with_columns((pl.col("w") * scale).alias("w")),
+            "m",
+            slots,
+            ["g", "w"],
+            ["slot", "target", "g"],
+            [0.1, 0.5, 0.9],
+            min_samples=5,
+            weight="w",
+            scored_fn=_eval._scored,
+            weighed_fn=_eval._weighed,
+        )
+        for col in ("pinball_q0.1", "d2_pinball_q0.1", "pinball_q0.5", "d2_pinball_q0.5"):
+            assert scaled[col][0] == pytest.approx(ref_u[col][0], rel=1e-13), (scale, col)

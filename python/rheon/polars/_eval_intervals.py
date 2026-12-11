@@ -163,22 +163,86 @@ def _weighted_percentile_avg(y: Sequence[float], w: Sequence[float], q: float) -
     return tie(idx)
 
 
-def _pinball_loss_arr(
-    y: Sequence[float], pred: Sequence[float] | float, w: Sequence[float], q: float
-) -> float:
-    """Weighted mean pinball loss for quantile level ``q``."""
-    w_sum = sum(w)
-    if isinstance(pred, (int, float)):
-        c = float(pred)
-        total = sum(
-            wi * max(q * (yi - c), (q - 1.0) * (yi - c)) for yi, wi in zip(y, w, strict=True)
-        )
-    else:
-        total = sum(
-            wi * max(q * (yi - pi), (q - 1.0) * (yi - pi))
-            for yi, pi, wi in zip(y, pred, w, strict=True)
-        )
-    return total / w_sum
+def _pinball_expr(err: pl.Expr, q: float) -> pl.Expr:
+    """Elementwise pinball loss ``max(q * e, (q - 1) * e)``."""
+    return pl.when(err >= 0.0).then(q * err).otherwise((q - 1.0) * err)
+
+
+def _weighted_percentile_search_expr(y_col: str, cdf_col: str, q: float) -> pl.Expr:
+    """Polars aggregation expression for the averaged inverted-CDF weighted
+    ``q``-quantile on positive-weight rows already sorted by ``y_col`` with
+    precomputed cumulative weights ``cdf_col``.
+
+    Uses ``O(log n)`` binary search (``search_sorted``) and matches
+    :func:`_weighted_percentile_avg` (relative tie tolerance ``n * eps * total``
+    on both sides of ``q * total``).
+    """
+    y = pl.col(y_col)
+    cdf = pl.col(cdf_col)
+    n = pl.len().cast(pl.Int64)
+    max_idx = n - 1
+    total = cdf.last()
+    tol = n.cast(pl.Float64) * sys.float_info.epsilon * total
+    target = pl.max_horizontal(q * total, pl.lit(math.nextafter(0.0, 1.0)))
+    idx = cdf.search_sorted(target, side="left").first().cast(pl.Int64).clip(upper_bound=max_idx)
+    cdf_idx = cdf.gather(idx).first()
+    idx_m1 = pl.when(idx > 0).then(idx - 1).otherwise(0)
+    cdf_prev = cdf.gather(idx_m1).first()
+    at1 = cdf.search_sorted(cdf_prev, side="left").first().cast(pl.Int64)
+    nxt1 = (at1 + 1).clip(upper_bound=max_idx)
+    val1 = 0.5 * (y.gather(at1).first() + y.gather(nxt1).first())
+    val2 = y.gather(idx).first()
+    nxt3 = (idx + 1).clip(upper_bound=max_idx)
+    val3 = 0.5 * (y.gather(idx).first() + y.gather(nxt3).first())
+    return (
+        pl.when((idx > 0) & ((target - cdf_prev) <= tol))
+        .then(val1)
+        .when((cdf_idx - target) > tol)
+        .then(val2)
+        .otherwise(val3)
+    )
+
+
+def _unweighted_percentile_list_expr(ys_col: str, q: float) -> pl.Expr:
+    """O(1) Polars expression for the averaged inverted-CDF unweighted
+    ``q``-quantile from a sorted list column ``ys_col``."""
+    ys = pl.col(ys_col)
+    n = ys.list.len().cast(pl.Int64)
+    nf = n.cast(pl.Float64)
+    max_idx = n - 1
+    tol = nf * sys.float_info.epsilon * nf
+    target = pl.max_horizontal(q * nf, pl.lit(math.nextafter(0.0, 1.0)))
+    idx = (target.ceil().cast(pl.Int64) - 1).clip(0, max_idx)
+    cdf_idx = (idx + 1).cast(pl.Float64)
+    cdf_prev = idx.cast(pl.Float64)
+    at1 = (idx - 1).clip(0, max_idx)
+    nxt3 = (idx + 1).clip(upper_bound=max_idx)
+    val1 = 0.5 * (ys.list.get(at1) + ys.list.get(idx))
+    val2 = ys.list.get(idx)
+    val3 = 0.5 * (ys.list.get(idx) + ys.list.get(nxt3))
+    return (
+        pl.when((idx > 0) & ((target - cdf_prev) <= tol))
+        .then(val1)
+        .when((cdf_idx - target) > tol)
+        .then(val2)
+        .otherwise(val3)
+    )
+
+
+def _unweighted_percentile_scalar(ys: pl.Series, q: float) -> float:
+    """O(1) unweighted averaged inverted-CDF ``q``-quantile on a sorted non-empty Series."""
+    n = ys.len()
+    nf = float(n)
+    max_idx = n - 1
+    tol = nf * sys.float_info.epsilon * nf
+    target = max(q * nf, math.nextafter(0.0, 1.0))
+    idx = min(max(math.ceil(target) - 1, 0), max_idx)
+    if idx > 0 and target - float(idx) <= tol:
+        return 0.5 * (float(ys[idx - 1]) + float(ys[idx]))
+    if float(idx + 1) - target > tol:
+        return float(ys[idx])
+    nxt = min(idx + 1, max_idx)
+    return 0.5 * (float(ys[idx]) + float(ys[nxt]))
 
 
 def pinball_and_d2_frame(
@@ -203,13 +267,14 @@ def pinball_and_d2_frame(
     else:
         frame = df
 
+    from rheon.polars import eval as _eval
+
     col_names = quantile_col_names(quantiles)
-    # Each key is kept as a one-row frame of the group's own rows, never
-    # rebuilt from Python objects: a Categorical, an Enum or a nanosecond
-    # clock keeps its dtype, so the join back is on equal dtypes (review
-    # 584, P7-3).
+    # Keys stay inside Polars throughout so Categorical, Enum, Datetime("ns"),
+    # and null keys keep their exact dtypes (review 584, P7-3).
     parts: list[pl.DataFrame] = []
     key_schema: dict[str, Any] | None = None
+    group_keys = [k for k in keys if k not in ("slot", "target")]
 
     for slot, target, y_expr in slots:
         long = frame.select(
@@ -226,43 +291,161 @@ def pinball_and_d2_frame(
         key_schema = {k: long.schema[k] for k in keys}
         if long.is_empty():
             continue
-        for _, part in long.group_by(keys, maintain_order=True):
-            y_arr = part["y"].cast(pl.Float64).to_list()
-            p_arr = part["pred"].cast(pl.Float64).to_list()
-            w_arr = part["__w"].cast(pl.Float64).to_list()
-            pos = [i for i, wi in enumerate(w_arr) if wi > 0.0]
-            n_pos = len(pos)
-            row: dict[str, Any] = {}
 
-            def keep_row(part: pl.DataFrame = part, row: dict[str, Any] = row) -> None:
+        all_keys = long.select(keys).unique(maintain_order=True)
+        pos = long.filter(pl.col("__w") > 0.0) if weight is not None else long
+        if pos.is_empty():
+            parts.append(
+                all_keys.with_columns(pl.lit(None, dtype=pl.Float64).alias(c) for c in col_names)
+            )
+            continue
+
+        taken = {*pos.columns, *col_names}
+        c_ys = _eval._free(taken, "pb_ys")
+        c_cdf = _eval._free(taken, "pb_cdf")
+        yn_cols = [_eval._free(taken, f"pb_yn_{i}") for i in range(len(quantiles))]
+
+        if not group_keys:
+            # Single group (only constant slot/target): avoid group_by overhead.
+            n_val = pos.height
+            if n_val < min_samples:
                 parts.append(
-                    part.select(keys)
-                    .head(1)
-                    .with_columns(pl.lit(row.get(c), dtype=pl.Float64).alias(c) for c in col_names)
+                    all_keys.with_columns(
+                        pl.lit(None, dtype=pl.Float64).alias(c) for c in col_names
+                    )
+                )
+                continue
+            if weight is None:
+                ys_sorted = pos["y"].sort()
+                yn_vals: list[float | None] = [
+                    _unweighted_percentile_scalar(ys_sorted, q) if n_val >= 2 else None
+                    for q in quantiles
+                ]
+                nf = float(n_val)
+                err_pred = pl.col("y") - pl.col("pred")
+                aggs_u: list[pl.Expr] = []
+                for q, y_null in zip(quantiles, yn_vals, strict=True):
+                    lbl = num_label(q)
+                    pb = _pinball_expr(err_pred, q).sum() / nf
+                    aggs_u.append(pb.alias(f"pinball_q{lbl}"))
+                    if y_null is None:
+                        aggs_u.append(pl.lit(None, dtype=pl.Float64).alias(f"d2_pinball_q{lbl}"))
+                    else:
+                        denom = _pinball_expr(pl.col("y") - y_null, q).sum() / nf
+                        aggs_u.append(
+                            pl.when(denom > 0.0).then(1.0 - pb / denom).alias(f"d2_pinball_q{lbl}")
+                        )
+                vals_df = pos.select(aggs_u)
+            else:
+                if n_val >= 2:
+                    s_min = (
+                        pos.select("y", "__w")
+                        .sort("y", maintain_order=True)
+                        .with_columns(pl.col("__w").cum_sum().alias(c_cdf))
+                    )
+                    yn_row = s_min.select(
+                        _weighted_percentile_search_expr("y", c_cdf, q).alias(yn_c)
+                        for q, yn_c in zip(quantiles, yn_cols, strict=True)
+                    )
+                    yn_vals = [float(yn_row[yn_c][0]) for yn_c in yn_cols]
+                else:
+                    yn_vals = [None for _ in quantiles]
+                w_col = pl.col("__w")
+                w_sum = w_col.sum()
+                err_pred = pl.col("y") - pl.col("pred")
+                aggs_w: list[pl.Expr] = []
+                for q, y_null in zip(quantiles, yn_vals, strict=True):
+                    lbl = num_label(q)
+                    pb = (w_col * _pinball_expr(err_pred, q)).sum() / w_sum
+                    aggs_w.append(pl.when(w_sum > 0.0).then(pb).alias(f"pinball_q{lbl}"))
+                    if y_null is None:
+                        aggs_w.append(pl.lit(None, dtype=pl.Float64).alias(f"d2_pinball_q{lbl}"))
+                    else:
+                        denom = (w_col * _pinball_expr(pl.col("y") - y_null, q)).sum() / w_sum
+                        aggs_w.append(
+                            pl.when((w_sum > 0.0) & (denom > 0.0))
+                            .then(1.0 - pb / denom)
+                            .alias(f"d2_pinball_q{lbl}")
+                        )
+                vals_df = pos.select(aggs_w)
+            parts.append(pl.concat([all_keys, vals_df], how="horizontal"))
+            continue
+
+        # Multi-group path: compute per-group null quantiles first (1 row per group),
+        # join the tiny G-row table back, and aggregate pinball + D² in one pass.
+        if weight is None:
+            yn_df = (
+                pos.select(*group_keys, "y")
+                .group_by(group_keys, maintain_order=False)
+                .agg(pl.col("y").sort().alias(c_ys))
+                .select(
+                    *group_keys,
+                    *(
+                        _unweighted_percentile_list_expr(c_ys, q).alias(yn_c)
+                        for q, yn_c in zip(quantiles, yn_cols, strict=True)
+                    ),
+                )
+            )
+            joined = pos.select(*group_keys, "y", "pred").join(
+                yn_df, on=group_keys, how="left", nulls_equal=True
+            )
+            n_pos = pl.len().cast(pl.Int64)
+            w_sum = n_pos.cast(pl.Float64)
+            ok_pb = n_pos >= min_samples
+            err_pred = pl.col("y") - pl.col("pred")
+            aggs_g: list[pl.Expr] = []
+            for q, yn_c in zip(quantiles, yn_cols, strict=True):
+                lbl = num_label(q)
+                pb = _pinball_expr(err_pred, q).sum() / w_sum
+                denom = _pinball_expr(pl.col("y") - pl.col(yn_c), q).sum() / w_sum
+                aggs_g.append(pl.when(ok_pb).then(pb).alias(f"pinball_q{lbl}"))
+                aggs_g.append(
+                    pl.when(ok_pb & (n_pos >= 2) & (denom > 0.0))
+                    .then(1.0 - pb / denom)
+                    .alias(f"d2_pinball_q{lbl}")
+                )
+        else:
+            grouped = (
+                pos.select(*group_keys, "y", "__w")
+                .group_by(group_keys, maintain_order=False)
+                .agg(
+                    pl.col("y").sort().alias("y"),
+                    pl.col("__w").sort_by("y", maintain_order=True).cum_sum().alias(c_cdf),
+                )
+            )
+            yn_df = (
+                grouped.explode(["y", c_cdf])
+                .group_by(group_keys, maintain_order=False)
+                .agg(
+                    _weighted_percentile_search_expr("y", c_cdf, q).alias(yn_c)
+                    for q, yn_c in zip(quantiles, yn_cols, strict=True)
+                )
+            )
+            joined = pos.select(*group_keys, "y", "pred", "__w").join(
+                yn_df, on=group_keys, how="left", nulls_equal=True
+            )
+            w_col = pl.col("__w")
+            n_pos = pl.len().cast(pl.Int64)
+            w_sum = w_col.sum()
+            ok_pb = (n_pos >= min_samples) & (w_sum > 0.0)
+            err_pred = pl.col("y") - pl.col("pred")
+            aggs_g = []
+            for q, yn_c in zip(quantiles, yn_cols, strict=True):
+                lbl = num_label(q)
+                pb = (w_col * _pinball_expr(err_pred, q)).sum() / w_sum
+                denom = (w_col * _pinball_expr(pl.col("y") - pl.col(yn_c), q)).sum() / w_sum
+                aggs_g.append(pl.when(ok_pb).then(pb).alias(f"pinball_q{lbl}"))
+                aggs_g.append(
+                    pl.when(ok_pb & (n_pos >= 2) & (denom > 0.0))
+                    .then(1.0 - pb / denom)
+                    .alias(f"d2_pinball_q{lbl}")
                 )
 
-            if n_pos < min_samples:
-                keep_row()
-                continue
-            y_pos = [y_arr[i] for i in pos]
-            p_pos = [p_arr[i] for i in pos]
-            w_pos = [w_arr[i] for i in pos]
-            w_sum = sum(w_pos)
-            for q in quantiles:
-                lbl = num_label(q)
-                if w_sum <= 0.0:
-                    row[f"pinball_q{lbl}"] = None
-                    row[f"d2_pinball_q{lbl}"] = None
-                    continue
-                pb = _pinball_loss_arr(y_pos, p_pos, w_pos, q)
-                row[f"pinball_q{lbl}"] = pb
-                if n_pos < 2:
-                    row[f"d2_pinball_q{lbl}"] = None
-                else:
-                    y_null = _weighted_percentile_avg(y_pos, w_pos, q)
-                    denom = _pinball_loss_arr(y_pos, y_null, w_pos, q)
-                    row[f"d2_pinball_q{lbl}"] = None if denom <= 0.0 else 1.0 - pb / denom
-            keep_row()
+        scored_df = joined.group_by(group_keys, maintain_order=False).agg(aggs_g)
+        part_df = all_keys.join(
+            scored_df, on=group_keys, how="left", nulls_equal=True, maintain_order="left"
+        )
+        parts.append(part_df)
 
     if not parts:
         schema: dict[str, Any] = {}
@@ -492,88 +675,14 @@ def _usable(expr: pl.Expr) -> pl.Expr:
     return expr.is_not_null() & expr.is_finite() & (expr.abs() <= _INPUT_BOUND)
 
 
-def _score_interval_arrays(
-    y: Sequence[float],
-    lo: Sequence[float],
-    hi: Sequence[float],
-    w: Sequence[float],
-    alpha: float,
-    ssc_bins: int,
-) -> tuple[float | None, float | None, float | None, float | None]:
-    """Compute ``(coverage, mean_width, winkler, ssc)`` on un-crossed intervals
-    over positive-weight rows."""
-    inv_alpha = 2.0 / alpha
-    widths: list[float] = []
-    hits: list[float] = []
-    pos_w: list[float] = []
-    cov_num = 0.0
-    width_num = 0.0
-    winkler_num = 0.0
-    w_sum = 0.0
-    for yi, loi, hii, wi in zip(y, lo, hi, w, strict=True):
-        if wi <= 0.0:
-            continue
-        li = loi if loi <= hii else hii
-        ui = hii if loi <= hii else loi
-        width = ui - li
-        hit = 1.0 if li <= yi <= ui else 0.0
-        pen_lo = li - yi if yi < li else 0.0
-        pen_hi = yi - ui if yi > ui else 0.0
-        widths.append(width)
-        hits.append(hit)
-        pos_w.append(wi)
-        w_sum += wi
-        cov_num += wi * hit
-        width_num += wi * width
-        winkler_num += wi * (width + inv_alpha * (pen_lo + pen_hi))
-
-    if w_sum <= 0.0:
-        return None, None, None, None
-
-    cov = cov_num / w_sum
-    mean_width = width_num / w_sum
-    winkler = winkler_num / w_sum
-
-    # Size-stratified coverage over positive-weight rows only: sort widths
-    # ascending, split into ssc_bins equal-count bins (matching MAPIE's
-    # regression_ssc / regression_ssc_score), requiring positive-weight
-    # stratum support in every bin.
-    n = len(widths)
-    if n < ssc_bins:
-        ssc: float | None = None
-    else:
-        order = sorted(range(n), key=widths.__getitem__)
-        q_sz, r_sz = divmod(n, ssc_bins)
-        # The equal-count cuts, each moved past the run of equal widths it
-        # falls in: a stratum is a set of sizes, so equal sizes share one
-        # (fewer strata where widths repeat), where a cut by position put
-        # rows of one width in two strata by their place in the frame
-        # (review 584, P7-11). Without ties the cuts are MAPIE's.
-        cuts: list[int] = []
-        pos = 0
-        for b_idx in range(ssc_bins - 1):
-            pos += q_sz + (1 if b_idx < r_sz else 0)
-            cut = pos
-            while 0 < cut < n and widths[order[cut]] == widths[order[cut - 1]]:
-                cut += 1
-            if cut < n and (not cuts or cut > cuts[-1]):
-                cuts.append(cut)
-        bin_covs: list[float] = []
-        valid = True
-        start = 0
-        for end in [*cuts, n]:
-            b_slice = order[start:end]
-            start = end
-            if not b_slice:
-                valid = False
-                break
-            bw = sum(pos_w[i] for i in b_slice)
-            if bw <= 0.0:
-                valid = False
-                break
-            bin_covs.append(sum(pos_w[i] * hits[i] for i in b_slice) / bw)
-        ssc = min(bin_covs) if valid and bin_covs else None
-    return cov, mean_width, winkler, ssc
+def _stratum_from_rank(a: pl.Expr, n_expr: pl.Expr, ssc_bins: int) -> pl.Expr:
+    """Assign each row's width stratum in ``0 .. ssc_bins - 1`` from its 0-based
+    ``rank(method="min") - 1`` position ``a`` and group count ``n_expr``
+    (``n_expr >= ssc_bins``), keeping tied widths in one stratum (review 584, P7-11)."""
+    q_sz = n_expr // ssc_bins
+    r_sz = n_expr % ssc_bins
+    split_pt = r_sz * (q_sz + 1)
+    return pl.when(a < split_pt).then(a // (q_sz + 1)).otherwise(r_sz + (a - split_pt) // q_sz)
 
 
 def compute_interval_metrics(
@@ -626,10 +735,15 @@ def compute_interval_metrics(
     out_keys = ["slot", "target", "nominal_coverage", *gkeys]
     if win_rows_i is not None:
         out_keys.append("window_start")
+    metric_cols = ("n", "coverage", "mean_width", "winkler", "ssc")
+    agg_keys = [*gkeys, *(["window_start"] if win_rows_i is not None else [])]
 
-    rows_out: list[dict[str, Any]] = []
+    from rheon.polars import eval as _eval
+
+    frames_out: list[pl.DataFrame] = []
     for slot, target, level, lo_f, hi_f, y_expr in conf_slots:
         alpha = 1.0 - level
+        inv_alpha = 2.0 / alpha
         long = frame.select(
             *keep,
             pl.col(spec_name).struct.field(lo_f).cast(pl.Float64).alias("__lo"),
@@ -643,61 +757,139 @@ def compute_interval_metrics(
         if long.is_empty():
             continue
 
-        if gkeys:
-            # Keyed by their exact values (a nanosecond clock as its physical
-            # integer); the result's key columns get their dtype back below.
-            from rheon.polars import eval as _eval
+        taken = {*long.columns, *out_keys, *metric_cols}
+        c_width = _eval._free(taken, "iv_w")
+        c_hit = _eval._free(taken, "iv_h")
+        c_wink = _eval._free(taken, "iv_k")
+        c_rank = _eval._free(taken, "iv_r")
+        c_ws = _eval._free(taken, "iv_ws")
+        c_hs = _eval._free(taken, "iv_hs")
+        c_stratum = _eval._free(taken, "iv_s")
+        c_scov = _eval._free(taken, "iv_c")
+        c_bw = _eval._free(taken, "iv_b")
 
-            long = long.with_columns(_eval._exact_key_exprs(long.schema, gkeys))
-            groups_iter: Iterable[tuple[tuple[Any, ...], pl.DataFrame]] = long.group_by(
-                gkeys, maintain_order=True
+        lo_c = pl.col("__lo")
+        hi_c = pl.col("__hi")
+        y_c = pl.col("y")
+        li = pl.when(lo_c <= hi_c).then(lo_c).otherwise(hi_c)
+        ui = pl.when(lo_c <= hi_c).then(hi_c).otherwise(lo_c)
+        width_e = ui - li
+        hit_e = ((li <= y_c) & (y_c <= ui)).cast(pl.Float64)
+        pen_lo = pl.when(y_c < li).then(li - y_c).otherwise(0.0)
+        pen_hi = pl.when(y_c > ui).then(y_c - ui).otherwise(0.0)
+        wink_e = width_e + inv_alpha * (pen_lo + pen_hi)
+
+        sel_cols: list[pl.Expr] = [
+            *(pl.col(gk) for gk in gkeys),
+            *([] if weight is None else [pl.col("__w")]),
+            width_e.alias(c_width),
+            hit_e.alias(c_hit),
+            wink_e.alias(c_wink),
+        ]
+        if win_rows_i is not None:
+            row_idx = (
+                pl.int_range(0, pl.len(), dtype=pl.Int64).over(gkeys)
+                if gkeys
+                else pl.int_range(0, pl.len(), dtype=pl.Int64)
             )
+            sel_cols.append(((row_idx // win_rows_i) * win_rows_i).alias("window_start"))
+        long = long.select(sel_cols)
+
+        n_e = pl.len().cast(pl.Int64)
+        if weight is not None:
+            wc = pl.col("__w")
+            w_sum_e = wc.sum()
+            cov_e = (wc * pl.col(c_hit)).sum() / w_sum_e
+            mw_e = (wc * pl.col(c_width)).sum() / w_sum_e
+            wk_e = (wc * pl.col(c_wink)).sum() / w_sum_e
+            ok_e = (n_e >= min_samples) & (w_sum_e > 0.0)
         else:
-            groups_iter = [((), long)]
+            nf_e = n_e.cast(pl.Float64)
+            cov_e = pl.col(c_hit).sum() / nf_e
+            mw_e = pl.col(c_width).sum() / nf_e
+            wk_e = pl.col(c_wink).sum() / nf_e
+            ok_e = n_e >= min_samples
 
-        for gvals, part in groups_iter:
-            y_all = part["y"].cast(pl.Float64).to_list()
-            lo_all = part["__lo"].cast(pl.Float64).to_list()
-            hi_all = part["__hi"].cast(pl.Float64).to_list()
-            w_all = part["__w"].cast(pl.Float64).to_list()
+        main_aggs = [
+            n_e.alias("n"),
+            pl.when(ok_e).then(cov_e).alias("coverage"),
+            pl.when(ok_e).then(mw_e).alias("mean_width"),
+            pl.when(ok_e).then(wk_e).alias("winkler"),
+        ]
 
-            if win_rows_i is None:
-                slices: list[tuple[int | None, int, int]] = [(None, 0, len(y_all))]
+        if ssc_bins_i == 1:
+            base = (
+                long.group_by(agg_keys, maintain_order=False).agg(main_aggs)
+                if agg_keys
+                else long.select(main_aggs)
+            )
+            base = base.with_columns(pl.col("coverage").alias("ssc"))
+        elif not agg_keys:
+            base = long.select(main_aggs)
+            n_tot = long.height
+            if n_tot < min_samples or n_tot < ssc_bins_i:
+                base = base.with_columns(pl.lit(None, dtype=pl.Float64).alias("ssc"))
             else:
-                slices = [
-                    (start, start, min(start + win_rows_i, len(y_all)))
-                    for start in range(0, len(y_all), win_rows_i)
-                ]
-
-            for w_start, s0, s1 in slices:
-                n = s1 - s0
-                rec: dict[str, Any] = {
-                    "slot": slot,
-                    "target": target,
-                    "nominal_coverage": level,
-                }
-                for gk, gv in zip(gkeys, gvals, strict=True):
-                    rec[gk] = gv
-                if w_start is not None:
-                    rec["window_start"] = w_start
-                rec["n"] = n
-                if n < min_samples:
-                    rec["coverage"] = None
-                    rec["mean_width"] = None
-                    rec["winkler"] = None
-                    rec["ssc"] = None
-                else:
-                    cov, mw, wink, ssc = _score_interval_arrays(
-                        y_all[s0:s1], lo_all[s0:s1], hi_all[s0:s1], w_all[s0:s1], alpha, ssc_bins_i
+                a = pl.col(c_width).rank(method="min").cast(pl.Int64) - 1
+                stratum = _stratum_from_rank(a, pl.lit(n_tot, dtype=pl.Int64), ssc_bins_i)
+                if weight is not None:
+                    strata = long.group_by(stratum.alias(c_stratum)).agg(
+                        ((pl.col("__w") * pl.col(c_hit)).sum() / pl.col("__w").sum()).alias(c_scov),
+                        pl.col("__w").sum().alias(c_bw),
                     )
-                    rec["coverage"] = cov
-                    rec["mean_width"] = mw
-                    rec["winkler"] = wink
-                    rec["ssc"] = ssc
-                rows_out.append(rec)
+                else:
+                    strata = long.group_by(stratum.alias(c_stratum)).agg(
+                        (pl.col(c_hit).sum() / pl.len().cast(pl.Float64)).alias(c_scov),
+                        pl.len().cast(pl.Float64).alias(c_bw),
+                    )
+                ssc_val = strata.select(
+                    pl.when((pl.col(c_bw) > 0.0).all()).then(pl.col(c_scov).min()).alias("ssc")
+                )
+                base = pl.concat([base, ssc_val], how="horizontal")
+        else:
+            # Single group_by computes main metrics AND per-group min-ranks in one hash partition.
+            extra_aggs: list[pl.Expr] = [
+                (pl.col(c_width).rank(method="min").cast(pl.Int64) - 1).alias(c_rank),
+                pl.col(c_hit).alias(c_hs),
+            ]
+            if weight is not None:
+                extra_aggs.append(pl.col("__w").alias(c_ws))
+            grouped = long.group_by(agg_keys, maintain_order=False).agg([*main_aggs, *extra_aggs])
+            drop_cols = [c_rank, c_hs, *([] if weight is None else [c_ws])]
+            base = grouped.drop(drop_cols)
 
-    metric_cols = ("n", "coverage", "mean_width", "winkler", "ssc")
-    if not rows_out:
+            ssc_floor = max(min_samples, ssc_bins_i)
+            elig = grouped.filter(pl.col("n") >= ssc_floor)
+            if elig.is_empty():
+                base = base.with_columns(pl.lit(None, dtype=pl.Float64).alias("ssc"))
+            else:
+                expl_cols = [c_rank, c_hs, *([] if weight is None else [c_ws])]
+                flat = elig.select(*agg_keys, "n", *expl_cols).explode(expl_cols)
+                stratum = _stratum_from_rank(pl.col(c_rank), pl.col("n"), ssc_bins_i)
+                if weight is not None:
+                    strata = flat.group_by([*agg_keys, stratum.alias(c_stratum)]).agg(
+                        ((pl.col(c_ws) * pl.col(c_hs)).sum() / pl.col(c_ws).sum()).alias(c_scov),
+                        pl.col(c_ws).sum().alias(c_bw),
+                    )
+                else:
+                    strata = flat.group_by([*agg_keys, stratum.alias(c_stratum)]).agg(
+                        (pl.col(c_hs).sum() / pl.len().cast(pl.Float64)).alias(c_scov),
+                        pl.len().cast(pl.Float64).alias(c_bw),
+                    )
+                ssc_df = strata.group_by(agg_keys, maintain_order=False).agg(
+                    pl.when((pl.col(c_bw) > 0.0).all()).then(pl.col(c_scov).min()).alias("ssc")
+                )
+                base = base.join(ssc_df, on=agg_keys, how="left", nulls_equal=True)
+
+        frames_out.append(
+            base.with_columns(
+                pl.lit(slot, dtype=pl.String).alias("slot"),
+                pl.lit(target, dtype=pl.String).alias("target"),
+                pl.lit(level, dtype=pl.Float64).alias("nominal_coverage"),
+            ).select(*out_keys, *metric_cols)
+        )
+
+    if not frames_out:
         schema: dict[str, Any] = {
             "slot": pl.String,
             "target": pl.String,
@@ -712,21 +904,4 @@ def compute_interval_metrics(
             schema[mc] = pl.Float64
         return pl.DataFrame(schema=schema)
 
-    overrides: dict[str, Any] = {
-        "slot": pl.String,
-        "target": pl.String,
-        "nominal_coverage": pl.Float64,
-        "n": pl.Int64,
-        "coverage": pl.Float64,
-        "mean_width": pl.Float64,
-        "winkler": pl.Float64,
-        "ssc": pl.Float64,
-    }
-    if win_rows_i is not None:
-        overrides["window_start"] = pl.Int64
-    from rheon.polars import eval as _eval
-
-    key_schema = {gk: frame.schema[gk] for gk in gkeys}
-    overrides.update(_eval._physical_schema(key_schema))
-    out = pl.DataFrame(rows_out, schema_overrides=overrides).select(*out_keys, *metric_cols)
-    return _eval._restore_keys(out, key_schema).sort(out_keys)
+    return pl.concat(frames_out, how="vertical").sort(out_keys)

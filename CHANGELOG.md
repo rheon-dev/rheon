@@ -1914,6 +1914,37 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Performance
 
+- **Evaluation kernels (`rp.eval.giacomini_white`, `rp.eval.interval_metrics`,
+  and `rp.eval.metrics` / `window_metrics` `quantiles=`) moved out of Python
+  row loops** (PLAN 664), keeping `polars` as the package's only runtime
+  dependency and adding zero new Rust crates or public symbols.
+  `giacomini_white`'s streaming HAC state and Cholesky quadratic form now run
+  in pure-Rust `rheon_core::GwRunner` (exposed privately as `_rheon.GwRunner`,
+  zero `unsafe`, zero `libm::` calls, zero per-row heap allocations) with
+  vectorized Polars group-ID mapping for both per-row (`half_life=...`) and
+  summary modes. `interval_metrics` (`coverage`, `mean_width`, `winkler`, and
+  tie-preserving size-stratified coverage `ssc`) and `metrics(..., quantiles=...)`
+  (`pinball_q*`, `d2_pinball_q*`) now run as pure Polars expressions. Measured
+  single-core on Linux x86-64 (`AMD EPYC 9B14`, `POLARS_MAX_THREADS=1`, median
+  of 3–5 runs, `--release` wheel vs prior Python loops): `giacomini_white`
+  per-row 100k rows (`lags=0, q=2`) `944.7` to `7.7 ms` (`123×`), 100k rows
+  (`lags=4, q=4`) `4,609` to `23.8 ms` (`194×`), 200k rows across 5 groups
+  (`lags=4, q=4`) `9,525` to `61.4 ms` (`155×`; `LazyFrame` `9,196` to
+  `62.1 ms`, `148×`), summary 200k×5 groups `2,859` to `30.0 ms` (`95×`);
+  `interval_metrics` 200k rows × 3 coverage levels `1,558` to `74.8 ms` (`21×`),
+  10 groups weighted `1,006` to `93.7 ms` (`10.7×`), 10 groups × `window_rows=2000`
+  `289.6` to `37.1 ms` (`7.8×`), 5 groups tied widths `395.1` to `21.7 ms`
+  (`18.2×`); `metrics(quantiles=[0.1, 0.5, 0.9])` 200k rows `1,668` to `36.1 ms`
+  (`46×`), 10 groups `936.5` to `63.3 ms` (`14.8×`), weighted `pinball_and_d2`
+  10 groups `774.6` to `75.1 ms` (`10.3×`). Outputs stay bit-identical on
+  `giacomini_white` (`lags=0, q=2`) and unweighted `metrics(quantiles=...)`,
+  within 1–4 ULPs on multi-lag `giacomini_white` (`gw`) and weighted
+  `d2_pinball`, and 7–15× closer to exact rational arithmetic (`fractions.Fraction`)
+  on `interval_metrics` `mean_width` and `winkler` (`<= 8.9e-16` vs `<= 6.2e-15`
+  error, 10–15 ULPs from Python's sequential sum). No model output or saved
+  state changes. Helpers move: `rp.eval.giacomini_white`,
+  `rp.eval.interval_metrics`, `rp.eval.metrics`, `rp.eval.window_metrics`.
+
 - **`dist_fit(family="t", resolution=...)` caches its expected lattice Fisher
   information `I(θ)` in `t_fit::TState`** (PLAN 690), eliminating two of the
   three `phase_avg_info` evaluations per row under a coarse grid (`h >= 0.15 *
