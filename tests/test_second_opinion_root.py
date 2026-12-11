@@ -16,17 +16,15 @@ more digits of the volatility than that.
 
 from __future__ import annotations
 
-import contextlib
-import json
-import shutil
 import subprocess
-from collections.abc import Iterator
 from pathlib import Path
 
 import numpy as np
 import pytest
 from scipy.optimize import brentq
 from scipy.special import ndtr
+
+from cargo_build import built_executable
 
 TIER = "essential"
 
@@ -41,59 +39,11 @@ EPS_MACH = float(np.finfo(float).eps)
 LO, HI = 1e-4, 5.0
 
 
-@contextlib.contextmanager
-def _build_lock(path: Path) -> Iterator[None]:
-    """An exclusive lock across pytest's worker processes, where the
-    platform has ``flock`` (as ``conftest.py``'s for the command line): one
-    worker's build must not replace the file another is copying."""
-    try:
-        import fcntl
-    except ImportError:
-        yield
-        return
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        fcntl.flock(f, fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(f, fcntl.LOCK_UN)
-
-
 @pytest.fixture(scope="session")
 def root_solver(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """The example ``root_black76``, built once a session, its path read
     from cargo's own artifact message and the file copied for this process."""
-    cmd = [
-        "cargo",
-        "build",
-        "-q",
-        "-p",
-        "rheon-core",
-        "--example",
-        "root_black76",
-        "--message-format=json-render-diagnostics",
-    ]
-    with _build_lock(REPO / "target" / ".root-example-build.lock"):
-        try:
-            res = subprocess.run(
-                cmd, capture_output=True, text=True, encoding="utf-8", cwd=str(REPO), check=False
-            )
-        except FileNotFoundError:
-            pytest.fail("cargo is not on PATH; `source scripts/env.sh` first")
-        assert res.returncode == 0, res.stderr
-        exes = [
-            msg["executable"]
-            for line in res.stdout.splitlines()
-            if line.startswith("{")
-            and (msg := json.loads(line)).get("reason") == "compiler-artifact"
-            and msg.get("executable")
-            and msg["target"]["name"] == "root_black76"
-        ]
-        assert len(exes) == 1, f"expected one example artifact, got {exes}:\n{res.stdout}"
-        own = tmp_path_factory.mktemp("root-example") / Path(exes[0]).name
-        shutil.copy2(exes[0], own)
-    return own
+    return built_executable(tmp_path_factory, "rheon-core", "root_black76", example=True)
 
 
 def solve(exe: Path, lines: list[str]) -> list[tuple[float, float, float, int, int, str]]:

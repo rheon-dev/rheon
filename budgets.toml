@@ -227,11 +227,11 @@ budget = 5977648
 
 [instructions.bank_seqtest_groups]
 what = "Bank::fit_predict of one frame of 1,000 groups, one row each, seqtest, on a pool of one thread: what a (spec, group) task costs whatever its rows"
-budget = 11748858
+budget = 12065984
 
 [instructions.bank_ewridge_k5_groups]
 what = "Bank::fit_predict of one frame of 1,000 groups, one row each, ewridge with 5 features and a solve every 4 rows, on a pool of one thread"
-budget = 17452414
+budget = 17865602
 
 [instructions.bank_ew_cov_wide_t1]
 what = "Bank::fit_predict of one frame of 8,192 rows, ew_cov's 230 statistics, on a pool of one thread: each run copied into the output as it ends, after the next is learned"
@@ -645,6 +645,7 @@ scored_clock = { budget = 8.0 }
 settled_frac = { budget = 8.125 }
 weight_sum = { budget = 8.0 }
 withheld_reason = { budget = 4.125 }
+known_clock = { budget = 8.0 }
 
 [memory.corrchange]
 crit = { budget = 8.125 }
@@ -657,6 +658,7 @@ since_flag = { budget = 8.125 }
 stat = { budget = 8.125 }
 weight_sum = { budget = 8.0 }
 withheld_reason = { budget = 4.125 }
+known_clock = { budget = 8.0 }
 
 [memory.deco]
 coef = { budget = 16.1688 }
@@ -668,6 +670,7 @@ settled_frac = { budget = 8.125 }
 u = { budget = 8.125 }
 weight_sum = { budget = 8.125 }
 withheld_reason = { budget = 4.125 }
+known_clock = { budget = 8.125 }
 
 [memory.ew_class]
 class = { budget = 1.125 }
@@ -679,6 +682,7 @@ scored_clock = { budget = 8.0 }
 settled_frac = { budget = 8.0 }
 weight_sum = { budget = 8.0 }
 withheld_reason = { budget = 4.125 }
+known_clock = { budget = 8.0 }
 
 [memory.ew_cov]
 corr_x0_x1 = { budget = 8.125 }
@@ -719,6 +723,7 @@ var_x1 = { budget = 8.125 }
 var_x2 = { budget = 8.125 }
 weight_sum = { budget = 8.125 }
 withheld_reason = { budget = 4.125 }
+known_clock = { budget = 8.125 }
 
 [memory.ew_cov_lags]
 corr_x1_x2 = { budget = 8.125 }
@@ -735,6 +740,7 @@ scored_clock = { budget = 8.0 }
 settled_frac = { budget = 8.0 }
 weight_sum = { budget = 8.0 }
 withheld_reason = { budget = 4.125 }
+known_clock = { budget = 8.0 }
 
 [memory.ewridge]
 "abs_resid_q0.1_y" = { budget = 8.125 }
@@ -810,6 +816,7 @@ weight_sum = { budget = 8.125 }
 withheld_reason = { budget = 4.125 }
 zscore_y = { budget = 8.125 }
 zscore_z = { budget = 8.125 }
+known_clock = { budget = 8.125 }
 
 [memory.ftrl]
 "abs_resid_q0.1_hit" = { budget = 8.125 }
@@ -845,6 +852,7 @@ studentized_hit = { budget = 8.125 }
 weight_sum = { budget = 8.125 }
 withheld_reason = { budget = 4.125 }
 zscore_hit = { budget = 8.125 }
+known_clock = { budget = 8.125 }
 
 [memory.hmm]
 coef = { budget = 38.845 }
@@ -859,6 +867,7 @@ settled_frac = { budget = 8.0 }
 state = { budget = 8.125 }
 weight_sum = { budget = 8.0 }
 withheld_reason = { budget = 4.125 }
+known_clock = { budget = 8.0 }
 
 [memory.holt]
 "abs_resid_q0.1_y" = { budget = 8.125 }
@@ -894,6 +903,7 @@ studentized_y = { budget = 8.125 }
 weight_sum = { budget = 8.0 }
 withheld_reason = { budget = 4.125 }
 zscore_y = { budget = 8.125 }
+known_clock = { budget = 8.0 }
 
 [memory.huber]
 "abs_resid_q0.1_y" = { budget = 8.125 }
@@ -963,6 +973,7 @@ weight_sum = { budget = 8.125 }
 withheld_reason = { budget = 4.125 }
 zscore_y = { budget = 8.125 }
 zscore_z = { budget = 8.125 }
+known_clock = { budget = 8.125 }
 
 [memory.kalman]
 "abs_resid_q0.1_y" = { budget = 8.125 }
@@ -1036,6 +1047,7 @@ weight_sum = { budget = 8.125 }
 withheld_reason = { budget = 4.125 }
 zscore_y = { budget = 8.125 }
 zscore_z = { budget = 8.125 }
+known_clock = { budget = 8.125 }
 
 [memory.kmeans]
 cluster = { budget = 8.125 }
@@ -1047,6 +1059,7 @@ scored_clock = { budget = 8.0 }
 settled_frac = { budget = 8.0 }
 weight_sum = { budget = 8.0 }
 withheld_reason = { budget = 4.125 }
+known_clock = { budget = 8.0 }
 
 [memory.lasso]
 "abs_resid_q0.1_y__p0" = { budget = 8.125 }
@@ -1231,11 +1244,13 @@ zscore_y__p0 = { budget = 8.125 }
 zscore_z__p0 = { budget = 8.125 }
 "zscore_z__p0.05" = { budget = 8.125 }
 "zscore_z__p0.2" = { budget = 8.125 }
+known_clock = { budget = 8.125 }
 
 [memory.marginal]
 learned_clock = { budget = 8.125 }
 scored_clock = { budget = 8.0 }
 weight_sum = { budget = 8.0 }
+known_clock = { budget = 8.0 }
 
 [memory.micro]
 cluster = { budget = 8.125 }
@@ -1250,6 +1265,7 @@ scored_clock = { budget = 8.0 }
 settled_frac = { budget = 8.0 }
 weight_sum = { budget = 8.0 }
 withheld_reason = { budget = 4.125 }
+known_clock = { budget = 8.0 }
 
 [memory.pa]
 "abs_resid_q0.1_y" = { budget = 8.125 }
@@ -1318,6 +1334,7 @@ weight_sum = { budget = 8.125 }
 withheld_reason = { budget = 4.125 }
 zscore_y = { budget = 8.125 }
 zscore_z = { budget = 8.125 }
+known_clock = { budget = 8.125 }
 
 [memory.quantile]
 "abs_resid_q0.1_y" = { budget = 8.125 }
@@ -1385,11 +1402,13 @@ weight_sum = { budget = 8.125 }
 withheld_reason = { budget = 4.125 }
 zscore_y = { budget = 8.125 }
 zscore_z = { budget = 8.125 }
+known_clock = { budget = 8.125 }
 
 [memory.rcov]
 learned_clock = { budget = 8.125 }
 scored_clock = { budget = 8.0 }
 weight_sum = { budget = 8.0 }
+known_clock = { budget = 8.0 }
 
 [memory.rls]
 "abs_resid_q0.1_y" = { budget = 8.125 }
@@ -1464,6 +1483,7 @@ weight_sum = { budget = 8.125 }
 withheld_reason = { budget = 4.125 }
 zscore_y = { budget = 8.125 }
 zscore_z = { budget = 8.125 }
+known_clock = { budget = 8.125 }
 
 [memory.seqtest]
 learned_clock = { budget = 8.125 }
@@ -1475,6 +1495,7 @@ weight_sum = { budget = 8.0 }
 wins_a_y = { budget = 8.0 }
 wins_b_y = { budget = 8.0 }
 withheld_reason = { budget = 4.125 }
+known_clock = { budget = 8.0 }
 
 [memory.sgd]
 "abs_resid_q0.1_y" = { budget = 8.125 }
@@ -1543,6 +1564,7 @@ weight_sum = { budget = 8.125 }
 withheld_reason = { budget = 4.125 }
 zscore_y = { budget = 8.125 }
 zscore_z = { budget = 8.125 }
+known_clock = { budget = 8.125 }
 
 
 [rss.ew_cov_wide]
@@ -1626,6 +1648,7 @@ studentized_hit = { budget = 8.125 }
 weight_sum = { budget = 8.125 }
 withheld_reason = { budget = 4.125 }
 zscore_hit = { budget = 8.125 }
+known_clock = { budget = 8.125 }
 
 [memory.hawkes]
 coef = { budget = 86.125 }
@@ -1636,6 +1659,7 @@ scored_clock = { budget = 8.0 }
 settled_frac = { budget = 8.0 }
 weight_sum = { budget = 8.0 }
 withheld_reason = { budget = 4.125 }
+known_clock = { budget = 8.0 }
 
 [memory.expectile]
 "abs_resid_q0.1_y" = { budget = 8.125 }
@@ -1690,6 +1714,7 @@ weight_sum = { budget = 8.125 }
 withheld_reason = { budget = 4.125 }
 zscore_y = { budget = 8.125 }
 zscore_z = { budget = 8.125 }
+known_clock = { budget = 8.125 }
 [memory.garch]
 coef = { budget = 86.125 }
 learned_clock = { budget = 8.125 }
@@ -1705,6 +1730,7 @@ var_h3_y = { budget = 8.125 }
 var_h3_z = { budget = 8.125 }
 var_sum_h3_y = { budget = 8.125 }
 var_sum_h3_z = { budget = 8.125 }
+known_clock = { budget = 8.0 }
 
 [memory.dcc]
 coef = { budget = 31.525 }
@@ -1720,6 +1746,7 @@ var_y = { budget = 8.125 }
 var_z = { budget = 8.125 }
 weight_sum = { budget = 8.0 }
 withheld_reason = { budget = 4.0 }
+known_clock = { budget = 8.0 }
 
 [memory.realized]
 bns_y = { budget = 8.125 }
@@ -1741,6 +1768,7 @@ tv_y = { budget = 8.0 }
 tv_z = { budget = 8.0 }
 weight_sum = { budget = 8.0 }
 withheld_reason = { budget = 4.125 }
+known_clock = { budget = 8.0 }
 
 [memory.pca]
 learned_clock = { budget = 8.125 }
@@ -1760,6 +1788,7 @@ scored_clock = { budget = 8.125 }
 settled_frac = { budget = 8.125 }
 weight_sum = { budget = 8.125 }
 withheld_reason = { budget = 4.125 }
+known_clock = { budget = 8.125 }
 
 [memory.power_variation]
 bv_y = { budget = 8.125 }
@@ -1777,6 +1806,7 @@ sub_y = { budget = 8.0 }
 sub_z = { budget = 8.0 }
 weight_sum = { budget = 8.0 }
 withheld_reason = { budget = 4.125 }
+known_clock = { budget = 8.0 }
 
 [memory.ddsketch]
 "es0.05_y" = { budget = 8.125 }
@@ -1796,6 +1826,7 @@ scored_clock = { budget = 8.0 }
 settled_frac = { budget = 8.125 }
 weight_sum = { budget = 8.0 }
 withheld_reason = { budget = 4.0 }
+known_clock = { budget = 8.0 }
 
 [memory.tdigest]
 "es0.05_y" = { budget = 8.125 }
@@ -1815,6 +1846,7 @@ scored_clock = { budget = 8.0 }
 settled_frac = { budget = 8.125 }
 weight_sum = { budget = 8.0 }
 withheld_reason = { budget = 4.125 }
+known_clock = { budget = 8.0 }
 
 [memory.ewm_moments]
 ac1 = { budget = 8.125 }
@@ -1828,6 +1860,7 @@ se_m3 = { budget = 8.125 }
 settled_frac = { budget = 8.125 }
 weight_sum = { budget = 8.125 }
 withheld_reason = { budget = 4.125 }
+known_clock = { budget = 8.125 }
 [memory.ar]
 "abs_resid_q0.1_y" = { budget = 8.125 }
 "abs_resid_q0.1_z" = { budget = 8.125 }
@@ -1896,6 +1929,7 @@ withheld_reason = { budget = 4.125 }
 zscore_y = { budget = 8.125 }
 zscore_z = { budget = 8.125 }
 se_coef = { budget = 100.6623 }
+known_clock = { budget = 8.125 }
 
 [memory.spectral]
 learned_clock = { budget = 8.125 }
@@ -1907,6 +1941,7 @@ scored_clock = { budget = 8.0 }
 settled_frac = { budget = 8.0 }
 weight_sum = { budget = 8.0 }
 withheld_reason = { budget = 4.125 }
+known_clock = { budget = 8.0 }
 
 [memory.isotonic]
 "abs_resid_q0.1_y" = { budget = 8.125 }
@@ -1970,6 +2005,7 @@ weight_sum = { budget = 8.125 }
 withheld_reason = { budget = 4.125 }
 zscore_y = { budget = 8.125 }
 zscore_z = { budget = 8.125 }
+known_clock = { budget = 8.125 }
 
 [memory.vector_ar]
 "abs_resid_q0.1_y" = { budget = 8.125 }
@@ -2042,6 +2078,7 @@ weight_sum = { budget = 8.125 }
 withheld_reason = { budget = 4.125 }
 zscore_y = { budget = 8.125 }
 zscore_z = { budget = 8.125 }
+known_clock = { budget = 8.125 }
 
 [memory.krls]
 "abs_resid_q0.1_y" = { budget = 8.125 }
@@ -2110,6 +2147,7 @@ weight_sum = { budget = 8.125 }
 withheld_reason = { budget = 4.125 }
 zscore_y = { budget = 8.125 }
 zscore_z = { budget = 8.125 }
+known_clock = { budget = 8.125 }
 
 [memory.dependence]
 kendall_x0_y = { budget = 8.125 }
@@ -2133,6 +2171,7 @@ xi_x0_y = { budget = 8.125 }
 xi_x0_z = { budget = 8.125 }
 xi_x1_y = { budget = 8.125 }
 xi_x1_z = { budget = 8.125 }
+known_clock = { budget = 8.125 }
 
 [memory.hoeffding_tree_classifier]
 class = { budget = 1.125 }
@@ -2143,6 +2182,7 @@ scored_clock = { budget = 8.0 }
 settled_frac = { budget = 8.125 }
 weight_sum = { budget = 8.0 }
 withheld_reason = { budget = 4.125 }
+known_clock = { budget = 8.0 }
 
 [memory.bandit]
 arm = { budget = 1.0 }
@@ -2156,6 +2196,7 @@ scored_clock = { budget = 8.0 }
 settled_frac = { budget = 8.0 }
 weight_sum = { budget = 8.0 }
 withheld_reason = { budget = 4.125 }
+known_clock = { budget = 8.0 }
 
 [memory.gmm]
 cluster = { budget = 8.125 }
@@ -2168,6 +2209,7 @@ scored_clock = { budget = 8.0 }
 settled_frac = { budget = 8.0 }
 weight_sum = { budget = 8.0 }
 withheld_reason = { budget = 4.125 }
+known_clock = { budget = 8.0 }
 
 [memory.half_space_trees]
 learned_clock = { budget = 8.125 }
@@ -2176,6 +2218,7 @@ scored_clock = { budget = 8.0 }
 settled_frac = { budget = 8.125 }
 weight_sum = { budget = 8.0 }
 withheld_reason = { budget = 4.125 }
+known_clock = { budget = 8.0 }
 
 [memory.hoeffding_tree_regressor]
 "abs_resid_q0.1_y" = { budget = 8.125 }
@@ -2243,6 +2286,7 @@ weight_sum = { budget = 8.125 }
 withheld_reason = { budget = 4.125 }
 zscore_y = { budget = 8.125 }
 zscore_z = { budget = 8.125 }
+known_clock = { budget = 8.125 }
 
 [memory.random_cut_forest]
 learned_clock = { budget = 8.125 }
@@ -2251,6 +2295,7 @@ scored_clock = { budget = 8.0 }
 settled_frac = { budget = 8.125 }
 weight_sum = { budget = 8.0 }
 withheld_reason = { budget = 4.125 }
+known_clock = { budget = 8.0 }
 
 [memory.dist_fit]
 "es0.05_y" = { budget = 8.125 }
@@ -2274,9 +2319,11 @@ weight_sum = { budget = 8.0 }
 withheld_reason = { budget = 4.125 }
 withheld_reason_y = { budget = 4.125 }
 withheld_reason_z = { budget = 4.125 }
+known_clock = { budget = 8.0 }
 
 [rss.bars_5m]
-linux = { budget = 139.9766 }
+linux = { budget = 118.5469 }
+windows = { budget = 106.8594 }
 
 [memory.amf_classifier]
 class = { budget = 1.125 }
@@ -2306,6 +2353,75 @@ calibration_slope_y = { budget = 8.125 }
 calibration_slope_z = { budget = 8.125 }
 calibration_wald_y = { budget = 8.125 }
 calibration_wald_z = { budget = 8.125 }
+coverage_y = { budget = 8.125 }
+coverage_z = { budget = 8.125 }
+cusum_sq_y = { budget = 8.125 }
+cusum_sq_z = { budget = 8.125 }
+cusum_y = { budget = 8.125 }
+cusum_z = { budget = 8.125 }
+drift_y = { budget = 0.25 }
+drift_z = { budget = 0.25 }
+hi_y = { budget = 8.125 }
+hi_z = { budget = 8.125 }
+hit_rate_y = { budget = 8.125 }
+hit_rate_z = { budget = 8.125 }
+ic_y = { budget = 8.125 }
+ic_z = { budget = 8.125 }
+jarque_bera_y = { budget = 8.125 }
+jarque_bera_z = { budget = 8.125 }
+known_clock = { budget = 8.125 }
+kurtosis_y = { budget = 8.125 }
+kurtosis_z = { budget = 8.125 }
+learned_clock = { budget = 8.125 }
+ljung_box_y = { budget = 8.125 }
+ljung_box_z = { budget = 8.125 }
+lo_y = { budget = 8.125 }
+lo_z = { budget = 8.125 }
+mean_shift_x0 = { budget = 8.125 }
+mean_shift_x1 = { budget = 8.125 }
+mean_shift_x2 = { budget = 8.125 }
+pred_y = { budget = 8.125 }
+pred_z = { budget = 8.125 }
+r2_y = { budget = 8.125 }
+r2_z = { budget = 8.125 }
+ramsey_reset_y = { budget = 8.125 }
+ramsey_reset_z = { budget = 8.125 }
+resid_y = { budget = 8.125 }
+resid_z = { budget = 8.125 }
+scored_clock = { budget = 8.125 }
+settled_frac = { budget = 8.125 }
+sigma_y = { budget = 8.125 }
+sigma_z = { budget = 8.125 }
+skew_y = { budget = 8.125 }
+skew_z = { budget = 8.125 }
+spread_ratio_x0 = { budget = 8.125 }
+spread_ratio_x1 = { budget = 8.125 }
+spread_ratio_x2 = { budget = 8.125 }
+studentized_y = { budget = 8.125 }
+studentized_z = { budget = 8.125 }
+weight_sum = { budget = 8.125 }
+withheld_reason = { budget = 4.125 }
+zscore_y = { budget = 8.125 }
+zscore_z = { budget = 8.125 }
+
+[memory.sarima]
+"abs_resid_q0.1_y" = { budget = 8.125 }
+"abs_resid_q0.1_z" = { budget = 8.125 }
+"abs_resid_q0.9_y" = { budget = 8.125 }
+"abs_resid_q0.9_z" = { budget = 8.125 }
+autocorr_y = { budget = 8.125 }
+autocorr_z = { budget = 8.125 }
+break_wald_y = { budget = 8.125 }
+break_wald_z = { budget = 8.125 }
+breusch_pagan_y = { budget = 8.125 }
+breusch_pagan_z = { budget = 8.125 }
+calibration_intercept_y = { budget = 8.125 }
+calibration_intercept_z = { budget = 8.125 }
+calibration_slope_y = { budget = 8.125 }
+calibration_slope_z = { budget = 8.125 }
+calibration_wald_y = { budget = 8.125 }
+calibration_wald_z = { budget = 8.125 }
+coef = { budget = 84.8738 }
 coverage_y = { budget = 8.125 }
 coverage_z = { budget = 8.125 }
 cusum_sq_y = { budget = 8.125 }
@@ -4208,3 +4324,19 @@ to = 3814873
 date = 2026-12-11
 reason = "PLAN 538's bin spans on the clock: CI's Linux count 3,753,873 at a7c15dd2c and ac77f26b1 (runs 48703408416, 48723024037; +1.62% over the budget, within its tolerance), 3,814,873 at 47f024631 (run 48807626500). Bisected on arm64: the spans' merge 5e7e19f05 +1.24% (3,464,031 -> 3,507,030), nothing else past 0.01%. The fix (fix-main-47f) keeps the test of a span inline and its work out of line, 3,481,028 on arm64 (+0.49% over 73ea0d613); what is left is that test a row, the refit's tests of a span and the layout. Raised to the count at 47f024631; the fix's count tightens it on the next run"
 changelog = "bin spans on the clock cost a row without them about 1%"
+
+[[raised]]
+key = "instructions.bank_ewridge_k5_groups"
+from = 17452414
+to = 17865602
+date = 2026-12-11
+reason = "PLAN 665's bank part, which cut a group's live heap from 11,923 to 6,477 bytes and 100,000 groups' resident memory by about 35%: the row scratch a group kept for life is lent by its thread for each run and cleared after it, and the configuration its spec's groups share is read through one shared pointer, so each group's run pays about 230 instructions, once a run, which this case, 1,000 groups of one row, pays once a row. CI's Linux count 17,612,106 at 47f024631 (run 48807626500, already +0.91% over the budget, within its tolerance), 17,865,602 at ecf36f0a4 (run 48865554409). Bisected on arm64 (retired instructions of the case's block, proc_pid_rusage, bench profile, the median of ten processes' least of fifteen) over the first-parent merges: 665's merge e09dd5699 +1.29% (18,328,549 -> 18,564,853); 538's horizon span f90438286, 592 and fix-main-47f flat within the hashing seed's noise; this branch (596, small-fixes, smooth_span) 18,546,942. Raised to the count at ecf36f0a4"
+changelog = "A grouped bank's lighter groups cost each group's run about 230 instructions"
+
+[[raised]]
+key = "instructions.bank_seqtest_groups"
+from = 11748858
+to = 12065984
+date = 2026-12-11
+reason = "PLAN 665's bank part, which cut a group's live heap from 11,923 to 6,477 bytes and 100,000 groups' resident memory by about 35%: the row scratch a group kept for life is lent by its thread for each run and cleared after it, and the configuration its spec's groups share is read through one shared pointer, so each group's run pays about 230 instructions, once a run, which this case, 1,000 groups of one row, pays once a row. CI's Linux count 11,865,934 at 47f024631 (run 48807626500, already +1.00% over the budget, within its tolerance), 12,065,984 at ecf36f0a4 (run 48865554409). Bisected on arm64 as for bank_ewridge_k5_groups: 665's merge e09dd5699 +1.93% (11,506,628 -> 11,728,176); the other merges flat within the hashing seed's noise; this branch 11,809,030. Raised to the count at ecf36f0a4"
+changelog = "A grouped bank's lighter groups cost each group's run about 230 instructions"

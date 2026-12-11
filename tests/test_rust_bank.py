@@ -24,20 +24,18 @@ the extension, so each side reads only the other's bytes.
 
 from __future__ import annotations
 
-import contextlib
 import json
 import math
 import random
-import shutil
 import struct
 import subprocess
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import polars as pl
 import pytest
 
+from cargo_build import built_executable
 from data import synthetic
 from rheon import polars as rp
 
@@ -46,59 +44,11 @@ TIER = "essential"
 REPO = Path(__file__).resolve().parent.parent
 
 
-@contextlib.contextmanager
-def _build_lock(path: Path) -> Iterator[None]:
-    """An exclusive lock across pytest's worker processes, where the
-    platform has ``flock``: one worker's build must not replace the file
-    another is copying."""
-    try:
-        import fcntl
-    except ImportError:
-        yield
-        return
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        fcntl.flock(f, fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(f, fcntl.LOCK_UN)
-
-
 @pytest.fixture(scope="session")
 def driver(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """The example ``rheon_bank_driver``, built once a session, its path read
     from cargo's own artifact message and the file copied for this process."""
-    cmd = [
-        "cargo",
-        "build",
-        "-q",
-        "-p",
-        "rheon-bank",
-        "--example",
-        "rheon_bank_driver",
-        "--message-format=json-render-diagnostics",
-    ]
-    with _build_lock(REPO / "target" / ".rheon-bank-driver-build.lock"):
-        try:
-            res = subprocess.run(
-                cmd, capture_output=True, text=True, encoding="utf-8", cwd=str(REPO), check=False
-            )
-        except FileNotFoundError:
-            pytest.fail("cargo is not on PATH; `source scripts/env.sh` first")
-        assert res.returncode == 0, res.stderr
-        exes = [
-            msg["executable"]
-            for line in res.stdout.splitlines()
-            if line.startswith("{")
-            and (msg := json.loads(line)).get("reason") == "compiler-artifact"
-            and msg.get("executable")
-            and msg["target"]["name"] == "rheon_bank_driver"
-        ]
-        assert len(exes) == 1, f"expected one example artifact, got {exes}:\n{res.stdout}"
-        own = tmp_path_factory.mktemp("rheon-bank-driver") / Path(exes[0]).name
-        shutil.copy2(exes[0], own)
-    return own
+    return built_executable(tmp_path_factory, "rheon-bank", "rheon_bank_driver", example=True)
 
 
 def _bits(v: float) -> int:

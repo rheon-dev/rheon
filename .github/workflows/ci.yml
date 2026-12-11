@@ -432,6 +432,16 @@ jobs:
         if: matrix.part != 'rust'
         run: uv run --no-sync maturin develop --release -m crates/rheon-py/Cargo.toml
 
+      # The binaries the tests run (the command line and three examples,
+      # tests/cargo_build.py), built here, one at a time, before pytest's
+      # workers hold their memory: on Windows rustc ran out of memory
+      # building one inside the two-worker run ("memory allocation of
+      # 5308432 bytes failed", CI on ecf36f0a4). Each fixture's own build is
+      # then cargo's freshness check.
+      - name: build the test binaries
+        if: matrix.part != 'rust'
+        run: uv run --no-sync python tests/cargo_build.py
+
       # This part's shard of the suite (PARTS, above).
       #
       # Coverage is measured on Linux at the floor Python, on its shards' own

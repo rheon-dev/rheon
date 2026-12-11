@@ -1,7 +1,5 @@
-import contextlib
 import json
 import re
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -39,6 +37,9 @@ tiers.register()
 # computation (tests/oracle_marks.py). Before pytest's own `-m` selection,
 # which reads it.
 import oracle_marks  # noqa: E402
+
+# Every cargo build of the suite, under one lock across processes (tests/cargo_build.py).
+from cargo_build import built_executable  # noqa: E402, I001
 
 # A test skipped as offline fails instead in a job that restored its
 # datasets first (tests/offline_skips.py): importing the hook registers it.
@@ -110,46 +111,6 @@ def pytest_collection_modifyitems_shard(config, items):
     config.hook.pytest_deselected(items=dropped)
 
 
-@contextlib.contextmanager
-def _build_lock(path: Path):
-    """An exclusive lock across processes: `flock`, or Windows' `msvcrt.locking`.
-
-    The gate and CI run pytest in several processes (pytest-xdist), and each
-    is a session of its own, so each builds the CLI. After the caches were
-    cleared, one process ran the executable while another's build replaced
-    it, and the run failed with FileNotFoundError (2026-10-13). Windows has
-    no `flock`; there a byte of the file is locked, polling, since
-    `msvcrt.locking` gives up after ten seconds and a cold build takes
-    minutes."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        import fcntl
-    except ImportError:
-        import msvcrt  # the platform without fcntl that the suite runs on
-        import time
-
-        with open(path, "a+", encoding="utf-8") as f:
-            f.seek(0)
-            while True:
-                try:
-                    msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
-                    break
-                except OSError:
-                    time.sleep(0.5)
-            try:
-                yield
-            finally:
-                f.seek(0)
-                msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
-        return
-    with open(path, "w", encoding="utf-8") as f:
-        fcntl.flock(f, fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(f, fcntl.LOCK_UN)
-
-
 @pytest.fixture(scope="session")
 def rheon_cli(tmp_path_factory) -> Path:
     """The CLI executable, built once per session (docs/IMPROVEMENTS.md T1).
@@ -162,38 +123,11 @@ def rheon_cli(tmp_path_factory) -> Path:
     signature; the second exec of the same file takes 10 ms. So: build once,
     run the executable directly, and pay the launch once per session.
 
-    The path comes from cargo's own artifact message rather than being
-    guessed, so `CARGO_TARGET_DIR` and the `.exe` suffix are cargo's problem.
-    The build runs under a lock, and each process runs a copy of its own,
-    so no other process's build can replace the file it runs.
+    The build runs under the lock every cargo build of the suite takes
+    (`cargo_build.py`), and each process runs a copy of its own, so no other
+    process's build can replace the file it runs.
     """
-    cmd = ["cargo", "build", "-q", "-p", "rheon-cli", "--message-format=json-render-diagnostics"]
-    with _build_lock(REPO / "target" / ".rheon-cli-build.lock"):
-        try:
-            res = subprocess.run(
-                cmd,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                cwd=str(REPO),
-                check=False,
-            )
-        except FileNotFoundError:
-            pytest.fail("cargo is not on PATH; `source scripts/env.sh` first")
-        assert res.returncode == 0, res.stderr
-        exes = [
-            msg["executable"]
-            for line in res.stdout.splitlines()
-            if line.startswith("{")
-            and (msg := json.loads(line)).get("reason") == "compiler-artifact"
-            and msg.get("executable")
-            and "bin" in msg["target"]["kind"]
-            and msg["target"]["name"] == "rheon"
-        ]
-        assert len(exes) == 1, f"expected one CLI artifact, got {exes}:\n{res.stdout}"
-        own = tmp_path_factory.mktemp("rheon-cli") / Path(exes[0]).name
-        shutil.copy2(exes[0], own)
-    return own
+    return built_executable(tmp_path_factory, "rheon-cli", "rheon", example=False)
 
 
 def _toml_value(v: object) -> str:
