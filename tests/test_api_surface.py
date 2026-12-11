@@ -1123,6 +1123,20 @@ ENUM_PROBES: list[
         "model.leaf_prediction",
         "word",
     ),
+    (
+        "hoeffding_tree_regressor.leaf_prediction",
+        "hoeffding_tree_regressor",
+        {},
+        "model.leaf_prediction",
+        "word",
+    ),
+    (
+        "hoeffding_tree_regressor.leaf_model",
+        "hoeffding_tree_regressor",
+        {},
+        "model.leaf_model",
+        "word",
+    ),
     ("ew_cov.gram_threads", "ew_cov", {}, "model.gram_threads", "word"),
     # `mahal` and `partial_corr` need the prior, `lag_corr` the lags,
     # `shrinkage` the shrinkage.

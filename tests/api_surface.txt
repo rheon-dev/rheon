@@ -480,6 +480,16 @@
     min_child_weight = 5.0
     merit_preprune = True
     max_depth = None
+    leaf_prediction = 'mean'
+    leaf_model = 'perceptron'
+    leaf_learning_rate = 0.01
+    leaf_l2 = 0.0
+    leaf_ridge = 1.0
+    leaf_standardize = True
+    model_selector_decay = 0.95
+    leaf_interval = None
+    leaf_relative_accuracy = 0.007812341058161014
+    leaf_max_bins = 128
     common
   holt:
     name
@@ -4194,6 +4204,8 @@
   ew_class.window_budget: refuse, thin
   hoeffding_tree_classifier.split_criterion: gini, hellinger, info_gain
   hoeffding_tree_classifier.leaf_prediction: adaptive, majority, naive_bayes
+  hoeffding_tree_regressor.leaf_prediction: adaptive, mean, model
+  hoeffding_tree_regressor.leaf_model: perceptron, ridge
   ew_cov.gram_threads: auto
   ew_cov.stats: corr, cov, lag_corr, loglik, mahal, mean, partial_corr, raw_cov, shrinkage, std, var
   ew_cov.window_budget: refuse, thin
@@ -4390,7 +4402,7 @@
     hawkes: closed, kernel_decays, kernel_half_lives, max_state_bytes, window_events, window_size
     hmm: covariance_prior, covariance_type, covariance_weight, covs, exog_tvtp, init, learn, max_state_bytes, means, means_weight, n_components, params, precision_prior, prior_rows, seed, smooth_lag, transition, transition_prior, tvtp_coef, warm_rows, warm_span
     hoeffding_tree_classifier: classes, delta, grace_period, leaf_prediction, max_depth, max_share_to_split, max_state_bytes, merit_preprune, min_branch_fraction, n_splits, nb_threshold, split_criterion, tau
-    hoeffding_tree_regressor: delta, grace_period, max_depth, max_slots, max_state_bytes, merit_preprune, min_child_weight, radius, tau
+    hoeffding_tree_regressor: delta, grace_period, leaf_interval, leaf_l2, leaf_learning_rate, leaf_max_bins, leaf_model, leaf_prediction, leaf_relative_accuracy, leaf_ridge, leaf_standardize, max_depth, max_slots, max_state_bytes, merit_preprune, min_child_weight, model_selector_decay, radius, tau
     holt: damping_half_life, forecast_spans, initial_level, initial_seasonal, initial_trend, max_state_bytes, period, seasonal, seasonal_half_life, seasonal_periods, start, trend, trend_half_life
     huber: emit_huber_scale, feature_sets, huber_delta, huber_refit_rows, huber_refit_span, huber_scale, huber_scale_half_life, max_rows_between_solves, max_state_bytes, norm, refit_budget, ridge, ridge_scale, solve_every, standardize
     isotonic: closed, increasing, max_state_bytes, out_of_bounds, window_rows, window_size, y_max, y_min

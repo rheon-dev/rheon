@@ -1,0 +1,84 @@
+//! The tree regressor's leaf forms, each written by a fixture: a part of
+//! `state_fixtures.rs`, kept apart to hold that file under the repository's
+//! size cap for a source file.
+
+use super::*;
+
+/// The tree regressor's leaf forms: `hoeffding_tree_regressor_linear`
+/// writes the config's `leaf_prediction`, `leaf_model`, `leaf_quantiles`
+/// and `leaf_interval`, and each tree's `leaf_models` and `leaf_quantiles`,
+/// non-empty; the mean-leaf case writes none of them, the bytes it wrote
+/// before they existed.
+#[test]
+fn the_tree_regressors_leaf_forms_are_written() {
+    if regenerating() {
+        return;
+    }
+    let model = |name: &str| -> rmpv::Value {
+        let f = frozen::ALL.iter().find(|f| f.name == name).unwrap();
+        let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+        at(&v, &["model", f.variant])
+            .cloned()
+            .unwrap_or_else(|| panic!("{name}: no model"))
+    };
+    let linear = model("hoeffding_tree_regressor_linear");
+    for key in [
+        "leaf_prediction",
+        "leaf_model",
+        "leaf_quantiles",
+        "leaf_interval",
+    ] {
+        assert!(
+            at(&linear, &["cfg", key]).is_some(),
+            "no cfg.{key}: {linear}"
+        );
+    }
+    let trees = at(&linear, &["trees"])
+        .and_then(rmpv::Value::as_array)
+        .expect("trees");
+    for t in trees {
+        for key in ["leaf_models", "leaf_quantiles"] {
+            let n = at(t, &[key]).and_then(|a| a.as_array().map(Vec::len));
+            assert!(n.is_some_and(|n| n > 1), "{key}: {n:?}");
+        }
+    }
+    let perceptron = model("hoeffding_tree_regressor_perceptron");
+    for key in ["leaf_prediction", "leaf_model"] {
+        assert!(
+            at(&perceptron, &["cfg", key]).is_some(),
+            "no cfg.{key}: {perceptron}"
+        );
+    }
+    for t in at(&perceptron, &["trees"])
+        .and_then(rmpv::Value::as_array)
+        .expect("trees")
+    {
+        let leaves = at(t, &["leaf_models"])
+            .and_then(rmpv::Value::as_array)
+            .expect("leaf_models");
+        assert!(leaves.len() > 1, "{t}");
+        for leaf in leaves {
+            for key in ["weights", "x_mean", "x_s"] {
+                let n = at(leaf, &["inner", "Perceptron", key])
+                    .and_then(|a| a.as_array().map(Vec::len));
+                assert!(n.is_some_and(|n| n > 0), "{key}: {leaf}");
+            }
+        }
+    }
+    let mean = model("hoeffding_tree_regressor");
+    for key in [
+        "leaf_prediction",
+        "leaf_model",
+        "leaf_quantiles",
+        "leaf_interval",
+    ] {
+        assert!(at(&mean, &["cfg", key]).is_none(), "cfg.{key}: {mean}");
+    }
+    for t in at(&mean, &["trees"])
+        .and_then(rmpv::Value::as_array)
+        .unwrap()
+    {
+        assert!(at(t, &["leaf_models"]).is_none());
+        assert!(at(t, &["leaf_quantiles"]).is_none());
+    }
+}

@@ -209,25 +209,32 @@ impl Default for LeafLinearCfg {
 impl LeafLinearCfg {
     /// Validate all fields, prefixing any refusal with `owner`.
     pub fn validate(&self, owner: &str) -> Result<(), String> {
+        self.validate_as(owner, "")
+    }
+
+    /// [`Self::validate`], naming `learning_rate`, `l2` and `ridge` as
+    /// `<prefix>learning_rate`, `<prefix>l2` and `<prefix>ridge`: the words a
+    /// spec gives them (`leaf_` on `hoeffding_tree_regressor`).
+    pub fn validate_as(&self, owner: &str, prefix: &str) -> Result<(), String> {
         let mut no = crate::Refusals::new();
         if !(self.learning_rate.is_finite() && self.learning_rate > 0.0) {
             no.refuse(format!(
-                "{owner}: learning_rate must be finite and above 0, but it is {}. Set \
-                 learning_rate to a positive step size such as 0.01.",
+                "{owner}: {prefix}learning_rate must be finite and above 0, but it is {}. Set \
+                 {prefix}learning_rate to a positive step size such as 0.01.",
                 self.learning_rate
             ));
         }
         if !(self.l2.is_finite() && self.l2 >= 0.0) {
             no.refuse(format!(
-                "{owner}: l2 must be finite and at least 0, but it is {}. Set l2 to a \
-                 non-negative penalty.",
+                "{owner}: {prefix}l2 must be finite and at least 0, but it is {}. Set \
+                 {prefix}l2 to a non-negative penalty.",
                 self.l2
             ));
         }
         if !(self.ridge.is_finite() && self.ridge > 0.0) {
             no.refuse(format!(
-                "{owner}: ridge must be finite and above 0, but it is {}. Set ridge to a \
-                 positive penalty such as 1.0.",
+                "{owner}: {prefix}ridge must be finite and above 0, but it is {}. Set \
+                 {prefix}ridge to a positive penalty such as 1.0.",
                 self.ridge
             ));
         }
@@ -285,21 +292,28 @@ impl Default for LeafQuantileCfg {
 impl LeafQuantileCfg {
     /// Validate quantile sketch settings.
     pub fn validate(&self, owner: &str) -> Result<(), String> {
+        self.validate_as(owner, "")
+    }
+
+    /// [`Self::validate`], naming the settings `<prefix>relative_accuracy`
+    /// and `<prefix>max_bins`, the words a spec gives them.
+    pub fn validate_as(&self, owner: &str, prefix: &str) -> Result<(), String> {
         let mut no = crate::Refusals::new();
         if !(self.relative_accuracy.is_finite()
             && self.relative_accuracy >= DDSKETCH_MIN_RELATIVE_ACCURACY
             && self.relative_accuracy < 1.0)
         {
             no.refuse(format!(
-                "{owner}: relative_accuracy must be finite, at least 1e-6 and below 1, but \
-                 it is {}. Set relative_accuracy to a positive error bound such as 0.01.",
+                "{owner}: {prefix}relative_accuracy must be finite, at least 1e-6 and below \
+                 1, but it is {}. Set {prefix}relative_accuracy to a positive error bound such \
+                 as 0.01.",
                 self.relative_accuracy
             ));
         }
         if self.max_bins < 4 {
             no.refuse(format!(
-                "{owner}: max_bins must be at least 4, but it is {}. Raise max_bins to at \
-                 least 4.",
+                "{owner}: {prefix}max_bins must be at least 4, but it is {}. Raise \
+                 {prefix}max_bins to at least 4.",
                 self.max_bins
             ));
         }

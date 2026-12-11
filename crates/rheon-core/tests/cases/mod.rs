@@ -51,6 +51,7 @@ fn out_of(s: Step) -> Out {
         Some(Extra::Huber { scale }) => scale,
         Some(Extra::VectorAr { values }) => values,
         Some(Extra::Kalman { values }) => values,
+        Some(Extra::LeafInterval { values }) => values,
         Some(Extra::Krls { n_atoms }) => vec![n_atoms],
         Some(Extra::EwRidge { pred_std }) => pred_std,
         Some(other) => panic!("an extra the harness does not know: {other:?}"),
@@ -6370,6 +6371,27 @@ pub fn all() -> Vec<Case> {
                     relative_accuracy: 0.02,
                     max_bins: 32,
                 }),
+                leaf_interval: vec![0.8, 0.9],
+                ..hoeffding_tree_regressor_cfg(None)
+            })
+            .unwrap(),
+            K,
+            Targets::Linear(2),
+            200
+        ),
+        // The standardized perceptron leaf under `model`: each leaf's
+        // weights and its running feature and target moments are written.
+        case!(
+            "hoeffding_tree_regressor_perceptron",
+            "HoeffdingTreeRegressor",
+            HoeffdingTreeRegressor,
+            HoeffdingTreeRegressor::new(HoeffdingTreeRegressorCfg {
+                leaf_prediction: rheon_core::RegLeafPrediction::Model,
+                leaf_model: rheon_core::LeafLinearCfg {
+                    learning_rate: 0.05,
+                    l2: 0.01,
+                    ..Default::default()
+                },
                 ..hoeffding_tree_regressor_cfg(None)
             })
             .unwrap(),

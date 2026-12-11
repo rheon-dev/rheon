@@ -345,6 +345,31 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Added
 
+- **`hoeffding_tree_regressor`'s linear leaves and leaf intervals**
+  (PLAN 621). `leaf_prediction` takes river's words: `"mean"` (the
+  default, unchanged), `"model"` (a linear model fitted on each leaf's
+  rows) and `"adaptive"` (whichever of the two has the lower faded squared
+  error on the leaf's rows, each scored before it is learned, faded by
+  `model_selector_decay`, 0.95). `leaf_model` is `"perceptron"` (default:
+  an implicit gradient step a row on the leaf's standardized features and
+  target, `leaf_learning_rate`, `leaf_l2`) or `"ridge"` (the leaf's exact
+  weighted ridge fit, `leaf_ridge`, shrunk toward its parent's at a split);
+  `leaf_standardize=False` fits the raw values. `leaf_interval` (a coverage
+  or a list) keeps a DDSketch of each leaf's out-of-sample residuals
+  (`leaf_max_bins`, `leaf_relative_accuracy`) and writes `leaf_lo_<t>` and
+  `leaf_hi_<t>`, the leaf's own residual quantiles about the prediction.
+  Leaf models and sketches count in `max_state_bytes`. Held to river 0.26.1
+  (`HoeffdingTreeRegressor(leaf_model=LinearRegression(...))` under
+  `"model"` with weights and `"adaptive"` at unit weights, to 3e-16 on a
+  root that never splits), scikit-learn's weighted `Ridge` (both
+  standardizations, to 1e-9), numpy's weighted quantiles of the leaf's
+  residuals (within the sketch's relative accuracy), and the conformal
+  recursion replayed over linear leaves (to the bit). On ten seeded
+  piecewise-linear streams the default adaptive leaf's median tail error
+  is 0.209 against river's adaptive 0.340 and the mean leaf's 0.547. No
+  output of a spec without the new keywords moves, and its state is the
+  same bytes.
+
 - **The transforms in the `rheon-bank` crate** (PLAN 611): `Windows`, the
   Python package's `rp.stream.with_windows`, built from the same JSON
   configuration (each formula as its compact tree), fed `Batch` by `Batch`,

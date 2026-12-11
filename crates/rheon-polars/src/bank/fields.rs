@@ -2541,6 +2541,35 @@ fn output_index_base(spec: &Spec) -> Vec<FieldMeta> {
                 );
             }
         }
+        // `hoeffding_tree_regressor`'s per-leaf intervals with
+        // `leaf_interval`: per target, per coverage, the lower then the
+        // upper bound, in the same extras buffer.
+        if let crate::ModelKind::HoeffdingTreeRegressor(tr) = &spec.model
+            && let Some(li) = &tr.leaf_interval
+        {
+            let levels = li.levels();
+            let multi = li.is_multi();
+            let w = extra_width(spec);
+            for (t_i, t) in spec.targets.iter().enumerate() {
+                for (l_i, &level) in levels.iter().enumerate() {
+                    let tag = if multi {
+                        format!("_c{}", crate::spec::num_label(level))
+                    } else {
+                        String::new()
+                    };
+                    for (part, kind) in ["leaf_lo", "leaf_hi"].into_iter().enumerate() {
+                        let mut f = FieldMeta::new(format!("{kind}{tag}_{t}{suffix}"), kind)
+                            .decay(suffix, d)
+                            .target(t)
+                            .src(Source::LamSelected(
+                                mi * w + (t_i * levels.len() + l_i) * 2 + part,
+                            ));
+                        f.coverage = Some(level);
+                        fields.push(f);
+                    }
+                }
+            }
+        }
         // `ewridge`'s empirical-Bayes predictive standard deviation per
         // target and combo, in the same extras buffer.
         if matches!(spec.model, crate::ModelKind::EwRidge { evidence: true, .. }) {
@@ -2622,6 +2651,9 @@ pub fn extra_width(spec: &Spec) -> usize {
             2 * v.causality.as_ref().map_or(0, Vec::len) + usize::from(v.select.is_some())
         }
         crate::ModelKind::Krls(k) if k.emit_n_atoms => 1,
+        crate::ModelKind::HoeffdingTreeRegressor(t) => {
+            2 * spec.m() * t.leaf_interval.as_ref().map_or(0, |l| l.levels().len())
+        }
         crate::ModelKind::Kalman {
             emit_loglik,
             emit_mahal,
