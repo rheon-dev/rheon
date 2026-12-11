@@ -274,7 +274,7 @@ Re-audited every `Spec` field, every `CLOCK_FIELDS` / `CLOCK_RATES` entry (`crat
 | `sarima` | `spacing` | number, duration | state-space ring sized by `order`/`seasonal_order` | **both** (`order`/`seasonal_order` are discrete steps at `spacing`) |
 | `gmm` | spec `half_life` | number, duration | no (`max_iter` is EM sweeps) | **both** (§5-owned, verified read-only) |
 | `bandit` | spec `half_life` | number, duration | no | **both** |
-| `half_space_trees` | `window_rows` | rows | no (fixed $O(T \cdot 2^H)$ mass counters) | **open (small):** no `window_size` clock swap period yet; swapping working/reference profiles on `Since` adds `0` data-sized state |
+| `half_space_trees` | `window_rows` / `window_size` | rows / number, duration | no (fixed $O(T \cdot 2^H)$ mass counters; one start stamp) | **both** (PLAN 538 Part 7: the period swaps when a row's stamp is at least one period past its start, by `Stamp::cmp_span`, before the row is read; a gap is one swap) |
 | `random_cut_forest` | `tree_size`, `shingle_size` | counts | reservoir cap / lag vector width | counts by definition (reservoir cap & discrete shingle lag) |
 | `hoeffding_tree_classifier`, `hoeffding_tree_regressor` (+ Wave 3 `621` linear/quantile leaves) | `grace_period`, `nb_threshold`, `min_child_weight` | observation/weight counts | no (trees capped by `max_state_bytes`) | counts by definition: Hoeffding's bound $\varepsilon = \sqrt{R^2 \ln(1/\delta)/(2n)}$ requires sample weight $n$, not elapsed time |
 | Wave 3 trees & ensembles (`615` `arf_*`, `616` `hat_*`, `617` `amf_*`, `619` `sgt_*`, `620` `amrules`, `618` `online_bagging_*`, `online_boosting_classifier`) | `grace_period`, `n_min`, `min_samples_split`, `m_min`, `drift_window_threshold`, `adwin_max_width` | observation/weight counts | ADWIN buckets / tree nodes / rules bounded by `max_state_bytes` & `adwin_max_width` | counts by definition (Hoeffding / ADWIN / Cantelli bounds are sample-count tests; `half_life` maps to Kish decay or ADWIN drift replacement per `TREES-AND-ENSEMBLES-DESIGN.md` §3) |
@@ -360,9 +360,16 @@ Branch `task-538`, cut from integration `21f3d2ccc` (schema 73, unreleased).
   datetime arithmetic selects, the counts against `rolling_sum_by`,
   chunking, save and load, the warning and refusal), fixture
   `bank_feature_ks_clock`.
-- **`half_space_trees.window_rows`**: the swap of its working and reference
-  mass profiles on `Since` would add no data-sized state; left alone here
-  because tree and forest code was another worker's (PLAN 608, 617).
+- **`half_space_trees.window_rows`**: built as `window_size` (PLAN 538
+  Part 7). The profiles swap when a row's stamp is at least one period past
+  the working period's start (`Stamp::cmp_span`, a row exactly one period on
+  has left it), read before the row is learned; the swapping row is scored
+  against the profile it swaps in and starts the next period, so a gap of
+  several periods is one swap and the reference the last period with rows.
+  A row of weight 0 counts in no clock. State: the period's start stamp and
+  the shared `Place`, written only under the clock form. Tests:
+  `hst/clock_tests.rs`, `tests/test_hst_clock.py`, `tests/test_temporal_clock.py`,
+  fixture `half_space_trees_clock`.
 - **`realized.lm_window_rows`**: Lee and Mykland define the local
   volatility window `K` as a count of returns (`K = ⌊c √n⌋`); rows by
   definition.

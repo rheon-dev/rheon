@@ -2580,7 +2580,7 @@ CASES += [
             "features": F3,
             "n_trees": 6,
             "height": 4,
-            "window_rows": 40,
+            "window_size": 30.0,
             "seed": 11,
         },
     ),

@@ -1043,6 +1043,20 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
             "half_space_trees_warming",
             &["model", "HalfSpaceTrees", "l"],
         ),
+        // The swap period on the clock: its place and the start stamp, the
+        // form a layout that writes only when set must freeze non-empty.
+        (
+            "half_space_trees_clock",
+            &["model", "HalfSpaceTrees", "clock", "place", "last"],
+        ),
+        (
+            "half_space_trees_clock",
+            &["model", "HalfSpaceTrees", "clock", "start"],
+        ),
+        (
+            "half_space_trees_clock",
+            &["model", "HalfSpaceTrees", "cfg", "window_clock"],
+        ),
         // `random_cut_forest`: trees, bounding boxes, ring, FIFO, and shingle lag ring.
         ("random_cut_forest", &["model", "RandomCutForest", "ring"]),
         (

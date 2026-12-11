@@ -293,6 +293,39 @@ fn restore_stamped_dependence(s: &State) -> Result<Box<dyn Run>, String> {
     Ok(Box::new(StampedDependence { model, ns }))
 }
 
+/// A `half_space_trees` on a swap period of the clock, handed each row's
+/// stamp in integer nanoseconds as a stream hands it.
+struct StampedHst {
+    model: HalfSpaceTrees,
+    ns: i128,
+}
+
+impl Run for StampedHst {
+    fn step(&mut self, r: &Row) -> Out {
+        self.ns += ns_of_seconds(r.d).unwrap();
+        self.model.stamp_next(Stamp::Ns(self.ns));
+        let s = self.model.step(&r.x, &r.y, r.d, r.w);
+        Out {
+            pred: s.pred,
+            n_eff: s.n_eff,
+            extra: Vec::new(),
+        }
+    }
+
+    fn state(&self) -> State {
+        self.model.state()
+    }
+}
+
+fn restore_stamped_hst(s: &State) -> Result<Box<dyn Run>, String> {
+    let model = HalfSpaceTrees::restore(s).map_err(|e| e.to_string())?;
+    let ns = match model.last_stamp() {
+        Some(Stamp::Ns(ns)) => ns,
+        other => return Err(format!("expected a temporal stamp, found {other:?}")),
+    };
+    Ok(Box::new(StampedHst { model, ns }))
+}
+
 /// The bare accumulator, which no model's state is and which a variant
 /// still names: stepped by its own `update`, its means and co-moments
 /// reported as the slots, the co-moments all `K²` of them row by row. The
@@ -6609,6 +6642,27 @@ pub fn all() -> Vec<Case> {
             Targets::None,
             8
         ),
+        // The same forest on a swap period of the clock (PLAN 538): past
+        // two swaps, inside a period whose start stamp is held.
+        Case {
+            name: "half_space_trees_clock",
+            variant: "HalfSpaceTrees",
+            build: || {
+                Box::new(StampedHst {
+                    model: HalfSpaceTrees::new(HalfSpaceTreesCfg {
+                        window_rows: None,
+                        window_clock: Some(6.0),
+                        ..half_space_trees_cfg()
+                    })
+                    .unwrap(),
+                    ns: 0,
+                })
+            },
+            restore: restore_stamped_hst,
+            n_features: K,
+            targets: Targets::None,
+            before: 40,
+        },
         // Robust random cut forest (paper's cut): past FIFO evictions with free
         // nodes/boxes populated, and shingled (`shingle_size = 3`).
         case!(
@@ -7315,13 +7369,14 @@ fn half_space_trees_cfg() -> HalfSpaceTreesCfg {
         n_features: K,
         n_trees: 4,
         height: 4,
-        window_rows: 15,
+        window_rows: Some(15),
         limits: vec![(-2.0, 4.0); K],
         min_weight: 0.0,
         seed: 11,
         group_hash: 0x8765_4321,
         slot: 5,
         max_state_bytes: None,
+        window_clock: None,
     }
 }
 

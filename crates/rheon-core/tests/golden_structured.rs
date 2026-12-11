@@ -1030,13 +1030,14 @@ fn anomaly_planted_outliers_golden() {
         n_features: 2,
         n_trees: 10,
         height: 6,
-        window_rows: 50,
+        window_rows: Some(50),
         limits: vec![(0.0, 1.0); 2],
         min_weight: 0.0,
         seed: 5,
         group_hash: 0,
         slot: 0,
         max_state_bytes: None,
+        window_clock: None,
     })
     .unwrap();
     let mut rcf = RandomCutForest::new(RandomCutForestCfg {

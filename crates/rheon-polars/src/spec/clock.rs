@@ -125,6 +125,7 @@ pub const CLOCK_FIELDS: &[(&str, &[&str])] = &[
         &["window_size", "bin_warm_span", "rank_every"],
     ),
     ("sarima", &["spacing"]),
+    ("half_space_trees", &["window_size"]),
 ];
 
 /// The parameters that are a rate *per* clock unit: a decay factor per unit
@@ -658,6 +659,9 @@ impl Spec {
             | ModelKind::Krls(super::KrlsSpec { window_size, .. }) => {
                 put(&mut out, "window_size", window_size.as_ref());
             }
+            ModelKind::HalfSpaceTrees(h) => {
+                put(&mut out, "window_size", h.window_size.as_ref());
+            }
             ModelKind::Dependence(d) => {
                 put(&mut out, "window_size", d.window_size.as_ref());
                 put(&mut out, "bin_warm_span", d.bin_warm_span.as_ref());
@@ -847,6 +851,9 @@ impl ModelKind {
                     distinct_window_size: Some(_),
                     ..
                 } | ModelKind::Krls(super::KrlsSpec {
+                    window_size: Some(_),
+                    ..
+                }) | ModelKind::HalfSpaceTrees(super::HalfSpaceTreesSpec {
                     window_size: Some(_),
                     ..
                 }) | ModelKind::Dependence(super::DependenceSpec {

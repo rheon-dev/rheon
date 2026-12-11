@@ -614,6 +614,34 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Added
 
+- **`half_space_trees` swaps its mass profiles on the clock** (PLAN 538):
+  `window_size` beside `window_rows`, which stays as it was. It is a number
+  of clock units (rows without a clock) or, on a temporal clock, a duration
+  such as `"1h"`, read off the rows' exact stamps. The first period starts
+  at the first learned row's stamp. A row stamped at least one period past
+  the start finds the period closed (a row exactly one period on has left
+  it, every window's edge, `Stamp::cmp_span`): the working profile becomes
+  the reference before the row is read, the row is scored against it and
+  learned into the new working profile, and its stamp starts the next
+  period. A gap of several periods is one swap, so the reference is then
+  the last period that had rows, and the working profile is never empty when
+  it swaps. A row of weight 0 counts in no clock: it is scored at the
+  profile its stamp finds and neither starts a period nor closes one. On a
+  clock of one unit a row, `window_size = W` swaps on the rows
+  `window_rows = W` does, scores to the bit. Checked against `window_rows`
+  banks trained on the periods that Polars' datetime arithmetic selects on
+  irregular clocks (ties exactly one period on, a gap of forty periods,
+  rows of weight 0), at chunk sizes 1, 7 and 64 and across a save and load
+  inside a period. The state holds one stamp more, the period's start,
+  written only under the clock form (schema 73, unreleased; fixture
+  `half_space_trees_clock`): no data-sized state, no output moves, and the
+  rows form's state bytes are unchanged. `window_rows` is now the
+  builder's `None` where `window_size` may stand in its place, and means 250
+  where neither is given, as before. *Cost* (arm64, release, 10 trees of
+  height 8, 8 features, best of 7 over 200,000 rows, load 16): the rows form
+  is 337 to 339 ns a row against 337 to 342 before, and the clock form on
+  the row clock 341 to 344 ns, about 1% more, for the stamp read.
+
 - **`rheon-core`'s shard merge keeps a stated contract, and has an open
   merged state** (PLAN 528, Option A). The merge is not yet in the bank or
   the Python package, so no output and no state file moves. Its contract,

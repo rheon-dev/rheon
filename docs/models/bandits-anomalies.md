@@ -6,7 +6,7 @@ Three models recommend contextual actions or score how anomalous each incoming r
 | model | learns by | state / per-row cost | decay (`half_life`) | hard window (`window_size`) | start here when |
 |---|---|---|---|---|---|
 | [`bandit`](#bandit--linear-contextual-bandits) | solve | $O(K d^2)$ per arm, $O(d^2)$–$O(d^3)$ | decays arm data (prior stays fixed) | refused | contextual action selection (LinUCB, LinTS, epsilon-greedy) |
-| [`half_space_trees`](#half_space_trees--streaming-half-space-trees-anomaly-detection) | accumulate | $O(T \cdot 2^h)$ mass arrays, $O(T h)$ | refused (tumbling `window_rows`) | tumbling `window_rows` only | multimodal anomaly scoring with known bounds and arbitrary weights |
+| [`half_space_trees`](#half_space_trees--streaming-half-space-trees-anomaly-detection) | accumulate | $O(T \cdot 2^h)$ mass arrays, $O(T h)$ | refused (tumbling `window_rows` or `window_size`) | tumbling `window_rows` or `window_size` only | multimodal anomaly scoring with known bounds and arbitrary weights |
 | [`random_cut_forest`](#random_cut_forest--robust-random-cut-forest-anomaly-detection) | step | $O(T \cdot N d)$ FIFO trees, $O(T \log N)$ | refused (FIFO `tree_size` ring) | FIFO `tree_size` only | unbounded multimodal or shingled sequence anomalies (`0`/`1` weights) |
 
 Tree anomaly detectors catch anomalies that elliptical Mahalanobis distances miss, such as points inside a concentric ring:
@@ -77,8 +77,8 @@ Unsupervised streaming Half-Space Trees anomaly detector (Tan, Ting, and Liu 201
 | **Use when** | Normal rows form multimodal or non-convex shapes inside known feature `limits` and you need weight-scale-invariant `[0, 1]` anomaly scores; use [`random_cut_forest`](#random_cut_forest--robust-random-cut-forest-anomaly-detection) when feature bounds are unknown. |
 | **Inputs & outputs** | `features` (no `targets`), optional `limits` → `score` in `[0, 1]` (values near 1 are sparse anomalies). |
 | **Cost & state** | $O(T h)$ descent per row; compact $O(T \cdot 2^h)$ mass arrays (81.8 KB at default 10 trees, height 8) within `max_state_bytes`. |
-| **Decay & window** | Refuses `half_life`, `lam`, and `window_size`; forgets via tumbling `window_rows` mass-profile swaps. |
-| **Warm-up & gates** | Default `min_weight=0`; first tumbling window of `window_rows` learned rows withholds `below_warm_rows`. |
+| **Decay & window** | Refuses `half_life` and `lam`; forgets via tumbling mass-profile swaps every `window_rows` learned rows, or every `window_size` of the clock. |
+| **Warm-up & gates** | Default `min_weight=0`; first tumbling window (`window_rows` learned rows, or `window_size` of the clock) withholds `below_warm_rows`. |
 
 #### Update rule
 
@@ -90,9 +90,11 @@ $$
 
 Positive-weight rows add `w` to `l` along every root-to-leaf path. Every `window_rows` positive-weight rows, the latest mass profile replaces the reference profile (`r ← l`, `l ← 0`).
 
+**Swapping on the clock.** `window_size` replaces the row count with a span of the clock, a number of its units or a duration such as `"1h"` on a temporal clock. The first window starts at the first learned row's stamp. A row stamped at least `window_size` past that start finds the window closed, and a row exactly one window on has left it. The swap is made before the row is scored, so the row is scored against the profile it swaps in. Its stamp starts the next window. A gap of several windows is one swap: the reference is then the last window that held rows. A row of weight 0 counts in no clock; it is scored against the profile its stamp finds and starts or closes no window. With no clock column each row is one unit, and `window_size = n` swaps on the rows `window_rows = n` does. The state holds one stamp more, the window's start; the number of rows a window holds does not matter to it.
+
 #### Notes
 
-**First tumbling window.** Until the first `window_rows` learned rows finish, no reference mass profile exists and scores emit null with `withheld_reason = "below_warm_rows"`.
+**First tumbling window.** Until the first window (`window_rows` learned rows, or `window_size` of the clock) finishes, no reference mass profile exists and scores emit null with `withheld_reason = "below_warm_rows"`.
 
 **Weight-scale invariance and River parity.** Because both the threshold `0.1 · r_root` and denominator `n_trees · r_root · (2^{height+1} - 1)` scale with `r_root`, uniform weight scaling leaves `score` invariant. At unit weights, scores match River's `HalfSpaceTrees` bit-for-bit on identical trees.
 

@@ -449,6 +449,7 @@ impl AnyModel {
             (AnyModel::Audit(m), Some(s)) => *out = m.predict_at(x, d_clock, s),
             (AnyModel::Krls(m), Some(s)) => *out = m.predict_at(x, d_clock, s),
             (AnyModel::Dependence(m), Some(s)) => *out = m.predict_at(x, d_clock, s),
+            (AnyModel::HalfSpaceTrees(m), Some(s)) => *out = m.predict_at(x, d_clock, s),
             (AnyModel::Realized(m), Some(s)) => *out = m.predict_at(x, y, d_clock, s),
             (AnyModel::PowerVariation(m), Some(s)) => *out = m.predict_at(x, y, d_clock, s),
             (_, Some(s)) if self.cuts_at_reads() => match self.read_copy_at(s) {

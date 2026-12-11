@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any, Unpack
 
+from rheon._duration import Duration
 from rheon._kwargs import CommonKwargs
 from rheon._spec import _checked, _common, _mirror_target
 from rheon._spec_words import _SKIPPED_WHEN_ABSENT, quoted
@@ -21,7 +22,8 @@ def half_space_trees(
     features: list[str],
     n_trees: int = 10,
     height: int = 8,
-    window_rows: int = 250,
+    window_rows: int | None = None,
+    window_size: float | Duration | None = None,
     limits: Mapping[str, Sequence[float]] | None = None,
     seed: int | None = None,
     **common: Unpack[CommonKwargs],
@@ -41,7 +43,7 @@ def half_space_trees(
     :mod:`rheon.spec`. This model takes ``features`` and no ``targets``;
     ``half_life`` and ``lam`` are refused because Half-Space Trees forgets by
     tumbling its reference and latest windows every ``window_rows`` learned
-    rows. This model's own:
+    rows, or every ``window_size`` of the clock. This model's own:
 
     ``features``
         Numeric feature columns scored on every row.
@@ -54,7 +56,25 @@ def half_space_trees(
         ``window_rows`` learned rows, the latest-window mass profile becomes
         the reference profile and the latest profile resets to zero. Scores
         during the first window are withheld with ``below_warm_rows``.
-        Default ``250``.
+        Default ``250`` where ``window_size`` is not given. Refused beside
+        ``window_size``.
+    ``window_size``
+        The tumbling window on the clock in place of a row count: a number of
+        the clock column's units (rows without a clock), or a duration such
+        as ``"1h"`` on a temporal clock. The first window starts at the first
+        learned row's stamp. A row stamped at least ``window_size`` past that
+        start finds the window closed, exactly (a row exactly one window on
+        has left it, the right edge every window here reads, decided on the
+        exact stamps): the latest profile becomes the reference before the
+        row is scored, the row is learned into the new latest profile, and
+        its stamp starts the next window. A gap of several windows is one
+        swap, so the reference then holds the last window that had rows. A
+        row of weight 0 counts in no clock: it is scored against the profile
+        its stamp finds and neither starts a window nor closes one. With no
+        clock column each row is one unit, and ``window_size=n`` swaps on the
+        same rows as ``window_rows=n``, scores to the bit. Adds no state
+        beyond the window's start stamp. Refused beside ``window_rows``, or
+        if not finite and above 0.
     ``limits``
         Optional mapping from feature column name to a ``(lo, hi)`` workspace
         interval with ``lo < hi``. Features omitted from ``limits`` default
@@ -102,7 +122,9 @@ def half_space_trees(
     and ``ValueError`` naming the problem for:
 
     - ``half_life`` or ``lam`` given;
-    - ``n_trees < 1``, ``height`` outside ``1..=16``, or ``window_rows < 1``;
+    - ``n_trees < 1``, ``height`` outside ``1..=16``, ``window_rows < 1``, or
+      ``window_size`` that is not finite and above 0;
+    - ``window_rows`` and ``window_size`` together;
     - a ``limits`` key not in ``features``, an entry that is not a pair
       ``(lo, hi)``, or bounds with ``lo >= hi`` or non-finite values;
     - a forest whose mass-profile state exceeds ``max_state_bytes``;
@@ -124,8 +146,9 @@ def half_space_trees(
 
     where traversal descends until a leaf or a node with ``r[v] < size_limit``.
     Then for every tree ``t``, ``l[v] += w`` along the root-to-leaf path of
-    ``x``; every ``window_rows`` positive-weight rows, ``r <- l`` and
-    ``l <- 0``.
+    ``x``; every ``window_rows`` positive-weight rows (or, under
+    ``window_size``, when the row's stamp is at least ``window_size`` past the
+    window's start, before the row is scored), ``r <- l`` and ``l <- 0``.
 
     .. rubric:: Example
 
@@ -179,7 +202,8 @@ def half_space_trees(
         "type": "half_space_trees",
         "n_trees": n_trees,
         "height": height,
-        "window_rows": window_rows,
+        "window_rows": window_rows if window_rows is not None or window_size is not None else 250,
+        "window_size": window_size,
         "limits": limits_out,
         "seed": seed,
     }

@@ -476,6 +476,14 @@ def clock_specs(draw, model: str, step: int, cap: int):
         kw |= maybe("huber_scale_half_life", 1, 60)
     elif model == "marginal":
         kw |= xy | maybe("window_size", 1, 60)
+    elif model == "half_space_trees":
+        # The tumbling window on the clock, or a count of rows; unsupervised,
+        # and no half-life (it forgets by tumbling).
+        kw |= dict(features=["x0", "x1"], n_trees=4, height=4, seed=3)
+        if draw(st.booleans()):
+            kw["window_size"] = steps(2, 40)
+        else:
+            kw["window_rows"] = draw(st.integers(2, 20))
     elif model == "audit":
         # HyperLogLog++ distinct counts, whole-stream, row-windowed, or
         # clock-windowed with either edge. `audit` refuses `weight`.

@@ -185,6 +185,7 @@ Both detectors forget through fixed-size windows rather than exponential decay, 
 |---|---|---|
 | `limits` (`half_space_trees`) | `None` (`(0.0, 1.0)` per feature) | Expected `(lo, hi)` workspace interval per column. Always set `limits` for features outside `[0, 1]` so rows do not collapse onto boundary leaves. |
 | `window_rows` (`half_space_trees`) | `250` | Positive-weight rows per tumbling window. Also sets how many initial rows are withheld with `below_warm_rows`. |
+| `window_size` (`half_space_trees`) | off | The tumbling window as a span of the clock (a number of units, or a duration such as `"1h"`) in place of `window_rows`, refused beside it. The first window starts at the first learned row; a row at least one window past the start swaps the profiles before it is scored. |
 | `height` (`half_space_trees`) | `8` (`1` to `16`) | Depth of each full binary tree. Deeper trees separate finer regions but double node memory per extra level. |
 | `n_trees` | `10` (`half_space_trees`), `40` (`random_cut_forest`) | Ensemble size. More trees reduce score variance across random splits while scaling work and state linearly. |
 | `tree_size` (`random_cut_forest`) | `256` (at least `2`) | Points held in each tree's FIFO sliding ring before evicting the oldest point. Larger rings retain longer history at higher memory cost. |

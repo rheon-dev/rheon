@@ -1494,16 +1494,15 @@ COMBINATIONS = {kind: _combinations(kind) for kind in UNCLOCKED_KINDS}
 def test_each_kind_takes_every_stream_parameter_but_those_it_refuses():
     """The probe is no false skip: the five kinds are the ones no sweep
     cut, and each runs under every stream parameter but the ones `REFUSED`
-    names, all together too. `corrchange`, `hmm`, `kmeans` and `audit` left
-    the list when they took clock forms: the temporal-clock property
-    streams draw them."""
+    names, all together too. `corrchange`, `hmm`, `kmeans`, `audit` and
+    `half_space_trees` left the list when they took clock forms: the
+    temporal-clock property streams draw them."""
     assert UNCLOCKED_KINDS == [
         "amf_classifier",
         "bandit",
         "deco",
         "dist_fit",
         "gmm",
-        "half_space_trees",
         "hoeffding_tree_classifier",
         "pca",
         "random_cut_forest",
