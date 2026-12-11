@@ -94,7 +94,7 @@ jobs:
       # without AVX2, runs their fallback paths. tests/test_cpu_paths.py
       # fails when a module that does any of these is missing here.
       SDE_TESTS: >-
-        ar:: audit:: bandit:: bars:: bocpd:: breaks:: calibration:: cluster:: corrchange:: corrchange_tests:: dcc:: deco:: dist_fit:: drift::
+        ar:: audit:: bandit:: bars:: bocpd:: breaks:: calibration:: clock_kernel:: cluster:: corrchange:: corrchange_tests:: dcc:: deco:: dist_fit:: drift::
         ewclass:: ewcov::
         ewdiag:: ewridge:: exact:: expectile:: gaps:: garch:: glm:: gramfit:: gw_metrics:: hawkes:: health_ks:: hoeffding_tree_classifier::
         hmm:: holt:: huber_refit:: influence::
