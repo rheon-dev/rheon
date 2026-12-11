@@ -2111,13 +2111,23 @@ functions or window operators, outside the `Moves:` grammar.
   (PLAN 670): under `label_clock` with a `window_size`, a row whose label
   comes after those of younger rows is added to each snapshot of the
   window's sums younger than it, or inserted by its clock among the
-  window's kept rows. A row learned in its own order costs nothing more.
+  window's kept rows. A row learned in its own order pays only the check
+  below.
   Measured on an Apple M4 Pro (one thread, the least of 3 runs, load about
   2): `ewridge` at 10 features, a snapshot each row, over 200,000 rows, 5.8
   to 6.4 us a row with delays drawn from 0 to 39 rows against 1.2 to 1.5 us
   under one shared delay of 20, about 0.35 us for each snapshot a late row
   passes. No cadence is added by default: a coarser `snapshot_every` passes
   fewer snapshots.
+
+- **The late-row check costs a row learned in order about 1% to 2%**
+  (PLAN 670): every regression step asks whether its row is late, and
+  `ewridge` and `lasso` carry the late path beside the in-order one. With
+  that path moved out of line, counted on CI's x86 under Valgrind against
+  the build before 670 (a251c7f14): `ewridge` at 5 features +1.7%,
+  `lasso` at 20 +0.5%, the bank's `ewridge` +1.0% (+0.8% over groups), a
+  formula target held over 1,000 rows +0.5%; every output the same to the
+  bit. The user accepted 670's cost with the change.
 
 - **The Hoeffding trees keep a squared-weight sum for Kish's effective
   size** (PLAN 606): 8 bytes per class per active classifier leaf

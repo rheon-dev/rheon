@@ -223,7 +223,7 @@ budget = 2366033
 
 [instructions.bank_ewridge_k5]
 what = "Bank::fit_predict of one frame, ewridge with 5 features"
-budget = 5719784
+budget = 5851604
 
 [instructions.bank_seqtest_groups]
 what = "Bank::fit_predict of one frame of 1,000 groups, one row each, seqtest, on a pool of one thread: what a (spec, group) task costs whatever its rows"
@@ -231,7 +231,7 @@ budget = 11748858
 
 [instructions.bank_ewridge_k5_groups]
 what = "Bank::fit_predict of one frame of 1,000 groups, one row each, ewridge with 5 features and a solve every 4 rows, on a pool of one thread"
-budget = 17035502
+budget = 17452414
 
 [instructions.bank_ew_cov_wide_t1]
 what = "Bank::fit_predict of one frame of 8,192 rows, ew_cov's 230 statistics, on a pool of one thread: each run copied into the output as it ends, after the next is learned"
@@ -386,7 +386,7 @@ budget = 17906026
 
 [instructions.formula_target_held1k]
 what = "Bank::fit_predict of one frame, ewridge with 5 features, its target the mean of y0 over the next 1,250 clock units (about 1,000 rows) and an embargo of the same span: about a thousand rows held behind each"
-budget = 12176059
+budget = 12423892
 
 [instructions.window_ewm_mean_w10k]
 what = "WindowsRun::feed of one frame, ewm_mean over a window of 12,500 clock units (about 10,000 rows), half-life 1000, inside the stream's first window: a mean cutting its oldest row's held interval on every row; held within 2x of window_ewm_sum_w10k"
@@ -4049,3 +4049,27 @@ to = 60570152
 date = 2026-12-10
 reason = "PLAN 688, a window cut from running sums is cut at the row predicted, a correctness change the user accepted with its cost: CI's Linux count 60,088,178 at a7c3eaf8a (run 48509690887), 60,674,786 at 688's merge 2575d503c (run 48590002055), +0.98%; the merges after it (6cf11aed5, run 48590013114; 84dd77df6, run 48590027678; b64ac4f90, run 48543512150) move it by layout alone, 60,570,152 at b64ac4f90. Before 688, at a7c3eaf8a (run 48509690887), it read 60,088,178, +2.16% over the budget: PLAN 602's resolution check and the 2026-12-09 wave's bank path, whose raises (9cb27372f) left this cell within its tolerance then; the bank's share is the per-row test for a model that cuts at its reads and the read-copy slot every model access checks, nothing removable without restructuring the instance's model reference"
 changelog = "A window cut at the row predicted costs the bank's per-row path about 1% to 2.5%"
+
+[[raised]]
+key = "instructions.bank_ewridge_k5"
+from = 5719784
+to = 5851604
+date = 2026-12-11
+reason = "PLAN 670, windows under label_clock kept and trimmed by row time, whose per-row late-row check the user accepted with the change: CI's Linux count 5,790,992 at a251c7f14 (run 48724227173, already +1.24% over the budget from the 2026-12-10 wave), 5,857,917 at 670's merge 47029fd7d (run 48724233408), 5,876,694 at its follow-up a7c15dd2c (run 48703408416, the newest-learned stamp in next_is_late), 5,876,769 at ac77f26b1 (run 48723024037); with ewridge's and lasso's late path moved out of line and cold (73ea0d613, bit-identical) 5,851,604 (run 48725103278), +1.05% over a251c7f14. The rest of 670's cost is the test a row and the code layout around it, nothing removable without dropping the check"
+changelog = "The late-row check costs a row learned in order about 1% to 2%"
+
+[[raised]]
+key = "instructions.bank_ewridge_k5_groups"
+from = 17035502
+to = 17452414
+date = 2026-12-11
+reason = "PLAN 670, windows under label_clock kept and trimmed by row time, whose per-row late-row check the user accepted with the change: CI's Linux count 17,306,579 at a251c7f14 (run 48724227173, already +1.59% over the budget from the 2026-12-10 wave), 17,374,317 at 670's merge 47029fd7d (run 48724233408), 17,481,045 at its follow-up a7c15dd2c (run 48703408416), 17,479,169 at ac77f26b1 (run 48723024037); with ewridge's and lasso's late path moved out of line and cold (73ea0d613, bit-identical) 17,452,414 (run 48725103278), +0.84% over a251c7f14. The rest of 670's cost is the test a row and the code layout around it, nothing removable without dropping the check"
+changelog = "The late-row check costs a row learned in order about 1% to 2%"
+
+[[raised]]
+key = "instructions.formula_target_held1k"
+from = 12176059
+to = 12423892
+date = 2026-12-11
+reason = "PLAN 670, windows under label_clock kept and trimmed by row time, whose per-row late-row check the user accepted with the change: CI's Linux count 12,360,721 at a251c7f14 (run 48724227173, already +1.52% over the budget from the 2026-12-10 wave), 12,414,491 at 670's merge 47029fd7d (run 48724233408), 12,451,124 at its follow-up a7c15dd2c (run 48703408416), 12,448,173 at ac77f26b1 (run 48723024037); with ewridge's and lasso's late path moved out of line and cold (73ea0d613, bit-identical) 12,423,892 (run 48725103278), +0.51% over a251c7f14. The rest of 670's cost is the test a row and the code layout around it, nothing removable without dropping the check"
+changelog = "The late-row check costs a row learned in order about 1% to 2%"
