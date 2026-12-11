@@ -384,6 +384,66 @@ shard merge. If your task needs one of them, say so in section 6.
 
 - **Verification:** `rheon-core` (`--include-ignored`, excl. pre-existing `vector_ar_window.rs` check): **`5,175` passed, `0` failed** (`4,545` unit incl. `2/2` new tests in `ewridge/footprint_tests.rs`, `1/1` `libm_audit`, `58/59` `state_fixtures`, `2/2` `state_repairs`, `2/2` `window_refusal`, `6/6` `window_weight`, `276/276` `model_contract`, `115/115` `golden`, `4/4` doc-tests); `rheon-polars` `state_fixtures` (`33/33`, incl. `the_committed_fixtures_are_what_this_build_writes`) + `state_portability` (`6/6`); full `scripts/quick.py --base 84dd77df6 --extended` Python plan (`182` files + all `120` oracle hash guards, zero new hash moves): `15,790` non-serial + `8` serial = **`15,798` passed, `0` failed** (`20` skipped, `18` xfailed); `cargo fmt --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings` (`0` warnings), `.venv/bin/ruff format --check` (`593` files), `.venv/bin/ruff check`, `.venv/bin/mypy` (`68` files), `.venv/bin/python scripts/writing_checks.py check` (`the ratchet holds`), `.venv/bin/python scripts/doc_structure.py` (`286` files, `0` errors), and targeted hygiene/mutants/ewridge/oracle-ledger suite (`555` passed, `0` failed) all green. `docs/records/PLAN.md` untouched (`665` remains unticked).
 
+### Section 3.6 — x86-64 Release ABBA Timing (PLAN 688, 606, 621)
+
+- **Status:** `done` (measurements and record only — zero product code changes, zero temporary harnesses committed).
+- **Host, toolchain & protocol:** `AMD EPYC 9B14` (`x86_64`, 4 vCPUs / 2 physical cores × 2 SMT threads, 15 GiB RAM, Linux KVM), `rustc 1.100.1 (20ddd0171 2026-11-25)` / `cargo 1.100.1`. All release binaries built serially (`CARGO_BUILD_JOBS=1`, `lto = "thin"`, `codegen-units = 1`, `CARGO_PROFILE_RELEASE_STRIP=none` for `nm` alignment verification; zero instruction change) in both default (`RUSTFLAGS=""`) and 64-byte-aligned (`RUSTFLAGS="-C llvm-args=-align-all-functions=6"`) layouts. Every ABBA run pinned to a single logical core (`taskset -c 0 nice -n 10`, `POLARS_MAX_THREADS=1 RAYON_NUM_THREADS=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 RHEON_MAX_THREADS=1`) with balanced interleaved rounds (`A, B, A'` on even rounds, `B, A', A` on odd rounds) and an identical-binary control (`A'/A`) on every case.
+
+#### PLAN `688` (`fb0beef54` base vs `ce208b436` head, Appendix `perf688.rs`, `PERF_REPS=3`)
+
+- **Alignment (`nm` on `rheon_polars::` / `rheon_core::` text symbols):** default `base 6,611/8,832`, `head 6,637/8,957` misaligned (`addr % 64 != 0`); aligned-64 `base 0/8,832`, `head 0/8,957` misaligned.
+- **Host load (`uptime`):**
+  - Primary 6-round sweep: default `2.17, 2.37, 2.03 -> 2.75, 2.53, 2.11` (`76.4 s`); aligned-64 `2.75, 2.53, 2.11 -> 3.29, 2.73, 2.21` (`72.0 s`).
+  - Confirmation 10-round sweep (higher unrelated VM load on CPU 0): default `2.71, 2.63, 2.19 -> 4.25, 3.12, 2.42` (`132.2 s`); aligned-64 `4.25, 3.12, 2.42 -> 4.77, 3.79, 2.81` (`184.9 s`).
+
+| Case (`perf688`) | Default `base -> head` (ns/row, 6r med) | Default `B/A` (range; ctl; 10r confirm) | Aligned-64 `base -> head` (ns/row, 6r med) | Aligned-64 `B/A` (range; ctl; 10r confirm) | arm64 ref / Limit | Verdict |
+|---|---:|---|---:|---|---|---|
+| `ew10` | `2,631.6 -> 2,925.7` | `1.0645x` (`0.903–1.243`; ctl `0.9682x`; 10r `1.0621x`) | `2,624.9 -> 2,681.8` | `1.0066x` (`0.994–1.057`; ctl `0.9769x`; 10r `1.0452x`, ctl `0.9929x`) | `1.04x` / `<= 1.10x` | **PASS** (within limit both layouts) |
+| `ew100` | `33,117.8 -> 42,554.8` | `1.0561x` (`0.897–1.687`; ctl `1.0628x`; 10r `1.0943x`, ctl `1.1396x`) | `32,234.7 -> 32,487.9` | `1.0002x` (`0.845–1.089`; ctl `1.0454x`; 10r `1.0054x`, ctl `0.9836x`) | `1.02x` / `<= 1.10x` | **PASS** (aligned `1.00–1.01x`) |
+| `masked` | `1,318.3 -> 2,106.5` | **`1.5883x`** (`1.491–1.745`; ctl `0.9948x`; 10r `1.5383x`) | `1,372.6 -> 2,245.2` | **`1.6013x`** (`1.512–2.225`; ctl `0.9958x`; 10r `1.5554x`, ctl `0.9989x`) | `1.47x` / `<= 2.0x` | **PASS** (`+8–13 pp` vs arm64, well under `2x`) |
+| `predict` | `979.2 -> 1,177.4` | **`1.2032x`** (`1.139–1.359`; ctl `1.0052x`; 10r `1.1990x`) | `991.8 -> 1,131.4` | **`1.1416x`** (`0.397–1.187`; ctl `1.0057x`; min-basis `1.1925x`; 10r `1.1716x`, ctl `0.9893x`) | `1.17x` / `<= 2.0x` | **PASS** (matches arm64 `1.17x`) |
+| `lasso` | `3,097.9 -> 3,277.6` | `1.0555x` (`1.020–1.105`; ctl `1.0046x`; 10r `1.0743x`) | `3,204.9 -> 3,453.0` | `1.0918x` (`1.011–1.145`; ctl `0.9849x`; 10r `1.0601x`, ctl `0.9739x`) | `1.09x` / `<= 1.10x` | **PASS** (`1.06–1.09x`, matches arm64) |
+| `plain` | `920.4 -> 1,001.9` | `1.0975x` (`1.055–1.129`; ctl `1.0344x`; 10r `1.0618x`, ctl `0.9029x`) | `958.8 -> 969.4` | `1.0169x` (`0.935–1.036`; ctl `0.9957x`; 10r `1.0264x`, ctl `1.0086x`) | `~1.01x` / `<= 1.10x` | **PASS** (default `+6–10%` is layout shift; aligned `1.02–1.03x`) |
+
+- **Verdict (PLAN `688`):** **All 6 cases pass coordinator limits on x86-64 in both layouts** (ordinary streams `<= 1.10x`, `masked` `1.54–1.60x <= 2.0x`, `predict` `1.14–1.20x <= 2.0x`). Under 64-byte function alignment every case closely tracks arm64 (`ew10` `1.01–1.05x` vs `1.04x`, `ew100` `1.00–1.01x` vs `1.02x`, `predict` `1.14–1.17x` vs `1.17x`, `lasso` `1.06–1.09x` vs `1.09x`, `plain` `1.02–1.03x` vs `~1.01x`), with only `masked` running slightly higher on x86-64 (`1.56–1.60x` vs `1.47x`).
+
+#### PLAN `606` (`2bab3ed55` before 606 vs `aa4bab99a` 606 merged, Hoeffding trees)
+
+- **Workload:** exact `crates/rheon-bench/src/lib.rs` `Lcg(7)` generator (`k = 8`, `grace_period = 200.0`, `Shape::Linear` for `hoeffding_tree_regressor`, `Shape::Labelled` / 3 classes for `hoeffding_tree_classifier`), stepping `OnlineModel::step_into` directly in `rheon-core` across: (a) the exact `rheon-bench` `2,000` warm + `1,000`-row measured block (`200` / `100` fresh replays of the post-warmup tree, timing only the `1,000`-row loop, matching CI Callgrind's `+5.5%` instruction count workload), and (b) `200,000`-row continuous streams after `2,000` warm rows with unit weights (`w = 1.0`) and varying weights (`w in [0.25, 4.0]`, matching the coordinator's M4 Pro `200k` runs).
+- **Alignment (`nm`):** default `base 47/73` `hoeffding_tree_` (`74/109` `rheon_core`), `head 51/73` (`73/109`) misaligned; aligned-64 `base 0/73` (`0/109`), `head 0/73` (`0/109`) misaligned.
+- **Host load (`uptime`, `10` balanced rounds × `5` reps):** default `1.10, 2.03, 2.54 -> 1.34, 1.92, 2.47` (`56.5 s`); aligned-64 `1.30, 1.81, 2.37 -> 1.45, 1.77, 2.32` (`56.1 s`; an earlier aligned pass under a brief load spike `1.34 -> 1.89` agreed within `1–2 pp` on all min-basis ratios).
+
+| Case (`PLAN 606`, `k=8`, `grace_period=200`) | Default `base -> head` (ns/row) | Default `B/A` (range; ctl) | Aligned-64 `base -> head` (ns/row) | Aligned-64 `B/A` (range; ctl) | Output bits | CI / arm64 ref & Verdict |
+|---|---:|---|---:|---|---|---|
+| `reg_bench_1k` (exact `rheon-bench` `2k+1k`, `w=1`) | `206.75 -> 221.25` | **`1.0600x`** (`0.869–1.117`; ctl `0.9713x`; min `1.0603x`, ctl `0.9958x`) | `201.26 -> 215.88` | **`1.0723x`** (`0.996–1.170`; ctl `1.0013x`; min `1.0706x`, ctl `1.0024x`) | `SAME_BITS` | **SLOWER both** (`+6.0%` def / `+7.2%` aln, `+15 ns/row`; closely matches CI `+5.5%` instructions) |
+| `clf_bench_1k` (exact `rheon-bench` `2k+1k`, `w=1`) | `619.92 -> 719.50` | **`1.1653x`** (`1.123–1.249`; ctl `0.9998x`; min `1.1561x`, ctl `1.0010x`) | `642.91 -> 723.25` | **`1.1209x`** (`0.757–1.242`; ctl `0.9954x`; min `1.1527x`, ctl `0.9982x`) | `SAME_BITS` | **SLOWER both** (`+12.1%–16.5%`, `+80–100 ns/row`; `~2.5×` arm64's `+5.6%`) |
+| `reg_200k_unit` (`200k` rows, `w=1`, `256 KiB` cap) | `186.31 -> 189.43` | `1.0074x` (`0.939–1.086`; ctl `1.0009x`) | `186.51 -> 185.36` | `0.9954x` (`0.978–1.220`; ctl `0.9919x`) | `DIFF` (cap) | **Level** (arm64 `+2.5%`, `118 -> 121 ns`; `QoSlot` `40 -> 48 B` hits `256 KiB` cap earlier) |
+| `reg_200k_weighted` (`200k` rows, `w in [0.25, 4]`) | `187.30 -> 176.69` | `0.9432x` (`0.925–0.965`; ctl `0.9977x`) | `187.15 -> 177.48` | `0.9497x` (`0.911–1.063`; ctl `1.0057x`) | `DIFF` (Kish) | **Faster** (`-5.0%` to `-5.7%`; Kish `W^2/W2 < W` yields fewer splits + earlier cap) |
+| `clf_200k_unit` (`200k` rows, `w=1`) | `387.32 -> 450.40` | **`1.1633x`** (`1.092–1.191`; ctl `0.9983x`) | `387.83 -> 445.69` | **`1.1416x`** (`1.007–1.176`; ctl `1.0060x`) | `SAME_BITS` | **SLOWER both** (`+14.2%–16.3%`, `+58–63 ns/row`; arm64 `+5.6%`, `124 -> 131 ns`) |
+| `clf_200k_weighted` (`200k` rows, `w in [0.25, 4]`) | `373.04 -> 478.60` | **`1.2760x`** (`0.856–1.546`; ctl `1.0018x`) | `373.14 -> 470.88` | **`1.2649x`** (`1.191–1.398`; ctl `1.0077x`) | `DIFF` (Kish) | **SLOWER both** (`+26.5%–27.6%`, `+98–106 ns/row`; Kish keeps more leaves active) |
+
+- **Interpretation (PLAN `606`, reported only — no code changed):**
+  - On `hoeffding_tree_regressor`, the exact `rheon-bench` block slows `+6.0%` default / `+7.2%` aligned-64 (`+15 ns/row`, bit-identical outputs), closely tracking CI's `+5.5%` instruction count (`QoSlot` grew `40 -> 48 B` and updates `slot.w2 += w * w` per feature per row); over `200k` rows at the default `256 KiB` cap, earlier leaf deactivation offsets this to level (`1.007x` / `0.995x`).
+  - On `hoeffding_tree_classifier`, **x86-64 shows a genuine both-layout slowdown of `+14.2%–16.5%`** on unit-weight workloads (`clf_bench_1k` `+80–100 ns/row`, `clf_200k_unit` `+58–63 ns/row`, both `SAME_BITS`) — roughly `2.5×` larger than arm64 M4 Pro's `+5.6%` (`124 -> 131 ns/row`). Root cause: `GaussianObs::var_w2(w2)` (`crates/rheon-core/src/hoeffding_tree_classifier/observer.rs`) executes a second dependent `f64` division (`let d = self.n - w2 / self.n; let v = self.s / d`) on every `log_pdf_w2` call (`8 features × 3 classes = 24` observers per row under Naive Bayes Adaptive), where Zen 4's `divsd` latency (`~13–14` cycles) adds `~60–90 ns/row` that Apple M4 Pro's pipeline hides. (Since `w2` is shared across all `k` features of a class, `w2_c / n_c` or `var_w2`'s fast path is a clear future target if the coordinator wants to recover x86-64 classifier speed.)
+
+#### PLAN `621` (`63c62d0d0` before 621 vs `51559cc99` 621 linear leaves, default `Mean` leaf)
+
+- **Workload:** `hoeffding_tree_regressor` with default `RegLeafPrediction::Mean` leaf (`k = 8`, `grace_period = 200.0`, exact `rheon-bench` `Lcg(7)` `Shape::Linear` data, `w = 1.0`), timing `reg_bench_1k` (exact `2k+1k` block, `200` replays), `reg_200k_unit` (`200k` rows, default `256 KiB` cap), and `reg_200k_uncapped` (`200k` rows, `64 MiB` cap). All 3 cases produce `SAME_BITS`.
+- **Alignment (`nm`):** default `base 25/31` `hoeffding_tree_regressor` (`36/44` `rheon_core`), `head 26/31` (`54/68`) misaligned; aligned-64 `base 0/31` (`0/44`), `head 0/31` (`0/68`) misaligned.
+- **Host load (`uptime`):**
+  - Main `10×5` sweep: default `1.18, 1.40, 1.85 -> 1.25, 1.40, 1.84` (`22.3 s`); aligned-64 `1.25, 1.40, 1.84 -> 1.40, 1.43, 1.84` (`22.8 s`).
+  - Tie-breaker `12×7` sweep (`reg_bench_1k`, `reg_200k_unit`): default `1.12, 1.35, 1.80 -> 1.22, 1.36, 1.79` (`21.2 s`); aligned-64 `1.22, 1.36, 1.79 -> 1.16, 1.34, 1.77` (`20.7 s`).
+
+| Case (`PLAN 621`, default `Mean` leaf) | Default `base -> head` (ns/row) | Default `B/A` (range; ctl) | Aligned-64 `base -> head` (ns/row) | Aligned-64 `B/A` (range; ctl) | Output bits | CI ref & Verdict |
+|---|---:|---|---:|---|---|---|
+| `reg_bench_1k` (`10×5` main) | `195.78 -> 201.57` | `1.0255x` (`0.944–1.095`; ctl `0.9958x`; min `1.0243x`) | `196.53 -> 207.98` | `1.0608x` (`0.956–1.159`; ctl `1.0133x`; min `1.0335x`) | `SAME_BITS` | **SLOWER both (small)** |
+| `reg_bench_1k` (`12×7` tie-breaker) | `196.37 -> 209.62` | **`1.0469x`** (`0.843–1.183`; ctl `1.0280x`; min `1.0306x`, ctl `1.0021x`) | `195.36 -> 202.12` | **`1.0412x`** (`1.017–1.284`; ctl `0.9999x`; min `1.0332x`, ctl `1.0044x`) | `SAME_BITS` | **SLOWER both (small)** (`+2.6%–4.1%`, min-basis `+3.1%–3.3%`, `+5–7 ns/row`; CI `+1.47%`) |
+| `reg_200k_unit` (`10×5` main) | `179.34 -> 184.80` | **`1.0275x`** (`0.981–1.054`; ctl `0.9911x`; min `1.0355x`) | `180.53 -> 186.84` | **`1.0293x`** (`0.919–1.100`; ctl `1.0012x`; min `1.0316x`) | `SAME_BITS` | **SLOWER both (small)** (`+2.8%–2.9%`, `+5.5–6.3 ns/row`) |
+| `reg_200k_unit` (`12×7` tie-breaker) | `178.60 -> 184.30` | **`1.0363x`** (`0.957–1.072`; ctl `1.0042x`; min `1.0322x`) | `181.30 -> 185.84` | **`1.0193x`** (`0.905–1.118`; ctl `0.9991x`; min `1.0270x`) | `SAME_BITS` | **SLOWER both (small)** (`+1.9%–3.6%`, `+4.5–5.7 ns/row`) |
+| `reg_200k_uncapped` (`10×5`, `64 MiB` cap) | `301.30 -> 320.16` | `1.0550x` (`1.011–1.198`; ctl `1.0213x`; min `1.0294x`) | `302.86 -> 310.56` | **`1.0199x`** (`0.904–1.147`; ctl `1.0119x`; min `1.0200x`) | `SAME_BITS` | **SLOWER both (small)** (`+2.0%–2.9%` min-basis, `+6–8 ns/row`) |
+
+- **Verdict (PLAN `621`):** **Small real both-layout slowdown of `+2.0%–3.6%` (`+5–7 ns/row`, min-basis `+2.0%–3.5%`, bit-identical outputs)** on the default `Mean` leaf across both the exact `rheon-bench` `2k+1k` block and `200k`-row streams — consistent with CI's `+1.47%` instruction count from `RegTree`'s new `leaf_models`/`leaf_quantiles` `Vec` headers (`+48 B`) and per-row empty-vector guards in `predict_leaf` and `learn`.
+
 ## Appendix: the 688 timing harness (`perf688.rs`)
 
 ```rust
