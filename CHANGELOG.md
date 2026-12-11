@@ -34,6 +34,29 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **`lasso` chooses its penalty by the predictions it served** (Fable's
+  answer of 2026-12-10, Q2). Under `embargo` or `label_clock` a row's
+  errors are folded into the selection when its label is learned, and they
+  were the errors of a new read of the path at that step, from a fit that
+  had learned every row released since: a prediction nobody was shown, the
+  defect the bank's `sigma`, metrics and conformal interval were rid of
+  before. Under one shared delay that ranked the penalties by the error of
+  no delay while serving at the delay. The bank now hands the model the
+  predictions each held row was served (the fit's own where `min_weight` or
+  another gate withheld the output, which the held row's record already
+  kept), and the selection scores those; the Kish floor before a row is
+  scored is still read as the row is learned. With no delay nothing moves,
+  to the bit. On a simulation of overlapping 20- and 50-row targets under
+  an `embargo` of the horizon (30 features, 3 informative, 12,000 rows, 5
+  seeds), the served squared error of the chosen penalty moved by +0.02%,
+  +0.01% and -0.04% of itself, within the seeds' spread: the old scoring
+  was a bias of definition, with no measurable cost on this stream. The
+  held row's record and the state are unchanged; a state saved under a
+  delay continues under the new scoring from its next released row. The
+  trees' leaf selectors still score at learn time: a served prediction may
+  belong to a leaf that has split since. Moves:
+  `lasso.penalty_selected_*` under `embargo` or `label_clock`.
+
 - **`hoeffding_tree_regressor`'s Python builder defaults to
   `leaf_prediction="adaptive"`, river's default** (PLAN 621). Each leaf
   serves whichever of its mean and its linear model has the lower faded

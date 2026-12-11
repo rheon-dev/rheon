@@ -2939,7 +2939,13 @@ def lasso(
     says, which withholds the output alone: the selection scores the
     prediction on a row the gate withholds, so the penalty chosen, as the
     fit, is the same at any ``min_weight``, and one target's choice does
-    not depend on another's threshold.
+    not depend on another's threshold. Under ``embargo`` or ``label_clock``
+    a row is scored when its label is learned, with the predictions it was
+    served when it arrived (the fit's own where ``min_weight`` withheld
+    them), not a new read of a fit that has learned the rows released since:
+    that prediction was never shown, and under one shared delay it would
+    rank the penalties by the error of no delay while serving at the delay.
+    The Kish size above is the fit's as the row is learned.
 
     **The descent.** :func:`rheon.gram.lasso_path` runs the same
     descent with ten times the sweeps by default, 1,000, because it starts

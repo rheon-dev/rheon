@@ -206,7 +206,8 @@ MEANING: dict[str, str] = {
     ),
     "penalty_selected_<t>": (
         "the penalty of the grid point in force for `<t>` before this row, the one with the "
-        "lowest EW out-of-sample error"
+        "lowest EW out-of-sample error of the predictions served (under a delay, each row is "
+        "scored with those when its label is learned)"
     ),
     "mean_<f>": "EW mean of `<f>`",
     "var_<f>": "EW variance of `<f>`, corrected for the unequal weights as Polars' `ewm_var` "

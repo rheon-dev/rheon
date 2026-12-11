@@ -602,6 +602,12 @@ impl AnyModel {
         dispatch!(self, m => m.label_next(label))
     }
 
+    /// The predictions the next stepped row was served
+    /// ([`OnlineModel::score_served_next`]).
+    pub fn score_served_next(&mut self, served: &[f64]) {
+        dispatch!(self, m => m.score_served_next(served))
+    }
+
     /// The gate withheld `target` on the row just stepped
     /// ([`OnlineModel::hold_smoothed`]).
     pub fn hold_smoothed(&mut self, target: usize) {

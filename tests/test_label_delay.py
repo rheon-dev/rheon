@@ -1313,7 +1313,6 @@ STATE_READS: dict[str, frozenset[str]] = {
     ),
     # Holt reads no features: its forecast is the state's.
     "holt": frozenset({"pred_y"}),
-    "lasso": frozenset({"penalty_selected_y"}),
     "micro": frozenset({"n_clusters", "n_micro"}),
     # A component's variance, share and loadings are the state's; its score
     # reads the row.
@@ -1321,6 +1320,14 @@ STATE_READS: dict[str, frozenset[str]] = {
     "seqtest": frozenset({"log_e_pos_y", "log_e_neg_y", "n_pos_y", "n_neg_y"}),
 }
 ALWAYS_STATE = frozenset({"weight_sum", "withheld_reason"})
+#: The fields that score the predictions each row was served (Fable,
+#: 2026-12-10, Q2): ``lasso``'s penalty selection. Under a delay a row is
+#: served a fit that has not learned the rows released before its label, so
+#: the errors it is scored by are the delayed run's own, not those of a run
+#: that learns each row in place, which every reference below is.
+#: ``test_times_contract.py::test_lassos_selection_scores_the_predictions_it_served``
+#: holds the field to its definition, from the served columns.
+SCORES_SERVED = frozenset({"penalty_selected_y"})
 #: The kinds whose `withheld_reason` reads the row as well as the state:
 #: `isotonic`'s fit is identified at the row's feature or not.
 REASON_READS_THE_ROW = frozenset({"isotonic"})
@@ -1387,6 +1394,8 @@ class TestTheShiftOnARowClock:
                 assert all(same(held[c][:1], held[c][r : r + 1]) for r in range(e)), c
             elif c == "settled_frac":
                 assert same(held[c], plain[c]), c
+            elif c in SCORES_SERVED:
+                continue
             elif c in STEP_READS.get(kind, frozenset()):
                 # Read over E rows where the undelayed row reads one: parts,
                 # unless the step moves nothing (`hmm` with no decay).
@@ -1500,7 +1509,7 @@ def parted(held: pl.DataFrame, oracle: dict[int, dict]) -> dict[str, list[int]]:
     out: dict[str, list[int]] = {}
     for i, want in oracle.items():
         for c, v in want.items():
-            if c in NOT_SCORED:
+            if c in NOT_SCORED or c in SCORES_SERVED:
                 continue
             got = held[c][i]
             nan = isinstance(got, float) and isinstance(v, float) and got != got and v != v
@@ -1810,7 +1819,11 @@ class TestTheDoubledStreamOnEveryKind:
     def test_every_field_matches_the_doubled_stream(self, kind, delay):
         native, oracle = doubled_against_native(kind, delay, **DOUBLED[kind])
         assert native.columns == oracle.columns
-        bad = [c for c in native.columns if c != "settled_frac" and not same(native[c], oracle[c])]
+        bad = [
+            c
+            for c in native.columns
+            if c != "settled_frac" and c not in SCORES_SERVED and not same(native[c], oracle[c])
+        ]
         assert not bad, bad
         assert native["weight_sum"].null_count() < native.height
 

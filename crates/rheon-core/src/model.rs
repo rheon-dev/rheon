@@ -1786,6 +1786,17 @@ pub trait OnlineModel: Sized {
     /// default.
     fn label_next(&mut self, _label: crate::ClockValue) {}
 
+    /// The predictions the row about to be stepped was served, slot for
+    /// slot as its [`Step::pred`] reports them, by a caller that held the
+    /// row for its label (an `embargo`, a label clock) and served it before
+    /// the rows released since were learned. A model that scores its own
+    /// predictions -- `lasso`'s penalty selection -- scores these, not the
+    /// step's own read of a fit that has learned those rows: that one was
+    /// never shown. Without a delay the row's step is the read it was served,
+    /// and no caller hands any. Every other model ignores it -- hence the
+    /// default.
+    fn score_served_next(&mut self, _served: &[f64]) {}
+
     /// The caller's `min_weight` gate withheld `target`'s prediction on the
     /// row just stepped: a fixed-lag smoother does not report the
     /// observation that row added. Every other model ignores it -- hence

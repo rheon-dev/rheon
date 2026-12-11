@@ -17,6 +17,21 @@ impl PartialEq for SettleHeld {
     }
 }
 
+/// [`Lasso::score_served_next`]'s predictions for the next step, kept
+/// between rows so a hand allocates nothing once the buffer has grown: not
+/// state. `set` says whether the next step takes them.
+#[derive(Debug, Default, Clone)]
+pub(super) struct Served {
+    pub(super) set: bool,
+    pub(super) pred: Vec<f64>,
+}
+
+impl PartialEq for Served {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
 impl Lasso {
     /// The solve a learned row brings due: run now without a window; under
     /// one, the schedule restarts here and the path waits for the next read.
@@ -125,6 +140,7 @@ impl Lasso {
             sweep: crate::window::Kept::default(),
             kish: crate::window::Kept::default(),
             settle_held: SettleHeld::default(),
+            served: Served::default(),
         }
     }
 

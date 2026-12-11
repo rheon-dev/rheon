@@ -4071,6 +4071,7 @@ fn run_instance(
     let per_row_gate = matches!(inst.spec.model, ModelKind::Kalman { .. });
     let is_kalman = matches!(inst.model.get(), AnyModel::Kalman(_));
     let is_audit = matches!(inst.model.get(), AnyModel::Audit(_));
+    let is_lasso = matches!(inst.model.get(), AnyModel::Lasso(_));
     let is_bandit = matches!(inst.spec.model, ModelKind::Bandit(_));
     let has_conformal_delay =
         inst.conformal.is_some() || inst.conformal_multi.is_some() || inst.conformal_p.is_some();
@@ -4549,6 +4550,28 @@ fn run_instance(
                 // put in place below, for the diagnostics.
                 step.pred.fill(f64::NAN);
             } else {
+                // A held row released for its label: a model that scores its
+                // own predictions scores the ones it was served, which its
+                // record keeps (Fable 2026-12-10, Q2). Out of line, so a row
+                // learned in place pays the one test.
+                if !plan.direct() && is_lasso {
+                    let mp = inst
+                        .conformal_multi
+                        .as_deref()
+                        .and_then(|cs| cs.first())
+                        .map_or(0, |c| 2 * c.len());
+                    let parts = 1
+                        + usize::from(inst.conformal.is_some())
+                        + mp
+                        + usize::from(inst.conformal_p.is_some())
+                        + usize::from(has_row_infl);
+                    score_rows::hand_served(
+                        inst.score_pred,
+                        inst.n_slots,
+                        parts,
+                        inst.model.get_mut(),
+                    );
+                }
                 inst.model
                     .get_mut()
                     .step_sharded_into(xs, &sc.ys, step_d, w, inst.shards, step);
