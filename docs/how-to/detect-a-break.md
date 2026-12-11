@@ -87,10 +87,10 @@ break            |cusum| > 3     |cusum_sq| > 3  break_wald > 21.1              
 mean                    3063                  -               3135                  -
 variance                   -               3024               3313                  -
 slope                      -               3087               3072                  -
-flags on rows 1,000-2,999, before any break: 15
+flags on rows 1,000-2,999, before any break: 0
 ```
 
-Each cell shows the first row flagged after row 3,000. Across all 24,000 pre-break flag-rows (four flags over 2,000 rows in three streams), only 15 flags fired — at or below the stable rates in step 3. Default Page-Hinkley `drift` stayed silent on all three breaks.
+Each cell shows the first row flagged after row 3,000. Across all 24,000 pre-break flag-rows (four flags over 2,000 rows in three streams), no flag fired — at or below the stable rates in step 3. Default Page-Hinkley `drift` stayed silent on all three breaks.
 
 Across a planted regime shift (slope flip, level jump, and 1.5× wider noise at row 2,000), `ewridge`'s `break_wald` crosses its threshold, adaptive 90% conformal intervals widen, and `bocpd`'s `run_mode` resets:
 
@@ -224,16 +224,16 @@ print(f"from the crossing on:   {coef(shift.filter(pl.col('t') >= crossed))}")
 ```
 
 ```text
-the path crossed its boundary at row 2310
-  row  1000: path   30.3, boundary 88.6
-  row  2000: path   -9.1, boundary 118.7
-  row  2200: path   69.8, boundary 124.8
-  row  2310: path  128.4, boundary 128.1
+the path crossed its boundary at row 2308
+  row  1000: path   31.4, boundary 88.9
+  row  2000: path   -7.9, boundary 119.0
+  row  2200: path   71.0, boundary 125.0
+  row  2308: path  128.3, boundary 128.3
 every row:              intercept 0.44, x0 1.02, x1 0.50
 from the crossing on:   intercept 0.69, x0 0.98, x1 0.48
 ```
 
-The path wanders near zero before the break (`30` at row 1,000, `−9` at row 2,000). After row 2,000, positive residuals push it to `70` by row 2,200 and past the boundary at row 2,310 (310 rows after the shift). Fitting across all rows blends both regimes (`0.44`, midway between `0.2` and `0.7`), whereas refitting from row 2,310 recovers the new intercept (`0.69`) cleanly.
+The path wanders near zero before the break (`31` at row 1,000, `−8` at row 2,000). After row 2,000, positive residuals push it to `71` by row 2,200 and past the boundary at row 2,308 (308 rows after the shift). Fitting across all rows blends both regimes (`0.44`, midway between `0.2` and `0.7`), whereas refitting from row 2,308 recovers the new intercept (`0.69`) cleanly.
 
 A slope change on a zero-mean feature leaves the residual mean at zero, so CUSUM will not fire. To catch slope shifts, read `break_wald` on a decaying fit as in [Test a fit that forgets for a break](#test-a-fit-that-forgets-for-a-break). Under `half_life=float("inf")`, `break_wald` is null.
 

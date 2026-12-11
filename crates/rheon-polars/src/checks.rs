@@ -700,8 +700,10 @@ impl Checks {
     /// Each slot's recursive residual into `v`, under `emit_breaks`:
     /// `resid / error_inflation`, 1 standing in for the inflation on a model
     /// without one, and NaN where there is no residual or the inflation is
-    /// not finite (a model that has not solved). Its studentized residual
-    /// is [`Breaks::studentized`]'s, against the spread before the row.
+    /// not finite (a model that has not solved). Under `emit_breaks` its
+    /// studentized residual follows, slot `s` at `n + s` of the `n` slots,
+    /// [`Breaks::studentized`]'s against the spread before the row (NaN
+    /// for none): read once here, for the row's output and its learning.
     pub fn recursive(&self, row: &RowView<'_>, v: &mut Vec<f64>) {
         v.clear();
         if self.breaks.is_empty() && self.tails.is_empty() {
@@ -717,6 +719,20 @@ impl Checks {
                 f64::NAN
             }
         }));
+        let n = v.len();
+        for slot in 0..self.breaks.len() {
+            let z = v
+                .get(slot)
+                .and_then(|&r| self.breaks[slot].studentized(r))
+                .unwrap_or(f64::NAN);
+            v.push(z);
+        }
+        debug_assert!(self.breaks.is_empty() || v.len() == 2 * n);
+    }
+
+    /// The studentized residual [`Self::recursive`] read for `slot` of `n`.
+    fn studentized_of(rec: &[f64], n: usize, slot: usize) -> Option<f64> {
+        rec.get(n + slot).copied().filter(|z| !z.is_nan())
     }
 
     /// Write the values each slot reads before the row -- the row's own
@@ -762,7 +778,7 @@ impl Checks {
         if !self.breaks.is_empty() {
             let nc = cfg.combo_features.len().max(1);
             for (slot, b) in self.breaks.iter().enumerate() {
-                put(v, slot, rec.get(slot).and_then(|&r| b.studentized(r)));
+                put(v, slot, Self::studentized_of(rec, self.breaks.len(), slot));
                 // Each null's share as far as the sums have filled: a young
                 // sum is mostly its plain variance (task 278, D-B5).
                 let x = b.elapsed();
@@ -1177,6 +1193,7 @@ impl Checks {
             } else {
                 (0.0, 0.0)
             };
+            let n_breaks = self.breaks.len();
             for (slot, b) in self.breaks.iter_mut().enumerate() {
                 // A quantile fit's CUSUM sums its standardized indicator.
                 let c = cfg.quantile.and_then(|q| {
@@ -1185,7 +1202,14 @@ impl Checks {
                     (p.is_finite() && y.is_finite())
                         .then(|| (f64::from(u8::from(y < p)) - q) / (q * (1.0 - q)).sqrt())
                 });
-                b.update_aged(rec.get(slot).copied().unwrap_or(f64::NAN), lam, wd_two, c);
+                let z = Self::studentized_of(rec, n_breaks, slot);
+                b.update_studentized(
+                    rec.get(slot).copied().unwrap_or(f64::NAN),
+                    z,
+                    lam,
+                    wd_two,
+                    c,
+                );
             }
             // The twin fits read the target and the features alone, and
             // fold every row, ready or not.

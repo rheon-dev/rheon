@@ -76,11 +76,11 @@ excess kurtosis of the residuals: 16.6
 drift_threshold 50; sigma over the stretch 1.63
 drift at 20            11 flags before the break, first after it 15011 rows in
 drift at 50             1 flags before the break, first after it never
-|cusum_sq| > 3       2044 flags before the break, first after it 4717 rows in
+|cusum_sq| > 3       3268 flags before the break, first after it 104 rows in
 sigma past 2x        1270 flags before the break, first after it 126 rows in
 ```
 
-Mean excess kurtosis reads `16.6`, selecting `drift_threshold=50`. Increasing the threshold from `20` to `50` cuts stable false alarms from 11 (matching the `5.6` per `100,000` rate in [the table of `drift` flags](../DIAGNOSTICS.md#are-its-tails-heavy)) down to 1. Neither `drift` setting detects the variance jump because `drift` normalizes residuals by `sigma`, which scales up with the noise (`15,011` rows in at `20` is just a random false alarm). `|cusum_sq| > 3` flags `2,044` stable rows (`1.0%`) and waits `4,717` rows to catch the jump because Student's t(3) has an infinite fourth moment. Using a Gaussian's variance of `2` for `z²` instead of rheon's empirical variance would flag `31%` of stable rows on this noise ([Are its tails heavy?](../DIAGNOSTICS.md#are-its-tails-heavy)). Watching `sigma` cross `2×` baseline catches the jump in `126` rows at a `0.6%` pre-break flag rate.
+Mean excess kurtosis reads `16.6`, selecting `drift_threshold=50`. Increasing the threshold from `20` to `50` cuts stable false alarms from 11 (matching the `5.6` per `100,000` rate in [the table of `drift` flags](../DIAGNOSTICS.md#are-its-tails-heavy)) down to 1. Neither `drift` setting detects the variance jump because `drift` normalizes residuals by `sigma`, which scales up with the noise (`15,011` rows in at `20` is just a random false alarm). `|cusum_sq| > 3` flags `3,268` stable rows (`1.6%`, against `0.27%` on Gaussian noise) and catches the jump `104` rows in. Its null variance for `z²` reads the residuals' kurtosis at four times the diagnostics' memory, shrunk toward a Gaussian's by that estimate's own sampling noise. Student's t(3) has an infinite fourth moment, so that estimate keeps jumping, and the flag rate stays above the Gaussian one. Using a Gaussian's variance of `2` for `z²` instead of rheon's empirical variance would flag `31%` of stable rows on this noise ([Are its tails heavy?](../DIAGNOSTICS.md#are-its-tails-heavy)). Watching `sigma` cross `2×` baseline catches the jump in `126` rows at a `0.6%` pre-break flag rate.
 
 ## Choose the detector for heavy tails
 

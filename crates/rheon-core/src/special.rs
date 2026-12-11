@@ -18,6 +18,7 @@ mod beta;
 mod gamma;
 
 pub use bessel::{bessel_k0e, bessel_k01e, bessel_k1e};
+use beta::ln_beta_inc_far;
 pub use beta::{beta_inc_c, beta_inc_inv, betainc, ln_beta};
 pub(crate) use gamma::gamma_pq;
 pub use gamma::{
@@ -31,7 +32,7 @@ mod mine_tests;
 mod normal;
 
 pub(crate) use lanczos::ln_gamma_lanczos;
-pub use normal::{ln_basic, ndtri, norm_cdf, norm_ppf};
+pub use normal::{ln_basic, ndtri, ndtri_ln, norm_cdf, norm_ppf};
 
 const LN_SQRT_2PI: f64 = 0.918_938_533_204_672_7;
 const INV_SQRT_2: f64 = std::f64::consts::FRAC_1_SQRT_2;
@@ -143,6 +144,35 @@ pub fn student_t_sf(t: f64, df: f64) -> f64 {
         }
     };
     if t > 0.0 { tail } else { 1.0 - tail }
+}
+
+/// `ln P(T_df > t)` for `t ≥ 0` and `df > 0`, where the tail is below the
+/// doubles' normal range: `ln ½ + ln I_x(df/2, ½)`, `x = df / (df + t²)`,
+/// with `ln x = ln df − 2 ln t − ln(1 + df/t²)` and `ln(1 − x) = −ln(1 + df/t²)`, so a `t`
+/// whose square overflows still reads its tail. Within that range it is
+/// `ln` of [`student_t_sf`]. `−∞` at `t = ∞`, NaN outside the domain.
+pub fn ln_student_t_sf(t: f64, df: f64) -> f64 {
+    if t.is_nan() || df.is_nan() || df <= 0.0 || t < 0.0 {
+        return f64::NAN;
+    }
+    if t.is_infinite() {
+        return f64::NEG_INFINITY;
+    }
+    let p = student_t_sf(t, df);
+    if p >= f64::MIN_POSITIVE || df.is_infinite() {
+        return libm::log(p);
+    }
+    // Far in the tail `df/t²` is small: both logs from it, `t²` never formed.
+    // ln x = ln df − 2 ln t − ln(1 + df/t²).
+    let r = df / t / t;
+    let ln_x = libm::log(df) - 2.0 * libm::log(t) - libm::log1p(r);
+    let ln_y = -libm::log1p(r);
+    let far = ln_beta_inc_far(0.5 * df, 0.5, ln_x, ln_y);
+    if far.is_nan() {
+        libm::log(p)
+    } else {
+        far - std::f64::consts::LN_2
+    }
 }
 
 /// Cancellation-free log prefactor `-x + a ln x - ln Γ(a)` for `a > 0, x > 0`.

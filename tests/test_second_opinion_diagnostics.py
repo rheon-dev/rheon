@@ -181,6 +181,7 @@ class TestBreaksAreBrownDurbinAndEvans:
 
     def test_the_studentized_residual_is_the_recursive_residual_over_its_spread(self):
         import statsmodels.api as sm
+        from scipy import stats
         from statsmodels.stats.diagnostic import breaks_cusumolsresid, recursive_olsresiduals
 
         df = _break_rows(500, 21)
@@ -191,15 +192,16 @@ class TestBreaksAreBrownDurbinAndEvans:
         mine = (out["resid_y"] / out["error_inflation_y"]).to_numpy()
         np.testing.assert_allclose(mine[3:], scaled[3:], rtol=0, atol=1e-8)
         # Each studentized residual against the spread of those before it,
-        # once that spread has ten rows.
+        # as a normal through Student's t at their count, from the second.
         z = out["studentized_y"].to_numpy().astype(float)
         checked = 0
-        for t in range(3 + 10, 500):
-            want = scaled[t] / np.sqrt(np.mean(scaled[3:t] ** 2))
+        for t in range(3 + 1, 500):
+            ratio = scaled[t] / np.sqrt(np.mean(scaled[3:t] ** 2))
+            want = np.sign(ratio) * stats.norm.isf(stats.t.sf(abs(ratio), t - 3))
             np.testing.assert_allclose(z[t], want, rtol=1e-7)
             checked += 1
-        assert np.isnan(z[: 3 + 10]).all()
-        assert checked == 487
+        assert np.isnan(z[: 3 + 1]).all()
+        assert checked == 496
         # `cusum` on row t: the path before t over its count's square root.
         cusum = out["cusum_y"].to_numpy().astype(float)
         ok = np.isfinite(z)

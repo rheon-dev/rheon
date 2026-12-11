@@ -1171,15 +1171,25 @@ The diagnostics add, per slot:
        ``break_wald_<slot>``
      - Where the relationship broke. ``studentized`` is the row's
        recursive residual, ``resid / error_inflation``, over the spread of
-       those before it at ``breaks_half_life``, read once that spread has 10
-       rows of Kish's size; 1 stands in for the inflation on a model without
-       one (all but ``ewridge``, ``rls`` and ``kalman``). ``cusum`` and
-       ``cusum_sq`` are the EW sums of the studentized residuals before the
-       row and of their squares less 1, each standardized, so each is about
-       ``N(0, 1)`` with no break. ``cusum_sq`` is over the measured variance
-       of a squared residual, ``E[z**4] - 1`` at four times the memory, not
-       a Gaussian's 2: on Student's t with 3 to 5 degrees of freedom it
-       passed 1.96 on 4.7-5.5% of rows, where over 2 it passed on 11-33%. Run
+       those before it at ``breaks_half_life``, read as a standard normal
+       through Student's t at that spread's Kish size ``nu``:
+       ``z = Phi^-1(F_nu(v / s))``, from the first row with a spread; 1
+       stands in for the inflation on a model without one (all but
+       ``ewridge``, ``rls`` and ``kalman``). ``cusum`` and ``cusum_sq`` are
+       the EW sums of the studentized residuals before the row and of their
+       squares less 1, each standardized, so each is about
+       ``N(0, 1)`` with no break. ``cusum_sq`` is over the variance of a
+       squared residual, ``beta* - 1``, not a Gaussian's 2: ``beta*`` is the
+       scale-free kurtosis of ``z`` at four times the memory, ``b2 = m4 /
+       m2**2`` over ``K`` rows of Kish's size, corrected to ``beta = b2 (K +
+       2) / K`` (mean exactly 3 for Gaussian residuals, variance ``V = 24 (K
+       - 1) / ((K + 4) (K + 6))``) and shrunk toward 3 by ``d = min(1, V /
+       (beta - 3)**2)``, ``beta* = 3 + (1 - d) (beta - 3)``. Past 3 on long
+       streams it read 0.28% of rows on Gaussian noise and 0.65-1.75% on
+       Student's t with 5 to 3 degrees of freedom, where over 2 it read
+       7.5-30%; while the four-times memory is young no estimate learns such
+       a kurtosis, and past 1.96 it read 7.9% of the first 150 rows on t(5)
+       against 4.8% on Gaussian noise. Run
        once (``inf``) ``cusum`` is Brown, Durbin and Evans' CUSUM, ``cusum *
        sqrt(r)`` the path over ``r`` rows, read against ``±0.948 * (sqrt(T)
        + 2 r / sqrt(T))`` over a run of ``T`` (5%); ``cusum_sq`` is not
@@ -1197,7 +1207,7 @@ The diagnostics add, per slot:
        passed 1.96 on 6.5-34% (``cusum``) and 11-16% (``cusum_sq``) of the
        150 rows after the diagnostics' readiness beside ``ewridge`` at
        memories of 50 to 800; as filled, on 6.1-6.7%, and 5% once filled.
-       Their spreads read 1.03-1.06 and 0.98-1.26 on clean streams, where
+       Their spreads read 1.03-1.06 and 0.96-1.09 on clean streams, where
        undivided they read 0.48-0.94. Under ``window_size`` the fit absorbs a
        level as a mean over the window, weighted by the decay inside it, and
        a sum of its residuals cancels less. With no decay, and ``u =

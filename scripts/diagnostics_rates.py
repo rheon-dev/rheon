@@ -21,7 +21,7 @@ Experiments:
     and 80, and the share of rows where ``|cusum| > 3``, ``|cusum_sq| > 3``
     and ``break_wald > 21.1`` (``chi2(3)``'s 0.01% value). A share is of the
     rows where the field is not null. ``over 2`` is ``|cusum_sq| > 3`` with
-    a Gaussian's 2 in place of the measured ``E[z^4] - 1``, rebuilt from
+    a Gaussian's 2 in place of the shrunk kurtosis' ``beta* - 1``, rebuilt from
     ``studentized`` by the definition, which is checked against the field.
 ``run_once``
     1,000 streams of 3,000 rows, ``ewridge`` run once (no decay, ridge 1e-12):
@@ -122,19 +122,36 @@ def _young_sq_share(s1, s2, w4, v1):
         )
         r2 = 0.5 + (q - d) / (1.0 + q) + tail
         r2 = np.where(x == 0.0, 1.0, np.where(np.isinf(x), 0.5, r2))
-    return r2
+    return r2, x
+
+
+def _shrunk_excess(m4, m2, k, x):
+    """``beta* - 1``, the variance of ``z^2 - 1`` the CUSUM of squares
+    reads: the scale-free kurtosis ``b2 = m4 / m2^2`` (at least 1) at the
+    slow sums' Kish size ``K_s = K 4 (1 + p^4) / ((1 + p)^2 (1 + p^2))``,
+    ``p = e^(-x/4)``, corrected to ``b2 (K_s + 2) / K_s`` and shrunk to 3 at
+    ``min(1, V / (beta - 3)^2)``, ``V = 24 (K_s - 1) / ((K_s + 4)(K_s + 6))``."""
+    with np.errstate(invalid="ignore", divide="ignore"):
+        p = np.where(np.isinf(x), 0.0, np.exp(-np.maximum(x, 0.0) / 4.0))
+        ks = np.maximum(k * 4.0 * (1.0 + p**4) / ((1.0 + p) ** 2 * (1.0 + p * p)), 1.0)
+        b2 = np.maximum(m4 / (m2 * m2), 1.0)
+        beta = b2 * (ks + 2.0) / ks
+        d = beta - 3.0
+        v = 24.0 * (ks - 1.0) / ((ks + 4.0) * (ks + 6.0))
+        delta = np.where(d == 0.0, 1.0, np.minimum(1.0, v / (d * d)))
+        out = 2.0 + (1.0 - delta) * d
+    return np.where((m2 > 0.0) & np.isfinite(m4 / m2 / m2), out, 2.0)
 
 
 def _over_two(z: np.ndarray, half_life: float) -> tuple[np.ndarray, np.ndarray]:
     """``cusum_sq`` rebuilt from the studentized residuals ``z`` by its
-    definition, over the measured ``m4 - 1`` and over a Gaussian's 2: the
-    sums of the rows before each row, decayed at ``half_life`` (the
-    fourth moment at four times it), and the windowed null's share as far as
-    the sums have filled (``_young_sq_share``). The scale the residuals are
-    studentized by folded the rows before the first ``z`` whose Kish size
-    first reached 10, which unit weights make the same count on every
-    stream. The first is checked against the bank's field; the second is
-    the column the bank does not write."""
+    definition, over the shrunk kurtosis' ``beta* - 1`` (``_shrunk_excess``)
+    and over a Gaussian's 2: the sums of the rows before each row, decayed
+    at ``half_life`` (the kurtosis' moments at four times it), and the
+    windowed null's share as far as the sums have filled
+    (``_young_sq_share``). The scale the residuals are studentized by
+    folded one row before the first ``z``. The first is checked against the
+    bank's field; the second is the column the bank does not write."""
     from scipy.signal import lfilter
 
     lam = 0.5 ** (1.0 / half_life)
@@ -147,21 +164,20 @@ def _over_two(z: np.ndarray, half_life: float) -> tuple[np.ndarray, np.ndarray]:
         # The sum over the rows before each row: shifted by one.
         return np.concatenate([[0.0], lfilter([1.0], [1.0, -f], x)[:-1]])
 
-    # The rows the scale read before the first z: the fewest unit-weight
-    # rows decayed at `lam` whose Kish size reaches 10.
+    # The row the scale read before the first z.
     ahead = 1
-    while (sum(lam**j for j in range(ahead)) ** 2) < 10 * sum(lam ** (2 * j) for j in range(ahead)):
-        ahead += 1
     folded = w.copy()
     if ok.any():
         first = int(np.argmax(ok))
         folded[max(first - ahead, 0) : first] = 1.0
     s1, s2, z2 = ew(w, lam), ew(w, lam * lam), ew(w * zz * zz, lam)
     w4, v1 = ew(w, slow), ew(folded, lam)
-    share = _young_sq_share(s1, s2, w4, v1)
+    share, x = _young_sq_share(s1, s2, w4, v1)
     with np.errstate(invalid="ignore", divide="ignore"):
         m4 = ew(w * zz**4, slow) / w4
-        measured = (z2 - s1) / np.sqrt(share * (m4 - 1.0) * s2)
+        m2 = ew(w * zz * zz, slow) / w4
+        excess = _shrunk_excess(m4, m2, s1 * s1 / s2, x)
+        measured = (z2 - s1) / np.sqrt(share * excess * s2)
         gaussian = (z2 - s1) / np.sqrt(share * 2.0 * s2)
     return measured, gaussian
 

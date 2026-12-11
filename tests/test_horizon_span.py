@@ -129,9 +129,12 @@ def _kernel(t: np.ndarray, bandwidth: float) -> np.ndarray:
 def test_the_cusums_ring_is_the_double_sum_over_stamps():
     """Run once with unit weights, the CUSUM is ``Σ z / sqrt(n f)``, ``f = 1 +
     Σ_{s≠t} K((p_t − p_s)/B) z_s z_t / n``, and the CUSUM of squares the
-    same of ``z² − 1`` over ``(m4 − 1) n``, every row scored before the one
-    read: no library computes a kernel in time on raw stamps, so the
-    definition's double sum, in numpy, is the oracle."""
+    same of ``z² − 1`` over ``(β* − 1) n``, ``β*`` the scale-free kurtosis
+    ``mean(z⁴) / mean(z²)²`` corrected by ``(n + 2) / n`` and shrunk to 3 at
+    ``δ = min(1, V / (β̂ − 3)²)``, ``V = 24 (n − 1) / ((n + 4)(n + 6))``,
+    every row scored before the one read: no library computes a kernel in
+    time on raw stamps, so the definition's double sum, in numpy, is the
+    oracle."""
     df = _irregular(700, 5)
     h = 1.5
     spec = rp.spec.ewridge(
@@ -153,7 +156,10 @@ def test_the_cusums_ring_is_the_double_sum_over_stamps():
         n = len(zz)
         cusum = zz.sum() / np.sqrt(n * (1 + zz @ k @ zz / n))
         u = zz**2 - 1
-        cusum_sq = (np.sum(zz**2) - n) / np.sqrt((np.mean(zz**4) - 1) * n + u @ k @ u)
+        beta = np.mean(zz**4) / np.mean(zz**2) ** 2 * (n + 2) / n
+        v = 24.0 * (n - 1) / ((n + 4) * (n + 6))
+        excess = 2.0 + (1.0 - min(1.0, v / (beta - 3.0) ** 2)) * (beta - 3.0)
+        cusum_sq = (np.sum(zz**2) - n) / np.sqrt(excess * n + u @ k @ u)
         # Measured 2026-12-11: 7e-15 relative at most.
         np.testing.assert_allclose(out["cusum_y"][r], cusum, rtol=1e-12)
         np.testing.assert_allclose(out["cusum_sq_y"][r], cusum_sq, rtol=1e-12)

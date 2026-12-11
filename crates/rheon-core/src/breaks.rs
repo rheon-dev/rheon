@@ -4,18 +4,21 @@
 //!
 //! **The studentized residual.** Each scored row's residual over its own
 //! error inflation is its recursive residual, and the studentized residual
-//! is that over the spread of the recursive residuals before the row:
+//! is that over the spread of the recursive residuals before the row, read
+//! as a standard normal through Student's `t`:
 //!
 //! ```text
 //! v = resid / error_inflation,     error_inflation = sqrt(1 + h(x))
-//! z = v / s,                       s² = Σ ω v² / Σ ω   (the rows before)
+//! z = Φ⁻¹(F_ν(v / s)),             s² = Σ ω v² / Σ ω,  ν = (Σ ω)² / Σ ω²   (the rows before)
 //! ```
 //!
 //! `h(x)` is the estimation variance of the row's prediction over the noise.
 //! Run once with no ridge, `v` is Brown, Durbin and Evans' (1975) recursive
 //! residual, `N(0, σ²)` under a constant relationship, and `s` is their
-//! spread so far, so `z` is `t`-distributed and near `N(0, 1)`; `z` waits
-//! until `s` has [`SCALE_ROWS`] rows of Kish's size. A model with no per-row
+//! spread so far, so `v / s` is Student's `t` at the spread's Kish size `ν`
+//! and `z` is exactly `N(0, 1)` from the first row with a spread
+//! ([`t_as_normal`]; `v / s` read as a normal has variance `ν / (ν − 2)`,
+//! which under a memory never reaches 1). A model with no per-row
 //! estimation variance (every one but `ewridge`, `rls` and `kalman`) stands
 //! in `error_inflation = 1`: `v` is the residual, and `z` a `zscore` at the
 //! diagnostic's memory. The `sigma` field is not the scale: it is the spread
@@ -30,9 +33,10 @@
 //!
 //! ```text
 //! S1 = Σ ω    S2 = Σ ω²    Z1 = Σ ω z    Z2 = Σ ω z²
-//! m4 = Σ ω_s z⁴ / Σ ω_s        (at four times the memory)
+//! m4 = Σ ω_s z⁴ / Σ ω_s    m2 = Σ ω_s z² / Σ ω_s    (at four times the memory)
+//! β* = 3 + (1 − δ)(β̂ − 3),   β̂ = (m4 / m2²)(K + 2) / K   (shrunk_excess)
 //! cusum    = Z1 / sqrt(r · S2)
-//! cusum_sq = (Z2 − S1) / sqrt(r₂ · (m4 − 1) · S2)
+//! cusum_sq = (Z2 − S1) / sqrt(r₂ · (β* − 1) · S2)
 //! ```
 //!
 //! Under a constant relationship both are about `N(0, 1)` on every row:
@@ -43,8 +47,12 @@
 //! task 222's F2: over 2, Student's t with 3 to 5 degrees of freedom passed
 //! 1.96 on 11-33% of rows at a memory of 200 and 28-53% of streams' last
 //! rows run once; over `m4 − 1`, on 4.7-5.5% and 2.5-7.5%). It is read at
-//! four times the memory so that a change of spread does not hide itself in
-//! it at once. `r` and `r₂` are the windowed nulls' shares of the plain
+//! four times the memory, as the scale-free kurtosis `m4 / m2²`, so that a
+//! change of spread does not hide itself in it, corrected to its exact mean
+//! for Gaussian `z` at the slow sums' Kish size `K` and shrunk to 3 at its
+//! own null variance while it cannot be told from 3 (the [`pit`] module's
+//! docs): a raw `m4` read young is low exactly where the numerator is, and
+//! passed 1.96 on 9.3% of young rows. `r` and `r₂` are the windowed nulls' shares of the plain
 //! variance ([`cusum_null`]), 1 run once. Run once (no decay, unit weights)
 //! `S2` is the row count `r`, so `cusum · sqrt(r)` is the CUSUM path `W_r`
 //! of Brown, Durbin and Evans, read against their boundary `±a (sqrt(T) + 2
@@ -52,9 +60,7 @@
 //! not their CUSUM of squares (review round 6, A-7), the share `s_r` of a
 //! whole run's squares in its first `r` rows: it is the sum of `z² − 1`
 //! over its own standard deviation, the spread the residuals have drifted
-//! to from the one their studentizing scale held. Its run-once mean sits a
-//! little above 0 (+0.1 to +0.4 at the last of 6,000 rows): the first rows'
-//! `z` are read against a young scale and spread wider than 1. With a
+//! to from the one their studentizing scale held. With a
 //! memory, `cusum` is a moving sum (Chu, Hornik and Kuan 1995) with an
 //! exponential window in place of a rectangular one.
 //!
@@ -96,12 +102,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::solve::{KEPT_ORDER, Solves, solve_in};
 
-/// The Kish size of the recursive residuals' spread before a studentized
-/// residual is read against it: measured, 3, 10 and 30 flagged the same
-/// share of streams with no break at Brown, Durbin and Evans' boundaries
-/// (task 221 (b)), and from 10 on `t`'s tails are those of a normal to a
-/// few percent.
-pub const SCALE_ROWS: f64 = 10.0;
+mod pit;
+#[cfg(test)]
+mod pit_tests;
+
+pub use pit::{shrunk_excess, slow_kish, t_as_normal};
 
 /// The CUSUM and CUSUM of squares of one slot's studentized residuals, and
 /// the spread they are studentized by. See the module docs.
@@ -118,6 +123,13 @@ pub struct Breaks {
     z4: f64,
     #[serde(default)]
     w4: f64,
+    /// `Σ ω_s z²` at the slow memory, beside `z4`: the second moment the
+    /// scale-free kurtosis divides by ([`pit::shrunk_excess`]). A state
+    /// saved before it was kept holds none, read as `w4` (`m2 = 1`, so the
+    /// kurtosis starts at the raw fourth moment that state read) until its
+    /// next scored row adds to it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    z2s: Option<f64>,
     /// The recursive residuals' `Σ ω`, `Σ ω²` and `Σ ω v²`.
     v1: f64,
     v2: f64,
@@ -312,6 +324,7 @@ impl Breaks {
             && self
                 .gz
                 .is_none_or(|g| g.is_finite() && g >= 0.0 && self.indicator && self.keeps_lags())
+            && self.z2s.is_none_or(|q| q.is_finite() && q >= 0.0)
             && self
                 .p1
                 .iter()
@@ -350,6 +363,9 @@ impl Breaks {
         let slow = slow_factor(lam);
         self.z4 *= slow;
         self.w4 *= slow;
+        if let Some(q) = self.z2s.as_mut() {
+            *q *= slow;
+        }
         self.v1 *= lam;
         self.v2 *= lam * lam;
         self.vq *= lam;
@@ -382,14 +398,16 @@ impl Breaks {
     }
 
     /// The studentized residual of a recursive residual `v` against the
-    /// spread before it: `None` for a `v` that is not finite, and until the
-    /// spread has [`SCALE_ROWS`] rows of Kish's size and is above 0.
+    /// spread before it, as a standard normal through Student's `t` at the
+    /// spread's Kish size ([`t_as_normal`]): `None` for a `v` that is not
+    /// finite, and until the spread holds a row and is above 0.
     pub fn studentized(&self, v: f64) -> Option<f64> {
-        if !v.is_finite() || self.v2 <= 0.0 || self.v1 * self.v1 < SCALE_ROWS * self.v2 {
+        if !v.is_finite() || self.v2 <= 0.0 || self.v1.is_nan() || self.v1 <= 0.0 {
             return None;
         }
         let ms = self.vq / self.v1;
-        (ms > 0.0).then(|| v / ms.sqrt())
+        let nu = self.v1 * self.v1 / self.v2;
+        (ms > 0.0).then(|| t_as_normal(v / ms.sqrt(), nu))
     }
 
     /// One recursive residual `v` at weight `w`, after the step's decay
@@ -413,16 +431,35 @@ impl Breaks {
     /// reads). Every sum takes `w` but the slow memory's, which takes
     /// `w_slow`; [`Self::update`] is `(w, w)`.
     pub fn update_aged(&mut self, v: f64, lam: f64, (w, w_slow): (f64, f64), c: Option<f64>) {
+        let z = self.studentized(v);
+        self.update_studentized(v, z, lam, (w, w_slow), c);
+    }
+
+    /// [`Self::update_aged`] given the row's studentized residual `z`,
+    /// [`Self::studentized`]'s of `v` on this state, as the bank has read
+    /// it for the row's output: the transform is the row's one costly step
+    /// (about 200 ns on arm64), so it is not taken twice.
+    pub fn update_studentized(
+        &mut self,
+        v: f64,
+        z: Option<f64>,
+        lam: f64,
+        (w, w_slow): (f64, f64),
+        c: Option<f64>,
+    ) {
+        debug_assert!(
+            z.map(f64::to_bits) == self.studentized(v).map(f64::to_bits),
+            "the studentized residual given is this state's"
+        );
         // A step that forgets every row (a decay of 0) leaves no spread to
         // studentize by: read before it, the row was scaled by the rows it
         // forgot. And a studentized residual whose fourth power the sums
-        // cannot hold (a residual near `1e100` against a spread near
-        // `1e-80`) is no term of them, so a saved state still loads.
+        // cannot hold (an infinite one, of a ratio past the doubles) is no
+        // term of them, so a saved state still loads.
         let z = if lam == 0.0 {
             None
         } else {
-            self.studentized(v)
-                .filter(|z| (w.max(w_slow) * z * z * z * z).is_finite())
+            z.filter(|z| (w.max(w_slow) * z * z * z * z).is_finite())
         };
         // Under the clock's ring a row that would pass its cap is refused
         // before anything moves (the ring's [`crate::ClockKernel::admits`]).
@@ -464,6 +501,7 @@ impl Breaks {
             self.s2 += w * w;
             self.z2 += w * z * z;
             self.z4 += w_slow * z * z * z * z;
+            *self.z2s.get_or_insert(self.w4) += w_slow * z * z;
             self.w4 += w_slow;
             if self.lags > 0 {
                 let u2 = w * (z * z - 1.0);
@@ -591,12 +629,12 @@ impl Breaks {
         (r > 0.0).then(|| self.z1 / (r * self.cusum_s2() * f).sqrt())
     }
 
-    /// `(Z2 − S1) / sqrt(r · (m4 − 1) · S2)`, `m4` the studentized
-    /// residuals' measured fourth moment at four times the memory, over the
-    /// long-run variance under
-    /// a horizon, `r` the windowed null's share (1/2 under a memory, where
-    /// the scale shares the sums' memory; 1 run once): `None` before the
-    /// first studentized residual, and while `m4` is at most 1.
+    /// `(Z2 − S1) / sqrt(r · (β* − 1) · S2)`, `β*` the studentized
+    /// residuals' scale-free kurtosis at four times the memory, corrected
+    /// and shrunk to the Gaussian's 3 ([`Self::fourth_excess`]), over the
+    /// long-run variance under a horizon, `r` the windowed null's share (1/2
+    /// under a memory, where the scale shares the sums' memory; 1 run once):
+    /// `None` before the first studentized residual.
     pub fn cusum_sq(&self, r: f64) -> Option<f64> {
         if self.s1 <= 0.0 || self.s2 <= 0.0 || r <= 0.0 {
             return None;
@@ -604,9 +642,23 @@ impl Breaks {
         if self.w4 <= 0.0 {
             return None;
         }
-        let excess = self.z4 / self.w4 - 1.0;
+        let excess = self.fourth_excess();
         let var = r * (excess * self.s2 + 2.0 * self.lag_sum(1));
         (excess > 0.0 && var > 0.0).then(|| (self.z2 - self.s1) / var.sqrt())
+    }
+
+    /// `β* − 1`, the variance of `z² − 1` the CUSUM of squares reads: the
+    /// slow memory's `m4 / m2²`, corrected to mean 3 and shrunk to it at its
+    /// own null variance at the slow sums' Kish size ([`shrunk_excess`],
+    /// [`slow_kish`]). 2 before a studentized residual.
+    pub fn fourth_excess(&self) -> f64 {
+        if !(self.w4 > 0.0 && self.s2 > 0.0) {
+            return 2.0;
+        }
+        let m4 = self.z4 / self.w4;
+        let m2 = self.z2s.unwrap_or(self.w4) / self.w4;
+        let k = slow_kish(self.s1 * self.s1 / self.s2, self.elapsed());
+        shrunk_excess(m4, m2, k)
     }
 
     /// How far the studentized residuals' sums have filled their memory:
@@ -661,7 +713,7 @@ impl Breaks {
     /// The scale's lead on the sums at `elapsed` ([`Self::elapsed`]), `D =
     /// q (1 − c)`, which [`cusum_sq_null_at`] reads: `q = e^{−x}` the sums'
     /// unfilled share and `c = e^{−κ τ}` the scale's when the sums began, `τ`
-    /// earlier (it waits for [`SCALE_ROWS`] rows of Kish's size). The
+    /// earlier (the scale takes the row before the sums' first). The
     /// scale's `Σ ω` (`v1`) has filled `N = 1 − c q` where the sums' has
     /// filled `1 − q`, so `N = (1 − q) v1 / S1` and `D = N − (1 − q)`,
     /// held to `[0, q]`. 0 where `elapsed` is not a positive finite time.
@@ -1855,8 +1907,9 @@ mod tests {
 
     /// The scale and the four sums by their definition, from every row and
     /// its weight as it stands, under uneven weights, zeros and a decay:
-    /// each row's `z` is its `v` over the spread of the rows before it, read
-    /// once they have `SCALE_ROWS` rows of Kish's size.
+    /// each row's `z` is its `v` over the spread of the rows before it, as a
+    /// normal through Student's `t` at the spread's Kish size, from the
+    /// first row with a spread.
     #[test]
     fn breaks_are_their_weighted_sums() {
         let mut b = Breaks::new();
@@ -1872,8 +1925,8 @@ mod tests {
             let (v1, v2, vq) = rows.iter().fold((0.0, 0.0, 0.0), |a, r| {
                 (a.0 + r.2, a.1 + r.2 * r.2, a.2 + r.2 * r.0 * r.0)
             });
-            let z = if v2 > 0.0 && v1 * v1 / v2 >= SCALE_ROWS {
-                v / (vq / v1).sqrt()
+            let z = if v2 > 0.0 {
+                t_as_normal(v / (vq / v1).sqrt(), v1 * v1 / v2)
             } else {
                 f64::NAN
             };
@@ -1887,11 +1940,13 @@ mod tests {
             rows.push((v, z, w));
             slow_w.iter_mut().for_each(|r| *r *= slow_factor(lam));
             slow_w.push(w);
-            let (z4, w4) = rows
+            let (z4, zz, w4) = rows
                 .iter()
                 .zip(&slow_w)
                 .filter(|(r, _)| r.1.is_finite() && r.2 > 0.0)
-                .fold((0.0, 0.0), |a, (r, ws)| (a.0 + ws * r.1.powi(4), a.1 + ws));
+                .fold((0.0, 0.0, 0.0), |a, (r, ws)| {
+                    (a.0 + ws * r.1.powi(4), a.1 + ws * r.1 * r.1, a.2 + ws)
+                });
             let scored: Vec<&(f64, f64, f64)> = rows
                 .iter()
                 .filter(|r| r.1.is_finite() && r.2 > 0.0)
@@ -1915,9 +1970,11 @@ mod tests {
             // A windowed null's share scales the variance.
             let got = b.cusum(0.5).unwrap();
             assert!((got - z1 / (0.5 * s2).sqrt()).abs() < tol, "row {i}");
-            // The measured fourth moment in place of a Gaussian's 3.
-            let m4 = z4 / w4;
-            let want = (z2 - s1) / ((m4 - 1.0) * s2).sqrt();
+            // The scale-free kurtosis, corrected and shrunk, in place of a
+            // Gaussian's 3, at the slow sums' Kish size read off the fast.
+            let k = slow_kish(s1 * s1 / s2, b.elapsed());
+            let excess = shrunk_excess(z4 / w4, zz / w4, k);
+            let want = (z2 - s1) / (excess * s2).sqrt();
             assert!((b.cusum_sq(1.0).unwrap() - want).abs() < tol, "row {i}");
             let got = b.cusum_sq(0.5).unwrap();
             assert!((got - want * 2f64.sqrt()).abs() < tol, "row {i}");
@@ -1968,6 +2025,7 @@ mod tests {
             let z1: f64 = all.iter().map(|r| r.1 * r.0).sum();
             let z2: f64 = all.iter().map(|r| r.1 * r.0 * r.0).sum();
             let z4: f64 = slow.iter().map(|r| r.1 * r.0.powi(4)).sum();
+            let zz: f64 = slow.iter().map(|r| r.1 * r.0 * r.0).sum();
             let w4: f64 = slow.iter().map(|r| r.1).sum();
             let (mut p1, mut p2) = (0.0, 0.0);
             for run in &runs {
@@ -1985,7 +2043,9 @@ mod tests {
             let lr = if null > 0.0 { null } else { g1 + 2.0 * p1 };
             let want = z1 / lr.sqrt();
             assert!((b.cusum(1.0).unwrap() - want).abs() < tol, "row {i}");
-            let want = (z2 - s1) / ((z4 / w4 - 1.0) * s2 + 2.0 * p2).sqrt();
+            let k = slow_kish(s1 * s1 / s2, b.elapsed());
+            let excess = shrunk_excess(z4 / w4, zz / w4, k);
+            let want = (z2 - s1) / (excess * s2 + 2.0 * p2).sqrt();
             assert!((b.cusum_sq(1.0).unwrap() - want).abs() < tol, "row {i}");
             let want = lr / s2;
             assert!((b.long_run().unwrap() - want).abs() < tol, "row {i}");
@@ -2583,7 +2643,7 @@ mod tests {
         let (mut heavy, mut s) = (Breaks::new(), 5u64);
         let lam = 0.5f64.powf(1.0 / 200.0);
         for i in 0..60 {
-            let w = if heavy.s1 > 0.0 { 1.0 } else { 100.0 };
+            let w = if i == 0 { 1e4 } else { 1.0 };
             heavy.update(lcg(&mut s) + 0.01 * f64::from(i), lam, w, None);
         }
         let x = heavy.elapsed();
@@ -3363,12 +3423,14 @@ mod tests {
 
     /// The CUSUM of squares by its guards, on restored sums: nothing
     /// without a weight, nor over a null share that is not positive, nor
-    /// while the fourth moment is at most 1, nor where the lag products
-    /// leave a variance that is not positive -- each a case where the
-    /// division would read a number that is not the statistic.
+    /// where the lag products leave a variance that is not positive -- each
+    /// a case where the division would read a number that is not the
+    /// statistic. The kurtosis itself never leaves it at 0: `β* − 1 ≥
+    /// min(2, 2/K)`.
     #[test]
     fn the_cusum_of_squares_reads_only_a_positive_variance() {
-        // m4 = 3, excess 2.
+        // b2 = 3 at a Kish size of 1, run once: beta-hat = 9, V = 0, so
+        // beta* = 9, excess 8.
         let base = Breaks {
             s1: 1.0,
             s2: 1.0,
@@ -3377,9 +3439,10 @@ mod tests {
             w4: 1.0,
             ..Breaks::default()
         };
+        assert_eq!(base.fourth_excess(), 8.0);
         assert!(base.has_shape(0));
         let got = base.cusum_sq(1.0).unwrap();
-        assert!((got - 1.0 / 2f64.sqrt()).abs() < 1e-15);
+        assert!((got - 1.0 / 8f64.sqrt()).abs() < 1e-15);
         // No weight, though a sum of squared weights is restored beside it.
         let no_weight = Breaks {
             s1: 0.0,
@@ -3397,12 +3460,13 @@ mod tests {
         };
         assert!(lagged(-10.0, 3.0).has_shape(1));
         assert!(lagged(-10.0, 3.0).cusum_sq(-1.0).is_none());
-        // A fourth moment of 1, beside lag products that would leave a
-        // positive variance.
-        assert!(lagged(4.0, 1.0).cusum_sq(1.0).is_none());
-        // Lag products that cancel the variance exactly: 2 + 2·(1/2)·(−2).
-        assert!(lagged(-2.0, 3.0).cusum_sq(1.0).is_none());
-        assert!(lagged(-1.0, 3.0).cusum_sq(1.0).is_some());
+        // A raw fourth moment of 1, which the raw form refused: b2 = 1,
+        // beta-hat = 3, excess 2.
+        assert_eq!(lagged(4.0, 1.0).fourth_excess(), 2.0);
+        assert!(lagged(4.0, 1.0).cusum_sq(1.0).is_some());
+        // Lag products that cancel the variance exactly: 8 + 2·(1/2)·(−8).
+        assert!(lagged(-8.0, 3.0).cusum_sq(1.0).is_none());
+        assert!(lagged(-7.0, 3.0).cusum_sq(1.0).is_some());
     }
 
     /// A restored accumulator at the right lags is still refused for a sum
@@ -4836,11 +4900,14 @@ mod review_2026_11_23 {
     /// Under a sustained shift the un-demeaned lag products grow with the
     /// shift's square, and the review read the CUSUM as capped near
     /// `sqrt(n / L)`, under 1.96 at a memory of 20 rows and 20 lags however
-    /// large the break (review 2026-11-23, DIAG-1 (2)). Not reproduced as a
-    /// break unseen: the row of a 1000-sd break reads 36, and every one of
-    /// the 180 rows after it reads past 1.96, falling toward that level only
-    /// as the shift enters the studentizing scale and the lag products, by
-    /// when it is the stream's level.
+    /// large the break (review 2026-11-23, DIAG-1 (2)). With the raw ratio
+    /// `v / s` the break's own row read `z = 1000` and carried every one of
+    /// the 180 rows after it past 1.96. Read through Student's `t` at the
+    /// spread's Kish size (near 58 here) that row is `z ≈ 24`, as far out
+    /// as `t` puts it (PLAN 596), and the cap shows: the break's row reads
+    /// 5.1, the 180 after it 1.26 to 1.93, never below 1. The CUSUM of
+    /// squares carries the break past 1.96 on its first 55 rows after it,
+    /// until the shift is in the scale.
     #[test]
     fn a_large_break_passes_the_cusums_boundary_under_a_horizon() {
         let lam = 0.5f64.powf(1.0 / 20.0);
@@ -4852,7 +4919,15 @@ mod review_2026_11_23 {
         for i in 0..180 {
             b.update(1000.0 + normal(&mut g), lam, 1.0, None);
             let c = b.cusum(1.0).unwrap();
-            assert!(c > 1.96, "row {i} after the break: {c}");
+            if i == 0 {
+                assert!(c > 1.96, "the break's row: {c}");
+            } else {
+                assert!(c > 1.0, "row {i} after the break: {c}");
+            }
+            if (1..=50).contains(&i) {
+                let sq = b.cusum_sq(1.0).unwrap();
+                assert!(sq > 1.96, "row {i} after the break: {sq}");
+            }
         }
     }
 }
@@ -4988,11 +5063,13 @@ mod review_2026_11_23_diag8 {
         close(&t.hfs, &sum(&|r| r.2 * r.3, &|l| l * slow_factor(l)), "hfs");
     }
 
-    /// A residual whose studentized fourth power times the larger weight
-    /// passes the largest double is no term of the sums (`z` ages only),
-    /// where each factor alone is finite: `z = 1e75` at a weight of `1e10`
-    /// has `ω z⁴ = 1e310`, while `z⁴`, `ω z³`, `(ω + z) z³` are not. The
-    /// running weight and the second moment of `v` still move.
+    /// A residual far past its spread is as far out as Student's `t` puts
+    /// it, so its studentized fourth power is finite at any weight a row
+    /// can carry: `v / s = 1e75` at a Kish size near 60 is `z ≈ 142`, and
+    /// joins the sums at a weight of `1e10` (the raw ratio's `ω z⁴ = 1e310`
+    /// once passed the largest double). A ratio that itself overflows is an
+    /// infinite `z`, no term of the sums: the scale and its weights move,
+    /// the sums only age.
     #[test]
     fn a_studentized_residual_whose_fourth_power_overflows_is_no_term() {
         let mut b = Breaks::new();
@@ -5002,17 +5079,25 @@ mod review_2026_11_23_diag8 {
         for (w, w_slow) in [(1e10, 1e10), (1.0, 1e10), (1e10, 1.0)] {
             let mut u = b.clone();
             let z = u.studentized(1e75).unwrap();
-            assert!(z > 5e74 && z < 2e75, "{z}");
-            let before = (u.s1, u.s2, u.z1, u.z2, u.z4, u.w4);
-            let v1 = u.v1;
+            assert!(z > 100.0 && z < 200.0, "{z}");
+            let s1 = u.s1;
             u.update_aged(1e75, 1.0, (w, w_slow), None);
-            assert_eq!(before, (u.s1, u.s2, u.z1, u.z2, u.z4, u.w4), "{w} {w_slow}");
-            assert_eq!(u.v1, v1 + w, "{w} {w_slow}");
-            // The same row at weights that fit is a term.
-            let mut ok = b.clone();
-            ok.update_aged(1e75, 1.0, (1.0, 1.0), None);
-            assert_eq!(ok.s1, before.0 + 1.0);
+            assert_eq!(u.s1, s1 + w, "{w} {w_slow}");
+            assert!(u.has_shape(0), "{w} {w_slow}");
         }
+        let mut tiny = Breaks::new();
+        for i in 0..60 {
+            tiny.update(if i % 2 == 0 { 1e-160 } else { -1e-160 }, 1.0, 1.0, None);
+        }
+        assert_eq!(tiny.studentized(1e150), Some(f64::INFINITY));
+        let before = (tiny.s1, tiny.s2, tiny.z1, tiny.z2, tiny.z4, tiny.w4);
+        let v1 = tiny.v1;
+        tiny.update(1e150, 1.0, 1.0, None);
+        assert_eq!(
+            before,
+            (tiny.s1, tiny.s2, tiny.z1, tiny.z2, tiny.z4, tiny.w4)
+        );
+        assert_eq!(tiny.v1, v1 + 1.0);
     }
 
     /// On a unit clock the kernel in time at `B = 2H` weighs lag `l` at

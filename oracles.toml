@@ -733,7 +733,7 @@ tolerance = 0.0
 [case."online_diagnostics.breaks_memory.delay_at_25"]
 ideal = 0.0
 worst = 41.0
-p95 = 29.0
+p95 = 30
 n = 200
 tolerance = 0.0
 
@@ -747,13 +747,13 @@ tolerance = 0.0
 [case."online_diagnostics.breaks_memory.delay_at_50"]
 ideal = 0.0
 worst = 46.0
-p95 = 33.0
+p95 = 34
 n = 200
 tolerance = 0.0
 
 [case."online_diagnostics.breaks_memory.delay_at_inf"]
 ideal = 0.0
-worst = 333.0
+worst = 335
 p95 = 277.0
 n = 200
 tolerance = 0.0
@@ -826,8 +826,8 @@ n = 12
 
 [case."online_diagnostics.cusum_size.kalman_cusum_y_young"]
 ideal = 0.05
-worst = 0.05557778
-p95 = 0.05557778
+worst = 0.0436667
+p95 = 0.0436667
 n = 12
 
 [case."online_diagnostics.cusum_size.lasso_cusum_sq_y_300_to_600"]
@@ -880,14 +880,14 @@ n = 12
 
 [case."online_diagnostics.cusum_size.quantile_cusum_sq_y_young"]
 ideal = 0.05
-worst = 0.062727
-p95 = 0.062727
+worst = 0.0360222
+p95 = 0.0360222
 n = 12
 
 [case."online_diagnostics.cusum_size.quantile_cusum_y_300_to_600"]
 ideal = 0.05
-worst = 0.0643556
-p95 = 0.0643556
+worst = 0.0659444
+p95 = 0.0659444
 n = 12
 
 [case."online_diagnostics.cusum_size.quantile_cusum_y_steady"]
@@ -898,8 +898,8 @@ n = 12
 
 [case."online_diagnostics.cusum_size.quantile_cusum_y_young"]
 ideal = 0.05
-worst = 0.05653333
-p95 = 0.05653333
+worst = 0.0582
+p95 = 0.0582
 n = 12
 
 [case."online_diagnostics.cusum_size.rls_cusum_sq_y_300_to_600"]
@@ -922,8 +922,8 @@ n = 12
 
 [case."online_diagnostics.cusum_size.rls_cusum_y_300_to_600"]
 ideal = 0.05
-worst = 0.05748889
-p95 = 0.05748889
+worst = 0.0418889
+p95 = 0.0418889
 n = 12
 
 [case."online_diagnostics.cusum_size.rls_cusum_y_steady"]
@@ -934,8 +934,8 @@ n = 12
 
 [case."online_diagnostics.cusum_size.rls_cusum_y_young"]
 ideal = 0.05
-worst = 0.05546667
-p95 = 0.05546667
+worst = 0.0436444
+p95 = 0.0436444
 n = 12
 
 [case."online_diagnostics.cusum_size.sgd_cusum_sq_y_300_to_600"]
@@ -12388,3 +12388,123 @@ to = 0.00567012
 date = 2026-12-10
 reason = "593's rescale of the past rows' curvature after each pooled step under the inverse and power links (23c47a048): traced on darwin-arm64 by building the commit before it (9dd5c9563), which reads the ledger's number to the digit, against 23c47a048, which reads this one; 607's standardize default (df165b74e against c765e61ba) moves it by under 0.01%. Linux (Oracles run 48543512299) reads the same number as arm64. The rescale lowers the coefficient gap on most seeds of every case; this is a worst seed or a 95th percentile the rescale moves the other way, as its CHANGELOG entry states"
 changelog = "Nine more numbers the rescale moves past the oracle ledger"
+
+[[raised]]
+key = "online_diagnostics.breaks_memory.delay_at_25.p95"
+from = 29.0
+to = 30
+date = 2026-12-11
+reason = "PLAN 596's change of definition (the user's, 2026-12-11, on Fable's ANSWERS-4, candidate H): the studentized residual is read through Student's t at its spread's Kish size from the first row with a spread, and `cusum_sq` divides by the shrunk scale-free kurtosis. Every z of these grids moves, so their sizes and delays are new draws of the same statistics: the young `cusum` beside `rls`, `kalman` and `quantile` reads 4.4-5.8% where it read 5.5-5.7%, as the transform pulls a young spread's tail in, and the break delays move by one or two rows; the window and `ewridge` cases move toward 5% (the window's young `cusum_sq` from 6.6% to 5.4%). Measured on darwin-arm64; the studentized residual's special functions are the pure-Rust `libm` copies, so Linux should read the same numbers"
+changelog = "Fifteen numbers of the oracle ledger's `online_diagnostics` grids move past it"
+
+[[raised]]
+key = "online_diagnostics.breaks_memory.delay_at_50.p95"
+from = 33.0
+to = 34
+date = 2026-12-11
+reason = "PLAN 596's change of definition (the user's, 2026-12-11, on Fable's ANSWERS-4, candidate H): the studentized residual is read through Student's t at its spread's Kish size from the first row with a spread, and `cusum_sq` divides by the shrunk scale-free kurtosis. Every z of these grids moves, so their sizes and delays are new draws of the same statistics: the young `cusum` beside `rls`, `kalman` and `quantile` reads 4.4-5.8% where it read 5.5-5.7%, as the transform pulls a young spread's tail in, and the break delays move by one or two rows; the window and `ewridge` cases move toward 5% (the window's young `cusum_sq` from 6.6% to 5.4%). Measured on darwin-arm64; the studentized residual's special functions are the pure-Rust `libm` copies, so Linux should read the same numbers"
+changelog = "Fifteen numbers of the oracle ledger's `online_diagnostics` grids move past it"
+
+[[raised]]
+key = "online_diagnostics.breaks_memory.delay_at_inf.worst"
+from = 333.0
+to = 335
+date = 2026-12-11
+reason = "PLAN 596's change of definition (the user's, 2026-12-11, on Fable's ANSWERS-4, candidate H): the studentized residual is read through Student's t at its spread's Kish size from the first row with a spread, and `cusum_sq` divides by the shrunk scale-free kurtosis. Every z of these grids moves, so their sizes and delays are new draws of the same statistics: the young `cusum` beside `rls`, `kalman` and `quantile` reads 4.4-5.8% where it read 5.5-5.7%, as the transform pulls a young spread's tail in, and the break delays move by one or two rows; the window and `ewridge` cases move toward 5% (the window's young `cusum_sq` from 6.6% to 5.4%). Measured on darwin-arm64; the studentized residual's special functions are the pure-Rust `libm` copies, so Linux should read the same numbers"
+changelog = "Fifteen numbers of the oracle ledger's `online_diagnostics` grids move past it"
+
+[[raised]]
+key = "online_diagnostics.cusum_size.kalman_cusum_y_young.worst"
+from = 0.05557778
+to = 0.0436667
+date = 2026-12-11
+reason = "PLAN 596's change of definition (the user's, 2026-12-11, on Fable's ANSWERS-4, candidate H): the studentized residual is read through Student's t at its spread's Kish size from the first row with a spread, and `cusum_sq` divides by the shrunk scale-free kurtosis. Every z of these grids moves, so their sizes and delays are new draws of the same statistics: the young `cusum` beside `rls`, `kalman` and `quantile` reads 4.4-5.8% where it read 5.5-5.7%, as the transform pulls a young spread's tail in, and the break delays move by one or two rows; the window and `ewridge` cases move toward 5% (the window's young `cusum_sq` from 6.6% to 5.4%). Measured on darwin-arm64; the studentized residual's special functions are the pure-Rust `libm` copies, so Linux should read the same numbers"
+changelog = "Fifteen numbers of the oracle ledger's `online_diagnostics` grids move past it"
+
+[[raised]]
+key = "online_diagnostics.cusum_size.kalman_cusum_y_young.p95"
+from = 0.05557778
+to = 0.0436667
+date = 2026-12-11
+reason = "PLAN 596's change of definition (the user's, 2026-12-11, on Fable's ANSWERS-4, candidate H): the studentized residual is read through Student's t at its spread's Kish size from the first row with a spread, and `cusum_sq` divides by the shrunk scale-free kurtosis. Every z of these grids moves, so their sizes and delays are new draws of the same statistics: the young `cusum` beside `rls`, `kalman` and `quantile` reads 4.4-5.8% where it read 5.5-5.7%, as the transform pulls a young spread's tail in, and the break delays move by one or two rows; the window and `ewridge` cases move toward 5% (the window's young `cusum_sq` from 6.6% to 5.4%). Measured on darwin-arm64; the studentized residual's special functions are the pure-Rust `libm` copies, so Linux should read the same numbers"
+changelog = "Fifteen numbers of the oracle ledger's `online_diagnostics` grids move past it"
+
+[[raised]]
+key = "online_diagnostics.cusum_size.quantile_cusum_sq_y_young.worst"
+from = 0.062727
+to = 0.0360222
+date = 2026-12-11
+reason = "PLAN 596's change of definition (the user's, 2026-12-11, on Fable's ANSWERS-4, candidate H): the studentized residual is read through Student's t at its spread's Kish size from the first row with a spread, and `cusum_sq` divides by the shrunk scale-free kurtosis. Every z of these grids moves, so their sizes and delays are new draws of the same statistics: the young `cusum` beside `rls`, `kalman` and `quantile` reads 4.4-5.8% where it read 5.5-5.7%, as the transform pulls a young spread's tail in, and the break delays move by one or two rows; the window and `ewridge` cases move toward 5% (the window's young `cusum_sq` from 6.6% to 5.4%). Measured on darwin-arm64; the studentized residual's special functions are the pure-Rust `libm` copies, so Linux should read the same numbers"
+changelog = "Fifteen numbers of the oracle ledger's `online_diagnostics` grids move past it"
+
+[[raised]]
+key = "online_diagnostics.cusum_size.quantile_cusum_sq_y_young.p95"
+from = 0.062727
+to = 0.0360222
+date = 2026-12-11
+reason = "PLAN 596's change of definition (the user's, 2026-12-11, on Fable's ANSWERS-4, candidate H): the studentized residual is read through Student's t at its spread's Kish size from the first row with a spread, and `cusum_sq` divides by the shrunk scale-free kurtosis. Every z of these grids moves, so their sizes and delays are new draws of the same statistics: the young `cusum` beside `rls`, `kalman` and `quantile` reads 4.4-5.8% where it read 5.5-5.7%, as the transform pulls a young spread's tail in, and the break delays move by one or two rows; the window and `ewridge` cases move toward 5% (the window's young `cusum_sq` from 6.6% to 5.4%). Measured on darwin-arm64; the studentized residual's special functions are the pure-Rust `libm` copies, so Linux should read the same numbers"
+changelog = "Fifteen numbers of the oracle ledger's `online_diagnostics` grids move past it"
+
+[[raised]]
+key = "online_diagnostics.cusum_size.quantile_cusum_y_300_to_600.worst"
+from = 0.0643556
+to = 0.0659444
+date = 2026-12-11
+reason = "PLAN 596's change of definition (the user's, 2026-12-11, on Fable's ANSWERS-4, candidate H): the studentized residual is read through Student's t at its spread's Kish size from the first row with a spread, and `cusum_sq` divides by the shrunk scale-free kurtosis. Every z of these grids moves, so their sizes and delays are new draws of the same statistics: the young `cusum` beside `rls`, `kalman` and `quantile` reads 4.4-5.8% where it read 5.5-5.7%, as the transform pulls a young spread's tail in, and the break delays move by one or two rows; the window and `ewridge` cases move toward 5% (the window's young `cusum_sq` from 6.6% to 5.4%). Measured on darwin-arm64; the studentized residual's special functions are the pure-Rust `libm` copies, so Linux should read the same numbers"
+changelog = "Fifteen numbers of the oracle ledger's `online_diagnostics` grids move past it"
+
+[[raised]]
+key = "online_diagnostics.cusum_size.quantile_cusum_y_300_to_600.p95"
+from = 0.0643556
+to = 0.0659444
+date = 2026-12-11
+reason = "PLAN 596's change of definition (the user's, 2026-12-11, on Fable's ANSWERS-4, candidate H): the studentized residual is read through Student's t at its spread's Kish size from the first row with a spread, and `cusum_sq` divides by the shrunk scale-free kurtosis. Every z of these grids moves, so their sizes and delays are new draws of the same statistics: the young `cusum` beside `rls`, `kalman` and `quantile` reads 4.4-5.8% where it read 5.5-5.7%, as the transform pulls a young spread's tail in, and the break delays move by one or two rows; the window and `ewridge` cases move toward 5% (the window's young `cusum_sq` from 6.6% to 5.4%). Measured on darwin-arm64; the studentized residual's special functions are the pure-Rust `libm` copies, so Linux should read the same numbers"
+changelog = "Fifteen numbers of the oracle ledger's `online_diagnostics` grids move past it"
+
+[[raised]]
+key = "online_diagnostics.cusum_size.quantile_cusum_y_young.worst"
+from = 0.05653333
+to = 0.0582
+date = 2026-12-11
+reason = "PLAN 596's change of definition (the user's, 2026-12-11, on Fable's ANSWERS-4, candidate H): the studentized residual is read through Student's t at its spread's Kish size from the first row with a spread, and `cusum_sq` divides by the shrunk scale-free kurtosis. Every z of these grids moves, so their sizes and delays are new draws of the same statistics: the young `cusum` beside `rls`, `kalman` and `quantile` reads 4.4-5.8% where it read 5.5-5.7%, as the transform pulls a young spread's tail in, and the break delays move by one or two rows; the window and `ewridge` cases move toward 5% (the window's young `cusum_sq` from 6.6% to 5.4%). Measured on darwin-arm64; the studentized residual's special functions are the pure-Rust `libm` copies, so Linux should read the same numbers"
+changelog = "Fifteen numbers of the oracle ledger's `online_diagnostics` grids move past it"
+
+[[raised]]
+key = "online_diagnostics.cusum_size.quantile_cusum_y_young.p95"
+from = 0.05653333
+to = 0.0582
+date = 2026-12-11
+reason = "PLAN 596's change of definition (the user's, 2026-12-11, on Fable's ANSWERS-4, candidate H): the studentized residual is read through Student's t at its spread's Kish size from the first row with a spread, and `cusum_sq` divides by the shrunk scale-free kurtosis. Every z of these grids moves, so their sizes and delays are new draws of the same statistics: the young `cusum` beside `rls`, `kalman` and `quantile` reads 4.4-5.8% where it read 5.5-5.7%, as the transform pulls a young spread's tail in, and the break delays move by one or two rows; the window and `ewridge` cases move toward 5% (the window's young `cusum_sq` from 6.6% to 5.4%). Measured on darwin-arm64; the studentized residual's special functions are the pure-Rust `libm` copies, so Linux should read the same numbers"
+changelog = "Fifteen numbers of the oracle ledger's `online_diagnostics` grids move past it"
+
+[[raised]]
+key = "online_diagnostics.cusum_size.rls_cusum_y_300_to_600.worst"
+from = 0.05748889
+to = 0.0418889
+date = 2026-12-11
+reason = "PLAN 596's change of definition (the user's, 2026-12-11, on Fable's ANSWERS-4, candidate H): the studentized residual is read through Student's t at its spread's Kish size from the first row with a spread, and `cusum_sq` divides by the shrunk scale-free kurtosis. Every z of these grids moves, so their sizes and delays are new draws of the same statistics: the young `cusum` beside `rls`, `kalman` and `quantile` reads 4.4-5.8% where it read 5.5-5.7%, as the transform pulls a young spread's tail in, and the break delays move by one or two rows; the window and `ewridge` cases move toward 5% (the window's young `cusum_sq` from 6.6% to 5.4%). Measured on darwin-arm64; the studentized residual's special functions are the pure-Rust `libm` copies, so Linux should read the same numbers"
+changelog = "Fifteen numbers of the oracle ledger's `online_diagnostics` grids move past it"
+
+[[raised]]
+key = "online_diagnostics.cusum_size.rls_cusum_y_300_to_600.p95"
+from = 0.05748889
+to = 0.0418889
+date = 2026-12-11
+reason = "PLAN 596's change of definition (the user's, 2026-12-11, on Fable's ANSWERS-4, candidate H): the studentized residual is read through Student's t at its spread's Kish size from the first row with a spread, and `cusum_sq` divides by the shrunk scale-free kurtosis. Every z of these grids moves, so their sizes and delays are new draws of the same statistics: the young `cusum` beside `rls`, `kalman` and `quantile` reads 4.4-5.8% where it read 5.5-5.7%, as the transform pulls a young spread's tail in, and the break delays move by one or two rows; the window and `ewridge` cases move toward 5% (the window's young `cusum_sq` from 6.6% to 5.4%). Measured on darwin-arm64; the studentized residual's special functions are the pure-Rust `libm` copies, so Linux should read the same numbers"
+changelog = "Fifteen numbers of the oracle ledger's `online_diagnostics` grids move past it"
+
+[[raised]]
+key = "online_diagnostics.cusum_size.rls_cusum_y_young.worst"
+from = 0.05546667
+to = 0.0436444
+date = 2026-12-11
+reason = "PLAN 596's change of definition (the user's, 2026-12-11, on Fable's ANSWERS-4, candidate H): the studentized residual is read through Student's t at its spread's Kish size from the first row with a spread, and `cusum_sq` divides by the shrunk scale-free kurtosis. Every z of these grids moves, so their sizes and delays are new draws of the same statistics: the young `cusum` beside `rls`, `kalman` and `quantile` reads 4.4-5.8% where it read 5.5-5.7%, as the transform pulls a young spread's tail in, and the break delays move by one or two rows; the window and `ewridge` cases move toward 5% (the window's young `cusum_sq` from 6.6% to 5.4%). Measured on darwin-arm64; the studentized residual's special functions are the pure-Rust `libm` copies, so Linux should read the same numbers"
+changelog = "Fifteen numbers of the oracle ledger's `online_diagnostics` grids move past it"
+
+[[raised]]
+key = "online_diagnostics.cusum_size.rls_cusum_y_young.p95"
+from = 0.05546667
+to = 0.0436444
+date = 2026-12-11
+reason = "PLAN 596's change of definition (the user's, 2026-12-11, on Fable's ANSWERS-4, candidate H): the studentized residual is read through Student's t at its spread's Kish size from the first row with a spread, and `cusum_sq` divides by the shrunk scale-free kurtosis. Every z of these grids moves, so their sizes and delays are new draws of the same statistics: the young `cusum` beside `rls`, `kalman` and `quantile` reads 4.4-5.8% where it read 5.5-5.7%, as the transform pulls a young spread's tail in, and the break delays move by one or two rows; the window and `ewridge` cases move toward 5% (the window's young `cusum_sq` from 6.6% to 5.4%). Measured on darwin-arm64; the studentized residual's special functions are the pure-Rust `libm` copies, so Linux should read the same numbers"
+changelog = "Fifteen numbers of the oracle ledger's `online_diagnostics` grids move past it"

@@ -15,6 +15,7 @@ from __future__ import annotations
 import numpy as np
 import polars as pl
 import pytest
+from scipy import optimize, stats
 
 import ledger
 from rheon import polars as rp
@@ -120,6 +121,32 @@ def test_a_field_never_reads_its_own_row(switch):
     )
     a, b = _run(df, _spec(switch)), _run(moved, _spec(switch))
     for f in fields:
+        if f == "studentized_y":
+            # The scale is the row's before: one spread and one Kish size
+            # `nu` read the row's ratio under either outcome, and a third,
+            # through Student's t (`z = Phi^-1(F_nu(v / s))`).
+            down = df.with_columns(
+                pl.when(pl.int_range(pl.len()) == at)
+                .then(pl.col("y") - 50.0)
+                .otherwise(pl.col("y"))
+                .alias("y")
+            )
+            c = _run(down, _spec(switch))
+            ratio = [o[f][at] for o in (a, b, c)]
+            resid = [o["resid_y"][at] for o in (a, b, c)]
+
+            def t_of(z: float, nu: float) -> float:
+                return float(np.sign(z) * stats.t.isf(stats.norm.sf(abs(z)), nu))
+
+            def gap(log_nu: float, ratio: list = ratio, resid: list = resid) -> float:
+                nu = float(np.exp(log_nu))
+                return t_of(ratio[1], nu) / t_of(ratio[0], nu) - resid[1] / resid[0]
+
+            nu = float(np.exp(optimize.brentq(gap, np.log(0.5), np.log(1e7), xtol=1e-14)))
+            want = resid[2] / resid[0]
+            got = t_of(ratio[2], nu) / t_of(ratio[0], nu)
+            assert abs(got - want) < 1e-8 * abs(want), (f, nu, got, want)
+            continue
         if f in OWN_ROW:
             # The scale is the row's before: the ratio to the residual holds.
             ra = a[f][at] / a["resid_y"][at]
@@ -1242,7 +1269,9 @@ def test_the_cusum_of_squares_reads_the_measured_fourth_moment():
     """The CUSUM of squares divided by 2, a Gaussian's `E[z⁴] − 1`: on
     Student's t with 4 degrees of freedom it passed 1.96 on 18.5% of rows
     windowed and on 32.5% of streams' last rows run once (task 222's F2).
-    Over the measured `E[z⁴] − 1` it passes on about 5% (task 232 (4))."""
+    Over the measured `E[z⁴] − 1` it passed on about 5% (task 232 (4)); over
+    the shrunk scale-free kurtosis less one, `β* − 1`, it stays under 9% late
+    (task 596)."""
     df = _clean(40, 4_000, 3, df=4)
     common = dict(targets=["y"], features=["x0", "x1"], group="g", emit_breaks=True)
     windowed = _run(df, rp.spec.ewridge("m", half_life=200.0, **common))
@@ -1633,9 +1662,11 @@ def test_the_influence_scale_reads_its_own_memory():
 
 
 def test_the_studentized_scale_reads_the_breaks_memory():
-    """`breaks_half_life=40` beside a fit at 120: `studentized = v / s`, `s²`
-    the folded rows' mean `v²` before the row at their weights aged at 40,
-    once those weights have a Kish size of 10."""
+    """`breaks_half_life=40` beside a fit at 120: `studentized` is `v / s`
+    read as a normal through Student's `t` at the spread's Kish size `ν`,
+    `Φ⁻¹(F_ν(v / s))`, `s²` the folded rows' mean `v²` before the row at
+    their weights aged at 40, from the first row with a spread; scipy's
+    `t.sf` and `norm.isf` the oracle."""
     n, h = 1_500, 40.0
     df = _crossed(n, 32)
     spec = rp.spec.ewridge(
@@ -1658,11 +1689,13 @@ def test_the_studentized_scale_reads_the_breaks_memory():
     for t in range(1, n):
         ok = np.isfinite(v[:t]) & ready[:t]
         om = (w[:t] * 0.5 ** (((t - 1) - np.arange(t)) / h))[ok]
-        if om.size == 0 or om.sum() ** 2 / (om**2).sum() < 10:
+        if om.size == 0 or not np.isfinite(v[t]):
             assert np.isnan(z[t]), t
             continue
-        want = v[t] / np.sqrt((om * v[:t][ok] ** 2).sum() / om.sum())
-        np.testing.assert_allclose(z[t], want, rtol=1e-12)
+        ratio = v[t] / np.sqrt((om * v[:t][ok] ** 2).sum() / om.sum())
+        nu = om.sum() ** 2 / (om**2).sum()
+        want = np.sign(ratio) * stats.norm.isf(stats.t.sf(abs(ratio), nu))
+        np.testing.assert_allclose(z[t], want, rtol=1e-11, atol=1e-14)
         checked += 1
     assert checked > 900, checked
 
@@ -1791,6 +1824,31 @@ def test_a_windowed_cusum_is_near_its_size_from_its_first_rows(field):
     assert np.mean(np.abs(young) > 1.96) <= 0.08
 
 
+def _shrunk_excess(m4: float, m2: float, k: float) -> float:
+    """`β* − 1`, the variance of `z² − 1` the CUSUM of squares reads,
+    written from its definition: the scale-free kurtosis `b2 = m4 / m2²`
+    (at least 1), corrected to `β̂ = b2 (K + 2) / K` (mean 3 for Gaussian
+    `z` at `K` unit weights), shrunk to 3 at `δ = min(1, V / (β̂ − 3)²)`,
+    `V = 24 (K − 1) / ((K + 4)(K + 6))` its exact null variance."""
+    if not m2 > 0.0 or not np.isfinite(m4 / (m2 * m2)):
+        return 2.0
+    b2 = max(m4 / (m2 * m2), 1.0)
+    k = max(k, 1.0)
+    beta = b2 * (k + 2.0) / k
+    d = beta - 3.0
+    if d == 0.0:
+        return 2.0
+    v = 24.0 * (k - 1.0) / ((k + 4.0) * (k + 6.0))
+    return 2.0 + (1.0 - min(1.0, v / (d * d))) * d
+
+
+def _slow_kish(k: float, x: float) -> float:
+    """The slow sums' Kish size from the fast `K` and the sums' age `x`:
+    `K · 4 (1 + p⁴) / ((1 + p)² (1 + p²))`, `p = e^(−x/4)`."""
+    p = 0.0 if np.isinf(x) else np.exp(-max(x, 0.0) / 4.0)
+    return k * 4.0 * (1.0 + p**4) / ((1.0 + p) ** 2 * (1.0 + p * p))
+
+
 def _young_cusum(
     z: np.ndarray, ahead: int, h: float, h_fit: float
 ) -> tuple[np.ndarray, np.ndarray]:
@@ -1802,16 +1860,17 @@ def _young_cusum(
     is `h_fit / (h_fit + h) + (2h / (h_fit + h)) x e^(−(1 + min(1, β)) x)
     F(|1 − β| x) / (1 − e^(−2x))`, `β = h / h_fit`, `F(a) = (1 − e^(−a)) /
     a`; the CUSUM of squares' `1/2 + (q − D) / (1 + q) + D² ln(N / D) / (1
-    − q²)`, `q = e^(−x)`, `D` the scale's lead, `N = D + 1 − q`. The scale
-    folded `ahead` rows before the first `z`. Written here from the
-    derivation, apart from the library's arithmetic."""
+    − q²)`, `q = e^(−x)`, `D` the scale's lead, `N = D + 1 − q`, over the
+    shrunk kurtosis' `β* − 1` (`_shrunk_excess`). The scale folded `ahead`
+    rows before the first `z`. Written here from the derivation, apart from
+    the library's arithmetic."""
     lam = 0.5 ** (1.0 / h)
     slow = np.sqrt(np.sqrt(lam))
     n = z.size
     ok = np.isfinite(z)
     first = int(np.argmax(ok))
     cusum, cusum_sq = np.full(n, np.nan), np.full(n, np.nan)
-    s1 = s2 = z1 = z2 = z4 = w4 = v1 = 0.0
+    s1 = s2 = z1 = z2 = z4 = zs = w4 = v1 = 0.0
     for t in range(first - ahead, n):
         if t > first:
             target = 4.0 * s1 / w4
@@ -1842,15 +1901,14 @@ def _young_cusum(
                 tail = d * d * np.log1p(m / d) / (m * (1.0 + q)) if d > 0.0 else 0.0
                 r2 = 0.5 + (q - d) / (1.0 + q) + tail
             cusum[t] = z1 / np.sqrt(r * s2)
-            excess = z4 / w4 - 1.0
-            # No CUSUM of squares while the fourth moment is at most 1.
-            cusum_sq[t] = (z2 - s1) / np.sqrt(r2 * excess * s2) if excess > 0.0 else np.nan
+            excess = _shrunk_excess(z4 / w4, zs / w4, _slow_kish(s1 * s1 / s2, x))
+            cusum_sq[t] = (z2 - s1) / np.sqrt(r2 * excess * s2)
         v1 = v1 * lam + 1.0
         if t >= first:
             zt = z[t]
             s1, s2 = s1 * lam + 1.0, s2 * lam * lam + 1.0
             z1, z2 = z1 * lam + zt, z2 * lam + zt * zt
-            z4, w4 = z4 * slow + zt**4, w4 * slow + 1.0
+            z4, zs, w4 = z4 * slow + zt**4, zs * slow + zt * zt, w4 * slow + 1.0
     return cusum, cusum_sq
 
 
@@ -1861,8 +1919,8 @@ def test_a_young_windowed_cusum_reads_its_shares_definition(memory):
     their derivation (`_young_cusum`), at memories below and above the
     fit's: to 1e-10 relative from the first row after readiness, where the
     shares are near 1, to the last, where they are their steady forms.
-    The scale folds the rows from readiness until its weights reach a Kish
-    size of 10, the count read off unit weights."""
+    The scale folds one row, readiness's, before the first `z`: from the
+    next the studentized residual is Student's `t` read as a normal."""
     rng = np.random.default_rng(11)
     n = 4_000
     x = rng.standard_normal((n, 2))
@@ -1884,10 +1942,7 @@ def test_a_young_windowed_cusum_reads_its_shares_definition(memory):
     out = _run(df, spec)
     z = out["studentized_y"].to_numpy().astype(float)
     lam = 0.5 ** (1.0 / memory)
-    ahead = 1
-    while sum(lam**j for j in range(ahead)) ** 2 < 10.0 * sum(lam ** (2 * j) for j in range(ahead)):
-        ahead += 1
-    cusum, cusum_sq = _young_cusum(z, ahead, memory, 200.0)
+    cusum, cusum_sq = _young_cusum(z, 1, memory, 200.0)
     for field, want in (("cusum_y", cusum), ("cusum_sq_y", cusum_sq)):
         got = out[field].to_numpy().astype(float)
         both = np.isfinite(got) & np.isfinite(want)

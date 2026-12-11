@@ -53,7 +53,7 @@ print("r2_y at rows 2,999, 3,100, 3,300 and 5,999: " + ", ".join(f"{v:.2f}" for 
 flag                      rows 1,000-2,999  rows 3,000-5,999  first row after
 calibration_wald > 5.99               0.0%              0.0%                -
 |cusum| > 3                           0.0%              1.8%             3052
-|cusum_sq| > 3                        0.1%              2.8%             3051
+|cusum_sq| > 3                        0.0%              3.6%             3050
 break_wald > 21.1                     0.0%             76.8%             3059
 r2_y at rows 2,999, 3,100, 3,300 and 5,999: 0.51, 0.43, 0.44, 0.55
 ```
@@ -270,22 +270,26 @@ Across 30 clean streams, median coverage sat between `0.499` and `0.500` at `q =
 
 | field | definition | detects | null distribution |
 |---|---|---|---|
-| `studentized_<t>` | recursive residual divided by prior scale, $z = (\text{resid} / \text{error\_inflation}) / s$ (emitted once prior scale reaches 10 Kish rows) | per-row surprise | $\sim \mathcal{N}(0, 1)$ |
+| `studentized_<t>` | recursive residual divided by prior scale, read as a normal through Student's t at the scale's Kish size $\nu$: $z = \Phi^{-1}(F_\nu(v / s))$, $v = \text{resid} / \text{error\_inflation}$ (emitted from the first row with a prior scale) | per-row surprise | $\mathcal{N}(0, 1)$ |
 | `cusum_<t>` | standardized weighted sum of prior studentized residuals: $\sum \omega z / \sqrt{r \sum \omega^2}$ | nonzero residual mean (intercept shifts) | $\mathcal{N}(0, 1)$ |
-| `cusum_sq_<t>` | standardized weighted sum of $z^2 - 1$: $\sum \omega (z^2 - 1) / \sqrt{r_2 (m_4 - 1)\sum \omega^2}$, with $m_4$ the fourth moment of $z^4$ at 4× memory | changes in residual spread (volatility breaks) | $\mathcal{N}(0, 1)$, even under heavy tails |
+| `cusum_sq_<t>` | standardized weighted sum of $z^2 - 1$: $\sum \omega (z^2 - 1) / \sqrt{r_2 (\beta^* - 1)\sum \omega^2}$, with $\beta^*$ the kurtosis of $z$ at 4× memory, shrunk toward 3 | changes in residual spread (volatility breaks) | $\mathcal{N}(0, 1)$ for Gaussian residuals; somewhat wider under heavy tails (below) |
 | `break_wald_<t>` | Wald distance between two internal regressions at `breaks_half_life` and 4× `breaks_half_life`, using the exact variance of their difference (null when run once) | any shifted coefficient (slopes or intercept) | `chi2(k)` for `k` coefficients |
 | `drift_<t>` | `True` when Page-Hinkley (Page 1954; Hinkley 1971) on `\|resid\| / sigma` rises `drift_threshold` above its running minimum; or, via `drift_kind` and `drift_options`, two-sided CUSUM on `resid / sigma`, ADWIN (Bifet and Gavaldà 2007) or KSWIN (Raab et al. 2020) on `\|resid\|`, or DDM (Gama et al. 2004) / EDDM (Baena-García et al. 2006) on error rates above `error_above` | sustained rise in error magnitude past `drift_delta` sigmas (or two-sided shift, mean/distribution shift, or error-rate jump depending on `drift_kind`) | `False` |
 
 Here `ω` is each row's weight decayed at `breaks_half_life` (defaulting to the fit's memory). The null variance factors `r` and `r₂` equal `1` when run once (`inf`) and adjust for fit absorption under finite memory.
 
-**Run once (`inf`), `cusum` is the exact Brown-Durbin-Evans recursive CUSUM test.** At unit weights, `Σω²` equals row count `r`, so `cusum · sqrt(r)` matches their CUSUM path against the 5% boundary `±0.948 (sqrt(T) + 2r / sqrt(T))` over a pre-specified monitoring length `T`. Across 1,000 streams of 3,000 rows with a `0.5`-sigma intercept jump at row 1,500, both rheon and statsmodels crossed on 100% of streams (median delay 236 rows for rheon vs. 241 for statsmodels). On 1,000 clean streams, both crossed on 6.0% (`1.3` standard errors of `0.75` points above nominal 5%, measured by `scripts/diagnostics_rates.py run_once`).
+**Run once (`inf`), `cusum` is the exact Brown-Durbin-Evans recursive CUSUM test.** At unit weights, `Σω²` equals row count `r`, so `cusum · sqrt(r)` matches their CUSUM path against the 5% boundary `±0.948 (sqrt(T) + 2r / sqrt(T))` over a pre-specified monitoring length `T`. Across 1,000 streams of 3,000 rows with a `0.5`-sigma intercept jump at row 1,500, both rheon and statsmodels crossed on 100% of streams (median delay 238 rows for rheon vs. 241 for statsmodels). On 1,000 clean streams, both crossed on 6.0% (`1.3` standard errors of `0.75` points above nominal 5%, measured by `scripts/diagnostics_rates.py run_once`).
 
-**`cusum_sq` standardizes `z² − 1` by its empirical variance rather than the Gaussian value 2, preserving false-alarm rates under heavy tails.** Unlike Brown, Durbin, and Evans' cumulative ratio `s_r`, `cusum_sq` sums `z² − 1` divided by the square root of measured `E[z⁴] − 1`. Tracking that fourth moment at 4× memory keeps a variance jump from hiding inside its own denominator. Run once, its mean sits slightly positive (`+0.1` to `+0.4` at row 6,000) because early `z` values divide by a noisy initial scale. Each cell shows the share exceeding `1.96` (rows under finite memory; final row across 40 streams when run once):
+**`cusum_sq` standardizes `z² − 1` by an estimate of its variance, `β* − 1`, rather than the Gaussian value 2, so heavy tails widen it far less.** Unlike Brown, Durbin, and Evans' cumulative ratio `s_r`, `cusum_sq` sums `z² − 1` divided by the square root of `β* − 1`. Here `β*` is the kurtosis of `z` read at 4× memory, so that a variance jump does not hide inside its own denominator. The kurtosis is scale-free, `b₂ = m₄ / m₂²` from the weighted second and fourth moments of `z`, so a change of scale does not move it. Under Gaussian residuals `b₂` is independent of the size of `z` (Basu's theorem). Over `K` rows of Kish size it has mean `3K / (K + 2)` and variance `24K(K − 1) / ((K + 2)²(K + 4)(K + 6))`. The corrected `β̂ = b₂ (K + 2) / K` has mean exactly 3 and variance `V = 24(K − 1) / ((K + 4)(K + 6))`. `cusum_sq` shrinks it toward 3 by `δ = min(1, V / (β̂ − 3)²)`: `β* = 3 + (1 − δ)(β̂ − 3)`. A kurtosis within one null standard error of 3 is read as 3, and a measured one enters wholly as `K` grows. At one row `β̂` is exactly 3, and `β* − 1` is never below `min(2, 2/K)`, so the statistic is never withheld for its kurtosis.
 
-| noise | dividing by 2 (finite memory) | dividing by `E[z⁴] − 1` (finite memory) | dividing by 2 (run once) | dividing by `E[z⁴] − 1` (run once) |
-|---|---:|---:|---:|---:|
-| Student-t (3 to 5 df) | 11% to 33% | 4.7% to 5.5% | 28% to 53% | 2.5% to 7.5% |
-| Gaussian | | 6.3% | | 2.5% |
+No estimate learns a kurtosis of 9 (Student-t with 5 df) from a few dozen rows, so heavy tails still cost false alarms while the 4× memory is young. On 8,000 simulated streams under a half-life of 200, the share past `1.96` read (young: the 150 rows after the first `z`; late: rows 300 to 400):
+
+| noise | young | late |
+|---|---:|---:|
+| Gaussian | 4.8% | 5.0% |
+| Student-t (5 df) | 7.9% | 6.2% |
+
+Dividing by the raw fourth moment `E[z⁴] − 1` instead read 6.1% and 4.7% on Gaussian streams, but left a noise doubled 30 rows into a stream past `+3` twenty rows on in none of 10,000 streams, where `β*` finds it in 39%.
 
 **Under finite memory, `cusum` acts as an exponentially weighted moving sum** — the exponential analog of Chu, Hornik, and Kuan's (1995) rectangular MOSUM.
 
@@ -294,9 +298,9 @@ Here `ω` is each row's weight decayed at `breaks_half_life` (defaulting to the 
 | statistic | unadjusted spread | adjusted by variance share |
 |---|---:|---:|
 | `cusum` | 0.48 to 0.94 | 1.03 to 1.06 |
-| `cusum_sq` | 0.72 to 0.79 | 0.98 to 1.26 |
+| `cusum_sq` | 0.72 to 0.79 | 0.96 to 1.09 |
 
-The widest `cusum_sq` readings (`1.26`) occur right after activation while `m₄` still rests on only a handful of rows.
+The widest `cusum_sq` readings occur right after activation while its kurtosis still rests on only a handful of rows.
 
 **Early in a diagnostic's life, its variance share starts near 1 and decays smoothly toward its steady-state limit.** When diagnostics start at 95% of steady state, the fit's residuals are already stationary, but a fresh sum of just a few residuals experiences little cancellation yet. After elapsed time $T$ ($x = T \ln 2 / h$), the exact finite-time variance share for `cusum` next to an exponential fit is:
 
@@ -304,7 +308,7 @@ $$
 r(x) = \frac{h_{\text{fit}}}{h_{\text{fit}} + h} + \frac{2 h}{h_{\text{fit}} + h} \cdot \frac{x\, e^{-(1 + \min(1, \beta)) x}\, F(\lvert 1 - \beta \rvert x)}{1 - e^{-2x}}
 $$
 
-where $\beta = h / h_{\text{fit}}$ and $F(a) = (1 - e^{-a}) / a$. It moves smoothly from `1` on row 1 to $h_{\text{fit}} / (h_{\text{fit}} + h)$ in the limit (using the matching integral under a hard window). For `cusum_sq`, whose scale starts once it reaches 10 Kish rows, the share transitions from `1` to `1/2` as:
+where $\beta = h / h_{\text{fit}}$ and $F(a) = (1 - e^{-a}) / a$. It moves smoothly from `1` on row 1 to $h_{\text{fit}} / (h_{\text{fit}} + h)$ in the limit (using the matching integral under a hard window). For `cusum_sq`, whose scale starts one row before its sums, the share transitions from `1` to `1/2` as:
 
 $$
 r_2 = \frac{1}{2} + \frac{q - D}{1 + q} + \frac{D^2 \ln(N / D)}{1 - q^2}
@@ -319,7 +323,7 @@ where `q = e^(−x)`, `D` is the scale's lead ahead of the sum, and `N = D + 1 �
 | `cusum_sq`, steady-state share | 11% to 16% | 5.0% to 15% | 4.9% to 5.2% |
 | `cusum_sq`, fill-adjusted share | 6.2% to 6.7% | 5.0% to 5.2% | 4.8% to 5.0% |
 
-The slight residual excess above 5% during the first 150 rows reflects sampling noise in the young studentizing scale. `quantile` with an intercept absorbs coverage identically and applies the same adjustment. Across 30 clean streams at `q = 0.5`, its `cusum` spread was `1.03`, `1.05`, and `1.09` at memories 50, 200, and 800 (reaching up to `1.25` at `q = 0.9`, memory 800). Because `huber`, `holt`, and gradient models (`sgd`, `pa`, `ftrl`) absorb levels at model-specific paces, they use the unadjusted sum.
+The slight residual excess above 5% during the first 150 rows reflects sampling noise in the young studentizing scale. These figures were measured before `z` was read through Student's t. Under it, simulated Gaussian streams put `cusum_sq` at 4.8% young and 5.0% late. On 200 clean `ewridge` streams in the bank (half-life 50, breaks memory 200), the first 150 rows read 5.6% for `cusum` and 5.1% for `cusum_sq`. `quantile` with an intercept absorbs coverage identically and applies the same adjustment. Across 30 clean streams at `q = 0.5`, its `cusum` spread was `1.03`, `1.06`, and `1.10` at memories 50, 200, and 800 (reaching up to `1.25` at `q = 0.9`, memory 800). Because `huber`, `holt`, and gradient models (`sgd`, `pa`, `ftrl`) absorb levels at model-specific paces, they use the unadjusted sum.
 
 **Under a hard window (`window_size`), `cusum` uses the exact window-absorption formula.** A hard-window fit cancels less residual variance than an exponential fit of the same Kish size. For fit weights $g(y)$ over past lags and $\kappa = \ln 2 / h$:
 
@@ -341,13 +345,13 @@ With an unweighted window of width $W$ and $u = W \ln 2 / h$, this simplifies to
 
 | model | clean `cusum` spread (memory 50 / 200 / 800) | breaks caught by `\|cusum\| > 3` | breaks caught by `break_wald` |
 |---|---|---|---|
-| `ewridge`, `rls`, `lasso`, `kalman` | 1.03-1.04 / 1.05-1.06 / 1.05-1.06 | 100% / 100% / 100% | 93% / 100% / 100% |
-| `quantile` | 1.03 / 1.05 / 1.09 | 100% / 100% / 100% | 93% / 100% / 100% |
+| `ewridge`, `rls`, `lasso`, `kalman` | 1.03 / 1.05-1.06 / 1.05-1.06 | 100% / 100% / 100% | 93% / 100% / 100% |
+| `quantile` | 1.03 / 1.06 / 1.10 | 100% / 100% / 100% | 93% / 100% / 100% |
 | `huber` | 0.95 / 0.81 / 0.62 | 100% / 100% / 100% | 93% / 100% / 100% |
-| `holt` | 0.92 / 0.74 / 0.52 | 80% / 58% / 5% | 20% / 100% / 100% |
-| `ftrl` | 0.77 / 0.53 / 0.39 | 93% / 92% / 48% | 93% / 100% / 100% |
-| `sgd` | 0.78 / 0.55 / 0.37 | 88% / 50% / 0% | 93% / 100% / 100% |
-| `pa` | 0.51 / 0.48 / 0.47 | 0% / 0% / 0% | 93% / 100% / 100% |
+| `holt` | 0.91 / 0.74 / 0.51 | 78% / 53% / 5% | 20% / 100% / 100% |
+| `ftrl` | 0.77 / 0.53 / 0.39 | 93% / 92% / 50% | 93% / 100% / 100% |
+| `sgd` | 0.78 / 0.55 / 0.37 | 87% / 47% / 0% | 93% / 100% / 100% |
+| `pa` | 0.50 / 0.48 / 0.47 | 0% / 0% / 0% | 93% / 100% / 100% |
 
 Because `break_wald` fits directly on raw features and targets (or level alone on `holt`), its detection power is identical across model families. By contrast, `|cusum| > 3` catches 0% of breaks on `pa` and drops to 0% at memory 800 on `sgd`. On clean streams, `|cusum| > 3` stayed at or below `0.6%` across all models and `break_wald` stayed at or below `0.01%`. (`calibration_wald` at `chi2(2)`'s 0.01% cutoff caught zero breaks on `sgd` and `ftrl`, while firing on every clean row of uncalibrated `pa`.)
 
@@ -355,8 +359,8 @@ Because `break_wald` fits directly on raw features and targets (or level alone o
 
 | flag | target breaks caught | median delay | false-alarm rate (no break) |
 |---|---|---:|---:|
-| `\|cusum\| > 3` | 100% of intercept breaks | 66 rows | 0.28% |
-| `\|cusum_sq\| > 3` | 100% of variance breaks | 20 rows | 0.28% |
+| `\|cusum\| > 3` | 100% of intercept breaks | 67 rows | 0.27% |
+| `\|cusum_sq\| > 3` | 100% of variance breaks | 17 rows | 0.28% |
 | `break_wald > 21.1` (`chi2(3)` 0.01% cutoff) | 100% of slope breaks | 55 rows | 0.011% |
 
 A standard normal exceeds `3` on `0.27%` of draws. Without the null-share adjustment, `cusum` and `cusum_sq` fired on only `0.002%` and `0.011%` of clean rows, delaying intercept detection to 96 rows (while variance stayed at 20 rows).
@@ -373,7 +377,7 @@ The variance sums outer products of `(A_f ω_f − A_s ω_s) z`, which sum again
 
 Using the exact variance also avoids false alarms when feature volatility changes without any coefficient break. A shortcut reusing the slow Gram alone triggered `break_wald > 21.1` on 85% of 100 clean streams after a 10× drop in feature spread, whereas the exact variance triggered on 0%. On clean streams, `break_wald` crossed `chi2(3)`'s 5% threshold on `4.5%` to `5.0%` of rows. On persistent AR(1) features at `0.99` and `0.999`, it crossed on `3.4%` and `3.1%` (means `2.9` and `2.7` vs. `3`); with 20 features at `half_life=20`, its mean was `20.7` (vs. `chi2(21)`'s `21`).
 
-**CUSUM cannot see a slope break on a zero-mean feature.** Under a new slope, old-model residuals equal `(b_new − b_old) · x + noise`, which still has mean zero whenever `x` is centered. On 1,000 run-once streams where `x0`'s slope jumped by `0.5` at row 1,500, CUSUM crossed on `6.5%` of streams — within one standard error of its `6.0%` clean rate. Use `break_wald` for slope shifts on decaying fits (it is null when run once).
+**CUSUM cannot see a slope break on a zero-mean feature.** Under a new slope, old-model residuals equal `(b_new − b_old) · x + noise`, which still has mean zero whenever `x` is centered. On 1,000 run-once streams where `x0`'s slope jumped by `0.5` at row 1,500, CUSUM crossed on `6.4%` of streams — within one standard error of its `6.0%` clean rate. Use `break_wald` for slope shifts on decaying fits (it is null when run once).
 
 **`drift` (Page-Hinkley) detects sustained increases in error level, not slope shifts.** Because it scales by adaptive `sigma`, a variance shift gets absorbed within one half-life: at `half_life=200` it caught only `1.5%` of variance breaks across 200 streams and zero slope breaks. False-alarm rates depend strongly on residual kurtosis ([Are its tails heavy?](#are-its-tails-heavy)). Like `sigma`, `drift` folds residuals even on rows withheld by readiness gates so that `drift_action="reset"` never hides a break immediately after a reset.
 
@@ -391,12 +395,12 @@ DDM and EDDM require `error_above` (the `|resid|` cutoff defining an error, in t
 
 | planted break | flag | streams flagged | median delay |
 |---|---|---:|---:|
-| noise doubled | `\|cusum_sq\| > 3` | 100% | 20 rows |
-| noise doubled | `\|cusum\| > 3` | 50% | 174 rows |
+| noise doubled | `\|cusum_sq\| > 3` | 100% | 17 rows |
+| noise doubled | `\|cusum\| > 3` | 49% | 169 rows |
 | noise doubled | `break_wald > 21.1` | 17% | 205 rows |
 | slope moved | `break_wald > 21.1` | 100% | 55 rows |
-| slope moved | `\|cusum\| > 3` | 25% | 204 rows |
-| slope moved | `\|cusum_sq\| > 3` | 90% | 74 rows |
+| slope moved | `\|cusum\| > 3` | 24% | 207 rows |
+| slope moved | `\|cusum_sq\| > 3` | 95% | 63 rows |
 
 ## Can its t be trusted?
 
@@ -533,16 +537,16 @@ On an `h`-row forward target against a persistent feature, true coefficient spre
 | Student-t (4 df) | 8.8 | 0.8 | 0.1 | 0 | 0 |
 | Student-t (3 df) | 30 | 5.6 | 1.6 | 0.3 | 0.1 |
 
-**`cusum_sq` adapts to tail weight automatically.** Instead of assuming the Gaussian variance `2` for `z²`, it divides by measured `E[z⁴] − 1` (equal to `2 + κ` under excess kurtosis `κ`). Across the same 200 streams, comparing rheon's output against a manual rebuild dividing by `2` (verified against `studentized` within `1e-11`) shows the false-alarm share for `|cusum_sq| > 3`:
+**`cusum_sq` adapts to tail weight, though not fully.** Instead of assuming the Gaussian variance `2` for `z²`, it divides by `β* − 1`, the shrunk kurtosis less one (`2 + κ` under excess kurtosis `κ`, once measured). Across the same 200 streams, comparing rheon's output against a manual rebuild dividing by `2` (verified against `studentized` within `1e-11`) shows the false-alarm share for `|cusum_sq| > 3`:
 
-| noise | dividing by `E[z⁴] − 1` | dividing by 2 |
+| noise | dividing by `β* − 1` | dividing by 2 |
 |---|---:|---:|
-| Gaussian | 0.28% | 0.35% |
-| Student-t (5 df) | 0.54% | 8.4% |
-| Student-t (4 df) | 0.73% | 15% |
-| Student-t (3 df) | 0.99% | 31% |
+| Gaussian | 0.28% | 0.28% |
+| Student-t (5 df) | 0.65% | 7.5% |
+| Student-t (4 df) | 0.99% | 14% |
+| Student-t (3 df) | 1.75% | 30% |
 
-On those same streams, `|cusum| > 3` stayed between `0.28%` and `0.70%`, and `break_wald > 21.1` stayed at or below `0.11%` even at 3 degrees of freedom. The trade-off is power: because squared heavy-tailed residuals are noisy, genuine variance jumps take longer to stand out.
+On those same streams, `|cusum| > 3` stayed between `0.27%` and `0.49%`, and `break_wald > 21.1` stayed at or below `0.11%` even at 3 degrees of freedom. The trade-off is power: because squared heavy-tailed residuals are noisy, genuine variance jumps take longer to stand out.
 
 **Average finite-memory kurtosis over a long stable period before reading the table.** For distributions with infinite fourth moment (such as Student-t(3)), point-in-time kurtosis fluctuates heavily — across those 200 streams its median was `11.5` while its mean was `30`. See [Measure heavy tails](how-to/measure-heavy-tails.md) to measure baseline kurtosis, pick `drift_threshold`, and benchmark detectors across a 3× variance jump.
 

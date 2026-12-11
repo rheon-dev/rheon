@@ -34,6 +34,41 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **`emit_breaks` reads the studentized residual through Student's t, and
+  `cusum_sq` over a shrunk scale-free kurtosis** (Fable's answer of
+  2026-12-11, ANSWERS-4, candidate H; PLAN 596). `studentized` was `v / s`
+  from 10 rows of the spread's Kish size; it is now
+  `z = Phi^-1(F_nu(v / s))` from the first row with a spread, `nu` that
+  spread's Kish size, so a young spread no longer reads past 1.96 more than
+  5% of the time, and the 10-row wait is gone. `cusum_sq` divided by the raw
+  fourth moment `E[z^4] - 1` at four times the memory, which moved with the
+  scale of `z` and, young, hid a doubled noise inside its own denominator;
+  it now divides by `beta* - 1`: the scale-free `b2 = m4 / m2^2` at that
+  memory, corrected to mean 3 for Gaussian `z` at the slow sums' Kish size
+  `K` (`beta = b2 (K + 2) / K`, variance `V = 24 (K - 1) / ((K + 4)
+  (K + 6))`) and shrunk to 3 by `min(1, V / (beta - 3)^2)`. Measured on
+  8,000 simulated streams at a half-life of 200 (share past 1.96, the 150
+  rows after the first `z` / rows 300-400): Gaussian 4.8% / 5.0% (6.1% /
+  4.7% before, Fable's replica); Student's t(5) 7.9% / 6.2% (6.5% / 4.8%
+  before), so heavy tails now cost about a point more young false alarms.
+  A noise doubled at row 30 reads past +3 twenty rows on in 39% of
+  streams, and at row 250 in 47% (none and 17% before). Long streams: past
+  3 on 0.28% of Gaussian rows and 0.65-1.75% on t(5)-t(3) (0.54-0.99%
+  before). The one costly step, the transform, runs once a scored row and
+  slot, about 200 ns on arm64 (`emit_breaks` on a two-feature `ewridge`
+  went from about 840 to 1,050 ns a row); no budget case covers it.
+  *State*: each slot keeps one more number, `sum(w_slow z^2)`; a saved
+  state (2.1.0's included) loads with it seeded from the fourth moment's
+  weight, so `b2` starts at the saved `m4`, and its sums, scale and
+  fourth moment continue under the new `z` from the next row; nothing
+  restarts. A large break's single row now reads its tail through Student's
+  t (a 1,000-sd row at `nu` near 58 is `z` near 24, where it was 1,000),
+  so the CUSUM it feeds no longer stays past 1.96 for the 180 rows after
+  it at a memory of 20. Fifteen numbers of the oracle ledger's
+  `online_diagnostics` grids move past it: new draws of the same sizes
+  and delays, the young `cusum` beside `rls`, `kalman` and `quantile` now
+  4.4-5.8%. Moves: `*.studentized_*`, `*.cusum_*`,
+  `*.cusum_sq_*`, `*.break_wald_*` (under a horizon or a clock ring).
 - **On a clock, the diagnostics read the target's horizon as a span of
   it** (`horizon_span`, default `embargo`; Fable's answer of 2026-12-11,
   Q11; PLAN 538/536). A clocked spec with an `embargo` and no
