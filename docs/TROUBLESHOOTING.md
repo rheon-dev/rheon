@@ -134,6 +134,7 @@ Every `withheld_reason` value appears below in exact gate precedence order, foll
 | `outside_link_range` | `glm` | linear index left valid domain (for example, `<= 0` on inverse/power link, or beyond `±30` on log link) | rescale target by a power of ten or add regularization/clipping |
 | `on_bound` | `sarima` | startup estimate hit a stationarity or invertibility boundary (unit root) | increase differencing order `d` / `D`, or add a constant feature for the mean |
 | `level_collapsed` | `ddsketch` | queried quantile fell inside the collapsed smallest-magnitude bucket at `max_state_bytes` | increase `max_state_bytes` or `relative_accuracy` |
+| `inherited_label_window` | every windowed model under `label_clock` | the bank was loaded from a file an earlier version saved, and its window still holds rows that version kept by their label time (`summary()`'s `label_window_inherited`) | wait: once those rows have left the window, outputs resume as a fresh run's; or refit the bank on its input |
 | `shape_unidentified` / `level_not_converged` | `dist_fit` (`withheld_reason_<t>`) | tail-shape parameter is not yet identified or quantile inversion did not converge | gather more rows or use a lighter-parameter family such as `"normal"` or `"t"` |
 
 Count withheld reasons on any output column and inspect per-group readiness in `bank.summary()`:

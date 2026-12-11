@@ -386,19 +386,15 @@ impl ModelKind {
         }
     }
 
-    /// How old a row may be and still be read by the fit, in clock units:
-    /// the `window_size` of [`Self::fit_window_size`], but `corrchange`'s,
-    /// whose `"window"` kind keeps two windows back to back, so `2 ·
-    /// window_size`, and whose `"monitor"` and `"sequential"` kinds test
-    /// spans of the rows in the order they are learned, which no row's age
-    /// leaves (PLAN 670: a label that comes after its row has left is not
-    /// learned).
+    /// How old a row may be and still be read by the fit, in clock units,
+    /// under `label_clock` (PLAN 670: a label that comes after its row has
+    /// left is not learned): the `window_size` of [`Self::fit_window_size`],
+    /// but `corrchange`'s, whose `"window"` kind keeps two windows back to
+    /// back, so `2 · window_size`. Its `"monitor"` and `"sequential"` kinds
+    /// refuse `label_clock`.
     pub fn fit_window_reach(&self) -> Option<f64> {
         match self {
-            ModelKind::CorrChange { kind, .. } => match kind.as_deref() {
-                Some("window") => self.fit_window_size().map(|w| 2.0 * w.value()),
-                _ => None,
-            },
+            ModelKind::CorrChange { .. } => self.fit_window_size().map(|w| 2.0 * w.value()),
             _ => self.fit_window_size().map(Span::value),
         }
     }

@@ -1469,12 +1469,10 @@ impl EwmMoments {
                 }
             }
             Some(now) => {
-                // In stamp order: a row learned after younger ones (PLAN
-                // 670) goes among them.
-                let b = &mut self.bufs[i];
-                let at = crate::window::stamp_slot(&b.stamps, now);
-                crate::window::insert_run(&mut b.vals, at, [v]);
-                crate::window::insert_run(&mut b.stamps, at, [now]);
+                // In arrival order: a lagged term refuses `label_clock`,
+                // the one way a row could come after a younger one.
+                self.bufs[i].vals.push_back(v);
+                self.bufs[i].stamps.push_back(now);
                 let drop = self.lag_drops(i, now);
                 let b = &mut self.bufs[i];
                 b.vals.drain(..drop);

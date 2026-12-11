@@ -903,7 +903,12 @@ SHARED_FIELDS: list[tuple[str, str, str]] = [
         "`max_state_bytes` with no start; `on_bound` a `sarima` start on a stationarity or "
         "invertibility bound (difference the series, or add a constant feature for its mean); "
         "`level_collapsed` a `ddsketch` level read from the bucket its sketch merged its "
-        "smallest magnitudes into at `max_state_bytes`, or whose tail takes in its weight",
+        "smallest magnitudes into at `max_state_bytes`, or whose tail takes in its weight. "
+        "`inherited_label_window` is the bank's own as well, named before every other: a "
+        "`label_clock` spec with a `window_size`, in a bank loaded from a file an earlier "
+        "version saved, whose window still holds rows that version kept by their label time; "
+        "every field that reads the window is null until they have left it, and from then on "
+        "the window holds what a fresh run's does",
         "where nothing was withheld",
     ),
     (

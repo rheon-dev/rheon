@@ -185,9 +185,24 @@ def explain_spec(spec: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def explain(specs: list[dict[str, Any]]) -> str:
-    """Every spec's block, in spec order, a blank line between."""
-    return "\n\n".join(explain_spec(s) for s in specs)
+#: The line a spec's block ends with while its window holds rows a file of
+#: an earlier version kept by their label time.
+INHERITED_LINE = (
+    "  inherited       this bank was loaded from a file an earlier version saved, whose "
+    "window kept rows by their label time: every field that reads the window is withheld "
+    "(withheld_reason inherited_label_window) until those rows have left it"
+)
+
+
+def explain(specs: list[dict[str, Any]], inherited: list[bool] | None = None) -> str:
+    """Every spec's block, in spec order, a blank line between; a spec whose
+    window still holds rows an earlier version kept by label time
+    (``inherited``) says so."""
+    flags = inherited or [False] * len(specs)
+    return "\n\n".join(
+        explain_spec(s) + ("\n" + INHERITED_LINE if held else "")
+        for s, held in zip(specs, flags, strict=True)
+    )
 
 
 #: The fields ``emit_clocks`` adds, which ``check_lookahead`` turns on to

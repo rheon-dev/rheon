@@ -251,6 +251,20 @@ impl ModelKind {
 }
 
 impl Spec {
+    /// Whether a term of an `ewm_moments` spec has a lagged leg (`x@k`):
+    /// a key that is no feature's name and holds an `@`, read before the
+    /// features are filled in.
+    pub(crate) fn has_moment_lags(&self) -> bool {
+        let ModelKind::EwmMoments { terms, .. } = &self.model else {
+            return false;
+        };
+        terms
+            .0
+            .iter()
+            .flat_map(|(_, legs)| legs.0.iter())
+            .any(|(key, _)| moment_leg_column(&self.features, key) != *key)
+    }
+
     /// Every column the terms of an `ewm_moments` spec read, in the order
     /// they first name them, lags taken off: the features such a spec
     /// fills in when it names none.

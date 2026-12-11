@@ -110,6 +110,11 @@ impl PendingRow {
 /// (task 626).
 pub const HELD_PRIOR_FROM_SCHEMA: u32 = 73;
 
+/// The schema from which a window under `label_clock` keys each row by its
+/// own time (PLAN 670); a file before it keyed it by label time
+/// ([`Stream::inherit_label_window`]).
+pub const ROW_TIME_WINDOW_FROM_SCHEMA: u32 = 73;
+
 /// The loader of a stream saved before [`HELD_PRIOR_FROM_SCHEMA`] under a
 /// column `coef_prior` (rule 5; the user's U3, 2026-12-05): each row it
 /// holds is given no prior of its own, NaN, what a null in the column
@@ -277,6 +282,94 @@ impl RowTime {
         match (self.window, now, row) {
             (Some((w, edge)), Some(now), Some(row)) => edge.has_left(now, row, w),
             _ => false,
+        }
+    }
+}
+
+/// Under `label_clock` and a window, a state of an earlier version (schema
+/// 72 or older), which keyed the window by each learned row's label time:
+/// the newest such stamp, and the window's reach and edge (PLAN 670's
+/// transition, the user, 2026-12-10). Those entries cannot be re-keyed (a
+/// snapshot holds sums, not its rows' times), so while the newest is inside
+/// the window at a read, the outputs that read the window are withheld; once
+/// it has left, every inherited entry has, and the state is this build's
+/// own. The condition itself decides it, never a count of rows.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Inherited {
+    pub(super) newest: Stamp,
+    pub(super) window: f64,
+    pub(super) edge: rheon_core::WindowClosed,
+}
+
+impl Inherited {
+    /// Whether the window read at `now` still holds an inherited entry, by
+    /// the comparison the window trims by.
+    pub(super) fn holds_at(&self, now: Option<Stamp>) -> bool {
+        now.is_some_and(|now| !self.edge.has_left(now, self.newest, self.window))
+    }
+}
+
+impl Stream {
+    /// The stream's inherited window ([`Inherited`]), if it is in its
+    /// transition.
+    pub(super) fn inherited(&self, spec: &Spec) -> Option<Inherited> {
+        let newest = self.persisted.label_inherited?;
+        let (window, edge) = RowTime::of(spec)?.window?;
+        Some(Inherited {
+            newest,
+            window,
+            edge,
+        })
+    }
+
+    /// A stream restored from a file of schema 72 or older: under
+    /// `label_clock` and a window, its models' windows were keyed by label
+    /// time, the newest the stamp of the clock of labels learned at the
+    /// save. A fresh run keys the same rows by their own time, the newest at
+    /// most the newest learned row's arrival stamp (the stream's own clock
+    /// where the file kept none). The later of the two is kept
+    /// ([`Persisted::label_inherited`]): once it has left the window, so has
+    /// every row learned before the save, by either key, and the window
+    /// holds what a fresh run's does.
+    pub fn inherit_label_window(&mut self, spec: &Spec) -> Result<(), String> {
+        if spec.label_clock.is_none() || RowTime::of(spec).and_then(|r| r.window).is_none() {
+            return Ok(());
+        }
+        let Some(learned) = self.persisted.label_learned.as_ref() else {
+            return Ok(());
+        };
+        let cfg = spec.clock_cfg()?;
+        // A step of nothing from a clock's last value: its own stamp.
+        let here = |c: &ClockState| {
+            c.clone()
+                .advance_stamped(&cfg, &self.exact_caps, c.last_clock(), None, true)
+                .stamp
+        };
+        let by_label = here(learned);
+        let by_row = match self.persisted.label_newest {
+            Some((at, _)) => Some(at),
+            None => here(&self.persisted.clock),
+        };
+        self.persisted.label_inherited = match (by_label, by_row) {
+            (Some(a), Some(b)) => Some(if a.cmp_span(b, 0.0) == std::cmp::Ordering::Less {
+                b
+            } else {
+                a
+            }),
+            (a, b) => a.or(b),
+        };
+        Ok(())
+    }
+
+    /// After a fitted chunk whose last read stamp was `last`: the
+    /// transition ends once the newest inherited entry has left the window
+    /// there.
+    pub(super) fn settle_inherited(&mut self, spec: &Spec, last: Option<Stamp>) {
+        if let Some(i) = self.inherited(spec)
+            && last.is_some()
+            && !i.holds_at(last)
+        {
+            self.persisted.label_inherited = None;
         }
     }
 }

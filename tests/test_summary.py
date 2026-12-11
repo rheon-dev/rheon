@@ -54,6 +54,10 @@ SUMMARY_SCHEMA = {
     # Under a delay, the largest age a held row was learned at since the
     # bank was built or loaded (task 672).
     "label_max_age": pl.Float64,
+    # Under `label_clock` with a window, in a bank loaded from an earlier
+    # version's file: whether the window still holds entries it keyed by
+    # label time, its outputs withheld meanwhile (PLAN 670).
+    "label_window_inherited": pl.Boolean,
     # The readiness statistics (docs/WARMUP-AND-CONVERGENCE.md §3).
     "settled_frac": pl.Float64,
     "weight_sum_settled": pl.Float64,

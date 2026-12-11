@@ -2270,6 +2270,7 @@
     labels_dropped: Int64
     labels_outside_window: Int64
     label_max_age: Float64
+    label_window_inherited: Boolean
     settled_frac: Float64
     weight_sum_settled: Float64
     error_inflation: Float64

@@ -537,7 +537,12 @@ releases none. A regression writes, with ``<t>`` a target:
     ``not_identified``, ``scale_ratio_moved``, ``not_separated``,
     ``level_beyond_sample``, ``feature_negative``, ``target_not_positive``,
     ``not_converged``, ``above_max_state_bytes``, ``outside_link_range``,
-    ``on_bound`` or ``level_collapsed``.
+    ``on_bound`` or ``level_collapsed``. One more of the bank's own is
+    named before every other, ``inherited_label_window``: a ``label_clock``
+    spec with a ``window_size``, in a bank loaded from a file an earlier
+    version saved, whose window still holds rows that version kept by their
+    label time. Every field that reads the window is null until they have
+    left it, and from then on the window holds what a fresh run's does.
     ``below_warm_rows`` is the model's own warm-up: the rows ``kmeans``,
     ``hmm`` and ``bocpd`` hold to seed their centres, states or prior from
     (``warm_rows``), a count of rows, where ``min_weight`` is a weight, the

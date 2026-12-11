@@ -85,10 +85,18 @@ NO_DELAY = frozenset({"ar", "vector_ar", "sarima", "garch", "dcc", "audit", "rco
 #: of the newest row learned forward to the row predicted, and those that
 #: multiply each row with the one before it (``realized``,
 #: ``power_variation``), which under ``label_clock`` is the row whose label
-#: came before, not the row before it in time (PLAN 670).
+#: came before, not the row before it in time (PLAN 670), and those that
+#: order rows in learn order: ``spectral``'s blocks and phases, and
+#: ``corrchange``'s default ``"monitor"`` kind (PLAN 670's follow-up, the
+#: user, 2026-12-10). ``corrchange``'s ``"window"`` kind takes it
+#: (``LABEL_CLOCK_AS``).
 NO_LABEL_CLOCK = NO_DELAY | {
-    "hawkes", "hmm", "holt", "kalman", "micro", "realized", "power_variation",
+    "hawkes", "hmm", "holt", "kalman", "micro", "realized", "power_variation", "spectral",
+    "corrchange",
 }  # fmt: skip
+#: A kind refused at its default that takes ``label_clock`` in another form,
+#: and the model keys of that form.
+LABEL_CLOCK_AS: dict[str, dict[str, Any]] = {"corrchange": {"kind": "window", "crit": 1.0}}
 
 KINDS = sorted(MINIMAL)
 #: Model keys that make a kind's fullest spec say something within ``N``
@@ -851,12 +859,11 @@ def test_the_rules_are_stated_where_users_read_them():
 # learned before it in their own order
 
 
-#: The windowed kinds under ``label_clock``, but ``spectral``, whose window
-#: lets go of a block of rows at once, at block bounds a refit draws apart.
-#: ``corrchange`` as its two windows (``kind="window"``): its monitor tests
-#: each span of rows in the order they are learned, as a sequential test
-#: does.
-REFIT_KINDS = sorted(WINDOWED - NO_LABEL_CLOCK - {"spectral"})
+#: The windowed kinds under ``label_clock``. ``corrchange`` as its two
+#: windows (``kind="window"``, ``LABEL_CLOCK_AS``): its monitor and
+#: sequential tests read spans of rows in the order they are learned, and
+#: refuse it.
+REFIT_KINDS = sorted((WINDOWED - NO_LABEL_CLOCK) | set(LABEL_CLOCK_AS))
 #: What a row reports of the rows before it in the order they were learned,
 #: not of the window: how settled its reads have been, the rows since a
 #: flag, and the penalty ``lasso`` selects, which scores each row by the
@@ -910,8 +917,7 @@ def test_t4_a_label_clock_window_reads_the_rows_learned_in_their_own_order(kind,
     come when their row has left it already, and are never learned."""
     df = frame(kind)
     spec = windowed(kind, window)
-    if kind == "corrchange":
-        spec["model"].update(kind="window", crit=1.0)
+    spec["model"].update(LABEL_CLOCK_AS.get(kind, {}))
     got = unnest(fit([delayed(spec, "label_clock")], df))
     plain = delayed(spec, "none")
     checked = 0
@@ -963,7 +969,7 @@ def test_the_summary_counts_the_labels_that_came_after_their_row_left_the_window
             if k in ESSENTIAL
             else [pytest.mark.extended(reason="chunk invariance beyond three kinds")],
         )
-        for k in sorted(WINDOWED - NO_LABEL_CLOCK)
+        for k in sorted((WINDOWED - NO_LABEL_CLOCK) | set(LABEL_CLOCK_AS))
     ],
 )
 @pytest.mark.parametrize("size", [1, 7, 64])
@@ -973,8 +979,7 @@ def test_a_label_clock_window_is_the_same_whatever_the_chunks(kind, size):
     save and a load between two of them, every field to the bit."""
     df = frame(kind)
     spec = delayed(windowed(kind, 7.0), "label_clock")
-    if kind == "corrchange":
-        spec["model"].update(kind="window", crit=1.0)
+    spec["model"].update(LABEL_CLOCK_AS.get(kind, {}))
     one = unnest(fit([spec], df))
     bank = rp.ModelBank([spec], threads=1)
     parts = []

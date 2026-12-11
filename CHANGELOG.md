@@ -90,24 +90,54 @@ functions or window operators, outside the `Moves:` grammar.
   served, its residual still reaches the residual diagnostics, and
   `summary()` counts it in a new column, `labels_outside_window`. Where how
   late a label comes depends on the target, the fit leans toward the
-  targets that come fast, as it does under a `half_life`. A state saved
-  before this release keeps the window it holds, keyed by label time, until
-  those rows leave it, and is this build's own from there (measured on the
-  release probe's window of 40: predictions within 0.38 of `1 + |v|` for
-  its first 40 rows, within 1.5e-14 after). `explain()` no longer lists the
-  window under `label_clock` as a departure. Moves: `ewridge.*`,
+  targets that come fast, as it does under a `half_life`. Under a coarse
+  `snapshot_every` or `max_rows_between_snapshots`, a row learned after
+  younger rows that no snapshot followed takes no snapshot of its own, so
+  no snapshot holds rows younger than its time and none leaves the window
+  early; the window keeps the newest learned row's time to tell, written in
+  its state only while it is past the newest snapshot's (up to 57 bytes a
+  stream). `explain()` no longer lists the window under `label_clock` as a
+  departure. Moves: `ewridge.*`,
   `lasso.*`, `ar.*`, `vector_ar.*`, `ew_cov.*`, `ew_class.*`,
   `marginal.*`, `spectral.*`, `krls.*`, `expectile.*`, `isotonic.*`,
   `ddsketch.*`, `corrchange.*`.
 
-- **`realized`, `power_variation` and a `marginal` with `window_lags=True`
-  refuse `label_clock`** (PLAN 670), naming `embargo` as the way to delay
-  them. Each pairs a row with the rows next to it in the order they are
-  learned (a return with the one before it, a lag with its predecessor), so
-  under labels that come out of row order the pairs would be of rows that
-  were never next to each other. Under one shared delay, `embargo` learns
-  rows in their own order and gives what the spec meant. A spec of 2.1.0
-  with one of these under `label_clock` no longer builds.
+- **A bank saved before this release with a window under `label_clock`
+  withholds the window's outputs until the rows it kept by label time have
+  left** (PLAN 670). Such a file keyed its window by each row's label
+  time, and a window's snapshots hold sums, not the times of the rows in
+  them, so they cannot be keyed again by row time. The bank loads, keeps
+  what it holds and goes on learning every row; while the window still
+  holds a row the earlier version kept, the outputs that read it (the
+  predictions, the residuals and what follows from them, `weight_sum`) are
+  null with `withheld_reason` `inherited_label_window`, `summary()`'s new
+  `label_window_inherited` is true, and `explain()` says why. The check is
+  the window's own: once the later of the newest label time learned and the
+  newest learned row's time at the save is `window_size` old, every row
+  learned before the save has left the window by either time, the
+  transition ends, and from that row on the outputs are a fresh run's of
+  this build (within 1e-12 on the release probe's window of 40, from every
+  release from 1.5.0 to 2.1.0; the transition there is the first 22 rows of
+  200). It costs one time a stream, about 25 to 40 bytes, written only
+  during the transition. Unwindowed `label_clock` banks and `embargo` banks
+  are unaffected.
+
+- **`realized`, `power_variation`, a `marginal` with `window_lags=True`,
+  `ewm_moments` with a lagged term, `corrchange`'s `"monitor"` and
+  `"sequential"` kinds, and `spectral` refuse `label_clock`** (PLAN 670),
+  naming `embargo` as the way to delay them. Under `label_clock` rows are
+  learned in the order their labels come, which is not the order of their
+  own times where the delays differ. Each of these reads that order: the
+  first four pair a row with the one learned before it (a return with the
+  one before it, a lag with its predecessor), so the pairs would be of rows
+  that were never next to each other; `corrchange`'s monitor and
+  sequential tests compare spans of rows in the order they are learned; and
+  `spectral` sums each row at its phase into the block of the clock it
+  falls in, read from the newest row learned. Under one shared delay,
+  `embargo` learns rows in their own order and gives what the spec meant.
+  `ewm_moments` with unlagged terms and `corrchange` with `kind="window"`
+  still take `label_clock`. A spec of 2.1.0 with one of these under
+  `label_clock` no longer builds.
 
 - **A `window_size` no longer than `embargo` is refused when the bank is
   built** (PLAN 687), for every model that takes a window, with a message

@@ -585,6 +585,13 @@ class ModelBank:
           comes once it is ``window_size`` old is never learned.
         - *diagnostics*, *prior_from* and a ``seqtest``'s sides, where set.
 
+        One line reads the bank's state rather than its specs: a
+        ``label_clock`` spec with a ``window_size``, in a bank loaded from a
+        file an earlier version saved, whose window still holds rows that
+        version kept by their label time, says so, and that every field
+        reading the window is withheld (``inherited_label_window``) until
+        those rows have left it.
+
         .. rubric:: Examples
 
         .. code-block:: python
@@ -606,7 +613,13 @@ class ModelBank:
         """
         from rheon._times import explain
 
-        return explain(self._specs)
+        inherited = [
+            bool(self.summary(i)["label_window_inherited"].any())
+            if s.get("label_clock") is not None
+            else False
+            for i, s in enumerate(self._specs)
+        ]
+        return explain(self._specs, inherited)
 
     def check_lookahead(
         self,
@@ -2479,6 +2492,14 @@ class ModelBank:
             the window holds rows by their own clock, not their label time.
             Each still has its served prediction scored by the residual
             diagnostics. 0 on every other spec.
+        ``label_window_inherited``
+            Under ``label_clock`` with a ``window_size``, in a bank loaded
+            from a file an earlier version saved: whether the group's window
+            still holds rows that version kept by their label time, which no
+            file can key again by their own time. While it does, every field
+            that reads the window is withheld, with ``withheld_reason``
+            ``inherited_label_window``; once those rows have left the window
+            it holds what a fresh run's does. False on every other spec.
         ``label_max_age``
             Under ``embargo``, ``label_clock`` or a formula target, the
             largest age at which a held row was learned since the bank was

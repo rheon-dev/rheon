@@ -3213,6 +3213,7 @@ impl Bank {
                         stream.persisted.labels_outside_window,
                     ),
                     label_max_age: stream.label_max_age,
+                    label_inherited: stream.persisted.label_inherited.is_some(),
                     readiness: Some(stream.readiness(&self.specs[spec])),
                     fits: !self.specs[spec].model.reads_every_row(),
                 }
@@ -5349,13 +5350,21 @@ impl Bank {
                         .for_each(crate::checks::Checks::seed_cover);
                 }
                 let gh = crate::stream::draw_group_hash(&bank.specs[si], &key);
-                let stream = Stream::restore_owned_for(&bank.specs[si], gh, st).map_err(|e| {
-                    // The where of every refusal a stream's restore says.
+                // The where of every refusal a stream's restore says.
+                let at = |e: String| {
                     let spec = &bank.specs[si];
                     let group = group_label(spec, &key);
                     let prefix = format!("state file: spec {:?}{group}", spec.name);
                     format!("{prefix}: {e}")
-                })?;
+                };
+                let mut stream = Stream::restore_owned_for(&bank.specs[si], gh, st).map_err(at)?;
+                // Before 73 a window under `label_clock` was keyed by label
+                // time: its outputs are withheld until those entries have
+                // left it (PLAN 670's transition; rule 5's fifty-eighth
+                // exception).
+                if found < crate::stream::ROW_TIME_WINDOW_FROM_SCHEMA {
+                    stream.inherit_label_window(&bank.specs[si]).map_err(at)?;
+                }
                 bank.states[si].insert(key, stream);
             }
         }

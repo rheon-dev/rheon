@@ -270,6 +270,7 @@ impl Stream {
             post: &[],
         });
 
+        let inherited = self.inherited(spec);
         let models = self.models.iter_mut().map(|(_, m)| ModelRef::learn(m));
         let rings = self
             .persisted
@@ -301,6 +302,7 @@ impl Stream {
             ungated_drift: self.persisted.ungated_drift,
             group_hash: self.group_hash,
             held_rows: 0,
+            inherited,
         };
         let mut built = build_instances(
             spec,

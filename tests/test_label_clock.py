@@ -510,6 +510,59 @@ class TestRefusals:
             rp.ModelBank([getattr(rp.spec, builder)("m", **common, **kw, label_clock="avail")])
         rp.ModelBank([getattr(rp.spec, builder)("m", **common, **kw, embargo=3.0)])
 
+    @pytest.mark.parametrize(
+        ("builder", "kw", "what"),
+        [
+            (
+                "ewm_moments",
+                {"terms": {"ac": {"x": 1, "x@1": 1}}, "features": ["x"], "half_life": 10.0},
+                "ewm_moments and a lagged term",
+            ),
+            (
+                "corrchange",
+                {"features": ["x", "y"], "window_rows": 20},
+                'corrchange and kind="monitor"',
+            ),
+            (
+                "corrchange",
+                {"features": ["x", "y"], "window_rows": 20, "kind": "sequential"},
+                'corrchange and kind="sequential"',
+            ),
+            (
+                "spectral",
+                {
+                    "targets": ["y"],
+                    "periods": [8.0, 3.0],
+                    "window_size": 20.0,
+                    "half_life": math.inf,
+                },
+                "spectral",
+            ),
+        ],
+    )
+    def test_a_kind_that_orders_rows_by_when_they_are_learned(self, builder, kw, what):
+        # Under `label_clock` rows are learned in the order their labels
+        # come: a lag pairs a row with the one learned before it, a monitor
+        # tests spans of rows in that order, and `spectral` phases and blocks
+        # them by the newest learned row's clock (PLAN 670's follow-up, the
+        # user, 2026-12-10). `embargo` keeps their order.
+        common = dict(clock="t", gap_cap=5.0)
+        with pytest.raises(
+            ValueError,
+            match=rf"label_clock does not work with {what}, since .*Give embargo in place of "
+            "label_clock",
+        ):
+            rp.ModelBank([getattr(rp.spec, builder)("m", **common, **kw, label_clock="avail")])
+        rp.ModelBank([getattr(rp.spec, builder)("m", **common, **kw, embargo=3.0)])
+        if builder == "ewm_moments":
+            # Unlagged terms take it.
+            plain = {**kw, "terms": {"var": {"x": 2}}}
+            rp.ModelBank([rp.spec.ewm_moments("m", **common, **plain, label_clock="avail")])
+        if builder == "corrchange":
+            # So does its two windows' kind.
+            two = {**kw, "kind": "window", "crit": 1.0}
+            rp.ModelBank([rp.spec.corrchange("m", **common, **two, label_clock="avail")])
+
     def test_a_label_before_its_row(self):
         df = frame(n=50, seed=5).with_columns(avail=pl.col("t") - 1)
         bank = rp.ModelBank([spec()])

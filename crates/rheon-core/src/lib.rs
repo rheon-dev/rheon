@@ -1292,6 +1292,16 @@ pub use window::{
 ///   when it is not 0; past deviations of about `1e77` their fourth powers
 ///   left the doubles for good. A 72 state loads at 0, its sums exactly.
 ///   The form with a power is the case `ew_cov_lw_far`.
+///   Also at 73 (2026-12-10, PLAN 670 follow-up): a window's snapshot ring
+///   (`window::Snapshots`) keeps `newest_learned`, the newest learned row's
+///   stamp, written only while it is newer than the newest snapshot's (under
+///   a coarse cadence; about 46 to 57 bytes with the `emptied` flag written
+///   before it), so a row learned after younger rows keys no snapshot older
+///   than rows already in the ring. A 72 state loads it absent, as an
+///   every-row cadence keeps it. The bank's stream keeps
+///   `label_inherited` beside it for a state of 72 or earlier under
+///   `label_clock` (rheon-polars). The form with it set is the bank case
+///   `bank_label_window`.
 pub const SCHEMA_VERSION: u32 = 73;
 
 /// The default solve cadence of `ewridge`, `lasso`, `huber` and `quantile`

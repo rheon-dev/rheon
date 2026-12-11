@@ -288,7 +288,9 @@ pub use held_rows::{HeldPreds, HeldRows};
 mod drain;
 mod known_clock;
 mod label_delay;
-pub use label_delay::{HELD_PRIOR_FROM_SCHEMA, PendingRow, give_old_held_rows_no_prior};
+pub use label_delay::{
+    HELD_PRIOR_FROM_SCHEMA, PendingRow, ROW_TIME_WINDOW_FROM_SCHEMA, give_old_held_rows_no_prior,
+};
 use label_delay::{LabelRun, held_kind, held_peak};
 
 /// A spec's `embargo` as the release compares the elapsed clock with it
@@ -706,6 +708,17 @@ pub struct Persisted {
     /// is still scored by the residual diagnostics. Not written while 0.
     #[serde(default, skip_serializing_if = "is_zero_u64")]
     pub labels_outside_window: u64,
+    /// Under `label_clock` and a window, in a state loaded from a file of an
+    /// earlier version (schema 72 or older), which keyed the window by each
+    /// row's label time: the newest such stamp, the clock of the labels
+    /// learned at the save. While it is inside the window at a read, the
+    /// window still holds entries keyed by label time, and every output
+    /// that reads the window is withheld (`inherited_label_window`); the
+    /// first fitted chunk whose last read it has left clears it (PLAN 670's
+    /// transition, the user, 2026-12-10). One stamp a stream, about 25 to 40
+    /// bytes, written only during the transition.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label_inherited: Option<Stamp>,
 }
 
 fn is_zero_u64(v: &u64) -> bool {
@@ -1672,6 +1685,7 @@ impl Stream {
                 labels_missing: 0,
                 labels_dropped: 0,
                 labels_outside_window: 0,
+                label_inherited: None,
             },
             min_weight: gate_floors(spec),
             models,
@@ -2929,6 +2943,7 @@ impl Stream {
         // `min_weight` is read by every instance; move it out so the split
         // below can borrow the rest of `self` mutably.
         let min_weight = std::mem::take(&mut self.min_weight);
+        let inherited = self.inherited(spec);
         let models = self.models.iter_mut().map(|(_, m)| ModelRef::learn(m));
         let rings = self
             .persisted
@@ -2960,6 +2975,7 @@ impl Stream {
             ungated_drift: self.persisted.ungated_drift,
             group_hash: self.group_hash,
             held_rows: 0,
+            inherited,
         };
         let mut built = build_instances(
             spec,
@@ -3073,6 +3089,7 @@ impl Stream {
         if trace_on {
             self.read_counter(spec, &traces, &follow.held, &plans);
         }
+        self.settle_inherited(spec, plans.iter().rev().find_map(|p| p.stamp));
 
         // ---- the clocks a row shows (docs/PLAN.md task 152) ----
         // Its own, and the newest row the models had learned from, at a
@@ -3458,6 +3475,7 @@ impl Stream {
         let mut restarted = self.persisted.restarted.clone();
         let mut pending_clock = self.persisted.pending_clock.clone();
         let mut notified = self.persisted.notified.clone();
+        let inherited = self.inherited(spec);
         let diag = Diagnostics {
             resid_var: &mut resid_var,
             resid_w: &mut resid_w,
@@ -3483,6 +3501,7 @@ impl Stream {
             ungated_drift: self.persisted.ungated_drift,
             group_hash: self.group_hash,
             held_rows: self.persisted.pending.len(),
+            inherited,
         };
         // Every row scored sits after every row held now.
         let front_cuts: Vec<Option<f64>> = if self.embargo.is_some() && self.resets_on_drift(spec) {
@@ -3586,6 +3605,9 @@ struct Diagnostics<'a> {
     /// sit past them ([`Instance::held_rows`]). 0 when learning, where each
     /// instance's kept scores count them.
     held_rows: usize,
+    /// Under `label_clock`, a window a state of an earlier version keyed by
+    /// label time, while its entries are inside it ([`Inherited`]).
+    inherited: Option<label_delay::Inherited>,
 }
 
 /// The ranges of features a `marginal` splits its pair work into
@@ -3831,6 +3853,8 @@ struct Instance<'a> {
     score_pred: &'a mut HeldPreds,
     /// [`Diagnostics::held_rows`].
     held_rows: usize,
+    /// [`Diagnostics::inherited`].
+    inherited: Option<label_delay::Inherited>,
     n_slots: usize,
     n_rows: usize,
     o_pred: &'a mut [f64],
@@ -4639,6 +4663,20 @@ fn run_instance(
             }
             reason = REASON_SETTLED;
         }
+        // A window a file of an earlier version keyed by label time, still
+        // inside it at this read (PLAN 670's transition): every output that
+        // reads the window is withheld, its reason named before the others,
+        // and the window's weight with it (below). The model has learned
+        // the row as ever.
+        let inherited_hold = inst.inherited.is_some_and(|i| i.holds_at(plan.stamp));
+        if inherited_hold {
+            keep_ungated(keep, &mut kept, &mut sc.ungated, &step.pred);
+            step.pred.fill(f64::NAN);
+            if is_kalman {
+                run_parts::withhold_kalman_all(&mut step.extra);
+            }
+            reason = REASON_INHERITED;
+        }
         // Whether a "not met" notice may judge the stream yet, and the wait
         // each asks for: a half-life of the learned rows' clock during which
         // its gate withholds every row, past 95% settled ([`withheld_for`]).
@@ -5332,7 +5370,7 @@ fn run_instance(
         }
 
         if emit {
-            inst.o_n_eff[ri] = step.n_eff;
+            inst.o_n_eff[ri] = if inherited_hold { f64::NAN } else { step.n_eff };
             // The weight each target's `min_weight` gate read above, under
             // `emit_target_weight`: its own where the model keeps one, else
             // the shared (docs/PLAN.md task 568). An empty slice, and no
@@ -5343,12 +5381,17 @@ fn run_instance(
                 .enumerate()
             {
                 o[ri] = match step.target_n_eff.get(t_i) {
+                    _ if inherited_hold => f64::NAN,
                     Some(&w) => w,
                     None => step.n_eff,
                 };
             }
             inst.o_settled[ri] = settled;
-            inst.o_reason[ri] = reason;
+            inst.o_reason[ri] = if inherited_hold {
+                REASON_INHERITED
+            } else {
+                reason
+            };
             if has_row_infl && inst.spec.emit_error_inflation {
                 for (slot, r) in sc.row_infl.iter().enumerate().take(n_slots) {
                     inst.o_inflation[slot * n_rows + ri] = *r;

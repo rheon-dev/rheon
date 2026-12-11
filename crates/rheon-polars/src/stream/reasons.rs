@@ -16,7 +16,7 @@ use rheon_core::Reason;
 /// The first three are the stream's own gates, in their precedence when
 /// several apply; the rest are the models' own reasons ([`Reason`]), which
 /// the stream names where no gate of its own withheld the row.
-pub const WITHHELD_REASONS: [&str; 17] = [
+pub const WITHHELD_REASONS: [&str; 18] = [
     "below_min_settled_frac",
     "below_min_weight",
     "above_max_error_inflation",
@@ -34,6 +34,9 @@ pub const WITHHELD_REASONS: [&str; 17] = [
     "outside_link_range",
     "on_bound",
     "level_collapsed",
+    // The stream's own, after the models' (append-only): a window a file
+    // of an earlier version keyed by label time, still inside it.
+    "inherited_label_window",
 ];
 
 /// Every reason any spec can name ([`WITHHELD_REASONS`]): the same for
@@ -45,6 +48,10 @@ pub fn withheld_reasons() -> &'static [&'static str] {
 pub(super) const REASON_SETTLED: u8 = 1;
 pub(super) const REASON_MIN_PERIODS: u8 = 2;
 pub(super) const REASON_INFLATION: u8 = 3;
+/// A window under `label_clock` that still holds entries a state of an
+/// earlier version keyed by label time (PLAN 670, the transition the user
+/// decided 2026-12-10: withhold until they have left).
+pub(super) const REASON_INHERITED: u8 = 18;
 
 /// A model's own reason ([`Reason`]) as its code in [`WITHHELD_REASONS`],
 /// 0 for none.

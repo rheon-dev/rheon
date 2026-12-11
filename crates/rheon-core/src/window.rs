@@ -347,6 +347,7 @@ impl WindowShadow {
                 limit: ring.limit.clone(),
                 next: None,
                 emptied: ring.emptied,
+                newest_learned: ring.newest_learned,
             },
             snapshot,
         }
@@ -786,7 +787,7 @@ impl CutKey {
 /// The oldest, the boundary, is held as the struct a model reads, and every
 /// later one written flat as its numbers ([`Pack`]; the `flat` module's docs),
 /// so a snapshot holds about what [`Footprint`] counts of it.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct Snapshots<S: Pack + Footprint + Clone> {
     /// Clock units of history the window keeps.
     window: f64,
@@ -847,8 +848,64 @@ pub struct Snapshots<S: Pack + Footprint + Clone> {
     /// and the next learned row drops it and is snapshotted whatever the
     /// cadence. Schema 73; absent (`false`) in every ring a read has not
     /// emptied, so an older state reads as it was written.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default)]
     emptied: bool,
+    /// The newest learned row's stamp, where it is newer than the newest
+    /// snapshot's (PLAN 670's follow-up, the user, 2026-12-10): under
+    /// `label_clock` a row can come after rows younger than it that a
+    /// coarse cadence gave no snapshot, and a snapshot keyed by its stamp
+    /// would hold them, so a cut there would drop them before they are a
+    /// window old. Such a row is late ([`Self::next_is_late`]) and takes no
+    /// snapshot. Absent where the newest snapshot is keyed by the newest
+    /// learned row, as on every row of an every-row cadence and of a
+    /// stream learned in its own order that took a snapshot on its last
+    /// row: a stamp, about 30 bytes written. Schema 73; absent in an older
+    /// state, which learned none of its rows late.
+    #[serde(default)]
+    newest_learned: Option<Stamp>,
+}
+
+/// How [`Snapshots`] is written: its fields in order, `emptied` only where
+/// it is set or `newest_learned` follows it, and `newest_learned` only where
+/// it is held. Where a later field is written so is every one before it, so
+/// the positional encoding, which has no names, never reads one in
+/// another's place (as `Kalman`'s rule; `ewcov`'s
+/// `a_window_saved_mid_spacing_resumes_to_the_bit` reads both encodings).
+impl<S: Pack + Footprint + Clone> Serialize for Snapshots<S>
+where
+    Ring<S>: Serialize,
+{
+    fn serialize<Z: serde::Serializer>(&self, z: Z) -> Result<Z::Ok, Z::Error> {
+        use serde::ser::SerializeStruct;
+        struct Spacing(f64);
+        impl Serialize for Spacing {
+            fn serialize<Z: serde::Serializer>(&self, z: Z) -> Result<Z::Ok, Z::Error> {
+                crate::humanfloat::f64_or_tag::serialize(&self.0, z)
+            }
+        }
+        let learned = self.newest_learned.is_some();
+        let emptied = self.emptied || learned;
+        let n = 7 + usize::from(emptied) + usize::from(learned);
+        let mut st = z.serialize_struct("Snapshots", n)?;
+        st.serialize_field("window", &self.window)?;
+        st.serialize_field("every", &self.every)?;
+        st.serialize_field("spacing", &Spacing(self.spacing))?;
+        st.serialize_field("closed", &self.closed)?;
+        st.serialize_field("since", &self.since)?;
+        st.serialize_field("ring", &self.ring)?;
+        st.serialize_field("decay", &self.decay)?;
+        if emptied {
+            st.serialize_field("emptied", &self.emptied)?;
+        } else {
+            st.skip_field("emptied")?;
+        }
+        if learned {
+            st.serialize_field("newest_learned", &self.newest_learned)?;
+        } else {
+            st.skip_field("newest_learned")?;
+        }
+        st.end()
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -962,6 +1019,7 @@ impl<S: Pack + Footprint + Clone> Snapshots<S> {
             limit: Limit::default(),
             next: None,
             emptied: false,
+            newest_learned: None,
         })
     }
 
@@ -1269,6 +1327,7 @@ impl<S: Pack + Footprint + Clone> Snapshots<S> {
             limit: Limit::default(),
             next: None,
             emptied: self.emptied,
+            newest_learned: self.newest_learned,
         };
         match self.inside_at(now).and_then(|i| self.ring.nth_entry(i)) {
             Some(e) => copy.ring.push_back(e),
@@ -1310,6 +1369,7 @@ impl<S: Pack + Footprint + Clone> Snapshots<S> {
             limit,
             next,
             emptied,
+            newest_learned,
         } = into;
         *window = self.window;
         *every = self.every;
@@ -1320,6 +1380,7 @@ impl<S: Pack + Footprint + Clone> Snapshots<S> {
         *limit = Limit::default();
         *next = None;
         *emptied = self.emptied;
+        *newest_learned = self.newest_learned;
         match self.inside_at(now) {
             Some(0) if self.ring.front().is_some() => {
                 if let Some(front) = self.ring.front() {
@@ -1426,25 +1487,48 @@ impl<S: Pack + Footprint + Clone> Snapshots<S> {
         let at = self.next_at(*clock, d_clock);
         self.next = None;
         self.offer(at, make);
+        self.note_learned(at.stamp);
         *clock = at.clock;
         self.trim(at.stamp);
     }
 
+    /// Keep [`Self::newest_learned`] after a row stamped `stamp` is learned
+    /// in its place: the newer of it and the one before, where the newest
+    /// snapshot is older than that.
+    fn note_learned(&mut self, stamp: Stamp) {
+        let newest = match self.newest_learned {
+            Some(n) if n.cmp_span(stamp, 0.0) == Ordering::Greater => n,
+            _ => stamp,
+        };
+        self.newest_learned = self
+            .ring
+            .back_place()
+            .is_none_or(|(_, back)| back.cmp_span(newest, 0.0) == Ordering::Less)
+            .then_some(newest);
+    }
+
     /// Whether the row about to be learned is late (PLAN 670): the stamp
     /// handed for it ([`Self::stamp_next`]) is older than the newest
-    /// snapshot's, as a row learned when a slow label arrives is under
-    /// `label_clock`. Such a row is learned by [`Self::absorb_late`], not
+    /// snapshot's, or than the newest learned row's, as a row learned when
+    /// a slow label arrives is under `label_clock`. Older than the newest
+    /// learned row alone, it overtakes no snapshot: a snapshot keyed by it
+    /// would hold the younger rows learned before it, and a cut there drop
+    /// them early ([`Self::newest_learned`]), so it takes none, and leaves
+    /// with the next snapshot's boundary. Such a row is learned by [`Self::absorb_late`], not
     /// [`Self::learn_decayed`]: a snapshot holds every row strictly older
     /// than its stamp, so the row belongs in every snapshot after it.
     /// Never in a ring a read emptied, whose next row is snapshotted
     /// whatever its stamp.
     #[inline]
     pub fn next_is_late(&self) -> bool {
-        !self.emptied
-            && matches!(
-                (self.next, self.ring.back_place()),
-                (Some(t), Some((_, newest))) if t.cmp_span(newest, 0.0) == Ordering::Less
-            )
+        let Some(t) = self.next.filter(|_| !self.emptied) else {
+            return false;
+        };
+        let older = |s: Stamp| t.cmp_span(s, 0.0) == Ordering::Less;
+        self.ring
+            .back_place()
+            .is_some_and(|(_, newest)| older(newest))
+            || self.newest_learned.is_some_and(older)
     }
 
     /// Learn a late row ([`Self::next_is_late`]) into the snapshots (PLAN
@@ -3058,6 +3142,75 @@ mod tests {
         assert!(!snaps.absorb_late(&[], |n, _| amended.push(*n)));
         assert_eq!(snaps.len(), before, "no snapshot of its own");
         assert_eq!(amended, [2, 4], "the snapshots after it, oldest first");
+    }
+
+    /// A row learned late under a coarse cadence, after younger rows the
+    /// cadence gave no snapshot (PLAN 670's follow-up): every snapshot
+    /// still holds exactly the rows strictly older than its stamp, so no
+    /// cut drops a row its boundary is older than. Snapshots every 4 clock
+    /// units or 3 rows; the rows at 14 and 15 are learned before the one at
+    /// 13, whose row count makes a snapshot due. Keyed at 13, that snapshot
+    /// held 14 and 15, and the read at 22, whose boundary it was, dropped
+    /// them at ages 8 and 7 of a window of 10. Now 13 is late, takes no
+    /// snapshot, and the ring keeps the newest learned row's stamp to know
+    /// it.
+    #[test]
+    fn a_late_row_never_keys_a_snapshot_holding_younger_rows() {
+        let window = 10.0;
+        let cadence = Cadence {
+            spacing: 4.0,
+            rows: 3,
+        };
+        let mut snaps: Snapshots<usize> = Snapshots::with_cadence(window, cadence).unwrap();
+        let mut clock = 0.0;
+        let mut learned: Vec<f64> = Vec::new();
+        let order: Vec<f64> = (0..=12)
+            .chain([14, 15, 13])
+            .chain(16..=30)
+            .map(f64::from)
+            .collect();
+        let mut late_seen = 0;
+        for &t in &order {
+            let st = Stamp::from(t);
+            snaps.stamp_next(st);
+            if snaps.next_is_late() {
+                late_seen += 1;
+                snaps.absorb_late(&[], |n, _| *n += 1);
+            } else {
+                let d = t - learned.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+                let n = learned.len();
+                snaps.learn_decayed(&mut clock, d.max(0.0), &[], || n);
+            }
+            learned.push(t);
+            // Each snapshot holds the rows strictly older than its stamp.
+            for (_, key, _) in snaps.ring.places().collect::<Vec<_>>() {
+                let at = key.since(Stamp::from(0.0));
+                let held = snaps
+                    .ring
+                    .entries()
+                    .find(|e| e.stamp.cmp_span(key, 0.0) == Ordering::Equal)
+                    .map(|e| e.snap)
+                    .unwrap();
+                let older = learned.iter().filter(|&&r| r < at).count();
+                assert_eq!(held, older, "after {t}: the snapshot at {at}");
+            }
+            if t == 15.0 {
+                assert_eq!(
+                    snaps.newest_learned,
+                    Some(Stamp::from(15.0)),
+                    "15 learned past the newest snapshot"
+                );
+            }
+        }
+        assert_eq!(late_seen, 1, "13 is late");
+        // At 22 the window holds every learned row younger than its
+        // boundary, 14 and 15 among them where the boundary is older.
+        snaps.settle(Stamp::from(22.0), clock, || learned.len());
+        let key = snaps.boundary_stamp().unwrap().since(Stamp::from(0.0));
+        let (_, &held) = snaps.boundary().unwrap();
+        let kept = learned.len() - held;
+        assert_eq!(kept, learned.iter().filter(|&&r| r >= key).count());
+        assert!(key > 12.0 && key <= 22.0, "the boundary at {key}");
     }
 
     /// **`truncated`'s bound held at its edge** (docs/PLAN.md task 217; the

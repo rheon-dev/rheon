@@ -2041,11 +2041,15 @@ fn label_run(bytes: &[u8], input: &DataFrame) -> Ran {
 /// into the snapshots younger than it, and a row-keeping one (`krls`) keeps
 /// it among them; under a window of 10 some labels come after their row
 /// has left it, never learned, and counted (`labels_outside_window`, a
-/// count the state keeps only above 0).
+/// count the state keeps only above 0). A third, on a coarse cadence,
+/// learns rows older than the newest learned but newer than the newest
+/// snapshot, and keeps that stamp (`newest_learned`, PLAN 670's
+/// follow-up), written only while it is past the newest snapshot's.
 fn label_window_specs() -> Vec<Spec> {
     [
         r#"{"name": "sums", "model": {"type": "ewridge", "window_size": 10.0}, "targets": ["y"], "features": ["x0", "x1"], "clock": "t", "half_life": 30.0, "gap_cap": 50.0, "weight": "w", "label_clock": "avail", "emit_sigma": true}"#,
         r#"{"name": "rows", "model": {"type": "krls", "window_size": 16.0}, "targets": ["y"], "features": ["x0", "x1"], "clock": "t", "gap_cap": 50.0, "label_clock": "avail"}"#,
+        r#"{"name": "coarse", "model": {"type": "ewridge", "window_size": 10.0, "snapshot_every": 9.0, "max_rows_between_snapshots": 4}, "targets": ["y"], "features": ["x0", "x1"], "clock": "t", "half_life": 30.0, "gap_cap": 50.0, "weight": "w", "label_clock": "avail"}"#,
     ]
     .iter()
     .map(|text| serde_json::from_str(text).unwrap_or_else(|e| panic!("{text}: {e}")))
@@ -2103,6 +2107,10 @@ fn the_label_window_fixture_freezes_its_count() {
             |(p, v)| p.ends_with(".labels_outside_window") && v.as_u64().is_some_and(|n| n > 0)
         ),
         "bank_label_window holds no count above 0"
+    );
+    assert!(
+        all.iter().any(|(p, _)| p.contains(".newest_learned")),
+        "bank_label_window holds no newest_learned stamp"
     );
 }
 
@@ -5584,8 +5592,8 @@ const COV_FIELDS: &[&str] = &["corr_", "cov_"];
 
 /// The columns a frozen frame has gained since a kept schema: `summary()`'s
 /// counts of labels missing and dropped (schema 67, task 341), of labels
-/// that came after their row left the window (PLAN 670), and
-/// `label_max_age` (task 672), which a kept
+/// that came after their row left the window (PLAN 670), `label_max_age`
+/// (task 672) and `label_window_inherited` (PLAN 670's transition), which a kept
 /// fixture's frame was written without. A kept frame takes each from the
 /// current fixture's frame of the same name, where that has it.
 const ADDED_SINCE: &[&str] = &[
@@ -5593,6 +5601,7 @@ const ADDED_SINCE: &[&str] = &[
     "labels_dropped",
     "labels_outside_window",
     "label_max_age",
+    "label_window_inherited",
 ];
 
 /// `want` with a `corrchange` spec's `flag` (and `n_flagged`) null on every

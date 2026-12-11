@@ -660,24 +660,27 @@ DECLARED.update(
 )
 
 
-#: Rule 5's fifty-eighth exception (the user's, 2026-12-10; PLAN 670): under
-#: `label_clock` a window holds a row by its own clock, not its label time.
-#: A file of 2.1.0 or older keyed its window by label time and cannot be
-#: re-keyed (a snapshot holds sums, not its rows' times), so it keeps what it
-#: holds, trimmed as if those stamps were row times, and is this build's own
-#: once every inherited stamp has left the window. Held to this build's own
-#: continuation from both halves: the fields that read the window
-#: (`LABEL_WINDOW_FIT`) within the bound here, relative to ``1 + |v|``, on a
-#: leading run of rows and within `GOLDEN` after it; every other field to
-#: `GOLDEN` (`settled_frac` of 2.0.0 and older within `ZERO_WEIGHT_WITHIN`,
-#: that exception's). Measured on macOS arm64, 2026-12-10, over 1.5.0 (the
-#: first with `label_clock`) to 2.1.0: 0.38 in `pred_y`, 0.24 in `resid_y`,
-#: 0.31 in `weight_sum`, all on rows 1 to 40 of the 200; 1.5e-14 after. A
-#: release's own continuation keeps its label-time window for good, so it
-#: is no reference here (0.88 in `pred_y` at the stream's end).
-LABEL_WINDOW: dict[str, float] = {"ridge_label_window": 0.40}
+#: Rule 5's fifty-eighth exception (the user's, 2026-12-10; PLAN 670, its
+#: transition decided the same day: withhold): under `label_clock` a window
+#: holds a row by its own clock, not its label time. A file of 2.1.0 or older
+#: keyed its window by label time and cannot be re-keyed (a snapshot holds
+#: sums, not its rows' times), so it keeps what it holds, and while the window
+#: still holds an inherited entry every field that reads the window
+#: (`LABEL_WINDOW_FIT`) is withheld, null or NaN, with the reason
+#: `LABEL_WINDOW_REASON`. Once the newest inherited stamp has left the window
+#: the state is this build's own: every field within `GOLDEN` of this build's
+#: own continuation from both halves. The fields that read no window are within
+#: `GOLDEN` throughout (`settled_frac` of 2.0.0 and older within
+#: `ZERO_WEIGHT_WITHIN`, that exception's), but `withheld_reason`, which names
+#: the transition on its rows. The transition is a leading run of rows, by the
+#: window's 40 clock units well short of a quarter of the stream. A release's
+#: own continuation keeps its label-time window for good, so it is no
+#: reference here (0.88 in `pred_y` at the stream's end).
+LABEL_WINDOW: frozenset[str] = frozenset({"ridge_label_window"})
 #: The fields of a `LABEL_WINDOW` spec that read its window, by prefix.
 LABEL_WINDOW_FIT = ("pred_", "resid_", "weight_sum")
+#: The reason a transition's rows are withheld with.
+LABEL_WINDOW_REASON = "inherited_label_window"
 DECLARED.update(
     {
         (name, "2.1.0"): "the next release, Changed: under `label_clock` a window holds "
@@ -687,17 +690,46 @@ DECLARED.update(
 )
 
 
+def _withheld_float(series: pl.Series) -> np.ndarray:
+    """Each row of a float column or float list: whether it is null or NaN
+    throughout."""
+    out = np.zeros(series.len(), dtype=bool)
+    for i, v in enumerate(series.to_list()):
+        if v is None:
+            out[i] = True
+            continue
+        flat = np.array(_flatten(v if isinstance(v, list) else [v]), dtype=float)
+        out[i] = bool(np.isnan(flat).all())
+    return out
+
+
 def _label_window(mine: pl.DataFrame, ours: pl.DataFrame, name: str, version: str) -> list[str]:
     """A released `label_clock` file's rows against this build's own
-    continuation (`LABEL_WINDOW`): the window's fields within the bound on a
-    leading run of rows and within `GOLDEN` after it, every other field
-    within `GOLDEN`."""
+    continuation (`LABEL_WINDOW`): withheld, with its reason, on a leading
+    run of rows, the window's fields null there; every field within `GOLDEN`
+    after it, and every field that reads no window within `GOLDEN`
+    throughout."""
     mine, ours = _plain(mine), _plain(ours)
     out = []
-    bound = LABEL_WINDOW[name]
-    run = 0
+    reasons = [c for c in mine.columns if c.split(".", 1)[-1] == "withheld_reason"]
+    if not reasons:
+        return [f"{name}: no withheld_reason column"]
+    held = (mine[reasons[0]] == LABEL_WINDOW_REASON).fill_null(False).to_numpy()
+    # The transition: each group's rows up to its last withheld one, so the
+    # rows through the stream's last withheld row (a group's own may end
+    # sooner, and match this build's own from there).
+    run = int(np.flatnonzero(held)[-1]) + 1 if held.any() else 0
+    if run == 0:
+        out.append(f"{name}: no row withheld, so nothing was inherited")
+    elif run >= mine.height // 4:
+        out.append(f"{name}: the transition runs to row {run}")
     for c in ours.columns:
         field = c.split(".", 1)[-1]
+        if field == "withheld_reason":
+            same = mine[c].eq_missing(ours[c]).to_numpy() | held
+            if not same.all():
+                out.append(f"{c} parts from this build's own off the withheld rows")
+            continue
         if not (ours[c].dtype.is_float() or isinstance(ours[c].dtype, pl.List)):
             if not mine[c].equals(ours[c]):
                 out.append(f"{c} parts from this build's own")
@@ -711,16 +743,16 @@ def _label_window(mine: pl.DataFrame, ours: pl.DataFrame, name: str, version: st
             if gap.max() > GOLDEN:
                 out.append(f"{c} parts by {gap.max():.1e}, a field that reads no window")
             continue
-        if gap.max() > bound:
-            out.append(f"{c} parts by {gap.max():.1e}, over {bound}")
-        past = np.flatnonzero(gap > GOLDEN)
-        run = max(run, int(past[-1]) + 1 if past.size else 0)
-    # The inherited stamps leave the window within its 40 clock units: a
-    # run at the stream's start, well short of the stream.
-    if run == 0:
-        out.append(f"{name}: no row parts, so nothing was inherited")
-    elif run >= mine.height // 4:
-        out.append(f"{name}: the window parts from this build's own up to row {run}")
+        # A row of the transition is withheld, or its group's transition
+        # has ended and it is this build's own.
+        bad = (~_withheld_float(mine[c]) & (gap > GOLDEN))[:run]
+        if held.any() and not _withheld_float(mine[c])[held].all():
+            out.append(f"{c} is not withheld on a row withheld as inherited")
+        if bad.any():
+            out.append(f"{c} parts from this build's own on row {int(np.flatnonzero(bad)[0])}")
+        after = gap[run:]
+        if after.size and after.max() > GOLDEN:
+            out.append(f"{c} parts by {after.max():.1e} after the transition")
     return out
 
 
@@ -1342,7 +1374,16 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
     for name in names:
         specs = [built[r] for r in work[name]] + [built[name]]
         bank = rp.ModelBank.load(states / f"{name}.state", specs=specs)
+        if name in LABEL_WINDOW and _version(version) <= _version("2.1.0"):
+            # The transition is in the state as loaded, and said.
+            assert bank.summary(name)["label_window_inherited"].any(), (name, version)
+            assert "inherited_label_window" in bank.explain(), (name, version)
         got = {"rows": bank.fit_predict(second).select(name), **probe.tables(bank, name)}
+        if name in LABEL_WINDOW and _version(version) <= _version("2.1.0"):
+            # Ended by the stream's end, and saved so.
+            assert not bank.summary(name)["label_window_inherited"].any(), (name, version)
+            again = rp.ModelBank.load_bytes(bank.save_bytes())
+            assert "inherited_label_window" not in again.explain(), (name, version)
         # The young sums moved after 1.3.0 (below): a later release's file
         # reads them as this build does, and a diagnosed spec of it moved by
         # another entry is held by that entry's bound alone.

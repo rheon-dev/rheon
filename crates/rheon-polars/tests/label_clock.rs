@@ -48,7 +48,8 @@ const KINDS: &[(&str, &str, &str)] = &[
     ),
     (
         "corrchange",
-        r#"{"type": "corrchange", "kind": "monitor", "window_rows": 20, "alpha": 0.05}"#,
+        // The window kind: monitor and sequential refuse `label_clock`.
+        r#"{"type": "corrchange", "kind": "window", "window_rows": 20, "crit": 1.0}"#,
         r#""targets": ["x0"], "features": ["x0", "x1"]"#,
     ),
     (
@@ -889,6 +890,24 @@ fn every_refusal_beside_it_names_the_setting_and_the_remedy() {
         (
             r#""model": {"type": "kalman"}, "label_clock": "avail""#,
             "label_clock does not work with kalman",
+        ),
+        // The kinds that pair or order rows in learn order (PLAN 670's
+        // follow-up, the user, 2026-12-10).
+        (
+            r#""model": {"type": "spectral", "periods": [8.0, 3.0]}, "label_clock": "avail""#,
+            "label_clock does not work with spectral, since",
+        ),
+        (
+            r#""model": {"type": "ewm_moments", "terms": {"ac": {"x0": 1, "x0@1": 1}}}, "label_clock": "avail""#,
+            "label_clock does not work with ewm_moments and a lagged term, since",
+        ),
+        (
+            r#""model": {"type": "corrchange", "window_rows": 20}, "label_clock": "avail""#,
+            "label_clock does not work with corrchange and kind=\"monitor\", since",
+        ),
+        (
+            r#""model": {"type": "corrchange", "kind": "sequential", "window_rows": 20}, "label_clock": "avail""#,
+            "label_clock does not work with corrchange and kind=\"sequential\", since",
         ),
         (
             r#""model": {"type": "ewridge"}, "label_clock": "t""#,

@@ -232,6 +232,22 @@ impl Spec {
                 window_lags: Some(true),
                 ..
             } => Some("marginal's window_lags pair each row with the rows before it"),
+            // The user, 2026-12-10 (PLAN 670's follow-up): a lagged leg
+            // pairs a row with the one at its lag before it, and
+            // `corrchange`'s monitor and sequential tests read spans of
+            // the rows in the order they are learned.
+            ModelKind::EwmMoments { .. } if self.has_moment_lags() => {
+                Some("ewm_moments' lagged terms pair each row with the row at its lag before it")
+            }
+            ModelKind::CorrChange { kind, .. } if kind.as_deref() != Some("window") => Some(
+                "corrchange's monitor and sequential tests compare spans of rows in the order \
+                 they are learned",
+            ),
+            // Its blocks are spans of the clock, and its phases read the
+            // clock of the newest row learned.
+            ModelKind::Spectral(_) => {
+                Some("spectral sums each row at its phase into the block of the clock it falls in")
+            }
             _ => None,
         };
         if let Some(what) = pairs {
@@ -240,10 +256,14 @@ impl Spec {
                  label_clock rows are learned in the order their labels arrive, which is not \
                  the order of their own times when the delays differ. Give embargo in place of \
                  label_clock for a delay that is the same for every row.",
-                if matches!(self.model, ModelKind::Marginal { .. }) {
-                    "marginal and window_lags=True"
-                } else {
-                    self.model.kind_name()
+                match &self.model {
+                    ModelKind::Marginal { .. } => "marginal and window_lags=True",
+                    ModelKind::EwmMoments { .. } => "ewm_moments and a lagged term",
+                    ModelKind::CorrChange { kind, .. } => match kind.as_deref() {
+                        Some("sequential") => "corrchange and kind=\"sequential\"",
+                        _ => "corrchange and kind=\"monitor\"",
+                    },
+                    _ => self.model.kind_name(),
                 }
             ));
         }
