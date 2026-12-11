@@ -334,6 +334,19 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
             };
             let con = crate::spec::ewridge_bounds(spec.k(), coef_min, coef_max, *coef_sum);
             let has_bounds = con.is_some();
+            // The identification rule (PLAN 538 Q6): each row judged by its
+            // own leverage, at the noise gate's limit and never below its
+            // default, in place of a floor of a weight per coefficient. Not
+            // under bounds, whose fit keeps no unconstrained inverse, nor
+            // under a hierarchical prior, which identifies every direction
+            // from the parent. On under `window_size` alone, where rank can
+            // be lost at any row; on every `ewridge` it cost 31% to 115% a
+            // row (k = 5 to 50, measured 2026-12-11), and whether to pay it
+            // there is the user's.
+            let identify = (!has_bounds && prior_weight.is_none() && window.is_some()).then(|| {
+                spec.max_error_inflation_or_default()
+                    .max(std::f64::consts::SQRT_2)
+            });
             let cfg = EwRidgeCfg {
                 n_features: spec.k(),
                 n_targets: spec.m(),
@@ -364,6 +377,7 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
                 // row 0). An explicit value is the user's, above or below that.
                 min_weight: match spec.min_weight {
                     Some(_) => spec.min_periods_or_default(),
+                    None if identify.is_some() => 0.0,
                     None if prior_weight.is_some() && !has_bounds => 0.0,
                     None => (spec.k() + usize::from(spec.fit_intercept)) as f64,
                 },
@@ -396,6 +410,7 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
             // So does the breaks' studentized residual (task 221 (b)).
             // Bounded fits keep no unconstrained Gram inverse.
             m.set_keep_factor(!has_bounds && (spec.emit_se_coef || spec.reads_row_inflation()));
+            m.set_identify_limit(identify);
             // Each target's own threshold, for its own first solve (task
             // 195, S9b); left out, every target's is the model's.
             // And `min_weight` withholds the output alone: the model's own

@@ -153,6 +153,7 @@ impl EwRidge {
                 intercept_weight: (centred && inc_int).then_some(0.0),
                 edf0: Some(0.0),
                 lam_intercept: None,
+                flat: Vec::new(),
             });
         }
 
@@ -342,6 +343,7 @@ impl EwRidge {
             intercept_weight: inc_int.then_some(w_ratio),
             edf0: Some(edf0),
             lam_intercept: None,
+            flat: Vec::new(),
         })
     }
 
@@ -570,6 +572,7 @@ impl EwRidge {
             intercept_weight: inc_int.then_some(w_ratio),
             edf0: Some(if inc_int { w_ratio } else { 1.0 }),
             lam_intercept: None,
+            flat: Vec::new(),
         })
     }
 
@@ -769,6 +772,7 @@ impl EwRidge {
                 intercept_weight: None,
                 edf0: Some(0.0),
                 lam_intercept: None,
+                flat: Vec::new(),
             });
         }
 
@@ -877,6 +881,7 @@ impl EwRidge {
             intercept_weight: None,
             edf0: Some(0.0),
             lam_intercept: None,
+            flat: Vec::new(),
         })
     }
 

@@ -290,6 +290,7 @@ fn parts_with(back: usize) -> Solved {
         intercept_weight: None,
         edf0: None,
         lam_intercept: None,
+        flat: Vec::new(),
     }
 }
 

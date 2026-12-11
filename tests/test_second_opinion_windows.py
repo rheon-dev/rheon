@@ -107,6 +107,11 @@ class TestEwRidgeIsRollingWLS:
             solve_every=0,
             weight="w",
             min_weight=0.0,
+            # Every row of a full window served, as `RollingWLS` predicts
+            # it: an eight-row window holds rows whose own leverage passes
+            # the noise gate's default (one per coefficient's worth of
+            # estimation variance), which would withhold them.
+            max_error_inflation=float("inf"),
         )
         out = rp.ModelBank([spec]).fit_predict(df)["m"].struct.unnest()
         rows = _rows_inside(window, closed)
@@ -452,3 +457,146 @@ class TestWindowedGaussian:
             # The components a row is read with were refreshed after the row
             # before it, from the same window.
             assert out["pc0_var"][i] == pytest.approx(np.linalg.eigh(cov)[0][-1], rel=1e-9), i
+
+
+def _estimable_rows(n: int, seed: int) -> pl.DataFrame:
+    """Two features whose windows lose a direction and get it back: ``x1 =
+    2·x0`` on rows 20 to 44, with one row at 33 off the line, and ``x1``
+    flat on rows 55 to 74, with one row at 64 off the level. A window of
+    eight rows inside either stretch leaves one direction open; the row that
+    leaves the stretch, and the one off it, lie along that direction."""
+    rng = np.random.default_rng(seed)
+    x = rng.standard_normal((n, 2)) * [1.0, 2.0] + [0.5, -1.0]
+    x[20:45, 1] = 2.0 * x[20:45, 0]
+    x[33, 1] += 1.5
+    x[55:75, 1] = 1.5
+    x[64, 1] = -0.5
+    y = 1.0 + x[:, 0] - 0.5 * x[:, 1] + 0.1 * rng.standard_normal(n)
+    w = rng.uniform(0.5, 2.0, n)
+    return pl.DataFrame({"x0": x[:, 0], "x1": x[:, 1], "y": y, "w": w})
+
+
+class TestEwRidgeServesTheEstimableRows:
+    """A row's prediction is an estimable function of the rows the fit holds
+    exactly when every solution of their least-squares problem gives it the
+    same value (Searle, *Linear Models*, ch. 5). numpy's minimum-norm
+    ``lstsq`` is one solution and ``scipy.linalg.null_space`` spans the
+    rest, so the row is estimable where the prediction moved along the null
+    space stays where it is. ``ewridge`` serves exactly those rows, with
+    ``lstsq``'s prediction, and withholds the rest with the noise gate's
+    reason: the row's own leverage, which an open direction makes as large
+    as one over the ridge, decides it, with no count of rows or weight.
+
+    The gate is set at 50, past every estimable row's ``error_inflation``
+    here (at most 16, measured) and short of every other's (at least 130 at
+    ``ridge = 1e-6``, the ridge's ``sqrt(1 + x_perp^2 / (ridge n))``; past
+    1e5 at ``ridge = 0``, where the solver's jitter stands in for it). At
+    ``ridge = 0`` a window whose two features lie exactly on the line is a
+    singular system, which the conditioning rule withholds whole
+    (``ill_conditioned``) before any row is read."""
+
+    N = 90
+    WINDOW = 8.0
+
+    def _oracle(self, df: pl.DataFrame, rows: int) -> tuple[np.ndarray, np.ndarray]:
+        """Per row, ``lstsq``'s prediction from the ``rows`` rows before it
+        and whether a second solution, moved along the null space, agrees."""
+        from scipy.linalg import null_space
+
+        z = np.column_stack([np.ones(df.height), df.select(["x0", "x1"]).to_numpy()])
+        y, sw = df["y"].to_numpy(), np.sqrt(df["w"].to_numpy())
+        pred = np.full(df.height, np.nan)
+        agree = np.zeros(df.height, dtype=bool)
+        for i in range(1, df.height):
+            lo = max(0, i - rows)
+            a, b = z[lo:i] * sw[lo:i, None], y[lo:i] * sw[lo:i]
+            beta = np.linalg.lstsq(a, b, rcond=None)[0]
+            other = beta + null_space(a).sum(axis=1)
+            pred[i], moved = z[i] @ beta, z[i] @ other
+            agree[i] = abs(moved - pred[i]) <= 1e-6 * (1.0 + abs(pred[i]))
+        return pred, agree
+
+    @pytest.mark.parametrize("ridge", [1e-6, 0.0])
+    def test_served_where_estimable_withheld_where_not(self, ridge):
+        df = _estimable_rows(self.N, 31)
+        spec = rp.spec.ewridge(
+            "m",
+            targets=["y"],
+            features=["x0", "x1"],
+            ridge=ridge,
+            half_life=float("inf"),
+            window_size=self.WINDOW,
+            solve_every=0,
+            weight="w",
+            max_error_inflation=50.0,
+        )
+        out = rp.ModelBank([spec]).fit_predict(df)["m"].struct.unnest()
+        want, agree = self._oracle(df, _rows_inside(self.WINDOW, "right"))
+        got = out["pred_y"].to_numpy()
+        reason = out["withheld_reason"].cast(pl.Utf8).to_list()
+        served = np.isfinite(got)
+        # Both kinds of row occur: the first three, which have fewer rows
+        # than coefficients, and the four that leave a stretch's line.
+        assert np.flatnonzero(~agree).tolist() == [0, 1, 2, 33, 45, 64, 75]
+        assert not served[~agree].any()
+        # A fit withheld whole names its own reason, on any row.
+        whole = "ill_conditioned" if ridge == 0.0 else None
+        assert all(
+            reason[i] in ("above_max_error_inflation", whole) for i in np.flatnonzero(~agree)
+        )
+        held = np.flatnonzero(agree & ~served).tolist()
+        assert all(reason[i] == whole for i in held), held
+        # The ridge's own pull on an estimable row: measured 2026-12-11 at
+        # most 4e-5 at 1e-6 and 3e-11 at 0, relative to 1 + |pred|.
+        ok = agree & served
+        assert ok.sum() > 70
+        err = np.abs(got[ok] - want[ok]) / (1.0 + np.abs(want[ok]))
+        assert err.max() < (1e-9 if ridge == 0.0 else 2e-4), err.max()
+
+
+class TestEwRidgeWithholdsARowItsRowsDoNotIdentify:
+    """The cases the weight floor of one row per coefficient let through,
+    each with no weights or with weights that add up past it: a row that
+    breaks a collinearity, or moves a feature that was flat, is not
+    estimable from the rows before it, and is withheld; ``sigma`` learns
+    nothing from it. Under a window that holds every row, where the rule is
+    on."""
+
+    @staticmethod
+    def _run(df: pl.DataFrame, **kw) -> pl.DataFrame:
+        spec = rp.spec.ewridge(
+            "m",
+            targets=["y"],
+            features=["x0", "x1"],
+            half_life=float("inf"),
+            window_size=100.0,
+            emit_sigma=True,
+            **kw,
+        )
+        return rp.ModelBank([spec]).fit_predict(df)["m"].struct.unnest()
+
+    X0 = [1.0, 2.0, -1.0, 3.0, 0.5, -2.0, 1.5, 2.0]
+
+    @pytest.mark.parametrize("pattern", ["collinear", "flat"])
+    def test_the_row_that_breaks_the_pattern(self, pattern):
+        x0 = np.array(self.X0)
+        x1 = 2.0 * x0 if pattern == "collinear" else np.full(x0.size, 3.0)
+        x1[-1] = -3.0 if pattern == "collinear" else 5.0
+        y = 1.0 + x0 - 0.5 * x1 + 0.01 * np.arange(x0.size)
+        out = self._run(pl.DataFrame({"x0": x0, "x1": x1, "y": y}))
+        assert out["pred_y"][-1] is None
+        assert out["withheld_reason"].cast(pl.Utf8)[-1] == "above_max_error_inflation"
+        # Rows on the pattern are served once their own leverage is under
+        # the gate: here rows 4 and 6 (rows 3 and 5 lie far out on the
+        # line, and read above it).
+        assert out["pred_y"].gather([4, 6]).null_count() == 0
+
+    def test_two_rows_of_weight_two_do_not_identify_three_coefficients(self):
+        df = pl.DataFrame(
+            {"x0": [1.0, 2.0, 3.0, 4.0], "x1": [0.5, -1.0, 2.0, 1.0], "y": [1.0, 2.0, 0.0, 1.0]}
+        ).with_columns(w=pl.Series([2.0, 2.0, 1.0, 1.0]))
+        out = self._run(df, weight="w")
+        assert out["pred_y"][2] is None
+        assert out["withheld_reason"].cast(pl.Utf8)[2] == "above_max_error_inflation"
+        # Nothing was learned from it: the spread has no residual yet.
+        assert out["sigma_y"][3] is None

@@ -34,6 +34,41 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **`ewridge` under `window_size` serves a row only where its rows identify
+  it** (Fable's answer of 2026-12-11, Q6; PLAN 538). The model's own floor,
+  a weight of one per coefficient, let a row through whose prediction its
+  rows do not determine: two rows of weights 1.5 and 2 passed a floor of 3,
+  and a third row off the line through them was predicted from the ridge
+  alone and folded into `sigma`. Each row is now judged by its own leverage
+  `h(x) = (1 + z'(C + ridge I)^-1 z) / n_kish`. The model withholds it where
+  `sqrt(1 + h(x)) >= max(max_error_inflation, sqrt(2))` (`not_identified`),
+  and `sigma` learns nothing from it. The bank's noise gate reads
+  `max(edf / n_kish, h(x))` and names such a row `above_max_error_inflation`.
+  A row that moves a feature the window held constant reads `h = inf`. There
+  is no weight floor under a window any more (the `min_weight` default is 0
+  there). Most rows are decided by an `O(k)` screen, `|z|^2 tr(A^-1)`, and
+  the rest by one triangular solve. Not under bounds or `prior_weight`,
+  which keep the floor.
+  *What moved* (windowed `ewridge` only): high-leverage rows that are
+  estimable are now withheld where `h(x)` passes the limit (8-row windows
+  withhold more); a row that breaks a collinearity or a flat feature is
+  withheld where it was served; the first fit is read from the first row,
+  with earlier rows withheld by `h(x)`, so `sigma` moves on early rows. The
+  `bank` and `bank_label_window` fixtures are regenerated (schema 73 is
+  unreleased). `bank_label_window` at `ridge = 1e-6` and `ridge = 0` no
+  longer moves with the math library's last bits: each row is null in both
+  runs or within 1e-12. Without a window nothing moves.
+  *State*: a windowed `ewridge` keeps each solve's system, `k(k+1)/2 + 3k`
+  floats a fit (k = 20: 10,745 B to 14,799 B without a window's ring; with
+  a 500-row window 2,523,130 B to 2,527,182 B).
+  *Cost* (60,000 rows, `half_life = 1000`, `window_size = 500`, best of
+  five interleaved runs): 441 to 578 ns a row at k = 5, 784 to 1,259 at
+  k = 20, and 2,430 to 4,936 at k = 50. The same rule without a window
+  cost 31% to 115%, so it is not on there.
+  *Saved states*: a 2.1.0 state carries no limit and continues exactly as
+  before, under the weight floor; only a model built by this version takes
+  the rule.
+
 - **`lasso` chooses its penalty by the predictions it served** (Fable's
   answer of 2026-12-10, Q2). Under `embargo` or `label_clock` a row's
   errors are folded into the selection when its label is learned, and they

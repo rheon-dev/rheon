@@ -800,6 +800,13 @@ pub struct EwRidge {
     /// before schema 73. Written only when set.
     #[serde(default)]
     fit_age: Option<crate::FitAge>,
+    /// The identification rule's limit ([`EwRidge::set_identify_limit`]):
+    /// a row whose `sqrt(1 + h(x))` reaches it is withheld as
+    /// `not_identified`, and the model has no floor of weight. `None` in a
+    /// state saved before it, which keeps the floor of a weight per
+    /// coefficient it was saved with. Written only when set.
+    #[serde(default)]
+    identify_limit: Option<f64>,
     // scratch buffers (serialized for simplicity; tiny)
     #[serde(skip)]
     zbuf: Vec<f64>,
@@ -852,7 +859,8 @@ impl Serialize for EwRidge {
             16
         } else {
             15
-        } + usize::from(self.fit_age.is_some());
+        } + usize::from(self.fit_age.is_some())
+            + usize::from(self.identify_limit.is_some());
         let mut st = serializer.serialize_struct("EwRidge", len)?;
         st.serialize_field("cfg", &self.cfg)?;
         st.serialize_field("acc", &self.acc)?;
@@ -881,6 +889,10 @@ impl Serialize for EwRidge {
         // Read by name, so written last and only when set (PLAN 688).
         if let Some(age) = &self.fit_age {
             st.serialize_field("fit_age", age)?;
+        }
+        // Read by name too, written only when set (PLAN 538 Q6).
+        if let Some(limit) = &self.identify_limit {
+            st.serialize_field("identify_limit", limit)?;
         }
         st.end()
     }
@@ -1181,6 +1193,7 @@ impl EwRidge {
             residual_held: ResidualHeld::default(),
             step_prior: StepPrior::default(),
             fit_age: None,
+            identify_limit: None,
             settle_held: settle::SettleHeld::default(),
             cfg,
         })
@@ -1387,6 +1400,7 @@ impl EwRidge {
         out.target_min_weight = template.target_min_weight.clone();
         out.min_weight_output_only = template.min_weight_output_only;
         out.first_period_by_share = template.first_period_by_share;
+        out.identify_limit = template.identify_limit;
         out.solve();
         out
     }
@@ -1437,7 +1451,11 @@ impl EwRidge {
     /// threshold itself otherwise.
     fn capped(&self, threshold: f64) -> f64 {
         if self.min_weight_output_only {
-            let own = if self.cfg.prior_weight.is_some() && self.cfg.constraint.is_none() {
+            // Under the identification rule the model's own floor is no
+            // weight: each row is judged by its own leverage (PLAN 538 Q6).
+            let own = if self.identify_limit.is_some()
+                || (self.cfg.prior_weight.is_some() && self.cfg.constraint.is_none())
+            {
                 0.0
             } else {
                 self.cfg.k_total() as f64
@@ -2355,7 +2373,9 @@ impl EwRidge {
                         sys.centred = solved.centred;
                         sys.scale = solved.scale;
                         sys.inv_diag = CachedInvDiag::default();
+                        sys.trace = CachedTrace::default();
                         sys.intercept_weight = solved.intercept_weight;
+                        sys.flat.clone_from(&solved.flat);
                     }
                     none => {
                         *none = Some(System {
@@ -2366,7 +2386,9 @@ impl EwRidge {
                             centred: solved.centred,
                             scale: solved.scale,
                             inv_diag: CachedInvDiag::default(),
+                            trace: CachedTrace::default(),
                             intercept_weight: solved.intercept_weight,
+                            flat: solved.flat.clone(),
                         });
                     }
                 }
@@ -2943,6 +2965,7 @@ impl EwRidge {
                 intercept_weight: None,
                 edf0: None,
                 lam_intercept: None,
+                flat: zidx.iter().map(|&z| (z, 0.0)).collect(),
             });
         }
         // The lower triangle alone, each entry once; the upper holds what
@@ -2991,6 +3014,15 @@ impl EwRidge {
         mean.resize(kk, 0.0);
         pos.clear();
         pos.extend(cols.iter().copied());
+        // A column through the origin is dropped where every row held 0.
+        let flat = if kk < kc {
+            (0..kc)
+                .filter(|&i| scale[i] <= 0.0)
+                .map(|i| (zidx[i], 0.0))
+                .collect()
+        } else {
+            Vec::new()
+        };
         Some(Solved {
             sol: std::mem::take(out),
             factor: Some(factor),
@@ -3006,6 +3038,7 @@ impl EwRidge {
             intercept_weight: None,
             edf0: None,
             lam_intercept: None,
+            flat,
         })
     }
 
@@ -3362,6 +3395,15 @@ impl EwRidge {
         };
         pos.clear();
         pos.extend(keep.iter().map(|&i| i + 1));
+        let flat = if keep_factor && kk < kf {
+            let mut kept = keep.iter().peekable();
+            (0..kf)
+                .filter(|&i| kept.next_if_eq(&&i).is_none())
+                .map(|i| (zidx[i + 1], cov.mean(zidx[i + 1])))
+                .collect()
+        } else {
+            Vec::new()
+        };
         Some(Solved {
             sol: std::mem::take(out),
             factor,
@@ -3377,6 +3419,7 @@ impl EwRidge {
             intercept_weight: None,
             edf0: None,
             lam_intercept: None,
+            flat,
         })
     }
 
@@ -3911,6 +3954,12 @@ struct Solved {
     /// Distinct diagonal penalty for slot 0 when `ridge_scale` is true and
     /// `prior_include_intercept` is false (before adding jitter).
     lam_intercept: Option<f64>,
+    /// The columns the standardiser dropped, each as its accumulator
+    /// index and the value every row it was solved from held there (its
+    /// mean, centred; 0 through the origin): the directions the fit leaves
+    /// open whatever its ridge, which a row read for its identification
+    /// checks ([`System::flat`]).
+    flat: Vec<(usize, f64)>,
 }
 
 /// The most entries a list of a solve's is kept at between solves: past it
@@ -3995,6 +4044,7 @@ impl Parts {
             intercept_weight: None,
             edf0: None,
             lam_intercept: None,
+            flat: Vec::new(),
         }
     }
 
@@ -4068,6 +4118,8 @@ struct InfluenceBufs {
     /// `A⁻¹ v`.
     qv: Vec<f64>,
     work: QuadWork,
+    /// The identification rule's forward substitution.
+    fw: Vec<f64>,
 }
 
 thread_local! {
@@ -4152,6 +4204,23 @@ impl SolveBufs {
 #[derive(Debug, Default)]
 struct CachedInvDiag(OnceLock<Vec<f64>>);
 
+/// [`CachedInvDiag`]'s twin for `tr(A⁻¹)`: a cache, emptied by a clone and
+/// equal to any other.
+#[derive(Debug, Default)]
+struct CachedTrace(OnceLock<f64>);
+
+impl Clone for CachedTrace {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
+impl PartialEq for CachedTrace {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
 impl Clone for CachedInvDiag {
     fn clone(&self) -> Self {
         Self::default()
@@ -4191,11 +4260,20 @@ struct System {
     scale: f64,
     #[serde(skip)]
     inv_diag: CachedInvDiag,
+    /// `tr(A⁻¹)`, the identification rule's screen, read once a solve.
+    #[serde(skip)]
+    trace: CachedTrace,
     /// Shrunk intercept leverage share `W_j / (W_j + tau)` when a centred
     /// solve pools the intercept under `prior_weight`; omitted when `None`
     /// (`1.0`, preserving pre-existing state bytes).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     intercept_weight: Option<f64>,
+    /// The columns the standardiser dropped as constant, each its
+    /// accumulator index and the value it held ([`Solved::flat`]): a row
+    /// off that value is off the rows' span, which no form against `a`
+    /// sees. Omitted when empty, as it is in every state saved before it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    flat: Vec<(usize, f64)>,
 }
 
 crate::clone_fields!(System {
@@ -4206,7 +4284,9 @@ crate::clone_fields!(System {
     centred,
     scale,
     inv_diag,
-    intercept_weight
+    trace,
+    intercept_weight,
+    flat
 });
 
 /// What the last solve left for the readiness statistics
@@ -4706,8 +4786,14 @@ impl EwRidge {
             }
         }
         out.n_eff = n_eff;
+        if let Some(limit) = self.identify_limit
+            && self.beta.is_some()
+            && limit.is_finite()
+        {
+            self.withhold_unidentified(x, limit, out);
+        }
         if self.evidence.is_some() {
-            out.extra = Some(self.predict_evidence_extra(x, wj, n_eff, m, nc, pred));
+            out.extra = Some(self.predict_evidence_extra(x, wj, n_eff, m, nc, &out.pred));
         } else {
             out.extra = None;
         }
@@ -4833,13 +4919,16 @@ impl EwRidge {
             return true;
         }
         crate::scratch::lend(&INFLUENCE_BUFS, |b| {
-            self.row_inflation_slots(x, m, nc, out, b);
+            self.row_inflation_slots(x, m, nc, out, b, f64::NEG_INFINITY);
         });
         true
     }
 
     /// The slots' `sqrt(1 + h)` of [`Self::row_error_inflation_with_prior_into`],
-    /// in the lists `b` holds between rows.
+    /// in the lists `b` holds between rows: exact wherever it could reach
+    /// `limit`, and below it some value below it, where the identification
+    /// rule's screen clears the row ([`Self::identify_form`]). A row off a
+    /// column the standardiser dropped as constant reads infinite.
     fn row_inflation_slots(
         &self,
         x: &[f64],
@@ -4847,8 +4936,11 @@ impl EwRidge {
         nc: usize,
         out: &mut [f64],
         b: &mut InfluenceBufs,
+        limit: f64,
     ) {
-        let InfluenceBufs { sizes, v, work, .. } = b;
+        let InfluenceBufs {
+            sizes, v, work, fw, ..
+        } = b;
         let means = self.error_sizes_into(sizes);
         if let Some(ev) = &self.evidence {
             for (j, size) in sizes.iter().enumerate().take(m) {
@@ -4887,13 +4979,12 @@ impl EwRidge {
                 let Some((sys, factor, proj)) = self.kept_system(slot) else {
                     continue;
                 };
+                if self.off_flat(sys, x) {
+                    continue;
+                }
                 let int_term = self.row_coords(sys, x, own, v);
                 let q = factor.map_or(0.0, |factor| {
-                    let form = match proj {
-                        Some(p) => p.projected_quad_spd(factor, v),
-                        None => factor.quad_form(v, work),
-                    };
-                    form * sys.scale
+                    Self::identify_form(sys, factor, proj, v, work, fw, n, int_term, limit)
                 });
                 let h = (q + int_term) / n;
                 out[slot] = (1.0 + h).sqrt();
@@ -5029,14 +5120,22 @@ impl OnlineModel for EwRidge {
     /// solve's shares have not been taken and the `edf` bound already puts
     /// the ratio below it, the bound stands in and the `O(k³)` read waits
     /// (docs/PLAN.md task 140).
+    /// Under the identification rule the row's own `sqrt(1 + h(x))` is read
+    /// beside the average, each slot the larger, so a row off the span its
+    /// rows leave open is withheld by the gate as well as by the model
+    /// (PLAN 538 Q6; [`EwRidge::set_identify_limit`]).
     fn error_inflation_gate_into(
         &self,
-        _x: &[f64],
+        x: &[f64],
         _d_clock: f64,
         out: &mut Vec<f64>,
         limit: f64,
     ) -> bool {
-        self.inflation_into(out, limit)
+        let read = self.inflation_into(out, limit);
+        if read {
+            self.fold_row_gate(x, out, limit);
+        }
+        read
     }
 
     /// `sqrt(1 + h(x))` per slot, `h(x)` the row's leverage against the
@@ -5072,6 +5171,7 @@ impl OnlineModel for EwRidge {
                 u,
                 qv,
                 work,
+                ..
             } = bufs;
             let (m, nc, k) = (self.cfg.n_targets, self.cfg.n_combos(), self.cfg.k_total());
             let n_slots = m * nc;
@@ -5773,6 +5873,7 @@ mod bounded;
 mod evidence;
 mod settle;
 pub use evidence::EvidenceCfg;
+mod identify;
 mod prior;
 mod unread;
 
@@ -5809,5 +5910,7 @@ mod prior_leverage_tests;
 #[cfg(test)]
 mod solve_scratch_tests;
 
+#[cfg(test)]
+mod identify_tests;
 #[cfg(test)]
 mod leverage_oracle_tests;

@@ -199,6 +199,7 @@ shows them at work.
     .. code-block:: text
 
         ewridge   sqrt(1 + edf / n_kish)          default sqrt(2)
+                  sqrt(1 + max(edf / n_kish, h(x)))   under window_size
         rls       sqrt(1 + k_total / n_kish)      off unless set
         lasso     sqrt(1 + df / n_kish)           off unless set, per path point
         kalman    sqrt(1 + z' P⁻ z / R)           off unless set, per row
@@ -209,7 +210,11 @@ shows them at work.
     Tibshirani 2007); ``n_kish`` Kish's effective sample size. ``kalman``'s
     is exact and per row: ``P⁻`` the coefficients' covariance carried
     through the row's clock gap, ``R`` the noise, ``obs_var`` or the
-    residual variance, so a row far from the design reads larger. A ratio
+    residual variance, so a row far from the design reads larger.
+    ``ewridge`` under ``window_size`` reads the row's own leverage ``h(x)``
+    beside the average, so a row off the span its rows leave open (a
+    collinearity it breaks, a flat feature it moves) is withheld however many
+    rows came before it (:func:`ewridge`, *Which rows are served*). A ratio
     above 1; ``inf`` switches it off. It reads Kish's count, so uneven
     weights withhold for longer, and adding a feature moves the gate with
     the model.

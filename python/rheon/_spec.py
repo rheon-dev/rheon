@@ -2162,6 +2162,46 @@ def ewridge(
     ``rls`` rotates the design where this model squares it, and loses half
     as many digits to the same design.
 
+    **Which rows are served.** Under ``window_size``, a row's prediction is
+    served only where the rows the fit holds identify it. Where they leave a direction ``v`` open
+    (a window whose features lie on a line, a feature flat across it, fewer
+    rows than coefficients), ``x' beta`` is the same for every solution of
+    the least-squares problem exactly when the row, centred as the fit
+    centres it, lies in the rows' span; off it the prediction carries
+    ``x_perp * beta_v``, and ``beta_v`` is whatever the ridge made it. The
+    row's own leverage tells the two apart:
+
+    .. code-block:: text
+
+        h(x) = (1 + z' (C + ridge I)^-1 z) / n_kish,   z = D^-1 (x - m)
+        withheld where   sqrt(1 + h(x)) >= max(max_error_inflation, sqrt(2))
+
+    with ``C`` the centred Gram the fit was solved from (in correlation form
+    under ``standardize``), ``D`` its scales, ``m`` its means and ``n_kish
+    = (sum w)^2 / sum w^2`` the size of the rows behind it. Off the span
+    ``h`` holds ``x_perp^2 / (ridge * n_kish)``: about ``1e6 * x_perp^2``
+    at the default ridge, and larger still at ``ridge = 0``, where the
+    solver's jitter stands in for the ridge. A row off a feature the
+    standardiser dropped as constant reads ``h = inf``. A ridge of 1, a
+    prior chosen to identify the direction, makes a moderate ``x_perp`` a
+    leverage like any other. The model withholds such a row and learns its
+    residual into no ``sigma``; the noise gate, which reads the row's ``h``
+    beside its average at ``max_error_inflation``, withholds it first, so
+    ``withheld_reason`` reads ``above_max_error_inflation``. There is no floor
+    of rows or weight: two rows of weight 2 identify no third row off the
+    line through them, and eight rows on a line identify every row on it.
+    ``max_error_inflation = inf`` serves every row, as the ridge predicts it.
+    Without a window, under ``coef_min``, ``coef_max`` or ``coef_sum``,
+    whose fit keeps no unconstrained inverse, and under ``prior_weight``,
+    whose parent identifies every direction, the model waits instead for a
+    weight of one per coefficient (``k + 1`` with the intercept), and the
+    noise gate reads the average alone. The rule keeps each solve's system
+    in the state, ``k(k+1)/2 + 3k`` numbers a fit. Reading ``h`` costs
+    ``O(k)`` a slot where the bound
+    ``z'(C + ridge I)^-1 z <= |z|^2 tr((C + ridge I)^-1)`` already clears
+    the limit, and a solve against the kept factor, ``O(k^2)``, where it
+    does not.
+
     **The ridge's two scales.** ``S`` is a weighted mean, so the two
     settings of ``ridge_scale`` mean two different priors. Under ``"sum"`` a
     constant target of 5 reads an intercept of 3.5 at row 20 under
