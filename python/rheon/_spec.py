@@ -2172,8 +2172,8 @@ def ewridge(
     served only where the rows the fit holds identify it. Where they leave a direction ``v`` open
     (a window whose features lie on a line, a feature flat across it, fewer
     rows than coefficients), ``x' beta`` is the same for every solution of
-    the least-squares problem exactly when the row, centred as the fit
-    centres it, lies in the rows' span; off it the prediction carries
+    the least-squares problem exactly when the row, centered as the fit
+    centers it, lies in the rows' span; off it the prediction carries
     ``x_perp * beta_v``, and ``beta_v`` is whatever the ridge made it. The
     row's own leverage tells the two apart:
 
@@ -2182,13 +2182,13 @@ def ewridge(
         h(x) = (1 + z' (C + ridge I)^-1 z) / n_kish,   z = D^-1 (x - m)
         withheld where   sqrt(1 + h(x)) >= max(max_error_inflation, sqrt(2))
 
-    with ``C`` the centred Gram the fit was solved from (in correlation form
+    with ``C`` the centered Gram the fit was solved from (in correlation form
     under ``standardize``), ``D`` its scales, ``m`` its means and ``n_kish
     = (sum w)^2 / sum w^2`` the size of the rows behind it. Off the span
     ``h`` holds ``x_perp^2 / (ridge * n_kish)``: about ``1e6 * x_perp^2``
     at the default ridge, and larger still at ``ridge = 0``, where the
     solver's jitter stands in for the ridge. A row off a feature the
-    standardiser dropped as constant reads ``h = inf``. A ridge of 1, a
+    standardizer dropped as constant reads ``h = inf``. A ridge of 1, a
     prior chosen to identify the direction, makes a moderate ``x_perp`` a
     leverage like any other. The model withholds such a row and learns its
     residual into no ``sigma``; the noise gate, which reads the row's ``h``
