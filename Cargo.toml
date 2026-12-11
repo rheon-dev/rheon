@@ -9,6 +9,8 @@ members = [
     "crates/rheon-bank",
     # The instruction-count cases behind budgets.toml; ships in nothing.
     "crates/rheon-bench",
+    # Tests only: rheon-core's state decoding, compiled once for its tests.
+    "crates/rheon-testkit",
 ]
 
 [workspace.package]
@@ -22,6 +24,7 @@ repository = "https://github.com/rheon-dev/rheon"
 rheon-core = { path = "crates/rheon-core", version = "2.1.0" }
 rheon-polars = { path = "crates/rheon-polars", version = "2.1.0" }
 rheon-bank = { path = "crates/rheon-bank", version = "2.1.0" }
+rheon-testkit = { path = "crates/rheon-testkit", version = "2.1.0" }
 
 # Rust polars is hard-pinned and linked statically into the wheel, so it is
 # fixed at build time; py-polars is a runtime range in pyproject.toml

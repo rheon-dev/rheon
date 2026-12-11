@@ -13,7 +13,7 @@ fn edit_state(state: &State, edit: impl FnOnce(&mut rmpv::Value)) -> State {
     edit(&mut v);
     let mut out = Vec::new();
     rmpv::encode::write_value(&mut out, &v).unwrap();
-    rmp_serde::from_slice(&out).unwrap()
+    rheon_testkit::decode_state(&out).unwrap()
 }
 
 /// Every map entry whose key ends in `_lo`, removed, at any depth: the
@@ -74,7 +74,7 @@ fn refuses_without_low_parts<M: OnlineModel>(make: impl Fn() -> M, rows: &[Row])
     let stripped = strip_low_parts(&mut v);
     let mut out = Vec::new();
     rmpv::encode::write_value(&mut out, &v).unwrap();
-    let refused = match rmp_serde::from_slice::<State>(&out) {
+    let refused = match rheon_testkit::decode_state(&out) {
         Err(_) => true,
         Ok(old) => M::restore(&old).is_err(),
     };
@@ -294,7 +294,7 @@ fn a_schema_16_state_of_offsets_is_refused() {
         let mut out = Vec::new();
         rmpv::encode::write_value(&mut out, &v).unwrap();
         assert!(
-            rmp_serde::from_slice::<State>(&out).is_err(),
+            rheon_testkit::decode_state(&out).is_err(),
             "{name}: refused by its layout"
         );
     }
@@ -547,7 +547,7 @@ mod generated {
         for (i, r) in rows.iter().enumerate() {
             if i == split {
                 let bytes = rmp_serde::to_vec_named(&parted.state()).unwrap();
-                parted = M::restore(&rmp_serde::from_slice(&bytes).unwrap()).unwrap();
+                parted = M::restore(&rheon_testkit::decode_state(&bytes).unwrap()).unwrap();
             }
             let d = if i == 0 { 0.0 } else { r.d };
             let p = whole.predict_with(&r.x, &r.y, d);

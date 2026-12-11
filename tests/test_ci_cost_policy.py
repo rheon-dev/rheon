@@ -330,8 +330,12 @@ class TestWindowsIsTwoImagesAndEveryJobNamesItsMachine:
         MiB on one build, so each failed it as one to tighten (task 273
         (a2)). `windows-2022` reports its peak and `windows-latest` holds
         it (tests/test_budgets_memory.py, `_rss_held_here`)."""
-        (step,) = [s for s in CI["jobs"]["test"]["steps"] if s.get("name") == "pytest"]
-        assert step["env"]["RHEON_RSS_HELD"] == "${{ matrix.os != 'windows-2022' }}"
+        steps = [
+            s for s in CI["jobs"]["test"]["steps"] if s.get("name") in {"pytest", "pytest serial"}
+        ]
+        assert len(steps) == 2, steps
+        for step in steps:
+            assert step["env"]["RHEON_RSS_HELD"] == "${{ matrix.os != 'windows-2022' }}"
 
     @staticmethod
     def _can_run_on_windows(spec: dict) -> bool:
@@ -424,6 +428,20 @@ class TestStepOrderingThatHasAlreadyBrokenCI:
             for step in CI["jobs"][job]["steps"]:
                 if "rust-cache" in str(step.get("uses", "")):
                     assert step.get("with", {}).get("cache-on-failure") is True, job
+
+    def test_the_rust_part_and_the_shards_keep_caches_apart(self):
+        """The Rust part builds its dependencies under `test-opt` and the
+        shards under `release`. With one key between them the first job to
+        save kept its own profile's, and on 2026-12-11 the Windows Rust part
+        restored the shards' 1.4 GB and compiled every dependency again,
+        16 of its 89 minutes (PLAN 592)."""
+        (cache,) = [
+            s for s in CI["jobs"]["test"]["steps"] if "rust-cache" in str(s.get("uses", ""))
+        ]
+        key = cache["with"]["key"]
+        assert "matrix.part == 'rust'" in key, key
+        rust, shards = re.findall(r"'([\w-]+)'", key.split("&&", 1)[1])
+        assert rust != shards, key
 
 
 class TestDocOnlyPushesAreFree:
@@ -532,14 +550,20 @@ class TestPythonVersions:
         floor, _ = self._declared()
         steps = CI["jobs"]["test"]["steps"]
         suites = [s for s in steps if str(s.get("run", "")).startswith("uv run --no-sync pytest")]
-        assert len(suites) == 1, [s.get("name") for s in suites]
-        (suite,) = suites
-        assert "continue-on-error" not in suite and suite["if"] == "matrix.part != 'rust'"
-        run = " ".join(suite["run"].split())
-        assert "--cov=rheon --cov-report=" in run, run
-        assert "runner.os == 'Linux'" in run and f"matrix.python == '{floor}'" in run, run
-        data = suite["env"]["COVERAGE_FILE"]
-        assert data == "${{ runner.temp }}/coverage/.coverage.${{ matrix.part }}", data
+        # The shard's tests in processes, then its `serial` ones alone: two
+        # runs, each writing a data file of its own into the one directory.
+        assert [s.get("name") for s in suites] == ["pytest", "pytest serial"], suites
+        files = []
+        for suite in suites:
+            assert "continue-on-error" not in suite and suite["if"] == "matrix.part != 'rust'"
+            run = " ".join(suite["run"].split())
+            assert "--cov=rheon --cov-report=" in run, run
+            assert "runner.os == 'Linux'" in run and f"matrix.python == '{floor}'" in run, run
+            files.append(suite["env"]["COVERAGE_FILE"])
+        assert files == [
+            "${{ runner.temp }}/coverage/.coverage.${{ matrix.part }}",
+            "${{ runner.temp }}/coverage/.coverage.${{ matrix.part }}.serial",
+        ], files
         (keep,) = [s for s in steps if s.get("name") == "keep the coverage data"]
         assert keep["with"]["path"] == "${{ runner.temp }}/coverage"
         # The data file's name starts with a dot.
@@ -663,6 +687,7 @@ class TestTheSuiteIsSplitIntoParts:
         shard_only = {
             "build the extension",
             "pytest",
+            "pytest serial",
             "the datasets' key",
             "the cached datasets",
             "the datasets the newest oracle run kept",
@@ -675,8 +700,19 @@ class TestTheSuiteIsSplitIntoParts:
         assert rust_only | shard_only <= set(named), sorted(set(named) - {None})
         for name in shard_only:
             assert "matrix.part != 'rust'" in named[name]["if"], (name, named[name].get("if"))
-        (pytest_step,) = [s for s in runs if s["run"].startswith("uv run --no-sync pytest")]
-        assert "--shard ${{ matrix.part }}/${{ env.SHARDS }}" in pytest_step["run"]
+        suites = [s for s in runs if s["run"].startswith("uv run --no-sync pytest")]
+        assert len(suites) == 2, suites
+        for pytest_step in suites:
+            assert "--shard ${{ matrix.part }}/${{ env.SHARDS }}" in pytest_step["run"]
+        # Between them, every test of the shard: the `serial` ones in the
+        # second run, alone, and the rest in processes in the first.
+        parallel, serial = (s["run"] for s in suites)
+        assert '-m "not soak and not oracle_grid and not serial"' in parallel, parallel
+        assert "--dist worksteal" in parallel and " -n " in parallel, parallel
+        assert '-m "not soak and not oracle_grid and serial"' in serial, serial
+        assert " -n " not in serial, serial
+        # A shard that holds no `serial` test exits 5, and only that passes.
+        assert serial.rstrip().endswith("|| [ $? -eq 5 ]"), serial
         assert "matrix.part" in self.JOB["name"] and "matrix.python" in self.JOB["name"]
 
     def test_each_shards_memory_measurements_reach_the_release(self):

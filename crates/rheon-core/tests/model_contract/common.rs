@@ -174,7 +174,7 @@ fn probe_checked<M: OnlineModel + Clone>(
     // state is serialized in (the positional form is not supported:
     // `State`'s docs).
     let bytes = rmp_serde::to_vec_named(&m.state()).unwrap();
-    let mut restored = M::restore(&rmp_serde::from_slice(&bytes).unwrap()).unwrap();
+    let mut restored = M::restore(&rheon_testkit::decode_state(&bytes).unwrap()).unwrap();
 
     let mut s2 = s;
     let undecayed = row(&mut m, &mut s, 1.0);
@@ -245,7 +245,7 @@ fn probe_checked<M: OnlineModel + Clone>(
     // of from the configuration and it never refills after this copy, which
     // is what `ew_cov`'s lags did (docs/REVIEW-E54-E64.md L1).
     let mut after_clear =
-        M::restore(&rmp_serde::from_slice(&rmp_serde::to_vec_named(&m.state()).unwrap()).unwrap())
+        M::restore(&rheon_testkit::decode_state(&rmp_serde::to_vec_named(&m.state()).unwrap()).unwrap())
             .unwrap();
     let mut s3 = s;
     for i in 0..8 {

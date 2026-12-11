@@ -231,7 +231,7 @@ fn digest_of(cfgs: Vec<(usize, String)>, libm: bool, states: bool, zero_shrinkag
                 // Saved and loaded halfway, as a bank would.
                 if r == 199 {
                     let bytes = rmp_serde::to_vec_named(&state).unwrap();
-                    let back: State = rmp_serde::from_slice(&bytes).unwrap();
+                    let back: State = rheon_testkit::decode_state(&bytes).unwrap();
                     m = EwCovModel::restore(&back).unwrap();
                 }
             }
@@ -336,7 +336,7 @@ fn classifier_digest_of(libm: bool, states: bool, zero_shrinkage: bool) -> u64 {
                 }
                 if r == 199 {
                     let bytes = rmp_serde::to_vec_named(&state).unwrap();
-                    let back: State = rmp_serde::from_slice(&bytes).unwrap();
+                    let back: State = rheon_testkit::decode_state(&bytes).unwrap();
                     m = EwClass::restore(&back).unwrap();
                 }
             }

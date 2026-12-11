@@ -318,6 +318,14 @@ jobs:
           # started cold again. Every Windows run to date logged "No cache
           # found." Build artifacts from a failed test run are still valid.
           cache-on-failure: true
+          # One cache for the Rust part and one for the shards: the Rust
+          # tests build the dependencies under `test-opt` and the shards
+          # under `release`, and with one key between them the first job to
+          # save kept its own profile's. On 2026-12-11 (run 48723024042) the
+          # shards had saved it, so the Windows Rust part restored 1.4 GB it
+          # could not use and compiled every dependency again, 16 of its 89
+          # minutes.
+          key: ${{ matrix.part == 'rust' && 'rust-tests' || 'extension' }}
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
         with:
@@ -454,6 +462,18 @@ jobs:
       # on 2025, the streaming case 143.9 against 148.7; 2026-10-24), so
       # each would tighten the budget below the other.
       # The second image is there for its math library, not its memory.
+      #
+      # In processes, as the local gate runs it (scripts/gate.sh): the
+      # shard's tests but the `serial` ones under pytest-xdist, then the
+      # `serial` ones, which read their process's memory, alone in one
+      # process. Each shard ran in one process before, on a runner of four
+      # cores: 23 to 48 minutes of pytest a shard on 2026-12-08 (run
+      # 48089451932), the largest step of every shard. Two processes on
+      # Windows, for the reason the Rust part runs two test threads there
+      # (its `cargo test` step says it): each thread that multiplies a large
+      # matrix keeps a buffer of twice the L3 cache, and Windows commits it.
+      # A shard without a `serial` test exits 5, pytest's "no test
+      # selected", which is no failure.
       - name: pytest
         if: matrix.part != 'rust'
         env:
@@ -464,7 +484,16 @@ jobs:
           # (tests/offline_skips.py).
           RHEON_DATASETS_RESTORED: "1"
           COVERAGE_FILE: ${{ runner.temp }}/coverage/.coverage.${{ matrix.part }}
-        run: uv run --no-sync pytest --shard ${{ matrix.part }}/${{ env.SHARDS }} ${{ runner.os == 'Linux' && matrix.python == '3.12' && '--cov=rheon --cov-report=' || '' }}
+        run: uv run --no-sync pytest --shard ${{ matrix.part }}/${{ env.SHARDS }} -n ${{ runner.os == 'Windows' && '2' || 'auto' }} --dist worksteal -m "not soak and not oracle_grid and not serial" ${{ runner.os == 'Linux' && matrix.python == '3.12' && '--cov=rheon --cov-report=' || '' }}
+      - name: pytest serial
+        if: matrix.part != 'rust'
+        shell: bash
+        env:
+          RHEON_BUDGETS_OUT: ${{ runner.temp }}/budgets
+          RHEON_RSS_HELD: ${{ matrix.os != 'windows-2022' }}
+          RHEON_DATASETS_RESTORED: "1"
+          COVERAGE_FILE: ${{ runner.temp }}/coverage/.coverage.${{ matrix.part }}.serial
+        run: uv run --no-sync pytest --shard ${{ matrix.part }}/${{ env.SHARDS }} -m "not soak and not oracle_grid and serial" ${{ runner.os == 'Linux' && matrix.python == '3.12' && '--cov=rheon --cov-report=' || '' }} || [ $? -eq 5 ]
 
       - name: keep the coverage data
         if: always() && runner.os == 'Linux' && matrix.python == '3.12' && matrix.part != 'rust'

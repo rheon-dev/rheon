@@ -400,7 +400,7 @@ proptest! {
         for (i, &(x, y, w)) in rows.iter().enumerate() {
             if i == split_at {
                 let bytes = rmp_serde::to_vec_named(&parted.state()).unwrap();
-                let decoded: State = rmp_serde::from_slice(&bytes).unwrap();
+                let decoded: State = rheon_testkit::decode_state(&bytes).unwrap();
                 parted = HoeffdingTreeRegressor::restore(&decoded).unwrap();
             }
             let pre = whole.predict(&x, 1.0);

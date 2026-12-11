@@ -1404,7 +1404,7 @@ fn every_fixture_goes_on_to_the_bit() {
         let case = case_of(f);
         // The file is the schema and the model's variant it names, and
         // `load` (decode, then `restore`) takes it.
-        let s: State = rmp_serde::from_slice(&f.bytes())
+        let s: State = rheon_testkit::decode_state(&f.bytes())
             .unwrap_or_else(|e| panic!("{}: the bytes do not decode: {e}", f.name));
         assert_eq!(s.schema_version, f.schema, "{}", f.name);
         let variant = format!("{:?}", s.model);
@@ -3992,7 +3992,7 @@ fn file_of(case: &Case) -> String {
     let n_pred = outs[0].pred.len();
     let n_extra = outs[0].extra.len();
     let n_targets = after[0].y.len();
-    let s: State = rmp_serde::from_slice(&bytes).unwrap();
+    let s: State = rheon_testkit::decode_state(&bytes).unwrap();
     let mut out = String::new();
     writeln!(
         out,

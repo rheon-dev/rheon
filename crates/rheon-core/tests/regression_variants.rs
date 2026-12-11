@@ -29,7 +29,7 @@ fn save_restore_identical<M: OnlineModel + Clone>(
         b.step(x, y, *d, *w);
     }
     let bytes = rmp_serde::to_vec_named(&b.state()).unwrap();
-    let state: State = rmp_serde::from_slice(&bytes).unwrap();
+    let state: State = rheon_testkit::decode_state(&bytes).unwrap();
     let mut c = M::restore(&state).unwrap();
     for (i, (x, y, d, w)) in rows[split..].iter().enumerate() {
         let sa = a.step(x, y, *d, *w);

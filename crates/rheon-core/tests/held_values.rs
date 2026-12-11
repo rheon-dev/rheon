@@ -888,7 +888,7 @@ fn resumes<M: OnlineModel>(name: &str, make: impl Fn() -> M) {
             step(&mut first, i);
         }
         let bytes = rmp_serde::to_vec_named(&first.state()).unwrap();
-        let mut resumed = M::restore(&rmp_serde::from_slice(&bytes).unwrap()).unwrap();
+        let mut resumed = M::restore(&rheon_testkit::decode_state(&bytes).unwrap()).unwrap();
         for (i, want) in want.iter().enumerate().skip(split) {
             let got = step(&mut resumed, i);
             let same = got.len() == want.len()

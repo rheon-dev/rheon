@@ -112,19 +112,36 @@ def pytest_collection_modifyitems_shard(config, items):
 
 @contextlib.contextmanager
 def _build_lock(path: Path):
-    """An exclusive lock across processes, where the platform has `flock`.
+    """An exclusive lock across processes: `flock`, or Windows' `msvcrt.locking`.
 
-    The gate runs pytest in several processes (pytest-xdist), and each is a
-    session of its own, so each builds the CLI. After the caches were
+    The gate and CI run pytest in several processes (pytest-xdist), and each
+    is a session of its own, so each builds the CLI. After the caches were
     cleared, one process ran the executable while another's build replaced
-    it, and the run failed with FileNotFoundError (2026-10-13). CI runs
-    pytest in one process, so a platform without `flock` goes unlocked."""
+    it, and the run failed with FileNotFoundError (2026-10-13). Windows has
+    no `flock`; there a byte of the file is locked, polling, since
+    `msvcrt.locking` gives up after ten seconds and a cold build takes
+    minutes."""
+    path.parent.mkdir(parents=True, exist_ok=True)
     try:
         import fcntl
     except ImportError:
-        yield
+        import msvcrt  # the platform without fcntl that the suite runs on
+        import time
+
+        with open(path, "a+", encoding="utf-8") as f:
+            f.seek(0)
+            while True:
+                try:
+                    msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError:
+                    time.sleep(0.5)
+            try:
+                yield
+            finally:
+                f.seek(0)
+                msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
         return
-    path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
         fcntl.flock(f, fcntl.LOCK_EX)
         try:

@@ -555,7 +555,7 @@ fn hmm_round_trips_with_every_optional_part_by_name() {
     let check_hmm = |m: &Hmm, what: &str| {
         let st = m.state();
         let named = rmp_serde::to_vec_named(&st).unwrap();
-        let sn: State = rmp_serde::from_slice(&named)
+        let sn: State = rheon_testkit::decode_state(&named)
             .unwrap_or_else(|e| panic!("{what}: named encoding does not decode: {e}"));
         let rn = Hmm::restore(&sn).unwrap_or_else(|e| panic!("{what}: named restore failed: {e}"));
         assert_eq!(
@@ -986,7 +986,7 @@ fn regression_variants_round_trip_by_name() {
         );
         let st = m.state();
         let st_named: rheon_core::State =
-            rmp_serde::from_slice(&rmp_serde::to_vec_named(&st).unwrap()).unwrap();
+            rheon_testkit::decode_state(&rmp_serde::to_vec_named(&st).unwrap()).unwrap();
         let mut from_named = M::restore(&st_named).unwrap();
         let mut orig = m.clone();
         for (x, y) in next_rows {

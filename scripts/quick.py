@@ -83,6 +83,10 @@ EVERYWHERE = {"tests/conftest.py", "tests/tiers.py"}
 #: would link libpython), so a change there rebuilds the extension only.
 RUST_TESTED = {"rheon-core", "rheon-polars", "rheon-cli", "rheon-bench", "rheon-bank"}
 
+#: A crate whose only user is another crate's tests: a change to it runs
+#: those tests (`rheon-testkit`, the state decoding of rheon-core's tests).
+TESTS_OF = {"rheon-testkit": "rheon-core"}
+
 #: The crates the extension links, so a source change there rebuilds it.
 IN_THE_EXTENSION = {"rheon-core", "rheon-polars", "rheon-py"}
 
@@ -290,6 +294,8 @@ def _one(path: str) -> Plan:
         crate = parts[1]
         if crate in RUST_TESTED:
             out.crates.add(crate)
+        if crate in TESTS_OF:
+            out.crates.add(TESTS_OF[crate])
         if crate == "rheon-core" and "src" in parts:
             out.targets.update(("rheon-polars", t) for t in STATE_TESTS)
         in_source = "src" in parts or parts[-1] in {"Cargo.toml", "build.rs"}

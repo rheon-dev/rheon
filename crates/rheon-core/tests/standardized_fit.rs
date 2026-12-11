@@ -139,7 +139,7 @@ macro_rules! fit {
                 rmp_serde::to_vec_named(&self.state()).unwrap()
             }
             fn load(&self, bytes: &[u8]) -> Box<dyn Fit> {
-                let s: State = rmp_serde::from_slice(bytes).unwrap();
+                let s: State = rheon_testkit::decode_state(bytes).unwrap();
                 Box::new(<$ty>::restore(&s).unwrap())
             }
             fn switched(&self) -> bool {

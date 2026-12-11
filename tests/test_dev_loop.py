@@ -326,6 +326,7 @@ def test_a_cached_download_is_written_whole_or_not_at_all(tmp_path):
         ),
         ("crates/rheon-polars/src/bank.rs", {"rheon-polars"}, True, {"tests/test_bank.py"}),
         ("crates/rheon-core/tests/golden.rs", {"rheon-core"}, False, set()),
+        ("crates/rheon-testkit/src/lib.rs", {"rheon-core"}, False, set()),
         ("crates/rheon-cli/src/main.rs", {"rheon-cli"}, False, {"tests/test_cli_terminal.py"}),
         (
             "python/rheon/gram.py",

@@ -16,6 +16,14 @@ priority = 100
 filter = "binary(chunk_plan) | binary(summary) | binary(cadence_exact)"
 priority = 50
 
+# Measured on 2026-12-11 (PLAN 592; the extended tier, test-opt, four
+# threads, load 14): the run took 283 s for 884 s of tests, and the four
+# longest, which this selects, took 152, 101, 91 and 55 s -- the longest a
+# sixth of the whole -- so one started late was the run's tail.
+[[profile.default.overrides]]
+filter = "test(/^hmm::tests_(factor|stabilized)::the_factor_(holds|form_holds)_the_exact_recursion_over_the_grid$/) | (binary(window_plain) & test(/a_few_rows_at_a_time$/)) | (binary(model_contract) & test(=dist_fit_recovers_from_bounded_extremes))"
+priority = 90
+
 # The mutation tests (.github/workflows/mutants.yml selects this profile with
 # NEXTEST_PROFILE=mutants). A mutant is caught by the first test that fails,
 # and a surviving one runs every test, so what a run costs is what its slowest
