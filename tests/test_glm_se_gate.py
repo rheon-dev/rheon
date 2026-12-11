@@ -357,3 +357,62 @@ def test_se_gate_preserves_691_invariances():
         equal_nan=True,
     )
     assert out_y["withheld_reason"].to_list() == out_r0["withheld_reason"].to_list()
+
+
+def test_sparse_target_se_gate_unlocks_on_own_weight_and_own_support():
+    """On a multi-target standardized Gamma ``glm`` where ``y1`` is observed
+    every tenth row (``min_weight=[5.0, 5.0]``), ``y1`` transitions from
+    ``below_min_weight`` at row 40 to ``not_identified`` at row 41 when the
+    query row extrapolates outside ``y1``'s five observations (`s² > 1`),
+    predicts at row 45 once ``x0`` falls inside ``y1``'s support (`s² ≤ 1`),
+    matches exact numpy `sqrt(1 + x~'(G + P)^-1 x~)` to rounding, and agrees
+    bit-for-bit with a single-target ``glm`` trained only on ``y1``."""
+    n = 60
+    x = np.random.default_rng(2).standard_normal(n)
+    df = pl.DataFrame(
+        {"x0": x, "y0": 2 * x, "y1": [-x[i] if i % 10 == 0 else None for i in range(n)]},
+        schema={"x0": pl.Float64, "y0": pl.Float64, "y1": pl.Float64},
+    ).with_columns(pl.col("y0", "y1").abs() + 0.1)
+    spec = rp.spec.glm(
+        "m",
+        features=["x0"],
+        targets=["y0", "y1"],
+        family="gamma",
+        half_life=INF,
+        min_weight=[5.0, 5.0],
+        emit_error_inflation=True,
+    )
+    out = rp.ModelBank([spec]).fit_predict(df)["m"].struct.unnest()
+    reasons = out["withheld_reason"].cast(pl.String).to_list()
+    pred_y1 = out["pred_y1"].to_list()
+    infl_y1 = out["error_inflation_y1"].to_list()
+
+    assert reasons[40] == "below_min_weight"
+    assert reasons[41:45] == ["not_identified"] * 4
+    assert all(p is None for p in pred_y1[:45])
+    assert reasons[45] is None and pred_y1[45] is not None
+
+    # Exact Gamma log-link `W = 1` oracle from y1's five observations (rows 0, 10, 20, 30, 40).
+    xs = np.array([x[i] for i in range(0, 50, 10)])
+    X = np.column_stack([np.ones(5), xs])
+    A = np.linalg.inv(X.T @ X + np.diag([0.0, float(xs.var())]))
+    for i in range(41, 47):
+        xv = np.array([1.0, float(x[i])])
+        s2 = float(xv @ A @ xv)
+        want = math.sqrt(1.0 + s2)
+        assert infl_y1[i] == pytest.approx(want, rel=1e-12), (i, infl_y1[i], want)
+        assert (pred_y1[i] is None) == (s2 > 1.0), (i, s2, pred_y1[i])
+
+    # Matches a single-target `glm` trained only on `y1` to the bit.
+    solo_spec = rp.spec.glm(
+        "m",
+        features=["x0"],
+        targets=["y1"],
+        family="gamma",
+        half_life=INF,
+        min_weight=5.0,
+        emit_error_inflation=True,
+    )
+    solo = rp.ModelBank([solo_spec]).fit_predict(df)["m"].struct.unnest()
+    assert pred_y1 == solo["pred_y1"].to_list()
+    assert infl_y1 == solo["error_inflation_y1"].to_list()

@@ -123,7 +123,19 @@ class TestWeights:
         nulled = _run(df.with_columns(y0=pl.when(pl.int_range(n) == at).then(None)
                                       .otherwise(pl.col("y0"))), spec)  # fmt: skip
         preds = _f(out, "pred_y0")
-        assert all(p is not None for p in preds[at + 1 :]), f"{model}: {preds}"
+        if model == "glm":
+            # On this ramping `x` after four 0/1 rows under `half_life = 5`,
+            # rows 5 and 6 extrapolate past `glm`'s linear-predictor SE gate
+            # (`s² = 3.21, 1.12 > 1`, PLAN 693) and are withheld as
+            # `not_identified` in both streams; rows 7..11 predict numbers and
+            # match to the bit.
+            assert _f(out, "withheld_reason")[at + 1 : at + 3] == [
+                "not_identified",
+                "not_identified",
+            ]
+            assert all(p is not None for p in preds[at + 3 :]), f"{model}: {preds}"
+        else:
+            assert all(p is not None for p in preds[at + 1 :]), f"{model}: {preds}"
         assert preds[at + 1 :] == _f(nulled, "pred_y0")[at + 1 :], model
         assert _f(out, "weight_sum") == _f(nulled, "weight_sum"), model
         later = out["m"].slice(at + 1)

@@ -604,6 +604,163 @@ fn error_inflation_matches_oracle_across_families_and_edge_cases() {
     assert!(gate_v[0].is_nan());
 }
 
+/// Multi-target sparse target independence (PLAN 693): with `y0` present on
+/// every row and `y1` present every 10th row, `y1`'s SE gate, cached Cholesky
+/// factor (`l_cache[1]`), and `row_error_inflation_into` match both
+/// `oracle_q` (LU on target 1's own `G + P`) and a single-target twin fed only
+/// `y1`'s rows, with zero cross-target leakage from `y0`'s intervening steps.
+#[test]
+fn multi_target_sparse_target_se_gate_and_l_cache_are_independent() {
+    for hl in [f64::INFINITY, 40.0] {
+        let mut multi = Glm::new(GlmCfg {
+            n_targets: 2,
+            decay: Decay::Halflife(hl),
+            ridge: 1.0,
+            min_weight: 0.0,
+            standardize: Some(true),
+            ..cfg_of(GlmFamily::Gamma, 1, 0)
+        })
+        .unwrap()
+        .unlevelled();
+        let mut solo = Glm::new(GlmCfg {
+            n_targets: 1,
+            decay: Decay::Halflife(hl),
+            ridge: 1.0,
+            min_weight: 0.0,
+            standardize: Some(true),
+            ..cfg_of(GlmFamily::Gamma, 1, 0)
+        })
+        .unwrap()
+        .unlevelled();
+
+        // Five sparse `y1` observations clustered tightly in `[0.2, 0.9]`,
+        // while `y0` observes wide `[-2.0, 2.0]` features on every row.
+        let sparse_x = [0.2_f64, 0.9, 0.8, 0.85, 0.25];
+        for i in 0..46usize {
+            let x: f64 = if i % 10 == 0 && i / 10 < sparse_x.len() {
+                sparse_x[i / 10]
+            } else {
+                match i % 4 {
+                    0 => -1.8,
+                    1 => 1.8,
+                    2 => -0.8,
+                    _ => 0.85,
+                }
+            };
+            let y0 = 2.0 * x.abs() + 0.1;
+            let y1 = (i % 10 == 0 && i / 10 < sparse_x.len()).then_some(x.abs() + 0.1);
+            let d = if i == 0 { 0.0 } else { 1.0 };
+            let sm = multi.step(&[x], &[Some(y0), y1], d, 1.0);
+            let ss = solo.step(&[x], &[y1], d, 1.0);
+            assert_eq!(
+                sm.pred[1].is_nan(),
+                ss.pred[0].is_nan(),
+                "hl={hl} i={i}: multi vs solo NaN mismatch"
+            );
+            if sm.pred[1].is_finite() {
+                assert_eq!(
+                    sm.pred[1].to_bits(),
+                    ss.pred[0].to_bits(),
+                    "hl={hl} i={i}: multi vs solo pred bit mismatch"
+                );
+            }
+            if i >= 41 {
+                let got_q = multi.row_quad(1, &[x]).unwrap();
+                let want_q = oracle_q(&multi, 1, &[x]);
+                assert!(
+                    (got_q - want_q).abs() <= 1e-12 * want_q.max(1.0),
+                    "hl={hl} i={i}: got_q={got_q} want_q={want_q}"
+                );
+                let mut im = Vec::new();
+                let mut is = Vec::new();
+                multi.row_error_inflation_into(&[x], 1.0, &mut im);
+                solo.row_error_inflation_into(&[x], 1.0, &mut is);
+                assert_eq!(im[1].to_bits(), is[0].to_bits());
+            }
+        }
+        // Out-of-support `x = 1.8` is withheld for sparse `y1` while in-support
+        // `x = 0.85` is served; dense `y0` serves both.
+        let out_step = multi.predict_reported(&[1.8], &[None, None], 1.0);
+        assert!(out_step.pred[0].is_finite());
+        assert!(out_step.pred[1].is_nan());
+        assert_eq!(out_step.withheld, crate::Reason::NotIdentified);
+        let in_step = multi.predict_reported(&[0.85], &[None, None], 1.0);
+        assert!(in_step.pred[0].is_finite() && in_step.pred[1].is_finite());
+        assert_eq!(in_step.withheld, crate::Reason::None);
+    }
+}
+
+/// Zero-weight row equivalence under the SE gate (PLAN 693): a zero-weight row
+/// carrying a far `x` and `y` leaves `state()`, `linear_predictor_var`,
+/// `row_error_inflation_into`, and every subsequent step bit-identical to the
+/// same row with `y = None` (for both `d_clock = 0` and pure-decay `d_clock = 1`,
+/// per-row and on a solve cadence).
+#[test]
+fn zero_weight_row_matches_null_target_bit_for_bit_under_se_gate() {
+    for (hl, cadence, d_zero) in [
+        (5.0, false, 0.0),
+        (5.0, false, 1.0),
+        (5.0, true, 1.0),
+        (f64::INFINITY, false, 1.0),
+    ] {
+        let make = || {
+            let mut cfg = cfg_of(GlmFamily::Poisson, 1, if cadence { 4 } else { 0 });
+            cfg.decay = Decay::Halflife(hl);
+            cfg.ridge = 1.0;
+            cfg.min_weight = 0.0;
+            cfg.standardize = Some(true);
+            if cadence {
+                cfg.solve_every = Some(20.0);
+                cfg.max_rows_between_solves = Some(20);
+            }
+            let m = Glm::new(cfg).unwrap();
+            if cadence { m } else { m.unlevelled() }
+        };
+        let mut with_y = make();
+        let mut nulled = make();
+        let n = 14usize;
+        let at = 6usize;
+        for i in 0..n {
+            let x = 0.5 + 0.25 * i as f64 + 0.1 * if i % 2 == 0 { 1.0 } else { -1.0 };
+            let y = if i < 2 { 0.0 } else { 1.0 };
+            let (xi, yi_a, yi_b, d, w) = if i == at {
+                (99.0, Some(1.0), None, d_zero, 0.0)
+            } else {
+                (x, Some(y), Some(y), if i == 0 { 0.0 } else { 1.0 }, 1.0)
+            };
+            let sa = with_y.step(&[xi], &[yi_a], d, w);
+            let sb = nulled.step(&[xi], &[yi_b], d, w);
+            assert_eq!(sa.withheld, sb.withheld, "hl={hl} cad={cadence} i={i}");
+            assert_eq!(
+                sa.pred[0].is_nan(),
+                sb.pred[0].is_nan(),
+                "hl={hl} cad={cadence} i={i}"
+            );
+            if sa.pred[0].is_finite() {
+                assert_eq!(
+                    sa.pred[0].to_bits(),
+                    sb.pred[0].to_bits(),
+                    "hl={hl} cad={cadence} i={i}"
+                );
+            }
+            assert_eq!(
+                with_y.state(),
+                nulled.state(),
+                "hl={hl} cad={cadence} i={i}"
+            );
+            if i > at {
+                let va = with_y.linear_predictor_var(0, &[x]);
+                let vb = nulled.linear_predictor_var(0, &[x]);
+                assert_eq!(va.map(f64::to_bits), vb.map(f64::to_bits));
+                let (mut ia, mut ib) = (Vec::new(), Vec::new());
+                with_y.row_error_inflation_into(&[x], 1.0, &mut ia);
+                nulled.row_error_inflation_into(&[x], 1.0, &mut ib);
+                assert_eq!(ia[0].to_bits(), ib[0].to_bits());
+            }
+        }
+    }
+}
+
 // Simple deterministic PRNG for calibration tests (SplitMix64 + Box-Muller / Knuth Poisson).
 struct Rng(u64);
 impl Rng {
