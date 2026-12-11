@@ -32,12 +32,9 @@
 //! gives it (other bytes, or a continuation past the cross-platform bound)
 //! from the cases in `tests/cases/mod.rs`, leaving the rest as written,
 //! writer and all; `PRINT_STATE_FIXTURES=<case>[,<case>]` rewrites those
-//! cases alone. A run without the variable checks them. No
-//! index lists the files: `build.rs` discovers every `<case>.rs` there, and
-//! every one under each `v<N>/`, on each build, so two branches that each
-//! add a case add two files and edit no shared list. A
-//! change that moves a number moves a continuation too: regenerate after
-//! confirming the move is intended, as for `tests/golden.rs`.
+//! cases alone. A run without the variable checks them. `build.rs` finds
+//! every `<case>.rs` there and under each `v<N>/`, so no shared list is
+//! edited. Regenerate a moved number only once the move is intended.
 //!
 //! **From 1.0** the minimum stays at 1.0's schema, and a layout change
 //! keeps the fixtures of the schema before it (docs/PLAN.md §18 D1; review
@@ -364,12 +361,8 @@ use rheon_core::{MIN_SCHEMA_VERSION, ModelState, SCHEMA_VERSION, State};
 /// ridge at `tau = 0.8`, so none converts to the current bytes. The form
 /// without an intercept is the case `expectile_ridge_no_intercept`.
 ///
-/// Also 72 kept since 73 (PLAN 690): `dist_fit`'s Student's t under lattice
-/// `resolution` caches its expected Fisher information `I_h(theta)` in
-/// `TState::info`, written only under `resolution`. Every kept 72 `t` state is
-/// continuous (`resolution = None`), so each loads with `info = None`,
-/// continues to the bit, and converts to the current bytes exactly; the cached
-/// lattice form is the case `dist_fit_t_resolution`.
+/// Also (PLAN 690): `t`'s lattice `TState::info`, absent from every kept 72
+/// state; frozen in `dist_fit_t_resolution`.
 ///
 /// The kept schemas, each a `v<N>/` directory found beside the current set.
 fn previous() -> Vec<u32> {
