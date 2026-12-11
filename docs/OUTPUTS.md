@@ -249,7 +249,7 @@ The fields of `rp.spec.lasso("m", targets=["y"], features=["x0"], half_life=50.0
 | `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
 | `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
 | `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report | the row's known time |
-| `penalty_selected_y` | `f64` | the penalty of the grid point in force for `<t>` before this row, the one with the lowest EW out-of-sample error | never: it is written while the predictions are withheld too | its row |
+| `penalty_selected_y` | `f64` | the penalty of the grid point in force for `<t>` before this row, the one with the lowest EW out-of-sample error of the predictions served (under a delay, each row is scored with those when its label is learned) | never: it is written while the predictions are withheld too | its row |
 
 ## `kalman`
 

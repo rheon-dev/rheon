@@ -903,7 +903,7 @@ REFIT_KINDS = sorted((WINDOWED - NO_LABEL_CLOCK) | set(LABEL_CLOCK_AS))
 #: What a row reports of the rows before it in the order they were learned,
 #: not of the window: how settled its reads have been, the rows since a
 #: flag, and the penalty ``lasso`` selects, which scores each row by the
-#: prediction of the step that learns it.
+#: prediction it was served: a refit with no delay serves other ones.
 HISTORY = frozenset({"settled_frac", "penalty_selected_y", "since_flag", "since_change"})
 
 
@@ -972,6 +972,61 @@ def test_t4_a_label_clock_window_reads_the_rows_learned_in_their_own_order(kind,
                 assert g == w, (kind, s, f)
         checked += 1
     assert checked > 20
+
+
+@pytest.mark.parametrize("delay", ["none", "embargo", "label_clock"])
+def test_lassos_selection_scores_the_predictions_it_served(delay):
+    """``lasso`` picks its penalty by the mean squared error of each path
+    point's prediction, and the prediction scored is the one served
+    (Fable, 2026-12-10, Q2): ``penalty_selected`` on each row is the argmin,
+    over the path, of the weighted mean of ``(y - pred_<penalty>)**2`` over
+    the rows learned before it (``k <= p``), each weighted
+    ``0.5 ** (age / half_life)``, with the emitted ``pred_<penalty>``
+    columns, ``y`` and the known times alone. A prediction made when the row
+    is learned, from a fit that has learned the rows released since, is one
+    nobody was shown. No ``min_weight`` and no inflation gate, so every
+    prediction scored is one served. A row is scored once the fit it is
+    learned into has a Kish size of a row per coefficient: the rows learned
+    before it, in learn order (``k``, then arrival), weighted by their own
+    times. Before a row is scored the choice is the path's last point; a tie
+    goes to the heavier penalty."""
+    df = base()
+    hl, penalties = 25.0, [0.3, 0.1, 0.0]
+    spec = rp.spec.lasso(
+        "m",
+        targets=["y"],
+        features=["x0", "x1"],
+        half_life=hl,
+        penalties=penalties,
+        min_weight=0.0,
+        max_error_inflation=1e300,
+    )
+    out = unnest(fit([delayed(spec, delay)], df))
+    preds = np.column_stack([out[f"pred_y__p{p:g}"].to_numpy() for p in penalties])
+    got = out["penalty_selected_y"].to_numpy()
+    p, k, y = df["t"].to_numpy(), known(df, delay), df["y"].to_numpy()
+    idx = np.arange(len(p))
+    # Learn order, and each row's fit's Kish size as it is learned.
+    order = np.lexsort((idx, k))
+    a = 0.5 ** (p[order] / hl)
+    sw, sw2 = np.concatenate([[0.0], np.cumsum(a)]), np.concatenate([[0.0], np.cumsum(a * a)])
+    kish = np.empty(len(p))
+    kish[order] = np.where(sw2[:-1] > 0, sw[:-1] ** 2 / np.where(sw2[:-1] > 0, sw2[:-1], 1), 0)
+    scored = np.isfinite(preds).all(axis=1) & (kish >= 3)
+    checked = 0
+    for s in range(len(p)):
+        rows = (k <= p[s]) & (idx < s) & scored
+        if not rows.any():
+            assert got[s] == penalties[-1], s
+            continue
+        a = 0.5 ** ((p[s] - p[rows]) / hl)
+        err = (a[:, None] * (y[rows, None] - preds[rows]) ** 2).sum(axis=0) / a.sum()
+        best = int(np.argmin(err))
+        chosen = penalties.index(got[s])
+        # A near tie may fall either way under the rounding of the folds.
+        assert chosen == best or err[chosen] <= err[best] * (1 + 1e-9), (s, got[s], err)
+        checked += 1
+    assert checked > 200
 
 
 def test_the_summary_counts_the_labels_that_came_after_their_row_left_the_window():

@@ -86,7 +86,7 @@ use crate::{Decay, EwCov, GramPart, TargetGaps, TargetMoments};
 // (task 479).
 mod settle;
 mod split;
-use settle::SettleHeld;
+use settle::{Served, SettleHeld};
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct LassoCfg {
@@ -480,6 +480,10 @@ pub struct Lasso {
     /// ([`OnlineModel::hold_settle`]). Not state.
     #[serde(skip)]
     settle_held: SettleHeld,
+    /// The predictions the next step's row was served, which its selection
+    /// scores ([`OnlineModel::score_served_next`]). Not state.
+    #[serde(skip)]
+    served: Served,
 }
 
 /// [`Lasso::kish`]: each Gram's Kish size before the row, before it learns
@@ -731,6 +735,7 @@ impl Lasso {
             kish: crate::window::Kept::default(),
             fit_age: None,
             settle_held: SettleHeld::default(),
+            served: Served::default(),
             cfg,
         })
     }
@@ -1877,7 +1882,17 @@ impl OnlineModel for Lasso {
         let weights = self.window_weights();
         self.predict_with_into(x, weights.as_ref(), holds, out);
         let withheld = out.n_eff < self.cfg.min_weight;
-        let pred = &out.pred;
+        // The predictions the selection scores: the ones the row was served,
+        // where the caller held it for its label and hands them
+        // ([`OnlineModel::score_served_next`]; Fable 2026-12-10, Q2), else
+        // the step's own, which with no delay is the read the row was
+        // served. Taken out for the row, put back after it: a row learned in
+        // place reads the flag alone.
+        let served = self.served.set.then(|| std::mem::take(&mut self.served));
+        let pred: &[f64] = match &served {
+            Some(s) if s.pred.len() == out.pred.len() => &s.pred,
+            _ => &out.pred,
+        };
         // Each target's own weight before the row, inside the window under
         // one: what its own `min_weight` is checked against, here as on the
         // output (hard rule 8), where the gate holds learning back.
@@ -2004,6 +2019,14 @@ impl OnlineModel for Lasso {
                     self.sel_idx[j] = best;
                 }
             }
+        }
+
+        // The buffer back, for the next row held, which sets it again.
+        if let Some(s) = served {
+            self.served = Served {
+                set: false,
+                pred: s.pred,
+            };
         }
 
         // ---- update accumulators ----
@@ -2151,6 +2174,12 @@ impl OnlineModel for Lasso {
         }
     }
 
+    fn score_served_next(&mut self, served: &[f64]) {
+        self.served.set = true;
+        self.served.pred.clear();
+        self.served.pred.extend_from_slice(served);
+    }
+
     fn read_copy_at(&self, stamp: crate::Stamp) -> Option<Self> {
         self.copy_read_at(stamp)
     }
@@ -2280,6 +2309,57 @@ impl OnlineModel for Lasso {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The selection scores the predictions the row was served where a
+    /// caller hands them ([`OnlineModel::score_served_next`]; Fable
+    /// 2026-12-10, Q2). Handed the step's own read of the row -- what a row
+    /// learned in place was served -- nothing moves, to the bit: the state
+    /// after every row is the plain stream's. Handed other predictions, the
+    /// selection scores those: its errors move and the step's read does not.
+    #[test]
+    fn the_selection_scores_the_predictions_handed_and_the_read_alone_moves_nothing() {
+        let mut c = cfg(2, 2, vec![0.5, 0.05, 0.0]);
+        c.min_weight = 0.0;
+        c.decay = Decay::Halflife(20.0);
+        let (mut plain, mut handed, mut other) = (
+            Lasso::new(c.clone()).unwrap(),
+            Lasso::new(c.clone()).unwrap(),
+            Lasso::new(c).unwrap(),
+        );
+        let mut s = 11u64;
+        let mut lcg = || {
+            s = s
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            ((s >> 11) as f64 / (1u64 << 53) as f64) * 2.0 - 1.0
+        };
+        let bytes = |m: &Lasso| rmp_serde::to_vec(&m.state()).unwrap();
+        let mut moved = false;
+        for i in 0..200 {
+            let x = [lcg(), lcg()];
+            let y = [
+                Some(0.3 + 1.5 * x[0] + 0.2 * lcg()),
+                (i % 7 != 3).then(|| -x[1] + 0.4 * lcg()),
+            ];
+            let d = if i % 11 == 0 { 3.0 } else { 1.0 };
+            let read = handed.predict(&x, d).pred;
+            handed.score_served_next(&read);
+            let want = plain.step(&x, &y, d, 1.0);
+            let got = handed.step(&x, &y, d, 1.0);
+            assert_eq!(bytes(&plain), bytes(&handed), "row {i}");
+            assert_eq!(
+                want.pred.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                got.pred.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                "row {i}"
+            );
+            // A served read half the step's: its errors are not the step's.
+            let read: Vec<f64> = other.predict(&x, d).pred.iter().map(|p| 0.5 * p).collect();
+            other.score_served_next(&read);
+            other.step(&x, &y, d, 1.0);
+            moved |= other.sel_err != plain.sel_err;
+        }
+        assert!(moved, "the predictions handed are the ones scored");
+    }
 
     /// The warm start reads the last solve's coefficient in the new
     /// scale only where that is a number (review 2026-11-23, LASSO-3): a

@@ -504,3 +504,31 @@ pub(super) fn step_conformal_p(
         }
     }
 }
+
+/// Hand `model` the predictions the held row at the front of `score_pred`
+/// was served, for a model that scores its own
+/// ([`rheon_core::OnlineModel::score_served_next`]; Fable 2026-12-10, Q2):
+/// the fit's own where a gate withheld the output and the record kept them
+/// (its last `n` floats, as [`pack_score_pred`] lays it out), else the
+/// predictions served (its first `n`). `parts` counts the record's parts of
+/// `n` floats as [`unpack_score_pred`] reads them, the kept predictions
+/// not among them. A record of another length is handed nothing, and the
+/// step scores its own.
+#[cold]
+#[inline(never)]
+pub(super) fn hand_served(score_pred: &HeldPreds, n: usize, parts: usize, model: &mut AnyModel) {
+    let Some(record) = score_pred.front() else {
+        return;
+    };
+    if n == 0 {
+        return;
+    }
+    let served = if record.len() == (parts + 1) * n {
+        &record[parts * n..]
+    } else if record.len() == parts * n {
+        &record[..n]
+    } else {
+        return;
+    };
+    model.score_served_next(served);
+}
