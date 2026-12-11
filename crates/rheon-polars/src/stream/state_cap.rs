@@ -290,6 +290,28 @@ pub(super) fn counter_notice(
     )
 }
 
+/// The spans of the clock-form feature KS check, as the spec writes them.
+pub(crate) fn feature_ks_words(spec: &Spec) -> String {
+    let show =
+        |s: &Option<crate::span::Span>| s.as_ref().map_or_else(String::new, |s| s.to_string());
+    format!(
+        "feature_ks_window_size = {}, feature_ks_recent_span = {}",
+        show(&spec.feature_ks_window_size),
+        show(&spec.feature_ks_recent_span)
+    )
+}
+
+/// The clock-form feature KS rings are past half of `max_state_bytes`.
+pub(super) fn feature_ks_cap_notice(spec: &Spec, bytes: u64, cap: u64) -> String {
+    format!(
+        "the feature KS rings hold {bytes} bytes, past half of their {cap} bytes of \
+         max_state_bytes, and they grow with the rows inside {}. At {cap} bytes the bank stops \
+         and refuses the run. Shorten feature_ks_window_size, give feature_ks_window_rows, or \
+         raise max_state_bytes, to stay clear of it.",
+        feature_ks_words(spec)
+    )
+}
+
 /// Clocked-embargo `emit_calibration` HAC ring is past half of `max_state_bytes`.
 pub(super) fn calibration_cap_notice(spec: &Spec, bytes: u64, cap: u64) -> String {
     let emb = spec
@@ -353,6 +375,21 @@ impl Stream {
                         )
                     })
             })
+            .or_else(|| {
+                // Each instance holds its own rings, at its share.
+                let n = (self.persisted.checks.len() as u64).max(1);
+                self.persisted
+                    .checks
+                    .iter()
+                    .find_map(Checks::ks_over_cap)
+                    .map(|(b, c)| {
+                        (
+                            b.saturating_mul(n),
+                            c.saturating_mul(n),
+                            StateCapOwner::FeatureKs,
+                        )
+                    })
+            })
     }
 
     /// Whether `rows` rows of a chunk could take a state the data sizes past
@@ -382,7 +419,7 @@ impl Stream {
             .persisted
             .checks
             .iter()
-            .any(|c| c.clock_could_pass(rows))
+            .any(|c| c.clock_could_pass(rows) || c.ks_could_pass(rows))
     }
 
     /// The bytes this group holds in the parts of its state the data sizes,
@@ -402,9 +439,11 @@ impl Stream {
             .filter(|r| r.is_clocked())
             .map(ConformalPRing::state_bytes);
         let clock = self.persisted.checks.iter().map(Checks::clock_bytes);
+        let ks = self.persisted.checks.iter().map(Checks::ks_bytes);
         models
             .chain(rings)
             .chain(clock)
+            .chain(ks)
             .fold(self.held_row_bytes(), u64::saturating_add)
     }
 }
@@ -504,6 +543,20 @@ pub(super) fn hold_checks_to_cap(spec: &Spec, checks: &mut [Checks]) -> Result<(
             held.saturating_mul(slots),
             cap.saturating_mul(slots),
             StateCapOwner::CalibrationClock,
+        ));
+    }
+    let ks_cap = spec.feature_ks_clock_cap();
+    let n = (checks.len() as u64).max(1);
+    if let Some((held, cap)) = checks
+        .iter_mut()
+        .filter_map(|ch| ch.set_ks_cap(ks_cap))
+        .next()
+    {
+        return Err(at_load(
+            spec,
+            held.saturating_mul(n),
+            cap.saturating_mul(n),
+            StateCapOwner::FeatureKs,
         ));
     }
     Ok(())

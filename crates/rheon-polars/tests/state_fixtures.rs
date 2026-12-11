@@ -3689,11 +3689,6 @@ fn kinds() -> Vec<Kind> {
             run: regression_variants_run,
         },
         Kind {
-            name: "bank_calibration_clock_embargo",
-            first: extra::calibration_clock_embargo_first,
-            run: extra::calibration_clock_embargo_run,
-        },
-        Kind {
             name: "bank_step_back_skip",
             first: step_back_fixtures::bank_step_back_skip_first,
             run: step_back_fixtures::bank_step_back_skip_run,
@@ -3724,6 +3719,9 @@ fn kinds() -> Vec<Kind> {
             run: step_back_fixtures::bars_step_back_skip_run,
         },
     ]
+    .into_iter()
+    .chain(extra::kinds())
+    .collect()
 }
 
 fn hoeffding_tree_frame() -> DataFrame {

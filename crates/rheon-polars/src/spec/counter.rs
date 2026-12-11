@@ -110,7 +110,13 @@ impl Spec {
             0
         };
         let held = u64::from(self.holds_rows() && self.held_rows_part().is_none());
-        let parts = if models { instances } else { 0 } + rings + slots + held;
+        // Each instance's clock-form feature KS rings.
+        let ks = if self.feature_ks_clocked() {
+            instances
+        } else {
+            0
+        };
+        let parts = if models { instances } else { 0 } + rings + slots + held + ks;
         if parts < 2 {
             return None;
         }
@@ -187,6 +193,9 @@ impl Spec {
         }
         if self.uses_calibration_clock_hac() {
             rest.push("the calibration's clock rings".into());
+        }
+        if self.feature_ks_clocked() {
+            rest.push("the feature KS rings".into());
         }
         if self.holds_rows() && self.held_rows_part().is_none() {
             rest.push("the rows held for their labels".into());

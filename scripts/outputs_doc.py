@@ -960,10 +960,15 @@ OPTIONAL: list[tuple[str, str]] = [
         "`emit_specification`, `emit_arch_lm`, `emit_white`, `emit_tails`, `emit_influence`, "
         "`emit_cooks_distance` and `emit_dfbetas` (`ewridge`'s, `rls`'s and `kalman`'s), "
         "`emit_feature_health`, and `feature_ks_window_rows` / `feature_ks_recent_rows` "
+        "or their clock form `feature_ks_window_size` / `feature_ks_recent_span` "
         "(not `holt`'s, which has no features)",
         "[Is the model working?](DIAGNOSTICS.md), for the models that "
         "predict a target. `emit_metrics`' `hit_rate_<t>` is null throughout on an `sgd` "
-        'fit with `loss="poisson"`, whose rate and count have no sign to hit',
+        'fit with `loss="poisson"`, whose rate and count have no sign to hit. The clock '
+        "form adds `ks_n_ref` and `ks_n_recent` (`i64`, one pair an instance): the rows in "
+        "the reference and the recent sample the row's `ks_p_<feature>` is read from, "
+        "before the row; `ks_stat_<feature>` and `ks_p_<feature>` are null only where "
+        "one of them is 0",
     ),
     (
         "`emit_error_inflation` and `emit_se_coef`, `ewridge`'s, `rls`'s and `kalman`'s",

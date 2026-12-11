@@ -35,8 +35,9 @@ pub enum CounterRun {
 
 /// What an instance's parts hold after a plan: its model's state the data
 /// sizes, its conformal p-value rings over the clock, its calibration
-/// clock rings, and the records of the rows it holds for their labels.
-pub(super) type Parts = [u64; 4];
+/// clock rings, the records of the rows it holds for their labels, and its
+/// clock-form feature KS rings.
+pub(super) type Parts = [u64; 5];
 
 /// An instance's part of a run that follows the counter.
 #[derive(Debug, Default)]
@@ -76,7 +77,8 @@ impl Instance<'_> {
                 .fold(0, u64::saturating_add)
         });
         let slots = self.checks.as_deref().map_or(0, Checks::clock_bytes);
-        [model, rings, slots, self.score_pred.bytes()]
+        let ks = self.checks.as_deref().map_or(0, Checks::ks_bytes);
+        [model, rings, slots, self.score_pred.bytes(), ks]
     }
 
     /// Record the parts after a plan, where the run follows the count.
@@ -154,6 +156,7 @@ impl Follow {
                 p[0].saturating_add(p[1])
                     .saturating_add(p[2])
                     .saturating_add(if self.held_on { p[3] } else { 0 })
+                    .saturating_add(p[4])
             })
             .fold(0, u64::saturating_add)
             .saturating_add(
@@ -287,7 +290,7 @@ impl Stream {
             .persisted
             .checks
             .iter()
-            .map(Checks::clock_bytes)
+            .map(|c| c.clock_bytes().saturating_add(c.ks_bytes()))
             .fold(0, u64::saturating_add);
         let held = if self.counter_holds_rows() {
             self.held_row_bytes()
@@ -319,7 +322,7 @@ impl Stream {
                 .persisted
                 .checks
                 .iter()
-                .any(|c| c.clock_warned() == Some(true))
+                .any(|c| c.clock_warned() == Some(true) || c.ks_warned() == Some(true))
     }
 
     /// Set every part's latch: the group's notice is said.
@@ -335,10 +338,10 @@ impl Stream {
             .flatten()
             .filter(|r| r.is_clocked())
             .for_each(ConformalPRing::mark_warned);
-        self.persisted
-            .checks
-            .iter_mut()
-            .for_each(Checks::mark_clock_warned);
+        self.persisted.checks.iter_mut().for_each(|c| {
+            c.mark_clock_warned();
+            c.mark_ks_warned();
+        });
     }
 
     /// Whether `plans` plans could take the parts past `line`, by the most a
@@ -378,6 +381,15 @@ impl Stream {
         let entry =
             rheon_core::CLOCK_HAC_ENTRY_BYTES.max(rheon_core::CLOCK_COVERAGE_HAC_ENTRY_BYTES);
         row = row.saturating_add(slots.saturating_mul(entry));
+        // A row adds at most one row to each instance's feature KS rings.
+        row = row.saturating_add(
+            self.persisted
+                .checks
+                .iter()
+                .filter_map(|c| c.health_ks.as_ref().filter(|h| h.is_clocked()))
+                .map(|h| rheon_core::feature_ks_clock_row_bytes(h.n_features()))
+                .fold(0, u64::saturating_add),
+        );
         if self.counter_holds_rows() {
             row = row.saturating_add(self.held_row_bound(spec));
         }
@@ -406,7 +418,7 @@ impl Stream {
                 .filter_map(|t| t.get(pi))
                 .flat_map(|p| {
                     let records = if on_held { p[3] } else { 0 };
-                    [p[0], p[1], p[2], records]
+                    [p[0], p[1], p[2], records, p[4]]
                 })
                 .fold(0, u64::saturating_add);
             (pi, inst.saturating_add(held[pi].saturating_mul(size)))
@@ -450,6 +462,9 @@ impl Stream {
             }
             if p[2] > 0 {
                 out.push((format!("the calibration's clock rings{which}"), p[2]));
+            }
+            if p[4] > 0 {
+                out.push((format!("the feature KS rings{which}"), p[4]));
             }
         }
         if self.counter_holds_rows() {
@@ -554,6 +569,9 @@ impl Stream {
         for ch in &self.persisted.checks {
             if let Some((with, _)) = ch.calibration_over_cap() {
                 return Some(one("the calibration's clock rings", with, ch.clock_bytes()));
+            }
+            if let Some((with, _)) = ch.ks_over_cap() {
+                return Some(one("the feature KS rings", with, ch.ks_bytes()));
             }
         }
         None

@@ -250,7 +250,7 @@ Re-audited every `Spec` field, every `CLOCK_FIELDS` / `CLOCK_RATES` entry (`crat
 |---|---|---|---|---|
 | Spec diagnostics | `conformal_p_window_rows` / `conformal_p_window_size` | rows / number, duration | ring, capped by `max_state_bytes` | **both** (in `CLOCK_FIELDS`) |
 | Spec diagnostics | `arch_lm_lags` | rows | ring of squared-residual lags | rows (same family as `ljung_box_lags`; task 536 if clock-lagged) |
-| Spec diagnostics | `feature_ks_window_rows`, `feature_ks_recent_rows` | rows | ring of feature samples, capped by `max_state_bytes` | **open (small):** no `feature_ks_window_size` / `feature_ks_recent_span` clock form yet; clock form would use `clock_span::HeldCap` under `max_state_bytes` |
+| Spec diagnostics | `feature_ks_window_rows`, `feature_ks_recent_rows` / **`feature_ks_window_size`, `feature_ks_recent_span`** | rows / number, duration | ring of feature samples; the clock form's checked as it comes by `clock_span::HeldCap` under `max_state_bytes` | **both, from 2026-12-11** (Fable's Q7, adopted): no fullness guard, null only on an empty sample, the exact p at the counts in hand, `ks_n_ref` / `ks_n_recent` emitted, the p cache keyed on `(n1, n2, h)`; edges by `Stamp::cmp_span`, so on the row clock `(W, r)` is the rows form `(W - 1, r - 1)` once full |
 | `holt` | `period`, `seasonal_half_life`, `damping_half_life`, `forecast_spans` / `horizons`, `seasonal_periods` | number, duration / rows | seasonal buffer capped by `max_state_bytes` | **both** (`CLOCK_FIELDS` + `SpanHorizon`) |
 | `kalman` | `forecast_spans` / `horizons` | number, duration / rows | no | **both** (`smooth_lag` remains **open**, §5-owned; do not edit `kalman`) |
 | `hmm` | `smooth_lag` | rows (observations) | ring of `smooth_lag` slots, checked at call against `max_state_bytes` | **open** (same fixed-lag RTS output-shape question as `kalman.smooth_lag`: one `smoothed_*` emission per row vs zero-or-many under a clock span) |
@@ -348,11 +348,18 @@ Branch `task-538`, cut from integration `21f3d2ccc` (schema 73, unreleased).
 
 ### Still open
 
-- **`feature_ks_window_rows` / `feature_ks_recent_rows`** (a diagnostic, not
-  a model): a clock form needs a stamped two-window ring in `health_ks.rs`,
-  the stream to hand the checks each row's stamp, and a decision on when a
-  clock reference window counts as full (today `ks_stat` is null until
-  `window_rows` samples are in, a count). Not built here.
+- **`feature_ks_window_rows` / `feature_ks_recent_rows`**: built 2026-12-11
+  as `feature_ks_window_size` / `feature_ks_recent_span` (branch
+  `fable-ks-clock`), on Fable's answer Q7: a clock window is never partial,
+  so no fullness guard; the stream hands the checks each row's stamp; the
+  stamped ring is one a instance in `health_ks.rs`, shared by the features.
+  Tests: `health_ks/clock_tests.rs` (every interleaving to six a sample, the
+  edges to the nanosecond, the row clock against the rows form, gaps,
+  weight 0, the cap, a saved state, the cache's key),
+  `tests/test_feature_ks_clock.py` (scipy's exact test on the rows Polars'
+  datetime arithmetic selects, the counts against `rolling_sum_by`,
+  chunking, save and load, the warning and refusal), fixture
+  `bank_feature_ks_clock`.
 - **`half_space_trees.window_rows`**: the swap of its working and reference
   mass profiles on `Since` would add no data-sized state; left alone here
   because tree and forest code was another worker's (PLAN 608, 617).

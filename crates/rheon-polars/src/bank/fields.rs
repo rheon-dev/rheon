@@ -117,6 +117,9 @@ pub(super) enum Source {
     Health(usize, usize, usize),
     /// `(which of ks_stat/ks_p, instance, feature)`, in the `health_ks` buffer.
     HealthKs(usize, usize, usize),
+    /// The clock-form feature KS check's sample sizes of instance `mi`: the
+    /// reference's (0) and the recent sample's (1).
+    HealthKsCount(usize, usize),
     Quantile(usize),
     Autocorr(usize),
     NEff(usize),
@@ -282,7 +285,7 @@ impl FieldMeta {
             // models, which an `Enum` of the list would make a new dtype at
             // each release that adds one (review 584, X1-5).
             Source::Reason(_) => DataType::from_categories(polars::prelude::Categories::global()),
-            Source::Id(_) | Source::ExtraId(_) => DataType::Int64,
+            Source::Id(_) | Source::ExtraId(_) | Source::HealthKsCount(..) => DataType::Int64,
             Source::Flag(_) => DataType::Boolean,
             Source::Unset => unreachable!("every field is given a source in output_index"),
             _ => DataType::Float64,
@@ -2435,6 +2438,15 @@ fn output_index_base(spec: &Spec) -> Vec<FieldMeta> {
                         .src(Source::HealthKs(which, mi, fi));
                     m.columns = Some(vec![f.clone()]);
                     fields.push(m);
+                }
+            }
+            if spec.feature_ks_clocked() {
+                for (which, kind) in ["ks_n_ref", "ks_n_recent"].into_iter().enumerate() {
+                    fields.push(
+                        FieldMeta::new(format!("{kind}{suffix}"), kind)
+                            .decay(suffix, d)
+                            .src(Source::HealthKsCount(which, mi)),
+                    );
                 }
             }
         }

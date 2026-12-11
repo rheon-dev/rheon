@@ -822,6 +822,9 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [messages."crates/rheon-polars/src/spec/drift.rs"]
 
+[messages."crates/rheon-polars/src/spec/feature_ks.rs"]
+"remedy" = 1
+
 [messages."crates/rheon-polars/src/spec/horizons.rs"]
 
 [messages."crates/rheon-polars/src/spec/kalman.rs"]
@@ -1170,6 +1173,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 [vocabulary."crates/rheon-polars/src/spec/diagnostics_ext.rs#messages"]
 
 [vocabulary."crates/rheon-polars/src/spec/drift.rs#messages"]
+
+[vocabulary."crates/rheon-polars/src/spec/feature_ks.rs#messages"]
 
 [vocabulary."crates/rheon-polars/src/spec/horizons.rs#messages"]
 

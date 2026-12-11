@@ -20,6 +20,7 @@ mod checks;
 mod conformal;
 mod count_caps;
 mod counter;
+mod feature_ks;
 pub use conformal::*;
 pub use counter::Counter;
 pub(crate) mod diagnostics;
@@ -3044,6 +3045,16 @@ pub struct Spec {
     /// Paired with `feature_ks_window_rows`; skipped when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub feature_ks_recent_rows: Option<usize>,
+    /// The clock form of the feature KS window: a span of the clock (clock
+    /// units, or a duration on a temporal clock) whose rows the reference
+    /// and recent samples are taken from. Paired with
+    /// `feature_ks_recent_span`, in place of the rows form.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub feature_ks_window_size: Option<Span>,
+    /// The clock form's recent span: the rows of age under it are tested
+    /// against the rest of `feature_ks_window_size`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub feature_ks_recent_span: Option<Span>,
     /// Emit `pred_<target>__averaged`: an exponentially weighted average of
     /// every slot's prediction, with weights `softmax(−eta · σ²/σ²_best)`,
     /// each slot's EW squared error as a ratio to the best slot's
@@ -3269,7 +3280,33 @@ impl Spec {
 
     /// Whether standalone windowed two-sample KS feature health is enabled.
     pub fn has_feature_ks(&self) -> bool {
-        self.feature_ks_window_rows.is_some() && self.feature_ks_recent_rows.is_some()
+        self.feature_ks_rows().is_some() || self.feature_ks_clocked()
+    }
+
+    /// The rows form of the feature KS check: `(window, recent)` rows.
+    pub fn feature_ks_rows(&self) -> Option<(usize, usize)> {
+        self.feature_ks_window_rows.zip(self.feature_ks_recent_rows)
+    }
+
+    /// Whether the feature KS check holds spans of the clock.
+    pub fn feature_ks_clocked(&self) -> bool {
+        self.feature_ks_window_size.is_some() && self.feature_ks_recent_span.is_some()
+    }
+
+    /// The clock form's spans, each in clock units with its exact
+    /// nanoseconds where it is a duration.
+    pub fn feature_ks_spans(&self) -> Option<(rheon_core::KsSpan, rheon_core::KsSpan)> {
+        let ks = |s: &Span| rheon_core::KsSpan {
+            units: s.value(),
+            ns: match s {
+                Span::Duration(d) => Some(i128::from(d.nanos)),
+                Span::Units(_) => None,
+            },
+        };
+        Some((
+            ks(self.feature_ks_window_size.as_ref()?),
+            ks(self.feature_ks_recent_span.as_ref()?),
+        ))
     }
 
     /// The labels of a regression's forecasts at horizons (`holt`,

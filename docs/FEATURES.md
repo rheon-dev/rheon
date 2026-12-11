@@ -246,7 +246,7 @@ Every model builder accepts these shared parameters unless its docstring notes a
 | target horizon | `horizon_rows` | look-ahead row horizon accounted for automatically by residual diagnostics | [Can its t be trusted?](DIAGNOSTICS.md#can-its-t-be-trusted) |
 | tails | `emit_tails`, `tails_half_life` | tracks residual tail heaviness and kurtosis | [Measure heavy tails](how-to/measure-heavy-tails.md) · [Are its tails heavy?](DIAGNOSTICS.md#are-its-tails-heavy) |
 | influence | `emit_influence`, `emit_cooks_distance`, `emit_dfbetas`, `influence_half_life` | measures how strongly each row moves the fit (DFFITS, Cook's distance, and per-coefficient DFBETAS) | [Find an influential row](how-to/find-an-influential-row.md) · [Which row moved it?](DIAGNOSTICS.md#which-row-moved-it) |
-| feature health | `emit_feature_health`, `feature_health_half_life`, `feature_ks_window_rows`, `feature_ks_recent_rows` | flags frozen features, level or spread shifts, and distribution drift | [Check feature health](how-to/check-feature-health.md) · [Are its features healthy?](DIAGNOSTICS.md#are-its-features-healthy) |
+| feature health | `emit_feature_health`, `feature_health_half_life`, `feature_ks_window_rows`, `feature_ks_recent_rows`, `feature_ks_window_size`, `feature_ks_recent_span` | flags frozen features, level or spread shifts, and distribution drift | [Check feature health](how-to/check-feature-health.md) · [Are its features healthy?](DIAGNOSTICS.md#are-its-features-healthy) |
 
 ## Errors and warnings
 

@@ -1443,6 +1443,19 @@ fn plan_525_models_round_trip_by_name() {
         ks.update(&[i as f64, -(i as f64)], 1.0);
     }
     roundtrip(&ks, "feature_health_ks");
+
+    // 5. Its clock form (PLAN 538), on a temporal clock with a duration's
+    // nanoseconds and rows past the window.
+    let span = |secs: i128| rheon_core::KsSpan {
+        units: secs as f64,
+        ns: Some(secs * 1_000_000_000),
+    };
+    let mut ks = rheon_core::FeatureHealthKs::new_clock(2, span(6), span(2), 1 << 20);
+    for i in 0..15i128 {
+        let s = rheon_core::Stamp::Ns(i * 700_000_000);
+        ks.update_at(&[i as f64, -(i as f64)], 1.0, 0.7, Some(s));
+    }
+    roundtrip(&ks, "feature_health_ks_clock");
 }
 
 /// `ew_class`'s tail, as `ew_cov`'s (task 511): the window, the options

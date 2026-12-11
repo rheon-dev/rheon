@@ -264,6 +264,15 @@ pub(crate) fn over_state_cap_message(
             format!("the calibration residuals inside 2 * embargo ({emb})"),
             "Give horizon_rows, or shorten embargo",
         )
+    } else if owner == crate::stream::StateCapOwner::FeatureKs {
+        (
+            format!(
+                "the feature KS rings' rows inside {}",
+                crate::stream::feature_ks_words(spec)
+            ),
+            "Shorten feature_ks_window_size, or give feature_ks_window_rows and \
+             feature_ks_recent_rows",
+        )
     } else if let Some(f) = fixed {
         (format!("the {} inside {}", f.holds, f.span), f.shorten)
     } else if owner == crate::stream::StateCapOwner::ConformalP

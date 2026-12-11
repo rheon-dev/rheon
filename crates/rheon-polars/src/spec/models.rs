@@ -2913,12 +2913,17 @@ impl Spec {
                     self.model.kind_name()
                 ));
             }
-            if self.feature_ks_window_rows.is_some() || self.feature_ks_recent_rows.is_some() {
+            if self.feature_ks_window_rows.is_some()
+                || self.feature_ks_recent_rows.is_some()
+                || self.feature_ks_window_size.is_some()
+                || self.feature_ks_recent_span.is_some()
+            {
                 ks_refused = true;
                 no.refuse(format!(
-                    "spec {name:?}: feature_ks_window_rows and feature_ks_recent_rows do not apply to {}, \
-                     which fits no coefficients of its features: they watch the features a fit's \
-                     coefficients lean on. Leave out feature_ks_window_rows and feature_ks_recent_rows.",
+                    "spec {name:?}: feature_ks_window_rows and feature_ks_recent_rows (or \
+                     feature_ks_window_size and feature_ks_recent_span) do not apply to {}, which \
+                     fits no coefficients of its features: they watch the features a fit's \
+                     coefficients lean on. Leave them out.",
                     self.model.kind_name()
                 ));
             }
@@ -3000,7 +3005,12 @@ impl Spec {
                 ));
             }
         }
-        if !ks_refused {
+        self.check_feature_ks_clock(no, ks_refused);
+        let rows_form =
+            self.feature_ks_window_rows.is_some() || self.feature_ks_recent_rows.is_some();
+        let clock_form =
+            self.feature_ks_window_size.is_some() || self.feature_ks_recent_span.is_some();
+        if !ks_refused && !(rows_form && clock_form) {
             match (self.feature_ks_window_rows, self.feature_ks_recent_rows) {
                 (Some(_), None) => no.refuse(format!(
                     "spec {name:?}: feature_ks_window_rows requires feature_ks_recent_rows to set how many \

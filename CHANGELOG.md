@@ -479,6 +479,39 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Added
 
+- **The feature KS check takes spans of the clock** (PLAN 538):
+  `feature_ks_window_size` and `feature_ks_recent_span` beside
+  `feature_ks_window_rows` and `feature_ks_recent_rows`, which stay as they
+  were. Each is a number of clock units (rows without a clock) or, on a
+  temporal clock, a duration such as `"5m"`, read off the rows' exact
+  stamps. Each row, before it is learned, tests the learned rows of age
+  under `feature_ks_recent_span` against the rest of age under
+  `feature_ks_window_size`; a row exactly a span old has left it, every
+  window's rule, so on the row clock a span of `R` holds the `R - 1` rows
+  before this one, and `(W, r)` reads what the rows form `(W - 1, r - 1)`
+  reads once full, to the bit. There is no fullness guard: the p-value is
+  exact at every pair of sizes, and a small pair says so itself (its
+  smallest p is `2 / C(n1 + n2, n1)`), so `ks_stat_<feature>` and
+  `ks_p_<feature>` are null only where a sample is empty, and two new
+  fields an instance, `ks_n_ref` and `ks_n_recent` (`i64`), give the sizes.
+  The p-value cache is keyed on the sizes as well as the statistic. The
+  rows, `8 k + 32` bytes each, are checked as they come against
+  `max_state_bytes`: past half a warning naming the group and the bytes,
+  once, and at the cap the chunk is refused whole. Checked against
+  `scipy.stats.ks_2samp(method="exact")` on the rows Polars' datetime
+  arithmetic selects on an irregular clock, the counts against Polars'
+  `rolling_sum_by`, and every interleaving of two samples up to six each.
+  A p-value read on every row of overlapping windows is not a level-alpha
+  test of the stream, on the clock or in rows. No output moves, and no
+  state file moves a byte: the new state is written only under the clock
+  form (schema 73, unreleased).
+  *Cost* (arm64, release, 20 features, best of 7 over 20,000 rows, load
+  8 to 13): the rows form is unchanged, 306 to 309 µs a row against 306 to
+  308 µs before; the clock form on the same rows (window 601, recent 201
+  on the row clock) is 313 to 314 µs, about 2% more, for the clock reads
+  and the ring of stamps. Memory is 8 bytes a feature and 32 for the stamp
+  per row held, checked under `max_state_bytes`.
+
 - **`marginal`'s bin warm-up and Huber refit take a span of the clock**
   (PLAN 538): `bin_warm_span` beside `bin_warm_rows`, and `bin_refit_span`
   beside `bin_refit_rows`, each a number of clock units (rows without a

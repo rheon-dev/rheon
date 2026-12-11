@@ -128,6 +128,8 @@ class CommonKwargs(TypedDict, total=False):
     feature_health_half_life: float | Duration | None
     feature_ks_window_rows: int | None
     feature_ks_recent_rows: int | None
+    feature_ks_window_size: float | Duration | None
+    feature_ks_recent_span: float | Duration | None
     embargo: float | Duration | None
     label_clock: str | Sequence[str] | None
     max_held_rows: int | None

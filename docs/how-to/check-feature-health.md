@@ -145,6 +145,8 @@ Control spread, level, and rolling distribution-shape monitoring with these core
 | `feature_health_half_life` | model's `half_life` | Short-horizon decay for spread and level ratios against a reference memory four times longer; required when model memory is unbounded. |
 | `feature_ks_window_rows` | `None` | Total positive-weight rows held per feature for the rolling two-sample KS shape test (emits `ks_stat_<feature>` and `ks_p_<feature>`). |
 | `feature_ks_recent_rows` | `None` | Number of newest rows in the KS window compared against the older `feature_ks_window_rows - feature_ks_recent_rows` rows. |
+| `feature_ks_window_size` | `None` | The clock form of the window: a span of clock units, or a duration on a temporal clock, in place of `feature_ks_window_rows`. Adds `ks_n_ref` and `ks_n_recent`, the two samples' sizes. |
+| `feature_ks_recent_span` | `None` | The clock form's recent span: the rows of age under it are tested against the rest of `feature_ks_window_size`. |
 | `max_state_bytes` | `256 KiB` | Per-group state cap that bounds buffered KS window rows alongside model state. |
 
 ## Check that it worked

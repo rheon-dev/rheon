@@ -193,11 +193,7 @@ impl Buffers {
             } else {
                 0
             }
-            + if spec.has_feature_ks() {
-                n_models * 2 * spec.k()
-            } else {
-                0
-            }
+            + n_models * spec.feature_ks_units()
             + self.n_levels * per
             + n_models
             + n_models
@@ -385,11 +381,7 @@ impl ChunkOut {
             0
         };
         fill(&mut self.health, health, f64::NAN);
-        let health_ks = if spec.has_feature_ks() {
-            n_models * 2 * spec.k() * n_rows
-        } else {
-            0
-        };
+        let health_ks = n_models * spec.feature_ks_units() * n_rows;
         fill(&mut self.health_ks, health_ks, f64::NAN);
         fill(&mut self.resid_q, n_levels * per, f64::NAN);
         fill(&mut self.drift, on(spec.emit_drift), false);

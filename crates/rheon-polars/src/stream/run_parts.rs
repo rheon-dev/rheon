@@ -140,11 +140,7 @@ pub(super) fn build_instances<'a>(
         0
     };
     let mut o_health = out.health.chunks_mut(health_block.max(1));
-    let health_ks_block = if spec.has_feature_ks() {
-        2 * spec.k() * n_rows
-    } else {
-        0
-    };
+    let health_ks_block = spec.feature_ks_units() * n_rows;
     let mut o_health_ks = out.health_ks.chunks_mut(health_ks_block.max(1));
     let mut o_resid_q = out.resid_q.chunks_mut((out.n_levels * block).max(1));
     let mut o_drift = out.drift.chunks_mut(block.max(1));
