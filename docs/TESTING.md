@@ -842,11 +842,11 @@ nextest, which runs no doctests. Where nextest is not installed, it runs
 `cargo test`. `scripts/gate.sh --serial` runs every test in one process.
 
 **The test gate builds the extension beside the Rust tests.** The release
-build is a chain of three crates each compiled whole, under thin LTO and
-one codegen unit, so it keeps about one core busy: cold, it took 586 s of
-wall time for 1,400 s of CPU, of which `rheon-core`, `rheon-polars` and
-`rheon-py` took 55, 291 and 216 s one after another (`--timings`, macOS
-arm64, 2026-12-11). Run after the Rust tests, it added its whole length to
+build is a chain of three crates, each compiled whole under thin LTO and
+one codegen unit, so it keeps about one core busy. Cold, it took 586 s of
+wall time for 1,400 s of CPU (`--timings`, macOS arm64, 2026-12-11).
+`rheon-core`, `rheon-polars` and `rheon-py` took 55, 291 and 216 s, one
+after another. Run after the Rust tests, it added its whole length to
 the gate. Beside them it costs one core. The two builds use separate
 directories of `target/`: side by side, each waited only on cargo's
 package cache, for a moment at the start. `--serial`

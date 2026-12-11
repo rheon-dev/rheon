@@ -28,6 +28,7 @@ crates/rheon-polars/  Rust-side integration: the model bank over Arrow chunks (a
                        builds one from a frame), and the runner over parquet streams
 crates/rheon-cli/     binary: parquet in -> parquet out, config from TOML
 crates/rheon-py/      pyo3 + pyo3-polars: the Python ModelBank class
+crates/rheon-testkit/ tests only: rheon-core's state decoding, compiled once for its test binaries
 python/rheon/  Python package (thin wrappers, frame namespaces)
 tests/                 pytest (Python) — integration, invariance, oracle tests
 docs/records/PLAN.md   design + task list

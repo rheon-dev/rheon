@@ -259,8 +259,11 @@ def test_nextest_starts_the_slowest_tests_first():
     the run lasts at least as long as its slowest test."""
     config = tomllib.loads((REPO / ".config" / "nextest.toml").read_text(encoding="utf-8"))
     overrides = config["profile"]["default"]["overrides"]
-    assert [o["priority"] for o in overrides] == [100, 50]
+    assert [o["priority"] for o in overrides] == [100, 50, 90]
     assert "pool_tests" in overrides[0]["filter"]
+    # The four longest of the extended run (2026-12-11, PLAN 592).
+    for name in ("hmm::tests_", "a_few_rows_at_a_time", "dist_fit_recovers_from_bounded_extremes"):
+        assert name in overrides[2]["filter"], name
 
 
 def test_the_memory_tests_run_alone():
