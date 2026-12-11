@@ -403,7 +403,12 @@ class TestTheWindowIsTheDefinitions:
         numbers, so the cadence is what the test reads. The residuals are
         each slot's own, those the noise gate withholds included (a gate
         withholds output only: task 278, batch 17): the same spec's with the
-        gate off."""
+        gate off. Not those of a row its window does not identify: under a
+        window a row whose own leverage has ``sqrt(1 + h(x))`` at or past
+        ``sqrt(2)``, the default limit, is predicted by no fit and teaches
+        ``sigma`` nothing (PLAN 538 Q6). ``h`` is the definition, ``(1 + z'
+        (C + ridge I)^-1 z) / n_kish`` over the rows from the row's
+        boundary on, solved by numpy."""
         steps = stream_steps()
         df = frame(steps)
         kw = dict(snapshot_every="1m", max_rows_between_snapshots=25, emit_sigma=True)
@@ -412,12 +417,29 @@ class TestTheWindowIsTheDefinitions:
         steps, df = counted_stream(df)
         clock = model_clock(steps)
         w, r = df["w"].to_numpy(), own["resid_y"].to_numpy()
+        x = df.select(FEATURES).to_numpy()
+        fit_snaps = snapshot_rows(clock, every=SPACING, cap=25)
+
+        def leverage(t: int) -> float:
+            b = boundary(clock, fit_snaps, t)
+            a = inside(clock, w, t, b)
+            if t == 0 or a.sum() <= 0:
+                return np.inf
+            n_kish = a.sum() ** 2 / (a**2).sum()
+            m = a @ x[b:t] / a.sum()
+            c = x[b:t] - m
+            cov = (a[:, None] * c).T @ c / a.sum()
+            z = x[t] - m
+            return float(1 + z @ np.linalg.solve(cov + RIDGE * np.eye(len(z)), z)) / n_kish
+
+        held = np.array([np.sqrt(1 + leverage(t)) >= np.sqrt(2) for t in range(len(steps))])
+        assert 0 < held.sum() < 20, held.sum()
 
         def sigma(snaps: list[int]) -> np.ndarray:
             got = np.full(len(steps), np.nan)
             for t in range(2, len(steps)):
                 b = boundary(clock, snaps, t)
-                a = inside(clock, w, t, b) * np.isfinite(r[b:t])
+                a = inside(clock, w, t, b) * np.isfinite(r[b:t]) * ~held[b:t]
                 if a.sum() > 0:
                     got[t] = np.sqrt((a * np.nan_to_num(r[b:t]) ** 2).sum() / a.sum())
             return got

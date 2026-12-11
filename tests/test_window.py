@@ -22,6 +22,7 @@ import numpy as np
 import polars as pl
 import pytest
 
+from reference_leverage import judge
 from rheon import polars as rp
 
 TIER = "essential"
@@ -175,7 +176,9 @@ def test_a_long_step_empties_the_window(kind, field):
     after it, never stale numbers; a cap shorter than the window never
     empties it. Here the step is 81 against a window of 50: under a cap of
     100 the row after it holds the step's own row alone, `weight_sum` 1.0,
-    and the default `min_weight` withholds the field; from there on every
+    and the field is withheld: `ew_cov`'s by the default `min_weight`,
+    `ewridge`'s by its identification rule, since one row identifies no
+    slope (the reference's null space, below); from there on every
     number is the one a model that never saw the rows before the step
     gives. Under a cap of 30 the step counts as 30 and the window keeps its
     rows (11.6 of weight). No test placed a gap past the window (review
@@ -192,7 +195,6 @@ def test_a_long_step_empties_the_window(kind, field):
                 targets=["y"],
                 features=["x"],
                 max_rows_between_solves=1,
-                max_error_inflation=float("inf"),
                 **common,
             )
         return rp.ModelBank([s]).fit_predict(frame).unnest("m")
@@ -207,6 +209,14 @@ def test_a_long_step_empties_the_window(kind, field):
     assert emptied[field][after - 1] is None
     assert emptied["weight_sum"][after] == 1.0
     assert emptied[field][after] is None
+    if kind == "ewridge":
+        # Under a window the default `min_weight` is no floor: the row is
+        # withheld because the step's row alone leaves the slope open, and
+        # the row read is off that one point (PLAN 538 Q6).
+        x = df["x"].to_numpy()
+        estimable, _, _ = judge(x[STEP_ROW:after, None], np.ones(1), x[after : after + 1])
+        assert not estimable
+        assert emptied["withheld_reason"][after] == "above_max_error_inflation"
     fresh = fit(100.0, df.slice(STEP_ROW))
     for name in ("weight_sum", field):
         got, want = emptied[name][after:].to_numpy(), fresh[name][1:].to_numpy()

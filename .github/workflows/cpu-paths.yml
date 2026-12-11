@@ -96,7 +96,7 @@ jobs:
       SDE_TESTS: >-
         ar:: audit:: bandit:: bars:: bocpd:: breaks:: calibration:: cluster:: corrchange:: corrchange_tests:: dcc:: deco:: dist_fit:: drift::
         ewclass:: ewcov::
-        ewdiag:: ewridge:: exact:: expectile:: gaps:: garch:: glm:: gramfit:: hawkes:: health_ks:: hoeffding_tree_classifier::
+        ewdiag:: ewridge:: exact:: expectile:: gaps:: garch:: glm:: gramfit:: gw_metrics:: hawkes:: health_ks:: hoeffding_tree_classifier::
         hmm:: holt:: huber_refit:: influence::
         kalman:: krls:: lasso:: margbins:: oracle:: pieces:: power_variation:: rcov:: realized:: rls:: robust:: sandwich:: sarima::
         seqtest:: sgd:: shrink:: solve:: spectral::

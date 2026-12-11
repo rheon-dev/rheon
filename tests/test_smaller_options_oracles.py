@@ -1265,7 +1265,9 @@ def test_refusals_for_all_new_options():
             "h", targets=["y"], half_life=10.0, feature_ks_window_rows=20, feature_ks_recent_rows=5
         )
     with pytest.raises(
-        ValueError, match="feature_ks_window_rows and feature_ks_recent_rows do not apply"
+        ValueError,
+        match=r"feature_ks_window_rows and feature_ks_recent_rows \(or feature_ks_window_size "
+        r"and feature_ks_recent_span\) do not apply",
     ):
         rp.spec.kmeans(
             "k",

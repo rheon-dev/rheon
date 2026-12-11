@@ -2028,8 +2028,10 @@ impl EwRidge {
             kept: mut kept_factors,
             work,
         } = std::mem::take(&mut self.factors);
-        let (mut factors, mut factor_projs) = match kept_factors.take() {
-            Some(kf) => (kf.kept, kf.projs),
+        // The box is kept for the lists' return: moving them out of it and
+        // boxing them again was one allocation a solve.
+        let (mut factors, mut factor_projs) = match kept_factors.as_deref_mut() {
+            Some(kf) => (std::mem::take(&mut kf.kept), std::mem::take(&mut kf.projs)),
             None => (Vec::new(), Vec::new()),
         };
         let mut work = work.or_else(|| tls_work.take()).unwrap_or_default();
@@ -2062,7 +2064,7 @@ impl EwRidge {
             // Nothing pending: the next settle will not look at the spares.
             work.drop_spares();
             self.ready = ready;
-            self.factors = Factors::from_parts(factors, factor_projs, Some(work));
+            self.factors = Factors::from_parts(kept_factors, factors, factor_projs, Some(work));
             return;
         }
         let mut failures = 0u64;
@@ -2316,7 +2318,7 @@ impl EwRidge {
             qp.trim(KEEP_ENTRIES);
         }
         self.ready = ready;
-        self.factors = Factors::from_parts(factors, factor_projs, Some(work));
+        self.factors = Factors::from_parts(kept_factors, factors, factor_projs, Some(work));
     }
 
     #[cold]
@@ -4056,11 +4058,11 @@ impl EwRidge {
         x: &[f64],
         y: &[Option<f64>],
         pred: &[f64],
-        nc: usize,
         held: bool,
         lam: f64,
         weight: f64,
     ) {
+        let nc = self.cfg.n_combos();
         let gaps = self.cfg.target_gaps;
         let resid: Vec<Option<f64>> = (0..self.cfg.n_targets)
             .map(|j| {
@@ -5021,13 +5023,20 @@ struct Factors {
 }
 
 impl Factors {
+    /// The factors kept in `shell`'s box where there is one, so a solve
+    /// that keeps them allocates no box of its own.
     fn from_parts(
+        shell: Option<Box<KeptFactors>>,
         kept: Vec<Option<SpdFactor>>,
         projs: Vec<Option<Arc<ConstraintProj>>>,
         work: Option<Box<FactorWork>>,
     ) -> Self {
         let kept = if kept.is_empty() && projs.is_empty() {
             None
+        } else if let Some(mut kf) = shell {
+            kf.kept = kept;
+            kf.projs = projs;
+            Some(kf)
         } else {
             Some(Box::new(KeptFactors { kept, projs }))
         };
@@ -6013,7 +6022,7 @@ impl OnlineModel for EwRidge {
             }
         }
         if late {
-            self.absorb_late_row(x, y, pred, nc, held, lam, weight);
+            self.absorb_late_row(x, y, pred, held, lam, weight);
         }
         // Read before the row moves the target weights.
         let own_first = self.own_first_solve(y, lam, weight);
