@@ -640,3 +640,31 @@ fn the_information_through_the_identity_is_the_information() {
         }
     }
 }
+
+/// A solve that is stalled on the panels is read outright (`ppf_tau`): the
+/// residual `|ln P - ln p|` is the one the stall is judged by, and a step
+/// that fails to close in on the root twice stalls it. At a level of 0.1 or
+/// 0.9 of a law with a wide tail, a residual of the wrong sign (or a
+/// quotient) leaves the solve without a root in its steps, which these four
+/// have; and at 1 - 1e-4 of a skewed one the tail is still read on the
+/// panels, `far` the flag of the outright read, where `||` for the stall's
+/// `&&` reads it outright.
+#[test]
+fn a_solve_that_stalls_on_the_panels_reads_the_tail_outright_and_converges() {
+    for (alpha, beta, p) in [
+        (0.05, -0.0495, 0.1),
+        (0.05, 0.0495, 0.9),
+        (0.1, -0.099, 0.1),
+        (0.1, 0.099, 0.9),
+    ] {
+        let g = Grid::of(&theta_of(alpha, beta, 0.0, 1.0));
+        let solved = ppf_tau(p, &g);
+        assert!(solved.is_some(), "({alpha}, {beta}) at {p}");
+    }
+    // The stall is read after two steps that do not close in, not one: at
+    // this level a single step across the root fails to, and the tail is
+    // still read on the panels (`far` is the flag of the outright read).
+    let g = Grid::of(&theta_of(3.0, 2.97, 0.0, 1.0));
+    let solved = ppf_tau(1.0 - 1e-4, &g).unwrap();
+    assert!(!solved.far);
+}
