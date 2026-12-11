@@ -68,11 +68,11 @@ rss = 0.30
 
 [instructions.ewridge_k5]
 what = "ewridge, 5 features, 1 target, half-life 1000: AnyModel::step_into, into one kept Step"
-budget = 2497431
+budget = 2618810
 
 [instructions.ewridge_k20]
 what = "ewridge, 20 features, 1 target, half-life 1000: AnyModel::step_into, into one kept Step"
-budget = 6214194
+budget = 6342714
 
 [instructions.ewridge_k200]
 what = "ewridge, 200 features, 1 target, half-life 1000, min_weight 200, the default schedule: AnyModel::step_into, into one kept Step"
@@ -80,7 +80,7 @@ budget = 262110578
 
 [instructions.ewridge_gram_t10]
 what = "ewridge, 50 features, 10 targets, gram_block_rows 64, pairwise, a solve every 400: AnyModel::step_into, into one kept Step, the targets folded into the block's merge"
-budget = 14338105
+budget = 14978025
 
 [instructions.huber_k20]
 what = "huber, 20 features, 1 target, half-life 1000, the MAD scale: AnyModel::step_into, into one kept Step"
@@ -223,7 +223,7 @@ budget = 2366033
 
 [instructions.bank_ewridge_k5]
 what = "Bank::fit_predict of one frame, ewridge with 5 features"
-budget = 5851604
+budget = 5977648
 
 [instructions.bank_seqtest_groups]
 what = "Bank::fit_predict of one frame of 1,000 groups, one row each, seqtest, on a pool of one thread: what a (spec, group) task costs whatever its rows"
@@ -276,10 +276,10 @@ what = "marginal, 20 features against one target, half-life 1000: AnyModel::step
 
 # Task 272 (c): no budget until CI's first count, which
 # `scripts/budgets.py apply` writes.
-budget = 855026
+budget = 893026
 [instructions.marginal_bins_huber]
 what = "marginal, 20 features against one target, four given bins a feature under bin_stat huber, half-life 1000: AnyModel::step_into, into one kept Step"
-budget = 3693873
+budget = 3814873
 
 [instructions.ew_class]
 what = "ew_class, 20 features, 3 classes, full covariance, precision prior 1: AnyModel::step_into, into one kept Step"
@@ -359,7 +359,7 @@ budget = 455138426
 what = "hoeffding_tree_classifier, three classes over 8 features at grace_period=200 (NBA leaf prediction): AnyModel::step_into, tree traversal, Gaussian NB scoring and per-(feature, class) observer updates; its budget is CI's first count"
 
 # No budget yet: CI's Valgrind count of the first run sets it (`scripts/budgets.py apply`).
-budget = 7990358
+budget = 8648672
 [instructions.hoeffding_tree_regressor]
 what = "hoeffding_tree_regressor, one target over 8 features at grace_period=200 and max_slots=32: AnyModel::step_into, tree traversal, leaf mean prediction and bounded quantization observer updates; its budget is CI's first count"
 budget = 2216582
@@ -4152,3 +4152,59 @@ to = 12423892
 date = 2026-12-11
 reason = "PLAN 670, windows under label_clock kept and trimmed by row time, whose per-row late-row check the user accepted with the change: CI's Linux count 12,360,721 at a251c7f14 (run 48724227173, already +1.52% over the budget from the 2026-12-10 wave), 12,414,491 at 670's merge 47029fd7d (run 48724233408), 12,451,124 at its follow-up a7c15dd2c (run 48703408416), 12,448,173 at ac77f26b1 (run 48723024037); with ewridge's and lasso's late path moved out of line and cold (73ea0d613, bit-identical) 12,423,892 (run 48725103278), +0.51% over a251c7f14. The rest of 670's cost is the test a row and the code layout around it, nothing removable without dropping the check"
 changelog = "The late-row check costs a row learned in order about 1% to 2%"
+
+[[raised]]
+key = "instructions.ewridge_k5"
+from = 2497431
+to = 2618810
+date = 2026-12-11
+reason = "PLAN 665's per-group compaction (100,000 groups' RSS -18%, 10,000-group stepping 14% to 16% faster on x86) and PLAN 538 Q6's identification rule: CI's Linux count 2,542,328 at 73ea0d613 (run 48725103278), 2,618,810 at 47f024631 (run 48807626500). Bisected on arm64 (retired instructions of the case's block, proc_pid_rusage, bench profile) over the first-parent merges: 665's merge a98587856 +1.04% (2,331,612 -> 2,355,851), the rule's merge 4e53c3c91 +0.76% (-> 2,373,752), nothing else past 0.01%. The fix (fix-main-47f) moves the rule's read, its gate fold and the evidence's extra out of line behind one test each, 2,370,023 on arm64; what is left of the rule on an unwindowed fit is the test of whether it is on (own_floor reads it on every row) and the layout around it, and 665's part is the pointer to the boxed parts and the zeroed stack row. Raised to the count at 47f024631; the fix's count tightens it on the next run"
+changelog = "smaller per-group state and the identification rule's tests cost an unwindowed row about 1% to 1.5% in instructions"
+
+[[raised]]
+key = "instructions.ewridge_k20"
+from = 6214194
+to = 6342714
+date = 2026-12-11
+reason = "PLAN 665's per-group compaction (100,000 groups' RSS -18%, 10,000-group stepping 14% to 16% faster on x86) and PLAN 538 Q6's identification rule: CI's Linux count 6,260,091 at 73ea0d613 (run 48725103278), 6,342,714 at 47f024631 (run 48807626500). Bisected on arm64 (retired instructions of the case's block, proc_pid_rusage, bench profile) over the first-parent merges: a98587856 +0.47% (5,681,021 -> 5,707,971), 4e53c3c91 +0.37% (-> 5,729,089). The fix (fix-main-47f) moves the rule's read, its gate fold and the evidence's extra out of line behind one test each, 5,722,397 on arm64; what is left of the rule on an unwindowed fit is the test of whether it is on (own_floor reads it on every row) and the layout around it, and 665's part is the pointer to the boxed parts and the zeroed stack row. Raised to the count at 47f024631; the fix's count tightens it on the next run"
+changelog = "smaller per-group state and the identification rule's tests cost an unwindowed row about 1% to 1.5% in instructions"
+
+[[raised]]
+key = "instructions.ewridge_gram_t10"
+from = 14338105
+to = 14978025
+date = 2026-12-11
+reason = "PLAN 665's per-group compaction (100,000 groups' RSS -18%, 10,000-group stepping 14% to 16% faster on x86) and PLAN 538 Q6's identification rule: CI's Linux count 14,360,061 at 73ea0d613 (run 48725103278), 14,978,025 at 47f024631 (run 48807626500). Bisected on arm64 (retired instructions of the case's block, proc_pid_rusage, bench profile) over the first-parent merges: a98587856 +1.50% (14,925,618 -> 15,149,052, the blocked Gram's held rows and rider scratch boxed), 4e53c3c91 +0.15% (-> 15,200,781), the other merges within 0.2%. The fix (fix-main-47f) moves the rule's read, its gate fold and the evidence's extra out of line behind one test each, 15,186,551 on arm64; what is left of the rule on an unwindowed fit is the test of whether it is on (own_floor reads it on every row) and the layout around it, and 665's part is the pointer to the boxed parts and the zeroed stack row. Raised to the count at 47f024631; the fix's count tightens it on the next run"
+changelog = "smaller per-group state and the identification rule's tests cost an unwindowed row about 1% to 1.5% in instructions"
+
+[[raised]]
+key = "instructions.bank_ewridge_k5"
+from = 5851604
+to = 5977648
+date = 2026-12-11
+reason = "PLAN 665's per-group compaction (100,000 groups' RSS -18%, 10,000-group stepping 14% to 16% faster on x86) and PLAN 538 Q6's identification rule: CI's Linux count 5,851,604 at 73ea0d613 (run 48725103278), 5,977,648 at 47f024631 (run 48807626500). Bisected on arm64 (retired instructions of the case's block, proc_pid_rusage, bench profile) over the first-parent merges: a98587856 +0.48% (5,328,057 -> 5,353,588), 4e53c3c91 +1.06% (5,356,093 -> 5,413,073, the noise gate's fold of the row's own leverage called on every row). The fix (fix-main-47f) moves the rule's read, its gate fold and the evidence's extra out of line behind one test each, 5,392,924 on arm64; what is left of the rule on an unwindowed fit is the test of whether it is on (own_floor reads it on every row) and the layout around it, and 665's part is the pointer to the boxed parts and the zeroed stack row. Raised to the count at 47f024631; the fix's count tightens it on the next run"
+changelog = "smaller per-group state and the identification rule's tests cost an unwindowed row about 1% to 1.5% in instructions"
+
+[[raised]]
+key = "instructions.hoeffding_tree_classifier"
+from = 7990358
+to = 8648672
+date = 2026-12-11
+reason = "PLAN 608, the hurdle naive Bayes leaf and the Brier switch (its CHANGELOG Performance entry: on dense streams only the switch costs, +2% to +9%), and its follow-up, the adaptive leaf's Brier-optimal lean, both changes of the leaf's prediction: CI's Linux count 7,990,196 at a7c15dd2c (run 48703408416), 8,415,263 at ac77f26b1 after 608's merge c2e266081 (run 48723024037, +5.3%), 8,648,672 at 47f024631 after the lean's merge 253a07469 (run 48807626500, +2.8%). Bisected on arm64 over the first-parent merges from 73ea0d613: 253a07469 +1.78% (7,281,415 -> 7,410,882), nothing else past 0.2%. The lean reads naive Bayes on every row where it is above 0, which is the prediction itself"
+changelog = "The adaptive leaf's lean costs `hoeffding_tree_classifier` about 2% to"
+
+[[raised]]
+key = "instructions.marginal"
+from = 855026
+to = 893026
+date = 2026-12-11
+reason = "PLAN 538's bin spans on the clock: CI's Linux count 871,026 at a7c15dd2c and ac77f26b1 (runs 48703408416, 48723024037; +1.87% over the budget, within its tolerance, from the merges before), 893,026 at 47f024631 (run 48807626500). Bisected on arm64: the spans' merge 5e7e19f05 +3.31% (845,478 -> 873,475), nothing else past 0.01%. The fix (fix-main-47f) keeps the test of a span inline and its work out of line, 854,477 on arm64 (+1.06% over 73ea0d613); what is left is that test a row and the layout. Raised to the count at 47f024631; the fix's count tightens it on the next run"
+changelog = "bin spans on the clock cost a row without them about 1%"
+
+[[raised]]
+key = "instructions.marginal_bins_huber"
+from = 3693873
+to = 3814873
+date = 2026-12-11
+reason = "PLAN 538's bin spans on the clock: CI's Linux count 3,753,873 at a7c15dd2c and ac77f26b1 (runs 48703408416, 48723024037; +1.62% over the budget, within its tolerance), 3,814,873 at 47f024631 (run 48807626500). Bisected on arm64: the spans' merge 5e7e19f05 +1.24% (3,464,031 -> 3,507,030), nothing else past 0.01%. The fix (fix-main-47f) keeps the test of a span inline and its work out of line, 3,481,028 on arm64 (+0.49% over 73ea0d613); what is left is that test a row, the refit's tests of a span and the layout. Raised to the count at 47f024631; the fix's count tightens it on the next run"
+changelog = "bin spans on the clock cost a row without them about 1%"

@@ -1724,7 +1724,11 @@ fn amf_classifier_golden() {
 
 /// `amf_regressor` over a 2-target stream under each step scale, with
 /// missing targets and rows of weight 0: CTW's weights are `libm`'s and the
-/// scales a square root, so held to the bit everywhere.
+/// scales a square root, so held to the bit everywhere. The stream's `sin` is
+/// `libm`'s too: the platforms' own `sin` differ in the last bit on 14 of these
+/// 300 rows (macOS against `libm`), so a stream built from it is not the same
+/// stream on every platform, and a bit-held golden is then a different test on
+/// each (CI at 47f024631: 1 ulp at `amf_regressor[8]` on Linux and Windows).
 #[test]
 fn amf_regressor_golden() {
     let mut got = Vec::new();
@@ -1745,7 +1749,7 @@ fn amf_regressor_golden() {
         let mut s = 20261211u64;
         for i in 0..300 {
             let x = [lcg(&mut s) * 2.0, lcg(&mut s) * 2.0];
-            let y0 = (2.0 * x[0]).sin() - x[1] + 0.1 * lcg(&mut s);
+            let y0 = libm::sin(2.0 * x[0]) - x[1] + 0.1 * lcg(&mut s);
             let y1 = -1.5 * x[1] * x[0] + 0.5 * x[0] + 0.1 * lcg(&mut s);
             let y = [(i != 31).then_some(y0), (i != 47).then_some(y1)];
             let w = if i % 13 == 4 {
@@ -3436,15 +3440,15 @@ const GOLDEN_AMF_REGRESSOR: &[f64] = &[
     -1.21051134673791,
     -0.9377765926146773,
     -0.5745342201729596,
-    0.15812310723270775,
+    0.15812310723270773,
     -0.19277349166946248,
-    -0.012395528436732459,
+    -0.012395528436732473,
     -1.046524681722054,
     -0.8356449886138129,
     -0.4551731562758442,
     0.13293156670827624,
     -0.29883528705458423,
-    -0.0054078144263255135,
+    -0.005407814426325527,
     -1.199424794800926,
 ];
 const GOLDEN_HOEFFDING_TREE_CLASSIFIER: &[f64] = &[

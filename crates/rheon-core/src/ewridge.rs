@@ -5191,18 +5191,40 @@ impl EwRidge {
             }
         }
         out.n_eff = n_eff;
+        // The identification rule (on under a `window_size` alone) and the
+        // evidence's extra, behind one test, their work out of line: a fit
+        // with neither pays the test alone.
+        if self.identify_limit.is_some() || self.evidence.is_some() {
+            self.predict_rules_into(x, wj, n_eff, min_weight, out);
+        } else {
+            out.extra = None;
+        }
+    }
+
+    /// [`Self::predict_at_floor_into`]'s tail under the identification
+    /// rule or the evidence: the rule withholds the slots it does not
+    /// serve, and the evidence writes its extra.
+    #[inline(never)]
+    fn predict_rules_into(
+        &self,
+        x: &[f64],
+        wj: &[f64],
+        n_eff: f64,
+        min_weight: f64,
+        out: &mut Step,
+    ) {
         if let Some(limit) = self.identify_limit
             && self.beta.is_some()
             && limit.is_finite()
         {
             self.withhold_unidentified(x, limit, out);
         }
-        if self.evidence.is_some() {
-            out.extra =
-                Some(self.predict_evidence_extra(x, wj, n_eff, min_weight, m, nc, &out.pred));
+        out.extra = if self.evidence.is_some() {
+            let (m, nc) = (self.cfg.n_targets, self.cfg.n_combos());
+            Some(self.predict_evidence_extra(x, wj, n_eff, min_weight, m, nc, &out.pred))
         } else {
-            out.extra = None;
-        }
+            None
+        };
     }
 
     #[cold]
@@ -5556,7 +5578,9 @@ impl OnlineModel for EwRidge {
         limit: f64,
     ) -> bool {
         let read = self.inflation_into(out, limit);
-        if read {
+        // The rule's test inline, its read out of line: a fit without it
+        // (every one without a `window_size`) makes no call.
+        if read && self.identify_limit.is_some() {
             self.fold_row_gate(x, out, limit);
         }
         read

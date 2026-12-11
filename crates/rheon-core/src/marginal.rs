@@ -1368,14 +1368,32 @@ impl Marginal {
     /// cap, or this one would ([`crate::clock_span::HeldCap::admit`]) --
     /// and the state is left as it was; else the row's stamp, `None` inside
     /// without a span. The place moves only for a row learned.
+    ///
+    /// The test of a span is inline and the rest out of line, so a model
+    /// without one pays the test alone: with the whole read inline, a row
+    /// of `marginal` at 20 features cost about 19 instructions more without
+    /// bins (2%) and 26 more with them (arm64).
+    #[inline]
     fn span_row(&mut self, d_clock: f64, weight: f64) -> Option<Option<crate::Stamp>> {
+        if !self.bins_span() {
+            return Some(None);
+        }
+        self.span_row_spanned(d_clock, weight)
+    }
+
+    /// Whether the bins run over a span of the clock.
+    #[inline]
+    fn bins_span(&self) -> bool {
+        self.bins.is_some() && self.cfg.bins.as_deref().is_some_and(crate::BinCfg::spans)
+    }
+
+    /// [`Self::span_row`] under a span of the clock.
+    #[inline(never)]
+    fn span_row_spanned(&mut self, d_clock: f64, weight: f64) -> Option<Option<crate::Stamp>> {
         let (p, t) = (self.cfg.n_features, self.cfg.n_targets);
         let (Some(b), Some(cfg)) = (self.bins.as_deref_mut(), self.cfg.bins.as_deref()) else {
             return Some(None);
         };
-        if !cfg.spans() {
-            return Some(None);
-        }
         if b.over.is_none() && b.holds(cfg, weight) {
             let with = b.held_bytes(cfg, b.held.len() + 1, p, t);
             let cap = b.cap(cfg);
@@ -1391,8 +1409,18 @@ impl Marginal {
     }
 
     /// The rows held under a span of the clock, past half of the cap for
-    /// the first time: the warning is raised.
+    /// the first time: the warning is raised. The test of a span inline,
+    /// as [`Self::span_row`]'s.
+    #[inline]
     fn note_held(&mut self) {
+        if self.bins_span() {
+            self.note_held_spanned();
+        }
+    }
+
+    /// [`Self::note_held`] under a span of the clock.
+    #[inline(never)]
+    fn note_held_spanned(&mut self) {
         let (p, t) = (self.cfg.n_features, self.cfg.n_targets);
         if let (Some(b), Some(cfg)) = (self.bins.as_deref_mut(), self.cfg.bins.as_deref())
             && cfg.spans()
