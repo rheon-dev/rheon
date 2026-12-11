@@ -1,30 +1,35 @@
-//! Exact and permutation-invariant shard merging for additive model states
-//! (docs/PLAN.md task 528; docs/records/SHARD-MERGE-DESIGN.md).
+//! Shard merging for additive model states (docs/PLAN.md task 528;
+//! docs/records/SHARD-MERGE-DESIGN.md, section 7).
 //!
-//! For data split across processes or machines in no time order (no decay, no
-//! window, no clock, and no lagged cross-shard co-moments), this module
-//! provides two layers:
+//! For data split across processes or machines in no time order (no decay,
+//! no window, no clock, and no lagged cross-shard co-moments), each
+//! `merge_*` takes the saved states of the shards, all in one call, and
+//! returns the state of their union. Its contract, each clause a test
+//! (`contract_tests`):
 //!
-//! 1. **Merge-only exact accumulation (`SCHEMA_VERSION = 72`, `0` extra
-//!    per-row bytes, `0` per-row slowdown):** merges existing undecayed,
-//!    unwindowed additive states using Shewchuk's exact [`crate::exact::Expansion`]
-//!    and multi-shard parallel Chan / Pébay formulas anchored to a
-//!    permutation-invariant pivot. Merging any fixed set of shards in any
-//!    order (`1`, `7`, or `1,000` shards) is **bit-identical** across all
-//!    permutations and immune to large-offset cancellation. Because each
-//!    shard's internal per-row `f64` updates round differently across splits,
-//!    `1` vs `7` vs `1,000` row splits agree to a few ULPs rather than to
-//!    the last bit.
-//! 2. **Exact fixed-point superaccumulator ([`SuperAcc`], `34` `u64` words =
-//!    `272` bytes = `34x` `f64`):** covers the entire IEEE-754 `f64` exponent
-//!    range (`2^-1074 .. 2^1023`) with 78 overflow/sign guard bits, zero
-//!    `unsafe`, zero `libm`, and exact ties-to-even rounding. When used on
-//!    the per-row path ([`ExactGramAcc`]), `1`, `7`, and `1,000` arbitrary
-//!    row partitions produce **bit-identical** sums and fits — at `34x` state
-//!    growth (breaching the `256 KiB` per-group default cap at `k = 42`).
+//! 1. **Exact, to the byte.** Any order of the input list gives the same
+//!    bytes, on every platform and in a thread pool of any size. One state
+//!    merged alone is its own sums (weight, squared weights, means and
+//!    co-moments). A merged state loads, re-saves to the same bytes and
+//!    continues.
+//! 2. **Bounded.** The merged co-moments lie within `γ_{2n+2} √(c_ii c_jj)`
+//!    of the exact co-moments of the rows, `n` the rows of positive weight:
+//!    the bound one run over the same rows meets. A fit's error is that
+//!    bound times the Gram's condition number.
+//! 3. **Not promised.** The same bits from another split of the rows, or
+//!    from a merge of merged states, which rounds twice. One run over the
+//!    same rows in another order moves its last bits as far.
 //!
-//! A merged state produces the final fit and post-merge serving predictions,
-//! never the shards' per-row out-of-sample prequential predictions or
+//! A merge's inputs are reproducible only if each shard's own row order is.
+//! For any number of workers to give the same bytes, fix the finest
+//! partition (a file, a day), save one state per part, and merge them all
+//! in one call. A reducer that merges in a tree uses [`OpenEwCov`]: the
+//! exact sums un-rounded, merged associatively, finalized once.
+//!
+//! [`SuperAcc`] is the exact fixed-point accumulator under the open form
+//! (34 words, 272 bytes), and [`ExactGramAcc`] a per-row prototype of it
+//! kept for measurement. A merged state gives the final fit and serving
+//! predictions, never the shards' per-row out-of-sample predictions or
 //! cross-shard lagged co-moments.
 
 use std::collections::BTreeMap;
@@ -1034,342 +1039,30 @@ mod serde_val {
     }
 }
 
-/// Merge undecayed [`EwCov`] shards using exact [`Expansion`] summation and
-/// multi-shard parallel Chan co-moments. Bit-identical under any permutation
-/// of `shards`.
+/// Merge undecayed [`EwCov`] shards: the shards' exact sums ([`OpenEwCov`])
+/// rounded once into the pooled state. The same bytes in any order of
+/// `shards`, and the same as any tree of [`OpenEwCov::merge_all`] over
+/// them, finalized.
 pub fn merge_ewcovs(shards: &[&EwCov]) -> Result<EwCov, String> {
-    let Some((&first, rest)) = shards.split_first() else {
-        return Err(
-            "ew_cov: cannot merge an empty slice of shards. Pass at least one shard.".into(),
-        );
-    };
-    let k = first.k();
-    let has_prior = first.has_precision_prior();
-    let flushed: Vec<_> = shards.iter().map(|s| s.flushed()).collect();
-    for s in &flushed {
-        if s.k() != k {
-            return Err(format!(
-                "ew_cov: column count mismatch across shards ({k} vs {}). Pass shards with \
-                 matching feature counts.",
-                s.k()
-            ));
-        }
-        if s.has_precision_prior() != has_prior {
-            return Err(
-                "ew_cov: shards differ in whether precision_prior is set. Pass shards with \
-                 matching precision_prior settings."
-                    .into(),
-            );
-        }
-        if s.prior_scale() != 1.0 {
-            return Err(
-                "ew_cov: cannot shard-merge states with decay. Set half_life to inf.".into(),
-            );
-        }
-    }
-    let _ = rest;
-    let mut w_exp = Expansion::new();
-    let mut q_exp = Expansion::new();
-    let mut all_have_q = true;
-    let mut total_rows: u64 = 0;
-    let mut prior_sum_min: Option<f64> = None;
-    for s in &flushed {
-        let w = s.n_eff();
-        w_exp.add(w);
-        total_rows = total_rows.saturating_add(s.rows_learned());
-        match s.q_sum() {
-            Some(q) => q_exp.add(q),
-            None => all_have_q = false,
-        }
-        if w > 0.0 {
-            let ps = s.precision_scale() * w;
-            prior_sum_min = Some(match prior_sum_min {
-                None => ps,
-                Some(cur) => cur.min(ps),
-            });
-        }
-    }
-    let total_w = w_exp.value();
-    let total_q = all_have_q.then(|| q_exp.value());
-
-    #[derive(serde::Deserialize)]
-    struct EwCovPrior {
-        precision_prior: f64,
-    }
-    let first_prior = if has_prior {
-        let p: EwCovPrior = serde_val::convert(first).map_err(|e| {
-            format!("ew_cov: could not read precision_prior ({e}). Check that the state is intact.")
-        })?;
-        p.precision_prior
-    } else {
-        0.0
-    };
-    if has_prior {
-        for s in &flushed[1..] {
-            let p: EwCovPrior = serde_val::convert(s.as_ref()).map_err(|e| {
-                format!(
-                    "ew_cov: could not read precision_prior ({e}). Check that the state is intact."
-                )
-            })?;
-            if p.precision_prior.to_bits() != first_prior.to_bits() {
-                return Err(
-                    "ew_cov: shards have different precision_prior values. Pass shards with \
-                     matching precision_prior settings."
-                        .into(),
-                );
-            }
-        }
-    }
-
-    let mut means = vec![0.0; k];
-    let mut means_lo = vec![0.0; k];
-    let mut full_c = vec![0.0; k * k];
-    if total_w > 0.0 {
-        let mut buf = Vec::with_capacity(flushed.len());
-        for i in 0..k {
-            buf.clear();
-            for s in &flushed {
-                buf.push((s.n_eff(), s.mean(i), s.means_lo()[i]));
-            }
-            let (_, m_hi, m_lo) = exact_weighted_mean(&buf);
-            means[i] = m_hi;
-            means_lo[i] = m_lo;
-        }
-
-        let devs: Vec<Vec<(f64, f64)>> = flushed
-            .iter()
-            .map(|s| {
-                let lo = s.means_lo();
-                (0..k)
-                    .map(|i| diff_pair(s.mean(i), lo[i], means[i], means_lo[i]))
-                    .collect()
-            })
-            .collect();
-
-        for i in 0..k {
-            for j in 0..=i {
-                let cij = exact_comoment_pairs(
-                    total_w,
-                    flushed.iter().enumerate().map(|(si, s)| {
-                        (
-                            s.n_eff(),
-                            s.comoments().get(k, i, j),
-                            devs[si][i],
-                            devs[si][j],
-                        )
-                    }),
-                );
-                full_c[i * k + j] = cij;
-                full_c[j * k + i] = cij;
-            }
-        }
-    }
-
-    // The prior's scale. One model over the rows in time order holds `s =
-    // w_first / W` (each row scales it by `W_before / W_after`, the first
-    // row resets it to 1), the first row's weight over the total. Shards
-    // have no order, so the merge takes the least first-row weight among
-    // them, each read back as `s_s · W_s` (a product of rounded ratios, so
-    // within a few rounding errors of that row's weight), over the merged
-    // `W`: the one model's scale when that row came first, a convention
-    // otherwise, and not exact either way.
-    let precision_scale = match prior_sum_min {
-        Some(ps) if total_w > 0.0 && (ps / total_w).is_finite() && (ps / total_w) > 0.0 => {
-            ps / total_w
-        }
-        _ => 1.0,
-    };
-
-    #[derive(serde::Serialize)]
-    struct EwCovWire<'a> {
-        k: usize,
-        w_sum: f64,
-        q_sum: Option<f64>,
-        prior_scale: f64,
-        m: &'a [f64],
-        c: &'a [f64],
-        precision_prior: f64,
-        precision_scale: f64,
-        runs: crate::Runs,
-        rows_learned: u64,
-        m_lo: &'a [f64],
-    }
-    let runs = if first.keeps_runs() {
-        crate::Runs::new(k)
-    } else {
-        crate::Runs::off()
-    };
-    let wire = EwCovWire {
-        k,
-        w_sum: total_w,
-        q_sum: total_q,
-        prior_scale: 1.0,
-        m: &means,
-        c: &full_c,
-        precision_prior: first_prior,
-        precision_scale,
-        runs,
-        rows_learned: total_rows,
-        m_lo: &means_lo,
-    };
-    let mut out: EwCov = serde_val::convert(&wire).map_err(|e| {
-        format!("ew_cov: could not assemble merged state ({e}). Check that the shards are intact.")
-    })?;
-    if first.block_rows() > 0 {
-        out.set_block_rows(first.block_rows());
-    }
-    Ok(out)
+    let opens = shards
+        .iter()
+        .map(|s| OpenEwCov::of_ewcov(s))
+        .collect::<Result<Vec<_>, _>>()?;
+    let refs: Vec<&OpenEwCov> = opens.iter().collect();
+    OpenEwCov::merge_all(&refs)?.to_ewcov()
 }
 
-/// Merge undecayed [`EwCovDiag`] shards using exact [`Expansion`] summation
-/// and multi-shard parallel Chan variances. Bit-identical under any
-/// permutation of `shards`.
+/// Merge undecayed [`EwCovDiag`] shards, as [`merge_ewcovs`] merges full
+/// ones.
 pub fn merge_ewcov_diags(shards: &[&EwCovDiag]) -> Result<EwCovDiag, String> {
-    let Some((&first, rest)) = shards.split_first() else {
-        return Err(
-            "ew_cov_diag: cannot merge an empty slice of shards. Pass at least one shard.".into(),
-        );
-    };
-    let k = first.k();
-    for &s in shards {
-        if s.k() != k {
-            return Err(format!(
-                "ew_cov_diag: column count mismatch across shards ({k} vs {}). Pass shards with \
-                 matching feature counts.",
-                s.k()
-            ));
-        }
-        if s.prior_scale() != 1.0 {
-            return Err(
-                "ew_cov_diag: cannot shard-merge states with decay. Set half_life to inf.".into(),
-            );
-        }
-    }
-    let _ = rest;
-    let mut w_exp = Expansion::new();
-    let mut q_exp = Expansion::new();
-    let mut all_have_q = true;
-    let mut total_rows: u64 = 0;
-    let mut prior_sum_min: Option<f64> = None;
-    for &s in shards {
-        let w = s.n_eff();
-        w_exp.add(w);
-        total_rows = total_rows.saturating_add(s.rows_learned());
-        match s.q_sum() {
-            Some(q) => q_exp.add(q),
-            None => all_have_q = false,
-        }
-        if w > 0.0 {
-            let ps = s.precision_scale() * w;
-            prior_sum_min = Some(match prior_sum_min {
-                None => ps,
-                Some(cur) => cur.min(ps),
-            });
-        }
-    }
-    let total_w = w_exp.value();
-    let total_q = all_have_q.then(|| q_exp.value());
-
-    #[derive(serde::Deserialize)]
-    struct DiagPrior {
-        precision_prior: f64,
-    }
-    let read_prior = |d: &EwCovDiag| -> Result<f64, String> {
-        let p: DiagPrior = serde_val::convert(d).map_err(|e| {
-            format!(
-                "ew_cov_diag: could not read precision_prior ({e}). Check that the state is intact."
-            )
-        })?;
-        Ok(p.precision_prior)
-    };
-    let first_prior = read_prior(first)?;
-    for &s in &shards[1..] {
-        if read_prior(s)?.to_bits() != first_prior.to_bits() {
-            return Err(
-                "ew_cov_diag: shards have different precision_prior values. Pass shards with \
-                 matching precision_prior settings."
-                    .into(),
-            );
-        }
-    }
-
-    let mut means = vec![0.0; k];
-    let mut means_lo = vec![0.0; k];
-    let mut vars = vec![0.0; k];
-    if total_w > 0.0 {
-        let mut buf = Vec::with_capacity(shards.len());
-        for i in 0..k {
-            buf.clear();
-            for &s in shards {
-                // `EwCovDiag::deviation(i, 0.0) = -m[i] - m_lo[i]` recovers exact `m_lo`.
-                let m_hi = s.mean(i);
-                let m_lo = -s.deviation(i, 0.0) - m_hi;
-                buf.push((s.n_eff(), m_hi, m_lo));
-            }
-            let (_, m_hi, m_lo) = exact_weighted_mean(&buf);
-            means[i] = m_hi;
-            means_lo[i] = m_lo;
-            vars[i] = exact_comoment_pairs(
-                total_w,
-                shards.iter().enumerate().map(|(si, &s)| {
-                    let d = diff_pair(buf[si].1, buf[si].2, m_hi, m_lo);
-                    (s.n_eff(), s.comoment(i), d, d)
-                }),
-            );
-        }
-    }
-    // The prior's scale. One model over the rows in time order holds `s =
-    // w_first / W` (each row scales it by `W_before / W_after`, the first
-    // row resets it to 1), the first row's weight over the total. Shards
-    // have no order, so the merge takes the least first-row weight among
-    // them, each read back as `s_s · W_s` (a product of rounded ratios, so
-    // within a few rounding errors of that row's weight), over the merged
-    // `W`: the one model's scale when that row came first, a convention
-    // otherwise, and not exact either way.
-    let precision_scale = match prior_sum_min {
-        Some(ps) if total_w > 0.0 && (ps / total_w).is_finite() && (ps / total_w) > 0.0 => {
-            ps / total_w
-        }
-        _ => 1.0,
-    };
-
-    #[derive(serde::Serialize)]
-    struct EwCovDiagWire<'a> {
-        k: usize,
-        w_sum: f64,
-        q_sum: Option<f64>,
-        prior_scale: f64,
-        m: &'a [f64],
-        v: &'a [f64],
-        precision_prior: f64,
-        precision_scale: f64,
-        runs: crate::Runs,
-        rows_learned: u64,
-        m_lo: &'a [f64],
-    }
-    let runs = if first.keeps_runs() {
-        crate::Runs::new(k)
-    } else {
-        crate::Runs::off()
-    };
-    let wire = EwCovDiagWire {
-        k,
-        w_sum: total_w,
-        q_sum: total_q,
-        prior_scale: 1.0,
-        m: &means,
-        v: &vars,
-        precision_prior: first_prior,
-        precision_scale,
-        runs,
-        rows_learned: total_rows,
-        m_lo: &means_lo,
-    };
-    serde_val::convert(&wire).map_err(|e| {
-        format!(
-            "ew_cov_diag: could not assemble merged state ({e}). Check that the shards are intact."
-        )
-    })
+    let opens = shards
+        .iter()
+        .map(|s| OpenEwCov::of_ewcov_diag(s))
+        .collect::<Result<Vec<_>, _>>()?;
+    let refs: Vec<&OpenEwCov> = opens.iter().collect();
+    OpenEwCov::merge_all(&refs)
+        .map_err(|e| e.replacen("ew_cov:", "ew_cov_diag:", 1))?
+        .to_ewcov_diag()
 }
 
 /// Exact permutation-invariant merge of [`GramArrays`] into an [`OwnedGram`].
@@ -2481,6 +2174,12 @@ pub fn merge_isotonic(shards: &[&Isotonic]) -> Result<Isotonic, String> {
     }
     Isotonic::from_merged(first, w_exp.value(), targets_out)
 }
+
+mod open;
+pub use open::OpenEwCov;
+
+#[cfg(test)]
+mod contract_tests;
 
 #[cfg(test)]
 mod tests {

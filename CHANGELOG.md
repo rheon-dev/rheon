@@ -479,6 +479,33 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Added
 
+- **`rheon-core`'s shard merge keeps a stated contract, and has an open
+  merged state** (PLAN 528, Option A). The merge is not yet in the bank or
+  the Python package, so no output and no state file moves. Its contract,
+  each clause held by a test: any order of the input states gives the same
+  bytes, in a thread pool of any size; one state merged alone is its own
+  weight, means and co-moments to the bit; a merged state loads, re-saves to
+  the same bytes and continues. The merged co-moments lie within
+  `γ_{2n+2}·√(c_ii c_jj)` of the exact co-moments of the rows (`n` the rows
+  of positive weight), the bound one run over the same rows meets, held in
+  2,048-bit arithmetic on a realistic stream, an offset of 1e8, a condition
+  of 1e10 and a constant column with weights over six decades. Measured,
+  the merges used at most 0.1% of that bound, and one run 1.8%. A fit's
+  error is that bound times the Gram's condition number, checked against
+  Higham's forward bound. Not promised: the same bits from another split
+  of the rows, or from a merge of merged states, which rounds twice. One
+  run over the same rows in another order moves as far (1.5e-14 of the
+  spread over 20 shuffles, against 3e-15 over 1, 7 and 1,000 shards).
+  `OpenEwCov` holds a merge's exact sums un-rounded, in 34-word fixed-point
+  accumulators, so merging open states is associative, and any tree of
+  them finalizes to the bytes of one flat merge. It costs nothing per row;
+  for `k` columns it holds `272·(2 + k + k(k+1))` bytes in memory, and
+  saved it keeps only the words each sum reaches (810 bytes at `k = 3`,
+  19.8 kB at `k = 20`, against 289 bytes and 4.1 kB for the state). The
+  `ew_cov` merge now finalizes through it: each mean and co-moment is the
+  exact pooled value rounded once to the nearest double, where it was
+  rounded through a double-double quotient.
+
 - **The feature KS check takes spans of the clock** (PLAN 538):
   `feature_ks_window_size` and `feature_ks_recent_span` beside
   `feature_ks_window_rows` and `feature_ks_recent_rows`, which stay as they

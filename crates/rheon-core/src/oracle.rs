@@ -1434,6 +1434,63 @@ pub(crate) mod exact {
         }
         Some((&dx / &var.sqrt()).to_f64().value())
     }
+
+    /// The weighted moments of rows `(x, w)`, exactly, each rounded once:
+    /// the weight `W = Σ w`, the means `Σ w x_i / W` as two parts each (the
+    /// nearest double and the nearest to what it leaves), and the co-moments
+    /// `c_ij = Σ w (x_i − m_i)(x_j − m_j) / W`, as their lower triangle
+    /// packed row by row. Formed as `(W·Σ w x_i x_j − Σ w x_i · Σ w x_j) /
+    /// W²` in floats of 2,048 bits: every sum and product of doubles is
+    /// exact there (each product holds at most 159 bits, and the sums span
+    /// far less than 2,048), so the only roundings are the two divisions,
+    /// 2⁻²⁰⁴⁸ relative, and the last to a double. It shares no arithmetic
+    /// with the shard merge's superaccumulator or expansions.
+    #[allow(clippy::type_complexity, clippy::needless_range_loop)]
+    pub(crate) fn weighted_moments(rows: &[(Vec<f64>, f64)]) -> (f64, Vec<(f64, f64)>, Vec<f64>) {
+        const MBITS: usize = 2048;
+        let b = |x: f64| -> Big {
+            Big::try_from(x)
+                .expect("a finite input")
+                .with_precision(MBITS)
+                .value()
+        };
+        let k = rows.first().map_or(0, |r| r.0.len());
+        let mut w = b(0.0);
+        let mut s = vec![b(0.0); k];
+        let mut p = vec![b(0.0); k * (k + 1) / 2];
+        for (x, wi) in rows {
+            let wb = b(*wi);
+            w = &w + &wb;
+            let wx: Vec<Big> = x.iter().map(|&v| &wb * &b(v)).collect();
+            let mut n = 0;
+            for i in 0..k {
+                s[i] = &s[i] + &wx[i];
+                for j in 0..=i {
+                    p[n] = &p[n] + &(&wx[i] * &b(x[j]));
+                    n += 1;
+                }
+            }
+        }
+        let w2 = &w * &w;
+        let means = s
+            .iter()
+            .map(|si| {
+                let m = si / &w;
+                let hi = m.to_f64().value();
+                (hi, (&m - &b(hi)).to_f64().value())
+            })
+            .collect();
+        let mut c = Vec::with_capacity(p.len());
+        let mut n = 0;
+        for i in 0..k {
+            for j in 0..=i {
+                let num = &(&w * &p[n]) - &(&s[i] * &s[j]);
+                c.push((&num / &w2).to_f64().value());
+                n += 1;
+            }
+        }
+        (w.to_f64().value(), means, c)
+    }
 }
 
 /// `P(D_{r,r} ≥ h/r)`, the two-sample Kolmogorov-Smirnov statistic's exact
