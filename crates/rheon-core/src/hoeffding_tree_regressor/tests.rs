@@ -886,6 +886,106 @@ fn leaf_quantiles_and_heteroscedastic_local_conformal_intervals() {
     assert!(HoeffdingTreeRegressor::restore(&bad.state()).is_err());
 }
 
+/// `leaf_interval`: each row's extra is, per target and per coverage,
+/// [`HoeffdingTreeRegressor::predict_interval`] read before the row, NaN
+/// beside a withheld prediction; and `leaf_interval` needs `leaf_quantiles`
+/// and ascending coverages in `(0, 1)` (PLAN 621).
+#[test]
+fn leaf_interval_extra_is_the_read_before_the_row() {
+    use crate::leaf_linear::{LeafQuantileCfg, RegLeafPrediction};
+    let cfg = HoeffdingTreeRegressorCfg {
+        n_features: 2,
+        n_targets: 2,
+        grace_period: 30.0,
+        delta: 1e-2,
+        min_weight: 5.0,
+        leaf_prediction: RegLeafPrediction::Adaptive,
+        leaf_quantiles: Some(LeafQuantileCfg::default()),
+        leaf_interval: vec![0.5, 0.9],
+        ..Default::default()
+    };
+    let mut m = HoeffdingTreeRegressor::new(cfg.clone()).unwrap();
+    let mut s = 0x0621_u64;
+    let (mut shown, mut withheld) = (0, 0);
+    for i in 0..600 {
+        let x = [lcg(&mut s) * 2.0, lcg(&mut s)];
+        let y0 = if x[0] > 0.0 { 3.0 + x[1] } else { -3.0 } + 0.3 * lcg(&mut s);
+        let y1 = (i % 7 != 3).then(|| 2.0 * x[1] + lcg(&mut s));
+        let want: Vec<Vec<(f64, f64, f64)>> = [0.5, 0.9]
+            .iter()
+            .map(|&c| m.predict_interval(&x, c))
+            .collect();
+        let st = m.step(
+            &x,
+            &[Some(y0), y1],
+            1.0,
+            if i % 11 == 5 { 0.0 } else { 1.0 },
+        );
+        let Some(crate::Extra::LeafInterval { values }) = &st.extra else {
+            panic!("row {i}: no leaf interval: {:?}", st.extra);
+        };
+        assert_eq!(values.len(), 2 * 2 * 2);
+        for t in 0..2 {
+            for l in 0..2 {
+                let (p, lo, hi) = want[l][t];
+                let got = (values[(t * 2 + l) * 2], values[(t * 2 + l) * 2 + 1]);
+                assert_eq!(p.to_bits(), st.pred[t].to_bits(), "row {i} target {t}");
+                if st.pred[t].is_nan() {
+                    assert!(got.0.is_nan() && got.1.is_nan(), "row {i}");
+                    withheld += 1;
+                } else {
+                    assert_eq!(
+                        got.0.to_bits(),
+                        lo.to_bits(),
+                        "row {i} target {t} level {l}"
+                    );
+                    assert_eq!(
+                        got.1.to_bits(),
+                        hi.to_bits(),
+                        "row {i} target {t} level {l}"
+                    );
+                    if lo.is_finite() {
+                        shown += 1;
+                        assert!(lo <= got.1);
+                    }
+                }
+            }
+            // Nested: the 50% interval inside the 90%.
+            let (a, b) = (values[t * 4], values[t * 4 + 1]);
+            let (c, d) = (values[t * 4 + 2], values[t * 4 + 3]);
+            if a.is_finite() && c.is_finite() {
+                assert!(c <= a && b <= d, "row {i} target {t}");
+            }
+        }
+    }
+    assert!(shown > 1500 && withheld > 0, "{shown} {withheld}");
+
+    let refused = |c: HoeffdingTreeRegressorCfg| c.validate().unwrap_err();
+    let e = refused(HoeffdingTreeRegressorCfg {
+        leaf_quantiles: None,
+        ..cfg.clone()
+    });
+    assert!(e.contains("leaf_interval reads each leaf's sketch"), "{e}");
+    let e = refused(HoeffdingTreeRegressorCfg {
+        leaf_interval: vec![0.9, 0.5],
+        ..cfg.clone()
+    });
+    assert!(e.contains("in ascending order"), "{e}");
+    let e = refused(HoeffdingTreeRegressorCfg {
+        leaf_interval: vec![1.0],
+        ..cfg.clone()
+    });
+    assert!(e.contains("above 0 and below 1, but one is 1"), "{e}");
+    let e = refused(HoeffdingTreeRegressorCfg {
+        leaf_quantiles: Some(LeafQuantileCfg {
+            max_bins: 2,
+            ..Default::default()
+        }),
+        ..cfg
+    });
+    assert!(e.contains("leaf_max_bins must be at least 4"), "{e}");
+}
+
 // ---------------------------------------------------------------------------
 // PLAN 606: Kish's effective sample size in the split.
 

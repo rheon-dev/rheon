@@ -5,11 +5,12 @@
 use std::collections::HashSet;
 
 use rheon_core::{
-    HoeffdingTreeClassifierCfg, HoeffdingTreeRegressorCfg, LeafPrediction, Refusals, SplitCriterion,
+    HoeffdingTreeClassifierCfg, HoeffdingTreeRegressorCfg, LeafLinearCfg, LeafLinearKind,
+    LeafPrediction, LeafQuantileCfg, Refusals, RegLeafPrediction, SplitCriterion,
 };
 use serde::{Deserialize, Serialize};
 
-use super::{ModelKind, Spec, columns_counted};
+use super::{ConformalSpec, ModelKind, Spec, columns_counted};
 
 /// Settings for an online Hoeffding tree classifier
 /// (`rheon_core::HoeffdingTreeClassifier`).
@@ -88,6 +89,50 @@ pub struct HoeffdingTreeRegressorSpec {
     /// Per-group packed state cap in bytes (default 256 KB, ceiling 64 MiB).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_state_bytes: Option<u64>,
+    /// What a leaf predicts: `"mean"` (default), `"model"` (its linear
+    /// model) or `"adaptive"` (whichever has the lower faded squared error).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leaf_prediction: Option<String>,
+    /// The leaves' linear model: `"perceptron"` (default) or `"ridge"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leaf_model: Option<String>,
+    /// The perceptron leaf's step size (default `0.01`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leaf_learning_rate: Option<f64>,
+    /// The perceptron leaf's L2 penalty (default `0`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leaf_l2: Option<f64>,
+    /// The ridge leaf's penalty (default `1`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leaf_ridge: Option<f64>,
+    /// Fit the leaf model on running standardized features and target
+    /// (default `true`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leaf_standardize: Option<bool>,
+    /// `"adaptive"`'s fading factor for each predictor's squared error, in
+    /// `(0, 1]` (default `0.95`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_selector_decay: Option<f64>,
+    /// Coverage (scalar) or ascending coverages (list) of each leaf's
+    /// interval from its sketch of out-of-sample residuals (`leaf_lo_<t>`,
+    /// `leaf_hi_<t>`; `leaf_lo_c<lvl>_<t>`, `leaf_hi_c<lvl>_<t>` for a list).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leaf_interval: Option<ConformalSpec>,
+    /// The leaf sketches' relative accuracy (default `tanh(1/128)`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leaf_relative_accuracy: Option<f64>,
+    /// The most buckets each leaf's sketch keeps (default `128`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leaf_max_bins: Option<usize>,
+}
+
+impl HoeffdingTreeRegressorSpec {
+    /// The coverages `leaf_interval` names, ascending (empty without it).
+    pub fn leaf_interval_levels(&self) -> Vec<f64> {
+        self.leaf_interval
+            .as_ref()
+            .map_or_else(Vec::new, ConformalSpec::levels)
+    }
 }
 
 /// Parse `split_criterion` word.
@@ -159,6 +204,39 @@ pub fn hoeffding_tree_regressor_cfg(spec: &Spec) -> Result<HoeffdingTreeRegresso
         ));
     };
     let d = HoeffdingTreeRegressorCfg::default();
+    let leaf_prediction = match t.leaf_prediction.as_deref() {
+        None => d.leaf_prediction,
+        Some(w) => RegLeafPrediction::parse(w)?,
+    };
+    let dm = LeafLinearCfg::default();
+    let leaf_model = LeafLinearCfg {
+        kind: match t.leaf_model.as_deref() {
+            None => dm.kind,
+            Some(w) => LeafLinearKind::parse(w)?,
+        },
+        learning_rate: t.leaf_learning_rate.unwrap_or(dm.learning_rate),
+        l2: t.leaf_l2.unwrap_or(dm.l2),
+        ridge: t.leaf_ridge.unwrap_or(dm.ridge),
+        standardize: t.leaf_standardize.unwrap_or(dm.standardize),
+        model_selector_decay: t.model_selector_decay.unwrap_or(dm.model_selector_decay),
+    };
+    let leaf_interval = t.leaf_interval_levels();
+    let leaf_quantiles = (!leaf_interval.is_empty()).then(|| {
+        let dq = LeafQuantileCfg::default();
+        LeafQuantileCfg {
+            relative_accuracy: t.leaf_relative_accuracy.unwrap_or(dq.relative_accuracy),
+            max_bins: t.leaf_max_bins.unwrap_or(dq.max_bins),
+        }
+    });
+    if leaf_quantiles.is_none() && (t.leaf_relative_accuracy.is_some() || t.leaf_max_bins.is_some())
+    {
+        return Err(
+            "hoeffding_tree_regressor: leaf_relative_accuracy and leaf_max_bins set the leaf \
+             sketches leaf_interval reads, but leaf_interval is not set. Set leaf_interval, or \
+             leave them out."
+                .into(),
+        );
+    }
     let cfg = HoeffdingTreeRegressorCfg {
         n_features: spec.k(),
         n_targets: spec.m(),
@@ -172,7 +250,10 @@ pub fn hoeffding_tree_regressor_cfg(spec: &Spec) -> Result<HoeffdingTreeRegresso
         max_depth: t.max_depth,
         min_weight: spec.min_periods_or_default(),
         max_state_bytes: spec.model_state_cap(),
-        ..d
+        leaf_prediction,
+        leaf_model,
+        leaf_quantiles,
+        leaf_interval,
     };
     cfg.validate()?;
     Ok(cfg)

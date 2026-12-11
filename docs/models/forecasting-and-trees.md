@@ -439,17 +439,17 @@ With decay off (`half_life=inf`, default), the Cholesky factor of `S + ridge·I`
 
 *API:* [`rheon.spec.hoeffding_tree_regressor`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.hoeffding_tree_regressor) — *Rust:* [`hoeffding_tree_regressor.rs`](../../crates/rheon-core/src/hoeffding_tree_regressor.rs) — *Outputs:* [fields](../OUTPUTS.md#hoeffding_tree_regressor)
 
-Incremental FIMT regression tree with mean leaves—one independent tree per target—growing splits via bounded quantization observers inside a fixed per-group byte cap.
+Incremental FIMT regression tree—one independent tree per target—growing splits via bounded quantization observers inside a fixed per-group byte cap. Its leaves predict their mean (the default), a linear model, or whichever of the two has erred less, and can give each row an interval from the leaf's own residuals.
 
 | property | specification |
 |---|---|
 | **Use when** | Targets have piecewise threshold splits and feature interactions missed by linear fits; use [`ewridge`](regression.md#ewridge--exponentially-weighted-ridge-regression) for linear trends or [`krls`](#krls--online-kernel-regression) for smooth curves. |
-| **Inputs & outputs** | `targets`, `features` → `pred_<t>`, `resid_<t>` (one independent tree per target; no `coef`). |
+| **Inputs & outputs** | `targets`, `features` → `pred_<t>`, `resid_<t>`, and `leaf_lo_<t>`, `leaf_hi_<t>` under `leaf_interval` (one independent tree per target; no `coef`). |
 | **Cost & state** | $O(\text{depth} + k)$ routing and observer update; active leaf observers bounded by `max_state_bytes` (default 256 KB). |
 | **Decay & window** | Refuses `half_life`, `lam`, and `window_size` (a weight is an importance: Kish's $W^2/\sum w^2$ is a split's evidence). |
 | **Warm-up & gates** | Default `min_weight=0`; splits every `grace_period` weight under Hoeffding bound and Bonferroni `merit_preprune`. |
 
-Use `hoeffding_tree_regressor` when targets depend nonlinearly on features or feature interactions missed by linear fits. Each tree routes rows through axis-aligned splits and predicts the weighted target mean of the reached leaf. Prefer [`ewridge`](regression.md#ewridge--exponentially-weighted-ridge-regression) for linear relationships and [`isotonic`](regression.md#isotonic--a-monotone-function-of-one-feature) for monotone curves in one feature.
+Use `hoeffding_tree_regressor` when targets depend nonlinearly on features or feature interactions missed by linear fits. Each tree routes rows through axis-aligned splits and predicts from the reached leaf: by default its weighted target mean, and with `leaf_prediction="model"` or `"adaptive"` a linear model fitted on that leaf's rows. A target that is linear within each region then needs one leaf a region rather than a staircase of them. Prefer [`ewridge`](regression.md#ewridge--exponentially-weighted-ridge-regression) for linear relationships and [`isotonic`](regression.md#isotonic--a-monotone-function-of-one-feature) for monotone curves in one feature.
 
 Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.hoeffding_tree_regressor), and output fields in [OUTPUTS.md](../OUTPUTS.md#hoeffding_tree_regressor). It refuses exponential decay (`half_life`, `lam`, `min_settled_frac`) and hard windows.
 
@@ -475,6 +475,22 @@ t^2 = \frac{n_l n_r}{n_l + n_r} \frac{(\bar y_l - \bar y_r)^2}{s_p^2}, \qquad s_
 $$
 
  Setting `merit_preprune = False` reproduces classic FIMT-DD (Ikonomovska, Gama, and Dzeroski 2011) and river, where the tie-break `eps < tau` eventually splits pure noise. Because any greedy one-step test examines single-feature cuts, pure parity interactions like `y = sign(x0) sign(x1)` look identical to noise at the root and will not split under `merit_preprune = True`. Set `merit_preprune = False` if the root must force an initial tie-break split so children can uncover the interaction. All transcendentals run through pure-Rust `libm` so splits and saved states match across platforms.
+
+#### Leaf models
+
+`leaf_prediction` takes river's three words. `"mean"` serves the leaf's weighted target mean $\mu_L$. `"model"` serves the leaf's linear model $\hat y$ (the mean until the model has learned a row). `"adaptive"` keeps the faded squared errors of the mean and of the model on the leaf's rows, each scored before the row is learned, and serves the one that has erred less:
+
+$$
+e_{\text{mean}} \leftarrow \rho\, e_{\text{mean}} + w (y - \mu_L)^2, \qquad e_{\text{model}} \leftarrow \rho\, e_{\text{model}} + w (y - \hat y)^2, \qquad \rho = \texttt{model\_selector\_decay}
+$$
+
+`leaf_model` chooses the linear model. `"perceptron"` (the default) takes one gradient step a row, $O(k)$, on the features and target standardized by the leaf's running weighted means and spreads (`leaf_standardize=True`). With $z$ the standardized features and $\eta$ = `leaf_learning_rate`, the step is the implicit one: $a = 2\eta w / (1 + 2\eta w (1 + \lVert z \rVert^2))$, $b \leftarrow b + a (y - \hat y)$, $\beta \leftarrow (\beta + a (y - \hat y) z) / (1 + 2 \eta\, \texttt{leaf\_l2})$. No learning rate makes it diverge, and no shift or rescaling of a feature or the target moves it. `leaf_standardize=False` takes river's `LinearRegression` step with an `SGD` optimizer on the raw values instead. `"ridge"` solves the leaf's exact weighted ridge fit each row, $O(k^2)$: $(C_{xx} + (\lambda / W_L) I)\,\beta = C_{xy} + (\lambda / W_L)\,\beta_{\text{parent}}$ from the leaf's weighted covariances, $\lambda$ = `leaf_ridge`. At a split each child starts from its parent's model and errors; a ridge child keeps its parent's fit only as the prior its penalty shrinks toward, so the rows of the other side never enter its fit. Each leaf's model is counted in `max_state_bytes`: $72 + 24k$ bytes for the standardized perceptron, $56 + 8k$ unstandardized, $64 + 32k + 4k(k + 1)$ for ridge.
+
+On a target linear within each region the linear leaves need one leaf a region where mean leaves need a staircase. On a target constant between splits the adaptive leaf serves the mean. Their cost is per row: on arm64, at 5, 10 and 20 features, the adaptive perceptron leaf took 1.5, 1.7 and 1.85 times the mean leaf's time a row, and its state 17%, 11% and 6.5% more bytes.
+
+#### Leaf intervals
+
+`leaf_interval` (a coverage, or an ascending list of them) keeps in each leaf a sketch of its rows' out-of-sample residuals: a DDSketch of at most `leaf_max_bins` buckets, each value read within `leaf_relative_accuracy` of its own size. Each row reads `leaf_lo_<t>` and `leaf_hi_<t>`, the prediction plus the leaf's residual quantiles at $\alpha / 2$ and $1 - \alpha / 2$, $\alpha = 1 - \text{coverage}$ (`leaf_lo_c<lvl>_<t>`, `leaf_hi_c<lvl>_<t>` for a list). The interval's width is its leaf's, so it widens where the noise is large and narrows where it is small; a leaf's sketch starts empty at its split, and its rows are null until it has a residual. It describes the leaf's residuals and promises no coverage. For an interval whose long-run coverage is held to its level whatever the residuals, use `conformal` ([DIAGNOSTICS.md](../DIAGNOSTICS.md#conformal-intervals)), which works on every leaf.
 
 #### Example
 
@@ -509,6 +525,43 @@ for name in ("tree", "ridge"):
 tree  tail MAE: 0.269
 ridge tail MAE: 1.059
 ```
+
+**Fit two linear regimes, each with its own noise, and read an interval from each leaf.** Left of `x0 = 0` the target is one line with small noise; right of it, another with ten times the noise:
+
+```python
+import numpy as np
+import polars as pl
+from rheon import polars as rp
+
+rng = np.random.default_rng(21)
+n = 6_000
+x0, x1 = rng.uniform(-1.0, 1.0, (2, n))
+noise = np.where(x0 > 0, 0.5, 0.05) * rng.standard_normal(n)
+y = np.where(x0 > 0, 2.0 - 3.0 * x1, -1.0 + 2.0 * x1) + noise
+df = pl.DataFrame({"x0": x0, "x1": x1, "y": y})
+
+for mode in ("mean", "adaptive"):
+    tree = rp.spec.hoeffding_tree_regressor(
+        "tree", targets=["y"], features=["x0", "x1"], leaf_prediction=mode, leaf_interval=0.9
+    )
+    out = rp.ModelBank([tree]).fit_predict(df).unnest("tree").tail(2_000)
+    for right in (False, True):
+        part = out.filter((pl.col("x0") > 0) == right)
+        mae = part["resid_y"].abs().mean()
+        held = part.select(pl.col("y").is_between(pl.col("leaf_lo_y"), pl.col("leaf_hi_y")).mean()).item()
+        width = (part["leaf_hi_y"] - part["leaf_lo_y"]).mean()
+        side = "right" if right else "left"
+        print(f"{mode:8} {side:5} MAE {mae:.3f}, 90% interval width {width:.2f}, holds {held:.2f}")
+```
+
+```text
+mean     left  MAE 0.143, 90% interval width 0.54, holds 0.87
+mean     right MAE 0.456, 90% interval width 1.77, holds 0.89
+adaptive left  MAE 0.050, 90% interval width 0.28, holds 0.92
+adaptive right MAE 0.423, 90% interval width 1.68, holds 0.88
+```
+
+The adaptive leaves fit each line, so the left side's error falls to its noise; each leaf's interval is as wide as its own residuals, six times wider on the noisy side.
 
 #### Notes
 

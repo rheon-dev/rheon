@@ -127,6 +127,11 @@ pub struct HoeffdingTreeRegressorCfg {
     /// Optional per-leaf bounded residual quantile sketch settings (`None` default).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub leaf_quantiles: Option<LeafQuantileCfg>,
+    /// Nominal coverages, ascending in `(0, 1)`, of the per-leaf intervals
+    /// each row reads before it is learned ([`crate::Extra::LeafInterval`]);
+    /// empty (the default) reads none. Needs `leaf_quantiles`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub leaf_interval: Vec<f64>,
 }
 
 impl Default for HoeffdingTreeRegressorCfg {
@@ -147,6 +152,7 @@ impl Default for HoeffdingTreeRegressorCfg {
             leaf_prediction: RegLeafPrediction::Mean,
             leaf_model: LeafLinearCfg::default(),
             leaf_quantiles: None,
+            leaf_interval: Vec::new(),
         }
     }
 }
@@ -258,9 +264,33 @@ impl HoeffdingTreeRegressorCfg {
                  max_depth or leave it out."
             ));
         }
-        no.take(self.leaf_model.validate(k_name));
+        no.take(self.leaf_model.validate_as(k_name, "leaf_"));
         if let Some(qcfg) = &self.leaf_quantiles {
-            no.take(qcfg.validate(k_name));
+            no.take(qcfg.validate_as(k_name, "leaf_"));
+        }
+        if !self.leaf_interval.is_empty() {
+            if self.leaf_quantiles.is_none() {
+                no.refuse(format!(
+                    "{k_name}: leaf_interval reads each leaf's sketch of its residuals, but \
+                     leaf_quantiles is not set. Set leaf_quantiles, or leave leaf_interval out."
+                ));
+            }
+            if let Some(&bad) = self
+                .leaf_interval
+                .iter()
+                .find(|c| !(c.is_finite() && **c > 0.0 && **c < 1.0))
+            {
+                no.refuse(format!(
+                    "{k_name}: each leaf_interval coverage must be above 0 and below 1, but \
+                     one is {bad}. Give coverages such as 0.9."
+                ));
+            } else if self.leaf_interval.windows(2).any(|p| p[0] >= p[1]) {
+                no.refuse(format!(
+                    "{k_name}: leaf_interval must list its coverages once each, in ascending \
+                     order, but it is {:?}. Sort them and remove the repeats.",
+                    self.leaf_interval
+                ));
+            }
         }
         no.take(check_min_weight(k_name, self.min_weight));
         no.take(check_max_state_bytes(k_name, self.max_state_bytes));
@@ -1029,16 +1059,33 @@ impl HoeffdingTreeRegressor {
 
     fn read_into(&self, x: &[f64], out: &mut Step) {
         out.pred.clear();
+        let levels = &self.cfg.leaf_interval;
+        let mut bounds =
+            (!levels.is_empty()).then(|| Vec::with_capacity(2 * levels.len() * self.trees.len()));
         for tree in &self.trees {
             if tree.target_weight < self.cfg.min_weight || tree.target_weight <= 0.0 {
                 out.pred.push(f64::NAN);
+                if let Some(b) = bounds.as_mut() {
+                    b.resize(b.len() + 2 * levels.len(), f64::NAN);
+                }
             } else {
                 let li = tree.leaf_of(x);
-                out.pred.push(tree.predict_leaf(li, x, &self.cfg));
+                let pred = tree.predict_leaf(li, x, &self.cfg);
+                out.pred.push(pred);
+                if let Some(b) = bounds.as_mut() {
+                    let sketch = tree.leaf_quantiles.get(li);
+                    for &c in levels {
+                        let (lo, hi) = sketch
+                            .and_then(|q| q.interval(pred, c))
+                            .unwrap_or((f64::NAN, f64::NAN));
+                        b.push(lo);
+                        b.push(hi);
+                    }
+                }
             }
         }
         out.n_eff = self.w_sum;
-        out.extra = None;
+        out.extra = bounds.map(|values| crate::Extra::LeafInterval { values });
     }
 
     fn has_shape(&self) -> bool {

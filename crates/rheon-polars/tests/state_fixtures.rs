@@ -3644,6 +3644,11 @@ fn kinds() -> Vec<Kind> {
             run: hoeffding_tree_run,
         },
         Kind {
+            name: "bank_hoeffding_tree_leaves",
+            first: tree_leaves::first,
+            run: tree_leaves::run,
+        },
+        Kind {
             name: "bank_robust_se_types",
             first: robust_se_types_first,
             run: robust_se_types_run,
@@ -5870,6 +5875,8 @@ mod moments_seeded;
 mod robust_cover;
 #[path = "state_fixtures_extra/step_back.rs"]
 mod step_back_fixtures;
+#[path = "state_fixtures_extra/tree_leaves.rs"]
+mod tree_leaves;
 #[path = "state_fixtures_extra/w2_seeded.rs"]
 mod w2_seeded;
 #[path = "state_fixtures_extra/zero_weight_clock.rs"]

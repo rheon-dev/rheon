@@ -24,7 +24,9 @@ What is held, and why:
 from __future__ import annotations
 
 import math
+import re
 import warnings
+from typing import Any
 
 import numpy as np
 import polars as pl
@@ -772,3 +774,139 @@ class TestConformalIntervals:
         resumed = pl.concat([part1, part2])
         assert out["sym"].equals(resumed["sym"], null_equal=True)
         assert out["asym"].equals(resumed["asym"], null_equal=True)
+
+
+class TestLeafModelsAndIntervals:
+    """The leaf keywords (PLAN 621): ``leaf_prediction``, ``leaf_model`` and
+    its settings, and ``leaf_interval``; their fields, refusals, chunk
+    invariance, a save in the middle and rows of weight 0. Their oracles
+    (river, scikit-learn, numpy) are in ``tests/test_second_opinion.py``."""
+
+    FEATURES = ["x0", "x1", "x2", "x3"]
+
+    def _spec(self, name: str = "m", **kw: Any) -> dict[str, Any]:
+        return rp.spec.hoeffding_tree_regressor(
+            name,
+            targets=["y"],
+            features=self.FEATURES,
+            weight="w",
+            grace_period=30.0,
+            delta=1e-2,
+            max_slots=16,
+            **kw,
+        )
+
+    LEAVES = [
+        dict(leaf_prediction="adaptive", leaf_interval=[0.5, 0.9]),
+        dict(leaf_prediction="model", leaf_standardize=False, leaf_l2=0.01, leaf_interval=0.8),
+        dict(
+            leaf_prediction="adaptive",
+            leaf_model="ridge",
+            leaf_ridge=0.5,
+            model_selector_decay=0.9,
+            leaf_max_bins=16,
+            leaf_relative_accuracy=0.05,
+            leaf_interval=0.9,
+        ),
+    ]
+
+    def test_defaults_write_no_leaf_keys(self) -> None:
+        model = self._spec()["model"]
+        assert not {k for k in model if k.startswith("leaf_") or k == "model_selector_decay"}
+
+    def test_fields(self) -> None:
+        names = rp.spec.output_fields(self._spec(leaf_interval=[0.5, 0.9]))
+        assert [n for n in names if n.startswith("leaf_")] == [
+            "leaf_lo_c0.5_y",
+            "leaf_hi_c0.5_y",
+            "leaf_lo_c0.9_y",
+            "leaf_hi_c0.9_y",
+        ]
+        names = rp.spec.output_fields(self._spec(leaf_interval=0.9))
+        assert [n for n in names if n.startswith("leaf_")] == ["leaf_lo_y", "leaf_hi_y"]
+        idx = rp.spec.output_index(self._spec(leaf_interval=[0.5, 0.9]))
+        rows = idx.filter(pl.col("kind").is_in(["leaf_lo", "leaf_hi"]))
+        assert rows["coverage"].to_list() == [0.5, 0.5, 0.9, 0.9]
+        assert not [n for n in rp.spec.output_fields(self._spec()) if n.startswith("leaf_")]
+
+    @pytest.mark.parametrize("kw", LEAVES)
+    def test_chunks_a_save_and_zero_weights(self, kw: dict[str, Any], tmp_path) -> None:
+        df, _, _, _ = _reg_stream(621, n=900, k=4, noise=0.3, weighted=True)
+        spec = self._spec(**kw)
+        whole = rp.ModelBank([spec]).fit_predict(df)["m"]
+        unnest = whole.struct.unnest()
+        lo_cols = [c for c in unnest.columns if c.startswith("leaf_lo")]
+        hi_cols = [c for c in unnest.columns if c.startswith("leaf_hi")]
+        assert lo_cols and len(lo_cols) == len(hi_cols)
+        for lo, hi in zip(lo_cols, hi_cols, strict=True):
+            both = unnest.select(lo, hi).drop_nulls()
+            assert both.height > 700, (lo, both.height)
+            assert (both[lo] <= both[hi]).all()
+            # Null beside a null prediction.
+            assert unnest.filter(pl.col("pred_y").is_null())[lo].null_count() == (
+                unnest["pred_y"].null_count()
+            )
+        bank = rp.ModelBank([spec])
+        many = pl.concat([bank.fit_predict(df.slice(i, 37))["m"] for i in range(0, df.height, 37)])
+        assert whole.equals(many, null_equal=True)
+        bank = rp.ModelBank([spec])
+        first = bank.fit_predict(df.slice(0, 444))["m"]
+        bank.save(tmp_path / "s.state")
+        second = rp.ModelBank.load(tmp_path / "s.state").fit_predict(df.slice(444))["m"]
+        assert whole.equals(pl.concat([first, second]), null_equal=True)
+        rows = []
+        for i in range(400):
+            rows.append(df.row(i, named=True))
+            if i % 19 == 6:
+                rows.append({"x0": 1e6, "x1": -1e6, "x2": 1e6, "x3": -1e6, "y": 1e9, "w": 0.0})
+        a = rp.ModelBank([spec]).fit_predict(df.head(400))["m"]
+        b = rp.ModelBank([spec]).fit_predict(pl.DataFrame(rows)).filter(pl.col("w") > 0.0)["m"]
+        assert a.equals(b, null_equal=True)
+
+    def test_linear_leaves_fit_a_piecewise_linear_target(self) -> None:
+        rng = np.random.default_rng(6211)
+        n = 4000
+        x = rng.uniform(-1.0, 1.0, (n, 4))
+        y = np.where(x[:, 0] <= 0, 1.0 + 3.0 * x[:, 1], -1.0 - 2.0 * x[:, 2]) + 0.05 * rng.normal(
+            size=n
+        )
+        df = pl.DataFrame({**{f"x{j}": x[:, j] for j in range(4)}, "y": y, "w": np.ones(n)})
+        tail = {}
+        for mode in ("mean", "model", "adaptive"):
+            pred = rp.ModelBank([self._spec(leaf_prediction=mode)]).fit_predict(df)["m"]
+            got = pred.struct.field("pred_y").to_numpy()
+            tail[mode] = float(np.mean(np.abs(y[2000:] - got[2000:])))
+        # The mean leaves' staircase splits on, so linear leaves win by a
+        # third here, not by the margins of a fixed split budget.
+        assert tail["adaptive"] < 0.8 * tail["mean"], tail
+        assert tail["model"] < 0.8 * tail["mean"], tail
+
+    @pytest.mark.parametrize(
+        ("kw", "msg"),
+        [
+            (dict(leaf_prediction="median"), 'leaf_prediction must be "mean", "model" or'),
+            (dict(leaf_model="lasso"), 'leaf_model must be "perceptron" or "ridge"'),
+            (dict(leaf_learning_rate=0.0), "leaf_learning_rate must be finite and above 0"),
+            (dict(leaf_l2=-1.0), "leaf_l2 must be finite and at least 0"),
+            (dict(leaf_ridge=0.0), "leaf_ridge must be finite and above 0"),
+            (dict(model_selector_decay=1.5), "model_selector_decay must be finite, above 0"),
+            (dict(leaf_interval=1.0), "each leaf_interval coverage must be above 0 and below 1"),
+            (dict(leaf_interval=[0.9, 0.5]), "leaf_interval must list its coverages once each"),
+            (dict(leaf_max_bins=2, leaf_interval=0.9), "leaf_max_bins must be at least 4"),
+            (dict(leaf_relative_accuracy=1.0, leaf_interval=0.9), "leaf_relative_accuracy must be"),
+            (dict(leaf_max_bins=64), "leaf_interval is not set"),
+        ],
+    )
+    def test_refusals_name_the_keyword(self, kw: dict[str, Any], msg: str) -> None:
+        with pytest.raises(ValueError, match=re.escape(msg)):
+            self._spec(**kw)
+
+    def test_the_cap_counts_the_leaf_models(self) -> None:
+        # One root leaf: 40 + 35 B of tree, 4 * (2 + 48 * 16) B of observers,
+        # and the ridge leaf's 64 + 32 k + 4 k (k + 1) B at k = 4.
+        need = 40 + 35 + 4 * (2 + 48 * 16) + (64 + 32 * 4 + 4 * 4 * 5)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", ReadinessWarning)
+            self._spec(leaf_prediction="model", leaf_model="ridge", max_state_bytes=need)
+            with pytest.raises(ValueError, match="max_state_bytes"):
+                self._spec(leaf_prediction="model", leaf_model="ridge", max_state_bytes=need - 1)

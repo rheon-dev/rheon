@@ -160,6 +160,12 @@ pub enum Extra {
     /// slot, read from the last evidence solve before the row, NaN where no
     /// prediction is served.
     EwRidge { pred_std: Vec<f64> },
+    /// `hoeffding_tree_regressor` with `leaf_interval`: per target, per
+    /// coverage in ascending order, the lower then the upper bound of the
+    /// interval its leaf's sketch of out-of-sample residuals gives about the
+    /// prediction, read before the row; NaN where the prediction is withheld
+    /// or the leaf's sketch is still empty.
+    LeafInterval { values: Vec<f64> },
 }
 
 /// The coefficients' sampling variances ([`OnlineModel::coef_variance`]),
@@ -851,7 +857,9 @@ fn reports_nothing(mut s: Step) -> Step {
     match s.extra.as_mut() {
         Some(Extra::Lasso { lam_selected }) => lam_selected.fill(f64::NAN),
         Some(Extra::Huber { scale }) => scale.fill(f64::NAN),
-        Some(Extra::VectorAr { values }) | Some(Extra::Kalman { values }) => values.fill(f64::NAN),
+        Some(Extra::VectorAr { values })
+        | Some(Extra::Kalman { values })
+        | Some(Extra::LeafInterval { values }) => values.fill(f64::NAN),
         Some(Extra::Krls { n_atoms }) => *n_atoms = f64::NAN,
         Some(Extra::EwRidge { pred_std }) => pred_std.fill(f64::NAN),
         None => {}

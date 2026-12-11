@@ -11,6 +11,7 @@ from typing import Any, Literal, Unpack
 
 from rheon._kwargs import CommonKwargs
 from rheon._spec import _SKIPPED_WHEN_ABSENT, TargetList, _checked, _common
+from rheon._spec_ddsketch import DDSKETCH_RELATIVE_ACCURACY
 from rheon._spec_words import quoted
 from rheon._warnings import ReadinessWarning, _user_stacklevel
 
@@ -46,6 +47,16 @@ _SKIPPED_WHEN_ABSENT["hoeffding_tree_regressor"] = frozenset(
         "merit_preprune",
         "max_depth",
         "max_state_bytes",
+        "leaf_prediction",
+        "leaf_model",
+        "leaf_learning_rate",
+        "leaf_l2",
+        "leaf_ridge",
+        "leaf_standardize",
+        "model_selector_decay",
+        "leaf_interval",
+        "leaf_relative_accuracy",
+        "leaf_max_bins",
     }
 )
 
@@ -313,13 +324,24 @@ def hoeffding_tree_regressor(
     min_child_weight: float = 5.0,
     merit_preprune: bool = True,
     max_depth: int | None = None,
+    leaf_prediction: Literal["mean", "model", "adaptive"] = "mean",
+    leaf_model: Literal["perceptron", "ridge"] = "perceptron",
+    leaf_learning_rate: float = 0.01,
+    leaf_l2: float = 0.0,
+    leaf_ridge: float = 1.0,
+    leaf_standardize: bool = True,
+    model_selector_decay: float = 0.95,
+    leaf_interval: float | list[float] | None = None,
+    leaf_relative_accuracy: float = DDSKETCH_RELATIVE_ACCURACY,
+    leaf_max_bins: int = 128,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
     """Online Hoeffding tree for regression.
 
     Fits one FIMT-DD regression tree per target with bounded quantization
     observers, for streaming nonlinear regression with interaction effects and
-    piecewise-constant predictions, supporting multiple targets and formula
+    piecewise-constant predictions (or piecewise-linear ones, with a linear
+    model in each leaf), supporting multiple targets and formula
     targets alongside residual diagnostics (``emit_sigma``, ``conformal``,
     ``emit_metrics``, ``emit_drift``, ``resid_quantiles``). Each target
     maintains its own tree; active leaves summarize each numeric feature in
@@ -401,6 +423,61 @@ def hoeffding_tree_regressor(
         lowest-promise leaves (ranked by leaf sum of squared deviations
         ``S``), continuing to update leaf means and re-ranking while capped
         every ``ceil(grace_period) * max(1, active_leaves)`` learned rows.
+        A leaf model and a leaf sketch are counted in the cap: each leaf
+        carries ``72 + 24 k`` bytes for the standardized perceptron, ``56 +
+        8 k`` unstandardized, ``64 + 32 k + 4 k (k + 1)`` for ridge, and up to
+        ``64 + 20 leaf_max_bins`` for its sketch.
+    ``leaf_prediction``
+        What a leaf predicts, river's names: ``"mean"`` (default), the
+        weighted mean of the leaf's targets; ``"model"``, its linear model
+        (the mean until the model has learned a row); ``"adaptive"``,
+        whichever of the two has the lower faded squared error on the
+        leaf's rows, each scored before it learns the row.
+    ``leaf_model``
+        The leaves' linear model under ``"model"`` or ``"adaptive"``:
+        ``"perceptron"`` (default), a step of stochastic gradient descent a
+        row, ``O(k)``; or ``"ridge"``, the exact weighted ridge fit of the
+        leaf's rows, ``O(k²)`` a row. A new leaf starts from its parent's
+        model: the perceptron's weights, or the ridge fit as the prior its
+        own penalty shrinks toward.
+    ``leaf_learning_rate``
+        The perceptron's step size, finite and above 0. Default ``0.01``.
+    ``leaf_l2``
+        The perceptron's L2 penalty, finite and at least 0. Default ``0``.
+    ``leaf_ridge``
+        The ridge leaf's penalty, finite and above 0. Default ``1``.
+    ``leaf_standardize``
+        When ``True`` (default), the leaf model is fitted on the features
+        (and, for the perceptron, the target) standardized by their running
+        weighted means and spreads in that leaf, so its predictions do not
+        move when a feature or the target is shifted or rescaled, and
+        ``leaf_learning_rate`` means the same at any scale. ``False`` fits the raw values: the
+        perceptron is then river's ``LinearRegression`` with an ``SGD``
+        optimizer, and ridge is the batch ridge fit with an unpenalized
+        intercept.
+    ``model_selector_decay``
+        ``"adaptive"``'s fading factor ``rho`` in ``(0, 1]`` for the squared
+        error of the mean and of the model. Default ``0.95``, river's.
+    ``leaf_interval``
+        A coverage in ``(0, 1)``, or an ascending list of them: each leaf
+        keeps a sketch of its rows' out-of-sample residuals (a DDSketch of
+        at most ``leaf_max_bins`` buckets, each value within
+        ``leaf_relative_accuracy`` of its own size), and each row reads the
+        interval ``[pred + q(alpha / 2), pred + q(1 - alpha / 2)]`` from the
+        leaf it routes to, ``alpha = 1 - coverage``. Its width is the
+        leaf's own, so it widens where the noise is large and narrows where
+        it is small. A leaf's sketch starts empty at its split. It is the
+        leaf's residual distribution, not a coverage guarantee: for one,
+        ``conformal`` gives the interval whose long-run coverage is held to
+        its level whatever the residuals. Default ``None``, no sketch.
+    ``leaf_relative_accuracy``
+        The sketch's relative accuracy, at least ``1e-6`` and below 1.
+        Default ``tanh(1/128)``, about ``0.0078``. Only with
+        ``leaf_interval``.
+    ``leaf_max_bins``
+        The most buckets a leaf's sketch keeps, at least 4; past it the
+        buckets nearest zero merge. Default ``128``. Only with
+        ``leaf_interval``.
 
     .. rubric:: Output
 
@@ -411,11 +488,17 @@ def hoeffding_tree_regressor(
     gives each field's type and when it is null:
 
     ``pred_<t>``
-        Mean target value of the leaf the row routes to before learning.
+        The prediction of the leaf the row routes to before learning: its
+        mean, its linear model's, or the one ``"adaptive"`` picks.
         Null before the target's weight reaches ``min_weight`` or before
         its first non-null observation.
     ``resid_<t>``
         Target minus ``pred_<t>``.
+    ``leaf_lo_<t>``, ``leaf_hi_<t>``
+        With ``leaf_interval``, the bounds of the leaf's interval about
+        ``pred_<t>``; ``leaf_lo_c<lvl>_<t>`` and ``leaf_hi_c<lvl>_<t>``,
+        one pair per level, when ``leaf_interval`` is a list. Null where
+        ``pred_<t>`` is, and while the leaf's sketch is empty.
     ``weight_sum``
         Total weight accepted by the model before the row.
     ``settled_frac``
@@ -448,6 +531,36 @@ def hoeffding_tree_regressor(
                 split if best_VR > 0 and (second_VR / best_VR < 1 - eps or eps < tau)
                       and (not merit_preprune or the best cut's t-test passes)
                 enforce per-target cap by ranking leaves on promise = S_L
+
+    The leaf ``L``'s prediction and its leaf model, under ``"model"`` and
+    ``"adaptive"`` (``z`` the row's features, standardized by the leaf's
+    running means and spreads under ``leaf_standardize``, and ``y`` the
+    target likewise; ``eta = leaf_learning_rate``, ``l2 = leaf_l2``,
+    ``rho = model_selector_decay``):
+
+    .. code-block:: text
+
+        perceptron:  y_hat = b + w'z
+                     a = 2 eta w_row / (1 + 2 eta w_row (1 + |z|^2))
+                     b <- b + a (y - y_hat)
+                     w <- (w + a (y - y_hat) z) / (1 + 2 eta l2)
+                     (leaf_standardize=False, river's SGD step on the raw values:
+                      b <- b + 2 eta w_row (y - y_hat),
+                      w <- w + eta (2 w_row (y - y_hat) x - l2 w))
+        ridge:       (C_xx + (leaf_ridge / W_L) I) beta = C_xy + (leaf_ridge / W_L) beta_parent
+                     y_hat = mean_y + beta'(x - mean_x)
+                     (C_xx, C_xy the leaf's weighted mean-form covariances, W_L
+                      its weight, beta_parent the parent's fit at the split, 0
+                      at the root; under leaf_standardize the same system with
+                      each feature scaled to unit spread, so the penalty is on
+                      the standardized slopes)
+        adaptive:    e_mean  <- rho e_mean  + w_row (y - mu_L)^2
+                     e_model <- rho e_model + w_row (y - y_hat)^2
+                     predict y_hat when e_model <= e_mean, else mu_L
+
+    Both errors are of the predictions before the row; a child inherits its
+    parent's model and errors at a split. The perceptron's step is the
+    implicit (proximal) one, so no learning rate makes it diverge.
 
     Packed state size per target tree is
     ``40 + 20 * B + 35 * L + k * (2 + 48 * max_slots) * L_active`` bytes
@@ -498,6 +611,18 @@ def hoeffding_tree_regressor(
         "min_child_weight": None if min_child_weight == 5.0 else min_child_weight,
         "merit_preprune": None if merit_preprune else False,
         "max_depth": max_depth,
+        "leaf_prediction": None if leaf_prediction == "mean" else leaf_prediction,
+        "leaf_model": None if leaf_model == "perceptron" else leaf_model,
+        "leaf_learning_rate": None if leaf_learning_rate == 0.01 else leaf_learning_rate,
+        "leaf_l2": None if leaf_l2 == 0.0 else leaf_l2,
+        "leaf_ridge": None if leaf_ridge == 1.0 else leaf_ridge,
+        "leaf_standardize": None if leaf_standardize else False,
+        "model_selector_decay": None if model_selector_decay == 0.95 else model_selector_decay,
+        "leaf_interval": leaf_interval,
+        "leaf_relative_accuracy": (
+            None if leaf_relative_accuracy == DDSKETCH_RELATIVE_ACCURACY else leaf_relative_accuracy
+        ),
+        "leaf_max_bins": None if leaf_max_bins == 128 else leaf_max_bins,
     }
     model = {k: v for k, v in model.items() if v is not None}
     spec = _common(name, model, targets=targets, features=list(features), **common)

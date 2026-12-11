@@ -1744,6 +1744,25 @@ CASES: list[Case] = [
             "grace_period": 25.0,
         },
     ),
+    # Its leaf keys: a linear model in each leaf and each leaf's interval.
+    Case(
+        "hoeffding_tree_regressor_leaves",
+        "hoeffding_tree_regressor",
+        {
+            **without(full2(), ("lam", "min_settled_frac", "coef_every")),
+            "grace_period": 25.0,
+            "leaf_prediction": "adaptive",
+            "leaf_model": "ridge",
+            "leaf_learning_rate": 0.02,
+            "leaf_l2": 0.01,
+            "leaf_ridge": 0.5,
+            "leaf_standardize": False,
+            "model_selector_decay": 0.9,
+            "leaf_interval": [0.5, 0.9],
+            "leaf_relative_accuracy": 0.02,
+            "leaf_max_bins": 64,
+        },
+    ),
     Case(
         "hoeffding_tree_regressor_close",
         "hoeffding_tree_regressor",

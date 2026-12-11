@@ -5409,6 +5409,15 @@ fn run_instance(
                 Some(rheon_core::Extra::Krls { n_atoms }) => {
                     inst.o_lam[ri] = *n_atoms;
                 }
+                Some(rheon_core::Extra::LeafInterval { values: v }) => {
+                    // Per target, per coverage, lo then hi: shown only
+                    // beside the target's prediction.
+                    let per = v.len() / step.pred.len().max(1);
+                    for (i, &b) in v.iter().enumerate() {
+                        let shown = step.pred.get(i / per.max(1)).is_some_and(|p| p.is_finite());
+                        inst.o_lam[i * n_rows + ri] = if shown { b } else { f64::NAN };
+                    }
+                }
                 Some(rheon_core::Extra::EwRidge { pred_std: v }) => {
                     for (slot, &s) in v.iter().enumerate() {
                         let shown = step.pred.get(slot).is_some_and(|p| p.is_finite());

@@ -458,9 +458,11 @@ mod generated {
             ) => same_slice(u, v),
             (Some(Extra::Huber { scale: u }), Some(Extra::Huber { scale: v })) => same_slice(u, v),
             (Some(Extra::VectorAr { values: u }), Some(Extra::VectorAr { values: v }))
-            | (Some(Extra::Kalman { values: u }), Some(Extra::Kalman { values: v })) => {
-                same_slice(u, v)
-            }
+            | (Some(Extra::Kalman { values: u }), Some(Extra::Kalman { values: v }))
+            | (
+                Some(Extra::LeafInterval { values: u }),
+                Some(Extra::LeafInterval { values: v }),
+            ) => same_slice(u, v),
             (Some(Extra::Krls { n_atoms: u }), Some(Extra::Krls { n_atoms: v })) => same(u, v),
             (Some(Extra::EwRidge { pred_std: u }), Some(Extra::EwRidge { pred_std: v })) => {
                 same_slice(u, v)
